@@ -270,6 +270,71 @@
     },
     {
       "when": {
+        "os": "linux"
+      },
+      "source": "homebrew",
+      "path": "~/.linuxbrew/opt/dart",
+      "home": "libexec",
+      "program": "bin/dart",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "darwin"
+      },
+      "source": "homebrew",
+      "path": "/opt/homebrew/opt/dart-sdk",
+      "home": "libexec",
+      "program": "bin/dart",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "darwin"
+      },
+      "source": "homebrew",
+      "path": "/usr/local/opt/dart-sdk",
+      "home": "libexec",
+      "program": "bin/dart",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "homebrew",
+      "path": "/home/linuxbrew/.linuxbrew/opt/dart-sdk",
+      "home": "libexec",
+      "program": "bin/dart",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "homebrew",
+      "path": "~/.linuxbrew/opt/dart-sdk",
+      "home": "libexec",
+      "program": "bin/dart",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
         "os": [
           "linux",
           "darwin"

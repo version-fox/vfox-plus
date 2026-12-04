@@ -282,6 +282,49 @@ func TestTheProfilesFindTheDartThatFlutterBrings(t *testing.T) {
 	)
 }
 
+// The Dart of the formulae of Homebrew: dart of the tap of Dart, and dart-sdk of homebrew-core. Both keep
+// the SDK in libexec of their keg, which opt links.
+func TestTheProfilesFindTheDartOfHomebrewsFormulae(t *testing.T) {
+	const h = "/home/tester"
+	dart := func(goos string, kegs map[string]string, want ...string) {
+		t.Helper()
+		files := map[string]string{}
+		for keg, version := range kegs {
+			files[keg+"/libexec/bin/dart"] = "x"
+			files[keg+"/libexec/version"] = version + "\n"
+		}
+		var got []string
+		for _, line := range find(t, goos, files, nil) {
+			if strings.HasPrefix(line, "dart ") {
+				got = append(got, line)
+			}
+		}
+		expect(t, got, want)
+	}
+	dart("linux", map[string]string{
+		"/home/linuxbrew/.linuxbrew/opt/dart":     "3.13.5",
+		"/home/linuxbrew/.linuxbrew/opt/dart-sdk": "3.14.2",
+		h + "/.linuxbrew/opt/dart":                "3.12.2",
+		h + "/.linuxbrew/opt/dart-sdk":            "3.11.6",
+	},
+		"dart homebrew 3.11.6 "+h+"/.linuxbrew/opt/dart-sdk/libexec",
+		"dart homebrew 3.12.2 "+h+"/.linuxbrew/opt/dart/libexec",
+		"dart homebrew 3.13.5 /home/linuxbrew/.linuxbrew/opt/dart/libexec",
+		"dart homebrew 3.14.2 /home/linuxbrew/.linuxbrew/opt/dart-sdk/libexec",
+	)
+	dart("darwin", map[string]string{
+		"/opt/homebrew/opt/dart":     "3.13.5",
+		"/opt/homebrew/opt/dart-sdk": "3.14.2",
+		"/usr/local/opt/dart":        "3.12.2",
+		"/usr/local/opt/dart-sdk":    "3.11.6",
+	},
+		"dart homebrew 3.11.6 /usr/local/opt/dart-sdk/libexec",
+		"dart homebrew 3.12.2 /usr/local/opt/dart/libexec",
+		"dart homebrew 3.13.5 /opt/homebrew/opt/dart/libexec",
+		"dart homebrew 3.14.2 /opt/homebrew/opt/dart-sdk/libexec",
+	)
+}
+
 func TestTheProfilesFindTheSDKsOfMacOS(t *testing.T) {
 	const h = "/home/tester"
 	files := map[string]string{
