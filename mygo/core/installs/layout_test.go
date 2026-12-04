@@ -19,7 +19,10 @@
 
 package installs
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestTheProfilesFindTheSDKsOfLinux(t *testing.T) {
 	const h = "/home/tester"
@@ -240,6 +243,43 @@ func TestTheProfilesFindFlutterWhereItsPluginLooks(t *testing.T) {
 		"flutter homebrew 3.50.1 /home/linuxbrew/.linuxbrew/share/flutter",
 		"flutter homebrew 3.7.0 " + h + "/.linuxbrew/share/flutter",
 	})
+}
+
+// The Dart that Flutter brings, in a Flutter unpacked by hand and in that of the cask of Homebrew, which
+// keeps it in share/flutter on macOS and on Linux.
+func TestTheProfilesFindTheDartThatFlutterBrings(t *testing.T) {
+	const h = "/home/tester"
+	files := func(flutters map[string]string) map[string]string {
+		found := map[string]string{}
+		for flutter, version := range flutters {
+			found[flutter+"/bin/cache/dart-sdk/bin/dart"] = "x"
+			found[flutter+"/bin/cache/dart-sdk/version"] = version + "\n"
+		}
+		return found
+	}
+	dart := func(goos string, flutters map[string]string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, line := range find(t, goos, files(flutters), nil) {
+			if strings.HasPrefix(line, "dart ") {
+				got = append(got, line)
+			}
+		}
+		expect(t, got, want)
+	}
+	dart("linux", map[string]string{
+		"/usr/local/flutter":                       "3.9.4",
+		"/home/linuxbrew/.linuxbrew/share/flutter": "3.14.0",
+		h + "/.linuxbrew/share/flutter":            "3.13.5",
+	},
+		"dart flutter 3.9.4 /usr/local/flutter/bin/cache/dart-sdk",
+		"dart flutter 3.14.0 /home/linuxbrew/.linuxbrew/share/flutter/bin/cache/dart-sdk",
+		"dart flutter 3.13.5 "+h+"/.linuxbrew/share/flutter/bin/cache/dart-sdk",
+	)
+	dart("darwin", map[string]string{"/opt/homebrew/share/flutter": "3.14.0", "/usr/local/share/flutter": "3.13.5"},
+		"dart flutter 3.14.0 /opt/homebrew/share/flutter/bin/cache/dart-sdk",
+		"dart flutter 3.13.5 /usr/local/share/flutter/bin/cache/dart-sdk",
+	)
 }
 
 func TestTheProfilesFindTheSDKsOfMacOS(t *testing.T) {

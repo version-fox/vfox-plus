@@ -146,6 +146,69 @@
           "darwin"
         ]
       },
+      "source": "flutter",
+      "path": "/usr/local/flutter/bin/cache/dart-sdk",
+      "program": "bin/dart",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "darwin"
+      },
+      "source": "flutter",
+      "path": "/opt/homebrew/share/flutter/bin/cache/dart-sdk",
+      "program": "bin/dart",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "darwin"
+      },
+      "source": "flutter",
+      "path": "/usr/local/share/flutter/bin/cache/dart-sdk",
+      "program": "bin/dart",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "flutter",
+      "path": "/home/linuxbrew/.linuxbrew/share/flutter/bin/cache/dart-sdk",
+      "program": "bin/dart",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "flutter",
+      "path": "~/.linuxbrew/share/flutter/bin/cache/dart-sdk",
+      "program": "bin/dart",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": [
+          "linux",
+          "darwin"
+        ]
+      },
       "source": "manual",
       "path": "~/dart-sdk",
       "program": "bin/dart",
