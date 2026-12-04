@@ -40,7 +40,7 @@ colour.
 
 | Flutter, with its channels and architectures | The options of Node.js |
 | --- | --- |
-| ![Flutter versions of the stable channel](https://iili.io/oC55d1S.png) | ![The options of Node.js](https://iili.io/oC55chv.png) |
+| ![Flutter versions of the stable channel](https://iili.io/ooFaXVa.png) | ![The options of Node.js](https://iili.io/oC55chv.png) |
 
 | The web interface in a browser |
 | --- |

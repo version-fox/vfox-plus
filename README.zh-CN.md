@@ -61,7 +61,7 @@
 
 | Flutter 的通道与架构 | Node.js 的选项 |
 | --- | --- |
-| ![稳定通道的 Flutter 版本](https://iili.io/oC55d1S.png) | ![Node.js 的选项](https://iili.io/oC55chv.png) |
+| ![稳定通道的 Flutter 版本](https://iili.io/ooFaXVa.png) | ![Node.js 的选项](https://iili.io/oC55chv.png) |
 
 | 浏览器里的网页界面 |
 | --- |
