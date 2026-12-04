@@ -104,8 +104,8 @@ tab 与换行外的控制字符写成 `\x` 加两位小写十六进制（回车�
 
 `vfxtool capture` 最后才添加 vfox-java 与 vfox-flutter，这样其他用例的输出里就不会列出它们，并捕获它们的
 搜索：`search-java`（OpenJDK，不带参数的列表）、`search-java-tem`（一个发行版）、`search-java-all`
-（全部发行版，2683 个版本）与 `search-flutter`（Linux x64 上 460 个版本：备注是通道，附带工具是 Dart SDK，
-还有架构后缀与 OpenHarmony 构建）。它们用 vfox-java 0.6.5、vfox-flutter 0.2.5 与 vfox-nodejs 0.5.4 捕获，`core/profile` 的
+（全部发行版，2683 个版本）与 `search-flutter`（Linux x64 上 483 个版本：备注是通道，附带工具是 Dart SDK，
+还有架构后缀与 OpenHarmony 构建）。它们用 vfox-java 0.6.5、vfox-flutter 0.2.8 与 vfox-nodejs 0.5.4 捕获，`core/profile` 的
 档案据此测试：`search-java-all` 里每个版本名带的简称，档案都认识。
 
 `doctor`、`doctor-json`（无安装时、在已激活的 shell 里的 `vfox doctor [--json]`，由 `__VFOX_SHELL` 表明）、`alias-list`（无别名）与 `info-json`

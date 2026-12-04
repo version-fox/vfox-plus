@@ -128,7 +128,7 @@ Node.js 24，勾选**安装后使用**可一次装好即用。**添加版本**�
 
 - **插件变量**：插件读取的变量，并提供已检查过的镜像可选：Java 与 Flutter 的 GitHub 镜像、Node.js 的
   下载镜像、Flutter 的存储镜像、Gradle 镜像列表、Go 镜像与 Python 的 python.org 和 uv-build 镜像，它们会加到本应用运行的每条 vfox 命令里，应用会检查地址以 `http://` 或
-  `https://` 开头。
+  `https://` 开头。Flutter 还提供 OpenHarmony 构建的代码仓库一项，带一个镜像 AtomGit，也可以填绝对路径。
 - **版本文件**：一个开关，下面是该插件读取的文件：Java 的 `.sdkmanrc`，Node.js 的 `.node-version` 与
   `.nvmrc`（vfox 1.1.0 上双向生效：离开项目切回全局），Gradle 的 `gradle/wrapper/gradle-wrapper.properties`，Python 的 `.python-version`；
   Node.js 与 Python 还有“文件里写的版本怎么选”的选项。

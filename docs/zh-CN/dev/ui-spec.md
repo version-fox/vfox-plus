@@ -342,7 +342,7 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 （名称怎么写在“按名称安装”对话框里说明，简写是那里的 Chip）：
 
 - `optionsVariables`：插件读取的每个环境变量一项（Java 与 Flutter 的 GitHub 镜像、Node.js 的下载镜像、
-  Flutter 的存储镜像、Node.js 的 C 库，后者带 `optionsVariableAdvanced` 标签），显示变量名、值（若是
+  Flutter 的存储镜像与 OpenHarmony 仓库、Node.js 的 C 库，后者带 `optionsVariableAdvanced` 标签），显示变量名、值（若是
   已检查过的镜像则带镜像名）或 `optionsVariableUnset`（默认），以及 `optionsVariableChange`，打开
   [变量对话框](#选择与名称)。开关类变量改为在行尾放开关；
 - `optionsLegacy`：vfox 配置里的开关 `configLegacyEnable`，标题下以标签显示插件让 vfox 读取的版本文件

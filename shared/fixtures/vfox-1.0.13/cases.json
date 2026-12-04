@@ -372,20 +372,20 @@
       "exitCode": 0,
       "expect": {
         "search": {
-          "count": 457,
+          "count": 483,
           "items": {
             "0": {
               "additions": [
                 {
                   "name": "dart",
-                  "version": "3.13.7"
+                  "version": "3.14.0"
                 }
               ],
               "installed": false,
               "note": "stable",
-              "version": "3.47.8-x64"
+              "version": "3.50.1-x64"
             },
-            "163": {
+            "166": {
               "additions": [
                 {
                   "name": "dart",
@@ -396,7 +396,7 @@
               "note": "stable",
               "version": "1.22.6"
             },
-            "307": {
+            "315": {
               "additions": [
                 {
                   "name": "dart",
@@ -407,13 +407,13 @@
               "note": "dev",
               "version": "2.13.0-0.1.pre-x64"
             },
-            "432": {
+            "453": {
               "additions": [],
               "installed": false,
               "note": "OpenHarmony",
-              "version": "3.41.10-ohos-1.0.0"
+              "version": "3.44.9+ohos-1.0.0"
             },
-            "456": {
+            "482": {
               "additions": [],
               "installed": false,
               "note": "OpenHarmony",
@@ -861,7 +861,7 @@
       "expect": {
         "pluginInfo": {
           "name": "flutter",
-          "version": "0.2.5",
+          "version": "0.2.8",
           "homepage": "https://github.com/version-fox/vfox-flutter",
           "installPath": "/tmp/vfox-sb/home/.vfox/cache/flutter",
           "description": "Flutter plugin, https://flutter.dev"

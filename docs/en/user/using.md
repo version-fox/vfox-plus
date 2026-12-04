@@ -225,7 +225,9 @@ The **Options** tab holds what is particular to the plugin:
   download mirror of Node.js, the storage mirror of Flutter, the Gradle mirror
   list, the Go mirror and the python.org and uv-build mirrors of Python. They are added to
   every vfox command that the application runs, and the application checks that
-  an address starts with `http://` or `https://`.
+  an address starts with `http://` or `https://`. Flutter also offers the repository that
+  its OpenHarmony builds come from, with a mirror of it, AtomGit; an absolute path works
+  there too.
 - **Version files**: a switch with the files that the plugin reads under it,
   `.sdkmanrc` for Java, `.node-version` and `.nvmrc` for Node.js (which work both
   ways on vfox 1.1.0: leaving a project switches back),

@@ -36,7 +36,7 @@ func javaRunner() *testsupport.FakeProcessRunner {
 			Stdout: "java\x1f0.6.5\x1fhttps://github.com/version-fox/vfox-java\x1f/home/u/.vfox/cache/java\x1fSupport for multiple JDK distributions, such as: Oracle, Graalvm, Eclipse & more.",
 		}).
 		On("info flutter --format "+vfox.PluginInfoTemplate, core.ProcessOutput{
-			Stdout: "flutter\x1f0.2.5\x1fhttps://github.com/version-fox/vfox-flutter\x1f/home/u/.vfox/cache/flutter\x1fFlutter plugin, https://flutter.dev",
+			Stdout: "flutter\x1f0.2.8\x1fhttps://github.com/version-fox/vfox-flutter\x1f/home/u/.vfox/cache/flutter\x1fFlutter plugin, https://flutter.dev",
 		})
 }
 
@@ -458,7 +458,7 @@ func TestTheChannelsAndTheArchitecturesOfFlutterAreFilterChips(t *testing.T) {
 	ta.app.model().Installed.Load()
 	ta.until("flutter", func() bool { _, ok := ta.app.model().InstalledSdk("flutter"); return ok })
 	ta.openAvailable("flutter")
-	ta.mustText("460 versions")
+	ta.mustText("483 versions")
 	for _, chip := range []string{"stable", "beta", "dev", "OpenHarmony", "x64"} {
 		if _, ok := ta.find(kit.RoleButton, chip); !ok {
 			t.Errorf("no chip %q: %q", chip, ta.texts())
@@ -468,10 +468,10 @@ func TestTheChannelsAndTheArchitecturesOfFlutterAreFilterChips(t *testing.T) {
 		t.Error("the list of this machine has no arm64 builds")
 	}
 	ta.button("OpenHarmony")
-	ta.mustText("25 versions")
+	ta.mustText("30 versions")
 	ta.button("OpenHarmony")
 	ta.button("x64")
-	ta.mustText("314 versions")
+	ta.mustText("319 versions")
 	ta.snapshot("flutter-chips")
 }
 

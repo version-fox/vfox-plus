@@ -1,4 +1,7 @@
 Available versions:
+ - 3.50.1-x64 (stable) [dart 3.14.0]
+ - 3.50.0-x64 (stable) [dart 3.14.0]
+ - 3.47.9-x64 (stable) [dart 3.13.7]
  - 3.47.8-x64 (stable) [dart 3.13.7]
  - 3.47.7-x64 (stable) [dart 3.13.5]
  - 3.47.6-x64 (stable) [dart 3.13.5]
@@ -180,6 +183,11 @@ Available versions:
  - 1.17.2 (stable) [dart ]
  - 1.17.1 (stable) [dart ]
  - 1.17.0 (stable) [dart ]
+ - 3.51.0-0.3.pre-x64 (beta) [dart 3.15.0 (build 3.15.0-118.1.beta)]
+ - 3.51.0-0.2.pre-x64 (beta) [dart 3.15.0 (build 3.15.0-118.1.beta)]
+ - 3.51.0-0.1.pre-x64 (beta) [dart 3.15.0 (build 3.15.0-118.1.beta)]
+ - 3.50.0-0.4.pre-x64 (beta) [dart 3.14.0 (build 3.14.0-315.3.beta)]
+ - 3.50.0-0.3.pre-x64 (beta) [dart 3.14.0 (build 3.14.0-315.3.beta)]
  - 3.50.0-0.2.pre-x64 (beta) [dart 3.14.0 (build 3.14.0-315.3.beta)]
  - 3.50.0-0.1.pre-x64 (beta) [dart 3.14.0 (build 3.14.0-315.1.beta)]
  - 3.49.0-0.2.pre-x64 (beta) [dart 3.14.0 (build 3.14.0-211.1.beta)]
@@ -428,24 +436,42 @@ Available versions:
  - 1.18.0-8.0.pre (dev) [dart ]
  - 1.18.0-7.0.pre (dev) [dart ]
  - 1.18.0-6.0.pre (dev) [dart ]
+ - 1.18.0-dev.5.0 (dev) [dart ]
+ - 1.18.0-dev.4.0 (dev) [dart ]
+ - 1.18.0-dev.3.0 (dev) [dart ]
+ - 1.18.0-dev.2.0 (dev) [dart ]
+ - 1.18.0-dev.1.0 (dev) [dart ]
+ - 1.18.0-dev.0.0 (dev) [dart ]
+ - 1.17.0-dev.5.0 (dev) [dart ]
+ - 1.17.0-dev.4.0 (dev) [dart ]
  - 1.17.0-3.4.pre (beta) [dart ]
  - 1.17.0-3.3.pre (beta) [dart ]
  - 1.17.0-3.2.pre (beta) [dart ]
+ - 1.17.0-dev.3.1 (beta) [dart ]
+ - 1.17.0-dev.3.0 (dev) [dart ]
+ - 1.17.0-dev.2.0 (dev) [dart ]
+ - 1.17.0-dev.1.0 (dev) [dart ]
+ - 1.17.0-dev.0.0 (dev) [dart ]
+ - 3.44.9+ohos-1.0.0 (OpenHarmony)
  - 3.41.10-ohos-1.0.0 (OpenHarmony)
  - 3.41.10-ohos-0.0.1-canary1 (OpenHarmony)
+ - 3.41.9+ohos-1.0.4 (OpenHarmony)
  - 3.41.9+ohos-1.0.2 (OpenHarmony)
  - 3.35.8-ohos-1.0.3 (OpenHarmony)
  - 3.35.8-ohos-1.0.1 (OpenHarmony)
  - 3.35.8-ohos-0.0.3 (OpenHarmony)
+ - 3.35.7+ohos-1.0.7 (OpenHarmony)
  - 3.35.7+ohos-1.0.5 (OpenHarmony)
  - 3.27.5-ohos-1.0.7 (OpenHarmony)
  - 3.27.5-ohos-1.0.6 (OpenHarmony)
  - 3.27.5-ohos-1.0.5 (OpenHarmony)
  - 3.27.5-ohos-1.0.3 (OpenHarmony)
  - 3.27.5-ohos-1.0.0 (OpenHarmony)
+ - 3.27.4+ohos-1.1.1 (OpenHarmony)
  - 3.27.4+ohos-1.0.9 (OpenHarmony)
  - 3.22.4-ohos-1.1.4 (OpenHarmony)
  - 3.22.4-ohos-1.1.3 (OpenHarmony)
+ - 3.22.3+ohos-1.1.8 (OpenHarmony)
  - 3.22.3+ohos-1.1.6 (OpenHarmony)
  - 3.22.1-ohos-1.1.1 (OpenHarmony)
  - 3.22.1-ohos-1.0.9 (OpenHarmony)

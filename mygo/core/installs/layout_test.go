@@ -174,6 +174,74 @@ func TestTheProfilesFindTheSDKsOfLinux(t *testing.T) {
 	})
 }
 
+// Flutter wherever vfox-flutter looks, with the folders of FVM and mise moved by their variables, and the
+// release as it reads it: the record of the SDK, or the version file that releases before 3.38 wrote, and
+// never the 0.0.0-unknown of a checkout without a release tag.
+func TestTheProfilesFindFlutterWhereItsPluginLooks(t *testing.T) {
+	const h = "/home/tester"
+	record := func(version string) string {
+		return `{"frameworkVersion": "` + version + `", "flutterVersion": "` + version + `"}`
+	}
+	files := map[string]string{
+		// FVM 2 names its folder with FVM_HOME; an SDK of a channel records its release, and one that has
+		// recorded none yet is read by the name of its folder, which a channel has no digit in.
+		"/srv/fvm2/versions/3.10.0/bin/flutter":                    "x",
+		"/srv/fvm2/versions/3.10.0/version":                        "3.10.0\n",
+		"/srv/fvm2/versions/stable/bin/flutter":                    "x",
+		"/srv/fvm2/versions/stable/bin/cache/flutter.version.json": record("3.27.4"),
+		"/srv/fvm2/versions/3.22.3/bin/flutter":                    "x",
+		"/srv/fvm2/versions/master/bin/flutter":                    "x",
+		// mise below XDG_DATA_HOME, with the link that it makes to the newest.
+		"/srv/xdg/mise/installs/flutter/3.29.0/bin/flutter":                    "x",
+		"/srv/xdg/mise/installs/flutter/3.29.0/bin/cache/flutter.version.json": record("3.29.0"),
+		"/srv/xdg/mise/installs/flutter/latest":                                "->3.29.0",
+		// asdf and a manual install of a release that records itself in its version file alone, and one of
+		// an old release; a checkout without a release tag is left out.
+		h + "/.asdf/installs/flutter/3.7.12/bin/flutter": "x",
+		h + "/.asdf/installs/flutter/3.7.12/version":     "3.7.12\n",
+		"/usr/local/flutter/bin/flutter":                 "x",
+		"/usr/local/flutter/version":                     "3.3.10\n",
+		h + "/develop/flutter/bin/flutter":               "x",
+		h + "/develop/flutter/version":                   "0.9.4\n",
+		"/opt/flutter/bin/flutter":                       "x",
+		"/opt/flutter/bin/cache/flutter.version.json":    record("0.0.0-unknown"),
+		"/opt/flutter/version":                           "0.0.0-unknown\n",
+	}
+	expect(t, find(t, "linux", files, map[string]string{"FVM_HOME": "/srv/fvm2", "XDG_DATA_HOME": "/srv/xdg"}), []string{
+		"flutter fvm 3.10.0 /srv/fvm2/versions/3.10.0",
+		"flutter fvm 3.27.4 /srv/fvm2/versions/stable",
+		"flutter fvm 3.22.3 /srv/fvm2/versions/3.22.3",
+		"flutter mise 3.29.0 /srv/xdg/mise/installs/flutter/3.29.0",
+		"flutter asdf 3.7.12 " + h + "/.asdf/installs/flutter/3.7.12",
+		"flutter manual 3.3.10 /usr/local/flutter",
+		"flutter manual 0.9.4 " + h + "/develop/flutter",
+	})
+	// The cask of Homebrew keeps the SDK in share/flutter, with a link to it in its Caskroom, and older
+	// ones kept it in the Caskroom.
+	files = map[string]string{
+		"/opt/homebrew/share/flutter/bin/flutter":                    "x",
+		"/opt/homebrew/share/flutter/bin/cache/flutter.version.json": record("3.50.1"),
+		"/opt/homebrew/Caskroom/flutter/3.50.1/flutter":              "->../../../share/flutter",
+		"/usr/local/Caskroom/flutter/3.7.0/flutter/bin/flutter":      "x",
+		"/usr/local/Caskroom/flutter/3.7.0/flutter/version":          "3.7.0\n",
+	}
+	expect(t, find(t, "darwin", files, nil), []string{
+		"flutter homebrew 3.50.1 /opt/homebrew/share/flutter",
+		"flutter homebrew 3.7.0 /usr/local/Caskroom/flutter/3.7.0/flutter",
+	})
+	// On Linux the cask keeps it in share/flutter too.
+	files = map[string]string{
+		"/home/linuxbrew/.linuxbrew/share/flutter/bin/flutter":                    "x",
+		"/home/linuxbrew/.linuxbrew/share/flutter/bin/cache/flutter.version.json": record("3.50.1"),
+		h + "/.linuxbrew/share/flutter/bin/flutter":                               "x",
+		h + "/.linuxbrew/share/flutter/version":                                   "3.7.0\n",
+	}
+	expect(t, find(t, "linux", files, nil), []string{
+		"flutter homebrew 3.50.1 /home/linuxbrew/.linuxbrew/share/flutter",
+		"flutter homebrew 3.7.0 " + h + "/.linuxbrew/share/flutter",
+	})
+}
+
 func TestTheProfilesFindTheSDKsOfMacOS(t *testing.T) {
 	const h = "/home/tester"
 	files := map[string]string{

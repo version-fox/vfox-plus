@@ -114,9 +114,9 @@ error summary follows the rules in the
 `vfxtool capture` adds vfox-java and vfox-flutter last, so that the outputs of the
 other cases do not list them, and captures their searches: `search-java` (OpenJDK, the
 list without an argument), `search-java-tem` (one distribution), `search-java-all`
-(every distribution, 2,683 versions) and `search-flutter` (460 versions on Linux x64: the
+(every distribution, 2,683 versions) and `search-flutter` (483 versions on Linux x64: the
 channels as notes, the Dart SDK as the bundled tool, the architecture suffixes and the
-OpenHarmony builds). They were captured with vfox-java 0.6.5, vfox-flutter 0.2.5 and
+OpenHarmony builds). They were captured with vfox-java 0.6.5, vfox-flutter 0.2.8 and
 vfox-nodejs 0.5.4, and the profiles of `core/profile` are tested against them: every
 version name of `search-java-all` carries a short name that the profile knows.
 

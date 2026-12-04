@@ -203,7 +203,7 @@ func TestEveryPluginSaysWhatItDoes(t *testing.T) {
 	}{
 		"java":    {[]string{"VFOX_JAVA_GITHUB_MIRROR"}, []string{".sdkmanrc"}},
 		"nodejs":  {[]string{"VFOX_NODEJS_MIRROR", "VFOX_NODEJS_LIBC"}, []string{".node-version", ".nvmrc"}},
-		"flutter": {[]string{"FLUTTER_STORAGE_BASE_URL", "VFOX_FLUTTER_GITHUB_MIRROR"}, nil},
+		"flutter": {[]string{"FLUTTER_STORAGE_BASE_URL", "VFOX_FLUTTER_GITHUB_MIRROR", "VFOX_FLUTTER_OHOS_REPOSITORY"}, nil},
 		"gradle":  {[]string{"VFOX_GRADLE_MIRRORS"}, []string{"gradle/wrapper/gradle-wrapper.properties"}},
 		"golang":  {[]string{"VFOX_GOLANG_MIRROR"}, nil},
 		"python":  {[]string{"VFOX_PYTHON_MIRROR", "VFOX_PYTHON_USE_UV_BUILD", "VFOX_PYTHON_UV_BUILD_MIRROR", "VFOX_PYTHON_UV_LIBC"}, []string{".python-version"}},

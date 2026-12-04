@@ -785,9 +785,9 @@ func profiles(s *appsession.Session, c shooter) {
 
 	choose(s, "flutter")
 	s.ClickButton("Add version")
-	s.WaitForText("460 versions")
+	s.WaitForText("483 versions")
 	s.ClickButton("stable")
-	s.WaitForTextGone("460 versions")
+	s.WaitForTextGone("483 versions")
 	c.shot(s, "flutter-available")
 
 	choose(s, "nodejs")

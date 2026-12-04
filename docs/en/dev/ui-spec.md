@@ -565,7 +565,7 @@ are its chips):
 
 - `optionsVariables`: one item per environment variable the plugin reads (the
   GitHub mirror of Java and Flutter, the download mirror of Node.js, the
-  storage mirror of Flutter, the C library of Node.js, tagged
+  storage mirror and the OpenHarmony repository of Flutter, the C library of Node.js, tagged
   `optionsVariableAdvanced`), with the variable name, its value (with the name
   of the mirror, if it is one that was checked) or `optionsVariableUnset` (Default), and
   `optionsVariableChange`, which opens the [variable dialog](#choices-and-names).

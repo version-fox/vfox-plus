@@ -57,8 +57,8 @@
         "zh": "Flutter 存储镜像"
       },
       "help": {
-        "en": "Where the release index and the archives come from, and where the flutter tool itself downloads from. It has to stay set for the flutter command as well.",
-        "zh": "发行版索引和压缩包的来源，flutter 工具自己的下载也走这里。运行 flutter 命令时它也需要保持设置。"
+        "en": "Where the release index and the archives come from, and where the flutter tool itself downloads from. It has to stay set for the flutter command as well. CERNET answers 404 while none of its mirrors has a recent copy of Flutter.",
+        "zh": "发行版索引和压缩包的来源，flutter 工具自己的下载也走这里。运行 flutter 命令时它也需要保持设置。CERNET 的各镜像都没有较新的 Flutter 副本时，它回应 404。"
       },
       "kind": "url",
       "presets": [
@@ -97,6 +97,25 @@
         }
       ],
       "example": "https://gh-proxy.org/"
+    },
+    {
+      "key": "VFOX_FLUTTER_OHOS_REPOSITORY",
+      "label": {
+        "en": "OpenHarmony repository",
+        "zh": "OpenHarmony 仓库"
+      },
+      "help": {
+        "en": "Another repository to fetch the code of an OpenHarmony build from, such as a mirror you keep: a URL or an absolute path that git takes. The list of releases and their commits still come from gitcode.com.",
+        "zh": "从另一个仓库获取 OpenHarmony 构建的代码，例如你自己维护的镜像：git 能用的网址或绝对路径。版本列表和各版本的提交仍然来自 gitcode.com。"
+      },
+      "kind": "text",
+      "presets": [
+        {
+          "value": "https://atomgit.com/CPF-Flutter/flutter_flutter.git",
+          "name": "AtomGit"
+        }
+      ],
+      "example": "https://atomgit.com/CPF-Flutter/flutter_flutter.git"
     }
   ],
   "facets": [
@@ -223,7 +242,37 @@
         ]
       },
       "source": "fvm",
-      "path": "${FVM_CACHE_PATH:-~/fvm}/versions/*",
+      "path": "${FVM_CACHE_PATH:-${FVM_HOME:-~/fvm}}/versions/*",
+      "program": "bin/flutter",
+      "version": {
+        "file": "bin/cache/flutter.version.json",
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": [
+          "linux",
+          "darwin"
+        ]
+      },
+      "source": "fvm",
+      "path": "${FVM_CACHE_PATH:-${FVM_HOME:-~/fvm}}/versions/*",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": [
+          "linux",
+          "darwin"
+        ]
+      },
+      "source": "fvm",
+      "path": "${FVM_CACHE_PATH:-${FVM_HOME:-~/fvm}}/versions/*",
       "program": "bin/flutter"
     },
     {
@@ -231,7 +280,31 @@
         "os": "windows"
       },
       "source": "fvm",
-      "path": "${FVM_CACHE_PATH:-~/fvm}/versions/*",
+      "path": "${FVM_CACHE_PATH:-${FVM_HOME:-~/fvm}}/versions/*",
+      "program": "bin/flutter.bat",
+      "version": {
+        "file": "bin/cache/flutter.version.json",
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "windows"
+      },
+      "source": "fvm",
+      "path": "${FVM_CACHE_PATH:-${FVM_HOME:-~/fvm}}/versions/*",
+      "program": "bin/flutter.bat",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "windows"
+      },
+      "source": "fvm",
+      "path": "${FVM_CACHE_PATH:-${FVM_HOME:-~/fvm}}/versions/*",
       "program": "bin/flutter.bat"
     },
     {
@@ -247,7 +320,23 @@
       "program": "bin/flutter",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": [
+          "linux",
+          "darwin"
+        ]
+      },
+      "source": "puro",
+      "path": "~/.puro/envs/*",
+      "home": "flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -262,7 +351,7 @@
       "program": "bin/flutter",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
       }
     },
     {
@@ -277,7 +366,7 @@
       "program": "bin/flutter",
       "version": {
         "file": "version",
-        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -292,7 +381,7 @@
       "program": "bin/flutter",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
       }
     },
     {
@@ -307,7 +396,7 @@
       "program": "bin/flutter",
       "version": {
         "file": "version",
-        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -322,7 +411,7 @@
       "program": "bin/flutter",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
       }
     },
     {
@@ -337,7 +426,7 @@
       "program": "bin/flutter",
       "version": {
         "file": "version",
-        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -352,7 +441,7 @@
       "program": "bin/flutter",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
       }
     },
     {
@@ -367,7 +456,7 @@
       "program": "bin/flutter",
       "version": {
         "file": "version",
-        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -382,7 +471,7 @@
       "program": "bin/flutter",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
       }
     },
     {
@@ -397,7 +486,7 @@
       "program": "bin/flutter",
       "version": {
         "file": "version",
-        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -409,7 +498,19 @@
       "program": "bin/flutter",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "darwin"
+      },
+      "source": "homebrew",
+      "path": "/opt/homebrew/share/flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -421,7 +522,119 @@
       "program": "bin/flutter",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "darwin"
+      },
+      "source": "homebrew",
+      "path": "/usr/local/share/flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "darwin"
+      },
+      "source": "homebrew",
+      "path": "/opt/homebrew/Caskroom/flutter/*",
+      "home": "flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "bin/cache/flutter.version.json",
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "darwin"
+      },
+      "source": "homebrew",
+      "path": "/opt/homebrew/Caskroom/flutter/*",
+      "home": "flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "darwin"
+      },
+      "source": "homebrew",
+      "path": "/usr/local/Caskroom/flutter/*",
+      "home": "flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "bin/cache/flutter.version.json",
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "darwin"
+      },
+      "source": "homebrew",
+      "path": "/usr/local/Caskroom/flutter/*",
+      "home": "flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "homebrew",
+      "path": "/home/linuxbrew/.linuxbrew/share/flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "bin/cache/flutter.version.json",
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "homebrew",
+      "path": "/home/linuxbrew/.linuxbrew/share/flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "homebrew",
+      "path": "~/.linuxbrew/share/flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "bin/cache/flutter.version.json",
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "homebrew",
+      "path": "~/.linuxbrew/share/flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -433,7 +646,19 @@
       "program": "bin/flutter",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "snap",
+      "path": "~/snap/flutter/common/flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -448,7 +673,22 @@
       "program": "bin/flutter",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": [
+          "linux",
+          "darwin"
+        ]
+      },
+      "source": "asdf",
+      "path": "${ASDF_DATA_DIR:-~/.asdf}/installs/flutter/*",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -459,11 +699,26 @@
         ]
       },
       "source": "mise",
-      "path": "${MISE_DATA_DIR:-~/.local/share/mise}/installs/flutter/*",
+      "path": "${MISE_DATA_DIR:-${XDG_DATA_HOME:-~/.local/share}/mise}/installs/flutter/*",
       "program": "bin/flutter",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": [
+          "linux",
+          "darwin"
+        ]
+      },
+      "source": "mise",
+      "path": "${MISE_DATA_DIR:-${XDG_DATA_HOME:-~/.local/share}/mise}/installs/flutter/*",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -471,11 +726,23 @@
         "os": "windows"
       },
       "source": "mise",
-      "path": "${MISE_DATA_DIR:-${LOCALAPPDATA}/mise}/installs/flutter/*",
+      "path": "${MISE_DATA_DIR:-${XDG_DATA_HOME:-${LOCALAPPDATA}}/mise}/installs/flutter/*",
       "program": "bin/flutter.bat",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "windows"
+      },
+      "source": "mise",
+      "path": "${MISE_DATA_DIR:-${XDG_DATA_HOME:-${LOCALAPPDATA}}/mise}/installs/flutter/*",
+      "program": "bin/flutter.bat",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -487,7 +754,7 @@
       "program": "bin/flutter.bat",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
       }
     },
     {
@@ -499,7 +766,7 @@
       "program": "bin/flutter.bat",
       "version": {
         "file": "version",
-        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -511,7 +778,7 @@
       "program": "bin/flutter.bat",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
       }
     },
     {
@@ -523,7 +790,7 @@
       "program": "bin/flutter.bat",
       "version": {
         "file": "version",
-        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -535,7 +802,7 @@
       "program": "bin/flutter.bat",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
       }
     },
     {
@@ -547,7 +814,7 @@
       "program": "bin/flutter.bat",
       "version": {
         "file": "version",
-        "pattern": "^(?P<version>[0-9][0-9A-Za-z.+-]*)"
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     },
     {
@@ -559,7 +826,19 @@
       "program": "bin/flutter.bat",
       "version": {
         "file": "bin/cache/flutter.version.json",
-        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>[^\"]+)\""
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "windows"
+      },
+      "source": "scoop",
+      "path": "${SCOOP:-~/scoop}/apps/flutter/*",
+      "program": "bin/flutter.bat",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
       }
     }
   ]

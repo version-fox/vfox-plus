@@ -165,9 +165,14 @@ func TestTheProfilesFindTheSDKsOfWindows(t *testing.T) {
 		"/Program Files/CMake/share/cmake-3.31/x":                               "",
 		"/src/flutter/bin/flutter.bat":                                          "x",
 		"/src/flutter/version":                                                  "3.24.5",
-		"/xampp/php/php.exe":                                                    "x",
-		h + "/scoop/apps/maven/3.9.9/bin/mvn.cmd":                               "x",
-		h + "/scoop/apps/gradle/8.11.1/bin/gradle.bat":                          "x",
+		// Flutter of FVM, whose channel records its release, and of mise.
+		h + "/fvm/versions/stable/bin/flutter.bat":                        "x",
+		h + "/fvm/versions/stable/bin/cache/flutter.version.json":         `{"flutterVersion": "3.29.0"}`,
+		h + "/AppData/Local/mise/installs/flutter/3.32.8/bin/flutter.bat": "x",
+		h + "/AppData/Local/mise/installs/flutter/3.32.8/version":         "3.32.8\r\n",
+		"/xampp/php/php.exe":                           "x",
+		h + "/scoop/apps/maven/3.9.9/bin/mvn.cmd":      "x",
+		h + "/scoop/apps/gradle/8.11.1/bin/gradle.bat": "x",
 		// Gradle wherever vfox-gradle looks for it: any folder of C:\Gradle, the
 		// installer's folder, the other apps of Scoop and its global ones,
 		// Chocolatey, and mise, whose default backend keeps the home one level down.
@@ -203,6 +208,8 @@ func TestTheProfilesFindTheSDKsOfWindows(t *testing.T) {
 		`clang llvm 19 ` + p + `\LLVM`,
 		`cmake kitware 3.31 ` + p + `\CMake`,
 		`flutter manual 3.24.5 C:\src\flutter`,
+		`flutter fvm 3.29.0 ` + u + `\fvm\versions\stable`,
+		`flutter mise 3.32.8 ` + u + `\AppData\Local\mise\installs\flutter\3.32.8`,
 		`php xampp  C:\xampp\php`,
 		`maven scoop 3.9.9 ` + u + `\scoop\apps\maven\3.9.9`,
 		`gradle scoop 8.11.1 ` + u + `\scoop\apps\gradle\8.11.1`,
