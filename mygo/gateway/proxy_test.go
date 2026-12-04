@@ -17,8 +17,10 @@ package gateway
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -252,6 +254,49 @@ func TestAnUploadIsForwardedWhole(t *testing.T) {
 	var answer struct{ Body string }
 	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil || answer.Body != payload {
 		t.Errorf("the upload arrived as %d bytes (%v), want %d", len(answer.Body), err, len(payload))
+	}
+}
+
+// lateEnd is a body whose end is read late: once it has said that it ended, the next read waits. The
+// transport of the proxy reads a body once more after it has sent it, to see that it has ended, and on a
+// busy computer that read comes after the answer of the instance has begun.
+type lateEnd struct {
+	io.ReadCloser
+	ended bool
+}
+
+func (b *lateEnd) Read(p []byte) (int, error) {
+	if b.ended {
+		time.Sleep(200 * time.Millisecond)
+	}
+	n, err := b.ReadCloser.Read(p)
+	b.ended = b.ended || errors.Is(err, io.EOF)
+	return n, err
+}
+
+// Go's server of HTTP/1 closes the body of a request as it begins to write the answer, unless the handler
+// asks it not to. A read of the proxy that came after that failed, and the proxy broke off the connection to
+// the instance: the browser got the answer cut short, as it once did of an application that was quitting.
+func TestAnAnswerComesWholeHoweverLateTheProxySeesTheEndOfTheRequest(t *testing.T) {
+	instance := startFakeInstance(t)
+	g, err := New(Options{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if strings.HasPrefix(request.URL.Path, "/api/") {
+			request.Body = &lateEnd{ReadCloser: request.Body}
+		}
+		g.Handler().ServeHTTP(writer, request)
+	}))
+	t.Cleanup(server.Close)
+	b := pairedBrowser(t, g, server)
+	pairGateway(t, b, instance.link())
+
+	response := b.send(http.MethodPost, "/api/slow-end", strings.NewReader(`{}`), map[string]string{"Origin": b.base})
+	body, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusAccepted || string(body) != `{"quitting":true}` {
+		t.Errorf("the answer: %d %q (%v)", response.StatusCode, body, err)
 	}
 }
 

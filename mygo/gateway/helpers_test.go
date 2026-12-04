@@ -307,6 +307,16 @@ func (f *fakeInstance) serve(writer http.ResponseWriter, request *http.Request) 
 		http.SetCookie(writer, &http.Cookie{Name: "leak", Value: "1", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(writer, `{}`)
+	case request.URL.Path == "/api/slow-end":
+		// An answer whose end comes a while after its beginning.
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(writer, `{"quitting":`)
+		if flusher, ok := writer.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		time.Sleep(500 * time.Millisecond)
+		_, _ = io.WriteString(writer, `true}`)
 	case request.URL.Path == "/api/echo":
 		writer.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(writer).Encode(map[string]string{"method": request.Method, "body": string(body)})
