@@ -265,11 +265,12 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，�
 
 ### 刷新率
 
-120 Hz 下一帧只有 8.3 ms，各端都要在这个预算内：
+120 Hz 下一帧只有 8.3 ms，各端按这个预算设计：
 
 - mygo：工具包按显示器的刷新率出帧。桌面有变化才出帧（见动效）。窗口由 CPU 绘制时（没有
   GPU，如虚拟机和 WSL），带缩放的转场每帧要重绘整页的每个像素，耗时 10 到 40 ms，所以工具包的
-  转场在那里只做淡入淡出（`kit.Env.Software`，由 `Painter.Accelerated` 设置）。
+  转场在那里只做淡入淡出（`kit.Env.Software`，由 `Painter.Accelerated` 设置）。总览的地图在那里超出预算：水流动时
+  一帧在 1 倍缩放下约 5 ms、2 倍下约 15 ms，1 倍下拖动旋转时约 50 ms（见[内存](memory.md#动效与内存)）。
 - Web 界面：动画用 `transform` 和 `opacity`，由合成器
   执行、不占页面主线程；不要动画 `left`、`top`、`height`。长列表设置
   `content-visibility: auto`，打开页面时只布局屏幕上的部分（插件卡片在比桌面慢六倍的

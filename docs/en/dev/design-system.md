@@ -359,13 +359,15 @@ the layers of a transition cost (see above).
 
 ### Refresh rate
 
-A frame has 8.3 ms at 120 Hz, and every client keeps within it:
+A frame has 8.3 ms at 120 Hz, which every client is built to keep within:
 
 - mygo: the toolkit draws at the refresh rate of the display, and the desktop draws a
   frame when something changes (see Motion). Where the CPU draws the window (no GPU, as
   in virtual machines and WSL), a transition that scales redraws every pixel of the page
   in each frame and takes 10 to 40 ms, which is why the toolkit's transitions only fade
-  there (`kit.Env.Software`, set from `Painter.Accelerated`).
+  there (`kit.Env.Software`, set from `Painter.Accelerated`). The overview's map goes past it
+  there: a frame of it takes about 5 ms at 1x and 15 ms at 2x while its water flows, and 50 ms
+  at 1x while it is turned ([memory](memory.md#motion-and-memory)).
 - Web interface: animate
   `transform` and `opacity`, which the compositor runs without the main thread
   of the page, and not `left`, `top` or `height`. A long list sets
