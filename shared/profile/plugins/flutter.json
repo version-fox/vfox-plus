@@ -641,6 +641,120 @@
       "when": {
         "os": "linux"
       },
+      "source": "homebrew",
+      "path": "/home/linuxbrew/.linuxbrew/Caskroom/flutter/*",
+      "home": "flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "bin/cache/flutter.version.json",
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "homebrew",
+      "path": "/home/linuxbrew/.linuxbrew/Caskroom/flutter/*",
+      "home": "flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "homebrew",
+      "path": "~/.linuxbrew/Caskroom/flutter/*",
+      "home": "flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "bin/cache/flutter.version.json",
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
+      "source": "homebrew",
+      "path": "~/.linuxbrew/Caskroom/flutter/*",
+      "home": "flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": [
+          "linux",
+          "darwin"
+        ]
+      },
+      "source": "homebrew",
+      "path": "${HOMEBREW_PREFIX}/share/flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "bin/cache/flutter.version.json",
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": [
+          "linux",
+          "darwin"
+        ]
+      },
+      "source": "homebrew",
+      "path": "${HOMEBREW_PREFIX}/share/flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": [
+          "linux",
+          "darwin"
+        ]
+      },
+      "source": "homebrew",
+      "path": "${HOMEBREW_PREFIX}/Caskroom/flutter/*",
+      "home": "flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "bin/cache/flutter.version.json",
+        "pattern": "\"flutterVersion\"\\s*:\\s*\"(?P<version>(?:[1-9]|0\\.[1-9])[^\"]*)\""
+      }
+    },
+    {
+      "when": {
+        "os": [
+          "linux",
+          "darwin"
+        ]
+      },
+      "source": "homebrew",
+      "path": "${HOMEBREW_PREFIX}/Caskroom/flutter/*",
+      "home": "flutter",
+      "program": "bin/flutter",
+      "version": {
+        "file": "version",
+        "pattern": "^(?P<version>(?:[1-9]|0\\.[1-9])[0-9A-Za-z.+-]*)"
+      }
+    },
+    {
+      "when": {
+        "os": "linux"
+      },
       "source": "snap",
       "path": "~/snap/flutter/common/flutter",
       "program": "bin/flutter",

@@ -20,6 +20,7 @@
 package installs
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -243,6 +244,32 @@ func TestTheProfilesFindFlutterWhereItsPluginLooks(t *testing.T) {
 		"flutter homebrew 3.50.1 /home/linuxbrew/.linuxbrew/share/flutter",
 		"flutter homebrew 3.7.0 " + h + "/.linuxbrew/share/flutter",
 	})
+	// Casks that keep the SDK in their Caskroom, in the prefixes of Linux and in one that HOMEBREW_PREFIX
+	// names, whose share/flutter its own Caskroom links.
+	files = map[string]string{
+		"/home/linuxbrew/.linuxbrew/Caskroom/flutter/3.29.0/flutter/bin/flutter":                    "x",
+		"/home/linuxbrew/.linuxbrew/Caskroom/flutter/3.29.0/flutter/bin/cache/flutter.version.json": record("3.29.0"),
+		h + "/.linuxbrew/Caskroom/flutter/3.27.4/flutter/bin/flutter":                               "x",
+		h + "/.linuxbrew/Caskroom/flutter/3.27.4/flutter/version":                                   "3.27.4\n",
+		"/srv/brew/share/flutter/bin/flutter":                                                       "x",
+		"/srv/brew/share/flutter/bin/cache/flutter.version.json":                                    record("3.50.2"),
+		"/srv/brew/Caskroom/flutter/3.50.2/flutter":                                                 "->../../../share/flutter",
+		"/srv/brew/Caskroom/flutter/3.24.5/flutter/bin/flutter":                                     "x",
+		"/srv/brew/Caskroom/flutter/3.24.5/flutter/version":                                         "3.24.5\n",
+	}
+	for _, goos := range []string{"linux", "darwin"} {
+		want := []string{
+			"flutter homebrew 3.50.2 /srv/brew/share/flutter",
+			"flutter homebrew 3.24.5 /srv/brew/Caskroom/flutter/3.24.5/flutter",
+		}
+		if goos == "linux" {
+			want = append(want,
+				"flutter homebrew 3.29.0 /home/linuxbrew/.linuxbrew/Caskroom/flutter/3.29.0/flutter",
+				"flutter homebrew 3.27.4 "+h+"/.linuxbrew/Caskroom/flutter/3.27.4/flutter",
+			)
+		}
+		expect(t, find(t, goos, files, map[string]string{"HOMEBREW_PREFIX": "/srv/brew/"}), want)
+	}
 }
 
 // The Dart that Flutter brings, in a Flutter unpacked by hand and in that of the cask of Homebrew, which
@@ -283,7 +310,7 @@ func TestTheProfilesFindTheDartThatFlutterBrings(t *testing.T) {
 }
 
 // The Dart of the formulae of Homebrew: dart of the tap of Dart, and dart-sdk of homebrew-core. Both keep
-// the SDK in libexec of their keg, which opt links.
+// the SDK in libexec of their keg in the Cellar, which opt links.
 func TestTheProfilesFindTheDartOfHomebrewsFormulae(t *testing.T) {
 	const h = "/home/tester"
 	dart := func(goos string, kegs map[string]string, want ...string) {
@@ -323,6 +350,50 @@ func TestTheProfilesFindTheDartOfHomebrewsFormulae(t *testing.T) {
 		"dart homebrew 3.13.5 /opt/homebrew/opt/dart/libexec",
 		"dart homebrew 3.14.2 /opt/homebrew/opt/dart-sdk/libexec",
 	)
+}
+
+// The kegs of the formulae of Homebrew in its Cellar, those that opt does not link too, and in the prefix that
+// HOMEBREW_PREFIX names, with the Dart of its flutter cask. A keg that opt links is listed once, by its
+// own folder.
+func TestTheProfilesFindTheDartOfHomebrewsKegs(t *testing.T) {
+	const h = "/home/tester"
+	files := map[string]string{}
+	keg := func(folder, version string) {
+		files[folder+"/libexec/bin/dart"] = "x"
+		files[folder+"/libexec/version"] = version + "\n"
+	}
+	keg("/home/linuxbrew/.linuxbrew/Cellar/dart/3.13.5", "3.13.5")
+	keg(h+"/.linuxbrew/Cellar/dart-sdk/3.12.2", "3.12.2")
+	keg("/opt/homebrew/Cellar/dart/3.11.6", "3.11.6")
+	keg("/usr/local/Cellar/dart-sdk/3.10.4", "3.10.4")
+	keg("/srv/brew/Cellar/dart/3.14.1", "3.14.1")
+	keg("/srv/brew/Cellar/dart-sdk/3.14.2_1", "3.14.2")
+	files["/srv/brew/opt/dart-sdk"] = "->../Cellar/dart-sdk/3.14.2_1"
+	files["/srv/brew/share/flutter/bin/cache/dart-sdk/bin/dart"] = "x"
+	files["/srv/brew/share/flutter/bin/cache/dart-sdk/version"] = "3.14.0\n"
+	dart := func(goos string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, line := range find(t, goos, files, map[string]string{"HOMEBREW_PREFIX": "/srv/brew"}) {
+			if strings.HasPrefix(line, "dart ") {
+				got = append(got, line)
+			}
+		}
+		expect(t, got, want)
+	}
+	custom := []string{
+		"dart flutter 3.14.0 /srv/brew/share/flutter/bin/cache/dart-sdk",
+		"dart homebrew 3.14.1 /srv/brew/Cellar/dart/3.14.1/libexec",
+		"dart homebrew 3.14.2 /srv/brew/Cellar/dart-sdk/3.14.2_1/libexec",
+	}
+	dart("linux", append(slices.Clone(custom),
+		"dart homebrew 3.13.5 /home/linuxbrew/.linuxbrew/Cellar/dart/3.13.5/libexec",
+		"dart homebrew 3.12.2 "+h+"/.linuxbrew/Cellar/dart-sdk/3.12.2/libexec",
+	)...)
+	dart("darwin", append(slices.Clone(custom),
+		"dart homebrew 3.11.6 /opt/homebrew/Cellar/dart/3.11.6/libexec",
+		"dart homebrew 3.10.4 /usr/local/Cellar/dart-sdk/3.10.4/libexec",
+	)...)
 }
 
 func TestTheProfilesFindTheSDKsOfMacOS(t *testing.T) {

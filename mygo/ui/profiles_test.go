@@ -36,7 +36,7 @@ func javaRunner() *testsupport.FakeProcessRunner {
 			Stdout: "java\x1f0.6.5\x1fhttps://github.com/version-fox/vfox-java\x1f/home/u/.vfox/cache/java\x1fSupport for multiple JDK distributions, such as: Oracle, Graalvm, Eclipse & more.",
 		}).
 		On("info flutter --format "+vfox.PluginInfoTemplate, core.ProcessOutput{
-			Stdout: "flutter\x1f0.2.8\x1fhttps://github.com/version-fox/vfox-flutter\x1f/home/u/.vfox/cache/flutter\x1fFlutter plugin, https://flutter.dev",
+			Stdout: "flutter\x1f0.2.9\x1fhttps://github.com/version-fox/vfox-flutter\x1f/home/u/.vfox/cache/flutter\x1fFlutter plugin, https://flutter.dev",
 		})
 }
 
@@ -139,7 +139,7 @@ func profileRunner(plugin string) *testsupport.FakeProcessRunner {
 	var version, pluginVersion, description, search string
 	switch plugin {
 	case "dart":
-		version, pluginVersion, description = "3.14.0", "0.1.3", "Dart SDK"
+		version, pluginVersion, description = "3.14.0", "0.1.4", "Dart SDK"
 		search = "Available versions:\n - 3.14.0 (stable)\n - 3.14.0 (dev)\n - 3.13.0 (beta)\n"
 	case "kotlin":
 		version, pluginVersion, description = "2.4.21", "0.1.5", "Kotlin compiler"
@@ -458,7 +458,7 @@ func TestTheChannelsAndTheArchitecturesOfFlutterAreFilterChips(t *testing.T) {
 	ta.app.model().Installed.Load()
 	ta.until("flutter", func() bool { _, ok := ta.app.model().InstalledSdk("flutter"); return ok })
 	ta.openAvailable("flutter")
-	ta.mustText("483 versions")
+	ta.mustText("484 versions")
 	for _, chip := range []string{"stable", "beta", "dev", "OpenHarmony", "x64"} {
 		if _, ok := ta.find(kit.RoleButton, chip); !ok {
 			t.Errorf("no chip %q: %q", chip, ta.texts())
@@ -471,7 +471,7 @@ func TestTheChannelsAndTheArchitecturesOfFlutterAreFilterChips(t *testing.T) {
 	ta.mustText("30 versions")
 	ta.button("OpenHarmony")
 	ta.button("x64")
-	ta.mustText("319 versions")
+	ta.mustText("320 versions")
 	ta.snapshot("flutter-chips")
 }
 
