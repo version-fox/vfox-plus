@@ -57,14 +57,14 @@ SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" vfxtool build-msix \
 
 ## 在 Windows 11 安装
 
-从 GitHub release 下载 `vfox-plus_<版本>.msixbundle`，在管理员 PowerShell 中安装：
+从 GitHub release 下载 `vfox-plus_<版本>.msixbundle`，在要使用它的账户的 PowerShell 中安装：
 
 ```powershell
 Add-AppxPackage -Path .\vfox-plus_<版本>.msixbundle
 ```
 
-发布的 bundle 由 Windows 信任的证书签名，所以不需要 `-AllowUnsigned`，也不需要在机器上做任何步骤。部署平台
-自动选择与本机匹配的架构切片，包为所有用户安装。卸载：
+发布的 bundle 由 Windows 信任的证书签名，所以不需要 `-AllowUnsigned`，不需要在机器上做任何步骤，也不需要管理员权限。
+部署平台自动选择与本机匹配的架构切片，包安装给运行命令的账户：在用另一个管理员账户提权的 shell 里运行，它会装给那个账户。卸载：
 
 ```powershell
 Remove-AppxPackage -Package dev.vfox.VfoxPlus_<版本>_neutral_~_<发布者标识>
@@ -76,7 +76,7 @@ Remove-AppxPackage -Package dev.vfox.VfoxPlus_<版本>_neutral_~_<发布者标�
 签名发布之前的版本（未签名或自签名的）发布者不同，因而是另一个包，会与已签名的包并存。用上面的命令把它卸载一次。
 
 CI 运行的 `vfox-plus-windows` 构件里是未签名的 bundle，旁边是暂存的可执行文件与 Windows 版 `vfxtool.exe`。
-其中的包供测试用：只能用 `Add-AppxPackage -AllowUnsigned` 安装。
+其中的包供测试用：只能在管理员 PowerShell 中用 `Add-AppxPackage -AllowUnsigned` 安装。
 
 不打包直接从源码跑，在 Windows 上构建后直接运行 exe 即可。
 

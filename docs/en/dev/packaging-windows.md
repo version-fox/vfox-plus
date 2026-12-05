@@ -80,16 +80,17 @@ See [Signing notes](#signing-notes-for-maintainers) for why.
 ## Installing on Windows 11
 
 Download `vfox-plus_<version>.msixbundle` from the GitHub release, then install it
-in an elevated PowerShell:
+in a PowerShell of the account that is to use it:
 
 ```powershell
 Add-AppxPackage -Path .\vfox-plus_<version>.msixbundle
 ```
 
 The release bundle is signed with a certificate that Windows trusts, so it needs
-no `-AllowUnsigned` and no step on the machine. The deployment platform picks the
-slice matching the machine, and the package installs for all users. To remove it
-again:
+no `-AllowUnsigned`, no step on the machine and no administrator. The deployment
+platform picks the slice matching the machine, and the package is installed for the
+account that runs the command: in a shell elevated with the account of another
+administrator it would be installed for that account. To remove it again:
 
 ```powershell
 Remove-AppxPackage -Package dev.vfox.VfoxPlus_<version>_neutral_~_<publisher-id>
@@ -106,7 +107,7 @@ Remove it once with the command above.
 
 The `vfox-plus-windows` artifact of a CI run holds the unsigned bundle next to the
 staged executables and a Windows `vfxtool.exe`. Its packages are for tests: they
-install with `Add-AppxPackage -AllowUnsigned` only.
+install with `Add-AppxPackage -AllowUnsigned` only, in an elevated PowerShell.
 
 To run from source without packaging, build on Windows and run the exe directly.
 

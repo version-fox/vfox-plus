@@ -555,8 +555,17 @@ cleared. When a task finishes while you look at another page, a message reports 
 - **Other devices**: whether phones, the gateway and other computers on the network may
   connect, over HTTPS, and whether vfox-plus keeps running without its window for them
   (lightweight mode). See [Other devices and the lightweight mode](remote.md).
+- **SSH hosts**: add machines that you reach over SSH (see [SSH hosts](#ssh-hosts)).
 - **vfox**: which executable is used (detected automatically, or pick your
   own) and extra environment variables such as download mirrors.
+- **Application updates**: the version of vfox-plus. It looks for a newer release
+  on GitHub when it starts, and when you choose **Check for updates**; for a newer
+  one, **Download** fetches the package for your system, keeps it only when it
+  matches the SHA-256 that GitHub publishes, and shows where it is: vfox-plus does
+  not install it itself. **Open releases** opens the page of the release. The
+  **Update mirror** is a prefix for the downloads from GitHub, such as
+  `https://gh-proxy.org/`; updates, installing vfox and the online directory of
+  plugin profiles use it, and an empty one downloads directly.
 - **vfox configuration**: proxy, registry, storage directory, legacy version
   files, caches and timeouts, diagnostics (`diagnostics.onUse`) and PATH order
   (`path.mode` baseline by default) — switches, menus and text fields; clearing a field resets

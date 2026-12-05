@@ -69,7 +69,10 @@ through the [gateway](gateway.md).
 
 Download the `.msixbundle` of the
 [latest GitHub release](https://github.com/version-fox/vfox-plus/releases/latest),
-and install it in an elevated PowerShell:
+and install it in a PowerShell of the account that is to use it. It needs no
+administrator: `Add-AppxPackage` installs the package for the account that runs
+it, so in a shell elevated with the account of another administrator it would be
+installed for that account:
 
 ```powershell
 Add-AppxPackage -Path .\vfox-plus_<version>.msixbundle

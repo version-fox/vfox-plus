@@ -55,7 +55,7 @@ vfox-plus 是桌面应用：不接受任何参数，需要桌面会话来显示�
 
 ## Windows 11
 
-从[最新的 GitHub release](https://github.com/version-fox/vfox-plus/releases/latest) 下载 `.msixbundle`，用管理员 PowerShell 安装：
+从[最新的 GitHub release](https://github.com/version-fox/vfox-plus/releases/latest) 下载 `.msixbundle`，用要使用它的账户的 PowerShell 安装。不需要管理员权限：`Add-AppxPackage` 把包安装给运行它的账户，所以在用另一个管理员账户提权的 shell 里运行，包会装给那个账户：
 
 ```powershell
 Add-AppxPackage -Path .\vfox-plus_<version>.msixbundle
