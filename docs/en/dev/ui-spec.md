@@ -781,7 +781,8 @@ Grouped in segmented lists:
   [the CLI contract](vfox-cli-contract.md#configuration) — switches for booleans
   (among them `diagnostics.onUse`), a menu for `legacyVersionFile.strategy` and for
   `path.mode` (`pathModeLegacy`, `pathModeBaseline`, `pathModeAggressive`), text fields
-  (saved on Enter or when leaving the field; clearing a field resets the key) for the
+  (saved on Enter or when leaving the field; clearing a field resets the key; a value
+  that vfox refuses gives way to the one it kept) for the
   rest, and `configOther` for keys the GUI does not know. A key that holds a list or a
   table, such as `path.preserve` or `diagnostics.ignore`, which `vfox config` cannot set,
   is shown as vfox prints it, with `configListReadOnly` and, when it is not empty,
@@ -789,6 +790,10 @@ Grouped in segmented lists:
   The web interface lists every key with its value and a menu: *Edit* opens a dialog with a
   field, in which an empty value resets the key and which stays open with what the computer
   says where vfox refuses the value, and *Reset* takes the key back to its default.
+- **Application updates** (desktop): the version with the check for a newer release, which
+  offers its package or the releases page, and the update mirror (`updateMirror`, a prefix
+  for GitHub downloads), a text field saved on Enter or when leaving the field that follows
+  the setting where it changes elsewhere.
 - **About**: application name, version and license, links to the source code
   and the vfox documentation, and the open-source licenses of the dependencies,
   including the bundled Material Symbols icons (Apache-2.0, Google).

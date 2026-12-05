@@ -482,11 +482,13 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   `environmentExecutableTitle`）；下面的 vfox 配置也是该环境的。
 - **vfox 配置**：[CLI 契约](vfox-cli-contract.md#配置)每键一编辑器——布尔开关（含
   `diagnostics.onUse`）、`legacyVersionFile.strategy` 与 `path.mode` 菜单（`pathModeLegacy`、
-  `pathModeBaseline`、`pathModeAggressive`）、其余文本框（回车或失焦保存；清空重置），未知键 `configOther`。保存列表或表的键
+  `pathModeBaseline`、`pathModeAggressive`）、其余文本框（回车或失焦保存；清空重置；vfox 拒绝的值让位给它保留的值），未知键 `configOther`。保存列表或表的键
   （如 `path.preserve`、`diagnostics.ignore`）`vfox config` 无法设置，按 vfox 打印的样子显示，带 `configListReadOnly`，非空时
   带 `actionReset`。`aliases` 不在这里编辑：插件的别名在它的选项里。网页界面列出每个键及其值，各有一个菜单：
   *修改*打开带输入框的对话框，清空即重置该键，vfox 拒绝这个值时对话框保持打开并显示电脑给出的原因；
   *重置*把该键恢复为默认值。
+- **应用更新**（桌面端）：版本与检查新版本，有新版本时提供其安装包或发布页；以及更新镜像（`updateMirror`，GitHub
+  下载的前缀）：回车或失焦保存的文本框，设置在别处改变时它跟随。
 - **关于**：应用名、版本与许可证，源码与 vfox 文档链接，依赖开源许可证含打包的
   Material Symbols 图标（Apache-2.0，Google）。
 

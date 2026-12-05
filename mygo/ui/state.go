@@ -87,6 +87,8 @@ type pageStates struct {
 	pairing *pairingState
 
 	updateMirrorReady bool
+	// updateMirrorSeen is the mirror of the settings that updateMirrorText was filled with last.
+	updateMirrorSeen  string
 	updateMirrorText  string
 	updateChecking    bool
 	updateChecked     bool

@@ -367,7 +367,7 @@ func (a *App) setExecutable(model *state.EnvModel, path string) {
 // updateSection checks for new releases of vfox-plus and downloads the
 // package for this platform, from GitHub or through the mirror prefix.
 func (a *App) updateSection(k kit.Ctx) {
-	a.updateMirrorInitial()
+	a.followUpdateMirror()
 	status, action := a.updateStatus(k)
 	items := []kit.ListItemSpec{
 		{
@@ -395,13 +395,29 @@ func (a *App) updateSection(k kit.Ctx) {
 		Trailing: func() {
 			kit.TextField(k, kit.TextFieldSpec{
 				ID: "update-mirror-field", Hint: "https://gh-proxy.org/", Text: &a.pages.updateMirrorText,
-				Monospace: true, OnSubmit: func(text string) { a.saveUpdateMirror(text) },
-				OnBlur: func(text string) { a.pages.updateMirrorText = text },
+				Monospace: true, OnSubmit: a.keepUpdateMirror, OnBlur: a.keepUpdateMirror,
 			}).Width(min(scaled(k, 300), a.settingsContentWidth(k)))
 		},
 	})
 	kit.GroupHeader(k, a.T("updateTitle"), nil)
 	kit.ListGroup(k, items...)
+}
+
+// followUpdateMirror keeps the field of the mirror with the one of the settings, also when it
+// changed elsewhere, as the field of the port is.
+func (a *App) followUpdateMirror() {
+	a.updateMirrorInitial()
+	if stored := a.workspace.Settings.Settings().UpdateMirror; stored != a.pages.updateMirrorSeen {
+		a.pages.updateMirrorSeen, a.pages.updateMirrorText = stored, stored
+	}
+}
+
+// keepUpdateMirror saves the mirror when its field is submitted or left, where the person
+// changed it.
+func (a *App) keepUpdateMirror(text string) {
+	if value := strings.TrimSpace(text); value != a.workspace.Settings.Settings().UpdateMirror {
+		a.saveUpdateMirror(value)
+	}
 }
 
 // updateStatus is the subtitle of the update row and its trailing action:
@@ -534,14 +550,17 @@ func (a *App) configSection(k kit.Ctx) {
 	}
 }
 
-// saveConfig stores a vfox configuration value in the background, and says
-// whether that worked.
-func (a *App) saveConfig(save func() error) {
+// saveConfig stores a vfox configuration value in the background, says whether that worked,
+// and calls failed, if there is one, when it did not.
+func (a *App) saveConfig(save func() error, failed func()) {
 	go func() {
 		err := save()
 		a.post(func() {
 			if err != nil {
 				a.notify(describeError(err))
+				if failed != nil {
+					failed()
+				}
 				return
 			}
 			a.notify(a.T("settingsSaved"))
@@ -555,7 +574,7 @@ func (a *App) configSwitch(k kit.Ctx, key, iconName, title, subtitle string) kit
 	on := value == "true"
 	saving := config.IsSaving(key)
 	toggle := func() {
-		a.saveConfig(func() error { return config.Set(key, boolText(!on)) })
+		a.saveConfig(func() error { return config.Set(key, boolText(!on)) }, nil)
 	}
 	item := kit.ListItemSpec{
 		ID: key, Title: title, Subtitle: subtitle,
@@ -593,7 +612,7 @@ func (a *App) configChoice(k kit.Ctx, key, title string, choices []kit.Choice) k
 			kit.Dropdown(k, kit.DropdownSpec{
 				ID: key + ".dropdown", Value: value, Choices: choices, Disabled: config.IsSaving(key),
 				OnSelect: func(selection string) {
-					a.saveConfig(func() error { return config.Set(key, selection) })
+					a.saveConfig(func() error { return config.Set(key, selection) }, nil)
 				},
 			})
 		},
@@ -635,8 +654,7 @@ func (a *App) configText(k kit.Ctx, key, title, iconName, help, hint string, pic
 	}
 	save := func(text string) {
 		value := strings.TrimSpace(text)
-		// Submitting and then leaving the field must not save twice. If vfox
-		// rejects the value, the reload shows the stored value again.
+		// Submitting and then leaving the field must not save twice.
 		if value == memory.saved {
 			return
 		}
@@ -646,6 +664,15 @@ func (a *App) configText(k kit.Ctx, key, title, iconName, help, hint string, pic
 				return config.Reset(key)
 			}
 			return config.Set(key, value)
+		}, func() {
+			// vfox kept what it had, which the field says again, unless the person has typed on,
+			// and the value that it refused can be submitted again.
+			if memory.saved == value {
+				memory.saved = memory.stored
+			}
+			if strings.TrimSpace(memory.text) == value {
+				memory.text = memory.stored
+			}
 		})
 	}
 	return kit.ListItemSpec{
@@ -705,7 +732,7 @@ func (a *App) configList(k kit.Ctx, key, title, iconName string) kit.ListItemSpe
 		item.Trailing = func() {
 			kit.Button(k, kit.ButtonSpec{
 				ID: key + ".reset", Kind: kit.TextButton, Label: a.T("actionReset"), Disabled: config.IsSaving(key),
-				OnClick: func() { a.saveConfig(func() error { return config.Reset(key) }) },
+				OnClick: func() { a.saveConfig(func() error { return config.Reset(key) }, nil) },
 			})
 		}
 	}

@@ -17,8 +17,13 @@ package ui
 import (
 	"maps"
 	"testing"
+	"time"
 
+	mui "github.com/egoist/mygo/ui"
+
+	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -145,5 +150,118 @@ func TestTheStoredEnvironmentIsAddedToWhatIsTyped(t *testing.T) {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// tallSettings is the application on the page of the settings, in a window tall enough to show
+// all of them.
+func tallSettings(t *testing.T, runner *testsupport.FakeProcessRunner) *testApp {
+	t.Helper()
+	ta := newTestApp(t, runner, windowWidth, 3000, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.button("Settings")
+	ta.until("the vfox configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
+	ta.loaded()
+	return ta
+}
+
+// A value that vfox refuses does not stay in its field, which shows what vfox kept, and the same
+// value can be submitted again.
+func TestARejectedSettingOfVfoxGivesItsFieldTheStoredValueBack(t *testing.T) {
+	const refused = "config plugin.http.timeout 5"
+	runner := testsupport.FixtureRunner().On(refused, core.ProcessOutput{Stderr: "invalid duration\n", ExitCode: 1})
+	ta := tallSettings(t, runner)
+	field, ok := ta.fieldIn("Request timeout")
+	if !ok {
+		t.Fatalf("no field of the timeout: %q", ta.texts())
+	}
+	stored := field.Value()
+	for attempt := 1; attempt <= 2; attempt++ {
+		field, _ = ta.fieldIn("Request timeout")
+		ta.fill(field, "5", true)
+		ta.until("vfox to be asked", func() bool { return len(ta.runner.Calls(refused)) == attempt })
+		ta.until("the stored value to come back", func() bool {
+			field, _ = ta.fieldIn("Request timeout")
+			return field.Value() == stored
+		})
+	}
+}
+
+// What the person types while vfox is asked, and what vfox refuses of it is not in the way of, stays.
+func TestARefusalDoesNotTakeWhatWasTypedSince(t *testing.T) {
+	const refused = "config plugin.http.timeout 5"
+	answer := make(chan struct{})
+	runner := testsupport.FixtureRunner().OnDynamic(refused, func() core.ProcessOutput {
+		<-answer
+		return core.ProcessOutput{Stderr: "invalid duration\n", ExitCode: 1}
+	})
+	ta := tallSettings(t, runner)
+	field, _ := ta.fieldIn("Request timeout")
+	ta.fill(field, "5", true)
+	ta.until("vfox to be asked", func() bool { return len(ta.runner.Calls(refused)) == 1 })
+	field, _ = ta.fieldIn("Request timeout")
+	ta.fill(field, "5s", false)
+	close(answer)
+	ta.until("vfox to answer", func() bool { return !ta.app.model().VfoxConfig.IsSaving("plugin.http.timeout") })
+	ta.settle()
+	if field, _ = ta.fieldIn("Request timeout"); field.Value() != "5s" {
+		t.Errorf("the field holds %q", field.Value())
+	}
+}
+
+// clickInto gives the field the focus, as a click on it does.
+func (ta *testApp) clickInto(n *kit.Node) {
+	ta.t.Helper()
+	ta.tester.ClickAt(n.Rect.X+n.Rect.W/2, n.Rect.Y+n.Rect.H/2)
+	ta.settle()
+}
+
+// leave takes the focus from the field that has it, as the Tab key does.
+func (ta *testApp) leave() {
+	ta.t.Helper()
+	ta.tester.Key(0, mui.KeyTab)
+	ta.settle()
+	ta.tester.Advance(time.Second)
+}
+
+// updateMirrorField is the field of the mirror of the updates.
+func (ta *testApp) updateMirrorField() *kit.Node {
+	ta.t.Helper()
+	field, ok := ta.find(kit.RoleTextField, "https://gh-proxy.org/")
+	if !ok {
+		ta.t.Fatalf("no field of the mirror: %q", ta.texts())
+	}
+	return field
+}
+
+// The mirror of the updates is saved when its field is left, as the other fields of the settings
+// are, and not only on Enter.
+func TestTheUpdateMirrorIsSavedWhenItsFieldIsLeft(t *testing.T) {
+	ta := tallSettings(t, testsupport.FixtureRunner())
+	mirror := func() string { return ta.app.workspace.Settings.Settings().UpdateMirror }
+	// Leaving it as it was saves nothing, and says nothing.
+	ta.clickInto(ta.updateMirrorField())
+	ta.leave()
+	if ta.text("Saved") {
+		t.Errorf("a field that was left as it was says it saved: %q", ta.texts())
+	}
+	ta.clickInto(ta.updateMirrorField())
+	ta.tester.Type("https://gh-proxy.org/")
+	ta.settle()
+	ta.leave()
+	if got := mirror(); got != "https://gh-proxy.org/" {
+		t.Fatalf("the mirror is %q", got)
+	}
+	ta.mustText("Saved")
+	// The field shows the mirror that another device set, and leaving it does not undo that.
+	ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = "https://mirror.example/" })
+	field := ta.updateMirrorField()
+	if got := field.Value(); got != "https://mirror.example/" {
+		t.Fatalf("the field holds %q", got)
+	}
+	ta.clickInto(field)
+	ta.leave()
+	if got := mirror(); got != "https://mirror.example/" {
+		t.Errorf("the mirror is %q", got)
 	}
 }
