@@ -15,6 +15,8 @@
 package measureapk
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -36,6 +38,28 @@ const firstScreen = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 </hierarchy>
 `
 
+// The commands of bmgr that turn backups on to the local transport and leave them as they were, and what bmgr says to
+// each on a device whose backups were off and went to the cloud of Google.
+const (
+	backupsEnabled = "shell bmgr enabled 2>&1"
+	enableBackups  = "shell bmgr enable true 2>&1"
+	selectLocal    = "shell bmgr transport com.android.localtransport/.LocalTransport 2>&1"
+	wipeBackup     = "shell bmgr wipe com.android.localtransport/.LocalTransport dev.vfox.vfoxplus 2>&1"
+	selectCloud    = "shell bmgr transport com.google.android.gms/.backup.BackupTransportService 2>&1"
+	disableBackups = "shell bmgr enable false 2>&1"
+)
+
+var bmgrAnswers = map[string]string{
+	backupsEnabled: "Backup Manager currently disabled\n",
+	enableBackups:  "Backup Manager now enabled\n",
+	selectLocal: "Selected transport com.android.localtransport/.LocalTransport " +
+		"(formerly com.google.android.gms/.backup.BackupTransportService)\n",
+	wipeBackup: "Wiped backup data for dev.vfox.vfoxplus on com.android.localtransport/.LocalTransport\n",
+	selectCloud: "Selected transport com.google.android.gms/.backup.BackupTransportService " +
+		"(formerly com.android.localtransport/.LocalTransport)\n",
+	disableBackups: "Backup Manager now disabled\n",
+}
+
 // backupDevice is a fake device whose app the system backs up and restores: before are the screens until the
 // restore, after that which the restored app shows, and answers what bmgr says in place of success.
 type backupDevice struct {
@@ -49,15 +73,16 @@ func (d *backupDevice) run(t *testing.T) ([]string, error) {
 	s := d.session()
 	s.adb = func(args ...string) ([]byte, error) {
 		command := strings.Join(args, " ")
-		answer, ok := map[string]string{
-			"shell bmgr enable true": "Backup Manager now enabled\n",
-			"shell bmgr transport com.android.localtransport/.LocalTransport": "Selected transport\n",
-			"shell bmgr backupnow dev.vfox.vfoxplus": "Running non-incremental backup for 1 requested packages.\n" +
-				"Package @pm@ with result: Success\nPackage dev.vfox.vfoxplus with result: Success\nBackup finished with result: Success\n",
-			"shell bmgr list sets":                   "  1 : Local disk image\n",
-			"shell pm clear dev.vfox.vfoxplus":       "Success\n",
-			"shell bmgr restore 1 dev.vfox.vfoxplus": "restoreStarting: 1 packages\nonUpdate: 0 = dev.vfox.vfoxplus\nrestoreFinished: 0\ndone\n",
-		}[command]
+		answer, ok := bmgrAnswers[command]
+		if !ok {
+			answer, ok = map[string]string{
+				"shell bmgr backupnow dev.vfox.vfoxplus": "Running non-incremental backup for 1 requested packages.\n" +
+					"Package @pm@ with result: Success\nPackage dev.vfox.vfoxplus with result: Success\nBackup finished with result: Success\n",
+				"shell bmgr list sets":                   "  1 : Local disk image\n",
+				"shell pm clear dev.vfox.vfoxplus":       "Success\n",
+				"shell bmgr restore 1 dev.vfox.vfoxplus": "restoreStarting: 1 packages\nonUpdate: 0 = dev.vfox.vfoxplus\nrestoreFinished: 0\ndone\n",
+			}[command]
+		}
 		if !ok {
 			return d.adb(args...)
 		}
@@ -87,9 +112,10 @@ func TestTheRestoredBackupOfTheAppAsksToPairAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := "shell am start -S -W -n dev.vfox.vfoxplus/dev.mygo.MyGoActivity"
-	want := []string{start, "shell bmgr enable true", "shell bmgr transport com.android.localtransport/.LocalTransport",
+	// The backup is wiped, and backups are left as they were.
+	want := []string{start, backupsEnabled, enableBackups, selectLocal,
 		"shell bmgr backupnow dev.vfox.vfoxplus", "shell bmgr list sets", "shell pm clear dev.vfox.vfoxplus",
-		"shell bmgr restore 1 dev.vfox.vfoxplus", start}
+		"shell bmgr restore 1 dev.vfox.vfoxplus", start, wipeBackup, selectCloud, disableBackups}
 	if !slices.Equal(asked, want) {
 		t.Errorf("the device was asked for %q, want %q", asked, want)
 	}
@@ -111,12 +137,23 @@ func TestTheRestoredBackupOfTheAppMustNotSignIn(t *testing.T) {
 		"no restore": {tabsScreen, pairAgainScreen, map[string]string{
 			"shell bmgr restore 1 dev.vfox.vfoxplus": "restoreFinished: -1000\n"}, "no restore of the backup"},
 		"no transport": {tabsScreen, pairAgainScreen, map[string]string{
-			"shell bmgr transport com.android.localtransport/.LocalTransport": "Error: unknown transport\n"}, "unknown transport"},
+			selectLocal: "Unknown transport 'com.android.localtransport/.LocalTransport' specified; no changes made.\n"}, "Unknown transport"},
+		"not enabled": {tabsScreen, pairAgainScreen, map[string]string{
+			enableBackups: "Error: Could not access the Backup Manager.  Is the system running?\n"}, "Could not access the Backup Manager"},
+		"not wiped": {tabsScreen, pairAgainScreen, map[string]string{wipeBackup: "\n"}, "bmgr wipe"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := &backupDevice{fakeDevice: fakeDevice{screens: []string{test.before}}, after: test.after, answers: test.answers}
-			if _, err := d.run(t); err == nil || !strings.Contains(err.Error(), test.want) {
+			asked, err := d.run(t)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Errorf("err = %v, want one with %q", err, test.want)
+			}
+			// Once backups were turned on, they are left as they were, whatever fails after.
+			if slices.Contains(asked, enableBackups) != slices.Contains(asked, disableBackups) && test.answers[enableBackups] == "" {
+				t.Errorf("backups were not left as they were: %q", asked)
+			}
+			if slices.Contains(asked, "shell bmgr backupnow dev.vfox.vfoxplus") && !slices.Contains(asked, wipeBackup) {
+				t.Errorf("the backup was not wiped: %q", asked)
 			}
 		})
 	}
@@ -143,6 +180,9 @@ func TestAScreenThatUiautomatorCannotDumpIsNotTheOneBefore(t *testing.T) {
 		case command == "shell cat "+screenFile:
 			return []byte(file), nil
 		case strings.HasPrefix(command, "shell bmgr "), strings.HasPrefix(command, "shell pm clear "):
+			if answer, ok := bmgrAnswers[command]; ok {
+				return []byte(answer), nil
+			}
 			if strings.HasPrefix(command, "shell bmgr restore ") {
 				restored, d.screens, d.screenIndex = true, []string{d.after}, 0
 				return []byte("restoreFinished: 0\n"), nil
@@ -160,6 +200,34 @@ func TestAScreenThatUiautomatorCannotDumpIsNotTheOneBefore(t *testing.T) {
 	}
 	if failures != 0 {
 		t.Errorf("%d dumps that fail were not asked for", failures)
+	}
+}
+
+// TestAScreenThatUiautomatorCannotDumpOnceFailsNothing: where uiautomator now and then dumps no screen, as an
+// emulator of CI did, the checks read the screen again, those that read it once too.
+func TestAScreenThatUiautomatorCannotDumpOnceFailsNothing(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "link.txt")
+	if err := os.WriteFile(link, []byte("https://10.0.2.2:8443/auth/connect/tok123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := &fakeDevice{machine: inputMachine("80011"), logs: []string{"", pairedLogText("10.0.2.2", "AA:BB"), pairedLogText("10.0.2.2", "AA:BB")}}
+	var output strings.Builder
+	s := d.session()
+	s.log = &output
+	dumps := 0
+	s.adb = func(args ...string) ([]byte, error) {
+		if strings.HasPrefix(strings.Join(args, " "), "shell uiautomator dump ") {
+			if dumps++; dumps%2 == 1 {
+				return []byte("ERROR: null root node returned by UiTestAutomationBridge.\n"), nil
+			}
+		}
+		return d.adb(args...)
+	}
+	c := config{apk: "phone.apk", outputDir: dir, pairLinkFile: link, shots: filepath.Join(dir, "shots"), aapt2: "aapt2",
+		checkBack: true, checkInputType: true}
+	if err := s.measure(c); err != nil {
+		t.Fatalf("measure = %v\n%s", err, output.String())
 	}
 }
 

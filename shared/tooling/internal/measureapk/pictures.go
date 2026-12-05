@@ -329,7 +329,8 @@ func covered(shot screen) bool {
 }
 
 // unpairedPictures takes the pictures of the pairing page, in the light theme and in the dark one, of the
-// app that has not paired yet. The theme is light again when it returns.
+// app that has not paired yet. The theme is light again when it returns. An app that asks to pair again has paired
+// before, as where Android restored the backup of one into the install, and its pictures would be wrong: that fails.
 func (s *session) unpairedPictures(c config) error {
 	if err := os.MkdirAll(c.pictures, 0o755); err != nil {
 		return err
@@ -337,7 +338,18 @@ func (s *session) unpairedPictures(c config) error {
 	if err := s.picture(c, pairingPicture); err != nil {
 		return err
 	}
-	return s.darkPicture(c, darkPairingPicture, nil)
+	if err := s.darkPicture(c, darkPairingPicture, nil); err != nil {
+		return err
+	}
+	shot, err := s.dump()
+	if err != nil {
+		return err
+	}
+	if hasLabel(shot.elements, pairNeedsLabel) {
+		s.keepDump(c.shots, "paired-before", shot)
+		return fmt.Errorf("the app that the pictures are of is not new, it asks to pair again: the screen has %s", labelsOf(shot.elements))
+	}
+	return nil
 }
 
 // darkPicture puts the system in the dark theme, takes the picture of what show leaves on the screen (nothing,

@@ -15,6 +15,7 @@
 package measureapk
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -32,14 +33,17 @@ var (
 	backupResult = regexp.MustCompile(`(?m)^Package (\S+) with result: (.+?)\s*$`)
 	// backupSet is a line of `bmgr list sets`, which names the token of a set of backups.
 	backupSet = regexp.MustCompile(`(?m)^\s*([0-9a-fA-F]+) : `)
+	// formerTransport is what `bmgr transport` says of the transport that was selected before.
+	formerTransport = regexp.MustCompile(`Selected transport \S+ \(formerly (\S+)\)`)
 )
 
 // restoredBackupSignsInNowhere is --check-restore. The app is started again, where it has to be paired still, as
 // the session that it keeps has to outlive its process. Then the system backs the app up, its data are cleared,
 // which takes its keys of the keystore with them, and the backup is restored, as on a new phone that the owner moves
 // to. There the app has to ask to pair again: what a backup of the app holds must not sign in. An app that the system
-// takes no backup of passes.
-func (s *session) restoredBackupSignsInNowhere(c config, pkg, activity string) error {
+// takes no backup of passes. The backup is wiped at the end, and backups are left as they were: Android restores what
+// it keeps into the next install of the app, such as that of the pictures.
+func (s *session) restoredBackupSignsInNowhere(c config, pkg, activity string) (err error) {
 	component := pkg + "/" + activity
 	if err := s.start("am start -S -W -n " + component); err != nil {
 		return err
@@ -47,15 +51,11 @@ func (s *session) restoredBackupSignsInNowhere(c config, pkg, activity string) e
 	if err := s.awaitPaired(c, "the app that started again"); err != nil {
 		return err
 	}
-	for _, command := range []string{"bmgr enable true", "bmgr transport " + localTransport} {
-		out, err := s.adb("shell", command)
-		if err != nil {
-			return err
-		}
-		if strings.Contains(string(out), "Error") {
-			return fmt.Errorf("%s: %s", command, strings.TrimSpace(string(out)))
-		}
+	undo, err := s.useLocalBackups(pkg)
+	if err != nil {
+		return err
 	}
+	defer func() { err = errors.Join(err, undo()) }()
 	out, err := s.adb("shell", "bmgr backupnow "+pkg)
 	if err != nil {
 		return err
@@ -113,6 +113,63 @@ func (s *session) restoredBackupSignsInNowhere(c config, pkg, activity string) e
 	}
 	fmt.Fprintln(s.log, "the app restored from its backup asks to pair again")
 	return nil
+}
+
+// useLocalBackups turns backups on, to the local transport, and returns what undoes it: it wipes what the transport
+// keeps of pkg, and selects the transport and sets the switch of backups as they were.
+func (s *session) useLocalBackups(pkg string) (undo func() error, err error) {
+	was, err := s.bmgr("Backup Manager currently ", "enabled")
+	if err != nil {
+		return nil, err
+	}
+	var undos []func() error
+	undo = func() error {
+		var errs []error
+		for i := len(undos) - 1; i >= 0; i-- {
+			errs = append(errs, undos[i]())
+		}
+		return errors.Join(errs...)
+	}
+	later := func(want string, args ...string) {
+		undos = append(undos, func() error {
+			_, err := s.bmgr(want, args...)
+			return err
+		})
+	}
+	defer func() {
+		if err != nil {
+			undo, err = nil, errors.Join(err, undo())
+		}
+	}()
+	if _, err = s.bmgr("Backup Manager now enabled", "enable", "true"); err != nil {
+		return undo, err
+	}
+	if strings.Contains(was, "currently disabled") {
+		later("Backup Manager now disabled", "enable", "false")
+	}
+	said, err := s.bmgr("Selected transport "+localTransport, "transport", localTransport)
+	if err != nil {
+		return undo, err
+	}
+	if former := formerTransport.FindStringSubmatch(said); former != nil && former[1] != localTransport {
+		later("Selected transport "+former[1], "transport", former[1])
+	}
+	later("Wiped backup data for "+pkg+" on "+localTransport, "wipe", localTransport, pkg)
+	return undo, nil
+}
+
+// bmgr runs bmgr with args on the device, and returns what it said, which has to hold want: bmgr can end well where it
+// did nothing.
+func (s *session) bmgr(want string, args ...string) (string, error) {
+	command := "bmgr " + strings.Join(args, " ")
+	out, err := s.adb("shell", command+" 2>&1")
+	if err != nil {
+		return "", err
+	}
+	if !strings.Contains(string(out), want) {
+		return "", fmt.Errorf("%s: %s", command, strings.TrimSpace(string(out)))
+	}
+	return string(out), nil
 }
 
 // awaitPaired waits until the app, what it is called in the errors, shows its tabs, and still shows them once it has

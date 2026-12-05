@@ -101,6 +101,9 @@ const (
 	connectTimeout = 3 * time.Minute
 	// notRespondingTries is how many times in a row the tool taps Wait on that dialog before it takes the screen as it is.
 	notRespondingTries = 3
+	// dumpTries is how many times in a row a screen that uiautomator dumps none of is asked for, pollInterval apart,
+	// before the reading fails: it dumps none for a moment where the window is not drawn yet or never comes to rest.
+	dumpTries = 5
 	// screenFile is where uiautomator dumps the accessibility tree of the screen, on the device.
 	screenFile = "/sdcard/vfoxplus-measure.xml"
 )
@@ -1183,12 +1186,20 @@ func (s *session) tapWhere(pattern *regexp.Regexp, timeout time.Duration, what s
 // does not answer is over the screen, which the system shows when the emulator is slow (it was System UI, in the middle of a theme
 // changing), and covers the app so that no screen that the tool looks for is there, it taps Wait as a person does, and reads again.
 // So does the dialog of another app that crashed, as Google's did on a starved emulator, whose button that ends that app it taps.
+// A screen that uiautomator dumps none of is asked for again, up to dumpTries times in a row.
 func (s *session) dump() (screen, error) {
-	for tries := 0; ; tries++ {
+	for tries, unread := 0, 0; ; {
 		shot, err := s.dumpOnce()
+		if errors.Is(err, errNoScreen) {
+			if unread++; unread < dumpTries {
+				s.sleep(pollInterval)
+				continue
+			}
+		}
 		if err != nil || tries >= notRespondingTries || !s.waitForTheProcess(shot) && !s.closeTheCrashed(shot) {
 			return shot, err
 		}
+		tries, unread = tries+1, 0
 	}
 }
 
@@ -1213,6 +1224,9 @@ func (s *session) closeTheCrashed(shot screen) bool {
 	return false
 }
 
+// errNoScreen is the error of a dump that uiautomator made no file of.
+var errNoScreen = errors.New("uiautomator dumped no screen")
+
 // dumpOnce reads the screen once.
 func (s *session) dumpOnce() (screen, error) {
 	said, err := s.adb("shell", "uiautomator dump "+screenFile+" 2>&1")
@@ -1223,7 +1237,7 @@ func (s *session) dumpOnce() (screen, error) {
 	// comes to rest, and leaves the file of the dump before, which would pass for this screen.
 	if !strings.Contains(string(said), "dumped to") {
 		fmt.Fprintf(s.log, "uiautomator dumped no screen: %s\n", strings.TrimSpace(string(said)))
-		return screen{}, errors.New("uiautomator dumped no screen")
+		return screen{}, errNoScreen
 	}
 	data, err := s.adb("shell", "cat "+screenFile)
 	if err != nil {

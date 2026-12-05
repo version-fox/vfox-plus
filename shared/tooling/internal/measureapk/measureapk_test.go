@@ -1963,6 +1963,17 @@ func TestAFailedSessionGivesTheThemeBack(t *testing.T) {
 	}
 }
 
+// TestThePicturesAreOfAnAppThatNeverPaired is the run of the pictures on an emulator whose app before was backed up:
+// Android restored the backup into the new install, which asks to pair again, and the pictures would show that.
+func TestThePicturesAreOfAnAppThatNeverPaired(t *testing.T) {
+	m := guideMachine()
+	m.screens["pairing"] = coverScreen("This phone", `  <node index="3" text="This phone must pair again" class="android.view.View" clickable="false" bounds="[60,300][1020,380]" />`)
+	_, _, _, err := pairedRun(t, m, func(c *config) { c.pictures = t.TempDir() })
+	if err == nil || !strings.Contains(err.Error(), "asks to pair again") {
+		t.Fatalf("measure = %v, want the pictures of an app that paired before to fail", err)
+	}
+}
+
 func TestMeasurePairingWithoutPicturesTakesNone(t *testing.T) {
 	dir := t.TempDir()
 	link := filepath.Join(dir, "link.txt")
