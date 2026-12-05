@@ -797,7 +797,9 @@ which three buttons fill: *Paste*, *Photo* (the camera reads the code) and *Pict
 *Connect* checks the computer and opens the dialog *Trust this computer?*. The dialog shows
 *Checking the computer…* while the check runs, then the fingerprint of the certificate, with *Cancel* and
 *Trust and pair*. A line in red warns when the fingerprint is not the one paired before. The phone pairs
-only when the person chooses *Trust and pair*.
+only when the person chooses *Trust and pair*. The card of a phone that must pair again says that the
+computer does not accept it any more, or, where the saved session cannot be read, as after the app was
+restored from a backup, says that.
 
 Settings holds the card *This phone* (the computer it is paired with, *Pair a new link* and *Disconnect*),
 the connections of other devices (*Connections*: *Other devices*, with the port and the lightweight mode;

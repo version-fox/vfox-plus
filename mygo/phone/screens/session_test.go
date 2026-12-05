@@ -15,6 +15,8 @@
 package screens
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -142,6 +144,35 @@ func TestANeedsPairingComputerShowsTheExplanation(t *testing.T) {
 		t.Errorf("Pair again left the field with %q, want the clipboard's link %q", root.linkText, link)
 	}
 	pairSavePicture(t, tt, "session-needs-pairing")
+}
+
+// TestASavedSessionThatCannotBeReadSaysSo checks the pairing page of a phone whose saved session cannot be read, as on
+// a phone that a backup of the app was restored to: the computer, which was not asked, is not said to refuse it.
+func TestASavedSessionThatCannotBeReadSaysSo(t *testing.T) {
+	fd := newPairDesktop(t)
+	pairSavedRoot(t, fd.server.URL, fd.certificate, false)
+	session := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), configDirName, sessionFile)
+	if err := os.WriteFile(session, []byte("what another phone encrypted"), 0o600); err != nil { //nolint:gosec // Under the directory of the test.
+		t.Fatal(err)
+	}
+	root, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(root.View, 480, 900)
+	tt.Frame()
+	if got := root.Service().Status().Session; got != app.NeedsPairing {
+		t.Fatalf("the session is %v, want needs pairing", got)
+	}
+	for _, text := range []string{"This phone must pair again", i18n.Text("pairSessionUnreadable"), "Last computer", fd.server.URL} {
+		if !hasText(tt, text) {
+			t.Errorf("the pairing page has no %q; the frame shows %q", text, tt.Texts())
+		}
+	}
+	if hasText(tt, noticeText(app.KindUnpaired)) {
+		t.Errorf("the computer is said to refuse the phone: %q", tt.Texts())
+	}
+	pairSavePicture(t, tt, "session-unreadable")
 }
 
 // TestACertificateThatChangedIsWarnedAndNotTrusted checks a computer whose certificate is

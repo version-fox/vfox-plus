@@ -160,12 +160,22 @@ func (r *Root) pairStatusCard(k kit.Ctx, reading *pairReading, clipboard ui.Serv
 	}
 	switch r.service.Status().Session {
 	case app.NeedsPairing:
-		pairCard(k, "pairNeeds", "warning", i18n.Text("pairNeedsTitle"), noticeText(app.KindUnpaired),
+		pairCard(k, "pairNeeds", "warning", i18n.Text("pairNeedsTitle"), pairNeedsText(r.service.Status().Cause),
 			cs.SurfaceContainerHigh, cs.OnSurface, cs.OnSurfaceVariant, pairAgain)
 	case app.CertificateChanged:
 		pairCard(k, "pairCert", "certificate", i18n.Text("pairCertTitle"), noticeText(app.KindCertificateChanged),
 			cs.ErrorContainer, cs.OnErrorContainer, cs.OnErrorContainer, pairAgain)
 	}
+}
+
+// pairNeedsText says why the phone must pair again: the computer does not accept it any more, or, where cause is no
+// answer of the computer, the session that the phone saved cannot be read, as on a phone that a backup of the app was
+// restored to, which holds no key of the keystore of the phone that was backed up.
+func pairNeedsText(cause error) string {
+	if cause != nil && app.KindOf(cause) != app.KindUnpaired {
+		return i18n.Text("pairSessionUnreadable")
+	}
+	return noticeText(app.KindUnpaired)
 }
 
 // pairLastCard is the last computer, when the phone has one saved and must pair again:
