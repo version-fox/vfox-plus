@@ -202,8 +202,12 @@ to the one on the way, so such a host gets 120 seconds instead.
 - OpenSSH older than 8.4 knows no `SSH_ASKPASS_REQUIRE`, and asks the helper only where it has a
   display and no terminal to ask in. Elsewhere than Windows the `ssh` that may ask therefore starts in
   a session of its own, without the terminal that the application may have been started from, and
-  the application sets `DISPLAY` where its environment has none. On Windows, a sign-in that fails
-  with such an `ssh` says its version.
+  the application sets `DISPLAY` where its environment has none. With that `DISPLAY`, the OpenSSH
+  of Windows asks the helper from 8.1 on. On CI's runners of Windows, the releases 7.7.2.0p1,
+  7.9.0.0p1 and 8.0.0.0p1 of PowerShell/Win32-OpenSSH sent empty passwords without asking, and
+  signed in with a key; the `ProxyJump` of 7.7 and 7.9 failed ("Bad stdio forwarding
+  specification"). A sign-in that fails on Windows with an OpenSSH of Windows older than 8.1, or
+  with another `ssh` older than 8.4, such as that of an older Git, says its version.
 - It never trusts a host that it does not know: a key that is unknown or changed is refused, and the
   person is told to connect once in a terminal and check its fingerprint, with the command to do so.
   The `ssh` of a jump host gets none of these options and asks where its configuration leaves
@@ -370,7 +374,9 @@ the machine, on Windows too, signs in to SSH servers that the tests run on 127.0
 (`ssh_server_test.go`): with a password, with a password and a code, through a jump host (an unknown
 key of it, a slow answer, a closed prompt and quitting), with an `ssh` that asks one command after
 another, with a key that ssh asks to add to the agent before a password and, but on Windows, with a
-key that it adds there; the askpass helper is tested without ssh as well. Three
+key that it adds there; the askpass helper is tested without ssh as well. On Windows, CI signs in
+with the ssh of Git too, and on one runner with the OpenSSH 8.1 of Windows that
+[`mygo/versions.env`](../../../mygo/versions.env) pins, the oldest that asks. Three
 integration tests run the real vfox in real environments, where it adds a plugin, installs a version,
 uses it in a project of the computer and is cancelled:
 

@@ -595,15 +595,23 @@ func (h *sshHost) explain(ctx context.Context, err error) error {
 	return err
 }
 
-// askpassVersion is the version of OpenSSH that first lets the application ask
-// for passwords and codes wherever it runs (SSH_ASKPASS_REQUIRE).
+// askpassMajor and askpassMinor are the version of OpenSSH that first lets the
+// application ask for passwords and codes wherever it runs (SSH_ASKPASS_REQUIRE).
 const askpassMajor, askpassMinor = 8, 4
 
-var sshVersion = regexp.MustCompile(`OpenSSH(?:_for_Windows)?_([0-9]+)\.([0-9]+)`)
+// windowsAskpassMajor and windowsAskpassMinor are the version of the OpenSSH of
+// Windows that first asks the application, with the DISPLAY that it sets: 7.7,
+// 7.9 and 8.0 send empty passwords without asking (docs/en/dev/environments.md).
+const windowsAskpassMajor, windowsAskpassMinor = 8, 1
+
+// sshVersion finds the version that ssh -V says, and whether it is the OpenSSH of
+// Windows.
+var sshVersion = regexp.MustCompile(`OpenSSH(_for_Windows)?_([0-9]+)\.([0-9]+)`)
 
 // noteOldClient says in failure, a sign-in that failed on a computer of Windows,
-// when its ssh is too old to ask the application for passwords wherever it runs.
-// Elsewhere such an ssh runs without a terminal, and asks the application too.
+// when its ssh is too old to ask the application for passwords: the OpenSSH of
+// Windows, or another, such as that of an older Git, which may not ask. Elsewhere
+// such an ssh runs without a terminal, and asks the application too.
 func (h *sshHost) noteOldClient(ctx context.Context, failure *SSHError) {
 	const note = "vfox-plus: the ssh of this computer is OpenSSH %d.%d, older than %d.%d, whose passwords and codes may not reach vfox+. Use a key or an agent, or update OpenSSH."
 	if h.host.OS != "windows" || strings.Contains(failure.Message, "vfox-plus: the ssh of this computer") {
@@ -618,10 +626,14 @@ func (h *sshHost) noteOldClient(ctx context.Context, failure *SSHError) {
 	if found == nil {
 		return
 	}
-	major, _ := strconv.Atoi(found[1])
-	minor, _ := strconv.Atoi(found[2])
-	if major < askpassMajor || major == askpassMajor && minor < askpassMinor {
-		failure.Message = strings.TrimSpace(failure.Message + "\n" + fmt.Sprintf(note, major, minor, askpassMajor, askpassMinor))
+	wantMajor, wantMinor := askpassMajor, askpassMinor
+	if found[1] != "" {
+		wantMajor, wantMinor = windowsAskpassMajor, windowsAskpassMinor
+	}
+	major, _ := strconv.Atoi(found[2])
+	minor, _ := strconv.Atoi(found[3])
+	if major < wantMajor || major == wantMajor && minor < wantMinor {
+		failure.Message = strings.TrimSpace(failure.Message + "\n" + fmt.Sprintf(note, major, minor, wantMajor, wantMinor))
 	}
 }
 

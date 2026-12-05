@@ -572,8 +572,8 @@ jobs:
     # The tests of the environments, in which the OpenSSH client of each system signs in to SSH servers that they run on
     # 127.0.0.1, as the application runs it: with passwords and codes, through a jump host and with an agent, on Windows
     # the service of the system (see mygo/core/env/ssh_signin_test.go). On Windows they sign in with the ssh of Git too,
-    # which the application runs on a computer without the OpenSSH client of Windows, and the tests of the processes and
-    # the settings that only Windows has run as well. On Linux the job of the unit tests runs the sign-ins, with the race
+    # which the application runs on a computer without the OpenSSH client of Windows, on one runner with the OpenSSH 8.1
+    # of older computers of Windows, and the tests of the processes and the settings that only Windows has run as well. On Linux the job of the unit tests runs the sign-ins, with the race
     # detector. Of Windows and of macOS the newest and the oldest that GitHub has, and the other architecture of each, as
     # in the census. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
@@ -614,6 +614,21 @@ jobs:
         env:
           VFOX_PLUS_TEST_SSH_CLIENT: ssh.exe
         run: go test -count=1 -v -run 'TheSSHOfTheSystem|AClosedQuestion|ThroughAJumpHost|QuestionsThatWait' ./core/env/
+      - name: Sign in with the oldest OpenSSH of Windows that asks the application
+        # 8.1, which older computers of Windows have; 7.7, 7.9 and 8.0 do not ask (see mygo/core/env/ssh.go).
+        if: matrix.os == 'windows-2022'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VFOX_PLUS_TEST_SSH_CLIENT: ${{ runner.temp }}\openssh\OpenSSH-Win64\ssh.exe
+        run: |
+          shared/scripts/download-release-asset.sh \
+            PowerShell/Win32-OpenSSH "v$OPENSSH_WINDOWS_VERSION" OpenSSH-Win64.zip \
+            "$RUNNER_TEMP/openssh.zip" "$OPENSSH_WINDOWS_SHA256"
+          unzip -q "$RUNNER_TEMP/openssh.zip" -d "$RUNNER_TEMP/openssh"
+          "$VFOX_PLUS_TEST_SSH_CLIENT" -V
+          cd mygo
+          go test -count=1 -v -run 'TheSSHOfTheSystem|AClosedQuestion|ThroughAJumpHost|QuestionsThatWait' ./core/env/
       - name: Test the processes and the settings of Windows
         if: runner.os == 'Windows'
         working-directory: mygo

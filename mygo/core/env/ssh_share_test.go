@@ -352,16 +352,19 @@ func TestTheSSHOfWindowsSharesNoConnection(t *testing.T) {
 }
 
 // A sign-in that fails with an ssh too old to ask the application says so on a
-// computer of Windows. Elsewhere such an ssh runs without a terminal, and asks.
+// computer of Windows: the OpenSSH of Windows asks from 8.1 on, another from 8.4.
+// Elsewhere such an ssh runs without a terminal, and asks.
 func TestTheSSHOfTheComputerThatIsTooOld(t *testing.T) {
 	for _, c := range []struct {
-		os, version string
-		old         bool
+		os, version, older string
 	}{
-		{"windows", "OpenSSH_for_Windows_8.1p1", true},
-		{"windows", "OpenSSH_8.4p1", false},
-		{"windows", "", false},
-		{"linux", "OpenSSH_8.2p1", false},
+		{"windows", "OpenSSH_for_Windows_7.7p1", "older than 8.1"},
+		{"windows", "OpenSSH_for_Windows_8.0p1", "older than 8.1"},
+		{"windows", "OpenSSH_for_Windows_8.1p1", ""},
+		{"windows", "OpenSSH_8.3p1", "older than 8.4"},
+		{"windows", "OpenSSH_8.4p1", ""},
+		{"windows", "", ""},
+		{"linux", "OpenSSH_8.2p1", ""},
 	} {
 		m := newSSHMachine(t)
 		m.os, m.version = c.os, c.version
@@ -369,7 +372,8 @@ func TestTheSSHOfTheComputerThatIsTooOld(t *testing.T) {
 		if err := m.add("auth.test").Start(context.Background()); !errors.As(err, &failure) {
 			t.Fatalf("%s %q: %v", c.os, c.version, err)
 		}
-		if got := strings.Contains(failure.Message, "older than 8.4"); got != c.old {
+		noted := strings.Contains(failure.Message, "may not reach vfox+")
+		if noted != (c.older != "") || !strings.Contains(failure.Message, c.older) {
 			t.Errorf("%s %q: %s", c.os, c.version, failure.Message)
 		}
 	}
