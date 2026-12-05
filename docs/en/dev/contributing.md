@@ -147,7 +147,7 @@ A release is one manual run of the Release workflow:
    with Artifact Signing and installs the bundle to check it ([Signing the
    release](packaging-windows.md#signing-the-release)). It signs the APK with the
    release key too ([Signing status](packaging-android.md#signing-status)).
-5. The publish job attests the Linux packages and checks the files of the release.
+5. The publish job checks the files of the release and attests the Linux packages.
    Only then does it push the commit
    to `main`, tag `v<version>`, and publish the GitHub release with
    `--generate-notes`. The release holds the `.deb` and the `.tar.gz` of Linux for
@@ -159,8 +159,10 @@ A release is one manual run of the Release workflow:
 
 The APK is signed with the release key, the same one for every release (see [Signing status](packaging-android.md#signing-status)): a release installs over the one before it, and the job refuses to run without the key. The secrets of the release and the signing identity are in the `release` environment. A run waits there once, for an approval from a member of `@version-fox/vfox-maintainers` or `@version-fox/vfox-committers`, before `sign-windows` signs the Windows packages and the APK: the publishing follows without a second approval. An administrator may start it without the approval.
 
-Set `dry-run` to build, sign and install everything without pushing, tagging or
-publishing. Start a release that way first when its signing or its secrets change. The signing
+Set `dry-run` to build, sign and install everything without attesting the Linux
+packages, pushing, tagging or publishing: an attestation is public and stays, and
+would vouch for packages that no release holds. Start a release that way first
+when its signing or its secrets change. The signing
 of the APK is rehearsed before that, on every change, by the `signing` job of
 [`phone.yml`](../../../.github/workflows/phone.yml), with the script of the release and a key
 that the job makes: what a dry run adds is what only the release has, its secrets, the steps of

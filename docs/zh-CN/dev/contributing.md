@@ -96,11 +96,11 @@ Ubuntu 包：下载的压缩包按包列表和周做缓存，每次 8 个文件�
 2. 任务在改动任何东西之前先检查请求：版本须是 `major.minor.patch` 的形式，比最新的标签新，且还没有对应的标签。发布只做 `go vet` 和冒烟测试，不跑测试，所以发布所用提交的 [`mygo`](#持续集成) 与 `phone` 运行必须已通过（`vfxtool check-ci mygo.yml phone.yml`）。只有本仓库向 `main` 推送触发的运行才算数：Pull Request（包括来自某个 fork 的 `main` 分支的）与手动发起的运行都不算。发布所用提交若因为没有改动某工作流关心的内容而没有它的运行，就看最近一个有运行的祖先提交，前提是中间的提交都没有改动这些路径；之前某次发布设置版本的提交会被跳过，因为它不会启动运行（见下）。运行未通过，或某个提交没有任何运行测试过，任务就停止发布，并指出是哪个提交、哪次运行。
 3. 构建任务把版本写入 `mygo/VERSION`、`mygo/ui/app.go` 的 `Version` 常量、`mygo/phone/mygo.json` 的 `version`，以及 [metainfo](../../../shared/packaging/linux/dev.vfox.VfoxPlus.metainfo.xml) 的 `<releases>` 列表，并以发起运行的人的名义提交。它构建 [`mygo.yml`](#持续集成) 里那些打包的产物（amd64 与 arm64），Windows 的 `.msix` 包以其证书的发布者构建，手机端的 APK 用 debug 密钥构建（发布时由下一步替换），外加 `snap/snapcraft.yaml` 的 classic snap。它不推送任何东西。
 4. `sign-windows` 任务等待批准，然后用 Artifact Signing 给 Windows 包签名，并安装 bundle 来检查（见[发布的签名](packaging-windows.md#发布的签名)），再用发布密钥签名 APK（见[签名状态](packaging-android.md#签名状态)）。
-5. 发布任务给 Linux 的包做构建证明，并检查发布的文件。只有这之后，它才把提交推到 `main`、打 `v<版本>` 标签，并以 `--generate-notes` 发布 GitHub release。release 含 Linux 的 `.deb` 与 `.tar.gz`（amd64 与 arm64）、APK、snap（amd64），以及每个架构已签名的 `.msix` 与已签名的 `.msixbundle`。自更新检查只读与这份应用的安装方式相符的 `.deb`、`.snap` 或 `.tar.gz`（见[自身更新](architecture.md#自身更新)），以及 `.msix` 或 `.msixbundle`；其余供手动使用。
+5. 发布任务检查发布的文件，并给 Linux 的包做构建证明。只有这之后，它才把提交推到 `main`、打 `v<版本>` 标签，并以 `--generate-notes` 发布 GitHub release。release 含 Linux 的 `.deb` 与 `.tar.gz`（amd64 与 arm64）、APK、snap（amd64），以及每个架构已签名的 `.msix` 与已签名的 `.msixbundle`。自更新检查只读与这份应用的安装方式相符的 `.deb`、`.snap` 或 `.tar.gz`（见[自身更新](architecture.md#自身更新)），以及 `.msix` 或 `.msixbundle`；其余供手动使用。
 
 APK 用发布密钥签名，每个 release 都是同一把（见[签名状态](packaging-android.md#签名状态)），所以新版本直接装在旧版本上；任务没有这把密钥就拒绝运行。发布的 secret 与 Windows 签名的身份都在 `release` 环境里。运行要在 `sign-windows` 签名 Windows 包与 APK 之前，等 `@version-fox/vfox-maintainers` 或 `@version-fox/vfox-committers` 的成员批准一次；发布紧接着进行，不再等第二次。仓库管理员发起的运行可以跳过审批。
 
-勾选 `dry-run` 则构建、签名并安装全部东西，但不推送、不打标签、不发布。签名或 secret 有改动时，先这样运行一次。在那之前，APK 的签名每次有改动都已由 [`phone.yml`](../../../.github/workflows/phone.yml) 的 `signing` 任务用发布的脚本和任务自己生成的密钥演练过：dry run 多出来的，是只有发布才有的部分，即它的 secret、Azure 的步骤与批准（见[签名状态](packaging-android.md#签名状态)）。
+勾选 `dry-run` 则构建、签名并安装全部东西，但不给 Linux 的包做构建证明，也不推送、不打标签、不发布：构建证明是公开且永久保留的，会为任何发布都不包含的包作保。签名或 secret 有改动时，先这样运行一次。在那之前，APK 的签名每次有改动都已由 [`phone.yml`](../../../.github/workflows/phone.yml) 的 `signing` 任务用发布的脚本和任务自己生成的密钥演练过：dry run 多出来的，是只有发布才有的部分，即它的 secret、Azure 的步骤与批准（见[签名状态](packaging-android.md#签名状态)）。
 
 版本提交不会在 `main` 上启动 CI 运行：工作流自己的令牌推送的提交，GitHub 不会启动任何工作流。所以那个提交上不跑测试：下一次发布以它之前提交的运行为准，`check-ci` 认得它的提交信息与改动的文件，会跳过它。
 

@@ -44,11 +44,13 @@
 # and sign-windows replaces the debug signature with zipalign and apksigner. Then it
 # checks that no debug signature is left.
 #
-# The publish job attests the Linux packages and checks the assets. Only then does
+# The publish job checks the assets and attests the Linux packages. Only then does
 # it push the version commit to main, tag v<version> and publish the GitHub release,
 # which is what the self-update check (mygo/core/update) reads. It needs no approval
 # of its own: it names no environment, and runs after the signing. A dry run (the
-# dry-run input) does all of it except the push, the tag and the release.
+# dry-run input) does all of it except the attestation, the push, the tag and the
+# release: an attestation is public and permanent, and would vouch for packages that
+# are never released.
 #
 # Pushing a tag v* runs the same jobs without setting the version: the commit of
 # the tag must say the version already.
@@ -610,7 +612,9 @@ jobs:
       - name: Attest the Linux packages
         # A build attestation names the workflow that built each file. Check it with
         # gh attestation verify (docs/en/user/install.md#linux). It is made before
-        # anything is pushed.
+        # anything is pushed. A dry run makes none: it releases nothing, and gh
+        # attestation verify would pass for its packages.
+        if: inputs.dry-run != true
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |

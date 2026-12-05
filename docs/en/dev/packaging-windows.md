@@ -148,7 +148,8 @@ A release waits for one approval of the `release` environment, before the signin
 of the Windows packages and of the APK: the publishing follows it without a second
 one. Start a **dry run** first, with the `dry-run`
 input of Actions, Release, Run workflow: it builds, signs and installs the
-bundle, and publishes nothing. Only a run without it pushes, tags and publishes.
+bundle, and publishes nothing, not even a build attestation. Only a run without
+it attests the Linux packages, pushes, tags and publishes.
 
 Notes:
 
