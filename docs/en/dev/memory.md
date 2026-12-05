@@ -432,6 +432,15 @@ The paired line is for diagnosis. Its numbers do not compare with the desktop ta
 come from `dumpsys meminfo` on an emulator, where the desktop table reads `smaps_rollup` on a
 computer. Compare the rows of one report with each other.
 
+#### The phone app at rest
+
+Once the window has drawn no frame for two seconds, the app returns to the system what the frames left in
+the Go heap, as the desktop application does (`restAfterFrames` in `mygo/phone/screens`). On CI's emulator on
+2026-12-05, left alone for 270 s after the checks of the memory run, it held 66.5 MB of PSS with this and
+72.2 MB without, and 56.6 against 58.0 MB right after the four tabs (means of three runs with it and two
+without); the runtime of Go returned nothing of it in those minutes. Android making the activity again forty
+times in a session did not grow what the heap held live after a collection, 6.2 to 6.3 MB.
+
 #### The first screen, against the client it replaced
 
 One cold start of an emulator is a poor reading. In the runs of CI that kept their number, the first

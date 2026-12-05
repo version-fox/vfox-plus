@@ -28,6 +28,7 @@ package screens
 import (
 	"context"
 	"io/fs"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -101,6 +102,11 @@ type Root struct {
 	// is below it, which the snack bars stay above; 0 without a dock (see taskDock).
 	dockRoom float32
 
+	// free returns to the system the memory that the app holds and does not use, and rest has it called once the
+	// window has rested (see restAfterFrames). They are fields so that the tests count the calls.
+	free func()
+	rest *time.Timer
+
 	// pickFile has the user choose a plugin file, and returns the path of a copy of it, or ""
 	// when the user chose nothing. It blocks until the user answers, so it runs in the
 	// background. It is a field so that the tests answer for the user; see pickPluginFile.
@@ -136,7 +142,9 @@ func New() (*Root, error) {
 	// of the system go back a page through the router either way.
 	router := ui.NewRouter(app.RootPath)
 	theme := kit.NewTheme(seedColor, false, false, 1)
-	root := &Root{router: router, env: kit.NewEnv(theme), uiTheme: theme.UI(), service: service, pickFile: pickPluginFile}
+	root := &Root{router: router, env: kit.NewEnv(theme), uiTheme: theme.UI(), service: service, pickFile: pickPluginFile,
+		free: debug.FreeOSMemory}
+	root.env.Painting = root.restAfterFrames
 	root.app = app.New(routerHistory{router: router})
 	root.seen = service.Status().Session
 	root.app.SetSession(root.seen)
@@ -163,6 +171,23 @@ func (r *Root) Attach(redraw func()) {
 	r.mu.Lock()
 	r.redraw = redraw
 	r.mu.Unlock()
+}
+
+// restDelay is how long the window has to draw no frame before the app frees what drawing left behind.
+var restDelay = 2 * time.Second
+
+// restAfterFrames has the memory that the frames left in the Go heap returned to the system once no frame has been
+// drawn for restDelay: neither a view built nor something painted again without one (kit.Env.Painting), such as the
+// water of the map. The runtime returns little of it while the app rests, so what loading the pages and drawing them
+// grew the heap by stays resident (docs/en/dev/memory.md), as on the desktop.
+func (r *Root) restAfterFrames() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.rest == nil {
+		r.rest = time.AfterFunc(restDelay, r.free)
+		return
+	}
+	r.rest.Reset(restDelay)
 }
 
 // invalidate asks the attached window for a frame, when there is one.
@@ -217,6 +242,7 @@ func (r *Root) takeSaid() []string {
 // View builds the window for a frame.
 func (r *Root) View(c *ui.Context) {
 	r.applyTheme(c)
+	r.restAfterFrames()
 	k := r.env.Begin(c)
 	width, _ := c.Size()
 	r.env.Compact = width < compactWidth
