@@ -130,6 +130,14 @@ func TestWriteMsix(t *testing.T) {
 		`TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0"`,
 		`runFullTrust`,
 		`Language="zh-cn"`,
+		// The folders under AppData that every program sees: the vfox that the application installs, the updates
+		// that it downloads and its logs.
+		`xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"`,
+		`IgnorableNamespaces="uap rescap virtualization"`,
+		`<virtualization:ExcludedDirectory>$(KnownFolder:LocalAppData)\Programs</virtualization:ExcludedDirectory>`,
+		`<virtualization:ExcludedDirectory>$(KnownFolder:LocalAppData)\Temp</virtualization:ExcludedDirectory>`,
+		`<virtualization:ExcludedDirectory>$(KnownFolder:LocalAppData)\vfox-plus</virtualization:ExcludedDirectory>`,
+		`<rescap:Capability Name="unvirtualizedResources"/>`,
 	} {
 		if !strings.Contains(manifest, want) {
 			t.Errorf("manifest missing %q:\n%s", want, manifest)

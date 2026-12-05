@@ -25,6 +25,19 @@ vfox+ 的 Windows 打包是 `vfxtool` 的几个命令。`vfxtool build-msix` 把
 这是 Windows 11 `-AllowUnsigned` 安装的要求；CI 构建的就是这种未签名包，用来测试。目标设备族
 `Windows.Desktop`，`MinVersion 10.0.22000.0`（Windows 11）。
 
+应用以完全信任运行。即便如此，打包应用在 AppData 里新建的东西，Windows 仍会放进包自己的文件夹，其他程序看不到，
+卸载包时一并删除（见[灵活虚拟化](https://learn.microsoft.com/windows/msix/desktop/flexible-virtualization)）。
+因此清单让三个文件夹不被虚拟化（Windows 11 的 `virtualization:FileSystemWriteVirtualization`），这需要受限能力
+`unvirtualizedResources`：
+
+- `%LOCALAPPDATA%\Programs`：[“安装 vfox”](vfox-cli-contract.md#安装-vfox)把 vfox 写到这里，供终端运行（排除整个文件夹，
+  它事先可能并不存在）；
+- `%TEMP%`（`%LOCALAPPDATA%\Temp`）：下载的更新放在这里，应用会显示其路径；
+- `%LOCALAPPDATA%\vfox-plus`：任务日志（应用同样会显示其路径）与缓存。
+
+写到这些地方的内容在卸载包后保留。`%APPDATA%\vfox-plus` 里的设置仍属于包。`vfxtool validate-msix` 检查这些文件夹与
+能力，[`mygo.yml`](../../../.github/workflows/mygo.yml) 的 `wsl` 任务从已安装的包里安装 vfox，再从包外查看它。
+
 ## 构建
 
 任意系统交叉编译（mygo 无需 C 编译器），再打包：
@@ -57,7 +70,8 @@ Add-AppxPackage -Path .\vfox-plus_<版本>.msixbundle
 Remove-AppxPackage -Package dev.vfox.VfoxPlus_<版本>_neutral_~_<发布者标识>
 ```
 
-（用 `Get-AppxPackage -Name dev.vfox.VfoxPlus` 查看完整包名。）
+（用 `Get-AppxPackage -Name dev.vfox.VfoxPlus` 查看完整包名。）卸载会保留应用写到不被虚拟化的文件夹里的内容
+（见[产出什么](#产出什么)），其中包括“安装 vfox”装的 vfox。
 
 签名发布之前的版本（未签名或自签名的）发布者不同，因而是另一个包，会与已签名的包并存。用上面的命令把它卸载一次。
 

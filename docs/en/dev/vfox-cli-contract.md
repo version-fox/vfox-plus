@@ -608,6 +608,10 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
 CI installs the latest release from GitHub into a home of the test, as on a computer without vfox, on runners of Linux,
 macOS and Windows, and checks that the plan names the package managers that they have, WinGet of Windows Server 2025
 among them (see [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)).
+On Windows the installed package of the release installs vfox too, and CI looks
+for it from outside of the package, where terminals run it
+([`installer_package_integration_test.go`](../../../mygo/state/installer_package_integration_test.go),
+[Windows packaging](packaging-windows.md#what-is-built)).
 
 ### Selecting a version
 

@@ -36,6 +36,27 @@ which Windows 11 requires for `-AllowUnsigned` installs; CI builds these unsigne
 packages to test them. The target device family is `Windows.Desktop` with
 `MinVersion 10.0.22000.0` (Windows 11).
 
+The application runs with full trust. Windows still keeps what a packaged app
+newly creates in AppData in a folder of the package, which no other program sees
+and which goes when the package is removed
+([flexible virtualization](https://learn.microsoft.com/windows/msix/desktop/flexible-virtualization)).
+The manifest therefore leaves three folders unvirtualized
+(`virtualization:FileSystemWriteVirtualization`, of Windows 11), which takes the
+restricted capability `unvirtualizedResources`:
+
+- `%LOCALAPPDATA%\Programs`, where [*Install vfox*](vfox-cli-contract.md#installing-vfox)
+  writes vfox, for terminals to run (the whole folder, which may not be there before);
+- `%TEMP%` (`%LOCALAPPDATA%\Temp`), for the downloaded updates, whose path the
+  application shows;
+- `%LOCALAPPDATA%\vfox-plus`, for the logs of tasks, whose paths it shows too, and
+  its caches.
+
+What is written there stays when the package is removed. The settings, in
+`%APPDATA%\vfox-plus`, stay with the package. `vfxtool validate-msix` checks the
+folders and the capability, and the `wsl` job of
+[`mygo.yml`](../../../.github/workflows/mygo.yml) installs vfox from the installed
+package and looks for it from outside.
+
 ## Building
 
 Cross-compile on any OS (mygo needs no C compiler), then package:
@@ -75,6 +96,9 @@ Remove-AppxPackage -Package dev.vfox.VfoxPlus_<version>_neutral_~_<publisher-id>
 ```
 
 (Get the full package name with `Get-AppxPackage -Name dev.vfox.VfoxPlus`.)
+The removal keeps what the application wrote into the folders that it leaves
+unvirtualized (see [What is built](#what-is-built)), the vfox of *Install vfox*
+among it.
 
 A version from before the signed release, unsigned or self-signed, has another
 publisher, so it is another package and stays installed beside the signed one.

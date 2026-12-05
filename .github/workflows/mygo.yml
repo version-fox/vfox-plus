@@ -354,11 +354,13 @@ jobs:
           if-no-files-found: error
 
   wsl:
-    name: Run vfox in a distribution of WSL
+    name: Run vfox in WSL and from the installed package
     # The real wsl.exe and the real vfox in a distribution of the Windows Subsystem for Linux (version
     # 2), imported from the root file system of Alpine: the application finds it, starts it, runs vfox in
     # it and cancels it (see mygo/core/env/wsl_integration_test.go), from outside of a package and in
-    # the installed package of the release, as the application runs on Windows. Linux machines cannot
+    # the installed package of the release, as the application runs on Windows. From the installed package
+    # it also installs vfox into the folder of programs of the user, and what it writes is looked for
+    # outside of the package (mygo/state/installer_package_integration_test.go). Linux machines cannot
     # run it. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     runs-on: windows-2025-vs2026
@@ -385,6 +387,10 @@ jobs:
             version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" "$temp/$archive.tar.gz" "$VFOX_SHA256"
           mkdir -p "$temp/vfox"
           tar -xzf "$temp/$archive.tar.gz" -C "$temp/vfox" --strip-components 1 "$archive/vfox"
+          # vfox of Windows, which the test of the installed package installs.
+          windows="vfox_${VFOX_VERSION}_windows_x86_64.zip"
+          shared/scripts/download-release-asset.sh \
+            version-fox/vfox "v$VFOX_VERSION" "$windows" "$temp/$windows" "$VFOX_WINDOWS_SHA256"
           curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 600 \
             --output "$temp/alpine.tar.gz" \
             "https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION%.*}/releases/x86_64/alpine-minirootfs-$ALPINE_VERSION-x86_64.tar.gz"
@@ -467,6 +473,77 @@ jobs:
           if (-not (Select-String -Path "$work\output.txt" -Pattern '--- PASS: TestDistributionsOfWSL' -Quiet)) {
             throw "the test in the package did not run"
           }
+      - name: Install vfox from the installed package
+        # Windows keeps what a packaged application creates in AppData where only it sees it, so the manifest
+        # of the package leaves %LOCALAPPDATA%\Programs, %TEMP% and the folder of the application unvirtualized
+        # (vfxtool build-msix). The test runs the application's installation of vfox in the context of the
+        # installed package, with a release that it serves from the archive of the pinned vfox, and writes where
+        # the application writes its logs and its downloads, and into a folder of AppData that stays
+        # virtualized. This step then looks from outside of the package: the vfox that was installed runs, what
+        # was written into the unvirtualized folders is there, and what was written into the other is not, which
+        # shows that the test ran in a package whose AppData Windows redirects.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
+          $vfox = "$env:LOCALAPPDATA\Programs\vfox\vfox.exe"
+          if (Test-Path -LiteralPath $vfox) { throw "$vfox is there before the test" }
+          $bundle = @(Get-ChildItem msix\*.msixbundle)[0].FullName
+          Add-AppxPackage -Path $bundle -AllowUnsigned
+          $package = Get-AppxPackage -Name dev.vfox.VfoxPlus
+          if (-not $package) { throw "the package is not installed" }
+          $work = "$env:RUNNER_TEMP\msix-install"
+          New-Item -ItemType Directory -Path $work | Out-Null
+          Push-Location mygo
+          go test -c -tags integration -o "$work\state.test.exe" ./state/
+          if ($LASTEXITCODE -ne 0) { throw "building the test failed" }
+          Pop-Location
+          Set-Content -Path "$work\run.cmd" -Encoding ascii -Value @(
+            '@echo off'
+            "set VFOX_PLUS_TEST_PACKAGE=$($package.PackageFamilyName)"
+            "set VFOX_PLUS_TEST_VFOX_ARCHIVE=$env:RUNNER_TEMP\vfox_$($env:VFOX_VERSION)_windows_x86_64.zip"
+            "set VFOX_PLUS_TEST_REPORT=$work\report.json"
+            "cd /d $env:GITHUB_WORKSPACE\mygo\state"
+            "`"$work\state.test.exe`" -test.run TestInstallingVfoxFromTheInstalledPackage -test.v -test.timeout 10m > `"$work\output.txt`" 2>&1"
+            "echo %errorlevel% > `"$work\exit.txt`""
+          )
+          Invoke-CommandInDesktopPackage -PackageFamilyName $package.PackageFamilyName -AppId App `
+            -Command cmd.exe -Args "/c `"$work\run.cmd`"" -PreventBreakaway
+          $deadline = (Get-Date).AddMinutes(12)
+          while (-not (Test-Path "$work\exit.txt")) {
+            if ((Get-Date) -gt $deadline) {
+              if (Test-Path "$work\output.txt") { Get-Content "$work\output.txt" }
+              throw "the test in the package did not end"
+            }
+            Start-Sleep -Seconds 2
+          }
+          Start-Sleep -Seconds 1
+          Get-Content "$work\output.txt"
+          $code = (Get-Content "$work\exit.txt").Trim()
+          if ($code -ne '0') { throw "the test in the package failed with exit code $code" }
+          if (-not (Select-String -Path "$work\output.txt" -Pattern '--- PASS: TestInstallingVfoxFromTheInstalledPackage' -Quiet)) {
+            throw "the test in the package did not run"
+          }
+          # From here on, outside of the package, as a terminal of the user.
+          $report = Get-Content -Raw "$work\report.json" | ConvertFrom-Json
+          foreach ($path in $report.visible) {
+            if (-not (Test-Path -LiteralPath $path)) {
+              $private = "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)\LocalCache"
+              Get-ChildItem -Path $private -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+              throw "$path, which the package wrote, is not there outside of it"
+            }
+            Write-Host "seen outside of the package: $path"
+          }
+          foreach ($path in $report.hidden) {
+            if (Test-Path -LiteralPath $path) { throw "$path is there outside of the package: the test did not run where Windows redirects AppData" }
+            Write-Host "kept in the package: $path"
+          }
+          $version = & $vfox --version
+          if ($LASTEXITCODE -ne 0 -or "$version" -notmatch [regex]::Escape($env:VFOX_VERSION)) { throw "$vfox --version: $version (exit code $LASTEXITCODE)" }
+          Write-Host $version
+          Remove-AppxPackage -Package $package.PackageFullName
+          # What the application wrote into the unvirtualized folders stays when the package is removed.
+          if (-not (Test-Path -LiteralPath $vfox)) { throw "$vfox went with the package" }
 
   ssh:
     name: Run vfox on hosts over SSH
