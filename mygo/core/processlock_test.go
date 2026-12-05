@@ -56,6 +56,25 @@ func TestProcessLockSerializes(t *testing.T) {
 	}
 }
 
+// The lock of the tasks lies in the folder of the settings, which a fresh
+// installation does not have yet.
+func TestProcessLockMakesItsFolder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "home", ".config", "vfox-plus", "tasks.lock")
+	lock := NewProcessLock(path)
+	if err := lock.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	lock.Unlock()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	// A folder that cannot be made, since a file is in its place, says so.
+	blocked := filepath.Join(path, "tasks.lock")
+	if err := NewProcessLock(blocked).Lock(); err == nil {
+		t.Errorf("locked %s, whose folder is a file", blocked)
+	}
+}
+
 func TestProcessLockUnlockTwice(t *testing.T) {
 	lock := NewProcessLock(filepath.Join(t.TempDir(), "tasks.lock"))
 	lock.Unlock()

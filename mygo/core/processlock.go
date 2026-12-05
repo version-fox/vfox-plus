@@ -14,7 +14,10 @@
 
 package core
 
-import "os"
+import (
+	"os"
+	"path/filepath"
+)
 
 // ProcessLock serializes state-changing vfox commands across processes.
 //
@@ -31,9 +34,20 @@ type ProcessLock struct {
 	file *os.File
 }
 
-// NewProcessLock creates a lock on path. The file is created on first use.
+// NewProcessLock creates a lock on path. The file, and the folders of it that are
+// missing, are made on first use.
 func NewProcessLock(path string) *ProcessLock {
 	return &ProcessLock{path: path}
+}
+
+// open opens the file of the lock, which it makes with its folder where they are
+// missing: the lock lies in the folder of the settings, which nothing else makes
+// before the settings are saved for the first time.
+func (l *ProcessLock) open() (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(l.path), 0o750); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(l.path, os.O_CREATE|os.O_RDWR, 0o600)
 }
 
 // Unlock releases the lock. Unlocking an unlocked lock does nothing.

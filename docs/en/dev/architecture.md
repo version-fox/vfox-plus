@@ -532,7 +532,9 @@ why the lightweight mode saves a few MB and not the most of the memory (see
 State-changing commands stay serialized even when two models do run side
 by side (for example the applications of two users on one vfox data directory, or the
 end-to-end tests): every task holds a cross-process lock (`tasks.lock` next to the settings,
-`core.ProcessLock`) while its vfox process runs, in addition to the in-process queue.
+`core.ProcessLock`) while its vfox process runs, in addition to the in-process queue. Taking the
+lock makes the file and its folder where they are missing, as on a computer where no setting was
+saved yet.
 
 ### The tray
 

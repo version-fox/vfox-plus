@@ -16,14 +16,11 @@
 
 package core
 
-import (
-	"os"
-	"syscall"
-)
+import "syscall"
 
 // Lock takes the lock, waiting while another process holds it.
 func (l *ProcessLock) Lock() error {
-	file, err := os.OpenFile(l.path, os.O_CREATE|os.O_RDWR, 0o600)
+	file, err := l.open()
 	if err != nil {
 		return err
 	}
