@@ -608,6 +608,8 @@ the icon of Linux in `mygo/ui/tray_linux.go` and the icon of mygo in `mygo/ui/tr
   that the watcher starts over, as a shell does when it restarts with none of the icons it had (`watchOwners`).
 - **A missing tray is not an error.** No session bus, or a registration that fails: one line in the log ("no icon
   in the tray: ..."), and the application goes on without it. Starting it again is still the way back.
+  A bus that goes away while the icon is on it takes the icon with it: changing the icon's text or removing it
+  logs that the bus was not told, and the application, with its server and its tasks, goes on.
 - **Removal.** The icon is removed by a goroutine after the choice that asked for the window returns, because
   the libraries of the desktop do not expect the owner of a menu item to disappear in the handler of the item
   (`hideTray`), and at once when the application ends (`OnWillQuit` → `removeTray`), because Windows shows the
