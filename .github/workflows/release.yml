@@ -25,7 +25,9 @@
 # tags v* can use it (docs/en/dev/packaging-windows.md#signing-the-release).
 #
 # The build job checks the request first: the version is new and newer than the
-# newest tag, and the last run of mygo on main passed. It sets the version in
+# newest tag, and the runs of mygo and phone for the push to main of the released
+# commit passed (or of its latest ancestor that has a run, when what came after
+# is not what they run on). It sets the version in
 # mygo/VERSION, the Version constant of mygo/ui/app.go, the version of the phone app
 # (mygo/phone/mygo.json) and the release list of the metainfo, and commits that in
 # the name of the person who started the run. It builds what mygo.yml builds for
@@ -121,17 +123,15 @@ jobs:
       - name: Output the version
         id: version
         run: echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Check the last mygo run on main
-        # The release vets the code and smoke-tests the build, but runs no tests:
-        # it starts only when the last run of mygo on main has passed.
+      - name: Check that mygo and phone passed for the released commit
+        # The release vets the code and smoke-tests the build, but runs no tests: it starts only when the
+        # runs of mygo and phone for a push to main of this repository have passed for the commit that is
+        # released, or for its latest ancestor that has a run, when none of the commits in between changes
+        # what the workflow runs on (vfxtool check-ci). A run of another event, such as a pull request from
+        # the branch main of a fork, does not count. Before Set the version: HEAD is the released commit.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          state="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow mygo.yml --branch main --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')"
-          if [ "$state" != "completed success" ]; then
-            echo "::error::The last mygo run on main is not a passed run ($state): wait for it, or fix main first"
-            exit 1
-          fi
+        run: '"$RUNNER_TEMP/vfxtool" check-ci mygo.yml phone.yml'
       - name: Check the Windows publisher
         # The packages carry the subject of the signing certificate as their publisher,
         # so the build needs it (docs/en/dev/packaging-windows.md#signing-the-release).

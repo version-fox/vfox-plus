@@ -13,6 +13,10 @@ require (
 	github.com/google/go-licenses/v2 v2.0.1
 	github.com/goreleaser/nfpm/v2 v2.49.0
 	github.com/hashicorp/go-getter/v2 v2.2.6
+	// Reads the paths that a workflow runs on for `vfxtool check-ci`, which the
+	// release asks for (MIT and Apache-2.0; see
+	// docs/en/dev/architecture.md#dependencies).
+	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/image v0.48.0
 	// The Windows calls of `vfxtool sign-msix`: the token for the elevation, the
 	// certificate store of the machine, the wait for the elevated copy (BSD-3-Clause;
@@ -79,7 +83,6 @@ require (
 	gitlab.com/digitalxero/go-conventional-commit v1.0.7 // indirect
 	go.mozilla.org/pkcs7 v0.10.0 // indirect
 	go.opencensus.io v0.24.0 // indirect
-	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect

@@ -125,8 +125,16 @@ A release is one manual run of the Release workflow:
    other branch. Type the version without the `v`, for example `1.0.0`.
 2. The job checks the request before it changes anything. The version must have
    the form `major.minor.patch`, be newer than the newest tag, and have no tag
-   yet. The last `mygo` run on `main` must have passed: the release vets and
-   smoke-tests the build, but runs no tests.
+   yet. The release vets and smoke-tests the build, but runs no tests, so
+   [`mygo`](#continuous-integration) and `phone` must have passed for the released
+   commit (`vfxtool check-ci mygo.yml phone.yml`). Only a run of a push to `main`
+   of this repository counts: not a pull request, also not one from the branch
+   `main` of a fork, and not a run started by hand. When the released commit has
+   no run of a workflow, because it changes nothing that the workflow runs on, the
+   run of its latest ancestor that has one counts, provided no commit in between
+   changes such a path; the commit of an earlier release that set the version is
+   passed over, as it starts no run (below). A run that has not passed, or a commit that no run has
+   tested, stops the release, and the job names both.
 3. The build job sets the version in `mygo/VERSION`, in the `Version` constant of
    `mygo/ui/app.go`, in the `version` of `mygo/phone/mygo.json`, and in the `<releases>` list of the
    [metainfo](../../../shared/packaging/linux/dev.vfox.VfoxPlus.metainfo.xml), and
@@ -160,7 +168,8 @@ Azure and the approval ([Signing status](packaging-android.md#signing-status)).
 
 The version commit starts no CI run on `main`, because GitHub starts no workflow
 for a push made with a workflow's own token. So no test runs on that commit: the
-last `mygo` run before it is the one that counts, which is why the job checks it.
+next release counts the runs of the commits before it, and `check-ci` passes the
+version commit over, whose message and changed files it knows.
 
 Pushing a `v*` tag runs the same jobs without setting the version: the commit of
 the tag must say the version already, or the job refuses it.

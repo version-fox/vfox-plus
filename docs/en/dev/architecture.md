@@ -381,7 +381,8 @@ the license collector), `go-getter` (resumable downloads with a checksum, for th
 package prefetch and the npm package of the icons), `chromedp` (starts Chrome and speaks the DevTools Protocol for the
 measurement of the web heap and the screenshots of the web interface, MIT),
 `golang.org/x/image` (the vector rasterizer that draws the
-Windows logos, BSD-3-Clause), `golang.org/x/tools` (the parser of the coverage
+Windows logos, BSD-3-Clause), `go.yaml.in/yaml/v3` (reads the paths that a workflow
+runs on, for `vfxtool check-ci`; MIT and Apache-2.0), `golang.org/x/tools` (the parser of the coverage
 profiles, BSD-3-Clause) and `golang.org/x/sys` (the Windows calls of
 `vfxtool sign-msix`: the token for the elevation, the certificate store;
 BSD-3-Clause) and `godbus/dbus` (the session bus, for the stand-in for the host of the tray icons that
