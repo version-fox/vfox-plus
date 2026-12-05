@@ -24,18 +24,33 @@
 //
 // With --pair-link-file it then drives the paired session the way a person does: the pairing
 // link comes in through the deep link vfoxplus://pair, the button that trusts the certificate is
-// tapped, the five tabs are visited with a screenshot and a dump of each, the log of the app is
+// tapped, the four tabs are visited with a screenshot and a dump of each, the log of the app is
 // checked for errors, and the paired session is measured apart: memory(apk-paired), in
 // memory-paired.txt, because the memory report reads one line of its artifact.
 //
+// A pairing link works once, and for five minutes, which the cold starts and what comes before the
+// pairing can take. With --loopback-link-file and --link-host the tool therefore pairs with the
+// end-to-end build of the desktop application at its start, as phone-link does, and asks it for a new
+// link each time it opens one; the file of --pair-link-file receives each.
+//
 // With --pictures it takes the pictures of the user guide on the way, in the same session (see
-// pictures.go): the pairing page in both themes, the dialog of the trust, the five tabs, the detail of an
-// SDK, the dialog that adds a plugin and the home page in the dark theme, in a directory of their own.
+// pictures.go): the pairing page in both themes, the dialog of the trust, the four tabs, the page of an
+// SDK, the dialog that adds a plugin, the overview in the dark theme and the list of tasks, in a
+// directory of their own. CI takes them in a run of their own, against a computer of their own, so that the
+// computer that the memory is measured against stays the same whatever the pictures show.
+//
+// With --mobile-network the device keeps to its mobile network from the paired session on (see keepToMobileNetwork).
 //
 // With --check-back-key it presses the key back with the dialog of the pairing open, before the pairing, and fails when
 // the dialog stays open or the app is taken out of the front (see backKeepsTheApp). With --check-input-type it reads what the
 // field of the pairing link asks of the keyboard, and fails unless it is the keyboard of addresses, with no capitalization and
-// no corrections (see linkFieldAsksTheKeyboard).
+// no corrections (see linkFieldAsksTheKeyboard). With --check-dialog-insets it opens a dialog as high as the window allows after
+// the tabs, and fails when it goes under the status bar or the navigation bar (see insets.go). With --check-map-tap it
+// taps a project on the map of what is in use, after the tabs and the pictures, and fails unless its page opens (see
+// mapcheck.go). With --check-back-after-recreation it has Android make the activity again on a page above the tabs, and
+// fails unless the page still shows and the key back leads from it to the tabs with the app in front (see
+// recreation.go). With --check-restore, last, it starts the app again, which has to be paired still, has the system back
+// it up, clears its data and restores the backup, where the app has to ask to pair again (see restore.go).
 //
 // The screens are read from the accessibility tree (uiautomator dump): the native UI of the app
 // exposes its elements with their labels and bounds (mygo's SurfaceWindow, the accessibility
@@ -44,6 +59,8 @@
 package measureapk
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -56,6 +73,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/phonelink"
 )
 
 // The waits of the paired session. Each one ends as soon as its condition holds. The emulator
@@ -65,21 +84,32 @@ const (
 	// its failure: the app looks for the computer for ten seconds at most.
 	confirmTimeout = 45 * time.Second
 	pairedTimeout  = 60 * time.Second
-	tabTimeout     = 30 * time.Second
-	pollInterval   = 2 * time.Second
-	tabSettle      = 3 * time.Second
+	// tabTimeout is the wait for what a screen of the paired app should show. A loaded emulator of CI has left the
+	// screens unreadable, or as before a tap, for more than half a minute.
+	tabTimeout   = 90 * time.Second
+	pollInterval = 2 * time.Second
+	tabSettle    = 3 * time.Second
 	// pairAttempts is how many times the link is opened when the computer does not answer, and
 	// retryPause the wait before the next one.
 	pairAttempts = 3
 	retryPause   = 5 * time.Second
+	// mobileTries is how many times the device is asked whether it reaches the computer without its WiFi (--mobile-network)
+	// before the WiFi stays.
+	mobileTries = 30
+	// connectTimeout is the wait for the end-to-end build of the desktop application to have written its loopback
+	// link, and for its server for other devices to listen (--loopback-link-file).
+	connectTimeout = 3 * time.Minute
 	// notRespondingTries is how many times in a row the tool taps Wait on that dialog before it takes the screen as it is.
 	notRespondingTries = 3
+	// dumpTries is how many times in a row a screen that uiautomator dumps none of is asked for, pollInterval apart,
+	// before the reading fails: it dumps none for a moment where the window is not drawn yet or never comes to rest.
+	dumpTries = 5
 	// screenFile is where uiautomator dumps the accessibility tree of the screen, on the device.
 	screenFile = "/sdcard/vfoxplus-measure.xml"
 )
 
 // usage is the command line of measure-apk, as its errors print it.
-const usage = "Usage: measure-apk --apk FILE --output DIR [--screenshot FILE] [--settle SECONDS] [--cold-runs N] [--aapt2 FILE] [--pair-link-file FILE --shots DIR [--pictures DIR] [--check-back-key] [--check-input-type]]"
+const usage = "Usage: measure-apk --apk FILE --output DIR [--screenshot FILE] [--settle SECONDS] [--cold-runs N] [--aapt2 FILE] [--pair-link-file FILE --shots DIR [--loopback-link-file FILE --link-host ADDRESS] [--mobile-network] [--pictures DIR] [--check-back-key] [--check-input-type] [--check-dialog-insets] [--check-map-tap] [--check-back-after-recreation] [--check-restore]]"
 
 var (
 	totalLine = regexp.MustCompile(`(?m)^\s*TOTAL\s+(\d+)`)
@@ -91,6 +121,12 @@ var (
 	// editorInputType is the input type that the input method service reports for the field in focus, in `dumpsys input_method`:
 	// the line after `curEditorInfo:`. A report of no field in focus has 0.
 	editorInputType = regexp.MustCompile(`curEditorInfo:\s*\n\s*inputType=0x([0-9a-f]+)`)
+	// systemEnded is what the log holds when system_server, the process of Android's services, ends, which restarts
+	// Android and ends every application with it: the fatal signal that ends it, and what Zygote writes once it is
+	// gone, which a log read at once may not have yet. On an emulator that is starved of the processor after its boot,
+	// the runtime gives up on a thread that it cannot suspend in time, in system_server or in the network stack, without
+	// which system_server ends too. shared/scripts/phone-broken.sh looks for the same words.
+	systemEnded = regexp.MustCompile(`Exit zygote because system server \(pid \d+\) has terminated|Fatal signal \d+ [^\n]*, pid \d+ \(system_server\)`)
 )
 
 // The parts of the input type of Android (android.text.InputType) that the check of the field of the pairing link reads: the class, the
@@ -106,7 +142,7 @@ const (
 )
 
 // The labels of the paired session, as the phone app shows them in English and in Simplified
-// Chinese. The tabs are the five pages of the web interface (mygo/web/src/router.ts), in their
+// Chinese. The tabs are the four destinations of the app (mygo/phone/app/tab.go), in their
 // order. The confirmation is the one button that trusts the certificate and pairs the phone.
 var (
 	confirmLabel = regexp.MustCompile(`^(Trust and pair|信任并配对)$`)
@@ -114,6 +150,11 @@ var (
 	// answer (the message goes on with what to check), and closeLabel is the button that closes it.
 	unreachableLabel = regexp.MustCompile(`^(The computer did not answer\.|电脑没有响应。)`)
 	closeLabel       = regexp.MustCompile(`^(Close|关闭)$`)
+	// retryLabel is the button of the strip that says that the computer did not answer, which stands above the pages of
+	// a paired app, and checkHealthLabel the button of the overview that checks the health again, as where a check
+	// failed so, which shows the same words in its place among the findings.
+	retryLabel       = regexp.MustCompile(`^(Retry|重试)$`)
+	checkHealthLabel = regexp.MustCompile(`^(Check health|检查健康)$`)
 	// linkFieldLabel is the label of the field of the pairing link: a tap on it is a tap on the field.
 	linkFieldLabel = regexp.MustCompile(`^(Pairing link|配对链接)$`)
 	// notRespondingLabel is the title of the dialog that Android shows over everything when a process does not answer
@@ -122,11 +163,16 @@ var (
 	// of the emulator that CI starts.
 	notRespondingLabel = regexp.MustCompile(`isn.t responding$`)
 	waitLabel          = regexp.MustCompile(`^Wait$`)
-	tabs               = []tab{
-		{"home", regexp.MustCompile(`^(Home|主页)$`)},
-		{"sdks", regexp.MustCompile(`^(SDKs|SDK)$`)},
-		{"plugins", regexp.MustCompile(`^(Plugins|插件)$`)},
-		{"tasks", regexp.MustCompile(`^(Tasks|任务)$`)},
+	// crashedLabel is the title of the dialog that Android shows over everything when an app crashed ("Google keeps
+	// stopping"), and closeAppLabel its button that ends the app. ownCrashedLabel is that title for the app that is
+	// measured, whose crash fails the run.
+	crashedLabel    = regexp.MustCompile(`(keeps stopping|has stopped)$`)
+	ownCrashedLabel = regexp.MustCompile(`^vfox\+ `)
+	closeAppLabel   = regexp.MustCompile(`^Close app$`)
+	tabs            = []tab{
+		{"overview", regexp.MustCompile(`^(Overview|总览)$`)},
+		{"projects", regexp.MustCompile(`^(Projects|项目)$`)},
+		{"toolchain", regexp.MustCompile(`^(Toolchain|工具链)$`)},
 		{"settings", regexp.MustCompile(`^(Settings|设置)$`)},
 	}
 	// pairedLog is the line that the app writes to its standard output when a pairing succeeds:
@@ -221,14 +267,29 @@ func samplesText(samples []sample, pss, rss int) string {
 // config is what Run reads from the command line.
 type config struct {
 	apk, outputDir, screenshot, pairLinkFile, shots, pictures, aapt2 string
-	settle                                                           time.Duration
+	// loopbackLinkFile and linkHost, where they are set, name the end-to-end build of the desktop application that makes
+	// the pairing links: the file that it writes its loopback link to, and the address at which the phone reaches it.
+	loopbackLinkFile, linkHost string
+	settle                     time.Duration
 	// coldRuns is how many times the app is started cold and read; the line of memory.txt is the
 	// median of the readings. Zero is one.
 	coldRuns int
 	// checkBack has the paired session press the key back with the dialog of the pairing open (see backKeepsTheApp).
 	checkBack bool
+	// checkMap has the paired session check that a tap on a project of the map opens its page (see mapOpensWhatIsTapped).
+	checkMap bool
+	// checkRecreation has the paired session check the app after Android made its activity again (see backAfterRecreation).
+	checkRecreation bool
+	// checkInsets has the paired session check that a tall dialog stands between the bars of the system (see
+	// dialogKeepsClearOfTheBars).
+	checkInsets bool
+	// mobileNetwork has the device keep to its mobile network for the paired session (see keepToMobileNetwork).
+	mobileNetwork bool
 	// checkInputType has it read what the field of the pairing link asks of the keyboard (see linkFieldAsksTheKeyboard).
 	checkInputType bool
+	// checkRestore has it check that the app that is restored from its backup asks to pair again (see
+	// restoredBackupSignsInNowhere).
+	checkRestore bool
 }
 
 // session runs the steps against a device. Its clock and its sleep are replaceable, so that the
@@ -236,6 +297,9 @@ type config struct {
 type session struct {
 	adb     func(args ...string) ([]byte, error)
 	badging func(aapt2, apk string) (pkg, activity string, err error)
+	// connect pairs with the end-to-end build whose loopback link is in loopbackFile, and returns what makes its
+	// pairing links for a phone that reaches it at host (connectComputer).
+	connect func(loopbackFile, host string) (func() (string, error), error)
 	sleep   func(time.Duration)
 	now     func() time.Time
 	log     io.Writer
@@ -250,9 +314,16 @@ func Run(args []string) error {
 	settle := flags.Int("settle", 20, "seconds to settle after each start")
 	coldRuns := flags.Int("cold-runs", 1, "how many times the app is started cold and read: the line of memory.txt is the median of the readings")
 	pairLinkFile := flags.String("pair-link-file", "", "file holding a one-time pairing link of a reachable server: the paired session is driven and measured too")
+	loopbackLinkFile := flags.String("loopback-link-file", "", "the file that the end-to-end build of the desktop application writes its loopback link to: the tool then makes a pairing link of that computer each time it opens one, and writes it to --pair-link-file (needs --pair-link-file and --link-host)")
+	linkHost := flags.String("link-host", "", "the address at which the phone reaches that computer, such as 10.0.2.2 for the emulator (needs --loopback-link-file)")
 	shots := flags.String("shots", "", "directory receiving the screenshots, the screen dumps and the log of the paired session (required with --pair-link-file)")
 	pictures := flags.String("pictures", "", "directory receiving the pictures of the user guide, taken in the paired session (needs --pair-link-file)")
 	checkBack := flags.Bool("check-back-key", false, "press the key back with the dialog of the pairing open, and fail when the dialog stays or the app leaves (needs --pair-link-file)")
+	checkInsets := flags.Bool("check-dialog-insets", false, "open the chooser of the distributions of Java, and fail when it goes under the status bar or the navigation bar (needs --pair-link-file)")
+	checkMap := flags.Bool("check-map-tap", false, "tap the project payments-api of the machine profiles on the map of what is in use, and fail unless its page opens (needs --pair-link-file)")
+	checkRecreation := flags.Bool("check-back-after-recreation", false, "have Android make the activity again on the registry of the plugins, with the bold text of the accessibility, and fail unless the registry still shows and the key back leads to the toolchain with the app in front (needs --pair-link-file)")
+	checkRestore := flags.Bool("check-restore", false, "start the paired app again, which has to be paired still, back it up, clear its data and restore the backup, and fail unless the app then asks to pair again (needs --pair-link-file)")
+	mobileNetwork := flags.Bool("mobile-network", false, "keep the device to its mobile network for the paired session, where it reaches the computer of the link without its WiFi (needs --pair-link-file)")
 	checkInput := flags.Bool("check-input-type", false, "read what the field of the pairing link asks of the keyboard, and fail unless it is the keyboard of addresses, with no capitalization and no corrections (needs --pair-link-file)")
 	aapt2 := flags.String("aapt2", "", "the aapt2 of the build tools (default: the newest in ANDROID_HOME, or the one on the PATH)")
 	if err := flags.Parse(args); err != nil {
@@ -273,15 +344,60 @@ func Run(args []string) error {
 	if *checkInput && *pairLinkFile == "" {
 		return errors.New("--check-input-type needs --pair-link-file: it is part of the paired session")
 	}
+	if *checkInsets && *pairLinkFile == "" {
+		return errors.New("--check-dialog-insets needs --pair-link-file: the chooser is of a paired computer")
+	}
+	if *checkMap && *pairLinkFile == "" {
+		return errors.New("--check-map-tap needs --pair-link-file: the map is of a paired computer")
+	}
+	if *checkRecreation && *pairLinkFile == "" {
+		return errors.New("--check-back-after-recreation needs --pair-link-file: the registry is of a paired computer")
+	}
+	if *checkRestore && *pairLinkFile == "" {
+		return errors.New("--check-restore needs --pair-link-file: the backup is that of a paired app")
+	}
+	if *mobileNetwork && *pairLinkFile == "" {
+		return errors.New("--mobile-network needs --pair-link-file: the paired session is what reaches a computer")
+	}
+	if (*loopbackLinkFile == "") != (*linkHost == "") {
+		return errors.New("--loopback-link-file and --link-host go together: the computer that makes the links, and where the phone reaches it")
+	}
+	if *loopbackLinkFile != "" && *pairLinkFile == "" {
+		return errors.New("--loopback-link-file needs --pair-link-file: the file receives the links that the tool makes")
+	}
 	c := config{apk: *apk, outputDir: *outputDir, screenshot: *screenshot, pairLinkFile: *pairLinkFile,
+		loopbackLinkFile: *loopbackLinkFile, linkHost: *linkHost,
 		shots: *shots, pictures: *pictures, aapt2: *aapt2, settle: time.Duration(*settle) * time.Second, coldRuns: *coldRuns,
-		checkBack: *checkBack, checkInputType: *checkInput}
-	s := &session{adb: runAdb, badging: readBadging, sleep: time.Sleep, now: time.Now, log: os.Stderr}
+		checkBack: *checkBack, checkInputType: *checkInput, checkInsets: *checkInsets, checkMap: *checkMap, checkRecreation: *checkRecreation,
+		checkRestore: *checkRestore, mobileNetwork: *mobileNetwork}
+	s := &session{adb: runAdb, badging: readBadging, connect: connectComputer, sleep: time.Sleep, now: time.Now, log: os.Stderr}
 	return s.measure(c)
+}
+
+// connectComputer pairs with the end-to-end build of the desktop application whose loopback link is in the file
+// (phonelink.Connect), and returns what makes its pairing links for the phone.
+func connectComputer(loopbackFile, host string) (func() (string, error), error) {
+	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	defer cancel()
+	computer, err := phonelink.Connect(ctx, loopbackFile, host)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to the computer: %w", err)
+	}
+	// Each request of the computer has its own time limit (phonelink).
+	return func() (string, error) { return computer.PairingLink(context.Background()) }, nil
 }
 
 // measure runs the steps of the command against the device.
 func (s *session) measure(c config) error {
+	// The computer that makes the pairing links is paired with first: its loopback link works for five minutes from
+	// the start of its application, which the cold starts can outlast.
+	var makeLink func() (string, error)
+	if c.loopbackLinkFile != "" {
+		var err error
+		if makeLink, err = s.connect(c.loopbackLinkFile, c.linkHost); err != nil {
+			return err
+		}
+	}
 	aapt2, err := findAapt2(c.aapt2)
 	if err != nil {
 		return err
@@ -328,7 +444,7 @@ func (s *session) measure(c config) error {
 	if c.pairLinkFile == "" {
 		return nil
 	}
-	return s.paired(c, pkg)
+	return s.paired(c, pkg, activity, &pairingLinks{file: c.pairLinkFile, make: makeLink})
 }
 
 // meminfoTries is how many times the report of `dumpsys meminfo` is asked for when it holds no memory, and meminfoPause the wait
@@ -367,12 +483,12 @@ func (s *session) coldSamples(c config, pkg, activity string) ([]sample, error) 
 	samples := make([]sample, 0, runs)
 	for run := 1; run <= runs; run++ {
 		if err := s.start(fmt.Sprintf("am start -S -W -n %s/%s", pkg, activity)); err != nil {
-			return nil, err
+			return nil, s.coldFailure(c, pkg, err)
 		}
 		s.sleep(c.settle)
 		pss, rss, report, err := s.readMeminfo(pkg, fmt.Sprintf("cold start %d", run))
 		if err != nil {
-			return nil, err
+			return nil, s.coldFailure(c, pkg, err)
 		}
 		if err := writeFile(filepath.Join(c.outputDir, fmt.Sprintf("meminfo-cold-%d.txt", run)), string(report)); err != nil {
 			return nil, err
@@ -383,21 +499,91 @@ func (s *session) coldSamples(c config, pkg, activity string) ([]sample, error) 
 	return samples, nil
 }
 
+// coldFailure is cause, the error of a cold start that did not start or whose memory was not read, as one whose
+// process ended before the reading, with what explains it: the latest exit of a process of the app that the system
+// reports, and a restart of Android, or the first error that the app logged. The log of the device, the screen and the
+// report of the exits go where a paired session leaves its evidence, and into the output without one.
+func (s *session) coldFailure(c config, pkg string, cause error) error {
+	dir := cmp.Or(c.shots, c.outputDir)
+	var notes strings.Builder
+	if report, err := s.adb("shell", "dumpsys", "activity", "exit-info", pkg); err == nil {
+		_ = writeFile(filepath.Join(dir, "exit-info.txt"), string(report))
+		if exit := latestExit(string(report)); exit != "" {
+			fmt.Fprintf(&notes, "\nthe latest exit of a process of the app: %s", exit)
+		}
+	}
+	if text, err := s.logText(); err == nil {
+		_ = writeFile(filepath.Join(dir, "logcat.txt"), text)
+		// What the app logged as Android went down under it is what a restart brings, and not why it ended.
+		if ended := systemEnded.FindString(text); ended != "" {
+			fmt.Fprintf(&notes, "\nAndroid restarted under the app, which ends every application: %s", ended)
+		} else if problems := appErrors(text, pkg); len(problems) > 0 {
+			fmt.Fprintf(&notes, "\nthe log of the app has %d error(s), the first: %s", len(problems), problems[0])
+		}
+	}
+	_ = s.screenshotTo(filepath.Join(dir, "failure.png"))
+	return fmt.Errorf("%w%s", cause, notes.String())
+}
+
+// latestExit is the newest entry of the report of `dumpsys activity exit-info`, on one line: why the latest process of
+// the app that ended did, as a crash, a system that ran out of memory or a force stop. It is "" without one.
+func latestExit(report string) string {
+	_, entry, found := strings.Cut(report, "ApplicationExitInfo #0:")
+	if !found {
+		return ""
+	}
+	entry, _, _ = strings.Cut(entry, "ApplicationExitInfo #")
+	return strings.Join(strings.Fields(entry), " ")
+}
+
+// pairingLinks gives the pairing link of each opening of the app with one.
+type pairingLinks struct {
+	// file holds the link.
+	file string
+	// make, where the tool is connected to the computer, makes a new link, which goes into the file before it is read.
+	// A link works once, and for five minutes: the cold starts, the checks and the attempts before an opening can take
+	// longer than that. Without make, every opening has the link that is in the file.
+	make func() (string, error)
+	// last is the link of the latest opening, for the evidence of a failure.
+	last string
+}
+
+// next returns the URL that opens the app with a pairing link, and the host that the link names.
+func (p *pairingLinks) next() (uri, host string, err error) {
+	if p.make != nil {
+		link, err := p.make()
+		if err != nil {
+			return "", "", fmt.Errorf("a new pairing link: %w", err)
+		}
+		if err := phonelink.WriteLink(p.file, link); err != nil {
+			return "", "", err
+		}
+	}
+	link, err := readLink(p.file)
+	if err != nil {
+		return "", "", err
+	}
+	p.last = link
+	return DeepLink(link)
+}
+
 // paired drives the paired session: the link, the confirmation, the tabs, the log and the memory.
 // When it fails it leaves the evidence of the failure beside the screenshots (keepEvidence).
-func (s *session) paired(c config, pkg string) (err error) {
-	link, err := readLink(c.pairLinkFile)
+func (s *session) paired(c config, pkg, activity string, links *pairingLinks) (err error) {
+	// The first link says early whether there is one, and which computer it names, which every link after it names too.
+	_, host, err := links.next()
+	defer func() {
+		if err != nil && links.last != "" {
+			s.keepEvidence(c.shots, links.last)
+		}
+	}()
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err != nil {
-			s.keepEvidence(c.shots, link)
+	if c.mobileNetwork {
+		if err := s.keepToMobileNetwork(links.last); err != nil {
+			return err
 		}
-	}()
-	uri, host, err := DeepLink(link)
-	if err != nil {
-		return err
 	}
 	if err := os.MkdirAll(c.shots, 0o755); err != nil {
 		return err
@@ -409,6 +595,10 @@ func (s *session) paired(c config, pkg string) (err error) {
 		}
 	}
 	if c.checkBack {
+		uri, _, err := links.next()
+		if err != nil {
+			return err
+		}
 		if err := s.backKeepsTheApp(pkg, uri); err != nil {
 			return err
 		}
@@ -418,13 +608,7 @@ func (s *session) paired(c config, pkg string) (err error) {
 			return err
 		}
 	}
-	confirm, err := s.confirmPairing(c, pkg, uri)
-	if err != nil {
-		return err
-	}
-	s.keepDump(c.shots, "confirm", confirm)
-	fmt.Fprintln(s.log, "tapped the confirmation")
-	match, err := s.waitForLog(pairedLog, pairedTimeout)
+	match, err := s.pairPhone(c, pkg, links)
 	if err != nil {
 		return err
 	}
@@ -444,8 +628,11 @@ func (s *session) paired(c config, pkg string) (err error) {
 			return err
 		}
 		s.keepDump(c.shots, "tab-"+t.name, shot)
-		if err := s.picture(c, "android-"+t.name); err != nil {
-			return err
+		// The picture of the overview, which is scrolled to what is in use, comes with the others after the measurement.
+		if name := "android-" + t.name; name != overviewPicture {
+			if err := s.picture(c, name); err != nil {
+				return err
+			}
 		}
 	}
 	pss, rss, report, err := s.readMeminfo(pkg, "the paired session")
@@ -462,10 +649,26 @@ func (s *session) paired(c config, pkg string) (err error) {
 	if err := writeFile(filepath.Join(c.outputDir, "memory-paired.txt"), line+"\n"); err != nil {
 		return err
 	}
+	if c.checkInsets {
+		if err := s.dialogKeepsClearOfTheBars(c); err != nil {
+			return err
+		}
+	}
 	// The pictures that the tabs do not give come after the measurement, which they would change (pages
 	// that are opened, a theme that is changed), and before the log is read, which they write to.
 	if c.pictures != "" {
 		if err := s.morePictures(c); err != nil {
+			return err
+		}
+	}
+	if c.checkMap {
+		if err := s.mapOpensWhatIsTapped(c); err != nil {
+			return err
+		}
+	}
+	// After the measurements and the pictures: the activity that Android makes again is not the one that they are of.
+	if c.checkRecreation {
+		if err := s.backAfterRecreation(c, pkg); err != nil {
 			return err
 		}
 	}
@@ -476,23 +679,74 @@ func (s *session) paired(c config, pkg string) (err error) {
 	if err := writeFile(filepath.Join(c.shots, "logcat.txt"), logText); err != nil {
 		return err
 	}
-	if problems := appErrors(logText); len(problems) > 0 {
+	if problems := appErrors(logText, pkg); len(problems) > 0 {
 		return fmt.Errorf("the log of the app has %d error(s), the first: %s", len(problems), problems[0])
 	}
 	if warnings := anrs(logText, pkg); len(warnings) > 0 {
 		fmt.Fprintf(s.log, "warning: the system reported an ANR for %s (not a failure): %s\n", pkg, warnings[0])
+	}
+	// Last: it clears the data of the app.
+	if c.checkRestore {
+		return s.restoredBackupSignsInNowhere(c, pkg, activity)
+	}
+	return nil
+}
+
+// keepToMobileNetwork has the device use its mobile network alone, where it reaches the computer of the link without
+// its WiFi, and leaves the WiFi where it does not. The WiFi that the emulator plays drops every few seconds on some
+// emulators of CI, and each switch between it and the mobile network breaks the connections of the app, as in a run
+// whose pairing lost its connection after the button of the trust. The cold starts come before, on the network that the
+// device starts with, as in the runs of main that the memory report compares them with.
+//
+// The commands that switch the networks are given again where they fail: the telephony service of a slow emulator is
+// away while the system starts its process again, which did not answer, and `svc data` then finds no service "phone".
+func (s *session) keepToMobileNetwork(link string) error {
+	host, _, ok := addressOf(link)
+	if !ok {
+		return errors.New("--mobile-network: the pairing link names no host that the device can be asked to reach")
+	}
+	switched := false
+	var failed error
+	for try := 1; try <= mobileTries; try++ {
+		if !switched {
+			failed = s.shellEach("svc data enable", "svc wifi disable")
+			switched = failed == nil
+		}
+		if switched {
+			if _, err := s.adb("shell", "ping -c 1 -W 2 "+host); err == nil {
+				fmt.Fprintln(s.log, "the device keeps to its mobile network")
+				return nil
+			}
+		}
+		s.sleep(pollInterval)
+	}
+	if switched {
+		fmt.Fprintf(s.log, "the device does not reach %s without its WiFi: the WiFi stays\n", host)
+	} else {
+		fmt.Fprintf(s.log, "the device cannot be switched to its mobile network, so the WiFi stays: %v\n", failed)
+	}
+	_, err := s.adb("shell", "svc wifi enable")
+	return err
+}
+
+// shellEach runs the commands on the device one after another, up to the first that fails.
+func (s *session) shellEach(commands ...string) error {
+	for _, command := range commands {
+		if _, err := s.adb("shell", command); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 // backKeepsTheApp opens the pairing link, and when the dialog of the trust is up (the dialog of an app that has not paired,
 // where nothing of the app takes the key back) goes back with the key of Android, as a person does, and asks two things of
-// the result: the dialog is closed, and the app is still in front. mygo takes a Back that no shortcut of the window claims
-// as the end of the app, and a dialog, an overlay, is not a shortcut of the window (egoist/mygo#2088), so the dialog closed
-// and the app went to the background with it. The dialogs of the app answer that (kit.Env.LayoutDialogs takes the key for the
-// window from inside the dialog) and this keeps it so: nothing else can see an app leave, which no test of its screens does
-// (the first answer, a shortcut made from the page behind the dialog, registered nothing, and this check is what said so). The
-// dialog is left closed; the pairing opens the link again.
+// the result: the dialog is closed, and the app is still in front. mygo took a Back that no shortcut of the window claims
+// as the end of the app, and a dialog, an overlay, was not a shortcut of the window (egoist/mygo#2088), so in 0.10.0 the
+// dialog closed and the app went to the background with it. Since 0.11.0 a Back that a dialog takes is reported taken
+// (egoist/mygo#2242), and this keeps it so: nothing else can see an app leave, which no test of its screens does (before
+// 0.11.0 the app answered with a shortcut of the window made from inside each dialog, and this check is what said that one
+// made from the page behind the dialog registered nothing). The dialog is left closed; the pairing opens the link again.
 func (s *session) backKeepsTheApp(pkg, uri string) error {
 	if err := s.start(fmt.Sprintf("am start -W -a android.intent.action.VIEW -d '%s' -p %s", uri, pkg), uri); err != nil {
 		return err
@@ -614,47 +868,163 @@ func (s *session) front() (string, error) {
 	return string(match[1]), nil
 }
 
-// confirmPairing opens the pairing link on the device and taps the button that trusts the computer,
-// and returns the screen that had the button. The deep link opens the pairing page with the link
-// filled in: the app does not pair by itself, the person confirms the fingerprint.
+// pairPhone opens a pairing link on the device, taps the button that trusts the computer, and waits until the app logs
+// that it paired, whose line it returns the match of. The deep link opens the pairing page with the link filled in: the
+// app does not pair by itself, the person confirms the fingerprint. The dialog that has the button is kept as confirm
+// beside the screenshots.
 //
-// The network of an emulator may not be up when the app first looks for the computer, and then the
-// dialog says that the computer did not answer, as it says to a person whose phone is not on the
-// network yet. The person closes the dialog and opens the link again, which probes the computer
-// anew, and so does this, up to pairAttempts times. Each retry is in the output, so that a run that
-// needed one is not taken for a run that did not.
-func (s *session) confirmPairing(c config, pkg, uri string) (screen, error) {
+// The network of an emulator may not be up when the app first looks for the computer, or break as the app pairs, and
+// then the dialog says that the computer did not answer, as it says to a person whose phone is not on the network. The
+// person closes the dialog and opens a link again, which probes the computer anew, and so does this, up to pairAttempts
+// times. Each retry is in the output, so that a run that needed one is not taken for a run that did not.
+func (s *session) pairPhone(c config, pkg string, links *pairingLinks) ([]string, error) {
+	// The dialog that shows the fingerprint, before the button that trusts it is tapped.
+	picture := func() {
+		s.sleep(tabSettle)
+		if err := s.picture(c, trustPicture); err != nil {
+			fmt.Fprintf(s.log, "the picture of the dialog of the trust was not taken: %v\n", err)
+		}
+	}
 	for attempt := 1; ; attempt++ {
+		uri, _, err := links.next()
+		if err != nil {
+			return nil, err
+		}
 		if err := s.start(fmt.Sprintf("am start -W -a android.intent.action.VIEW -d '%s' -p %s", uri, pkg), uri); err != nil {
-			return screen{}, err
+			return nil, err
 		}
 		s.sleep(tabSettle)
-		shot, unreachable, err := s.awaitConfirmation(confirmTimeout, func() {
-			// The dialog that shows the fingerprint, before the button that trusts it is tapped.
-			s.sleep(tabSettle)
-			if err := s.picture(c, trustPicture); err != nil {
-				fmt.Fprintf(s.log, "the picture of the dialog of the trust was not taken: %v\n", err)
-			}
-		})
-		if err == nil && !unreachable {
-			return shot, nil
-		}
-		if err == nil && attempt < pairAttempts {
+		shot, unreachable, err := s.awaitConfirmation(confirmTimeout, picture)
+		if err == nil && unreachable && attempt < pairAttempts {
 			s.keepDump(c.shots, fmt.Sprintf("confirm-unreachable-%d", attempt), shot)
 			fmt.Fprintf(s.log, "the computer did not answer (attempt %d of %d): closing the dialog and opening the link again\n", attempt, pairAttempts)
-			if _, err := s.tapWhen(closeLabel, tabTimeout, "Close button"); err != nil {
-				return shot, err
+			confirmed, trusted, err := s.closeUnreachable(picture)
+			if err != nil {
+				return nil, err
 			}
-			s.sleep(retryPause)
+			if !trusted {
+				s.sleep(retryPause)
+				continue
+			}
+			shot, unreachable = confirmed, false
+		}
+		// A slow emulator can take the tap that closed the message only after the link was opened
+		// again, where it closes the dialog of the new attempt: the page then shows no dialog.
+		if errors.Is(err, errNoConfirmation) && attempt < pairAttempts {
+			s.keepDump(c.shots, fmt.Sprintf("confirm-missing-%d", attempt), shot)
+			fmt.Fprintf(s.log, "no dialog of the pairing came (attempt %d of %d): opening the link again\n", attempt, pairAttempts)
 			continue
 		}
-		s.keepDump(c.shots, "confirm-not-found", shot)
-		if err == nil {
-			err = fmt.Errorf("the computer did not answer in %d attempts: the screen has %s", pairAttempts, labelsOf(shot.elements))
+		if err != nil || unreachable {
+			s.keepDump(c.shots, "confirm-not-found", shot)
+			if err == nil {
+				err = fmt.Errorf("the computer did not answer in %d attempts: the screen has %s", pairAttempts, labelsOf(shot.elements))
+			}
+			return nil, err
 		}
-		return shot, err
+		s.keepDump(c.shots, "confirm", shot)
+		fmt.Fprintln(s.log, "tapped the confirmation")
+		match, failed, err := s.awaitPairing(pairedTimeout)
+		if err != nil || failed == nil {
+			return match, err
+		}
+		s.keepDump(c.shots, fmt.Sprintf("pairing-unreachable-%d", attempt), *failed)
+		if attempt == pairAttempts {
+			return nil, fmt.Errorf("the computer did not answer the pairing in %d attempts: the screen has %s", pairAttempts, labelsOf(failed.elements))
+		}
+		fmt.Fprintf(s.log, "the computer did not answer the pairing (attempt %d of %d): closing the dialog and opening a link again\n", attempt, pairAttempts)
+		if target, ok := lowestClickable(failed.elements, closeLabel); ok {
+			x, y := target.center()
+			if _, err := s.adb("shell", fmt.Sprintf("input tap %d %d", x, y)); err != nil {
+				return nil, err
+			}
+		}
+		s.sleep(retryPause)
 	}
 }
+
+// awaitPairing waits, after the tap on the button that trusts the computer, until the log says that the app paired, and
+// returns the match of that line, or until the dialog of the pairing says that the computer did not answer it, whose
+// screen it returns as failed. The strip of a paired app says the same, but the dialog has the button that closes it.
+// The dialog of the system that says that a process does not answer can come over the app between the reading of the
+// screen and the tap, and takes it: the dialog of the trust then goes on asking. Its button is tapped again as open taps
+// a control again, up to openAttempts times in all, when staleLooks dumps in a row that began openAgain or later after
+// the last tap still show it; once the app has a tap, the dialog shows that it pairs, without the button. The pairing is
+// waited for timeout after each tap.
+func (s *session) awaitPairing(timeout time.Duration) (match []string, failed *screen, err error) {
+	tapped, taps, stayed := s.now(), 1, 0
+	for {
+		if match := s.logged(pairedLog); match != nil {
+			return match, nil, nil
+		}
+		began := s.now()
+		shot, derr := s.dump()
+		if derr != nil {
+			stayed = 0
+		} else {
+			if _, closes := lowestClickable(shot.elements, closeLabel); closes && saysUnreachable(shot) {
+				// The app may have paired while the screen was read.
+				if match := s.logged(pairedLog); match != nil {
+					return match, nil, nil
+				}
+				return nil, &shot, nil
+			}
+			target, asks := lowestClickable(shot.elements, confirmLabel)
+			if asks && began.Sub(tapped) >= openAgain {
+				stayed++
+			} else {
+				stayed = 0
+			}
+			if stayed == staleLooks && taps < openAttempts {
+				// The app may have paired while the screen was read.
+				if match := s.logged(pairedLog); match != nil {
+					return match, nil, nil
+				}
+				fmt.Fprintf(s.log, "the dialog of the pairing still asks after the tap (attempt %d of %d): tapping its button again\n", taps, openAttempts)
+				x, y := target.center()
+				if _, err := s.adb("shell", fmt.Sprintf("input tap %d %d", x, y)); err != nil {
+					return nil, nil, err
+				}
+				tapped, taps, stayed = s.now(), taps+1, 0
+			}
+		}
+		// A button that is about to be tapped again gets the looks that it needs, however long the dumps take.
+		if s.now().Sub(tapped) >= timeout && (stayed == 0 || taps == openAttempts) {
+			return nil, nil, fmt.Errorf("the log has no line of the pairing within %s", timeout)
+		}
+		s.sleep(pollInterval)
+	}
+}
+
+// closeUnreachable taps the button that closes the dialog that says that the computer did not
+// answer. A slow emulator can show that of the attempt before when it is read, which gives way to
+// the dialog of the trust meanwhile: it confirms that one instead, and trusted is true.
+func (s *session) closeUnreachable(beforeTap func()) (shot screen, trusted bool, err error) {
+	deadline := s.now().Add(tabTimeout)
+	var last screen
+	for {
+		if dumped, derr := s.dump(); derr == nil {
+			last = dumped
+			if _, ok := lowestClickable(dumped.elements, confirmLabel); ok {
+				shot, unreachable, err := s.awaitConfirmation(confirmTimeout, beforeTap)
+				return shot, err == nil && !unreachable, err
+			}
+			if target, ok := lowestClickable(dumped.elements, closeLabel); ok {
+				x, y := target.center()
+				_, err := s.adb("shell", fmt.Sprintf("input tap %d %d", x, y))
+				return dumped, false, err
+			}
+		}
+		if !s.now().Before(deadline) {
+			return last, false, fmt.Errorf("no Close button within %s: the screen has %s", tabTimeout, labelsOf(last.elements))
+		}
+		s.sleep(pollInterval)
+	}
+}
+
+// errNoConfirmation says that neither the button that trusts the computer nor the message that it
+// did not answer came.
+var errNoConfirmation = errors.New("no confirmation button")
 
 // awaitConfirmation waits until the dialog of the pairing shows what it has to show: the button that
 // trusts the computer, which it taps (after beforeTap, which the run uses to take a picture of the
@@ -679,7 +1049,7 @@ func (s *session) awaitConfirmation(timeout time.Duration, beforeTap func()) (sh
 			}
 		}
 		if !s.now().Before(deadline) {
-			return last, false, fmt.Errorf("no confirmation button within %s: the screen has %s", timeout, labelsOf(last.elements))
+			return last, false, fmt.Errorf("%w within %s: the screen has %s", errNoConfirmation, timeout, labelsOf(last.elements))
 		}
 		s.sleep(pollInterval)
 	}
@@ -694,10 +1064,11 @@ func (s *session) keepEvidence(dir, link string) {
 	if dir == "" {
 		return
 	}
-	_ = s.screenshotTo(filepath.Join(dir, "failure.png"))
+	// The log first: it says what a device that no longer draws its screen did.
 	if text, err := s.logText(); err == nil {
 		_ = writeFile(filepath.Join(dir, "logcat.txt"), text)
 	}
+	_ = s.screenshotTo(filepath.Join(dir, "failure.png"))
 	_ = writeFile(filepath.Join(dir, "device-network.txt"), s.networkReport(link))
 }
 
@@ -715,6 +1086,10 @@ func (s *session) networkReport(link string) string {
 			fmt.Fprintf(&report, "[%v]\n", err)
 		}
 		report.WriteString("\n")
+		// A device that answers none is not asked the rest.
+		if errors.Is(err, errNoAnswer) {
+			break
+		}
 	}
 	return report.String()
 }
@@ -761,33 +1136,38 @@ func (s *session) logText() (string, error) {
 	return string(out), err
 }
 
-// waitForLog waits until the log holds a line that matches pattern, and returns the match.
-func (s *session) waitForLog(pattern *regexp.Regexp, timeout time.Duration) ([]string, error) {
-	deadline := s.now().Add(timeout)
-	for {
-		if text, err := s.logText(); err == nil {
-			if match := pattern.FindStringSubmatch(text); match != nil {
-				return match, nil
-			}
-		}
-		if !s.now().Before(deadline) {
-			return nil, fmt.Errorf("the log has no line of the pairing within %s", timeout)
-		}
-		s.sleep(pollInterval)
+// logged is the match of the first line of the log that matches pattern, nil for none, as where the log cannot be read.
+func (s *session) logged(pattern *regexp.Regexp) []string {
+	text, err := s.logText()
+	if err != nil {
+		return nil
 	}
+	return pattern.FindStringSubmatch(text)
 }
 
 // tapWhen waits until the screen has a clickable element whose label matches pattern, taps the
 // lowest of them (a tab bar is at the bottom), and returns the screen. The screen it returns when
 // it fails is the last one it dumped.
 func (s *session) tapWhen(pattern *regexp.Regexp, timeout time.Duration, what string) (screen, error) {
+	return s.tapWhere(pattern, timeout, what, func(screen) bool { return true })
+}
+
+// tapOnPage is tapWhen on a page of the app that has paired. When the app loses its connection, which it does for a
+// moment on a slow emulator, a strip above the page says so and moves what is under it: a tap that is aimed at a screen
+// with the strip lands elsewhere once the strip has gone, so the tool waits for a screen without it.
+func (s *session) tapOnPage(pattern *regexp.Regexp, timeout time.Duration, what string) (screen, error) {
+	return s.tapWhere(pattern, timeout, what, func(shot screen) bool { return !hasStrip(shot) })
+}
+
+// tapWhere is tapWhen on the screens that ready accepts.
+func (s *session) tapWhere(pattern *regexp.Regexp, timeout time.Duration, what string, ready func(screen) bool) (screen, error) {
 	deadline := s.now().Add(timeout)
 	var last screen
 	for {
 		shot, err := s.dump()
 		if err == nil {
 			last = shot
-			if target, ok := lowestClickable(shot.elements, pattern); ok {
+			if target, ok := lowestClickable(shot.elements, pattern); ok && ready(shot) {
 				x, y := target.center()
 				if _, err := s.adb("shell", fmt.Sprintf("input tap %d %d", x, y)); err != nil {
 					return shot, err
@@ -805,19 +1185,59 @@ func (s *session) tapWhen(pattern *regexp.Regexp, timeout time.Duration, what st
 // dump reads the accessibility tree of the screen, which uiautomator writes to the device. When the dialog of a process that
 // does not answer is over the screen, which the system shows when the emulator is slow (it was System UI, in the middle of a theme
 // changing), and covers the app so that no screen that the tool looks for is there, it taps Wait as a person does, and reads again.
+// So does the dialog of another app that crashed, as Google's did on a starved emulator, whose button that ends that app it taps.
+// A screen that uiautomator dumps none of is asked for again, up to dumpTries times in a row.
 func (s *session) dump() (screen, error) {
-	for tries := 0; ; tries++ {
+	for tries, unread := 0, 0; ; {
 		shot, err := s.dumpOnce()
-		if err != nil || tries >= notRespondingTries || !s.waitForTheProcess(shot) {
+		if errors.Is(err, errNoScreen) {
+			if unread++; unread < dumpTries {
+				s.sleep(pollInterval)
+				continue
+			}
+		}
+		if err != nil || tries >= notRespondingTries || !s.waitForTheProcess(shot) && !s.closeTheCrashed(shot) {
 			return shot, err
 		}
+		tries, unread = tries+1, 0
 	}
 }
 
+// closeTheCrashed taps the button that ends the app on the dialog of an app that crashed, when the screen shows one of
+// another app than the one that is measured, and says so. It reports whether it tapped.
+func (s *session) closeTheCrashed(shot screen) bool {
+	for _, e := range shot.elements {
+		label := strings.TrimSpace(e.label)
+		if !crashedLabel.MatchString(label) || ownCrashedLabel.MatchString(label) {
+			continue
+		}
+		button, ok := lowestClickable(shot.elements, closeAppLabel)
+		if !ok {
+			return false
+		}
+		fmt.Fprintf(s.log, "the system says %q: closing it\n", label)
+		x, y := button.center()
+		_, _ = s.adb("shell", fmt.Sprintf("input tap %d %d", x, y))
+		s.sleep(pollInterval)
+		return true
+	}
+	return false
+}
+
+// errNoScreen is the error of a dump that uiautomator made no file of.
+var errNoScreen = errors.New("uiautomator dumped no screen")
+
 // dumpOnce reads the screen once.
 func (s *session) dumpOnce() (screen, error) {
-	if _, err := s.adb("shell", "uiautomator dump "+screenFile); err != nil {
+	said, err := s.adb("shell", "uiautomator dump "+screenFile+" 2>&1")
+	if err != nil {
 		return screen{}, err
+	}
+	// uiautomator ends well where it cannot dump the screen too, as one whose window is not drawn yet or that never
+	// comes to rest, and leaves the file of the dump before, which would pass for this screen.
+	if !strings.Contains(string(said), "dumped to") {
+		fmt.Fprintf(s.log, "uiautomator dumped no screen: %s\n", strings.TrimSpace(string(said)))
+		return screen{}, errNoScreen
 	}
 	data, err := s.adb("shell", "cat "+screenFile)
 	if err != nil {
@@ -848,14 +1268,29 @@ func (s *session) waitForTheProcess(shot screen) bool {
 	return true
 }
 
+// adbTimeout is how long a command of adb may take: more than the slowest of them does, and far less than the job
+// that runs them. An emulator of CI that froze answered none, and the job ran out of time without a word of why. It is
+// a variable so that a test need not wait.
+var adbTimeout = 2 * time.Minute
+
+// errNoAnswer is the error of a command of adb that did not end in time.
+var errNoAnswer = errors.New("the device did not answer in time")
+
 // runAdb runs adb with args and returns its standard output. Its error names the first argument
 // and the message of adb, and not the rest of the command, which can hold a pairing link.
 func runAdb(args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), adbTimeout)
+	defer cancel()
 	var stdout, stderr strings.Builder
-	command := exec.Command("adb", args...)
+	command := exec.CommandContext(ctx, "adb", args...)
 	command.Stdout = &stdout
 	command.Stderr = &stderr
+	// What adb started may hold the pipes of its output after adb is killed.
+	command.WaitDelay = time.Second
 	if err := command.Run(); err != nil {
+		if ctx.Err() != nil {
+			err = fmt.Errorf("%w (%s)", errNoAnswer, adbTimeout)
+		}
 		return []byte(stdout.String()), fmt.Errorf("adb %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return []byte(stdout.String()), nil

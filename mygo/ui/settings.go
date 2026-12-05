@@ -59,13 +59,14 @@ var knownConfigKeys = map[string]bool{
 func (a *App) settingsPage(k kit.Ctx) {
 	// The version and the vfox configuration below need vfox; probing starts
 	// here when the user opens Settings, off the drawing goroutine.
-	if a.model.Vfox.Availability() == state.VfoxUnknown {
-		go a.model.Vfox.EnsureChecked()
+	model := a.model()
+	if model.Vfox.Availability() == state.VfoxUnknown {
+		go model.Vfox.EnsureChecked()
 	}
 	kit.Pane(k, func() {
-		if !a.pages.configRequested && a.model.Vfox.Availability() == state.VfoxReady {
+		if !a.pages.configRequested && model.Vfox.Availability().Usable() {
 			a.pages.configRequested = true
-			a.model.VfoxConfig.Load()
+			model.VfoxConfig.Load()
 		}
 		mui.Scroll(k.Context).Grow(1).Children(func() {
 			kit.PageHeader(k, a.T("navSettings"), "", nil)
@@ -73,6 +74,7 @@ func (a *App) settingsPage(k kit.Ctx) {
 				mui.Column(k.Context).Padding(0, gapXL, gapXXL, gapXL).Children(func() {
 					a.appearanceSection(k)
 					a.webSection(k)
+					a.sshSection(k)
 					a.vfoxSection(k)
 					a.updateSection(k)
 					a.configSection(k)
@@ -84,7 +86,7 @@ func (a *App) settingsPage(k kit.Ctx) {
 }
 
 func (a *App) updateSettings(change func(s *settings.AppSettings)) {
-	a.model.Settings.Update(func(s settings.AppSettings) settings.AppSettings {
+	a.workspace.Settings.Update(func(s settings.AppSettings) settings.AppSettings {
 		change(&s)
 		return s
 	})
@@ -102,7 +104,7 @@ func blank(k kit.Ctx) func(mui.Color) {
 }
 
 func (a *App) appearanceSection(k kit.Ctx) {
-	current := a.model.Settings.Settings()
+	current := a.workspace.Settings.Settings()
 	items := []kit.ListItemSpec{
 		{
 			ID: "theme", Title: a.T("settingsTheme"), Leading: icon(k, "darkMode"), Wrap: a.wideSettingsWrap(k),
@@ -116,6 +118,23 @@ func (a *App) appearanceSection(k kit.Ctx) {
 						{Value: string(settings.ThemeSystem), Label: a.T("themeSystem"), Icon: "systemMode"},
 						{Value: string(settings.ThemeLight), Label: a.T("themeLight"), Icon: "lightMode"},
 						{Value: string(settings.ThemeDark), Label: a.T("themeDark"), Icon: "darkMode"},
+					},
+					MaxWidth: a.settingsContentWidth(k), Collapse: true,
+				})
+			},
+		},
+		{
+			ID: "motion", Title: a.T("settingsMotion"), Leading: icon(k, "motion"), Wrap: a.wideSettingsWrap(k),
+			Trailing: func() {
+				kit.ButtonGroup(k, kit.ButtonGroupSpec{
+					ID: "motion-group", Selected: string(current.Motion),
+					OnSelect: func(value string) {
+						a.updateSettings(func(s *settings.AppSettings) { s.Motion = settings.MotionPreference(value) })
+					},
+					Segments: []kit.Segment{
+						{Value: string(settings.MotionSystem), Label: a.T("motionSystem")},
+						{Value: string(settings.MotionFull), Label: a.T("motionFull")},
+						{Value: string(settings.MotionReduced), Label: a.T("motionReduced")},
 					},
 					MaxWidth: a.settingsContentWidth(k), Collapse: true,
 				})
@@ -202,13 +221,14 @@ func (a *App) wideSettingsWrap(k kit.Ctx) bool {
 func (a *App) environmentInitial() {
 	if !a.pages.environmentReady {
 		a.pages.environmentReady = true
-		a.pages.environmentText = settings.FormatEnvironmentLines(a.model.Settings.Settings().ExtraEnvironment)
+		a.pages.environmentText = settings.FormatEnvironmentLines(a.model().Preference().ExtraEnvironment)
 	}
 }
 
 func (a *App) vfoxSection(k kit.Ctx) {
 	cs := k.Colors()
-	controller := a.model.Vfox
+	model := a.model()
+	controller := model.Vfox
 	executable, hasExecutable := controller.Executable()
 	if !hasExecutable {
 		executable = "vfox"
@@ -231,15 +251,22 @@ func (a *App) vfoxSection(k kit.Ctx) {
 			Leading: icon(k, "terminal"),
 			Trailing: func() {
 				mui.Row(k.Context).Gap(gapXS).Children(func() {
-					if controller.Availability() == state.VfoxChecking {
+					if controller.Checking() {
 						kit.LoadingIndicator(k, kit.LoadingSpec{ID: "checking", Size: 36})
 					} else if controller.IsCustomExecutable() {
 						kit.IconButton(k, kit.IconButtonSpec{
 							ID: "detect", Icon: "refresh", Tooltip: a.T("settingsExecutableDetect"),
-							OnClick: func() { a.updateSettings(func(s *settings.AppSettings) { s.VfoxExecutable = "" }) },
+							OnClick: func() { a.setExecutable(model, "") },
 						})
 					}
-					kit.Button(k, kit.ButtonSpec{ID: "browse", Kind: kit.TonalButton, Label: a.T("actionBrowse"), OnClick: a.locateVfox})
+					if model.Local() {
+						kit.Button(k, kit.ButtonSpec{ID: "browse", Kind: kit.TonalButton, Label: a.T("actionBrowse"), OnClick: a.locateVfox})
+						return
+					}
+					kit.Button(k, kit.ButtonSpec{
+						ID: "change-executable", Kind: kit.TonalButton, Label: a.T("environmentExecutableChange"),
+						OnClick: func() { a.askExecutable(model) },
+					})
 				})
 			},
 		},
@@ -262,8 +289,21 @@ func (a *App) vfoxSection(k kit.Ctx) {
 			},
 		},
 	}
-	kit.GroupHeader(k, a.T("settingsVfox"), nil)
+	heading := a.T("settingsVfox")
+	if !model.Local() {
+		heading = a.T("environmentSettingsHeader", "name", a.environmentName(a.environmentInfo(model)))
+	}
+	kit.GroupHeader(k, heading, nil)
 	kit.ListGroup(k, items...)
+}
+
+// setExecutable sets the path of vfox in the environment of model, empty to detect
+// it.
+func (a *App) setExecutable(model *state.EnvModel, path string) {
+	model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		current.VfoxExecutable = path
+		return current
+	})
 }
 
 // updateSection checks for new releases of vfox-plus and downloads the
@@ -372,18 +412,21 @@ func (a *App) saveEnvironment(text string) {
 		return
 	}
 	a.pages.environmentError = ""
-	a.updateSettings(func(s *settings.AppSettings) { s.ExtraEnvironment = parsed.Variables })
+	a.model().UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		current.ExtraEnvironment = parsed.Variables
+		return current
+	})
 	a.notify(a.T("settingsSaved"))
 }
 
 // configSection edits the configuration of vfox, key by key.
 func (a *App) configSection(k kit.Ctx) {
 	cs := k.Colors()
-	config := a.model.VfoxConfig
+	config := a.model().VfoxConfig
 	kit.GroupHeader(k, a.T("settingsVfoxConfig"), nil)
 	kit.Label(k, a.T("settingsVfoxConfigHelp"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant).Margin(0, 0, gapM, gapL)
 	switch {
-	case a.model.Vfox.Availability() != state.VfoxReady:
+	case !a.model().Vfox.Availability().Usable():
 	case !config.HasValue():
 		mui.Column(k.Context).Height(240).Children(func() {
 			a.loadingOrError(k, a.T("settingsVfoxConfigError"), config.Error(), func() { config.Load() })
@@ -449,7 +492,7 @@ func (a *App) saveConfig(save func() error) {
 }
 
 func (a *App) configSwitch(k kit.Ctx, key, iconName, title, subtitle string) kit.ListItemSpec {
-	config := a.model.VfoxConfig
+	config := a.model().VfoxConfig
 	value, _ := config.ValueFor(key)
 	on := value == "true"
 	saving := config.IsSaving(key)
@@ -483,7 +526,7 @@ func boolText(value bool) string {
 }
 
 func (a *App) configChoice(k kit.Ctx, key, title string, choices []kit.Choice) kit.ListItemSpec {
-	config := a.model.VfoxConfig
+	config := a.model().VfoxConfig
 	value, _ := config.ValueFor(key)
 	return kit.ListItemSpec{
 		ID: key, Title: title, Wrap: a.wideSettingsWrap(k),
@@ -522,7 +565,11 @@ func (a *App) configFor(key string) *configField {
 // configText is a text field for a value of the vfox configuration, saved when the
 // user presses Enter or leaves the field; an empty field resets the key.
 func (a *App) configText(k kit.Ctx, key, title, iconName, help, hint string, pickDirectory bool) kit.ListItemSpec {
-	config := a.model.VfoxConfig
+	model := a.model()
+	config := model.VfoxConfig
+	if config.IsList(key) {
+		return a.configList(k, key, title, iconName)
+	}
 	memory := a.configFor(key)
 	stored, _ := config.ValueFor(key)
 	if !memory.known || stored != memory.stored {
@@ -558,12 +605,12 @@ func (a *App) configText(k kit.Ctx, key, title, iconName, help, hint string, pic
 				OnSubmit: save, OnBlur: save,
 				Trailing: func() {
 					switch {
-					case pickDirectory:
+					case pickDirectory && canBrowse(model):
 						kit.IconButton(k, kit.IconButtonSpec{ID: key + ".browse", Icon: "folder", Tooltip: a.T("actionBrowse"), Size: 32, OnClick: func() {
-							a.choose(chooseOptions{Title: title, Initial: stored, Directory: true}, func(path string) {
+							a.choosePath(model, chooseOptions{Title: title, Initial: stored, Directory: true}, func(path string) {
 								memory.text = path
 								save(path)
-							})
+							}, func() { a.notify(a.T("environmentPathHidden", "name", a.environmentName(a.environmentInfo(model)))) })
 						}})
 					case stored != "":
 						kit.IconButton(k, kit.IconButtonSpec{ID: key + ".reset", Icon: "close", Tooltip: a.T("actionReset"), Size: 32, OnClick: func() {
@@ -575,6 +622,36 @@ func (a *App) configText(k kit.Ctx, key, title, iconName, help, hint string, pic
 			}).Width(min(scaled(k, 300), a.settingsContentWidth(k)))
 		},
 	}
+}
+
+// configList is a value of the vfox configuration that holds a list, which `vfox
+// config` cannot set: it is shown as it is, and can be reset.
+func (a *App) configList(k kit.Ctx, key, title, iconName string) kit.ListItemSpec {
+	config := a.model().VfoxConfig
+	value, _ := config.ValueFor(key)
+	subtitle := a.T("configListReadOnly")
+	if value != "" && value != "[]" {
+		subtitle = value + "\n" + subtitle
+	}
+	item := kit.ListItemSpec{
+		ID: key, Title: title, Subtitle: subtitle, SubtitleLines: 4, Wrap: a.wideSettingsWrap(k),
+		Leading: func(foreground mui.Color) {
+			if iconName == "" {
+				kit.Gap(k, 24, 0)
+				return
+			}
+			kit.Icon(k, iconName, 24, foreground, 0)
+		},
+	}
+	if value != "" && value != "[]" {
+		item.Trailing = func() {
+			kit.Button(k, kit.ButtonSpec{
+				ID: key + ".reset", Kind: kit.TextButton, Label: a.T("actionReset"), Disabled: config.IsSaving(key),
+				OnClick: func() { a.saveConfig(func() error { return config.Reset(key) }) },
+			})
+		}
+	}
+	return item
 }
 
 func (a *App) aboutSection(k kit.Ctx) {

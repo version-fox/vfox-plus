@@ -20,10 +20,12 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
+	"github.com/version-fox/vfox-plus/mygo/internal/fakemachine"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
@@ -167,6 +169,23 @@ func TestAsyncResourceEnsuresItIsLoadedOnce(t *testing.T) {
 	}
 }
 
+func TestAsyncResourceTriesAFailedLoadAgainOnlyAfterAWhile(t *testing.T) {
+	var calls atomic.Int32
+	resource := state.NewAsyncResource(func() (int, error) {
+		calls.Add(1)
+		return 0, errBoom
+	})
+	<-resource.EnsureLoadedUnlessFailed(time.Hour)
+	<-resource.EnsureLoadedUnlessFailed(time.Hour)
+	if calls.Load() != 1 || !errors.Is(resource.Error(), errBoom) {
+		t.Fatalf("got %d loads and %v", calls.Load(), resource.Error())
+	}
+	<-resource.EnsureLoadedUnlessFailed(0)
+	if calls.Load() != 2 {
+		t.Errorf("got %d loads once the failure was old", calls.Load())
+	}
+}
+
 func TestSetValueReplacesALoadInFlight(t *testing.T) {
 	loader := newGatedLoader()
 	resource := state.NewAsyncResource(loader.load)
@@ -284,7 +303,7 @@ func TestVfoxUsesTheDetectedExecutableAndReadsTheVersion(t *testing.T) {
 	}
 	appSettings := settings.DefaultSettings()
 	appSettings.ExtraEnvironment = map[string]string{"A": "1"}
-	controller.Apply(appSettings)
+	controller.Apply(appSettings.Environment(settings.LocalEnvironment))
 	if controller.Availability() != state.VfoxReady {
 		t.Fatalf("got %v", controller.Availability())
 	}
@@ -311,7 +330,7 @@ func TestVfoxPrefersTheExecutableChosenByTheUser(t *testing.T) {
 	controller, _ := vfoxController(runner, "/usr/local/bin/vfox")
 	custom := settings.DefaultSettings()
 	custom.VfoxExecutable = "/opt/vfox"
-	controller.Apply(custom)
+	controller.Apply(custom.Environment(settings.LocalEnvironment))
 	if executable, _ := controller.Executable(); executable != "/opt/vfox" || !controller.IsCustomExecutable() {
 		t.Errorf("got %q", executable)
 	}
@@ -324,7 +343,7 @@ func TestVfoxReportsAMissingAndABrokenExecutable(t *testing.T) {
 	runner := testsupport.FixtureRunner()
 	controller, cli := vfoxController(runner, "")
 	runner.SetMissingExecutable(true)
-	controller.Apply(settings.DefaultSettings())
+	controller.Apply(settings.EnvironmentSettings{})
 	if controller.Availability() != state.VfoxNotFound {
 		t.Fatalf("got %v", controller.Availability())
 	}
@@ -353,6 +372,96 @@ func TestVfoxReportsUnexpectedFailuresAsBroken(t *testing.T) {
 	controller.Check()
 	if controller.Availability() != state.VfoxBroken || !errors.Is(controller.Error(), errBoom) {
 		t.Errorf("got %v %v", controller.Availability(), controller.Error())
+	}
+}
+
+// A vfox that works stays usable while it is probed again, as after a setting
+// that changes how it runs, so that the pages stay. A first probe, and one after
+// a failure, say that vfox is being checked.
+func TestVfoxStaysUsableWhileItIsProbedAgain(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	controller, _ := vfoxController(runner, "/usr/bin/vfox")
+	runner.SlowDown("--version", 200*time.Millisecond)
+	probe := func(during state.VfoxAvailability) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() {
+			controller.Check()
+			close(done)
+		}()
+		waitFor(t, "the probe", controller.Checking)
+		if got := controller.Availability(); got != during {
+			t.Errorf("while vfox is probed: %v, want %v", got, during)
+		}
+		<-done
+		if controller.Checking() {
+			t.Error("still checking")
+		}
+	}
+	probe(state.VfoxChecking)
+	probe(state.VfoxReady)
+	runner.On("--version", core.ProcessOutput{Stdout: "hello"})
+	probe(state.VfoxReady)
+	if controller.Availability() != state.VfoxBroken {
+		t.Fatalf("got %v", controller.Availability())
+	}
+	runner.On("--version", core.ProcessOutput{Stdout: "vfox version 1.1.0"})
+	probe(state.VfoxChecking)
+	if controller.Availability() != state.VfoxReady {
+		t.Fatalf("got %v", controller.Availability())
+	}
+}
+
+// A question that vfox cannot answer checks it again, and tells of it only where
+// the check finds something else, so that an interface that asks after each change
+// does not ask without end.
+func TestAQuestionOfAMissingVfoxTellsOfChangesOnly(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	runner.SetMissingExecutable(true)
+	controller, client := vfoxController(runner, "/usr/bin/vfox")
+	controller.EnsureChecked()
+	var changes atomic.Int32
+	controller.AddListener(func() { changes.Add(1) })
+	for range 3 {
+		if _, err := client.Aliases("maven"); err == nil {
+			t.Fatal("a missing vfox answered")
+		}
+	}
+	if got := changes.Load(); got != 0 || controller.Availability() != state.VfoxNotFound || controller.Checking() {
+		t.Errorf("%d changes, %v", got, controller.Availability())
+	}
+	runner.SetMissingExecutable(false)
+	if _, err := client.Aliases("maven"); err != nil {
+		t.Fatal(err)
+	}
+	if got := changes.Load(); got != 1 || controller.Availability() != state.VfoxReady {
+		t.Errorf("%d changes, %v", got, controller.Availability())
+	}
+}
+
+// What a probe that began before a reset found is not kept: it is of the
+// environment as it was.
+func TestVfoxForgetsAProbeThatAResetOvertakes(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	controller, _ := vfoxController(runner, "/usr/bin/vfox")
+	runner.SlowDown("--version", 200*time.Millisecond)
+	done := make(chan struct{})
+	go func() {
+		controller.Check()
+		close(done)
+	}()
+	waitFor(t, "the probe", func() bool { return len(runner.Calls("--version")) == 1 })
+	controller.Reset()
+	<-done
+	if controller.Availability() != state.VfoxUnknown {
+		t.Errorf("got %v", controller.Availability())
+	}
+	if _, ok := controller.Version(); ok {
+		t.Error("a version of the environment as it was")
+	}
+	controller.EnsureChecked()
+	if controller.Availability() != state.VfoxReady {
+		t.Errorf("checked again: %v", controller.Availability())
 	}
 }
 
@@ -466,23 +575,25 @@ func TestConfigRethrowsRejectedValuesAfterReloading(t *testing.T) {
 	}
 }
 
-func newTestModel(runner *testsupport.FakeProcessRunner, home string) *state.AppModel {
-	return state.NewAppModel(state.AppModelOptions{
+func newTestWorkspace(runner *testsupport.FakeProcessRunner, home string) *state.Workspace {
+	return state.NewWorkspace(state.WorkspaceOptions{
 		Runner:        runner,
 		SettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings()),
 		Environment:   map[string]string{"HOME": home},
 		Locator: vfox.NewVfoxLocator(map[string]string{},
 			func(path string) bool { return path == "/usr/bin/vfox" }),
+		FindInstalls: fakemachine.None,
 	})
 }
 
 // startedModel starts a model and waits until it has loaded the installed
 // SDKs, the way the first page that needs vfox triggers the probe.
-func startedModel(t *testing.T, runner *testsupport.FakeProcessRunner, home string) *state.AppModel {
+func startedModel(t *testing.T, runner *testsupport.FakeProcessRunner, home string) *state.EnvModel {
 	t.Helper()
-	model := newTestModel(runner, home)
-	t.Cleanup(model.Dispose)
-	model.Start()
+	workspace := newTestWorkspace(runner, home)
+	t.Cleanup(workspace.Dispose)
+	workspace.Start()
+	model := workspace.Local
 	model.Vfox.EnsureChecked()
 	waitFor(t, "the installed SDKs", func() bool { return model.Installed.HasValue() })
 	return model
@@ -490,9 +601,10 @@ func startedModel(t *testing.T, runner *testsupport.FakeProcessRunner, home stri
 
 func TestModelStartsWithoutProbingVfox(t *testing.T) {
 	runner := testsupport.FixtureRunner()
-	model := newTestModel(runner, "/home/u")
-	t.Cleanup(model.Dispose)
-	model.Start()
+	workspace := newTestWorkspace(runner, "/home/u")
+	t.Cleanup(workspace.Dispose)
+	workspace.Start()
+	model := workspace.Local
 	if calls := runner.Invocations(); len(calls) != 0 {
 		t.Fatalf("start must not spawn vfox, got %v", calls)
 	}
@@ -695,8 +807,9 @@ func TestModelDeletesPendingPluginCopiesWhenDisposed(t *testing.T) {
 	// A task that keeps the queue busy, so that the plugin waits behind it.
 	runner.OnStart("update --all", testsupport.NewFakeRunningProcess)
 	home := t.TempDir()
-	model := newTestModel(runner, home)
-	model.Start()
+	workspace := newTestWorkspace(runner, home)
+	workspace.Start()
+	model := workspace.Local
 	original := home + "/mine.lua"
 	if err := os.WriteFile(original, []byte("PLUGIN = {}"), 0o600); err != nil {
 		t.Fatal(err)
@@ -710,7 +823,7 @@ func TestModelDeletesPendingPluginCopiesWhenDisposed(t *testing.T) {
 	if _, err := os.Stat(source); err != nil || task.Status() != state.TaskQueued || busy == task {
 		t.Fatalf("the copy waits for its turn: %v %v", err, task.Status())
 	}
-	model.Dispose()
+	workspace.Dispose()
 	if _, err := os.Stat(source); !os.IsNotExist(err) {
 		t.Error("the copy must be deleted")
 	}

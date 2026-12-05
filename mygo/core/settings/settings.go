@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -36,6 +37,20 @@ const (
 	ThemeSystem ThemePreference = "system"
 	ThemeLight  ThemePreference = "light"
 	ThemeDark   ThemePreference = "dark"
+)
+
+// MotionPreference is how much the interface moves; System follows the
+// desktop, which may ask for less motion.
+type MotionPreference string
+
+// The motion preferences.
+const (
+	// MotionSystem moves unless the desktop asks for less motion.
+	MotionSystem MotionPreference = "system"
+	// MotionFull moves whatever the desktop asks.
+	MotionFull MotionPreference = "full"
+	// MotionReduced does not move, which takes the least memory.
+	MotionReduced MotionPreference = "reduced"
 )
 
 // LanguagePreference is the user's language choice; System follows the
@@ -74,14 +89,32 @@ type AppSettings struct {
 	UseSystemColor bool
 	// ARGB seed of the colour scheme when UseSystemColor is off.
 	SeedColor uint32
+	// How much the interface moves.
+	Motion MotionPreference
 	// The user interface language.
 	Language LanguagePreference
-	// Path of the vfox executable chosen by the user, or empty to detect it.
+	// Path of the vfox executable chosen by the user, or empty to detect it, on
+	// the machine of the application (see Environments for the others).
 	VfoxExecutable string
-	// Additional environment variables for vfox, such as mirror settings.
+	// Additional environment variables for vfox, such as mirror settings, on the
+	// machine of the application.
 	ExtraEnvironment map[string]string
+	// The folders of the projects of the machine of the application that the user
+	// added, in the order that they were added.
+	Projects []string
+	// What the user set for the other environments, such as a distribution of
+	// WSL or a development container, by their ID (see core/env). Environments
+	// with nothing set have no entry.
+	Environments map[string]EnvironmentSettings
+	// The SSH hosts that the user added, in the order that they were added.
+	SSHHosts []SSHHost
 	// Whether the navigation rail shows labels next to the icons.
 	RailExpanded bool
+	// Whether the overview lists what is in use rather than drawing its map.
+	OverviewList bool
+	// How the overview pictures the installations on their way, a mode of the
+	// picture (ui/picture), or empty for the conveyor.
+	ActivityView string
 	// Whether closing the window keeps the application running without it, with
 	// the other devices still connected, instead of quitting. It only means
 	// something while other devices may connect.
@@ -113,6 +146,66 @@ type AppSettings struct {
 	// Keys of the settings file that this version does not know, kept as
 	// they are so that settings written by a newer version survive.
 	Unknown map[string]interface{}
+}
+
+// LocalEnvironment is the ID of the machine of the application among the
+// environments that vfox runs in.
+const LocalEnvironment = "local"
+
+// EnvironmentSettings are the settings of one environment that vfox runs in.
+type EnvironmentSettings struct {
+	// Path of the vfox executable in the environment, or empty to detect it.
+	VfoxExecutable string `json:"vfoxExecutable,omitempty"`
+	// Additional environment variables for vfox in the environment.
+	ExtraEnvironment map[string]string `json:"extraEnvironment,omitempty"`
+	// The folders of the projects of the environment that the user added, in the
+	// order that they were added.
+	Projects []string `json:"projects,omitempty"`
+}
+
+// Equal reports whether two settings of an environment are equal.
+func (e EnvironmentSettings) Equal(other EnvironmentSettings) bool {
+	return e.SameLaunch(other) && slices.Equal(e.Projects, other.Projects)
+}
+
+// SameLaunch reports whether two settings of an environment run vfox the same
+// way.
+func (e EnvironmentSettings) SameLaunch(other EnvironmentSettings) bool {
+	return e.VfoxExecutable == other.VfoxExecutable && maps.Equal(e.ExtraEnvironment, other.ExtraEnvironment)
+}
+
+// IsEmpty reports whether nothing is set.
+func (e EnvironmentSettings) IsEmpty() bool {
+	return e.VfoxExecutable == "" && len(e.ExtraEnvironment) == 0 && len(e.Projects) == 0
+}
+
+// Environment returns the settings of the environment of id: those of the top
+// level for LocalEnvironment. Its map and slice belong to s.
+func (s AppSettings) Environment(id string) EnvironmentSettings {
+	if id == LocalEnvironment {
+		return EnvironmentSettings{VfoxExecutable: s.VfoxExecutable, ExtraEnvironment: s.ExtraEnvironment, Projects: s.Projects}
+	}
+	return s.Environments[id]
+}
+
+// SetEnvironment replaces the settings of the environment of id, and forgets
+// those of another one than the machine of the application that set nothing.
+func (s *AppSettings) SetEnvironment(id string, e EnvironmentSettings) {
+	if id == LocalEnvironment {
+		s.VfoxExecutable, s.ExtraEnvironment, s.Projects = e.VfoxExecutable, e.ExtraEnvironment, e.Projects
+		if s.ExtraEnvironment == nil {
+			s.ExtraEnvironment = map[string]string{}
+		}
+		return
+	}
+	if e.IsEmpty() {
+		delete(s.Environments, id)
+		return
+	}
+	if s.Environments == nil {
+		s.Environments = map[string]EnvironmentSettings{}
+	}
+	s.Environments[id] = e
 }
 
 // The port that other devices connect to, when the user did not choose one, and
@@ -159,14 +252,25 @@ func (s AppSettings) EffectiveWebPort() int {
 	return DefaultWebPort
 }
 
+// ColorSeed is the colour (0xAARRGGBB) that the colour scheme is generated from: the accent colour of the desktop while
+// UseSystemColor is on and there is one, and SeedColor otherwise. An accent that is transparent, such as 0, is none.
+func (s AppSettings) ColorSeed(accent uint32) uint32 {
+	if s.UseSystemColor && accent>>24 != 0 {
+		return 0xFF000000 | accent
+	}
+	return s.SeedColor
+}
+
 // DefaultSettings returns the settings of a fresh installation.
 func DefaultSettings() AppSettings {
 	return AppSettings{
 		Theme:            ThemeSystem,
 		UseSystemColor:   true,
 		SeedColor:        DefaultSeedColor,
+		Motion:           MotionSystem,
 		Language:         LanguageSystem,
 		ExtraEnvironment: map[string]string{},
+		Environments:     map[string]EnvironmentSettings{},
 		Searches:         map[string]string{},
 		Unknown:          map[string]interface{}{},
 	}
@@ -176,16 +280,28 @@ func DefaultSettings() AppSettings {
 // retired: the application shows no web interface on this computer any more. They
 // are read only so that they are not kept as unknown keys, and they are never written.
 var knownKeys = map[string]bool{
-	"theme": true, "useSystemColor": true, "seedColor": true, "language": true,
-	"vfoxExecutable": true, "extraEnvironment": true, "railExpanded": true,
+	"theme": true, "useSystemColor": true, "seedColor": true, "motion": true, "language": true,
+	"vfoxExecutable": true, "extraEnvironment": true, "railExpanded": true, "overviewList": true, "activityView": true,
 	"webInterface": true, "lightweight": true, "webRemote": true, "webPort": true,
 	"webCertificate": true, "webKey": true, "webPublicAddress": true,
-	"remoteAccess": true, "searches": true, "updateMirror": true,
+	"remoteAccess": true, "searches": true, "updateMirror": true, "environments": true,
+	"projects": true, "sshHosts": true,
 }
 
 // Clone returns a copy that shares no map with s, so that it can be modified.
 func (s AppSettings) Clone() AppSettings {
 	s.ExtraEnvironment = maps.Clone(s.ExtraEnvironment)
+	s.Projects = slices.Clone(s.Projects)
+	if s.Environments != nil {
+		environments := make(map[string]EnvironmentSettings, len(s.Environments))
+		for id, e := range s.Environments {
+			e.ExtraEnvironment = maps.Clone(e.ExtraEnvironment)
+			e.Projects = slices.Clone(e.Projects)
+			environments[id] = e
+		}
+		s.Environments = environments
+	}
+	s.SSHHosts = slices.Clone(s.SSHHosts)
 	s.Searches = maps.Clone(s.Searches)
 	s.Unknown = maps.Clone(s.Unknown)
 	return s
@@ -196,6 +312,7 @@ func (s AppSettings) Clone() AppSettings {
 func SettingsFromJSON(data interface{}) AppSettings {
 	settings := DefaultSettings()
 	settings.ExtraEnvironment = map[string]string{}
+	settings.Environments = map[string]EnvironmentSettings{}
 	settings.Searches = map[string]string{}
 	settings.Unknown = map[string]interface{}{}
 	object, ok := data.(map[string]interface{})
@@ -215,6 +332,12 @@ func SettingsFromJSON(data interface{}) AppSettings {
 	if seed, ok := object["seedColor"].(float64); ok && seed == float64(uint32(seed)) && seed >= 0 {
 		settings.SeedColor = uint32(seed)
 	}
+	if motion, ok := object["motion"].(string); ok {
+		switch MotionPreference(motion) {
+		case MotionSystem, MotionFull, MotionReduced:
+			settings.Motion = MotionPreference(motion)
+		}
+	}
 	if language, ok := object["language"].(string); ok {
 		switch LanguagePreference(language) {
 		case LanguageSystem, LanguageEnglish, LanguageSimplifiedChinese:
@@ -225,12 +348,29 @@ func SettingsFromJSON(data interface{}) AppSettings {
 		settings.VfoxExecutable = executable
 	}
 	if environment, ok := object["extraEnvironment"].(map[string]interface{}); ok {
-		for key, value := range environment {
-			if text, ok := value.(string); ok {
-				settings.ExtraEnvironment[key] = text
+		readStrings(environment, settings.ExtraEnvironment)
+	}
+	settings.Projects = readProjects(object["projects"])
+	if environments, ok := object["environments"].(map[string]interface{}); ok {
+		for id, value := range environments {
+			one, ok := value.(map[string]interface{})
+			if !ok || id == "" || id == LocalEnvironment {
+				continue
+			}
+			e := EnvironmentSettings{ExtraEnvironment: map[string]string{}}
+			if executable, ok := one["vfoxExecutable"].(string); ok {
+				e.VfoxExecutable = executable
+			}
+			if environment, ok := one["extraEnvironment"].(map[string]interface{}); ok {
+				readStrings(environment, e.ExtraEnvironment)
+			}
+			e.Projects = readProjects(one["projects"])
+			if !e.IsEmpty() {
+				settings.Environments[id] = e
 			}
 		}
 	}
+	settings.SSHHosts = readSSHHosts(object["sshHosts"])
 	if searches, ok := object["searches"].(map[string]interface{}); ok {
 		for plugin, value := range searches {
 			if text, ok := value.(string); ok && text != "" {
@@ -243,6 +383,12 @@ func SettingsFromJSON(data interface{}) AppSettings {
 	}
 	if expanded, ok := object["railExpanded"].(bool); ok && expanded {
 		settings.RailExpanded = true
+	}
+	if list, ok := object["overviewList"].(bool); ok {
+		settings.OverviewList = list
+	}
+	if view, ok := object["activityView"].(string); ok {
+		settings.ActivityView = view
 	}
 	if lightweight, ok := object["lightweight"].(bool); ok {
 		settings.Lightweight = lightweight
@@ -271,6 +417,27 @@ func SettingsFromJSON(data interface{}) AppSettings {
 	return settings
 }
 
+// readProjects reads a list of the folders of projects, each once.
+func readProjects(value interface{}) []string {
+	list, _ := value.([]interface{})
+	var projects []string
+	for _, item := range list {
+		if path, ok := item.(string); ok && path != "" && !slices.Contains(projects, path) {
+			projects = append(projects, path)
+		}
+	}
+	return projects
+}
+
+// readStrings copies the entries of from whose values are text into to.
+func readStrings(from map[string]interface{}, to map[string]string) {
+	for key, value := range from {
+		if text, ok := value.(string); ok {
+			to[key] = text
+		}
+	}
+}
+
 // settingsJSON is the serialised form, with the keys in the order of the
 // specification. encoding/json sorts map keys, so the order is written by
 // hand.
@@ -288,13 +455,34 @@ func settingsJSON(settings AppSettings) string {
 	fmt.Fprintf(&out, "%q:%q,", "theme", string(settings.Theme))
 	fmt.Fprintf(&out, "%q:%v,", "useSystemColor", settings.UseSystemColor)
 	fmt.Fprintf(&out, "%q:%d,", "seedColor", settings.SeedColor)
+	fmt.Fprintf(&out, "%q:%q,", "motion", string(settings.Motion))
 	fmt.Fprintf(&out, "%q:%q", "language", string(settings.Language))
 	if settings.VfoxExecutable != "" {
 		quoted, _ := json.Marshal(settings.VfoxExecutable)
 		fmt.Fprintf(&out, ",%q:%s", "vfoxExecutable", quoted)
 	}
 	fmt.Fprintf(&out, ",%q:%s", "extraEnvironment", environment)
+	if len(settings.Projects) > 0 {
+		if projects, err := json.Marshal(settings.Projects); err == nil {
+			fmt.Fprintf(&out, ",%q:%s", "projects", projects)
+		}
+	}
+	if len(settings.Environments) > 0 {
+		if environments, err := json.Marshal(settings.Environments); err == nil {
+			fmt.Fprintf(&out, ",%q:%s", "environments", environments)
+		}
+	}
+	if len(settings.SSHHosts) > 0 {
+		if hosts, err := json.Marshal(settings.SSHHosts); err == nil {
+			fmt.Fprintf(&out, ",%q:%s", "sshHosts", hosts)
+		}
+	}
 	fmt.Fprintf(&out, ",%q:%v", "railExpanded", settings.RailExpanded)
+	fmt.Fprintf(&out, ",%q:%v", "overviewList", settings.OverviewList)
+	if settings.ActivityView != "" {
+		quoted, _ := json.Marshal(settings.ActivityView)
+		fmt.Fprintf(&out, ",%q:%s", "activityView", quoted)
+	}
 	fmt.Fprintf(&out, ",%q:%v", "lightweight", settings.Lightweight)
 	fmt.Fprintf(&out, ",%q:%v", "webRemote", settings.WebRemote)
 	if ValidWebPort(settings.WebPort) {
@@ -351,9 +539,9 @@ func (s AppSettings) MarshalJSON() ([]byte, error) {
 // value. The unknown keys compare by their JSON encoding.
 func (s AppSettings) Equal(other AppSettings) bool {
 	if s.Theme != other.Theme || s.UseSystemColor != other.UseSystemColor ||
-		s.SeedColor != other.SeedColor || s.Language != other.Language ||
-		s.VfoxExecutable != other.VfoxExecutable || s.RailExpanded != other.RailExpanded ||
-		s.Lightweight != other.Lightweight ||
+		s.SeedColor != other.SeedColor || s.Motion != other.Motion || s.Language != other.Language ||
+		s.VfoxExecutable != other.VfoxExecutable || s.RailExpanded != other.RailExpanded || s.OverviewList != other.OverviewList ||
+		s.ActivityView != other.ActivityView || s.Lightweight != other.Lightweight ||
 		s.WebRemote != other.WebRemote || s.EffectiveWebPort() != other.EffectiveWebPort() ||
 		s.WebCertificate != other.WebCertificate || s.WebKey != other.WebKey ||
 		s.EffectiveWebAddress() != other.EffectiveWebAddress() ||
@@ -365,6 +553,10 @@ func (s AppSettings) Equal(other AppSettings) bool {
 		if other.ExtraEnvironment[key] != value {
 			return false
 		}
+	}
+	if !slices.Equal(s.Projects, other.Projects) || !maps.EqualFunc(s.Environments, other.Environments, EnvironmentSettings.Equal) ||
+		!slices.Equal(s.SSHHosts, other.SSHHosts) {
+		return false
 	}
 	for key, value := range s.Searches {
 		if other.Searches[key] != value {

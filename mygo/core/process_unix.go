@@ -21,6 +21,24 @@ import (
 	"syscall"
 )
 
+// HideConsole does nothing: only Windows opens a console window for a child.
+func HideConsole(*exec.Cmd) {}
+
+// newSession has cmd start in a session of its own (see
+// ProcessOptions.NewSession).
+func newSession(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
+
+// processTree holds nothing: only Windows needs one to end what a child started
+// (see ProcessOptions.Tree).
+type processTree struct{}
+
+// startProcess starts cmd.
+func startProcess(cmd *exec.Cmd, _ bool) (*processTree, error) { return nil, cmd.Start() }
+
+func (*processTree) kill() bool { return false }
+
+func (*processTree) close() {}
+
 // killProcess asks the process to terminate with SIGTERM, so that vfox can
 // clean up interrupted installs (see docs/en/dev/vfox-cli-contract.md#cancelling).
 func killProcess(cmd *exec.Cmd) {

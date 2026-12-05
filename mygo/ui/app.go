@@ -34,6 +34,7 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/assets"
+	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/i18n"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -49,8 +50,10 @@ const Version = "0.1.0"
 
 // Options say what the application is made of.
 type Options struct {
-	// Model is the state of the application.
-	Model *state.AppModel
+	// Workspace is the state of the application.
+	Workspace *state.Workspace
+	// SSHAuth answers authentication prompts made by the SSH hosts of the workspace.
+	SSHAuth *env.SSHAuthPrompts
 	// Environment is the environment variables of the process.
 	Environment map[string]string
 	// Web is the server for other devices, which the settings switch on and off.
@@ -66,6 +69,8 @@ type surface interface {
 	// Show makes the window visible, and Focus gives it the keyboard.
 	Show()
 	Focus()
+	// OnFocus calls listener whenever the window gets the focus.
+	OnFocus(listener func()) (off func())
 }
 
 // desktop is what the application asks of the desktop, which tests replace.
@@ -80,6 +85,10 @@ type desktop struct {
 	// pageOut tells the system that the pages of the files that the process maps are not wanted
 	// for now: it is what the application does when it runs without a window.
 	pageOut func()
+	// freeMemory returns to the system the memory that the application holds and does not use.
+	freeMemory func()
+	// main has f run on the main thread once the application is ready, without waiting for it.
+	main func(f func())
 	// openURL opens a web address in the browser of the user.
 	openURL func(address string)
 	// copy puts text on the clipboard.
@@ -95,7 +104,7 @@ type App struct {
 	// and in the lightweight mode after the window was closed. Goroutines of any kind
 	// ask it for a frame, so it is atomic.
 	win         atomic.Pointer[surface]
-	model       *state.AppModel
+	workspace   *state.Workspace
 	web         Web
 	env         *kit.Env
 	environment map[string]string
@@ -104,8 +113,11 @@ type App struct {
 
 	themeKey themeKey
 	uiTheme  *mui.Theme
-	l10n     atomic.Pointer[i18n.Localizations]
-	english  i18n.ArbCatalogue
+	// accent is the accent colour of the desktop (0xAARRGGBB) that the server for
+	// other devices was told last.
+	accent  uint32
+	l10n    atomic.Pointer[i18n.Localizations]
+	english i18n.ArbCatalogue
 
 	// tray is the icon in the tray while the application runs without its window, and
 	// nil otherwise. It is changed from the main thread, and read from goroutines of any
@@ -116,8 +128,19 @@ type App struct {
 
 	mu      sync.Mutex
 	pending []func()
+	// sshAuth are the questions of OpenSSH that the application answers, nil where
+	// it answers none.
+	sshAuth *env.SSHAuthPrompts
+	// sshAuthTurn is held by the native authentication dialog, of which one is
+	// shown at a time.
+	sshAuthTurn chan struct{}
+	sshAuthID   atomic.Uint64
+	// sshShown is the question of ssh that the window shows, used on the main thread.
+	sshShown sshAuthShown
 	// trim is the timer that pages the files out once the window has stayed closed.
 	trim *time.Timer
+	// rest is the timer that frees the memory of the frames once none has been built for a while.
+	rest *time.Timer
 	// released is true while the application runs without its window, when the work that
 	// is meant for the window is dropped.
 	released bool
@@ -129,16 +152,10 @@ type App struct {
 
 // themeKey is what the theme depends on: the theme is built again when it
 // changes.
-// lessMotion is the motion that the desktop asks for, whatever the platform asks: every value of the
-// toolkit jumps to its target, and the indicators that animate in the painter stop. Measured with the
-// end-to-end build on the CPU that draws the window, the motion costs memory that stays allocated,
-// most of all the layers of the transitions of toolkit 0.8 and later (docs/en/dev/memory.md).
-const lessMotion = true
-
 type themeKey struct {
 	seed      uint32
 	dark      bool
-	reduced   bool
+	motion    settings.MotionPreference
 	textScale float32
 }
 
@@ -161,18 +178,23 @@ func New(options Options) (*App, error) {
 		return nil, err
 	}
 	a := &App{
-		model: options.Model, web: options.Web, environment: options.Environment,
+		workspace: options.Workspace, web: options.Web, environment: options.Environment,
 		locales: i18n.SystemLocales(options.Environment), english: english,
-		watched: make(map[*state.VfoxTask]func()),
+		watched: make(map[*state.VfoxTask]func()), sshAuthTurn: make(chan struct{}, 1), sshAuth: options.SSHAuth,
+	}
+	if options.SSHAuth != nil {
+		options.SSHAuth.SetPrompt(a.sshAuthPrompt)
 	}
 	a.desktop = desktop{
 		openURL: openURL, copy: copyText, choose: a.chooseFile,
-		newWindow: func(options mygo.WindowOptions) surface { return mygo.NewWindow(options) },
-		quit:      mygo.App.Quit,
-		newTray:   newNativeTray,
-		pageOut:   func() { pageOutFiles() },
+		newWindow:  func(options mygo.WindowOptions) surface { return mygo.NewWindow(options) },
+		quit:       mygo.App.Quit,
+		newTray:    newNativeTray,
+		pageOut:    func() { pageOutFiles() },
+		freeMemory: debug.FreeOSMemory,
+		main:       mygo.App.WhenReady,
 	}
-	a.env = kit.NewEnv(kit.NewTheme(settings.DefaultSeedColor, false, false, 1))
+	a.env = a.newEnv()
 	a.uiTheme = a.env.Theme.UI()
 	a.syncLanguage()
 	return a, nil
@@ -183,7 +205,7 @@ func readCatalogue(language i18n.SupportedLanguage) (i18n.ArbCatalogue, error) {
 	if err != nil {
 		return nil, err
 	}
-	return i18n.ParseCatalogue(content)
+	return i18n.ParseMessages(content)
 }
 
 // window is the window of the application, or nil when there is none.
@@ -245,21 +267,35 @@ func (a *App) Run() {
 	mygo.App.OnWindowAllClosed(a.windowsClosed)
 	mygo.App.OnSecondInstance(func([]string, string) { a.showWindow() })
 	// However the application is ended, the icon goes before it does.
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.removeTray() })
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		a.removeTray()
+		a.shutDown()
+	})
 	mygo.App.WhenReady(func() {
 		a.useSystemLanguages(mygo.App.PreferredLanguages())
 		a.openWindow()
 		a.listen()
-		go a.model.Start()
+		go a.workspace.Start()
 		a.autoCheckUpdate()
 		a.startE2E()
 	})
 	err := mygo.App.Run()
-	a.model.Dispose()
+	a.shutDown()
+	a.workspace.Dispose()
 	if err != nil {
 		log.Printf("the window failed: %v", err)
 		os.Exit(1)
 	}
+}
+
+// shutDown ends what the application has running, as it quits. Nobody answers a
+// question of ssh any more, so that each ssh that asks ends; the tasks end over
+// the connections that the application holds, and then the connections; and
+// nothing of the sign-ins stays.
+func (a *App) shutDown() {
+	a.sshAuth.Refuse()
+	a.workspace.Quit()
+	a.sshAuth.Close()
 }
 
 // openWindow opens the window of the application.
@@ -272,9 +308,25 @@ func (a *App) openWindow() {
 		Title: a.T("appTitle"), Width: width, Height: height, MinWidth: 360, MinHeight: 480,
 		Content: mui.View(a.view),
 	})
+	win.OnFocus(a.windowFocused)
 	a.win.Store(&win)
 	a.cancelTrim()
 	a.hideTray()
+}
+
+// staleAfter is how old what the application learnt of an environment has to be
+// before a window that gets the focus again asks for it anew: the person may have
+// changed it meanwhile, in a terminal or an editor.
+const staleAfter = time.Minute
+
+// windowFocused looks again at what the person may have changed while the window
+// did not have the focus.
+func (a *App) windowFocused() {
+	a.post(func() {
+		model := a.model()
+		model.RefreshDoctorOlderThan(staleAfter)
+		model.RefreshShellsOlderThan(staleAfter)
+	})
 }
 
 // showWindow brings the window of the application to the front, and opens it
@@ -303,7 +355,7 @@ func (a *App) windowsClosed() {
 
 // keepsRunning tells whether closing the window leaves the application running.
 func (a *App) keepsRunning() bool {
-	return a.model.Settings.Settings().Lightweight && a.web.Status().Remote
+	return a.workspace.Settings.Settings().Lightweight && a.web.Status().Remote
 }
 
 // releaseWindow lets go of everything that the window held: its widgets, the
@@ -319,13 +371,22 @@ func (a *App) releaseWindow() {
 		stop()
 		delete(a.watched, task)
 	}
-	a.env = kit.NewEnv(kit.NewTheme(settings.DefaultSeedColor, false, false, 1))
+	// A question of ssh goes with the window, as one that the person closed: it
+	// would else hold back every other for as long as it waits.
+	a.dismissSSHAuth()
+	if a.pages.detail != nil {
+		a.pages.detail.dispose()
+	}
+	a.env = a.newEnv()
 	a.uiTheme = a.env.Theme.UI()
 	a.themeKey = themeKey{}
 	a.shell = shellState{}
 	a.pages = pageStates{}
 	// The icon in the tray is the way back to the window.
 	a.showTray()
+	// The pages read the profiles of the plugins that they showed; they are read
+	// again when something asks.
+	a.workspace.ForgetProfiles()
 	// What the window held is garbage now; the runtime would return it to the
 	// system in its own time, and the lightweight mode is about not waiting for that.
 	go debug.FreeOSMemory()
@@ -370,14 +431,56 @@ func (a *App) cancelTrim() {
 // listen asks for a frame whenever the state changes.
 func (a *App) listen() {
 	a.web.AddListener(a.invalidate)
-	a.model.Settings.AddListener(a.invalidate)
-	a.model.Settings.AddListener(a.refreshTray)
-	a.model.Vfox.AddListener(a.invalidate)
-	a.model.Installed.AddListener(a.invalidate)
-	a.model.Registry.AddListener(a.invalidate)
-	a.model.VfoxConfig.AddListener(a.invalidate)
-	a.model.Tasks.AddListener(a.invalidate)
-	a.model.Tasks.OnFinished(a.announce)
+	// The workspace tells when the list of environments changes.
+	a.workspace.AddListener(a.invalidate)
+	a.workspace.Settings.AddListener(a.invalidate)
+	a.workspace.Settings.AddListener(a.refreshTray)
+	a.workspace.OnModel(a.listenModel)
+	for _, model := range a.workspace.Models() {
+		a.listenModel(model)
+	}
+	a.workspace.Tasks.AddListener(a.invalidate)
+	a.workspace.Tasks.OnFinished(a.announce)
+}
+
+// listenModel asks for a frame whenever the state of an environment changes.
+func (a *App) listenModel(model *state.EnvModel) {
+	model.Vfox.AddListener(a.invalidate)
+	model.Installed.AddListener(a.invalidate)
+	model.Registry.AddListener(a.invalidate)
+	model.VfoxConfig.AddListener(a.invalidate)
+	model.Doctor.AddListener(a.invalidate)
+	model.Projects.AddListener(a.invalidate)
+	model.System.AddListener(a.invalidate)
+	model.Shells.AddListener(a.invalidate)
+	model.Installer.AddListener(a.invalidate)
+}
+
+// newEnv is the environment of the widgets of a window, as it is before the
+// settings give it its theme.
+func (a *App) newEnv() *kit.Env {
+	env := kit.NewEnv(kit.NewTheme(settings.DefaultSeedColor, false, false, 1))
+	env.Painting = a.restAfterFrames
+	return env
+}
+
+// restDelay is how long the window has to draw no frame before the application frees what
+// drawing left behind.
+var restDelay = 2 * time.Second
+
+// restAfterFrames has the memory that the frames left in the Go heap returned to the system once
+// no frame has been drawn for restDelay: neither a view built nor something painted again
+// without one (kit.Env.Painting), such as the water of the map. The runtime collects it only
+// when the heap grows again, which a window at rest does not make it do, so what an animation
+// grew it by stays resident (docs/en/dev/memory.md).
+func (a *App) restAfterFrames() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.rest == nil {
+		a.rest = time.AfterFunc(restDelay, a.desktop.freeMemory)
+		return
+	}
+	a.rest.Reset(restDelay)
 }
 
 // view builds the window: the shell, the dialogs and the snack bar.
@@ -389,7 +492,7 @@ func (a *App) view(c *mui.Context) {
 	a.syncTheme(desktopDark, c.Preferences())
 	a.syncLanguage()
 	c.SetTheme(a.uiTheme)
-	if lessMotion {
+	if a.env.Theme.ReducedMotion {
 		c.DisableAnimations()
 	}
 	k := a.env.Begin(c)
@@ -399,12 +502,13 @@ func (a *App) view(c *mui.Context) {
 	a.env.LayoutDialogs(k)
 	a.env.LayoutSnackbars(k)
 	a.watchTasks()
+	a.restAfterFrames()
 }
 
 // watchTasks asks for a frame whenever a task changes, such as when it reports
 // its progress, and forgets the tasks that are gone.
 func (a *App) watchTasks() {
-	tasks := a.model.Tasks.Tasks()
+	tasks := a.workspace.Tasks.Tasks()
 	present := make(map[*state.VfoxTask]bool, len(tasks))
 	for _, task := range tasks {
 		present[task] = true
@@ -423,11 +527,13 @@ func (a *App) watchTasks() {
 // syncTheme builds the theme again when the settings or the desktop changed
 // what it depends on.
 func (a *App) syncTheme(desktopDark bool, preferences mui.Preferences) {
-	current := a.model.Settings.Settings()
-	seed := current.SeedColor
-	if current.UseSystemColor && preferences.Accent.A != 0 {
-		seed = 0xFF000000 | uint32(preferences.Accent.R)<<16 | uint32(preferences.Accent.G)<<8 | uint32(preferences.Accent.B)
+	current := a.workspace.Settings.Settings()
+	if accent := argbOf(preferences.Accent); accent != a.accent {
+		// The web interface takes its colours from the accent too.
+		a.accent = accent
+		a.web.SetAccent(accent)
 	}
+	seed := current.ColorSeed(a.accent)
 	dark := false
 	switch current.Theme {
 	case settings.ThemeDark:
@@ -435,14 +541,21 @@ func (a *App) syncTheme(desktopDark bool, preferences mui.Preferences) {
 	case settings.ThemeSystem:
 		dark = desktopDark
 	}
-	reduced := lessMotion
-	key := themeKey{seed: seed, dark: dark, reduced: reduced, textScale: preferences.TextScale}
+	key := themeKey{seed: seed, dark: dark, motion: current.Motion, textScale: preferences.TextScale}
 	if a.themeKey == key {
 		return
 	}
 	a.themeKey = key
-	a.env.Theme = kit.NewTheme(seed, dark, reduced, preferences.TextScale)
+	a.env.Theme = kit.NewTheme(seed, dark, current.Motion == settings.MotionReduced, preferences.TextScale)
+	if current.Motion == settings.MotionFull {
+		a.env.Theme.MoveRegardless()
+	}
 	a.uiTheme = a.env.Theme.UI()
+}
+
+// argbOf is a colour as 0xAARRGGBB.
+func argbOf(c mui.Color) uint32 {
+	return uint32(c.A)<<24 | uint32(c.R)<<16 | uint32(c.G)<<8 | uint32(c.B)
 }
 
 // useSystemLanguages puts the languages that the system says the user reads before the
@@ -457,7 +570,7 @@ func (a *App) useSystemLanguages(preferred []string) {
 
 // syncLanguage loads the messages of the language the settings ask for.
 func (a *App) syncLanguage() {
-	language := i18n.ResolveLanguage(a.model.Settings.Settings().Language, a.locales)
+	language := i18n.ResolveLanguage(a.workspace.Settings.Settings().Language, a.locales)
 	if current := a.l10n.Load(); current != nil && current.Language == language {
 		return
 	}
@@ -486,8 +599,11 @@ func (a *App) announce(task *state.VfoxTask) {
 	}
 	a.post(func() {
 		title := a.taskTitle(task.Command)
+		if place := a.taskPlace(task); place != "" {
+			title = a.T("taskInEnvironment", "title", title, "name", place)
+		}
 		failed := task.Status() == state.TaskFailed
-		if !failed && a.shell.destination == destTasks {
+		if !failed && a.shell.destination == destTasks || failed && a.dockSays(task) {
 			return
 		}
 		snack := kit.Snack{CloseLabel: a.T("actionClose")}
@@ -498,7 +614,7 @@ func (a *App) announce(task *state.VfoxTask) {
 			// read in full.
 			snack.Persist, snack.Closable = true, true
 			snack.Action = a.T("taskView")
-			snack.OnAction = func() { a.navigate(destTasks) }
+			snack.OnAction = a.showTasks
 		} else {
 			snack.Text = a.T("taskSucceeded", "title", title)
 		}

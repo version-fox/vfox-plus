@@ -38,6 +38,29 @@ type pageStates struct {
 	pluginsList      mui.ListState
 
 	tasksList mui.ListState
+	// dock is the news that the task dock said last, which it goes on saying while
+	// it closes.
+	dock *dockNews
+
+	// sshDetails is the SSH host whose page shows what ssh said, if one does.
+	sshDetails string
+
+	// openShell is the shell whose activation the overview shows, if one is open.
+	openShell string
+	// moreShells is whether the overview shows the shells that the environment
+	// lacks, which are folded away at first.
+	moreShells bool
+	// allFindings is whether the overview shows every finding of vfox, not only
+	// the first ones.
+	allFindings bool
+
+	// systemSelected are the SDKs of the system that are selected, by their key.
+	systemSelected map[string]bool
+	// systemSource is the source whose installs the page of the SDKs of the system
+	// shows, empty for all, and systemAllSources whether its filter shows every
+	// source.
+	systemSource     string
+	systemAllSources bool
 
 	configRequested  bool
 	configFields     map[string]*configField
@@ -71,6 +94,22 @@ type pageStates struct {
 	updatePath        string
 
 	licenses []string
+}
+
+// resetEnvironmentPages forgets what the pages remember of the environment that
+// they showed: another one has other plugins, configuration and shells.
+func (a *App) resetEnvironmentPages() {
+	if a.pages.detail != nil {
+		a.pages.detail.dispose()
+		a.pages.detail = nil
+	}
+	p := &a.pages
+	p.sdksQuery, p.sdksList = "", mui.ListState{}
+	a.shell.selectedProject = ""
+	p.pluginsRequested, p.pluginsQuery, p.pluginsFilter, p.pluginsList = false, "", "", mui.ListState{}
+	p.openShell, p.moreShells, p.systemSelected, p.systemSource, p.systemAllSources, p.sshDetails = "", false, nil, "", false, ""
+	p.configRequested, p.configFields = false, nil
+	p.environmentReady, p.environmentText, p.environmentError = false, "", ""
 }
 
 // licenseChunk is how many lines of the licenses are one item of the list that

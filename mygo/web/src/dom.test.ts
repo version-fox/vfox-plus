@@ -15,42 +15,46 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { aliasesOf, avatar, esc, icon, txt } from "./dom";
-
-// The page writes both double- and single-quoted attributes, so esc must
-// neutralize both quotes along with & < and > (replaces the Go regex test
-// that pinned the exact source text of esc).
-describe("esc", () => {
-  it("escapes the HTML metacharacters", () => {
-    expect(esc('<a href="x">y & z</a>')).toBe("&lt;a href=&quot;x&quot;&gt;y &amp; z&lt;/a&gt;");
-  });
-  it("escapes the single quote for single-quoted attributes and JS strings", () => {
-    expect(esc("it's")).toBe("it&#39;s");
-  });
-  it("treats null and undefined as empty", () => {
-    expect(esc(null)).toBe("");
-    expect(esc(undefined)).toBe("");
-  });
-  it("passes plain text through", () => {
-    expect(esc("flutter 3.47.7-x64")).toBe("flutter 3.47.7-x64");
-  });
-});
-
-describe("icon", () => {
-  it("references the symbol", () => {
-    expect(icon("home")).toContain('href="#i-home"');
-  });
-  it("adds the size class", () => {
-    expect(icon("home", "sm")).toContain('class="ic sm"');
-  });
-});
+import { aliasesOf, avatarClass, initial, initialScale, projectInitials, stableHash, tileClass, txt } from "./dom";
 
 describe("avatar", () => {
   it("is deterministic per name", () => {
-    expect(avatar("flutter")).toBe(avatar("flutter"));
+    expect(avatarClass("flutter")).toBe(avatarClass("flutter"));
   });
-  it("shows the uppercased first letter", () => {
-    expect(avatar("flutter")).toContain(">F<");
+  it("shows two letters for an official plugin and else the uppercased first one", () => {
+    expect(initial("flutter")).toBe("Fl");
+    expect(initial("Golang")).toBe("Go");
+    expect(initial("ruby")).toBe("R");
+    expect(initial("constructor")).toBe("C");
+    expect(initial("")).toBe("?");
+    expect(initialScale("golang")).toBeLessThan(initialScale("ruby"));
+  });
+  it("shows the first letters of the name of a project", () => {
+    const names = ["polyglot-monorepo", "payments_api", "mobile app.v2", "storefront", "élan-2", "--", ""];
+    expect(names.map(projectInitials)).toEqual(["PM", "PA", "MA", "S", "É2", "?", "?"]);
+  });
+  it("tells the twenty official plugins apart", () => {
+    const official = [
+      "clang", "cmake", "dart", "deno", "dotnet", "elixir", "erlang", "etcd", "flutter", "golang",
+      "gradle", "groovy", "java", "kotlin", "maven", "nodejs", "php", "python", "scala", "zig",
+    ];
+    expect(new Set(official.map(initial)).size).toBe(official.length);
+  });
+  // The values of kit.StableHash (mygo/ui/kit/avatar.go), which give a plugin the shape and the colours that it has on
+  // the desktop.
+  it.each([
+    ["nodejs", 527731554, "av-p av-6"],
+    ["maven", 2799867016, "av-s av-4"],
+    ["java", 136295781, "av-p av-9"],
+    ["flutter", 391927001, "av-t av-5"],
+    ["Ünicode-€-𝔘", 1243642932, "av-p av-0"],
+  ])("gives %s the avatar of the desktop", (name, hash, classes) => {
+    expect(stableHash(name)).toBe(hash);
+    expect(avatarClass(name)).toBe("avatar " + classes);
+  });
+  it("gives a project a tile in one of the colours of its name", () => {
+    expect(tileClass("nodejs")).toBe("ptile av-p");
+    expect(tileClass("maven")).toBe("ptile av-s");
   });
 });
 
@@ -75,12 +79,12 @@ describe("aliasesOf", () => {
     { sdk: "nodejs", alias: "j17", target: "nodejs@17.0.9-tem" },
   ];
   it("names the aliases of a version, of that plugin only", () => {
-    expect(aliasesOf(aliases, "java", "17.0.9-tem")).toBe("@j17, @lts");
+    expect(aliasesOf(aliases, "java", "17.0.9-tem")).toEqual(["j17", "lts"]);
   });
   it("takes a target that is only the version", () => {
-    expect(aliasesOf(aliases, "java", "21.0.1-tem")).toBe("@j21");
+    expect(aliasesOf(aliases, "java", "21.0.1-tem")).toEqual(["j21"]);
   });
   it("is empty for a version without one", () => {
-    expect(aliasesOf(aliases, "java", "11.0.2")).toBe("");
+    expect(aliasesOf(aliases, "java", "11.0.2")).toEqual([]);
   });
 });

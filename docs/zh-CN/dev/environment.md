@@ -184,7 +184,7 @@ CI 构建页面、跑它的测试，构建产物与提交的不一致就失败�
 
 ## Android
 
-手机端应用用 mygo CLI 构建，mygo 为安卓工程运行 Gradle。它需要 JDK 17（CI 用 Temurin：Gradle 8.14.3 不能在 JDK 25 上运行）、platform 36 与 build-tools 36.0.0 和 35.0.0（后者是 Android Gradle 插件要的）的 Android SDK，以及 NDK 28.2.13676358（应用的 Go 代码由它编译）。这些版本钉在 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 里。设好 `ANDROID_HOME` 之后，按钉住的版本装好软件包与 CLI：
+手机端应用用 mygo CLI 构建，mygo 为安卓工程运行 Gradle。它需要 JDK 17 或更新的（CI 用 Temurin 17；Gradle 9.1.0 能在 17 到 25 上运行）、platform 36 与 build-tools 36.0.0 和 35.0.0（后者是 Android Gradle 插件要的）的 Android SDK，以及 NDK 28.2.13676358（应用的 Go 代码由它编译）。这些版本钉在 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 里。设好 `ANDROID_HOME` 之后，按钉住的版本装好软件包与 CLI：
 
 ```sh
 . ./mygo/phone/versions.env
@@ -199,7 +199,7 @@ CLI 装在 `$(go env GOPATH)/bin`，它要在 `PATH` 上。然后按[打包页](
 ## 模拟器与 KVM
 
 [`phone.yml`](../../../.github/workflows/phone.yml) 的 `emulator` 任务把手机端应用装到模拟器
-（API 36、`google_apis`、x86_64）上，并在那里运行 `vfxtool phone-link` 与 `vfxtool measure-apk`。没有硬件加速，模拟器不会启动
+（API 36、AOSP 镜像、x86_64）上，并在那里运行 `vfxtool measure-apk`。没有硬件加速，模拟器不会启动
 x86_64 镜像，在 Linux 上硬件加速就是 KVM，所以要在你的机器上做同样的事，`/dev/kvm` 必须可用。CI 用 runner
 上的 udev 规则启用它。本仓库其他任何事都不需要 KVM。
 
@@ -284,15 +284,15 @@ KVM 能用之后，模拟器需要 SDK 的命令行工具，即 `mygo/phone/vers
 export ANDROID_HOME=$HOME/Android/Sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
 sdkmanager --licenses
-sdkmanager platform-tools emulator "system-images;android-36;google_apis;x86_64"
-avdmanager create avd -n pixel6 -k "system-images;android-36;google_apis;x86_64" -d pixel_6
+sdkmanager platform-tools emulator "system-images;android-36;default;x86_64"
+avdmanager create avd -n pixel6 -k "system-images;android-36;default;x86_64" -d pixel_6
 emulator -avd pixel6 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
 adb wait-for-device && adb shell getprop sys.boot_completed   # 启动完成后是 1，约一分钟
 ```
 
 `pixel_6` 是 1080×2400、420 dpi，和 CI 的模拟器一样。`~/.android/avd/pixel6.avd/config.ini` 里有
 `hw.camera.back=virtualscene` 时，模拟器的后置摄像头显示一间客厅（`avdmanager` 写的是 `emulated`，只是一段
-普通动画）。手机端应用用原生界面，它的画面由 GPU 绘制，所以模拟器要有 GPU：保留 `-gpu swiftshader_indirect`（CI 用的软件 GPU），或改用 `-gpu host`（本机的 GPU）。去掉 `-no-window` 就能在显示器上
+普通动画）。手机端应用用原生界面，它的画面由 GPU 绘制，所以模拟器要有 GPU：保留 `-gpu swiftshader_indirect`（CI 测内存用的软件 GPU），或改用 `-gpu host`（本机的 GPU）；屏幕上画着大图时模拟器退出的话，用 CI 拍指南用图时用的 `-gpu lavapipe`。去掉 `-no-window` 就能在显示器上
 （WSLg）看到模拟器。不想自己构建、直接装 CI 构建好的 APK，可以从该 Pull Request 的运行里下载：
 `gh run download RUN -n vfox-plus-android-amd64`。
 

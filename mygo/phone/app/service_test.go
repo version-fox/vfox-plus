@@ -625,6 +625,33 @@ func TestMutationsChangeTheComputerAndMarkWhatTheyChange(t *testing.T) {
 	}
 }
 
+// Adding a plugin with SDKs of the environment sends them to the computer, in the
+// environment that the phone shows, and lists the task that adds the plugin.
+func TestAddAndLinkSendsTheInstallsToTheChosenEnvironment(t *testing.T) {
+	d := newDesktop(t)
+	svc := paired(t, d)
+	links := []remote.LinkedInstall{{Version: "21.0.5-tem", Path: "/home/u/.sdkman/candidates/java/21.0.5-tem"}}
+	loaded(t, svc.Tasks)
+	added, err := svc.AddAndLink(t.Context(), "java", links)
+	if err != nil {
+		t.Fatalf("AddAndLink: %v", err)
+	}
+	if listed := loaded(t, svc.Tasks); !slices.ContainsFunc(listed, func(x remote.Task) bool { return x.ID == added.ID }) {
+		t.Errorf("the tasks after AddAndLink lack task %d", added.ID)
+	}
+	svc.SelectEnvironment("wsl:Ubuntu")
+	if _, err := svc.AddAndLink(t.Context(), "golang", []remote.LinkedInstall{{Version: "1.23.4", Path: "/usr/local/go"}}); err != nil {
+		t.Fatalf("AddAndLink in a distribution: %v", err)
+	}
+	want := []linkedPlugin{
+		{plugin: "java", links: links, path: "/api/tasks"},
+		{plugin: "golang", links: []remote.LinkedInstall{{Version: "1.23.4", Path: "/usr/local/go"}}, path: "/api/environments/wsl:Ubuntu/tasks"},
+	}
+	if got := d.linkedPlugins(); !reflect.DeepEqual(got, want) {
+		t.Errorf("the computer was asked for %+v, want %+v", got, want)
+	}
+}
+
 // writePluginFile writes a file of the given size in a new directory, as the picker of the system
 // leaves its copies, and returns its path. A file of the size of a large one is sparse.
 func writePluginFile(t *testing.T, name, content string, size int64) string {
@@ -724,6 +751,31 @@ func configHas(inv remote.Inventory, key, value string) bool {
 	return false
 }
 
+// The answer of a change of the settings goes to the environment that it was made
+// in, and not to one that was chosen while it ran.
+func TestTheSettingsOfAChangeGoToTheirEnvironment(t *testing.T) {
+	d := twoEnvironments(t)
+	svc := paired(t, d)
+	loaded(t, svc.Environments)
+	loaded(t, svc.Settings)
+	release := d.hold("PUT", "/api/settings")
+	english := remote.LanguageEnglish
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.PutSettings(t.Context(), remote.SettingsPatch{Language: &english})
+		done <- err
+	}()
+	waitFor(t, "the change to arrive", func() bool { return d.countOf("PUT", "/api/settings") == 1 })
+	svc.SelectEnvironment(outdatedBox)
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded(t, svc.Settings); got.VfoxExecutable != "/opt/"+outdatedBox {
+		t.Errorf("the settings of the distribution after a change of the computer are %+v", got)
+	}
+}
+
 func TestPutSettingsAndPutWebSetTheirAnswersWithoutAReload(t *testing.T) {
 	d := newDesktop(t)
 	svc := paired(t, d)
@@ -793,6 +845,11 @@ func dirtyNames(svc *Service) []string {
 	for name, e := range svc.infos.entries {
 		add("info:"+name, e.dirty)
 	}
+	add("projects", svc.projects.dirty)
+	add("pictures", svc.pictures.dirty)
+	for name, e := range svc.detections.entries {
+		add("detection:"+name, e.dirty)
+	}
 	slices.Sort(names)
 	return names
 }
@@ -817,19 +874,25 @@ func TestEventsMarkOnlyWhatTheyName(t *testing.T) {
 		loaded(t, func() Resource[[]remote.AvailableVersion] { return svc.Versions("nodejs", "") })
 		loaded(t, func() Resource[[]remote.VersionAlias] { return svc.Aliases("nodejs") })
 		loaded(t, func() Resource[remote.PluginInfo] { return svc.Info("nodejs") })
+		loaded(t, svc.Projects)
+		loaded(t, svc.Scene)
+		loaded(t, func() Resource[remote.Detection] { return svc.Detection("nodejs") })
 	}
 	reloadAll()
 	all := []string{
-		"aliases:nodejs", "doctor:|", "info:nodejs", "inventory", "log:1",
-		"profile:nodejs", "settings", "task:1", "tasks", "versions:nodejs|", "web",
+		"aliases:nodejs", "detection:nodejs", "doctor:|", "info:nodejs", "inventory", "log:1",
+		"pictures", "profile:nodejs", "projects", "settings", "task:1", "tasks", "versions:nodejs|", "web",
 	}
 	for _, tt := range []struct {
 		kind string
 		want []string
 	}{
-		{remote.EventTask, []string{"log:1", "task:1", "tasks"}},
-		{remote.EventInventory, []string{"aliases:nodejs", "doctor:|", "info:nodejs", "inventory", "profile:nodejs", "versions:nodejs|"}},
-		{remote.EventVfox, []string{"doctor:|", "inventory"}},
+		{remote.EventTask, []string{"log:1", "pictures", "task:1", "tasks"}},
+		{remote.EventInventory, []string{
+			"aliases:nodejs", "detection:nodejs", "doctor:|", "info:nodejs", "inventory", "pictures", "profile:nodejs", "versions:nodejs|",
+		}},
+		{remote.EventVfox, []string{"detection:nodejs", "doctor:|", "inventory", "pictures", "projects"}},
+		{remote.EventProjects, []string{"pictures", "projects"}},
 		{remote.EventWeb, []string{"web"}},
 		{remote.EventHello, all},
 	} {

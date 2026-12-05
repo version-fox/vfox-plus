@@ -185,34 +185,26 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 .dest:active .pill{border-radius:8px}
 .dest .lbl{font-size:12px;font-weight:500;line-height:1.2}
 .rail.expanded .dest .lbl{font-size:14px}
-.dest .bdg{position:absolute;top:2px;right:calc(50% - 22px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--m3-error);color:var(--m3-on-error);font-size:11px;font-weight:500;display:flex;align-items:center;justify-content:center}
-.dest .bdg[hidden]{display:none}
-.rail.expanded .dest .bdg{right:8px;top:calc(50% - 9px)}
-.rail .fab{margin-top:auto;align-self:center;display:flex;align-items:center;gap:8px;height:56px;min-width:56px;padding:0 16px;border-radius:16px;background:var(--m3-primary-container);color:var(--m3-on-primary-container);box-shadow:0 1px 3px rgba(0,0,0,.25);transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
-.rail .fab:hover{border-radius:20px}
-.rail .fab span:last-child{display:none}
-.rail.expanded .fab span:last-child{display:inline;font-weight:500}
-.rail.expanded .fab,.rail.expanded .iconbtn{align-self:flex-start}
+.rail.expanded .iconbtn{align-self:flex-start}
+/* the pages, and the dock under them */
+.column{flex:1;min-width:0;display:flex;flex-direction:column}
 /* icon buttons: expressive sizes/shapes */
 .iconbtn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;color:var(--m3-on-surface-variant);transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
 .iconbtn:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,transparent)}
 .iconbtn:active{border-radius:12px}
 .iconbtn.sm{width:40px;height:40px}
 .iconbtn.toggled{color:var(--m3-primary)}
-/* top bar */
-.topbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(10px + var(--sai-top)) calc(20px + var(--sai-right)) 10px 20px;background:var(--m3-surface);border-bottom:1px solid var(--m3-outline-variant)}
-.topbar h1{font-size:16px;font-weight:500;margin:0}
-.topbar .sp{flex:1}
-.live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--m3-on-surface-variant)}
-.live .dot{width:9px;height:9px;border-radius:50%;background:var(--m3-outline)}
-.live.on .dot{background:#1a7f37}
-@media (prefers-color-scheme:dark){.live.on .dot{background:#6fdc8c}}
-.ver{font-size:12px;color:var(--m3-on-surface-variant)}
+/* the top bar names the page on phones; on wider screens the page names itself */
+.topbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;background:var(--m3-surface)}
+.topbar h1{font-size:28px;line-height:36px;font-weight:500;margin:0}
+@media (min-width:701px){.topbar{display:none}}
+/* shown while the page has lost the application */
+.offline{position:fixed;top:calc(12px + var(--sai-top));left:0;right:0;margin:0 auto;width:max-content;z-index:20;display:flex;align-items:center;gap:8px;height:32px;padding:0 16px;border-radius:16px;background:var(--m3-error-container);color:var(--m3-on-error-container);font-weight:500;animation:riseIn var(--sp-default-spatial-t) var(--sp-default-spatial)}
+.offline[hidden]{display:none}
 /* pages */
 main{flex:1;min-width:0;padding:20px calc(20px + var(--sai-right)) calc(20px + var(--sai-bottom)) 20px;max-width:1120px;margin:0 auto;width:100%}
 .page{display:none}
 .page.active{display:block}
-.page.enter{animation:fadeThrough var(--sp-slow-effects-t) var(--sp-slow-effects)}
 @keyframes fadeThrough{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
 /* cards & panes: page panes on surface-container-low */
 .card{background:var(--m3-surface-container-low);border-radius:16px;padding:16px;margin-bottom:12px}
@@ -227,7 +219,9 @@ main{flex:1;min-width:0;padding:20px calc(20px + var(--sai-right)) calc(20px + v
 .btn.primary:hover{background:color-mix(in srgb,var(--m3-on-primary) 8%,var(--m3-primary))}
 .btn.danger{background:transparent;color:var(--m3-error);border:1px solid var(--m3-outline-variant)}
 .btn.text{background:transparent;color:var(--m3-primary);padding:0 12px}
-.btn:disabled{opacity:.45;cursor:default}
+.btn:disabled,.iconbtn:disabled{opacity:.45;cursor:default}
+a.btn{text-decoration:none}
+.btn[hidden]{display:none}
 /* segmented buttons */
 /* A segmented control never outgrows its container: the buttons that do not fit in a line go on to the next one, whole,
    and those of a line share its width. */
@@ -242,8 +236,8 @@ main{flex:1;min-width:0;padding:20px calc(20px + var(--sai-right)) calc(20px + v
 .search{display:flex;align-items:center;gap:8px;background:var(--m3-surface-container-highest);border-radius:28px;padding:4px 16px 4px 12px;margin-bottom:12px}
 .search input{flex:1;background:none;border:0;padding:10px 0;outline:none;min-width:0}
 /* segmented lists: 20 outer / 4 inner, inner grows to 12 on hover */
-.list{display:flex;flex-direction:column}
-.list .item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--m3-surface-container);padding:12px 16px;color:var(--m3-on-surface);transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.list{display:flex;flex-direction:column;gap:2px}
+.list .item{--pad-y:12px;--pad-x:16px;display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--m3-surface-container);padding:var(--pad-y) var(--pad-x);color:var(--m3-on-surface);transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
 .list .item:first-child{border-radius:20px 20px 4px 4px}
 .list .item:last-child{border-radius:4px 4px 20px 20px}
 .list .item:only-child{border-radius:20px}
@@ -254,25 +248,32 @@ main{flex:1;min-width:0;padding:20px calc(20px + var(--sai-right)) calc(20px + v
 .grid-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
 /* content-visibility: the cards below the screen are not laid out, so that opening the page takes one frame */
 .pcard{background:var(--m3-surface-container);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:8px;content-visibility:auto;contain-intrinsic-size:auto 150px}
-/* avatars: expressive shapes by hash, 3 tone pairs */
-.avatar{width:48px;height:48px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:500;font-size:22px;transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+/* avatars: the initial on a shape of the shape library picked by a hash of the name, in one of three colour pairs, as on the
+   desktop; hovering spins the shape by 30 degrees. The secondary container marks selected list items, so no avatar has it. */
+/* the element is the shape, and its initial turns back as the shape spins, so that it stays upright */
+.avatar{width:48px;height:48px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.avatar>span{transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
 .avatar:hover{transform:rotate(30deg)}
+.avatar:hover>span{transform:rotate(-30deg)}
 .avatar.lg{width:72px;height:72px;font-size:28px}
-.av-p{background:var(--m3-primary-fixed);color:var(--m3-on-primary-fixed)}
-.av-s{background:var(--m3-secondary-fixed);color:var(--m3-on-secondary-fixed)}
-.av-t{background:var(--m3-tertiary-fixed);color:var(--m3-on-tertiary-fixed)}
-.av-0{border-radius:50% 38% 55% 45%/48% 55% 45% 52%}
-.av-1{border-radius:38% 62% 42% 58%/58% 42% 58% 42%}
-.av-2{border-radius:62% 38% 60% 40%/40% 60% 38% 62%}
-.av-3{border-radius:45% 55% 38% 62%/62% 38% 62% 38%}
-.av-4{border-radius:55% 45% 62% 38%/42% 58% 40% 60%}
-.av-5{border-radius:42% 58% 48% 52%/55% 42% 58% 45%}
-.av-6{border-radius:58% 42% 55% 45%/45% 52% 48% 55%}
-.av-7{border-radius:40% 60% 45% 55%/52% 45% 60% 40%}
-.av-8{border-radius:52% 48% 40% 60%/45% 55% 42% 58%}
-.av-9{border-radius:48% 52% 58% 42%/58% 40% 55% 48%}
-.av-10{border-radius:60% 40% 45% 55%/42% 58% 48% 52%}
-.av-11{border-radius:45% 55% 52% 48%/50% 48% 52% 50%}
+/* two letters, of an official plugin, are smaller than one */
+.avatar.two{font-size:16px}
+.avatar.lg.two{font-size:22px}
+.av-p{background:var(--m3-primary-fixed-dim);color:var(--m3-on-primary-fixed)}
+.av-s{background:var(--m3-secondary);color:var(--m3-on-secondary)}
+.av-t{background:var(--m3-tertiary-container);color:var(--m3-on-tertiary-container)}
+.av-0{clip-path:url(#av-shape-0)}
+.av-1{clip-path:url(#av-shape-1)}
+.av-2{clip-path:url(#av-shape-2)}
+.av-3{clip-path:url(#av-shape-3)}
+.av-4{clip-path:url(#av-shape-4)}
+.av-5{clip-path:url(#av-shape-5)}
+.av-6{clip-path:url(#av-shape-6)}
+.av-7{clip-path:url(#av-shape-7)}
+.av-8{clip-path:url(#av-shape-8)}
+.av-9{clip-path:url(#av-shape-9)}
+.av-10{clip-path:url(#av-shape-10)}
+.av-11{clip-path:url(#av-shape-11)}
 .tag{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:500;padding:2px 10px;border-radius:8px;background:var(--m3-surface-container-highest);color:var(--m3-on-surface-variant)}
 .tag.cur{background:var(--m3-primary);color:var(--m3-on-primary);border-radius:12px}
 /* empty & error states: icon on large shape */
@@ -280,17 +281,24 @@ main{flex:1;min-width:0;padding:20px calc(20px + var(--sai-right)) calc(20px + v
 .state .shape{width:96px;height:96px;display:flex;align-items:center;justify-content:center;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-radius:48% 52% 55% 45%/52% 45% 55% 48%}
 .state .shape .ic{width:40px;height:40px}
 .state.err .shape{background:var(--m3-error-container);color:var(--m3-on-error-container)}
-.state h3{margin:8px 0 0;color:var(--m3-on-surface);font-size:16px;font-weight:700}
+.state h2{margin:8px 0 0;color:var(--m3-on-surface);font-size:16px;font-weight:700}
+.state .t-body{max-width:36em;overflow-wrap:anywhere}
+.state .stateextra{display:flex;flex-direction:column;gap:8px;width:100%;max-width:36em;min-width:0;text-align:left}
+/* what ssh said of a host that cannot be reached, behind its summary */
+.sshsaid summary{cursor:pointer;font-weight:500;color:var(--m3-primary);padding:4px 0;text-align:center}
+.sshsaid pre{margin:0;padding:12px 16px;border-radius:12px;background:var(--m3-surface-container-lowest);color:var(--m3-on-surface-variant);font:400 12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.stateactions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:8px}
 /* wavy progress: 4dp, primary on secondary-container, stop dot */
 .wavy{position:relative;height:8px;border-radius:4px;background:var(--m3-secondary-container);overflow:hidden;min-width:120px}
-.wavy .fill{position:absolute;inset:0 auto 0 0;width:calc(var(--p,0)*100%);overflow:hidden}
+.wavy .fill{position:absolute;inset:0 auto 0 0;width:0;overflow:hidden;color:var(--m3-primary)}
 .wavy .fill svg{position:absolute;top:0;left:0;height:8px}
 .wavy.ind .fill{width:40%;animation:slide 1.1s linear infinite}
 /* transform, not left: the compositor moves it, so it runs at the display's rate */
 @keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
 .wavy .stop{position:absolute;right:2px;top:3px;width:2px;height:2px;border-radius:1px;background:var(--m3-primary)}
 /* loading indicator: morph + slow rotation */
-.loader{width:48px;height:48px;margin:0 auto;animation:spin 4666ms linear infinite}
+.loader{width:48px;height:48px;margin:0 auto;flex:none;animation:spin 4666ms linear infinite}
+.loader.sm{width:32px;height:32px;margin:0}
 .loader .blob{width:100%;height:100%;background:var(--m3-primary);animation:morph 650ms ease-in-out infinite alternate}
 @keyframes morph{from{border-radius:50% 38% 55% 45%/48% 55% 45% 52%}50%{border-radius:38% 62% 42% 58%/58% 42% 58% 42%}to{border-radius:20px}}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -301,19 +309,29 @@ main{flex:1;min-width:0;padding:20px calc(20px + var(--sai-right)) calc(20px + v
 .scrim.open .dialog{animation:scaleIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
 @keyframes scaleIn{from{transform:scale(.8)}to{transform:scale(1)}}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
-.dialog h3{margin:0 0 8px;font-size:22px;font-weight:500}
-.dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.dialog h2{margin:0 0 8px;font-size:22px;line-height:1.25;font-weight:500}
+.dialog .actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px}
+/* a question with a long body, such as the list of the SDKs to link, scrolls between its title and its buttons */
+#scrim .dialog{display:flex;flex-direction:column;max-height:min(88vh,720px)}
+#scrim .dialog>h2,#scrim .dialog>.actions{flex:none}
+#dlgBody{min-height:0;overflow-y:auto}
 /* menus */
 .menu{position:fixed;z-index:40;background:var(--m3-surface-container-high);border-radius:12px;padding:8px 0;min-width:200px;box-shadow:0 4px 16px rgba(0,0,0,.3);display:none}
 .menu.open{display:block;animation:scaleIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)}
-.menu button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 16px;border-radius:4px}
-.menu button:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,transparent)}
+.menu button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;text-align:left;padding:10px 16px;border-radius:4px}
+.menu button:hover,.menu button:focus-visible{background:color-mix(in srgb,var(--m3-on-surface) 8%,transparent)}
+.menu button[aria-checked=true]{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.menu button[aria-checked=true]:hover,.menu button[aria-checked=true]:focus-visible{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
 .menu button.danger{color:var(--m3-error)}
 /* snackbar */
-#snacks{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + var(--sai-bottom));z-index:50;display:flex;flex-direction:column;gap:8px;align-items:center;max-width:92vw}
+#snacks{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + var(--sai-bottom) + var(--dock-room,0px) + var(--toolbar-room,0px));z-index:50;display:flex;flex-direction:column;gap:8px;align-items:center;width:max-content;max-width:92vw}
+body:has(.dockwrap.open){--dock-room:112px}
+body:has(.toolbarwrap.open){--toolbar-room:80px}
 .snack{display:flex;align-items:center;gap:12px;background:var(--m3-inverse-surface);color:var(--m3-inverse-on-surface);border-radius:12px;padding:12px 16px;box-shadow:0 4px 16px rgba(0,0,0,.35);animation:riseIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
 @keyframes riseIn{from{transform:translateY(16px)}to{transform:none}}
 .snack button{color:var(--m3-inverse-primary);font-weight:500}
+.snack>span{min-width:0;max-height:40vh;overflow-y:auto;white-space:pre-line;overflow-wrap:anywhere}
+.snack button.snackclose{color:inherit}
 /* stat tiles: container colour + decorative shape */
 /* switch */
 .switch{position:relative;width:52px;height:32px;flex:none;border-radius:16px;background:var(--m3-outline-variant);transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
@@ -335,47 +353,21 @@ table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--m3-outline-variant);vertical-align:middle}
 pre.log{background:#111;color:#e8e8e8;border-radius:12px;padding:12px;max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-all}
 @media (prefers-color-scheme:dark){pre.log{background:#000}}
-.sdk-grid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px}
-/* with no plugin at all there is nothing for a second pane to show: the list has the page */
-#tab-sdks.none .sdk-grid{grid-template-columns:minmax(0,1fr)}
-#tab-sdks.none .pane-detail{display:none}
-#tab-sdks.none .pane-list .search{display:none}
-/* master/detail as two screens where two panes would leave the detail too little room for its tabs and its rows: it has
-   the window less 488 px (the rail, the list and the paddings), which is 412 px at 900 and 213 px at 701 */
-@media (max-width:899px){
-  .sdk-grid{grid-template-columns:minmax(0,1fr)}
-  .pane-detail{display:none}
-  #tab-sdks.detail-open .pane-list{display:none}
-  #tab-sdks.detail-open .pane-detail{display:block;animation:sharedX var(--sp-slow-effects-t) var(--sp-slow-effects)}
-  /* the details are a screen of their own and the bar of the details is its header: the title of the page and the refresh
-     above it are not there */
-  #tab-sdks.detail-open>.pagehead{display:none}
-}
-/* the list is beside the details, so there is nothing to go back to */
-@media (min-width:900px){
-  #detailBack{display:none}
-}
-@keyframes sharedX{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}
 .navbar{display:none}
-#error{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(88px + var(--sai-bottom));background:var(--m3-error);color:var(--m3-on-error);padding:10px 18px;border-radius:12px;display:none;max-width:88vw;z-index:60}
-.mfab{display:none}
+#error{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + var(--sai-bottom) + var(--dock-room,0px) + var(--toolbar-room,0px));background:var(--m3-error);color:var(--m3-on-error);padding:10px 18px;border-radius:12px;display:none;max-width:88vw;z-index:60}
 /* ---------- plugin profiles: tabs, chips, sheets ---------- */
 .btn.tonal{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
 /* a split button: the action, and the way to the others, 2 px apart; the corners that face each other are small */
 .split{display:inline-flex;gap:2px;flex:none}
 .split>.btn{border-radius:4px 999px 999px 4px;padding:0 10px;min-width:40px}
 .split>.btn:first-child{border-radius:999px 4px 4px 999px;padding:0 16px}
+.split.primary{display:flex;margin:4px 0 12px}
+.split.primary>.btn{min-height:48px;justify-content:center}
+.split.primary>.btn:first-child{padding:0 24px}
 .btn.outline{background:transparent;border:1px solid var(--m3-outline);color:var(--m3-on-surface-variant)}
 .btn.outline:hover{background:color-mix(in srgb,var(--m3-on-surface-variant) 8%,transparent)}
 .btn .ic.sm{width:20px;height:20px}
-#detailTabs{margin:8px 0 16px}
-/* the ways to add an SDK besides the list are one menu, at the end of the row of the distribution */
-#addMore{margin-left:auto}
-/* The three tabs of a plugin are 356 px wide with their icons, and a phone leaves 32 px less than its width: on the
-   narrow ones the tabs keep their labels and lose the icons, which fit in a line. */
-@media (max-width:400px){
-  #detailTabs .ic{display:none}
-}
+#detailTabs{margin:0 0 16px}
 .tabpane.enter{animation:fadeThrough var(--sp-slow-effects-t) var(--sp-slow-effects)}
 .actions.row,.row.actions{margin-bottom:12px;gap:12px}
 .chips{gap:8px;align-items:center;margin:0 0 8px}
@@ -391,52 +383,47 @@ pre.log{background:#111;color:#e8e8e8;border-radius:12px;padding:12px;max-height
 .list .item .tag{vertical-align:middle}
 .vrow code{overflow-wrap:anywhere}
 .dialog.sheet{max-width:560px;max-height:min(88vh,720px);display:flex;flex-direction:column;overflow:hidden}
-.dialog.sheet h3{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;margin-bottom:12px}
-.dialog.sheet h3 .ic{width:28px;height:28px;color:var(--m3-secondary)}
-#sheetBody{overflow-y:auto;min-height:0;flex:1;padding:2px}
+.dialog form{display:block}
+.switchrow{justify-content:space-between;flex-wrap:nowrap;margin:12px 0 0}
+.field select{width:100%;min-height:48px}
+.field.upload{margin:16px 0 0}
+#addFile{max-width:100%}
+.dialog.sheet h2{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;margin-bottom:12px}
+.dialog.sheet h2 .ic{width:28px;height:28px;color:var(--m3-secondary)}
+.dialog p{margin:0 0 8px}
+.dialog .chiplabel{margin:0 4px 8px 0}
+/* The room around what scrolls is that of the ring of the keyboard focus, which would be cut at its edges. */
+#sheetBody{overflow-y:auto;min-height:0;flex:1;padding:4px}
 .choices{max-height:46vh;overflow-y:auto;border-radius:20px}
 .choices .item{text-align:left;font:inherit}
+.choices .item>.lead{width:24px;flex:none}
 .t-label.bad,.bad{color:var(--m3-error)}
 input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
 @media (max-width:700px){
   .rail{display:none}
-  /* app bar: flat, large title, status as a dot only */
-  .topbar{padding:calc(12px + var(--sai-top)) calc(16px + var(--sai-right)) 4px calc(16px + var(--sai-left));border-bottom:0;background:var(--m3-surface)}
-  .topbar h1{font-size:28px;line-height:36px;font-weight:500}
-  body:has(#tab-sdks.active.detail-open) .topbar h1{display:none}
-  .live,.ver{display:none}
-  .live .dot{width:10px;height:10px}
-  main{padding:8px calc(16px + var(--sai-right)) calc(168px + var(--sai-bottom)) calc(16px + var(--sai-left))}
+  /* app bar: flat, large title; a page below a destination names itself, with its back button */
+  .topbar{padding:calc(12px + var(--sai-top)) calc(16px + var(--sai-right)) 4px calc(16px + var(--sai-left))}
+  body[data-sub] .topbar h1{display:none}
+  body[data-sub] .topbar{padding-bottom:0}
+  main{padding:8px calc(16px + var(--sai-right)) 16px calc(16px + var(--sai-left))}
   /* navigation bar: 80dp, pill indicator, labels always shown */
   .navbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--m3-surface-container);padding:12px calc(8px + var(--sai-right)) calc(16px + var(--sai-bottom)) calc(8px + var(--sai-left));justify-content:space-around}
-  /* the five destinations share the bar: at 64 px each they needed 336 px, and a phone of 320 px lost the edge of the last */
   .navbar .dest{min-height:56px;flex:1 1 0;min-width:0;padding:0}
-  /* extended FAB above the bar on the pages where adding makes sense */
-  .mfab{position:fixed;right:calc(16px + var(--sai-right));bottom:calc(96px + var(--sai-bottom));z-index:9;display:none;align-items:center;gap:12px;height:56px;padding:0 20px 0 16px;border-radius:16px;background:var(--m3-primary-container);color:var(--m3-on-primary-container);font-weight:500;box-shadow:0 2px 8px rgba(0,0,0,.28);transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
-  .mfab span:last-child{display:none}
-  .mfab{padding:0 16px}
-  .mfab:active{border-radius:28px}
-  body[data-tab=home] .mfab,body[data-tab=sdks] .mfab{display:inline-flex}
+  /* the bar covers the end of the page: the column ends above it, and so does the dock, which sticks there */
+  .column{padding-bottom:calc(84px + var(--sai-bottom))}
   /* flat content: lists and panes sit directly on the surface, no card in a card */
   .pane,.card{background:none;padding:0;border-radius:0;margin-bottom:20px}
   .pane-list{padding:0}
   .card.row,.row .card{background:none}
   .t-title-m{font-size:14px;font-weight:500;color:var(--m3-primary);letter-spacing:.1px;margin:4px 4px 8px}
-  .list .item{padding:14px 16px}
-  /* sdk detail: the avatar and the name make one headline, and the version goes under it */
-  .avatar.lg{width:56px;height:56px;font-size:24px}
-  #sdkDetail .t-title-l{display:block}
+  /* the avatar and the name make one headline */
+  .avatar.lg,.ptile.lg{width:56px;height:56px;font-size:24px}
   /* fields take the width of the screen instead of their size= */
   .row>input:not([type=file]){flex:1 1 200px;min-width:0}
   .row>input[type=file],textarea{width:100%}
-  /* home: version line instead of a hero card, tiles in one row */
-  #homeTitle{display:none}
-  #tab-home>.pane{display:flex;align-items:center;gap:8px;margin-bottom:12px}
-  #tab-home>.pane>.row{margin:0 0 0 auto!important}
-  #homeSub{font-size:14px}
   /* terminal hint and cards: tonal containers where there is content to group */
-  #snacks{bottom:calc(176px + var(--sai-bottom))}
-  #error{bottom:calc(176px + var(--sai-bottom))}
+  #snacks{bottom:calc(104px + var(--sai-bottom) + var(--dock-room,0px) + var(--toolbar-room,0px))}
+  #error{bottom:calc(104px + var(--sai-bottom) + var(--dock-room,0px) + var(--toolbar-room,0px))}
   .scrim{align-items:flex-end;padding:0}
   .scrim .dialog{max-width:none;border-radius:28px 28px 0 0;padding:24px 24px calc(24px + var(--sai-bottom))}
 }
@@ -446,40 +433,97 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 
 
 /* ---------- the desktop's layout, at web widths ---------- */
-/* A page names itself once. The top bar keeps the page name on phones only,
-   where the content's own title is hidden to save the row. */
-@media (min-width:701px){
-  .topbar h1{display:none}
-  .topbar{justify-content:flex-end}
-}
+/* A page names itself once: the top bar names it on phones, where the content's own
+   title is hidden to save the row, and the content names it on wider screens. */
 .pagetitle{font-size:28px;line-height:36px;font-weight:500;margin:0 0 12px}
-.pagehead{display:flex;align-items:center;gap:12px;margin-bottom:12px}
-.pagehead .sp{flex:1}
-.pagehead .pagetitle{margin:0}
-.pagehead .grow{min-width:0}
-.pagehead .muted{margin-top:2px}
+/* the header of a page: a back button below a destination, the title, and the actions, which go under the title where
+   there is no room beside it */
+.pagehead{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px}
+.pagehead .pagetitle{margin:0;overflow-wrap:anywhere}
+.pagehead .headtext{flex:1 1 12rem;min-width:0}
+.pagehead .subtitle{margin-top:2px;overflow-wrap:anywhere}
+.pagehead .headactions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto}
+.pagehead .back{flex:none;margin-left:-8px}
+.pagehead.sub .headtext{flex-basis:8rem}
+/* the title of a group of a page, with its action */
+.grouphead{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;margin:12px 4px 4px}
+.grouphead .sectionlabel{margin:0}
+.grouphead .btn.text{min-height:32px}
 .sectionlabel{font-size:12px;font-weight:500;color:var(--m3-primary);margin:16px 4px 6px}
 .grow{flex:1;min-width:0}
-.hero .t-title-l{line-height:1.2}
-.hero .row{align-items:flex-start}
 .seal{display:inline-flex;align-items:center;color:var(--m3-primary)}
-.taskrow:first-child{border-radius:20px 20px 4px 4px}
-.taskrow:last-child{border-radius:4px 4px 20px 20px}
-.taskrow:only-of-type{border-radius:20px}
-.taskrow+.tasklog:last-child{border-radius:0 0 20px 20px}
 .icon-tile{width:40px;height:40px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
 .icon-tile .ic{width:22px;height:22px}
 .pane>.row:first-child{margin-bottom:6px}
-.shell{display:flex;align-items:center;gap:12px;background:var(--m3-surface-container-low);border-radius:20px;padding:10px 10px 10px 12px;margin-top:12px}
-.shell code{flex:1;min-width:0;overflow-wrap:anywhere}
-.shell .iconbtn{flex:none}
-.shell .iconbtn:active{background:var(--m3-surface-container-high)}
+/* a command in the monospaced font, with the button that copies it */
+.cmdbox{align-self:stretch;display:flex;align-items:center;gap:12px;background:var(--m3-surface-container-lowest);color:var(--m3-on-surface);border-radius:12px;padding:4px 4px 4px 16px}
+.cmdbox code{flex:1;min-width:0;overflow-wrap:anywhere}
+.cmdbox .iconbtn{flex:none}
+.cmdbox .iconbtn:active{background:var(--m3-surface-container-high)}
+/* the shells of the computer: the mark of one that has vfox activated, and what one that is open says */
+.shellmark{display:flex;align-items:center;gap:8px;margin-left:auto;position:relative;z-index:1;pointer-events:none}
+.shellmark .good{color:var(--m3-primary)}
+.shellmark .turned{transform:rotate(180deg)}
+.shellmark .ic{transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.list .item.shelldetail{flex-direction:column;align-items:flex-start;gap:8px}
+.list .item.shelldetail:active{background:var(--m3-surface-container)}
+.shelldetail p{margin:0;overflow-wrap:anywhere}
+/* the shells that the computer lacks, folded away after those that it has: a row on a shape of the shape library, which
+   opens them in a segmented list of their own that grows on the default spatial spring */
+.moreshells{margin-top:8px}
+.moretile{width:40px;height:40px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.moretile .ic{width:22px;height:22px}
+.morehead .ic.sm{flex:none;transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.morehead .ic.turned{transform:rotate(180deg)}
+.moreshells .list>.morehead[aria-expanded="true"]:not(:hover){border-radius:20px 20px 4px 4px}
+.fold{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows var(--sp-default-spatial-t) var(--sp-default-spatial),visibility var(--sp-default-spatial-t) var(--sp-default-spatial)}
+.fold.open{grid-template-rows:1fr;visibility:visible}
+.fold>div{min-height:0;overflow:hidden}
+.moreshells .offers{padding-top:2px}
+.moreshells .offers>.item:first-child:not(:hover){border-top-left-radius:4px;border-top-right-radius:4px}
+.list .item.offer{flex-wrap:wrap}
+.list .item.offer .grow{flex-basis:9rem}
+.list .item.offer>.btn{margin-left:auto}
+.offercommands{flex-basis:100%;min-width:0;display:flex;flex-direction:column;gap:4px}
+/* what changed since vfox installed a version, and the commands that vfox suggests, under their labels */
+.dialog h2.sectionlabel{font-size:12px;line-height:16px;margin:0}
+#sheetBody .grouphead{margin:12px 4px 4px;min-height:0}
+.changes{list-style:none;margin:0 0 8px;padding:0 4px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+#sheetBody .cmdbox{margin:4px 0 0}
+#dlgBody{white-space:pre-line;overflow-wrap:anywhere}
+/* an SDK that is selected, and the paths of what the plugins find */
+.selectmark{width:48px;height:48px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--m3-primary)}
+.selectmark .ic{width:40px;height:40px}
+.list .item .path.t-label{overflow-wrap:anywhere}
+/* the check mark of an SDK that becomes selected springs in */
+.selectmark .ic{animation:selectIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)}
+@keyframes selectIn{from{transform:scale(.4)}}
+/* the SDKs that other tools installed: the chips of what installed them, whose labels go on as many lines as they need */
+#sourceChips .chip{height:auto;min-height:32px;max-width:100%;padding-block:4px;text-align:left;overflow-wrap:anywhere}
+#sourceChips .chip>span:not(.ck){min-width:0}
+#sourceChips .chip>.ck{flex:none}
+.chip .chipcount{margin-left:8px;font-weight:400}
+/* and their groups by SDK, each under the name of its plugin, with what can be done with all of them */
+.sdkgroup{animation:fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
+.sdkgroup+.sdkgroup{margin-top:8px}
+.sdkgroup>.grouphead{flex-wrap:wrap}
+.sdkgroup>.grouphead>:not(.groupname){margin-left:auto}
+.groupname{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.groupname h3{margin:0;font-size:14px;line-height:1.4;font-weight:700;overflow-wrap:anywhere}
+.list .item.found .grow>b{overflow-wrap:anywhere}
+.note{margin:0 4px 8px;overflow-wrap:anywhere}
+/* a selected one takes the shape of a pressed item of a segmented list: its inner corners grow */
+.list .item.found.selected:not(:first-child){border-top-left-radius:12px;border-top-right-radius:12px}
+.list .item.found.selected:not(:last-child){border-bottom-left-radius:12px;border-bottom-right-radius:12px}
+.tag.warn{background:var(--m3-error-container);color:var(--m3-on-error-container)}
+.tag .ic.sm{width:14px;height:14px}
 .list .item:active{background:var(--m3-surface-container-high)}
+.list .item.offer:active{background:var(--m3-surface-container)}
 .spin{animation:spin var(--sp-default-spatial-t) var(--sp-default-spatial)}
 .filterline{display:flex;align-items:center;gap:12px;margin:8px 4px 8px;min-height:32px}
 .filterline #vChips{flex:1;min-width:0;margin:0}
 .filterline #vCount{margin-left:auto;white-space:nowrap}
-.searchrow{align-items:center;gap:12px}
+.searchrow{align-items:center;gap:12px;margin-bottom:12px}
 .searchrow .search{margin:0}
 .rowitem{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--m3-outline-variant)}
 .rowitem:last-child{border-bottom:0}
@@ -490,10 +534,11 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .rowitem code,.pane code{overflow-wrap:anywhere}
 .rowitem input.mono{width:100%}
 /* segmented buttons: the choice is the filled one, as in the desktop */
-.seg button[aria-pressed="true"]{background:var(--m3-primary);color:var(--m3-on-primary)}
+.seg button[aria-pressed="true"],.seg button[aria-selected="true"]{background:var(--m3-primary);color:var(--m3-on-primary)}
 .pcard{justify-content:space-between}
 .pcard .lead{display:flex;align-items:center;gap:12px;min-width:0}
 .pcard .lead .avatar{width:40px;height:40px;font-size:16px}
+.pcard .lead .avatar.two{font-size:14px}
 .pcard .lead .names{min-width:0;display:flex;flex-direction:column}
 .pcard .lead .names b{font-weight:500}
 .pcard .lead .names .nameline{display:flex;align-items:center;gap:6px}
@@ -502,49 +547,291 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .pcard .actions .grow{flex:1}
 .btn.tonal{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-radius:999px;min-height:40px}
 .btn.tonal:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
-/* task rows */
-.taskrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 16px;background:var(--m3-surface-container)}
-.taskrow .grow{display:flex;flex-direction:column;gap:2px}
-.taskrow .muted{font-size:12px}
-.taskrow[aria-expanded="true"]{border-radius:20px}
-.tasklog{padding:0 16px 14px;background:var(--m3-surface-container);border-radius:0 0 20px 20px}
 /* config rows */
 .confrow{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--m3-surface-container)}
 .confrow .grow{min-width:0;display:flex;flex-direction:column;gap:2px}
 .confrow .muted{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* page switch: shared axis, as the desktop between destinations */
-@keyframes sharedAxisPage{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
-.page.enter{animation:sharedAxisPage var(--sp-default-spatial-t) var(--sp-default-spatial)}
-@media (max-width:700px){
-  .pagetitle{display:none}
-  .pagehead{margin-bottom:8px}
-  .pagehead .grow .t-body{display:none}
-  .sectionlabel{margin:12px 4px 4px}
-  .rowitem{flex-wrap:wrap}
+/* ---------- rows ---------- */
+.centered{text-align:center}
+.list .item .grow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;flex:1 1 12rem}
+.list .item .grow>*{max-width:100%}
+/* the buttons of a row go under its text where there is no room beside it */
+.list .item.version,.list .item.vrow,.list .item.detected,.list .item.suggestion,.list .item.finding,.list .item.linkrow{flex-wrap:wrap}
+.list .item.found .grow{flex-basis:9rem}
+.list .item.version .grow,.list .item.vrow .grow,.list .item.detected .grow,.list .item.suggestion .grow,.list .item.finding .grow{flex-basis:10rem}
+.list .item.linkrow .grow{flex-basis:9rem}
+.titleline{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;max-width:100%}
+.titleline code{overflow-wrap:anywhere}
+.tags{display:flex;flex-wrap:wrap;gap:4px}
+.tag{max-width:100%;overflow-wrap:anywhere}
+.rowactions{display:flex;align-items:center;gap:4px;margin-left:auto}
+/* a button of a row keeps its size and its text in a line: a row without room for it puts it under the text */
+.list .item>.btn,.list .item>.split,.list .item>.rowactions,.list .item>.busy,.list .item .rowactions>.btn{flex:none;white-space:nowrap}
+/* but the buttons of the SDKs of other tools and of a look that failed, whose labels are long, go on as many lines as
+   they need where they must */
+.list .item.found>.btn,.list .item.other>.btn,.list .item.failed .rowactions>.btn{flex:0 1 auto;max-width:100%;padding-block:4px;white-space:normal}
+.list .item.failed>.rowactions{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;max-width:100%;white-space:normal}
+.busy{display:inline-flex;align-items:center;gap:8px;flex:none;margin-left:auto}
+.fine{display:inline-flex;flex:none;margin-left:auto;color:var(--m3-primary)}
+.chevron{flex:none}
+/* a path in a line of its own, which an ellipsis ends in a list, and which breaks where it is read whole */
+.pathline{display:block;align-self:stretch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stateline{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere}
+code.path{font-size:12px;overflow-wrap:anywhere;color:var(--m3-on-surface-variant)}
+code.key{font-size:12px;overflow-wrap:anywhere}
+.toolsline{overflow-wrap:anywhere}
+.missingtool{color:var(--m3-error)}
+/* A row that opens a page and has a button of its own: the whole row opens it, by the area of an empty button that
+   covers the row, and the button of the row is above it. */
+.linkrow{position:relative}
+.list .item .rowopen{position:absolute;top:var(--pad-y);bottom:var(--pad-y);left:var(--pad-x);right:var(--pad-x);border-radius:inherit}
+.list .item .rowopen::after{content:"";position:absolute;top:calc(-1 * var(--pad-y));bottom:calc(-1 * var(--pad-y));left:calc(-1 * var(--pad-x));right:calc(-1 * var(--pad-x));border-radius:inherit}
+.list .item .rowopen:focus-visible{outline:none}
+.list .item .rowopen:focus-visible::after{outline:2px solid var(--m3-primary);outline-offset:-2px}
+.linkrow>.btn,.linkrow>.busy{position:relative;z-index:1;margin-left:auto}
+/* what a tool of a project offers, and its menu, which goes under it where there is no room beside */
+.linkrow>.trail{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px;margin-left:auto;position:relative;z-index:1}
+.trail>.fine{margin-left:0}
+/* a long version name goes on two lines rather than out of a narrow page */
+.trail>.split{flex:0 1 auto;min-width:0}
+.trail>.split>.btn:first-child{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.list .item.linkrow.selected{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.list .item.linkrow.selected .muted{color:var(--m3-on-secondary-container)}
+/* a tonal button would vanish on the colour of a selected item, so it stands on the surface there */
+.list .item.linkrow.selected>.btn.tonal{background:var(--m3-surface);color:var(--m3-on-surface)}
+.list .item.linkrow.selected>.btn.tonal:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,var(--m3-surface))}
+.list .item.linkrow:has(.rowopen:hover){border-radius:12px}
+/* ---------- projects ---------- */
+/* the tile of a project: its initials on a square of one of the colour pairs of the avatars */
+.ptile{width:40px;height:40px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;font-size:14px;font-weight:700}
+.ptile.lg{width:72px;height:72px;border-radius:20px;font-size:24px}
+/* ---------- list and details: side by side from 840 dp, one at a time below ---------- */
+.listdetail{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:0 16px;align-items:start}
+.listdetail>.listhead{grid-column:1/-1;min-width:0}
+.listdetail.none{grid-template-columns:minmax(0,1fr)}
+.listdetail.none>.pane-detail{display:none}
+.pane-list,.pane-detail{min-width:0;background:var(--m3-surface-container-low);border-radius:28px}
+.pane-list{padding:16px}
+.pane-detail{padding:20px;container-type:inline-size}
+/* a header in a pane is a headline of the pane, not of the page */
+.pane-detail .pagehead .pagetitle{font-size:22px;line-height:28px}
+.pane-list>.group{margin-top:8px}
+.pane-list>.group:first-child{margin-top:0}
+.detailhead{display:flex;align-items:flex-start;gap:16px;margin-bottom:16px}
+.detailhead>.avatar,.detailhead>.ptile{flex:none}
+.detailhead .headtext{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.detailhead h2{margin:0;overflow-wrap:anywhere;max-width:100%}
+.detailhead .headtags{display:flex;flex-wrap:wrap;gap:4px}
+.detailhead .headtags:empty{display:none}
+.detailhead .desc{margin:0;overflow-wrap:anywhere}
+.detailhead .headactions{display:flex;align-items:center;gap:4px;flex:none}
+/* a narrow pane puts the buttons in a row of their own, above the name */
+@container (max-width:480px){
+  .detailhead{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"back actions" "mark text";align-items:center;gap:8px 12px}
+  .detailhead>.back{grid-area:back;justify-self:start;margin-left:-8px}
+  .detailhead>.avatar,.detailhead>.ptile{grid-area:mark;align-self:start}
+  .detailhead>.headtext{grid-area:text}
+  .detailhead>.headactions{grid-area:actions;justify-self:end}
 }
+.detail>.list+.row,.detail>.row{margin-top:12px}
+.detail>#installMissing{margin-bottom:12px}
+.installing{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+@media (max-width:839.98px){
+  .listdetail{grid-template-columns:minmax(0,1fr)}
+  .listdetail>.pane-detail{display:none}
+  .listdetail.detail-open>.pane-list,.listdetail.detail-open>.listhead{display:none}
+  .listdetail.detail-open>.pane-detail{display:block}
+}
+@media (max-width:700px){
+  .pane-list,.pane-detail{background:none;border-radius:0;padding:0}
+}
+/* the list is beside the details, so there is nothing to go back to */
+@media (min-width:840px){
+  .detailhead>.back{display:none}
+}
+/* ---------- the task list ---------- */
+/* the output of a row that is open is below it, as a row of its own that joins it */
+.tasklist>.taskrow,.tasklist>.tasklog{background:var(--m3-surface-container);border-radius:4px}
+.tasklist>:first-child{border-top-left-radius:20px;border-top-right-radius:20px}
+.tasklist>:last-child{border-bottom-left-radius:20px;border-bottom-right-radius:20px}
+.tasklist>.taskrow[aria-expanded="true"]{border-radius:20px 20px 0 0}
+.tasklist>.tasklog{margin-top:-2px;border-top-left-radius:0;border-top-right-radius:0}
+.tasklist>.tasklog:not(:last-child){border-radius:0 0 20px 20px}
+.taskrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 16px}
+.taskrow:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,var(--m3-surface-container))}
+.tasklist>.taskrow:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,var(--m3-surface-container))}
+.taskrow .grow{display:flex;flex-direction:column;gap:2px}
+.taskrow b{overflow-wrap:anywhere}
+.taskrow .muted{font-size:12px;overflow-wrap:anywhere}
+.taskrow .turn{transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.taskrow[aria-expanded="true"] .turn{transform:rotate(180deg)}
+.tstatus{display:inline-flex;flex:none}
+.tstatus.succeeded{color:var(--m3-primary)}
+.tstatus.failed{color:var(--m3-error)}
+/* the place in line of a task that waits, and the avatar of the plugin of one that ended */
+.tstatus.place{width:32px;height:32px;align-items:center;justify-content:center;border-radius:16px;background:var(--m3-surface-container-highest);color:var(--m3-on-surface-variant);font-size:14px;font-weight:500}
+.taskrow .avatar{width:32px;height:32px;font-size:14px}
+.taskrow .avatar.two{font-size:12px}
+.tasklog{padding:0 16px 14px}
+.tasklog p{margin:0 0 8px;overflow-wrap:anywhere}
+.tasklog .bad{margin:0}
+/* ---------- the pictures of the overview (docs/en/dev/design-system.md#pictures) ---------- */
+/* Canvases as large as the desktop draws them: lower in a narrow window. A drag across turns them, and a swipe up or
+   down scrolls the page. */
+vfox-activity,vfox-atlas{display:block;position:relative;border-radius:28px;background:var(--m3-surface-container-low);user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+/* what a drag turns: a swipe up or down on it scrolls the page */
+vfox-atlas,vfox-activity[mode=conveyor]{cursor:grab;touch-action:pan-y pinch-zoom}
+vfox-activity{height:300px;cursor:pointer}
+vfox-atlas{height:380px}
+vfox-activity>canvas,vfox-atlas>canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit}
+vfox-activity:focus-visible,vfox-atlas:focus-visible{outline:3px solid var(--m3-secondary);outline-offset:2px}
+.mapwait{display:flex;align-items:center;justify-content:center;height:380px}
+@media (max-width:559.98px){
+  vfox-activity{height:260px}
+  vfox-atlas,.mapwait{height:320px}
+}
+/* the stages of the installation under its picture */
+.steps{display:flex;flex-wrap:wrap;gap:4px 8px;margin:12px 4px 0;padding:0;list-style:none}
+.step{display:inline-flex;align-items:center;gap:4px;padding:4px 12px 4px 8px;border-radius:8px;background:var(--m3-surface-container-high);color:var(--m3-on-surface-variant);font-size:14px;line-height:20px;font-weight:500}
+.step .ic.sm{width:18px;height:18px}
+.step.done{background:var(--m3-tertiary-container);color:var(--m3-on-tertiary-container)}
+.step.current{background:var(--m3-primary-container);color:var(--m3-on-primary-container)}
+.step.failed{background:var(--m3-error-container);color:var(--m3-on-error-container)}
+vfox-activity~.tasklist{margin-top:12px}
+/* the choice of how the installations are pictured, in the header of their section: a connected button group, which gives
+   up its icons and some padding to fit, or a tonal button with a menu where there is no room (activity-choice.ts) */
+.groupactions{display:flex;align-items:center;gap:8px;margin-left:auto}
+vfox-activity-choice{display:flex;--segment-pad:16px}
+.connected{display:flex;flex:none;gap:2px}
+.connected button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:48px;min-height:40px;padding:0 var(--segment-pad);border-radius:8px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-weight:500;white-space:nowrap;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.connected button:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
+.connected button:first-child{border-radius:20px 8px 8px 20px}
+.connected button:last-child{border-radius:8px 20px 20px 8px}
+.connected button[aria-pressed=true]{border-radius:20px;background:var(--m3-primary);color:var(--m3-on-primary)}
+.connected button[aria-pressed=true]:hover{background:color-mix(in srgb,var(--m3-on-primary) 8%,var(--m3-primary))}
+/* a pressed button pinches its inner corners */
+.connected button:active{border-radius:4px}
+.connected button:first-child:active{border-radius:20px 4px 4px 20px}
+.connected button:last-child:active{border-radius:4px 20px 20px 4px}
+vfox-activity-choice[data-fit="1"],vfox-activity-choice[data-fit="3"]{--segment-pad:12px}
+vfox-activity-choice[data-fit="4"]{--segment-pad:8px}
+vfox-activity-choice:is([data-fit="2"],[data-fit="3"],[data-fit="4"]) .connected .ic{display:none}
+.iconbtn.tonal{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.iconbtn.tonal:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
+.iconbtn.tonal:active{border-radius:12px}
+.modemenu,vfox-activity-choice[data-fit=menu] .connected{display:none}
+vfox-activity-choice[data-fit=menu] .modemenu{display:inline-flex}
+/* the choice between the map and the list */
+.viewseg{flex:none}
+.viewseg button{padding:0 12px}
+.viewseg .ic.sm{width:18px;height:18px}
+@media (max-width:379.98px){.viewseg .ic{display:none}}
+/* what only screen readers read */
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+/* ---------- the foot of the page: the toolbar of a selection, and the task dock ---------- */
+/* it sticks to the bottom of the window, and each of the two collapses away when there is nothing to say; what is clear
+   around them, beside the toolbar, lets the pointer through to the page */
+.foot{position:sticky;bottom:0;z-index:8;pointer-events:none}
+.dock,.toolbar{pointer-events:auto}
+.dockwrap,.toolbarwrap{display:grid;grid-template-rows:0fr;visibility:hidden;opacity:0;width:100%;max-width:1120px;margin:0 auto;padding:0 calc(20px + var(--sai-right)) 0 20px;transition:grid-template-rows var(--sp-default-spatial-t) var(--sp-default-spatial),visibility var(--sp-default-spatial-t) var(--sp-default-spatial),opacity var(--sp-default-effects-t) var(--sp-default-effects)}
+.dockwrap.open,.toolbarwrap.open{grid-template-rows:1fr;visibility:visible;opacity:1}
+.dockclip,.toolbarclip{min-height:0;overflow:hidden}
+/* the floating toolbar of Material 3 Expressive, with what can be done with what is selected: it rises over the page */
+.toolbarclip{display:flex;justify-content:center}
+.toolbar{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;max-width:100%;margin:8px 8px calc(16px + var(--sai-bottom));padding:8px;border-radius:32px;background:var(--m3-surface-container-high);box-shadow:0 4px 12px rgba(0,0,0,.25);transform:translateY(24px);transition:transform var(--sp-default-spatial-t) var(--sp-default-spatial)}
+.toolbarwrap.open .toolbar{transform:none}
+.toolbar .btn{min-height:48px;border-radius:24px}
+.toolbar .btn:active{border-radius:12px}
+body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
+.dock{--pad:8px;position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-bottom:calc(16px + var(--sai-bottom));padding:var(--pad) var(--pad) var(--pad) 16px;border-radius:20px;background:var(--m3-surface-container-high);box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.dockopen{position:absolute;inset:var(--pad) var(--pad) var(--pad) 16px;border-radius:inherit}
+.dockopen::after{content:"";position:absolute;inset:calc(-1 * var(--pad)) calc(-1 * var(--pad)) calc(-1 * var(--pad)) -16px;border-radius:inherit}
+.dockopen:focus-visible{outline:none}
+.dockopen:focus-visible::after{outline:2px solid var(--m3-primary);outline-offset:-2px}
+.docklead{display:inline-flex;flex:none}
+.dock.failed .docklead{color:var(--m3-error)}
+.docktext{flex:1 1 12rem;min-width:0;display:flex;flex-direction:column}
+.docktitle,.dockdetail{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.docktitle{font-size:14px;line-height:1.4}
+.dockdetail{font-size:12px;line-height:1.4;color:var(--m3-on-surface-variant)}
+.dock.failed .dockdetail{color:var(--m3-error)}
+.dockactions{position:relative;z-index:1;display:flex;align-items:center;gap:4px;margin-left:auto}
+.dock>.wavy{flex:1 0 100%;margin:0 8px 4px 0}
+@media (max-width:700px){
+  /* above the navigation bar */
+  .foot{bottom:calc(84px + var(--sai-bottom))}
+  .dockwrap,.toolbarwrap{padding:0 calc(8px + var(--sai-right)) 0 calc(8px + var(--sai-left))}
+  .dock,.toolbar{margin-bottom:8px}
+}
+/* ---------- transitions between pages: the View Transitions API ---------- */
+#pages{view-transition-name:page}
+/* beside the list, only the details change */
+:root[data-motion="detail"] #pages{view-transition-name:none}
+:root[data-motion="detail"] #pages>.page.active .pane-detail{view-transition-name:detail}
+::view-transition{pointer-events:none}
+/* the frame, which stays, shows the new state at once */
+::view-transition-old(root){display:none}
+::view-transition-new(root){animation:none}
+/* what lies over the pages, which is part of the frame, stays over them while they move */
+.rail{view-transition-name:rail}
+.topbar{view-transition-name:topbar}
+.dockwrap{view-transition-name:dock}
+.toolbarwrap{view-transition-name:toolbar}
+.navbar{view-transition-name:navbar}
+.offline{view-transition-name:offline}
+#snacks{view-transition-name:snacks}
+#error{view-transition-name:error}
+::view-transition-group(rail),::view-transition-group(topbar),::view-transition-group(dock),::view-transition-group(toolbar),::view-transition-group(navbar),::view-transition-group(offline),::view-transition-group(snacks),::view-transition-group(error){z-index:1;animation:none}
+::view-transition-old(rail),::view-transition-old(topbar),::view-transition-old(dock),::view-transition-old(toolbar),::view-transition-old(navbar),::view-transition-old(offline),::view-transition-old(snacks),::view-transition-old(error){display:none}
+::view-transition-new(rail),::view-transition-new(topbar),::view-transition-new(dock),::view-transition-new(toolbar),::view-transition-new(navbar),::view-transition-new(offline),::view-transition-new(snacks),::view-transition-new(error){animation:none}
+::view-transition-group(*){animation-duration:var(--sp-default-spatial-t);animation-timing-function:var(--sp-default-spatial)}
+::view-transition-group(page),::view-transition-group(detail){animation:none}
+::view-transition-old(page),::view-transition-old(detail){animation:vtFadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) both}
+::view-transition-new(page),::view-transition-new(detail){animation:fadeThrough var(--sp-slow-effects-t) var(--sp-slow-effects) both}
+:root[data-motion="forward"]::view-transition-new(page){animation:vtFromEnd var(--sp-default-spatial-t) var(--sp-default-spatial) both,fadeIn var(--sp-default-effects-t) var(--sp-default-effects) both}
+:root[data-motion="back"]::view-transition-new(page){animation:vtFromStart var(--sp-default-spatial-t) var(--sp-default-spatial) both,fadeIn var(--sp-default-effects-t) var(--sp-default-effects) both}
+::view-transition-old(container),::view-transition-new(container){width:100%;height:100%;object-fit:cover;object-position:left top}
+@keyframes vtFadeOut{to{opacity:0}}
+@keyframes vtFromEnd{from{transform:translateX(40px)}to{transform:none}}
+@keyframes vtFromStart{from{transform:translateX(-40px)}to{transform:none}}
+/* a browser without the API moves the new page in by the same springs */
+#pages.enter-destination{animation:fadeThrough var(--sp-slow-effects-t) var(--sp-slow-effects)}
+#pages.enter-forward{animation:vtFromEnd var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
+#pages.enter-back{animation:vtFromStart var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
+#pages.enter-detail .pane-detail{animation:fadeThrough var(--sp-slow-effects-t) var(--sp-slow-effects)}
+#pages.enter-detail{animation:fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
+/* the versions to download, and the registry */
+.showmore{margin-top:8px}
+.pcard .names .source{display:block}
+.shellcard{margin-top:24px}
+.pane-list .search,.pane-detail .search{margin-bottom:12px}
+.download>.row.actions{margin-top:0}
+.group>.row{margin-top:8px}
+.tabpane>.row{margin-top:8px}
+.group+.group{margin-top:8px}
+#page-overview>.group:first-of-type>.grouphead{margin-top:0}
+.confrow:first-child{border-radius:20px 20px 4px 4px}
+.confrow:last-child{border-radius:4px 4px 20px 20px}
+.confrow:only-child{border-radius:20px}
 /* ---------- phones: one column, the page title lives in the top bar ---------- */
 @media (max-width:700px){
-  #tab-home>.pane{display:block}
-  #tab-home>.pane .row{margin:0!important}
-  .hero{padding:0 0 6px!important}
-  .hero .grow{display:flex;align-items:center;gap:10px;min-height:36px}
-  .hero .t-title-l{display:none}
-  .hero .iconbtn{margin-left:auto}
-  .list .item{padding:14px 14px}
-  .pagehead{gap:6px;justify-content:flex-end;margin:0 0 4px}
-  .pagehead .grow{display:none}
-  .pagehead .iconbtn{width:36px;height:36px}
-  .pagehead .btn{min-height:36px;padding:0 12px}
+  .list .item{--pad-y:14px;--pad-x:14px}
+  /* the title of a first page is in the top bar: its header keeps the subtitle and the actions */
+  .pagehead{flex-wrap:wrap;gap:6px;justify-content:flex-end;margin:0 0 4px}
+  .pagehead:not(.sub) .pagetitle{display:none}
+  .pagehead:not(.sub) .headtext:not(:has(.subtitle)){display:none}
+  .pagehead .subtitle{margin:0}
+  .pagehead .iconbtn{width:40px;height:40px}
+  .pagehead .btn{min-height:40px;padding:0 12px}
+  .pagehead.sub .pagetitle{font-size:22px;line-height:28px}
+  .sectionlabel{margin:12px 4px 4px}
+  .rowitem{flex-wrap:wrap;padding:12px 0}
   .searchrow{flex-direction:column;align-items:stretch;gap:8px}
   .searchrow .seg{align-self:flex-start}
-  .rowitem{padding:12px 0}
+  /* the shells of the system on one line, where a phone has the room for them */
+  .shellcard .seg button{padding:0 10px}
   /* the label of a row starts where the control of the row starts; the margin of .t-title-m on a phone is for a heading */
   .rowitem .t-title-m{margin:0}
-}
-@media (max-width:700px){
-  /* the bar already has the plugins destination; the floating button only ate the corner */
-  .mfab{display:none!important}
-  main{padding-bottom:calc(104px + var(--sai-bottom))}
 }
 
 /* The pairing box: the code first, the link and the fingerprint folded away */
@@ -553,3 +840,72 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .pairbox .tech summary{cursor:pointer;font-weight:500;color:var(--m3-primary);padding:4px 0}
 .pairbox .tech code{display:block;overflow-wrap:anywhere;margin:4px 0 8px}
 .pairbox .tech p{margin:0}
+/* ---------- environments ---------- */
+/* the switcher of the rail: a tile with the name under it, and a bar with the state while the rail is expanded */
+.envswitch{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;margin:4px 0 8px;color:var(--m3-on-surface)}
+.envswitch[hidden],.envstrip[hidden],.envbanner[hidden],.envblock[hidden]{display:none}
+.envtile{position:relative;display:flex;align-items:center;justify-content:center;flex:none;width:56px;height:56px;border-radius:16px;background:var(--m3-surface-container-highest);transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.envswitch:active .envtile,.envpick:active .envtile{border-radius:8px}
+.envtext{display:flex;flex-direction:column;min-width:0;max-width:100%}
+.envname{overflow-wrap:anywhere;line-height:1.3}
+.envstate,.envabout{overflow-wrap:anywhere}
+.envswitch .envname{font-size:12px;font-weight:500;text-align:center}
+.envswitch .envstate,.envswitch .envmore{display:none}
+.rail.expanded .envswitch{flex-direction:row;gap:8px;align-self:stretch;padding:0 12px 0 4px;border-radius:16px;background:var(--m3-surface-container-highest);text-align:left}
+.rail.expanded .envswitch .envtile{background:transparent}
+.rail.expanded .envswitch .envtext{flex:1}
+.rail.expanded .envswitch .envname{font-size:14px;font-weight:700;text-align:left}
+.rail.expanded .envswitch .envstate{display:block;font-size:12px;line-height:1.35;color:var(--m3-on-surface-variant)}
+.rail.expanded .envswitch .envmore{display:block;flex:none}
+.health{position:absolute;top:8px;right:8px;width:10px;height:10px;border-radius:5px}
+.health.good{background:var(--m3-primary)}
+.health.off{border:2px solid var(--m3-outline)}
+.health.warning,.health.error{display:flex;align-items:center;justify-content:center;top:4px;right:4px;width:16px;height:16px;color:var(--m3-error)}
+.health .ic.sm{width:16px;height:16px}
+/* a narrow page has no rail: the strip above the pages names the environment */
+.envstrip{display:none}
+@media (max-width:700px){
+  .envstrip:not([hidden]){display:flex;align-items:center;gap:12px;width:100%;margin-bottom:12px;padding:8px 16px;border-radius:20px;background:var(--m3-surface-container-low);color:var(--m3-on-surface);text-align:left}
+}
+.envstrip .envtile{width:40px;height:40px;border-radius:20px;background:var(--m3-primary-container);color:var(--m3-on-primary-container)}
+.envstrip .envtext{flex:1}
+.envstrip .envname{font-size:16px;font-weight:700}
+.envstrip .envstate{font-size:14px;color:var(--m3-on-surface-variant)}
+.envstrip .health{top:0;right:0}
+.envbanner{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px;padding:12px 16px;border-radius:16px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.envbanner>.ic{color:var(--m3-error)}
+.envbanner .grow{flex:1 1 16rem}
+.envbanner .btn.text{color:var(--m3-on-secondary-container)}
+/* the tasks are those of every environment, and the settings stay where another executable can be named */
+body[data-page=tasks] .envbanner,body[data-page=tasks] .envstrip,body[data-page=tasks] .envblock,body[data-page=settings] .envblock{display:none}
+body.env-blocked #pages>.page.active:not(#page-tasks):not(#page-settings){display:none}
+body.env-blocked .toolbarwrap{display:none}
+/* the sheet that chooses an environment */
+.envlist .envitem{display:flex;align-items:center;gap:8px;padding:0 12px 0 0}
+.envlist .envitem.chosen{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.envpick{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:12px 4px 12px 16px;color:inherit;text-align:left}
+.envpick .envtile{width:40px;height:40px;border-radius:20px}
+.envpick .envname{font-size:16px}
+.envabout,.envlist .envstate{font-size:12px;line-height:1.35;color:var(--m3-on-surface-variant)}
+.envlist .envstate.warning,.envlist .envstate.error{color:var(--m3-error)}
+.envlist .chosen .envabout,.envlist .chosen .envstate{color:var(--m3-on-secondary-container)}
+.envlist .envitem>.ic{flex:none;margin-right:4px}
+.envdiscovering{flex-wrap:nowrap;margin-bottom:12px}
+/* ---------- installing vfox ---------- */
+/* each step of the dialog fades through into the next; a command of a package manager breaks where it must, and the
+   actions stay where they can be pressed while what is over them scrolls */
+.installer p{overflow-wrap:anywhere}
+.installphase{animation:fadeThrough var(--sp-slow-effects-t) var(--sp-slow-effects)}
+.installbusy{display:flex;align-items:center;gap:12px}
+.installbusy p{margin:0}
+.installer .wavy{margin:4px 0}
+.installer h3{margin:16px 0 4px}
+.installer [data-manager]+[data-manager]{margin-top:12px}
+.installer [data-manager] p{margin:0}
+.installer .cmdbox code{white-space:pre-wrap}
+/* with room around the buttons for their focus ring, which the scrolling body of the sheet would cut off */
+.installer .actions{position:sticky;bottom:-2px;flex-wrap:wrap;margin-top:12px;padding:8px 2px 4px 0;background:var(--m3-surface-container-high)}
+/* what a button of another page brings into view stays clear of the top bar of a phone, and a heading that takes the focus
+   for it draws no ring */
+#h-shells,#setVfox{scroll-margin-block:72px}
+#h-shells:focus{outline:none}

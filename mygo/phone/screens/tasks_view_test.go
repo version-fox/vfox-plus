@@ -18,23 +18,27 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
+	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
 
-// tasksWindow returns the window of a phone paired with f, on the tasks tab.
+// tasksWindow returns the window of a phone paired with f, on the list of tasks.
 func tasksWindow(t *testing.T, f *tsFake) (*Root, *ui.Tester) {
 	t.Helper()
 	root := tsRoot(t, f)
-	root.App().SelectTab(app.TabTasks)
+	// The App is paired before the page is pushed: pairing closes the pages.
+	root.App().SetSession(root.seen)
+	if !root.App().Push(app.Page{Kind: app.PageTasks}) {
+		t.Fatal("the list of tasks was refused")
+	}
 	return root, ui.NewTester(root.View, 480, 900)
 }
 
-func TestTasksTabShowsEachStatusWithItsTitle(t *testing.T) {
+func TestTheListShowsEachStatusWithItsTitle(t *testing.T) {
 	f := tsNewFake(t)
 	half := 0.5
 	running := tsTask(4, "installUse", "go", "1.24", remote.TaskRunning)
@@ -53,11 +57,11 @@ func TestTasksTabShowsEachStatusWithItsTitle(t *testing.T) {
 	tsWaitText(t, tt, "Install nodejs@24.11.0")
 	for _, want := range []string{
 		"Queued", "Install and use go@1.24", "Running · 50%", "Uninstall java@21", "Running",
-		"Add a plugin nodejs", "Done", "Link node@20", "Failed", "Name alias lts for java@21", "Cancelled",
+		"Add plugin nodejs", "Done", "Link node@20", "Failed", "Name alias lts for java@21", "Cancelled",
 		"Clear finished",
 	} {
 		if !tsHas(tt, want) {
-			t.Errorf("the tasks tab has no %q; the frame shows %q", want, tt.Texts())
+			t.Errorf("the list of tasks has no %q; the frame shows %q", want, tt.Texts())
 		}
 	}
 	tsShot(t, tt, "tasks-list")
@@ -68,7 +72,7 @@ func TestTasksTabShowsEachStatusWithItsTitle(t *testing.T) {
 	tsWaitUntil(t, tt, "the finished tasks to go", func() bool { return !tsHas(tt, "Done") })
 }
 
-func TestTasksTabSaysSoWhenThereAreNoTasks(t *testing.T) {
+func TestTheListSaysSoWhenThereAreNoTasks(t *testing.T) {
 	f := tsNewFake(t)
 	_, tt := tasksWindow(t, f)
 	tsWaitText(t, tt, "No tasks yet.")
@@ -103,6 +107,22 @@ func TestATaskOpensItsOutputAndCanBeCancelled(t *testing.T) {
 	tsWaitText(t, tt, "Retry")
 	if !tsHas(tt, "Cancelled · 50%") {
 		t.Errorf("the cancelled task is not shown as cancelled, with its progress; the frame shows %q", tt.Texts())
+	}
+}
+
+func TestTheDroppedLinesOfAnOutputAreCounted(t *testing.T) {
+	i18n.SetLanguage(i18n.English)
+	for n, want := range map[int]string{1: "1 earlier line dropped", 2: "2 earlier lines dropped"} {
+		if got := droppedLines(n); got != want {
+			t.Errorf("droppedLines(%d) = %q, want %q", n, got, want)
+		}
+	}
+	i18n.SetLanguage(i18n.Chinese)
+	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
+	for n, want := range map[int]string{1: "更早的 1 行日志已丢弃", 2: "更早的 2 行日志已丢弃"} {
+		if got := droppedLines(n); got != want {
+			t.Errorf("droppedLines(%d) = %q, want %q", n, got, want)
+		}
 	}
 }
 
@@ -146,7 +166,7 @@ func TestAMissingFullLogSaysThatTheComputerKeptNone(t *testing.T) {
 }
 
 // TestAFinishedTaskIsAnnouncedOnAnyTab checks that the message of a task that ends is
-// shown on the home tab too: the web shows it on every page.
+// shown on the overview too: the web shows it on every page.
 func TestAFinishedTaskIsAnnouncedOnAnyTab(t *testing.T) {
 	f := tsNewFake(t)
 	f.tsSetTasks(tsTask(9, "install", "node", "20", remote.TaskRunning))
@@ -157,43 +177,18 @@ func TestAFinishedTaskIsAnnouncedOnAnyTab(t *testing.T) {
 	f.tsSetStatus(9, remote.TaskFailed)
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Task failed.")
-	if tab := root.App().Tab(); tab != app.TabHome {
-		t.Errorf("the message was shown with the window on tab %v, want the home tab", tab)
+	if tab := root.App().Tab(); tab != app.TabOverview {
+		t.Errorf("the message was shown with the window on tab %v, want the overview", tab)
 	}
 }
 
 func TestAFinishedTaskIsAnnouncedOnce(t *testing.T) {
 	f := tsNewFake(t)
 	f.tsSetTasks(tsTask(9, "install", "node", "20", remote.TaskRunning))
-	root, tt := tasksWindow(t, f)
-	tsWaitText(t, tt, "Running")
+	root := tsRoot(t, f)
+	tt := ui.NewTester(root.View, 480, 900)
+	tsWaitUntil(t, tt, "the window to record the running task", func() bool { return root.tasks.looked })
 	f.tsSetStatus(9, remote.TaskSucceeded)
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Task succeeded.")
-}
-
-func TestTheBadgeOfTheTasksTabCountsWhatWaitsOrRuns(t *testing.T) {
-	f := tsNewFake(t)
-	f.tsSetTasks(
-		tsTask(1, "install", "node", "20", remote.TaskQueued),
-		tsTask(2, "install", "go", "1.24", remote.TaskRunning),
-		tsTask(3, "install", "java", "21", remote.TaskSucceeded),
-	)
-	root := tsRoot(t, f)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		badge := -1
-		for _, destination := range root.tabDestinations() {
-			if destination.Label == "Tasks" {
-				badge = destination.Badge
-			}
-		}
-		if badge == 2 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the badge of the tasks tab is %d, want 2 (one queued, one running)", badge)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
 }

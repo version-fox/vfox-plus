@@ -18,20 +18,26 @@
 // the user interface of mygo.
 //
 // Each kind of screen is in its own file: the tabs in the files named after them,
-// the pages above the tabs in page_<kind>.go, and the connection in pairing.go.
-// Every screen is a method of Root, which holds the Service the screen reads.
+// the pages above the tabs in page_<kind>.go or in the files of their group (the
+// plugin registry in plugins.go, the versions to download in sdk_available.go and
+// the list of tasks in tasks.go), the dock of the tasks in dock.go, and the
+// connection in pairing.go. Every screen is a method of Root, which holds the
+// Service the screen reads.
 package screens
 
 import (
 	"context"
 	"io/fs"
+	"runtime/debug"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/assets"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
+	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -53,17 +59,53 @@ type Root struct {
 
 	// seen is the session of the service that the App last copied; see sync.
 	seen app.Session
+	// quietUntil is until when the strip says nothing of a connection that broke
+	// while the phone was paired; see sessionStrip.
+	quietUntil time.Time
+	// overview are the choices of how the overview shows, nil until they are read
+	// (see overviewChoices).
+	overview *overviewView
+	// allFindings is whether the overview lists every finding of the health check,
+	// not only the first ones.
+	allFindings bool
+	// terminalsAsked says that the person asked to see the shells on the overview,
+	// which scrolls to them once (see overviewTerminals).
+	terminalsAsked bool
 
-	// mu guards redraw and done, which the goroutines of the calls reach (see
-	// Attach and Do).
+	// mu guards redraw, done, said, refused and starting, which the goroutines of the
+	// calls reach (see Attach and Do).
 	mu     sync.Mutex
 	redraw func()
 	// done holds the messages of the calls that succeeded, which sync shows once.
 	done []string
+	// said holds the texts that calls say, such as why the computer refused one, which
+	// sync shows once (see say).
+	said []string
+	// refused holds the links that the computer refused, which sync asks about one at
+	// a time (see askRefused).
+	refused []linkRefusal
+	// unconnected holds the SSH hosts that the computer could not connect to when
+	// the phone asked it to, which sync tells where no page does.
+	unconnected []remote.Environment
+	// starting holds the environments that the phone asked the computer to start, and
+	// that it has not answered about yet.
+	starting map[string]bool
+
+	// ssh is what the page of an SSH host keeps between frames; only the frames use
+	// it.
+	ssh sshPage
 
 	// tasks is the watch of the tasks that end, which sync announces on every screen.
 	// Only the frames use it, on the main thread.
 	tasks taskWatch
+	// dockRoom is the height of the dock of the page that the frame builds, with what
+	// is below it, which the snack bars stay above; 0 without a dock (see taskDock).
+	dockRoom float32
+
+	// free returns to the system the memory that the app holds and does not use, and rest has it called once the
+	// window has rested (see restAfterFrames). They are fields so that the tests count the calls.
+	free func()
+	rest *time.Timer
 
 	// pickFile has the user choose a plugin file, and returns the path of a copy of it, or ""
 	// when the user chose nothing. It blocks until the user answers, so it runs in the
@@ -93,13 +135,16 @@ func New() (*Root, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The window draws the bars of its pages itself, and does not ask for the system's
+	// stack of screens (ui.Router.SystemStack): on Android that adds only Material's
+	// toolbar over the pages, which it keeps over the tabs too, empty and 64 dp high,
+	// though they draw their own heading. The back key and the predictive back gesture
+	// of the system go back a page through the router either way.
 	router := ui.NewRouter(app.RootPath)
-	// On a phone the system shows the pages that open above the tabs as its own
-	// stack of screens, with its bar, its back button and its back gesture;
-	// elsewhere SystemStack changes nothing. The tabs themselves draw their heading.
-	router.SystemStack = true
 	theme := kit.NewTheme(seedColor, false, false, 1)
-	root := &Root{router: router, env: kit.NewEnv(theme), uiTheme: theme.UI(), service: service, pickFile: pickPluginFile}
+	root := &Root{router: router, env: kit.NewEnv(theme), uiTheme: theme.UI(), service: service, pickFile: pickPluginFile,
+		free: debug.FreeOSMemory}
+	root.env.Painting = root.restAfterFrames
 	root.app = app.New(routerHistory{router: router})
 	root.seen = service.Status().Session
 	root.app.SetSession(root.seen)
@@ -126,6 +171,23 @@ func (r *Root) Attach(redraw func()) {
 	r.mu.Lock()
 	r.redraw = redraw
 	r.mu.Unlock()
+}
+
+// restDelay is how long the window has to draw no frame before the app frees what drawing left behind.
+var restDelay = 2 * time.Second
+
+// restAfterFrames has the memory that the frames left in the Go heap returned to the system once no frame has been
+// drawn for restDelay: neither a view built nor something painted again without one (kit.Env.Painting), such as the
+// water of the map. The runtime returns little of it while the app rests, so what loading the pages and drawing them
+// grew the heap by stays resident (docs/en/dev/memory.md), as on the desktop.
+func (r *Root) restAfterFrames() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.rest == nil {
+		r.rest = time.AfterFunc(restDelay, r.free)
+		return
+	}
+	r.rest.Reset(restDelay)
 }
 
 // invalidate asks the attached window for a frame, when there is one.
@@ -168,22 +230,36 @@ func (r *Root) takeDone() []string {
 	return done
 }
 
+// takeSaid returns the texts that calls say, oldest first, and forgets them.
+func (r *Root) takeSaid() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	said := r.said
+	r.said = nil
+	return said
+}
+
 // View builds the window for a frame.
 func (r *Root) View(c *ui.Context) {
 	r.applyTheme(c)
+	r.restAfterFrames()
 	k := r.env.Begin(c)
 	width, _ := c.Size()
 	r.env.Compact = width < compactWidth
 	r.sync(k)
+	r.dockRoom = 0
 	if r.app.Screen() == app.ScreenPairing {
 		r.pairingScreen(k)
 	} else {
-		// The system's back gesture may have gone back a page since the last
-		// frame; the stack follows the history before it is drawn.
-		r.app.Reconcile()
 		r.router.View(c, func(route *ui.Route) {
 			r.route(k, route)
 		})
+	}
+	if r.dockRoom != r.env.SnackbarRoom {
+		// The dock is measured as the frame before laid it out, so a change of its room
+		// asks for another frame.
+		r.env.SnackbarRoom = r.dockRoom
+		c.Invalidate()
 	}
 	r.env.LayoutDialogs(k)
 	r.env.LayoutSnackbars(k)
@@ -191,17 +267,33 @@ func (r *Root) View(c *ui.Context) {
 
 // sync brings the window up to the service, before a frame is drawn. The session
 // of the App is copied from the service when the service's session changes, so a
-// session that the App was given otherwise is kept until then. The notices of the
-// calls that ran in the background are shown as snack bars, once each, and so are the
-// messages of the tasks that end. The system's
-// back key is taken where the App takes the back gesture: on a tab other than the
-// home tab, with no page above the tabs (see app.App.TakesBack). Pages take it
-// through the router, and on the home tab it is left to the system. A dialog
+// session that the App was given otherwise is kept until then, and the pages follow
+// the history, which the system's back gesture may have gone back in since the last
+// frame. The failures of tasks are seen while the list of tasks or one of its pages
+// is shown. The notices of the calls that ran in the background are shown as snack
+// bars, once each, and so are the messages of the tasks that end. The system's back
+// key is taken where the App takes the back gesture: on a tab other than the
+// overview tab, with no page above the tabs (see app.App.TakesBack). Pages take it
+// through the router, and on the overview tab it is left to the system. A dialog
 // takes it itself (kit.Env.LayoutDialogs).
 func (r *Root) sync(k kit.Ctx) {
 	if session := r.service.Status().Session; session != r.seen {
+		r.quietUntil = time.Time{}
+		if r.seen == app.Paired && session == app.Unreachable {
+			r.quietUntil = k.Now().Add(unreachableGrace)
+		}
 		r.seen = session
 		r.app.SetSession(session)
+	}
+	r.app.Reconcile()
+	r.leaveAGoneEnvironment(k)
+	// The shells that the person asked to see are those of the overview of the
+	// computer.
+	if r.app.Tab() != app.TabOverview || r.service.Selected() != remote.LocalEnvironment {
+		r.terminalsAsked = false
+	}
+	if page, ok := r.app.Top(); ok && showsTasks(page.Kind) {
+		r.service.SeeFailures()
 	}
 	for _, notice := range r.service.TakeNotices() {
 		if text := noticeText(notice.Kind); text != "" {
@@ -211,8 +303,13 @@ func (r *Root) sync(k kit.Ctx) {
 	for _, key := range r.takeDone() {
 		k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text(key)})
 	}
+	for _, text := range r.takeSaid() {
+		k.Env.ShowSnackbar(kit.Snack{Text: text})
+	}
+	r.askRefused(k.Env)
+	r.tellUnconnected(k)
 	// The tasks that ended are announced on every screen, as the web announces them on
-	// every page, so the watch is read here and not on the tasks tab only.
+	// every page, so the watch is read here and not on the list of tasks only.
 	r.announceTasks(k, &r.tasks)
 	if r.app.TakesBack() && k.Shortcut(0, ui.KeyBack) {
 		r.app.Back()
@@ -247,6 +344,8 @@ func noticeText(kind app.Kind) string {
 		return i18n.Text("errRejected")
 	case app.KindServer:
 		return i18n.Text("errServer")
+	case app.KindReadOnly:
+		return i18n.Text("errReadOnly")
 	case app.KindOther:
 		return i18n.Text("errOther")
 	}
@@ -258,37 +357,45 @@ func noticeText(kind app.Kind) string {
 func (r *Root) route(k kit.Ctx, route *ui.Route) {
 	page, ok := app.ParsePage(route.Path())
 	if !ok {
-		// The tabs draw their own heading, in every window, and give the bar of the system no title. On
-		// Android the bar is a toolbar, and with no way back beside it (the root has none) it is as high as
-		// its title is, with the room that the font gives the line but not what its letters need: the tail of
-		// the g of Plugins and of Settings was cut. It also kept the colour that its title had in the light
-		// theme when the system went dark while the app ran. The bar is then no more than the place of the
-		// status bar.
-		route.Title("")
 		r.tabShell(k)
 		return
 	}
-	// Where the system shows the bar of the window, with the title and the way
-	// back of each page above the tabs, the window draws none of its own.
-	bar := !r.router.InSystemStack(k.Context)
+	// The router announces the title to a screen reader as the page shows.
 	route.Title(pageTitle(page))
-	r.pageScreen(k, page, bar)
+	r.pageScreen(k, page)
 }
 
-// tabShell is the root of the router: the page of the tab shown, above the bar of
-// the tabs. The page has its name, which is the tab's, for a screen reader: the title
-// of the route is empty (see route).
+// tabView is what the tabs show: a tab, of an environment. Switching either shows it
+// with a transition, and with the state of a new view.
+type tabView struct {
+	tab         app.Tab
+	environment string
+}
+
+// tabShell is the root of the router: the page of the tab shown, above the dock of
+// the tasks and the bar of the tabs. The route of the tabs has no title, so the page
+// has its name, which is the tab's, for a screen reader.
 func (r *Root) tabShell(k kit.Ctx) {
 	tab := r.app.Tab()
 	ui.Column(k.Context).Fill().Label(tabTitle(tab)).Children(func() {
 		// The connection's state (checking, or not answering) is shown above the tabs.
 		r.sessionStrip(k)
-		kit.SwitchView(k, kit.FadeThrough, 0, tab, func() {
+		// The tabs are of the chosen environment, which the strip above them names.
+		view := r.readEnvironments()
+		r.environmentStrip(k, view)
+		shown := tabView{tab: tab, environment: view.chosen.ID}
+		kit.SwitchView(k, kit.FadeThrough, 0, shown, func() {
+			// The overview says so itself, beside the tasks of every environment, and the
+			// settings stay, where another executable of vfox can be named.
+			if tab != app.TabOverview && tab != app.TabSettings && r.environmentUnavailable(k, tabTitle(tab), view) {
+				return
+			}
 			r.tabPage(k, tab)
 		}).Grow(1).Shrink(1)
+		r.taskDock(k, tabHasDock(tab), 8)
 		kit.NavBar(k, kit.NavBarSpec{
 			ID:           "tabs",
-			Destinations: r.tabDestinations(),
+			Destinations: destinations(),
 			Selected:     int(tab),
 			OnSelect: func(index int) {
 				r.app.SelectTab(app.Tabs()[index])

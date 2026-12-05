@@ -44,32 +44,89 @@ const (
 type destination int
 
 const (
-	destHome destination = iota
-	destSdks
-	destPlugins
-	destTasks
+	destOverview destination = iota
+	destProjects
+	destToolchain
 	destSettings
+	// destTasks is the list of the tasks, which the dock and the overview open: no
+	// destination of the navigation.
+	destTasks
 )
 
 // shellState is where the user is.
 type shellState struct {
 	destination destination
-	// selectedSdk is the plugin whose versions the SDKs page shows.
+	// environment is the ID of the environment that the pages show, empty for the
+	// machine of the application.
+	environment string
+	// selectedSdk is the plugin whose versions the toolchain shows.
 	selectedSdk string
+	// registry shows the plugin registry in place of the installed plugins of the
+	// toolchain, and system the SDKs of the system.
+	registry, system bool
+	// selectedProject is the folder of the project that the projects page shows.
+	selectedProject string
+	// back is where the list of the tasks was opened from.
+	back destination
+	// seenFailures are the failed tasks that were seen, by ID, in the list of the
+	// tasks or by dismissing the dock: other failures are news. Tasks of other
+	// environments can fail after ones with greater IDs.
+	seenFailures map[int]bool
 }
 
-// navigate opens a page.
+// navigate opens a page of the navigation, or the list of the tasks.
 func (a *App) navigate(d destination) {
-	if a.shell.destination != d {
+	if d == destTasks {
+		a.showTasks()
+		return
+	}
+	if a.shell.destination != d || (a.shell.registry || a.shell.system) && d == destToolchain {
 		a.shell.destination = d
+		a.shell.registry, a.shell.system = false, false
 		a.invalidate()
 	}
 }
 
-// showSdk opens the SDKs page with the plugin selected, or without any.
+// showSdk opens the toolchain with the plugin selected, or without any.
 func (a *App) showSdk(name string) {
-	a.shell.destination = destSdks
-	a.shell.selectedSdk = name
+	a.shell.destination = destToolchain
+	a.shell.selectedSdk, a.shell.registry, a.shell.system = name, false, false
+	// Choosing a plugin shows its versions, also when the ones to download were open.
+	if d := a.pages.detail; d != nil && d.name == name {
+		d.browsing = false
+	}
+	a.invalidate()
+}
+
+// showRegistry opens the registry of the plugins in the toolchain.
+func (a *App) showRegistry() {
+	a.shell.destination = destToolchain
+	a.shell.registry, a.shell.system = true, false
+	a.invalidate()
+}
+
+// showSystem opens the SDKs of the system in the toolchain.
+func (a *App) showSystem() {
+	a.shell.destination = destToolchain
+	a.shell.registry, a.shell.system = false, true
+	a.invalidate()
+}
+
+// showProject opens the projects with the project in folder selected, or without
+// any.
+func (a *App) showProject(folder string) {
+	a.shell.destination = destProjects
+	a.shell.selectedProject = folder
+	a.invalidate()
+}
+
+// showTasks opens the list of the tasks, to come back from to where it was opened.
+func (a *App) showTasks() {
+	if a.shell.destination != destTasks {
+		a.shell.back = a.shell.destination
+		a.shell.destination = destTasks
+	}
+	a.seeTasks()
 	a.invalidate()
 }
 
@@ -77,6 +134,11 @@ func (a *App) showSdk(name string) {
 type pageKey struct {
 	destination destination
 	unavailable bool
+	// environment is that of the pages that are of one.
+	environment string
+	// registry shows the registry of the plugins in the toolchain, and system the
+	// SDKs of the system.
+	registry, system bool
 }
 
 // railWidth is the width in dp of the navigation rail once it has settled.
@@ -84,7 +146,7 @@ func (a *App) railWidth() float32 {
 	if a.env.Compact {
 		return 0
 	}
-	if a.model.Settings.Settings().RailExpanded {
+	if a.workspace.Settings.Settings().RailExpanded {
 		return 240
 	}
 	return 96
@@ -103,65 +165,106 @@ func (a *App) pageWidth(k kit.Ctx) float32 {
 // layoutShell builds the navigation and the page.
 func (a *App) layoutShell(k kit.Ctx) {
 	current := a.shell.destination
+	model := a.model()
+	// The tasks are those of every environment; the other pages are of the one that
+	// is shown.
+	ofEnvironment := current != destTasks
 	// The model starts without probing vfox; the first page that needs it
 	// triggers the probe here, off the drawing goroutine. Settings opens
 	// without it and only probes for its version and configuration section.
-	if current != destSettings && a.model.Vfox.Availability() == state.VfoxUnknown {
-		go a.model.Vfox.EnsureChecked()
+	if ofEnvironment && current != destSettings && model.Vfox.Availability() == state.VfoxUnknown {
+		go model.Vfox.EnsureChecked()
 	}
-	unavailable := a.model.Vfox.Availability() != state.VfoxReady && current != destSettings
-	page := func() {
+	unavailable := ofEnvironment && current != destSettings && !model.Vfox.Availability().Usable()
+	key := pageKey{destination: current, unavailable: unavailable}
+	if ofEnvironment {
+		key.environment = model.ID()
+	}
+	if current == destToolchain {
+		key.registry, key.system = a.shell.registry, a.shell.system
+	}
+	body := func() {
 		if unavailable {
 			a.unavailablePage(k)
 			return
 		}
 		switch current {
-		case destHome:
-			a.homePage(k)
-		case destSdks:
-			a.sdksPage(k)
-		case destPlugins:
-			a.pluginsPage(k)
+		case destOverview:
+			a.overviewPage(k)
+		case destProjects:
+			a.projectsPage(k)
+		case destToolchain:
+			switch {
+			case a.shell.registry:
+				a.pluginsPage(k)
+				return
+			case a.shell.system:
+				a.systemPage(k)
+				return
+			}
+			a.toolchainPage(k)
 		case destTasks:
 			a.tasksPage(k)
 		default:
 			a.settingsPage(k)
 		}
 	}
+	page := func() {
+		if !ofEnvironment || model.Vfox.Availability() != state.VfoxOutdated {
+			body()
+			return
+		}
+		mui.Column(k.Context).Grow(1).Shrink(1).Gap(gapS).Children(func() {
+			banner := a.readOnlyBanner(k)
+			if a.env.Compact {
+				// A narrow window has no rail beside the pages, whose margins the banner
+				// takes.
+				banner.Margin(gapS, gapL, 0, gapL)
+			}
+			mui.Column(k.Context).Grow(1).Shrink(1).Children(body)
+		})
+	}
 	destinations := []kit.NavDestination{
-		{Icon: "home", Label: a.T("navHome")},
-		{Icon: "sdks", Label: a.T("navSdks")},
-		{Icon: "plugins", Label: a.T("navPlugins")},
-		{Icon: "tasks", Label: a.T("navTasks"), Badge: a.model.Tasks.ActiveCount()},
+		{Icon: "overview", Label: a.T("navOverview")},
+		{Icon: "projects", Label: a.T("navProjects")},
+		{Icon: "toolchain", Label: a.T("navToolchain")},
 		{Icon: "settings", Label: a.T("navSettings")},
 	}
 	onSelect := func(index int) { a.navigate(destination(index)) }
+	selected := current
+	if current == destTasks {
+		// The list of the tasks is over the page that it was opened from.
+		selected = a.shell.back
+	}
 	if a.env.Compact {
 		mui.Column(k.Context).Fill().Draw(a.noteRenderer).Children(func() {
-			kit.SwitchView(k, kit.FadeThrough, 0, pageKey{current, unavailable}, page).Grow(1)
-			kit.NavBar(k, kit.NavBarSpec{ID: "bar", Destinations: destinations, Selected: int(current), OnSelect: onSelect})
+			kit.Collapsible(k, "environments", ofEnvironment && a.environmentsShown(), func() { a.environmentStrip(k) })
+			kit.SwitchView(k, kit.FadeThrough, 0, key, page).Grow(1).Shrink(1)
+			a.taskDock(k, gapS)
+			kit.NavBar(k, kit.NavBarSpec{ID: "bar", Destinations: destinations, Selected: int(selected), OnSelect: onSelect})
 		})
 		return
 	}
 	rail := kit.NavRailSpec{
-		ID: "rail", Destinations: destinations, Selected: int(current), OnSelect: onSelect,
-		Expanded: a.model.Settings.Settings().RailExpanded,
+		ID: "rail", Destinations: destinations, Selected: int(selected), OnSelect: onSelect,
+		Expanded: a.workspace.Settings.Settings().RailExpanded,
 		OnExpandedChange: func(expanded bool) {
-			a.model.Settings.Update(func(s settings.AppSettings) settings.AppSettings {
+			a.workspace.Settings.Update(func(s settings.AppSettings) settings.AppSettings {
 				s.RailExpanded = expanded
 				return s
 			})
 		},
 		ExpandTooltip: a.T("navExpand"), CollapseTooltip: a.T("navCollapse"),
 	}
-	if a.model.Vfox.Availability() == state.VfoxReady {
-		rail.FABIcon, rail.FABLabel = "add", a.T("navAddPlugin")
-		rail.OnFAB = func() { a.navigate(destPlugins) }
+	if a.environmentsShown() {
+		rail.Switcher = a.environmentSwitcher()
 	}
 	mui.Row(k.Context).Fill().AlignItems(mui.Stretch).Draw(a.noteRenderer).Children(func() {
 		kit.NavRail(k, rail)
-		kit.SwitchView(k, kit.FadeThrough, 0, pageKey{current, unavailable}, page).Grow(1).Shrink(1).
-			Margin(gapL, gapL, gapL, 0)
+		mui.Column(k.Context).Grow(1).Shrink(1).Padding(gapL, gapL, gapL, 0).Children(func() {
+			kit.SwitchView(k, kit.FadeThrough, 0, key, page).Grow(1).Shrink(1)
+			a.taskDock(k, 0)
+		})
 	})
 }
 

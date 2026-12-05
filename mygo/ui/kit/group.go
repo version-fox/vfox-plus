@@ -50,6 +50,10 @@ type ButtonGroupSpec struct {
 	// Collapse makes the group a dropdown when its segments do not fit MaxWidth even when they give up all that they can:
 	// the choice stays one choice, in the room that there is.
 	Collapse bool
+	// CollapsedName makes a group that collapses an icon button with the icon of the selected segment, which opens a menu
+	// of them all, rather than a dropdown: for the header of a section, which has no room for a field. It names the
+	// button, given the label of the selected segment.
+	CollapsedName func(selected string) string
 }
 
 // segmentFit is how the segments of a group are drawn: with their icons or without, and with so much padding at each
@@ -104,13 +108,37 @@ func (g ButtonGroupSpec) dropdown(c Ctx) ui.Element {
 	return Dropdown(c, DropdownSpec{ID: g.ID, Value: g.Selected, Choices: choices, OnSelect: g.OnSelect, Width: g.MaxWidth, Disabled: g.OnSelect == nil})
 }
 
+// menu is the group as an icon button with the icon of the selected segment, which has the choices in a menu.
+func (g ButtonGroupSpec) menu(c Ctx) ui.Element {
+	items := make([]MenuItem, len(g.Segments))
+	selected := Segment{}
+	for i, s := range g.Segments {
+		if s.Value == g.Selected {
+			selected = s
+		}
+		items[i] = MenuItem{Label: s.Label, Icon: s.Icon, Selected: s.Value == g.Selected, OnClick: func() {
+			if s.Value != g.Selected {
+				g.OnSelect(s.Value)
+			}
+		}}
+	}
+	return IconButton(c, IconButtonSpec{
+		ID: g.ID, Kind: TonalIconButton, Icon: selected.Icon, Tooltip: g.CollapsedName(selected.Label),
+		Menu: items, MenuAlignEnd: true, Disabled: g.OnSelect == nil,
+	})
+}
+
 // ButtonGroup is a connected button group with a single selection
 // (docs/en/dev/design-system.md#components): the outer corners are fully round, the
 // inner ones 8 dp; the selected button becomes fully round, and a button that is
 // pressed pinches its inner corners to 4 dp.
 func ButtonGroup(c Ctx, g ButtonGroupSpec) ui.Element {
 	fit, fits := g.fit(c)
-	if !fits && g.Collapse {
+	switch {
+	case fits || !g.Collapse:
+	case g.CollapsedName != nil:
+		return g.menu(c)
+	default:
 		return g.dropdown(c)
 	}
 	if hasKey(g.ID) {
@@ -145,6 +173,7 @@ func connectedButton(c Ctx, s Segment, selected, first, last bool, g ButtonGroup
 		onClick: func() { g.OnSelect(s.Value) },
 	})
 	node.Choice = true
+	el.Checked(selected) // A toggle button, as screen readers say it.
 	motion := c.Env.Theme.Motion.FastSpatial.Anim()
 	selection := el.AnimateTo("selection", Flag(selected), motion)
 	pressed := el.AnimateTo("shape", Flag(in.pressed), motion)
@@ -158,7 +187,8 @@ func connectedButton(c Ctx, s Segment, selected, first, last bool, g ButtonGroup
 		right = full
 	}
 	radii := Radii{left, right, right, left}
-	el.Height(buttonHeight).MinWidth(segmentMinWidth).PaddingX(fit.padding).Gap(segmentIconGap).Background(container).TextColor(content)
+	// As high as a button, and as its label needs beyond that: at 225 % its line is 45 dp.
+	el.MinHeight(buttonHeight).MinWidth(segmentMinWidth).PaddingX(fit.padding).Gap(segmentIconGap).Background(container).TextColor(content)
 	radii.Apply(el)
 	if g.Expand {
 		el.Grow(1).Basis(0)
@@ -188,6 +218,12 @@ type SplitButtonSpec struct {
 	Items []MenuItem
 	// Disabled makes both buttons inert.
 	Disabled bool
+	// Filled fills the buttons with the primary colour, for the main action of a
+	// page.
+	Filled bool
+	// Wrap has the label of the action go on as many lines as it needs where what
+	// holds the button has not the room for it, for a button on a row of its own.
+	Wrap bool
 }
 
 // SplitButton is a button with an action and a menu next to it. The trailing
@@ -195,6 +231,9 @@ type SplitButtonSpec struct {
 func SplitButton(c Ctx, b SplitButtonSpec) ui.Element {
 	cs := c.Colors()
 	container, content := cs.SecondaryContainer, cs.OnSecondaryContainer
+	if b.Filled {
+		container, content = cs.Primary, cs.OnPrimary
+	}
 	if b.Disabled {
 		container, content = cs.OnSurface.Alpha(0.1), cs.OnSurface.Alpha(0.38)
 	}
@@ -207,7 +246,11 @@ func SplitButton(c Ctx, b SplitButtonSpec) ui.Element {
 	if hasKey(b.ID) {
 		c.Key(b.ID)
 	}
-	return ui.Row(c.Context).Gap(2).Children(func() {
+	pair := ui.Row(c.Context).Gap(2)
+	if b.Wrap {
+		pair.MaxWidthPercent(100)
+	}
+	return pair.Children(func() {
 		lead, in, node := press(c, pressSpec{
 			id: "action", role: RoleButton, name: b.Label, disabled: b.Disabled, onClick: b.OnClick,
 		})
@@ -216,13 +259,22 @@ func SplitButton(c Ctx, b SplitButtonSpec) ui.Element {
 		// and bottom. The trailing button is as high as the lead.
 		radii := Radii{full, Lerp(inner, pressedInner, pressed), Lerp(inner, pressedInner, pressed), full}
 		lead.MinHeight(buttonHeight).Padding(0, 12, 0, 16).Gap(8).Background(container).TextColor(content).AlignSelf(ui.Stretch)
+		if b.Wrap {
+			// Lines of the wrapped label keep clear of the edges, and one line is as high as before.
+			padding := max(0, (buttonHeight-Type(LabelLarge).Line*c.Env.Theme.TextScale)/2)
+			lead.MinWidth(0).Shrink(1).Padding(padding, 12, padding, 16)
+		}
 		radii.Apply(lead)
 		paintPress(c, lead, node, radii, stateLayer(c, lead, in), content, in.keyboard)
 		lead.Children(func() {
 			if b.Icon != "" {
 				Icon(c, b.Icon, buttonIcon, content, 0)
 			}
-			Line(c, b.Label, Type(LabelLarge), content)
+			if b.Wrap {
+				Label(c, b.Label, Type(LabelLarge), content, Breakable()).Shrink(1)
+			} else {
+				Line(c, b.Label, Type(LabelLarge), content)
+			}
 		})
 
 		var open *bool

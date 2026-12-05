@@ -21,14 +21,19 @@ package app
 //
 // Cache keys. A resource with no arguments is one value. The others are kept by
 // their arguments: a task and its log by the task's ID; a doctor report by the SDK
-// and the version it checks; a profile, the aliases and the plugin's information by
-// the plugin's name; the versions by the name and the search. Each cache keeps a
-// few entries and forgets the least recently read.
+// and the version it checks; a profile, the aliases, the plugin's information and
+// what it detects by the plugin's name; the versions by the name and the search.
+// Each cache keeps a few entries and forgets the least recently read. The
+// resources are those of the chosen environment (see SelectEnvironment), but for
+// the computer's own: the environments, the web, and the tasks, of every
+// environment; and where installing vfox stands, which is kept by environment
+// (see service_install.go).
 
 import (
 	"context"
 	"errors"
 
+	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
@@ -40,13 +45,21 @@ func (s *Service) Inventory() Resource[remote.Inventory] {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c := s.client; c != nil {
-		load(s, c, s.inventory, c.Inventory)
+		scoped := s.scopedLocked()
+		load(s, c, s.inventory, func(ctx context.Context) (remote.Inventory, error) {
+			s.mu.Lock()
+			anew := s.inventoryAnew
+			s.inventoryAnew = nil
+			s.mu.Unlock()
+			return scoped.Inventory(ctx, anew...)
+		})
 	}
 	return s.inventory.res
 }
 
-// Tasks returns the tasks, with the newest lines of their logs. Any task event,
-// and every change that the phone makes to a task, marks it out of date.
+// Tasks returns the tasks of every environment, with the newest lines of their
+// logs. Any task event, and every change that the phone makes to a task, marks it
+// out of date.
 func (s *Service) Tasks() Resource[[]remote.Task] {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -90,7 +103,7 @@ func (s *Service) Settings() Resource[remote.AppSettings] {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c := s.client; c != nil {
-		load(s, c, s.settings, c.Settings)
+		load(s, c, s.settings, s.scopedLocked().Settings)
 	}
 	return s.settings.res
 }
@@ -114,8 +127,9 @@ func (s *Service) Doctor(sdk, version string) Resource[remote.DoctorReport] {
 	defer s.mu.Unlock()
 	e := s.doctors.at(doctorKey{sdk: sdk, version: version})
 	if c := s.client; c != nil {
+		scoped := s.scopedLocked()
 		load(s, c, e, func(ctx context.Context) (remote.DoctorReport, error) {
-			return c.Doctor(ctx, sdk, version)
+			return scoped.Doctor(ctx, sdk, version)
 		})
 	}
 	return e.res
@@ -129,8 +143,9 @@ func (s *Service) Profile(name string) Resource[*remote.Profile] {
 	defer s.mu.Unlock()
 	e := s.profiles.at(name)
 	if c := s.client; c != nil {
+		scoped := s.scopedLocked()
 		load(s, c, e, func(ctx context.Context) (*remote.Profile, error) {
-			return c.Profile(ctx, name)
+			return scoped.Profile(ctx, name)
 		})
 	}
 	return e.res
@@ -144,8 +159,9 @@ func (s *Service) Versions(name, search string) Resource[[]remote.AvailableVersi
 	defer s.mu.Unlock()
 	e := s.versions.at(versionsKey{name: name, search: search})
 	if c := s.client; c != nil {
+		scoped := s.scopedLocked()
 		load(s, c, e, func(ctx context.Context) ([]remote.AvailableVersion, error) {
-			return c.Versions(ctx, name, search)
+			return scoped.Versions(ctx, name, search)
 		})
 	}
 	return e.res
@@ -157,11 +173,58 @@ func (s *Service) Aliases(name string) Resource[[]remote.VersionAlias] {
 	defer s.mu.Unlock()
 	e := s.aliases.at(name)
 	if c := s.client; c != nil {
+		scoped := s.scopedLocked()
 		load(s, c, e, func(ctx context.Context) ([]remote.VersionAlias, error) {
-			return c.Aliases(ctx, name)
+			return scoped.Aliases(ctx, name)
 		})
 	}
 	return e.res
+}
+
+// Environments returns the places that vfox runs in on the computer, the computer
+// first. An event of the environments, or of vfox, marks it out of date.
+func (s *Service) Environments() Resource[remote.Environments] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.client; c != nil {
+		load(s, c, s.environments, c.Environments)
+	}
+	return s.environments.res
+}
+
+// Selected returns the ID of the environment that the phone shows.
+func (s *Service) Selected() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.selectedLocked()
+}
+
+func (s *Service) selectedLocked() string {
+	if s.environment == "" {
+		return remote.LocalEnvironment
+	}
+	return s.environment
+}
+
+// scopedLocked is the client of the chosen environment. The caller holds s.mu, and
+// the service has a client.
+func (s *Service) scopedLocked() *remote.Client { return s.client.In(s.environment) }
+
+// SelectEnvironment shows the environment with id, whose resources are loaded when
+// they are read next.
+func (s *Service) SelectEnvironment(id string) {
+	s.mu.Lock()
+	if id == remote.LocalEnvironment {
+		id = ""
+	}
+	if id == s.environment {
+		s.mu.Unlock()
+		return
+	}
+	s.environment = id
+	s.resetEnvironmentLocked()
+	s.mu.Unlock()
+	s.notify()
 }
 
 // ForgetProbe drops the probe of the last link, so that the next read of Probe connects
@@ -177,14 +240,114 @@ func (s *Service) ForgetProbe() {
 	s.mu.Unlock()
 }
 
+// Projects returns the projects of the chosen environment, with the folders that
+// the computer suggests to add. An event of the projects, or of vfox, marks it out
+// of date.
+func (s *Service) Projects() Resource[remote.Projects] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.client; c != nil {
+		scoped := s.scopedLocked()
+		load(s, c, s.projects, func(ctx context.Context) (remote.Projects, error) {
+			s.mu.Lock()
+			anew := s.projectsAnew
+			s.projectsAnew = false
+			s.mu.Unlock()
+			if anew {
+				return scoped.ReloadProjects(ctx)
+			}
+			return scoped.Projects(ctx)
+		})
+	}
+	return s.projects.res
+}
+
+// Scene returns what the pictures of the overview show of the chosen environment,
+// with the conveyor of the installations of every environment. A computer with an
+// older vfox+ has none, which is a failed resource. A task, and a change of the
+// installed SDKs, of vfox or of the projects, marks it out of date.
+func (s *Service) Scene() Resource[scene.Scene] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.client; c != nil {
+		load(s, c, s.pictures, s.scopedLocked().Scene)
+	}
+	return s.pictures.res
+}
+
+// Shells returns the shells of the chosen environment, which the computer looks
+// for the first time they are asked for, and again after RefreshShells. A computer
+// with an older vfox+ says nothing of them, which is a failed resource. An event
+// of the shells, or of vfox, marks it out of date.
+func (s *Service) Shells() Resource[remote.Shells] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.client; c != nil {
+		scoped := s.scopedLocked()
+		load(s, c, s.shells, func(ctx context.Context) (remote.Shells, error) {
+			if s.takeFlag(&s.shellsAnew) {
+				return scoped.RescanShells(ctx)
+			}
+			return scoped.Shells(ctx)
+		})
+	}
+	return s.shells.res
+}
+
+// System returns what is known of the SDKs of the system of the chosen
+// environment, which the computer looks for the first time they are asked for,
+// and again after RescanSystem. An event of them, of the inventory or of vfox
+// marks it out of date.
+func (s *Service) System() Resource[remote.System] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.client; c != nil {
+		scoped := s.scopedLocked()
+		load(s, c, s.system, func(ctx context.Context) (remote.System, error) {
+			if s.takeFlag(&s.systemAnew) {
+				return scoped.RescanSystem(ctx)
+			}
+			return scoped.System(ctx)
+		})
+	}
+	return s.system.res
+}
+
+// takeFlag reports whether flag, which s.mu guards, is set, and clears it.
+func (s *Service) takeFlag(flag *bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set := *flag
+	*flag = false
+	return set
+}
+
+// Detection returns the SDKs on the computer that the plugin name finds and that
+// vfox does not know yet. A change of the installed SDKs, and an event of vfox,
+// mark it out of date. The computer runs the plugin to look, so a page asks only
+// while it shows what the plugin finds.
+func (s *Service) Detection(name string) Resource[remote.Detection] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.detections.at(name)
+	if c := s.client; c != nil {
+		scoped := s.scopedLocked()
+		load(s, c, e, func(ctx context.Context) (remote.Detection, error) {
+			return scoped.Detect(ctx, name)
+		})
+	}
+	return e.res
+}
+
 // Info returns the metadata of the installed plugin name.
 func (s *Service) Info(name string) Resource[remote.PluginInfo] {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.infos.at(name)
 	if c := s.client; c != nil {
+		scoped := s.scopedLocked()
 		load(s, c, e, func(ctx context.Context) (remote.PluginInfo, error) {
-			return c.SdkInfo(ctx, name)
+			return scoped.SdkInfo(ctx, name)
 		})
 	}
 	return e.res

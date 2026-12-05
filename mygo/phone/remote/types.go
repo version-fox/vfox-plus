@@ -14,6 +14,14 @@
 
 package remote
 
+import (
+	"cmp"
+	"slices"
+	"strings"
+
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
+)
+
 // The types of the answers of the remote API. Their JSON keys are those that the
 // server writes (mygo/pair/webapi.go, webprofile.go and web.go). Some models of
 // the desktop core have no JSON tags, so the server writes their Go field names;
@@ -42,7 +50,66 @@ const (
 	AvailabilityReady    = "ready"
 	AvailabilityNotFound = "notFound"
 	AvailabilityBroken   = "broken"
+	// AvailabilityOutdated is a vfox that is too old to change anything with.
+	AvailabilityOutdated = "outdated"
+	// AvailabilityStopped is an environment that does not run.
+	AvailabilityStopped = "stopped"
 )
+
+// Kinds of environments, in Environment.Kind.
+const (
+	EnvironmentLocal     = "local"
+	EnvironmentWSL       = "wsl"
+	EnvironmentContainer = "container"
+	EnvironmentSSH       = "ssh"
+)
+
+// LocalEnvironment is the ID of the computer itself among the environments.
+const LocalEnvironment = "local"
+
+// Environment is one place that vfox runs in: the computer, a distribution of
+// WSL, a development container or an SSH host.
+type Environment struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Detail  string `json:"detail,omitempty"`
+	Project string `json:"project,omitempty"`
+	Running bool   `json:"running"`
+	// Starting reports that it is being started, or an SSH host connected to.
+	Starting bool `json:"starting,omitempty"`
+	// Vfox is the state of vfox there, once something asked for it.
+	Vfox *VfoxStatus `json:"vfox,omitempty"`
+	// Failure is why the computer cannot reach an SSH host.
+	Failure *SSHFailure `json:"failure,omitempty"`
+}
+
+// Reasons of SSHFailure.Reason.
+const (
+	SSHAuthentication = "authentication"
+	SSHUnknownHostKey = "unknownHostKey"
+	SSHChangedHostKey = "changedHostKey"
+	SSHUnreachable    = "unreachable"
+	SSHUnsupported    = "unsupported"
+	SSHNoClient       = "noClient"
+	SSHFailed         = "failed"
+)
+
+// SSHFailure is why the computer cannot reach an SSH host.
+type SSHFailure struct {
+	Reason string `json:"reason"`
+	// Command connects to the host in a terminal of the computer.
+	Command string `json:"command,omitempty"`
+	// Message is what ssh said.
+	Message string `json:"message,omitempty"`
+}
+
+// Environments is what GET /api/environments answers, the computer first.
+type Environments struct {
+	Environments []Environment `json:"environments"`
+	// Discovering reports that the computer is looking for them.
+	Discovering bool `json:"discovering"`
+}
 
 // Inventory is what GET /api/inventory answers: vfox, the installed SDKs, the
 // plugin registry and the vfox configuration. Each section loads on its own;
@@ -62,11 +129,42 @@ type Section[T any] struct {
 	Value   T      `json:"value"`
 }
 
-// VfoxStatus says whether vfox runs, and which version it is.
+// VfoxStatus says whether vfox runs, which version it is, and how the shells of the
+// computer activate it, the shell of its person first. A computer with an older vfox+
+// says nothing about its shells.
 type VfoxStatus struct {
-	Availability string `json:"availability"`
-	Version      string `json:"version,omitempty"`
-	Error        string `json:"error,omitempty"`
+	Availability string       `json:"availability"`
+	Version      string       `json:"version,omitempty"`
+	Error        string       `json:"error,omitempty"`
+	Activations  []Activation `json:"activations,omitempty"`
+}
+
+// Kinds of activations, in Activation.Kind.
+const (
+	// ActivationStartup: the command is a line for the startup file of the shell.
+	ActivationStartup = "startup"
+	// ActivationOnce: the command is run once in the shell, and changes its startup
+	// file itself.
+	ActivationOnce = "once"
+	// ActivationScript: the command shows a directory, into which the script at URL
+	// goes.
+	ActivationScript = "script"
+)
+
+// Activation is how a shell comes to use the versions that vfox selects.
+type Activation struct {
+	// Shell is the name that `vfox activate` knows the shell by.
+	Shell string `json:"shell"`
+	// Name is what the shell is called.
+	Name string `json:"name"`
+	// Kind says what the command is for.
+	Kind string `json:"kind"`
+	// File is the startup file of an ActivationStartup.
+	File string `json:"file,omitempty"`
+	// Command is the line or the command.
+	Command string `json:"command"`
+	// URL is the script of an ActivationScript.
+	URL string `json:"url,omitempty"`
 }
 
 // InstalledSdk is an installed plugin and the versions that it manages.
@@ -75,6 +173,21 @@ type InstalledSdk struct {
 	Versions   []string `json:"Versions"`
 	Current    string   `json:"Current"`
 	HasCurrent bool     `json:"HasCurrent"`
+	// Marks is what vfox says of the versions besides their names, by name; a
+	// version that vfox downloaded and that has no alias has none, and so has every
+	// version of a computer with an older vfox+.
+	Marks map[string]VersionMarks `json:"Marks,omitempty"`
+}
+
+// VersionMarks is what `vfox list` says about an installed version besides its
+// name.
+type VersionMarks struct {
+	// LinkedTo is the directory that a linked version points to (`vfox link`).
+	LinkedTo string `json:"LinkedTo,omitempty"`
+	// CopyOf is the version that a copy made under another name holds.
+	CopyOf string `json:"CopyOf,omitempty"`
+	// Aliases are the aliases that stand for the version (`vfox alias`).
+	Aliases []string `json:"Aliases,omitempty"`
 }
 
 // AvailablePlugin is a plugin of the registry.
@@ -89,6 +202,9 @@ type AvailablePlugin struct {
 type ConfigEntry struct {
 	Key   string `json:"Key"`
 	Value string `json:"Value"`
+	// List reports a list or a table, which vfox cannot set: only reset it. A
+	// computer with an older vfox+ says none.
+	List bool `json:"List,omitempty"`
 }
 
 // PluginInfo is the metadata of an installed plugin.
@@ -136,19 +252,11 @@ type Choice struct {
 	Everything bool     `json:"everything,omitempty"`
 }
 
-// Naming values of Profile.Naming.
-const (
-	NamingPlain   = "plain"
-	NamingJava    = "java"
-	NamingFlutter = "flutter"
-)
-
-// Profile describes a plugin: what its versions are called, the choices that
-// change what it lists, the variables it reads and the facets of its versions.
-// GET /api/sdks/<name>/profile answers it, or 404 when the plugin has none.
+// Profile describes a plugin: the choices that change what it lists, the
+// variables it reads and the facets of its versions. GET
+// /api/sdks/<name>/profile answers it, or 404 when the plugin has none.
 type Profile struct {
 	Plugin         string                  `json:"plugin"`
-	Naming         string                  `json:"naming"`
 	Search         *ProfileSearch          `json:"search,omitempty"`
 	Shorthands     []Shorthand             `json:"shorthands"`
 	Variables      []Variable              `json:"variables"`
@@ -159,6 +267,20 @@ type Profile struct {
 	Tips           []Text                  `json:"tips"`
 	Docs           []Link                  `json:"docs"`
 	Installed      map[string]VersionParts `json:"installed,omitempty"`
+	// Capabilities is what the plugin can do; a desktop that does not say is
+	// older (see CanDetect).
+	Capabilities *Capabilities `json:"capabilities,omitempty"`
+}
+
+// Capabilities is what a plugin can do, as its files tell.
+type Capabilities struct {
+	Detect bool `json:"detect"`
+}
+
+// CanDetect reports whether the plugin may find installs that are on the
+// machine already, which are offered to be linked.
+func (p *Profile) CanDetect() bool {
+	return p == nil || p.Capabilities == nil || p.Capabilities.Detect
 }
 
 // ProfileSearch is the choice of what the plugin lists. Current is the value
@@ -180,19 +302,35 @@ type Shorthand struct {
 const (
 	VariableURL    = "url"
 	VariableChoice = "choice"
+	VariableToggle = "toggle"
+	VariableText   = "text"
 )
 
 // Variable is an environment variable of a plugin. Value is what vfox runs with
-// now, empty when the variable is not set.
+// now, empty when the variable is not set. On and Off are the values of a
+// toggle, of which an empty Off takes the variable away. Unvetted are the values
+// of the profile that the application did not ship: they are shown, and asked
+// about, before they are set.
 type Variable struct {
 	Key      string   `json:"key"`
 	Label    Text     `json:"label"`
 	Help     Text     `json:"help"`
 	Kind     string   `json:"kind"`
 	Presets  []Preset `json:"presets"`
+	On       string   `json:"on,omitempty"`
+	Off      string   `json:"off,omitempty"`
 	Example  string   `json:"example,omitempty"`
 	Advanced bool     `json:"advanced,omitempty"`
+	Unvetted []string `json:"unvetted,omitempty"`
 	Value    string   `json:"value"`
+}
+
+// NeedsConfirmation reports whether the value comes from a profile that the
+// application did not ship, so that it is shown, and asked about, before it is
+// set. An empty value takes the variable away, which asks nothing.
+func (v Variable) NeedsConfirmation(value string) bool {
+	value = strings.TrimSpace(value)
+	return value != "" && slices.Contains(v.Unvetted, value)
 }
 
 // Preset is a value that a variable offers.
@@ -228,29 +366,106 @@ type DoctorReport struct {
 	Findings []DoctorFinding `json:"findings"`
 }
 
+// Attention returns the findings that ask for attention, as
+// vfox.DoctorReport.Attention does: those that are not ignored, the worst first.
+func (r DoctorReport) Attention() []DoctorFinding {
+	found := slices.DeleteFunc(slices.Clone(r.Findings), func(f DoctorFinding) bool { return f.Ignored })
+	slices.SortStableFunc(found, func(x, y DoctorFinding) int {
+		return cmp.Compare(vfox.SeverityRank(x.Severity), vfox.SeverityRank(y.Severity))
+	})
+	return found
+}
+
 // DoctorFinding is one problem, warning or notice of a DoctorReport.
 type DoctorFinding struct {
-	ID       string   `json:"id"`
-	Severity string   `json:"severity"`
-	Sdk      string   `json:"sdk"`
-	Version  string   `json:"version"`
-	Message  string   `json:"message"`
-	Hints    []string `json:"hints"`
-	Fix      []string `json:"fix"`
-	Ignored  bool     `json:"ignored"`
+	ID       string `json:"id"`
+	Severity string `json:"severity"`
+	Sdk      string `json:"sdk"`
+	Version  string `json:"version"`
+	Message  string `json:"message"`
+	// Detail are facts that the check found: for sdk.drift each fact that changed,
+	// as `<was> -> <now>`.
+	Detail  map[string]string `json:"detail,omitempty"`
+	Hints   []string          `json:"hints"`
+	Fix     []string          `json:"fix"`
+	Ignored bool              `json:"ignored"`
+	// Action is what the application can do about the finding, one of the Action
+	// constants; a computer with an older vfox+ says none (see WithAction).
+	Action string `json:"action,omitempty"`
+	// Alias is the alias that ActionUnsetAlias removes.
+	Alias string `json:"alias,omitempty"`
+}
+
+// Actions of DoctorFinding.Action.
+const (
+	ActionNone = "none"
+	// ActionReinstall installs the version again, after vfox has removed the old
+	// copy: a download that fails leaves no version, which is said first.
+	ActionReinstall = "reinstall"
+	// ActionAdopt records the version as it is now.
+	ActionAdopt = "adopt"
+	// ActionUnlink removes a version that links to a folder that is gone.
+	ActionUnlink = "unlink"
+	// ActionInstall installs a version whose installation did not finish.
+	ActionInstall = "install"
+	// ActionAddPlugin adds the plugin that installed versions miss.
+	ActionAddPlugin = "addPlugin"
+	// ActionUnsetAlias removes the alias Alias.
+	ActionUnsetAlias = "unsetAlias"
+)
+
+// WithAction is the finding with Action and Alias, which a computer with an older
+// vfox+ leaves out: they are then worked out from what vfox says, as the desktop
+// works them out (vfox.DoctorFinding.Action).
+func (f DoctorFinding) WithAction() DoctorFinding {
+	if f.Action != "" {
+		return f
+	}
+	found := vfox.DoctorFinding{ID: f.ID, Sdk: f.Sdk, Version: f.Version, Fix: f.Fix}
+	f.Action, f.Alias = string(found.Action()), found.AliasName()
+	return f
+}
+
+// Request is the task that does the action of the finding, and false for one that
+// has nothing to run (see WithAction).
+func (f DoctorFinding) Request() (TaskRequest, bool) {
+	switch f.Action {
+	case ActionReinstall:
+		return TaskRequest{Operation: RequestInstall, Sdk: f.Sdk, Version: f.Version, Reinstall: true}, true
+	case ActionAdopt:
+		return TaskRequest{Operation: RequestDoctorAdopt, Sdk: f.Sdk, Version: f.Version}, true
+	case ActionUnlink:
+		return TaskRequest{Operation: RequestUninstall, Sdk: f.Sdk, Version: f.Version}, true
+	case ActionInstall:
+		return TaskRequest{Operation: RequestInstall, Sdk: f.Sdk, Version: f.Version}, true
+	case ActionAddPlugin:
+		return TaskRequest{Operation: RequestAdd, Source: f.Sdk}, true
+	case ActionUnsetAlias:
+		return TaskRequest{Operation: RequestAliasUnset, Sdk: f.Sdk, Alias: f.Alias}, true
+	}
+	return TaskRequest{}, false
 }
 
 // Task is a vfox operation that runs in the queue of the desktop. Log holds the
 // newest lines (the last 50 in a list, 500 for one task); HasFullLog reports
 // whether TaskLog can answer the complete output of a failed task.
 type Task struct {
-	ID           int      `json:"id"`
-	Operation    string   `json:"operation"`
-	Sdk          string   `json:"sdk,omitempty"`
-	Version      string   `json:"version,omitempty"`
-	Alias        string   `json:"alias,omitempty"`
-	CommandLine  string   `json:"commandLine"`
-	Status       string   `json:"status"`
+	// Environment is the ID of the environment of the task; a computer with an
+	// older vfox+ says none.
+	Environment string `json:"environment,omitempty"`
+	ID          int    `json:"id"`
+	Operation   string `json:"operation"`
+	Sdk         string `json:"sdk,omitempty"`
+	Version     string `json:"version,omitempty"`
+	Alias       string `json:"alias,omitempty"`
+	// Path is the folder of the project that the task works in, empty for the
+	// others; a computer with an older vfox+ says none.
+	Path        string `json:"path,omitempty"`
+	CommandLine string `json:"commandLine"`
+	Status      string `json:"status"`
+	// Stage is the stage that vfox said an installation reached: resolve,
+	// download, verify, unpack or done; empty for other tasks and before any.
+	Stage        string   `json:"stage,omitempty"`
 	Progress     *float64 `json:"progress,omitempty"`
 	CreatedAt    string   `json:"createdAt"`
 	StartedAt    string   `json:"startedAt,omitempty"`
@@ -307,6 +522,13 @@ const (
 	OperationAliasSet         = "aliasSet"
 	OperationAliasUnset       = "aliasUnset"
 	OperationDoctorAdopt      = "doctorAdopt"
+)
+
+// Scopes of a use, in TaskRequest.Scope. A use in the project scope names the
+// folder of a listed project in TaskRequest.Path.
+const (
+	ScopeGlobal  = "global"
+	ScopeProject = "project"
 )
 
 // TaskRequest starts a task. Only the fields that the operation uses are sent.
@@ -398,6 +620,10 @@ type configRequest struct {
 
 type hostRequest struct {
 	Host string `json:"host"`
+}
+
+type projectRequest struct {
+	Path string `json:"path"`
 }
 
 type pluginRequest struct {

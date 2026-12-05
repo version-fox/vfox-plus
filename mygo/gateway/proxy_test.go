@@ -17,8 +17,10 @@ package gateway
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,6 +56,11 @@ func TestTheInterfaceIsServedByTheGatewayAndWhatItReadsIsTheInstances(t *testing
 	if status, body := b.get("/api/sdks/nodejs/info"); status != http.StatusOK || !strings.Contains(body, "nodejs") {
 		t.Errorf("/api/sdks/nodejs/info = %d %.200s", status, body)
 	}
+	// So are the colours of the page, those of the seed that the instance has.
+	status, theme := b.get("/api/theme")
+	if _, wantTheme := direct.get("/api/theme"); status != http.StatusOK || theme != wantTheme || !strings.Contains(theme, `"seed":"#f28c1b"`) {
+		t.Errorf("/api/theme through the gateway: %d %.200s, the instance says %.200s", status, theme, wantTheme)
+	}
 	if status, _ := b.get("/api/nothing"); status != http.StatusNotFound {
 		t.Errorf("a route that the instance has not answers %d, want its 404", status)
 	}
@@ -76,10 +83,15 @@ func TestTheInterfaceNeedsAPairedBrowserAndAPairedGateway(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("the interface answers %d", status)
 	}
-	for _, want := range []string{"vfox-plus", "/api/events", "taskCount", "sdkList"} {
+	for _, want := range []string{"vfox-plus", "/api/events", "/api/projects", "/api/vfox/installer", "dockContent", "sdkList"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page must contain %q", want)
 		}
+	}
+	// The page asks whether the instance installs vfox with HEAD, which starts nothing: an instance that does answers it
+	// 405, and one with an older vfox+ 404, as for any route that it has not.
+	if response := b.send(http.MethodHead, "/api/vfox/installer", nil, nil); response.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("HEAD of the installer through the gateway answers %d, want the 405 of the instance", response.StatusCode)
 	}
 }
 
@@ -242,6 +254,49 @@ func TestAnUploadIsForwardedWhole(t *testing.T) {
 	var answer struct{ Body string }
 	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil || answer.Body != payload {
 		t.Errorf("the upload arrived as %d bytes (%v), want %d", len(answer.Body), err, len(payload))
+	}
+}
+
+// lateEnd is a body whose end is read late: once it has said that it ended, the next read waits. The
+// transport of the proxy reads a body once more after it has sent it, to see that it has ended, and on a
+// busy computer that read comes after the answer of the instance has begun.
+type lateEnd struct {
+	io.ReadCloser
+	ended bool
+}
+
+func (b *lateEnd) Read(p []byte) (int, error) {
+	if b.ended {
+		time.Sleep(200 * time.Millisecond)
+	}
+	n, err := b.ReadCloser.Read(p)
+	b.ended = b.ended || errors.Is(err, io.EOF)
+	return n, err
+}
+
+// Go's server of HTTP/1 closes the body of a request as it begins to write the answer, unless the handler
+// asks it not to. A read of the proxy that came after that failed, and the proxy broke off the connection to
+// the instance: the browser got the answer cut short, as it once did of an application that was quitting.
+func TestAnAnswerComesWholeHoweverLateTheProxySeesTheEndOfTheRequest(t *testing.T) {
+	instance := startFakeInstance(t)
+	g, err := New(Options{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if strings.HasPrefix(request.URL.Path, "/api/") {
+			request.Body = &lateEnd{ReadCloser: request.Body}
+		}
+		g.Handler().ServeHTTP(writer, request)
+	}))
+	t.Cleanup(server.Close)
+	b := pairedBrowser(t, g, server)
+	pairGateway(t, b, instance.link())
+
+	response := b.send(http.MethodPost, "/api/slow-end", strings.NewReader(`{}`), map[string]string{"Origin": b.base})
+	body, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusAccepted || string(body) != `{"quitting":true}` {
+		t.Errorf("the answer: %d %q (%v)", response.StatusCode, body, err)
 	}
 }
 

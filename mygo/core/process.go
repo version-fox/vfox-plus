@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -41,6 +42,23 @@ type ProcessOptions struct {
 	// application is not inherited implicitly, so that callers can remove
 	// variables as well as add them.
 	Environment map[string]string
+	// Input is written to the standard input of the child, which is closed
+	// after it; nil closes it at once.
+	Input []byte
+	// Stdin, when set, is the standard input of a started child instead of
+	// Input: the read end of a pipe whose write end the caller holds, and closes
+	// to end the input. The caller closes Stdin itself once Start returned.
+	Stdin *os.File
+	// Tree, on Windows, has the Kill of a started child end every process that it
+	// started too, such as the ssh of a jump host that ssh starts, which Windows
+	// would else leave running. Elsewhere, and for Run, it changes nothing.
+	Tree bool
+	// NewSession, elsewhere than Windows, starts a started child in a session of
+	// its own, which has no terminal: a child that would ask in the terminal of
+	// the application, as an ssh older than 8.4 does, asks where its environment
+	// says instead. The signals of that terminal reach it no more. On Windows,
+	// and for Run, it changes nothing.
+	NewSession bool
 }
 
 // ProcessListener receives the output of a started process while it runs.
@@ -63,10 +81,11 @@ type RunningProcess interface {
 // ProcessRunner spawns child processes.
 //
 // The application never spawns processes directly, which keeps the vfox
-// client testable with a fake runner and leaves room for a remote
-// implementation (see `docs/en/dev/architecture.md`). Standard input is closed
-// immediately: nothing is ever written to the child, and an open stdin would
-// make an unexpected interactive prompt wait forever.
+// client testable with a fake runner and lets the commands run elsewhere (see
+// package env). Standard input is closed after the Input of the options, at
+// once without any: nothing else is ever written to the child, and an open
+// stdin would make an unexpected interactive prompt wait forever. Only a
+// caller that gives a Stdin of its own holds it open.
 type ProcessRunner interface {
 	// Run executes `executable` to completion and collects its output.
 	//
@@ -101,8 +120,14 @@ func command(executable string, args []string, options ProcessOptions) *exec.Cmd
 	for key, value := range options.Environment {
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
-	// Nothing is ever written to the child; see ProcessRunner.
-	cmd.Stdin = nil
+	// Only the Input is ever written to the child; see ProcessRunner.
+	switch {
+	case options.Stdin != nil:
+		cmd.Stdin = options.Stdin
+	case options.Input != nil:
+		cmd.Stdin = bytes.NewReader(options.Input)
+	}
+	HideConsole(cmd)
 	return cmd
 }
 
@@ -127,6 +152,9 @@ func (OsProcessRunner) Run(executable string, args []string, options ProcessOpti
 // Start implements ProcessRunner.
 func (OsProcessRunner) Start(executable string, args []string, options ProcessOptions, listener ProcessListener) (RunningProcess, error) {
 	cmd := command(executable, args, options)
+	if options.NewSession {
+		newSession(cmd)
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, &ProcessStartError{Executable: executable, Err: err}
@@ -135,16 +163,19 @@ func (OsProcessRunner) Start(executable string, args []string, options ProcessOp
 	if err != nil {
 		return nil, &ProcessStartError{Executable: executable, Err: err}
 	}
-	if err := cmd.Start(); err != nil {
+	tree, err := startProcess(cmd, options.Tree)
+	if err != nil {
 		return nil, &ProcessStartError{Executable: executable, Err: err}
 	}
-	process := &osRunningProcess{cmd: cmd, done: make(chan int, 1)}
+	process := &osRunningProcess{cmd: cmd, tree: tree, done: make(chan int, 1)}
 	go process.pump(stdout, stderr, listener.Stdout, listener.Stderr)
 	return process, nil
 }
 
 type osRunningProcess struct {
-	cmd      *exec.Cmd
+	cmd *exec.Cmd
+	// tree, when set, holds the processes that the child started too.
+	tree     *processTree
 	killOnce sync.Once
 	waitOnce sync.Once
 	code     int
@@ -164,6 +195,7 @@ func (p *osRunningProcess) pump(stdout, stderr io.Reader, deliverStdout, deliver
 	}()
 	wg.Wait()
 	err := p.cmd.Wait()
+	p.tree.close()
 	p.done <- exitCode(err)
 }
 
@@ -192,10 +224,13 @@ func (p *osRunningProcess) Wait() int {
 //
 // On Unix the process is asked to terminate with SIGTERM, so that vfox can
 // clean up; on Windows it is killed, which vfox treats like an interrupted
-// install (see docs/en/dev/vfox-cli-contract.md#cancelling).
+// install (see docs/en/dev/vfox-cli-contract.md#cancelling), with every process
+// that it started where the options count them (see ProcessOptions.Tree).
 func (p *osRunningProcess) Kill() {
 	p.killOnce.Do(func() {
-		killProcess(p.cmd)
+		if !p.tree.kill() {
+			killProcess(p.cmd)
+		}
 	})
 }
 

@@ -81,15 +81,20 @@ Linux without an emulator, `go run ./phone` from `mygo/` opens the app in a wind
 size. To pair it with the desktop application on an emulator, see
 [Run the app](environment.md#run-the-app).
 
+Neither is needed to check a change: [`phone.yml`](../../../.github/workflows/phone.yml) builds the
+app for every change of `mygo/` and `shared/`, drives it on an emulator against the fake vfox and keeps
+the APK, the pictures, the logs and the memory as artifacts of the run, so the Android build and
+emulator, which take a lot of a computer, can stay in CI.
+
 ## Continuous integration
 
 | Workflow | Runs on | Checks |
 | --- | --- | --- |
-| [`repository.yml`](../../../.github/workflows/repository.yml) | every change | License headers (SkyWalking Eyes), workflows (actionlint), vfxtool (`gofmt`, `go vet`, `go test`), documentation languages and links (`vfxtool docs-check`), Markdown (markdownlint), shared JSON, no committed binary files |
+| [`repository.yml`](../../../.github/workflows/repository.yml) | every change | License headers (SkyWalking Eyes), workflows (actionlint), vfxtool (`gofmt`, `go vet`, `go test`), documentation languages and links (`vfxtool docs-check`), Markdown (markdownlint), shared JSON, no committed binary files, and the [workflow that plugin repositories call](profiles.md) on a plugin of the repository |
 | [`memory.yml`](../../../.github/workflows/memory.yml) | the end of the `mygo` or `phone` workflow, on pull requests | One comment on the pull request with the memory of the application, and the difference from `main` (see [Memory in pull requests](memory.md#memory-in-pull-requests)) |
-| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`, `shared/` | Formatting and lint (golangci-lint, with and without the end-to-end build tag), unit tests with the race detector and the coverage gates, the licenses of the Go modules, end-to-end scenarios that drive the built application against captured output and against the real vfox, the Docker image of the gateway built and run against the application, the memory measurement, the census of the screens of the desktop on Linux, on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel), release build with a smoke test, `.deb` and `.tar.gz` for amd64 validated with lintian and installed into a clean Ubuntu container, the classic snap packed from that `.deb` on core26 and started, and the arm64 `.deb` and `.tar.gz` validated with lintian and by the machine type of their program, as no arm64 machine installs them, unsigned `.msix` and `.msixbundle` for Windows 11 (x64 and arm64) validated with `vfxtool validate-msix` on Linux, and validated plus installed/uninstalled on Windows Server 2025 (x64) and Windows 11 on ARM (arm64) |
+| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`, `shared/` | Formatting and lint (golangci-lint, with and without the end-to-end build tag), unit tests with the race detector and the coverage gates, the licenses of the Go modules, end-to-end scenarios that drive the built application against captured output and against the real vfox, the real vfox in [development containers, in a distribution of WSL and on hosts over SSH](environments.md#tests), the [activation of each shell](vfox-cli-contract.md#activating-a-shell) and the [health check](vfox-cli-contract.md#health-aliases-and-linked-versions) with the real vfox on Linux, macOS and Windows, the Docker image of the gateway built and run against the application, the memory measurement, the census of the screens of the desktop on Linux, on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel), release build with a smoke test, `.deb` and `.tar.gz` for amd64 validated with lintian and installed into a clean Ubuntu container, the classic snap packed from that `.deb` on core26 and started, and the arm64 `.deb` and `.tar.gz` validated with lintian and by the machine type of their program, as no arm64 machine installs them, unsigned `.msix` and `.msixbundle` for Windows 11 (x64 and arm64) validated with `vfxtool validate-msix` on Linux, and validated plus installed/uninstalled on Windows Server 2025 (x64) and Windows 11 on ARM (arm64) |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`, `mygo/versions.env`, `shared/sandbox/`, `shared/tooling/` | Builds the Docker sandbox and runs its parts in it (`vfxtool sandbox check`, `e2e` and `package`, and the four groups of the census), each in a job of its own |
-| [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/phone/`, `mygo/pair/`, `mygo/ui/kit/`, `mygo/VERSION`, `mygo/go.mod`, `mygo/go.sum`, `mygo/versions.env`, `shared/tooling/`, `shared/icons.json`, `shared/scripts/sign-apk.ps1` | Builds the APK and the AAB of the [phone app](#the-phone-app) for the x86_64 emulator, signed with the debug key, and drives it on an emulator against the fake vfox: it pairs the app with the desktop application through the deep link, visits its five tabs, measures it cold (the median of five starts) and paired (see [The phone app](memory.md#the-phone-app)) and takes the pictures of its guide ([Screenshots](#screenshots)). A job on a Windows runner rehearses the signing of the APK of the release ([Signing status](packaging-android.md#signing-status)) |
+| [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`, `shared/` | Builds the APK and the AAB of the [phone app](#the-phone-app) for the x86_64 emulator, signed with the debug key, and drives it on an emulator against the fake vfox: it pairs the app with the desktop application through the deep link, visits its four tabs, checks that a restored backup of it asks to pair again, and measures it cold (the median of five starts) and paired (see [The phone app](memory.md#the-phone-app)), then takes pictures of it in a run of their own, and in a run started by hand those of its guide, against a machine with every official plugin ([Screenshots](#screenshots)). A job on a Windows runner rehearses the signing of the APK of the release ([Signing status](packaging-android.md#signing-status)) |
 | [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`, `mygo/versions.env`, `mygo/phone/versions.env` | Builds the [dev container](environment.md#the-dev-container), starts it the way an editor does and uses it: the tools against the pinned versions, lint, the end-to-end scenarios in the virtual display, the build of the phone app, and the checks that use Docker |
 | [`release.yml`](../../../.github/workflows/release.yml) | by hand, from `main`, or a `v*` tag | Sets the version and commits it to `main`, tags `v<version>`, packages and publishes the GitHub release that the self-update check reads, with the phone app's APK and the Linux arm64 packages |
 
@@ -299,54 +304,95 @@ account, and linked.
 into `dist/sandbox/mygo/screenshots/`, reproducibly: with the title bar of an
 Ubuntu 26.04 GNOME session on X11, drawn by Metacity with the Yaru theme, over the default wallpaper of
 Ubuntu instead of the black of a bare X server. It starts the end-to-end build
-eight times against the fake vfox, drives it to every page through the automation plugin
-of mygo, and captures the screen with ImageMagick when the page has settled:
+thirteen times against the fake vfox, drives it to every page through the automation plugin
+of mygo, and captures the screen with ImageMagick when the page has settled.
+
+The pictures show a machine that has every official plugin of vfox, with several versions of
+each (`VFOX_PLUS_FAKE_INVENTORY=official`, see [the fake vfox](fixtures.md#the-fake-vfox)), and
+five projects: `polyglot-monorepo`, whose `.vfox.toml` asks for all twenty plugins and misses four
+versions, and `payments-api`, `mobile-app`, `ml-research` and `legacy-services`, which use a few
+that are installed. Its lists are long, so the window of these pictures is 1280 by 1120 dp, taller
+than the 1280 by 820 dp that the application opens in, on a screen of 1280 by 1160, except in the
+run of the registry and the settings and in the compact ones. A picture is as wide as the screen,
+and as high as its window with 20 px above and below it. The machine has the SDKs that other
+tools installed too (`VFOX_PLUS_E2E_MACHINE=1`), which the application lists by SDK.
 
 | Run | What it shows |
 | --- | --- |
-| plain | every page, in both themes and languages: `home`, `sdks`, `available`, `tasks`, `plugins`, `dialog`, `settings`, `dark-expanded`, `dark-sdks`, `dark-available`, `zh-home`, `zh-settings` |
-| `VFOX_PLUS_FAKE_DELAY=4` | an installation in progress: `installing` |
-| `VFOX_PLUS_FAKE_INVENTORY=profiles` | a machine that has Java and Flutter installed next to Node.js, and what vfox-plus offers for these plugins: `java-installed`, `java-available`, `java-choose`, `java-temurin`, `java-install-name`, `java-all`, `flutter-available`, `options`, `options-mirror`, `options-aliases`, `alias-set`, `link-manual`, `zh-options`, `zh-java-available` |
-| `VFOX_PLUS_FAKE_INVENTORY=python` | a machine that has Python installed next to the others, and the options of Python with the filter of the GraalPy builds: `python-options`, `python-install-method` and `python-graalpy-community`, and in the dark theme `dark-python-options` |
-| `VFOX_PLUS_E2E_WINDOW=412x800` | the compact layout, where the window is narrower than 600 dp: `compact-home`, `compact-detail` |
-| both of the above | the distributions of Java in the compact layout: `compact-java` |
-| `VFOX_PLUS_E2E_ADDRESSES=192.168.1.20` | the settings of other devices, as a person goes through them: the section while other devices are not allowed, the question that asks before they may connect, the settings that come with them, and the code that pairs a phone: `web-interface`, `web-allow`, `web-remote`, `web-pair` |
+| the toolchain | the toolchain and the versions of Node.js that can be downloaded, the overview with the labels of the navigation, and the versions of Java and of Node.js in the dark theme: `toolchain`, `download`, `dark-expanded`, `dark-toolchain`, `dark-download` |
+| the registry and the settings, in the window that the application opens in | `plugins`, `dialog`, `settings`, and the settings in Simplified Chinese, `zh-settings` |
+| `VFOX_PLUS_FAKE_DELAY=20` | an installation in progress, `installing`, the conveyor of the overview with others waiting behind it, `conveyor`, and the list of the tasks, `tasks` |
+| the projects | the projects, and the overview scrolled to the map of what is in use, in both themes and languages: `projects`, `overview`, `dark-overview`, `zh-overview`, `zh-projects` |
+| `VFOX_PLUS_E2E_SHELLS=windows` | the overview with all the findings of the doctor, `system-overview`; what a version that changed says, `finding-drift`; the SDKs of the computer that vfox does not manage, `system`; the shells of Windows, Windows PowerShell opened, `terminals`; and those that the computer lacks, opened, `terminals-more` |
+| `VFOX_PLUS_E2E_ENVIRONMENTS` | two distributions of WSL and a development container beside the computer, and an SSH host of the settings: the overview of one distribution, `environment`, and the list of them all, `environments` |
+| a computer without vfox, whose releases the pictures serve | the page that says so and offers to install it, `vfox-missing`, and what installing it would do, in English and in Simplified Chinese: `install-vfox`, `zh-install-vfox` |
+| the profiles | what vfox-plus offers for the plugins that it knows, Java, Flutter and Node.js: `java-installed`, `java-available`, `java-choose`, `java-temurin`, `java-install-name`, `java-all`, `flutter-available`, `options`, `options-mirror`, `zh-options`, `zh-java-available`, `options-aliases`, `alias-set`, `link-manual` |
+| Python | the options of Python and the filter of the GraalPy builds: `python-options`, `python-install-method` and `python-graalpy-community`, and in the dark theme `dark-python-options` |
+| `VFOX_PLUS_E2E_WINDOW=480x960` | the compact layout, where the window is narrower than 600 dp: the overview scrolled to what is in use and the page of a plugin, `compact-overview`, `compact-detail` |
+| the same, with Java | the distributions of Java in the compact layout: `compact-java` |
+| `VFOX_PLUS_E2E_ADDRESSES=192.168.1.20`, on the default machine of the fake vfox | the settings of other devices, as a person goes through them: the section while other devices are not allowed, the question that asks before they may connect, the settings that come with them, and the code that pairs a phone: `web-interface`, `web-allow`, `web-remote`, `web-pair` |
 | the same, with the language chosen first | the same four in Simplified Chinese: `zh-web-interface`, `zh-web-allow`, `zh-web-remote`, `zh-web-pair` |
 
 The end-to-end build can be told the addresses of the computer with `VFOX_PLUS_E2E_ADDRESSES`, a list
 separated by commas, instead of reading them from the network interfaces. The pictures show `192.168.1.20`,
 an address of the kind that a home network has, the same at every run and the address of no machine, and
-a sandbox that has no network, and so no address of its own, still has one to pair a phone with.
+a sandbox that has no network, and so no address of its own, still has one to pair a phone with. It can be
+told environments that are not there, too: `VFOX_PLUS_E2E_ENVIRONMENTS`, a JSON array (see
+[`mygo/environments_e2e.go`](../../../mygo/environments_e2e.go)), makes each of them run the fake vfox on
+this computer, as it does the SSH hosts of its settings; one of the kind `ssh` can say why it cannot be
+connected to (`Failure`). So that no picture depends on the programs of the machine, it finds no command on the PATH
+for the plugins that could be added or the package managers that installing vfox names, but those that
+`VFOX_PLUS_E2E_COMMANDS` lists, such as `python3=/usr/bin/python3,go=/usr/local/go/bin/go`
+([`mygo/commands_e2e.go`](../../../mygo/commands_e2e.go)); and it plays the shells of the system that
+`VFOX_PLUS_E2E_SHELLS` names (`linux`, `windows` or `darwin`; that of the machine without it) rather than those that
+the machine has ([`mygo/commands_shells_e2e.go`](../../../mygo/commands_shells_e2e.go)); it looks for no SDKs
+of other tools, but for those of the fake machine of its operating system
+([`mygo/internal/fakemachine`](../../../mygo/internal/fakemachine/fakemachine.go)) where `VFOX_PLUS_E2E_MACHINE` is
+set ([`mygo/installs_e2e.go`](../../../mygo/installs_e2e.go)); and installing vfox reads releases from the address of
+`VFOX_PLUS_E2E_VFOX_RELEASES`, and from nowhere without it
+([`mygo/releases_e2e.go`](../../../mygo/releases_e2e.go)). The machine of every official plugin has SDKs of its
+own, which the plugins find, and `vfox doctor` has findings about it. The fake vfox and the folders of the projects
+of the pictures are in `vfox-plus-demo` in the temporary directory, so that the pictures show the same paths at
+every run; the command refuses to start while that folder is there already.
 
 To take another picture, add a `c.shot(s, "name")` to the function of the run in
-`shared/tooling/internal/screenshots/screenshots.go` (`pages`, `installing`, `profiles`,
-`pythonPages`, `compactPages`, `compactProfiles` or `webInterface`). The steps before it click and wait the way a
+`shared/tooling/internal/screenshots/screenshots.go` (`toolchainPages`, `settingsPages`, `installing`,
+`projects`, `findings`, `installingVfox`, `environments`, `profiles`, `pythonPages`, `compactPages`, `compactProfiles` or
+`webInterface`). The steps before it click and wait the way a
 person with a screen reader does, through the names that the user sees (the label
 of a button, the key that a component gave it), so a renamed button fails the
-scenario instead of taking a wrong picture.
+scenario instead of taking a wrong picture. A list that builds only the rows near what it shows, as the list of
+the plugins does, is turned with the wheel until the row shows (`choose`).
 
-The README and the [user guide](../user/index.md) link `home`, `sdks`,
-`dark-available`, `installing`, `tasks`, `plugins`, `settings` (`zh-settings` in Simplified Chinese),
-`compact-home`, `compact-detail`, `java-choose`, `java-temurin`, `flutter-available` and `options`, and
-the web interface on a phone, `webapp-en` and `web-phone-java-temurin` (`webapp-zh` and
-`web-phone-zh-java-temurin` in Simplified Chinese; see below). The
-[usage guide](../user/using.md) links `java-install-name` and `options-mirror`,
-and `zh-java-available` and `zh-options` in Simplified Chinese. The
-[guide to other devices](../user/remote.md) links `web-allow`, `web-remote` and `web-pair`
-(with the prefix `zh-` in Simplified Chinese), and the web interface on a phone:
-`web-connections-pair` and `web-connections` (`web-zh-connections-pair` and `web-zh-connections`
-in Simplified Chinese). The [guide to the Android app](../user/android.md) links the pictures of the app, and the
-[guide to the gateway](../user/gateway.md) the pictures of the gateway (see below). The other
-pictures are there to look at when the interface changes; nothing links them.
+The README and the [user guide](../user/index.md) link `overview` (`zh-overview` in Simplified
+Chinese), `projects` (`zh-projects`), `dark-overview`, `environments`, `conveyor`, `toolchain`,
+`dark-download`, `installing`, `tasks`, `plugins`, `settings` (`zh-settings`), `compact-overview`,
+`compact-detail`, `java-choose`, `java-temurin`, `flutter-available` and `options`; the web interface in a
+browser, `web-wide-overview`, and on a phone, `webapp-en`, `web-phone-project` and
+`web-phone-java-temurin` (`webapp-zh`, `web-phone-zh-project` and `web-phone-zh-java-temurin` in
+Simplified Chinese; see below); and the Android app, `android-overview`, `android-projects` and
+`android-sdk`. The [usage guide](../user/using.md) links `environments`, `projects` (`zh-projects`),
+`system`, `java-install-name`, `options-mirror` and `install-vfox`, and `zh-java-available`, `zh-options` and
+`zh-install-vfox` in Simplified Chinese.
+The [guide to other devices](../user/remote.md) links `web-allow`, `web-remote` and `web-pair` (with the
+prefix `zh-` in Simplified Chinese), and the web interface on a phone: `web-connections-pair` and
+`web-connections` (`web-zh-connections-pair` and `web-zh-connections` in Simplified Chinese). The
+[guide to the Android app](../user/android.md) links the eleven pictures of the app, and the
+[guide to the gateway](../user/gateway.md) the pictures of the gateway (see below). The other pictures are
+there to look at when the interface changes; nothing links them.
 
 **The web interface.** Render it with the end-to-end build of the application, in a virtual
 display, and headless Chrome, in a language pinned for the picture. `vfxtool webheap` takes the screenshot of the page
-that `--tab` opens (`home`, `sdks`, `plugins`, `tasks`, `settings`) or of a scene
-that `--scene` plays: `home`, `connections`, `connections-pair`, `flutter-chips`, `java-available`,
+that `--tab` opens (`overview`, `projects`, `toolchain`, `registry`, `tasks`, `settings`) or of a scene
+that `--scene` plays: `home`, `map` (the overview scrolled to what is in use, which a window as high as a phone's
+shows under what needs attention), `project`, `connections`, `connections-pair`, `flutter-chips`, `java-available`,
 `java-choose`, `java-temurin`, `java-install-name`, `options`, `options-mirror`, `options-aliases`,
-`options-legacy`, `settings-languages`, `alias-set`, `link-manual`, `python-options` and `python-available` (see
-`shared/tooling/internal/webheap/scenes.go`, whose test checks the elements that the
-scenes click against `mygo/gateway/webapp.html`). A scene ends by waiting for the page to fit its
+`options-legacy`, `settings-languages`, `alias-set`, `link-manual`, `python-options`, `python-available`, and,
+on a machine with SDKs of its own, such as that of every official plugin, `system` (the SDKs of the computer),
+`finding` (what a version that changed says), `terminals` (Windows PowerShell opened when the computer has it,
+and else its first shell) and `terminals-more` (the shells that the computer lacks, opened) (see
+`shared/tooling/internal/webheap/scenes.go`, whose test checks
+the elements that the scenes click against `mygo/gateway/webapp.html`). A scene ends by waiting for the page to fit its
 window, so a layout that overflows fails the shot instead of making a picture. Every picture gets
 an application and a home of its own, because choosing a distribution is kept in the settings of
 the application, and a scene that chooses one would change every picture after it. The application
@@ -355,29 +401,40 @@ allows other devices, which the connections and the code that pairs a phone need
 told the addresses of the documentation (see above); and the end-to-end build writes a pairing link
 to the file that `VFOX_PLUS_E2E_LINK` names, because it has no command line to print it on. The pictures are of the pages that the gateway serves,
 so `shoot` starts the gateway as well: it pairs with the application by that link, as a person does on the
-page of the gateway (`--application`). The
-scenes of Java need a machine that has Java and Flutter installed, the scenes of Python one that has
-Python, and the home page needs one that has not, which is why the inventory of the fake vfox is a
-variable of the call:
+page of the gateway (`--application`). The pictures are taken on the machine of every official plugin, with its
+five projects, which `vfxtool demo-projects` makes, which is why the inventory of the fake vfox is a variable
+of the call; the connections, which need no projects, are taken without them:
 
 ```sh
 go -C shared/tooling build -o /tmp/vfxtool ./cmd/vfxtool
 /tmp/vfxtool prepare --root mygo && /tmp/vfxtool build --e2e --root mygo /tmp/vfox-plus-e2e
 go -C mygo build -o /tmp/vfox-plus-gateway ./cmd/vfox-plus-gateway
 
+# The fake vfox, and the folders of the projects of the pictures, whose paths the pictures show, with the settings
+# that list them.
+demo=/tmp/vfox-plus-demo
+/tmp/vfxtool demo-projects $demo /tmp/demo-settings.json
+mkdir -p $demo/bin && cp /tmp/vfxtool $demo/bin/vfox
+
 # shoot NAME LANGUAGE WIDTH,HEIGHT [options of webheap]
-# INVENTORY=profiles shoot ... plays a machine that has Java and Flutter.
+# INVENTORY=official shoot ... plays the machine of every official plugin with the SDKs of other tools,
+# NOPROJECTS=1 one without projects, SHELLS=windows one with the shells of Windows.
 shoot() {
   name=$1 lang=$2 window=$3; shift 3
   home=/tmp/shot-home
-  rm -rf $home && mkdir -p $home/bin $home/run $home/.config/vfox-plus && chmod 700 $home/run
-  cp /tmp/vfxtool $home/bin/vfox
-  echo '{"webRemote":true}' > $home/.config/vfox-plus/settings.json
+  rm -rf $home && mkdir -p $home/run $home/.config/vfox-plus && chmod 700 $home/run
+  # The settings of demo-projects, {"projects":[...]}, after the others.
+  projects=$(cat /tmp/demo-settings.json)
+  projects=",${projects#\{}"
+  [ -n "${NOPROJECTS:-}" ] && projects='}'
+  echo '{"webRemote":true,"vfoxExecutable":"'$demo'/bin/vfox"'"$projects" > $home/.config/vfox-plus/settings.json
   (
-    export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_RUNTIME_DIR=$home/run PATH=$home/bin:$PATH NO_COLOR=1 \
+    export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_RUNTIME_DIR=$home/run PATH=$demo/bin:$PATH NO_COLOR=1 \
       VFOX_PLUS_FIXTURES=$PWD/shared/fixtures/vfox-1.1.0 VFOX_PLUS_E2E_LINK=$home/link.txt \
       VFOX_PLUS_E2E_ADDRESSES=192.168.1.20
     [ -n "${INVENTORY:-}" ] && export VFOX_PLUS_FAKE_INVENTORY=$INVENTORY
+    [ "${INVENTORY:-}" = official ] && export VFOX_PLUS_E2E_MACHINE=1
+    [ -n "${SHELLS:-}" ] && export VFOX_PLUS_E2E_SHELLS=$SHELLS
     exec setsid xvfb-run -a dbus-run-session -- /tmp/vfox-plus-e2e >$home/app.log 2>&1
   ) &
   app=$!
@@ -402,27 +459,36 @@ shoot() {
   kill $gateway; wait $gateway 2>/dev/null
   kill -- -$app
 }
-shoot webapp-en en 412,915
-shoot webapp-zh zh 412,915
-INVENTORY=profiles shoot web-phone-java-temurin en 412,915 --scene java-temurin
-INVENTORY=profiles shoot web-phone-zh-java-temurin zh 412,915 --scene java-temurin
-shoot web-connections en 412,915 --scene connections
-shoot web-connections-pair en 412,915 --scene connections-pair
-shoot web-zh-connections zh 412,915 --scene connections
-shoot web-zh-connections-pair zh 412,915 --scene connections-pair
-INVENTORY=python shoot web-python-options en 412,915 --scene python-options
-INVENTORY=python shoot web-python-available en 412,915 --scene python-available
-INVENTORY=python shoot web-zh-python-options zh 412,915 --scene python-options
-INVENTORY=python shoot web-zh-python-available zh 412,915 --scene python-available
+INVENTORY=official shoot webapp-en en 412,915 --scene map
+INVENTORY=official shoot webapp-zh zh 412,915 --scene map
+INVENTORY=official shoot web-phone-java-temurin en 412,915 --scene java-temurin
+INVENTORY=official shoot web-phone-zh-java-temurin zh 412,915 --scene java-temurin
+INVENTORY=official shoot web-phone-project en 412,915 --scene project
+INVENTORY=official shoot web-phone-zh-project zh 412,915 --scene project
+INVENTORY=official shoot web-wide-overview en 1280,1150 --scene home
+NOPROJECTS=1 shoot web-connections en 412,915 --scene connections
+NOPROJECTS=1 shoot web-connections-pair en 412,915 --scene connections-pair
+NOPROJECTS=1 shoot web-zh-connections zh 412,915 --scene connections
+NOPROJECTS=1 shoot web-zh-connections-pair zh 412,915 --scene connections-pair
+INVENTORY=official shoot web-python-options en 412,915 --scene python-options
+INVENTORY=official shoot web-python-available en 412,915 --scene python-available
+INVENTORY=official shoot web-zh-python-options zh 412,915 --scene python-options
+INVENTORY=official shoot web-zh-python-available zh 412,915 --scene python-available
+# Pictures to look at, which no guide links.
+INVENTORY=official shoot web-system en 1280,800 --scene system
+INVENTORY=official shoot web-finding en 1280,800 --scene finding
+INVENTORY=official SHELLS=windows shoot web-terminals en 1280,800 --scene terminals
+rm -rf $demo /tmp/shot-home /tmp/shot-gateway /tmp/shot.txt /tmp/demo-settings.json
 ```
 
-(`PATH` first carries a `vfox` executable — a copy of `vfxtool` acts as the
-fake vfox with the fixtures — so that the SDK list has content, and
-`INVENTORY=profiles` makes it a machine that has Java and Flutter;
+(The fake vfox, a copy of `vfxtool` that replays the fixtures, is first on the `PATH` and is the one that the
+settings name, so that the pages have content and show the same paths at every run, and
+`INVENTORY=official` makes it the machine of every official plugin, with the SDKs of other tools;
 `setsid` makes the application the leader of a group of processes of its own, which `kill -- -$app`
 ends together with the virtual display;
 `--lang` pins the interface language; `--window 412,915` shoots the phone portrait
-and defaults to the 1280 by 800 desktop window; `--idle 0` skips
+and defaults to the 1280 by 800 desktop window, which `web-wide-overview` makes higher, to show the map
+under what needs attention; `--idle 0` skips
 the twenty seconds on the open page that the local heap diagnosis waits (the
 heap numbers stay local, out of the CI report); `--dark`
 takes the picture in the dark theme; `--chrome` takes any Chrome that speaks CDP, and
@@ -432,6 +498,9 @@ Chrome keeps a window that small. Chrome for Testing 156 answered
 `--window 412,915` with a picture of 500 by 715, and `chrome-headless-shell` of
 the same version gives exactly 412 by 915, so pass that one with `--chrome` when
 the size is wrong.
+
+The scene `install-vfox` is of a computer without vfox, whose settings name a `vfoxExecutable` that is
+not there: it opens the dialog that installs vfox.
 
 **The gateway.** `vfxtool gateway-shots` takes the pictures of its pages: it does what
 `vfxtool gateway-check` does (see [the implementation guide](implementation-mygo.md)), with a headless
@@ -456,62 +525,127 @@ unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
 (The build of the application is the one above, run from the root of the repository, which the
 command needs for the fixtures of the fake vfox; `--chrome` names the Chrome as it does for `webheap`.)
 
-**Android.** The `emulator` job of [`phone.yml`](../../../.github/workflows/phone.yml) takes the
-pictures of the [guide to the phone app](../user/android.md), in the session that drives the app. It
-starts the end-to-end build of the desktop application against the fake vfox, as the pictures of the
-desktop are taken: a copy of `vfxtool` named `vfox` first on the `PATH`, `VFOX_PLUS_FIXTURES` and
-`VFOX_PLUS_FAKE_INVENTORY=profiles`, and a home of its own, so that the tabs show Node.js, Java and
-Flutter installed and a registry of plugins, as a person's do. `VFOX_PLUS_E2E_ADDRESSES=10.0.2.2` is the
-address at which the emulator reaches the runner. The job runs `vfxtool phone-link` (which allows other
-devices and writes a pairing link for `10.0.2.2`), and then `vfxtool measure-apk --pictures DIR`. The
-tool installs the APK, starts the app cold, and pairs it through the deep link `vfoxplus://pair?link=…`:
-it taps *Trust and pair*, visits the five tabs, and keeps a screenshot and a dump of the accessibility
-tree of each. Once the pairing succeeds, the app writes the line
-`vfoxplus: paired host=… fingerprint=…` to its log, and `measure-apk` waits for that line. The first
-screen is the artifact `screenshot-android`. The screenshots and dumps of the tabs, the log of the app,
-the log of the desktop application and the memory after pairing are the artifact `phone-e2e-android`.
+**Android.** The pictures of the [guide to the phone app](../user/android.md) come from a run of the
+`emulator` job of [`phone.yml`](../../../.github/workflows/phone.yml) that is started by hand (*Run
+workflow* on its page, or `gh workflow run phone.yml --ref BRANCH`); on pull requests and pushes the job takes
+the same pictures of a small machine, which tries the same steps. It drives the app twice, each time installed
+anew and against a computer of its own: the end-to-end build of the desktop application against the fake vfox,
+which [`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh) starts as the pictures of
+the desktop are taken, with a home of its own, a copy of `vfxtool` named `vfox` first on the `PATH`,
+`VFOX_PLUS_FIXTURES`, `VFOX_PLUS_FAKE_INVENTORY` and the projects of that machine, which `vfxtool
+demo-projects` makes and lists in the settings of that home. `VFOX_PLUS_E2E_ADDRESSES=10.0.2.2` is the address
+at which the emulator reaches the runner. The first run measures the memory of the app (see [The phone
+app](memory.md#the-phone-app)) against `profiles`, a machine that has Node.js, Java and Flutter installed, with
+two projects, so that the memory is measured against the same computer whatever the pictures show. The second
+one takes the pictures: on a pull request or a push, on the same emulator against `profiles` again; in a run
+started by hand, against `official`, the machine of every official plugin and its five projects, which the
+pictures of the desktop show, so that the tabs show what a person has, on an emulator of its own. The emulator
+of the memory run draws with SwiftShader (`-gpu swiftshader_indirect`), as in the runs of `main` that the
+report compares it with. That of the guide's pictures is started with `-gpu lavapipe`, under which OpenGL ES,
+which the app uses, is drawn by ANGLE on SwiftShader's Vulkan, and Vulkan by Mesa's lavapipe: with
+SwiftShader's own OpenGL ES renderer the process of the emulator ended, or froze, while the map of the 20
+plugins was on screen. The pictures of a pull request or a push, whose map is of the small machine, are taken
+by [`shared/scripts/phone-pictures.sh`](../../../shared/scripts/phone-pictures.sh) on the emulator of the
+memory run. Where an emulator breaks under either of the two runs
+([`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)), it runs once more on a new one: while
+the overview with its map was scrolled, the process of the emulator has ended, and System UI has stopped answering
+for minutes; on one that was starved of the processor after its boot, Android has restarted, with every app, as
+its `system_server` ended; and one whose mobile network never came up, while its WiFi came and went, was left without
+a network to reach the computer by. The emulator of the guide's pictures runs
+AOSP's system image (`default`), which has none of Google's apps to compete with
+that slower drawing after the first boot, with navigation by gestures. The drawing is still slow enough that
+such a run can fail where the system says that processes do not answer: start it again. The guide's pictures are
+taken also after a memory run that failed. When an emulator fails,
+the job prints what the core dumps and the kernel of the runner say of it. Each run runs
+`vfxtool measure-apk`, the second one with `--pictures DIR`. With `--loopback-link-file` and `--link-host`, the
+tool first pairs with the computer over its loopback server, allows other devices, and then asks it for a new
+pairing link for `10.0.2.2` each time it opens one. With `--mobile-network` the device keeps to its mobile network
+from the paired session on: the WiFi that the emulator plays drops every few seconds on some emulators, and each
+switch between the two networks breaks the connections of the app. The commands that switch the networks are given
+again where they fail, as one did while the system started the telephony process of an emulator again; where the
+device cannot be switched, or does not reach the computer so, the WiFi stays. It installs the APK, starts the app
+cold, and pairs it through the deep link `vfoxplus://pair?link=…`: it taps *Trust and pair*, visits the four tabs,
+and keeps a screenshot and a dump of the accessibility tree of each. Once the pairing succeeds, the app writes the
+line `vfoxplus: paired host=… fingerprint=…` to its log, and `measure-apk` waits for that line. The first
+screen is the artifact `screenshot-android`. The screenshots and dumps of the tabs of the first run, those of
+the second one (in `shots-of-the-pictures`), the logs of the desktop application, the log of the app and the
+memory after pairing are the artifact `phone-e2e-android`.
 
 The pictures are taken on the way, the dark ones in the dark theme of the system, which the tool gives
-back when it ends. There are eleven:
+back when it ends. Those of the pairing and of the three tabs below come before the tool reads the memory of the
+paired session, the others after it. There are eleven:
 
 | Picture | What it shows |
 | --- | --- |
 | `android-pairing`, `android-dark-pairing` | the pairing page, in the light theme and in the dark one |
 | `android-trust` | the question *Trust this computer?*, with the fingerprint, before its button is tapped |
-| `android-home`, `android-sdks`, `android-plugins`, `android-tasks`, `android-settings` | the five tabs |
+| `android-projects`, `android-toolchain`, `android-settings` | three of the tabs |
+| `android-dark-overview` | the overview, in the dark theme, at its top, with what needs attention |
+| `android-overview` | the overview, scrolled to what is in use: the map of the projects, their versions and the plugins |
 | `android-sdk` | the page of an SDK (`nodejs`), which the key BACK closes |
 | `android-add-plugin` | the dialog that adds a plugin, with the source and the upload of a file |
-| `android-dark-home` | the home page, in the dark theme |
+| `android-tasks` | the list of the tasks: the update of the plugin of the page of the SDK, and the installations that the button of a project that misses versions starts |
 
 What makes the pictures alike is the tool's work, because the app and the system draw what they show seconds after they are
 asked, and an emulator is slow. After each change of theme it looks at the screen under the status bar until the screen has changed
-and has then stayed as it is for four looks in a row, not for a time that a slower emulator would overrun. It closes the soft keyboard
-that an emulator without a hardware keyboard shows over the dialog that adds a plugin: the key of Android that goes back closes the
-keyboard and keeps the dialog. It takes a picture again, up to three times, while the app shows the strip that says that the computer
-did not answer, which it does for a moment after a change of theme on a slow emulator. And when the system covers the screen with the
-dialog of a process that does not answer (*System UI isn't responding*, which a loaded machine makes it show), it taps *Wait* as a
-person does, wherever it is looking at the screen.
+and has then stayed as it is for four looks in a row, not for a time that a slower emulator would overrun. A page
+that is longer than the screen is swiped until what the picture needs is at its place on the screen: the
+title of what is in use at the head of the overview, the row of `nodejs` in the toolchain, and the button that
+installs, which two reads in a row must find in the same place: a page that a swipe took past its end springs
+back. A screen that is as it was before a swipe is read again for ten seconds before another swipe is made: a busy app shows
+what was there before for a while, and a second swipe on its word would take the page past what it looks for. A tab is
+waited for until its page shows, and tapped again where it does not. A swipe is the press, a move past the slop, a move
+to its end, the moves of a finger that rests there and the release, each a motion event of its own
+(`input motionevent`): `input swipe` waits for the app to take each event, and on a busy emulator the press alone has taken
+longer than the whole swipe, which then had no move, so that the app opened what lay where it ended; and a busy app,
+which takes the events of a swipe at once, throws a page whose finger did not rest far past the end. A swipe that takes
+it out of the screen, as one that flings the page on a slow emulator does, is made back, and where the way back flings
+the page to its end, two swipes that leave the screen as it is turn the search the other way, and so do four swipes one
+way that never show it, twice as many the next time: the dumps of a busy app leave elements out, so that two of the end
+of a page need not be alike. A dump of the screen without any label, as that of an app too busy to say what it shows, is
+read again. It closes the soft keyboard that an emulator without a hardware keyboard shows over the dialog that adds a
+plugin: the key of Android that goes back closes the keyboard and keeps the dialog. It takes a picture again, up to
+three times, while the app shows the strip that says that the computer did not answer, which a change of theme on a slow
+emulator can make it show when the connection stays broken for a few seconds. A check of the health that failed so says
+the same in its place on the overview, and stays: the tool checks it again before the picture. A tap that is lost, as
+one on a slow emulator of CI was, is made again: the button that installs is tapped again where no installation shows
+for 90 seconds, which a busy computer and app have taken more than ten of, on the overview shown anew, as a tap that
+missed it can have opened another page, and the plugin is updated once more when the list of the tasks has no update. A
+tap that opens a page or a dialog is made again only while two looks at the screen, both ten seconds or more after it,
+still show what was tapped: a slow emulator can show the screen of before a tap, and a second tap on its word would land
+on what the first one opened. The key BACK that leaves a page above the tabs is pressed again on the same terms, while
+the screen still shows such a page, which has the button that goes back and no bar of the tabs: a dialog of the system
+that comes over the app takes the key, and the page stays. The tool leaves a page for the overview only where the screen
+shows one, too: a dump of an app that draws anew can lack the bar of the tabs, and the key would then close the app from
+the page of a tab. And when the system covers the screen with the dialog of a process that does not answer (*System UI
+isn't responding*, which a loaded machine makes it show), it taps *Wait* as a person does, wherever it is looking at the
+screen, and with that of another app that crashed, as Google's did on a starved emulator (*Google keeps stopping*), it
+taps the button that ends that app. Where such dialogs come one after another, a swipe waits for them to go, for six
+minutes at most, and a picture that shows one is taken again.
 
 The artifact `phone-pictures` has each of them twice: in `raw/` as it came, 1080 by 2400, with the status bar of
 the emulator, and in `framed/`. `vfxtool frame-phone --top 118 NAME.png OUT.png` makes the framed one. It cuts off the
 status bar, which is 118 px high on this emulator: it shows the real time, and what the system draws there is not the
 same from one run to the next (the demo mode of Android, which would fix it, throws an exception in System UI at every
 `enter` and `exit` on the image of CI, and leaves some of what listens to it out of the demo mode, at random: two icons
-of the wifi in one run and one in the next). What the guide shows is the app. (The picture of the dialog that adds a plugin is cut
-at 168 px, under the bar that Android keeps over the page of a tab, which the shade of the dialog does not cover.) Then it gives the
-picture the rounded corners
+of the wifi in one run and one in the next). What the guide shows is the app. Then it gives the picture the rounded corners
 of a phone display (a radius of 96 px, transparent outside) and a grey border of 5 px (`#7A7A84`) over the edge, as the
 cream screens of the light theme have no edge against the white page of GitHub. The pictures are in English, which both
 guides use. CI uploads nothing to the image host: download the artifact from the run of the pull request
-(`gh run download RUN -n phone-pictures`), upload the pictures of `framed/` as below, and replace the links in the two guides.
+(`gh run download RUN -n phone-pictures`), upload the pictures of `framed/` as below, and replace the links in the two guides to the app, the READMEs
+and the start pages of the user guides.
 
 To take them on an emulator of your own ([An emulator of your own](environment.md#an-emulator-of-your-own):
-API 36, 1080 by 2400 at 420 dpi), do what the job does: start the end-to-end build against the fake vfox, as
-above, from the root of the repository, write the pairing link with `vfxtool phone-link`, and run
-`vfxtool measure-apk` on the APK that CI makes (its artifact `vfox-plus-android-amd64`), with the options of
-[The phone app](memory.md#the-phone-app) and `--pictures DIR`. The loopback link of the end-to-end build
-works once, so start the application again for every run, and uninstall the app first
-(`adb uninstall dev.vfox.vfoxplus`) when one that another key signed is on the emulator. The controls that
+API 36, 1080 by 2400 at 420 dpi), do what the second run does. Put `vfxtool` and the end-to-end build in a
+directory, as `vfxtool` and `vfox-plus-e2e`, and from the root of the repository run
+`RUNNER_TEMP=DIRECTORY shared/scripts/phone-desktop.sh official` (on Linux, with `xvfb-run` and
+`dbus-run-session`; it stops any end-to-end build that runs, and makes `/tmp/vfox-plus-demo` and the home of the
+computer anew). Then run `vfxtool measure-apk` on the APK that CI makes (its artifact
+`vfox-plus-android-amd64`), with the options of [The phone app](memory.md#the-phone-app), `--pictures DIR`, and
+`--loopback-link-file DIRECTORY/phone-e2e/official/loopback-link.txt --link-host 10.0.2.2`.
+The loopback link of the end-to-end build works once, and for five minutes from the start of the application, so
+start the application again just before every run, and uninstall the app first (`adb uninstall
+dev.vfox.vfoxplus`) when one that another key signed is on the emulator. The controls that
 the tool taps are in the accessibility tree (`adb exec-out uiautomator dump /dev/tty`), found by their
 labels in English and in Simplified Chinese: when the app changes a label, the tool changes with it
 ([Notes for maintainers](packaging-android.md#notes-for-maintainers)).
@@ -520,7 +654,7 @@ labels in English and in Simplified Chinese: when the app changes a label, the t
 
 ```sh
 curl -s -F key=6d207e02198a847aa98d0a2a901485a5 -F action=upload -F format=json \
-  -F source=@dist/sandbox/mygo/screenshots/home.png https://freeimage.host/api/1/upload |
+  -F source=@dist/sandbox/mygo/screenshots/overview.png https://freeimage.host/api/1/upload |
   jq -r '.image.url'
 ```
 
@@ -562,15 +696,15 @@ of a plugin, the lists of the plugins and of the distributions of Java: `censusW
 counts as well, and the census is over a budget when a page is still taller than its window (`Census.Taller`; a page that has a
 list with more rows than any window shows, the versions of Node.js, is counted by the rows that it shows). Six of the windows
 have the text scale of the system at 130, 150 and 200 %, and three show the Chinese text (a scene goes to its screen in
-English, and the language is changed there). Fourteen windows make 546 screens. The scenes that end in a dialog or a menu (`modal`) are drawn in three windows more, the
+English, and the language is changed there). Fourteen windows make 1504 screens. The scenes that end in a dialog or a menu (`modal`) are drawn in three windows more, the
 shortest that the application opens in: the scene goes to its screen in a window as tall as it needs, the window is made
 shorter (`censusWindow.shrunk`), and a menu that the scene opens (`open`) is opened from a button that it has scrolled to, as a
 person does. The lists that scroll (`toEnd`) are drawn at their end as well, and so is the content of a dialog in a window that is
-shorter than it, and to the middle of what it scrolled. That is 600 screens, 79 ends and 48 middles, which take
-about two minutes: every frame of every screen is drawn by a software
+shorter than it, and to the middle of what it scrolled. That is 1633 screens, 196 ends and 123 middles, which take
+about five minutes: every frame of every screen is drawn by a software
 renderer, and three times slower under the race detector, which the census does not need, so
 the unit tests skip it there and CI and the sandbox take it in a step of its own. A new scene
-costs fourteen drawings and a new window twenty-five, so weigh them; they are not worth a thread
+costs fourteen drawings and a new window 108, so weigh them; they are not worth a thread
 more, as the renderer uses the cores already. The addresses that a computer has are told to
 the web interface by the test (`pair.HostOptions.Addresses`), an IPv4 and an IPv6 one of the
 ranges that are kept for documentation, so that the screen of the pairing is the same on every machine.
@@ -584,7 +718,10 @@ fails with the budgets that a screen is over, each with the texts, rows or contr
 make it so. `VFOX_PLUS_CENSUS=dir` writes the census of every screen to `dir`, one JSON
 file for each and `summary.txt` with a row for each, and the picture of each screen that is over a
 budget (`census.<screen>.<window>.png`), to look at what the numbers are about; `VFOX_PLUS_SNAPSHOTS=dir`
-writes the picture of every screen too. A new screen is a new entry of `censusScenes`.
+writes the picture of every screen too. A new screen is a new entry of `censusScenes`. The scenes named
+`official-*` show the [machine with every official plugin](fixtures.md#a-machine-with-every-official-plugin),
+with five projects and a long line of installations: a screen that holds with a plugin or two and not with
+twenty of them breaks their budgets.
 
 Five more tests take the scenes in other windows, and in other text. `TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses` draws
 them in the font that the system gives for `sans-serif` and `monospace` (its log says which one that is),

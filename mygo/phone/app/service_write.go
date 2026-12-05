@@ -24,7 +24,7 @@ package app
 // What each call marks:
 //
 //	StartTask, AddPlugin,
-//	UploadPlugin              the list of tasks (the new task is in it)
+//	AddAndLink, UploadPlugin  the list of tasks (the new task is in it)
 //	CancelTask, RetryTask     the list, and that task and its log
 //	ClearFinished             the list, and every task and log
 //	SetSearch                 the plugin's versions (every search) and profile
@@ -33,6 +33,16 @@ package app
 //	PutSettings               the settings are set to the answer, and the inventory
 //	                          and the doctor are marked (vfox's path can change them)
 //	PutWeb                    the web state is set to the answer
+//	StartEnvironment          the environments are set to the answer, and every
+//	                          resource is marked when it is the chosen one
+//	RefreshEnvironments       the environments are set to the answer
+//	Detect                    what the plugin detects and the SDKs of the system,
+//	                          even when the call fails
+//	AddProject, RemoveProject the projects are set to the answer
+//	InstallProject            the list of tasks (the new tasks are in it)
+//	InstallVfox               where installing vfox stands in its environment is
+//	                          set to the answer, and marked (see service_install.go)
+//	CheckVfox                 the inventory and the doctor, whether it fails or not
 //	WebPairing, Quit          nothing: they change no resource the phone keeps
 //
 // The changes that the computer makes on its own, such as a task that finishes,
@@ -50,7 +60,7 @@ import (
 // StartTask queues a task on the computer and returns it.
 func (s *Service) StartTask(ctx context.Context, request remote.TaskRequest) (remote.Task, error) {
 	var task remote.Task
-	err := s.call(func(c *remote.Client) (err error) {
+	err := s.change(func(c *remote.Client) (err error) {
 		task, err = c.StartTask(ctx, request)
 		return err
 	})
@@ -97,8 +107,24 @@ func (s *Service) ClearFinished(ctx context.Context) error {
 // alias is optional.
 func (s *Service) AddPlugin(ctx context.Context, source, alias string) (remote.Task, error) {
 	var task remote.Task
-	err := s.call(func(c *remote.Client) (err error) {
+	err := s.change(func(c *remote.Client) (err error) {
 		task, err = c.AddPlugin(ctx, source, alias)
+		return err
+	})
+	if err == nil {
+		s.touch(func() { s.markTasksLocked(none) })
+	}
+	return task, err
+}
+
+// AddAndLink adds the plugin of the registry, which the computer then links the
+// installs as versions of, and returns the task that adds it. The computer links
+// them once vfox has added the plugin, in tasks of their own, each under the next
+// name that vfox takes where one is taken.
+func (s *Service) AddAndLink(ctx context.Context, plugin string, links []remote.LinkedInstall) (remote.Task, error) {
+	var task remote.Task
+	err := s.change(func(c *remote.Client) (err error) {
+		task, err = c.AddAndLink(ctx, plugin, links)
 		return err
 	})
 	if err == nil {
@@ -130,7 +156,7 @@ func (s *Service) UploadPlugin(ctx context.Context, path, alias string) (remote.
 		return remote.Task{}, fmt.Errorf("%w: %s is not a file", ErrFileUnreadable, filepath.Base(path))
 	}
 	var task remote.Task
-	err = s.call(func(c *remote.Client) (err error) {
+	err = s.change(func(c *remote.Client) (err error) {
 		task, err = c.UploadPlugin(ctx, filepath.Base(path), file, info.Size(), alias)
 		return err
 	})
@@ -171,7 +197,7 @@ func (s *Service) SetVariable(ctx context.Context, name, key, value string) erro
 
 // PutConfig sets a key of the vfox configuration.
 func (s *Service) PutConfig(ctx context.Context, key, value string) error {
-	err := s.call(func(c *remote.Client) error {
+	err := s.change(func(c *remote.Client) error {
 		return c.PutConfig(ctx, key, value)
 	})
 	if err == nil {
@@ -182,7 +208,7 @@ func (s *Service) PutConfig(ctx context.Context, key, value string) error {
 
 // DeleteConfig resets a key of the vfox configuration to its default.
 func (s *Service) DeleteConfig(ctx context.Context, key string) error {
-	err := s.call(func(c *remote.Client) error {
+	err := s.change(func(c *remote.Client) error {
 		return c.DeleteConfig(ctx, key)
 	})
 	if err == nil {
@@ -193,6 +219,11 @@ func (s *Service) DeleteConfig(ctx context.Context, key string) error {
 
 // PutSettings changes the settings that patch sets, and returns all of them.
 func (s *Service) PutSettings(ctx context.Context, patch remote.SettingsPatch) (remote.AppSettings, error) {
+	// The answer is of the environment that is chosen now, also where another one
+	// is chosen while it comes.
+	s.mu.Lock()
+	target := s.settings
+	s.mu.Unlock()
 	var settings remote.AppSettings
 	err := s.call(func(c *remote.Client) (err error) {
 		settings, err = c.PutSettings(ctx, patch)
@@ -200,7 +231,7 @@ func (s *Service) PutSettings(ctx context.Context, patch remote.SettingsPatch) (
 	})
 	if err == nil {
 		s.touch(func() {
-			set(s.settings, settings)
+			set(target, settings)
 			s.inventory.dirty = true
 			s.doctors.mark(nil)
 		})
@@ -232,6 +263,46 @@ func (s *Service) WebPairing(ctx context.Context, host string) (remote.PairingCo
 	return code, err
 }
 
+// StartEnvironment starts the environment with id, which does not run.
+func (s *Service) StartEnvironment(ctx context.Context, id string) error {
+	var listed remote.Environments
+	err := s.call(func(c *remote.Client) (err error) {
+		listed, err = c.StartEnvironment(ctx, id)
+		return err
+	})
+	if err == nil {
+		s.touch(func() {
+			set(s.environments, listed)
+			if id == s.selectedLocked() {
+				s.markAllLocked()
+			}
+		})
+		return nil
+	}
+	// The list says why an SSH host could not be connected to.
+	var now remote.Environments
+	if s.call(func(c *remote.Client) (listErr error) {
+		now, listErr = c.Environments(ctx)
+		return listErr
+	}) == nil {
+		s.touch(func() { set(s.environments, now) })
+	}
+	return err
+}
+
+// RefreshEnvironments has the computer look for the environments again.
+func (s *Service) RefreshEnvironments(ctx context.Context) error {
+	var listed remote.Environments
+	err := s.call(func(c *remote.Client) (err error) {
+		listed, err = c.RefreshEnvironments(ctx)
+		return err
+	})
+	if err == nil {
+		s.touch(func() { set(s.environments, listed) })
+	}
+	return err
+}
+
 // Quit ends the desktop application. The stream of the computer then breaks, and
 // the phone shows the computer as unreachable.
 func (s *Service) Quit(ctx context.Context) error {
@@ -240,16 +311,137 @@ func (s *Service) Quit(ctx context.Context) error {
 	})
 }
 
-// call runs fn with the connection of the phone, and then reads what the answer
-// says about the connection. Without a paired computer it returns ErrUnpaired.
+// AddProject adds the project in folder, one of those that the computer suggests.
+// The list of the projects is the phone's own and changes nothing of vfox, so an
+// environment whose vfox is outdated takes it.
+func (s *Service) AddProject(ctx context.Context, folder string) error {
+	return s.projectList(func(c *remote.Client) (remote.Projects, error) {
+		return c.AddProject(ctx, folder)
+	})
+}
+
+// RemoveProject forgets a project that was added. Its files stay.
+func (s *Service) RemoveProject(ctx context.Context, folder string) error {
+	return s.projectList(func(c *remote.Client) (remote.Projects, error) {
+		return c.RemoveProject(ctx, folder)
+	})
+}
+
+// projectList runs a call that changes which projects the chosen environment has,
+// and sets the list to its answer, unless another environment was chosen while it
+// ran.
+func (s *Service) projectList(fn func(c *remote.Client) (remote.Projects, error)) error {
+	s.mu.Lock()
+	target := s.projects
+	s.mu.Unlock()
+	var listed remote.Projects
+	err := s.call(func(c *remote.Client) (err error) {
+		listed, err = fn(c)
+		return err
+	})
+	if err == nil {
+		s.touch(func() { set(target, listed) })
+	}
+	return err
+}
+
+// InstallProject queues the installation of the versions that the project in folder
+// misses, and returns the tasks.
+func (s *Service) InstallProject(ctx context.Context, folder string) ([]remote.Task, error) {
+	var tasks []remote.Task
+	err := s.change(func(c *remote.Client) (err error) {
+		tasks, err = c.InstallProject(ctx, folder)
+		return err
+	})
+	if err == nil {
+		s.touch(func() { s.markTasksLocked(none) })
+	}
+	return tasks, err
+}
+
+// RefreshProjects marks the projects out of date, so that the next read has the
+// computer ask vfox about them again.
+func (s *Service) RefreshProjects() {
+	s.touch(func() { s.projects.dirty, s.projectsAnew = true, true })
+}
+
+// RefreshShells has the computer look for the shells again at the next read.
+func (s *Service) RefreshShells() {
+	s.touch(func() { s.shells.dirty, s.shellsAnew = true, true })
+}
+
+// RescanSystem has the computer look for the SDKs of the system again at the next
+// read.
+func (s *Service) RescanSystem() {
+	s.touch(func() { s.system.dirty, s.systemAnew = true, true })
+}
+
+// Detect has the computer look again with the plugin name, whose look failed, and
+// waits for it. What the plugin finds and the SDKs of the system, which keep it, are
+// marked out of date, whether it finds anything or fails again.
+func (s *Service) Detect(ctx context.Context, name string) error {
+	err := s.call(func(c *remote.Client) error {
+		_, err := c.Detect(ctx, name)
+		return err
+	})
+	s.touch(func() {
+		s.system.dirty = true
+		s.detections.mark(func(key string) bool { return key == name })
+	})
+	return err
+}
+
+// RefreshDoctor marks the health of vfox and of the installed SDKs out of date, so
+// that the next read has the computer check it again.
+func (s *Service) RefreshDoctor() {
+	s.touch(func() { s.doctors.mark(nil) })
+}
+
+// CheckVfox has the computer check again the vfox of the chosen environment,
+// which does not run, by asking once for its health, which the computer checks it
+// for; the inventory and the health are read again. The error says that vfox
+// still does not run. The reads of the health ask it of a vfox that runs only,
+// since the computer tells of each check.
+func (s *Service) CheckVfox(ctx context.Context) error {
+	err := s.call(func(c *remote.Client) error {
+		_, err := c.Doctor(ctx, "", "")
+		return err
+	})
+	s.touch(func() {
+		s.inventory.dirty = true
+		s.doctors.mark(nil)
+	})
+	return err
+}
+
+// change runs a call that changes vfox of the chosen environment, which an
+// outdated vfox cannot do: the phone says so itself, with ErrReadOnly, once the
+// inventory has said that it is.
+func (s *Service) change(fn func(c *remote.Client) error) error {
+	s.mu.Lock()
+	inventory, loaded := s.inventory.res.Value()
+	s.mu.Unlock()
+	if loaded && inventory.Vfox.Availability == remote.AvailabilityOutdated {
+		return ErrReadOnly
+	}
+	return s.call(fn)
+}
+
+// call runs fn with the connection of the phone, in the chosen environment, and
+// then reads what the answer says about the connection. Without a paired computer
+// it returns ErrUnpaired.
 func (s *Service) call(fn func(c *remote.Client) error) error {
 	s.mu.Lock()
 	client := s.client
+	var scoped *remote.Client
+	if client != nil {
+		scoped = s.scopedLocked()
+	}
 	s.mu.Unlock()
 	if client == nil {
 		return remote.ErrUnpaired
 	}
-	err := fn(client)
+	err := fn(scoped)
 	s.mu.Lock()
 	s.observeLocked(client, err)
 	s.mu.Unlock()
@@ -265,10 +457,12 @@ func (s *Service) touch(mark func()) {
 	s.notify()
 }
 
-// markTasksLocked marks the list of tasks, and the tasks and logs whose ID match
-// out of date. A nil match marks every one. The caller holds s.mu.
+// markTasksLocked marks the list of tasks, the pictures of the overview, and the
+// tasks and logs whose ID match out of date. A nil match marks every one. The caller holds s.mu.
 func (s *Service) markTasksLocked(match func(id int) bool) {
 	s.tasks.dirty = true
+	// The conveyor carries the installations, and the map shows what installs.
+	s.pictures.dirty = true
 	s.task.mark(match)
 	s.logs.mark(match)
 }

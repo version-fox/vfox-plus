@@ -8,17 +8,18 @@ no web view, no HTML, no JavaScript. mygo draws the window itself, from elements
 that are laid out with flexbox and painted with its own renderer, and opens it
 through GTK 3 without a C compiler: it calls GTK, GLib, Pango and Cairo through
 [purego](https://github.com/ebitengine/purego), so that the application is one
-Go executable of about 18 MB that is linked to the C library alone and loads
+Go executable of about 24 MB that is linked to the C library alone and loads
 GTK 3 when it starts. mygo has no widgets that look like Material 3 Expressive;
 everything above its elements and its headless widgets is written for this
 project, in Go:
 
 | Directory | What it does |
 | --- | --- |
-| [`core/`](../../../mygo/core) | The models, the process runner, the vfox client and the parsers of its output, the settings store, the translation catalogues with their ICU messages, the plugin profiles (`core/profile`: what is particular to vfox-java, vfox-nodejs, vfox-flutter, vfox-gradle, vfox-golang, vfox-python, vfox-maven, vfox-php, vfox-dart, vfox-kotlin, vfox-dotnet, vfox-cmake, vfox-etcd, vfox-erlang, vfox-deno, vfox-groovy, vfox-scala, vfox-zig, vfox-clang and vfox-elixir) — no UI |
-| [`state/`](../../../mygo/state) | The observable controllers, the task queue (one state-changing command at a time, streamed output, download progress, cancellation, retry) |
+| [`core/`](../../../mygo/core) | The models, the process runner, the vfox client and the parsers of its output, the settings store, the translation catalogues with their ICU messages, the [plugin profiles](profiles.md) (`core/profile`: reading, merging and checking what is particular to each plugin, from the files of `shared/profile`, the plugins and the user), the [environments](environments.md) besides the computer (`core/env`), and what the pictures of the overview show (`core/scene`) — no UI |
+| [`state/`](../../../mygo/state) | The observable controllers, the workspace with a model of each [environment](environments.md), the task queue (one state-changing command at a time in each environment, streamed output, download progress, cancellation, retry), and the layout of the pictures of the overview from them (`state/scene`) |
 | [`ui/`](../../../mygo/ui) | The application: the window, the shell with its navigation, the pages and the dialogs |
 | [`ui/kit/`](../../../mygo/ui/kit) | The toolkit: the Material 3 Expressive components, built on mygo's elements and headless widgets |
+| [`ui/picture/`](../../../mygo/ui/picture) | The [pictures](design-system.md#pictures) of the overview, the conveyor of the installations and the map of what is in use, which the desktop and the phone app draw |
 | [`ui/mcu/`](../../../mygo/ui/mcu) | The colour scheme: a Go port of the Material colour utilities (HCT, CAM16, tonal spot) |
 | [`ui/shapes/`](../../../mygo/ui/shapes) | The shapes: a Go port of the rounded polygons and their morphs of `androidx.graphics.shapes` |
 | [`assets/`](../../../mygo/assets) | What the binary embeds: the icons, the translations and the licenses (all collected at build time) |
@@ -86,7 +87,7 @@ mirror of the registry), and for `go mod download`, which the licenses of the Go
 
 The release binary is built with `CGO_ENABLED=0`, position independent
 (`-buildmode=pie`, except on Windows), stripped, without the inspector of mygo's native user
-interface, and about 18 MB.
+interface, and about 17 to 24 MB, depending on the system.
 
 ## Sandbox
 
@@ -144,7 +145,7 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   plain `go run generate.go`, no Node.js required.
 - **End-to-end scenarios** drive the built application from outside, the way
   assistive technology does. `vfxtool build --e2e` builds it with the tag `e2e`, which links the
-  [automation plugin](https://github.com/egoist/mygo/blob/v0.10.0/docs/plugins/automation.md) of
+  [automation plugin](https://github.com/egoist/mygo/blob/v0.11.1/docs/plugins/automation.md) of
   mygo ([`automation_e2e.go`](../../../mygo/automation_e2e.go)): when `MYGO_AUTOMATION` names a Unix
   socket, the application listens on it and answers requests to list the elements of its window
   (the ones it gives screen readers, with the keys that the components set), to press them, to
@@ -235,12 +236,13 @@ pages are built from its components.
   springs of the Material 3 Expressive motion scheme
   ([`motion.go`](../../../mygo/ui/kit/motion.go)), given to mygo's `AnimateTo`: exact
   solutions that keep their velocity when the target changes, drawn only while
-  they move, so the window is idle when nothing changes. The desktop asks for less
-  motion whatever the platform asks: every value jumps, and the views have no element
-  transitions, whose children are drawn in layers that cost memory (see
-  [memory](memory.md#motion-and-memory)). Dialogs, menus and pages appear at once. The
-  loading indicator and the wavy progress are drawn in the painter without building the
-  view again, and stop while the desktop asks for less motion.
+  they move, so the window is idle when nothing changes. The animation setting says
+  whether they move: as the desktop asks (by default), always, or never (see
+  [the design system](design-system.md#motion)). In every setting the views have no
+  element transitions, whose children are drawn in layers that cost memory (see
+  [memory](memory.md#motion-and-memory)): pages change at once. The loading indicator
+  and the wavy progress are drawn in the painter without building the view again, and
+  stop while nothing moves (`Theme.Still`).
 - **Overlays** — menus, tooltips, dialogs and snack bars — are mygo's popovers,
   tooltips, dialogs and toasts, which take care of the focus, Escape and the press
   outside; the kit styles them.
@@ -313,8 +315,8 @@ take up to 1 MB of PSS).
 
 | State | RSS | PSS |
 | --- | ---: | ---: |
-| Home page | 64 MB | 52 MB |
-| Versions of Node.js listed | 72 MB | 57 MB |
+| Home page | 77 MB | 65 MB |
+| Versions of Node.js listed | 76 MB | 62 MB |
 
 mygo draws with the processor, and the application keeps GTK from loading
 OpenGL: a GDK that opens its OpenGL connection maps Mesa, and with the software
@@ -323,8 +325,10 @@ same build took about 78 MB of PSS on the Home page when GDK did, and about
 43 MB when it did not, with every other setting equal). An interface this size
 does not need the GPU, and the memory does not depend on the driver of the
 machine. What is left is mostly the executable with the locale data it embeds,
-the heap of Go, and GTK with the C libraries it loads. The list of versions
-adds 5 MB because only the rows in view are built.
+the heap of Go, and GTK with the C libraries it loads. The Home page is read
+while the water of its map still flows; the list of versions reads 3 MB less with
+its 877 versions, because only the rows in view are built
+([memory](memory.md#results)).
 
 ## Limits
 
@@ -341,7 +345,7 @@ adds 5 MB because only the rows in view are built.
   does not use yet.
 - **Scaling** is the one of GTK 3: whole numbers, from `GDK_SCALE` or the
   desktop, and the text scale of the desktop.
-- **mygo is young** (v0.10.0 at the time of writing, with a changing API): the
+- **mygo is young** (v0.11.1 at the time of writing, with a changing API): the
   version is pinned in [`go.mod`](../../../mygo/go.mod), and the pages follow what that
   version offers.
 - **Accessibility** goes through mygo's ATK objects, which GTK bridges to AT-SPI,

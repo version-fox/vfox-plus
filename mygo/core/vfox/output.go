@@ -17,6 +17,7 @@ package vfox
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -69,9 +70,11 @@ func ParseVfoxVersion(output string) string {
 // current version; an empty version means no version is in effect.
 //
 // Each line has the form `<name> -> <version>`, or `<name> -> N/A` when no
-// version is in effect. vfox 1.0.x prefixes the version with a `v`, which is
-// removed again; vfox 1.1.0 prints the stored name verbatim. The result
-// preserves the order of the output.
+// version is in effect. A vfox after 1.1.0 adds why where a version is asked for
+// and not installed: `N/A (1.11.1 in project scope, not installed)`
+// (https://github.com/version-fox/vfox/pull/850). vfox 1.0.x prefixes the
+// version with a `v`, which is removed again; vfox 1.1.0 prints the stored name
+// verbatim. The result preserves the order of the output.
 func ParseCurrent(output string) []CurrentVersion {
 	var result []CurrentVersion
 	for _, line := range lines(output) {
@@ -85,7 +88,7 @@ func ParseCurrent(output string) []CurrentVersion {
 			continue
 		}
 		current := CurrentVersion{Name: name}
-		if value != "" && value != "N/A" {
+		if value != "" && value != "N/A" && !strings.HasPrefix(value, "N/A (") {
 			current.Version = stripVPrefix(value)
 			current.HasVersion = true
 		}
@@ -102,10 +105,12 @@ type CurrentVersion struct {
 	HasVersion bool
 }
 
-// SdkVersions are the installed versions of one plugin, in output order.
+// SdkVersions are the installed versions of one plugin, in output order, with
+// what vfox says about them besides their names.
 type SdkVersions struct {
 	Name     string
 	Versions []string
+	Marks    map[string]core.VersionMarks
 }
 
 // ParseInstalledTree parses the tree printed by `vfox list` without arguments
@@ -113,7 +118,7 @@ type SdkVersions struct {
 // without installed versions is drawn as a leaf (`└──maven`).
 //
 // Since vfox 1.1.0 a version carries its link and alias annotations, which
-// are left out:
+// Marks holds:
 //
 // ```text
 // All installed sdk versions
@@ -147,8 +152,14 @@ func ParseInstalledTree(output string) []SdkVersions {
 			}
 			current = entry
 		} else if current != nil {
-			if version := cleanInstalledVersion(text); version != "" {
+			if version, marks := installedEntry(text); version != "" {
 				current.Versions = append(current.Versions, version)
+				if marks.LinkedTo != "" || marks.CopyOf != "" || len(marks.Aliases) > 0 {
+					if current.Marks == nil {
+						current.Marks = map[string]core.VersionMarks{}
+					}
+					current.Marks[version] = marks
+				}
 			}
 		}
 	}
@@ -170,20 +181,39 @@ func cleanInstalledName(text string) string {
 	return text
 }
 
-// cleanInstalledVersion takes the version name out of a level-1 tree item,
-// leaving out the annotations vfox 1.1.0 appends: ` (linked → <path>)`,
-// ` [alias: <alias>]`, and the `<— current` marker of `vfox list <sdk>`.
-func cleanInstalledVersion(text string) string {
-	trimmed := strings.TrimSpace(text)
-	trimmed = strings.TrimPrefix(trimmed, "-> ")
-	trimmed = strings.TrimSpace(trimmed)
-	if trimmed == "" {
-		return ""
+// The annotations of a version in a tree of vfox 1.1.0 and later.
+const (
+	currentMarker = "<— current"
+	aliasMarker   = "[alias: "
+	linkMarker    = "linked → "
+)
+
+// installedEntry reads a version out of a level-1 tree item: its name, and the
+// annotations vfox appends: ` (linked → <path>)`, ` (<version>)` of a copy,
+// ` [alias: <alias>, …]` and the `<— current` marker of `vfox list <sdk>`.
+func installedEntry(text string) (string, core.VersionMarks) {
+	trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "-> "))
+	trimmed = strings.TrimSpace(strings.TrimSuffix(trimmed, currentMarker))
+	name, rest, _ := strings.Cut(trimmed, " ")
+	var marks core.VersionMarks
+	rest = strings.TrimSpace(rest)
+	if i := strings.LastIndex(rest, aliasMarker); i >= 0 && strings.HasSuffix(rest, "]") {
+		for _, alias := range strings.Split(rest[i+len(aliasMarker):len(rest)-1], ",") {
+			if alias = strings.TrimSpace(alias); alias != "" {
+				marks.Aliases = append(marks.Aliases, alias)
+			}
+		}
+		rest = strings.TrimSpace(rest[:i])
 	}
-	if cut, _, found := strings.Cut(trimmed, " "); found {
-		return cut
+	if len(rest) > 2 && rest[0] == '(' && rest[len(rest)-1] == ')' {
+		inner := rest[1 : len(rest)-1]
+		if target, linked := strings.CutPrefix(inner, linkMarker); linked {
+			marks.LinkedTo = target
+		} else {
+			marks.CopyOf = inner
+		}
 	}
-	return trimmed
+	return name, marks
 }
 
 func utf8Runes(s string) int {
@@ -201,10 +231,14 @@ func utf8Runes(s string) int {
 // the result degrades gracefully if one command fails.
 func MergeInstalledSdks(tree []SdkVersions, current []CurrentVersion) []core.InstalledSdk {
 	versionsByName := make(map[string][]string, len(tree))
+	marksByName := make(map[string]map[string]core.VersionMarks)
 	order := []string{}
 	seen := make(map[string]bool)
 	for _, item := range tree {
 		versionsByName[item.Name] = item.Versions
+		if item.Marks != nil {
+			marksByName[item.Name] = item.Marks
+		}
 		if !seen[item.Name] {
 			seen[item.Name] = true
 			order = append(order, item.Name)
@@ -220,7 +254,7 @@ func MergeInstalledSdks(tree []SdkVersions, current []CurrentVersion) []core.Ins
 	}
 	result := make([]core.InstalledSdk, 0, len(order))
 	for _, name := range order {
-		sdk := core.InstalledSdk{Name: name, Versions: versionsByName[name]}
+		sdk := core.InstalledSdk{Name: name, Versions: versionsByName[name], Marks: marksByName[name]}
 		if item, ok := currentByName[name]; ok && item.HasVersion {
 			sdk.Current = item.Version
 			sdk.HasCurrent = true
@@ -356,6 +390,17 @@ func ParseInstallPath(output string) (string, bool) {
 	return path, true
 }
 
+// listKeys are the keys of the configuration of vfox 1.1.0 that hold lists and
+// tables, whatever their value looks like.
+var listKeys = []string{"aliases", "diagnostics.ignore", "path.preserve"}
+
+// isList reports whether the key of the configuration holds a list or a table:
+// vfox prints them as `[…]` and `map[…]`.
+func isList(key, value string) bool {
+	return slices.Contains(listKeys, key) || strings.HasPrefix(value, "map[") ||
+		strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]")
+}
+
 // ParseConfigList parses `vfox config --list`, which prints one
 // `<key> = <value>` per line.
 func ParseConfigList(output string) []core.ConfigEntry {
@@ -365,7 +410,8 @@ func ParseConfigList(output string) []core.ConfigEntry {
 		if equals <= 0 {
 			// `key =` with an empty value loses its trailing space when trimmed.
 			if trimmed := strings.TrimRight(line, " \t"); strings.HasSuffix(trimmed, " =") {
-				result = append(result, core.ConfigEntry{Key: strings.TrimSpace(trimmed[:len(trimmed)-2])})
+				key := strings.TrimSpace(trimmed[:len(trimmed)-2])
+				result = append(result, core.ConfigEntry{Key: key, List: isList(key, "")})
 			}
 			continue
 		}
@@ -373,7 +419,8 @@ func ParseConfigList(output string) []core.ConfigEntry {
 		if key == "" || strings.Contains(key, " ") {
 			continue
 		}
-		result = append(result, core.ConfigEntry{Key: key, Value: strings.TrimSpace(line[equals+3:])})
+		value := strings.TrimSpace(line[equals+3:])
+		result = append(result, core.ConfigEntry{Key: key, Value: value, List: isList(key, value)})
 	}
 	return result
 }
@@ -400,6 +447,39 @@ func ParseDownloadProgress(line string) float64 {
 		percent = 100
 	}
 	return float64(percent) / 100
+}
+
+// InstallStage is how far an installation of vfox has come, as its output says.
+type InstallStage string
+
+// The stages of `vfox install` that it prints a line about: it looks up the
+// package ("Preinstalling"), downloads it, with a progress bar, checks its
+// checksum, unpacks it and says that it succeeded.
+const (
+	StageResolving   InstallStage = "resolve"
+	StageDownloading InstallStage = "download"
+	StageVerifying   InstallStage = "verify"
+	StageUnpacking   InstallStage = "unpack"
+	StageInstalled   InstallStage = "done"
+)
+
+// ParseInstallStage is the stage that a line of `vfox install` says that it
+// reached, empty for a line that says none.
+func ParseInstallStage(line string) InstallStage {
+	line = strings.TrimSpace(core.StripANSI(line))
+	switch {
+	case ParseDownloadProgress(line) >= 0:
+		return StageDownloading
+	case strings.HasPrefix(line, "Preinstalling "):
+		return StageResolving
+	case strings.HasPrefix(line, "Verifying checksum "):
+		return StageVerifying
+	case strings.HasPrefix(line, "Unpacking "):
+		return StageUnpacking
+	case strings.HasPrefix(line, "Install ") && strings.HasSuffix(line, " success!"):
+		return StageInstalled
+	}
+	return ""
 }
 
 // SummarizeError picks a short, human readable error message from a failed
@@ -558,22 +638,54 @@ func compareNumericRelease(left, right []int) int {
 }
 
 // DoctorFinding is one problem, warning or notice that `vfox doctor --json`
-// reports.
+// reports. Action says what the application can do about it.
 type DoctorFinding struct {
-	ID       string   `json:"id"`
-	Severity string   `json:"severity"`
-	Sdk      string   `json:"sdk"`
-	Version  string   `json:"version"`
-	Message  string   `json:"message"`
-	Hints    []string `json:"hints"`
-	Fix      []string `json:"fix"`
-	Ignored  bool     `json:"ignored"`
+	ID       string `json:"id"`
+	Severity string `json:"severity"`
+	Sdk      string `json:"sdk"`
+	Version  string `json:"version"`
+	Message  string `json:"message"`
+	// Detail are facts that the check found: for sdk.drift each fact that is no
+	// longer what vfox recorded, as `<was> -> <now>` (see Changes).
+	Detail  map[string]string `json:"detail,omitempty"`
+	Hints   []string          `json:"hints"`
+	Fix     []string          `json:"fix"`
+	Ignored bool              `json:"ignored"`
 }
 
 // DoctorReport is the parsed output of `vfox doctor --json`.
 type DoctorReport struct {
 	OK       bool            `json:"ok"`
 	Findings []DoctorFinding `json:"findings"`
+}
+
+// findingPathNotActivated is what `vfox doctor` finds when the shell that runs
+// it did not go through `vfox activate`: an error, and a warning on Windows.
+const findingPathNotActivated = "path.not-activated"
+
+// AboutTheMachine returns the report without the findings that describe the
+// process that asked for it. When it leaves one out, it works out OK again from
+// the findings that are left, as vfox does: no error among those that are not
+// ignored. A report that has none is as vfox answered.
+//
+// The application runs vfox outside of an activated shell on purpose (see
+// VfoxEnvironment), so vfox always finds that its caller is not activated.
+// That says nothing about the terminals of the person, whom the overview shows
+// the line that activates them.
+func (r DoctorReport) AboutTheMachine() DoctorReport {
+	result := DoctorReport{OK: r.OK, Findings: make([]DoctorFinding, 0, len(r.Findings))}
+	failing := false
+	for _, finding := range r.Findings {
+		if finding.ID == findingPathNotActivated {
+			continue
+		}
+		result.Findings = append(result.Findings, finding)
+		failing = failing || finding.Severity == "error" && !finding.Ignored
+	}
+	if len(result.Findings) < len(r.Findings) {
+		result.OK = !failing
+	}
+	return result
 }
 
 // VersionAlias is one alias that `vfox alias list` reports:

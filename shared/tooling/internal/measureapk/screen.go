@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -57,11 +58,14 @@ type xmlNode struct {
 	Children  []xmlNode `xml:"node"`
 }
 
-// boundsPattern matches the bounds of a node: "[left,top][right,bottom]".
-var boundsPattern = regexp.MustCompile(`^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$`)
+// boundsPattern matches the bounds of a node: "[left,top][right,bottom]", negative above and left of the screen. The
+// app gives what is scrolled out of the screen no size: [0,0][0,0].
+var boundsPattern = regexp.MustCompile(`^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$`)
 
-// parseScreen reads a dump of the accessibility tree. A dump without any element is an error: the
-// screen is not drawn yet, or the app is not in the foreground.
+// parseScreen reads a dump of the accessibility tree. A dump without any element, or without any label, is an error: the
+// screen is not drawn yet, the app is not in the foreground, or it is too busy to say what it shows, as an app that
+// draws the map of the plugins with the software renderer of an emulator is for a while, whose dump has the frame of its
+// window alone. Read as a screen, two of them in a row would look like a page that a swipe did not move.
 func parseScreen(data []byte) (screen, error) {
 	var root hierarchy
 	if err := xml.Unmarshal(data, &root); err != nil {
@@ -71,8 +75,8 @@ func parseScreen(data []byte) (screen, error) {
 	if err := flatten(root.Nodes, &elements); err != nil {
 		return screen{}, err
 	}
-	if len(elements) == 0 {
-		return screen{}, errors.New("the screen dump has no element")
+	if !slices.ContainsFunc(elements, func(e element) bool { return strings.TrimSpace(e.label) != "" }) {
+		return screen{}, errors.New("the screen dump has no element with a label")
 	}
 	return screen{elements: elements, raw: string(data)}, nil
 }
@@ -116,6 +120,40 @@ func lowestClickable(elements []element, pattern *regexp.Regexp) (element, bool)
 		if _, y := e.center(); !found {
 			best, found = e, true
 		} else if _, by := best.center(); y > by {
+			best = e
+		}
+	}
+	return best, found
+}
+
+// aboveBar returns the lowest clickable element whose label matches pattern and which is on the screen above the bar of
+// the tabs, whose top is that of the lowest clickable element whose label matches bar, and whether there is one.
+func aboveBar(elements []element, pattern, bar *regexp.Regexp) (element, bool) {
+	tab, ok := lowestClickable(elements, bar)
+	if !ok {
+		return element{}, false
+	}
+	var shown []element
+	for _, e := range elements {
+		if _, y := e.center(); y > 0 && e.bottom <= tab.top && e.bottom > e.top {
+			shown = append(shown, e)
+		}
+	}
+	return lowestClickable(shown, pattern)
+}
+
+// highest returns the element whose label matches pattern and whose middle is highest on the screen, clickable or not, and
+// whether there is one. An element that is scrolled out above the screen is the highest of all; one without a size is none.
+func highest(elements []element, pattern *regexp.Regexp) (element, bool) {
+	var best element
+	found := false
+	for _, e := range elements {
+		if e.right <= e.left || e.bottom <= e.top || !pattern.MatchString(strings.TrimSpace(e.label)) {
+			continue
+		}
+		if _, y := e.center(); !found {
+			best, found = e, true
+		} else if _, by := best.center(); y < by {
 			best = e
 		}
 	}

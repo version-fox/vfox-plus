@@ -101,22 +101,22 @@ flowchart TB
     end
     subgraph State["<b>State</b> · mygo/state"]
         direction LR
-        st1(["Settings"]) ~~~ st2(["vfox<br/>availability"]) ~~~ st3(["Installed<br/>SDKs"]) ~~~ st4(["Registry"]) ~~~ st5(["Configuration"]) ~~~ st6(["Task queue"])
+        st1(["Settings"]) ~~~ st2(["vfox<br/>availability"]) ~~~ st3(["Installed<br/>SDKs"]) ~~~ st4(["Registry"]) ~~~ st5(["Configuration"]) ~~~ st6(["Task queue"]) ~~~ st7(["A model per<br/>environment"])
     end
     subgraph Core["<b>Core</b> · mygo/core · no UI framework"]
         direction LR
-        co1(["Models"]) ~~~ co2(["Process runner"]) ~~~ co3(["vfox client and<br/>output parsers"]) ~~~ co4(["Settings store"])
+        co1(["Models"]) ~~~ co2(["Process runner"]) ~~~ co3(["vfox client and<br/>output parsers"]) ~~~ co4(["Settings store"]) ~~~ co5(["Environments<br/>core/env"])
     end
     UI --> State --> Core
-    Core -->|"child processes"| vfox(["vfox CLI"])
+    Core -->|"child processes"| vfox(["vfox CLI, in each<br/>environment"])
 
     classDef ui fill:#E4E0FF,stroke:#5A4BE8,color:#1E1470,stroke-width:1.5px
     classDef state fill:#FFE9D0,stroke:#F28C1B,color:#3B2200,stroke-width:1.5px
     classDef core fill:#D9F2EA,stroke:#13836B,color:#06332A,stroke-width:1.5px
     classDef ext fill:#17123F,stroke:#17123F,color:#FFFFFF,stroke-width:1.5px
     class ui1,ui2,ui3,ui4,ui5 ui
-    class st1,st2,st3,st4,st5,st6 state
-    class co1,co2,co3,co4 core
+    class st1,st2,st3,st4,st5,st6,st7 state
+    class co1,co2,co3,co4,co5 core
     class vfox ext
     style UI fill:#F4F2FF,stroke:#B9B3F5,stroke-width:1.5px,rx:16,ry:16
     style State fill:#F4F2FF,stroke:#B9B3F5,stroke-width:1.5px,rx:16,ry:16
@@ -129,23 +129,33 @@ flowchart TB
 - the domain models (`InstalledSdk`, `PluginInfo`, `AvailablePlugin`,
   `AvailableVersion`, `ConfigEntry`, `UseScope`);
 - a *process runner* interface with one implementation based on the platform's
-  process API; tests use a scripted fake, and a future remote back end (see
-  below) can provide another one;
+  process API, and others that run processes in another environment; tests use a
+  scripted fake;
+- the [environments](environments.md) besides the computer (`core/env`):
+  discovery, and running vfox and reading files inside them;
 - the *vfox client*, which builds command lines, runs read-only queries and
   parses their output, and describes state-changing operations as *commands*
   (values) instead of running them;
 - the *settings store*;
 - the *translation catalogues* with their ICU messages (`core/i18n`);
-- the *plugin profiles* (`core/profile`), see below.
+- the *plugin profiles* (`core/profile`), see below;
+- the SDKs that other tools installed (`core/installs`, which looks in the places
+  that the profiles name, as `core/env` does in another environment; see
+  [SDKs on the machine](vfox-cli-contract.md#sdks-on-the-machine));
+- [installing vfox](vfox-cli-contract.md#installing-vfox) (`core/vfoxinstall`).
 
 It is tested against `shared/fixtures`.
 
-**State** turns core results into observable state for the UI. The most
-important piece is the *task queue*: every state-changing command (install,
-uninstall, use, unuse, add, remove, update) is queued and executed **one at a
-time**, because vfox does not lock its data directory. Each task streams the
-output of its process, extracts the download progress, keeps a bounded log and
-summarises failures. When a task finishes, the installed SDKs are reloaded.
+**State** turns core results into observable state for the UI. A `Workspace`
+holds the settings, the task queue and a model of each
+[environment](environments.md) (`EnvModel`: its vfox, installed SDKs, registry,
+configuration and health), made when it is first asked for. The most important
+piece is the *task queue*: every state-changing command (install, uninstall, use,
+unuse, add, remove, update) is queued and executed **one at a time in each
+environment**, because vfox does not lock its data directory. Each task streams
+the output of its process, extracts the download progress, keeps a bounded log
+and summarises failures. When a task finishes, the installed SDKs of its
+environment are reloaded.
 
 **UI** renders the state, following [the UI specification](ui-spec.md) and
 [the design system](design-system.md). Desktop integration (browser, file
@@ -163,57 +173,48 @@ nothing of the others, and `state` only knows `core`.
 ## Plugin profiles
 
 vfox lists, installs, selects and removes versions the same way for every plugin,
-but the plugins of the version-fox organisation offer more, and none of it shows
-in the output of vfox: `vfox search java tem` lists one distribution of Java
-where `vfox search java` lists OpenJDK only, `nodejs@24` installs the newest
-Node.js 24 and `flutter@stable` the release of a channel, and each plugin reads
-environment variables that move its downloads to a mirror and version files such
-as `.nvmrc`. Without knowing this, an interface can only offer what every plugin
-has in common, which is how the web interface of the first version came to show
-the OpenJDK list of Java and nothing else ([#43](https://github.com/version-fox/vfox-plus/issues/43)).
+but plugins offer more, and none of it shows in the output of vfox: `vfox search
+java tem` lists one distribution of Java where `vfox search java` lists OpenJDK
+only, `nodejs@24` installs the newest Node.js 24, and plugins read environment
+variables that move their downloads to a mirror and version files such as
+`.nvmrc`. Without knowing this, an interface can only offer what every plugin has
+in common, which is how the web interface of the first version came to show the
+OpenJDK list of Java and nothing else ([#43](https://github.com/version-fox/vfox-plus/issues/43)).
 
-A *profile* (`core/profile`) writes it down, as plain data that the three
-interfaces share, for `java`, `nodejs`, `flutter`, `gradle`, `golang`, `python`,
-`maven`, `php`, `dart`, `kotlin`, `dotnet`, `cmake`, `etcd`, `erlang`, `deno`, `groovy`,
-`scala`, `zig`, `clang` and `elixir`:
+A *profile* writes it down as data, which the three interfaces share: the choices
+of a search, the shorthands of an install, the variables, the version files, the
+filters, how version names read, and a guide, tips and links in both languages.
+[Plugin profiles](profiles.md) describes the format, its sources (the user, the
+plugin's own `lib/vfox-plus.json`, the online directory, the application and
+inference) and its security rules. In the code:
 
-| Part | What it is |
-| --- | --- |
-| Search | What follows the plugin name in `vfox search`: for `java` the 31 distributions of Foojay and `all` (on Linux for loong64 the Loongnix JDKs instead), with the one vfox uses without an argument |
-| Shorthands | Names that `vfox install <plugin>@<name>` accepts besides the listed versions |
-| Variables | The environment variables the plugin reads, with the mirrors that were checked, and what each takes (an `http://` or `https://` address, or one of a few values) |
-| Version files | The files vfox reads through the plugin, and whether the vfox setting `legacyVersionFile.strategy` matters for them |
-| Facets | The filters that suit the notes and the names of the listed versions: `LTS`, `JavaFX`, the channels and the architectures of Flutter |
-| Naming | How a version name is put together, so that `21.0.12.1+1-tem` shows Temurin and `3.47.7-x64` shows x64 |
-| Guide, tips, docs | A few sentences on the names, the things that surprise people and links to the documentation of the plugin: a page of its docs folder, its README, or its documentation website. A plugin that publishes a website with GitHub Pages has it linked first, in English under `/en/` and in Simplified Chinese at the root |
+- `core/profile` reads, checks and merges the files, and is plain Go without a UI
+  framework; `core/profile/builtin` holds the files that the application ships,
+  which `vfxtool prepare` copies from `shared/profile/plugins` into the assets.
+- `state.Workspace` makes the registry with the shipped files, the files of the user
+  and the cache of the online directory (`profile.Catalog`), which it refreshes in
+  the background; the end-to-end build leaves the directory out. Each
+  `state.EnvModel` has it for the platform of its environment (`Profiles`).
+- `state.SdkDetailController` looks the profile of a plugin up by the name that
+  vfox knows it by, then by the name that `vfox info` reports (a plugin added
+  with `vfox add --alias` keeps its profile), reads the files of the installed
+  plugin (`Files`: its own profile, what its Lua reads and whether it can detect
+  installs), and looks again when either arrives or the registry changes. A search
+  that changes with it lists again. `EffectiveProfile` is what an interface
+  shows, with the inferred parts and the filters of the listed versions.
+- The controller carries the chosen search and the chosen facets. `SetSearch`
+  forgets the earlier list and the facets (the list loads when somebody asks for
+  it); `ChooseSearch` is the same for a choice of the user and also hands it to a
+  `SearchMemory`, which `Workspace` implements with the `searches` setting, so that
+  the choice survives the details and a restart and is the same in every
+  interface. `EnvModel.SetPluginVariable` checks a value against its variable and
+  stores it in the extra environment of the environment, which every vfox process
+  there runs with; the interfaces ask first for a value that the application did
+  not ship (`Variable.NeedsConfirmation`).
 
 The texts of a profile are written in both languages next to the data, not in
-the catalogues, because the web interface gets them over HTTP and the page does not
-carry the catalogues. A plugin without a curated profile still
-gets filters and mirrors without a code change: facets are inferred from the
-listed versions (notes become a note filter, shared `-suffix` tails a variant
-filter), environment variables from scanning the installed plugin for
-`os.getenv("VFOX_*")`, and legacy files from `PLUGIN.legacyFilenames` in its
-`metadata.lua`. A `vfox-plus.json` at the root of the plugin repository (see
-`core/profile/external.go`) overlays these inferences with curated texts, and
-`profiles/<plugin>.json` next to the settings overlays everything; the built-in
-registry only holds what is curated in the repository.
-A profile belongs to the plugin, whatever name vfox knows it by. vfox calls a plugin
-that was added with `vfox add --alias` by the alias, and `vfox info` still says which
-plugin it is, so the controller of the details looks the profile up by the name of the
-plugin first and, when that has none, by the name that the information reports once it
-has loaded (the page of the details shows the options tab at that moment, and the web
-API waits for the information). The registry is `state.AppModel.Profiles`; the
-end-to-end tests register a profile for their offline test plugin.
-
-`SdkDetailController` carries the chosen search and the chosen facets. `SetSearch`
-forgets the earlier list and the facets (the list loads when somebody asks for it);
-`ChooseSearch` is the same for a choice of the user and also hands it to a
-`SearchMemory`, which `AppModel` implements with the `searches` setting, so that the
-choice survives the details and a restart and is the same in every interface; the
-controller starts at the choice that the memory holds, when the profile still offers
-it. `AppModel.SetPluginVariable` checks a value against its variable and stores it in
-the extra environment of the settings, which every vfox process runs with.
+the catalogues, because the web interface gets them over HTTP and the page does
+not carry the catalogues.
 
 ## Talking to vfox
 
@@ -224,7 +225,14 @@ The contract also lists the quirks of the current vfox output that parsers must
 cope with.
 
 Read-only queries run concurrently and are cheap (about 10 ms each); only
-`vfox search` and `vfox available` may touch the network.
+`vfox search` and `vfox available` may touch the network. In the other
+[environments](environments.md), the same commands run through `wsl.exe`,
+`docker exec` or `ssh`.
+
+On Windows the application is a program of the window subsystem
+(`-H=windowsgui`), and starts every process with no console window
+(`core.HideConsole`): otherwise a console would flash on the screen for each
+`vfox`, `wsl.exe`, `docker.exe`, `ssh.exe` or `cloudflared` that it runs.
 
 ## Settings
 
@@ -239,15 +247,20 @@ Settings of the GUI itself are stored as JSON:
 | `theme`            | string          | `"system"`   | `system`, `light` or `dark`.                               |
 | `useSystemColor`   | boolean         | `true`       | Derive the colours from the desktop accent colour.         |
 | `seedColor`        | integer (ARGB)  | `0xFFF28C1B` | Seed colour when the accent colour is not used.            |
+| `motion`           | string          | `"system"`   | `system`, `full` or `reduced`: how much the window moves (see [motion](design-system.md#motion)). |
 | `language`         | string          | `"system"`   | `system`, `english` or `simplifiedChinese`.                |
-| `vfoxExecutable`   | string          | absent       | Path of vfox; absent means "detect".                       |
-| `extraEnvironment` | object          | `{}`         | Extra environment variables for vfox, e.g. mirrors.        |
+| `vfoxExecutable`   | string          | absent       | Path of vfox on the computer; absent means "detect".       |
+| `extraEnvironment` | object          | `{}`         | Extra environment variables for vfox on the computer, e.g. mirrors. |
+| `environments`     | object          | absent       | The `vfoxExecutable` and `extraEnvironment` of the other [environments](environments.md), by their ID: `{"wsl:Ubuntu": {"extraEnvironment": {}}}`. |
+| `sshHosts`         | array           | absent       | The [SSH hosts](environments.md#ssh-hosts) that the person added, in that order: `[{"id": "ssh:0123456789ab", "name": "Build box", "destination": "ci@build.example.com", "port": 2222, "identityFile": "~/.ssh/build"}]`, where `port` and `identityFile` may be absent. An entry that is not valid is left out. |
 | `railExpanded`     | boolean         | `false`      | Whether the navigation rail shows its labels.              |
+| `overviewList`     | boolean         | `false`      | Whether the overview lists what is in use rather than drawing its [map](ui-spec.md#overview). |
 | `lightweight`      | boolean         | `false`      | Closing the window leaves the application running without it, while other devices may connect. |
 | `webRemote`        | boolean         | `false`      | Let other devices on the network connect, over HTTPS: the Docker gateway, phones and other computers. |
 | `webInterface`, `remoteAccess` | boolean | absent | Retired: the application serves no web interface on its computer. Read only, so that they are dropped from the file, and never written. |
 | `webPort`          | integer         | absent       | The port that other devices connect to, from 1024 to 65535; absent means 8369. |
 | `webCertificate`, `webKey` | string  | absent       | The PEM files of the certificate and the private key that other devices get; absent means a certificate that the application makes for itself. |
+| `webPublicAddress` | string          | absent       | The address at which something else publishes the server for other devices, such as `https://vfox.example.com`: a reverse proxy, a tunnel or the gateway. Pairing links and the code then carry it. |
 | `searches`         | object          | `{}`         | What was chosen to list for a plugin, by its name: `{"java": "tem"}`. The default has no entry. |
 | `updateMirror`     | string          | `""`         | Mirror prefix for GitHub, e.g. `https://gh-proxy.org/`. Empty means direct. Used for self-updates and plugin profiles. |
 
@@ -264,12 +277,16 @@ locations that a desktop launcher's `PATH` often lacks:
 - on Linux: `/usr/local/bin`, `/usr/bin`, `~/.local/bin`, `~/bin`,
   `~/.linuxbrew/bin`, `/home/linuxbrew/.linuxbrew/bin` and `/snap/bin`, looking
   for `vfox`;
+- on macOS, such as an [SSH host](environments.md#ssh-hosts): those of Linux and
+  `/opt/homebrew/bin`;
 - on Windows: `%ProgramFiles%/vfox`, `%LOCALAPPDATA%/Programs/vfox`,
   `%LOCALAPPDATA%/Microsoft/WindowsApps`, `~/scoop/shims` and `~/.vfox/bin`,
-  looking for `vfox.exe` (`PATH` is split at `;`).
+  looking for `vfox.exe` (`PATH` is split at `;`, and its entries may be quoted).
+  Windows takes the names of variables in any case: it writes `PATH` as `Path`.
 
 The user can also pick the executable. If vfox is missing or broken, the GUI explains how to install it
-and keeps the settings reachable.
+and keeps the settings reachable. [Other environments](environments.md#looking-inside) look for it
+in the same places, with their own `PATH`.
 
 ## Self updates
 
@@ -296,8 +313,9 @@ The desktop checks once silently on startup and fills the settings page; the
 update section there (`updateSection`) has the check button, the mirror field,
 and the download button with the releases page next to it. An update that is
 newer than `ui.Version` shows the download; otherwise the page says up to
-date. The remote web interface only carries the `updateMirror` setting, and
-has no check button: the update belongs to the machine the server runs on.
+date. The remote API carries the `updateMirror` setting (`GET` and
+`PUT /api/settings`), and no interface of other devices checks for updates: the
+update belongs to the machine the application runs on.
 
 ## Dependencies
 
@@ -313,6 +331,7 @@ application links them unmodified. mygo, the framework of the application, is un
 the Go modules it links are purego under the Apache License 2.0, the text
 shaper `go-text/typesetting` under the Unlicense or a BSD license, and the
 `golang.org/x` modules under BSD licenses, as is the Go standard library; the
+TOML parser `BurntSushi/toml` (MIT), the one that vfox uses, reads the `.vfox.toml` of a project; the
 QR encoder `skip2/go-qrcode` (MIT) encodes the pairing link of the settings as a
 QR code for the phone app to scan, and the QR decoder `makiuchi-d/gozxing` (MIT, a Go port of ZXing) reads the QR code of a photo for the phone app to pair with; the
 ports in `mygo/ui/mcu` and `mygo/ui/shapes` are of libraries under the Apache
@@ -320,9 +339,13 @@ License 2.0 and the MIT license, and their notices ship with the application
 ([`mygo/NOTICE.txt`](../../../mygo/NOTICE.txt)). The application does not link GTK 3,
 GLib, Pango and Cairo, which are under the LGPL: mygo loads them from the system
 when it starts, and the package depends on them as declared in
-`vfxtool runtask` (`shared/tooling/internal/runtask`). The tray icon on Linux needs no library:
-the application speaks the protocol of the panels over the session bus (see
-[The tray](#the-tray)). The application
+`vfxtool runtask` (`shared/tooling/internal/runtask`). The tray icon on Linux needs no library
+of the system: the application speaks the protocol of the panels over the session bus with
+`godbus/dbus` (BSD-2-Clause) (see [The tray](#the-tray)). The public tunnel runs `cloudflared`
+(Apache-2.0), which the application downloads only when the person turns the tunnel on (see
+[Remote front ends](#remote-front-ends)). The tests of the SSH hosts in
+`mygo` additionally use `golang.org/x/crypto` (an SSH server, BSD-3-Clause), which the application
+never builds. The application
 ships no strong-copyleft (Category X) code; weak-copyleft (Category B)
 dependencies, if any, ship under their own license terms. The build tooling
 in `shared/tooling` (`vfxtool`, never shipped in the application) additionally
@@ -355,8 +378,9 @@ Low memory use is a goal of the project. The application:
   streams) and forgets finished tasks past 50; a failed task keeps its full
   log on disk, pruned to the newest 20 files;
 - ships only the icons it uses (63 symbols, outlined and filled, about 70 KB of SVG, parsed when first drawn);
-- stops animations that are not visible, and asks for less motion on the desktop
-  whatever the platform asks (see [the design system](design-system.md#motion));
+- stops animations that are not visible, and draws no transitions on the desktop,
+  whose layers stay allocated (see [the design system](design-system.md#motion));
+- frees what drawing grew the Go heap by two seconds after the last frame;
 - avoids caching data that vfox can produce again cheaply;
 - without its window, tells the system that it does not want the pages of its files for now
   (the resident set falls by 11 MB), and the Go scheduler uses at most four processors, which
@@ -422,6 +446,14 @@ flowchart TB
   the server and every connection it holds, the server-sent events of the paired pages included,
   and with it the sessions. A port that is taken, or a certificate that does not load, is what the
   settings report: `Status.RemoteError`.
+- **A public address** lets a device outside the network of the computer connect. The setting
+  `webPublicAddress` names where a reverse proxy, a tunnel or the gateway of the person publishes
+  the server. The switch *Public tunnel* of the settings publishes it through a Cloudflare quick
+  tunnel instead (`pair.Tunnel`), after a confirmation: the application runs `cloudflared` (the one
+  that `VFOX_PLUS_CLOUDFLARED` names, one beside the application or on `PATH`, or a pinned release
+  that it downloads once and checks by its SHA-256, `pair/cloudflared.go`), takes the random
+  `trycloudflare.com` address that it prints, and ends it with the server. Pairing links and the
+  code carry the public address.
 - **Settings are applied at once.** `Host` listens to the settings and applies the difference
   (`Host.Apply`); it notifies its own listeners, which the window redraws on and the paired pages
   learn of by a `web` event.

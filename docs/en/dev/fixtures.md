@@ -100,7 +100,8 @@ Expected results by parser:
 | `config`        | stdout           | Every `key = value` entry, in output order.                               |
 | `finalProgress` | stderr lines     | The last download progress (0–1) found, or `null` if there is none.       |
 | `error`         | stdout + stderr  | The one-line error summary shown to users.                                |
-| `doctor`        | stdout           | `ok`, `count` and `findings` of `vfox doctor --json`.                     |
+| `doctor`        | stdout           | `ok`, `count` and `findings` of `vfox doctor --json`, each with its `detail` and the `action` of the application where it has them. |
+| `detect`        | stdout           | `found` installs (`version`, `path`, `note`) and `skipped` ones (`version`, `reason`, `existing`, and `path` where vfox says it) of `vfox link --detect`. |
 | `aliases`       | stdout           | Every alias as `sdk`, `alias` and `target`.                               |
 | `versionDetail` | stdout           | `name`, `version`, `installed`, `origin`, `target` and `home` of `vfox info --json`. |
 
@@ -113,16 +114,19 @@ error summary follows the rules in the
 `vfxtool capture` adds vfox-java and vfox-flutter last, so that the outputs of the
 other cases do not list them, and captures their searches: `search-java` (OpenJDK, the
 list without an argument), `search-java-tem` (one distribution), `search-java-all`
-(every distribution, 2,683 versions) and `search-flutter` (460 versions on Linux x64: the
+(every distribution, 2,683 versions) and `search-flutter` (484 versions on Linux x64: the
 channels as notes, the Dart SDK as the bundled tool, the architecture suffixes and the
-OpenHarmony builds). They were captured with vfox-java 0.6.5, vfox-flutter 0.2.5 and
+OpenHarmony builds). They were captured with vfox-java 0.6.5, vfox-flutter 0.2.9 and
 vfox-nodejs 0.5.4, and the profiles of `core/profile` are tested against them: every
 version name of `search-java-all` carries a short name that the profile knows.
 
-`doctor`, `doctor-json` (`vfox doctor [--json]` with nothing installed),
-`alias-list` (no aliases) and `info-json` (`vfox info --json nodejs`) cover the
-new read-only commands of vfox 1.1.0. `vfox list` keeps only the version name
-when it carries `(linked → …)` and `[alias: …]` annotations.
+`doctor`, `doctor-json` (`vfox doctor [--json]` with nothing installed, in an
+activated shell, as `__VFOX_SHELL` says), `alias-list` (no aliases) and
+`info-json` (`vfox info --json nodejs`) cover the new read-only commands of vfox
+1.1.0. `doctor-json-not-activated` is `vfox doctor --json` outside of an activated
+shell, as the application runs it: it finds `path.not-activated` and exits with 1.
+The fake vfox answers with it when `__VFOX_SHELL` is empty. `vfox list` keeps only
+the version name when it carries `(linked → …)` and `[alias: …]` annotations.
 
 Their versions are faked, like those of Node.js and Maven that `list` shows: the tool
 creates a directory for each version, so that nothing is downloaded. `list-profiles` and
@@ -130,8 +134,9 @@ creates a directory for each version, so that nothing is downloaded. `list-profi
 in use, 25.0.4+9-librca-fx and 25.0.2+10) and Flutter (3.47.7-x64 in use, 3.44.9-x64) next to
 Node.js and Maven, and `info-java` and `info-flutter` are what the two plugins say about
 themselves. The fake vfox serves them for `list` and `current` when
-`VFOX_PLUS_FAKE_INVENTORY=profiles` is set, which the screenshots of those plugins need; the
-searches and the plugin information it always serves.
+`VFOX_PLUS_FAKE_INVENTORY=profiles` is set, as for the development container of the pictures and the
+computer that the memory of the phone app is measured against; the searches and the plugin information it
+always serves.
 
 `vfxtool capture` adds vfox-python last as well, from the zip that `VFOX_PYTHON_PLUGIN` names: when
 these were captured the registry listed 0.6.3, and the profile follows 0.6.4, which the zip is of.
@@ -148,7 +153,46 @@ Deno, Groovy, Scala, Zig, clang and Elixir. It captures `search-<plugin>` and `i
 installed. Each plugin is added from the zip that `VFOX_PLUGIN_ZIPS` names (`<dir>/vfox-<plugin>.zip`), which is the
 release that its profile follows. The mode adds these captures to the fixtures that are there and leaves the others
 as they are. The fake vfox serves the list and current of that machine when `VFOX_PLUS_FAKE_INVENTORY=plugins` is set,
-which the end-to-end scenario `plugins` needs. `cases.json` holds their expected values.
+which the end-to-end scenario `plugins` needs. `cases.json` holds their expected values. The captures of
+the other official plugins are those of the [machine with every official plugin](#a-machine-with-every-official-plugin).
+
+## A machine with SDKs of its own
+
+The captures named `*-system` are of vfox 1.1.0 on a machine that has SDKs it did not install:
+`list-system`, `current-system`, `doctor-json-system` and `doctor-json-system-not-activated` (a
+Flutter that upgraded itself, a linked one that changed, a version without a receipt and a link to a
+folder that is gone), and `detect-system-<plugin>` for java, flutter, golang, nodejs and maven, with
+installs found and left out, and mvn2, whose plugin cannot look. `vfxtool capture` does not make
+them: they were taken in a Linux user namespace with a throw-away home (`/home/u`), the SDKs below
+`/opt` and small plugins written for it, whose hooks return the installs and the commit that vfox
+compares. Every file is as vfox printed it, with the same escaping.
+
+## A machine with every official plugin
+
+The files named `*-official` are the machine of a person who uses every official plugin of vfox:
+clang, CMake, Dart, Deno, .NET, Elixir, Erlang/OTP, etcd, Flutter, Go, Gradle, Groovy, Java,
+Kotlin, Maven, Node.js, PHP, Python, Scala and Zig, 64 versions of them, with linked and aliased
+ones among them: `list-official`, `current-official` (Zig has no version in use),
+`alias-list-official` (`java@lts`, `nodejs@lts`, and `nodejs@old`, whose version is not installed),
+`doctor-json-official[-not-activated]` (errors, warnings and notices about many of the plugins,
+which vfox lists by plugin and version, so that an error of one of the last comes after the notices of
+the first) and `detect-official-<plugin>` for java, golang and nodejs, whose finds leave out a version
+that vfox has already. vfox did not print them: they are written in the format that vfox 1.1.0 prints, so
+that every interface is held to a machine with many plugins and versions.
+
+The searches and the plugin information of its plugins are captures of vfox 1.1.0.
+`vfxtool capture -official` adds the captures that no other mode makes, `search-<plugin>` and
+`info-<plugin>` for CMake, Dart, .NET, Go, Gradle, Kotlin and PHP, and `info-maven` (the search of Maven is
+`search-maven-installed`), adding each plugin from the zip that `VFOX_PLUGIN_ZIPS` names, or from the
+registry; it leaves the other captures as they are. Gradle is captured with vfox-gradle 0.1.5, which reads
+the releases from Gradle's version service.
+
+The tests of the application answer with these files (`testsupport.OfficialRunner`), and so does the fake
+vfox. Every official plugin can look for the SDKs of the computer: both answer `link --detect` for flutter
+and maven with the captures of the machine above, and for java, golang and nodejs with their own, and say
+that the other plugins find nothing new. Both answer `alias list`, of every plugin or of one, `vfox info
+<plugin>@<version>` with the folder of an installed version, and `vfox current` in a project with the versions
+that the project asks for and that are installed.
 
 ## Updating for a new vfox release
 
@@ -157,7 +201,8 @@ which the end-to-end scenario `plugins` needs. `cases.json` holds their expected
 2. Copy `cases.json` from the previous version, then compare the new output
    with the old output (`diff -r`) and adjust the expected values. Keep the
    directory of the previous version when its output differs, so that the
-   parsers stay tested against the previous version when its output differs.
+   parsers are tested against both (vfox 1.0.13 moved errors from standard
+   output to standard error).
 3. Run the parser tests, for example `cd mygo && go test ./core/...`.
 4. Document any change of the output format in
    [the CLI contract](vfox-cli-contract.md).
@@ -168,7 +213,11 @@ which the end-to-end scenario `plugins` needs. `cases.json` holds their expected
 answers the read-only commands with the captures of `vfox-1.1.0/` (or of
 `VFOX_PLUS_FIXTURES`), pretends to install versions with a progress bar on
 standard error, and fails like vfox when `vfox use` runs without the hook
-environment. The end-to-end tools install it by copying the vfxtool binary
+environment. `VFOX_PLUS_FAKE_INVENTORY` chooses what its machine has: `profiles`, `python`, `plugins`,
+`system`, the [machine with SDKs of its own](#a-machine-with-sdks-of-its-own), whose
+`link --detect` and `doctor --json` it replays, or `official`, the
+[machine with every official plugin](#a-machine-with-every-official-plugin); without it,
+`link --detect` finds nothing new. The end-to-end tools install it by copying the vfxtool binary
 itself to a file named `vfox`: executed under that name, it answers vfox
 commands instead of running a subcommand (see `cmd/vfxtool`). It also checks
 what the CLI contract requires of the caller:

@@ -342,7 +342,7 @@ func TestTheMeasurementLinesAreTheArtifactsOfTheReport(t *testing.T) {
 }
 
 // TestPrivateRowsAreJudgedByTheirOwnNoise checks the private memory of the lightweight mode: the number in MB
-// with one decimal, its difference from main, and bold only past the larger of 2 MB and 5 % of main.
+// with one decimal, its difference from main, and bold only past the larger of 1 MB and 5 % of main.
 func TestPrivateRowsAreJudgedByTheirOwnNoise(t *testing.T) {
 	kb := func(v int64) *int64 { return &v }
 	for _, c := range []struct {
@@ -354,6 +354,8 @@ func TestPrivateRowsAreJudgedByTheirOwnNoise(t *testing.T) {
 	}{
 		{"no change", kb(14336), kb(14336), false, "14.0 MB", "14.0 MB"},
 		{"+0.5 MB is within the noise", kb(14848), kb(14336), false, "14.5 MB (+0.5)", "14.0 MB"},
+		{"+1.4 MB is a change", kb(15770), kb(14336), false, "15.4 MB (**+1.4**)", "14.0 MB"},
+		{"5 % of a large main is the bound where it is more than 1 MB", kb(41984), kb(40960), false, "41.0 MB (+1.0)", "40.0 MB"},
 		{"+4.5 MB is a change", kb(19456), kb(14848), false, "19.0 MB (**+4.5**)", "14.5 MB"},
 		{"-3 MB is a change", kb(11264), kb(14336), false, "11.0 MB (**-3.0**)", "14.0 MB"},
 		{"a difference that rounds to nothing", kb(14337), kb(14336), false, "14.0 MB (0.0)", "14.0 MB"},

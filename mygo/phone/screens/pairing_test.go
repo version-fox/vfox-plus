@@ -16,6 +16,7 @@ package screens
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -52,8 +54,12 @@ const pairTestToken = "good-token"
 // pairTestSession is the session that the fake computer gives a phone that pairs.
 const pairTestSession = "session-of-the-test"
 
-// pairTestInventory is the inventory of the fake computer: vfox 0.6.0, with Go in use.
-const pairTestInventory = `{"vfox":{"availability":"ready","version":"0.6.0"},` +
+// pairTestInventory is the inventory of the fake computer: vfox 0.6.0, which three shells
+// activate, Bash first, with Go in use.
+const pairTestInventory = `{"vfox":{"availability":"ready","version":"0.6.0","activations":[` +
+	`{"shell":"bash","name":"Bash","kind":"startup","file":"~/.bashrc","command":"eval \"$(vfox activate bash)\""},` +
+	`{"shell":"nushell","name":"Nushell","kind":"once","command":"vfox activate nushell"},` +
+	`{"shell":"clink","name":"Clink","kind":"script","command":"clink info","url":"https://example.org/clink_vfox.lua"}]},` +
 	`"installed":{"loading":false,"value":[{"Name":"go","Versions":["1.22.0"],"Current":"1.22.0","HasCurrent":true},` +
 	`{"Name":"node","Versions":["20.1.0"],"Current":"","HasCurrent":false}]},` +
 	`"registry":{"loading":false,"value":[]},"config":{"loading":false,"value":[]},"complete":true}`
@@ -78,15 +84,87 @@ type pairDesktop struct {
 	inventoryStatus int
 	// doctor is the body of GET /api/doctor.
 	doctor string
-	// tasks are the requests of POST /api/tasks, in order.
-	tasks []remote.TaskRequest
+	// tasks are the requests of POST /api/tasks, in order, and taskList the body of
+	// GET /api/tasks.
+	tasks    []remote.TaskRequest
+	taskList string
+	// doctorReads counts the requests of GET /api/doctor.
+	doctorReads int
+	// environments are those of GET /api/environments, none for an older computer, and
+	// inventories their bodies of GET /api/environments/<id>/inventory.
+	environments []remote.Environment
+	inventories  map[string]string
+	// holdStart, when set, keeps the computer from answering a start until it is
+	// closed.
+	holdStart chan struct{}
+	// starts are the environments that the phone started, in order, and unreached
+	// why the computer cannot connect to the SSH hosts that it cannot reach.
+	starts    []string
+	unreached map[string]remote.SSHFailure
+	// scene is the body of GET /api/scene; a computer with an older vfox+ answers
+	// nothing of it, nor of its shells and the SDKs of its system, whose bodies are
+	// shells and system, and looks counts the requests to look for them again.
+	scene, shells, system string
+	looks                 int
+	// links are the installs of the tasks addAndLink, in order, refused the answers
+	// with 400 to the tasks of a path or of a plugin that they are the key of, and
+	// detects the plugins that the phone had look again.
+	links   [][]remote.LinkedInstall
+	refused map[string]string
+	detects []string
+	// greets has the event stream say hello as it opens, as the computer does, and
+	// streams counts the event streams that opened.
+	greets  bool
+	streams int
+	// installers is where installing vfox stands, by environment, which a computer
+	// with an older vfox+ does not answer; installerAsks are the environments that
+	// the phone asked whether vfox can be installed there, installerReads the reads
+	// of it, as "environment query", which answer installerStatus when it is not 0,
+	// as asks do, and those
+	// that ask to look again lookStatus, and installs the installs asked for, as
+	// "environment version".
+	installers      map[string]remote.Installer
+	installerAsks   []string
+	installerReads  []string
+	installerStatus int
+	lookStatus      int
+	installs        []string
+	// events are the events that a test sends over the event stream.
+	events chan [2]string
+	// checksAgain has the computer check vfox again, and tell of it, as it answers
+	// what a vfox that does not run is checked for: its health, the aliases and what
+	// a plugin finds. probes are those requests, and probed runs as each comes, with
+	// mu held. refreshed runs as the phone has the computer look for its
+	// environments again, with mu held. profile is that of every plugin, none of
+	// which has one while it is "".
+	checksAgain bool
+	probes      []string
+	probed      func()
+	refreshed   func()
+	profile     string
+}
+
+// rescans is how often the phone had the computer look for its shells or the SDKs
+// of its system again.
+func (fd *pairDesktop) rescans() int {
+	fd.mu.Lock()
+	defer fd.mu.Unlock()
+	return fd.looks
+}
+
+// openStreams is how many event streams opened.
+func (fd *pairDesktop) openStreams() int {
+	fd.mu.Lock()
+	defer fd.mu.Unlock()
+	return fd.streams
 }
 
 // newPairDesktop starts a computer that answers on the loopback address.
 func newPairDesktop(t *testing.T) *pairDesktop {
 	t.Helper()
-	fd := &pairDesktop{inventory: pairTestInventory, doctor: `{"ok":true,"findings":[]}`}
+	fd := &pairDesktop{inventory: pairTestInventory, doctor: `{"ok":true,"findings":[]}`, taskList: `[]`, events: make(chan [2]string, 16)}
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/vfox/installer", fd.serveInstaller)
 	mux.HandleFunc("/auth/connect/", fd.connect)
 	mux.HandleFunc("/api/settings", func(w http.ResponseWriter, r *http.Request) {
 		pairWriteJSON(w, `{"vfoxExecutable":"","extraEnvironment":{},"language":"system","updateMirror":""}`)
@@ -95,20 +173,79 @@ func newPairDesktop(t *testing.T) *pairDesktop {
 		// A stream that stays open, as the computer keeps it.
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
+		fd.mu.Lock()
+		greets := fd.greets
+		fd.mu.Unlock()
+		if greets {
+			_, _ = fmt.Fprint(w, "event: hello\ndata: {}\n\n")
+		}
 		if flusher, ok := w.(http.Flusher); ok {
 			flusher.Flush()
 		}
-		<-r.Context().Done()
+		fd.mu.Lock()
+		fd.streams++
+		fd.mu.Unlock()
+		for {
+			select {
+			case event := <-fd.events:
+				_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event[0], event[1])
+				if flusher, ok := w.(http.Flusher); ok {
+					flusher.Flush()
+				}
+			case <-r.Context().Done():
+				return
+			}
+		}
 	})
 	mux.HandleFunc("/api/inventory", fd.serveInventory)
 	mux.HandleFunc("/api/doctor", func(w http.ResponseWriter, r *http.Request) {
 		fd.mu.Lock()
 		body := fd.doctor
+		fd.doctorReads++
+		fd.probeLocked(r.URL.Path)
 		fd.mu.Unlock()
 		pairWriteJSON(w, body)
 	})
 	mux.HandleFunc("/api/tasks", fd.createTask)
-	fd.server = newTLSServer(t, mux)
+	mux.HandleFunc("/api/scene", func(w http.ResponseWriter, r *http.Request) {
+		fd.mu.Lock()
+		body := fd.scene
+		fd.mu.Unlock()
+		if body == "" {
+			http.NotFound(w, r)
+			return
+		}
+		pairWriteJSON(w, body)
+	})
+	for path, body := range map[string]*string{"/api/shells": &fd.shells, "/api/system": &fd.system} {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			fd.mu.Lock()
+			if r.URL.Query().Get("refresh") == "true" {
+				fd.looks++
+			}
+			answer := *body
+			fd.mu.Unlock()
+			if answer == "" {
+				http.NotFound(w, r)
+				return
+			}
+			pairWriteJSON(w, answer)
+		})
+	}
+	mux.HandleFunc("/api/sdks/", func(w http.ResponseWriter, r *http.Request) {
+		name, found := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api/sdks/"), "/detect")
+		if !found {
+			http.NotFound(w, r)
+			return
+		}
+		fd.mu.Lock()
+		fd.detects = append(fd.detects, name)
+		fd.mu.Unlock()
+		pairWriteJSON(w, `[]`)
+	})
+	mux.HandleFunc("/api/environments", fd.serveEnvironments)
+	mux.HandleFunc("/api/environments/", fd.serveEnvironment)
+	fd.server = newTLSServer(t, fd.withPlugins(mux))
 	fd.certificate = fd.server.Certificate().Raw
 	fd.fingerprint = pairing.FormatFingerprint(fd.certificate)
 	return fd
@@ -151,23 +288,57 @@ func (fd *pairDesktop) serveInventory(w http.ResponseWriter, r *http.Request) {
 	pairWriteJSON(w, body)
 }
 
-// createTask records the task the phone starts, and answers it as queued.
+// createTask records the task the phone starts, and answers it as queued; a read
+// lists the tasks.
 func (fd *pairDesktop) createTask(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		fd.mu.Lock()
+		body := fd.taskList
+		fd.mu.Unlock()
+		pairWriteJSON(w, body)
+		return
+	}
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	var request remote.TaskRequest
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+	var body struct {
+		remote.TaskRequest
+		Links []remote.LinkedInstall `json:"links"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	request := body.TaskRequest
 	fd.mu.Lock()
 	fd.tasks = append(fd.tasks, request)
+	if request.Operation == "addAndLink" {
+		fd.links = append(fd.links, body.Links)
+	}
+	reason, refused := fd.refused[cmp.Or(request.Path, request.Source)]
 	fd.mu.Unlock()
+	if refused {
+		http.Error(w, reason, http.StatusBadRequest)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_, _ = fmt.Fprint(w, `{"id":1,"operation":"doctorAdopt","status":"queued","commandLine":"","createdAt":"","log":[],"droppedLines":0}`)
+}
+
+// linked returns the installs of the tasks addAndLink, in order.
+func (fd *pairDesktop) linked() [][]remote.LinkedInstall {
+	fd.mu.Lock()
+	defer fd.mu.Unlock()
+	return slices.Clone(fd.links)
+}
+
+// detected returns the plugins that the phone had look again, in order.
+func (fd *pairDesktop) detected() []string {
+	fd.mu.Lock()
+	defer fd.mu.Unlock()
+	return slices.Clone(fd.detects)
 }
 
 // tasksStarted returns the tasks the phone started, in order.
@@ -352,7 +523,7 @@ func TestTheDeepLinkOpensTheFingerprintDialog(t *testing.T) {
 }
 
 // TestTrustAndPairPairsThePhoneAndPrintsTheLine checks the confirmation: the phone pairs
-// once the user taps Trust and pair, goes to the home tab, and the standard output has
+// once the user taps Trust and pair, goes to the overview, and the standard output has
 // the line of the pairing.
 func TestTrustAndPairPairsThePhoneAndPrintsTheLine(t *testing.T) {
 	fd := newPairDesktop(t)
@@ -701,4 +872,51 @@ func TestARefusedLinkSaysSoInTheDialog(t *testing.T) {
 		t.Errorf("a refused link paired the phone: %v", root.Service().Status().Session)
 	}
 	pairSavePicture(t, tt, "pair-refused")
+}
+
+// TestTheWaysToGetALinkNeverBreakTheirLabels checks that the three buttons that get a
+// pairing link are side by side where their labels have the room, and one above the
+// other otherwise, as on a phone of 360 dp, and that no label is broken.
+func TestTheWaysToGetALinkNeverBreakTheirLabels(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		language i18n.Language
+		width    int
+		scale    float32
+		stacked  bool
+	}{
+		{"wide", i18n.English, 480, 1, false},
+		{"narrow", i18n.English, 360, 1, true},
+		{"narrow, Chinese", i18n.Chinese, 360, 1, false},
+		{"narrow, Chinese, large text", i18n.Chinese, 360, 2, true},
+		{"wide, large text", i18n.English, 480, 1.3, false},
+		{"wide, larger text", i18n.English, 480, 2, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := newRoot(t)
+			i18n.SetLanguage(c.language)
+			tt := ui.NewTesterWith(root.View, c.width, 900, ui.TesterOptions{Preferences: ui.Preferences{TextScale: c.scale}})
+			settle(tt)
+			var buttons []ui.AccessInfo
+			for _, key := range []string{"pairPaste", "pairPhoto", "pairPicture"} {
+				button, ok := tt.AccessByRole(ui.RoleButton, i18n.Text(key))
+				if !ok {
+					t.Fatalf("no button %q; the frame shows %q", i18n.Text(key), tt.Texts())
+				}
+				buttons = append(buttons, button)
+			}
+			for _, b := range buttons {
+				// One line of text, with its padding, is 40 dp high at the default size.
+				if limit := 40*c.scale + 8; b.Bounds.H > limit {
+					t.Errorf("%q is %v dp high: its label is broken", b.Name, b.Bounds.H)
+				}
+				if b.Bounds.X < 0 || b.Bounds.X+b.Bounds.W > float32(c.width) {
+					t.Errorf("%q spans %v to %v of a window of %d", b.Name, b.Bounds.X, b.Bounds.X+b.Bounds.W, c.width)
+				}
+			}
+			if stacked := buttons[0].Bounds.Y < buttons[1].Bounds.Y; stacked != c.stacked {
+				t.Errorf("stacked %v, want %v: %v %v %v", stacked, c.stacked, buttons[0].Bounds, buttons[1].Bounds, buttons[2].Bounds)
+			}
+		})
+	}
 }

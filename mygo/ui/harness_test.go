@@ -16,8 +16,13 @@ package ui
 
 import (
 	"bytes"
+	"cmp"
+	"errors"
 	"image"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,8 +35,16 @@ import (
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/core/env"
+	"github.com/version-fox/vfox-plus/mygo/core/installs"
+	"github.com/version-fox/vfox-plus/mygo/core/profile"
+	"github.com/version-fox/vfox-plus/mygo/core/profile/profiletest"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/shells"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
+	"github.com/version-fox/vfox-plus/mygo/core/vfoxinstall"
+	"github.com/version-fox/vfox-plus/mygo/internal/fakemachine"
+	"github.com/version-fox/vfox-plus/mygo/internal/fakeshells"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/pair"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -63,6 +76,10 @@ type recorder struct {
 	// pagedOut counts the times that the application told the system that it does not want the
 	// pages of its files for now.
 	pagedOut atomic.Int32
+	// freed counts the times that the application freed the memory of the frames.
+	freed atomic.Int32
+	// main holds what the application asked the main thread to do, until the next frame of the test.
+	main chan func()
 }
 
 // fakeTray is an icon in the tray that shows nothing, and notes what the application asks of
@@ -117,6 +134,14 @@ type fakeWindow struct {
 	mu                        sync.Mutex
 	title                     string
 	invalidated, shown, focus atomic.Int32
+	focused                   func()
+}
+
+func (w *fakeWindow) OnFocus(listener func()) func() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.focused = listener
+	return func() {}
 }
 
 func (w *fakeWindow) Invalidate() { w.invalidated.Add(1) }
@@ -135,6 +160,28 @@ func (w *fakeWindow) windowTitle() string {
 	return w.title
 }
 
+// testShells play the shells of each environment of the tests, and those that it
+// lacks: those of goos on the machine of the application, and those of Linux in
+// the others.
+func testShells(goos string) func(string) shells.Finder {
+	var mu sync.Mutex
+	finders := map[string]*fakeshells.Finder{}
+	return func(id string) shells.Finder {
+		mu.Lock()
+		defer mu.Unlock()
+		finder, ok := finders[id]
+		if !ok {
+			system := "linux"
+			if id == env.LocalID {
+				system = cmp.Or(goos, "linux")
+			}
+			finder = fakeshells.On(system)
+			finders[id] = finder
+		}
+		return finder
+	}
+}
+
 // testApp is the application against the captured output of vfox, drawn without
 // a window.
 type testApp struct {
@@ -150,6 +197,61 @@ type testApp struct {
 	addresses *atomic.Pointer[[]string]
 	// endless says that the page has a list with more rows than any window shows (censusScene.endless).
 	endless bool
+	// shells are those that the environments of the tests play.
+	shells func(string) shells.Finder
+	// commands are the commands that are on the PATH of the machine of the application, for the plugins that could be
+	// added; none until a test sets them.
+	commands *atomic.Pointer[[]vfox.CommandPath]
+	// installs finds the SDKs of the machine of the application besides those of vfox; none until a test gives it a
+	// machine (useMachine).
+	installs *atomic.Pointer[findInstalls]
+	// releases serves the releases of vfox that installing it reads; no request reaches the network.
+	releases *atomic.Pointer[httptest.Server]
+	// environment is that of the machine of the application, which a test may change before the application reads it.
+	environment map[string]string
+	// ssh makes the environments of the SSH hosts of the settings.
+	ssh *testSSHHosts
+}
+
+// releasesTransport answers what installing vfox asks for with the server of a test, and fails every other request, so that
+// no test reaches the network.
+type releasesTransport struct {
+	server *atomic.Pointer[httptest.Server]
+}
+
+func (t releasesTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	server := t.server.Load()
+	if server == nil || request.URL.String() != vfoxinstall.LatestAPI && !strings.HasPrefix(request.URL.String(), server.URL) {
+		return nil, errors.New("the tests reach no network")
+	}
+	redirected := request.Clone(request.Context())
+	if redirected.URL.String() == vfoxinstall.LatestAPI {
+		address, err := url.Parse(server.URL + "/latest")
+		if err != nil {
+			return nil, err
+		}
+		redirected.URL, redirected.Host = address, address.Host
+	}
+	return http.DefaultTransport.RoundTrip(redirected)
+}
+
+// findInstalls is state.WorkspaceOptions.FindInstalls.
+type findInstalls = func(string, map[string][]profile.InstallRule) (installs.Machine, []installs.Install, error)
+
+// useMachine gives the machine of the application the SDKs besides those of vfox of the fake machine of goos, which the
+// application finds from now on.
+func (ta *testApp) useMachine(goos string) {
+	ta.t.Helper()
+	root := ta.t.TempDir()
+	if err := fakemachine.Write(root, goos); err != nil {
+		ta.t.Fatal(err)
+	}
+	find := fakemachine.Finder(root, goos, env.LocalID)
+	ta.installs.Store(&find)
+	// The places that the profiles name are those of its operating system.
+	ta.app.model().Profiles.SetPlatform(profile.Platform{OS: goos, Arch: "amd64"})
+	// The application may have looked already.
+	ta.app.model().System.RescanInstalls()
 }
 
 // setAddresses says which addresses this computer has on the networks it is on. Two addresses of the ranges that are kept
@@ -159,22 +261,64 @@ func (ta *testApp) setAddresses(addresses ...string) { ta.addresses.Store(&addre
 
 func newTestApp(t *testing.T, runner *testsupport.FakeProcessRunner, width, height int, store settings.SettingsStore) *testApp {
 	t.Helper()
-	environment := map[string]string{"HOME": t.TempDir(), "LANG": "en_US.UTF-8"}
-	model := state.NewAppModel(state.AppModelOptions{
-		Runner: runner, SettingsStore: store, Environment: environment,
-		Locator: vfox.NewVfoxLocator(map[string]string{}, func(path string) bool { return path == "/usr/bin/vfox" }),
+	return newTestAppOn(t, "linux", runner, width, height, store)
+}
+
+// newTestAppOn is newTestApp on the operating system goos, which decides what the
+// application says about the shells of the machine, whatever system runs the test.
+// environments are those that the discovery lists besides the machine.
+func newTestAppOn(t *testing.T, goos string, runner *testsupport.FakeProcessRunner, width, height int, store settings.SettingsStore, environments ...env.Environment) *testApp {
+	t.Helper()
+	return newTestAppAt(t, t.TempDir(), goos, runner, width, height, store, environments...)
+}
+
+// newTestAppAt is newTestAppOn with the home directory home, for the files that a test puts there before the application
+// starts to look at them, which it may at its first frame.
+func newTestAppAt(t *testing.T, home, goos string, runner *testsupport.FakeProcessRunner, width, height int, store settings.SettingsStore, environments ...env.Environment) *testApp {
+	t.Helper()
+	environment := map[string]string{"HOME": home, "LANG": "en_US.UTF-8"}
+	shellsOf := testShells(goos)
+	var commands atomic.Pointer[[]vfox.CommandPath]
+	var found atomic.Pointer[findInstalls]
+	var releases atomic.Pointer[httptest.Server]
+	hosts := newTestSSHHosts(t)
+	workspace := state.NewWorkspace(state.WorkspaceOptions{
+		Runner: runner, SettingsStore: store, Environment: environment, OS: goos, Profiles: profiletest.Registry(t, profile.CurrentPlatform()),
+		Locator:  vfox.NewVfoxLocator(map[string]string{}, func(path string) bool { return path == "/usr/bin/vfox" }),
+		Discover: testsupport.Discover(environments...),
+		SSH:      hosts.make,
+		Shells:   shellsOf,
+		// What the plugins that could be added are suggested for does not depend on the machine that runs the tests.
+		FindCommands: func(id string, names []string) ([]vfox.CommandPath, error) {
+			var found []vfox.CommandPath
+			if list := commands.Load(); list != nil && id == env.LocalID {
+				for _, command := range *list {
+					if slices.Contains(names, command.Name) {
+						found = append(found, command)
+					}
+				}
+			}
+			return found, nil
+		},
+		FindInstalls: func(id string, rules map[string][]profile.InstallRule) (installs.Machine, []installs.Install, error) {
+			if find := found.Load(); find != nil {
+				return (*find)(id, rules)
+			}
+			return fakemachine.None(id, rules)
+		},
+		HTTPClient: &http.Client{Transport: releasesTransport{&releases}},
 	})
 	settingsDir := t.TempDir()
 	var addresses atomic.Pointer[[]string]
 	documented := []string{"192.0.2.17", "198.51.100.23"}
 	addresses.Store(&documented)
-	web := pair.NewHost(model, pair.HostOptions{SettingsDir: settingsDir, Addresses: func() []string { return slices.Clone(*addresses.Load()) }})
-	a, err := New(Options{Model: model, Environment: environment, Web: web})
+	web := pair.NewHost(workspace, pair.HostOptions{SettingsDir: settingsDir, Addresses: func() []string { return slices.Clone(*addresses.Load()) }})
+	a, err := New(Options{Workspace: workspace, Environment: environment, Web: web})
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.env.Reg.CollectText = true
-	recording := &recorder{}
+	recording := &recorder{main: make(chan func(), 64)}
 	a.desktop = desktop{
 		openURL: func(address string) { recording.opened = append(recording.opened, address) },
 		copy:    func(text string) { recording.copied = append(recording.copied, text) },
@@ -187,8 +331,10 @@ func newTestApp(t *testing.T, runner *testsupport.FakeProcessRunner, width, heig
 			recording.windows = append(recording.windows, window)
 			return window
 		},
-		quit:    func() { recording.quits++ },
-		pageOut: func() { recording.pagedOut.Add(1) },
+		quit:       func() { recording.quits++ },
+		pageOut:    func() { recording.pagedOut.Add(1) },
+		freeMemory: func() { recording.freed.Add(1) },
+		main:       func(f func()) { recording.main <- f },
 		newTray: func(options trayOptions) (trayIcon, error) {
 			if recording.trayError != nil {
 				return nil, recording.trayError
@@ -199,14 +345,17 @@ func newTestApp(t *testing.T, runner *testsupport.FakeProcessRunner, width, heig
 		},
 	}
 	a.listen()
-	t.Cleanup(model.Dispose)
+	t.Cleanup(workspace.Dispose)
 	web.Start()
 	t.Cleanup(web.Close)
 	tester := mui.NewTester(a.view, width, height)
 	// Springs that jump to their targets keep the tests short: a dialog that
 	// scales in is drawn on the slow path of the renderer for a second.
 	tester.SetPreferences(mui.Preferences{ReduceMotion: true, TextScale: 1})
-	return &testApp{t: t, app: a, runner: runner, desktop: recording, tester: tester, web: web, settingsDir: settingsDir, addresses: &addresses}
+	return &testApp{
+		t: t, app: a, runner: runner, desktop: recording, tester: tester, web: web, settingsDir: settingsDir, addresses: &addresses,
+		shells: shellsOf, commands: &commands, installs: &found, releases: &releases, environment: environment, ssh: hosts,
+	}
 }
 
 func defaultApp(t *testing.T) *testApp {
@@ -219,20 +368,34 @@ func defaultApp(t *testing.T) *testApp {
 // start probes vfox and waits for the installed SDKs.
 func (ta *testApp) start() {
 	ta.t.Helper()
-	ta.app.model.Start()
-	ta.until("the installed SDKs", func() bool { return ta.app.model.Installed.HasValue() })
+	ta.app.workspace.Start()
+	ta.until("the installed SDKs", func() bool { return ta.app.model().Installed.HasValue() })
 	ta.settle()
 }
 
 // frame draws what changed outside the view.
 func (ta *testApp) frame() {
 	ta.t.Helper()
+	ta.runMain()
 	ta.tester.Frame()
+}
+
+// runMain does what the application asked the main thread to do.
+func (ta *testApp) runMain() {
+	for {
+		select {
+		case f := <-ta.desktop.main:
+			f()
+		default:
+			return
+		}
+	}
 }
 
 // settle draws frames until the springs and the transitions have ended.
 func (ta *testApp) settle() {
 	ta.t.Helper()
+	ta.runMain()
 	ta.tester.Frame()
 	ta.tester.Advance(time.Second)
 }

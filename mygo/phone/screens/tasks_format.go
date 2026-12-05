@@ -121,17 +121,6 @@ func taskRetryable(status string) bool {
 	return status == remote.TaskFailed || status == remote.TaskCancelled
 }
 
-// tasksBadge is the number on the tasks tab: the tasks that wait or run.
-func tasksBadge(tasks []remote.Task) int {
-	n := 0
-	for _, task := range tasks {
-		if taskActive(task.Status) {
-			n++
-		}
-	}
-	return n
-}
-
 // newestTasks returns the tasks that the list shows, the newest first: at most
 // taskListLimit of them, and the number of the older ones that were left out. It
 // returns a new slice, and does not change tasks.
@@ -161,13 +150,22 @@ func taskFailureText(task remote.Task) string {
 type taskWatch struct {
 	seen   map[int]string
 	looked bool
+	// place names the environment of a task in its message, when it returns one; nil
+	// names none.
+	place func(remote.Task) string
 }
 
-// observe takes the tasks of a look, and returns the messages of the tasks that
-// succeeded, failed or were cancelled since the last look. It keeps the statuses
-// of tasks; a task that the computer no longer lists is forgotten.
-func (w *taskWatch) observe(tasks []remote.Task) []string {
-	var messages []string
+// taskEnd is a task that ended, with the message that says how.
+type taskEnd struct {
+	task remote.Task
+	text string
+}
+
+// observe takes the tasks of a look, and returns the tasks that succeeded, failed or
+// were cancelled since the last look, with their messages. It keeps the statuses of
+// tasks; a task that the computer no longer lists is forgotten.
+func (w *taskWatch) observe(tasks []remote.Task) []taskEnd {
+	var ends []taskEnd
 	next := make(map[int]string, len(tasks))
 	for _, task := range tasks {
 		next[task.ID] = task.Status
@@ -177,15 +175,24 @@ func (w *taskWatch) observe(tasks []remote.Task) []string {
 		if prev := w.seen[task.ID]; prev != remote.TaskQueued && prev != remote.TaskRunning {
 			continue
 		}
+		message := ""
 		switch task.Status {
 		case remote.TaskSucceeded:
-			messages = append(messages, i18n.Text("taskSucceeded"))
+			message = i18n.Text("taskSucceeded")
 		case remote.TaskFailed:
-			messages = append(messages, taskFailureText(task))
+			message = taskFailureText(task)
 		case remote.TaskCancelled:
-			messages = append(messages, i18n.Text("taskCancelled"))
+			message = i18n.Text("taskCancelled")
+		default:
+			continue
 		}
+		if w.place != nil {
+			if place := w.place(task); place != "" {
+				message = place + ": " + message
+			}
+		}
+		ends = append(ends, taskEnd{task: task, text: message})
 	}
 	w.seen, w.looked = next, true
-	return messages
+	return ends
 }

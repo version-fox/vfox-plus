@@ -52,9 +52,9 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
    its certificate, pins it: from then on the app accepts that certificate only, and
    refuses any other one.
 
-| The pairing page | The question that asks to trust the computer | The home page, once the phone is paired |
-| --- | --- | --- |
-| ![The pairing page of the phone app, with the field for the pairing link and the buttons Paste, Photo and Picture](https://iili.io/oFvjPwJ.png) | ![The question Trust this computer?, with the fingerprint of the certificate of the PC and the buttons Cancel and Trust and pair](https://iili.io/oFvw9us.png) | ![The home page of the phone app: the version of vfox, the SDKs in use, the health check and the command for the shell](https://iili.io/oFvwoAu.png) |
+| The pairing page | The question that asks to trust the computer |
+| --- | --- |
+| ![The pairing page of the phone app, with the field for the pairing link and the buttons Paste, Photo and Picture](https://iili.io/onaZb3b.png) | ![The question Trust this computer?, with the fingerprint of the certificate of the PC and the buttons Cancel and Trust and pair](https://iili.io/onwMFSV.png) |
 
 The link works once and expires after five minutes. If the app says that the link is
 invalid, already used or expired, make a new one on the PC.
@@ -63,57 +63,84 @@ The deep link `vfoxplus://pair?link=…` opens the pairing page with the link fi
 and checks the PC in the same way. It never pairs by itself: you still compare the
 fingerprint and tap **Trust and pair**.
 
-## The five tabs
+## The four destinations
 
-The bottom bar has five tabs: **Home** (主页), **SDKs** (SDK), **Plugins** (插件),
-**Tasks** (任务) and **Settings** (设置). They show what the desktop application
-shows, with the differences that [What differs from the desktop application](#what-differs-from-the-desktop-application)
-lists.
+The bottom bar has four destinations, those of the desktop application: **Overview** (总览),
+**Projects** (项目), **Toolchain** (工具链) and **Settings** (设置). While a task runs, waits or has
+failed, a bar above them says so; tap it to open the list of the tasks. They show what the desktop
+application shows, with the differences that
+[What differs from the desktop application](#what-differs-from-the-desktop-application) lists.
 
-| SDKs | The page of an SDK | Plugins |
-| --- | --- | --- |
-| ![The SDKs tab of the phone app, with a search field and the installed SDKs flutter, java, maven and nodejs](https://iili.io/oFvwztj.png) | ![The page of the SDK nodejs, with the tabs Installed, Available and Options, and its installed versions](https://iili.io/oFvwTox.png) | ![The Plugins tab of the phone app, with the actions Update all and Add from source, the search field, the filters All, Official and Community, and the plugins of the registry](https://iili.io/oFvwcHF.png) |
+| Overview | Projects | Toolchain | Settings |
+| --- | --- | --- | --- |
+| ![The overview of the phone app](https://iili.io/onat1N2.png) | ![The projects in the phone app](https://iili.io/onato9R.png) | ![The toolchain in the phone app](https://iili.io/onatunt.png) | ![The settings of the phone app](https://iili.io/onatRPn.png) |
 
-| Adding a plugin | Tasks | Settings |
-| --- | --- | --- |
-| ![The dialog that adds a plugin, with the fields Source URL and Alias, and the button Choose a file under Upload and add](https://iili.io/oFvwMVR.png) | ![The Tasks tab of the phone app, before any task has run](https://iili.io/oFvwNHX.png) | ![The Settings tab of the phone app: This phone, with Pair a new link and Disconnect, and the section Connections](https://iili.io/oFvwsRe.png) |
+Where the computer, or a distribution, a container or a host of it, has no vfox, one that does not work or one
+older than 1.1.0, the app offers **Install vfox** (安装 vfox) or **Update vfox** (更新 vfox), which the computer
+carries out as [its application does](using.md#when-vfox-is-missing), where its vfox+ is new enough to.
 
-**Home** shows the version of vfox with a refresh button, the SDKs in use, and the
-health check: its first five findings, with **Adopt** (纳入) or **Reinstall** (重装)
-where a finding offers them. Below them is the command for the terminal,
-`eval "$(vfox activate bash)"`, with a **Copy** (复制) button.
+**Overview** shows the version of vfox with a refresh button; **Activity** (进行中), the installations that
+run with the stage that vfox is at (resolve, download, verify, unpack), pictured in the mode that its header
+chooses (**Conveyor** 传送带, **Orbit** 轨道仪表, **Loom** 织机, **Locks** 船闸 or **Rhythm** 节拍), with the
+tasks that wait or run; **Needs attention** (待处理), the projects that miss versions, with **Install** (补齐),
+the SDKs of the computer that vfox does not manage yet, with **View** (查看), which opens **SDKs on the
+computer** (电脑上的 SDK): what other tools installed, by SDK, filtered by what installed them. Tap **Link**
+(链接), or **Add and link** (添加并链接) where the plugin is not added yet, or select several and tap **Link N
+selected** (链接所选); a folder that holds other programs too offers **Install with vfox** (用 vfox 安装) once its
+plugin is added. Then the findings of the health check, the worst first (the rest after
+**Show all**), each with what can be done about it, such as **Reinstall** (重装), **Adopt** (纳入) or **Unlink** (取消链接), and its details,
+which say what changed; and **In use** (在用版本), a map of your projects, the versions that they use and the
+plugins drawn as rivers, or the same as a **List** (列表): the global version of each SDK and the versions
+that each project uses. Drag the map or the conveyor sideways to turn it, and tap a node of the map to open
+what it stands for. Below them, **Terminals** (终端) lists the shells of the computer with whether vfox is
+activated in each; open one for the command that activates it and tap **Copy** (复制). Clink also has **Get
+clink_vfox.lua** (获取 clink_vfox.lua). **More shells** (更多终端) below them lists those that vfox works
+with and that the computer lacks: **Download** (下载) opens the official page of one on the phone, and **Copy**
+copies the command that installs it, to run on the computer. With a computer whose vfox+ is older, **Use the versions in a
+terminal** (在终端中使用这些版本) says the same for the shell that you choose. While nothing runs,
+**Recent tasks** (最近任务) lists the last three, and **All tasks** (全部任务) opens them all.
 
-**SDKs** lists the plugins that you have installed, with their current versions, and
-searches them. Open a plugin to see its detail, which has three tabs: **Installed**
-(已安装), which counts its versions; **Available** (可安装); and **Options** (选项),
-which appears when the plugin has options.
+**Projects** lists the folders whose `.vfox.toml` names the versions that they use, which you add on
+the computer; **Add project** (添加项目) offers those of its development containers. The page of a
+project shows each version that its file asks for and what puts it right: **Install** (安装), **Use**
+(使用) an installed version that the name stands for, or **Install missing** (补齐缺失) for all that
+installing puts right. **Add tool** (添加工具) pins an installed version of a plugin in the project,
+**Remove from project** (从项目中移除), in the menu of a tool, takes it out again, and
+the refresh button reads the file again. **Remove from list** (从列表移除) forgets a project that was
+added; its files stay.
 
-Under **Installed**, each version offers **Use globally** (设为全局), **Reinstall**
-(重装), **Name alias** (命名别名) and **Uninstall** (卸载). Under **Available**, you
-search the versions and tap **Install** (安装) or **Install and use** (安装并使用).
-**Install by name…** (按名称安装…) installs a version that the list does not show, and
-**Detect and link** (探测并链接) and **Link existing…** (链接已有…) take the SDKs that are
-already on the PC under vfox-plus. Filter chips above the list narrow it. Under
-**Options**, you find **Plugin variables** (插件变量), each with **Change** (更改),
-**Version files** (版本文件), **Aliases** (别名), each with **Remove alias** (删除别名),
-**Notes** (须知) and **Documentation** (文档).
-
-**Plugins** lists the plugin registry. Search it, filter it with **All** (全部),
-**Official** (官方) or **Community** (社区), and tap **Install** (安装) on a plugin. Each
-card has a **Homepage** (主页) button, which opens the homepage in the browser.
-**Update all** (全部更新) updates the installed plugins, and **Add from source**
-(从来源添加) adds a plugin from a source URL (*Source URL*, 来源地址), with an optional
-alias. Under **Upload & add** (上传并添加) in the same dialog, **Choose a file** (选择文件)
-opens the file picker of the phone: choose a `.zip` archive or a `.lua` script of up to 32 MiB,
-and the app sends it to the PC, which adds the plugin from it, with the alias that you typed.
+**Toolchain** lists the plugins that you have installed, with their current versions, and searches
+them; **Update all** (全部更新) updates them, and **Add plugin** (添加插件) opens the plugin registry.
+Search the registry, filter it with **All** (全部), **Official** (官方) or **Community** (社区), and tap
+**Add** (添加) on a plugin; each card has a **Homepage** (主页) button, which opens the homepage in
+the browser. **Add from source** (从来源添加) adds a plugin from a source URL (*Source URL*, 来源地址),
+with an optional alias. Under **Upload & add** (上传并添加) in the same dialog, **Choose a file**
+(选择文件) opens the file picker of the phone: choose a `.zip` archive or a `.lua` script of up to
+32 MiB, and the app sends it to the PC, which adds the plugin from it, with the alias that you typed.
 Any other file is refused at once.
 
-**Tasks** lists the changes that the PC runs as tasks, with their states. Tap a task to
-open its output, then use **Cancel** (取消), **Retry** (重试), **Full log** (完整日志) or
-**Copy log** (复制日志). **Clear finished** (清除已完成) forgets the finished tasks. The
-badge on the tab counts the tasks that are queued or running. When a task that was queued
-or running finishes while you look at another tab, a message says so, with **View**
-(查看), which opens Tasks.
+Open a plugin to see its page. **Add version** (添加版本) downloads one, **Link one on this
+computer…** (链接本机已有…) takes an SDK that is already on the PC under vfox-plus, and **Install by
+name…** (按名称安装…) installs a version that the list of downloads does not show. A plugin that can
+look for the SDKs of the PC lists those that it finds under **Found on this computer** (本机发现),
+each with **Link** (链接), and those that other tools installed besides. The tab **Versions** (版本) lists the installed versions, with the tags
+**Global** (全局), the project that uses one, **Linked** (链接) or the version that one copies; each
+offers **Use globally** (设为全局), **Reinstall** (重装), **Name alias** (命名别名) and **Uninstall**
+(卸载). The tab **Options** (选项), which appears when the plugin has options, holds **Plugin
+variables** (插件变量), each with **Change** (更改), **Version files** (版本文件), **Aliases** (别名),
+each with **Remove alias** (删除别名), **Notes** (须知) and **Documentation** (文档). Downloading a
+version searches those that can be installed, filtered by the chips above the list, with
+**Install** (安装) or **Install and use** (安装并使用).
+
+The list of the tasks shows the changes that the PC runs as tasks, with their states. Tap a task to
+open its output, then use **Cancel** (取消), **Retry** (重试), **Full log** (完整日志) or **Copy log**
+(复制日志). **Clear finished** (清除已完成) forgets the finished tasks. When a task that was queued or
+running finishes, a message says so, with **View** (查看): not a success while you see the list of the
+tasks, nor a failure that the bar says. The message of a failure stays until you close it.
+
+| The page of a plugin | Adding a plugin | The tasks |
+| --- | --- | --- |
+| ![The page of nodejs, with its installed versions](https://iili.io/onatMo7.png) | ![The dialog that adds a plugin from a source or a file](https://iili.io/onwMBN1.png) | ![The list of the tasks](https://iili.io/onwMoog.png) |
 
 **Settings** has these sections, from the top:
 
@@ -138,20 +165,21 @@ or running finishes while you look at another tab, a message says so, with **Vie
 The app follows the dark theme of the phone, and its text size and motion follow the
 system's settings.
 
-| The pairing page in the dark theme | The home page in the dark theme |
+| The pairing page in the dark theme | The overview in the dark theme |
 | --- | --- |
-| ![The pairing page of the phone app in the dark theme](https://iili.io/oFvjbat.png) | ![The home page of the phone app in the dark theme](https://iili.io/oFvN9UP.png) |
+| ![The pairing page of the phone app in the dark theme](https://iili.io/onatdZP.png) | ![The overview of the phone app in the dark theme](https://iili.io/onatYcG.png) |
 
 ## When the phone cannot reach the PC
 
-If the phone loses the PC, the app keeps trying. While the PC does not answer, a strip
-above the tabs says *The computer did not answer. Check the network, and that vfox+ runs
-on the computer.* and offers **Retry** (重试).
+If the phone loses the PC, the app keeps trying. When the PC stays out of reach for a few
+seconds, a strip at the top says *The computer did not answer. Check the network,
+and that vfox+ runs on the computer.* and offers **Retry** (重试).
 
 If the session has ended, the pairing page shows *This phone must pair again* (需要重新配对).
 That happens after vfox-plus on the PC restarts, after *Other devices* is turned off, and
-when the session of 24 hours expires. Copy the new link on the PC, then on the pairing page
-tap **Paste** (粘贴) and **Connect** (连接).
+when the session of 24 hours expires. So does a phone that the app was restored to from a backup,
+such as a new one: a backup holds the saved PC, but nothing that signs in. Copy the new link on the
+PC, then on the pairing page tap **Paste** (粘贴) and **Connect** (连接).
 
 If the certificate of the PC has changed, the app refuses to connect and shows *The
 computer's certificate changed* (电脑的证书已经改变). Before you pair again, compare the
@@ -160,8 +188,12 @@ fingerprint in the settings of the PC, as in step 5.
 ## What differs from the desktop application
 
 - **The camera** takes a photo of the code. It does not scan the code live.
-- **Versions** are set globally only, with **Use globally**. The phone cannot pin a
-  version to a project or copy an install path.
+- **Projects** are added on the computer, but for the folders of its development containers, and the
+  phone cannot copy an install path.
+- **Terminals** are activated on the computer: the phone copies what activates them.
+- **SSH hosts** are added, edited and removed on the PC; the phone connects to them. If OpenSSH
+  needs a password or verification code, the prompt appears on the PC; the answer is not sent to
+  the phone.
 - **The certificate, the public address and the public tunnel** are set on the PC only.
 - **Disconnect** forgets the PC on this phone only. The PC keeps the session until it
   expires, after 24 hours; the PC does not revoke it.

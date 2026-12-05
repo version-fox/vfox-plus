@@ -61,15 +61,17 @@ cd mygo/phone && mygo build -platform android/amd64
 `vfxtool prepare` 收集 `mygo` 模块编译进去、手机端应用会引入的翻译、图标与许可证，`vfxtool appicon` 写出应用的图标；
 git 都忽略它们（开发容器创建时两个都已运行过）。APK 与 AAB 在 `mygo/phone/dist/android/` 里，用本机的 debug 密钥签名。要在 Linux 上不用模拟器看屏幕，于 `mygo/` 运行 `go run ./phone`，应用会在手机大小的窗口里打开。要在模拟器上与桌面应用配对，见[运行 App](environment.md#运行-app)。
 
+检查改动用不到这两样：`mygo/` 与 `shared/` 的每次改动，[`phone.yml`](../../../.github/workflows/phone.yml) 都会构建应用，在模拟器上对着假 vfox 驱动它，并把 APK、截图、各份日志与内存读数保存为该次运行的构件，所以很吃电脑资源的安卓构建与模拟器可以只放在 CI 里。
+
 ## 持续集成
 
 | 工作流 | 触发 | 检查 |
 | --- | --- | --- |
-| [`repository.yml`](../../../.github/workflows/repository.yml) | 每次变更 | 许可证头（SkyWalking Eyes）、工作流（actionlint）、vfxtool（`gofmt`、`go vet`、`go test`）、文档语言与链接（`vfxtool docs-check`）、Markdown（markdownlint）、共享 JSON、无二进制文件 |
+| [`repository.yml`](../../../.github/workflows/repository.yml) | 每次变更 | 许可证头（SkyWalking Eyes）、工作流（actionlint）、vfxtool（`gofmt`、`go vet`、`go test`）、文档语言与链接（`vfxtool docs-check`）、Markdown（markdownlint）、共享 JSON、无二进制文件，以及对本仓库一个插件运行[插件仓库调用的工作流](profiles.md) |
 | [`memory.yml`](../../../.github/workflows/memory.yml) | `mygo` 或 `phone` 工作流结束、Pull Request | 在 Pull Request 下评论应用内存及与 `main` 的差异（见[内存评论](memory.md#pull-request-中的内存)） |
-| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`、`shared/` | 格式化与 lint（golangci-lint，含端到端构建标签）、带竞态检测的单元测试与覆盖率门禁、Go 模块许可证、驱动构建好的应用的端到端场景（夹具与真实 vfox）、构建并对着应用运行的网关 Docker 镜像、内存测量、在 Linux、Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上取桌面应用各屏幕的普查、发布构建与冒烟测试、amd64 的 `.deb` 与 `.tar.gz`（lintian 校验并装入干净 Ubuntu 容器），由这个 `.deb` 打包的 core26 classic snap（装好并启动），arm64 的 `.deb` 与 `.tar.gz`（lintian 校验，并核对程序的机器类型；没有 arm64 机器装它们），以及 Windows 11 未签名 `.msix` 和 `.msixbundle`（x64 与 arm64，Linux 上 `vfxtool validate-msix` 校验，Windows Server 2025（x64）与 ARM 版 Windows 11（arm64）上校验并安装/卸载） |
+| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`、`shared/` | 格式化与 lint（golangci-lint，含端到端构建标签）、带竞态检测的单元测试与覆盖率门禁、Go 模块许可证、驱动构建好的应用的端到端场景（夹具与真实 vfox）、真实 vfox 在[开发容器、WSL 发行版与 SSH 主机](environments.md#测试)中的集成测试、在 Linux、macOS 与 Windows 上用真实 vfox 执行[各 Shell 的激活](vfox-cli-contract.md#激活-shell)与[健康检查](vfox-cli-contract.md#健康别名与链接版本)、构建并对着应用运行的网关 Docker 镜像、内存测量、在 Linux、Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上取桌面应用各屏幕的普查、发布构建与冒烟测试、amd64 的 `.deb` 与 `.tar.gz`（lintian 校验并装入干净 Ubuntu 容器），由这个 `.deb` 打包的 core26 classic snap（装好并启动），arm64 的 `.deb` 与 `.tar.gz`（lintian 校验，并核对程序的机器类型；没有 arm64 机器装它们），以及 Windows 11 未签名 `.msix` 和 `.msixbundle`（x64 与 arm64，Linux 上 `vfxtool validate-msix` 校验，Windows Server 2025（x64）与 ARM 版 Windows 11（arm64）上校验并安装/卸载） |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`、`mygo/versions.env`、`shared/sandbox/`、`shared/tooling/` | 构建 Docker 沙箱并在其中分别跑各部分（`vfxtool sandbox check`、`e2e`、`package` 与普查的四组），每部分一个任务 |
-| [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/phone/`、`mygo/pair/`、`mygo/ui/kit/`、`mygo/VERSION`、`mygo/go.mod`、`mygo/go.sum`、`mygo/versions.env`、`shared/tooling/`、`shared/icons.json`、`shared/scripts/sign-apk.ps1` | 为 x86_64 模拟器构建[手机端应用](#手机端应用)的 APK 与 AAB（用 debug 密钥签名），并在模拟器上对着假 vfox 驱动它：经深链与桌面应用配对，逐个访问五个标签页，冷启动测五次取中位数、配对后测一次（见[手机端应用](memory.md#手机端应用)），并拍下它的指南用的图（[截图](#截图)）。Windows 运行器上的一个任务演练发布用的 APK 的签名（见[签名状态](packaging-android.md#签名状态)） |
+| [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`、`shared/` | 为 x86_64 模拟器构建[手机端应用](#手机端应用)的 APK 与 AAB（用 debug 密钥签名），并在模拟器上对着假 vfox 驱动它：经深链与桌面应用配对，逐个访问四个标签页，检查从备份恢复的应用会要求重新配对，冷启动测五次取中位数、配对后测一次（见[手机端应用](memory.md#手机端应用)），再在单独的一次运行里拍图，手动触发时拍它的指南用的图，对着装满官方插件的机器（[截图](#截图)）。Windows 运行器上的一个任务演练发布用的 APK 的签名（见[签名状态](packaging-android.md#签名状态)） |
 | [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`、`mygo/versions.env`、`mygo/phone/versions.env` | 构建[开发容器](environment.md#开发容器)，像编辑器那样启动并使用它：对照固定版本的工具、lint、虚拟显示里的端到端场景、手机端应用的构建，以及用到 Docker 的检查 |
 | [`release.yml`](../../../.github/workflows/release.yml) | 在 `main` 上手动，或 `v*` 标签 | 设定版本并提交到 `main`，打 `v<版本>` 标签，打包（含 Linux arm64 与手机端 APK）并发布 GitHub release，自更新检查读取的就是它 |
 
@@ -214,71 +216,108 @@ vfox 变化时用 `vfxtool capture` 重抓夹具，按
 **桌面应用。** `vfxtool sandbox screenshots` 可复现地把图渲染到
 `dist/sandbox/mygo/screenshots/`：Metacity 加 Yaru 主题画出 Ubuntu 26.04 GNOME
 X11 会话的标题栏，
-Ubuntu 默认壁纸而非裸 X 的黑色。它对着假 vfox 把端到端构建启动八遍，经 mygo 的自动化插件
-把它带到每个页面，页面沉降后用 ImageMagick 截取屏幕：
+Ubuntu 默认壁纸而非裸 X 的黑色。它对着假 vfox 把端到端构建启动十三遍，经 mygo 的自动化插件
+把它带到每个页面，页面沉降后用 ImageMagick 截取屏幕。
+
+图里是一台装着 vfox 全部官方插件、每个插件有多个版本的机器（`VFOX_PLUS_FAKE_INVENTORY=official`，见
+[假 vfox](fixtures.md#假-vfox)），以及五个项目：`polyglot-monorepo` 的 `.vfox.toml` 要求全部二十个插件、缺四个版本，
+`payments-api`、`mobile-app`、`ml-research` 与 `legacy-services` 用到几个已安装的插件。这台机器的列表很长，所以除了
+插件仓库与设置那次运行和窄布局的运行，这些图的窗口是 1280×1120 dp（应用打开时是 1280×820 dp），屏幕是
+1280×1160。每张图与屏幕同宽，高度是窗口上下各加 20 px。这台机器还有其他工具安装的 SDK（`VFOX_PLUS_E2E_MACHINE=1`），
+应用按 SDK 列出它们。
 
 | 运行 | 拍什么 |
 | --- | --- |
-| 普通 | 每个页面 × 双主题 × 双语言：`home`、`sdks`、`available`、`tasks`、`plugins`、`dialog`、`settings`、`dark-expanded`、`dark-sdks`、`dark-available`、`zh-home`、`zh-settings` |
-| `VFOX_PLUS_FAKE_DELAY=4` | 安装中：`installing` |
-| `VFOX_PLUS_FAKE_INVENTORY=profiles` | 一台同时装着 Java、Flutter 与 Node.js 的机器，以及 vfox-plus 为这些插件提供的功能：`java-installed`、`java-available`、`java-choose`、`java-temurin`、`java-install-name`、`java-all`、`flutter-available`、`options`、`options-mirror`、`options-aliases`、`alias-set`、`link-manual`、`zh-options`、`zh-java-available` |
-| `VFOX_PLUS_FAKE_INVENTORY=python` | 一台装着 Python 与其他插件的机器，以及 Python 的选项与 GraalPy 构建的筛选：`python-options`、`python-install-method` 与 `python-graalpy-community`，深色主题下为 `dark-python-options` |
-| `VFOX_PLUS_E2E_WINDOW=412x800` | 窄布局（窗口窄于 600 dp）：`compact-home`、`compact-detail` |
-| 上面两个一起 | 窄布局下 Java 的发行版：`compact-java` |
-| `VFOX_PLUS_E2E_ADDRESSES=192.168.1.20` | 其他设备的设置，像用户操作那样一步步走：尚未允许时的分区、允许其他设备连接前的询问、随之出现的设置，以及给手机配对的二维码：`web-interface`、`web-allow`、`web-remote`、`web-pair` |
+| 工具链 | 工具链与可下载的 Node.js 版本、带导航标签的总览，以及深色主题下 Java 与 Node.js 的版本：`toolchain`、`download`、`dark-expanded`、`dark-toolchain`、`dark-download` |
+| 插件仓库与设置，用应用打开时的窗口 | `plugins`、`dialog`、`settings`，以及简体中文设置 `zh-settings` |
+| `VFOX_PLUS_FAKE_DELAY=20` | 安装中 `installing`、后面还有任务排队时总览的传送带 `conveyor`，以及任务列表 `tasks` |
+| 项目 | 项目页，以及滚动到“在用版本”地图的总览（双主题、双语言）：`projects`、`overview`、`dark-overview`、`zh-overview`、`zh-projects` |
+| `VFOX_PLUS_E2E_SHELLS=windows` | 带全部健康检查结果的总览 `system-overview`、有改动版本的详情 `finding-drift`、本机上不由 vfox 管理的 SDK `system`，展开了 Windows PowerShell 的 Windows 终端 `terminals`，以及展开的电脑上缺少的终端 `terminals-more` |
+| `VFOX_PLUS_E2E_ENVIRONMENTS` | 电脑之外的两个 WSL 发行版、一个开发容器，以及设置里的一台 SSH 主机：某个发行版的总览 `environment`，全部环境的列表 `environments` |
+| 没有 vfox 的电脑，发布信息由截图程序提供 | 说明此事并提供安装的页面 `vfox-missing`，以及安装会做什么（英文与简体中文）：`install-vfox`、`zh-install-vfox` |
+| 配置档案 | vfox-plus 为它认识的插件（Java、Flutter、Node.js）提供的功能：`java-installed`、`java-available`、`java-choose`、`java-temurin`、`java-install-name`、`java-all`、`flutter-available`、`options`、`options-mirror`、`zh-options`、`zh-java-available`、`options-aliases`、`alias-set`、`link-manual` |
+| Python | Python 的选项与 GraalPy 构建的筛选：`python-options`、`python-install-method` 与 `python-graalpy-community`，深色主题下为 `dark-python-options` |
+| `VFOX_PLUS_E2E_WINDOW=480x960` | 窄布局（窗口窄于 600 dp）：滚动到“在用版本”的总览与一个插件的页面 `compact-overview`、`compact-detail` |
+| 同上，看 Java | 窄布局下 Java 的发行版：`compact-java` |
+| `VFOX_PLUS_E2E_ADDRESSES=192.168.1.20`，用假 vfox 的默认机器 | 其他设备的设置，像用户操作那样一步步走：尚未允许时的分区、允许其他设备连接前的询问、随之出现的设置，以及给手机配对的二维码：`web-interface`、`web-allow`、`web-remote`、`web-pair` |
 | 同上，先选好语言 | 同样四张的简体中文版：`zh-web-interface`、`zh-web-allow`、`zh-web-remote`、`zh-web-pair` |
 
 端到端构建可以用 `VFOX_PLUS_E2E_ADDRESSES`（逗号分隔的列表）被告知这台电脑的地址，而不是从网卡上读。图里
 显示的是 `192.168.1.20`：家用网络常见的那种地址，每次运行都一样，也不属于任何一台机器；没有网络、因而没有
-自己地址的沙箱，也就有了一个可以给手机配对的地址。
+自己地址的沙箱，也就有了一个可以给手机配对的地址。它也可以被告知实际不存在的运行环境：`VFOX_PLUS_E2E_ENVIRONMENTS`
+是一个 JSON 数组（见 [`mygo/environments_e2e.go`](../../../mygo/environments_e2e.go)），其中每个环境都在这台电脑上
+运行假 vfox，设置里的 SSH 主机也一样；`ssh` 类型的环境可以说明无法连接的原因（`Failure`）。为了让图片不依赖机器上的程序，它在 PATH 上不查找任何用于推荐插件的命令，也不查找安装 vfox 时列出的包管理器，只认
+`VFOX_PLUS_E2E_COMMANDS` 列出的命令，如 `python3=/usr/bin/python3,go=/usr/local/go/bin/go`
+（[`mygo/commands_e2e.go`](../../../mygo/commands_e2e.go)）；它扮演 `VFOX_PLUS_E2E_SHELLS` 指定系统（`linux`、`windows` 或
+`darwin`，不设时为本机系统）的 Shell，而不是机器上实际有的（[`mygo/commands_shells_e2e.go`](../../../mygo/commands_shells_e2e.go)）；它不查找其他工具安装的 SDK，只有设置了
+`VFOX_PLUS_E2E_MACHINE` 时查找本机操作系统对应的假机器（[`mygo/internal/fakemachine`](../../../mygo/internal/fakemachine/fakemachine.go)，
+见 [`mygo/installs_e2e.go`](../../../mygo/installs_e2e.go)）；安装 vfox 时从 `VFOX_PLUS_E2E_VFOX_RELEASES` 给出的地址读取发布信息，未设置时
+不读取任何地方（[`mygo/releases_e2e.go`](../../../mygo/releases_e2e.go)）。装满官方插件的机器也有自带的 SDK，插件能找到它们，
+`vfox doctor` 对它们有检查项。图里的假 vfox 与项目文件夹放在临时目录下的 `vfox-plus-demo` 里，所以每次运行图里显示的路径都一样；
+这个文件夹已经存在时，命令拒绝启动。
 
 要多拍一张，就在 `shared/tooling/internal/screenshots/screenshots.go` 里该运行的函数
-（`pages`、`installing`、`profiles`、`pythonPages`、`compactPages`、`compactProfiles` 或 `webInterface`）加一句
+（`toolchainPages`、`settingsPages`、`installing`、`projects`、`findings`、`installingVfox`、`environments`、`profiles`、`pythonPages`、`compactPages`、`compactProfiles` 或 `webInterface`）加一句
 `c.shot(s, "名称")`。它之前的步骤像用屏幕阅读器的人一样点击、等待，靠用户看到的名字
-（按钮的标签，或组件给它的 key）找控件，所以改了名的按钮会让场景失败，而不是拍出一张错的图。
+（按钮的标签，或组件给它的 key）找控件，所以改了名的按钮会让场景失败，而不是拍出一张错的图。只构建可见范围附近行的列表
+（插件列表就是这样）要转动滚轮直到那一行露出来（`choose`）。
 
-README 与[用户指南](../user/index.md)引用 `home`、`sdks`、`dark-available`、`installing`、
-`tasks`、`plugins`、`settings`（简体中文是 `zh-settings`）、`compact-home`、`compact-detail`、`java-choose`、
-`java-temurin`、`flutter-available` 与 `options`，以及手机上的网页界面 `webapp-en` 与
-`web-phone-java-temurin`（简体中文是 `webapp-zh` 与 `web-phone-zh-java-temurin`，见下）。
-[使用说明](../user/using.md)引用 `java-install-name` 与 `options-mirror`，中文版引用
-`zh-java-available` 与 `zh-options`。[其他设备指南](../user/remote.md)引用 `web-allow`、
-`web-remote` 与 `web-pair`（简体中文加前缀 `zh-`），以及手机上的网页界面：`web-connections-pair` 与
-`web-connections`（简体中文是 `web-zh-connections-pair` 与 `web-zh-connections`）。
-[安卓 App 指南](../user/android.md)引用 App 的图，[网关指南](../user/gateway.md)引用网关的图（见下）。其余的图
+README 与[用户指南](../user/index.md)引用 `overview`（简体中文是 `zh-overview`）、`projects`（`zh-projects`）、
+`dark-overview`、`environments`、`conveyor`、`toolchain`、`dark-download`、`installing`、`tasks`、`plugins`、`settings`
+（`zh-settings`）、`compact-overview`、`compact-detail`、`java-choose`、`java-temurin`、`flutter-available` 与 `options`；
+浏览器里的网页界面 `web-wide-overview`，以及手机上的 `webapp-en`、`web-phone-project` 与 `web-phone-java-temurin`
+（简体中文是 `webapp-zh`、`web-phone-zh-project` 与 `web-phone-zh-java-temurin`，见下）；还有安卓 App 的
+`android-overview`、`android-projects` 与 `android-sdk`。[使用说明](../user/using.md)引用 `environments`、`projects`
+（`zh-projects`）、`system`、`java-install-name`、`options-mirror` 与 `install-vfox`，中文版引用 `zh-java-available`、
+`zh-options` 与 `zh-install-vfox`。
+[其他设备指南](../user/remote.md)引用 `web-allow`、`web-remote` 与 `web-pair`（简体中文加前缀 `zh-`），以及手机上的
+网页界面：`web-connections-pair` 与 `web-connections`（简体中文是 `web-zh-connections-pair` 与 `web-zh-connections`）。
+[安卓 App 指南](../user/android.md)引用 App 的十一张图，[网关指南](../user/gateway.md)引用网关的图（见下）。其余的图
 是改界面时用来看的，没有文档引用它们。
 
 **Web 界面。** 用应用的端到端构建（在虚拟显示里）与 headless Chrome 渲染，语言为截图固定。`vfxtool webheap`
-可以拍 `--tab` 打开的页面（`home`、`sdks`、`plugins`、`tasks`、`settings`），或 `--scene` 演出的场景：
-`home`、`connections`、`connections-pair`、`flutter-chips`、`java-available`、`java-choose`、`java-temurin`、
+可以拍 `--tab` 打开的页面（`overview`、`projects`、`toolchain`、`registry`、`tasks`、`settings`），或 `--scene` 演出的场景：
+`home`、`map`（滚动到“在用版本”的总览，手机高度的窗口里它排在“待处理”下面）、`project`、`connections`、`connections-pair`、`flutter-chips`、`java-available`、`java-choose`、`java-temurin`、
 `java-install-name`、`options`、`options-mirror`、`options-aliases`、`options-legacy`、`settings-languages`、
-`alias-set`、`link-manual`、`python-options` 与 `python-available`（见 `shared/tooling/internal/webheap/scenes.go`，它的测试会对照
+`alias-set`、`link-manual`、`python-options`、`python-available`，以及在有自带 SDK 的机器上（装满官方插件的机器就是）的 `system`（本机 SDK）、
+`finding`（有改动版本的详情）、`terminals`（电脑有 Windows PowerShell 时展开它，否则展开第一个终端）与 `terminals-more`（展开电脑上缺少的终端）（见 `shared/tooling/internal/webheap/scenes.go`，它的测试会对照
 `mygo/gateway/webapp.html` 检查场景点击的元素）。场景的最后一步会等页面不比窗口宽，所以溢出的布局会让截图失败，而不是
 拍出一张图。每张图都用自己的应用与 HOME，因为所选发行版保存在应用的
 设置里，选了发行版的场景会改变它之后的每一张图。应用允许其他设备（连接卡片与给
 手机配对的二维码需要它：`{"webRemote":true}`）；它被告知文档用的地址（见上）；端到端构建没有
 命令行可打印链接，所以把配对链接写进 `VFOX_PLUS_E2E_LINK` 指定的文件。页面是网关提供的，所以 `shoot`
-也启动网关：它用这个链接，像人在网关页面上那样与应用配对（`--application`）。Java 的场景需要一台装着 Java 和 Flutter 的
-机器，Python 的场景需要一台装着 Python 的机器，主页需要一台没装的，所以假 vfox 的库存是调用时给的变量：
+也启动网关：它用这个链接，像人在网关页面上那样与应用配对（`--application`）。图在装满官方插件的机器上拍，带它的五个项目（由
+`vfxtool demo-projects` 创建），所以假 vfox 的库存是调用时给的变量；连接页不需要项目，拍时不带：
 
 ```sh
 go -C shared/tooling build -o /tmp/vfxtool ./cmd/vfxtool
 /tmp/vfxtool prepare --root mygo && /tmp/vfxtool build --e2e --root mygo /tmp/vfox-plus-e2e
 go -C mygo build -o /tmp/vfox-plus-gateway ./cmd/vfox-plus-gateway
 
+# 假 vfox，以及图里项目的文件夹（图里会显示它们的路径）和列出这些项目的设置。
+demo=/tmp/vfox-plus-demo
+/tmp/vfxtool demo-projects $demo /tmp/demo-settings.json
+mkdir -p $demo/bin && cp /tmp/vfxtool $demo/bin/vfox
+
 # shoot 名称 语言 宽,高 [webheap 的其他选项]
-# INVENTORY=profiles shoot ... 让假 vfox 成为装着 Java 与 Flutter 的机器。
+# INVENTORY=official shoot ... 让假 vfox 成为装满官方插件的机器，NOPROJECTS=1 是没有项目的机器，
+# SHELLS=windows 是带 Windows 终端的机器。
 shoot() {
   name=$1 lang=$2 window=$3; shift 3
   home=/tmp/shot-home
-  rm -rf $home && mkdir -p $home/bin $home/run $home/.config/vfox-plus && chmod 700 $home/run
-  cp /tmp/vfxtool $home/bin/vfox
-  echo '{"webRemote":true}' > $home/.config/vfox-plus/settings.json
+  rm -rf $home && mkdir -p $home/run $home/.config/vfox-plus && chmod 700 $home/run
+  # demo-projects 写出的设置 {"projects":[...]}，接在其他设置后面。
+  projects=$(cat /tmp/demo-settings.json)
+  projects=",${projects#\{}"
+  [ -n "${NOPROJECTS:-}" ] && projects='}'
+  echo '{"webRemote":true,"vfoxExecutable":"'$demo'/bin/vfox"'"$projects" > $home/.config/vfox-plus/settings.json
   (
-    export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_RUNTIME_DIR=$home/run PATH=$home/bin:$PATH NO_COLOR=1 \
+    export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_RUNTIME_DIR=$home/run PATH=$demo/bin:$PATH NO_COLOR=1 \
       VFOX_PLUS_FIXTURES=$PWD/shared/fixtures/vfox-1.1.0 VFOX_PLUS_E2E_LINK=$home/link.txt \
       VFOX_PLUS_E2E_ADDRESSES=192.168.1.20
     [ -n "${INVENTORY:-}" ] && export VFOX_PLUS_FAKE_INVENTORY=$INVENTORY
+    [ "${INVENTORY:-}" = official ] && export VFOX_PLUS_E2E_MACHINE=1
+    [ -n "${SHELLS:-}" ] && export VFOX_PLUS_E2E_SHELLS=$SHELLS
     exec setsid xvfb-run -a dbus-run-session -- /tmp/vfox-plus-e2e >$home/app.log 2>&1
   ) &
   app=$!
@@ -303,24 +342,32 @@ shoot() {
   kill $gateway; wait $gateway 2>/dev/null
   kill -- -$app
 }
-shoot webapp-en en 412,915
-shoot webapp-zh zh 412,915
-INVENTORY=profiles shoot web-phone-java-temurin en 412,915 --scene java-temurin
-INVENTORY=profiles shoot web-phone-zh-java-temurin zh 412,915 --scene java-temurin
-shoot web-connections en 412,915 --scene connections
-shoot web-connections-pair en 412,915 --scene connections-pair
-shoot web-zh-connections zh 412,915 --scene connections
-shoot web-zh-connections-pair zh 412,915 --scene connections-pair
-INVENTORY=python shoot web-python-options en 412,915 --scene python-options
-INVENTORY=python shoot web-python-available en 412,915 --scene python-available
-INVENTORY=python shoot web-zh-python-options zh 412,915 --scene python-options
-INVENTORY=python shoot web-zh-python-available zh 412,915 --scene python-available
+INVENTORY=official shoot webapp-en en 412,915 --scene map
+INVENTORY=official shoot webapp-zh zh 412,915 --scene map
+INVENTORY=official shoot web-phone-java-temurin en 412,915 --scene java-temurin
+INVENTORY=official shoot web-phone-zh-java-temurin zh 412,915 --scene java-temurin
+INVENTORY=official shoot web-phone-project en 412,915 --scene project
+INVENTORY=official shoot web-phone-zh-project zh 412,915 --scene project
+INVENTORY=official shoot web-wide-overview en 1280,1150 --scene home
+NOPROJECTS=1 shoot web-connections en 412,915 --scene connections
+NOPROJECTS=1 shoot web-connections-pair en 412,915 --scene connections-pair
+NOPROJECTS=1 shoot web-zh-connections zh 412,915 --scene connections
+NOPROJECTS=1 shoot web-zh-connections-pair zh 412,915 --scene connections-pair
+INVENTORY=official shoot web-python-options en 412,915 --scene python-options
+INVENTORY=official shoot web-python-available en 412,915 --scene python-available
+INVENTORY=official shoot web-zh-python-options zh 412,915 --scene python-options
+INVENTORY=official shoot web-zh-python-available zh 412,915 --scene python-available
+# 供查看的图，没有指南引用它们。
+INVENTORY=official shoot web-system en 1280,800 --scene system
+INVENTORY=official shoot web-finding en 1280,800 --scene finding
+INVENTORY=official SHELLS=windows shoot web-terminals en 1280,800 --scene terminals
+rm -rf $demo /tmp/shot-home /tmp/shot-gateway /tmp/shot.txt /tmp/demo-settings.json
 ```
 
-（`PATH` 首位放一个 `vfox` 可执行文件——`vfxtool` 的复制品配夹具即假
-vfox——SDK 列表才有内容，`INVENTORY=profiles` 让它成为装着 Java 与 Flutter 的机器；
+（假 vfox 是重放夹具的 `vfxtool` 副本，排在 `PATH` 首位，也是设置里指定的那个，所以页面有内容、每次运行显示的路径一样；
+`INVENTORY=official` 让它成为装满官方插件、并有其他工具安装的 SDK 的机器；
 `setsid` 让应用成为自己进程组的组长，`kill -- -$app` 把它连同虚拟显示一起结束；
-`--lang` 固定界面语言；`--window 412,915` 拍手机竖屏，默认是 CI 测量的 1280×800 桌面窗口；
+`--lang` 固定界面语言；`--window 412,915` 拍手机竖屏，默认是 CI 测量的 1280×800 桌面窗口，`web-wide-overview` 用更高的窗口，好露出“待处理”下面的地图；
 `--idle 0` 跳过堆诊断用的、在打开页面上停 20 秒的等待（堆数字只做本地诊断，不进 CI 报告）；
 `--dark` 用深色主题拍；
 `--chrome` 接受任何讲 CDP 的 Chrome，不传则工具在 `$CHROME_BIN` 和 `PATH`
@@ -328,6 +375,8 @@ vfox——SDK 列表才有内容，`INVENTORY=profiles` 让它成为装着 Java 
 （`file webapp-en.png`）：不是每个 Chrome 都保持这么小的窗口。Chrome for
 Testing 156 把 `--window 412,915` 拍成了 500×715 的图，同版本的
 `chrome-headless-shell` 恰好是 412×915，尺寸不对时用 `--chrome` 传它。
+
+场景 `install-vfox` 用于没有 vfox 的电脑（设置中的 `vfoxExecutable` 并不存在）：它打开安装 vfox 的对话框。
 
 **网关。** `vfxtool gateway-shots` 拍它各页的图：它做 `vfxtool gateway-check` 做的事（见[实现指南](implementation-mygo.md)），
 只是用无头 Chrome 代替人，并把 Chrome 每一步显示的画面留下来。它写出 `gateway-intro`（还没有配对的浏览器）、
@@ -347,30 +396,32 @@ unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
 
 （应用的构建就是上面那个；要在仓库根目录运行，命令靠它找假 vfox 的夹具；`--chrome` 和 `webheap` 一样指定 Chrome。）
 
-**Android。** [`phone.yml`](../../../.github/workflows/phone.yml) 的 `emulator` 任务，在驱动应用的那次会话里，拍[手机端 App 指南](../user/android.md)用的图。它对着假 vfox 启动桌面应用的端到端构建，做法与拍桌面图相同：一份名为 `vfox` 的 `vfxtool` 副本排在 `PATH` 最前，设 `VFOX_PLUS_FIXTURES` 与 `VFOX_PLUS_FAKE_INVENTORY=profiles`，家目录独立，于是各标签页显示的是已安装的 Node.js、Java、Flutter 和一个插件仓库，与真人看到的一样。`VFOX_PLUS_E2E_ADDRESSES=10.0.2.2` 是模拟器访问运行器用的地址。任务运行 `vfxtool phone-link`（允许其他设备，并为 `10.0.2.2` 写出配对链接），然后运行 `vfxtool measure-apk --pictures DIR`。后者安装 APK，冷启动应用，再经深链 `vfoxplus://pair?link=…` 与它配对：点按*信任并配对*，逐个访问五个标签页，并为每个标签页保存一张截图与一份无障碍树的导出。配对成功后，应用在日志里写一行 `vfoxplus: paired host=… fingerprint=…`，`measure-apk` 等的就是这一行。首屏是构件 `screenshot-android`；标签页的截图与导出、应用的日志、桌面应用的日志，以及配对后的内存，是构件 `phone-e2e-android`。
+**Android。** [手机端 App 指南](../user/android.md)用的图来自手动触发的 [`phone.yml`](../../../.github/workflows/phone.yml) `emulator` 任务（在它的页面点 *Run workflow*，或 `gh workflow run phone.yml --ref BRANCH`）；Pull Request 与推送时，任务对着一台小机器拍同样的图，走一遍同样的步骤。任务驱动应用两次，每次都重新安装、对着各自的电脑：桌面应用对着假 vfox 的端到端构建，由 [`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh) 按拍桌面图的做法启动：独立的家目录，一份名为 `vfox` 的 `vfxtool` 副本排在 `PATH` 最前，设 `VFOX_PLUS_FIXTURES`、`VFOX_PLUS_FAKE_INVENTORY`，以及该机器的项目（`vfxtool demo-projects` 创建它们，并写进该家目录的设置）。`VFOX_PLUS_E2E_ADDRESSES=10.0.2.2` 是模拟器访问运行器用的地址。第一次运行对着 `profiles`（装了 Node.js、Java 与 Flutter 的机器，两个项目）测量应用的内存（见[手机端应用](memory.md#手机端应用)），所以无论图里拍什么，内存都对着同一台电脑测量。第二次运行拍图：Pull Request 或推送时，在同一台模拟器上再次对着 `profiles`；手动触发时，对着 `official`（装满官方插件的机器及其五个项目，也就是桌面图里的那台），所以各标签页里有的与真人看到的一样，并使用单独的模拟器。测内存那次的模拟器用 SwiftShader 绘制（`-gpu swiftshader_indirect`），与内存报告用来对比的 `main` 上的运行相同。拍指南用图的那台用 `-gpu lavapipe` 启动，此时应用所用的 OpenGL ES 由 ANGLE 在 SwiftShader 的 Vulkan 上绘制，Vulkan 由 Mesa 的 lavapipe 绘制：用 SwiftShader 自带的 OpenGL ES 渲染器时，屏幕上画着 20 个插件的地图，模拟器进程会退出或卡死。Pull Request 与推送时的图（地图是小机器的）由 [`shared/scripts/phone-pictures.sh`](../../../shared/scripts/phone-pictures.sh) 在测内存的那台模拟器上拍；两轮运行中的任何一轮若因模拟器坏掉而失败（[`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)），就换一台新模拟器再跑一次：滚动带地图的概览时，模拟器进程退出过，System UI 也曾连续几分钟不响应；启动后处理器被抢光的模拟器上，安卓曾因 `system_server` 结束而带着所有应用一起重启；还有一台移动网络始终没有起来、WiFi 又时断时续的模拟器，最后没有任何网络能连上电脑。拍指南用图的模拟器运行 AOSP 的系统镜像（`default`），其中没有 Google 应用在首次启动后与这种更慢的绘制争抢处理器，导航方式为手势。绘制仍然很慢，这样的运行可能因系统提示进程无响应而失败：重新触发即可。之前测内存的那次运行即使失败，指南的图仍照常拍。模拟器失败时，任务会打印运行器的核心转储记录与内核日志里与它有关的内容。每次运行都运行 `vfxtool measure-apk`，第二次带 `--pictures DIR`。带 `--loopback-link-file` 与 `--link-host` 时，该工具先经回环服务器与那台电脑配对、允许其他设备，之后每打开一次配对链接，都向电脑要一个给 `10.0.2.2` 的新链接。带 `--mobile-network` 时，从配对会话起设备只用它的移动网络：某些模拟器上它模拟的 WiFi 每隔几秒就掉线，在两种网络之间每切换一次，应用的连接就断一次。切换网络的命令失败时会重新下达（系统重启模拟器的电话进程期间就失败过）；切换不了、或这样连不上电脑时，保留 WiFi。它安装 APK，冷启动应用，再经深链 `vfoxplus://pair?link=…` 与它配对：点按*信任并配对*，逐个访问四个标签页，并为每个标签页保存一张截图与一份无障碍树的导出。配对成功后，应用在日志里写一行 `vfoxplus: paired host=… fingerprint=…`，`measure-apk` 等的就是这一行。首屏是构件 `screenshot-android`；第一次运行的标签页截图与导出、第二次运行的（在 `shots-of-the-pictures` 里）、桌面应用的日志、应用的日志，以及配对后的内存，是构件 `phone-e2e-android`。
 
-图是顺带拍下的，深色的图在系统的深色主题下拍，工具结束时会把主题还原。一共十一张：
+图是顺带拍下的，深色的图在系统的深色主题下拍，工具结束时会把主题还原。配对界面与下面三个标签页的图在读取配对会话的内存之前拍，其余在之后拍。一共十一张：
 
 | 图 | 内容 |
 | --- | --- |
 | `android-pairing`、`android-dark-pairing` | 配对界面，浅色主题与深色主题 |
 | `android-trust` | *信任这台电脑吗？*，带着指纹，在点按它的按钮之前 |
-| `android-home`、`android-sdks`、`android-plugins`、`android-tasks`、`android-settings` | 五个标签页 |
+| `android-projects`、`android-toolchain`、`android-settings` | 其中三个标签页 |
+| `android-dark-overview` | 深色主题下总览的顶部，带“待处理” |
+| `android-overview` | 滚动到在用版本的总览：项目、它们的版本与插件构成的地图 |
 | `android-sdk` | 一个 SDK（`nodejs`）的页面，用返回键关闭 |
 | `android-add-plugin` | 添加插件的对话框，有来源，也有上传文件 |
-| `android-dark-home` | 深色主题下的主页 |
+| `android-tasks` | 任务列表：SDK 页里启动的插件更新，以及缺版本项目的按钮启动的安装 |
 
-让图保持一致靠的是工具的做法，因为应用和系统在被要求之后要过几秒才画出图里的内容，而模拟器又慢。每次切换主题之后，它不断查看状态栏以下的屏幕，直到屏幕变了、并且连续四次查看都不再变化为止，而不是等一个更慢的模拟器会超过的固定时间。没有硬件键盘的模拟器会在添加插件的对话框上弹出软键盘，工具把它收起来：安卓的返回键先关键盘，对话框保留。应用显示“电脑没有响应”的提示条时（在慢模拟器上切换主题之后会短暂出现），它会把这张图重新拍一遍，最多三次。系统用某个进程“没有响应”的对话框盖住屏幕时（*System UI isn't responding*，机器负载高时会出现），工具在读屏幕的任何地方都像人那样点*Wait*。
+让图保持一致靠的是工具的做法，因为应用和系统在被要求之后要过几秒才画出图里的内容，而模拟器又慢。每次切换主题之后，它不断查看状态栏以下的屏幕，直到屏幕变了、并且连续四次查看都不再变化为止，而不是等一个更慢的模拟器会超过的固定时间。比屏幕长的页面会被滑动，直到图需要的东西停在屏幕上该在的位置：总览顶部“在用版本”的标题、工具链里 `nodejs` 那一行，以及安装按钮，且连续两次读屏要看到它停在同一位置：滑过页尾的页面会弹回。滑动之后读到和滑动之前一样的画面时，先重读十秒，再考虑下一次滑动：忙碌的应用会有一阵子仍显示之前的画面，照它再滑一次就会滑过头。切换页签后等该页出现，没出现就再点一次页签。一次滑动是各自独立的事件（`input motionevent`）：按下、越过滑动阈值的移动、移到终点、停在终点的手指的几次移动，然后抬起。`input swipe` 要等应用接收每个事件，在忙碌的模拟器上，光是按下就比整个滑动还久，于是一个移动事件也没发出，应用打开了抬起处下面的东西；而忙碌的应用会一口气接收一次滑动的全部事件，手指若没有停住，页面就会被甩得远远超过终点。把它滑出屏幕的滑动（慢模拟器上页面会被甩出去）会反向滑回来；反向滑回时又把页面甩到尽头的，连续两次滑动画面不变后改回另一个方向。同一方向连滑四次始终看不到目标时也掉头，下一次加倍：忙碌应用的导出会漏掉控件，同样停在页尾的两次导出未必相同。没有任何文字标签的屏幕导出（应用忙得答不出画面上有什么时就会这样）会重新读取。没有硬件键盘的模拟器会在添加插件的对话框上弹出软键盘，工具把它收起来：安卓的返回键先关键盘，对话框保留。应用显示“电脑没有响应”的提示条时（慢模拟器上切换主题之后，连接中断超过几秒就会出现），它会把这张图重新拍一遍，最多三次。因此失败的健康检查在总览里原地显示同样的话，并一直留着：拍图前工具会让它重新检查。丢掉的点按会重做（CI 的慢模拟器上出现过）：90 秒内没有出现任何安装任务时（忙碌的电脑和应用显示它花过超过十秒），回到总览再点一次安装按钮（没点中按钮的点按可能打开了别的页面），任务列表里没有更新任务时再更新一次插件。打开页面或对话框的点按，只有在它之后十秒或更久的连续两次查看里屏幕仍显示被点的东西时才重做：慢模拟器可能显示点按之前的画面，照它再点一次会落在第一次点开的东西上。从标签页之上的页面返回的返回键也按同样的条件重按，条件是屏幕仍是这样一个页面（有返回按钮、没有标签栏）：系统盖到应用上的对话框会吃掉这个键，页面就停在原处。工具也只在屏幕显示这样的页面时才按返回键回到总览：正在重新绘制的应用，其导出可能缺少标签栏，这时在页签页上按返回键会退出应用。系统用某个进程“没有响应”的对话框盖住屏幕时（*System UI isn't responding*，机器负载高时会出现），工具在读屏幕的任何地方都像人那样点*Wait*；别的应用崩溃的对话框（饿着处理器的模拟器上 Google 的应用出现过，*Google keeps stopping*），则点结束该应用的按钮。这样的对话框接连出现时，滑动会等它们消失（最多六分钟），拍到它们的图会重拍。
 
-构件 `phone-pictures` 里每张图都有两份：`raw/` 里是截下来的原样，1080×2400，带着模拟器的状态栏；`framed/` 里是加了框的，由 `vfxtool frame-phone --top 118 NAME.png OUT.png` 生成。它先裁掉状态栏（在这台模拟器上高 118 px）：状态栏显示的是真实时间，系统在那里画的东西每次运行也不一样（Android 的演示模式本可以固定它，但在 CI 的镜像上每次 `enter` 与 `exit` 都会让 System UI 抛异常，并随机让一部分监听者留在演示模式之外：一次运行里是两个 Wi-Fi 图标，下一次是一个）。指南展示的是应用本身。（添加插件对话框那张图裁到 168 px，在 Android 盖在标签页上的那条栏之下，因为对话框的遮罩盖不到它。）然后给图加上手机屏幕的圆角（半径 96 px，圆角外透明）与 5 px 的灰色边框（`#7A7A84`），因为浅色主题的米色屏幕在 GitHub 的白色页面上没有边缘。图都是英文的，两种语言的指南共用。CI 不往图床上传任何东西：从 Pull Request 那次运行下载构件（`gh run download RUN -n phone-pictures`），按下面的方法上传 `framed/` 里的图，并替换两份指南里的链接。
+构件 `phone-pictures` 里每张图都有两份：`raw/` 里是截下来的原样，1080×2400，带着模拟器的状态栏；`framed/` 里是加了框的，由 `vfxtool frame-phone --top 118 NAME.png OUT.png` 生成。它先裁掉状态栏（在这台模拟器上高 118 px）：状态栏显示的是真实时间，系统在那里画的东西每次运行也不一样（Android 的演示模式本可以固定它，但在 CI 的镜像上每次 `enter` 与 `exit` 都会让 System UI 抛异常，并随机让一部分监听者留在演示模式之外：一次运行里是两个 Wi-Fi 图标，下一次是一个）。指南展示的是应用本身。然后给图加上手机屏幕的圆角（半径 96 px，圆角外透明）与 5 px 的灰色边框（`#7A7A84`），因为浅色主题的米色屏幕在 GitHub 的白色页面上没有边缘。图都是英文的，两种语言的指南共用。CI 不往图床上传任何东西：从 Pull Request 那次运行下载构件（`gh run download RUN -n phone-pictures`），按下面的方法上传 `framed/` 里的图，并替换两份 App 指南、两份 README 与两份用户指南首页里的链接。
 
-要在自己的模拟器上拍（[自己的模拟器](environment.md#自己的模拟器)：API 36，1080×2400，420 dpi），就做任务做的事：在仓库根目录对着假 vfox 启动端到端构建（如上），用 `vfxtool phone-link` 写出配对链接，再对 CI 构建出来的 APK（它的构件 `vfox-plus-android-amd64`）运行 `vfxtool measure-apk`，用[手机端应用](memory.md#手机端应用)里给出的选项，再加 `--pictures DIR`。端到端构建的回环链接只能用一次，所以每次运行都要重新启动应用；模拟器上装着别的密钥签名的版本时，先卸载它（`adb uninstall dev.vfox.vfoxplus`）。工具点按的控件在无障碍树里（`adb exec-out uiautomator dump /dev/tty`），按英文与简体中文的标签查找：应用改了标签，工具要随之改（见[维护者注记](packaging-android.md#维护者注记)）。
+要在自己的模拟器上拍（[自己的模拟器](environment.md#自己的模拟器)：API 36，1080×2400，420 dpi），就做第二次运行做的事。把 `vfxtool` 与端到端构建以 `vfxtool` 和 `vfox-plus-e2e` 的名字放进一个目录，在仓库根目录运行 `RUNNER_TEMP=目录 shared/scripts/phone-desktop.sh official`（在 Linux 上，需要 `xvfb-run` 与 `dbus-run-session`；它会停掉正在运行的任何端到端构建，并重建 `/tmp/vfox-plus-demo` 与那台电脑的家目录）。然后对 CI 构建出来的 APK（它的构件 `vfox-plus-android-amd64`）运行 `vfxtool measure-apk`，用[手机端应用](memory.md#手机端应用)里给出的选项，再加 `--pictures DIR` 与 `--loopback-link-file 目录/phone-e2e/official/loopback-link.txt --link-host 10.0.2.2`。端到端构建的回环链接只能用一次、从应用启动起五分钟内有效，所以每次运行前都要刚刚启动应用；模拟器上装着别的密钥签名的版本时，先卸载它（`adb uninstall dev.vfox.vfoxplus`）。工具点按的控件在无障碍树里（`adb exec-out uiautomator dump /dev/tty`），按英文与简体中文的标签查找：应用改了标签，工具要随之改（见[维护者注记](packaging-android.md#维护者注记)）。
 
 **上传。** 上传新图：
 
 ```sh
 curl -s -F key=6d207e02198a847aa98d0a2a901485a5 -F action=upload -F format=json \
-  -F source=@dist/sandbox/mygo/screenshots/home.png https://freeimage.host/api/1/upload |
+  -F source=@dist/sandbox/mygo/screenshots/overview.png https://freeimage.host/api/1/upload |
   jq -r '.image.url'
 ```
 
@@ -400,10 +451,10 @@ key），替换文档中的链接。curl 以 56 退出是连接断了：重试�
 比窗口还高的页面（设置、插件的选项、插件和 Java 发行版的列表：`censusWindow.heightFor`）画在和它一样高的窗口里，
 折叠线以下的内容也算在内；页面仍然比窗口高时，普查就超预算（`Census.Taller`；带着一个比任何窗口能显示的行数都多的列表的页面，
 Node.js 的版本，按它显示出来的行算）。其中六种窗口用系统文字缩放的 130 %、150 % 和 200 %，三种显示中文（场景用英文走到它的屏幕，
-再在那里切换语言）。十四种窗口共 546 个屏幕。以对话框或菜单结尾的场景（`modal`）还要多画在三种窗口里，那是应用能打开的最矮窗口：场景先在够高的窗口里走到
+再在那里切换语言）。十四种窗口共 1504 个屏幕。以对话框或菜单结尾的场景（`modal`）还要多画在三种窗口里，那是应用能打开的最矮窗口：场景先在够高的窗口里走到
 它的屏幕，再把窗口缩矮（`censusWindow.shrunk`），场景要打开的菜单（`open`）则是从它滚动到了的按钮上打开的，就像人做的那样。会滚动的列表
-（`toEnd`）还要在末尾再画一遍，比它矮的窗口里的对话框内容也滚到末尾、再滚回一个窗口的高度，各画一遍。一共 600 个屏幕、79 个末尾和 48 个中间位置，约两分钟：每个屏幕的每一帧都由软件渲染器绘制，开竞态检测要慢三倍，而普查并不需要它，
-所以单元测试在竞态下跳过普查，CI 和沙箱单独用一步来跑。新增一个场景要多画十四次，新增一种窗口要多画二十五次，
+（`toEnd`）还要在末尾再画一遍，比它矮的窗口里的对话框内容也滚到末尾、再滚回一个窗口的高度，各画一遍。一共 1633 个屏幕、196 个末尾和 123 个中间位置，约五分钟：每个屏幕的每一帧都由软件渲染器绘制，开竞态检测要慢三倍，而普查并不需要它，
+所以单元测试在竞态下跳过普查，CI 和沙箱单独用一步来跑。新增一个场景要多画十四次，新增一种窗口要多画一百零八次，
 加之前先掂量；也别指望再开线程，渲染器已经在用多个核了。这台电脑有哪些地址，由测试告诉网页界面
 （`pair.HostOptions.Addresses`）：一个 IPv4 和一个 IPv6，都取自专门留作文档示例的地址段，所以配对的屏幕在每台机器上都一样。
 
@@ -415,7 +466,7 @@ go test ./ui -run TestTheScreensAreWithinTheBudgets
 超预算时会失败，并列出超了哪几项，以及造成超标的文字、行或控件。`VFOX_PLUS_CENSUS=目录` 把每个屏幕的普查
 写到该目录：每屏一个 JSON 文件，外加每屏一行的 `summary.txt`，并把超出预算的屏幕的图
 （`census.<屏幕>.<窗口>.png`）也存进去，好看看数字说的是什么；`VFOX_PLUS_SNAPSHOTS=目录` 再把每个屏幕的图都写出来。
-新增一个屏幕，就在 `censusScenes` 里加一项。
+新增一个屏幕，就在 `censusScenes` 里加一项。名为 `official-*` 的场景展示[装满官方插件的机器](fixtures.md#一台装满官方插件的机器)：五个项目与一长串排队安装；装一两个插件时没问题、装二十个就出问题的页面会超出它们的预算。
 
 另有五个测试用别的窗口、别的文字取这些场景。`TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses` 用系统给 `sans-serif` 和
 `monospace` 的字体画它们（日志里写着那是哪种字体），取三种窗口，约 20 秒；

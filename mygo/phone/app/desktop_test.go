@@ -27,12 +27,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/phone/store"
@@ -44,6 +47,14 @@ const sessionCookie = "vfox-plus-session"
 // uploadedPlugin is a plugin file that the computer received in a form.
 type uploadedPlugin struct {
 	name, content, alias string
+}
+
+// linkedPlugin is a plugin that the computer was asked to add with SDKs of the
+// environment of path.
+type linkedPlugin struct {
+	plugin string
+	links  []remote.LinkedInstall
+	path   string
 }
 
 type desktop struct {
@@ -66,14 +77,28 @@ type desktop struct {
 	settings  remote.AppSettings
 	web       remote.WebState
 	requests  map[string]int
-	uploads   []uploadedPlugin
-	holds     map[string]chan struct{}
-	failures  map[string]int
-	subs      map[chan string]bool
-	streams   int
-	opened    int
-	cut       chan struct{}
-	releases  []func()
+	// queries are the query of the last request of each method and path.
+	queries  map[string]string
+	uploads  []uploadedPlugin
+	linked   []linkedPlugin
+	holds    map[string]chan struct{}
+	failures map[string]int
+	subs     map[chan [2]string]bool
+	// environments are what GET /api/environments lists, and inventories the vfox of
+	// those besides the computer.
+	environments []remote.Environment
+	inventories  map[string]remote.VfoxStatus
+	// projects are the projects of the computer and of every environment.
+	projects remote.Projects
+	// installers are where installing vfox stands, by environment, none of which a
+	// computer with an older vfox+ answers; installs are the installs asked for, as
+	// "environment version".
+	installers map[string]remote.Installer
+	installs   []string
+	streams    int
+	opened     int
+	cut        chan struct{}
+	releases   []func()
 }
 
 // newDesktop starts a computer with one failed task, and a configuration of one key.
@@ -96,10 +121,20 @@ func newDesktop(t *testing.T) *desktop {
 			Log: []string{"no such version"}, HasFullLog: true,
 		}},
 		requests: map[string]int{},
+		queries:  map[string]string{},
 		holds:    map[string]chan struct{}{},
 		failures: map[string]int{},
-		subs:     map[chan string]bool{},
+		subs:     map[chan [2]string]bool{},
 		cut:      make(chan struct{}),
+
+		inventories: map[string]remote.VfoxStatus{},
+		projects: remote.Projects{
+			Projects: []remote.Project{{
+				Path: "/work/app", Name: "app", Source: remote.ProjectAdded, File: true, Missing: 1,
+				Tools: []remote.ProjectTool{{Sdk: "golang", Required: "1.27.0"}},
+			}},
+			Suggestions: []string{"/work/web"},
+		},
 	}
 	// The server logs the handshakes that the tests refuse on purpose: that is noise.
 	d.server = httptest.NewUnstartedServer(d)
@@ -215,6 +250,13 @@ func (d *desktop) countOf(method, path string) int {
 	return d.requests[method+" "+path]
 }
 
+// query returns the query of the last request with method and path.
+func (d *desktop) query(method, path string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.queries[method+" "+path]
+}
+
 // openStreams returns how many event streams are open now.
 func (d *desktop) openStreams() int {
 	d.mu.Lock()
@@ -230,12 +272,20 @@ func (d *desktop) openedStreams() int {
 }
 
 // emit sends an event of kind to the open event streams.
-func (d *desktop) emit(kind string) {
+func (d *desktop) emit(kind string) { d.emitFor(kind, "") }
+
+// emitFor sends an event of kind of the environment, which empty names none of, to
+// the open event streams.
+func (d *desktop) emitFor(kind, environment string) {
+	data := "{}"
+	if environment != "" {
+		data = `{"environment":` + strconv.Quote(environment) + `}`
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for ch := range d.subs {
 		select {
-		case ch <- kind:
+		case ch <- [2]string{kind, data}:
 		default:
 		}
 	}
@@ -254,6 +304,7 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := r.Method + " " + r.URL.Path
 	d.mu.Lock()
 	d.requests[key]++
+	d.queries[key] = r.URL.RawQuery
 	hold := d.holds[key]
 	status, failing := d.failures[key]
 	d.mu.Unlock()
@@ -312,6 +363,10 @@ func (d *desktop) authorized(r *http.Request) bool {
 // ID and an SDK's name are written as :id and :name.
 func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) > 1 && parts[1] == "environments" {
+		d.environmentRoute(w, r, parts[2:])
+		return
+	}
 	shape := make([]string, len(parts))
 	for i, part := range parts {
 		shape[i] = part
@@ -334,6 +389,8 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + strings.Join(shape, "/") {
 	case "GET api/events":
 		d.events(w, r)
+	case "GET api/vfox/installer", "POST api/vfox/installer", "HEAD api/vfox/installer":
+		d.serveInstaller(w, r, remote.LocalEnvironment)
 	case "GET api/settings":
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -369,6 +426,18 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case "GET api/doctor":
 		writeJSON(w, http.StatusOK, remote.DoctorReport{OK: true, Findings: []remote.DoctorFinding{}})
+	case "GET api/scene":
+		writeJSON(w, http.StatusOK, scene.Scene{Map: scene.Map{Nodes: []scene.Node{{ID: "global", Kind: scene.KindGlobal}}}})
+	case "GET api/projects":
+		d.listProjects(w)
+	case "POST api/projects":
+		d.addProject(w, r)
+	case "DELETE api/projects":
+		d.removeProject(w, r.URL.Query().Get("path"))
+	case "POST api/projects/install":
+		d.installProject(w, r)
+	case "GET api/sdks/:name/detect":
+		d.detect(w, name)
 	case "GET api/web":
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -400,6 +469,48 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// environmentRoute answers the routes of the environments, whose path after
+// api/environments is parts.
+func (d *desktop) environmentRoute(w http.ResponseWriter, r *http.Request, parts []string) {
+	d.mu.Lock()
+	listed := remote.Environments{Environments: slices.Clone(d.environments)}
+	d.mu.Unlock()
+	switch {
+	case len(parts) == 0 && r.Method == http.MethodGet, len(parts) == 1 && parts[0] == "refresh" && r.Method == http.MethodPost:
+		writeJSON(w, http.StatusOK, listed)
+	case len(parts) == 2 && parts[1] == "start" && r.Method == http.MethodPost:
+		d.mu.Lock()
+		for i := range d.environments {
+			if d.environments[i].ID == parts[0] {
+				d.environments[i].Running = true
+				d.inventories[parts[0]] = remote.VfoxStatus{Availability: remote.AvailabilityReady, Version: "1.1.0"}
+			}
+		}
+		listed.Environments = slices.Clone(d.environments)
+		d.mu.Unlock()
+		writeJSON(w, http.StatusOK, listed)
+	case len(parts) == 3 && parts[1] == "vfox" && parts[2] == "installer":
+		d.serveInstaller(w, r, parts[0])
+	case len(parts) == 2 && parts[1] == "inventory":
+		d.mu.Lock()
+		status, ok := d.inventories[parts[0]]
+		d.mu.Unlock()
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such environment"})
+			return
+		}
+		writeJSON(w, http.StatusOK, remote.Inventory{Vfox: status, Complete: true})
+	case len(parts) == 2 && parts[1] == "settings" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, remote.AppSettings{VfoxExecutable: "/opt/" + parts[0], ExtraEnvironment: map[string]string{}})
+	case len(parts) == 2 && parts[1] == "tasks" && r.Method == http.MethodPost:
+		d.startTask(w, r)
+	case len(parts) == 2 && parts[1] == "projects" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, remote.Projects{Projects: []remote.Project{{Path: "/in/" + parts[0], Name: parts[0]}}, Suggestions: []string{}})
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such route " + r.URL.Path})
+	}
+}
+
 // events streams the events of the computer: a hello, then the events that emit
 // sends, until the client leaves or the stream is broken.
 func (d *desktop) events(w http.ResponseWriter, r *http.Request) {
@@ -409,7 +520,7 @@ func (d *desktop) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
-	ch := make(chan string, 16)
+	ch := make(chan [2]string, 16)
 	d.mu.Lock()
 	d.subs[ch] = true
 	d.streams++
@@ -426,8 +537,8 @@ func (d *desktop) events(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 	for {
 		select {
-		case kind := <-ch:
-			_, _ = fmt.Fprintf(w, "event: %s\ndata: {}\n\n", kind)
+		case event := <-ch:
+			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event[0], event[1])
 			flusher.Flush()
 		case <-cut:
 			return
@@ -462,10 +573,11 @@ func (d *desktop) inventory() remote.Inventory {
 // startTask queues the task that the request names, and answers 201 with it.
 func (d *desktop) startTask(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		Operation string `json:"operation"`
-		Sdk       string `json:"sdk"`
-		Version   string `json:"version"`
-		Source    string `json:"source"`
+		Operation string                 `json:"operation"`
+		Sdk       string                 `json:"sdk"`
+		Version   string                 `json:"version"`
+		Source    string                 `json:"source"`
+		Links     []remote.LinkedInstall `json:"links"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -473,9 +585,18 @@ func (d *desktop) startTask(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// A plugin that is added with its SDKs is added: the links are tasks of their
+	// own, which the computer queues once vfox has added it.
+	if request.Operation == "addAndLink" {
+		request.Operation = remote.OperationAddPlugin
+		d.linked = append(d.linked, linkedPlugin{plugin: request.Source, links: request.Links, path: r.URL.Path})
+	}
 	task := remote.Task{
 		ID: d.nextID, Operation: request.Operation, Sdk: request.Sdk, Version: request.Version,
 		Status: remote.TaskQueued, CommandLine: "vfox " + request.Operation, Log: []string{},
+	}
+	if id, ok := strings.CutPrefix(r.URL.Path, "/api/environments/"); ok {
+		task.Environment, _, _ = strings.Cut(id, "/")
 	}
 	d.nextID++
 	d.tasks = append(d.tasks, task)
@@ -535,6 +656,13 @@ func (d *desktop) uploaded() []uploadedPlugin {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]uploadedPlugin(nil), d.uploads...)
+}
+
+// linkedPlugins returns the plugins that the computer was asked to add with SDKs.
+func (d *desktop) linkedPlugins() []linkedPlugin {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]linkedPlugin(nil), d.linked...)
 }
 
 // clearFinished forgets the tasks that are not queued or running.
@@ -681,7 +809,7 @@ func (d *desktop) profile(w http.ResponseWriter, name string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	writeJSON(w, http.StatusOK, remote.Profile{
-		Plugin: name, Naming: remote.NamingPlain,
+		Plugin: name,
 		Search: &remote.ProfileSearch{Default: "lts", Current: d.search[name], Choices: []remote.Choice{{Value: "lts"}}},
 		Variables: []remote.Variable{{
 			Key: "VFOX_MIRROR", Kind: remote.VariableURL, Value: d.variables[name+" VFOX_MIRROR"],
@@ -718,6 +846,90 @@ func (d *desktop) putVariable(w http.ResponseWriter, r *http.Request, name strin
 	d.variables[name+" "+request.Key] = request.Value
 	d.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// listProjects answers the projects.
+func (d *desktop) listProjects(w http.ResponseWriter) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	writeJSON(w, http.StatusOK, d.projects)
+}
+
+// addProject adds a folder that the computer suggests, and answers the projects.
+func (d *desktop) addProject(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	index := slices.Index(d.projects.Suggestions, request.Path)
+	if index < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Only suggested projects can be added."})
+		return
+	}
+	d.projects.Suggestions = slices.Delete(slices.Clone(d.projects.Suggestions), index, index+1)
+	d.projects.Projects = append(slices.Clone(d.projects.Projects),
+		remote.Project{Path: request.Path, Name: request.Path[strings.LastIndex(request.Path, "/")+1:], Source: remote.ProjectAdded})
+	writeJSON(w, http.StatusOK, d.projects)
+}
+
+// removeProject forgets a project, and answers the projects.
+func (d *desktop) removeProject(w http.ResponseWriter, folder string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	kept := slices.DeleteFunc(slices.Clone(d.projects.Projects), func(p remote.Project) bool { return p.Path == folder })
+	if len(kept) == len(d.projects.Projects) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "No such project."})
+		return
+	}
+	d.projects.Projects = kept
+	writeJSON(w, http.StatusOK, d.projects)
+}
+
+// installProject queues a task for each tool of a project that only installing
+// puts right, and answers the tasks.
+func (d *desktop) installProject(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	project, ok := d.projects.Find(request.Path)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "No such project."})
+		return
+	}
+	queued := []remote.Task{}
+	for _, tool := range project.Tools {
+		if !tool.Installable() {
+			continue
+		}
+		task := remote.Task{
+			ID: d.nextID, Operation: remote.OperationInstall, Sdk: tool.Sdk, Version: tool.Required,
+			Status: remote.TaskQueued, CommandLine: "vfox install", Log: []string{},
+		}
+		d.nextID++
+		d.tasks = append(d.tasks, task)
+		queued = append(queued, task)
+	}
+	writeJSON(w, http.StatusCreated, queued)
+}
+
+// detect answers what a plugin finds; the plugin "none" cannot look.
+func (d *desktop) detect(w http.ResponseWriter, name string) {
+	if name == "none" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "the plugin cannot detect SDKs installed elsewhere"})
+		return
+	}
+	writeJSON(w, http.StatusOK, []remote.Detected{{Version: "system", Path: "/usr/local"}})
 }
 
 // writeJSON answers v as JSON with status.

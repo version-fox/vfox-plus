@@ -17,6 +17,9 @@ package screens
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+
+	"github.com/egoist/mygo"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/store"
@@ -28,8 +31,11 @@ import (
 // os.UserConfigDir needs no Android code here.
 const configDirName = "vfox-plus"
 
-// The files of the saved computer. The record is not secret; the session is a
-// credential, so it is kept in a file of its own, which the store makes private.
+// The files of the saved computer. The record is not secret. The session is a
+// credential: on Android it is kept in the secret storage of mygo, encrypted with a
+// key of the keystore, so that a backup of the app holds nothing that signs in, and
+// its file is that of the versions before; elsewhere it is kept in a file of its
+// own, which the store makes private.
 const (
 	serverFile  = "server.json"
 	sessionFile = "session.json"
@@ -43,8 +49,12 @@ func newService() (*app.Service, error) {
 		return nil, err
 	}
 	dir = filepath.Join(dir, configDirName)
+	sessions := store.NewFileSessionStore(filepath.Join(dir, sessionFile))
+	if runtime.GOOS == "android" {
+		sessions = store.NewSecretSessionStore(mygo.Secrets, sessions)
+	}
 	return app.NewService(app.Options{
 		Servers:  store.NewFileServerStore(filepath.Join(dir, serverFile)),
-		Sessions: store.NewFileSessionStore(filepath.Join(dir, sessionFile)),
+		Sessions: sessions,
 	})
 }

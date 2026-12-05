@@ -151,5 +151,11 @@ func (g *Gateway) serveInstance(writer http.ResponseWriter, request *http.Reques
 
 // forward sends the request to the instance.
 func (g *Gateway) forward(writer http.ResponseWriter, request *http.Request, up *upstream) {
+	// The proxy reads the body of the request once more after it has sent it, to see that it has ended, and
+	// the instance may answer before that. Over HTTP/1 Go's server closes the body as the answer begins,
+	// unless the handler says that it reads and writes at once: the read would fail, and the proxy would break
+	// off the connection to the instance with the answer cut short. HTTP/2 always allows both, and a writer
+	// that cannot say it has no body to close.
+	_ = http.NewResponseController(writer).EnableFullDuplex()
 	g.proxy.ServeHTTP(writer, request.WithContext(context.WithValue(request.Context(), upstreamKey{}, up)))
 }

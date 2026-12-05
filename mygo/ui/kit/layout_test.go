@@ -122,6 +122,36 @@ func TestAButtonGroupThatMayCollapseIsADropdownWhenItDoesNotFit(t *testing.T) {
 	}
 }
 
+// A group that collapses to a button with a menu shows the icon of the choice, named by it, and offers every choice
+// in the menu.
+func TestAButtonGroupThatCollapsesToAMenuChoosesFromIt(t *testing.T) {
+	var chosen []string
+	h := drawnAtScale(t, 400, 1, func(c Ctx) {
+		ui.Column(c.Context).Padding(16).Children(func() {
+			ButtonGroup(c, ButtonGroupSpec{
+				ID: "mode", Selected: "orbit", MaxWidth: 120, Collapse: true,
+				Segments:      []Segment{{Value: "conveyor", Label: "Conveyor", Icon: "check"}, {Value: "orbit", Label: "Orbit", Icon: "info"}},
+				OnSelect:      func(value string) { chosen = append(chosen, value) },
+				CollapsedName: func(name string) string { return "Animation: " + name },
+			})
+		})
+	})
+	if _, ok := h.node(RoleButton, "Animation: Orbit"); !ok {
+		t.Fatalf("no button of the choice: %+v", h.env.Reg.Nodes())
+	}
+	h.click("Animation: Orbit")
+	h.tester.Advance(time.Second)
+	h.click("Orbit")
+	h.tester.Advance(time.Second)
+	h.click("Animation: Orbit")
+	h.tester.Advance(time.Second)
+	h.click("Conveyor")
+	h.tester.Advance(time.Second)
+	if len(chosen) != 1 || chosen[0] != "conveyor" {
+		t.Errorf("chosen %q, want the conveyor once: the choice that holds is not chosen again", chosen)
+	}
+}
+
 // A label that is told its limit does not grow with the text scale of the system beyond it: at 200 % it is as wide as the same
 // word is at the cap of 130 %, and narrower than the one that has none. (Not a ratio of the widths: the width of a word is not
 // in proportion to the size of the font in every engine, which sets a word at 18 dp with another tracking than at 28.)
@@ -146,6 +176,31 @@ func TestALabelDoesNotGrowBeyondItsScaleCap(t *testing.T) {
 	}
 	if capped >= uncapped {
 		t.Errorf("and it is narrower than the label that has no cap: %v and %v", capped, uncapped)
+	}
+}
+
+// The letters of an avatar stay on its shape with the largest text, also two letters on the smallest avatar.
+func TestTheLettersOfAnAvatarStayOnItsShape(t *testing.T) {
+	for _, name := range []string{"cmake", "dotnet", "maven", "ruby"} {
+		for _, size := range []float32{32, 40, 72} {
+			h := drawnAtScale(t, 400, 2, func(c Ctx) {
+				ui.Column(c.Context).Padding(16).AlignItems(ui.Start).Children(func() {
+					Avatar(c, AvatarSpec{Name: name, Size: size})
+				})
+			})
+			letters := 0
+			for _, n := range h.env.Reg.Nodes() {
+				if n.Initial {
+					letters++
+					if n.Natural > size*0.8 {
+						t.Errorf("%s at %v: the letters %q are %v wide", name, size, n.Text, n.Natural)
+					}
+				}
+			}
+			if letters != 1 {
+				t.Fatalf("%s at %v: %d initials", name, size, letters)
+			}
+		}
 	}
 }
 

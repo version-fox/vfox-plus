@@ -14,7 +14,10 @@
 
 package state
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
 // AsyncResource is a value that is loaded asynchronously and can be reloaded.
 //
@@ -29,6 +32,8 @@ type AsyncResource[T any] struct {
 	value      T
 	loaded     bool
 	err        error
+	failed     time.Time
+	settled    time.Time
 	loading    bool
 	generation uint64
 	inFlight   chan struct{}
@@ -58,6 +63,21 @@ func (r *AsyncResource[T]) Error() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.err
+}
+
+// Settled is when the latest load that counts ended, with a value or with an
+// error, and false before one did.
+func (r *AsyncResource[T]) Settled() (time.Time, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.settled, !r.settled.IsZero()
+}
+
+// failedWithin reports whether the latest load failed less than since ago.
+func (r *AsyncResource[T]) failedWithin(since time.Duration) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.loading && r.err != nil && time.Since(r.failed) < since
 }
 
 // IsLoading reports whether a load is in progress.
@@ -101,6 +121,19 @@ func (r *AsyncResource[T]) EnsureLoaded() <-chan struct{} {
 	return r.Load()
 }
 
+// EnsureLoadedUnlessFailed is EnsureLoaded, but a load that failed less than
+// since ago is not tried again. It is for what reads a resource again on every
+// change that it is told of: a load tells of changes, so that one that fails
+// would be run without end.
+func (r *AsyncResource[T]) EnsureLoadedUnlessFailed(since time.Duration) <-chan struct{} {
+	if r.failedWithin(since) {
+		done := make(chan struct{})
+		close(done)
+		return done
+	}
+	return r.EnsureLoaded()
+}
+
 // SetValue replaces the value without loading, for example after an
 // optimistic update.
 func (r *AsyncResource[T]) SetValue(value T) {
@@ -110,6 +143,7 @@ func (r *AsyncResource[T]) SetValue(value T) {
 	r.loaded = true
 	r.err = nil
 	r.loading = false
+	r.settled = time.Now()
 	r.mu.Unlock()
 	r.NotifyListeners()
 }
@@ -126,6 +160,7 @@ func (r *AsyncResource[T]) Reset() {
 	r.loaded = false
 	r.err = nil
 	r.loading = false
+	r.settled = time.Time{}
 	r.mu.Unlock()
 	r.NotifyListeners()
 }
@@ -139,13 +174,14 @@ func (r *AsyncResource[T]) run(generation uint64, done chan struct{}) {
 		return
 	}
 	if err != nil {
-		r.err = err
+		r.err, r.failed = err, time.Now()
 	} else {
 		r.value = value
 		r.loaded = true
 		r.err = nil
 	}
 	r.loading = false
+	r.settled = time.Now()
 	r.mu.Unlock()
 	r.NotifyListeners()
 	close(done)

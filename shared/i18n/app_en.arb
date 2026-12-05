@@ -48,18 +48,6 @@
   "@loading": {
     "description": "Accessibility label of loading indicators."
   },
-  "navHome": "Home",
-  "@navHome": {
-    "description": "Navigation destination: overview page."
-  },
-  "navSdks": "SDKs",
-  "@navSdks": {
-    "description": "Navigation destination: installed SDKs and their versions."
-  },
-  "navPlugins": "Plugins",
-  "@navPlugins": {
-    "description": "Navigation destination: the plugin registry."
-  },
   "navTasks": "Tasks",
   "@navTasks": {
     "description": "Navigation destination: running and finished operations."
@@ -75,6 +63,629 @@
   "navCollapse": "Hide labels",
   "@navCollapse": {
     "description": "Tooltip of the button that collapses the navigation rail."
+  },
+  "navOverview": "Overview",
+  "@navOverview": {
+    "description": "Label of the overview destination."
+  },
+  "navProjects": "Projects",
+  "@navProjects": {
+    "description": "Label of the projects destination."
+  },
+  "navToolchain": "Toolchain",
+  "@navToolchain": {
+    "description": "Label of the destination of the plugins and their versions."
+  },
+  "actionBack": "Back",
+  "@actionBack": {
+    "description": "Goes back to the page before."
+  },
+  "tasksAll": "All tasks",
+  "@tasksAll": {
+    "description": "Opens the list of the tasks."
+  },
+  "tasksDockDismiss": "Dismiss",
+  "@tasksDockDismiss": {
+    "description": "Takes a failure off the task dock."
+  },
+  "tasksDockRunning": "{count} more running",
+  "@tasksDockRunning": {
+    "description": "Other tasks that run, on the task dock.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "tasksMoreQueued": "{count} more queued",
+  "@tasksMoreQueued": {
+    "description": "Overview: how many more tasks wait than it lists, which leads to the list of all tasks.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "9"
+      }
+    }
+  },
+  "tasksDockQueued": "{count} queued",
+  "@tasksDockQueued": {
+    "description": "Tasks that wait, on the task dock.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "overviewActivity": "Activity",
+  "@overviewActivity": {
+    "description": "Header of the tasks that run, on the overview."
+  },
+  "overviewAttention": "Needs attention",
+  "@overviewAttention": {
+    "description": "Header of what needs attention, on the overview."
+  },
+  "overviewInUse": "In use",
+  "@overviewInUse": {
+    "description": "Header of the versions in use, on the overview."
+  },
+  "overviewInstall": "Install",
+  "@overviewInstall": {
+    "description": "Installs the missing versions of a project, on the overview."
+  },
+  "overviewRecent": "Recent tasks",
+  "@overviewRecent": {
+    "description": "Header of the latest tasks, on the overview."
+  },
+  "overviewMissing": "{count, plural, =1{{name}: 1 version is missing} other{{name}: {count} versions are missing}}",
+  "@overviewMissing": {
+    "description": "A project that misses versions.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "my-app"
+      },
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "viewMap": "Map",
+  "@viewMap": {
+    "description": "Shows what is in use as a map, on the overview."
+  },
+  "viewList": "List",
+  "@viewList": {
+    "description": "Lists what is in use, on the overview."
+  },
+  "activityView": "Animation: {name}",
+  "@activityView": {
+    "description": "Names the button that chooses how the installations are pictured on the overview.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "activityConveyor": "Conveyor",
+  "@activityConveyor": {
+    "description": "The installations on a conveyor: a way to picture them on the overview."
+  },
+  "activityOrbit": "Orbit",
+  "@activityOrbit": {
+    "description": "The installations on an orbit: a way to picture them on the overview."
+  },
+  "activityLoom": "Loom",
+  "@activityLoom": {
+    "description": "The installations woven on a loom: a way to picture them on the overview."
+  },
+  "activityLocks": "Locks",
+  "@activityLocks": {
+    "description": "The installations going through the locks of a canal: a way to picture them on the overview."
+  },
+  "activityRhythm": "Rhythm",
+  "@activityRhythm": {
+    "description": "The installations as notes of a rhythm: a way to picture them on the overview."
+  },
+  "conveyorResolve": "Resolve",
+  "@conveyorResolve": {
+    "description": "Stage of an installation: vfox finds out what to download."
+  },
+  "conveyorDownload": "Download",
+  "@conveyorDownload": {
+    "description": "Stage of an installation."
+  },
+  "conveyorVerify": "Verify",
+  "@conveyorVerify": {
+    "description": "Stage of an installation: the checksum is checked."
+  },
+  "conveyorUnpack": "Unpack",
+  "@conveyorUnpack": {
+    "description": "Stage of an installation: the archive is unpacked."
+  },
+  "conveyorInstalled": "Installed",
+  "@conveyorInstalled": {
+    "description": "Last stage of an installation."
+  },
+  "conveyorFailed": "Failed",
+  "@conveyorFailed": {
+    "description": "The stage of an installation that failed."
+  },
+  "conveyorShelf": "Versions",
+  "@conveyorShelf": {
+    "description": "The shelf where installed versions end up, in the picture of the installations."
+  },
+  "conveyorPercent": "{percent}%",
+  "@conveyorPercent": {
+    "description": "How far a download has come.",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "example": "42"
+      }
+    }
+  },
+  "conveyorQueued": "{count} waiting",
+  "@conveyorQueued": {
+    "description": "Installations that wait for their turn.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "conveyorInstalling": "Installing {name} {version}",
+  "@conveyorInstalling": {
+    "description": "Says what the picture of the installations shows.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "java"
+      },
+      "version": {
+        "type": "String",
+        "example": "21.0.9+10-tem"
+      }
+    }
+  },
+  "conveyorDone": "{name} {version} installed",
+  "@conveyorDone": {
+    "description": "Says what the picture of the installations shows.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "java"
+      },
+      "version": {
+        "type": "String",
+        "example": "21.0.9+10-tem"
+      }
+    }
+  },
+  "conveyorBroke": "Installing {name} {version} failed",
+  "@conveyorBroke": {
+    "description": "Says what the picture of the installations shows.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "java"
+      },
+      "version": {
+        "type": "String",
+        "example": "21.0.9+10-tem"
+      }
+    }
+  },
+  "conveyorCancelled": "Installing {name} {version} cancelled",
+  "@conveyorCancelled": {
+    "description": "Says what the picture of the installations shows.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "java"
+      },
+      "version": {
+        "type": "String",
+        "example": "21.0.9+10-tem"
+      }
+    }
+  },
+  "conveyorStepDone": "done",
+  "@conveyorStepDone": {
+    "description": "State of a stage of an installation, for screen readers."
+  },
+  "conveyorStepCurrent": "in progress",
+  "@conveyorStepCurrent": {
+    "description": "State of a stage of an installation, for screen readers."
+  },
+  "conveyorStepWaiting": "to come",
+  "@conveyorStepWaiting": {
+    "description": "State of a stage of an installation, for screen readers."
+  },
+  "mapProjects": "Projects",
+  "@mapProjects": {
+    "description": "Name of the top plane of the map, which holds the projects."
+  },
+  "mapVersions": "Versions",
+  "@mapVersions": {
+    "description": "Name of the middle plane of the map."
+  },
+  "mapPlugins": "Plugins",
+  "@mapPlugins": {
+    "description": "Name of the bottom plane of the map."
+  },
+  "mapGlobal": "Global",
+  "@mapGlobal": {
+    "description": "Node of the map for the versions that new shells use."
+  },
+  "mapDescription": "Map of what is in use. Projects: {projects}, versions: {versions}, plugins: {plugins}. Arrow keys move between them and Enter opens one.",
+  "@mapDescription": {
+    "description": "Describes the map to screen readers.",
+    "placeholders": {
+      "projects": {
+        "type": "int",
+        "example": "2"
+      },
+      "versions": {
+        "type": "int",
+        "example": "5"
+      },
+      "plugins": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "mapNodeGlobal": "Global versions, which new shells use",
+  "@mapNodeGlobal": {
+    "description": "A node of the map, for screen readers."
+  },
+  "mapNodeProject": "Project {name}",
+  "@mapNodeProject": {
+    "description": "A node of the map, for screen readers.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "storefront"
+      }
+    }
+  },
+  "mapNodeProjectMissing": "Project {name}, which misses versions",
+  "@mapNodeProjectMissing": {
+    "description": "A node of the map, for screen readers.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "storefront"
+      }
+    }
+  },
+  "mapNodeVersion": "{name} {version}",
+  "@mapNodeVersion": {
+    "description": "A node of the map, for screen readers.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "java"
+      },
+      "version": {
+        "type": "String",
+        "example": "21.0.9+10-tem"
+      }
+    }
+  },
+  "mapNodeVersionMissing": "{name} {version}, not installed",
+  "@mapNodeVersionMissing": {
+    "description": "A node of the map, for screen readers.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "java"
+      },
+      "version": {
+        "type": "String",
+        "example": "21.0.9+10-tem"
+      }
+    }
+  },
+  "mapNodeVersionInstalling": "{name} {version}, installing",
+  "@mapNodeVersionInstalling": {
+    "description": "A node of the map, for screen readers.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "java"
+      },
+      "version": {
+        "type": "String",
+        "example": "21.0.9+10-tem"
+      }
+    }
+  },
+  "mapNodePlugin": "Plugin {name}, installed versions: {count}",
+  "@mapNodePlugin": {
+    "description": "A node of the map, for screen readers.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "java"
+      },
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "mapNodePluginMissing": "Plugin {name}, not added",
+  "@mapNodePluginMissing": {
+    "description": "A node of the map, for screen readers.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "java"
+      }
+    }
+  },
+  "mapNodeMore": "{node}, and {count} more in use",
+  "@mapNodeMore": {
+    "description": "A plugin of a crowded map, for screen readers: the version that it shows, and how many more of its versions are in use.",
+    "placeholders": {
+      "node": {
+        "type": "String",
+        "example": "java 21"
+      },
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "projectsAdd": "Add project",
+  "@projectsAdd": {
+    "description": "Adds the folder of a project."
+  },
+  "projectsAddSuggestion": "Add",
+  "@projectsAddSuggestion": {
+    "description": "Adds a suggested project."
+  },
+  "projectsAddTitle": "Add project",
+  "@projectsAddTitle": {
+    "description": "Title of the dialog that adds a project."
+  },
+  "projectsAddTool": "Add tool",
+  "@projectsAddTool": {
+    "description": "Has a project use a version."
+  },
+  "projectsAddToolEmpty": "Install a version in Toolchain first.",
+  "@projectsAddToolEmpty": {
+    "description": "No version can be added to a project."
+  },
+  "projectsAddToolPlugin": "Plugin",
+  "@projectsAddToolPlugin": {
+    "description": "Field of the plugin of a tool of a project."
+  },
+  "projectsAddToolTitle": "Add a tool to {name}",
+  "@projectsAddToolTitle": {
+    "description": "Title of the dialog that adds a tool.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "my-app"
+      }
+    }
+  },
+  "projectsAddToolVersion": "Version",
+  "@projectsAddToolVersion": {
+    "description": "Field of the version of a tool of a project."
+  },
+  "projectsCandidates": "Installed: {versions}",
+  "@projectsCandidates": {
+    "description": "Installed versions a project could use.",
+    "placeholders": {
+      "versions": {
+        "type": "String",
+        "example": "24.11.1"
+      }
+    }
+  },
+  "projectsChecking": "Asking vfox…",
+  "@projectsChecking": {
+    "description": "A project is being read."
+  },
+  "projectsContainerTag": "Dev container",
+  "@projectsContainerTag": {
+    "description": "Marks the project of a development container."
+  },
+  "projectsEmptyTitle": "No projects yet",
+  "@projectsEmptyTitle": {
+    "description": "Title when no project is listed."
+  },
+  "projectsEmptyBody": "Add the folder of a project to see the versions that its .vfox.toml asks for.",
+  "@projectsEmptyBody": {
+    "description": "Explains projects."
+  },
+  "projectsError": "Cannot read the project",
+  "@projectsError": {
+    "description": "Title of a project that cannot be read."
+  },
+  "projectsInstall": "Install",
+  "@projectsInstall": {
+    "description": "Installs the missing versions of a project."
+  },
+  "projectsInstallMissing": "Install missing ({count})",
+  "@projectsInstallMissing": {
+    "description": "Installs every missing version.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "projectsMissing": "{count} missing",
+  "@projectsMissing": {
+    "description": "A project misses versions.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "projectsNoFile": "No .vfox.toml",
+  "@projectsNoFile": {
+    "description": "A project without the file of vfox."
+  },
+  "projectsNoFileTitle": "No .vfox.toml yet",
+  "@projectsNoFileTitle": {
+    "description": "Title of a project without the file of vfox."
+  },
+  "projectsNoFileBody": "Add a tool to write one: the project then uses that version.",
+  "@projectsNoFileBody": {
+    "description": "How a project gets the file of vfox."
+  },
+  "projectsNotInstalled": "Not installed",
+  "@projectsNotInstalled": {
+    "description": "A version of a project is not installed."
+  },
+  "projectsPath": "Project folder",
+  "@projectsPath": {
+    "description": "Field of the folder of a project."
+  },
+  "projectsPathAbsolute": "Enter the full path of a folder.",
+  "@projectsPathAbsolute": {
+    "description": "A folder has to be absolute."
+  },
+  "projectsPluginMissing": "Plugin not added",
+  "@projectsPluginMissing": {
+    "description": "The plugin of a tool is missing."
+  },
+  "projectsRemove": "Remove from list",
+  "@projectsRemove": {
+    "description": "Forgets a project."
+  },
+  "projectsMoreVersions": "More versions",
+  "@projectsMoreVersions": {
+    "description": "Names the button of a split button that lists the other installed versions a tool of a project can use."
+  },
+  "projectsRemoveTool": "Remove from project",
+  "@projectsRemoveTool": {
+    "description": "Takes a tool out of the .vfox.toml of a project (vfox unuse --project)."
+  },
+  "projectsSuggestions": "Found in development containers",
+  "@projectsSuggestions": {
+    "description": "Header of suggested projects."
+  },
+  "projectsTools": "{count, plural, =1{1 tool} other{{count} tools}}",
+  "@projectsTools": {
+    "description": "How many tools a project uses.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "projectsUse": "Use {version}",
+  "@projectsUse": {
+    "description": "Uses an installed version in a project.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "24.11.1"
+      }
+    }
+  },
+  "projectsUses": "Uses {version}",
+  "@projectsUses": {
+    "description": "The version a project uses.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "24.11.1"
+      }
+    }
+  },
+  "toolchainAddVersion": "Add version",
+  "@toolchainAddVersion": {
+    "description": "The main button of a plugin."
+  },
+  "toolchainDownload": "Download a version…",
+  "@toolchainDownload": {
+    "description": "Lists versions to download."
+  },
+  "toolchainDownloadTitle": "Download a version",
+  "@toolchainDownloadTitle": {
+    "description": "Title of the versions to download."
+  },
+  "toolchainLinkExisting": "Link one on this computer…",
+  "@toolchainLinkExisting": {
+    "description": "Links an SDK that is on the machine."
+  },
+  "versionCopyOf": "Copy of {version}",
+  "@versionCopyOf": {
+    "description": "Marks a copy of a version.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "24.11.1"
+      }
+    }
+  },
+  "versionGlobal": "Global",
+  "@versionGlobal": {
+    "description": "Marks the global version."
+  },
+  "versionInProject": "In {name}",
+  "@versionInProject": {
+    "description": "Marks a version that a project uses.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "my-app"
+      }
+    }
+  },
+  "versionLinked": "Linked",
+  "@versionLinked": {
+    "description": "Marks a linked version."
+  },
+  "detectTitle": "Found on this computer",
+  "@detectTitle": {
+    "description": "Header of the installs that a plugin finds."
+  },
+  "detectLoading": "Looking for installs…",
+  "@detectLoading": {
+    "description": "A plugin looks for installs."
+  },
+  "detectNone": "Nothing found",
+  "@detectNone": {
+    "description": "A plugin found no install."
+  },
+  "detectLink": "Link",
+  "@detectLink": {
+    "description": "Links a found install."
+  },
+  "detectChooseFolder": "Choose a folder…",
+  "@detectChooseFolder": {
+    "description": "Links an install in a folder."
+  },
+  "linkExistingTitle": "Link {name} on this computer",
+  "@linkExistingTitle": {
+    "description": "Title of the dialog that links an SDK of the machine.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "detectUnsupported": "This plugin cannot look for installs.",
+  "@detectUnsupported": {
+    "description": "A plugin cannot detect installs."
   },
   "navAddPlugin": "Add plugin",
   "@navAddPlugin": {
@@ -110,6 +721,110 @@
   "@vfoxInstallGuide": {
     "description": "Opens the vfox installation documentation."
   },
+  "installVfox": "Install vfox",
+  "@installVfox": {
+    "description": "Opens the dialog that installs vfox."
+  },
+  "installVfoxUpdate": "Update vfox",
+  "@installVfoxUpdate": {
+    "description": "Opens the dialog that installs a newer vfox where it is too old."
+  },
+  "installVfoxTitle": "Install vfox",
+  "@installVfoxTitle": {
+    "description": "Title of the dialog that installs vfox."
+  },
+  "installVfoxUpdateTitle": "Update vfox",
+  "@installVfoxUpdateTitle": {
+    "description": "Title of the dialog that updates vfox."
+  },
+  "installVfoxLooking": "Looking for the latest release…",
+  "@installVfoxLooking": {
+    "description": "While the latest release of vfox is looked for."
+  },
+  "installVfoxPlan": "vfox {version} from github.com/version-fox/vfox goes to {path}, once its SHA-256 matches the one GitHub publishes.",
+  "@installVfoxPlan": {
+    "description": "What installing does.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "installVfoxReplaces": "It replaces the file there.",
+  "@installVfoxReplaces": {
+    "description": "A file is where vfox goes."
+  },
+  "installVfoxInsteadOf": "vfox+ then uses it instead of {path}.",
+  "@installVfoxInsteadOf": {
+    "description": "The vfox that the person chose is no longer used.",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "installVfoxOrTerminal": "Or run in a terminal",
+  "@installVfoxOrTerminal": {
+    "description": "Above the commands of package managers."
+  },
+  "installVfoxUnsigned": "{manager} (its packages are not signed)",
+  "@installVfoxUnsigned": {
+    "description": "A package manager whose repository of vfox is not signed.",
+    "placeholders": {
+      "manager": {
+        "type": "String"
+      }
+    }
+  },
+  "installVfoxRelease": "Release page",
+  "@installVfoxRelease": {
+    "description": "Opens the release of vfox on GitHub."
+  },
+  "installVfoxConfirm": "Install",
+  "@installVfoxConfirm": {
+    "description": "Installs the release shown."
+  },
+  "installVfoxDownloading": "Downloading vfox {version}…",
+  "@installVfoxDownloading": {
+    "description": "While the release is downloaded.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "installVfoxWriting": "Installing to {path}…",
+  "@installVfoxWriting": {
+    "description": "While vfox is written.",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "installVfoxDone": "vfox {version} is installed at {path}.",
+  "@installVfoxDone": {
+    "description": "After installing.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "installVfoxActivate": "Activate it in your shells to use it in a terminal.",
+  "@installVfoxActivate": {
+    "description": "What to do after installing on the computer."
+  },
+  "installVfoxTerminals": "Show terminals",
+  "@installVfoxTerminals": {
+    "description": "Goes to the overview, where shells are activated."
+  },
   "vfoxLocate": "Locate vfox…",
   "@vfoxLocate": {
     "description": "Lets the user choose the vfox executable."
@@ -124,10 +839,6 @@
       }
     }
   },
-  "homeActiveTitle": "Versions in use",
-  "@homeActiveTitle": {
-    "description": "Heading of the list of current SDK versions."
-  },
   "homeActiveEmpty": "No SDK version is in use yet.",
   "@homeActiveEmpty": {
     "description": "Shown when no SDK has a current version."
@@ -136,9 +847,33 @@
   "@homeShellTitle": {
     "description": "Heading of the tip about shell integration."
   },
-  "homeShellBody": "Add this line to ~/.bashrc so that new shells use the versions chosen here.",
+  "homeShellBody": "Add this line to {file} so that new shells use the versions chosen here.",
   "@homeShellBody": {
-    "description": "Explains how to activate vfox in a shell."
+    "description": "Explains how to activate vfox in a shell by adding a line to its startup file.",
+    "placeholders": {
+      "file": {
+        "type": "String",
+        "example": "~/.bashrc"
+      }
+    }
+  },
+  "homeShellOnce": "Run this once in {shell} so that new shells use the versions chosen here.",
+  "@homeShellOnce": {
+    "description": "Explains how to activate vfox in a shell whose command sets itself up, such as Nushell.",
+    "placeholders": {
+      "shell": {
+        "type": "String",
+        "example": "Nushell"
+      }
+    }
+  },
+  "homeShellScript": "Run this to find the scripts folder, put clink_vfox.lua into it and restart Clink.",
+  "@homeShellScript": {
+    "description": "Explains how to activate vfox in Clink, the shell enhancement of the Windows Command Prompt."
+  },
+  "homeShellGetScript": "Get clink_vfox.lua",
+  "@homeShellGetScript": {
+    "description": "Button that opens the script of vfox for Clink. The file name is not translated."
   },
   "sdksSearchHint": "Search installed plugins",
   "@sdksSearchHint": {
@@ -200,13 +935,19 @@
       }
     }
   },
-  "sdkTabInstalled": "Installed",
-  "@sdkTabInstalled": {
-    "description": "Tab with the installed versions of an SDK."
+  "sdkTabVersions": "Versions ({count})",
+  "@sdkTabVersions": {
+    "description": "Tab with the installed versions of a plugin.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
   },
-  "sdkTabAvailable": "Available",
-  "@sdkTabAvailable": {
-    "description": "Tab with the versions that can be installed."
+  "sdkVersions": "Versions",
+  "@sdkVersions": {
+    "description": "Leads back to the versions of a plugin."
   },
   "sdkUpdatePlugin": "Update plugin",
   "@sdkUpdatePlugin": {
@@ -257,10 +998,6 @@
   "sdkBrowseVersions": "Browse versions",
   "@sdkBrowseVersions": {
     "description": "Switches to the available versions."
-  },
-  "versionInUse": "In use",
-  "@versionInUse": {
-    "description": "Badge of the current version."
   },
   "versionUse": "Use",
   "@versionUse": {
@@ -479,6 +1216,34 @@
   "variableInvalidChoice": "Choose one of the listed values.",
   "@variableInvalidChoice": {
     "description": "Shown when a value is none of those a variable takes."
+  },
+  "variableValue": "Value",
+  "@variableValue": {
+    "description": "Label of the field that takes the value of a variable that is any text."
+  },
+  "variableInvalidText": "Enter one line of at most 2048 characters.",
+  "@variableInvalidText": {
+    "description": "Shown when the value of a variable that takes text has several lines or is too long."
+  },
+  "variableConfirmTitle": "Use this value?",
+  "@variableConfirmTitle": {
+    "description": "Title of the question before a value from a profile that the application does not ship is set."
+  },
+  "variableConfirmBody": "This value comes from a profile that the app does not ship: the plugin's own, the online directory's or yours. vfox will run with {key}={value}",
+  "@variableConfirmBody": {
+    "description": "Question before a value from a profile that the application does not ship is set, such as a download mirror.",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "variableConfirmAction": "Use value",
+  "@variableConfirmAction": {
+    "description": "Button that sets a value from a profile that the application does not ship, after the question."
   },
   "optionsLegacy": "Version files",
   "@optionsLegacy": {
@@ -800,6 +1565,22 @@
   "@settingsColor": {
     "description": "Accent color setting."
   },
+  "settingsMotion": "Animation",
+  "@settingsMotion": {
+    "description": "How much the interface of the desktop moves."
+  },
+  "motionSystem": "System",
+  "@motionSystem": {
+    "description": "Move as the desktop asks: not at all when it asks for less motion."
+  },
+  "motionFull": "Full",
+  "@motionFull": {
+    "description": "Move even when the desktop asks for less motion."
+  },
+  "motionReduced": "Reduced",
+  "@motionReduced": {
+    "description": "Nothing moves."
+  },
   "settingsSystemColor": "Use the desktop accent color",
   "@settingsSystemColor": {
     "description": "Derive the colors from the accent color of the desktop."
@@ -837,6 +1618,14 @@
   "@settingsLightweightHelp": { "description": "Explains what the lightweight mode does." },
   "settingsNeedsOtherDevices": "Turn on other devices first.",
   "@settingsNeedsOtherDevices": { "description": "Says why a switch cannot be flipped: it depends on other devices being allowed." },
+  "settingsHelpAndReason": "{help} {reason}",
+  "@settingsHelpAndReason": {
+    "description": "What a switch does, followed by why it cannot be flipped: two sentences.",
+    "placeholders": {
+      "help": { "type": "String", "example": "Keeps running in the background when closed." },
+      "reason": { "type": "String", "example": "Turn on other devices first." }
+    }
+  },
   "settingsRemote": "Other devices",
   "@settingsRemote": { "description": "Title of the switch that lets phones and other computers connect to the web interface." },
   "webRemoteListening": "Listening on port {port}",
@@ -1305,14 +2094,6 @@
   },
   "versionInstallOptions": "More ways to install this version",
   "@versionInstallOptions": { "description": "Tooltip of the button that opens the menu of the install button of a version." },
-  "linkDetect": "Detect and link",
-  "@linkDetect": {
-    "description": "Button that lets the plugin find the SDKs that are already on the machine and links them (vfox link --detect)."
-  },
-  "linkManual": "Link existing…",
-  "@linkManual": {
-    "description": "Button that opens the dialog that links an SDK in a directory that the user names."
-  },
   "linkPathTitle": "Link {name} at a directory",
   "@linkPathTitle": {
     "description": "Title of the dialog that links an SDK in a directory.",
@@ -1335,7 +2116,7 @@
   "@linkVersionField": {
     "description": "Label of the field of the name of a version, in the dialogs that link an SDK and that name an alias."
   },
-  "linkVersionHint": "17-system",
+  "linkVersionHint": "system",
   "@linkVersionHint": { "description": "Example of the name that a linked version is listed under, shown in the empty field." },
   "linkForce": "Repoint an already linked version",
   "@linkForce": {
@@ -1375,12 +2156,8 @@
   "@aliasField": {
     "description": "Label of the field of an alias, in the dialog that names it."
   },
-  "aliasHint": "j17",
+  "aliasHint": "lts",
   "@aliasHint": { "description": "Example of an alias, shown in the empty field." },
-  "doctorTitle": "Health",
-  "@doctorTitle": {
-    "description": "Heading of the health of vfox and of the installed SDKs on Home."
-  },
   "doctorCheck": "Check health",
   "@doctorCheck": {
     "description": "Button that asks vfox doctor again."
@@ -1392,6 +2169,20 @@
   "doctorNoProblems": "No problems found.",
   "@doctorNoProblems": {
     "description": "Shown when vfox doctor has nothing to report."
+  },
+  "findingsShowAll": "Show all {count} findings",
+  "@findingsShowAll": {
+    "description": "Button under the first findings of vfox doctor that Overview lists, which lists them all.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "findingsShowFewer": "Show fewer",
+  "@findingsShowFewer": {
+    "description": "Button under all the findings of vfox doctor that Overview lists, which lists the first ones only."
   },
   "doctorProblems": "{count, plural, =1{1 finding} other{# findings}}",
   "@doctorProblems": {
@@ -1406,5 +2197,1180 @@
   "versionReinstall": "Reinstall",
   "@versionReinstall": {
     "description": "Item of the menu of an installed version, and of a finding of vfox doctor: installs the version again, with a fresh copy (vfox install --reinstall)."
+  },
+  "environmentLocal": "This computer",
+  "@environmentLocal": {
+    "description": "Name of the machine of the application among the environments that vfox runs in."
+  },
+  "environmentKindWsl": "WSL distribution",
+  "@environmentKindWsl": {
+    "description": "Kind of an environment: a distribution of the Windows Subsystem for Linux."
+  },
+  "environmentKindContainer": "Development container",
+  "@environmentKindContainer": {
+    "description": "Kind of an environment: a development container of Docker."
+  },
+  "environmentTitle": "Environments",
+  "@environmentTitle": {
+    "description": "Title of the list of the places that vfox runs in."
+  },
+  "environmentSwitch": "Switch environment",
+  "@environmentSwitch": {
+    "description": "Tooltip of the button that chooses the environment that the pages show."
+  },
+  "environmentRunning": "Running",
+  "@environmentRunning": {
+    "description": "State of an environment that runs and whose vfox was not asked for yet."
+  },
+  "environmentStopped": "Not running",
+  "@environmentStopped": {
+    "description": "State of an environment that does not run."
+  },
+  "environmentStarting": "Starting…",
+  "@environmentStarting": {
+    "description": "State of an environment that is being started."
+  },
+  "environmentStart": "Start",
+  "@environmentStart": {
+    "description": "Button that starts an environment that does not run."
+  },
+  "environmentStartFailed": "Cannot start {name}: {error}",
+  "@environmentStartFailed": {
+    "description": "Message when an environment could not be started.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web"
+      },
+      "error": {
+        "type": "String",
+        "example": "no such container"
+      }
+    }
+  },
+  "environmentChecking": "Checking vfox…",
+  "@environmentChecking": {
+    "description": "State of an environment whose vfox is being checked."
+  },
+  "environmentOutdated": "vfox {version} is older than 1.1.0: read only",
+  "@environmentOutdated": {
+    "description": "State of an environment whose vfox is too old to change anything with.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.0.13"
+      }
+    }
+  },
+  "environmentNoVfox": "vfox is not installed",
+  "@environmentNoVfox": {
+    "description": "State of an environment without vfox."
+  },
+  "environmentBroken": "vfox does not work",
+  "@environmentBroken": {
+    "description": "State of an environment whose vfox fails or that cannot be reached."
+  },
+  "environmentDiscovering": "Looking for environments…",
+  "@environmentDiscovering": {
+    "description": "Shown while the environments are looked for."
+  },
+  "environmentStoppedTitle": "{name} is not running",
+  "@environmentStoppedTitle": {
+    "description": "Title of the page of an environment that does not run.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web"
+      }
+    }
+  },
+  "environmentStoppedBody": "vfox+ starts nothing on its own. Start it to see and change its SDKs.",
+  "@environmentStoppedBody": {
+    "description": "Explanation on the page of an environment that does not run."
+  },
+  "environmentNoVfoxTitle": "vfox is not installed in {name}",
+  "@environmentNoVfoxTitle": {
+    "description": "Title of the page of an environment without vfox.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web"
+      }
+    }
+  },
+  "environmentNoVfoxBody": "Install vfox 1.1.0 or newer there, or give its path in the settings, then try again.",
+  "@environmentNoVfoxBody": {
+    "description": "Explanation on the page of an environment without vfox."
+  },
+  "environmentBrokenTitle": "vfox does not work in {name}",
+  "@environmentBrokenTitle": {
+    "description": "Title of the page of an environment whose vfox fails or that cannot be reached.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web"
+      }
+    }
+  },
+  "environmentReadOnlyTitle": "vfox {version} is only read here",
+  "@environmentReadOnlyTitle": {
+    "description": "Title of the banner above the pages of an environment whose vfox is too old.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.0.13"
+      }
+    }
+  },
+  "environmentReadOnly": "vfox+ makes changes with vfox 1.1.0 or newer. Upgrade vfox to install and switch versions.",
+  "@environmentReadOnly": {
+    "description": "Why an environment whose vfox is too old is only read from."
+  },
+  "environmentUpgrade": "How to upgrade",
+  "@environmentUpgrade": {
+    "description": "Button that opens the guide to install or upgrade vfox."
+  },
+  "environmentPathHidden": "{name} cannot see this folder or file.",
+  "@environmentPathHidden": {
+    "description": "Problem of a chosen path that an environment does not see.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web"
+      }
+    }
+  },
+  "environmentPathInside": "A path inside {name}",
+  "@environmentPathInside": {
+    "description": "Helper of a field that takes a path of an environment.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web"
+      }
+    }
+  },
+  "environmentExecutableTitle": "Path of vfox in {name}",
+  "@environmentExecutableTitle": {
+    "description": "Title of the dialog that sets the path of vfox in an environment.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web"
+      }
+    }
+  },
+  "environmentExecutableHelp": "A path inside the environment; leave it empty to detect vfox.",
+  "@environmentExecutableHelp": {
+    "description": "Helper of the field of the path of vfox in an environment."
+  },
+  "environmentExecutableChange": "Change",
+  "@environmentExecutableChange": {
+    "description": "Button that changes the path of vfox in an environment."
+  },
+  "environmentSettingsHeader": "vfox in {name}",
+  "@environmentSettingsHeader": {
+    "description": "Heading of the settings of vfox in an environment.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "web"
+      }
+    }
+  },
+  "taskInEnvironment": "{name}: {title}",
+  "@taskInEnvironment": {
+    "description": "A task named with the environment that it runs in.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Ubuntu"
+      },
+      "title": {
+        "type": "String",
+        "example": "Install go@1.22.0"
+      }
+    }
+  },
+  "environmentShortOutdated": "Read only",
+  "@environmentShortOutdated": {
+    "description": "State under the name of an environment in the navigation rail: its vfox is too old to change anything with."
+  },
+  "environmentShortNoVfox": "No vfox",
+  "@environmentShortNoVfox": {
+    "description": "State under the name of an environment in the navigation rail: it has no vfox."
+  },
+  "environmentShortBroken": "Not working",
+  "@environmentShortBroken": {
+    "description": "State under the name of an environment in the navigation rail: its vfox fails or it cannot be reached."
+  },
+  "environmentKindSsh": "SSH host",
+  "@environmentKindSsh": {
+    "description": "Kind of an environment: a machine that the user added, reached over SSH."
+  },
+  "environmentNotConnected": "Not connected",
+  "@environmentNotConnected": {
+    "description": "State of an SSH host that the user did not connect to."
+  },
+  "environmentConnect": "Connect",
+  "@environmentConnect": {
+    "description": "Button that connects to an SSH host."
+  },
+  "environmentConnecting": "Connecting…",
+  "@environmentConnecting": {
+    "description": "State of an SSH host that is being connected to."
+  },
+  "environmentConnectFailed": "Cannot connect to {name}: {reason}",
+  "@environmentConnectFailed": {
+    "description": "Message when an SSH host could not be connected to.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "build box"
+      },
+      "reason": {
+        "type": "String",
+        "example": "Sign-in failed"
+      }
+    }
+  },
+  "environmentNotConnectedTitle": "{name} is not connected",
+  "@environmentNotConnectedTitle": {
+    "description": "Title of the page of an SSH host that the user did not connect to.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "build box"
+      }
+    }
+  },
+  "environmentNotConnectedBody": "vfox+ connects only when you ask, with this computer's SSH configuration, keys and agent. It asks for a password or verification code when needed.",
+  "@environmentNotConnectedBody": {
+    "description": "Explanation on the page of an SSH host that the user did not connect to."
+  },
+  "sshShortAuthentication": "Sign-in failed",
+  "@sshShortAuthentication": {
+    "description": "State of an SSH host that refused to sign the user in."
+  },
+  "sshShortUnknownHostKey": "Unknown host key",
+  "@sshShortUnknownHostKey": {
+    "description": "State of an SSH host whose key is not known yet."
+  },
+  "sshShortChangedHostKey": "Host key changed",
+  "@sshShortChangedHostKey": {
+    "description": "State of an SSH host whose key is not the known one."
+  },
+  "sshShortUnreachable": "Unreachable",
+  "@sshShortUnreachable": {
+    "description": "State of an SSH host that cannot be reached."
+  },
+  "sshShortUnsupported": "Unsupported system",
+  "@sshShortUnsupported": {
+    "description": "State of an SSH host that runs neither Linux nor macOS."
+  },
+  "sshShortNoClient": "ssh not found",
+  "@sshShortNoClient": {
+    "description": "State of an SSH host while the computer has no OpenSSH client."
+  },
+  "sshShortFailed": "Connection failed",
+  "@sshShortFailed": {
+    "description": "State of an SSH host that ssh failed to connect to."
+  },
+  "sshFailureTitle": "Cannot connect to {name}",
+  "@sshFailureTitle": {
+    "description": "Title of the page of an SSH host that cannot be connected to.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "build box"
+      }
+    }
+  },
+  "sshFailureAuthentication": "The host refused the sign-in. Check the password or verification response, or configure an SSH key or agent, then retry:",
+  "@sshFailureAuthentication": {
+    "description": "Why an SSH host refused the user's password, second factor or key, before the command to try it."
+  },
+  "sshAuthTitle": "Sign in to {name}",
+  "@sshAuthTitle": {
+    "description": "Title of the native dialog for a password, passphrase or keyboard-interactive SSH prompt.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "build box"
+      }
+    }
+  },
+  "sshAuthPromptFallback": "Enter the SSH password, passphrase or verification code.",
+  "@sshAuthPromptFallback": {
+    "description": "Fallback prompt when OpenSSH asks for an empty challenge."
+  },
+  "sshAuthNotStored": "This response is used only for this sign-in and is not saved.",
+  "@sshAuthNotStored": {
+    "description": "Privacy note below the native SSH authentication prompt."
+  },
+  "sshAuthResponse": "Password or verification code",
+  "@sshAuthResponse": {
+    "description": "Label of the masked SSH password, passphrase or verification-code field."
+  },
+  "sshAuthContinue": "Continue",
+  "@sshAuthContinue": {
+    "description": "Submits one answer to an SSH authentication prompt."
+  },
+  "sshAuthYes": "Yes",
+  "@sshAuthYes": {
+    "description": "Agrees to a question of yes or no of OpenSSH, such as whether to add a key to the agent."
+  },
+  "sshAuthNo": "No",
+  "@sshAuthNo": {
+    "description": "Declines a question of yes or no of OpenSSH."
+  },
+  "sshAuthWaiting": "ssh goes on once this is done, and this question closes.",
+  "@sshAuthWaiting": {
+    "description": "Below a notice of OpenSSH, such as to touch a security key."
+  },
+  "sshFailureUnknownHostKey": "Its host key is not known yet. Connect once in a terminal to check and accept it:",
+  "@sshFailureUnknownHostKey": {
+    "description": "Why an SSH host with an unknown key is not connected to, before the command to connect with."
+  },
+  "sshFailureChangedHostKey": "Its host key changed: someone may be in the way, or it was reinstalled. Check it in a terminal:",
+  "@sshFailureChangedHostKey": {
+    "description": "Why an SSH host whose key changed is not connected to, before the command to check it with."
+  },
+  "sshFailureUnreachable": "Check its address, the network and that an SSH server runs there.",
+  "@sshFailureUnreachable": {
+    "description": "Why an SSH host cannot be reached."
+  },
+  "sshFailureUnsupported": "vfox+ manages Linux and macOS over SSH, not Windows or other systems.",
+  "@sshFailureUnsupported": {
+    "description": "Why an SSH host of another system cannot be managed."
+  },
+  "sshFailureNoClient": "Install the OpenSSH client on this computer, then try again.",
+  "@sshFailureNoClient": {
+    "description": "What to do while the computer has no OpenSSH client."
+  },
+  "sshFailureFailed": "ssh failed. The details say why.",
+  "@sshFailureFailed": {
+    "description": "Why an SSH host cannot be connected to, when ssh failed otherwise."
+  },
+  "sshDetails": "Details",
+  "@sshDetails": {
+    "description": "Button that shows what ssh said about a failed connection."
+  },
+  "sshTitle": "SSH hosts",
+  "@sshTitle": {
+    "description": "Heading of the SSH hosts in the settings."
+  },
+  "sshAdd": "Add SSH host",
+  "@sshAdd": {
+    "description": "Adds a machine that vfox+ reaches over SSH."
+  },
+  "sshAddHelp": "Linux and macOS machines",
+  "@sshAddHelp": {
+    "description": "Which machines can be added as SSH hosts, under the item that adds one."
+  },
+  "sshMore": "Actions for {name}",
+  "@sshMore": {
+    "description": "Tooltip of the menu of an SSH host in the settings.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "build box"
+      }
+    }
+  },
+  "sshEdit": "Edit",
+  "@sshEdit": {
+    "description": "Item of the menu of an SSH host that edits it, and button that edits it."
+  },
+  "sshRemove": "Remove",
+  "@sshRemove": {
+    "description": "Item of the menu of an SSH host that removes it, and the confirmation of that."
+  },
+  "sshEditTitle": "Edit {name}",
+  "@sshEditTitle": {
+    "description": "Title of the dialog that edits an SSH host.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "build box"
+      }
+    }
+  },
+  "sshDestination": "Destination",
+  "@sshDestination": {
+    "description": "Field of what ssh connects to."
+  },
+  "sshDestinationInvalid": "Use a host, user@host or a name of ~/.ssh/config",
+  "@sshDestinationInvalid": {
+    "description": "Problem of a destination that ssh cannot be given."
+  },
+  "sshDestinationSuggestions": "In ~/.ssh/config",
+  "@sshDestinationSuggestions": {
+    "description": "Label of the hosts of the configuration of ssh that are suggested."
+  },
+  "sshName": "Name",
+  "@sshName": {
+    "description": "Field of the name of an SSH host."
+  },
+  "sshNameInvalid": "Use a shorter name",
+  "@sshNameInvalid": {
+    "description": "Problem of a name of an SSH host that is too long."
+  },
+  "sshPort": "Port",
+  "@sshPort": {
+    "description": "Field of the port of an SSH host."
+  },
+  "sshPortInvalid": "Use a port from 1 to 65535",
+  "@sshPortInvalid": {
+    "description": "Problem of the port of an SSH host."
+  },
+  "sshIdentityFile": "Identity file",
+  "@sshIdentityFile": {
+    "description": "Field of the private key that ssh signs in to a host with."
+  },
+  "sshIdentityInvalid": "Use a full path or one starting with ~, without % or variables",
+  "@sshIdentityInvalid": {
+    "description": "Problem of the identity file of an SSH host."
+  },
+  "sshIdentityChoose": "Choose the identity file",
+  "@sshIdentityChoose": {
+    "description": "Title of the chooser of the identity file of an SSH host."
+  },
+  "sshRemoveTitle": "Remove {name}?",
+  "@sshRemoveTitle": {
+    "description": "Title of the confirmation to remove an SSH host.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "build box"
+      }
+    }
+  },
+  "sshRemoveBody": "vfox+ forgets the host and its settings. Nothing changes on the host.",
+  "@sshRemoveBody": {
+    "description": "What removing an SSH host does."
+  },
+  "sshAdded": "{name} added",
+  "@sshAdded": {
+    "description": "Message after an SSH host was added.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "build box"
+      }
+    }
+  },
+  "shellCommandPrompt": "Command Prompt",
+  "@shellCommandPrompt": {
+    "description": "The shell cmd.exe of Windows."
+  },
+  "shellActivatedIn": "Activated in {file}",
+  "@shellActivatedIn": {
+    "description": "Where a shell activates vfox.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "shellsTitle": "Terminals",
+  "@shellsTitle": {
+    "description": "Title of the shells of the machine, on the overview."
+  },
+  "shellsLoading": "Looking for the shells…",
+  "@shellsLoading": {
+    "description": "While the shells are looked for."
+  },
+  "shellsError": "Cannot look for the shells",
+  "@shellsError": {
+    "description": "The shells could not be looked for."
+  },
+  "shellsNone": "No shells were found.",
+  "@shellsNone": {
+    "description": "No shell was found."
+  },
+  "shellStateActive": "Activated",
+  "@shellStateActive": {
+    "description": "State of a shell."
+  },
+  "shellStateInactive": "Not activated",
+  "@shellStateInactive": {
+    "description": "State of a shell."
+  },
+  "shellStateNotNeeded": "Global versions only",
+  "@shellStateNotNeeded": {
+    "description": "State of a shell, such as cmd without Clink."
+  },
+  "shellStateUnknown": "Activation unknown",
+  "@shellStateUnknown": {
+    "description": "State of a shell."
+  },
+  "shellStateNotRunning": "Not running",
+  "@shellStateNotRunning": {
+    "description": "State of a distribution of WSL that is stopped."
+  },
+  "shellStateWsl": "WSL distribution",
+  "@shellStateWsl": {
+    "description": "A distribution of WSL among the shells of Windows."
+  },
+  "shellDefault": "Default",
+  "@shellDefault": {
+    "description": "Marks the shell to offer first."
+  },
+  "shellOpenEnvironment": "Open",
+  "@shellOpenEnvironment": {
+    "description": "Opens the environment of a distribution of WSL."
+  },
+  "shellActivate": "Activate",
+  "@shellActivate": {
+    "description": "Activates vfox in a shell."
+  },
+  "shellActivateTitle": "Activate vfox in {shell}?",
+  "@shellActivateTitle": {
+    "description": "Title of the question before activating.",
+    "placeholders": {
+      "shell": {
+        "type": "String"
+      }
+    }
+  },
+  "shellActivateFile": "vfox+ adds this line to the end of {file}. Nothing else in it changes.",
+  "@shellActivateFile": {
+    "description": "What activating does.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "shellActivateOnce": "vfox+ runs this once in {shell}, which changes its startup file.",
+  "@shellActivateOnce": {
+    "description": "What activating does for Nushell.",
+    "placeholders": {
+      "shell": {
+        "type": "String"
+      }
+    }
+  },
+  "shellActivated": "Activated: new windows of {shell} use the versions chosen here.",
+  "@shellActivated": {
+    "description": "After activating.",
+    "placeholders": {
+      "shell": {
+        "type": "String"
+      }
+    }
+  },
+  "shellActivatedBlocked": "Added, but {shell} does not read it yet: see the steps under it.",
+  "@shellActivatedBlocked": {
+    "description": "After activating a shell that something blocks.",
+    "placeholders": {
+      "shell": {
+        "type": "String"
+      }
+    }
+  },
+  "shellActivateFailed": "Cannot activate vfox in {shell}: {error}",
+  "@shellActivateFailed": {
+    "description": "Activating failed.",
+    "placeholders": {
+      "shell": {
+        "type": "String"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "shellDetails": "How to activate {shell}",
+  "@shellDetails": {
+    "description": "Names the button that shows how a shell is activated.",
+    "placeholders": {
+      "shell": {
+        "type": "String"
+      }
+    }
+  },
+  "shellNoteExecutionPolicy": "The execution policy {value} keeps PowerShell from running its profile. Allow it with:",
+  "@shellNoteExecutionPolicy": {
+    "description": "A note about a shell.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "shellNoteLoginFile": "Login shells do not read ~/.bashrc. Add this line to {file}:",
+  "@shellNoteLoginFile": {
+    "description": "A note about a shell.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "shellNoteMintty": "In the window of Git Bash, vfox {value} asks nothing: name the version, as in vfox use nodejs@24.11.1.",
+  "@shellNoteMintty": {
+    "description": "A note about Git Bash.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "shellNoteGlobalOnly": "Only global versions reach cmd; project and session versions need Clink.",
+  "@shellNoteGlobalOnly": {
+    "description": "A note about cmd."
+  },
+  "shellNoteClinkNotStarted": "New cmd windows do not start Clink. Start it in them with:",
+  "@shellNoteClinkNotStarted": {
+    "description": "A note about cmd."
+  },
+  "shellNoteScriptMissing": "config.nu reads {file}, which is missing: activate again to write it.",
+  "@shellNoteScriptMissing": {
+    "description": "A note about Nushell.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "shellNoteUnreadable": "{file} cannot be read: {value}",
+  "@shellNoteUnreadable": {
+    "description": "A note about a startup file.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "shellNoteZdotdir": "{file} moves the startup files of Zsh in a way that cannot be followed.",
+  "@shellNoteZdotdir": {
+    "description": "A note about Zsh.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "shellsMore": "More shells",
+  "@shellsMore": {
+    "description": "Title of the folded part of the terminals that offers the shells that vfox works with and that are not installed."
+  },
+  "shellDownload": "Download",
+  "@shellDownload": {
+    "description": "Opens the official download page of a shell that is not installed."
+  },
+  "shellOfferGitBash": "Part of Git for Windows",
+  "@shellOfferGitBash": {
+    "description": "Under Git Bash among the shells that are not installed."
+  },
+  "shellOfferClink": "For Command Prompt",
+  "@shellOfferClink": {
+    "description": "Under Clink among the shells that are not installed: Clink serves the shell cmd.exe of Windows."
+  },
+  "shellNoteMinimumVersion": "Version {value} or newer",
+  "@shellNoteMinimumVersion": {
+    "description": "The oldest version of a shell that is not installed which vfox works with.",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "0.106.0"
+      }
+    }
+  },
+  "shellNoteCommunityPackage": "The community package may be older",
+  "@shellNoteCommunityPackage": {
+    "description": "About installing a shell with the package of the community of a distribution of Linux."
+  },
+  "shellNoteMicrosoftRepository": "Installed from Microsoft's package repository",
+  "@shellNoteMicrosoftRepository": {
+    "description": "About installing PowerShell on Linux, which the package repository of Microsoft provides."
+  },
+  "systemTitle": "SDKs on this computer",
+  "@systemTitle": {
+    "description": "Title of the page of the SDKs that vfox does not manage yet."
+  },
+  "systemSubtitle": "SDKs that other tools installed, which vfox can use where they are",
+  "@systemSubtitle": {
+    "description": "Subtitle of that page."
+  },
+  "systemScanning": "Looking with the plugins…",
+  "@systemScanning": {
+    "description": "While the plugins look."
+  },
+  "systemScanningPlugins": "Looking with {names}…",
+  "@systemScanningPlugins": {
+    "description": "While the plugins named look.",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "systemFound": "Ready to link",
+  "@systemFound": {
+    "description": "Header of the SDKs found."
+  },
+  "systemNothing": "No other SDKs found",
+  "@systemNothing": {
+    "description": "Nothing was found besides what vfox installed."
+  },
+  "systemWhere": "vfox+ looks where tools such as nvm, SDKMAN!, pyenv, Homebrew, apt and Scoop install SDKs, and asks the plugins.",
+  "@systemWhere": {
+    "description": "Where vfox+ looks for SDKs, when it found none."
+  },
+  "systemSourceFilter": "Filter by source",
+  "@systemSourceFilter": {
+    "description": "Names the chips that narrow the SDKs found to those of one source."
+  },
+  "systemAllSources": "All",
+  "@systemAllSources": {
+    "description": "The chip that shows the SDKs of every source."
+  },
+  "systemMoreSources": "{count} more",
+  "@systemMoreSources": {
+    "description": "Shows the sources that the filter folds away.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "systemFewerSources": "Fewer",
+  "@systemFewerSources": {
+    "description": "Folds the sources of the filter away again."
+  },
+  "systemNotAdded": "Plugin not added",
+  "@systemNotAdded": {
+    "description": "Next to the name of a plugin that is not added, above its SDKs."
+  },
+  "systemAddAndLink": "Add and link",
+  "@systemAddAndLink": {
+    "description": "Adds the plugin, then links the SDK."
+  },
+  "systemAddAndLinkAll": "Add and link all",
+  "@systemAddAndLinkAll": {
+    "description": "Adds the plugin, then links every SDK of it that is shown."
+  },
+  "systemLinkAll": "Link all",
+  "@systemLinkAll": {
+    "description": "Links every SDK of a plugin that is shown."
+  },
+  "systemUnknownVersion": "Unknown version",
+  "@systemUnknownVersion": {
+    "description": "An SDK whose version cannot be read."
+  },
+  "systemSharedFolder": "Shared folder",
+  "@systemSharedFolder": {
+    "description": "Marks an SDK in a folder such as /usr, which holds other programs."
+  },
+  "systemSharedNote": "Shared folders hold other programs too: install their versions with vfox instead of linking them.",
+  "@systemSharedNote": {
+    "description": "Why SDKs in shared folders are not linked."
+  },
+  "systemInstallWithVfox": "Install with vfox",
+  "@systemInstallWithVfox": {
+    "description": "Shows the versions that vfox can install of an SDK that it cannot link."
+  },
+  "systemAddsPlugins": "vfox+ adds these plugins first: {names}.",
+  "@systemAddsPlugins": {
+    "description": "In the question before linking, the plugins that are not added yet.",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "systemAdding": "Adding {name}, then linking it",
+  "@systemAdding": {
+    "description": "After asking to add a plugin and link its SDKs.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "systemByOtherTools": "Installed by other tools",
+  "@systemByOtherTools": {
+    "description": "On the page of a plugin, header of the SDKs that other tools installed."
+  },
+  "sourceSystem": "System",
+  "@sourceSystem": {
+    "description": "A source of SDKs: what the operating system installs."
+  },
+  "sourceManual": "Installed by hand",
+  "@sourceManual": {
+    "description": "A source of SDKs: folders that a person unpacked them in."
+  },
+  "sourceInstaller": "Installer",
+  "@sourceInstaller": {
+    "description": "A source of SDKs: the installers that their makers ship."
+  },
+  "sourcePlugin": "Plugin",
+  "@sourcePlugin": {
+    "description": "A source of SDKs: only the plugin of the SDK found it."
+  },
+  "systemSelect": "Select {name}",
+  "@systemSelect": {
+    "description": "Names the checkbox of an SDK found.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "systemSelectAll": "Select all",
+  "@systemSelectAll": {
+    "description": "Selects every SDK found."
+  },
+  "systemSelectNone": "Clear",
+  "@systemSelectNone": {
+    "description": "Clears the selection."
+  },
+  "systemLinkSelected": "{count, plural, =1{Link 1 selected} other{Link # selected}}",
+  "@systemLinkSelected": {
+    "description": "Links the selected SDKs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "systemLinkTitle": "{count, plural, =1{Link 1 SDK?} other{Link # SDKs?}}",
+  "@systemLinkTitle": {
+    "description": "Title of the question before linking several.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "systemLinkBody": "vfox links each as a version of its plugin; their files stay where they are.",
+  "@systemLinkBody": {
+    "description": "What linking does."
+  },
+  "systemLinked": "{count, plural, =1{1 link queued} other{# links queued}}",
+  "@systemLinked": {
+    "description": "After linking.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "systemUnsupported": "Plugins that cannot look",
+  "@systemUnsupported": {
+    "description": "Header of the plugins that cannot look."
+  },
+  "systemLinkFolder": "Link a folder",
+  "@systemLinkFolder": {
+    "description": "Links a folder as a version."
+  },
+  "systemFailed": "Looking failed",
+  "@systemFailed": {
+    "description": "Header of the plugins whose look failed."
+  },
+  "systemSkipped": "Left out",
+  "@systemSkipped": {
+    "description": "Header of what the plugins find that vfox leaves out."
+  },
+  "systemSkippedInstalled": "{version} is installed already",
+  "@systemSkippedInstalled": {
+    "description": "Why an SDK is left out.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "systemSkippedLinked": "Linked as {version} already",
+  "@systemSkippedLinked": {
+    "description": "Why an SDK is left out.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "systemSkippedAlias": "{version} is an alias",
+  "@systemSkippedAlias": {
+    "description": "Why an SDK is left out.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "systemSuggestions": "Plugins to add",
+  "@systemSuggestions": {
+    "description": "Header of the plugins that could be added."
+  },
+  "systemSuggestion": "Found {commands}",
+  "@systemSuggestion": {
+    "description": "The commands found that a plugin manages.",
+    "placeholders": {
+      "commands": {
+        "type": "String"
+      }
+    }
+  },
+  "systemAddPlugin": "Add plugin",
+  "@systemAddPlugin": {
+    "description": "Adds a plugin."
+  },
+  "systemOverview": "{count, plural, =1{1 SDK not managed by vfox} other{# SDKs not managed by vfox}}",
+  "@systemOverview": {
+    "description": "On the overview.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "systemView": "View",
+  "@systemView": {
+    "description": "Shows the SDKs of this computer."
+  },
+  "detectBrokenOnWindows": "vfox 1.1.0 cannot look with this plugin on Windows: link its folder.",
+  "@detectBrokenOnWindows": {
+    "description": "A look that fails on Windows."
+  },
+  "linkProblemInstalled": "{name} is installed already: uninstall it, or choose another name.",
+  "@linkProblemInstalled": {
+    "description": "A name that cannot be linked.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "linkProblemLinked": "{name} links to {target}: replace it, or choose another name.",
+  "@linkProblemLinked": {
+    "description": "A name that cannot be linked.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "linkProblemAlias": "{name} is an alias of {target}: remove the alias, or choose another name.",
+  "@linkProblemAlias": {
+    "description": "A name that cannot be linked.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "driftTag": "Changed",
+  "@driftTag": {
+    "description": "Marks a version that changed since vfox installed or linked it."
+  },
+  "findingDetails": "Details",
+  "@findingDetails": {
+    "description": "Shows what a finding is about."
+  },
+  "findingChanges": "What changed",
+  "@findingChanges": {
+    "description": "Header of the facts that changed."
+  },
+  "findingChange": "{fact}: {was} → {now}",
+  "@findingChange": {
+    "description": "A fact that changed.",
+    "placeholders": {
+      "fact": {
+        "type": "String"
+      },
+      "was": {
+        "type": "String"
+      },
+      "now": {
+        "type": "String"
+      }
+    }
+  },
+  "findingHints": "What to do",
+  "@findingHints": {
+    "description": "Header of the hints of a finding."
+  },
+  "findingReinstallTitle": "Reinstall {name}?",
+  "@findingReinstallTitle": {
+    "description": "Question before reinstalling.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingReinstallBody": "vfox removes the copy that is there first: if the download fails, no version is left.",
+  "@findingReinstallBody": {
+    "description": "What reinstalling does."
+  },
+  "findingUnlink": "Unlink",
+  "@findingUnlink": {
+    "description": "Removes a version that links to a folder that is gone."
+  },
+  "findingUnlinkTitle": "Unlink {name}?",
+  "@findingUnlinkTitle": {
+    "description": "Question before unlinking.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingUnlinkBody": "The folder that it links to is gone: only the link is removed.",
+  "@findingUnlinkBody": {
+    "description": "What unlinking does."
+  },
+  "findingUnsetAlias": "Remove alias",
+  "@findingUnsetAlias": {
+    "description": "Removes an alias that names a version that is gone."
+  },
+  "findingUnsetAliasTitle": "Remove the alias {name}?",
+  "@findingUnsetAliasTitle": {
+    "description": "Question before removing an alias.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingUnsetAliasBody": "The version that it names is gone.",
+  "@findingUnsetAliasBody": {
+    "description": "Why the alias is removed."
+  },
+  "configListReadOnly": "Set in config.yaml.",
+  "@configListReadOnly": {
+    "description": "A setting of vfox that holds a list."
+  },
+  "shellNeedsStep": "Needs a step",
+  "@shellNeedsStep": {
+    "description": "A tag of a terminal that something keeps from reading its activation."
+  },
+  "findingTitleDrift": "{name} changed",
+  "@findingTitleDrift": {
+    "description": "A finding: an SDK differs from what vfox recorded.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingTitleNoReceipt": "{name} has no install record",
+  "@findingTitleNoReceipt": {
+    "description": "A finding.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingTitleFingerprint": "{name} cannot be checked",
+  "@findingTitleFingerprint": {
+    "description": "A finding.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingTitleDangling": "{name} lost its folder",
+  "@findingTitleDangling": {
+    "description": "A finding: the directory of a linked version is gone.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingTitleEmpty": "{name} has no commands",
+  "@findingTitleEmpty": {
+    "description": "A finding.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingTitleEnvKeys": "{name} cannot be set up",
+  "@findingTitleEnvKeys": {
+    "description": "A finding.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingTitleInterrupted": "{name} is half installed",
+  "@findingTitleInterrupted": {
+    "description": "A finding.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingTitlePluginMissing": "{name} has no plugin",
+  "@findingTitlePluginMissing": {
+    "description": "A finding.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingTitleIncompatible": "{name} needs a newer vfox",
+  "@findingTitleIncompatible": {
+    "description": "A finding.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingTitleAlias": "{name} has a broken alias",
+  "@findingTitleAlias": {
+    "description": "A finding.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingTitleShadowed": "{name} is shadowed on PATH",
+  "@findingTitleShadowed": {
+    "description": "A finding.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "findingTitleUnusable": "A vfox folder cannot be used",
+  "@findingTitleUnusable": {
+    "description": "A finding."
+  },
+  "findingSeverityError": "Error",
+  "@findingSeverityError": {
+    "description": "How bad a finding is."
+  },
+  "findingSeverityWarning": "Warning",
+  "@findingSeverityWarning": {
+    "description": "How bad a finding is."
+  },
+  "findingSeverityNotice": "Notice",
+  "@findingSeverityNotice": {
+    "description": "How bad a finding is."
   }
 }

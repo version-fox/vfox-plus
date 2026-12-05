@@ -233,7 +233,7 @@ it together with its sources.
 ## Android
 
 The phone app is built with the mygo CLI, which runs Gradle for the Android project. It
-needs a JDK 17 (CI uses Temurin: Gradle 8.14.3 does not run on JDK 25), the Android SDK
+needs a JDK 17 or newer (CI uses Temurin 17; Gradle 9.1.0 runs on 17 through 25), the Android SDK
 with platform 36 and build-tools 36.0.0 and 35.0.0 (the Android Gradle plugin asks for the
 second), and the NDK 28.2.13676358, which compiles the Go code of the app.
 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) pins them.
@@ -253,8 +253,8 @@ emulator does.
 ## The emulator and KVM
 
 The `emulator` job of [`phone.yml`](../../../.github/workflows/phone.yml)
-installs the phone app on an emulator (API 36, `google_apis`, x86_64) and runs
-`vfxtool phone-link` and `vfxtool measure-apk` there. The emulator will not start an x86_64 image without
+installs the phone app on an emulator (API 36, AOSP's image, x86_64) and runs
+`vfxtool measure-apk` there. The emulator will not start an x86_64 image without
 hardware acceleration, which on Linux is KVM, so to do the same on your machine
 `/dev/kvm` must work. CI enables it with a udev rule on the runner. Nothing else
 in this repository needs KVM.
@@ -359,8 +359,8 @@ Android SDK:
 export ANDROID_HOME=$HOME/Android/Sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
 sdkmanager --licenses
-sdkmanager platform-tools emulator "system-images;android-36;google_apis;x86_64"
-avdmanager create avd -n pixel6 -k "system-images;android-36;google_apis;x86_64" -d pixel_6
+sdkmanager platform-tools emulator "system-images;android-36;default;x86_64"
+avdmanager create avd -n pixel6 -k "system-images;android-36;default;x86_64" -d pixel_6
 emulator -avd pixel6 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
 adb wait-for-device && adb shell getprop sys.boot_completed   # 1 once it has booted, about a minute
 ```
@@ -369,8 +369,9 @@ The profile `pixel_6` is 1080 by 2400 at 420 dpi, as the emulator of CI is. The 
 living room when `hw.camera.back=virtualscene` is in
 `~/.android/avd/pixel6.avd/config.ini` (`avdmanager` writes `emulated`, which shows a
 plain animation). The phone app draws its interface with the GPU, so the emulator needs one:
-keep `-gpu swiftshader_indirect`, the software GPU that CI uses, or use `-gpu host` for the GPU
-of your machine. Leave out `-no-window` to see the emulator on a display (WSLg). To install the
+keep `-gpu swiftshader_indirect`, the software GPU that CI measures the memory with, or use `-gpu host`
+for the GPU of your machine, or `-gpu lavapipe`, which CI takes the guide's pictures with, where the emulator ends
+while a large picture is on screen. Leave out `-no-window` to see the emulator on a display (WSLg). To install the
 APK that CI has built, without building it, download it from the run of the pull request:
 `gh run download RUN -n vfox-plus-android-amd64`.
 

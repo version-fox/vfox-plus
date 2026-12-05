@@ -28,7 +28,10 @@ import (
 
 	mui "github.com/egoist/mygo/ui"
 
+	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/pair"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -152,6 +155,24 @@ type censusScene struct {
 	php bool
 	// profile gives the machine one of the plugins added after PHP, whose screens need it.
 	profile string
+	// goos is the operating system of the machine, Linux when empty, which the screens that say something of the system need.
+	goos string
+	// environments gives the machine a stopped development container and a distribution of WSL with a vfox that is too old,
+	// which the screens of the environments need.
+	environments bool
+	// ssh gives the settings two SSH hosts, which the screens of the SSH hosts need.
+	ssh bool
+	// projects gives the machine a vfox whose project misses versions, which the screens of the projects need.
+	projects bool
+	// system gives the machine SDKs of its own, plugins that find them, commands of plugins that are not added and
+	// findings of the doctor, which the screens of the SDKs of the system need.
+	system bool
+	// official gives the machine every official plugin with several versions, and its projects (testsupport.OfficialRunner,
+	// officialProjects).
+	official bool
+	// machine gives the machine the SDKs that other tools installed on the fake machine of its operating system
+	// (fakemachine).
+	machine bool
 	// tall says that the page is taller than the windows of the census are, as the settings are in the narrowest, and the lists of
 	// the plugins and of the distributions of Java: it is drawn in a window as tall as it is (censusWindow.heightFor), so that what
 	// it has below the fold is drawn and counted, too.
@@ -194,24 +215,167 @@ func (s censusScene) in() []censusWindow {
 // optionsOf opens the options of a plugin, with the configuration of vfox that its version files need.
 func optionsOf(plugin string) func(ta *testApp) {
 	return func(ta *testApp) {
-		ta.button("SDKs")
+		ta.button("Toolchain")
 		ta.item(plugin)
 		ta.openTab("Options")
-		ta.until("the configuration", func() bool { return ta.app.model.VfoxConfig.HasValue() })
+		ta.until("the configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
 		ta.loaded()
 		ta.settle()
 	}
 }
 
 var censusScenes = []censusScene{
-	{name: "home", reach: func(ta *testApp) {}},
-	{name: "sdks", reach: func(ta *testApp) { ta.button("SDKs") }},
-	{name: "installed", reach: func(ta *testApp) { ta.button("SDKs"); ta.item("nodejs") }},
+	{name: "overview", tall: true, reach: func(ta *testApp) {}},
+	// The conveyor of an installation that runs, and of one that failed, with
+	// their stages in words, and what is in use as lists.
+	{name: "overview-installing", tall: true, reach: func(ta *testApp) { ta.install(false) }},
+	{name: "overview-failed", tall: true, reach: func(ta *testApp) {
+		ta.install(true)
+		// The snack bar of the failure stays at the foot of the window until it is
+		// closed.
+		ta.button("Close")
+	}},
+	{name: "overview-list", tall: true, reach: func(ta *testApp) {
+		ta.reveal(kit.RoleButton, "List")
+		ta.button("List")
+	}},
+	// Clink on Windows has the longest instruction of the overview, and a button.
+	{name: "overview-clink", goos: "windows", tall: true, reach: func(ta *testApp) {
+		ta.reveal(kit.RoleButton, "How to activate Command Prompt")
+		ta.button("How to activate Command Prompt")
+	}},
+	// The shells that are not there, opened: Clink has the longest line under its name, and winget the longest commands.
+	{name: "overview-more-shells", goos: "windows", tall: true, reach: func(ta *testApp) {
+		ta.reveal(kit.RoleButton, "More shells")
+		ta.button("More shells")
+	}},
+	// The shells of Windows, which have the most to say, and the question before vfox+ writes an activation.
+	{name: "terminal-activate", goos: "windows", modal: true, reach: func(ta *testApp) {
+		ta.reveal(kit.RoleButton, "Activate")
+		ta.button("Activate")
+	}},
+	// A machine with SDKs of its own: the overview says so, their page lists them with what can be added for them, and
+	// the doctor's findings say what can be done about them.
+	{name: "overview-system", system: true, tall: true, reach: func(ta *testApp) {
+		ta.until("what the plugins find", func() bool { return ta.text("5 SDKs not managed by vfox") })
+		ta.settle()
+	}},
+	{name: "system", system: true, tall: true, reach: func(ta *testApp) { ta.openSystem() }},
+	{name: "system-link-selected", system: true, modal: true, reach: func(ta *testApp) {
+		ta.openSystem()
+		ta.reveal(kit.RoleListItem, "Select golang 1.26.4")
+		ta.item("Select golang 1.26.4")
+		ta.reveal(kit.RoleListItem, "Select java 21.0.4-ms")
+		ta.item("Select java 21.0.4-ms")
+		ta.reveal(kit.RoleButton, "Link 2 selected")
+		ta.button("Link 2 selected")
+	}},
+	// The SDKs that other tools installed, of plugins that are added and of those that are not, narrowed to one of their
+	// sources, linked together, and on the page of one plugin.
+	{name: "system-machine", system: true, machine: true, endless: true, toEnd: true, reach: func(ta *testApp) { ta.openFound() }},
+	{name: "system-machine-windows", goos: "windows", system: true, machine: true, endless: true, toEnd: true, reach: func(ta *testApp) { ta.openFound() }},
+	{name: "system-machine-source", system: true, machine: true, tall: true, reach: func(ta *testApp) {
+		ta.openFound()
+		ta.reveal(kit.RoleButton, "15 more")
+		ta.button("15 more")
+		ta.reveal(kit.RoleButton, "SDKMAN! 7")
+		ta.button("SDKMAN! 7")
+	}},
+	{name: "system-machine-selected", system: true, machine: true, modal: true, reach: func(ta *testApp) {
+		ta.openFound()
+		ta.reveal(kit.RoleButton, "Select all")
+		ta.button("Select all")
+		ta.reveal(kit.RoleButton, "Link 34 selected")
+		ta.button("Link 34 selected")
+	}},
+	{name: "system-nothing", tall: true, reach: func(ta *testApp) {
+		for _, plugin := range []string{"maven", "mvn2", "nodejs"} {
+			ta.runner.On("link --detect "+plugin, core.ProcessOutput{Stdout: "No new " + plugin + " installations found.\n"})
+		}
+		ta.app.showSystem()
+		ta.until("what the plugins find", func() bool { return !ta.app.model().System.Snapshot().Scanning })
+		ta.settle()
+	}},
+	{name: "detected-others", system: true, machine: true, modal: true, reach: func(ta *testApp) {
+		ta.openPlugin("java")
+		ta.addMore("Link one on this computer…")
+		ta.until("the SDKs of other tools", func() bool { return ta.text("Installed by other tools") })
+		ta.settle()
+	}},
+	{name: "finding-drift", system: true, modal: true, reach: func(ta *testApp) {
+		ta.until("the report", func() bool { return ta.app.model().Doctor.HasValue() })
+		ta.settle()
+		ta.reveal(kit.RoleListItem, "flutter@system changed")
+		ta.item("flutter@system changed")
+	}},
+	{name: "finding-unlink", system: true, modal: true, reach: func(ta *testApp) {
+		ta.until("the report", func() bool { return ta.app.model().Doctor.HasValue() })
+		ta.settle()
+		ta.reveal(kit.RoleButton, "Unlink")
+		ta.button("Unlink")
+	}},
+	{name: "toolchain", reach: func(ta *testApp) { ta.button("Toolchain") }},
+	// A machine with every official plugin and several versions of each (official_test.go).
+	{name: "official-overview", official: true, tall: true, reach: func(ta *testApp) { ta.officialReady() }},
+	{name: "official-list", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.reveal(kit.RoleButton, "List")
+		ta.button("List")
+	}},
+	{name: "official-installing", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.installMany()
+	}},
+	{name: "official-toolchain", official: true, tall: true, reach: func(ta *testApp) { ta.button("Toolchain") }},
+	{name: "official-java", official: true, tall: true, reach: func(ta *testApp) { ta.openPlugin("java") }},
+	{name: "official-flutter", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.openPlugin("flutter")
+	}},
+	{name: "official-project", official: true, tall: true, reach: func(ta *testApp) {
+		ta.button("Projects")
+		ta.item("polyglot-monorepo")
+		ta.until("what vfox says of the projects", func() bool {
+			return ta.app.model().Projects.Status(ta.app.shell.selectedProject).HasValue()
+		})
+		ta.settle()
+	}},
+	{name: "official-system", official: true, machine: true, endless: true, toEnd: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.app.showSystem()
+		ta.until("what the plugins find", func() bool { return !ta.app.model().System.Snapshot().Scanning })
+		ta.settle()
+	}},
+	{name: "official-tasks", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.installMany()
+		ta.openTasks()
+	}},
+	{name: "installed", reach: func(ta *testApp) { ta.button("Toolchain"); ta.item("nodejs") }},
 	{name: "available", endless: true, toEnd: true, reach: func(ta *testApp) { ta.openAvailable("nodejs") }},
+	// A plugin without a version, which finds one on the machine.
+	{name: "detected", reach: func(ta *testApp) {
+		ta.runner.On("link --detect mvn2", detectedOutput("mvn2@system  /usr/share/maven  (installed with the system)"))
+		ta.openPlugin("mvn2")
+		ta.until("what the plugin finds", func() bool { return ta.app.detailFor("mvn2").controller.Detected.HasValue() })
+		ta.settle()
+	}},
+	{name: "link-existing", modal: true, reach: func(ta *testApp) {
+		ta.runner.On("link --detect nodejs", detectedOutput(
+			"nodejs@system  /usr/local/node  (installed with the system)", "nodejs@20.19.0  /opt/homebrew/opt/node@20"))
+		ta.openPlugin("nodejs")
+		ta.addMore("Link one on this computer…")
+		ta.until("what the plugin finds", func() bool { return ta.app.detailFor("nodejs").controller.Detected.HasValue() })
+		ta.settle()
+	}},
 	{name: "java-available", java: true, tall: true, reach: func(ta *testApp) { ta.openAvailable("java") }},
 	{name: "java-choose", java: true, modal: true, toEnd: true, reach: func(ta *testApp) { ta.openAvailable("java"); ta.button("Distribution: OpenJDK") }},
-	{name: "java-install-name", java: true, modal: true, reach: func(ta *testApp) { ta.openAvailable("java"); ta.addMore("Install by name…") }},
-	{name: "link-manual", modal: true, reach: func(ta *testApp) { ta.openAvailable("nodejs"); ta.addMore("Link existing…") }},
+	{name: "java-install-name", java: true, modal: true, reach: func(ta *testApp) { ta.openPlugin("java"); ta.addMore("Install by name…") }},
+	{name: "link-manual", modal: true, reach: func(ta *testApp) {
+		ta.openPlugin("nodejs")
+		ta.addMore("Link one on this computer…")
+		ta.button("Choose a folder…")
+	}},
 	{name: "options", tall: true, reach: optionsOf("nodejs")},
 	{name: "options-java", java: true, tall: true, reach: optionsOf("java")},
 	{name: "options-python", python: true, tall: true, reach: optionsOf("python")},
@@ -219,70 +383,70 @@ var censusScenes = []censusScene{
 	{name: "python-available", python: true, tall: true, reach: func(ta *testApp) { ta.openAvailable("python"); ta.button("GraalPy Community") }},
 	// The options and the install by name of the profiles of Maven and PHP, whose tips and guides are the copy of their profiles.
 	{name: "options-maven", tall: true, reach: optionsOf("maven")},
-	{name: "maven-install-name", modal: true, reach: func(ta *testApp) { ta.openAvailable("maven"); ta.addMore("Install by name…") }},
+	{name: "maven-install-name", modal: true, reach: func(ta *testApp) { ta.openPlugin("maven"); ta.addMore("Install by name…") }},
 	{name: "options-php", php: true, tall: true, reach: optionsOf("php")},
-	{name: "php-install-name", php: true, modal: true, reach: func(ta *testApp) { ta.openAvailable("php"); ta.addMore("Install by name…") }},
+	{name: "php-install-name", php: true, modal: true, reach: func(ta *testApp) { ta.openPlugin("php"); ta.addMore("Install by name…") }},
 	// The options and the install by name of the profiles of Dart, Kotlin, .NET and CMake, whose tips and guides are the copy of their profiles.
 	{name: "options-dart", profile: "dart", tall: true, reach: optionsOf("dart")},
-	{name: "dart-install-name", profile: "dart", modal: true, reach: func(ta *testApp) { ta.openAvailable("dart"); ta.addMore("Install by name…") }},
+	{name: "dart-install-name", profile: "dart", modal: true, reach: func(ta *testApp) { ta.openPlugin("dart"); ta.addMore("Install by name…") }},
 	{name: "options-kotlin", profile: "kotlin", tall: true, reach: optionsOf("kotlin")},
-	{name: "kotlin-install-name", profile: "kotlin", modal: true, reach: func(ta *testApp) { ta.openAvailable("kotlin"); ta.addMore("Install by name…") }},
+	{name: "kotlin-install-name", profile: "kotlin", modal: true, reach: func(ta *testApp) { ta.openPlugin("kotlin"); ta.addMore("Install by name…") }},
 	{name: "options-dotnet", profile: "dotnet", tall: true, reach: optionsOf("dotnet")},
-	{name: "dotnet-install-name", profile: "dotnet", modal: true, reach: func(ta *testApp) { ta.openAvailable("dotnet"); ta.addMore("Install by name…") }},
+	{name: "dotnet-install-name", profile: "dotnet", modal: true, reach: func(ta *testApp) { ta.openPlugin("dotnet"); ta.addMore("Install by name…") }},
 	{name: "options-cmake", profile: "cmake", tall: true, reach: optionsOf("cmake")},
-	{name: "cmake-install-name", profile: "cmake", modal: true, reach: func(ta *testApp) { ta.openAvailable("cmake"); ta.addMore("Install by name…") }},
+	{name: "cmake-install-name", profile: "cmake", modal: true, reach: func(ta *testApp) { ta.openPlugin("cmake"); ta.addMore("Install by name…") }},
 	{name: "options-etcd", profile: "etcd", tall: true, reach: optionsOf("etcd")},
-	{name: "etcd-install-name", profile: "etcd", modal: true, reach: func(ta *testApp) { ta.openAvailable("etcd"); ta.addMore("Install by name…") }},
+	{name: "etcd-install-name", profile: "etcd", modal: true, reach: func(ta *testApp) { ta.openPlugin("etcd"); ta.addMore("Install by name…") }},
 	{name: "options-erlang", profile: "erlang", tall: true, reach: optionsOf("erlang")},
-	{name: "erlang-install-name", profile: "erlang", modal: true, reach: func(ta *testApp) { ta.openAvailable("erlang"); ta.addMore("Install by name…") }},
+	{name: "erlang-install-name", profile: "erlang", modal: true, reach: func(ta *testApp) { ta.openPlugin("erlang"); ta.addMore("Install by name…") }},
 	{name: "options-deno", profile: "deno", tall: true, reach: optionsOf("deno")},
-	{name: "deno-install-name", profile: "deno", modal: true, reach: func(ta *testApp) { ta.openAvailable("deno"); ta.addMore("Install by name…") }},
+	{name: "deno-install-name", profile: "deno", modal: true, reach: func(ta *testApp) { ta.openPlugin("deno"); ta.addMore("Install by name…") }},
 	{name: "options-groovy", profile: "groovy", tall: true, reach: optionsOf("groovy")},
-	{name: "groovy-install-name", profile: "groovy", modal: true, reach: func(ta *testApp) { ta.openAvailable("groovy"); ta.addMore("Install by name…") }},
+	{name: "groovy-install-name", profile: "groovy", modal: true, reach: func(ta *testApp) { ta.openPlugin("groovy"); ta.addMore("Install by name…") }},
 	{name: "options-scala", profile: "scala", tall: true, reach: optionsOf("scala")},
-	{name: "scala-install-name", profile: "scala", modal: true, reach: func(ta *testApp) { ta.openAvailable("scala"); ta.addMore("Install by name…") }},
+	{name: "scala-install-name", profile: "scala", modal: true, reach: func(ta *testApp) { ta.openPlugin("scala"); ta.addMore("Install by name…") }},
 	{name: "options-zig", profile: "zig", tall: true, reach: optionsOf("zig")},
-	{name: "zig-install-name", profile: "zig", modal: true, reach: func(ta *testApp) { ta.openAvailable("zig"); ta.addMore("Install by name…") }},
+	{name: "zig-install-name", profile: "zig", modal: true, reach: func(ta *testApp) { ta.openPlugin("zig"); ta.addMore("Install by name…") }},
 	{name: "options-clang", profile: "clang", tall: true, reach: optionsOf("clang")},
-	{name: "clang-install-name", profile: "clang", modal: true, reach: func(ta *testApp) { ta.openAvailable("clang"); ta.addMore("Install by name…") }},
+	{name: "clang-install-name", profile: "clang", modal: true, reach: func(ta *testApp) { ta.openPlugin("clang"); ta.addMore("Install by name…") }},
 	{name: "options-elixir", profile: "elixir", tall: true, reach: optionsOf("elixir")},
-	{name: "elixir-install-name", profile: "elixir", modal: true, reach: func(ta *testApp) { ta.openAvailable("elixir"); ta.addMore("Install by name…") }},
-	{name: "tooltip", tooltip: true, reach: func(ta *testApp) { ta.button("SDKs"); ta.item("nodejs") }, open: func(ta *testApp) {
+	{name: "elixir-install-name", profile: "elixir", modal: true, reach: func(ta *testApp) { ta.openPlugin("elixir"); ta.addMore("Install by name…") }},
+	{name: "tooltip", tooltip: true, reach: func(ta *testApp) { ta.button("Toolchain"); ta.item("nodejs") }, open: func(ta *testApp) {
 		ta.hover(kit.RoleButton, "More ways to use this version")
 	}},
 	{name: "alias-set", modal: true, reach: func(ta *testApp) { optionsOf("nodejs")(ta); ta.button("Name alias…") }},
 	{name: "mirror", modal: true, reach: func(ta *testApp) { optionsOf("nodejs")(ta); ta.button("Change") }},
 	{name: "use-in-project", modal: true, reach: func(ta *testApp) {
-		ta.button("SDKs")
+		ta.button("Toolchain")
 		ta.item("nodejs")
 		ta.click(kit.RoleButton, "More ways to use this version")
 		ta.click(kit.RoleMenuItem, "Use in a project…")
 	}},
 	{name: "remove-plugin", modal: true, reach: func(ta *testApp) {
-		ta.button("SDKs")
+		ta.button("Toolchain")
 		ta.item("nodejs")
 		ta.click(kit.RoleButton, "More actions")
 		ta.click(kit.RoleMenuItem, "Remove plugin")
 	}},
-	{name: "menu-use", modal: true, reach: func(ta *testApp) { ta.button("SDKs"); ta.item("nodejs") }, open: pressing(kit.RoleButton, "More ways to use this version")},
-	{name: "menu-actions", modal: true, reach: func(ta *testApp) { ta.button("SDKs"); ta.item("nodejs") }, open: pressing(kit.RoleButton, "More actions")},
-	{name: "menu-add", modal: true, reach: func(ta *testApp) { ta.openAvailable("nodejs") }, open: pressing(kit.RoleButton, "More ways to add")},
+	{name: "menu-use", modal: true, reach: func(ta *testApp) { ta.button("Toolchain"); ta.item("nodejs") }, open: pressing(kit.RoleButton, "More ways to use this version")},
+	{name: "menu-actions", modal: true, reach: func(ta *testApp) { ta.button("Toolchain"); ta.item("nodejs") }, open: pressing(kit.RoleButton, "More actions")},
+	{name: "menu-add", modal: true, reach: func(ta *testApp) { ta.openPlugin("nodejs") }, open: pressing(kit.RoleButton, "More ways to add")},
 	{name: "plugins", tall: true, reach: func(ta *testApp) {
-		ta.button("Plugins")
-		ta.until("the registry", func() bool { return ta.app.model.Registry.HasValue() })
+		ta.openRegistry()
+		ta.until("the registry", func() bool { return ta.app.model().Registry.HasValue() })
 		ta.settle()
 	}},
 	{name: "tasks", reach: func(ta *testApp) {
-		ta.button("SDKs")
+		ta.button("Toolchain")
 		ta.item("nodejs")
 		ta.button("Use")
-		ta.until("the use task", func() bool { return len(ta.app.model.Tasks.Tasks()) == 1 })
+		ta.until("the use task", func() bool { return len(ta.app.model().Tasks.Tasks()) == 1 })
 		// A task that ends says so in a snack bar, which stays four seconds above the bar of the navigation, and a process of
 		// the fixtures ends when it ends: whether the snack bar was on the page when the census was taken depended on that, and one
 		// run of CI had it (a text 22 dp above the bottom of the room: a page that is cut). The scene waits for the end of the
 		// task and for the snack bar, and lets the clock go past it.
 		ta.until("the use task to end", func() bool {
-			tasks := ta.app.model.Tasks.Tasks()
+			tasks := ta.app.model().Tasks.Tasks()
 			return len(tasks) == 1 && tasks[0].Status() == state.TaskSucceeded
 		})
 		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); ta.frame() {
@@ -297,24 +461,46 @@ var censusScenes = []censusScene{
 		}
 		ta.tester.Advance(5 * time.Second)
 		ta.settle()
-		ta.button("Tasks")
+		ta.openTasks()
 	}},
 	{name: "task-output", reach: func(ta *testApp) {
 		// What vfox prints names links and paths, which are one word each, longer than a window of 360 dp.
 		process := testsupport.NewFakeRunningProcess()
 		ta.runner.OnStart("install --yes maven@3.9.16", func() *testsupport.FakeRunningProcess { return process })
 		ta.t.Cleanup(func() { process.Exit(0) })
-		command, err := ta.app.model.Cli.Install("maven", "3.9.16")
+		command, err := ta.app.model().Cli.Install("maven", "3.9.16")
 		if err != nil {
 			ta.t.Fatal(err)
 		}
-		running := ta.app.model.Run(command)
-		ta.button("Tasks")
+		running := ta.app.model().Run(command)
+		ta.openTasks()
 		process.WriteStdout("Downloading https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz\n")
 		process.WriteStdout("Unpacking to /home/someone/.version-fox/cache/maven/v-3.9.16/maven-3.9.16/apache-maven-3.9.16\n")
 		ta.until("the output", func() bool { return len(running.Log()) >= 2 })
 		ta.settle()
 		ta.buttonNear("Install maven@3.9.16", "Show output")
+	}},
+	// The dock of the work that runs, under a page, and of a failure that was not seen.
+	{name: "dock", reach: func(ta *testApp) { ta.runInDock(false) }},
+	{name: "dock-failed", reach: func(ta *testApp) { ta.runInDock(true) }},
+	{name: "projects-empty", reach: func(ta *testApp) { ta.button("Projects") }},
+	{name: "projects-suggested", environments: true, reach: func(ta *testApp) { ta.button("Projects") }},
+	{name: "projects", projects: true, tall: true, reach: func(ta *testApp) {
+		ta.button("Projects")
+		ta.addProject(censusProject(ta.t))
+		ta.settle()
+	}},
+	{name: "overview-project", projects: true, tall: true, reach: func(ta *testApp) {
+		ta.button("Projects")
+		ta.addProject(censusProject(ta.t))
+		ta.button("Overview")
+	}},
+	{name: "projects-add", modal: true, reach: func(ta *testApp) { ta.button("Projects"); ta.button("Add project") }},
+	{name: "projects-add-tool", projects: true, modal: true, reach: func(ta *testApp) {
+		ta.button("Projects")
+		ta.addProject(censusProject(ta.t))
+		ta.reveal(kit.RoleButton, "Add tool")
+		ta.button("Add tool")
 	}},
 	{name: "settings", tall: true, reach: func(ta *testApp) { ta.button("Settings") }},
 	{name: "settings-web", tall: true, reach: func(ta *testApp) {
@@ -336,6 +522,153 @@ var censusScenes = []censusScene{
 		ta.chooseAddress(censusAddresses[1])
 	}},
 	{name: "vfox-missing", missing: true, reach: func(ta *testApp) {}},
+	// Installing vfox where it is missing: what is installed where, with the commands of the package managers of the
+	// machine, and what a failure says.
+	{name: "install-vfox", missing: true, modal: true, reach: func(ta *testApp) {
+		ta.serveReleases(nil)
+		ta.withHome("/home/u")
+		ta.withPrograms("apt-get", "brew")
+		ta.openInstall()
+	}},
+	{name: "install-vfox-failed", missing: true, modal: true, reach: func(ta *testApp) {
+		ta.serveReleases(func([]byte) []byte { return []byte("other") })
+		ta.withHome("/home/u")
+		ta.openInstall()
+		ta.button("Install")
+		ta.until("the failure", func() bool { return ta.app.model().Installer.State().Phase == state.InstallFailed })
+		ta.settle()
+	}},
+	// The switcher of the environments in the rail, and the strip of a narrow window.
+	{name: "environments-overview", environments: true, tall: true, reach: func(ta *testApp) {}},
+	{name: "environments-choice", environments: true, modal: true, reach: func(ta *testApp) {
+		ta.app.openEnvironments()
+		ta.settle()
+	}},
+	// The switcher of the rail with its labels, whose name and state wrap where the text is larger.
+	{name: "environments-expanded", environments: true, tall: true, windows: []censusWindow{
+		censusWide, censusDark, censusMedium, censusMediumLarge, censusWideLarge, censusWideZh,
+	}, reach: func(ta *testApp) {
+		ta.updateSettings(func(s *settings.AppSettings) { s.RailExpanded = true })
+		ta.show(ubuntuID)
+	}},
+	{name: "environment-stopped", environments: true, reach: func(ta *testApp) { ta.show(boxID) }},
+	{name: "environment-outdated", environments: true, tall: true, reach: func(ta *testApp) { ta.show(ubuntuID) }},
+	{name: "environment-settings", environments: true, tall: true, reach: func(ta *testApp) { ta.show(ubuntuID); ta.button("Settings") }},
+	// The SSH hosts: the choice of the environments with them, what a host that is not connected or cannot be says, and the
+	// settings that add, edit and remove them.
+	{name: "ssh-choice", environments: true, ssh: true, modal: true, reach: func(ta *testApp) {
+		ta.app.openEnvironments()
+		ta.settle()
+	}},
+	{name: "ssh-not-connected", ssh: true, reach: func(ta *testApp) { ta.show(testData.ID) }},
+	{name: "ssh-failure", ssh: true, tall: true, reach: func(ta *testApp) { ta.failSSH(env.SSHChangedHostKey) }},
+	{name: "ssh-failure-details", ssh: true, tall: true, reach: func(ta *testApp) {
+		ta.failSSH(env.SSHUnknownHostKey)
+		ta.reveal(kit.RoleButton, "Details")
+		ta.button("Details")
+	}},
+	{name: "ssh-settings", ssh: true, tall: true, reach: func(ta *testApp) { ta.button("Settings") }},
+	{name: "ssh-add", modal: true, reach: func(ta *testApp) {
+		ta.sshConfig("Host build staging\nHost data-warehouse-replica.internal.example.com\n")
+		ta.app.addSSHHost()
+		ta.until("the suggestions", func() bool { return ta.text("In ~/.ssh/config") })
+		ta.fill(ta.field("Port"), "0", true)
+	}},
+	{name: "ssh-edit", ssh: true, modal: true, reach: func(ta *testApp) {
+		ta.app.editSSHHost(testData)
+		ta.settle()
+		ta.fill(ta.field("Identity file"), "keys/data", true)
+	}},
+	{name: "ssh-menu", ssh: true, modal: true, reach: func(ta *testApp) { ta.button("Settings") },
+		open: pressing(kit.RoleButton, "Actions for Data warehouse")},
+	{name: "ssh-remove", ssh: true, modal: true, reach: func(ta *testApp) { ta.app.confirmRemoveSSHHost(testData); ta.settle() }},
+}
+
+// failSSH shows the host of testData, and connects to it, which fails as failure
+// says.
+func (ta *testApp) failSSH(failure env.SSHFailure) {
+	ta.t.Helper()
+	ta.ssh.fail(testData.Destination, failure)
+	ta.show(testData.ID)
+	ta.button("Connect")
+	ta.until("the failure", func() bool { return ta.text("Cannot connect to " + testData.Name) })
+	ta.settle()
+}
+
+// sshConfig writes the configuration of ssh of the home of the application.
+func (ta *testApp) sshConfig(content string) {
+	ta.t.Helper()
+	directory := filepath.Join(ta.app.environment["HOME"], ".ssh")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		ta.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "config"), []byte(content), 0o600); err != nil {
+		ta.t.Fatal(err)
+	}
+}
+
+// detectedOutput is what `vfox link --detect` prints of the installs, which it does not link without being told to.
+func detectedOutput(installs ...string) core.ProcessOutput {
+	return core.ProcessOutput{
+		ExitCode: 1, Stdout: "Found:\n  " + strings.Join(installs, "\n  ") + "\n", Stderr: "Use the -y flag to link them.\n",
+	}
+}
+
+// censusProject is the folder of a project that misses versions, which has a short path.
+func censusProject(t *testing.T) string {
+	t.Helper()
+	root, err := os.MkdirTemp("", "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	folder := filepath.Join(root, "my-app")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	content := "[tools]\nnodejs = \"22\"\nmaven = \"3.9.16\"\ngolang = \"1.27.0\"\n"
+	if err := os.WriteFile(filepath.Join(folder, ".vfox.toml"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return folder
+}
+
+// runInDock runs an installation (install) and shows the toolchain, whose dock
+// says how it goes.
+func (ta *testApp) runInDock(fail bool) {
+	ta.t.Helper()
+	ta.button("Toolchain")
+	ta.install(fail)
+}
+
+// install runs an installation that says how far it is, or that fails.
+func (ta *testApp) install(fail bool) {
+	ta.t.Helper()
+	process := testsupport.NewFakeRunningProcess()
+	ta.runner.OnStart("install --yes maven@3.9.16", func() *testsupport.FakeRunningProcess { return process })
+	ta.t.Cleanup(func() { process.Exit(0) })
+	command, err := ta.app.model().Cli.Install("maven", "3.9.16")
+	if err != nil {
+		ta.t.Fatal(err)
+	}
+	running := ta.app.model().Run(command)
+	if fail {
+		process.WriteStderr("maven: the download of apache-maven-3.9.16-bin.tar.gz failed: connection reset by peer\n")
+		process.Exit(1)
+		// The snack bar of the failure comes as the queue tells of the end of the task, after its status.
+		ta.until("the failure", func() bool {
+			select {
+			case <-running.Done():
+				return running.Status() == state.TaskFailed
+			default:
+				return false
+			}
+		})
+	} else {
+		process.WriteStderr("\rDownloading...  42% [===>  ]\r")
+		ta.until("the progress", func() bool { _, ok := running.Progress(); return ok })
+	}
+	ta.settle()
 }
 
 // censusSlowDowns are the delays of the commands of a census run (testsupport.FakeProcessRunner.SlowDown), for a test that makes
@@ -358,6 +691,15 @@ func censusApp(t *testing.T, scene censusScene, window censusWindow) *testApp {
 	if scene.profile != "" {
 		runner = profileRunner(scene.profile)
 	}
+	if scene.projects {
+		runner = projectRunner()
+	}
+	if scene.system {
+		runner = testsupport.SystemRunner()
+	}
+	if scene.official {
+		runner = testsupport.OfficialRunner()
+	}
 	for prefix, delay := range censusSlowDowns {
 		runner.SlowDown(prefix, delay)
 	}
@@ -367,19 +709,51 @@ func censusApp(t *testing.T, scene censusScene, window censusWindow) *testApp {
 	if window.dark {
 		preferences.Theme = settings.ThemeDark
 	}
-	ta := newTestApp(t, runner, window.width, window.height, settings.NewMemorySettingsStore(preferences))
+	goos := scene.goos
+	if goos == "" {
+		goos = "linux"
+		// The project of the census is a folder of the machine that runs it, and
+		// a path of Windows is no full path on a machine of Linux.
+		if scene.projects && runtime.GOOS == "windows" {
+			goos = "windows"
+		}
+	}
+	if scene.official {
+		preferences.Projects = officialFolders(t)
+		if runtime.GOOS == "windows" {
+			goos = "windows"
+		}
+	}
+	var places []env.Environment
+	if scene.environments {
+		places = newTestEnvironments(t).places()
+	}
+	if scene.ssh {
+		preferences.SSHHosts = []settings.SSHHost{testBuild, testData}
+	}
+	ta := newTestAppOn(t, goos, runner, window.width, window.height, settings.NewMemorySettingsStore(preferences), places...)
 	ta.endless = scene.endless
 	ta.setAddresses(censusAddresses...)
+	if scene.machine {
+		ta.useMachine(goos)
+	}
+	if scene.system {
+		ta.commands.Store(&[]vfox.CommandPath{{Name: "clang", Path: "/usr/bin/clang"}, {Name: "cmake", Path: "/usr/bin/cmake"}})
+	}
 	if window.scale > 0 {
 		ta.tester.SetPreferences(mui.Preferences{ReduceMotion: true, TextScale: window.scale})
 	}
 	if scene.missing {
-		ta.app.model.Start()
-		ta.until("vfox to be missing", func() bool { return ta.app.model.Vfox.Availability() == state.VfoxNotFound })
+		ta.app.workspace.Start()
+		ta.until("vfox to be missing", func() bool { return ta.app.model().Vfox.Availability() == state.VfoxNotFound })
 		ta.settle()
 		return ta
 	}
 	ta.start()
+	if scene.environments {
+		<-ta.app.workspace.Discover()
+		ta.settle()
+	}
 	return ta
 }
 
@@ -407,7 +781,7 @@ func takeScene(t *testing.T, scene censusScene, window censusWindow) *testApp {
 }
 
 // pressing is what opens a menu: the scene scrolls to the button, as a person does, and presses it.
-func pressing(role kit.Role, name string) func(ta *testApp) {
+func pressing(role kit.Role, name string) func(ta *testApp) { //nolint:unparam // Every menu opens from a button so far; a scene says what it presses.
 	return func(ta *testApp) {
 		ta.t.Helper()
 		ta.reveal(role, name)
@@ -468,10 +842,23 @@ func (ta *testApp) reveal(role kit.Role, name string) {
 // than the window.
 func (ta *testApp) scrollBack(height float32) {
 	ta.t.Helper()
+	x, y := ta.wheelAt()
+	ta.tester.Scroll(x, y, 0, -height)
+	ta.settle()
+	ta.settle()
+}
+
+// wheelAt is where the wheel is turned to scroll what the screen shows: over a menu that is open, which is anchored to what
+// opened it, as a person does who scrolls it, where the page under it would take the menu away with its anchor; in the middle
+// of the window otherwise.
+func (ta *testApp) wheelAt() (x, y float32) {
+	for _, n := range ta.nodes() {
+		if n.Modal && n.Role == kit.RoleMenuItem && n.Visible() {
+			return n.Rect.X + n.Rect.W/2, n.Rect.Y + n.Rect.H/2
+		}
+	}
 	img := ta.tester.Image()
-	ta.tester.Scroll(float32(img.Bounds().Dx())/2, float32(img.Bounds().Dy())/2, 0, -height)
-	ta.settle()
-	ta.settle()
+	return float32(img.Bounds().Dx()) / 2, float32(img.Bounds().Dy()) / 2
 }
 
 // scrollToEnd scrolls what is under the middle of the window, a list or a dialog, to its end, and takes the pointer away, as a person
@@ -479,8 +866,8 @@ func (ta *testApp) scrollBack(height float32) {
 // it, which is not the text that the census reads (the last row of a list was 1.4 on Windows, against the tooltip that is dark).
 func (ta *testApp) scrollToEnd() {
 	ta.t.Helper()
-	img := ta.tester.Image()
-	ta.tester.Scroll(float32(img.Bounds().Dx())/2, float32(img.Bounds().Dy())/2, 0, 1e6)
+	x, y := ta.wheelAt()
+	ta.tester.Scroll(x, y, 0, 1e6)
 	ta.settle()
 	ta.tester.Move(-1, -1)
 	ta.settle()
@@ -493,7 +880,7 @@ func (ta *testApp) scrollToEnd() {
 // open are: its information, its versions and its aliases. The probe reloads the lists when it ends, so a probe in progress is a list
 // in progress too.
 func (ta *testApp) listsLoading() bool {
-	m := ta.app.model
+	m := ta.app.model()
 	if availability := m.Vfox.Availability(); availability == state.VfoxUnknown || availability == state.VfoxChecking {
 		return true
 	}

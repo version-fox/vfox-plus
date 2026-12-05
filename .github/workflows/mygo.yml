@@ -13,14 +13,17 @@
 # limitations under the License.
 
 # The application: formatting, golangci-lint and the unit tests (with
-# coverage gates), the end-to-end scenarios that drive the built application
-# (against captured output and against the real vfox, and its icon in the tray
-# against a stand-in for the host of the tray icons on Linux, against the GNOME
-# Shell of Ubuntu in a container, and against the taskbar on Windows), the Docker
-# image of the gateway (built, and run against the application as the people who use
-# it run it: it is not published), the Linux packages and the Windows MSIX bundle, and
-# the census of the screens of the desktop in the text engine of each platform (Linux, Windows
-# on x64 and on ARM, macOS).
+# coverage gates), the real vfox in development containers of Docker, in a
+# distribution of WSL and on hosts over SSH, sign-ins with the ssh of each
+# system and with one older than 8.4, the activation of vfox in each shell
+# on Linux, macOS and Windows, the end-to-end scenarios that drive the built
+# application (against captured output and against the real vfox, and its icon in
+# the tray against a stand-in for the host of the tray icons on Linux, against
+# the GNOME Shell of Ubuntu in a container, and against the taskbar on Windows),
+# the Docker image of the gateway (built, and run against the application as the
+# people who use it run it: it is not published), the Linux packages and the
+# Windows MSIX bundle, and the census of the screens of the desktop in the text
+# engine of each platform (Linux, Windows on x64 and on ARM, macOS).
 # shared/tooling/internal/runtask runs the same steps locally; keep them in sync.
 # The tool versions are in mygo/versions.env.
 name: mygo
@@ -179,6 +182,16 @@ jobs:
         # Linux set their text in installed.
         working-directory: mygo
         run: go test ./ui -run TestTheScreensAreWithinTheBudgets -count=1
+      - name: Take the census of the screens of the phone
+        # The windows of the census of the phone app that the race run, which takes only the narrowest with the largest
+        # text, leaves out.
+        working-directory: mygo
+        run: go test ./phone/screens -run Census -count=1
+      - name: Measure what the pictures hold on a phone
+        # What the heap holds with the pictures as a phone draws them, which the job that checks and tests the code leaves
+        # out: the race detector draws it many times slower.
+        working-directory: mygo
+        run: go test ./ui/picture -run TestOnAPhoneThePicturesTakeNoLargeMasks -count=1
       - name: Install vfox
         env:
           GH_TOKEN: ${{ github.token }}
@@ -189,6 +202,14 @@ jobs:
             "$RUNNER_TEMP/$archive.tar.gz" "$VFOX_SHA256"
           tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
           echo "VFOX_PLUS_E2E_VFOX=$RUNNER_TEMP/$archive/vfox" >> "$GITHUB_ENV"
+      - name: Test with development containers
+        # The real vfox in containers of the Docker of the runner, labelled as the tools of development
+        # containers label theirs, which the application finds, looks into and runs vfox in (see
+        # mygo/core/env/docker_integration_test.go).
+        working-directory: mygo
+        run: |
+          VFOX_PLUS_TEST_DOCKER_VFOX="$VFOX_PLUS_E2E_VFOX" VFOX_PLUS_TEST_DOCKER_IMAGES="$ALPINE_IMAGE,$DEBIAN_IMAGE" \
+            go test -run TestDevelopmentContainersOfDocker -count=1 -v ./core/env/
       - name: Run the end-to-end scenarios in a virtual display
         env:
           # `vfxtool measure` writes its numbers here for memory.yml.
@@ -328,6 +349,510 @@ jobs:
           path: ${{ runner.temp }}/windows-e2e/*
           if-no-files-found: error
 
+  wsl:
+    name: Run vfox in a distribution of WSL
+    # The real wsl.exe and the real vfox in a distribution of the Windows Subsystem for Linux (version
+    # 2), imported from the root file system of Alpine: the application finds it, starts it, runs vfox in
+    # it and cancels it (see mygo/core/env/wsl_integration_test.go), from outside of a package and in
+    # the installed package of the release, as the application runs on Windows. Linux machines cannot
+    # run it. Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
+    # The packages of the release.
+    needs: [build]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the pinned versions
+        shell: bash
+        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: mygo/go.sum
+      - name: Download vfox and the root file system of Alpine
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          temp="$(cygpath -u "$RUNNER_TEMP")"
+          archive="vfox_${VFOX_VERSION}_linux_x86_64"
+          shared/scripts/download-release-asset.sh \
+            version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" "$temp/$archive.tar.gz" "$VFOX_SHA256"
+          mkdir -p "$temp/vfox"
+          tar -xzf "$temp/$archive.tar.gz" -C "$temp/vfox" --strip-components 1 "$archive/vfox"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 600 \
+            --output "$temp/alpine.tar.gz" \
+            "https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION%.*}/releases/x86_64/alpine-minirootfs-$ALPINE_VERSION-x86_64.tar.gz"
+          echo "$ALPINE_SHA256  $temp/alpine.tar.gz" | sha256sum --check --strict -
+      - name: Import the distribution and install vfox in it
+        shell: pwsh
+        env:
+          WSL_UTF8: "1"
+        run: |
+          function Invoke-Wsl {
+            wsl.exe @args
+            if ($LASTEXITCODE -ne 0) { throw "wsl.exe $args failed with exit code $LASTEXITCODE" }
+          }
+          wsl.exe --version
+          # A distribution for the test outside of a package, and another for the test in the installed one: the test
+          # adds a plugin to the distribution that it runs in.
+          foreach ($name in 'vfox-plus-test', 'vfox-plus-package') {
+            Invoke-Wsl --import $name "$env:RUNNER_TEMP\wsl-$name" "$env:RUNNER_TEMP\alpine.tar.gz" --version 2
+            # vfox is copied in through the drive that the distribution mounts.
+            $vfox = Invoke-Wsl --distribution $name --exec wslpath -a -u "$env:RUNNER_TEMP\vfox\vfox"
+            Invoke-Wsl --distribution $name --exec install -m 755 $vfox /usr/local/bin/vfox
+            Invoke-Wsl --distribution $name --exec /usr/local/bin/vfox --version
+          }
+          Invoke-Wsl --list --verbose
+      - name: Test the application with the distribution
+        working-directory: mygo
+        env:
+          VFOX_PLUS_TEST_WSL_DISTRIBUTION: vfox-plus-test
+        run: go test -run TestDistributionsOfWSL -count=1 -v ./core/env/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vfox-plus-windows
+          path: msix
+      - name: Test the distribution from the installed package
+        # The same test, in the context of the installed package of the release, as the application runs: whether a
+        # packaged application reaches wsl.exe and the distributions. Windows runs a command in that context for
+        # developers only. Its output goes to a file, as the command runs apart from this shell, and its temporary
+        # files outside of AppData, which Windows redirects for a package.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
+          $bundle = @(Get-ChildItem msix\*.msixbundle)[0].FullName
+          Add-AppxPackage -Path $bundle -AllowUnsigned
+          $package = Get-AppxPackage -Name dev.vfox.VfoxPlus
+          if (-not $package) { throw "the package is not installed" }
+          $work = "$env:RUNNER_TEMP\msix-wsl"
+          New-Item -ItemType Directory -Path "$work\temp" | Out-Null
+          Push-Location mygo
+          go test -c -o "$work\env.test.exe" ./core/env/
+          if ($LASTEXITCODE -ne 0) { throw "building the test failed" }
+          Pop-Location
+          Set-Content -Path "$work\run.cmd" -Encoding ascii -Value @(
+            '@echo off'
+            "set VFOX_PLUS_TEST_WSL_DISTRIBUTION=vfox-plus-package"
+            "set VFOX_PLUS_TEST_PACKAGE=$($package.PackageFamilyName)"
+            "set TMP=$work\temp"
+            "set TEMP=$work\temp"
+            # The test builds the server that it runs in the distribution, with the Go of this job.
+            "set PATH=$env:PATH"
+            "cd /d $env:GITHUB_WORKSPACE\mygo\core\env"
+            "`"$work\env.test.exe`" -test.run TestDistributionsOfWSL -test.v -test.timeout 10m > `"$work\output.txt`" 2>&1"
+            "echo %errorlevel% > `"$work\exit.txt`""
+          )
+          Invoke-CommandInDesktopPackage -PackageFamilyName $package.PackageFamilyName -AppId App `
+            -Command cmd.exe -Args "/c `"$work\run.cmd`"" -PreventBreakaway
+          $deadline = (Get-Date).AddMinutes(12)
+          while (-not (Test-Path "$work\exit.txt")) {
+            if ((Get-Date) -gt $deadline) {
+              if (Test-Path "$work\output.txt") { Get-Content "$work\output.txt" }
+              throw "the test in the package did not end"
+            }
+            Start-Sleep -Seconds 2
+          }
+          Start-Sleep -Seconds 1
+          Get-Content "$work\output.txt"
+          $code = (Get-Content "$work\exit.txt").Trim()
+          Remove-AppxPackage -Package $package.PackageFullName
+          if ($code -ne '0') { throw "the test in the package failed with exit code $code" }
+          if (-not (Select-String -Path "$work\output.txt" -Pattern '--- PASS: TestDistributionsOfWSL' -Quiet)) {
+            throw "the test in the package did not run"
+          }
+
+  ssh:
+    name: Run vfox on hosts over SSH
+    # The real ssh and a real OpenSSH server, which the job starts on localhost with keys that it makes, and the
+    # real vfox, on a host of each of three users, whose login shells are Bash, fish and tcsh and print a line
+    # before every command: the application connects to each, looks into it, runs vfox in it and cancels it, and
+    # says why it cannot connect to a host whose key is unknown or changed, that refuses the key or that does not
+    # answer (see mygo/core/env/ssh_integration_test.go). Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the pinned versions
+        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: mygo/go.sum
+      - name: Install the OpenSSH server and the shells
+        uses: ./.github/actions/install-linux-packages
+        with:
+          packages: openssh-server fish tcsh
+      - name: Install vfox
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="vfox_${VFOX_VERSION}_linux_x86_64"
+          shared/scripts/download-release-asset.sh \
+            version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" \
+            "$RUNNER_TEMP/$archive.tar.gz" "$VFOX_SHA256"
+          tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
+          sudo install -m 755 "$RUNNER_TEMP/$archive/vfox" /usr/local/bin/vfox
+      - name: Make the users and start an SSH server on localhost
+        # A server of its own, not the one of the system: keys, password login and a key-plus-password second factor.
+        run: |
+          ssh="$RUNNER_TEMP/ssh"
+          mkdir -p "$ssh"
+          ssh-keygen -q -t ed25519 -N '' -f "$ssh/host_key"
+          ssh-keygen -q -t ed25519 -N '' -f "$ssh/key"
+          printf '[127.0.0.1]:2222 %s\n' "$(cut -d ' ' -f 1,2 "$ssh/host_key.pub")" > "$ssh/known_hosts"
+          for shell in bash fish tcsh; do
+            user="vfox-plus-$shell"
+            sudo useradd --create-home --shell "$(command -v "$shell")" "$user"
+            # A user without a password, whose account the server would refuse as a locked one.
+            sudo usermod --password '*' "$user"
+            sudo install -d -m 700 -o "$user" -g "$user" "/home/$user/.ssh"
+            sudo install -m 600 -o "$user" -g "$user" "$ssh/key.pub" "/home/$user/.ssh/authorized_keys"
+          done
+          sudo useradd --create-home --shell "$(command -v bash)" vfox-plus-password
+          printf '%s\n' 'vfox-plus-password:vfox-plus-ci-password' | sudo chpasswd
+          sudo useradd --create-home --shell "$(command -v bash)" vfox-plus-mfa
+          printf '%s\n' 'vfox-plus-mfa:vfox-plus-ci-password' | sudo chpasswd
+          sudo install -d -m 700 -o vfox-plus-mfa -g vfox-plus-mfa /home/vfox-plus-mfa/.ssh
+          sudo install -m 600 -o vfox-plus-mfa -g vfox-plus-mfa "$ssh/key.pub" /home/vfox-plus-mfa/.ssh/authorized_keys
+          # The startup files print before every command, which the application must tell apart from its output.
+          greeting='echo "Welcome to the host"'
+          sudo sed -i "1i $greeting" /home/vfox-plus-bash/.bashrc
+          sudo install -d -o vfox-plus-fish -g vfox-plus-fish /home/vfox-plus-fish/.config /home/vfox-plus-fish/.config/fish
+          echo "$greeting" | sudo -u vfox-plus-fish tee /home/vfox-plus-fish/.config/fish/config.fish > /dev/null
+          echo "$greeting" | sudo -u vfox-plus-tcsh tee /home/vfox-plus-tcsh/.tcshrc > /dev/null
+          printf '%s\n' 'Port 2222' 'ListenAddress 127.0.0.1' "HostKey $ssh/host_key" "PidFile $ssh/sshd.pid" \
+            'UsePAM no' 'PasswordAuthentication yes' 'KbdInteractiveAuthentication no' 'Subsystem sftp internal-sftp' \
+            > "$ssh/sshd_config"
+          printf '%s\n' 'Match User vfox-plus-mfa' '  AuthenticationMethods publickey,password' 'Match all' >> "$ssh/sshd_config"
+          # The directory that the server needs to separate its privileges, which the service of the system makes.
+          sudo mkdir -p /run/sshd
+          sudo /usr/sbin/sshd -f "$ssh/sshd_config" -E "$ssh/sshd.log"
+          for _ in $(seq 50); do
+            if ssh-keyscan -p 2222 127.0.0.1 > /dev/null 2>&1; then exit 0; fi
+            sleep 0.2
+          done
+          echo "the SSH server does not answer" >&2
+          exit 1
+      - name: Test the application with the hosts
+        working-directory: mygo
+        env:
+          VFOX_PLUS_TEST_SSH_HOSTS: vfox-plus-bash@127.0.0.1,vfox-plus-fish@127.0.0.1,vfox-plus-tcsh@127.0.0.1
+          VFOX_PLUS_TEST_SSH_PASSWORD_HOST: vfox-plus-password@127.0.0.1
+          VFOX_PLUS_TEST_SSH_MFA_HOST: vfox-plus-mfa@127.0.0.1
+          VFOX_PLUS_TEST_SSH_PASSWORD: vfox-plus-ci-password
+          VFOX_PLUS_TEST_SSH_PORT: "2222"
+        run: |
+          VFOX_PLUS_TEST_SSH_KEY="$RUNNER_TEMP/ssh/key" VFOX_PLUS_TEST_SSH_KNOWN_HOSTS="$RUNNER_TEMP/ssh/known_hosts" \
+            go test -run TestSSHHosts -count=1 -v ./core/env/
+      - name: Show what the SSH server said
+        if: failure()
+        run: sudo cat "$RUNNER_TEMP/ssh/sshd.log" || true
+      - name: Sign in with an ssh older than 8.4, from a terminal
+        # The ssh of Ubuntu 20.04, 8.2, knows no SSH_ASKPASS_REQUIRE: it asks the application only where it has no
+        # terminal to ask in. The tests of the environments, with their sign-ins to SSH servers on 127.0.0.1, run in a
+        # container of it with a terminal of their own (script), as where the application is started from one.
+        working-directory: mygo
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/env.test" ./core/env/
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" -v "$RUNNER_TEMP/env.test:/env.test:ro" \
+            ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214 bash -euc '
+              apt-get update -qq > /dev/null
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-client > /dev/null
+              ssh -V
+              cd /repo/mygo/core/env
+              script -qec "/env.test -test.v -test.timeout 8m" /dev/null
+            '
+
+  ssh-clients:
+    name: Sign in over SSH with the ssh of the system (${{ matrix.os }})
+    # The tests of the environments, in which the OpenSSH client of each system signs in to SSH servers that they run on
+    # 127.0.0.1, as the application runs it: with passwords and codes, through a jump host and with an agent, on Windows
+    # the service of the system (see mygo/core/env/ssh_signin_test.go). On Windows they sign in with the ssh of Git too,
+    # which the application runs on a computer without the OpenSSH client of Windows, on one runner with the OpenSSH 8.1
+    # of older computers of Windows, and the tests of the processes and the settings that only Windows has run as well. On Linux the job of the unit tests runs the sign-ins, with the race
+    # detector. Of Windows and of macOS the newest and the oldest that GitHub has, and the other architecture of each, as
+    # in the census. Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, macos-15-intel, windows-2025-vs2026, windows-2022, windows-11-vs2026-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the pinned versions
+        shell: bash
+        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: mygo/go.sum
+      - name: Show the OpenSSH client
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then "$SYSTEMROOT/System32/OpenSSH/ssh.exe" -V; else ssh -V; fi
+      - name: Start the agent of Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-Service -Name ssh-agent -StartupType Manual
+          Start-Service -Name ssh-agent
+      - name: Test the environments
+        working-directory: mygo
+        shell: bash
+        run: go test -count=1 -v ./core/env/
+      - name: Sign in with the ssh of Git
+        if: runner.os == 'Windows'
+        working-directory: mygo
+        # Git Bash, which runs the step, puts the ssh of Git first on the PATH.
+        shell: bash
+        env:
+          VFOX_PLUS_TEST_SSH_CLIENT: ssh.exe
+        run: go test -count=1 -v -run 'TheSSHOfTheSystem|AClosedQuestion|ThroughAJumpHost|QuestionsThatWait' ./core/env/
+      - name: Sign in with the oldest OpenSSH of Windows that asks the application
+        # 8.1, which older computers of Windows have; 7.7, 7.9 and 8.0 do not ask (see mygo/core/env/ssh.go).
+        if: matrix.os == 'windows-2022'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VFOX_PLUS_TEST_SSH_CLIENT: ${{ runner.temp }}\openssh\OpenSSH-Win64\ssh.exe
+        run: |
+          shared/scripts/download-release-asset.sh \
+            PowerShell/Win32-OpenSSH "v$OPENSSH_WINDOWS_VERSION" OpenSSH-Win64.zip \
+            "$RUNNER_TEMP/openssh.zip" "$OPENSSH_WINDOWS_SHA256"
+          unzip -q "$RUNNER_TEMP/openssh.zip" -d "$RUNNER_TEMP/openssh"
+          "$VFOX_PLUS_TEST_SSH_CLIENT" -V
+          cd mygo
+          go test -count=1 -v -run 'TheSSHOfTheSystem|AClosedQuestion|ThroughAJumpHost|QuestionsThatWait' ./core/env/
+      - name: Test the processes and the settings of Windows
+        if: runner.os == 'Windows'
+        working-directory: mygo
+        shell: bash
+        run: go test -count=1 -v -run 'Windows|Console' ./core/ ./core/settings/
+
+  ssh-macos:
+    name: Run vfox on a host of macOS over SSH
+    # A host of macOS: the OpenSSH server of the system, which the job starts on localhost with keys that it makes and
+    # which signs in the user of the runner, and the real vfox, which the application connects to, looks into, runs and
+    # cancels, as on the hosts of Linux (see mygo/core/env/ssh_integration_test.go). Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the pinned versions
+        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: mygo/go.sum
+      - name: Install vfox
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="vfox_${VFOX_VERSION}_macos_aarch64"
+          shared/scripts/download-release-asset.sh \
+            version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" \
+            "$RUNNER_TEMP/$archive.tar.gz" "$VFOX_MACOS_SHA256"
+          mkdir -p "$RUNNER_TEMP/vfox"
+          tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP/vfox"
+          sudo mkdir -p /usr/local/bin
+          sudo install -m 755 "$(find "$RUNNER_TEMP/vfox" -type f -name vfox | head -n 1)" /usr/local/bin/vfox
+      - name: Start an SSH server on localhost
+        run: |
+          ssh="$RUNNER_TEMP/ssh"
+          mkdir -p "$ssh"
+          ssh-keygen -q -t ed25519 -N '' -f "$ssh/host_key"
+          ssh-keygen -q -t ed25519 -N '' -f "$ssh/key"
+          printf '[127.0.0.1]:2222 %s\n' "$(cut -d ' ' -f 1,2 "$ssh/host_key.pub")" > "$ssh/known_hosts"
+          cp "$ssh/key.pub" "$ssh/authorized_keys"
+          printf '%s\n' 'Port 2222' 'ListenAddress 127.0.0.1' "HostKey $ssh/host_key" "PidFile $ssh/sshd.pid" \
+            "AuthorizedKeysFile $ssh/authorized_keys" 'StrictModes no' 'UsePAM no' 'PasswordAuthentication no' \
+            'KbdInteractiveAuthentication no' 'Subsystem sftp internal-sftp' > "$ssh/sshd_config"
+          sudo /usr/sbin/sshd -f "$ssh/sshd_config" -E "$ssh/sshd.log"
+          for _ in $(seq 50); do
+            if ssh-keyscan -p 2222 127.0.0.1 > /dev/null 2>&1; then exit 0; fi
+            sleep 0.2
+          done
+          echo "the SSH server does not answer" >&2
+          exit 1
+      - name: Test the application with the host
+        working-directory: mygo
+        run: |
+          VFOX_PLUS_TEST_SSH_HOSTS="$(whoami)@127.0.0.1" VFOX_PLUS_TEST_SSH_PORT=2222 \
+            VFOX_PLUS_TEST_SSH_KEY="$RUNNER_TEMP/ssh/key" VFOX_PLUS_TEST_SSH_KNOWN_HOSTS="$RUNNER_TEMP/ssh/known_hosts" \
+            go test -run TestSSHHosts -count=1 -v ./core/env/
+      - name: Show what the SSH server said
+        if: failure()
+        run: sudo cat "$RUNNER_TEMP/ssh/sshd.log" || true
+
+  activations:
+    name: Activate vfox in each shell (${{ matrix.os }})
+    # The activation that the application offers for each shell, carried out in that shell with the real vfox, after
+    # which a new shell runs the global version of an SDK (see mygo/core/vfox/activation_integration_test.go): Bash,
+    # Zsh, fish, Nushell and PowerShell on Linux and macOS; PowerShell, Windows PowerShell, the Bash of Git and
+    # Nushell on Windows. Clink takes a script that a person puts into it, which the test leaves out. The health
+    # check of the application runs with the same vfox, as the application runs it, outside an activated shell. On
+    # Windows the tests write to the environment of the user and to the PowerShell profile, which a runner may.
+    # Then the application finds the shells of the runner, which have to be those that it has, and activates vfox in
+    # those whose startup files are in a home of the test (see mygo/core/shells/integration_test.go).
+    # Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            vfox: linux_x86_64.tar.gz
+            vfox-checksum: VFOX_SHA256
+            nushell: x86_64-unknown-linux-gnu.tar.gz
+            nushell-checksum: NUSHELL_LINUX_SHA256
+            shells: bash,zsh,fish,nushell,pwsh
+            found: bash,zsh,fish,nushell,pwsh
+          - os: macos-latest
+            vfox: macos_aarch64.tar.gz
+            vfox-checksum: VFOX_MACOS_SHA256
+            nushell: aarch64-apple-darwin.tar.gz
+            nushell-checksum: NUSHELL_MACOS_SHA256
+            shells: bash,zsh,fish,nushell,pwsh
+            found: bash,zsh,fish,nushell,pwsh
+          - os: windows-2025-vs2026
+            vfox: windows_x86_64.zip
+            vfox-checksum: VFOX_WINDOWS_SHA256
+            nushell: x86_64-pc-windows-msvc.zip
+            nushell-checksum: NUSHELL_WINDOWS_SHA256
+            shells: bash,nushell,pwsh,powershell
+            found: windowsPowerShell,pwsh,cmd,gitBash,nushell
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the pinned versions
+        shell: bash
+        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: mygo/go.sum
+      - name: Install zsh and fish
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/install-linux-packages
+        with:
+          packages: zsh fish
+      - name: Install fish
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install fish
+      - name: Download vfox and Nushell
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VFOX_PLATFORM: ${{ matrix.vfox }}
+          VFOX_CHECKSUM: ${{ matrix.vfox-checksum }}
+          NUSHELL_PLATFORM: ${{ matrix.nushell }}
+          NUSHELL_CHECKSUM: ${{ matrix.nushell-checksum }}
+        run: |
+          temp="$RUNNER_TEMP"
+          if [ "$RUNNER_OS" = Windows ]; then temp="$(cygpath -u "$RUNNER_TEMP")"; fi
+          # extract ARCHIVE DIRECTORY
+          extract() {
+            mkdir -p "$2"
+            case "$1" in
+              *.zip) unzip -q "$1" -d "$2" ;;
+              *) tar -xzf "$1" -C "$2" ;;
+            esac
+          }
+          archive="vfox_${VFOX_VERSION}_$VFOX_PLATFORM"
+          shared/scripts/download-release-asset.sh \
+            version-fox/vfox "v$VFOX_VERSION" "$archive" "$temp/$archive" "${!VFOX_CHECKSUM}"
+          extract "$temp/$archive" "$temp/vfox"
+          archive="nu-$NUSHELL_VERSION-$NUSHELL_PLATFORM"
+          shared/scripts/download-release-asset.sh \
+            nushell/nushell "$NUSHELL_VERSION" "$archive" "$temp/$archive" "${!NUSHELL_CHECKSUM}"
+          extract "$temp/$archive" "$temp/nushell"
+          vfox="$(find "$temp/vfox" -type f \( -name vfox -o -name vfox.exe \) | head -n 1)"
+          nushell="$(dirname "$(find "$temp/nushell" -type f \( -name nu -o -name nu.exe \) | head -n 1)")"
+          if [ "$RUNNER_OS" = Windows ]; then vfox="$(cygpath -w "$vfox")"; nushell="$(cygpath -w "$nushell")"; fi
+          echo "VFOX_PLUS_TEST_ACTIVATION_VFOX=$vfox" >> "$GITHUB_ENV"
+          echo "$nushell" >> "$GITHUB_PATH"
+      - name: Activate vfox in each shell, and check its health
+        working-directory: mygo
+        shell: bash
+        env:
+          VFOX_PLUS_TEST_ACTIVATION_SHELLS: ${{ matrix.shells }}
+        run: go test -run 'TestTheActivationsInTheShells|TestTheHealthCheckWithTheRealVfox' -count=1 -v ./core/vfox/
+      - name: Find the shells of the runner, and activate vfox in them
+        working-directory: mygo
+        shell: bash
+        env:
+          VFOX_PLUS_TEST_SHELLS: ${{ matrix.found }}
+        run: go test -tags integration -run 'TestTheShellsOfTheMachine|TestActivatingTheShellsOfTheMachine' -count=1 -v ./core/shells/
+      - name: Activate vfox in the shells in the home of the runner
+        # With the startup files where the system and the shells of the runner put them, which nothing else uses.
+        working-directory: mygo
+        shell: bash
+        env:
+          VFOX_PLUS_TEST_SHELLS: ${{ matrix.found }}
+          VFOX_PLUS_TEST_REAL_HOME: "1"
+        run: go test -tags integration -run 'TestActivatingTheShellsOfTheMachine' -count=1 -v ./core/shells/
+
+  machines:
+    name: Install vfox and find SDKs on the runner (${{ matrix.os }})
+    # What the application does on a computer of a person, on a runner of each system: it downloads the latest release
+    # of vfox from GitHub and installs it into a home of the test, as it does where there is no vfox, and names the
+    # package managers of the runner, among them those that VFOX_PLUS_TEST_MANAGERS names, such as the WinGet of
+    # Windows Server 2025, which runs through an app execution alias; the runners of Windows 11 on ARM have none (see
+    # mygo/state/installer_integration_test.go). And it finds the SDKs that other tools installed on the runner, which
+    # has to find those of the plugins that VFOX_PLUS_TEST_SDKS names (see mygo/core/installs/machine_integration_test.go;
+    # the log lists all that it found). Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            sdks: java,python
+            managers: apt
+          - os: macos-latest
+            sdks: java,python
+            managers: Homebrew
+          - os: windows-2025-vs2026
+            sdks: cmake,dotnet,nodejs
+            managers: winget
+          - os: windows-11-vs2026-arm
+            sdks: cmake,dotnet,nodejs
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the pinned versions
+        shell: bash
+        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: mygo/go.sum
+      - name: Install the latest vfox from GitHub
+        working-directory: mygo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VFOX_PLUS_TEST_INSTALL: "1"
+          VFOX_PLUS_TEST_MANAGERS: ${{ matrix.managers }}
+        run: go test -tags integration -run 'TestInstallingTheLatestVfoxOnThisMachine' -count=1 -v ./state/
+      - name: Find the SDKs that other tools installed
+        working-directory: mygo
+        shell: bash
+        env:
+          VFOX_PLUS_TEST_SDKS: ${{ matrix.sdks }}
+        run: go test -tags integration -run 'TestTheSDKsOfThisMachine' -count=1 -v ./core/installs/
+
   measure-remote:
     name: Measure the lightweight mode
     # Forks do not run CI.
@@ -367,6 +892,8 @@ jobs:
         env:
           VFOX_PLUS_MEASURE_OUTPUT: ${{ runner.temp }}/memory-lightweight/memory.txt
           VFOX_PLUS_MEASURE_PRIVATE_OUTPUT: ${{ runner.temp }}/memory-lightweight-private/memory.txt
+          # The mappings of the application at each point, read after it, for a look at where memory goes.
+          VFOX_PLUS_MEASURE_SMAPS: ${{ runner.temp }}/memory-lightweight-smaps
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
             "$RUNNER_TEMP/vfxtool" measure-lightweight --settle 10 "$RUNNER_TEMP/vfox-plus-e2e"
@@ -384,6 +911,13 @@ jobs:
           path: ${{ runner.temp }}/memory-lightweight-private/memory.txt
           if-no-files-found: error
           overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: memory-lightweight-smaps
+          path: ${{ runner.temp }}/memory-lightweight-smaps/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 7
       - name: Check what the icon in the tray costs
         # After the numbers are uploaded, so that a failure here leaves the report whole. A runner has no
         # panel, so vfxtool stands in for the host of the tray icons, as it does in the scenario of the

@@ -87,7 +87,7 @@ func LoadingIndicator(c Ctx, l LoadingSpec) ui.Element {
 	if l.Color.A != 0 {
 		col = l.Color
 	}
-	reduced := c.Preferences().ReduceMotion || c.Env.Theme.ReducedMotion
+	still := c.Env.Theme.Still(c.Preferences().ReduceMotion)
 	if hasKey(l.ID) {
 		c.Key(l.ID)
 	}
@@ -97,19 +97,20 @@ func LoadingIndicator(c Ctx, l LoadingSpec) ui.Element {
 	}
 	start := ui.Local(box, "start", func() time.Time { return time.Time{} })
 	node := c.Env.Reg.Add(Node{Role: RoleText, Name: l.Label})
-	background := cs.PrimaryContainer
+	background, env := cs.PrimaryContainer, c.Env
 	return box.Draw(func(p *ui.Painter, r ui.Rect) {
 		node.Rect = r
 		if l.Contained {
 			p.Fill(r, background, min(r.W, r.H)/2)
 		}
 		var elapsed time.Duration
-		if !reduced {
+		if !still {
 			if start.IsZero() {
 				*start = p.Now()
 			}
 			elapsed = p.Now().Sub(*start)
 			p.AnimationFrame()
+			env.PaintsAgain()
 		}
 		millis := float64(elapsed) / float64(time.Millisecond)
 		interval := float64(loadingMorphInterval / time.Millisecond)
@@ -185,7 +186,7 @@ func interval(t, begin, end float64, curve func(float64) float64) float64 {
 func WavyProgress(c Ctx, w WavySpec) ui.Element {
 	cs := c.Colors()
 	theme := c.Env.Theme
-	reduced := c.Preferences().ReduceMotion || theme.ReducedMotion
+	still := theme.Still(c.Preferences().ReduceMotion)
 	if hasKey(w.ID) {
 		c.Key(w.ID)
 	}
@@ -206,16 +207,17 @@ func WavyProgress(c Ctx, w WavySpec) ui.Element {
 	}
 	start := ui.Local(box, "start", func() time.Time { return time.Time{} })
 	node := c.Env.Reg.Add(Node{Role: RoleText, Name: w.Label})
-	primary, track := cs.Primary, cs.SecondaryContainer
+	primary, track, env := cs.Primary, cs.SecondaryContainer, c.Env
 	return box.Draw(func(p *ui.Painter, r ui.Rect) {
 		node.Rect = r
 		var clock float64
-		if !reduced {
+		if !still {
 			if start.IsZero() {
 				*start = p.Now()
 			}
 			clock = float64(p.Now().Sub(*start)%(2*time.Second)) / float64(2*time.Second)
 			p.AnimationFrame()
+			env.PaintsAgain()
 		}
 		// The wave travels one wavelength per second.
 		phase := float32(clock * 2 * 2 * math.Pi)

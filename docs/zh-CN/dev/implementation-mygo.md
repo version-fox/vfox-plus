@@ -6,15 +6,16 @@ vfox-plus 使用 [mygo](https://github.com/egoist/mygo)（Go 桌面应用框架�
 **原生用户界面**（`ui` 包）构建：无 Web 视图、无 HTML、无 JavaScript。mygo 从
 flexbox 布局的元素出发，用自研渲染器绘制窗口，经 GTK 3 打开，无需 C 编译器：
 经 [purego](https://github.com/ebitengine/purego) 调用 GTK、GLib、Pango 与 Cairo，
-故应用是仅链接 C 库、启动时加载 GTK 3 的约 18 MB 单 Go 可执行文件。mygo 没有
+故应用是仅链接 C 库、启动时加载 GTK 3 的约 24 MB 单 Go 可执行文件。mygo 没有
 Material 3 Expressive 观感的部件；其元素与无样式部件之上全部为本项目 Go 手写：
 
 | 目录 | 职责 |
 | --- | --- |
-| [`core/`](../../../mygo/core) | 模型、进程运行器、vfox 客户端及其输出解析、设置存储、带 ICU 消息的翻译目录、插件配置档案（`core/profile`：vfox-java、vfox-nodejs、vfox-flutter、vfox-gradle、vfox-golang、vfox-python、vfox-maven、vfox-php、vfox-dart、vfox-kotlin、vfox-dotnet、vfox-cmake、vfox-etcd、vfox-erlang、vfox-deno、vfox-groovy、vfox-scala、vfox-zig、vfox-clang 与 vfox-elixir 的特有之处）——无 UI |
-| [`state/`](../../../mygo/state) | 可观察控制器、任务队列（一次一个改变状态的命令，流式输出、下载进度、取消、重试） |
+| [`core/`](../../../mygo/core) | 模型、进程运行器、vfox 客户端及其输出解析、设置存储、带 ICU 消息的翻译目录、[插件配置档案](profiles.md)（`core/profile`：从 `shared/profile`、插件和用户的文件读取、合并并检查各插件的特有之处）、电脑之外的[运行环境](environments.md)（`core/env`）、总览图画的数据（`core/scene`）——无 UI |
+| [`state/`](../../../mygo/state) | 可观察控制器、含各[运行环境](environments.md)模型的工作区、任务队列（每个运行环境一次一个改变状态的命令，流式输出、下载进度、取消、重试），以及据此布局总览的图画（`state/scene`） |
 | [`ui/`](../../../mygo/ui) | 应用：窗口、带导航的 shell、页面与对话框 |
 | [`ui/kit/`](../../../mygo/ui/kit) | 工具包：基于 mygo 元素与无样式部件的 Material 3 Expressive 组件 |
+| [`ui/picture/`](../../../mygo/ui/picture) | 总览的[图画](design-system.md#图画)：安装的传送带与在用版本的地图，由桌面与手机端应用绘制 |
 | [`ui/mcu/`](../../../mygo/ui/mcu) | 配色：Material 颜色工具的 Go 移植（HCT、CAM16、tonal spot） |
 | [`ui/shapes/`](../../../mygo/ui/shapes) | 形状：`androidx.graphics.shapes` 圆角多边形及其形变的 Go 移植 |
 | [`assets/`](../../../mygo/assets) | 二进制嵌入物：图标、翻译与许可证（构建时收集） |
@@ -74,7 +75,7 @@ go -C ../shared/tooling build -o ~/.local/bin/vfxtool ./cmd/vfxtool
 结果不提交；[`assets/assets.go`](../../../mygo/assets/assets.go) 的 `//go:embed` 缺失即构建失败。
 
 发布二进制用 `CGO_ENABLED=0`、位置无关（`-buildmode=pie`，Windows 除外）、strip、
-关 mygo 原生界面 inspector，约 18 MB。
+关 mygo 原生界面 inspector，约 17 到 24 MB，随系统而定。
 
 ## 沙箱
 
@@ -116,7 +117,7 @@ Go 模块与构建缓存。
   尺寸 2% 内一致。各 `testdata` 说明重生成方法：配色需 Node.js 跑 JS 参考实现，形状
   `go run generate.go` 即可，无需 Node.js。
 - **端到端场景**从外部驱动构建好的应用，像辅助技术那样。`vfxtool build --e2e` 以标签 `e2e`
-  构建，链接 mygo 的[自动化插件](https://github.com/egoist/mygo/blob/v0.10.0/docs/plugins/automation.md)
+  构建，链接 mygo 的[自动化插件](https://github.com/egoist/mygo/blob/v0.11.1/docs/plugins/automation.md)
   （[`automation_e2e.go`](../../../mygo/automation_e2e.go)）：`MYGO_AUTOMATION` 指定 Unix 套接字时，
   应用在其上监听，应答这些请求：列出窗口元素（给屏幕阅读器的那些，带组件设的 key）、按下元素、
   填写输入框、发送按键、截取窗口。场景在 [`shared/tooling`](../../../shared/tooling)
@@ -186,9 +187,10 @@ mygo 每帧有变化即调用一次 state 的 view 函数，视图重建窗口�
   动作回调在帧构建后由 mygo 执行。
 - **动效**是每动画值一阻尼弹簧，Material 3 Expressive 动效方案的 spatial 与 effects
   弹簧（[`motion.go`](../../../mygo/ui/kit/motion.go)），交 mygo `AnimateTo`：精确解，中途变目标保持
-  速度，只在动时绘制，静止窗口空闲。桌面不论平台要求什么都减少动态效果：值直达，视图不做
-  元素转场（转场的子元素画在图层里，占内存，见[内存](memory.md#动效与内存)）。对话框、菜单与
-  页面即时出现。加载与波浪进度在 painter 中绘制、不重建视图，减少动态效果时静止。
+  速度，只在动时绘制，静止窗口空闲。动不动由动画设置决定：跟随桌面（默认）、总是动、从不动
+  （见[设计系统](design-system.md#动效)）。任何设置下视图都不做元素转场（转场的子元素画在图层里，占内存，
+  见[内存](memory.md#动效与内存)）：页面即时切换。加载与波浪进度在 painter 中绘制、不重建视图，
+  什么都不动时静止（`Theme.Still`）。
 - **浮层**——菜单、tooltip、对话框、snack bar——是 mygo popover、tooltip、dialog 与
   toast，管焦点、Escape 与外部按压；kit 定样式。
 - **列表**虚拟：只构建可见行，记行高，千像素跳跃与单步同价。Node.js 版本列表 877 项。
@@ -240,14 +242,14 @@ CI 在 Linux 交叉编译打包（未签名），用 `vfxtool validate-msix` 校
 
 | 状态 | RSS | PSS |
 | --- | ---: | ---: |
-| Home 页 | 64 MB | 52 MB |
-| 列出 Node.js 版本 | 72 MB | 57 MB |
+| Home 页 | 77 MB | 65 MB |
+| 列出 Node.js 版本 | 76 MB | 62 MB |
 
 mygo 用处理器绘制，应用阻止 GTK 加载 OpenGL：GDK 打开 OpenGL 连接即映射 Mesa，软件驱动
 再加其编译器 LLVM，比应用本身还大（同构建 GDK 打开时 Home 页 PSS 约 78 MB，关闭约
 43 MB，其它相同）。这种体量界面 CPU 绘制每帧零点几毫秒，不需要 GPU，内存不依赖本机
-驱动。剩下主要是带区域数据的可执行文件、Go 堆、GTK 及其 C 库。版本列表只构建可见行，
-增加 5 MB。
+驱动。剩下主要是带区域数据的可执行文件、Go 堆、GTK 及其 C 库。Home 页在它地图的水还在流动时读数；版本列表有 877 个版本，
+只构建可见行，读数反而少 3 MB（[内存](memory.md#结果)）。
 
 ## 局限
 
@@ -259,7 +261,7 @@ mygo 用处理器绘制，应用阻止 GTK 加载 OpenGL：GDK 打开 OpenGL 连
 - **标题栏是桌面的。**GTK 画标题栏（GNOME Wayland 客户端侧、X11 窗口管理器），随桌面风格；
   mygo 可把标题栏交给应用，本实现暂未用。
 - **缩放**走 GTK 3：整数倍，来自 `GDK_SCALE` 或桌面，加桌面文本缩放。
-- **mygo 年轻**（写作时 v0.10.0，API 尚变）：版本锁 [`go.mod`](../../../mygo/go.mod)，页面跟现行版本。
+- **mygo 年轻**（写作时 v0.11.1，API 尚变）：版本锁 [`go.mod`](../../../mygo/go.mod)，页面跟现行版本。
 - **无障碍**走 mygo ATK 对象，GTK 桥到 AT-SPI，Orca 读窗口。端到端场景经自动化插件读的是同一批
   元素，所以组件给它们命名（图标按钮 tooltip 即其名；任务行说出它的状态）。mygo 读屏支持未在此用
   Orca 试过。

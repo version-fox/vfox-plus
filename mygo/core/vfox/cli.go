@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,12 +54,16 @@ type VfoxLaunchConfig struct {
 	// from its working directory, so global queries must run somewhere that
 	// cannot contain one. The filesystem root is used by default.
 	NeutralDirectory string
+	// OS is the operating system of the machine that vfox runs on, as
+	// `runtime.GOOS` names it, for what depends on it (see
+	// ErrDetectBrokenOnWindows).
+	OS string
 }
 
 // DefaultLaunchConfig creates a launch configuration; zero values take the
 // defaults.
 func DefaultLaunchConfig() VfoxLaunchConfig {
-	return VfoxLaunchConfig{Executable: VfoxExecutableName, NeutralDirectory: neutralDirectory()}
+	return VfoxLaunchConfig{Executable: VfoxExecutableName, NeutralDirectory: neutralDirectory(), OS: runtime.GOOS}
 }
 
 // VfoxEnvironment is the complete environment of a vfox child process.
@@ -101,9 +106,14 @@ func IsValidPluginName(name string) bool {
 // docs/en/dev/vfox-cli-contract.md. A Client is safe for use from several
 // goroutines.
 type Client struct {
-	runner core.ProcessRunner
-	mu     sync.RWMutex
-	config VfoxLaunchConfig
+	runner  core.ProcessRunner
+	mu      sync.RWMutex
+	config  VfoxLaunchConfig
+	prepare func() error
+	// check, when set, finds the version of vfox while it is not known.
+	check func()
+	// version is the checked version of vfox, empty until it is checked.
+	version string
 }
 
 // NewClient creates a client on runner with config.
@@ -117,6 +127,64 @@ func (c *Client) LaunchConfig() VfoxLaunchConfig {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.config
+}
+
+// SetCheck makes the client call check before a command that an old vfox must
+// not run while it does not know the version of vfox: check looks for it and
+// tells the client with SetVersion, running no command but `vfox --version`.
+func (c *Client) SetCheck(check func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.check = check
+}
+
+// SetVersion tells the client the checked version of vfox, empty before it is
+// checked: with a version older than MinimumVfoxVersion, the client runs no
+// command that changes anything, and none that such a vfox does not know, and
+// fails them with an *OutdatedError.
+func (c *Client) SetVersion(version string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.version = version
+}
+
+// supported fails with an *OutdatedError for a vfox that is too old for what
+// changes things and for what it does not know. It has the version checked first
+// where it is not known yet (see SetCheck).
+func (c *Client) supported() error {
+	c.mu.RLock()
+	version, check := c.version, c.check
+	c.mu.RUnlock()
+	if version == "" && check != nil {
+		check()
+		c.mu.RLock()
+		version = c.version
+		c.mu.RUnlock()
+	}
+	if version != "" && !IsSupportedVersion(version) {
+		return &OutdatedError{Version: version}
+	}
+	return nil
+}
+
+// SetPrepare makes the client call prepare before every process that it runs,
+// and run none when it fails: for a machine that has to be reached first, whose
+// launch configuration prepare sets.
+func (c *Client) SetPrepare(prepare func() error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.prepare = prepare
+}
+
+// ready calls prepare, if the client has it.
+func (c *Client) ready() error {
+	c.mu.RLock()
+	prepare := c.prepare
+	c.mu.RUnlock()
+	if prepare == nil {
+		return nil
+	}
+	return prepare()
 }
 
 // SetLaunchConfig changes how vfox is launched, for example after the user
@@ -277,6 +345,9 @@ func (c *Client) SetConfig(key, value string) error {
 	if err != nil {
 		return err
 	}
+	if err := c.supported(); err != nil {
+		return err
+	}
 	_, err = c.query([]string{"config", checked, value}, false)
 	return err
 }
@@ -285,6 +356,9 @@ func (c *Client) SetConfig(key, value string) error {
 func (c *Client) UnsetConfig(key string) error {
 	checked, err := checkConfigKey(key)
 	if err != nil {
+		return err
+	}
+	if err := c.supported(); err != nil {
 		return err
 	}
 	_, err = c.query([]string{"config", "--unset", checked}, false)
@@ -466,6 +540,11 @@ func (c *Client) UpdateAllPlugins() VfoxCommand {
 //
 // An optional sdk, and an optional version as `sdk@version`, narrow the
 // check to that SDK. An empty sdk checks everything.
+//
+// vfox exits with 1 when a finding is an error, with the report on standard
+// output all the same, so the report counts whatever the exit code says. What
+// vfox finds about the process that asked is left out (see
+// DoctorReport.AboutTheMachine).
 func (c *Client) DoctorReport(sdk, version string) (DoctorReport, error) {
 	args := []string{"doctor", "--json"}
 	if sdk != "" {
@@ -485,15 +564,21 @@ func (c *Client) DoctorReport(sdk, version string) (DoctorReport, error) {
 	} else if version != "" {
 		return DoctorReport{}, errors.New("A plugin name is required with a version") //nolint:staticcheck // Shown to the user as it is.
 	}
-	output, err := c.query(args, false)
+	if err := c.supported(); err != nil {
+		return DoctorReport{}, err
+	}
+	output, err := c.query(args, true)
 	if err != nil {
 		return DoctorReport{}, err
 	}
 	report, ok := ParseDoctorReport(output.Stdout)
+	if output.ExitCode != 0 && (output.ExitCode != 1 || !ok) {
+		return DoctorReport{}, c.failure(args, output)
+	}
 	if !ok {
 		return DoctorReport{}, &VfoxError{Message: "Unrecognised doctor output", Arguments: args, Stdout: output.Stdout, Stderr: output.Stderr}
 	}
-	return report, nil
+	return report.AboutTheMachine(), nil
 }
 
 // DoctorAdopt records the current state of versions installed before vfox
@@ -530,6 +615,9 @@ func (c *Client) Aliases(sdk string) ([]VersionAlias, error) {
 			return nil, err
 		}
 		args = append(args, checked)
+	}
+	if err := c.supported(); err != nil {
+		return nil, err
 	}
 	output, err := c.query(args, false)
 	if err != nil {
@@ -580,6 +668,10 @@ func (c *Client) AliasUnset(sdk, alias string) (VfoxCommand, error) {
 // Link uses the SDK already on the machine at path as version of sdk:
 // `vfox link <sdk>@<version> <path>`. Force repoints an already linked
 // version to a different directory.
+//
+// vfox 1.1.0 links a name that is an alias of the SDK, which then no longer
+// works: check the name against `vfox alias list <sdk>` before (see
+// state.EnvModel.Link).
 func (c *Client) Link(sdk, version, path string, force bool) (VfoxCommand, error) {
 	checkedSdk, err := checkName(sdk)
 	if err != nil {
@@ -632,6 +724,9 @@ func (c *Client) VersionDetail(name, version string) (VersionDetail, error) {
 		}
 		target += "@" + checkedVersion
 	}
+	if err := c.supported(); err != nil {
+		return detail, err
+	}
 	output, err := c.query([]string{"info", "--json", target}, false)
 	if err != nil {
 		return detail, err
@@ -647,6 +742,12 @@ func (c *Client) VersionDetail(name, version string) (VersionDetail, error) {
 //
 // It returns a *VfoxNotFoundError if vfox cannot be started.
 func (c *Client) Start(command VfoxCommand, listener core.ProcessListener) (core.RunningProcess, error) {
+	if err := c.ready(); err != nil {
+		return nil, err
+	}
+	if err := c.supported(); err != nil {
+		return nil, err
+	}
 	config := c.LaunchConfig()
 	workingDirectory := command.WorkingDirectory
 	if workingDirectory == "" {
@@ -666,10 +767,22 @@ func (c *Client) Start(command VfoxCommand, listener core.ProcessListener) (core
 	return process, nil
 }
 
+// query runs a command that reads, in the directory that no project is in.
 func (c *Client) query(args []string, allowFailure bool) (core.ProcessOutput, error) {
+	return c.queryIn("", args, allowFailure)
+}
+
+// queryIn is query in directory, the neutral one for an empty directory.
+func (c *Client) queryIn(directory string, args []string, allowFailure bool) (core.ProcessOutput, error) {
+	if err := c.ready(); err != nil {
+		return core.ProcessOutput{}, err
+	}
 	config := c.LaunchConfig()
+	if directory == "" {
+		directory = config.NeutralDirectory
+	}
 	output, err := c.runner.Run(config.Executable, args, core.ProcessOptions{
-		WorkingDirectory: config.NeutralDirectory,
+		WorkingDirectory: directory,
 		Environment:      VfoxEnvironment(config, false),
 	})
 	if err != nil {

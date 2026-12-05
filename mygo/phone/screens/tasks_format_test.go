@@ -16,6 +16,7 @@ package screens
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
@@ -41,7 +42,7 @@ func TestTasksTitleFollowsTheWebRules(t *testing.T) {
 		{"uninstall without a version", remote.Task{Operation: remote.OperationUninstall, Sdk: "java"}, "Uninstall java"},
 		{"alias set names the alias", remote.Task{Operation: remote.OperationAliasSet, Sdk: "java", Version: "21", Alias: "lts"}, "Name alias lts for java@21"},
 		{"alias unset", remote.Task{Operation: remote.OperationAliasUnset, Sdk: "java", Alias: "lts"}, "Remove alias lts of java"},
-		{"a plugin added by its name", remote.Task{Operation: remote.OperationAddPlugin, Sdk: "nodejs"}, "Add a plugin nodejs"},
+		{"a plugin added by its name", remote.Task{Operation: remote.OperationAddPlugin, Sdk: "nodejs"}, "Add plugin nodejs"},
 		{"update of every plugin", remote.Task{Operation: remote.OperationUpdateAllPlugins}, "Update all"},
 		{"an operation the phone does not know", remote.Task{Operation: "frobnicate", Sdk: "x"}, "Frobnicate x"},
 	}
@@ -90,19 +91,34 @@ func TestTaskStatusTextShowsTheProgress(t *testing.T) {
 	}
 }
 
-func TestTheBadgeCountsTheTasksThatWaitOrRun(t *testing.T) {
+func TestTheOverviewListsTheActiveTasksAndTheLastThatEnded(t *testing.T) {
 	tasks := []remote.Task{
-		{ID: 1, Status: remote.TaskQueued},
+		{ID: 1, Status: remote.TaskSucceeded, FinishedAt: "2026-11-29T10:00:00Z"},
 		{ID: 2, Status: remote.TaskRunning},
-		{ID: 3, Status: remote.TaskSucceeded},
-		{ID: 4, Status: remote.TaskFailed},
-		{ID: 5, Status: remote.TaskCancelled},
+		{ID: 3, Status: remote.TaskFailed, FinishedAt: "2026-11-29T12:00:00Z"},
+		{ID: 4, Status: remote.TaskQueued},
+		{ID: 5, Status: remote.TaskCancelled, FinishedAt: "2026-11-29T11:00:00Z"},
+		{ID: 6, Status: remote.TaskSucceeded, FinishedAt: "2026-11-29T09:00:00Z"},
+		{ID: 7, Status: remote.TaskSucceeded, FinishedAt: "2026-11-29T09:00:00Z"},
 	}
-	if got := tasksBadge(tasks); got != 2 {
-		t.Errorf("tasksBadge = %d, want 2 (one queued, one running)", got)
+	ids := func(tasks []remote.Task) []int {
+		var out []int
+		for _, task := range tasks {
+			out = append(out, task.ID)
+		}
+		return out
 	}
-	if got := tasksBadge(nil); got != 0 {
-		t.Errorf("tasksBadge(nil) = %d, want 0", got)
+	if got := ids(activeTasks(tasks)); !slices.Equal(got, []int{4, 2}) {
+		t.Errorf("the active tasks are %v, want 4 and 2", got)
+	}
+	if got := ids(recentTasks(tasks)); !slices.Equal(got, []int{3, 5, 1}) {
+		t.Errorf("the recent tasks are %v, want 3, 5 and 1", got)
+	}
+	if got := ids(recentTasks(tasks[5:])); !slices.Equal(got, []int{7, 6}) {
+		t.Errorf("the tasks that ended at once are %v, want the newer first", got)
+	}
+	if tasks[0].ID != 1 || tasks[6].ID != 7 {
+		t.Error("the lists of the overview reordered the tasks that they were given")
 	}
 }
 
@@ -157,13 +173,16 @@ func TestTheWatchReportsOnlyTasksThatEndedSinceTheLastLook(t *testing.T) {
 		{ID: 3, Status: remote.TaskCancelled},
 		{ID: 4, Status: remote.TaskSucceeded},
 	}
-	got := watch.observe(second)
+	var got []string
+	for _, ended := range watch.observe(second) {
+		got = append(got, ended.text)
+	}
 	want := []string{"Task succeeded.", "disk full", "Task cancelled."}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("the look reported %q, want %q (task 4 is new and ended, so it is not news)", got, want)
 	}
 	if again := watch.observe(second); len(again) != 0 {
-		t.Errorf("the same tasks again reported %q", again)
+		t.Errorf("the same tasks again reported %v", again)
 	}
 }
 
@@ -173,6 +192,6 @@ func TestAForgottenTaskDoesNotComeBackAsNews(t *testing.T) {
 	watch.observe([]remote.Task{{ID: 7, Status: remote.TaskRunning}})
 	watch.observe(nil)
 	if got := watch.observe([]remote.Task{{ID: 7, Status: remote.TaskSucceeded}}); len(got) != 0 {
-		t.Errorf("a task the list had dropped reported %q", got)
+		t.Errorf("a task the list had dropped reported %v", got)
 	}
 }

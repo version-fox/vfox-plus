@@ -18,14 +18,16 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
-	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -35,6 +37,12 @@ import (
 // interface waits indefinitely; a browser fetch must not hang forever when
 // vfox or the network stalls.
 const loadTimeout = 2 * time.Minute
+
+// retryAfter is how long a list of the inventory that failed to load stays so.
+// The pages read the inventory again as soon as they are told that it changed,
+// which a load that fails does: without a pause, one that keeps failing would run
+// without end. A person who asks to try again does so later than this.
+const retryAfter = 3 * time.Second
 
 // awaitLoad waits for done or the timeout.
 func awaitLoad(done <-chan struct{}) bool {
@@ -48,23 +56,32 @@ func awaitLoad(done <-chan struct{}) bool {
 	}
 }
 
-// VfoxDTO is the availability of vfox for the web interface.
+// VfoxDTO is the availability of vfox for the web interface, and how the shells of
+// the machine activate it.
 type VfoxDTO struct {
-	Availability string `json:"availability"`
-	Version      string `json:"version,omitempty"`
-	Error        string `json:"error,omitempty"`
+	Availability string            `json:"availability"`
+	Version      string            `json:"version,omitempty"`
+	Error        string            `json:"error,omitempty"`
+	Activations  []vfox.Activation `json:"activations"`
 }
 
 // TaskDTO is one state-changing task for the web interface.
 type TaskDTO struct {
-	ID           int      `json:"id"`
-	Operation    string   `json:"operation"`
-	Sdk          string   `json:"sdk,omitempty"`
-	Version      string   `json:"version,omitempty"`
-	Alias        string   `json:"alias,omitempty"`
-	CommandLine  string   `json:"commandLine"`
-	Status       string   `json:"status"`
-	Progress     *float64 `json:"progress,omitempty"`
+	ID int `json:"id"`
+	// Environment is the ID of the environment of the task.
+	Environment string `json:"environment"`
+	Operation   string `json:"operation"`
+	Sdk         string `json:"sdk,omitempty"`
+	Version     string `json:"version,omitempty"`
+	Alias       string `json:"alias,omitempty"`
+	// Path is the folder of the project that the task works in, left out for the
+	// others.
+	Path        string   `json:"path,omitempty"`
+	CommandLine string   `json:"commandLine"`
+	Status      string   `json:"status"`
+	Progress    *float64 `json:"progress,omitempty"`
+	// Stage is the stage that vfox said an installation reached.
+	Stage        string   `json:"stage,omitempty"`
 	CreatedAt    string   `json:"createdAt"`
 	StartedAt    string   `json:"startedAt,omitempty"`
 	FinishedAt   string   `json:"finishedAt,omitempty"`
@@ -82,12 +99,15 @@ type TaskDTO struct {
 func taskDTO(task *state.VfoxTask, tailLines int) TaskDTO {
 	dto := TaskDTO{
 		ID:          task.ID,
+		Environment: task.Environment,
 		Operation:   string(task.Command.Operation),
 		Sdk:         task.Command.Sdk,
 		Version:     task.Command.Version,
 		Alias:       task.Command.Alias(),
+		Path:        task.Command.WorkingDirectory,
 		CommandLine: task.Command.CommandLine(),
 		Status:      string(task.Status()),
+		Stage:       string(task.Stage()),
 		CreatedAt:   task.CreatedAt.Format(time.RFC3339),
 		Dropped:     task.DroppedLines(),
 	}
@@ -124,8 +144,8 @@ func taskDTO(task *state.VfoxTask, tailLines int) TaskDTO {
 }
 
 // vfoxDTO reports the availability of vfox.
-func vfoxDTO(model *state.AppModel) VfoxDTO {
-	dto := VfoxDTO{Availability: string(model.Vfox.Availability())}
+func vfoxDTO(model *state.EnvModel) VfoxDTO {
+	dto := VfoxDTO{Availability: string(model.Vfox.Availability()), Activations: model.Activations()}
 	if version, ok := model.Vfox.Version(); ok {
 		dto.Version = version
 	}
@@ -142,14 +162,38 @@ func (s *Server) serveInventory(writer http.ResponseWriter, request *http.Reques
 	if !s.requireSession(writer, request) {
 		return
 	}
-	model := s.model
+	model := s.modelOf(request)
 	if request.Method != http.MethodGet {
 		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
 		return
 	}
-	installedDone := model.Installed.EnsureLoaded()
-	registryDone := model.Registry.EnsureLoaded()
-	configDone := model.VfoxConfig.EnsureLoaded()
+	// Another environment is connected to first: one that cannot run vfox has
+	// nothing to list.
+	if !model.Local() {
+		model.Vfox.EnsureChecked()
+		if !model.Vfox.Availability().Usable() {
+			writeJSON(writer, map[string]interface{}{
+				"vfox":      vfoxDTO(model),
+				"installed": map[string]interface{}{"loading": false, "value": []core.InstalledSdk{}},
+				"registry":  map[string]interface{}{"loading": false, "value": []core.AvailablePlugin{}},
+				"config":    map[string]interface{}{"loading": false, "value": []core.ConfigEntry{}},
+				"complete":  true,
+			})
+			return
+		}
+	}
+	// A refresh asks vfox again, which does not tell of what changed outside of
+	// the application.
+	anew := request.URL.Query()["refresh"]
+	load := func(refresh bool, again func() <-chan struct{}, cached func(time.Duration) <-chan struct{}) <-chan struct{} {
+		if refresh {
+			return again()
+		}
+		return cached(retryAfter)
+	}
+	installedDone := load(slices.Contains(anew, "installed"), model.Installed.Load, model.Installed.EnsureLoadedUnlessFailed)
+	registryDone := load(slices.Contains(anew, "registry"), model.Registry.Load, model.Registry.EnsureLoadedUnlessFailed)
+	configDone := model.VfoxConfig.EnsureLoadedUnlessFailed(retryAfter)
 	// The model starts without probing vfox; the first inventory fetch
 	// triggers the probe. It takes about as long as a read-only query.
 	model.Vfox.EnsureChecked()
@@ -165,12 +209,6 @@ func (s *Server) serveInventory(writer http.ResponseWriter, request *http.Reques
 		Error   string `json:"error,omitempty"`
 		Value   T      `json:"value"`
 	}
-	errText := func(err error) string {
-		if err == nil {
-			return ""
-		}
-		return err.Error()
-	}
 	writeJSON(writer, map[string]interface{}{
 		"vfox":      vfoxDTO(model),
 		"installed": section[[]core.InstalledSdk]{Loading: model.Installed.IsLoading(), Error: errText(installedErr), Value: orEmpty(installed)},
@@ -180,6 +218,14 @@ func (s *Server) serveInventory(writer http.ResponseWriter, request *http.Reques
 	})
 }
 
+// errText is the message of err, empty for none.
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
 func orEmpty[T any](value []T) []T {
 	if value == nil {
 		return []T{}
@@ -187,14 +233,21 @@ func orEmpty[T any](value []T) []T {
 	return value
 }
 
+// DetectedDTO is an SDK on the computer that a plugin found and vfox can link.
+type DetectedDTO struct {
+	Version string `json:"version"`
+	Path    string `json:"path"`
+	Note    string `json:"note,omitempty"`
+}
+
 // serveSdks answers plugin metadata and installable versions:
 // /api/sdks/<name>/info and /api/sdks/<name>/versions, with what the plugin offers
-// besides them: /api/sdks/<name>/profile, /search and /variables.
+// besides them: /api/sdks/<name>/profile, /search, /variables and /detect.
 func (s *Server) serveSdks(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
 		return
 	}
-	model := s.model
+	model := s.modelOf(request)
 	rest := strings.TrimPrefix(request.URL.Path, "/api/sdks/")
 	name, kind, _ := strings.Cut(rest, "/")
 	name = strings.TrimSpace(name)
@@ -233,9 +286,11 @@ func (s *Server) serveSdks(writer http.ResponseWriter, request *http.Request) {
 		}
 		writeJSON(writer, info)
 	case "versions":
-		// The plugin of an alias says what it is once its metadata is in;
-		// the profile below is effective after the versions are listed.
+		// The plugin of an alias says what it is once its metadata is in, and a
+		// plugin may bring a profile of its own with its files; the profile below
+		// is effective after the versions are listed.
 		awaitLoad(detail.Info.EnsureLoaded())
+		awaitLoad(detail.Files.EnsureLoaded())
 		// Without a `search` the plugin lists the choice that the user made, the default
 		// of the plugin if they made none. `search` names another one, by the value of a
 		// choice of the profile (the short name of a distribution for java), for this
@@ -260,6 +315,18 @@ func (s *Server) serveSdks(writer http.ResponseWriter, request *http.Request) {
 		writeJSON(writer, annotate(known, hasKnown, versions))
 	case "profile":
 		s.serveProfile(writer, model, detail)
+	case "detect":
+		model.Vfox.EnsureChecked()
+		// What the plugin finds is kept for the SDKs of the system as well.
+		detection, err := model.System.Detect(name)
+		switch {
+		case errors.Is(err, vfox.ErrDetectUnsupported):
+			http.Error(writer, err.Error(), http.StatusNotFound)
+		case err != nil:
+			writeVfoxError(writer, err)
+		default:
+			writeJSON(writer, detectedDTOs(detection.Found))
+		}
 	case "aliases":
 		if request.Method != http.MethodGet {
 			http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
@@ -283,31 +350,9 @@ func (s *Server) serveSdks(writer http.ResponseWriter, request *http.Request) {
 	}
 }
 
-// serveDoctor answers the health of vfox and the installed SDKs:
-// GET /api/doctor[?sdk=<name>[&version=<version>]].
-func (s *Server) serveDoctor(writer http.ResponseWriter, request *http.Request) {
-	if !s.requireSession(writer, request) {
-		return
-	}
-	if request.Method != http.MethodGet {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
-		return
-	}
-	model := s.model
-	model.Vfox.EnsureChecked()
-	sdk := strings.TrimSpace(request.URL.Query().Get("sdk"))
-	version := strings.TrimSpace(request.URL.Query().Get("version"))
-	report, err := model.Cli.DoctorReport(sdk, version)
-	if err != nil {
-		writeVfoxError(writer, err)
-		return
-	}
-	writeJSON(writer, report)
-}
-
-// taskRequest starts a state-changing task from the web interface. Project
-// scopes are rejected: the browser cannot name a directory on the machine
-// that runs vfox, so only the global scope is offered there.
+// taskRequest starts a state-changing task from the web interface. Of the project
+// scopes, only that of a listed project is accepted: the browser cannot name
+// another directory on the machine that runs vfox.
 type taskRequest struct {
 	Operation string `json:"operation"`
 	Sdk       string `json:"sdk"`
@@ -321,18 +366,36 @@ type taskRequest struct {
 	Yes       bool   `json:"yes"`
 	Use       bool   `json:"use"`
 	Reinstall bool   `json:"reinstall"`
+	// Links are the installs that addAndLink links once the plugin is added.
+	Links []linkRequest `json:"links"`
 }
 
-// serveTasks lists tasks and starts new ones.
+// linkRequest is an install to link as a version, which takes another name where
+// vfox cannot take Version.
+type linkRequest struct {
+	Version string `json:"version"`
+	Path    string `json:"path"`
+}
+
+// maxLinks is the most installs that one addAndLink links.
+const maxLinks = 100
+
+// serveTasks lists tasks and starts new ones: those of the environment of the
+// route, the machine of the application for /api/tasks, which lists those of
+// every environment with ?environment=all.
 func (s *Server) serveTasks(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
 		return
 	}
-	model := s.model
+	model := s.modelOf(request)
 	switch request.Method {
 	case http.MethodGet:
-		tasks := make([]TaskDTO, 0)
-		for _, task := range model.Tasks.Tasks() {
+		listed := model.Tasks.Tasks()
+		if !scoped(request) && request.URL.Query().Get("environment") == "all" {
+			listed = s.workspace.Tasks.Tasks()
+		}
+		tasks := make([]TaskDTO, 0, len(listed))
+		for _, task := range listed {
 			tasks = append(tasks, taskDTO(task, 50))
 		}
 		writeJSON(writer, tasks)
@@ -347,17 +410,7 @@ func (s *Server) serveTasks(writer http.ResponseWriter, request *http.Request) {
 		}
 		task, err := startTask(model, req)
 		if err != nil {
-			var user *userError
-			if errors.As(err, &user) {
-				http.Error(writer, user.Message, http.StatusBadRequest)
-				return
-			}
-			var vfoxErr *vfox.VfoxError
-			if errors.As(err, &vfoxErr) {
-				http.Error(writer, vfoxErr.Message, http.StatusBadRequest)
-				return
-			}
-			http.Error(writer, err.Error(), http.StatusInternalServerError)
+			writeTaskError(writer, err)
 			return
 		}
 		writer.WriteHeader(http.StatusCreated)
@@ -367,6 +420,26 @@ func (s *Server) serveTasks(writer http.ResponseWriter, request *http.Request) {
 	}
 }
 
+// writeTaskError answers with why a task could not be started.
+func writeTaskError(writer http.ResponseWriter, err error) {
+	var user *userError
+	if errors.As(err, &user) {
+		http.Error(writer, user.Message, http.StatusBadRequest)
+		return
+	}
+	var vfoxErr *vfox.VfoxError
+	if errors.As(err, &vfoxErr) {
+		http.Error(writer, vfoxErr.Message, http.StatusBadRequest)
+		return
+	}
+	var unreachable *env.UnreachableError
+	if errors.As(err, &unreachable) || errors.Is(err, env.ErrNotRunning) {
+		writeVfoxError(writer, err)
+		return
+	}
+	http.Error(writer, err.Error(), http.StatusInternalServerError)
+}
+
 // userError is a rejected task request: invalid input, not a vfox failure.
 type userError struct {
 	Message string
@@ -374,26 +447,11 @@ type userError struct {
 
 func (e *userError) Error() string { return e.Message }
 
-// enqueueAddPlugin queues `vfox add` for a URL or a server-side upload
-// without going through PreparePluginSource: the web interface never hands
-// an HTTP-supplied filesystem path to os.ReadFile. cleanup deletes a
-// private upload afterwards, if any.
-func enqueueAddPlugin(model *state.AppModel, source, alias string, cleanup func()) (*state.VfoxTask, error) {
-	command, err := model.Cli.AddPlugin("", source, alias)
-	if err != nil {
-		if cleanup != nil {
-			cleanup()
-		}
+// startTask builds the command of req and queues it.
+func startTask(model *state.EnvModel, req taskRequest) (*state.VfoxTask, error) {
+	if err := outdated(model); err != nil {
 		return nil, err
 	}
-	if cleanup != nil {
-		return model.Tasks.EnqueueWithFinalizer(command, cleanup), nil
-	}
-	return model.Run(command), nil
-}
-
-// startTask builds the command of req and queues it.
-func startTask(model *state.AppModel, req taskRequest) (*state.VfoxTask, error) {
 	cli := model.Cli
 	must := func(command vfox.VfoxCommand, err error) (*state.VfoxTask, error) {
 		if err != nil {
@@ -419,23 +477,68 @@ func startTask(model *state.AppModel, req taskRequest) (*state.VfoxTask, error) 
 		if req.Sdk == "" || req.Version == "" {
 			return nil, &userError{"An SDK and a version are required."}
 		}
-		if req.Scope != "" && req.Scope != "global" {
-			return nil, &userError{"Only the global scope is offered in the browser; pin projects in the desktop application."}
+		switch req.Scope {
+		case "", "global":
+			return must(cli.Use(req.Sdk, req.Version, core.UseScopeGlobal, ""))
+		case "project":
+			if folder, ok := listed(model, req.Path); ok {
+				return must(cli.Use(req.Sdk, req.Version, core.UseScopeProject, folder))
+			}
 		}
-		return must(cli.Use(req.Sdk, req.Version, core.UseScopeGlobal, ""))
+		return nil, &userError{"The browser offers the global scope and the listed projects only."}
 	case "unuse":
 		if req.Sdk == "" {
 			return nil, &userError{"An SDK is required."}
 		}
-		return must(cli.Unuse(req.Sdk, core.UseScopeGlobal, ""))
+		switch req.Scope {
+		case "", "global":
+			return must(cli.Unuse(req.Sdk, core.UseScopeGlobal, ""))
+		case "project":
+			if folder, ok := listed(model, req.Path); ok {
+				return must(cli.Unuse(req.Sdk, core.UseScopeProject, folder))
+			}
+		}
+		return nil, &userError{"The browser offers the global scope and the listed projects only."}
 	case "add":
 		if req.Source == "" {
 			return nil, &userError{"A plugin source is required."}
 		}
-		if !vfox.IsRemotePluginSource(req.Source) {
-			return nil, &userError{"Only plugin URLs can be added from the browser; upload local files instead."}
+		if vfox.IsRemotePluginSource(req.Source) {
+			return model.AddPluginFromURL(req.Source, req.Alias)
 		}
-		return enqueueAddPlugin(model, req.Source, req.Alias, nil)
+		// The registry of the interfaces adds one of its plugins by its name. Any
+		// other source would be a file of the machine, which a browser may not name.
+		name, ok := registered(model, req.Source)
+		if !ok {
+			return nil, &userError{"Only plugins of the registry and plugin URLs can be added from the browser; upload local files instead."}
+		}
+		return must(cli.AddPlugin(name, "", req.Alias))
+	case "addAndLink":
+		if req.Source == "" || len(req.Links) == 0 || len(req.Links) > maxLinks {
+			return nil, &userError{"A plugin and the directories to link are required."}
+		}
+		// Only a plugin of the registry, as for add.
+		name, ok := registered(model, req.Source)
+		if !ok {
+			return nil, &userError{"Only plugins of the registry can be added from the browser with their SDKs."}
+		}
+		links := make([]state.LinkRequest, 0, len(req.Links))
+		for _, link := range req.Links {
+			if link.Version == "" || link.Path == "" {
+				return nil, &userError{"A version and a directory are required for each link."}
+			}
+			links = append(links, state.LinkRequest{Names: state.LinkNames(link.Version, nil), Path: link.Path})
+		}
+		task, err := model.AddAndLink(name, links, func(linked int, problems []error) {
+			for _, problem := range problems {
+				log.Printf("linking what addAndLink asked for: %v", problem)
+			}
+		})
+		var problem *state.LinkNameError
+		if errors.As(err, &problem) {
+			return nil, &userError{problem.Error()}
+		}
+		return task, err
 	case "remove":
 		if req.Sdk == "" {
 			return nil, &userError{"A plugin is required."}
@@ -450,7 +553,13 @@ func startTask(model *state.AppModel, req taskRequest) (*state.VfoxTask, error) 
 		if req.Sdk == "" || req.Version == "" || req.Path == "" {
 			return nil, &userError{"An SDK, a version and a directory are required."}
 		}
-		return must(cli.Link(req.Sdk, req.Version, req.Path, req.Force))
+		// The name is checked first: vfox 1.1.0 would break an alias of that name.
+		task, err := model.Link(req.Sdk, req.Version, req.Path, req.Force)
+		var name *state.LinkNameError
+		if errors.As(err, &name) {
+			return nil, &userError{name.Error()}
+		}
+		return task, err
 	case "linkDetect":
 		if req.Sdk == "" {
 			return nil, &userError{"An SDK is required."}
@@ -473,13 +582,34 @@ func startTask(model *state.AppModel, req taskRequest) (*state.VfoxTask, error) 
 	}
 }
 
+// registered is the name of the plugin of the registry of the environment that
+// name names, as the registry writes it, which it loads if it was not.
+func registered(model *state.EnvModel, name string) (string, bool) {
+	model.Vfox.EnsureChecked()
+	awaitLoad(model.Registry.EnsureLoaded())
+	plugins, _ := model.Registry.Value()
+	index := slices.IndexFunc(plugins, func(plugin core.AvailablePlugin) bool { return plugin.Name == name })
+	if index < 0 {
+		return "", false
+	}
+	return plugins[index].Name, true
+}
+
+// outdated refuses the changes of an environment whose vfox is too old.
+func outdated(model *state.EnvModel) error {
+	if model.Vfox.Availability() != state.VfoxOutdated {
+		return nil
+	}
+	return &userError{model.Vfox.Error().Error()}
+}
+
 // serveTask answers one task and its actions: GET, POST cancel, POST retry
-// and DELETE finished.
+// and DELETE finished. Under the route of an environment, only its tasks.
 func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
 		return
 	}
-	model := s.model
+	model := s.modelOf(request)
 	rest := strings.TrimPrefix(request.URL.Path, "/api/tasks/")
 	idText, action, _ := strings.Cut(rest, "/")
 	id, err := strconv.Atoi(idText)
@@ -488,7 +618,11 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 			if !s.requireSameOrigin(writer, request) {
 				return
 			}
-			model.Tasks.ClearFinished()
+			if !scoped(request) && request.URL.Query().Get("environment") == "all" {
+				s.workspace.Tasks.ClearFinished()
+			} else {
+				model.Tasks.ClearFinished()
+			}
 			writeJSON(writer, map[string]bool{"cleared": true})
 			return
 		}
@@ -496,7 +630,11 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	var task *state.VfoxTask
-	for _, known := range model.Tasks.Tasks() {
+	known := s.workspace.Tasks.Tasks()
+	if scoped(request) {
+		known = model.Tasks.Tasks()
+	}
+	for _, known := range known {
 		if known.ID == id {
 			task = known
 		}
@@ -548,7 +686,7 @@ func (s *Server) servePlugins(writer http.ResponseWriter, request *http.Request)
 	if !s.requireSession(writer, request) {
 		return
 	}
-	model := s.model
+	model := s.modelOf(request)
 	if request.Method != http.MethodPost {
 		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
 		return
@@ -556,7 +694,7 @@ func (s *Server) servePlugins(writer http.ResponseWriter, request *http.Request)
 	if !s.requireSameOrigin(writer, request) {
 		return
 	}
-	source, alias, cleanup, err := pluginSource(writer, request)
+	source, err := pluginSource(writer, request)
 	if err != nil {
 		var user *userError
 		if errors.As(err, &user) {
@@ -566,27 +704,36 @@ func (s *Server) servePlugins(writer http.ResponseWriter, request *http.Request)
 		http.Error(writer, "Cannot read the upload.", http.StatusBadRequest)
 		return
 	}
-	// No deferred cleanup here: on success the task finalizer deletes the
-	// upload once vfox is done with it, and enqueueAddPlugin cleans up on
-	// failure. Deleting now would race the queued task.
-	task, err := enqueueAddPlugin(model, source, alias, cleanup)
+	if err := outdated(model); err != nil {
+		writeTaskError(writer, err)
+		return
+	}
+	var task *state.VfoxTask
+	if source.url != "" {
+		task, err = model.AddPluginFromURL(source.url, source.alias)
+	} else {
+		// vfox gets a copy of the upload, which the task deletes.
+		task, err = model.AddPluginUpload(source.name, source.content, source.alias)
+	}
 	if err != nil {
-		var vfoxErr *vfox.VfoxError
-		if errors.As(err, &vfoxErr) {
-			http.Error(writer, vfoxErr.Message, http.StatusBadRequest)
-			return
-		}
-		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		writeTaskError(writer, err)
 		return
 	}
 	writer.WriteHeader(http.StatusCreated)
 	writeJSON(writer, taskDTO(task, 50))
 }
 
-// pluginSource reads a plugin source from JSON or from an uploaded file. It
-// returns a cleanup for the uploaded copy, if any.
-func pluginSource(writer http.ResponseWriter, request *http.Request) (source, alias string, cleanup func(), err error) {
-	cleanup = func() {}
+// uploadedPlugin is the plugin that a request adds: a URL, or an uploaded file.
+type uploadedPlugin struct {
+	url     string
+	name    string
+	content []byte
+	alias   string
+}
+
+// pluginSource reads a plugin source from JSON or from an uploaded file.
+func pluginSource(writer http.ResponseWriter, request *http.Request) (uploadedPlugin, error) {
+	var source uploadedPlugin
 	contentType := request.Header.Get("Content-Type")
 	if strings.HasPrefix(contentType, "multipart/form-data") {
 		// Bound the upload before parsing: ParseMultipartForm alone keeps
@@ -594,47 +741,33 @@ func pluginSource(writer http.ResponseWriter, request *http.Request) (source, al
 		// total limit.
 		request.Body = http.MaxBytesReader(writer, request.Body, 33<<20)
 		if err := request.ParseMultipartForm(32 << 20); err != nil { //nolint:gosec // Bounded above; G120 does not track MaxBytesReader on the body field.
-			return "", "", cleanup, err
+			return source, err
 		}
-		alias = request.FormValue("alias")
+		source.alias = request.FormValue("alias")
 		file, header, err := request.FormFile("file")
 		if err != nil {
-			return "", "", cleanup, &userError{"An uploaded file or a source URL is required."}
+			return source, &userError{"An uploaded file or a source URL is required."}
 		}
 		defer func() { _ = file.Close() }()
-		name := filepath.Base(header.Filename)
-		if name == "" || name == "." || name == ".." {
-			name = "plugin.lua"
-		}
-		content, err := io.ReadAll(file)
-		if err != nil {
-			return "", "", cleanup, err
-		}
-		dir, err := os.MkdirTemp("", "vfox-plus-upload-")
-		if err != nil {
-			return "", "", cleanup, err
-		}
-		cleanup = func() { _ = os.RemoveAll(dir) }
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, content, 0o600); err != nil {
-			return "", "", cleanup, err
-		}
-		return path, alias, cleanup, nil
+		source.name = header.Filename
+		source.content, err = io.ReadAll(file)
+		return source, err
 	}
 	var req taskRequest
 	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
-		return "", "", cleanup, &userError{"A source URL is required."}
+		return source, &userError{"A source URL is required."}
 	}
 	if req.Source == "" {
-		return "", "", cleanup, &userError{"A source URL is required."}
+		return source, &userError{"A source URL is required."}
 	}
-	// Browsers add plugins by URL or by upload. A local path would hand an
-	// HTTP-supplied filesystem path to os.ReadFile in PreparePluginSource,
-	// so it is rejected here; the desktop application keeps accepting it.
+	// Browsers add plugins by URL or by upload. A local path would read a file
+	// of this computer that an HTTP request names, so it is rejected here; the
+	// desktop application keeps accepting it.
 	if !vfox.IsRemotePluginSource(req.Source) {
-		return "", "", cleanup, &userError{"Only plugin URLs can be added from the browser; upload local files instead."}
+		return source, &userError{"Only plugin URLs can be added from the browser; upload local files instead."}
 	}
-	return req.Source, req.Alias, cleanup, nil
+	source.url, source.alias = req.Source, req.Alias
+	return source, nil
 }
 
 // serveConfig edits one vfox configuration key: PUT sets it, DELETE resets
@@ -643,7 +776,7 @@ func (s *Server) serveConfig(writer http.ResponseWriter, request *http.Request) 
 	if !s.requireSession(writer, request) {
 		return
 	}
-	model := s.model
+	model := s.modelOf(request)
 	if !s.requireSameOrigin(writer, request) {
 		return
 	}
@@ -683,10 +816,10 @@ func (s *Server) serveSettings(writer http.ResponseWriter, request *http.Request
 	if !s.requireSession(writer, request) {
 		return
 	}
-	model := s.model
+	model := s.modelOf(request)
 	switch request.Method {
 	case http.MethodGet:
-		writeJSON(writer, settingsDTO(model.Settings.Settings()))
+		writeJSON(writer, settingsDTO(model))
 	case http.MethodPut:
 		if !s.requireSameOrigin(writer, request) {
 			return
@@ -710,12 +843,14 @@ func (s *Server) serveSettings(writer http.ResponseWriter, request *http.Request
 			}
 		}
 		model.Settings.Update(func(current settings.AppSettings) settings.AppSettings {
+			preference := current.Environment(model.ID())
 			if req.VfoxExecutable != nil {
-				current.VfoxExecutable = strings.TrimSpace(*req.VfoxExecutable)
+				preference.VfoxExecutable = strings.TrimSpace(*req.VfoxExecutable)
 			}
 			if req.ExtraEnvironment != nil {
-				current.ExtraEnvironment = req.ExtraEnvironment
+				preference.ExtraEnvironment = req.ExtraEnvironment
 			}
+			current.SetEnvironment(model.ID(), preference)
 			if req.Language != nil {
 				current.Language = settings.LanguagePreference(*req.Language)
 			}
@@ -724,17 +859,23 @@ func (s *Server) serveSettings(writer http.ResponseWriter, request *http.Request
 			}
 			return current
 		})
-		writeJSON(writer, settingsDTO(model.Settings.Settings()))
+		writeJSON(writer, settingsDTO(model))
 	default:
 		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
 	}
 }
 
-// settingsDTO is the editable subset of the GUI settings.
-func settingsDTO(current settings.AppSettings) map[string]interface{} {
+// settingsDTO is the editable subset of the GUI settings: the executable and the
+// variables of the environment of the route.
+func settingsDTO(model *state.EnvModel) map[string]interface{} {
+	current, preference := model.Settings.Settings(), model.Preference()
+	variables := preference.ExtraEnvironment
+	if variables == nil {
+		variables = map[string]string{}
+	}
 	return map[string]interface{}{
-		"vfoxExecutable":   current.VfoxExecutable,
-		"extraEnvironment": current.ExtraEnvironment,
+		"vfoxExecutable":   preference.VfoxExecutable,
+		"extraEnvironment": variables,
 		"language":         string(current.Language),
 		"updateMirror":     current.UpdateMirror,
 	}
@@ -770,7 +911,7 @@ type WebDTO struct {
 
 // webDTO describes the connections of other devices.
 func (s *Server) webDTO() WebDTO {
-	current := s.model.Settings.Settings()
+	current := s.workspace.Settings.Settings()
 	dto := WebDTO{
 		Remote: current.WebRemote, Port: current.EffectiveWebPort(), Lightweight: current.Lightweight,
 		Addresses: []string{}, PublicAddress: current.EffectiveWebAddress(),
@@ -814,7 +955,7 @@ func (s *Server) serveWeb(writer http.ResponseWriter, request *http.Request) {
 			http.Error(writer, "Choose a port between "+strconv.Itoa(settings.MinWebPort)+" and "+strconv.Itoa(settings.MaxWebPort)+".", http.StatusBadRequest)
 			return
 		}
-		s.model.Settings.Update(func(current settings.AppSettings) settings.AppSettings {
+		s.workspace.Settings.Update(func(current settings.AppSettings) settings.AppSettings {
 			if req.Remote != nil {
 				current.WebRemote = *req.Remote
 			}

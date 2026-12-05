@@ -68,10 +68,17 @@ type ListItemSpec struct {
 	SubtitleWidget func(foreground ui.Color)
 	// Trailing builds what is shown after the text.
 	Trailing func()
+	// Below builds what is under the leading content, the text and the trailing
+	// content, across the width of the item, such as a command with the button that
+	// copies it.
+	Below func()
 	// OnClick makes the item react to the pointer.
 	OnClick func()
 	// Selected highlights the item.
 	Selected bool
+	// AutoFocus gives the item the keyboard focus in the frame it first appears,
+	// where it reacts to the pointer.
+	AutoFocus bool
 	// Position is where the item sits in its list.
 	Position Position
 	// Padding is the padding of the content in dp, as CSS takes it (top, right,
@@ -126,6 +133,14 @@ func ListItem(c Ctx, it ListItemSpec) ui.Element {
 		el, in, node = press(c, pressSpec{
 			id: it.ID, role: RoleListItem, name: name, selected: it.Selected, onClick: it.OnClick,
 		})
+		if it.AutoFocus {
+			el.AutoFocus()
+		}
+		// A button takes what is inside it as its name, and shows assistive technology none of it: an item that holds
+		// controls is an item of a list that can be pressed, which shows them.
+		if it.Trailing != nil {
+			el.Role(ui.RoleListItem)
+		}
 	} else {
 		if it.ID != nil {
 			c.Key(it.ID)
@@ -134,6 +149,10 @@ func ListItem(c Ctx, it ListItemSpec) ui.Element {
 		node = c.Env.Reg.Add(Node{Role: RoleListItem, Name: name, Selected: it.Selected})
 	}
 	node.Position, node.Holds = it.Position, scope
+	if it.Selected {
+		// Screen readers say which items are chosen.
+		el.AccessSelected(true)
+	}
 	active := el.AnimateTo("active", Flag(interactive && (in.hovered || in.pressed) || it.Selected),
 		c.Env.Theme.Motion.FastSpatial.Anim())
 	outer := CornerLargeInc
@@ -186,15 +205,16 @@ func ListItem(c Ctx, it ListItemSpec) ui.Element {
 			}
 		})
 	}
-	return el.Children(func() {
-		defer c.Env.Reg.EnterScope(scope)()
+	row := func() {
 		if it.Leading != nil {
 			it.Leading(iconColor)
 		}
 		if it.Wrap && it.Trailing != nil {
 			ui.Column(c.Context).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Gap(8).Children(func() {
 				text()
-				ui.Box(c.Context).Children(it.Trailing)
+				// As wide as the item at the most, so that a long label of a button
+				// goes on more lines.
+				ui.Box(c.Context).MaxWidthPercent(100).MinWidth(0).Children(it.Trailing)
 			})
 			return
 		}
@@ -209,6 +229,17 @@ func ListItem(c Ctx, it ListItemSpec) ui.Element {
 		ui.Row(c.Context).Grow(1).Shrink(1).MinWidth(0).Wrap().Gap(16).GapY(8).AlignItems(ui.Center).Children(func() {
 			text().Basis(c.textBasis(it))
 			it.Trailing()
+		})
+	}
+	return el.Children(func() {
+		defer c.Env.Reg.EnterScope(scope)()
+		if it.Below == nil {
+			row()
+			return
+		}
+		ui.Column(c.Context).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
+			ui.Row(c.Context).Gap(16).AlignItems(ui.Center).Children(row)
+			it.Below()
 		})
 	})
 }

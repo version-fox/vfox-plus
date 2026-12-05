@@ -30,6 +30,7 @@ type labelOptions struct {
 	breakable  bool
 	heading    bool
 	initial    bool
+	excerpt    bool
 }
 
 // LabelOption changes how a label lays out its text.
@@ -59,9 +60,20 @@ func Breakable() LabelOption { return func(o *labelOptions) { o.breakable = true
 // text is cut, whatever its size, and a name, which a title of a row may be, is not.
 func Heading() LabelOption { return func(o *labelOptions) { o.heading = true } }
 
+// initialScaleCap is the largest scale of the text at which the letters of an avatar are read: its shape does not grow with the
+// text, and two letters at 200 % are wider than it is.
+const initialScaleCap = 1.3
+
 // InitialText says that the text is the initial of a name in an avatar, not copy: a name may be cut short without being a
-// budget failure, so the census does not hold it to the size of the shape that holds it.
-func InitialText() LabelOption { return func(o *labelOptions) { o.initial = true } }
+// budget failure, so the census does not hold it to the size of the shape that holds it. It grows with the text to 130 % at
+// the most, as what has a room that does not grow, so that the letters stay on the shape.
+func InitialText() LabelOption {
+	return func(o *labelOptions) { o.initial, o.scaleCap = true, initialScaleCap }
+}
+
+// Excerpt says that the label shows the start of data that is read in full elsewhere, such as a message of vfox that the
+// task has in full: it may be cut short without being a budget failure.
+func Excerpt() LabelOption { return func(o *labelOptions) { o.excerpt = true } }
 
 // Selectable lets the user select the text and copy it.
 func Selectable() LabelOption { return func(o *labelOptions) { o.selectable = true } }
@@ -103,7 +115,10 @@ func Label(c Ctx, s string, style TextStyle, col ui.Color, options ...LabelOptio
 		e.Selectable()
 	}
 	if c.Env.Reg.CollectText && s != "" {
-		node := c.Env.Reg.Add(Node{Role: RoleText, Text: s, Size: style.Size, Weight: style.Weight, Color: col, Mono: o.mono, Heading: o.heading, Initial: o.initial})
+		node := c.Env.Reg.Add(Node{
+			Role: RoleText, Text: s, Size: style.Size, Weight: style.Weight, Color: col,
+			Mono: o.mono, Heading: o.heading, Initial: o.initial, Excerpt: o.excerpt,
+		})
 		span := ui.Span{Text: s, Size: size, Weight: style.Weight, LetterSpacing: spacing}
 		if o.mono {
 			span.Font = MonoFamilies

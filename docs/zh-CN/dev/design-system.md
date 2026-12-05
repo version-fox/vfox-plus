@@ -17,8 +17,9 @@ vfox-plus 遵循 [Material 3 Expressive](https://m3.material.io/)——2025 年 
   `surfaceContainer`，突出卡片 `surfaceContainerHighest`。主、次、第三容器标记
   头像。
 - 危险操作用 `error`。
-- Web 界面（`mygo/gateway/webapp.html` 的 `--m3-*` 变量）以字面值存放方案的 48 个角色，它们与 `mygo/ui/mcu` 按种子算出的角色不同时，
-  `mygo/gateway` 里的测试 `TestTheColoursOfThePageAreTheSchemeOfTheSeed` 会失败。手机端应用不存放颜色表：它与桌面应用用同一个 `ui/kit`，
+- Web 界面（`mygo/gateway/webapp.html` 的 `--m3-*` 变量）以字面值存放默认种子色方案的 48 个角色，它们与 `mygo/ui/mcu` 按该
+  种子色算出的角色不同时，`mygo/gateway` 里的测试 `TestTheColoursOfThePageAreTheSchemeOfTheSeed` 会失败。页面读到应用的配色
+  方案（[`GET /api/theme`](remote-protocol.md#配色)）之前用这些颜色；应用说颜色变了时页面重新读取。手机端应用不存放颜色表：它与桌面应用用同一个 `ui/kit`，
   按种子为系统给出的浅色或深色外观现算方案。
 
 mygo：`mygo/ui/kit/theme.go` 的 `PaletteFor`，由 `mygo/ui/mcu`（Material 颜色工具的 Go
@@ -51,7 +52,12 @@ mygo：`mygo/ui/kit/draw.go` 的 `Corner*` 常量。
 - **插件头像**按插件名稳定哈希取形（9 边 cookie、4 叶草、sunny、soft burst、
   6 边 cookie、gem、五边形、花、puffy diamond、4 边 cookie、arch、8 叶草），配三组
   颜色之一：primary fixed dim、secondary 与 tertiary 容器。不用 secondary 容器（选中列表项）
-  与 primary 容器（vfox 橙等种子下太浅）。悬停旋转 30°，fast spatial 弹簧。
+  与 primary 容器（vfox 橙等种子下太浅）。形状上写插件的字母：官方插件首字母常常相同，因此各用两个字母
+  （`Go`、`Gr`、`Gv`……见 `core.Monogram`），其他名称用首字符。悬停旋转 30°，fast spatial 弹簧。手机应用在列表和图画里都按桌面端的画法画头像，
+  网页界面给插件同样的形状与颜色：
+  它算同一个哈希（`kit.StableHash`，对 UTF-16 码元做 FNV-1a），并把头像裁剪到该形状的 SVG `clipPath`（在
+  `mygo/gateway/webapp.html` 里）。`mygo/gateway` 的测试 `TestTheAvatarsOfThePageAreTheShapesOfTheDesktop`
+  在某个形状与 `ui/shapes` 不一致时失败，并打印要粘贴的那一行。
 - **空与错误状态**图标置于大形状上。
 - **颜色 swatch**选中从圆变成花，微转。
 - **加载指示器**在 soft burst、9 边 cookie、五边形、pill、sunny、4 边 cookie、oval 间形变。
@@ -106,10 +112,10 @@ mygo：`mygo/ui/kit/theme.go` 的 `Emph`。
 ### 预算
 
 一个屏幕的普查，网页界面由 `webheap -audit` 做，桌面应用由
-`TestTheScreensAreWithinTheBudgets` 做（[怎么做](contributing.md#审查界面)）。这个测试在十四种窗口里画 39 个场景：
+`TestTheScreensAreWithinTheBudgets` 做（[怎么做](contributing.md#审查界面)）。这个测试在十四种窗口里画 108 个场景：
 1280 dp 宽的浅色和深色，700、412 和 360 dp 宽（应用能打开的最窄窗口），系统把文字放大之后的六种：
 360 dp 宽的 130 % 和 150 %，412 dp 宽的 150 %，以及 360、700 和 1280 dp 宽的 200 %，还有三种中文窗口：360 dp 宽的 100 % 和 200 %，
-以及 1280 dp 宽。其中 18 个是对话框、菜单或提示的屏幕，还要再多画在三种窗口里：应用能打开的最矮窗口，360 × 480 dp 的 100 % 和 200 %，
+以及 1280 dp 宽。其中 43 个是对话框、菜单或提示的屏幕，还要再多画在三种窗口里：应用能打开的最矮窗口，360 × 480 dp 的 100 % 和 200 %，
 以及一个同样矮、1280 dp 宽的：场景先在够高的窗口里走到它的屏幕，再把窗口缩矮，就像人会做的那样，菜单则是从滚动到了的按钮上打开的。
 对话框折叠线以下的内容也在这里数到：它的内容会滚到末尾，也会滚到开头和末尾之间的位置，页面上的列表也一样。
 任何一个超出预算，测试就失败。
@@ -135,6 +141,8 @@ mygo：`mygo/ui/kit/theme.go` 的 `Emph`。
 | 操作或面板落在人够不着的地方的对话框和菜单 | 0 |
 | 图标表里没有的图标（仅桌面） | 0 |
 
+路径是数据，在任何系统上都算一个词。
+
 中文窗口只按布局的预算来衡量，不按文案的两条（句子和小字）：那两条是按英文单词数的，普查把一个汉字算一个词，
 八个字的一句话其实是短句。没有空格的语言还有另一种放不进空间的办法：一个词是连成一片的字符，所以任意字符处断开
 （见下面的*长词*）也是它断行的办法。
@@ -146,7 +154,8 @@ mygo：`mygo/ui/kit/theme.go` 的 `Emph`。
 输入框的高度是它的标签加上它那一行所需要的（100 % 时 56 dp），标签和这一行一样宽，按钮旁边的位置不归它；标签是文案，
 字段有多宽就换几行，字段也随这些行长高（200 % 下、文字再宽五分之二时，"项目目录"要 252 dp，而项目里使用某个版本的对话框给字段 232 dp，
 于是它排成两行）。分组和卡片的标题也是文案，普查会像数提示文字那样数它们被截断的情形；提示是按钮的名字，需要几行就几行。位置本身不随文字变大的东西
-最多读到 130 %，最长的标签放不下时还要更小，最小到 100 %：底栏的标签（每个目的地占窗口的五分之一），以及侧栏的标签（侧栏只有 96 dp）。
+最多读到 130 %，最长的标签放不下时还要更小，最小到 100 %：底栏的标签（四个目的地各占窗口的四分之一）、侧栏的标签（侧栏只有 96 dp），
+以及形状不随文字变大的头像和项目图块上的字母（`kit.InitialText`）。
 底栏跟着标签长高，字体可以把一行排得比标签要求的更高（Noto Sans，以及中文标签里汉字回退到的那个字体，高 2 到 3 dp）：
 底栏随之长高，而不是一个只装得下“本该那么高”的一行的固定高度；侧栏的每一项也是，目的地上角标的数字和它们一样大。
 
@@ -216,50 +225,112 @@ vfox-plus 使用 **expressive** 方案：
 | 导航栏展开收起 | default spatial |
 | 导航指示器生长、图标填充 | fast spatial / fast effects |
 | 对话框缩放进入 | default spatial（缩放）、default effects（淡入） |
-| 页面切换（fade through、shared axis） | Web 界面用 slow effects；桌面与手机端应用都没有 |
+| 页面切换（fade through、shared axis） | Web：淡出淡入用 slow effects，沿轴移动用 default spatial；桌面与手机端应用：新视图就位用 default spatial |
 | 波浪进度、波幅 | default spatial / default effects |
 | 加载指示器形变 | 0.6 / 200，每 650 ms 一次，加 4666 ms 旋转 |
 
 弹簧中途变目标保持速度， interrupted 动画平滑。只接受时长曲线的 API（对话框）把
 弹簧采样为 settle 时间内的曲线；自带曲线的页面切换持续 slow effects 弹簧 settle
-时长。桌面不论平台要求什么都减少动态效果：弹簧直达目标，不定指示器静止，视图即时切换，因为转场的子元素所在的图层占内存（见[内存](memory.md#动效与内存)）。
+时长。
+
+桌面按**动画**设置（[设置](architecture.md#设置)里的 `motion`）动：默认的**跟随系统**用弹簧运动，桌面要求减少动态效果时
+不动；**完整**无论桌面要求什么都动；**减弱**什么都不动，弹簧直达目标，不定指示器静止。任何一档里视图都没有转场，
+因为转场的子元素所在的图层占内存（见[内存](memory.md#动效与内存)）：旧视图立即消失；界面在动时，新视图用 default spatial 弹簧
+就位，上升 24 dp，或在沿轴切换时从它那一侧滑入 30 dp。它只是一个姿态（pose），只重绘而不重新构建视图，也不画图层。桌面要求减少动态效果时，mygo 让数值直达目标，所以“完整”
+下弹簧把自己的数值标为不产生运动（`NonMotion`），这是 mygo 里让它照常动的唯一办法；对话框和菜单的姿态（pose）那时也会被
+mygo 直接套用，它们改用自己的数值来放大。
 
 Web 界面就是这样的 API：CSS 只有时长和曲线，没有弹簧。它的 `--sp-*` 变量就是六个弹簧：`--sp-NAME-t` 是 settle 所需的毫秒数，
 `--sp-NAME` 是阶跃响应采样成的 `linear()` 曲线，取尽量少的采样点，使折线与曲线相差不超过 0.6 %。每个 `transition` 与
 `animation` 的时间和曲线都取自它们；对话框在淡入（default effects）的同时缩放进入（default spatial），所以是两个动画。
 `mygo/gateway` 的一个测试按 `kit.Expressive` 重新计算这些变量，它们不同、或某条声明带着自己的时长或曲线时失败，并打印该粘贴
-的行（一直运行到工作结束的波浪进度与加载指示器除外）。没有 `linear()` 的浏览器沿用此前页面的贝塞尔曲线。手机端应用与桌面一样从同一主题取弹簧；系统要求减少动态效果时，它也照做，弹簧直达目标。
+的行（一直运行到工作结束的波浪进度与加载指示器除外）。没有 `linear()` 的浏览器沿用此前页面的贝塞尔曲线。手机端应用与桌面一样从同一主题取弹簧；系统要求减少动态效果时，它像桌面“跟随系统”一样照做，弹簧直达目标。
 
 mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，静止时窗口空闲。
 
+动画不逐帧改变文字字号：画出文字的每个字号都是一套单独的字体，其字形与度量一直占着内存；缩放下的文字，mygo
+按它显示的大小绘制，缩放变化时每个倍频程取八个字号（见[内存](memory.md#动效与内存)）。只放大缩小一点的文字
+（如输入框的浮动标签）按它的某个字号绘制，再用变换缩放，途中只生成几个字号。路程长的，如地图上从无到有长出来的节点，
+只让填充的形状长大，文字保持字号淡入。
+
 ### 转场
 
-桌面与手机端应用上这些转场都不画，因为图层占内存（见上）。
+桌面与手机端应用上只画新视图就位的动作，因为转场的图层占内存（见上）。
 
 - 顶级目的地之间：**fade through**。
-- 窄窗口 SDK 列表到 SDK：**shared axis** 横向。
-- 详情面板 SDK 之间：**fade through**。
+- 窄窗口里从列表到其中一项（插件或项目）：**shared axis** 横向。
+- 详情面板里插件之间、项目之间：**fade through**。
+- [任务条](#任务条)在页面里收起与展开。
 - 应用内路由打开的页面（许可证）：**fade forwards**。
 
 ### 刷新率
 
-120 Hz 下一帧只有 8.3 ms，各端都要在这个预算内：
+120 Hz 下一帧只有 8.3 ms，各端按这个预算设计：
 
 - mygo：工具包按显示器的刷新率出帧。桌面有变化才出帧（见动效）。窗口由 CPU 绘制时（没有
   GPU，如虚拟机和 WSL），带缩放的转场每帧要重绘整页的每个像素，耗时 10 到 40 ms，所以工具包的
-  转场在那里只做淡入淡出（`kit.Env.Software`，由 `Painter.Accelerated` 设置）。
+  转场在那里只做淡入淡出（`kit.Env.Software`，由 `Painter.Accelerated` 设置）。总览的地图在那里超出预算：水流动时
+  一帧在 1 倍缩放下约 5 ms、2 倍下约 15 ms，1 倍下拖动旋转时约 50 ms（见[内存](memory.md#动效与内存)）。
 - Web 界面：动画用 `transform` 和 `opacity`，由合成器
   执行、不占页面主线程；不要动画 `left`、`top`、`height`。长列表设置
   `content-visibility: auto`，打开页面时只布局屏幕上的部分（插件卡片在比桌面慢六倍的
   手机上布局要 58 ms，设置后 16 ms）。
-- Android：很多手机让普通窗口停在 60 Hz，所以 mygo 的安卓宿主（`SurfaceWindow.kt`，mygo v0.10.0）在 Android 11 及以后
+- Android：很多手机让普通窗口停在 60 Hz，所以 mygo 的安卓宿主（`SurfaceWindow.kt`）在 Android 11 及以后
   用 `Surface.setFrameRate` 请求显示器的最高刷新率，手机端应用运行在这个宿主里。
+
+## 图画
+
+[总览](ui-spec.md#总览)画两幅图：桌面与手机端应用用 mygo 的画笔（`mygo/ui/picture`），Web 界面画在 canvas 上，
+数据来自同一个场景（`mygo/core/scene`，由 `mygo/state/scene` 布局、[`/api/scene`](remote-protocol.md#场景) 回答）：
+正在进行的安装，以及在用内容的地图。它们是 Material 3 Expressive 的柔和立体与形状，用配色方案的颜色角色，所以跟随种子色与
+深色主题。拖动让传送带绕竖直轴转动，地图还能改变俯视角；松手后视图靠弹簧再转一会儿，拖动不会打开任何东西。手机端应用，
+以及触摸屏上的 Web 界面，只左右转动它们，让竖直滑动用来滚动页面。
+
+**进行中**画的是正在运行（否则是最近结束）的安装：vfox 说它到达的阶段（解析、下载、校验、解包与完成）、下载进度，以及
+排队数量。用户在“进行中”页眉从五种模式里选一种：连接按钮组，放不下时是带菜单的色调图标按钮；选择会记住：桌面记在设置
+（`activityView`）里，手机端记在手机上，Web 界面记在浏览器里。点击打开任务列表。
+
+- **传送带**（默认）：包裹从一站到下一站。每站的标牌在该阶段进行时从圆形变为九边饼干形，结束后变为太阳形，失败时变为
+  柔和爆裂形，名称在其上；下载站标牌周围的波浪环表示进度。包裹带着插件头像，随下载填满，被扫描光束检查，解包时打开，里面
+  的东西飞上货架，版本落架时撒彩纸；失败时抖动并滑进回收箱。等待中的安装排在传送带起点，货架放着此前装好的版本。窄窗口里
+  视图跟随包裹。
+- **轨道仪表**：各阶段是一个环上的弧段，环转动使进行中的阶段在顶端；中央的形状在工作时变形，外围是下载的波浪环，排队的
+  安装沿椭圆轨道环绕。
+- **织机**：每个安装在经线上织一行，进行中的那行由梭子织到它的进度；结束的行保留结果：成功是整行，失败是断开，取消是短
+  行。
+- **船闸**，用地图的语言：安装是一条船，依次通过四道船闸（每个阶段一道），闸内水位随阶段上涨（下载阶段按下载进度），阶段
+  结束时闸门落下，船最后驶入版本水库。失败时船沉没。
+- **节拍**：每个阶段一条轨道，音符沿轨道落到底线并绽开成形状。音符落在进行中阶段的轨道上，下载时更密，vfox 每说一行再落
+  一个，这行写在轨道下面。
+
+**地图**是一片流域：插件是后方的泉眼，被使用的版本是途中的水潭，项目与全局版本是前方的小岛，由河流相连。缺失的版本是干涸
+的河床；安装中的版本按安装进度用第三色把河床注满，并带旋转指示。一个地带超过六个节点时分成多行，左右交错排列。指向某个
+节点，或用方向键移到它上面（左右键在一个地带内从一侧到另一侧依次移动，上下键移到相邻地带最近的节点），会点亮它使用的与
+使用它的节点，淡化其余；点击、回车或空格打开它。地图初始正对观看者，俯视角在 21° 到 62° 之间（窄窗口看得更俯一些）、左右
+各可转 52°，并按需缩小以保持完整可见。出现时节点的形状长到位、名称淡入，版本的药丸整体淡入；指向节点时长大的是它的
+形状或药丸，不是文字。名称与药丸用字号阶梯上标签的字重，插件的首字母与头像一样。
+
+在用版本、插件或项目（连同全局版本）超过 12 个（窄窗口 8 个）时地图是**拥挤**的，例如装满 vfox 官方插件时。这时每个
+在用版本并入它插件的泉眼（`scene.Map.Merged`），泉眼在名称下显示最需要关注的那个版本（安装中的优先，其次缺失的、全局的、
+最新的）以及其余在用版本的数量（`+2`）；指向它时最多列出三个版本。泉眼在后方分行排列（窄窗口每行四个、中等窗口五个、
+宽窗口七个；相邻版本标签会相碰时更少，最少三个，例如窄手机上用大字号时），项目在前方分行，隔行错开半格；图画随行数增高，
+最高 1200 dp 乘以图中文字的缩放。河流变细，静止的河流颜色浅、没有河岸和水流，直到指向它连接的节点；节点淡入而不放大、
+没有阴影，并且在像素内站在同一位置，使每种形状和图标在字形图集里只占一张蒙版，手机上图画的内存因此不超预算。上下方向键移到
+后一行或前一行。
+
+动效沿用[弹簧](#动效)，只在有东西动时出帧：安装进行或结束时“进行中”的画面每秒 30 帧；地图的水流每秒 24 帧，只在地图出现
+时流入的 1.4 秒及其后的 6 秒、指针或键盘停在地图上时、以及有安装时流动。拥挤地图上静止的河流没有水流，地图出现之后，水只在
+有安装时、以及在 GPU、手机和 Web 界面上某个节点点亮时继续流动。由电脑的处理器绘制时，整幅水流的一帧可能长过两帧之间的
+时间，安装时只有水头和版本的旋转指示在动。静止的页面不画任何帧；减弱动效时图画静止，按到达的阶段直接呈现。
+
+图中文字随系统文字大小（Web 界面中随页面根元素的字号）放大到最多 130 %，再大名称会互相碰撞。图画所说的内容旁边另有可无限放大的文字：进行中下面的阶段，
+以及在用版本的列表。图画可获得键盘焦点（带焦点环），无障碍名称说明所展示的内容，地图还包括键盘所在的节点。
 
 ## 组件
 
 | 组件 | 规约 | mygo |
 | --- | --- | --- |
-| 导航栏（折叠 96 dp、展开 240 dp，带菜单按钮与 FAB） | [Navigation rail](https://m3.material.io/components/navigation-rail) | `ui/kit/nav.go` 的 `NavRail` |
+| 导航栏（折叠 96 dp、展开 240 dp，带菜单按钮） | [Navigation rail](https://m3.material.io/components/navigation-rail) | `ui/kit/nav.go` 的 `NavRail` |
 | 导航条（窄窗口） | [Navigation bar](https://m3.material.io/components/navigation-bar) | `ui/kit/nav.go` 的 `NavBar` |
 | 连接按钮组（单选） | [Button groups](https://m3.material.io/components/button-groups) | `ui/kit/group.go` 的 `ButtonGroup` |
 | 分割按钮 | [Split button](https://m3.material.io/components/split-button) | `ui/kit/button.go` 的 `Button` |
@@ -270,12 +341,28 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，�
 | 分段列表 | [Lists](https://m3.material.io/components/lists) | `ui/kit/list.go` 的 `ListGroup`、`ListItem` |
 | 筛选 Chip | [Chips](https://m3.material.io/components/chips) | `ui/kit/chip.go` 的 `FilterChip` |
 | 搜索栏、卡片、对话框、菜单、snack bar、开关、文本框 | Material 3 | `ui/kit` 的 `SearchBar`、`Card`、`Menu`、对话框与 snack bar，`ui/kit/theme.go` 定制 |
+| [任务条](#任务条) | [Cards](https://m3.material.io/components/cards) | `ui/kit/dock.go` 的 `TaskDock` |
+| [运行环境](ui-spec.md#运行环境)切换器与条目，带健康标记 | [Navigation rail](https://m3.material.io/components/navigation-rail)、[Lists](https://m3.material.io/components/lists) | `ui/kit/nav.go` 的 `NavSwitcher`、`ui/kit/context.go` 的 `ContextItem` |
+
+导航栏的切换器是菜单按钮下方的一块表面（`surfaceContainerHighest`，大圆角）：折叠时是 56 dp 的方块，图标在名称上方；展开时是一条带图标、名称、状态行和选择标志的栏，栏展开时两者交叉淡变。健康标记在图标右上角：可用为 `primary` 圆点，未运行为描边圆点，受限为警告标志、失败为错误标志（均为 `error` 色）；条目的状态在失败时用 `error` 色书写，受限时在前面加警告标志。页面当前显示的环境，其图标底色为 `primaryContainer`。
+
+### 任务条
+
+运行中工作的[任务条](ui-spec.md#任务条)是一张 `surfaceContainerHigh` 卡片，加大的大圆角（20 dp），在页面下方，窄窗口里在
+导航条上方。
+
+- 任务运行时：32 dp 的加载指示器，`titleSmall` 标题，`bodySmall`（`onSurfaceVariant`）状态，尾部按钮（取消的图标按钮与一个
+  文本按钮）；进度已知时下方是波浪进度。
+- 失败时：填充的错误图标，`error` 色的错误信息，最多两行的摘录（完整内容在任务列表里）。
+- 放不下时按钮排到文字下方；snack bar 在任务条上方（`kit.Env.Dock`）。snack bar 和对话框画在整个窗口之上，
+  并避开系统覆盖的部分（手机的系统栏、挖孔和键盘）；对话框的遮罩盖住整个窗口。
+- 普查把它当作固定在页面底部，和导航条一样：页面在它上方结束。
 
 ### 手机端应用
 
 手机端是 mygo 原生应用（`mygo/phone`）。界面由 `ui/kit` 的组件搭成，与桌面应用是同一套组件、
 同一主题（种子色 `#F28C1B`）。它不显示网页，而是通过远程服务的 API 工作，界面与网页界面的功能
-一致（首页、SDK、插件、任务、设置五个标签，以及配对页）。构建与签名见
+一致（总览、项目、工具链、设置四个目的地，任务条，以及配对页）。构建与签名见
 [packaging-android.md](packaging-android.md)。
 
 ### 波浪进度指示器
@@ -336,7 +423,7 @@ mygo 以文本颜色绘制 SVG（`ui.Icon`），应用因此不带图标字体�
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
 | Linux | [`shared/packaging/linux/dev.vfox.VfoxPlus.svg`](../../../shared/packaging/linux/dev.vfox.VfoxPlus.svg) | 母版，方圆底板。`vfxtool build-deb` 装为可缩放图标。旁边的 AppStream 元数据写明软件中心垫在图标后面的颜色：浅色主题 `#FFDCC1`，深色主题 `#6B3B04`，即 vfox 橙配色的主容器色（Web 界面的 `--m3-primary-container`）。 |
-| 安卓启动器 | [`mygo/phone/resources`](../../../mygo/phone/resources) 里的 `icon.png` 与 `icon-foreground.png`，由 `vfxtool appicon mygo/phone/resources` 写出，并由 [`mygo/phone/mygo.json`](../../../mygo/phone/mygo.json) 指定 | 启动器图标，以及 Android 8.0 起的自适应图标：前景是铺满的底板、光晕与狐狸，背景 `#1B1268` 显示启动器移动前景时露出的地方。自适应图标没有单色层：`mygo.json` 只指定前景与背景。 |
+| 安卓启动器 | `mygo/phone/resources` 里的 `icon.png` 与 `icon-foreground.png`，由 `vfxtool appicon mygo/phone/resources` 写出，并由 [`mygo/phone/mygo.json`](../../../mygo/phone/mygo.json) 指定 | 启动器图标，以及 Android 8.0 起的自适应图标：前景是铺满的底板、光晕与狐狸，背景 `#1B1268` 显示启动器移动前景时露出的地方。自适应图标没有单色层：`mygo.json` 只指定前景与背景。 |
 | Windows | `.msix` 里的 `Assets/*.png` | 不提交任何图片，故由 `vfxtool build-msix` 用同样的路径（[`shared/tooling/internal/appicon`](../../../shared/tooling/internal/appicon)）绘制。 |
 | Web 界面 | [`mygo/gateway/favicon.svg`](../../../mygo/gateway/favicon.svg) | 底板与狐狸，去掉光晕，狐狸更大，16 px 下仍可辨认。网关的每个页面都把它以 data URI 内联（`favicon.go`），页面不为图标另发请求；Web 界面用它作导航栏的品牌标志，Web 应用清单把它写成已安装应用的图标（尺寸为 `any` 的 SVG 图标是 Chromium 接受用于安装的图标）。 |
 

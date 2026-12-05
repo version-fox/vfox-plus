@@ -25,13 +25,19 @@
 // no state: installing a
 // version does not add it to the output of `vfox list`.
 //
-// It also replays the searches and the plugin information of java, flutter and
-// python, the plugins that vfox-plus knows more about. Their searches (`search java`,
-// `search java tem`, `search java all`, `search flutter`, `search python`) are real
-// lists, and VFOX_PLUS_FAKE_INVENTORY=profiles makes `list` and `current` answer for a
-// machine that has Java and Flutter installed next to Node.js, which the screenshots of
-// their pages need. VFOX_PLUS_FAKE_INVENTORY=python answers for that machine with Python
-// installed as well, which the screens of Python need.
+// It also replays the searches and the plugin information of the plugins that vfox-plus
+// knows more about, every official one. Those of java (`search java`, `search java tem`,
+// `search java all`) have an argument. VFOX_PLUS_FAKE_INVENTORY=profiles makes `list`
+// and `current` answer for a machine that has Java and Flutter installed next to
+// Node.js, as the development container of the pictures and the computer that the
+// memory of the phone app is measured against have. VFOX_PLUS_FAKE_INVENTORY=python
+// answers for that machine with Python installed as well, which the screens of Python
+// need. VFOX_PLUS_FAKE_INVENTORY=system answers for a machine that has SDKs of its own:
+// `link --detect` finds some of them and leaves others out, mvn2 cannot look, and
+// `doctor --json` finds a Flutter that upgraded itself, a linked one that changed, a
+// version without a receipt and a link to a folder that is gone.
+// VFOX_PLUS_FAKE_INVENTORY=official answers for the machine of every official plugin
+// with several versions (see official.go). Without it, `link --detect` finds nothing.
 //
 // VFOX_PLUS_FIXTURES is the fixture directory, by default the vfox-1.1.0
 // directory next to the running executable.
@@ -65,6 +71,13 @@ func Run(args []string) error {
 	return nil
 }
 
+// hasProjectFile reports whether the folder is that of a project, which has the
+// .vfox.toml that `vfox current` reads there.
+func hasProjectFile(folder string) bool {
+	info, err := os.Stat(filepath.Join(folder, ".vfox.toml"))
+	return err == nil && !info.IsDir()
+}
+
 // runCommand executes the fake vfox command with args, writing standard
 // output to out and standard error to errOut, and returns the exit code the
 // invocation produces.
@@ -96,7 +109,8 @@ func runCommand(args []string, out, errOut io.Writer) int {
 			wd = cwd
 		}
 	}
-	if !isRoot(wd) && first != "use" && first != "unuse" {
+	aboutProject := first == "use" || first == "unuse" || first == "current" && hasProjectFile(wd)
+	if !isRoot(wd) && !aboutProject {
 		fmt.Fprintln(out, "not run in the root of the file system: "+wd)
 		return exitNotAtRoot
 	}
@@ -112,6 +126,11 @@ func runCommand(args []string, out, errOut io.Writer) int {
 	// matches on "$*" with the arguments joined by spaces.
 	joined := strings.Join(args, " ")
 	inventory := os.Getenv("VFOX_PLUS_FAKE_INVENTORY")
+	if inventory == officialInventory {
+		if code, answered := official(args, wd, fixtures, reply, out); answered {
+			return code
+		}
+	}
 	switch {
 	case joined == "--version":
 		return reply("version")
@@ -123,12 +142,16 @@ func runCommand(args []string, out, errOut io.Writer) int {
 		return reply("current-plugins")
 	case joined == "list" && inventory == "python":
 		return reply("list-python")
+	case joined == "list" && inventory == "system":
+		return reply("list-system")
 	case joined == "list":
 		return reply("list")
 	case joined == "current" && inventory == "profiles":
 		return reply("current-profiles")
 	case joined == "current" && inventory == "python":
 		return reply("current-python")
+	case joined == "current" && inventory == "system":
+		return reply("current-system")
 	case joined == "current":
 		return reply("current")
 	case joined == "available":
@@ -164,6 +187,8 @@ func runCommand(args []string, out, errOut io.Writer) int {
 		return reply("info-flutter")
 	case strings.HasPrefix(joined, "info python --format "):
 		return reply("info-python")
+	case strings.HasPrefix(joined, "info maven --format "):
+		return reply("info-maven")
 	case strings.HasPrefix(joined, "info --json "):
 		return reply("info-json")
 	case len(args) == 4 && args[0] == "info" && args[2] == "--format" && profileFixtures[args[1]]:
@@ -178,7 +203,22 @@ func runCommand(args []string, out, errOut io.Writer) int {
 		return reply("info-version-path")
 	case joined == "doctor":
 		return reply("doctor")
+	case (joined == "doctor --json" || strings.HasPrefix(joined, "doctor --json ")) && inventory == "system":
+		// vfox exits with 1 for the link to a folder that is gone, which is an
+		// error.
+		if os.Getenv("__VFOX_SHELL") == "" {
+			reply("doctor-json-system-not-activated")
+		} else {
+			reply("doctor-json-system")
+		}
+		return 1
 	case joined == "doctor --json" || strings.HasPrefix(joined, "doctor --json "):
+		// vfox finds that a caller outside of an activated shell is not activated,
+		// and exits with 1 for it.
+		if os.Getenv("__VFOX_SHELL") == "" {
+			reply("doctor-json-not-activated")
+			return 1
+		}
 		return reply("doctor-json")
 	case joined == "doctor --adopt" || strings.HasPrefix(joined, "doctor --adopt "):
 		fmt.Fprintln(out, "Adopted the current state.")
@@ -191,8 +231,11 @@ func runCommand(args []string, out, errOut io.Writer) int {
 	case strings.HasPrefix(joined, "alias unset ") && len(args) >= 4:
 		fmt.Fprintf(out, "Removed the alias %s@%s.\n", args[2], args[3])
 		return 0
-	case strings.HasPrefix(joined, "link --detect"):
-		fmt.Fprintln(out, "No SDKs found.")
+	case len(args) == 3 && strings.HasPrefix(joined, "link --detect ") && inventory == "system" && isSystemDetection(args[2]):
+		reply("detect-system-" + args[2])
+		return systemDetections[args[2]]
+	case len(args) >= 3 && strings.HasPrefix(joined, "link --detect "):
+		_, _ = fmt.Fprintf(out, "No new %s installations found.\n", args[len(args)-1])
 		return 0
 	case strings.HasPrefix(joined, "link ") && len(args) >= 3:
 		what := args[len(args)-2]
@@ -245,11 +288,22 @@ func isRoot(dir string) bool {
 	return dir != "." && filepath.Dir(dir) == dir
 }
 
+// systemDetections are the exit codes of `link --detect` of the machine of
+// VFOX_PLUS_FAKE_INVENTORY=system, which has a capture of each of these plugins.
+var systemDetections = map[string]int{"flutter": 1, "golang": 1, "java": 1, "maven": 0, "mvn2": 1, "nodejs": 1}
+
+func isSystemDetection(sdk string) bool {
+	_, ok := systemDetections[sdk]
+	return ok
+}
+
 // profileFixtures are the plugins of the profiles whose searches and plugin information vfxtool capture
-// -plugins captures, so that the fake replays those captures for them.
+// captures with -plugins and -official, so that the fake replays those captures for them.
 var profileFixtures = map[string]bool{
 	"etcd": true, "erlang": true, "deno": true, "groovy": true,
 	"scala": true, "zig": true, "clang": true, "elixir": true,
+	"cmake": true, "dart": true, "dotnet": true, "golang": true,
+	"gradle": true, "kotlin": true, "php": true,
 }
 
 // isInfoFormat reports whether joined matches the shell pattern

@@ -24,8 +24,11 @@ defines them.
   avatars.
 - Destructive actions use `error`.
 - The web interface (the `--m3-*` variables of `mygo/gateway/webapp.html`) holds the 48 roles
-  of the scheme as literal values, and the test `TestTheColoursOfThePageAreTheSchemeOfTheSeed`
-  in `mygo/gateway` fails when they are not the roles that `mygo/ui/mcu` computes for the seed.
+  of the scheme of the default seed as literal values, and the test
+  `TestTheColoursOfThePageAreTheSchemeOfTheSeed` in `mygo/gateway` fails when they are not the
+  roles that `mygo/ui/mcu` computes for it. They are the colours of the page until it has read
+  the scheme of the application ([`GET /api/theme`](remote-protocol.md#theme)), which it reads
+  again when the application says that its colour changed.
   The phone app holds no table of colours: it computes the scheme from the same seed, with the
   same `ui/kit`, for the light or the dark appearance that the system shows.
 
@@ -63,7 +66,16 @@ give the interface its character:
   of three colour pairs: primary fixed dim, secondary and tertiary container.
   Not secondary container, which marks selected list items, nor primary
   container, which some seeds (the vfox orange among them) make just as light.
-  Hovering spins the shape by 30° on the fast spatial spring.
+  On it stand the letters of the plugin: two for each official plugin of vfox
+  (`Go`, `Gr`, `Gv`, … as `core.Monogram` lists them), whose first letters are
+  often the same, and the first character of any other name. Hovering spins the shape by 30° on the fast spatial spring. The phone app
+  draws the avatars as the desktop does, in its lists as in the pictures, and
+  the web interface
+  gives a plugin the same shape and colours: it computes the same hash
+  (`kit.StableHash`, FNV-1a over the UTF-16 code units) and clips the avatar to
+  the SVG `clipPath` of the shape, which `mygo/gateway/webapp.html` holds. The
+  test `TestTheAvatarsOfThePageAreTheShapesOfTheDesktop` in `mygo/gateway` fails,
+  printing the line to paste, when one of them is not the shape of `ui/shapes`.
 - **Empty and error states** show their icon on a large shape.
 - **Colour swatches** morph from a circle into a flower, turning slightly, when
   selected.
@@ -138,11 +150,11 @@ person to understand, to judge or to act; what the layout already says is not sa
 ### Budgets
 
 The census of a screen is taken by `webheap -audit` for the web interface, and by `TestTheScreensAreWithinTheBudgets` for the desktop application
-([how to take them](contributing.md#auditing-the-interface)). The test draws 39 scenes in
+([how to take them](contributing.md#auditing-the-interface)). The test draws 108 scenes in
 fourteen windows: 1280 dp wide in the light and in the dark theme, 700, 412 and 360 dp wide (the
 narrowest that the application opens in), with the text that the system makes larger, 130 % and
 150 % at 360 dp, 150 % at 412 dp, and 200 % at 360, 700 and 1280 dp, and in Chinese, 360 dp wide at
-100 % and at 200 %, and 1280 dp wide. The 18 screens that are a dialog, a menu or a tooltip are drawn in three windows more, the
+100 % and at 200 %, and 1280 dp wide. The 43 screens that are a dialog, a menu or a tooltip are drawn in three windows more, the
 shortest that the application opens in, 360 by 480 dp, at 100 % and at 200 %, and a window as short and 1280 dp wide: the
 screen is reached in a window as tall as it needs, and the window is made shorter, as a person makes it, and a menu is opened
 from a button that has been scrolled to. What a dialog has below its fold is counted there, too: its content is scrolled to its end,
@@ -171,6 +183,8 @@ drawn at its end, too. A screen is held to:
 | Dialogs and menus that have their actions, or their panel, where a person cannot reach them | 0 |
 | Icons that the table of the icons does not have (desktop only) | 0 |
 
+A path counts as one word, on every system, as the data that it is.
+
 The Chinese windows are held to the budgets of the layout, and not to the two of the copy (the sentences and the small
 lines), which count the words as English has them: a character of Han is a word for the census, and a sentence of eight
 of them is a short one. A language that has no spaces has another way to be too wide for its room, a word that is
@@ -190,7 +204,8 @@ uses a version in a project has, at 200 % in a text that is wider by two fifths,
 card are copy, and the census counts them where it says that a text is cut, as it counts the text of a tooltip, which is the name of
 its button and goes on as many lines as it needs. What has a room that does not grow is read at 130 % at the
 most, and smaller where the longest of its labels does not fit the room, down to 100 %: the labels of the navigation bar, which
-has a fifth of the window for each, and those of the rail, which has its 96 dp. The bar is as high as its labels are, which a font may
+has a quarter of the window for each of its four destinations, those of the rail, which has its 96 dp, and the letters of the
+avatars and of the tiles of projects (`kit.InitialText`), whose shapes do not grow. The bar is as high as its labels are, which a font may
 set higher than they ask (Noto Sans, and the font that the Han characters of a Chinese label fall back to, by 2 to 3 dp): it grows by
 that, and is not a height that holds a line as high as it was meant to be. So is each item of the rail, and the count of a badge is as
 large as they are.
@@ -279,7 +294,7 @@ vfox-plus uses the **expressive** scheme:
 | Navigation rail expanding and collapsing             | default spatial   |
 | Navigation indicator growing, icon fill              | fast spatial / fast effects |
 | Dialogs scaling in                                   | default spatial (scale), default effects (fade) |
-| Page transitions (fade through, shared axis)         | slow effects in the web interface; none on the desktop and in the phone app |
+| Page transitions (fade through, shared axis)         | web: slow effects to fade through, default spatial along an axis; desktop and phone app: default spatial, as the new view arrives |
 | Progress of the wavy indicator, wave amplitude        | default spatial / default effects |
 | Loading indicator morph                              | 0.6 / 200, every 650 ms, plus a 4666 ms rotation |
 
@@ -287,10 +302,22 @@ A spring keeps its velocity when its target changes mid-flight, so interrupted
 animations stay smooth. Where an API only accepts a duration and a curve
 (dialogs), the spring is sampled into a curve over the time it needs to settle;
 page transitions, which bring their own curves, last as long as the slow effects
-spring needs to settle. The desktop asks for less motion whatever the platform
-asks: springs jump to their target and indeterminate indicators stop, and its views
-give way at once, since the layers that a transition draws its children in cost memory
-([memory](memory.md#motion-and-memory)).
+spring needs to settle.
+
+The desktop moves as its **Animation** setting (`motion` in the
+[settings](architecture.md#settings)) says: **System**, the default, moves on the
+springs unless the desktop asks for less motion; **Full** moves whatever the
+desktop asks; and **Reduced** moves nothing: springs jump to their target and
+indeterminate indicators stop. In no setting do its views give way with a
+transition, since the layers that a transition draws its children in cost memory
+([memory](memory.md#motion-and-memory)): the old view goes at once, and, while the
+interface moves, the new one arrives in its place on the default spatial spring,
+rising 24 dp, or sliding 30 dp from its side where the views share an axis. That is
+a pose, which is painted without building the view and draws no layer. While the desktop
+asks for less motion, mygo takes values to their targets at once, so in Full the
+springs mark their values as moving nothing (`NonMotion`), which is mygo's one
+way to move them all the same, and a dialog or a menu, whose pose mygo takes at
+once then, grows on a value of its own.
 
 The web interface is such an API: CSS has durations and curves, no springs. Its
 `--sp-*` variables are the six springs, each as `--sp-NAME-t`, the milliseconds
@@ -304,30 +331,43 @@ differ, and when a declaration has a duration or a curve of its own (the wavy
 progress and the loading indicator, which run until the work is done, are the
 exception). A browser without `linear()` keeps the Bézier curves that the page
 had before. The phone app takes the springs from the same theme. When the system asks for less
-motion, it follows that, as the desktop does: its springs jump to their target.
+motion, it follows that, as the desktop does in its System setting: its springs jump to their
+target.
 
 mygo: the springs and `AnimateTo` in `mygo/ui/kit/motion.go`, drawn only while
 they move, so the window is idle when nothing changes.
 
+An animation does not change the size of a text from frame to frame: every size that text
+is drawn at is a font of its own, whose glyphs and metrics stay in memory, and mygo draws
+text under a scale at the size that it shows at, at eight sizes to an octave while the
+scale changes ([memory](memory.md#motion-and-memory)). Text that grows or shrinks a
+little, as the floating label of a field does, is drawn in one of its type sizes and
+scaled by a transform, which makes a few such sizes on the way. Where the way is long, as
+that of a node of the map that grows out of nothing, only what is filled grows, and the
+words keep their size and fade in.
+
 ### Transitions
 
-On the desktop and in the phone app none of these is drawn, for the memory that the layers cost (see
-above).
+On the desktop and in the phone app only the arrival of the new view is drawn, for the memory that
+the layers of a transition cost (see above).
 
 - Between top-level destinations: **fade through**.
-- From the SDK list to an SDK on narrow windows: **shared axis**, horizontal.
-- Between SDKs in the detail pane: **fade through**.
+- From a list to one of its items on narrow windows, a plugin or a project: **shared axis**, horizontal.
+- Between plugins or projects in the detail pane: **fade through**.
+- The [task dock](#task-dock) collapses into and out of the page.
 - Pages opened from the application's own routes (licenses): **fade forwards**.
 
 ### Refresh rate
 
-A frame has 8.3 ms at 120 Hz, and every client keeps within it:
+A frame has 8.3 ms at 120 Hz, which every client is built to keep within:
 
 - mygo: the toolkit draws at the refresh rate of the display, and the desktop draws a
   frame when something changes (see Motion). Where the CPU draws the window (no GPU, as
   in virtual machines and WSL), a transition that scales redraws every pixel of the page
   in each frame and takes 10 to 40 ms, which is why the toolkit's transitions only fade
-  there (`kit.Env.Software`, set from `Painter.Accelerated`).
+  there (`kit.Env.Software`, set from `Painter.Accelerated`). The overview's map goes past it
+  there: a frame of it takes about 5 ms at 1x and 15 ms at 2x while its water flows, and 50 ms
+  at 1x while it is turned ([memory](memory.md#motion-and-memory)).
 - Web interface: animate
   `transform` and `opacity`, which the compositor runs without the main thread
   of the page, and not `left`, `top` or `height`. A long list sets
@@ -338,11 +378,96 @@ A frame has 8.3 ms at 120 Hz, and every client keeps within it:
   display for its highest refresh rate, with `Surface.setFrameRate` on Android 11 and later
   (`SurfaceWindow.kt` of mygo), and the phone app runs in that host.
 
+## Pictures
+
+The [overview](ui-spec.md#overview) draws two pictures, on the desktop and in the phone app with the
+painter of mygo (`mygo/ui/picture`) and in the web interface on a canvas, from the same scene
+(`mygo/core/scene`, which `mygo/state/scene` lays out and [`/api/scene`](remote-protocol.md#scene)
+answers): the installations on their way, and a map of what is in use. They are soft solids and shapes
+of Material 3 Expressive in the colour roles of the scheme, so that they follow the seed colour and the
+dark theme. A drag turns the conveyor around its vertical axis, and the map around it and from above; a
+turned view goes on for a moment when it is let go, on a spring, and a drag opens nothing. The phone
+app, and the web interface on a touch screen, turn them sideways only, so that a vertical swipe scrolls
+the page.
+
+**The activity** pictures the installation that runs, or else the one that ended last, at the stage that
+vfox said it reached (resolve, download, verify, unpack and done), with how far its download has come
+and how many installations wait. The person chooses one of five modes in the header of the activity, with
+a connected button group or, where there is no room for it, a tonal icon button with a menu, and the
+choice is kept: by the desktop in its settings (`activityView`), by the phone app on the phone and by the
+web interface in the browser. A press opens the list of the tasks.
+
+- **Conveyor**, the first: the parcel goes from station to station. The sign of a station is a circle
+  that morphs into a nine-sided cookie while its stage runs, into a sun once it is over, and into a soft
+  burst where it failed, with the name of the stage over it; a wavy ring around the sign of the download
+  shows how far it is. The parcel carries the avatar of the plugin, fills with the download, is checked
+  by a beam, opens as it unpacks, and what it holds flies to the shelf, where the version lands with
+  confetti; where it failed, it shakes and slides into a bin. Installations that wait stand at the start
+  of the belt, and the shelf holds the versions installed before. On a narrow window the view follows the
+  parcel.
+- **Orbit**: the stages are the arcs of a ring that turns so that the one that runs is on top; the shape
+  in its middle morphs while it works, with the wavy ring of the download around it, and the
+  installations that wait go round on an ellipse.
+- **Loom**: each installation weaves a row across the warp, the one that runs with its shuttle as far as
+  it has come; the rows of those that ended keep what became of them, whole where it succeeded, broken
+  where it failed, short where it was cancelled.
+- **Locks**, in the language of the map: the installation is a boat that goes through four locks, one for
+  each stage, whose water rises as the stage goes on, in the download as far as it has come; each gate
+  lowers as the stage is over, and the boat ends in the reservoir of the versions. Where it failed, it
+  sinks.
+- **Rhythm**: a lane for each stage, down which notes fall to a line, where they burst into shapes. Notes
+  fall in the lane of the stage that runs, faster while it downloads, and one more for each line that
+  vfox says, which is written under the lanes.
+
+**The map** is a watershed: the plugins are springs at the back, the versions that are used pools on the
+way, and the projects and the global versions islands at the front, joined by rivers. A missing version
+is a dry bed, and a version that installs fills its bed as far as its installation has come, in the
+tertiary colour, with a spinner. A band with more than six nodes stands them in rows, in a zigzag from
+side to side. Pointing at a node, or moving to it with the arrows of the keyboard (left and right through
+the nodes of a band from one side to the other, up and down to the nearest node of the next), lights the
+nodes that it uses and those that use it and fades the others; a press, Enter or Space opens it. The map
+starts facing straight on, is turned between 21° and 62° from above (a narrow window looks further down)
+and 52° to either side, and shrinks as far as it takes to stay whole. As it appears, the shapes of its
+nodes grow into place while their names fade in, and the pills of versions fade in whole; pointing at a
+node grows its shape or its pill, not its text. Its names and pills are written in the weight of the
+labels of the type scale, and the initials of its plugins as those of the avatars.
+
+A map with more versions in use, plugins, or projects with the global versions than 12 (8 on a narrow
+window) is **crowded**, as with every official plugin of vfox. Each version in use is then merged into
+the spring of its plugin (`scene.Map.Merged`), which shows under its name the version that asks for
+attention most (one that installs, then one that is missing, then the global one, then the newest) with
+the number of its other versions in use (`+2`); pointed at, it names up to three of them. The springs
+stand in rows at the back, four across on a narrow window, five on a medium one and seven on a wide one,
+or fewer, down to three, where the versions of those beside one another would meet, as on a narrow phone
+with large text, and the projects in rows in front, every other row half a place to the side; the picture
+grows taller with its rows, up to 1200 dp times the scale of its text. The rivers are narrow, and those
+that rest are pale, with no rim or current, until what they join is pointed at; the nodes fade in without
+growing, have no shadows, and stand at the same place within a pixel, so that each shape and icon is one
+mask of the glyph atlas: which keeps the memory of the picture on a phone within its budget. Up and down
+move to the row behind and in front.
+
+Motion follows the [springs](#motion), and frames are drawn only while something moves: 30 a second for
+what the activity moves while an installation runs or ends, and 24 a second while the water of the map
+flows, which it does for 6 s after it flowed in over 1.4 s as the map appears, while the pointer or the
+keyboard is on the map, and while something installs. The water of a crowded map, whose rivers that rest
+have no current, flows on after the map appeared only while something installs and, on a GPU, on phones
+and in the web interface, while a node is lit. On the processor of a computer, where a frame of its
+whole flow can take longer than there is between two frames, an installation moves only the front of
+its water and the spinner of its version. A page at rest draws nothing, and with less motion the
+pictures stand still and show each stage as it is reached.
+
+The text of a picture grows with the text of the system (in the web interface, with the font
+size of the root element of the page) up to 130 %, beyond which names would meet one
+another. What the pictures say is beside them in text that grows without
+limit: the stages under the activity, and the lists of what is in use. A picture takes
+the keyboard focus, with its ring, and its accessible name says what it shows, which for
+the map includes the node that the keyboard is on.
+
 ## Components
 
 | Component | Specification | mygo |
 | --- | --- | --- |
-| Navigation rail (collapsed 96 dp, expanded 240 dp, with menu button and FAB) | [Navigation rail](https://m3.material.io/components/navigation-rail) | `NavRail` in `ui/kit/nav.go` |
+| Navigation rail (collapsed 96 dp, expanded 240 dp, with menu button) | [Navigation rail](https://m3.material.io/components/navigation-rail) | `NavRail` in `ui/kit/nav.go` |
 | Navigation bar (compact windows) | [Navigation bar](https://m3.material.io/components/navigation-bar) | `NavBar` in `ui/kit/nav.go` |
 | Connected button group (single selection) | [Button groups](https://m3.material.io/components/button-groups) | `ButtonGroup` in `ui/kit/group.go` |
 | Split button | [Split button](https://m3.material.io/components/split-button) | `Button` in `ui/kit/button.go` |
@@ -353,6 +478,32 @@ A frame has 8.3 ms at 120 Hz, and every client keeps within it:
 | Segmented lists | [Lists](https://m3.material.io/components/lists) | `ListGroup`, `ListItem` in `ui/kit/list.go` |
 | Filter chips | [Chips](https://m3.material.io/components/chips) | `FilterChip` in `ui/kit/chip.go` |
 | Search bar, cards, dialogs, menus, snack bars, switches, text fields | Material 3 | `SearchBar`, `Card`, `Menu`, dialogs and snack bars in `ui/kit`, themed in `ui/kit/theme.go` |
+| [Task dock](#task-dock) | [Cards](https://m3.material.io/components/cards) | `TaskDock` in `ui/kit/dock.go` |
+| [Environment](ui-spec.md#environments) switcher and items, with a health mark | [Navigation rail](https://m3.material.io/components/navigation-rail), [Lists](https://m3.material.io/components/lists) | `NavSwitcher` in `ui/kit/nav.go`, `ContextItem` in `ui/kit/context.go` |
+
+The switcher of the rail is a surface (`surfaceContainerHighest`, large corners) under the menu
+button: collapsed, a square of 56 dp with the icon over the name; expanded, a bar with the icon, the
+name, a line on the state and the sign of a choice, and the one fades into the other as the rail
+grows. A health mark sits at the top end of its icon: a dot in `primary` for what works, an outlined
+dot for what does not run, and a warning sign for a limit or an error sign for a failure, both in
+`error`. The state of an item is written in `error` where it failed, and after a warning sign where
+it has a limit. The badge of the environment that the pages show is filled with
+`primaryContainer`.
+
+### Task dock
+
+The [dock](ui-spec.md#task-dock) of the work that runs is a card of `surfaceContainerHigh` with large increased
+corners (20 dp), under the page, and above the navigation bar of a narrow window.
+
+- While tasks run: a loading indicator of 32 dp, the title in `titleSmall`, the state in `bodySmall`
+  (`onSurfaceVariant`), the buttons at its end, an icon button that cancels and a text button, and under them the
+  wavy progress indicator when the progress is known.
+- A failure: the filled error icon, and its message in `error`, an excerpt of at most two lines, which the list of
+  the tasks has in full.
+- The buttons go under the text where both do not fit, and snack bars sit above the dock (`kit.Env.Dock`).
+  Snack bars and dialogs are drawn over the whole window and keep clear of what the system covers of it,
+  such as the bars, the cutout and the keyboard of a phone; the scrim of a dialog covers the window.
+- The census takes it as fixed at the foot of the page, as the navigation bar is: a page ends above it.
 
 ### Phone app
 
@@ -360,7 +511,7 @@ The phone app is a native mygo application (`mygo/phone`). It builds its screens
 from the components of `ui/kit`, the same components as the desktop application,
 in the same theme (seed colour `#F28C1B`). It shows no web page: it talks to the
 server for other devices through its API, and its screens follow the web interface
-(the home, SDKs, plugins, tasks and settings tabs, and the pairing screen). Its
+(the overview, projects, toolchain and settings destinations, the task dock, and the pairing screen). Its
 build and signing are in [packaging-android.md](packaging-android.md).
 
 ### Wavy progress indicator
@@ -442,7 +593,7 @@ One drawing serves every platform:
 | Platform | Files | Notes |
 | --- | --- | --- |
 | Linux | [`shared/packaging/linux/dev.vfox.VfoxPlus.svg`](../../../shared/packaging/linux/dev.vfox.VfoxPlus.svg) | The master, on a squircle plate. `vfxtool build-deb` installs it as the scalable icon. The AppStream metadata next to it names the colours that software centres put behind the icon: `#FFDCC1` for the light and `#6B3B04` for the dark theme, the primary containers of the colour scheme of the vfox orange (the `--m3-primary-container` of the web interface). |
-| Android launcher | `icon.png` and `icon-foreground.png` in [`mygo/phone/resources`](../../../mygo/phone/resources), written by `vfxtool appicon mygo/phone/resources` and named by [`mygo/phone/mygo.json`](../../../mygo/phone/mygo.json) | The launcher icon, and the adaptive icon of Android 8.0 and later: the foreground is the full-bleed plate with the halo and the fox, and the background `#1B1268` shows where a launcher moves the foreground. The adaptive icon has no monochrome layer: `mygo.json` names only the foreground and the background. |
+| Android launcher | `icon.png` and `icon-foreground.png` in `mygo/phone/resources`, written by `vfxtool appicon mygo/phone/resources` and named by [`mygo/phone/mygo.json`](../../../mygo/phone/mygo.json) | The launcher icon, and the adaptive icon of Android 8.0 and later: the foreground is the full-bleed plate with the halo and the fox, and the background `#1B1268` shows where a launcher moves the foreground. The adaptive icon has no monochrome layer: `mygo.json` names only the foreground and the background. |
 | Windows | `Assets/*.png` in the `.msix` | Drawn by `vfxtool build-msix` from the same paths ([`shared/tooling/internal/appicon`](../../../shared/tooling/internal/appicon)), because no image is committed. |
 | Web interface | [`mygo/gateway/favicon.svg`](../../../mygo/gateway/favicon.svg) | The plate and the fox without the halo, and the fox larger, which still reads at 16 px. Every page of the gateway inlines it as a data URI (`favicon.go`), so that the pages make no request for an icon; the web interface shows it as the brand mark of its navigation rail, and its web app manifest names it as the icon of the installed application (an SVG icon of the size `any` is one that Chromium accepts for installing). |
 

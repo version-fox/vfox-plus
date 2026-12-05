@@ -177,11 +177,10 @@ type Extra struct {
 }
 
 // MinPrivateChangeKB and PrivateTolerance: the private memory of the lightweight mode counts as changed from
-// main when the difference is more than the larger of the two, 2 MB and 5 % of main. They are a first
-// estimate: the private memory moved by about 1 MB between runs of one build on a devcontainer, and CI has
-// not measured it yet. Revisit them with the numbers of several runs on main.
+// main when the difference is more than the larger of the two, 1 MB and 5 % of main. Ten runs of one build on
+// CI read each point within 0.3 MB of one another, and six runs of main, of six commits, within 0.3 MB too.
 const (
-	MinPrivateChangeKB = 2 * 1024
+	MinPrivateChangeKB = 1024
 	PrivateTolerance   = 0.05
 )
 
@@ -303,7 +302,7 @@ func collectLightweight(ctx context.Context, repo *Repository, run *github.Workf
 			"for the application and all of its child processes: `lightweight-idle` is settled with no browser, " +
 			"`lightweight-loaded` with a paired browser past its first inventory over server-sent events " +
 			"(`vfxtool measure-lightweight`). A change is judged by the private memory, the heap and the stacks, " +
-			"and only by a difference of more than the larger of 2 MB and 5 % of main. The resident and the " +
+			"and only by a difference of more than the larger of 1 MB and 5 % of main. The resident and the " +
 			"proportional memory include the pages of files that the system takes back, so they are shown " +
 			"without a judgement.",
 	}

@@ -73,6 +73,61 @@ func TestTransitionsScaleOnAGPUAndOnlyFadeWhereTheCPUDrawsTheWindow(t *testing.T
 	}
 }
 
+func TestScreenReadersAreToldWhatIsChosen(t *testing.T) {
+	h := newTested(t, 600, 400, func(c Ctx) {
+		Column(c).Padding(16).Gap(8).Children(func() {
+			ListGroup(c, ListItemSpec{ID: "node", Title: "Node", Selected: true, OnClick: func() {}},
+				ListItemSpec{ID: "go", Title: "Go", OnClick: func() {}},
+				ListItemSpec{ID: "java", Title: "Java", Selected: true, OnClick: func() {}, Trailing: func() {
+					Button(c, ButtonSpec{ID: "link", Label: "Link", OnClick: func() {}})
+				}})
+			Row(c).Gap(8).Children(func() {
+				FilterChip(c, ChipSpec{ID: "apt", Label: "apt", Selected: true, OnClick: func() {}})
+				FilterChip(c, ChipSpec{ID: "nvm", Label: "nvm", OnClick: func() {}})
+			})
+			ButtonGroup(c, ButtonGroupSpec{Segments: []Segment{{Value: "map", Label: "Map"}, {Value: "list", Label: "List"}},
+				Selected: "map", OnSelect: func(string) {}})
+		})
+	})
+	access := func(name string) ui.AccessInfo {
+		info, ok := h.tester.Access(name)
+		if !ok {
+			t.Fatalf("no %q for screen readers: %+v", name, h.tester.AccessAll())
+		}
+		return info
+	}
+	// A screen reader says that an item that is a button is pressed, and that an
+	// item of a list that holds buttons is selected.
+	for name, chosen := range map[string]bool{"Node": true, "Go": false, "Java": true, "apt": true, "nvm": false, "Map": true, "List": false} {
+		if got := access(name); (got.Checked || got.Selected) != chosen {
+			t.Errorf("%s: %+v, want chosen %v", name, got, chosen)
+		}
+	}
+}
+
+func TestPasswordFieldsMaskWhatTheRegistryExposes(t *testing.T) {
+	secret := ""
+	h := newTested(t, 480, 240, func(c Ctx) {
+		Column(c).Padding(16).Children(func() {
+			TextField(c, TextFieldSpec{ID: "password", Label: "Password or verification code", Text: &secret, Password: true})
+		})
+	})
+	field, ok := h.node(RoleTextField, "Password or verification code")
+	if !ok || field.Fill == nil {
+		t.Fatal("the password field is present and accepts input")
+	}
+	field.Fill("not-for-logs", false)
+	h.tester.Advance(time.Second)
+	for _, node := range h.env.Reg.Nodes() {
+		if node.Name == "Password or verification code" && (node.Text == "not-for-logs" || node.Value != nil && node.Value() == "not-for-logs") {
+			t.Errorf("the password registry exposes the typed value: %+v", node)
+		}
+	}
+	if h.tester.HasText("not-for-logs") {
+		t.Error("the password is drawn as ordinary text")
+	}
+}
+
 func TestButtonsRunTheirActionOnAClickAndNotWhenDisabled(t *testing.T) {
 	var runs []string
 	h := newTested(t, 600, 200, func(c Ctx) {
@@ -364,11 +419,11 @@ func TestDialogsAreModalAndGoWhenClosed(t *testing.T) {
 	}
 }
 
-// TestTheKeyBackClosesADialog is the key of Android that goes back, which closes a dialog as Escape does. It is the window that takes
-// it, from inside the dialog: the surface of a phone takes the app out of the front on a Back that no shortcut of the window claims,
-// and the Escape of the dialog does not count (egoist/mygo#2088). That a window's shortcut takes the key, and the dialog goes, is
-// what a test can see of it; that the app stays in front is for the emulator (vfxtool measure-apk --check-back-key).
-func TestTheKeyBackClosesADialog(t *testing.T) {
+// TestAPressOfBackOnAPhoneClosesADialogOnce is the key of Android that goes back, which reaches the window as Escape and then Back:
+// the dialog closes, as it does for Escape, and a second press with no dialog opens nothing. That the app stays in front on the
+// press that closes a dialog is the toolkit's (egoist/mygo#2088, fixed in 0.11.0), which only an emulator sees
+// (vfxtool measure-apk --check-back-key).
+func TestAPressOfBackOnAPhoneClosesADialogOnce(t *testing.T) {
 	h := newTested(t, 700, 500, func(c Ctx) {
 		Column(c).Fill().Padding(16).Children(func() {
 			Button(c, ButtonSpec{ID: "open", Label: "Open", OnClick: func() {
@@ -384,16 +439,97 @@ func TestTheKeyBackClosesADialog(t *testing.T) {
 	})
 	h.click("Open")
 	h.mustText("Hello")
+	h.tester.Key(0, ui.KeyEscape)
 	h.tester.Key(0, ui.KeyBack)
 	h.tester.Advance(time.Second)
 	if h.tester.HasText("Hello") || h.env.HasDialog() {
-		t.Fatalf("the key back does not close the dialog; the frame shows %q", h.tester.Texts())
+		t.Fatalf("a press of back does not close the dialog; the frame shows %q", h.tester.Texts())
 	}
-	// With no dialog open, the key is nobody's: nothing opens, nothing is taken.
+	// With no dialog open, the keys are nobody's: nothing opens.
+	h.tester.Key(0, ui.KeyEscape)
 	h.tester.Key(0, ui.KeyBack)
 	h.tester.Advance(time.Second)
 	if h.env.HasDialog() {
-		t.Error("a key back opened a dialog")
+		t.Error("a press of back opened a dialog")
+	}
+}
+
+// The back button of a mouse, which the desktop sends alone, closes a dialog.
+func TestTheBackButtonOfAMouseClosesADialog(t *testing.T) {
+	h := newTested(t, 700, 500, func(c Ctx) {
+		Column(c).Fill().Padding(16).Children(func() {
+			Button(c, ButtonSpec{ID: "open", Label: "Open", OnClick: func() {
+				c.Env.ShowDialog("d", func(Ctx, func()) DialogSpec { return DialogSpec{Title: "Hello"} })
+			}})
+		})
+		c.Env.LayoutDialogs(c)
+	})
+	h.click("Open")
+	h.mustText("Hello")
+	h.tester.Key(0, ui.KeyBack)
+	h.tester.Advance(time.Second)
+	if h.tester.HasText("Hello") || h.env.HasDialog() {
+		t.Errorf("the back button leaves the dialog: %q", h.tester.Texts())
+	}
+}
+
+// OnClose runs once, when the dialog begins to close, however it does.
+func TestADialogSaysOnceThatItCloses(t *testing.T) {
+	closes := 0
+	var closeDialog func()
+	h := newTested(t, 700, 500, func(c Ctx) {
+		Column(c).Fill().Padding(16).Children(func() {
+			Button(c, ButtonSpec{ID: "open", Label: "Open", OnClick: func() {
+				c.Env.ShowDialog("d", func(_ Ctx, closeIt func()) DialogSpec {
+					closeDialog = closeIt
+					return DialogSpec{
+						Title: "Hello", OnClose: func() { closes++ },
+						Actions: []func(){func() { Button(c, ButtonSpec{ID: "close", Label: "Close", OnClick: closeIt}) }},
+					}
+				})
+			}})
+		})
+		c.Env.LayoutDialogs(c)
+	})
+	for i, way := range []func(){
+		func() { h.click("Close") },
+		func() { h.tester.Key(0, ui.KeyEscape) },
+		func() { h.tester.Key(0, ui.KeyEscape); h.tester.Key(0, ui.KeyBack) },
+		func() { closeDialog() },
+	} {
+		h.click("Open")
+		h.mustText("Hello")
+		way()
+		closeDialog()
+		h.tester.Advance(time.Second)
+		if closes != i+1 || h.env.HasDialog() {
+			t.Fatalf("after way %d: %d closes", i, closes)
+		}
+	}
+}
+
+// TestTwoFramesFollowADialogThatGoes is the key back of a phone after a dialog: while a dialog is modal the shortcuts of
+// the page behind it register nothing, also in the first frame without it, and the surface learns from a frame whether the
+// content takes the key back (egoist/mygo#2524). Without a second frame, the key back after a dialog on a page left the
+// app.
+func TestTwoFramesFollowADialogThatGoes(t *testing.T) {
+	var present []bool
+	var closeDialog func()
+	h := newTested(t, 700, 500, func(c Ctx) {
+		present = append(present, len(c.Env.dialogs) > 0)
+		c.Env.LayoutDialogs(c)
+	})
+	h.env.ShowDialog("d", func(_ Ctx, closeIt func()) DialogSpec {
+		closeDialog = closeIt
+		return DialogSpec{Title: "Hello"}
+	})
+	h.tester.Frame()
+	h.tester.Advance(time.Second)
+	closeDialog()
+	h.tester.Frame()
+	h.tester.Advance(time.Second)
+	if n := len(present); h.env.HasDialog() || n < 3 || present[n-1] || present[n-2] || !present[n-3] {
+		t.Errorf("the builds had a dialog: %v, want two without it after the last with it", present)
 	}
 }
 
@@ -771,8 +907,11 @@ func TestAvatarsAreStable(t *testing.T) {
 	if again := DecorativeShape("maven"); again != shape {
 		t.Error("a name always gets the same shape")
 	}
-	if initial("nodejs") != "N" || initial("") != "?" || initial("élan") != "É" {
-		t.Error("the initial is the first letter in upper case")
+	if Initial("nodejs") != "Js" || Initial("ruby") != "R" || Initial("") != "?" || Initial("élan") != "É" {
+		t.Error("the initial is the first letter in upper case, two letters for an official plugin")
+	}
+	if InitialScale("golang") >= InitialScale("ruby") {
+		t.Error("two letters are no smaller than one")
 	}
 }
 
@@ -800,7 +939,8 @@ func TestSwitchViewKeepsTheViewOfTheKeyAndGivesWayToTheNext(t *testing.T) {
 }
 
 // The desktop has no transitions, so a view that another one replaces is gone at once, also where the
-// platform asks for motion: the layers that a transition draws in cost memory (see Theme.Transitions).
+// platform asks for motion: the layers that a transition draws in cost memory (see Theme.Transitions). The
+// new view moves into its place.
 func TestTheDesktopSwitchesItsViewsAtOnce(t *testing.T) {
 	key := "a"
 	env := testEnv(t, false)
@@ -818,6 +958,139 @@ func TestTheDesktopSwitchesItsViewsAtOnce(t *testing.T) {
 	tester.Frame()
 	if tester.HasText("View a") || !tester.HasText("View b") {
 		t.Errorf("the view of b takes the place of a at once; there is %q", tester.Texts())
+	}
+}
+
+func TestAViewThatComesInMovesIntoItsPlace(t *testing.T) {
+	for _, kind := range []Transition{FadeThrough, SharedAxisX} {
+		for _, reduced := range []bool{false, true} {
+			key := "a"
+			env := testEnv(t, false)
+			tester := ui.NewTester(view(env, func(c Ctx) {
+				Column(c).Fill().Children(func() {
+					SwitchView(c, kind, 1, key, func() {
+						ui.Box(c.Context).FillWidth().Height(40).Background(c.Colors().Primary)
+					}).Grow(1)
+				})
+			}), 400, 300)
+			tester.SetPreferences(ui.Preferences{ReduceMotion: reduced, TextScale: 1})
+			tester.Frame()
+			tester.Advance(2 * time.Second)
+			// The top left corner is covered by a view at rest.
+			corner := func() bool { return env.Theme.Colors.Primary == pixelAt(tester.Image(), 2, 2) }
+			if !corner() {
+				t.Fatalf("kind %v, reduced %v: the view does not rest in its place", kind, reduced)
+			}
+			key = "b"
+			tester.Frame()
+			tester.Advance(30 * time.Millisecond)
+			if moving := !corner(); moving == reduced {
+				t.Errorf("kind %v, reduced %v: the new view is on its way 30 ms after it came: %v", kind, reduced, moving)
+			}
+			tester.Advance(2 * time.Second)
+			if !corner() {
+				t.Errorf("kind %v, reduced %v: the new view does not come to its place", kind, reduced)
+			}
+		}
+	}
+}
+
+// A theme that moves regardless moves also while the desktop asks for less motion: its springs say
+// that their values move nothing, which is what mygo goes on animating, and a pose, which mygo takes
+// at once then, grows on its spring all the same.
+func TestAThemeThatMovesRegardlessMovesWhateverTheDesktopAsks(t *testing.T) {
+	for _, regardless := range []bool{false, true} {
+		env := testEnv(t, false)
+		if regardless {
+			env.Theme.MoveRegardless()
+		}
+		target := float32(0)
+		pose := ui.Pose{Scale: 0.5}
+		var value float32
+		tester := ui.NewTester(view(env, func(c Ctx) {
+			box := ui.Box(c.Context).Size(200, 200).Background(c.Colors().Primary)
+			value = box.AnimateTo("value", target, c.Env.Theme.Motion.DefaultSpatial.Anim())
+			settlePose(c, box, pose, c.Env.Theme.Motion.DefaultSpatial)
+		}), 200, 200)
+		tester.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+		tester.Frame()
+		corner := func() bool { return env.Theme.Colors.Primary == pixelAt(tester.Image(), 4, 4) }
+		if corner() {
+			t.Fatalf("regardless %v: a box that is posed at half its size leaves its corner bare", regardless)
+		}
+		target, pose = 1, ui.Pose{}
+		tester.Frame()
+		tester.Advance(30 * time.Millisecond)
+		if moving := value < 0.9; moving != regardless {
+			t.Errorf("regardless %v: the value is %v 30 ms after its target changed", regardless, value)
+		}
+		if moving := !corner(); moving != regardless {
+			t.Errorf("regardless %v: the box covers its corner 30 ms after its pose changed: %v", regardless, !moving)
+		}
+		tester.Advance(2 * time.Second)
+		if value != 1 || !corner() {
+			t.Errorf("regardless %v: the value is %v and the corner covered %v at rest", regardless, value, corner())
+		}
+	}
+}
+
+// pixelAt is the colour of a pixel of a picture.
+func pixelAt(img *image.RGBA, x, y int) ui.Color {
+	p := img.RGBAAt(x, y)
+	return ui.Color{R: p.R, G: p.G, B: p.B, A: p.A}
+}
+
+func TestNothingMovesWhenTheThemeOrTheDesktopSaysSo(t *testing.T) {
+	system, reduced, full := NewTheme(testSeed, false, false, 1), NewTheme(testSeed, false, true, 1), NewTheme(testSeed, false, false, 1)
+	full.MoveRegardless()
+	for name, c := range map[string]struct {
+		theme       *Theme
+		desktopAsks bool
+		still       bool
+	}{
+		"system":                  {system, false, false},
+		"system, less motion":     {system, true, true},
+		"reduced":                 {reduced, false, true},
+		"reduced, less motion":    {reduced, true, true},
+		"full":                    {full, false, false},
+		"full, less motion asked": {full, true, false},
+	} {
+		if got := c.theme.Still(c.desktopAsks); got != c.still {
+			t.Errorf("%s: still %v, want %v", name, got, c.still)
+		}
+	}
+	if Expressive.FastSpatial.Regardless || !full.Motion.SlowEffects.Anim().NonMotion || system.Motion.SlowEffects.Anim().NonMotion {
+		t.Error("only the springs of a theme that moves regardless say so, and the scheme stays as it is")
+	}
+}
+
+// A size of its own in each frame of a moving label would be a font of its own in each frame, which the text engine
+// keeps (docs/en/dev/memory.md): the label of a field goes between its two sizes drawn in one of them and scaled.
+func TestTheLabelOfAFieldMovesInItsTwoSizes(t *testing.T) {
+	env := testEnv(t, false)
+	tester := ui.NewTester(view(env, func(c Ctx) {
+		TextField(c, TextFieldSpec{ID: "name", Label: "Version name"})
+	}), 400, 200)
+	tester.SetPreferences(ui.Preferences{ReduceMotion: false, TextScale: 1})
+	tester.Frame()
+	sizes := map[float32]int{}
+	collect := func() {
+		for _, n := range env.Reg.Nodes() {
+			if n.Role == RoleText && n.Text == "Version name" {
+				sizes[n.Size]++
+			}
+		}
+	}
+	collect()
+	if err := tester.Click("Version name"); err != nil {
+		t.Fatal(err)
+	}
+	for range 60 {
+		tester.Advance(10 * time.Millisecond)
+		collect()
+	}
+	if len(sizes) != 2 || sizes[16] == 0 || sizes[12] == 0 {
+		t.Errorf("the label is drawn in the sizes (and frames) %v, want 16 and 12 only", sizes)
 	}
 }
 

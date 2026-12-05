@@ -18,7 +18,11 @@ import (
 	"errors"
 	"strconv"
 
+	mui "github.com/egoist/mygo/ui"
+
+	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
+	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
@@ -70,13 +74,33 @@ func avatar(k kit.Ctx, name string, size float32) {
 	kit.Avatar(k, kit.AvatarSpec{Name: name, Size: size})
 }
 
-// run queues a command, or tells the user why it cannot be queued.
+// projectTile is the tile of a project: the first letters of its name
+// (core.ProjectMonogram) on a rounded square, in one of the colour pairs of the
+// avatars, which tells projects apart from one another and from plugins.
+func projectTile(k kit.Ctx, name string, size float32) {
+	background, foreground := kit.AvatarColors(k.Colors(), name)
+	mui.Box(k.Context).Size(size, size).Shrink(0).Radius(size * 0.3).Background(background).Center().Children(func() {
+		style := kit.Emph(kit.TitleMedium).WithSize(kit.ScaleSize(size * 0.36)).WithWeight(700)
+		kit.Line(k, core.ProjectMonogram(name), style, foreground, kit.InitialText())
+	})
+}
+
+// run queues a command in the environment that the pages show, or tells the user
+// why it cannot be queued: it cannot be built, or vfox there is only read.
 func (a *App) run(command vfox.VfoxCommand, err error) {
-	if err != nil {
+	a.runIn(a.model(), command, err)
+}
+
+// runIn is run in the environment of model.
+func (a *App) runIn(model *state.EnvModel, command vfox.VfoxCommand, err error) {
+	switch {
+	case err != nil:
 		a.notify(describeError(err))
-		return
+	case model.Vfox.Availability() == state.VfoxOutdated:
+		a.notify(a.T("environmentReadOnly"))
+	default:
+		model.Run(command)
 	}
-	a.model.Run(command)
 }
 
 // describeError is the message of an error that the user can read.

@@ -29,7 +29,9 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/profile"
+	"github.com/version-fox/vfox-plus/mygo/core/profile/builtin"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/pair"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -55,6 +57,9 @@ func limitProcessors() {
 }
 
 func main() {
+	if env.SSHAskpassMode() {
+		os.Exit(env.RunSSHAskpass())
+	}
 	limitProcessors()
 	environment := make(map[string]string)
 	for _, entry := range os.Environ() {
@@ -66,20 +71,29 @@ func main() {
 	settingsPath := settings.SettingsPath(environment, home)
 	settingsDir := filepath.Dir(settingsPath)
 	taskLogDir, _ := core.UserCacheSubdir("vfox-plus", "tasks")
-	model := state.NewAppModel(state.AppModelOptions{
+	sshAuth := env.NewSSHAuthPrompts()
+	workspace := state.NewWorkspace(state.WorkspaceOptions{
 		Runner:        core.OsProcessRunner{},
 		SettingsStore: settings.JSONFileSettingsStore{Path: settingsPath},
 		Environment:   environment,
 		TaskLockPath:  filepath.Join(settingsDir, "tasks.lock"),
 		TaskLogDir:    taskLogDir,
+		Profiles:      profile.NewLazyRegistry(profile.CurrentPlatform(), builtin.Names(), builtin.Document),
 		ProfilesDir:   profile.ProfilesDir(settingsPath),
+		Catalog:       onlineProfiles(),
+		Discover:      discoverEnvironments(environment),
+		SSH:           sshHosts(environment, sshAuth),
+		FindCommands:  findCommands(environment),
+		FindInstalls:  findInstalls(environment),
+		VfoxReleases:  vfoxReleases(environment),
+		Shells:        findShells(environment),
 	})
 	// Other devices may connect once the user allows them in the settings, and the
 	// application serves them for as long as it runs. The settings are loaded before
 	// it starts, so that it starts as they say.
-	model.Settings.Load()
-	web := pair.NewHost(model, pair.HostOptions{SettingsDir: settingsDir, Quit: mygo.App.Quit})
-	application, err := ui.New(ui.Options{Model: model, Environment: environment, Web: web})
+	workspace.Settings.Load()
+	web := pair.NewHost(workspace, pair.HostOptions{SettingsDir: settingsDir, Quit: mygo.App.Quit})
+	application, err := ui.New(ui.Options{Workspace: workspace, Environment: environment, Web: web, SSHAuth: sshAuth})
 	if err != nil {
 		log.Fatal(err)
 	}

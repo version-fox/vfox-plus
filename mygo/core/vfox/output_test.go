@@ -44,6 +44,11 @@ func TestParseCurrent(t *testing.T) {
 	if len(got) != 2 || got[0] != (vfox.CurrentVersion{Name: "java", Version: "21", HasVersion: true}) || got[1].Name != "maven" || got[1].HasVersion {
 		t.Errorf("got %#v", got)
 	}
+	// A vfox after 1.1.0 says why where the version that a file asks for is not installed.
+	got = vfox.ParseCurrent("ninja -> N/A (1.11.1 in project scope, not installed)\n")
+	if len(got) != 1 || got[0] != (vfox.CurrentVersion{Name: "ninja"}) {
+		t.Errorf("got %#v", got)
+	}
 }
 
 func TestParseInstalledTree(t *testing.T) {
@@ -114,6 +119,29 @@ func TestParseDoctorReport(t *testing.T) {
 	}
 	if _, ok := vfox.ParseDoctorReport("not json"); ok {
 		t.Error("garbage must not parse")
+	}
+}
+
+func TestAboutTheMachineLeavesOutTheCallerAndWorksOutOKAgain(t *testing.T) {
+	caller := vfox.DoctorFinding{ID: "path.not-activated", Severity: "error"}
+	ignored := vfox.DoctorFinding{ID: "sdk.link-dangling", Severity: "error", Ignored: true}
+	warning := vfox.DoctorFinding{ID: "path.shadowed", Severity: "warn"}
+	got := vfox.DoctorReport{Findings: []vfox.DoctorFinding{caller, ignored, warning}}.AboutTheMachine()
+	if want := []vfox.DoctorFinding{ignored, warning}; !got.OK || !reflect.DeepEqual(got.Findings, want) {
+		t.Errorf("got %#v", got)
+	}
+	dangling := vfox.DoctorFinding{ID: "sdk.link-dangling", Severity: "error"}
+	got = vfox.DoctorReport{Findings: []vfox.DoctorFinding{caller, dangling}}.AboutTheMachine()
+	if got.OK || !reflect.DeepEqual(got.Findings, []vfox.DoctorFinding{dangling}) {
+		t.Errorf("an error that is left and not ignored is not OK: %#v", got)
+	}
+	// Without a finding about the caller, the answer is the one of vfox. An interface lists
+	// the findings, so there is a list even without any.
+	if got := (vfox.DoctorReport{Findings: []vfox.DoctorFinding{warning}}).AboutTheMachine(); got.OK {
+		t.Errorf("got %#v", got)
+	}
+	if got := (vfox.DoctorReport{OK: true}).AboutTheMachine(); !got.OK || got.Findings == nil {
+		t.Errorf("got %#v", got)
 	}
 }
 
@@ -218,6 +246,24 @@ func TestParseDownloadProgress(t *testing.T) {
 	}
 	if got := vfox.ParseDownloadProgress("Preinstalling maven@3.9.16..."); got >= 0 {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestParseInstallStage(t *testing.T) {
+	for line, want := range map[string]vfox.InstallStage{
+		"Preinstalling maven@3.9.16...":                    vfox.StageResolving,
+		"Downloading...  42% [===>  ] (1 MB/s) [1s:2s]":    vfox.StageDownloading,
+		"Verifying checksum 831a8591fe20c8243b1dbe7d71...": vfox.StageVerifying,
+		"Unpacking /home/u/.vfox/cache/maven/a.tar.gz...":  vfox.StageUnpacking,
+		"Install maven@3.9.16 success! ":                   vfox.StageInstalled,
+		"\x1b[32mInstall maven@3.9.16 success!\x1b[0m":     vfox.StageInstalled,
+		"Downloading plugin from: https://example.com/p":   "",
+		"Please use `vfox use maven@3.9.16` to use it.":    "",
+		"Install failed": "",
+	} {
+		if got := vfox.ParseInstallStage(line); got != want {
+			t.Errorf("%q: got %q, want %q", line, got, want)
+		}
 	}
 }
 

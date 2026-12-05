@@ -132,6 +132,10 @@ func init() {
 			"This phone must pair again",
 			"需要重新配对",
 		},
+		"pairSessionUnreadable": {
+			"The session saved on this phone cannot be read, as after the app was restored from a backup. Pair it again.",
+			"无法读取手机上保存的会话（例如应用从备份恢复之后）。请重新配对。",
+		},
 		"pairCertTitle": {
 			"The computer's certificate changed",
 			"电脑的证书已经改变",

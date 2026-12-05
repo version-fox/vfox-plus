@@ -126,12 +126,17 @@ var (
 	latinWord = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9'.\-/]*`)
 	// dataToken is what a text holds that is data and no words: an address, a fingerprint of a certificate.
 	dataToken = regexp.MustCompile(`https?://\S+|(?:[0-9A-Fa-f]{2}:){7,}[0-9A-Fa-f]{2}`)
+	// windowsPath is a path of Windows, from its drive or the server of its share on, such as C:\Users\me\app: one word, as
+	// a path of Linux is, whose slashes are parts of a word, where the backslashes of Windows would each start one.
+	windowsPath = regexp.MustCompile(`(?:\b[A-Za-z]:|\\\\[^\\\s]+)\\\S*`)
 	// controls are the nodes that a pointer has to hit.
 	controls = map[Role]bool{RoleButton: true, RoleTab: true, RoleSwitch: true, RoleTextField: true, RoleMenuItem: true}
 )
 
-// CountWords counts the words of a text: a run of letters and digits is one, and so is a character of Han.
+// CountWords counts the words of a text: a run of letters and digits is one, and so are a path of Windows and a character of
+// Han.
 func CountWords(text string) int {
+	text = windowsPath.ReplaceAllString(text, " path ")
 	n := len(latinWord.FindAllString(text, -1))
 	for _, r := range text {
 		if unicode.Is(unicode.Han, r) {
@@ -179,7 +184,7 @@ func TakeCensus(nodes []*Node, window ui.Rect, img image.Image) Census {
 			}
 			// A title of 22 dp and more, the title of a group or of a card, and the text of a tooltip are copy: a name, which the title of a
 			// row is, may end with an ellipsis.
-			counted := !n.Initial && (n.Size >= 22 || n.Heading || n.Scope == "tooltip" || within(n, shown, func(o *Node) bool { return controls[o.Role] }))
+			counted := !n.Initial && !n.Excerpt && (n.Size >= 22 || n.Heading || n.Scope == "tooltip" || within(n, shown, func(o *Node) bool { return controls[o.Role] }))
 			if n.Natural > 0 && n.Rect.W < n.Natural-cutSlack && counted {
 				census.Cut = append(census.Cut, fmt.Sprintf("%q is %.0f dp wide where it has %.0f", truncate(n.Text, 30), n.Natural, n.Rect.W))
 			}
@@ -244,7 +249,8 @@ const pageEndRoom = 48
 
 // taller says whether the page, which is every node of the screen that is not in a dialog, goes beyond its window or up to it.
 // The room of a page is the window, or what the bar of the navigation leaves of it: a button as high as the bar (BarHeight, which is
-// more than NavBarHeight where the text is larger), whose bottom is the bottom of the window.
+// more than NavBarHeight where the text is larger), whose bottom is the bottom of the window. The task dock, which is fixed
+// above it, takes of the room too.
 func (c *Census) taller(shown []*Node, window ui.Rect) {
 	room := window.Y + window.H
 	for _, n := range shown {
@@ -252,10 +258,15 @@ func (c *Census) taller(shown []*Node, window ui.Rect) {
 			room = min(room, n.Rect.Y)
 		}
 	}
+	for _, n := range shown {
+		if n.Scope == dockScope {
+			room = min(room, n.Rect.Y)
+		}
+	}
 	var lowest *Node
 	for _, n := range shown {
-		if n.Rect.Y >= room-0.5 {
-			continue // the bar of the navigation, and what is in it
+		if n.Rect.Y >= room-0.5 || n.Scope == dockScope {
+			continue // the bar of the navigation and the dock, and what is in them
 		}
 		if lowest == nil || n.Rect.Y+n.Rect.H > lowest.Rect.Y+lowest.Rect.H {
 			lowest = n

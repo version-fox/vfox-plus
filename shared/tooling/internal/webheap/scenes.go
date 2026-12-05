@@ -23,7 +23,7 @@ import (
 )
 
 // A scene takes the web interface where a screenshot for the documentation is
-// wanted, beyond the five pages that -tab opens: the details of a plugin with its
+// wanted, beyond the pages that -tab opens: the details of a plugin with its
 // chosen distribution, a dialog that is open, a filter chip that is chosen. Each
 // step waits for the page to show something and clicks it, the way a person
 // does; the expressions run in the page.
@@ -59,33 +59,38 @@ func concat(parts ...[]step) []step {
 	return all
 }
 
-// fitsTheWindow waits until the page is no wider than the window, and what each of the two panes of the SDKs holds is
-// no wider than the pane. The tabs of a plugin that did not fit made the column of the details grow, and with it the
-// page; and a pane can be overrun by its content while the page still fits, when the overflow stays inside the window.
+// fitsTheWindow waits until the page is no wider than the window, and what each of the two panes of the toolchain
+// holds is no wider than the pane. The tabs of a plugin that did not fit made the column of the details grow, and with
+// it the page; and a pane can be overrun by its content while the page still fits, when the overflow stays inside the
+// window.
 func fitsTheWindow() step {
 	return until(`(() => {
 		const fits = (element) => !element || element.scrollWidth <= element.clientWidth + 1;
-		return fits(document.documentElement) && ["#sdkGrid", ".pane-detail"].every((selector) => fits(document.querySelector(selector)));
+		return fits(document.documentElement) && ["#toolchainGrid", "#pages > .page.active .pane-detail"].every((selector) => fits(document.querySelector(selector)));
 	})()`)
 }
 
-// plugin opens the details of the plugin that the list of the SDKs shows. In a wide window the details of another plugin
-// are open before the click, so the step waits for the ones of this plugin.
+// plugin opens the toolchain, and in it the details of a plugin. In a wide window the details of another plugin are
+// open before the click, so the step waits for the ones of this plugin.
 func plugin(name string) []step {
 	return []step{
-		pick(fmt.Sprintf(`[data-sdk="%s"]`, name)),
-		exists(fmt.Sprintf(`[data-sdk="%s"][aria-current="true"]`, name)),
+		pick(`[data-tab="toolchain"]`),
+		pick(fmt.Sprintf(`#sdkList [data-sdk="%s"]`, name)),
+		exists(fmt.Sprintf(`#sdkList [data-sdk="%s"][aria-current="true"]`, name)),
 		until(fmt.Sprintf(`document.querySelector("#sdkDetail .t-title-l code")?.textContent === %q`, name)),
 		exists("#detailTabs"), fitsTheWindow(),
 	}
 }
 
-// moreWays picks one of the ways to add an SDK that are in the menu next to the choice of the distribution.
+// moreWays picks one of the ways to add a version that are in the menu of the button that adds one.
 func moreWays(item string) []step {
-	return []step{pick("#addMore"), pick(fmt.Sprintf(`#menu [data-item="%s"]`, item))}
+	return []step{pick("#addVersionMore"), pick(fmt.Sprintf(`#menu [data-item="%s"]`, item))}
 }
 
-// tab opens a tab of the details: installed, available or options.
+// download opens the versions of the plugin that can be downloaded, and waits for the list to be drawn.
+var download = []step{pick("#addVersionButton"), exists("#vList .vrow")}
+
+// tab opens a tab of the details: versions or options.
 func tab(name string) []step {
 	return []step{pick(fmt.Sprintf(`#detailTabs [data-tab="%s"]`, name))}
 }
@@ -100,15 +105,12 @@ func scrollTo(selector string) step {
 // connections opens the settings and waits for the card of the connections to be drawn.
 var connections = []step{pick(`[data-tab="settings"]`), exists("#webList .rowitem")}
 
-// versions waits for the list of the available versions to be drawn.
-var versions = []step{exists("#vList .vrow")}
-
-// scenes are the pages that -scene can open. The plugins are the ones that the
-// fixtures of `vfox` install (VFOX_PLUS_FAKE_INVENTORY=profiles).
+// scenes are the pages that -scene can open. The pictures of the documentation play them on the machine of every
+// official plugin of the fixtures of `vfox` (VFOX_PLUS_FAKE_INVENTORY=official).
 var scenes = map[string][]step{}
 
 func init() {
-	javaAvailable := concat(plugin("java"), tab("available"), versions)
+	javaAvailable := concat(plugin("java"), download)
 	options := concat(plugin("nodejs"), tab("options"), []step{exists("[data-var]")})
 	scenes["java-available"] = javaAvailable
 	scenes["java-choose"] = concat(javaAvailable, []step{pick("#chooseBtn"), exists("#chList .item")})
@@ -118,37 +120,47 @@ func init() {
 		until(`document.querySelector("#chooseBtn").textContent.includes("Temurin") && !!document.querySelector("#vList .vrow")`),
 		pick(`#vChips [data-v="LTS"]`), exists(`#vChips [data-v="LTS"][aria-pressed="true"]`),
 	})
-	scenes["java-install-name"] = concat(javaAvailable, []step{
-		pick("#addMore"), pick(`#menu [data-item="by-name"]`), pick(`#nameChips [data-name="21-tem"]`),
-		until(`document.getElementById("nameMeaning").textContent !== ""`),
+	scenes["java-install-name"] = concat(plugin("java"), moreWays("by-name"), []step{
+		pick(`#nameChips [data-name="21-tem"]`), until(`document.getElementById("nameMeaning").textContent !== ""`),
 	})
-	scenes["flutter-chips"] = concat(plugin("flutter"), tab("available"), versions, []step{
+	scenes["flutter-chips"] = concat(plugin("flutter"), download, []step{
 		pick(`#vChips [data-v="stable"]`), exists(`#vChips [data-v="stable"][aria-pressed="true"]`),
 	})
 	// The card of the connections, and the code that it shows to pair a phone: they need the application to
 	// allow other devices (the setting webRemote) and to have an address to give.
 	// Python has a profile too: its options, and the filter of the GraalPy builds in its versions. They
-	// need the machine that has Python installed (VFOX_PLUS_FAKE_INVENTORY=python).
+	// need a machine that has Python installed.
 	scenes["python-options"] = concat(plugin("python"), tab("options"), []step{exists("[data-var]")})
-	scenes["python-available"] = concat(plugin("python"), tab("available"), versions, []step{
+	scenes["python-available"] = concat(plugin("python"), download, []step{
 		pick(`#vChips [data-v="GraalPy Community"]`), exists(`#vChips [data-v="GraalPy Community"][aria-pressed="true"]`),
 	})
 	scenes["connections"] = concat(connections, []step{scrollTo("#webCard")})
 	scenes["connections-pair"] = concat(connections, []step{pick("#webPair"), exists("#pairBox .qr"), scrollTo("#pairBox")})
-	// The home page, once its lists have come, is still at its own address: a page that is not shown does not move the
+	// A computer without vfox (settings that name a vfox that is not there): its page says so, and the dialog that
+	// installs vfox says what it would do, or why it cannot look for the release.
+	scenes["install-vfox"] = []step{pick("#envBlock [data-install]"), exists("#sheetBody #installConfirm, #sheetBody #installRetry")}
+	// The first project of the application, with the versions that it asks for.
+	scenes["project"] = []step{
+		pick(`[data-tab="projects"]`), exists("#projectList [data-project] .rowopen"), pick("#projectList [data-project] .rowopen"),
+		exists("#projectDetail #toolList [data-tool]"),
+	}
+	// The overview, once its lists have come, is still at its own address: a page that is not shown does not move the
 	// address to a plugin, which a reload would take for the page that was asked for.
 	scenes["home"] = []step{
-		until(`document.querySelectorAll("#homeActive .item").length > 0`),
+		until(`!!document.querySelector("vfox-atlas, #inUseList .item")`),
 		until(`!location.hash.startsWith("#/sdk")`),
 		fitsTheWindow(),
 	}
+	// The overview scrolled to what is in use, which a window as tall as that of a phone shows below what needs
+	// attention.
+	scenes["map"] = concat(scenes["home"], []step{exists("vfox-atlas"), scrollTo("#h-active")})
 	scenes["options"] = options
 	scenes["options-mirror"] = concat(options, []step{
 		pick(`[data-var="VFOX_NODEJS_MIRROR"]`), pick(`#varChips [data-value="https://npmmirror.com/mirrors/node"]`),
 	})
-	// What vfox 1.1.0 adds to a plugin: the dialog that links an SDK that is already on the machine, the
-	// aliases of a plugin, and the dialog that names one.
-	scenes["link-manual"] = concat(javaAvailable, moreWays("link-manual"), []step{exists("#linkVer")})
+	// What vfox 1.1.0 adds to a plugin: the dialog that links an SDK that is already on the machine, which is behind
+	// the one of what the plugin finds there, the aliases of a plugin, and the dialog that names one.
+	scenes["link-manual"] = concat(plugin("java"), moreWays("link"), []step{pick("#linkChoose"), exists("#linkVer")})
 	scenes["options-aliases"] = concat(options, []step{exists("#aliasAdd"), scrollTo("#aliasHead")})
 	scenes["alias-set"] = concat(options, []step{pick("#aliasAdd"), exists("#aliasIn")})
 	// The rows that have a choice of a few buttons: the version that the version files of a plugin name, and the
@@ -157,6 +169,24 @@ func init() {
 	scenes["options-legacy"] = concat(options, []step{exists("#legacyStrategy"), scrollTo("#legacyHead"), underTheirLabels("legacyStrategy")})
 	scenes["settings-languages"] = []step{
 		pick(`[data-tab="settings"]`), exists("#langSeg"), scrollTo("#l-lang"), underTheirLabels("langSeg", "pageLangSeg"),
+	}
+	// A machine with SDKs of its own, as that of every official plugin is (VFOX_PLUS_E2E_COMMANDS lists the commands
+	// of plugins that are not added): their page once the plugins have looked, a finding of the doctor with what
+	// changed, and a shell of the computer, opened (VFOX_PLUS_E2E_SHELLS names the system whose shells are played):
+	// Windows PowerShell on Windows, which needs a step before it can be activated, and else the first.
+	scenes["system"] = []step{
+		pick(`[data-tab="toolchain"]`), pick("#openSystem"), exists("#foundList [data-found]"),
+		until(`!document.getElementById("systemLooking")`),
+	}
+	scenes["finding"] = []step{pick(`#attentionList [data-finding="sdk.drift"] .rowopen`), exists("#sheetBody .changes")}
+	scenes["terminals"] = []step{
+		{click: `document.querySelector('#shellList [data-shell="windows-powershell"] .rowopen') || document.querySelector("#shellList [data-shell] .rowopen")`},
+		exists("#shellList [data-shell-detail]"), scrollTo("#terminals"),
+	}
+	// The shells that the computer lacks, opened, once their list has grown.
+	scenes["terminals-more"] = []step{
+		pick("#moreShells"), exists("#moreShellsList [data-offer]"),
+		until(`document.getElementById("moreShellsList").getAnimations().length === 0`), scrollTo("#moreShells"),
 	}
 	// A page that does not fit its window is not one to take a picture of, whatever the scene shows.
 	for name, steps := range scenes {

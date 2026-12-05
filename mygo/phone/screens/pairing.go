@@ -15,6 +15,8 @@
 package screens
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
@@ -33,6 +35,13 @@ func (r *Root) pairingScreen(k kit.Ctx) {
 	})
 }
 
+// The space in dp at each side of the pairing, and between the buttons of the ways to
+// get a link.
+const (
+	pairMargin   = 16
+	pairEntryGap = 8
+)
+
 // pairForm is the pairing: what the computer needs from the phone, the field of the
 // link, the ways to get a link, the camera's preview while it is on, the button that
 // connects, and how to pair. The page of the phone and the page of a new link both
@@ -43,7 +52,7 @@ func (r *Root) pairForm(k kit.Ctx) {
 	clipboard := k.Services()
 	holder.Children(func() {
 		ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-			ui.Column(k.Context).Padding(0, 16, 16, 16).Gap(16).Children(func() {
+			ui.Column(k.Context).Padding(0, pairMargin, pairMargin, pairMargin).Gap(16).Children(func() {
 				r.pairStatusCard(k, reading, clipboard)
 				r.pairLastCard(k, reading, clipboard)
 				kit.Label(k, i18n.Text("pairLead"), kit.Type(kit.BodyLarge), k.Colors().OnSurfaceVariant)
@@ -85,13 +94,14 @@ func (r *Root) pairLinkField(k kit.Ctx, reading *pairReading) {
 	})
 }
 
-// pairEntries are the three ways to get a pairing link, side by side: paste it from the
-// clipboard, read the code with the camera, or read a picture of the code. A read that
-// is running disables the two that read.
+// pairEntries are the three ways to get a pairing link: paste it from the clipboard,
+// read the code with the camera, or read a picture of the code. They are side by side
+// where their labels have the room, and one above the other otherwise, as on a narrow
+// phone or with large text. A read that is running disables the two that read.
 func (r *Root) pairEntries(k kit.Ctx, reading *pairReading, clipboard ui.Services) {
 	busy, _ := reading.current()
-	ui.Row(k.Context).Gap(8).Children(func() {
-		kit.Button(k, kit.ButtonSpec{
+	entries := []kit.ButtonSpec{
+		{
 			ID:    "paste",
 			Kind:  kit.TonalButton,
 			Label: i18n.Text("pairPaste"),
@@ -99,23 +109,39 @@ func (r *Root) pairEntries(k kit.Ctx, reading *pairReading, clipboard ui.Service
 			OnClick: func() {
 				reading.setNote(r.pairPasteClipboard(clipboard))
 			},
-		}).Grow(1)
-		kit.Button(k, kit.ButtonSpec{
+		},
+		{
 			ID:       "photo",
 			Kind:     kit.TonalButton,
 			Label:    i18n.Text("pairPhoto"),
 			Icon:     "qrCode",
 			Disabled: busy,
 			OnClick:  func() { r.pairStartCamera(reading) },
-		}).Grow(1)
-		kit.Button(k, kit.ButtonSpec{
+		},
+		{
 			ID:       "picture",
 			Kind:     kit.TonalButton,
 			Label:    i18n.Text("pairPicture"),
 			Icon:     "folder",
 			Disabled: busy,
 			OnClick:  func() { r.pairPickPicture(reading) },
-		}).Grow(1)
+		},
+	}
+	// Side by side, each button is as wide as the others.
+	width, _ := k.Size()
+	share := (width - 2*pairMargin - pairEntryGap*float32(len(entries)-1)) / float32(len(entries))
+	if slices.ContainsFunc(entries, func(entry kit.ButtonSpec) bool { return kit.ButtonWidth(k, entry) > share }) {
+		ui.Column(k.Context).Gap(pairEntryGap).Children(func() {
+			for _, entry := range entries {
+				kit.Button(k, entry)
+			}
+		})
+		return
+	}
+	ui.Row(k.Context).Gap(pairEntryGap).Children(func() {
+		for _, entry := range entries {
+			kit.Button(k, entry).Grow(1)
+		}
 	})
 }
 
@@ -134,12 +160,22 @@ func (r *Root) pairStatusCard(k kit.Ctx, reading *pairReading, clipboard ui.Serv
 	}
 	switch r.service.Status().Session {
 	case app.NeedsPairing:
-		pairCard(k, "pairNeeds", "warning", i18n.Text("pairNeedsTitle"), noticeText(app.KindUnpaired),
+		pairCard(k, "pairNeeds", "warning", i18n.Text("pairNeedsTitle"), pairNeedsText(r.service.Status().Cause),
 			cs.SurfaceContainerHigh, cs.OnSurface, cs.OnSurfaceVariant, pairAgain)
 	case app.CertificateChanged:
 		pairCard(k, "pairCert", "certificate", i18n.Text("pairCertTitle"), noticeText(app.KindCertificateChanged),
 			cs.ErrorContainer, cs.OnErrorContainer, cs.OnErrorContainer, pairAgain)
 	}
+}
+
+// pairNeedsText says why the phone must pair again: the computer does not accept it any more, or, where cause is no
+// answer of the computer, the session that the phone saved cannot be read, as on a phone that a backup of the app was
+// restored to, which holds no key of the keystore of the phone that was backed up.
+func pairNeedsText(cause error) string {
+	if cause != nil && app.KindOf(cause) != app.KindUnpaired {
+		return i18n.Text("pairSessionUnreadable")
+	}
+	return noticeText(app.KindUnpaired)
 }
 
 // pairLastCard is the last computer, when the phone has one saved and must pair again:

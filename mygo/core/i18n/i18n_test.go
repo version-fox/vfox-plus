@@ -55,6 +55,38 @@ func placeholders(t *testing.T, source string) map[string]bool {
 	return names
 }
 
+// TestParseMessagesKeepsTheMessagesAndNoMetadata is what an interface keeps in memory of a catalogue.
+func TestParseMessagesKeepsTheMessagesAndNoMetadata(t *testing.T) {
+	for _, name := range []string{"app_en.arb", "app_zh.arb"} {
+		content, err := os.ReadFile(filepath.Join(testsupport.SharedDir(), "i18n", name)) //nolint:gosec // A catalogue of the repository.
+		if err != nil {
+			t.Fatal(err)
+		}
+		whole, err := i18n.ParseCatalogue(content)
+		if err != nil {
+			t.Fatal(err)
+		}
+		messages, err := i18n.ParseMessages(content)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys := i18n.MessageKeys(whole)
+		if len(messages) != len(keys) {
+			t.Errorf("%s: %d messages, want %d", name, len(messages), len(keys))
+		}
+		for _, key := range keys {
+			if messages[key] != whole[key] {
+				t.Errorf("%s: %s is %q, want %q", name, key, messages[key], whole[key])
+			}
+		}
+	}
+	for _, content := range []string{"", "[]", `{"a": 1}`, `{"a": "b"`, `{"a": "b"} {}`} {
+		if messages, err := i18n.ParseMessages([]byte(content)); err == nil {
+			t.Errorf("%q reads as %v", content, messages)
+		}
+	}
+}
+
 func TestCatalogues(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join(testsupport.SharedDir(), "i18n"))
 	if err != nil {
@@ -143,8 +175,8 @@ func TestLocalizations(t *testing.T) {
 	if got := zh.T("taskInstall", i18n.MessageArguments{"subject": "maven@3.9.16"}); got != "安装 maven@3.9.16" {
 		t.Errorf("got %q", got)
 	}
-	fallback := i18n.NewLocalizations(i18n.SimplifiedChinese, i18n.ArbCatalogue{"navHome": "首页"}, english)
-	if got := fallback.T("navSdks", nil); got != "SDKs" {
+	fallback := i18n.NewLocalizations(i18n.SimplifiedChinese, i18n.ArbCatalogue{"navOverview": "总览"}, english)
+	if got := fallback.T("navProjects", nil); got != "Projects" {
 		t.Errorf("got %q", got)
 	}
 	if got := en.T("noSuchKey", nil); got != "noSuchKey" {

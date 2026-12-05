@@ -2,47 +2,181 @@
 
 > [简体中文](../../zh-CN/user/using.md)
 
-The application has five destinations: Home, SDKs, Plugins, Tasks and
+The application has four destinations: Overview, Projects, Toolchain and
 Settings. On wide windows they sit in the side rail; on narrow windows they
-move to the bottom bar.
+move to the bottom bar. While tasks run, a dock at the bottom of the pages
+says what they do.
 
-## Home
+## Environments
+
+![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://iili.io/onC5n8g.png)
+
+vfox-plus manages vfox on your computer and, besides it, in every distribution of
+the Windows Subsystem for Linux and every development container that it finds:
+those that VS Code and the dev container tools made with Docker on the computer,
+or with Docker inside a running distribution. It also manages vfox on the
+[SSH hosts](#ssh-hosts) that you add. Each has its own plugins, SDKs, settings and
+tasks.
+
+- When there is more than one, a switcher at the top of the side rail (on narrow
+  windows and phones, a strip above the pages) names the one that you see, and
+  opens the list of all, with their state. **Refresh** looks for them again.
+- Looking for them changes nothing: a distribution or a container that does not
+  run starts only when you press **Start**. A distribution that you started stays
+  started while vfox-plus runs, although WSL stops it when it is idle.
+- vfox-plus manages an environment with vfox 1.1.0 or newer: [install it](#when-vfox-is-missing)
+  from the application, or give its path in the settings of that environment. An older vfox,
+  on the computer too, is shown but not changed.
+- A project folder or an SDK directory of another environment is a path inside it.
+  Where the environment sees your files (a drive that a distribution mounts, a
+  folder mounted into a container), the browse button picks it for you.
+- The list of tasks shows the tasks of every environment, which run side by side.
+
+### SSH hosts
+
+Add a Linux or macOS machine that you reach over SSH with **Add SSH host**, in the
+**SSH hosts** section of the settings of the desktop application or in its list of
+environments. Windows machines are not supported.
+
+- The **destination** is a name of your `~/.ssh/config` (offered as you type), a host
+  or `user@host`; the name, the port and the identity file are optional.
+- vfox-plus signs in with the OpenSSH client of your computer, and its keys, agent
+  and configuration. When OpenSSH needs a password, key passphrase or
+  keyboard-interactive answer such as a verification code, the desktop shows a
+  masked prompt for it; through a jump host (`ProxyJump`), the prompt names whom
+  it asks for. It also asks yes or no where ssh does, as whether to add a key to
+  your agent, and tells you when to touch a security key, which closes by itself.
+  This also happens when you connect from the web interface or phone app; if the
+  window was closed in lightweight mode, vfox+ opens it to show the prompt, and
+  closing the window cancels it. The answer is used only for that sign-in; vfox+
+  never saves it or sends it to the browser or phone.
+- On Linux and macOS you are asked once when you connect: vfox-plus keeps one
+  connection, which its commands share, until you quit it or remove the host. If it
+  breaks, the next command signs in again; close the prompt, and the host counts as
+  not connected until you press **Connect**. A host whose `~/.ssh/config` has a
+  `ControlPath` is shared as you configured it. The OpenSSH of Windows cannot share a
+  connection, so there a password or code is asked for each command: use a key or an
+  agent. One older than 8.1, such as the 7.7 of Windows Server 2019, cannot ask at
+  all: use a key or an agent, or update it. When you quit vfox-plus, it ends the
+  commands that run on your hosts; where that would need a new sign-in, as on Windows
+  with a password, they go on.
+- A web interface or phone app that connects waits until you answer on the computer.
+- It trusts only the host keys that you accepted, those of jump hosts too: connect
+  once to a new host in a terminal, and compare the fingerprint that ssh shows
+  with the host's. (A jump host that your ssh configuration lets accept new keys
+  does so, as in a terminal.)
+- Nothing connects until you press **Connect**, and a host stays connected until you
+  quit vfox-plus, or it asks you to sign in again and you close the prompt. When it cannot connect, the page says why and what to do, with the
+  command to copy.
+- Install vfox 1.1.0 or newer on the host to manage it, as in any environment.
+- The web interface and the phone app list your hosts and connect to them; only the
+  desktop application adds, edits and removes them.
+
+## Overview
 
 - The vfox version and where its executable was found, with a refresh button.
-- The plugins that have a version in use; tapping one opens it on the SDKs
-  page.
-- The health of vfox and the installed SDKs (**Health**), with **Check health**,
-  **Adopt** and **Reinstall** where `vfox doctor` finds drift or old installs.
-- How to use the versions in a terminal, with the line to add to `~/.bashrc`
-  and a copy button.
+- **Activity**: while there is any, the installations that run, with the stage that vfox is at (resolve,
+  download, verify, unpack) and how far the download has come, and under them the tasks that run and the next
+  two that wait. The header chooses how they are pictured: a **Conveyor**, which carries each from station to
+  station to the shelf of versions, an **Orbit** of the stages, a **Loom** that weaves a row for each,
+  canal **Locks** that fill stage by stage, or a **Rhythm** of notes.
+- **Needs attention**: the projects that miss versions, with **Install** for those that installing puts
+  right; how many [SDKs of this computer](#sdks-of-this-computer) vfox does not manage yet, with **View**;
+  and the health of vfox and the installed SDKs. Each finding says what it is, such as that
+  `flutter@3.47.7-x64` changed, which `flutter upgrade` does to a version that vfox installed, and offers
+  what can be done about it: **Reinstall**, **Adopt**, **Unlink**, **Install**, **Add plugin** or
+  **Remove alias**, asking before anything is removed (vfox removes the old copy before it reinstalls). Press
+  one for what changed and what vfox suggests. The five worst findings are listed, errors first, and
+  **Show all** lists the rest. **Check health** asks vfox again.
+- **In use**: a map of what is in use drawn as a watershed, with your plugins as springs, the versions that
+  are used as pools and your projects and the global versions as islands, joined by rivers, which a drag
+  turns; or, from **List**, the plugins that have a version in use and your projects with the version of
+  each of their tools. A press on a node or a row opens it.
+- **Terminals**: the shells of the computer, such as PowerShell 7, Windows PowerShell, Command Prompt, Git
+  Bash, Nushell and the distributions of WSL on Windows, and Bash, Zsh, fish, Nushell and PowerShell on
+  Linux and macOS, with whether vfox is activated in each. Open one for the line to add to its startup file,
+  or the command to run, with a copy button, and for what keeps vfox from it, such as the execution policy
+  of PowerShell. **Activate** writes it for you once you agree, naming the file that changes; Clink is set up
+  by hand. A distribution of WSL opens its [environment](#environments), with shells of its own. Open
+  **More shells** below them for those that vfox works with and that the computer lacks, such as fish,
+  Nushell or PowerShell, and on Windows Git for Windows and Clink, which Command Prompt takes the versions of
+  a project through. **Download** opens the official page of one; where a package manager of the system installs
+  it, copy the command and run it in a terminal. vfox-plus installs none of them itself.
+- **Recent tasks**, when nothing is running.
 
-## SDKs
+## SDKs of this computer
 
-A list of your installed plugins with their current version. Pick one to see
-its detail: description, homepage, and two tabs (three for the plugins that
-the application knows, see [Java, Node.js, Flutter, Gradle, Go and Python](#java-nodejs-flutter-gradle-go-and-python)).
+![The SDKs that other tools installed on the computer, by SDK](https://iili.io/oC55Xvn.png)
+
+**SDKs on this computer**, which **View** on the overview and the globe-and-magnifier icon of the toolchain
+open, lists by SDK what the computer has besides the versions of vfox: the installs that other tools made, such
+as nvm, fnm, Volta, SDKMAN!, asdf, mise, pyenv, conda, uv, pnpm, Homebrew, apt (and LLVM's apt packages), Snap,
+Scoop and the installers of Windows and macOS, found in the places that each plugin's
+[profile](../dev/profiles.md#installs) names without running anything, and what your plugins find
+(`vfox link --detect`, which changes nothing). Chips filter the list by what installed them.
+
+- **Link** links one as a version of its plugin, which leaves its files where they are. Where the plugin is not
+  added yet, **Add and link** adds it first; the button of an SDK links all of its installs.
+- Select several, then **Link selected**, which lists what it links before it does. Where vfox cannot take a
+  name, you are asked for another one.
+- An install in a folder that holds other programs too, such as `/usr`, is not linked, which would put them all
+  on `PATH`: **Install with vfox** installs that version instead.
+- **Plugins to add** offers the plugins whose commands are on the `PATH` but of which nothing was found.
+- Plugins that cannot look, or whose look failed, offer **Link a folder**. vfox 1.1.0 on Windows cannot look
+  with the java and golang plugins, so link their folders.
+- **Left out** says why vfox leaves an install out, such as a version of that name that is already installed.
+
+## Projects
+
+![The projects, and the versions that one of them asks for](https://iili.io/oC55G4I.png)
+
+Add the folder of a project to see the versions that its `.vfox.toml` asks for, and which
+of them vfox can use there. The folders of the projects of your development containers are
+suggested. On a computer you can add any folder; the web interface and the phone app add
+suggested folders only.
+
+- **Install missing** installs every version that is missing (vfox adds a missing plugin
+  first), and each tool has its own **Install**.
+- Where a version is written in part, such as `nodejs = "22"`, or by an alias, vfox cannot
+  use it; **Use 22.21.0** writes an installed version that it stands for into the project.
+- **Add tool** has the project use an installed version of a plugin. **Remove from
+  project**, in the menu of a tool, takes it out of the project's `.vfox.toml` again.
+- **Remove from list** forgets a project; its files stay.
+
+## Toolchain
+
+A list of your installed plugins with their current version, with **Update all plugins**,
+**Add plugin**, which opens the registry, and the icon that opens the
+[SDKs of this computer](#sdks-of-this-computer). Pick a plugin to see its detail: description,
+homepage, **Add version**, and, for the plugins that the application knows (see
+[Java, Node.js, Flutter, Gradle, Go and Python](#java-nodejs-flutter-gradle-go-and-python)),
+two tabs, **Versions** and **Options**.
 On a wide window the detail is always open, the plugin in use until you pick another.
 
-**Installed** lists the installed versions, newest first. The current version
-is marked; the others offer to become the global default. Each version can
+**Versions** lists the installed versions, newest first, with tags that say how each is
+used: **Global**, **In** *project*, **Linked**, **Copy of** a version, and `@alias`. The
+current version is marked; the others offer to become the global default. Each version can
 also be pinned to a project (in its own directory), have its install path
-copied, be reinstalled with a fresh copy, be named an alias, or be uninstalled.
-Linked versions show their directory
-(`17-system (linked → /opt/jdk)`); uninstalling one removes the link only.
-Aliases (`[alias: j17]`, `@j17` after the name) work wherever a version does;
-the **Options** tab lists, names and removes them. Removing the plugin
-itself deletes all its versions, after a confirmation.
+copied, be reinstalled with a fresh copy (after a confirmation), be named an alias, or be
+uninstalled. Linked versions show the folder that they point at; uninstalling one removes the
+link only. A version that the health check finds wrong is tagged, such as **Changed**, and its
+menu has **Details**.
+Aliases work wherever a version does; the **Options** tab lists, names and removes them.
+Removing the plugin itself deletes all its versions, after a confirmation.
 
-**Available** searches the versions you can install: filter by text, show
+**Add version** shows the versions you can download: filter by text, show
 only versions with a note (such as LTS) or only installed ones. Installing
 shows live download progress and can be cancelled. Each listed version offers
-**Install**, and **Install and use** in the menu next to it. The menu at the end of the
-row above the list (**More ways to add**) has the other ways to add an SDK:
+**Install**, and **Install and use** in the menu next to it.
 **Install by name…** installs a version that is not in the list by the name vfox
 understands, such as `24` for the newest Node.js 24, with **Use after install** to
-switch to it at once; **Detect and link** adopts what is already on the machine
-(`vfox link --detect`); **Link existing…** links a directory you name as the version
-you name.
+switch to it at once.
+**Link one on this computer…**, in the menu of **Add version**, takes an SDK that is on
+the machine already instead of downloading it again: for the plugins that can look for
+them, it lists what they find (`vfox link --detect`), each with **Link**, then what other
+tools installed (see [SDKs of this computer](#sdks-of-this-computer)), and
+**Choose a folder…** links a directory you name as the version you name. A plugin with no
+installed version shows what it finds on its page.
 
 ### Java, Node.js, Flutter, Gradle, Go and Python
 
@@ -76,14 +210,14 @@ made from:
   Temurin 21, `21-zulu-fx` Zulu 21 with JavaFX, `28.ea-open` an early-access
   OpenJDK, `3.13` the newest Python 3.13 and `3.13t` its newest free-threaded build, and `latest` the newest Gradle, Go or standard CPython release. The dialog suggests such names for the plugin and says what each one
   stands for. A channel is replaced by the release it points to, which is the
-  name that **Installed** shows afterwards.
+  name that **Versions** shows afterwards.
 - **Installed names.** An installed Java version names its distribution, with
   JavaFX if it has it, and an installed Flutter version its architecture.
   Linked versions keep the name you gave them (`17-system`, `brew`).
 
 | Install by name | A download mirror |
 | --- | --- |
-| ![The dialog that installs a version by its name](https://iili.io/nmseXvn.png) | ![Choosing the download mirror of Node.js](https://iili.io/nmiTxNR.png) |
+| ![The dialog that installs a version by its name](https://iili.io/oC55nhx.png) | ![Choosing the download mirror of Node.js](https://iili.io/oC55A21.png) |
 
 The **Options** tab holds what is particular to the plugin:
 
@@ -92,7 +226,9 @@ The **Options** tab holds what is particular to the plugin:
   download mirror of Node.js, the storage mirror of Flutter, the Gradle mirror
   list, the Go mirror and the python.org and uv-build mirrors of Python. They are added to
   every vfox command that the application runs, and the application checks that
-  an address starts with `http://` or `https://`.
+  an address starts with `http://` or `https://`. Flutter also offers the repository that
+  its OpenHarmony builds come from, with a mirror of it, AtomGit; an absolute path works
+  there too.
 - **Version files**: a switch with the files that the plugin reads under it,
   `.sdkmanrc` for Java, `.node-version` and `.nvmrc` for Node.js (which work both
   ways on vfox 1.1.0: leaving a project switches back),
@@ -103,12 +239,19 @@ The **Options** tab holds what is particular to the plugin:
   newest releases, and that a Flutter that vfox manages is not upgraded in place, and that a partial name such as `3.13` never picks a free-threaded (`3.13t`) or pre-release build.
   How a name is written, and the common names, are in the **Install by name** dialog.
 - **Adopt, drift and shadowing**: when a JDK, Gradle, Flutter, Go or Python is already on
-  the machine, **Detect and link** adopts it instead of downloading it again;
-  when an SDK changes in place, the **Health** card on Home and `vfox use` report
+  the machine, **Link one on this computer…** takes it instead of downloading it again;
+  when an SDK changes in place, **Needs attention** on the overview and `vfox use` report
   drift (**Reinstall** it, **Adopt** older installs); when another
-  tool shadows the one of vfox, the health card names it and what to do
+  tool shadows the one of vfox, the health findings name it and what to do
   (`path.mode`, `path.preserve`).
 - **Documentation**: the pages of the plugin that explain it, in your language.
+
+What the tab shows comes from the plugin's [profile](../dev/profiles.md). The
+application brings those of the version-fox plugins and updates them from the
+online directory (at most once a day, through the update mirror, if you set one),
+a plugin may bring its own, and files of yours in `profiles/` next to the settings
+override them. A value that the application itself does not offer, such as a
+mirror that only a plugin names, is shown and confirmed before it is set.
 
 ### Maven and PHP
 
@@ -134,10 +277,10 @@ too:
 - **Free-text options.** `PHP_CONFIGURE_OPTIONS` and `MAKEFLAGS` take any text, so the
   **Options** tab does not offer them. Set them in *Settings → Environment variables* as
   `KEY=VALUE`: the application passes that list to every vfox command.
-- **Adopt.** **Detect and link** adopts the Mavens that `M2_HOME` and `MAVEN_HOME` name, and
-  those of the system package, Homebrew, SDKMAN, asdf, mise, Scoop and Chocolatey. Maven 1
-  is not found that way; use **Link existing…**. It also adopts a PHP that is already
-  installed, which needs vfox 1.1.0 or later.
+- **Installs on the machine.** **Link one on this computer…** lists the Mavens that `M2_HOME` and
+  `MAVEN_HOME` name, and those of the system package, Homebrew, SDKMAN, asdf, mise, Scoop and
+  Chocolatey. Maven 1 is not found that way; use **Choose a folder…**. It also lists a PHP that is
+  already installed. Both need vfox 1.1.0 or later.
 - **Java runtime.** Maven runs on a Java runtime that the plugin does not install: put a JDK
   on `PATH` or set `JAVA_HOME`. Maven 1.1 runs on JDK 8 only.
 - **Build time.** On Linux and macOS, PHP is compiled from its source, which takes a while.
@@ -173,7 +316,7 @@ three interfaces:
   platform fails the install with an error that names it, and installs nothing. The
   plugin sets `DOTNET_ROOT` and the `PATH`, and on Linux the SDK also needs ICU,
   libssl and zlib.
-- **Adopt and no variables.** **Detect and link** adopts SDKs already on the machine —
+- **Installs on the machine, and no variables.** **Link one on this computer…** lists the SDKs already on the machine —
   Dart SDKs including the one bundled with Flutter, Kotlin compilers from SDKMAN,
   asdf, mise, Homebrew, IDE bundles and `KOTLIN_HOME`, and .NET SDKs including those
   named by `DOTNET_ROOT` and `DOTNET_HOME` — and needs vfox 1.1.0 or later. These
@@ -192,7 +335,7 @@ all three interfaces:
   belongs to, and a candidate whose release is not out yet goes last, so `latest` is a
   release as long as the list has one. The **Release candidate** filter has a chip for
   each number, `rc1` to `rc6`, and keeps the versions that end in it.
-- **Adopt.** **Detect and link** adopts a CMake that is on `PATH`, in `CMAKE_HOME`, in the
+- **Installs on the machine.** **Link one on this computer…** lists a CMake that is on `PATH`, in `CMAKE_HOME`, in the
   usual system places, or installed by Homebrew, Scoop or Chocolatey. Set `CMAKE_HOME` in
   *Settings → Environment variables* as `KEY=VALUE`: the application passes that list to
   every vfox command.
@@ -255,7 +398,7 @@ arm64).
   that pixi publishes beside it, before vfox unpacks it. When pixi publishes none, the install
   prints `WARNING: Checksum is not provided, skip verify...` and skips the check; when the SHA-256
   cannot be read, the install stops.
-- **Detect and link.** `vfox link --detect clang` finds the clang installations that are already on the machine, such as those of conda, Homebrew and the system llvm directories, and links them instead of installing another copy. It needs vfox 1.1.0 or later. It was checked on Linux, on macOS and on Windows. On macOS the detection found Homebrew's llvm; on Windows,
+- **Installs on the machine.** `vfox link --detect clang`, which **Link one on this computer…** runs, finds the clang installations that are already on the machine, such as those of conda, Homebrew and the system llvm directories, and links them instead of installing another copy. It needs vfox 1.1.0 or later. It was checked on Linux, on macOS and on Windows. On macOS the detection found Homebrew's llvm; on Windows,
 on x86-64 and arm64, it found the clang of the LLVM installer and the one that Visual Studio bundles.
 Without `-y`, nothing is linked.
 - **Home directory.** A source build of Erlang/OTP is refused before the download starts when its install path contains an apostrophe, a double quote, a dollar sign, a backtick, a space, a tab or a newline; the refusal names the character. The install path is under `VFOX_HOME`, or, when `VFOX_HOME` is not set, under vfox's directory in your home directory. With a path that has none of those characters, the check passes. A prebuilt build works with a space in the path.
@@ -291,7 +434,7 @@ Windows x86-64 and arm64. On Windows the list is the one of the installers: `lat
 - **Searching.** `vfox search elixir` lists the releases whatever the option is, and
   `vfox search elixir hex` lists the pre-built builds. The plugin's documentation says that vfox
   keeps each list for up to 12 hours.
-- **Detect and link.** `vfox link --detect elixir` finds the Elixir installations already on the machine, from asdf, mise, Homebrew, Scoop, the system directories and PATH, and links them instead of installing another copy. It needs vfox 1.1.0 or later. It was checked on Linux; on macOS and on Windows the detection ran
+- **Installs on the machine.** `vfox link --detect elixir`, which **Link one on this computer…** runs, finds the Elixir installations already on the machine, from asdf, mise, Homebrew, Scoop, the system directories and PATH, and links them instead of installing another copy. It needs vfox 1.1.0 or later. It was checked on Linux; on macOS and on Windows the detection ran
   and found nothing, since no other Elixir is installed on those runners.
 - **Documentation.** The **Options** tab links to the documentation website of vfox-elixir,
   in English and in Simplified Chinese, and to its README.
@@ -339,7 +482,7 @@ interfaces, with the limits that their lists have today:
   does not take `latest`, `nightly` or a Mach name, so give it the version name that `vfox list`
   shows; `vfox use` takes these names. A Mach build that ziglang.org does not publish is
   downloaded from pkg.hexops.org, and its checksum is still checked.
-- **Detect and link.** `vfox link --detect zig` finds the Zig installations already on the machine, from asdf, mise, zvm, Scoop, the system directories and PATH, and links them instead of installing another copy. A zig that cannot run is not listed, and neither are the installs that vfox manages or anything under VFOX_HOME. It needs vfox 1.1.0 or later. It was checked on Linux and on Windows (x86-64 and arm64): copies of two
+- **Installs on the machine.** `vfox link --detect zig`, which **Link one on this computer…** runs, finds the Zig installations already on the machine, from asdf, mise, zvm, Scoop, the system directories and PATH, and links them instead of installing another copy. A zig that cannot run is not listed, and neither are the installs that vfox manages or anything under VFOX_HOME. It needs vfox 1.1.0 or later. It was checked on Linux and on Windows (x86-64 and arm64): copies of two
 zig versions in Scoop's apps directory and in Program Files were found, and vfox's own install was left out.
 - **etcd.** The failpoint build, switched on by `BUILD_WITH_FAILPOINT=yes`, builds the version
   you ask for from source with failpoints. It needs Git, Go and GNU Make on the `PATH`, and it
@@ -375,29 +518,35 @@ receives it. So `vfox exec erlang@28.5.0.9 -- cmd.exe /c echo hi` prints the cmd
 `MSYS_NO_PATHCONV=1` for that command. PowerShell and cmd pass `/c` on unchanged, and vfox passes
 its arguments on unchanged.
 
-## Plugins
+## Plugin registry
+
+**Add plugin** in the toolchain opens it.
 
 - Search the registry and filter official or community plugins.
 - Each card tells whether the plugin is already installed and opens its
   homepage.
 - Add a plugin from the registry, from a URL, or from a local `.zip` archive
-  or `.lua` script file — plus update all plugins at once.
-- Installed plugins offer update and remove.
+  or `.lua` script file.
+- Installed plugins offer update and remove on their page, and the toolchain updates all of
+  them at once.
 
 ## Tasks
 
-Every install (including install and use, reinstall, link and link detect, alias set and unset, doctor adopt), uninstall, switch, add, remove and update becomes a task,
-newest first. Each task shows its state (queued, running, succeeded, failed,
-cancelled), live progress for running installations, and the output log with
-a count of dropped earlier lines; a failed task keeps its full log on disk
-and shows where.
-Failed and cancelled tasks can be retried; finished ones can be cleared. When
-a task finishes while you look at another page, a message reports it.
+Every install (including install and use, reinstall, link and link detect, alias set and unset, doctor adopt), uninstall, switch, add, remove and update becomes a task. While tasks run or wait, a dock at the bottom of the pages shows the running
+one with its progress and **Cancel**; after a failure it says it until you have seen it.
+**View**, or **All tasks** on the overview, opens the list: what runs comes first, then what waits,
+numbered in the order that it starts in, then what ended, the newest first. Each task shows its state
+(queued, running, succeeded, failed, cancelled), live progress for running installations,
+and the output log with a count of dropped earlier lines; a failed task keeps its full log
+on disk and shows where. Failed and cancelled tasks can be retried; finished ones can be
+cleared. When a task finishes while you look at another page, a message reports it.
 
 ## Settings
 
-- **Appearance**: light, dark or follow the system; use the desktop accent
-  colour or pick one of the swatches; the language (English or 简体中文).
+- **Appearance**: light, dark or follow the system; the **Animation** (follow
+  the system, full even when the system asks for less motion, or reduced, which
+  takes the least memory); use the desktop accent colour or pick one of the
+  swatches; the language (English or 简体中文).
 - **Other devices**: whether phones, the gateway and other computers on the network may
   connect, over HTTPS, and whether vfox-plus keeps running without its window for them
   (lightweight mode). See [Other devices and the lightweight mode](remote.md).
@@ -405,13 +554,30 @@ a task finishes while you look at another page, a message reports it.
   own) and extra environment variables such as download mirrors.
 - **vfox configuration**: proxy, registry, storage directory, legacy version
   files, caches and timeouts, diagnostics (`diagnostics.onUse`) and PATH order
-  (`path.mode` baseline by default, `path.preserve`) — switches, menus and
-  text fields; clearing a field resets it. Aliases (`vfox alias`) and linked
-  versions (`vfox link`) are read from vfox itself.
+  (`path.mode` baseline by default) — switches, menus and text fields; clearing a field resets
+  it. `path.preserve` and `diagnostics.ignore` hold lists, which `vfox config` cannot set: edit
+  them in `config.yaml`, or reset them. Aliases (`vfox alias`) and linked versions
+  (`vfox link`) are read from vfox itself.
 - **About**: version, source code and dependency licenses.
 
 ## When vfox is missing
 
-If no vfox executable is found, or the one found does not work or is older than vfox 1.1.0, every page
-explains how to install vfox and offers to locate the executable or retry.
-Settings stay reachable so you can point the application at vfox yourself.
+If no vfox executable is found, or the one found does not work, every page
+offers to install vfox, to locate the executable, to retry or to open the
+installation guide. Settings stay reachable so you can point the application at
+vfox yourself. A vfox older than 1.1.0 is read only: the pages show what it
+has, offer to update it and change nothing. Other
+[environments](#environments) say what is missing in them, and offer to install
+vfox there.
+
+**Install vfox** (or **Update vfox**) shows the latest release and where it goes
+before it does anything: vfox-plus downloads the official archive, keeps it only
+when its SHA-256 matches the one that GitHub publishes, and puts `vfox` into
+`~/.local/bin`, or `%LOCALAPPDATA%\Programs\vfox` on Windows, which needs no
+administrator. The commands of the package managers that the machine has
+(`winget`, Scoop, Homebrew, apt, dnf, yum or the AUR) are listed too, to run in a
+terminal instead. Then activate vfox in your shell under
+[Terminals](#overview). The web interface and the phone app
+offer the same, where the computer's vfox+ is new enough to.
+
+![What installing vfox does, with the command of the package manager](https://iili.io/oC552r7.png)

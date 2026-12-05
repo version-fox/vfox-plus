@@ -30,8 +30,16 @@ func DialogContentWidth(c Ctx, maxWidth float32) float32 {
 	if maxWidth == 0 {
 		maxWidth = 560
 	}
-	windowWidth, _ := c.Size()
-	return min(maxWidth, windowWidth-2*dialogEdge) - 2*dialogPadding
+	width, _ := dialogRoom(c)
+	return min(maxWidth, width-2*dialogEdge) - 2*dialogPadding
+}
+
+// dialogRoom is the width and the height in dp of the part of the window that nothing of the system covers, such as the bars, the
+// cutout and the keyboard of a phone, which a dialog keeps clear of.
+func dialogRoom(c Ctx) (width, height float32) {
+	width, height = c.Size()
+	top, right, bottom, left := c.SafeArea()
+	return width - left - right, height - top - bottom
 }
 
 // DialogSpec describes a Material 3 dialog: a modal surface with an icon, a title,
@@ -53,6 +61,10 @@ type DialogSpec struct {
 	// Tall makes the dialog as high as the window allows, with the content taking
 	// the space between the title and the actions: for content that scrolls.
 	Tall bool
+	// OnClose runs once the dialog begins to close, however it is closed: by one
+	// of its buttons, Escape, the key back or a press beside it. What the dialog
+	// waits for then comes too late.
+	OnClose func()
 }
 
 // dialogEntry is a dialog that is open.
@@ -61,6 +73,18 @@ type dialogEntry struct {
 	build   func(c Ctx, close func()) DialogSpec
 	closing bool
 	shown   bool
+	onClose func()
+}
+
+// dismiss begins to close the dialog, unless it is closing.
+func (d *dialogEntry) dismiss() {
+	if d.closing {
+		return
+	}
+	d.closing = true
+	if d.onClose != nil {
+		d.onClose()
+	}
 }
 
 // ShowDialog opens a dialog. id identifies it: a dialog with the id that is
@@ -89,6 +113,14 @@ func (e *Env) HasDialog() bool {
 // LayoutDialogs builds the open dialogs, above everything else. The application
 // calls it once in every build of the view, after its pages.
 func (e *Env) LayoutDialogs(c Ctx) {
+	if e.dialogGone {
+		// While a dialog is modal, the shortcuts of what is behind it register
+		// nothing, and so they do in the first frame without it, whose shortcuts
+		// tell a phone whether the app takes the key back (egoist/mygo#2524):
+		// build one more.
+		e.dialogGone = false
+		c.Invalidate()
+	}
 	for i := 0; i < len(e.dialogs); i++ {
 		if e.dialogs[i].layout(c) {
 			e.dialogs = append(e.dialogs[:i], e.dialogs[i+1:]...)
@@ -97,6 +129,7 @@ func (e *Env) LayoutDialogs(c Ctx) {
 			// out: build one more, so that no frame keeps it, for the elements that
 			// assistive technology reads are those of the last one.
 			c.Invalidate()
+			e.dialogGone = true
 		}
 	}
 }
@@ -105,10 +138,11 @@ func (e *Env) LayoutDialogs(c Ctx) {
 func (d *dialogEntry) layout(c Ctx) bool {
 	cs := c.Colors()
 	closeDialog := func() {
-		d.closing = true
+		d.dismiss()
 		c.Invalidate()
 	}
 	spec := d.build(c, closeDialog)
+	d.onClose = spec.OnClose
 	motion := c.Env.Theme.Motion
 	reg := c.Env.Reg
 	open, arrived := true, false
@@ -123,29 +157,30 @@ func (d *dialogEntry) layout(c Ctx) bool {
 		if visible {
 			pose = ui.Pose{}
 		}
-		panel.AnimatePose(pose, motion.DefaultSpatial.Anim())
+		settlePose(c, panel, pose, motion.DefaultSpatial)
 
 		maxWidth := spec.MaxWidth
 		if maxWidth == 0 {
 			maxWidth = 560
 		}
-		windowWidth, windowHeight := c.Size()
-		width := min(maxWidth, windowWidth-2*dialogEdge)
+		// The scrim covers the whole window, and the dialog stands in the part of it that nothing of the system covers.
+		top, right, bottom, left := c.SafeArea()
+		backdrop.Padding(top, right, bottom, left)
+		roomWidth, roomHeight := dialogRoom(c)
+		width := min(maxWidth, roomWidth-2*dialogEdge)
 		node := reg.Add(Node{Role: RoleDialog, Name: spec.Title, Enabled: true, Modal: true})
 		panel.MinWidth(min(width, 280)).MaxWidth(width).Padding(dialogPadding).Radius(CornerExtraLarge).
-			Background(cs.SurfaceContainerHigh).MaxHeight(windowHeight - 2*dialogEdge).Gap(0).Label(spec.Title).
+			Background(cs.SurfaceContainerHigh).MaxHeight(roomHeight - 2*dialogEdge).Gap(0).Label(spec.Title).
 			Draw(func(_ *ui.Painter, r ui.Rect) { node.Rect = r })
 		if spec.Tall {
-			panel.Height(windowHeight - 2*dialogEdge)
+			panel.Height(roomHeight - 2*dialogEdge)
 		}
 		Elevation(c, panel, 3)
 		panel.Children(func() {
 			defer reg.EnterScope("dialog")()
-			// The key back closes the dialog, as Escape does, and it is the window that takes it. Android sends Escape and then Back, and
-			// takes the app out of the front on a Back that no shortcut of the window claims: the shortcut of an overlay, which is
-			// Escape's, does not count (egoist/mygo#2088, in 0.10.0). A dialog that only had its Escape closed, and the app went with it.
-			// The window's shortcut is made from here, inside the dialog: while a dialog is modal, a Shortcut from the page behind it
-			// registers nothing.
+			// The back button of a mouse closes the dialog, as Escape does, which the dialog takes by itself. A press of back on
+			// Android comes as both keys, and closes it once. The shortcut is made inside the dialog: while a dialog is modal, one of
+			// the page behind it registers nothing.
 			if c.Shortcut(0, ui.KeyBack) {
 				closeDialog()
 			}
@@ -192,7 +227,7 @@ func (d *dialogEntry) layout(c Ctx) bool {
 	// Escape and a press on the scrim close the dialog, after the spring has
 	// taken it out.
 	if !open || dialog.Dismissed() {
-		d.closing = true
+		d.dismiss()
 		c.Invalidate()
 	}
 	if !d.shown {

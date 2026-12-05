@@ -28,24 +28,37 @@ import (
 	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/env"
+	"github.com/version-fox/vfox-plus/mygo/core/profile"
+	"github.com/version-fox/vfox-plus/mygo/core/profile/profiletest"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
+	"github.com/version-fox/vfox-plus/mygo/internal/fakemachine"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/pair"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
-func testModel(t *testing.T, runner *testsupport.FakeProcessRunner) *state.AppModel {
+// testModel is the model of the machine of the application of a started
+// workspace, which has found the installed SDKs.
+func testModel(t *testing.T, runner *testsupport.FakeProcessRunner, environments ...env.Environment) *state.EnvModel {
 	t.Helper()
-	model := state.NewAppModel(state.AppModelOptions{
+	workspace := state.NewWorkspace(state.WorkspaceOptions{
 		Runner:        runner,
 		SettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings()),
-		Environment:   map[string]string{"HOME": "/home/u"},
+		// Uploaded plugins are copied into the temporary directory of vfox there.
+		Environment: map[string]string{"HOME": t.TempDir()},
+		OS:          "linux",
+		Profiles:    profiletest.Registry(t, profile.CurrentPlatform()),
 		Locator: vfox.NewVfoxLocator(map[string]string{},
 			func(path string) bool { return path == "/usr/bin/vfox" }),
+		Discover:     testsupport.Discover(environments...),
+		FindInstalls: fakemachine.None,
 	})
-	t.Cleanup(model.Dispose)
-	model.Start()
+	t.Cleanup(workspace.Dispose)
+	workspace.Start()
+	<-workspace.Discover()
+	model := workspace.Local
 	model.Vfox.EnsureChecked()
 	deadline := time.Now().Add(5 * time.Second)
 	for !model.Installed.HasValue() {
@@ -57,9 +70,9 @@ func testModel(t *testing.T, runner *testsupport.FakeProcessRunner) *state.AppMo
 	return model
 }
 
-func webServer(t *testing.T, model *state.AppModel) *pair.Server {
+func webServer(t *testing.T, model *state.EnvModel) *pair.Server {
 	t.Helper()
-	server, err := pair.NewServer(pair.Options{Model: model})
+	server, err := pair.NewServer(pair.Options{Workspace: model.Workspace()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,13 +133,62 @@ func TestWebInventory(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("got %d: %s", status, body)
 	}
-	for _, want := range []string{`"availability":"ready"`, "maven", "nodejs", "proxy", `"complete":true`} {
+	for _, want := range []string{`"availability":"ready"`, "maven", "nodejs", "proxy", `"complete":true`, `"activations":[{"shell":"`, `"vfox activate fish | source"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("got %s", body)
 		}
 	}
 	if status, _ := webGet(t, server.BaseURL()+"/api/inventory", ""); status != http.StatusUnauthorized {
 		t.Errorf("got %d", status)
+	}
+}
+
+// The pages read the inventory again on every change that they are told of, and
+// reading it tells of changes: a list that vfox cannot read must not be read
+// again for each, or reading it would never end.
+func TestWebInventoryKeepsAFailureForAWhile(t *testing.T) {
+	runner := testsupport.FixtureRunner().On("available", core.ProcessOutput{ExitCode: 1, Stderr: "connection refused\n"})
+	model := testModel(t, runner)
+	server := webServer(t, model)
+	session := webSession(t, server)
+	reads := func() int {
+		status, body := webGet(t, server.BaseURL()+"/api/inventory", session)
+		if status != http.StatusOK || !strings.Contains(body, "connection refused") {
+			t.Fatalf("got %d: %s", status, body)
+		}
+		return len(runner.Calls("available"))
+	}
+	first := reads()
+	if second := reads(); second != first {
+		t.Errorf("the failed list was read again at once: %d runs of vfox available, then %d", first, second)
+	}
+}
+
+// What the inventory has is kept; a refresh of a section reads it from vfox again.
+func TestWebInventoryReadsASectionAnewOnARefresh(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	model := testModel(t, runner)
+	server := webServer(t, model)
+	session := webSession(t, server)
+	runs := func(query string) (int, int) {
+		status, body := webGet(t, server.BaseURL()+"/api/inventory"+query, session)
+		if status != http.StatusOK || !strings.Contains(body, `"complete":true`) {
+			t.Fatalf("got %d: %s", status, body)
+		}
+		return len(runner.Calls("list")), len(runner.Calls("available"))
+	}
+	listed, available := runs("")
+	if l, a := runs(""); l != listed || a != available {
+		t.Errorf("read again without a refresh: %d, %d", l, a)
+	}
+	if l, a := runs("?refresh=installed"); l != listed+1 || a != available {
+		t.Errorf("installed: %d list, %d available", l, a)
+	}
+	if l, a := runs("?refresh=registry"); l != listed+1 || a != available+1 {
+		t.Errorf("registry: %d list, %d available", l, a)
+	}
+	if l, a := runs("?refresh=installed&refresh=registry"); l != listed+2 || a != available+2 {
+		t.Errorf("both: %d list, %d available", l, a)
 	}
 }
 
@@ -163,6 +225,27 @@ func TestWebAliasesOfAPlugin(t *testing.T) {
 		`{"sdk":"nodejs","alias":"old","target":"nodejs@22.21.0","display":"nodejs@old -\u003e nodejs@22.21.0"}]`
 	if status != http.StatusOK || strings.TrimSpace(body) != want {
 		t.Errorf("got %d: %s", status, body)
+	}
+}
+
+// The registry of the interfaces adds a plugin by its name, which vfox then looks up
+// in it; any other name is a file of the computer, which a browser may not name.
+func TestWebAddsAPluginOfTheRegistry(t *testing.T) {
+	model := testModel(t, testsupport.FixtureRunner())
+	server := webServer(t, model)
+	session := webSession(t, server)
+	for body, want := range map[string]string{
+		`{"operation":"add","source":"golang"}`:               `"commandLine":"vfox add golang"`,
+		`{"operation":"add","source":"golang","alias":"go2"}`: `"commandLine":"vfox add --alias go2 golang"`,
+	} {
+		if status, answer := webPost(t, server, session, "/api/tasks", body, ""); status != http.StatusCreated || !strings.Contains(answer, want) {
+			t.Errorf("%s: %d %s", body, status, answer)
+		}
+	}
+	for _, body := range []string{`{"operation":"add","source":"nonsuch"}`, `{"operation":"add","source":"/etc/passwd"}`, `{"operation":"add"}`} {
+		if status, answer := webPost(t, server, session, "/api/tasks", body, ""); status != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", body, status, answer)
+		}
 	}
 }
 
@@ -300,8 +383,26 @@ func TestWebTaskActions(t *testing.T) {
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	if status, body := do(http.MethodPost, id+"/retry"); status != http.StatusOK || !strings.Contains(body, `"status":"running"`) {
-		t.Errorf("got %d: %s", status, body)
+	status, body = do(http.MethodPost, id+"/retry")
+	if status != http.StatusOK {
+		t.Fatalf("got %d: %s", status, body)
+	}
+	// The retried task waits until the process of the cancelled one has ended,
+	// then runs.
+	var retried struct {
+		ID int `json:"id"`
+	}
+	decodeJSON(t, body, &retried)
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		_, body := do(http.MethodGet, "/api/tasks/"+strconv.Itoa(retried.ID))
+		if retried.ID != created.ID && strings.Contains(body, `"status":"running"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the retried task does not run: %s", body)
+		}
+		time.Sleep(2 * time.Millisecond)
 	}
 	if status, _ := do(http.MethodDelete, "/api/tasks/finished"); status != http.StatusOK {
 		t.Errorf("got %d", status)
@@ -388,7 +489,7 @@ func TestWebTaskLog(t *testing.T) {
 	runner := testsupport.FixtureRunner()
 	runner.On("install --yes maven@3.9.16", testsupport.FixtureOutput("install-failure", 1))
 	model := testModel(t, runner)
-	model.Tasks.TaskLogDir = t.TempDir()
+	model.Workspace().Tasks.TaskLogDir = t.TempDir()
 	server := webServer(t, model)
 	session := webSession(t, server)
 	// A failed install keeps its full log on disk, beyond the newest lines

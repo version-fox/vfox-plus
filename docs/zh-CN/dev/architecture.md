@@ -97,22 +97,22 @@ flowchart TB
     end
     subgraph State["<b>State</b> · mygo/state"]
         direction LR
-        st1(["设置"]) ~~~ st2(["vfox 可用性"]) ~~~ st3(["已安装 SDK"]) ~~~ st4(["插件仓库"]) ~~~ st5(["配置"]) ~~~ st6(["任务队列"])
+        st1(["设置"]) ~~~ st2(["vfox 可用性"]) ~~~ st3(["已安装 SDK"]) ~~~ st4(["插件仓库"]) ~~~ st5(["配置"]) ~~~ st6(["任务队列"]) ~~~ st7(["各运行环境<br/>的模型"])
     end
     subgraph Core["<b>Core</b> · mygo/core · 无 UI 框架"]
         direction LR
-        co1(["模型"]) ~~~ co2(["进程运行器"]) ~~~ co3(["vfox 客户端与<br/>输出解析"]) ~~~ co4(["设置存储"])
+        co1(["模型"]) ~~~ co2(["进程运行器"]) ~~~ co3(["vfox 客户端与<br/>输出解析"]) ~~~ co4(["设置存储"]) ~~~ co5(["运行环境<br/>core/env"])
     end
     UI --> State --> Core
-    Core -->|"子进程"| vfox(["vfox 命令行"])
+    Core -->|"子进程"| vfox(["各运行环境中的<br/>vfox 命令行"])
 
     classDef ui fill:#E4E0FF,stroke:#5A4BE8,color:#1E1470,stroke-width:1.5px
     classDef state fill:#FFE9D0,stroke:#F28C1B,color:#3B2200,stroke-width:1.5px
     classDef core fill:#D9F2EA,stroke:#13836B,color:#06332A,stroke-width:1.5px
     classDef ext fill:#17123F,stroke:#17123F,color:#FFFFFF,stroke-width:1.5px
     class ui1,ui2,ui3,ui4,ui5 ui
-    class st1,st2,st3,st4,st5,st6 state
-    class co1,co2,co3,co4 core
+    class st1,st2,st3,st4,st5,st6,st7 state
+    class co1,co2,co3,co4,co5 core
     class vfox ext
     style UI fill:#F4F2FF,stroke:#B9B3F5,stroke-width:1.5px,rx:16,ry:16
     style State fill:#F4F2FF,stroke:#B9B3F5,stroke-width:1.5px,rx:16,ry:16
@@ -124,20 +124,20 @@ flowchart TB
 
 - 领域模型（`InstalledSdk`、`PluginInfo`、`AvailablePlugin`、
   `AvailableVersion`、`ConfigEntry`、`UseScope`）；
-- *进程运行器*接口，按平台进程 API 实现；测试用脚本化替身，未来远端后端（见
-  下）可提供另一实现；
+- *进程运行器*接口，按平台进程 API 实现，另有在其他运行环境中运行进程的实现；测试用脚本化替身；
+- 电脑之外的[运行环境](environments.md)（`core/env`）：发现它们，在其中运行 vfox、读取文件；
 - *vfox 客户端*：组装命令行、运行只读查询并解析输出，把改变状态的操作描述为
   *命令*（值）而不直接执行；
 - *设置存储*；
 - 带 ICU 消息的*翻译目录*（`core/i18n`）；
-- *插件配置档案*（`core/profile`），见下。
+- *插件配置档案*（`core/profile`），见下；
+- 其他工具安装的 SDK（`core/installs`，在档案列出的位置查找，其他环境里由 `core/env` 查找；见
+  [机器上的 SDK](vfox-cli-contract.md#机器上的-sdk)）；
+- [安装 vfox](vfox-cli-contract.md#安装-vfox)（`core/vfoxinstall`）。
 
 它用 `shared/fixtures` 测试。
 
-**State** 把 core 结果变成 UI 可观察状态。最重要的是*任务队列*：每个改变状态的
-命令（安装、卸载、使用、取消使用、添加、移除、更新）都排队**一次执行一个**，
-因为 vfox 不锁数据目录。每个任务流式输出进程内容、提取下载进度、保留有界日志
-并总结失败。任务结束重载已安装 SDK。
+**State** 把 core 结果变成 UI 可观察状态。`Workspace` 保存设置、任务队列，以及每个[运行环境](environments.md)的模型（`EnvModel`：它的 vfox、已安装 SDK、插件仓库、配置和健康状况），首次用到时创建。最重要的是*任务队列*：每个改变状态的命令（安装、卸载、使用、取消使用、添加、移除、更新）都排队，**每个运行环境一次执行一个**，因为 vfox 不锁数据目录。每个任务流式输出进程内容、提取下载进度、保留有界日志并总结失败。任务结束重载它所在环境的已安装 SDK。
 
 **UI** 按[界面规约](ui-spec.md)和[设计系统](design-system.md)渲染状态。桌面集成
 （浏览器、文件选择器、剪贴板、强调色）藏在小*平台服务*接口后，UI 测试可替换。
@@ -151,34 +151,28 @@ Material 3 Expressive 组件在 `ui/kit`，基于 mygo 元素与无样式部件�
 
 ## 插件配置档案
 
-vfox 对每个插件都用同样的方式列出、安装、选择与移除版本，但 version-fox 组织的插件提供的更多，
-这些在 vfox 的输出里一点也看不出来：`vfox search java tem` 列出 Java 的一个发行版，而 `vfox search java`
-只列出 OpenJDK；`nodejs@24` 安装最新的 Node.js 24，`flutter@stable` 安装某个通道的版本；每个插件还会读取
-把下载指向镜像的环境变量与 `.nvmrc` 之类的版本文件。不了解这些，界面只能提供所有插件共有的功能，
+vfox 对每个插件都用同样的方式列出、安装、选择与移除版本，但插件提供的更多，这些在 vfox 的输出里一点也看不出来：
+`vfox search java tem` 列出 Java 的一个发行版，而 `vfox search java` 只列出 OpenJDK；`nodejs@24` 安装最新的
+Node.js 24；插件还会读取把下载指向镜像的环境变量与 `.nvmrc` 之类的版本文件。不了解这些，界面只能提供所有插件共有的功能，
 第一版的 Web 界面就是这样只显示了 Java 的 OpenJDK 列表（[#43](https://github.com/version-fox/vfox-plus/issues/43)）。
 
-*配置档案*（`core/profile`）把这些写成三个界面共用的纯数据，覆盖 `java`、`nodejs`、`flutter`、`gradle`、`golang`、`python`、`maven`、`php`、`dart`、`kotlin`、`dotnet`、`cmake`、`etcd`、`erlang`、`deno`、`groovy`、`scala`、`zig`、`clang` 与 `elixir`：
+*配置档案*把这些写成三个界面共用的数据：搜索的选项、安装的简写、变量、版本文件、筛选、版本名的读法，以及两种语言的说明、
+须知和链接。[插件配置档案](profiles.md)说明格式、来源（用户、插件自带的 `lib/vfox-plus.json`、在线目录、应用内置与推断）
+和安全规则。代码里：
 
-| 部分 | 内容 |
-| --- | --- |
-| 搜索 | `vfox search` 里插件名后面的参数：`java` 有 Foojay 的 31 个发行版与 `all`（Linux loong64 上改为 Loongnix JDK），以及 vfox 不带参数时用的那个 |
-| 简写 | `vfox install <插件>@<名称>` 除列出的版本外接受的名称 |
-| 变量 | 插件读取的环境变量，附已检查过的镜像，以及每个变量接受什么（`http://` 或 `https://` 地址，或少数几个值） |
-| 版本文件 | vfox 通过该插件读取的文件，以及 vfox 设置 `legacyVersionFile.strategy` 对它们是否有影响 |
-| 筛选维度 | 适合已列出版本的备注与名称的筛选：`LTS`、`JavaFX`、Flutter 的通道与架构 |
-| 命名 | 版本名称的构成，所以 `21.0.12.1+1-tem` 显示 Temurin，`3.47.7-x64` 显示 x64 |
-| 说明、须知、文档 | 几句关于名称的说明、容易让人意外的地方，以及该插件文档的链接：插件文件夹里的页面、README，或文档网站。插件用 GitHub Pages 发布文档网站时，网站链接排在最前：英文页面在 `/en/` 下，简体中文页面在根路径 |
+- `core/profile` 读取、检查并合并档案，是无 UI 框架的纯 Go；`core/profile/builtin` 是应用内置的档案，由
+  `vfxtool prepare` 从 `shared/profile/plugins` 复制进资源。
+- `state.Workspace` 用内置档案、用户档案和在线目录缓存（`profile.Catalog`）创建注册表，并在后台刷新在线目录；
+  端到端构建不带在线目录。每个 `state.EnvModel` 按自己运行环境的平台使用它（`Profiles`）。
+- `state.SdkDetailController` 先按 vfox 里的名称查找插件的档案，再按 `vfox info` 报告的名称查找（用
+  `vfox add --alias` 添加的插件仍有档案）；读取已安装插件的文件（`Files`：自带档案、Lua 读取的设置、能否检测已装版本），
+  两者到达或注册表变化时重新查找；搜索随之改变时重新列出版本。界面显示的是 `EffectiveProfile`，包含推断部分与按版本列表生成的筛选。
+- 控制器保存所选的搜索与筛选。`SetSearch` 会忘掉之前的列表与筛选（有人要列表时才加载）；`ChooseSearch` 对用户所做的
+  选择同样处理，并交给 `SearchMemory`，`Workspace` 用 `searches` 设置实现它，所以选择在详情关闭和重启后仍在，各个界面
+  也一致。`EnvModel.SetPluginVariable` 按变量检查值，存入该运行环境的额外环境变量，那里的每个 vfox 进程都带着它运行；
+  对应用没有内置的值，界面会先询问（`Variable.NeedsConfirmation`）。
 
-档案里的文字用两种语言写在数据旁边，而不放进翻译目录，因为 Web 界面通过 HTTP 获取它们，页面本身也不带
-翻译目录。没有内置档案的插件也能免改代码获得筛选与镜像：从已列出的版本推断筛选维度（备注成为备注筛选，共享的 `-后缀` 成为变体筛选），从已安装插件的 Lua 源码扫描 `os.getenv("VFOX_*")` 得到环境变量，从 `metadata.lua` 的 `PLUGIN.legacyFilenames` 得到版本文件。插件仓库根目录的 `vfox-plus.json`（见 `core/profile/external.go`）可以用精心编写的文字覆盖这些推断，设置旁的 `profiles/<插件>.json` 则覆盖一切；内置注册表只保留仓库里精心维护的内容。档案属于插件本身，而不是 vfox 称呼它的名字：用 `vfox add --alias` 添加的插件，
-vfox 以别名称呼它，但 `vfox info` 仍会说出它是哪个插件，所以详情的控制器先按插件名查找档案，该名字没有档案时，
-再按插件信息加载后报告的名字查找（详情页此时才出现“选项”标签，Web API 会等待插件信息）。注册表是
-`state.AppModel.Profiles`；端到端测试为它们的离线测试插件注册了一份档案。
-
-`SdkDetailController` 保存所选的搜索与所选筛选维度。`SetSearch` 会忘掉之前的列表与筛选维度（有人要列表时才
-加载）；`ChooseSearch` 对用户所做的选择同样处理，并把它交给 `SearchMemory`，`AppModel` 用 `searches` 设置
-实现它，所以选择在详情关闭和重启后仍在，各个界面也一致；档案仍提供该选择时，控制器从记住的选择开始。
-`AppModel.SetPluginVariable` 按变量检查一个值，并把它存入设置里的额外环境变量，每个 vfox 进程都带着它运行。
+档案里的文字用两种语言写在数据旁边，而不放进翻译目录，因为 Web 界面通过 HTTP 获取它们，页面本身也不带翻译目录。
 
 ## 与 vfox 对话
 
@@ -187,7 +181,10 @@ GUI 从不直接读写 vfox 文件，一切走命令行，见
 自身不变式。契约还列出解析器必须容忍的现行 vfox 输出 quirks。
 
 只读查询并发跑且便宜（每次约 10 ms）；只有 `vfox search` 和 `vfox available`
-可能联网。
+可能联网。在其他[运行环境](environments.md)中，同样的命令经 `wsl.exe`、`docker exec` 或 `ssh` 运行。
+
+在 Windows 上，应用是窗口子系统的程序（`-H=windowsgui`），启动任何进程都不带控制台窗口（`core.HideConsole`）：
+否则每运行一次 `vfox`、`wsl.exe`、`docker.exe`、`ssh.exe` 或 `cloudflared`，屏幕上就会闪现一个控制台。
 
 ## 设置
 
@@ -202,15 +199,20 @@ GUI 自身设置存为 JSON：
 | `theme` | string | `"system"` | `system`、`light` 或 `dark`。 |
 | `useSystemColor` | boolean | `true` | 从桌面强调色派生颜色。 |
 | `seedColor` | integer (ARGB) | `0xFFF28C1B` | 不用强调色时的种子颜色。 |
+| `motion` | string | `"system"` | `system`、`full` 或 `reduced`：窗口动多少（见[动效](design-system.md#动效)）。 |
 | `language` | string | `"system"` | `system`、`english` 或 `simplifiedChinese`。 |
-| `vfoxExecutable` | string | 无 | vfox 路径；无表示自动探测。 |
-| `extraEnvironment` | object | `{}` | 给 vfox 的额外环境变量，如镜像。 |
+| `vfoxExecutable` | string | 无 | 电脑上的 vfox 路径；无表示自动探测。 |
+| `extraEnvironment` | object | `{}` | 给电脑上 vfox 的额外环境变量，如镜像。 |
+| `environments` | object | 无 | 其他[运行环境](environments.md)的 `vfoxExecutable` 与 `extraEnvironment`，以环境 ID 为键：`{"wsl:Ubuntu": {"extraEnvironment": {}}}`。 |
+| `sshHosts` | array | 无 | 用户添加的 [SSH 主机](environments.md#ssh-主机)，按添加顺序：`[{"id": "ssh:0123456789ab", "name": "Build box", "destination": "ci@build.example.com", "port": 2222, "identityFile": "~/.ssh/build"}]`，其中 `port` 和 `identityFile` 可以没有。无效的条目忽略。 |
 | `railExpanded` | boolean | `false` | 导航栏是否显示标签。 |
+| `overviewList` | boolean | `false` | 总览是否用列表显示正在使用的内容，而不画[地图](ui-spec.md#总览)。 |
 | `lightweight` | boolean | `false` | 其他设备可以连接时，关闭窗口后应用不退出，继续无窗口运行。 |
 | `webRemote` | boolean | `false` | 允许网络中的其他设备通过 HTTPS 连接：Docker 网关、手机与其他电脑。 |
 | `webInterface`、`remoteAccess` | boolean | 无 | 已退役：应用不在自己的电脑上提供 Web 界面。只读，用来让它们从文件中被丢弃，且从不写入。 |
 | `webPort` | integer | 无 | 其他设备连接的端口，1024 到 65535；无表示 8369。 |
 | `webCertificate`、`webKey` | string | 无 | 其他设备得到的证书与私钥的 PEM 文件；无表示由应用自己生成证书。 |
+| `webPublicAddress` | string | 无 | 别的东西（反向代理、隧道或网关）为其他设备发布服务器的地址，如 `https://vfox.example.com`。配对链接与二维码随之使用它。 |
 | `searches` | object | `{}` | 为某个插件选择的搜索列表，以插件名为键：`{"java": "tem"}`。默认值没有条目。 |
 | `updateMirror`     | string          | `""`         | GitHub 镜像前缀，如 `https://gh-proxy.org/`。空为直连。用于自身更新与插件配置档案。 |
 
@@ -225,11 +227,13 @@ vfox 配置（代理、仓库、存储目录等）**不是**这些设置的一�
 
 - Linux：`/usr/local/bin`、`/usr/bin`、`~/.local/bin`、`~/bin`、
   `~/.linuxbrew/bin`、`/home/linuxbrew/.linuxbrew/bin` 和 `/snap/bin`，找 `vfox`；
+- macOS（例如 [SSH 主机](environments.md#ssh-主机)）：Linux 的各处以及 `/opt/homebrew/bin`；
 - Windows：`%ProgramFiles%/vfox`、`%LOCALAPPDATA%/Programs/vfox`、
   `%LOCALAPPDATA%/Microsoft/WindowsApps`、`~/scoop/shims` 和 `~/.vfox/bin`，找
-  `vfox.exe`（`PATH` 按 `;` 分隔）。
+  `vfox.exe`（`PATH` 按 `;` 分隔，条目可以带引号）。Windows 的变量名不区分大小写：它把 `PATH` 写作 `Path`。
 
 用户也可自选可执行文件。vfox 缺失或损坏时，GUI 说明如何安装，并保持设置可达。
+[其他运行环境](environments.md#查看内部)用各自的 `PATH` 在同样的位置查找。
 
 ## 自身更新
 
@@ -249,8 +253,8 @@ github.com 慢的地方走镜像。检查本身直连，镜像只用于下载，
 发布的其他附件（APK、snap、Windows 可执行文件压缩包与 `vfxtool.exe`）不提供下载，检查只认上面的名字。
 
 桌面启动时静默检查一次，结果填入设置页；设置页的更新区（`updateSection`）有检查按钮、镜像输入框、
-下载按钮和旁边的发布页链接。只有比 `ui.Version` 新的版本才显示下载，否则显示已是最新。远端 Web 界面只透传
-`updateMirror` 设置，没有检查按钮：更新属于服务器所在机器。
+下载按钮和旁边的发布页链接。只有比 `ui.Version` 新的版本才显示下载，否则显示已是最新。远程 API 带着
+`updateMirror` 设置（`GET` 与 `PUT /api/settings`），其他设备的界面都不检查更新：更新属于应用所在的机器。
 
 ## 依赖
 
@@ -261,12 +265,14 @@ EPL-2.0）。X 类（GPL、AGPL 等强 copyleft）排除在外。
 B 类依赖按自身许可证及其条件发布（声明保留、源码可得）；应用原样链接。应用框架
 mygo 为 MIT 许可证，其链接的 Go 模块 purego 为 Apache License 2.0，文本塑形
 `go-text/typesetting` 为 Unlicense 或 BSD，`golang.org/x` 模块与 Go 标准库为 BSD；
+TOML 解析器 `BurntSushi/toml`（MIT，vfox 用的同一个）读取项目的 `.vfox.toml`；
 二维码编码器 `skip2/go-qrcode`（MIT）把设置里的配对链接编码成
 二维码供手机端扫描；二维码解码器 `makiuchi-d/gozxing`（MIT，ZXing 的 Go 移植）读取照片里的二维码，供手机端配对；`mygo/ui/mcu` 与 `mygo/ui/shapes` 中的移植代码来自 Apache License 2.0 与 MIT 许可证
 的库，声明随应用发布（[`mygo/NOTICE.txt`](../../../mygo/NOTICE.txt)）。应用不链接 LGPL 的
 GTK 3、GLib、Pango 和 Cairo：mygo 启动时从系统加载，包按
-`vfxtool runtask`（`shared/tooling/internal/runtask`）声明依赖。托盘图标在 Linux 上不需要库：
-应用通过会话总线说 StatusNotifierItem 协议，由桌面的面板画出图标（见[托盘](#托盘)）。应用不含 X 类
+`vfxtool runtask`（`shared/tooling/internal/runtask`）声明依赖。托盘图标在 Linux 上不需要系统的库：
+应用用 `godbus/dbus`（BSD-2-Clause）通过会话总线说 StatusNotifierItem 协议，由桌面的面板画出图标（见[托盘](#托盘)）。公网隧道运行
+`cloudflared`（Apache-2.0），只有当人开启隧道时应用才下载它（见[远端前端](#远端前端)）。`mygo` 中 SSH 主机的测试还使用 `golang.org/x/crypto`（SSH 服务器，BSD-3-Clause），应用从不构建它。应用不含 X 类
 强 copyleft 代码；若有 B 类弱 copyleft 依赖，按其许可证发布。`shared/tooling`
 中的构建工具（`vfxtool`，不随应用发布）还用 `go-github`（内存报告的 GitHub API）、
 `nfpm`（Debian 打包库）、`go-licenses`（许可证分类）、`go-getter`（带校验和的断点续传，用于包预取与图标的 npm 包）、`chromedp`
@@ -288,7 +294,8 @@ Windows `.msix` 与 `.msixbundle` 无额外运行时依赖：Go 可执行文件�
 - 每个已完成任务只在内存保留最新 500 行（运行时保留 2000 行），已完成任务
   最多记 50 条；失败任务的完整日志落盘，只保留最新 20 个文件；
 - 只打包使用的图标（63 个符号，描边与填充各一，SVG 共约 70 KB，首次绘制时才解析）；
-- 不可见动画停止，桌面不论平台要求什么都减少动态效果（见[设计系统](design-system.md#动效)）；
+- 不可见动画停止，桌面不画转场，因为它的图层一直占着内存（见[设计系统](design-system.md#动效)）；
+- 最后一帧两秒后，归还绘制时撑大的 Go 堆；
 - 不缓存 vfox 可廉价重产的数据；
 - 没有窗口时，告诉系统它暂时不要自己文件的页（常驻内存少 11 MB），Go 调度器最多用四个处理器，
   因为每个处理器都带着自己的内存缓存（见[内存页](memory.md#轻量模式)）。
@@ -346,6 +353,10 @@ flowchart TB
   设置里显示它的指纹供核对。*配对手机*为它生成链接（`Host.RemoteLink`），链接里带用户选的本机地址，并画成二维码
   （`pair.QRMatrix`）。关闭它会关掉服务器和它持有的所有连接，已配对页面的 server-sent events 也在内，会话随之结束。
   端口被占用，或证书加载失败，设置会用 `Status.RemoteError` 说明。
+- **公网地址**让电脑所在网络之外的设备也能连接。设置 `webPublicAddress` 写明用户自己的反向代理、隧道或网关在哪里发布服务器。
+  设置里的开关*公网隧道*则改用 Cloudflare 快速隧道发布（`pair.Tunnel`），开启前先确认：应用运行 `cloudflared`（依次取
+  `VFOX_PLUS_CLOUDFLARED` 指定的、应用旁边的、下载过的与 `PATH` 上的；都没有时下载一次固定版本并用 SHA-256 校验，
+  见 `pair/cloudflared.go`），取它打印的随机 `trycloudflare.com` 地址，随服务器一起结束。配对链接与二维码带的是公网地址。
 - **设置立即生效。**`Host` 监听设置并应用差异（`Host.Apply`）；它再通知自己的监听者，窗口据此重绘，已配对的页面通过
   `web` 事件得知。
 - **已配对的页面**可以改变其他设备如何连接，并退出应用（`PUT /api/web`、`POST /api/quit`，仅限同源且已配对）。

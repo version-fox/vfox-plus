@@ -94,7 +94,7 @@ func (r *Root) sdkVariables(k kit.Ctx, name string, variables []remote.Variable,
 // too.
 func (r *Root) sdkVariableRow(k kit.Ctx, name string, variable remote.Variable, chinese bool) kit.ListItemSpec {
 	title := variable.Label.In(chinese)
-	return kit.ListItemSpec{
+	item := kit.ListItemSpec{
 		ID:      variable.Key,
 		Name:    title,
 		OnClick: func() { r.sdkOpenVariable(name, variable) },
@@ -123,6 +123,22 @@ func (r *Root) sdkVariableRow(k kit.Ctx, name string, variable remote.Variable, 
 			})
 		},
 	}
+	// A variable that is on or off is a switch.
+	if variable.Kind == remote.VariableToggle {
+		on := variable.Value == variable.On
+		toggle := func() {
+			next := variable.On
+			if on {
+				next = variable.Off
+			}
+			r.sdkChangeVariable(k.Env, name, variable, next)
+		}
+		item.OnClick = toggle
+		item.Trailing = func() {
+			kit.Switch(k, kit.SwitchSpec{ID: "sdkToggle/" + variable.Key, On: on, Label: title, OnChange: func(bool) { toggle() }})
+		}
+	}
+	return item
 }
 
 // sdkVariableValue says what a variable is set to: the name of the preset that holds
@@ -187,8 +203,12 @@ func (r *Root) sdkLegacy(k kit.Ctx, profile *remote.Profile, inv remote.Inventor
 
 // sdkAliases is the list of the aliases of the plugin, each with the button that
 // removes it, and the row that names a new one. The aliases come from the computer
-// when they are read; the list says so while they are not there yet.
+// when they are read; the list says so while they are not there yet. There is none
+// while vfox does not run, which is not asked then (see environmentView.ready).
 func (r *Root) sdkAliases(k kit.Ctx, name string, limit *int) {
+	if !r.readEnvironments().runs() {
+		return
+	}
 	res := r.service.Aliases(name)
 	aliases, loaded := res.Value()
 	kit.GroupHeader(k, i18n.Text("aliasTitle"), nil)
@@ -247,7 +267,7 @@ func (r *Root) sdkAliasRow(k kit.Ctx, name string, alias remote.VersionAlias) ki
 				Kind:  kit.TextButton,
 				Label: i18n.Text("aliasUnset"),
 				OnClick: func() {
-					r.sdkRun(remote.TaskRequest{Operation: remote.RequestAliasUnset, Sdk: name, Alias: alias.Alias})
+					r.runTask(remote.TaskRequest{Operation: remote.RequestAliasUnset, Sdk: name, Alias: alias.Alias})
 				},
 			})
 		},

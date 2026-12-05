@@ -21,6 +21,9 @@
 // with a paired browser (lightweight-loaded).
 //
 // With --tray it measures instead what the icon in the tray costs (see tray.go).
+// When VFOX_PLUS_MEASURE_SMAPS names a directory, it keeps there the mappings of
+// the application at each point (idle.smaps and loaded.smaps), read after the
+// reading, for a look at where its memory goes.
 //
 // It needs the end-to-end build of the application, which closes its window on
 // SIGUSR1 and writes a pairing link to the file that VFOX_PLUS_E2E_LINK names, and a
@@ -61,6 +64,10 @@ func sessionCookieValue(header string) (string, bool) {
 // settings are the settings of the measured application: other devices may connect, and
 // the lightweight mode keeps the application running when its window is closed.
 const settings = `{"webRemote":true,"lightweight":true}`
+
+// smapsEnvironment names the directory where the mappings at each point are kept,
+// when it is set.
+const smapsEnvironment = "VFOX_PLUS_MEASURE_SMAPS"
 
 // Run implements `measure-lightweight [--output FILE] [--settle SECONDS] [--fixtures-root DIR] [--fake-vfox FILE] <application command...>`.
 // The application command usually is the end-to-end build of the application.
@@ -110,6 +117,12 @@ func Run(args []string) error {
 	}
 	if *trayFlag {
 		return measureTray(rest, fixturesDir, *fakeVfoxFlag, settle)
+	}
+	mappings := os.Getenv(smapsEnvironment)
+	if mappings != "" {
+		if err := os.MkdirAll(mappings, 0o700); err != nil {
+			return err
+		}
 	}
 	homeDir, err := os.MkdirTemp("", "vfox-plus-measure-lightweight-")
 	if err != nil {
@@ -180,6 +193,9 @@ func Run(args []string) error {
 		stop()
 		return err
 	}
+	if mappings != "" {
+		keepMappings(command.Process.Pid, filepath.Join(mappings, "idle.smaps"))
+	}
 	events, err := pairAndLoad(pairingURL)
 	if err != nil {
 		stop()
@@ -187,12 +203,34 @@ func Run(args []string) error {
 	}
 	defer func() { _ = events.Close() }()
 	loaded, loadedPrivate, err := report("lightweight-loaded")
-	_ = events.Close()
-	stop()
 	if err != nil {
+		_ = events.Close()
+		stop()
 		return err
 	}
-	return record(loaded, loadedPrivate)
+	if err := record(loaded, loadedPrivate); err != nil {
+		stop()
+		return err
+	}
+	if mappings != "" {
+		keepMappings(command.Process.Pid, filepath.Join(mappings, "loaded.smaps"))
+	}
+	_ = events.Close()
+	stop()
+	return nil
+}
+
+// keepMappings copies the mappings of the process pid, with what each holds, to
+// path, which tells the heap of Go from the allocations of C and from the pages
+// of files.
+func keepMappings(pid int, path string) {
+	content, err := os.ReadFile(fmt.Sprintf("/proc/%d/smaps", pid))
+	if err == nil {
+		err = os.WriteFile(path, content, 0o600)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cannot keep the mappings in %s: %v\n", path, err)
+	}
 }
 
 // application is the application that is running, and the way to end it.

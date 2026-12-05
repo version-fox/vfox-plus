@@ -37,6 +37,10 @@ func TestTheCensusCountsWordsAndAHanCharacterIsOne(t *testing.T) {
 		"21.0.8-tem, such as j17.": 4,
 		"未发现问题。":                   5,
 		"已安装 (2)":                  4,
+		// A path is one word, of Linux or of Windows.
+		"/home/me/work/polyglot-monorepo":                              1,
+		`C:\Users\RUNNER~1\AppData\Local\Temp\work1\polyglot-monorepo`: 1,
+		`Uses \\server\share\app and d:\dev\x, or not`:                 6,
 	} {
 		if got := CountWords(text); got != want {
 			t.Errorf("CountWords(%q) = %d, want %d", text, got, want)
@@ -396,7 +400,8 @@ func TestTheCensusFindsAControlThatIsDrawnBeyondThePaddingOfItsRow(t *testing.T)
 					ID: "item", Title: "Item", Wrap: true,
 					Leading: func(col ui.Color) { Icon(c, "check", 24, col, 0) },
 					Trailing: func() {
-						Button(c, ButtonSpec{ID: "wide", Label: "A button", Kind: TonalButton}).Width(width).Shrink(0)
+						// As a control that no width of what holds it limits.
+						Button(c, ButtonSpec{ID: "wide", Label: "A button", Kind: TonalButton}).Width(width).MaxWidthPercent(400).Shrink(0)
 					},
 				})
 			})

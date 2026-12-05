@@ -74,14 +74,29 @@ type Env struct {
 	// Compact says that the window is narrow, which the navigation shows as a
 	// bar at the bottom and which snack bars keep above.
 	Compact bool
+	// SnackbarRoom is the height in dp of what the window shows at its bottom that
+	// snack bars keep above besides the navigation bar, such as the dock of the
+	// tasks of the phone; 0 where there is nothing more.
+	SnackbarRoom float32
 	// Software says that the window is drawn by the CPU, which draws every
 	// pixel of what scales again in each frame: the transitions that scale
 	// (pages, dialogs, menus) then only fade, to keep up with the display. The
 	// application sets it from the painter, after the first frame.
 	Software bool
+	// Dock is the height in dp that the task dock takes at the bottom of the
+	// pages, which snack bars keep above; 0 without one.
+	Dock float32
+	// Painting is told each time that something asks to be painted again
+	// without the view being built, such as the water of a map or a loading
+	// indicator, so that the application knows that frames are still drawn; nil
+	// where nothing asks.
+	Painting func()
 
-	frame      uint64
-	dialogs    []*dialogEntry
+	frame   uint64
+	dialogs []*dialogEntry
+	// dialogGone is whether the last build took a dialog away (see
+	// LayoutDialogs).
+	dialogGone bool
 	snacks     []Snack
 	snackClose []string
 	snackCount int
@@ -99,6 +114,14 @@ func (e *Env) scaled(from float32) float32 {
 		return 0
 	}
 	return from
+}
+
+// PaintsAgain tells the application that something asks to be painted again
+// without the view being built (Env.Painting).
+func (e *Env) PaintsAgain() {
+	if e.Painting != nil {
+		e.Painting()
+	}
 }
 
 // Begin prepares a build of the view: the registry of the previous build is

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/phone/store"
@@ -74,19 +75,44 @@ type Service struct {
 	stopStream context.CancelFunc
 	notices    []Notice
 
-	settings  *entry[remote.AppSettings]
-	web       *entry[remote.WebState]
-	inventory *entry[remote.Inventory]
-	tasks     *entry[[]remote.Task]
-	probe     *entry[Candidate]
-	probeKey  string
-	task      cache[int, remote.Task]
-	logs      cache[int, string]
-	doctors   cache[doctorKey, remote.DoctorReport]
-	profiles  cache[string, *remote.Profile]
-	versions  cache[versionsKey, []remote.AvailableVersion]
-	aliases   cache[string, []remote.VersionAlias]
-	infos     cache[string, remote.PluginInfo]
+	settings *entry[remote.AppSettings]
+	web      *entry[remote.WebState]
+	// environment is the ID of the environment whose vfox the phone shows, empty
+	// for the computer.
+	environment  string
+	environments *entry[remote.Environments]
+	inventory    *entry[remote.Inventory]
+	tasks        *entry[[]remote.Task]
+	probe        *entry[Candidate]
+	probeKey     string
+	task         cache[int, remote.Task]
+	logs         cache[int, string]
+	doctors      cache[doctorKey, remote.DoctorReport]
+	profiles     cache[string, *remote.Profile]
+	versions     cache[versionsKey, []remote.AvailableVersion]
+	aliases      cache[string, []remote.VersionAlias]
+	infos        cache[string, remote.PluginInfo]
+	projects     *entry[remote.Projects]
+	// inventoryAnew names the sections of the inventory that the computer loads
+	// again at the next read of it.
+	inventoryAnew []string
+	// projectsAnew says that the next read of the projects has the computer ask
+	// vfox about them again (RefreshProjects).
+	projectsAnew bool
+	// pictures is what the pictures of the overview show.
+	pictures   *entry[scene.Scene]
+	detections cache[string, remote.Detection]
+	// shells are the shells of the chosen environment, and system the SDKs of its
+	// system; the flags have the computer look again at the next read.
+	shells                 *entry[remote.Shells]
+	system                 *entry[remote.System]
+	shellsAnew, systemAnew bool
+	// installers are where installing vfox stands, and offers whether the computer
+	// installs it at all, by environment (see Installer and CanInstallVfox).
+	installers cache[string, remote.Installer]
+	offers     cache[string, bool]
+	// seen are the failed tasks that the person has seen (see Unseen).
+	seen map[taskIdentity]bool
 }
 
 // DefaultRetryDelay is the pause between two tries to reach the computer, after
@@ -106,6 +132,9 @@ const (
 	versionsLimit = 16
 	aliasLimit    = 32
 	infoLimit     = 32
+	detectLimit   = 16
+	// installerLimit is how many environments' installations of vfox are kept.
+	installerLimit = 8
 )
 
 // doctorKey and versionsKey are the keys of the caches that depend on more than
@@ -258,12 +287,27 @@ func (s *Service) Status() Status {
 }
 
 // Refresh marks every resource out of date: each is loaded again the next time it
-// is read. The window uses it for its refresh buttons.
-func (s *Service) Refresh() {
+// is read, and the computer asks vfox again about the installed plugins and the
+// projects. A connection that broke is tried again at once. The window uses it for
+// its refresh buttons.
+func (s *Service) Refresh() { s.refresh("installed") }
+
+// RefreshRegistry is Refresh, with the computer reading the plugin registry again
+// as well.
+func (s *Service) RefreshRegistry() { s.refresh("installed", "registry") }
+
+func (s *Service) refresh(sections ...string) {
 	s.mu.Lock()
 	s.markAllLocked()
+	s.inventoryAnew, s.projectsAnew, s.shellsAnew = sections, true, true
+	s.kickLocked()
 	s.mu.Unlock()
 	s.notify()
+}
+
+// RefreshDetection has the computer look again for what the plugin name finds.
+func (s *Service) RefreshDetection(name string) {
+	s.touch(func() { s.detections.mark(func(key string) bool { return key == name }) })
 }
 
 // Do runs fn on a goroutine, with the request context of the service, and reports
@@ -361,13 +405,17 @@ func (s *Service) follow(client *remote.Client, stream context.Context) error {
 		}
 		s.mu.Lock()
 		if s.client == client {
-			set(s.settings, settings)
+			// These are the computer's settings, which another environment chosen
+			// meanwhile does not show.
+			if s.environment == "" {
+				set(s.settings, settings)
+			}
 			s.state, s.cause = Paired, nil
 		}
 		s.mu.Unlock()
 		s.notify()
 	}
-	return client.Events(stream, func(kind string) { s.onEvent(client, kind) })
+	return client.Events(stream, func(kind, environment string) { s.onEvent(client, kind, environment) })
 }
 
 // lost reports whether the loop tries again after the stream of client ended with
@@ -481,26 +529,44 @@ func (s *Service) kickLocked() {
 	}
 }
 
-// resetCachesLocked forgets every resource. The resources of one computer are not
-// those of another. The caller holds s.mu, or the service is not shared yet.
+// resetCachesLocked forgets every resource, and chooses the computer. The
+// resources of one computer are not those of another. The caller holds s.mu, or
+// the service is not shared yet.
 func (s *Service) resetCachesLocked() {
-	s.settings = &entry[remote.AppSettings]{}
+	s.environment = ""
 	s.web = &entry[remote.WebState]{}
-	s.inventory = &entry[remote.Inventory]{}
+	s.environments = &entry[remote.Environments]{}
 	s.tasks = &entry[[]remote.Task]{}
 	s.task = newCache[int, remote.Task](taskLimit)
 	s.logs = newCache[int, string](logLimit)
+	s.installers = newCache[string, remote.Installer](installerLimit)
+	s.offers = newCache[string, bool](installerLimit)
+	s.seen = map[taskIdentity]bool{}
+	s.resetEnvironmentLocked()
+}
+
+// resetEnvironmentLocked forgets the resources of an environment: another one has
+// others. The caller holds s.mu, or the service is not shared yet.
+func (s *Service) resetEnvironmentLocked() {
+	s.settings = &entry[remote.AppSettings]{}
+	s.inventory = &entry[remote.Inventory]{}
 	s.doctors = newCache[doctorKey, remote.DoctorReport](doctorLimit)
 	s.profiles = newCache[string, *remote.Profile](profileLimit)
 	s.versions = newCache[versionsKey, []remote.AvailableVersion](versionsLimit)
 	s.aliases = newCache[string, []remote.VersionAlias](aliasLimit)
 	s.infos = newCache[string, remote.PluginInfo](infoLimit)
+	s.projects = &entry[remote.Projects]{}
+	s.pictures = &entry[scene.Scene]{}
+	s.detections = newCache[string, remote.Detection](detectLimit)
+	s.shells, s.system = &entry[remote.Shells]{}, &entry[remote.System]{}
+	s.shellsAnew, s.systemAnew = false, false
 }
 
 // markAllLocked marks every resource out of date. The caller holds s.mu.
 func (s *Service) markAllLocked() {
 	s.settings.dirty = true
 	s.web.dirty = true
+	s.environments.dirty = true
 	s.inventory.dirty = true
 	s.tasks.dirty = true
 	s.task.mark(nil)
@@ -510,4 +576,11 @@ func (s *Service) markAllLocked() {
 	s.versions.mark(nil)
 	s.aliases.mark(nil)
 	s.infos.mark(nil)
+	s.projects.dirty = true
+	s.pictures.dirty = true
+	s.detections.mark(nil)
+	s.shells.dirty = true
+	s.system.dirty = true
+	s.installers.mark(nil)
+	s.offers.mark(nil)
 }

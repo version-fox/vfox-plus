@@ -16,6 +16,7 @@ package settings_test
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -38,10 +39,13 @@ func decode(t *testing.T, text string) interface{} {
 func TestSettingsRoundTrip(t *testing.T) {
 	original := settings.AppSettings{
 		Theme: settings.ThemeDark, UseSystemColor: false, SeedColor: 0xFF123456,
+		Motion:           settings.MotionReduced,
 		Language:         settings.LanguageSimplifiedChinese,
 		VfoxExecutable:   "/opt/vfox",
 		ExtraEnvironment: map[string]string{"A": "1"},
 		RailExpanded:     true,
+		OverviewList:     true,
+		ActivityView:     "loom",
 		Lightweight:      true,
 		WebRemote:        true,
 		WebPort:          9000,
@@ -68,7 +72,7 @@ func TestSettingsWriteTheKeysOfTheSpecificationInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	keys := []string{`"theme"`, `"useSystemColor"`, `"seedColor"`, `"language"`, `"extraEnvironment"`, `"railExpanded"`, `"lightweight"`, `"webRemote"`, `"searches"`, `"updateMirror"`}
+	keys := []string{`"theme"`, `"useSystemColor"`, `"seedColor"`, `"motion"`, `"language"`, `"extraEnvironment"`, `"railExpanded"`, `"overviewList"`, `"lightweight"`, `"webRemote"`, `"searches"`, `"updateMirror"`}
 	previous := -1
 	for _, key := range keys {
 		index := strings.Index(text, key)
@@ -77,7 +81,7 @@ func TestSettingsWriteTheKeysOfTheSpecificationInOrder(t *testing.T) {
 		}
 		previous = index
 	}
-	for _, absent := range []string{"vfoxExecutable", "webInterface", "webPort", "webCertificate", "webKey", "remoteAccess"} {
+	for _, absent := range []string{"vfoxExecutable", "activityView", "webInterface", "webPort", "webCertificate", "webKey", "remoteAccess"} {
 		if strings.Contains(text, absent) {
 			t.Errorf("%s must be omitted while it is not set: %s", absent, text)
 		}
@@ -86,14 +90,15 @@ func TestSettingsWriteTheKeysOfTheSpecificationInOrder(t *testing.T) {
 
 func TestSettingsIgnoreMalformedValuesAndKeepUnknownKeys(t *testing.T) {
 	parsed := settings.SettingsFromJSON(decode(t, `{"theme":"purple","useSystemColor":"yes",`+
-		`"seedColor":"#fff","language":42,"vfoxExecutable":"",`+
-		`"extraEnvironment":{"A":"1","B":2},"railExpanded":1,"webInterface":"yes","lightweight":1,`+
-		`"webRemote":"on","webPort":"8080","webCertificate":7,"remoteAccess":"yes","future":true}`))
+		`"seedColor":"#fff","motion":"wild","language":42,"vfoxExecutable":"",`+
+		`"extraEnvironment":{"A":"1","B":2},"railExpanded":1,"overviewList":1,"webInterface":"yes","lightweight":1,`+
+		`"webRemote":"on","webPort":"8080","webCertificate":7,"remoteAccess":"yes","activityView":2,"future":true}`))
 	if parsed.Theme != settings.ThemeSystem || !parsed.UseSystemColor ||
-		parsed.SeedColor != settings.DefaultSeedColor || parsed.Language != settings.LanguageSystem ||
+		parsed.SeedColor != settings.DefaultSeedColor || parsed.Motion != settings.MotionSystem ||
+		parsed.Language != settings.LanguageSystem ||
 		parsed.VfoxExecutable != "" || !reflect.DeepEqual(parsed.ExtraEnvironment, map[string]string{"A": "1"}) ||
-		parsed.RailExpanded || parsed.Lightweight || parsed.WebRemote ||
-		parsed.WebPort != 0 || parsed.WebCertificate != "" {
+		parsed.RailExpanded || parsed.OverviewList || parsed.Lightweight || parsed.WebRemote ||
+		parsed.WebPort != 0 || parsed.WebCertificate != "" || parsed.ActivityView != "" {
 		t.Errorf("got %#v", parsed)
 	}
 	raw, err := json.Marshal(parsed)
@@ -111,6 +116,23 @@ func TestSettingsIgnoreMalformedValuesAndKeepUnknownKeys(t *testing.T) {
 	}
 	if got := settings.SettingsFromJSON(decode(t, `{"seedColor":true}`)); got.SeedColor != settings.DefaultSeedColor {
 		t.Errorf("a boolean is not a colour: %#v", got)
+	}
+}
+
+func TestSettingsKeepHowMuchTheInterfaceMoves(t *testing.T) {
+	for text, want := range map[string]settings.MotionPreference{
+		`{}`:                   settings.MotionSystem,
+		`{"motion":"system"}`:  settings.MotionSystem,
+		`{"motion":"full"}`:    settings.MotionFull,
+		`{"motion":"reduced"}`: settings.MotionReduced,
+		`{"motion":true}`:      settings.MotionSystem,
+	} {
+		if got := settings.SettingsFromJSON(decode(t, text)).Motion; got != want {
+			t.Errorf("%s: got %q, want %q", text, got, want)
+		}
+	}
+	if settings.DefaultSettings().Equal(settings.SettingsFromJSON(decode(t, `{"motion":"full"}`))) {
+		t.Error("settings that differ in motion are not equal")
 	}
 }
 
@@ -165,6 +187,8 @@ func TestSettingsCompareByValue(t *testing.T) {
 	}
 	for name, change := range map[string]func(*settings.AppSettings){
 		"the lightweight mode":        func(s *settings.AppSettings) { s.Lightweight = true },
+		"the list of the overview":    func(s *settings.AppSettings) { s.OverviewList = true },
+		"the picture of the tasks":    func(s *settings.AppSettings) { s.ActivityView = "orbit" },
 		"the access of other devices": func(s *settings.AppSettings) { s.WebRemote = true },
 		"the port":                    func(s *settings.AppSettings) { s.WebPort = 9000 },
 		"the certificate":             func(s *settings.AppSettings) { s.WebCertificate = "cert.pem" },
@@ -264,6 +288,29 @@ func TestThePublicAddressOfTheWebInterface(t *testing.T) {
 	}
 }
 
+// The colour scheme follows the accent of the desktop while the settings say so and there is one, and else the colour
+// that the settings choose.
+func TestTheSeedOfTheColourScheme(t *testing.T) {
+	s := settings.DefaultSettings()
+	s.SeedColor = 0xFF3F6FD8
+	for _, check := range []struct {
+		name         string
+		system       bool
+		accent, want uint32
+	}{
+		{"the accent of the desktop", true, 0xFF8800CC, 0xFF8800CC},
+		{"an accent is opaque", true, 0x808800CC, 0xFF8800CC},
+		{"a desktop without an accent", true, 0, 0xFF3F6FD8},
+		{"a transparent accent is none", true, 0x008800CC, 0xFF3F6FD8},
+		{"the colour of the settings", false, 0xFF8800CC, 0xFF3F6FD8},
+	} {
+		s.UseSystemColor = check.system
+		if got := s.ColorSeed(check.accent); got != check.want {
+			t.Errorf("%s: %#x, want %#x", check.name, got, check.want)
+		}
+	}
+}
+
 func TestLanguageCodes(t *testing.T) {
 	if settings.LanguageSystem.LanguageCode() != "" || settings.LanguageEnglish.LanguageCode() != "en" ||
 		settings.LanguageSimplifiedChinese.LanguageCode() != "zh" {
@@ -332,5 +379,83 @@ func TestJsonStoreCorruptedFile(t *testing.T) {
 	}
 	if got := (settings.JSONFileSettingsStore{Path: path}.Load()); !got.Equal(settings.DefaultSettings()) {
 		t.Errorf("got %#v", got)
+	}
+}
+
+// The settings of other environments are kept by their ID, besides those of the
+// machine of the application, which stay at the top level.
+func TestSettingsOfEnvironments(t *testing.T) {
+	var decoded interface{}
+	if err := json.Unmarshal([]byte(`{"vfoxExecutable": "/usr/bin/vfox", "environments": {
+		"wsl:Ubuntu": {"vfoxExecutable": "/opt/vfox", "extraEnvironment": {"A": "1", "B": 2}},
+		"container:0123456789ab": {}, "local": {"vfoxExecutable": "/x"}, "": {"vfoxExecutable": "/y"}, "bad": 1}}`), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	s := settings.SettingsFromJSON(decoded)
+	want := map[string]settings.EnvironmentSettings{"wsl:Ubuntu": {VfoxExecutable: "/opt/vfox", ExtraEnvironment: map[string]string{"A": "1"}}}
+	if !maps.EqualFunc(s.Environments, want, settings.EnvironmentSettings.Equal) {
+		t.Fatalf("environments %+v", s.Environments)
+	}
+	if s.Environment(settings.LocalEnvironment).VfoxExecutable != "/usr/bin/vfox" || s.Environment("wsl:Ubuntu").VfoxExecutable != "/opt/vfox" {
+		t.Errorf("environment %+v", s)
+	}
+	encoded, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again interface{}
+	if err := json.Unmarshal(encoded, &again); err != nil {
+		t.Fatal(err)
+	}
+	if !settings.SettingsFromJSON(again).Equal(s) {
+		t.Errorf("read back %s", encoded)
+	}
+	changed := s.Clone()
+	e := changed.Environment("wsl:Ubuntu")
+	e.ExtraEnvironment["A"] = "2"
+	changed.SetEnvironment("wsl:Ubuntu", e)
+	if changed.Equal(s) || s.Environments["wsl:Ubuntu"].ExtraEnvironment["A"] != "1" {
+		t.Errorf("a change of a clone: %+v", s.Environments)
+	}
+	changed.SetEnvironment("wsl:Ubuntu", settings.EnvironmentSettings{})
+	changed.SetEnvironment(settings.LocalEnvironment, settings.EnvironmentSettings{})
+	if len(changed.Environments) != 0 || changed.VfoxExecutable != "" || changed.ExtraEnvironment == nil {
+		t.Errorf("forgotten: %+v", changed)
+	}
+}
+
+// The folders of the projects of each environment are kept with its settings, each
+// once.
+func TestTheProjectsOfEnvironments(t *testing.T) {
+	var decoded interface{}
+	if err := json.Unmarshal([]byte(`{"projects": ["/work/a", "/work/a", "", 3, "/work/b"],
+		"environments": {"wsl:Ubuntu": {"projects": ["/home/me/c"]}}}`), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	s := settings.SettingsFromJSON(decoded)
+	if !reflect.DeepEqual(s.Projects, []string{"/work/a", "/work/b"}) ||
+		!reflect.DeepEqual(s.Environment("wsl:Ubuntu").Projects, []string{"/home/me/c"}) {
+		t.Fatalf("%+v %+v", s.Projects, s.Environments)
+	}
+	encoded, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again interface{}
+	if err := json.Unmarshal(encoded, &again); err != nil {
+		t.Fatal(err)
+	}
+	if !settings.SettingsFromJSON(again).Equal(s) {
+		t.Errorf("read back %s", encoded)
+	}
+	changed := s.Clone()
+	local := changed.Environment(settings.LocalEnvironment)
+	local.Projects = append(local.Projects[:1], "/work/c")
+	changed.SetEnvironment(settings.LocalEnvironment, local)
+	if changed.Equal(s) || s.Projects[1] != "/work/b" {
+		t.Errorf("a change of a clone: %+v", s.Projects)
+	}
+	if local.SameLaunch(s.Environment(settings.LocalEnvironment)) == false || local.Equal(s.Environment(settings.LocalEnvironment)) {
+		t.Error("projects change nothing about how vfox runs")
 	}
 }

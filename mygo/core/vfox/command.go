@@ -77,6 +77,11 @@ type VfoxCommand struct {
 	RequiresHookEnvironment bool
 }
 
+// IsInstall reports whether the command installs a version.
+func (c VfoxCommand) IsInstall() bool {
+	return c.Operation == OperationInstall || c.Operation == OperationInstallUse
+}
+
 // Subject is the SDK and version as `name@version`, or just the name.
 func (c VfoxCommand) Subject() string {
 	if c.Sdk != "" && c.Version != "" {
@@ -101,6 +106,17 @@ func (c VfoxCommand) Alias() string {
 // CommandLine is the command line, as shown in the task output.
 func (c VfoxCommand) CommandLine() string {
 	return "vfox " + strings.Join(c.Arguments, " ")
+}
+
+// OutdatedError reports that vfox is older than MinimumVfoxVersion, which the
+// application reads from but changes nothing with.
+type OutdatedError struct {
+	// Version is the version of vfox.
+	Version string
+}
+
+func (e *OutdatedError) Error() string {
+	return "vfox " + e.Version + " is too old to make changes: upgrade it to vfox " + MinimumVfoxVersion + " or later"
 }
 
 // VfoxError reports that a vfox invocation failed.

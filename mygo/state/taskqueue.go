@@ -27,6 +27,7 @@ import (
 	"time"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 )
 
@@ -87,8 +88,12 @@ type VfoxTask struct {
 	ID int
 	// Command is the command that is executed.
 	Command vfox.VfoxCommand
+	// Environment is the ID of the environment that the command runs in (see
+	// package env).
+	Environment string
 	// CreatedAt is when the task was queued.
 	CreatedAt    time.Time
+	lane         *lane
 	maxLogLines  int
 	keptLogLines int
 	logDir       string
@@ -105,6 +110,7 @@ type VfoxTask struct {
 	status       TaskStatus
 	progress     float64
 	hasProgress  bool
+	stage        vfox.InstallStage
 	startedAt    time.Time
 	hasStarted   bool
 	finishedAt   time.Time
@@ -115,10 +121,13 @@ type VfoxTask struct {
 	hasError     bool
 	// finalizer releases a resource the task owns, such as the private copy
 	// of a local plugin file. It runs exactly once, when the task is
-	// announced as finished or when the queue is disposed. It is set when
-	// the task is enqueued, so that a task which finishes immediately
-	// cannot outrun the registration of the resource.
+	// announced as finished, cancelled before it ran or when the queue is
+	// disposed. It is set when the task is enqueued, so that a task which
+	// finishes immediately cannot outrun the registration of the resource.
 	finalizer func()
+	// done is closed once the task has been announced as finished.
+	done      chan struct{}
+	announced sync.Once
 }
 
 func newTask(id int, command vfox.VfoxCommand, maxLogLines, keptLogLines int, logDir string) *VfoxTask {
@@ -131,8 +140,14 @@ func newTask(id int, command vfox.VfoxCommand, maxLogLines, keptLogLines int, lo
 	return &VfoxTask{
 		ID: id, Command: command, CreatedAt: time.Now(),
 		maxLogLines: maxLogLines, keptLogLines: keptLogLines, logDir: logDir, status: TaskQueued,
+		done: make(chan struct{}),
 	}
 }
+
+// Done is closed once the task has finished and the listeners of its queue have
+// been told. That of a task that the disposal of the queue drops before it ran
+// stays open.
+func (t *VfoxTask) Done() <-chan struct{} { return t.done }
 
 // Status returns the current status.
 func (t *VfoxTask) Status() TaskStatus {
@@ -147,6 +162,14 @@ func (t *VfoxTask) Progress() (float64, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.progress, t.hasProgress
+}
+
+// Stage returns the stage that an installation has reached, as vfox said, empty
+// for another task and before vfox said any.
+func (t *VfoxTask) Stage() vfox.InstallStage {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.stage
 }
 
 // StartedAt returns when the process started.
@@ -207,6 +230,11 @@ func (t *VfoxTask) LastLine() (string, bool) {
 
 func (t *VfoxTask) append(line string, isError bool) {
 	t.mu.Lock()
+	if t.Command.IsInstall() {
+		if stage := vfox.ParseInstallStage(line); stage != "" && followsStage(t.stage, stage) {
+			t.stage = stage
+		}
+	}
 	if progress := vfox.ParseDownloadProgress(line); progress >= 0 {
 		t.progress, t.hasProgress = progress, true
 	} else {
@@ -223,6 +251,22 @@ func (t *VfoxTask) append(line string, isError bool) {
 	}
 	t.mu.Unlock()
 	t.NotifyListeners()
+}
+
+// followsStage reports whether an installation at stage from can go on to
+// stage to. vfox writes its progress bar to standard error and its words to
+// standard output, which are read apart, so that the bar and the words can come
+// out of order: the download follows the look-up only, and no look-up follows
+// a download, which a checksum follows. A package of an installation after the
+// first begins with a look-up of its own.
+func followsStage(from, to vfox.InstallStage) bool {
+	switch to {
+	case vfox.StageDownloading:
+		return from == "" || from == vfox.StageResolving || from == vfox.StageDownloading
+	case vfox.StageResolving:
+		return from != vfox.StageDownloading
+	}
+	return true
 }
 
 // appendTail appends line to lines and drops the oldest ones beyond limit.
@@ -299,6 +343,10 @@ func (t *VfoxTask) settle(code int) {
 	case t.status == TaskCancelled:
 	case code == 0:
 		t.status = TaskSucceeded
+		if t.Command.IsInstall() {
+			// vfox says nothing of the stages of a version that it has already.
+			t.stage = vfox.StageInstalled
+		}
 	default:
 		t.status = TaskFailed
 		message := t.summaryLocked()
@@ -427,13 +475,18 @@ func (t *VfoxTask) fail(message string) {
 // runFinalizer releases the resource the task owns, if any. It runs at most
 // once, even when the queue is disposed while the task is running.
 func (t *VfoxTask) runFinalizer() {
-	t.mu.Lock()
-	finalizer := t.finalizer
-	t.finalizer = nil
-	t.mu.Unlock()
-	if finalizer != nil {
+	if finalizer := t.takeFinalizer(); finalizer != nil {
 		finalizer()
 	}
+}
+
+// takeFinalizer is the finalizer of the task, which it gives out once.
+func (t *VfoxTask) takeFinalizer() func() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	finalizer := t.finalizer
+	t.finalizer = nil
+	return finalizer
 }
 
 // taskOutput feeds the output of a process into a task, line by line.
@@ -474,18 +527,23 @@ func (o *taskOutput) close() {
 	}
 }
 
-// TaskQueue runs state-changing vfox commands one after another.
+// TaskQueue runs state-changing vfox commands.
 //
 // vfox does not lock its data directory, so concurrent installs, uses and
-// removals could corrupt `.vfox.toml` or the symlinks. The queue therefore
-// runs at most one command at a time, in the order they were enqueued.
-// LockPath, when set, extends that guarantee across processes (the
-// applications of two users, or the end-to-end tests, may run side by side on
-// one vfox data directory): every task holds a cross-process lock on the file
-// while its process runs. An empty path disables it, as in tests.
+// removals could corrupt `.vfox.toml` or the symlinks. The queue therefore runs
+// at most one command at a time in each environment, in the order they were
+// enqueued, and commands of different environments side by side: each has a data
+// directory of its own. The lock path of an environment, when set, extends that
+// guarantee across processes (the applications of two users, or the end-to-end
+// tests, may run side by side on one vfox data directory): every task holds a
+// cross-process lock on the file while its process runs. An empty path disables
+// it, as in tests.
+//
+// The queue itself enqueues for the environment of the machine of the
+// application, with the client it was made for; View gives the queue of another
+// environment.
 type TaskQueue struct {
 	Notifier
-	cli *vfox.Client
 	// MaxLogLines caps how many log lines each task keeps.
 	MaxLogLines int
 	// KeptLogLines caps how many log lines each finished task keeps. Older
@@ -500,14 +558,29 @@ type TaskQueue struct {
 	// MaxFinishedTasks caps how many finished tasks are kept before the
 	// oldest are forgotten.
 	MaxFinishedTasks int
-	// LockPath is the cross-process lock held while a task runs.
+	// LockPath is the cross-process lock held while a task of the machine of the
+	// application runs.
 	LockPath string
 
 	mu       sync.Mutex
 	all      *list.List // of *VfoxTask, in enqueue order
 	finished Emitter[*VfoxTask]
 	nextID   int
-	running  *VfoxTask
+	local    *lane
+	lanes    map[string]*lane
+	// finalizing are closed once the finalizers that run apart have ended.
+	finalizing []chan struct{}
+}
+
+// lane is the tasks of one environment, which run one at a time.
+type lane struct {
+	environment string
+	cli         *vfox.Client
+	// lockPath is the cross-process lock of the environment; empty for none. That
+	// of the machine of the application is the LockPath of the queue.
+	lockPath string
+	// running is guarded by the lock of the queue.
+	running *VfoxTask
 }
 
 // NewTaskQueue creates a queue on cli. A limit of zero takes the default: 2000
@@ -520,10 +593,25 @@ func NewTaskQueue(cli *vfox.Client, maxLogLines, maxFinishedTasks int) *TaskQueu
 	if maxFinishedTasks <= 0 {
 		maxFinishedTasks = defaultMaxFinishedTasks
 	}
+	local := &lane{environment: env.LocalID, cli: cli}
 	return &TaskQueue{
-		cli: cli, MaxLogLines: maxLogLines, MaxFinishedTasks: maxFinishedTasks,
-		all: list.New(), nextID: 1,
+		MaxLogLines: maxLogLines, MaxFinishedTasks: maxFinishedTasks,
+		all: list.New(), nextID: 1, local: local, lanes: map[string]*lane{env.LocalID: local},
 	}
+}
+
+// View returns the queue of an environment, whose commands run with cli, holding
+// the cross-process lock at lockPath when it is set. The views of one ID share
+// their tasks; the first one sets the client and the lock.
+func (q *TaskQueue) View(environment string, cli *vfox.Client, lockPath string) *TaskView {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	found, ok := q.lanes[environment]
+	if !ok {
+		found = &lane{environment: environment, cli: cli, lockPath: lockPath}
+		q.lanes[environment] = found
+	}
+	return &TaskView{queue: q, lane: found}
 }
 
 // Tasks returns all known tasks, newest first.
@@ -582,9 +670,13 @@ func (q *TaskQueue) Enqueue(command vfox.VfoxCommand) *VfoxTask {
 // existing task is returned and the finalizer runs immediately, because no
 // new task takes ownership of the resource.
 func (q *TaskQueue) EnqueueWithFinalizer(command vfox.VfoxCommand, finalizer func()) *VfoxTask {
+	return q.enqueue(q.local, command, finalizer)
+}
+
+func (q *TaskQueue) enqueue(in *lane, command vfox.VfoxCommand, finalizer func()) *VfoxTask {
 	q.mu.Lock()
 	for element := q.all.Front(); element != nil; element = element.Next() {
-		if task := element.Value.(*VfoxTask); task.Status().IsActive() && sameCommand(task.Command, command) {
+		if task := element.Value.(*VfoxTask); task.lane == in && task.Status().IsActive() && sameCommand(task.Command, command) {
 			q.mu.Unlock()
 			if finalizer != nil {
 				finalizer()
@@ -593,6 +685,7 @@ func (q *TaskQueue) EnqueueWithFinalizer(command vfox.VfoxCommand, finalizer fun
 		}
 	}
 	task := newTask(q.nextID, command, q.MaxLogLines, q.KeptLogLines, q.TaskLogDir)
+	task.lane, task.Environment = in, in.environment
 	if finalizer != nil {
 		task.finalizer = finalizer
 	}
@@ -605,9 +698,9 @@ func (q *TaskQueue) EnqueueWithFinalizer(command vfox.VfoxCommand, finalizer fun
 	return task
 }
 
-// Retry queues the command of task again.
+// Retry queues the command of task again, in its environment.
 func (q *TaskQueue) Retry(task *VfoxTask) *VfoxTask {
-	return q.Enqueue(task.Command)
+	return q.enqueue(task.lane, task.Command, nil)
 }
 
 // Cancel cancels task: a queued task is dropped, a running process is
@@ -616,6 +709,7 @@ func (q *TaskQueue) Cancel(task *VfoxTask) {
 	previous, process := task.cancel()
 	switch previous {
 	case TaskQueued:
+		q.finalizeApart(task)
 		q.announce(task)
 	case TaskRunning:
 		if process != nil {
@@ -629,11 +723,14 @@ func (q *TaskQueue) Cancel(task *VfoxTask) {
 }
 
 // ClearFinished forgets every finished task.
-func (q *TaskQueue) ClearFinished() {
+func (q *TaskQueue) ClearFinished() { q.clearFinished(nil) }
+
+// clearFinished forgets the finished tasks of a lane, or of every one for nil.
+func (q *TaskQueue) clearFinished(in *lane) {
 	q.mu.Lock()
 	for element := q.all.Front(); element != nil; {
 		next := element.Next()
-		if !element.Value.(*VfoxTask).Status().IsActive() {
+		if task := element.Value.(*VfoxTask); (in == nil || task.lane == in) && !task.Status().IsActive() {
 			q.all.Remove(element)
 		}
 		element = next
@@ -642,11 +739,15 @@ func (q *TaskQueue) ClearFinished() {
 	q.NotifyListeners()
 }
 
-// ActiveTask returns the active task matching the given fields, if any. An
-// empty field matches every value.
+// ActiveTask returns the active task of the machine of the application matching
+// the given fields, if any. An empty field matches every value.
 func (q *TaskQueue) ActiveTask(operation vfox.VfoxOperation, sdk, version string) *VfoxTask {
+	return q.activeTask(q.local, operation, sdk, version)
+}
+
+func (q *TaskQueue) activeTask(in *lane, operation vfox.VfoxOperation, sdk, version string) *VfoxTask {
 	for _, task := range q.Tasks() {
-		if !task.Status().IsActive() {
+		if task.lane != in || !task.Status().IsActive() {
 			continue
 		}
 		command := task.Command
@@ -664,38 +765,41 @@ func (q *TaskQueue) ActiveTask(operation vfox.VfoxOperation, sdk, version string
 	return nil
 }
 
-// pump starts the next queued task, unless one is running.
+// pump starts the next queued task of every environment that runs none.
 func (q *TaskQueue) pump() {
 	q.mu.Lock()
-	if q.running != nil || q.IsDisposed() {
+	if q.IsDisposed() {
 		q.mu.Unlock()
 		return
 	}
-	var upcoming *VfoxTask
+	var started []*VfoxTask
 	for element := q.all.Front(); element != nil; element = element.Next() {
 		// The task is running from now on, so that cancelling it before its
 		// process has started kills the process once it has.
-		if task := element.Value.(*VfoxTask); task.begin() {
-			upcoming = task
-			break
+		if task := element.Value.(*VfoxTask); task.lane.running == nil && task.begin() {
+			task.lane.running = task
+			started = append(started, task)
 		}
 	}
-	q.running = upcoming
 	q.mu.Unlock()
-	if upcoming == nil {
+	if len(started) == 0 {
 		return
 	}
-	upcoming.NotifyListeners()
+	for _, task := range started {
+		task.NotifyListeners()
+	}
 	q.NotifyListeners()
-	go q.execute(upcoming)
+	for _, task := range started {
+		go q.execute(task)
+	}
 }
 
-// execute runs task to its end, then starts the next one.
+// execute runs task to its end, then starts the next one of its environment.
 func (q *TaskQueue) execute(task *VfoxTask) {
 	q.run(task)
 	q.announce(task)
 	q.mu.Lock()
-	q.running = nil
+	task.lane.running = nil
 	q.mu.Unlock()
 	q.pump()
 }
@@ -708,8 +812,12 @@ func (q *TaskQueue) run(task *VfoxTask) {
 			task.fail(errorString(recovered))
 		}
 	}()
-	if q.LockPath != "" {
-		lock := core.NewProcessLock(q.LockPath)
+	lockPath := task.lane.lockPath
+	if task.lane == q.local {
+		lockPath = q.LockPath
+	}
+	if lockPath != "" {
+		lock := core.NewProcessLock(lockPath)
 		if err := lock.Lock(); err != nil {
 			task.fail(errorMessage(err))
 			return
@@ -717,7 +825,7 @@ func (q *TaskQueue) run(task *VfoxTask) {
 		defer lock.Unlock()
 	}
 	output := &taskOutput{task: task}
-	process, err := q.cli.Start(task.Command, output)
+	process, err := task.lane.cli.Start(task.Command, output)
 	if err != nil {
 		task.fail(errorMessage(err))
 		return
@@ -733,6 +841,7 @@ func (q *TaskQueue) run(task *VfoxTask) {
 
 // announce tells the listeners that task has finished.
 func (q *TaskQueue) announce(task *VfoxTask) {
+	defer task.announced.Do(func() { close(task.done) })
 	task.runFinalizer()
 	task.NotifyListeners()
 	if q.IsDisposed() {
@@ -755,7 +864,31 @@ func (q *TaskQueue) trimFinishedLocked() {
 	}
 }
 
-// Dispose kills running processes and releases every resource.
+// finalizeApart runs the finalizer of task without the caller waiting for it,
+// such as a window that cancels a task: it may reach into another environment,
+// which takes a while.
+func (q *TaskQueue) finalizeApart(task *VfoxTask) {
+	finalizer := task.takeFinalizer()
+	if finalizer == nil {
+		return
+	}
+	done := make(chan struct{})
+	q.mu.Lock()
+	q.finalizing = append(q.finalizing, done)
+	q.mu.Unlock()
+	go func() {
+		defer close(done)
+		finalizer()
+	}()
+}
+
+// disposeWait is the longest that Dispose waits for the tasks to end and for the
+// finalizers, so that an environment that does not answer does not keep the
+// application from quitting.
+const disposeWait = 10 * time.Second
+
+// Dispose kills running processes, waits for them to end, so that what ends them
+// in their environment can still reach it, and releases every resource.
 func (q *TaskQueue) Dispose() {
 	// The queue is marked first: a process that starts from now on is killed
 	// by run, and one that runs is killed here.
@@ -768,10 +901,30 @@ func (q *TaskQueue) Dispose() {
 		}
 	}
 	// A queued task never reaches execute, so its finalizer would never run.
-	// runFinalizer runs at most once per task, even for a task that is
-	// finishing concurrently.
+	// A finalizer runs at most once, even for a task that is finishing
+	// concurrently.
 	for _, task := range tasks {
-		task.runFinalizer()
+		q.finalizeApart(task)
+	}
+	q.mu.Lock()
+	var waits []<-chan struct{}
+	for _, in := range q.lanes {
+		if in.running != nil {
+			waits = append(waits, in.running.Done())
+		}
+	}
+	for _, done := range q.finalizing {
+		waits = append(waits, done)
+	}
+	q.finalizing = nil
+	q.mu.Unlock()
+	late := time.After(disposeWait)
+	for _, done := range waits {
+		select {
+		case <-done:
+		case <-late:
+			return
+		}
 	}
 }
 
