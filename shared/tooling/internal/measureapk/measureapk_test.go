@@ -1544,6 +1544,45 @@ func TestMeasurePairingConfirmsADialogOfTheTrustThatTookThePlaceOfTheMessage(t *
 	}
 }
 
+// TestMeasurePairingTapsTheTrustAgainWhereADialogOfTheSystemTookTheTap checks an emulator of CI whose launcher did not
+// answer just as the dialog of the trust was tapped: the dialog of the system took the tap, and that of the trust went on
+// asking after it was gone. The run taps its button again.
+func TestMeasurePairingTapsTheTrustAgainWhereADialogOfTheSystemTookTheTap(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "link.txt")
+	if err := os.WriteFile(link, []byte("https://10.0.2.2:8443/auth/connect/tok123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const trust = "540 1880"
+	m := guideMachine()
+	d := &fakeDevice{machine: m, logs: []string{""}}
+	covered := false
+	m.afterDump = func() {
+		if m.now == "confirm" && !covered {
+			covered, m.anr = true, true
+		}
+	}
+	m.tapped = func(tap string) {
+		if tap == trust {
+			d.logs, d.logIndex = []string{pairedLogText("10.0.2.2", "AA:BB")}, 0
+		}
+	}
+	var output strings.Builder
+	s := d.session()
+	s.log = &output
+	c := config{apk: "phone.apk", outputDir: dir, pairLinkFile: link, shots: filepath.Join(dir, "shots"), aapt2: "aapt2"}
+	if err := s.measure(c); err != nil {
+		t.Fatalf("measure = %v\n%s", err, output.String())
+	}
+	// The tap that the dialog of the system took, Wait, the tap again, then the four tabs.
+	if want := []string{trust, waitTap, trust, "135 2300", "405 2300", "675 2300", "945 2300"}; !slices.Equal(d.taps, want) {
+		t.Errorf("taps = %v, want %v", d.taps, want)
+	}
+	if !strings.Contains(output.String(), "the dialog of the pairing still asks") {
+		t.Errorf("the output does not say that the run tapped again:\n%s", output.String())
+	}
+}
+
 // TestMeasurePairingOpensTheLinkAgainWhereNoDialogCame checks a slow emulator, which took the tap that closed the
 // message that the computer did not answer only after the link was opened again, where it closed the dialog of the new
 // attempt: the run opens the link once more.

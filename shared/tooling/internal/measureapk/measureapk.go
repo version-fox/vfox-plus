@@ -93,6 +93,10 @@ const (
 	// retryPause the wait before the next one.
 	pairAttempts = 3
 	retryPause   = 5 * time.Second
+	// tapAgain is how long the dialog of the trust may still ask once its button was tapped before it is tapped again: the
+	// dialog of the system that says that a process does not answer can come over the app between the reading of the screen
+	// and the tap, and takes it. Once the app has the tap, its dialog shows that it pairs, without the button.
+	tapAgain = 20 * time.Second
 	// mobileTries is how many times the device is asked whether it reaches the computer without its WiFi (--mobile-network)
 	// before the WiFi stays.
 	mobileTries = 30
@@ -940,22 +944,32 @@ func (s *session) pairPhone(c config, pkg string, links *pairingLinks) ([]string
 	}
 }
 
-// awaitPairing waits until the log says that the app paired, and returns the match of that line, or until the dialog of
-// the pairing says that the computer did not answer it, whose screen it returns as failed. The strip of a paired app
-// says the same, but the dialog has the button that closes it.
+// awaitPairing waits, after the tap on the button that trusts the computer, until the log says that the app paired, and
+// returns the match of that line, or until the dialog of the pairing says that the computer did not answer it, whose
+// screen it returns as failed. The strip of a paired app says the same, but the dialog has the button that closes it. A
+// dialog that still asks after tapAgain never had the tap, which is made again.
 func (s *session) awaitPairing(timeout time.Duration) (match []string, failed *screen, err error) {
 	deadline := s.now().Add(timeout)
+	tapped := s.now()
 	for {
 		if match := s.logged(pairedLog); match != nil {
 			return match, nil, nil
 		}
-		if shot, derr := s.dump(); derr == nil && saysUnreachable(shot) {
-			if _, ok := lowestClickable(shot.elements, closeLabel); ok {
+		if shot, derr := s.dump(); derr == nil {
+			if _, closes := lowestClickable(shot.elements, closeLabel); closes && saysUnreachable(shot) {
 				// The app may have paired while the screen was read.
 				if match := s.logged(pairedLog); match != nil {
 					return match, nil, nil
 				}
 				return nil, &shot, nil
+			}
+			if target, asks := lowestClickable(shot.elements, confirmLabel); asks && s.now().Sub(tapped) >= tapAgain {
+				fmt.Fprintf(s.log, "the dialog of the pairing still asks %s after the tap: tapping its button again\n", tapAgain)
+				x, y := target.center()
+				if _, err := s.adb("shell", fmt.Sprintf("input tap %d %d", x, y)); err != nil {
+					return nil, nil, err
+				}
+				tapped = s.now()
 			}
 		}
 		if !s.now().Before(deadline) {

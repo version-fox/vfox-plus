@@ -234,7 +234,9 @@ tooling and to the pinned versions:
   output; a message that gave way to the dialog of the trust before the tool could close it, as a
   slow emulator shows the one of the attempt before, is confirmed there instead, and where no dialog
   comes, as where the emulator takes the tap that closed the message after the link was opened
-  again, the tool opens the link once more. A run that fails keeps the screen, the log of the app and what the device says of its
+  again, the tool opens the link once more. A dialog of the trust that still asks 20 s after its button
+  was tapped is tapped again: a dialog of the system, such as one that says the launcher does not
+  answer, can come over the app between the reading of the screen and the tap, and takes it. A run that fails keeps the screen, the log of the app and what the device says of its
   network. A cold start whose memory is not read, as where the app ended before the reading, keeps the log of the
   device, the screen and the report of `dumpsys activity exit-info`, and its error names the latest exit of a
   process of the app, and a restart of Android. The cold measurement of the first run is the artifact `memory-android`. The screenshots, the log of
