@@ -177,8 +177,9 @@ and that vfox+ runs on the computer.* and offers **Retry** (重试).
 
 If the session has ended, the pairing page shows *This phone must pair again* (需要重新配对).
 That happens after vfox-plus on the PC restarts, after *Other devices* is turned off, and
-when the session of 24 hours expires. Copy the new link on the PC, then on the pairing page
-tap **Paste** (粘贴) and **Connect** (连接).
+when the session of 24 hours expires. So does a phone that the app was restored to from a backup,
+such as a new one: a backup holds the saved PC, but nothing that signs in. Copy the new link on the
+PC, then on the pairing page tap **Paste** (粘贴) and **Connect** (连接).
 
 If the certificate of the PC has changed, the app refuses to connect and shows *The
 computer's certificate changed* (电脑的证书已经改变). Before you pair again, compare the

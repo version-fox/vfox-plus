@@ -612,8 +612,11 @@ It keeps one computer.
   public name) is trusted as it is and is not pinned, so that its renewal needs no pairing. The
   gateway trusts a certificate the same way (see [the gateway](#the-gateway)).
 - **Session.** A successful pairing answers `204 No Content` with the session cookie
-  `vfox-plus-session`. The phone keeps its value in a file of its private directory, with mode
-  `0600`, apart from the saved address and fingerprint, which hold no secret. It sends the cookie
+  `vfox-plus-session`. On Android the phone keeps its value in the secret storage of mygo, encrypted
+  with a key of the Android keystore that never leaves the phone: the system copies the private
+  directory of an app in a backup of it and to a new phone, which mygo cannot have it leave out, and
+  the copy holds nothing that signs in. Run on a computer, the app keeps it in a file of mode `0600`.
+  Either way it is apart from the saved address and fingerprint, which hold no secret. It sends the cookie
   with every call and with the event stream, and it does not follow redirects, so the cookie goes
   only to the address of the computer. *Disconnect* (in *Settings → This phone*) forgets the
   computer and the session on the phone. The API has no call that ends a session on the computer,

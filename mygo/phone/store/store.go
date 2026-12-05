@@ -17,13 +17,15 @@
 // (a name, an address and a fingerprint); the session is a credential, and it
 // is never written into the record.
 //
-// The file implementations in this package serve Linux, the tests and the
-// Android build. On Android they keep their files in the private directory of
-// the app, which no other app can read, and the session file has the mode 0600
-// as on Linux. The secret storage of mygo (the Android keystore) is not used
-// yet; an implementation on it must keep the same contract: Load reports
-// ErrNoRecord or ErrNoSession when nothing is saved, Forget is idempotent, and
-// a damaged value is ErrCorrupt.
+// The file implementations in this package serve Linux, the tests and, for the
+// record, the Android build. On Android they keep their files in the private
+// directory of the app, which no other app can read. The system copies that
+// directory in a backup of the app and to a new phone, and mygo cannot have it
+// leave the app out, so on Android the session is kept in the secret storage of
+// mygo instead (NewSecretSessionStore), encrypted with a key of the keystore
+// that never leaves the device. Every implementation keeps the same contract:
+// Load reports ErrNoRecord or ErrNoSession when nothing is saved, Forget is
+// idempotent, and a damaged value is ErrCorrupt.
 package store
 
 import (
