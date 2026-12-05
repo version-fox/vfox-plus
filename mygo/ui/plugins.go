@@ -63,7 +63,7 @@ func (a *App) pluginsPage(k kit.Ctx) {
 			matches := a.pages.pluginsFilter == filterAll || a.pages.pluginsFilter == "" ||
 				a.pages.pluginsFilter == filterOfficial && plugin.Official ||
 				a.pages.pluginsFilter == filterCommunity && !plugin.Official
-			if matches && (query == "" || strings.Contains(strings.ToLower(plugin.Name), query) || strings.Contains(plugin.Homepage, query)) {
+			if matches && (query == "" || strings.Contains(strings.ToLower(plugin.Name), query) || strings.Contains(strings.ToLower(plugin.Homepage), query)) {
 				visible = append(visible, plugin)
 			}
 		}
