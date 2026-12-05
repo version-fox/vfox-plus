@@ -249,6 +249,8 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
 - **空**：花形上的 `projectsEmptyTitle` / `projectsEmptyBody` 配 `projectsAdd`，下方是建议。
 - **详情**：方块标记、名称、路径（可选中、等宽）、刷新按钮；手动添加的项目有菜单 `projectsRemove`（文件保留）。安装能补上
   缺失时，填充按钮 `projectsInstallMissing` 为每个这样的工具排队 `vfox install --yes <插件>@<版本>`；缺的插件 vfox 会自己添加。
+  不可交给 vfox 的工具（如版本是路径，见 [CLI 契约](vfox-cli-contract.md#进程)）从不安装：该项显示
+  `projectsRefusedPath` 或 `projectsRefusedName`，不提供任何可运行的操作，`projectsInstallMissing` 与总览也不计入它。
   然后是工具的分段列表：头像、`<插件> <版本>`，以及 `projectsUses`、`projectsNotInstalled`、`projectsPluginMissing` 或
   `projectsCandidates`（部分版本号或别名对应的已安装版本）。项尾：一切正常时是勾号，安装中显示任务进度，`projectsInstall`，
   或使用候选版本的 `projectsUse`（多个候选时为拆分按钮），在该文件夹中排队 `vfox use --project <插件>@<版本>`。插件已添加的项

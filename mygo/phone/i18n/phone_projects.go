@@ -106,6 +106,14 @@ func init() {
 			"Plugin not added",
 			"插件未添加",
 		},
+		"toolRefusedPath": {
+			"Refused: with a path as a name or version, vfox could delete other folders",
+			"已拒绝：名称或版本是路径时，vfox 可能删除其他文件夹",
+		},
+		"toolRefusedName": {
+			"Refused: vfox takes no such plugin name or version",
+			"已拒绝：vfox 不接受这样的插件名或版本",
+		},
 		"toolInstalled": {
 			"Installed: {list}",
 			"已装：{list}",

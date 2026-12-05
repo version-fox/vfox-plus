@@ -87,6 +87,23 @@ func TestABadPartCostsOnlyThatPart(t *testing.T) {
 	}
 }
 
+// A shorthand is a version that vfox installs, and one that is a path would take
+// folders of the user with it (version-fox/vfox#899).
+func TestAShorthandIsNoPath(t *testing.T) {
+	profile, _, problems := parse(t, `{"shorthands": [{"name": "x/../../../../Documents", "meaning": "no"},
+		{"name": "x\\..\\..", "meaning": "no"}, {"name": "..", "meaning": "no"}, {"name": ".", "meaning": "no"},
+		{"name": "21-tem", "meaning": "Temurin"}]}`)
+	if len(profile.Shorthands) != 1 || profile.Shorthands[0].Name != "21-tem" {
+		t.Errorf("shorthands = %+v", profile.Shorthands)
+	}
+	for _, prefix := range []string{"error: shorthands[0].name", "error: shorthands[1].name", "error: shorthands[2].name",
+		"error: shorthands[3].name"} {
+		if !reports(problems, prefix) {
+			t.Errorf("no problem %q in %v", prefix, problems)
+		}
+	}
+}
+
 func TestAnEmptyListIsCarried(t *testing.T) {
 	// An empty list hides the section of the files after it; a list of which
 	// nothing can be read does not.

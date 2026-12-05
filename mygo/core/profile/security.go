@@ -24,6 +24,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	core "github.com/version-fox/vfox-plus/mygo/core"
 )
 
 // The sizes that a profile file and its parts may have.
@@ -104,6 +106,12 @@ func isPlainValue(value string) bool {
 func isArgument(value string) bool {
 	return value != "" && len(value) <= maxName && !strings.HasPrefix(value, "-") &&
 		!strings.ContainsFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+}
+
+// isVersionName reports whether name can be a version that vfox installs: one
+// argument without an @, which is not a path (see core.IsPath).
+func isVersionName(name string) bool {
+	return isArgument(name) && !strings.Contains(name, "@") && !core.IsPath(name)
 }
 
 // isSecureAddress reports whether address is an https address with a host.

@@ -18,8 +18,14 @@
   命令经一个固定的 shell 脚本[原样传递参数](environments.md#运行命令)。
 - 立即关闭标准输入。vfox 发现不在终端即永不提问；开着 stdin 会让意外提问挂起。
 - 标准输出与标准错误按 UTF-8 读取，坏字节替换。
-- 先校验用户输入再传递：插件名匹配 `^[A-Za-z0-9][A-Za-z0-9._+-]*$`，版本不得以 `-`
-  开头，不得含空白或 `@`，配置键为点分隔标识符。防止 `--all` 之类插件名的选项注入。
+- 先校验用户输入再传递：插件名匹配 `^[A-Za-z0-9][A-Za-z0-9._+-]*$`；版本不得以 `-`
+  开头，不得含空白或 `@`，也不得是路径，即不得含 `/` 或 `\`，也不得是 `.` 或 `..`；配置键为点分隔标识符。
+  防止 `--all` 之类插件名的选项注入。
+- 版本若是路径，会连带删掉用户的文件夹。vfox 1.1.0 把版本原样拼进自己的路径，安装前还会先删除该版本的文件夹
+  （[version-fox/vfox#899](https://github.com/version-fox/vfox/issues/899)），因此 `.vfox.toml`（可能来自任何人）里的
+  `testsdk = "x/../../../../Documents"` 会删掉用户的 `Documents`。所以无论版本来自项目、插件配置文件（其简写同样不得是路径）、
+  另一台设备还是用户填写的输入框，应用都不把这样的版本交给 vfox。插件自己的 `PreInstall` 钩子把名称解析成什么版本，由 vfox
+  自己检查。
 
 ### 环境
 
@@ -304,6 +310,7 @@ java = { version = "21-tem" }
 会列出每个插件及其版本，文件里的版本无法使用时为 `N/A`：未安装，或只写了一部分（`21`）或写的是别名（vfox 1.1.0 在这里不解析它们）。
 这样的工具即缺失。对它，应用提供写法只写一部分或用别名指到的已安装版本（`21` 指 `21.0.8`）供项目使用；没有时提供
 `vfox install --yes <插件>@<版本>`，它会先添加缺少的插件。应用从不运行 `vfox install --all`。
+缺失工具的插件名或版本若不可交给 vfox（见[进程](#进程)），应用不安装它：界面说明原因，而不提供安装。
 
 ### 机器上的 SDK
 
@@ -407,7 +414,7 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
 插件能理解的不止列出的名称：vfox-nodejs 接受版本的开头（`24`、`24.21`）与 `latest`；vfox-flutter 接受通道
 `stable` 与 `beta`（可带架构后缀），并以通道指向的版本命名安装；vfox-java 接受版本加发行版（`21-tem`、
 `temurin-21`、`21.0.8-tem`、`21-zulu-fx`）或抢先体验版（`28.ea-open`）；vfox-gradle 接受 `latest`；vfox-golang 接受 `latest` 与 `1.27rc3` 这样的候选版；vfox-python 接受 `latest`、`3.13` 或 `3.13t` 这样的部分版本号，以及 `graalpy-24.2.0` 这样的完整 GraalPy 名称。vfox-maven 与 vfox-php 接受 `latest`；vfox-php 在 Linux 和 macOS 上还接受 `-zts` 名称，如 `8.5.12-zts`，在 Windows 上接受 `-nts` 名称。vfox-dart 接受 `stable`、`dev` 与 `beta` 通道，它们解析为该通道上最新的版本，而一个发布在多个通道上的版本会为每个通道各列一次；vfox-kotlin 接受 `latest`（它是最新的发行版）与完整的版本名；vfox-dotnet 接受通道或发行版（`8`、`8.0`、`8.0.34`），可带 `-runtime` 或 `-aspnetcore` 后缀，预览版要用完整版本如 `11.0.0-rc.3`；通道与 `latest` 选的是最新的稳定版，只有通道里没有稳定版时才选预览版；vfox-cmake 接受 `latest`（它是最新的正式版，候选版排在它所属的正式版之后）与完整的版本名，不接受 `3.31` 这样的版本线。vfox-erlang 接受列表中的名称：`29.1.2` 这样的发行版，设置了 `USE_PREBUILT_OTP` 时也接受 `OTP-29.1.2` 这样的名称；`latest` 是列表中最新的发行版。列表可以读取时，列表中没有的名称会在下载前被拒绝；读取失败时由下载决定。两类名称不做此检查：`master`、`maint` 与 `maint-<number>` 分支（它们通过分支地址获取，完整的源码安装未检查），以及 macOS 上设置了 `USE_PREBUILT_OTP` 时的 `master-latest`、`maint-latest` 与 `maint-<number>-latest`（见 #39）；其他以 `latest` 结尾的名称会被检查（见 #34）。预编译安装按 `29.1.2` 记录，`vfox exec` 不会把 `OTP-29.1.2` 映射到它。`USE_PREBUILT_OTP` 接受 14.04 至 26.04 共七个 Ubuntu 版本；选项页签提供 20.04、22.04 与 24.04。vfox-clang 接受 `latest`，即列表标为 latest 的版本。vfox-deno 接受 `latest` 与 `2`、`2.1` 这样的版本线，后者解析为该线上最新的发行版；插件在解压后为 Deno 设置可执行位，所以 0.36.0 可以运行，0.2.3 之前的插件安装的 0.36.0 需要重新安装。vfox-scala 接受 `latest`（列表中的第一个版本），LTS 版本 `3.9.0` 以其版本号安装。vfox-zig 接受 `latest`（最新的稳定版）、`nightly`（master 分支的开发版）以及 `mach-latest` 这样的 Mach 名称；vfox 1.1.0 的 exec 不接受这些名称，需要用版本名。vfox-groovy 接受 `latest`（最新的正式版）与完整的版本名，如 `4.0.33`，不接受 `4` 这样的部分版本号。vfox-etcd 接受完整的发行版名称，如 `3.7.3`，可以带 `v`，以及列表第一行的 `latest`，但不接受 `3.5` 这样的部分版本号。vfox-elixir 接受 `latest`（列表第一行，Linux 上是 `1.20-latest`；使用预编译构建时 `latest` 会在下载前停止）、`1.20.5` 这样的完整版本名，以及使用预编译构建时列表显示的 `1.20.5-otp-29` 这样的名称，它们带有所需的 Erlang/OTP 版本；没有 `-otp-N` 后缀的名称（如 `1.20.5`）不会列出，如果手动输入，安装会警告它可能无法用你的 Erlang/OTP 运行。所以应用会安装用户输入的任何名称，
-按其他版本一样检查（不能为空、不能以 `-` 开头、不含空白、不含 `@`），并在之后从 `vfox list` 取已安装的名称，
+按其他版本一样检查（不能为空、不能以 `-` 开头、不含空白、不含 `@`、不是路径），并在之后从 `vfox list` 取已安装的名称，
 因为通道不是已安装的名称。每个插件的[配置档案](architecture.md#插件配置档案)列出值得推荐的名称。
 
 ### 插件的环境
@@ -634,6 +641,8 @@ exit code。中断的 `vfox install` 残留取决于版本：
 
 这些对 vfox 1.1.0 成立。
 
+- 版本不加检查地拼进 vfox 的路径：见[进程](#进程)
+  （[version-fox/vfox#899](https://github.com/version-fox/vfox/issues/899)）。
 - `vfox add a b` 按插件报告失败但 exit 0。GUI 一次只加一个插件。
 - 插件 pre-install hook 连不上网（如坏代理），`vfox install` 可能报
   `Install maven@ success!` 而版本为空。任务输出与 exit code 一起作为用户所见。

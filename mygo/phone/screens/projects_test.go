@@ -253,6 +253,34 @@ func TestTheProjectPageSaysHowVfoxAnswersEachTool(t *testing.T) {
 	}
 }
 
+// A .vfox.toml may name anything, and vfox takes a version into the paths of its
+// folders (version-fox/vfox#899): the computer says which tools it may not be
+// asked for, and the page offers nothing that installs them.
+func TestAToolThatTheComputerRefusesSaysWhyAndIsNotInstalled(t *testing.T) {
+	fake := projectFake(t)
+	fake.Projects = &remote.Projects{Projects: []remote.Project{
+		{Path: "/home/me/bad", Name: "bad", Source: remote.ProjectAdded, File: true, Missing: 2, Tools: []remote.ProjectTool{
+			{Sdk: "gradle", Required: "x?/../../../../Documents", Refused: remote.RefusedPath},
+			{Sdk: "nodejs", Required: "-x", Plugin: true, Refused: remote.RefusedName},
+		}},
+	}}
+	root, tt := projectWindow(t, fake)
+	projectOpen(t, root, tt, "/home/me/bad")
+	sdkWaitText(t, tt, "nodejs -x")
+	for _, want := range []string{
+		"gradle x?/../../../../Documents", "Refused: with a path as a name or version, vfox could delete other folders",
+		"Refused: vfox takes no such plugin name or version",
+	} {
+		if !sdkHasText(tt, want) {
+			t.Errorf("the page has no %q; the frame shows %q", want, tt.Texts())
+		}
+	}
+	if sdkHasText(tt, "Install") || sdkHasText(tt, "Install missing (2)") || sdkHasText(tt, "Install missing (1)") {
+		t.Errorf("an installation is offered: %q", tt.Texts())
+	}
+	sdkShot(t, tt, "project-refused")
+}
+
 func TestToolStatesInChinese(t *testing.T) {
 	i18n.SetLanguage(i18n.Chinese)
 	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
@@ -261,6 +289,8 @@ func TestToolStatesInChinese(t *testing.T) {
 		"插件未添加":            {},
 		"已装：21.0.8、21.0.7": {Plugin: true, Candidates: []string{"21.0.8", "21.0.7"}},
 		"未安装":              {Plugin: true},
+		"已拒绝：名称或版本是路径时，vfox 可能删除其他文件夹": {Required: "x/../../..", Refused: remote.RefusedPath},
+		"已拒绝：vfox 不接受这样的插件名或版本":        {Required: "20 || 22", Plugin: true, Refused: remote.RefusedName},
 	} {
 		if got := toolState(tool); got != want {
 			t.Errorf("the state of %+v is %q, want %q", tool, got, want)

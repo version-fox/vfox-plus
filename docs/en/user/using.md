@@ -137,6 +137,10 @@ suggested folders only.
 
 - **Install missing** installs every version that is missing (vfox adds a missing plugin
   first), and each tool has its own **Install**.
+- A version that is a path, such as `x/../../../../Documents`, is never installed: vfox
+  would delete the folder that it names. The tool says why, as it does for a name or
+  version that vfox does not take. Such a line in a `.vfox.toml` is a mistake, or an
+  attempt to delete your files, so check where the project comes from.
 - Where a version is written in part, such as `nodejs = "22"`, or by an alias, vfox cannot
   use it; **Use 22.21.0** writes an installed version that it stands for into the project.
 - **Add tool** has the project use an installed version of a plugin. **Remove from

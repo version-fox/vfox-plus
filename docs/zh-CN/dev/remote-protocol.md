@@ -423,8 +423,10 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 ```
 
 `source` 为 `added`，开发容器的项目为 `container`（不能忘掉）。`error` 说明项目为何读不了。`file` 表示是否有
-`.vfox.toml`。没有 `current`（vfox 在该文件夹里生效的版本）的工具即缺失；缺失且没有 `candidates`（写法只写了一部分或用别名
-指到的已安装版本）时可以安装。`plugin` 表示插件是否已添加；安装会添加它。
+`.vfox.toml`。没有 `current`（vfox 在该文件夹里生效的版本）的工具即缺失；缺失、没有 `candidates`（写法只写了一部分或用别名
+指到的已安装版本）且没有 `refused` 时可以安装。工具可以交给 vfox 时没有 `refused`；插件名或版本是路径时它为 `path`
+（见 [CLI 契约](vfox-cli-contract.md#进程)，vfox 会把它拼进自己的文件夹路径），不是 vfox 接受的名称或版本时为
+`invalid`。客户端显示原因而不提供安装；任何请求都不会安装它。`plugin` 表示插件是否已添加；安装会添加它。
 
 ## 场景
 

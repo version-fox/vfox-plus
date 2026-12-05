@@ -194,7 +194,9 @@ A profile is data, held to the same rules wherever it comes from:
   the environment variables of the settings, where the user types them.
 - Documentation links and the preset addresses of `url` variables are
   `https://` only. Search choices and shorthands are single arguments: no
-  leading `-` and no spaces.
+  leading `-` and no spaces. A shorthand is a version that vfox installs, so it
+  has no `@` either, and is not a path: no `/` and no `\`, and not `.` or `..`
+  (see [the CLI contract](vfox-cli-contract.md#process)).
 - A value that the application did not ship, from the plugin, the directory or a
   file of the user, is shown and confirmed before it is set. Typing a value is
   the user's own choice and asks nothing.

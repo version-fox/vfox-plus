@@ -38,6 +38,10 @@ type ProjectToolDTO struct {
 	// Candidates are installed versions that the project could use instead of a
 	// version that vfox cannot use.
 	Candidates []string `json:"candidates,omitempty"`
+	// Refused says why vfox may not be asked to install the tool, left out where it
+	// may: path, for a plugin or a version that is a path, or invalid, for one that
+	// vfox does not take (see vfox.Refusal).
+	Refused string `json:"refused,omitempty"`
 }
 
 // ProjectDTO is one project for the web interface.
@@ -103,6 +107,7 @@ func projectsDTO(ctx context.Context, model *state.EnvModel, fresh bool) Project
 			for _, tool := range project.Tools {
 				one.Tools = append(one.Tools, ProjectToolDTO{
 					Sdk: tool.Sdk, Required: tool.Required, Current: tool.Current, Plugin: tool.Plugin, Candidates: tool.Candidates,
+					Refused: string(tool.Refusal()),
 				})
 			}
 			one.Missing = project.Missing()

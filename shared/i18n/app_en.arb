@@ -563,6 +563,14 @@
   "@projectsPluginMissing": {
     "description": "The plugin of a tool is missing."
   },
+  "projectsRefusedPath": "Refused: with a path as a name or version, vfox could delete other folders",
+  "@projectsRefusedPath": {
+    "description": "A tool of a project whose plugin name or version is a path, such as one with / or \\: vfox+ does not ask vfox for it."
+  },
+  "projectsRefusedName": "Refused: vfox takes no such plugin name or version",
+  "@projectsRefusedName": {
+    "description": "A tool of a project whose plugin name or version vfox cannot be asked for, such as one with spaces or @."
+  },
   "projectsRemove": "Remove from list",
   "@projectsRemove": {
     "description": "Forgets a project."
@@ -1173,7 +1181,7 @@
   "@installNameRequired": {
     "description": "Shown when the name of the version is empty."
   },
-  "installNameInvalid": "A version name has no spaces and does not start with a dash.",
+  "installNameInvalid": "A version name has no spaces, / or \\, and does not start with a dash.",
   "@installNameInvalid": {
     "description": "Shown when the name of the version cannot be passed to vfox."
   },

@@ -223,6 +223,8 @@ export const en = {
   toolUses: "Uses {version}",
   toolNotInstalled: "Not installed",
   toolPluginNotAdded: "Plugin not added",
+  toolRefusedPath: "Refused: with a path as a name or version, vfox could delete other folders",
+  toolRefusedName: "Refused: vfox takes no such plugin name or version",
   toolCandidates: "Installed: {versions}",
   toolInEffect: "In effect",
   listSeparator: ", ",

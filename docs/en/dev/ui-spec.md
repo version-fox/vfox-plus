@@ -421,7 +421,10 @@ pane at a time below, where the detail has a back button.
   and, for an added project, a menu with `projectsRemove` (the files stay). When
   installing puts something right, the filled button `projectsInstallMissing` queues
   `vfox install --yes <plugin>@<version>` for each such tool; vfox adds a missing plugin
-  itself. Then a segmented list of the tools: avatar, `<plugin> <version>`, and
+  itself. A tool that vfox may not be asked for, such as one whose version is a path (see
+  [the CLI contract](vfox-cli-contract.md#process)), is never installed: its item says
+  `projectsRefusedPath` or `projectsRefusedName` and offers nothing to run, and neither
+  `projectsInstallMissing` nor the overview counts it. Then a segmented list of the tools: avatar, `<plugin> <version>`, and
   `projectsUses`, `projectsNotInstalled`, `projectsPluginMissing` or
   `projectsCandidates` (installed versions that a version written in part, or an alias,
   names). At the end of an item: a check mark when all is well, the progress of a task

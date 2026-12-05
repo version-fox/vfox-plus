@@ -53,6 +53,8 @@ export interface ProjectTool {
   plugin: boolean;
   /** Installed versions that could stand for a required version that vfox cannot use. */
   candidates?: string[];
+  /** Why vfox may not be asked to install the tool: the plugin or the version is a path, or not one that vfox takes. */
+  refused?: "path" | "invalid";
 }
 
 export interface Project {

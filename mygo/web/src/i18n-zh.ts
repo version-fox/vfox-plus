@@ -223,6 +223,8 @@ export const zh = {
   toolUses: "使用 {version}",
   toolNotInstalled: "未安装",
   toolPluginNotAdded: "插件未添加",
+  toolRefusedPath: "已拒绝：名称或版本是路径时，vfox 可能删除其他文件夹",
+  toolRefusedName: "已拒绝：vfox 不接受这样的插件名或版本",
   toolCandidates: "已装：{versions}",
   toolInEffect: "已生效",
   listSeparator: "、",

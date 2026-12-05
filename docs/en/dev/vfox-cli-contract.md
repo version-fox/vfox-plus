@@ -27,9 +27,20 @@ it has and changes nothing with it.
   prompt hang.
 - Read standard output and standard error as UTF-8, replacing malformed bytes.
 - Validate user-provided values before passing them: plugin names match
-  `^[A-Za-z0-9][A-Za-z0-9._+-]*$`, versions must not start with `-` and must not
-  contain whitespace or `@`, configuration keys are dot-separated identifiers.
+  `^[A-Za-z0-9][A-Za-z0-9._+-]*$`; versions must not start with `-`, must not
+  contain whitespace or `@`, and must not be a path, that is, hold no `/` and no
+  `\` and not be `.` or `..`; configuration keys are dot-separated identifiers.
   This prevents option injection such as a plugin called `--all`.
+- A version that is a path would take folders of the user with it. vfox 1.1.0
+  joins a version into the paths of its folders as it is and removes the folder
+  of a version before it installs it
+  ([version-fox/vfox#899](https://github.com/version-fox/vfox/issues/899)), so
+  that `testsdk = "x/../../../../Documents"` in a `.vfox.toml`, which may come
+  from anyone, deletes the user's `Documents`. The application therefore hands no
+  such version to vfox, wherever it comes from: a project, a profile (whose
+  shorthands may not be paths either), another device or a field that the user
+  fills in. The versions that a plugin's own `PreInstall` hook resolves a name to
+  are for vfox to check.
 
 ### Environment
 
@@ -381,7 +392,9 @@ what is in effect there: `vfox current`, run in the folder, prints each plugin w
 (`21`) or as an alias, which vfox 1.1.0 does not resolve there. Such a tool is missing. For it the
 application offers the installed versions that the written version names in part or by an alias (`21`
 names `21.0.8`), to use in the project; without any, `vfox install --yes <plugin>@<version>`, which
-adds a missing plugin first. It never runs `vfox install --all`.
+adds a missing plugin first. It never runs `vfox install --all`. A missing tool whose plugin name or
+version vfox may not be asked for ([Process](#process)) is not installed: the interfaces say why
+instead of offering to install it.
 
 ### SDKs on the machine
 
@@ -515,7 +528,7 @@ vfox-php takes `-zts` names on Linux and macOS, such as `8.5.12-zts`, and `-nts`
 Windows. vfox-dart takes the channels `stable`, `dev` and `beta`, which resolve to the newest version on that channel, and lists a version once for every channel it is published on, every one of those rows installing the same name; vfox-kotlin takes `latest`, which is the newest release, and the whole name of a release; vfox-dotnet takes a channel or a release (`8`, `8.0`, `8.0.34`) with an optional `-runtime` or `-aspnetcore` suffix, and an exact version for a preview such as `11.0.0-rc.3`; a channel and `latest` take the newest stable release, and a preview only when the channel has none; vfox-cmake takes `latest`, which is the newest release (a candidate is listed below its release), and the whole name of a release, never a line such as `3.31`. vfox-erlang takes the names of its list: a release such as `29.1.2`, and with `USE_PREBUILT_OTP` the same release numbers, with `OTP-29.1.2` also accepted; `latest` is the newest release in the list. A name that the list does not show is refused before the download, when the list can be read; if it cannot, the download decides. Two kinds are not checked: the branch names `master`, `maint` and `maint-<number>`, which are fetched from their branch addresses (a full source install of them was not checked), and, on macOS with `USE_PREBUILT_OTP` set, the names `master-latest`, `maint-latest` and `maint-<number>-latest` (vfox-erlang #39). Other names that end in `latest` are checked (#34). A prebuilt install is recorded as `29.1.2`, and `vfox exec` does not map `OTP-29.1.2` to it. `USE_PREBUILT_OTP` accepts seven Ubuntu releases, 14.04 to 26.04, and the Options tab offers 20.04, 22.04 and 24.04. vfox-clang takes `latest`, the version its list marks as latest. vfox-deno takes `latest` and a line such as `2` or `2.1`, which resolves to the newest release of that line; the plugin sets the execute bit after it unpacks an archive, so release 0.36.0 runs, and a 0.36.0 installed by a plugin before 0.2.3 must be reinstalled. vfox-scala takes `latest`, the first version of its list, and the LTS release 3.9.0 by its number. vfox-zig takes `latest`, the newest stable release, `nightly`, the development build of its master branch, and Mach names such as `mach-latest`; in vfox 1.1.0, `vfox exec` takes the version name instead of these names. vfox-groovy takes `latest`, which is the newest release, and full release names such as `4.0.33`, but no partial name such as `4`. vfox-etcd takes full release names such as `3.7.3`, with or without a `v`, and `latest`, the first line of its list, but no partial name such as `3.5`. vfox-elixir takes `latest`, the first line of its list (`1.20-latest` on Linux; with pre-built builds `latest` stops before the download), the full names of releases such as `1.20.5`, and, with pre-built builds, the names its list shows, such as `1.20.5-otp-29`, which carry the Erlang/OTP they need; a name without the `-otp-N` suffix, such as `1.20.5`, is not listed, and if it is typed the install warns that the build may not run with your Erlang/OTP. The
 application therefore installs whatever name the user types,
 checked like any other version (not empty, not starting with `-`, no whitespace, no
-`@`), and takes the installed names from `vfox list` afterwards, since a channel
+`@`, not a path), and takes the installed names from `vfox list` afterwards, since a channel
 is not an installed name. The [profile](architecture.md#plugin-profiles) of each
 plugin lists the names worth suggesting.
 
@@ -831,6 +844,8 @@ process, for example in a terminal, installs it:
 
 These hold for vfox 1.1.0.
 
+- A version is joined into vfox's paths unchecked: see [Process](#process)
+  ([version-fox/vfox#899](https://github.com/version-fox/vfox/issues/899)).
 - `vfox add a b` reports per-plugin failures but exits with 0. The GUI adds one
   plugin per command.
 - If a plugin's pre-install hook cannot reach the network (for example through a

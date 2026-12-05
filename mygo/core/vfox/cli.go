@@ -843,8 +843,18 @@ func checkAlias(alias string) (string, error) {
 	return alias, nil
 }
 
+// IsValidVersion reports whether version can be handed to vfox: it is not empty,
+// does not look like a flag, holds no white space and no `@`, and is not a path
+// (see core.IsPath).
+func IsValidVersion(version string) bool {
+	return version != "" && !strings.HasPrefix(version, "-") && !versionForbidden.MatchString(version) && !core.IsPath(version)
+}
+
 func checkVersion(version string) (string, error) {
-	if version == "" || strings.HasPrefix(version, "-") || versionForbidden.MatchString(version) {
+	switch {
+	case core.IsPath(version):
+		return "", fmt.Errorf("Not a valid version, as it is a path: %s", version) //nolint:staticcheck // Shown to the user as it is.
+	case !IsValidVersion(version):
 		return "", fmt.Errorf("Not a valid version: %s", version) //nolint:staticcheck // Shown to the user as it is.
 	}
 	return version, nil

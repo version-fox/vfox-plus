@@ -64,7 +64,7 @@
         "type": "object",
         "properties": {
           "when": { "$ref": "#/$defs/when" },
-          "name": { "$ref": "#/$defs/versionName" },
+          "name": { "$ref": "#/$defs/shorthandName" },
           "meaning": { "$ref": "#/$defs/text" }
         },
         "required": ["name", "meaning"],
@@ -150,10 +150,16 @@
     "pluginName": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" },
     "name": { "type": "string", "minLength": 1, "maxLength": 128 },
     "versionName": {
-      "description": "A version name or an argument of vfox search: no leading dash, no spaces, and for shorthands no @.",
+      "description": "An argument of vfox search: no leading dash, no spaces and no @.",
       "type": "string",
       "maxLength": 128,
       "pattern": "^[^-\\s@][^\\s@]*$"
+    },
+    "shorthandName": {
+      "description": "A version name that vfox installs: no leading dash, no spaces, no @, no / or \\, and not . or ..",
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(?!\\.{1,2}$)[^-\\s@/\\\\][^\\s@/\\\\]*$"
     },
     "pattern": { "description": "A regular expression of Go (RE2).", "type": "string", "minLength": 1, "maxLength": 512 },
     "text": {

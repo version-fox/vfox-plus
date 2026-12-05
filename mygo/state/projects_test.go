@@ -25,6 +25,7 @@ import (
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
@@ -117,6 +118,62 @@ func TestTheStatusOfAProject(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(folder, ".vfox.toml")); err != nil {
 		t.Error("removing a project keeps its files")
+	}
+}
+
+// A .vfox.toml may come from anyone. vfox joins a version into the paths of its
+// folders unchecked and removes one of them before it installs
+// (version-fox/vfox#899), so that nothing that is a path may reach it.
+func TestNothingOfAProjectThatIsAPathReachesVfox(t *testing.T) {
+	runner := projectRunner()
+	workspace := containerWorkspace(t, runner, nil)
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+	folder := projectFolder(t, `[tools]
+gradle = "x?/../../../../Documents"
+testsdk = "x/../../../../Documents"
+nodejs = ".."
+golang = "1.27.0"
+java = { version = "21\\..\\.." }
+"../../x" = "1.0.0"
+`)
+	if _, err := projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	status := projects.Status(folder)
+	<-status.EnsureLoaded()
+	project, ok := status.Value()
+	if !ok || status.Error() != nil || len(project.Tools) != 6 {
+		t.Fatalf("%+v %v", project, status.Error())
+	}
+	for _, tool := range project.Tools {
+		want := vfox.RefusedPath
+		if tool.Sdk == "golang" {
+			want = ""
+		}
+		if tool.Refusal() != want || tool.Installable() != (want == "") || !tool.Missing() {
+			t.Errorf("%+v: refusal %q, installable %v", tool, tool.Refusal(), tool.Installable())
+		}
+	}
+	tasks, err := projects.InstallMissing(folder)
+	if len(tasks) != 1 || tasks[0].Command.CommandLine() != "vfox install --yes golang@1.27.0" {
+		t.Fatalf("%v %v", tasks, err)
+	}
+	for _, refused := range []string{
+		"gradle@x?/../../../../Documents: Not a valid version, as it is a path", "testsdk@x/../../../../Documents: ",
+		"nodejs@..: ", `java@21\..\..: `, "../../x@1.0.0: Not a valid plugin name",
+	} {
+		if err == nil || !strings.Contains(err.Error(), refused) {
+			t.Errorf("no %q in %v", refused, err)
+		}
+	}
+	<-tasks[0].Done()
+	for _, call := range runner.Invocations() {
+		for _, argument := range call.Arguments {
+			if strings.Contains(argument, "..") {
+				t.Errorf("vfox ran %q", call.Arguments)
+			}
+		}
 	}
 }
 

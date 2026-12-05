@@ -146,6 +146,36 @@ func TestAProjectShowsWhatItAsksForAndPutsItRight(t *testing.T) {
 	}
 }
 
+// A .vfox.toml may come from anyone, and vfox would take a version that is a path
+// into the paths of its folders (version-fox/vfox#899): the page says why such a
+// tool is not installed, and offers nothing that would hand it to vfox.
+func TestAProjectThatAsksForAPathOffersNoInstallOfIt(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\ngradle = \"x?/../../../../Documents\"\nnodejs = \"-x\"\ngolang = \"1.27.0\"\n")
+	ta.button("Projects")
+	ta.addProject(folder)
+	ta.mustText("gradle x?/../../../../Documents")
+	ta.mustText("Refused: with a path as a name or version, vfox could delete other folders")
+	ta.mustText("Refused: vfox takes no such plugin name or version")
+	ta.mustText("Install missing (1)")
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleButton && n.Name == "Install" && (n.Scope == "gradle x?/../../../../Documents" || n.Scope == "nodejs -x") {
+			t.Errorf("%s offers Install", n.Scope)
+		}
+	}
+	ta.snapshot("project-refused")
+	ta.button("Install missing (1)")
+	ta.until("the installation", func() bool { return len(ta.runner.Calls("install --yes golang@1.27.0")) == 1 })
+	ta.until("it to end", func() bool { return ta.app.model().Tasks.ActiveCount() == 0 })
+	ta.settle()
+	for _, call := range ta.runner.Calls("install") {
+		if strings.Contains(strings.Join(call.Arguments, " "), "Documents") {
+			t.Errorf("vfox was asked for %v", call.Arguments)
+		}
+	}
+}
+
 func TestAToolIsAddedToAProject(t *testing.T) {
 	ta := newTestApp(t, projectRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
 	ta.start()

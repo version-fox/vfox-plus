@@ -79,9 +79,17 @@ type ProjectTool struct {
 // Missing reports whether vfox cannot put a version in effect in the project.
 func (t ProjectTool) Missing() bool { return t.Current == "" }
 
+// Refusal says why the application asks vfox to install nothing for the tool, and
+// is empty where it may (see vfox.Requirement.Refusal).
+func (t ProjectTool) Refusal() vfox.Refusal {
+	return vfox.Requirement{Sdk: t.Sdk, Version: t.Required}.Refusal()
+}
+
 // Installable reports whether installing Required is what puts the tool right: it
-// is missing, and no installed version stands for it.
-func (t ProjectTool) Installable() bool { return t.Missing() && len(t.Candidates) == 0 }
+// is missing, no installed version stands for it, and vfox may be asked for it.
+func (t ProjectTool) Installable() bool {
+	return t.Missing() && len(t.Candidates) == 0 && t.Refusal() == ""
+}
 
 // Project is what vfox says of a project.
 type Project struct {
@@ -341,7 +349,8 @@ func candidates(sdk core.InstalledSdk, required string) []string {
 // InstallMissing queues the installation of every version that the project in
 // folder asks for and that only installing puts right (see
 // ProjectTool.Installable): vfox adds a plugin that is missing. The result has
-// the tasks, and an error says which versions vfox cannot be asked for.
+// the tasks, and an error says which versions vfox cannot be asked for, such as
+// one that is a path.
 func (c *ProjectsController) InstallMissing(folder string) ([]*VfoxTask, error) {
 	project, err := c.read(folder)
 	if err != nil {
@@ -350,7 +359,10 @@ func (c *ProjectsController) InstallMissing(folder string) ([]*VfoxTask, error) 
 	var tasks []*VfoxTask
 	var failures []error
 	for _, tool := range project.Tools {
-		if !tool.Installable() {
+		// An installed version that stands for the one that is written is used, not
+		// installed. What vfox may not be asked for is not installable either, and
+		// Install says why.
+		if !tool.Missing() || len(tool.Candidates) > 0 {
 			continue
 		}
 		command, err := c.model.Cli.Install(tool.Sdk, tool.Required)

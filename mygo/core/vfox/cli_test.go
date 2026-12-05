@@ -492,6 +492,50 @@ func TestNameValidation(t *testing.T) {
 	}
 }
 
+// vfox joins a version into the paths of its folders unchecked and removes one of
+// them before it installs (version-fox/vfox#899): no command may name a version
+// that is a path, whatever it does.
+func TestAVersionThatIsAPathReachesNoCommand(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	cli := vfox.NewClient(runner, testConfig())
+	for _, version := range []string{"x/../../../../Documents", "x?/../../../../.ssh", `x\..\..\Documents`, "..", ".", "a/b"} {
+		for operation, call := range map[string]func() error{
+			"install": func() error { _, err := cli.Install("testsdk", version); return err },
+			"install and use": func() error {
+				_, err := cli.InstallWithOptions("testsdk", version, vfox.InstallOptions{Use: true})
+				return err
+			},
+			"reinstall": func() error {
+				_, err := cli.InstallWithOptions("testsdk", version, vfox.InstallOptions{Reinstall: true})
+				return err
+			},
+			"uninstall": func() error { _, err := cli.Uninstall("testsdk", version); return err },
+			"use":       func() error { _, err := cli.Use("testsdk", version, core.UseScopeGlobal, ""); return err },
+			"alias":     func() error { _, err := cli.AliasSet("testsdk", "a", version); return err },
+			"link":      func() error { _, err := cli.Link("testsdk", version, "/opt/x", false); return err },
+			"adopt":     func() error { _, err := cli.DoctorAdopt("testsdk", version); return err },
+			"doctor":    func() error { _, err := cli.DoctorReport("testsdk", version); return err },
+			"info":      func() error { _, err := cli.VersionDetail("testsdk", version); return err },
+			"path":      func() error { _, _, err := cli.InstallPath("testsdk", version); return err },
+		} {
+			if err := call(); err == nil || err.Error() != "Not a valid version, as it is a path: "+version {
+				t.Errorf("%s %q: %v", operation, version, err)
+			}
+		}
+		if vfox.IsValidVersion(version) {
+			t.Errorf("%q is a version", version)
+		}
+	}
+	if calls := runner.Invocations(); len(calls) != 0 {
+		t.Errorf("vfox ran: %+v", calls)
+	}
+	for _, version := range []string{"24.11.1", "21.0.8+9-tem", "latest", "...", "1..2"} {
+		if !vfox.IsValidVersion(version) {
+			t.Errorf("%q is no version", version)
+		}
+	}
+}
+
 func TestStart(t *testing.T) {
 	runner := testsupport.FixtureRunner()
 	cli := vfox.NewClient(runner, testConfig())

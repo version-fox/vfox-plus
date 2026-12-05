@@ -160,7 +160,8 @@ function trailing(project: Project, tool: ProjectTool) {
   if (isInstallable(tool)) {
     return html`<button type="button" class="btn tonal" data-install-tool=${tool.sdk} @click=${() => void installTool(tool)}>${t("install")}</button>`;
   }
-  return useCandidate(project, tool.sdk, tool.candidates!);
+  // Without a candidate, vfox may not be asked for the tool, and the line under its name says why.
+  return tool.candidates?.length ? useCandidate(project, tool.sdk, tool.candidates) : nothing;
 }
 
 // The use of the installed versions that the version of a tool stands for: the newest of them, and the others in the menu of

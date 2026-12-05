@@ -535,9 +535,12 @@ whose own path it then uses; no request names a folder of the machine for the ap
 
 `source` is `added`, or `container` for the project of a development container, which cannot be forgotten.
 `error` says why a project cannot be read. `file` says whether it has a `.vfox.toml`. A tool is missing without
-`current`, the version that vfox puts in effect in the folder; it can be installed when it is missing and has no
-`candidates`, installed versions that the written version names in part or by an alias. `plugin` says whether the
-plugin is added; installing adds it.
+`current`, the version that vfox puts in effect in the folder; it can be installed when it is missing, has no
+`candidates`, installed versions that the written version names in part or by an alias, and is not `refused`.
+`refused` is left out where vfox may be asked for the tool; it is `path` where the plugin name or the version is
+a path (see [the CLI contract](vfox-cli-contract.md#process)), which vfox would take into the paths of its folders,
+and `invalid` where it is not one that vfox takes. Clients say why instead of offering to install it; no request
+installs it. `plugin` says whether the plugin is added; installing adds it.
 
 ## Scene
 

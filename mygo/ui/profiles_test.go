@@ -362,9 +362,12 @@ func TestAVersionIsInstalledByTheNameThatTheUserTypes(t *testing.T) {
 	ta.fill(field, "", true)
 	ta.mustText("Type a version name.")
 	ta.fill(field, "24 lts", true)
-	ta.mustText("A version name has no spaces and does not start with a dash.")
+	ta.mustText("A version name has no spaces, / or \\, and does not start with a dash.")
 	ta.fill(field, "--all", true)
-	ta.mustText("A version name has no spaces and does not start with a dash.")
+	ta.mustText("A version name has no spaces, / or \\, and does not start with a dash.")
+	// vfox would take a name that is a path into its folders (version-fox/vfox#899).
+	ta.fill(field, "24/../../..", true)
+	ta.mustText("A version name has no spaces, / or \\, and does not start with a dash.")
 	if calls := ta.runner.Calls("install"); len(calls) != 0 {
 		t.Errorf("nothing was installed: %v", calls)
 	}

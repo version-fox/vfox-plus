@@ -364,6 +364,10 @@ func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.Projec
 		subtitle = a.T("projectsUses", "version", tool.Current)
 	case len(tool.Candidates) > 0:
 		subtitle = a.T("projectsCandidates", "versions", strings.Join(tool.Candidates, ", "))
+	case tool.Refusal() == vfox.RefusedPath:
+		subtitle = a.T("projectsRefusedPath")
+	case tool.Refusal() != "":
+		subtitle = a.T("projectsRefusedName")
 	case !tool.Plugin:
 		subtitle = a.T("projectsPluginMissing")
 	default:
@@ -374,10 +378,11 @@ func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.Projec
 		a.runIn(model, command, err)
 	}
 	item := kit.ListItemSpec{
-		// A row that only says that all is well keeps its mark at its end.
+		// A row that only says that all is well, or that it is refused, keeps its mark
+		// at its end.
 		ID: "tool:" + tool.Sdk, Title: tool.Sdk + " " + tool.Required, Subtitle: subtitle, Position: position,
 		Name:    tool.Sdk + " " + tool.Required + ", " + subtitle,
-		Wrap:    a.itemWraps() && (task != nil || tool.Missing()),
+		Wrap:    a.itemWraps() && (task != nil || tool.Missing() && tool.Refusal() == ""),
 		Leading: func(mui.Color) { avatar(k, tool.Sdk, 40) },
 		Trailing: func() {
 			// The menu goes under the button that puts the tool right where they do not fit side by side, as with large text
@@ -403,6 +408,8 @@ func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.Projec
 						ID: "use", Kind: kit.TonalButton, Icon: "check", Label: a.T("projectsUse", "version", tool.Candidates[0]),
 						OnClick: func() { use(tool.Candidates[0]) },
 					})
+				case tool.Refusal() != "":
+					// There is nothing to run: the line under the name says why.
 				default:
 					kit.Button(k, kit.ButtonSpec{
 						ID: "install", Kind: kit.TonalButton, Icon: "install", Label: a.T("projectsInstall"),
@@ -427,6 +434,8 @@ func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.Projec
 	}
 	if tool.Plugin {
 		item.OnClick = func() { a.showSdk(tool.Sdk) }
+	} else if task == nil && tool.Missing() && len(tool.Candidates) == 0 && tool.Refusal() != "" {
+		item.Trailing = nil
 	}
 	kit.ListItem(k, item)
 }
