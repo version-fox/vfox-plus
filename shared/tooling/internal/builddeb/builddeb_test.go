@@ -20,8 +20,10 @@ import (
 	"compress/gzip"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -419,6 +421,12 @@ func TestRunBuildsDebAndTarball(t *testing.T) {
 	if err := os.WriteFile(notice, []byte("third-party\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A checkout of a user whose files the group can write.
+	for _, file := range []string{notice, "LICENSE"} {
+		if err := os.Chmod(file, 0o664); err != nil {
+			t.Fatal(err)
+		}
+	}
 	debArch, tarArch, err := MapDebArch(unameMachine())
 	if err != nil {
 		t.Fatal(err)
@@ -523,14 +531,17 @@ func TestRunBuildsDebAndTarball(t *testing.T) {
 		t.Fatal(err)
 	}
 	tarballMembers := readTarGz(t, tarballData)
-	for _, name := range []string{
-		"./",
-		"./vfox-plus",
-		"./bin/helper",
-		"./data.txt",
-		"LICENSE",
-		"NOTICE.txt",
-	} {
+	folder := "vfox-plus-test-1.2.3-linux-" + tarArch + "/"
+	want := []string{
+		folder,
+		folder + "vfox-plus",
+		folder + "bin/",
+		folder + "bin/helper",
+		folder + "data.txt",
+		folder + "LICENSE",
+		folder + "NOTICE.txt",
+	}
+	for _, name := range want {
 		header, ok := tarballMembers[name]
 		if !ok {
 			t.Fatalf("%s missing in tarball", name)
@@ -538,9 +549,69 @@ func TestRunBuildsDebAndTarball(t *testing.T) {
 		if header.Uid != 0 || header.Gid != 0 {
 			t.Fatalf("%s has owner %d:%d, want 0:0", name, header.Uid, header.Gid)
 		}
+		if header.Mode&0o022 != 0 {
+			t.Errorf("%s has the mode %o, which others of the group can write", name, header.Mode)
+		}
 	}
-	if got := string(readTarGzFile(t, tarballData, "LICENSE")); got != "license\n" {
+	// Nothing outside the folder, and no entry for the directory that the archive is extracted into.
+	for name := range tarballMembers {
+		if !slices.Contains(want, name) {
+			t.Errorf("the tarball holds %q", name)
+		}
+	}
+	if got := string(readTarGzFile(t, tarballData, folder+"LICENSE")); got != "license\n" {
 		t.Fatalf("LICENSE content = %q", got)
+	}
+}
+
+// TestTheTarballExtractsIntoItsOwnFolder extracts the tarball with tar, as the install guide says, into a folder of a
+// home that only its owner reads: it must add one folder to it and change neither it nor anything else.
+func TestTheTarballExtractsIntoItsOwnFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the permissions of Unix")
+	}
+	if _, err := exec.LookPath("tar"); err != nil {
+		t.Skip("tar is not installed")
+	}
+	stage, out := fixtureRoot(t)
+	runBuild(t,
+		"--package", "vfox-plus",
+		"--version", "1.2.3",
+		"--stage", stage,
+		"--executable", "vfox-plus",
+		"--depends", "libc6",
+		"--technology", "testtech",
+		out,
+	)
+	tarball := globOne(t, out, "*.tar.gz")
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("tar", "-xzf", tarball, "-C", home).CombinedOutput(); err != nil {
+		t.Fatalf("tar: %v: %s", err, output)
+	}
+	info, err := os.Stat(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o700 {
+		t.Errorf("extracting the tarball made the permissions of the folder %o, want 700 as they were", info.Mode().Perm())
+	}
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := strings.TrimSuffix(filepath.Base(tarball), ".tar.gz")
+	if len(entries) != 1 || entries[0].Name() != folder || !entries[0].IsDir() {
+		t.Fatalf("extracting the tarball added %v, want the folder %s alone", entries, folder)
+	}
+	program, err := os.Stat(filepath.Join(home, folder, "vfox-plus"))
+	if err != nil || program.Mode()&0o111 == 0 {
+		t.Fatalf("the program in the folder: %v, %v", program, err)
 	}
 }
 
@@ -644,7 +715,11 @@ func TestSetuidBit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tarHeader, ok := readTarGz(t, tarballData)["./bin/helper"]
+	_, tarArch, err := MapDebArch(unameMachine())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tarHeader, ok := readTarGz(t, tarballData)["vfox-plus-test-1.2.3-linux-"+tarArch+"/bin/helper"]
 	if !ok {
 		t.Fatal("helper missing in tarball")
 	}

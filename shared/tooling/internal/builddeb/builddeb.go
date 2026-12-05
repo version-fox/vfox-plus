@@ -15,8 +15,10 @@
 // Package builddeb packages the release build of the application as a .deb
 // and a .tar.gz, replacing shared/packaging/linux/build-deb.sh.
 //
-// The application goes to /usr/lib/vfox-plus and is started as
-// /usr/bin/vfox-plus. The "vfox-plus" package conflicts with and replaces
+// The .tar.gz holds one folder, named as the file is without .tar.gz
+// (vfox-plus-<version>-linux-<arch>/), so that extracting it anywhere adds that
+// folder and changes nothing else. In the .deb the application goes to
+// /usr/lib/vfox-plus and is started as /usr/bin/vfox-plus. The "vfox-plus" package conflicts with and replaces
 // the old "vfox-plus-mygo" name, so installing it upgrades that package;
 // any other implementation package provides, conflicts with and replaces
 // "vfox-plus", so that the implementations, which share the application ID
@@ -245,8 +247,9 @@ func Run(args []string) error {
 	if err := writeDeb(info, deb); err != nil {
 		return err
 	}
-	tarball := filepath.Join(output, opts.pkg+"-"+opts.version+"-linux-"+tarArch+".tar.gz")
-	if err := writeTarball(tarball, staging, repo, opts.notice, setuid, epoch); err != nil {
+	folder := opts.pkg + "-" + opts.version + "-linux-" + tarArch
+	tarball := filepath.Join(output, folder+".tar.gz")
+	if err := writeTarball(tarball, folder, staging, repo, opts.notice, setuid, epoch); err != nil {
 		return err
 	}
 	fmt.Println(deb)
@@ -918,10 +921,12 @@ func writeDeb(info *nfpm.Info, debPath string) error {
 	return out.Close()
 }
 
-// writeTarball builds the .tar.gz with the standard library, holding the
-// same entries as the `tar --owner=0 --group=0` invocation of the script:
-// the stage tree, the LICENSE of the repository and the notice file.
-func writeTarball(tarball, staging, repo, notice string, setuid map[string]bool, epoch int64) error {
+// writeTarball builds the .tar.gz with the standard library, owned by root:
+// the folder named folder, which holds the stage tree, the LICENSE of the
+// repository and the notice file. No entry names the directory that the
+// archive is extracted into, whose permissions an entry such as ./ would
+// replace with those of the archive.
+func writeTarball(tarball, folder, staging, repo, notice string, setuid map[string]bool, epoch int64) error {
 	license := filepath.Join(repo, "LICENSE")
 	licenseInfo, err := os.Stat(license)
 	if err != nil || !licenseInfo.Mode().IsRegular() {
@@ -935,7 +940,7 @@ func writeTarball(tarball, staging, repo, notice string, setuid map[string]bool,
 	var entries []entry
 	add := func(name string, mode os.FileMode, size int64, typeflag byte, linkname, source string) {
 		entries = append(entries, entry{&tar.Header{
-			Name:     name,
+			Name:     folder + "/" + name,
 			Mode:     headerMode(mode),
 			Size:     size,
 			ModTime:  mtime,
@@ -948,7 +953,8 @@ func writeTarball(tarball, staging, repo, notice string, setuid map[string]bool,
 			Format:   tar.FormatGNU,
 		}, source})
 	}
-	add("./", 0o755, 0, tar.TypeDir, "", "")
+	// The folder itself.
+	add("", 0o755, 0, tar.TypeDir, "", "")
 	err = filepath.WalkDir(staging, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -967,13 +973,13 @@ func writeTarball(tarball, staging, repo, notice string, setuid map[string]bool,
 			if err != nil {
 				return err
 			}
-			add("./"+slash, 0o777, 0, tar.TypeSymlink, target, "")
+			add(slash, 0o777, 0, tar.TypeSymlink, target, "")
 		case d.IsDir():
 			info, err := d.Info()
 			if err != nil {
 				return err
 			}
-			add("./"+slash+"/", normalizeMode(info.Mode(), true), 0, tar.TypeDir, "", "")
+			add(slash+"/", normalizeMode(info.Mode(), true), 0, tar.TypeDir, "", "")
 		case d.Type().IsRegular():
 			info, err := d.Info()
 			if err != nil {
@@ -983,7 +989,7 @@ func writeTarball(tarball, staging, repo, notice string, setuid map[string]bool,
 			if setuid[slash] {
 				mode = setuidMode
 			}
-			add("./"+slash, mode, info.Size(), tar.TypeReg, "", path)
+			add(slash, mode, info.Size(), tar.TypeReg, "", path)
 		default:
 			return fmt.Errorf("%s is not a regular file", path)
 		}
@@ -992,13 +998,13 @@ func writeTarball(tarball, staging, repo, notice string, setuid map[string]bool,
 	if err != nil {
 		return err
 	}
-	add("LICENSE", licenseInfo.Mode(), licenseInfo.Size(), tar.TypeReg, "", license)
+	add("LICENSE", normalizeMode(licenseInfo.Mode(), false), licenseInfo.Size(), tar.TypeReg, "", license)
 	if notice != "" {
 		noticeInfo, err := os.Stat(notice)
 		if err != nil {
 			return err
 		}
-		add(filepath.ToSlash(filepath.Base(notice)), noticeInfo.Mode(), noticeInfo.Size(), tar.TypeReg, "", notice)
+		add(filepath.ToSlash(filepath.Base(notice)), normalizeMode(noticeInfo.Mode(), false), noticeInfo.Size(), tar.TypeReg, "", notice)
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].header.Name < entries[j].header.Name })
 

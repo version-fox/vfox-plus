@@ -23,7 +23,13 @@ sudo apt install ./vfox-plus*_amd64.deb
 vfox-plus
 ```
 
-或把 `.tar.gz` 解到任意位置，运行 `./vfox-plus`。
+或把 `.tar.gz` 解到任意位置：它只新增一个文件夹 `vfox-plus-<version>-linux-x64`（arm64 上是
+`-linux-arm64`），里面是程序与许可证；运行其中的程序（示例为 amd64）：
+
+```sh
+tar -xzf vfox-plus-<version>-linux-x64.tar.gz
+./vfox-plus-<version>-linux-x64/vfox-plus
+```
 
 release 里每个 `.deb` 与 `.tar.gz` 都带有构建证明，它说明是本仓库的发布工作流构建了它。要核对下载的文件，
 用 [GitHub CLI](https://cli.github.com/)：

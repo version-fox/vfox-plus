@@ -28,7 +28,14 @@ sudo apt install ./vfox-plus*_amd64.deb
 vfox-plus
 ```
 
-or extract the `.tar.gz` anywhere and run `./vfox-plus`.
+or extract the `.tar.gz` anywhere, which adds a folder
+`vfox-plus-<version>-linux-x64` (`-linux-arm64` on arm64) with the program and its
+licenses, and run the program in it (the example is the amd64 one):
+
+```sh
+tar -xzf vfox-plus-<version>-linux-x64.tar.gz
+./vfox-plus-<version>-linux-x64/vfox-plus
+```
 
 Each `.deb` and `.tar.gz` of a release has a build attestation, which names the
 release workflow of this repository as the one that built it. To check a
