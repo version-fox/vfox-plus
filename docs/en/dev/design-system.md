@@ -102,7 +102,8 @@ Interactive elements change shape as they are used:
 ## Typography
 
 The application uses the platform's sans-serif font (Ubuntu Sans on Ubuntu, with
-Noto Sans CJK for Chinese) and the Material 3 type scale. Material 3 Expressive
+Noto Sans CJK for Chinese, in its Simplified Chinese forms: see
+[Choosing the language](i18n.md#choosing-the-language)) and the Material 3 type scale. Material 3 Expressive
 adds an **emphasized** variant of each role with a heavier weight, used for page
 titles, list titles that need attention (the current
 version) and card titles.

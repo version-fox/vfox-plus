@@ -76,7 +76,8 @@ mygo：`mygo/ui/kit/draw.go` 的 `Corner*` 常量。
 
 ## 字体
 
-应用使用平台无衬线字体（Ubuntu 上 Ubuntu Sans，中文 Noto Sans CJK）与 Material 3
+应用使用平台无衬线字体（Ubuntu 上 Ubuntu Sans，中文用 Noto Sans CJK 的简体中文字形，见
+[语言选择](i18n.md#语言选择)）与 Material 3
 字阶。Material 3 Expressive 为每档加 **emphasized** 重字，用于页面标题、
 需注意的列表标题（当前版本）与卡片标题。
 

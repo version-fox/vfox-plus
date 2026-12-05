@@ -20,6 +20,11 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/egoist/mygo"
+	// The toolkit says its own texts, as the menu of a text field, in Simplified Chinese too,
+	// which the screens are written in besides English.
+	_ "github.com/egoist/mygo/locales/zh-Hans"
+
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 )
 
@@ -46,10 +51,42 @@ func ApplyUILanguage(systemLanguages []string) {
 	applyUILanguage(loadUILanguage())
 }
 
-// applyUILanguage makes the interface answer in the language of a preference.
+// applyUILanguage makes the interface answer in the language of a preference, and tells
+// the toolkit.
 func applyUILanguage(preference i18n.Preference) {
-	i18n.SetLanguage(i18n.Resolve(preference, settingsSystemLanguages))
+	language := i18n.Resolve(preference, settingsSystemLanguages)
+	i18n.SetLanguage(language)
+	tellToolkit(toolkitLocale(preference, language))
 }
+
+// chineseTag is Simplified Chinese as the toolkit is told it. The language of a text decides
+// which forms of the characters that Chinese and Japanese share are drawn, where the toolkit
+// draws the text; it takes a text for English unless it is told otherwise, and "zh-Hans"
+// still takes the Japanese face for the ideographs under Pango, which "zh-CN" does not.
+const chineseTag = "zh-CN"
+
+// ToolkitLanguages are the languages that the screens are written in, as the toolkit knows
+// them, its own first, for mygo.App.SetLanguages.
+func ToolkitLanguages() []string { return []string{"en", chineseTag} }
+
+// toolkitLocale is what the toolkit is told for screens in language, which preference asked
+// for: chineseTag for Chinese, and for English that follows the system "", so that the
+// toolkit follows it too.
+func toolkitLocale(preference i18n.Preference, language i18n.Language) string {
+	switch {
+	case language == i18n.Chinese:
+		return chineseTag
+	case preference == i18n.PreferenceSystem:
+		return ""
+	default:
+		return "en"
+	}
+}
+
+// tellToolkit tells the toolkit the language of the screens (mygo.App.SetLocale) once what
+// the main thread is at is done, such as a frame that took a choice: the toolkit draws the
+// window anew in it. Tests replace it.
+var tellToolkit = func(tag string) { mygo.App.WhenReady(func() { mygo.App.SetLocale(tag) }) }
 
 // uiLanguagePath is the file of the interface language, in the configuration
 // directory of the app.

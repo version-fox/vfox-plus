@@ -17,6 +17,7 @@ package screens
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
@@ -103,5 +104,29 @@ func TestTheStartLanguageFollowsThePreferenceAndTheSystem(t *testing.T) {
 	applyUILanguage(i18n.PreferenceSystem)
 	if got := i18n.Current(); got != i18n.Chinese {
 		t.Errorf("the system preference answers %s, want zh", got)
+	}
+}
+
+// The toolkit is told the language of the screens, at the start and when the phone chooses
+// another: it takes a text for English unless it is told otherwise, and then draws the
+// forms of Japanese for Chinese where it draws the text.
+func TestTheToolkitIsToldTheLanguageOfTheScreens(t *testing.T) {
+	uiLanguageInConfigDir(t)
+	var told []string
+	previous := tellToolkit
+	tellToolkit = func(tag string) { told = append(told, tag) }
+	t.Cleanup(func() { tellToolkit = previous })
+	ApplyUILanguage([]string{"zh-Hant-TW"})
+	ApplyUILanguage([]string{"en-US"})
+	applyUILanguage(i18n.PreferenceChinese)
+	applyUILanguage(i18n.PreferenceEnglish)
+	applyUILanguage(i18n.PreferenceSystem)
+	if want := []string{"zh-CN", "", "zh-CN", "en", ""}; !slices.Equal(told, want) {
+		t.Errorf("the toolkit is told %q, want %q", told, want)
+	}
+	for _, tag := range told {
+		if tag != "" && !slices.Contains(ToolkitLanguages(), tag) {
+			t.Errorf("%q is not a language of the screens: %q", tag, ToolkitLanguages())
+		}
 	}
 }

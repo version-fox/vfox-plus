@@ -78,8 +78,19 @@ type recorder struct {
 	pagedOut atomic.Int32
 	// freed counts the times that the application freed the memory of the frames.
 	freed atomic.Int32
+	// locales are the languages that the application told the toolkit, in order, and
+	// localesMu guards them.
+	localesMu sync.Mutex
+	locales   []string
 	// main holds what the application asked the main thread to do, until the next frame of the test.
 	main chan func()
+}
+
+// toldLocales are the languages that the application told the toolkit so far.
+func (r *recorder) toldLocales() []string {
+	r.localesMu.Lock()
+	defer r.localesMu.Unlock()
+	return slices.Clone(r.locales)
 }
 
 // fakeTray is an icon in the tray that shows nothing, and notes what the application asks of
@@ -319,6 +330,7 @@ func newTestAppAt(t *testing.T, home, goos string, runner *testsupport.FakeProce
 	}
 	a.env.Reg.CollectText = true
 	recording := &recorder{main: make(chan func(), 64)}
+	var tester *mui.Tester
 	a.desktop = desktop{
 		openURL: func(address string) { recording.opened = append(recording.opened, address) },
 		copy:    func(text string) { recording.copied = append(recording.copied, text) },
@@ -335,6 +347,14 @@ func newTestAppAt(t *testing.T, home, goos string, runner *testsupport.FakeProce
 		pageOut:    func() { recording.pagedOut.Add(1) },
 		freeMemory: func() { recording.freed.Add(1) },
 		main:       func(f func()) { recording.main <- f },
+		// The toolkit draws the text of the window in the language that it is told, English
+		// where it follows the system, which is that of the tests.
+		setLocale: func(tag string) {
+			recording.localesMu.Lock()
+			recording.locales = append(recording.locales, tag)
+			recording.localesMu.Unlock()
+			recording.main <- func() { tester.SetLocale(cmp.Or(tag, "en")) }
+		},
 		newTray: func(options trayOptions) (trayIcon, error) {
 			if recording.trayError != nil {
 				return nil, recording.trayError
@@ -348,7 +368,7 @@ func newTestAppAt(t *testing.T, home, goos string, runner *testsupport.FakeProce
 	t.Cleanup(workspace.Dispose)
 	web.Start()
 	t.Cleanup(web.Close)
-	tester := mui.NewTester(a.view, width, height)
+	tester = mui.NewTester(a.view, width, height)
 	// Springs that jump to their targets keep the tests short: a dialog that
 	// scales in is drawn on the slow path of the renderer for a second.
 	tester.SetPreferences(mui.Preferences{ReduceMotion: true, TextScale: 1})

@@ -96,6 +96,9 @@ type desktop struct {
 	// choose lets the user choose a file or a directory; it blocks, and returns
 	// an empty path when the user gives up.
 	choose func(options chooseOptions) string
+	// setLocale tells the toolkit the language of the interface: a BCP 47 tag, or "" to
+	// follow the languages of the system (mygo.App.SetLocale).
+	setLocale func(tag string)
 }
 
 // App is the user interface: it owns the window and builds the pages.
@@ -118,6 +121,9 @@ type App struct {
 	accent  uint32
 	l10n    atomic.Pointer[i18n.Localizations]
 	english i18n.ArbCatalogue
+	// toolkit is the language that the toolkit was told last, nil before it was told any;
+	// mu guards it.
+	toolkit *string
 
 	// tray is the icon in the tray while the application runs without its window, and
 	// nil otherwise. It is changed from the main thread, and read from goroutines of any
@@ -193,6 +199,7 @@ func New(options Options) (*App, error) {
 		pageOut:    func() { pageOutFiles() },
 		freeMemory: debug.FreeOSMemory,
 		main:       mygo.App.WhenReady,
+		setLocale:  mygo.App.SetLocale,
 	}
 	a.env = a.newEnv()
 	a.uiTheme = a.env.Theme.UI()
@@ -255,6 +262,7 @@ func (a *App) Run() {
 	prepareProcess()
 	mygo.App.SetName(a.T("appTitle"))
 	mygo.App.SetVersion(Version)
+	mygo.App.SetLanguages(toolkitLanguages...)
 	// The window has no menu bar: the application is the pages, and the text
 	// fields bring their own editing commands.
 	mygo.App.SetMenu(nil)
@@ -303,6 +311,11 @@ func (a *App) openWindow() {
 	a.mu.Lock()
 	a.released = false
 	a.mu.Unlock()
+	// The first frame of the window is drawn in the language of the interface.
+	a.syncLanguage()
+	if tag, changed := a.newToolkitLocale(); changed {
+		a.desktop.setLocale(tag)
+	}
 	width, height := a.windowSize()
 	win := a.desktop.newWindow(mygo.WindowOptions{
 		Title: a.T("appTitle"), Width: width, Height: height, MinWidth: 360, MinHeight: 480,
@@ -491,6 +504,10 @@ func (a *App) view(c *mui.Context) {
 	desktopDark := c.Theme().Dark
 	a.syncTheme(desktopDark, c.Preferences())
 	a.syncLanguage()
+	if tag, changed := a.newToolkitLocale(); changed {
+		// The toolkit draws the window anew in the language that it is told: after this frame.
+		a.desktop.main(func() { a.desktop.setLocale(tag) })
+	}
 	c.SetTheme(a.uiTheme)
 	if a.env.Theme.ReducedMotion {
 		c.DisableAnimations()

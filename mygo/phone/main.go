@@ -61,6 +61,9 @@ func main() {
 	// it is registered before Run, so that the link the app was started with reaches it.
 	mygo.App.OnOpenURL(root.OpenURL)
 	go service.Run(ctx)
+	// The toolkit draws the text of the screens, and says its own, in the languages that
+	// they are written in (screens.ApplyUILanguage chooses one).
+	mygo.App.SetLanguages(screens.ToolkitLanguages()...)
 	mygo.App.WhenReady(func() {
 		// What the requests of the phone say it is, which the computer lists it by when it pairs: the
 		// version of the app that mygo packaged, and the model of the phone, which is known now.
