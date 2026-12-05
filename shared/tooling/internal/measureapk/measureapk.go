@@ -47,9 +47,10 @@
 // no corrections (see linkFieldAsksTheKeyboard). With --check-dialog-insets it opens a dialog as high as the window allows after
 // the tabs, and fails when it goes under the status bar or the navigation bar (see insets.go). With --check-map-tap it
 // taps a project on the map of what is in use, after the tabs and the pictures, and fails unless its page opens (see
-// mapcheck.go). With --check-back-after-recreation it has Android make the activity again on a page above the tabs, last,
-// and fails unless the page still shows and the key back leads from it to the tabs with the app in front (see
-// recreation.go).
+// mapcheck.go). With --check-back-after-recreation it has Android make the activity again on a page above the tabs, and
+// fails unless the page still shows and the key back leads from it to the tabs with the app in front (see
+// recreation.go). With --check-restore, last, it starts the app again, which has to be paired still, has the system back
+// it up, clears its data and restores the backup, where the app has to ask to pair again (see restore.go).
 //
 // The screens are read from the accessibility tree (uiautomator dump): the native UI of the app
 // exposes its elements with their labels and bounds (mygo's SurfaceWindow, the accessibility
@@ -105,7 +106,7 @@ const (
 )
 
 // usage is the command line of measure-apk, as its errors print it.
-const usage = "Usage: measure-apk --apk FILE --output DIR [--screenshot FILE] [--settle SECONDS] [--cold-runs N] [--aapt2 FILE] [--pair-link-file FILE --shots DIR [--loopback-link-file FILE --link-host ADDRESS] [--mobile-network] [--pictures DIR] [--check-back-key] [--check-input-type] [--check-dialog-insets] [--check-map-tap] [--check-back-after-recreation]]"
+const usage = "Usage: measure-apk --apk FILE --output DIR [--screenshot FILE] [--settle SECONDS] [--cold-runs N] [--aapt2 FILE] [--pair-link-file FILE --shots DIR [--loopback-link-file FILE --link-host ADDRESS] [--mobile-network] [--pictures DIR] [--check-back-key] [--check-input-type] [--check-dialog-insets] [--check-map-tap] [--check-back-after-recreation] [--check-restore]]"
 
 var (
 	totalLine = regexp.MustCompile(`(?m)^\s*TOTAL\s+(\d+)`)
@@ -283,6 +284,9 @@ type config struct {
 	mobileNetwork bool
 	// checkInputType has it read what the field of the pairing link asks of the keyboard (see linkFieldAsksTheKeyboard).
 	checkInputType bool
+	// checkRestore has it check that the app that is restored from its backup asks to pair again (see
+	// restoredBackupSignsInNowhere).
+	checkRestore bool
 }
 
 // session runs the steps against a device. Its clock and its sleep are replaceable, so that the
@@ -315,6 +319,7 @@ func Run(args []string) error {
 	checkInsets := flags.Bool("check-dialog-insets", false, "open the chooser of the distributions of Java, and fail when it goes under the status bar or the navigation bar (needs --pair-link-file)")
 	checkMap := flags.Bool("check-map-tap", false, "tap the project payments-api of the machine profiles on the map of what is in use, and fail unless its page opens (needs --pair-link-file)")
 	checkRecreation := flags.Bool("check-back-after-recreation", false, "have Android make the activity again on the registry of the plugins, with the bold text of the accessibility, and fail unless the registry still shows and the key back leads to the toolchain with the app in front (needs --pair-link-file)")
+	checkRestore := flags.Bool("check-restore", false, "start the paired app again, which has to be paired still, back it up, clear its data and restore the backup, and fail unless the app then asks to pair again (needs --pair-link-file)")
 	mobileNetwork := flags.Bool("mobile-network", false, "keep the device to its mobile network for the paired session, where it reaches the computer of the link without its WiFi (needs --pair-link-file)")
 	checkInput := flags.Bool("check-input-type", false, "read what the field of the pairing link asks of the keyboard, and fail unless it is the keyboard of addresses, with no capitalization and no corrections (needs --pair-link-file)")
 	aapt2 := flags.String("aapt2", "", "the aapt2 of the build tools (default: the newest in ANDROID_HOME, or the one on the PATH)")
@@ -345,6 +350,9 @@ func Run(args []string) error {
 	if *checkRecreation && *pairLinkFile == "" {
 		return errors.New("--check-back-after-recreation needs --pair-link-file: the registry is of a paired computer")
 	}
+	if *checkRestore && *pairLinkFile == "" {
+		return errors.New("--check-restore needs --pair-link-file: the backup is that of a paired app")
+	}
 	if *mobileNetwork && *pairLinkFile == "" {
 		return errors.New("--mobile-network needs --pair-link-file: the paired session is what reaches a computer")
 	}
@@ -358,7 +366,7 @@ func Run(args []string) error {
 		loopbackLinkFile: *loopbackLinkFile, linkHost: *linkHost,
 		shots: *shots, pictures: *pictures, aapt2: *aapt2, settle: time.Duration(*settle) * time.Second, coldRuns: *coldRuns,
 		checkBack: *checkBack, checkInputType: *checkInput, checkInsets: *checkInsets, checkMap: *checkMap, checkRecreation: *checkRecreation,
-		mobileNetwork: *mobileNetwork}
+		checkRestore: *checkRestore, mobileNetwork: *mobileNetwork}
 	s := &session{adb: runAdb, badging: readBadging, connect: connectComputer, sleep: time.Sleep, now: time.Now, log: os.Stderr}
 	return s.measure(c)
 }
@@ -433,7 +441,7 @@ func (s *session) measure(c config) error {
 	if c.pairLinkFile == "" {
 		return nil
 	}
-	return s.paired(c, pkg, &pairingLinks{file: c.pairLinkFile, make: makeLink})
+	return s.paired(c, pkg, activity, &pairingLinks{file: c.pairLinkFile, make: makeLink})
 }
 
 // meminfoTries is how many times the report of `dumpsys meminfo` is asked for when it holds no memory, and meminfoPause the wait
@@ -558,7 +566,7 @@ func (p *pairingLinks) next() (uri, host string, err error) {
 
 // paired drives the paired session: the link, the confirmation, the tabs, the log and the memory.
 // When it fails it leaves the evidence of the failure beside the screenshots (keepEvidence).
-func (s *session) paired(c config, pkg string, links *pairingLinks) (err error) {
+func (s *session) paired(c config, pkg, activity string, links *pairingLinks) (err error) {
 	// The first link says early whether there is one, and which computer it names, which every link after it names too.
 	_, host, err := links.next()
 	defer func() {
@@ -655,7 +663,7 @@ func (s *session) paired(c config, pkg string, links *pairingLinks) (err error) 
 			return err
 		}
 	}
-	// Last: the activity that Android makes again is not the one that the measurements and the pictures are of.
+	// After the measurements and the pictures: the activity that Android makes again is not the one that they are of.
 	if c.checkRecreation {
 		if err := s.backAfterRecreation(c, pkg); err != nil {
 			return err
@@ -673,6 +681,10 @@ func (s *session) paired(c config, pkg string, links *pairingLinks) (err error) 
 	}
 	if warnings := anrs(logText, pkg); len(warnings) > 0 {
 		fmt.Fprintf(s.log, "warning: the system reported an ANR for %s (not a failure): %s\n", pkg, warnings[0])
+	}
+	// Last: it clears the data of the app.
+	if c.checkRestore {
+		return s.restoredBackupSignsInNowhere(c, pkg, activity)
 	}
 	return nil
 }

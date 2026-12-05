@@ -32,7 +32,10 @@
 # open (--check-map-tap: nothing but a device lifts a finger as a phone does), and has Android make
 # the activity again on the plugin registry, with the bold text of the accessibility, after which the
 # registry must still show and the key back must lead to the toolchain with the app in front
-# (--check-back-after-recreation: only a device makes an activity again). The second
+# (--check-back-after-recreation: only a device makes an activity again). Last, it starts the paired
+# app again, which must be paired still, backs it up, clears its data and restores the backup, after
+# which the app must ask to pair again (--check-restore: only a device backs apps up and keeps keys
+# in a keystore). The second
 # one takes pictures of the app (the phone-pictures artifact: raw/ as they came, framed/ without the
 # status bar of the emulator; docs/en/dev/contributing.md#screenshots): on a pull request and a push,
 # on the same emulator, against the same kind of machine, and once more on a new emulator where that one
