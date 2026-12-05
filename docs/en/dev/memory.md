@@ -382,8 +382,8 @@ The paired session starts with the deep link `vfoxplus://pair?link=…`, which o
 screen with the one-time link filled in. `measure-apk` then taps the confirmation (when the
 dialog says that the computer did not answer, before the confirmation or after it, it closes the dialog and
 opens the link again, or confirms where the dialog of the trust took its place meanwhile, and it opens the link
-again where no dialog comes; it tries three times in all, and it taps the confirmation again where the dialog still asks 20 s later, as
-where a dialog of the system took the tap), waits for the app to log the pairing, takes a screenshot and a dump of each tab, and
+again where no dialog comes; it tries three times in all, and it taps the confirmation again where two dumps in a row, 10 s or more
+after the tap, still show the dialog asking, as where a dialog of the system took the tap), waits for the app to log the pairing, takes a screenshot and a dump of each tab, and
 fails when the log of the app has an error. With `--check-back-key` it first presses the key back with
 the dialog of the trust open: the dialog must close and the app must stay in front, which no test of
 the screens can see (mygo 0.10.0 took a back that nothing of the window claims as the end of the app,

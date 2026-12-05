@@ -93,10 +93,6 @@ const (
 	// retryPause the wait before the next one.
 	pairAttempts = 3
 	retryPause   = 5 * time.Second
-	// tapAgain is how long the dialog of the trust may still ask once its button was tapped before it is tapped again: the
-	// dialog of the system that says that a process does not answer can come over the app between the reading of the screen
-	// and the tap, and takes it. Once the app has the tap, its dialog shows that it pairs, without the button.
-	tapAgain = 20 * time.Second
 	// mobileTries is how many times the device is asked whether it reaches the computer without its WiFi (--mobile-network)
 	// before the WiFi stays.
 	mobileTries = 30
@@ -946,16 +942,23 @@ func (s *session) pairPhone(c config, pkg string, links *pairingLinks) ([]string
 
 // awaitPairing waits, after the tap on the button that trusts the computer, until the log says that the app paired, and
 // returns the match of that line, or until the dialog of the pairing says that the computer did not answer it, whose
-// screen it returns as failed. The strip of a paired app says the same, but the dialog has the button that closes it. A
-// dialog that still asks after tapAgain never had the tap, which is made again.
+// screen it returns as failed. The strip of a paired app says the same, but the dialog has the button that closes it.
+// The dialog of the system that says that a process does not answer can come over the app between the reading of the
+// screen and the tap, and takes it: the dialog of the trust then goes on asking. Its button is tapped again as open taps
+// a control again, up to openAttempts times in all, when staleLooks dumps in a row that began openAgain or later after
+// the last tap still show it; once the app has a tap, the dialog shows that it pairs, without the button. The pairing is
+// waited for timeout after each tap.
 func (s *session) awaitPairing(timeout time.Duration) (match []string, failed *screen, err error) {
-	deadline := s.now().Add(timeout)
-	tapped := s.now()
+	tapped, taps, stayed := s.now(), 1, 0
 	for {
 		if match := s.logged(pairedLog); match != nil {
 			return match, nil, nil
 		}
-		if shot, derr := s.dump(); derr == nil {
+		began := s.now()
+		shot, derr := s.dump()
+		if derr != nil {
+			stayed = 0
+		} else {
 			if _, closes := lowestClickable(shot.elements, closeLabel); closes && saysUnreachable(shot) {
 				// The app may have paired while the screen was read.
 				if match := s.logged(pairedLog); match != nil {
@@ -963,16 +966,27 @@ func (s *session) awaitPairing(timeout time.Duration) (match []string, failed *s
 				}
 				return nil, &shot, nil
 			}
-			if target, asks := lowestClickable(shot.elements, confirmLabel); asks && s.now().Sub(tapped) >= tapAgain {
-				fmt.Fprintf(s.log, "the dialog of the pairing still asks %s after the tap: tapping its button again\n", tapAgain)
+			target, asks := lowestClickable(shot.elements, confirmLabel)
+			if asks && began.Sub(tapped) >= openAgain {
+				stayed++
+			} else {
+				stayed = 0
+			}
+			if stayed == staleLooks && taps < openAttempts {
+				// The app may have paired while the screen was read.
+				if match := s.logged(pairedLog); match != nil {
+					return match, nil, nil
+				}
+				fmt.Fprintf(s.log, "the dialog of the pairing still asks after the tap (attempt %d of %d): tapping its button again\n", taps, openAttempts)
 				x, y := target.center()
 				if _, err := s.adb("shell", fmt.Sprintf("input tap %d %d", x, y)); err != nil {
 					return nil, nil, err
 				}
-				tapped = s.now()
+				tapped, taps, stayed = s.now(), taps+1, 0
 			}
 		}
-		if !s.now().Before(deadline) {
+		// A button that is about to be tapped again gets the looks that it needs, however long the dumps take.
+		if s.now().Sub(tapped) >= timeout && (stayed == 0 || taps == openAttempts) {
 			return nil, nil, fmt.Errorf("the log has no line of the pairing within %s", timeout)
 		}
 		s.sleep(pollInterval)

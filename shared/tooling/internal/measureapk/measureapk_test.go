@@ -1548,11 +1548,6 @@ func TestMeasurePairingConfirmsADialogOfTheTrustThatTookThePlaceOfTheMessage(t *
 // answer just as the dialog of the trust was tapped: the dialog of the system took the tap, and that of the trust went on
 // asking after it was gone. The run taps its button again.
 func TestMeasurePairingTapsTheTrustAgainWhereADialogOfTheSystemTookTheTap(t *testing.T) {
-	dir := t.TempDir()
-	link := filepath.Join(dir, "link.txt")
-	if err := os.WriteFile(link, []byte("https://10.0.2.2:8443/auth/connect/tok123\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	const trust = "540 1880"
 	m := guideMachine()
 	d := &fakeDevice{machine: m, logs: []string{""}}
@@ -1567,6 +1562,91 @@ func TestMeasurePairingTapsTheTrustAgainWhereADialogOfTheSystemTookTheTap(t *tes
 			d.logs, d.logIndex = []string{pairedLogText("10.0.2.2", "AA:BB")}, 0
 		}
 	}
+	output := pairingRun(t, d)
+	// The tap that the dialog of the system took, Wait, the tap again, then the four tabs.
+	if want := []string{trust, waitTap, trust, "135 2300", "405 2300", "675 2300", "945 2300"}; !slices.Equal(d.taps, want) {
+		t.Errorf("taps = %v, want %v", d.taps, want)
+	}
+	if !strings.Contains(output, "the dialog of the pairing still asks") {
+		t.Errorf("the output does not say that the run tapped again:\n%s", output)
+	}
+}
+
+// TestMeasurePairingTapsNoTrustOnTheScreenOfBeforeThePairing checks a slow emulator whose dump, which took half a
+// minute, shows the dialog of the trust of before the app paired meanwhile: a tap on its word would land on the overview.
+func TestMeasurePairingTapsNoTrustOnTheScreenOfBeforeThePairing(t *testing.T) {
+	const trust = "540 1880"
+	m := guideMachine()
+	m.late = map[string]int{"overview": 1}
+	d := &fakeDevice{machine: m, logs: []string{""}}
+	tapped, paired := false, false
+	m.tapped = func(tap string) { tapped = tapped || tap == trust }
+	m.afterDump = func() {
+		if tapped && !paired {
+			paired = true
+			d.clock = d.clock.Add(30 * time.Second)
+			d.logs, d.logIndex = []string{pairedLogText("10.0.2.2", "AA:BB")}, 0
+		}
+	}
+	output := pairingRun(t, d)
+	if want := []string{trust, "135 2300", "405 2300", "675 2300", "945 2300"}; !slices.Equal(d.taps, want) {
+		t.Errorf("taps = %v, want %v\n%s", d.taps, want, output)
+	}
+}
+
+// TestMeasurePairingTapsNoTrustOnOneLookAtTheDialog checks a slow emulator that shows the dialog of the trust of before
+// the tap in one look that began openAgain after it: the app pairs, and its button is not tapped again.
+func TestMeasurePairingTapsNoTrustOnOneLookAtTheDialog(t *testing.T) {
+	const trust = "540 1880"
+	m := guideMachine()
+	m.screens["busy"] = coverScreen("Pairing with the computer", "")
+	m.next["confirm"] = map[string]string{trust: "busy"}
+	// The dumps at 0, 2, 4, 6, 8 and 10 s after the tap show the dialog of the trust; the one at 12 s shows the app
+	// pairing, which ends with it.
+	m.late = map[string]int{"busy": int(openAgain/pollInterval) + 1}
+	d := &fakeDevice{machine: m, logs: []string{""}}
+	m.afterDump = func() {
+		if m.now == "busy" {
+			m.now = "overview"
+			d.logs, d.logIndex = []string{pairedLogText("10.0.2.2", "AA:BB")}, 0
+		}
+	}
+	output := pairingRun(t, d)
+	if want := []string{trust, "135 2300", "405 2300", "675 2300", "945 2300"}; !slices.Equal(d.taps, want) {
+		t.Errorf("taps = %v, want %v\n%s", d.taps, want, output)
+	}
+}
+
+// TestMeasurePairingGivesUpOnADialogOfTheTrustThatTakesNoTap checks a dialog of the trust that goes on asking: its button
+// is tapped openAttempts times, and then the run gives up.
+func TestMeasurePairingGivesUpOnADialogOfTheTrustThatTakesNoTap(t *testing.T) {
+	const trust = "540 1880"
+	dir := t.TempDir()
+	link := filepath.Join(dir, "link.txt")
+	if err := os.WriteFile(link, []byte("https://10.0.2.2:8443/auth/connect/tok123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := guideMachine()
+	m.lost = map[string]int{trust: 100}
+	d := &fakeDevice{machine: m, logs: []string{""}}
+	c := config{apk: "phone.apk", outputDir: dir, pairLinkFile: link, shots: filepath.Join(dir, "shots"), aapt2: "aapt2"}
+	err := d.session().measure(c)
+	if err == nil || !strings.Contains(err.Error(), "no line of the pairing within") {
+		t.Fatalf("measure = %v, want the pairing not to have happened", err)
+	}
+	if want := slices.Repeat([]string{trust}, openAttempts); !slices.Equal(d.taps, want) {
+		t.Errorf("taps = %v, want %v", d.taps, want)
+	}
+}
+
+// pairingRun pairs with the device d, fails t where the run does, and returns the output of the tool.
+func pairingRun(t *testing.T, d *fakeDevice) string {
+	t.Helper()
+	dir := t.TempDir()
+	link := filepath.Join(dir, "link.txt")
+	if err := os.WriteFile(link, []byte("https://10.0.2.2:8443/auth/connect/tok123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var output strings.Builder
 	s := d.session()
 	s.log = &output
@@ -1574,13 +1654,7 @@ func TestMeasurePairingTapsTheTrustAgainWhereADialogOfTheSystemTookTheTap(t *tes
 	if err := s.measure(c); err != nil {
 		t.Fatalf("measure = %v\n%s", err, output.String())
 	}
-	// The tap that the dialog of the system took, Wait, the tap again, then the four tabs.
-	if want := []string{trust, waitTap, trust, "135 2300", "405 2300", "675 2300", "945 2300"}; !slices.Equal(d.taps, want) {
-		t.Errorf("taps = %v, want %v", d.taps, want)
-	}
-	if !strings.Contains(output.String(), "the dialog of the pairing still asks") {
-		t.Errorf("the output does not say that the run tapped again:\n%s", output.String())
-	}
+	return output.String()
 }
 
 // TestMeasurePairingOpensTheLinkAgainWhereNoDialogCame checks a slow emulator, which took the tap that closed the
