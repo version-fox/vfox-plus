@@ -38,7 +38,7 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
 
 | Flutter 的通道与架构 | Node.js 的选项 |
 | --- | --- |
-| ![稳定通道的 Flutter 版本](https://iili.io/ooFaXVa.png) | ![Node.js 的选项](https://iili.io/oC55chv.png) |
+| ![稳定通道的 Flutter 版本](https://iili.io/oo1VUmP.png) | ![Node.js 的选项](https://iili.io/oC55chv.png) |
 
 | 浏览器里的网页界面 |
 | --- |
