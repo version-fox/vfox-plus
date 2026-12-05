@@ -474,7 +474,9 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 - **vfox**：可执行文件及其来源（`settingsExecutableDetected`、
   `settingsExecutableCustom` 或 `settingsExecutableMissing`）与版本、浏览按钮，自定义
   可执行文件配 `settingsExecutableDetect`；额外环境变量 `KEY=VALUE` 行，校验
-  （`settingsEnvironmentInvalid`）。它们属于当前显示的运行环境，电脑之外的环境在分区标题写明环境名
+  （`settingsEnvironmentInvalid`）。保存会整体写入这些行，所以文本框跟随已保存的内容，插件的选项和其他设备
+  也会改它：它们改动后文本框重新填入，已输入而未保存的内容保留，别处改过的每个变量在其中添加、修改或删去。
+  它们属于当前显示的运行环境，电脑之外的环境在分区标题写明环境名
   （`environmentSettingsHeader`），vfox 路径在对话框中输入（`environmentExecutableChange`、
   `environmentExecutableTitle`）；下面的 vfox 配置也是该环境的。
 - **vfox 配置**：[CLI 契约](vfox-cli-contract.md#配置)每键一编辑器——布尔开关（含

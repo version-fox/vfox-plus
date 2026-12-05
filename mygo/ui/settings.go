@@ -15,6 +15,8 @@
 package ui
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	mui "github.com/egoist/mygo/ui"
@@ -217,12 +219,68 @@ func (a *App) wideSettingsWrap(k kit.Ctx) bool {
 	return a.settingsItemWidth(k) < a.wrapItemWidth()
 }
 
-// environmentInitial is the text the environment field starts with.
-func (a *App) environmentInitial() {
-	if !a.pages.environmentReady {
+// followEnvironment keeps the field of the environment variables with those that are stored,
+// which are saved as a whole: the options of a plugin, another device and a dialog change them
+// too, and a field that kept what it was filled with would take what they set away again on Save.
+// What the person typed and has not saved stays, and what changed elsewhere is added to it.
+func (a *App) followEnvironment() {
+	stored := a.model().Preference().ExtraEnvironment
+	switch {
+	case !a.pages.environmentReady:
 		a.pages.environmentReady = true
-		a.pages.environmentText = settings.FormatEnvironmentLines(a.model().Preference().ExtraEnvironment)
+		a.pages.environmentText = settings.FormatEnvironmentLines(stored)
+	case maps.Equal(stored, a.pages.environmentStored):
+		return
+	default:
+		a.pages.environmentText = mergeEnvironment(a.pages.environmentText, a.pages.environmentStored, stored)
 	}
+	a.pages.environmentStored = maps.Clone(stored)
+}
+
+// mergeEnvironment is the text of the field of the environment variables once the stored ones
+// changed from before to after: that of after where the field still said what was stored, and
+// otherwise the text of the person with each variable that changed elsewhere added to it, changed
+// in it or taken out of it, except those that they changed themselves. Their other lines stay as
+// they typed them, comments and lines that are no variable yet among them.
+func mergeEnvironment(text string, before, after map[string]string) string {
+	if text == settings.FormatEnvironmentLines(before) {
+		return settings.FormatEnvironmentLines(after)
+	}
+	typed := settings.ParseEnvironmentLines(text).Variables
+	keys := slices.Collect(maps.Keys(before))
+	for key := range after {
+		if _, ok := before[key]; !ok {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	lines := strings.Split(text, "\n")
+	for _, key := range keys {
+		old, had := before[key]
+		now, has := after[key]
+		mine, set := typed[key]
+		if had == has && old == now || set != had || mine != old {
+			continue // Nothing changed elsewhere, or the person changed it too.
+		}
+		defines := func(line string) bool {
+			_, ok := settings.ParseEnvironmentLines(line).Variables[key]
+			return ok
+		}
+		at := slices.IndexFunc(lines, defines)
+		lines = slices.DeleteFunc(lines, defines)
+		if !has {
+			continue
+		}
+		if at < 0 {
+			// One that the text had not goes after its last line.
+			at = len(lines)
+			for at > 0 && strings.TrimSpace(lines[at-1]) == "" {
+				at--
+			}
+		}
+		lines = slices.Insert(lines, at, key+"="+now)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (a *App) vfoxSection(k kit.Ctx) {
@@ -244,7 +302,7 @@ func (a *App) vfoxSection(k kit.Ctx) {
 	if version, ok := controller.Version(); ok {
 		parts = append(parts, a.T("settingsVfoxVersion", "version", version))
 	}
-	a.environmentInitial()
+	a.followEnvironment()
 	items := []kit.ListItemSpec{
 		{
 			ID: "executable", Title: a.T("settingsExecutable"), Subtitle: strings.Join(parts, " · "), Wrap: a.wideSettingsWrap(k),

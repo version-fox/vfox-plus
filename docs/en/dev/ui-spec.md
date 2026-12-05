@@ -766,7 +766,11 @@ Grouped in segmented lists:
   `settingsExecutableCustom` or `settingsExecutableMissing`) and version, a
   browse button and, for a custom executable, `settingsExecutableDetect`; the
   extra environment variables as `KEY=VALUE` lines with validation
-  (`settingsEnvironmentInvalid`). They are those of the environment that is
+  (`settingsEnvironmentInvalid`). Save stores the lines as a whole, so the field
+  follows what is stored, which the options of a plugin and other devices change
+  too: it is filled anew when they do, and what the person has typed and not saved
+  stays, with each variable that changed elsewhere added, changed or taken out in
+  it. They are those of the environment that is
   shown, whose name heads the section for another one than the computer
   (`environmentSettingsHeader`); there the path of vfox is typed in a dialog
   (`environmentExecutableChange`, `environmentExecutableTitle`). The vfox
