@@ -404,7 +404,9 @@ and the key back must then lead to the toolchain with the app in front, neither 
 (`mygo/phone/internal/androidrecreate`). With `--check-restore` it ends by starting the paired app again,
 which must be paired still, having the system back it up (with the local transport of `bmgr`), clearing its
 data, which takes its keys of the keystore, and restoring the backup, as on a new phone: the app must then ask
-to pair again, as a backup of it must hold nothing that signs in (`mygo/phone/store`). It needs no debuggable build and no `run-as`: the link
+to pair again, as a backup of it must hold nothing that signs in (`mygo/phone/store`). It then wipes that
+backup and leaves backups as they were, as Android restores what it keeps into the next install of the app,
+such as that of the pictures. It needs no debuggable build and no `run-as`: the link
 reaches the app the way a link opened on the phone does. The desktop application that CI measures
 against runs against the fake vfox as a machine that has Node.js, Java and Flutter installed (`VFOX_PLUS_FAKE_INVENTORY=profiles`, with
 two projects), so the tabs that the paired line is measured on hold SDKs and plugins, as a person's do. It is
