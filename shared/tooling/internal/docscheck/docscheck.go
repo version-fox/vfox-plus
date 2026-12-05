@@ -19,9 +19,12 @@
 // the repository root and the source directories keep only thin entry points
 // (README.md, CONTRIBUTING.md) that link into docs/.
 //
-// It also finds the links that GitHub does not render as links because their
-// closing bracket is missing, as in [`x`(../x.md): markdownlint does not see
-// them, for the text is no Markdown link.
+// It also checks the links of every Markdown document: a relative link must go to
+// a file or a directory of the repository, and its anchor, as in x.md#heading,
+// must be one that GitHub gives that document (see links.go). Links to addresses
+// are not followed. And it finds the links that GitHub does not render as links
+// because their closing bracket is missing, as in [`x`(../x.md): markdownlint does
+// not see them, for the text is no Markdown link.
 package docscheck
 
 import (
@@ -38,7 +41,8 @@ import (
 //	docs-check [--root DIR]
 //
 // It reports every Markdown document without a counterpart, every document
-// without a link to its counterpart and every link without its closing bracket.
+// without a link to its counterpart, every link without its closing bracket and
+// every link to a file or an anchor of the repository that is not there.
 func Run(args []string) error {
 	root := ""
 	rest := args
@@ -61,6 +65,8 @@ func Run(args []string) error {
 		return err
 	}
 	var problems []string
+	docs := &documents{root: root}
+	mapped := 0
 	for _, file := range files {
 		rel, err := filepath.Rel(root, file)
 		if err != nil {
@@ -73,6 +79,15 @@ func Run(args []string) error {
 		for _, line := range unclosedLinks(string(content)) {
 			problems = append(problems, fmt.Sprintf("%s:%d has a link without its \"]\"", filepath.ToSlash(rel), line))
 		}
+		broken, err := docs.brokenLinks(file)
+		if err != nil {
+			return err
+		}
+		problems = append(problems, broken...)
+		if !covered(filepath.ToSlash(rel)) {
+			continue
+		}
+		mapped++
 		counterpart := counterpartPath(root, rel)
 		if counterpart == "" {
 			continue
@@ -90,7 +105,7 @@ func Run(args []string) error {
 		sort.Strings(problems)
 		return fmt.Errorf("documentation problems:\n  %s", strings.Join(problems, "\n  "))
 	}
-	fmt.Printf("docs-check: %d documents, all with counterparts and closed links\n", len(files))
+	fmt.Printf("docs-check: %d documents, %d of them with counterparts, all with links that go somewhere\n", len(files), mapped)
 	return nil
 }
 
@@ -184,8 +199,8 @@ func relPath(root, abs string) string {
 	return rel
 }
 
-// markdownFiles lists the Markdown documents the mapping covers, skipping
-// build outputs and vendored directories.
+// markdownFiles lists the Markdown documents of the repository, skipping build
+// outputs and vendored directories.
 func markdownFiles(root string) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
@@ -204,14 +219,6 @@ func markdownFiles(root string) ([]string, error) {
 			return nil
 		}
 		if !strings.HasSuffix(name, ".md") {
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if !covered(rel) {
 			return nil
 		}
 		out = append(out, path)

@@ -27,12 +27,14 @@ on:
       - .devcontainer/**
       - mygo/versions.env
       - mygo/phone/versions.env
+      - shared/scripts/download-release-asset.sh
       - .github/workflows/devcontainer.yml
   pull_request:
     paths:
       - .devcontainer/**
       - mygo/versions.env
       - mygo/phone/versions.env
+      - shared/scripts/download-release-asset.sh
       - .github/workflows/devcontainer.yml
   workflow_dispatch:
 

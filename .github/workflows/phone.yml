@@ -51,6 +51,7 @@
 #
 # It runs on every change of mygo/ and shared/: the app compiles the pictures, the kit and the
 # translations of the module, and the emulator drives the desktop application built from the rest.
+# It runs on a change of the actions of the repository too, which its jobs use.
 # Android is built and tested here, so no one needs a local Android SDK or emulator to check a change.
 name: phone
 
@@ -60,11 +61,13 @@ on:
     paths:
       - mygo/**
       - shared/**
+      - .github/actions/**
       - .github/workflows/phone.yml
   pull_request:
     paths:
       - mygo/**
       - shared/**
+      - .github/actions/**
       - .github/workflows/phone.yml
   workflow_dispatch:
 

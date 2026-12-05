@@ -34,11 +34,15 @@ on:
     paths:
       - mygo/**
       - shared/**
+      - snap/**
+      - .github/actions/**
       - .github/workflows/mygo.yml
   pull_request:
     paths:
       - mygo/**
       - shared/**
+      - snap/**
+      - .github/actions/**
       - .github/workflows/mygo.yml
   workflow_dispatch:
 
