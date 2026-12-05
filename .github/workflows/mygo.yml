@@ -21,7 +21,7 @@
 # the tray against a stand-in for the host of the tray icons on Linux, against
 # the GNOME Shell of Ubuntu in a container, and against the taskbar on Windows),
 # the Docker image of the gateway (built, and run against the application as the
-# people who use it run it: it is not published), the Linux packages and the
+# people who use it run it, and built on an ARM machine: it is not published), the Linux packages and the
 # Windows MSIX bundle, and the census of the screens of the desktop in the text
 # engine of each platform (Linux, Windows on x64 and on ARM, macOS).
 # shared/tooling/internal/runtask runs the same steps locally; keep them in sync.
@@ -1141,6 +1141,7 @@ jobs:
         run: |
           grep -Fx "ARG GO_VERSION=$GO_VERSION" mygo/Dockerfile
           grep -Fx "ARG GO_SHA256=$GO_SHA256" mygo/Dockerfile
+          grep -Fx "ARG GO_SHA256_ARM64=$GO_SHA256_ARM64" mygo/Dockerfile
           docker build --tag vfox-plus-gateway --file mygo/Dockerfile mygo
       - name: Run the gateway against the application
         # vfxtool gateway-check starts the application with other devices allowed,
@@ -1151,6 +1152,30 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
             "$RUNNER_TEMP/vfxtool" gateway-check --image vfox-plus-gateway "$RUNNER_TEMP/vfox-plus-e2e"
+
+  gateway-arm64:
+    name: Build the image of the gateway on an ARM machine
+    # Whoever builds the image themselves on an arm64 host builds it without emulation: Go runs on the
+    # platform of the host (mygo/Dockerfile). The image starts and says how to pair a browser with it.
+    # The gateway job runs the image against the application, on x86_64. Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the image of the gateway
+        run: docker build --tag vfox-plus-gateway --file mygo/Dockerfile mygo
+      - name: Start it
+        run: |
+          test "$(docker image inspect --format '{{.Architecture}}' vfox-plus-gateway)" = arm64
+          docker run --detach --name gateway vfox-plus-gateway
+          for _ in $(seq 50); do
+            if docker logs gateway 2>&1 | grep -q 'Pair a browser with this link'; then break; fi
+            sleep 0.2
+          done
+          docker logs gateway
+          docker logs gateway 2>&1 | grep -q 'Pair a browser with this link'
+          docker rm --force gateway
 
   run-windows:
     name: Run the application on Windows (${{ matrix.os }})

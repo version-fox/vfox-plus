@@ -12,8 +12,8 @@ computer it is a client, as the phone app is. Use it to put the interface at
 an address of your choice, for example on a container host that your browsers reach and your
 phone does not.
 
-There is no published image yet. Build it from the repository, and run it with the port
-mapped:
+There is no published image yet. Build it from the repository, on an amd64 or arm64
+computer, and run it with the port mapped:
 
 ```sh
 docker build -f mygo/Dockerfile -t vfox-plus-gateway mygo

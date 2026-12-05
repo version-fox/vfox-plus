@@ -41,32 +41,47 @@
 # the computer on the network, never the loopback one, so the container needs no
 # --network host.
 #
-# The toolchain defaults to mygo/versions.env; keep them in sync. Go runs on
-# linux/amd64 here and builds for the platform of the image, so that one build
-# serves both linux/amd64 and linux/arm64 (docker buildx build --platform ...).
+# The toolchain defaults to mygo/versions.env; keep them in sync. Go runs on the
+# platform of the host that builds, linux/amd64 or linux/arm64, and
+# cross-compiles for the platform of the image, so that one build serves both
+# (docker buildx build --platform linux/amd64,linux/arm64 ...) and neither needs
+# emulation. The images of the arm64 archive of Ubuntu are on ports.ubuntu.com.
 # Where the archive of Ubuntu or the proxy of the Go modules is slow, say where
-# else to get them from:
+# else to get them from (UBUNTU_MIRROR is a mirror of the archive of the host:
+# on arm64, one of ubuntu-ports):
 #
 #   docker build --build-arg UBUNTU_MIRROR=http://mirrors.aliyun.com/ubuntu/ \
 #     --build-arg GOPROXY=https://goproxy.cn,direct -f mygo/Dockerfile -t vfox-plus-gateway mygo
 
 ARG GO_VERSION=1.27.4
 ARG GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+ARG GO_SHA256_ARM64=3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
 
-FROM --platform=linux/amd64 ubuntu:26.04 AS build
+FROM --platform=$BUILDPLATFORM ubuntu:26.04 AS build
 ARG GO_VERSION
 ARG GO_SHA256
+ARG GO_SHA256_ARM64
+# The architecture of the host that builds, and that of the image.
+ARG BUILDARCH
 ARG TARGETARCH
-# An Ubuntu archive mirror such as http://mirrors.aliyun.com/ubuntu/, and the
-# proxy of the Go modules, if the defaults are slow from where the image is built.
+# A mirror of the Ubuntu archive of the host, such as http://mirrors.aliyun.com/ubuntu/
+# (ubuntu-ports on arm64), and the proxy of the Go modules, if the defaults are slow
+# from where the image is built.
 ARG UBUNTU_MIRROR=
 ARG GOPROXY
 
-# Go, verified against the published checksum of the archive.
+# Go for the host that builds, verified against the published checksum of the archive.
 RUN <<EOF
 set -eu
+case "$BUILDARCH" in
+  amd64) checksum="$GO_SHA256" ;;
+  arm64) checksum="$GO_SHA256_ARM64" ;;
+  *) echo "the gateway is built on linux/amd64 or linux/arm64, not linux/$BUILDARCH" >&2; exit 1 ;;
+esac
 if [ -n "$UBUNTU_MIRROR" ]; then
-  sed -i "s#http://archive.ubuntu.com/ubuntu/#$UBUNTU_MIRROR#g; s#http://security.ubuntu.com/ubuntu/#$UBUNTU_MIRROR#g" \
+  # The mirror of the archive of the architecture of the host: archive.ubuntu.com serves amd64,
+  # ports.ubuntu.com the others.
+  sed -i "s#http://archive.ubuntu.com/ubuntu/#$UBUNTU_MIRROR#g; s#http://security.ubuntu.com/ubuntu/#$UBUNTU_MIRROR#g; s#http://ports.ubuntu.com/ubuntu-ports/#$UBUNTU_MIRROR#g" \
     /etc/apt/sources.list.d/ubuntu.sources
 fi
 apt-get update
@@ -76,10 +91,10 @@ rm -rf /var/lib/apt/lists/*
 # when one of them is slow, and let the checksum below judge the bytes.
 # IPv4: a container with a broken IPv6 route must not fail the build.
 curl -4 -fsSL --retry 5 --retry-all-errors -o /tmp/go.tar.gz \
-    "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz" ||
+    "https://go.dev/dl/go$GO_VERSION.linux-$BUILDARCH.tar.gz" ||
   curl -4 -fsSL --retry 5 --retry-all-errors -o /tmp/go.tar.gz \
-    "https://dl.google.com/go/go$GO_VERSION.linux-amd64.tar.gz"
-echo "$GO_SHA256  /tmp/go.tar.gz" | sha256sum --check --strict -
+    "https://dl.google.com/go/go$GO_VERSION.linux-$BUILDARCH.tar.gz"
+echo "$checksum  /tmp/go.tar.gz" | sha256sum --check --strict -
 tar -xzf /tmp/go.tar.gz -C /opt
 rm /tmp/go.tar.gz
 EOF
@@ -91,7 +106,7 @@ WORKDIR /src
 COPY . /src
 # Static, with nothing of the machine in it: the image is the program and the
 # certificates of the authorities, and nothing else.
-RUN GOOS=linux GOARCH="${TARGETARCH:-amd64}" go build -trimpath -ldflags "-s -w" -o /out/vfox-plus-gateway ./cmd/vfox-plus-gateway
+RUN GOOS=linux GOARCH="${TARGETARCH:-$BUILDARCH}" go build -trimpath -ldflags "-s -w" -o /out/vfox-plus-gateway ./cmd/vfox-plus-gateway
 
 # The directory that the gateway remembers in (HOME is /home/vfoxplus below),
 # made here because the image has no shell to make it with.

@@ -195,9 +195,13 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
     vfxtool gateway-check --image vfox-plus-gateway build/vfox-plus-e2e
   ```
 
-  The Dockerfile has the Go version and checksum of `mygo/versions.env` as the defaults of its build
-  arguments, and the job fails when they differ. Where the Ubuntu archive or the Go proxy is slow, the build
-  arguments `UBUNTU_MIRROR` and `GOPROXY` say where else to get them from.
+  The Dockerfile has the Go version and checksums of `mygo/versions.env` as the defaults of its build
+  arguments, and the job fails when they differ. Its build stage runs on the platform of the host,
+  linux/amd64 or linux/arm64, and cross-compiles for that of the image, so that an arm64 host builds it
+  without emulation (the `gateway-arm64` job builds and starts it on one) and `docker buildx build
+  --platform linux/amd64,linux/arm64` builds both. Where the Ubuntu archive or the Go proxy is slow, the build
+  arguments `UBUNTU_MIRROR` (a mirror of the archive of the host: of ubuntu-ports on arm64) and `GOPROXY`
+  say where else to get them from.
 
   `vfxtool gateway-shots` walks the same way with a headless Chrome in the place of the person, and keeps what it
   shows at each step: the pictures of the pages of the gateway for the user guide (see
