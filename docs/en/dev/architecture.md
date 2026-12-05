@@ -786,7 +786,7 @@ flowchart LR
   certificate of the instance that a person compared) and the
   certificate of the gateway, `serve-cert.pem` and `serve-key.pem` made by `pair.EnsureServerCert`, or
   `cert.pem` and `key.pem` that a person puts there, in `vfox-plus-gateway` of the configuration
-  directory of the user (a volume in the image). The sessions of the browsers are not remembered: a
+  directory of the user (a volume in the image, whose user, 10001, has to be able to read them). The sessions of the browsers are not remembered: a
   gateway that starts again prints a new link.
 - **Stopping.** The events of the page never end, so a browser with the interface open would keep
   `docker stop` waiting for the whole grace period: the gateway lets the requests that are on their way

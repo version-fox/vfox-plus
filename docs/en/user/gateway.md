@@ -27,7 +27,9 @@ from nothing each time the container is made.
 1. **Pair a browser with the gateway.** The gateway prints (see `docker logs`) the SHA-256
    fingerprint of its certificate, and a one-time link such as
    `https://localhost:8080/auth/connect/…`. Replace `localhost` with the address that reaches
-   the container and open the link in a browser. The gateway serves HTTPS with a certificate
+   the container, and `8080` with the port that you mapped it to if that is another (with
+   `-p 9443:8080`, `https://<address>:9443/auth/connect/…`): the gateway knows only its port
+   inside the container. Open the link in a browser. The gateway serves HTTPS with a certificate
    that it makes for itself, so the browser warns about it: compare the fingerprint that the
    browser shows with the printed one before you go on. The link works once and expires after
    five minutes; restart the container for a new one, which is the last in the log.
@@ -80,7 +82,17 @@ Good to know:
   the container, allow the port of other devices (8369 by default) for it too.
 - **A certificate of your own.** Put a certificate that browsers trust in the volume, as
   `cert.pem` and `key.pem` (PEM files), and the gateway serves with it and makes none of its
-  own.
+  own. The gateway runs as the user with the ID `10001`, which must be able to read both
+  files, or it stops at once. `docker cp` does not give the files that it copies to that
+  user, so a `key.pem` that only its owner may read stays closed to the gateway. Copy the
+  two with a container that gives them to that user, from the folder that holds them, and
+  then start the gateway (again):
+
+  ```sh
+  docker run --rm -v vfox-plus-gateway:/config -v "$PWD:/certs:ro" alpine \
+    sh -c 'cd /config && cp /certs/cert.pem /certs/key.pem . && chown 10001:10001 . cert.pem key.pem && chmod 600 key.pem'
+  ```
+
 - **Who may use it.** A browser that is paired with the gateway has the whole interface of the
   vfox-plus it is paired with, as a paired phone does, and it can have the gateway connect to any
   address that the container can reach (that is how the gateway is paired with a vfox-plus). The
@@ -88,4 +100,5 @@ Good to know:
   keep the volume as you keep a password. The log of the container shows the link that pairs a
   browser, so whoever can read the log can pair one.
 - **The port.** The port inside the container is 8080; map it as you like (`-p 9443:8080`),
-  and allow it in the firewall of the host.
+  and allow it in the firewall of the host. The link that the gateway prints names 8080:
+  replace it with the port that you mapped.

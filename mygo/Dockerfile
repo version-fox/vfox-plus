@@ -31,7 +31,8 @@
 #
 # A volume keeps what it remembers between runs: the vfox+ it is paired with,
 # its session there, and its certificate. A certificate of your own goes there
-# too, as cert.pem and key.pem.
+# too, as cert.pem and key.pem, which the user of the image, 10001, must be able
+# to read (docs/en/user/gateway.md).
 #
 #   docker run --rm -p 8080:8080 -v vfox-plus-gateway:/home/vfoxplus/.config/vfox-plus-gateway vfox-plus-gateway
 #
