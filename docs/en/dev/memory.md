@@ -559,11 +559,9 @@ judges them as follows:
   more than 5% of the number on `main`. Comparing runs of identical code, the Home and the Versions PSS never
   differed by more than 1 MB (2.4 % of the lowest number on the Home page; 0 MB with the versions listed).
 - The lightweight mode: only the private memory is judged, and a difference counts as a change only when it is more
-  than the larger of 2 MB and 5 % of the number on `main`. The resident and the proportional memory are shown with
-  their difference, without bold. The 2 MB is a first estimate from runs on the devcontainer, where the private
-  memory of one build moved by about 1 MB before the wait. In two recent CI runs of the same commits, private memory
-  differed by at most 0.11 MB on `main` and 0.04 MB on the pull request; this small sample keeps the 2 MB tolerance
-  conservative.
+  than the larger of 1 MB and 5 % of the number on `main`. The resident and the proportional memory are shown with
+  their difference, without bold. On CI, ten runs of one build read the private memory of each point within 0.29 MB
+  of one another, and the six runs of `main` since the number is read, of six commits, within 0.27 MB.
 - The phone app: the line is the median of five cold starts, and a difference counts as a change
   only when it is more than the larger of 5 MB and 10 % of the number on `main`. In nine runs of
   one start each, on a branch whose code changed little in between, the first screen read from 29 to
