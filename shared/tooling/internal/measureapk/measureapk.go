@@ -1187,8 +1187,15 @@ func (s *session) closeTheCrashed(shot screen) bool {
 
 // dumpOnce reads the screen once.
 func (s *session) dumpOnce() (screen, error) {
-	if _, err := s.adb("shell", "uiautomator dump "+screenFile); err != nil {
+	said, err := s.adb("shell", "uiautomator dump "+screenFile+" 2>&1")
+	if err != nil {
 		return screen{}, err
+	}
+	// uiautomator ends well where it cannot dump the screen too, as one whose window is not drawn yet or that never
+	// comes to rest, and leaves the file of the dump before, which would pass for this screen.
+	if !strings.Contains(string(said), "dumped to") {
+		fmt.Fprintf(s.log, "uiautomator dumped no screen: %s\n", strings.TrimSpace(string(said)))
+		return screen{}, errors.New("uiautomator dumped no screen")
 	}
 	data, err := s.adb("shell", "cat "+screenFile)
 	if err != nil {

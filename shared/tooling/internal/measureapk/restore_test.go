@@ -122,6 +122,47 @@ func TestTheRestoredBackupOfTheAppMustNotSignIn(t *testing.T) {
 	}
 }
 
+// TestAScreenThatUiautomatorCannotDumpIsNotTheOneBefore: uiautomator ends well where it dumps nothing, and the file
+// of the dump before, such as that of the app before its data were cleared, stays on the device.
+func TestAScreenThatUiautomatorCannotDumpIsNotTheOneBefore(t *testing.T) {
+	d := &backupDevice{fakeDevice: fakeDevice{screens: []string{tabsScreen}}, after: pairAgainScreen}
+	restored, failures := false, 3
+	s := d.session()
+	var file string
+	s.adb = func(args ...string) ([]byte, error) {
+		command := strings.Join(args, " ")
+		switch {
+		case strings.HasPrefix(command, "shell uiautomator dump "):
+			if restored && failures > 0 {
+				failures--
+				return []byte("ERROR: null root node returned by UiTestAutomationBridge.\n"), nil
+			}
+			text, err := d.adb("shell", "cat "+screenFile)
+			file = string(text)
+			return []byte("UI hierchary dumped to: " + screenFile + "\n"), err
+		case command == "shell cat "+screenFile:
+			return []byte(file), nil
+		case strings.HasPrefix(command, "shell bmgr "), strings.HasPrefix(command, "shell pm clear "):
+			if strings.HasPrefix(command, "shell bmgr restore ") {
+				restored, d.screens, d.screenIndex = true, []string{d.after}, 0
+				return []byte("restoreFinished: 0\n"), nil
+			}
+			return []byte(map[string]string{
+				"shell bmgr backupnow dev.vfox.vfoxplus": "Package dev.vfox.vfoxplus with result: Success\n",
+				"shell bmgr list sets":                   "  1 : Local disk image\n",
+				"shell pm clear dev.vfox.vfoxplus":       "Success\n",
+			}[command]), nil
+		}
+		return d.adb(args...)
+	}
+	if err := s.restoredBackupSignsInNowhere(config{shots: t.TempDir()}, "dev.vfox.vfoxplus", "dev.mygo.MyGoActivity"); err != nil {
+		t.Fatal(err)
+	}
+	if failures != 0 {
+		t.Errorf("%d dumps that fail were not asked for", failures)
+	}
+}
+
 func TestAnAppThatTheSystemTakesNoBackupOfPasses(t *testing.T) {
 	d := &backupDevice{fakeDevice: fakeDevice{screens: []string{tabsScreen}}, answers: map[string]string{
 		"shell bmgr backupnow dev.vfox.vfoxplus": "Package dev.vfox.vfoxplus with result: Backup is not allowed\nBackup finished with result: Success\n"}}
