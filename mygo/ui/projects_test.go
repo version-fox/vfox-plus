@@ -18,11 +18,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -227,5 +229,99 @@ func TestTheFoldersOfDevelopmentContainersAreSuggested(t *testing.T) {
 		if !strings.Contains(strings.Join(ta.texts(), "\n"), text) {
 			t.Errorf("no %q: %q", text, ta.texts())
 		}
+	}
+}
+
+// busy is whether the row of the project shows the progress of a task, and its Cancel.
+func (ta *testApp) busy(row string) bool {
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleButton && n.Name == "Cancel" && n.Scope == row {
+			return true
+		}
+	}
+	return false
+}
+
+// has is whether the row has the button.
+func (ta *testApp) has(row, button string) bool {
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleButton && n.Name == button && n.Scope == row {
+			return true
+		}
+	}
+	return false
+}
+
+// The row of a project follows only a task that is about it: one that installs the version that
+// the file asks for, or that has the project use a version of the plugin or stop using it. The
+// removal of another version, or a use in another folder, is not its business, and its buttons
+// stay: a Cancel there would cancel that task.
+func TestARowOfAProjectFollowsOnlyItsOwnTasks(t *testing.T) {
+	processes := map[string]*testsupport.FakeRunningProcess{}
+	var mu sync.Mutex
+	runner := projectRunner()
+	for _, command := range []string{
+		"uninstall nodejs@24.11.1", "install --yes nodejs@23.0.0", "install --yes nodejs@24.11.1",
+		"use --project nodejs@22.21.0", "unuse --project nodejs",
+	} {
+		runner.OnStart(command, func() *testsupport.FakeRunningProcess {
+			process := testsupport.NewFakeRunningProcess()
+			mu.Lock()
+			defer mu.Unlock()
+			processes[command] = process
+			return process
+		})
+	}
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\nnodejs = \"23.0.0\"\n")
+	ta.button("Projects")
+	ta.addProject(folder)
+	const row = "nodejs 23.0.0"
+	model := ta.app.model()
+	cli := model.Cli
+	other := t.TempDir()
+	for _, c := range []struct {
+		name    string
+		command func() (vfox.VfoxCommand, error)
+		args    string
+		busy    bool
+	}{
+		{"the removal of another version", func() (vfox.VfoxCommand, error) { return cli.Uninstall("nodejs", "24.11.1") }, "uninstall nodejs@24.11.1", false},
+		{"the installation of another version", func() (vfox.VfoxCommand, error) { return cli.Install("nodejs", "24.11.1") }, "install --yes nodejs@24.11.1", false},
+		{"a use in another folder", func() (vfox.VfoxCommand, error) {
+			return cli.Use("nodejs", "22.21.0", core.UseScopeProject, other)
+		}, "use --project nodejs@22.21.0", false},
+		{"the installation of the version", func() (vfox.VfoxCommand, error) { return cli.Install("nodejs", "23.0.0") }, "install --yes nodejs@23.0.0", true},
+		{"a use in the project", func() (vfox.VfoxCommand, error) {
+			return cli.Use("nodejs", "22.21.0", core.UseScopeProject, folder)
+		}, "use --project nodejs@22.21.0", true},
+		{"an unuse in the project", func() (vfox.VfoxCommand, error) {
+			return cli.Unuse("nodejs", core.UseScopeProject, folder)
+		}, "unuse --project nodejs", true},
+	} {
+		command, err := c.command()
+		if err != nil {
+			t.Fatal(err)
+		}
+		task := model.Run(command)
+		var process *testsupport.FakeRunningProcess
+		ta.until("the task to run, "+c.name, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			process = processes[c.args]
+			delete(processes, c.args)
+			return process != nil
+		})
+		ta.settle()
+		if got := ta.busy(row); got != c.busy {
+			t.Errorf("%s: the row shows progress: %t, want %t (%q)", c.name, got, c.busy, ta.texts())
+		}
+		if !c.busy && (!ta.has(row, "Install") || !ta.has(row, "More actions")) {
+			t.Errorf("%s: the buttons of the row are gone (%q)", c.name, ta.texts())
+		}
+		process.Exit(0)
+		ta.until("it to end, "+c.name, func() bool { return !task.Status().IsActive() })
+		ta.settle()
 	}
 }

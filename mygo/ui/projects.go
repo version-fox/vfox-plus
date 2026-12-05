@@ -354,10 +354,29 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, view projectView) {
 	mui.Row(k.Context).Margin(gapM, 0, 0, 0).Children(func() { addTool(kit.TonalButton) })
 }
 
+// projectTask is the task of the environment of model that the row of tool in the project in
+// folder shows: one that installs the version that the file asks for, or that has this project
+// use a version of the plugin or stop using it. Another task of the plugin, as the removal of
+// another version, is none of the row's, and its Cancel would cancel it.
+func projectTask(model *state.EnvModel, folder string, tool state.ProjectTool) *state.VfoxTask {
+	for _, task := range model.Tasks.Tasks() {
+		command := task.Command
+		if !task.Status().IsActive() || command.Sdk != tool.Sdk {
+			continue
+		}
+		installs := command.IsInstall() && command.Version == tool.Required
+		changes := (command.Operation == vfox.OperationUse || command.Operation == vfox.OperationUnuse) && command.WorkingDirectory == folder
+		if installs || changes {
+			return task
+		}
+	}
+	return nil
+}
+
 // projectToolItem is a version that a project asks for.
 func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.ProjectRef, tool state.ProjectTool, position kit.Position) {
 	cs := k.Colors()
-	task := model.Tasks.ActiveTask("", tool.Sdk, "")
+	task := projectTask(model, ref.Path, tool)
 	var subtitle string
 	switch {
 	case !tool.Missing():
