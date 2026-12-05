@@ -934,14 +934,15 @@ func TestSettingsSayHowMuchTheInterfaceMoves(t *testing.T) {
 // The memory that frames leave in the heap is freed once the window has built none for a while,
 // and not while it builds them.
 func TestTheMemoryOfTheFramesIsFreedOnceTheWindowRests(t *testing.T) {
+	// Long, so that a frame that a loaded machine takes long to build does not pass for a rest.
 	previous := restDelay
-	restDelay = 200 * time.Millisecond
+	restDelay = time.Second
 	t.Cleanup(func() { restDelay = previous })
 	ta := defaultApp(t)
 	ta.frame()
 	freed := ta.desktop.freed.Load()
 	for range 8 {
-		time.Sleep(restDelay / 4)
+		time.Sleep(restDelay / 6)
 		ta.frame()
 	}
 	if got := ta.desktop.freed.Load(); got != freed {

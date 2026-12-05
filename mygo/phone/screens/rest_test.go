@@ -25,8 +25,9 @@ import (
 // The memory that frames leave in the heap is freed once the window has drawn none for a while, and not while it
 // builds its view or paints without building it.
 func TestTheMemoryOfTheFramesIsFreedOnceTheWindowRests(t *testing.T) {
+	// Long, so that a frame that a loaded machine takes long to build does not pass for a rest.
 	previous := restDelay
-	restDelay = 200 * time.Millisecond
+	restDelay = time.Second
 	t.Cleanup(func() { restDelay = previous })
 	root := newRoot(t)
 	var freed atomic.Int32
@@ -34,7 +35,7 @@ func TestTheMemoryOfTheFramesIsFreedOnceTheWindowRests(t *testing.T) {
 	tt := ui.NewTester(root.View, 480, 900)
 	// Frames that build the view, and then, for longer than the delay, only frames that paint.
 	for frame := range 12 {
-		time.Sleep(restDelay / 4)
+		time.Sleep(restDelay / 6)
 		if frame < 4 {
 			tt.Frame()
 		} else {
