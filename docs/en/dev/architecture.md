@@ -242,6 +242,12 @@ Settings of the GUI itself are stored as JSON:
   `~/.config/vfox-plus/settings.json`);
 - on Windows, `%APPDATA%/vfox-plus/settings.json`.
 
+The file may start with a byte order mark, as some editors of Windows write it (UTF-8, or the UTF-16
+of PowerShell). A file that cannot be used, because it is not a JSON object or cannot be read, is not
+replaced when the next setting is saved: it is renamed `settings.json.invalid-<date>-<time>`, the
+log says so, and the application starts with the defaults. Changes made at once are saved in order,
+so that the file ends as the latest settings are.
+
 | Key                | Type            | Default      | Meaning                                                    |
 | ------------------ | --------------- | ------------ | ---------------------------------------------------------- |
 | `theme`            | string          | `"system"`   | `system`, `light` or `dark`.                               |

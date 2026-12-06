@@ -194,6 +194,10 @@ GUI 自身设置存为 JSON：
   `~/.config/vfox-plus/settings.json`）；
 - Windows：`%APPDATA%/vfox-plus/settings.json`。
 
+文件可以以字节顺序标记（BOM）开头，Windows 上有些编辑器会这样写（UTF-8，或 PowerShell 的 UTF-16）。无法使用的文件（不是 JSON
+对象，或读不了）不会在下一次保存设置时被覆盖：它会改名为 `settings.json.invalid-<日期>-<时间>`，日志里会说明，应用用默认值
+启动。同时发生的更改按顺序保存，因此文件最终是最新的设置。
+
 | 键 | 类型 | 默认 | 含义 |
 | --- | --- | --- | --- |
 | `theme` | string | `"system"` | `system`、`light` 或 `dark`。 |
