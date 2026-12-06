@@ -17,6 +17,8 @@
 import type { VersionAlias } from "./dom";
 import { t } from "./i18n";
 import { webAddress } from "./links";
+import { syncModality } from "./modal";
+import { refusalText } from "./refusals";
 import { scopedPath } from "./scope";
 import { state } from "./state";
 
@@ -51,6 +53,8 @@ export interface ProjectTool {
   plugin: boolean;
   /** Installed versions that could stand for a required version that vfox cannot use. */
   candidates?: string[];
+  /** Why vfox may not be asked to install the tool: the plugin or the version is a path, or not one that vfox takes. */
+  refused?: "path" | "invalid";
 }
 
 export interface Project {
@@ -303,11 +307,19 @@ export interface Environments {
 /** Where installing vfox in an environment stands: idle, planning, planned, downloading, writing, done or failed. */
 export type InstallPhase = "idle" | "planning" | "planned" | "downloading" | "writing" | "done" | "failed";
 
-/** A command that installs vfox with a package manager, in a terminal; unsigned where the repository that it adds signs nothing. */
+/**
+ * A way to install vfox in a terminal: the install script of vfox, or a package manager. `id` names it (script, homebrew, scoop,
+ * winget, apt, dnf, yum or aur) where the computer says so, an older vfox+ does not; `administrator` says that it needs an
+ * administrator, `unsigned` that the repository that it adds signs nothing, and `mirrored` that the script and its download come
+ * through the update mirror of the settings.
+ */
 export interface PackageCommand {
+  id?: string;
   manager: string;
   script: string;
+  administrator?: boolean;
   unsigned?: boolean;
+  mirrored?: boolean;
 }
 
 /** The release of vfox that an install would put into an environment. */
@@ -371,6 +383,24 @@ export interface WebState {
   publicAddress: string;
   fingerprint: string;
   lightweight: boolean;
+}
+
+/** A device that is paired with the computer (GET /api/devices). */
+export interface Device {
+  id: string;
+  /** browser, gateway, phone or other. */
+  kind: string;
+  /** What the device says of itself, such as `Firefox · Windows`, in every language the same; left out where it says nothing. */
+  name?: string;
+  /** Where it paired from. */
+  address?: string;
+  /** Times in UTC. */
+  pairedAt: string;
+  lastSeenAt: string;
+  /** The ID of the device whose link paired this one, left out for a link that the computer made. */
+  invitedBy?: string;
+  /** Whether it is the device that asks: the one that this page is connected through. */
+  current: boolean;
 }
 
 export interface Pairing {
@@ -467,25 +497,55 @@ export type RunRequest = Record<string, string | boolean | LinkedInstall[]>;
 
 export type { VersionAlias };
 
-/** A call that the application refused, with the status of the answer. */
+/**
+ * A call that the application refused, with the status of the answer. Its message is in the language of the page where the
+ * answer has a code that the page has words for (see refusals.ts); code and params are what the application said of why.
+ */
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
+    readonly params?: Record<string, string>,
   ) {
     super(message);
   }
 }
 
-/** The message of the body of an answer that is an error: its field "error", as the application writes them, else all of it. */
-export function errorText(body: string): string {
+/** What the body of an answer that is an error says: the message in English, and the code and the values that say why, where it has them. */
+export interface Refusal {
+  message: string;
+  code?: string;
+  params?: Record<string, string>;
+}
+
+/** What the body of an answer that is an error says: its fields "error", "code" and "params", as the application writes them, else all of it as the message. */
+export function refusalOf(body: string): Refusal {
   try {
-    const answer = JSON.parse(body) as { error?: unknown } | null;
-    if (typeof answer?.error === "string") return answer.error;
+    const answer = JSON.parse(body) as { error?: unknown; code?: unknown; params?: unknown } | null;
+    if (typeof answer?.error === "string") {
+      const refusal: Refusal = { message: answer.error };
+      if (typeof answer.code === "string" && answer.code) refusal.code = answer.code;
+      if (answer.params && typeof answer.params === "object") {
+        refusal.params = Object.fromEntries(Object.entries(answer.params).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+      }
+      return refusal;
+    }
   } catch {
     /* plain text */
   }
-  return body.trim();
+  return { message: body.trim() };
+}
+
+/** The message of the body of an answer that is an error, in English, as the application wrote it. */
+export function errorText(body: string): string {
+  return refusalOf(body).message;
+}
+
+/** The error of an answer that refused: its message in the language of the page where there are words for its code. */
+export async function refused(response: Response): Promise<ApiError> {
+  const refusal = refusalOf(await response.text());
+  return new ApiError(refusalText(refusal) || t("failed"), response.status, refusal.code, refusal.params);
 }
 
 /** What went wrong, as the page says it. */
@@ -500,21 +560,29 @@ export async function api(path: string, opts?: RequestInit): Promise<any> {
     credentials: "same-origin",
   };
   const r = await fetch(scopedPath(path, (init.method || "GET").toUpperCase(), state.environment), init);
-  if (r.status === 401) {
-    location.href = "/";
-    throw new ApiError(t("needSession"), r.status);
-  }
-  if (!r.ok) {
-    throw new ApiError(errorText(await r.text()) || t("failed"), r.status);
-  }
+  if (!r.ok) throw await failureOf(r);
   if (r.status === 204) return null;
   return r.json();
 }
 
-// The error toast of the page.
+/**
+ * What an answer that is an error says, for a person, in the language of the page where there are words for its code; one
+ * without a session leads to the page that pairs the browser.
+ */
+export async function failureOf(answer: Response): Promise<ApiError> {
+  if (answer.status === 401) {
+    location.href = "/";
+    return new ApiError(t("needSession"), answer.status);
+  }
+  return refused(answer);
+}
+
+// The message of an error of the page, one of the stack of the messages at its foot.
 export function showError(msg: string): void {
   const e = document.getElementById("error");
   if (!e) return;
+  // The newest message is the lowest of the stack.
+  e.parentElement?.appendChild(e);
   e.textContent = msg;
   e.style.display = "block";
   window.clearTimeout((showError as unknown as { t?: number }).t);
@@ -628,6 +696,10 @@ export function confirmDlg(title: string, body: string, okLabel: string, danger:
     ok.textContent = okLabel;
     ok.className = "btn " + (danger ? "danger" : "primary");
     scrim.classList.add("open");
+    syncModality();
+    const dialog = scrim.querySelector<HTMLElement>(".dialog");
+    // The focus is in the dialog from the start, and on the button that changes nothing once the dialog is shown.
+    dialog?.focus({ preventScroll: true });
     const cancel = document.getElementById("dlgCancel") as HTMLButtonElement;
     const keys = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -638,6 +710,7 @@ export function confirmDlg(title: string, body: string, okLabel: string, danger:
       dismissDialog = null;
       document.removeEventListener("keydown", keys);
       scrim.classList.remove("open");
+      syncModality();
       ok.onclick = null;
       cancel.onclick = null;
       scrim.onclick = null;

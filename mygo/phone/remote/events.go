@@ -18,10 +18,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Events kinds of the server.
@@ -46,21 +48,37 @@ const (
 	EventInstaller = "installer"
 )
 
+// EventSilence is how long the event stream may say nothing before the computer is
+// taken for gone. The computer writes a comment every 25 s (mygo/pair), so two of its
+// pings are missing by then, and a third is not waited for. Neither TCP nor the
+// client tells a network that broke without a word, or a computer that hangs while
+// its system still answers, in under two and a half minutes or at all: the phone
+// then shows the computer as unreachable within a minute and some seconds.
+const EventSilence = 65 * time.Second
+
 // Events streams the server-sent events of the server (GET /api/events) and calls
 // onEvent with the kind of each one, and the environment that it names, empty for
 // the computer itself and for what concerns none, on the goroutine of the call.
 // The stream opens with EventHello. The events carry nothing else that the phone
-// needs: it refetches what the kind names. Heartbeat comments are ignored.
+// needs: it refetches what the kind names. Heartbeat comments are ignored, but they
+// are what tells that the computer is there: the stream is broken (ErrSilent) when it
+// says nothing for EventSilence, from the request on, and what the callbacks take is
+// not counted.
 //
 // Events returns ctx.Err() when ctx ends, nil when the server closes the stream,
-// and another error when the connection breaks or the server refuses the stream
-// (an *APIError; ErrUnpaired when the session is no longer accepted). The caller
-// reconnects after a pause, such as three seconds, unless ctx has ended.
+// and another error when the connection breaks, the computer is silent or the server
+// refuses the stream (an *APIError; ErrUnpaired when the session is no longer
+// accepted). The caller reconnects after a pause, such as three seconds, unless ctx has
+// ended.
 func (c *Client) Events(ctx context.Context, onEvent func(kind, environment string)) error {
 	if onEvent == nil {
 		onEvent = func(string, string) {}
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint("/api/events", nil), nil)
+	stream, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	quiet := time.AfterFunc(c.silence, func() { cancel(ErrSilent) })
+	defer quiet.Stop()
+	request, err := http.NewRequestWithContext(stream, http.MethodGet, c.endpoint("/api/events", nil), nil)
 	if err != nil {
 		return fmt.Errorf("remote: make the request: %w", err)
 	}
@@ -68,8 +86,8 @@ func (c *Client) Events(ctx context.Context, onEvent func(kind, environment stri
 	c.authorize(request)
 	response, err := c.streamer.Do(request)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if end := c.streamEnd(ctx, stream); end != nil {
+			return end
 		}
 		return c.requestError(err)
 	}
@@ -78,18 +96,54 @@ func (c *Client) Events(ctx context.Context, onEvent func(kind, environment stri
 		answer, _ := io.ReadAll(io.LimitReader(response.Body, 4<<10))
 		return newAPIError(response.StatusCode, answer)
 	}
-	return readEvents(ctx, response.Body, onEvent)
+	waiting := func(waits bool) {
+		if waits {
+			quiet.Reset(c.silence)
+		} else {
+			quiet.Stop()
+		}
+	}
+	if err := readEvents(response.Body, onEvent, waiting); err != nil {
+		if end := c.streamEnd(ctx, stream); end != nil {
+			return end
+		}
+		return fmt.Errorf("remote: the event stream broke: %w", err)
+	}
+	return ctx.Err()
+}
+
+// streamEnd tells what ended a stream that failed: ctx.Err() when the caller ended it,
+// and an error that wraps ErrSilent when the computer said nothing for too long, after
+// which the connections that the system keeps are not trusted. It returns nil for a stream
+// that broke otherwise.
+func (c *Client) streamEnd(ctx, stream context.Context) error {
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(context.Cause(stream), ErrSilent):
+		c.streamer.CloseIdleConnections()
+		return fmt.Errorf("remote: the event stream broke: %w: %w", ErrSilent, context.DeadlineExceeded)
+	}
+	return nil
 }
 
 // readEvents parses the server-sent events of body. An event is a block of
 // lines ended by an empty line; it is delivered when it has a kind and data, as
-// the format prescribes. Lines that start with a colon are comments.
-func readEvents(ctx context.Context, body io.Reader, onEvent func(kind, environment string)) error {
+// the format prescribes. Lines that start with a colon are comments. waiting runs with
+// true as the wait for a line begins and with false as it ends: that is how long the
+// computer is silent, and what the callbacks take is not.
+func readEvents(body io.Reader, onEvent func(kind, environment string), waiting func(waits bool)) error {
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 4<<10), 64<<10)
 	kind := ""
 	var data []string
-	for scanner.Scan() {
+	for {
+		waiting(true)
+		more := scanner.Scan()
+		waiting(false)
+		if !more {
+			break
+		}
 		line := scanner.Text()
 		switch {
 		case line == "":
@@ -105,13 +159,7 @@ func readEvents(ctx context.Context, body io.Reader, onEvent func(kind, environm
 			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return fmt.Errorf("remote: the event stream broke: %w", err)
-	}
-	return ctx.Err()
+	return scanner.Err()
 }
 
 // eventEnvironment is the environment that the data of an event names.

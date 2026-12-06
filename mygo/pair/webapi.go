@@ -15,8 +15,10 @@
 package pair
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -33,28 +35,11 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
-// loadTimeout bounds how long the web API waits for vfox. The desktop
-// interface waits indefinitely; a browser fetch must not hang forever when
-// vfox or the network stalls.
-const loadTimeout = 2 * time.Minute
-
 // retryAfter is how long a list of the inventory that failed to load stays so.
 // The pages read the inventory again as soon as they are told that it changed,
 // which a load that fails does: without a pause, one that keeps failing would run
 // without end. A person who asks to try again does so later than this.
 const retryAfter = 3 * time.Second
-
-// awaitLoad waits for done or the timeout.
-func awaitLoad(done <-chan struct{}) bool {
-	timer := time.NewTimer(loadTimeout)
-	defer timer.Stop()
-	select {
-	case <-done:
-		return true
-	case <-timer.C:
-		return false
-	}
-}
 
 // VfoxDTO is the availability of vfox for the web interface, and how the shells of
 // the machine activate it.
@@ -164,20 +149,22 @@ func (s *Server) serveInventory(writer http.ResponseWriter, request *http.Reques
 	}
 	model := s.modelOf(request)
 	if request.Method != http.MethodGet {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
+	ctx, cancel := patience(request)
+	defer cancel()
 	// Another environment is connected to first: one that cannot run vfox has
 	// nothing to list.
 	if !model.Local() {
-		model.Vfox.EnsureChecked()
-		if !model.Vfox.Availability().Usable() {
+		checked := within(ctx, model.Vfox.EnsureChecked)
+		if !checked || !model.Vfox.Availability().Usable() {
 			writeJSON(writer, map[string]interface{}{
 				"vfox":      vfoxDTO(model),
-				"installed": map[string]interface{}{"loading": false, "value": []core.InstalledSdk{}},
-				"registry":  map[string]interface{}{"loading": false, "value": []core.AvailablePlugin{}},
-				"config":    map[string]interface{}{"loading": false, "value": []core.ConfigEntry{}},
-				"complete":  true,
+				"installed": map[string]interface{}{"loading": !checked, "value": []core.InstalledSdk{}},
+				"registry":  map[string]interface{}{"loading": !checked, "value": []core.AvailablePlugin{}},
+				"config":    map[string]interface{}{"loading": !checked, "value": []core.ConfigEntry{}},
+				"complete":  checked,
 			})
 			return
 		}
@@ -196,8 +183,8 @@ func (s *Server) serveInventory(writer http.ResponseWriter, request *http.Reques
 	configDone := model.VfoxConfig.EnsureLoadedUnlessFailed(retryAfter)
 	// The model starts without probing vfox; the first inventory fetch
 	// triggers the probe. It takes about as long as a read-only query.
-	model.Vfox.EnsureChecked()
-	ok := awaitLoad(installedDone) && awaitLoad(registryDone) && awaitLoad(configDone)
+	within(ctx, model.Vfox.EnsureChecked)
+	ok := await(ctx, installedDone) && await(ctx, registryDone) && await(ctx, configDone)
 	installed, _ := model.Installed.Value()
 	installedErr := model.Installed.Error()
 	registry, _ := model.Registry.Value()
@@ -251,8 +238,8 @@ func (s *Server) serveSdks(writer http.ResponseWriter, request *http.Request) {
 	rest := strings.TrimPrefix(request.URL.Path, "/api/sdks/")
 	name, kind, _ := strings.Cut(rest, "/")
 	name = strings.TrimSpace(name)
-	if name == "" || strings.Contains(name, "/") {
-		http.Error(writer, "No such SDK.", http.StatusNotFound)
+	if !vfox.IsValidPluginName(name) {
+		refuseNoSuchPlugin(writer, name, "No such SDK.")
 		return
 	}
 	detail := model.SdkDetail(name)
@@ -266,22 +253,24 @@ func (s *Server) serveSdks(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if request.Method != http.MethodGet {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
+	ctx, cancel := patience(request)
+	defer cancel()
 	switch kind {
 	case "info":
-		if !awaitLoad(detail.Info.EnsureLoaded()) {
-			http.Error(writer, "Loading the plugin metadata timed out.", http.StatusGatewayTimeout)
+		if !await(ctx, detail.Info.EnsureLoaded()) {
+			refuseTimeout(writer, "Loading the plugin metadata timed out.")
 			return
 		}
 		info, ok := detail.Info.Value()
 		if !ok {
 			if err := detail.Info.Error(); err != nil {
-				writeVfoxError(writer, err)
+				writeSdkError(writer, name, err)
 				return
 			}
-			http.Error(writer, "No such plugin.", http.StatusNotFound)
+			refuseNoSuchPlugin(writer, name, "No such plugin.")
 			return
 		}
 		writeJSON(writer, info)
@@ -289,56 +278,80 @@ func (s *Server) serveSdks(writer http.ResponseWriter, request *http.Request) {
 		// The plugin of an alias says what it is once its metadata is in, and a
 		// plugin may bring a profile of its own with its files; the profile below
 		// is effective after the versions are listed.
-		awaitLoad(detail.Info.EnsureLoaded())
-		awaitLoad(detail.Files.EnsureLoaded())
+		await(ctx, detail.Info.EnsureLoaded())
+		await(ctx, detail.Files.EnsureLoaded())
 		// Without a `search` the plugin lists the choice that the user made, the default
 		// of the plugin if they made none. `search` names another one, by the value of a
 		// choice of the profile (the short name of a distribution for java), for this
 		// request only: it is not remembered, which a PUT to /search does.
 		if search := request.URL.Query().Get("search"); search != "" {
 			if err := detail.SetSearch(search); err != nil {
-				http.Error(writer, err.Error(), http.StatusBadRequest)
+				refuseSearch(writer, detail, search, err)
 				return
 			}
 		}
-		if !awaitLoad(detail.Versions.EnsureLoaded()) {
-			http.Error(writer, "Searching versions timed out.", http.StatusGatewayTimeout)
+		if !await(ctx, detail.Versions.EnsureLoaded()) {
+			refuseTimeout(writer, "Searching versions timed out.")
 			return
 		}
 		versions, _ := detail.Versions.Value()
 		if err := detail.Versions.Error(); err != nil {
-			writeVfoxError(writer, err)
+			writeSdkError(writer, name, err)
 			return
 		}
 		// Effective after the load: inferred facets come from the versions.
 		known, hasKnown := detail.EffectiveProfile()
 		writeJSON(writer, annotate(known, hasKnown, versions))
 	case "profile":
-		s.serveProfile(writer, model, detail)
+		s.serveProfile(ctx, writer, model, detail)
 	case "detect":
-		model.Vfox.EnsureChecked()
 		// What the plugin finds is kept for the SDKs of the system as well.
-		detection, err := model.System.Detect(name)
+		var detection vfox.Detection
+		var err error
+		if !within(ctx, func() {
+			model.Vfox.EnsureChecked()
+			detection, err = model.System.Detect(name)
+		}) {
+			refuseTimeout(writer, "Looking for installs timed out.")
+			return
+		}
 		switch {
 		case errors.Is(err, vfox.ErrDetectUnsupported):
-			http.Error(writer, err.Error(), http.StatusNotFound)
+			refuse(writer, http.StatusNotFound, CodeDetectUnsupported, err.Error(), "name", name)
 		case err != nil:
-			writeVfoxError(writer, err)
+			writeSdkError(writer, name, err)
 		default:
 			writeJSON(writer, detectedDTOs(detection.Found))
 		}
-	case "aliases":
-		if request.Method != http.MethodGet {
-			http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+	case "path":
+		// The directory that an installed version is in, which a person copies to use it by hand.
+		version := request.URL.Query().Get("version")
+		var directory string
+		var found bool
+		var err error
+		if !within(ctx, func() {
+			model.Vfox.EnsureChecked()
+			directory, found, err = model.Cli.InstallPath(name, version)
+		}) {
+			refuseTimeout(writer, "Asking vfox for the directory timed out.")
 			return
 		}
-		if !awaitLoad(detail.Aliases.EnsureLoaded()) {
-			http.Error(writer, "Loading aliases timed out.", http.StatusGatewayTimeout)
+		switch {
+		case err != nil:
+			refuseVersionError(writer, version, err)
+		case !found:
+			refuse(writer, http.StatusNotFound, CodeNoSuchVersion, "No version "+version+" of "+name+" is installed.", "name", name, "version", version)
+		default:
+			writeJSON(writer, map[string]string{"path": directory})
+		}
+	case "aliases":
+		if !await(ctx, detail.Aliases.EnsureLoaded()) {
+			refuseTimeout(writer, "Loading aliases timed out.")
 			return
 		}
 		aliases, _ := detail.Aliases.Value()
 		if err := detail.Aliases.Error(); err != nil {
-			writeVfoxError(writer, err)
+			writeSdkError(writer, name, err)
 			return
 		}
 		if aliases == nil {
@@ -346,8 +359,49 @@ func (s *Server) serveSdks(writer http.ResponseWriter, request *http.Request) {
 		}
 		writeJSON(writer, aliases)
 	default:
-		http.Error(writer, "No such endpoint.", http.StatusNotFound)
+		refuse(writer, http.StatusNotFound, CodeNoSuchEndpoint, "No such endpoint.")
 	}
+}
+
+// refuseNoSuchPlugin answers that there is no plugin of the name.
+func refuseNoSuchPlugin(writer http.ResponseWriter, name, message string) {
+	refuse(writer, http.StatusNotFound, CodeNoSuchPlugin, message, "name", name)
+}
+
+// writeSdkError answers a failure of vfox about the plugin of the name: a 404 where vfox knows no plugin of it, which
+// vfox 1.1.0 says as "<name> not supported, error: …", and else a 502.
+func writeSdkError(writer http.ResponseWriter, name string, err error) {
+	var failure *vfox.VfoxError
+	if errors.As(err, &failure) {
+		if prefix := name + " not supported"; len(failure.Message) >= len(prefix) && strings.EqualFold(failure.Message[:len(prefix)], prefix) {
+			refuseNoSuchPlugin(writer, name, failure.Message)
+			return
+		}
+	}
+	writeVfoxError(writer, err)
+}
+
+// refuseVersionError answers why vfox could not say where a version is installed: a version that vfox+ does not pass on to
+// vfox is the request's, and what else went wrong is vfox's or the environment's.
+func refuseVersionError(writer http.ResponseWriter, version string, err error) {
+	var failure *vfox.VfoxError
+	var unreachable *env.UnreachableError
+	var notFound *vfox.VfoxNotFoundError
+	var outdated *vfox.OutdatedError
+	if errors.As(err, &failure) || errors.As(err, &unreachable) || errors.As(err, &notFound) || errors.As(err, &outdated) || errors.Is(err, env.ErrNotRunning) {
+		writeVfoxError(writer, err)
+		return
+	}
+	refuse(writer, http.StatusBadRequest, CodeInvalidVersion, err.Error(), "version", version)
+}
+
+// refuseSearch answers why the plugin of the details does not list search.
+func refuseSearch(writer http.ResponseWriter, detail *state.SdkDetailController, search string, err error) {
+	if known, ok := detail.Profile(); !ok || known.Search == nil {
+		refuse(writer, http.StatusBadRequest, CodeNoSearchChoice, err.Error(), "name", detail.Name)
+		return
+	}
+	refuse(writer, http.StatusBadRequest, CodeUnknownSearch, err.Error(), "name", detail.Name, "value", search)
 }
 
 // taskRequest starts a state-changing task from the web interface. Of the project
@@ -405,31 +459,42 @@ func (s *Server) serveTasks(writer http.ResponseWriter, request *http.Request) {
 		}
 		var req taskRequest
 		if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
-			http.Error(writer, "Invalid request.", http.StatusBadRequest)
+			refuseBody(writer, err, CodeInvalidRequest, "Invalid request.")
 			return
 		}
-		task, err := startTask(model, req)
+		ctx, cancel := patience(request)
+		defer cancel()
+		var task *state.VfoxTask
+		var err error
+		if !within(ctx, func() { task, err = startTask(ctx, model, req) }) {
+			refuseTimeout(writer, "The computer did not answer in time. The task may still start.")
+			return
+		}
 		if err != nil {
 			writeTaskError(writer, err)
 			return
 		}
-		writer.WriteHeader(http.StatusCreated)
-		writeJSON(writer, taskDTO(task, 50))
+		writeJSONStatus(writer, http.StatusCreated, taskDTO(task, 50))
 	default:
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 	}
 }
 
 // writeTaskError answers with why a task could not be started.
 func writeTaskError(writer http.ResponseWriter, err error) {
+	var refused *refusalError
+	if errors.As(err, &refused) {
+		WriteRefusal(writer, http.StatusBadRequest, refused.refusal)
+		return
+	}
 	var user *userError
 	if errors.As(err, &user) {
-		http.Error(writer, user.Message, http.StatusBadRequest)
+		WriteRefusal(writer, http.StatusBadRequest, Refusal{Error: user.Message})
 		return
 	}
 	var vfoxErr *vfox.VfoxError
 	if errors.As(err, &vfoxErr) {
-		http.Error(writer, vfoxErr.Message, http.StatusBadRequest)
+		WriteRefusal(writer, http.StatusBadRequest, Refusal{Error: vfoxErr.Message})
 		return
 	}
 	var unreachable *env.UnreachableError
@@ -437,32 +502,91 @@ func writeTaskError(writer http.ResponseWriter, err error) {
 		writeVfoxError(writer, err)
 		return
 	}
-	http.Error(writer, err.Error(), http.StatusInternalServerError)
+	refuse(writer, http.StatusInternalServerError, CodeServerFailed, err.Error())
 }
 
-// userError is a rejected task request: invalid input, not a vfox failure.
+// projectError is why nothing of a project could be installed: a failure of vfox or of its environment, or else
+// versions of the project that vfox does not take.
+func projectError(err error) error {
+	var failure *vfox.VfoxError
+	var unreachable *env.UnreachableError
+	if errors.As(err, &failure) || errors.As(err, &unreachable) || errors.Is(err, env.ErrNotRunning) {
+		return err
+	}
+	return &userError{err.Error()}
+}
+
+// userError is a rejected task request: invalid input, not a vfox failure, in words that are passed on.
 type userError struct {
 	Message string
 }
 
 func (e *userError) Error() string { return e.Message }
 
-// startTask builds the command of req and queues it.
-func startTask(model *state.EnvModel, req taskRequest) (*state.VfoxTask, error) {
+// refusalError is a rejected request that a client may say in its own words, by the code of the refusal.
+type refusalError struct {
+	refusal Refusal
+}
+
+func (e *refusalError) Error() string { return e.refusal.Error }
+
+// rejected is a request that is rejected as invalid input, with the code of why and its parameters (see NewRefusal).
+func rejected(code, message string, params ...string) error {
+	return &refusalError{refusal: NewRefusal(code, message, params...)}
+}
+
+// missingFields rejects a request that lacks what message says it needs.
+func missingFields(message string) error { return rejected(CodeMissingFields, message) }
+
+// invalidInput is why a command could not be made of the fields of a request: vfox does not take one of them, the
+// plugin sdk, the alias or the version, those that are given. The message of err is kept.
+func invalidInput(err error, sdk, alias, version string) error {
+	var outdated *vfox.OutdatedError
+	switch {
+	case errors.As(err, &outdated):
+		return &refusalError{refusal: outdatedRefusal(outdated)}
+	case sdk != "" && !vfox.IsValidPluginName(strings.TrimSpace(sdk)):
+		return rejected(CodeInvalidPluginName, err.Error(), "name", sdk)
+	case alias != "" && !vfox.IsValidPluginName(strings.TrimSpace(alias)):
+		return rejected(CodeInvalidAlias, err.Error(), "alias", alias)
+	case version != "":
+		return rejected(CodeInvalidVersion, err.Error(), "version", version)
+	}
+	return &userError{err.Error()}
+}
+
+// linkNameRefusal is why a name cannot be linked.
+func linkNameRefusal(problem *state.LinkNameError) error {
+	message := problem.Error()
+	switch problem.Problem {
+	case state.LinkNameInstalled:
+		return rejected(CodeLinkNameInstalled, message, "sdk", problem.Sdk, "name", problem.Name)
+	case state.LinkNameLinked:
+		return rejected(CodeLinkNameLinked, message, "sdk", problem.Sdk, "name", problem.Name, "target", problem.Target)
+	case state.LinkNameAlias:
+		return rejected(CodeLinkNameAlias, message, "sdk", problem.Sdk, "name", problem.Name, "target", problem.Target)
+	}
+	return rejected(CodeLinkNameInvalid, message, "name", problem.Name)
+}
+
+// startTask builds the command of req and queues it. It waits for what vfox has to say of it, and for the registry of
+// the plugins until ctx is done.
+func startTask(ctx context.Context, model *state.EnvModel, req taskRequest) (*state.VfoxTask, error) {
 	if err := outdated(model); err != nil {
 		return nil, err
 	}
 	cli := model.Cli
 	must := func(command vfox.VfoxCommand, err error) (*state.VfoxTask, error) {
 		if err != nil {
-			return nil, err
+			return nil, invalidInput(err, req.Sdk, req.Alias, req.Version)
 		}
 		return model.Run(command), nil
 	}
+	const scopes = "The browser offers the global scope and the listed projects only."
 	switch req.Operation {
 	case "install":
 		if req.Sdk == "" || req.Version == "" {
-			return nil, &userError{"An SDK and a version are required."}
+			return nil, missingFields("An SDK and a version are required.")
 		}
 		if req.Use || req.Reinstall {
 			return must(cli.InstallWithOptions(req.Sdk, req.Version, vfox.InstallOptions{Use: req.Use, Reinstall: req.Reinstall}))
@@ -470,12 +594,12 @@ func startTask(model *state.EnvModel, req taskRequest) (*state.VfoxTask, error) 
 		return must(cli.Install(req.Sdk, req.Version))
 	case "uninstall":
 		if req.Sdk == "" || req.Version == "" {
-			return nil, &userError{"An SDK and a version are required."}
+			return nil, missingFields("An SDK and a version are required.")
 		}
 		return must(cli.Uninstall(req.Sdk, req.Version))
 	case "use":
 		if req.Sdk == "" || req.Version == "" {
-			return nil, &userError{"An SDK and a version are required."}
+			return nil, missingFields("An SDK and a version are required.")
 		}
 		switch req.Scope {
 		case "", "global":
@@ -485,10 +609,10 @@ func startTask(model *state.EnvModel, req taskRequest) (*state.VfoxTask, error) 
 				return must(cli.Use(req.Sdk, req.Version, core.UseScopeProject, folder))
 			}
 		}
-		return nil, &userError{"The browser offers the global scope and the listed projects only."}
+		return nil, rejected(CodeScopeNotOffered, scopes)
 	case "unuse":
 		if req.Sdk == "" {
-			return nil, &userError{"An SDK is required."}
+			return nil, missingFields("An SDK is required.")
 		}
 		switch req.Scope {
 		case "", "global":
@@ -498,34 +622,42 @@ func startTask(model *state.EnvModel, req taskRequest) (*state.VfoxTask, error) 
 				return must(cli.Unuse(req.Sdk, core.UseScopeProject, folder))
 			}
 		}
-		return nil, &userError{"The browser offers the global scope and the listed projects only."}
+		return nil, rejected(CodeScopeNotOffered, scopes)
 	case "add":
 		if req.Source == "" {
-			return nil, &userError{"A plugin source is required."}
+			return nil, missingFields("A plugin source is required.")
 		}
 		if vfox.IsRemotePluginSource(req.Source) {
-			return model.AddPluginFromURL(req.Source, req.Alias)
+			task, err := model.AddPluginFromURL(req.Source, req.Alias)
+			if err != nil {
+				return nil, invalidInput(err, "", req.Alias, "")
+			}
+			return task, nil
 		}
 		// The registry of the interfaces adds one of its plugins by its name. Any
 		// other source would be a file of the machine, which a browser may not name.
-		name, ok := registered(model, req.Source)
+		name, ok := registered(ctx, model, req.Source)
 		if !ok {
-			return nil, &userError{"Only plugins of the registry and plugin URLs can be added from the browser; upload local files instead."}
+			return nil, rejected(CodePluginSourceRefused, "Only plugins of the registry and plugin URLs can be added from the browser; upload local files instead.")
 		}
-		return must(cli.AddPlugin(name, "", req.Alias))
+		command, err := cli.AddPlugin(name, "", req.Alias)
+		if err != nil {
+			return nil, invalidInput(err, "", req.Alias, "")
+		}
+		return model.Run(command), nil
 	case "addAndLink":
 		if req.Source == "" || len(req.Links) == 0 || len(req.Links) > maxLinks {
-			return nil, &userError{"A plugin and the directories to link are required."}
+			return nil, missingFields("A plugin and the directories to link are required.")
 		}
 		// Only a plugin of the registry, as for add.
-		name, ok := registered(model, req.Source)
+		name, ok := registered(ctx, model, req.Source)
 		if !ok {
-			return nil, &userError{"Only plugins of the registry can be added from the browser with their SDKs."}
+			return nil, rejected(CodeNotInRegistry, "Only plugins of the registry can be added from the browser with their SDKs.")
 		}
 		links := make([]state.LinkRequest, 0, len(req.Links))
 		for _, link := range req.Links {
-			if link.Version == "" || link.Path == "" {
-				return nil, &userError{"A version and a directory are required for each link."}
+			if link.Version == "" || strings.TrimSpace(link.Path) == "" {
+				return nil, missingFields("A version and a directory are required for each link.")
 			}
 			links = append(links, state.LinkRequest{Names: state.LinkNames(link.Version, nil), Path: link.Path})
 		}
@@ -535,13 +667,16 @@ func startTask(model *state.EnvModel, req taskRequest) (*state.VfoxTask, error) 
 			}
 		})
 		var problem *state.LinkNameError
-		if errors.As(err, &problem) {
-			return nil, &userError{problem.Error()}
+		switch {
+		case errors.As(err, &problem):
+			return nil, linkNameRefusal(problem)
+		case err != nil:
+			return nil, invalidInput(err, name, "", links[0].Names[0])
 		}
-		return task, err
+		return task, nil
 	case "remove":
 		if req.Sdk == "" {
-			return nil, &userError{"A plugin is required."}
+			return nil, missingFields("A plugin is required.")
 		}
 		return must(cli.RemovePlugin(req.Sdk))
 	case "update":
@@ -550,43 +685,50 @@ func startTask(model *state.EnvModel, req taskRequest) (*state.VfoxTask, error) 
 		}
 		return must(cli.UpdatePlugin(req.Sdk))
 	case "link":
-		if req.Sdk == "" || req.Version == "" || req.Path == "" {
-			return nil, &userError{"An SDK, a version and a directory are required."}
+		if req.Sdk == "" || req.Version == "" || strings.TrimSpace(req.Path) == "" {
+			return nil, missingFields("An SDK, a version and a directory are required.")
+		}
+		// A command that vfox does not take is refused before the name is checked, which asks vfox.
+		if _, err := cli.Link(req.Sdk, req.Version, req.Path, req.Force); err != nil && vfox.IsValidLinkName(req.Version) {
+			return nil, invalidInput(err, req.Sdk, "", req.Version)
 		}
 		// The name is checked first: vfox 1.1.0 would break an alias of that name.
 		task, err := model.Link(req.Sdk, req.Version, req.Path, req.Force)
 		var name *state.LinkNameError
 		if errors.As(err, &name) {
-			return nil, &userError{name.Error()}
+			return nil, linkNameRefusal(name)
 		}
 		return task, err
 	case "linkDetect":
 		if req.Sdk == "" {
-			return nil, &userError{"An SDK is required."}
+			return nil, missingFields("An SDK is required.")
 		}
 		return must(cli.LinkDetect(req.Sdk, req.Yes))
 	case "aliasSet":
 		if req.Sdk == "" || req.Alias == "" || req.Version == "" {
-			return nil, &userError{"An SDK, an alias and a version are required."}
+			return nil, missingFields("An SDK, an alias and a version are required.")
 		}
 		return must(cli.AliasSet(req.Sdk, req.Alias, req.Version))
 	case "aliasUnset":
 		if req.Sdk == "" || req.Alias == "" {
-			return nil, &userError{"An SDK and an alias are required."}
+			return nil, missingFields("An SDK and an alias are required.")
 		}
 		return must(cli.AliasUnset(req.Sdk, req.Alias))
 	case "doctorAdopt":
+		if req.Sdk == "" && req.Version != "" {
+			return nil, missingFields("A plugin name is required with a version.")
+		}
 		return must(cli.DoctorAdopt(req.Sdk, req.Version))
 	default:
-		return nil, &userError{"Unknown operation."}
+		return nil, rejected(CodeUnknownOperation, "Unknown operation.")
 	}
 }
 
 // registered is the name of the plugin of the registry of the environment that
 // name names, as the registry writes it, which it loads if it was not.
-func registered(model *state.EnvModel, name string) (string, bool) {
+func registered(ctx context.Context, model *state.EnvModel, name string) (string, bool) {
 	model.Vfox.EnsureChecked()
-	awaitLoad(model.Registry.EnsureLoaded())
+	await(ctx, model.Registry.EnsureLoaded())
 	plugins, _ := model.Registry.Value()
 	index := slices.IndexFunc(plugins, func(plugin core.AvailablePlugin) bool { return plugin.Name == name })
 	if index < 0 {
@@ -600,7 +742,12 @@ func outdated(model *state.EnvModel) error {
 	if model.Vfox.Availability() != state.VfoxOutdated {
 		return nil
 	}
-	return &userError{model.Vfox.Error().Error()}
+	err := model.Vfox.Error()
+	var old *vfox.OutdatedError
+	if errors.As(err, &old) {
+		return &refusalError{refusal: outdatedRefusal(old)}
+	}
+	return &userError{fmt.Sprint(err)}
 }
 
 // serveTask answers one task and its actions: GET, POST cancel, POST retry
@@ -626,7 +773,7 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 			writeJSON(writer, map[string]bool{"cleared": true})
 			return
 		}
-		http.Error(writer, "No such task.", http.StatusNotFound)
+		refuseNoSuchTask(writer)
 		return
 	}
 	var task *state.VfoxTask
@@ -640,7 +787,7 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 		}
 	}
 	if task == nil {
-		http.Error(writer, "No such task.", http.StatusNotFound)
+		refuseNoSuchTask(writer)
 		return
 	}
 	switch {
@@ -660,21 +807,27 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 		}
 		writeJSON(writer, taskDTO(model.Tasks.Retry(task), 50))
 	default:
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 	}
+}
+
+// refuseNoSuchTask answers that there is no task of the ID.
+func refuseNoSuchTask(writer http.ResponseWriter) {
+	refuse(writer, http.StatusNotFound, CodeNoSuchTask, "No such task.")
 }
 
 // serveTaskLog answers the retained full log of a failed task as plain text,
 // for diagnosing beyond the newest lines the task list keeps.
 func (s *Server) serveTaskLog(writer http.ResponseWriter, task *state.VfoxTask) {
+	const noLog = "No full log was kept for this task."
 	path, ok := task.LogFile()
 	if !ok {
-		http.Error(writer, "No full log was kept for this task.", http.StatusNotFound)
+		refuse(writer, http.StatusNotFound, CodeNoTaskLog, noLog)
 		return
 	}
 	content, err := os.ReadFile(path) //nolint:gosec // The path comes from the queue's own log directory.
 	if err != nil {
-		http.Error(writer, "No full log was kept for this task.", http.StatusNotFound)
+		refuse(writer, http.StatusNotFound, CodeNoTaskLog, noLog)
 		return
 	}
 	writer.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -688,7 +841,7 @@ func (s *Server) servePlugins(writer http.ResponseWriter, request *http.Request)
 	}
 	model := s.modelOf(request)
 	if request.Method != http.MethodPost {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	if !s.requireSameOrigin(writer, request) {
@@ -696,31 +849,42 @@ func (s *Server) servePlugins(writer http.ResponseWriter, request *http.Request)
 	}
 	source, err := pluginSource(writer, request)
 	if err != nil {
-		var user *userError
-		if errors.As(err, &user) {
-			http.Error(writer, user.Message, http.StatusBadRequest)
+		var refused *refusalError
+		if errors.As(err, &refused) {
+			writeTaskError(writer, err)
 			return
 		}
-		http.Error(writer, "Cannot read the upload.", http.StatusBadRequest)
+		refuseBody(writer, err, CodeUploadUnreadable, "Cannot read the upload.")
+		return
+	}
+	if alias := strings.TrimSpace(source.alias); alias != "" && !vfox.IsValidPluginName(alias) {
+		writeTaskError(writer, rejected(CodeInvalidAlias, "Not a valid plugin name: "+alias, "alias", alias))
 		return
 	}
 	if err := outdated(model); err != nil {
 		writeTaskError(writer, err)
 		return
 	}
+	// The deadline counts from the upload: it is what vfox and the environment take.
+	ctx, cancel := patience(request)
+	defer cancel()
 	var task *state.VfoxTask
-	if source.url != "" {
-		task, err = model.AddPluginFromURL(source.url, source.alias)
-	} else {
-		// vfox gets a copy of the upload, which the task deletes.
-		task, err = model.AddPluginUpload(source.name, source.content, source.alias)
+	if !within(ctx, func() {
+		if source.url != "" {
+			task, err = model.AddPluginFromURL(source.url, source.alias)
+		} else {
+			// vfox gets a copy of the upload, which the task deletes.
+			task, err = model.AddPluginUpload(source.name, source.content, source.alias)
+		}
+	}) {
+		refuseTimeout(writer, "The computer did not answer in time. The plugin may still be added.")
+		return
 	}
 	if err != nil {
 		writeTaskError(writer, err)
 		return
 	}
-	writer.WriteHeader(http.StatusCreated)
-	writeJSON(writer, taskDTO(task, 50))
+	writeJSONStatus(writer, http.StatusCreated, taskDTO(task, 50))
 }
 
 // uploadedPlugin is the plugin that a request adds: a URL, or an uploaded file.
@@ -746,25 +910,29 @@ func pluginSource(writer http.ResponseWriter, request *http.Request) (uploadedPl
 		source.alias = request.FormValue("alias")
 		file, header, err := request.FormFile("file")
 		if err != nil {
-			return source, &userError{"An uploaded file or a source URL is required."}
+			return source, missingFields("An uploaded file or a source URL is required.")
 		}
 		defer func() { _ = file.Close() }()
 		source.name = header.Filename
 		source.content, err = io.ReadAll(file)
 		return source, err
 	}
+	const noSource = "A source URL is required."
 	var req taskRequest
 	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
-		return source, &userError{"A source URL is required."}
+		if isBodyLimit(err) {
+			return source, err
+		}
+		return source, missingFields(noSource)
 	}
 	if req.Source == "" {
-		return source, &userError{"A source URL is required."}
+		return source, missingFields(noSource)
 	}
 	// Browsers add plugins by URL or by upload. A local path would read a file
 	// of this computer that an HTTP request names, so it is rejected here; the
 	// desktop application keeps accepting it.
 	if !vfox.IsRemotePluginSource(req.Source) {
-		return source, &userError{"Only plugin URLs can be added from the browser; upload local files instead."}
+		return source, rejected(CodePluginSourceRefused, "Only plugin URLs can be added from the browser; upload local files instead.")
 	}
 	source.url, source.alias = req.Source, req.Alias
 	return source, nil
@@ -780,35 +948,49 @@ func (s *Server) serveConfig(writer http.ResponseWriter, request *http.Request) 
 	if !s.requireSameOrigin(writer, request) {
 		return
 	}
+	const noKey = "A key is required."
 	switch request.Method {
 	case http.MethodPut:
 		var req struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 		}
-		if err := json.NewDecoder(request.Body).Decode(&req); err != nil || strings.TrimSpace(req.Key) == "" {
-			http.Error(writer, "A key is required.", http.StatusBadRequest)
+		if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+			refuseBody(writer, err, CodeMissingFields, noKey)
 			return
 		}
-		if err := model.VfoxConfig.Set(req.Key, req.Value); err != nil {
-			writeVfoxError(writer, err)
+		if strings.TrimSpace(req.Key) == "" {
+			refuse(writer, http.StatusBadRequest, CodeMissingFields, noKey)
 			return
 		}
-		writeJSON(writer, map[string]bool{"saved": true})
+		changeConfig(writer, request, func() error { return model.VfoxConfig.Set(req.Key, req.Value) }, "saved")
 	case http.MethodDelete:
 		key := strings.TrimSpace(request.URL.Query().Get("key"))
 		if key == "" {
-			http.Error(writer, "A key is required.", http.StatusBadRequest)
+			refuse(writer, http.StatusBadRequest, CodeMissingFields, noKey)
 			return
 		}
-		if err := model.VfoxConfig.Reset(key); err != nil {
-			writeVfoxError(writer, err)
-			return
-		}
-		writeJSON(writer, map[string]bool{"reset": true})
+		changeConfig(writer, request, func() error { return model.VfoxConfig.Reset(key) }, "reset")
 	default:
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 	}
+}
+
+// changeConfig changes the configuration of vfox, which runs vfox and reads the configuration again, and answers done
+// once it did.
+func changeConfig(writer http.ResponseWriter, request *http.Request, change func() error, done string) {
+	ctx, cancel := patience(request)
+	defer cancel()
+	var err error
+	if !within(ctx, func() { err = change() }) {
+		refuseTimeout(writer, "vfox did not answer in time. The configuration may still change.")
+		return
+	}
+	if err != nil {
+		writeVfoxError(writer, err)
+		return
+	}
+	writeJSON(writer, map[string]bool{done: true})
 }
 
 // serveSettings reads and writes the GUI settings.
@@ -831,14 +1013,14 @@ func (s *Server) serveSettings(writer http.ResponseWriter, request *http.Request
 			UpdateMirror     *string           `json:"updateMirror"`
 		}
 		if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
-			http.Error(writer, "Invalid request.", http.StatusBadRequest)
+			refuseBody(writer, err, CodeInvalidRequest, "Invalid request.")
 			return
 		}
 		if req.Language != nil {
 			switch settings.LanguagePreference(*req.Language) {
 			case settings.LanguageSystem, settings.LanguageEnglish, settings.LanguageSimplifiedChinese:
 			default:
-				http.Error(writer, "Unknown language.", http.StatusBadRequest)
+				refuse(writer, http.StatusBadRequest, CodeUnknownLanguage, "Unknown language.")
 				return
 			}
 		}
@@ -861,7 +1043,7 @@ func (s *Server) serveSettings(writer http.ResponseWriter, request *http.Request
 		})
 		writeJSON(writer, settingsDTO(model))
 	default:
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 	}
 }
 
@@ -911,26 +1093,30 @@ type WebDTO struct {
 
 // webDTO describes the connections of other devices.
 func (s *Server) webDTO() WebDTO {
-	current := s.workspace.Settings.Settings()
+	var status Status
+	if s.control != nil {
+		status = s.control.Status()
+	}
+	return webDTOOf(s.workspace.Settings.Settings(), status)
+}
+
+// webDTOOf describes the connections of other devices as current and status say.
+func webDTOOf(current settings.AppSettings, status Status) WebDTO {
 	dto := WebDTO{
 		Remote: current.WebRemote, Port: current.EffectiveWebPort(), Lightweight: current.Lightweight,
-		Addresses: []string{}, PublicAddress: current.EffectiveWebAddress(),
+		Listening: status.Remote, Addresses: orEmpty(status.Addresses), PublicAddress: current.EffectiveWebAddress(),
+		Fingerprint: status.Fingerprint, SelfSigned: status.SelfSigned, Error: status.RemoteError,
 	}
-	if s.control != nil {
-		status := s.control.Status()
-		dto.Listening, dto.Fingerprint, dto.SelfSigned, dto.Error = status.Remote, status.Fingerprint, status.SelfSigned, status.RemoteError
-		dto.Addresses = orEmpty(status.Addresses)
-		if status.TunnelURL != "" {
-			dto.PublicAddress, dto.Tunnel = status.TunnelURL, true
-		}
+	if status.TunnelURL != "" {
+		dto.PublicAddress, dto.Tunnel = status.TunnelURL, true
 	}
 	return dto
 }
 
 // serveWeb reads and writes how other devices connect and the lightweight mode.
-// The servers follow the settings by themselves, and tell the page by an event
-// when they have: turning off the access of other devices ends the connection of
-// a device that uses it, so the answer cannot wait for them.
+// A change that ends the connections of other devices, the one that asks among
+// them, such as turning their access off or another port, is answered before it
+// is applied: the answer says how the connections are then.
 func (s *Server) serveWeb(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
 		return
@@ -948,14 +1134,15 @@ func (s *Server) serveWeb(writer http.ResponseWriter, request *http.Request) {
 			Lightweight *bool `json:"lightweight"`
 		}
 		if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
-			http.Error(writer, "Invalid request.", http.StatusBadRequest)
+			refuseBody(writer, err, CodeInvalidRequest, "Invalid request.")
 			return
 		}
 		if req.Port != nil && !settings.ValidWebPort(*req.Port) {
-			http.Error(writer, "Choose a port between "+strconv.Itoa(settings.MinWebPort)+" and "+strconv.Itoa(settings.MaxWebPort)+".", http.StatusBadRequest)
+			least, most := strconv.Itoa(settings.MinWebPort), strconv.Itoa(settings.MaxWebPort)
+			refuse(writer, http.StatusBadRequest, CodeInvalidPort, "Choose a port between "+least+" and "+most+".", "min", least, "max", most)
 			return
 		}
-		s.workspace.Settings.Update(func(current settings.AppSettings) settings.AppSettings {
+		s.changeWeb(writer, func(current *settings.AppSettings) {
 			if req.Remote != nil {
 				current.WebRemote = *req.Remote
 			}
@@ -965,11 +1152,36 @@ func (s *Server) serveWeb(writer http.ResponseWriter, request *http.Request) {
 			if req.Lightweight != nil {
 				current.Lightweight = *req.Lightweight
 			}
+		})
+	default:
+		refuseMethod(writer)
+	}
+}
+
+// changeWeb makes a change of the connections of other devices, and answers how they are with it.
+func (s *Server) changeWeb(writer http.ResponseWriter, change func(*settings.AppSettings)) {
+	changing, ok := s.control.(Changing)
+	if !ok {
+		s.workspace.Settings.Update(func(current settings.AppSettings) settings.AppSettings {
+			change(&current)
 			return current
 		})
 		writeJSON(writer, s.webDTO())
+		return
+	}
+	status, apply, err := changing.Change(change)
+	var port *PortError
+	switch {
+	case errors.As(err, &port):
+		number := strconv.Itoa(port.Port)
+		refuse(writer, http.StatusConflict, CodePortUnavailable,
+			"Cannot listen on port "+number+": "+port.Err.Error()+". Nothing was changed.", "port", number, "reason", port.Err.Error())
+	case err != nil:
+		refuse(writer, http.StatusInternalServerError, CodeServerFailed, err.Error())
+	case apply != nil:
+		answerThen(writer, http.StatusOK, webDTOOf(s.workspace.Settings.Settings(), status), apply)
 	default:
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		writeJSON(writer, s.webDTO())
 	}
 }
 
@@ -977,18 +1189,19 @@ func (s *Server) serveWeb(writer http.ResponseWriter, request *http.Request) {
 // of it that a phone scans: {url, svg}. The body may name the address of this
 // computer to use, one of those that GET /api/web lists.
 func (s *Server) serveWebPairing(writer http.ResponseWriter, request *http.Request) {
-	if !s.requireSession(writer, request) {
+	paired, ok := s.pairedSession(writer, request)
+	if !ok {
 		return
 	}
 	if request.Method != http.MethodPost {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	if !s.requireSameOrigin(writer, request) {
 		return
 	}
 	if s.control == nil {
-		http.Error(writer, "This server cannot pair other devices.", http.StatusNotFound)
+		refuse(writer, http.StatusNotFound, CodeNoPairing, "This server cannot pair other devices.")
 		return
 	}
 	var req struct {
@@ -996,27 +1209,35 @@ func (s *Server) serveWebPairing(writer http.ResponseWriter, request *http.Reque
 	}
 	// No body is no address; a body that is not JSON is a mistake.
 	if err := json.NewDecoder(io.LimitReader(request.Body, 1<<10)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		http.Error(writer, "Invalid request.", http.StatusBadRequest)
+		refuseBody(writer, err, CodeInvalidRequest, "Invalid request.")
 		return
 	}
-	link, err := s.control.RemoteLink(strings.TrimSpace(req.Host))
+	link, err := s.inviteLink(strings.TrimSpace(req.Host), paired.device)
 	switch {
 	case errors.Is(err, ErrNoRemote):
-		http.Error(writer, "Other devices are not allowed to connect. Turn that on first.", http.StatusConflict)
+		refuse(writer, http.StatusConflict, CodeOtherDevicesOff, "Other devices are not allowed to connect. Turn that on first.")
 		return
 	case errors.Is(err, ErrNoAddress):
-		http.Error(writer, "This computer has no such address on a network.", http.StatusConflict)
+		refuse(writer, http.StatusConflict, CodeNoSuchAddress, "This computer has no such address on a network.")
 		return
 	case err != nil:
-		http.Error(writer, "Cannot make a link right now.", http.StatusInternalServerError)
+		refuseInvitation(writer, err)
 		return
 	}
 	code, err := QRSVG(link)
 	if err != nil {
-		http.Error(writer, "Cannot make a code right now.", http.StatusInternalServerError)
+		refuse(writer, http.StatusInternalServerError, CodeServerFailed, "Cannot make a code right now.")
 		return
 	}
 	writeJSON(writer, map[string]string{"url": link, "svg": code})
+}
+
+// inviteLink makes a pairing link for the device that asks, which the application makes where it knows who asks.
+func (s *Server) inviteLink(host, device string) (string, error) {
+	if inviting, ok := s.control.(Inviting); ok {
+		return inviting.InviteLink(host, Inviter{server: s, device: device})
+	}
+	return s.control.RemoteLink(host)
 }
 
 // serveQuit ends the application, for the paired device of whoever runs it
@@ -1026,27 +1247,15 @@ func (s *Server) serveQuit(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if request.Method != http.MethodPost {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	if !s.requireSameOrigin(writer, request) {
 		return
 	}
 	if s.control == nil {
-		http.Error(writer, "This server cannot end the application.", http.StatusNotFound)
+		refuse(writer, http.StatusNotFound, CodeNoQuit, "This server cannot end the application.")
 		return
 	}
-	writer.WriteHeader(http.StatusAccepted)
-	writeJSON(writer, map[string]bool{"quitting": true})
-	if flusher, ok := writer.(http.Flusher); ok {
-		flusher.Flush()
-	}
-	go func() {
-		time.Sleep(quitDelay)
-		s.control.Quit()
-	}()
+	answerThen(writer, http.StatusAccepted, map[string]bool{"quitting": true}, s.control.Quit)
 }
-
-// quitDelay is how long the application waits after it has answered that it
-// quits, so that the answer reaches the page.
-const quitDelay = 300 * time.Millisecond

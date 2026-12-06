@@ -20,6 +20,7 @@ import (
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/builddeb"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/buildmsix"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/capture"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/coauthors"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/coverage"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/docscheck"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/e2erun"
@@ -83,6 +84,8 @@ func init() {
 	commands["memory-report"] = memoryreport.Run
 	commands["check-version"] = release.CheckVersionRun
 	commands["set-version"] = release.SetVersionRun
+	commands["check-coauthors"] = coauthors.Run
+	commands["check-ci"] = release.CheckCIRun
 	commands["check-assets"] = release.CheckAssetsRun
 	commands["install-check"] = msixinstall.Run
 }

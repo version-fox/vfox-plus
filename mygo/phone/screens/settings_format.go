@@ -15,10 +15,10 @@
 package screens
 
 import (
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 )
 
 // The bounds of the port of the connection of other devices, as the web's field
@@ -28,36 +28,18 @@ const (
 	settingsMaxPort = 65535
 )
 
-// settingsParseEnvironment reads the extra environment of the settings field: one
-// KEY=value per line, split at the first "=". The key loses its spaces at both ends,
-// and the value is kept as it is. A line without "=", or with an empty key, is
-// skipped. A variable that is written twice keeps its last value.
-func settingsParseEnvironment(text string) map[string]string {
-	env := map[string]string{}
-	for _, line := range strings.Split(text, "\n") {
-		i := strings.IndexByte(line, '=')
-		if i < 0 {
-			continue
-		}
-		key := strings.TrimSpace(line[:i])
-		if key == "" {
-			continue
-		}
-		env[key] = line[i+1:]
+// settingsInvalidLines says which lines of the extra environment are not KEY=VALUE,
+// by their numbers from one.
+func settingsInvalidLines(lines []int) string {
+	numbers := make([]string, len(lines))
+	for i, line := range lines {
+		numbers[i] = strconv.Itoa(line)
 	}
-	return env
-}
-
-// settingsFormatEnvironment writes the extra environment as the field shows it: one
-// KEY=value per line, in the order of the keys. It is the inverse of
-// settingsParseEnvironment for the keys and values it can hold.
-func settingsFormatEnvironment(env map[string]string) string {
-	keys := slices.Sorted(maps.Keys(env))
-	lines := make([]string, 0, len(keys))
-	for _, key := range keys {
-		lines = append(lines, key+"="+env[key])
+	key := "setEnvInvalidLines"
+	if len(lines) == 1 {
+		key = "setEnvInvalidLine"
 	}
-	return strings.Join(lines, "\n")
+	return message(key, "lines", strings.Join(numbers, i18n.Text("listSep")))
 }
 
 // settingsParsePort reads the port that the field holds. It is a whole number from

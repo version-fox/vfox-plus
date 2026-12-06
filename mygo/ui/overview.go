@@ -130,7 +130,7 @@ func (a *App) taskSection(k kit.Ctx, id, title string, tasks []*state.VfoxTask) 
 
 // tasksHeader is the title of a group of tasks, with the way to all of them.
 func (a *App) tasksHeader(k kit.Ctx, title string) {
-	kit.GroupHeader(k, title, func() { a.allTasksButton(k) })
+	kit.SectionHeader(k, title, func() { a.allTasksButton(k) })
 }
 
 // allTasksButton is the way to all tasks.
@@ -250,6 +250,16 @@ func summary(tools []string, separator string) string {
 // what vfox finds wrong with itself and the installed SDKs.
 func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, projects []projectView) {
 	var items []kit.ListItemSpec
+	// The first action of the section is the one that matters most, as the projects that miss versions come first, and it is
+	// the filled button of the page: the others are tonal.
+	filled := false
+	action := func() kit.ButtonKind {
+		if filled {
+			return kit.TonalButton
+		}
+		filled = true
+		return kit.FilledButton
+	}
 	for _, view := range projects {
 		if view.project.Missing() == 0 {
 			continue
@@ -263,16 +273,19 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, projects []proj
 			}
 		}
 		title := a.T("overviewMissing", "name", view.ref.Name(), "count", len(missing))
+		// What is missing is what is wrong: the row is in the colours of errors, and its title in the emphasized weight.
+		emphasized := kit.Emph(kit.BodyLarge)
 		item := kit.ListItemSpec{
-			ID: "missing:" + view.ref.Path, Wrap: a.pageWidth(k) < a.wrapItemWidth(),
-			Title: title, Subtitle: summary(missing, ", "), Name: title + ", " + strings.Join(missing, ", "),
-			Leading: func(mui.Color) { kit.Icon(k, "warning", 24, k.Colors().Error, 0) },
+			ID: "missing:" + view.ref.Path, Wrap: a.pageWidth(k) < a.wrapItemWidth(), Tone: kit.ToneError,
+			Title: title, TitleStyle: &emphasized, Subtitle: summary(missing, ", "), Name: title + ", " + strings.Join(missing, ", "),
+			Leading: func(mui.Color) { projectTileMarked(k, view.ref.Name(), 40, kit.SeverityError, kit.ToneError.Ground(k)) },
 			OnClick: func() { a.showProject(view.ref.Path) },
 		}
 		if installable {
+			kind := action()
 			item.Trailing = func() {
 				kit.Button(k, kit.ButtonSpec{
-					ID: "install:" + view.ref.Path, Kind: kit.TonalButton, Icon: "install", Label: a.T("overviewInstall"),
+					ID: "install:" + view.ref.Path, Kind: kind, Icon: "install", Label: a.T("overviewInstall"),
 					OnClick: func() { a.installMissing(model, view.ref.Path) },
 				})
 			}
@@ -295,7 +308,7 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, projects []proj
 	// A vfox that is too old has no `doctor --json`.
 	if model.Vfox.Availability() != state.VfoxReady {
 		if len(items) > 0 {
-			kit.GroupHeader(k, a.T("overviewAttention"), nil)
+			kit.SectionHeader(k, a.T("overviewAttention"), nil)
 			kit.ListGroup(k, items...)
 		}
 		return
@@ -304,7 +317,7 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, projects []proj
 	if !doctor.HasValue() && doctor.Error() == nil && !doctor.IsLoading() {
 		doctor.EnsureLoaded()
 	}
-	kit.GroupHeader(k, a.T("overviewAttention"), func() {
+	kit.SectionHeader(k, a.T("overviewAttention"), func() {
 		if !doctor.IsLoading() {
 			kit.IconButton(k, kit.IconButtonSpec{ID: "doctor-refresh", Icon: "health", Tooltip: a.T("doctorCheck"), OnClick: func() { doctor.Load() }})
 		}
@@ -332,7 +345,7 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, projects []proj
 			attention = attention[:doctorShown]
 		}
 		for _, finding := range attention {
-			items = append(items, a.findingItem(k, model, finding))
+			items = append(items, a.findingItem(k, model, finding, action))
 		}
 		if len(items) == 0 {
 			items = append(items, kit.ListItemSpec{

@@ -17,14 +17,21 @@
 package ui
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"image"
 	"image/color"
 	"image/png"
+	"os"
+	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/godbus/dbus/v5"
 
 	"github.com/version-fox/vfox-plus/mygo/assets"
 )
@@ -130,4 +137,88 @@ func TestAChosenEntryRunsItsClickAndNothingElse(t *testing.T) {
 	if strings.Join(called, "") != "AB" {
 		t.Errorf("called %v, want the entries A and B", called)
 	}
+}
+
+// privateBus starts a session bus of the test and a watcher of icons on it, and gives what ends the bus.
+func privateBus(t *testing.T) (stop func()) {
+	t.Helper()
+	daemon, err := exec.LookPath("dbus-daemon")
+	if err != nil {
+		t.Skip("no dbus-daemon to run a session bus with")
+	}
+	// A socket has a short path, which the directories of tests may not leave.
+	directory, err := os.MkdirTemp("/tmp", "vfox-bus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	command := exec.Command(daemon, "--session", "--nofork", "--print-address=1", "--address=unix:dir="+directory) //nolint:gosec // The daemon of the system.
+	output, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			_ = command.Process.Kill()
+			_ = command.Wait()
+		})
+	}
+	t.Cleanup(stop)
+	address, err := bufio.NewReader(output).ReadString('\n')
+	if err != nil {
+		t.Fatalf("the bus gives no address: %v", err)
+	}
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", strings.TrimSpace(address))
+	host, err := connectSessionBus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = host.Close() })
+	if err := host.Export(stubWatcher{}, sniWatcherPath, sniWatcherInterface); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.RequestName(sniWatcherName, dbus.NameFlagDoNotQueue); err != nil {
+		t.Fatal(err)
+	}
+	return stop
+}
+
+// stubWatcher takes every icon, as the host of the icons of a desktop does.
+type stubWatcher struct{}
+
+// RegisterStatusNotifierItem takes the icon with the name.
+func (stubWatcher) RegisterStatusNotifierItem(string) *dbus.Error { return nil }
+
+// An icon whose bus is gone, as when the session ends under it, changes its text and goes without
+// ending the application, which the panic of a signal that cannot be sent would.
+func TestAnIconWhoseBusIsGoneCanBeChangedAndTakenAway(t *testing.T) {
+	stop := privateBus(t)
+	picture, err := assets.Files.ReadFile("tray.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	icon, err := newNativeTray(trayOptions{icon: picture, toolTip: "vfox+"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tray := icon.(*sniTray)
+	tray.mu.Lock()
+	conn := tray.conn
+	tray.mu.Unlock()
+	if conn == nil {
+		t.Fatal("the icon is not on the bus")
+	}
+	stop()
+	for deadline := time.Now().Add(10 * time.Second); conn.Connected(); {
+		if time.Now().After(deadline) {
+			t.Fatal("the connection did not learn that the bus is gone")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	icon.Update("vfox+ 2", []trayEntry{{label: "Open"}})
+	icon.Destroy()
 }

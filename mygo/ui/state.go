@@ -62,11 +62,15 @@ type pageStates struct {
 	systemSource     string
 	systemAllSources bool
 
-	configRequested  bool
-	configFields     map[string]*configField
-	environmentReady bool
-	environmentText  string
-	environmentError string
+	configRequested bool
+	configFields    map[string]*configField
+	// environmentReady says that environmentText, the field of the environment variables, was
+	// filled, and environmentStored are the variables that were stored when it was brought up to
+	// date last.
+	environmentReady  bool
+	environmentStored map[string]string
+	environmentText   string
+	environmentError  string
 
 	// portReady says that portText was filled with the port of the settings, which was portSeen.
 	portReady bool
@@ -83,6 +87,8 @@ type pageStates struct {
 	pairing *pairingState
 
 	updateMirrorReady bool
+	// updateMirrorSeen is the mirror of the settings that updateMirrorText was filled with last.
+	updateMirrorSeen  string
 	updateMirrorText  string
 	updateChecking    bool
 	updateChecked     bool
@@ -109,7 +115,7 @@ func (a *App) resetEnvironmentPages() {
 	p.pluginsRequested, p.pluginsQuery, p.pluginsFilter, p.pluginsList = false, "", "", mui.ListState{}
 	p.openShell, p.moreShells, p.systemSelected, p.systemSource, p.systemAllSources, p.sshDetails = "", false, nil, "", false, ""
 	p.configRequested, p.configFields = false, nil
-	p.environmentReady, p.environmentText, p.environmentError = false, "", ""
+	p.environmentReady, p.environmentStored, p.environmentText, p.environmentError = false, nil, "", ""
 }
 
 // licenseChunk is how many lines of the licenses are one item of the list that

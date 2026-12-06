@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Copyright 2026 Han Li and contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The unit tests of mygo: with the race detector, except for the packages that start no goroutine, which run
+# without it. The detector finds races between goroutines, and makes the tests of drawing several times slower:
+# the tests of ui/picture alone took 17 of the 19 minutes that the whole run took on a runner of CI, and they have
+# nothing for it to find. A package that is listed here is checked by TestThePackagesWithoutTheRaceDetectorStartNoGoroutine
+# (shared/tooling/internal/runtask): it fails when the code of one of them starts a goroutine, and says to take it off the list.
+#
+#   test-mygo.sh [go test flags]
+#
+# The flags go to both runs, such as -run or -count=1. It writes mygo/coverage.out, the profile of both runs, which `vfxtool coverage` reads. The job `unit` of
+# .github/workflows/mygo.yml and the task `check` of the sandbox run it, so they run the same tests.
+set -uo pipefail
+
+# The packages of mygo that run without the race detector, as their paths below mygo.
+exempt=(
+  ui/picture
+  phone/screens
+)
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../../mygo"
+
+module=$(go list -m)
+race=()
+plain=()
+mapfile -t packages < <(go list ./...)
+for package in "${packages[@]}"; do
+  relative=${package#"$module"}
+  relative=${relative#/}
+  skip=
+  for path in "${exempt[@]}"; do
+    [ "$relative" = "$path" ] && skip=1
+  done
+  if [ -n "$skip" ]; then plain+=("$package"); else race+=("$package"); fi
+done
+
+# A package that was renamed or removed must not leave the list quietly: the tests of what replaced it would run without.
+for path in "${exempt[@]}"; do
+  found=
+  for package in "${plain[@]}"; do
+    [ "$package" = "$module/$path" ] && found=1
+  done
+  if [ -z "$found" ]; then
+    echo "test-mygo.sh: $path is not a package of mygo: take it off the list of the packages without the race detector" >&2
+    exit 1
+  fi
+done
+
+# The race run has half an hour, as the plain one does.
+status=0
+rm -f coverage.race.out coverage.plain.out coverage.out
+# The race detector needs the C compiler; the application is built without it.
+CGO_ENABLED=1 go test -race -timeout 30m -coverprofile=coverage.race.out "$@" "${race[@]}" || status=1
+# The same mode as the race run, which counts atomically, so that the two profiles are one.
+go test -covermode=atomic -timeout 30m -coverprofile=coverage.plain.out "$@" "${plain[@]}" || status=1
+
+if [ -s coverage.race.out ] && [ -s coverage.plain.out ]; then
+  { cat coverage.race.out; tail -n +2 coverage.plain.out; } > coverage.out
+fi
+rm -f coverage.race.out coverage.plain.out
+exit "$status"

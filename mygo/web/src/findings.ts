@@ -20,6 +20,7 @@
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { confirmDlg, copyText, type Finding, type RunRequest } from "./api";
+import { loadDoctor } from "./data";
 import { t, tf, type Key } from "./i18n";
 import { openSheet } from "./overlay";
 import { state } from "./state";
@@ -150,6 +151,20 @@ export function attentionFindings(findings: Finding[]): Finding[] {
 /** The findings that the report of the doctor, once it is read, has about a version. */
 export function versionFindings(sdk: string, version: string): Finding[] {
   return (state.doctor.report?.findings ?? []).filter((f) => f.sdk === sdk && f.version === version && !f.ignored);
+}
+
+/**
+ * Whether the doctor can be asked: a vfox that is too old has no `doctor --json`. Nor is one that cannot run asked: the
+ * computer looks for a vfox that it lacks again for each question, and tells of it, which would have the page ask again
+ * without end.
+ */
+export function doctorAvailable(): boolean {
+  return state.inventory?.vfox.availability === "ready";
+}
+
+/** Asks for the report of the doctor where a page shows something of it, and it is out of date and not asked for already. */
+export function reconcileDoctor(): void {
+  if (doctorAvailable() && state.doctor.stale && !state.doctor.loading) void loadDoctor();
 }
 
 /** The sheet of a finding: its message, what changed, and what vfox suggests, with what the application can do. */

@@ -22,6 +22,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
@@ -144,16 +145,31 @@ func taskFailureText(task remote.Task) string {
 }
 
 // taskWatch finds the tasks that ended since the last look, which the window
-// reports as messages, as the web does. The first look only records the statuses,
-// since the tasks that ended before it are not news. A task that is new since the
-// last look, and has ended by then, is not reported either.
+// reports as messages, as the web does. The first look at the tasks of a computer only
+// records the statuses, since the tasks that ended before it are not news. A task that a
+// later look has for the first time was queued since the look before, as far as anyone can
+// tell: it may have run and ended in between, as the task of a vfox that fails at once
+// does, so that no look showed it active, and its end is news as much as that of the
+// others. A task of another computer, or of another run of its application, is another task
+// even where it has the number of one that was watched (app.TaskIdentity), and the first
+// look at another computer is a first one (follow).
 type taskWatch struct {
-	seen   map[int]string
+	// seen holds the last status of each task that the watch has seen, of the computer that
+	// it follows: the tasks that the computer lists, and some of those that it listed.
+	seen   map[app.TaskIdentity]string
 	looked bool
+	// computer is the computer whose tasks seen holds (app.Place.Computer).
+	computer int
 	// place names the environment of a task in its message, when it returns one; nil
 	// names none.
 	place func(remote.Task) string
 }
+
+// taskWatchMemory is how many tasks that the computer no longer lists the watch keeps
+// the status of, so that one that is listed again is not new to it. The computer lists at
+// most the 50 finished tasks that it keeps and those that are active, so a task that it
+// drops does not come back, and the watch keeps no more than it needs to be sure of it.
+const taskWatchMemory = 256
 
 // taskEnd is a task that ended, with the message that says how.
 type taskEnd struct {
@@ -161,18 +177,36 @@ type taskEnd struct {
 	text string
 }
 
+// follow tells the watch whose tasks its next look is of (app.Place.Computer). The tasks
+// of another computer are not news to it, and nothing that it knew of the one before is
+// of use: its next look is a first one.
+func (w *taskWatch) follow(computer int) {
+	if computer != w.computer {
+		w.seen, w.looked, w.computer = nil, false, computer
+	}
+}
+
 // observe takes the tasks of a look, and returns the tasks that succeeded, failed or
-// were cancelled since the last look, with their messages. It keeps the statuses of
-// tasks; a task that the computer no longer lists is forgotten.
+// were cancelled since the last look, with their messages. A task that it has not seen
+// before counts as queued, after the first look: it ended in between, if it has ended. It
+// keeps the statuses of the tasks, and of those that the computer stops listing, for a
+// while (taskWatchMemory), so that a task that has ended is told once.
 func (w *taskWatch) observe(tasks []remote.Task) []taskEnd {
+	if w.seen == nil {
+		w.seen = make(map[app.TaskIdentity]string, len(tasks))
+	}
 	var ends []taskEnd
-	next := make(map[int]string, len(tasks))
 	for _, task := range tasks {
-		next[task.ID] = task.Status
+		identity := app.IdentityOf(task)
+		prev, known := w.seen[identity]
+		w.seen[identity] = task.Status
 		if !w.looked {
 			continue
 		}
-		if prev := w.seen[task.ID]; prev != remote.TaskQueued && prev != remote.TaskRunning {
+		if !known {
+			prev = remote.TaskQueued
+		}
+		if prev != remote.TaskQueued && prev != remote.TaskRunning {
 			continue
 		}
 		message := ""
@@ -193,6 +227,14 @@ func (w *taskWatch) observe(tasks []remote.Task) []taskEnd {
 		}
 		ends = append(ends, taskEnd{task: task, text: message})
 	}
-	w.seen, w.looked = next, true
+	w.looked = true
+	if len(w.seen) > taskWatchMemory {
+		listed := make(map[app.TaskIdentity]string, len(tasks))
+		for _, task := range tasks {
+			identity := app.IdentityOf(task)
+			listed[identity] = w.seen[identity]
+		}
+		w.seen = listed
+	}
 	return ends
 }

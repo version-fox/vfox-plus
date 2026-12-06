@@ -31,7 +31,7 @@ func (r *Root) settingsTab(k kit.Ctx) {
 		kit.PageHeader(k, tabTitle(app.TabSettings), "", nil)
 		ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
 			ui.Column(k.Context).Padding(0, 16, 24, 16).Gap(16).Children(func() {
-				r.phoneCard(k)
+				r.phoneGroup(k)
 				r.settingsConnectionSection(k)
 				r.settingsAppSection(k)
 				r.settingsConfigSection(k)
@@ -48,14 +48,23 @@ type settingsDraft struct {
 	text string
 	last string
 	set  bool
+	// problem is why what the field holds was not saved, which the field says
+	// until it is changed.
+	problem string
 }
 
 // follow sets the text to value when value is new: the first one that the computer
 // gave, or one that differs from the last.
 func (d *settingsDraft) follow(value string) {
 	if !d.set || value != d.last {
-		d.text, d.last, d.set = value, value, true
+		d.text, d.last, d.set, d.problem = value, value, true, ""
 	}
+}
+
+// revert puts the value of the computer back into the field, and says why under it,
+// unless why is "".
+func (d *settingsDraft) revert(why string) {
+	d.text, d.problem = d.last, why
 }
 
 // settingsCopy puts text on the clipboard. It is called from a click, which is

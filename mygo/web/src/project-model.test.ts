@@ -73,6 +73,20 @@ describe("the tools of a project", () => {
     expect([fine, absent, stranger, other].map(isInstallable)).toEqual([false, true, true, false]);
     expect(installableTools(list.projects[1])).toEqual([absent, stranger]);
   });
+  it("are not installed when vfox may not be asked for them, and say why", () => {
+    // A .vfox.toml may name anything, and vfox takes a version into the paths of its folders (version-fox/vfox#899).
+    const path: ProjectTool = { sdk: "gradle", required: "x?/../../../../Documents", plugin: false, refused: "path" };
+    const form: ProjectTool = { sdk: "nodejs", required: "20 || 22", plugin: true, refused: "invalid" };
+    expect([path, form].map(isInstallable)).toEqual([false, false]);
+    expect([path, form].map(isMissing)).toEqual([true, true]);
+    expect([path, form].map(toolDetail)).toEqual([
+      "Refused: with a path as a name or version, vfox could delete other folders",
+      "Refused: vfox takes no such plugin name or version",
+    ]);
+    expect(installableTools(project("bad", [path, form, absent]))).toEqual([absent]);
+    setLang("zh");
+    expect(toolDetail(path)).toBe("已拒绝：名称或版本是路径时，vfox 可能删除其他文件夹");
+  });
   it("say what is in effect, or what it takes", () => {
     expect([fine, absent, stranger, other].map(toolDetail)).toEqual([
       "Uses 25.0.1+9-tem",

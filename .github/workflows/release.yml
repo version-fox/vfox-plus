@@ -25,7 +25,9 @@
 # tags v* can use it (docs/en/dev/packaging-windows.md#signing-the-release).
 #
 # The build job checks the request first: the version is new and newer than the
-# newest tag, and the last run of mygo on main passed. It sets the version in
+# newest tag, and the runs of mygo and phone for the push to main of the released
+# commit passed (or of its latest ancestor that has a run, when what came after
+# is not what they run on). It sets the version in
 # mygo/VERSION, the Version constant of mygo/ui/app.go, the version of the phone app
 # (mygo/phone/mygo.json) and the release list of the metainfo, and commits that in
 # the name of the person who started the run. It builds what mygo.yml builds for
@@ -42,11 +44,13 @@
 # and sign-windows replaces the debug signature with zipalign and apksigner. Then it
 # checks that no debug signature is left.
 #
-# The publish job attests the Linux packages and checks the assets. Only then does
+# The publish job checks the assets and attests the Linux packages. Only then does
 # it push the version commit to main, tag v<version> and publish the GitHub release,
 # which is what the self-update check (mygo/core/update) reads. It needs no approval
 # of its own: it names no environment, and runs after the signing. A dry run (the
-# dry-run input) does all of it except the push, the tag and the release.
+# dry-run input) does all of it except the attestation, the push, the tag and the
+# release: an attestation is public and permanent, and would vouch for packages that
+# are never released.
 #
 # Pushing a tag v* runs the same jobs without setting the version: the commit of
 # the tag must say the version already.
@@ -121,17 +125,15 @@ jobs:
       - name: Output the version
         id: version
         run: echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Check the last mygo run on main
-        # The release vets the code and smoke-tests the build, but runs no tests:
-        # it starts only when the last run of mygo on main has passed.
+      - name: Check that mygo and phone passed for the released commit
+        # The release vets the code and smoke-tests the build, but runs no tests: it starts only when the
+        # runs of mygo and phone for a push to main of this repository have passed for the commit that is
+        # released, or for its latest ancestor that has a run, when none of the commits in between changes
+        # what the workflow runs on (vfxtool check-ci). A run of another event, such as a pull request from
+        # the branch main of a fork, does not count. Before Set the version: HEAD is the released commit.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          state="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow mygo.yml --branch main --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')"
-          if [ "$state" != "completed success" ]; then
-            echo "::error::The last mygo run on main is not a passed run ($state): wait for it, or fix main first"
-            exit 1
-          fi
+        run: '"$RUNNER_TEMP/vfxtool" check-ci mygo.yml phone.yml'
       - name: Check the Windows publisher
         # The packages carry the subject of the signing certificate as their publisher,
         # so the build needs it (docs/en/dev/packaging-windows.md#signing-the-release).
@@ -290,8 +292,9 @@ jobs:
         # The APK is built before the approval, and it is the one that is released: the
         # build has no secrets, so mygo signs it with the debug key, and sign-windows
         # replaces that signature with the release key. After Set the version, so the
-        # build carries the version it is released as.
-        run: mygo build -platform android
+        # build carries the version it is released as. The script builds again where
+        # Maven Central refuses what Gradle downloads.
+        run: ../../shared/scripts/android-build.sh -platform android
         working-directory: mygo/phone
       - name: Keep the unsigned APK of the phone app
         # sign-windows signs this file with the release key. There must be exactly one APK.
@@ -610,7 +613,9 @@ jobs:
       - name: Attest the Linux packages
         # A build attestation names the workflow that built each file. Check it with
         # gh attestation verify (docs/en/user/install.md#linux). It is made before
-        # anything is pushed.
+        # anything is pushed. A dry run makes none: it releases nothing, and gh
+        # attestation verify would pass for its packages.
+        if: inputs.dry-run != true
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -639,9 +644,10 @@ jobs:
           git tag -a "v$VERSION" -m "v$VERSION"
           git push origin "v$VERSION"
       - name: Publish the GitHub release
-        # The self-update check (mygo/core/update) reads the .deb (preferred) or the
-        # .tar.gz on Linux, for amd64 and arm64, and the .msix (preferred) or the
-        # .msixbundle on Windows. The APK and the .snap are for manual use.
+        # The self-update check (mygo/core/update) reads on Linux the .deb, the .snap
+        # or the .tar.gz that suits how the copy was installed, for amd64 and arm64
+        # (the snap for amd64 only), and the .msix (preferred) or the .msixbundle on
+        # Windows. The APK is for manual use.
         if: inputs.dry-run != true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

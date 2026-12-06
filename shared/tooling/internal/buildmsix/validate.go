@@ -168,6 +168,9 @@ func validateMsixFor(data []byte, source, publisher string) error {
 	if err := checkManifestOrder(files["AppxManifest.xml"], source); err != nil {
 		return err
 	}
+	if err := checkUnvirtualized(files["AppxManifest.xml"], source); err != nil {
+		return err
+	}
 	if err := checkMsixContentTypes(files, source); err != nil {
 		return err
 	}
@@ -453,8 +456,51 @@ func checkFilenameVersion(filename, manifestVersion, context string) error {
 // Description, which belongs inside Properties).
 var packageChildOrder = []string{"Identity", "Properties", "Resources", "Dependencies", "Capabilities", "Applications"}
 
-// propertiesChildOrder is the schema order of the children of Properties.
-var propertiesChildOrder = []string{"Framework", "DisplayName", "PublisherDisplayName", "Description", "Logo"}
+// propertiesChildOrder is the order of the children of Properties that build-msix writes.
+var propertiesChildOrder = []string{"Framework", "DisplayName", "PublisherDisplayName", "Description", "Logo", "FileSystemWriteVirtualization"}
+
+// checkUnvirtualized verifies that the manifest leaves the folders of unvirtualizedDirectories unvirtualized, in the
+// namespace that Windows reads them in, and declares the capability that this takes: without them, what the package
+// writes there, such as the vfox that it installs, is hidden from every other program.
+func checkUnvirtualized(manifest []byte, source string) error {
+	decoder := xml.NewDecoder(bytes.NewReader(manifest))
+	excluded := map[string]bool{}
+	capable := false
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("%s has an invalid AppxManifest.xml: %w", source, err)
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		switch {
+		case start.Name == (xml.Name{Space: virtualizationNamespace, Local: "ExcludedDirectory"}):
+			var directory string
+			if err := decoder.DecodeElement(&directory, &start); err != nil {
+				return fmt.Errorf("%s has an invalid AppxManifest.xml: %w", source, err)
+			}
+			excluded[strings.TrimSpace(directory)] = true
+		case start.Name == (xml.Name{Space: restrictedNamespace, Local: "Capability"}):
+			capable = capable || slices.ContainsFunc(start.Attr, func(a xml.Attr) bool {
+				return a.Name.Local == "Name" && a.Value == "unvirtualizedResources"
+			})
+		}
+	}
+	if !capable {
+		return fmt.Errorf("%s lacks the capability unvirtualizedResources, which leaving folders unvirtualized takes", source)
+	}
+	for _, directory := range unvirtualizedDirectories {
+		if !excluded[directory] {
+			return fmt.Errorf("%s does not leave %s unvirtualized: other programs would not see what it writes there", source, directory)
+		}
+	}
+	return nil
+}
 
 // checkManifestOrder verifies the element order of AppxManifest.xml against
 // the schema: unknown or misplaced elements fail Windows deployment with

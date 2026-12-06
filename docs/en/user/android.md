@@ -54,7 +54,7 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
 
 | The pairing page | The question that asks to trust the computer |
 | --- | --- |
-| ![The pairing page of the phone app, with the field for the pairing link and the buttons Paste, Photo and Picture](https://iili.io/onaZb3b.png) | ![The question Trust this computer?, with the fingerprint of the certificate of the PC and the buttons Cancel and Trust and pair](https://iili.io/onwMFSV.png) |
+| ![The pairing page of the phone app, with the field for the pairing link and the buttons Paste, Photo and Picture](https://iili.io/oxHSYcG.png) | ![The question Trust this computer?, with the fingerprint of the certificate of the PC and the buttons Cancel and Trust and pair](https://iili.io/oxHSLRR.png) |
 
 The link works once and expires after five minutes. If the app says that the link is
 invalid, already used or expired, make a new one on the PC.
@@ -73,7 +73,7 @@ application shows, with the differences that
 
 | Overview | Projects | Toolchain | Settings |
 | --- | --- | --- | --- |
-| ![The overview of the phone app](https://iili.io/onat1N2.png) | ![The projects in the phone app](https://iili.io/onato9R.png) | ![The toolchain in the phone app](https://iili.io/onatunt.png) | ![The settings of the phone app](https://iili.io/onatRPn.png) |
+| ![The overview of the phone app](https://iili.io/oxHSqFa.png) | ![The projects in the phone app](https://iili.io/oxHS0Al.png) | ![The toolchain in the phone app](https://iili.io/oxHSkNV.png) | ![The settings of the phone app](https://iili.io/oxHSWPe.png) |
 
 Where the computer, or a distribution, a container or a host of it, has no vfox, one that does not work or one
 older than 1.1.0, the app offers **Install vfox** (安装 vfox) or **Update vfox** (更新 vfox), which the computer
@@ -138,27 +138,53 @@ open its output, then use **Cancel** (取消), **Retry** (重试), **Full log** 
 running finishes, a message says so, with **View** (查看): not a success while you see the list of the
 tasks, nor a failure that the bar says. The message of a failure stays until you close it.
 
+A dialog that sends what you typed (installing by name, linking a folder, naming an alias,
+adding a plugin, changing a value of the configuration or a variable) stays open until the
+PC accepts it. A PC that refuses says why under the first field, in its own words, and the
+dialog keeps what you typed. A change that the PC refuses without a dialog says why in a
+message. A dialog also closes when it no longer belongs to what the phone shows: when
+the environment that it was opened for is gone, when the phone pairs with another PC, or when
+the PC stops accepting the phone.
+
+Uninstalling a version and removing a plugin ask first, and name what goes: the plugin, with
+its version for an uninstall, which says that the files are deleted, or, for the version in use, that vfox
+switches to another installed version, if there is one; and for a plugin, how many installed versions
+are deleted with it. A version for which a task waits or runs shows a spinner in place of its
+actions, and the list of the versions to download shows how far an installation has come, with a
+button that cancels it.
+
 | The page of a plugin | Adding a plugin | The tasks |
 | --- | --- | --- |
-| ![The page of nodejs, with its installed versions](https://iili.io/onatMo7.png) | ![The dialog that adds a plugin from a source or a file](https://iili.io/onwMBN1.png) | ![The list of the tasks](https://iili.io/onwMoog.png) |
+| ![The page of nodejs, with its installed versions](https://iili.io/oxHSMo7.png) | ![The dialog that adds a plugin from a source or a file](https://iili.io/oxHSHuV.png) | ![The list of the tasks](https://iili.io/oxHSeAQ.png) |
 
 **Settings** has these sections, from the top:
 
 - **This phone** (这台手机): *Connected to* (已连接到) the address of the PC, with
-  **Pair a new link** (配对新链接) and **Disconnect** (断开连接).
+  **Disconnect** (断开连接), and **Pair a new link** (配对新链接).
 - **Connections** (连接): the **Other devices** (其他设备) switch. Turning it on asks
   *Allow other devices?* (允许其他设备？) with **Allow** (允许). Turning it off asks
-  *Stop other devices?* (停止其他设备的访问？) with **Stop** (停止), and this phone loses its
-  connection too. Then come **Port** (端口), **Pair a phone** (配对手机) with **Show code**
+  *Stop other devices?* (停止其他设备的访问？) with **Stop** (停止): this phone loses its
+  connection, and so does every device that was paired, which must pair again. Then come
+  the **Port** (端口) field, **Pair a phone** (配对手机) with **Show code**
   (显示二维码), which shows the QR code of a pairing link for another device,
   **Lightweight mode** (轻量模式), and **Quit vfox+** (退出 vfox+). Quitting asks for a
   confirmation with **Quit** (退出); it ends vfox-plus on the PC, disconnects every device,
   and cancels the tasks that run.
+
+  Another port asks *Use port 9000?* (改用端口 9000？) when you press Enter or leave the
+  field: this phone and every paired device must pair again, with a new link. Tap **Change
+  port** (更改端口) to go on, and the phone shows the pairing page once the PC has changed
+  the port. A port that the PC cannot use, such as one that another program holds, is
+  refused: the field says why and holds the port of the PC again. The range of the ports,
+  1024 to 65535, is said only when what you typed is not one.
 - **Application** (应用): **vfox executable** (vfox 可执行文件), **Application language**
   (应用语言), which the PC keeps, and **Interface language** (界面语言), which changes only
   the screens of this phone. Both offer *system* (跟随系统), *English* and *简体中文*. Then
   come **Environment variables** (环境变量), one `KEY=value` per line, saved with **Save**
-  (保存).
+  (保存). Blank lines and lines that start with `#` are skipped, and a name is letters,
+  digits and `_`, not starting with a digit. A line that is not like that is named under the
+  field (*Line 2 is not KEY=VALUE.*), and nothing is saved until it is put right: saving
+  replaces all the variables, so a line with a mistake would delete its variable.
 - **vfox config** (vfox 配置): the settings of vfox on the PC. Open the **Actions** (操作)
   menu of one and choose **Edit** (修改) to change it, or **Reset** (重置) to remove it.
 
@@ -167,17 +193,19 @@ system's settings.
 
 | The pairing page in the dark theme | The overview in the dark theme |
 | --- | --- |
-| ![The pairing page of the phone app in the dark theme](https://iili.io/onatdZP.png) | ![The overview of the phone app in the dark theme](https://iili.io/onatYcG.png) |
+| ![The pairing page of the phone app in the dark theme](https://iili.io/oxHSFMF.png) | ![The overview of the phone app in the dark theme](https://iili.io/oxHSdZP.png) |
 
 ## When the phone cannot reach the PC
 
-If the phone loses the PC, the app keeps trying. When the PC stays out of reach for a few
-seconds, a strip at the top says *The computer did not answer. Check the network,
+If the phone loses the PC, the app keeps trying. A PC that refuses the connection, or whose
+address does not answer, is given up on within about ten seconds. A connection that was open and
+goes silent without a word, as when the Wi-Fi drops, the PC sleeps or vfox+ hangs, is given up on
+after about a minute. Then a strip at the top says *The computer did not answer. Check the network,
 and that vfox+ runs on the computer.* and offers **Retry** (重试).
 
 If the session has ended, the pairing page shows *This phone must pair again* (需要重新配对).
-That happens after vfox-plus on the PC restarts, after *Other devices* is turned off, and
-when the session of 24 hours expires. So does a phone that the app was restored to from a backup,
+That happens after vfox-plus on the PC restarts, after *Other devices* is turned off, after the
+phone is revoked on the PC, and when the session of 24 hours expires. So does a phone that the app was restored to from a backup,
 such as a new one: a backup holds the saved PC, but nothing that signs in. Copy the new link on the
 PC, then on the pairing page tap **Paste** (粘贴) and **Connect** (连接).
 
@@ -196,4 +224,6 @@ fingerprint in the settings of the PC, as in step 5.
   the phone.
 - **The certificate, the public address and the public tunnel** are set on the PC only.
 - **Disconnect** forgets the PC on this phone only. The PC keeps the session until it
-  expires, after 24 hours; the PC does not revoke it.
+  expires, after 24 hours, unless you revoke the phone there (*Settings → Other devices → Paired
+  devices*, where the phone is listed as a phone, with its model, such as *Pixel 9*); the PC does not
+  revoke it by itself.

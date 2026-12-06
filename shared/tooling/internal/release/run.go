@@ -15,10 +15,16 @@
 package release
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"time"
 )
+
+// checkCITimeout bounds all the requests of check-ci.
+const checkCITimeout = 5 * time.Minute
 
 // CheckVersionRun is vfxtool check-version. It prints VERSION=<version>, which the
 // workflow appends to its environment file: vfxtool check-version ... >> "$GITHUB_ENV".
@@ -55,6 +61,40 @@ func SetVersionRun(args []string) error {
 	}
 	if err := SetVersion(*root, *version, *date); err != nil {
 		return reported(err)
+	}
+	return nil
+}
+
+// CheckCIRun is vfxtool check-ci: it looks, for each workflow named, for the passed run of a push to the branch of the
+// release that vouches for the released commit (see CheckCI), and prints it. GH_TOKEN reads the runs.
+func CheckCIRun(args []string) error {
+	fs := flag.NewFlagSet("check-ci", flag.ContinueOnError)
+	repository := fs.String("repository", os.Getenv("GITHUB_REPOSITORY"), "the repository of the release, as OWNER/NAME (GITHUB_REPOSITORY)")
+	branch := fs.String("branch", "main", "the branch that the release is made from")
+	commit := fs.String("commit", "HEAD", "the released commit")
+	root := fs.String("root", ".", "the checkout, with its history")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() == 0 {
+		return reported(errors.New("name the workflows that have to have passed, such as mygo.yml"))
+	}
+	runs, err := newGitHubRuns(*repository, os.Getenv("GH_TOKEN"), os.Getenv("GITHUB_API_URL"))
+	if err != nil {
+		return reported(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), checkCITimeout)
+	defer cancel()
+	passes, err := CheckCI(ctx, CIRequest{Repository: *repository, Branch: *branch, Commit: *commit, Workflows: fs.Args()}, runs, Git{Dir: *root})
+	if err != nil {
+		return reported(err)
+	}
+	for _, pass := range passes {
+		of := "the released commit"
+		if pass.Commit != pass.Released {
+			of = "the latest commit before " + short(pass.Released) + " that has a run of it"
+		}
+		fmt.Printf("%s passed for %s, %s: %s\n", pass.Workflow, short(pass.Commit), of, pass.URL)
 	}
 	return nil
 }

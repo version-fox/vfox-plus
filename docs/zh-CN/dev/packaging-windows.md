@@ -25,6 +25,19 @@ vfox+ 的 Windows 打包是 `vfxtool` 的几个命令。`vfxtool build-msix` 把
 这是 Windows 11 `-AllowUnsigned` 安装的要求；CI 构建的就是这种未签名包，用来测试。目标设备族
 `Windows.Desktop`，`MinVersion 10.0.22000.0`（Windows 11）。
 
+应用以完全信任运行。即便如此，打包应用在 AppData 里新建的东西，Windows 仍会放进包自己的文件夹，其他程序看不到，
+卸载包时一并删除（见[灵活虚拟化](https://learn.microsoft.com/windows/msix/desktop/flexible-virtualization)）。
+因此清单让三个文件夹不被虚拟化（Windows 11 的 `virtualization:FileSystemWriteVirtualization`），这需要受限能力
+`unvirtualizedResources`：
+
+- `%LOCALAPPDATA%\Programs`：[“安装 vfox”](vfox-cli-contract.md#安装-vfox)把 vfox 写到这里，供终端运行（排除整个文件夹，
+  它事先可能并不存在）；
+- `%TEMP%`（`%LOCALAPPDATA%\Temp`）：下载的更新放在这里，应用会显示其路径；
+- `%LOCALAPPDATA%\vfox-plus`：任务日志（应用同样会显示其路径）与缓存。
+
+写到这些地方的内容在卸载包后保留。`%APPDATA%\vfox-plus` 里的设置仍属于包。`vfxtool validate-msix` 检查这些文件夹与
+能力，[`mygo.yml`](../../../.github/workflows/mygo.yml) 的 `wsl` 任务从已安装的包里安装 vfox，再从包外查看它。
+
 ## 构建
 
 任意系统交叉编译（mygo 无需 C 编译器），再打包：
@@ -44,25 +57,26 @@ SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" vfxtool build-msix \
 
 ## 在 Windows 11 安装
 
-从 GitHub release 下载 `vfox-plus_<版本>.msixbundle`，在管理员 PowerShell 中安装：
+从 GitHub release 下载 `vfox-plus_<版本>.msixbundle`，在要使用它的账户的 PowerShell 中安装：
 
 ```powershell
 Add-AppxPackage -Path .\vfox-plus_<版本>.msixbundle
 ```
 
-发布的 bundle 由 Windows 信任的证书签名，所以不需要 `-AllowUnsigned`，也不需要在机器上做任何步骤。部署平台
-自动选择与本机匹配的架构切片，包为所有用户安装。卸载：
+发布的 bundle 由 Windows 信任的证书签名，所以不需要 `-AllowUnsigned`，不需要在机器上做任何步骤，也不需要管理员权限。
+部署平台自动选择与本机匹配的架构切片，包安装给运行命令的账户：在用另一个管理员账户提权的 shell 里运行，它会装给那个账户。卸载：
 
 ```powershell
 Remove-AppxPackage -Package dev.vfox.VfoxPlus_<版本>_neutral_~_<发布者标识>
 ```
 
-（用 `Get-AppxPackage -Name dev.vfox.VfoxPlus` 查看完整包名。）
+（用 `Get-AppxPackage -Name dev.vfox.VfoxPlus` 查看完整包名。）卸载会保留应用写到不被虚拟化的文件夹里的内容
+（见[产出什么](#产出什么)），其中包括“安装 vfox”装的 vfox。
 
 签名发布之前的版本（未签名或自签名的）发布者不同，因而是另一个包，会与已签名的包并存。用上面的命令把它卸载一次。
 
 CI 运行的 `vfox-plus-windows` 构件里是未签名的 bundle，旁边是暂存的可执行文件与 Windows 版 `vfxtool.exe`。
-其中的包供测试用：只能用 `Add-AppxPackage -AllowUnsigned` 安装。
+其中的包供测试用：只能在管理员 PowerShell 中用 `Add-AppxPackage -AllowUnsigned` 安装。
 
 不打包直接从源码跑，在 Windows 上构建后直接运行 exe 即可。
 
@@ -107,8 +121,8 @@ CI 运行的 `vfox-plus-windows` 构件里是未签名的 bundle，旁边是暂�
      bundle 时，日志会说明该填什么。
 
 一次发布要在 `release` 环境里等一次批准，在签名 Windows 包与 APK 之前；发布紧接着进行，不再等第二次。先跑一次**试运行**，即在 Actions 的 Release
-工作流里勾选 `dry-run` 输入：它构建、签名、安装 bundle，但不发布任何东西。只有不勾选 `dry-run` 的运行才会推送、
-打标签并发布。
+工作流里勾选 `dry-run` 输入：它构建、签名、安装 bundle，但不发布任何东西，连构建证明也不做。只有不勾选
+`dry-run` 的运行才会给 Linux 的包做构建证明、推送、打标签并发布。
 
 说明：
 
@@ -154,7 +168,7 @@ Get-ChildItem Cert:\LocalMachine\TrustedPeople |
 （arm64）上运行该命令：签名、不带 `-AllowUnsigned` 安装、检查架构、卸载、再运行一次，并检查恰有一张证书受信任。
 提权副本是 CI 走不到的唯一路径，因为运行器是关了 UAC 的管理员；改动之后需要在有 UAC 的机器上跑一次。
 
-`run-windows` 任务在同样两个运行器上运行应用本身，用 `build` 任务交叉编译出的 Windows 端到端构建：对假 vfox 的场景，
+`run-windows` 任务在同样两个运行器上运行应用本身，用 `windows-builds` 任务交叉编译出的 Windows 端到端构建：对假 vfox 的场景，
 以及托盘图标（见[托盘](architecture.md#托盘)；ARM 的运行器的 shell 不接受任何图标，所以图标的位置只在 Windows Server 2025 上检查）。
 
 ## 签名说明（维护者）

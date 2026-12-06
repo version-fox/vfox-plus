@@ -44,17 +44,25 @@ var _ core.Files = remoteFiles{}
 // the scripts.
 const (
 	isDirectoryScript = `[ -d "$1" ]`
+	// encode defines a function that runs the command that follows it, prints what
+	// it writes in base64 so that it passes as text, and returns the exit code of
+	// the command. A pipe into base64 would return that of base64, which succeeds
+	// after a command that could not read its file and wrote nothing, and not
+	// every sh has pipefail. The code goes through the descriptor 3 into the
+	// substitution, and what base64 writes through the descriptor 4 to the output.
+	encode = `vfox_plus_encode() { { vfox_plus_status=$( { { "$@"; echo "$?" >&3; } | base64 >&4; } 3>&1 ); } 4>&1; return "$vfox_plus_status"; }; `
 	// treeScript prints a tar archive, in base64 so that it passes as text, of
 	// the entries of the directory $1 that exist, following links, without the
 	// files of macOS that hold the attributes of others.
-	treeScript = `cd -- "$1" || exit 3; shift; n=$#; while [ "$n" -gt 0 ]; do e=$1; shift; if [ -e "$e" ]; then set -- "$@" "$e"; fi; n=$((n-1)); done; [ "$#" -gt 0 ] || exit 0; COPYFILE_DISABLE=1 tar -chf - "$@" | base64`
+	treeScript = encode + `cd -- "$1" || exit 3; shift; n=$#; while [ "$n" -gt 0 ]; do e=$1; shift; if [ -e "$e" ]; then set -- "$@" "$e"; fi; n=$((n-1)); done; [ "$#" -gt 0 ] || exit 0; vfox_plus_encode env COPYFILE_DISABLE=1 tar -chf - "$@"`
 	// copyScript writes its input into the file $2 of a new directory of $1,
 	// and prints the directory.
 	copyScript   = `umask 077; mkdir -p -- "$1" && d=$(mktemp -d "$1/$3XXXXXX") && cat >"$d/$2" && printf '%s' "$d"`
 	removeScript = `rm -rf -- "$1"`
 	// readScript prints at most $2 bytes of the file $1, in base64 so that they
-	// pass as text.
-	readScript = `[ -f "$1" ] || exit 3; head -c "$2" -- "$1" | base64`
+	// pass as text; it exits with 3 for a file that is not there, and 4 for one
+	// that its user may not read.
+	readScript = encode + `[ -f "$1" ] || exit 3; [ -r "$1" ] || exit 4; vfox_plus_encode head -c "$2" -- "$1"`
 	// appendScript adds its input to the end of the file $1, which it makes with
 	// its directories where they are missing, for the user only.
 	appendScript = `umask 077; d=$(dirname -- "$1") && mkdir -p -- "$d" && cat >>"$1"`
@@ -85,6 +93,8 @@ func (f remoteFiles) ReadFile(name string, limit int64) ([]byte, error) {
 	case 0:
 	case 3:
 		return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrNotExist}
+	case 4:
+		return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrPermission}
 	default:
 		return nil, scriptError("reading "+name, output)
 	}

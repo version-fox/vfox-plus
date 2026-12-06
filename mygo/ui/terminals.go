@@ -40,7 +40,7 @@ func (a *App) terminalsSection(k kit.Ctx, model *state.EnvModel) {
 		found.EnsureLoaded()
 	}
 	mui.Column(k.Key("terminals")).Children(func() {
-		kit.GroupHeader(k, a.T("shellsTitle"), func() {
+		kit.SectionHeader(k, a.T("shellsTitle"), func() {
 			a.refreshButton(k, "shells-refresh", found.IsLoading(), func() { found.Load() })
 		})
 		list, ok := found.Value()
@@ -351,6 +351,8 @@ func (a *App) shellNote(note shells.Note) string {
 		return a.T("shellNoteUnreadable", "file", note.File, "value", note.Value)
 	case shells.NoteZDotDir:
 		return a.T("shellNoteZdotdir", "file", note.File)
+	case shells.NoteNotOnPath:
+		return a.T("shellNoteNotOnPath", "file", note.File, "value", note.Value)
 	case shells.NoteMinimumVersion:
 		return a.T("shellNoteMinimumVersion", "value", note.Value)
 	case shells.NoteCommunityPackage:

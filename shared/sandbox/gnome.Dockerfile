@@ -13,12 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# The image of a GNOME Shell with no screen, in which the end-to-end tests of the icon in the
-# tray meet the shell that the icon is for (`vfxtool gnome-session`, see README.md next to this
-# file): the shell and the extension of Ubuntu that puts the icons of applications in its panel,
-# the libraries that the application loads, and an ordinary user to run the session as. The
-# build context is this directory; nothing is copied into the image: the CI mounts vfxtool and the
-# build of the application in.
+# The image of a GNOME Shell with no screen (`vfxtool gnome-session`, see README.md next to this
+# file), as Ubuntu 26.04 has it: the shell, the extension of Ubuntu that puts the icons of
+# applications in its panel, the settings, the Yaru themes and the wallpaper of its session, the
+# libraries that the application loads, and an ordinary user to run the session as. The end-to-end
+# tests of the icon in the tray meet the shell in it, and the pictures of the documentation are
+# taken in it (`vfxtool sandbox screenshots`). The build context is this directory; nothing is
+# copied into the image: vfxtool and the build of the application are mounted into it.
 FROM ubuntu:26.04
 
 # An Ubuntu archive mirror such as http://mirrors.aliyun.com/ubuntu/, if the
@@ -29,15 +30,18 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # GNOME Shell with mutter, which serves Wayland without a GPU, and Xwayland, which it starts;
 # gnome-shell-ubuntu-extensions has the AppIndicator extension (ubuntu-appindicators@ubuntu.com);
-# a system bus, which the shell looks for, and the session bus and dconf that its settings use; the
-# software drivers of Mesa that mutter draws with; and what the application loads: GTK 3, the library
-# of the icon in the tray, fontconfig and the fonts.
+# ubuntu-settings has the settings that Ubuntu sets over those of GNOME (the buttons of the title
+# bar, its fonts and themes, its wallpaper), and the Yaru themes of GTK, of the icons and of the shell
+# are the ones that those settings name; a system bus, which the shell looks for, and the session
+# bus and dconf that its settings use; the software drivers of Mesa that mutter draws with; and what
+# the application loads: GTK 3, the library of the icon in the tray, fontconfig and the fonts.
 RUN if [ -n "$UBUNTU_MIRROR" ]; then \
       sed -i "s|http://archive.ubuntu.com/ubuntu/|$UBUNTU_MIRROR|g; s|http://security.ubuntu.com/ubuntu/|$UBUNTU_MIRROR|g" /etc/apt/sources.list.d/ubuntu.sources; \
     fi \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
       gnome-shell gnome-shell-ubuntu-extensions mutter xwayland \
+      ubuntu-settings yaru-theme-gtk yaru-theme-icon yaru-theme-gnome-shell \
       dbus dbus-bin dbus-daemon dbus-user-session dbus-x11 \
       dconf-gsettings-backend dconf-service gsettings-desktop-schemas adwaita-icon-theme accountsservice \
       libgl1-mesa-dri libegl1 libgles2 mesa-vulkan-drivers \

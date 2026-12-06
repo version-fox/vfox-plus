@@ -86,6 +86,15 @@ func (f *Finder) Activate(_ context.Context, shell shells.Shell) (shells.Result,
 	return shells.Result{Shell: f.shells[i], Changed: true}, nil
 }
 
+// Change changes the shell with the ID, as what the machine says of it changes: the next look finds it so.
+func (f *Finder) Change(id string, change func(*shells.Shell)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i := slices.IndexFunc(f.shells, func(s shells.Shell) bool { return s.ID == id }); i >= 0 {
+		change(&f.shells[i])
+	}
+}
+
 // Activated are the IDs of the shells that Activate changed, in turn.
 func (f *Finder) Activated() []string {
 	f.mu.Lock()

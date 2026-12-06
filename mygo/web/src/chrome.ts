@@ -15,7 +15,8 @@
  */
 
 // The frame of the page: the navigation of the rail and of the bar, the title of
-// the top bar of a phone, and the strip that says that the page reconnects.
+// the top bar of a phone, the strip that says that the page reconnects, and the
+// room that the dock and the toolbar take at the foot of the page.
 
 import { html, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
@@ -26,21 +27,26 @@ import { navigate } from "./router";
 import { state } from "./state";
 import { icon } from "./ui";
 
-const DESTINATIONS: { page: Destination; label: Key; line: () => unknown; fill: () => unknown }[] = [
+export const DESTINATIONS: { page: Destination; label: Key; line: () => unknown; fill: () => unknown }[] = [
   { page: "overview", label: "overview", line: () => icon("space-dashboard", "line"), fill: () => icon("space-dashboard-fill", "fill") },
   { page: "projects", label: "projects", line: () => icon("folder-code", "line"), fill: () => icon("folder-code-fill", "fill") },
   { page: "toolchain", label: "toolchain", line: () => icon("construction", "line"), fill: () => icon("construction-fill", "fill") },
   { page: "settings", label: "settings", line: () => icon("settings", "line"), fill: () => icon("settings-fill", "fill") },
 ];
 
+/** A destination of the navigation, as the rail and the bar draw it; the one that is open is the current page. */
+export function destinationButton(d: (typeof DESTINATIONS)[number], current: boolean) {
+  return html`<button type="button" class="dest" data-tab=${d.page} aria-current=${current ? "page" : "false"}
+    @click=${() => navigate(destinationRoute(d.page))}>
+    <span class="pill">${d.line()}${d.fill()}</span><span class="lbl">${t(d.label)}</span>
+  </button>`;
+}
+
 const navigation = () =>
   repeat(
     DESTINATIONS,
     (d) => d.page,
-    (d) => html`<button type="button" class="dest" data-tab=${d.page} aria-current=${state.destination === d.page ? "page" : "false"}
-      @click=${() => navigate(destinationRoute(d.page))}>
-      <span class="pill">${d.line()}${d.fill()}</span><span class="lbl">${t(d.label)}</span>
-    </button>`,
+    (d) => destinationButton(d, state.destination === d.page),
   );
 
 export function renderChrome(): void {
@@ -60,12 +66,50 @@ export function renderChrome(): void {
   el("barNav").setAttribute("aria-label", t("navigation"));
 }
 
-/** Wires the parts of the frame that are not drawn again: the button that widens the rail. */
+// Where the browser keeps whether the rail is expanded (railExpanded of the desktop).
+const RAIL = "vfox-plus-rail-expanded";
+
+/** Whether the person left the rail expanded. */
+export function railExpanded(): boolean {
+  try {
+    return localStorage.getItem(RAIL) === "true";
+  } catch {
+    return false; /* private mode */
+  }
+}
+
+function widenRail(expanded: boolean): void {
+  el("rail").classList.toggle("expanded", expanded);
+  const toggle = el("railToggle");
+  toggle.setAttribute("aria-expanded", String(expanded));
+  toggle.querySelector("use")?.setAttribute("href", expanded ? "#i-menu-open" : "#i-menu");
+}
+
+// The messages at the foot of the page stay above the dock and the toolbar of a selection, which are as high as what they
+// say makes them (see #snacks in the style sheet).
+function keepAboveFoot(): void {
+  const foot = document.querySelector<HTMLElement>(".foot");
+  const messages = document.getElementById("snacks");
+  if (!foot || !messages) return;
+  new ResizeObserver(() => messages.style.setProperty("--foot-room", foot.offsetHeight + "px")).observe(foot);
+}
+
+/** Wires the parts of the frame that are not drawn again: the button that widens the rail, and the room of the foot. */
 export function initChrome(): void {
-  el("railToggle").onclick = (event) => {
-    const expanded = !!el("rail").classList.toggle("expanded");
-    const toggle = event.currentTarget as HTMLButtonElement;
-    toggle.setAttribute("aria-expanded", String(expanded));
-    toggle.querySelector("use")?.setAttribute("href", expanded ? "#i-menu-open" : "#i-menu");
+  const rail = el("rail");
+  // The rail comes as it was left, without growing into it.
+  rail.classList.add("still");
+  widenRail(railExpanded());
+  void rail.offsetWidth;
+  rail.classList.remove("still");
+  el("railToggle").onclick = () => {
+    const expanded = !rail.classList.contains("expanded");
+    widenRail(expanded);
+    try {
+      localStorage.setItem(RAIL, String(expanded));
+    } catch {
+      /* private mode */
+    }
   };
+  keepAboveFoot();
 }

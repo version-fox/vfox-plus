@@ -16,10 +16,17 @@
 
 - 直接 spawn 可执行文件，传参数向量。永不经 shell，避免名称与版本被解释。电脑之外的运行环境中，
   命令经一个固定的 shell 脚本[原样传递参数](environments.md#运行命令)。
-- 立即关闭标准输入。vfox 发现不在终端即永不提问；开着 stdin 会让意外提问挂起。
+- 立即关闭标准输入。vfox 发现不在终端即永不提问；开着 stdin 会让意外提问挂起。改变东西的命令在 Unix 上
+  运行于自己的会话，它启动的任何东西都无法在应用的终端里提问，[取消](#取消)时也会全部结束。
 - 标准输出与标准错误按 UTF-8 读取，坏字节替换。
-- 先校验用户输入再传递：插件名匹配 `^[A-Za-z0-9][A-Za-z0-9._+-]*$`，版本不得以 `-`
-  开头，不得含空白或 `@`，配置键为点分隔标识符。防止 `--all` 之类插件名的选项注入。
+- 先校验用户输入再传递：插件名匹配 `^[A-Za-z0-9][A-Za-z0-9._+-]*$`；版本不得以 `-`
+  开头，不得含空白或 `@`，也不得是路径，即不得含 `/` 或 `\`，也不得是 `.` 或 `..`；配置键为点分隔标识符。
+  防止 `--all` 之类插件名的选项注入。
+- 版本若是路径，会连带删掉用户的文件夹。vfox 1.1.0 把版本原样拼进自己的路径，安装前还会先删除该版本的文件夹
+  （[version-fox/vfox#899](https://github.com/version-fox/vfox/issues/899)），因此 `.vfox.toml`（可能来自任何人）里的
+  `testsdk = "x/../../../../Documents"` 会删掉用户的 `Documents`。所以无论版本来自项目、插件配置文件（其简写同样不得是路径）、
+  另一台设备还是用户填写的输入框，应用都不把这样的版本交给 vfox。插件自己的 `PreInstall` 钩子把名称解析成什么版本，由 vfox
+  自己检查。
 
 ### 环境
 
@@ -34,6 +41,15 @@
 
 其余透传，含 `VFOX_HOME`：设置时 vfox 把插件、缓存与配置放在该共享目录而非
 `~/.vfox`。
+
+Windows 的变量名不区分大小写，应用拼出环境时也一样：额外环境里名为 `PATH` 的变量会替换
+应用自己的 `Path`，会话变量不论大小写都会删掉。因此传给进程的变量里不会有仅大小写不同的两个
+（否则 Windows 只留后出现的那个，哪个都有可能）；其他系统上它们是不同的变量，全部传递。
+变量按名字顺序交给进程，同一个环境总是同一个列表。
+
+家目录（vfox 在其下放 `.vfox`）在 Windows 上是 `%USERPROFILE%`，不管 `HOME` 是什么
+（有些 MSYS 的 shell 会设置它），其他系统上是 `$HOME`。应用读取已安装插件的文件夹、复制插件文件用的
+vfox 临时目录、ssh 的配置以及选择器的起始位置用的是同一个查找。
 
 ### 工作目录
 
@@ -304,6 +320,7 @@ java = { version = "21-tem" }
 会列出每个插件及其版本，文件里的版本无法使用时为 `N/A`：未安装，或只写了一部分（`21`）或写的是别名（vfox 1.1.0 在这里不解析它们）。
 这样的工具即缺失。对它，应用提供写法只写一部分或用别名指到的已安装版本（`21` 指 `21.0.8`）供项目使用；没有时提供
 `vfox install --yes <插件>@<版本>`，它会先添加缺少的插件。应用从不运行 `vfox install --all`。
+缺失工具的插件名或版本若不可交给 vfox（见[进程](#进程)），应用不安装它：界面说明原因，而不提供安装。
 
 ### 机器上的 SDK
 
@@ -407,7 +424,7 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
 插件能理解的不止列出的名称：vfox-nodejs 接受版本的开头（`24`、`24.21`）与 `latest`；vfox-flutter 接受通道
 `stable` 与 `beta`（可带架构后缀），并以通道指向的版本命名安装；vfox-java 接受版本加发行版（`21-tem`、
 `temurin-21`、`21.0.8-tem`、`21-zulu-fx`）或抢先体验版（`28.ea-open`）；vfox-gradle 接受 `latest`；vfox-golang 接受 `latest` 与 `1.27rc3` 这样的候选版；vfox-python 接受 `latest`、`3.13` 或 `3.13t` 这样的部分版本号，以及 `graalpy-24.2.0` 这样的完整 GraalPy 名称。vfox-maven 与 vfox-php 接受 `latest`；vfox-php 在 Linux 和 macOS 上还接受 `-zts` 名称，如 `8.5.12-zts`，在 Windows 上接受 `-nts` 名称。vfox-dart 接受 `stable`、`dev` 与 `beta` 通道，它们解析为该通道上最新的版本，而一个发布在多个通道上的版本会为每个通道各列一次；vfox-kotlin 接受 `latest`（它是最新的发行版）与完整的版本名；vfox-dotnet 接受通道或发行版（`8`、`8.0`、`8.0.34`），可带 `-runtime` 或 `-aspnetcore` 后缀，预览版要用完整版本如 `11.0.0-rc.3`；通道与 `latest` 选的是最新的稳定版，只有通道里没有稳定版时才选预览版；vfox-cmake 接受 `latest`（它是最新的正式版，候选版排在它所属的正式版之后）与完整的版本名，不接受 `3.31` 这样的版本线。vfox-erlang 接受列表中的名称：`29.1.2` 这样的发行版，设置了 `USE_PREBUILT_OTP` 时也接受 `OTP-29.1.2` 这样的名称；`latest` 是列表中最新的发行版。列表可以读取时，列表中没有的名称会在下载前被拒绝；读取失败时由下载决定。两类名称不做此检查：`master`、`maint` 与 `maint-<number>` 分支（它们通过分支地址获取，完整的源码安装未检查），以及 macOS 上设置了 `USE_PREBUILT_OTP` 时的 `master-latest`、`maint-latest` 与 `maint-<number>-latest`（见 #39）；其他以 `latest` 结尾的名称会被检查（见 #34）。预编译安装按 `29.1.2` 记录，`vfox exec` 不会把 `OTP-29.1.2` 映射到它。`USE_PREBUILT_OTP` 接受 14.04 至 26.04 共七个 Ubuntu 版本；选项页签提供 20.04、22.04 与 24.04。vfox-clang 接受 `latest`，即列表标为 latest 的版本。vfox-deno 接受 `latest` 与 `2`、`2.1` 这样的版本线，后者解析为该线上最新的发行版；插件在解压后为 Deno 设置可执行位，所以 0.36.0 可以运行，0.2.3 之前的插件安装的 0.36.0 需要重新安装。vfox-scala 接受 `latest`（列表中的第一个版本），LTS 版本 `3.9.0` 以其版本号安装。vfox-zig 接受 `latest`（最新的稳定版）、`nightly`（master 分支的开发版）以及 `mach-latest` 这样的 Mach 名称；vfox 1.1.0 的 exec 不接受这些名称，需要用版本名。vfox-groovy 接受 `latest`（最新的正式版）与完整的版本名，如 `4.0.33`，不接受 `4` 这样的部分版本号。vfox-etcd 接受完整的发行版名称，如 `3.7.3`，可以带 `v`，以及列表第一行的 `latest`，但不接受 `3.5` 这样的部分版本号。vfox-elixir 接受 `latest`（列表第一行，Linux 上是 `1.20-latest`；使用预编译构建时 `latest` 会在下载前停止）、`1.20.5` 这样的完整版本名，以及使用预编译构建时列表显示的 `1.20.5-otp-29` 这样的名称，它们带有所需的 Erlang/OTP 版本；没有 `-otp-N` 后缀的名称（如 `1.20.5`）不会列出，如果手动输入，安装会警告它可能无法用你的 Erlang/OTP 运行。所以应用会安装用户输入的任何名称，
-按其他版本一样检查（不能为空、不能以 `-` 开头、不含空白、不含 `@`），并在之后从 `vfox list` 取已安装的名称，
+按其他版本一样检查（不能为空、不能以 `-` 开头、不含空白、不含 `@`、不是路径），并在之后从 `vfox list` 取已安装的名称，
 因为通道不是已安装的名称。每个插件的[配置档案](architecture.md#插件配置档案)列出值得推荐的名称。
 
 ### 插件的环境
@@ -435,17 +452,43 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
    `vfox_<版本>_linux_<架构>.tar.gz`（`x86_64`、`aarch64`、`armv7`、`i386`、`loong64`）、
    `…_macos_<架构>.tar.gz`（`x86_64`、`aarch64`）或 `…_windows_<架构>.zip`（`x86_64`、`aarch64`、`i386`）。
 2. 说明将做什么：版本、放置 vfox 的用户程序目录（`~/.local/bin/vfox`、`%LOCALAPPDATA%\Programs\vfox\vfox.exe`，
-   两处都在查找 vfox 的范围内），以及环境里现有包管理器的安装命令（`winget`、Scoop、Homebrew、apt、dnf 或 yum——它们的
-   vfox 仓库不签名——和 AUR），供在终端里运行。包管理器按 shell 能找到它的地方算：WinGet 经由
-   `Microsoft\WindowsApps` 里的应用执行别名找到，而查找 SDK 的命令时不算这些别名。
+   两处都在查找 vfox 的范围内），以及安装 vfox 的其他方式，供在环境的终端里运行，每种有名称、一句说明和可复制的脚本：
+   先是不需要管理员的，然后是折叠成*更多方式*的、需要管理员的（`Command.Administrator`；界面说成“需要管理员”而不是
+   “需要 sudo”，因为 Windows 上是要有管理员批准）：
+
+   | 方式 | 适用 | 需要 |
+   | ---- | ---- | ---- |
+   | vfox 的安装脚本 | Linux 与 macOS，需有 `bash` 与 `curl`（或 `wget`） | 不需要管理员 |
+   | Homebrew，`brew install vfox` | Linux 与 macOS | 不需要管理员 |
+   | Scoop，`scoop install vfox` | Windows | 不需要管理员 |
+   | WinGet，`winget install --id version-fox.vfox -e` | Windows | 需要管理员：这个包为整台机器安装（清单里是 `Scope: machine`、`ElevationRequirement: elevatesSelf`，装进 `%ProgramFiles%\vfox`），安装程序自己提权 |
+   | apt、dnf 或 yum | Linux | 需要管理员（`sudo`；环境里的命令以 root 运行时去掉，多数容器如此，而容器里往往没有 sudo），它们添加的 vfox 仓库不签名 |
+   | AUR，`yay -S vfox-bin` 或 `paru -S vfox-bin` | Linux | 需要管理员（助手会运行 `sudo`），且不能以 root 运行（它们拒绝），因此那时不提供 |
+
+   安装脚本就是 vfox 文档里的那个（<https://vfox.dev/guides/quick-start.html>），这样运行：
+   `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`：
+   `--user` 像应用一样装进 `~/.local/bin`，不用 sudo；`--version` 是所显示的版本；脚本取自该版本的标签而不是 `main`，因为标签之后不会再变，
+   而 `main` 可能在用户把它管道给 `bash` 时变化（v1.1.0 的脚本有 `--user`、`--version` 与 `--vfox-installer-github-base-url`）；
+   它在新的临时文件夹里运行，因为脚本会下载并解压到运行它的文件夹；它不核对下载内容的摘要，应用自己的下载会核对，所以对话框会说明这一点。
+   设置了更新镜像时，脚本和它下载的内容都经由镜像，如快速开始所说：脚本取自 `<镜像>https://raw.githubusercontent.com/…`，
+   并带 `--vfox-installer-github-base-url=<镜像>https://github.com`；这时要信任镜像，因为脚本会原样运行，对话框同样会说明。不是网址的镜像
+   不采用。（更新包的 `MirrorURL` 把前缀放在地址前，中间一个斜杠。）
+
+   一种方式按 shell 能找到它的程序的地方算：WinGet 经由 `Microsoft\WindowsApps` 里的应用执行别名找到，而查找 SDK 的命令时不算这些别名。
+   环境里的命令是否以 root 运行（`sudo` 与 AUR 取决于它），由查找该路径上文件的同一条命令用 `id -u` 一并询问（在其他环境里经它的连接）。
 3. 用户确认后下载压缩包（设置了更新镜像时经由镜像），仅当其 SHA-256 与 GitHub 公布的一致才保留。取出程序写入目录
    （其他环境里经一段 shell 脚本的标准输入传送并核对大小），先写成新文件，能运行 `--version` 后才替换原有文件。不需要
    管理员权限。
 4. 之后环境运行这个 vfox：清除设置里手选的可执行文件；若查找时会先找到别的 vfox，则在设置里选定它。
 
 CI 在 Linux、macOS 与 Windows 的 runner 上，像在没有 vfox 的电脑上那样，把 GitHub 上的最新版本装进测试的家目录，
-并核对安装方案列出了机器上的包管理器，其中包括 Windows Server 2025 的 WinGet
-（见 [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)）。
+并核对安装方案列出了机器上有的方式，其中包括 Windows Server 2025 的 WinGet
+（见 [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)）。vfox 的脚本在没有 sudo 的容器里、
+以普通用户、用真实网络与 vfox 1.1.0 试过：它把 vfox 1.1.0 装进 `~/.local/bin`，不改动启动它的文件夹；经一个转发
+`<镜像>https://…` 的镜像（如 vfox 提到的那些镜像）也一样（它向镜像要脚本、该版本的 API 与压缩包）。
+Windows 上，发布的已安装包也会安装 vfox，CI 再从包外查看它，终端运行的就是那里的 vfox
+（[`installer_package_integration_test.go`](../../../mygo/state/installer_package_integration_test.go)、
+[Windows 打包](packaging-windows.md#产出什么)）。
 
 ### 选择版本
 
@@ -482,10 +525,30 @@ vfox 只检查 `__VFOX_SHELL` 非空。`--global` 或 `--project` 下 `use` 只�
 macOS 与 Linux 有 Bash、Zsh、fish、Nushell 与 PowerShell。排在最前的是 `SHELL` 指出的那个（`nu` 即
 Nushell），否则 Windows 为 PowerShell，macOS 为 Zsh，其他为 Bash。
 
-CI 用真实的 vfox 在各个 shell 里执行对应的激活，并确认之后新开的 shell 能运行 SDK 的全局版本（激活之前不能）：
+新开的 shell 只有在 vfox 所在文件夹位于 `PATH` 里时，才能按 `vfox` 这个名字找到它。包管理器装的 vfox 是这样，应用
+[安装 vfox](#安装-vfox) 所用的用户文件夹则不是（`~/.local/bin`，Windows 上是 `%LOCALAPPDATA%\Programs\vfox`）：
+用户自己加进去之前，没有任何 `PATH` 含有它。用户的终端把包管理器安装的文件夹放在 `PATH` 里（`/usr/bin`、`/usr/local/bin`、
+`/opt/homebrew/bin`、Linuxbrew、`/snap/bin`；Windows 上是 Program Files、Scoop 的 shims 与应用商店别名所在的 `WindowsApps`），
+而桌面启动的应用往往没有，比如 Mac 的 Finder 启动的应用：这些文件夹里的 vfox 不论应用的 `PATH` 如何，都按名字找到。应用知道
+vfox 在哪里、而它所在的文件夹不在本机的 `PATH` 里、又不是上面那些，或者程序不叫 `vfox` 时，它展示并写入的那一行就改为按完整路径调用程序（`Activation.Calling`），并按各 shell 读取一个词的方式加引号：
+
+| Shell      | 带 vfox 路径的命令 |
+| ---------- | ------------------ |
+| Bash、Zsh  | `eval "$('/home/u/.local/bin/vfox' activate bash)"`；Git Bash 的 Windows 路径用斜杠，与 vfox 写进自己钩子里的一致：`'C:/Users/u/AppData/Local/Programs/vfox/vfox.exe'` |
+| fish       | `'/home/u/.local/bin/vfox' activate fish \| source` |
+| PowerShell | `Invoke-Expression "$(& '/home/u/.local/bin/vfox' activate pwsh)"`（Windows 上是 `& 'C:\Users\u\AppData\Local\Programs\vfox\vfox.exe'`） |
+| Nushell    | `^'/home/u/.local/bin/vfox' activate nushell $nu.default-config-dir \| save --append $nu.config-path` |
+
+`vfox activate` 打印的钩子都按 vfox 被启动时的路径调用 vfox，所以只需要由启动钩子的那一行说明 vfox 在哪里；Nushell 读取的脚本也是如此。
+只有 vfox 1.1.0 的 Bash 与 Zsh 钩子在 shell 结束时按名字调用 `vfox env --cleanup`：文件夹不在任何 `PATH` 里时，shell 结束时会说一次
+`vfox: command not found`，会话的临时文件夹由别的 shell 下一次 `vfox env --cleanup` 清理；把文件夹加进 `PATH` 既能避免这一点，也省得
+输入路径。应用不会改用户的 `PATH`，Windows 上也一样（那里是注册表里用户的环境变量）。
+
+CI 用真实的 vfox 在各个 shell 里执行对应的激活，分别在 vfox 所在文件夹位于 `PATH` 里与不在（用按路径调用 vfox 的那一行）时，
+确认之后新开的 shell 能运行 SDK 的全局版本（激活之前不能）：
 Linux 与 macOS 上是 Bash、Zsh、fish、Nushell 与 PowerShell，Windows 上是 PowerShell、Windows PowerShell、Git Bash
 与 Nushell（见 [`activation_integration_test.go`](../../../mygo/core/vfox/activation_integration_test.go)）。Clink
-的脚本不在其中。
+的脚本不在其中。只有这些 runner 才验证到的是 Windows 路径的加引号：PowerShell、Windows PowerShell 与 Git Bash，以及 Git Bash 用的 `'C:/…'`。
 
 ### 查找 Shell
 
@@ -565,8 +628,10 @@ Linux 的包管理器按 `/etc/os-release`（否则 `/usr/lib/os-release`）的 
 | `notRunning` | 未运行的 WSL 发行版。 |
 
 `vfox doctor` 说的是发问的进程，无法得知终端是否激活 vfox，所以应用读启动文件（UTF-8，或带字节顺序标记的 UTF-16）。
-某行激活某个 shell，是指命令里 `vfox`（带路径或不带、加引号或不加）后面接 `activate <shell>`；注释（含 PowerShell
-的多行注释）不算。Nushell 是否激活，看 `config.nu` 或 `env.nu` 是否读取 `vfox.nu`（一次性命令把它写进配置文件夹），或该文件
+某行激活某个 shell，是指命令里 `vfox`（用户选了别的文件、程序不叫 `vfox` 时则是那个名字；带路径或不带、加引号或不加）后面接 `activate <shell>`；注释（含 PowerShell
+的多行注释）不算。按名字调用的那一行，在 vfox 所在文件夹不在本机任何 `PATH` 里、且该 shell 读取的启动文件也没有把它放进去
+（那个文件里有一行写着 `PATH` 与这个文件夹，写成全路径，或用 `$HOME`、`~`、`$env:LOCALAPPDATA`、`%LOCALAPPDATA%`）时，不算激活，见下面的附注；
+按路径调用 vfox 的那一行总是算。Nushell 是否激活，看 `config.nu` 或 `env.nu` 是否读取 `vfox.nu`（一次性命令把它写进配置文件夹），或该文件
 是否在 `autoload` 文件夹里。Bash、Zsh 与 fish 的启动文件用 `source` 或 `.` 读取的家目录下的文件也会跟进，最多三层。
 
 | Shell | 命令行写入 | 另外读取 |
@@ -589,6 +654,9 @@ Linux 的包管理器按 `/etc/os-release`（否则 `/usr/lib/os-release`）的 
   `test -f ~/.bashrc && . ~/.bashrc`。WSL 与经 SSH 的 Linux 主机上没有登录文件时按会加载处理。
 - **Git Bash**：vfox 1.1.0 把 Git Bash 的原生终端（mintty）当作非交互环境，在那里什么都不问，所以要写明版本
   （`vfox use nodejs@24.11.1`）；[1.1.0 之后已修复](https://github.com/version-fox/vfox/pull/763)。
+- **vfox 不在 `PATH` 里**：那一行按名字调用 vfox，而新开的 shell 找不到它（`notOnPath`，带有 vfox 所在的文件夹，以及
+  按路径调用它、用来替换的那一行）：这个 shell 处于 inactive。应用的早先版本曾为刚装好的 vfox 写下这样的一行。应用只往启动文件里追加、
+  不改其中已有的内容，所以要由用户自己改那一行。
 - **Clink**：没有注入它的 `AutoRun` 时，新开的 cmd 窗口不会启动它（`clink autorun install`）。
 - **Nushell**：`config.nu` 读取的 `vfox.nu` 缺失，Nushell 会因此报错。
 - 读不了的启动文件，或推算不出的 `ZDOTDIR`。
@@ -599,6 +667,7 @@ Linux 的包管理器按 `/etc/os-release`（否则 `/usr/lib/os-release`）的 
 
 - Bash、Zsh、fish 与 PowerShell：在启动文件末尾追加一条说明谁添加的注释和命令行；文件及其文件夹缺失时创建，保留原内容、
   编码（Windows PowerShell 写出的 UTF-16）与换行符（Windows 上新建的 profile 用 CRLF）；shell 已激活 vfox 时什么都不做。
+  这一行就是[查找 Shell](#查找-shell) 展示的那一行（`command`），不论客户端发来什么：新开的 shell 找不到按名字调用的 vfox 时，按路径调用它。
 - Nushell：先 `mkdir $nu.default-config-dir`，并让 `config.nu` 以换行结束（否则 vfox 追加的注释会接在最后一行后面），
   再用 `nu --no-config-file` 运行一次性命令，vfox 所在目录排在 `PATH` 最前。`vfox.nu` 缺失时只重新写脚本，不动 `config.nu`。
 - Clink：什么都不改，由用户把脚本复制进目录。
@@ -621,8 +690,14 @@ shell 中激活，然后在 runner 用户自己的家目录里激活每个 shell
 
 ### 取消
 
-运行中命令靠终止 vfox 取消（Unix `SIGTERM`，Windows kill）；任务按取消计，不论
-exit code。中断的 `vfox install` 残留取决于版本：
+运行中的命令靠结束 vfox 及它启动的所有进程来取消，例如插件的 `PreInstall` 钩子运行的构建。Unix 上 vfox 在自己的
+会话里运行，没有应用的终端，所以它的进程组先收到 `SIGTERM`，五秒后没有结束的再收到 `SIGKILL`；Windows 上由作业（job）
+包含 vfox 的进程，全部一并终止。任务按取消计，不论 exit code；整个进程组消失后任务才结束，该环境的下一个任务才能开始，
+在电脑上最迟是取消后七秒。在其他环境里，命令以同样的方式在环境内部结束（见[运行命令](environments.md#运行命令)）。自行离开了进程组
+或作业的进程，应用不负责结束。vfox 留下、仍占着它输出的进程不会让任务一直运行：vfox 结束后输出只再读五秒，任务的 exit
+code 就是 vfox 的。
+
+中断的 `vfox install` 残留取决于版本：
 
 - 信号结束 vfox。部分目录保留，旁有 `.v-<版本>.installing` 标记；
   `vfox list` 不显示该版本，下次安装同版本先清理。
@@ -634,6 +709,8 @@ exit code。中断的 `vfox install` 残留取决于版本：
 
 这些对 vfox 1.1.0 成立。
 
+- 版本不加检查地拼进 vfox 的路径：见[进程](#进程)
+  （[version-fox/vfox#899](https://github.com/version-fox/vfox/issues/899)）。
 - `vfox add a b` 按插件报告失败但 exit 0。GUI 一次只加一个插件。
 - 插件 pre-install hook 连不上网（如坏代理），`vfox install` 可能报
   `Install maven@ success!` 而版本为空。任务输出与 exit code 一起作为用户所见。

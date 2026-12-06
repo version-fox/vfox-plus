@@ -572,8 +572,8 @@ func (p *parser) shorthand(path string, raw json.RawMessage) (conditional[Shorth
 		return none, false
 	}
 	shorthand := Shorthand{Name: p.stringField(path, object, "name", maxName)}
-	if !isArgument(shorthand.Name) || strings.Contains(shorthand.Name, "@") {
-		p.errorf(field(path, "name"), "is not a version name: no leading -, no spaces and no @")
+	if !isVersionName(shorthand.Name) {
+		p.errorf(field(path, "name"), "is not a version name: no leading -, no spaces, no @, no / or \\, and not . or ..")
 		return none, false
 	}
 	if shorthand.Meaning, ok = p.textField(path, object, "meaning", Text{}); !ok {

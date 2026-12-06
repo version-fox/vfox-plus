@@ -15,10 +15,13 @@
 package i18n
 
 import (
+	"encoding/json"
 	"maps"
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/version-fox/vfox-plus/mygo/assets"
 )
 
 // sortedKeys returns the keys of a catalog in sorted order.
@@ -139,5 +142,30 @@ func TestPhoneMessagesAreInBothLanguages(t *testing.T) {
 		if TextIn(English, key) == key || TextIn(Chinese, key) == key {
 			t.Errorf("the phone message %q is missing in a language", key)
 		}
+	}
+}
+
+// The phone refuses a version that is a path as the desktop does (core.IsPath), and says what the
+// desktop says: the message of that check is the one of the catalogs of the desktop, word for word,
+// in both languages. The catalogs are the ones that `vfxtool prepare` collects.
+func TestTheMessageOfAVersionNameThatIsRefusedIsTheDesktops(t *testing.T) {
+	for lang, file := range map[Language]string{English: "i18n/app_en.arb", Chinese: "i18n/app_zh.arb"} {
+		t.Run(string(lang), func(t *testing.T) {
+			data, err := assets.Files.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var catalog map[string]json.RawMessage
+			if err := json.Unmarshal(data, &catalog); err != nil {
+				t.Fatalf("%s: %v", file, err)
+			}
+			var want string
+			if err := json.Unmarshal(catalog["installNameInvalid"], &want); err != nil || want == "" {
+				t.Fatalf("%s has no installNameInvalid: %v", file, err)
+			}
+			if got := TextIn(lang, "nameInvalid"); got != want {
+				t.Errorf("the phone says %q, the desktop says %q", got, want)
+			}
+		})
 	}
 }

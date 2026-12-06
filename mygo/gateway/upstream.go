@@ -18,7 +18,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -41,10 +40,10 @@ var (
 	// errNotConnected is a gateway that is paired with no instance, or whose session has ended.
 	errNotConnected = errors.New("the gateway is not paired with a vfox+")
 	// errSessionEnded is the answer of an instance that does not know the session of the gateway any more:
-	// it was ended by the instance (they last a day, and end with the instance).
+	// it was ended by the instance (they last a day, end with the instance, and can be revoked there).
 	errSessionEnded = errors.New("the session at vfox+ has ended")
 	// errRefused is the answer of an instance to a pairing link that does not work.
-	errRefused = errors.New("vfox+ refused the pairing link: it is not valid, was used already or has expired (they work once, for five minutes); " +
+	errRefused = newReason(problemLinkRefused, "vfox+ refused the pairing link: it is not valid, was used already or has expired (they work once, for five minutes); "+
 		"make a new one in the settings of vfox+")
 )
 
@@ -71,13 +70,17 @@ var hostPattern = regexp.MustCompile(`^(?:` +
 // pairingPath is where the servers of the application take a pairing link.
 const pairingPath = "/auth/connect/"
 
+// renewPath is where a paired device renews its session at the instance.
+const renewPath = "/api/session/renew"
+
 // requestTimeout is how long the gateway waits for the instance when it pairs with it and when it renews
 // its session. The routes it forwards have no limit of their own: a search of vfox can take minutes.
 const requestTimeout = 20 * time.Second
 
 // upstream is the instance that the gateway is paired with, and the session that it holds there. It is
 // never changed: a gateway that is paired again, or whose session was renewed, holds another value, so
-// that a request that is on its way finishes with the instance and the session it began with.
+// that a request that is on its way finishes with the instance and the session it began with, but for one
+// that the instance refuses because the session was renewed meanwhile.
 type upstream struct {
 	// base is the address of the instance, without a path.
 	base *url.URL
@@ -93,6 +96,10 @@ type upstream struct {
 	// client does what is not forwarded (pairing and renewing): it follows no redirect, for the instance
 	// answers a link with its cookie and no content, and it has a limit of time.
 	client *http.Client
+	// ctx ends when the gateway leaves the pairing, because it was paired anew, forgot the instance or
+	// learned that the session ended: the requests that are forwarded to it end with it. A renewal keeps it.
+	ctx   context.Context
+	leave context.CancelCauseFunc
 }
 
 // newUpstream is the instance at base, whose certificate is the one that was pinned or one that the roots (the
@@ -109,6 +116,7 @@ func newUpstream(base *url.URL, pinned *x509.Certificate, roots *x509.CertPool) 
 	if base.Scheme == "https" {
 		transport.TLSClientConfig = tlsConfig(base.Hostname(), pinned, roots)
 	}
+	ctx, leave := context.WithCancelCause(context.Background())
 	return &upstream{
 		base:      base,
 		pinned:    pinned,
@@ -118,6 +126,8 @@ func newUpstream(base *url.URL, pinned *x509.Certificate, roots *x509.CertPool) 
 			Timeout:       requestTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
+		ctx:   ctx,
+		leave: leave,
 	}
 }
 
@@ -170,25 +180,27 @@ func nameOf(certificate *x509.Certificate) string {
 // address has the form of one (hostPattern, checkAddress) and whose token has the form of one.
 func parseLink(link string) (base *url.URL, token string, err error) {
 	link = strings.TrimSpace(link)
+	notALink := newReason(problemLinkNotALink, "that is not a pairing link of vfox+: it looks like https://192.168.1.20:8369/auth/connect/…")
 	parsed, err := url.Parse(link)
 	if err != nil || parsed.Host == "" || parsed.Hostname() == "" {
-		return nil, "", errors.New("that is not a pairing link of vfox+: it looks like https://192.168.1.20:8369/auth/connect/…")
+		return nil, "", notALink
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return nil, "", errors.New("a pairing link of vfox+ begins with https:// (or http:// for the computer's own address)")
+		return nil, "", newReason(problemLinkScheme, "a pairing link of vfox+ begins with https:// (or http:// for the computer's own address)")
 	}
 	token, found := strings.CutPrefix(parsed.Path, pairingPath)
 	if !found || !tokenPattern.MatchString(token) || parsed.User != nil {
-		return nil, "", errors.New("that is not a pairing link of vfox+: it looks like https://192.168.1.20:8369/auth/connect/…")
+		return nil, "", notALink
 	}
 	if !hostPattern.MatchString(parsed.Host) {
-		return nil, "", fmt.Errorf("that is not a pairing link of vfox+: %q is not a host name or an IP address, with a port or without one", parsed.Host)
+		return nil, "", newReason(problemLinkHost, fmt.Sprintf("that is not a pairing link of vfox+: %q is not a host name or an IP address, with a port or without one", parsed.Host),
+			"host", parsed.Host)
 	}
 	if err := checkAddress(parsed.Hostname(), parsed.Port()); err != nil {
 		return nil, "", err
 	}
 	if parsed.Scheme == "http" && !isLoopback(parsed.Hostname()) {
-		return nil, "", errors.New("vfox+ serves plain HTTP only on the loopback address of its own computer; " +
+		return nil, "", newReason(problemLinkPlainHTTP, "vfox+ serves plain HTTP only on the loopback address of its own computer; "+
 			"for another computer, use the pairing link for other devices, which is https")
 	}
 	return &url.URL{Scheme: parsed.Scheme, Host: parsed.Host}, token, nil
@@ -198,11 +210,11 @@ func parseLink(link string) (base *url.URL, token string, err error) {
 // neither is 010.0.0.1, which some resolvers read as octal), and that a port is one of the ports of a computer.
 func checkAddress(hostname, port string) error {
 	if (strings.Trim(hostname, "0123456789.") == "" || strings.Contains(hostname, ":")) && net.ParseIP(hostname) == nil {
-		return fmt.Errorf("that is not a pairing link of vfox+: %q is not an IP address", hostname)
+		return newReason(problemLinkIP, fmt.Sprintf("that is not a pairing link of vfox+: %q is not an IP address", hostname), "host", hostname)
 	}
 	if port != "" {
 		if number, err := strconv.Atoi(port); err != nil || number < 1 || number > 65535 {
-			return fmt.Errorf("that is not a pairing link of vfox+: %q is not a port, which is a number from 1 to 65535", port)
+			return newReason(problemLinkPort, fmt.Sprintf("that is not a pairing link of vfox+: %q is not a port, which is a number from 1 to 65535", port), "port", port)
 		}
 	}
 	return nil
@@ -250,23 +262,41 @@ func certificateOf(ctx context.Context, base *url.URL, roots *x509.CertPool) (ce
 	return certificates[0], true, nil
 }
 
+// unreachableError is why the instance cannot be reached: in words for the pages, and as the refusal that the
+// API answers.
+type unreachableError struct {
+	message string
+	refusal pair.Refusal
+	// reason is what the system said, without what a person can do about it, and loopback says that the address is the
+	// one of the container itself: the pages say each in their own language.
+	reason   string
+	loopback bool
+}
+
+func (e *unreachableError) Error() string { return e.message }
+
 // unreachable is the error of an instance that cannot be reached, with what a person can do about the one
 // way that goes wrong in a container.
-func (u *upstream) unreachable(err error) error {
+func (u *upstream) unreachable(err error) *unreachableError {
 	// A certificate that is not the one that was trusted is said to be so, with both fingerprints: that is what a
 	// person has to decide about. The same certificate that fails (it expired, say) says why in the error.
 	var failed *tls.CertificateVerificationError
 	if u.pinned != nil && errors.As(err, &failed) && len(failed.UnverifiedCertificates) > 0 {
 		if got := pair.Fingerprint(failed.UnverifiedCertificates[0].Raw); got != u.fingerprint() {
-			return fmt.Errorf("cannot reach vfox+ at %s: the certificate of vfox+ is not the one that was trusted: its fingerprint is %s and %s was trusted",
+			message := fmt.Sprintf("cannot reach vfox+ at %s: the certificate of vfox+ is not the one that was trusted: its fingerprint is %s and %s was trusted",
 				u.base.Host, got, u.fingerprint())
+			return &unreachableError{message: message, refusal: pair.NewRefusal(pair.CodeInstanceCertificate, sentence(message),
+				"address", u.base.Host, "fingerprint", got, "trusted", u.fingerprint())}
 		}
 	}
-	message := fmt.Sprintf("cannot reach vfox+ at %s: %v", u.base.Host, err)
-	if isLoopback(u.base.Hostname()) {
-		message += " (inside a container, 127.0.0.1 is the container itself: pair the gateway with the link that the computer shows for other devices, which holds an address of the computer on the network)"
+	said, loopback := err.Error(), isLoopback(u.base.Hostname())
+	why := said
+	if loopback {
+		why += " (inside a container, 127.0.0.1 is the container itself: pair the gateway with the link that the computer shows for other devices, which holds an address of the computer on the network)"
 	}
-	return errors.New(message)
+	message := fmt.Sprintf("cannot reach vfox+ at %s: %s", u.base.Host, why)
+	return &unreachableError{message: message, refusal: pair.NewRefusal(pair.CodeInstanceUnreachable, sentence(message),
+		"address", u.base.Host, "reason", why), reason: said, loopback: loopback}
 }
 
 // pairWith pairs the gateway with the instance by a token of a pairing link, and returns the session that
@@ -279,6 +309,8 @@ func (u *upstream) pairWith(ctx context.Context, token string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// It says what pairs, which the list of the devices of the instance shows.
+	request.Header.Set("User-Agent", pair.GatewayAgent)
 	response, err := u.client.Do(request) //nolint:gosec // See above.
 	if err != nil {
 		return "", u.unreachable(err)
@@ -289,51 +321,52 @@ func (u *upstream) pairWith(ctx context.Context, token string) (string, error) {
 	case response.StatusCode == http.StatusForbidden:
 		return "", errRefused
 	case response.StatusCode != http.StatusNoContent:
-		return "", fmt.Errorf("vfox+ answered %s to the pairing link, which is not what an instance of vfox+ does", response.Status)
+		return "", newReason(problemPairingAnswer, fmt.Sprintf("vfox+ answered %s to the pairing link, which is not what an instance of vfox+ does", response.Status),
+			"status", response.Status)
 	}
-	for _, cookie := range response.Cookies() {
-		if cookie.Name == instanceCookie && cookie.Value != "" {
-			return cookie.Value, nil
-		}
+	if session, ok := sessionOf(response); ok {
+		return session, nil
 	}
-	return "", errors.New("vfox+ accepted the pairing link and gave the gateway no session")
+	return "", newReason(problemPairingNone, "vfox+ accepted the pairing link and gave the gateway no session")
 }
 
-// mint asks the instance, with the session, for a one-time link for a second device, and returns its token.
-// A paired device is let do that (GET /api/token), and it is how the gateway pairs itself again before the
-// session ends.
-func (u *upstream) mint(ctx context.Context) (string, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.base.String()+"/api/token", nil)
+// sessionOf is the session that an answer of the instance gives.
+func sessionOf(response *http.Response) (string, bool) {
+	for _, cookie := range response.Cookies() {
+		if cookie.Name == instanceCookie && cookie.Value != "" {
+			return cookie.Value, true
+		}
+	}
+	return "", false
+}
+
+// renewSession asks the instance for a new session in place of the one of u, which the instance then ends (POST
+// /api/session/renew): the gateway stays the same device of the instance.
+func (u *upstream) renewSession(ctx context.Context) (string, error) {
+	// The address is the one that the gateway was paired with (see pairWith).
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, u.base.String()+renewPath, nil) //nolint:gosec // See above.
 	if err != nil {
 		return "", err
 	}
 	request.Header.Set("Cookie", instanceCookie+"="+u.session)
-	response, err := u.client.Do(request)
+	request.Header.Set("User-Agent", pair.GatewayAgent)
+	response, err := u.client.Do(request) //nolint:gosec // See above.
 	if err != nil {
 		return "", u.unreachable(err)
 	}
 	defer func() { _ = response.Body.Close() }()
-	switch {
-	case response.StatusCode == http.StatusUnauthorized:
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+	switch response.StatusCode {
+	case http.StatusNoContent:
+	case http.StatusUnauthorized:
 		return "", errSessionEnded
-	case response.StatusCode != http.StatusOK:
-		return "", fmt.Errorf("vfox+ answered %s when the gateway asked for a link", response.Status)
+	case http.StatusNotFound:
+		return "", errors.New("vfox+ cannot renew sessions: it is older than the gateway, so update it")
+	default:
+		return "", fmt.Errorf("vfox+ answered %s when the gateway renewed its session", response.Status)
 	}
-	var minted struct {
-		URL string `json:"url"`
+	if session, ok := sessionOf(response); ok {
+		return session, nil
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 4<<10)).Decode(&minted); err != nil {
-		return "", fmt.Errorf("the link that vfox+ made cannot be read: %w", err)
-	}
-	// Only the token is taken of it: the address in the link is the one that this request asked, and what
-	// the gateway pairs with is the address it was given.
-	parsed, err := url.Parse(minted.URL)
-	if err != nil {
-		return "", fmt.Errorf("the link that vfox+ made cannot be read: %w", err)
-	}
-	token, found := strings.CutPrefix(parsed.Path, pairingPath)
-	if !found || !tokenPattern.MatchString(token) {
-		return "", errors.New("the link that vfox+ made is not a pairing link")
-	}
-	return token, nil
+	return "", errors.New("vfox+ renewed the session and gave the gateway none")
 }

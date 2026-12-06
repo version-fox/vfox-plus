@@ -38,30 +38,32 @@ type pluginsAddForm struct {
 // address of its source, with an optional alias, or from a file that the user chooses with
 // the picker of the system (a .zip archive or a .lua script), under "Upload & add", with the
 // alias that was typed. The address is checked for being empty only, as the web checks it;
-// the computer checks the rest.
+// the computer checks the rest. The dialog stays until the computer takes the plugin, and
+// says why where it does not.
 func (r *Root) pluginsOpenAdd(env *kit.Env) {
 	form := &pluginsAddForm{}
-	env.ShowDialog("pluginAdd", func(c kit.Ctx, close func()) kit.DialogSpec {
+	call := &dialogCall{}
+	r.showDialog(env, "pluginAdd", func(c kit.Ctx, close func()) kit.DialogSpec {
+		state := call.poll()
+		if state.done || state.dismissed {
+			close()
+		}
 		submit := func() {
 			source := strings.TrimSpace(form.source)
 			if source == "" {
 				return
 			}
 			alias := strings.TrimSpace(form.alias)
-			close()
-			r.Do(func(ctx context.Context) error {
+			r.submit(call, func(ctx context.Context) error {
 				_, err := r.Service().AddPlugin(ctx, source, alias)
 				return err
-			}, "")
+			})
 		}
-		choose := func() {
-			alias := strings.TrimSpace(form.alias)
-			close()
-			r.pluginsUploadFile(alias)
-		}
+		choose := func() { r.pluginsUploadFile(call, strings.TrimSpace(form.alias)) }
 		return kit.DialogSpec{
-			Icon:  "add",
-			Title: i18n.Text("addPluginTitle"),
+			Icon:    "add",
+			Title:   i18n.Text("addPluginTitle"),
+			OnClose: call.leave,
 			Content: func() {
 				ui.Column(c.Context).Gap(12).Children(func() {
 					kit.TextField(c, kit.TextFieldSpec{
@@ -69,25 +71,33 @@ func (r *Root) pluginsOpenAdd(env *kit.Env) {
 						Label:       i18n.Text("sourceUrl"),
 						Hint:        i18n.Text("pluginSourceHint"),
 						Text:        &form.source,
+						Error:       state.problem,
 						LeadingIcon: "link",
 						AutoFocus:   true,
 						Keyboard:    ui.KeyboardURL,
+						OnChange:    func(string) { call.edited() },
 						OnSubmit:    func(string) { submit() },
 					})
 					kit.TextField(c, kit.TextFieldSpec{
 						ID:       "alias",
 						Label:    i18n.Text("aliasLabel"),
 						Text:     &form.alias,
+						OnChange: func(string) { call.edited() },
 						OnSubmit: func(string) { submit() },
 					})
 					kit.Label(c, i18n.Text("uploadAdd"), kit.Type(kit.LabelLarge), c.Colors().OnSurfaceVariant)
 					kit.Button(c, kit.ButtonSpec{
-						ID:      "chooseFile",
-						Kind:    kit.TonalButton,
-						Label:   i18n.Text("chooseFile"),
-						Icon:    "folder",
-						OnClick: choose,
+						ID:       "chooseFile",
+						Kind:     kit.TonalButton,
+						Label:    i18n.Text("chooseFile"),
+						Icon:     "folder",
+						Disabled: state.busy,
+						OnClick:  choose,
 					})
+					// A file may take a while to send.
+					if state.busy {
+						kit.WavyProgress(c, kit.WavySpec{ID: "adding", Indeterminate: true, Label: i18n.Text("loading")})
+					}
 				})
 			},
 			Actions: []func(){
@@ -100,7 +110,7 @@ func (r *Root) pluginsOpenAdd(env *kit.Env) {
 						Kind:     kit.FilledButton,
 						Label:    i18n.Text("add"),
 						Icon:     "add",
-						Disabled: strings.TrimSpace(form.source) == "",
+						Disabled: strings.TrimSpace(form.source) == "" || state.busy,
 						OnClick:  submit,
 					})
 				},
@@ -110,22 +120,30 @@ func (r *Root) pluginsOpenAdd(env *kit.Env) {
 }
 
 // pluginsUploadFile has the user choose a plugin file, in the background, and adds the
-// plugin from it, as the web does when a file is chosen: the dialog is closed, and the dock
-// shows the task once the computer has the file. A user who goes back from the picker
-// chooses nothing, and nothing happens. The copy that the picker made is removed when the
-// upload ends, whatever its outcome.
-func (r *Root) pluginsUploadFile(alias string) {
-	r.Do(func(ctx context.Context) error {
+// plugin from it, as the web does when a file is chosen, with the dialog of the call
+// open: it closes once the computer has the file, and says why where the file is not
+// taken. A user who goes back from the picker chooses nothing, and nothing happens. The
+// copy that the picker made is removed when the upload ends, whatever its outcome.
+func (r *Root) pluginsUploadFile(call *dialogCall, alias string) {
+	at := r.service.Place()
+	r.submit(call, func(ctx context.Context) error {
 		path, err := r.pickFile(ctx)
-		if err != nil || path == "" {
+		switch {
+		case err != nil:
 			return err
+		case path == "":
+			return errNothingDone
 		}
 		defer forgetPicked(path)
+		// The dialog was of what the phone showed when it was opened.
+		if r.service.Place() != at {
+			return errNothingDone
+		}
 		// The picker is another activity, which suspends the app: the calls made before
 		// it are ended then, and the upload is one of its own.
 		_, err = r.Service().UploadPlugin(context.WithoutCancel(ctx), path, alias)
 		return err
-	}, "")
+	})
 }
 
 // pickPluginFile shows the picker of the system and returns the path of the file that the

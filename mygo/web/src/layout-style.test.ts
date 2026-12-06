@@ -1,0 +1,99 @@
+/*
+ * Copyright 2026 Han Li and contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { describe, expect, it } from "vitest";
+import { cssRules, declarations } from "./style-sheet";
+
+const rules = cssRules();
+const of = (selector: string, media = "") => declarations(rules, selector, media);
+const px = (value: string | undefined) => parseFloat(value ?? "");
+
+// The compact layout of a window narrower than 600 dp, and the two panes beside each other from 840.
+const COMPACT = "@media (max-width:599.98px)";
+const SIDE_BY_SIDE = "@media (min-width:840px) and (min-height:360px)";
+const PANES = "body:is([data-page=projects],[data-page=toolchain]):not(.env-blocked) ";
+
+describe("the style sheet", () => {
+  it("is read", () => {
+    expect(rules.length).toBeGreaterThan(300);
+    expect(of(".menu")).toMatchObject({ position: "fixed" });
+  });
+
+  // docs/en/dev/ui-spec.md#accessibility: text follows the platform text scale. A size in px did not follow the font size
+  // that the browser is set to.
+  it("sizes every text in rem, so that it follows the font size of the browser", () => {
+    const sizes = rules.flatMap((rule) =>
+      rule.declarations
+        .filter(([property]) => property === "font-size" || property === "font" || property === "line-height")
+        .map(([property, value]) => `${rule.selectors.join(",")}{${property}:${value}}`),
+    );
+    expect(sizes.length).toBeGreaterThan(40);
+    // px only caps a size in rem: min(.75rem, 15.6px) grows with the font up to 130 %.
+    expect(sizes.filter((size) => /\d(\.\d+)?px/.test(size.replace(/min\([^)]*rem[^)]*px\)/g, "")))).toEqual([]);
+  });
+
+  // The cards of the plugins were at least 240 px wide whatever the text, so that larger text left them cramped, with their
+  // lines cut short.
+  it("makes a card as wide as its text asks, and never wider than the page", () => {
+    expect(of(".grid-cards")["grid-template-columns"]).toBe("repeat(auto-fill,minmax(min(15rem,100%),1fr))");
+  });
+
+  it("draws the navigation bar in a window narrower than 600 dp, and the rail from there", () => {
+    expect(of(".rail", COMPACT)).toMatchObject({ display: "none" });
+    expect(of(".navbar", COMPACT)).toMatchObject({ display: "flex" });
+    expect(rules.map((rule) => rule.media).filter((media) => /\b70[01](\.\d+)?px/.test(media))).toEqual([]);
+  });
+
+  it("centres the logo and the menu button of the collapsed rail over the destinations, and aligns them when it is expanded", () => {
+    // The rail is 96 wide, with 12 on each side of what it holds.
+    expect(of(".rail").width).toContain("96px");
+    expect(of(".rail").padding).toContain(" 12px ");
+    const start = 12;
+    const middle = 48;
+    expect(start + px(of(".rail .iconbtn")["margin-left"]) + px(of(".iconbtn").width) / 2).toBe(middle);
+    expect(start + px(of(".rail .brand").padding.split(" ").pop()) + px(of(".rail .mark").width) / 2).toBe(middle);
+    const pill = start + px(of(".dest .pill").width) / 2;
+    expect(start + px(of(".rail.expanded .iconbtn")["margin-left"]) + px(of(".iconbtn").width) / 2).toBe(pill);
+    expect(start + px(of(".rail.expanded .brand")["padding-left"]) + px(of(".rail .mark").width) / 2).toBe(pill);
+    expect(of(".rail.expanded .envswitch").padding).toBe("0 12px 0 0");
+  });
+
+  // On phones in landscape, Toolchain and Settings were below the window, and the rail did not scroll.
+  it("lets the rail reach every destination in a short window", () => {
+    expect(of(".rail").overflow).toBe("hidden auto");
+    expect(of(".rail .brand", "@media (max-height:560px)")).toMatchObject({ display: "none" });
+  });
+
+  it("scrolls the list and its details on their own beside each other", () => {
+    expect(of(PANES + ".app", SIDE_BY_SIDE)).toMatchObject({ height: "100dvh" });
+    expect(of(PANES + ":is(.pane-list,.pane-detail)", SIDE_BY_SIDE).overflow).toBe("hidden auto");
+  });
+
+  it("scrolls a menu that is taller than its room, without scrolling the page behind", () => {
+    expect(of(".menu")).toMatchObject({ overflow: "hidden auto", "overscroll-behavior": "contain" });
+  });
+
+  // docs/en/dev/design-system.md#components: segmented lists, the switch of Material 3 and connected button groups.
+  it("draws the settings with the components of the design system", () => {
+    expect(of(".switch").border).toBe("2px solid var(--m3-outline)");
+    expect(of(".switch::after").transform).toBe("scale(.6667)");
+    expect(of(".seg button:first-child")["border-radius"]).toBe("20px 8px 8px 20px");
+    expect(of('.seg button[aria-pressed="true"]')["border-radius"]).toBe("20px");
+    // A row title is no section heading, whatever the width of the window.
+    expect(rules.filter((rule) => rule.selectors.some((s) => /t-title-m/.test(s))).map((rule) => rule.media)).toEqual([""]);
+    expect(of(".t-title-m").color).toBeUndefined();
+  });
+});

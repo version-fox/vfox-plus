@@ -14,14 +14,17 @@
  * limitations under the License.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { snack, type Task, type TaskStatus } from "./api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError, showError, snack, type Task, type TaskStatus } from "./api";
+import { loadTasks } from "./data";
 import { dockSays } from "./dock";
+import { bound, drawn, FakePage } from "./fake-page";
 import { t } from "./i18n";
 import { state } from "./state";
-import { atWork, orderTasks, waitingPlaces, watchTasks } from "./tasks";
+import { atEnd, atWork, followLogs, logScrolled, orderTasks, queueTask, runTask, taskRow, toggleOutput, waitingPlaces, watchTasks } from "./tasks";
 
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), snack: vi.fn() }));
+vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(), showError: vi.fn() }));
+vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadTasks: vi.fn(async () => {}) }));
 vi.mock("./dock", () => ({ dockSays: vi.fn(() => false) }));
 
 const task = (status: TaskStatus, errorMessage = ""): Task =>
@@ -55,6 +58,203 @@ describe("how a task ended", () => {
     expect(stays).toBe(true);
     vi.mocked(dockSays).mockReturnValue(true);
     expect(says(task("failed", "no such version"))).toEqual([]);
+  });
+});
+
+// A vfox that fails at once ends a task before the page asks for the list again: the page never saw it run, and a failure
+// that nobody was told of left a row "Failed" at the foot of the overview and nothing else.
+describe("a task that ended before the page saw it run", () => {
+  beforeEach(() => vi.mocked(dockSays).mockReturnValue(false));
+
+  /** What the snack bars say of a list in which `ended` is new, after a list in which it was not. */
+  function sayingOfNew(ended: Task, { listed = true, page = "overview" as "overview" | "tasks" } = {}) {
+    vi.mocked(snack).mockReset();
+    state.route = { page };
+    state.tasksLoaded = listed;
+    state.prevTasks = { 7: "succeeded" };
+    watchTasks([ended]);
+    return vi.mocked(snack).mock.calls.map(([message, , , stays]) => [message, !!stays]);
+  }
+
+  it("is said when it failed, until it is dismissed", () => {
+    const [[message, stays]] = sayingOfNew(task("failed", "vfox cannot download it"));
+    expect(message).toContain("java@21");
+    expect(message).toContain("\nvfox cannot download it");
+    expect(stays).toBe(true);
+  });
+
+  it("is said when it succeeded, too", () => {
+    expect(sayingOfNew(task("succeeded"))).toEqual([[t("taskSucceeded"), false]]);
+  });
+
+  it("is not said where the person cancelled it, or where the dock says the failure", () => {
+    expect(sayingOfNew(task("cancelled"))).toEqual([]);
+    vi.mocked(dockSays).mockReturnValue(true);
+    expect(sayingOfNew(task("failed", "no such version"))).toEqual([]);
+  });
+
+  it("is not said where it is in the first list that the page reads: those ended before the page was there", () => {
+    expect(sayingOfNew(task("failed", "old news"), { listed: false })).toEqual([]);
+  });
+
+  it("is said once, not each time that the list is read", () => {
+    sayingOfNew(task("failed", "no such version"));
+    vi.mocked(snack).mockReset();
+    watchTasks([task("failed", "no such version")]);
+    expect(snack).not.toHaveBeenCalled();
+  });
+
+  it("is not said while it is queued or runs", () => {
+    expect(sayingOfNew(task("queued"))).toEqual([]);
+    expect(sayingOfNew(task("running"))).toEqual([]);
+  });
+});
+
+// The row of a failed task said only "Failed", and its output did not say why, though the task had the message of vfox.
+describe("a task that failed, in a list", () => {
+  const failed = { ...task("failed", "failed to download nodejs 99.0.0: the server did not answer"), id: 3, progress: null } as Task;
+
+  it("says what vfox said in its row, in the colour of errors", () => {
+    const row = drawn(taskRow(failed));
+    expect(row).toContain("Failed · failed to download nodejs 99.0.0: the server did not answer");
+    expect(row).toContain("muted failure");
+  });
+
+  it("says nothing of a message in the row of a task that did not fail", () => {
+    const row = drawn(taskRow({ ...task("succeeded", "left over"), id: 4, progress: null } as Task));
+    expect(row).toContain("Done");
+    expect(row).not.toContain("left over");
+    expect(row).not.toContain("failure");
+  });
+
+  it("says the message whole above the output once the row is open", async () => {
+    vi.mocked(api).mockResolvedValue({ ...failed, commandLine: "vfox install --yes nodejs@99.0.0", log: ["Downloading…"], droppedLines: 0, hasFullLog: false });
+    toggleOutput(3);
+    await vi.waitFor(() => expect(drawn(taskRow(failed))).toContain("Downloading…"));
+    const open = drawn(taskRow(failed));
+    expect(open).toContain('<p class="failure">failed to download nodejs 99.0.0: the server did not answer</p>');
+    expect(open.indexOf('class="failure"')).toBeLessThan(open.indexOf("Downloading…"));
+    toggleOutput(3);
+  });
+});
+
+// The log of a task that runs stayed at its top while the lines arrived below what it shows.
+describe("the log of a task", () => {
+  // A log as the browser has it: a box of 320 that shows a part of its lines, and is never scrolled beyond the last of them.
+  const log = (top: number, height: number, client = 320) => ({
+    scrollHeight: height,
+    clientHeight: client,
+    dataset: {} as Record<string, string>,
+    shown: top,
+    get scrollTop() {
+      return this.shown;
+    },
+    set scrollTop(to: number) {
+      this.shown = Math.max(0, Math.min(to, this.scrollHeight - this.clientHeight));
+    },
+  });
+  const draw = (...logs: ReturnType<typeof log>[]) => {
+    const page = new FakePage();
+    page.all.set("pre.log", logs as never);
+    vi.stubGlobal("document", page);
+  };
+  const scrolledTo = (box: ReturnType<typeof log>, top: number) => {
+    box.scrollTop = top;
+    logScrolled({ currentTarget: box } as unknown as Event);
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is at its end where less than a line is left below what it shows", () => {
+    expect(atEnd(log(1175, 1495))).toBe(true);
+    expect(atEnd(log(1172, 1495))).toBe(true);
+    expect(atEnd(log(1000, 1495))).toBe(false);
+    expect(atEnd(log(0, 255, 255))).toBe(true);
+  });
+
+  it("follows its end as lines arrive, from the first that it shows", () => {
+    const box = log(0, 255);
+    draw(box);
+    followLogs();
+    // All that there is shows: there is nothing to follow yet.
+    expect(box.scrollTop).toBe(0);
+    box.scrollHeight = 423;
+    followLogs();
+    expect(box.scrollTop).toBe(103);
+    box.scrollHeight = 591;
+    followLogs();
+    expect(box.scrollTop).toBe(271);
+  });
+
+  it("stays where the person scrolled it up to", () => {
+    const box = log(591, 911);
+    draw(box);
+    scrolledTo(box, 100);
+    box.scrollHeight = 1079;
+    followLogs();
+    expect(box.scrollTop).toBe(100);
+  });
+
+  it("follows again once the person scrolls it back to its end", () => {
+    const box = log(591, 911);
+    draw(box);
+    scrolledTo(box, 100);
+    scrolledTo(box, 591);
+    box.scrollHeight = 1079;
+    followLogs();
+    expect(box.scrollTop).toBe(759);
+  });
+
+  it("follows each log on its own", () => {
+    const [up, down] = [log(591, 911), log(591, 911)];
+    draw(up, down);
+    scrolledTo(up, 0);
+    up.scrollHeight = down.scrollHeight = 1079;
+    followLogs();
+    expect([up.scrollTop, down.scrollTop]).toEqual([0, 759]);
+  });
+
+  it("is told of the scrolling of the person by the log that the row shows", async () => {
+    vi.mocked(api).mockResolvedValue({ id: 5, status: "running", commandLine: "vfox install", log: ["a", "b"], droppedLines: 0, hasFullLog: false });
+    const running = { ...task("running"), id: 5, progress: null } as Task;
+    toggleOutput(5);
+    await vi.waitFor(() => expect(drawn(taskRow(running))).toContain('class="log"'));
+    expect(bound(taskRow(running), 'class="log"', "@scroll=")).toBe(logScrolled);
+    toggleOutput(5);
+  });
+});
+
+// A dialog that asks for a task needs the reason that the application refused it with, to say it where the person typed what
+// was refused; the rest says it in a message.
+describe("asking the application for a task", () => {
+  const request = { operation: "link", sdk: "go", version: "1.22.0", path: "/usr/local/go" };
+
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+    vi.mocked(loadTasks).mockClear();
+    vi.mocked(showError).mockReset();
+  });
+
+  it("answers nothing, and has the tasks read again, where the application took it", async () => {
+    vi.mocked(api).mockResolvedValue({ id: 9 });
+    expect(await queueTask(request)).toBeNull();
+    expect(api).toHaveBeenCalledWith("/api/tasks", { method: "POST", body: JSON.stringify(request) });
+    expect(loadTasks).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers the reason where it refused, in its words, and says nothing itself", async () => {
+    vi.mocked(api).mockRejectedValue(new ApiError("go already has a version 1.22.0 installed", 400, "linkNameInstalled"));
+    expect(await queueTask(request)).toBe("go already has a version 1.22.0 installed");
+    expect(loadTasks).not.toHaveBeenCalled();
+    expect(showError).not.toHaveBeenCalled();
+  });
+
+  it("is said in a message by what asks for a task without a dialog", async () => {
+    vi.mocked(api).mockRejectedValue(new ApiError("vfox is too old", 400));
+    expect(await runTask(request)).toBe(false);
+    expect(showError).toHaveBeenCalledWith("vfox is too old");
+    vi.mocked(api).mockResolvedValue({ id: 10 });
+    expect(await runTask(request)).toBe(true);
   });
 });
 

@@ -103,6 +103,10 @@ func init() {
 			"{file} moves the startup files of Zsh in a way that cannot be followed.",
 			"{file} 改变了 Zsh 启动文件的位置，无法确定。",
 		},
+		"shellNoteNotOnPath": {
+			"{file} calls vfox by its name, but new terminals do not find it: its folder, {value}, is not on their PATH. Change that line to call it by its path:",
+			"{file} 按名字调用 vfox，但新终端找不到它：它所在的文件夹 {value} 不在 PATH 中。请把那一行改为按完整路径调用：",
+		},
 		"shellNoteMinimumVersion": {
 			"Version {value} or newer",
 			"需要 {value} 或更高版本",

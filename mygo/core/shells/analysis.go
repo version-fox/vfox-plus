@@ -37,6 +37,11 @@ type finder struct {
 	// windows reports that the paths are of Windows, which Git Bash may write as
 	// MSYS does, /c/Users for C:\Users, and which tell no case apart.
 	windows bool
+	// reach is how a new shell comes to run vfox, and line the line that
+	// activates vfox in the shell that vfox calls its argument, as the machine
+	// writes it.
+	reach vfoxReach
+	line  func(vfoxShell string) string
 }
 
 // resolve is the file that a startup file means by target, a path as it writes
@@ -128,23 +133,65 @@ func (f *finder) readAll(paths ...string) []startupFile {
 	return read
 }
 
-// activating is the first of the files that activates vfox in the shell that vfox
-// calls shell, or empty.
-func activating(shell string, files []startupFile) string {
-	for _, file := range files {
-		if file.exists && file.err == nil && activates(shell, file.text) {
-			return file.path
-		}
-	}
-	return ""
+// activation is the file that activates vfox in a shell, empty where none does.
+type activation struct {
+	path string
+	// stranded reports that its line calls vfox by its name, and that no new shell
+	// finds it so: its folder is on the PATH of none (see settle).
+	stranded bool
 }
 
-// settle gives shell its state: activatedIn is the file that activates vfox, if
-// one does, and files are those that could. A shell is active when a file
-// activates vfox and nothing is in the way, unknown when none does but one that
-// may cannot be read, and inactive otherwise.
-func settle(shell *Shell, activatedIn string, files []startupFile) {
+// activating is the first of the files that activates vfox in the shell that vfox
+// calls shell, which a new shell runs: the first with a line that calls vfox by
+// a path, or by a name where the folder of vfox is on PATH. Failing that it is the
+// first with a line that calls vfox by a name that no PATH of the machine
+// finds, which is stranded; and where no file activates vfox, none.
+func (f *finder) activating(shell string, files []startupFile) activation {
+	var stranded activation
+	for _, file := range files {
+		if !file.exists || file.err != nil {
+			continue
+		}
+		byName, byPath := activationCalls(shell, file.text, f.reach.program)
+		switch {
+		case byPath, byName && f.reach.byName:
+			return activation{path: file.path}
+		case byName && stranded.path == "":
+			stranded = activation{path: file.path, stranded: true}
+		}
+	}
+	return stranded
+}
+
+// preferred is the first of the activations that a new shell runs, and failing that
+// the first that there is.
+func preferred(found ...activation) activation {
+	for _, candidate := range found {
+		if candidate.path != "" && !candidate.stranded {
+			return candidate
+		}
+	}
+	for _, candidate := range found {
+		if candidate.path != "" {
+			return candidate
+		}
+	}
+	return activation{}
+}
+
+// settle gives shell its state: found is the file that activates vfox, if one
+// does, and files are those that could. A shell is active when a file activates
+// vfox and nothing is in the way, unknown when none does but one that may cannot
+// be read, and inactive otherwise. A line that calls vfox by a name that no new
+// shell finds is in the way, which a note says with the line that calls it by its
+// path, unless a startup file puts the folder of vfox on PATH, as a person may
+// have done.
+func (f *finder) settle(shell *Shell, found activation, files []startupFile) {
+	activatedIn := found.path
 	shell.ActivatedIn = activatedIn
+	if found.stranded && !f.reach.named(files) {
+		shell.Notes = append(shell.Notes, Note{Kind: NoteNotOnPath, File: activatedIn, Command: f.line(shell.VfoxShell), Value: f.reach.folder})
+	}
 	switch {
 	case activatedIn != "" && !shell.Blocked():
 		shell.State = StateActive
@@ -182,10 +229,10 @@ func (f *finder) bash(shell *Shell, files bashFiles) {
 	shell.File = rc
 	read, _ := f.chain(rc, files.home, "", files.variables)
 	system := f.readAll(files.system...)
-	inRC := activating(shell.VfoxShell, read)
-	inSystem := activating(shell.VfoxShell, system)
+	inRC := f.activating(shell.VfoxShell, read)
+	inSystem := f.activating(shell.VfoxShell, system)
 	all := append(read, system...)
-	reached, loginFile, inLogin := true, "", ""
+	reached, loginFile, inLogin := true, "", activation{}
 	if files.login {
 		for _, name := range []string{".bash_profile", ".bash_login", ".profile"} {
 			if path := f.join(files.home, name); f.files.read(path).exists {
@@ -197,25 +244,29 @@ func (f *finder) bash(shell *Shell, files bashFiles) {
 			reached = files.loads
 		} else {
 			login, loads := f.chain(loginFile, files.home, rc, files.variables)
-			reached, inLogin = loads, activating(shell.VfoxShell, login)
+			reached, inLogin = loads, f.activating(shell.VfoxShell, login)
 			all = append(all, login...)
 			// A login file that cannot be read may well load ~/.bashrc.
 			reached = reached || login[0].err != nil
 		}
 	}
-	switch {
-	case inLogin != "":
-		settle(shell, inLogin, all)
-	case inSystem != "":
-		settle(shell, inSystem, all)
+	// The login file and the files of the system come before ~/.bashrc, which a
+	// login shell reads only where the login file loads it.
+	candidates := []activation{inLogin, inSystem}
+	if reached {
+		candidates = append(candidates, inRC)
+	}
+	switch found := preferred(candidates...); {
+	case found.path != "":
+		f.settle(shell, found, all)
 	case reached:
-		settle(shell, inRC, all)
+		f.settle(shell, activation{}, all)
 	default:
 		if loginFile == "" {
 			loginFile = f.join(files.home, ".bash_profile")
 		}
 		shell.Notes = append(shell.Notes, Note{Kind: NoteLoginFile, File: loginFile, Command: loadRC})
-		settle(shell, inRC, all)
+		f.settle(shell, inRC, all)
 	}
 }
 
@@ -257,7 +308,7 @@ func (f *finder) zsh(shell *Shell, files zshFiles) {
 		read = append(read, f.readAll(f.join(directory, ".zprofile"), f.join(directory, ".zlogin"))...)
 	}
 	read = append(read, f.readAll(files.system...)...)
-	settle(shell, activating(shell.VfoxShell, read), read)
+	f.settle(shell, f.activating(shell.VfoxShell, read), read)
 }
 
 // fish says whether vfox is activated in fish, whose line goes into config.fish
@@ -274,7 +325,7 @@ func (f *finder) fish(shell *Shell, configuration, home string, variables map[st
 			}
 		}
 	}
-	settle(shell, activating(shell.VfoxShell, read), read)
+	f.settle(shell, f.activating(shell.VfoxShell, read), read)
 }
 
 // powerShell says whether vfox is activated in a PowerShell with the profiles
@@ -294,7 +345,7 @@ func (f *finder) powerShell(shell *Shell, profiles []string, policy string) {
 			Command: "Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser",
 		})
 	}
-	settle(shell, activating(shell.VfoxShell, read), read)
+	f.settle(shell, f.activating(shell.VfoxShell, read), read)
 }
 
 // nushell says whether vfox is activated in a Nushell that keeps its
@@ -314,13 +365,13 @@ func (f *finder) nushell(shell *Shell, directory, config string) {
 		if besideConfiguration(source) && !script.exists {
 			shell.Notes = append(shell.Notes, Note{Kind: NoteScriptMissing, File: script.path})
 		}
-		settle(shell, file.path, read)
+		f.settle(shell, activation{path: file.path}, read)
 		return
 	}
 	// Nushell reads the scripts of its autoload folder by itself.
 	if autoload := f.files.read(f.join(directory, "autoload", "vfox.nu")); autoload.exists {
-		settle(shell, autoload.path, read)
+		f.settle(shell, activation{path: autoload.path}, read)
 		return
 	}
-	settle(shell, "", read)
+	f.settle(shell, activation{}, read)
 }

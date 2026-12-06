@@ -43,7 +43,7 @@ apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
   ca-certificates curl git unzip xz-utils zip file jq patchelf binutils \
   dpkg-dev fakeroot lintian desktop-file-utils appstream \
-  xvfb xauth x11-utils x11-apps imagemagick dbus-x11 at-spi2-core \
+  xvfb xauth x11-utils x11-apps dbus-x11 at-spi2-core \
   fonts-ubuntu fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
 rm -rf /var/lib/apt/lists/*
 EOF

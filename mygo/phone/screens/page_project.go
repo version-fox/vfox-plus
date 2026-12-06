@@ -173,6 +173,8 @@ func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy str
 							r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: required})
 						},
 					})
+				case len(tool.Candidates) == 0:
+					// vfox may not be asked for it, and the line under the name says why.
 				default:
 					r.useCandidate(k, path, name, tool.Candidates)
 				}
@@ -191,6 +193,8 @@ func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy str
 	}
 	if tool.Plugin {
 		item.OnClick = func() { r.app.Push(app.Page{Kind: app.PageSDK, Name: name}) }
+	} else if busy == "" && tool.Refused != "" && tool.Missing() && len(tool.Candidates) == 0 {
+		item.Trailing = nil
 	}
 	return item
 }
@@ -200,6 +204,10 @@ func toolState(tool remote.ProjectTool) string {
 	switch {
 	case !tool.Missing():
 		return strings.ReplaceAll(i18n.Text("toolUses"), "{current}", tool.Current)
+	case tool.Refused == remote.RefusedPath && len(tool.Candidates) == 0:
+		return i18n.Text("toolRefusedPath")
+	case tool.Refused != "" && len(tool.Candidates) == 0:
+		return i18n.Text("toolRefusedName")
 	case !tool.Plugin:
 		return i18n.Text("toolNoPlugin")
 	case len(tool.Candidates) > 0:
@@ -238,9 +246,12 @@ func (r *Root) removeFromProject(path, sdk string) {
 
 // useInProject queues the use of an installed version in the project in path.
 func (r *Root) useInProject(path, sdk, version string) {
-	r.runTask(remote.TaskRequest{
-		Operation: remote.RequestUse, Sdk: sdk, Version: version, Scope: remote.ScopeProject, Path: path,
-	})
+	r.runTask(useInProjectRequest(path, sdk, version))
+}
+
+// useInProjectRequest is the task that has the project in path use an installed version.
+func useInProjectRequest(path, sdk, version string) remote.TaskRequest {
+	return remote.TaskRequest{Operation: remote.RequestUse, Sdk: sdk, Version: version, Scope: remote.ScopeProject, Path: path}
 }
 
 // addToolButton opens the dialog that adds a tool to the project in path.

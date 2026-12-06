@@ -273,11 +273,24 @@ func (t *sniTray) Update(toolTip string, entries []trayEntry) {
 	if conn == nil {
 		return
 	}
-	props.SetMust(sniItemInterface, "Title", toolTip)
-	props.SetMust(sniItemInterface, "ToolTip", sniToolTip{Title: toolTip})
+	setItemProperty(props, "Title", toolTip)
+	setItemProperty(props, "ToolTip", sniToolTip{Title: toolTip})
 	_ = conn.Emit(sniItemPath, sniItemInterface+".NewTitle")
 	_ = conn.Emit(sniItemPath, sniItemInterface+".NewToolTip")
 	_ = conn.Emit(sniMenuPath, sniMenuInterface+".LayoutUpdated", revision, int32(0))
+}
+
+// setItemProperty sets a property of the item and says so on the bus. The connection may be gone,
+// with the bus or the session that ran it: SetMust of the prop package panics when it cannot say so,
+// which would end the application with its server and its tasks, while nobody is left to be told.
+// Its other way to set a property, Set, is for the clients of the bus, which may not set these.
+func setItemProperty(props *prop.Properties, name string, value any) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			log.Printf("the icon in the tray: the bus was not told its %s: %v", name, failure)
+		}
+	}()
+	props.SetMust(sniItemInterface, name, value)
 }
 
 // Destroy takes the icon away. The item becomes passive, and then gives its name up, which is how the
@@ -296,7 +309,7 @@ func (t *sniTray) Destroy() {
 			return
 		}
 		if props != nil {
-			props.SetMust(sniItemInterface, "Status", "Passive")
+			setItemProperty(props, "Status", "Passive")
 		}
 		_ = conn.Emit(sniItemPath, sniItemInterface+".NewStatus", "Passive")
 		_, _ = conn.ReleaseName(name)

@@ -17,7 +17,7 @@
 // What the page says of a task.
 
 import type { Task } from "./api";
-import { t, type Key } from "./i18n";
+import { t, tf, type Key } from "./i18n";
 
 // The operations whose message has their own name, and those on plugins, which the
 // tasks name in full and the messages by the request that starts them.
@@ -61,4 +61,20 @@ const STATUSES: Record<string, Key> = {
 /** The status as the page says it, not as the API names it. */
 export function statusLabel(status: string): string {
   return STATUSES[status] ? t(STATUSES[status]) : status;
+}
+
+/** How far a task that waits or runs is, as the dock and the rows of the versions say it: queued, a share of the download, or running. */
+export function progressText(task: Pick<Task, "status" | "progress">): string {
+  if (task.status === "queued") return t("statusQueued");
+  return task.progress != null ? tf("downloading", { percent: Math.round(task.progress * 100) }) : t("running");
+}
+
+/**
+ * The line under the title of a task, as the lists show it: where it runs (`place`, which is empty on a computer with one
+ * environment), how it stands, how far it is while it runs, and for a failure what vfox said of it.
+ */
+export function statusLine(task: Pick<Task, "status" | "progress" | "errorMessage">, place: string): string {
+  const percent = task.status === "running" && task.progress != null ? Math.round(task.progress * 100) + "%" : "";
+  const message = task.status === "failed" ? task.errorMessage : "";
+  return [place, statusLabel(task.status), percent, message].filter(Boolean).join(" · ");
 }

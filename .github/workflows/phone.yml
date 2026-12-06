@@ -17,9 +17,8 @@
 # job starts the end-to-end build of the desktop application, pairs the emulator with it through
 # the address 10.0.2.2 (the one at which the emulator reaches this runner), and drives the paired
 # session the way a person does: the pairing link comes in through the deep link, the tabs are
-# visited with screenshots, and the app's log is checked for errors. It does this twice, each time
-# with the app installed anew and against a computer of its own: the desktop application against the
-# fake vfox, which shared/scripts/phone-desktop.sh starts. The first run measures the memory of the
+# visited with screenshots, and the app's log is checked for errors, against the desktop application
+# on the fake vfox, which shared/scripts/phone-desktop.sh starts. It measures the memory of the
 # app cold (the median of five starts) and paired, for memory.yml (vfxtool measure-apk), against a
 # machine that has Node.js, Java and Flutter installed, and plugins to offer, and it presses the key
 # back with the dialog of the pairing open, which must close the dialog and leave the app in front
@@ -35,14 +34,14 @@
 # (--check-back-after-recreation: only a device makes an activity again). Last, it starts the paired
 # app again, which must be paired still, backs it up, clears its data and restores the backup, after
 # which the app must ask to pair again (--check-restore: only a device backs apps up and keeps keys
-# in a keystore). The second
-# one takes pictures of the app (the phone-pictures artifact: raw/ as they came, framed/ without the
-# status bar of the emulator; docs/en/dev/contributing.md#screenshots): on a pull request and a push,
-# on the same emulator, against the same kind of machine, and once more on a new emulator where that one
-# ended, its System UI stopped answering or it lost its network, while it took them. A run started by hand takes those of
-# the user guide instead, against a machine that has every official plugin installed in several versions,
-# with projects that use them, so that the tabs show what a person has, on an emulator of its own (see
-# the step): the software GPUs of CI do not draw its map reliably. The signing job rehearses what
+# in a keystore). Where that emulator breaks under the run, it runs once more on a new one. Only a run
+# started by hand takes pictures of the app (the phone-pictures artifact: raw/ as they came, framed/
+# without the status bar of the emulator; docs/en/dev/contributing.md#screenshots), those of the user
+# guide, against a machine that has every official plugin installed in several versions, with projects
+# that use them, so that the tabs show what a person has, on an emulator of its own (see the step): the
+# software GPUs of CI do not draw its map reliably. A pull request and a push took them as well, in a second
+# run that drove the app through the same tabs again, and took twelve minutes of the twenty-five that the
+# emulator job took. The signing job rehearses what
 # release.yml does to the APK after the approval, on a Windows runner as the release does and with
 # the same script (shared/scripts/sign-apk.ps1), with a key that is made for the run and is no one's:
 # the release is started by hand from main, the release key is in an environment that only main and
@@ -51,6 +50,7 @@
 #
 # It runs on every change of mygo/ and shared/: the app compiles the pictures, the kit and the
 # translations of the module, and the emulator drives the desktop application built from the rest.
+# It runs on a change of the actions of the repository too, which its jobs use.
 # Android is built and tested here, so no one needs a local Android SDK or emulator to check a change.
 name: phone
 
@@ -60,11 +60,13 @@ on:
     paths:
       - mygo/**
       - shared/**
+      - .github/actions/**
       - .github/workflows/phone.yml
   pull_request:
     paths:
       - mygo/**
       - shared/**
+      - .github/actions/**
       - .github/workflows/phone.yml
   workflow_dispatch:
 
@@ -135,7 +137,8 @@ jobs:
       - name: Build the APK and the AAB
         # mygo builds the Go code for x86_64 and the Android project with Gradle, and signs them
         # with the debug key, as the configuration has no keystore. Its files are in mygo/phone/dist/android.
-        run: mygo build -platform android/amd64
+        # The script builds again where Maven Central refuses what Gradle downloads.
+        run: ../../shared/scripts/android-build.sh -platform android/amd64
         working-directory: mygo/phone
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -213,10 +216,11 @@ jobs:
         # anything from 29 to 49 MB of PSS, and the five readings and the whole report of each are beside it),
         # the paired one to memory-paired.txt beside memory.txt (the evidence step copies it into
         # phone-e2e-android), and the screenshots of the tabs to shots.
-        # Then, but on a run started by hand, the pictures are taken against a new computer of the same
-        # machine into phone-pictures/raw (shared/scripts/phone-pictures.sh); the memory of that run is not
-        # read by anything. Where the emulator breaks under a run (shared/scripts/phone-broken.sh), the step
-        # says measure-again or take-again in its outputs, and the next one runs it again.
+        # The pictures are not taken here: a second run that took them, on a pull request and on a push, drove the
+        # app once more through the same tabs, against the same kind of machine, for a picture that nothing reads and
+        # twelve minutes of the twenty-five that this step took. The pictures of the guides are taken by a run
+        # started by hand, in the step below. Where the emulator breaks under the run (shared/scripts/phone-broken.sh),
+        # the step says measure-again in its outputs, and the next one runs it again.
         id: emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -234,13 +238,10 @@ jobs:
           # takes no pictures after a memory run that it broke.
           script: |
             shared/scripts/phone-memory.sh --report-broken
-            if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && ! grep -qx measure-again=true "$GITHUB_OUTPUT"; then shared/scripts/phone-pictures.sh --report-broken; fi
       - name: Run again on a new emulator what the first one broke
         # Once: a run that fails on the new emulator fails the job. The memory is measured right after the
-        # boot, as on the first emulator; the pictures alone are taken once what the boot queued is done.
-        if: steps.emulator.outputs.measure-again == 'true' || steps.emulator.outputs.take-again == 'true'
-        env:
-          MEASURE_AGAIN: ${{ steps.emulator.outputs.measure-again }}
+        # boot, as on the first emulator.
+        if: steps.emulator.outputs.measure-again == 'true'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ env.ANDROID_EMULATOR_API }}
@@ -250,10 +251,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
-            if [ "$MEASURE_AGAIN" = true ]; then shared/scripts/phone-memory.sh; else timeout 300 adb shell am wait-for-broadcast-idle || true; fi
-            if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then shared/scripts/phone-pictures.sh; fi
+            shared/scripts/phone-memory.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        # The memory is reported also when the pictures after it failed.
+        # The memory is reported also when a step after it failed.
         if: ${{ !cancelled() }}
         with:
           name: memory-android
@@ -299,7 +299,7 @@ jobs:
       - name: Say how an emulator ended
         # The log of its step says nothing of an emulator whose process ended; the core dumps and the messages
         # of the kernel of the runner do.
-        if: failure() || steps.emulator.outputs.measure-again == 'true' || steps.emulator.outputs.take-again == 'true'
+        if: failure() || steps.emulator.outputs.measure-again == 'true'
         run: |
           coredumpctl list --no-pager 2>&1 | tail -n 5 || true
           sudo dmesg 2>/dev/null | grep -iE 'qemu|segfault|out of memory|oom-kill|killed process' | tail -n 20 || true

@@ -100,12 +100,12 @@ the Go module and build caches in Docker volumes.
 
 | Command | What it does |
 | --- | --- |
-| `vfxtool sandbox check` | Formatting, golangci-lint (also with the end-to-end tag), `go vet`, the unit tests with the race detector and the coverage gates |
+| `vfxtool sandbox check` | Formatting, golangci-lint (also with the end-to-end tag), `go vet`, the unit tests with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates |
 | `vfxtool sandbox e2e` | The end-to-end scenarios, against the fixtures and against the real vfox |
 | `vfxtool sandbox package` | Release build with a smoke test, `.deb` and `.tar.gz` (and the `.deb` for arm64) checked by lintian, the unsigned `.msix` and `.msixbundle` checked by `validate-msix`, then an installation into a clean Ubuntu 26.04 container |
 | `vfxtool sandbox measure` | The memory use on the Home page and with the versions of Node.js listed |
 | `vfxtool sandbox screenshots` | Screenshots of every page, of Java, Flutter and the options of Node.js, and of the settings of other devices (the question that allows them, the code that pairs a phone) |
-| `vfxtool sandbox census <group>` | One group of the census of the screens, in the fonts of the container: `census`, `widest`, `sweep-wide` or `sweep-rest`. CI runs each group in a job of its own |
+| `vfxtool sandbox census <group>` | One group of the census of the screens, in the fonts of the container: `census`, `widest`, `sweep-wide` or `sweep-rest`. CI runs each group in a job of its own (a pull request takes a part of them: [Auditing the interface](contributing.md#auditing-the-interface)) |
 | `vfxtool sandbox all` | `check`, the four groups of the census, `e2e` and `package` |
 | `vfxtool sandbox shell` | A shell in the sandbox |
 | `vfxtool sandbox clean` | Deletes the image, the cache volumes and the results |
@@ -164,7 +164,9 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run tray build/vfox-plus-e2e
   ```
 
-  `fake` runs against the fake vfox of the fixtures, `python` against the same fake vfox on a machine that has Python installed, and `real` against the real vfox with the offline
+  `fake` runs against the fake vfox of the fixtures, first on a computer where the application has never run,
+  whose home directory is empty (no folder of settings, and the vfox found on the `PATH`), where it installs a version, and then on one that has its
+  settings; `python` against the same fake vfox on a machine that has Python installed, and `real` against the real vfox with the offline
   test plugin and its server. `tray` is the icon in the tray: on Linux against a stand-in for the host
   of the tray icons that needs the session bus that `dbus-run-session` gives
   (see [The tray](architecture.md#the-tray)), on Windows against the taskbar of the machine. On Linux `tray` also
@@ -185,7 +187,9 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   application by `vfxtool gateway-check`. It starts the end-to-end build with other devices allowed, runs the image as a container with a volume of its own (or the program, with `--binary`, which
   listens on port 8080 of the machine), and does what a person does at a browser: it pairs the browser with the
   link in the log of the gateway, pastes a link of the application, compares the fingerprint and uses the
-  application through the gateway (its page, its API, its events, a task). It stops the container with
+  application through the gateway (its page, its API, its events, a task). It reads the pages of the gateway by
+  what their body says of them (`data-page`, `data-state`) and not by their words, which are English or Chinese
+  as the browser asks, and by their fingerprints and alerts as a person reads them. It stops the container with
   `docker stop` while the interface is open, starts it again and sees that it is paired still, and quits the
   application to see what the gateway says then. The `gateway` job runs it:
 
@@ -195,21 +199,26 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
     vfxtool gateway-check --image vfox-plus-gateway build/vfox-plus-e2e
   ```
 
-  The Dockerfile has the Go version and checksum of `mygo/versions.env` as the defaults of its build
-  arguments, and the job fails when they differ. Where the Ubuntu archive or the Go proxy is slow, the build
-  arguments `UBUNTU_MIRROR` and `GOPROXY` say where else to get them from.
+  The Dockerfile has the Go version and checksums of `mygo/versions.env` as the defaults of its build
+  arguments, and the job fails when they differ. Its build stage runs on the platform of the host,
+  linux/amd64 or linux/arm64, and cross-compiles for that of the image, so that an arm64 host builds it
+  without emulation (the `gateway-arm64` job builds and starts it on one) and `docker buildx build
+  --platform linux/amd64,linux/arm64` builds both. Where the Ubuntu archive or the Go proxy is slow, the build
+  arguments `UBUNTU_MIRROR` (a mirror of the archive of the host: of ubuntu-ports on arm64) and `GOPROXY`
+  say where else to get them from.
 
   `vfxtool gateway-shots` walks the same way with a headless Chrome in the place of the person, and keeps what it
-  shows at each step: the pictures of the pages of the gateway for the user guide (see
-  [Screenshots](contributing.md#screenshots), which says how to run it).
+  shows at each step: the pictures of the pages of the gateway for the user guide, each in English and in
+  Simplified Chinese (chosen with the buttons that the page has, as a person chooses), in the light theme or the
+  dark one, as wide as a column or as a phone (see [Screenshots](contributing.md#screenshots), which says how to run it).
 
   The end-to-end build also does what the tools write into the file that `VFOX_PLUS_E2E_CONTROL`
   names (`close`, `show`, `quit`: what a person does with the close button and the menu of the icon), and
   closes its window on `SIGUSR1`. Windows runs the scenarios in the `run-windows` job, with the end-to-end
-  build that the `build` job cross-compiles. `vfxtool e2e-run` prepares a new, empty home directory, starts the
+  build that the `windows-builds` job cross-compiles. `vfxtool e2e-run` prepares a new, empty home directory, starts the
   application, waits for its window, runs the scenario and ends the application. A wait that times
   out fails the scenario, after the elements that the window showed are printed. The scenarios
-  exercise the real components, the state, process spawning, streaming, cancellation with `SIGTERM`,
+  exercise the real components, the state, process spawning, streaming, cancellation (a group of processes ends with `SIGTERM`),
   the settings file and vfox itself. `vfxtool measure` and `vfxtool screenshots` start the application
   the same way (see [How it is measured](memory.md#how-it-is-measured) and
   [Screenshots](contributing.md#screenshots)). The build keeps the inspector of the native user
@@ -274,7 +283,7 @@ pages are built from its components.
 
 The release binary contains everything.
 
-On Linux, the shared tool `vfxtool build-deb` packages it for amd64 and for arm64 (`--goarch`, which refuses a program of another architecture) as `vfox-plus_<version>_amd64.deb` and `vfox-plus_<version>_arm64.deb`, each with a `.tar.gz`, with the desktop entry,
+On Linux, the shared tool `vfxtool build-deb` packages it for amd64 and for arm64 (`--goarch`, which refuses a program of another architecture) as `vfox-plus_<version>_amd64.deb` and `vfox-plus_<version>_arm64.deb`, each with a `.tar.gz` (`vfox-plus-<version>-linux-x64.tar.gz` and `-linux-arm64`), which holds one folder of that name with the program, `LICENSE` and the third-party licenses, and no entry for the folder that it is extracted into. The `.deb` has the desktop entry,
 AppStream metadata and icon of [`shared/packaging/linux`](../../../shared/packaging/linux);
 the version is the one in [`VERSION`](../../../mygo/VERSION), which a test keeps equal to the
 one the application shows. The application names its window `dev.vfox.VfoxPlus`
@@ -363,7 +372,7 @@ its 877 versions, because only the rows in view are built
   the screens is taken on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in CI too
   (the job `census`): what the text
   engine and the fonts of a platform do to a layout is for a machine of that platform to say. `core` is
-  portable: process termination (`SIGTERM` on Unix, kill on Windows), `PATH`
+  portable: process termination (a group of processes with `SIGTERM`, then `SIGKILL`, on Unix; a job on Windows), `PATH`
   splitting (`:` vs `;`), vfox lookup (`vfox` vs `vfox.exe` with Windows fallback
   directories) and the settings location (`~/.config` vs `%APPDATA%`) follow the
   platform.

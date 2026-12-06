@@ -242,6 +242,12 @@ Settings of the GUI itself are stored as JSON:
   `~/.config/vfox-plus/settings.json`);
 - on Windows, `%APPDATA%/vfox-plus/settings.json`.
 
+The file may start with a byte order mark, as some editors of Windows write it (UTF-8, or the UTF-16
+of PowerShell). A file that cannot be used, because it is not a JSON object or cannot be read, is not
+replaced when the next setting is saved: it is renamed `settings.json.invalid-<date>-<time>`, the
+log says so, and the application starts with the defaults. Changes made at once are saved in order,
+so that the file ends as the latest settings are.
+
 | Key                | Type            | Default      | Meaning                                                    |
 | ------------------ | --------------- | ------------ | ---------------------------------------------------------- |
 | `theme`            | string          | `"system"`   | `system`, `light` or `dark`.                               |
@@ -298,16 +304,36 @@ newest tag and its assets, and the download goes to
 `updateMirror` setting such as `https://gh-proxy.org/` where github.com is
 slow. The check itself is direct; the mirror applies to the download, which
 falls back to direct when the mirror fails. Nothing installs itself: the
-`.deb` is left for `dpkg` and the `.msixbundle` for the installer. The release
-workflow publishes the names below, and `TestPlatformAssetPrefersDebAndFallsBackToTarball` locks the choice between a package and its fallback:
+`.deb` is left for `dpkg`, the `.snap` for `snapd` and the `.msixbundle` for the
+installer. The release workflow publishes the names below.
 
-| Platform | Preferred | Fallback |
-| --- | --- | --- |
-| Linux amd64 | `vfox-plus_<version>_amd64.deb` | `vfox-plus-<version>-linux-x64.tar.gz` |
-| Linux arm64 | `vfox-plus_<version>_arm64.deb` | `vfox-plus-<version>-linux-arm64.tar.gz` |
-| Windows x64/arm64 | `vfox-plus_<version>_x64.msix` / `vfox-plus_<version>_arm64.msix` | `vfox-plus_<version>.msixbundle` |
+On Linux the file is the one of how the running copy was installed
+(`update.CurrentInstallation`, told once from where its program is), because a
+package of another kind would install a second copy beside the first: the `.deb`
+for a copy whose program is in `/usr/lib/vfox-plus`, where the `.deb` puts it, the
+`.snap` for one inside the folder that `SNAP` names (the program of a process whose
+file an update replaced, which the kernel marks with `(deleted)` after a space,
+counts as it did before), and the `.tar.gz` for any other. A release that lacks the file of that
+kind offers none, only its page. `TestPlatformAssetFollowsHowTheApplicationWasInstalled`
+and `TestDetectInstallation` lock the choice:
 
-The other assets of a release, the APK, the snap, the archive of the Windows executables and `vfxtool.exe`, are not offered: the check looks only at the names above.
+| Platform | File |
+| --- | --- |
+| Linux amd64, from the `.deb` | `vfox-plus_<version>_amd64.deb` |
+| Linux arm64, from the `.deb` | `vfox-plus_<version>_arm64.deb` |
+| Linux amd64, from the snap | `vfox-plus_<version>_amd64.snap` |
+| Linux, from the `.tar.gz` or built from source | `vfox-plus-<version>-linux-x64.tar.gz` / `vfox-plus-<version>-linux-arm64.tar.gz` |
+| Windows x64/arm64 | `vfox-plus_<version>_x64.msix` / `vfox-plus_<version>_arm64.msix`, else `vfox-plus_<version>.msixbundle` |
+
+The other assets of a release, the APK, the archive of the Windows executables and `vfxtool.exe`, are not offered: the check looks only at the names above.
+
+A download keeps the name of its asset, which `apt` (it takes no file that does not
+end in `.deb`) and the installer of Windows go by. It goes into a new folder of the
+temporary directory, `vfox-plus-update-<random>`, that only the user can enter, so
+that no other program replaces the file between the check and the installation,
+first as `<name>.part`: the file has the name of the asset only once its sha256 is
+the digest that GitHub publishes, so that a download that was cut short never looks
+whole. A download that does not match is removed with its folder.
 
 The desktop checks once silently on startup and fills the settings page; the
 update section there (`updateSection`) has the check button, the mirror field,
@@ -355,7 +381,8 @@ the license collector), `go-getter` (resumable downloads with a checksum, for th
 package prefetch and the npm package of the icons), `chromedp` (starts Chrome and speaks the DevTools Protocol for the
 measurement of the web heap and the screenshots of the web interface, MIT),
 `golang.org/x/image` (the vector rasterizer that draws the
-Windows logos, BSD-3-Clause), `golang.org/x/tools` (the parser of the coverage
+Windows logos, BSD-3-Clause), `go.yaml.in/yaml/v3` (reads the paths that a workflow
+runs on, for `vfxtool check-ci`; MIT and Apache-2.0), `golang.org/x/tools` (the parser of the coverage
 profiles, BSD-3-Clause) and `golang.org/x/sys` (the Windows calls of
 `vfxtool sign-msix`: the token for the elevation, the certificate store;
 BSD-3-Clause) and `godbus/dbus` (the session bus, for the stand-in for the host of the tray icons that
@@ -445,7 +472,9 @@ flowchart TB
   that the user chooses in it, and draws it as a QR code (`pair.QRMatrix`). Turning it off closes
   the server and every connection it holds, the server-sent events of the paired pages included,
   and with it the sessions. A port that is taken, or a certificate that does not load, is what the
-  settings report: `Status.RemoteError`.
+  settings report: `Status.RemoteError`. A port that another program has when the person changes it
+  is refused before anything is saved, and the server that was running is left alone (`Host.Change`,
+  which binds the new port first).
 - **A public address** lets a device outside the network of the computer connect. The setting
   `webPublicAddress` names where a reverse proxy, a tunnel or the gateway of the person publishes
   the server. The switch *Public tunnel* of the settings publishes it through a Cloudflare quick
@@ -453,12 +482,18 @@ flowchart TB
   that `VFOX_PLUS_CLOUDFLARED` names, one beside the application or on `PATH`, or a pinned release
   that it downloads once and checks by its SHA-256, `pair/cloudflared.go`), takes the random
   `trycloudflare.com` address that it prints, and ends it with the server. Pairing links and the
-  code carry the public address.
+  code carry the public address. A tunnel that ends on its own, because `cloudflared` exits, is taken
+  down with its address, and the settings say why (`Status.TunnelError`).
 - **Settings are applied at once.** `Host` listens to the settings and applies the difference
   (`Host.Apply`); it notifies its own listeners, which the window redraws on and the paired pages
   learn of by a `web` event.
 - **The paired pages** can change how other devices connect, and quit the application
-  (`PUT /api/web`, `POST /api/quit`, same-origin and paired only).
+  (`PUT /api/web`, `POST /api/quit`, same-origin and paired only). A change that ends their own
+  connection is answered first and applied a moment later.
+- **The paired devices** are recorded by the server (`mygo/pair/devices.go`): each has an ID, what its
+  `User-Agent` said it is, who invited it, and a session that it renews or that ends. The settings list
+  them and revoke them, which ends the session of a device and of those that it invited, with the links and the
+  streams (`Host.Devices`, `Host.Revoke`), as the routes of [the remote protocol](remote-protocol.md#devices) do.
 - **The end-to-end build** (the `e2e` tag) also starts a loopback server (`LocalLink`), when `VFOX_PLUS_E2E_LINK`
   names the file for its link. That link pairs the gateway that the tools picture and measure the interface through. The builds that are released have none
   (`mygo/pair/loopback_e2e.go` and `loopback_off.go`).
@@ -524,7 +559,9 @@ why the lightweight mode saves a few MB and not the most of the memory (see
 State-changing commands stay serialized even when two models do run side
 by side (for example the applications of two users on one vfox data directory, or the
 end-to-end tests): every task holds a cross-process lock (`tasks.lock` next to the settings,
-`core.ProcessLock`) while its vfox process runs, in addition to the in-process queue.
+`core.ProcessLock`) while its vfox process runs, in addition to the in-process queue. Taking the
+lock makes the file and its folder where they are missing, as on a computer where no setting was
+saved yet.
 
 ### The tray
 
@@ -571,6 +608,8 @@ the icon of Linux in `mygo/ui/tray_linux.go` and the icon of mygo in `mygo/ui/tr
   that the watcher starts over, as a shell does when it restarts with none of the icons it had (`watchOwners`).
 - **A missing tray is not an error.** No session bus, or a registration that fails: one line in the log ("no icon
   in the tray: ..."), and the application goes on without it. Starting it again is still the way back.
+  A bus that goes away while the icon is on it takes the icon with it: changing the icon's text or removing it
+  logs that the bus was not told, and the application, with its server and its tasks, goes on.
 - **Removal.** The icon is removed by a goroutine after the choice that asked for the window returns, because
   the libraries of the desktop do not expect the owner of a menu item to disappear in the handler of the item
   (`hideTray`), and at once when the application ends (`OnWillQuit` → `removeTray`), because Windows shows the
@@ -726,8 +765,8 @@ flowchart LR
   so); a list of the targets that the person who runs the gateway authorizes would restrict it, and the
   gateway has none.
 - **What the gateway serves, and what is the instance's.** The page `/`, `/auth/connect/`, `/api/token`,
-  the forms under `/gateway/`, the page of the interface at `/app` and its manifest at `/manifest.webmanifest`
-  are the gateway's (see [the remote protocol](remote-protocol.md#the-gateway)). The instance serves no page.
+  `/api/session/renew` (which it refuses to the browsers), the forms under `/gateway/`, the page of the
+  interface at `/app` and its manifest at `/manifest.webmanifest` are the gateway's (see [the remote protocol](remote-protocol.md#the-gateway)). The instance serves no page.
   The routes of `/api/*` are the instance's, forwarded by `httputil.ReverseProxy` with the session of the
   gateway. The page calls them, and it is built from the same sources as the gateway, so a gateway and an
   instance of different versions may disagree about the routes. The events are flushed as they come. The proxy takes out of the request what is the browser's
@@ -735,18 +774,35 @@ flowchart LR
   `Forwarded`, `X-Forwarded-*`, `X-Real-Ip` and `Sec-Fetch-*`: the instance refuses a change whose origin
   names another host, and the gateway has checked the origin against its own, with
   `http.CrossOriginProtection`, before it forwards), and the `Set-Cookie` of the answers.
+- **Its own pages.** The pages that the gateway serves itself are one template (`pages.html`) with a part for each: the intro
+  for a browser that is not paired, the page of one that is (paired with an instance, with none, or with a session that ended),
+  the fingerprint to compare, the link of another browser, the question before the gateway forgets its instance, and the answer
+  to every request that is refused (`400`, `401`, `403`, `404`, `405`, `408`, `413`), which says why and what to do. They are
+  server-rendered forms drawn in the [design system](design-system.md#the-pages-of-the-gateway) of the interface (`pages.css`, with
+  the icons and shapes of `pages.svg`), and each is in one language, English or Simplified Chinese
+  ([the choice](i18n.md#the-pages-of-the-gateway): `Accept-Language`, or the person's own with `?lang=`, kept in a cookie of its
+  own; the texts are in `texts.go`). What went wrong with a link that was pasted, a certificate or an instance that cannot be
+  reached is a code and the values that its sentence names (`problems.go`), which the page says in its language; the English text of
+  the error stays what the log and the answers of `/api/*` say. The Content-Security-Policy of a page allows its one style and its
+  one script by a nonce that is made for the answer (the script shows the buttons that copy a fingerprint or a link, and nothing
+  else: the pages work without it), and nothing else, `unsafe-inline` least. The gateway asks before it forgets its instance: `GET
+  /gateway/forget` is the question and changes nothing, and the `POST` of its form is the answer. What a tool needs of a page it reads in
+  `data-page` and `data-state` of the body, in no language, and the routes of `/api/` answer in JSON as the instance's do.
 - **Staying paired.** A session of an instance lasts 24 hours and ends with the instance. `keepPaired`
-  renews it when the gateway starts and every six hours, with `GET /api/token` (a paired device may mint
-  a link for a second one) and the pairing with that link; an instance that cannot be reached is tried
+  renews it when the gateway starts and every six hours, with `POST /api/session/renew`, which gives the
+  same device of the instance a new session; an instance that cannot be reached is tried
   again after five minutes and the session is kept, since the instance may be back before it ends; a `401`
   of the instance marks the session as ended (`invalidate`), and the page of the gateway asks for a new
-  link. A request finishes with the instance and the session it began with, even if the gateway is paired
-  again meanwhile.
+  link. A renewal ends the session before it, so a request that was on its way with that one and is refused
+  is sent again with the new one (`instanceRoundTripper`), unless its body is too large to have been kept.
+  What is forwarded ends with the pairing: each pairing has a context that the gateway cancels when it
+  leaves it, because it is paired anew, forgets the instance or learns that its session ended, and the
+  requests and the events that were forwarded for it end with it. A renewal keeps the context.
 - **What it remembers.** `gateway.json` (mode `0600`: it holds the session at the instance, and the
   certificate of the instance that a person compared) and the
   certificate of the gateway, `serve-cert.pem` and `serve-key.pem` made by `pair.EnsureServerCert`, or
   `cert.pem` and `key.pem` that a person puts there, in `vfox-plus-gateway` of the configuration
-  directory of the user (a volume in the image). The sessions of the browsers are not remembered: a
+  directory of the user (a volume in the image, whose user, 10001, has to be able to read them). The sessions of the browsers are not remembered: a
   gateway that starts again prints a new link.
 - **Stopping.** The events of the page never end, so a browser with the interface open would keep
   `docker stop` waiting for the whole grace period: the gateway lets the requests that are on their way
@@ -757,5 +813,9 @@ flowchart LR
   expression, whatever the expression says. It does not make the gateway safe from a person who is paired
   with it, and nobody should read it so.
 - **Tests.** The package tests run the gateway against the real servers of `mygo/pair`, in plain HTTP and
-  in HTTPS with the certificate that the application makes. `vfxtool gateway-check` runs the image, or the
-  program, against the application itself (see [the implementation guide](implementation-mygo.md)).
+  in HTTPS with the certificate that the application makes. Those of the pages see that every page is in one language
+  and says so, that the choice is remembered and nothing else is, that a refusal is a page with the right status, that
+  nothing acts before it asks, and that the style is the design system's (the colours are the scheme of the seed, the springs
+  are those of `ui/kit`, the shapes and the icons are the library's and the set's). `vfxtool gateway-check` runs the image, or the
+  program, against the application itself, and `vfxtool gateway-shots` takes the pictures of the pages in a browser (see [the
+  implementation guide](implementation-mygo.md)).

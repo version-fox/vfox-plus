@@ -22,7 +22,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -30,11 +29,8 @@ import (
 // connectPath is the path of a pairing link; the one-time token follows it.
 const connectPath = "/auth/connect/"
 
-// tokenPattern is the shape of a one-time token. The desktop makes tokens from
-// hexadecimal digits; the pattern also takes letters, '-' and '_', so that a
-// change of the token format does not break pairing. A slash is never part of
-// a token, so a token is always one path segment.
-var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+// maxToken is the most characters that a one-time token has.
+const maxToken = 128
 
 // ErrNotPairingLink reports text that is not a pairing link. The error that
 // wraps it says why; the messages never repeat the text, because a link holds a
@@ -49,9 +45,27 @@ type Link struct {
 	Token string
 }
 
-// ValidToken reports whether token has the shape of a one-time token.
+// ValidToken reports whether token has the shape of a one-time token: one to
+// maxToken of the letters and digits of ASCII, '-' and '_'. The desktop makes tokens
+// from hexadecimal digits; the shape also takes letters, '-' and '_', so that a
+// change of the token format does not break pairing. A slash is never part of a
+// token, so a token is always one path segment.
+//
+// It is a loop and not a pattern: the pattern of a token of up to 128 characters
+// compiles to a program of some two hundred instructions, which every start of the
+// app built and kept for a function that a pairing calls twice.
 func ValidToken(token string) bool {
-	return tokenPattern.MatchString(token)
+	if token == "" || len(token) > maxToken {
+		return false
+	}
+	for i := 0; i < len(token); i++ {
+		switch c := token[i]; {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '-', c == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // ParseLink parses a pairing link of the form https://host[:port]/auth/connect/<token>,

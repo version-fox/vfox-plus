@@ -137,6 +137,8 @@
 
 - 不能提供改变程序运行方式的变量：`PATH`、`HOME` 及其他用户目录，shell（`BASH_ENV`、`PROMPT_COMMAND` 等），动态加载器（`LD_*`、`DYLD_*`），`VFOX_HOME` 与 `__VFOX_*`，语言运行时选项（`NODE_OPTIONS`、`JAVA_TOOL_OPTIONS`、`PYTHONPATH` 等），编译器和构建工具（`CC`、`MAKEFLAGS` 等），代理和证书，Git、npm 与访问令牌。完整列表见 [security.go](../../../mygo/core/profile/security.go)。这类设置由用户在设置页的环境变量里自己填写。
 - 文档链接和 `url` 变量的预设地址只接受 `https://`。搜索选项和简写必须是单个命令行参数：不能以 `-` 开头，不能含空格。
+  简写是 vfox 安装的版本，因此也不能含 `@`，不能是路径：不含 `/` 与 `\`，也不是 `.` 或 `..`（见
+  [CLI 契约](vfox-cli-contract.md#进程)）。
 - 应用没有内置的值（来自插件、在线目录或用户文件），设置前会展示并请用户确认。手动输入的值是用户自己的选择，不再确认。
 
 ## 描述你的插件

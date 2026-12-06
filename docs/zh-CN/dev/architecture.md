@@ -194,6 +194,10 @@ GUI 自身设置存为 JSON：
   `~/.config/vfox-plus/settings.json`）；
 - Windows：`%APPDATA%/vfox-plus/settings.json`。
 
+文件可以以字节顺序标记（BOM）开头，Windows 上有些编辑器会这样写（UTF-8，或 PowerShell 的 UTF-16）。无法使用的文件（不是 JSON
+对象，或读不了）不会在下一次保存设置时被覆盖：它会改名为 `settings.json.invalid-<日期>-<时间>`，日志里会说明，应用用默认值
+启动。同时发生的更改按顺序保存，因此文件最终是最新的设置。
+
 | 键 | 类型 | 默认 | 含义 |
 | --- | --- | --- | --- |
 | `theme` | string | `"system"` | `system`、`light` 或 `dark`。 |
@@ -241,16 +245,27 @@ vfox 配置（代理、仓库、存储目录等）**不是**这些设置的一�
 https://api.github.com/repos/version-fox/vfox-plus/releases/latest` 给出最新标签与附件，下载走
 `https://github.com/.../releases/download/...`，可按 `updateMirror` 设置（如 `https://gh-proxy.org/`）加前缀，
 github.com 慢的地方走镜像。检查本身直连，镜像只用于下载，镜像失败回退直连。下载不自行安装：`.deb` 留给 `dpkg`，
-`.msixbundle` 留给安装器。发布工作流发布的就是下面这些附件名。
-`TestPlatformAssetPrefersDebAndFallsBackToTarball` 锁定首选与回退之间的选择：
+`.snap` 留给 `snapd`，`.msixbundle` 留给安装器。发布工作流发布的就是下面这些附件名。
 
-| 平台 | 首选 | 回退 |
-| --- | --- | --- |
-| Linux amd64 | `vfox-plus_<版本>_amd64.deb` | `vfox-plus-<版本>-linux-x64.tar.gz` |
-| Linux arm64 | `vfox-plus_<版本>_arm64.deb` | `vfox-plus-<版本>-linux-arm64.tar.gz` |
-| Windows x64/arm64 | `vfox-plus_<版本>_x64.msix` / `vfox-plus_<版本>_arm64.msix` | `vfox-plus_<版本>.msixbundle` |
+Linux 上取哪个文件，看正在运行的这一份是怎么安装的（`update.CurrentInstallation`，由它的程序所在位置判定，
+只判定一次），因为另一种包会在旁边再装出第二份：程序在 `/usr/lib/vfox-plus`（`.deb` 放它的地方）的取
+`.deb`；在 `SNAP` 所指文件夹之内的取 `.snap`（文件被更新替换后，内核会在运行中进程的程序路径末尾加上空格和
+`(deleted)`，照样按原位置算）；其余的取 `.tar.gz`。release 里没有这一种文件时，什么都不提供，只提供它的页面。
+`TestPlatformAssetFollowsHowTheApplicationWasInstalled` 与 `TestDetectInstallation` 锁定这一选择：
 
-发布的其他附件（APK、snap、Windows 可执行文件压缩包与 `vfxtool.exe`）不提供下载，检查只认上面的名字。
+| 平台 | 文件 |
+| --- | --- |
+| Linux amd64，由 `.deb` 安装 | `vfox-plus_<版本>_amd64.deb` |
+| Linux arm64，由 `.deb` 安装 | `vfox-plus_<版本>_arm64.deb` |
+| Linux amd64，由 snap 安装 | `vfox-plus_<版本>_amd64.snap` |
+| Linux，由 `.tar.gz` 安装或从源码构建 | `vfox-plus-<版本>-linux-x64.tar.gz` / `vfox-plus-<版本>-linux-arm64.tar.gz` |
+| Windows x64/arm64 | `vfox-plus_<版本>_x64.msix` / `vfox-plus_<版本>_arm64.msix`，没有则 `vfox-plus_<版本>.msixbundle` |
+
+发布的其他附件（APK、Windows 可执行文件压缩包与 `vfxtool.exe`）不提供下载，检查只认上面的名字。
+
+下载的文件保留附件的名字，`apt`（不接受不以 `.deb` 结尾的文件）和 Windows 的安装器都靠名字认文件。文件放在临时目录下新建的
+`vfox-plus-update-<随机>` 文件夹里，只有该用户能进入，免得别的程序在核对与安装之间替换它；写入时先叫 `<名字>.part`，
+只有 sha256 与 GitHub 公布的摘要一致，才改成附件的名字，所以没下完的文件不会看起来像完整的。不一致的下载连同文件夹一起删除。
 
 桌面启动时静默检查一次，结果填入设置页；设置页的更新区（`updateSection`）有检查按钮、镜像输入框、
 下载按钮和旁边的发布页链接。只有比 `ui.Version` 新的版本才显示下载，否则显示已是最新。远程 API 带着
@@ -277,7 +292,7 @@ GTK 3、GLib、Pango 和 Cairo：mygo 启动时从系统加载，包按
 中的构建工具（`vfxtool`，不随应用发布）还用 `go-github`（内存报告的 GitHub API）、
 `nfpm`（Debian 打包库）、`go-licenses`（许可证分类）、`go-getter`（带校验和的断点续传，用于包预取与图标的 npm 包）、`chromedp`
 （启动 Chrome 并讲 DevTools Protocol，用于 Web 堆的测量与 Web 界面的截图，MIT）、`golang.org/x/image`
-（绘制 Windows 徽标的矢量光栅化库，BSD-3-Clause）、`golang.org/x/tools`（覆盖率文件的解析器，
+（绘制 Windows 徽标的矢量光栅化库，BSD-3-Clause）、`go.yaml.in/yaml/v3`（`vfxtool check-ci` 用它读取工作流关心的路径，MIT 与 Apache-2.0）、`golang.org/x/tools`（覆盖率文件的解析器，
 BSD-3-Clause）、`golang.org/x/sys`
 （`vfxtool sign-msix` 的 Windows 调用：提权用的令牌、证书库；BSD-3-Clause）与 `godbus/dbus`（会话总线，端到端测试用它做
 替身托盘宿主，以及向 GNOME Shell 提问；BSD-2-Clause），均为 A 类。图标是 Google 的 Material Symbols Rounded（Apache-2.0），由 `vfxtool prepare` 从
@@ -352,14 +367,20 @@ flowchart TB
   拒绝启动。证书是 `webCertificate` 与 `webKey` 指定的那一份，或由应用在设置旁为自己生成的（`EnsureServerCert`），
   设置里显示它的指纹供核对。*配对手机*为它生成链接（`Host.RemoteLink`），链接里带用户选的本机地址，并画成二维码
   （`pair.QRMatrix`）。关闭它会关掉服务器和它持有的所有连接，已配对页面的 server-sent events 也在内，会话随之结束。
-  端口被占用，或证书加载失败，设置会用 `Status.RemoteError` 说明。
+  端口被占用，或证书加载失败，设置会用 `Status.RemoteError` 说明。用户更换端口时，端口若被别的程序占用，会在保存任何东西之前
+  被拒绝，正在运行的服务器不受影响（`Host.Change`，它先绑定新端口）。
 - **公网地址**让电脑所在网络之外的设备也能连接。设置 `webPublicAddress` 写明用户自己的反向代理、隧道或网关在哪里发布服务器。
   设置里的开关*公网隧道*则改用 Cloudflare 快速隧道发布（`pair.Tunnel`），开启前先确认：应用运行 `cloudflared`（依次取
   `VFOX_PLUS_CLOUDFLARED` 指定的、应用旁边的、下载过的与 `PATH` 上的；都没有时下载一次固定版本并用 SHA-256 校验，
-  见 `pair/cloudflared.go`），取它打印的随机 `trycloudflare.com` 地址，随服务器一起结束。配对链接与二维码带的是公网地址。
+  见 `pair/cloudflared.go`），取它打印的随机 `trycloudflare.com` 地址，随服务器一起结束。配对链接与二维码带的是公网地址。隧道因 `cloudflared` 退出而自己结束时，
+  会连同它的地址一起撤下，设置会说明原因（`Status.TunnelError`）。
 - **设置立即生效。**`Host` 监听设置并应用差异（`Host.Apply`）；它再通知自己的监听者，窗口据此重绘，已配对的页面通过
   `web` 事件得知。
-- **已配对的页面**可以改变其他设备如何连接，并退出应用（`PUT /api/web`、`POST /api/quit`，仅限同源且已配对）。
+- **已配对的页面**可以改变其他设备如何连接，并退出应用（`PUT /api/web`、`POST /api/quit`，仅限同源且已配对）。会结束它们自己
+  连接的改动先应答，稍后再应用。
+- **已配对的设备**由服务器记录（`mygo/pair/devices.go`）：每台有 ID、它的 `User-Agent` 所说的身份、谁邀请了它，以及一个它会续期
+  或会结束的会话。设置列出并撤销它们：撤销会结束这台设备以及它所邀请的设备的会话，连同链接和流（`Host.Devices`、`Host.Revoke`），
+  与[远端协议](remote-protocol.md#设备)里的路由一样。
 - **端到端构建**（`e2e` 标签）在 `VFOX_PLUS_E2E_LINK` 指定了存放链接的文件时，还会启动一个回环服务器（`LocalLink`）。那个链接用来把网关与应用配对，工具经由该网关为界面拍照与测量。发布的构建没有它
   （`mygo/pair/loopback_e2e.go` 与 `loopback_off.go`）。
 
@@ -418,7 +439,7 @@ stateDiagram-v2
 
 即使两个模型同机并存（如两个用户的应用共用一个 vfox 数据目录，或端到端测试），变更命令依然
 串行：每条任务在 vfox 进程运行时持有跨进程锁（设置旁 `tasks.lock`，`core.ProcessLock`），
-进程内队列之外再加一道。
+进程内队列之外再加一道。加锁时若锁文件及其文件夹不存在就先创建，例如在还没保存过任何设置的电脑上。
 
 ### 托盘
 
@@ -450,7 +471,8 @@ KDE Plasma 和托盘是旧式（XEmbed）的桌面，请用户换到 GNOME，或
   watcher 有了 owner 以后，图标才连上总线并显示，之后 watcher 每次重新启动都再接管一次（外壳重启时，它没有原来的图标）
   （`watchOwners`）。
 - **没有托盘不算错误。**没有会话总线，或者向 watcher 注册失败：日志里一行（"no icon in the tray: ..."），应用不带图标继续运行。
-  再次启动它，仍是回到窗口的路。
+  再次启动它，仍是回到窗口的路。图标在总线上时总线消失，图标随之消失：改它的文字或移除它时只在日志里记下总线没有得到通知，
+  应用连同它的服务器和任务继续运行。
 - **移除。**图标由一个 goroutine 在请求窗口的那次选择返回之后移除，因为桌面的库不指望菜单项的所有者在该项的处理函数里消失
   （`hideTray`）；应用结束时则立即移除（`OnWillQuit` → `removeTray`），因为 Windows 会一直显示已经退出的程序的图标，直到指针划过。
   在 Linux 上放掉名字同样把图标拿掉。
@@ -558,24 +580,38 @@ flowchart LR
   （`127.1`、`2130706433`、`0x7f.1`）既不是主机名也不是地址，主机名用不到的字符同样不行。关于地址，说的仅此而已。
   人可以指定哪些主机并不受限制，因为实例可能在任何地方，而与网关配对的人被信任可以这样做（用户指南里这么说）；
   运行网关的人授权的目标清单才能限制它，网关没有这样的清单。
-- **网关自己提供什么，什么属于实例。** 页面 `/`、`/auth/connect/`、`/api/token`、`/gateway/` 下的表单、
+- **网关自己提供什么，什么属于实例。** 页面 `/`、`/auth/connect/`、`/api/token`、`/api/session/renew`（对浏览器一律拒绝）、`/gateway/` 下的表单、
   `/app` 的界面页面及其清单 `/manifest.webmanifest` 属于网关（见[远端协议](remote-protocol.md#网关)）。
   实例不提供页面。`/api/*` 的路由属于实例，由 `httputil.ReverseProxy` 带着网关的会话转发；页面调用它们，
   而页面与网关由同一份源码构建，所以网关与实例的版本不同时，它们对路由的看法可能不一致。事件随到随发。
   代理从请求里去掉属于浏览器和网关、不属于实例的东西（cookie、`Origin`、`Referer`、`Authorization`、
   `Forwarded`、`X-Forwarded-*`、`X-Real-Ip` 和 `Sec-Fetch-*`：实例会拒绝来源指向另一台主机的修改，而网关在转发前
   已用 `http.CrossOriginProtection` 按自己的来源检查过），并去掉应答里的 `Set-Cookie`。
+- **它自己的页面。** 网关自己提供的页面是同一个模板（`pages.html`）的各个部分：浏览器还没有配对时的介绍页，已配对浏览器的页面
+  （已与某个实例配对、没有配对，或会话已结束）、要核对的指纹、另一个浏览器的链接、网关忘记实例之前的询问，以及对每个被拒绝的请求
+  （`400`、`401`、`403`、`404`、`405`、`408`、`413`）的应答，应答会说明原因和该怎么办。它们是服务器渲染的表单，用界面的
+  [设计系统](design-system.md#网关的页面)绘制（`pages.css`，图标与形状在 `pages.svg`），每个页面只用一种语言：英文或简体中文
+  （[怎么选](i18n.md#网关的页面)：`Accept-Language`，或人自己用 `?lang=` 选的，存在它自己的 cookie 里；文本在 `texts.go`）。
+  粘贴的链接、证书或连不上的实例出了什么问题，表示为一个代码和它那句话要说出的值（`problems.go`），页面用自己的语言说出来；
+  错误的英文文本仍是日志和 `/api/*` 的应答所说的。页面的 Content-Security-Policy 用一个为这次应答生成的 nonce 放行它唯一的样式和
+  唯一的脚本（脚本只负责显示复制指纹或链接的按钮，别的什么都不做：没有它页面也能用），其余一概不放行，尤其没有 `unsafe-inline`。
+  网关忘记实例之前会先问：`GET /gateway/forget` 是询问，不改变任何东西，它那个表单的 `POST` 才是回答。工具需要页面的什么，
+  就读 body 的 `data-page` 与 `data-state`，不涉及任何语言；`/api/` 的路由则像实例的一样用 JSON 应答。
 - **保持配对。** 实例的会话 24 小时，随实例结束。`keepPaired` 在网关启动时和之后每六小时续期一次：用
-  `GET /api/token`（已配对设备可以为第二台设备生成链接），再用那个链接配对；连不上的实例五分钟后重试，会话
+  `POST /api/session/renew`，让实例里的同一台设备换一个新会话；连不上的实例五分钟后重试，会话
   保留，因为实例可能在会话结束前恢复；实例返回 `401` 就把会话标记为结束（`invalidate`），网关的页面
-  请人给新链接。请求总以开始时的实例和会话结束，哪怕网关中途重新配对了。
+  请人给新链接。续期会让之前的会话结束，所以一个带着旧会话在路上、并因此被拒绝的请求，会用新会话重发
+  （`instanceRoundTripper`），除非它的请求体太大、没有留下。网关转发的东西随配对结束：每个配对有一个上下文，网关离开这个配对时
+  （改与另一个实例配对、忘记实例，或得知会话已结束）就取消它，为它转发的请求与事件流随之结束；续期保留这个上下文。
 - **它记住什么。** `gateway.json`（权限 `0600`：里面有它在实例处的会话，和人核对过的实例证书）和网关自己的证书——由
   `pair.EnsureServerCert` 生成的 `serve-cert.pem` 与 `serve-key.pem`，或人放进去的 `cert.pem` 与 `key.pem`——都在
-  用户配置目录的 `vfox-plus-gateway` 下（镜像里是一个卷）。浏览器的会话不记：重新启动的网关会打印新链接。
+  用户配置目录的 `vfox-plus-gateway` 下（镜像里是一个卷，其用户 10001 必须能读取它们）。浏览器的会话不记：重新启动的网关会打印新链接。
 - **停止。** 页面的事件永不结束，开着界面的浏览器会让 `docker stop` 等满整个宽限期：网关让在途的请求再
   完成一秒，然后以代码 0 结束。
 - **CodeQL 怎么看它。** 网关配对时会向人输入的地址发请求，`go/request-forgery` 会报告这一点。对值做检查去不掉它
   （网关就是为这个而存在的），上面对形式的检查是这条查询当作校验的东西：它认可对正则表达式的任何一次匹配，不管
   表达式写了什么。它并不能让网关免受已与之配对的人的影响，不应该被这样理解。
-- **测试。** 包测试让网关对着 `mygo/pair` 的真实服务器运行，包括明文 HTTP 和用应用生成的证书的 HTTPS。
-  `vfxtool gateway-check` 让镜像（或程序）对着应用本身运行（见[实现指南](implementation-mygo.md)）。
+- **测试。** 包测试让网关对着 `mygo/pair` 的真实服务器运行，包括明文 HTTP 和用应用生成的证书的 HTTPS。页面的测试确认：每个页面
+  只用一种语言并如实声明，选择会被记住、除此之外什么都不记，拒绝是带正确状态码的页面，没有哪个动作不先询问就执行，样式确实是设计系统的
+  （颜色是种子色的配色方案，弹簧是 `ui/kit` 的，形状与图标分别是形状库和图标集里的）。`vfxtool gateway-check` 让镜像（或程序）对着应用本身运行，
+  `vfxtool gateway-shots` 在浏览器里给这些页面拍图（见[实现指南](implementation-mygo.md)）。

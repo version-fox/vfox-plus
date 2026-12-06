@@ -162,9 +162,17 @@ type fakeInstance struct {
 	sessions map[string]bool
 	seen     []seenRequest
 	counter  int
-	// held, when it is set, is what /api/token waits for before it answers.
+	// held, when it is set, is what a renewal waits for before it answers.
 	held chan struct{}
+	// gate, when it is set, is what a request for gatedPath waits for, once the instance has seen it and before it
+	// looks at its session.
+	gate chan struct{}
+	// streams is how many of the streams of /api/stream are open.
+	streams int
 }
+
+// gatedPath is the path whose requests the fake instance holds when it is told to (see holdRequests).
+const gatedPath = "/api/gated"
 
 // seenRequest is a request that the fake instance got.
 type seenRequest struct {
@@ -231,14 +239,32 @@ func (f *fakeInstance) link() string {
 	return f.server.URL + pairingPath + token
 }
 
-// holdTokens makes /api/token wait until the function that it returns is called.
-func (f *fakeInstance) holdTokens() (release func()) {
+// holdRenewals makes a renewal wait until the function that it returns is called.
+func (f *fakeInstance) holdRenewals() (release func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	held := make(chan struct{})
 	f.held = held
 	var once sync.Once
 	return func() { once.Do(func() { close(held) }) }
+}
+
+// holdRequests makes the requests for gatedPath wait, after the instance has seen them and before it looks at their
+// session, until the function that it returns is called: the session that they carry may be gone by then.
+func (f *fakeInstance) holdRequests() (release func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	gate := make(chan struct{})
+	f.gate = gate
+	var once sync.Once
+	return func() { once.Do(func() { close(gate) }) }
+}
+
+// openStreams is how many of its streams are open: a stream is open until the connection that it is sent on closes.
+func (f *fakeInstance) openStreams() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.streams
 }
 
 // endSessions makes the instance forget every session, as a day or a restart does.
@@ -265,6 +291,12 @@ func (f *fakeInstance) serve(writer http.ResponseWriter, request *http.Request) 
 	body, _ := io.ReadAll(io.LimitReader(request.Body, 1<<20))
 	f.mu.Lock()
 	f.seen = append(f.seen, seenRequest{Method: request.Method, Path: request.URL.Path, Host: request.Host, Header: request.Header.Clone(), Body: string(body)})
+	gate := f.gate
+	f.mu.Unlock()
+	if request.URL.Path == gatedPath && gate != nil {
+		<-gate
+	}
+	f.mu.Lock()
 	cookie, _ := request.Cookie(instanceCookie)
 	paired := cookie != nil && f.sessions[cookie.Value]
 	f.mu.Unlock()
@@ -289,7 +321,7 @@ func (f *fakeInstance) serve(writer http.ResponseWriter, request *http.Request) 
 		writer.WriteHeader(http.StatusNoContent)
 	case !paired:
 		http.Error(writer, "Not paired. Open a pairing link first.", http.StatusUnauthorized)
-	case request.URL.Path == "/api/token":
+	case request.URL.Path == renewPath && request.Method == http.MethodPost:
 		f.mu.Lock()
 		held := f.held
 		f.mu.Unlock()
@@ -297,11 +329,12 @@ func (f *fakeInstance) serve(writer http.ResponseWriter, request *http.Request) 
 			<-held
 		}
 		f.mu.Lock()
-		token := f.next("token")
-		f.tokens[token] = true
+		delete(f.sessions, cookie.Value)
+		session := f.next("session")
+		f.sessions[session] = true
 		f.mu.Unlock()
-		writer.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(writer).Encode(map[string]string{"url": "http://" + request.Host + pairingPath + token})
+		http.SetCookie(writer, &http.Cookie{Name: instanceCookie, Value: session, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		writer.WriteHeader(http.StatusNoContent)
 	case request.URL.Path == "/api/cookies":
 		// The instance sets a cookie of its own with its answer, which the browser must not get.
 		http.SetCookie(writer, &http.Cookie{Name: "leak", Value: "1", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
@@ -317,7 +350,23 @@ func (f *fakeInstance) serve(writer http.ResponseWriter, request *http.Request) 
 		}
 		time.Sleep(500 * time.Millisecond)
 		_, _ = io.WriteString(writer, `true}`)
-	case request.URL.Path == "/api/echo":
+	case request.URL.Path == "/api/stream":
+		// A stream of events, which is open until the connection that it is sent on closes.
+		f.mu.Lock()
+		f.streams++
+		f.mu.Unlock()
+		defer func() {
+			f.mu.Lock()
+			f.streams--
+			f.mu.Unlock()
+		}()
+		writer.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(writer, "data: hello\n\n")
+		if flusher, ok := writer.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-request.Context().Done()
+	case request.URL.Path == "/api/echo" || request.URL.Path == gatedPath:
 		writer.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(writer).Encode(map[string]string{"method": request.Method, "body": string(body)})
 	default:
@@ -380,8 +429,8 @@ func pairedBrowser(t *testing.T, g *Gateway, server *httptest.Server) *browser {
 	return b
 }
 
-// send sends a request and returns the answer with its body still to read.
-func (b *browser) send(method, path string, body io.Reader, headers map[string]string) *http.Response {
+// request is a request of the browser, with its session.
+func (b *browser) request(method, path string, body io.Reader, headers map[string]string) *http.Request {
 	b.t.Helper()
 	request, err := http.NewRequest(method, b.base+path, body)
 	if err != nil {
@@ -397,12 +446,69 @@ func (b *browser) send(method, path string, body io.Reader, headers map[string]s
 	for name, value := range headers {
 		request.Header.Set(name, value)
 	}
-	response, err := noRedirect.Do(request)
+	return request
+}
+
+// send sends a request and returns the answer with its body still to read.
+func (b *browser) send(method, path string, body io.Reader, headers map[string]string) *http.Response {
+	b.t.Helper()
+	response, err := noRedirect.Do(b.request(method, path, body, headers))
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	b.t.Cleanup(func() { _ = response.Body.Close() })
 	return response
+}
+
+// answer is what a request that was sent in the background got.
+type answer struct {
+	status int
+	header http.Header
+	body   string
+	err    error
+}
+
+// later sends a request in the background, and says what it got on the channel that it returns.
+func (b *browser) later(method, path string, body io.Reader, headers map[string]string) <-chan answer {
+	b.t.Helper()
+	request := b.request(method, path, body, headers)
+	done := make(chan answer, 1)
+	go func() {
+		response, err := noRedirect.Do(request)
+		if err != nil {
+			done <- answer{err: err}
+			return
+		}
+		defer func() { _ = response.Body.Close() }()
+		content, err := io.ReadAll(response.Body)
+		done <- answer{status: response.StatusCode, header: response.Header, body: string(content), err: err}
+	}()
+	return done
+}
+
+// within waits for the answer of a request that was sent in the background.
+func within(t *testing.T, done <-chan answer, what string) answer {
+	t.Helper()
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatalf("%s: %v", what, got.err)
+		}
+		return got
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s: no answer", what)
+		return answer{}
+	}
+}
+
+// refusalOf is the refusal that an answer says.
+func refusalOf(t *testing.T, status int, body string) pair.Refusal {
+	t.Helper()
+	var refusal pair.Refusal
+	if err := json.Unmarshal([]byte(body), &refusal); err != nil {
+		t.Fatalf("the answer %d is no refusal: %q (%v)", status, body, err)
+	}
+	return refusal
 }
 
 // get asks for a path and returns the status and the body.

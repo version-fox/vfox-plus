@@ -385,7 +385,7 @@ func pairSavedRoot(t *testing.T, base string, certificate []byte, session bool) 
 			t.Fatal(err)
 		}
 	}
-	root, err := New()
+	root, err := newQuietRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,8 +400,8 @@ func pairStartService(t *testing.T, root *Root) {
 	go root.Service().Run(ctx)
 }
 
-// pairWaitFor draws the frames until the frame shows text. It fails when the text does not
-// come within a few seconds: the reads and the calls run in the background.
+// pairWaitFor draws the frames until the frame shows text, and until it has stopped changing (pairQuiet). It fails when
+// the text does not come within a few seconds: the reads and the calls run in the background.
 func pairWaitFor(t *testing.T, tt *ui.Tester, text string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -412,9 +412,11 @@ func pairWaitFor(t *testing.T, tt *ui.Tester, text string) {
 		time.Sleep(5 * time.Millisecond)
 		tt.Frame()
 	}
+	pairQuiet(tt)
 }
 
-// pairWaitUntil draws the frames until ok reports true, and fails at the deadline.
+// pairWaitUntil draws the frames until ok reports true, and fails at the deadline. The frame has stopped changing when
+// it returns (pairQuiet).
 func pairWaitUntil(t *testing.T, tt *ui.Tester, what string, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -424,6 +426,24 @@ func pairWaitUntil(t *testing.T, tt *ui.Tester, what string, ok func() bool) {
 		}
 		time.Sleep(5 * time.Millisecond)
 		tt.Frame()
+	}
+	pairQuiet(tt)
+}
+
+// pairQuiet draws frames, a few milliseconds of the clock apart, until the texts of the frame have been the same in three
+// of them in a row. The parts of a page load one after the other, from a computer that answers as the machine lets it, and
+// a press and a release that find different pages make no click: the tests of CI that tapped as soon as the first part showed
+// lost a tap now and then, in the unit tests of the run for e6611d7 and of the run for f8194b9.
+func pairQuiet(tt *ui.Tester) {
+	last, same := strings.Join(tt.Texts(), "\n"), 0
+	for range 200 {
+		time.Sleep(10 * time.Millisecond)
+		tt.Frame()
+		if now := strings.Join(tt.Texts(), "\n"); now != last {
+			last, same = now, 0
+		} else if same++; same == 3 {
+			return
+		}
 	}
 }
 

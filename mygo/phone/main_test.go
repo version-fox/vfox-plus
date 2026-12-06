@@ -67,3 +67,28 @@ func TestTheVersionIsTheDesktopsVersion(t *testing.T) {
 		t.Errorf("mygo.json has version %q, mygo/VERSION has %q", got, want)
 	}
 }
+
+// The model of the phone is what mygo calls the label of its screen, on Android only: on a
+// computer that label names a monitor, and the screen is not even asked.
+func TestTheModelIsThatOfAnAndroidPhoneOnly(t *testing.T) {
+	label := func(text string) func() string { return func() string { return text } }
+	for _, tc := range []struct{ name, label, want string }{
+		{"a phone", "Pixel 9", "Pixel 9"},
+		{"a label with blanks around it", "  SM-S921B \n", "SM-S921B"},
+		{"no label", "", ""},
+	} {
+		if got := deviceModel("android", label(tc.label)); got != tc.want {
+			t.Errorf("%s: the model is %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		asked := false
+		got := deviceModel(goos, func() string {
+			asked = true
+			return "DP-1"
+		})
+		if got != "" || asked {
+			t.Errorf("on %s the model is %q (the screen was asked: %v), want none", goos, got, asked)
+		}
+	}
+}

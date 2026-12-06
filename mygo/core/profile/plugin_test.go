@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -82,7 +83,7 @@ func TestAProfileThatIsTooLargeIsLeftOut(t *testing.T) {
 }
 
 func TestPluginHomeRespectsVfoxHome(t *testing.T) {
-	home := PluginHome(core.LocalFiles{}, map[string]string{"VFOX_HOME": "/data/vfox"})
+	home := PluginHome(core.LocalFiles{}, runtime.GOOS, map[string]string{"VFOX_HOME": "/data/vfox"})
 	if home != "/data/vfox" {
 		t.Errorf("got %q", home)
 	}
@@ -91,20 +92,45 @@ func TestPluginHomeRespectsVfoxHome(t *testing.T) {
 	if err := os.MkdirAll(legacy, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if got := PluginHome(core.LocalFiles{}, map[string]string{"HOME": directory}); got != legacy {
+	if got := PluginHome(core.LocalFiles{}, "linux", map[string]string{"HOME": directory}); got != legacy {
 		t.Errorf("legacy home = %q, want %q", got, legacy)
+	}
+}
+
+// vfox finds its folders under %USERPROFILE% on Windows, whatever HOME and the case
+// of the names of the variables say, and the plugins are looked for there.
+func TestPluginHomeOfWindowsIsUnderTheUserProfile(t *testing.T) {
+	for name, environment := range map[string]map[string]string{
+		"both":      {"HOME": `D:\home\me`, "USERPROFILE": `C:\Users\me`},
+		"the case":  {"Home": `D:\home\me`, "UserProfile": `C:\Users\me`},
+		"home only": {"userprofile": `C:\Users\me`},
+	} {
+		got := PluginHome(core.LocalFiles{}, "windows", environment)
+		if want := filepath.Join(`C:\Users\me`, ".vfox"); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	if got := PluginHome(core.LocalFiles{}, "windows", map[string]string{"vfox_home": `E:\vfox`, "USERPROFILE": `C:\Users\me`}); got != `E:\vfox` {
+		t.Errorf("VFOX_HOME in another case: %q", got)
+	}
+	// Elsewhere HOME decides, and a name is the name that it is.
+	if got := PluginHome(core.LocalFiles{}, "linux", map[string]string{"HOME": "/home/me", "USERPROFILE": "/mnt/c/Users/me", "vfox_home": "/x"}); got != filepath.Join("/home/me", ".vfox") {
+		t.Errorf("got %q", got)
+	}
+	if got := PluginHome(core.LocalFiles{}, "windows", map[string]string{}); got != "" {
+		t.Errorf("no home gave %q", got)
 	}
 }
 
 func TestPluginDirKeepsTheNameInsideThePluginRoot(t *testing.T) {
 	environment := map[string]string{"VFOX_HOME": "/data/vfox"}
-	if got := PluginDir(core.LocalFiles{}, environment, "java"); got != filepath.Join("/data/vfox", "plugin", "java") {
+	if got := PluginDir(core.LocalFiles{}, runtime.GOOS, environment, "java"); got != filepath.Join("/data/vfox", "plugin", "java") {
 		t.Errorf("got %q", got)
 	}
 	// A name from the user (an alias they typed, a segment of a URL) must
 	// never escape the plugin directory: no separators, no ".." anywhere.
 	for _, name := range []string{"", ".", "..", "a/b", `a\b`, "a/../b", "a..b"} {
-		if got := PluginDir(core.LocalFiles{}, environment, name); got != "" {
+		if got := PluginDir(core.LocalFiles{}, runtime.GOOS, environment, name); got != "" {
 			t.Errorf("PluginDir(%q) = %q, want empty", name, got)
 		}
 	}

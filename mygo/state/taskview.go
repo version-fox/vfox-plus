@@ -56,6 +56,12 @@ func (v *TaskView) EnqueueWithFinalizer(command vfox.VfoxCommand, finalizer func
 	return v.queue.enqueue(v.lane, command, finalizer)
 }
 
+// EnqueueWithRemake queues command like Enqueue, with a finalizer and a way to make
+// the command again for a retry (see TaskQueue.EnqueueWithRemake).
+func (v *TaskView) EnqueueWithRemake(command vfox.VfoxCommand, finalizer func(), remake Remake) *VfoxTask {
+	return v.queue.enqueueTask(v.lane, command, finalizer, remake, nil)
+}
+
 // ActiveTask returns the active task of the environment matching the given
 // fields, if any. An empty field matches every value.
 func (v *TaskView) ActiveTask(operation vfox.VfoxOperation, sdk, version string) *VfoxTask {

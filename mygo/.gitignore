@@ -2,6 +2,8 @@
 /build/
 /dist/
 /coverage.out
+/coverage.race.out
+/coverage.plain.out
 # Collected by `vfxtool prepare`; see there.
 /assets/i18n/
 /assets/icons/

@@ -125,6 +125,11 @@ type VfoxTask struct {
 	// disposed. It is set when the task is enqueued, so that a task which
 	// finishes immediately cannot outrun the registration of the resource.
 	finalizer func()
+	// remake, when set, makes the command again for a retry (see Remake), and
+	// origin is the first task of those that a retry made of one another: it is
+	// itself for the first.
+	remake Remake
+	origin *VfoxTask
 	// done is closed once the task has been announced as finished.
 	done      chan struct{}
 	announced sync.Once
@@ -458,6 +463,14 @@ func (t *VfoxTask) forgetLogFile() {
 	}
 }
 
+// forget lets go of what a finished task keeps on disk, as the queue does when it
+// forgets the task: the file of its log.
+func (t *VfoxTask) forget() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.forgetLogFile()
+}
+
 // fail moves the task to failed with message, unless it was cancelled.
 func (t *VfoxTask) fail(message string) {
 	t.mu.Lock()
@@ -654,8 +667,11 @@ func (q *TaskQueue) OnFinished(listener func(*VfoxTask)) Unsubscribe {
 
 // Enqueue queues command and returns its task.
 //
-// If an identical command is already queued or running, its task is returned
-// instead of queueing the command twice.
+// If an identical command is already queued or running, and it is the last one
+// that touches the same plugin, its task is returned instead of queueing the
+// command twice. A command that another one on that plugin follows is queued
+// again: it must run after that one, or the one that the person asked for last
+// would not be the one that holds (use 20, use 22, use 20 ends with 20).
 func (q *TaskQueue) Enqueue(command vfox.VfoxCommand) *VfoxTask {
 	return q.EnqueueWithFinalizer(command, nil)
 }
@@ -673,21 +689,41 @@ func (q *TaskQueue) EnqueueWithFinalizer(command vfox.VfoxCommand, finalizer fun
 	return q.enqueue(q.local, command, finalizer)
 }
 
+// Remake makes the command of a task again, with the finalizer that releases what
+// it made, for a retry of that task: what a command stands on may be used up by a
+// run of it, as vfox moves the private copy of a plugin file away when it adds
+// it, even when it fails. It fails where it cannot be made again.
+type Remake func() (vfox.VfoxCommand, func(), error)
+
+// EnqueueWithRemake queues command like EnqueueWithFinalizer, and keeps remake
+// for Retry, which makes the command again instead of running the same one.
+func (q *TaskQueue) EnqueueWithRemake(command vfox.VfoxCommand, finalizer func(), remake Remake) *VfoxTask {
+	return q.enqueueTask(q.local, command, finalizer, remake, nil)
+}
+
 func (q *TaskQueue) enqueue(in *lane, command vfox.VfoxCommand, finalizer func()) *VfoxTask {
+	return q.enqueueTask(in, command, finalizer, nil, nil)
+}
+
+// enqueueTask queues command in a lane. origin is the first task of those that a
+// retry made of one another, nil for the first of them.
+func (q *TaskQueue) enqueueTask(in *lane, command vfox.VfoxCommand, finalizer func(), remake Remake, origin *VfoxTask) *VfoxTask {
 	q.mu.Lock()
-	for element := q.all.Front(); element != nil; element = element.Next() {
-		if task := element.Value.(*VfoxTask); task.lane == in && task.Status().IsActive() && sameCommand(task.Command, command) {
-			q.mu.Unlock()
-			if finalizer != nil {
-				finalizer()
-			}
-			return task
+	if task := q.lastTouching(in, command); task != nil && sameCommand(task.Command, command) {
+		q.mu.Unlock()
+		if finalizer != nil {
+			finalizer()
 		}
+		return task
 	}
 	task := newTask(q.nextID, command, q.MaxLogLines, q.KeptLogLines, q.TaskLogDir)
 	task.lane, task.Environment = in, in.environment
 	if finalizer != nil {
 		task.finalizer = finalizer
+	}
+	task.remake, task.origin = remake, origin
+	if remake != nil && origin == nil {
+		task.origin = task
 	}
 	q.nextID++
 	q.all.PushBack(task)
@@ -698,9 +734,65 @@ func (q *TaskQueue) enqueue(in *lane, command vfox.VfoxCommand, finalizer func()
 	return task
 }
 
-// Retry queues the command of task again, in its environment.
+// enqueueFailed adds a task that failed at once with message, as a retry that
+// cannot make its command again does.
+func (q *TaskQueue) enqueueFailed(in *lane, command vfox.VfoxCommand, remake Remake, origin *VfoxTask, message string) *VfoxTask {
+	q.mu.Lock()
+	task := newTask(q.nextID, command, q.MaxLogLines, q.KeptLogLines, q.TaskLogDir)
+	task.lane, task.Environment, task.remake, task.origin = in, in.environment, remake, origin
+	q.nextID++
+	q.all.PushBack(task)
+	q.trimFinishedLocked()
+	q.mu.Unlock()
+	task.fail(message)
+	q.announce(task)
+	return task
+}
+
+// lastTouching is the last active task of a lane that touches the plugin of
+// command, which is the one that its result stands on: nil where there is none.
+// A command without a plugin, such as updating all of them, touches every one,
+// and so is touched by every one. The caller holds the lock of the queue.
+func (q *TaskQueue) lastTouching(in *lane, command vfox.VfoxCommand) *VfoxTask {
+	for element := q.all.Back(); element != nil; element = element.Prev() {
+		task := element.Value.(*VfoxTask)
+		if task.lane != in || !task.Status().IsActive() {
+			continue
+		}
+		if task.Command.Sdk == "" || command.Sdk == "" || strings.EqualFold(task.Command.Sdk, command.Sdk) {
+			return task
+		}
+	}
+	return nil
+}
+
+// Retry queues the command of task again, in its environment; a task that was
+// queued with a Remake makes its command again (which takes a while in another
+// environment than the computer, where it copies a file), and fails at once where
+// it cannot. A retry that is queued or runs already is not made twice.
 func (q *TaskQueue) Retry(task *VfoxTask) *VfoxTask {
-	return q.enqueue(task.lane, task.Command, nil)
+	if task.remake == nil {
+		return q.enqueue(task.lane, task.Command, nil)
+	}
+	if active := q.activeFrom(task.origin); active != nil {
+		return active
+	}
+	command, finalizer, err := task.remake()
+	if err != nil {
+		return q.enqueueFailed(task.lane, task.Command, task.remake, task.origin, errorMessage(err))
+	}
+	return q.enqueueTask(task.lane, command, finalizer, task.remake, task.origin)
+}
+
+// activeFrom is the task, queued or running, that is the first one of origin or a
+// retry of it, nil if there is none.
+func (q *TaskQueue) activeFrom(origin *VfoxTask) *VfoxTask {
+	for _, task := range q.Tasks() {
+		if task.origin == origin && task.Status().IsActive() {
+			return task
+		}
+	}
+	return nil
 }
 
 // Cancel cancels task: a queued task is dropped, a running process is
@@ -731,6 +823,7 @@ func (q *TaskQueue) clearFinished(in *lane) {
 	for element := q.all.Front(); element != nil; {
 		next := element.Next()
 		if task := element.Value.(*VfoxTask); (in == nil || task.lane == in) && !task.Status().IsActive() {
+			task.forget()
 			q.all.Remove(element)
 		}
 		element = next
@@ -859,7 +952,7 @@ func (q *TaskQueue) trimFinishedLocked() {
 		}
 	}
 	for _, element := range finished[:max(0, len(finished)-q.MaxFinishedTasks)] {
-		element.Value.(*VfoxTask).forgetLogFile()
+		element.Value.(*VfoxTask).forget()
 		q.all.Remove(element)
 	}
 }

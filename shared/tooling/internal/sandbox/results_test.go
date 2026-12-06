@@ -30,10 +30,11 @@ func fakeRepo(t *testing.T) *session {
 	t.Helper()
 	repo := t.TempDir()
 	for path, content := range map[string]string{
-		"shared/sandbox/base.Dockerfile": "FROM ubuntu\n",
-		"shared/tooling/go.mod":          "module tooling\n",
-		"mygo/sandbox/Dockerfile":        "FROM base\n",
-		"mygo/versions.env":              "VFOX_VERSION=1.0.13\nVFOX_SHA256=abc\n",
+		"shared/sandbox/base.Dockerfile":  "FROM ubuntu\n",
+		"shared/sandbox/gnome.Dockerfile": "FROM ubuntu\nRUN install gnome-shell\n",
+		"shared/tooling/go.mod":           "module tooling\n",
+		"mygo/sandbox/Dockerfile":         "FROM base\n",
+		"mygo/versions.env":               "VFOX_VERSION=1.0.13\nVFOX_SHA256=abc\n",
 	} {
 		full := filepath.Join(repo, path)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -53,10 +54,13 @@ func fakeRepo(t *testing.T) *session {
 // fakeDocker stands in for Docker: it says which images exist, records the commands,
 // and lets the test act as the container.
 type fakeDocker struct {
-	images  map[string]bool
-	calls   [][]string
-	onRun   func(args []string) error
-	listing string
+	images map[string]bool
+	calls  [][]string
+	onRun  func(args []string) error
+	// listing is the images of the implementation, and gnomeListing those of the GNOME Shell, as `docker image ls` of
+	// each of the repositories prints them.
+	listing      string
+	gnomeListing string
 }
 
 func (f *fakeDocker) install(t *testing.T) {
@@ -73,6 +77,9 @@ func (f *fakeDocker) install(t *testing.T) {
 	}
 	dockerOutput = func(args ...string) ([]byte, error) {
 		if len(args) > 1 && args[0] == "image" && args[1] == "ls" {
+			if args[len(args)-1] == gnomeImageName {
+				return []byte(f.gnomeListing), nil
+			}
 			return []byte(f.listing), nil
 		}
 		return nil, errors.New("not available")
@@ -298,4 +305,20 @@ func containsCall(calls [][]string, want ...string) bool {
 		}
 	}
 	return false
+}
+
+func TestCleanDeletesTheImageOfTheGNOMEShellToo(t *testing.T) {
+	s := fakeRepo(t)
+	fake := &fakeDocker{
+		listing:      "vfox-plus-sandbox-mygo:aaa\n",
+		gnomeListing: "vfox-plus-sandbox-gnome:ccc\nvfox-plus-sandbox-gnome:ddd\n",
+	}
+	fake.install(t)
+	if err := s.clean(); err != nil {
+		t.Fatal(err)
+	}
+	if !containsCall(fake.calls, "image", "rm", "vfox-plus-sandbox-mygo:aaa") ||
+		!containsCall(fake.calls, "image", "rm", "vfox-plus-sandbox-gnome:ccc", "vfox-plus-sandbox-gnome:ddd") {
+		t.Errorf("the images are not deleted: %v", fake.calls)
+	}
 }

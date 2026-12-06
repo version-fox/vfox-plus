@@ -18,22 +18,39 @@ defines them.
   desktop exposes one (XDG desktop portal `org.freedesktop.appearance
   accent-color`, falling back to the GTK theme), otherwise the colour chosen in
   Settings. The default is the orange of the vfox logo, `#F28C1B`.
-- Large surfaces use the surface container roles: the window is `surface`, page
-  panes `surfaceContainerLow`, list items `surfaceContainer`, prominent cards
-  `surfaceContainerHighest`. Primary, secondary and tertiary containers mark the
-  avatars.
-- Destructive actions use `error`.
+- Large surfaces use the surface container roles, as the **layers** of the theme: the window, the panes that
+  the pages sit on, and the items of the lists on them. The phone app and the web interface take small steps
+  between them, about 1.05 in the contrast ratio of WCAG, which look like one tint: the window is `surface`, page
+  panes `surfaceContainerLow`, list items `surfaceContainer`. The desktop shows panes with lists on them, which a
+  person has to tell apart, and takes larger steps: in the light theme the window is `surfaceContainerHigh`, the
+  panes `surfaceContainerLowest` and the list items `surfaceContainer` (steps of 1.23 and 1.16); in the dark theme
+  the window is `surfaceContainerLowest`, the panes `surfaceContainer` and the list items `surfaceContainerHigh`
+  (1.18 and 1.14). Prominent cards are `surfaceContainerHighest`. Primary, secondary and tertiary containers mark
+  the avatars.
+- **How bad something is** is said by the colour role, the icon and the weight of the title, so that it is never
+  only a colour. What is wrong is in the error roles: its row is `errorContainer` with `onErrorContainer`
+  (`kit.ToneError`), and the badge on its avatar is the filled error icon in `error`. What is to be looked at has the
+  warning triangle in `tertiary` on its avatar, and a notice the information icon in `onSurfaceVariant`
+  (`kit.Severity`, `kit.Badge`). The container of a warning is not `tertiaryContainer`: that role is green in most
+  schemes, and a green row says that all is well. The badge sits at the lower end of the avatar, in a ring of the
+  colour of the row, and is drawn over the avatar so that it does not cover its letters.
+- Destructive actions use `error`: the button of the confirmation that asks before one is done. A button that only
+  opens such a question, such as *Quit vfox+*, is a tonal button in every interface, so that the page does not shout
+  before anything is asked.
 - The web interface (the `--m3-*` variables of `mygo/gateway/webapp.html`) holds the 48 roles
   of the scheme of the default seed as literal values, and the test
   `TestTheColoursOfThePageAreTheSchemeOfTheSeed` in `mygo/gateway` fails when they are not the
   roles that `mygo/ui/mcu` computes for it. They are the colours of the page until it has read
   the scheme of the application ([`GET /api/theme`](remote-protocol.md#theme)), which it reads
   again when the application says that its colour changed.
+  The pages that the gateway serves itself hold the same 48 roles in `mygo/gateway/pages.css`, under the same guarantee
+  (`TestTheColoursOfThePagesAreTheSchemeOfTheSeed`; see [the pages of the gateway](#the-pages-of-the-gateway)).
   The phone app holds no table of colours: it computes the scheme from the same seed, with the
   same `ui/kit`, for the light or the dark appearance that the system shows.
 
 mygo: `PaletteFor` in `mygo/ui/kit/theme.go`, computed from `mygo/ui/mcu` (a
-Go port of the Material colour utilities, tonal spot).
+Go port of the Material colour utilities, tonal spot). The layers are `Layers` there, the default as
+the phone app has it and `Theme.StandApart` for the desktop (`newTheme` in `mygo/ui/app.go`).
 
 ## Shape
 
@@ -102,7 +119,8 @@ Interactive elements change shape as they are used:
 ## Typography
 
 The application uses the platform's sans-serif font (Ubuntu Sans on Ubuntu, with
-Noto Sans CJK for Chinese) and the Material 3 type scale. Material 3 Expressive
+Noto Sans CJK for Chinese, in its Simplified Chinese forms: see
+[Choosing the language](i18n.md#choosing-the-language)) and the Material 3 type scale. Material 3 Expressive
 adds an **emphasized** variant of each role with a heavier weight, used for page
 titles, list titles that need attention (the current
 version) and card titles.
@@ -115,6 +133,13 @@ version) and card titles.
 | Label L, label M           |             500 |               700 |
 
 mygo: `Emph` in `mygo/ui/kit/theme.go`.
+
+The emphasis leads the eye on a page that has many rows. The title of a section of a page (`kit.SectionHeader`:
+*Needs attention*, *In use*, the activity, the terminals and the recent tasks of the overview) is the emphasized
+title L, 22 dp at weight 500 in `onSurface`, where the title of a group inside a section (`kit.GroupHeader`)
+stays the small title: a page of several sections reads as made of them. The title of a row that is wrong or to be
+looked at, such as a finding that is an error or a warning or a project that misses versions, is the emphasized
+body L; that of a notice is the baseline.
 
 ## Copy and density
 
@@ -214,7 +239,8 @@ large as they are.
 A dialog keeps its title and its actions where they can be pressed, and what is between them scrolls; a menu is as tall as the room
 that the side of its button with the most has, and scrolls (`kit.Menu`). The census asks it (`Census.Spilling`): the actions of a
 dialog are drawn, in the dialog and in the window; the panel of a menu is in the window; nothing of a dialog is drawn wholly
-outside it.
+outside it. A browser may be shorter still, as that of a phone in landscape is: the web interface places its menus the same way,
+and its navigation rail draws itself closer and scrolls ([the window](ui-spec.md#window-and-navigation)).
 
 **Long words.** A word that has no space to break at, a name, an address, a path or a link, and that is
 longer than its room, breaks at any character (`kit.Breakable`, which an item of a list does for its
@@ -366,8 +392,9 @@ A frame has 8.3 ms at 120 Hz, which every client is built to keep within:
   in virtual machines and WSL), a transition that scales redraws every pixel of the page
   in each frame and takes 10 to 40 ms, which is why the toolkit's transitions only fade
   there (`kit.Env.Software`, set from `Painter.Accelerated`). The overview's map goes past it
-  there: a frame of it takes about 5 ms at 1x and 15 ms at 2x while its water flows, and 50 ms
-  at 1x while it is turned ([memory](memory.md#motion-and-memory)).
+  there while its water flows, when a frame of it takes about 5 ms at 1x and 15 ms at 2x. While it is turned it is drawn with fewer shapes (see
+  [Pictures](#pictures)), and takes about 10 ms at 1x and 16 ms at 2x, the map of every official plugin of vfox too
+  ([memory](memory.md#motion-and-memory)).
 - Web interface: animate
   `transform` and `opacity`, which the compositor runs without the main thread
   of the page, and not `left`, `top` or `height`. A long list sets
@@ -420,7 +447,10 @@ web interface in the browser. A press opens the list of the tasks.
   vfox says, which is written under the lanes.
 
 **The map** is a watershed: the plugins are springs at the back, the versions that are used pools on the
-way, and the projects and the global versions islands at the front, joined by rivers. A missing version
+way, and the projects and the global versions islands at the front, joined by rivers. A river is narrow,
+and no wider than a width in dp whatever the size of the window is: 12 dp across at the most, where a node is
+30 (7 dp where a node is 26, on a crowded map), so that rivers neither run into one another nor
+compete with the nodes that they join; it tapers and swells on its way within that. A missing version
 is a dry bed, and a version that installs fills its bed as far as its installation has come, in the
 tertiary colour, with a spinner. A band with more than six nodes stands them in rows, in a zigzag from
 side to side. Pointing at a node, or moving to it with the arrows of the keyboard (left and right through
@@ -440,8 +470,8 @@ the number of its other versions in use (`+2`); pointed at, it names up to three
 stand in rows at the back, four across on a narrow window, five on a medium one and seven on a wide one,
 or fewer, down to three, where the versions of those beside one another would meet, as on a narrow phone
 with large text, and the projects in rows in front, every other row half a place to the side; the picture
-grows taller with its rows, up to 1200 dp times the scale of its text. The rivers are narrow, and those
-that rest are pale, with no rim or current, until what they join is pointed at; the nodes fade in without
+grows taller with its rows, up to 1200 dp times the scale of its text. The rivers are narrower still, and
+those that rest are pale lines 2.5 dp across, with no rim or current, until what they join is pointed at; the nodes fade in without
 growing, have no shadows, and stand at the same place within a pixel, so that each shape and icon is one
 mask of the glyph atlas: which keeps the memory of the picture on a phone within its budget. Up and down
 move to the row behind and in front.
@@ -455,6 +485,15 @@ and in the web interface, while a node is lit. On the processor of a computer, w
 whole flow can take longer than there is between two frames, an installation moves only the front of
 its water and the spinner of its version. A page at rest draws nothing, and with less motion the
 pictures stand still and show each stage as it is reached.
+
+While a drag turns the map on the processor of a computer, a frame has to come as fast as the pointer moves, and a shape
+that is turned costs the toolkit many times as much as one that stands. So until the map has come to rest, which includes the
+moment that it goes on by its spring once it is let go, it is drawn with the turned shapes that it can do without left out
+or drawn as shapes that stand (`atlas.light`): no contour lines of the land, no current in the rivers, no dashes and cracks of the beds and no
+reeds; a river that rests is a string of discs in place of bars, and a pool is a polygon filled in rows in place of a turned
+ellipse. A frame has 16 turned shapes in place of 920 (the map of every official plugin) or 510 (the example map). Where a GPU draws the window, on
+phones and in the web interface, the map is drawn whole throughout. Its shapes are back as soon as the spring is at rest, and do not come and go as it swings
+across the place where it ends.
 
 The text of a picture grows with the text of the system (in the web interface, with the font
 size of the root element of the page) up to 130 %, beyond which names would meet one
@@ -475,11 +514,22 @@ the map includes the node that the keyboard is on.
 | Common buttons with pressed shape morph | [Buttons](https://m3.material.io/components/buttons) | `Button` in `ui/kit/button.go` |
 | Loading indicator (contained and uncontained) | [Loading indicator](https://m3.material.io/components/loading-indicator) | `LoadingIndicator` in `ui/kit/loading.go` |
 | Wavy linear progress indicator (determinate and indeterminate) | [Progress indicators](https://m3.material.io/components/progress-indicators) | `WavyProgress` in `ui/kit/loading.go` |
-| Segmented lists | [Lists](https://m3.material.io/components/lists) | `ListGroup`, `ListItem` in `ui/kit/list.go` |
+| Segmented lists, with items of a tone for what is wrong | [Lists](https://m3.material.io/components/lists) | `ListGroup`, `ListItem`, `Tone` in `ui/kit/list.go` |
+| Section titles | [Typography](https://m3.material.io/styles/typography/overview) | `SectionHeader` in `ui/kit/parts.go` |
+| Badge of a severity on an avatar | [Badges](https://m3.material.io/components/badges) | `Badge`, `Severity` in `ui/kit/avatar.go` |
 | Filter chips | [Chips](https://m3.material.io/components/chips) | `FilterChip` in `ui/kit/chip.go` |
 | Search bar, cards, dialogs, menus, snack bars, switches, text fields | Material 3 | `SearchBar`, `Card`, `Menu`, dialogs and snack bars in `ui/kit`, themed in `ui/kit/theme.go` |
 | [Task dock](#task-dock) | [Cards](https://m3.material.io/components/cards) | `TaskDock` in `ui/kit/dock.go` |
 | [Environment](ui-spec.md#environments) switcher and items, with a health mark | [Navigation rail](https://m3.material.io/components/navigation-rail), [Lists](https://m3.material.io/components/lists) | `NavSwitcher` in `ui/kit/nav.go`, `ContextItem` in `ui/kit/context.go` |
+
+The web interface draws them in CSS (`mygo/web/src/theme.css`) with the same radii, colours and
+springs: segmented lists (`.list`), the settings among them, a connected button group for every
+choice of one (`.seg`, which goes on to a second line where it has no room, and `.connected`), the
+switch of Material 3 (`.switch`, with a check on its thumb while it is on), and its dialogs, which
+are sheets at the foot of a narrow window and make the page behind them
+[`inert`](ui-spec.md#accessibility). Its sizes of text are in `rem`, which follows the font size of
+the browser, and what has a room that does not grow with it, as above under *Larger text*, is
+capped at 130 % with `min()`.
 
 The switcher of the rail is a surface (`surfaceContainerHighest`, large corners) under the menu
 button: collapsed, a square of 56 dp with the icon over the name; expanded, a bar with the icon, the
@@ -489,6 +539,44 @@ dot for what does not run, and a warning sign for a limit or an error sign for a
 `error`. The state of an item is written in `error` where it failed, and after a warning sign where
 it has a limit. The badge of the environment that the pages show is filled with
 `primaryContainer`.
+
+**The first action.** Of the buttons that the rows of a section offer to put right what needs attention, one is the
+filled button, the one that matters most, and the others are tonal. On the overview it is *Install* of the first
+project that misses versions, which the section lists first, or else the first button of the findings; a section has
+no second filled button (`attentionSection` in `mygo/ui/overview.go`).
+
+### The pages of the gateway
+
+Besides the interface, the gateway serves a few pages of its own ([what they say](ui-spec.md#pages-of-the-gateway)): they pair a
+browser, compare a fingerprint and say what was refused. They are server-rendered forms, and a person who pairs a browser sees them before
+anything else, so they are drawn in this system, from `mygo/gateway/pages.css`, and not in the style of the browser.
+
+- **Colour.** The 48 roles of the scheme of the default seed, as literal `--m3-*` variables: the light roles in `:root`, and the dark ones
+  in `@media (prefers-color-scheme: dark)`. They follow the colour scheme that the browser prefers, since a page that is served with no
+  script cannot read the scheme of the application. `TestTheColoursOfThePagesAreTheSchemeOfTheSeed` in `mygo/gateway` fails when they are not
+  the roles that `mygo/ui/mcu` computes (the test that the interface has, for its own table), `TestThePagesColourOnlyWithTheRolesOfTheScheme` when
+  the style writes a colour of its own, and `TestTheThemeColourOfThePagesIsTheSurface` when the colour that a phone draws around the
+  page (`theme-color`) is not the `surface` of the scheme.
+- **Components.** The ones of the interface, by its rules: the page is on a pane of 28 dp from 600 dp wide (on the surface itself
+  below), with segmented lists (20 dp outer corners, 4 dp between rows) whose rows are led by an icon tile; buttons are fully round and pinch to 8 dp
+  while pressed (filled `primary` for the one action of a page, tonal for the others, outlined for a way back, text-coloured `error` on an outline for
+  the action of a row that asks first, filled `error` for the one that confirms a loss); the language is a connected button group; a text field
+  is as in the settings; a fingerprint or a link is in a command box with a button that copies; what went wrong is a banner of `errorContainer`;
+  the icon of a page stands on a large shape, in `secondaryContainer`, `primaryContainer` for what is well and `errorContainer` for what is not. The shapes are
+  those of the avatars, and `TestTheShapesOfThePagesAreTheShapesOfTheAvatars` fails when one is not the shape that `ui/shapes` makes.
+  The row that folds the form that pairs again is a `details` element, which opens on the default spatial spring where the browser can animate it.
+- **Type and motion.** Sizes are those of the type scale, in `rem` (`TestTheTextOfThePagesIsInTheSizesOfTheTypeScale`), and the springs are the six of the
+  interface (`TestTheSpringsOfThePagesAreTheExpressiveSprings` recomputes them from `kit.Expressive`, and `TestThePagesMoveOnTheirSprings` fails
+  for a duration or a curve of its own). The pages stand still when the browser asks for less motion.
+- **Icons.** Material Symbols Rounded, the symbols that `shared/icons.json` names, inlined as a sprite (`pages.svg`) so that a page asks for
+  nothing: `TestTheIconsOfThePagesAreThoseOfTheIconSet` compares each with the set that `vfxtool prepare` cuts, and sees that every icon that a page
+  names is in the sprite and none is there that nothing names. The mark at the head of every page is the favicon of
+  [the application icon](#application-icon).
+- **Accessibility.** One language to a page, set in `lang`, and what is in another (the name of the other language, what a system said) marked as such.
+  A visible ring for the keyboard focus, targets of 40 dp at least, and contrast that holds in both themes
+  (`TestTheTextOfThePagesIsReadableInBothThemes` takes the pairs of roles that the style draws; the census of the web interface, `audit.js`,
+  finds no text under it and nothing wider than the window or cut short in any page, at 360 and at 1000 px). A page needs no script:
+  the only one it has shows the buttons that copy, and its policy allows it by a nonce.
 
 ### Task dock
 

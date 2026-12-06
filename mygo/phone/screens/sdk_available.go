@@ -171,11 +171,18 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, search *remote.
 	if len(shown) > st.limit {
 		shown = shown[:st.limit]
 	}
+	tasks, _ := r.service.Tasks().Value()
+	environment := r.service.Selected()
 	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
 		ui.Column(k.Context).Padding(0, 16, 16, 16).Gap(12).Children(func() {
 			items := make([]kit.ListItemSpec, 0, len(shown))
 			for _, version := range shown {
-				items = append(items, r.availRowItem(k, name, version, showSource, installed[version.Version]))
+				item := r.availRowItem(k, name, version, showSource, installed[version.Version])
+				// While a version is installed, or reinstalled, its row says how far it has come.
+				if task, installing := installingTask(tasks, environment, name, version.Version); installing {
+					item.Trailing = func() { r.availProgress(k, task) }
+				}
+				items = append(items, item)
 			}
 			kit.ListGroup(k, items...)
 			if rest := len(rows) - len(shown); rest > 0 {
@@ -195,7 +202,8 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, search *remote.
 // installed has the install button, and the menu of installing and using it.
 func (r *Root) availRowItem(k kit.Ctx, name string, version remote.AvailableVersion, showSource, installed bool) kit.ListItemSpec {
 	item := kit.ListItemSpec{
-		ID: version.Version,
+		ID:   version.Version,
+		Name: version.Version,
 		TitleWidget: func(foreground ui.Color) {
 			ui.Row(k.Context).Wrap().Gap(8).GapY(4).AlignItems(ui.Center).Children(func() {
 				kit.Label(k, version.Version, kit.Type(kit.BodyLarge), foreground, kit.Monospace(), kit.Breakable())
@@ -234,4 +242,27 @@ func (r *Root) availRowItem(k kit.Ctx, name string, version remote.AvailableVers
 		})
 	}
 	return item
+}
+
+// availProgressWidth is the width in dp of how far an installation has come in the row
+// of its version, where the row has it.
+const availProgressWidth = 220
+
+// availProgress shows how far the installation of a version has come, or that it waits,
+// with the button that cancels it.
+func (r *Root) availProgress(k kit.Ctx, task remote.Task) {
+	// A bar of one that waits stands still, as in the list of the tasks.
+	value, indeterminate := 0.0, task.Status == remote.TaskRunning && task.Progress == nil
+	if task.Status == remote.TaskRunning && task.Progress != nil {
+		value = *task.Progress
+	}
+	ui.Row(k.Context).Width(availProgressWidth).MaxWidthPercent(100).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Column(k.Context).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+			kit.WavyProgress(k, kit.WavySpec{ID: "progress", Value: value, Indeterminate: indeterminate, Label: taskTitle(task)})
+			kit.Label(k, taskStateText(task), kit.Type(kit.LabelSmall), k.Colors().OnSurfaceVariant, kit.Breakable())
+		})
+		kit.IconButton(k, kit.IconButtonSpec{
+			ID: "cancelInstall", Icon: "cancel", Tooltip: i18n.Text("cancel"), OnClick: func() { r.taskCancel(task.ID) },
+		})
+	})
 }

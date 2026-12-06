@@ -86,7 +86,7 @@ Go 模块与构建缓存。
 
 | 命令 | 作用 |
 | --- | --- |
-| `vfxtool sandbox check` | 格式化、golangci-lint（含端到端标签）、`go vet`、带竞态检测的单元测试与覆盖率门禁 |
+| `vfxtool sandbox check` | 格式化、golangci-lint（含端到端标签）、`go vet`、单元测试（有协程的包带竞态检测，没有的不带，见 `shared/scripts/test-mygo.sh`）与覆盖率门禁 |
 | `vfxtool sandbox e2e` | 端到端场景，夹具与真实 vfox 各一 |
 | `vfxtool sandbox package` | 发布构建与冒烟测试，`.deb` 与 `.tar.gz`（另有 arm64 的 `.deb`，由 lintian 检查），未签名的 `.msix`/`.msixbundle`（由 `validate-msix` 检查），再装入干净 Ubuntu 26.04 容器 |
 | `vfxtool sandbox measure` | Home 页与列出 Node.js 版本时的内存 |
@@ -134,7 +134,7 @@ Go 模块与构建缓存。
   xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run tray build/vfox-plus-e2e
   ```
 
-  `fake` 对夹具假 vfox，`python` 对同一个假 vfox，但机器上装着 Python，`real` 对带离线测试插件及其服务器的真实 vfox。`tray` 是托盘图标：在 Linux 上对着一个
+  `fake` 对夹具假 vfox，先在应用从未运行过的电脑上（主目录是空的，没有设置文件夹，vfox 在 `PATH` 里找）安装一个版本，再在已有设置的电脑上跑；`python` 对同一个假 vfox，但机器上装着 Python，`real` 对带离线测试插件及其服务器的真实 vfox。`tray` 是托盘图标：在 Linux 上对着一个
   替身托盘宿主，它需要 `dbus-run-session` 给的会话总线（见[托盘](architecture.md#托盘)），
   在 Windows 上对着本机的任务栏。在 Linux 上 `tray` 还让宿主重启一次，`tray-late` 让宿主在窗口关闭之后才出现，图标两次都跟着宿主走。`tray-gnome` 是同一个图标对着一个没有屏幕的真实 GNOME Shell，它在
   `shared/sandbox/gnome.Dockerfile` 的容器里（需要 Docker；构建产物以挂载方式放进去）：
@@ -149,7 +149,8 @@ Go 模块与构建缓存。
 
   Docker 镜像的网关（[网关](architecture.md#网关)）由 `vfxtool gateway-check` 对着应用检查。它启动允许了其他设备的端到端构建，把镜像作为带独立卷的容器运行（或用 `--binary` 运行程序，它监听本机 8080 端口），并做
   人在浏览器前做的事：用网关日志里的链接配对浏览器，粘贴应用的链接，核对指纹，再通过网关使用应用（它的页面、
-  API、事件、一个任务）。它在界面打开时用 `docker stop` 停掉容器，再启动，看它是否仍然配对，最后退出应用，
+  API、事件、一个任务）。它读网关页面时，凭页面的 body 对自己的说明（`data-page`、`data-state`），而不是凭页面上的字句，
+  字句随浏览器的要求是英文或中文；指纹与警示则像人读它们那样读。它在界面打开时用 `docker stop` 停掉容器，再启动，看它是否仍然配对，最后退出应用，
   看网关此时怎么说。`gateway` 任务运行它：
 
   ```sh
@@ -158,17 +159,21 @@ Go 模块与构建缓存。
     vfxtool gateway-check --image vfox-plus-gateway build/vfox-plus-e2e
   ```
 
-  Dockerfile 的构建参数默认值就是 `mygo/versions.env` 里的 Go 版本与校验和，两者不一致时任务失败。Ubuntu 软件源或
-  Go 代理较慢的地方，可以用构建参数 `UBUNTU_MIRROR` 和 `GOPROXY` 指定别处。
+  Dockerfile 的构建参数默认值就是 `mygo/versions.env` 里的 Go 版本与校验和，两者不一致时任务失败。它的构建阶段运行在
+  构建主机的平台上（linux/amd64 或 linux/arm64），为镜像的平台交叉编译，所以 arm64 主机无需模拟就能构建（`gateway-arm64`
+  任务在一台这样的机器上构建并启动它），`docker buildx build --platform linux/amd64,linux/arm64` 则两种都构建。
+  Ubuntu 软件源或 Go 代理较慢的地方，可以用构建参数 `UBUNTU_MIRROR`（主机架构的软件源镜像：arm64 上是 ubuntu-ports 的）
+  和 `GOPROXY` 指定别处。
 
   `vfxtool gateway-shots` 照同样的路线走一遍，只是用无头 Chrome 代替人，并把每一步看到的画面留下来：用户指南里
-  网关各页的截图（怎么运行见[截图](contributing.md#截图)）。
+  网关各页的截图，每页有英文和简体中文两张（像人那样用页面上的按钮切换），浅色或深色主题，宽度是一栏或手机的宽度
+  （怎么运行见[截图](contributing.md#截图)）。
 
   端到端构建还会照 `VFOX_PLUS_E2E_CONTROL` 指定的文件里工具写下的话去做（`close`、`show`、`quit`：用户用关闭按钮和
-  图标菜单所做的事），并在 `SIGUSR1` 时关闭窗口。Windows 上的场景由 `run-windows` 任务运行，用 `build` 任务交叉
+  图标菜单所做的事），并在 `SIGUSR1` 时关闭窗口。Windows 上的场景由 `run-windows` 任务运行，用 `windows-builds` 任务交叉
   编译出的端到端构建。`vfxtool e2e-run` 准备
   全新空家目录，启动应用，等它的窗口出现，跑场景，再结束应用。等待超时即场景失败，并先打印窗口
-  当时显示的元素。场景走真实组件、状态、进程 spawn、流式、带 `SIGTERM`（Windows 上 kill）的取消、
+  当时显示的元素。场景走真实组件、状态、进程 spawn、流式、取消（进程组先收 `SIGTERM`，Windows 上结束作业）、
   设置文件与 vfox 本体。`vfxtool measure` 与 `vfxtool screenshots` 以同样方式启动应用
   （见[如何测量](memory.md#如何测量)与[截图](contributing.md#截图)）。该构建保留原生用户界面的
   inspector，插件需要它而发布构建不带，所以大约大 0.4 MB。
@@ -211,7 +216,7 @@ mygo 每帧有变化即调用一次 state 的 view 函数，视图重建窗口�
 
 发布二进制自包含一切。
 
-Linux 上，共享工具 `vfxtool build-deb` 为 amd64 与 arm64（`--goarch`，拒绝另一种架构的程序）打包为 `vfox-plus_<版本>_amd64.deb` 与 `vfox-plus_<版本>_arm64.deb`，各带一个 `.tar.gz`，含
+Linux 上，共享工具 `vfxtool build-deb` 为 amd64 与 arm64（`--goarch`，拒绝另一种架构的程序）打包为 `vfox-plus_<版本>_amd64.deb` 与 `vfox-plus_<版本>_arm64.deb`，各带一个 `.tar.gz`（`vfox-plus-<版本>-linux-x64.tar.gz` 与 `-linux-arm64`）；压缩包里只有一个同名文件夹，装着程序、`LICENSE` 与第三方许可证，没有代表解压目标目录的条目。`.deb` 含
 [`shared/packaging/linux`](../../../shared/packaging/linux) 的桌面入口、AppStream 元数据与图标；
 版本取 [`VERSION`](../../../mygo/VERSION)，有测试保证与应用显示一致。应用窗口名
 `dev.vfox.VfoxPlus`（Wayland 应用 ID 与 X11 窗口类取自程序名，应用在 mygo 启动 GTK 前
@@ -271,7 +276,7 @@ mygo 用处理器绘制，应用阻止 GTK 加载 OpenGL：GDK 打开 OpenGL 连
   任务里跑 `fake`、`python`、`plugins` 与 `tray` 场景。Windows 11 打包为
   未签名 `.msixbundle`（x64 与 arm64），CI 校验，发布时签名；CI 的包用 `Add-AppxPackage -AllowUnsigned` 安装
   屏幕的普查在 CI 里也在 Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上取（`census` 任务）：
-  一个平台的文字引擎和字体会把布局怎么样，要由那个平台的机器来说。`core` 已跨平台：进程终止（Unix `SIGTERM`、Windows kill）、`PATH` 分隔
+  一个平台的文字引擎和字体会把布局怎么样，要由那个平台的机器来说。`core` 已跨平台：进程终止（Unix 上进程组先 `SIGTERM` 再 `SIGKILL`，Windows 上结束作业）、`PATH` 分隔
   （`:` 与 `;`）、vfox 查找（`vfox` 与 `vfox.exe` 及 Windows 回退目录）、设置位置
   （`~/.config` 与 `%APPDATA%`）。
 - **手机端应用是 `mygo/phone`，不在此。**它的屏幕是 mygo 自己的，由 `ui/kit` 搭成，不是安卓 View，也不是 WebView。

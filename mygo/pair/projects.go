@@ -17,7 +17,9 @@
 package pair
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 
@@ -36,6 +38,10 @@ type ProjectToolDTO struct {
 	// Candidates are installed versions that the project could use instead of a
 	// version that vfox cannot use.
 	Candidates []string `json:"candidates,omitempty"`
+	// Refused says why vfox may not be asked to install the tool, left out where it
+	// may: path, for a plugin or a version that is a path, or invalid, for one that
+	// vfox does not take (see vfox.Refusal).
+	Refused string `json:"refused,omitempty"`
 }
 
 // ProjectDTO is one project for the web interface.
@@ -61,10 +67,10 @@ type ProjectsDTO struct {
 }
 
 // projectsDTO lists the projects of model, with what vfox says of each that
-// answers in time. With fresh, it asks vfox again about every one, as their
-// .vfox.toml files change by hand, too.
-func projectsDTO(model *state.EnvModel, fresh bool) ProjectsDTO {
-	model.Vfox.EnsureChecked()
+// answers until ctx is done. With fresh, it asks vfox again about every one, as
+// their .vfox.toml files change by hand, too.
+func projectsDTO(ctx context.Context, model *state.EnvModel, fresh bool) ProjectsDTO {
+	within(ctx, model.Vfox.EnsureChecked)
 	availability := model.Vfox.Availability()
 	usable := availability.Usable()
 	// While vfox is being probed, which another request may do, the projects are
@@ -85,7 +91,7 @@ func projectsDTO(model *state.EnvModel, fresh bool) ProjectsDTO {
 			}
 			resources, loads = append(resources, resource), append(loads, done)
 		}
-		awaitLoad(allDone(loads))
+		await(ctx, allDone(loads))
 	}
 	dto := ProjectsDTO{Projects: []ProjectDTO{}, Suggestions: orEmpty(model.Projects.Suggestions())}
 	for i, ref := range refs {
@@ -101,6 +107,7 @@ func projectsDTO(model *state.EnvModel, fresh bool) ProjectsDTO {
 			for _, tool := range project.Tools {
 				one.Tools = append(one.Tools, ProjectToolDTO{
 					Sdk: tool.Sdk, Required: tool.Required, Current: tool.Current, Plugin: tool.Plugin, Candidates: tool.Candidates,
+					Refused: string(tool.Refusal()),
 				})
 			}
 			one.Missing = project.Missing()
@@ -141,20 +148,32 @@ func (s *Server) serveProjects(writer http.ResponseWriter, request *http.Request
 		if !s.requireSameOrigin(writer, request) {
 			return
 		}
-		var req projectRequest
-		if err := json.NewDecoder(request.Body).Decode(&req); err != nil || req.Path == "" {
-			http.Error(writer, "A project is required.", http.StatusBadRequest)
+		req, ok := readProject(writer, request)
+		if !ok {
 			return
 		}
-		folder, ok := listed(model, req.Path)
-		if !ok {
-			folder, ok = suggested(model, req.Path)
+		folder, found := listed(model, req.Path)
+		if !found {
+			folder, found = suggested(model, req.Path)
 		}
-		if !ok {
-			http.Error(writer, "Only suggested projects can be added from the browser; add others in the desktop application.", http.StatusBadRequest)
+		if !found {
+			writeTaskError(writer, rejected(CodeProjectNotSuggested,
+				"Only suggested projects can be added from the browser; add others in the desktop application."))
 			return
 		}
-		if _, err := model.Projects.Add(folder); err != nil {
+		// Looking at the folder reaches into the environment.
+		ctx, cancel := patience(request)
+		defer cancel()
+		var err error
+		if !within(ctx, func() { _, err = model.Projects.Add(folder) }) {
+			refuseTimeout(writer, "The computer did not answer in time. The project may still be added.")
+			return
+		}
+		if errors.Is(err, state.ErrNoDirectory) {
+			writeTaskError(writer, rejected(CodeNoDirectory, err.Error(), "path", folder))
+			return
+		}
+		if err != nil {
 			writeTaskError(writer, &userError{err.Error()})
 			return
 		}
@@ -164,15 +183,37 @@ func (s *Server) serveProjects(writer http.ResponseWriter, request *http.Request
 		}
 		folder, ok := listed(model, request.URL.Query().Get("path"))
 		if !ok {
-			http.Error(writer, "No such project.", http.StatusNotFound)
+			refuseNoSuchProject(writer)
 			return
 		}
 		model.Projects.Remove(folder)
 	default:
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
-	writeJSON(writer, projectsDTO(model, request.Method == http.MethodGet && request.URL.Query().Get("refresh") == "true"))
+	ctx, cancel := patience(request)
+	defer cancel()
+	writeJSON(writer, projectsDTO(ctx, model, request.Method == http.MethodGet && request.URL.Query().Get("refresh") == "true"))
+}
+
+// readProject reads the project that the body of request names, and answers a body that names none.
+func readProject(writer http.ResponseWriter, request *http.Request) (projectRequest, bool) {
+	const noProject = "A project is required."
+	var req projectRequest
+	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+		refuseBody(writer, err, CodeMissingFields, noProject)
+		return req, false
+	}
+	if req.Path == "" {
+		refuse(writer, http.StatusBadRequest, CodeMissingFields, noProject)
+		return req, false
+	}
+	return req, true
+}
+
+// refuseNoSuchProject answers that the project is not listed.
+func refuseNoSuchProject(writer http.ResponseWriter) {
+	refuse(writer, http.StatusNotFound, CodeNoSuchProject, "No such project.")
 }
 
 // listed is the folder of the project of model that folder names, as the list
@@ -204,37 +245,45 @@ func (s *Server) serveInstallProject(writer http.ResponseWriter, request *http.R
 		return
 	}
 	if request.Method != http.MethodPost {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	if !s.requireSameOrigin(writer, request) {
 		return
 	}
 	model := s.modelOf(request)
-	var req projectRequest
-	if err := json.NewDecoder(request.Body).Decode(&req); err != nil || req.Path == "" {
-		http.Error(writer, "A project is required.", http.StatusBadRequest)
+	req, ok := readProject(writer, request)
+	if !ok {
 		return
 	}
-	model.Vfox.EnsureChecked()
+	ctx, cancel := patience(request)
+	defer cancel()
+	if !within(ctx, model.Vfox.EnsureChecked) {
+		refuseTimeout(writer, "Checking vfox timed out.")
+		return
+	}
 	folder, ok := listed(model, req.Path)
 	if !ok {
-		http.Error(writer, "No such project.", http.StatusNotFound)
+		refuseNoSuchProject(writer)
 		return
 	}
 	if err := outdated(model); err != nil {
 		writeTaskError(writer, err)
 		return
 	}
-	queued, err := model.Projects.InstallMissing(folder)
+	var queued []*state.VfoxTask
+	var err error
+	if !within(ctx, func() { queued, err = model.Projects.InstallMissing(folder) }) {
+		refuseTimeout(writer, "The computer did not answer in time. The installations may still start.")
+		return
+	}
 	if err != nil && len(queued) == 0 {
-		writeTaskError(writer, err)
+		writeTaskError(writer, projectError(err))
 		return
 	}
 	tasks := make([]TaskDTO, 0, len(queued))
 	for _, task := range queued {
 		tasks = append(tasks, taskDTO(task, 50))
 	}
-	writer.WriteHeader(http.StatusCreated)
-	writeJSON(writer, tasks)
+	writeJSONStatus(writer, http.StatusCreated, tasks)
 }

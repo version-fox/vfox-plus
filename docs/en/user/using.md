@@ -9,7 +9,7 @@ says what they do.
 
 ## Environments
 
-![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://iili.io/onC5n8g.png)
+![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://iili.io/oxHgT4n.png)
 
 vfox-plus manages vfox on your computer and, besides it, in every distribution of
 the Windows Subsystem for Linux and every development container that it finds:
@@ -97,7 +97,9 @@ environments. Windows machines are not supported.
   Linux and macOS, with whether vfox is activated in each. Open one for the line to add to its startup file,
   or the command to run, with a copy button, and for what keeps vfox from it, such as the execution policy
   of PowerShell. **Activate** writes it for you once you agree, naming the file that changes; Clink is set up
-  by hand. A distribution of WSL opens its [environment](#environments), with shells of its own. Open
+  by hand. Where the folder of vfox is on no `PATH` (the folder that **Install vfox** uses is on none until you add it),
+  the line calls vfox by its whole path, so that new terminals find it; a line that calls it by its name there, such as
+  one that an earlier version wrote, leaves the shell inactive, and the shell says which line to change. A distribution of WSL opens its [environment](#environments), with shells of its own. Open
   **More shells** below them for those that vfox works with and that the computer lacks, such as fish,
   Nushell or PowerShell, and on Windows Git for Windows and Clink, which Command Prompt takes the versions of
   a project through. **Download** opens the official page of one; where a package manager of the system installs
@@ -106,7 +108,7 @@ environments. Windows machines are not supported.
 
 ## SDKs of this computer
 
-![The SDKs that other tools installed on the computer, by SDK](https://iili.io/oC55Xvn.png)
+![The SDKs that other tools installed on the computer, by SDK](https://iili.io/oxHro9j.png)
 
 **SDKs on this computer**, which **View** on the overview and the globe-and-magnifier icon of the toolchain
 open, lists by SDK what the computer has besides the versions of vfox: the installs that other tools made, such
@@ -128,7 +130,7 @@ Scoop and the installers of Windows and macOS, found in the places that each plu
 
 ## Projects
 
-![The projects, and the versions that one of them asks for](https://iili.io/oC55G4I.png)
+![The projects, and the versions that one of them asks for](https://iili.io/oxHrqFe.png)
 
 Add the folder of a project to see the versions that its `.vfox.toml` asks for, and which
 of them vfox can use there. The folders of the projects of your development containers are
@@ -137,6 +139,10 @@ suggested folders only.
 
 - **Install missing** installs every version that is missing (vfox adds a missing plugin
   first), and each tool has its own **Install**.
+- A version that is a path, such as `x/../../../../Documents`, is never installed: vfox
+  would delete the folder that it names. The tool says why, as it does for a name or
+  version that vfox does not take. Such a line in a `.vfox.toml` is a mistake, or an
+  attempt to delete your files, so check where the project comes from.
 - Where a version is written in part, such as `nodejs = "22"`, or by an alias, vfox cannot
   use it; **Use 22.21.0** writes an installed version that it stands for into the project.
 - **Add tool** has the project use an installed version of a plugin. **Remove from
@@ -217,7 +223,7 @@ made from:
 
 | Install by name | A download mirror |
 | --- | --- |
-| ![The dialog that installs a version by its name](https://iili.io/oC55nhx.png) | ![Choosing the download mirror of Node.js](https://iili.io/oC55A21.png) |
+| ![The dialog that installs a version by its name](https://iili.io/oxHgPuR.png) | ![Choosing the download mirror of Node.js](https://iili.io/oxHr99f.png) |
 
 The **Options** tab holds what is particular to the plugin:
 
@@ -533,7 +539,8 @@ its arguments on unchanged.
 ## Tasks
 
 Every install (including install and use, reinstall, link and link detect, alias set and unset, doctor adopt), uninstall, switch, add, remove and update becomes a task. While tasks run or wait, a dock at the bottom of the pages shows the running
-one with its progress and **Cancel**; after a failure it says it until you have seen it.
+one with its progress and **Cancel**, which ends vfox and everything that it started, such as the
+build that a plugin runs, before the next task begins; after a failure it says it until you have seen it.
 **View**, or **All tasks** on the overview, opens the list: what runs comes first, then what waits,
 numbered in the order that it starts in, then what ended, the newest first. Each task shows its state
 (queued, running, succeeded, failed, cancelled), live progress for running installations,
@@ -550,8 +557,17 @@ cleared. When a task finishes while you look at another page, a message reports 
 - **Other devices**: whether phones, the gateway and other computers on the network may
   connect, over HTTPS, and whether vfox-plus keeps running without its window for them
   (lightweight mode). See [Other devices and the lightweight mode](remote.md).
+- **SSH hosts**: add machines that you reach over SSH (see [SSH hosts](#ssh-hosts)).
 - **vfox**: which executable is used (detected automatically, or pick your
   own) and extra environment variables such as download mirrors.
+- **Application updates**: the version of vfox-plus. It looks for a newer release
+  on GitHub when it starts, and when you choose **Check for updates**; for a newer
+  one, **Download** fetches the package for your system, keeps it only when it
+  matches the SHA-256 that GitHub publishes, and shows where it is: vfox-plus does
+  not install it itself. **Open releases** opens the page of the release. The
+  **Update mirror** is a prefix for the downloads from GitHub, such as
+  `https://gh-proxy.org/`; updates, installing vfox and the online directory of
+  plugin profiles use it, and an empty one downloads directly.
 - **vfox configuration**: proxy, registry, storage directory, legacy version
   files, caches and timeouts, diagnostics (`diagnostics.onUse`) and PATH order
   (`path.mode` baseline by default) — switches, menus and text fields; clearing a field resets
@@ -574,10 +590,16 @@ vfox there.
 before it does anything: vfox-plus downloads the official archive, keeps it only
 when its SHA-256 matches the one that GitHub publishes, and puts `vfox` into
 `~/.local/bin`, or `%LOCALAPPDATA%\Programs\vfox` on Windows, which needs no
-administrator. The commands of the package managers that the machine has
-(`winget`, Scoop, Homebrew, apt, dnf, yum or the AUR) are listed too, to run in a
-terminal instead. Then activate vfox in your shell under
-[Terminals](#overview). The web interface and the phone app
+administrator. That is the default. Below it are the other ways to install vfox in a
+terminal, each with a note and a script to copy, those that need no administrator
+first: vfox's own install script (`--user`, into `~/.local/bin`, in the version that is
+shown; it checks no digest of what it downloads, and goes through your update mirror
+when you set one), Homebrew and Scoop, where the computer has them. **More ways**
+opens those that need an administrator: apt, dnf, yum and the AUR with `sudo`, whose
+repositories of vfox sign no packages, and WinGet, whose package installs for the whole
+machine. Then activate vfox in your shell under
+[Terminals](#overview); where vfox's folder is on no `PATH`, the line that it writes
+calls vfox by its whole path. The web interface and the phone app
 offer the same, where the computer's vfox+ is new enough to.
 
-![What installing vfox does, with the command of the package manager](https://iili.io/oC552r7.png)
+![What installing vfox does, with the command of the package manager](https://iili.io/oxHglQS.png)

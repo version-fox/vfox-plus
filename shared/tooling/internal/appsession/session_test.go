@@ -43,6 +43,7 @@ func TestHelperApplication(t *testing.T) {
 		signal.Ignore(syscall.SIGTERM)
 	}
 	fmt.Printf("HELPER HOME=%s LANG=%s VFOX=%s\n", os.Getenv("HOME"), os.Getenv("LANG"), os.Getenv("VFOX_PLUS_E2E_VFOX"))
+	fmt.Printf("HELPER PATH=%s\n", os.Getenv("PATH"))
 	listener, err := net.Listen("unix", os.Getenv("MYGO_AUTOMATION"))
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +130,37 @@ func TestRunScenarioStartsTheApplicationAndRemovesItsSandbox(t *testing.T) {
 	}
 	if left := sandboxes(t); len(left) != 0 {
 		t.Errorf("left in the directory of the sandboxes: %v", left)
+	}
+}
+
+// A computer where the application has never run has a home directory and nothing in it: the application
+// finds the vfox where a shell would, on its PATH. The folder of the settings is its to make, which is what
+// the sessions of the other tests hide.
+func TestAnApplicationWithoutSettingsStartsOnAnEmptyHome(t *testing.T) {
+	config := helperConfig(t, "serve")
+	config.NoSettings = true
+	err := RunScenario(config, "helper", func(s *Session) {
+		s.WaitForText("In use")
+		entries, err := os.ReadDir(s.Home)
+		s.Check(err == nil && len(entries) == 0, "the home directory is there and empty")
+		_, err = os.Stat(SettingsDir(s.Home))
+		s.Check(os.IsNotExist(err), "there is no folder of settings")
+
+		log, err := os.ReadFile(s.Log)
+		s.Check(err == nil && strings.Contains(string(log), "HELPER PATH=/bin"+string(os.PathListSeparator)),
+			"the directory of the vfox comes first on the PATH of the application")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSettingsAreRefusedForAnApplicationWithoutSettings(t *testing.T) {
+	config := helperConfig(t, "serve")
+	config.NoSettings = true
+	config.Settings = map[string]any{"language": "chinese"}
+	if _, err := Start(config); err == nil || !strings.Contains(err.Error(), "no settings to add to") {
+		t.Errorf("a session without settings that is given some starts: %v", err)
 	}
 }
 

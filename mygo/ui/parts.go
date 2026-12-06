@@ -78,8 +78,15 @@ func avatar(k kit.Ctx, name string, size float32) {
 // (core.ProjectMonogram) on a rounded square, in one of the colour pairs of the
 // avatars, which tells projects apart from one another and from plugins.
 func projectTile(k kit.Ctx, name string, size float32) {
+	projectTileMarked(k, name, size, kit.SeverityNone, mui.Color{})
+}
+
+// projectTileMarked is projectTile with the badge of a severity, in a ring of the colour that the tile stands on.
+func projectTileMarked(k kit.Ctx, name string, size float32, status kit.Severity, ground mui.Color) {
 	background, foreground := kit.AvatarColors(k.Colors(), name)
-	mui.Box(k.Context).Size(size, size).Shrink(0).Radius(size * 0.3).Background(background).Center().Children(func() {
+	tile := mui.Box(k.Context).Size(size, size).Shrink(0).Radius(size * 0.3).Background(background).Center()
+	kit.Badge(k, tile, status, size, ground)
+	tile.Children(func() {
 		style := kit.Emph(kit.TitleMedium).WithSize(kit.ScaleSize(size * 0.36)).WithWeight(700)
 		kit.Line(k, core.ProjectMonogram(name), style, foreground, kit.InitialText())
 	})

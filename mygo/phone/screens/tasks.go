@@ -78,18 +78,21 @@ func (r *Root) tasksPage(k kit.Ctx) {
 }
 
 // announceTasks shows a snack bar for each task that succeeded, failed or was
-// cancelled since the last call with the same watch. The first call only records
-// the statuses. The window calls it on every frame with its one watch (see
+// cancelled since the last call with the same watch, and for each that the list has for
+// the first time and has ended already (see taskWatch). The first call for a computer only
+// records the statuses. The window calls it on every frame with its one watch (see
 // Root.sync), so the message of a task that ends is shown once, on whatever page is
 // shown. The list of the tasks and its pages say a success themselves, and a page whose
 // dock shows a failure says that one; a failure stays until it is dismissed. It reads
 // the tasks of every environment of the computer, which loads them when they are out
 // of date, and it does nothing until they have loaded.
 func (r *Root) announceTasks(k kit.Ctx, watch *taskWatch) {
-	values, loaded := r.service.Tasks().Value()
+	tasks, computer := r.service.TasksOf()
+	values, loaded := tasks.Value()
 	if !loaded {
 		return
 	}
+	watch.follow(computer)
 	watch.place = r.taskPlace
 	page, onPage := r.app.Top()
 	onTasks := onPage && showsTasks(page.Kind)

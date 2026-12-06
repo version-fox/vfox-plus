@@ -335,16 +335,44 @@ type BundleConfig struct {
 	MTime     time.Time
 }
 
+// The namespaces of the manifest that say what the package writes unvirtualized.
+const (
+	virtualizationNamespace = "http://schemas.microsoft.com/appx/manifest/virtualization/windows10"
+	restrictedNamespace     = "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+)
+
+// unvirtualizedDirectories are the folders under AppData that the package writes to where every program sees them.
+// Windows otherwise keeps what a packaged app creates in AppData in a folder of the package, which no other program
+// sees and which goes when the package is removed
+// (https://learn.microsoft.com/windows/msix/desktop/flexible-virtualization). Programs holds the vfox that Install
+// vfox writes into %LOCALAPPDATA%\Programs\vfox, which terminals run: Programs and not only vfox in it, which may not
+// be there before. Temp holds the updates that the application downloads and names, and vfox-plus its logs of tasks,
+// which it names too, and its caches. The settings, in %APPDATA%, stay the package's, and go with it. Excluding
+// folders takes the restricted capability unvirtualizedResources; Windows 11, which MinVersion asks for, knows it.
+var unvirtualizedDirectories = []string{
+	`$(KnownFolder:LocalAppData)\Programs`,
+	`$(KnownFolder:LocalAppData)\Temp`,
+	`$(KnownFolder:LocalAppData)\vfox-plus`,
+}
+
 // RenderAppxManifest renders AppxManifest.xml of one .msix package.
 func RenderAppxManifest(cfg MsixConfig) string {
+	var excluded strings.Builder
+	for _, directory := range unvirtualizedDirectories {
+		excluded.WriteString("\n        <virtualization:ExcludedDirectory>" + xmlEscape(directory) + "</virtualization:ExcludedDirectory>")
+	}
 	return fmt.Sprintf(`<?xml version="1.0" encoding="utf-8"?>
-<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10" xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities" IgnorableNamespaces="uap rescap">
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10" xmlns:rescap="`+restrictedNamespace+`" xmlns:virtualization="`+virtualizationNamespace+`" IgnorableNamespaces="uap rescap virtualization">
   <Identity Name="%s" Publisher="%s" Version="%s" ProcessorArchitecture="%s"/>
   <Properties>
     <DisplayName>%s</DisplayName>
     <PublisherDisplayName>%s</PublisherDisplayName>
     <Description>%s</Description>
     <Logo>Assets\StoreLogo.png</Logo>
+    <virtualization:FileSystemWriteVirtualization>
+      <virtualization:ExcludedDirectories>%s
+      </virtualization:ExcludedDirectories>
+    </virtualization:FileSystemWriteVirtualization>
   </Properties>
   <Resources>
     <Resource Language="en-us"/>
@@ -355,6 +383,7 @@ func RenderAppxManifest(cfg MsixConfig) string {
   </Dependencies>
   <Capabilities>
     <rescap:Capability Name="runFullTrust"/>
+    <rescap:Capability Name="unvirtualizedResources"/>
   </Capabilities>
   <Applications>
     <Application Id="App" Executable="%s" EntryPoint="Windows.FullTrustApplication">
@@ -364,7 +393,7 @@ func RenderAppxManifest(cfg MsixConfig) string {
     </Application>
   </Applications>
 </Package>
-`, xmlEscape(cfg.Identity), xmlEscape(cfg.Publisher), xmlEscape(cfg.Version), xmlEscape(cfg.Architecture), xmlEscape(cfg.DisplayName), xmlEscape(cfg.PublisherDisplayName), xmlEscape(cfg.Description), xmlEscape(cfg.Executable), xmlEscape(cfg.DisplayName), xmlEscape(cfg.Description))
+`, xmlEscape(cfg.Identity), xmlEscape(cfg.Publisher), xmlEscape(cfg.Version), xmlEscape(cfg.Architecture), xmlEscape(cfg.DisplayName), xmlEscape(cfg.PublisherDisplayName), xmlEscape(cfg.Description), excluded.String(), xmlEscape(cfg.Executable), xmlEscape(cfg.DisplayName), xmlEscape(cfg.Description))
 }
 
 // RenderContentTypes renders [Content_Types].xml of a .msix package.

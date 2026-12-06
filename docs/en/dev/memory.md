@@ -100,8 +100,12 @@ more if they were drawn the obvious way:
   large turned shape costs many times as much as an upright one, and turned bars on a GPU
   and on phones, which keep what each frame draws and draw fewer shapes. While its water
   flows, a frame of the map takes about 5 ms at 1x and 15 ms at 2x (1000 × 420 dp, drawn
-  in memory, 2026-11-30; the map before the rivers took 4.5 ms and 13 ms), and 50 ms rather
-  than 36 ms while it is turned at 1x; it asks for frames, 24 a second or more, only while
+  in memory, 2026-11-30; the map before the rivers took 4.5 ms and 13 ms). While it is turned,
+  the processor draws it with the turned shapes that it can do without left out or drawn as shapes
+  that stand (no contour lines, no current, discs for the rivers that rest, polygons in rows for the pools:
+  [Pictures](design-system.md#pictures)), which took 35 ms at 1x and 49 ms at 2x for this map and 80 ms and
+  167 ms for the crowded one of every official plugin, and takes 9 and 10 ms, and 10 and 16 ms (the median of the
+  medians of four runs of 120 frames of a drag, on a host that was busy, 2026-12-06); it asks for frames, 24 a second or more, only while
   the water flows. On the crowded map of every official plugin of vfox, a frame of the
   whole flow took about 37 ms on the processor (400 dp wide at 2x, under the pointer while
   a version installs), longer than there is between two of 30 frames a second. There only
@@ -444,7 +448,36 @@ the Go heap, as the desktop application does (`restAfterFrames` in `mygo/phone/s
 without); the runtime of Go returned nothing of it in those minutes. Android making the activity again forty
 times in a session did not grow what the heap held live after a collection, 6.2 to 6.3 MB.
 
+The pages of the program go back at the same moment (`returnMemory` in the same file, which calls
+`mygo/phone/internal/programpages`). The library of the app is one file of 18 MB that Android maps from the APK.
+A start runs the initialization of every package and draws the first screens, which reads code, types and
+tables all over the file, and the system maps 64 KB around each page that a read takes, so at the first screen
+the mapping was resident nearly all of it: `.apk mmap` held 16.3 MB of PSS in a cold start, where the app reads 3
+to 5 MB of it at rest. Those are pages of a file that nothing has written. The system keeps them in its page cache
+and drops them from the mapping of the process when it is asked to (`madvise` with `MADV_DONTNEED`), and the app
+reads them again from the cache where it needs them. The app asks that, once it rests, for the mappings of its own
+file that cannot be written through and hold no page that the process copied, which it reads from
+`/proc/self/smaps`, which took 17 to 200 ms in the background of CI's emulator when it was tried, and the heap is returned after it, since the
+reading leaves garbage. Two mappings qualify, the code and the read-only data, 13.3 to 13.6 MB at the first rest of
+a start. The tables that the linker relocates (`.data.rel.ro`, `.data`) are copies of pages that the process made,
+and giving them back would bring back the pages of the file as they were before the linker changed them, so a
+mapping with a page of the process is left alone; a test holds that, and fails when the check is taken out.
+
+On CI's emulator on 2026-12-06 the five cold starts of the run for `f8194b9` read 35 to 40 MB of PSS, median 35, and 158 to
+165 MB of RSS, median 159, where those of the run for `83b5511`, before, read 44 to 46 MB, median 45, and 168 MB. In the starts that
+had settled `.apk mmap` held 6.1 to 6.4 MB of PSS, against 16.3, and Code 8.2 to 8.5 MB, against 18.5; the
+first start of the session read 40 MB, with `.apk mmap` at 9.1 MB. The paired app, with the four tabs visited, read
+49 MB against 56.
+
+What this is, and is not. The pages stay in the page cache of the system until it needs the room, so no memory of
+the phone is freed at that moment. What falls is what the process maps, which PSS and RSS count, which the report of
+memory in pull requests compares, and which the system may take back at once where it needs the room; the app pays
+for it with the page faults of the pages that it reads again.
+
 #### The first screen, against the client it replaced
+
+The readings below are those of the app as it was at the switch, before it gave back the pages of its program
+(see [the app at rest](#the-phone-app-at-rest)); the last paragraph says what it reads now.
 
 One cold start of an emulator is a poor reading. In the runs of CI that kept their number, the first
 screen of the phone app read between 29 and 49 MB of PSS (nine runs of its branch, whose code changed
@@ -485,6 +518,58 @@ of a web page was running then (`ps` showed the `webview_zygote` and `webview_se
 system and no renderer). A paired client shows its page in a WebView, whose renderer is a process of
 its own, and no run of `main` before this change measured a paired client, so what the two apps cost in use is not
 known. And the emulator is x86_64 and draws with software, where a phone is arm64 and has a GPU.
+
+Since the app gives back the pages of its program once it rests, its first screen reads like the client's: the five cold starts of the
+run for `f8194b9` read 35 to 40 MB of PSS, median 35, against the 26 to 37 MB, median 31.5, of the client's single starts of `main`,
+and the 36.0 MB of the one session in which the two ran one after the other. What remains of the 15 MB, 3.5 MB between
+the medians, is inside the spread of the client's own readings. The table of the categories above, for the app as it is: `.apk mmap` 6.1 to 6.4 MB
+where it was 16.3, Code 8.2 to 8.5 MB where it was 18.5, and the other categories as they were within 1 MB.
+
+#### What a start holds, measured on a computer
+
+The emulator reports the sum and not its parts, so the parts were measured on a Linux build of the same program
+(`go build -trimpath ./phone`). The library of Android has another backend of mygo in the place of `internal/linux`, so
+the proportions below carry over and the figures do not. None of it was measured on an emulator or a phone: what
+it means for the PSS of `apk-cold` is for the `emulator` job to show.
+
+- **The heap.** Run under `xvfb-run` with `GODEBUG=memprofilerate=1`, the app wrote its heap 12 seconds after the
+  start, after a collection, at the pairing page: 2.0 MB live, 3.9 to 4.1 MB in use and 11.1 to 11.3 MB obtained from
+  the system, against the 6.2 MB that a paired session on Android holds live. The heap is not where the 15 MB are.
+  The largest holders were the glyph atlas of mygo (256 KB), the contexts that its engine pools (144 KB), the
+  patterns that the packages compile when they start (143 KB), the polygons of the shapes (96 KB), the translations
+  of the phone (93 KB) and the tables of the Reed–Solomon code of the QR reader (90 KB).
+- **What the initializations allocate.** `GODEBUG=inittrace=1` lists 148 of them, which allocated 1.31 MB in
+  8,400 allocations, most to be freed again: `ui/shapes` 399 KB, the translations of the phone 225 KB, the pattern of
+  a pairing token 116 KB (a repetition of up to 128 characters compiles to some two hundred instructions),
+  `core/shells` 105 KB, the QR reader 90 KB, `core/profile` 60 KB, `core/vfox` 58 KB, and the tables of the
+  character sets that the QR reader names 53 KB.
+- **The library.** Stripped, `.text` is 7.7 MB, `.gopclntab` 5.3 MB, the type data 1.7 MB, `.rodata` 1.0 MB and
+  `.noptrdata` 0.9 MB. In code, the engine of the interface of mygo is 1.1 MB, the screens of the phone 0.55 MB, the
+  runtime 0.46 MB, `crypto/tls` 0.24 MB, the pictures 0.20 MB, `net/http` 0.17 MB and the JSON codec 0.15 MB. About
+  0.65 MB of the data are the tables of the Chinese, Japanese and Korean character sets that the QR reader links
+  through `golang.org/x/text`, which a pairing link, being ASCII, never reads. The program also embeds all of
+  `mygo/assets`, 480 KB, of which the phone reads only the icons; the profiles of the plugins, the translations of the
+  desktop and the licenses, 380 KB, ride along. These are pages of a file that nothing reads, so they count in the
+  PSS only where a start touches them or the system reads around what it touches; whether they do is for the
+  report of the emulator to show.
+
+Two things changed because of this. The pattern of a pairing token is a loop, so the start no longer allocates 116 KB for
+it nor keeps its 39 KB program; and `Register` no longer keeps the list of the keys that only the tests read. The
+live heap at the pairing page went from 2.02–2.03 MB to 1.95–1.96 MB (three runs each; 57 KB less in the exact
+profile), and the allocations of the initializations from 1.31 MB in 8,400 to 1.17 MB in 6,692. That is a small part of
+a PSS of 44 MB, and the change is not expected to show in `apk-cold`.
+
+What was looked at and left, with what each is worth on the Linux build:
+
+| Candidate | Worth | Why it was left |
+| --- | --- | --- |
+| Build the app with `-tags nethttpomithttp2` | 380 KB less file: 150 KB of code, 140 KB of `.gopclntab`, 60 KB of types. The transport of the phone never speaks HTTP/2, and the linker cannot drop the code of it. | The tag belongs in the `GOFLAGS` of every build of the app, the measured one and the released one alike, which is a change of the workflows. It is for a run of CI to try, alternating the two builds in one emulator session, as the starts of one session read up to 22 MB apart. |
+| The icons in a package of their own | 380 KB of embedded files that the phone never reads. | It changes `mygo/assets`, how the desktop loads its icons and `vfxtool prepare`, all shared with the desktop. |
+| The initializations of `ui/shapes`, `core/shells`, `core/profile` and `core/vfox` | 399, 105, 60 and 58 KB allocated at the start of every build; the heap keeps 96 KB of the shapes and about 70 KB of the patterns of the other three. | The packages are shared with the desktop, and a change belongs where they are used. |
+| The character sets of the QR reader | 0.65 MB of the file. | It needs a copy of the reader without them. |
+
+Nothing here is the gap by itself: most of it is the mapped library and the memory of the runtime, which the emulator reports as Code and
+Private other. The mapped library is what the app gives back once it rests (see [the app at rest](#the-phone-app-at-rest)).
 
 ## How it is measured
 

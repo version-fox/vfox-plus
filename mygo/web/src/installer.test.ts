@@ -40,7 +40,7 @@ vi.mock("./overlay", () => ({
     sheets.current = null;
     sheet?.onClose?.();
   }),
-  closeMenu: vi.fn(),
+  closeOverlays: vi.fn(),
   openMenu: vi.fn(),
 }));
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), showError: vi.fn() }));
@@ -91,9 +91,11 @@ const plan: InstallPlan = {
   version: "1.1.0",
   page: "https://github.com/version-fox/vfox/releases/tag/v1.1.0",
   path: "/home/u/.local/bin/vfox",
+  // As the computer answers them: those that need no administrator first.
   commands: [
-    { manager: "apt", script: "echo \"deb\" | sudo tee /etc/apt/sources.list.d/versionfox.list\nsudo apt-get install vfox", unsigned: true },
-    { manager: "Homebrew", script: "brew install vfox" },
+    { id: "script", manager: "install script", script: "(cd \"$(mktemp -d)\" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)" },
+    { id: "homebrew", manager: "Homebrew", script: "brew install vfox" },
+    { id: "apt", manager: "apt", script: "echo \"deb\" | sudo tee /etc/apt/sources.list.d/versionfox.list\nsudo apt-get install vfox", administrator: true, unsigned: true },
   ],
 };
 const answer = (over: Partial<Installer> = {}): Installer => ({ vfox: vfox(), phase: "planned", plan, ...over });
@@ -292,6 +294,90 @@ describe("the dialog", () => {
     await press("installTerminals");
     expect(sheets.current).toBeNull();
     expect(navigate).toHaveBeenCalledWith({ page: "overview" });
+  });
+
+  it("lists the ways that need no administrator first, and the others behind more ways", async () => {
+    const asked = requests();
+    openInstaller(false);
+    await settle();
+    asked[0].resolve(answer());
+    await settle();
+    const planned = view();
+    const names = [...planned.matchAll(/data-manager=([^>]+)>/g)].map((found) => found[1]);
+    expect(names).toEqual(["install script", "Homebrew", "apt"]);
+    // The first two are under the heading that says that they need none; apt is in the part that a person opens, which is closed.
+    const heading = planned.indexOf("Or run in a terminal");
+    const none = planned.indexOf("These need no administrator.");
+    const more = planned.indexOf("<details");
+    expect(heading).toBeGreaterThan(-1);
+    expect(none).toBeGreaterThan(heading);
+    expect(planned.indexOf("data-manager=install script")).toBeGreaterThan(none);
+    expect(planned.indexOf("data-manager=Homebrew")).toBeLessThan(more);
+    expect(planned.indexOf("data-manager=apt")).toBeGreaterThan(more);
+    expect(planned).toContain("<summary>More ways, which need an administrator</summary>");
+    expect(planned).not.toMatch(/<details[^>]* open/);
+    // The script is called what it is, with what to know of it.
+    expect(planned).toContain("The install script of vfox");
+    expect(planned).toContain("Installs into ~/.local/bin. Checks no digest of the download.");
+    expect(planned).not.toContain("Your update mirror serves it unchecked.");
+    expect(planned).toContain("--user --version 1.1.0)");
+    setLang("zh");
+    const zh = view();
+    expect(zh).toContain("这些方式不需要管理员。");
+    expect(zh).toContain("<summary>更多方式，需要管理员</summary>");
+    expect(zh).toContain("vfox 的安装脚本");
+    expect(zh).toContain("装进 ~/.local/bin。不核对下载文件的摘要。");
+    expect(zh).toContain("apt");
+    expect(zh).toContain("（软件包未签名）");
+  });
+  it("says that the update mirror serves the script, where it does", async () => {
+    const asked = requests();
+    openInstaller(false);
+    await settle();
+    const mirrored = plan.commands.map((command) => (command.id === "script" ? { ...command, mirrored: true } : command));
+    asked[0].resolve(answer({ plan: { ...plan, commands: mirrored } }));
+    await settle();
+    expect(view()).toContain("Installs into ~/.local/bin. Checks no digest of the download. Your update mirror serves it unchecked.");
+  });
+  it("has no part for more ways where every way needs no administrator", async () => {
+    const asked = requests();
+    openInstaller(false);
+    await settle();
+    asked[0].resolve(answer({ plan: { ...plan, commands: [plan.commands[1]] } }));
+    await settle();
+    expect(view()).toContain("brew install vfox");
+    expect(view()).not.toContain("<details");
+    expect(view()).not.toContain("More ways");
+  });
+  it("has the ways that need an administrator behind more ways alone, where there are no others", async () => {
+    const asked = requests();
+    openInstaller(false);
+    await settle();
+    asked[0].resolve(answer({ plan: { ...plan, commands: [plan.commands[2]] } }));
+    await settle();
+    expect(view()).toContain("<summary>More ways, which need an administrator</summary>");
+    expect(view()).toContain("sudo apt-get install vfox");
+    expect(view()).not.toContain("Or run in a terminal");
+    expect(view()).not.toContain("These need no administrator.");
+  });
+  it("lists the commands of an older computer as it lists them, which do not say that they need no administrator", async () => {
+    const asked = requests();
+    openInstaller(false);
+    await settle();
+    // No way is named and none needs an administrator, as an older vfox+ answers.
+    const older = [
+      { manager: "apt", script: "sudo apt-get install vfox", unsigned: true },
+      { manager: "Homebrew", script: "brew install vfox" },
+    ];
+    asked[0].resolve(answer({ plan: { ...plan, commands: older } }));
+    await settle();
+    const planned = view();
+    expect(planned).toContain("Or run in a terminal");
+    expect(planned).toContain("apt (its packages are not signed)");
+    expect(planned).toContain("sudo apt-get install vfox");
+    expect(planned).toContain("brew install vfox");
+    expect(planned).not.toContain("These need no administrator.");
+    expect(planned).not.toContain("<details");
   });
 
   it("says that it replaces a file, and that it updates a vfox that is too old", async () => {

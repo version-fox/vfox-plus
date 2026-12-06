@@ -56,6 +56,48 @@ func TestEnvironment(t *testing.T) {
 	}
 }
 
+// A machine of Windows takes the names of variables whatever their case: of
+// `Path` of the application and `PATH` of the settings one is left, the setting,
+// every time; a machine of another system keeps both.
+func TestEnvironmentOfWindowsTakesNamesWhateverTheirCase(t *testing.T) {
+	config := vfox.VfoxLaunchConfig{
+		OS:               "windows",
+		BaseEnvironment:  map[string]string{"Path": `C:\Windows`, "SystemRoot": `C:\Windows`, "__vfox_shell": "pwsh", "__VFOX_PID": "1", "No_Color": "0"},
+		ExtraEnvironment: map[string]string{"PATH": `D:\tools`, "systemroot": `E:\Windows`, "Vfox_Nodejs_Mirror": "https://mirror"},
+	}
+	for round := range 50 {
+		hook := round%2 == 0
+		environment := vfox.VfoxEnvironment(config, hook)
+		upper := map[string]int{}
+		for key := range environment {
+			upper[strings.ToUpper(key)]++
+		}
+		for key, count := range upper {
+			if count != 1 {
+				t.Fatalf("round %d: %s is there %d times: %v", round, key, count, environment)
+			}
+		}
+		want := 4
+		if hook {
+			want = 5
+		}
+		if environment["PATH"] != `D:\tools` || environment["systemroot"] != `E:\Windows` || environment["NO_COLOR"] != "1" ||
+			environment["Vfox_Nodejs_Mirror"] != "https://mirror" || len(environment) != want {
+			t.Fatalf("round %d: %v", round, environment)
+		}
+		// The session of the shell that started the application does not go on, whatever its case.
+		if _, ok := environment["__vfox_shell"]; ok || hook != (environment["__VFOX_SHELL"] == "bash") {
+			t.Fatalf("round %d: %v", round, environment)
+		}
+	}
+	config.OS = "linux"
+	environment := vfox.VfoxEnvironment(config, false)
+	if environment["Path"] != `C:\Windows` || environment["PATH"] != `D:\tools` || environment["__vfox_shell"] != "pwsh" ||
+		environment["No_Color"] != "0" || environment["NO_COLOR"] != "1" {
+		t.Errorf("a system that tells the names by their case: %v", environment)
+	}
+}
+
 type discardListener struct{}
 
 func (discardListener) Stdout([]byte) {}
@@ -489,6 +531,50 @@ func TestNameValidation(t *testing.T) {
 	}
 	if err := cli.SetConfig("proxy..url", "x"); err == nil {
 		t.Error("expected an error for a malformed key")
+	}
+}
+
+// vfox joins a version into the paths of its folders unchecked and removes one of
+// them before it installs (version-fox/vfox#899): no command may name a version
+// that is a path, whatever it does.
+func TestAVersionThatIsAPathReachesNoCommand(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	cli := vfox.NewClient(runner, testConfig())
+	for _, version := range []string{"x/../../../../Documents", "x?/../../../../.ssh", `x\..\..\Documents`, "..", ".", "a/b"} {
+		for operation, call := range map[string]func() error{
+			"install": func() error { _, err := cli.Install("testsdk", version); return err },
+			"install and use": func() error {
+				_, err := cli.InstallWithOptions("testsdk", version, vfox.InstallOptions{Use: true})
+				return err
+			},
+			"reinstall": func() error {
+				_, err := cli.InstallWithOptions("testsdk", version, vfox.InstallOptions{Reinstall: true})
+				return err
+			},
+			"uninstall": func() error { _, err := cli.Uninstall("testsdk", version); return err },
+			"use":       func() error { _, err := cli.Use("testsdk", version, core.UseScopeGlobal, ""); return err },
+			"alias":     func() error { _, err := cli.AliasSet("testsdk", "a", version); return err },
+			"link":      func() error { _, err := cli.Link("testsdk", version, "/opt/x", false); return err },
+			"adopt":     func() error { _, err := cli.DoctorAdopt("testsdk", version); return err },
+			"doctor":    func() error { _, err := cli.DoctorReport("testsdk", version); return err },
+			"info":      func() error { _, err := cli.VersionDetail("testsdk", version); return err },
+			"path":      func() error { _, _, err := cli.InstallPath("testsdk", version); return err },
+		} {
+			if err := call(); err == nil || err.Error() != "Not a valid version, as it is a path: "+version {
+				t.Errorf("%s %q: %v", operation, version, err)
+			}
+		}
+		if vfox.IsValidVersion(version) {
+			t.Errorf("%q is a version", version)
+		}
+	}
+	if calls := runner.Invocations(); len(calls) != 0 {
+		t.Errorf("vfox ran: %+v", calls)
+	}
+	for _, version := range []string{"24.11.1", "21.0.8+9-tem", "latest", "...", "1..2"} {
+		if !vfox.IsValidVersion(version) {
+			t.Errorf("%q is no version", version)
+		}
 	}
 }
 

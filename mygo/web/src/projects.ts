@@ -25,7 +25,8 @@ import { loadProjects, reloadProjects } from "./data";
 import { t, tf } from "./i18n";
 import { twoPanes } from "./layout";
 import { openMenu, openSheet } from "./overlay";
-import { addProject, installing, installMissing, installTool, openProject, removeProject, removeTool, useInProject } from "./project-actions";
+import { notSending, sendRequest } from "./dialog-send";
+import { addProject, installing, installMissing, installTool, isRetrying, openProject, removeProject, removeTool, requestProject, retryProject, useInProject, useRequest } from "./project-actions";
 import {
   defaultProject,
   findProject,
@@ -39,6 +40,7 @@ import {
 import { update } from "./render";
 import { goUp, navigate } from "./router";
 import { state } from "./state";
+import { queueTask } from "./tasks";
 import { growFrom } from "./transition";
 import { avatar, groupHeader, icon, pageHeader, projectTile, spinner, stateBlock, tag } from "./ui";
 
@@ -81,12 +83,12 @@ function listRow(project: Project, selected: boolean) {
 }
 
 // The folders that the computer suggests: the projects of development containers.
-function suggestionRow(path: string, add: () => void) {
+function suggestionRow(path: string, add: () => void, busy = false) {
   const name = path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() || path;
   return html`<div class="item suggestion">
     ${projectTile(name)}
     <span class="grow"><code class="path">${path}</code></span>
-    <button type="button" class="btn tonal" data-suggestion=${path} @click=${add}>${t("addSuggested")}</button>
+    <button type="button" class="btn tonal" data-suggestion=${path} ?disabled=${busy} @click=${add}>${t("addSuggested")}</button>
   </div>`;
 }
 
@@ -99,17 +101,18 @@ function suggestions(list: string[]) {
 }
 
 function openAddProject(): void {
+  const sending = notSending();
   openSheet({
     title: () => t("addProject"),
     icon: "create-new-folder",
+    onClose: () => (sending.closed = true),
     body: (close) => {
       const list = state.projects?.suggestions ?? [];
-      return html`${list.length
+      // The sheet stays until the computer has taken the folder, and says why where it did not: a folder that is gone is refused.
+      return html`${sending.refusal ? html`<p class="t-body bad" id="addProjectProblem" role="alert">${sending.refusal}</p>` : nothing}
+        ${list.length
           ? html`<div class="list choices" id="addProjectList">${repeat(list, (path) => path, (path) =>
-              suggestionRow(path, () => {
-                close();
-                void addProject(path);
-              }),
+              suggestionRow(path, () => sendRequest(sending, () => requestProject(path), close), sending.busy),
             )}</div>`
           : html`<p class="t-body muted">${t("addProjectHint")}</p>`}
         <div class="actions"><button type="button" class="btn text" data-autofocus @click=${close}>${t("close")}</button></div>`;
@@ -160,7 +163,8 @@ function trailing(project: Project, tool: ProjectTool) {
   if (isInstallable(tool)) {
     return html`<button type="button" class="btn tonal" data-install-tool=${tool.sdk} @click=${() => void installTool(tool)}>${t("install")}</button>`;
   }
-  return useCandidate(project, tool.sdk, tool.candidates!);
+  // Without a candidate, vfox may not be asked for the tool, and the line under its name says why.
+  return tool.candidates?.length ? useCandidate(project, tool.sdk, tool.candidates) : nothing;
 }
 
 // The use of the installed versions that the version of a tool stands for: the newest of them, and the others in the menu of
@@ -213,9 +217,11 @@ function openAddTool(project: Project): void {
     const sdk = choices().find((s) => s.Name === name);
     version = (sdk?.HasCurrent ? sdk.Current : sdk?.Versions[0]) ?? "";
   };
+  const sending = notSending();
   openSheet({
     title: () => t("addTool"),
     icon: "add",
+    onClose: () => (sending.closed = true),
     body: (close) => {
       const sdks = choices();
       if (!sdks.some((s) => s.Name === plugin)) {
@@ -228,30 +234,31 @@ function openAddTool(project: Project): void {
           <div class="actions"><button type="button" class="btn text" data-autofocus @click=${close}>${t("close")}</button></div>`;
       }
       if (!sdk.Versions.includes(version)) pick(plugin);
+      // The dialog stays until the computer has taken the task, and says why where it did not.
       const submit = (event: Event) => {
         event.preventDefault();
-        close();
-        void useInProject(project.path, plugin, version);
+        return sendRequest(sending, () => queueTask(useRequest(project.path, plugin, version)), close);
       };
-      return html`<form @submit=${submit}>
+      const changed = (change: () => void) => () => {
+        change();
+        sending.refusal = "";
+        update();
+      };
+      return html`<form @submit=${submit} aria-busy=${sending.busy}>
         <div class="field"><label for="toolPlugin">${t("plugin")}</label>
-          <select id="toolPlugin" data-autofocus @change=${(event: Event) => {
-            pick((event.target as HTMLSelectElement).value);
-            update();
-          }}>
+          <select id="toolPlugin" data-autofocus @change=${(event: Event) => changed(() => pick((event.target as HTMLSelectElement).value))()}>
             ${repeat(sdks, (s) => s.Name, (s) => html`<option value=${s.Name} .selected=${s.Name === plugin}>${s.Name}</option>`)}
           </select>
         </div>
         <div class="field"><label for="toolVersion">${t("version")}</label>
-          <select id="toolVersion" @change=${(event: Event) => {
-            version = (event.target as HTMLSelectElement).value;
-          }}>
+          <select id="toolVersion" @change=${(event: Event) => changed(() => (version = (event.target as HTMLSelectElement).value))()}>
             ${repeat(sdk.Versions, (v) => v, (v) => html`<option value=${v} .selected=${v === version}>${v}</option>`)}
           </select>
         </div>
+        ${sending.refusal ? html`<p class="t-label bad" id="toolProblem" role="alert">${sending.refusal}</p>` : nothing}
         <div class="actions">
           <button type="button" class="btn text" @click=${close}>${t("cancel")}</button>
-          <button type="submit" class="btn primary" id="toolOk">${t("useInProject")}</button>
+          <button type="submit" class="btn primary" id="toolOk" ?disabled=${sending.busy}>${t("useInProject")}</button>
         </div>
       </form>`;
     },
@@ -263,14 +270,17 @@ const addToolButton = (project: Project) =>
 
 function body(project: Project) {
   if (project.error) {
+    // The file may be put right and the folder asked again, which is what the person does first. Only a folder that was
+    // added is forgotten: that of a development container is the container's.
     return stateBlock({
       error: true,
       icon: "error",
-      title: t("failed"),
+      title: t("projectError"),
       body: project.error,
-      actions: project.source === "added"
-        ? html`<button type="button" class="btn danger" id="removeFailed" @click=${() => void removeProject(project.path)}>${t("removeFromList")}</button>`
-        : undefined,
+      actions: html`<button type="button" class="btn tonal" id="retryProject" ?disabled=${isRetrying(project.path)} @click=${() => retryProject(project.path)}>${t("retry")}</button>
+        ${project.source === "added"
+          ? html`<button type="button" class="btn danger" id="removeFailed" @click=${() => void removeProject(project.path)}>${t("removeFromList")}</button>`
+          : nothing}`,
     });
   }
   if (project.loading && !project.file && !project.tools.length) return spinner();

@@ -202,6 +202,44 @@ func TestTheScriptFindsTheShellsOfAnotherMachine(t *testing.T) {
 	}
 }
 
+// The shells of another machine have the lines of that machine: with vfox called by its
+// path, where its folder is on no PATH there, which is the folder that the application
+// installs vfox into; and a line that calls vfox by its name there does not activate it.
+func TestTheShellsOfAnotherMachineCallVfoxByItsPath(t *testing.T) {
+	root := t.TempDir()
+	bin, home := filepath.Join(root, "bin"), filepath.Join(root, "home")
+	write(t, filepath.Join(bin, "bash"), "#!/bin/sh\necho GNU bash, version 9.1.2\n", 0o700)
+	write(t, filepath.Join(bin, "fish"), "#!/bin/sh\necho fish, version 9.3.0\n", 0o700)
+	write(t, filepath.Join(home, ".bashrc"), bashLine+"\n", 0o600)
+	vfox := filepath.Join(home, ".local", "bin", "vfox")
+	machine := shells.Machine{
+		OS: "linux", Runner: core.OsProcessRunner{}, Files: core.LocalFiles{}, Vfox: vfox,
+		Environment: map[string]string{"HOME": home, "PATH": bin + ":" + os.Getenv("PATH"), "SHELL": filepath.Join(bin, "bash")},
+	}
+	found := detect(t, machine)
+	bash, fish := shellOf(t, found, "bash:"+filepath.Join(bin, "bash")), shellOf(t, found, "fish:"+filepath.Join(bin, "fish"))
+	note, noted := bash.NoteOf(shells.NoteNotOnPath)
+	line := `eval "$('` + vfox + `' activate bash)"`
+	if bash.State != shells.StateInactive || !noted || note.Command != line || note.Value != filepath.Dir(vfox) || bash.Command != line {
+		t.Errorf("Bash: got %+v", bash)
+	}
+	if want := `'` + vfox + `' activate fish | source`; fish.Command != want || fish.State != shells.StateInactive || !fish.CanActivate() {
+		t.Errorf("fish: got %+v", fish)
+	}
+	// Activating writes it, in that machine, and the shell is active.
+	if result := activate(t, machine, fish); !result.Changed || result.Shell.State != shells.StateActive {
+		t.Errorf("got %+v", result)
+	}
+	if got, err := os.ReadFile(filepath.Join(home, ".config", "fish", "config.fish")); err != nil || !strings.HasSuffix(string(got), "\n"+fish.Command+"\n") { //nolint:gosec // The file of the test.
+		t.Errorf("%q %v", got, err)
+	}
+	// The same machine with vfox on its PATH.
+	machine.Environment["PATH"] = filepath.Dir(vfox) + ":" + machine.Environment["PATH"]
+	if bash := shellOf(t, detect(t, machine), "bash:"+filepath.Join(bin, "bash")); bash.State != shells.StateActive || bash.Command != bashLine {
+		t.Errorf("Bash with vfox on PATH: got %+v", bash)
+	}
+}
+
 // A file that the script cannot read leaves the shell unknown.
 func TestTheScriptSaysWhatItCannotRead(t *testing.T) {
 	if os.Getuid() == 0 {

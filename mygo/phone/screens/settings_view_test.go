@@ -15,6 +15,7 @@
 package screens
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -229,31 +230,185 @@ func TestTurningOtherDevicesOffAsksFirstAndSaysWhatItCosts(t *testing.T) {
 	tsWaitUntil(t, tt, "the code to go", func() bool { return !tsHas(tt, "Show code") })
 }
 
-func TestThePortOutOfRangeIsSaidAndNotSaved(t *testing.T) {
-	f := settingsServer(t)
+// settingsTypePort puts text in place of what the field of the port holds, and presses
+// Enter.
+func settingsTypePort(t *testing.T, tt *ui.Tester, text string) {
+	t.Helper()
+	if err := tt.Click("Port"); err != nil {
+		t.Fatalf("Click(the port field): %v; the frame shows %q", err, tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type(text)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+}
+
+// settingsPortField is what the field of the port holds.
+func settingsPortField(t *testing.T, root *Root) string {
+	t.Helper()
+	for _, n := range root.env.Reg.Nodes() {
+		if n.Role == kit.RoleTextField && n.Name == "Port" {
+			return n.Value()
+		}
+	}
+	t.Fatalf("no field of the port: %q", shownTexts(root))
+	return ""
+}
+
+// settingsPortCalls are the changes of other devices that the computer was asked for.
+func settingsPortCalls(f *tsFake) []string {
+	var calls []string
+	for _, call := range f.tsRecorded() {
+		if strings.HasPrefix(call, "PUT /api/web {") {
+			calls = append(calls, call)
+		}
+	}
+	return calls
+}
+
+// settingsOnPort is the settings of a phone whose computer accepts other devices on port
+// 8443, once the field holds it.
+func settingsOnPort(t *testing.T, f *tsFake) (*Root, *ui.Tester) {
+	t.Helper()
 	settingsListening(f)
 	root, tt := settingsWindow(t, f)
 	settingsWaitLoaded(t, root)
+	settingsWaitSections(t, tt)
 	tsWaitText(t, tt, "Show code")
-	if err := tt.Click("1024 to 65535"); err != nil {
-		t.Fatalf("Click(the port field): %v", err)
+	if got := settingsPortField(t, root); got != "8443" {
+		t.Fatalf("the field of the port holds %q, want 8443", got)
 	}
-	tt.Type("9")
+	return root, tt
+}
+
+func TestThePortOutOfRangeIsSaidAndNotSaved(t *testing.T) {
+	f := settingsServer(t)
+	root, tt := settingsOnPort(t, f)
+	tsShot(t, tt, "settings-port")
+	settingsTypePort(t, tt, "9")
 	tsWaitText(t, tt, "Use a port from 1024 to 65535.")
-	tt.Key(0, ui.KeyEnter)
 	tsShot(t, tt, "settings-port-error")
 	time.Sleep(20 * time.Millisecond)
+	if calls := settingsPortCalls(f); len(calls) != 0 || root.env.HasDialog() {
+		t.Fatalf("an out-of-range port was sent or asked about: %q, %v", calls, root.env.HasDialog())
+	}
+}
+
+// Another port is asked about first, with what it ends, and the field holds the
+// computer's port again where the person does not confirm.
+func TestAnotherPortIsAskedAboutFirst(t *testing.T) {
+	f := settingsServer(t)
+	root, tt := settingsOnPort(t, f)
+	settingsTypePort(t, tt, "9000")
+	tsWaitText(t, tt, "Use port 9000?")
+	if !tt.HasText("every paired device must pair again") {
+		t.Errorf("the question does not say that every paired device must pair again: %q", tt.Texts())
+	}
+	tsShot(t, tt, "settings-port-confirm")
+	if calls := settingsPortCalls(f); len(calls) != 0 {
+		t.Fatalf("the port was sent before the answer: %q", calls)
+	}
+	press(t, root, tt, "", i18n.TextIn(i18n.English, "cancel"))
+	if got := settingsPortField(t, root); got != "8443" {
+		t.Errorf("after Cancel the field holds %q, want the computer's port", got)
+	}
+	// The field loses the focus after Cancel, which asks nothing again.
+	tt.Key(0, ui.KeyTab)
+	tsSettle(tt)
+	if root.env.HasDialog() {
+		t.Errorf("a question opens again: %q", tt.Texts())
+	}
+	settingsTypePort(t, tt, "9000")
+	tsWaitText(t, tt, "Use port 9000?")
+	press(t, root, tt, "", i18n.TextIn(i18n.English, "setPortOk"))
+	settingsWaitCall(t, tt, f, `PUT /api/web {"port":9000}`)
+	// The computer ends every session: the phone must pair again.
+	tsWaitText(t, tt, i18n.TextIn(i18n.English, "pairNeedsTitle"))
+	if calls := settingsPortCalls(f); !slices.Equal(calls, []string{`PUT /api/web {"port":9000}`}) {
+		t.Errorf("the computer was asked %q", calls)
+	}
+}
+
+// A port that the computer cannot use is said under the field, which holds the
+// computer's port; the phone stays paired.
+func TestABusyPortKeepsTheComputersPort(t *testing.T) {
+	f := settingsServer(t)
+	f.busyPort = 9000
+	root, tt := settingsOnPort(t, f)
+	settingsTypePort(t, tt, "9000")
+	tsWaitText(t, tt, "Use port 9000?")
+	press(t, root, tt, "", i18n.TextIn(i18n.English, "setPortOk"))
+	why := "Port 9000 cannot be used: listen tcp :9000: bind: address already in use"
+	tsWaitText(t, tt, why)
+	tsShot(t, tt, "settings-port-busy")
+	if got := settingsPortField(t, root); got != "8443" {
+		t.Errorf("the field holds %q after the refusal, want the computer's port", got)
+	}
+	if session := root.Service().Status().Session; session == app.NeedsPairing {
+		t.Errorf("the phone must pair again after a port that was refused")
+	}
+	if snacks := tt.Texts(); slices.Contains(snacks, i18n.TextIn(i18n.English, "errRejected")) {
+		t.Errorf("the refusal is said twice: %q", snacks)
+	}
+	// What is typed next takes the reason away.
+	settingsTypePort(t, tt, "9001")
+	tsWaitText(t, tt, "Use port 9001?")
+	if tsHas(tt, why) {
+		t.Errorf("the reason of the port before stays: %q", tt.Texts())
+	}
+}
+
+// Saving the extra environment with a line that cannot be read sends nothing, and
+// names the lines: the computer would otherwise lose the variable of a line with a
+// mistake. Once they are put right, the variables are read as the desktop reads them.
+func TestTheEnvironmentIsNotSavedWithALineThatCannotBeRead(t *testing.T) {
+	f := settingsServer(t)
+	root, tt := settingsWindow(t, f)
+	settingsWaitLoaded(t, root)
+	settingsWaitSections(t, tt)
+	fill := func(text string) {
+		t.Helper()
+		for _, n := range root.env.Reg.Nodes() {
+			if n.Role == kit.RoleTextField && n.Name == i18n.TextIn(i18n.English, "extraEnv") {
+				n.Fill(text, false)
+				tsSettle(tt)
+				return
+			}
+		}
+		t.Fatalf("no field of the environment: %q", shownTexts(root))
+	}
+	// The button of the environment is the one after that of the executable.
+	save := func() {
+		t.Helper()
+		var found *kit.Node
+		for _, n := range root.env.Reg.Nodes() {
+			if n.Role == kit.RoleButton && n.Name == i18n.TextIn(i18n.English, "save") {
+				found = n
+			}
+		}
+		if found == nil {
+			t.Fatalf("no button saves: %q", tt.Texts())
+		}
+		found.Click()
+		tsSettle(tt)
+	}
+	fill("HTTP_PROXY http://proxy:3128\n#NO_PROXY=localhost\nexport FOO=bar\n  BAZ = 1")
+	save()
+	tsWaitText(t, tt, "Lines 1, 3 are not KEY=VALUE.")
+	tsShot(t, tt, "settings-environment-invalid")
+	time.Sleep(20 * time.Millisecond)
 	for _, call := range f.tsRecorded() {
-		if strings.HasPrefix(call, "PUT /api/web") {
-			t.Fatalf("an out-of-range port was sent: %q", call)
+		if strings.HasPrefix(call, "PUT /api/settings") {
+			t.Fatalf("a field with lines that cannot be read was saved: %q", call)
 		}
 	}
-	for range 5 {
-		tt.Key(0, ui.KeyBackspace)
+	fill("HTTP_PROXY=http://proxy:3128\n#NO_PROXY=localhost\nFOO=bar\n  BAZ = 1")
+	if tsHas(tt, "Lines 1, 3 are not KEY=VALUE.") {
+		t.Errorf("the lines are still said after the field was changed: %q", tt.Texts())
 	}
-	tt.Type("9000")
-	tt.Key(0, ui.KeyEnter)
-	settingsWaitCall(t, tt, f, `PUT /api/web {"port":9000}`)
+	save()
+	want := `PUT /api/settings {"extraEnvironment":{"BAZ":"1","FOO":"bar","HTTP_PROXY":"http://proxy:3128"}}`
+	settingsWaitCall(t, tt, f, want)
 }
 
 // A value of the configuration that holds a list says that it is set in config.yaml,

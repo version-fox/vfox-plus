@@ -25,7 +25,10 @@
 
 - **Compact**（< 600 dp）：底部导航条。
 - **Medium 及以上**（≥ 600 dp）：起始边导航栏。菜单按钮在折叠栏（图标下标签）与
-  展开栏（图标旁标签）间切换；选择记住（`railExpanded`）。
+  展开栏（图标旁标签）间切换；选择记住（`railExpanded`；网页界面保存在浏览器里）。折叠栏里菜单按钮、
+  [运行环境](#运行环境)切换器与各目的地居中，展开栏里它们的图标对齐成一列。窗口矮到放不下整条导航栏时
+  （例如横屏的手机），网页界面省去应用标志、排得更紧，低于 400 dp 时切换器下方也不显示名称；
+  仍放不下时导航栏可以滚动。
 
 页面置于圆角面板，距窗口边缘 16 dp。目的地切换在会画转场的界面（网页界面）里用 fade through，在桌面与
 手机端应用上立即切换（见[设计系统](design-system.md#动效)）。选中目的地图标填充，其余描边。
@@ -104,15 +107,19 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
 
 - 查找版本时：`installVfoxLooking` 配加载指示器；
 - 之后说明装什么、装到哪里（`installVfoxPlan`，适用时加 `installVfoxReplaces`、`installVfoxInsteadOf`），
-  `installVfoxOrTerminal` 下是各包管理器的命令（名称、`installVfoxUnsigned` 与复制按钮），`installVfoxRelease`，操作为
-  `actionCancel` 与 `installVfoxConfirm`；
+  `installVfoxOrTerminal` 下是安装 vfox 的其他[方式](vfox-cli-contract.md#安装-vfox)，每种有名称（vfox 的安装脚本用
+  `installVfoxScript`，包管理器用它的名称，仓库不签名的加 `installVfoxUnsigned`）、说明（脚本：`installVfoxNoteScript`，
+  更新镜像提供它时再加 `installVfoxNoteMirror`）与复制按钮：先是 `installVfoxNoAdministrator` 与不需要管理员的方式，
+  然后是带箭头的文字按钮 `installVfoxMore`，它展开需要管理员的方式，起初折叠，没有这类方式时不出现；
+  `installVfoxRelease`，操作为 `actionCancel` 与 `installVfoxConfirm`；
 - `installVfoxDownloading` 配波浪进度条与百分比，然后 `installVfoxWriting` 配不确定进度条；`actionClose` 后继续进行；
 - 完成时 `installVfoxDone`，在本机上还有 `installVfoxActivate` 与 `installVfoxTerminals`（打开总览的[终端](#终端)）；
 - 失败以错误色显示原因，带命令与 `actionRetry`。
 
 网页界面在电脑表明能安装 vfox 后才提供安装器（`HEAD /api/vfox/installer`，旧版本 vfox+ 回答 404）；电脑之外的
 环境须在运行且进入过。它的 `installVfoxActivate` 说的是电脑上的终端（网页并不运行在电脑上）；它不知道所选的可执行
-文件，因此没有 `installVfoxInsteadOf`。对话框在窄窗口中是底部面板，命令滚动时操作按钮保持可见。
+文件，因此没有 `installVfoxInsteadOf`。对话框在窄窗口中是底部面板，命令滚动时操作按钮保持可见。旧版本 vfox+ 的电脑不给
+方式的名称，也不说哪些需要管理员，所以网页界面把它发来的命令只列在 `installVfoxOrTerminal` 下，不带 `installVfoxNoAdministrator`。
 
 手机端应用与网页界面一样在电脑能安装时提供安装器：vfox 缺失时，或电脑上、进入过的环境里 vfox 无法运行时；vfox 过旧时在
 环境条下方带 `installVfoxUpdate`。对话框每次打开都重新读取安装状态；失败且没有计划、或装完的 vfox 又失效时让电脑重新查找
@@ -121,6 +128,8 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
 
 ## 总览
 
+页面的各组就是它的分区，每个分区有[分区标题](design-system.md#字体)，比分组的标题大，引导视线沿页面往下走。
+
 - 页眉：`navOverview`、`homeSubtitle`（`vfox <版本>`）与可执行文件路径，刷新按钮重新列出插件并再次询问各项目。
 - `overviewActivity`（有安装在排队或运行、或本次启动后结束过，或有其他任务在排队或运行时）：所有环境安装的
   [画面](design-system.md#图画)，用页眉所选的模式（`activityConveyor`、`activityOrbit`、`activityLoom`、
@@ -128,16 +137,20 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
   安装的各阶段（解析、带百分比的下载、校验、解包、已安装，标出已完成、进行中、失败或取消的那个）；运行中的任务与前两个
   排队任务按[任务列表](#任务)的行与顺序显示，其余排队的合为 `tasksMoreQueued` 一行，点击打开列表（只多一个时直接
   列出），页眉带 `tasksAll`。没有安装时不画图，也没有模式选择。
-- `overviewAttention`（待处理）：
-  - 每个缺版本的[项目](#项目)一项：`overviewMissing`、缺少的版本（`golang 1.27.0, nodejs 22`；超过四个时写前三个与余数
-    `+17`），安装能补上其中一些时带 `overviewInstall`（补齐）。点击打开该项目；
+- `overviewAttention`（待处理），一眼就能把出问题的与其余的分开（[有多严重](design-system.md#颜色)）：出错的那一行用错误
+  配色，头像上有对应严重程度的徽标（错误的圆形、警告的三角、提示的信息图标），出问题或需留意的标题用强调字重。这个分区里的
+  第一个操作是页面的填充按钮，其余是 tonal 按钮：
+  - 每个缺版本的[项目](#项目)一项，错误配色，方块标记上带错误徽标：`overviewMissing`、缺少的版本（`golang 1.27.0, nodejs 22`；
+    超过四个时写前三个与余数 `+17`），安装能补上其中一些时带 `overviewInstall`（补齐），对第一个这样的项目它就是这一分区的填充按钮。
+    点击打开该项目；
   - 有 vfox 可以链接的[系统里的 SDK](#系统里的-sdk) 时：带数量的 `systemOverview` 与打开其页面的 `systemView`；
   - vfox 与已安装 SDK 的健康状况，来自 `vfox doctor --json`（见 [CLI 契约](vfox-cli-contract.md#健康别名与链接版本)）。
     第一次自动询问，任务结束时、点击页眉按钮时，以及桌面端窗口重新获得焦点且报告超过一分钟时再问。vfox 未被要求忽略的结果里最严重的五条各一项
     （先错误、再警告、再提示，同级按 vfox 的插件与版本顺序）：
-    插件头像（与插件无关的用 `health` 图标）、用应用语言写的简短说明（`findingTitle…`，带 `<插件>@<版本>`；应用不认识的
-    检查项显示 vfox 的消息）、严重程度（`findingSeverityError`、`findingSeverityWarning`、`findingSeverityNotice`），
-    项尾是应用能做的事（见[健康结果](#健康结果)）。点击显示详情。超过五条时，下面的按钮 `findingsShowAll` 列出全部，`findingsShowFewer` 收回前五条；不超过五条时
+    插件头像（与插件无关的用 `health` 图标，上面带严重程度的徽标）、用应用语言写的简短说明（`findingTitle…`，带 `<插件>@<版本>`；
+    应用不认识的检查项显示 vfox 的消息）、用文字写出的严重程度（`findingSeverityError`、`findingSeverityWarning`、
+    `findingSeverityNotice`），项尾是应用能做的事（见[健康结果](#健康结果)），在它前面的各行都没有按钮时它是这一分区的填充按钮，
+    否则是 tonal 按钮。点击显示详情。超过五条时，下面的按钮 `findingsShowAll` 列出全部，`findingsShowFewer` 收回前五条；不超过五条时
     `doctorProblems` 给出数量。vfox 关于发问进程本身的结果
     （它的 shell 未激活）不列在其中（下面的[终端](#终端)说明哪里激活了 vfox）。询问失败时显示其消息与 `doctorCheck`；
   - 没有其他可报告的内容时是一项 `doctorNoProblems` 加 `doctorCheck`。
@@ -165,7 +178,8 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
 - 项尾：已激活时是填充标记（`current`），应用能激活时是 `shellActivate`，然后是展开按钮（`shellDetails`）。
 - 展开后显示程序路径、激活 vfox 的文件（`shellActivatedIn`），或[激活方法](vfox-cli-contract.md#激活-shell)的说明与带复制
   按钮的命令（启动文件里的一行用 `homeShellBody`，Nushell 用 `homeShellOnce`，Clink 用 `homeShellScript` 与
-  `homeShellGetScript`），以及提示（`shellNote…`）与各自可复制的命令。
+  `homeShellGetScript`），以及提示（`shellNote…`）与各自可复制的命令。这个命令就是应用写入的那一行：vfox 所在文件夹不在任何 `PATH` 里时，它按
+  完整路径调用 vfox；按名字调用它的那一行会让 shell 无法处于激活状态（`shellNoteNotOnPath`，带按路径调用它的那一行）。
 - `shellActivate` 先询问（`shellActivateTitle`；`shellActivateFile` 写明要改的文件，只需运行一次的命令用
   `shellActivateOnce`），然后[写入激活](vfox-cli-contract.md#按需激活)，并说明新窗口是否用上所选版本
   （`shellActivated`）、是否仍被某项阻止（`shellActivatedBlocked`，保持展开），或为什么失败（`shellActivateFailed`）。
@@ -246,10 +260,13 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
 - **空**：花形上的 `projectsEmptyTitle` / `projectsEmptyBody` 配 `projectsAdd`，下方是建议。
 - **详情**：方块标记、名称、路径（可选中、等宽）、刷新按钮；手动添加的项目有菜单 `projectsRemove`（文件保留）。安装能补上
   缺失时，填充按钮 `projectsInstallMissing` 为每个这样的工具排队 `vfox install --yes <插件>@<版本>`；缺的插件 vfox 会自己添加。
+  不可交给 vfox 的工具（如版本是路径，见 [CLI 契约](vfox-cli-contract.md#进程)）从不安装：该项显示
+  `projectsRefusedPath` 或 `projectsRefusedName`，不提供任何可运行的操作，`projectsInstallMissing` 与总览也不计入它。
   然后是工具的分段列表：头像、`<插件> <版本>`，以及 `projectsUses`、`projectsNotInstalled`、`projectsPluginMissing` 或
-  `projectsCandidates`（部分版本号或别名对应的已安装版本）。项尾：一切正常时是勾号，安装中显示任务进度，`projectsInstall`，
-  或使用候选版本的 `projectsUse`（多个候选时为拆分按钮），在该文件夹中排队 `vfox use --project <插件>@<版本>`。插件已添加的项
-  点击后在工具链中打开，没有任务在安装它时项尾还有菜单 `projectsRemoveTool`，在该文件夹中排队
+  `projectsCandidates`（部分版本号或别名对应的已安装版本）。项尾：一切正常时是勾号，有任务时显示它的进度，`projectsInstall`，
+  或使用候选版本的 `projectsUse`（多个候选时为拆分按钮），在该文件夹中排队 `vfox use --project <插件>@<版本>`。一项的任务
+  是安装文件所要求的那个版本，或在本文件夹中让插件使用或停用版本的任务；插件的其他任务不在这里显示。插件已添加的项
+  点击后在工具链中打开，没有显示任务时项尾还有菜单 `projectsRemoveTool`，在该文件夹中排队
   `vfox unuse --project <插件>`：vfox 把这个工具从 `.vfox.toml` 里删掉。列表下的 `projectsAddTool` 打开对话框（`projectsAddToolTitle`），选一个已安装插件及其一个版本，
   排队在项目中使用。没有 `.vfox.toml` 时：`projectsNoFileTitle` / `projectsNoFileBody` 配 `projectsAddTool`。读不了的文件夹：
   `projectsError`、原因与重试。
@@ -261,8 +278,9 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
 
 列表-详情布局。页宽 ≥ 840 dp 时列表（360 dp）与详情并排。详情窗格从不为空：没选插件时显示
 第一个有使用中版本的插件，没有就显示第一个插件（页面只是显示它，并不把它当作选中项），切换选中
-fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它的动作）占满整页。窄页列表与详情沿
-横向 shared axis 互换，详情有返回按钮。
+fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它的动作）占满整页。并排时列表与详情
+各自滚动：改选另一项时列表停在原处，详情从顶部开始（网页界面在字号更大时加宽列表，最多占页面的五分之二）。
+窄页列表与详情沿横向 shared axis 互换，详情有返回按钮。
 
 ### 列表
 
@@ -287,14 +305,16 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 **版本**列出已安装版本，新版在前，各带说明用途的标签：当前版本的 `versionGlobal`、每个使用它的项目的
 `versionInProject`、`versionLinked`（第二行以它指向的文件夹结尾）、`versionCopyOf`，以及每个别名的 `@<别名>`。健康检查认为有
 问题的版本带 `warning` 图标的标签：变化了的用 `driftTag`，其余用严重程度；它的菜单第一项是 `findingDetails`，显示该
-[结果](#健康结果)。
+[结果](#健康结果)。vfox 可运行时，页面展示某个插件的版本且健康检查的报告已过期，就会自己去请求这份报告，
+不论此前访问过哪个页面：直接通过地址打开该页面，标签同样会显示。
 
 - 当前版本有填充 `current` 图标与强调标签，其它行没有图标；菜单提供
   `versionUseInProject`、`versionUnuse`、`versionCopyPath`、`versionReinstall`
   （`vfox install --reinstall`）、`aliasSet`（[别名对话框](#选择与名称)）与 `versionUninstall`。
 - 其它版本为分割按钮：`versionUse` 设全局默认；菜单提供 `versionUseGlobally` 与
   `versionUseInProject`。溢出菜单提供 `versionCopyPath`、`versionReinstall`、`aliasSet` 与
-  `versionUninstall`。
+  `versionUninstall`。`versionCopyPath` 把 vfox 所说的该版本所在目录放进剪贴板（`vfox info <插件>@<版本>`；网页界面向电脑
+  请求它，见[协议](remote-protocol.md#sdk-详情)），`versionUnuse` 放弃全局版本（`vfox unuse --global`）。
 - 版本有任务运行时动作变加载指示器。
 - 空：`sdkInstalledEmpty` 配 `sdkBrowseVersions`。能查找本机已装版本的插件，先显示 `detectTitle`（见[链接已装版本](#链接已装版本)）。
 - 有配置档案的插件，版本名称会被拆开，标题下第二行显示发行版（`Temurin`、`OpenJDK`）与
@@ -362,9 +382,15 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 - 重装版本：`findingReinstallTitle` 配 `findingReinstallBody`，危险确认 `versionReinstall`。vfox 不拥有的链接版本不提供
   重装。
 - 项目中使用：`useProjectTitle` / `useProjectBody`，目录框配浏览按钮；目录必须存在
-  （`useProjectInvalid`）。
+  （`useProjectInvalid`）。浏览器无法指定电脑上的文件夹，所以网页界面改为列出项目（`useProjectList`），让用户选其一，
+  再用 `useProjectConfirm` 确认（没有项目时显示 `useProjectNone`）；只有一个项目时它已被选中。
 
 对话框按弹簧缩放进入。
+
+发送用户在其中输入或选择的内容的对话框（按名称安装、链接、别名、插件来源或文件、变量的值、搜索所列内容的选择、项目的工具、
+电脑建议的文件夹）会一直留着，直到电脑接受；请求进行时它的按钮处于等待状态，再按一次不会再发送。电脑拒绝时，在第一个文本框下说明原因
+（回答带错误码时，用页面语言的措辞，见[错误](remote-protocol.md#错误)），对话框保留已输入的内容；对话框已关闭后才到来的拒绝用消息说明。
+应用没有附带的值，会在对话框之上询问，无论怎么回答，对话框都留在询问之下。[手机端应用](#手机端应用)也是这样。
 
 #### 选择与名称
 
@@ -374,8 +400,10 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   选中即关闭对话框并列出该项。
 - **按名称安装**（`installName…`）：字段 `installNameField`，接受 `vfox install` 中 `<插件>@` 后面的部分
   ，字段下是该插件档案里的指南（名称怎么写）；有档案的插件还有 `installNameExamples`，每个简写一个筛选 Chip，点击
-  填入字段，并显示当前所输简写的含义。空名称（`installNameRequired`）、含空格或以短横线开头的名称
-  （`installNameInvalid`）会被拒绝。开关 `installUseAfter`（默认关）加上 `--use`。确认后排队
+  填入字段，并显示当前所输简写的含义。空名称（`installNameRequired`）会被拒绝；含空白或 `@`、以短横线开头、
+  或是路径（含 `/` 或 `\`，或就是 `.`、`..`）的名称也会被拒绝（`installNameInvalid`）。vfox 会把版本原样拼进它的
+  文件夹路径，并在安装某个版本前先删除它的文件夹，所以路径永远不会交给它；手机和网页界面在询问电脑之前就拒绝。
+  链接对话框与别名对话框对它们所接受的名称说法相同。开关 `installUseAfter`（默认关）加上 `--use`。确认后排队
   `vfox install --yes [--use] <插件>@<名称>` 并打开任务列表。
 - **链接**（`linkPath…`）：vfox 列出该版本用的名称（`linkVersionField`，规则同版本名称）与放着 SDK 的目录
   （`linkPathField`，带浏览按钮，必填），以及开关 `linkForce`（默认关），让已链接的版本指向别处
@@ -399,7 +427,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 - 搜索栏（`pluginsSearchHint`，匹配名称与主页）与连接按钮组
   `pluginsFilterAll` / `pluginsFilterOfficial` / `pluginsFilterCommunity`。
 - 响应式网格卡：头像、名称、官方 `verified` 图标（tooltip `pluginsOfficial`）、仓库路径、
-  打开主页按钮、`pluginsAdd`——已安装显示 `pluginsAdded`，点击在工具链中打开该插件。
+  打开主页按钮、`pluginsAdd`——已安装显示 `pluginsAdded`，点击在工具链中打开该插件。网页界面里每列至少宽 15 rem，
+  字号更大时一行放得下的卡片更少。
 - `pluginsAddCustom` 要来源（URL 或 `.zip` / `.lua` 文件路径，文件选择器限类型，
   标签 `pluginsCustomFileType`）与可选别名。vfox 会搬走本地 `.lua` 文件，故应用传
   临时拷贝（见 [CLI 契约](vfox-cli-contract.md#已知问题)）。
@@ -423,15 +452,21 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 
 - 标记：加载指示器（运行中）、排队时在队列中的位置（每个运行环境从 1 单独计）、`error`（失败），其余为它所涉插件的
   头像，让大量安装的行彼此区分（与插件无关的用 `succeeded` 或 `cancel`）；
-- 标题（`taskInstall`、`taskUse` 等）与状态文本，电脑有多个运行环境时状态文本前带环境名；失败显示 vfox 错误信息；
+- 标题（`taskInstall`、`taskUse` 等）与状态文本，电脑有多个运行环境时状态文本前带环境名；失败的任务在其后用错误色显示 vfox
+  的错误信息，最多两行（网页端在展开的行里，于输出上方完整显示）；
 - 安装中显示波浪进度；
 - 取消（排队或运行中）、重试（失败或取消）与展开输出开关：命令行与等宽可选输出
-  块，配复制按钮。已完成任务只保留最新 500 行，更早的只计数不显示
-  （`taskDroppedLines`）。
+  块，配复制按钮；新的输出行到达时，输出块跟随到末尾，除非用户已把它从末尾向上滚动（滚回末尾后再次跟随）。已完成任务只保留最新 500 行，
+  更早的只计数不显示（`taskDroppedLines`）。
 
 其它页时任务完成弹 snack bar（`taskSucceeded`），电脑有多个运行环境时带环境名（`taskInEnvironment`）。失败（`taskFailed` 加 vfox 消息）
-常驻至手动关闭，提供打开任务列表的 `taskView`；任务条正在显示该失败的页面除外。snack bar 位于任务条上方；网页端中，
+常驻至手动关闭，提供打开任务列表的 `taskView`；任务条正在显示该失败的页面除外。界面读过一次列表之后，首次出现在列表中的任务如果已经结束，同样
+会提示：vfox 立即失败的任务会在界面再次读取列表之前就结束，而没有任务条的总览除了一行记录之外什么也看不到。手机会与不同的电脑配对，对每一台都重新开始：它读到某台电脑的第一份
+列表时什么也不提示，因为在那之前已经结束的任务不算新消息。snack bar 位于任务条上方；网页端中，
 与正在显示的消息相同的 snack bar 取代它，一个操作产生的多个任务不会叠出同样的消息。
+
+网页界面用错误色的消息说明请求为何失败（用电脑给出的原因），四秒后消失。它与 snack bar 排在同一叠里，
+这一叠位于任务条和选择工具栏上方，随它们的高度而定；窄窗口上底部打开着对话框或底部面板时，这一叠显示在顶部。
 
 ## 设置
 
@@ -446,25 +481,48 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   网页界面，所以没有给它的开关。轻量模式（`settingsLightweight`，让应用在没有窗口时为其他设备继续运行的开关；
   需要其他设备，关闭时副标题会这么说，`settingsNeedsOtherDevices`）。允许其他设备时，列表增加端口（`settingsWebPort`，文本框，按 Enter 或离开文本框时保存，
   不是 1024 到 65535 的端口会被拒绝）、公网地址（`settingsWebPublicAddress`，文本框：反向代理、隧道或网关发布
-应用所用的地址，配对链接与二维码会带上它）、公网隧道（`settingsPublish`，先要求确认的开关：Cloudflare 快速隧道）、
+应用所用的地址，配对链接与二维码会带上它）、公网隧道（`settingsPublish`，先要求确认的开关：Cloudflare 快速隧道；隧道自己结束时，
+  副标题会说明它已停止及原因，`settingsPublishEnded`）、
 *配对手机*（`webPair`：本机的地址，以及一个对话框，里面有配对链接的
-  二维码、链接本身、本机有多个地址时的地址选择，和 `webPairNew`），以及证书（`webCertificate`：
-  由应用生成，或用户自己的文件，SHA-256 指纹分行显示且可选中）。轻量模式开启且其他设备已允许时，
-  *退出 vfox+*（`webQuit`，先确认）结束应用，因为关闭窗口不再退出它。没有窗口时，应用在托盘里有一个
+  二维码、链接本身、本机有多个地址时的地址选择，和 `webPairNew`；网页界面的对话框还显示证书指纹，
+  供另一台设备核对），以及证书（`webCertificate`：
+  由应用生成，或用户自己的文件，SHA-256 指纹分行显示且可选中）。有设备配对之后，列表后面多出单独的一组：*已配对设备*（`webDevices`）。
+  每台设备一行，前面是头像（每行都用同一个图标就分不出谁是谁），标题是设备是什么（`webDeviceBrowser`、`webDeviceGateway`、
+  `webDevicePhone` 或 `webDeviceOther`，后面用间隔号接上它自报的内容，如*浏览器 · Firefox · Windows*），各行说明它什么时候配对、
+  最近什么时候有请求（`webDeviceSeen`）、从哪个地址配对（`webDeviceFrom`）、由哪台设备邀请（`webDeviceInvitedBy`，那台设备已不再配对时
+  是 `webDeviceInvitedByGone`），末尾是*撤销*按钮（`webDeviceRevoke`），点击后先确认，对话框是破坏性的那种（`webDeviceRevokeTitle`、
+  `webDeviceRevokeBody`）。没有设备配对时这一组不显示：空列表说不出上面的二维码没说过的东西。网页界面本身就是连接的设备之一，
+  所以它的页面遵循这些规则：关闭其他设备（`webRemoteOffTitle`）和改用另一个端口（`webPortTitle`）之前先询问，询问是破坏性的那种，并说明
+  这个浏览器和所有已配对的设备都需要重新配对，因为两者都会结束电脑的全部会话，这个浏览器的也不例外；电脑先回答，页面随后用一条常驻的消息
+  说明它已断开连接（`webRemoteOffDone`、`webPortChanged`），而不是无休止地重连，并给出*重新配对*（`pairAgain`），它通向网关的页面。
+  电脑无法监听的端口会被拒绝（409，`refusalPortUnavailable`）且不保存任何内容：端口那一行用电脑的话说明原因，文本框恢复为已设置的端口。
+  页面所连接的那台设备的行有标记（`webDeviceThis`），撤销它，或撤销邀请过它的设备之前，询问会说明这个浏览器的连接会随之结束
+  （`webDeviceRevokeThisBody`）；之后页面会这么说（`webDeviceRevoked`），对其他设备也是如此。轻量模式开启且其他设备已允许时，
+  *退出 vfox+*（`webQuit`，在每个界面里都是填充色调的“tonal”按钮，因为它所要求的确认才是用错误色的那个）在确认之后结束应用，因为关闭窗口不再退出它。没有窗口时，应用在托盘里有一个
   图标（`trayToolTip` 说明它是什么），菜单有*打开 vfox+*（`trayOpen`）和*退出 vfox+*（`webQuit`，不再确认：没有窗口可以问）。图标是应用图标的狐狸，不带底板；见
   [架构](architecture.md#托盘)。
 - **SSH 主机**（桌面端）：用户添加、编辑和移除的[主机](#ssh-主机)。
 - **vfox**：可执行文件及其来源（`settingsExecutableDetected`、
   `settingsExecutableCustom` 或 `settingsExecutableMissing`）与版本、浏览按钮，自定义
   可执行文件配 `settingsExecutableDetect`；额外环境变量 `KEY=VALUE` 行，校验
-  （`settingsEnvironmentInvalid`）。它们属于当前显示的运行环境，电脑之外的环境在分区标题写明环境名
+  （`settingsEnvironmentInvalid`）。保存会整体写入这些行，所以文本框跟随已保存的内容，插件的选项和其他设备
+  也会改它：它们改动后文本框重新填入，已输入而未保存的内容保留，别处改过的每个变量在其中添加、修改或删去。
+  它们属于当前显示的运行环境，电脑之外的环境在分区标题写明环境名
   （`environmentSettingsHeader`），vfox 路径在对话框中输入（`environmentExecutableChange`、
-  `environmentExecutableTitle`）；下面的 vfox 配置也是该环境的。
+  `environmentExecutableTitle`）；下面的 vfox 配置也是该环境的。这些行的读法与桌面一致
+  （`settings.ParseEnvironmentLines`）：空行与以 `#` 开头的行跳过，名称由字母、数字和 `_` 组成且不以数字开头，名称与值两侧的空白会去掉。
+  网页界面在文本框下指出不符合的那一行，如 `settingsEnvironmentInvalid` 所说的*第 2 行不是 KEY=VALUE 格式*，有这样的行时不保存任何内容，
+  因为保存会替换全部变量，会让那一行的变量被删掉。可执行文件或变量的文本框中已输入但尚未保存的内容会按运行环境保留，直到保存为止：
+  页面因为保存了另一个字段、选了应用语言或别的客户端的任务结束而重新读取设置时，绝不会替换它；每个保存按钮只发送它旁边的那个字段。
 - **vfox 配置**：[CLI 契约](vfox-cli-contract.md#配置)每键一编辑器——布尔开关（含
   `diagnostics.onUse`）、`legacyVersionFile.strategy` 与 `path.mode` 菜单（`pathModeLegacy`、
-  `pathModeBaseline`、`pathModeAggressive`）、其余文本框（回车或失焦保存；清空重置），未知键 `configOther`。保存列表或表的键
+  `pathModeBaseline`、`pathModeAggressive`）、其余文本框（回车或失焦保存；清空重置；vfox 拒绝的值让位给它保留的值），未知键 `configOther`。保存列表或表的键
   （如 `path.preserve`、`diagnostics.ignore`）`vfox config` 无法设置，按 vfox 打印的样子显示，带 `configListReadOnly`，非空时
-  带 `actionReset`。`aliases` 不在这里编辑：插件的别名在它的选项里。
+  带 `actionReset`。`aliases` 不在这里编辑：插件的别名在它的选项里。网页界面列出每个键及其值，各有一个菜单：
+  *修改*打开带输入框的对话框，清空即重置该键，vfox 拒绝这个值时对话框保持打开并显示电脑给出的原因；
+  *重置*把该键恢复为默认值。
+- **应用更新**（桌面端）：版本与检查新版本，有新版本时提供其安装包或发布页；以及更新镜像（`updateMirror`，GitHub
+  下载的前缀）：回车或失焦保存的文本框，设置在别处改变时它跟随。
 - **关于**：应用名、版本与许可证，源码与 vfox 文档链接，依赖开源许可证含打包的
   Material Symbols 图标（Apache-2.0，Google）。
 
@@ -473,9 +531,12 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 - 纯图标按钮都有 tooltip，同时作为无障碍名。
 - 选中项、开关、按钮组暴露选中状态。
 - 标题标记为标题。
+- 对话框和底部面板获得键盘焦点，打开期间一直保持，关闭后交还原处；它后面的内容收不到按键。网页界面在页面
+  切换时（包括按浏览器的返回键）关闭浮在页面上的内容，确认对话框也在其中。
 - 平台要求减少动态效果时全部动效瞬时或静止，除非用户在桌面上选了完整动画（`motionFull`）；桌面上选了减弱动画
   （`motionReduced`）时也如此（见[设计系统](design-system.md#动效)）。
-- 文本跟平台字号；布局换行不裁剪。
+- 文本跟平台字号；布局换行不裁剪。网页界面的字号用 `rem`，跟随浏览器设置的字号；导航标签以及头像和
+  图块上的字母最多放大到 130 %。
 
 ## 手机端应用
 
@@ -497,10 +558,29 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 *相册*（二维码的图片）。*连接* 检查电脑，并打开对话框 *信任这台电脑吗？*。对话框在检查时显示 *正在检查电脑…*，之后显示电脑证书的指纹，
 并有 *取消* 与 *信任并配对*。指纹与之前配对时的不同时，一行红字会提醒。只有人点击 *信任并配对*，手机才会配对。
 
-设置里有 *这台手机* 卡片（它配对的电脑、*配对新链接* 与 *断开连接*）、其他设备的连接（*连接*：*其他设备*，含端口与
-轻量模式；*配对手机*；以及 *退出 vfox+*，它退出电脑上的应用）、*应用*（*vfox 可执行文件*、*应用语言*、*界面语言* 与
-*环境变量*）与 *vfox 配置*，即 vfox 的配置。应用语言是电脑的，手机在电脑上设置它。界面语言是手机自己的偏好，只改变手机的
-界面：可以跟随系统的语言，也可以固定为英文或简体中文。
+对话框属于它打开时手机所显示的电脑与运行环境：手机改为显示另一个环境或另一台电脑、或什么都不显示时（例如电脑不再列出所选环境、
+手机与另一台电脑配对、电脑不再接受这台手机），它就关闭，按钮也不再起作用。选择运行环境的对话框只属于电脑，配对的对话框（电脑
+正是靠它改变的）两者都不属于。发送人在其中所填内容的对话框（按名称安装、链接、别名、插件的来源或文件、vfox 配置项或变量的值、
+项目的工具）会一直开着，按钮处于等待，直到电脑接受。电脑拒绝时，会在第一个输入框下用它自己的话说明原因，对话框保留所填内容；
+对话框关闭之后才到的拒绝，以及页面不经对话框排队的任务被拒绝，都用 snackbar 说明。卸载版本与移除插件的确认以所做的事为标题，用
+等宽字体写出插件名（卸载时还有版本），地方不够时它会断开；并说明会丢掉什么：`versionUninstallBody`，正在使用的版本是
+`versionUninstallCurrentBody`，移除插件是带随插件一并删除的已安装版本数的 `sdkRemoveBody`。
+
+设置里有 *这台手机* 分组，与其他分组一样是分段列表（*已连接到* 它配对的电脑，带 *断开连接*；以及 *配对新链接*）、其他设备的连接
+（*连接*：*其他设备*；*端口*，自成一行的输入框，名称是 `webPort`，只有所填的不是端口时才写出范围（`setPortRange`）；*配对手机*，图标是
+`qrCode`；轻量模式；以及 *退出 vfox+*，它退出电脑上的应用，按钮是 tonal 的，因为它要求的确认才是用错误色的那个）、*应用*
+（*vfox 可执行文件*、*应用语言*、*界面语言* 与 *环境变量*）与 *vfox 配置*，即 vfox 的配置。应用语言是电脑的，手机在电脑上设置它。
+界面语言是手机自己的偏好，只改变手机的界面：可以跟随系统的语言，也可以固定为英文或简体中文。卡片里的单选（各种语言）在标签放得下
+时让各段分享卡片的宽度，放不下时改为下拉菜单。
+
+关闭其他设备与更改端口都会结束电脑的所有会话，这台手机的也一样：两者都先询问（`setRemoteOffTitle`、`setPortTitle`），并说明
+这台手机和所有已配对的设备都需要重新配对。端口框里是另一个端口、按回车或离开输入框时才询问，问过之后输入框恢复为电脑的端口。
+电脑无法绑定的端口以 409 回答，什么也不保存：输入框用电脑的话说明原因（`setPortRefused`），手机仍保持配对。电脑改了端口或关闭了
+其他设备之后，手机忘记它的会话并显示配对页（*需要重新配对*）。
+
+*环境变量* 每行一个 `KEY=value`，读法与桌面相同（`settings.ParseEnvironmentLines`）：空行与以 `#` 开头的行跳过，名称由字母、数字和
+`_` 组成且不以数字开头，名称与值两侧的空白去掉。不符合的行会在输入框下标出（`setEnvInvalidLine`、`setEnvInvalidLines`：*第 2 行不是
+KEY=VALUE 格式*，与桌面的 `settingsEnvironmentInvalid` 一样），有这样的行时不保存任何内容，因为保存会替换全部变量，会让那一行的变量被删掉。
 
 总览画与桌面相同的[图](design-system.md#图画)，数据来自电脑的[场景](remote-protocol.md#场景)：进行中是手机所选模式的安装
 画面及其阶段（模式由手机选择并记住），在用版本画成地图或列成列表，同样由手机选择并记住。手指只左右转动图，在图上竖直滑动
@@ -509,3 +589,42 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 总览列出[健康结果](#健康结果)、[系统里的 SDK](#系统里的-sdk)（工具链的 `detect` 图标也能打开其页面）与电脑的[终端](#终端)。
 
 它的组件、颜色、形状与弹簧与桌面相同，见[设计系统](design-system.md#手机端应用)。
+
+## 网关的页面
+
+除了 Web 界面，网关（[架构](architecture.md#网关)）还提供几个自己的页面：给还没有配对的浏览器的、给已经配对的浏览器的，以及对每一种
+被拒绝的请求的。它们用[设计系统](design-system.md#网关的页面)绘制，一次只用一种语言（[怎么选](i18n.md#网关的页面)），
+每个页面不用脚本也能用。每个页面顶部是应用的标志和网关的名称，以及语言：*English* 和*简体中文*组成的连接按钮组，每个名称用它自己的语言写，
+页面当前的语言是填充的。页面的标题既是它的标题，也是标签页的名字；标题上方的图标放在一个大形状上。
+
+| 页面 | 在哪里 | 说什么、做什么 |
+| --- | --- | --- |
+| 配对此浏览器 | `/`，浏览器还没有配对 | 网关是什么，以及两行：打开网关打印的配对链接（在哪里看、怎么得到另一个），核对证书（网关的指纹，带*复制*）。 |
+| 把网关与 vfox+ 配对 | `/`，浏览器已配对、网关没有配对任何实例 | 粘贴配对链接的输入框（以及在运行 vfox+ 的电脑上怎么得到链接）与*配对*，还有*配对另一个浏览器*。 |
+| 会话已结束 | `/`，网关在它的实例那里的会话没有了 | 与该地址的会话已结束；网关运行期间会给会话续期，所以会结束，是因为 vfox+ 退出或重新启动、网关一整天都连不上它，或者在*设置 → 其他设备 → 已配对设备*里被撤销了；以及要用新链接重新配对。后面是输入框、*配对另一个浏览器*和*忘记此 vfox+*。 |
+| 已与 vfox+ 配对 | `/`，网关已与某个实例配对 | 地址与*打开 vfox+*，以及一个列表：信任的证书（指纹，带*复制*；由机构签发的证书则没有这一行）、*配对另一个浏览器*（*生成链接*）、*与另一个 vfox+ 配对*（折叠再次配对用的表单：点一下展开，链接不能用时自动展开）和*忘记此 vfox+*（*忘记…*，会先询问）。 |
+| 信任此 vfox+ 吗？ | `POST /gateway/connect` 的应答 | 地址、为什么要核对它的证书、指纹（带*复制*）、建议（一致就信任；不一致就不要信任）、*一致，信任并配对*与*取消*。与该地址之前信任的不是同一个证书时，带警告并显示两个指纹。 |
+| 配对另一个浏览器 | `POST /gateway/invite` 的应答 | 给另一个浏览器用的一次性链接，只能用一次、五分钟内有效，带*复制*，并有返回的路。 |
+| 忘记此 vfox+ 吗？ | `GET /gateway/forget` | 会发生什么：网关忘记地址、会话和证书；与它配对的浏览器仍保持配对，在它重新配对之前看不到任何界面；vfox+ 不会收到通知，它会一直把网关列在*已配对设备*里，直到在那里撤销或会话结束。*忘记*（一个会提交的表单）与*取消*。页面自己不改变任何东西。 |
+
+**什么被拒绝了。** 网关拒绝的请求是一个与其他页面版式相同的页面：说明它的状态码、标题、原因，有事可做时还有该怎么办，以及一条回去的路
+（*回到网关*）。
+
+| 状态码 | 标题 | 何时 |
+| --- | --- | --- |
+| `403` | 这个配对链接无法使用 | 配对链接无效、已经用过或已经过期。 |
+| `401` | 此浏览器尚未配对 | 尚未配对的浏览器提交的表单。 |
+| `403` | 这个请求来自另一个网站 | 来源不是网关自己的表单。 |
+| `413` | 发送的内容太多了 | 超过 8 KiB 的表单。 |
+| `408` | 请求送达得太慢了 | 请求体没有按时送到的表单。 |
+| `400` | 网关无法读取这个请求 | 无法读取的表单。 |
+| `404` | 没有这个页面 | 不属于网关的任何路径。 |
+| `405` | 这个地址只供表单使用 | 用它不接受的方法请求了表单的地址。 |
+
+人粘贴的链接出了什么问题（它不是 vfox+ 的链接、连不上实例、实例拒绝了链接、证书不是之前核对的那个……），会在网关页面顶部用一条横幅说明，输入框保留
+粘贴的内容；横幅里带着系统给出的原因（标为英文），对容器自己的地址还会说明该怎么办。`/api/` 的路由像实例的一样用 JSON 应答，清单用纯文本：
+读它们的是程序。
+
+**用工具读页面。** 页面的 body 以不涉及任何语言的方式说明自己是哪一页：`data-page` 是 `intro`、`home`、`trust`、`invite`、`forget` 或 `error`，
+页面 `home` 的 `data-state` 是 `unpaired`、`ended` 或 `paired`。`vfxtool gateway-check` 与 `gateway-shots` 凭它们读页面，也凭配对表单
+（`#link`、`form[action="/gateway/connect"] button`、角色为 `alert` 的元素）。

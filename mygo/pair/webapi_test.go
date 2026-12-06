@@ -213,6 +213,47 @@ func TestWebSdkDetail(t *testing.T) {
 	}
 }
 
+// The directory that a version is installed in, for the person who copies it: what vfox says of the version, in JSON; a version
+// that is not installed, and one that is none, are refused with their codes.
+func TestWebTheDirectoryOfAnInstalledVersion(t *testing.T) {
+	runner := testsupport.FixtureRunner().
+		On("info nodejs@24.11.1", testsupport.FixtureOutput("info-version-path", 0)).
+		On("info nodejs@1.0.0", testsupport.FixtureOutput("info-version-not-installed", 0))
+	model := testModel(t, runner)
+	server := webServer(t, model)
+	session := webSession(t, server)
+	status, body := webGet(t, server.BaseURL()+"/api/sdks/nodejs/path?version=24.11.1", session)
+	if status != http.StatusOK || strings.TrimSpace(body) != `{"path":"/tmp/vfox-sb/home/.vfox/cache/nodejs/v-24.11.1"}` {
+		t.Errorf("got %d: %s", status, body)
+	}
+	for name, c := range map[string]struct {
+		path   string
+		status int
+		code   string
+		params map[string]string
+	}{
+		"a version that is not installed":   {"/api/sdks/nodejs/path?version=1.0.0", http.StatusNotFound, pair.CodeNoSuchVersion, map[string]string{"name": "nodejs", "version": "1.0.0"}},
+		"a version that vfox does not take": {"/api/sdks/nodejs/path?version=a%20b", http.StatusBadRequest, pair.CodeInvalidVersion, map[string]string{"version": "a b"}},
+		"no version":                        {"/api/sdks/nodejs/path", http.StatusBadRequest, pair.CodeInvalidVersion, nil},
+		"a plugin that is none":             {"/api/sdks/..%2Fetc/path?version=1", http.StatusNotFound, pair.CodeNoSuchPlugin, nil},
+	} {
+		answer := call(t, http.MethodGet, server.BaseURL()+c.path, session, "", nil)
+		if answer.status != c.status || answer.refusal.Code != c.code || answer.refusal.Error == "" {
+			t.Errorf("%s: got %d %s, want %d %s", name, answer.status, answer.body, c.status, c.code)
+			continue
+		}
+		for key, want := range c.params {
+			if answer.refusal.Params[key] != want {
+				t.Errorf("%s: %s is %q in %s, want %q", name, key, answer.refusal.Params[key], answer.body, want)
+			}
+		}
+	}
+	// It reads and changes nothing.
+	if answer := call(t, http.MethodPost, server.BaseURL()+"/api/sdks/nodejs/path?version=24.11.1", session, "", nil); answer.status != http.StatusMethodNotAllowed {
+		t.Errorf("got %d %s", answer.status, answer.body)
+	}
+}
+
 // The aliases of a plugin reach the page with the names that it reads: sdk, alias, target.
 func TestWebAliasesOfAPlugin(t *testing.T) {
 	runner := testsupport.FixtureRunner().

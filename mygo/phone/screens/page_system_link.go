@@ -31,6 +31,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -52,12 +53,13 @@ type systemPick struct {
 // key tells the install apart from the others.
 func (p systemPick) key() systemKey { return systemKey{plugin: p.plugin, path: p.install.Path} }
 
-// linkRefusal is a link of an environment that the computer refused, with why, which
-// the person is asked to make by hand.
+// linkRefusal is a link that the computer refused, with why, which the person is
+// asked to make by hand: in the place, the computer and its environment, that
+// refused it.
 type linkRefusal struct {
-	environment string
-	pick        systemPick
-	reason      string
+	place  app.Place
+	pick   systemPick
+	reason string
 }
 
 // linkPicks has the computer link the installs of picks, in the background: those of
@@ -67,7 +69,7 @@ type linkRefusal struct {
 // says done, a key of the i18n catalogs, unless done is ""; it always says which
 // plugins it adds.
 func (r *Root) linkPicks(picks []systemPick, done string) {
-	environment := r.service.Selected()
+	place := r.service.Place()
 	var links []systemPick
 	var adding []string
 	adds := map[string][]remote.LinkedInstall{}
@@ -75,7 +77,7 @@ func (r *Root) linkPicks(picks []systemPick, done string) {
 		switch {
 		case pick.added && pick.install.Name == "":
 			// The computer found no name that is free: the person chooses one.
-			r.refuse(linkRefusal{environment: environment, pick: pick})
+			r.refuse(linkRefusal{place: place, pick: pick})
 		case pick.added:
 			links = append(links, pick)
 		default:
@@ -97,7 +99,7 @@ func (r *Root) linkPicks(picks []systemPick, done string) {
 				Operation: remote.RequestLink, Sdk: pick.plugin, Version: pick.install.Name, Path: pick.install.Path,
 			})
 			if reason, refused := refusalOf(err); refused {
-				r.refuse(linkRefusal{environment: environment, pick: pick, reason: reason})
+				r.refuse(linkRefusal{place: place, pick: pick, reason: reason})
 				continue
 			}
 			if err != nil {
@@ -158,8 +160,8 @@ func handName(install remote.OutsideInstall) string {
 
 // askRefused opens the dialog that links by hand for the oldest link that the
 // computer refused, once no dialog is open, so that the person is asked about one at
-// a time. A refusal of another environment than the one shown, which the dialog would
-// link in, is only said. It runs on the main thread.
+// a time. A refusal of another environment or computer than the one shown, which the
+// dialog would link in, is only said. It runs on the main thread.
 func (r *Root) askRefused(env *kit.Env) {
 	if env.HasDialog() {
 		return
@@ -174,7 +176,7 @@ func (r *Root) askRefused(env *kit.Env) {
 	if !waiting {
 		return
 	}
-	if refusal.environment != r.service.Selected() {
+	if refusal.place != r.service.Place() {
 		if refusal.reason != "" {
 			env.ShowSnackbar(kit.Snack{Text: refusal.reason})
 		}
@@ -219,7 +221,7 @@ func (r *Root) confirmLinkSelected(env *kit.Env, picks []systemPick, agreed func
 			adding = append(adding, pick.plugin)
 		}
 	}
-	env.ShowDialog("systemLinkSelected", func(c kit.Ctx, close func()) kit.DialogSpec {
+	r.showDialog(env, "systemLinkSelected", func(c kit.Ctx, close func()) kit.DialogSpec {
 		cs := c.Colors()
 		return kit.DialogSpec{
 			Icon: "link", Title: title,

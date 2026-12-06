@@ -50,6 +50,40 @@ tools = 3
 	}
 }
 
+// A .vfox.toml may name anything: what is a path is refused as one, what is no
+// name or version that vfox takes for its form, and neither reaches vfox.
+func TestRequirementRefusal(t *testing.T) {
+	got, err := vfox.ParseProjectFile([]byte(`[tools]
+gradle = "x?/../../../../Documents"
+testsdk = { version = "x/../../../../Documents" }
+windows = "x\\..\\.."
+parent = ".."
+"../../x" = "1.0.0"
+spaces = "20 || 22"
+option = "--all"
+at = "1@2"
+"a b" = "1"
+nodejs = "24.11.1"
+java = { version = "21.0.8+9-tem" }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]vfox.Refusal{
+		"gradle": vfox.RefusedPath, "testsdk": vfox.RefusedPath, "windows": vfox.RefusedPath, "parent": vfox.RefusedPath,
+		"../../x": vfox.RefusedPath, "spaces": vfox.RefusedName, "option": vfox.RefusedName, "at": vfox.RefusedName,
+		"a b": vfox.RefusedName, "nodejs": "", "java": "",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%#v", got)
+	}
+	for _, requirement := range got {
+		if refusal := requirement.Refusal(); refusal != want[requirement.Sdk] {
+			t.Errorf("%q %q: %q, want %q", requirement.Sdk, requirement.Version, refusal, want[requirement.Sdk])
+		}
+	}
+}
+
 // The findings of `vfox link --detect` of vfox 1.1.0, with the paths shortened.
 func TestDetect(t *testing.T) {
 	findings := core.ProcessOutput{

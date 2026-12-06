@@ -23,7 +23,13 @@ sudo apt install ./vfox-plus*_amd64.deb
 vfox-plus
 ```
 
-或把 `.tar.gz` 解到任意位置，运行 `./vfox-plus`。
+或把 `.tar.gz` 解到任意位置：它只新增一个文件夹 `vfox-plus-<version>-linux-x64`（arm64 上是
+`-linux-arm64`），里面是程序与许可证；运行其中的程序（示例为 amd64）：
+
+```sh
+tar -xzf vfox-plus-<version>-linux-x64.tar.gz
+./vfox-plus-<version>-linux-x64/vfox-plus
+```
 
 release 里每个 `.deb` 与 `.tar.gz` 都带有构建证明，它说明是本仓库的发布工作流构建了它。要核对下载的文件，
 用 [GitHub CLI](https://cli.github.com/)：
@@ -49,7 +55,7 @@ vfox-plus 是桌面应用：不接受任何参数，需要桌面会话来显示�
 
 ## Windows 11
 
-从[最新的 GitHub release](https://github.com/version-fox/vfox-plus/releases/latest) 下载 `.msixbundle`，用管理员 PowerShell 安装：
+从[最新的 GitHub release](https://github.com/version-fox/vfox-plus/releases/latest) 下载 `.msixbundle`，用要使用它的账户的 PowerShell 安装。不需要管理员权限：`Add-AppxPackage` 把包安装给运行它的账户，所以在用另一个管理员账户提权的 shell 里运行，包会装给那个账户：
 
 ```powershell
 Add-AppxPackage -Path .\vfox-plus_<version>.msixbundle
@@ -62,6 +68,29 @@ bundle 由 Windows 信任的证书签名，所以不需要 `-AllowUnsigned`。�
 Get-AppxPackage -Name dev.vfox.VfoxPlus | Select-Object PackageFullName, Publisher
 Remove-AppxPackage -Package <PackageFullName>
 ```
+
+## 更新
+
+应用启动时会查找较新的 release，也可以在设置（应用更新）里手动检查。有新版本时，“下载”会取回
+更新你这份应用所用的文件，具体取决于它是怎么安装的，应用自己不安装任何东西：
+
+| 安装来源 | 下载的文件 |
+| --- | --- |
+| `.deb`（程序是 `/usr/lib/vfox-plus/vfox-plus`） | 适合你处理器的 `.deb` |
+| snap | `.snap`（amd64） |
+| `.tar.gz`，或 Linux 上的其他拷贝 | 适合你处理器的 `.tar.gz` |
+| Windows 11 | 适合你处理器的 `.msix`，没有则用 `.msixbundle` |
+
+不会给一份应用下载另一种类型的文件，否则会在旁边再装出第二份。release 里没有你这种类型的文件时，只提供它的页面。
+下载的文件会按 GitHub 为它公布的 sha256 摘要核对（走更新镜像也一样），并以它自己的名字保存——`apt`、
+`snap` 和 Windows 都靠名字认文件——放在临时目录下新建的、只有你能进入的文件夹里。设置页显示这个路径，
+“复制”把它放进剪贴板：照上文的方法安装，把其中的路径换成这个路径，例如：
+
+```sh
+sudo apt install /tmp/vfox-plus-update-<数字>/vfox-plus_<version>_amd64.deb
+```
+
+`.tar.gz` 则解压到旧版本所在的位置。
 
 ## 安卓
 

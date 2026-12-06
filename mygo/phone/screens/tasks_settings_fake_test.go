@@ -60,6 +60,9 @@ type tsFake struct {
 	// environments are those of GET /api/environments, none for an older computer.
 	environments []remote.Environment
 
+	// busyPort is a port that the computer cannot use for other devices, 0 for none.
+	busyPort int
+
 	// gates holds the paths whose answers wait for their test to release them (see tsHold).
 	gates map[string]chan struct{}
 }
@@ -105,7 +108,7 @@ func tsRoot(t *testing.T, f *tsFake) *Root {
 	if err := sessions.Save(tsSession); err != nil {
 		t.Fatal(err)
 	}
-	root, err := New()
+	root, err := newQuietRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,6 +180,16 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not paired", http.StatusUnauthorized)
 		return
 	}
+	// The events of the computer, which stay open and tell nothing.
+	if r.Method == http.MethodGet && r.URL.Path == "/api/events" {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+		return
+	}
 	// A held path waits for its test outside the lock, so that the other requests are
 	// answered meanwhile.
 	f.mu.Lock()
@@ -231,6 +244,13 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 		f.record(r, string(body))
 		var patch remote.WebPatch
 		_ = json.Unmarshal(body, &patch)
+		if patch.Port != nil && *patch.Port == f.busyPort {
+			// As the computer answers a port that it cannot bind, saving nothing.
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "listen tcp :" + strconv.Itoa(f.busyPort) + ": bind: address already in use"})
+			return
+		}
 		if patch.Remote != nil {
 			f.web.Remote = *patch.Remote
 		}

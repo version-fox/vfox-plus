@@ -56,6 +56,7 @@ func (s *Service) Pair(ctx context.Context, candidate Candidate) error {
 	if err != nil {
 		return err
 	}
+	client = s.silent(client)
 	record := store.Record{
 		Name:        candidate.Link.Base.Hostname(),
 		Base:        candidate.Link.Base.String(),

@@ -239,17 +239,31 @@ func (s *Service) PutSettings(ctx context.Context, patch remote.SettingsPatch) (
 	return settings, err
 }
 
-// PutWeb changes how other devices connect, and returns the new state.
+// PutWeb changes how other devices connect, and returns the new state. Another port,
+// and turning other devices off, end every session of the computer, the phone's too:
+// the phone then forgets its session, and must pair again.
 func (s *Service) PutWeb(ctx context.Context, patch remote.WebPatch) (remote.WebState, error) {
+	computer := s.Place().Computer
 	var state remote.WebState
 	err := s.call(func(c *remote.Client) (err error) {
 		state, err = c.PutWeb(ctx, patch)
 		return err
 	})
-	if err == nil {
-		s.touch(func() { set(s.web, state) })
+	if err != nil {
+		return state, err
 	}
-	return state, err
+	ends := (patch.Port != nil || patch.Remote != nil && !*patch.Remote) && s.Place().Computer == computer
+	if ends {
+		// A session that cannot be forgotten is refused by the computer when it is used.
+		_ = s.sessions.Forget()
+	}
+	s.touch(func() {
+		set(s.web, state)
+		if ends && s.computer == computer {
+			s.dropLocked(NeedsPairing, remote.ErrUnpaired)
+		}
+	})
+	return state, nil
 }
 
 // WebPairing makes a pairing link and its QR code for another device. host names

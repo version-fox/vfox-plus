@@ -270,7 +270,7 @@ func exerciseVfox(t *testing.T, e environmentTest) {
 	if err != nil || len(installed) != 1 || installed[0].Name != "testsdk" {
 		t.Fatalf("installed %v %v", installed, err)
 	}
-	directory := profile.PluginDir(connection.Files, connection.Environment, "testsdk")
+	directory := profile.PluginDir(connection.Files, connection.Platform.OS, connection.Environment, "testsdk")
 	files, err := connection.Files.Tree(directory, profile.PluginEntries...)
 	if err != nil {
 		t.Fatal(err)
@@ -326,21 +326,39 @@ func exerciseVfox(t *testing.T, e environmentTest) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sleeping := func() bool {
-		script := `for p in /proc/[0-9]*; do tr '\0' ' ' <"$p/cmdline" 2>/dev/null; echo; done | grep -c '^sleep 61 $' || true`
+	// sleeping reports whether a command `sleep seconds` runs there.
+	sleeping := func(seconds string) bool {
+		script := `for p in /proc/[0-9]*; do tr '\0' ' ' <"$p/cmdline" 2>/dev/null; echo; done | grep -c "^sleep $1 \$" || true`
 		if connection.Platform.OS == "darwin" {
 			// macOS has no /proc.
-			script = `ps -A -o args= | grep -c '^sleep 61$' || true`
+			script = `ps -A -o args= | grep -c "^sleep $1\$" || true`
 		}
-		return run(t, connection, script) != "0"
+		return run(t, connection, script, seconds) != "0"
 	}
-	waitUntil(t, "the command to run", sleeping)
+	waitUntil(t, "the command to run", func() bool { return sleeping("61") })
 	started := time.Now()
 	process.Kill()
 	if code := process.Wait(); code == 0 || time.Since(started) > 8*time.Second {
 		t.Errorf("exit %d after %v", code, time.Since(started))
 	}
-	if sleeping() {
+	if sleeping("61") {
 		t.Error("the command still runs")
+	}
+
+	// What a cancelled command started goes with it, which would else run on beside
+	// the next command: the processes of a build, say, one of which ignores the
+	// signal that asks them to end.
+	process, err = connection.Runner.Start("sh", []string{"-c", `sleep 62 & (trap '' TERM; exec sleep 63) & wait`}, core.ProcessOptions{}, &listener{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "what the command started to run", func() bool { return sleeping("62") && sleeping("63") })
+	started = time.Now()
+	process.Kill()
+	if code := process.Wait(); code == 0 || time.Since(started) > 9*time.Second {
+		t.Errorf("exit %d after %v", code, time.Since(started))
+	}
+	if sleeping("62") || sleeping("63") {
+		t.Error("what the command started still runs")
 	}
 }

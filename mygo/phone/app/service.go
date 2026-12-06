@@ -52,6 +52,9 @@ type Service struct {
 	servers    store.ServerStore
 	sessions   store.SessionStore
 	retryDelay time.Duration
+	// silence is how long the event stream may say nothing, zero for
+	// remote.EventSilence (see Options).
+	silence time.Duration
 
 	// kick wakes the loop of Run, which looks again at the state of the connection.
 	kick chan struct{}
@@ -79,7 +82,10 @@ type Service struct {
 	web      *entry[remote.WebState]
 	// environment is the ID of the environment whose vfox the phone shows, empty
 	// for the computer.
-	environment  string
+	environment string
+	// computer counts the computers that the phone has shown, so that Place tells
+	// one from the next.
+	computer     int
 	environments *entry[remote.Environments]
 	inventory    *entry[remote.Inventory]
 	tasks        *entry[[]remote.Task]
@@ -112,7 +118,7 @@ type Service struct {
 	installers cache[string, remote.Installer]
 	offers     cache[string, bool]
 	// seen are the failed tasks that the person has seen (see Unseen).
-	seen map[taskIdentity]bool
+	seen map[TaskIdentity]bool
 }
 
 // DefaultRetryDelay is the pause between two tries to reach the computer, after
@@ -152,6 +158,10 @@ type Options struct {
 	// RetryDelay is the pause between two tries to reach the computer; zero means
 	// DefaultRetryDelay.
 	RetryDelay time.Duration
+	// EventSilence is how long the event stream of the computer may say nothing before
+	// the computer is taken for unreachable; zero means remote.EventSilence. It is for
+	// the tests, which cannot wait a minute.
+	EventSilence time.Duration
 }
 
 // Status is the connection of the phone to its computer.
@@ -163,6 +173,18 @@ type Status struct {
 	// Cause is the error that the last try met, or nil. For a damaged saved
 	// record it is the error of loading it.
 	Cause error
+}
+
+// Place is the computer that the phone is paired with, and the environment of it
+// that it shows: what a dialog of the window acts on. Two places are equal only
+// while the phone shows the same of both: a new pairing, with the same computer
+// too, the end of the connection and another environment make another place.
+type Place struct {
+	// Computer counts the computers that the phone has shown. It grows when the
+	// phone pairs, disconnects, or the computer no longer accepts it.
+	Computer int
+	// Environment is the ID of the environment that is shown.
+	Environment string
 }
 
 // Candidate is a computer that the user is about to pair with: the link that
@@ -206,6 +228,7 @@ func NewService(opts Options) (*Service, error) {
 		servers:    opts.Servers,
 		sessions:   opts.Sessions,
 		retryDelay: delay,
+		silence:    opts.EventSilence,
 		kick:       make(chan struct{}, 1),
 		state:      Unpaired,
 		foreground: true,
@@ -256,7 +279,15 @@ func (s *Service) restore() {
 		s.state, s.cause = NeedsPairing, err
 		return
 	}
-	s.client, s.state = client, Connecting
+	s.client, s.state = s.silent(client), Connecting
+}
+
+// silent gives client the silence of the event stream that the service was made with.
+func (s *Service) silent(client *remote.Client) *remote.Client {
+	if s.silence > 0 {
+		return client.WithEventSilence(s.silence)
+	}
+	return client
 }
 
 // SetNotify sets the function that asks the window for a frame after the state
@@ -509,6 +540,7 @@ func (s *Service) observeLocked(client *remote.Client, err error) {
 func (s *Service) dropLocked(state Session, cause error) {
 	s.stopStreamLocked()
 	s.client = nil
+	s.computer++
 	s.state, s.cause = state, cause
 	s.kickLocked()
 }
@@ -530,9 +562,10 @@ func (s *Service) kickLocked() {
 }
 
 // resetCachesLocked forgets every resource, and chooses the computer. The
-// resources of one computer are not those of another. The caller holds s.mu, or
-// the service is not shared yet.
+// resources of one computer are not those of another, which is another Place. The
+// caller holds s.mu, or the service is not shared yet.
 func (s *Service) resetCachesLocked() {
+	s.computer++
 	s.environment = ""
 	s.web = &entry[remote.WebState]{}
 	s.environments = &entry[remote.Environments]{}
@@ -541,7 +574,7 @@ func (s *Service) resetCachesLocked() {
 	s.logs = newCache[int, string](logLimit)
 	s.installers = newCache[string, remote.Installer](installerLimit)
 	s.offers = newCache[string, bool](installerLimit)
-	s.seen = map[taskIdentity]bool{}
+	s.seen = map[TaskIdentity]bool{}
 	s.resetEnvironmentLocked()
 }
 

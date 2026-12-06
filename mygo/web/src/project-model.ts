@@ -26,9 +26,12 @@ export function isMissing(tool: ProjectTool): boolean {
   return !tool.current;
 }
 
-/** Whether installing the required version puts the tool right: it is missing, and no installed version stands for it. */
+/**
+ * Whether installing the required version puts the tool right: it is missing, no installed version stands for it, and
+ * vfox may be asked for it.
+ */
 export function isInstallable(tool: ProjectTool): boolean {
-  return isMissing(tool) && !tool.candidates?.length;
+  return isMissing(tool) && !tool.candidates?.length && !tool.refused;
 }
 
 export function missingTools(project: Project): ProjectTool[] {
@@ -100,6 +103,7 @@ export function projectsWithFile(projects: Projects | null): Project[] {
 export function toolDetail(tool: ProjectTool): string {
   if (!isMissing(tool)) return tf("toolUses", { version: tool.current || "" });
   if (tool.candidates?.length) return tf("toolCandidates", { versions: tool.candidates.join(t("listSeparator")) });
+  if (tool.refused) return t(tool.refused === "path" ? "toolRefusedPath" : "toolRefusedName");
   return t(tool.plugin ? "toolNotInstalled" : "toolPluginNotAdded");
 }
 

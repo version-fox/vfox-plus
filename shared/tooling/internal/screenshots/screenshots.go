@@ -16,8 +16,8 @@
 // against the fake vfox once for each run (plain, with a slow fake vfox, with projects,
 // with other environments, with Java and Flutter installed next to Node.js, and so
 // on), drives it to every page through the automation plugin (see package
-// appsession), and captures the screen with ImageMagick at each page: the window
-// with its title bar, as a person sees it.
+// appsession), and captures the screen at each page: the window with its title bar and its
+// shadow, on the wallpaper, as it looks on Ubuntu 26.04 (see capture.go).
 package screenshots
 
 import (
@@ -30,7 +30,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,7 +41,8 @@ import (
 
 // shooter captures the screen when a page has settled.
 type shooter struct {
-	dir string
+	dir    string
+	screen screen
 }
 
 // parkPointer moves the pointer to the corner of the window. The pointer of the display rests in the middle of the
@@ -54,42 +54,15 @@ func (c shooter) parkPointer(s *appsession.Session) {
 	}
 }
 
-// shot parks the pointer, waits for the page to settle, and captures the screen around the window (see around).
+// shot parks the pointer, waits for the page to settle, and captures the window with the margin around it (see take).
 func (c shooter) shot(s *appsession.Session, name string) {
 	c.parkPointer(s)
 	s.Settle()
 	s.Pause(1500 * time.Millisecond)
-	windows, err := s.Client().Windows()
-	if err != nil || len(windows) == 0 {
-		s.Fail("capture screenshot %s: the window of the application: %v", name, err)
-	}
-	target := filepath.Join(c.dir, name+".png")
-	command := exec.Command("import", "-window", "root", "-crop", around(windows[0].Bounds), "+repage", target) //nolint:gosec // The file of the picture.
-	if out, err := command.CombinedOutput(); err != nil {
-		s.Fail("capture screenshot %s: %v: %s", name, err, strings.TrimSpace(string(out)))
+	if err := c.take(s.Home, filepath.Join(c.dir, name+".png")); err != nil {
+		s.Fail("capture screenshot %s: %v", name, err)
 	}
 	fmt.Println(name + ".png")
-}
-
-// margin is how much of the screen a picture shows above and below the window, where the screen has it.
-const margin = 20
-
-// around is the part of the screen (Screen) that a picture of a window with the bounds shows, as the -crop option of
-// ImageMagick says it: the whole width, and the window with the margin above and below it, so that a window lower than
-// the tallest one has no more of the wallpaper around it than the tallest one.
-func around(window automation.Rect) string {
-	width, height := screenSize()
-	shown := min(int(window.Height)+2*margin, height)
-	top := max(0, min(int(window.Y)-margin, height-shown))
-	return fmt.Sprintf("%dx%d+0+%d", width, shown, top)
-}
-
-// screenSize is the width and the height of Screen.
-func screenSize() (width, height int) {
-	if _, err := fmt.Sscanf(Screen, "%dx%d", &width, &height); err != nil {
-		panic(fmt.Sprintf("the screen %q: %v", Screen, err))
-	}
-	return width, height
 }
 
 // A run of the application: what the fake vfox plays (its environment), the
@@ -129,12 +102,13 @@ const (
 
 // The windows of the pictures of that machine, whose lists are long: taller than the 1280 by 820 dp that the
 // application opens in, and the compact one, narrower than 600 dp (and as wide as the emblem of the wallpaper, which
-// would show around a narrower one). Screen is the screen that the pictures are taken on, the argument -screen of Xvfb,
-// which shows the tallest window whole.
+// would show around a narrower one, see TestTheCompactWindowHidesTheEmblemOfTheWallpaper). Screen is the monitor of the
+// shell that the pictures are taken on, as `vfxtool gnome-session --monitor` takes it: it shows the tallest window whole,
+// with its title bar, under the panel of the shell, and with the margin of a picture around it.
 const (
 	tallWindow    = "VFOX_PLUS_E2E_WINDOW=1280x1120"
-	compactWindow = "VFOX_PLUS_E2E_WINDOW=480x960"
-	Screen        = "1280x1160x24"
+	compactWindow = "VFOX_PLUS_E2E_WINDOW=540x960"
+	Screen        = "1440x1300"
 )
 
 // demoDirectory holds the fake vfox and the folders of the projects of the pictures: the pictures show their paths, so
@@ -281,8 +255,10 @@ var runs = []run{
 	// The distributions of WSL and a development container beside the machine.
 	{name: "environments", env: []string{official, otherTools, tallWindow, "VFOX_PLUS_E2E_ENVIRONMENTS=" + demoEnvironments()},
 		settings: withSSHHost(), scenario: environments},
-	// A computer without vfox, which the application offers to install, in the window that it opens in.
-	{name: "without vfox", env: []string{official, otherTools, "VFOX_PLUS_E2E_COMMANDS=apt-get=/usr/bin/apt-get"},
+	// A computer without vfox, which the application offers to install, in the window that it opens in. It has what the
+	// ways to install vfox in a terminal need: the install script of vfox, Homebrew and apt.
+	{name: "without vfox",
+		env:      []string{official, otherTools, "VFOX_PLUS_E2E_COMMANDS=apt-get=/usr/bin/apt-get,brew=/usr/bin/brew,bash=/usr/bin/bash,curl=/usr/bin/curl"},
 		settings: withoutVfox(), opens: "vfox is not installed", setup: demoHome, scenario: installingVfox},
 	// The pages of the plugins that have a profile.
 	{name: "profiles", env: []string{official, otherTools, tallWindow}, settings: demoSettings(), scenario: profiles},
@@ -321,16 +297,29 @@ func Run(args []string) error {
 	defer func() { _ = os.RemoveAll(demo) }()
 	releases := httptest.NewServer(http.HandlerFunc(latestVfox))
 	defer releases.Close()
+	sh, err := openScreen()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = sh.close() }()
 	for _, r := range runs {
 		env := append(slices.Clone(r.env), "VFOX_PLUS_E2E_VFOX_RELEASES="+releases.URL)
 		config := appsession.Config{Name: "screenshots", Command: command, Fixtures: appsession.FixturesDir(root), Env: env, Settings: r.settings,
-			FakeVfoxDirectory: filepath.Join(demo, "bin"), Setup: r.setup}
+			FakeVfoxDirectory: filepath.Join(demo, "bin"), Setup: func(home string) ([]string, error) {
+				if err := sh.link(home); err != nil {
+					return nil, err
+				}
+				if r.setup == nil {
+					return nil, nil
+				}
+				return r.setup(home)
+			}}
 		err := appsession.RunScenario(config, r.name, func(s *appsession.Session) {
 			// The startup overlay fades out after vfox is found; the first shot must
 			// wait for it, or the overview is still dimmed.
 			s.WaitForText(cmp.Or(r.opens, "In use"))
 			s.WaitUntil("the startup overlay to go away", 30*time.Second, func(t automation.Tree) bool { return !t.Shows("Looking for vfox…") })
-			c := shooter{outputDir}
+			c := shooter{dir: outputDir, screen: sh}
 			c.parkPointer(s)
 			r.scenario(s, c)
 		})
@@ -658,7 +647,7 @@ func installing(s *appsession.Session, c shooter) {
 }
 
 // projects shows the projects of the pictures, and the overview: what needs attention, and the map of what is in use,
-// in both themes and languages.
+// in both themes and languages. The overview is as a person finds it, at its top, with the title of the page.
 func projects(s *appsession.Session, c shooter) {
 	s.Navigate(appsession.Projects)
 	// The first one, which asks for every plugin and misses versions of some.
@@ -666,19 +655,19 @@ func projects(s *appsession.Session, c shooter) {
 	s.WaitForTextGone("Asking vfox…")
 	c.shot(s, "projects")
 	s.Navigate(appsession.Overview)
-	showMap(s)
+	overview(s, true)
 	c.shot(s, "overview")
 	s.Navigate(appsession.Settings)
 	s.PressKey("dark")
 	s.Navigate(appsession.Overview)
-	showMap(s)
+	overview(s, true)
 	c.shot(s, "dark-overview")
 	s.Navigate(appsession.Settings)
 	s.PressKey("light")
 	s.PressKey("simplifiedChinese")
 	s.Navigate(appsession.Overview)
 	s.WaitForText("在用版本")
-	showMap(s)
+	overview(s, true)
 	c.shot(s, "zh-overview")
 	s.Navigate(appsession.Projects)
 	s.WaitForText("erlang 29.1.3")
@@ -713,13 +702,16 @@ func findings(s *appsession.Session, c shooter) {
 	c.shot(s, "terminals-more")
 }
 
-// installingVfox shows what a computer without vfox says, and what installing it would do, with the commands of its
-// package managers, in English and in Simplified Chinese.
+// installingVfox shows what a computer without vfox says, and what installing it would do, with the other ways to install
+// it in a terminal, those that need no administrator and, opened, those that need one, in English and in Simplified Chinese.
 func installingVfox(s *appsession.Session, c shooter) {
 	c.shot(s, "vfox-missing")
 	s.ClickButton("Install vfox")
 	s.WaitForTextContaining("goes to")
 	c.shot(s, "install-vfox")
+	s.ClickButton("More ways, which need an administrator")
+	s.WaitForTextContaining("its packages are not signed")
+	c.shot(s, "install-vfox-more")
 	s.TapDialog(false)
 	s.Navigate(appsession.Settings)
 	s.PressKey("simplifiedChinese")
@@ -876,6 +868,9 @@ func pythonPages(s *appsession.Session, c shooter) {
 
 // compactProfiles shows the distributions of Java in a window of the compact layout.
 func compactProfiles(s *appsession.Session, c shooter) {
+	// The button that shows the list is pressed when the overview has what it asks vfox for: a press before that was lost once in
+	// three runs, and the list never came.
+	overview(s, true)
 	s.ClickButton("List")
 	s.PressKey(pluginRow + "java")
 	s.ClickButton("Add version")

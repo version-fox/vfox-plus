@@ -24,6 +24,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	core "github.com/version-fox/vfox-plus/mygo/core"
 )
 
 // ProjectFile is the file of a project that names the versions that it uses.
@@ -38,6 +40,32 @@ type Requirement struct {
 	Sdk string
 	// Version is the version as the file writes it.
 	Version string
+}
+
+// Refusal is why the application asks vfox for nothing of a requirement, empty
+// where it may.
+type Refusal string
+
+// The refusals.
+const (
+	// RefusedPath: the name of the plugin or the version is a path (see
+	// core.IsPath), which vfox would take into the paths of its folders.
+	RefusedPath Refusal = "path"
+	// RefusedName: the plugin or the version is not one that vfox takes (see
+	// IsValidPluginName and IsValidVersion).
+	RefusedName Refusal = "invalid"
+)
+
+// Refusal says why the application does not hand the requirement to vfox. A
+// project, and so its .vfox.toml, may come from anyone.
+func (r Requirement) Refusal() Refusal {
+	switch {
+	case core.IsPath(r.Sdk) || core.IsPath(r.Version):
+		return RefusedPath
+	case !IsValidPluginName(r.Sdk) || !IsValidVersion(r.Version):
+		return RefusedName
+	}
+	return ""
 }
 
 // ParseProjectFile reads the tools of a .vfox.toml, by name, as vfox does: each

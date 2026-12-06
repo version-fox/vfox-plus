@@ -66,7 +66,8 @@ type censusWindow struct {
 
 // heightFor is the height of the window for a scene: its own, or, for a page that is taller than the windows of the census, as tall
 // as the page is: more, by a fifth or so, than the tallest page needs at the size of text of the window, in the fonts of Linux,
-// of Windows and of macOS (a list of the distributions of Java is 7 000 dp in the narrowest window and 9 000 at 200 %), so that
+// of Windows and of macOS (a list of the distributions of Java is 7 000 dp in the narrowest window and 9 000 at 200 %, and the settings
+// with three devices that are paired are 13 600 at 225 % in the fonts of Windows), so that
 // what a page has below the fold is drawn and counted, too. What the census says of a page that is taller than that is
 // kit.Census.Taller. A window as tall as that is much to draw, and no more is made of it than a page needs.
 func (w censusWindow) heightFor(s censusScene) int {
@@ -80,7 +81,7 @@ func (w censusWindow) heightFor(s censusScene) int {
 	case w.width >= 600:
 		return int(8500 + 3000*(scale-1))
 	default:
-		return int(9000 + 3500*(scale-1))
+		return int(9000 + 5200*(scale-1))
 	}
 }
 
@@ -510,6 +511,14 @@ var censusScenes = []censusScene{
 		ta.waitFor("other devices", func(status pair.Status) bool { return status.Remote })
 		ta.openSettings()
 	}},
+	// The paired devices, with the longest names and origins that they have, and the question before one is revoked.
+	{name: "settings-web-devices", tall: true, reach: func(ta *testApp) { ta.pairSomeDevices() }},
+	{name: "device-revoke", modal: true, reach: func(ta *testApp) {
+		ta.pairSomeDevices()
+		ta.reveal(kit.RoleButton, "Revoke")
+		ta.button("Revoke")
+		ta.mustText("Revoke this device?")
+	}},
 	{name: "pairing", modal: true, reach: func(ta *testApp) {
 		ta.updateSettings(func(s *settings.AppSettings) {
 			s.WebRemote, s.WebPort = true, testsupport.FreePort(ta.t)
@@ -522,17 +531,25 @@ var censusScenes = []censusScene{
 		ta.chooseAddress(censusAddresses[1])
 	}},
 	{name: "vfox-missing", missing: true, reach: func(ta *testApp) {}},
-	// Installing vfox where it is missing: what is installed where, with the commands of the package managers of the
-	// machine, and what a failure says.
+	// Installing vfox where it is missing: what is installed where, with the ways to install it in a terminal that the
+	// machine has, those that need no administrator and, once opened, those that need one, and what a failure says.
 	{name: "install-vfox", missing: true, modal: true, reach: func(ta *testApp) {
 		ta.serveReleases(nil)
-		ta.withHome("/home/u")
-		ta.withPrograms("apt-get", "brew")
+		ta.withHome()
+		ta.withPrograms("apt-get", "brew", "bash", "curl")
 		ta.openInstall()
+	}},
+	{name: "install-vfox-more", missing: true, modal: true, reach: func(ta *testApp) {
+		ta.serveReleases(nil)
+		ta.withHome()
+		ta.withPrograms("apt-get", "dnf", "brew", "bash", "curl", "yay")
+		ta.openInstall()
+		ta.button("More ways, which need an administrator")
+		ta.settle()
 	}},
 	{name: "install-vfox-failed", missing: true, modal: true, reach: func(ta *testApp) {
 		ta.serveReleases(func([]byte) []byte { return []byte("other") })
-		ta.withHome("/home/u")
+		ta.withHome()
 		ta.openInstall()
 		ta.button("Install")
 		ta.until("the failure", func() bool { return ta.app.model().Installer.State().Phase == state.InstallFailed })

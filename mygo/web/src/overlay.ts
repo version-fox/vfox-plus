@@ -21,6 +21,8 @@
 import { html, nothing, render } from "lit-html";
 import { keyed } from "lit-html/directives/keyed.js";
 import { repeat } from "lit-html/directives/repeat.js";
+import { dismissConfirm } from "./api";
+import { focusInto, syncModality } from "./modal";
 import { update } from "./render";
 import { icon } from "./ui";
 
@@ -38,6 +40,28 @@ export interface MenuItem {
 let opener: HTMLElement | null = null;
 
 const menuElement = () => document.getElementById("menu");
+
+// The room between a menu and its button, between a menu and the edges of the window, and the least that a side of a button
+// has for a menu to lie there: two entries.
+const MENU_GAP = 6;
+const MENU_EDGE = 8;
+const MENU_LEAST = 96;
+
+/**
+ * Where a menu of this height goes in a window of this height, beside the button at `anchor`, and how tall it may be there: under
+ * the button where it fits, else over it where it fits there, else on the side with the most room, where it scrolls (kit.Menu of
+ * the desktop). Where neither side has the room of two entries, as in a very short window, it lies over its button.
+ */
+export function placeMenu(anchor: { top: number; bottom: number }, height: number, viewport: number): { top: number; maxHeight: number } {
+  const below = viewport - MENU_EDGE - (anchor.bottom + MENU_GAP);
+  const above = anchor.top - MENU_GAP - MENU_EDGE;
+  const under = { top: Math.max(MENU_EDGE, anchor.bottom + MENU_GAP), maxHeight: below };
+  const over = { top: Math.max(MENU_EDGE, anchor.top - MENU_GAP - Math.min(height, above)), maxHeight: above };
+  if (height <= below) return under;
+  if (height <= above) return over;
+  if (Math.max(below, above) < Math.min(height, MENU_LEAST)) return { top: MENU_EDGE, maxHeight: viewport - 2 * MENU_EDGE };
+  return below >= above ? under : over;
+}
 
 /** Opens a menu under `anchor`, whose end the menu aligns with where `alignEnd`, as for a button at the end of a row. */
 export function openMenu(anchor: Element, items: MenuItem[], { alignEnd = false } = {}): void {
@@ -62,18 +86,21 @@ export function openMenu(anchor: Element, items: MenuItem[], { alignEnd = false 
   );
   menu.classList.add("open");
   anchor.setAttribute("aria-expanded", "true");
-  // Under the button, and over it where there is no room under it.
+  // Measured at the start of the window, where nothing narrows it, as wide and as tall as its entries are.
+  Object.assign(menu.style, { left: "0px", top: "0px", minWidth: "", maxHeight: "" });
+  menu.scrollTop = 0;
   const box = anchor.getBoundingClientRect();
   const width = Math.max(220, menu.offsetWidth);
-  const height = menu.offsetHeight;
-  const x = Math.min(alignEnd ? box.right - width : box.left, window.innerWidth - width - 8);
-  let y = box.bottom + 6;
-  if (y + height > window.innerHeight - 8) y = Math.max(8, box.top - height - 6);
+  const x = Math.min(alignEnd ? box.right - width : box.left, window.innerWidth - width - MENU_EDGE);
+  const { top, maxHeight } = placeMenu(box, menu.offsetHeight, window.innerHeight);
   menu.style.minWidth = width + "px";
-  menu.style.left = Math.max(8, x) + "px";
-  menu.style.top = y + "px";
-  // The focus starts on the choice of a menu of choices, and else on the first entry.
-  (menu.querySelector<HTMLElement>('button[aria-checked="true"]') ?? menu.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+  menu.style.left = Math.max(MENU_EDGE, x) + "px";
+  menu.style.top = top + "px";
+  menu.style.maxHeight = maxHeight + "px";
+  // The focus starts on the choice of a menu of choices, and else on the first entry, which a long menu scrolls to.
+  const first = menu.querySelector<HTMLElement>('button[aria-checked="true"]') ?? menu.querySelector<HTMLElement>("button");
+  first?.focus({ preventScroll: true });
+  if (first && first.offsetTop + first.offsetHeight > menu.clientHeight) menu.scrollTop = first.offsetTop - (menu.clientHeight - first.offsetHeight) / 2;
   window.setTimeout(() => {
     document.addEventListener("click", closeMenu, { once: true });
     document.addEventListener("keydown", menuKeys);
@@ -139,8 +166,12 @@ export function openSheet(sheet: Sheet): () => void {
   };
   document.addEventListener("keydown", onEscape);
   renderSheet();
+  syncModality();
+  // The focus is in the sheet from the start, and on what asks for it once the sheet is shown, which takes a moment.
+  const dialog = element.querySelector<HTMLElement>(".dialog");
+  dialog?.focus({ preventScroll: true });
   window.setTimeout(() => {
-    if (current?.key === key) element.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    if (current?.key === key && dialog) focusInto(dialog);
   }, 50);
   update();
   return () => {
@@ -157,9 +188,18 @@ export function closeSheet(): void {
   element.onclick = null;
   document.removeEventListener("keydown", onEscape);
   renderSheet();
+  // What is behind the sheet takes the focus again before the element that had it gets it back.
+  syncModality();
   sheet.onClose?.();
   if (before?.isConnected) before.focus({ preventScroll: true });
   before = null;
+}
+
+/** Closes what lies over the pages, which is about the page that was shown: the confirmation, the sheet and the menu. */
+export function closeOverlays(): void {
+  dismissConfirm();
+  closeSheet();
+  closeMenu();
 }
 
 /** Whether a sheet is open. */
@@ -179,5 +219,7 @@ export function renderSheet(): void {
   const { sheet, key } = current;
   title.textContent = sheet.title();
   render(sheet.icon ? icon(sheet.icon) : nothing, mark);
-  render(keyed(key, sheet.body(closeSheet)), box);
+  // A sheet that sends a request closes when the computer accepts it, which may be after another sheet took its place: the
+  // close that it is given closes it alone.
+  render(keyed(key, sheet.body(() => (current?.key === key ? closeSheet() : undefined))), box);
 }

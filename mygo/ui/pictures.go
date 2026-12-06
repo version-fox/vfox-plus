@@ -46,7 +46,7 @@ const (
 // activityHeader is the title of what installs, with the choice of how it is
 // pictured, which the settings keep, and the way to all tasks.
 func (a *App) activityHeader(k kit.Ctx) {
-	kit.GroupHeader(k, a.T("overviewActivity"), func() {
+	kit.SectionHeader(k, a.T("overviewActivity"), func() {
 		kit.ButtonGroup(k, kit.ButtonGroupSpec{
 			ID: "activity-view", Selected: string(a.activityMode()), MaxWidth: a.pageWidth(k) * modeChoiceShare, Collapse: true,
 			OnSelect: func(value string) {
@@ -110,7 +110,7 @@ func (a *App) inUseSection(k kit.Ctx, model *state.EnvModel, sdks []core.Install
 	if a.workspace.Settings.Settings().OverviewList || !drawable {
 		view = viewList
 	}
-	kit.GroupHeader(k, a.T("overviewInUse"), func() {
+	kit.SectionHeader(k, a.T("overviewInUse"), func() {
 		if !drawable {
 			return
 		}

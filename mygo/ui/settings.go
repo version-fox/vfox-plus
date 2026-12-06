@@ -15,6 +15,8 @@
 package ui
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	mui "github.com/egoist/mygo/ui"
@@ -217,12 +219,68 @@ func (a *App) wideSettingsWrap(k kit.Ctx) bool {
 	return a.settingsItemWidth(k) < a.wrapItemWidth()
 }
 
-// environmentInitial is the text the environment field starts with.
-func (a *App) environmentInitial() {
-	if !a.pages.environmentReady {
+// followEnvironment keeps the field of the environment variables with those that are stored,
+// which are saved as a whole: the options of a plugin, another device and a dialog change them
+// too, and a field that kept what it was filled with would take what they set away again on Save.
+// What the person typed and has not saved stays, and what changed elsewhere is added to it.
+func (a *App) followEnvironment() {
+	stored := a.model().Preference().ExtraEnvironment
+	switch {
+	case !a.pages.environmentReady:
 		a.pages.environmentReady = true
-		a.pages.environmentText = settings.FormatEnvironmentLines(a.model().Preference().ExtraEnvironment)
+		a.pages.environmentText = settings.FormatEnvironmentLines(stored)
+	case maps.Equal(stored, a.pages.environmentStored):
+		return
+	default:
+		a.pages.environmentText = mergeEnvironment(a.pages.environmentText, a.pages.environmentStored, stored)
 	}
+	a.pages.environmentStored = maps.Clone(stored)
+}
+
+// mergeEnvironment is the text of the field of the environment variables once the stored ones
+// changed from before to after: that of after where the field still said what was stored, and
+// otherwise the text of the person with each variable that changed elsewhere added to it, changed
+// in it or taken out of it, except those that they changed themselves. Their other lines stay as
+// they typed them, comments and lines that are no variable yet among them.
+func mergeEnvironment(text string, before, after map[string]string) string {
+	if text == settings.FormatEnvironmentLines(before) {
+		return settings.FormatEnvironmentLines(after)
+	}
+	typed := settings.ParseEnvironmentLines(text).Variables
+	keys := slices.Collect(maps.Keys(before))
+	for key := range after {
+		if _, ok := before[key]; !ok {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	lines := strings.Split(text, "\n")
+	for _, key := range keys {
+		old, had := before[key]
+		now, has := after[key]
+		mine, set := typed[key]
+		if had == has && old == now || set != had || mine != old {
+			continue // Nothing changed elsewhere, or the person changed it too.
+		}
+		defines := func(line string) bool {
+			_, ok := settings.ParseEnvironmentLines(line).Variables[key]
+			return ok
+		}
+		at := slices.IndexFunc(lines, defines)
+		lines = slices.DeleteFunc(lines, defines)
+		if !has {
+			continue
+		}
+		if at < 0 {
+			// One that the text had not goes after its last line.
+			at = len(lines)
+			for at > 0 && strings.TrimSpace(lines[at-1]) == "" {
+				at--
+			}
+		}
+		lines = slices.Insert(lines, at, key+"="+now)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (a *App) vfoxSection(k kit.Ctx) {
@@ -244,7 +302,7 @@ func (a *App) vfoxSection(k kit.Ctx) {
 	if version, ok := controller.Version(); ok {
 		parts = append(parts, a.T("settingsVfoxVersion", "version", version))
 	}
-	a.environmentInitial()
+	a.followEnvironment()
 	items := []kit.ListItemSpec{
 		{
 			ID: "executable", Title: a.T("settingsExecutable"), Subtitle: strings.Join(parts, " · "), Wrap: a.wideSettingsWrap(k),
@@ -309,7 +367,7 @@ func (a *App) setExecutable(model *state.EnvModel, path string) {
 // updateSection checks for new releases of vfox-plus and downloads the
 // package for this platform, from GitHub or through the mirror prefix.
 func (a *App) updateSection(k kit.Ctx) {
-	a.updateMirrorInitial()
+	a.followUpdateMirror()
 	status, action := a.updateStatus(k)
 	items := []kit.ListItemSpec{
 		{
@@ -337,13 +395,29 @@ func (a *App) updateSection(k kit.Ctx) {
 		Trailing: func() {
 			kit.TextField(k, kit.TextFieldSpec{
 				ID: "update-mirror-field", Hint: "https://gh-proxy.org/", Text: &a.pages.updateMirrorText,
-				Monospace: true, OnSubmit: func(text string) { a.saveUpdateMirror(text) },
-				OnBlur: func(text string) { a.pages.updateMirrorText = text },
+				Monospace: true, OnSubmit: a.keepUpdateMirror, OnBlur: a.keepUpdateMirror,
 			}).Width(min(scaled(k, 300), a.settingsContentWidth(k)))
 		},
 	})
 	kit.GroupHeader(k, a.T("updateTitle"), nil)
 	kit.ListGroup(k, items...)
+}
+
+// followUpdateMirror keeps the field of the mirror with the one of the settings, also when it
+// changed elsewhere, as the field of the port is.
+func (a *App) followUpdateMirror() {
+	a.updateMirrorInitial()
+	if stored := a.workspace.Settings.Settings().UpdateMirror; stored != a.pages.updateMirrorSeen {
+		a.pages.updateMirrorSeen, a.pages.updateMirrorText = stored, stored
+	}
+}
+
+// keepUpdateMirror saves the mirror when its field is submitted or left, where the person
+// changed it.
+func (a *App) keepUpdateMirror(text string) {
+	if value := strings.TrimSpace(text); value != a.workspace.Settings.Settings().UpdateMirror {
+		a.saveUpdateMirror(value)
+	}
 }
 
 // updateStatus is the subtitle of the update row and its trailing action:
@@ -476,14 +550,17 @@ func (a *App) configSection(k kit.Ctx) {
 	}
 }
 
-// saveConfig stores a vfox configuration value in the background, and says
-// whether that worked.
-func (a *App) saveConfig(save func() error) {
+// saveConfig stores a vfox configuration value in the background, says whether that worked,
+// and calls failed, if there is one, when it did not.
+func (a *App) saveConfig(save func() error, failed func()) {
 	go func() {
 		err := save()
 		a.post(func() {
 			if err != nil {
 				a.notify(describeError(err))
+				if failed != nil {
+					failed()
+				}
 				return
 			}
 			a.notify(a.T("settingsSaved"))
@@ -497,7 +574,7 @@ func (a *App) configSwitch(k kit.Ctx, key, iconName, title, subtitle string) kit
 	on := value == "true"
 	saving := config.IsSaving(key)
 	toggle := func() {
-		a.saveConfig(func() error { return config.Set(key, boolText(!on)) })
+		a.saveConfig(func() error { return config.Set(key, boolText(!on)) }, nil)
 	}
 	item := kit.ListItemSpec{
 		ID: key, Title: title, Subtitle: subtitle,
@@ -535,7 +612,7 @@ func (a *App) configChoice(k kit.Ctx, key, title string, choices []kit.Choice) k
 			kit.Dropdown(k, kit.DropdownSpec{
 				ID: key + ".dropdown", Value: value, Choices: choices, Disabled: config.IsSaving(key),
 				OnSelect: func(selection string) {
-					a.saveConfig(func() error { return config.Set(key, selection) })
+					a.saveConfig(func() error { return config.Set(key, selection) }, nil)
 				},
 			})
 		},
@@ -577,8 +654,7 @@ func (a *App) configText(k kit.Ctx, key, title, iconName, help, hint string, pic
 	}
 	save := func(text string) {
 		value := strings.TrimSpace(text)
-		// Submitting and then leaving the field must not save twice. If vfox
-		// rejects the value, the reload shows the stored value again.
+		// Submitting and then leaving the field must not save twice.
 		if value == memory.saved {
 			return
 		}
@@ -588,6 +664,15 @@ func (a *App) configText(k kit.Ctx, key, title, iconName, help, hint string, pic
 				return config.Reset(key)
 			}
 			return config.Set(key, value)
+		}, func() {
+			// vfox kept what it had, which the field says again, unless the person has typed on,
+			// and the value that it refused can be submitted again.
+			if memory.saved == value {
+				memory.saved = memory.stored
+			}
+			if strings.TrimSpace(memory.text) == value {
+				memory.text = memory.stored
+			}
 		})
 	}
 	return kit.ListItemSpec{
@@ -647,7 +732,7 @@ func (a *App) configList(k kit.Ctx, key, title, iconName string) kit.ListItemSpe
 		item.Trailing = func() {
 			kit.Button(k, kit.ButtonSpec{
 				ID: key + ".reset", Kind: kit.TextButton, Label: a.T("actionReset"), Disabled: config.IsSaving(key),
-				OnClick: func() { a.saveConfig(func() error { return config.Reset(key) }) },
+				OnClick: func() { a.saveConfig(func() error { return config.Reset(key) }, nil) },
 			})
 		}
 	}

@@ -192,3 +192,68 @@ func TestAFinishedTaskIsAnnouncedOnce(t *testing.T) {
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Task succeeded.")
 }
+
+// A task that the list has for the first time after the phone has read it once may have ended
+// already: the task of a vfox that fails at once is over before the phone asks for the list again, so
+// no list ever showed it active, and the overview, which has no dock, would say nothing of it. Its
+// end is news all the same, and is said once.
+func TestATaskThatIsNewAndHasEndedAlreadyIsAnnouncedOnce(t *testing.T) {
+	f := tsNewFake(t)
+	root := tsRoot(t, f)
+	tt := ui.NewTester(root.View, 480, 900)
+	// The first look, of a list that holds no task, only records.
+	tsWaitUntil(t, tt, "the window to look at the list of tasks", func() bool { return root.tasks.looked })
+	failed := tsTask(1, remote.OperationInstall, "node", "20", remote.TaskFailed)
+	failed.ErrorMessage = "no such version"
+	f.tsSetTasks(failed)
+	root.Service().Refresh()
+	tsWaitText(t, tt, "no such version")
+	if tab := root.App().Tab(); tab != app.TabOverview {
+		t.Errorf("the message was shown with the window on tab %v, want the overview", tab)
+	}
+
+	// Once: the person dismisses it, and neither another look at the same task nor the end of another one says it again.
+	if err := tt.Click("Close"); err != nil {
+		t.Fatalf("Click(Close): %v; the frame shows %q", err, tt.Texts())
+	}
+	f.tsSetTasks(failed, tsTask(2, remote.OperationInstall, "deno", "2", remote.TaskRunning))
+	root.Service().Refresh()
+	tsWaitUntil(t, tt, "the window to look at the list again", func() bool { return len(root.tasks.seen) == 2 })
+	tsSettle(tt)
+	if tsHas(tt, "no such version") {
+		t.Errorf("the failure of a task that was announced is said again: %q", tt.Texts())
+	}
+	f.tsSetStatus(2, remote.TaskSucceeded)
+	root.Service().Refresh()
+	tsWaitText(t, tt, "Task succeeded.")
+	if tsHas(tt, "no such version") {
+		t.Errorf("the failure of the first task is said with the end of the second: %q", tt.Texts())
+	}
+}
+
+// A task of the computer that was paired before is not the one of the new computer
+// that has its number: the end of the new computer's task #1, which ended before
+// the phone saw it, is not announced as news.
+func TestATaskOfANewComputerIsNotTheEndOfOneOfTheOld(t *testing.T) {
+	task := func(sdk, version, status, created string) string {
+		return `[{"id":1,"operation":"install","sdk":"` + sdk + `","version":"` + version + `","status":"` + status +
+			`","commandLine":"","createdAt":"` + created + `","log":[],"droppedLines":0}]`
+	}
+	before := newPairDesktop(t)
+	before.taskList = task("go", "1.23.0", remote.TaskRunning, "2026-12-01T10:00:00Z")
+	after := newPairDesktop(t)
+	after.taskList = task("nodejs", "22.0.0", remote.TaskSucceeded, "2026-11-30T09:00:00Z")
+	root := pairSavedRoot(t, before.server.URL, before.certificate, true)
+	pairStartService(t, root)
+	tt := ui.NewTester(root.View, 480, 900)
+	pairWaitFor(t, tt, "Install go@1.23.0")
+
+	root.OpenURL(after.deepLink())
+	pairWaitFor(t, tt, "Trust and pair")
+	envClick(t, tt, "Trust and pair")
+	pairWaitFor(t, tt, "Install nodejs@22.0.0")
+	tt.Frame()
+	if said := i18n.TextIn(i18n.English, "taskSucceeded"); hasText(tt, said) {
+		t.Errorf("the task of the new computer that ended long ago is said to have ended: %q", tt.Texts())
+	}
+}

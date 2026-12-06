@@ -16,7 +16,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { statusLabel, taskTitle } from "./task-text";
+import { progressText, statusLabel, statusLine, taskTitle } from "./task-text";
 
 describe("taskTitle", () => {
   it("says what a task does", () => {
@@ -38,5 +38,38 @@ describe("taskTitle", () => {
   it("says the statuses", () => {
     expect(statusLabel("succeeded")).toBe("Done");
     expect(statusLabel("other")).toBe("other");
+  });
+});
+
+// The row of a failed task said only "Failed": the list never showed why, though the task had vfox's message.
+describe("statusLine", () => {
+  const task = (status: "queued" | "running" | "succeeded" | "failed" | "cancelled", progress: number | null = null, errorMessage = "") => ({ status, progress, errorMessage });
+
+  it("says what vfox said of a task that failed, after where it ran", () => {
+    expect(statusLine(task("failed", null, "failed to download nodejs 99.0.0: the server did not answer"), "")).toBe(
+      "Failed · failed to download nodejs 99.0.0: the server did not answer",
+    );
+    expect(statusLine(task("failed", null, "no such version"), "Ubuntu")).toBe("Ubuntu · Failed · no such version");
+  });
+
+  it("says only that a task failed where vfox said nothing", () => {
+    expect(statusLine(task("failed"), "")).toBe("Failed");
+  });
+
+  it("says how far a task that runs is, and no message of a task that did not fail", () => {
+    expect(statusLine(task("running", 0.456), "")).toBe("Running · 46%");
+    expect(statusLine(task("running"), "Ubuntu")).toBe("Ubuntu · Running");
+    expect(statusLine(task("succeeded", null, "left over"), "")).toBe("Done");
+    expect(statusLine(task("cancelled", null, "left over"), "")).toBe("Cancelled");
+  });
+});
+
+describe("progressText", () => {
+  it("says that a task waits, how far its download is, or that it runs", () => {
+    expect(progressText({ status: "queued", progress: null })).toBe("Queued");
+    expect(progressText({ status: "running", progress: 0.456 })).toBe("Downloading 46%");
+    expect(progressText({ status: "running", progress: null })).toBe("Running");
+    // A task that waits has no download to say.
+    expect(progressText({ status: "queued", progress: 0.5 })).toBe("Queued");
   });
 });

@@ -260,7 +260,7 @@ func (r *Root) confirmLinkAll(env *kit.Env, links []remote.TaskRequest) {
 	for i, link := range links {
 		lines[i] = link.Sdk + "@" + link.Version + " ← " + link.Path
 	}
-	confirmDialog(env, "linkAll", "link", message("systemLinkTitle", "count", len(links)),
+	r.confirmDialog(env, "linkAll", "link", message("systemLinkTitle", "count", len(links)),
 		i18n.Text("systemLinkBody")+"\n\n"+strings.Join(lines, "\n"), i18n.Text("link"), false, func() {
 			for _, link := range links {
 				r.queueTask(link)

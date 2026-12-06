@@ -207,12 +207,26 @@ func (r *Root) queueTask(request remote.TaskRequest) {
 }
 
 // startTask queues a task on the computer, in the background, and says done when it
-// is queued, unless done is "".
+// is queued, unless done is "". A task that the computer refuses says why.
 func (r *Root) startTask(request remote.TaskRequest, done string) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.StartTask(ctx, request)
-		return err
-	}, done)
+		if err == nil && done != "" {
+			r.say(i18n.Text(done))
+		}
+		return r.sayRefusal(err)
+	}, "")
+}
+
+// sayRefusal says why the computer refused a request, which it answers with 400, in
+// its words, which the words of the app's notices would not say, and returns nil; it
+// returns any other error as it is.
+func (r *Root) sayRefusal(err error) error {
+	if reason, refused := refusalOf(err); refused {
+		r.say(reason)
+		return nil
+	}
+	return err
 }
 
 // sdkPutConfig sets a key of the vfox configuration. The inventory that shows the

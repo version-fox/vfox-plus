@@ -31,6 +31,7 @@ import {
   move,
   NARROW_PITCH,
   newAtlasState,
+  NODE_SIZE,
   nodeAt,
   PITCH,
   PITCH_HIGH,
@@ -46,6 +47,7 @@ import {
 } from "./atlas-model";
 import type { Size } from "./camera";
 import { shorten, stableHash } from "./dom";
+import { RIVER_WIDEST, see } from "./river";
 import type { SceneMap } from "./scene";
 import { Motions } from "./spring";
 
@@ -392,12 +394,26 @@ describe("the rivers", () => {
     // The source is the node that a link names last, and the water runs towards the front.
     expect(fromSpring.channel.course[0].z).toBeGreaterThan(fromSpring.channel.course[3].z);
     // A river is wide where it leaves a spring, and narrower where it goes on.
-    expect([fromSpring.channel.from, fromSpring.channel.to]).toEqual([0.34, 0.25]);
-    expect(toIsland.channel.from).toBeLessThan(0.34);
-    expect(toIsland.channel.to).toBe(0.12);
+    expect([fromSpring.channel.from, fromSpring.channel.to]).toEqual([0.17, 0.125]);
+    expect(toIsland.channel.from).toBeLessThan(0.17);
+    expect(toIsland.channel.to).toBe(0.06);
     // The more users a version has, the wider its river begins.
     const shared = of(rivers, "global", "version:golang@1.25.4").channel.from;
     expect(shared).toBeGreaterThan(of(rivers, "project:/home/me/storefront", "version:python@3.13.9").channel.from);
+  });
+
+  it("stay well under the size of a node whatever the size of the picture, as the rivers of the desktop do", () => {
+    for (const size of [...sizes, { w: 2400, h: 380 }]) {
+      const camera = atlasCamera(size, 0, PITCH);
+      const rivers = streams({ map, camera, lit: "", lineage: new Set(), looks: new Map(), reveal: 1 });
+      expect(rivers.length).toBeGreaterThan(0);
+      for (const river of rivers) {
+        expect(river.channel.widest).toBe(RIVER_WIDEST);
+        const widest = Math.max(...see(river.channel, camera).steps.map((place) => 2 * place.half));
+        expect(widest, `${size.w} px`).toBeLessThanOrEqual(NODE_SIZE * 0.45);
+        expect(widest, `${size.w} px`).toBeGreaterThan(2);
+      }
+    }
   });
 
   it("keep apart where they meet a node, and meander by their ends", () => {

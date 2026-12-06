@@ -23,9 +23,12 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/update"
 )
 
-// platformAsset is the release asset for this platform, if there is one.
-func platformAsset(release update.Release) (update.Asset, bool) {
-	return update.PlatformAsset(release, "", "")
+// platformAsset is the file of the release that updates this copy of the
+// application, if there is one: that of this platform and of how the application
+// was installed (the .deb for a copy of dpkg, the .snap for one of snapd, the
+// .tar.gz for the others). It is a variable so that tests can name another.
+var platformAsset = func(release update.Release) (update.Asset, bool) {
+	return update.PlatformAsset(release, "", "", update.CurrentInstallation())
 }
 
 // checkRelease asks for the newest release. It is a variable so that tests
@@ -105,12 +108,13 @@ func (a *App) saveUpdateMirror(text string) {
 
 // downloadUpdate fetches the asset for this platform, through the mirror
 // when one is set, and remembers where it landed. Nothing installs itself:
-// the .deb is left for dpkg and the .msixbundle for the installer.
+// the .deb is left for dpkg, the .snap for snapd and the .msixbundle for the
+// installer.
 func (a *App) downloadUpdate() {
 	if a.pages.updateDownloading || !a.pages.updateHasRelease {
 		return
 	}
-	asset, ok := update.PlatformAsset(a.pages.updateRelease, "", "")
+	asset, ok := platformAsset(a.pages.updateRelease)
 	if !ok {
 		a.notify(a.T("updateNoAsset"))
 		return

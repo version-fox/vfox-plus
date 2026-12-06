@@ -32,11 +32,27 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
+// pairCamera is the camera that takes the photo of a pairing code, while its preview
+// shows.
+type pairCamera interface {
+	// preview builds the preview in the box that it is built in, which it fills.
+	preview(c *ui.Context)
+	// TakePhoto takes a photo and returns the path of the file that holds it.
+	TakePhoto(ctx context.Context) (string, error)
+	// Destroy stops the camera and takes its preview away.
+	Destroy()
+}
+
+// systemCamera is the camera of the phone, which mygo's plugin shows.
+type systemCamera struct{ *camera.Camera }
+
+func (s systemCamera) preview(c *ui.Context) { ui.WebView(c, s.Camera).Fill() }
+
 // pairReading is what the pairing page keeps for reading a pairing code from a photo
-// or from a picture. The page keeps it with ui.Local, so it lasts as long as the page.
-// The goroutines of the reads set its results under mu, and the page takes them on
-// the main thread at its next frame. The camera and its preview belong to the main
-// thread alone.
+// or from a picture. The page keeps it with ui.Local, so it lasts as long as the page,
+// and its Close releases the camera. The goroutines of the reads set its results under
+// mu, and the page takes them on the main thread at its next frame. The camera and its
+// preview belong to the main thread alone.
 type pairReading struct {
 	mu sync.Mutex
 	// busy is a read in progress: the page starts no other.
@@ -50,9 +66,28 @@ type pairReading struct {
 	link string
 
 	// camOn says that the camera is shown; camera is its preview while it is, and nil
-	// otherwise. Both are main-thread state.
+	// otherwise. built is the build of the view that last showed the page with the
+	// camera (see Root.releaseHiddenCamera). They are main-thread state.
 	camOn  bool
-	camera *camera.Camera
+	camera pairCamera
+	built  uint64
+}
+
+// release turns the camera off, and destroys it. It is for the main thread.
+func (p *pairReading) release() {
+	p.camOn = false
+	if p.camera != nil {
+		p.camera.Destroy()
+		p.camera = nil
+	}
+}
+
+// Close releases the camera of a page that goes: mygo only hides a view that is no
+// longer drawn, and the camera of Android stays bound until it is destroyed. mygo
+// closes the values of ui.Local that are an io.Closer, on the main thread.
+func (p *pairReading) Close() error {
+	p.release()
+	return nil
 }
 
 // The answers to the request for the camera.
@@ -174,20 +209,24 @@ func (r *Root) pairCameraPage(k kit.Ctx, p *pairReading) {
 		r.pairConnectText(link)
 	}
 	if p.camOn && p.camera == nil {
-		p.camera = pairOpenCamera(p)
+		p.camera = r.pairOpenCamera(p)
 		p.camOn = p.camera != nil
 	}
-	if !p.camOn && p.camera != nil {
-		p.camera.Destroy()
-		p.camera = nil
+	if !p.camOn {
+		p.release()
 	}
 	if p.camera == nil {
 		return
 	}
+	// One camera is open at a time: that of a page that another covers is released.
+	if r.camera != nil && r.camera != p {
+		r.camera.release()
+	}
+	r.camera, p.built = p, k.Env.Frame()
 	busy, _ := p.current()
-	preview := p.camera
+	cam := p.camera
 	ui.Box(k.Context).Height(240).Shrink(0).FillWidth().Children(func() {
-		ui.WebView(k.Context, preview).Fill()
+		cam.preview(k.Context)
 		ui.Row(k.Context).Absolute().Left(8).Right(8).Bottom(8).Gap(8).Children(func() {
 			kit.Button(k, kit.ButtonSpec{
 				ID:       "shoot",
@@ -207,20 +246,42 @@ func (r *Root) pairCameraPage(k kit.Ctx, p *pairReading) {
 	})
 }
 
-// pairOpenCamera makes the preview of the camera in the window of the app. It returns
-// nil, and says so in the note, when the phone has no camera to use.
-func pairOpenCamera(p *pairReading) *camera.Camera {
-	windows := mygo.Windows()
-	if len(windows) == 0 {
-		p.setNote("pairCameraUnavailable")
-		return nil
+// releaseHiddenCamera releases the camera where the build of the view that ends did
+// not show its page. A page that another covers, or that was gone back from, keeps
+// its state, which Close waits for, and only hides its views: the camera would stay
+// bound, and lit.
+func (r *Root) releaseHiddenCamera() {
+	if p := r.camera; p != nil && p.built != r.env.Frame() {
+		p.release()
+		r.camera = nil
 	}
-	cam, err := camera.New(windows[0], camera.Options{})
+}
+
+// pairOpenCamera makes the camera of a pairing page. It returns nil, and says so in
+// the note, when the phone has no camera to use.
+func (r *Root) pairOpenCamera(p *pairReading) pairCamera {
+	cam, err := r.openCamera()
 	if err != nil {
 		p.setNote("pairCameraUnavailable")
 		return nil
 	}
 	return cam
+}
+
+// errNoWindow is an app that has no window to show a camera in.
+var errNoWindow = errors.New("the app has no window")
+
+// openSystemCamera makes the preview of the camera in the window of the app.
+func openSystemCamera() (pairCamera, error) {
+	windows := mygo.Windows()
+	if len(windows) == 0 {
+		return nil, errNoWindow
+	}
+	cam, err := camera.New(windows[0], camera.Options{})
+	if err != nil {
+		return nil, err
+	}
+	return systemCamera{cam}, nil
 }
 
 // pairTakePhoto takes a photo with the camera, and reads the pairing code of it, in the

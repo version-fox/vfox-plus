@@ -81,3 +81,70 @@ func TestActivationsAreComplete(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A new shell finds vfox by its name only where its folder is on PATH. Where it is
+// not, each activation runs the program by its whole path, quoted as the shell
+// reads a word, and says nothing else differently.
+func TestActivationsCallVfoxByItsPath(t *testing.T) {
+	for _, test := range []struct {
+		shell, goos, executable, want string
+	}{
+		{"bash", "linux", "/home/u/.local/bin/vfox", `eval "$('/home/u/.local/bin/vfox' activate bash)"`},
+		{"zsh", "darwin", "/Users/u/.local/bin/vfox", `eval "$('/Users/u/.local/bin/vfox' activate zsh)"`},
+		{"fish", "linux", "/home/u/.local/bin/vfox", `'/home/u/.local/bin/vfox' activate fish | source`},
+		{"pwsh", "linux", "/home/u/.local/bin/vfox", `Invoke-Expression "$(& '/home/u/.local/bin/vfox' activate pwsh)"`},
+		{
+			"pwsh", "windows", `C:\Users\u\AppData\Local\Programs\vfox\vfox.exe`,
+			`Invoke-Expression "$(& 'C:\Users\u\AppData\Local\Programs\vfox\vfox.exe' activate pwsh)"`,
+		},
+		// Git Bash takes a path of Windows with slashes, as vfox writes it into its hooks.
+		{
+			"bash", "windows", `C:\Users\u\AppData\Local\Programs\vfox\vfox.exe`,
+			`eval "$('C:/Users/u/AppData/Local/Programs/vfox/vfox.exe' activate bash)"`,
+		},
+		{
+			"nushell", "linux", "/home/u/.local/bin/vfox",
+			`^'/home/u/.local/bin/vfox' activate nushell $nu.default-config-dir | save --append $nu.config-path`,
+		},
+		// A folder with a space, and one with a quote, each the way its shell has it.
+		{"bash", "linux", "/home/my user/bin/vfox", `eval "$('/home/my user/bin/vfox' activate bash)"`},
+		{"bash", "linux", "/home/o'neil/bin/vfox", `eval "$('/home/o'\''neil/bin/vfox' activate bash)"`},
+		{"fish", "linux", `/home/o'neil/b\in/vfox`, `'/home/o\'neil/b\\in/vfox' activate fish | source`},
+		{"pwsh", "windows", `C:\Users\o'neil\vfox.exe`, `Invoke-Expression "$(& 'C:\Users\o''neil\vfox.exe' activate pwsh)"`},
+		{"pwsh", "windows", "C:\\Users\\o\u2019neil\\vfox.exe", "Invoke-Expression \"$(& 'C:\\Users\\o\u2019\u2019neil\\vfox.exe' activate pwsh)\""},
+		{
+			"nushell", "linux", "/home/o'neil/bin/vfox",
+			`^"/home/o'neil/bin/vfox" activate nushell $nu.default-config-dir | save --append $nu.config-path`,
+		},
+	} {
+		activation, ok := vfox.ActivationOf(test.shell)
+		if !ok {
+			t.Fatalf("no activation of %s", test.shell)
+		}
+		called := activation.Calling(test.executable, test.goos)
+		if called.Command != test.want {
+			t.Errorf("%s on %s: got %q, want %q", test.shell, test.goos, called.Command, test.want)
+		}
+		// Nothing but the command changes.
+		called.Command = activation.Command
+		if called != activation {
+			t.Errorf("%s on %s: %#v is not %#v", test.shell, test.goos, called, activation)
+		}
+	}
+}
+
+// What cannot be written on a line, and what is no line, is left as vfox says it.
+func TestActivationsThatCannotCallVfoxByItsPathStayAsTheyAre(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh", "fish", "pwsh", "nushell", "clink"} {
+		activation, _ := vfox.ActivationOf(shell)
+		for _, executable := range []string{"", "/home/u/new\nline/vfox", "/home/u/\rvfox", "/home/u/nul\x00/vfox"} {
+			if got := activation.Calling(executable, "linux"); got != activation {
+				t.Errorf("%s with %q: got %#v", shell, executable, got)
+			}
+		}
+	}
+	clink, _ := vfox.ActivationOf("clink")
+	if got := clink.Calling(`C:\Users\u\vfox.exe`, "windows"); got != clink {
+		t.Errorf("the script of Clink: got %#v", got)
+	}
+}

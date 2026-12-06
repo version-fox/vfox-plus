@@ -12,13 +12,14 @@
   打开即配对：服务返回 `204 No Content` 和 `Set-Cookie: vfox-plus-session=<session>`（`Secure`、
   `HttpOnly`、`SameSite=Lax`），不再重定向，因为这个服务器并不提供可以前往的页面（见[Web 界面](#web-界面)）。
   链接由应用生成：设置里的*配对手机*给网络中的设备，设备把链接交给网关，或扫描它的二维码。
-- **会话** cookie 认证除 `/auth/connect/*` 外的所有路由。会话 24 小时后过期。过期会话返回 401，需重新配对。
+- **会话** cookie 认证除 `/auth/connect/*` 外的所有路由。会话自配对或自续期（`POST /api/session/renew`，见[设备](#设备)）起
+  有效 24 小时；设备被撤销、其他设备被关闭或端口变化、应用退出或重新启动时，会话会提前结束。已结束的会话返回 401，需重新配对。
 - 写操作路由另外拒绝浏览器的跨源请求，用 `net/http` 的跨源保护：`Sec-Fetch-Site`
   不是 `same-origin`（或 `none`），或没有该头时 `Origin` 的主机与所请求的主机不同，
   返回 403。两个头都不带（如 curl）的请求凭会话 cookie 直接放行。
 - **远端服务器**是发布的构建里唯一的服务器（端到端构建还会为工具启动一个回环服务器），它的应用状态只与应用共享（见[架构](architecture.md#远端前端)）。它在 `webRemote`
   开启时监听 `0.0.0.0` 和设置 `webPort`（默认 8369）的端口，仅 HTTPS。关闭该设置会关掉服务器和它持有的所有连接；
-  会话随之结束。重启应用后配对不保留。
+  会话随之结束，端口变化时也一样。重启应用后配对不保留。
 - Web 界面可以读取并修改其他设备如何连接、应用在没有窗口时是否继续运行，也可以退出应用
   （`/api/web`、`/api/quit`）。
 
@@ -27,11 +28,43 @@
 | 方法与路径 | 认证 | 含义 |
 | --- | --- | --- |
 | `GET /auth/connect/<token>` | 令牌 | 消费令牌、种会话 cookie，应答 `204 No Content`（不重定向）。无效、已用或过期令牌返回 403。 |
-| `GET /api/token` | 会话 | 为第二个浏览器增发一次性配对链接：`{url}`，按调用方 host 渲染。 |
+| `GET /api/token` | 会话 | 为第二个浏览器增发一次性配对链接：`{url}`，按调用方 host 渲染。用这个链接配对的设备会被记为由调用方邀请（见[设备](#设备)）。 |
 
 设置里的配对二维码是远端服务器的配对链接，链接里带本机在某个网络上的地址（`Host.RemoteLink`），
 画成二维码（`mygo/pair.QRMatrix`；Web 界面的页面通过 `POST /api/web/pairing` 拿到 SVG 形式），
 供手机端应用从照片或图片中读取，免去输入。其他设备默认关闭：设置在把电脑开放给网络之前先要求确认。
+
+## 设备
+
+服务器认得每台与它配对的设备，用列表给出的 ID 区分，并在被要求时结束某台设备的访问。
+
+| 方法与路径 | 含义 |
+| --- | --- |
+| `GET /api/devices` | 会话仍有效的设备，先配对的在前：`{devices: [{id, kind, name?, address?, pairedAt, lastSeenAt, expiresAt?, invitedBy?, current}]}`。 |
+| `DELETE /api/devices/<id>` | 撤销一台设备（需同源）。它的会话立即结束，它邀请过的设备（直接邀请或经由别的设备）的会话、这些设备生成的配对链接以及它们读取的流也一并结束。应答 `{revoked: [id, …]}`，即结束了的那些；没有这个 ID 的设备返回 404 `noSuchDevice`。设备可以撤销自己：它的下一个请求返回 401。 |
+| `POST /api/session/renew` | 把调用方的会话换成新的（需同源）：应答 `204 No Content`，带新会话的 cookie，与配对的应答相同。新会话自此刻起有效 24 小时；旧的立即结束，设备在列表里仍是同一台。没有有效会话的请求返回 401。 |
+
+一台设备长这样：
+
+```json
+{"id": "9f2c41d0a7b3e586", "kind": "phone", "name": "Pixel 9", "address": "192.168.1.20",
+ "pairedAt": "2026-12-01T09:00:00Z", "lastSeenAt": "2026-12-01T10:15:00Z", "expiresAt": "2026-12-02T09:00:00Z",
+ "invitedBy": "c01d7e4a52b9f368", "current": false}
+```
+
+- `kind` 是 `browser`、`gateway`、`phone` 或 `other`；配对时的请求说了更多信息的话，`name` 会写出来：浏览器是浏览器与系统
+  （`Firefox · Windows`），手机是型号。它在各种语言里都一样，只含可显示的字符，至多 64 个字符。两者都来自配对链接那次请求的
+  `User-Agent`：`vfox-plus-gateway` 是网关，`vfox-plus-phone/<version> (<model>)` 是手机，`Mozilla/…` 是浏览器，其余都是
+  `other`，以其产品名为名称。属于前两种的客户端要这样自报家门；网关就是这样做的。
+- `address` 是设备配对时的来源地址。`pairedAt`、`lastSeenAt` 与 `expiresAt` 是 UTC 时间；`expiresAt` 是会话不续期就结束的时间，
+  会话与服务器同寿时省略。`lastSeenAt` 是设备最近一次请求的时间，也是它的事件流最近一次心跳的时间。
+- `invitedBy` 是用其链接配对本设备的那台设备的 ID，电脑生成的链接则省略。那台设备可能已不在列表里，因为它自己的会话已经结束：
+  会话结束的设备，只要它邀请的设备仍在配对、或它生成的链接尚未使用也未过期，就仍留在记录里（不列出），这样撤销祖先时仍能波及留下来的设备。
+  `current` 对发出请求的设备为 true。
+- 设备配对或被撤销时，`web` [事件](#事件)会告知。
+
+撤销是提前结束会话的办法。桌面的设置会这样做（*已配对设备*里的*撤销*），任何已配对的设备也可以通过这条路由做到：已配对的设备
+本来就拥有整个界面，也被如此信任。
 
 ## Web 界面
 
@@ -99,6 +132,7 @@ vfox 运行在电脑上，以及电脑能进入的[运行环境](environments.md
 | `GET /api/sdks/<name>/profile` | 插件的配置档案，见下。没有档案的插件回答 404。 |
 | `PUT /api/sdks/<name>/search` | 选择插件列出什么：`{value}`，档案里某个选择项的值；插件的默认值也是一个选择，空值即默认值。应用把选择保存在设置里，从此插件列出的就是它，各个界面一致，重启后仍在。回答 `{value}`，即现在的选择。未知的值与没有 value 的请求体回答 400，搜索不带参数的插件（以及没有档案的插件）回答 404。 |
 | `GET /api/sdks/<name>/aliases` | 版本别名（`vfox.VersionAlias[]`）：`{sdk, alias, target, display}`。超时回答 504。 |
+| `GET /api/sdks/<name>/path?version=<version>` | 某个已安装版本所在的目录（`vfox info <name>@<version>`），供用户复制：`{path}`。未安装的版本回答 404 `noSuchVersion`，vfox 不接受的版本回答 400 `invalidVersion`；vfox 失败 502，超时 504。 |
 | `GET /api/sdks/<name>/detect` | 插件找到、vfox 还不知道的本机安装，不链接任何东西（见 [CLI 契约](vfox-cli-contract.md#机器上的-sdk)）：`[{version, path, note?}]`。不能查找的插件回答 404；vfox 失败 502 与 `{"error": "…"}`。每次都重新查找，[系统里的 SDK](#系统里的-sdk) 保留结果。链接其中一个是带其 `version` 与 `path` 的 `link` 任务。 |
 | `PUT /api/sdks/<name>/variables` | 设置档案里列出的一个环境变量：`{key, value}`，值为空即取消。插件不读取的变量、它不接受的值与没有 key 的请求体回答 400 并附原因，没有档案的插件回答 404。值会加入设置里的额外环境。值在变量的 `unvetted` 列表里时，客户端先展示并询问，再发送。 |
 
@@ -184,7 +218,9 @@ stateDiagram-v2
 
 每个运行环境同一时刻只跑一条变更命令，其余排队，不同环境之间并行。队列是进程内的，每条任务还在
 vfox 进程运行时另持所在环境的跨进程文件锁（设置旁，电脑本身为 `tasks.lock`，其他环境为
-`tasks-<哈希>.lock`），两个用户的应用共用一个 vfox 数据目录时变更依然串行。
+`tasks-<哈希>.lock`），两个用户的应用共用一个 vfox 数据目录时变更依然串行。已在排队或运行的命令不会重复排队，但仅限它
+是该插件上最后一条命令时：该插件上另一条命令之后再请求它，会再排一次，这样以用户最后的选择为准（使用 20、使用 22、再使用 20，
+结果是 20；安装、卸载、再安装，结果是已安装）。没有插件的命令（如更新全部插件）对每个插件都算。
 
 | 方法与路径 | 含义 |
 | --- | --- |
@@ -193,8 +229,8 @@ vfox 进程运行时另持所在环境的跨进程文件锁（设置旁，电脑
 | `GET /api/tasks/<id>` | 单条任务，带最新 500 行日志。电脑本身的路由（连同下面三个）接受任意环境的任务，其他环境的路由只接受它自己的。 |
 | `GET /api/tasks/<id>/log` | 失败任务保留的完整日志，纯文本（未保留返回 404）。 |
 | `POST /api/tasks/<id>/cancel` | 取消排队或运行中的任务。 |
-| `POST /api/tasks/<id>/retry` | 重跑已结束的任务。 |
-| `DELETE /api/tasks/finished` | 清除该环境已结束的任务，电脑本身的路由加 `?environment=all` 清除所有环境的：`{cleared: true}`。 |
+| `POST /api/tasks/<id>/retry` | 重跑已结束的任务；它的重试已在排队或运行时，回答那个任务。 |
+| `DELETE /api/tasks/finished` | 清除该环境已结束的任务，电脑本身的路由加 `?environment=all` 清除所有环境的，并删除失败任务保留的日志文件：`{cleared: true}`。 |
 
 任务形如（`environment` 是所属环境的 ID，电脑本身为 `local`；完整输出保留在磁盘上时带 `hasFullLog`）。队列把每个运行中的任务
 完整输出落盘到系统用户缓存（`vfox-plus/tasks`），单文件封顶、只保留最新
@@ -222,7 +258,7 @@ vfox 进程运行时另持所在环境的跨进程文件锁（设置旁，电脑
 
 应用先检查 `link` 的名称（vfox 回答期间会等待）：vfox 不接受的名称（`latest`，或字母、数字、`.`、`_`、`+`、`-` 以外的字符）、
 插件别名占用的名称（vfox 1.1.0 会照样链接并让别名失效）、已安装版本的名称，以及不带 `force` 时链接版本的名称，回答 400
-并用英文说明原因。带 `yes` 的 `linkDetect` 链接找到的全部，没有这项检查：客户端用 `link` 逐个链接发现的安装。
+并用英文说明原因，同时给出[代码](#错误)（`linkNameInvalid`、`linkNameInstalled`、`linkNameLinked` 或 `linkNameAlias`）。带 `yes` 的 `linkDetect` 链接找到的全部，没有这项检查：客户端用 `link` 逐个链接发现的安装。
 
 ## 系统里的 SDK
 
@@ -311,8 +347,10 @@ vfox 进程运行时另持所在环境的跨进程文件锁（设置旁，电脑
   怎样激活，同[总览](#总览)里的激活方式；`activatedIn` 是激活 vfox 的文件（终端并不读它时也给出）；WSL 发行版带它的
   `environment`。
 - 提示为 `{kind, file?, command?, value?}`，`kind` 是 `executionPolicy`、`loginFile`、`mintty`、`globalOnly`、
-  `clinkNotStarted`、`scriptMissing`、`unreadable` 或 `zdotdir`，由客户端用自己的语言说明。其中 `executionPolicy`、
-  `loginFile`、`clinkNotStarted` 与 `scriptMissing` 让激活无法生效。
+  `clinkNotStarted`、`scriptMissing`、`unreadable`、`zdotdir` 或 `notOnPath`，由客户端用自己的语言说明。其中 `executionPolicy`、
+  `loginFile`、`clinkNotStarted`、`scriptMissing` 与 `notOnPath` 让激活无法生效。`notOnPath` 表示 `file` 里的那一行按名字调用 vfox，而新开的
+  shell 找不到它：`value` 是 vfox 所在的文件夹，`command` 是按路径调用它、用来替换的那一行。shell 的 `command` 就是应用写入的那一行：
+  新开的 shell 按名字找不到 vfox 时，它按路径调用 vfox（见[约定](vfox-cli-contract.md#激活-shell)）。
 
 ## 安装 vfox
 
@@ -326,14 +364,19 @@ vfox 进程运行时另持所在环境的跨进程文件锁（设置旁，电脑
 {"vfox": {"availability": "notFound", "activations": [], "error": "…"}, "phase": "planned",
  "plan": {"version": "1.1.0", "page": "https://github.com/version-fox/vfox/releases/tag/v1.1.0",
           "path": "/home/u/.local/bin/vfox",
-          "commands": [{"manager": "apt", "script": "echo … | sudo tee /etc/apt/sources.list.d/versionfox.list\n…",
-                        "unsigned": true}]}}
+          "commands": [{"id": "script", "manager": "install script",
+                        "script": "(cd \"$(mktemp -d)\" && curl -sSL … | bash -s -- --user --version 1.1.0)"},
+                       {"id": "apt", "manager": "apt", "script": "echo … | sudo tee /etc/apt/sources.list.d/versionfox.list\n…",
+                        "administrator": true, "unsigned": true}]}}
 ```
 
 - `phase` 为 `idle`、`planning`、`planned`、`downloading`（知道大小时带 0 到 1 的 `progress`）、`writing`、`done` 或
   `failed`；`error` 用英文说明失败原因。`done` 之后环境使用 `plan.path` 处的 vfox，需要时写进其设置。
-- `plan.path` 已有文件时 `plan.replaces` 为 true；`plan.commands` 是用环境里现有包管理器安装 vfox 的命令，所添加的仓库
-  不签名时带 `unsigned`。
+- `plan.path` 已有文件时 `plan.replaces` 为 true。`plan.commands` 是安装 vfox 的其他方式，供在环境的终端里运行，不需要管理员的
+  在前（[约定](vfox-cli-contract.md#安装-vfox)列出了它们）：`id` 是方式的名称（`script` 为 vfox 的安装脚本，其余为 `homebrew`、
+  `scoop`、`winget`、`apt`、`dnf`、`yum`、`aur`）；需要管理员的方式 `administrator` 为 true，客户端把它们收在“更多方式”后面；
+  所添加的仓库不签名时 `unsigned` 为 true；脚本及其下载经由设置里的更新镜像时 `mirrored` 为 true。为 false 的字段不发送。旧版本
+  vfox+ 不发 `id`、`administrator` 与 `mirrored`，所以客户端照旧列出它的命令，不说它们不需要管理员；不认识某个字段的客户端忽略它。
 - 停止的环境不会被启动：在那里制定计划会失败。
 
 ## 健康检查
@@ -368,7 +411,9 @@ vfox 回答 502。
 
 `POST /api/plugins`（会话，需同源）从 JSON 体 `{source, alias?}`（仅远端 URL）
 或 `multipart/form-data` 上传（`file` 加可选 `alias`，至多 33 MiB）添加插件。
-vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下仅其用户可访问的新目录里，由任务终结器删除。201 返回该任务。
+vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下仅其用户可访问的新目录里，由任务终结器删除（读取上传内容期间表单在临时目录里留下的文件，读完也会删除）；vfox 添加时会把文件搬走，
+失败也一样，所以任务的重试（`POST /api/tasks/<id>/retry`）会重新写一份副本，任务为此保留上传内容（不超过 4 MiB 时）。从电脑上的文件添加的插件，
+重试时会再次复制那个文件，取它当时的内容。无法重新复制的重试是一个带原因的失败任务。201 返回该任务。
 
 ## 项目
 
@@ -390,8 +435,10 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 ```
 
 `source` 为 `added`，开发容器的项目为 `container`（不能忘掉）。`error` 说明项目为何读不了。`file` 表示是否有
-`.vfox.toml`。没有 `current`（vfox 在该文件夹里生效的版本）的工具即缺失；缺失且没有 `candidates`（写法只写了一部分或用别名
-指到的已安装版本）时可以安装。`plugin` 表示插件是否已添加；安装会添加它。
+`.vfox.toml`。没有 `current`（vfox 在该文件夹里生效的版本）的工具即缺失；缺失、没有 `candidates`（写法只写了一部分或用别名
+指到的已安装版本）且没有 `refused` 时可以安装。工具可以交给 vfox 时没有 `refused`；插件名或版本是路径时它为 `path`
+（见 [CLI 契约](vfox-cli-contract.md#进程)，vfox 会把它拼进自己的文件夹路径），不是 vfox 接受的名称或版本时为
+`invalid`。客户端显示原因而不提供安装；任何请求都不会安装它。`plugin` 表示插件是否已添加；安装会添加它。
 
 ## 场景
 
@@ -437,8 +484,8 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | --- | --- |
 | `GET /api/settings` | 可编辑的 GUI 设置：`{vfoxExecutable, extraEnvironment, language, updateMirror}`，其中 `vfoxExecutable` 与 `extraEnvironment` 是路由所在运行环境的。镜像给 GitHub 下载加前缀，如 `https://gh-proxy.org/`，用于自身更新与插件配置档案。 |
 | `PUT /api/settings` | 更新它们（`language` 为 `system`、`english` 或 `simplifiedChinese`）。未知语言 400。 |
-| `GET /api/web` | 其他设备如何连接，以及应用没有窗口时是否继续运行：`{remote, port, lightweight, listening, addresses[], publicAddress, tunnel, fingerprint, selfSigned, error}`。`remote`、`port` 与 `lightweight` 是设置 `webRemote`、`webPort` 与 `lightweight`；其余是远端服务器据此做成的样子：是否 `listening`、本机在各网络上的 `addresses`（IPv4 在前）、别的东西发布该服务器所用的 `publicAddress`（设置 `webPublicAddress`，或应用经 Cloudflare 快速隧道发布它时隧道的地址，此时 `tunnel` 为 true；没有则为空）、其证书的 SHA-256 `fingerprint` 以及是否由应用自己生成（`selfSigned`），以及允许其他设备却连不上时的 `error`（端口被占用、证书加载失败）。 |
-| `PUT /api/web` | 修改 `{remote, port, lightweight}` 中的任意项（同源）。`port` 不在 1024 到 65535 内返回 400。应答是新的 `GET /api/web`，它可能还显示服务器原来的样子：服务器立即跟随设置，页面通过 `web` 事件得知。 |
+| `GET /api/web` | 其他设备如何连接，以及应用没有窗口时是否继续运行：`{remote, port, lightweight, listening, addresses[], publicAddress, tunnel, fingerprint, selfSigned, error}`。`remote`、`port` 与 `lightweight` 是设置 `webRemote`、`webPort` 与 `lightweight`；其余是远端服务器据此做成的样子：是否 `listening`、本机在各网络上的 `addresses`（IPv4 在前）、别的东西发布该服务器所用的 `publicAddress`（设置 `webPublicAddress`，或应用经 Cloudflare 快速隧道发布它时隧道的地址，此时 `tunnel` 为 true；没有则为空；隧道因其程序退出而自己结束时，会连同它的地址一起撤下，`web` 事件会告知）、其证书的 SHA-256 `fingerprint` 以及是否由应用自己生成（`selfSigned`），以及允许其他设备却连不上时的 `error`（端口被占用、证书加载失败）。 |
+| `PUT /api/web` | 修改 `{remote, port, lightweight}` 中的任意项（同源）。`port` 不在 1024 到 65535 内返回 400 `invalidPort`。端口无法监听（例如已被占用）时返回 409 `portUnavailable`，且什么都不改：服务器先绑定端口，再保存设置。应答是新的 `GET /api/web`。会结束调用方连接的改动（关闭其他设备、更换端口）先应答、后应用：应答是完整的，带 `Connection: close`，服务器稍后才应用改动，所以 `listening` 与 `port` 说明的是应用之后的样子。会话随之结束，设备需要重新配对；客户端要在发请求之前说明这一点。其他改动在应答之前就已应用。 |
 | `POST /api/web/pairing` | 为网络中的设备生成配对链接（同源）：请求体可以指定 `host`，即 `addresses` 之一或 `publicAddress`；应答 `{url, svg}`，链接与 SVG 形式的二维码。其他设备连不上，或该地址不属于本机，返回 409。 |
 | `POST /api/quit` | 退出应用（同源）：应答 202 `{quitting: true}`，随后很快退出。运行中的任务会被取消。 |
 | `PUT /api/config` | 设置一个 vfox 键：`{key, value}`。vfox 失败 502 并带其消息。 |
@@ -451,8 +498,114 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 （连接后）、`task`、`inventory`、`vfox`、`projects`（某运行环境的项目或 vfox 对其中一个的回答变了）、
 `system`（对[系统里的 SDK](#系统里的-sdk) 的了解变了：每个插件查完时，以及有变化使结果过期时）、
 `shells`（对[终端](#终端)的了解变了）、`installer`（[安装 vfox](#安装-vfox) 有进展）、
-`environments`（运行环境列表或是否正在查找变了）、`web`（其他设备的连接或[配色](#配色)的种子色变了）。
-每 25 秒 `: ping` 心跳注释，防止代理掐掉空闲连接。
+`environments`（运行环境列表或是否正在查找变了）、`web`（其他设备的连接、已配对的[设备](#设备)或[配色](#配色)的种子色变了）。
+每 25 秒 `: ping` 心跳注释，防止代理掐掉空闲连接。客户端也靠它判断电脑还在：网络不声不响地断开时连接仍然是开着的，
+电脑卡住而系统仍会应答时也是；单靠 TCP，前一种要几分钟才发现，后一种永远发现不了。手机端应用把 65 秒没有任何内容的流当作已断开
+（见[手机端应用](#手机端应用)）。
+
+流在打开它的会话结束时结束：该会话到期时（即使设备在此期间续了期；续期不会结束任何已经打开的东西，继续读的客户端用新会话重新连接），
+以及它的设备被撤销时立即结束。再次发请求的客户端，若会话已没有，会收到 401。
+
+## 错误
+
+被拒绝或失败的请求，应答带状态码和一个 JSON 体，类型为 `application/json`：
+
+```json
+{"error": "Choose a port between 1024 and 65535.", "code": "invalidPort", "params": {"min": "1024", "max": "65535"}}
+```
+
+`error` 用英文说明原因。`code` 是原因的名字，`params` 是消息里提到的值，客户端用自己的语言说出来；只是转述另一个程序（如 vfox）
+原话的应答，两者都省略。客户端说出它认识的代码，对其他代码显示 `error`：代码的含义不会变，所以新增的代码不需要新的客户端，只读
+`error` 的客户端（有代码之前所有客户端都是这样）照样能用。Web 界面对下面的每个代码都有两种语言的文字，服务器的一项测试保证它的列表与
+这里的一致（`mygo/pair/refusal.go`）。
+
+| 代码 | 状态 | 参数 | 原因 |
+| --- | --- | --- | --- |
+| `notPaired` | 401 | | 请求没有有效的会话。 |
+| `crossSite` | 403 | | 另一个网站的页面发出了会改动东西的请求。 |
+| `methodNotAllowed` | 405 | | 路由不接受这个方法。 |
+| `noSuchEndpoint` | 404 | | 没有这个路由：服务器可能比客户端旧。 |
+| `invalidRequest` | 400 | | 无法读取请求体。 |
+| `requestTooLarge` | 413 | | 请求体超出服务器接受的大小（见[限制](#限制)）。 |
+| `requestTooSlow` | 408 | | 请求体没有及时送达（见[限制](#限制)）。 |
+| `timeout` | 504 | | vfox 没有及时回答；请求要改的东西仍可能改变（见[超时](#超时)）。 |
+| `serverFailed` | 500、502 | | 服务器没能完成请求；`error` 说明原因。 |
+| `vfoxOutdated` | 400、502 | `version`、`minimum` | vfox 比这项改动要求的旧：任务与插件返回 400，其他返回 502。 |
+| `vfoxNotFound` | 502 | `reason` | 无法启动 vfox。 |
+| `environmentNotRunning` | 502 | | 运行环境没有运行。 |
+| `environmentUnreachable` | 502 | `reason` | 无法连接运行环境。 |
+| `noSuchEnvironment` | 404 | | 没有这个 ID 的运行环境。 |
+| `missingFields` | 400 | | 请求缺少必需的内容；`error` 说明缺什么。 |
+| `unknownOperation` | 400 | | 任务的操作未知。 |
+| `scopeNotOffered` | 400 | | 在其他设备上，只能改全局范围和列出的项目。 |
+| `pluginSourceRefused` | 400 | | 插件只能从插件库或网址添加，不能用电脑上的文件。 |
+| `notInRegistry` | 400 | | 只有插件库里的插件才能连同要链接的安装一起添加（`addAndLink`）。 |
+| `invalidPluginName` | 400 | `name` | 这个名称不是插件名称。 |
+| `invalidAlias` | 400 | `alias` | 这个名称不能用作别名。 |
+| `invalidVersion` | 400 | `version` | vfox 不接受这个名称的版本。 |
+| `linkNameInvalid` | 400 | `name` | 这个名称不能用作链接版本的名称。 |
+| `linkNameInstalled` | 400 | `sdk`、`name` | 已安装了这个名称的版本。 |
+| `linkNameLinked` | 400 | `sdk`、`name`、`target` | 这个名称下已经链接了一个目录。 |
+| `linkNameAlias` | 400 | `sdk`、`name`、`target` | 已有别名叫这个名称。 |
+| `noSuchTask` | 404 | | 没有这个 ID 的任务。 |
+| `noTaskLog` | 404 | | 这个任务没有保存完整日志。 |
+| `uploadUnreadable` | 400 | | 无法读取上传的文件。 |
+| `projectNotSuggested` | 400 | | 在其他设备上，只能添加电脑建议的文件夹。 |
+| `noSuchProject` | 404 | | 这个项目不在列表里。 |
+| `noDirectory` | 400 | `path` | 没有这个文件夹。 |
+| `installRunning` | 400 | | vfox 已经在安装了。 |
+| `notPlanned` | 409 | | 要安装的版本不是计划好的那个。 |
+| `noSuchPlugin` | 404 | `name` | vfox 不认识这个名称的插件：名称未添加时 vfox 会这么说，服务器把它作为 404 回答，而不是 vfox 的失败。 |
+| `noSuchVersion` | 404 | `name`、`version` | 这个插件没有以该名称安装的版本。 |
+| `noProfile` | 404 | `name` | 应用对这个插件没有更多了解。 |
+| `noSearchChoice` | 400、404 | `name` | 插件没有可选择的列表范围。 |
+| `unknownSearch` | 400 | `name`、`value` | 插件的列表里没有这个选择。 |
+| `detectUnsupported` | 404 | `name` | 插件无法查找电脑上已有的安装。 |
+| `unknownVariable` | 400 | `name`、`key` | 插件不读取这个变量。 |
+| `variableNotAddress` | 400 | `key` | 变量需要以 `http://` 或 `https://` 开头的地址。 |
+| `variableNotChoice` | 400 | `key` | 变量只能取列出的值之一。 |
+| `variableNotText` | 400 | `key` | 变量只能是一行不太长的文本。 |
+| `noPairing` | 404 | | 这个服务器不能配对其他设备。 |
+| `noQuit` | 404 | | 这个服务器不能结束应用。 |
+| `otherDevicesOff` | 409 | | 不允许其他设备连接。 |
+| `noSuchAddress` | 409 | | 电脑在网络上没有这个地址。 |
+| `noSuchDevice` | 404 | | 没有这个 ID 的已配对设备。 |
+| `invalidPort` | 400 | `min`、`max` | 这个端口不是其他设备可以连接的端口。 |
+| `portUnavailable` | 409 | `port`、`reason` | 无法监听这个端口，什么都没有改。 |
+| `unknownLanguage` | 400 | | 应用没有这种语言。 |
+| `gatewayNotPaired` | 401 | | 网关没有与任何 vfox+ 配对，或会话已结束（见[网关](#网关)）。 |
+| `instanceUnreachable` | 502 | `address`、`reason` | 网关连不上 vfox+。 |
+| `instanceCertificate` | 502 | `address`、`fingerprint`、`trusted` | vfox+ 的证书不是网关信任的那张。 |
+| `instanceChanged` | 502 | | 请求进行期间，网关改为与另一个 vfox+ 配对。 |
+| `sessionRenewed` | 503 | | 请求进行期间网关续了会话，而这个请求不能重发（见[网关](#网关)）。 |
+| `gatewayRenews` | 403 | | 网关在 vfox+ 的会话由网关自己续期。 |
+
+不是 JSON 的有：网关的页面，它们由浏览器打开、由人阅读（对无效配对链接的应答就是其中一个，一个说明原因和该怎么办的 `403` 页面；
+见[网关](#网关)）；Web 应用清单；以及日志（文本）。
+
+## 超时
+
+一个请求等待 vfox 最多两分钟，不论它要等多少件事：计时从服务器读完请求之后开始，所有等待共用这一个时间（一次搜索、
+它需要的版本、别名）。时间到了之后怎样，取决于路由。
+
+- 能回答已有内容的路由就回答已有的，并说明这不是全部：清单带 `complete: false`，没完成的各节保持原样；项目与场景回答目前已知的内容。
+- 其他路由不再等待，回答 504 `timeout`：健康检查、`/api/sdks/<name>/…` 的各种查询与 `detect`，以及会改动东西的请求，
+  例如一个配置键，或任务添加的插件。改动的 504 表示它仍可能发生：vfox 在继续，[事件](#事件)会告知。
+- 启动运行环境（`POST /api/environments/<id>/start`）有两分钟零十五秒：连接 SSH 主机本身最多等人回答它的提示两分钟，
+  之后才说明失败的原因。
+- 任务没有时间限制：要多久就跑多久。
+
+## 限制
+
+一个请求最多能占用服务器多少，避免停住不动或说谎的客户端把服务器拖住。
+
+- **请求体。** 请求体至多 1 MiB，插件文件（`POST /api/plugins`）除外，它可以到 33 MiB。更大的返回 413 `requestTooLarge`。
+- **请求体的时间。** 已配对的设备有一分钟发完请求体，插件文件有十分钟；更晚的返回 408 `requestTooSlow`。未配对的请求，或在读请求体之前
+  就被拒绝的请求，只有一秒：未配对的一方不会发送请求体，所以服务器不等它就直接应答（`401`、`403`、`404`……），HTTP/1 下应答的同时关闭连接。
+- **头与空闲连接。** 请求头有十秒送达，其中包括 TLS 握手。没有请求的连接两分钟后关闭。没有请求体的事件流不受这两者约束：
+  它们与自己的会话同寿。
+
+网关对它的浏览器用同样的时间：请求头、请求体与空闲连接。请求体的大小由实例来拒绝：网关转发过去的请求体，实例同样会拒绝过大的。
 
 ## TLS
 
@@ -481,13 +634,23 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 - **会话。** 配对成功时，接口以 `204 No Content` 应答，并设置会话 cookie `vfox-plus-session`。在安卓上，手机把它的值保存在 mygo 的机密存储里，用永远不离开这台手机的
   安卓 Keystore 密钥加密：系统备份应用、迁移到新手机时会复制应用的私有目录（mygo 无法让系统排除它），复制出去的内容无法用来登录。
   在电脑上运行时，应用把它保存在权限为 `0600` 的文件里。两种情况下它都与保存的地址和指纹分开（后两者不是机密）。每次调用与事件流都带上这个 cookie；手机不跟随重定向，所以 cookie 只发给电脑的地址。
-  *设置 → 这台手机* 里的 *断开连接* 会在手机上忘掉电脑与会话。API 没有结束电脑上会话的调用，所以手机不要求电脑结束它。
+  *设置 → 这台手机* 里的 *断开连接* 会在手机上忘掉电脑与会话。它不会结束电脑上的会话，那个会话会持续到过期，或手机在电脑上被撤销（见[设备](#设备)）。
+- **名称。** 手机的每个请求都带 `User-Agent: vfox-plus-phone/<version> (<model>)`：配对链接、各种调用和事件流都一样。版本是 mygo
+  打包应用时用的那个（`mygo.json`），型号是安卓给这台手机起的名字（`Build.MODEL`，比如 `Pixel 9`，读取它不需要权限）；
+  不知道型号时（比如在电脑上运行）连同括号一起省略。电脑按配对那个请求的 `User-Agent` 列出已配对的设备（见[设备](#设备)），
+  所以靠这一条，电脑才会把这台手机列为手机、以型号命名，而不是列成别的设备。会提前结束注释或请求头的字符（括号、无法显示的字符）
+  会从型号里去掉，型号最长 64 个字符。型号在应用就绪后才知道，也就是启动后片刻：那一刻的请求带的是 `vfox-plus-phone/dev`，
+  只有产品名；由人发起的配对在那之后。证书检查（*Probe*）只是一次 TLS 握手，不是请求，所以不带这个头。
 - **事件。** 应用在前台时，手机带着会话保持 `GET /api/events` 打开，读取其中的 `event:` 行。每种类型把它所指的资源标记为过期：
   `hello`（全部，并且手机已配对）、`task`（任务）、所选运行环境的 `inventory`（清单、SDK 的版本、配置档案、别名与插件信息，
   以及健康检查）、`vfox`（运行环境列表，以及所选环境的清单与健康检查）、`environments`（运行环境列表）、`installer`
   （该环境[安装 vfox](#安装-vfox) 的进展，以及所选环境的设置）与 `web`（其他设备的连接方式）。
   事件除了运行环境外不带数据：屏幕下次读取时才重新加载资源。应用进入后台时流结束；回到前台时手机重新连接，并把一切重新加载。
   流断开后三秒重试一次。应答 `401` 表示电脑不再接受这个会话，手机会要求人重新配对。
+  流 65 秒内没有任何内容（从发出请求时算起）也算断开：电脑每 25 秒发一次 ping，所以已经错过两次，不再等第三次，
+  手机会在电脑沉默约一分钟后显示它无法连接。回调占用的时间不计入。流因沉默而断开时，手机还会关闭它保留的连接，因为其中可能有已经失效的。
+  手机还让系统探测空闲的连接：沉默 15 秒后探测三次，每次间隔 15 秒。所以等待一台已经消失的电脑的调用（比如等 vfox 的长调用）
+  也会在一分钟内失败，不必等到 150 秒的上限。
 - **运行环境。** 手机一次显示一个运行环境，应用启动时和重新配对后是电脑本身。关于 vfox 的调用走所选环境的路由，任务列出所有环境的；
   vfox 过旧时，手机在请求电脑之前就拒绝改动。
 - **调用。** 手机读取 `GET /api/inventory`、`GET /api/doctor`、SDK 的 `info`、`versions`、`profile` 与 `aliases` 路由、
@@ -496,7 +659,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
   `POST /api/vfox/installer` 安装 vfox；`POST /api/tasks` 启动任务，如安装、使用或卸载（见[任务](#任务)）；`POST /api/plugins` 添加插件，来源是一个地址，或是人用系统选择器选的文件（至多 32 MiB 的 `.zip` 或 `.lua`，按[插件](#插件)所述的表单发送，并声明其长度）；`PUT /api/sdks/<name>/search` 与
   `PUT /api/sdks/<name>/variables` 设置 SDK 的搜索与环境变量；`PUT` 与 `DELETE /api/config` 设置与重置一个 vfox 键；
   `PUT /api/settings` 与 `PUT /api/web` 修改设置与其他设备的连接方式；`POST /api/web/pairing` 为另一台设备制作配对链接，
-  手机以文字和二维码展示它；`POST /api/quit` 退出电脑上的应用，须经人确认。一次调用最多等待 150 秒，比服务器等 vfox 两分钟后应答 `504` 的时间更长。
+  手机以文字和二维码展示它；`POST /api/quit` 退出电脑上的应用，须经人确认。一次调用最多等待 150 秒，比服务器等 vfox 的两分钟（启动运行环境是两分钟零十五秒）后应答 `504` 的时间更长。
   手机接受最多 64 MiB 的应答，即最大的应答：完整的任务日志。
 
 ## 网关
@@ -504,23 +667,49 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 `mygo/gateway`（Docker 镜像，见[网关](architecture.md#网关)）把某个实例的界面，经 HTTPS 在 8080 端口提供给与它
 配对的浏览器。它把本协议用了两次。对浏览器它是服务器：同样的一次性链接（`/auth/connect/<token>`，五分钟）
 和会话（24 小时），cookie 是 `vfox-plus-gateway`。对某个实例的远端服务器它是客户端，和手机端应用一样：人粘贴
-的配对链接、会话 cookie `vfox-plus-session`，以及由根证书或指纹信任的证书。
+的配对链接、会话 cookie `vfox-plus-session`，以及由根证书或指纹信任的证书。它在请求的 `User-Agent` 里自报家门，`vfox-plus-gateway`，
+实例据此把它列为网关（见[设备](#设备)）。
 
 | 路由 | 由谁应答 | 说明 |
 | --- | --- | --- |
-| `GET /` | 网关 | 未配对的浏览器看到说明如何配对的页面；已配对的看到所配对的实例和下面的表单。 |
-| `GET /auth/connect/<token>` | 网关 | 配对浏览器：网关已与某个实例配对时 `303` 到 `/app`，否则到 `/`。链接无效、已用或过期时 `403`。 |
+| `GET /` | 网关 | 未配对的浏览器看到说明如何配对的页面；已配对的看到所配对的实例（或没有实例，或会话已结束）和下面的表单。页面的 body 说明它是哪一页（`data-page`，已配对浏览器的页面还有 `data-state`：`unpaired`、`ended` 或 `paired`）。 |
+| `GET /auth/connect/<token>` | 网关 | 配对浏览器：网关已与某个实例配对时 `303` 到 `/app`，否则到 `/`。链接无效、已用或过期时 `403`，是一个说明原因和该怎么办的页面。 |
 | `GET /api/token` | 网关 | 网关的会话：`{"url": "https://<请求的主机>/auth/connect/<token>"}`，给第二个浏览器的链接。 |
-| `POST /gateway/connect` | 网关 | 已配对的浏览器从页面提交，表单字段 `link` 是某个实例的配对链接。网关与它配对成功时 `303` 到 `/app`；没人担保它的证书、且不是以前信任过的那个时，`200` 并显示要核对的指纹；不是配对链接时 `400`（地址不是主机名或 IP 地址、加上 1 到 65535 的端口或不带端口，也不是）；实例拒绝时 `403`；连不上时 `502`。 |
+| `POST /gateway/connect` | 网关 | 已配对的浏览器从页面提交，表单字段 `link` 是某个实例的配对链接。网关与它配对成功时 `303` 到 `/app`；没人担保它的证书、且不是以前信任过的那个时，`200` 并显示要核对的指纹；不是配对链接时 `400`（地址不是主机名或 IP 地址、加上 1 到 65535 的端口或不带端口，也不是）；实例拒绝时 `403`；连不上时 `502`。出了什么问题，用网关页面上的一条横幅说明，输入框里保留着那个链接。 |
 | `POST /gateway/trust` | 网关 | `link` 和 `fingerprint`，来自显示指纹的页面：与指纹相符的证书配对（地址上的证书不是展示过的那个时 `409`）。 |
 | `POST /gateway/invite` | 网关 | 一个带有给另一个浏览器的链接的页面。 |
-| `POST /gateway/forget` | 网关 | 忘记实例及在它那里的会话；`303` 到 `/`。 |
+| `GET /gateway/forget` | 网关 | 网关忘记实例之前的询问：一个说明会发生什么的页面（`200`），不改变任何东西。浏览器未配对时 `401`；网关没有配对任何实例时 `303` 到 `/`。 |
+| `POST /gateway/forget` | 网关 | 对询问的回答：忘记实例及在它那里的会话；`303` 到 `/`。 |
+| `POST /gateway/language` | 网关 | 让作为表单应答的页面按请求的 `?lang=` 所说的语言再显示一遍：`page`（`trust` 或 `invite`）与页面带着的字段（`link`，`trust` 还有 `fingerprint`）。它不与任何东西配对，也不生成链接；其他页面一律 `303` 到 `/`。 |
 | `GET /app` | 网关 | 界面的单页面，给与网关配对、且网关在某个实例上持有会话的浏览器：`200`、`Cache-Control: no-store`，不向实例发请求（页面自己调用 `/api/*`）。其他浏览器重定向到 `/`（`302`）。 |
 | `GET /manifest.webmanifest` | 网关 | 页面的 Web 应用清单，给任何浏览器，无需会话。只接受 `GET` 与 `HEAD`，其他方法返回 `405` 与 `Allow: GET, HEAD`。 |
+| `/api/session/renew` | 网关 | 对已配对的浏览器，不论什么方法，一律 `403` `gatewayRenews`。在实例那里的会话是网关的，网关自己续期（见下文）；浏览器续了，会话就从网关手里被拿走。 |
 | `/api/*` | 实例 | 带着网关的会话转发。 |
 
-网关的表单需要已配对的浏览器（`401`）、网关自己的来源（`403`），且不超过 8 KiB（`400`）。实例的路由，对没有与网关
-配对的浏览器是 `401`，带一条纯文本消息；网关没有配对任何实例或会话已结束时，每个路由也是 `401`，但这时应答用界面
-读取错误的形式说明，`{"error": "…"}`。连不上实例时，API 以同样的形式应答 `502`，界面的页面仍然提供，并显示它的调用得到的结果。
+网关的表单需要已配对的浏览器（`401`）、网关自己的来源（`403`），且不超过 8 KiB（`413`；读不出来的表单是 `400`，请求体迟到的是 `408`），应答是 HTML：
+被拒绝的表单得到一个与其他页面版式相同、说明原因和该怎么办的页面。不属于网关的路径（`404`）、用表单不接受的方法请求它（`405`，带 `Allow`）也一样。
+页面一次只用一种语言，英文或简体中文：请求里 `?lang=` 说的（人自己的选择，网关用 cookie `vfox-plus-gateway-language` 记住一年，这个 cookie 里没有别的东西，
+只在人做了选择时才设置），否则是那个 cookie 里的，否则是 `Accept-Language` 最先要求的（所有中文标签都按简体中文），否则是英文。页面在 `lang` 与
+`Content-Language`（`en`、`zh-CN`）里声明语言，是 `Cache-Control: no-store`，随 `Accept-Language` 与 `Cookie` 而变，并带着一条 Content-Security-Policy：
+不放行任何来源（`default-src 'none'`），图标用内联数据，只让网关自己的表单提交，页面唯一的样式与唯一的脚本凭为这次应答生成的 nonce 放行
+（`style-src` 与 `script-src` 都是 `'nonce-…'`，都没有 `unsafe-inline`）。网关在
+`/api/*` 路由上的拒绝是[带代码的 JSON](#错误)，与实例的拒绝一样：浏览器未配对是 `401` `notPaired`；网关没有配对任何实例
+或会话已结束时，每个路由都是 `401` `gatewayNotPaired`；另一个网站的请求是 `403` `crossSite`；请求体迟到是 `408`
+`requestTooSlow`；连不上实例，或实例的证书不是信任过的那张时，是 `502` `instanceUnreachable` 或 `instanceCertificate`，
+这时界面的页面仍然提供，并显示它的调用得到的结果。实例的应答原样转交，它的 `401` 也一样。
 浏览器上能认出它的东西（cookie、`Origin`、`Referer`、`Forwarded` 头）都留在网关里，实例的 `Set-Cookie` 不会到达
 浏览器。
+
+**续期。** 网关在启动时和之后每六小时，用 `POST /api/session/renew`（见[设备](#设备)）续一次它在实例那里的会话：它在实例的
+设备列表里仍是同一台，会话自续期起有效 24 小时。没有这个路由（`404`）的实例比网关旧，网关会这样说：它没法续期，会话一天之内
+就会结束，那个实例需要更新。续期会让之前的会话立即结束，所以一个带着旧会话在路上的浏览器请求会被实例拒绝，网关不把它当成
+会话已结束：它用新会话把请求重发一遍。为此网关留着请求体，至多 1 MiB；请求体更大的（插件文件）返回 `503` `sessionRenewed`，
+由客户端重发。
+
+**离开配对。** 网关转发的东西，随它为之转发的配对结束而结束。网关改与另一个实例配对、忘记了实例，或得知会话已结束（实例
+返回 `401`，或续期这么说）时，进行中的请求（包括事件流）都会结束，到实例的连接也关闭。当时进行中的请求，在网关现在有了另一个实例时
+返回 `502` `instanceChanged`，没有任何实例时返回 `401` `gatewayNotPaired`。实例也会结束被它撤销的网关的事件流（见[设备](#设备)）：
+通过网关读取它们的浏览器看到流结束，再次请求时被告知网关没有配对。
+
+**受邀的设备。** 网关的浏览器是网关自己的，实例并不认识它们。用经网关生成的链接（在网关提供的界面里点*配对手机*，即
+`POST /api/web/pairing`）配对的设备，会被记为由网关邀请，所以在实例那里撤销网关时，它也一并被撤销。

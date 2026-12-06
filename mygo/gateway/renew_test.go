@@ -110,21 +110,20 @@ func TestAnInstanceThatCannotBeReachedKeepsTheSessionOfTheGateway(t *testing.T) 
 }
 
 func TestRenewingNeedsAnInstanceThatAnswersLikeOne(t *testing.T) {
-	for name, answer := range map[string]http.HandlerFunc{
-		"an error":        func(w http.ResponseWriter, r *http.Request) { http.Error(w, "broken", http.StatusInternalServerError) },
-		"nothing of JSON": func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>")) },
-		"a link of nowhere": func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write([]byte(`{"url": "https://x/elsewhere/abcdef0123456789"}`))
-		},
-		"a token of another kind": func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write([]byte(`{"url": "https://x/auth/connect/../../etc"}`))
-		},
+	for name, c := range map[string]struct {
+		answer http.HandlerFunc
+		want   string
+	}{
+		"an error":       {func(w http.ResponseWriter, r *http.Request) { http.Error(w, "broken", http.StatusInternalServerError) }, "500"},
+		"a page":         {func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>")) }, "200"},
+		"an older vfox+": {func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }, "older than the gateway"},
+		"no session":     {func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }, "gave the gateway none"},
 	} {
-		fake := httptest.NewServer(answer)
+		fake := httptest.NewServer(c.answer)
 		t.Cleanup(fake.Close)
 		up := newUpstream(mustURL(t, fake.URL), nil, nil).withSession("session", time.Now())
-		if _, err := up.mint(context.Background()); err == nil {
-			t.Errorf("%s: a link was taken", name)
+		if session, err := up.renewSession(context.Background()); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: renewSession = %q, %v, want an error that says %q", name, session, err, c.want)
 		}
 	}
 }
@@ -135,12 +134,12 @@ func TestARenewalThatFinishesAfterTheGatewayWasPairedAgainLeavesTheNewPairingAlo
 	g, server := serveGateway(t, Options{})
 	b := pairedBrowser(t, g, server)
 	pairGateway(t, b, first.link())
-	release := first.holdTokens()
+	release := first.holdRenewals()
 	defer release()
 
 	renewed := make(chan error, 1)
 	go func() { renewed <- g.renew(context.Background()) }()
-	waitUntil(t, "the renewal to ask the first instance for a link", func() bool { return len(first.requests("/api/token")) == 1 })
+	waitUntil(t, "the renewal to ask the first instance", func() bool { return len(first.requests(renewPath)) == 1 })
 
 	// While it waits, the person pairs the gateway with another instance.
 	pairGateway(t, b, second.link())
@@ -170,16 +169,16 @@ func TestKeepPairedRenewsAtOnceAndAgainUntilItIsToldToStop(t *testing.T) {
 		g.keepPaired(ctx)
 		close(done)
 	}()
-	waitUntil(t, "three renewals", func() bool { return len(instance.requests("/api/token")) >= 3 })
+	waitUntil(t, "three renewals", func() bool { return len(instance.requests(renewPath)) >= 3 })
 	stop()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("keepPaired does not stop")
 	}
-	count := len(instance.requests("/api/token"))
+	count := len(instance.requests(renewPath))
 	time.Sleep(100 * time.Millisecond)
-	if more := len(instance.requests("/api/token")); more != count {
+	if more := len(instance.requests(renewPath)); more != count {
 		t.Errorf("the gateway renews after it was stopped: %d then %d", count, more)
 	}
 	if !g.Status().Connected {

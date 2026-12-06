@@ -36,9 +36,11 @@ const activationOutput = "testsdk from vfox-plus"
 
 // TestTheActivationsInTheShells runs, in each shell of the operating system that is installed, the activation that the
 // application offers for it, with the real vfox that VFOX_PLUS_TEST_ACTIVATION_VFOX names, and checks that a new shell
-// then runs the global version of an SDK, which it does not before. The shells that VFOX_PLUS_TEST_ACTIVATION_SHELLS
-// names, separated by commas, must be installed; CI names those of each system (.github/workflows/mygo.yml). Clink is
-// not run: its activation is a script that a person puts into Clink.
+// then runs the global version of an SDK, which it does not before. It does so twice: with the folder of vfox on the PATH
+// of the shell, where the line calls `vfox` by its name as vfox documents it, and without, as for the folder that the
+// application installs vfox into, where the line calls it by its path (see Activation.Calling). The shells that
+// VFOX_PLUS_TEST_ACTIVATION_SHELLS names, separated by commas, must be installed; CI names those of each system
+// (.github/workflows/mygo.yml). Clink is not run: its activation is a script that a person puts into Clink.
 //
 // Everything is kept in a directory of the test but for what Windows keeps elsewhere: the PowerShell profile, which is
 // put back as it was, and the environment of the user, which vfox writes a global version to. Run it there in CI only.
@@ -54,24 +56,37 @@ func TestTheActivationsInTheShells(t *testing.T) {
 			continue
 		}
 		for _, shell := range activationShells(activation.Shell) {
-			t.Run(shell.name, func(t *testing.T) {
-				binary := shell.find()
-				if binary == "" {
-					if slices.Contains(wanted, shell.name) {
-						t.Fatalf("%s is not installed", shell.name)
+			for _, onPath := range []bool{true, false} {
+				name := shell.name
+				if !onPath {
+					name += " by its path"
+				}
+				t.Run(name, func(t *testing.T) {
+					binary := shell.find()
+					if binary == "" {
+						if slices.Contains(wanted, shell.name) {
+							t.Fatalf("%s is not installed", shell.name)
+						}
+						t.Skipf("%s is not installed", shell.name)
 					}
-					t.Skipf("%s is not installed", shell.name)
-				}
-				tested = append(tested, shell.name)
-				machine := newActivationMachine(t, executable)
-				if out, err := machine.run(binary, shell.newShell("testsdk")...); err == nil || strings.Contains(out, activationOutput) {
-					t.Fatalf("a new shell runs the SDK before the activation: %v\n%s", err, out)
-				}
-				shell.activate(t, machine, binary, activation)
-				if out, err := machine.run(binary, shell.newShell("testsdk")...); err != nil || !strings.Contains(out, activationOutput) {
-					t.Fatalf("a new shell does not run the SDK after %q: %v\n%s", activation.Command, err, out)
-				}
-			})
+					tested = append(tested, shell.name)
+					machine := newActivationMachine(t, executable, onPath)
+					line := activation
+					if !onPath {
+						line = activation.Calling(machine.vfox(), runtime.GOOS)
+						if line.Command == activation.Command || !strings.Contains(line.Command, filepath.Base(machine.vfox())) {
+							t.Fatalf("the activation does not call vfox by its path: %q", line.Command)
+						}
+					}
+					if out, err := machine.run(binary, shell.newShell("testsdk")...); err == nil || strings.Contains(out, activationOutput) {
+						t.Fatalf("a new shell runs the SDK before the activation: %v\n%s", err, out)
+					}
+					shell.activate(t, machine, binary, line)
+					if out, err := machine.run(binary, shell.newShell("testsdk")...); err != nil || !strings.Contains(out, activationOutput) {
+						t.Fatalf("a new shell does not run the SDK after %q: %v\n%s", line.Command, err, out)
+					}
+				})
+			}
 		}
 	}
 	for _, shell := range wanted {
@@ -90,7 +105,7 @@ func TestTheHealthCheckWithTheRealVfox(t *testing.T) {
 	if executable == "" {
 		t.Skip("VFOX_PLUS_TEST_ACTIVATION_VFOX names no vfox to check (see .github/workflows/mygo.yml)")
 	}
-	machine := newActivationMachine(t, executable)
+	machine := newActivationMachine(t, executable, true)
 	environment := map[string]string{}
 	for _, variable := range machine.environment {
 		key, value, _ := strings.Cut(variable, "=")
@@ -258,15 +273,15 @@ func appendLine(t *testing.T, path, line string) {
 	}
 }
 
-// activationMachine is a home with vfox on the PATH, which has an SDK in use globally.
+// activationMachine is a home with vfox in its folder bin, on the PATH or not, which has an SDK in use globally.
 type activationMachine struct {
 	home        string
 	environment []string
 }
 
-// newActivationMachine makes a machine with the vfox at executable, and a global version of the test plugin that a
-// directory of the test is linked as.
-func newActivationMachine(t *testing.T, executable string) activationMachine {
+// newActivationMachine makes a machine with the vfox at executable, which is on its PATH where onPath is set, and a global
+// version of the test plugin that a directory of the test is linked as.
+func newActivationMachine(t *testing.T, executable string, onPath bool) activationMachine {
 	t.Helper()
 	home := t.TempDir()
 	name := "vfox"
@@ -297,8 +312,12 @@ func newActivationMachine(t *testing.T, executable string) activationMachine {
 			machine.environment = append(machine.environment, variable)
 		}
 	}
+	path := os.Getenv("PATH")
+	if onPath {
+		path = bin + string(os.PathListSeparator) + path
+	}
 	machine.environment = append(machine.environment,
-		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "HOME="+home, "USERPROFILE="+home,
+		"PATH="+path, "HOME="+home, "USERPROFILE="+home,
 		"APPDATA="+filepath.Join(home, "AppData", "Roaming"), "LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"),
 		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
 		"ZDOTDIR="+home, "TERM=dumb")

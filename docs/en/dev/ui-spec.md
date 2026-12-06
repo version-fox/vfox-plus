@@ -29,7 +29,12 @@ The layout follows the Material 3 window size classes of the window width:
 - **Medium and wider** (≥ 600 dp): the navigation rail at the start. Its menu
   button toggles between the collapsed rail (labels below icons) and the
   expanded rail (labels next to icons); the choice is remembered
-  (`railExpanded`).
+  (`railExpanded`; the web interface keeps it in the browser). The menu button, the
+  switcher of [environments](#environments) and the destinations are centred in the
+  collapsed rail, and their icons are in a line in the expanded one. In a window too
+  short for the whole rail, such as that of a phone in landscape, the web interface
+  leaves out the logo and draws the rest closer, below 400 dp without the name under
+  the switcher either, and the rail scrolls where even that is not enough.
 
 Pages sit on rounded panes, 16 dp from the window edges. Switching destinations
 fades through where the interface draws transitions (the web interface), and switches
@@ -184,9 +189,14 @@ has the computer check it again.
 
 - `installVfoxLooking` with a loading indicator while the release is looked for;
 - then what is installed where (`installVfoxPlan`, with `installVfoxReplaces` and
-  `installVfoxInsteadOf` where they apply), `installVfoxOrTerminal` with the commands of the
-  package managers, each with its name (`installVfoxUnsigned`) and a copy button,
-  `installVfoxRelease`, and the actions `actionCancel` and `installVfoxConfirm`;
+  `installVfoxInsteadOf` where they apply), and under `installVfoxOrTerminal` the other
+  [ways to install vfox](vfox-cli-contract.md#installing-vfox), each with its name (`installVfoxScript` for
+  the install script of vfox, the name of the package manager otherwise, `installVfoxUnsigned` for a repository
+  that signs nothing), what to know of it (the script: `installVfoxNoteScript`, and `installVfoxNoteMirror` where
+  the update mirror serves it) and a copy button: first `installVfoxNoAdministrator` and the ways that need no
+  administrator, then a text button with a chevron, `installVfoxMore`, that opens the ways that need one, folded
+  at first and absent where there are none; `installVfoxRelease`, and the actions `actionCancel` and
+  `installVfoxConfirm`;
 - `installVfoxDownloading` with the wavy progress and the percentage, then `installVfoxWriting`
   with an indeterminate one; `actionClose` leaves it running;
 - at the end `installVfoxDone` and, on the computer, `installVfoxActivate` and
@@ -198,7 +208,8 @@ The web interface offers the installer once the computer says that it installs v
 the computer where it runs and was reached. Its `installVfoxActivate` names the terminals of the
 computer, where it is not run, and it has no `installVfoxInsteadOf`, as it is told of no chosen
 executable. Its dialog, a sheet at the bottom of a narrow window, keeps its actions in view while
-the commands scroll.
+the commands scroll. A computer with an older vfox+ names no way and none that needs an administrator, so the web
+interface lists what it sends under `installVfoxOrTerminal` alone, without `installVfoxNoAdministrator`.
 
 The phone app offers the installer as the web interface does, where vfox is missing, or broken
 on the computer or in an environment that was reached, with `installVfoxUpdate` under the strip
@@ -209,6 +220,9 @@ settings, opens `installVfoxRelease` in the phone's browser, names the computer'
 `installVfoxActivate`, and `installVfoxTerminals` shows the overview scrolled to them.
 
 ## Overview
+
+The groups of the page are its sections, and each has a [section title](design-system.md#typography), larger
+than the title of a group, which leads the eye down the page.
 
 - Header: `navOverview`, `homeSubtitle` (`vfox <version>`) with the executable path, and
   a refresh button that lists the plugins and asks about the projects again.
@@ -225,10 +239,16 @@ settings, opens `installVfoxRelease` in the phone's browser, names the computer'
   wait, which opens the list (a single one more is listed instead), with `tasksAll` at the
   header. Without an installation there is no picture and no
   choice of one.
-- `overviewAttention`:
-  - an item for each [project](#projects) that misses versions: `overviewMissing`, the
+- `overviewAttention`, in which what is wrong is told from the rest at a glance
+  ([how bad](design-system.md#colour)): the row of an error is in the error colours and the avatar has the
+  badge of its severity (the error circle, the warning triangle, the information icon), and the titles of
+  what is wrong or to be looked at are emphasized. The first action of the section is the filled button of
+  the page, and the others are tonal:
+  - an item for each [project](#projects) that misses versions, in the error colours with the
+    error badge on its tile: `overviewMissing`, the
     missing versions (`golang 1.27.0, nodejs 22`; of more than four, the first three and how
-    many more, `+17`) and, when installing puts some of them right, `overviewInstall`.
+    many more, `+17`) and, when installing puts some of them right, `overviewInstall`, which is the
+    filled button of the section for the first of them.
     Tapping it opens the project;
   - when there are [SDKs of the system](#sdks-of-the-system) that vfox could link,
     `systemOverview` with their number and `systemView`, which opens their page;
@@ -239,11 +259,12 @@ settings, opens `installVfoxRelease` in the phone's browser, names the computer'
     minute. There is an item for each of the five worst findings that vfox is not told to ignore
     (errors, then warnings, then notices, each in the order of vfox, which is by plugin and
     version): the avatar of its plugin (the
-    icon `health` for one about no plugin), what it is in a few words in the language of the
+    icon `health` for one about no plugin) with the badge of its severity, what it is in a few words in the language of the
     application (`findingTitle…`, with `<plugin>@<version>`; the message of vfox for a check
-    that the application does not know), its severity (`findingSeverityError`,
+    that the application does not know), its severity in words (`findingSeverityError`,
     `findingSeverityWarning`, `findingSeverityNotice`) and, at its end, what the application
-    can do about it, when it can (see [findings](#findings)). A press shows its details.
+    can do about it, when it can (see [findings](#findings)), as the filled button of the
+    section when no row before it has a button, or else a tonal one. A press shows its details.
     With more than five, the button `findingsShowAll` under them lists them all, and
     `findingsShowFewer` the first five again; with five or fewer, `doctorProblems` counts them. What vfox finds about the process that asked, that
     its shell is not activated, is not among them (the [terminals](#terminals) below show where
@@ -288,7 +309,10 @@ activation `shellNeedsStep`.
   instruction and command of its [activation](vfox-cli-contract.md#activating-a-shell)
   with a copy button (`homeShellBody` for a line of a startup file, `homeShellOnce` for
   Nushell, `homeShellScript` and `homeShellGetScript` for Clink), and its notes
-  (`shellNote…`), each with its command to copy.
+  (`shellNote…`), each with its command to copy. The command is the line that the application
+  writes, which calls vfox by its whole path where its folder is on no `PATH`; a line that calls
+  it by its name there keeps the shell from being active (`shellNoteNotOnPath`, with the line that
+  calls it by its path).
 - `shellActivate` asks first (`shellActivateTitle`, naming the file in `shellActivateFile`
   or the command that runs once in `shellActivateOnce`), then
   [writes the activation](vfox-cli-contract.md#activating-on-request) and says whether
@@ -416,14 +440,19 @@ pane at a time below, where the detail has a back button.
   and, for an added project, a menu with `projectsRemove` (the files stay). When
   installing puts something right, the filled button `projectsInstallMissing` queues
   `vfox install --yes <plugin>@<version>` for each such tool; vfox adds a missing plugin
-  itself. Then a segmented list of the tools: avatar, `<plugin> <version>`, and
+  itself. A tool that vfox may not be asked for, such as one whose version is a path (see
+  [the CLI contract](vfox-cli-contract.md#process)), is never installed: its item says
+  `projectsRefusedPath` or `projectsRefusedName` and offers nothing to run, and neither
+  `projectsInstallMissing` nor the overview counts it. Then a segmented list of the tools: avatar, `<plugin> <version>`, and
   `projectsUses`, `projectsNotInstalled`, `projectsPluginMissing` or
   `projectsCandidates` (installed versions that a version written in part, or an alias,
-  names). At the end of an item: a check mark when all is well, the progress of a task
-  that installs it, `projectsInstall`, or `projectsUse` for a candidate (a split button
+  names). At the end of an item: a check mark when all is well, the progress of its task,
+  `projectsInstall`, or `projectsUse` for a candidate (a split button
   when there are several), which queues `vfox use --project <plugin>@<version>` in the
-  folder. An item whose plugin is added opens it in the toolchain and, unless a task
-  installs it, has a menu at its end with `projectsRemoveTool`, which queues
+  folder. The task of an item is one that installs the very version that the file asks
+  for, or that uses or unuses the plugin in this folder; no other task of the plugin
+  shows there. An item whose plugin is added opens it in the toolchain and, unless it
+  shows a task, has a menu at its end with `projectsRemoveTool`, which queues
   `vfox unuse --project <plugin>` in the folder: vfox takes the tool out of the
   `.vfox.toml`. Under the list, `projectsAddTool` opens a dialog (`projectsAddToolTitle`) that picks an installed plugin
   and one of its versions and queues its use in the project.
@@ -441,7 +470,10 @@ and the detail pane are side by side. The detail pane is never empty: until a
 plugin is selected it shows the first plugin that has a version in use, or else the
 first plugin (the page shows it without making it the selection), and it fades
 through when the selection changes. With no plugin at all the list, which then has
-`sdksEmptyTitle` and its action, takes the whole page. On narrower pages the list
+`sdksEmptyTitle` and its action, takes the whole page. Side by side, the list and the
+details scroll on their own: choosing another item leaves the list where it is, and the
+details start at their top. (The web interface widens the list with larger text, to two
+fifths of the page at most.) On narrower pages the list
 and the detail replace each other along the horizontal shared axis, and the detail
 has a back button.
 
@@ -478,7 +510,9 @@ it, `versionLinked` (the second line ends with the folder that it points at),
 `versionCopyOf`, and `@<alias>` for each alias. A version that the health check finds wrong
 is tagged, with the icon `warning`, `driftTag` for one that changed and its severity for the
 others, and its menu starts with `findingDetails`, which shows the
-[finding](#findings).
+[finding](#findings). The page asks for the report of the health check itself, while a vfox
+that runs shows the versions of a plugin and the report is out of date, whichever page was
+visited before it: the tags are there when the page is opened by its address, too.
 
 - The current version has a filled `current` icon and an emphasized label, and no other
   row has an icon; its menu offers
@@ -488,7 +522,10 @@ others, and its menu starts with `findingDetails`, which shows the
 - Other versions have a split button: `versionUse` makes the version the global
   default; its menu offers `versionUseGlobally` and `versionUseInProject`.
   Their overflow menu offers `versionCopyPath`, `versionReinstall`, `aliasSet` and
-  `versionUninstall`.
+  `versionUninstall`. `versionCopyPath` puts the directory that vfox says the version is in
+  on the clipboard (`vfox info <plugin>@<version>`; the web interface asks the computer for it,
+  see [the protocol](remote-protocol.md#sdk-detail)), and `versionUnuse` gives up the global
+  version (`vfox unuse --global`).
 - While a task runs for a version, its actions are replaced by a loading
   indicator.
 - Empty: `sdkInstalledEmpty` with `sdkBrowseVersions`. For a plugin that can find installs
@@ -593,9 +630,21 @@ are its chips):
   confirmation `versionReinstall`. A linked version, which vfox does not own, is not
   offered it.
 - Using in a project: `useProjectTitle` / `useProjectBody`, a directory field
-  with a browse button; the directory must exist (`useProjectInvalid`).
+  with a browse button; the directory must exist (`useProjectInvalid`). A browser cannot name a
+  folder of the computer, so the web interface lists the projects instead (`useProjectList`)
+  and asks for one of them, with `useProjectConfirm` (`useProjectNone` while there is none);
+  the only project that there is, is chosen.
 
 Dialogs scale in on a spring.
+
+A dialog that sends what a person typed or picked in it (the install by name, the link, the alias, the plugin
+source or file, a value of a variable, the choice of what a search lists, the tool of a project, a folder that
+the computer suggests) stays until the computer has accepted it, and its button waits while the request is under
+way, so that a second press sends nothing. A computer that refuses says why under the first field, in the words of
+the page's language where the answer has a code (see [the errors](remote-protocol.md#errors)), and the dialog keeps
+what was typed; a refusal that comes once the dialog was closed is said in a message. A value that the application
+did not ship is asked about over the dialog, which stays beneath the question whatever the answer is. The
+[phone app](#phone-app) does the same.
 
 #### Choices and names
 
@@ -611,9 +660,13 @@ Dialogs scale in on a spring.
   plugin under it (how a name is written), and, for
   a plugin with a profile, `installNameExamples`, one filter chip for each
   shorthand that fills the field, and the meaning of the shorthand that is
-  typed. An empty name (`installNameRequired`) or one that has a space or a dash in
-  front (`installNameInvalid`) is refused. A switch `installUseAfter`, off at first,
-  adds `--use`. The confirmation queues `vfox install --yes [--use] <plugin>@<name>`
+  typed. An empty name (`installNameRequired`) is refused, and so is one that has white
+  space or an `@` in it, starts with a dash, or is a path: it holds a `/` or a `\`, or is `.` or
+  `..` (`installNameInvalid`). vfox joins a version into the paths of its folders as it is, and
+  removes the folder of a version before it installs it, so a path is never handed to it; the
+  phone and the web interface refuse one before they ask the computer. The link dialog and the
+  alias dialog say the same of the names that they take. A switch
+  `installUseAfter`, off at first, adds `--use`. The confirmation queues `vfox install --yes [--use] <plugin>@<name>`
   and shows the list of the tasks.
 - **Link** (`linkPath…`): the name that vfox lists the version under
   (`linkVersionField`, with the rules of a version name) and the directory that holds
@@ -652,7 +705,8 @@ toolchain in the navigation, return to the installed plugins.
 - A responsive grid of cards: avatar, name, a `verified` icon for official
   plugins (tooltip `pluginsOfficial`), the repository path, a button that opens
   the homepage, and `pluginsAdd` — or `pluginsAdded` for installed plugins,
-  which opens the plugin in the toolchain.
+  which opens the plugin in the toolchain. In the web interface a column is at least 15 rem wide,
+  so that larger text puts fewer cards in a row.
 - `pluginsAddCustom` asks for a source (URL or path of a `.zip` archive or a
   `.lua` script, with a file chooser limited to these types, labelled
   `pluginsCustomFileType`) and an optional alias. vfox moves local `.lua` files
@@ -689,19 +743,32 @@ with `tasksClearFinished` in the header. Each task shows:
   `cancel` for one about no plugin);
 - its title (`taskInstall`, `taskUse`, …) and status text, which begins with the
   name of its environment on a computer with more than one; failed tasks show
-  vfox's error message;
+  vfox's error message after it, in the colour of errors and in two lines at most (the
+  web interface says it whole above the output of the row that is open);
 - for running installations, the wavy progress indicator;
 - cancel (queued or running), retry (failed or cancelled) and a toggle that
   expands the output: the command line and the output in a monospaced, selectable
-  block with a copy button. Only the newest 500 lines of a finished task are
-  kept; older lines are counted, not shown (`taskDroppedLines`).
+  block with a copy button, which follows its end while lines arrive, unless the person
+  scrolled it up from there (it follows again once they scroll it back to its end). Only
+  the newest 500 lines of a finished task are kept; older lines are counted, not shown
+  (`taskDroppedLines`).
 
 When a task finishes while another page is shown, a snack bar reports it
 (`taskSucceeded`), naming its environment on a computer with more than one
 (`taskInEnvironment`). Failures (`taskFailed` plus vfox's message) stay until
 dismissed and offer `taskView`, which opens the list, except on a page whose dock says
-them. Snack bars sit above the dock; in the web interface, one that says what the one shown says
+them. A task that is in the list for the first time after the interface has read it once is
+reported as well when it has ended already, since the task of a vfox that fails at once ends
+before the interface asks for the list again: the overview, which has no dock, would show
+nothing of it but a row. The phone, which pairs with other computers, starts over with each one: the
+first list that it reads of a computer reports nothing, as the tasks that ended before it are not news.
+Snack bars sit above the dock; in the web interface, one that says what the one shown says
 takes its place, so that many tasks of one action do not stack the same message.
+
+The web interface says why a request failed, in the words of the computer, in a message in the
+colour of errors that goes after four seconds. It is one of the stack of the snack bars, which stays
+above the task dock and the toolbar of a selection, however high they are; on a narrow window,
+while a dialog or a sheet is open at its foot, the stack is at the top.
 
 ## Settings
 
@@ -724,12 +791,33 @@ Grouped in segmented lists:
   and refused when it is not a port from 1024 to 65535), the public address (`settingsWebPublicAddress`, a
   text field for the address at which a reverse proxy, a tunnel or the gateway publishes the application,
   which the pairing links and the code then carry), the public tunnel (`settingsPublish`, a switch that
-  asks for a confirmation first: a Cloudflare quick tunnel), *Pair a phone* (`webPair`: the addresses of
+  asks for a confirmation first: a Cloudflare quick tunnel; when the tunnel ends on its own, its subtitle says
+  that it stopped and why, `settingsPublishEnded`), *Pair a phone* (`webPair`: the addresses of
   the computer, and a dialog with the QR code of a pairing link, the link, the choice among the
-  addresses when there are several, and `webPairNew`) and the certificate (`webCertificate`: made by
+  addresses when there are several, and `webPairNew`; the dialog of the web interface also shows
+  the fingerprint of the certificate, for the device that compares it) and the certificate (`webCertificate`: made by
   the application, or the files of the user, with the SHA-256 fingerprint in lines that can be
-  selected). While the lightweight mode is on and other devices are allowed, *Quit vfox+* (`webQuit`,
-  after a confirmation) ends the application, which closing the window no longer does. With no
+  selected). Once a device is paired, a group of its own follows the list: *Paired devices* (`webDevices`). It
+  has a row for each device, led by an avatar (the same icon on every row would not tell them apart), titled by
+  what the device is (`webDeviceBrowser`, `webDeviceGateway`, `webDevicePhone` or `webDeviceOther`, and what it says
+  of itself after a dot, such as *Browser · Firefox · Windows*), whose lines say when it paired and when it was last
+  seen (`webDeviceSeen`), the address it paired from (`webDeviceFrom`) and which device invited it
+  (`webDeviceInvitedBy`, or `webDeviceInvitedByGone` when that one is paired no longer), and ends in a button
+  *Revoke* (`webDeviceRevoke`) that asks first, in a dialog of the destructive kind (`webDeviceRevokeTitle`,
+  `webDeviceRevokeBody`). While no device is paired the group is left out: an empty list would say nothing that the code
+  above does not. The web interface is one of the devices that connect, and so its page goes by these rules:
+  it asks before it turns other devices off (`webRemoteOffTitle`) and before it moves them to another port
+  (`webPortTitle`), in questions of the destructive kind that say that this browser and every paired device must pair
+  again, since both end every session of the computer, this browser's too; the computer answers first, and the page
+  then says in a message that stays, and not by reconnecting for ever, that it lost its connection (`webRemoteOffDone`,
+  `webPortChanged`), with *Pair again* (`pairAgain`), which leads to the page of the gateway. A port that the computer
+  cannot listen on is refused (409, `refusalPortUnavailable`) and saves nothing: the row of the port says why, in the
+  words of the computer, and the field holds the port that is set again. The row of the device that the page is
+  connected through is marked (`webDeviceThis`), and the question before revoking it, or a device that invited it, says
+  that this browser's connection ends with it (`webDeviceRevokeThisBody`); afterwards the page says so
+  (`webDeviceRevoked`) as it does of the others. While the lightweight mode is on and other devices are allowed, *Quit vfox+* (`webQuit`,
+  a tonal button in every interface, since the confirmation that it asks is the one in the colour of errors)
+  ends the application after that confirmation, which closing the window no longer does. With no
   window, the application has an icon in the tray (`trayToolTip` says what it is) whose menu has
   *Open vfox+* (`trayOpen`) and *Quit vfox+* (`webQuit`, without a confirmation: there is no window
   to ask in). The icon is the fox of the application
@@ -739,20 +827,41 @@ Grouped in segmented lists:
   `settingsExecutableCustom` or `settingsExecutableMissing`) and version, a
   browse button and, for a custom executable, `settingsExecutableDetect`; the
   extra environment variables as `KEY=VALUE` lines with validation
-  (`settingsEnvironmentInvalid`). They are those of the environment that is
+  (`settingsEnvironmentInvalid`). Save stores the lines as a whole, so the field
+  follows what is stored, which the options of a plugin and other devices change
+  too: it is filled anew when they do, and what the person has typed and not saved
+  stays, with each variable that changed elsewhere added, changed or taken out in
+  it. They are those of the environment that is
   shown, whose name heads the section for another one than the computer
   (`environmentSettingsHeader`); there the path of vfox is typed in a dialog
   (`environmentExecutableChange`, `environmentExecutableTitle`). The vfox
-  configuration below is that environment's too.
+  configuration below is that environment's too. The lines are read as the desktop reads
+  them (`settings.ParseEnvironmentLines`): blank lines and lines that begin with `#` are
+  skipped, a name is letters, digits and `_` that does not begin with a digit, and the
+  spaces around the name and the value go. The web interface names a line that is none of
+  these under the field, `Line 2 is not KEY=VALUE` as `settingsEnvironmentInvalid` says, and
+  saves nothing while there is one, since saving replaces every variable and would delete that
+  of the line. What is typed in the field of the executable or of the variables and not saved
+  is kept until it is saved, for each environment: the page reading the settings again, because
+  another field was saved, an application language was chosen or a task of another client ended,
+  never replaces it, and each Save sends the field that it is beside and no other.
 - **vfox configuration**: an editor for each key listed in
   [the CLI contract](vfox-cli-contract.md#configuration) — switches for booleans
   (among them `diagnostics.onUse`), a menu for `legacyVersionFile.strategy` and for
   `path.mode` (`pathModeLegacy`, `pathModeBaseline`, `pathModeAggressive`), text fields
-  (saved on Enter or when leaving the field; clearing a field resets the key) for the
+  (saved on Enter or when leaving the field; clearing a field resets the key; a value
+  that vfox refuses gives way to the one it kept) for the
   rest, and `configOther` for keys the GUI does not know. A key that holds a list or a
   table, such as `path.preserve` or `diagnostics.ignore`, which `vfox config` cannot set,
   is shown as vfox prints it, with `configListReadOnly` and, when it is not empty,
   `actionReset`. `aliases` is not edited here: the aliases of a plugin are in its options.
+  The web interface lists every key with its value and a menu: *Edit* opens a dialog with a
+  field, in which an empty value resets the key and which stays open with what the computer
+  says where vfox refuses the value, and *Reset* takes the key back to its default.
+- **Application updates** (desktop): the version with the check for a newer release, which
+  offers its package or the releases page, and the update mirror (`updateMirror`, a prefix
+  for GitHub downloads), a text field saved on Enter or when leaving the field that follows
+  the setting where it changes elsewhere.
 - **About**: application name, version and license, links to the source code
   and the vfox documentation, and the open-source licenses of the dependencies,
   including the bundled Material Symbols icons (Apache-2.0, Google).
@@ -763,11 +872,16 @@ Grouped in segmented lists:
   name.
 - Selected items, toggles and button groups expose their selected state.
 - Headers are marked as headers.
+- A dialog or a sheet takes the keyboard focus, keeps it while it is open and gives it back
+  once it closes; what is behind it takes no key. In the web interface a change of page, with
+  the back button of the browser too, closes what lies over the pages, a confirmation among it.
 - All motion stops or becomes instantaneous when the platform asks for reduced
   motion, unless the person chose full animation on the desktop (`motionFull`), and
   on the desktop when they chose reduced animation (see
   [the design system](design-system.md#motion)).
-- Text follows the platform text scale; layouts wrap rather than clip.
+- Text follows the platform text scale; layouts wrap rather than clip. The web interface
+  sizes its text in `rem`, so that it follows the font size set in the browser; the labels of
+  its navigation and the letters of avatars and tiles grow to 130 % at the most.
 
 ## Phone app
 
@@ -801,13 +915,46 @@ only when the person chooses *Trust and pair*. The card of a phone that must pai
 computer does not accept it any more, or, where the saved session cannot be read, as after the app was
 restored from a backup, says that.
 
-Settings holds the card *This phone* (the computer it is paired with, *Pair a new link* and *Disconnect*),
-the connections of other devices (*Connections*: *Other devices*, with the port and the lightweight mode;
-*Pair a phone*; and *Quit vfox+*, which quits the application on the computer), *Application* (*vfox
-executable*, *Application language*, *Interface language* and *Environment variables*) and *vfox config*,
-the configuration of vfox. The application language is the computer's, and the phone sets it there. The
+A dialog belongs to the computer and to the environment that the phone showed when it opened: it closes,
+and its buttons do nothing, once the phone shows another environment or computer, or none, as when the
+computer lists the chosen environment no longer, when the phone pairs with another computer and when the
+computer stops accepting it. The dialog that chooses the environment belongs to the computer only, and
+the dialogs of the pairing, which is how the computer changes, to neither. A dialog that sends what a
+person typed in it (the install by name, the link, the alias, the plugin source or file, a value of the vfox
+configuration or a variable, the tool of a project) stays, its button waiting, until the computer accepts
+it. A computer that refuses says why under the first field, in its own words, and the dialog keeps what
+was typed; a refusal that comes once the dialog was closed, and the refusal of a task that a page queues
+without a dialog, are said in a snack bar. The confirmations to uninstall a version and to remove a plugin
+are titled with what they do, name the plugin (and the version) in monospace, which breaks where the
+room is short, and say what is lost: `versionUninstallBody`, `versionUninstallCurrentBody` for the version
+in use, and `sdkRemoveBody` with the number of installed versions that go with the plugin.
+
+Settings holds the group *This phone*, a segmented list as the others are (*Connected to* the computer it
+is paired with, with *Disconnect*, and *Pair a new link*), the connections of other devices (*Connections*:
+*Other devices*; the *Port*, a field that is a row of its own, named by `webPort`, which says the range only
+when what it holds is not a port (`setPortRange`); *Pair a phone*, with the icon `qrCode`; the lightweight
+mode; and *Quit vfox+*, which quits the application on the computer, with a tonal button, since the
+confirmation that it asks is the one in the colour of errors), *Application* (*vfox executable*,
+*Application language*, *Interface language* and *Environment variables*) and *vfox config*, the
+configuration of vfox. The application language is the computer's, and the phone sets it there. The
 interface language is a preference of the phone's own, which changes only its screens: it follows the
-system's languages, or is one of English and Simplified Chinese.
+system's languages, or is one of English and Simplified Chinese. A choice of one in a card (the languages)
+gives its segments the width of the card where their labels fit it, and is a dropdown where they do not.
+
+Turning other devices off and another port end every session of the computer, this phone's too: both
+ask first (`setRemoteOffTitle`, `setPortTitle`) and say that this phone and every paired device must pair
+again. The port is asked about when Enter is pressed or the field is left with another port in it, and the
+field holds the computer's port again once the question is answered. A port that the computer cannot
+bind is answered with 409, nothing saved: the field says why in the computer's words (`setPortRefused`),
+and the phone stays paired. Once the computer has changed the port or turned other devices off, the phone
+forgets its session and shows the pairing page (*This phone must pair again*).
+
+*Environment variables* are one `KEY=value` per line, read as the desktop reads them
+(`settings.ParseEnvironmentLines`): blank lines and lines that begin with `#` are skipped, a name is
+letters, digits and `_` that does not begin with a digit, and the spaces around the name and the value go.
+A line that is not like that is named under the field (`setEnvInvalidLine`, `setEnvInvalidLines`: *Line 2 is
+not KEY=VALUE*, as `settingsEnvironmentInvalid` says on the desktop), and nothing is saved while there is
+one, since saving replaces every variable and would delete that of the line.
 
 The overview draws the same [pictures](design-system.md#pictures) as the desktop's, from the computer's
 [scene](remote-protocol.md#scene): the installations in the mode that the phone chooses and keeps, with their
@@ -819,3 +966,45 @@ The overview lists the [findings](#findings), the [SDKs of the system](#sdks-of-
 icon `detect` of the toolchain opens too, and the [terminals](#terminals) of the computer.
 
 Its components, colours, shapes and springs are the desktop's; see [the design system](design-system.md#phone-app).
+
+## Pages of the gateway
+
+Besides the web interface, the gateway ([architecture](architecture.md#the-gateway)) serves a few pages of its own: one for a browser
+that is not paired with it, one for a browser that is, and one for each way that it refuses a request. They are drawn in the
+[design system](design-system.md#the-pages-of-the-gateway), in one language at a time ([how it is chosen](i18n.md#the-pages-of-the-gateway)),
+and every one of them works without script. At the head of each is the mark of the application with the name of the gateway, and the
+language: *English* and *简体中文* as a connected button group, each name in its own language and the language of the page filled.
+The title of a page is its heading and the name of its tab, and the icon above it stands on a large shape.
+
+| Page | Where | What it says and does |
+| --- | --- | --- |
+| Pair this browser | `/`, for a browser that is not paired | What the gateway is, and two rows: open the pairing link that the gateway printed (where to read it, and how to get another), and compare the certificate (the fingerprint of the gateway, with *Copy*). |
+| Pair the gateway with a vfox+ | `/`, for a paired browser, when the gateway is paired with none | The field for the pairing link (and how to get one on the computer that runs vfox+) with *Pair*, and *Pair another browser*. |
+| The session has ended | `/`, when the session of the gateway at its instance is gone | That the session at the address has ended; that the gateway renews its session while it runs, so it ended because vfox+ quit or started again, because the gateway could not reach it for a day, or because it was revoked under *Settings → Other devices → Paired devices*; and that it has to be paired again with a new link. The form, *Pair another browser* and *Forget this vfox+* follow. |
+| Paired with vfox+ | `/`, when the gateway is paired with an instance | The address and *Open vfox+*, and a list: the trusted certificate (its fingerprint, with *Copy*; none where an authority signed it), *Pair another browser* (*Make link*), *Pair with another vfox+* (folds the form that pairs again: it opens on a press, and by itself when a link did not work) and *Forget this vfox+* (*Forget…*, which asks first). |
+| Trust this vfox+? | the answer to `POST /gateway/connect` | The address, why its certificate has to be compared, the fingerprint (with *Copy*), the advice (the same: trust it; not the same: do not), *They are the same: trust and pair* and *Cancel*. A certificate that is not the one that was trusted for the address before is asked about with a warning and both fingerprints. |
+| Pair another browser | the answer to `POST /gateway/invite` | The one-time link for another browser, which works once and for five minutes, with *Copy*, and a way back. |
+| Forget this vfox+? | `GET /gateway/forget` | What happens: the gateway forgets the address, the session and the certificate; the browsers that are paired with it stay paired and show no interface until it is paired again; vfox+ is not told, and lists the gateway under *Paired devices* until it is revoked there or its session ends. *Forget* (a form that posts) and *Cancel*. The page changes nothing by itself. |
+
+**What was refused.** A request that the gateway refuses is a page with the layout of the others: the status that says it, a title, why
+and, where there is something to do, what to do, and a way back (*Back to the gateway*).
+
+| Status | Title | When |
+| --- | --- | --- |
+| `403` | This pairing link does not work | A pairing link that is not valid, was used already or has expired. |
+| `401` | This browser is not paired | A form of a browser that is not paired. |
+| `403` | That request came from another site | A form whose origin is not the gateway's. |
+| `413` | That is too much to send | A form of more than 8 KiB. |
+| `408` | That took too long to send | A form whose body did not arrive in time. |
+| `400` | The gateway could not read that | A form that cannot be read. |
+| `404` | There is no such page | Any path that is none of the gateway's. |
+| `405` | That address is for forms | The address of a form, asked for by a method that it does not take. |
+
+What went wrong with the link that a person pasted (it is not a link of vfox+, the instance cannot be reached, it refused the link, its
+certificate is not the one that was shown, …) is a banner at the head of the page of the gateway, whose field keeps what was pasted; it carries
+the reason that the system gave, marked as English, and, for the address of the container itself, what to do. The routes of `/api/` answer
+in JSON, as the instance's do, and the manifest in plain text: they are read by a program.
+
+**Reading a page with a tool.** The body of a page says which it is, in no language: `data-page` is `intro`, `home`, `trust`, `invite`,
+`forget` or `error`, and `data-state` of the page `home` is `unpaired`, `ended` or `paired`. `vfxtool gateway-check` and `gateway-shots` read
+the pages by them, and by the form of the pairing (`#link`, `form[action="/gateway/connect"] button`, the element with the role `alert`).

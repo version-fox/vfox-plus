@@ -6,7 +6,7 @@
 
 ## 运行环境
 
-![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://iili.io/onC5n8g.png)
+![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://iili.io/oxHgT4n.png)
 
 除了电脑上的 vfox，vfox-plus 还管理它找到的每个 WSL 发行版和开发容器里的 vfox：包括 VS Code 与 dev container 工具用电脑上的 Docker，或运行中发行版里的 Docker 创建的容器。它还管理你添加的 [SSH 主机](#ssh-主机)上的 vfox。每个运行环境有自己的插件、SDK、设置和任务。
 
@@ -45,14 +45,16 @@
 - **终端**：本机的各种 Shell 以及各自是否激活了 vfox：Windows 上有 PowerShell 7、Windows PowerShell、命令提示符、Git Bash、
   Nushell 与各 WSL 发行版，Linux 与 macOS 上有 Bash、Zsh、fish、Nushell 与 PowerShell。展开一个可看到写入启动文件的那一行
   或要运行的命令（带复制按钮），以及阻止激活的原因（如 PowerShell 的执行策略）。**激活**会在你同意后替你写入，并说明改哪个
-  文件；Clink 需手动设置。WSL 发行版会打开它的[运行环境](#运行环境)，里面有它自己的终端。展开下面的**更多终端**，可看到
+  文件；Clink 需手动设置。vfox 所在的文件夹不在任何 `PATH` 里时（**安装 vfox** 用的文件夹，在你自己把它加进去之前就不在），
+  这一行按完整路径调用 vfox，新终端才找得到它；按名字调用它的那一行（例如早先版本写下的）会让这个 Shell 处于未激活状态，
+  界面会说明要改哪一行。WSL 发行版会打开它的[运行环境](#运行环境)，里面有它自己的终端。展开下面的**更多终端**，可看到
   vfox 支持而电脑上没有的终端，如 fish、Nushell 或 PowerShell，Windows 上还有 Git for Windows 与让命令提示符使用项目版本的
   Clink。**下载**打开其官方页面；系统的包管理器能安装时，复制命令到终端里运行。vfox-plus 本身不安装任何终端。
 - **最近任务**：没有任务运行时显示。
 
 ## 本机 SDK
 
-![其他工具在电脑上安装的 SDK，按 SDK 列出](https://iili.io/oC55Xvn.png)
+![其他工具在电脑上安装的 SDK，按 SDK 列出](https://iili.io/oxHro9j.png)
 
 从总览的**查看**或工具链的“地球放大镜”图标打开**本机 SDK**页面，它按 SDK 列出电脑上除了 vfox 版本之外的东西：其他工具
 安装的 SDK（nvm、fnm、Volta、SDKMAN!、asdf、mise、pyenv、conda、uv、pnpm、Homebrew、apt 及 LLVM 的 apt 包、Snap、Scoop，
@@ -69,12 +71,14 @@
 
 ## 项目
 
-![项目列表与其中一个项目要求的版本](https://iili.io/oC57Yc7.png)
+![项目列表与其中一个项目要求的版本](https://iili.io/oxHrOHG.png)
 
 添加项目文件夹，查看它的 `.vfox.toml` 要求哪些版本，以及 vfox 在那里能用哪些。开发容器的项目文件夹会被建议。电脑上可以
 添加任意文件夹；网页界面与手机端应用只能添加建议的文件夹。
 
 - **补齐缺失**安装每个缺失的版本（缺的插件 vfox 会先添加），每个工具也有自己的**安装**。
+- 版本若是路径（如 `x/../../../../Documents`），从不安装：vfox 会删除它指向的文件夹。该工具会说明原因，vfox
+  不接受的名称或版本也一样。`.vfox.toml` 里出现这样的一行，要么是笔误，要么是想删除你的文件，请核实项目的来源。
 - 版本只写了一部分（如 `nodejs = "22"`）或写别名时，vfox 无法使用它；**使用 22.21.0** 把它指到的已安装版本写入项目。
 - **添加工具**让项目使用某个插件的已安装版本。工具菜单里的**从项目中移除**再把它从项目的 `.vfox.toml` 删掉。
 - **从列表移除**只忘掉项目，文件保留。
@@ -122,7 +126,7 @@ Node.js 24，勾选**安装后使用**可一次装好即用。**添加版本**�
 
 | 中文界面里的 Java | 中文界面里的选项 |
 | --- | --- |
-| ![中文界面里 Java 的可安装版本](https://iili.io/oC57o9n.png) | ![中文界面里 Node.js 的选项](https://iili.io/oC57un4.png) |
+| ![中文界面里 Java 的可安装版本](https://iili.io/oxHrVVI.png) | ![中文界面里 Node.js 的选项](https://iili.io/oxHrhKX.png) |
 
 **选项**页签放的是这个插件特有的内容：
 
@@ -177,14 +181,14 @@ Node.js 24，勾选**安装后使用**可一次装好即用。**添加版本**�
 
 ### Erlang 与 Clang
 
-插件 [vfox-erlang](https://github.com/version-fox/vfox-erlang) 与 [vfox-clang](https://github.com/version-fox/vfox-clang) 在三个界面里也提供这些功能。vfox-erlang 在 Linux、macOS（Apple 芯片与 Intel）与 Windows（x86-64 与 arm64）上检查过；Windows arm64 上 Erlang/OTP 29.x 会在下载前被拒绝，因为它没有 32 位安装器（[vfox-erlang #48](https://github.com/version-fox/vfox-erlang/issues/48)、[#49](https://github.com/version-fox/vfox-erlang/issues/49)）。vfox-clang 在 Linux、macOS（Apple 芯片与 Intel）与 Windows x86-64 上检查过；在 Windows arm64 上安装停止（[vfox-clang #17](https://github.com/version-fox/vfox-clang/issues/17)）。
+插件 [vfox-erlang](https://github.com/version-fox/vfox-erlang) 与 [vfox-clang](https://github.com/version-fox/vfox-clang) 在三个界面里也提供这些功能。vfox-erlang 在 Linux、macOS（Apple 芯片与 Intel）与 Windows（x86-64 与 arm64）上检查过；Windows arm64 上 Erlang/OTP 29.x 会在下载前被拒绝，因为它没有 32 位安装器（[vfox-erlang #48](https://github.com/version-fox/vfox-erlang/issues/48)、[#49](https://github.com/version-fox/vfox-erlang/issues/49)）。vfox-clang 在 Linux、macOS（Apple 芯片与 Intel）与 Windows（x86-64 与 arm64）上检查过。
 
 - **预编译的 Erlang/OTP。** 在 Linux 上，**预编译构建**选项选一个 Ubuntu 版本（20.04、22.04 或 24.04），就用它的预编译构建安装 Erlang/OTP，而不从源码编译。此时版本列表是预编译构建，按发行版号列出，如 `29.1.2`；最新的构建因版本而异，在 Ubuntu 20.04 上是 28.4.2。名称 `OTP-29.1.2` 也会安装该发行版的预编译构建。预编译安装按发行版号记录，所以请用 `erlang@29.1.2` 运行它：`vfox exec erlang@OTP-29.1.2` 找不到它，会开始安装它，未设置 `USE_PREBUILT_OTP` 时这是一次源码构建。选项留空则从源码编译，需要很长时间，并需要插件源码编译页面中列出的编译工具。选择了预编译构建时，`latest` 是列表中最新的发行版。搜索缓存按插件保存，与选项无关，所以使用预编译构建前请关闭它，见插件的预编译页面。预编译压缩包在解压前，会按 Bob 的 `builds.txt` 为它列出的 SHA-256 校验，安装会打印 `Verifying checksum`；没有列出 SHA-256 的构建会带着警告安装。
 - **Erlang 的设置。** `OTP_CONFIGURE_ARGS` 把参数传给 configure，如 `--without-javac`；`MAKEFLAGS` 设置 make 的选项，如 `-j8`。请在*设置 → 环境变量*里以 `KEY=VALUE` 的形式设置。
 - **文档。** **选项**页签链接到 vfox-erlang 的文档网站（英文与简体中文），以及它的预编译页面、源码编译页面和 README。
 - **Windows。** 在 Windows x86-64 上，`vfox exec erlang@29.1.2 -- erl` 按裸名找不到 `erl`（[vfox#787](https://github.com/version-fox/vfox/issues/787)）。`-- erl.exe` 可以运行它。安装使用官方安装器，插件不校验它，所以会提示未提供校验和。从 1.2.6 起，`erlang@OTP-<版本号>` 也会安装该版本。在 Windows arm64 上，发行版发布 32 位安装器时插件就使用它：`erlang@28.5.0.9` 可以安装，`-- erl.exe` 可以运行。29.x 只发布 64 位安装器，所以在 Windows arm64 上 `erlang@29.1.2` 会在下载前停止，并给出说明（[vfox-erlang #48](https://github.com/version-fox/vfox-erlang/issues/48)；[#49](https://github.com/version-fox/vfox-erlang/issues/49) 提出了这项需求）。
-- **Clang。** `latest` 安装列表中标为 latest 的版本。**Conda 频道**选项选择 pixi 安装 clang 所用的 conda 频道，预设为 prefix.dev 与清华镜像；留空则为 conda-forge。每次安装先下载 pixi，约需 1 至 2 分钟，再从频道下载 clang，在 250 至 850 kB/s 的网络上约需 6 至 14 分钟。在 GitHub 的 macOS 运行器上（网络很快），`latest` 的安装在 Apple 芯片上用了 6 秒，在 Intel 上用了 15 秒，安装的 clang 可以运行。
-- **Windows。** 在 Windows 上，`vfox exec clang@23.1.6 -- clang` 会运行 shell 的 PATH 上的 clang（如果有，例如 LLVM 安装程序装的），而不是 vfox 装的那个；`-- clang.exe` 运行的是 vfox 装的那个（[vfox#787](https://github.com/version-fox/vfox/issues/787)）。在 Windows arm64 上安装停止：插件只读取 pixi 的 x86-64 Windows 压缩包，而 README 只列出 Windows x86_64（[vfox-clang #17](https://github.com/version-fox/vfox-clang/issues/17)）。
+- **Clang。** `latest` 安装列表中标为 latest 的版本。**Conda 频道**选项选择 pixi 安装 clang 所用的 conda 频道，预设为 prefix.dev 与清华镜像；留空则为 conda-forge。每次安装先下载 pixi，约需 1 至 2 分钟，再从频道下载 clang，在 250 至 850 kB/s 的网络上约需 6 至 14 分钟。在 GitHub 的 macOS 运行器上（网络很快），`latest` 的安装在 Apple 芯片上用了 6 秒，在 Intel 上用了 15 秒，安装的 clang 可以运行。`vfox search clang` 列出 conda-forge 为你的平台发布的版本，所以某些平台上列表较短：Windows arm64 上只有最新版本，macOS arm64 上比 Linux 少两个版本。
+- **Windows。** 在 Windows 上，`vfox exec clang@23.1.6 -- clang` 会运行 shell 的 PATH 上的 clang（如果有，例如 LLVM 安装程序装的），而不是 vfox 装的那个；`-- clang.exe` 运行的是 vfox 装的那个（[vfox#787](https://github.com/version-fox/vfox/issues/787)）。从 vfox-clang 0.5.5 起，插件在 Windows arm64 上也能用 pixi 的 arm64 压缩包安装 clang。Windows arm64 上 `vfox search clang` 只列出最新版本。
 - **Clang 的 GitHub 地址。** 插件用 `GITHUB_URL` 获取版本列表与 pixi 的下载。它没有预设，请在*设置 → 环境变量*里把它设为保持 GitHub 路径的镜像。镜像最好也提供每个压缩包旁边的 `.sha256` 文件：没有它时，安装会提示未提供校验和；镜像返回其他错误时，安装会停止。
 - **pixi 的校验和。** Clang 安装时下载的 pixi 压缩包，会在解压之前按 pixi 在旁边发布的 SHA-256 校验。pixi 没有发布时，安装会打印 `WARNING: Checksum is not provided, skip verify...` 并跳过校验；读不到 SHA-256 时，安装停止。
 - **本机已有的安装。** **链接本机已有…**运行的 `vfox link --detect clang` 会找出机器上已有的 clang，如 conda、Homebrew 与系统 llvm 目录中的安装，并链接它们，而不再安装一份。需要 vfox 1.1.0 或更高版本。在 Linux、macOS 与 Windows 上检查过。在 macOS 上它找到了 Homebrew 的 llvm；在 Windows（x86-64 与 arm64）上它找到了 LLVM 安装程序装的 clang 与 Visual Studio 自带的 clang。不加 `-y` 时不会链接任何东西。
@@ -237,7 +241,7 @@ Git Bash（随 Git for Windows 安装）会在 vfox 收到参数之前，改写�
 ## 任务
 
 安装（含安装并使用、重装、链接与探测链接、别名设置与删除、doctor 纳入）、卸载、切换、添加、移除、更新都会成为一条任务。有任务运行或排队时，
-页面底部的任务条显示正在运行的任务、进度与**取消**；失败后任务条一直提示，直到你看过。**查看**或总览上的**全部任务**打开列表：运行中的在前，随后是按开始顺序编号的排队任务，然后是已结束的（最新在前）。每条任务显示
+页面底部的任务条显示正在运行的任务、进度与**取消**——它会结束 vfox 及其启动的一切（例如插件运行的构建），下一个任务才会开始；失败后任务条一直提示，直到你看过。**查看**或总览上的**全部任务**打开列表：运行中的在前，随后是按开始顺序编号的排队任务，然后是已结束的（最新在前）。每条任务显示
 状态（排队、运行、成功、失败、已取消），运行中的安装有实时进度，输出日志附
 带丢弃行数；失败任务的完整日志保留在磁盘并显示位置。失败或取消的任务可重试，已完成的可以清除。在别的页面时任务完成会有
 消息提示。
@@ -248,7 +252,12 @@ Git Bash（随 Git for Windows 安装）会在 vfox 收到参数之前，改写�
   用桌面强调色或自选色板；语言（English 或简体中文）。
 - **其他设备**：同一网络中的手机、网关和其他电脑是否可以通过 HTTPS 连接，没有窗口时是否为它们
   继续运行（轻量模式）。见[其他设备与轻量模式](remote.md)。
+- **SSH 主机**：添加经 SSH 访问的机器（见 [SSH 主机](#ssh-主机)）。
 - **vfox**：用哪个可执行文件（自动探测，也可自选）与下载镜像等额外环境变量。
+- **应用更新**：vfox-plus 的当前版本。应用启动时会检查 GitHub 上有没有更新的版本，也可以用**检查更新**再查；
+  有新版本时，**下载**取回适合本系统的安装包，只在它与 GitHub 公布的 SHA-256 一致时保留，并显示保存位置；应用
+  不会自己安装它。**打开发布页**打开发布页面。**更新镜像**是加在 GitHub 下载地址前的前缀，如
+  `https://gh-proxy.org/`；更新的下载、vfox 的安装与插件档案的在线目录都使用它，留空为直连。
 - **vfox 配置**：代理、仓库源、存储目录、旧版版本文件、缓存与超时、诊断（`diagnostics.onUse`）与 PATH 顺序（默认
   `path.mode` 为 `baseline`）——开关、菜单与文本框；清空文本框即恢复默认。`path.preserve` 与 `diagnostics.ignore` 是列表，
   `vfox config` 无法设置：请在 `config.yaml` 里编辑，或重置。别名（`vfox alias`）与链接版本（`vfox link`）从 vfox 读取。
@@ -261,8 +270,11 @@ Git Bash（随 Git for Windows 安装）会在 vfox 收到参数之前，改写�
 其他[运行环境](#运行环境)会说明各自缺少什么，并提供在那里安装 vfox。
 
 **安装 vfox**（或**更新 vfox**）先说明最新版本和安装位置，再动手：vfox-plus 下载官方压缩包，仅当其 SHA-256 与 GitHub
-公布的一致才保留，把 `vfox` 放到 `~/.local/bin`（Windows 上为 `%LOCALAPPDATA%\Programs\vfox`），不需要管理员权限。
-机器上已有的包管理器（`winget`、Scoop、Homebrew、apt、dnf、yum 或 AUR）的安装命令也会列出，可改在终端里运行。之后在
-[终端](#总览)里为你的 Shell 激活 vfox。电脑上的 vfox+ 足够新时，网页界面与手机端应用也提供同样的功能。
+公布的一致才保留，把 `vfox` 放到 `~/.local/bin`（Windows 上为 `%LOCALAPPDATA%\Programs\vfox`），不需要管理员权限。这是默认做法。
+它下面是在终端里安装 vfox 的其他方式，每种带一句说明和可复制的脚本，不需要管理员的在前：vfox 自己的安装脚本（`--user`，装进
+`~/.local/bin`，版本就是所显示的版本；它不核对下载内容的摘要，设置了更新镜像时会经由镜像）、Homebrew 与 Scoop（电脑上有才列出）。
+**更多方式**展开的是需要管理员的：用 `sudo` 的 apt、dnf、yum 和 AUR（它们的 vfox 仓库不签名软件包），以及为整台机器安装的 WinGet。
+之后在[终端](#总览)里为你的 Shell 激活 vfox；vfox 所在的文件夹不在任何 `PATH` 里时，写入的那一行按完整路径调用 vfox。
+电脑上的 vfox+ 足够新时，网页界面与手机端应用也提供同样的功能。
 
-![安装 vfox 的对话框，附包管理器的命令](https://iili.io/oC57Bat.png)
+![安装 vfox 的对话框，附包管理器的命令](https://iili.io/oxHrEtp.png)

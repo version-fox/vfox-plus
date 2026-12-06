@@ -20,8 +20,8 @@ package shells
 
 import (
 	"regexp"
-	"slices"
 	"strings"
+	"sync"
 )
 
 // language is how the startup files of a shell write comments and quotes.
@@ -75,18 +75,23 @@ func withoutComment(line string, escape byte) string {
 }
 
 // activationCommand matches a command that activates vfox in the shell that vfox
-// calls shell: vfox, with a path or without, quoted or not, then `activate` and
-// the name of the shell.
-func activationCommand(shell string) *regexp.Regexp {
-	return regexp.MustCompile("(?i)(?:^|[\\s\"'`(){};&|=<>/\\\\])vfox(?:\\.exe|\\.cmd|\\.ps1)?[\"'`)}]*" +
+// calls shell: the program, which is called vfox unless the person chose another
+// file for it, with a path or without, quoted or not, then `activate` and the name
+// of the shell. What stands before the program is the first group: a slash is the
+// end of a path.
+func activationCommand(program, shell string) *regexp.Regexp {
+	return regexp.MustCompile("(?i)(^|[\\s\"'`(){};&|=<>/\\\\])" + regexp.QuoteMeta(program) + "(?:\\.exe|\\.cmd|\\.ps1)?[\"'`)}]*" +
 		`[ \t]+activate[ \t]+["']?` + regexp.QuoteMeta(shell) + `(?:$|[^\w.-])`)
 }
 
 var (
 	activationCommands = map[string]*regexp.Regexp{
-		"bash": activationCommand("bash"), "zsh": activationCommand("zsh"),
-		"fish": activationCommand("fish"), "pwsh": activationCommand("pwsh"),
+		"bash": activationCommand("vfox", "bash"), "zsh": activationCommand("vfox", "zsh"),
+		"fish": activationCommand("vfox", "fish"), "pwsh": activationCommand("vfox", "pwsh"),
 	}
+	// otherPrograms are the commands for programs that are not called vfox, by the
+	// name of the program and then of the shell.
+	otherPrograms sync.Map
 	// nushellSource matches a command of Nushell that reads vfox.nu, the script
 	// that `vfox activate nushell` writes and tells config.nu to read.
 	nushellSource = regexp.MustCompile(`(?:^|[;{(|]|\s)(?:source|source-env|use|overlay\s+use)\s+(.*\bvfox\.nu\b.*)$`)
@@ -95,19 +100,48 @@ var (
 // activates reports whether text, a startup file of the shell that vfox calls
 // shell, activates vfox in it.
 func activates(shell, text string) bool {
+	byName, byPath := activationCalls(shell, text, "")
+	return byName || byPath
+}
+
+// activationCalls tells how the lines of text, a startup file of the shell that
+// vfox calls shell, that activate vfox call it: by its name, which a new shell
+// finds where the folder of vfox is on its PATH, or by a path, which it always
+// finds. The script of Nushell that the configuration reads calls vfox by the path
+// that vfox wrote into it. The program is called vfox, or program where that is not
+// empty.
+func activationCalls(shell, text, program string) (byName, byPath bool) {
 	if shell == "nushell" {
 		_, found := nushellActivation(text)
-		return found
+		return false, found
 	}
-	command, ok := activationCommands[shell]
-	if !ok {
-		return false
+	commands := []*regexp.Regexp{activationCommands[shell]}
+	if _, known := activationCommands[shell]; !known {
+		return false, false
+	}
+	if program != "" {
+		other, ok := otherPrograms.Load(program + " " + shell)
+		if !ok {
+			other, _ = otherPrograms.LoadOrStore(program+" "+shell, activationCommand(program, shell))
+		}
+		commands = append(commands, other.(*regexp.Regexp))
 	}
 	language := posix
 	if shell == "pwsh" {
 		language = powerShell
 	}
-	return slices.ContainsFunc(language.lines(text), command.MatchString)
+	for _, line := range language.lines(text) {
+		for _, command := range commands {
+			for _, match := range command.FindAllStringSubmatch(line, -1) {
+				if match[1] == "/" || match[1] == `\` {
+					byPath = true
+				} else {
+					byName = true
+				}
+			}
+		}
+	}
+	return byName, byPath
 }
 
 // besideConfiguration reports whether source, what config.nu reads, is the

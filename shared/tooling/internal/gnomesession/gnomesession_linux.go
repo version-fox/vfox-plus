@@ -59,21 +59,41 @@ func runAsRoot(o options) error {
 	if err != nil {
 		return fmt.Errorf("the user of the session: %w", err)
 	}
-	// The ids are 32 bits wide, and the parsing says so, so that nothing is cut off when they are used.
-	uid, err := strconv.ParseUint(account.Uid, 10, 32)
+	// The ids are parsed as 31 bits wide, so that nothing is cut off when they are used, as the int that os.Chown takes
+	// (which is 32 bits wide on some systems) or as the uint32 of the credentials. The user of a session has no id above
+	// that: the ids of the accounts that come with a system, and of the users that a container maps, are far below.
+	uid, err := strconv.ParseUint(account.Uid, 10, 31)
 	if err != nil {
 		return fmt.Errorf("the id of the user of the session: %w", err)
 	}
-	gid, err := strconv.ParseUint(account.Gid, 10, 32)
+	gid, err := strconv.ParseUint(account.Gid, 10, 31)
 	if err != nil {
 		return fmt.Errorf("the id of the group of the user of the session: %w", err)
 	}
 	// dbus-run-session makes the session bus and ends it with the command.
-	argv := append([]string{"--", self, "gnome-session", "--in-session", "--extension", o.extension, "--user", o.user}, o.command...)
+	argv := append([]string{"--", self}, inSessionArgs(o)...)
 	command := exec.Command("dbus-run-session", argv...) //nolint:gosec // The tool of the session.
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
 	command.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
-	command.Env = append(os.Environ(), "HOME="+account.HomeDir, "USER="+o.user, "LOGNAME="+o.user)
+	command.Env = append(os.Environ(), "HOME="+account.HomeDir, "USER="+o.user, "LOGNAME="+o.user,
+		"XDG_SESSION_TYPE=wayland", "XDG_CURRENT_DESKTOP=ubuntu:GNOME")
+	// The runtime directory is the session's as a whole, from the bus on: the services that the bus starts (the one of dconf,
+	// which tells the programs of the session through a file in it that a setting has changed) have to find the same one
+	// as the shell and its clients, or a program that is running keeps the value that a setting had when it started.
+	if os.Getenv("XDG_RUNTIME_DIR") == "" {
+		dir, err := os.MkdirTemp("", "gnome-session-runtime-")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		if err := os.Chown(dir, int(uid), int(gid)); err != nil { //nolint:gosec // The ids were parsed as 31 bits wide.
+			return err
+		}
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return err
+		}
+		command.Env = append(command.Env, "XDG_RUNTIME_DIR="+dir)
+	}
 	return exitOf(command.Run())
 }
 
@@ -130,12 +150,17 @@ func runInSession(o options) error {
 	if out, err := exec.Command("gsettings", "set", "org.gnome.shell", "enabled-extensions", enabledExtensions(o.extension)).CombinedOutput(); err != nil { //nolint:gosec // The settings tool, with the extension that was asked for.
 		return fmt.Errorf("enable the extension %s: %w\n%s", o.extension, err, out)
 	}
+	for _, s := range o.settings {
+		if out, err := exec.Command("gsettings", "set", s.schema, s.key, s.value).CombinedOutput(); err != nil { //nolint:gosec // The setting that the caller asked for.
+			return fmt.Errorf("set %s %s: %w\n%s", s.schema, s.key, err, strings.TrimSpace(string(out)))
+		}
+	}
 	logFile, err := os.CreateTemp("", "gnome-shell-*.log")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.Remove(logFile.Name()) }()
-	shell := exec.Command("gnome-shell", "--headless", "--unsafe-mode", "--virtual-monitor", "1280x800")
+	shell := exec.Command("gnome-shell", "--headless", "--unsafe-mode", "--virtual-monitor", o.monitor) //nolint:gosec // The shell, with the size that the caller asked for.
 	shell.Stdout, shell.Stderr = logFile, logFile
 	if err := shell.Start(); err != nil {
 		return fmt.Errorf("start gnome-shell: %w", err)
@@ -147,11 +172,19 @@ func runInSession(o options) error {
 	}()
 	defer stop(shell, exited)
 
-	if err := waitForExtension(exited, logFile.Name()); err != nil {
+	wait := waitForExtension
+	if o.extension == noExtension {
+		wait = waitForShell
+	}
+	if err := wait(exited, logFile.Name()); err != nil {
 		return err
 	}
 	display := waylandDisplay(readFile(logFile.Name()))
-	fmt.Printf("gnome-session: GNOME Shell is up on %s, with %s\n", display, o.extension)
+	if o.extension == noExtension {
+		fmt.Printf("gnome-session: GNOME Shell is up on %s, on a monitor of %s\n", display, o.monitor)
+	} else {
+		fmt.Printf("gnome-session: GNOME Shell is up on %s, with %s\n", display, o.extension)
+	}
 
 	command := exec.Command(o.command[0], o.command[1:]...) //nolint:gosec // The command that the caller asked for.
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -179,6 +212,27 @@ func waitForExtension(exited <-chan struct{}, logPath string) error {
 		}
 		out, err := exec.Command("busctl", "--user", "status", "org.kde.StatusNotifierWatcher").CombinedOutput()
 		if err == nil && strings.Contains(string(out), "PID=") {
+			return nil
+		}
+	}
+}
+
+// waitForShell waits for the shell to have started up: its panel is built and its first animation is
+// over, which it says in its own words (Main.layoutManager). It is what a session without an extension
+// waits for.
+func waitForShell(exited <-chan struct{}, logPath string) error {
+	deadline := time.After(startTimeout)
+	for {
+		select {
+		case <-exited:
+			return fmt.Errorf("gnome-shell ended before it was up:\n%s", tail(readFile(logPath), 40))
+		case <-deadline:
+			return fmt.Errorf("gnome-shell was not up in %s:\n%s", startTimeout, tail(readFile(logPath), 40))
+		case <-time.After(250 * time.Millisecond):
+		}
+		out, err := exec.Command("busctl", "--user", "call", "org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell", "Eval",
+			"s", "Main.layoutManager._startingUp === false").CombinedOutput()
+		if err == nil && startedUp(string(out)) {
 			return nil
 		}
 	}

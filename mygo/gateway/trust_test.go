@@ -17,7 +17,6 @@ package gateway
 import (
 	"crypto/x509"
 	"encoding/pem"
-	"html"
 	"io"
 	"net"
 	"net/http"
@@ -72,9 +71,10 @@ func TestTheFingerprintOfACertificateNobodyVouchesForIsComparedBeforeItIsTrusted
 		t.Errorf("the interface through HTTPS and the pinned certificate: %d %.200s", status, inventory)
 	}
 	_, page := b.get("/")
-	// The page breaks the fingerprint between its bytes only.
-	if !strings.Contains(page, strings.ReplaceAll(instance.fingerprint, ":", ":<wbr>")) {
-		t.Errorf("the page of the gateway does not say which certificate it trusts: %.600s", page)
+	// The page says which certificate it trusts, as the person compared it: the text of the fingerprint put together is the
+	// fingerprint (see TestAFingerprintIsEasyToCompareAndToCopy for how it is broken into lines).
+	if got := fingerprintsOf(page); len(got) != 1 || got[0] != instance.fingerprint {
+		t.Errorf("the page of the gateway does not say which certificate it trusts: %q, want %q", got, instance.fingerprint)
 	}
 }
 
@@ -162,6 +162,10 @@ func TestACertificateThatChangedIsNotTrustedAndIsAskedAboutWithAWarning(t *testi
 		!strings.Contains(body, second.fingerprint) || !strings.Contains(body, first.fingerprint) {
 		t.Errorf("a certificate that is not the trusted one: %d %s", response.StatusCode, body)
 	}
+	if refusal := refusalOf(t, response.StatusCode, body); refusal.Code != pair.CodeInstanceCertificate ||
+		refusal.Params["fingerprint"] != second.fingerprint || refusal.Params["trusted"] != first.fingerprint || refusal.Params["address"] == "" {
+		t.Errorf("the refusal does not say which certificate it is, in the form that the interface says in its own words: %+v", refusal)
+	}
 	if !g.Status().Connected {
 		t.Error("the gateway dropped its session because of a certificate that it did not trust, which tells it nothing of the session")
 	}
@@ -232,10 +236,14 @@ func TestAnInstanceThatCannotBeReachedIsSaidSoWhenTheGatewayIsPaired(t *testing.
 		"HTTPS":      "https://127.0.0.1:" + strconv.Itoa(free) + pairingPath + "abcdef0123456789",
 	} {
 		response, body := b.connect(link)
-		// What the program says is escaped in the page: the + of vfox+ is &#43;.
-		message := html.UnescapeString(body)
-		if response.StatusCode != http.StatusBadGateway || !strings.Contains(message, "Cannot reach vfox+ at 127.0.0.1:"+strconv.Itoa(free)) {
-			t.Errorf("%s: got %d %s", name, response.StatusCode, message[strings.Index(message, `role="alert"`):])
+		// What the page says, as a person reads it, with the address in monospace and the reason that the system gave.
+		message := plainText(body)
+		if response.StatusCode != http.StatusBadGateway || !strings.Contains(message, "Cannot reach vfox+ at 127.0.0.1:"+strconv.Itoa(free)) ||
+			!strings.Contains(message, "Reason: ") || !strings.Contains(message, "dial tcp 127.0.0.1:"+strconv.Itoa(free)) || !strings.Contains(body, `role="alert"`) {
+			t.Errorf("%s: got %d %s", name, response.StatusCode, message)
+		}
+		if !strings.Contains(body, `<code lang="en">`) {
+			t.Errorf("%s: what the system said is not marked as English", name)
 		}
 		if !strings.Contains(message, "the link that the computer shows for other devices") {
 			t.Errorf("%s: a loopback address in a container is the container itself, and the page does not say so", name)
@@ -346,9 +354,9 @@ func TestACertificateThatHasExpiredIsNotUsedAndIsNotSaidToHaveChanged(t *testing
 		t.Fatalf("the certificate is shown for the comparison all the same: %d %.300s", response.StatusCode, body)
 	}
 	response, body = b.trust(link, match[1])
-	message := html.UnescapeString(body)
+	message := plainText(body)
 	if response.StatusCode != http.StatusBadGateway || !strings.Contains(message, "expired") || strings.Contains(message, "not the one that was trusted") {
-		t.Errorf("trusting an expired certificate: %d, want 502 that says it expired: %s", response.StatusCode, message[strings.Index(message, `role="alert"`):])
+		t.Errorf("trusting an expired certificate: %d, want 502 that says it expired: %s", response.StatusCode, message)
 	}
 	if g.Status().Address != "" {
 		t.Errorf("the gateway is paired with an instance whose certificate has expired: %+v", g.Status())

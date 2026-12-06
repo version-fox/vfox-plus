@@ -163,7 +163,8 @@ func (a *App) taskRow(k kit.Ctx, task *state.VfoxTask, position kit.Position, pl
 				})
 			case status == state.TaskFailed || status == state.TaskCancelled:
 				kit.IconButton(k, kit.IconButtonSpec{
-					ID: "retry", Icon: "retry", Tooltip: a.T("actionRetry"), OnClick: func() { a.workspace.Tasks.Retry(task) },
+					// Off the main thread: a task that copied a file into another environment copies it again, which waits.
+					ID: "retry", Icon: "retry", Tooltip: a.T("actionRetry"), OnClick: func() { go a.workspace.Tasks.Retry(task) },
 				})
 			}
 			kit.IconButton(k, kit.IconButtonSpec{

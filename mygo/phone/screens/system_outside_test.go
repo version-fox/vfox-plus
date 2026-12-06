@@ -363,8 +363,7 @@ func TestSelectedSDKsOfTheSystemAreLinkedOnceAgreed(t *testing.T) {
 		t.Fatalf("the toolbar shows with nothing selected: %q", shownTexts(root))
 	}
 	// A press on the row, as a person's.
-	systemTap(t, tt, "22.12.0")
-	pairWaitFor(t, tt, "Link 1 selected")
+	systemTapUntil(t, tt, "22.12.0", "Link 1 selected")
 	if !hasText(tt, "Clear") {
 		t.Errorf("the toolbar cannot clear: %q", tt.Texts())
 	}
@@ -478,11 +477,32 @@ func TestARefusedLinkIsLinkedByHand(t *testing.T) {
 		t.Error("two dialogs ask at once")
 	}
 	pairSavePicture(t, tt, "system-refused")
-	// The name as proposed is sent, and then the second refusal is asked about.
+	// The name as proposed is sent. A name that the computer refuses again keeps the
+	// dialog, which says why, with the name and the folder.
+	refuse := func(why string) {
+		fd.mu.Lock()
+		defer fd.mu.Unlock()
+		if why == "" {
+			delete(fd.refused, "/home/u/.nvm/versions/node/v22.12.0")
+			return
+		}
+		fd.refused["/home/u/.nvm/versions/node/v22.12.0"] = why
+	}
+	refuse("22.12.0-nvm is an alias too")
 	press(t, root, tt, "dialog", "Link")
-	pairWaitUntil(t, tt, "the link by hand", func() bool { return len(fd.tasksStarted()) == 3 })
+	pairWaitFor(t, tt, "22.12.0-nvm is an alias too")
+	for _, value := range []string{"22.12.0-nvm", "/home/u/.nvm/versions/node/v22.12.0"} {
+		if !hasField(root, value) {
+			t.Errorf("no field of the dialog holds %q after the refusal: %q", value, tt.Texts())
+		}
+	}
+	// Once the computer takes it, the dialog closes, and then the second refusal is
+	// asked about.
+	refuse("")
+	press(t, root, tt, "dialog", "Link")
+	pairWaitUntil(t, tt, "the link by hand", func() bool { return len(fd.tasksStarted()) == 4 })
 	want := remote.TaskRequest{Operation: remote.RequestLink, Sdk: "nodejs", Version: "22.12.0-nvm", Path: "/home/u/.nvm/versions/node/v22.12.0"}
-	if got := fd.tasksStarted()[2]; got != want {
+	if got := fd.tasksStarted()[3]; got != want {
 		t.Errorf("the link by hand is %+v, want %+v", got, want)
 	}
 	pairWaitFor(t, tt, "18.20.4-nvm is an alias of nodejs@18.20.4")

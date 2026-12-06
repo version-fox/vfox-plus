@@ -582,6 +582,21 @@ func TestThePluginRegistryListsAndAddsPlugins(t *testing.T) {
 	ta.until("the update", func() bool { return len(ta.runner.Calls("update --all")) == 1 })
 }
 
+// The search of the registry takes letters in either case, in the names of the plugins and in
+// their homepages, whose owners are often written with capitals.
+func TestTheSearchOfPluginsFindsTheOwnerOfAHomepageInEitherCase(t *testing.T) {
+	ta := defaultApp(t)
+	ta.openRegistry()
+	ta.until("the registry", func() bool { return ta.app.model().Registry.HasValue() })
+	for query, plugin := range map[string]string{"GuilleX7": "typst", "guillex7": "typst", "ARFAWONG": "bun", "Arfawong": "bun", "TYPST": "typst"} {
+		ta.app.pages.pluginsQuery = query
+		ta.settle()
+		if !ta.text(plugin) {
+			t.Errorf("%q does not find %s: %q", query, plugin, ta.texts())
+		}
+	}
+}
+
 func TestTasksShowTheirStateAndOutput(t *testing.T) {
 	runner := testsupport.FixtureRunner()
 	process := testsupport.NewFakeRunningProcess()

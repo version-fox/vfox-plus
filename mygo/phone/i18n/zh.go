@@ -16,7 +16,9 @@ package i18n
 
 // chinese holds the messages that the phone took from the web interface (mygo/web/src/i18n-zh.ts),
 // under the keys of that file and with its words. The web has dropped some of them since,
-// which the screens of the phone still show.
+// which the screens of the phone still show. nameInvalid is not in the words of the web but in
+// those of the desktop (installNameInvalid): the phone refuses a version that is a path as the
+// desktop does, and a test keeps the two texts the same.
 var chinese = map[string]string{
 	"webH":                  "连接",
 	"webRemote":             "其他设备",
@@ -149,7 +151,7 @@ var chinese = map[string]string{
 	"versionName":           "版本名称",
 	"namesToTry":            "可以试试这些名称",
 	"nameRequired":          "请输入版本名称。",
-	"nameInvalid":           "版本名称不能含空格，也不能以短横线开头。",
+	"nameInvalid":           "版本名称不能含空格、/ 或 \\，也不能以短横线开头。",
 	"pluginVariables":       "插件变量",
 	"unset":                 "默认",
 	"advanced":              "高级",

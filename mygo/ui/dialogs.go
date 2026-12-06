@@ -16,6 +16,7 @@ package ui
 
 import (
 	"regexp"
+	"runtime"
 	"strings"
 
 	mui "github.com/egoist/mygo/ui"
@@ -83,7 +84,8 @@ func (a *App) choose(options chooseOptions, onChosen func(path string)) {
 	}()
 }
 
-func (a *App) home() string { return a.environment["HOME"] }
+// home is the home folder of the user, which a chooser starts in.
+func (a *App) home() string { return core.HomeDirectory(runtime.GOOS, a.environment) }
 
 // browseButton is the button that opens a chooser to fill a field.
 func (a *App) browseButton(k kit.Ctx, onClick func()) mui.Element {

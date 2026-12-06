@@ -121,6 +121,10 @@ const (
 	// NoteZDotDir: File sets ZDOTDIR, where Zsh reads its startup files, in a way
 	// that cannot be worked out without running Zsh.
 	NoteZDotDir NoteKind = "zdotdir"
+	// NoteNotOnPath: the line in File calls vfox by its name, and new shells do not
+	// find it so, as Value, its folder, is on no PATH that they have; Command is the
+	// line that calls vfox by its path, for the person to put in its place.
+	NoteNotOnPath NoteKind = "notOnPath"
 	// NoteMinimumVersion, of an Offer: vfox works with version Value of it, or
 	// newer.
 	NoteMinimumVersion NoteKind = "minimumVersion"
@@ -148,7 +152,7 @@ type Note struct {
 // file may activate it.
 func (n Note) blocking() bool {
 	switch n.Kind {
-	case NoteExecutionPolicy, NoteLoginFile, NoteScriptMissing, NoteClinkNotStarted:
+	case NoteExecutionPolicy, NoteLoginFile, NoteScriptMissing, NoteClinkNotStarted, NoteNotOnPath:
 		return true
 	}
 	return false

@@ -41,7 +41,7 @@
 
 | 配对界面 | 询问是否信任这台电脑 |
 | --- | --- |
-| ![手机端 App 的配对界面（英文界面）：配对链接输入框，以及 Paste、Photo、Picture 三个按钮](https://iili.io/onaZb3b.png) | ![询问是否信任这台电脑的对话框：PC 证书的指纹，以及 Cancel 与 Trust and pair 两个按钮](https://iili.io/onwMFSV.png) |
+| ![手机端 App 的配对界面（英文界面）：配对链接输入框，以及 Paste、Photo、Picture 三个按钮](https://iili.io/oxHSYcG.png) | ![询问是否信任这台电脑的对话框：PC 证书的指纹，以及 Cancel 与 Trust and pair 两个按钮](https://iili.io/oxHSLRR.png) |
 
 链接一次性有效，五分钟后过期。如果 App 提示链接无效、已使用或已过期，请在 PC 上重新生成。
 
@@ -56,7 +56,7 @@
 
 | 总览 | 项目 | 工具链 | 设置 |
 | --- | --- | --- | --- |
-| ![手机端 App 的总览](https://iili.io/onat1N2.png) | ![手机端 App 的项目页](https://iili.io/onato9R.png) | ![手机端 App 的工具链](https://iili.io/onatunt.png) | ![手机端 App 的设置](https://iili.io/onatRPn.png) |
+| ![手机端 App 的总览](https://iili.io/oxHSqFa.png) | ![手机端 App 的项目页](https://iili.io/oxHS0Al.png) | ![手机端 App 的工具链](https://iili.io/oxHSkNV.png) | ![手机端 App 的设置](https://iili.io/oxHSWPe.png) |
 
 电脑或它的发行版、容器、主机上没有 vfox、vfox 无法运行或低于 1.1.0 时，App 提供**安装 vfox**（Install vfox）或
 **更新 vfox**（Update vfox），由电脑像[桌面应用那样](using.md#找不到-vfox-时)完成（电脑上的 vfox+ 足够新时）。
@@ -100,24 +100,39 @@ SDK 的插件，会把找到的列在**本机发现**（Found on this computer�
 （Retry）、**完整日志**（Full log）或**复制日志**（Copy log）。**清除已完成**（Clear finished）会忘掉已完成的任务。
 排队或运行中的任务结束时会有消息提示，并带**查看**（View）按钮；正在看任务列表时不提示成功，任务条显示的失败也不再提示。失败的消息会一直保留，直到你关闭它。
 
+发送你所填内容的对话框（按名称安装、链接文件夹、命名别名、添加插件、修改配置项或变量）会一直开着，直到 PC 接受。PC
+拒绝时，会在第一个输入框下用它自己的话说明原因，对话框保留你填的内容。没有对话框的修改被 PC 拒绝时，会用一条消息说明原因。
+对话框与手机当前显示的内容不再对应时也会关闭：它所针对的环境已不存在、手机与另一台 PC 配对，或 PC 不再接受这台手机。
+
+卸载版本和移除插件都会先询问，并写明会丢掉什么：插件名，卸载时还有版本号，并说明文件会被删除；若是正在使用的版本，则说明
+vfox 会切换到另一个已安装的版本（如有）；移除插件时写明会一并删除多少个已安装的版本。有任务在排队或运行的版本，操作按钮的位置
+显示加载指示；下载版本的列表里，正在安装的版本显示安装进度和取消按钮。
+
 | 插件页面 | 添加插件 | 任务 |
 | --- | --- | --- |
-| ![nodejs 页面与已安装版本](https://iili.io/onatMo7.png) | ![从来源或文件添加插件的对话框](https://iili.io/onwMBN1.png) | ![任务列表](https://iili.io/onwMoog.png) |
+| ![nodejs 页面与已安装版本](https://iili.io/oxHSMo7.png) | ![从来源或文件添加插件的对话框](https://iili.io/oxHSHuV.png) | ![任务列表](https://iili.io/oxHSeAQ.png) |
 
 **设置**从上到下有以下几节：
 
-- **这台手机**（This phone）：*已连接到*（Connected to）PC 的地址，有**配对新链接**（Pair a new link）
-  与**断开连接**（Disconnect）。
+- **这台手机**（This phone）：*已连接到*（Connected to）PC 的地址，有**断开连接**（Disconnect），以及
+  **配对新链接**（Pair a new link）。
 - **连接**（Connections）：**其他设备**（Other devices）开关。打开时会询问*允许其他设备？*（Allow other
   devices?），点**允许**（Allow）；关闭时会询问*停止其他设备的访问？*（Stop other devices?），点**停止**
-  （Stop），这台手机也会断开。然后是**端口**（Port）、**配对手机**（Pair a phone）及其**显示二维码**
+  （Stop）：这台手机会断开，所有已配对的设备也一样，它们都需要重新配对。然后是**端口**（Port）输入框、
+  **配对手机**（Pair a phone）及其**显示二维码**
   （Show code，为另一台设备显示配对链接的二维码）、**轻量模式**（Lightweight mode），以及**退出 vfox+**
   （Quit vfox+）。退出前会要求用**退出**（Quit）确认；它会结束 PC 上的 vfox-plus，断开所有设备，并取消
   正在运行的任务。
+
+  填入另一个端口后，按回车或离开输入框，会询问*改用端口 9000？*（Use port 9000?）：这台手机和所有已配对的
+  设备都需要用新链接重新配对。点**更改端口**（Change port）继续，PC 改好端口后手机会显示配对页。PC 无法使用的端口
+  （例如已被别的程序占用）会被拒绝：输入框会说明原因，并恢复为 PC 当前的端口。端口范围 1024 到 65535
+  只在你填的不是端口时才会提示。
 - **应用**（Application）：**vfox 可执行文件**（vfox executable）、**应用语言**（Application language，
   由 PC 保存）与**界面语言**（Interface language，只改变这台手机的界面）。两者都有*跟随系统*（system）、
   *English* 与*简体中文*。然后是**环境变量**（Environment variables），每行一个 `KEY=value`，用**保存**
-  （Save）保存。
+  （Save）保存。空行与以 `#` 开头的行会被跳过，名称由字母、数字和 `_` 组成，且不能以数字开头。不符合的行会在输入框下
+  标出（*第 2 行不是 KEY=VALUE 格式。*），改正之前不会保存任何内容：保存会替换全部变量，写错的一行会让它的变量被删掉。
 - **vfox 配置**（vfox config）：PC 上 vfox 的设置。打开某一项的**操作**（Actions）菜单，选**修改**（Edit）
   来更改它，或选**重置**（Reset）来删除它。
 
@@ -125,15 +140,16 @@ App 跟随手机的深色主题；文字大小与动效跟随系统设置。
 
 | 深色主题的配对界面 | 深色主题的总览 |
 | --- | --- |
-| ![深色主题下手机端 App 的配对界面](https://iili.io/onatdZP.png) | ![深色主题下手机端 App 的总览](https://iili.io/onatYcG.png) |
+| ![深色主题下手机端 App 的配对界面](https://iili.io/oxHSFMF.png) | ![深色主题下手机端 App 的总览](https://iili.io/oxHSdZP.png) |
 
 ## 手机无法连到 PC 时
 
-如果手机与 PC 断开，App 会继续尝试。几秒后仍连不上 PC 时，顶部会出现一条提示：“电脑没有响应。请检查网络，
+如果手机与 PC 断开，App 会继续尝试。PC 拒绝连接，或它的地址没有应答时，大约十秒内就会放弃这次连接；原本已建立的连接
+不声不响地中断（比如 Wi-Fi 掉线、PC 休眠或 vfox+ 卡住）时，大约一分钟后才会发现。之后顶部会出现一条提示：“电脑没有响应。请检查网络，
 并确认电脑上的 vfox+ 正在运行。”并提供**重试**（Retry）。
 
 会话结束后，配对界面会显示*需要重新配对*（This phone must pair again）。这发生在 PC 上的 vfox-plus 重新启动
-之后、关闭*其他设备*之后，以及 24 小时的会话到期之后。从备份恢复应用的手机（包括换的新手机）也会要求重新配对：
+之后、关闭*其他设备*之后、手机在 PC 上被撤销之后，以及 24 小时的会话到期之后。从备份恢复应用的手机（包括换的新手机）也会要求重新配对：
 备份里有保存的 PC，但没有任何能用来登录的内容。在 PC 上复制新链接，然后在配对界面点**粘贴**
 （Paste），再点**连接**（Connect）。
 
@@ -147,4 +163,5 @@ App 跟随手机的深色主题；文字大小与动效跟随系统设置。
 - **终端**在电脑上激活：手机只复制激活命令。
 - **SSH 主机**在 PC 上添加、编辑和移除；手机可连接它们。OpenSSH 需要密码或验证码时，提示会显示在 PC 上，回答不会发送到手机。
 - **证书、公网地址与公网隧道**只在 PC 上设置。
-- **断开连接**只在这台手机上忘记 PC。PC 上的会话会保持到 24 小时后过期，PC 不会撤销它。
+- **断开连接**只在这台手机上忘记 PC。PC 上的会话会保持到 24 小时后过期，除非你在 PC 上撤销这台手机
+  （*设置 → 其他设备 → 已配对设备*，列表里它显示为手机，带着它的型号，比如 *Pixel 9*）；PC 自己不会撤销它。

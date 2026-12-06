@@ -47,16 +47,27 @@ type InstallPlanDTO struct {
 	// Path is where vfox goes, and Replaces whether a file is there already.
 	Path     string `json:"path"`
 	Replaces bool   `json:"replaces,omitempty"`
-	// Commands install vfox with a package manager of the environment instead.
+	// Commands are the other ways to install vfox, which a person runs in a terminal of the
+	// environment: those that need no administrator first.
 	Commands []PackageCommandDTO `json:"commands"`
 }
 
-// PackageCommandDTO installs vfox with a package manager, in a terminal.
+// PackageCommandDTO is a way to install vfox in a terminal: the install script of vfox, or a
+// package manager.
 type PackageCommandDTO struct {
+	// ID names the way: script, homebrew, scoop, winget, apt, dnf, yum or aur. A client that
+	// does not know it says Manager.
+	ID      string `json:"id,omitempty"`
 	Manager string `json:"manager"`
 	Script  string `json:"script"`
+	// Administrator reports that the way needs an administrator: sudo, or the approval of
+	// one on Windows. The clients keep those ways behind a "more ways".
+	Administrator bool `json:"administrator,omitempty"`
 	// Unsigned reports a repository of packages that nothing signs.
 	Unsigned bool `json:"unsigned,omitempty"`
+	// Mirrored reports that the script and what it downloads come through the update
+	// mirror of the settings.
+	Mirrored bool `json:"mirrored,omitempty"`
 }
 
 func installerDTO(model *state.EnvModel) InstallerDTO {
@@ -68,7 +79,8 @@ func installerDTO(model *state.EnvModel) InstallerDTO {
 		}
 		for _, command := range plan.Commands {
 			dto.Plan.Commands = append(dto.Plan.Commands, PackageCommandDTO{
-				Manager: command.Manager, Script: command.Script, Unsigned: command.Unsigned,
+				ID: command.ID, Manager: command.Manager, Script: command.Script, Administrator: command.Administrator,
+				Unsigned: command.Unsigned, Mirrored: command.Mirrored,
 			})
 		}
 	}
@@ -91,8 +103,10 @@ func (s *Server) serveInstaller(writer http.ResponseWriter, request *http.Reques
 	switch request.Method {
 	case http.MethodGet:
 		// The first look checks vfox, which connects to another environment and
-		// never starts it.
-		model.Vfox.EnsureChecked()
+		// never starts it. One that does not answer in time is answered as it is.
+		ctx, cancel := patience(request)
+		defer cancel()
+		within(ctx, model.Vfox.EnsureChecked)
 		model.Installer.Plan(request.URL.Query().Get("refresh") == "true")
 		writeJSON(writer, installerDTO(model))
 	case http.MethodPost:
@@ -102,21 +116,25 @@ func (s *Server) serveInstaller(writer http.ResponseWriter, request *http.Reques
 		var body struct {
 			Version string `json:"version"`
 		}
-		if err := json.NewDecoder(request.Body).Decode(&body); err != nil || body.Version == "" {
-			http.Error(writer, "Invalid request.", http.StatusBadRequest)
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			refuseBody(writer, err, CodeInvalidRequest, "Invalid request.")
+			return
+		}
+		if body.Version == "" {
+			refuse(writer, http.StatusBadRequest, CodeInvalidRequest, "Invalid request.")
 			return
 		}
 		if _, err := model.Installer.Install(body.Version); err != nil {
-			status := http.StatusBadRequest
+			// The installer refuses a release that was not planned, and else while it installs one already.
 			if errors.Is(err, state.ErrNotPlanned) {
-				status = http.StatusConflict
+				refuse(writer, http.StatusConflict, CodeNotPlanned, err.Error())
+				return
 			}
-			http.Error(writer, err.Error(), status)
+			refuse(writer, http.StatusBadRequest, CodeInstallRunning, err.Error())
 			return
 		}
-		writer.WriteHeader(http.StatusAccepted)
-		writeJSON(writer, installerDTO(model))
+		writeJSONStatus(writer, http.StatusAccepted, installerDTO(model))
 	default:
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 	}
 }

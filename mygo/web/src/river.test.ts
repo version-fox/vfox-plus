@@ -16,10 +16,11 @@
 
 import { describe, expect, it } from "vitest";
 import { exampleMap } from "./atlas-example";
-import { atlasCamera, PITCH, streams } from "./atlas-model";
+import { CROWD_SIZE } from "./atlas-crowd";
+import { atlasCamera, NODE_SIZE, PITCH, streams } from "./atlas-model";
 import { recordingPainter } from "./canvas-recorder";
 import { Camera } from "./camera";
-import { coursePoint, RIVER_STEPS, see, shore, type Channel } from "./river";
+import { coursePoint, CROWD_RESTING, CROWD_WIDEST, RIVER_STEPS, RIVER_WIDEST, see, shore, within, type Channel } from "./river";
 import { banks, cracks, current, pool, ribbon, riverHues, toward, wavefront } from "./river-draw";
 import { mix } from "./color";
 
@@ -30,7 +31,7 @@ const channel = (from: string, to: string) => rivers.find((s) => s.link.from ===
 
 /** A river that runs straight to the right at the middle of a picture, as wide as `half` at each side. */
 function straight(): Channel {
-  return { course: [{ x: -2, z: 0 }, { x: -1, z: 0 }, { x: 1, z: 0 }, { x: 2, z: 0 }], from: 0.4, to: 0.4, seed: 0 };
+  return { course: [{ x: -2, z: 0 }, { x: -1, z: 0 }, { x: 1, z: 0 }, { x: 2, z: 0 }], from: 0.4, to: 0.4, widest: 0, seed: 0 };
 }
 
 describe("the course of a river", () => {
@@ -48,10 +49,10 @@ describe("the course of a river", () => {
     const [first, middle, last] = [0, RIVER_STEPS / 2, RIVER_STEPS].map((i) => water.steps[i]);
     expect([first.at.x, first.at.y]).toEqual([expect.closeTo(393.34, 1), expect.closeTo(244.57, 1)]);
     expect([middle.normal.x, middle.normal.y]).toEqual([expect.closeTo(0.346, 2), expect.closeTo(0.938, 2)]);
-    expect([first.half, middle.half, last.half]).toEqual([expect.closeTo(7.686, 1), expect.closeTo(4.665, 1), expect.closeTo(5.217, 1)]);
+    expect([first.half, middle.half, last.half]).toEqual([expect.closeTo(3.407, 1), expect.closeTo(2.229, 1), expect.closeTo(2.456, 1)]);
     const spring = see(channel("version:java@25.0.1", "plugin:java"), camera);
     expect(spring.length).toBeCloseTo(70.86, 0);
-    expect(spring.steps[0].half).toBeCloseTo(17.232, 1);
+    expect(spring.steps[0].half).toBeCloseTo(5.357, 1);
   });
 
   it("is between its steps where it is sampled, and ends at its ends", () => {
@@ -74,6 +75,35 @@ describe("the course of a river", () => {
       expect(place.half).toBeGreaterThan(0.2 * 100 * Math.sin(PITCH) * 0.8);
       expect(place.half).toBeLessThan(0.2 * 100 * Math.sin(PITCH) * 1.2);
     }
+  });
+});
+
+describe("the width of a river", () => {
+  it("is held to a width in pixels: what it is where it is small, and never more than the limit", () => {
+    expect(within(1.7, 0)).toBe(1.7);
+    expect(within(0.01, 6)).toBeCloseTo(0.01, 3);
+    expect(within(3, 6)).toBeGreaterThan(2.7);
+    expect(within(3, 6)).toBeLessThan(3);
+    for (const half of [6, 20, 1000]) expect(within(half, 6)).toBeLessThanOrEqual(6);
+    // A river that was wider stays wider, so that it still tapers and swells as it did.
+    for (const [narrow, wide] of [[1, 2], [3, 4.5], [5, 40]]) expect(within(wide, 6)).toBeGreaterThan(within(narrow, 6));
+  });
+
+  it("shows no wider than its limit however close the camera is, and as the camera has it without one", () => {
+    const close = new Camera(0, PITCH, 1000);
+    for (const widest of [RIVER_WIDEST, CROWD_WIDEST, CROWD_RESTING]) {
+      for (const place of see({ ...straight(), widest }, close).steps) {
+        expect(2 * place.half).toBeLessThanOrEqual(widest);
+        expect(2 * place.half).toBeGreaterThan(0.9 * widest);
+      }
+    }
+    expect(2 * see(straight(), close).steps[3].half).toBeGreaterThan(100);
+  });
+
+  it("is no more than half of the size of a node, and that of a river that rests is a line", () => {
+    expect(RIVER_WIDEST).toBeLessThan(NODE_SIZE / 2);
+    expect(CROWD_WIDEST).toBeLessThan(CROWD_SIZE / 2);
+    expect(CROWD_RESTING).toBeLessThanOrEqual(3);
   });
 });
 

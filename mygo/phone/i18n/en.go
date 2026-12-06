@@ -16,7 +16,9 @@ package i18n
 
 // english holds the messages that the phone took from the web interface (mygo/web/src/i18n-en.ts),
 // under the keys of that file and with its words. The web has dropped some of them since,
-// which the screens of the phone still show.
+// which the screens of the phone still show. nameInvalid is not in the words of the web but in
+// those of the desktop (installNameInvalid): the phone refuses a version that is a path as the
+// desktop does, and a test keeps the two texts the same.
 var english = map[string]string{
 	"webH":                  "Connections",
 	"webRemote":             "Other devices",
@@ -149,7 +151,7 @@ var english = map[string]string{
 	"versionName":           "Version name",
 	"namesToTry":            "Names to try",
 	"nameRequired":          "Type a version name.",
-	"nameInvalid":           "A version name has no spaces and does not start with a dash.",
+	"nameInvalid":           "A version name has no spaces, / or \\, and does not start with a dash.",
 	"pluginVariables":       "Plugin variables",
 	"unset":                 "Default",
 	"advanced":              "Advanced",

@@ -21,7 +21,7 @@ import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import type { InstalledSdk, Project } from "./api";
 import { loadDoctor, loadScene, loadShells, loadSystem, refreshAll } from "./data";
-import { attentionFindings, findingRow } from "./findings";
+import { attentionFindings, doctorAvailable, findingRow, reconcileDoctor } from "./findings";
 import { t, tf, tn } from "./i18n";
 import { activityCard, activityHeader, chosenView, mapCard, viewChoice } from "./pictures";
 import { unmanagedCount } from "./outside-model";
@@ -44,16 +44,9 @@ const RECENT = 3;
 // Whether the overview shows every finding of the doctor.
 let allFindings = false;
 
-// Whether the doctor can be asked: a vfox that is too old has no `doctor --json`. Nor
-// is one that cannot run asked: the computer looks for a vfox that it lacks again for
-// each question, and tells of it, which would have the page ask again without end.
-function doctorAvailable(): boolean {
-  return state.inventory?.vfox.availability === "ready";
-}
-
 /** Asks what the overview shows and has not asked for yet. */
 export function reconcileOverview(): void {
-  if (doctorAvailable() && state.doctor.stale && !state.doctor.loading) void loadDoctor();
+  reconcileDoctor();
   if (state.sceneStale) {
     state.sceneStale = false;
     void loadScene();

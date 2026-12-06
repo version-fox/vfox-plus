@@ -17,11 +17,12 @@
 // The plugin registry, which the toolchain opens to add a plugin: a search, a
 // filter, the cards of the plugins, and a plugin from a source of one's own.
 
-import { html } from "lit-html";
+import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, messageOf, openExternal, showError, type RegistryEntry } from "./api";
+import { api, failureOf, messageOf, openExternal, type RegistryEntry } from "./api";
 import { loadInventory, loadTasks, reloadRegistry } from "./data";
+import { notSending, sendRequest } from "./dialog-send";
 import { t } from "./i18n";
 import { openSheet } from "./overlay";
 import { update } from "./render";
@@ -83,59 +84,79 @@ function card(plugin: RegistryEntry) {
   </div>`;
 }
 
-async function send(request: () => Promise<unknown>): Promise<void> {
+/** Sends what the form collected, and has the tasks and the plugins read again; what the computer refused it with, or null. */
+async function post(request: () => Promise<unknown>): Promise<string | null> {
+  let refusal: string | null = null;
   try {
     await request();
   } catch (error) {
-    showError(messageOf(error));
+    refusal = messageOf(error);
   }
   await Promise.all([loadTasks(), loadInventory()]);
+  return refusal;
 }
 
-/** The form of "Add from source", in a sheet: a URL of a repository or a file of this computer. */
+/**
+ * The form of "Add from source", in a sheet: a URL of a repository, or a file to upload. It stays until the computer has taken
+ * the plugin, and says why where it did not, with what was typed: a path of a file of the computer is refused, as is a file
+ * that cannot be read.
+ */
 function openAddFromSource(): void {
   let source = "";
   let alias = "";
+  const sending = notSending();
   openSheet({
     title: () => t("addPluginTitle"),
     icon: "add",
+    onClose: () => (sending.closed = true),
     body: (close) => {
       const submit = (event: Event) => {
         event.preventDefault();
         if (!source.trim()) return;
-        close();
-        void send(() => api("/api/plugins", { method: "POST", body: JSON.stringify({ source: source.trim(), alias: alias.trim() }) }));
+        return sendRequest(sending, () => post(() => api("/api/plugins", { method: "POST", body: JSON.stringify({ source: source.trim(), alias: alias.trim() }) })), close);
       };
       const upload = (event: Event) => {
-        const file = (event.target as HTMLInputElement).files?.[0];
+        const chosen = event.target as HTMLInputElement;
+        const file = chosen.files?.[0];
         if (!file) return;
+        // The same file can be chosen again after a refusal.
+        chosen.value = "";
         const form = new FormData();
         form.append("file", file);
         form.append("alias", alias.trim());
-        close();
-        void send(async () => {
-          const response = await fetch(scopedPath("/api/plugins", "POST", state.environment), { method: "POST", body: form, credentials: "same-origin" });
-          if (!response.ok) throw new Error(await response.text());
-        });
+        return sendRequest(
+          sending,
+          () =>
+            post(async () => {
+              const response = await fetch(scopedPath("/api/plugins", "POST", state.environment), { method: "POST", body: form, credentials: "same-origin" });
+              if (!response.ok) throw await failureOf(response);
+            }),
+          close,
+        );
       };
-      return html`<form @submit=${submit}>
+      const typed = (change: (text: string) => void) => (event: Event) => {
+        change((event.target as HTMLInputElement).value);
+        sending.refusal = "";
+        update();
+      };
+      return html`<form @submit=${submit} aria-busy=${sending.busy}>
         <div class="field">
           <label for="addSource">${t("sourceUrl")}</label>
           <input id="addSource" data-autofocus placeholder="https://…" autocomplete="off" spellcheck="false" .value=${live(source)}
-            @input=${(event: Event) => (source = (event.target as HTMLInputElement).value)}>
+            aria-describedby="addProblem" @input=${typed((text) => (source = text))}>
+          ${sending.refusal ? html`<div class="t-label bad" id="addProblem" role="alert">${sending.refusal}</div>` : nothing}
         </div>
         <div class="field">
           <label for="addAlias">${t("aliasLabel")}</label>
-          <input id="addAlias" autocomplete="off" spellcheck="false" .value=${live(alias)}
-            @input=${(event: Event) => (alias = (event.target as HTMLInputElement).value)}>
+          <input id="addAlias" autocomplete="off" spellcheck="false" .value=${live(alias)} @input=${typed((text) => (alias = text))}>
         </div>
         <div class="actions">
           <button type="button" class="btn text" id="addCancel" @click=${close}>${t("cancel")}</button>
-          <button type="submit" class="btn primary" id="addBtn">${t("add")}</button>
+          <button type="submit" class="btn primary" id="addBtn" ?disabled=${sending.busy}>${t("add")}</button>
         </div>
         <div class="field upload">
           <label for="addFile">${t("uploadAdd")}</label>
-          <input type="file" id="addFile" accept=".zip,.lua" @change=${upload}>
+          <input type="file" id="addFile" accept=".zip,.lua" ?disabled=${sending.busy} @change=${upload}>
         </div>
       </form>`;
     },

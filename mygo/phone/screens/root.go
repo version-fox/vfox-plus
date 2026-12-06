@@ -37,6 +37,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/assets"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
+	"github.com/version-fox/vfox-plus/mygo/phone/internal/programpages"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -72,8 +73,8 @@ type Root struct {
 	// which scrolls to them once (see overviewTerminals).
 	terminalsAsked bool
 
-	// mu guards redraw, done, said, refused and starting, which the goroutines of the
-	// calls reach (see Attach and Do).
+	// mu guards redraw, done, said, refused, portRefused, unconnected and starting,
+	// which the goroutines of the calls reach (see Attach and Do).
 	mu     sync.Mutex
 	redraw func()
 	// done holds the messages of the calls that succeeded, which sync shows once.
@@ -84,6 +85,9 @@ type Root struct {
 	// refused holds the links that the computer refused, which sync asks about one at
 	// a time (see askRefused).
 	refused []linkRefusal
+	// portRefused is why the computer refused a port that the settings sent, which
+	// the field of the port says at the next frame.
+	portRefused string
 	// unconnected holds the SSH hosts that the computer could not connect to when
 	// the phone asked it to, which sync tells where no page does.
 	unconnected []remote.Environment
@@ -111,6 +115,13 @@ type Root struct {
 	// when the user chose nothing. It blocks until the user answers, so it runs in the
 	// background. It is a field so that the tests answer for the user; see pickPluginFile.
 	pickFile func(ctx context.Context) (string, error)
+
+	// openCamera makes the camera of the pairing page. It is a field so that the tests, which
+	// have no camera, count what the screens do with one; see openSystemCamera.
+	openCamera func() (pairCamera, error)
+	// camera is the pairing page whose camera is open, nil without one (see
+	// releaseHiddenCamera). Only the frames use it, on the main thread.
+	camera *pairReading
 }
 
 // New loads the icons of the interface, and assembles the app: a router, which
@@ -143,7 +154,7 @@ func New() (*Root, error) {
 	router := ui.NewRouter(app.RootPath)
 	theme := kit.NewTheme(seedColor, false, false, 1)
 	root := &Root{router: router, env: kit.NewEnv(theme), uiTheme: theme.UI(), service: service, pickFile: pickPluginFile,
-		free: debug.FreeOSMemory}
+		openCamera: openSystemCamera, free: returnMemory}
 	root.env.Painting = root.restAfterFrames
 	root.app = app.New(routerHistory{router: router})
 	root.seen = service.Status().Session
@@ -176,10 +187,19 @@ func (r *Root) Attach(redraw func()) {
 // restDelay is how long the window has to draw no frame before the app frees what drawing left behind.
 var restDelay = 2 * time.Second
 
-// restAfterFrames has the memory that the frames left in the Go heap returned to the system once no frame has been
+// returnMemory returns to the system what the app holds and does not use at rest: the memory that the frames left in
+// the Go heap, which the runtime returns little of while the app rests, so that what loading the pages and drawing them
+// grew the heap by stays resident, as on the desktop; and the pages of the program that the start read and the app does
+// not read at rest (programpages), which are most of what the first screen holds (docs/en/dev/memory.md).
+func returnMemory() {
+	// The pages first: reading the mappings leaves some garbage in the heap, which the heap then returns with the rest.
+	programpages.Release()
+	debug.FreeOSMemory()
+}
+
+// restAfterFrames has the memory that the frames left returned to the system (returnMemory) once no frame has been
 // drawn for restDelay: neither a view built nor something painted again without one (kit.Env.Painting), such as the
-// water of the map. The runtime returns little of it while the app rests, so what loading the pages and drawing them
-// grew the heap by stays resident (docs/en/dev/memory.md), as on the desktop.
+// water of the map.
 func (r *Root) restAfterFrames() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -261,6 +281,7 @@ func (r *Root) View(c *ui.Context) {
 		r.env.SnackbarRoom = r.dockRoom
 		c.Invalidate()
 	}
+	r.releaseHiddenCamera()
 	r.env.LayoutDialogs(k)
 	r.env.LayoutSnackbars(k)
 }

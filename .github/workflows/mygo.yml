@@ -21,10 +21,17 @@
 # the tray against a stand-in for the host of the tray icons on Linux, against
 # the GNOME Shell of Ubuntu in a container, and against the taskbar on Windows),
 # the Docker image of the gateway (built, and run against the application as the
-# people who use it run it: it is not published), the Linux packages and the
+# people who use it run it, and built on an ARM machine: it is not published), the Linux packages and the
 # Windows MSIX bundle, and the census of the screens of the desktop in the text
 # engine of each platform (Linux, Windows on x64 and on ARM, macOS).
 # shared/tooling/internal/runtask runs the same steps locally; keep them in sync.
+#
+# The jobs run at once, and a job waits for another only for what that one makes: the jobs that run the application on Windows and
+# install its package there, for the builds of the job windows-builds, which takes a few minutes. A run takes as long as the longest
+# of them, and GitHub gives a public repository 20 jobs at a time and five of macOS, so the number of jobs and their minutes count as
+# much as their length: the census of the screens, which is most of them, is taken in full by a push to main, by the run of every
+# night and by a run started by hand, and by a pull request that changes what draws the screens of the desktop in a reduced set
+# (the job changes says which). The census of the screens of Linux is the job screens, which every run takes.
 # The tool versions are in mygo/versions.env.
 name: mygo
 
@@ -34,19 +41,29 @@ on:
     paths:
       - mygo/**
       - shared/**
+      - snap/**
+      - .github/actions/**
+      - .github/census-matrix.json
       - .github/workflows/mygo.yml
   pull_request:
     paths:
       - mygo/**
       - shared/**
+      - snap/**
+      - .github/actions/**
+      - .github/census-matrix.json
       - .github/workflows/mygo.yml
+  schedule:
+    # Every night, on main: all of the workflow, with the full census of the screens, which a pull request takes in part.
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The run of the night is one of its own: it does not end the run of a push to main, and a push does not end it.
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -61,13 +78,13 @@ env:
     xvfb xauth dbus-x11 lintian desktop-file-utils
 
 jobs:
-  unit:
-    name: Check and test with the race detector
-    # The checks of the code and its unit tests, with the race detector, which the job that builds the application does not wait
-    # for: the two take about as long as each other. Forks do not run CI.
+  lint:
+    name: Lint and build the web interface
+    # The checks of the code and of the web interface, in a job of their own that the tests of the job unit do not wait for: they
+    # take a few minutes, the tests many more. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Read the pinned versions
@@ -129,24 +146,53 @@ jobs:
         run: |
           golangci-lint run
           golangci-lint run --build-tags e2e
+      - name: Vet
+        working-directory: mygo
+        run: go vet ./...
+
+  unit:
+    name: Test with the race detector
+    # The unit tests of mygo with the coverage gates (shared/scripts/test-mygo.sh), with the race detector where code starts goroutines
+    # and without it where none does: the tests of ui/picture alone took 17 of the 19 minutes of the run with it on everything, and
+    # have nothing for it to find. The census of the screens is taken by the job screens and by the job census, without it: the
+    # census does not need the race detector, which makes it three times slower. The tests of the tooling are those of the workflow
+    # repository. Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the pinned versions
+        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: mygo/go.sum
+      - name: Install the Linux packages
+        uses: ./.github/actions/install-linux-packages
+        with:
+          packages: ${{ env.LINUX_PACKAGES }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Where vfxtool prepare keeps the npm package that the icons come from.
+          path: ~/.cache/vfox-plus/icons
+          key: icons-${{ hashFiles('shared/icons.json') }}
+      - name: Build vfxtool
+        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
+      - name: Prepare the embedded assets
+        # The icons, the translations and the licenses of the Go modules.
+        run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
       - name: Test
+        # The race detector needs cgo; the application is built without it. The run has half an hour, as the plain one has: on the
+        # runners, the tests of the package of the screens ran past the default of ten minutes with the race detector (the run at
+        # ff4d63d stopped them there), where a machine of ours takes seven.
         working-directory: mygo
         run: |
-          go vet ./...
-          # The race detector needs cgo; the application is built without it. The census of the screens is taken by the
-          # job that builds the application, without it: the census does not need the race detector, which makes it three
-          # times slower. The race run has half an hour: on the runners, the tests of the package of the screens ran past
-          # the default of ten minutes with the race detector (the run at ff4d63d stopped them there), where a machine of
-          # ours takes seven.
-          CGO_ENABLED=1 go test -race -timeout 30m -coverprofile=coverage.out ./...
+          ../shared/scripts/test-mygo.sh
           "$RUNNER_TEMP/vfxtool" coverage coverage.out 85
-      - name: Test vfxtool
-        run: |
-          go -C shared/tooling vet ./...
-          go -C shared/tooling test ./...
 
   build:
-    name: Take the census, test end to end and package
+    name: Test end to end and package
     # Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     runs-on: ubuntu-26.04
@@ -175,23 +221,6 @@ jobs:
         run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
       - name: Build the release
         run: '"$RUNNER_TEMP/vfxtool" build --root mygo mygo/build/vfox-plus'
-      - name: Take the census of the screens
-        # The census of the screens, which the job that checks and tests the code leaves out: it does not need the race
-        # detector, which makes it three times slower. It takes the screens in the fonts that the runner has with the
-        # packages above; the census of the matrix takes the screens of Linux again, with the fonts that the desktops of
-        # Linux set their text in installed.
-        working-directory: mygo
-        run: go test ./ui -run TestTheScreensAreWithinTheBudgets -count=1
-      - name: Take the census of the screens of the phone
-        # The windows of the census of the phone app that the race run, which takes only the narrowest with the largest
-        # text, leaves out.
-        working-directory: mygo
-        run: go test ./phone/screens -run Census -count=1
-      - name: Measure what the pictures hold on a phone
-        # What the heap holds with the pictures as a phone draws them, which the job that checks and tests the code leaves
-        # out: the race detector draws it many times slower.
-        working-directory: mygo
-        run: go test ./ui/picture -run TestOnAPhoneThePicturesTakeNoLargeMasks -count=1
       - name: Install vfox
         env:
           GH_TOKEN: ${{ github.token }}
@@ -294,6 +323,37 @@ jobs:
           name: vfox-plus-linux-arm64
           path: dist-arm64/*
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vfox-plus-linux-x64
+          path: dist/*
+          if-no-files-found: error
+
+  windows-builds:
+    name: Build the application and its package for Windows
+    # mygo needs no C compiler, so the builds for Windows run on Linux. The jobs that run the application on Windows and install the
+    # package there wait for this job alone, and not for the tests or the packages of Linux, which take longer. Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the pinned versions
+        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: mygo/go.sum
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Where vfxtool prepare keeps the npm package that the icons come from.
+          path: ~/.cache/vfox-plus/icons
+          key: icons-${{ hashFiles('shared/icons.json') }}
+      - name: Build vfxtool
+        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
+      - name: Prepare the embedded assets
+        # The icons, the translations and the licenses of the Go modules.
+        run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
       - name: Cross-compile the Windows executables
         # mygo needs no C compiler, so the Windows builds run on Linux.
         run: |
@@ -335,11 +395,6 @@ jobs:
           "$RUNNER_TEMP/vfxtool" validate-msix --self-sign dist-windows
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vfox-plus-linux-x64
-          path: dist/*
-          if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
           name: vfox-plus-windows
           path: dist-windows/*
           if-no-files-found: error
@@ -349,18 +404,59 @@ jobs:
           path: ${{ runner.temp }}/windows-e2e/*
           if-no-files-found: error
 
+  screens:
+    name: Take the census of the screens on Linux
+    # The census of the screens of the desktop, in the fonts that this runner has with the packages below, which every run takes: the
+    # other platforms are taken by the job census, which a pull request that changes what draws the screens of the desktop takes in a
+    # reduced set. The census of the phone app, and what its pictures hold, are tests of packages that the job unit runs without the
+    # race detector (shared/scripts/test-mygo.sh), where they take every window. Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the pinned versions
+        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: mygo/go.sum
+      - name: Install the Linux packages
+        uses: ./.github/actions/install-linux-packages
+        with:
+          packages: ${{ env.LINUX_PACKAGES }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # Where vfxtool prepare keeps the npm package that the icons come from.
+          path: ~/.cache/vfox-plus/icons
+          key: icons-${{ hashFiles('shared/icons.json') }}
+      - name: Build vfxtool
+        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
+      - name: Prepare the embedded assets
+        # The icons, the translations and the licenses of the Go modules.
+        run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
+      - name: Take the census of the screens
+        # The census of the screens of the desktop, which the race run of the job unit takes in the windows where the least holds
+        # only, since the detector makes drawing three times slower and the census does not need it. It takes the screens in the
+        # fonts that the runner has with the packages above; the census of the matrix takes the screens of Linux again, with the
+        # fonts that the desktops of Linux set their text in installed.
+        working-directory: mygo
+        run: go test ./ui -run TestTheScreensAreWithinTheBudgets -count=1
+
   wsl:
-    name: Run vfox in a distribution of WSL
+    name: Run vfox in WSL and from the installed package
     # The real wsl.exe and the real vfox in a distribution of the Windows Subsystem for Linux (version
     # 2), imported from the root file system of Alpine: the application finds it, starts it, runs vfox in
     # it and cancels it (see mygo/core/env/wsl_integration_test.go), from outside of a package and in
-    # the installed package of the release, as the application runs on Windows. Linux machines cannot
+    # the installed package of the release, as the application runs on Windows. From the installed package
+    # it also installs vfox into the folder of programs of the user, and what it writes is looked for
+    # outside of the package (mygo/state/installer_package_integration_test.go). Linux machines cannot
     # run it. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     runs-on: windows-2025-vs2026
     timeout-minutes: 30
     # The packages of the release.
-    needs: [build]
+    needs: [windows-builds]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Read the pinned versions
@@ -381,6 +477,10 @@ jobs:
             version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" "$temp/$archive.tar.gz" "$VFOX_SHA256"
           mkdir -p "$temp/vfox"
           tar -xzf "$temp/$archive.tar.gz" -C "$temp/vfox" --strip-components 1 "$archive/vfox"
+          # vfox of Windows, which the test of the installed package installs.
+          windows="vfox_${VFOX_VERSION}_windows_x86_64.zip"
+          shared/scripts/download-release-asset.sh \
+            version-fox/vfox "v$VFOX_VERSION" "$windows" "$temp/$windows" "$VFOX_WINDOWS_SHA256"
           curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 600 \
             --output "$temp/alpine.tar.gz" \
             "https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION%.*}/releases/x86_64/alpine-minirootfs-$ALPINE_VERSION-x86_64.tar.gz"
@@ -463,6 +563,77 @@ jobs:
           if (-not (Select-String -Path "$work\output.txt" -Pattern '--- PASS: TestDistributionsOfWSL' -Quiet)) {
             throw "the test in the package did not run"
           }
+      - name: Install vfox from the installed package
+        # Windows keeps what a packaged application creates in AppData where only it sees it, so the manifest
+        # of the package leaves %LOCALAPPDATA%\Programs, %TEMP% and the folder of the application unvirtualized
+        # (vfxtool build-msix). The test runs the application's installation of vfox in the context of the
+        # installed package, with a release that it serves from the archive of the pinned vfox, and writes where
+        # the application writes its logs and its downloads, and into a folder of AppData that stays
+        # virtualized. This step then looks from outside of the package: the vfox that was installed runs, what
+        # was written into the unvirtualized folders is there, and what was written into the other is not, which
+        # shows that the test ran in a package whose AppData Windows redirects.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
+          $vfox = "$env:LOCALAPPDATA\Programs\vfox\vfox.exe"
+          if (Test-Path -LiteralPath $vfox) { throw "$vfox is there before the test" }
+          $bundle = @(Get-ChildItem msix\*.msixbundle)[0].FullName
+          Add-AppxPackage -Path $bundle -AllowUnsigned
+          $package = Get-AppxPackage -Name dev.vfox.VfoxPlus
+          if (-not $package) { throw "the package is not installed" }
+          $work = "$env:RUNNER_TEMP\msix-install"
+          New-Item -ItemType Directory -Path $work | Out-Null
+          Push-Location mygo
+          go test -c -tags integration -o "$work\state.test.exe" ./state/
+          if ($LASTEXITCODE -ne 0) { throw "building the test failed" }
+          Pop-Location
+          Set-Content -Path "$work\run.cmd" -Encoding ascii -Value @(
+            '@echo off'
+            "set VFOX_PLUS_TEST_PACKAGE=$($package.PackageFamilyName)"
+            "set VFOX_PLUS_TEST_VFOX_ARCHIVE=$env:RUNNER_TEMP\vfox_$($env:VFOX_VERSION)_windows_x86_64.zip"
+            "set VFOX_PLUS_TEST_REPORT=$work\report.json"
+            "cd /d $env:GITHUB_WORKSPACE\mygo\state"
+            "`"$work\state.test.exe`" -test.run TestInstallingVfoxFromTheInstalledPackage -test.v -test.timeout 10m > `"$work\output.txt`" 2>&1"
+            "echo %errorlevel% > `"$work\exit.txt`""
+          )
+          Invoke-CommandInDesktopPackage -PackageFamilyName $package.PackageFamilyName -AppId App `
+            -Command cmd.exe -Args "/c `"$work\run.cmd`"" -PreventBreakaway
+          $deadline = (Get-Date).AddMinutes(12)
+          while (-not (Test-Path "$work\exit.txt")) {
+            if ((Get-Date) -gt $deadline) {
+              if (Test-Path "$work\output.txt") { Get-Content "$work\output.txt" }
+              throw "the test in the package did not end"
+            }
+            Start-Sleep -Seconds 2
+          }
+          Start-Sleep -Seconds 1
+          Get-Content "$work\output.txt"
+          $code = (Get-Content "$work\exit.txt").Trim()
+          if ($code -ne '0') { throw "the test in the package failed with exit code $code" }
+          if (-not (Select-String -Path "$work\output.txt" -Pattern '--- PASS: TestInstallingVfoxFromTheInstalledPackage' -Quiet)) {
+            throw "the test in the package did not run"
+          }
+          # From here on, outside of the package, as a terminal of the user.
+          $report = Get-Content -Raw "$work\report.json" | ConvertFrom-Json
+          foreach ($path in $report.visible) {
+            if (-not (Test-Path -LiteralPath $path)) {
+              $private = "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)\LocalCache"
+              Get-ChildItem -Path $private -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+              throw "$path, which the package wrote, is not there outside of it"
+            }
+            Write-Host "seen outside of the package: $path"
+          }
+          foreach ($path in $report.hidden) {
+            if (Test-Path -LiteralPath $path) { throw "$path is there outside of the package: the test did not run where Windows redirects AppData" }
+            Write-Host "kept in the package: $path"
+          }
+          $version = & $vfox --version
+          if ($LASTEXITCODE -ne 0 -or "$version" -notmatch [regex]::Escape($env:VFOX_VERSION)) { throw "$vfox --version: $version (exit code $LASTEXITCODE)" }
+          Write-Host $version
+          Remove-AppxPackage -Package $package.PackageFullName
+          # What the application wrote into the unvirtualized folders stays when the package is removed.
+          if (-not (Test-Path -LiteralPath $vfox)) { throw "$vfox went with the package" }
 
   ssh:
     name: Run vfox on hosts over SSH
@@ -942,7 +1113,7 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    needs: [unit, build]
+    needs: [windows-builds]
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1060,6 +1231,7 @@ jobs:
         run: |
           grep -Fx "ARG GO_VERSION=$GO_VERSION" mygo/Dockerfile
           grep -Fx "ARG GO_SHA256=$GO_SHA256" mygo/Dockerfile
+          grep -Fx "ARG GO_SHA256_ARM64=$GO_SHA256_ARM64" mygo/Dockerfile
           docker build --tag vfox-plus-gateway --file mygo/Dockerfile mygo
       - name: Run the gateway against the application
         # vfxtool gateway-check starts the application with other devices allowed,
@@ -1070,6 +1242,30 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
             "$RUNNER_TEMP/vfxtool" gateway-check --image vfox-plus-gateway "$RUNNER_TEMP/vfox-plus-e2e"
+
+  gateway-arm64:
+    name: Build the image of the gateway on an ARM machine
+    # Whoever builds the image themselves on an arm64 host builds it without emulation: Go runs on the
+    # platform of the host (mygo/Dockerfile). The image starts and says how to pair a browser with it.
+    # The gateway job runs the image against the application, on x86_64. Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the image of the gateway
+        run: docker build --tag vfox-plus-gateway --file mygo/Dockerfile mygo
+      - name: Start it
+        run: |
+          test "$(docker image inspect --format '{{.Architecture}}' vfox-plus-gateway)" = arm64
+          docker run --detach --name gateway vfox-plus-gateway
+          for _ in $(seq 50); do
+            if docker logs gateway 2>&1 | grep -q 'Pair a browser with this link'; then break; fi
+            sleep 0.2
+          done
+          docker logs gateway
+          docker logs gateway 2>&1 | grep -q 'Pair a browser with this link'
+          docker rm --force gateway
 
   run-windows:
     name: Run the application on Windows (${{ matrix.os }})
@@ -1085,7 +1281,7 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    needs: [unit, build]
+    needs: [windows-builds]
     steps:
       # The scenarios find the captured output of vfox in the repository.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1128,13 +1324,53 @@ jobs:
           & "$dir/vfxtool.exe" e2e-run tray "$dir/vfox-plus-e2e.exe"
           if ($LASTEXITCODE -ne 0) { throw "the tray scenario failed with exit code $LASTEXITCODE" }
 
+  changes:
+    name: Choose the census of the screens
+    # What a run takes of the census, which is most of the minutes of this workflow (about 220 of 300), on seven machines, and the
+    # minutes of macOS, of which GitHub gives a public repository five at a time, are what a run waits for:
+    #   - a push to main, the run of every night and a run started by hand take the full census (every machine, every group);
+    #   - a pull request that changes what draws the screens of the desktop (the interface and its state, the data and the texts that
+    #     it shows, the toolkit) takes the reduced one: Linux, Windows and macOS, in the platform's fonts and in the widest that the
+    #     machine has, which is where the text engines differ;
+    #   - any other pull request takes none: the screens of Linux are taken by the job screens, every time.
+    # The two sets are in .github/census-matrix.json, which a test of the sandbox (runtask) holds to the groups that it runs.
+    # Forks do not run CI.
+    if: github.repository == 'version-fox/vfox-plus'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      census: ${{ steps.choose.outputs.census }}
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Choose
+        id: choose
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mode=full
+          if [ "$EVENT" = pull_request ]; then
+            # What the pull request changes: the checkout is the merge of it into the base, which the base is compared with.
+            git fetch --no-tags --depth=1 origin "$BASE"
+            git diff --name-only "$BASE" HEAD | tee "$RUNNER_TEMP/changed.txt"
+            screens='^(mygo/(ui|state|core|internal)/|mygo/[^/]+\.go$|mygo/go\.(mod|sum)$|mygo/assets/|shared/(i18n|profile|fixtures)/|shared/icons\.json$|\.github/workflows/mygo\.yml$|\.github/census-matrix\.json$)'
+            if grep -Eq "$screens" "$RUNNER_TEMP/changed.txt"; then mode=reduced; else mode=none; fi
+          fi
+          echo "the census of this run: $mode"
+          echo "census=$mode" >> "$GITHUB_OUTPUT"
+          # A job that is skipped still has its matrix read.
+          set="$mode"
+          if [ "$set" = none ]; then set=reduced; fi
+          echo "matrix=$(jq -c --arg set "$set" '.[$set]' .github/census-matrix.json)" >> "$GITHUB_OUTPUT"
+
   census:
     name: Take the census of the screens (${{ matrix.os }}, ${{ matrix.group }})
     # What holds text is as wide as the text, which a platform sets in its own engine and fonts (Pango on Linux,
     # DirectWrite on Windows, Core Text on macOS), and a version of a platform has its own: each draws every screen and
     # holds it to the budgets of the design system, in English and in Chinese, at every size of text that the sweep
     # names, in the widest fonts that the machine has, and in a text made wider than any font. The census of the newest
-    # Ubuntu is a step of the job build;
+    # Ubuntu is the job screens;
     # here it takes the rest, with the fonts that the desktops of Linux set their text in installed, and the others
     # take it all. Of Windows and of macOS the newest and the oldest that GitHub has are taken (windows-2022 is Windows
     # Server 2022, macos-15 is macOS 15), and the other architecture of each: windows-11-vs2026-arm, and macos-15-intel.
@@ -1142,40 +1378,15 @@ jobs:
     # The tests are four jobs on each machine, and five on Intel, not one: the screens (the census with the fonts of the system, and on
     # Intel the text made wider in a job of its own), the widest fonts, and the sweep of the sizes of text in two jobs, the windows of
     # 1280 dp, which take half of the sweep, and the others. A machine runs them at once, and a run of the census is as long as the
-    # longest of them, not as long as their sum.
+    # longest of them, not as long as their sum. The machines and the groups are in .github/census-matrix.json, longest first, so
+    # that the queue starts with them: on the macOS runners five jobs run at once, and the jobs of Intel, which take the longest,
+    # waited behind the others. A pull request takes a part of them (see the job changes).
     # Forks do not run CI.
-    if: github.repository == 'version-fox/vfox-plus'
+    needs: changes
+    if: github.repository == 'version-fox/vfox-plus' && needs.changes.outputs.census != 'none'
     strategy:
       fail-fast: false
-      matrix:
-        # On the macOS runners five jobs ran at once in the run at 3b3bcd7, and the jobs of Intel, which take the longest, waited
-        # behind the others: the matrix lists the longest machine and its longest group first, so that the queue starts with them.
-        os: [macos-15-intel, macos-15, macos-latest, ubuntu-26.04, windows-2025-vs2026, windows-2022, windows-11-vs2026-arm]
-        group: [census, sweep-rest, widest, sweep-wide]
-        # On Intel the census is two jobs, the screens with the fonts of the system and the text made wider: the Intel census was the
-        # longest job of the workflow (30 minutes on the run at d37bec8), and the others of Intel take up to fifteen.
-        exclude:
-          - os: macos-15-intel
-            group: census
-        include:
-          - group: census
-            run: 'TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses|TestTheScreensAreWithinTheBudgetsInATextThatIsWider'
-          - group: widest
-            run: 'TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas'
-          - group: sweep-wide
-            run: 'TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\.wide-'
-          - group: sweep-rest
-            run: 'TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\.(narrow|compact|medium)-'
-          - os: macos-15-intel
-            group: census
-            run: 'TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses'
-          - os: macos-15-intel
-            group: wider
-            run: 'TestTheScreensAreWithinTheBudgetsInATextThatIsWider'
-          - os: ubuntu-26.04
-            fonts: >-
-              fonts-adwaita-sans fonts-cantarell fonts-noto-core fonts-inter fonts-open-sans fonts-roboto fonts-lato
-              fonts-liberation2 fonts-freefont-ttf
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     # The slowest of the machines, macOS 15 on Intel, took 44 minutes for all of the tests on the run at da7d186, before the sweep was
     # split in two. The tests of a group have 65 minutes, and the job an hour and a quarter.

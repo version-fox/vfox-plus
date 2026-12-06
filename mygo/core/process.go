@@ -17,11 +17,12 @@ package core
 import (
 	"bytes"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ProcessOutput is everything a finished process wrote, and how it exited.
@@ -49,15 +50,20 @@ type ProcessOptions struct {
 	// Input: the read end of a pipe whose write end the caller holds, and closes
 	// to end the input. The caller closes Stdin itself once Start returned.
 	Stdin *os.File
-	// Tree, on Windows, has the Kill of a started child end every process that it
-	// started too, such as the ssh of a jump host that ssh starts, which Windows
-	// would else leave running. Elsewhere, and for Run, it changes nothing.
+	// Tree has the Kill of a started child end every process that it started too,
+	// such as a build that a plugin of vfox runs, or the ssh of a jump host that
+	// ssh starts, which would else run on. On Windows they are held in a job, and
+	// ended at once. Elsewhere the child leads a session of its own, without the
+	// terminal of the application (as with NewSession): its group of processes is
+	// asked to end with SIGTERM, and what is left of it after a grace is killed.
+	// A process that leaves the job or the group is not ended. For Run it changes
+	// nothing.
 	Tree bool
 	// NewSession, elsewhere than Windows, starts a started child in a session of
 	// its own, which has no terminal: a child that would ask in the terminal of
 	// the application, as an ssh older than 8.4 does, asks where its environment
 	// says instead. The signals of that terminal reach it no more. On Windows,
-	// and for Run, it changes nothing.
+	// and for Run, it changes nothing. A Tree has a session of its own anyway.
 	NewSession bool
 }
 
@@ -72,7 +78,10 @@ type ProcessListener interface {
 // RunningProcess is a child process whose output is consumed while it runs.
 type RunningProcess interface {
 	// Wait returns the exit code once the process has ended and every chunk
-	// of its output was delivered to the listener.
+	// of its output was delivered to the listener, and, where it was killed with
+	// what it started (see ProcessOptions.Tree), once that has ended too. A
+	// process that the child left running and that holds its output open is
+	// listened to for a few seconds more only.
 	Wait() int
 	// Kill asks the process to terminate with `SIGTERM`.
 	Kill()
@@ -116,10 +125,7 @@ type OsProcessRunner struct{}
 func command(executable string, args []string, options ProcessOptions) *exec.Cmd {
 	cmd := exec.Command(executable, args...) //nolint:gosec // Running vfox is the purpose; there is no shell.
 	cmd.Dir = options.WorkingDirectory
-	cmd.Env = make([]string, 0, len(options.Environment))
-	for key, value := range options.Environment {
-		cmd.Env = append(cmd.Env, key+"="+value)
-	}
+	cmd.Env = EnvironmentList(runtime.GOOS, options.Environment)
 	// Only the Input is ever written to the child; see ProcessRunner.
 	switch {
 	case options.Stdin != nil:
@@ -128,8 +134,15 @@ func command(executable string, args []string, options ProcessOptions) *exec.Cmd
 		cmd.Stdin = bytes.NewReader(options.Input)
 	}
 	HideConsole(cmd)
+	// A process that the child started and left running, such as a daemon of a
+	// plugin, may hold its output open for good.
+	cmd.WaitDelay = outputGrace
 	return cmd
 }
+
+// outputGrace is how long the output of a process is still read once it has ended
+// while a process that it started holds it open; tests shorten it.
+var outputGrace = 5 * time.Second
 
 // Run implements ProcessRunner.
 func (OsProcessRunner) Run(executable string, args []string, options ProcessOptions) (ProcessOutput, error) {
@@ -155,21 +168,27 @@ func (OsProcessRunner) Start(executable string, args []string, options ProcessOp
 	if options.NewSession {
 		newSession(cmd)
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, &ProcessStartError{Executable: executable, Err: err}
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, &ProcessStartError{Executable: executable, Err: err}
-	}
+	// exec copies the output to the listener, and gives up on it after the
+	// outputGrace once the child has ended.
+	cmd.Stdout = &delivery{listener.Stdout}
+	cmd.Stderr = &delivery{listener.Stderr}
 	tree, err := startProcess(cmd, options.Tree)
 	if err != nil {
 		return nil, &ProcessStartError{Executable: executable, Err: err}
 	}
 	process := &osRunningProcess{cmd: cmd, tree: tree, done: make(chan int, 1)}
-	go process.pump(stdout, stderr, listener.Stdout, listener.Stderr)
+	go process.wait()
 	return process, nil
+}
+
+// delivery hands what a stream of a process says to a listener, which keeps each
+// chunk, while exec reuses the buffer that it reads into.
+type delivery struct{ deliver func([]byte) }
+
+// Write implements io.Writer.
+func (d *delivery) Write(chunk []byte) (int, error) {
+	d.deliver(bytes.Clone(chunk))
+	return len(chunk), nil
 }
 
 type osRunningProcess struct {
@@ -182,36 +201,12 @@ type osRunningProcess struct {
 	done     chan int
 }
 
-func (p *osRunningProcess) pump(stdout, stderr io.Reader, deliverStdout, deliverStderr func([]byte)) {
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		pumpReader(stdout, deliverStdout)
-	}()
-	go func() {
-		defer wg.Done()
-		pumpReader(stderr, deliverStderr)
-	}()
-	wg.Wait()
+// wait waits for the child and its output to end, and for the tree of one that
+// was killed.
+func (p *osRunningProcess) wait() {
 	err := p.cmd.Wait()
 	p.tree.close()
 	p.done <- exitCode(err)
-}
-
-func pumpReader(stream io.Reader, deliver func([]byte)) {
-	buffer := make([]byte, 65536)
-	for {
-		n, err := stream.Read(buffer)
-		if n > 0 {
-			chunk := make([]byte, n)
-			copy(chunk, buffer[:n])
-			deliver(chunk)
-		}
-		if err != nil {
-			return
-		}
-	}
 }
 
 // Wait implements RunningProcess.
@@ -224,8 +219,9 @@ func (p *osRunningProcess) Wait() int {
 //
 // On Unix the process is asked to terminate with SIGTERM, so that vfox can
 // clean up; on Windows it is killed, which vfox treats like an interrupted
-// install (see docs/en/dev/vfox-cli-contract.md#cancelling), with every process
-// that it started where the options count them (see ProcessOptions.Tree).
+// install (see docs/en/dev/vfox-cli-contract.md#cancelling). Either way, every
+// process that it started goes with it where the options count them (see
+// ProcessOptions.Tree).
 func (p *osRunningProcess) Kill() {
 	p.killOnce.Do(func() {
 		if !p.tree.kill() {
@@ -238,7 +234,9 @@ func (p *osRunningProcess) Kill() {
 // signal has a negative status, which is a failure like any other non-zero
 // code.
 func exitCode(err error) int {
-	if err == nil {
+	// ErrWaitDelay says that the child ended successfully, and left a process
+	// behind that holds its output open.
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 		return 0
 	}
 	var exit *exec.ExitError

@@ -174,6 +174,46 @@ func TestValidateMsixRejectsTopLevelDescription(t *testing.T) {
 	}
 }
 
+func TestValidateMsixRequiresTheUnvirtualizedFolders(t *testing.T) {
+	manifest := RenderAppxManifest(testValidateConfig("x64"))
+	if err := checkUnvirtualized([]byte(manifest), "good.msix"); err != nil {
+		t.Fatal(err)
+	}
+	programs := "        <virtualization:ExcludedDirectory>$(KnownFolder:LocalAppData)\\Programs</virtualization:ExcludedDirectory>\n"
+	capability := "    <rescap:Capability Name=\"unvirtualizedResources\"/>\n"
+	for name, c := range map[string]struct{ old, new, want string }{
+		"no folder of programs":    {programs, "", `\Programs unvirtualized`},
+		"another folder":           {`LocalAppData)\Temp`, `RoamingAppData)\Temp`, `LocalAppData)\Temp unvirtualized`},
+		"no capability":            {capability, "", "unvirtualizedResources"},
+		"another capability":       {capability, "    <rescap:Capability Name=\"broadFileSystemAccess\"/>\n", "unvirtualizedResources"},
+		"another namespace of XML": {`xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"`, `xmlns:virtualization="http://example.org"`, "unvirtualized"},
+		"not XML":                  {"</Package>", "</Nope>", "invalid AppxManifest.xml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !strings.Contains(manifest, c.old) {
+				t.Fatalf("fixture manifest changed:\n%s", manifest)
+			}
+			bad := strings.Replace(manifest, c.old, c.new, 1)
+			if err := checkUnvirtualized([]byte(bad), "bad.msix"); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+	// A package of the manifest as it was is refused.
+	entries := []zipEntry{
+		{name: "AppxManifest.xml", data: []byte(strings.Replace(manifest, capability, "", 1))},
+		{name: "[Content_Types].xml", data: []byte(RenderContentTypes()), deflated: true},
+		{name: "AppxBlockMap.xml", data: []byte("<BlockMap/>")},
+	}
+	data, err := writeZip(entries, time.Unix(1234567890, 0).UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateMsix(data, "vfox-plus_0.1.0_x64.msix"); err == nil || !strings.Contains(err.Error(), "unvirtualizedResources") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestRenderAppxManifestVisualElements(t *testing.T) {
 	manifest := RenderAppxManifest(testValidateConfig("x64"))
 	// Wide310x150Logo is not a VisualElements attribute: it belongs on the

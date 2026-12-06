@@ -70,10 +70,20 @@ func PaletteFor(seed uint32, dark bool) Palette {
 	}
 }
 
+// Layers are the surfaces that a page is made of, from the window down to what stands on it: the window, the panes of the
+// pages on it, and the items of the lists in them. They are steps of the surface containers of the scheme. The default has
+// small ones, about 1.05 in the contrast ratio of WCAG from each to the next, which the phone app keeps; a desktop that wants
+// its panes to stand out of the window and its items out of the panes takes larger ones (Theme.StandApart).
+type Layers struct {
+	Window, Pane, Item ui.Color
+}
+
 // Theme is the look of the interface: colours, type, motion.
 type Theme struct {
 	// Colors is the colour scheme.
 	Colors Palette
+	// Layers are the window, the panes and the items of the lists.
+	Layers Layers
 	// Dark says that the scheme is the dark one.
 	Dark bool
 	// Motion holds the springs.
@@ -102,12 +112,27 @@ func NewTheme(seed uint32, dark, reducedMotion bool, textScale float32) *Theme {
 	if textScale <= 0 {
 		textScale = 1
 	}
+	colors := PaletteFor(seed, dark)
 	return &Theme{
-		Colors: PaletteFor(seed, dark), Dark: dark, Motion: Expressive,
+		Colors: colors, Dark: dark, Motion: Expressive,
+		Layers:        Layers{Window: colors.Surface, Pane: colors.SurfaceContainerLow, Item: colors.SurfaceContainer},
 		ReducedMotion: reducedMotion, TextScale: textScale,
 		// No transitions: their layers cost memory (see Theme.Transitions).
 		Transitions: false,
 	}
+}
+
+// StandApart gives the panes more contrast against the window, and the items of the lists against the panes. In the light theme
+// the window is a surface container high, the panes the lowest and the items the one between, steps of 1.23 and 1.16 in the
+// contrast ratio; in the dark theme the window is the lowest, the panes the one above it and the items the high one, steps
+// of 1.18 and 1.14. The default has about 1.05.
+func (t *Theme) StandApart() {
+	cs := t.Colors
+	if t.Dark {
+		t.Layers = Layers{Window: cs.SurfaceContainerLowest, Pane: cs.SurfaceContainer, Item: cs.SurfaceContainerHigh}
+		return
+	}
+	t.Layers = Layers{Window: cs.SurfaceContainerHigh, Pane: cs.SurfaceContainerLowest, Item: cs.SurfaceContainer}
 }
 
 // MoveRegardless makes the interface move even while the desktop asks for less
@@ -131,7 +156,7 @@ func (t *Theme) UI() *ui.Theme {
 	cs := t.Colors
 	return &ui.Theme{
 		Dark:       t.Dark,
-		Background: cs.Surface, Surface: cs.SurfaceContainer,
+		Background: t.Layers.Window, Surface: cs.SurfaceContainer,
 		SurfaceHover: cs.SurfaceContainerHigh, SurfacePressed: cs.SurfaceContainerHighest,
 		Border: cs.OutlineVariant,
 		Text:   cs.OnSurface, TextMuted: cs.OnSurfaceVariant,

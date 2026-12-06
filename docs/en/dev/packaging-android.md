@@ -84,7 +84,7 @@ size, which is quicker than an emulator for the screens.
 
 | Variable | Pins |
 | --- | --- |
-| `MYGO_VERSION` | The mygo CLI, installed with `go install github.com/egoist/mygo/cmd/mygo@v<version>`. It is the version of the `mygo` module in `mygo/go.mod`, which must match. |
+| `MYGO_VERSION` | The mygo CLI, installed with `go install github.com/egoist/mygo/cmd/mygo@v<version>`. It is the version of the `mygo` module in `mygo/go.mod`, which must match: a test of vfxtool fails when they differ, such as on an update of Dependabot, which moves the module alone. |
 | `JAVA_VERSION` | The JDK, 17: the least that Gradle 9.1.0, which mygo 0.11 runs on the Android project, and the Android Gradle plugin 8.13 need (mygo builds it on 17 through 25). CI uses Temurin 17, and the dev container the OpenJDK 17 of the Ubuntu archive. |
 | `ANDROID_CMDLINE_TOOLS_BUILD`, `ANDROID_CMDLINE_TOOLS_SHA256` | The command-line tools of the SDK that the dev container installs: the build in the name of the zip that dl.google.com publishes, and its checksum. |
 | `ANDROID_SDK_PLATFORM`, `ANDROID_SDK_BUILD_TOOLS` | The platform `android-36` and the build tools 36.0.0, which hold `aapt2` and `apksigner`. |
@@ -193,7 +193,11 @@ tooling and to the pinned versions:
 - The `build` job makes the APK and the AAB for x86_64, with the debug key, and uploads
   them as `vfox-plus-android-amd64`. It and the `emulator` job install what they need of the
   Android SDK with [`shared/scripts/android-packages.sh`](../../../shared/scripts/android-packages.sh),
-  which tries up to three times: Google has cut such downloads (`Premature EOF`).
+  which tries up to three times: Google has cut such downloads (`Premature EOF`). The build itself,
+  here, in the dev container job and in the release, is [`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh),
+  which builds again, after a minute and then after two, when what Gradle downloads is refused
+  (Maven Central answered `429 Too Many Requests` to a dev container job on 2026-12-06); any other
+  failure ends it at once.
 - The `emulator` job starts the end-to-end build of the desktop application with
   `VFOX_PLUS_E2E_ADDRESSES=10.0.2.2`, the address at which the emulator reaches the runner,
   in a virtual display, against the fake vfox: the tabs hold what a person's do, SDKs that are
@@ -223,10 +227,9 @@ tooling and to the pinned versions:
   longer answers, as where its process ended, whose Android restarted, with every app, as its `system_server` ended,
   whose System UI or launcher did not answer, or that was left with no network to reach the computer by
   ([`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)),
-  the job runs it once more on a new one: the first run of the job, with its memory
-  ([`shared/scripts/phone-memory.sh`](../../../shared/scripts/phone-memory.sh)), or the pictures of a pull request or
-  a push ([`shared/scripts/phone-pictures.sh`](../../../shared/scripts/phone-pictures.sh)). What the failed run left
-  is in `phone-e2e-android` as `first-measurement` or `shots-of-the-first-try`.
+  the job runs it once more on a new one: the run of the job, with its memory
+  ([`shared/scripts/phone-memory.sh`](../../../shared/scripts/phone-memory.sh)). What the failed run left
+  is in `phone-e2e-android` as `first-measurement`.
 - When the dialog of the
   pairing says that the computer did not answer, which an emulator whose network is not up yet
   can cause, before the button that trusts the computer or after it, where the network broke as the
@@ -243,8 +246,8 @@ tooling and to the pinned versions:
   process of the app, and a restart of Android. The cold measurement of the first run is the artifact `memory-android`. The screenshots, the log of
   the app, the evidence of a failure, the measurement of the paired session and the five readings
   of the cold starts, with the whole `dumpsys meminfo` report of each, are the artifact
-  `phone-e2e-android`, and the pictures are the artifact `phone-pictures` (the guide takes those of a run
-  started by hand).
+  `phone-e2e-android`, and the pictures are the artifact `phone-pictures`, which only a run started by hand
+  makes: it is where the guide takes them from.
 - The `signing` job rehearses the signing of the release on a Windows runner, with the script
   of the release and a key that it makes ([Signing status](#signing-status)). It runs when
   `shared/scripts/sign-apk.ps1` changes too.

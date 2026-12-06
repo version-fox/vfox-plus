@@ -32,6 +32,19 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
 
+// newQuietRoot is New with nothing returned to the system once the window rests: the timer that does it runs in the
+// background of whichever test is running two seconds after the last frame, and the collection that it makes and the
+// mappings that it reads (programpages) take the machine from the tests that tap and wait. rest_test.go counts the calls
+// with a function of its own; the memory that the app returns is checked where it is.
+func newQuietRoot() (*Root, error) {
+	root, err := New()
+	if err != nil {
+		return nil, err
+	}
+	root.free = func() {}
+	return root, nil
+}
+
 // newRoot returns the window in English, which the tests read. The language is set
 // back when the test ends. The configuration directory is a directory of the test,
 // so that no test reads or writes the files of a user.
@@ -40,7 +53,7 @@ func newRoot(t *testing.T) *Root {
 	i18n.SetLanguage(i18n.English)
 	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	root, err := New()
+	root, err := newQuietRoot()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -48,6 +48,27 @@ func PositionOf(index, count int) Position {
 	}
 }
 
+// Tone is how loud an item of a list is: the colour roles that carry it. A list that has items that are wrong tells them
+// from the others by it. A warning is no tone: the tertiary container of the scheme is green in most of them, and a row that
+// is green says that all is well; a warning has its badge (Severity) and the weight of its title.
+type Tone int
+
+// The tones of the items of a list.
+const (
+	// ToneNeutral is an item of the list, as the others.
+	ToneNeutral Tone = iota
+	// ToneError is an item that asks to be put right: the error container.
+	ToneError
+)
+
+// Ground is the colour of an item of the tone, which what stands on it, such as the ring of the badge of an avatar, takes.
+func (t Tone) Ground(c Ctx) ui.Color {
+	if t == ToneError {
+		return c.Colors().ErrorContainer
+	}
+	return c.Env.Theme.Layers.Item
+}
+
 // ListItemSpec describes an item of a segmented list
 // (docs/en/dev/design-system.md#shape): 20 dp outer and 4 dp inner corners, the inner
 // ones growing to 12 dp while the item is hovered, pressed or selected.
@@ -76,6 +97,8 @@ type ListItemSpec struct {
 	OnClick func()
 	// Selected highlights the item.
 	Selected bool
+	// Tone makes the item as loud as what it is about is: the error container for what is wrong.
+	Tone Tone
 	// AutoFocus gives the item the keyboard focus in the frame it first appears,
 	// where it reacts to the pointer.
 	AutoFocus bool
@@ -107,12 +130,16 @@ func sidePadding(pad []float32) (left, right float32) {
 func ListItem(c Ctx, it ListItemSpec) ui.Element {
 	cs := c.Colors()
 	interactive := it.OnClick != nil
-	background, foreground := cs.SurfaceContainer, cs.OnSurface
+	background, foreground := c.Env.Theme.Layers.Item, cs.OnSurface
 	secondary := cs.OnSurfaceVariant
 	iconColor := cs.OnSurfaceVariant
-	if it.Selected {
+	switch {
+	case it.Selected:
 		background, foreground = cs.SecondaryContainer, cs.OnSecondaryContainer
 		secondary, iconColor = cs.OnSecondaryContainer, cs.OnSecondaryContainer
+	case it.Tone == ToneError:
+		background, foreground = cs.ErrorContainer, cs.OnErrorContainer
+		secondary, iconColor = cs.OnErrorContainer, cs.OnErrorContainer
 	}
 	name := it.Name
 	if name == "" {

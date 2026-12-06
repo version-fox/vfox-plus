@@ -22,7 +22,7 @@
 import { arrange, CROWD_RISE, CROWD_SIZE, CROWD_WHOLE, toolVersion, walk, type Arrangement } from "./atlas-crowd";
 import { Bounds, Camera, NARROW, type Point, type Size } from "./camera";
 import { shorten, stableHash } from "./dom";
-import type { Channel, Ground } from "./river";
+import { CROWD_RESTING, CROWD_WIDEST, RIVER_WIDEST, type Channel, type Ground } from "./river";
 import { crowded, merged, type MapLink, type MapNode, type NodeKind, type SceneMap } from "./scene";
 import { SPRINGS, type Motions } from "./spring";
 
@@ -461,7 +461,7 @@ export interface Stream {
   /** Whether it joins nodes of the lineage of the lit one, and else how far it faded, as its nodes did. */
   related: boolean;
   fade: number;
-  /** A river of a crowded map that rests: pale, with no rim or current, until what it joins is pointed at. */
+  /** A river of a crowded map that rests: a pale line with no rim or current, until what it joins is pointed at. */
   quiet: boolean;
 }
 
@@ -499,11 +499,18 @@ export function streams(frame: Pick<AtlasFrame, "map" | "camera" | "lit" | "line
     const meander = (crowd ? 0.12 : 0.24) * Math.sin(seed * 2.3);
     const users = Math.min(out.get(link.to)!.length, 4);
     // Many rivers are narrow, so that the ground shows between them.
-    const [wide, narrow] = crowd ? [0.07 + 0.015 * users, 0.07] : mouth.kind === "version" ? [0.34, 0.25] : [0.13 + 0.035 * users, 0.12];
+    const [wide, narrow, widest] = crowd
+      ? [0.035 + 0.008 * users, 0.035, CROWD_WIDEST]
+      : mouth.kind === "version"
+        ? [0.17, 0.125, RIVER_WIDEST]
+        : [0.065 + 0.018 * users, 0.06, RIVER_WIDEST];
+    const related = !!lit && lineage.has(link.from) && lineage.has(link.to);
+    const quiet = !!crowd && !related && link.state === "ready";
     const channel: Channel = {
       course: [from, { x: from.x + meander, z: from.z + (to.z - from.z) * 0.5 }, { x: to.x - meander, z: from.z + (to.z - from.z) * 0.55 }, to],
       from: wide,
       to: narrow,
+      widest: quiet ? CROWD_RESTING : widest,
       seed,
     };
     const start = crowd || mouth.kind === "version" ? 0 : 0.35;
@@ -511,9 +518,7 @@ export function streams(frame: Pick<AtlasFrame, "map" | "camera" | "lit" | "line
     // On a crowded map the rivers of an installation come from its plugin.
     const installed = crowd ? source : mouth.kind === "version" ? mouth : null;
     if (link.state === "installing") front = Math.min(front, installed?.progress ?? 0);
-    const related = !!lit && lineage.has(link.from) && lineage.has(link.to);
     const fade = lit ? Math.max(looks.get(link.from)!.fade, looks.get(link.to)!.fade) : 0;
-    const quiet = !!crowd && !related && link.state === "ready";
     result.push({ link, channel, sdk: version.sdk ?? "", front, related, fade, quiet });
   });
   return result.sort((a, b) => Number(a.related) - Number(b.related));

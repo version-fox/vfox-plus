@@ -25,14 +25,16 @@
 // for dpkg and the .msixbundle for the installer, so the GUI only downloads
 // and verifies.
 //
-// No release exists yet, so the asset names below are the convention the
-// packaging uses (see shared/tooling/internal/builddeb and buildmsix):
+// The asset names below are the convention the packaging uses (see
+// shared/tooling/internal/builddeb and buildmsix):
 // vfox-plus_<version>_amd64.deb, vfox-plus_<version>_arm64.deb,
-// vfox-plus-<version>-linux-x64.tar.gz, vfox-plus-<version>-linux-arm64.tar.gz,
-// vfox-plus_<version>_x64.msix, vfox-plus_<version>_arm64.msix and
-// vfox-plus_<version>.msixbundle. On Linux the .deb is preferred and the
-// .tar.gz is the fallback; on Windows the per-architecture .msix is
-// preferred and the .msixbundle is the fallback.
+// vfox-plus_<version>_amd64.snap, vfox-plus-<version>-linux-x64.tar.gz,
+// vfox-plus-<version>-linux-arm64.tar.gz, vfox-plus_<version>_x64.msix,
+// vfox-plus_<version>_arm64.msix and vfox-plus_<version>.msixbundle. On Linux
+// the file is the one of how the application was installed (see Installation):
+// the .deb for a copy that dpkg owns, the .snap for one that snapd owns and the
+// .tar.gz for the others; on Windows the per-architecture .msix is preferred and
+// the .msixbundle is the fallback.
 package update
 
 import (
@@ -44,10 +46,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // Repository is the GitHub repository releases are read from.
@@ -219,11 +224,72 @@ func Check(ctx context.Context, client *http.Client, apiURL string) (Release, er
 	return release, nil
 }
 
-// PlatformAsset picks the asset for the platform: a .deb on Linux (the
-// .tar.gz is the fallback) and an .msix on Windows, matching the
-// architecture. The bundle is the fallback on Windows when no
-// per-architecture package matches.
-func PlatformAsset(release Release, goos, goarch string) (Asset, bool) {
+// Installation is how a copy of the application came onto the computer, which
+// decides the file that updates it: a package manager replaces the copy that it
+// owns with its own kind of package, and a package of another kind would leave a
+// second copy beside the first.
+type Installation int
+
+const (
+	// Standalone is a copy that no package manager owns: the .tar.gz extracted
+	// anywhere, or a build from source.
+	Standalone Installation = iota
+	// FromDeb is a copy that dpkg owns, installed from the .deb.
+	FromDeb
+	// FromSnap is a copy that snapd owns, installed from the .snap.
+	FromSnap
+)
+
+// debDirectory is where the .deb puts the application (see
+// shared/tooling/internal/builddeb).
+const debDirectory = "/usr/lib/vfox-plus"
+
+// DetectInstallation tells how the program at executable, the file of the running
+// application, was installed on a machine of goos whose environment is
+// environment. A program under the folder of its snap, which SNAP names, is of the
+// snap; one in the folder of the .deb, of the .deb; any other is standalone. Only
+// Linux has packages that the application finds out about: elsewhere every copy is
+// standalone, and PlatformAsset does not ask.
+func DetectInstallation(goos, executable string, environment map[string]string) Installation {
+	if goos != "linux" || executable == "" {
+		return Standalone
+	}
+	// The kernel appends this to the program of a process whose file was replaced,
+	// as an update of the package does while the application runs.
+	executable = path.Clean(strings.TrimSuffix(filepath.ToSlash(executable), " (deleted)"))
+	if snap := path.Clean(environment["SNAP"]); environment["SNAP"] != "" && snap != "/" && isUnder(executable, snap) {
+		return FromSnap
+	}
+	if isUnder(executable, debDirectory) {
+		return FromDeb
+	}
+	return Standalone
+}
+
+// CurrentInstallation is how the running application was installed. It is told
+// once, as it cannot change while the application runs.
+func CurrentInstallation() Installation { return currentInstallation() }
+
+var currentInstallation = sync.OnceValue(func() Installation {
+	executable, err := os.Executable()
+	if err != nil {
+		return Standalone
+	}
+	return DetectInstallation(runtime.GOOS, executable, map[string]string{"SNAP": os.Getenv("SNAP")})
+})
+
+// isUnder reports whether file, a clean slash path, is inside folder.
+func isUnder(file, folder string) bool {
+	return strings.HasPrefix(file, strings.TrimSuffix(folder, "/")+"/")
+}
+
+// PlatformAsset picks the asset that updates a copy of the application that was
+// installed as installation on the platform. On Linux that is the .deb of a copy
+// that dpkg owns, the .snap of one of snapd and the .tar.gz of the others, each
+// for the architecture, and no other file: the one of another kind would install
+// a second copy. On Windows it is the .msix of the architecture, and the bundle
+// when no package of the architecture matches.
+func PlatformAsset(release Release, goos, goarch string, installation Installation) (Asset, bool) {
 	if goos == "" {
 		goos = runtime.GOOS
 	}
@@ -246,12 +312,6 @@ func PlatformAsset(release Release, goos, goarch string) (Asset, bool) {
 	}
 	switch goos {
 	case "linux":
-		for _, asset := range release.Assets {
-			name := strings.ToLower(asset.Name)
-			if strings.HasSuffix(name, ".deb") && debArch != "" && strings.Contains(name, "_"+debArch+".deb") {
-				return asset, true
-			}
-		}
 		tarArch := ""
 		switch goarch {
 		case "amd64":
@@ -261,8 +321,19 @@ func PlatformAsset(release Release, goos, goarch string) (Asset, bool) {
 		}
 		for _, asset := range release.Assets {
 			name := strings.ToLower(asset.Name)
-			if strings.HasSuffix(name, ".tar.gz") && tarArch != "" && strings.Contains(name, "linux-"+tarArch+".tar.gz") {
-				return asset, true
+			switch installation {
+			case FromDeb:
+				if debArch != "" && strings.HasSuffix(name, "_"+debArch+".deb") {
+					return asset, true
+				}
+			case FromSnap:
+				if debArch != "" && strings.HasSuffix(name, "_"+debArch+".snap") {
+					return asset, true
+				}
+			default:
+				if tarArch != "" && strings.HasSuffix(name, "linux-"+tarArch+".tar.gz") {
+					return asset, true
+				}
 			}
 		}
 	case "windows":
@@ -284,13 +355,19 @@ func PlatformAsset(release Release, goos, goarch string) (Asset, bool) {
 // errNoDigest refuses a file that GitHub publishes no usable sha256 for.
 var errNoDigest = errors.New("the release publishes no sha256 digest for this file, so the file is not downloaded")
 
-// Download fetches the asset into a temporary file in directory and returns its
-// path. The file must match the digest GitHub publishes for the asset: a mirror
-// is trusted with the transfer, never with the bytes. A mirror that fails, or
-// serves bytes that do not match, is followed by the direct download, and a file
-// that does not match is removed. An asset without a digest is not downloaded at
-// all. Progress reports the fraction downloaded when the size is known, -1
-// otherwise; it may be nil.
+// Download fetches the asset into a new folder of directory (the temporary
+// directory when it is empty), under the name that the asset has, and returns the
+// path of the file. The name matters: apt takes no file that does not end in
+// .deb, and Windows installs no package without its extension. The folder is the
+// download's own and only the user may enter it, so that no other program replaces
+// the file between the check and the installation. The bytes are written to a
+// partial file first, which becomes the file of the asset only when it matches the
+// digest GitHub publishes for it: a mirror is trusted with the transfer, never
+// with the bytes. A mirror that fails, or serves bytes that do not match, is
+// followed by the direct download, and a download that does not match is removed
+// with its folder. An asset without a digest is not downloaded at all. Progress
+// reports the fraction downloaded when the size is known, -1 otherwise; it may be
+// nil.
 func Download(ctx context.Context, client *http.Client, asset Asset, mirrorPrefix, directory string, progress func(float64)) (string, error) {
 	if client == nil {
 		client = http.DefaultClient
@@ -299,15 +376,32 @@ func Download(ctx context.Context, client *http.Client, asset Asset, mirrorPrefi
 	if err != nil {
 		return "", err
 	}
+	name := fileName(asset)
 	// The mirror is tried first when one is configured, and direct otherwise.
 	// MirrorURL returns the address unchanged without a prefix, so the prefix is
 	// checked here: a direct download is never requested twice.
 	if strings.TrimSpace(mirrorPrefix) != "" {
-		if path, err := downloadOne(ctx, client, MirrorURL(mirrorPrefix, asset.URL), directory, want, progress); err == nil {
-			return path, nil
+		if file, err := downloadOne(ctx, client, MirrorURL(mirrorPrefix, asset.URL), name, directory, want, progress); err == nil {
+			return file, nil
 		}
 	}
-	return downloadOne(ctx, client, asset.URL, directory, want, progress)
+	return downloadOne(ctx, client, asset.URL, name, directory, want, progress)
+}
+
+// fileName is the name that a downloaded asset keeps: the one that the release
+// gives it, else the last part of its address, else a name of the application.
+// Only a plain name is taken, never one with a folder in it, since it joins a path.
+func fileName(asset Asset) string {
+	candidates := []string{asset.Name}
+	if parsed, err := url.Parse(asset.URL); err == nil {
+		candidates = append(candidates, path.Base(parsed.Path))
+	}
+	for _, name := range candidates {
+		if name != "" && name != "." && name != ".." && name == filepath.Base(name) && !strings.ContainsAny(name, "/\\\x00") {
+			return name
+		}
+	}
+	return "vfox-plus-update"
 }
 
 // parseDigest returns the hex part of a "sha256:" digest in lowercase. Anything
@@ -323,10 +417,10 @@ func parseDigest(digest string) (string, error) {
 	return strings.ToLower(hexPart), nil
 }
 
-// downloadOne downloads url into a new file in directory, hashing the bytes as
-// they are written, and keeps the file only when its sha256 is want.
-func downloadOne(ctx context.Context, client *http.Client, url, directory, want string, progress func(float64)) (string, error) {
-	if strings.TrimSpace(url) == "" {
+// downloadOne downloads url into a new folder of directory, hashing the bytes as
+// they are written, and keeps the file, as name, only when its sha256 is want.
+func downloadOne(ctx context.Context, client *http.Client, address, name, directory, want string, progress func(float64)) (string, error) {
+	if strings.TrimSpace(address) == "" {
 		return "", fmt.Errorf("empty download url")
 	}
 	if directory == "" {
@@ -335,7 +429,7 @@ func downloadOne(ctx context.Context, client *http.Client, url, directory, want 
 	if err := os.MkdirAll(directory, 0o750); err != nil {
 		return "", err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return "", err
 	}
@@ -347,15 +441,21 @@ func downloadOne(ctx context.Context, client *http.Client, url, directory, want 
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return "", fmt.Errorf("download: %s", response.Status)
 	}
-	base := filepath.Base(request.URL.Path)
-	if base == "" || base == "/" || base == "." {
-		base = "vfox-plus-update"
-	}
-	file, err := os.CreateTemp(directory, filepath.Base(base)+"-*")
+	folder, err := os.MkdirTemp(directory, "vfox-plus-update-")
 	if err != nil {
 		return "", err
 	}
-	name := file.Name()
+	kept := false
+	defer func() {
+		if !kept {
+			_ = os.RemoveAll(folder)
+		}
+	}()
+	partial := filepath.Join(folder, name+".part")
+	file, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // A new file in the folder that was just made, under the name of the asset.
+	if err != nil {
+		return "", err
+	}
 	digest := sha256.New()
 	writer := io.MultiWriter(file, digest)
 	total := response.ContentLength
@@ -387,12 +487,16 @@ func downloadOne(ctx context.Context, client *http.Client, url, directory, want 
 		}
 	}()
 	if err != nil {
-		_ = os.Remove(name)
 		return "", err
 	}
 	if got := hex.EncodeToString(digest.Sum(nil)); got != want {
-		_ = os.Remove(name)
 		return "", fmt.Errorf("the download does not match the sha256 GitHub publishes: got %s, want %s", got, want)
 	}
-	return name, nil
+	// Only what matches has the name of the asset.
+	final := filepath.Join(folder, name)
+	if err := os.Rename(partial, final); err != nil {
+		return "", err
+	}
+	kept = true
+	return final, nil
 }

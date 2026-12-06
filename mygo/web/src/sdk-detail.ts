@@ -27,18 +27,25 @@ import { openMenu } from "./overlay";
 import { update } from "./render";
 import { goUp, navigate } from "./router";
 import { installedSdk, mayDetect, type DetailState, type Tab } from "./sdk-data";
-import { openAliasSet, openInstallByName, openLinkManual } from "./sdk-dialogs";
+import { copyInstallPath, openAliasSet, openInstallByName, openLinkManual, openUseInProject } from "./sdk-dialogs";
 import { downloadView } from "./sdk-download";
 import { chooseFolderButton, detectedList, openLinkDetected, othersOf } from "./sdk-found";
 import { optionsTab } from "./sdk-options";
 import { state } from "./state";
 import { runTask } from "./tasks";
 import { avatar, groupHeader, icon, partsLine, spinner, stateBlock, tag, warningTag } from "./ui";
-import { canReinstall, isGlobal, linkedTarget, versionTags, versionTask } from "./version-model";
+import { canReinstall, isGlobal, linkedTarget, removePluginBody, uninstallBody, versionTags, versionTask } from "./version-model";
 
-/** Asks before a plugin is removed, with every version that it installed. */
+/** Asks before a plugin is removed, and says that the versions that it installed go with it. */
 export async function removePlugin(name: string): Promise<void> {
-  if (await confirmDlg(t("remove"), name, t("remove"), true)) void runTask({ operation: "remove", sdk: name });
+  const versions = installedSdk(name)?.Versions?.length ?? 0;
+  if (await confirmDlg(tf("sdkRemoveTitle", { name }), removePluginBody(versions), t("remove"), true)) void runTask({ operation: "remove", sdk: name });
+}
+
+/** Asks before a version is uninstalled, and says that its files go, and what comes of the one that is in use. */
+export async function uninstallVersion(sdk: InstalledSdk, version: string): Promise<void> {
+  const title = tf("versionUninstallTitle", { name: sdk.Name, version });
+  if (await confirmDlg(title, uninstallBody(sdk, version), t("uninstall"), true)) void runTask({ operation: "uninstall", sdk: sdk.Name, version });
 }
 
 function download(detail: DetailState): void {
@@ -138,19 +145,28 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
       void runTask({ operation: "install", sdk: sdk.Name, version, reinstall: true });
     }
   };
+  const useGlobally = () => runTask({ operation: "use", sdk: sdk.Name, version, scope: "global" });
+  const useInProject = () => openUseInProject(sdk.Name, version);
+  // The version in use can be used in a project and given up, as the desktop does; its actions are those of the others besides.
   const menu = (event: Event) =>
     openMenu(event.currentTarget as Element, [
       ...(finding ? [{ icon: "health-and-safety", label: t("findingDetails"), onclick: () => openFinding(finding) }] : []),
+      ...(current
+        ? [
+            { icon: "folder-code", label: t("versionUseInProject"), onclick: useInProject },
+            { icon: "close", label: t("versionUnuse"), onclick: () => void runTask({ operation: "unuse", sdk: sdk.Name, scope: "global" }) },
+          ]
+        : []),
+      { icon: "content-copy", label: t("versionCopyPath"), onclick: () => void copyInstallPath(sdk.Name, version) },
       ...(canReinstall(sdk, version) ? [{ icon: "refresh", label: t("versionReinstall"), onclick: () => void reinstall() }] : []),
       { icon: "label", label: t("aliasSet"), onclick: () => openAliasSet(detail, version) },
-      {
-        icon: "delete",
-        label: t("uninstall"),
-        danger: true,
-        onclick: async () => {
-          if (await confirmDlg(t("uninstall"), version, t("uninstall"), true)) void runTask({ operation: "uninstall", sdk: sdk.Name, version });
-        },
-      },
+      { icon: "delete", label: t("uninstall"), danger: true, onclick: () => void uninstallVersion(sdk, version) },
+    ]);
+  // Another version has a split button: use it globally, or in a project.
+  const useMenu = (event: Event) =>
+    openMenu(event.currentTarget as Element, [
+      { icon: "check", label: t("versionUseGlobally"), onclick: () => void useGlobally() },
+      { icon: "folder-code", label: t("versionUseInProject"), onclick: useInProject },
     ]);
   return html`<div class="item version" data-version=${version}>
     <span class="grow">
@@ -167,8 +183,11 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
         ? spinner(version, true)
         : current
           ? nothing
-          : html`<button type="button" class="btn tonal" data-use=${version} @click=${() => runTask({ operation: "use", sdk: sdk.Name, version, scope: "global" })}>
-              ${icon("check", "sm")}<span>${t("use")}</span></button>`}
+          : html`<span class="split">
+              <button type="button" class="btn tonal" data-use=${version} @click=${useGlobally}>${icon("check", "sm")}<span>${t("use")}</span></button>
+              <button type="button" class="btn tonal" data-use-more=${version} aria-haspopup="menu" aria-expanded="false" aria-label=${t("versionUseOptions")}
+                title=${t("versionUseOptions")} @click=${useMenu}>${icon("keyboard-arrow-down", "sm")}</button>
+            </span>`}
       <button type="button" class="iconbtn sm" data-more-version=${version} aria-haspopup="menu" aria-expanded="false" aria-label=${t("actions")}
         title=${t("actions")} @click=${menu}>${icon("more-vert", "sm")}</button>
     </span>

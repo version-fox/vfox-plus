@@ -35,9 +35,15 @@ import (
 // SettingsController holds the AppSettings and persists every change.
 type SettingsController struct {
 	Notifier
+	// saving orders the saves: one waits for the one before it, and writes the
+	// settings that are the latest by then.
+	saving   sync.Mutex
 	mu       sync.Mutex
 	store    settings.SettingsStore
 	settings settings.AppSettings
+	// changes counts the changes that were made, and saved how many of them the
+	// store holds.
+	changes, saved int
 }
 
 // NewSettingsController creates a controller on store.
@@ -63,7 +69,8 @@ func (c *SettingsController) Load() {
 }
 
 // Update applies change to a copy of the settings and saves the result,
-// unless nothing changed.
+// unless nothing changed. Changes made at once are saved in order, and the
+// store ends up with the latest.
 func (c *SettingsController) Update(change func(settings.AppSettings) settings.AppSettings) {
 	c.mu.Lock()
 	updated := change(c.settings.Clone())
@@ -72,11 +79,32 @@ func (c *SettingsController) Update(change func(settings.AppSettings) settings.A
 		return
 	}
 	c.settings = updated
+	c.changes++
 	c.mu.Unlock()
 	c.NotifyListeners()
-	if err := c.store.Save(updated); err != nil {
-		log.Printf("saving the settings failed: %v", err)
+	c.save()
+}
+
+// save has the store hold the latest settings, once the saves before it are done,
+// unless one of them wrote them already. A save that failed is made up for by the
+// next, which writes what changed since too.
+func (c *SettingsController) save() {
+	c.saving.Lock()
+	defer c.saving.Unlock()
+	c.mu.Lock()
+	latest, changes := c.settings, c.changes
+	written := c.saved == changes
+	c.mu.Unlock()
+	if written {
+		return
 	}
+	if err := c.store.Save(latest); err != nil {
+		log.Printf("saving the settings failed: %v", err)
+		return
+	}
+	c.mu.Lock()
+	c.saved = changes
+	c.mu.Unlock()
 }
 
 // VfoxAvailability tells whether vfox can be used:
@@ -727,7 +755,7 @@ func (c *SdkDetailController) readFiles() profile.PluginFiles {
 	if c.cli == nil {
 		return profile.PluginFiles{}
 	}
-	machine, _, err := c.machine()
+	machine, goos, err := c.machine()
 	if err != nil {
 		log.Printf("reading the plugin %s: %v", c.Name, err)
 		return profile.PluginFiles{}
@@ -739,7 +767,7 @@ func (c *SdkDetailController) readFiles() profile.PluginFiles {
 		names = append(names, info.Name)
 	}
 	for _, name := range names {
-		directory := profile.PluginDir(machine, environment, name)
+		directory := profile.PluginDir(machine, goos, environment, name)
 		if directory == "" || !machine.IsDir(directory) {
 			continue
 		}

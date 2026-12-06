@@ -16,10 +16,12 @@ package screens
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -36,13 +38,13 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 	env := ui.Local(section, "env", func() settingsDraft { return settingsDraft{} })
 	screenLanguage := ui.Local(section, "screenLanguage", loadUILanguage)
 	res := r.service.Settings()
-	settings, loaded := res.Value()
+	saved, loaded := res.Value()
 	language := remote.LanguageSystem
 	if loaded {
-		exe.follow(settings.VfoxExecutable)
-		env.follow(settingsFormatEnvironment(settings.ExtraEnvironment))
-		if settings.Language != "" {
-			language = settings.Language
+		exe.follow(saved.VfoxExecutable)
+		env.follow(settings.FormatEnvironmentLines(saved.ExtraEnvironment))
+		if saved.Language != "" {
+			language = saved.Language
 		}
 	}
 	section.Children(func() {
@@ -62,7 +64,7 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 		settingsCard(k, func() {
 			settingsHeader(k, "language", i18n.Text("applicationLanguage"), "")
 			group := kit.ButtonGroupSpec{
-				ID: "language-group", Expand: true, Selected: language,
+				ID: "language-group", Selected: language,
 				Segments: []kit.Segment{
 					{Value: remote.LanguageSystem, Label: i18n.Text("langSystem")},
 					{Value: remote.LanguageEnglish, Label: i18n.Text("setLangEnglish")},
@@ -74,14 +76,14 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 				group.OnSelect = func(value string) { r.settingsPutLanguage(value) }
 			}
 			ui.Column(k.Context).FillWidth().Children(func() {
-				kit.ButtonGroup(k, group)
+				settingsChoice(k, group)
 			})
 		})
 		settingsCard(k, func() {
 			settingsHeader(k, "globalScope", i18n.Text("setUILanguage"), i18n.Text("setUILanguageHelp"))
 			ui.Column(k.Context).FillWidth().Children(func() {
-				kit.ButtonGroup(k, kit.ButtonGroupSpec{
-					ID: "screen-language-group", Expand: true, Selected: string(*screenLanguage),
+				settingsChoice(k, kit.ButtonGroupSpec{
+					ID: "screen-language-group", Selected: string(*screenLanguage),
 					Segments: []kit.Segment{
 						{Value: string(i18n.PreferenceSystem), Label: i18n.Text("langSystem")},
 						{Value: string(i18n.PreferenceEnglish), Label: i18n.Text("setLangEnglish")},
@@ -95,13 +97,14 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 		})
 		settingsCard(k, func() {
 			kit.TextField(k, kit.TextFieldSpec{
-				ID: "env-field", Label: i18n.Text("extraEnv"), Helper: i18n.Text("setEnvHelp"), Text: &env.text,
+				ID: "env-field", Label: i18n.Text("extraEnv"), Helper: i18n.Text("setEnvHelp"), Error: env.problem, Text: &env.text,
 				Monospace: true, Lines: 3, MaxLines: 8, Disabled: !loaded,
+				OnChange: func(string) { env.problem = "" },
 			})
 			settingsActions(k, func() {
 				kit.Button(k, kit.ButtonSpec{
 					ID: "env-save", Kind: kit.TonalButton, Label: i18n.Text("save"), Disabled: !loaded,
-					OnClick: func() { r.settingsPutEnv(env.text) },
+					OnClick: func() { r.settingsPutEnv(env) },
 				})
 			})
 		})
@@ -113,6 +116,36 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 func settingsCard(k kit.Ctx, build func()) {
 	ui.Column(k.Context).Background(k.Colors().SurfaceContainer).Radius(kit.CornerLarge).
 		Padding(16).Gap(12).FillWidth().Children(build)
+}
+
+// The room in dp that a card of the settings leaves its choice of one, besides the
+// width of the window, and what a segment of a choice that shares the width of the
+// card has besides its label.
+const (
+	settingsCardMargins   = 4 * 16
+	settingsSegmentsGap   = 2
+	settingsSegmentMargin = 2 * 16
+)
+
+// settingsChoice is a choice of one in a card of the settings. Its segments share the
+// width of the card where their labels fit it, and otherwise the group is as the
+// width of the card lets kit.ButtonGroup make it, a dropdown at the end: large text
+// does not cut a label.
+func settingsChoice(k kit.Ctx, group kit.ButtonGroupSpec) {
+	width, _ := k.Size()
+	_, right, _, left := k.SafeArea()
+	width -= settingsCardMargins + left + right
+	n := float32(len(group.Segments))
+	share := (width - settingsSegmentsGap*(n-1)) / n
+	style := kit.Type(kit.LabelLarge)
+	group.Expand = !slices.ContainsFunc(group.Segments, func(segment kit.Segment) bool {
+		label, _ := k.MeasureText(0, ui.Span{Text: segment.Label, Size: style.Size * k.Theme().TextScale, Weight: style.Weight})
+		return label+settingsSegmentMargin > share
+	})
+	if !group.Expand {
+		group.MaxWidth, group.Collapse = width, true
+	}
+	kit.ButtonGroup(k, group)
 }
 
 // settingsHeader is the title of a card that holds a choice, with its icon and, under
@@ -167,10 +200,18 @@ func (r *Root) settingsPutLanguage(language string) {
 	}, "saved")
 }
 
-// settingsPutEnv saves the extra environment that the text holds. It replaces all
-// the variables the computer has; the field says so.
-func (r *Root) settingsPutEnv(text string) {
-	env := settingsParseEnvironment(text)
+// settingsPutEnv saves the extra environment that the field holds, read as the
+// desktop reads it (settings.ParseEnvironmentLines). It replaces all the variables
+// the computer has, which the field says, so nothing is saved while a line cannot be
+// read: that would delete its variable. The field names the lines instead.
+func (r *Root) settingsPutEnv(field *settingsDraft) {
+	parsed := settings.ParseEnvironmentLines(field.text)
+	if len(parsed.InvalidLines) > 0 {
+		field.problem = settingsInvalidLines(parsed.InvalidLines)
+		return
+	}
+	field.problem = ""
+	env := parsed.Variables
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.PutSettings(ctx, remote.SettingsPatch{ExtraEnvironment: &env})
 		return err

@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 
+	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 )
 
@@ -42,10 +43,7 @@ const (
 // with `*` or `?`, a negation and a name that cannot be a destination are left
 // out. The configuration of the system is not read.
 func SSHConfigAliases(goos string, environment map[string]string) []string {
-	home := environment["HOME"]
-	if goos == "windows" && environment["USERPROFILE"] != "" {
-		home = environment["USERPROFILE"]
-	}
+	home := core.HomeDirectory(goos, environment)
 	if home == "" {
 		return nil
 	}

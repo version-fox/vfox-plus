@@ -337,7 +337,7 @@ and does not help.
 - Let CI do it: the `emulator` job of `phone.yml` runs on every pull request that
   changes what that workflow watches (see
   [Continuous integration](contributing.md#continuous-integration)), and uploads
-  `memory-android`, `screenshot-android`, `phone-e2e-android` and `phone-pictures`.
+  `memory-android`, `screenshot-android` and `phone-e2e-android`, and, in a run started by hand, `phone-pictures`.
 - `vfxtool measure-apk` needs `adb` on `PATH` (`sudo apt install adb`), the `aapt2` of the
   build tools of the Android SDK (it looks in `$ANDROID_HOME/build-tools`, or takes the
   one that `--aapt2` names) and a device that `adb devices` lists: a phone with wireless debugging (`adb pair`, then

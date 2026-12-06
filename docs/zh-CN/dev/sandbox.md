@@ -8,8 +8,8 @@
 | 文件 | 职责 |
 | --- | --- |
 | [`base.Dockerfile`](../../../shared/sandbox/base.Dockerfile) | 基础镜像：Ubuntu 26.04、虚拟显示器、字体、Debian 打包工具、锁定的 vfox 与非特权用户 `tester` |
-| [`../../mygo/sandbox/Dockerfile`](../../../mygo/sandbox/Dockerfile) | 应用的沙箱镜像，基于基础镜像：GTK 3、锁定版本的 Go 与 golangci-lint，以及截图用的 Metacity（Yaru 主题）与 Ubuntu 默认壁纸 |
-| [`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile) | 没有屏幕的 GNOME Shell（Ubuntu 的，带它的 AppIndicator 扩展）与非特权用户 `tester` 的镜像，`vfxtool gnome-session` 在其中运行托盘图标的端到端场景（CI 的 `tray-gnome` 任务；它不是 `vfxtool sandbox` 的沙箱镜像，构建产物与 vfxtool 以挂载方式放进去） |
+| [`../../mygo/sandbox/Dockerfile`](../../../mygo/sandbox/Dockerfile) | 应用的沙箱镜像，基于基础镜像：GTK 3、锁定版本的 Go 与 golangci-lint |
+| [`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile) | 没有屏幕的 GNOME Shell（Ubuntu 的，带它的 AppIndicator 扩展、Yaru 主题与 Ubuntu 会话的设置）与非特权用户 `tester` 的镜像，`vfxtool gnome-session` 在其中运行托盘图标的端到端场景（CI 的 `tray-gnome` 任务），`vfxtool sandbox screenshots` 在其中拍文档的图。它不是实现的沙箱镜像：由 `vfxtool sandbox screenshots` 构建，构建产物与 vfxtool 以挂载方式放进去 |
 | [`../tooling/internal/sandbox`](../../../shared/tooling/internal/sandbox) | 宿主侧（`vfxtool sandbox`）：构建镜像、在容器跑任务、跑安装测试 |
 | [`../tooling/internal/runtask`](../../../shared/tooling/internal/runtask) | 容器侧（`vfxtool runtask`）：复制仓库、以 `tester` 跑命令、发布结果、启动虚拟显示器、冒烟测试与安装测试包 |
 
@@ -24,11 +24,15 @@
   在删镜像之前先这样清结果。
 - `deps` 任务联网把依赖下载到 Docker 卷（Go 模块缓存与图标的 npm 包）；检查、测试与构建断网跑
   （`--network none`）。
+- 文档的图不在那个没有桌面的镜像里拍：`vfxtool sandbox screenshots` 先在其中构建端到端应用与静态的
+  `vfxtool`（任务 `screenshots-build`，与其他任务一样断网），再在 `gnome.Dockerfile` 的容器里拍；该容器只读
+  地看到仓库与构建产物，没有网络，图写到 `dist/sandbox/mygo/screenshots/`（见[截图](contributing.md#截图)）。
+  `vfxtool sandbox clean` 也会删除这个镜像。
 - 安装测试把 `.deb` 装入干净 `ubuntu:26.04` 容器，下载声明的依赖，在此启动应用：
   GUI 工具包部分库运行时加载，`ldd` 看不见，只有干净系统能证明依赖完备。
 
 ## 命令
 
-`vfxtool sandbox` 至少接受 `check`、`e2e`、`package`、`all`、`measure`、`shell`、
-`image`、`clean`；用法文本列出各自作用。默认服务器慢时设 `SANDBOX_UBUNTU_MIRROR`
+`vfxtool sandbox` 至少接受 `check`、`e2e`、`package`、`all`、`measure`、`screenshots`、
+`shell`、`image`、`clean`；用法文本列出各自作用。默认服务器慢时设 `SANDBOX_UBUNTU_MIRROR`
 （如 `http://mirrors.aliyun.com/ubuntu/`）及实现的镜像变量如 `SANDBOX_GOPROXY` 与 `SANDBOX_NPM_REGISTRY`。

@@ -16,8 +16,8 @@
 
 // What the pages ask the application to do with the projects.
 
-import { api, messageOf, showError, type Project, type Projects, type ProjectTool } from "./api";
-import { loadProjects, loadTasks } from "./data";
+import { api, messageOf, showError, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
+import { loadProjects, loadTasks, reloadProjects } from "./data";
 import { installableTools, toolTask } from "./project-model";
 import { update } from "./render";
 import { navigate } from "./router";
@@ -29,6 +29,25 @@ import { growFrom } from "./transition";
 export function openProject(path: string, from: EventTarget | null = null): void {
   growFrom(from);
   navigate({ page: "projects", project: path });
+}
+
+// The folders of the projects that are read again.
+const retrying = new Set<string>();
+
+/** Whether a project that could not be read is being read again. */
+export const isRetrying = (path: string): boolean => retrying.has(path);
+
+/** Has the application read the projects again, with what their .vfox.toml files say now, after the one of this folder could not be read. */
+export async function retryProject(path: string): Promise<void> {
+  if (retrying.has(path)) return;
+  retrying.add(path);
+  update();
+  try {
+    await reloadProjects();
+  } finally {
+    retrying.delete(path);
+    update();
+  }
 }
 
 /** Queues the installation of every version of a project that only installing puts right. */
@@ -51,9 +70,12 @@ export function installTool(tool: ProjectTool): Promise<boolean> {
   return runTask({ operation: "install", sdk: tool.sdk, version: tool.required });
 }
 
+/** The task that has a project use a version. */
+export const useRequest = (path: string, sdk: string, version: string): RunRequest => ({ operation: "use", sdk, version, scope: "project", path });
+
 /** Queues the use of a version in a project. */
 export function useInProject(path: string, sdk: string, version: string): Promise<boolean> {
-  return runTask({ operation: "use", sdk, version, scope: "project", path });
+  return runTask(useRequest(path, sdk, version));
 }
 
 /** Queues the removal of a tool from the .vfox.toml of a project. */
@@ -61,21 +83,29 @@ export function removeTool(path: string, sdk: string): Promise<boolean> {
   return runTask({ operation: "unuse", sdk, scope: "project", path });
 }
 
-/** Adds a folder that the computer suggests, and opens it. */
-export async function addProject(path: string): Promise<boolean> {
+/** Adds a folder that the computer suggests, and opens it; what the computer refused with, in its words, or null where it took it. */
+export async function requestProject(path: string): Promise<string | null> {
   const environment = state.environment;
+  let projects: Projects;
   try {
-    const projects = (await api("/api/projects", { method: "POST", body: JSON.stringify({ path }) })) as Projects;
-    if (environment !== state.environment) return false;
-    state.projects = projects;
-    update();
-    openProject(path);
-    return true;
+    projects = (await api("/api/projects", { method: "POST", body: JSON.stringify({ path }) })) as Projects;
   } catch (error) {
-    showError(messageOf(error));
     await loadProjects();
-    return false;
+    return messageOf(error);
   }
+  // The computer took it. Another environment is shown by now: its projects are none of this answer's.
+  if (environment !== state.environment) return null;
+  state.projects = projects;
+  update();
+  openProject(path);
+  return null;
+}
+
+/** Adds a folder that the computer suggests, and opens it; whether the computer took it. A refusal is said in a message. */
+export async function addProject(path: string): Promise<boolean> {
+  const refusal = await requestProject(path);
+  if (refusal !== null) showError(refusal);
+  return refusal === null;
 }
 
 /** Forgets a project that was added; its files stay. */

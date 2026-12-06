@@ -38,8 +38,8 @@ func TestABrowserThatIsNotPairedSeesTheIntroAndNothingOfTheInstance(t *testing.T
 
 	stranger := unpaired(t, server)
 	status, body := stranger.get("/")
-	if status != http.StatusOK || !strings.Contains(body, "This is the gateway of vfox+") || !strings.Contains(body, "这是 vfox+ 的网关") {
-		t.Fatalf("the intro is in both languages, got %d: %.200s", status, body)
+	if status != http.StatusOK || !strings.Contains(body, `data-page="intro"`) || !strings.Contains(plainText(body), "This is the gateway of vfox+") {
+		t.Fatalf("the intro, got %d: %.200s", status, body)
 	}
 	if strings.Contains(body, instance.server.Listener.Addr().String()) {
 		t.Errorf("the intro names the instance: %s", body)
@@ -297,21 +297,27 @@ func TestTheFormsOfTheGatewayRefuseTheRequestsOfOtherSites(t *testing.T) {
 	if requests := instance.requests(pairingPath + "token00000001"); len(requests) != 0 {
 		t.Errorf("the instance was asked: %+v", requests)
 	}
-	// A form that is too big is refused before it is read.
+	// A form that is too big is refused before it is read, with the status that says so.
 	big := strings.NewReader("link=" + strings.Repeat("a", 2*maxForm))
 	response := b.send(http.MethodPost, "/gateway/connect", big, map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": b.base})
-	if response.StatusCode != http.StatusBadRequest {
-		t.Errorf("a form of %d bytes answers %d, want 400", 2*maxForm, response.StatusCode)
+	if response.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(readAll(t, response), `data-page="error"`) {
+		t.Errorf("a form of %d bytes answers %d, want 413 and a page that says so", 2*maxForm, response.StatusCode)
 	}
 }
 
 func TestOnlyThePostOfAFormChangesWhatTheGatewayIsPairedWith(t *testing.T) {
 	g, server := serveGateway(t, Options{})
 	b := pairedBrowser(t, g, server)
-	for _, path := range []string{"/gateway/connect", "/gateway/trust", "/gateway/invite", "/gateway/forget"} {
-		if status, _ := b.get(path); status != http.StatusMethodNotAllowed {
-			t.Errorf("GET %s answers %d, want 405", path, status)
+	for _, path := range []string{"/gateway/connect", "/gateway/trust", "/gateway/invite", "/gateway/language"} {
+		response := b.send(http.MethodGet, path, nil, nil)
+		if response.StatusCode != http.StatusMethodNotAllowed || response.Header.Get("Allow") != "POST" {
+			t.Errorf("GET %s answers %d (Allow %q), want 405 for POST only", path, response.StatusCode, response.Header.Get("Allow"))
 		}
+	}
+	// The question before the gateway forgets what it is paired with is asked for by a GET, and changes nothing: only the POST of
+	// the form that follows it does (see TestTheGatewayAsksBeforeItForgetsItsInstance).
+	if response := b.send(http.MethodPut, "/gateway/forget", nil, map[string]string{"Origin": b.base}); response.StatusCode != http.StatusMethodNotAllowed || response.Header.Get("Allow") != "GET, HEAD, POST" {
+		t.Errorf("PUT /gateway/forget answers %d (Allow %q), want 405", response.StatusCode, response.Header.Get("Allow"))
 	}
 }
 

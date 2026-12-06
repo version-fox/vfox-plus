@@ -90,6 +90,10 @@ type EnvModel struct {
 	stops            []Unsubscribe
 	lastAvailability VfoxAvailability
 	applied          *settings.EnvironmentSettings
+	// configuring orders what points the environment at its settings: the one that does it
+	// last has read the latest, however the changes of the settings and the installation of
+	// vfox, which change them and do it at once, interleave.
+	configuring sync.Mutex
 	// config is the configuration of vfox as it was last read, which a change of
 	// it is told from; saved reports that the application wrote it since.
 	config []core.ConfigEntry
@@ -373,8 +377,9 @@ func (m *EnvModel) Run(command vfox.VfoxCommand) *VfoxTask {
 // vfox moves a local `.lua` file away instead of reading it, so such a file is
 // copied into the temporary directory of vfox first and vfox gets the copy;
 // another environment gets a copy of any file, which it cannot read otherwise.
-// The copy is deleted once the task has finished. It returns an error if alias is
-// not a valid plugin name, or if the environment cannot get the file; for another
+// The copy is deleted once the task has finished, and a retry of the task copies
+// the file again, as it is then. It returns an error if alias is not a valid
+// plugin name, or if the environment cannot get the file; for another
 // environment than the machine, it blocks while the file is copied.
 //
 // The copy is bound to the task when it is enqueued, so that a task which
@@ -387,23 +392,30 @@ func (m *EnvModel) AddPluginFromSource(source, alias string) (*VfoxTask, error) 
 	if _, err := m.Cli.AddPlugin("", source, alias); err != nil {
 		return nil, err
 	}
-	files, temporary, err := m.temporaryDirectory()
+	copyAgain := func() (vfox.VfoxCommand, func(), error) {
+		files, temporary, err := m.temporaryDirectory()
+		if err != nil {
+			return vfox.VfoxCommand{}, nil, err
+		}
+		prepared, err := vfox.PreparePluginSource(files, source, temporary, !m.Local())
+		if err != nil {
+			return vfox.VfoxCommand{}, nil, err
+		}
+		command, err := m.Cli.AddPlugin("", prepared.Path, alias)
+		if err != nil {
+			prepared.Dispose()
+			return vfox.VfoxCommand{}, nil, err
+		}
+		if !prepared.IsCopy() {
+			return command, nil, nil
+		}
+		return command, prepared.Dispose, nil
+	}
+	command, finalizer, err := copyAgain()
 	if err != nil {
 		return nil, err
 	}
-	prepared, err := vfox.PreparePluginSource(files, source, temporary, !m.Local())
-	if err != nil {
-		return nil, err
-	}
-	command, err := m.Cli.AddPlugin("", prepared.Path, alias)
-	if err != nil {
-		prepared.Dispose()
-		return nil, err
-	}
-	if !prepared.IsCopy() {
-		return m.Run(command), nil
-	}
-	return m.Tasks.EnqueueWithFinalizer(command, prepared.Dispose), nil
+	return m.Tasks.EnqueueWithRemake(command, finalizer, copyAgain), nil
 }
 
 // ErrNotURL reports that a plugin source is not a URL.
@@ -423,28 +435,47 @@ func (m *EnvModel) AddPluginFromURL(source, alias string) (*VfoxTask, error) {
 	return m.Run(command), nil
 }
 
+// maxKeptUpload is the largest plugin file that a task keeps, so that a retry of
+// it can write the file again; the tasks that finished are kept too, up to fifty.
+const maxKeptUpload = 4 << 20
+
 // AddPluginUpload adds the plugin whose file, called name, holds content,
 // optionally under alias, such as a file that a browser sent. vfox reads it from
 // a new directory of its temporary directory, which is deleted once the task has
-// finished.
+// finished; a retry of the task writes the file again, if it is no larger than
+// maxKeptUpload.
 func (m *EnvModel) AddPluginUpload(name string, content []byte, alias string) (*VfoxTask, error) {
 	if _, err := m.Cli.AddPlugin("", core.CopyName(name), alias); err != nil {
 		return nil, err
 	}
-	files, temporary, err := m.temporaryDirectory()
+	writeAgain := func() (vfox.VfoxCommand, func(), error) {
+		files, temporary, err := m.temporaryDirectory()
+		if err != nil {
+			return vfox.VfoxCommand{}, nil, err
+		}
+		path, dispose, err := files.TemporaryCopy(temporary, name, content)
+		if err != nil {
+			return vfox.VfoxCommand{}, nil, fmt.Errorf("Cannot write the plugin file: %w", err) //nolint:staticcheck // Shown to the user as it is.
+		}
+		command, err := m.Cli.AddPlugin("", path, alias)
+		if err != nil {
+			dispose()
+			return vfox.VfoxCommand{}, nil, err
+		}
+		return command, dispose, nil
+	}
+	command, finalizer, err := writeAgain()
 	if err != nil {
 		return nil, err
 	}
-	path, dispose, err := files.TemporaryCopy(temporary, name, content)
-	if err != nil {
-		return nil, fmt.Errorf("Cannot write the plugin file: %w", err) //nolint:staticcheck // Shown to the user as it is.
+	if len(content) > maxKeptUpload {
+		// Too much to keep for a retry: the person sends it again.
+		content = nil
+		return m.Tasks.EnqueueWithRemake(command, finalizer, func() (vfox.VfoxCommand, func(), error) {
+			return vfox.VfoxCommand{}, nil, errors.New("The plugin file is too large to keep for another try: send it again") //nolint:staticcheck // Shown to the user as it is.
+		}), nil
 	}
-	command, err := m.Cli.AddPlugin("", path, alias)
-	if err != nil {
-		dispose()
-		return nil, err
-	}
-	return m.Tasks.EnqueueWithFinalizer(command, dispose), nil
+	return m.Tasks.EnqueueWithRemake(command, finalizer, writeAgain), nil
 }
 
 // temporaryDirectory is the temporary directory of vfox in the environment, with
@@ -549,6 +580,8 @@ func (m *EnvModel) applySettings() {
 // configure points the vfox client at the stored settings. It never spawns
 // vfox: locating the executable only searches the file system.
 func (m *EnvModel) configure() {
+	m.configuring.Lock()
+	defer m.configuring.Unlock()
 	current := m.Preference()
 	current.ExtraEnvironment = maps.Clone(current.ExtraEnvironment)
 	m.mu.Lock()

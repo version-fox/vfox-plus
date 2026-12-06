@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -78,12 +79,16 @@ type desktop struct {
 	web       remote.WebState
 	requests  map[string]int
 	// queries are the query of the last request of each method and path.
-	queries  map[string]string
+	queries map[string]string
+	// agents are the User-Agent of the last request of each method and path.
+	agents   map[string]string
 	uploads  []uploadedPlugin
 	linked   []linkedPlugin
 	holds    map[string]chan struct{}
 	failures map[string]int
 	subs     map[chan [2]string]bool
+	// mute makes the streams that open from then on say nothing, not even a hello.
+	mute bool
 	// environments are what GET /api/environments lists, and inventories the vfox of
 	// those besides the computer.
 	environments []remote.Environment
@@ -122,6 +127,7 @@ func newDesktop(t *testing.T) *desktop {
 		}},
 		requests: map[string]int{},
 		queries:  map[string]string{},
+		agents:   map[string]string{},
 		holds:    map[string]chan struct{}{},
 		failures: map[string]int{},
 		subs:     map[chan [2]string]bool{},
@@ -305,6 +311,7 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	d.requests[key]++
 	d.queries[key] = r.URL.RawQuery
+	d.agents[key] = r.UserAgent()
 	hold := d.holds[key]
 	status, failing := d.failures[key]
 	d.mu.Unlock()
@@ -522,6 +529,7 @@ func (d *desktop) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	ch := make(chan [2]string, 16)
 	d.mu.Lock()
+	mute := d.mute
 	d.subs[ch] = true
 	d.streams++
 	d.opened++
@@ -533,6 +541,11 @@ func (d *desktop) events(w http.ResponseWriter, r *http.Request) {
 		d.streams--
 		d.mu.Unlock()
 	}()
+	if mute {
+		// A computer that hangs: it took the connection and says nothing.
+		<-r.Context().Done()
+		return
+	}
 	_, _ = fmt.Fprint(w, "event: hello\ndata: {}\n\n")
 	flusher.Flush()
 	for {
@@ -937,4 +950,19 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// setMute makes the event streams that open from now on say nothing, as those of a computer
+// that hangs, or says again what a computer says.
+func (d *desktop) setMute(mute bool) {
+	d.mu.Lock()
+	d.mute = mute
+	d.mu.Unlock()
+}
+
+// userAgents returns the User-Agent of the last request of each method and path, as "method path".
+func (d *desktop) userAgents() map[string]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return maps.Clone(d.agents)
 }

@@ -24,12 +24,25 @@ it has and changes nothing with it.
   passes the arguments on [as they are](environments.md#running-commands).
 - Close standard input immediately. vfox detects that it does not run in a
   terminal and then never prompts; an open stdin would make an unexpected
-  prompt hang.
+  prompt hang. A command that changes something runs in a session of its own on
+  Unix, so that nothing that it starts can ask in the terminal of the application,
+  and [cancelling](#cancelling) ends all of it.
 - Read standard output and standard error as UTF-8, replacing malformed bytes.
 - Validate user-provided values before passing them: plugin names match
-  `^[A-Za-z0-9][A-Za-z0-9._+-]*$`, versions must not start with `-` and must not
-  contain whitespace or `@`, configuration keys are dot-separated identifiers.
+  `^[A-Za-z0-9][A-Za-z0-9._+-]*$`; versions must not start with `-`, must not
+  contain whitespace or `@`, and must not be a path, that is, hold no `/` and no
+  `\` and not be `.` or `..`; configuration keys are dot-separated identifiers.
   This prevents option injection such as a plugin called `--all`.
+- A version that is a path would take folders of the user with it. vfox 1.1.0
+  joins a version into the paths of its folders as it is and removes the folder
+  of a version before it installs it
+  ([version-fox/vfox#899](https://github.com/version-fox/vfox/issues/899)), so
+  that `testsdk = "x/../../../../Documents"` in a `.vfox.toml`, which may come
+  from anyone, deletes the user's `Documents`. The application therefore hands no
+  such version to vfox, wherever it comes from: a project, a profile (whose
+  shorthands may not be paths either), another device or a field that the user
+  fills in. The versions that a plugin's own `PreInstall` hook resolves a name to
+  are for vfox to check.
 
 ### Environment
 
@@ -45,6 +58,20 @@ Start from the environment of the GUI, then:
 Everything else passes through, including `VFOX_HOME`: when it is set, vfox
 keeps plugins, caches and its configuration in that shared directory rather than
 in `~/.vfox`.
+
+Windows takes the names of variables in any case, and so does the application
+where it puts the environment together: a variable of the extra environment called
+`PATH` replaces the `Path` of the application, and the session variables are
+removed whatever their case. No process therefore gets two variables that differ in
+case alone, of which Windows would keep whichever came last; on the other systems
+they are different variables and all pass. The variables reach a process in the
+order of their names, so that the same environment is always the same list.
+
+The home folder, where vfox keeps `.vfox`, is `%USERPROFILE%` on Windows, whatever
+`HOME` says (some shells of MSYS set it), and `$HOME` on the other systems. One
+lookup serves for the folder of the installed plugins that the application reads,
+the temporary folder of vfox that plugin files are copied into, the configuration
+of ssh and where a chooser starts.
 
 ### Working directory
 
@@ -381,7 +408,9 @@ what is in effect there: `vfox current`, run in the folder, prints each plugin w
 (`21`) or as an alias, which vfox 1.1.0 does not resolve there. Such a tool is missing. For it the
 application offers the installed versions that the written version names in part or by an alias (`21`
 names `21.0.8`), to use in the project; without any, `vfox install --yes <plugin>@<version>`, which
-adds a missing plugin first. It never runs `vfox install --all`.
+adds a missing plugin first. It never runs `vfox install --all`. A missing tool whose plugin name or
+version vfox may not be asked for ([Process](#process)) is not installed: the interfaces say why
+instead of offering to install it.
 
 ### SDKs on the machine
 
@@ -515,7 +544,7 @@ vfox-php takes `-zts` names on Linux and macOS, such as `8.5.12-zts`, and `-nts`
 Windows. vfox-dart takes the channels `stable`, `dev` and `beta`, which resolve to the newest version on that channel, and lists a version once for every channel it is published on, every one of those rows installing the same name; vfox-kotlin takes `latest`, which is the newest release, and the whole name of a release; vfox-dotnet takes a channel or a release (`8`, `8.0`, `8.0.34`) with an optional `-runtime` or `-aspnetcore` suffix, and an exact version for a preview such as `11.0.0-rc.3`; a channel and `latest` take the newest stable release, and a preview only when the channel has none; vfox-cmake takes `latest`, which is the newest release (a candidate is listed below its release), and the whole name of a release, never a line such as `3.31`. vfox-erlang takes the names of its list: a release such as `29.1.2`, and with `USE_PREBUILT_OTP` the same release numbers, with `OTP-29.1.2` also accepted; `latest` is the newest release in the list. A name that the list does not show is refused before the download, when the list can be read; if it cannot, the download decides. Two kinds are not checked: the branch names `master`, `maint` and `maint-<number>`, which are fetched from their branch addresses (a full source install of them was not checked), and, on macOS with `USE_PREBUILT_OTP` set, the names `master-latest`, `maint-latest` and `maint-<number>-latest` (vfox-erlang #39). Other names that end in `latest` are checked (#34). A prebuilt install is recorded as `29.1.2`, and `vfox exec` does not map `OTP-29.1.2` to it. `USE_PREBUILT_OTP` accepts seven Ubuntu releases, 14.04 to 26.04, and the Options tab offers 20.04, 22.04 and 24.04. vfox-clang takes `latest`, the version its list marks as latest. vfox-deno takes `latest` and a line such as `2` or `2.1`, which resolves to the newest release of that line; the plugin sets the execute bit after it unpacks an archive, so release 0.36.0 runs, and a 0.36.0 installed by a plugin before 0.2.3 must be reinstalled. vfox-scala takes `latest`, the first version of its list, and the LTS release 3.9.0 by its number. vfox-zig takes `latest`, the newest stable release, `nightly`, the development build of its master branch, and Mach names such as `mach-latest`; in vfox 1.1.0, `vfox exec` takes the version name instead of these names. vfox-groovy takes `latest`, which is the newest release, and full release names such as `4.0.33`, but no partial name such as `4`. vfox-etcd takes full release names such as `3.7.3`, with or without a `v`, and `latest`, the first line of its list, but no partial name such as `3.5`. vfox-elixir takes `latest`, the first line of its list (`1.20-latest` on Linux; with pre-built builds `latest` stops before the download), the full names of releases such as `1.20.5`, and, with pre-built builds, the names its list shows, such as `1.20.5-otp-29`, which carry the Erlang/OTP they need; a name without the `-otp-N` suffix, such as `1.20.5`, is not listed, and if it is typed the install warns that the build may not run with your Erlang/OTP. The
 application therefore installs whatever name the user types,
 checked like any other version (not empty, not starting with `-`, no whitespace, no
-`@`), and takes the installed names from `vfox list` afterwards, since a channel
+`@`, not a path), and takes the installed names from `vfox list` afterwards, since a channel
 is not an installed name. The [profile](architecture.md#plugin-profiles) of each
 plugin lists the names worth suggesting.
 
@@ -565,10 +594,36 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
    takes the archive for the environment: `vfox_<version>_linux_<arch>.tar.gz` (`x86_64`, `aarch64`, `armv7`, `i386`,
    `loong64`), `…_macos_<arch>.tar.gz` (`x86_64`, `aarch64`) or `…_windows_<arch>.zip` (`x86_64`, `aarch64`, `i386`).
 2. It shows what it would do: the version, the folder of the user's programs that vfox goes to (`~/.local/bin/vfox`,
-   `%LOCALAPPDATA%\Programs\vfox\vfox.exe`, both searched for vfox), and the commands of the package managers that the
-   environment has instead (`winget`, Scoop, Homebrew, apt, dnf or yum, whose repositories of vfox sign nothing, and
-   the AUR), for a terminal. A package manager counts wherever a shell finds it: WinGet through its app execution alias
-   in `Microsoft\WindowsApps`, which the commands of SDKs leave out.
+   `%LOCALAPPDATA%\Programs\vfox\vfox.exe`, both searched for vfox), and the other ways to install vfox, for a terminal
+   of the environment, each with a name, what to know of it and the script to copy: first those that need no
+   administrator, then, folded away as *more ways*, those that need one (`Command.Administrator`, which the
+   interfaces word as needing an administrator, not as needing sudo, since on Windows it is the approval of one):
+
+   | Way | Where | Needs |
+   | --- | ----- | ----- |
+   | The install script of vfox | Linux and macOS, with `bash` and `curl` (or `wget`) | No administrator |
+   | Homebrew, `brew install vfox` | Linux and macOS | No administrator |
+   | Scoop, `scoop install vfox` | Windows | No administrator |
+   | WinGet, `winget install --id version-fox.vfox -e` | Windows | An administrator: the package installs for the machine (`Scope: machine`, `ElevationRequirement: elevatesSelf` in its manifest, into `%ProgramFiles%\vfox`), and its installer elevates itself |
+   | apt, dnf or yum | Linux | An administrator (`sudo`, left out where the commands of the environment run as root, as in most containers, which have none), and the repositories of vfox that they add sign nothing |
+   | AUR, `yay -S vfox-bin` or `paru -S vfox-bin` | Linux | An administrator (the helper runs `sudo`), and not as root, which they refuse: none is offered then |
+
+   The install script is the one that vfox documents (<https://vfox.dev/guides/quick-start.html>), run as
+   `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`:
+   `--user` installs into `~/.local/bin` as the application does, without sudo; `--version` is the release that is shown;
+   the script is the one of the tag of that release, which nothing changes after it, and not that of `main`, which can change
+   under a person who pipes it into `bash` (the script of v1.1.0 has `--user`, `--version` and
+   `--vfox-installer-github-base-url`); it runs in a new temporary folder, because it downloads and unpacks into the folder that
+   it runs in; and it checks no digest of the download, which the download of the application does, so the dialog says so.
+   With an update mirror in the settings, the script and what it downloads come through the mirror, as the quick start says:
+   the script from `<mirror>https://raw.githubusercontent.com/…` and
+   `--vfox-installer-github-base-url=<mirror>https://github.com`; the mirror is then trusted with a script that runs as it is,
+   which the dialog says too. A mirror that is not an address of the web is left out. (`MirrorURL` of the update package puts
+   the prefix before the address, with a slash between.)
+
+   A way counts wherever a shell finds its program: WinGet through its app execution alias in `Microsoft\WindowsApps`, which
+   the commands of SDKs leave out. Whether the commands of an environment run as root, which `sudo` and the AUR depend on, is
+   asked with `id -u` in the same command that looks for a file at the path (in another environment, through its connection).
 3. Once asked, it downloads the archive, through the update mirror of the settings where set, and keeps it only when its
    SHA-256 is the one that GitHub publishes for it. It takes the program out of it and writes it into the folder (in
    another environment through the standard input of one shell script, which checks its size), first as a new file that
@@ -577,8 +632,15 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
    vfox would be found before it.
 
 CI installs the latest release from GitHub into a home of the test, as on a computer without vfox, on runners of Linux,
-macOS and Windows, and checks that the plan names the package managers that they have, WinGet of Windows Server 2025
-among them (see [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)).
+macOS and Windows, and checks that the plan names the ways that they have, WinGet of Windows Server 2025
+among them (see [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)). The script of vfox was
+tried in a container without sudo, as a user, with the real network and vfox 1.1.0: it put vfox 1.1.0 into `~/.local/bin`
+and left the folder that it was started in as it was, also through a mirror that forwards `<mirror>https://…` as the
+mirrors that vfox names do (it asks the mirror for the script, the API of the release and the archive).
+On Windows the installed package of the release installs vfox too, and CI looks
+for it from outside of the package, where terminals run it
+([`installer_package_integration_test.go`](../../../mygo/state/installer_package_integration_test.go),
+[Windows packaging](packaging-windows.md#what-is-built)).
 
 ### Selecting a version
 
@@ -621,12 +683,43 @@ has PowerShell, Bash (Git Bash), Clink and Nushell; macOS and Linux have Bash, Z
 fish, Nushell and PowerShell. The first is the one that `SHELL` names (`nu` is
 Nushell), or PowerShell on Windows, Zsh on macOS and Bash elsewhere.
 
-CI carries each activation out in its shell with the real vfox, and checks that a
-new shell then runs the global version of an SDK, which it did not before: Bash,
+A new shell finds `vfox` by that name only where its folder is on `PATH`. That is so
+for a vfox of a package manager, and not for the folder of the user that the application
+[installs vfox into](#installing-vfox) (`~/.local/bin`, or `%LOCALAPPDATA%\Programs\vfox`
+on Windows), which no `PATH` has until the person adds it. The terminals of a person have the
+folders that package managers install into on their `PATH` (`/usr/bin`, `/usr/local/bin`,
+`/opt/homebrew/bin`, Linuxbrew, `/snap/bin`; on Windows Program Files, the shims of Scoop and the
+aliases of the Store), which an application that a desktop started often does not, such as one that
+the Finder of a Mac started: a vfox there is found by its name whatever the `PATH` of the application
+says. Where the application knows where vfox is and its folder is on no `PATH` of the machine, and is
+none of those, or the program is not called
+`vfox`, the line that it shows and writes calls the program by its whole path instead
+(`Activation.Calling`), quoted as the shell reads a word:
+
+| Shell      | Command with the path of vfox |
+| ---------- | ----------------------------- |
+| Bash, Zsh  | `eval "$('/home/u/.local/bin/vfox' activate bash)"`; Git Bash takes a path of Windows with slashes, as vfox writes it into its hooks: `'C:/Users/u/AppData/Local/Programs/vfox/vfox.exe'` |
+| fish       | `'/home/u/.local/bin/vfox' activate fish \| source` |
+| PowerShell | `Invoke-Expression "$(& '/home/u/.local/bin/vfox' activate pwsh)"` (on Windows `& 'C:\Users\u\AppData\Local\Programs\vfox\vfox.exe'`) |
+| Nushell    | `^'/home/u/.local/bin/vfox' activate nushell $nu.default-config-dir \| save --append $nu.config-path` |
+
+The hooks that `vfox activate` prints call vfox by the path that it was started by, so the line
+that starts them is all that has to say where vfox is, and the script that Nushell reads does
+the same. Only the hooks of Bash and Zsh of vfox 1.1.0 call `vfox env --cleanup` by its name when the shell
+ends: where the folder is on no `PATH`, the shell says `vfox: command not found` once, as it ends, and
+the temporary folders of the session are cleaned up by the next `vfox env --cleanup` of another
+shell; adding the folder to `PATH` avoids both that and having to type the path.
+The application does not change the `PATH` of a person, on Windows too, where it would be
+the environment of the user in the registry.
+
+CI carries each activation out in its shell with the real vfox, with the folder of vfox on `PATH` and
+without it (with the line that calls vfox by its path), and checks that a new shell then runs the global
+version of an SDK, which it did not before: Bash,
 Zsh, fish, Nushell and PowerShell on Linux and macOS, and PowerShell, Windows
 PowerShell, Git Bash and Nushell on Windows (see
 [`activation_integration_test.go`](../../../mygo/core/vfox/activation_integration_test.go)).
-Clink's script is not run.
+Clink's script is not run. What only those runners verify is the quoting of the paths of
+Windows, in PowerShell, Windows PowerShell and Git Bash, and `'C:/…'` for Git Bash.
 
 ### Finding shells
 
@@ -734,8 +827,14 @@ as root, do not.
 `vfox doctor` cannot tell whether terminals activate vfox, since it describes the
 process that asks, so the application reads the startup files, in UTF-8 or in
 UTF-16 with a byte order mark. A line activates a shell when a command names
-`vfox`, with a path or without, quoted or not, followed by `activate <shell>`;
-comments, those of several lines of PowerShell too, count for nothing. Nushell is
+`vfox` (or the program that the person chose, where it is called otherwise), with a path or without, quoted or not,
+followed by `activate <shell>`;
+comments, those of several lines of PowerShell too, count for nothing. A line that
+calls it by its name does not activate the shell, as the notes say below, where the
+folder of vfox is on no `PATH` of the machine and no startup file that the shell reads
+puts it there (a line of such a file that names `PATH` and the folder, written out or
+with `$HOME`, `~`, `$env:LOCALAPPDATA` or `%LOCALAPPDATA%`). A line that calls vfox by a path
+always does. Nushell is
 activated when `config.nu` or `env.nu` reads `vfox.nu`, which the once command
 writes into the configuration folder, or when that file is in its `autoload`
 folder. For Bash, Zsh and fish, the files that a startup file reads from the home
@@ -768,6 +867,11 @@ What a person should know besides, as notes that the interfaces say:
   non-interactive and asks nothing there, so a version has to be named
   (`vfox use nodejs@24.11.1`); it is
   [fixed after 1.1.0](https://github.com/version-fox/vfox/pull/763).
+- **vfox not on `PATH`**: the line calls vfox by its name, and no new shell finds it
+  (`notOnPath`, with the folder of vfox and the line that calls it by its path, to put in its
+  place): the shell is inactive. An earlier version of the application wrote such a line for a vfox that
+  it had just installed. The application only adds to a startup file and changes nothing
+  in it, so the person edits the line.
 - **Clink**: without an `AutoRun` that injects it, new windows of cmd do not start
   it (`clink autorun install`).
 - **Nushell**: `config.nu` reads a `vfox.nu` that is missing, which Nushell fails
@@ -782,7 +886,9 @@ Activation changes files only when a person asks for it and confirms it:
   who added it and the line to the startup file, makes the file and its folders
   where they are missing, keeps what the file holds, its encoding (UTF-16 as
   Windows PowerShell writes it) and its line endings (CRLF for a new profile on
-  Windows), and does nothing where the shell activates vfox already.
+  Windows), and does nothing where the shell activates vfox already. The line is the
+  one that [finding shells](#finding-shells) shows (`command`), whatever a client sends:
+  calling vfox by its path where a new shell would not find it by its name.
 - For Nushell, it runs `nu --no-config-file` with the once command, after
   `mkdir $nu.default-config-dir` and after ending `config.nu` with a new line (the
   comment that vfox appends would otherwise join the last line), with the folder of
@@ -815,9 +921,22 @@ look-up follows a download.
 
 ### Cancelling
 
-A running command is cancelled by terminating vfox (`SIGTERM` on Unix, kill on
-Windows); the task then counts as cancelled whatever the exit code. What an
-interrupted `vfox install` leaves behind depends on the version:
+A running command is cancelled by ending vfox together with everything that it
+started, such as the build that the `PreInstall` hook of a plugin runs. On Unix
+vfox runs in a session of its own, without the terminal of the application, so
+that its group of processes gets `SIGTERM` and, five seconds later, `SIGKILL` for
+what has not ended; on Windows a job holds the processes of vfox, and all of them
+are killed at once. The task counts as cancelled whatever the exit code, and it
+ends, so that the next task of the environment may start, once the whole group is
+gone: on the computer seven seconds after the cancel at the latest. In another
+environment the command is ended inside it in the same way (see
+[Running commands](environments.md#running-commands)). What a process that left
+the group or the job on its own does is not the application's to end. A process
+that vfox left behind holding its output open does not keep the task running:
+the output is read for five seconds after vfox has ended, and not longer, and the
+task has the exit code of vfox.
+
+What an interrupted `vfox install` leaves behind depends on the version:
 
 - the signal ends vfox. The partial directory stays, next to a
   `.v-<version>.installing` marker; `vfox list` does not show that version, and
@@ -831,6 +950,8 @@ process, for example in a terminal, installs it:
 
 These hold for vfox 1.1.0.
 
+- A version is joined into vfox's paths unchecked: see [Process](#process)
+  ([version-fox/vfox#899](https://github.com/version-fox/vfox/issues/899)).
 - `vfox add a b` reports per-plugin failures but exits with 0. The GUI adds one
   plugin per command.
 - If a plugin's pre-install hook cannot reach the network (for example through a

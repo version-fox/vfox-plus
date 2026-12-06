@@ -30,7 +30,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/version-fox/vfox-plus/mygo/core/update"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
@@ -103,9 +105,9 @@ func Directory(goos string, environment map[string]string) (string, error) {
 
 // Release is a release of vfox, and its archive for a machine.
 type Release struct {
-	// Version is that of the release, such as 1.1.0, and Page its page on
-	// GitHub.
-	Version, Page string
+	// Tag is that of the release, such as v1.1.0, Version its version, such as
+	// 1.1.0, and Page its page on GitHub.
+	Tag, Version, Page string
 	// Asset is the archive for the machine.
 	Asset update.Asset
 }
@@ -126,7 +128,7 @@ func Pick(release update.Release, goos, goarch string) (Release, error) {
 			if !strings.HasPrefix(asset.Digest, "sha256:") {
 				return Release{}, fmt.Errorf("GitHub publishes no SHA-256 for %s, so it is not installed", name)
 			}
-			return Release{Version: version, Page: release.Page, Asset: asset}, nil
+			return Release{Tag: release.Tag, Version: version, Page: release.Page, Asset: asset}, nil
 		}
 	}
 	return Release{}, fmt.Errorf("%w: the release %s has no %s", ErrUnsupportedPlatform, release.Tag, name)
@@ -197,74 +199,191 @@ func readProgram(reader io.Reader) ([]byte, error) {
 	return content.Bytes(), nil
 }
 
-// Command is a way to install vfox with a package manager, which the person runs
-// in a terminal of the machine.
+// The ways to install vfox in a terminal (Command.ID).
+const (
+	// WayScript is the install script of vfox, which installs into the folder of the user.
+	WayScript   = "script"
+	WayHomebrew = "homebrew"
+	WayScoop    = "scoop"
+	WayWinget   = "winget"
+	WayApt      = "apt"
+	WayDnf      = "dnf"
+	WayYum      = "yum"
+	WayAUR      = "aur"
+)
+
+// Command is a way to install vfox that the person runs in a terminal of the machine:
+// the install script of vfox, or a package manager.
 type Command struct {
-	// Manager is the package manager, such as winget or apt.
+	// ID names the way, as the Way constants do: the same on every machine.
+	ID string
+	// Manager is what it is called, such as winget or Homebrew; the install script
+	// has the name that the interface gives it.
 	Manager string
 	// Script is what runs there, one command to a line.
 	Script string
+	// Administrator reports that the way needs an administrator: sudo, or the
+	// approval of one on Windows, where the package of WinGet installs for the
+	// machine and elevates itself.
+	Administrator bool
 	// Unsigned reports that the repository of vfox that the commands add signs no
 	// packages, which the person should know.
 	Unsigned bool
+	// Mirrored reports that the script and what it downloads come through the update
+	// mirror of the settings, which is trusted with them.
+	Mirrored bool
 }
 
-// commands are the ways of the documentation of vfox
-// (https://vfox.dev/guides/quick-start.html), by package manager.
-var commands = []struct {
-	systems  []string
-	programs []string
-	command  Command
-}{
-	{[]string{"windows"}, []string{"winget"}, Command{Manager: "winget", Script: "winget install --id version-fox.vfox -e"}},
-	{[]string{"windows"}, []string{"scoop"}, Command{Manager: "Scoop", Script: "scoop install vfox"}},
-	{[]string{"darwin", "linux"}, []string{"brew"}, Command{Manager: "Homebrew", Script: "brew install vfox"}},
-	{[]string{"linux"}, []string{"apt-get"}, Command{Manager: "apt", Unsigned: true, Script: `echo "deb [trusted=yes lang=none] https://apt.fury.io/versionfox/ /" | sudo tee /etc/apt/sources.list.d/versionfox.list
-sudo apt-get update
-sudo apt-get install vfox`}},
-	{[]string{"linux"}, []string{"dnf", "yum"}, Command{Manager: "dnf", Unsigned: true, Script: `printf '[vfox]\nname=VersionFox Repo\nbaseurl=https://yum.fury.io/versionfox/\nenabled=1\ngpgcheck=0\n' | sudo tee /etc/yum.repos.d/versionfox.repo
-sudo dnf install vfox`}},
-	{[]string{"linux"}, []string{"yay", "paru"}, Command{Manager: "AUR", Script: "yay -S vfox-bin"}},
+// Options are what the commands depend on besides the programs that a machine has.
+type Options struct {
+	// Release is the release that the person is shown, whose tag and version the
+	// install script is given.
+	Release Release
+	// Mirror is the prefix of the update mirror of the settings, such as
+	// https://gh-proxy.org/; none where it is empty.
+	Mirror string
+	// Root reports that the commands of the machine run as root, which needs no sudo.
+	Root bool
 }
 
-// Programs are the programs of package managers that Commands asks about, by
-// operating system.
-func Programs(goos string) []string {
-	var programs []string
-	for _, c := range commands {
-		for _, system := range c.systems {
-			if system == goos {
-				programs = append(programs, c.programs...)
-			}
+// programs are the programs that the ways need, by operating system: the package
+// managers of the documentation of vfox (https://vfox.dev/guides/quick-start.html),
+// and what its install script needs.
+var programs = map[string][]string{
+	"windows": {"winget", "scoop"},
+	"darwin":  {"brew", "bash", "curl", "wget"},
+	"linux":   {"brew", "bash", "curl", "wget", "apt-get", "dnf", "yum", "yay", "paru"},
+}
+
+// Programs are the programs that Commands asks about, by operating system.
+func Programs(goos string) []string { return slices.Clone(programs[goos]) }
+
+// InstallScript is where the install script of the release with the tag is, which
+// the tag fixes: the one of main can change under a person who pipes it into bash.
+// The script of v1.1.0 has the options --user, --version and
+// --vfox-installer-github-base-url that the commands use.
+func InstallScript(tag string) string {
+	return "https://raw.githubusercontent.com/" + Repository + "/" + tag + "/install.sh"
+}
+
+// Commands are the ways to install vfox in a terminal of a machine of goos, which has
+// the programs that has tells of: those that need no administrator first, then
+// those that do (see Command.Administrator).
+func Commands(goos string, has func(program string) bool, options Options) []Command {
+	var found []Command
+	unix := goos == "linux" || goos == "darwin"
+	if unix {
+		if script, ok := scriptCommand(has, options); ok {
+			found = append(found, script)
+		}
+		if has("brew") {
+			found = append(found, Command{ID: WayHomebrew, Manager: "Homebrew", Script: "brew install vfox"})
 		}
 	}
-	return programs
-}
-
-// Commands are the ways to install vfox with the package managers that a machine
-// of goos has, which has tells.
-func Commands(goos string, has func(program string) bool) []Command {
-	var found []Command
-	for _, c := range commands {
-		for _, system := range c.systems {
-			if system != goos {
-				continue
-			}
-			for _, program := range c.programs {
-				if !has(program) {
-					continue
-				}
-				command := c.command
-				switch program {
-				case "yum":
-					command.Manager, command.Script = "yum", strings.Replace(command.Script, "sudo dnf ", "sudo yum ", 1)
-				case "paru":
-					command.Script = "paru -S vfox-bin"
-				}
-				found = append(found, command)
+	if goos == "windows" {
+		if has("scoop") {
+			found = append(found, Command{ID: WayScoop, Manager: "Scoop", Script: "scoop install vfox"})
+		}
+		if has("winget") {
+			found = append(found, Command{
+				ID: WayWinget, Manager: "winget", Administrator: true, Script: "winget install --id version-fox.vfox -e",
+			})
+		}
+	}
+	if goos != "linux" {
+		return found
+	}
+	sudo := "sudo "
+	if options.Root {
+		sudo = ""
+	}
+	if has("apt-get") {
+		found = append(found, Command{ID: WayApt, Manager: "apt", Administrator: true, Unsigned: true, Script: `echo "deb [trusted=yes lang=none] https://apt.fury.io/versionfox/ /" | ` + sudo + `tee /etc/apt/sources.list.d/versionfox.list
+` + sudo + `apt-get update
+` + sudo + `apt-get install vfox`})
+	}
+	for _, manager := range []string{"dnf", "yum"} {
+		if has(manager) {
+			found = append(found, Command{ID: manager, Manager: manager, Administrator: true, Unsigned: true,
+				Script: `printf '[vfox]\nname=VersionFox Repo\nbaseurl=https://yum.fury.io/versionfox/\nenabled=1\ngpgcheck=0\n' | ` + sudo + `tee /etc/yum.repos.d/versionfox.repo
+` + sudo + manager + ` install vfox`})
+			break
+		}
+	}
+	// The helpers of the AUR refuse to run as root.
+	if !options.Root {
+		for _, helper := range []string{"yay", "paru"} {
+			if has(helper) {
+				found = append(found, Command{ID: WayAUR, Manager: "AUR", Administrator: true, Script: helper + " -S vfox-bin"})
 				break
 			}
 		}
 	}
 	return found
+}
+
+// scriptCommand is the install script of vfox, run with --user, which installs
+// into ~/.local/bin as the application does and needs no administrator, in the
+// version that the person is shown. It downloads into the folder that it runs in,
+// so it runs in a new one. A mirror is told both where the script is and where it
+// downloads from, as vfox documents it; the script checks no digest of the
+// download, which the application does.
+func scriptCommand(has func(program string) bool, options Options) (Command, bool) {
+	var fetch string
+	switch {
+	case !has("bash"):
+		return Command{}, false
+	case has("curl"):
+		fetch = "curl -sSL"
+	case has("wget"):
+		fetch = "wget -qO-"
+	default:
+		return Command{}, false
+	}
+	tag, version := options.Release.Tag, options.Release.Version
+	if !safeWord(tag) || !safeWord(version) {
+		return Command{}, false
+	}
+	source, github, arguments := InstallScript(tag), "https://github.com", "--user --version "+version
+	mirror, mirrored := mirrorPrefix(options.Mirror)
+	if mirrored {
+		source = update.MirrorURL(mirror, source)
+		arguments += " --vfox-installer-github-base-url=" + quote(update.MirrorURL(mirror, github))
+	}
+	return Command{
+		ID: WayScript, Manager: "install script", Mirrored: mirrored,
+		Script: `(cd "$(mktemp -d)" && ` + fetch + " " + quote(source) + " | bash -s -- " + arguments + ")",
+	}, true
+}
+
+// mirrorPrefix is the prefix of the update mirror of the settings as the script takes
+// it: an address of the web without a space or a control character; none otherwise.
+func mirrorPrefix(prefix string) (string, bool) {
+	prefix = strings.TrimSpace(prefix)
+	scheme, rest, found := strings.Cut(prefix, "://")
+	if !found || (scheme != "http" && scheme != "https") || rest == "" ||
+		strings.ContainsFunc(prefix, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return "", false
+	}
+	return prefix, true
+}
+
+// safeWord reports whether word is a tag or a version that goes into an address and
+// onto a command line as it is.
+func safeWord(word string) bool {
+	return word != "" && !strings.ContainsFunc(word, func(r rune) bool { return !plain(r, "._-+") })
+}
+
+// quote is word as one word of a shell: as it is where it has only characters that
+// need no quotes, in single quotes otherwise.
+func quote(word string) string {
+	if word != "" && !strings.ContainsFunc(word, func(r rune) bool { return !plain(r, "@%+=:,./_-") }) {
+		return word
+	}
+	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+}
+
+// plain reports whether r is an ASCII letter or digit, or one of the characters of extra.
+func plain(r rune, extra string) bool {
+	return r <= unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(extra, r))
 }

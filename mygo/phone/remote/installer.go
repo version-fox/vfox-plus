@@ -55,16 +55,24 @@ type InstallPlan struct {
 	// Path is where vfox goes, and Replaces whether a file is there already.
 	Path     string `json:"path"`
 	Replaces bool   `json:"replaces,omitempty"`
-	// Commands install vfox with a package manager of the environment instead.
+	// Commands are the other ways to install vfox, which a person runs in a terminal of
+	// the environment: those that need no administrator first.
 	Commands []PackageCommand `json:"commands"`
 }
 
-// PackageCommand installs vfox with a package manager, in a terminal. Unsigned
-// reports a repository of packages that nothing signs.
+// PackageCommand is a way to install vfox in a terminal: the install script of vfox,
+// or a package manager. ID names it (script, homebrew, scoop, winget, apt, dnf, yum or
+// aur), which a computer with an older vfox+ does not say. Administrator reports a
+// way that needs an administrator, Unsigned a repository of packages that nothing
+// signs, and Mirrored a script and a download that come through the update mirror of
+// the settings.
 type PackageCommand struct {
-	Manager  string `json:"manager"`
-	Script   string `json:"script"`
-	Unsigned bool   `json:"unsigned,omitempty"`
+	ID            string `json:"id,omitempty"`
+	Manager       string `json:"manager"`
+	Script        string `json:"script"`
+	Administrator bool   `json:"administrator,omitempty"`
+	Unsigned      bool   `json:"unsigned,omitempty"`
+	Mirrored      bool   `json:"mirrored,omitempty"`
 }
 
 // InstallsVfox reports whether the computer installs vfox in the environment. It

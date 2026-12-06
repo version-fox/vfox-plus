@@ -120,9 +120,6 @@ func TextIn(lang Language, key string) string {
 	return key
 }
 
-// registered holds the keys that Register added, for the tests to read.
-var registered = map[string]bool{}
-
 // Register adds messages of the screens: for each key, its English and its
 // Simplified Chinese text. The screens' files i18n/phone_<area>.go call it from
 // their init functions, which run before the app or any test starts, so Register
@@ -140,7 +137,6 @@ func Register(messages map[string][2]string) {
 		}
 		catalogs[English][key] = texts[0]
 		catalogs[Chinese][key] = texts[1]
-		registered[key] = true
 	}
 }
 

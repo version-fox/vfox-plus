@@ -62,7 +62,7 @@ type availChooser struct {
 // keeps the choice, and the versions list follows it once the profile is read again.
 func (r *Root) availOpenChooser(env *kit.Env, name string, search remote.ProfileSearch, current string) {
 	form := &availChooser{}
-	env.ShowDialog("availChooser", func(c kit.Ctx, close func()) kit.DialogSpec {
+	r.showDialog(env, "availChooser", func(c kit.Ctx, close func()) kit.DialogSpec {
 		query := strings.ToLower(availTrim(form.query))
 		var rows []remote.Choice
 		for _, choice := range search.Choices {

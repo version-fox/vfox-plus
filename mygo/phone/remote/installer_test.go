@@ -17,6 +17,7 @@ package remote
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"runtime"
@@ -136,5 +137,31 @@ func TestTheComputerInstallsTheReleaseOfVfoxThatItPlanned(t *testing.T) {
 	}
 	if _, err := client.In("container:none").Installer(ctx); !errors.Is(err, ErrNotFound) {
 		t.Errorf("the installer of an environment that is not listed: %v, want ErrNotFound", err)
+	}
+}
+
+// The ways to install vfox in a terminal are read as the computer says them: those that need an administrator, whose
+// repository is not signed and that come through the update mirror say so, and the commands of an older computer, which name
+// no way, are read as they were.
+func TestTheWaysToInstallVfoxAreReadAsTheComputerSaysThem(t *testing.T) {
+	var current, older Installer
+	if err := json.Unmarshal([]byte(`{"vfox":{"availability":"notFound"},"phase":"planned","plan":{"version":"1.1.0","page":"","path":"/p","commands":[`+
+		`{"id":"script","manager":"install script","script":"s","mirrored":true},`+
+		`{"id":"apt","manager":"apt","script":"a","administrator":true,"unsigned":true}]}}`), &current); err != nil {
+		t.Fatal(err)
+	}
+	want := []PackageCommand{
+		{ID: "script", Manager: "install script", Script: "s", Mirrored: true},
+		{ID: "apt", Manager: "apt", Script: "a", Administrator: true, Unsigned: true},
+	}
+	if got := current.Plan.Commands; len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("%+v", got)
+	}
+	if err := json.Unmarshal([]byte(`{"vfox":{"availability":"notFound"},"phase":"planned","plan":{"version":"1.0.9","page":"","path":"/p","commands":[`+
+		`{"manager":"apt","script":"a","unsigned":true}]}}`), &older); err != nil {
+		t.Fatal(err)
+	}
+	if got := older.Plan.Commands; len(got) != 1 || got[0] != (PackageCommand{Manager: "apt", Script: "a", Unsigned: true}) {
+		t.Errorf("%+v", got)
 	}
 }

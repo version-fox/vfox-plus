@@ -18,8 +18,10 @@ the API only. The web interface is a single page that the gateway serves (see
   [the web interface](#web-interface)). The application makes the links:
   *Pair a phone* in its settings, for the devices of the network, which copy the link to the
   gateway or scan its code.
-- A **session** cookie authenticates every route except `/auth/connect/*`. The sessions of the
-  server for other devices expire after 24 hours. Expired sessions answer 401 and must pair again.
+- A **session** cookie authenticates every route except `/auth/connect/*`. A session lasts 24 hours
+  from the pairing, or from its renewal (`POST /api/session/renew`, see [Devices](#devices)), and ends
+  sooner when its device is revoked, when other devices are turned off or the port changes, and when the
+  application quits or starts again. An ended session answers 401 and must pair again.
 - State-changing routes additionally refuse the cross-origin requests of
   browsers, with the cross-origin protection of `net/http`: a request whose
   `Sec-Fetch-Site` is not `same-origin` (or `none`), or, without that header,
@@ -30,7 +32,8 @@ the API only. The web interface is a single page that the gateway serves (see
   nothing else (see [the architecture](architecture.md#remote-front-ends)). It listens on
   `0.0.0.0` on the port of the setting `webPort` (8369 by default), over HTTPS only, while
   `webRemote` is on. Turning the setting off closes the server and every connection it holds;
-  the sessions end with it. Pairing does not survive a restart of the application.
+  the sessions end with it, as they do when the port changes. Pairing does not survive a restart of the
+  application.
 - The web interface can read and change how other devices connect and whether the
   application stays up without its window, and can quit the application (`/api/web`,
   `/api/quit`).
@@ -40,7 +43,7 @@ the API only. The web interface is a single page that the gateway serves (see
 | Method and path | Auth | Meaning |
 | --- | --- | --- |
 | `GET /auth/connect/<token>` | token | Consume the token, set the session cookie, answer `204 No Content`. Invalid, reused or expired tokens answer 403. |
-| `GET /api/token` | session | Mint another one-time pairing link for a second browser: `{url}` rendered with the caller's host. |
+| `GET /api/token` | session | Mint another one-time pairing link for a second browser: `{url}` rendered with the caller's host. The device that pairs with it is recorded as invited by the caller (see [Devices](#devices)). |
 
 The pairing code of the settings is the pairing link of the remote server, with an
 address of the computer on a network in it (`Host.RemoteLink`), as a QR code
@@ -48,6 +51,42 @@ address of the computer on a network in it (`Host.RemoteLink`), as a QR code
 `POST /api/web/pairing`), so that the phone app reads it from a photo or a picture instead of typing.
 Other devices are off by default: the settings ask for a confirmation before they
 open the computer to the network.
+
+## Devices
+
+The server knows each device that is paired with it, by an ID of its own that the list gives, and ends the access of one
+when it is told to.
+
+| Method and path | Meaning |
+| --- | --- |
+| `GET /api/devices` | The devices whose sessions last, the one that paired first first: `{devices: [{id, kind, name?, address?, pairedAt, lastSeenAt, expiresAt?, invitedBy?, current}]}`. |
+| `DELETE /api/devices/<id>` | Revoke a device (same-origin). Its session ends at once, and so do the sessions of the devices that it invited, directly or through others, the pairing links that they made and the streams that they read. Answers `{revoked: [id, …]}`, those that ended; an ID that no device has answers 404 `noSuchDevice`. A device may revoke itself: its next request answers 401. |
+| `POST /api/session/renew` | Replace the session of the caller with a new one (same-origin): `204 No Content` with the cookie of the new session, as pairing answers. It lasts 24 hours from now; the old one ends at once, and the device stays the same one of the list. A request without a session that lasts answers 401. |
+
+A device is described like this:
+
+```json
+{"id": "9f2c41d0a7b3e586", "kind": "phone", "name": "Pixel 9", "address": "192.168.1.20",
+ "pairedAt": "2026-12-01T09:00:00Z", "lastSeenAt": "2026-12-01T10:15:00Z", "expiresAt": "2026-12-02T09:00:00Z",
+ "invitedBy": "c01d7e4a52b9f368", "current": false}
+```
+
+- `kind` is `browser`, `gateway`, `phone` or `other`, and `name` says more where the request that paired the device
+  did: the browser and the system of a browser (`Firefox · Windows`), the model of a phone. It is the same in every
+  language, printable, and at most 64 characters long. Both come from the `User-Agent` of the request of the pairing
+  link: `vfox-plus-gateway` is a gateway, `vfox-plus-phone/<version> (<model>)` a phone, a `Mozilla/…` a browser, and
+  anything else is `other`, named by its product. A client that is one of the first two says so; the gateway does.
+- `address` is where the device paired from. `pairedAt`, `lastSeenAt` and `expiresAt` are times in UTC; `expiresAt` is
+  when the session ends unless it is renewed, left out where sessions last as long as the server. `lastSeenAt` is the
+  time of the last request of the device, and of the last heartbeat of its events.
+- `invitedBy` is the ID of the device whose link paired this one, left out for a link that the computer made. That
+  device may be listed no longer, because its own session ended: a device whose session ended stays on record, unlisted,
+  as long as a device that it invited is paired or a link that it made has not been used or expired, so that revoking
+  an ancestor reaches those that are left. `current` is true for the device that asks.
+- A device that pairs or is revoked is told by the `web` [event](#events).
+
+Revoking is the way to end a session early. The settings of the desktop do it (*Paired devices*, *Revoke*), and so may
+any paired device through this route: a paired device has the whole interface already, and is trusted with it.
 
 ## Web interface
 
@@ -157,6 +196,7 @@ is `startup` (the command goes into `file`), `once` (run it once) or `script`
 | `GET /api/sdks/<name>/profile` | The profile of the plugin, see below. Plugins without one answer 404. |
 | `PUT /api/sdks/<name>/search` | Choose what the plugin lists: `{value}`, the value of a choice of its profile; the default of the plugin is a choice too, and an empty value means it. The application keeps the choice in the settings, so that it is what the plugin lists from now on, in every interface and after a restart. Answers `{value}`, the choice now. An unknown value and a body without a value answer 400, a plugin whose search takes no argument (and one without a profile) 404. |
 | `GET /api/sdks/<name>/aliases` | Version aliases (`vfox.VersionAlias[]`): `{sdk, alias, target, display}`. Timeouts answer 504. |
+| `GET /api/sdks/<name>/path?version=<version>` | The directory that an installed version is in (`vfox info <name>@<version>`), for the person who copies it: `{path}`. A version that is not installed answers 404 `noSuchVersion`, one that vfox does not take 400 `invalidVersion`; vfox failures 502 and timeouts 504. |
 | `GET /api/sdks/<name>/detect` | The installs of the machine that the plugin finds and vfox does not know yet, without linking any (see [the CLI contract](vfox-cli-contract.md#sdks-on-the-machine)): `[{version, path, note?}]`. A plugin that cannot look answers 404; vfox failures 502, with `{"error": "…"}`. It looks anew each time, and [the SDKs of the system](#sdks-of-the-system) keep what it finds. Linking one is the task `link` with its `version` and `path`. |
 | `PUT /api/sdks/<name>/variables` | Set one environment variable that the profile lists: `{key, value}`, an empty value takes it away. A variable the plugin does not read, a value it does not take and a body without a key answer 400 with the reason, a plugin without a profile 404. The value joins the extra environment of the settings. A client shows a value that is among the variable's `unvetted` ones and asks before it sends it. |
 
@@ -253,7 +293,11 @@ and different environments run side by side. The queue is per process, and every
 task additionally holds a cross-process file lock of its environment next to the
 settings (`tasks.lock` for the computer, `tasks-<hash>.lock` for another) while
 its vfox process runs, so the applications of two users on one vfox data directory
-still serialize mutations.
+still serialize mutations. A command that is queued or runs already is not queued twice, but only
+where it is the last one on its plugin: a request for it after another command on that plugin
+queues it again, so that the last choice of the person is the one that holds (use 20, use 22 and
+use 20 once more ends with 20; install, uninstall and install ends installed). A command without a
+plugin, such as updating all of them, counts for every plugin.
 
 | Method and path | Meaning |
 | --- | --- |
@@ -262,8 +306,8 @@ still serialize mutations.
 | `GET /api/tasks/<id>` | One task with the newest 500 log lines. The route of the computer, as the three below it, takes a task of any environment; that of another environment only its own. |
 | `GET /api/tasks/<id>/log` | The retained full log of a failed task as plain text (404 when none was kept). |
 | `POST /api/tasks/<id>/cancel` | Cancel a queued or running task. |
-| `POST /api/tasks/<id>/retry` | Run a finished task again. |
-| `DELETE /api/tasks/finished` | Forget the finished tasks of the environment, with `?environment=all` on the route of the computer those of every environment: `{cleared: true}`. |
+| `POST /api/tasks/<id>/retry` | Run a finished task again; one that is queued or runs already, as a retry of it, is answered instead. |
+| `DELETE /api/tasks/finished` | Forget the finished tasks of the environment, with `?environment=all` on the route of the computer those of every environment, and delete the log files that failed ones kept: `{cleared: true}`. |
 
 A task names its `environment` by ID (`local` for the computer). It carries `hasFullLog` when its complete output was kept on disk. The
 queue spills every running task to per-task files under the OS user cache
@@ -298,7 +342,8 @@ and the folders of every request are linked). Unknown operations and missing fie
 The application checks the name of a `link` first, which blocks while vfox answers: a name that vfox does not take
 (`latest`, or other characters than letters, digits, `.`, `_`, `+` and `-`), one that an alias of the plugin has
 (vfox 1.1.0 would link it and break the alias), one of an installed version, and one of a linked version without
-`force` answer 400 with the reason, in English. `linkDetect` with `yes` links all that is found without that check:
+`force` answer 400 with the reason, in English, and as a [code](#errors) (`linkNameInvalid`, `linkNameInstalled`,
+`linkNameLinked` or `linkNameAlias`). `linkDetect` with `yes` links all that is found without that check:
 a client links the finds one by one with `link`.
 
 ## SDKs of the system
@@ -407,8 +452,12 @@ nothing is known, and answers what is known now; the [events](#events) say `shel
   `activatedIn` is the file that activates vfox, also where the shell does not read it; a distribution of WSL names its
   `environment`.
 - A note is `{kind, file?, command?, value?}`, with `kind` `executionPolicy`, `loginFile`, `mintty`, `globalOnly`,
-  `clinkNotStarted`, `scriptMissing`, `unreadable` or `zdotdir`; the client says it in its language. The kinds
-  `executionPolicy`, `loginFile`, `clinkNotStarted` and `scriptMissing` keep an activation from taking effect.
+  `clinkNotStarted`, `scriptMissing`, `unreadable`, `zdotdir` or `notOnPath`; the client says it in its language. The
+  kinds `executionPolicy`, `loginFile`, `clinkNotStarted`, `scriptMissing` and `notOnPath` keep an activation from taking
+  effect. For `notOnPath` the line of `file` calls vfox by its name and no new shell finds it, `value` is the folder of
+  vfox and `command` the line that calls it by its path, to put in its place. A shell's `command` is the line that the
+  application writes: it calls vfox by its path where a new shell would not find it by its name
+  ([the contract](vfox-cli-contract.md#activating-a-shell)).
 
 ## Installing vfox
 
@@ -424,15 +473,23 @@ which `HEAD`, answered 405 otherwise, tells without starting anything.
 {"vfox": {"availability": "notFound", "activations": [], "error": "…"}, "phase": "planned",
  "plan": {"version": "1.1.0", "page": "https://github.com/version-fox/vfox/releases/tag/v1.1.0",
           "path": "/home/u/.local/bin/vfox",
-          "commands": [{"manager": "apt", "script": "echo … | sudo tee /etc/apt/sources.list.d/versionfox.list\n…",
-                        "unsigned": true}]}}
+          "commands": [{"id": "script", "manager": "install script",
+                        "script": "(cd \"$(mktemp -d)\" && curl -sSL … | bash -s -- --user --version 1.1.0)"},
+                       {"id": "apt", "manager": "apt", "script": "echo … | sudo tee /etc/apt/sources.list.d/versionfox.list\n…",
+                        "administrator": true, "unsigned": true}]}}
 ```
 
 - `phase` is `idle`, `planning`, `planned`, `downloading` (with `progress`, from 0 to 1, where the size is known),
   `writing`, `done` or `failed`; `error` says why it failed, in English. A `done` install made the environment use the
   vfox at `plan.path`, as its settings say when needed.
-- `plan.replaces` is true where a file is at `plan.path` already; `plan.commands` install vfox with the package managers
-  that the environment has, `unsigned` where the repository that they add signs nothing.
+- `plan.replaces` is true where a file is at `plan.path` already. `plan.commands` are the other ways to install vfox, which a
+  person runs in a terminal of the environment, those that need no administrator first
+  ([the contract](vfox-cli-contract.md#installing-vfox) lists them): `id` names the way (`script`, the install script of
+  vfox, `homebrew`, `scoop`, `winget`, `apt`, `dnf`, `yum` or `aur`); `administrator` is true for a way that needs an
+  administrator, which the clients keep behind a "more ways"; `unsigned` is true where the repository that it adds signs
+  nothing; `mirrored` is true for a script and a download that come through the update mirror of the settings. What is
+  false is left out. An older vfox+ sends neither `id`, `administrator` nor `mirrored`, so a client lists its commands as it
+  listed them, without saying that they need no administrator; a client that does not know a field ignores it.
 - An environment that is stopped is not started: planning there fails.
 
 ## Health
@@ -471,7 +528,13 @@ A finding is `{id, severity, sdk, version, message, detail?, hints, fix, ignored
 `{source, alias?}` (remote URLs only) or from a `multipart/form-data` upload
 (`file` plus optional `alias`, at most 33 MiB). vfox gets a copy of an upload in
 a new directory, of its user only, of its temporary directory in the environment,
-which the task finalizer deletes. Answers 201 with the task.
+which the task finalizer deletes (and a file of the form that the temporary directory
+kept while the upload was read, which is deleted once it is); vfox moves the file away when it adds it, even when
+that fails, so a retry of the task (`POST /api/tasks/<id>/retry`) writes a new copy
+of the file, which the task keeps for that if it is no larger than 4 MiB. The retry of
+a plugin that the person added from a file of the computer copies that file again, as it
+is then. A retry that cannot make its copy is a task that failed, with the reason.
+Answers 201 with the task.
 
 ## Projects
 
@@ -495,9 +558,12 @@ whose own path it then uses; no request names a folder of the machine for the ap
 
 `source` is `added`, or `container` for the project of a development container, which cannot be forgotten.
 `error` says why a project cannot be read. `file` says whether it has a `.vfox.toml`. A tool is missing without
-`current`, the version that vfox puts in effect in the folder; it can be installed when it is missing and has no
-`candidates`, installed versions that the written version names in part or by an alias. `plugin` says whether the
-plugin is added; installing adds it.
+`current`, the version that vfox puts in effect in the folder; it can be installed when it is missing, has no
+`candidates`, installed versions that the written version names in part or by an alias, and is not `refused`.
+`refused` is left out where vfox may be asked for the tool; it is `path` where the plugin name or the version is
+a path (see [the CLI contract](vfox-cli-contract.md#process)), which vfox would take into the paths of its folders,
+and `invalid` where it is not one that vfox takes. Clients say why instead of offering to install it; no request
+installs it. `plugin` says whether the plugin is added; installing adds it.
 
 ## Scene
 
@@ -549,8 +615,8 @@ changes. Methods other than `GET` answer `405`.
 | --- | --- |
 | `GET /api/settings` | The editable GUI settings: `{vfoxExecutable, extraEnvironment, language, updateMirror}`; `vfoxExecutable` and `extraEnvironment` are those of the environment of the route. The mirror prefixes GitHub downloads of releases and plugin profiles, e.g. `https://gh-proxy.org/`. |
 | `PUT /api/settings` | Update them (`language` is `system`, `english` or `simplifiedChinese`). Unknown languages answer 400. |
-| `GET /api/web` | How other devices connect, and whether the application stays up without its window: `{remote, port, lightweight, listening, addresses[], publicAddress, tunnel, fingerprint, selfSigned, error}`. `remote`, `port` and `lightweight` are the settings `webRemote`, `webPort` and `lightweight`; the rest says what the remote server made of them: whether it is `listening`, the `addresses` of the computer on its networks (IPv4 first), the `publicAddress` at which something else publishes the server (the setting `webPublicAddress`, or the address of the Cloudflare quick tunnel while the application publishes it through one, in which case `tunnel` is true; empty when there is none), the SHA-256 `fingerprint` of its certificate and whether the application made it (`selfSigned`), and `error` when other devices are allowed and cannot connect (the port is taken, the certificate does not load). |
-| `PUT /api/web` | Change any of `{remote, port, lightweight}` (same-origin). A `port` outside 1024 to 65535 answers 400. The answer is the new `GET /api/web`, which may still show the servers as they were: they follow the settings at once, and the page learns of it by the `web` event. |
+| `GET /api/web` | How other devices connect, and whether the application stays up without its window: `{remote, port, lightweight, listening, addresses[], publicAddress, tunnel, fingerprint, selfSigned, error}`. `remote`, `port` and `lightweight` are the settings `webRemote`, `webPort` and `lightweight`; the rest says what the remote server made of them: whether it is `listening`, the `addresses` of the computer on its networks (IPv4 first), the `publicAddress` at which something else publishes the server (the setting `webPublicAddress`, or the address of the Cloudflare quick tunnel while the application publishes it through one, in which case `tunnel` is true; empty when there is none; a tunnel that ends on its own, because its program exits, is taken down with its address, and the `web` event says so), the SHA-256 `fingerprint` of its certificate and whether the application made it (`selfSigned`), and `error` when other devices are allowed and cannot connect (the port is taken, the certificate does not load). |
+| `PUT /api/web` | Change any of `{remote, port, lightweight}` (same-origin). A `port` outside 1024 to 65535 answers 400 `invalidPort`. A port that cannot be listened on, such as one that is in use, answers 409 `portUnavailable` and changes nothing: the server binds it before the setting is saved. The answer is the new `GET /api/web`. A change that ends the connection of the caller, which turning other devices off and moving the port do, is answered before it is applied: the answer is whole, says `Connection: close`, and the server applies the change a moment later, so that `listening` and `port` say how it will be. The sessions end with the move, and the devices pair again; a client says so before it asks. Any other change is applied before the answer. |
 | `POST /api/web/pairing` | Make a pairing link for a device on the network (same-origin): the body may name the `host`, one of the `addresses` or the `publicAddress`, and answers `{url, svg}`, the link and its QR code as an SVG. 409 when other devices cannot connect or the address is none of the computer's. |
 | `POST /api/quit` | Quit the application (same-origin): answers 202 `{quitting: true}` and quits shortly after. Cancels the tasks that run. |
 | `PUT /api/config` | Set one vfox key: `{key, value}`. vfox failures answer 502 with its message. |
@@ -566,10 +632,129 @@ client refetches what changed. Kinds: `hello` (after connecting), `task`,
 `system` (what is known of the [SDKs of the system](#sdks-of-the-system) changed, which happens as each plugin
 ends its look, and when something puts what was found out of date), `shells` (what is known of the
 [shells](#shells) changed), `installer` ([installing vfox](#installing-vfox) went on), `environments` (the list of environments, or
-whether they are being looked for, changed) and `web` (the connections of other devices, or the seed of the
-[theme](#theme), changed). A
+whether they are being looked for, changed) and `web` (the connections of other devices, the [devices](#devices) that
+are paired, or the seed of the [theme](#theme), changed). A
 `: ping` heartbeat comment every 25 seconds keeps proxies from closing idle
-connections.
+connections. It is also how a client tells that the computer is there: a network that was
+cut without a word leaves the connection open, and so does a computer that hangs while its
+system still answers, which TCP alone tells in minutes or never. The phone app takes a stream
+that is silent for 65 seconds as broken (see [the phone app](#the-phone-app)).
+
+A stream ends when the session that opened it ends: when that session would expire, even if the device renewed it
+meanwhile (a renewal ends nothing that is open, and a client that reads on connects again with its new session), and at
+once when its device is revoked. The client that asks again is told 401 if the session is gone.
+
+## Errors
+
+A request that is refused or fails answers with a status and a JSON body, with the type `application/json`:
+
+```json
+{"error": "Choose a port between 1024 and 65535.", "code": "invalidPort", "params": {"min": "1024", "max": "65535"}}
+```
+
+`error` says why, in English. `code` names the reason and `params` the values that the message names, which a client
+says in its own words; both are left out of an answer that only passes on what another program said, such as vfox, in
+its own words. A client says the codes that it knows and shows `error` for the others: a code keeps its meaning, so
+that a code that is new needs no new client, and a client that reads `error` alone, as every client did before the codes,
+still works. The web interface has words in both languages for every code below, and a test of the server keeps its
+list the same as this one (`mygo/pair/refusal.go`).
+
+| Code | Status | Params | Why |
+| --- | --- | --- | --- |
+| `notPaired` | 401 | | The request carries no session that lasts. |
+| `crossSite` | 403 | | A page of another site made a request that changes something. |
+| `methodNotAllowed` | 405 | | The route does not take the method. |
+| `noSuchEndpoint` | 404 | | There is no such route: the server may be older than the client. |
+| `invalidRequest` | 400 | | The body cannot be read. |
+| `requestTooLarge` | 413 | | The body is larger than the server takes (see [Limits](#limits)). |
+| `requestTooSlow` | 408 | | The body did not arrive in time (see [Limits](#limits)). |
+| `timeout` | 504 | | vfox did not answer in time; what the request changes may still change (see [Timeouts](#timeouts)). |
+| `serverFailed` | 500, 502 | | The server could not do what was asked; `error` says why. |
+| `vfoxOutdated` | 400, 502 | `version`, `minimum` | vfox is older than the change needs: 400 for a task or a plugin, else 502. |
+| `vfoxNotFound` | 502 | `reason` | vfox cannot be started. |
+| `environmentNotRunning` | 502 | | The environment does not run. |
+| `environmentUnreachable` | 502 | `reason` | The environment cannot be reached. |
+| `noSuchEnvironment` | 404 | | There is no environment with that ID. |
+| `missingFields` | 400 | | The request lacks what it needs; `error` says what. |
+| `unknownOperation` | 400 | | The task has no known operation. |
+| `scopeNotOffered` | 400 | | From another device, only the global scope and the listed projects are changed. |
+| `pluginSourceRefused` | 400 | | A plugin is added from the registry or a URL, never from a file of the computer. |
+| `notInRegistry` | 400 | | Only a plugin of the registry is added with its installs linked (`addAndLink`). |
+| `invalidPluginName` | 400 | `name` | The name is none of a plugin. |
+| `invalidAlias` | 400 | `alias` | The name is none that an alias has. |
+| `invalidVersion` | 400 | `version` | vfox takes no version of that name. |
+| `linkNameInvalid` | 400 | `name` | The name cannot name a linked version. |
+| `linkNameInstalled` | 400 | `sdk`, `name` | A version of that name is installed. |
+| `linkNameLinked` | 400 | `sdk`, `name`, `target` | A folder is linked under that name already. |
+| `linkNameAlias` | 400 | `sdk`, `name`, `target` | An alias has that name. |
+| `noSuchTask` | 404 | | No task has the ID. |
+| `noTaskLog` | 404 | | No full log was kept for the task. |
+| `uploadUnreadable` | 400 | | The uploaded file cannot be read. |
+| `projectNotSuggested` | 400 | | Another device adds the folders that the computer suggests only. |
+| `noSuchProject` | 404 | | The project is not listed. |
+| `noDirectory` | 400 | `path` | The folder is not there. |
+| `installRunning` | 400 | | vfox is being installed already. |
+| `notPlanned` | 409 | | The release to install is not the one that was planned. |
+| `noSuchPlugin` | 404 | `name` | vfox knows no plugin of that name: it says so for a name that is not added, which the server answers as 404 and not as a failure of vfox. |
+| `noSuchVersion` | 404 | `name`, `version` | No version of the plugin is installed under that name. |
+| `noProfile` | 404 | `name` | The application knows nothing more of the plugin. |
+| `noSearchChoice` | 400, 404 | `name` | The plugin offers no choice of what it lists. |
+| `unknownSearch` | 400 | `name`, `value` | The plugin lists no such choice. |
+| `detectUnsupported` | 404 | `name` | The plugin cannot look for the installs of the computer. |
+| `unknownVariable` | 400 | `name`, `key` | The plugin does not read the variable. |
+| `variableNotAddress` | 400 | `key` | The variable takes an address that starts with `http://` or `https://`. |
+| `variableNotChoice` | 400 | `key` | The variable takes one of its listed values. |
+| `variableNotText` | 400 | `key` | The variable takes one short line of text. |
+| `noPairing` | 404 | | This server cannot pair other devices. |
+| `noQuit` | 404 | | This server cannot end the application. |
+| `otherDevicesOff` | 409 | | Other devices are not allowed to connect. |
+| `noSuchAddress` | 409 | | The computer has no such address on a network. |
+| `noSuchDevice` | 404 | | No paired device has the ID. |
+| `invalidPort` | 400 | `min`, `max` | The port is none that other devices may connect to. |
+| `portUnavailable` | 409 | `port`, `reason` | The port cannot be listened on, and nothing was changed. |
+| `unknownLanguage` | 400 | | The application has no such language. |
+| `gatewayNotPaired` | 401 | | The gateway is paired with no vfox+, or its session ended (see [the gateway](#the-gateway)). |
+| `instanceUnreachable` | 502 | `address`, `reason` | The gateway cannot reach vfox+. |
+| `instanceCertificate` | 502 | `address`, `fingerprint`, `trusted` | The certificate of vfox+ is not the one that the gateway trusts. |
+| `instanceChanged` | 502 | | The gateway was paired with another vfox+ while the request was under way. |
+| `sessionRenewed` | 503 | | The gateway renewed its session while the request was under way, and it cannot send it again (see [the gateway](#the-gateway)). |
+| `gatewayRenews` | 403 | | The session of the gateway is the gateway's to renew. |
+
+What is not JSON is the pages of the gateway, which a browser opens and a person reads (the answer to a pairing link that does not
+work is one of them, a `403` page that says why and what to do; see [the gateway](#the-gateway)); the web app manifest; and a
+log, which is text.
+
+## Timeouts
+
+A request waits for vfox for two minutes at most, however many things it waits for: the time begins once the server has
+read the request, and is one for all of them together (a search, the versions that it needs, the aliases). What happens
+when it is over depends on the route.
+
+- A route that can answer what it has does, and says that it is not all: the inventory with `complete: false`, the
+  sections that did not finish as they were, and the projects and the scene with what is known now.
+- Any other stops waiting and answers 504 `timeout`: the health check, the looks of `/api/sdks/<name>/…` and
+  `detect`, and what changes something, such as a key of the configuration, or the plugin that a task adds. The 504 of
+  a change says that it may still happen: vfox goes on, and the [events](#events) tell.
+- Starting an environment (`POST /api/environments/<id>/start`) has two minutes and fifteen seconds: connecting to
+  an SSH host waits for the person to answer its question for two minutes by itself, and says why it failed after that.
+- A task has no time limit: it runs for as long as it takes.
+
+## Limits
+
+What a request may keep of the server, so that a client that stalls or lies cannot hold it.
+
+- **Bodies.** The body of a request is at most 1 MiB, but for the file of a plugin (`POST /api/plugins`), which may be
+  33 MiB. A larger one answers 413 `requestTooLarge`.
+- **The time of a body.** A paired device has a minute to send the body of a request, and ten minutes for the file of a
+  plugin; one that is later answers 408 `requestTooSlow`. A request that is not paired, or that is refused before its
+  body is read, has a second: nothing that is not paired sends a body, so the server answers (`401`, `403`, `404`, …)
+  without waiting for it, and over HTTP/1 closes the connection with the answer.
+- **Headers and idle connections.** The headers of a request have ten seconds to arrive, the handshake of TLS
+  included. A connection that has no request is closed after two minutes. The events, which have no body, are bounded by
+  neither: they last as long as their session.
+
+The gateway keeps the same times for its browsers: for the headers, the body and the idle connection. The size of a
+body is the instance's to refuse, and it does so for a body that the gateway forwards to it.
 
 ## TLS
 
@@ -619,8 +804,18 @@ It keeps one computer.
   Either way it is apart from the saved address and fingerprint, which hold no secret. It sends the cookie
   with every call and with the event stream, and it does not follow redirects, so the cookie goes
   only to the address of the computer. *Disconnect* (in *Settings → This phone*) forgets the
-  computer and the session on the phone. The API has no call that ends a session on the computer,
-  so the phone does not ask the computer to end it.
+  computer and the session on the phone. It does not end the session on the computer, which lasts until it
+  expires or the phone is revoked there (see [Devices](#devices)).
+- **Name.** Every request of the phone says `User-Agent: vfox-plus-phone/<version> (<model>)`: the pairing link, the
+  calls and the event stream alike. The version is the one that mygo packaged the app with (`mygo.json`), and the
+  model is that of the phone as Android names it (`Build.MODEL`, such as `Pixel 9`, which needs no permission), left
+  out, with its parentheses, where it is not known, as it is on a computer. The computer lists a paired device by the
+  `User-Agent` of the request that paired it ([Devices](#devices)), so this is what has it list the phone as a phone,
+  named by its model, and not as another device. The characters that would end the comment or the header (the
+  parentheses, what cannot be printed) are left out of the model, and it is cut to 64 characters. The model is known
+  once the app is ready, a moment after it starts: the requests of that moment say `vfox-plus-phone/dev`, the product
+  alone, and the pairing, which the person starts, comes later. The check of the certificate (*Probe*) is a TLS
+  handshake and no request, so it says nothing.
 - **Events.** While the app is in the foreground, the phone keeps `GET /api/events` open with the
   session and reads its `event:` lines. Each kind marks what it names as out of date: `hello`
   (everything, and the phone is paired), `task` (the tasks), `inventory` of the chosen environment
@@ -632,6 +827,13 @@ It keeps one computer.
   when the app goes to the background; when the app comes back, the phone connects again and loads
   everything anew. A broken stream is tried again after three seconds. An answer of `401` means that
   the computer no longer accepts the session, and the phone asks the person to pair again.
+  A stream is also broken when it says nothing for 65 seconds, from the request on: the computer
+  pings every 25 seconds, so two pings are missed and a third is not waited for, and the phone shows
+  the computer as unreachable a minute or so after it went silent. What the callbacks take is not
+  counted. A silent stream also has the connections that the phone keeps closed, as they may be dead
+  ones. The phone also has the system probe a connection that is idle: after 15 seconds of silence,
+  three times, 15 seconds apart. A call that waits on a computer that is gone, such as a
+  long one for vfox, fails within a minute too, and not at the bound of 150 seconds.
 - **Environments.** The phone shows one environment at a time, the computer itself when the app
   starts and after a new pairing. It makes the calls about vfox on the routes of the chosen
   environment, lists the tasks of every environment, and refuses a change where vfox is outdated
@@ -647,7 +849,8 @@ It keeps one computer.
   settings and how other devices connect; `POST /api/web/pairing` makes a pairing link for another
   device, which the phone shows as text and as a QR code; and `POST /api/quit` quits the application
   on the computer, after the person confirms it. A call waits for its answer for at most 150 seconds,
-  which is longer than the two minutes that the server waits for vfox before it answers `504`. The
+  which is longer than the two minutes that the server waits for vfox (two minutes and fifteen seconds for an
+  environment to start) before it answers `504`. The
   phone accepts an answer of up to 64 MiB, the size of the largest answer, a full task log.
 
 ## The gateway
@@ -657,25 +860,61 @@ of one instance to the browsers that are paired with it, over HTTPS on port 8080
 protocol twice. To its browsers it is a server: the same one-time links (`/auth/connect/<token>`, five
 minutes) and sessions (24 hours), with the cookie `vfox-plus-gateway`. To the remote server of an
 instance it is a client, as the phone app is: a pairing link that a person pasted, the session cookie
-`vfox-plus-session`, and the certificate trusted by the roots or by a fingerprint.
+`vfox-plus-session`, and the certificate trusted by the roots or by a fingerprint. It names itself in the
+`User-Agent` of its requests, `vfox-plus-gateway`, so that the instance lists it as a gateway (see
+[Devices](#devices)).
 
 | Route | Answered by | Notes |
 | --- | --- | --- |
-| `GET /` | the gateway | The page that says how to pair, for a browser that is not paired; for one that is, the instance it is paired with and the forms below. |
-| `GET /auth/connect/<token>` | the gateway | Pairs the browser: `303` to `/app` when the gateway is paired with an instance, to `/` when it is not. `403` for a link that is not valid, was used or expired. |
+| `GET /` | the gateway | The page that says how to pair, for a browser that is not paired; for one that is, the instance it is paired with (or none, or a session that ended) and the forms below. Its body says which page it is (`data-page`, and `data-state` of the page of a paired browser: `unpaired`, `ended` or `paired`). |
+| `GET /auth/connect/<token>` | the gateway | Pairs the browser: `303` to `/app` when the gateway is paired with an instance, to `/` when it is not. `403`, a page that says why and what to do, for a link that is not valid, was used or expired. |
 | `GET /api/token` | the gateway | A session of the gateway: `{"url": "https://<host of the request>/auth/connect/<token>"}`, a link for a second browser. |
-| `POST /gateway/connect` | the gateway | A paired browser, from the page, with the form field `link`: a pairing link of an instance. `303` to `/app` when the gateway is paired with it; `200` with the fingerprint to compare when nobody vouches for its certificate and it is not the one that was trusted; `400` when it is not a pairing link (an address that is not a host name or an IP address, with a port from 1 to 65535 or none, is not one); `403` when the instance refused it; `502` when it cannot be reached. |
+| `POST /gateway/connect` | the gateway | A paired browser, from the page, with the form field `link`: a pairing link of an instance. `303` to `/app` when the gateway is paired with it; `200` with the fingerprint to compare when nobody vouches for its certificate and it is not the one that was trusted; `400` when it is not a pairing link (an address that is not a host name or an IP address, with a port from 1 to 65535 or none, is not one); `403` when the instance refused it; `502` when it cannot be reached. What went wrong is a banner of the page of the gateway, which keeps the link in its field. |
 | `POST /gateway/trust` | the gateway | `link` and `fingerprint`, from the page that shows it: pairs with the certificate that has that fingerprint (`409` when the certificate at the address is not the one that was shown). |
 | `POST /gateway/invite` | the gateway | A page with a link for another browser. |
-| `POST /gateway/forget` | the gateway | Forgets the instance and the session at it; `303` to `/`. |
+| `GET /gateway/forget` | the gateway | The question before the gateway forgets its instance, a page that says what happens (`200`), and changes nothing. `401` for a browser that is not paired; `303` to `/` when the gateway is paired with none. |
+| `POST /gateway/forget` | the gateway | The answer to the question: forgets the instance and the session at it; `303` to `/`. |
+| `POST /gateway/language` | the gateway | A page that is the answer to a form, shown again in the language that `?lang=` of the request says: `page` (`trust` or `invite`) with the fields that the page carries (`link`, and for `trust` `fingerprint`). It pairs with nothing and makes no link; any other page is `303` to `/`. |
 | `GET /app` | the gateway | The single page of the interface, for a browser that is paired with the gateway while the gateway holds a session at an instance: `200`, `Cache-Control: no-store`, and no request to the instance (the page makes its calls to `/api/*`). Any other browser is redirected to `/` (`302`). |
 | `GET /manifest.webmanifest` | the gateway | The web app manifest of the page, to any browser, with no session. `GET` and `HEAD`; another method answers `405` with `Allow: GET, HEAD`. |
+| `/api/session/renew` | the gateway | Refused to a paired browser, whatever the method: `403` `gatewayRenews`. The session at the instance is the gateway's, which renews it by itself (see below), and one that a browser renewed would be taken from the gateway. |
 | `/api/*` | the instance | Forwarded with the session of the gateway. |
 
 The forms of the gateway need a paired browser (`401`), the origin of the gateway (`403`) and at most 8 KiB
-(`400`). A route of the instance, for a browser that is not paired with the gateway, is `401` with a message in
-plain text; and so is every route when the gateway is paired with no instance or its session ended, but then the
-answer says so in the form that the interface reads errors in, `{"error": "…"}`. When the instance cannot be reached the API answers `502` in the same
-form, and the page of the interface is still served: it shows what its calls get.
+(`413`; a form that cannot be read is `400`, and one whose body is late `408`), and answer in HTML: a form that is refused is
+a page, with the layout of the others, that says why and what to do. So are any other path (`404`) and a form asked for by a method
+that it does not take (`405`, with `Allow`). The pages are in one language at a time, English or Simplified Chinese: that of `?lang=` in the
+request (the person's choice, which the gateway keeps for a year in the cookie `vfox-plus-gateway-language`, a cookie that holds
+nothing else and is made only for a choice), else of that cookie, else the first that `Accept-Language` asks for (every Chinese
+tag is Simplified), else English. They say it in `lang` and `Content-Language` (`en`, `zh-CN`), are `Cache-Control: no-store` and vary by
+`Accept-Language` and `Cookie`, and carry a Content-Security-Policy that allows no source (`default-src 'none'`), inline data for the icon, the
+gateway's own forms, and the one style and the one script of the page by a nonce that is made for the answer (`style-src` and `script-src`
+`'nonce-…'`; `unsafe-inline` is in neither). What the gateway refuses on a route of `/api/*` is [JSON with a code](#errors), as
+the instance's refusals are: `401` `notPaired` for a browser that is not paired, `401` `gatewayNotPaired` for every route
+when the gateway is paired with no instance or its session ended, `403` `crossSite` for a request of another site, `408`
+`requestTooSlow` for a body that is late, and `502` `instanceUnreachable` or `instanceCertificate` when the instance
+cannot be reached or does not have the certificate that was trusted; the page of the interface is still served then:
+it shows what its calls get. What the instance answers is passed on as it is, its `401` too.
 Everything of the browser that identifies it (its cookies, `Origin`, `Referer`, the `Forwarded` headers)
 stays with the gateway, and the `Set-Cookie` of the instance does not reach the browser.
+
+**Renewing.** The gateway renews its session at the instance when it starts and every six hours, with
+`POST /api/session/renew` (see [Devices](#devices)): it stays the same device of the instance, with a session that lasts
+24 hours from the renewal. An instance that has no such route (`404`) is older than the gateway, which says so: it
+cannot renew its session, which then ends within a day, and that instance has to be updated. A renewal ends the session
+before it at once, so that a request of a browser that was on its way with that one is refused, and the gateway does not
+take that for the end of its session: it sends the request again with the new one. It keeps the body of a request
+for that, up to 1 MiB; a request with a larger body, the file of a plugin, answers `503` `sessionRenewed` and the client
+sends it again.
+
+**Leaving a pairing.** What the gateway forwards ends with the pairing that it was forwarded for. When the gateway is
+paired with another instance, forgets its instance, or learns that its session ended (the instance answers `401`, or a
+renewal says so), the requests that are under way, the events among them, end, and the connections to the instance
+close. A request that was under way answers `502` `instanceChanged` where the gateway has another instance now, and `401`
+`gatewayNotPaired` where it has none. The instance also ends the events of a gateway that it revokes (see
+[Devices](#devices)): the browser that reads them through the gateway sees them end, asks again, and is told that the
+gateway is not paired.
+
+**Invited devices.** The browsers of the gateway are the gateway's, and the instance does not know them. A device that
+pairs with a link that was made through the gateway (*Pair a phone* in the interface that it shows, which is `POST
+/api/web/pairing`) is recorded as invited by the gateway, so that revoking the gateway at the instance revokes it too.

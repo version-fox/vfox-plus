@@ -23,6 +23,7 @@ import (
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 )
 
 // Machine is a machine whose shells are found and activated: the one of the
@@ -111,7 +112,25 @@ func (m Machine) Detect(ctx context.Context) (Detection, error) {
 	if err != nil {
 		return Detection{}, err
 	}
+	// What a person copies, and what Activate writes, is the line that this machine
+	// runs: calling vfox by its path where a new shell does not find it by its name.
+	for i, shell := range found {
+		if activation, ok := m.activation(shell.VfoxShell); ok && shell.Kind != vfox.ActivationScript {
+			found[i].Command = activation.Command
+		}
+	}
 	return Detection{Shells: defaultFirst(found), Available: Offers(system, found)}, nil
+}
+
+// activation is how the shell that vfox calls name is activated on this machine, as
+// vfox says it, but for the program: vfox is called by its name where a new shell
+// finds it so, and by its path where it does not (see Calling of vfox.Activation).
+func (m Machine) activation(name string) (vfox.Activation, bool) {
+	activation, ok := vfox.ActivationOf(name)
+	if !ok || m.reach().byName {
+		return activation, ok
+	}
+	return activation.Calling(m.Vfox, m.OS), ok
 }
 
 // variable is the environment variable called name, whatever its case on Windows,

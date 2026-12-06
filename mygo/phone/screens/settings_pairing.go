@@ -60,7 +60,7 @@ type settingsPairing struct {
 func (r *Root) settingsOpenPairing(k kit.Ctx) {
 	web, _ := r.service.Web().Value()
 	st := &settingsPairing{}
-	k.Env.ShowDialog("set-pairing", func(c kit.Ctx, closeDialog func()) kit.DialogSpec {
+	r.showDialog(k.Env, "set-pairing", func(c kit.Ctx, closeDialog func()) kit.DialogSpec {
 		return r.settingsPairingDialog(c, st, closeDialog)
 	})
 	r.settingsRequestPairing(st, settingsInitialHost(web))

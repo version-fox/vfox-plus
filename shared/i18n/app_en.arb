@@ -563,6 +563,14 @@
   "@projectsPluginMissing": {
     "description": "The plugin of a tool is missing."
   },
+  "projectsRefusedPath": "Refused: with a path as a name or version, vfox could delete other folders",
+  "@projectsRefusedPath": {
+    "description": "A tool of a project whose plugin name or version is a path, such as one with / or \\: vfox+ does not ask vfox for it."
+  },
+  "projectsRefusedName": "Refused: vfox takes no such plugin name or version",
+  "@projectsRefusedName": {
+    "description": "A tool of a project whose plugin name or version vfox cannot be asked for, such as one with spaces or @."
+  },
   "projectsRemove": "Remove from list",
   "@projectsRemove": {
     "description": "Forgets a project."
@@ -768,7 +776,27 @@
   },
   "installVfoxOrTerminal": "Or run in a terminal",
   "@installVfoxOrTerminal": {
-    "description": "Above the commands of package managers."
+    "description": "Above the other ways to install vfox, which a person runs in a terminal."
+  },
+  "installVfoxNoAdministrator": "These need no administrator.",
+  "@installVfoxNoAdministrator": {
+    "description": "Under installVfoxOrTerminal, above the ways to install vfox that need no administrator: the install script of vfox, Homebrew and Scoop."
+  },
+  "installVfoxMore": "More ways, which need an administrator",
+  "@installVfoxMore": {
+    "description": "Opens and closes the part of the install dialog that lists the ways to install vfox that need an administrator, such as apt, dnf and WinGet."
+  },
+  "installVfoxScript": "The install script of vfox",
+  "@installVfoxScript": {
+    "description": "The name of the install script that vfox publishes, as one of the ways to install vfox in a terminal."
+  },
+  "installVfoxNoteScript": "Installs into ~/.local/bin. Checks no digest of the download.",
+  "@installVfoxNoteScript": {
+    "description": "Under the install script of vfox, on Linux and macOS: where it installs, and that, unlike the install that the application does, nothing checks the SHA-256 of what it downloads."
+  },
+  "installVfoxNoteMirror": "Your update mirror serves it unchecked.",
+  "@installVfoxNoteMirror": {
+    "description": "Under the install script of vfox, where the update mirror of the settings is set: the script and its download come through the mirror, which is trusted with them."
   },
   "installVfoxUnsigned": "{manager} (its packages are not signed)",
   "@installVfoxUnsigned": {
@@ -1173,7 +1201,7 @@
   "@installNameRequired": {
     "description": "Shown when the name of the version is empty."
   },
-  "installNameInvalid": "A version name has no spaces and does not start with a dash.",
+  "installNameInvalid": "A version name has no spaces, / or \\, and does not start with a dash.",
   "@installNameInvalid": {
     "description": "Shown when the name of the version cannot be passed to vfox."
   },
@@ -1674,6 +1702,8 @@
   "@settingsPublishDownloadFailed": { "description": "Tells why the tunnel program was not downloaded.", "placeholders": { "reason": { "type": "String" } } },
   "settingsPublishFailed": "The tunnel could not start: {reason}",
   "@settingsPublishFailed": { "description": "Tells why the tunnel did not start.", "placeholders": { "reason": { "type": "String" } } },
+  "settingsPublishEnded": "The tunnel stopped: {reason}",
+  "@settingsPublishEnded": { "description": "Says that the public tunnel ended on its own, and why.", "placeholders": { "reason": { "type": "String", "example": "cloudflared ended (exit status 1)" } } },
   "webPortInvalid": "Choose a port between {min} and {max}.",
   "@webPortInvalid": {
     "description": "Says that the port is not one that can be used.",
@@ -1724,6 +1754,30 @@
   "@webQuitConfirmTitle": { "description": "Title of the dialog that asks whether to end the application." },
   "webQuitConfirmBody": "vfox+ ends, and the connections of other devices with it. Tasks that are running are cancelled.",
   "@webQuitConfirmBody": { "description": "Warns about what quitting means." },
+  "webDevices": "Paired devices",
+  "@webDevices": { "description": "Heading of the list of the devices that are paired with this computer." },
+  "webDeviceBrowser": "Browser",
+  "@webDeviceBrowser": { "description": "What a paired device is: a web browser." },
+  "webDeviceGateway": "Gateway",
+  "@webDeviceGateway": { "description": "What a paired device is: the gateway of vfox+, the Docker image that serves the web interface." },
+  "webDevicePhone": "Phone",
+  "@webDevicePhone": { "description": "What a paired device is: a phone with the phone app." },
+  "webDeviceOther": "Other device",
+  "@webDeviceOther": { "description": "What a paired device is when it does not say." },
+  "webDeviceSeen": "Paired {paired} · last seen {seen}",
+  "@webDeviceSeen": { "description": "When a device was paired, and when it asked for something last.", "placeholders": { "paired": { "type": "String", "example": "2026-11-30 09:00" }, "seen": { "type": "String", "example": "2026-11-30 10:15" } } },
+  "webDeviceFrom": "From {address}",
+  "@webDeviceFrom": { "description": "The address that a device paired from.", "placeholders": { "address": { "type": "String", "example": "192.168.1.20" } } },
+  "webDeviceInvitedBy": "Invited by {device}",
+  "@webDeviceInvitedBy": { "description": "Which paired device made the link that paired a device.", "placeholders": { "device": { "type": "String", "example": "Gateway" } } },
+  "webDeviceInvitedByGone": "Invited by a device that is no longer paired",
+  "@webDeviceInvitedByGone": { "description": "Says that the device that made the link of a device is gone." },
+  "webDeviceRevoke": "Revoke",
+  "@webDeviceRevoke": { "description": "Button that ends the access of a paired device, and confirms doing so." },
+  "webDeviceRevokeTitle": "Revoke this device?",
+  "@webDeviceRevokeTitle": { "description": "Title of the dialog that asks whether to revoke a paired device." },
+  "webDeviceRevokeBody": "{device} loses access at once, and so does every device that it invited. It can pair again with a new link.",
+  "@webDeviceRevokeBody": { "description": "Warns about what revoking a device means.", "placeholders": { "device": { "type": "String", "example": "Phone" } } },
   "trayToolTip": "vfox+ is running in the background",
   "@trayToolTip": { "description": "Hover text of the icon in the tray, which stands for the application while its window is closed." },
   "trayOpen": "Open vfox+",
@@ -2852,6 +2906,18 @@
     "description": "A note about Zsh.",
     "placeholders": {
       "file": {
+        "type": "String"
+      }
+    }
+  },
+  "shellNoteNotOnPath": "{file} calls vfox by its name, but new terminals do not find it: its folder, {value}, is not on their PATH. Change that line to call it by its path:",
+  "@shellNoteNotOnPath": {
+    "description": "A note about a shell whose startup file activates vfox with a line that calls it by its name, which no PATH of a new terminal finds; the line that calls it by its path follows, to copy.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      },
+      "value": {
         "type": "String"
       }
     }

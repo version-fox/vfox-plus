@@ -91,7 +91,7 @@ func TestTheOverviewDrawsTheMapOrListsWhatIsInUse(t *testing.T) {
 		t.Error("the choice of the lists is not kept")
 	}
 	// Another window of the same phone reads the choice.
-	again, err := New()
+	again, err := newQuietRoot()
 	if err != nil {
 		t.Fatal(err)
 	}

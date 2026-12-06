@@ -18,14 +18,34 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/core/shells"
 	"github.com/version-fox/vfox-plus/mygo/internal/fakeshells"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
+
+// systemTapUntil taps the element that shows text, and draws frames until the frame shows wanted, which the tap is for. A
+// tap that is lost all the same (one was, in a run of CI of the unit tests, and two in a few hundred runs on a machine kept
+// busy) is made again where nothing shows after two seconds, up to three times, and then the test fails with the frame.
+func systemTapUntil(t *testing.T, tt *ui.Tester, text, wanted string) {
+	t.Helper()
+	for range 3 {
+		systemTap(t, tt, text)
+		for deadline := time.Now().Add(2 * time.Second); !hasText(tt, wanted) && time.Now().Before(deadline); {
+			time.Sleep(5 * time.Millisecond)
+			tt.Frame()
+		}
+		if hasText(tt, wanted) {
+			return
+		}
+	}
+	pairWaitFor(t, tt, wanted)
+}
 
 // systemJSON is the answer of the fake computer for value.
 func systemJSON(t *testing.T, value any) string {
@@ -42,6 +62,7 @@ func systemJSON(t *testing.T, value any) string {
 func systemTap(t *testing.T, tt *ui.Tester, text string) {
 	t.Helper()
 	settle(tt)
+	pairQuiet(tt)
 	var err error
 	for range 40 {
 		if err = tt.Click(text); err == nil {
@@ -119,8 +140,34 @@ func TestTheOverviewListsTheShellsOfTheComputer(t *testing.T) {
 	}
 	pairSavePicture(t, tt, "overview-terminals")
 	// A distribution of WSL has shells of its own: a press shows its environment.
-	systemTap(t, tt, "Ubuntu (WSL)")
-	pairWaitFor(t, tt, "vfox 1.0.13 is older than 1.1.0: read only")
+	systemTapUntil(t, tt, "Ubuntu (WSL)", "vfox 1.0.13 is older than 1.1.0: read only")
+}
+
+// A line that calls vfox by a name that no new terminal finds does not activate it: the shell is not active, says which line to
+// change, and has the line that calls vfox by its path, which the phone copies.
+func TestAShellWhoseLineCallsVfoxByAnUnknownNameSaysSo(t *testing.T) {
+	const line = `eval "$('/home/u/.local/bin/vfox' activate bash)"`
+	fd := newPairDesktop(t)
+	list := fakeshells.Of("linux")
+	list[0].ActivatedIn = list[0].File
+	list[0].Notes = []shells.Note{{Kind: shells.NoteNotOnPath, File: list[0].File, Value: "/home/u/.local/bin", Command: line}}
+	fd.shells = systemJSON(t, remote.Shells{
+		Vfox: remote.VfoxStatus{Availability: remote.AvailabilityReady, Version: "1.1.0"}, Loaded: true, Shells: list,
+	})
+	tt := overviewPaired(t, fd)
+	pairWaitFor(t, tt, "Bash 5.2.37")
+	const said = "/home/u/.bashrc calls vfox by its name, but new terminals do not find it: its folder, /home/u/.local/bin, is not on their PATH. Change that line to call it by its path:"
+	systemTapUntil(t, tt, "Bash 5.2.37", said)
+	if !hasText(tt, line) || !hasText(tt, "Not activated · Default · Needs a step") {
+		t.Errorf("the frame shows %q", tt.Texts())
+	}
+	systemTap(t, tt, "Copy")
+	if got := tt.Clipboard(); got != line {
+		t.Errorf("the clipboard holds %q", got)
+	}
+	i18n.SetLanguage(i18n.Chinese)
+	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
+	pairWaitFor(t, tt, "/home/u/.bashrc 按名字调用 vfox，但新终端找不到它：它所在的文件夹 /home/u/.local/bin 不在 PATH 中。请把那一行改为按完整路径调用：")
 }
 
 // The shells that the computer lacks are offered after those that it has, folded
@@ -134,8 +181,7 @@ func TestTheOverviewOffersTheShellsThatTheComputerLacks(t *testing.T) {
 	if !hasText(tt, "Nushell, Clink") || hasText(tt, nushell) {
 		t.Errorf("the shells that are not there are folded away; the frame shows %q", tt.Texts())
 	}
-	systemTap(t, tt, "More shells")
-	pairWaitFor(t, tt, nushell)
+	systemTapUntil(t, tt, "More shells", nushell)
 	for _, text := range []string{
 		"Version 0.106.0 or newer", "For Command Prompt · Version 1.3.10 or newer", "winget install --id chrisant996.Clink -e",
 	} {
@@ -167,8 +213,7 @@ func TestTheShellsThatAreNotThereStayInANarrowWindowWithLargeText(t *testing.T) 
 	tt := ui.NewTesterWith(root.View, width, 4000, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 	pairWaitFor(t, tt, "More shells")
-	systemTap(t, tt, "More shells")
-	pairWaitFor(t, tt, "winget install --id chrisant996.Clink -e")
+	systemTapUntil(t, tt, "More shells", "winget install --id chrisant996.Clink -e")
 	pairSavePicture(t, tt, "overview-more-shells-narrow-200")
 	for _, name := range []string{
 		"More shells", "Download", "Copy", "For Command Prompt · Version 1.3.10 or newer",
@@ -217,8 +262,7 @@ func TestThePageOfTheSDKsOfTheComputerLinksThem(t *testing.T) {
 	fd := systemDesktop(t)
 	tt := overviewPaired(t, fd)
 	pairWaitFor(t, tt, "2 SDKs not managed by vfox")
-	systemTap(t, tt, "View")
-	pairWaitFor(t, tt, "Ready to link")
+	systemTapUntil(t, tt, "View", "Ready to link")
 	settle(tt)
 	for _, text := range []string{
 		"flutter 3.38.5", "/home/u/flutter · FLUTTER_ROOT", "golang 1.26.4", "Plugins to add", "Found cmake (/usr/bin/cmake)",
@@ -237,8 +281,7 @@ func TestThePageOfTheSDKsOfTheComputerLinksThem(t *testing.T) {
 	if got := fd.tasksStarted()[0]; got != want {
 		t.Errorf("the link is %+v, want %+v", got, want)
 	}
-	systemTap(t, tt, "Link all (2)")
-	pairWaitFor(t, tt, "Link 2 SDKs?")
+	systemTapUntil(t, tt, "Link all (2)", "Link 2 SDKs?")
 	pairSavePicture(t, tt, "system-link-all")
 	envClick(t, tt, "Link")
 	pairWaitUntil(t, tt, "both links", func() bool { return len(fd.tasksStarted()) == 3 })
@@ -258,8 +301,7 @@ func TestAFindingSaysWhatChanged(t *testing.T) {
 	fd := systemDesktop(t)
 	tt := overviewPaired(t, fd)
 	pairWaitFor(t, tt, "flutter@system changed")
-	systemTap(t, tt, "flutter@system changed")
-	pairWaitFor(t, tt, "What changed")
+	systemTapUntil(t, tt, "flutter@system changed", "What changed")
 	for _, text := range []string{"head: 3b62efc → a1b2c3d", "vfox does not own a linked SDK; this is the owner's change."} {
 		if !hasText(tt, text) {
 			t.Errorf("the finding has no %q; the frame shows %q", text, tt.Texts())

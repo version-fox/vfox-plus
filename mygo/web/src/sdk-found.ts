@@ -20,6 +20,7 @@
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import type { Detected, OutsideInstall } from "./api";
+import { notSending, sendRequest, type Sending } from "./dialog-send";
 import { t } from "./i18n";
 import { installAbout, linkable, unreported } from "./outside-model";
 import { openSheet } from "./overlay";
@@ -27,7 +28,7 @@ import { detect, mayDetect, type DetailState } from "./sdk-data";
 import { openLinkManual } from "./sdk-dialogs";
 import { state } from "./state";
 import { installAction, reconcileSystem } from "./system";
-import { runTask } from "./tasks";
+import { queueTask, runTask } from "./tasks";
 import { icon, spinner } from "./ui";
 import { versionTask } from "./version-model";
 
@@ -36,12 +37,20 @@ export function othersOf(detail: DetailState): OutsideInstall[] {
   return unreported(state.system.value, detail.name, detail.detection.found);
 }
 
-function detectedRow(detail: DetailState, found: Detected, linked: () => void) {
+/**
+ * The dialog that a list of installs is in: what it holds while a link is sent, which says why where the computer refused it, and
+ * what it does once the computer has taken a link. A list on a page has none, and says a refusal in a message.
+ */
+interface Here {
+  sending: Sending;
+  linked: () => void;
+}
+
+function detectedRow(detail: DetailState, found: Detected, here?: Here) {
   const task = versionTask(state.tasks, state.environment, detail.name, found.version);
-  const link = () => {
-    void runTask({ operation: "link", sdk: detail.name, version: found.version, path: found.path });
-    linked();
-  };
+  const request = { operation: "link", sdk: detail.name, version: found.version, path: found.path };
+  // In a dialog, the dialog stays until the computer has taken the link: it may refuse the name, and the reason is for the dialog.
+  const link = () => (here ? sendRequest(here.sending, () => queueTask(request), here.linked) : runTask(request));
   return html`<div class="item detected">
     <span class="grow">
       <code>${found.version}</code>
@@ -50,7 +59,7 @@ function detectedRow(detail: DetailState, found: Detected, linked: () => void) {
     </span>
     ${task
       ? spinner(found.version, true)
-      : html`<button type="button" class="btn tonal" data-link=${found.version} @click=${link}>${icon("link", "sm")}<span>${t("link")}</span></button>`}
+      : html`<button type="button" class="btn tonal" data-link=${found.version} ?disabled=${!!here?.sending.busy} @click=${link}>${icon("link", "sm")}<span>${t("link")}</span></button>`}
   </div>`;
 }
 
@@ -72,7 +81,7 @@ const row = (said: unknown) => html`<div class="item"><span class="grow muted">$
  * What can be linked of the computer: what detection found, each with the button that links it, that it looks, or that
  * there are none, and the installs of other tools that it did not report.
  */
-export function detectedList(detail: DetailState, id: string, linked: () => void = () => {}) {
+export function detectedList(detail: DetailState, id: string, here?: Here) {
   const detection = detail.detection;
   const others = othersOf(detail);
   const cannotLook = detection.status === "unsupported" || (detail.profileRead && !mayDetect(detail));
@@ -92,8 +101,8 @@ export function detectedList(detail: DetailState, id: string, linked: () => void
         ? detecting
         : cannotLook || detection.status === "error"
           ? nothing
-          : repeat(detection.found, (found) => found.version + "\n" + found.path, (found) => detectedRow(detail, found, linked))}
-      ${repeat(others, (install) => install.path, (install) => otherRow(detail, install, linked))}
+          : repeat(detection.found, (found) => found.version + "\n" + found.path, (found) => detectedRow(detail, found, here))}
+      ${repeat(others, (install) => install.path, (install) => otherRow(detail, install, here?.linked ?? (() => {})))}
     </div>`;
 }
 
@@ -104,11 +113,16 @@ export const chooseFolderButton = (detail: DetailState, id: string) =>
 /** The dialog that links an install of the computer: what detection finds, an install of another tool, or a folder that is chosen. */
 export function openLinkDetected(detail: DetailState): void {
   detail.linking = true;
+  const sending = notSending();
   openSheet({
     title: () => t("linkLocalTitle"),
     icon: "travel-explore",
-    onClose: () => (detail.linking = false),
-    body: (close) => html`${detectedList(detail, "linkList", close)}
+    onClose: () => {
+      detail.linking = false;
+      sending.closed = true;
+    },
+    body: (close) => html`${sending.refusal ? html`<p class="t-body bad" id="linkProblem" role="alert">${sending.refusal}</p>` : nothing}
+      ${detectedList(detail, "linkList", { sending, linked: close })}
       <div class="actions">
         ${chooseFolderButton(detail, "linkChoose")}
         <button type="button" class="btn text" data-autofocus @click=${close}>${t("close")}</button>

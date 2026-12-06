@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
@@ -36,9 +37,11 @@ import (
 // `gateway-check` does, with a browser in the place of the person's: the end-to-end build of the application with
 // "other devices" switched on, the program of the gateway, and a headless Chrome that pairs
 // itself with the gateway, pastes the link of the application, compares the fingerprint and uses the interface.
-// The pictures are what that Chrome shows at each step.
+// The pictures are what that Chrome shows at each step. The pages are in one language at a time, so each is taken in
+// English and in Simplified Chinese (the names of the Chinese ones begin with zh-), in the light theme or, with --dark,
+// the dark one, as wide as a column or, with --width, as a phone.
 
-const shotsUsage = "Usage: gateway-shots --binary FILE --output DIR [--chrome FILE] <application command...>"
+const shotsUsage = "Usage: gateway-shots --binary FILE --output DIR [--chrome FILE] [--dark] [--width PIXELS] <application command...>"
 
 // documentationAddress is the address of the computer in the pictures of the documentation: the address that
 // the end-to-end build of the application is told to give (VFOX_PLUS_E2E_ADDRESSES, the same as the
@@ -48,8 +51,9 @@ const shotsUsage = "Usage: gateway-shots --binary FILE --output DIR [--chrome FI
 // every run, and the address of no machine.
 const documentationAddress = "192.168.1.20"
 
-// The sizes of the pictures: the pages of the gateway are a column of 40 rem, and the interface of the
-// application that it shows is a window of a desktop.
+// The sizes of the pictures: the pages of the gateway are a column of 42 rem in a pane, which 760 pixels holds with room
+// beside it (--width makes it narrower, for a phone), and the interface of the application that it shows is a window of a
+// desktop.
 const (
 	pageWidth  = 760
 	pageMargin = 40 // pixels under the last card of a page.
@@ -63,6 +67,9 @@ const (
 	shotsTimeout = 5 * time.Minute
 	pageWait     = 30 * time.Second
 	appSettle    = 500 * time.Millisecond
+	// foldSettle is how long the row that folds the form that pairs again takes to open: its spring (the default spatial
+	// one) settles in 487 ms, and a picture is of the row at rest.
+	foldSettle = 700 * time.Millisecond
 )
 
 // shotPrefix begins the name of every picture: gateway-intro.png, gateway-home.png, ...
@@ -101,11 +108,13 @@ func Shots(args []string) error {
 	binaryFlag := flags.String("binary", "", "the program of the gateway (go build ./cmd/vfox-plus-gateway in mygo); it listens on port 8080 of this computer")
 	outputFlag := flags.String("output", "", "the directory that gets the pictures")
 	chromeFlag := flags.String("chrome", "", "the Chrome to drive (default: $CHROME_BIN, then one in PATH)")
+	darkFlag := flags.Bool("dark", false, "take the pictures of the pages in the dark theme, as a browser that prefers it shows them")
+	widthFlag := flags.Int("width", pageWidth, "the width of the pictures of the pages, in pixels (360 is a phone)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	command := flags.Args()
-	if *binaryFlag == "" || *outputFlag == "" || len(command) == 0 {
+	if *binaryFlag == "" || *outputFlag == "" || len(command) == 0 || *widthFlag < 200 {
 		return errors.New(shotsUsage)
 	}
 	if err := requireAddress(documentationAddress); err != nil {
@@ -137,7 +146,7 @@ func Shots(args []string) error {
 	}
 	taker := &shots{
 		check:   &check{program: &binary{path: program, home: filepath.Join(dir, "gateway-home")}, linkFile: filepath.Join(dir, "link.txt")},
-		browser: browser, output: output,
+		browser: browser, output: output, dark: *darkFlag, width: *widthFlag,
 	}
 	return appsession.RunScenario(appsession.Config{
 		Name: "gateway-shots", Command: command, Fixtures: appsession.FixturesDir(root),
@@ -153,6 +162,8 @@ type shots struct {
 	*check
 	browser string // the Chrome to drive.
 	output  string // where the pictures go.
+	dark    bool   // whether the browser prefers the dark theme.
+	width   int    // how wide the pictures of the pages of the gateway are.
 }
 
 // scenario starts the application and the gateway the way the check does, and takes the pictures.
@@ -182,36 +193,81 @@ func (c *shots) scenario(s *appsession.Session) {
 	}
 }
 
+// is says that the page is a page of the gateway of the kind, in the state if it has one. The body says which in no
+// language, since the words of a page are for a person and are in one of two.
+func is(page, state string) string {
+	expression := fmt.Sprintf("document.body.dataset.page === %q", page)
+	if state != "" {
+		expression += fmt.Sprintf(" && document.body.dataset.state === %q", state)
+	}
+	return expression
+}
+
+// shows says that the page shows the fingerprint to compare, whole, in the box that it has for it.
+func shows(fingerprint string) string {
+	return fmt.Sprintf(`[...document.querySelectorAll("code.fingerprint")].some((code) => code.textContent === %q)`, fingerprint)
+}
+
+// speaks says that the document of the page is in the language that the tag names.
+func speaks(tag string) string { return fmt.Sprintf("document.documentElement.lang === %q", tag) }
+
 // take drives a headless Chrome through the pages that a person sees, in the order that the user guide
 // tells them: a browser that is not paired, a browser that is, the link pasted, the fingerprint to compare,
-// the interface of the application in both its languages, and the page of a gateway that is paired.
+// the interface of the application in both its languages, the page of a gateway that is paired, the question
+// before it forgets what it is paired with, the link of another browser and the page of a link that does not
+// work. Each page of the gateway is taken in English and in Simplified Chinese: the person chooses the language
+// with the buttons that the page has, or with the link that says it.
 func (c *shots) take(remote string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), shotsTimeout)
 	defer cancel()
 	tab, closeBrowser := openBrowser(ctx, c.browser)
 	defer closeBrowser()
-	p := &pages{tab: tab, base: "https://" + c.gateway.address(), dir: c.output, wait: pageWait}
+	p := &pages{tab: tab, base: "https://" + c.gateway.address(), dir: c.output, wait: pageWait, width: c.width}
 
 	says := func(text string) string { return fmt.Sprintf("document.body.innerText.includes(%q)", text) }
+	const english, chinese = "en", "zh-CN"
 	return p.run(
+		p.scheme(c.dark),
 		// A browser that is not paired is told how to pair and which fingerprint to compare. The interface of the application
 		// chooses its language from what the browser keeps for the address of the gateway: English first.
-		p.visit("/"), p.until("the page of the gateway", says("This is the gateway of vfox+")+" && "+says(c.printed)), p.language("en"), p.shot("intro"),
+		p.speak("en"), p.until("the page of the gateway", is("intro", "")+" && "+speaks(english)+" && "+shows(c.printed)), p.language("en"), p.shot("intro"),
+		p.speak("zh"), p.until("the page of the gateway in Chinese", is("intro", "")+" && "+speaks(chinese)), p.shot("zh-intro"),
+		p.speak("en"), p.until("the page of the gateway in English again", speaks(english)),
 		// The link that the gateway printed pairs the browser, once, and takes it to the page of a gateway that is paired
 		// with nothing.
-		p.visit(c.path), p.until("the form for the link", `!!document.getElementById("link")`), p.shot("home"),
-		p.fill("#link", remote), p.shot("link"),
-		// The gateway shows the fingerprint of the application, which is the one that the settings show.
+		p.visit(c.path), p.until("the form for the link", is("home", "unpaired")+` && !!document.getElementById("link")`), p.shot("home"),
+		p.speak("zh"), p.until("the form for the link in Chinese", is("home", "unpaired")+" && "+speaks(chinese)), p.shot("zh-home"),
+		p.fill("#link", remote), p.shot("zh-link"),
+		p.speak("en"), p.until("the form for the link in English again", speaks(english)), p.fill("#link", remote), p.shot("link"),
+		// The gateway shows the fingerprint of the application, which is the one that the settings show. The person who reads
+		// Chinese can choose it there: the page is shown again, in Chinese, with the same fingerprint and nothing paired.
 		p.press(`form[action="/gateway/connect"] button`),
-		p.until("the page that asks to compare the fingerprint", `!!document.querySelector("input[name=fingerprint]") && `+says(c.web.Fingerprint)), p.shot("trust"),
+		p.until("the page that asks to compare the fingerprint", is("trust", "")+" && "+speaks(english)+" && "+shows(c.web.Fingerprint)), p.shot("trust"),
+		p.press(`form.langs button[lang="zh-CN"]`),
+		p.until("the page that asks to compare the fingerprint, in Chinese", is("trust", "")+" && "+speaks(chinese)+" && "+shows(c.web.Fingerprint)), p.shot("zh-trust"),
+		p.press(`form.langs button[lang="en"]`), p.until("the page that asks to compare the fingerprint, in English again", is("trust", "")+" && "+speaks(english)),
 		// What is trusted is the interface of the application, which a window of a desktop shows whole, in English and then
 		// in Simplified Chinese. The home page is whole when its last part, the health of vfox, has been asked for and says
 		// that there is nothing to report.
 		p.press(`form[action="/gateway/trust"] button`),
 		p.size(appWidth, appHeight), p.until("the interface of the application", says("No problems found.")), p.pause(appSettle), p.window("app"),
 		p.language("zh"), p.reload(), p.until("the interface of the application in Chinese", says("未发现问题。")), p.pause(appSettle), p.window("zh-app"),
-		// The page of a gateway that is paired.
-		p.visit("/"), p.until("the page of a gateway that is paired", says("Paired with vfox+ at")+" && "+says(c.web.Fingerprint)), p.shot("paired"),
+		// The page of a gateway that is paired: it does not repeat the form that pairs, which is folded away under a row of its
+		// own, and a press on the row opens it.
+		p.speak("en"), p.until("the page of a gateway that is paired", is("home", "paired")+" && "+speaks(english)+" && "+shows(c.web.Fingerprint)), p.shot("paired"),
+		p.press("details > summary"), p.until("the form that pairs again, opened", `document.querySelector("details").open`), p.pause(foldSettle), p.shot("another"),
+		p.speak("zh"), p.until("the page of a gateway that is paired, in Chinese", is("home", "paired")+" && "+speaks(chinese)), p.shot("zh-paired"),
+		p.press("details > summary"), p.until("the form that pairs again, opened, in Chinese", `document.querySelector("details").open`), p.pause(foldSettle), p.shot("zh-another"),
+		// The gateway asks before it forgets what it is paired with, and says what happens. The pictures leave it paired.
+		p.visit("/gateway/forget?lang=zh"), p.until("the question before the gateway forgets, in Chinese", is("forget", "")+" && "+speaks(chinese)), p.shot("zh-forget"),
+		p.visit("/gateway/forget?lang=en"), p.until("the question before the gateway forgets", is("forget", "")+" && "+speaks(english)), p.shot("forget"),
+		// The link of another browser, in English and then in Chinese.
+		p.visit("/"), p.until("the page of a gateway that is paired", is("home", "paired")),
+		p.press(`form[action="/gateway/invite"] button`), p.until("the link of another browser", is("invite", "")+" && "+speaks(english)), p.shot("invite"),
+		p.press(`form.langs button[lang="zh-CN"]`), p.until("the link of another browser, in Chinese", is("invite", "")+" && "+speaks(chinese)), p.shot("zh-invite"),
+		// A link that does not work is a page of the gateway, with what to do.
+		p.visit(c.path), p.until("the page of a link that does not work", is("error", "")+" && "+speaks(chinese)), p.shot("zh-error"),
+		p.visit(c.path+"?lang=en"), p.until("the page of a link that does not work, in English", is("error", "")+" && "+speaks(english)), p.shot("error"),
 	)
 }
 
@@ -231,10 +287,19 @@ func openBrowser(ctx context.Context, binary string) (tab context.Context, close
 
 // pages is the tab of the browser and what the steps of the pictures do to it.
 type pages struct {
-	tab  context.Context
-	base string        // the address of the gateway, with no path.
-	dir  string        // where the pictures go.
-	wait time.Duration // how long a page may take to show what a step waits for.
+	tab   context.Context
+	base  string        // the address of the gateway, with no path.
+	dir   string        // where the pictures go.
+	wait  time.Duration // how long a page may take to show what a step waits for.
+	width int           // how wide the picture of a page is, pageWidth when it is 0.
+}
+
+// column is how wide the picture of a page of the gateway is.
+func (p *pages) column() int64 {
+	if p.width > 0 {
+		return int64(p.width)
+	}
+	return pageWidth
 }
 
 // A step is one thing that a person does, or one picture that they take.
@@ -305,6 +370,24 @@ func (p *pages) fill(selector, text string) step {
 	return func() error { return p.act("fill "+selector, expression) }
 }
 
+// speak asks the gateway for its first page in the language, the way the link of the page that says the language does:
+// the gateway keeps the choice, and the pages that follow are in it.
+func (p *pages) speak(code string) step { return p.visit("/?lang=" + code) }
+
+// scheme makes the browser prefer the dark theme, as the system of a person may, before a page is opened.
+func (p *pages) scheme(dark bool) step {
+	return func() error {
+		if !dark {
+			return nil
+		}
+		params := emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: "dark"}}}
+		if _, err := chromedp.Call(p.tab, emulation.SetEmulatedMedia, params); err != nil {
+			return fmt.Errorf("making the browser prefer the dark theme: %w", err)
+		}
+		return nil
+	}
+}
+
 // language chooses the language of the interface of the application the way its settings do for a browser: it keeps
 // the choice for the address that it is at. The page has to be loaded again for the choice to show.
 func (p *pages) language(code string) step {
@@ -334,11 +417,16 @@ func (p *pages) size(width, height int) step {
 // empty space under it.
 func (p *pages) shot(name string) step {
 	return func() error {
+		// The page is as high as its layout makes it, which depends on its width: it is as wide as the picture before it is
+		// measured, and not as wide as the window was for the picture before.
+		if err := chromedp.Do(p.tab, chromedp.EmulateViewport(p.column(), appHeight)); err != nil {
+			return err
+		}
 		height, err := evaluate[float64](p, `Math.ceil(document.querySelector("main").getBoundingClientRect().bottom + window.scrollY)`)
 		if err != nil {
 			return fmt.Errorf("measuring the page %s: %w", name, err)
 		}
-		if err := chromedp.Do(p.tab, chromedp.EmulateViewport(pageWidth, int64(math.Ceil(height))+pageMargin)); err != nil {
+		if err := chromedp.Do(p.tab, chromedp.EmulateViewport(p.column(), int64(math.Ceil(height))+pageMargin)); err != nil {
 			return err
 		}
 		return p.capture(name)

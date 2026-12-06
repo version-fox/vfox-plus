@@ -29,6 +29,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -76,8 +77,10 @@ type InstallPlan struct {
 	// there already.
 	Path     string
 	Replaces bool
-	// Commands are the ways to install vfox with a package manager of the
-	// environment instead.
+	// Commands are the other ways to install vfox, which a person runs in a
+	// terminal of the environment: the install script of vfox and the package
+	// managers that the environment has, those that need no administrator
+	// first.
 	Commands []vfoxinstall.Command
 
 	directory, goos string
@@ -265,6 +268,7 @@ func (i *VfoxInstaller) plan(ctx context.Context) (*InstallPlan, error) {
 	if goos == "windows" {
 		separator = `\`
 	}
+	mirror := i.model.Settings.Settings().UpdateMirror
 	plan := &InstallPlan{
 		Version: picked.Version, Page: picked.Page, Path: directory + separator + vfox.ExecutableName(goos),
 		directory: directory, goos: goos, release: picked,
@@ -277,20 +281,29 @@ func (i *VfoxInstaller) plan(ctx context.Context) (*InstallPlan, error) {
 	for _, command := range found {
 		has[command.Name] = true
 	}
+	// Whether the commands there run as root, which a package manager needs no sudo for.
+	var root bool
 	if connection == nil {
 		_, err := os.Stat(plan.Path)
 		plan.Replaces = !errors.Is(err, fs.ErrNotExist)
+		root = goos != "windows" && runsAsRoot()
 	} else {
-		output, err := connection.Runner.Run("sh", []string{"-c", `[ -e "$1" ] && echo there; true`, "vfox-plus", plan.Path},
+		output, err := connection.Runner.Run("sh", []string{"-c", `[ -e "$1" ] && echo there; [ "$(id -u)" = 0 ] && echo root; true`, "vfox-plus", plan.Path},
 			core.ProcessOptions{WorkingDirectory: "/", Environment: connection.Environment})
 		if err != nil {
 			return nil, err
 		}
-		plan.Replaces = strings.TrimSpace(output.Stdout) == "there"
+		said := strings.Fields(output.Stdout)
+		plan.Replaces, root = slices.Contains(said, "there"), slices.Contains(said, "root")
 	}
-	plan.Commands = vfoxinstall.Commands(goos, func(program string) bool { return has[program] })
+	plan.Commands = vfoxinstall.Commands(goos, func(program string) bool { return has[program] },
+		vfoxinstall.Options{Release: picked, Mirror: mirror, Root: root})
 	return plan, nil
 }
+
+// runsAsRoot reports whether the application runs as root, whose commands the package
+// managers of the machine need no sudo for: a variable, for the tests.
+var runsAsRoot = func() bool { return os.Geteuid() == 0 }
 
 // withHomebrew is environment with the folders that Homebrew installs into at the
 // end of its PATH, which an application that a Mac's desktop started and the
@@ -377,11 +390,10 @@ func (i *VfoxInstaller) use(path string) {
 		})
 	}
 	check := func() {
-		if m.Local() {
-			m.Vfox.Apply(m.Preference())
-			return
-		}
-		m.Vfox.Configure(m.Preference())
+		// In turn with the change of the settings that does the same in the background: the last of
+		// them has read the latest, where the environment would be left at an older executable by
+		// one that had read the settings before the other had changed them.
+		m.configure()
 		m.Vfox.Check()
 	}
 	if chosen := m.Preference().VfoxExecutable; chosen != "" && chosen != path {

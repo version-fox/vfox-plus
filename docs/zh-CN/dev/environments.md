@@ -113,7 +113,7 @@ ssh -T -x -a -o BatchMode=no -o ConnectTimeout=10 -o ServerAliveInterval=15
 `ConnectTimeout` 还覆盖与主机的第一次交换。经跳板机或代理命令（`ssh -G` 显示的 `ProxyJump` 或 `ProxyCommand`）时，这一步要等用户在中间那一跳登录完，所以这样的主机改用 120 秒。
 
 - 登录沿用 OpenSSH 的密钥、代理和配置。`BatchMode=no` 与 `SSH_ASKPASS_REQUIRE=force` 让每个 SSH 进程的临时 askpass helper 把 ssh 的问题交给应用：密码、密钥口令和键盘交互式挑战（包括一次性验证码）用遮蔽输入的原生提示；是/否问题（`SSH_ASKPASS_PROMPT=confirm`，例如 `AddKeysToAgent ask`）给出**是**和**否**；通知（`none`，例如请触摸安全密钥）一直显示到 ssh 结束 helper（触摸之后它就会这样做）。Windows 的 `ssh` 会把这个提示类型留给之后的问题，所以只有像是/否问题那样以问号结尾、且不是服务器发来的问题才算是/否问题。helper 通过仅监听 loopback、带短时随机 token 的连接访问应用；回答仅暂存于内存，不进入设置、日志、命令参数或环境变量。即使连接由网页或手机发起，提示也显示在桌面应用上（它们同时提示到电脑上回答），远程请求会等待回答。连接以及对主机的每次短查看（读文件、运行查找命令）最多两分钟，包含用户回答的时间。
-- 没有人回答的密码提示（被关闭，或显示后放置 90 秒）会结束发问的 `ssh`，该主机排队等待的提示也不再弹出、直接拒绝；否则 `ssh` 会发送空回答，输密码时还会再问两次。helper 只要拿不到回答，就自己结束发问的 `ssh`（经跳板机时是跳板机那个 `ssh`），所以应用放弃连接或退出时也不会发出空回答。在 Windows 上，应用还会连同它启动的 `ssh` 所启动的全部进程一起结束：那里子进程在父进程结束后继续运行，而 Git 的 `ssh` 在自己和 helper 之间另有一个进程。是/否问题被拒绝或放置时按“否”回答；放置的通知会消失而 ssh 继续等待，用户取消通知则结束本次登录。轻量模式下关闭窗口会取消窗口里显示的提示，下一个提示会重新打开窗口。
+- 没有人回答的密码提示（被关闭，或显示后放置 90 秒）会结束发问的 `ssh`，该主机排队等待的提示也不再弹出、直接拒绝；否则 `ssh` 会发送空回答，输密码时还会再问两次。helper 只要拿不到回答，就自己结束发问的 `ssh`（经跳板机时是跳板机那个 `ssh`），所以应用放弃连接或退出时也不会发出空回答。应用还会连同它启动的 `ssh` 所启动的全部进程一起结束：Windows 上用作业（job）——那里子进程在父进程结束后继续运行，而 Git 的 `ssh` 在自己和 helper 之间另有一个进程；其他系统上则结束 `ssh` 所在会话的进程组（`SIGTERM`，五秒后 `SIGKILL`）。是/否问题被拒绝或放置时按“否”回答；放置的通知会消失而 ssh 继续等待，用户取消通知则结束本次登录。轻量模式下关闭窗口会取消窗口里显示的提示，下一个提示会重新打开窗口。
 - 早于 8.4 的 OpenSSH 不认识 `SSH_ASKPASS_REQUIRE`，只在有显示、又没有终端可问时才向 helper 提问。因此在 Windows 以外，可能提问的 `ssh` 在自己的会话里启动，没有应用可能从中启动的那个终端；应用的环境中没有 `DISPLAY` 时应用会设置它。有了这个 `DISPLAY`，Windows 的 OpenSSH 从 8.1 起会向 helper 提问。在 CI 的 Windows 运行器上，PowerShell/Win32-OpenSSH 的 7.7.2.0p1、7.9.0.0p1 与 8.0.0.0p1 版本不提问就发送空密码，用密钥可以登录；7.7 与 7.9 的 `ProxyJump` 还会失败（"Bad stdio forwarding specification"）。在 Windows 上，用早于 8.1 的 Windows OpenSSH，或用早于 8.4 的其他 `ssh`（比如旧版 Git 的 ssh）登录失败时，会指出它的版本。
 - 从不信任不认识的主机：主机密钥未知或已变更时拒绝连接，并告诉用户先在终端里连接一次（ssh 会在那里询问），同时给出命令。跳板机的 `ssh` 拿不到这些选项，其配置把 `StrictHostKeyChecking` 保留为 `ask` 时它会发问；应用不显示这个问题，直接回绝。跳板机配置为 `accept-new` 或 `no` 时按其配置办，和在终端里一样。应用从不关闭主机密钥检查。
 - 目标不会被当作选项，也无法借它执行任何东西：只含字母、数字以及用户名和主机名里的符号，不以 `-` 开头，且放在 `--` 之后。端口范围是 1–65535；身份文件不含 ssh 会替换的 `%` 或 `${`。
@@ -169,13 +169,15 @@ sh -c '<包装脚本>' vfox-plus <目录> <yes|no> <程序> <参数>…
 1. 向标准错误写出 `vfox-plus-process <pid>`，即它即将变成的进程；
 2. 切换到指定目录；
 3. 从输入读取环境变量的改动，每行一个 `NAME=value` 或 `-NAME`，到空行为止，因此令牌之类的值不会出现在本机其他用户可见的命令行上，也无需引号转义；
-4. 用目标程序替换自身，若有剩余输入则交给它读取。
+4. 用目标程序替换自身，若有剩余输入则交给它读取。有 `setsid` 且本进程还不是进程组组长时，改经 `setsid` 运行，
+   使目标程序成为自己的会话和进程组的组长，它启动的一切都在这个进程组里。
 
-于是参数原样传给 vfox。包装脚本那一行之前的内容来自 `wsl.exe`、`docker` 或 ssh（例如警告），会丢弃。没有这一行说明进入环境的程序在内部运行任何东西之前就失败了（`env.UnreachableError`，附它的信息）；退出码 126、127 表示目标程序无法启动（`core.ProcessStartError`）。取消命令时在环境内向它发送 `SIGTERM`（`kill -TERM <pid>`，经 SSH 时另用一条命令发送），因为 `wsl.exe`、`docker exec` 和 ssh 都不转发信号（[moby#9098](https://github.com/moby/moby/issues/9098)）；若 10 秒后命令仍在运行，再结束进入环境的程序。
+于是参数原样传给 vfox。包装脚本那一行之前的内容来自 `wsl.exe`、`docker` 或 ssh（例如警告），会丢弃。没有这一行说明进入环境的程序在内部运行任何东西之前就失败了（`env.UnreachableError`，附它的信息）；退出码 126、127 表示目标程序无法启动（`core.ProcessStartError`）。取消命令时在环境内结束它以及它启动的一切，因为 `wsl.exe`、`docker exec` 和 ssh 都不转发信号（[moby#9098](https://github.com/moby/moby/issues/9098)）：另用一条同类命令（经 SSH 时另开一个连接）向程序所领的进程组发送 `SIGTERM`；它不领进程组时，则向它和 `ps` 列出的它启动的各进程发送；五秒后仍在运行的发送 `SIGKILL`。它们都结束后任务才结束，下一个任务不会与取消的任务留下的进程并行。若 10 秒后命令仍在运行，再结束进入环境的程序；无法下达指令时（例如环境已联系不上），最多等 10 秒。
 
 ## 文件
 
-除了运行 vfox，应用还要判断文件夹是否存在、读取已安装插件的文件（它自带的配置档案和 Lua 代码）、以及复制 vfox 要添加的插件文件：即 `core.Files`。在运行环境中这些由 shell 脚本完成，参数从不拼进脚本。文件夹以 base64 的 tar 包读出，最多 32 MiB、2000 个文件，不含 macOS 用来保存文件属性的附加文件（`COPYFILE_DISABLE=1`）。复制的文件写进 vfox 临时目录下新建的目录（`mktemp -d`，仅用户可读），之后只删除这个目录。电脑上的插件文件（最大 32 MiB）会先复制进去，再让 vfox 添加。用户要求[激活某个 shell](vfox-cli-contract.md#按需激活) 时，应用在启动文件末尾追加内容，文件及其文件夹缺失时创建，仅用户可读。环境里的 [shell 也由一个脚本查找](vfox-cli-contract.md#查找-shell)。
+除了运行 vfox，应用还要判断文件夹是否存在、读取已安装插件的文件（它自带的配置档案和 Lua 代码）、以及复制 vfox 要添加的插件文件：即 `core.Files`。在运行环境中这些由 shell 脚本完成，参数从不拼进脚本。文件夹以 base64 的 tar 包读出，最多 32 MiB、2000 个文件，不含 macOS 用来保存文件属性的附加文件（`COPYFILE_DISABLE=1`）。脚本读到的内容由一个函数以 base64 打印，并返回读取它的程序的退出码——直接用管道接
+`base64` 会丢掉这个退出码：用户无权读取的文件是权限错误，与电脑上一样；`tar` 读不完整的文件夹是错误，二者都不会读成空的。复制的文件写进 vfox 临时目录下新建的目录（`mktemp -d`，仅用户可读），之后只删除这个目录。电脑上的插件文件（最大 32 MiB）会先复制进去，再让 vfox 添加。用户要求[激活某个 shell](vfox-cli-contract.md#按需激活) 时，应用在启动文件末尾追加内容，文件及其文件夹缺失时创建，仅用户可读。环境里的 [shell 也由一个脚本查找](vfox-cli-contract.md#查找-shell)。
 
 ## 运行环境中的 vfox
 
@@ -201,7 +203,7 @@ SSH 主机不推荐项目文件夹，它的 shell 以登录 shell 启动。
 
 ## 测试
 
-`core/env` 的测试在 Windows 之外的系统上针对模拟的 `wsl.exe`、`docker` 和 `ssh` 运行，包装脚本和各脚本由真实的 shell 执行，ssh 的命令则由机器上装有的登录 shell（sh、Bash、Zsh、fish、tcsh、csh 和 BusyBox）执行。机器自带的 OpenSSH 客户端（Windows 上也一样）还会登录测试在 127.0.0.1 上运行的 SSH 服务器（`ssh_server_test.go`）：密码、密码加验证码、经跳板机（它的未知密钥、慢回答、关闭提示和退出应用）、逐条命令询问的 `ssh`、ssh 先问是否把密钥加入代理再要密码，以及（Windows 除外）真正把密钥加入代理；askpass helper 另有不经 ssh 的测试。在 Windows 上，CI 还用 Git 的 ssh 登录，并在其中一台运行器上用 [`mygo/versions.env`](../../../mygo/versions.env) 钉住的 Windows OpenSSH 8.1 登录，它是能提问的最旧版本。三项集成测试在真实环境中运行真实的 vfox：添加插件、安装版本、在电脑上的项目里使用它，并取消一条命令：
+`core/env` 的测试在 Windows 之外的系统上针对模拟的 `wsl.exe`、`docker` 和 `ssh` 运行，包装脚本和各脚本由真实的 shell 执行，ssh 的命令则由机器上装有的登录 shell（sh、Bash、Zsh、fish、tcsh、csh 和 BusyBox）执行。机器自带的 OpenSSH 客户端（Windows 上也一样）还会登录测试在 127.0.0.1 上运行的 SSH 服务器（`ssh_server_test.go`）：密码、密码加验证码、经跳板机（它的未知密钥、慢回答、关闭提示和退出应用）、逐条命令询问的 `ssh`、ssh 先问是否把密钥加入代理再要密码，以及（Windows 除外）真正把密钥加入代理；askpass helper 另有不经 ssh 的测试。在 Windows 上，CI 还用 Git 的 ssh 登录，并在其中一台运行器上用 [`mygo/versions.env`](../../../mygo/versions.env) 钉住的 Windows OpenSSH 8.1 登录，它是能提问的最旧版本。三项集成测试在真实环境中运行真实的 vfox：添加插件、安装版本、在电脑上的项目里使用它，并取消命令，包括进程忽略信号的命令：
 
 - Docker（Linux 上）：`VFOX_PLUS_TEST_DOCKER_VFOX=<Linux 版 vfox 1.1.0> go test -run TestDevelopmentContainersOfDocker -v ./core/env/`。为 `VFOX_PLUS_TEST_DOCKER_IMAGES` 中的每个镜像创建一个带 `dev.vfox.vfox-plus.test` 标签的容器，测试后删除。
 - WSL（Windows 上）：`VFOX_PLUS_TEST_WSL_DISTRIBUTION=<名称> go test -run TestDistributionsOfWSL -v ./core/env/`，需要一个专为测试准备、在 `/usr/local/bin/vfox` 装有 vfox 的发行版，测试会终止它。

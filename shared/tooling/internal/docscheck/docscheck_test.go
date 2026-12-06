@@ -73,7 +73,7 @@ func TestRun(t *testing.T) {
 		return root
 	}
 	t.Run("a repository in order", func(t *testing.T) {
-		root := repository(t, "[简体中文](../../zh-CN/dev/a.md) and [a](b.md)\n")
+		root := repository(t, "[简体中文](../../zh-CN/dev/a.md) and [a](a.md)\n")
 		if err := Run([]string{"--root", root}); err != nil {
 			t.Fatal(err)
 		}

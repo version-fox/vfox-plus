@@ -45,7 +45,7 @@ func (r *Root) suggestions(k kit.Ctx, folders []string, added func()) {
 					ID: "add", Kind: kit.TonalButton, Label: i18n.Text("addShort"),
 					OnClick: func() {
 						r.Do(func(ctx context.Context) error {
-							return r.service.AddProject(ctx, folder)
+							return r.sayRefusal(r.service.AddProject(ctx, folder))
 						}, "")
 						added()
 					},
@@ -60,7 +60,7 @@ func (r *Root) suggestions(k kit.Ctx, folders []string, added func()) {
 // that the computer suggests, which are those of its development containers; the
 // others are added on the computer.
 func (r *Root) openAddProject() {
-	r.env.ShowDialog("addProject", func(c kit.Ctx, close func()) kit.DialogSpec {
+	r.showDialog(r.env, "addProject", func(c kit.Ctx, close func()) kit.DialogSpec {
 		list, _ := r.service.Projects().Value()
 		return kit.DialogSpec{
 			Icon:  "addProject",
@@ -89,7 +89,7 @@ func (r *Root) openAddProject() {
 // confirmRemoveProject asks before a project is removed from the list, whose files
 // stay, and closes its page.
 func (r *Root) confirmRemoveProject(path string) {
-	confirmDialog(r.env, "removeProject/"+path, "close", i18n.Text("removeFromList"), i18n.Text("filesStay"),
+	r.confirmDialog(r.env, "removeProject/"+path, "close", i18n.Text("removeFromList"), i18n.Text("filesStay"),
 		i18n.Text("remove"), false, func() {
 			r.Do(func(ctx context.Context) error {
 				return r.service.RemoveProject(ctx, path)
@@ -135,7 +135,12 @@ func (f *addToolForm) settle(installed []remote.InstalledSdk, project remote.Pro
 // one of the installed versions of a plugin in the project.
 func (r *Root) openAddTool(path string) {
 	form := &addToolForm{}
-	r.env.ShowDialog("addTool/"+path, func(c kit.Ctx, close func()) kit.DialogSpec {
+	call := &dialogCall{}
+	r.showDialog(r.env, "addTool/"+path, func(c kit.Ctx, close func()) kit.DialogSpec {
+		state := call.poll()
+		if state.done || state.dismissed {
+			close()
+		}
 		inventory, loaded := r.service.Inventory().Value()
 		list, _ := r.service.Projects().Value()
 		project, _ := list.Find(path)
@@ -149,9 +154,13 @@ func (r *Root) openAddTool(path string) {
 			form.settle(installed, project)
 		}
 		return kit.DialogSpec{
-			Icon:  "add",
-			Title: i18n.Text("addTool"),
+			Icon:    "add",
+			Title:   i18n.Text("addTool"),
+			OnClose: call.leave,
 			Content: func() {
+				if state.problem != "" {
+					kit.Label(c, state.problem, kit.Type(kit.BodyMedium), c.Colors().Error, kit.Breakable()).Margin(0, 0, 16, 0)
+				}
 				switch {
 				case !loaded:
 					kit.Label(c, i18n.Text("loading"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Centered())
@@ -159,7 +168,7 @@ func (r *Root) openAddTool(path string) {
 					kit.Label(c, i18n.Text("addToolNone"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant,
 						kit.Breakable(), kit.Centered())
 				default:
-					addToolFields(c, form, installed)
+					addToolFields(c, form, installed, call.edited)
 				}
 			},
 			Actions: []func(){
@@ -167,10 +176,9 @@ func (r *Root) openAddTool(path string) {
 				func() {
 					kit.Button(c, kit.ButtonSpec{
 						ID: "addToolConfirm", Kind: kit.FilledButton, Label: i18n.Text("addTool"),
-						Disabled: len(installed) == 0,
+						Disabled: len(installed) == 0 || state.busy,
 						OnClick: func() {
-							close()
-							r.useInProject(path, form.sdk, form.version)
+							r.submitTask(call, useInProjectRequest(path, form.sdk, form.version))
 						},
 					})
 				},
@@ -180,8 +188,8 @@ func (r *Root) openAddTool(path string) {
 }
 
 // addToolFields are the choices of the dialog that adds a tool: the plugin, and the
-// version of it.
-func addToolFields(c kit.Ctx, form *addToolForm, installed []remote.InstalledSdk) {
+// version of it. changed runs as either is chosen.
+func addToolFields(c kit.Ctx, form *addToolForm, installed []remote.InstalledSdk, changed func()) {
 	width := kit.DialogContentWidth(c, 0)
 	plugins := make([]kit.Choice, len(installed))
 	var versions []kit.Choice
@@ -200,7 +208,13 @@ func addToolFields(c kit.Ctx, form *addToolForm, installed []remote.InstalledSdk
 		})
 	}
 	ui.Column(c.Context).Width(width).Gap(16).Children(func() {
-		field("toolPlugin", i18n.Text("addToolPlugin"), form.sdk, plugins, func(sdk string) { form.sdk, form.version = sdk, "" })
-		field("toolVersion", i18n.Text("addToolVersion"), form.version, versions, func(version string) { form.version = version })
+		field("toolPlugin", i18n.Text("addToolPlugin"), form.sdk, plugins, func(sdk string) {
+			form.sdk, form.version = sdk, ""
+			changed()
+		})
+		field("toolVersion", i18n.Text("addToolVersion"), form.version, versions, func(version string) {
+			form.version = version
+			changed()
+		})
 	})
 }

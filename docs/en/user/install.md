@@ -28,7 +28,14 @@ sudo apt install ./vfox-plus*_amd64.deb
 vfox-plus
 ```
 
-or extract the `.tar.gz` anywhere and run `./vfox-plus`.
+or extract the `.tar.gz` anywhere, which adds a folder
+`vfox-plus-<version>-linux-x64` (`-linux-arm64` on arm64) with the program and its
+licenses, and run the program in it (the example is the amd64 one):
+
+```sh
+tar -xzf vfox-plus-<version>-linux-x64.tar.gz
+./vfox-plus-<version>-linux-x64/vfox-plus
+```
 
 Each `.deb` and `.tar.gz` of a release has a build attestation, which names the
 release workflow of this repository as the one that built it. To check a
@@ -62,7 +69,10 @@ through the [gateway](gateway.md).
 
 Download the `.msixbundle` of the
 [latest GitHub release](https://github.com/version-fox/vfox-plus/releases/latest),
-and install it in an elevated PowerShell:
+and install it in a PowerShell of the account that is to use it. It needs no
+administrator: `Add-AppxPackage` installs the package for the account that runs
+it, so in a shell elevated with the account of another administrator it would be
+installed for that account:
 
 ```powershell
 Add-AppxPackage -Path .\vfox-plus_<version>.msixbundle
@@ -77,6 +87,34 @@ installed packages, and to remove one of them:
 Get-AppxPackage -Name dev.vfox.VfoxPlus | Select-Object PackageFullName, Publisher
 Remove-AppxPackage -Package <PackageFullName>
 ```
+
+## Updating
+
+The application looks for a newer release when it starts, and when you ask in its
+settings (Application updates). Where there is one, Download fetches the file that
+updates the copy that you have, which depends on how it was installed, and installs
+nothing itself:
+
+| Installed from | Downloaded |
+| --- | --- |
+| the `.deb` (the program is `/usr/lib/vfox-plus/vfox-plus`) | the `.deb` of your processor |
+| the snap | the `.snap` (amd64) |
+| the `.tar.gz`, or any other copy on Linux | the `.tar.gz` of your processor |
+| Windows 11 | the `.msix` of your processor, or else the `.msixbundle` |
+
+A copy never gets the file of another kind, which would install a second copy
+beside it. A release without a file of your kind offers only its page. The file is
+checked against the sha256 digest that GitHub publishes for it, through the update
+mirror too, and is kept under its own name, which `apt`, `snap` and Windows go by,
+in a new folder of the temporary directory that only you can enter. The settings
+show the path, and Copy puts it on the clipboard: install the file as above, with
+that path in place of the one of the download, for example:
+
+```sh
+sudo apt install /tmp/vfox-plus-update-<number>/vfox-plus_<version>_amd64.deb
+```
+
+For a `.tar.gz`, extract it where the old copy is.
 
 ## Android
 

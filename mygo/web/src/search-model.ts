@@ -15,7 +15,7 @@
  */
 
 // What the list of the versions that can be downloaded shows: the filter chips of
-// the facets that some version has, and the versions that the chips and the search
+// the facets that some version has, and the versions that the kind, the chips and the search
 // leave.
 
 import type { Facet, VersionEntry } from "./api";
@@ -34,10 +34,24 @@ export function facetGroups(facets: Facet[], versions: VersionEntry[]): Facet[] 
   return out;
 }
 
-/** The versions that have one of the chosen values of each facet, and whose name or note holds the search. */
-export function filterVersions(versions: VersionEntry[], chosen: Chosen, query: string): VersionEntry[] {
+/** What kind of version is listed: all of them, those with a note such as LTS (tagged), or those that are installed. */
+export type Kind = "all" | "tagged" | "installed";
+
+/**
+ * The versions that are of the kind, that have one of the chosen values of each facet, and whose name or note holds the
+ * search. The kinds, the chips and the search narrow each other.
+ */
+export function filterVersions(
+  versions: VersionEntry[],
+  chosen: Chosen,
+  query: string,
+  kind: Kind = "all",
+  installed: ReadonlySet<string> = new Set(),
+): VersionEntry[] {
   const q = query.toLowerCase();
   return versions.filter((version) => {
+    if (kind === "tagged" && !version.HasNote) return false;
+    if (kind === "installed" && !installed.has(version.Version)) return false;
     for (const [facet, values] of Object.entries(chosen)) {
       const wanted = Object.keys(values);
       if (wanted.length && !wanted.some((value) => version.facets?.[facet]?.includes(value))) return false;

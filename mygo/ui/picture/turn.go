@@ -40,6 +40,10 @@ const (
 	swipeSlop = 8
 	// restBeforeLift is how long a finger rests before it lifts to throw nothing.
 	restBeforeLift = 100 * time.Millisecond
+	// restAngle is how near in radians the angles that are drawn have to be to those
+	// that a picture was turned to for it to be at rest: the spring that carries it
+	// there is as slow to end as it is quick to come close.
+	restAngle = 0.0008
 )
 
 // turn is how a picture is turned by dragging it.
@@ -56,6 +60,12 @@ type turn struct {
 	from, x       float32
 	speed         float32
 	movedAt       time.Time
+	// rested are the angles that the picture came to rest on, once it did, until it is turned
+	// to others.
+	rested struct {
+		yaw, pitch float32
+		ok         bool
+	}
 }
 
 // turnLimits are how far a picture turns: yaw each way from where it starts,
@@ -103,6 +113,27 @@ func (t *turn) follow(k kit.Ctx, el ui.Element, limits turnLimits, sideways bool
 	}
 	spring := k.Theme().Motion.DefaultSpatial.Anim()
 	return el.AnimateTo("yaw", t.yaw, spring), el.AnimateTo("pitch", t.pitch, spring)
+}
+
+// turning reports whether the picture is being turned at the angles that are drawn: it is
+// dragged beyond a click, or it has not come to rest on the angles that it was turned to,
+// as it goes on for a moment after it is let go. The spring that carries it there swings
+// across them a few times before it ends: once it has come to rest, it stays at rest until
+// it is turned to others, so that what it is drawn with does not flicker at the end.
+func (t *turn) turning(yaw, pitch float32) bool {
+	if t.dragging && t.moved > clickSlop {
+		t.rested.ok = false
+		return true
+	}
+	if t.rested.ok && t.rested.yaw == t.yaw && t.rested.pitch == t.pitch {
+		return false
+	}
+	if math.Abs(float64(yaw-t.yaw)) > restAngle || math.Abs(float64(pitch-t.pitch)) > restAngle {
+		t.rested.ok = false
+		return true
+	}
+	t.rested.yaw, t.rested.pitch, t.rested.ok = t.yaw, t.pitch, true
+	return false
 }
 
 // swipe is what Dragged and DragEnded say, for a picture that turns sideways

@@ -155,7 +155,7 @@ func TestASavedSessionThatCannotBeReadSaysSo(t *testing.T) {
 	if err := os.WriteFile(session, []byte("what another phone encrypted"), 0o600); err != nil { //nolint:gosec // Under the directory of the test.
 		t.Fatal(err)
 	}
-	root, err := New()
+	root, err := newQuietRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,21 +201,21 @@ func TestACertificateThatChangedIsWarnedAndNotTrusted(t *testing.T) {
 	pairSavePicture(t, tt, "session-cert-changed")
 }
 
-// phoneCardView draws the card of this phone alone, with what the card shows above it.
-func phoneCardView(root *Root) func(c *ui.Context) {
+// phoneGroupView draws the group of this phone alone, with what it shows above it.
+func phoneGroupView(root *Root) func(c *ui.Context) {
 	return func(c *ui.Context) {
 		root.applyTheme(c)
 		k := root.env.Begin(c)
-		root.phoneCard(k)
+		root.phoneGroup(k)
 		root.env.LayoutDialogs(k)
 		root.env.LayoutSnackbars(k)
 	}
 }
 
-// TestThePhoneCardShowsTheComputerAndPairsOrDisconnects checks the card of this phone:
+// TestThePhoneGroupShowsTheComputerAndPairsOrDisconnects checks the group of this phone:
 // the address of the computer, the page of a new link that keeps the session, and the
 // disconnection, which waits for the confirmation and then forgets the computer.
-func TestThePhoneCardShowsTheComputerAndPairsOrDisconnects(t *testing.T) {
+func TestThePhoneGroupShowsTheComputerAndPairsOrDisconnects(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
@@ -223,10 +223,10 @@ func TestThePhoneCardShowsTheComputerAndPairsOrDisconnects(t *testing.T) {
 	pairWaitUntil(t, paired, "the connection", func() bool {
 		return root.Service().Status().Session == app.Paired
 	})
-	tt := ui.NewTester(phoneCardView(root), 480, 900)
+	tt := ui.NewTester(phoneGroupView(root), 480, 900)
 	for _, text := range []string{"This phone", fd.server.URL, "Pair a new link", "Disconnect"} {
 		if !hasText(tt, text) {
-			t.Errorf("the card has no %q; the frame shows %q", text, tt.Texts())
+			t.Errorf("the group has no %q; the frame shows %q", text, tt.Texts())
 		}
 	}
 	if err := tt.Click("Pair a new link"); err != nil {
@@ -248,7 +248,7 @@ func TestThePhoneCardShowsTheComputerAndPairsOrDisconnects(t *testing.T) {
 	if root.Service().Status().Session != app.Paired {
 		t.Errorf("the phone disconnected before the confirmation")
 	}
-	pairSavePicture(t, tt, "phone-card")
+	pairSavePicture(t, tt, "phone-group")
 	if err := tt.Click("Disconnect"); err != nil {
 		t.Fatalf("Click(Disconnect) to confirm: %v", err)
 	}

@@ -11,8 +11,8 @@ it.
 | File | Role |
 | --- | --- |
 | [`base.Dockerfile`](../../../shared/sandbox/base.Dockerfile) | The base image: Ubuntu 26.04, a virtual display, fonts, the Debian packaging tools, a pinned vfox and the unprivileged user `tester` |
-| [`../../mygo/sandbox/Dockerfile`](../../../mygo/sandbox/Dockerfile) | The sandbox image of the application, on the base image: GTK 3, a pinned Go and golangci-lint, and Metacity with the Yaru theme and the default wallpaper of Ubuntu, for the screenshots |
-| [`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile) | The image of a GNOME Shell with no screen (Ubuntu's, with its AppIndicator extension) and the unprivileged user `tester`, in which `vfxtool gnome-session` runs the end-to-end scenario of the icon in the tray (the `tray-gnome` job of CI; it is not a sandbox image of `vfxtool sandbox`, and the build and vfxtool are mounted into it) |
+| [`../../mygo/sandbox/Dockerfile`](../../../mygo/sandbox/Dockerfile) | The sandbox image of the application, on the base image: GTK 3, a pinned Go and golangci-lint |
+| [`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile) | The image of a GNOME Shell with no screen (Ubuntu's, with its AppIndicator extension, the Yaru themes and the settings of the Ubuntu session) and the unprivileged user `tester`, in which `vfxtool gnome-session` runs the end-to-end scenario of the icon in the tray (the `tray-gnome` job of CI) and `vfxtool sandbox screenshots` takes the pictures of the documentation. It is not the sandbox image of the implementation: `vfxtool sandbox screenshots` builds it, and the build and vfxtool are mounted into it |
 | [`../tooling/internal/sandbox`](../../../shared/tooling/internal/sandbox) | Host side (`vfxtool sandbox`): builds the images, runs tasks in containers, runs the installation test |
 | [`../tooling/internal/runtask`](../../../shared/tooling/internal/runtask) | Container side (`vfxtool runtask`): copies the repository, runs commands as `tester`, publishes results, starts a virtual display, smoke-tests and installation-tests packages |
 
@@ -32,6 +32,13 @@ it.
 - The `deps` task downloads the dependencies into Docker volumes (the Go module
   cache, and the npm package of the icons) with network access; the checks, the
   tests and the builds then run with `--network none`.
+- The pictures of the documentation are not taken in that image, which has no
+  desktop. `vfxtool sandbox screenshots` builds the end-to-end application and a
+  static `vfxtool` in it (the task `screenshots-build`, offline like the others),
+  and takes the pictures in a container of `gnome.Dockerfile`, which sees the
+  repository and the build read-only, has no network and writes the pictures to
+  `dist/sandbox/mygo/screenshots/` (see [Screenshots](contributing.md#screenshots)).
+  `vfxtool sandbox clean` deletes that image too.
 - The installation test installs the `.deb` into a clean `ubuntu:26.04`
   container, which downloads the declared dependencies, and starts the
   application there: GUI toolkits load some libraries at run time, which `ldd`
@@ -41,7 +48,8 @@ it.
 ## Commands
 
 `vfxtool sandbox` accepts at least `check`, `e2e`, `package`, `all`,
-`measure`, `shell`, `image` and `clean`; its usage text lists what it does.
+`measure`, `screenshots`, `shell`, `image` and `clean`; its usage text lists
+what it does.
 Behind a slow connection, set `SANDBOX_UBUNTU_MIRROR` (for example
 `http://mirrors.aliyun.com/ubuntu/`) and the mirror variables of the
 implementation, such as `SANDBOX_GOPROXY` and `SANDBOX_NPM_REGISTRY`.

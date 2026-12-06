@@ -71,27 +71,56 @@ func (a *App) findingSeverity(severity string) string {
 	return severity
 }
 
+// findingBadge is how bad a finding is, as the badge of its avatar says it: the colour role and the icon, which the grey line
+// under its title says in words.
+func findingBadge(severity string) kit.Severity {
+	switch severity {
+	case "error":
+		return kit.SeverityError
+	case "warn":
+		return kit.SeverityWarning
+	case "info":
+		return kit.SeverityNotice
+	}
+	return kit.SeverityNone
+}
+
 // findingID tells the findings apart.
 func findingID(finding vfox.DoctorFinding) string {
 	return finding.ID + ":" + finding.Sdk + "@" + finding.Version + ":" + finding.Message
 }
 
 // findingItem is something that vfox finds wrong, with what puts it right. A
-// press shows its details.
-func (a *App) findingItem(k kit.Ctx, model *state.EnvModel, finding vfox.DoctorFinding) kit.ListItemSpec {
-	leading := icon(k, "health")
+// press shows its details. How bad it is shows by the colour and the icon of the badge
+// on its avatar, by the row of an error being in the colours of errors, and by the weight of
+// its title, which is emphasized but for a notice. action says the kind of the button of what
+// puts it right, which is the filled button of the page for the first of them.
+func (a *App) findingItem(k kit.Ctx, model *state.EnvModel, finding vfox.DoctorFinding, action func() kit.ButtonKind) kit.ListItemSpec {
+	badge := findingBadge(finding.Severity)
+	tone := kit.ToneNeutral
+	if badge == kit.SeverityError {
+		tone = kit.ToneError
+	}
+	avatar := kit.AvatarSpec{Name: finding.ID, Icon: "health", Size: 40, Status: badge, Ground: tone.Ground(k)}
 	if finding.Sdk != "" {
-		leading = func(mui.Color) { avatar(k, finding.Sdk, 40) }
+		avatar = kit.AvatarSpec{Name: finding.Sdk, Size: 40, Status: badge, Ground: tone.Ground(k)}
+	}
+	leading := func(mui.Color) { kit.Avatar(k, avatar) }
+	style := kit.Type(kit.BodyLarge)
+	if badge != kit.SeverityNotice {
+		style = kit.Emph(kit.BodyLarge)
 	}
 	item := kit.ListItemSpec{
 		ID:    "doctor:" + findingID(finding),
-		Title: a.findingTitle(finding), Subtitle: a.findingSeverity(finding.Severity), Wrap: a.pageWidth(k) < a.wrapItemWidth(),
-		Leading: leading,
+		Title: a.findingTitle(finding), TitleStyle: &style, Subtitle: a.findingSeverity(finding.Severity),
+		Wrap: a.pageWidth(k) < a.wrapItemWidth(), Leading: leading,
 		OnClick: func() { a.showFinding(model, finding) },
 	}
+	item.Tone = tone
 	if label, run := a.findingAction(model, finding); run != nil {
+		kind := action()
 		item.Trailing = func() {
-			kit.Button(k, kit.ButtonSpec{ID: "fix:" + findingID(finding), Kind: kit.TonalButton, Label: label, OnClick: run})
+			kit.Button(k, kit.ButtonSpec{ID: "fix:" + findingID(finding), Kind: kind, Label: label, OnClick: run})
 		}
 	}
 	return item

@@ -21,6 +21,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +58,10 @@ import (
 //	/api/quit                 end the application (POST)
 //	/api/events               server-sent events: task, inventory, vfox, projects, system,
 //	                          shells, installer, environments and web
+//	/api/token                a pairing link for another device (GET)
+//	/api/session/renew        replace the session with a new one of the same device (POST)
+//	/api/devices              the paired devices (GET)
+//	/api/devices/<id>         revoke a device and those that it invited (DELETE)
 //	/api/environments         the environments that vfox runs in (GET)
 //	/api/environments/refresh        look for them again (POST)
 //	/api/environments/<id>/start     start one that does not run (POST)
@@ -69,12 +74,21 @@ import (
 // foreign page cannot drive a paired browser. Requests that no browser sent, like
 // curl, are allowed through: the session cookie is the credential.
 func (s *Server) requireSession(writer http.ResponseWriter, request *http.Request) bool {
-	if !s.hasSession(request) {
-		http.Error(writer, "Not paired. Open a pairing link first.", http.StatusUnauthorized)
-		return false
-	}
-	return true
+	_, ok := s.pairedSession(writer, request)
+	return ok
 }
+
+// pairedSession is requireSession for a route that asks about the session.
+func (s *Server) pairedSession(writer http.ResponseWriter, request *http.Request) (session, bool) {
+	paired, ok := s.authenticate(request)
+	if !ok {
+		refuse(writer, http.StatusUnauthorized, CodeNotPaired, notPaired)
+	}
+	return paired, ok
+}
+
+// notPaired is why a request without a session that lasts is refused.
+const notPaired = "Not paired. Open a pairing link first."
 
 // requireSameOrigin rejects the cross-origin requests of browsers that change
 // state, with the cross-origin protection of net/http: a request is refused when
@@ -83,7 +97,7 @@ func (s *Server) requireSession(writer http.ResponseWriter, request *http.Reques
 // Requests with neither header are not from a browser and pass.
 func (s *Server) requireSameOrigin(writer http.ResponseWriter, request *http.Request) bool {
 	if err := s.crossOrigin.Check(request); err != nil {
-		http.Error(writer, "Cross-site requests are not allowed.", http.StatusForbidden)
+		refuse(writer, http.StatusForbidden, CodeCrossSite, "Cross-site requests are not allowed.")
 		return false
 	}
 	return true
@@ -91,16 +105,40 @@ func (s *Server) requireSameOrigin(writer http.ResponseWriter, request *http.Req
 
 // writeJSON answers with value.
 func writeJSON(writer http.ResponseWriter, value interface{}) {
+	writeJSONStatus(writer, http.StatusOK, value)
+}
+
+// writeJSONStatus answers status with value. The headers go before the status, which is what sends them.
+func writeJSONStatus(writer http.ResponseWriter, status int, value interface{}) {
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	writer.WriteHeader(status)
 	_ = json.NewEncoder(writer).Encode(value)
 }
 
-// writeVfoxError answers with the message of a vfox failure.
-func writeVfoxError(writer http.ResponseWriter, err error) {
-	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	writer.WriteHeader(http.StatusBadGateway)
-	_ = json.NewEncoder(writer).Encode(map[string]string{"error": err.Error()})
+// answerThen answers status with value, whole and flushed, and closes the connection with the answer; after runs once
+// the answer has had time to arrive. It is for what ends the connection that it answers, such as quitting.
+func answerThen(writer http.ResponseWriter, status int, value interface{}, after func()) {
+	body, err := json.Marshal(value)
+	if err != nil {
+		body = []byte("{}")
+	}
+	body = append(body, '\n')
+	header := writer.Header()
+	header.Set("Content-Type", "application/json; charset=utf-8")
+	header.Set("Content-Length", strconv.Itoa(len(body)))
+	header.Set("Connection", "close")
+	writer.WriteHeader(status)
+	// A client that left hears nothing, and after happens all the same: it was asked for.
+	_, _ = writer.Write(body)
+	_ = http.NewResponseController(writer).Flush()
+	go func() {
+		time.Sleep(answerDelay)
+		after()
+	}()
 }
+
+// answerDelay is how long after() waits once an answer was flushed, so that the answer reaches the client.
+const answerDelay = 300 * time.Millisecond
 
 // event is a change that the events tell: its kind, and the environment that it
 // is of, empty for the machine of the application and for what concerns none.
@@ -121,15 +159,23 @@ func (e event) data() []byte {
 // {…}\n\n`; the data names the environment of an inventory, vfox, projects or
 // system event of another one than the machine of the application, and the
 // browser refetches what changed. A heartbeat comment keeps proxies from closing
-// idle connections.
+// idle connections. The stream ends when the session that opened it ends: when it
+// expires, even where it was renewed meanwhile, and when its device is revoked.
 func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) {
-	if !s.requireSession(writer, request) {
+	paired, ok := s.pairedSession(writer, request)
+	if !ok {
 		return
 	}
 	flusher, ok := writer.(http.Flusher)
 	if !ok {
-		http.Error(writer, "Streaming is not supported.", http.StatusInternalServerError)
+		refuse(writer, http.StatusInternalServerError, CodeServerFailed, "Streaming is not supported.")
 		return
+	}
+	var expired <-chan time.Time
+	if !paired.expires.IsZero() {
+		timer := time.NewTimer(time.Until(paired.expires))
+		defer timer.Stop()
+		expired = timer.C
 	}
 	writer.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	writer.Header().Set("Cache-Control", "no-store")
@@ -158,6 +204,9 @@ func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) 
 	watchTasks()
 
 	send := func(e event) bool {
+		if paired.over() {
+			return false
+		}
 		_, err := fmt.Fprintf(writer, "event: %s\ndata: %s\n\n", e.kind, e.data())
 		if err != nil {
 			return false
@@ -174,6 +223,10 @@ func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) 
 		select {
 		case <-request.Context().Done():
 			return
+		case <-paired.revoked:
+			return
+		case <-expired:
+			return
 		case <-changes.wake:
 			// Bursts, like download progress lines, drain into one update each.
 			for _, e := range changes.take() {
@@ -189,6 +242,7 @@ func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) 
 				return
 			}
 			flusher.Flush()
+			s.seen(paired.device)
 		}
 	}
 }
@@ -229,8 +283,10 @@ func (s *Server) listen(changes *changes) {
 	for _, model := range s.workspace.Models() {
 		listenTo(model)
 	}
+	web := func() { changes.add(event{kind: "web"}) }
+	changes.stopWith(s.AddDevicesListener(web))
 	if s.control != nil {
-		changes.stopWith(s.control.AddListener(func() { changes.add(event{kind: "web"}) }))
+		changes.stopWith(s.control.AddListener(web))
 	}
 }
 

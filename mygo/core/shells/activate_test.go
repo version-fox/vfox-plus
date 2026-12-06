@@ -264,7 +264,7 @@ func TestActivatingNushellRunsItsOnceCommand(t *testing.T) {
 		call := calls[len(calls)-1]
 		if got := call.Arguments; !reflect.DeepEqual(got, []string{
 			"--no-config-file", "--commands",
-			"mkdir $nu.default-config-dir; vfox activate nushell $nu.default-config-dir | save --append $nu.config-path",
+			"mkdir $nu.default-config-dir; ^'/opt/vfox/bin/vfox' activate nushell $nu.default-config-dir | save --append $nu.config-path",
 		}) {
 			t.Errorf("ran %q", got)
 		}
@@ -292,7 +292,7 @@ func TestActivatingNushellWritesAMissingScriptAgain(t *testing.T) {
 		t.Errorf("got %+v with %q", result, u.disk.content(config))
 	}
 	calls := u.runner.ran("/usr/local/bin/nu")
-	if got := calls[len(calls)-1].Arguments[2]; got != "mkdir $nu.default-config-dir; vfox activate nushell $nu.default-config-dir | ignore" {
+	if got := calls[len(calls)-1].Arguments[2]; got != "mkdir $nu.default-config-dir; ^'/opt/vfox/bin/vfox' activate nushell $nu.default-config-dir | ignore" {
 		t.Errorf("ran %q", got)
 	}
 	// A script that is read from elsewhere is taken to be there.
@@ -370,6 +370,41 @@ func TestActivatingNushellFails(t *testing.T) {
 	u.machine.Files = readOnly{u.disk}
 	if _, err := u.machine.Activate(t.Context(), shell); !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("a file that cannot be written: %v", err)
+	}
+}
+
+// Windows takes the names of variables whatever their case: of a PATH that came
+// with a shell of MSYS and the Path of Windows, one goes to the command, whichever
+// map order there is, and the session of an activated shell goes in no case.
+func TestTheEnvironmentOfACommandOnWindowsHasOneOfEachName(t *testing.T) {
+	for range 20 {
+		w := newWindows()
+		w.machine.Vfox = `C:\Users\me\scoop\shims\vfox.exe`
+		w.machine.Environment["PATH"] = `C:\msys64\usr\bin`
+		w.machine.Environment["__Vfox_Shell"] = "pwsh"
+		w.runner.on(nushell, func(args []string, _ core.ProcessOptions) reply {
+			if strings.HasPrefix(args[len(args)-1], "print") {
+				return reply{stdout: "0.101.0\n" + `C:\n` + "\n" + `C:\n\config.nu` + "\n"}
+			}
+			w.disk.set(`C:\n\config.nu`, nuLine)
+			return reply{}
+		})
+		shell := shellOf(t, detect(t, w.machine), nushellID)
+		activate(t, w.machine, shell)
+		calls := w.runner.ran(nushell)
+		environment := calls[len(calls)-1].Environment
+		paths := 0
+		for key := range environment {
+			switch {
+			case strings.EqualFold(key, "PATH"):
+				paths++
+			case strings.EqualFold(key, "__VFOX_SHELL"):
+				t.Fatalf("the session of an activated shell went on: %v", environment)
+			}
+		}
+		if paths != 1 || !strings.HasPrefix(environment["Path"], `C:\Users\me\scoop\shims;`) {
+			t.Fatalf("ran with %v", environment)
+		}
 	}
 }
 

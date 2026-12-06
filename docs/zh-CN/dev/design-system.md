@@ -13,17 +13,28 @@ vfox-plus 遵循 [Material 3 Expressive](https://m3.material.io/)——2025 年 
 - 种子为用户允许且桌面可给出的**桌面强调色**（XDG 桌面门户
   `org.freedesktop.appearance accent-color`，回退 GTK 主题），否则为设置中所选颜色。
   默认 vfox 徽标橙 `#F28C1B`。
-- 大面积用 surface 容器角色：窗口 `surface`，页面板 `surfaceContainerLow`，列表项
-  `surfaceContainer`，突出卡片 `surfaceContainerHighest`。主、次、第三容器标记
-  头像。
-- 危险操作用 `error`。
+- 大面积用 surface 容器角色，按主题的**层次**取：窗口、页面所在的面板、面板里列表的条目。手机端应用与 Web 界面三层之间的
+  差很小，按 WCAG 的对比度约 1.05，看上去像同一种色调：窗口 `surface`，页面板 `surfaceContainerLow`，列表项
+  `surfaceContainer`。桌面端的窗口里有面板，面板上又是列表，人得分得清，所以差得大些：浅色主题窗口 `surfaceContainerHigh`，
+  面板 `surfaceContainerLowest`，列表项 `surfaceContainer`（两步分别为 1.23 与 1.16）；深色主题窗口
+  `surfaceContainerLowest`，面板 `surfaceContainer`，列表项 `surfaceContainerHigh`（1.18 与 1.14）。突出卡片
+  `surfaceContainerHighest`。主、次、第三容器标记头像。
+- **有多严重**用颜色角色、图标与标题字重一起说，不只靠颜色。出错的用错误角色：它的行是 `errorContainer` 配
+  `onErrorContainer`（`kit.ToneError`），头像上的徽标是 `error` 色的实心错误图标；需要留意的，头像上是 `tertiary` 色的警告
+  三角；提示是 `onSurfaceVariant` 色的信息图标（`kit.Severity`、`kit.Badge`）。警告的行不用 `tertiaryContainer`：这个
+  角色在多数配色里是绿色，绿色的一行说的是一切正常。徽标在头像的右下端，外面一圈是该行的底色，画在头像之上，不遮住头像上的字。
+- 危险操作用 `error`：指的是执行之前先询问的那个确认对话框的按钮。只是打开这种询问的按钮（例如*退出 vfox+*）在每个界面里都是
+  “tonal”按钮，免得在询问之前页面就在大喊。
 - Web 界面（`mygo/gateway/webapp.html` 的 `--m3-*` 变量）以字面值存放默认种子色方案的 48 个角色，它们与 `mygo/ui/mcu` 按该
   种子色算出的角色不同时，`mygo/gateway` 里的测试 `TestTheColoursOfThePageAreTheSchemeOfTheSeed` 会失败。页面读到应用的配色
-  方案（[`GET /api/theme`](remote-protocol.md#配色)）之前用这些颜色；应用说颜色变了时页面重新读取。手机端应用不存放颜色表：它与桌面应用用同一个 `ui/kit`，
+  方案（[`GET /api/theme`](remote-protocol.md#配色)）之前用这些颜色；应用说颜色变了时页面重新读取。网关自己提供的页面在
+  `mygo/gateway/pages.css` 里存放同样的 48 个角色，受同样的保证（`TestTheColoursOfThePagesAreTheSchemeOfTheSeed`；见[网关的页面](#网关的页面)）。
+  手机端应用不存放颜色表：它与桌面应用用同一个 `ui/kit`，
   按种子为系统给出的浅色或深色外观现算方案。
 
 mygo：`mygo/ui/kit/theme.go` 的 `PaletteFor`，由 `mygo/ui/mcu`（Material 颜色工具的 Go
-移植，tonal spot）计算。
+移植，tonal spot）计算。层次是同一文件里的 `Layers`：默认值是手机端应用用的，桌面端用 `Theme.StandApart`
+（`mygo/ui/app.go` 的 `newTheme`）。
 
 ## 形状
 
@@ -76,7 +87,8 @@ mygo：`mygo/ui/kit/draw.go` 的 `Corner*` 常量。
 
 ## 字体
 
-应用使用平台无衬线字体（Ubuntu 上 Ubuntu Sans，中文 Noto Sans CJK）与 Material 3
+应用使用平台无衬线字体（Ubuntu 上 Ubuntu Sans，中文用 Noto Sans CJK 的简体中文字形，见
+[语言选择](i18n.md#语言选择)）与 Material 3
 字阶。Material 3 Expressive 为每档加 **emphasized** 重字，用于页面标题、
 需注意的列表标题（当前版本）与卡片标题。
 
@@ -88,6 +100,11 @@ mygo：`mygo/ui/kit/draw.go` 的 `Corner*` 常量。
 | Label L、label M | 500 | 700 |
 
 mygo：`mygo/ui/kit/theme.go` 的 `Emph`。
+
+行很多的页面靠强调字重引导视线。页面分区的标题（`kit.SectionHeader`：总览的“待处理”“在用版本”、活动、终端与最近任务）用
+emphasized 的 title L，22 dp、字重 500、`onSurface` 色；分区里分组的标题（`kit.GroupHeader`）仍是小标题，由几个分区组成的
+页面于是读起来就是分成几块的。有问题或需要留意的行，其标题用 emphasized 的 body L，例如错误或警告级别的健康结果、缺版本的
+项目；提示级别的用常规字重。
 
 ## 文案与密度
 
@@ -161,7 +178,8 @@ mygo：`mygo/ui/kit/theme.go` 的 `Emph`。
 
 **矮窗口。** 窗口可以矮到 480 dp，比 100 % 时的镜像对话框或配对对话框还矮。对话框的标题和操作留在能按到的地方，
 中间的内容滚动；菜单的高度是按钮上下两侧较大那一侧的空间，装不下就滚动（`kit.Menu`）。普查会检查这些（`Census.Spilling`）：
-对话框的操作画出来了、在对话框里也在窗口里，菜单的面板在窗口里，对话框的任何东西都没有整个画在它外面。
+对话框的操作画出来了、在对话框里也在窗口里，菜单的面板在窗口里，对话框的任何东西都没有整个画在它外面。浏览器还可能更矮，
+例如横屏的手机：网页界面的菜单按同样的方式摆放，导航栏排得更紧并可滚动（见[窗口](ui-spec.md#窗口与导航)）。
 
 **长词。** 一个没有空格可断的词，名字、地址、路径或链接，比它的空间长时，在任意字符处断开（`kit.Breakable`，
 列表项对它的字符串自动这样做）：不用省略号截断，不伸出装它的东西，旁边的东西先移到它下面再考虑断它，
@@ -269,8 +287,9 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，�
 
 - mygo：工具包按显示器的刷新率出帧。桌面有变化才出帧（见动效）。窗口由 CPU 绘制时（没有
   GPU，如虚拟机和 WSL），带缩放的转场每帧要重绘整页的每个像素，耗时 10 到 40 ms，所以工具包的
-  转场在那里只做淡入淡出（`kit.Env.Software`，由 `Painter.Accelerated` 设置）。总览的地图在那里超出预算：水流动时
-  一帧在 1 倍缩放下约 5 ms、2 倍下约 15 ms，1 倍下拖动旋转时约 50 ms（见[内存](memory.md#动效与内存)）。
+  转场在那里只做淡入淡出（`kit.Env.Software`，由 `Painter.Accelerated` 设置）。总览的地图在水流动时超出预算：一帧
+  在 1 倍缩放下约 5 ms、2 倍下约 15 ms。拖动旋转时它用更少的形状绘制（见[图画](#图画)），1 倍下约 10 ms、2 倍下约
+  16 ms，装满官方插件的那幅地图也是如此（见[内存](memory.md#动效与内存)）。
 - Web 界面：动画用 `transform` 和 `opacity`，由合成器
   执行、不占页面主线程；不要动画 `left`、`top`、`height`。长列表设置
   `content-visibility: auto`，打开页面时只布局屏幕上的部分（插件卡片在比桌面慢六倍的
@@ -303,7 +322,9 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，�
 - **节拍**：每个阶段一条轨道，音符沿轨道落到底线并绽开成形状。音符落在进行中阶段的轨道上，下载时更密，vfox 每说一行再落
   一个，这行写在轨道下面。
 
-**地图**是一片流域：插件是后方的泉眼，被使用的版本是途中的水潭，项目与全局版本是前方的小岛，由河流相连。缺失的版本是干涸
+**地图**是一片流域：插件是后方的泉眼，被使用的版本是途中的水潭，项目与全局版本是前方的小岛，由河流相连。河流很窄，无论窗口多大，宽度都不超过一个以 dp 计的上限：最宽 12 dp，
+而节点是 30 dp（拥挤地图上最宽 7 dp，节点 26 dp），所以河流既不会彼此挤在一起，也不会和它们连接的节点争夺注意；它在这个范围内
+沿途收窄、鼓起。缺失的版本是干涸
 的河床；安装中的版本按安装进度用第三色把河床注满，并带旋转指示。一个地带超过六个节点时分成多行，左右交错排列。指向某个
 节点，或用方向键移到它上面（左右键在一个地带内从一侧到另一侧依次移动，上下键移到相邻地带最近的节点），会点亮它使用的与
 使用它的节点，淡化其余；点击、回车或空格打开它。地图初始正对观看者，俯视角在 21° 到 62° 之间（窄窗口看得更俯一些）、左右
@@ -314,7 +335,7 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，�
 在用版本并入它插件的泉眼（`scene.Map.Merged`），泉眼在名称下显示最需要关注的那个版本（安装中的优先，其次缺失的、全局的、
 最新的）以及其余在用版本的数量（`+2`）；指向它时最多列出三个版本。泉眼在后方分行排列（窄窗口每行四个、中等窗口五个、
 宽窗口七个；相邻版本标签会相碰时更少，最少三个，例如窄手机上用大字号时），项目在前方分行，隔行错开半格；图画随行数增高，
-最高 1200 dp 乘以图中文字的缩放。河流变细，静止的河流颜色浅、没有河岸和水流，直到指向它连接的节点；节点淡入而不放大、
+最高 1200 dp 乘以图中文字的缩放。河流更细，静止的河流是 2.5 dp 宽的浅色细线、没有河岸和水流，直到指向它连接的节点；节点淡入而不放大、
 没有阴影，并且在像素内站在同一位置，使每种形状和图标在字形图集里只占一张蒙版，手机上图画的内存因此不超预算。上下方向键移到
 后一行或前一行。
 
@@ -322,6 +343,12 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，�
 时流入的 1.4 秒及其后的 6 秒、指针或键盘停在地图上时、以及有安装时流动。拥挤地图上静止的河流没有水流，地图出现之后，水只在
 有安装时、以及在 GPU、手机和 Web 界面上某个节点点亮时继续流动。由电脑的处理器绘制时，整幅水流的一帧可能长过两帧之间的
 时间，安装时只有水头和版本的旋转指示在动。静止的页面不画任何帧；减弱动效时图画静止，按到达的阶段直接呈现。
+
+在电脑的处理器上，拖动旋转地图时，每一帧都得跟上指针的移动速度，而旋转过的形状对工具包来说比正放的贵得多。所以在地图停下之前
+（包括松手后它靠弹簧再转的那一会儿），它少用旋转的形状来绘制，用得上的改画成正放的形状（`atlas.light`）：不画陆地的等高线、河流里的
+水流、干河床的虚线与裂纹、芦苇；静止的河流是一串圆片而不是短条，水潭是按行填充的多边形而不是旋转的椭圆。一帧里旋转的形状从 920 个
+（装满官方插件的地图）或 510 个（示例地图）降到 16 个。窗口由 GPU 绘制时、在手机上和 Web 界面里，地图始终完整绘制。弹簧一静止，
+这些形状就回来，不会在弹簧摆过终点的时候时有时无。
 
 图中文字随系统文字大小（Web 界面中随页面根元素的字号）放大到最多 130 %，再大名称会互相碰撞。图画所说的内容旁边另有可无限放大的文字：进行中下面的阶段，
 以及在用版本的列表。图画可获得键盘焦点（带焦点环），无障碍名称说明所展示的内容，地图还包括键盘所在的节点。
@@ -338,13 +365,51 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，�
 | 常规按钮（按下形状形变） | [Buttons](https://m3.material.io/components/buttons) | `ui/kit/button.go` 的 `Button` |
 | 加载指示器（含式与裸式） | [Loading indicator](https://m3.material.io/components/loading-indicator) | `ui/kit/loading.go` 的 `LoadingIndicator` |
 | 波浪线性进度（确定与不定） | [Progress indicators](https://m3.material.io/components/progress-indicators) | `ui/kit/loading.go` 的 `WavyProgress` |
-| 分段列表 | [Lists](https://m3.material.io/components/lists) | `ui/kit/list.go` 的 `ListGroup`、`ListItem` |
+| 分段列表（有问题的条目用单独的色调） | [Lists](https://m3.material.io/components/lists) | `ui/kit/list.go` 的 `ListGroup`、`ListItem`、`Tone` |
+| 分区标题 | [Typography](https://m3.material.io/styles/typography/overview) | `ui/kit/parts.go` 的 `SectionHeader` |
+| 头像上的严重程度徽标 | [Badges](https://m3.material.io/components/badges) | `ui/kit/avatar.go` 的 `Badge`、`Severity` |
 | 筛选 Chip | [Chips](https://m3.material.io/components/chips) | `ui/kit/chip.go` 的 `FilterChip` |
 | 搜索栏、卡片、对话框、菜单、snack bar、开关、文本框 | Material 3 | `ui/kit` 的 `SearchBar`、`Card`、`Menu`、对话框与 snack bar，`ui/kit/theme.go` 定制 |
 | [任务条](#任务条) | [Cards](https://m3.material.io/components/cards) | `ui/kit/dock.go` 的 `TaskDock` |
 | [运行环境](ui-spec.md#运行环境)切换器与条目，带健康标记 | [Navigation rail](https://m3.material.io/components/navigation-rail)、[Lists](https://m3.material.io/components/lists) | `ui/kit/nav.go` 的 `NavSwitcher`、`ui/kit/context.go` 的 `ContextItem` |
 
+网页界面用 CSS（`mygo/web/src/theme.css`）画这些组件，圆角、颜色与弹簧都相同：分段列表（`.list`，设置也是），
+每个单选都是连接按钮组（`.seg`，放不下时换到第二行，以及 `.connected`），Material 3 开关（`.switch`，开启时
+滑块上有勾号），以及对话框：在窄窗口里是底部面板，并让后面的页面 [`inert`](ui-spec.md#无障碍)。文字大小用 `rem`，
+跟随浏览器的字号；不随文字变大的位置上的内容，如上文*更大的文字*所述，用 `min()` 限制在 130 %。
+
 导航栏的切换器是菜单按钮下方的一块表面（`surfaceContainerHighest`，大圆角）：折叠时是 56 dp 的方块，图标在名称上方；展开时是一条带图标、名称、状态行和选择标志的栏，栏展开时两者交叉淡变。健康标记在图标右上角：可用为 `primary` 圆点，未运行为描边圆点，受限为警告标志、失败为错误标志（均为 `error` 色）；条目的状态在失败时用 `error` 色书写，受限时在前面加警告标志。页面当前显示的环境，其图标底色为 `primaryContainer`。
+
+**第一个操作。**一个分区里各行为补救待处理的事而提供的按钮，有一个是填充按钮，即最要紧的那个，其余是 tonal 按钮。总览里它是列在
+最前的缺版本项目的**补齐**，没有的话是健康结果里的第一个按钮；一个分区里不会有第二个填充按钮（`mygo/ui/overview.go` 的
+`attentionSection`）。
+
+### 网关的页面
+
+除了界面，网关还提供几个自己的页面（[它们说什么](ui-spec.md#网关的页面)）：配对浏览器、核对指纹、说明什么被拒绝了。它们是服务器渲染的表单，
+人在配对浏览器时最先看到的就是它们，所以它们用这套系统绘制，样式在 `mygo/gateway/pages.css`，而不是浏览器的默认样式。
+
+- **颜色。** 默认种子色方案的 48 个角色，以字面的 `--m3-*` 变量存放：浅色角色在 `:root`，深色角色在
+  `@media (prefers-color-scheme: dark)` 里。它们跟随浏览器偏好的配色方案，因为不带脚本提供的页面读不到应用的配色方案。
+  它们与 `mygo/ui/mcu` 算出的角色不同时，`mygo/gateway` 里的 `TestTheColoursOfThePagesAreTheSchemeOfTheSeed` 会失败（界面
+  对自己那张表也有这样的测试）；样式写了自己的颜色时，`TestThePagesColourOnlyWithTheRolesOfTheScheme` 会失败；手机在页面周围画的颜色
+  （`theme-color`）不是配色方案的 `surface` 时，`TestTheThemeColourOfThePagesIsTheSurface` 会失败。
+- **组件。** 界面里那些，按界面的规则：宽度从 600 dp 起页面放在 28 dp 的面板上（更窄时直接在表面上），里面是分段列表（外角 20 dp，行间 4 dp），
+  每一行以图标块领起；按钮是全圆角，按下时收到 8 dp（一个页面唯一的动作用填充的 `primary`，其余用 tonal，返回用描边，会先询问的行内动作用描边加 `error` 色文字，
+  确认一项损失的按钮用填充的 `error`）；语言是连接按钮组；文本框与设置里的一样；指纹或链接放在带复制按钮的命令框里；出了什么问题用
+  `errorContainer` 的横幅；页面的图标放在大形状上，一般用 `secondaryContainer`，正常的用 `primaryContainer`，出问题的用 `errorContainer`。形状就是头像用的那些，
+  某个形状不是 `ui/shapes` 做出来的那个时，`TestTheShapesOfThePagesAreTheShapesOfTheAvatars` 会失败。折叠“再次配对”表单的那一行是 `details` 元素，
+  浏览器能做动画的地方，它按默认空间弹簧展开。
+- **字体与动效。** 字号取自字体 scale，单位是 `rem`（`TestTheTextOfThePagesIsInTheSizesOfTheTypeScale`），弹簧就是界面那六条
+  （`TestTheSpringsOfThePagesAreTheExpressiveSprings` 按 `kit.Expressive` 重新计算，`TestThePagesMoveOnTheirSprings` 在出现自己的时长或曲线时失败）。浏览器要求减少动效时，
+  页面不动。
+- **图标。** Material Symbols Rounded，取自 `shared/icons.json` 列出的符号，内联成一个雪碧图（`pages.svg`），页面因此不向外请求任何东西：
+  `TestTheIconsOfThePagesAreThoseOfTheIconSet` 把每个符号与 `vfxtool prepare` 切出的图标集比对，并确认页面用到的每个图标都在雪碧图里，
+  雪碧图里也没有谁都没用到的图标。每个页面顶部的标志是[应用图标](#应用图标)的 favicon。
+- **无障碍。** 每个页面只用一种语言，写在 `lang` 里；另一种语言的内容（另一种语言的名称、系统说过的话）会标明。
+  键盘焦点有可见的环，目标至少 40 dp，对比度在两种主题里都够
+  （`TestTheTextOfThePagesIsReadableInBothThemes` 取样式画的角色对；Web 界面的普查 `audit.js` 在任何一个页面、两种主题、360 与 1000 px 宽下，
+  既查不出对比度不足的文字，也查不出比窗口宽或被截短的东西）。页面不需要脚本：它仅有的那个脚本只显示复制按钮，策略用 nonce 放行它。
 
 ### 任务条
 

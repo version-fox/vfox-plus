@@ -56,9 +56,12 @@ type Result struct {
 // already is left as it is, so that activating it again changes nothing.
 //
 // The line is the one that vfox documents for the shell, whatever the Command of
-// shell says.
+// shell says, with vfox called by its path where a new shell does not find it by
+// its name (see Detect). A line that is there already and calls vfox by a name
+// that no new shell finds is left as it is, which the shell says in a note: the
+// application adds to a startup file and changes nothing in it.
 func (m Machine) Activate(ctx context.Context, shell Shell) (Result, error) {
-	activation, ok := vfox.ActivationOf(shell.VfoxShell)
+	activation, ok := m.activation(shell.VfoxShell)
 	if !ok {
 		return Result{Shell: shell}, ErrNotActivatable
 	}
@@ -85,14 +88,16 @@ func (m Machine) Activate(ctx context.Context, shell Shell) (Result, error) {
 // addLine appends line to the startup file of shell, file, unless it activates
 // vfox already.
 func (m Machine) addLine(shell Shell, file startupFile, line string) (Result, error) {
-	if activates(shell.VfoxShell, file.text) {
-		return Result{Shell: activated(shell, shell.File)}, nil
+	if found, runs := m.activatesIn(shell.VfoxShell, file); found {
+		return m.already(shell, file.path, line, runs), nil
 	}
 	// Another file that the shell reads may activate vfox already.
 	if shell.ActivatedIn != "" && shell.ActivatedIn != shell.File {
 		content, err := m.Files.ReadFile(shell.ActivatedIn, maxStartupFile)
-		if other := fileOf(shell.ActivatedIn, content, err); other.err == nil && activates(shell.VfoxShell, other.text) {
-			return Result{Shell: activated(shell, shell.ActivatedIn)}, nil
+		if other := fileOf(shell.ActivatedIn, content, err); other.err == nil {
+			if found, runs := m.activatesIn(shell.VfoxShell, other); found {
+				return m.already(shell, other.path, line, runs), nil
+			}
 		}
 	}
 	newline := m.newline(shell.VfoxShell, file.text)
@@ -100,6 +105,28 @@ func (m Machine) addLine(shell Shell, file startupFile, line string) (Result, er
 		return Result{Shell: shell}, fmt.Errorf("adding the activation to %s: %w", shell.File, err)
 	}
 	return Result{Shell: activated(shell, shell.File), Changed: true}, nil
+}
+
+// activatesIn reports whether file activates vfox in the shell that vfox calls
+// vfoxShell, and whether a new shell runs the line: it calls vfox by a path, or by
+// a name that a new shell finds, as the folder of vfox is on PATH or the file puts
+// it there.
+func (m Machine) activatesIn(vfoxShell string, file startupFile) (found, runs bool) {
+	reach := m.reach()
+	byName, byPath := activationCalls(vfoxShell, file.text, reach.program)
+	return byName || byPath, byPath || byName && (reach.byName || reach.named([]startupFile{file}))
+}
+
+// already is the result of activating a shell whose file activates vfox with a line
+// that a new shell runs (runs), or that it does not: the shell is as it was, and
+// its note says what the line calls that is not found, and the line to put there.
+func (m Machine) already(shell Shell, file, line string, runs bool) Result {
+	shell = activated(shell, file)
+	if !runs {
+		shell.Notes = append(shell.Notes, Note{Kind: NoteNotOnPath, File: file, Command: line, Value: m.reach().folder})
+		shell.State = StateInactive
+	}
+	return Result{Shell: shell}
 }
 
 // newline ends the lines of a startup file of text: as it ends them, and for a
@@ -137,7 +164,7 @@ func addition(text, newline string, lines ...string) string {
 func activated(shell Shell, file string) Shell {
 	shell.ActivatedIn = file
 	shell.Notes = slices.DeleteFunc(slices.Clone(shell.Notes), func(n Note) bool {
-		return n.Kind == NoteScriptMissing || n.Kind == NoteUnreadable
+		return n.Kind == NoteScriptMissing || n.Kind == NoteUnreadable || n.Kind == NoteNotOnPath
 	})
 	shell.State = StateActive
 	if shell.Blocked() {
@@ -214,7 +241,7 @@ func (m Machine) runOnce(ctx context.Context, shell Shell, file startupFile, com
 // machine, without the session of an activated shell (see vfox.VfoxEnvironment),
 // and with the folder of vfox first on PATH.
 func (m Machine) vfoxEnvironment() map[string]string {
-	environment := vfox.VfoxEnvironment(vfox.VfoxLaunchConfig{BaseEnvironment: maps.Clone(m.Environment)}, false)
+	environment := vfox.VfoxEnvironment(vfox.VfoxLaunchConfig{BaseEnvironment: maps.Clone(m.Environment), OS: m.OS}, false)
 	if m.Vfox == "" {
 		return environment
 	}

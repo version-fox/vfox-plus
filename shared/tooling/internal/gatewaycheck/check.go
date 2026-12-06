@@ -36,6 +36,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"html"
 	"net"
 	"os"
 	"path/filepath"
@@ -189,11 +190,23 @@ func (c *check) expect(answer reply, err error, status int, what string) {
 	}
 }
 
-// expectText fails the scenario unless the answer says what is wanted, as a person reads it: the places where a line
-// may break, such as those between the bytes of a fingerprint, are left out.
+// expectText fails the scenario unless the answer says what is wanted, as a person reads it: without the markup, so that
+// the groups of a fingerprint, which are elements side by side, are the fingerprint.
 func (c *check) expectText(answer reply, want, what string) {
-	if !strings.Contains(strings.ReplaceAll(answer.text(), "<wbr>", ""), want) {
-		c.Fail("%s: the answer does not say %q: %s", what, want, excerpt(answer.text()))
+	if !strings.Contains(answer.plain(), want) {
+		c.Fail("%s: the answer does not say %q: %s", what, want, excerpt(answer.plain()))
+	}
+}
+
+// expectPage fails the scenario unless the answer is the page of the gateway of that kind, in that state if it has one.
+// The page says which it is in the body, in no language: its words are for a person and may be in either of two.
+func (c *check) expectPage(answer reply, page, state, what string) {
+	want := `data-page="` + page + `"`
+	if state != "" {
+		want += ` data-state="` + state + `"`
+	}
+	if !strings.Contains(answer.body, want) {
+		c.Fail("%s: the page is not the one that says %s: %s", what, want, excerpt(answer.plain()))
 	}
 }
 
@@ -242,8 +255,9 @@ func (c *check) showTheIntro() {
 	c.Step("show the page of the gateway to a browser that is not paired")
 	intro, err := c.browser.get("/")
 	c.expect(intro, err, 200, "the page of the gateway")
-	c.expectText(intro, "This is the gateway of vfox+", "the page of the gateway")
+	c.expectPage(intro, "intro", "", "the page of the gateway")
 	c.expectText(intro, c.printed, "the page of the gateway shows the fingerprint to compare")
+	c.Check(strings.Contains(intro.body, `<html lang="en">`), "the page is in the language that the browser asks for, which is English by default")
 }
 
 // turnAwayStrangers sees that a browser that is not paired with the gateway gets nothing of the
@@ -278,7 +292,7 @@ func (c *check) pairABrowser() {
 	c.expect(again, err, 403, "the pairing link of the gateway, a second time")
 	home, err := c.browser.get("/")
 	c.expect(home, err, 200, "the page of the gateway, for a browser that is paired")
-	c.expectText(home, "not paired with a vfox+ yet", "the page of the gateway")
+	c.expectPage(home, "home", "unpaired", "the page of the gateway")
 }
 
 // pairTheGateway pastes a link for other devices that the application makes, compares the fingerprint
@@ -302,7 +316,7 @@ func (c *check) pairTheGateway() {
 			c.Fail("the page of the gateway: %v", err)
 		}
 		if answer.status == 502 {
-			tried = append(tried, host+": "+firstAlert(answer.text()))
+			tried = append(tried, host+": "+firstAlert(answer.body))
 			continue
 		}
 		c.expect(answer, nil, 200, "pasting the link for other devices")
@@ -315,18 +329,18 @@ func (c *check) pairTheGateway() {
 	appsession.Report("the gateway reaches the application at %s", reached)
 	// What the person compares: the fingerprint that the gateway shows is the one that the application
 	// shows in its settings, in the same form.
-	c.expectText(shown, "not signed by an authority", "the page that asks for the comparison")
+	c.expectPage(shown, "trust", "", "the page that asks for the comparison")
 	c.expectText(shown, c.web.Fingerprint, "the page that asks for the comparison shows the fingerprint of the application")
 	home, err := c.browser.get("/")
 	c.expect(home, err, 200, "the page of the gateway")
-	c.expectText(home, "not paired with a vfox+ yet", "the gateway trusts nothing before the comparison")
+	c.expectPage(home, "home", "unpaired", "the gateway trusts nothing before the comparison")
 
 	trusted, err := c.browser.postForm("/gateway/trust", "link", c.link, "fingerprint", c.web.Fingerprint)
 	c.expect(trusted, err, 303, "trusting the certificate that was compared")
 	c.Check(trusted.header.Get("Location") == "/app", "the gateway takes the browser to the interface")
 	home, err = c.browser.get("/")
 	c.expect(home, err, 200, "the page of the gateway")
-	c.expectText(home, "Paired with vfox+ at", "the page of the gateway, once paired")
+	c.expectPage(home, "home", "paired", "the page of the gateway, once paired")
 	c.expectText(home, c.web.Fingerprint, "the page of the gateway names the certificate it trusts")
 }
 
@@ -433,7 +447,7 @@ func (c *check) endTheApplication() {
 	c.Check(strings.Contains(page.body, "EventSource"), "the page of the gateway is served with the application gone")
 	home, err := c.browser.get("/")
 	c.expect(home, err, 200, "the page of the gateway")
-	c.expectText(home, "Paired with vfox+ at", "the gateway keeps its pairing for the application that comes back")
+	c.expectPage(home, "home", "paired", "the gateway keeps its pairing for the application that comes back")
 }
 
 // stopTheGateway stops it as docker stop does, and sees that it ends well.
@@ -458,15 +472,44 @@ func excerpt(text string) string {
 	return text
 }
 
-// firstAlert is what the page of the gateway says went wrong: the text of its alert.
+// firstAlert is what the page of the gateway says went wrong: the text of its alert, which is the element that has the role
+// of an alert, with what is in it (the sentence, and the reason that the system gave) and not its markup. A page without
+// an alert is shown as it is.
 func firstAlert(page string) string {
-	_, rest, found := strings.Cut(page, `role="alert"`)
+	before, rest, found := strings.Cut(page, `role="alert"`)
 	if !found {
 		return excerpt(page)
 	}
-	_, rest, _ = strings.Cut(rest, "<p>")
-	text, _, _ := strings.Cut(rest, "</p>")
-	return strings.TrimSpace(text)
+	// What is in the element whose tag that is: from the end of the tag to the tag that closes it.
+	if opened := strings.LastIndex(before, "<"); opened >= 0 {
+		name, _, _ := strings.Cut(before[opened+1:], " ")
+		if _, content, ok := strings.Cut(rest, ">"); ok && name != "" {
+			rest = content[:closingOf(content, name)]
+		}
+	}
+	return strings.Join(strings.Fields(html.UnescapeString(tag.ReplaceAllString(rest, " "))), " ")
+}
+
+// closingOf is where the content of an element ends: at the closing tag of the element whose name it is, past the
+// elements of the same name that are inside it. It is the length of the content where nothing closes it.
+func closingOf(content, name string) int {
+	opening, closing := "<"+name, "</"+name+">"
+	depth := 1
+	for at := 0; ; {
+		nextClosing := strings.Index(content[at:], closing)
+		if nextClosing < 0 {
+			return len(content)
+		}
+		if nextOpening := strings.Index(content[at:], opening); nextOpening >= 0 && nextOpening < nextClosing {
+			depth++
+			at += nextOpening + len(opening)
+			continue
+		}
+		if depth--; depth == 0 {
+			return at + nextClosing
+		}
+		at += nextClosing + len(closing)
+	}
 }
 
 // withHost is the link with another host and the same port, path and token.
