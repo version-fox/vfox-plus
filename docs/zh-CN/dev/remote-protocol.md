@@ -228,7 +228,7 @@ vfox 进程运行时另持所在环境的跨进程文件锁（设置旁，电脑
 | `GET /api/tasks/<id>` | 单条任务，带最新 500 行日志。电脑本身的路由（连同下面三个）接受任意环境的任务，其他环境的路由只接受它自己的。 |
 | `GET /api/tasks/<id>/log` | 失败任务保留的完整日志，纯文本（未保留返回 404）。 |
 | `POST /api/tasks/<id>/cancel` | 取消排队或运行中的任务。 |
-| `POST /api/tasks/<id>/retry` | 重跑已结束的任务。 |
+| `POST /api/tasks/<id>/retry` | 重跑已结束的任务；它的重试已在排队或运行时，回答那个任务。 |
 | `DELETE /api/tasks/finished` | 清除该环境已结束的任务，电脑本身的路由加 `?environment=all` 清除所有环境的：`{cleared: true}`。 |
 
 任务形如（`environment` 是所属环境的 ID，电脑本身为 `local`；完整输出保留在磁盘上时带 `hasFullLog`）。队列把每个运行中的任务
@@ -403,7 +403,9 @@ vfox 回答 502。
 
 `POST /api/plugins`（会话，需同源）从 JSON 体 `{source, alias?}`（仅远端 URL）
 或 `multipart/form-data` 上传（`file` 加可选 `alias`，至多 33 MiB）添加插件。
-vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下仅其用户可访问的新目录里，由任务终结器删除。201 返回该任务。
+vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下仅其用户可访问的新目录里，由任务终结器删除；vfox 添加时会把文件搬走，
+失败也一样，所以任务的重试（`POST /api/tasks/<id>/retry`）会重新写一份副本，任务为此保留上传内容（不超过 4 MiB 时）。从电脑上的文件添加的插件，
+重试时会再次复制那个文件，取它当时的内容。无法重新复制的重试是一个带原因的失败任务。201 返回该任务。
 
 ## 项目
 
