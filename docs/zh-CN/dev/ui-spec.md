@@ -489,7 +489,11 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   也会改它：它们改动后文本框重新填入，已输入而未保存的内容保留，别处改过的每个变量在其中添加、修改或删去。
   它们属于当前显示的运行环境，电脑之外的环境在分区标题写明环境名
   （`environmentSettingsHeader`），vfox 路径在对话框中输入（`environmentExecutableChange`、
-  `environmentExecutableTitle`）；下面的 vfox 配置也是该环境的。
+  `environmentExecutableTitle`）；下面的 vfox 配置也是该环境的。这些行的读法与桌面一致
+  （`settings.ParseEnvironmentLines`）：空行与以 `#` 开头的行跳过，名称由字母、数字和 `_` 组成且不以数字开头，名称与值两侧的空白会去掉。
+  网页界面在文本框下指出不符合的那一行，如 `settingsEnvironmentInvalid` 所说的*第 2 行不是 KEY=VALUE 格式*，有这样的行时不保存任何内容，
+  因为保存会替换全部变量，会让那一行的变量被删掉。可执行文件或变量的文本框中已输入但尚未保存的内容会按运行环境保留，直到保存为止：
+  页面因为保存了另一个字段、选了应用语言或别的客户端的任务结束而重新读取设置时，绝不会替换它；每个保存按钮只发送它旁边的那个字段。
 - **vfox 配置**：[CLI 契约](vfox-cli-contract.md#配置)每键一编辑器——布尔开关（含
   `diagnostics.onUse`）、`legacyVersionFile.strategy` 与 `path.mode` 菜单（`pathModeLegacy`、
   `pathModeBaseline`、`pathModeAggressive`）、其余文本框（回车或失焦保存；清空重置；vfox 拒绝的值让位给它保留的值），未知键 `configOther`。保存列表或表的键

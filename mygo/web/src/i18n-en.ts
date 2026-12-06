@@ -376,6 +376,8 @@ export const en = {
   applicationLanguage: "Application language",
   pageLang: "Page language",
   extraEnv: "Environment variables",
+  envInvalidOne: "Line {lines} is not KEY=VALUE.",
+  envInvalidMany: "Lines {lines} are not KEY=VALUE.",
   langSystem: "System",
   save: "Save",
   edit: "Edit",

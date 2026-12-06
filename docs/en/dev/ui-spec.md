@@ -796,7 +796,16 @@ Grouped in segmented lists:
   shown, whose name heads the section for another one than the computer
   (`environmentSettingsHeader`); there the path of vfox is typed in a dialog
   (`environmentExecutableChange`, `environmentExecutableTitle`). The vfox
-  configuration below is that environment's too.
+  configuration below is that environment's too. The lines are read as the desktop reads
+  them (`settings.ParseEnvironmentLines`): blank lines and lines that begin with `#` are
+  skipped, a name is letters, digits and `_` that does not begin with a digit, and the
+  spaces around the name and the value go. The web interface names a line that is none of
+  these under the field, `Line 2 is not KEY=VALUE` as `settingsEnvironmentInvalid` says, and
+  saves nothing while there is one, since saving replaces every variable and would delete that
+  of the line. What is typed in the field of the executable or of the variables and not saved
+  is kept until it is saved, for each environment: the page reading the settings again, because
+  another field was saved, an application language was chosen or a task of another client ended,
+  never replaces it, and each Save sends the field that it is beside and no other.
 - **vfox configuration**: an editor for each key listed in
   [the CLI contract](vfox-cli-contract.md#configuration) — switches for booleans
   (among them `diagnostics.onUse`), a menu for `legacyVersionFile.strategy` and for

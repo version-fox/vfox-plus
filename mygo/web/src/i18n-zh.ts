@@ -376,6 +376,8 @@ export const zh = {
   applicationLanguage: "应用语言",
   pageLang: "页面语言",
   extraEnv: "环境变量",
+  envInvalidOne: "第 {lines} 行不是 KEY=VALUE 格式。",
+  envInvalidMany: "第 {lines} 行不是 KEY=VALUE 格式。",
   langSystem: "跟随系统",
   save: "保存",
   edit: "修改",
