@@ -36,9 +36,16 @@ import (
 	"time"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/runtask"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/screenshots"
 )
 
 const baseImageName = "vfox-plus-sandbox-base"
+
+// gnomeImageName is the image of a GNOME Shell with no screen (shared/sandbox/gnome.Dockerfile), in which the pictures of the
+// documentation are taken: Ubuntu's GNOME Shell, its Yaru themes and its settings, which draw a window as Ubuntu 26.04 does.
+// The image of the sandbox has none of that, and no toolchain is in this one: what the pictures are taken with is built in the
+// image of the sandbox and mounted into it.
+const gnomeImageName = "vfox-plus-sandbox-gnome"
 
 // cleanBaseImage is the image the installation test uses: a clean Ubuntu
 // container that downloads the declared dependencies.
@@ -57,11 +64,13 @@ const usage = `Usage: sandbox [--impl IMPL] [--repo DIR] <command>
                into a clean Ubuntu container
   measure      the memory use on the Home page and with the versions of
                Node.js listed
-  screenshots  screenshots of every page, against the fixtures
+  screenshots  screenshots of every page, against the fixtures, in a GNOME
+               Shell of Ubuntu with no screen: the window as Ubuntu draws it,
+               with its title bar, in the light and the dark theme
   all          check, the four groups of the census, e2e and package
   shell        an interactive shell in the sandbox
   image        builds the sandbox images
-  clean        deletes the sandbox image, the cache volumes and the results
+  clean        deletes the sandbox images, the cache volumes and the results
 
   Environment variables for slow connections to the default servers:
   SANDBOX_UBUNTU_MIRROR    Ubuntu archive mirror, for example
@@ -176,7 +185,7 @@ func Run(args []string) error {
 			return err
 		}
 		return s.all()
-	case "measure", "screenshots":
+	case "measure":
 		if err := s.ensureImage(); err != nil {
 			return err
 		}
@@ -184,6 +193,11 @@ func Run(args []string) error {
 			return err
 		}
 		return s.runTask("none", command, nil)
+	case "screenshots":
+		if err := s.ensureImage(); err != nil {
+			return err
+		}
+		return s.pictures()
 	case "shell":
 		if err := s.ensureImage(); err != nil {
 			return err
@@ -538,18 +552,8 @@ func (s *session) runTask(network, task string, extra []string) error {
 	for _, volume := range s.config.cacheVolumes {
 		opts = append(opts, "--volume", volume)
 	}
-	resultsTask := filepath.Join(s.results, task)
-	if err := s.removeResults(resultsTask); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(resultsTask, 0o755); err != nil {
-		return err
-	}
-	// The container runs as tester, whose uid maps to a subordinate uid on
-	// the host under rootless Docker, so the host-owned directory would not
-	// be writable to it. Open it up like the shared apt archives: the
-	// results are disposable build outputs.
-	if err := os.Chmod(resultsTask, 0o777); err != nil {
+	resultsTask, err := s.freshResults(task)
+	if err != nil {
 		return err
 	}
 	opts = append(opts, "--volume", resultsTask+":/out")
@@ -574,9 +578,97 @@ func (s *session) runTask(network, task string, extra []string) error {
 	return nil
 }
 
-// installTest installs the .deb of the package task into a clean Ubuntu
-// container, which downloads the dependencies the package declares, and
-// starts the application.
+// freshResults makes the directory of the results of a task, empty, which the container of the task writes to.
+func (s *session) freshResults(task string) (string, error) {
+	dir := filepath.Join(s.results, task)
+	if err := s.removeResults(dir); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	// The container runs as tester, whose uid maps to a subordinate uid on
+	// the host under rootless Docker, so the host-owned directory would not
+	// be writable to it. Open it up like the shared apt archives: the
+	// results are disposable build outputs.
+	if err := os.Chmod(dir, 0o777); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// gnomeImage returns the tag of the image of the GNOME Shell: the hash of its Dockerfile, which is all that the image is
+// built from (nothing is copied into it).
+func (s *session) gnomeImage() (string, error) {
+	tag, err := ContentTag([]string{s.gnomeDockerfile()})
+	if err != nil {
+		return "", err
+	}
+	return gnomeImageName + ":" + tag, nil
+}
+
+func (s *session) gnomeDockerfile() string {
+	return filepath.Join(s.repo, "shared", "sandbox", "gnome.Dockerfile")
+}
+
+// ensureGnomeImage builds the image of the GNOME Shell unless it exists.
+func (s *session) ensureGnomeImage() error {
+	image, err := s.gnomeImage()
+	if err != nil {
+		return err
+	}
+	if imageExists(image) {
+		return nil
+	}
+	args := []string{"build", "--tag", image, "--file", s.gnomeDockerfile()}
+	args = append(args, mirrorArgs()...)
+	args = append(args, filepath.Dir(s.gnomeDockerfile()))
+	return docker(args...)
+}
+
+// pictures takes the pictures of the documentation. What they are taken with is built in the image of the sandbox, which
+// has the toolchain and no desktop: the end-to-end build of the application and a static vfxtool (the task
+// screenshots-build). The pictures are taken in the image of the GNOME Shell, which sees the repository, for the output of
+// vfox that the fake plays, and the build, and has no network: vfxtool gnome-session starts the shell with a monitor that
+// shows the tallest window whole and the settings that the pictures need (screenshots.SessionArguments), and vfxtool
+// screenshots drives the application in it.
+func (s *session) pictures() error {
+	if err := s.ensureGnomeImage(); err != nil {
+		return err
+	}
+	if err := s.runTask("bridge", "deps", nil); err != nil {
+		return err
+	}
+	if err := s.runTask("none", "screenshots-build", nil); err != nil {
+		return err
+	}
+	image, err := s.gnomeImage()
+	if err != nil {
+		return err
+	}
+	results, err := s.freshResults("screenshots")
+	if err != nil {
+		return err
+	}
+	args := []string{"--rm", "--network", "none",
+		"--volume", s.repo + ":/src:ro",
+		"--volume", filepath.Join(s.results, "screenshots-build") + ":/build:ro",
+		"--volume", results + ":/out",
+		"--workdir", "/src",
+	}
+	args = append(args, s.config.runOptions...)
+	args = append(args, image, "/build/vfxtool", "gnome-session")
+	args = append(args, screenshots.SessionArguments()...)
+	args = append(args, "/build/vfxtool", "screenshots", "/out", "/build/vfox-plus-e2e")
+	if err := docker(append([]string{"run"}, args...)...); err != nil {
+		return err
+	}
+	if made, _ := filepath.Glob(filepath.Join(results, "*.png")); len(made) == 0 {
+		return fmt.Errorf("no pictures in %s", results)
+	}
+	return nil
+}
+
 // installTest installs the .deb of the package task into a clean Ubuntu
 // container, which downloads the dependencies the package declares, and
 // starts the application. The clean image has no Go toolchain, so the test
@@ -646,7 +738,12 @@ func (s *session) clean() error {
 	// The results go first: the image that can delete them under rootless Docker is
 	// about to go.
 	resultsErr := s.removeResults(s.results)
-	if out, err := dockerOutput("image", "ls", "--format", "{{.Repository}}:{{.Tag}}", s.imageName); err == nil {
+	// The image of the implementation, and that of the GNOME Shell that the pictures are taken in.
+	for _, repository := range []string{s.imageName, gnomeImageName} {
+		out, err := dockerOutput("image", "ls", "--format", "{{.Repository}}:{{.Tag}}", repository)
+		if err != nil {
+			continue
+		}
 		var images []string
 		for _, line := range strings.Split(string(out), "\n") {
 			if line = strings.TrimSpace(line); line != "" {

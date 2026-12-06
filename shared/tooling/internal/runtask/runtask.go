@@ -37,7 +37,6 @@ import (
 	"unicode"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/display"
-	"github.com/version-fox/vfox-plus/shared/tooling/internal/screenshots"
 )
 
 const usage = "Usage: runtask <task>"
@@ -64,7 +63,7 @@ var tasks = []string{
 	"build",
 	"e2e",
 	"measure",
-	"screenshots",
+	"screenshots-build",
 	"package",
 	"install-test",
 	"shell",
@@ -374,66 +373,24 @@ func Run(args []string) error {
 		}
 		return e.publish("/tmp/memory.txt")
 
-	case "screenshots":
+	case "screenshots-build":
+		// What the pictures are taken with, which is built here, where Go is, and not in the image that takes them (see
+		// shared/sandbox/gnome.Dockerfile: it has the GNOME Shell of Ubuntu and no toolchain): the end-to-end build of the
+		// application, and a static vfxtool, which runs the scenarios and plays the fake vfox. The host mounts them there.
 		if err := prepare(); err != nil {
 			return err
 		}
-		if err := build("e2e", binary); err != nil {
+		published := "/home/tester/screenshots-build"
+		application := published + "/vfox-plus-e2e"
+		if err := build("e2e", application); err != nil {
 			return err
 		}
-		// Taller than the tallest window of the pictures, so that the captures
-		// show the whole window with its title bar (see screenshots.Screen).
-		// Metacity draws it with the Yaru theme: the server-side decorations
-		// of an Ubuntu 26.04 GNOME session on X11 (this window has no custom
-		// title bar, so GTK leaves the decorations to the window manager).
-		// The default wallpaper of Ubuntu fills the root window behind it,
-		// instead of the black of a bare X server.
-		d, err := startDisplay(screenshots.Screen)
-		if err != nil {
+		tooling := filepath.Join(e.work, "shared", "tooling")
+		if err := asTester(tooling, append(append([]string{}, goOffline...),
+			"env", "CGO_ENABLED=0", "go", "build", "-o", published+"/vfxtool", "./cmd/vfxtool")...); err != nil {
 			return err
 		}
-		defer d.Stop()
-		// The GNOME themes the window manager draws; gsettings keeps them in
-		// dconf, so no settings daemon has to be started first.
-		if err := inDisplay("gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", "Yaru"); err != nil {
-			return err
-		}
-		if err := inDisplay("gsettings", "set", "org.gnome.desktop.wm.preferences", "theme", "Yaru"); err != nil {
-			return err
-		}
-		if err := inDisplayStart("metacity", "--replace"); err != nil {
-			return err
-		}
-		// Wait until the window manager has taken over and settled, so
-		// that the first window it frames already has its decorations.
-		for range 60 {
-			if err := inDisplay("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"); err == nil {
-				break
-			}
-			time.Sleep(500 * time.Millisecond)
-		}
-		if err := inDisplay("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"); err != nil {
-			return fmt.Errorf("the window manager never took over the display: %w", err)
-		}
-		time.Sleep(3 * time.Second)
-		if err := setWallpaper(); err != nil {
-			return err
-		}
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		if err := inDisplay(exe, "screenshots", "/home/tester/screenshots", binary); err != nil {
-			return err
-		}
-		matches, err := filepath.Glob("/home/tester/screenshots/*.png")
-		if err != nil {
-			return err
-		}
-		if len(matches) == 0 {
-			return fmt.Errorf("no screenshots in /home/tester/screenshots")
-		}
-		return e.publish(matches...)
+		return e.publish(application, published+"/vfxtool")
 
 	case "package":
 		if err := prepare(); err != nil {
@@ -723,56 +680,6 @@ func inDisplay(args ...string) error {
 func inDisplayOutput(args ...string) (string, error) {
 	prefix := []string{"env", "DISPLAY=" + os.Getenv("DISPLAY"), "DBUS_SESSION_BUS_ADDRESS=" + os.Getenv("DBUS_SESSION_BUS_ADDRESS")}
 	return asTesterOutput(loadEnv().work, append(prefix, args...)...)
-}
-
-// inDisplayStart starts a command as tester on the virtual display without
-// waiting for it.
-func inDisplayStart(args ...string) error {
-	prefix := []string{"env", "HOME=/home/tester",
-		"DISPLAY=" + os.Getenv("DISPLAY"), "DBUS_SESSION_BUS_ADDRESS=" + os.Getenv("DBUS_SESSION_BUS_ADDRESS")}
-	cmd := testerCommand(append(prefix, args...)...)
-	cmd.Dir = loadEnv().work
-	cmd.Stdout = nil
-	cmd.Stderr = nil
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
-}
-
-// defaultWallpaper is the default wallpaper of Ubuntu, shipped by the
-// ubuntu-wallpapers package. The file name has stayed the same across
-// releases; only the picture changes.
-const defaultWallpaper = "/usr/share/backgrounds/warty-final-ubuntu.png"
-
-// setWallpaper fills the root window with the default wallpaper of Ubuntu,
-// instead of the black of a bare X server. feh paints it directly, without
-// a desktop environment.
-func setWallpaper() error {
-	path, err := findWallpaper("/usr/share/backgrounds")
-	if err != nil {
-		return err
-	}
-	return inDisplay("feh", "--bg-fill", path)
-}
-
-// findWallpaper resolves the default wallpaper in dir.
-func findWallpaper(dir string) (string, error) {
-	path := filepath.Join(dir, filepath.Base(defaultWallpaper))
-	if _, err := os.Stat(path); err == nil {
-		return path, nil
-	}
-	var names []string
-	if entries, err := os.ReadDir(dir); err == nil {
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				names = append(names, entry.Name())
-			}
-		}
-	}
-	return "", fmt.Errorf("the default wallpaper is not at %s (found: %s): install ubuntu-wallpapers",
-		path, strings.Join(names, ", "))
 }
 
 // smokeTest starts the application on a virtual display and checks that it

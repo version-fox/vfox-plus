@@ -220,17 +220,29 @@ vfox 变化时用 `vfxtool capture` 重抓夹具，按
 引用。
 
 **桌面应用。** `vfxtool sandbox screenshots` 可复现地把图渲染到
-`dist/sandbox/mygo/screenshots/`：Metacity 加 Yaru 主题画出 Ubuntu 26.04 GNOME
-X11 会话的标题栏，
-Ubuntu 默认壁纸而非裸 X 的黑色。它对着假 vfox 把端到端构建启动十三遍，经 mygo 的自动化插件
-把它带到每个页面，页面沉降后用 ImageMagick 截取屏幕。
+`dist/sandbox/mygo/screenshots/`，画出 Ubuntu 26.04 里窗口的样子：在
+[`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile) 的容器里跑一个没有屏幕的 GNOME Shell 50，
+带 Ubuntu 会话的设置（软件包 `ubuntu-settings`）与 Yaru 主题。在 Wayland 上，窗口有 GTK 画的标题栏，
+栏里是 Ubuntu 放进去的按钮（最小化、最大化与关闭：`button-layout` 是 `:minimize,maximize,close`），
+还有阴影，背景是 Ubuntu 的默认壁纸。深色主题的图在桌面处于深色样式时拍（GTK 主题 `Yaru-dark`，配色方案
+`prefer-dark`），所以标题栏是深色的，壁纸也是；应用回到浅色主题后，样式随之切回。
+
+端到端构建与静态的 `vfxtool` 在沙箱镜像里构建（任务 `screenshots-build`）。没有网络的 Shell 容器先用图所需的显示器与设置运行
+`vfxtool gnome-session`（见
+[`shared/tooling/internal/screenshots/capture.go`](../../../shared/tooling/internal/screenshots/capture.go) 里的
+`SessionArguments`），再在这个会话里运行 `vfxtool screenshots`。它对着假 vfox 把端到端构建启动十三遍，经 mygo 的自动化插件
+把它带到每个页面，页面沉降后向 Shell 问窗口在哪里（Wayland 上的客户端不知道自己的位置），再请它拍下这一块屏幕
+（`org.gnome.Shell.Screenshot`，Shell 在不安全模式下提供）。会话经过设置，图里除了窗口什么都没有：没有通知横幅、没有动画、
+屏幕不熄灭，窗口按要求的大小打开而不被最大化。没有这些设置的会话里，`vfxtool screenshots` 会拒绝运行，所以请用
+`vfxtool sandbox screenshots`。
 
 图里是一台装着 vfox 全部官方插件、每个插件有多个版本的机器（`VFOX_PLUS_FAKE_INVENTORY=official`，见
 [假 vfox](fixtures.md#假-vfox)），以及五个项目：`polyglot-monorepo` 的 `.vfox.toml` 要求全部二十个插件、缺四个版本，
 `payments-api`、`mobile-app`、`ml-research` 与 `legacy-services` 用到几个已安装的插件。这台机器的列表很长，所以除了
-插件仓库与设置那次运行和窄布局的运行，这些图的窗口是 1280×1120 dp（应用打开时是 1280×820 dp），屏幕是
-1280×1160。每张图与屏幕同宽，高度是窗口上下各加 20 px。这台机器还有其他工具安装的 SDK（`VFOX_PLUS_E2E_MACHINE=1`），
-应用按 SDK 列出它们。
+插件仓库与设置那次运行和窄布局的运行，这些图的窗口是 1280×1120 dp（应用打开时是 1280×820 dp）。Shell 的显示器是
+1440×1300 px，能完整显示最高的窗口：连同 37 px 的标题栏，上方是 32 px 的面板。每张图是窗口连同它的标题栏与阴影，四周各加
+48 px 壁纸：高窗口的图是 1376×1253 px，应用打开时那种窗口的图是 1376×953。显示器在窗口四周留不出这圈边距时，运行会失败，
+而不是把图截短。这台机器还有其他工具安装的 SDK（`VFOX_PLUS_E2E_MACHINE=1`），应用按 SDK 列出它们。
 
 | 运行 | 拍什么 |
 | --- | --- |
@@ -243,7 +255,7 @@ Ubuntu 默认壁纸而非裸 X 的黑色。它对着假 vfox 把端到端构建�
 | 没有 vfox 的电脑，发布信息由截图程序提供 | 说明此事并提供安装的页面 `vfox-missing`，以及安装会做什么（英文与简体中文）：`install-vfox`、`zh-install-vfox` |
 | 配置档案 | vfox-plus 为它认识的插件（Java、Flutter、Node.js）提供的功能：`java-installed`、`java-available`、`java-choose`、`java-temurin`、`java-install-name`、`java-all`、`flutter-available`、`options`、`options-mirror`、`zh-options`、`zh-java-available`、`options-aliases`、`alias-set`、`link-manual` |
 | Python | Python 的选项与 GraalPy 构建的筛选：`python-options`、`python-install-method` 与 `python-graalpy-community`，深色主题下为 `dark-python-options` |
-| `VFOX_PLUS_E2E_WINDOW=480x960` | 窄布局（窗口窄于 600 dp）：滚动到“在用版本”的总览与一个插件的页面 `compact-overview`、`compact-detail` |
+| `VFOX_PLUS_E2E_WINDOW=540x960` | 窄布局（窗口窄于 600 dp，且与壁纸正中的图案一样宽，否则更窄的窗口两侧会露出它）：滚动到“在用版本”的总览与一个插件的页面 `compact-overview`、`compact-detail` |
 | 同上，看 Java | 窄布局下 Java 的发行版：`compact-java` |
 | `VFOX_PLUS_E2E_ADDRESSES=192.168.1.20`，用假 vfox 的默认机器 | 其他设备的设置，像用户操作那样一步步走：尚未允许时的分区、允许其他设备连接前的询问、随之出现的设置，以及给手机配对的二维码：`web-interface`、`web-allow`、`web-remote`、`web-pair` |
 | 同上，先选好语言 | 同样四张的简体中文版：`zh-web-interface`、`zh-web-allow`、`zh-web-remote`、`zh-web-pair` |

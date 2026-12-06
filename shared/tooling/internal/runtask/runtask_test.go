@@ -16,7 +16,6 @@ package runtask
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -28,7 +27,7 @@ func TestValidTask(t *testing.T) {
 		"build",
 		"e2e",
 		"measure",
-		"screenshots",
+		"screenshots-build",
 		"package",
 		"install-test",
 		"shell",
@@ -37,7 +36,8 @@ func TestValidTask(t *testing.T) {
 			t.Errorf("ValidTask(%q) = false, want true", task)
 		}
 	}
-	for _, task := range []string{"", "test", "Check", "install_test", "all"} {
+	// The pictures are no task of the sandbox image any more: they are taken in the image of a GNOME Shell (vfxtool sandbox).
+	for _, task := range []string{"", "test", "Check", "install_test", "all", "screenshots"} {
 		if ValidTask(task) {
 			t.Errorf("ValidTask(%q) = true, want false", task)
 		}
@@ -57,22 +57,6 @@ func TestLoadEnv(t *testing.T) {
 		t.Fatalf("loadEnv ignores the environment: %+v", e)
 	}
 	_ = os.Unsetenv("SRC")
-}
-
-func TestFindWallpaper(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := findWallpaper(dir); err == nil {
-		t.Errorf("findWallpaper(%q) = nil error, want the missing-file error", dir)
-	} else if got := err.Error(); !strings.Contains(got, "warty-final-ubuntu.png") || !strings.Contains(got, "ubuntu-wallpapers") {
-		t.Errorf("findWallpaper error = %q, want the file name and the package", got)
-	}
-	name := filepath.Join(dir, "warty-final-ubuntu.png")
-	if err := os.WriteFile(name, []byte("png"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := findWallpaper(dir); err != nil || got != name {
-		t.Errorf("findWallpaper(%q) = %q, %v, want %q, nil", dir, got, err, name)
-	}
 }
 
 // testerHead must end with setting HOME, and must only use runuser when the

@@ -320,20 +320,37 @@ The images of the documentation are not committed: they are hosted on
 account, and linked.
 
 **The desktop application.** `vfxtool sandbox screenshots` renders the pictures
-into `dist/sandbox/mygo/screenshots/`, reproducibly: with the title bar of an
-Ubuntu 26.04 GNOME session on X11, drawn by Metacity with the Yaru theme, over the default wallpaper of
-Ubuntu instead of the black of a bare X server. It starts the end-to-end build
-thirteen times against the fake vfox, drives it to every page through the automation plugin
-of mygo, and captures the screen with ImageMagick when the page has settled.
+into `dist/sandbox/mygo/screenshots/`, reproducibly, as Ubuntu 26.04 draws a window: in
+GNOME Shell 50, which runs with no screen in a container of
+[`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile), with the settings of the Ubuntu
+session (the package `ubuntu-settings`) and its Yaru themes. On Wayland the window has the title bar that
+GTK draws, with the buttons that Ubuntu puts in it (minimize, maximize and close: `button-layout` is
+`:minimize,maximize,close`) and its shadow, over the default wallpaper of Ubuntu. A picture of the dark theme
+is taken with the desktop in its dark style (the GTK theme `Yaru-dark`, the color scheme `prefer-dark`), so its title
+bar is dark, and so is the wallpaper; the style goes back when the application is in the light theme again.
+
+The end-to-end build and a static `vfxtool` are built in the sandbox image (the task `screenshots-build`). The container
+of the shell, which has no network, runs `vfxtool gnome-session` with the monitor and the settings that the pictures
+need (`SessionArguments` in
+[`shared/tooling/internal/screenshots/capture.go`](../../../shared/tooling/internal/screenshots/capture.go)), and
+`vfxtool screenshots` in that session. It starts the end-to-end build thirteen times against the fake vfox, drives it to
+every page through the automation plugin of mygo, and when the page has settled asks the shell where the window is (a
+client on Wayland does not know) and for a picture of that part of the screen (`org.gnome.Shell.Screenshot`, which the
+shell serves in unsafe mode). The session is set so that nothing but the window is in the picture: no banner of a
+notification, no animation, no blanking of the screen, and a window that opens as large as it asks, not maximized.
+`vfxtool screenshots` refuses a session that has not those settings, so run it through `vfxtool sandbox screenshots`.
 
 The pictures show a machine that has every official plugin of vfox, with several versions of
 each (`VFOX_PLUS_FAKE_INVENTORY=official`, see [the fake vfox](fixtures.md#the-fake-vfox)), and
 five projects: `polyglot-monorepo`, whose `.vfox.toml` asks for all twenty plugins and misses four
 versions, and `payments-api`, `mobile-app`, `ml-research` and `legacy-services`, which use a few
 that are installed. Its lists are long, so the window of these pictures is 1280 by 1120 dp, taller
-than the 1280 by 820 dp that the application opens in, on a screen of 1280 by 1160, except in the
-run of the registry and the settings and in the compact ones. A picture is as wide as the screen,
-and as high as its window with 20 px above and below it. The machine has the SDKs that other
+than the 1280 by 820 dp that the application opens in, except in the
+run of the registry and the settings and in the compact ones. The monitor of the shell is 1440 by 1300 px, which
+shows the tallest window whole, with its title bar of 37 px, under the panel of 32 px. A picture is the window
+with its title bar and its shadow, and 48 px of the wallpaper around it on every side: 1376 by 1253 px for
+the tall window, 1376 by 953 for the one that the application opens in. A window that the monitor leaves no such margin around
+fails the run instead of being cut short. The machine has the SDKs that other
 tools installed too (`VFOX_PLUS_E2E_MACHINE=1`), which the application lists by SDK.
 
 | Run | What it shows |
@@ -347,7 +364,7 @@ tools installed too (`VFOX_PLUS_E2E_MACHINE=1`), which the application lists by 
 | a computer without vfox, whose releases the pictures serve | the page that says so and offers to install it, `vfox-missing`, and what installing it would do, in English and in Simplified Chinese: `install-vfox`, `zh-install-vfox` |
 | the profiles | what vfox-plus offers for the plugins that it knows, Java, Flutter and Node.js: `java-installed`, `java-available`, `java-choose`, `java-temurin`, `java-install-name`, `java-all`, `flutter-available`, `options`, `options-mirror`, `zh-options`, `zh-java-available`, `options-aliases`, `alias-set`, `link-manual` |
 | Python | the options of Python and the filter of the GraalPy builds: `python-options`, `python-install-method` and `python-graalpy-community`, and in the dark theme `dark-python-options` |
-| `VFOX_PLUS_E2E_WINDOW=480x960` | the compact layout, where the window is narrower than 600 dp: the overview scrolled to what is in use and the page of a plugin, `compact-overview`, `compact-detail` |
+| `VFOX_PLUS_E2E_WINDOW=540x960` | the compact layout, where the window is narrower than 600 dp, and as wide as the emblem in the middle of the wallpaper, which would show around a narrower one: the overview scrolled to what is in use and the page of a plugin, `compact-overview`, `compact-detail` |
 | the same, with Java | the distributions of Java in the compact layout: `compact-java` |
 | `VFOX_PLUS_E2E_ADDRESSES=192.168.1.20`, on the default machine of the fake vfox | the settings of other devices, as a person goes through them: the section while other devices are not allowed, the question that asks before they may connect, the settings that come with them, and the code that pairs a phone: `web-interface`, `web-allow`, `web-remote`, `web-pair` |
 | the same, with the language chosen first | the same four in Simplified Chinese: `zh-web-interface`, `zh-web-allow`, `zh-web-remote`, `zh-web-pair` |

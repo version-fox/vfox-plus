@@ -16,15 +16,12 @@ package screenshots
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/version-fox/vfox-plus/shared/tooling/internal/automation"
 )
 
 func TestRunsAreNamedAndAskForOneKindOfMachine(t *testing.T) {
@@ -61,36 +58,6 @@ func TestThePicturesShowTheMachineOfEveryOfficialPlugin(t *testing.T) {
 		}
 		if folders, ok := r.settings["projects"].([]string); !ok || len(folders) != len(demoMachines[officialMachine]) {
 			t.Errorf("%s: the settings do not list the projects of the pictures: %v", r.name, r.settings)
-		}
-	}
-}
-
-// A picture shows the window with a margin above and below it, within the screen.
-func TestAPictureShowsTheScreenAroundTheWindow(t *testing.T) {
-	for window, want := range map[automation.Rect]string{
-		{Y: 20, Width: 1280, Height: 1120}:        "1280x1160+0+0",
-		{Y: 110, Width: 1280, Height: 820}:        "1280x860+0+90",
-		{Y: 100, X: 434, Width: 412, Height: 960}: "1280x1000+0+80",
-		{Y: 0, Width: 1280, Height: 820}:          "1280x860+0+0",
-		{Y: 340, Width: 1280, Height: 820}:        "1280x860+0+300",
-		{Y: 0, Width: 1280, Height: 1200}:         "1280x1160+0+0",
-	} {
-		if got := around(window); got != want {
-			t.Errorf("around(%+v) = %q, want %q", window, got, want)
-		}
-	}
-}
-
-// The window of a picture fits the screen that it is taken on.
-func TestTheWindowsOfThePicturesFitTheScreen(t *testing.T) {
-	width, height := screenSize()
-	if !strings.HasSuffix(Screen, "x24") {
-		t.Errorf("the screen %q has not 24 bits of colour", Screen)
-	}
-	for _, window := range []string{tallWindow, compactWindow} {
-		var w, h int
-		if _, err := fmt.Sscanf(window, "VFOX_PLUS_E2E_WINDOW=%dx%d", &w, &h); err != nil || w > width || h >= height {
-			t.Errorf("%s does not fit the screen %s: %v", window, Screen, err)
 		}
 	}
 }
@@ -152,12 +119,19 @@ func installedVersions(tree string) map[string][]string {
 
 func TestRunFailsWhenTheApplicationCannotBeStarted(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
+	opened, fake := openScreen, &fakeScreen{}
+	openScreen = func() (screen, error) { return fake, nil }
+	t.Cleanup(func() { openScreen = opened })
 	out := filepath.Join(t.TempDir(), "new", "screenshots")
 	if err := Run([]string{out, "/nonexistent/application"}); err == nil || !strings.Contains(err.Error(), "start the application") {
 		t.Fatalf("got %v, want a failure to start the application", err)
 	}
 	if info, err := os.Stat(out); err != nil || !info.IsDir() {
 		t.Errorf("the directory of the screenshots is not made: %v", err)
+	}
+	// The application of each run is given the settings of the session before it starts, in the home directory that it runs with.
+	if len(fake.linked) != 1 || !strings.Contains(filepath.Base(filepath.Dir(fake.linked[0])), "vfox-plus-screenshots.") {
+		t.Errorf("the home directories that were given the settings of the session: %v", fake.linked)
 	}
 }
 
