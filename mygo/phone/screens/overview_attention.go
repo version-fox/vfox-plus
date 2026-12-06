@@ -266,7 +266,7 @@ func (r *Root) findingAction(env *kit.Env, finding remote.DoctorFinding) (string
 	run := func() { r.queueTask(request) }
 	subject := findingSubject(finding)
 	ask := func(icon, title, body, label string) (string, func()) {
-		return label, func() { confirmDialog(env, "fix/"+subject, icon, title, body, label, true, run) }
+		return label, func() { r.confirmDialog(env, "fix/"+subject, icon, title, body, label, true, run) }
 	}
 	switch finding.Action {
 	case remote.ActionReinstall:
@@ -287,7 +287,7 @@ func (r *Root) findingAction(env *kit.Env, finding remote.DoctorFinding) (string
 // showFinding shows what vfox says of a finding: its message, what changed since
 // vfox installed or linked the version, and what vfox suggests.
 func (r *Root) showFinding(env *kit.Env, finding remote.DoctorFinding) {
-	env.ShowDialog("finding", func(c kit.Ctx, close func()) kit.DialogSpec {
+	r.showDialog(env, "finding", func(c kit.Ctx, close func()) kit.DialogSpec {
 		cs := c.Colors()
 		actions := []func(){func() {
 			kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("close"), OnClick: close})

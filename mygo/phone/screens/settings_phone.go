@@ -70,7 +70,7 @@ func (r *Root) phoneCard(k kit.Ctx) {
 // phoneDisconnectDialog asks the user to confirm the disconnection. Once confirmed, the
 // phone forgets the computer and its session, and the pairing page shows.
 func (r *Root) phoneDisconnectDialog() {
-	r.env.ShowDialog("phoneDisconnect", func(c kit.Ctx, close func()) kit.DialogSpec {
+	r.showDialog(r.env, "phoneDisconnect", func(c kit.Ctx, close func()) kit.DialogSpec {
 		return kit.DialogSpec{
 			Icon:      "quit",
 			IconError: true,

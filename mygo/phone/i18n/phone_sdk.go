@@ -33,5 +33,31 @@ func init() {
 			"Clear search",
 			"清除搜索",
 		},
+		// What the questions before something is deleted say goes, in the words of the desktop.
+		"versionUninstallBody": {
+			"The files of this version will be deleted.",
+			"该版本的文件将被删除。",
+		},
+		"versionUninstallCurrentBody": {
+			"This version is in use. After it is deleted, vfox switches to another installed version, if there is one.",
+			"该版本正在使用中。删除后，vfox 会切换到其他已安装的版本（如有）。",
+		},
+		"sdkRemoveBody": {
+			"The plugin and its {count} installed versions will be deleted.",
+			"将删除该插件及其已安装的 {count} 个版本。",
+		},
+		"sdkRemoveBodyOne": {
+			"The plugin and its installed version will be deleted.",
+			"将删除该插件及其已安装的 1 个版本。",
+		},
+		"sdkRemoveBodyNone": {
+			"The plugin will be deleted.",
+			"将删除该插件。",
+		},
+		// While the computer has not said which versions are installed.
+		"sdkRemoveBodyUnread": {
+			"The plugin and its installed versions will be deleted.",
+			"将删除该插件及其已安装的版本。",
+		},
 	})
 }

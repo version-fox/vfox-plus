@@ -238,9 +238,12 @@ func (r *Root) removeFromProject(path, sdk string) {
 
 // useInProject queues the use of an installed version in the project in path.
 func (r *Root) useInProject(path, sdk, version string) {
-	r.runTask(remote.TaskRequest{
-		Operation: remote.RequestUse, Sdk: sdk, Version: version, Scope: remote.ScopeProject, Path: path,
-	})
+	r.runTask(useInProjectRequest(path, sdk, version))
+}
+
+// useInProjectRequest is the task that has the project in path use an installed version.
+func useInProjectRequest(path, sdk, version string) remote.TaskRequest {
+	return remote.TaskRequest{Operation: remote.RequestUse, Sdk: sdk, Version: version, Scope: remote.ScopeProject, Path: path}
 }
 
 // addToolButton opens the dialog that adds a tool to the project in path.

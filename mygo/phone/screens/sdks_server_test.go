@@ -207,6 +207,13 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 		f.serveSdk(w, req)
 	case req.URL.Path == "/api/config" || req.URL.Path == "/api/config/":
 		w.WriteHeader(http.StatusNoContent)
+	case req.Method == http.MethodPost && req.URL.Path == "/api/plugins":
+		f.mu.Lock()
+		task := f.queueLocked(remote.OperationAddPlugin, "", "")
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(task)
 	default:
 		http.NotFound(w, req)
 	}

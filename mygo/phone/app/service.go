@@ -79,7 +79,10 @@ type Service struct {
 	web      *entry[remote.WebState]
 	// environment is the ID of the environment whose vfox the phone shows, empty
 	// for the computer.
-	environment  string
+	environment string
+	// computer counts the computers that the phone has shown, so that Place tells
+	// one from the next.
+	computer     int
 	environments *entry[remote.Environments]
 	inventory    *entry[remote.Inventory]
 	tasks        *entry[[]remote.Task]
@@ -163,6 +166,18 @@ type Status struct {
 	// Cause is the error that the last try met, or nil. For a damaged saved
 	// record it is the error of loading it.
 	Cause error
+}
+
+// Place is the computer that the phone is paired with, and the environment of it
+// that it shows: what a dialog of the window acts on. Two places are equal only
+// while the phone shows the same of both: a new pairing, with the same computer
+// too, the end of the connection and another environment make another place.
+type Place struct {
+	// Computer counts the computers that the phone has shown. It grows when the
+	// phone pairs, disconnects, or the computer no longer accepts it.
+	Computer int
+	// Environment is the ID of the environment that is shown.
+	Environment string
 }
 
 // Candidate is a computer that the user is about to pair with: the link that
@@ -509,6 +524,7 @@ func (s *Service) observeLocked(client *remote.Client, err error) {
 func (s *Service) dropLocked(state Session, cause error) {
 	s.stopStreamLocked()
 	s.client = nil
+	s.computer++
 	s.state, s.cause = state, cause
 	s.kickLocked()
 }
@@ -530,9 +546,10 @@ func (s *Service) kickLocked() {
 }
 
 // resetCachesLocked forgets every resource, and chooses the computer. The
-// resources of one computer are not those of another. The caller holds s.mu, or
-// the service is not shared yet.
+// resources of one computer are not those of another, which is another Place. The
+// caller holds s.mu, or the service is not shared yet.
 func (s *Service) resetCachesLocked() {
+	s.computer++
 	s.environment = ""
 	s.web = &entry[remote.WebState]{}
 	s.environments = &entry[remote.Environments]{}

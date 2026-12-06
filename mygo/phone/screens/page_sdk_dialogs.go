@@ -20,7 +20,6 @@ package screens
 import (
 	"context"
 	"strings"
-	"sync"
 
 	"github.com/egoist/mygo/ui"
 
@@ -50,18 +49,23 @@ func (r *Root) sdkOpenAlias(name, version string) {
 		version = r.sdkDefaultVersion(name)
 	}
 	alias, target := "", version
-	r.env.ShowDialog("sdkAlias/"+name, func(c kit.Ctx, close func()) kit.DialogSpec {
+	call := &dialogCall{}
+	r.showDialog(r.env, "sdkAlias/"+name, func(c kit.Ctx, close func()) kit.DialogSpec {
+		state := call.poll()
+		if state.done || state.dismissed {
+			close()
+		}
 		submit := func() {
 			a, v := strings.TrimSpace(alias), strings.TrimSpace(target)
 			if a == "" || v == "" {
 				return
 			}
-			close()
-			r.runTask(remote.TaskRequest{Operation: remote.RequestAliasSet, Sdk: name, Alias: a, Version: v})
+			r.submitTask(call, remote.TaskRequest{Operation: remote.RequestAliasSet, Sdk: name, Alias: a, Version: v})
 		}
 		return kit.DialogSpec{
-			Icon:  "alias",
-			Title: i18n.Text("aliasSet"),
+			Icon:    "alias",
+			Title:   i18n.Text("aliasSet"),
+			OnClose: call.leave,
 			Content: func() {
 				ui.Column(c.Context).Gap(16).Children(func() {
 					kit.TextField(c, kit.TextFieldSpec{
@@ -70,6 +74,8 @@ func (r *Root) sdkOpenAlias(name, version string) {
 						Text:      &alias,
 						Monospace: true,
 						AutoFocus: true,
+						Error:     state.problem,
+						OnChange:  func(string) { call.edited() },
 						OnSubmit:  func(string) { submit() },
 					})
 					kit.TextField(c, kit.TextFieldSpec{
@@ -77,6 +83,7 @@ func (r *Root) sdkOpenAlias(name, version string) {
 						Label:     i18n.Text("linkVersionField"),
 						Text:      &target,
 						Monospace: true,
+						OnChange:  func(string) { call.edited() },
 						OnSubmit:  func(string) { submit() },
 					})
 				})
@@ -85,10 +92,11 @@ func (r *Root) sdkOpenAlias(name, version string) {
 				sdkCancelAction(c, close),
 				func() {
 					kit.Button(c, kit.ButtonSpec{
-						ID:      "sdkAliasSave",
-						Icon:    "alias",
-						Label:   i18n.Text("aliasSet"),
-						OnClick: submit,
+						ID:       "sdkAliasSave",
+						Icon:     "alias",
+						Label:    i18n.Text("aliasSet"),
+						Disabled: state.busy,
+						OnClick:  submit,
 					})
 				},
 			},
@@ -102,13 +110,13 @@ func (r *Root) sdkOpenAlias(name, version string) {
 // which stays open; a save that works closes it and says so.
 func (r *Root) sdkOpenVariable(name string, variable remote.Variable) {
 	value := variable.Value
-	save := &sdkSave{}
-	r.env.ShowDialog("sdkVariable/"+name+"/"+variable.Key, func(c kit.Ctx, close func()) kit.DialogSpec {
+	save := &dialogCall{}
+	r.showDialog(r.env, "sdkVariable/"+name+"/"+variable.Key, func(c kit.Ctx, close func()) kit.DialogSpec {
 		cs := c.Colors()
 		chinese := sdkChinese()
 		state := save.poll()
 		switch {
-		case state.saved:
+		case state.done:
 			close()
 			c.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("saved")})
 		case state.dismissed:
@@ -116,24 +124,23 @@ func (r *Root) sdkOpenVariable(name string, variable remote.Variable) {
 		}
 		submit := func() {
 			key, text := variable.Key, strings.TrimSpace(value)
-			// The question takes the place of the dialog.
+			send := func() {
+				r.submit(save, func(ctx context.Context) error {
+					return r.service.SetVariable(ctx, name, key, text)
+				})
+			}
+			// The question is asked over the dialog, which waits for the answer and keeps
+			// what was typed.
 			if variable.NeedsConfirmation(text) {
-				close()
-				r.sdkChangeVariable(c.Env, name, variable, text)
+				r.sdkConfirmVariable(c.Env, name, variable, text, send)
 				return
 			}
-			if !save.begin() {
-				return
-			}
-			r.Do(func(ctx context.Context) error {
-				notice := save.end(r.service.SetVariable(ctx, name, key, text))
-				r.invalidate()
-				return notice
-			}, "")
+			send()
 		}
 		return kit.DialogSpec{
-			Icon:  "options",
-			Title: variable.Label.In(chinese),
+			Icon:    "options",
+			Title:   variable.Label.In(chinese),
+			OnClose: save.leave,
 			Content: func() {
 				ui.Column(c.Context).Gap(12).Children(func() {
 					if help := variable.Help.In(chinese); help != "" {
@@ -195,76 +202,93 @@ func (r *Root) sdkOpenVariable(name string, variable remote.Variable) {
 
 // sdkChangeVariable sets a variable of the plugin name to value, after a
 // question for a value from a profile that the application of the computer did
-// not ship.
+// not ship. It is for a switch, which has no dialog that waits for the answer.
 func (r *Root) sdkChangeVariable(env *kit.Env, name string, variable remote.Variable, value string) {
 	set := func() {
 		r.Do(func(ctx context.Context) error {
 			err := r.service.SetVariable(ctx, name, variable.Key, value)
 			r.invalidate()
-			return err
-		}, "saved")
+			if err == nil {
+				r.say(i18n.Text("saved"))
+			}
+			return r.sayRefusal(err)
+		}, "")
 	}
 	if !variable.NeedsConfirmation(value) {
 		set()
 		return
 	}
+	r.sdkConfirmVariable(env, name, variable, value, set)
+}
+
+// sdkConfirmVariable asks before a variable of the plugin name is set to a value from
+// a profile that the application of the computer did not ship, and then runs set.
+func (r *Root) sdkConfirmVariable(env *kit.Env, name string, variable remote.Variable, value string, set func()) {
 	body := strings.NewReplacer("{key}", variable.Key, "{value}", value).Replace(i18n.Text("variableConfirmBody"))
-	confirmDialog(env, "sdkVariableConfirm/"+name+"/"+variable.Key, "warning",
+	r.confirmDialog(env, "sdkVariableConfirm/"+name+"/"+variable.Key, "warning",
 		i18n.Text("variableConfirmTitle"), body, i18n.Text("variableConfirmAction"), false, set)
 }
 
-// sdkConfirmUninstall asks before a version is uninstalled, and then queues it.
+// sdkConfirmUninstall asks before a version of the plugin name is uninstalled, and
+// then queues it. The question names the plugin and the version, and says what it
+// means for the version in use, which the inventory of the frame tells.
 func (r *Root) sdkConfirmUninstall(name, version string) {
-	r.env.ShowDialog("sdkUninstall/"+name+"/"+version, func(c kit.Ctx, close func()) kit.DialogSpec {
-		return kit.DialogSpec{
-			Icon:      "uninstall",
-			IconError: true,
-			Title:     i18n.Text("uninstall"),
-			Content: func() {
-				kit.Label(c, version, kit.Type(kit.BodyLarge), c.Colors().OnSurface, kit.Monospace())
-			},
-			Actions: []func(){
-				sdkCancelAction(c, close),
-				func() {
-					kit.Button(c, kit.ButtonSpec{
-						ID:     "sdkUninstallConfirm",
-						Label:  i18n.Text("uninstall"),
-						Danger: true,
-						OnClick: func() {
-							close()
-							r.runTask(remote.TaskRequest{Operation: remote.RequestUninstall, Sdk: name, Version: version})
-						},
-					})
-				},
-			},
-		}
-	})
+	r.sdkConfirmDelete("sdkUninstall/"+name+"/"+version, "uninstall", i18n.Text("uninstall"), name+"@"+version,
+		func() string { return r.sdkUninstallBody(name, version) }, func() {
+			r.runTask(remote.TaskRequest{Operation: remote.RequestUninstall, Sdk: name, Version: version})
+		})
 }
 
-// sdkConfirmRemove asks before the plugin is removed, and then queues the removal. The
-// page of the plugin closes with it, since the plugin goes away.
+// sdkUninstallBody says what uninstalling a version of the plugin name deletes: its
+// files, and for the version in use, that vfox switches to another.
+func (r *Root) sdkUninstallBody(name, version string) string {
+	inventory, _ := r.service.Inventory().Value()
+	if sdk, ok := sdkFindInstalled(inventory.Installed.Value, name); ok && sdk.HasCurrent && sdk.Current == version {
+		return i18n.Text("versionUninstallCurrentBody")
+	}
+	return i18n.Text("versionUninstallBody")
+}
+
+// sdkConfirmRemove asks before the plugin is removed, with every version that it
+// installed, which the question counts, and then queues the removal. The page of the
+// plugin closes with it, since the plugin goes away.
 func (r *Root) sdkConfirmRemove(name string) {
-	r.env.ShowDialog("sdkRemove/"+name, func(c kit.Ctx, close func()) kit.DialogSpec {
+	r.sdkConfirmDelete("sdkRemove/"+name, "removePlugin", i18n.Text("remove"), name,
+		func() string { return r.sdkRemoveBody(name) }, func() {
+			r.runTask(remote.TaskRequest{Operation: remote.RequestRemove, Sdk: name})
+			if top, ok := r.app.Top(); ok && top.Kind == app.PageSDK && top.Name == name {
+				r.app.Pop()
+			}
+		})
+}
+
+// sdkConfirmDelete asks before something of a plugin is deleted: the dialog is titled
+// with what it does, names what it does it to, which is a name that breaks where the
+// room is short, and says what is lost, as body says it in the frame that shows it.
+// ok runs once the person agrees.
+func (r *Root) sdkConfirmDelete(id, icon, label, subject string, body func() string, ok func()) {
+	r.showDialog(r.env, id, func(c kit.Ctx, close func()) kit.DialogSpec {
+		cs := c.Colors()
 		return kit.DialogSpec{
-			Icon:      "removePlugin",
+			Icon:      icon,
 			IconError: true,
-			Title:     i18n.Text("remove"),
+			Title:     label,
 			Content: func() {
-				kit.Label(c, name, kit.Type(kit.BodyLarge), c.Colors().OnSurface, kit.Monospace())
+				ui.Column(c.Context).Gap(8).Children(func() {
+					kit.Label(c, subject, kit.Type(kit.BodyLarge), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Centered())
+					kit.Label(c, body(), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable(), kit.Centered())
+				})
 			},
 			Actions: []func(){
 				sdkCancelAction(c, close),
 				func() {
 					kit.Button(c, kit.ButtonSpec{
-						ID:     "sdkRemoveConfirm",
-						Label:  i18n.Text("remove"),
+						ID:     "sdkDeleteConfirm",
+						Label:  label,
 						Danger: true,
 						OnClick: func() {
 							close()
-							r.runTask(remote.TaskRequest{Operation: remote.RequestRemove, Sdk: name})
-							if top, ok := r.app.Top(); ok && top.Kind == app.PageSDK && top.Name == name {
-								r.app.Pop()
-							}
+							ok()
 						},
 					})
 				},
@@ -273,71 +297,20 @@ func (r *Root) sdkConfirmRemove(name string) {
 	})
 }
 
-// sdkSave is what a dialog that saves a value keeps of the save: whether it runs in
-// the background, the problem it had, and whether it worked or ended the connection.
-// The background writes it, and the frames read it on the main thread (poll).
-type sdkSave struct {
-	mu        sync.Mutex
-	busy      bool
-	problem   string
-	saved     bool
-	dismissed bool
-}
-
-// sdkSaveState is a copy of an sdkSave, which one frame reads.
-type sdkSaveState struct {
-	busy      bool
-	problem   string
-	saved     bool
-	dismissed bool
-}
-
-// begin starts a save, and reports false, changing nothing, when one runs already.
-func (s *sdkSave) begin() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.busy {
-		return false
+// sdkRemoveBody says what removing the plugin name deletes, with the number of its
+// installed versions, once the inventory tells it.
+func (r *Root) sdkRemoveBody(name string) string {
+	inventory, loaded := r.service.Inventory().Value()
+	if !loaded || len(inventory.Installed.Value) == 0 && (inventory.Installed.Loading || inventory.Installed.Error != "") {
+		return i18n.Text("sdkRemoveBodyUnread")
 	}
-	s.busy, s.problem = true, ""
-	return true
-}
-
-// end ends the save that err is the result of. A save that failed is said in the
-// dialog, except when the connection to the computer ended: then the dialog goes, and
-// the error is returned, to be shown as the service's notice.
-func (s *sdkSave) end(err error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.busy = false
-	if err == nil {
-		s.saved = true
-		return nil
+	sdk, _ := sdkFindInstalled(inventory.Installed.Value, name)
+	switch n := len(sdk.Versions); n {
+	case 0:
+		return i18n.Text("sdkRemoveBodyNone")
+	case 1:
+		return i18n.Text("sdkRemoveBodyOne")
+	default:
+		return message("sdkRemoveBody", "count", n)
 	}
-	switch app.KindOf(err) {
-	case app.KindCanceled:
-		return nil
-	case app.KindUnpaired, app.KindCertificateChanged:
-		s.dismissed = true
-		return err
-	}
-	s.problem = sdkErrorText(err)
-	return nil
-}
-
-// edited forgets the problem of the last save, once the value is changed again.
-func (s *sdkSave) edited() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.problem = ""
-}
-
-// poll returns the state of the save, and forgets the outcome that it reports once:
-// a save that worked closes its dialog and says so one time.
-func (s *sdkSave) poll() sdkSaveState {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	state := sdkSaveState{busy: s.busy, problem: s.problem, saved: s.saved, dismissed: s.dismissed}
-	s.saved, s.dismissed = false, false
-	return state
 }

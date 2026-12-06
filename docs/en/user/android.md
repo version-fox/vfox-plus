@@ -138,6 +138,21 @@ open its output, then use **Cancel** (取消), **Retry** (重试), **Full log** 
 running finishes, a message says so, with **View** (查看): not a success while you see the list of the
 tasks, nor a failure that the bar says. The message of a failure stays until you close it.
 
+A dialog that sends what you typed (installing by name, linking a folder, naming an alias,
+adding a plugin, changing a value of the configuration or a variable) stays open until the
+PC accepts it. A PC that refuses says why under the first field, in its own words, and the
+dialog keeps what you typed. A change that the PC refuses without a dialog says why in a
+message. A dialog also closes when it no longer belongs to what the phone shows: when
+the environment that it was opened for is gone, when the phone pairs with another PC, or when
+the PC stops accepting the phone.
+
+Uninstalling a version and removing a plugin ask first, and name what goes: the plugin, with
+its version for an uninstall, which says that the files are deleted, or, for the version in use, that vfox
+switches to another installed version, if there is one; and for a plugin, how many installed versions
+are deleted with it. A version for which a task waits or runs shows a spinner in place of its
+actions, and the list of the versions to download shows how far an installation has come, with a
+button that cancels it.
+
 | The page of a plugin | Adding a plugin | The tasks |
 | --- | --- | --- |
 | ![The page of nodejs, with its installed versions](https://iili.io/onatMo7.png) | ![The dialog that adds a plugin from a source or a file](https://iili.io/onwMBN1.png) | ![The list of the tasks](https://iili.io/onwMoog.png) |

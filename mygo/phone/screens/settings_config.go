@@ -87,18 +87,29 @@ func (r *Root) settingsConfigItem(k kit.Ctx, entry remote.ConfigEntry) kit.ListI
 // settingsEditConfig opens the dialog that changes the value of a key. The field starts
 // with the value the key has; an empty value is a value that is saved as it is.
 func (r *Root) settingsEditConfig(k kit.Ctx, key, value string) {
-	draft := &settingsDraft{text: value, last: value, set: true}
-	k.Env.ShowDialog("set-config-edit", func(c kit.Ctx, closeDialog func()) kit.DialogSpec {
+	draft := value
+	call := &dialogCall{}
+	r.showDialog(k.Env, "set-config-edit", func(c kit.Ctx, closeDialog func()) kit.DialogSpec {
+		state := call.poll()
+		switch {
+		case state.done:
+			closeDialog()
+			c.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("saved")})
+		case state.dismissed:
+			closeDialog()
+		}
+		save := func() {
+			text := draft
+			r.submit(call, func(ctx context.Context) error { return r.service.PutConfig(ctx, key, text) })
+		}
 		return kit.DialogSpec{
-			Icon: "vfoxConfig", Title: key,
+			Icon: "vfoxConfig", Title: key, OnClose: call.leave,
 			Content: func() {
 				kit.Label(c, i18n.Text("setConfigEdit"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Breakable())
 				kit.TextField(c, kit.TextFieldSpec{
-					ID: "config-value", Label: key, Text: &draft.text, Monospace: true, MaxLines: 4,
-					OnSubmit: func(string) {
-						closeDialog()
-						r.settingsPutConfig(key, draft.text)
-					},
+					ID: "config-value", Label: key, Text: &draft, Monospace: true, MaxLines: 4, Error: state.problem,
+					OnChange: func(string) { call.edited() },
+					OnSubmit: func(string) { save() },
 				})
 			},
 			Actions: []func(){
@@ -106,24 +117,11 @@ func (r *Root) settingsEditConfig(k kit.Ctx, key, value string) {
 					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: closeDialog})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{
-						ID: "save", Kind: kit.FilledButton, Label: i18n.Text("save"),
-						OnClick: func() {
-							closeDialog()
-							r.settingsPutConfig(key, draft.text)
-						},
-					})
+					kit.Button(c, kit.ButtonSpec{ID: "save", Kind: kit.FilledButton, Label: i18n.Text("save"), Disabled: state.busy, OnClick: save})
 				},
 			},
 		}
 	})
-}
-
-// settingsPutConfig sets a key of the configuration.
-func (r *Root) settingsPutConfig(key, value string) {
-	r.Do(func(ctx context.Context) error {
-		return r.service.PutConfig(ctx, key, value)
-	}, "saved")
 }
 
 // settingsResetConfig takes a key back to its default.

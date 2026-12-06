@@ -833,6 +833,20 @@ only when the person chooses *Trust and pair*. The card of a phone that must pai
 computer does not accept it any more, or, where the saved session cannot be read, as after the app was
 restored from a backup, says that.
 
+A dialog belongs to the computer and to the environment that the phone showed when it opened: it closes,
+and its buttons do nothing, once the phone shows another environment or computer, or none, as when the
+computer lists the chosen environment no longer, when the phone pairs with another computer and when the
+computer stops accepting it. The dialog that chooses the environment belongs to the computer only, and
+the dialogs of the pairing, which is how the computer changes, to neither. A dialog that sends what a
+person typed in it (the install by name, the link, the alias, the plugin source or file, a value of the vfox
+configuration or a variable, the tool of a project) stays, its button waiting, until the computer accepts
+it. A computer that refuses says why under the first field, in its own words, and the dialog keeps what
+was typed; a refusal that comes once the dialog was closed, and the refusal of a task that a page queues
+without a dialog, are said in a snack bar. The confirmations to uninstall a version and to remove a plugin
+are titled with what they do, name the plugin (and the version) in monospace, which breaks where the
+room is short, and say what is lost: `versionUninstallBody`, `versionUninstallCurrentBody` for the version
+in use, and `sdkRemoveBody` with the number of installed versions that go with the plugin.
+
 Settings holds the card *This phone* (the computer it is paired with, *Pair a new link* and *Disconnect*),
 the connections of other devices (*Connections*: *Other devices*, with the port and the lightweight mode;
 *Pair a phone*; and *Quit vfox+*, which quits the application on the computer), *Application* (*vfox

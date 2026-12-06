@@ -96,7 +96,7 @@ type installDialog struct {
 func (r *Root) openInstallVfox(id string, update bool) {
 	r.service.ForgetInstaller(id)
 	dialog := &installDialog{environment: id, update: update}
-	r.env.ShowDialog("installVfox/"+id, func(c kit.Ctx, close func()) kit.DialogSpec {
+	r.showDialog(r.env, "installVfox/"+id, func(c kit.Ctx, close func()) kit.DialogSpec {
 		return r.installVfoxDialog(c, dialog, close)
 	})
 }

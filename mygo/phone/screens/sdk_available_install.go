@@ -24,6 +24,7 @@ package screens
 // page_sdk_detect.go).
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -47,7 +48,17 @@ type availNameForm struct {
 // explains them. The name is checked as the web checks it, before it is sent.
 func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.Profile, initial string) {
 	form := &availNameForm{text: initial}
-	env.ShowDialog("availInstallName", func(c kit.Ctx, close func()) kit.DialogSpec {
+	call := &dialogCall{}
+	r.showDialog(env, "availInstallName", func(c kit.Ctx, close func()) kit.DialogSpec {
+		state := call.poll()
+		if state.done || state.dismissed {
+			close()
+		}
+		// What is typed changes: what was said of it goes.
+		edited := func() {
+			form.err = ""
+			call.edited()
+		}
 		submit := func() {
 			version := availTrim(form.text)
 			switch {
@@ -56,8 +67,7 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 			case !availValidSpec(version):
 				form.err = i18n.Text("nameInvalid")
 			default:
-				close()
-				r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version, Use: form.use})
+				r.submitTask(call, remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version, Use: form.use})
 			}
 		}
 		guide := ""
@@ -65,8 +75,9 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 			guide = profile.Guide.In(availChinese())
 		}
 		return kit.DialogSpec{
-			Icon:  "terminal",
-			Title: strings.ReplaceAll(i18n.Text("installNameTitle"), "{name}", name),
+			Icon:    "terminal",
+			Title:   strings.ReplaceAll(i18n.Text("installNameTitle"), "{name}", name),
+			OnClose: call.leave,
 			Content: func() {
 				ui.Column(c.Context).Gap(12).Children(func() {
 					kit.TextField(c, kit.TextFieldSpec{
@@ -75,15 +86,18 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 						Text:      &form.text,
 						Monospace: true,
 						Helper:    guide,
-						Error:     form.err,
+						Error:     cmp.Or(form.err, state.problem),
 						AutoFocus: true,
-						OnChange:  func(string) { form.err = "" },
+						OnChange:  func(string) { edited() },
 						OnSubmit:  func(string) { submit() },
 					})
 					if profile != nil && len(profile.Shorthands) > 0 {
-						availShorthands(c, profile.Shorthands, form)
+						availShorthands(c, profile.Shorthands, form, edited)
 					}
-					availSwitch(c, "use", i18n.Text("installUseAfter"), form.use, func(on bool) { form.use = on })
+					availSwitch(c, "use", i18n.Text("installUseAfter"), form.use, func(on bool) {
+						form.use = on
+						call.edited()
+					})
 				})
 			},
 			Actions: []func(){
@@ -91,7 +105,9 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: close})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "install", Kind: kit.FilledButton, Label: i18n.Text("install"), Icon: "install", OnClick: submit})
+					kit.Button(c, kit.ButtonSpec{
+						ID: "install", Kind: kit.FilledButton, Label: i18n.Text("install"), Icon: "install", Disabled: state.busy, OnClick: submit,
+					})
 				},
 			},
 		}
@@ -99,9 +115,9 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 }
 
 // availShorthands builds the names that the plugin suggests: a chip for each, which
-// puts it in the field, and the meaning of the name that the field holds, when the
-// plugin says what it means.
-func availShorthands(c kit.Ctx, shorthands []remote.Shorthand, form *availNameForm) {
+// puts it in the field and runs edited, and the meaning of the name that the field
+// holds, when the plugin says what it means.
+func availShorthands(c kit.Ctx, shorthands []remote.Shorthand, form *availNameForm, edited func()) {
 	text := availTrim(form.text)
 	ui.Column(c.Context).Gap(8).Children(func() {
 		kit.Label(c, i18n.Text("namesToTry"), kit.Type(kit.LabelLarge), c.Colors().OnSurfaceVariant)
@@ -113,7 +129,7 @@ func availShorthands(c kit.Ctx, shorthands []remote.Shorthand, form *availNameFo
 					Selected: text == shorthand.Name,
 					OnClick: func() {
 						form.text = shorthand.Name
-						form.err = ""
+						edited()
 					},
 				})
 			}
@@ -152,7 +168,12 @@ func (r *Root) availOpenLink(env *kit.Env, name string) {
 // availOpenLinkForm opens, as the dialog id, the dialog that links an SDK of the plugin
 // name, filled in with form.
 func (r *Root) availOpenLinkForm(env *kit.Env, id, name string, form *availLinkForm) {
-	env.ShowDialog(id, func(c kit.Ctx, close func()) kit.DialogSpec {
+	call := &dialogCall{}
+	r.showDialog(env, id, func(c kit.Ctx, close func()) kit.DialogSpec {
+		state := call.poll()
+		if state.done || state.dismissed {
+			close()
+		}
 		ready := func() bool {
 			return availTrim(form.version) != "" && availTrim(form.folder) != ""
 		}
@@ -160,8 +181,8 @@ func (r *Root) availOpenLinkForm(env *kit.Env, id, name string, form *availLinkF
 			if !ready() {
 				return
 			}
-			close()
-			r.runTask(remote.TaskRequest{
+			form.problem = ""
+			r.submitTask(call, remote.TaskRequest{
 				Operation: remote.RequestLink,
 				Sdk:       name,
 				Version:   availTrim(form.version),
@@ -170,8 +191,9 @@ func (r *Root) availOpenLinkForm(env *kit.Env, id, name string, form *availLinkF
 			})
 		}
 		return kit.DialogSpec{
-			Icon:  "link",
-			Title: i18n.Text("linkPathTitle"),
+			Icon:    "link",
+			Title:   i18n.Text("linkPathTitle"),
+			OnClose: call.leave,
 			Content: func() {
 				ui.Column(c.Context).Gap(12).Children(func() {
 					kit.TextField(c, kit.TextFieldSpec{
@@ -180,9 +202,13 @@ func (r *Root) availOpenLinkForm(env *kit.Env, id, name string, form *availLinkF
 						Text:      &form.version,
 						Monospace: true,
 						AutoFocus: true,
-						Error:     form.problem,
-						OnChange:  func(string) { form.problem = "" },
-						OnSubmit:  func(string) { submit() },
+						// Why the computer refused, the name that the form proposed first.
+						Error: cmp.Or(state.problem, form.problem),
+						OnChange: func(string) {
+							form.problem = ""
+							call.edited()
+						},
+						OnSubmit: func(string) { submit() },
 					})
 					kit.TextField(c, kit.TextFieldSpec{
 						ID:        "linkFolder",
@@ -190,10 +216,14 @@ func (r *Root) availOpenLinkForm(env *kit.Env, id, name string, form *availLinkF
 						Text:      &form.folder,
 						Monospace: true,
 						Helper:    i18n.Text("linkPathHelp"),
+						OnChange:  func(string) { call.edited() },
 						OnSubmit:  func(string) { submit() },
 					})
 					kit.Label(c, i18n.Text("availPathOnComputer"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Lines(2))
-					availSwitch(c, "linkForce", i18n.Text("linkForce"), form.force, func(on bool) { form.force = on })
+					availSwitch(c, "linkForce", i18n.Text("linkForce"), form.force, func(on bool) {
+						form.force = on
+						call.edited()
+					})
 				})
 			},
 			Actions: []func(){
@@ -203,7 +233,7 @@ func (r *Root) availOpenLinkForm(env *kit.Env, id, name string, form *availLinkF
 				func() {
 					kit.Button(c, kit.ButtonSpec{
 						ID: "link", Kind: kit.FilledButton, Label: i18n.Text("linkConfirm"), Icon: "link",
-						Disabled: !ready(), OnClick: submit,
+						Disabled: !ready() || state.busy, OnClick: submit,
 					})
 				},
 			},

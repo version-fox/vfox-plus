@@ -346,7 +346,7 @@ func (r *Root) environmentStartButton(k kit.Ctx, e remote.Environment) {
 // openEnvironments opens the dialog that chooses the environment that the phone shows,
 // and starts one that does not run.
 func (r *Root) openEnvironments() {
-	r.env.ShowDialog("environments", func(c kit.Ctx, close func()) kit.DialogSpec {
+	r.showComputerDialog(r.env, "environments", func(c kit.Ctx, close func()) kit.DialogSpec {
 		list, _ := r.service.Environments().Value()
 		return kit.DialogSpec{
 			Icon:  "envSwitch",

@@ -85,12 +85,12 @@ func (r *Root) settingsRemoteItem(k kit.Ctx, web remote.WebState) kit.ListItemSp
 // so, and the switch changes only when the computer answers.
 func (r *Root) settingsAskRemote(k kit.Ctx, on bool) {
 	if on {
-		settingsConfirm(k, "set-remote-on", "otherDevices",
+		r.settingsConfirm(k, "set-remote-on", "otherDevices",
 			i18n.Text("webRemoteTitle"), i18n.Text("webRemoteBody"), i18n.Text("webRemoteOk"), false,
 			func() { r.settingsPutWeb(remote.WebPatch{Remote: settingsBool(true)}) })
 		return
 	}
-	settingsConfirm(k, "set-remote-off", "otherDevices",
+	r.settingsConfirm(k, "set-remote-off", "otherDevices",
 		i18n.Text("setRemoteOffTitle"), i18n.Text("setRemoteOffBody"), i18n.Text("setRemoteOffOk"), true,
 		func() { r.settingsPutWeb(remote.WebPatch{Remote: settingsBool(false)}) })
 }
@@ -169,7 +169,7 @@ func (r *Root) settingsQuitItem(k kit.Ctx) kit.ListItemSpec {
 			kit.Button(k, kit.ButtonSpec{
 				ID: "quit-button", Kind: kit.FilledButton, Danger: true, Label: i18n.Text("webQuitBtn"),
 				OnClick: func() {
-					settingsConfirm(k, "set-quit", "quit",
+					r.settingsConfirm(k, "set-quit", "quit",
 						i18n.Text("webQuitTitle"), i18n.Text("webQuitBody"), i18n.Text("webQuitBtn"), true,
 						func() { r.settingsQuit() })
 				},
@@ -180,15 +180,15 @@ func (r *Root) settingsQuitItem(k kit.Ctx) kit.ListItemSpec {
 
 // settingsConfirm asks the user to confirm an action of the settings (see
 // confirmDialog).
-func settingsConfirm(k kit.Ctx, id, icon, title, body, okLabel string, danger bool, ok func()) {
-	confirmDialog(k.Env, id, icon, title, body, okLabel, danger, ok)
+func (r *Root) settingsConfirm(k kit.Ctx, id, icon, title, body, okLabel string, danger bool, ok func()) {
+	r.confirmDialog(k.Env, id, icon, title, body, okLabel, danger, ok)
 }
 
 // confirmDialog asks the user to confirm an action, in a dialog with a cancel button
 // and the action's own button. The action runs only for the second; a dangerous one is
 // drawn in the colour of errors.
-func confirmDialog(env *kit.Env, id, icon, title, body, okLabel string, danger bool, ok func()) {
-	env.ShowDialog(id, func(c kit.Ctx, closeDialog func()) kit.DialogSpec {
+func (r *Root) confirmDialog(env *kit.Env, id, icon, title, body, okLabel string, danger bool, ok func()) {
+	r.showDialog(env, id, func(c kit.Ctx, closeDialog func()) kit.DialogSpec {
 		return kit.DialogSpec{
 			Icon: icon, IconError: danger, Title: title,
 			Content: func() {

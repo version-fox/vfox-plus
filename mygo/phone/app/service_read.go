@@ -199,6 +199,13 @@ func (s *Service) Selected() string {
 	return s.selectedLocked()
 }
 
+// Place returns the computer and the environment that the phone shows now.
+func (s *Service) Place() Place {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Place{Computer: s.computer, Environment: s.selectedLocked()}
+}
+
 func (s *Service) selectedLocked() string {
 	if s.environment == "" {
 		return remote.LocalEnvironment

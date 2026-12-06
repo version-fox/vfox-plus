@@ -190,8 +190,11 @@ func TestSDKPageUninstallsAVersionOnlyWhenConfirmed(t *testing.T) {
 	}
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Cancel")
-	if !sdkHasText(tt, "1.21.0") {
-		t.Errorf("the confirmation does not name the version; the frame shows %q", tt.Texts())
+	// The question names the plugin and the version, and what is lost.
+	for _, text := range []string{"go@1.21.0", "The files of this version will be deleted."} {
+		if !sdkHasText(tt, text) {
+			t.Errorf("the confirmation does not say %q; the frame shows %q", text, tt.Texts())
+		}
 	}
 	sdkShot(t, tt, "page-uninstall-confirm")
 	if err := tt.Click("Cancel"); err != nil {
@@ -765,6 +768,113 @@ func TestTheRowsWithTasksAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 				return countText(root, message("dockDownloading", "n", 42)) > 0
 			})
 			censusScrolled(t, root, tt, window, "download-tasks")
+		})
+	}
+}
+
+// The confirmation to uninstall the version in use says so, and what vfox does then.
+func TestTheConfirmationToUninstallTheVersionInUseSaysSo(t *testing.T) {
+	fake := sdkDetailFake(t)
+	root := sdkRoot(t, fake)
+	tt := sdkWindow(root)
+	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
+	sdkSettle(tt)
+	sdkWaitText(t, tt, "Versions (2)")
+	root.sdkConfirmUninstall("go", "1.22.0")
+	sdkSettle(tt)
+	for _, text := range []string{
+		"go@1.22.0",
+		"This version is in use. After it is deleted, vfox switches to another installed version, if there is one.",
+	} {
+		if !sdkHasText(tt, text) {
+			t.Errorf("the confirmation does not say %q; the frame shows %q", text, tt.Texts())
+		}
+	}
+	if sdkHasText(tt, "The files of this version will be deleted.") {
+		t.Errorf("the confirmation of the version in use says what the others say: %q", tt.Texts())
+	}
+	sdkShot(t, tt, "page-uninstall-current-confirm")
+}
+
+// The confirmation to remove a plugin names it, and counts the versions that go with it.
+func TestTheConfirmationToRemoveAPluginCountsItsVersions(t *testing.T) {
+	for name, tc := range map[string]struct {
+		versions []string
+		want     string
+	}{
+		"none": {nil, "The plugin will be deleted."},
+		"one":  {[]string{"1.21.0"}, "The plugin and its installed version will be deleted."},
+		"many": {[]string{"1.21.0", "1.22.0", "1.23.0"}, "The plugin and its 3 installed versions will be deleted."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := sdkDetailFake(t)
+			fake.Inventory.Installed.Value[0].Versions = tc.versions
+			fake.Inventory.Installed.Value[0].HasCurrent = false
+			root := sdkRoot(t, fake)
+			tt := sdkWindow(root)
+			root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
+			sdkSettle(tt)
+			sdkWait(t, tt, "the inventory is not read", func() bool {
+				_, loaded := root.Service().Inventory().Value()
+				return loaded
+			})
+			root.sdkConfirmRemove("go")
+			sdkSettle(tt)
+			for _, text := range []string{"go", tc.want} {
+				if !sdkHasText(tt, text) {
+					t.Errorf("the confirmation does not say %q; the frame shows %q", text, tt.Texts())
+				}
+			}
+			sdkShot(t, tt, "page-remove-confirm-"+name)
+		})
+	}
+}
+
+// Until the computer has said which versions are installed, the confirmation says that the
+// versions go too, and not how many.
+func TestTheConfirmationToRemoveAPluginWaitsForTheVersions(t *testing.T) {
+	fake := sdkDetailFake(t)
+	open := fake.Hold()
+	root := sdkRoot(t, fake)
+	tt := sdkWindow(root)
+	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
+	sdkSettle(tt)
+	root.sdkConfirmRemove("go")
+	sdkSettle(tt)
+	if !sdkHasText(tt, "The plugin and its installed versions will be deleted.") {
+		t.Errorf("the confirmation does not say that the versions go; the frame shows %q", tt.Texts())
+	}
+	open()
+	sdkWaitText(t, tt, "The plugin and its 2 installed versions will be deleted.")
+}
+
+// The confirmations that name a plugin and a version are within the budgets of the census
+// with names that are longer than the dialog is wide, in the windows of the phones.
+func TestTheConfirmationsToDeleteAreWithinTheBudgetsOfTheCensus(t *testing.T) {
+	const version = "21.0.7+6.0.LTS-openharmony-x64-with-a-long-name"
+	const plugin = "a-plugin-with-a-rather-long-name"
+	for _, window := range censusWindows(phoneWindows...) {
+		t.Run(window.String(), func(t *testing.T) {
+			fake := sdkDetailFake(t)
+			fake.Inventory.Installed.Value = append(fake.Inventory.Installed.Value,
+				remote.InstalledSdk{Name: plugin, Versions: []string{version, "17.0.1"}, Current: version, HasCurrent: true})
+			root := sdkRoot(t, fake)
+			i18n.SetLanguage(window.language)
+			root.env.Reg.CollectText = true
+			tt := ui.NewTesterWith(root.View, window.width, window.height, ui.TesterOptions{
+				Preferences: ui.Preferences{TextScale: window.scale, ReduceMotion: true}, Dark: window.dark,
+			})
+			sdkWait(t, tt, "the inventory is not read", func() bool {
+				_, loaded := root.Service().Inventory().Value()
+				return loaded
+			})
+			root.sdkConfirmUninstall(plugin, version)
+			settle(tt)
+			censusScrolled(t, root, tt, window, "uninstall-current")
+			press(t, root, tt, "", i18n.Text("cancel"))
+			root.sdkConfirmRemove(plugin)
+			settle(tt)
+			censusScrolled(t, root, tt, window, "remove")
 		})
 	}
 }

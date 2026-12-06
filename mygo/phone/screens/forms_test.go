@@ -1,0 +1,204 @@
+// Copyright 2026 Han Li and contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package screens
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
+	"github.com/version-fox/vfox-plus/mygo/phone/remote"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+)
+
+// formField is the text field named name of the frame.
+func formField(t *testing.T, root *Root, name string) *kit.Node {
+	t.Helper()
+	for _, n := range root.env.Reg.Nodes() {
+		if n.Role == kit.RoleTextField && n.Name == name {
+			return n
+		}
+	}
+	t.Fatalf("no field %q: %q", name, shownTexts(root))
+	return nil
+}
+
+// refuse makes the computer refuse the requests of route with why, or accept them
+// again where why is "".
+func (f *sdkFake) refuse(route, why string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if why == "" {
+		delete(f.Fail, route)
+		return
+	}
+	f.Fail[route] = sdkFailure{Status: http.StatusBadRequest, Message: why}
+}
+
+// Each dialog that sends what a person typed stays until the computer accepts it: where
+// the computer refuses, the dialog says why, in the computer's words, and keeps what was
+// typed.
+func TestADialogStaysUntilTheComputerAcceptsWhatItSends(t *testing.T) {
+	const reason = "go already has a version 1.22.0 installed: uninstall it first, or choose another name."
+	english := func(key string) string { return i18n.TextIn(i18n.English, key) }
+	forms := map[string]struct {
+		route  string
+		open   func(r *Root)
+		fields map[string]string
+		send   string
+	}{
+		"install by name": {
+			"POST /api/tasks", func(r *Root) { r.availOpenInstallName(r.env, "go", nil, "") },
+			map[string]string{english("versionName"): "1.22.0"}, "install",
+		},
+		"link": {
+			"POST /api/tasks", func(r *Root) { r.availOpenLink(r.env, "go") },
+			map[string]string{english("linkVersionField"): "1.22.0", english("linkPathField"): "/usr/local/go"}, "linkConfirm",
+		},
+		"alias": {
+			"POST /api/tasks", func(r *Root) { r.sdkOpenAlias("go", "1.22.0") },
+			map[string]string{english("aliasField"): "latest"}, "aliasSet",
+		},
+		"plugin source": {
+			"POST /api/plugins", func(r *Root) { r.pluginsOpenAdd(r.env) },
+			map[string]string{english("sourceUrl"): "https://example.com/x.zip", english("aliasLabel"): "x"}, "add",
+		},
+		"vfox config": {
+			"PUT /api/config", func(r *Root) { r.settingsEditConfig(kit.Ctx{Env: r.env}, "proxy.url", "") },
+			map[string]string{"proxy.url": "http://proxy:3128"}, "save",
+		},
+		"add a tool": {
+			"POST /api/tasks", func(r *Root) { r.openAddTool("/work/app") }, nil, "addTool",
+		},
+	}
+	for _, name := range slices.Sorted(maps.Keys(forms)) {
+		form := forms[name]
+		t.Run(name, func(t *testing.T) {
+			fake := sdkDetailFake(t)
+			fake.Projects = &remote.Projects{Projects: []remote.Project{{Path: "/work/app", Name: "app", File: true}}}
+			fake.refuse(form.route, reason)
+			root := sdkRoot(t, fake)
+			tt := sdkWindow(root)
+			sdkWait(t, tt, "the inventory is not read", func() bool {
+				_, loaded := root.Service().Inventory().Value()
+				return loaded
+			})
+			form.open(root)
+			sdkSettle(tt)
+			for field, text := range form.fields {
+				formField(t, root, field).Fill(text, false)
+				sdkSettle(tt)
+			}
+			press(t, root, tt, "", english(form.send))
+			sdkWait(t, tt, "the dialog does not say why the computer refused", func() bool { return sdkHasText(tt, reason) })
+			if !root.env.HasDialog() {
+				t.Fatalf("the dialog closed: %q", tt.Texts())
+			}
+			for field, text := range form.fields {
+				if got := formField(t, root, field).Value(); got != text {
+					t.Errorf("the field %q holds %q after the refusal, want %q", field, got, text)
+				}
+			}
+			sdkShot(t, tt, "refused-"+strings.ReplaceAll(name, " ", "-"))
+			fake.refuse(form.route, "")
+			press(t, root, tt, "", english(form.send))
+			sdkWait(t, tt, "the dialog does not close once the computer accepts", func() bool { return !root.env.HasDialog() })
+			method, path, _ := strings.Cut(form.route, " ")
+			if sent := fake.Requests(method, path); len(sent) != 2 {
+				t.Errorf("the computer received %d requests, want 2: %v", len(sent), sent)
+			}
+		})
+	}
+}
+
+// A plugin file that the computer refuses keeps the dialog, with why and the alias that
+// was typed.
+func TestARefusedPluginFileSaysWhyInItsDialog(t *testing.T) {
+	fake := sdkDetailFake(t)
+	const reason = "the archive holds no plugin"
+	fake.refuse("POST /api/plugins", reason)
+	root := sdkRoot(t, fake)
+	root.pickFile = func(context.Context) (string, error) { return pluginFile(t, "demo.zip", "PK"), nil }
+	tt := sdkWindow(root)
+	root.pluginsOpenAdd(root.env)
+	sdkSettle(tt)
+	formField(t, root, i18n.TextIn(i18n.English, "aliasLabel")).Fill("demo", false)
+	sdkSettle(tt)
+	press(t, root, tt, "", i18n.TextIn(i18n.English, "chooseFile"))
+	sdkWait(t, tt, "the dialog does not say why the file was refused", func() bool { return sdkHasText(tt, reason) })
+	if got := formField(t, root, i18n.TextIn(i18n.English, "aliasLabel")).Value(); !root.env.HasDialog() || got != "demo" {
+		t.Errorf("the dialog holds the alias %q (open %v), want demo", got, root.env.HasDialog())
+	}
+}
+
+// A task that a page queues without a dialog, and that the computer refuses, says why
+// in the computer's words.
+func TestARefusedTaskSaysWhy(t *testing.T) {
+	fake := sdkDetailFake(t)
+	const reason = "go@1.21.0 is used by the project /work/app"
+	fake.refuse("POST /api/tasks", reason)
+	root := sdkRoot(t, fake)
+	tt := sdkWindow(root)
+	root.sdkConfirmUninstall("go", "1.21.0")
+	sdkSettle(tt)
+	press(t, root, tt, "", i18n.TextIn(i18n.English, "uninstall"))
+	sdkWaitText(t, tt, reason)
+	if sdkHasText(tt, i18n.TextIn(i18n.English, "errRejected")) {
+		t.Errorf("the refusal is said twice: %q", tt.Texts())
+	}
+}
+
+// What becomes of the call of a dialog, by the error that it ended with.
+func TestACallOfADialog(t *testing.T) {
+	refusal := &remote.APIError{Status: http.StatusBadRequest, Message: "no"}
+	end := func(gone bool, err error) (dialogCallState, string, error) {
+		form := &dialogCall{}
+		if !form.begin() || form.begin() {
+			t.Fatal("a call that runs is not the only one")
+		}
+		if gone {
+			form.leave()
+		}
+		said, notice := form.end(err)
+		return form.poll(), said, notice
+	}
+	if state, said, notice := end(false, nil); !state.done || notice != nil || said != "" {
+		t.Errorf("accepted: %+v %v %q", state, notice, said)
+	}
+	if state, said, notice := end(false, refusal); state.problem != "no" || state.done || notice != nil || said != "" {
+		t.Errorf("refused: %+v %v %q", state, notice, said)
+	}
+	if state, said, notice := end(true, refusal); state.problem != "" || notice != nil || said != "no" {
+		t.Errorf("refused once the dialog is gone: %+v %v %q", state, notice, said)
+	}
+	for _, err := range []error{context.Canceled, errNothingDone} {
+		if state, said, notice := end(false, err); state.busy || state.done || state.problem != "" || notice != nil || said != "" {
+			t.Errorf("%v: %+v %v %q", err, state, notice, said)
+		}
+	}
+	if state, _, notice := end(false, remote.ErrUnpaired); !state.dismissed || !errors.Is(notice, remote.ErrUnpaired) {
+		t.Errorf("unpaired: %+v %v", state, notice)
+	}
+	form := &dialogCall{problem: "no"}
+	form.edited()
+	if form.poll().problem != "" {
+		t.Error("what is typed does not take the reason away")
+	}
+}

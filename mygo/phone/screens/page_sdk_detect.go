@@ -255,7 +255,7 @@ func (r *Root) openLinkDialog(name string) {
 		r.availOpenLink(r.env, name)
 		return
 	}
-	r.env.ShowDialog("linkOne/"+name, func(c kit.Ctx, close func()) kit.DialogSpec {
+	r.showDialog(r.env, "linkOne/"+name, func(c kit.Ctx, close func()) kit.DialogSpec {
 		profile, _ := r.service.Profile(name).Value()
 		detection, looks := r.detectionOf(name, r.canDetect(profile))
 		return kit.DialogSpec{
