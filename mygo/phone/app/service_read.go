@@ -61,12 +61,20 @@ func (s *Service) Inventory() Resource[remote.Inventory] {
 // logs. Any task event, and every change that the phone makes to a task, marks it
 // out of date.
 func (s *Service) Tasks() Resource[[]remote.Task] {
+	tasks, _ := s.TasksOf()
+	return tasks
+}
+
+// TasksOf is Tasks with the computer that the tasks are those of (Place.Computer). The
+// window reads both at once, to tell the first list of a computer from a later list of the
+// same one: asked one after the other, the computer could change between the two.
+func (s *Service) TasksOf() (Resource[[]remote.Task], int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c := s.client; c != nil {
 		load(s, c, s.tasks, c.Tasks)
 	}
-	return s.tasks.res
+	return s.tasks.res, s.computer
 }
 
 // Task returns one task with the newest lines of its log. Its key is the ID of the

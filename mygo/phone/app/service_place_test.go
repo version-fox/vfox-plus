@@ -145,3 +145,43 @@ func TestOtherChangesOfTheConnectionKeepTheSession(t *testing.T) {
 		t.Errorf("the place changed to %+v with changes that end nothing", after)
 	}
 }
+
+// The list of the tasks comes with the computer that it is of, as Place counts the computers,
+// read in one step: the window tells the first list of a computer from a later list of the same one
+// by it, and a computer that changes between two reads would be taken for the same.
+func TestTheTasksComeWithTheComputerTheyAreOf(t *testing.T) {
+	d := newDesktop(t)
+	svc := paired(t, d)
+	if _, computer := svc.TasksOf(); computer != svc.Place().Computer {
+		t.Fatalf("the tasks are of computer %d, the phone shows %d", computer, svc.Place().Computer)
+	}
+	if got := loaded(t, svc.Tasks); len(got) == 0 {
+		t.Fatal("the tasks of the computer did not load")
+	}
+	_, computer := svc.TasksOf()
+	svc.Refresh()
+	if _, again := svc.TasksOf(); again != computer {
+		t.Errorf("a refresh of the tasks made another computer of it: %d, was %d", again, computer)
+	}
+
+	// A new pairing, with the same computer too, is another computer, and its list has not loaded.
+	link := d.issueLink()
+	candidate := loaded(t, func() Resource[Candidate] { return svc.Probe(link) })
+	if err := svc.Pair(t.Context(), candidate); err != nil {
+		t.Fatal(err)
+	}
+	fresh, next := svc.TasksOf()
+	if next <= computer || next != svc.Place().Computer {
+		t.Errorf("the tasks after a new pairing are of computer %d, was %d, and the phone shows %d", next, computer, svc.Place().Computer)
+	}
+	if _, shown := fresh.Value(); shown {
+		t.Error("the tasks of the computer before are shown for the new one")
+	}
+	loaded(t, svc.Tasks)
+	if err := svc.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if _, gone := svc.TasksOf(); gone <= next {
+		t.Errorf("the tasks after a disconnection are of computer %d, was %d", gone, next)
+	}
+}

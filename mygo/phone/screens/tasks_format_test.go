@@ -19,6 +19,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
@@ -156,7 +157,7 @@ func TestAFailureSaysItsErrorOrTaskFailed(t *testing.T) {
 	}
 }
 
-func TestTheWatchReportsOnlyTasksThatEndedSinceTheLastLook(t *testing.T) {
+func TestTheWatchReportsTheTasksThatEndedSinceTheLastLook(t *testing.T) {
 	tasksInEnglish(t)
 	var watch taskWatch
 	first := []remote.Task{
@@ -177,21 +178,104 @@ func TestTheWatchReportsOnlyTasksThatEndedSinceTheLastLook(t *testing.T) {
 	for _, ended := range watch.observe(second) {
 		got = append(got, ended.text)
 	}
-	want := []string{"Task succeeded.", "disk full", "Task cancelled."}
+	want := []string{"Task succeeded.", "disk full", "Task cancelled.", "Task succeeded."}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("the look reported %q, want %q (task 4 is new and ended, so it is not news)", got, want)
+		t.Errorf("the look reported %q, want %q (task 4 is new, so it was queued since the last look, and it has ended)", got, want)
 	}
 	if again := watch.observe(second); len(again) != 0 {
 		t.Errorf("the same tasks again reported %v", again)
 	}
 }
 
-func TestAForgottenTaskDoesNotComeBackAsNews(t *testing.T) {
+// A task that the first look does not have is queued since then, and told when it has ended:
+// a vfox that fails at once ends the task before any look at it shows it active. Told once, and
+// not before it has ended.
+func TestATaskThatIsNewAndHasEndedIsReportedOnce(t *testing.T) {
 	tasksInEnglish(t)
 	var watch taskWatch
-	watch.observe([]remote.Task{{ID: 7, Status: remote.TaskRunning}})
-	watch.observe(nil)
-	if got := watch.observe([]remote.Task{{ID: 7, Status: remote.TaskSucceeded}}); len(got) != 0 {
-		t.Errorf("a task the list had dropped reported %v", got)
+	if got := watch.observe([]remote.Task{{ID: 1, Status: remote.TaskRunning}}); len(got) != 0 {
+		t.Fatalf("the first look reported %v", got)
+	}
+	failed := remote.Task{ID: 2, Status: remote.TaskFailed, ErrorMessage: "no such version", CreatedAt: "2026-12-06T10:00:00Z"}
+	list := []remote.Task{{ID: 1, Status: remote.TaskRunning}, failed, {ID: 3, Status: remote.TaskRunning, CreatedAt: "2026-12-06T10:00:01Z"}}
+	got := watch.observe(list)
+	if len(got) != 1 || got[0].task.ID != 2 || got[0].text != "no such version" {
+		t.Fatalf("the look reported %v, want the failure of task 2 only: task 3 has not ended", got)
+	}
+	if again := watch.observe(list); len(again) != 0 {
+		t.Errorf("the same tasks again reported %v: a task that ended is told once", again)
+	}
+	list[2].Status = remote.TaskSucceeded
+	if got := watch.observe(list); len(got) != 1 || got[0].task.ID != 3 || got[0].text != "Task succeeded." {
+		t.Errorf("the end of task 3, which was new and active, reported %v", got)
+	}
+}
+
+// The first look at a computer reports nothing, whatever the watch knew of the one before,
+// and a task of another computer is not the one that has its number. The looks after it are
+// those of a watch that has looked.
+func TestTheFirstLookAtAComputerReportsNothing(t *testing.T) {
+	tasksInEnglish(t)
+	var watch taskWatch
+	watch.follow(1)
+	watch.observe([]remote.Task{{ID: 1, Status: remote.TaskRunning, CreatedAt: "2026-12-06T10:00:00Z"}})
+	// Another computer: its task 1 has ended since long before.
+	watch.follow(2)
+	if got := watch.observe([]remote.Task{{ID: 1, Status: remote.TaskSucceeded, CreatedAt: "2026-11-30T09:00:00Z"}}); len(got) != 0 {
+		t.Fatalf("the first look at the second computer reported %v", got)
+	}
+	// Its later looks are looks: a new task that has ended is reported, once, and the same computer, said again, is no other.
+	watch.follow(2)
+	list := []remote.Task{
+		{ID: 1, Status: remote.TaskSucceeded, CreatedAt: "2026-11-30T09:00:00Z"},
+		{ID: 2, Status: remote.TaskFailed, ErrorMessage: "disk full", CreatedAt: "2026-12-06T10:05:00Z"},
+	}
+	if got := watch.observe(list); len(got) != 1 || got[0].task.ID != 2 {
+		t.Fatalf("the second look at the second computer reported %v, want the failure of its task 2", got)
+	}
+	watch.follow(2)
+	if got := watch.observe(list); len(got) != 0 {
+		t.Errorf("the same list again reported %v", got)
+	}
+	// A computer that is shown again is a first look again: what ended meanwhile is not news.
+	watch.follow(3)
+	if got := watch.observe(list); len(got) != 0 {
+		t.Errorf("the first look at the third computer reported %v", got)
+	}
+}
+
+// A task that the list drops and lists again is not new: one that had ended is not told
+// again, and one that was active when it was dropped is told once, as it ended since the
+// watch saw it.
+func TestATaskThatTheListDroppedIsNotNewWhenItComesBack(t *testing.T) {
+	tasksInEnglish(t)
+	var watch taskWatch
+	watch.observe([]remote.Task{{ID: 7, Status: remote.TaskRunning}, {ID: 8, Status: remote.TaskRunning}, {ID: 9, Status: remote.TaskSucceeded}})
+	if got := watch.observe([]remote.Task{{ID: 7, Status: remote.TaskRunning}, {ID: 8, Status: remote.TaskSucceeded}, {ID: 9, Status: remote.TaskSucceeded}}); len(got) != 1 || got[0].task.ID != 8 {
+		t.Fatalf("task 8 ended, and the look reported %v", got)
+	}
+	if got := watch.observe(nil); len(got) != 0 {
+		t.Fatalf("a look at no task reported %v", got)
+	}
+	back := watch.observe([]remote.Task{{ID: 7, Status: remote.TaskFailed}, {ID: 8, Status: remote.TaskSucceeded}, {ID: 9, Status: remote.TaskSucceeded}})
+	if len(back) != 1 || back[0].task.ID != 7 {
+		t.Errorf("the tasks came back and the look reported %v, want task 7 only: it ended since it was seen; 8 was told, and 9 had ended before", back)
+	}
+}
+
+// The watch keeps the statuses of the tasks that the computer no longer lists only up to a
+// bound, and the tasks that it lists are kept whatever it holds.
+func TestTheWatchKeepsABoundedMemoryOfTheTasksThatTheListDropped(t *testing.T) {
+	tasksInEnglish(t)
+	var watch taskWatch
+	watch.observe([]remote.Task{{ID: 1, Status: remote.TaskRunning}})
+	for id := 2; id < 2*taskWatchMemory; id++ {
+		watch.observe([]remote.Task{{ID: id, Status: remote.TaskSucceeded}})
+		if len(watch.seen) > taskWatchMemory {
+			t.Fatalf("the watch holds %d tasks after %d looks, more than the %d that it may keep", len(watch.seen), id, taskWatchMemory)
+		}
+	}
+	if _, kept := watch.seen[app.IdentityOf(remote.Task{ID: 2*taskWatchMemory - 1})]; !kept {
+		t.Error("the watch does not hold the task that the last look listed")
 	}
 }

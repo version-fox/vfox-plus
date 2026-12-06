@@ -760,7 +760,9 @@ dismissed and offer `taskView`, which opens the list, except on a page whose doc
 them. A task that is in the list for the first time after the interface has read it once is
 reported as well when it has ended already, since the task of a vfox that fails at once ends
 before the interface asks for the list again: the overview, which has no dock, would show
-nothing of it but a row. Snack bars sit above the dock; in the web interface, one that says what the one shown says
+nothing of it but a row. The phone, which pairs with other computers, starts over with each one: the
+first list that it reads of a computer reports nothing, as the tasks that ended before it are not news.
+Snack bars sit above the dock; in the web interface, one that says what the one shown says
 takes its place, so that many tasks of one action do not stack the same message.
 
 The web interface says why a request failed, in the words of the computer, in a message in the
