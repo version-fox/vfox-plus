@@ -223,10 +223,9 @@ tooling and to the pinned versions:
   longer answers, as where its process ended, whose Android restarted, with every app, as its `system_server` ended,
   whose System UI or launcher did not answer, or that was left with no network to reach the computer by
   ([`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)),
-  the job runs it once more on a new one: the first run of the job, with its memory
-  ([`shared/scripts/phone-memory.sh`](../../../shared/scripts/phone-memory.sh)), or the pictures of a pull request or
-  a push ([`shared/scripts/phone-pictures.sh`](../../../shared/scripts/phone-pictures.sh)). What the failed run left
-  is in `phone-e2e-android` as `first-measurement` or `shots-of-the-first-try`.
+  the job runs it once more on a new one: the run of the job, with its memory
+  ([`shared/scripts/phone-memory.sh`](../../../shared/scripts/phone-memory.sh)). What the failed run left
+  is in `phone-e2e-android` as `first-measurement`.
 - When the dialog of the
   pairing says that the computer did not answer, which an emulator whose network is not up yet
   can cause, before the button that trusts the computer or after it, where the network broke as the
@@ -243,8 +242,8 @@ tooling and to the pinned versions:
   process of the app, and a restart of Android. The cold measurement of the first run is the artifact `memory-android`. The screenshots, the log of
   the app, the evidence of a failure, the measurement of the paired session and the five readings
   of the cold starts, with the whole `dumpsys meminfo` report of each, are the artifact
-  `phone-e2e-android`, and the pictures are the artifact `phone-pictures` (the guide takes those of a run
-  started by hand).
+  `phone-e2e-android`, and the pictures are the artifact `phone-pictures`, which only a run started by hand
+  makes: it is where the guide takes them from.
 - The `signing` job rehearses the signing of the release on a Windows runner, with the script
   of the release and a key that it makes ([Signing status](#signing-status)). It runs when
   `shared/scripts/sign-apk.ps1` changes too.

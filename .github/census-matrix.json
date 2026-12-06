@@ -1,0 +1,220 @@
+{
+  "full": {
+    "include": [
+      {
+        "os": "macos-15-intel",
+        "group": "census",
+        "run": "TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses",
+        "fonts": ""
+      },
+      {
+        "os": "macos-15-intel",
+        "group": "wider",
+        "run": "TestTheScreensAreWithinTheBudgetsInATextThatIsWider",
+        "fonts": ""
+      },
+      {
+        "os": "macos-15-intel",
+        "group": "sweep-rest",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.(narrow|compact|medium)-",
+        "fonts": ""
+      },
+      {
+        "os": "macos-15-intel",
+        "group": "widest",
+        "run": "TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas",
+        "fonts": ""
+      },
+      {
+        "os": "macos-15-intel",
+        "group": "sweep-wide",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.wide-",
+        "fonts": ""
+      },
+      {
+        "os": "macos-15",
+        "group": "census",
+        "run": "TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses|TestTheScreensAreWithinTheBudgetsInATextThatIsWider",
+        "fonts": ""
+      },
+      {
+        "os": "macos-15",
+        "group": "sweep-rest",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.(narrow|compact|medium)-",
+        "fonts": ""
+      },
+      {
+        "os": "macos-15",
+        "group": "widest",
+        "run": "TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas",
+        "fonts": ""
+      },
+      {
+        "os": "macos-15",
+        "group": "sweep-wide",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.wide-",
+        "fonts": ""
+      },
+      {
+        "os": "macos-latest",
+        "group": "census",
+        "run": "TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses|TestTheScreensAreWithinTheBudgetsInATextThatIsWider",
+        "fonts": ""
+      },
+      {
+        "os": "macos-latest",
+        "group": "sweep-rest",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.(narrow|compact|medium)-",
+        "fonts": ""
+      },
+      {
+        "os": "macos-latest",
+        "group": "widest",
+        "run": "TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas",
+        "fonts": ""
+      },
+      {
+        "os": "macos-latest",
+        "group": "sweep-wide",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.wide-",
+        "fonts": ""
+      },
+      {
+        "os": "ubuntu-26.04",
+        "group": "census",
+        "run": "TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses|TestTheScreensAreWithinTheBudgetsInATextThatIsWider",
+        "fonts": "fonts-adwaita-sans fonts-cantarell fonts-noto-core fonts-inter fonts-open-sans fonts-roboto fonts-lato fonts-liberation2 fonts-freefont-ttf"
+      },
+      {
+        "os": "ubuntu-26.04",
+        "group": "sweep-rest",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.(narrow|compact|medium)-",
+        "fonts": "fonts-adwaita-sans fonts-cantarell fonts-noto-core fonts-inter fonts-open-sans fonts-roboto fonts-lato fonts-liberation2 fonts-freefont-ttf"
+      },
+      {
+        "os": "ubuntu-26.04",
+        "group": "widest",
+        "run": "TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas",
+        "fonts": "fonts-adwaita-sans fonts-cantarell fonts-noto-core fonts-inter fonts-open-sans fonts-roboto fonts-lato fonts-liberation2 fonts-freefont-ttf"
+      },
+      {
+        "os": "ubuntu-26.04",
+        "group": "sweep-wide",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.wide-",
+        "fonts": "fonts-adwaita-sans fonts-cantarell fonts-noto-core fonts-inter fonts-open-sans fonts-roboto fonts-lato fonts-liberation2 fonts-freefont-ttf"
+      },
+      {
+        "os": "windows-2025-vs2026",
+        "group": "census",
+        "run": "TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses|TestTheScreensAreWithinTheBudgetsInATextThatIsWider",
+        "fonts": ""
+      },
+      {
+        "os": "windows-2025-vs2026",
+        "group": "sweep-rest",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.(narrow|compact|medium)-",
+        "fonts": ""
+      },
+      {
+        "os": "windows-2025-vs2026",
+        "group": "widest",
+        "run": "TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas",
+        "fonts": ""
+      },
+      {
+        "os": "windows-2025-vs2026",
+        "group": "sweep-wide",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.wide-",
+        "fonts": ""
+      },
+      {
+        "os": "windows-2022",
+        "group": "census",
+        "run": "TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses|TestTheScreensAreWithinTheBudgetsInATextThatIsWider",
+        "fonts": ""
+      },
+      {
+        "os": "windows-2022",
+        "group": "sweep-rest",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.(narrow|compact|medium)-",
+        "fonts": ""
+      },
+      {
+        "os": "windows-2022",
+        "group": "widest",
+        "run": "TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas",
+        "fonts": ""
+      },
+      {
+        "os": "windows-2022",
+        "group": "sweep-wide",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.wide-",
+        "fonts": ""
+      },
+      {
+        "os": "windows-11-vs2026-arm",
+        "group": "census",
+        "run": "TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses|TestTheScreensAreWithinTheBudgetsInATextThatIsWider",
+        "fonts": ""
+      },
+      {
+        "os": "windows-11-vs2026-arm",
+        "group": "sweep-rest",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.(narrow|compact|medium)-",
+        "fonts": ""
+      },
+      {
+        "os": "windows-11-vs2026-arm",
+        "group": "widest",
+        "run": "TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas",
+        "fonts": ""
+      },
+      {
+        "os": "windows-11-vs2026-arm",
+        "group": "sweep-wide",
+        "run": "TestTheScreensAreWithinTheBudgetsAtEverySizeOfText/\\.wide-",
+        "fonts": ""
+      }
+    ]
+  },
+  "reduced": {
+    "include": [
+      {
+        "os": "macos-latest",
+        "group": "census",
+        "run": "TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses|TestTheScreensAreWithinTheBudgetsInATextThatIsWider",
+        "fonts": ""
+      },
+      {
+        "os": "macos-latest",
+        "group": "widest",
+        "run": "TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas",
+        "fonts": ""
+      },
+      {
+        "os": "ubuntu-26.04",
+        "group": "census",
+        "run": "TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses|TestTheScreensAreWithinTheBudgetsInATextThatIsWider",
+        "fonts": "fonts-adwaita-sans fonts-cantarell fonts-noto-core fonts-inter fonts-open-sans fonts-roboto fonts-lato fonts-liberation2 fonts-freefont-ttf"
+      },
+      {
+        "os": "ubuntu-26.04",
+        "group": "widest",
+        "run": "TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas",
+        "fonts": "fonts-adwaita-sans fonts-cantarell fonts-noto-core fonts-inter fonts-open-sans fonts-roboto fonts-lato fonts-liberation2 fonts-freefont-ttf"
+      },
+      {
+        "os": "windows-2025-vs2026",
+        "group": "census",
+        "run": "TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses|TestTheScreensAreWithinTheBudgetsInATextThatIsWider",
+        "fonts": ""
+      },
+      {
+        "os": "windows-2025-vs2026",
+        "group": "widest",
+        "run": "TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas",
+        "fonts": ""
+      }
+    ]
+  }
+}

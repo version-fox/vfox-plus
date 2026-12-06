@@ -100,12 +100,12 @@ the Go module and build caches in Docker volumes.
 
 | Command | What it does |
 | --- | --- |
-| `vfxtool sandbox check` | Formatting, golangci-lint (also with the end-to-end tag), `go vet`, the unit tests with the race detector and the coverage gates |
+| `vfxtool sandbox check` | Formatting, golangci-lint (also with the end-to-end tag), `go vet`, the unit tests with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates |
 | `vfxtool sandbox e2e` | The end-to-end scenarios, against the fixtures and against the real vfox |
 | `vfxtool sandbox package` | Release build with a smoke test, `.deb` and `.tar.gz` (and the `.deb` for arm64) checked by lintian, the unsigned `.msix` and `.msixbundle` checked by `validate-msix`, then an installation into a clean Ubuntu 26.04 container |
 | `vfxtool sandbox measure` | The memory use on the Home page and with the versions of Node.js listed |
 | `vfxtool sandbox screenshots` | Screenshots of every page, of Java, Flutter and the options of Node.js, and of the settings of other devices (the question that allows them, the code that pairs a phone) |
-| `vfxtool sandbox census <group>` | One group of the census of the screens, in the fonts of the container: `census`, `widest`, `sweep-wide` or `sweep-rest`. CI runs each group in a job of its own |
+| `vfxtool sandbox census <group>` | One group of the census of the screens, in the fonts of the container: `census`, `widest`, `sweep-wide` or `sweep-rest`. CI runs each group in a job of its own (a pull request takes a part of them: [Auditing the interface](contributing.md#auditing-the-interface)) |
 | `vfxtool sandbox all` | `check`, the four groups of the census, `e2e` and `package` |
 | `vfxtool sandbox shell` | A shell in the sandbox |
 | `vfxtool sandbox clean` | Deletes the image, the cache volumes and the results |
@@ -215,7 +215,7 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   The end-to-end build also does what the tools write into the file that `VFOX_PLUS_E2E_CONTROL`
   names (`close`, `show`, `quit`: what a person does with the close button and the menu of the icon), and
   closes its window on `SIGUSR1`. Windows runs the scenarios in the `run-windows` job, with the end-to-end
-  build that the `build` job cross-compiles. `vfxtool e2e-run` prepares a new, empty home directory, starts the
+  build that the `windows-builds` job cross-compiles. `vfxtool e2e-run` prepares a new, empty home directory, starts the
   application, waits for its window, runs the scenario and ends the application. A wait that times
   out fails the scenario, after the elements that the window showed are printed. The scenarios
   exercise the real components, the state, process spawning, streaming, cancellation (a group of processes ends with `SIGTERM`),

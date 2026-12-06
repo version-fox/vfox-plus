@@ -86,7 +86,7 @@ Go 模块与构建缓存。
 
 | 命令 | 作用 |
 | --- | --- |
-| `vfxtool sandbox check` | 格式化、golangci-lint（含端到端标签）、`go vet`、带竞态检测的单元测试与覆盖率门禁 |
+| `vfxtool sandbox check` | 格式化、golangci-lint（含端到端标签）、`go vet`、单元测试（有协程的包带竞态检测，没有的不带，见 `shared/scripts/test-mygo.sh`）与覆盖率门禁 |
 | `vfxtool sandbox e2e` | 端到端场景，夹具与真实 vfox 各一 |
 | `vfxtool sandbox package` | 发布构建与冒烟测试，`.deb` 与 `.tar.gz`（另有 arm64 的 `.deb`，由 lintian 检查），未签名的 `.msix`/`.msixbundle`（由 `validate-msix` 检查），再装入干净 Ubuntu 26.04 容器 |
 | `vfxtool sandbox measure` | Home 页与列出 Node.js 版本时的内存 |
@@ -170,7 +170,7 @@ Go 模块与构建缓存。
   （怎么运行见[截图](contributing.md#截图)）。
 
   端到端构建还会照 `VFOX_PLUS_E2E_CONTROL` 指定的文件里工具写下的话去做（`close`、`show`、`quit`：用户用关闭按钮和
-  图标菜单所做的事），并在 `SIGUSR1` 时关闭窗口。Windows 上的场景由 `run-windows` 任务运行，用 `build` 任务交叉
+  图标菜单所做的事），并在 `SIGUSR1` 时关闭窗口。Windows 上的场景由 `run-windows` 任务运行，用 `windows-builds` 任务交叉
   编译出的端到端构建。`vfxtool e2e-run` 准备
   全新空家目录，启动应用，等它的窗口出现，跑场景，再结束应用。等待超时即场景失败，并先打印窗口
   当时显示的元素。场景走真实组件、状态、进程 spawn、流式、取消（进程组先收 `SIGTERM`，Windows 上结束作业）、

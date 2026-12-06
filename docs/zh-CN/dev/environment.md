@@ -266,8 +266,8 @@ Windows 11 的累积更新 KB5127648（2026 年 10 月；版本 26100.9711，25H
 ### 没有 KVM 时
 
 - 让 CI 来做：`phone.yml` 的 `emulator` 任务在每个改动了该工作流所监视路径的 Pull Request 上运行
-  （见[持续集成](contributing.md#持续集成)），并上传 `memory-android`、`screenshot-android`、
-  `phone-e2e-android` 与 `phone-pictures`。
+  （见[持续集成](contributing.md#持续集成)），并上传 `memory-android`、`screenshot-android` 与
+  `phone-e2e-android`，手动触发的运行还上传 `phone-pictures`。
 - `vfxtool measure-apk` 需要 `PATH` 上有 `adb`（`sudo apt install adb`）、Android SDK 构建工具里的 `aapt2`
   （它在 `$ANDROID_HOME/build-tools` 里找，或用 `--aapt2` 指定的那个）和 `adb devices` 列得出的一台
   设备：开了无线调试的手机（`adb pair`，再 `adb connect`），或运行在 Windows 一侧、经那里的 adb 服务器连上的
