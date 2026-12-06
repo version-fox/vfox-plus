@@ -18,7 +18,7 @@
 
 import type { InstalledSdk, Projects, Task } from "./api";
 import { aliasesOf, type VersionAlias } from "./dom";
-import { t, tf } from "./i18n";
+import { t, tf, tn } from "./i18n";
 import { projectsUsing } from "./project-model";
 import { LOCAL } from "./scope";
 
@@ -41,6 +41,16 @@ export function linkedTarget(sdk: InstalledSdk, version: string): string {
 /** Whether vfox can replace a version with a fresh copy: not one that links to a directory, which is not vfox's. */
 export function canReinstall(sdk: InstalledSdk, version: string): boolean {
   return linkedTarget(sdk, version) === "";
+}
+
+/** What the question before a plugin is removed says is lost: the plugin, and the installed versions that go with it. */
+export function removePluginBody(versions: number): string {
+  return versions === 0 ? t("sdkRemoveBodyNone") : tn("sdkRemoveBodyOne", "sdkRemoveBodyMany", versions);
+}
+
+/** What the question before a version is uninstalled says is lost: its files, and for the version in use, that vfox switches. */
+export function uninstallBody(sdk: InstalledSdk, version: string): string {
+  return isGlobal(sdk, version) ? t("versionUninstallCurrentBody") : t("versionUninstallBody");
 }
 
 /** The tags of an installed version: Global, the projects that use it, Linked, Copy of, and its aliases. */

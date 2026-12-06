@@ -34,11 +34,18 @@ import { optionsTab } from "./sdk-options";
 import { state } from "./state";
 import { runTask } from "./tasks";
 import { avatar, groupHeader, icon, partsLine, spinner, stateBlock, tag, warningTag } from "./ui";
-import { canReinstall, isGlobal, linkedTarget, versionTags, versionTask } from "./version-model";
+import { canReinstall, isGlobal, linkedTarget, removePluginBody, uninstallBody, versionTags, versionTask } from "./version-model";
 
-/** Asks before a plugin is removed, with every version that it installed. */
+/** Asks before a plugin is removed, and says that the versions that it installed go with it. */
 export async function removePlugin(name: string): Promise<void> {
-  if (await confirmDlg(t("remove"), name, t("remove"), true)) void runTask({ operation: "remove", sdk: name });
+  const versions = installedSdk(name)?.Versions?.length ?? 0;
+  if (await confirmDlg(tf("sdkRemoveTitle", { name }), removePluginBody(versions), t("remove"), true)) void runTask({ operation: "remove", sdk: name });
+}
+
+/** Asks before a version is uninstalled, and says that its files go, and what comes of the one that is in use. */
+export async function uninstallVersion(sdk: InstalledSdk, version: string): Promise<void> {
+  const title = tf("versionUninstallTitle", { name: sdk.Name, version });
+  if (await confirmDlg(title, uninstallBody(sdk, version), t("uninstall"), true)) void runTask({ operation: "uninstall", sdk: sdk.Name, version });
 }
 
 function download(detail: DetailState): void {
@@ -143,14 +150,7 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
       ...(finding ? [{ icon: "health-and-safety", label: t("findingDetails"), onclick: () => openFinding(finding) }] : []),
       ...(canReinstall(sdk, version) ? [{ icon: "refresh", label: t("versionReinstall"), onclick: () => void reinstall() }] : []),
       { icon: "label", label: t("aliasSet"), onclick: () => openAliasSet(detail, version) },
-      {
-        icon: "delete",
-        label: t("uninstall"),
-        danger: true,
-        onclick: async () => {
-          if (await confirmDlg(t("uninstall"), version, t("uninstall"), true)) void runTask({ operation: "uninstall", sdk: sdk.Name, version });
-        },
-      },
+      { icon: "delete", label: t("uninstall"), danger: true, onclick: () => void uninstallVersion(sdk, version) },
     ]);
   return html`<div class="item version" data-version=${version}>
     <span class="grow">
