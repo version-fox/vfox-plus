@@ -137,6 +137,14 @@ describe("pairing a phone", () => {
 });
 
 describe("the settings", () => {
+  // Quit vfox+ was outlined text in the colour of errors on the web alone: the desktop and the phone have a tonal button, since the
+  // confirmation that it asks is the one in the colour of errors.
+  it("have Quit vfox+ as a tonal button, as the desktop and the phone have", () => {
+    const page = drawn(settingsPage());
+    expect(page).toContain('class="btn tonal" id="webQuit"');
+    expect(page).not.toContain('class="btn danger" id="webQuit"');
+  });
+
   it("are rows of segmented lists, with titles of rows and choices of one", () => {
     const page = drawn(settingsPage());
     expect(page).toContain('class="item setting"');

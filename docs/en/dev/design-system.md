@@ -34,7 +34,9 @@ defines them.
   (`kit.Severity`, `kit.Badge`). The container of a warning is not `tertiaryContainer`: that role is green in most
   schemes, and a green row says that all is well. The badge sits at the lower end of the avatar, in a ring of the
   colour of the row, and is drawn over the avatar so that it does not cover its letters.
-- Destructive actions use `error`.
+- Destructive actions use `error`: the button of the confirmation that asks before one is done. A button that only
+  opens such a question, such as *Quit vfox+*, is a tonal button in every interface, so that the page does not shout
+  before anything is asked.
 - The web interface (the `--m3-*` variables of `mygo/gateway/webapp.html`) holds the 48 roles
   of the scheme of the default seed as literal values, and the test
   `TestTheColoursOfThePageAreTheSchemeOfTheSeed` in `mygo/gateway` fails when they are not the

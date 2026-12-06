@@ -243,7 +243,8 @@ function webRows(web: WebState) {
     ${webRow({
       icon: "power",
       title: t("webQuit"),
-      control: html`<button type="button" class="btn danger" id="webQuit" @click=${quit}>${t("webQuitBtn")}</button>`,
+      // A tonal button, as on the desktop and the phone: the confirmation that it asks is the one in the colour of errors.
+      control: html`<button type="button" class="btn tonal" id="webQuit" @click=${quit}>${t("webQuitBtn")}</button>`,
     })}`;
 }
 

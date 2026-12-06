@@ -486,7 +486,7 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   最近什么时候有请求（`webDeviceSeen`）、从哪个地址配对（`webDeviceFrom`）、由哪台设备邀请（`webDeviceInvitedBy`，那台设备已不再配对时
   是 `webDeviceInvitedByGone`），末尾是*撤销*按钮（`webDeviceRevoke`），点击后先确认，对话框是破坏性的那种（`webDeviceRevokeTitle`、
   `webDeviceRevokeBody`）。没有设备配对时这一组不显示：空列表说不出上面的二维码没说过的东西。轻量模式开启且其他设备已允许时，
-  *退出 vfox+*（`webQuit`，先确认）结束应用，因为关闭窗口不再退出它。没有窗口时，应用在托盘里有一个
+  *退出 vfox+*（`webQuit`，在每个界面里都是填充色调的“tonal”按钮，因为它所要求的确认才是用错误色的那个）在确认之后结束应用，因为关闭窗口不再退出它。没有窗口时，应用在托盘里有一个
   图标（`trayToolTip` 说明它是什么），菜单有*打开 vfox+*（`trayOpen`）和*退出 vfox+*（`webQuit`，不再确认：没有窗口可以问）。图标是应用图标的狐狸，不带底板；见
   [架构](architecture.md#托盘)。
 - **SSH 主机**（桌面端）：用户添加、编辑和移除的[主机](#ssh-主机)。

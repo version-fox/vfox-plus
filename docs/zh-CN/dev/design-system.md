@@ -23,7 +23,8 @@ vfox-plus 遵循 [Material 3 Expressive](https://m3.material.io/)——2025 年 
   `onErrorContainer`（`kit.ToneError`），头像上的徽标是 `error` 色的实心错误图标；需要留意的，头像上是 `tertiary` 色的警告
   三角；提示是 `onSurfaceVariant` 色的信息图标（`kit.Severity`、`kit.Badge`）。警告的行不用 `tertiaryContainer`：这个
   角色在多数配色里是绿色，绿色的一行说的是一切正常。徽标在头像的右下端，外面一圈是该行的底色，画在头像之上，不遮住头像上的字。
-- 危险操作用 `error`。
+- 危险操作用 `error`：指的是执行之前先询问的那个确认对话框的按钮。只是打开这种询问的按钮（例如*退出 vfox+*）在每个界面里都是
+  “tonal”按钮，免得在询问之前页面就在大喊。
 - Web 界面（`mygo/gateway/webapp.html` 的 `--m3-*` 变量）以字面值存放默认种子色方案的 48 个角色，它们与 `mygo/ui/mcu` 按该
   种子色算出的角色不同时，`mygo/gateway` 里的测试 `TestTheColoursOfThePageAreTheSchemeOfTheSeed` 会失败。页面读到应用的配色
   方案（[`GET /api/theme`](remote-protocol.md#配色)）之前用这些颜色；应用说颜色变了时页面重新读取。手机端应用不存放颜色表：它与桌面应用用同一个 `ui/kit`，

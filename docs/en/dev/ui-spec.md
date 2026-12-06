@@ -795,7 +795,8 @@ Grouped in segmented lists:
   *Revoke* (`webDeviceRevoke`) that asks first, in a dialog of the destructive kind (`webDeviceRevokeTitle`,
   `webDeviceRevokeBody`). While no device is paired the group is left out: an empty list would say nothing that the code
   above does not. While the lightweight mode is on and other devices are allowed, *Quit vfox+* (`webQuit`,
-  after a confirmation) ends the application, which closing the window no longer does. With no
+  a tonal button in every interface, since the confirmation that it asks is the one in the colour of errors)
+  ends the application after that confirmation, which closing the window no longer does. With no
   window, the application has an icon in the tray (`trayToolTip` says what it is) whose menu has
   *Open vfox+* (`trayOpen`) and *Quit vfox+* (`webQuit`, without a confirmation: there is no window
   to ask in). The icon is the fox of the application
