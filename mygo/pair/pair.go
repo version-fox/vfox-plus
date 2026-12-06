@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
@@ -66,6 +67,21 @@ type Inviting interface {
 	InviteLink(host string, by Inviter) (string, error)
 }
 
+// Changing is what a Control adds that follows the settings of the connections of
+// other devices, as the Host does, and so saves a change of them itself. A Control
+// without it has the settings saved as they are, and follows them as it does.
+type Changing interface {
+	// Change saves what change does to the settings of the connections of other
+	// devices, and makes the server for them match. A server that moves to
+	// another port is made there before anything is saved, and a port that cannot
+	// be listened on fails with a *PortError, with nothing saved. A change that
+	// ends the connections of the devices, closing the server or moving it, is not
+	// applied yet: apply applies it, which the caller calls once it has answered,
+	// and status is what the connections are then. Where apply is nil, the change
+	// was applied, and status is what they are now.
+	Change(change func(*settings.AppSettings)) (status Status, apply func(), err error)
+}
+
 // Options configures a Server.
 type Options struct {
 	// Bind is the interface to listen on. Empty means DefaultBind. Only
@@ -93,6 +109,10 @@ type Options struct {
 	// Control answers what the server asks of the application besides
 	// vfox. Nil leaves those routes unavailable.
 	Control Control
+
+	// listener, when set, is the listener to serve on, that was made before the
+	// server, which then owns it.
+	listener net.Listener
 }
 
 // Server is a pairing server. Create it with NewServer, hand out links with
@@ -151,9 +171,12 @@ func NewServer(options Options) (*Server, error) {
 			return nil, err
 		}
 	}
-	listener, err := net.Listen("tcp", net.JoinHostPort(bind, fmt.Sprint(options.Port)))
-	if err != nil {
-		return nil, err
+	listener := options.listener
+	if listener == nil {
+		var err error
+		if listener, err = net.Listen("tcp", net.JoinHostPort(bind, fmt.Sprint(options.Port))); err != nil {
+			return nil, err
+		}
 	}
 	server := &Server{
 		listener:    listener,

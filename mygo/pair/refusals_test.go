@@ -168,6 +168,7 @@ func TestEveryRefusalHasItsCodeAndTheValuesOfItsMessage(t *testing.T) {
 		"a port of the system":                     {request{http.MethodPut, "/api/web", `{"port":80}`}, 400, pair.CodeInvalidPort, map[string]string{"min": "1024", "max": "65535"}},
 		"a body that is no JSON":                   {request{http.MethodPut, "/api/web", `[1]`}, 400, pair.CodeInvalidRequest, nil},
 		"an unknown language":                      {request{http.MethodPut, "/api/settings", `{"language":"klingon"}`}, 400, pair.CodeUnknownLanguage, nil},
+		"a method that is none":                    {request{http.MethodDelete, "/api/web", ``}, 405, pair.CodeMethodNotAllowed, nil},
 		"a route that is none":                     {request{http.MethodGet, "/api/sdks/nodejs/nope", ``}, 404, pair.CodeNoSuchEndpoint, nil},
 		"a task that is none":                      {request{http.MethodGet, "/api/tasks/999999", ``}, 404, pair.CodeNoSuchTask, nil},
 		"a log that is none":                       {request{http.MethodGet, "/api/tasks/1/log", ``}, 404, pair.CodeNoSuchTask, nil},

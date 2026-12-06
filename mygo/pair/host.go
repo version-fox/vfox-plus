@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -35,6 +36,18 @@ var (
 	// the one that was asked for.
 	ErrNoAddress = errors.New("this computer has no such address on a network")
 )
+
+// PortError is a port that the server for other devices cannot listen on, such
+// as one that another program uses.
+type PortError struct {
+	Port int
+	Err  error
+}
+
+func (e *PortError) Error() string { return fmt.Sprintf("cannot listen on port %d: %v", e.Port, e.Err) }
+
+// Unwrap is why the port cannot be listened on.
+func (e *PortError) Unwrap() error { return e.Err }
 
 // Status describes the server for other devices, as the settings made it.
 type Status struct {
@@ -105,11 +118,13 @@ type Host struct {
 	// see loopback_e2e.go: the application has none in the builds that are released.
 	loopback loopbackState
 
-	// applyMu serializes Apply.
+	// applyMu serializes Apply and Change, until the change is applied.
 	applyMu sync.Mutex
 	// mu guards the fields below.
-	mu      sync.Mutex
-	remote  *Server
+	mu     sync.Mutex
+	remote *Server
+	// pending is the server on the new port of a change that waits to be applied.
+	pending *Server
 	applied webConfig
 	status  Status
 	stop    state.Unsubscribe
@@ -127,6 +142,7 @@ type Host struct {
 var (
 	_ Control  = (*Host)(nil)
 	_ Inviting = (*Host)(nil)
+	_ Changing = (*Host)(nil)
 )
 
 // NewHost creates the host of the server for other devices. Nothing is served
@@ -195,8 +211,130 @@ func (h *Host) announceSeed() {
 func (h *Host) Apply() {
 	h.applyMu.Lock()
 	defer h.applyMu.Unlock()
+	h.applyLocked(nil)
+}
+
+// serving is a server for other devices, made on the port of config before the
+// settings are saved.
+type serving struct {
+	config      webConfig
+	server      *Server
+	fingerprint string
+	selfSigned  bool
+}
+
+// take is the server that was made for config, which the caller then owns, or nil.
+func (p *serving) take(config webConfig) *Server {
+	if p == nil || p.config != config {
+		return nil
+	}
+	server := p.server
+	p.server = nil
+	return server
+}
+
+// discard closes the server unless it was taken.
+func (p *serving) discard() {
+	if p != nil {
+		closeServer(p.server)
+		p.server = nil
+	}
+}
+
+// Change implements Changing: it saves change in the settings and makes the
+// server for other devices match them. A server that moves to another port is
+// made there first, and a change that ends the connections of the devices is
+// applied by apply, once the caller has answered.
+func (h *Host) Change(change func(*settings.AppSettings)) (status Status, apply func(), err error) {
+	h.applyMu.Lock()
+	prepared, err := h.prepare(change)
+	if err != nil {
+		h.applyMu.Unlock()
+		return Status{}, nil, err
+	}
+	h.workspace.Settings.Update(func(current settings.AppSettings) settings.AppSettings {
+		change(&current)
+		return current
+	})
 	config := webConfigOf(h.workspace.Settings.Settings())
 	h.mu.Lock()
+	ends := !h.closed && h.remote != nil && config != h.applied
+	h.mu.Unlock()
+	finish := func() {
+		defer h.applyMu.Unlock()
+		h.applyLocked(prepared)
+	}
+	if !ends {
+		finish()
+		return h.Status(), nil, nil
+	}
+	return h.statusAfter(config, prepared), sync.OnceFunc(finish), nil
+}
+
+// prepare makes, before change is saved, the server on the port that it moves the
+// server for other devices to, so that a port that cannot be listened on changes
+// nothing: the old server ends only once the new one listens. It returns nil
+// where change moves no server. applyMu is held.
+func (h *Host) prepare(change func(*settings.AppSettings)) (*serving, error) {
+	current := h.workspace.Settings.Settings()
+	next := current.Clone()
+	change(&next)
+	config := webConfigOf(next)
+	h.mu.Lock()
+	closed, applied, running := h.closed, h.applied, h.remote != nil
+	h.mu.Unlock()
+	if closed || !config.remote || config.port == webConfigOf(current).port || running && config.port == applied.port {
+		return nil, nil
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort("0.0.0.0", strconv.Itoa(config.port))) //nolint:gosec // The server for other devices listens on every interface.
+	if err != nil {
+		var failed *net.OpError
+		if errors.As(err, &failed) {
+			err = failed.Err
+		}
+		return nil, &PortError{Port: config.port, Err: err}
+	}
+	server, fingerprint, selfSigned, err := h.startRemote(config, listener)
+	if err != nil {
+		// Such as a certificate that does not load: no server can be made, whatever
+		// the port, which applying the settings says.
+		_ = listener.Close()
+		return nil, nil
+	}
+	h.mu.Lock()
+	h.pending = server
+	h.mu.Unlock()
+	return &serving{config: config, server: server, fingerprint: fingerprint, selfSigned: selfSigned}, nil
+}
+
+// statusAfter is what the connections of other devices are once a change that was
+// not applied yet is.
+func (h *Host) statusAfter(config webConfig, prepared *serving) Status {
+	switch {
+	case !config.remote:
+		return Status{Port: config.port}
+	case prepared != nil:
+		return Status{
+			Remote: true, Port: config.port, Addresses: h.networkAddresses(),
+			Fingerprint: prepared.fingerprint, SelfSigned: prepared.selfSigned,
+		}
+	}
+	status := h.Status()
+	status.Port, status.TunnelURL = config.port, ""
+	return status
+}
+
+// applyLocked makes the server match the settings now, with applyMu held.
+// prepared is a server that was made for them already, which is closed unless it
+// is taken.
+func (h *Host) applyLocked(prepared *serving) {
+	config := webConfigOf(h.workspace.Settings.Settings())
+	if prepared != nil && prepared.config != config {
+		prepared.discard()
+	}
+	defer prepared.discard()
+	h.mu.Lock()
+	h.pending = nil
 	if h.closed || config == h.applied {
 		h.mu.Unlock()
 		return
@@ -216,9 +354,13 @@ func (h *Host) Apply() {
 		remote = nil
 	}
 	if config.remote && remote == nil {
-		var err error
-		if remote, status.Fingerprint, status.SelfSigned, err = h.startRemote(config); err != nil {
-			status.RemoteError = err.Error()
+		if made := prepared.take(config); made != nil {
+			remote, status.Fingerprint, status.SelfSigned = made, prepared.fingerprint, prepared.selfSigned
+		} else {
+			var err error
+			if remote, status.Fingerprint, status.SelfSigned, err = h.startRemote(config, nil); err != nil {
+				status.RemoteError = err.Error()
+			}
 		}
 	}
 	if endTunnel {
@@ -250,8 +392,9 @@ func (h *Host) Apply() {
 }
 
 // startRemote starts the server for other devices, with the certificate of the
-// user or one that the application makes for itself.
-func (h *Host) startRemote(config webConfig) (server *Server, fingerprint string, selfSigned bool, err error) {
+// user or one that the application makes for itself, on listener where the
+// caller made one.
+func (h *Host) startRemote(config webConfig, listener net.Listener) (server *Server, fingerprint string, selfSigned bool, err error) {
 	certFile, keyFile := config.certificate, config.key
 	switch {
 	case certFile != "" && keyFile != "":
@@ -275,6 +418,7 @@ func (h *Host) startRemote(config webConfig) (server *Server, fingerprint string
 		TLSCertFile:      certFile,
 		TLSKeyFile:       keyFile,
 		Control:          h,
+		listener:         listener,
 	})
 	if err != nil {
 		return nil, "", false, err
@@ -294,8 +438,8 @@ func closeServer(server *Server) {
 func (h *Host) Close() {
 	h.mu.Lock()
 	h.closed = true
-	remote, stop, tunnel := h.remote, h.stop, h.tunnel
-	h.remote, h.stop, h.tunnel = nil, nil, nil
+	remote, pending, stop, tunnel := h.remote, h.pending, h.stop, h.tunnel
+	h.remote, h.pending, h.stop, h.tunnel = nil, nil, nil, nil
 	h.status = Status{}
 	h.mu.Unlock()
 	if stop != nil {
@@ -303,6 +447,7 @@ func (h *Host) Close() {
 	}
 	tunnel.Stop()
 	closeServer(remote)
+	closeServer(pending)
 	h.loopback.close()
 }
 

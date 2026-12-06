@@ -1058,26 +1058,30 @@ type WebDTO struct {
 
 // webDTO describes the connections of other devices.
 func (s *Server) webDTO() WebDTO {
-	current := s.workspace.Settings.Settings()
+	var status Status
+	if s.control != nil {
+		status = s.control.Status()
+	}
+	return webDTOOf(s.workspace.Settings.Settings(), status)
+}
+
+// webDTOOf describes the connections of other devices as current and status say.
+func webDTOOf(current settings.AppSettings, status Status) WebDTO {
 	dto := WebDTO{
 		Remote: current.WebRemote, Port: current.EffectiveWebPort(), Lightweight: current.Lightweight,
-		Addresses: []string{}, PublicAddress: current.EffectiveWebAddress(),
+		Listening: status.Remote, Addresses: orEmpty(status.Addresses), PublicAddress: current.EffectiveWebAddress(),
+		Fingerprint: status.Fingerprint, SelfSigned: status.SelfSigned, Error: status.RemoteError,
 	}
-	if s.control != nil {
-		status := s.control.Status()
-		dto.Listening, dto.Fingerprint, dto.SelfSigned, dto.Error = status.Remote, status.Fingerprint, status.SelfSigned, status.RemoteError
-		dto.Addresses = orEmpty(status.Addresses)
-		if status.TunnelURL != "" {
-			dto.PublicAddress, dto.Tunnel = status.TunnelURL, true
-		}
+	if status.TunnelURL != "" {
+		dto.PublicAddress, dto.Tunnel = status.TunnelURL, true
 	}
 	return dto
 }
 
 // serveWeb reads and writes how other devices connect and the lightweight mode.
-// The servers follow the settings by themselves, and tell the page by an event
-// when they have: turning off the access of other devices ends the connection of
-// a device that uses it, so the answer cannot wait for them.
+// A change that ends the connections of other devices, the one that asks among
+// them, such as turning their access off or another port, is answered before it
+// is applied: the answer says how the connections are then.
 func (s *Server) serveWeb(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
 		return
@@ -1103,7 +1107,7 @@ func (s *Server) serveWeb(writer http.ResponseWriter, request *http.Request) {
 			refuse(writer, http.StatusBadRequest, CodeInvalidPort, "Choose a port between "+least+" and "+most+".", "min", least, "max", most)
 			return
 		}
-		s.workspace.Settings.Update(func(current settings.AppSettings) settings.AppSettings {
+		s.changeWeb(writer, func(current *settings.AppSettings) {
 			if req.Remote != nil {
 				current.WebRemote = *req.Remote
 			}
@@ -1113,11 +1117,36 @@ func (s *Server) serveWeb(writer http.ResponseWriter, request *http.Request) {
 			if req.Lightweight != nil {
 				current.Lightweight = *req.Lightweight
 			}
+		})
+	default:
+		refuseMethod(writer)
+	}
+}
+
+// changeWeb makes a change of the connections of other devices, and answers how they are with it.
+func (s *Server) changeWeb(writer http.ResponseWriter, change func(*settings.AppSettings)) {
+	changing, ok := s.control.(Changing)
+	if !ok {
+		s.workspace.Settings.Update(func(current settings.AppSettings) settings.AppSettings {
+			change(&current)
 			return current
 		})
 		writeJSON(writer, s.webDTO())
+		return
+	}
+	status, apply, err := changing.Change(change)
+	var port *PortError
+	switch {
+	case errors.As(err, &port):
+		number := strconv.Itoa(port.Port)
+		refuse(writer, http.StatusConflict, CodePortUnavailable,
+			"Cannot listen on port "+number+": "+port.Err.Error()+". Nothing was changed.", "port", number, "reason", port.Err.Error())
+	case err != nil:
+		refuse(writer, http.StatusInternalServerError, CodeServerFailed, err.Error())
+	case apply != nil:
+		answerThen(writer, http.StatusOK, webDTOOf(s.workspace.Settings.Settings(), status), apply)
 	default:
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		writeJSON(writer, s.webDTO())
 	}
 }
 
