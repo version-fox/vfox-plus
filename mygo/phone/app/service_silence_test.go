@@ -49,12 +49,19 @@ func TestAComputerThatFallsSilentIsUnreachable(t *testing.T) {
 
 	d.setMute(true)
 	silent := time.Now()
-	waitFor(t, "the silence", func() bool { return svc.Status().Session == Unreachable })
+	// The phone is unreachable for the silence, and for the end of the stream that the computer makes when it is muted,
+	// which has no cause: it is the silence that is waited for, with the state and the cause of one reading, since the
+	// phone tries again every few milliseconds.
+	var cause error
+	waitFor(t, "the silence", func() bool {
+		status := svc.Status()
+		cause = status.Cause
+		return status.Session == Unreachable && errors.Is(cause, remote.ErrSilent)
+	})
 	if took := time.Since(silent); took > 20*silence {
 		t.Errorf("the phone took %v to take the computer for unreachable, silence %v", took, silence)
 	}
-	cause := svc.Status().Cause
-	if !errors.Is(cause, remote.ErrSilent) || KindOf(cause) != KindUnreachable {
+	if KindOf(cause) != KindUnreachable {
 		t.Errorf("the cause is %v (%v), want a silence that is a failure of the connection", cause, KindOf(cause))
 	}
 	// A computer that hangs stays unreachable, however often the phone tries again.
