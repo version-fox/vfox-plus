@@ -15,17 +15,17 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, confirmDlg, showError, type Variable } from "./api";
-import { bound, drawn } from "./fake-page";
+import { api, ApiError, confirmDlg, copyText, showError, type Project, type Variable } from "./api";
+import { allBound, bound, drawn } from "./fake-page";
 import { openSheet, type Sheet } from "./overlay";
 import { navigate } from "./router";
 import { readVersions, type DetailState } from "./sdk-data";
-import { openAliasSet, openChooser, openInstallByName, openLinkManual, openVariable } from "./sdk-dialogs";
+import { copyInstallPath, openAliasSet, openChooser, openInstallByName, openLinkManual, openUseInProject, openVariable } from "./sdk-dialogs";
 import { state } from "./state";
 
 vi.mock("./overlay", () => ({ openMenu: vi.fn(), openSheet: vi.fn() }));
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), confirmDlg: vi.fn(), showError: vi.fn(), snack: vi.fn() }));
-vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadTasks: vi.fn(async () => {}) }));
+vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), confirmDlg: vi.fn(), copyText: vi.fn(async () => {}), showError: vi.fn(), snack: vi.fn() }));
+vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadProjects: vi.fn(async () => {}), loadTasks: vi.fn(async () => {}) }));
 vi.mock("./router", () => ({ navigate: vi.fn() }));
 vi.mock("./sdk-data", async (original) => ({ ...(await original<typeof import("./sdk-data")>()), readVersions: vi.fn(async () => {}) }));
 vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
@@ -56,6 +56,7 @@ beforeEach(() => {
   vi.mocked(navigate).mockReset();
   vi.mocked(showError).mockReset();
   vi.mocked(confirmDlg).mockReset();
+  vi.mocked(copyText).mockClear();
   vi.mocked(readVersions).mockClear();
   close.mockReset();
   state.detail = null;
@@ -282,5 +283,83 @@ describe("the variable of a plugin", () => {
     expect(close).not.toHaveBeenCalled();
     expect(drawn(view())).toContain("the computer refuses it");
     expect(typed("varIn")).toBe("https://mirror.example/");
+  });
+});
+
+describe("the use of a version in a project", () => {
+  const project = (name: string): Project => ({ path: "/work/" + name, name, source: "added", loading: false, file: true, tools: [], missing: 0 });
+  const pick = (index: number) => (allBound(view(), "data-project=", "@click=")[index] as () => void)();
+  const submit = () => (bound(view(), "<form", "@submit=") as (event: unknown) => unknown)({ preventDefault: () => {} });
+
+  beforeEach(() => {
+    state.projects = { projects: [project("shop"), project("web")], suggestions: [] };
+  });
+
+  it("lists the projects, with none chosen where there are several, and asks nothing before one is", async () => {
+    openUseInProject("nodejs", "24.11.1");
+    expect(sheet().title()).toBe("Use nodejs 24.11.1 in a project");
+    const shown = drawn(view());
+    expect(shown).toContain("shop");
+    expect(shown).toContain("/work/web");
+    expect(enabled("useProjectOk")).toBe(false);
+    await submit();
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("uses the version in the project that is picked, and closes once the computer has accepted it", async () => {
+    openUseInProject("nodejs", "24.11.1");
+    pick(1);
+    expect(enabled("useProjectOk")).toBe(true);
+    await submit();
+    expect(asked()).toEqual({ operation: "use", sdk: "nodejs", version: "24.11.1", scope: "project", path: "/work/web" });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("has the only project that there is picked", () => {
+    state.projects = { projects: [project("shop")], suggestions: [] };
+    openUseInProject("nodejs", "24.11.1");
+    expect(enabled("useProjectOk")).toBe(true);
+  });
+
+  it("stays where the computer refuses, with the reason and the pick", async () => {
+    refusing("From another device, only the global scope and the listed projects can be changed.", "scopeNotOffered");
+    openUseInProject("nodejs", "24.11.1");
+    pick(0);
+    await submit();
+    expect(close).not.toHaveBeenCalled();
+    expect(drawn(view())).toContain('id=useProjectProblem role="alert">From another device');
+    expect(enabled("useProjectOk")).toBe(true);
+  });
+
+  it("says that there is no project to use it in where none is listed, and uses nothing", async () => {
+    state.projects = { projects: [], suggestions: [] };
+    openUseInProject("nodejs", "24.11.1");
+    expect(drawn(view())).toContain("There are no projects yet.");
+    expect(enabled("useProjectOk")).toBe(false);
+    await submit();
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("waits while the projects are read", () => {
+    state.projects = null;
+    openUseInProject("nodejs", "24.11.1");
+    expect(drawn(view())).toContain('role="progressbar"');
+  });
+});
+
+describe("the copy of the directory of a version", () => {
+  it("puts what the computer says on the clipboard", async () => {
+    vi.mocked(api).mockResolvedValue({ path: "/home/u/.version-fox/cache/nodejs/v-24.11.1/nodejs-24.11.1" });
+    await copyInstallPath("nodejs", "24.11.1");
+    expect(api).toHaveBeenCalledWith("/api/sdks/nodejs/path?version=24.11.1");
+    expect(copyText).toHaveBeenCalledWith("/home/u/.version-fox/cache/nodejs/v-24.11.1/nodejs-24.11.1");
+  });
+
+  it("asks for names that are not plain as they are, and says why where the computer has no directory", async () => {
+    refusing("No version 26.0.0 of nodejs is installed.", "noSuchVersion");
+    await copyInstallPath("nodejs", "a b/26.0.0+x");
+    expect(api).toHaveBeenCalledWith("/api/sdks/nodejs/path?version=a%20b%2F26.0.0%2Bx");
+    expect(copyText).not.toHaveBeenCalled();
+    expect(showError).toHaveBeenCalledWith("No version 26.0.0 of nodejs is installed.");
   });
 });

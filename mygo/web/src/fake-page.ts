@@ -193,6 +193,24 @@ function directed(values: unknown[]): unknown[] {
 }
 
 /**
+ * The value that a template binds where its markup has `binding` after each `mark`, in the order of the page: such as the handlers
+ * `@click=` of the buttons that have `data-use=`, one for each button.
+ */
+export function allBound(part: unknown, mark: string, binding: string): unknown[] {
+  if (Array.isArray(part)) return part.flatMap((one) => allBound(one, mark, binding));
+  if (!part || typeof part !== "object") return [];
+  const { strings = [], values = [], _$litDirective$: directive } = part as { strings?: string[]; values?: unknown[]; _$litDirective$?: unknown };
+  const found: unknown[] = [];
+  strings.forEach((text, at) => {
+    if (!text.includes(mark)) return;
+    const next = strings.findIndex((after, index) => index >= at && index < values.length && after.endsWith(binding));
+    if (next >= 0) found.push(values[next]);
+  });
+  // What repeat() and keyed() draw is among their values.
+  return [...found, ...allBound(directive ? directed(values) : values, mark, binding)];
+}
+
+/**
  * The value that a template binds where its markup has `binding` after `mark`, such as the handler `@click=` of the element
  * with `id="installConfirm"`; undefined where nothing does.
  */

@@ -308,7 +308,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   （`vfox install --reinstall`）、`aliasSet`（[别名对话框](#选择与名称)）与 `versionUninstall`。
 - 其它版本为分割按钮：`versionUse` 设全局默认；菜单提供 `versionUseGlobally` 与
   `versionUseInProject`。溢出菜单提供 `versionCopyPath`、`versionReinstall`、`aliasSet` 与
-  `versionUninstall`。
+  `versionUninstall`。`versionCopyPath` 把 vfox 所说的该版本所在目录放进剪贴板（`vfox info <插件>@<版本>`；网页界面向电脑
+  请求它，见[协议](remote-protocol.md#sdk-详情)），`versionUnuse` 放弃全局版本（`vfox unuse --global`）。
 - 版本有任务运行时动作变加载指示器。
 - 空：`sdkInstalledEmpty` 配 `sdkBrowseVersions`。能查找本机已装版本的插件，先显示 `detectTitle`（见[链接已装版本](#链接已装版本)）。
 - 有配置档案的插件，版本名称会被拆开，标题下第二行显示发行版（`Temurin`、`OpenJDK`）与
@@ -376,7 +377,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 - 重装版本：`findingReinstallTitle` 配 `findingReinstallBody`，危险确认 `versionReinstall`。vfox 不拥有的链接版本不提供
   重装。
 - 项目中使用：`useProjectTitle` / `useProjectBody`，目录框配浏览按钮；目录必须存在
-  （`useProjectInvalid`）。
+  （`useProjectInvalid`）。浏览器无法指定电脑上的文件夹，所以网页界面改为列出项目（`useProjectList`），让用户选其一，
+  再用 `useProjectConfirm` 确认（没有项目时显示 `useProjectNone`）；只有一个项目时它已被选中。
 
 对话框按弹簧缩放进入。
 

@@ -513,7 +513,10 @@ visited before it: the tags are there when the page is opened by its address, to
 - Other versions have a split button: `versionUse` makes the version the global
   default; its menu offers `versionUseGlobally` and `versionUseInProject`.
   Their overflow menu offers `versionCopyPath`, `versionReinstall`, `aliasSet` and
-  `versionUninstall`.
+  `versionUninstall`. `versionCopyPath` puts the directory that vfox says the version is in
+  on the clipboard (`vfox info <plugin>@<version>`; the web interface asks the computer for it,
+  see [the protocol](remote-protocol.md#sdk-detail)), and `versionUnuse` gives up the global
+  version (`vfox unuse --global`).
 - While a task runs for a version, its actions are replaced by a loading
   indicator.
 - Empty: `sdkInstalledEmpty` with `sdkBrowseVersions`. For a plugin that can find installs
@@ -618,7 +621,10 @@ are its chips):
   confirmation `versionReinstall`. A linked version, which vfox does not own, is not
   offered it.
 - Using in a project: `useProjectTitle` / `useProjectBody`, a directory field
-  with a browse button; the directory must exist (`useProjectInvalid`).
+  with a browse button; the directory must exist (`useProjectInvalid`). A browser cannot name a
+  folder of the computer, so the web interface lists the projects instead (`useProjectList`)
+  and asks for one of them, with `useProjectConfirm` (`useProjectNone` while there is none);
+  the only project that there is, is chosen.
 
 Dialogs scale in on a spring.
 

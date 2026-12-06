@@ -16,7 +16,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, showError } from "./api";
-import { bound, drawn, FakePage } from "./fake-page";
+import { allBound, bound, drawn, FakePage } from "./fake-page";
 import { setLang } from "./i18n";
 import { forgetSettings, reconcileSettings, settingsChanged, settingsPage } from "./settings";
 import { LOCAL } from "./scope";
@@ -46,16 +46,6 @@ const page = () => settingsPage();
 const shown = (id: string) => (bound(page(), `id="${id}"`, ".value=") as { values: string[] }).values[0];
 const typeInto = (id: string, value: string) => (bound(page(), `id="${id}"`, "@input=") as (event: unknown) => void)({ target: { value } });
 const press = (id: string) => (bound(page(), `id="${id}"`, "@click=") as () => Promise<void>)();
-
-// Every value that a template binds where its markup has `binding` after `mark`, in the order of the page.
-function allBound(part: unknown, mark: string, binding: string): unknown[] {
-  if (Array.isArray(part)) return part.flatMap((one) => allBound(one, mark, binding));
-  if (!part || typeof part !== "object") return [];
-  const { strings = [], values = [], _$litDirective$: directive } = part as { strings?: string[]; values?: unknown[]; _$litDirective$?: unknown };
-  const found = strings.some((text) => text.includes(mark)) ? values.filter((_, at) => strings[at].endsWith(binding)) : [];
-  // What repeat() and keyed() draw is among their values.
-  return [...found, ...allBound(directive ? values.filter((value) => typeof value !== "function") : values, mark, binding)];
-}
 
 // The choice of an application language is the first group of buttons of languages, "system", "english", "simplifiedChinese".
 const chooseLanguage = (index: number) => (allBound(page(), "data-l=", "@click=")[index] as () => void)();

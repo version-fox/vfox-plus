@@ -27,7 +27,7 @@ import { openMenu } from "./overlay";
 import { update } from "./render";
 import { goUp, navigate } from "./router";
 import { installedSdk, mayDetect, type DetailState, type Tab } from "./sdk-data";
-import { openAliasSet, openInstallByName, openLinkManual } from "./sdk-dialogs";
+import { copyInstallPath, openAliasSet, openInstallByName, openLinkManual, openUseInProject } from "./sdk-dialogs";
 import { downloadView } from "./sdk-download";
 import { chooseFolderButton, detectedList, openLinkDetected, othersOf } from "./sdk-found";
 import { optionsTab } from "./sdk-options";
@@ -145,12 +145,28 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
       void runTask({ operation: "install", sdk: sdk.Name, version, reinstall: true });
     }
   };
+  const useGlobally = () => runTask({ operation: "use", sdk: sdk.Name, version, scope: "global" });
+  const useInProject = () => openUseInProject(sdk.Name, version);
+  // The version in use can be used in a project and given up, as the desktop does; its actions are those of the others besides.
   const menu = (event: Event) =>
     openMenu(event.currentTarget as Element, [
       ...(finding ? [{ icon: "health-and-safety", label: t("findingDetails"), onclick: () => openFinding(finding) }] : []),
+      ...(current
+        ? [
+            { icon: "folder-code", label: t("versionUseInProject"), onclick: useInProject },
+            { icon: "close", label: t("versionUnuse"), onclick: () => void runTask({ operation: "unuse", sdk: sdk.Name, scope: "global" }) },
+          ]
+        : []),
+      { icon: "content-copy", label: t("versionCopyPath"), onclick: () => void copyInstallPath(sdk.Name, version) },
       ...(canReinstall(sdk, version) ? [{ icon: "refresh", label: t("versionReinstall"), onclick: () => void reinstall() }] : []),
       { icon: "label", label: t("aliasSet"), onclick: () => openAliasSet(detail, version) },
       { icon: "delete", label: t("uninstall"), danger: true, onclick: () => void uninstallVersion(sdk, version) },
+    ]);
+  // Another version has a split button: use it globally, or in a project.
+  const useMenu = (event: Event) =>
+    openMenu(event.currentTarget as Element, [
+      { icon: "check", label: t("versionUseGlobally"), onclick: () => void useGlobally() },
+      { icon: "folder-code", label: t("versionUseInProject"), onclick: useInProject },
     ]);
   return html`<div class="item version" data-version=${version}>
     <span class="grow">
@@ -167,8 +183,11 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
         ? spinner(version, true)
         : current
           ? nothing
-          : html`<button type="button" class="btn tonal" data-use=${version} @click=${() => runTask({ operation: "use", sdk: sdk.Name, version, scope: "global" })}>
-              ${icon("check", "sm")}<span>${t("use")}</span></button>`}
+          : html`<span class="split">
+              <button type="button" class="btn tonal" data-use=${version} @click=${useGlobally}>${icon("check", "sm")}<span>${t("use")}</span></button>
+              <button type="button" class="btn tonal" data-use-more=${version} aria-haspopup="menu" aria-expanded="false" aria-label=${t("versionUseOptions")}
+                title=${t("versionUseOptions")} @click=${useMenu}>${icon("keyboard-arrow-down", "sm")}</button>
+            </span>`}
       <button type="button" class="iconbtn sm" data-more-version=${version} aria-haspopup="menu" aria-expanded="false" aria-label=${t("actions")}
         title=${t("actions")} @click=${menu}>${icon("more-vert", "sm")}</button>
     </span>

@@ -23,19 +23,21 @@ import { html, nothing } from "lit-html";
 import { ifDefined } from "lit-html/directives/if-defined.js";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, messageOf, snack, type Variable } from "./api";
+import { api, confirmDlg, copyText, messageOf, showError, snack, type Variable } from "./api";
 import { validAddress } from "./checks";
+import { loadProjects } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
 import { txt } from "./dom";
 import { getLang, t, tf } from "./i18n";
 import { openSheet } from "./overlay";
 import { needsConfirmation } from "./plugin-profile";
+import { useRequest } from "./project-actions";
 import { update } from "./render";
 import { navigate } from "./router";
 import { installedSdk, readVersions, type DetailState } from "./sdk-data";
 import { state } from "./state";
 import { queueTask } from "./tasks";
-import { chip, icon, stateBlock, tag } from "./ui";
+import { chip, icon, spinner, stateBlock, tag } from "./ui";
 
 /** A name that vfox takes as a version, or as the alias of one: no spaces and no @, and no dash in front. */
 export function validSpec(value: string): boolean {
@@ -246,6 +248,69 @@ export function openAliasSet(detail: DetailState, initialVersion = ""): void {
       </form>`;
     },
   });
+}
+
+/**
+ * The dialog that has a project use a version, as the desktop's does: vfox writes it to the .vfox.toml of the folder. A browser
+ * cannot name a folder of the computer, so it picks one of the projects that are listed. It stays until the computer has
+ * accepted the task, and says why where it did not.
+ */
+export function openUseInProject(sdk: string, version: string): void {
+  let chosen = "";
+  const sending = notSending();
+  openSheet({
+    title: () => tf("useProjectTitle", { name: sdk, version }),
+    icon: "folder-code",
+    onClose: () => (sending.closed = true),
+    body: (close) => {
+      const projects = state.projects?.projects;
+      // A project that went from the list is no longer chosen, and the only one that there is, is.
+      if (projects && !projects.some((project) => project.path === chosen)) chosen = projects.length === 1 ? projects[0].path : "";
+      const submit = (event: Event) => {
+        event.preventDefault();
+        if (!chosen) return;
+        return sendRequest(sending, () => queueTask(useRequest(chosen, sdk, version)), close);
+      };
+      const pick = (path: string) => {
+        chosen = path;
+        sending.refusal = "";
+        update();
+      };
+      return html`<form @submit=${submit} novalidate aria-busy=${sending.busy}>
+        <p class="muted t-body">${t("useProjectBody")}</p>
+        ${!projects
+          ? spinner()
+          : projects.length
+            ? html`<div class="list choices" id="useProjectList" role="radiogroup" aria-label=${t("useProjectList")}>${repeat(
+                projects,
+                (project) => project.path,
+                (project) => html`<button type="button" class="item" role="radio" data-project=${project.path} aria-checked=${project.path === chosen}
+                  aria-current=${project.path === chosen} @click=${() => pick(project.path)}>
+                  <span class="lead">${project.path === chosen ? icon("check") : nothing}</span>
+                  <span class="grow"><b>${project.name}</b><code class="path muted">${project.path}</code></span>
+                </button>`,
+              )}</div>`
+            : html`<p class="t-body muted">${t("useProjectNone")}</p>`}
+        ${refusal("useProjectProblem", sending.refusal)}
+        <div class="actions">
+          <button type="button" class="btn text" id="useProjectCancel" data-autofocus @click=${close}>${t("cancel")}</button>
+          <button type="submit" class="btn primary" id="useProjectOk" ?disabled=${!chosen || sending.busy}>${icon("folder-code", "sm")}<span>${t("useProjectConfirm")}</span></button>
+        </div>
+      </form>`;
+    },
+  });
+  // The projects are read when the dialog opens: it may be the first page that needs them.
+  void loadProjects();
+}
+
+/** Puts the directory that a version is installed in on the clipboard; the computer asks vfox for it. */
+export async function copyInstallPath(sdk: string, version: string): Promise<void> {
+  try {
+    const answer = (await api("/api/sdks/" + encodeURIComponent(sdk) + "/path?version=" + encodeURIComponent(version))) as { path: string };
+    await copyText(answer.path);
+  } catch (error) {
+    showError(messageOf(error));
+  }
 }
 
 /** The dialog of the choices of what a search lists, such as the distributions of Java. */
