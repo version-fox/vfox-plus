@@ -38,7 +38,7 @@ from nothing each time the container is made.
    shows the fingerprint too, in four lines of eight bytes that are easy to compare with the
    log. Select it with one click, or use the *Copy* button beside it:
 
-   ![The page of the gateway for a browser that is not paired, with the fingerprint of its certificate](https://iili.io/oBr33KJ.png)
+   ![The page of the gateway for a browser that is not paired, with the fingerprint of its certificate](https://iili.io/oxH4qWN.png)
 
 2. **Pair the gateway with vfox-plus.** The page of the gateway has a field for the pairing
    link of a vfox-plus. On the PC, choose *Settings → Other devices → Pair a phone → Show
@@ -54,9 +54,9 @@ from nothing each time the container is made.
 
    | The page of a gateway that is paired with nothing | The link of vfox-plus, pasted |
    | --- | --- |
-   | ![The page of a gateway that is paired with no vfox-plus yet, with the field for its link](https://iili.io/oBr3HoF.png) | ![The field with the pairing link of vfox-plus pasted in](https://iili.io/oBr3q9p.png) |
+   | ![The page of a gateway that is paired with no vfox-plus yet, with the field for its link](https://iili.io/oxH4dJa.png) | ![The field with the pairing link of vfox-plus pasted in](https://iili.io/oxH4nft.png) |
 
-   ![The page that asks to compare the fingerprint of the certificate of vfox-plus with the one in its settings](https://iili.io/oBr3jRV.png)
+   ![The page that asks to compare the fingerprint of the certificate of vfox-plus with the one in its settings](https://iili.io/oxH4IJs.png)
 
 3. **Use it.** The browser is taken to the interface of vfox-plus: the one a paired browser
    has, served by the gateway itself: keep the gateway at the version of the vfox-plus that it
@@ -79,7 +79,7 @@ from nothing each time the container is made.
 
    | The interface of vfox-plus, through the gateway | The page of a gateway that is paired |
    | --- | --- |
-   | ![The interface of vfox-plus in a browser, served through the gateway](https://iili.io/oCC86HN.png) | ![The page of the gateway once it is paired: the address of vfox-plus and the certificate that it trusts](https://iili.io/oBr3aNS.png) |
+   | ![The interface of vfox-plus in a browser, served through the gateway](https://iili.io/oxHrmiP.png) | ![The page of the gateway once it is paired: the address of vfox-plus and the certificate that it trusts](https://iili.io/oxH4xgn.png) |
 
 The session of the gateway at vfox-plus lasts a day, like that of a phone, and the gateway
 renews it every few hours for as long as it runs. It stays the same device of vfox-plus all

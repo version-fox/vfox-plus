@@ -19,7 +19,7 @@ that you trust.
 
 | The question that comes first | What the settings show once it is allowed |
 | --- | --- |
-| ![The question that asks whether other devices may connect](https://iili.io/oC55vG2.png) | ![The settings with other devices allowed: the port, the code that pairs a phone and the certificate](https://iili.io/oC55PTb.png) |
+| ![The question that asks whether other devices may connect](https://iili.io/oxHrItV.png) | ![The settings with other devices allowed: the port, the code that pairs a phone and the certificate](https://iili.io/oxHr1NR.png) |
 
 - vfox-plus listens on the **port** that the settings show, 8369 unless you change it. The
   firewall of this computer has to allow it. A port that another program has is refused: vfox-plus
@@ -51,7 +51,7 @@ that you trust.
 
 | The code and the link of *Pair a phone*, on the computer | The same code, in the settings of the interface that the gateway shows |
 | --- | --- |
-| ![The code that pairs a phone, with its link, in the window of vfox-plus](https://iili.io/oC5584S.png) | ![The code that pairs a phone, in the settings of the interface](https://iili.io/oBr2Gvp.png) |
+| ![The code that pairs a phone, with its link, in the window of vfox-plus](https://iili.io/oxHr7KF.png) | ![The code that pairs a phone, in the settings of the interface](https://iili.io/oxH4rIR.png) |
 
 The settings of the phone app and of the interface that the gateway shows have the same
 switches: from a paired device you can allow
@@ -66,7 +66,7 @@ again. Once vfox-plus has done it, the interface says that it lost its connectio
 again* leads to the page of the gateway, where a new link pairs it. A port that another program
 has is refused, with the reason, and nothing changes: the device stays paired.
 
-![The connections in the settings of a paired interface, on a phone](https://iili.io/oBr2aCg.png)
+![The connections in the settings of a paired interface, on a phone](https://iili.io/oxH4vdg.png)
 
 ### Paired devices
 

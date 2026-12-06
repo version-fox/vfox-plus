@@ -27,7 +27,7 @@ docker run --rm -p 8080:8080 -v vfox-plus-gateway:/home/vfoxplus/.config/vfox-pl
    还没有配对的浏览器看到的是*配对此浏览器*页面，上面说的是同样的事，也显示这个指纹：分成四行、每行八个字节，方便与日志里的逐行
    核对。点一下就能把它整个选中，也可以用旁边的*复制*按钮：
 
-   ![浏览器还没有配对时看到的网关页面，上面有网关证书的指纹](https://iili.io/oBr33KJ.png)
+   ![浏览器还没有配对时看到的网关页面，上面有网关证书的指纹](https://iili.io/oxH4l19.png)
 
 2. **把网关与 vfox-plus 配对。** 网关的页面上有一个输入框，用来粘贴 vfox-plus 的配对链接。在 PC 上
    依次选择*设置 → 其他设备 → 配对手机 → 显示二维码 → 复制链接*，再粘贴到那里。网关随后会问*信任此 vfox+ 吗？*，
@@ -37,9 +37,9 @@ docker run --rm -p 8080:8080 -v vfox-plus-gateway:/home/vfoxplus/.config/vfox-pl
 
    | 还没有与任何 vfox-plus 配对的网关页面 | 粘贴了 vfox-plus 的链接 |
    | --- | --- |
-   | ![网关还没有配对任何 vfox-plus，页面上有粘贴链接的输入框](https://iili.io/oBr3HoF.png) | ![粘贴了 vfox-plus 配对链接的输入框](https://iili.io/oBr3q9p.png) |
+   | ![网关还没有配对任何 vfox-plus，页面上有粘贴链接的输入框](https://iili.io/oxH47X2.png) | ![粘贴了 vfox-plus 配对链接的输入框](https://iili.io/oxH4Edu.png) |
 
-   ![要求把 vfox-plus 证书的指纹与它设置里的核对的页面](https://iili.io/oBr3jRV.png)
+   ![要求把 vfox-plus 证书的指纹与它设置里的核对的页面](https://iili.io/oxH4jLB.png)
 
 3. **使用。** 浏览器会被带到 vfox-plus 的界面：与配对浏览器看到的相同，由网关自己提供，所以请让网关与它配对的
    vfox-plus 保持同一版本：另一版本的页面可能调用正在运行的 vfox-plus 没有的路由。
@@ -55,7 +55,7 @@ docker run --rm -p 8080:8080 -v vfox-plus-gateway:/home/vfoxplus/.config/vfox-pl
 
    | 通过网关看到的 vfox-plus 界面 | 配对之后的网关页面 |
    | --- | --- |
-   | ![浏览器里通过网关提供的 vfox-plus 界面](https://iili.io/oCC8bff.png) | ![配对之后的网关页面：vfox-plus 的地址与它信任的证书](https://iili.io/oBr3aNS.png) |
+   | ![浏览器里通过网关提供的 vfox-plus 界面](https://iili.io/oxH4uef.png) | ![配对之后的网关页面：vfox-plus 的地址与它信任的证书](https://iili.io/oxH4Mej.png) |
 
 网关在 vfox-plus 那里的会话和手机的一样最长一天，网关运行期间每隔几小时就续期一次。它始终是 vfox-plus 里的同一台设备：
 vfox-plus 的设置在*已配对设备*下把它列为网关。vfox-plus 退出或重新启动、网关一整天都连不上它，或者你在*设置 → 其他设备 → 已配对设备*里撤销了网关，

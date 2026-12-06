@@ -6,7 +6,7 @@
 
 ## 运行环境
 
-![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://iili.io/onC5n8g.png)
+![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://iili.io/oxHgT4n.png)
 
 除了电脑上的 vfox，vfox-plus 还管理它找到的每个 WSL 发行版和开发容器里的 vfox：包括 VS Code 与 dev container 工具用电脑上的 Docker，或运行中发行版里的 Docker 创建的容器。它还管理你添加的 [SSH 主机](#ssh-主机)上的 vfox。每个运行环境有自己的插件、SDK、设置和任务。
 
@@ -54,7 +54,7 @@
 
 ## 本机 SDK
 
-![其他工具在电脑上安装的 SDK，按 SDK 列出](https://iili.io/oC55Xvn.png)
+![其他工具在电脑上安装的 SDK，按 SDK 列出](https://iili.io/oxHro9j.png)
 
 从总览的**查看**或工具链的“地球放大镜”图标打开**本机 SDK**页面，它按 SDK 列出电脑上除了 vfox 版本之外的东西：其他工具
 安装的 SDK（nvm、fnm、Volta、SDKMAN!、asdf、mise、pyenv、conda、uv、pnpm、Homebrew、apt 及 LLVM 的 apt 包、Snap、Scoop，
@@ -71,7 +71,7 @@
 
 ## 项目
 
-![项目列表与其中一个项目要求的版本](https://iili.io/oC57Yc7.png)
+![项目列表与其中一个项目要求的版本](https://iili.io/oxHrOHG.png)
 
 添加项目文件夹，查看它的 `.vfox.toml` 要求哪些版本，以及 vfox 在那里能用哪些。开发容器的项目文件夹会被建议。电脑上可以
 添加任意文件夹；网页界面与手机端应用只能添加建议的文件夹。
@@ -126,7 +126,7 @@ Node.js 24，勾选**安装后使用**可一次装好即用。**添加版本**�
 
 | 中文界面里的 Java | 中文界面里的选项 |
 | --- | --- |
-| ![中文界面里 Java 的可安装版本](https://iili.io/oC57o9n.png) | ![中文界面里 Node.js 的选项](https://iili.io/oC57un4.png) |
+| ![中文界面里 Java 的可安装版本](https://iili.io/oxHrVVI.png) | ![中文界面里 Node.js 的选项](https://iili.io/oxHrhKX.png) |
 
 **选项**页签放的是这个插件特有的内容：
 
@@ -277,4 +277,4 @@ Git Bash（随 Git for Windows 安装）会在 vfox 收到参数之前，改写�
 之后在[终端](#总览)里为你的 Shell 激活 vfox；vfox 所在的文件夹不在任何 `PATH` 里时，写入的那一行按完整路径调用 vfox。
 电脑上的 vfox+ 足够新时，网页界面与手机端应用也提供同样的功能。
 
-![安装 vfox 的对话框，附包管理器的命令](https://iili.io/oC57Bat.png)
+![安装 vfox 的对话框，附包管理器的命令](https://iili.io/oxHrEtp.png)
