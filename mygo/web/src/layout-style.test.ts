@@ -30,6 +30,25 @@ describe("the style sheet", () => {
     expect(of(".menu")).toMatchObject({ position: "fixed" });
   });
 
+  // docs/en/dev/ui-spec.md#accessibility: text follows the platform text scale. A size in px did not follow the font size
+  // that the browser is set to.
+  it("sizes every text in rem, so that it follows the font size of the browser", () => {
+    const sizes = rules.flatMap((rule) =>
+      rule.declarations
+        .filter(([property]) => property === "font-size" || property === "font" || property === "line-height")
+        .map(([property, value]) => `${rule.selectors.join(",")}{${property}:${value}}`),
+    );
+    expect(sizes.length).toBeGreaterThan(40);
+    // px only caps a size in rem: min(.75rem, 15.6px) grows with the font up to 130 %.
+    expect(sizes.filter((size) => /\d(\.\d+)?px/.test(size.replace(/min\([^)]*rem[^)]*px\)/g, "")))).toEqual([]);
+  });
+
+  // The cards of the plugins were at least 240 px wide whatever the text, so that larger text left them cramped, with their
+  // lines cut short.
+  it("makes a card as wide as its text asks, and never wider than the page", () => {
+    expect(of(".grid-cards")["grid-template-columns"]).toBe("repeat(auto-fill,minmax(min(15rem,100%),1fr))");
+  });
+
   it("draws the navigation bar in a window narrower than 600 dp, and the rail from there", () => {
     expect(of(".rail", COMPACT)).toMatchObject({ display: "none" });
     expect(of(".navbar", COMPACT)).toMatchObject({ display: "flex" });

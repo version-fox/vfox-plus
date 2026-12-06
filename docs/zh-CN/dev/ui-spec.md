@@ -402,7 +402,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 - 搜索栏（`pluginsSearchHint`，匹配名称与主页）与连接按钮组
   `pluginsFilterAll` / `pluginsFilterOfficial` / `pluginsFilterCommunity`。
 - 响应式网格卡：头像、名称、官方 `verified` 图标（tooltip `pluginsOfficial`）、仓库路径、
-  打开主页按钮、`pluginsAdd`——已安装显示 `pluginsAdded`，点击在工具链中打开该插件。
+  打开主页按钮、`pluginsAdd`——已安装显示 `pluginsAdded`，点击在工具链中打开该插件。网页界面里每列至少宽 15 rem，
+  字号更大时一行放得下的卡片更少。
 - `pluginsAddCustom` 要来源（URL 或 `.zip` / `.lua` 文件路径，文件选择器限类型，
   标签 `pluginsCustomFileType`）与可选别名。vfox 会搬走本地 `.lua` 文件，故应用传
   临时拷贝（见 [CLI 契约](vfox-cli-contract.md#已知问题)）。
@@ -480,7 +481,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   切换时（包括按浏览器的返回键）关闭浮在页面上的内容，确认对话框也在其中。
 - 平台要求减少动态效果时全部动效瞬时或静止，除非用户在桌面上选了完整动画（`motionFull`）；桌面上选了减弱动画
   （`motionReduced`）时也如此（见[设计系统](design-system.md#动效)）。
-- 文本跟平台字号；布局换行不裁剪。
+- 文本跟平台字号；布局换行不裁剪。网页界面的字号用 `rem`，跟随浏览器设置的字号；导航标签以及头像和
+  图块上的字母最多放大到 130 %。
 
 ## 手机端应用
 

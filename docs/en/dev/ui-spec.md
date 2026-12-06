@@ -657,7 +657,8 @@ toolchain in the navigation, return to the installed plugins.
 - A responsive grid of cards: avatar, name, a `verified` icon for official
   plugins (tooltip `pluginsOfficial`), the repository path, a button that opens
   the homepage, and `pluginsAdd` — or `pluginsAdded` for installed plugins,
-  which opens the plugin in the toolchain.
+  which opens the plugin in the toolchain. In the web interface a column is at least 15 rem wide,
+  so that larger text puts fewer cards in a row.
 - `pluginsAddCustom` asks for a source (URL or path of a `.zip` archive or a
   `.lua` script, with a file chooser limited to these types, labelled
   `pluginsCustomFileType`) and an optional alias. vfox moves local `.lua` files
@@ -775,7 +776,9 @@ Grouped in segmented lists:
   motion, unless the person chose full animation on the desktop (`motionFull`), and
   on the desktop when they chose reduced animation (see
   [the design system](design-system.md#motion)).
-- Text follows the platform text scale; layouts wrap rather than clip.
+- Text follows the platform text scale; layouts wrap rather than clip. The web interface
+  sizes its text in `rem`, so that it follows the font size set in the browser; the labels of
+  its navigation and the letters of avatars and tiles grow to 130 % at the most.
 
 ## Phone app
 
