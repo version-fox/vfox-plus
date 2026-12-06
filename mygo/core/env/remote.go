@@ -35,12 +35,16 @@ import (
 // changes of the environment from its input, a line `NAME=value` or `-NAME` each,
 // up to an empty line; and becomes the command, which reads the rest of the input
 // when there is one. The values never appear on a command line, which every user
-// of the machine can read, and need no quoting.
+// of the machine can read, and need no quoting. Where setsid is there and the
+// process does not lead a group of processes already, the command comes to lead
+// one of its own, in a session of its own, so that what it starts can be ended
+// with it (see ender).
 //
 // It is one line, for the command lines of Windows, and its variables have names
 // that no environment uses, since it must not change them.
 const wrapper = `echo "` + marker + `$$" >&2; cd -- "$1" || exit 126; vfox_plus_input=$2; shift 2; ` +
 	`while IFS= read -r vfox_plus_line; do case $vfox_plus_line in '') break ;; -*) unset "${vfox_plus_line#-}" ;; *) export "$vfox_plus_line" ;; esac; done; ` +
+	`if ! kill -0 -$$ 2>/dev/null && command -v setsid >/dev/null 2>&1; then set -- setsid "$@"; fi; ` +
 	`if [ "$vfox_plus_input" = yes ]; then exec "$@"; fi; exec "$@" </dev/null`
 
 // marker starts the line that the wrapper writes to standard error first, which
@@ -50,8 +54,21 @@ const marker = "vfox-plus-process "
 // wrapperName is what the wrapper calls itself ($0).
 const wrapperName = "vfox-plus"
 
+// ender ends the command that the wrapper became inside an environment, the
+// process $1: the group of processes that it leads, where it leads one, else it
+// and the processes that it started, as ps lists them. It asks them to end with
+// SIGTERM, and kills what still runs $2 tenths of a second later; it ends once
+// they have, or two seconds after the kill. It is one line, like the wrapper.
+const ender = `vfox_plus_tree() { for vfox_plus_child in $(ps -A -o pid= -o ppid= 2>/dev/null | awk -v parent="$1" '$2 == parent { print $1 }'); do vfox_plus_tree "$vfox_plus_child"; done; echo "$1"; }; ` +
+	`vfox_plus_runs() { for vfox_plus_target in $vfox_plus_targets; do kill -0 "$vfox_plus_target" 2>/dev/null && return 0; done; return 1; }; ` +
+	`vfox_plus_await() { vfox_plus_left=$1; while vfox_plus_runs; do [ "$vfox_plus_left" -gt 0 ] || return 1; if sleep 0.1 2>/dev/null; then vfox_plus_left=$((vfox_plus_left - 1)); else sleep 1; vfox_plus_left=$((vfox_plus_left - 10)); fi; done; }; ` +
+	`if [ "$1" -gt 1 ] && kill -0 "-$1" 2>/dev/null; then vfox_plus_targets=-$1; else vfox_plus_targets=$(vfox_plus_tree "$1"); fi; ` +
+	`kill -TERM $vfox_plus_targets 2>/dev/null; kill -CONT $vfox_plus_targets 2>/dev/null; ` +
+	`vfox_plus_await "$2" || { kill -KILL $vfox_plus_targets 2>/dev/null; vfox_plus_await 20; }; exit 0`
+
 // killGrace is how long a command that was asked to end may take before the
-// program that reaches into the environment is ended too.
+// program that reaches into the environment is ended too. Inside, what still runs
+// halfway through it is killed.
 const killGrace = 10 * time.Second
 
 // transport is how a program of the machine of the application, or of a
@@ -377,6 +394,9 @@ type remoteProcess struct {
 	killed bool
 	timer  *time.Timer
 	done   bool
+	// ended is closed once the command that was asked to end, and what it
+	// started, have ended inside the environment; nil before it was asked there.
+	ended chan struct{}
 }
 
 // Stdout implements core.ProcessListener, for the program.
@@ -426,21 +446,26 @@ func (p *remoteProcess) Stderr(chunk []byte) {
 		return
 	}
 	p.forward, p.preamble = true, nil
-	signal := p.killed && p.process > 0
+	var ended chan struct{}
+	if p.killed && p.process > 0 {
+		ended = make(chan struct{})
+		p.ended = ended
+	}
 	p.mu.Unlock()
 	// The command is connected.
 	if p.transport.holds == nil || !p.transport.holds() {
 		p.leave()
 	}
-	if signal {
-		p.signal(process)
+	if ended != nil {
+		p.end(process, ended)
 	}
 	if len(rest) > 0 {
 		p.listener.Stderr(rest)
 	}
 }
 
-// Wait implements core.RunningProcess.
+// Wait implements core.RunningProcess. A command that was asked to end has ended
+// once what it started has, too: the next one must not run beside it.
 func (p *remoteProcess) Wait() int {
 	p.mu.Lock()
 	running := p.running
@@ -452,6 +477,7 @@ func (p *remoteProcess) Wait() int {
 	if p.timer != nil {
 		p.timer.Stop()
 	}
+	ended := p.ended
 	// Without the line of the wrapper, what the program said is the reason.
 	preamble, pending := p.preamble, p.pending
 	p.preamble, p.forward, p.pending, p.output = nil, true, nil, true
@@ -462,13 +488,21 @@ func (p *remoteProcess) Wait() int {
 	if len(preamble) > 0 {
 		p.listener.Stderr(preamble)
 	}
+	if ended != nil {
+		select {
+		case <-ended:
+		case <-time.After(p.grace):
+			// Such as where the environment cannot be reached any more.
+		}
+	}
 	return code
 }
 
-// Kill implements core.RunningProcess: the command is asked to end with SIGTERM
-// inside the environment, since neither wsl.exe nor docker passes signals on
-// (https://github.com/moby/moby/issues/9098), and the program that reaches into
-// the environment is ended too when the command takes longer than the grace. A
+// Kill implements core.RunningProcess: the command and what it started are asked
+// to end with SIGTERM inside the environment, and killed there later (see ender),
+// since neither wsl.exe nor docker passes signals on
+// (https://github.com/moby/moby/issues/9098); the program that reaches into the
+// environment is ended too when the command takes longer than the grace. A
 // command whose process the wrapper has not named yet is asked once it has.
 func (p *remoteProcess) Kill() {
 	p.mu.Lock()
@@ -479,21 +513,33 @@ func (p *remoteProcess) Kill() {
 	p.killed = true
 	p.timer = time.AfterFunc(p.grace, p.running.Kill)
 	process := p.process
-	p.mu.Unlock()
+	var ended chan struct{}
 	if process > 0 {
-		p.signal(process)
+		ended = make(chan struct{})
+		p.ended = ended
+	}
+	p.mu.Unlock()
+	if ended != nil {
+		p.end(process, ended)
 	}
 }
 
-// signal sends SIGTERM to process inside the environment. The program that does
-// goes on when the application quits at once.
-func (p *remoteProcess) signal(process int) {
+// end ends process, and what it started, inside the environment (see ender), and
+// closes ended once that is done. The program that does goes on when the
+// application quits at once.
+func (p *remoteProcess) end(process int, ended chan<- struct{}) {
+	tenths := int(p.grace / 2 / (100 * time.Millisecond))
 	running, err := p.transport.runner.Start(p.transport.program,
-		p.transport.arguments("sh", "-c", `kill -TERM "$1"`, wrapperName, strconv.Itoa(process)),
+		p.transport.arguments("sh", "-c", ender, wrapperName, strconv.Itoa(process), strconv.Itoa(tenths)),
 		p.transport.options(nil), discard{})
-	if err == nil {
-		go running.Wait()
+	if err != nil {
+		close(ended)
+		return
 	}
+	go func() {
+		running.Wait()
+		close(ended)
+	}()
 }
 
 // discard drops the output of a process.

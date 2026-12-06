@@ -24,7 +24,9 @@ it has and changes nothing with it.
   passes the arguments on [as they are](environments.md#running-commands).
 - Close standard input immediately. vfox detects that it does not run in a
   terminal and then never prompts; an open stdin would make an unexpected
-  prompt hang.
+  prompt hang. A command that changes something runs in a session of its own on
+  Unix, so that nothing that it starts can ask in the terminal of the application,
+  and [cancelling](#cancelling) ends all of it.
 - Read standard output and standard error as UTF-8, replacing malformed bytes.
 - Validate user-provided values before passing them: plugin names match
   `^[A-Za-z0-9][A-Za-z0-9._+-]*$`; versions must not start with `-`, must not
@@ -828,9 +830,22 @@ look-up follows a download.
 
 ### Cancelling
 
-A running command is cancelled by terminating vfox (`SIGTERM` on Unix, kill on
-Windows); the task then counts as cancelled whatever the exit code. What an
-interrupted `vfox install` leaves behind depends on the version:
+A running command is cancelled by ending vfox together with everything that it
+started, such as the build that the `PreInstall` hook of a plugin runs. On Unix
+vfox runs in a session of its own, without the terminal of the application, so
+that its group of processes gets `SIGTERM` and, five seconds later, `SIGKILL` for
+what has not ended; on Windows a job holds the processes of vfox, and all of them
+are killed at once. The task counts as cancelled whatever the exit code, and it
+ends, so that the next task of the environment may start, once the whole group is
+gone: on the computer seven seconds after the cancel at the latest. In another
+environment the command is ended inside it in the same way (see
+[Running commands](environments.md#running-commands)). What a process that left
+the group or the job on its own does is not the application's to end. A process
+that vfox left behind holding its output open does not keep the task running:
+the output is read for five seconds after vfox has ended, and not longer, and the
+task has the exit code of vfox.
+
+What an interrupted `vfox install` leaves behind depends on the version:
 
 - the signal ends vfox. The partial directory stays, next to a
   `.v-<version>.installing` marker; `vfox list` does not show that version, and

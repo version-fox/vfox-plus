@@ -21,14 +21,17 @@ package env
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -172,6 +175,10 @@ func (l *lines) waitFor(t *testing.T, text string) {
 	}
 }
 
+// quiet is what a command said without the notice of a shell that a process which
+// it started ended on SIGTERM.
+func quiet(output string) string { return strings.ReplaceAll(output, "Terminated\n", "") }
+
 func TestACommandIsAskedToEnd(t *testing.T) {
 	for shell, through := range shells(t) {
 		t.Run(shell, func(t *testing.T) {
@@ -185,19 +192,43 @@ func TestACommandIsAskedToEnd(t *testing.T) {
 			output.waitFor(t, "ready")
 			process.Kill()
 			process.Kill()
-			if code := process.Wait(); code != 7 || output.String() != "ready\nasked\n" {
+			if code := process.Wait(); code != 7 || quiet(output.String()) != "ready\nasked\n" {
 				t.Errorf("exit %d, output %q", code, output.String())
 			}
 		})
 	}
 }
 
-// A command that ignores the signal is ended with the program, after the grace.
+// A command that ignores the signal is killed inside the environment halfway
+// through the grace, and Wait returns once it is.
+func TestACommandThatIgnoresTheSignalIsKilledInside(t *testing.T) {
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			runner := &remoteRunner{transport: through, grace: 4 * time.Second}
+			output := &lines{arrived: make(chan struct{}, 1)}
+			process, err := runner.Start("sh", []string{"-c", `trap '' TERM; echo ignoring; while :; do sleep 0.05; done`}, core.ProcessOptions{}, output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			output.waitFor(t, "ignoring")
+			started := time.Now()
+			process.Kill()
+			code := process.Wait()
+			if took := time.Since(started); code == 0 || took < time.Second || took > 3900*time.Millisecond {
+				t.Errorf("exit %d after %v", code, took)
+			}
+		})
+	}
+}
+
+// A command that cannot be ended inside the environment, since nothing there takes
+// the program that asks, is ended with the program, after the grace.
 func TestTheProgramIsEndedAfterTheGrace(t *testing.T) {
 	// The program is a process of its own, which takes the command with it when
-	// it ends, as docker and wsl.exe close the streams.
+	// it ends, as docker and wsl.exe close the streams. It runs what asks the
+	// command to end for nothing.
 	through := shells(t)["sh"]
-	through.program, through.prefix = "sh", []string{"-c", `exec 3<&0; "$0" "$@" <&3 & trap 'kill -9 $!; exit 143' TERM; wait $!`}
+	through.program, through.prefix = "sh", []string{"-c", `case $2 in *vfox_plus_runs*) exit 1 ;; esac; exec 3<&0; "$0" "$@" <&3 & trap 'kill -9 $!; exit 143' TERM; wait $!`}
 	runner := &remoteRunner{transport: through, grace: 200 * time.Millisecond}
 	output := &lines{arrived: make(chan struct{}, 1)}
 	process, err := runner.Start("sh", []string{"-c", `trap '' TERM; echo ready; exec sleep 30`}, core.ProcessOptions{}, output)
@@ -210,6 +241,92 @@ func TestTheProgramIsEndedAfterTheGrace(t *testing.T) {
 	if code := process.Wait(); code != 143 || time.Since(started) > 20*time.Second {
 		t.Errorf("exit %d after %v", code, time.Since(started))
 	}
+}
+
+// A command that was cancelled takes what it started with it, which would else
+// run on beside the next command: whatever the shell, with a group of processes of
+// its own where setsid is there, and else through the processes that it started.
+func TestACancelledCommandTakesWhatItStartedWithIt(t *testing.T) {
+	for shell, through := range shells(t) {
+		for _, setsid := range []bool{true, false} {
+			if !setsid && shell != "sh" && shell != "bash" {
+				continue
+			}
+			t.Run(fmt.Sprintf("%s setsid %t", shell, setsid), func(t *testing.T) {
+				if !setsid {
+					// A PATH without setsid, which a machine of another system lacks.
+					through = withoutSetsid(t, through)
+				}
+				runner := &remoteRunner{transport: through, grace: 10 * time.Second}
+				output := &lines{arrived: make(chan struct{}, 1)}
+				script := `sleep 61 & echo "$!" ; sh -c 'sleep 62 & echo "$!"; wait' & wait`
+				process, err := runner.Start("sh", []string{"-c", script}, core.ProcessOptions{}, output)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var pids []int
+				deadline := time.Now().Add(10 * time.Second)
+				for len(pids) < 2 {
+					pids = pids[:0]
+					for _, field := range strings.Fields(output.String()) {
+						if pid, err := strconv.Atoi(field); err == nil {
+							pids = append(pids, pid)
+						}
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("the command printed %q", output.String())
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				started := time.Now()
+				process.Kill()
+				if code := process.Wait(); code == 0 || time.Since(started) > 9*time.Second {
+					t.Errorf("exit %d after %v", code, time.Since(started))
+				}
+				// Wait returned: nothing that the command started runs any more.
+				for _, pid := range pids {
+					if alive(pid) {
+						t.Errorf("the process %d still runs", pid)
+						_ = syscall.Kill(pid, syscall.SIGKILL)
+					}
+				}
+			})
+		}
+	}
+}
+
+// withoutSetsid is through with a PATH that has what the commands of the test need
+// and no setsid, as a machine of another system has none.
+func withoutSetsid(t *testing.T, through transport) transport {
+	t.Helper()
+	directory := t.TempDir()
+	for _, program := range []string{"sh", "env", "sleep", "ps", "awk"} {
+		var found string
+		for _, folder := range filepath.SplitList(through.environment["PATH"]) {
+			if path := filepath.Join(folder, program); isExecutable(path) {
+				found = path
+				break
+			}
+		}
+		if found == "" {
+			t.Skipf("no %s on this machine", program)
+		}
+		if err := os.Symlink(found, filepath.Join(directory, program)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	environment := map[string]string{}
+	for name, value := range through.environment {
+		environment[name] = value
+	}
+	environment["PATH"] = directory
+	through.environment = environment
+	return through
+}
+
+func isExecutable(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
 }
 
 // A command that is cancelled before the wrapper said its process is asked once

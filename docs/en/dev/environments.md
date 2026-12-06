@@ -192,10 +192,11 @@ to the one on the way, so such a host gets 120 seconds instead.
   `ssh` that asked, and the prompts of the host that wait for their turn are refused without asking:
   `ssh` would else send an empty answer and ask twice more. Wherever the helper gets no answer, it
   ends the `ssh` that asked itself, which through a jump host is the jump host's own `ssh`; so no
-  empty answer is sent where the application gives up a connection or quits. On Windows the
-  application also ends the `ssh` that it started with every process that this one started: a child
-  there goes on after its parent, and the `ssh` of Git has a process of its own between itself and
-  the helper. A question of yes or no
+  empty answer is sent where the application gives up a connection or quits. The
+  application also ends the `ssh` that it started with every process that this one started: on
+  Windows, in a job, where a child goes on after its parent and the `ssh` of Git has a process of
+  its own between itself and the helper; elsewhere, in the group of the session that `ssh` runs in
+  (`SIGTERM`, and `SIGKILL` five seconds later). A question of yes or no
   that is declined or left is answered "no"; a notice that is left goes away while ssh goes on, and
   one that the person cancels ends the sign-in. In the lightweight mode, closing the window cancels
   the prompt it shows, and the next one opens the window again.
@@ -309,16 +310,23 @@ The wrapper, a script of one line that never changes:
 3. reads the changes of the environment from its input, a line `NAME=value` or `-NAME` each, up to an
    empty line, so that values such as tokens never appear on a command line, which other users of the
    machine can read, and need no quoting;
-4. replaces itself with the program, which reads the rest of the input when there is one.
+4. replaces itself with the program, which reads the rest of the input when there is one. Where
+   `setsid` is there and the process does not lead a group of processes already, it goes through
+   `setsid`, so that the program leads a session and a group of its own, which holds everything
+   that it starts.
 
 So the arguments reach vfox as they are. What comes before the line of the wrapper is of `wsl.exe`,
 `docker` or ssh, such as a warning, and is dropped. Without that line, the program that reaches in
 failed before anything ran inside (`env.UnreachableError`, with what it said), and the exit codes
 126 and 127 mean that the program could not be started (`core.ProcessStartError`). Cancelling a
-command sends it `SIGTERM` inside the environment (`kill -TERM <pid>`, over ssh with another
-command), since neither `wsl.exe`, `docker exec` nor ssh passes signals on
-([moby#9098](https://github.com/moby/moby/issues/9098)), and ends the program that reaches in too if
-the command still runs 10 seconds later.
+command ends it inside the environment with everything that it started, since neither `wsl.exe`,
+`docker exec` nor ssh passes signals on ([moby#9098](https://github.com/moby/moby/issues/9098)):
+a second command of the same kind (over ssh, another connection) sends `SIGTERM` to the group
+that the program leads, or, where it leads none, to it and to the processes that it started, as
+`ps` lists them, and sends `SIGKILL` to what still runs five seconds later. The task ends once
+they have, so that the next one does not start beside what the cancelled one left. The program that reaches in is ended
+too if the command still runs 10 seconds later, and a command that cannot be asked, as where
+the environment cannot be reached any more, is waited for 10 seconds at most.
 
 ## Files
 
@@ -378,7 +386,8 @@ key that it adds there; the askpass helper is tested without ssh as well. On Win
 with the ssh of Git too, and on one runner with the OpenSSH 8.1 of Windows that
 [`mygo/versions.env`](../../../mygo/versions.env) pins, the oldest that asks. Three
 integration tests run the real vfox in real environments, where it adds a plugin, installs a version,
-uses it in a project of the computer and is cancelled:
+uses it in a project of the computer and is cancelled, as is a command whose processes ignore the
+signal:
 
 - with Docker, on Linux:
   `VFOX_PLUS_TEST_DOCKER_VFOX=<vfox 1.1.0 for Linux> go test -run TestDevelopmentContainersOfDocker -v ./core/env/`.

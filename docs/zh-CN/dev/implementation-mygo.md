@@ -168,7 +168,7 @@ Go 模块与构建缓存。
   图标菜单所做的事），并在 `SIGUSR1` 时关闭窗口。Windows 上的场景由 `run-windows` 任务运行，用 `build` 任务交叉
   编译出的端到端构建。`vfxtool e2e-run` 准备
   全新空家目录，启动应用，等它的窗口出现，跑场景，再结束应用。等待超时即场景失败，并先打印窗口
-  当时显示的元素。场景走真实组件、状态、进程 spawn、流式、带 `SIGTERM`（Windows 上 kill）的取消、
+  当时显示的元素。场景走真实组件、状态、进程 spawn、流式、取消（进程组先收 `SIGTERM`，Windows 上结束作业）、
   设置文件与 vfox 本体。`vfxtool measure` 与 `vfxtool screenshots` 以同样方式启动应用
   （见[如何测量](memory.md#如何测量)与[截图](contributing.md#截图)）。该构建保留原生用户界面的
   inspector，插件需要它而发布构建不带，所以大约大 0.4 MB。
@@ -271,7 +271,7 @@ mygo 用处理器绘制，应用阻止 GTK 加载 OpenGL：GDK 打开 OpenGL 连
   任务里跑 `fake`、`python`、`plugins` 与 `tray` 场景。Windows 11 打包为
   未签名 `.msixbundle`（x64 与 arm64），CI 校验，发布时签名；CI 的包用 `Add-AppxPackage -AllowUnsigned` 安装
   屏幕的普查在 CI 里也在 Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上取（`census` 任务）：
-  一个平台的文字引擎和字体会把布局怎么样，要由那个平台的机器来说。`core` 已跨平台：进程终止（Unix `SIGTERM`、Windows kill）、`PATH` 分隔
+  一个平台的文字引擎和字体会把布局怎么样，要由那个平台的机器来说。`core` 已跨平台：进程终止（Unix 上进程组先 `SIGTERM` 再 `SIGKILL`，Windows 上结束作业）、`PATH` 分隔
   （`:` 与 `;`）、vfox 查找（`vfox` 与 `vfox.exe` 及 Windows 回退目录）、设置位置
   （`~/.config` 与 `%APPDATA%`）。
 - **手机端应用是 `mygo/phone`，不在此。**它的屏幕是 mygo 自己的，由 `ui/kit` 搭成，不是安卓 View，也不是 WebView。

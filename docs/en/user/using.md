@@ -537,7 +537,8 @@ its arguments on unchanged.
 ## Tasks
 
 Every install (including install and use, reinstall, link and link detect, alias set and unset, doctor adopt), uninstall, switch, add, remove and update becomes a task. While tasks run or wait, a dock at the bottom of the pages shows the running
-one with its progress and **Cancel**; after a failure it says it until you have seen it.
+one with its progress and **Cancel**, which ends vfox and everything that it started, such as the
+build that a plugin runs, before the next task begins; after a failure it says it until you have seen it.
 **View**, or **All tasks** on the overview, opens the list: what runs comes first, then what waits,
 numbered in the order that it starts in, then what ended, the newest first. Each task shows its state
 (queued, running, succeeded, failed, cancelled), live progress for running installations,

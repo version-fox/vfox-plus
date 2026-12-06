@@ -209,7 +209,7 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   build that the `build` job cross-compiles. `vfxtool e2e-run` prepares a new, empty home directory, starts the
   application, waits for its window, runs the scenario and ends the application. A wait that times
   out fails the scenario, after the elements that the window showed are printed. The scenarios
-  exercise the real components, the state, process spawning, streaming, cancellation with `SIGTERM`,
+  exercise the real components, the state, process spawning, streaming, cancellation (a group of processes ends with `SIGTERM`),
   the settings file and vfox itself. `vfxtool measure` and `vfxtool screenshots` start the application
   the same way (see [How it is measured](memory.md#how-it-is-measured) and
   [Screenshots](contributing.md#screenshots)). The build keeps the inspector of the native user
@@ -363,7 +363,7 @@ its 877 versions, because only the rows in view are built
   the screens is taken on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in CI too
   (the job `census`): what the text
   engine and the fonts of a platform do to a layout is for a machine of that platform to say. `core` is
-  portable: process termination (`SIGTERM` on Unix, kill on Windows), `PATH`
+  portable: process termination (a group of processes with `SIGTERM`, then `SIGKILL`, on Unix; a job on Windows), `PATH`
   splitting (`:` vs `;`), vfox lookup (`vfox` vs `vfox.exe` with Windows fallback
   directories) and the settings location (`~/.config` vs `%APPDATA%`) follow the
   platform.
