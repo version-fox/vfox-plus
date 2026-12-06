@@ -1,0 +1,58 @@
+/*
+ * Copyright 2026 Han Li and contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { describe, expect, it } from "vitest";
+import { cssRules, declarations } from "./style-sheet";
+
+const rules = cssRules();
+const of = (selector: string, media = "") => declarations(rules, selector, media);
+const px = (value: string | undefined) => parseFloat(value ?? "");
+
+// The compact layout of a window narrower than 600 dp.
+const COMPACT = "@media (max-width:599.98px)";
+
+describe("the style sheet", () => {
+  it("is read", () => {
+    expect(rules.length).toBeGreaterThan(300);
+    expect(of(".menu")).toMatchObject({ position: "fixed" });
+  });
+
+  it("draws the navigation bar in a window narrower than 600 dp, and the rail from there", () => {
+    expect(of(".rail", COMPACT)).toMatchObject({ display: "none" });
+    expect(of(".navbar", COMPACT)).toMatchObject({ display: "flex" });
+    expect(rules.map((rule) => rule.media).filter((media) => /\b70[01](\.\d+)?px/.test(media))).toEqual([]);
+  });
+
+  it("centres the logo and the menu button of the collapsed rail over the destinations, and aligns them when it is expanded", () => {
+    // The rail is 96 wide, with 12 on each side of what it holds.
+    expect(of(".rail").width).toContain("96px");
+    expect(of(".rail").padding).toContain(" 12px ");
+    const start = 12;
+    const middle = 48;
+    expect(start + px(of(".rail .iconbtn")["margin-left"]) + px(of(".iconbtn").width) / 2).toBe(middle);
+    expect(start + px(of(".rail .brand").padding.split(" ").pop()) + px(of(".rail .mark").width) / 2).toBe(middle);
+    const pill = start + px(of(".dest .pill").width) / 2;
+    expect(start + px(of(".rail.expanded .iconbtn")["margin-left"]) + px(of(".iconbtn").width) / 2).toBe(pill);
+    expect(start + px(of(".rail.expanded .brand")["padding-left"]) + px(of(".rail .mark").width) / 2).toBe(pill);
+    expect(of(".rail.expanded .envswitch").padding).toBe("0 12px 0 0");
+  });
+
+  // On phones in landscape, Toolchain and Settings were below the window, and the rail did not scroll.
+  it("lets the rail reach every destination in a short window", () => {
+    expect(of(".rail").overflow).toBe("hidden auto");
+    expect(of(".rail .brand", "@media (max-height:560px)")).toMatchObject({ display: "none" });
+  });
+});

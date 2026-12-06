@@ -1,0 +1,89 @@
+/*
+ * Copyright 2026 Han Li and contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DESTINATIONS, destinationButton, initChrome } from "./chrome";
+import { bound, FakePage } from "./fake-page";
+import { cssRules, declarations } from "./style-sheet";
+
+afterEach(() => vi.unstubAllGlobals());
+
+// The mark that the navigation gives a destination, and the style of the mark, must be the same: the one moved to
+// aria-current="page" and the other stayed at "true", and no destination was marked.
+describe("the destination that is open", () => {
+  const mark = (current: boolean) => bound(destinationButton(DESTINATIONS[0], current), "<button", "aria-current=") as string;
+
+  it("is the current page, and takes its style", () => {
+    expect(mark(true)).toBe("page");
+    expect(mark(false)).not.toBe(mark(true));
+    const rules = cssRules();
+    const of = (selector: string) => declarations(rules, selector);
+    const current = `.dest[aria-current="${mark(true)}"]`;
+    expect(of(current + " .pill")).toMatchObject({ background: "var(--m3-secondary-container)" });
+    // The filled icon shows, and the outlined one goes.
+    expect(of(current + " .pill .fill")).toMatchObject({ opacity: "1" });
+    expect(of(current + " .pill .line")).toMatchObject({ opacity: "0" });
+    expect(rules.flatMap((rule) => rule.selectors).filter((s) => s.startsWith(".dest[aria-current") && !s.startsWith(current))).toEqual([]);
+  });
+});
+
+// The page of the frame, and the storage of the browser, which stays when the page is loaded again.
+function loadPage(stored: Map<string, string>) {
+  const page = new FakePage();
+  const rail = page.element("rail");
+  // As index.html writes them.
+  const toggle = page.element("railToggle", rail);
+  toggle.setAttribute("aria-expanded", "false");
+  const use = page.element("", toggle);
+  use.setAttribute("href", "#i-menu");
+  toggle.found.set("use", use);
+  vi.stubGlobal("document", page);
+  vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value) });
+  initChrome();
+  return { rail, toggle, use };
+}
+
+const shown = (page: ReturnType<typeof loadPage>) => [page.rail.classes.has("expanded"), page.toggle.getAttribute("aria-expanded"), page.use.getAttribute("href")];
+const press = (page: ReturnType<typeof loadPage>) => page.toggle.onclick!({ currentTarget: page.toggle });
+
+describe("the rail", () => {
+  it("comes as the person left it, expanded or collapsed", () => {
+    const stored = new Map<string, string>();
+    const first = loadPage(stored);
+    expect(shown(first)).toEqual([false, "false", "#i-menu"]);
+    press(first);
+    expect(shown(first)).toEqual([true, "true", "#i-menu-open"]);
+    const again = loadPage(stored);
+    expect(shown(again)).toEqual([true, "true", "#i-menu-open"]);
+    expect(again.rail.classes.has("still")).toBe(false);
+    press(again);
+    expect(shown(loadPage(stored))).toEqual([false, "false", "#i-menu"]);
+  });
+
+  it("still widens and narrows where the browser keeps nothing", () => {
+    const page = loadPage(new Map());
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("private mode");
+      },
+      setItem: () => {
+        throw new Error("private mode");
+      },
+    });
+    press(page);
+    expect(page.rail.classes.has("expanded")).toBe(true);
+  });
+});

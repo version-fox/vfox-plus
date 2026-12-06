@@ -163,14 +163,22 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 .muted{color:var(--m3-on-surface-variant)}
 /* ---------- app frame ---------- */
 .app{display:flex;min-height:100vh}
-/* nav rail: 96 collapsed, 240 expanded */
-.rail{position:sticky;top:0;height:100vh;width:calc(96px + var(--sai-left));flex:none;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:calc(16px + var(--sai-top)) 12px calc(16px + var(--sai-bottom)) calc(12px + var(--sai-left));background:var(--m3-surface-container-low);transition:width var(--sp-default-spatial-t) var(--sp-default-spatial)}
+/* nav rail: 96 collapsed, 240 expanded. The content of the collapsed rail is 72 wide, 12 from each side, and the logo, the
+   menu button, the switcher of environments and the pills of the destinations are centred in it, 48 from the start. In the
+   expanded rail they are in the line of the pills, 40 from the start (kit.NavRail of the desktop). A window that is too
+   short for it scrolls it. */
+.rail{position:sticky;top:0;height:100vh;height:100dvh;width:calc(96px + var(--sai-left));flex:none;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:calc(16px + var(--sai-top)) 12px calc(16px + var(--sai-bottom)) calc(12px + var(--sai-left));background:var(--m3-surface-container-low);overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none;transition:width var(--sp-default-spatial-t) var(--sp-default-spatial)}
+.rail::-webkit-scrollbar{display:none}
+.rail>*{flex:none}
+.rail.still,.rail.still *{transition:none}
 .rail.expanded{width:calc(240px + var(--sai-left))}
-.rail .brand{display:flex;align-items:center;gap:12px;padding:4px 8px 12px}
+.rail .brand{display:flex;align-items:center;gap:18px;padding:4px 0 12px 14px;transition:padding var(--sp-default-spatial-t) var(--sp-default-spatial)}
+.rail.expanded .brand{padding-left:6px}
 .rail .mark{width:44px;height:44px;flex:none;display:block}
 .rail .wordmark{display:none;font-size:16px;font-weight:500;white-space:nowrap}
 .rail.expanded .wordmark{display:block}
-.rail .iconbtn{align-self:flex-start}
+.rail .iconbtn{align-self:flex-start;margin-left:12px;transition:margin var(--sp-default-spatial-t) var(--sp-default-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.rail.expanded .iconbtn{margin-left:4px}
 .rail nav{display:flex;flex-direction:column;gap:4px;margin-top:8px}
 .dest{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 8px;border-radius:16px;color:var(--m3-on-surface-variant);min-height:64px;justify-content:center}
 .rail.expanded .dest{flex-direction:row;justify-content:flex-start;gap:12px;padding:0 16px 0 0;min-height:56px;border-radius:28px}
@@ -178,14 +186,25 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 .rail.expanded .dest .pill{width:56px}
 .dest .pill .ic{position:absolute;transition:opacity var(--sp-fast-effects-t) var(--sp-fast-effects)}
 .dest .pill .fill{opacity:0}
-.dest[aria-current="true"]{color:var(--m3-on-surface)}
-.dest[aria-current="true"] .pill{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
-.dest[aria-current="true"] .pill .fill{opacity:1}
-.dest[aria-current="true"] .pill .line{opacity:0}
+.dest[aria-current="page"]{color:var(--m3-on-surface)}
+.dest[aria-current="page"] .pill{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.dest[aria-current="page"] .pill .fill{opacity:1}
+.dest[aria-current="page"] .pill .line{opacity:0}
 .dest:active .pill{border-radius:8px}
 .dest .lbl{font-size:12px;font-weight:500;line-height:1.2}
 .rail.expanded .dest .lbl{font-size:14px}
-.rail.expanded .iconbtn{align-self:flex-start}
+/* a window too short for the whole rail, such as that of a phone in landscape, drops the logo and draws the rest closer */
+@media (max-height:560px){
+  .rail{gap:0;padding-top:calc(8px + var(--sai-top));padding-bottom:calc(8px + var(--sai-bottom))}
+  .rail .brand{display:none}
+  .rail .envswitch{margin:4px 0}
+  .rail nav{gap:0;margin-top:4px}
+  .rail .dest{min-height:56px;gap:2px;padding-block:2px 4px}
+}
+/* and shorter still, the name under the tile of the switcher, which the button says all the same */
+@media (max-height:400px){
+  .rail:not(.expanded) .envswitch .envtext{display:none}
+}
 /* the pages, and the dock under them */
 .column{flex:1;min-width:0;display:flex;flex-direction:column}
 /* icon buttons: expressive sizes/shapes */
@@ -197,7 +216,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 /* the top bar names the page on phones; on wider screens the page names itself */
 .topbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;background:var(--m3-surface)}
 .topbar h1{font-size:28px;line-height:36px;font-weight:500;margin:0}
-@media (min-width:701px){.topbar{display:none}}
+@media (min-width:600px){.topbar{display:none}}
 /* shown while the page has lost the application */
 .offline{position:fixed;top:calc(12px + var(--sai-top));left:0;right:0;margin:0 auto;width:max-content;z-index:20;display:flex;align-items:center;gap:8px;height:32px;padding:0 16px;border-radius:16px;background:var(--m3-error-container);color:var(--m3-on-error-container);font-weight:500;animation:riseIn var(--sp-default-spatial-t) var(--sp-default-spatial)}
 .offline[hidden]{display:none}
@@ -401,7 +420,8 @@ pre.log{background:#111;color:#e8e8e8;border-radius:12px;padding:12px;max-height
 .choices .item>.lead{width:24px;flex:none}
 .t-label.bad,.bad{color:var(--m3-error)}
 input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
-@media (max-width:700px){
+/* the compact layout of a window narrower than 600 dp: the navigation bar, and a page without panes */
+@media (max-width:599.98px){
   .rail{display:none}
   /* app bar: flat, large title; a page below a destination names itself, with its back button */
   .topbar{padding:calc(12px + var(--sai-top)) calc(16px + var(--sai-right)) 4px calc(16px + var(--sai-left))}
@@ -644,7 +664,7 @@ code.key{font-size:12px;overflow-wrap:anywhere}
   .listdetail.detail-open>.pane-list,.listdetail.detail-open>.listhead{display:none}
   .listdetail.detail-open>.pane-detail{display:block}
 }
-@media (max-width:700px){
+@media (max-width:599.98px){
   .pane-list,.pane-detail{background:none;border-radius:0;padding:0}
 }
 /* the list is beside the details, so there is nothing to go back to */
@@ -759,7 +779,7 @@ body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
 .dock.failed .dockdetail{color:var(--m3-error)}
 .dockactions{position:relative;z-index:1;display:flex;align-items:center;gap:4px;margin-left:auto}
 .dock>.wavy{flex:1 0 100%;margin:0 8px 4px 0}
-@media (max-width:700px){
+@media (max-width:599.98px){
   /* above the navigation bar */
   .foot{bottom:calc(84px + var(--sai-bottom))}
   .dockwrap,.toolbarwrap{padding:0 calc(8px + var(--sai-right)) 0 calc(8px + var(--sai-left))}
@@ -816,7 +836,7 @@ body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
 .confrow:last-child{border-radius:4px 4px 20px 20px}
 .confrow:only-child{border-radius:20px}
 /* ---------- phones: one column, the page title lives in the top bar ---------- */
-@media (max-width:700px){
+@media (max-width:599.98px){
   .list .item{--pad-y:14px;--pad-x:14px}
   /* the title of a first page is in the top bar: its header keeps the subtitle and the actions */
   .pagehead{flex-wrap:wrap;gap:6px;justify-content:flex-end;margin:0 0 4px}
@@ -853,7 +873,7 @@ body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
 .envstate,.envabout{overflow-wrap:anywhere}
 .envswitch .envname{font-size:12px;font-weight:500;text-align:center}
 .envswitch .envstate,.envswitch .envmore{display:none}
-.rail.expanded .envswitch{flex-direction:row;gap:8px;align-self:stretch;padding:0 12px 0 4px;border-radius:16px;background:var(--m3-surface-container-highest);text-align:left}
+.rail.expanded .envswitch{flex-direction:row;gap:8px;align-self:stretch;padding:0 12px 0 0;border-radius:16px;background:var(--m3-surface-container-highest);text-align:left}
 .rail.expanded .envswitch .envtile{background:transparent}
 .rail.expanded .envswitch .envtext{flex:1}
 .rail.expanded .envswitch .envname{font-size:14px;font-weight:700;text-align:left}
@@ -866,7 +886,7 @@ body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
 .health .ic.sm{width:16px;height:16px}
 /* a narrow page has no rail: the strip above the pages names the environment */
 .envstrip{display:none}
-@media (max-width:700px){
+@media (max-width:599.98px){
   .envstrip:not([hidden]){display:flex;align-items:center;gap:12px;width:100%;margin-bottom:12px;padding:8px 16px;border-radius:20px;background:var(--m3-surface-container-low);color:var(--m3-on-surface);text-align:left}
 }
 .envstrip .envtile{width:40px;height:40px;border-radius:20px;background:var(--m3-primary-container);color:var(--m3-on-primary-container)}

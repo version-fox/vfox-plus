@@ -29,7 +29,12 @@ The layout follows the Material 3 window size classes of the window width:
 - **Medium and wider** (≥ 600 dp): the navigation rail at the start. Its menu
   button toggles between the collapsed rail (labels below icons) and the
   expanded rail (labels next to icons); the choice is remembered
-  (`railExpanded`).
+  (`railExpanded`; the web interface keeps it in the browser). The menu button, the
+  switcher of [environments](#environments) and the destinations are centred in the
+  collapsed rail, and their icons are in a line in the expanded one. In a window too
+  short for the whole rail, such as that of a phone in landscape, the web interface
+  leaves out the logo and draws the rest closer, below 400 dp without the name under
+  the switcher either, and the rail scrolls where even that is not enough.
 
 Pages sit on rounded panes, 16 dp from the window edges. Switching destinations
 fades through where the interface draws transitions (the web interface), and switches
