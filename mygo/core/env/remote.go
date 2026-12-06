@@ -56,13 +56,16 @@ const wrapperName = "vfox-plus"
 
 // ender ends the command that the wrapper became inside an environment, the
 // process $1: the group of processes that it leads, where it leads one, else it
-// and the processes that it started, as ps lists them. It asks them to end with
-// SIGTERM, and kills what still runs $2 tenths of a second later; it ends once
-// they have, or two seconds after the kill. Each pause of a tenth lasts longer
+// and the processes that it started, as ps lists them, the command first. It asks
+// them to end with SIGTERM, and kills what still runs $2 tenths of a second later;
+// it ends once they have, or two seconds after the kill. The command comes first,
+// since a shell that waits for what it started ends by itself, with the code 0, once
+// they have ended, if its own SIGTERM is behind theirs: a command that was asked to
+// end ends by that, and not as one that was done. Each pause of a tenth lasts longer
 // where a program is slow to start, as on the runners of macOS, so the waits
 // stop by the clock as well, wherever `date +%s` tells it, with a second to spare
 // for it counting whole seconds. It is one line, like the wrapper.
-const ender = `vfox_plus_tree() { for vfox_plus_child in $(ps -A -o pid= -o ppid= 2>/dev/null | awk -v parent="$1" '$2 == parent { print $1 }'); do vfox_plus_tree "$vfox_plus_child"; done; echo "$1"; }; ` +
+const ender = `vfox_plus_tree() { echo "$1"; for vfox_plus_child in $(ps -A -o pid= -o ppid= 2>/dev/null | awk -v parent="$1" '$2 == parent { print $1 }'); do vfox_plus_tree "$vfox_plus_child"; done; }; ` +
 	`vfox_plus_runs() { for vfox_plus_target in $vfox_plus_targets; do kill -0 "$vfox_plus_target" 2>/dev/null && return 0; done; return 1; }; ` +
 	`vfox_plus_await() { vfox_plus_left=$1; vfox_plus_cap=$(date +%s 2>/dev/null); if [ "$vfox_plus_cap" -gt 0 ] 2>/dev/null; then vfox_plus_cap=$((vfox_plus_cap + ($1 + 9) / 10 + 1)); else vfox_plus_cap=0; fi; ` +
 	`while vfox_plus_runs; do [ "$vfox_plus_left" -gt 0 ] || return 1; [ "$vfox_plus_cap" -eq 0 ] || [ "$(date +%s)" -lt "$vfox_plus_cap" ] || return 1; ` +
