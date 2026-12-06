@@ -372,7 +372,7 @@ func sdkRoot(t *testing.T, fake *sdkFake) *Root {
 	if err := store.NewFileSessionStore(filepath.Join(dir, sessionFile)).Save("test-session"); err != nil {
 		t.Fatal(err)
 	}
-	root, err := New()
+	root, err := newQuietRoot()
 	if err != nil {
 		t.Fatal(err)
 	}

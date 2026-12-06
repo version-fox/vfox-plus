@@ -17,7 +17,6 @@ package screens
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -29,23 +28,6 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
-
-// systemStable draws frames, a few milliseconds of the clock apart, until the texts of the frame have been the same in
-// three of them in a row. The parts of the overview load one after the other, from a computer that answers as a loaded
-// machine lets it, and a tap that comes as one arrives is lost: the page that its press found is not the page that its
-// release finds, and the press is no click.
-func systemStable(tt *ui.Tester) {
-	last, same := strings.Join(tt.Texts(), "\n"), 0
-	for range 200 {
-		time.Sleep(15 * time.Millisecond)
-		tt.Frame()
-		if now := strings.Join(tt.Texts(), "\n"); now != last {
-			last, same = now, 0
-		} else if same++; same == 3 {
-			return
-		}
-	}
-}
 
 // systemTapUntil taps the element that shows text, and draws frames until the frame shows wanted, which the tap is for. A
 // tap that is lost all the same (one was, in a run of CI of the unit tests, and two in a few hundred runs on a machine kept
@@ -80,7 +62,7 @@ func systemJSON(t *testing.T, value any) string {
 func systemTap(t *testing.T, tt *ui.Tester, text string) {
 	t.Helper()
 	settle(tt)
-	systemStable(tt)
+	pairQuiet(tt)
 	var err error
 	for range 40 {
 		if err = tt.Click(text); err == nil {

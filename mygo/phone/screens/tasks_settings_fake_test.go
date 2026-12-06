@@ -108,7 +108,7 @@ func tsRoot(t *testing.T, f *tsFake) *Root {
 	if err := sessions.Save(tsSession); err != nil {
 		t.Fatal(err)
 	}
-	root, err := New()
+	root, err := newQuietRoot()
 	if err != nil {
 		t.Fatal(err)
 	}

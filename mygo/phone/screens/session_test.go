@@ -155,7 +155,7 @@ func TestASavedSessionThatCannotBeReadSaysSo(t *testing.T) {
 	if err := os.WriteFile(session, []byte("what another phone encrypted"), 0o600); err != nil { //nolint:gosec // Under the directory of the test.
 		t.Fatal(err)
 	}
-	root, err := New()
+	root, err := newQuietRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
