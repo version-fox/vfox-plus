@@ -21,6 +21,26 @@ import (
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
 )
 
+// freshScenario is the application on a computer where it has never run, whose home directory has no
+// folder of settings in it (version-fox/vfox-plus#86): installing a version, the first thing a person
+// does there, works. A task that cannot take its lock is a failed task, whose row is there all the
+// same, so the scenario waits for what vfox printed of the install: that it succeeded.
+func freshScenario(s *appsession.Session) {
+	s.WaitForText("In use")
+	s.Navigate(appsession.Toolchain)
+	s.ClickItem("nodejs")
+	s.WaitForText("Node.js runtime environment.")
+	s.ClickButton("Add version")
+	s.WaitForText("877 versions")
+	s.Fill("Filter versions", "24.11.0", false)
+	s.WaitForText("1 version")
+	s.ClickButtonNear("24.11.0", "Install")
+	s.WaitForTask("Install nodejs@24.11.0")
+	s.OpenTasks()
+	s.ClickItem("Install nodejs@24.11.0")
+	s.WaitForTextContaining("Install nodejs@24.11.0 success!")
+}
+
 // fakeScenario is the application against the fake vfox: the overview, the
 // versions of Node.js, using one and installing another, and a project.
 func fakeScenario(s *appsession.Session) {

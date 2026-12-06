@@ -64,6 +64,11 @@ type Config struct {
 	// Settings adds keys to the settings that the application starts with: the language
 	// and the vfox executable are always there.
 	Settings map[string]any
+	// NoSettings starts the application on a computer where it has never run: the home directory is
+	// empty, so there is no folder of settings and no file in it, and nothing names the vfox, which
+	// the application finds on its PATH, where the directory of the vfox of the session comes first.
+	// It takes no Settings.
+	NoSettings bool
 	// Setup prepares the home directory of the application before it starts, and may add
 	// variables to its environment: what the desktop of the user has, for a scenario that
 	// needs more than the settings.
@@ -152,7 +157,16 @@ func fakeVfoxName() string {
 }
 
 func (s *Session) start(cfg Config) error {
-	if err := os.MkdirAll(SettingsDir(s.Home), 0o755); err != nil {
+	if cfg.NoSettings && len(cfg.Settings) > 0 {
+		return errors.New("a session without settings has no settings to add to")
+	}
+	// The home directory is there on every computer; the folder of the settings is made by the
+	// application, unless a person has used it before.
+	folder := SettingsDir(s.Home)
+	if cfg.NoSettings {
+		folder = s.Home
+	}
+	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return err
 	}
 	s.Vfox = cfg.Vfox
@@ -169,21 +183,27 @@ func (s *Session) start(cfg Config) error {
 			return fmt.Errorf("install the fake vfox: %w", err)
 		}
 	}
-	settings := map[string]any{"language": "english", "vfoxExecutable": s.Vfox}
-	for key, value := range cfg.Settings {
-		settings[key] = value
-	}
-	content, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(SettingsDir(s.Home), "settings.json"), append(content, '\n'), 0o644); err != nil {
-		return err
+	if !cfg.NoSettings {
+		settings := map[string]any{"language": "english", "vfoxExecutable": s.Vfox}
+		for key, value := range cfg.Settings {
+			settings[key] = value
+		}
+		content, err := json.MarshalIndent(settings, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(SettingsDir(s.Home), "settings.json"), append(content, '\n'), 0o644); err != nil {
+			return err
+		}
 	}
 	socket := filepath.Join(s.Sandbox, "automation.sock")
 	s.control = filepath.Join(s.Sandbox, "control")
 	env := environment(s.Home, socket, s.Vfox, cfg)
 	env = append(env, "VFOX_PLUS_E2E_CONTROL="+s.control)
+	if cfg.NoSettings {
+		// Nothing names the vfox, so the application looks for it where a person's shell would.
+		env = append(env, "PATH="+filepath.Dir(s.Vfox)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 	if cfg.Setup != nil {
 		more, err := cfg.Setup(s.Home)
 		if err != nil {

@@ -164,7 +164,9 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run tray build/vfox-plus-e2e
   ```
 
-  `fake` runs against the fake vfox of the fixtures, `python` against the same fake vfox on a machine that has Python installed, and `real` against the real vfox with the offline
+  `fake` runs against the fake vfox of the fixtures, first on a computer where the application has never run,
+  whose home directory is empty (no folder of settings, and the vfox found on the `PATH`), where it installs a version, and then on one that has its
+  settings; `python` against the same fake vfox on a machine that has Python installed, and `real` against the real vfox with the offline
   test plugin and its server. `tray` is the icon in the tray: on Linux against a stand-in for the host
   of the tray icons that needs the session bus that `dbus-run-session` gives
   (see [The tray](architecture.md#the-tray)), on Windows against the taskbar of the machine. On Linux `tray` also
