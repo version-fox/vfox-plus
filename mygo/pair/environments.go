@@ -162,6 +162,10 @@ func (s *Server) routeEnvironments(mux *http.ServeMux) {
 		inner := request.Clone(context.WithValue(request.Context(), modelKey{}, model))
 		inner.URL.Path, inner.URL.RawPath = "/api/"+request.PathValue("rest"), ""
 		environment.ServeHTTP(writer, inner)
+		// net/http removes the files of the form of the request that it served, which is not the clone that read it.
+		if inner.MultipartForm != nil {
+			_ = inner.MultipartForm.RemoveAll()
+		}
 	})
 }
 

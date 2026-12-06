@@ -463,6 +463,14 @@ func (t *VfoxTask) forgetLogFile() {
 	}
 }
 
+// forget lets go of what a finished task keeps on disk, as the queue does when it
+// forgets the task: the file of its log.
+func (t *VfoxTask) forget() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.forgetLogFile()
+}
+
 // fail moves the task to failed with message, unless it was cancelled.
 func (t *VfoxTask) fail(message string) {
 	t.mu.Lock()
@@ -815,6 +823,7 @@ func (q *TaskQueue) clearFinished(in *lane) {
 	for element := q.all.Front(); element != nil; {
 		next := element.Next()
 		if task := element.Value.(*VfoxTask); (in == nil || task.lane == in) && !task.Status().IsActive() {
+			task.forget()
 			q.all.Remove(element)
 		}
 		element = next
@@ -943,7 +952,7 @@ func (q *TaskQueue) trimFinishedLocked() {
 		}
 	}
 	for _, element := range finished[:max(0, len(finished)-q.MaxFinishedTasks)] {
-		element.Value.(*VfoxTask).forgetLogFile()
+		element.Value.(*VfoxTask).forget()
 		q.all.Remove(element)
 	}
 }

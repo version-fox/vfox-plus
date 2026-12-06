@@ -306,7 +306,7 @@ plugin, such as updating all of them, counts for every plugin.
 | `GET /api/tasks/<id>/log` | The retained full log of a failed task as plain text (404 when none was kept). |
 | `POST /api/tasks/<id>/cancel` | Cancel a queued or running task. |
 | `POST /api/tasks/<id>/retry` | Run a finished task again; one that is queued or runs already, as a retry of it, is answered instead. |
-| `DELETE /api/tasks/finished` | Forget the finished tasks of the environment, with `?environment=all` on the route of the computer those of every environment: `{cleared: true}`. |
+| `DELETE /api/tasks/finished` | Forget the finished tasks of the environment, with `?environment=all` on the route of the computer those of every environment, and delete the log files that failed ones kept: `{cleared: true}`. |
 
 A task names its `environment` by ID (`local` for the computer). It carries `hasFullLog` when its complete output was kept on disk. The
 queue spills every running task to per-task files under the OS user cache
@@ -515,7 +515,8 @@ A finding is `{id, severity, sdk, version, message, detail?, hints, fix, ignored
 `{source, alias?}` (remote URLs only) or from a `multipart/form-data` upload
 (`file` plus optional `alias`, at most 33 MiB). vfox gets a copy of an upload in
 a new directory, of its user only, of its temporary directory in the environment,
-which the task finalizer deletes; vfox moves the file away when it adds it, even when
+which the task finalizer deletes (and a file of the form that the temporary directory
+kept while the upload was read, which is deleted once it is); vfox moves the file away when it adds it, even when
 that fails, so a retry of the task (`POST /api/tasks/<id>/retry`) writes a new copy
 of the file, which the task keeps for that if it is no larger than 4 MiB. The retry of
 a plugin that the person added from a file of the computer copies that file again, as it
