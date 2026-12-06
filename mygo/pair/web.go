@@ -21,6 +21,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -83,7 +84,7 @@ func (s *Server) requireSession(writer http.ResponseWriter, request *http.Reques
 // Requests with neither header are not from a browser and pass.
 func (s *Server) requireSameOrigin(writer http.ResponseWriter, request *http.Request) bool {
 	if err := s.crossOrigin.Check(request); err != nil {
-		http.Error(writer, "Cross-site requests are not allowed.", http.StatusForbidden)
+		refuse(writer, http.StatusForbidden, CodeCrossSite, "Cross-site requests are not allowed.")
 		return false
 	}
 	return true
@@ -91,16 +92,40 @@ func (s *Server) requireSameOrigin(writer http.ResponseWriter, request *http.Req
 
 // writeJSON answers with value.
 func writeJSON(writer http.ResponseWriter, value interface{}) {
+	writeJSONStatus(writer, http.StatusOK, value)
+}
+
+// writeJSONStatus answers status with value. The headers go before the status, which is what sends them.
+func writeJSONStatus(writer http.ResponseWriter, status int, value interface{}) {
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	writer.WriteHeader(status)
 	_ = json.NewEncoder(writer).Encode(value)
 }
 
-// writeVfoxError answers with the message of a vfox failure.
-func writeVfoxError(writer http.ResponseWriter, err error) {
-	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	writer.WriteHeader(http.StatusBadGateway)
-	_ = json.NewEncoder(writer).Encode(map[string]string{"error": err.Error()})
+// answerThen answers status with value, whole and flushed, and closes the connection with the answer; after runs once
+// the answer has had time to arrive. It is for what ends the connection that it answers, such as quitting.
+func answerThen(writer http.ResponseWriter, status int, value interface{}, after func()) {
+	body, err := json.Marshal(value)
+	if err != nil {
+		body = []byte("{}")
+	}
+	body = append(body, '\n')
+	header := writer.Header()
+	header.Set("Content-Type", "application/json; charset=utf-8")
+	header.Set("Content-Length", strconv.Itoa(len(body)))
+	header.Set("Connection", "close")
+	writer.WriteHeader(status)
+	// A client that left hears nothing, and after happens all the same: it was asked for.
+	_, _ = writer.Write(body)
+	_ = http.NewResponseController(writer).Flush()
+	go func() {
+		time.Sleep(answerDelay)
+		after()
+	}()
 }
+
+// answerDelay is how long after() waits once an answer was flushed, so that the answer reaches the client.
+const answerDelay = 300 * time.Millisecond
 
 // event is a change that the events tell: its kind, and the environment that it
 // is of, empty for the machine of the application and for what concerns none.
@@ -128,7 +153,7 @@ func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) 
 	}
 	flusher, ok := writer.(http.Flusher)
 	if !ok {
-		http.Error(writer, "Streaming is not supported.", http.StatusInternalServerError)
+		refuse(writer, http.StatusInternalServerError, CodeServerFailed, "Streaming is not supported.")
 		return
 	}
 	writer.Header().Set("Content-Type", "text/event-stream; charset=utf-8")

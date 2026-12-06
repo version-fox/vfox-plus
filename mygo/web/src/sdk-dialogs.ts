@@ -23,6 +23,7 @@ import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import { api, confirmDlg, messageOf, showError, snack, type RunRequest, type Variable } from "./api";
+import { validAddress } from "./checks";
 import { txt } from "./dom";
 import { getLang, t, tf } from "./i18n";
 import { openSheet } from "./overlay";
@@ -319,6 +320,12 @@ export function openVariable(detail: DetailState, variable: Variable): void {
       const submit = async (event: Event) => {
         event.preventDefault();
         const chosen = value.trim();
+        // What the computer would refuse, said before it is asked.
+        if (variable.kind === "url" && chosen && !validAddress(chosen)) {
+          problem = tf("refusalVariableNotAddress", { key: variable.key });
+          update();
+          return;
+        }
         // The question takes the place of the sheet.
         if (needsConfirmation(variable, chosen)) {
           close();

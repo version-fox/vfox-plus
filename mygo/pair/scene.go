@@ -30,11 +30,13 @@ func (s *Server) serveScene(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if request.Method != http.MethodGet {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	model := s.modelOf(request)
-	model.Vfox.EnsureChecked()
+	ctx, cancel := patience(request)
+	defer cancel()
+	within(ctx, model.Vfox.EnsureChecked)
 	if model.Vfox.Availability().Usable() {
 		// The pictures are read again on every change that is told of, which a load
 		// that fails is: see retryAfter.
@@ -43,7 +45,7 @@ func (s *Server) serveScene(writer http.ResponseWriter, request *http.Request) {
 			_, done := model.Projects.Ensure(ref.Path)
 			loads = append(loads, done)
 		}
-		awaitLoad(allDone(loads))
+		await(ctx, allDone(loads))
 	}
 	writeJSON(writer, scene.Of(model, s.workspace.Tasks.Tasks()))
 }

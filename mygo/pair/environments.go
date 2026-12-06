@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -155,7 +156,7 @@ func (s *Server) routeEnvironments(mux *http.ServeMux) {
 		}
 		model, ok := s.workspace.Model(request.PathValue("environment"))
 		if !ok {
-			http.Error(writer, "No such environment.", http.StatusNotFound)
+			refuseNoSuchEnvironment(writer)
 			return
 		}
 		inner := request.Clone(context.WithValue(request.Context(), modelKey{}, model))
@@ -170,7 +171,7 @@ func (s *Server) serveEnvironments(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	if request.Method != http.MethodGet {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	writeJSON(writer, s.environmentsDTO())
@@ -182,14 +183,16 @@ func (s *Server) serveDiscover(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	if request.Method != http.MethodPost {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	if !s.requireSameOrigin(writer, request) {
 		return
 	}
-	if !awaitLoad(s.workspace.Discover()) {
-		http.Error(writer, "Looking for environments timed out.", http.StatusGatewayTimeout)
+	ctx, cancel := patience(request)
+	defer cancel()
+	if !await(ctx, s.workspace.Discover()) {
+		refuseTimeout(writer, "Looking for environments timed out.")
 		return
 	}
 	// Another device looks again to see what was repaired, such as a vfox that was installed meanwhile: the discovery
@@ -202,13 +205,14 @@ func (s *Server) serveDiscover(writer http.ResponseWriter, request *http.Request
 }
 
 // serveStartEnvironment starts an environment that does not run, and lists the
-// environments.
+// environments. It waits for the start longer than other requests wait for
+// vfox, since connecting to an SSH host may wait for the person at the computer.
 func (s *Server) serveStartEnvironment(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
 		return
 	}
 	if request.Method != http.MethodPost {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	if !s.requireSameOrigin(writer, request) {
@@ -216,9 +220,11 @@ func (s *Server) serveStartEnvironment(writer http.ResponseWriter, request *http
 	}
 	id := request.PathValue("environment")
 	if _, ok := s.workspace.Model(id); !ok || id == env.LocalID {
-		http.Error(writer, "No such environment.", http.StatusNotFound)
+		refuseNoSuchEnvironment(writer)
 		return
 	}
+	timer := time.NewTimer(loadTimeout + startMargin)
+	defer timer.Stop()
 	select {
 	case err := <-s.workspace.StartEnvironment(id):
 		if err != nil {
@@ -226,6 +232,13 @@ func (s *Server) serveStartEnvironment(writer http.ResponseWriter, request *http
 			return
 		}
 		writeJSON(writer, s.environmentsDTO())
+	case <-timer.C:
+		refuseTimeout(writer, "Starting the environment timed out. It may still start.")
 	case <-request.Context().Done():
 	}
+}
+
+// refuseNoSuchEnvironment answers that there is no environment of the ID.
+func refuseNoSuchEnvironment(writer http.ResponseWriter) {
+	refuse(writer, http.StatusNotFound, CodeNoSuchEnvironment, "No such environment.")
 }

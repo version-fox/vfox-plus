@@ -63,7 +63,7 @@ func (s *Server) serveTheme(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if request.Method != http.MethodGet {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	writeJSON(writer, themeOf(s.seed()))

@@ -21,10 +21,11 @@ import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import { api, confirmDlg, copyText, messageOf, showError, snack, type ConfigEntry, type Pairing, type WebState } from "./api";
+import { MAX_PORT, MIN_PORT, portOf } from "./checks";
 import { loadInventory, refreshAll } from "./data";
 import { environmentName } from "./environment-text";
 import { chosenEnvironment } from "./environments";
-import { setLang, systemLang, t, type Lang } from "./i18n";
+import { setLang, systemLang, t, tf, type Lang } from "./i18n";
 import { openMenu, openSheet } from "./overlay";
 import { update } from "./render";
 import { LOCAL } from "./scope";
@@ -169,7 +170,14 @@ function webRows(web: WebState) {
     @input=${(event: Event) => (fields.port = (event.target as HTMLInputElement).value)}
     @change=${(event: Event) => {
       fields.port = null;
-      void putWeb({ port: parseInt((event.target as HTMLInputElement).value, 10) || 0 });
+      const chosen = portOf((event.target as HTMLInputElement).value);
+      if (chosen === null) {
+        // What the computer would answer, said before it is asked, and the field shows the port that is set.
+        showError(tf("refusalInvalidPort", { min: MIN_PORT, max: MAX_PORT }));
+        update();
+        return;
+      }
+      void putWeb({ port: chosen });
     }}>`;
   const pair = html`<button type="button" class="btn tonal" id="webPair" @click=${() => showPairing()}>${t("pairShowCode")}</button>`;
   return html`${webRow({

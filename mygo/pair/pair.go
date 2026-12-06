@@ -304,17 +304,14 @@ func (s *Server) hasSession(request *http.Request) bool {
 }
 
 // publicURL renders a pairing path with the host the client used, so that a
-// browser behind a port mapping gets a link it can open. It falls back to
-// the listening address when the request carries no usable host.
+// browser behind a port mapping or a proxy gets a link it can open: a host
+// without a port is one at the default port of the scheme, as of a proxy on
+// port 443. It falls back to the listening address when the request carries no
+// host.
 func (s *Server) publicURL(request *http.Request, token string) string {
 	host := request.Host
 	if host == "" {
 		return s.BaseURL() + "/auth/connect/" + token
-	}
-	if _, _, err := net.SplitHostPort(host); err != nil {
-		// No port in the Host header: the client reached us on the
-		// listening port.
-		host += s.portSuffix()
 	}
 	return s.scheme() + "://" + host + "/auth/connect/" + token
 }

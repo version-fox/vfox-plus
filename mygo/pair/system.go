@@ -200,12 +200,14 @@ func (s *Server) serveSystem(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	if request.Method != http.MethodGet {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	model := s.modelOf(request)
 	// The first look checks vfox, which never starts an environment.
-	model.Vfox.EnsureChecked()
+	ctx, cancel := patience(request)
+	defer cancel()
+	within(ctx, model.Vfox.EnsureChecked)
 	if request.URL.Query().Get("refresh") == "true" {
 		model.System.Rescan()
 	} else {
@@ -248,15 +250,37 @@ func (s *Server) serveDoctor(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	if request.Method != http.MethodGet {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	model := s.modelOf(request)
-	model.Vfox.EnsureChecked()
 	sdk := strings.TrimSpace(request.URL.Query().Get("sdk"))
 	version := strings.TrimSpace(request.URL.Query().Get("version"))
-	report, err := model.Cli.DoctorReport(sdk, version)
+	if sdk == "" && version != "" {
+		refuse(writer, http.StatusBadRequest, CodeMissingFields, "A plugin name is required with a version.")
+		return
+	}
+	// The command that adopts them takes the same names, and says which it does not.
+	if _, err := model.Cli.DoctorAdopt(sdk, version); err != nil {
+		writeTaskError(writer, invalidInput(err, sdk, "", version))
+		return
+	}
+	ctx, cancel := patience(request)
+	defer cancel()
+	var report vfox.DoctorReport
+	var err error
+	if !within(ctx, func() {
+		model.Vfox.EnsureChecked()
+		report, err = model.Cli.DoctorReport(sdk, version)
+	}) {
+		refuseTimeout(writer, "Checking vfox timed out.")
+		return
+	}
 	if err != nil {
+		if sdk != "" {
+			writeSdkError(writer, sdk, err)
+			return
+		}
 		writeVfoxError(writer, err)
 		return
 	}

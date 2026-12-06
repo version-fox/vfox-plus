@@ -18,6 +18,7 @@ import type { VersionAlias } from "./dom";
 import { t } from "./i18n";
 import { webAddress } from "./links";
 import { syncModality } from "./modal";
+import { refusalText } from "./refusals";
 import { scopedPath } from "./scope";
 import { state } from "./state";
 
@@ -468,25 +469,55 @@ export type RunRequest = Record<string, string | boolean | LinkedInstall[]>;
 
 export type { VersionAlias };
 
-/** A call that the application refused, with the status of the answer. */
+/**
+ * A call that the application refused, with the status of the answer. Its message is in the language of the page where the
+ * answer has a code that the page has words for (see refusals.ts); code and params are what the application said of why.
+ */
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
+    readonly params?: Record<string, string>,
   ) {
     super(message);
   }
 }
 
-/** The message of the body of an answer that is an error: its field "error", as the application writes them, else all of it. */
-export function errorText(body: string): string {
+/** What the body of an answer that is an error says: the message in English, and the code and the values that say why, where it has them. */
+export interface Refusal {
+  message: string;
+  code?: string;
+  params?: Record<string, string>;
+}
+
+/** What the body of an answer that is an error says: its fields "error", "code" and "params", as the application writes them, else all of it as the message. */
+export function refusalOf(body: string): Refusal {
   try {
-    const answer = JSON.parse(body) as { error?: unknown } | null;
-    if (typeof answer?.error === "string") return answer.error;
+    const answer = JSON.parse(body) as { error?: unknown; code?: unknown; params?: unknown } | null;
+    if (typeof answer?.error === "string") {
+      const refusal: Refusal = { message: answer.error };
+      if (typeof answer.code === "string" && answer.code) refusal.code = answer.code;
+      if (answer.params && typeof answer.params === "object") {
+        refusal.params = Object.fromEntries(Object.entries(answer.params).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+      }
+      return refusal;
+    }
   } catch {
     /* plain text */
   }
-  return body.trim();
+  return { message: body.trim() };
+}
+
+/** The message of the body of an answer that is an error, in English, as the application wrote it. */
+export function errorText(body: string): string {
+  return refusalOf(body).message;
+}
+
+/** The error of an answer that refused: its message in the language of the page where there are words for its code. */
+export async function refused(response: Response): Promise<ApiError> {
+  const refusal = refusalOf(await response.text());
+  return new ApiError(refusalText(refusal) || t("failed"), response.status, refusal.code, refusal.params);
 }
 
 /** What went wrong, as the page says it. */
@@ -506,13 +537,16 @@ export async function api(path: string, opts?: RequestInit): Promise<any> {
   return r.json();
 }
 
-/** What an answer that is an error says, for a person; one without a session leads to the page that pairs the browser. */
+/**
+ * What an answer that is an error says, for a person, in the language of the page where there are words for its code; one
+ * without a session leads to the page that pairs the browser.
+ */
 export async function failureOf(answer: Response): Promise<ApiError> {
   if (answer.status === 401) {
     location.href = "/";
     return new ApiError(t("needSession"), answer.status);
   }
-  return new ApiError(errorText(await answer.text()) || t("failed"), answer.status);
+  return refused(answer);
 }
 
 // The message of an error of the page, one of the stack of the messages at its foot.

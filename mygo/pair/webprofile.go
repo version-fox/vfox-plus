@@ -15,7 +15,9 @@
 package pair
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -146,19 +148,47 @@ func partsOf(p profile.Profile, name string) (partsDTO, bool) {
 // profileOf returns the effective profile of the plugin that the details
 // are of (see SdkDetailController.EffectiveProfile), once its files are read.
 // vfox names a plugin that was added under an alias by the alias, so a plugin
-// without a profile under its own name is asked which plugin it is.
-func profileOf(detail *state.SdkDetailController) (profile.Profile, bool) {
-	loadProfileSources(detail)
-	return detail.EffectiveProfile()
+// without a profile under its own name is asked which plugin it is. It reports
+// whether they were read before ctx was done.
+func profileOf(ctx context.Context, detail *state.SdkDetailController) (known profile.Profile, found, inTime bool) {
+	if !loadProfileSources(ctx, detail) {
+		return profile.Profile{}, false, false
+	}
+	known, found = detail.EffectiveProfile()
+	return known, found, true
 }
 
 // loadProfileSources waits for what the profile of the plugin is looked up
-// with: which plugin it is, when its name says nothing, and its files.
-func loadProfileSources(detail *state.SdkDetailController) {
-	if _, known := detail.Profile(); !known {
-		awaitLoad(detail.Info.EnsureLoaded())
+// with: which plugin it is, when its name says nothing, and its files. It reports
+// whether they came before ctx was done.
+func loadProfileSources(ctx context.Context, detail *state.SdkDetailController) bool {
+	if _, known := detail.Profile(); !known && !await(ctx, detail.Info.EnsureLoaded()) {
+		return false
 	}
-	awaitLoad(detail.Files.EnsureLoaded())
+	return await(ctx, detail.Files.EnsureLoaded())
+}
+
+// requireProfile is the profile of the plugin of the details, and answers why there is none: refusal is what a plugin
+// without one answers.
+func requireProfile(ctx context.Context, writer http.ResponseWriter, detail *state.SdkDetailController, refusal Refusal) (profile.Profile, bool) {
+	known, found, inTime := profileOf(ctx, detail)
+	switch {
+	case !inTime:
+		refuseTimeout(writer, "Loading the plugin metadata timed out.")
+	case !found:
+		WriteRefusal(writer, http.StatusNotFound, refusal)
+	}
+	return known, inTime && found
+}
+
+// noProfile is why a plugin without a profile has none of what a profile offers.
+func noProfile(name string) Refusal {
+	return NewRefusal(CodeNoProfile, "No profile for this plugin.", "name", name)
+}
+
+// noSearchChoice is why a plugin offers no choice of what it lists.
+func noSearchChoice(name string) Refusal {
+	return NewRefusal(CodeNoSearchChoice, "No choice of what to list for this plugin.", "name", name)
 }
 
 // newProfileDTO describes the profile for the web interface, with the values of
@@ -244,10 +274,9 @@ func annotate(p profile.Profile, hasProfile bool, versions []core.AvailableVersi
 }
 
 // serveProfile answers /api/sdks/<name>/profile.
-func (s *Server) serveProfile(writer http.ResponseWriter, model *state.EnvModel, detail *state.SdkDetailController) {
-	known, ok := profileOf(detail)
+func (s *Server) serveProfile(ctx context.Context, writer http.ResponseWriter, model *state.EnvModel, detail *state.SdkDetailController) {
+	known, ok := requireProfile(ctx, writer, detail, noProfile(detail.Name))
 	if !ok {
-		http.Error(writer, "No profile for this plugin.", http.StatusNotFound)
 		return
 	}
 	writeJSON(writer, newProfileDTO(model, detail, known))
@@ -259,26 +288,36 @@ func (s *Server) serveProfile(writer http.ResponseWriter, model *state.EnvModel,
 // it is what the plugin lists from now on, here, on the desktop and after a restart.
 func (s *Server) serveSearch(writer http.ResponseWriter, request *http.Request, detail *state.SdkDetailController) {
 	if request.Method != http.MethodPut {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	if !s.requireSameOrigin(writer, request) {
 		return
 	}
+	const noChoice = "A choice is required."
 	var req struct {
 		Value *string `json:"value"`
 	}
-	if err := json.NewDecoder(request.Body).Decode(&req); err != nil || req.Value == nil {
-		http.Error(writer, "A choice is required.", http.StatusBadRequest)
+	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+		refuseBody(writer, err, CodeMissingFields, noChoice)
 		return
 	}
-	known, ok := profileOf(detail)
-	if !ok || known.Search == nil {
-		http.Error(writer, "No choice of what to list for this plugin.", http.StatusNotFound)
+	if req.Value == nil {
+		refuse(writer, http.StatusBadRequest, CodeMissingFields, noChoice)
+		return
+	}
+	ctx, cancel := patience(request)
+	defer cancel()
+	known, ok := requireProfile(ctx, writer, detail, noSearchChoice(detail.Name))
+	if !ok {
+		return
+	}
+	if known.Search == nil {
+		WriteRefusal(writer, http.StatusNotFound, noSearchChoice(detail.Name))
 		return
 	}
 	if err := detail.ChooseSearch(*req.Value); err != nil {
-		http.Error(writer, err.Error(), http.StatusBadRequest)
+		refuse(writer, http.StatusBadRequest, CodeUnknownSearch, err.Error(), "name", detail.Name, "value", *req.Value)
 		return
 	}
 	writeJSON(writer, map[string]string{"value": detail.Search()})
@@ -288,28 +327,51 @@ func (s *Server) serveSearch(writer http.ResponseWriter, request *http.Request, 
 // the plugin, which the profile lists, or take it away with an empty value.
 func (s *Server) serveVariables(writer http.ResponseWriter, request *http.Request, model *state.EnvModel, detail *state.SdkDetailController) {
 	if request.Method != http.MethodPut {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	if !s.requireSameOrigin(writer, request) {
 		return
 	}
+	const noVariable = "A variable is required."
 	var req struct {
 		Key   string `json:"key"`
 		Value string `json:"value"`
 	}
-	if err := json.NewDecoder(request.Body).Decode(&req); err != nil || strings.TrimSpace(req.Key) == "" {
-		http.Error(writer, "A variable is required.", http.StatusBadRequest)
+	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+		refuseBody(writer, err, CodeMissingFields, noVariable)
 		return
 	}
-	known, ok := profileOf(detail)
+	if strings.TrimSpace(req.Key) == "" {
+		refuse(writer, http.StatusBadRequest, CodeMissingFields, noVariable)
+		return
+	}
+	ctx, cancel := patience(request)
+	defer cancel()
+	known, ok := requireProfile(ctx, writer, detail, noProfile(detail.Name))
 	if !ok {
-		http.Error(writer, "No profile for this plugin.", http.StatusNotFound)
 		return
 	}
 	if err := model.SetPluginVariable(known, req.Key, req.Value); err != nil {
-		http.Error(writer, err.Error(), http.StatusBadRequest)
+		WriteRefusal(writer, http.StatusBadRequest, variableRefusal(detail.Name, req.Key, err))
 		return
 	}
 	writeJSON(writer, map[string]string{"key": req.Key, "value": model.PluginVariable(req.Key)})
+}
+
+// variableRefusal is why the variable key of the plugin of the name was not set: a value that it does not take, or
+// else a variable that the plugin does not read.
+func variableRefusal(name, key string, err error) Refusal {
+	var invalid *profile.ValueError
+	if !errors.As(err, &invalid) {
+		return NewRefusal(CodeUnknownVariable, err.Error(), "name", name, "key", key)
+	}
+	code := CodeVariableNotAddress
+	switch invalid.Reason {
+	case profile.ReasonChoice:
+		code = CodeVariableNotChoice
+	case profile.ReasonText:
+		code = CodeVariableNotText
+	}
+	return NewRefusal(code, err.Error(), "key", invalid.Key)
 }

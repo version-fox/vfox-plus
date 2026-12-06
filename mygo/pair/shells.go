@@ -64,13 +64,15 @@ func (s *Server) serveShells(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	if request.Method != http.MethodGet {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 		return
 	}
 	model := s.modelOf(request)
 	// The first look checks vfox, which never starts an environment; another
 	// environment is connected to only while vfox answers there.
-	model.Vfox.EnsureChecked()
+	ctx, cancel := patience(request)
+	defer cancel()
+	within(ctx, model.Vfox.EnsureChecked)
 	if model.Local() || model.Vfox.Availability().Usable() {
 		if request.URL.Query().Get("refresh") == "true" {
 			model.Shells.Load()

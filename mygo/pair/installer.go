@@ -91,8 +91,10 @@ func (s *Server) serveInstaller(writer http.ResponseWriter, request *http.Reques
 	switch request.Method {
 	case http.MethodGet:
 		// The first look checks vfox, which connects to another environment and
-		// never starts it.
-		model.Vfox.EnsureChecked()
+		// never starts it. One that does not answer in time is answered as it is.
+		ctx, cancel := patience(request)
+		defer cancel()
+		within(ctx, model.Vfox.EnsureChecked)
 		model.Installer.Plan(request.URL.Query().Get("refresh") == "true")
 		writeJSON(writer, installerDTO(model))
 	case http.MethodPost:
@@ -102,21 +104,25 @@ func (s *Server) serveInstaller(writer http.ResponseWriter, request *http.Reques
 		var body struct {
 			Version string `json:"version"`
 		}
-		if err := json.NewDecoder(request.Body).Decode(&body); err != nil || body.Version == "" {
-			http.Error(writer, "Invalid request.", http.StatusBadRequest)
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			refuseBody(writer, err, CodeInvalidRequest, "Invalid request.")
+			return
+		}
+		if body.Version == "" {
+			refuse(writer, http.StatusBadRequest, CodeInvalidRequest, "Invalid request.")
 			return
 		}
 		if _, err := model.Installer.Install(body.Version); err != nil {
-			status := http.StatusBadRequest
+			// The installer refuses a release that was not planned, and else while it installs one already.
 			if errors.Is(err, state.ErrNotPlanned) {
-				status = http.StatusConflict
+				refuse(writer, http.StatusConflict, CodeNotPlanned, err.Error())
+				return
 			}
-			http.Error(writer, err.Error(), status)
+			refuse(writer, http.StatusBadRequest, CodeInstallRunning, err.Error())
 			return
 		}
-		writer.WriteHeader(http.StatusAccepted)
-		writeJSON(writer, installerDTO(model))
+		writeJSONStatus(writer, http.StatusAccepted, installerDTO(model))
 	default:
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuseMethod(writer)
 	}
 }
