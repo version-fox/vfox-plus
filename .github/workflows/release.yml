@@ -292,8 +292,9 @@ jobs:
         # The APK is built before the approval, and it is the one that is released: the
         # build has no secrets, so mygo signs it with the debug key, and sign-windows
         # replaces that signature with the release key. After Set the version, so the
-        # build carries the version it is released as.
-        run: mygo build -platform android
+        # build carries the version it is released as. The script builds again where
+        # Maven Central refuses what Gradle downloads.
+        run: ../../shared/scripts/android-build.sh -platform android
         working-directory: mygo/phone
       - name: Keep the unsigned APK of the phone app
         # sign-windows signs this file with the release key. There must be exactly one APK.

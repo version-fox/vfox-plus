@@ -193,7 +193,11 @@ tooling and to the pinned versions:
 - The `build` job makes the APK and the AAB for x86_64, with the debug key, and uploads
   them as `vfox-plus-android-amd64`. It and the `emulator` job install what they need of the
   Android SDK with [`shared/scripts/android-packages.sh`](../../../shared/scripts/android-packages.sh),
-  which tries up to three times: Google has cut such downloads (`Premature EOF`).
+  which tries up to three times: Google has cut such downloads (`Premature EOF`). The build itself,
+  here, in the dev container job and in the release, is [`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh),
+  which builds again, after a minute and then after two, when what Gradle downloads is refused
+  (Maven Central answered `429 Too Many Requests` to a dev container job on 2026-12-06); any other
+  failure ends it at once.
 - The `emulator` job starts the end-to-end build of the desktop application with
   `VFOX_PLUS_E2E_ADDRESSES=10.0.2.2`, the address at which the emulator reaches the runner,
   in a virtual display, against the fake vfox: the tabs hold what a person's do, SDKs that are

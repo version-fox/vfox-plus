@@ -28,6 +28,7 @@ on:
       - mygo/versions.env
       - mygo/phone/versions.env
       - shared/scripts/download-release-asset.sh
+      - shared/scripts/android-build.sh
       - .github/workflows/devcontainer.yml
   pull_request:
     paths:
@@ -35,6 +36,7 @@ on:
       - mygo/versions.env
       - mygo/phone/versions.env
       - shared/scripts/download-release-asset.sh
+      - shared/scripts/android-build.sh
       - .github/workflows/devcontainer.yml
   workflow_dispatch:
 
@@ -96,12 +98,13 @@ jobs:
           EOF
       - name: Build the phone app for the emulator
         # mygo builds the Go code of the app for x86_64 and the Android project with Gradle; the
-        # icons come first, as phone.yml writes them (the repository holds no binary files).
+        # icons come first, as phone.yml writes them (the repository holds no binary files). The
+        # script builds again where Maven Central refuses what Gradle downloads.
         run: |
           devcontainer exec --workspace-folder . bash -eu <<'EOF'
           vfxtool appicon mygo/phone/resources
           cd mygo/phone
-          mygo build -platform android/amd64
+          ../../shared/scripts/android-build.sh -platform android/amd64
           EOF
       - name: Run the checks that use Docker
         # The Markdown check and the license headers, as docs/en/dev/contributing.md
