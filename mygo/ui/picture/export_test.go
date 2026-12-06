@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
+	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -141,4 +142,48 @@ func Collisions(p *ui.Painter, s AtlasSpec, narrow bool, w, scale float32) []str
 		}
 	}
 	return found
+}
+
+// Rivers are how wide at its widest each river of the map of s shows, in dp, as the
+// map is first shown in an element of w by h dp (h 0: as high as a crowded map asks to
+// be), whether it rests, as the rivers of a crowded map do, and how large a node is.
+func Rivers(s AtlasSpec, w, h float32) (widest []float32, resting []bool, node float32) {
+	narrow := w < narrowPicture
+	crowd := s.crowd(narrow, w, 1)
+	node = nodeSize
+	if crowd != nil {
+		node = crowdSize
+		if h == 0 {
+			h = crowd.height
+		}
+	}
+	a := &atlas{spec: s, pitch: atlasPitch, narrow: narrow, text: 1, crowd: crowd, reveal: 1, nodes: map[string]scene.Node{}, looks: map[string]look{}}
+	for _, n := range s.Map.Nodes {
+		a.nodes[n.ID] = n
+	}
+	cs := kit.NewTheme(settings.DefaultSeedColor, false, false, 1).Colors
+	for _, river := range a.streams(a.view(ui.Rect{W: w, H: h}), &cs, cs.Surface) {
+		top := float32(0)
+		for _, half := range river.water.half {
+			top = max(top, 2*half)
+		}
+		widest = append(widest, top)
+		resting = append(resting, river.quiet)
+	}
+	return widest, resting, node
+}
+
+// Ribbon draws the water of a river that runs straight from (x0, y) to (x1, y), end wide
+// at its ends and middle wide in its middle.
+func Ribbon(p *ui.Painter, x0, x1, y, end, middle float32, col ui.Color) {
+	var w water
+	for i := range riverSteps + 1 {
+		t := float32(i) / riverSteps
+		off := 2*t - 1
+		w.at[i] = point{x0 + (x1-x0)*t, y}
+		w.normal[i] = point{0, 1}
+		w.half[i] = (middle + (end-middle)*off*off) / 2
+	}
+	w.length = x1 - x0
+	w.ribbon(p, 1, 0, func(float32) ui.Color { return col })
 }

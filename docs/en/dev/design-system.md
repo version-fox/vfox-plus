@@ -422,7 +422,10 @@ web interface in the browser. A press opens the list of the tasks.
   vfox says, which is written under the lanes.
 
 **The map** is a watershed: the plugins are springs at the back, the versions that are used pools on the
-way, and the projects and the global versions islands at the front, joined by rivers. A missing version
+way, and the projects and the global versions islands at the front, joined by rivers. A river is narrow,
+and no wider than a width in dp whatever the size of the window is: 12 dp across at the most, where a node is
+30 (7 dp where a node is 26, on a crowded map), so that rivers neither run into one another nor
+compete with the nodes that they join; it tapers and swells on its way within that. A missing version
 is a dry bed, and a version that installs fills its bed as far as its installation has come, in the
 tertiary colour, with a spinner. A band with more than six nodes stands them in rows, in a zigzag from
 side to side. Pointing at a node, or moving to it with the arrows of the keyboard (left and right through
@@ -442,8 +445,8 @@ the number of its other versions in use (`+2`); pointed at, it names up to three
 stand in rows at the back, four across on a narrow window, five on a medium one and seven on a wide one,
 or fewer, down to three, where the versions of those beside one another would meet, as on a narrow phone
 with large text, and the projects in rows in front, every other row half a place to the side; the picture
-grows taller with its rows, up to 1200 dp times the scale of its text. The rivers are narrow, and those
-that rest are pale, with no rim or current, until what they join is pointed at; the nodes fade in without
+grows taller with its rows, up to 1200 dp times the scale of its text. The rivers are narrower still, and
+those that rest are pale lines 2.5 dp across, with no rim or current, until what they join is pointed at; the nodes fade in without
 growing, have no shadows, and stand at the same place within a pixel, so that each shape and icon is one
 mask of the glyph atlas: which keeps the memory of the picture on a phone within its budget. Up and down
 move to the row behind and in front.

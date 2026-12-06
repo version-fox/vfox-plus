@@ -15,7 +15,8 @@
  */
 
 // The shape of the rivers of the map of an environment and of its land (mygo/ui/picture/river.go): the course of each
-// river on the ground of the world, and what a camera sees of it.
+// river on the ground of the world, and what a camera sees of it, which shows no wider than a width in pixels, well under
+// that of the nodes that the river joins, however close the camera is.
 
 import type { Camera, Point } from "./camera";
 
@@ -23,6 +24,15 @@ import type { Camera, Point } from "./camera";
 export const RIVER_STEPS = 22;
 /** How far over the ground a river lies. */
 export const RIVER_RISE = 0.01;
+/**
+ * How wide a river shows at the most, in pixels, where a node is 30 across; that of a river of a crowded map, whose nodes are
+ * 26 across; and that of its rivers that rest, which are lines, so that the ground shows between them.
+ */
+export const RIVER_WIDEST = 12;
+export const CROWD_WIDEST = 7;
+export const CROWD_RESTING = 2.5;
+/** How much wider than the water the rim of a river is, on each side. */
+export const RIM_WIDTH = 1;
 
 /** A point of the ground of the world. */
 export interface Ground {
@@ -38,8 +48,19 @@ export interface Channel {
   course: readonly [Ground, Ground, Ground, Ground];
   from: number;
   to: number;
+  /** How wide the river shows at the most, in pixels, or 0 for as wide as the camera has it. */
+  widest: number;
   /** Makes the banks and the current of a river its own. */
   seed: number;
+}
+
+/**
+ * Half of the width of a river that shows no wider than twice `most`: half where that is small next to `most`, and never more
+ * than `most`, so that the river tapers and its banks swell on the way as they did, less and less as the camera comes closer.
+ * A `most` of 0 leaves `half` as it is.
+ */
+export function within(half: number, most: number): number {
+  return most <= 0 ? half : most * Math.tanh(half / most);
 }
 
 /** The point of the course at t, from 0 at the source to 1 at the mouth. */
@@ -100,7 +121,7 @@ export function see(channel: Channel, camera: Camera): Water {
     let ny = tx / across;
     let wide = (bank.x - middle.x) * nx + (bank.y - middle.y) * ny;
     if (wide < 0) [nx, ny, wide] = [-nx, -ny, -wide];
-    steps.push({ at: middle, normal: { x: nx, y: ny }, half: wide });
+    steps.push({ at: middle, normal: { x: nx, y: ny }, half: within(wide, channel.widest / 2) });
     if (i > 0) length += Math.hypot(middle.x - steps[i - 1].at.x, middle.y - steps[i - 1].at.y);
   }
   return new Water(steps, length);

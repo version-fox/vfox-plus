@@ -42,7 +42,7 @@ import type { Point, Size } from "./camera";
 import { alpha, avatarColors, BLACK, css, mix, type Color } from "./color";
 import { initial, initialScale, shorten, stableHash } from "./dom";
 import { CORNER, type Painter, type Rect } from "./paint";
-import { see, shore, type Water as RiverWater } from "./river";
+import { RIM_WIDTH, see, shore, type Water as RiverWater } from "./river";
 import { banks, cracks, current, pool, ribbon, riverHues, strand, toward, wavefront, type Hues } from "./river-draw";
 import type { MapNode, NodeState } from "./scene";
 import { SHAPE, shapeOf } from "./shapes";
@@ -149,7 +149,7 @@ class AtlasScene {
       if (this.f.lit) {
         hues = stream.related ? { ...hues, rim: mix(this.land, this.p.cs.primary, 0.75) } : toward(hues, this.land, 0.72 * stream.fade);
       }
-      if (stream.quiet) hues = toward(hues, this.land, 0.5);
+      if (stream.quiet) hues = toward(hues, this.land, 0.35);
       return { stream, water: see(stream.channel, this.f.camera), hues };
     });
     for (const group of [drawn.filter((d) => !d.stream.related), drawn.filter((d) => d.stream.related)]) {
@@ -183,12 +183,12 @@ class AtlasScene {
         ribbon(this.p, water, 1, 0, () => coming);
         banks(this.p, water, stream.front, 1, this.f.flow * 14, 3, 5, 1.1, toned(0.75));
         const rim = toned(0.55);
-        ribbon(this.p, water, stream.front, 1.6, () => rim);
+        ribbon(this.p, water, stream.front, RIM_WIDTH, () => rim);
         break;
       }
       default:
         // A river that rests has no rim, which halves what it takes to draw.
-        if (!stream.quiet) ribbon(this.p, water, stream.front, 1.6, (t) => mix(this.land, hues.rim, 0.55 + 0.45 * t));
+        if (!stream.quiet) ribbon(this.p, water, stream.front, RIM_WIDTH, (t) => mix(this.land, hues.rim, 0.55 + 0.45 * t));
     }
   }
 

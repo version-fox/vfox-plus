@@ -16,17 +16,19 @@ package picture
 
 // The rivers of the map: the water that comes from a plugin, runs through a
 // version of it and reaches the projects that use it. They lie on the ground of
-// the world, so that they turn and narrow with the view. The water follows the
-// course, the rim of a river a little wider under it, and its current is short
-// strokes that drift downstream. Nothing as large as a river is drawn as a path,
-// whose mask would grow the glyph atlas of the toolkit
-// (docs/en/dev/memory.md#motion-and-memory). On the processor of a computer, a
-// large turned shape costs many times as much as an upright one, so there the
-// water is a string of discs; on a GPU and on phones, which keep what each frame
-// draws, turned bars, which are fewer.
+// the world, so that they turn and narrow with the view, and show no wider than a
+// width in dp, well under that of the nodes that they join, however close the
+// view is. The water follows the course, the rim of a river a little wider under
+// it, and its current is short strokes that drift downstream. Nothing as large as
+// a river is drawn as a path, whose mask would grow the glyph atlas of the
+// toolkit (docs/en/dev/memory.md#motion-and-memory). On the processor of a
+// computer, a large turned shape costs many times as much as an upright one, so
+// there the water is a string of discs; on a GPU and on phones, which keep what
+// each frame draws, turned bars, which are fewer.
 
 import (
 	"math"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 
@@ -35,9 +37,13 @@ import (
 
 const (
 	// riverSteps is how many places along its way a river is measured at, and
-	// discSpacing how far apart the discs of its water are, of their width.
+	// discSpacing how far apart the discs of its water are, of the width of the
+	// narrowest of them, at most maxDiscs: a river that runs sideways is narrower in
+	// its middle than at its ends, and one that is long and narrow needs many discs,
+	// or its water would break into dots.
 	riverSteps  = 22
 	discSpacing = 0.3
+	maxDiscs    = 512
 	// riverStrokes is how many strokes of the current a river has, and
 	// strokeBars how many bars each is drawn with.
 	riverStrokes = 4
@@ -46,6 +52,16 @@ const (
 	strokeLength = 0.09
 	// riverRise is how far over the ground a river lies.
 	riverRise = 0.01
+
+	// riverWidest is how wide a river shows at the most, in dp, where a node is 30
+	// across; crowdWidest that of a river of a crowded map, whose nodes are 26
+	// across, and crowdResting that of its rivers that rest, which are lines, so
+	// that the ground shows between them.
+	riverWidest  = 12
+	crowdWidest  = 7
+	crowdResting = 2.5
+	// rimWidth is how much wider than the water the rim of a river is, on each side.
+	rimWidth = 1
 )
 
 // ground is a point of the ground of the world.
@@ -56,6 +72,9 @@ type ground struct{ x, z float64 }
 type channel struct {
 	course   [4]ground
 	from, to float64
+	// widest is how wide the river shows at the most, in dp, or 0 for as wide as the
+	// view has it.
+	widest float32
 	// seed makes the banks and the current of a river its own.
 	seed float64
 }
@@ -94,12 +113,23 @@ func (c channel) see(cam camera) water {
 		}
 		w.at[i] = middle
 		w.normal[i] = point{float32(nx), float32(ny)}
-		w.half[i] = float32(wide)
+		w.half[i] = within(float32(wide), c.widest/2)
 		if i > 0 {
 			w.length += float32(math.Hypot(float64(middle.x-w.at[i-1].x), float64(middle.y-w.at[i-1].y)))
 		}
 	}
 	return w
+}
+
+// within is half of the width of a river that shows no wider than twice most: half where
+// that is small next to most, and never more than most, so that the river tapers and its
+// banks swell on the way as they did, less and less as the view comes closer. A most of 0
+// leaves half as it is.
+func within(half, most float32) float32 {
+	if most <= 0 {
+		return half
+	}
+	return most * float32(math.Tanh(float64(half/most)))
 }
 
 // point is the point of the course at t, from 0 at the source to 1 at the mouth.
@@ -137,8 +167,8 @@ func (w *water) ribbon(p *ui.Painter, front, grow float32, paint func(t float32)
 		}
 		return
 	}
-	width := w.half[0] + w.half[riverSteps] + 2*grow
-	n := min(max(int(w.length/max(width*discSpacing, 1.5)), 8), 128)
+	narrowest := 2 * (slices.Min(w.half[:]) + grow)
+	n := min(max(int(w.length/max(narrowest*discSpacing, 1.2)), 8), maxDiscs)
 	for i := range n + 1 {
 		t := float32(i) / float32(n)
 		at, _, half := w.span(t)
@@ -180,7 +210,7 @@ func (w *water) current(p *ui.Painter, flow float64, front float32, seed float64
 		speed := 0.17 + 0.035*float64((k*7)%riverStrokes)
 		start := float32(frac(seed*0.37+float64(k)/riverStrokes+flow*speed)) * front
 		lane := float32(frac(float64(k)*0.618+seed*0.13)-0.5) * 1.1
-		col, width := light, float32(1.6)+float32(k%3)*0.5
+		col, width := light, float32(1.2)+float32(k%3)*0.4
 		if k%3 == 0 {
 			col = deep
 		}

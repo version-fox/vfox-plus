@@ -18,8 +18,8 @@ package picture
 // band of versions: each plugin stands with the version that it shows
 // (scene.Map.Merged) in rows at the back, in as many columns as the window has
 // room for, and the projects and the global versions in rows at the front. The map
-// grows taller with its rows, up to a height, and its rivers rest narrow and
-// pale until what they join is pointed at.
+// grows taller with its rows, up to a height, and its rivers rest as pale lines
+// until what they join is pointed at.
 
 import (
 	"cmp"

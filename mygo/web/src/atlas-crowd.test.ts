@@ -22,6 +22,7 @@ import {
 } from "./atlas-model";
 import { shorten } from "./dom";
 import { setLang } from "./i18n";
+import { CROWD_RESTING, CROWD_WIDEST, see } from "./river";
 import { crowded, merged, missedBy, nodeSays, type MapLink, type MapNode, type SceneMap } from "./scene";
 import { Motions } from "./spring";
 
@@ -203,6 +204,25 @@ describe("a crowded map", () => {
     expect(frame(10080).flowing).toBe(false);
     state.focusVisible = true;
     expect(frame(10120).flowing).toBe(true);
+  });
+
+  it("rests its rivers as thin lines, and lets the others be a little wider, but far from the size of a node", () => {
+    for (const width of [358, 700, 1072, 2400]) {
+      const { map, crowd } = layOut(tools(20, 2), width, 1);
+      const camera = atlasCamera({ w: width, h: Math.round(crowd!.height) }, 0, PITCH, crowd);
+      const looks = new Map(map.nodes.map((n) => [n.id, { grow: 0, fade: 0 }]));
+      const lit = { lit: "plugin:sdk00", lineage: new Set(["plugin:sdk00", "global"]) };
+      for (const frame of [{ lit: "", lineage: new Set<string>() }, lit]) {
+        const rivers = streams({ map, camera, ...frame, looks, reveal: 1 });
+        for (const river of rivers) {
+          const widest = Math.max(...see(river.channel, camera).steps.map((place) => 2 * place.half));
+          const limit = river.quiet ? CROWD_RESTING : CROWD_WIDEST;
+          expect(river.channel.widest).toBe(limit);
+          expect(widest, `${width} px`).toBeLessThanOrEqual(limit);
+          expect(widest, `${width} px`).toBeLessThan(CROWD_SIZE * 0.45);
+        }
+      }
+    }
   });
 
   it("rests its rivers narrow and pale until what they join is lit", () => {

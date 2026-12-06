@@ -127,7 +127,7 @@ export function current(p: Painter, water: Water, flow: number, front: number, s
       if (next.t <= front) pieces.push([last.point, next.point]);
       last = next;
     }
-    p.bars(pieces, 1.6 + (k % 3) * 0.5, k % 3 === 0 ? deep : light);
+    p.bars(pieces, 1.2 + (k % 3) * 0.4, k % 3 === 0 ? deep : light);
   }
 }
 

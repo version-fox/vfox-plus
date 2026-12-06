@@ -687,8 +687,8 @@ type stream struct {
 	// the lineage of the lit one.
 	front   float32
 	related bool
-	// quiet is a river of a crowded map that rests: narrow, pale and with no
-	// current, until what it joins is pointed at.
+	// quiet is a river of a crowded map that rests: a pale line with no current,
+	// until what it joins is pointed at.
 	quiet bool
 	seed  float64
 }
@@ -760,13 +760,18 @@ func (a *atlas) streams(cam camera, cs *kit.Palette, land ui.Color) []stream {
 		switch {
 		case a.crowd != nil:
 			// Many rivers are narrow, so that the ground shows between them.
-			course.from, course.to = 0.07+0.015*users, 0.07
+			course.from, course.to, course.widest = 0.035+0.008*users, 0.035, crowdWidest
 		case mouth.Kind == scene.KindVersion:
-			course.from, course.to = 0.34, 0.25
+			course.from, course.to, course.widest = 0.17, 0.125, riverWidest
 		default:
-			course.from, course.to = 0.13+0.035*users, 0.12
+			course.from, course.to, course.widest = 0.065+0.018*users, 0.06, riverWidest
 		}
-		s := stream{water: course.see(cam), hues: riverHues(cs, land, version.Sdk), link: link, seed: seed}
+		related := a.lit != "" && a.lineage[link.From] && a.lineage[link.To]
+		quiet := a.crowd != nil && !related && link.State == scene.StateReady
+		if quiet {
+			course.widest = crowdResting
+		}
+		s := stream{water: course.see(cam), hues: riverHues(cs, land, version.Sdk), link: link, seed: seed, related: related, quiet: quiet}
 		// The rivers flow in from the springs as the map appears.
 		start := float32(0)
 		if a.crowd == nil && mouth.Kind != scene.KindVersion {
@@ -788,7 +793,6 @@ func (a *atlas) streams(cam camera, cs *kit.Palette, land ui.Color) []stream {
 			s.front = min(s.front, progress)
 		}
 		if a.lit != "" {
-			s.related = a.lineage[link.From] && a.lineage[link.To]
 			fade := max(a.looks[link.From].fade, a.looks[link.To].fade)
 			if s.related {
 				s.hues.rim = mix(land, cs.Primary, 0.75)
@@ -796,9 +800,8 @@ func (a *atlas) streams(cam camera, cs *kit.Palette, land ui.Color) []stream {
 				s.hues = s.hues.toward(land, 0.72*fade)
 			}
 		}
-		if a.crowd != nil && !s.related && link.State == scene.StateReady {
-			s.quiet = true
-			s.hues = s.hues.toward(land, 0.5)
+		if s.quiet {
+			s.hues = s.hues.toward(land, 0.35)
 		}
 		streams = append(streams, s)
 	}
@@ -828,12 +831,12 @@ func (a *atlas) bed(p *ui.Painter, cs *kit.Palette, land ui.Color, s *stream) {
 		coming := a.faded(land, s, mix(land, cs.Tertiary, 0.14))
 		s.water.ribbon(p, 1, 0, func(float32) ui.Color { return coming })
 		s.water.banks(p, s.front, 1, float32(a.drift()*14), 3, 5, 1.1, a.faded(land, s, mix(land, cs.Tertiary, 0.75)))
-		s.water.ribbon(p, s.front, 1.6, func(float32) ui.Color { return a.faded(land, s, mix(land, cs.Tertiary, 0.55)) })
+		s.water.ribbon(p, s.front, rimWidth, func(float32) ui.Color { return a.faded(land, s, mix(land, cs.Tertiary, 0.55)) })
 	default:
 		// A river that rests has no rim, which halves what it takes to draw.
 		if !s.quiet {
 			rim := s.hues.rim
-			s.water.ribbon(p, s.front, 1.6, func(t float32) ui.Color { return mix(land, rim, 0.55+0.45*t) })
+			s.water.ribbon(p, s.front, rimWidth, func(t float32) ui.Color { return mix(land, rim, 0.55+0.45*t) })
 		}
 	}
 }
