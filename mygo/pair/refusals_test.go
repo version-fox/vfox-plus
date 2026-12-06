@@ -137,6 +137,13 @@ func TestTheAnswersThatSaySomethingWasMadeAreJSON(t *testing.T) {
 			t.Errorf("%s: %d %q: %s", name, answer.status, answer.header.Get("Content-Type"), answer.body)
 		}
 	}
+	// The install of vfox goes on in the background, into the home of the test: it ends before the folders of the
+	// test are removed, or the removal meets what it is writing.
+	for until := time.Now().Add(30 * time.Second); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
+		if _, text := webGet(t, base+"/api/vfox/installer", session); strings.Contains(text, `"phase":"done"`) || strings.Contains(text, `"phase":"failed"`) {
+			break
+		}
+	}
 	// The answer that ends the connection is whole, and says that it does.
 	answer := call(t, http.MethodPost, base+"/api/quit", session, ``, nil)
 	if length := answer.header.Get("Content-Length"); length != strconv.Itoa(len(answer.body)) || !answer.closed ||
