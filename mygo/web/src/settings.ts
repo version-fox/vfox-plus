@@ -24,6 +24,7 @@ import { repeat } from "lit-html/directives/repeat.js";
 import { api, confirmDlg, copyText, messageOf, showError, snack, type ConfigEntry, type Pairing, type WebState } from "./api";
 import { MAX_PORT, MIN_PORT, portOf } from "./checks";
 import { loadInventory, refreshAll } from "./data";
+import { devicesSection, loadDevices } from "./devices";
 import { formatEnvironmentLines, invalidLinesText, parseEnvironmentLines } from "./environment-lines";
 import { environmentName } from "./environment-text";
 import { chosenEnvironment } from "./environments";
@@ -32,6 +33,7 @@ import { openMenu, openSheet } from "./overlay";
 import { update } from "./render";
 import { LOCAL } from "./scope";
 import { vfoxConfig } from "./sdk-options";
+import { sessionEnded } from "./session";
 import { state } from "./state";
 import { groupHeader, icon, pageHeader, spinner } from "./ui";
 
@@ -42,9 +44,11 @@ interface Fields {
   language: string;
   /** The port as it is typed, until it is set. */
   port: string | null;
+  /** Why the port that was typed is not set, until it is edited again: the computer refused it, or it is none. */
+  portProblem: string;
 }
 
-const fields: Fields = { vfoxExecutable: "", environment: "", language: "system", port: null };
+const fields: Fields = { vfoxExecutable: "", environment: "", language: "system", port: null, portProblem: "" };
 
 /**
  * What was typed into a field of the application and not saved yet, which the field shows in the place of what the computer
@@ -106,6 +110,8 @@ export function loadWeb(): void {
     .catch(() => {
       /* the card keeps what it had */
     });
+  // The devices that are paired change with the connections, and the computer says so by the same event.
+  void loadDevices();
 }
 
 /** Reads what the page of the settings shows and is out of date. */
@@ -166,6 +172,8 @@ interface WebRow {
   title: string;
   control: unknown;
   help?: string;
+  /** Why what the control holds is not set, which takes the place of the help. */
+  problem?: string;
 }
 
 // A row of a segmented list of the settings: an icon of its own, its title, what the control cannot say, and the control,
@@ -173,7 +181,11 @@ interface WebRow {
 function webRow(row: WebRow) {
   return html`<div class="item setting">
     <span class="icon-tile">${icon(row.icon)}</span>
-    <span class="grow"><b>${row.title}</b>${row.help ? html`<span class="muted t-label">${row.help}</span>` : nothing}</span>
+    <span class="grow"><b>${row.title}</b>${row.problem
+      ? html`<span class="bad t-label" role="alert">${row.problem}</span>`
+      : row.help
+        ? html`<span class="muted t-label">${row.help}</span>`
+        : nothing}</span>
     ${row.control}
   </div>`;
 }
@@ -181,19 +193,58 @@ function webRow(row: WebRow) {
 const webSwitch = (id: string, on: boolean, title: string, toggle: () => void) =>
   html`<button type="button" class="switch" role="switch" id=${id} aria-checked=${on} aria-label=${title} @click=${toggle}></button>`;
 
-export async function putWeb(change: Record<string, unknown>): Promise<void> {
+/** Changes how other devices connect; what the computer refused with, in its words, or null where it took the change. */
+export async function changeWeb(change: Record<string, unknown>): Promise<string | null> {
   try {
     state.web = (await api("/api/web", { method: "PUT", body: JSON.stringify(change) })) as WebState;
   } catch (error) {
-    showError(messageOf(error));
+    return messageOf(error);
   }
+  update();
+  return null;
+}
+
+/** Changes how other devices connect, and says in a message what the computer refused with. */
+export async function putWeb(change: Record<string, unknown>): Promise<void> {
+  const refusal = await changeWeb(change);
+  if (refusal === null) return;
+  showError(refusal);
   update();
 }
 
+// Turning other devices off, and moving them to another port, end every session of the computer, this browser's too: the
+// computer answers first and ends them a moment later. Both ask first, and say that this browser and every paired device pair
+// again; once the computer has changed, the page says that it lost its connection, where it pairs again, instead of reconnecting.
 async function toggleRemote(web: WebState): Promise<void> {
-  if (!web.remote && !(await confirmDlg(t("webRemoteTitle"), t("webRemoteBody"), t("webRemoteOk"), false))) return;
+  if (web.remote) {
+    if (!(await confirmDlg(t("webRemoteOffTitle"), t("webRemoteOffBody"), t("webRemoteOffOk"), true))) return;
+    const refusal = await changeWeb({ remote: false });
+    if (refusal !== null) {
+      showError(refusal);
+      return;
+    }
+    state.pairing = null;
+    sessionEnded(t("webRemoteOffDone"));
+    return;
+  }
+  if (!(await confirmDlg(t("webRemoteTitle"), t("webRemoteBody"), t("webRemoteOk"), false))) return;
   state.pairing = null;
-  await putWeb({ remote: !web.remote });
+  await putWeb({ remote: true });
+}
+
+/** Moves other devices to another port, once that is confirmed. A port that the computer cannot listen on is refused and saved nowhere: the settings say why. */
+async function changePort(port: number): Promise<void> {
+  if (!(await confirmDlg(tf("webPortTitle", { port }), t("webPortBody"), t("webPortOk"), true))) {
+    update();
+    return;
+  }
+  const refusal = await changeWeb({ port });
+  if (refusal !== null) {
+    fields.portProblem = refusal;
+    update();
+    return;
+  }
+  sessionEnded(tf("webPortChanged", { port }));
 }
 
 async function quit(): Promise<void> {
@@ -208,17 +259,27 @@ async function quit(): Promise<void> {
 
 function webRows(web: WebState) {
   const port = html`<input id="webPort" type="number" min="1024" max="65535" .value=${live(fields.port ?? String(web.port))} aria-label=${t("webPort")}
-    @input=${(event: Event) => (fields.port = (event.target as HTMLInputElement).value)}
+    @input=${(event: Event) => {
+      fields.port = (event.target as HTMLInputElement).value;
+      fields.portProblem = "";
+      update();
+    }}
     @change=${(event: Event) => {
+      // The field shows the port that is set again, whatever comes of this, until it is edited.
       fields.port = null;
+      fields.portProblem = "";
       const chosen = portOf((event.target as HTMLInputElement).value);
       if (chosen === null) {
-        // What the computer would answer, said before it is asked, and the field shows the port that is set.
-        showError(tf("refusalInvalidPort", { min: MIN_PORT, max: MAX_PORT }));
+        // What the computer would answer, said before it is asked.
+        fields.portProblem = tf("refusalInvalidPort", { min: MIN_PORT, max: MAX_PORT });
         update();
         return;
       }
-      void putWeb({ port: chosen });
+      if (chosen === web.port) {
+        update();
+        return;
+      }
+      return changePort(chosen);
     }}>`;
   const pair = html`<button type="button" class="btn tonal" id="webPair" @click=${() => showPairing()}>${t("pairShowCode")}</button>`;
   return html`${webRow({
@@ -227,7 +288,7 @@ function webRows(web: WebState) {
       control: webSwitch("webRemote", web.remote, t("webRemote"), () => toggleRemote(web)),
     })}
     ${web.remote
-      ? html`${webRow({ icon: "tune", title: t("webPort"), control: port, help: t("webPortHelp") })}
+      ? html`${webRow({ icon: "tune", title: t("webPort"), control: port, help: t("webPortHelp"), problem: fields.portProblem })}
           ${web.error
             ? html`<div class="item"><span class="grow bad t-label">${webError(web.error)}</span></div>`
             : web.listening
@@ -444,6 +505,7 @@ export function settingsPage() {
       ${groupHeader(t("webH"), undefined, "h-web")}
       <div class="list" id="webList">${state.web ? webRows(state.web) : spinner()}</div>
     </section>
+    ${devicesSection()}
     <section class="group">
       ${groupHeader(t("app"), undefined, "h-gui")}
       <div class="list" id="appList">

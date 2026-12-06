@@ -60,6 +60,12 @@ shows the code there, too, which is how a computer without a window (lightweight
 pairs a phone. The interface shows it in a dialog, with the link, *Copy link*, *New code* and
 the fingerprint of the certificate.
 
+Turning *Other devices* off, and moving to another port, end the connection of the device that
+does it, too, so both ask first and say that this device and every paired device have to pair
+again. Once vfox-plus has done it, the interface says that it lost its connection, and *Pair
+again* leads to the page of the gateway, where a new link pairs it. A port that another program
+has is refused, with the reason, and nothing changes: the device stays paired.
+
 ![The connections in the settings of a paired interface, on a phone](https://iili.io/oBr2aCg.png)
 
 ### Paired devices
@@ -73,6 +79,11 @@ To end the access of one device, choose *Revoke* on its row and confirm. Its ses
 once, and so do the sessions of the devices that it invited: a phone that you paired through the
 gateway, say, is revoked with the gateway. The links that they made and nobody used stop
 working, too. A device that was revoked can pair again with a new link.
+
+The interface of the gateway lists them too, and marks the one that it is connected through
+(*This connection*). Revoking that one, or a device that invited it, ends the connection of the
+interface itself: the question says so, and afterwards the interface says that it lost its
+connection and where to pair again.
 
 ## Publishing to the internet
 

@@ -794,7 +794,17 @@ Grouped in segmented lists:
   (`webDeviceInvitedBy`, or `webDeviceInvitedByGone` when that one is paired no longer), and ends in a button
   *Revoke* (`webDeviceRevoke`) that asks first, in a dialog of the destructive kind (`webDeviceRevokeTitle`,
   `webDeviceRevokeBody`). While no device is paired the group is left out: an empty list would say nothing that the code
-  above does not. While the lightweight mode is on and other devices are allowed, *Quit vfox+* (`webQuit`,
+  above does not. The web interface is one of the devices that connect, and so its page goes by these rules:
+  it asks before it turns other devices off (`webRemoteOffTitle`) and before it moves them to another port
+  (`webPortTitle`), in questions of the destructive kind that say that this browser and every paired device must pair
+  again, since both end every session of the computer, this browser's too; the computer answers first, and the page
+  then says in a message that stays, and not by reconnecting for ever, that it lost its connection (`webRemoteOffDone`,
+  `webPortChanged`), with *Pair again* (`pairAgain`), which leads to the page of the gateway. A port that the computer
+  cannot listen on is refused (409, `refusalPortUnavailable`) and saves nothing: the row of the port says why, in the
+  words of the computer, and the field holds the port that is set again. The row of the device that the page is
+  connected through is marked (`webDeviceThis`), and the question before revoking it, or a device that invited it, says
+  that this browser's connection ends with it (`webDeviceRevokeThisBody`); afterwards the page says so
+  (`webDeviceRevoked`) as it does of the others. While the lightweight mode is on and other devices are allowed, *Quit vfox+* (`webQuit`,
   a tonal button in every interface, since the confirmation that it asks is the one in the colour of errors)
   ends the application after that confirmation, which closing the window no longer does. With no
   window, the application has an icon in the tray (`trayToolTip` says what it is) whose menu has

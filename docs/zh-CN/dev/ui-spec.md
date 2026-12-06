@@ -485,7 +485,13 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   `webDevicePhone` 或 `webDeviceOther`，后面用间隔号接上它自报的内容，如*浏览器 · Firefox · Windows*），各行说明它什么时候配对、
   最近什么时候有请求（`webDeviceSeen`）、从哪个地址配对（`webDeviceFrom`）、由哪台设备邀请（`webDeviceInvitedBy`，那台设备已不再配对时
   是 `webDeviceInvitedByGone`），末尾是*撤销*按钮（`webDeviceRevoke`），点击后先确认，对话框是破坏性的那种（`webDeviceRevokeTitle`、
-  `webDeviceRevokeBody`）。没有设备配对时这一组不显示：空列表说不出上面的二维码没说过的东西。轻量模式开启且其他设备已允许时，
+  `webDeviceRevokeBody`）。没有设备配对时这一组不显示：空列表说不出上面的二维码没说过的东西。网页界面本身就是连接的设备之一，
+  所以它的页面遵循这些规则：关闭其他设备（`webRemoteOffTitle`）和改用另一个端口（`webPortTitle`）之前先询问，询问是破坏性的那种，并说明
+  这个浏览器和所有已配对的设备都需要重新配对，因为两者都会结束电脑的全部会话，这个浏览器的也不例外；电脑先回答，页面随后用一条常驻的消息
+  说明它已断开连接（`webRemoteOffDone`、`webPortChanged`），而不是无休止地重连，并给出*重新配对*（`pairAgain`），它通向网关的页面。
+  电脑无法监听的端口会被拒绝（409，`refusalPortUnavailable`）且不保存任何内容：端口那一行用电脑的话说明原因，文本框恢复为已设置的端口。
+  页面所连接的那台设备的行有标记（`webDeviceThis`），撤销它，或撤销邀请过它的设备之前，询问会说明这个浏览器的连接会随之结束
+  （`webDeviceRevokeThisBody`）；之后页面会这么说（`webDeviceRevoked`），对其他设备也是如此。轻量模式开启且其他设备已允许时，
   *退出 vfox+*（`webQuit`，在每个界面里都是填充色调的“tonal”按钮，因为它所要求的确认才是用错误色的那个）在确认之后结束应用，因为关闭窗口不再退出它。没有窗口时，应用在托盘里有一个
   图标（`trayToolTip` 说明它是什么），菜单有*打开 vfox+*（`trayOpen`）和*退出 vfox+*（`webQuit`，不再确认：没有窗口可以问）。图标是应用图标的狐狸，不带底板；见
   [架构](architecture.md#托盘)。

@@ -377,6 +377,24 @@ export interface WebState {
   lightweight: boolean;
 }
 
+/** A device that is paired with the computer (GET /api/devices). */
+export interface Device {
+  id: string;
+  /** browser, gateway, phone or other. */
+  kind: string;
+  /** What the device says of itself, such as `Firefox · Windows`, in every language the same; left out where it says nothing. */
+  name?: string;
+  /** Where it paired from. */
+  address?: string;
+  /** Times in UTC. */
+  pairedAt: string;
+  lastSeenAt: string;
+  /** The ID of the device whose link paired this one, left out for a link that the computer made. */
+  invitedBy?: string;
+  /** Whether it is the device that asks: the one that this page is connected through. */
+  current: boolean;
+}
+
 export interface Pairing {
   url: string;
   svg: string;

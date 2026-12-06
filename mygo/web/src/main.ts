@@ -180,7 +180,8 @@ function connectEvents(): void {
   es.onerror = () => {
     setLive(false);
     es.close();
-    window.setTimeout(connectEvents, 3000);
+    // A session that ended, with a change that this page asked for, has nothing to reconnect to: the page said where to pair again.
+    if (!state.ended) window.setTimeout(connectEvents, 3000);
   };
   // The events of another environment than the one that is shown change the list of them only.
   const shown = (event: Event) => eventEnvironment((event as MessageEvent<string>).data) === state.environment;

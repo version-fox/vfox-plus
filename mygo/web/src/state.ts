@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { DoctorReport, Environments, Installer, Inventory, Pairing, Projects, Shells, SystemSDKs, Task, TaskStatus, WebState } from "./api";
+import type { Device, DoctorReport, Environments, Installer, Inventory, Pairing, Projects, Shells, SystemSDKs, Task, TaskStatus, WebState } from "./api";
 import type { Route } from "./route";
 import type { Pipeline, Scene } from "./scene";
 import { LOCAL } from "./scope";
@@ -83,6 +83,14 @@ export const state = {
   /** The plugin whose details the toolchain shows. */
   detail: null as DetailState | null,
   web: null as WebState | null,
+  /** The devices that are paired with the computer, as it said them last; null until it says. */
+  devices: null as Device[] | null,
+  /** Why the computer could not say them; empty where it did. */
+  devicesError: "",
+  /** Whether the computer has no list of the paired devices (an older vfox+), which the settings then leave out. */
+  devicesUnsupported: false,
+  /** Whether the session of this browser ended, which the page said: it does not try to reconnect to what is gone. */
+  ended: false,
   pairing: null as Pairing | null,
   live: false,
   langMode: "system" as string,
@@ -105,9 +113,9 @@ export function forgetEnvironmentData(): void {
 }
 
 // setLive notes whether the events of the application arrive; while they do not,
-// the page says that it reconnects.
+// the page says that it reconnects, unless its session ended: the page said so, and there is nothing to reconnect to.
 export function setLive(v: boolean): void {
   state.live = v;
   const offline = document.getElementById("offline");
-  if (offline) offline.hidden = v;
+  if (offline) offline.hidden = v || state.ended;
 }
