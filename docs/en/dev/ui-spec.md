@@ -189,9 +189,14 @@ has the computer check it again.
 
 - `installVfoxLooking` with a loading indicator while the release is looked for;
 - then what is installed where (`installVfoxPlan`, with `installVfoxReplaces` and
-  `installVfoxInsteadOf` where they apply), `installVfoxOrTerminal` with the commands of the
-  package managers, each with its name (`installVfoxUnsigned`) and a copy button,
-  `installVfoxRelease`, and the actions `actionCancel` and `installVfoxConfirm`;
+  `installVfoxInsteadOf` where they apply), and under `installVfoxOrTerminal` the other
+  [ways to install vfox](vfox-cli-contract.md#installing-vfox), each with its name (`installVfoxScript` for
+  the install script of vfox, the name of the package manager otherwise, `installVfoxUnsigned` for a repository
+  that signs nothing), what to know of it (the script: `installVfoxNoteScript`, and `installVfoxNoteMirror` where
+  the update mirror serves it) and a copy button: first `installVfoxNoAdministrator` and the ways that need no
+  administrator, then a text button with a chevron, `installVfoxMore`, that opens the ways that need one, folded
+  at first and absent where there are none; `installVfoxRelease`, and the actions `actionCancel` and
+  `installVfoxConfirm`;
 - `installVfoxDownloading` with the wavy progress and the percentage, then `installVfoxWriting`
   with an indeterminate one; `actionClose` leaves it running;
 - at the end `installVfoxDone` and, on the computer, `installVfoxActivate` and
@@ -203,7 +208,8 @@ The web interface offers the installer once the computer says that it installs v
 the computer where it runs and was reached. Its `installVfoxActivate` names the terminals of the
 computer, where it is not run, and it has no `installVfoxInsteadOf`, as it is told of no chosen
 executable. Its dialog, a sheet at the bottom of a narrow window, keeps its actions in view while
-the commands scroll.
+the commands scroll. A computer with an older vfox+ names no way and none that needs an administrator, so the web
+interface lists what it sends under `installVfoxOrTerminal` alone, without `installVfoxNoAdministrator`.
 
 The phone app offers the installer as the web interface does, where vfox is missing, or broken
 on the computer or in an environment that was reached, with `installVfoxUpdate` under the strip

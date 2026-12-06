@@ -252,7 +252,7 @@ vfox 变化时用 `vfxtool capture` 重抓夹具，按
 | 项目 | 项目页，以及停在页首的总览（带页面标题与“待处理”，双主题、双语言）：`projects`、`overview`、`dark-overview`、`zh-overview`、`zh-projects` |
 | `VFOX_PLUS_E2E_SHELLS=windows` | 带全部健康检查结果的总览 `system-overview`、有改动版本的详情 `finding-drift`、本机上不由 vfox 管理的 SDK `system`，展开了 Windows PowerShell 的 Windows 终端 `terminals`，以及展开的电脑上缺少的终端 `terminals-more` |
 | `VFOX_PLUS_E2E_ENVIRONMENTS` | 电脑之外的两个 WSL 发行版、一个开发容器，以及设置里的一台 SSH 主机：某个发行版的总览 `environment`，全部环境的列表 `environments` |
-| 没有 vfox 的电脑，发布信息由截图程序提供 | 说明此事并提供安装的页面 `vfox-missing`，以及安装会做什么（英文与简体中文）：`install-vfox`、`zh-install-vfox` |
+| 没有 vfox 的电脑，发布信息由截图程序提供 | 说明此事并提供安装的页面 `vfox-missing`，以及安装会做什么（英文与简体中文）：`install-vfox`、`zh-install-vfox`，以及英文版里展开需要管理员的方式的 `install-vfox-more` |
 | 配置档案 | vfox-plus 为它认识的插件（Java、Flutter、Node.js）提供的功能：`java-installed`、`java-available`、`java-choose`、`java-temurin`、`java-install-name`、`java-all`、`flutter-available`、`options`、`options-mirror`、`zh-options`、`zh-java-available`、`options-aliases`、`alias-set`、`link-manual` |
 | Python | Python 的选项与 GraalPy 构建的筛选：`python-options`、`python-install-method` 与 `python-graalpy-community`，深色主题下为 `dark-python-options` |
 | `VFOX_PLUS_E2E_WINDOW=540x960` | 窄布局（窗口窄于 600 dp，且与壁纸正中的图案一样宽，否则更窄的窗口两侧会露出它）：滚动到“在用版本”的总览与一个插件的页面 `compact-overview`、`compact-detail` |
@@ -264,7 +264,7 @@ vfox 变化时用 `vfxtool capture` 重抓夹具，按
 显示的是 `192.168.1.20`：家用网络常见的那种地址，每次运行都一样，也不属于任何一台机器；没有网络、因而没有
 自己地址的沙箱，也就有了一个可以给手机配对的地址。它也可以被告知实际不存在的运行环境：`VFOX_PLUS_E2E_ENVIRONMENTS`
 是一个 JSON 数组（见 [`mygo/environments_e2e.go`](../../../mygo/environments_e2e.go)），其中每个环境都在这台电脑上
-运行假 vfox，设置里的 SSH 主机也一样；`ssh` 类型的环境可以说明无法连接的原因（`Failure`）。为了让图片不依赖机器上的程序，它在 PATH 上不查找任何用于推荐插件的命令，也不查找安装 vfox 时列出的包管理器，只认
+运行假 vfox，设置里的 SSH 主机也一样；`ssh` 类型的环境可以说明无法连接的原因（`Failure`）。为了让图片不依赖机器上的程序，它在 PATH 上不查找任何用于推荐插件的命令，也不查找安装 vfox 的各种方式所需的程序，只认
 `VFOX_PLUS_E2E_COMMANDS` 列出的命令，如 `python3=/usr/bin/python3,go=/usr/local/go/bin/go`
 （[`mygo/commands_e2e.go`](../../../mygo/commands_e2e.go)）；它扮演 `VFOX_PLUS_E2E_SHELLS` 指定系统（`linux`、`windows` 或
 `darwin`，不设时为本机系统）的 Shell，而不是机器上实际有的（[`mygo/commands_shells_e2e.go`](../../../mygo/commands_shells_e2e.go)）；它不查找其他工具安装的 SDK，只有设置了

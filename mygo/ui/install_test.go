@@ -31,9 +31,9 @@ func (ta *testApp) serveReleases(digested func([]byte) []byte) {
 	ta.releases.Store(testsupport.VfoxReleases(ta.t, runtime.GOARCH, []byte("#!/bin/sh\n"), digested))
 }
 
-// withHome gives the machine of the application the home folder home, such as a path of Linux: the folder of a test on
-// a host of Windows is none, and no folder of the user is known to install vfox into.
-func (ta *testApp) withHome(home string) { ta.environment["HOME"] = home }
+// withHome gives the machine of the application a home folder of Linux, /home/u: the folder of a test on a host of Windows
+// is none, and no folder of the user is known to install vfox into.
+func (ta *testApp) withHome() { ta.environment["HOME"] = "/home/u" }
 
 // withPrograms has programs of the names on the PATH of the machine of the application, such as those of package
 // managers.
@@ -73,12 +73,28 @@ func TestAMachineWithoutVfoxInstallsIt(t *testing.T) {
 		t.Skip("the program of the test is a script")
 	}
 	ta := missingApp(t, nil)
-	ta.withPrograms("apt-get", "brew")
+	ta.withPrograms("apt-get", "brew", "bash", "curl")
 	ta.openInstall()
 	ta.mustContain("vfox 1.1.0 from github.com/version-fox/vfox goes to ")
 	ta.mustContain("/.local/bin/vfox")
-	ta.mustText("apt (its packages are not signed)")
+	// The ways that need no administrator are listed: the install script of vfox, in the version that is shown,
+	// and Homebrew.
+	ta.mustText("Or run in a terminal")
+	ta.mustText("These need no administrator.")
+	ta.mustText("The install script of vfox")
+	ta.mustText("Installs into ~/.local/bin. Checks no digest of the download.")
+	ta.mustContain("/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)")
+	ta.mustText("Homebrew")
 	ta.mustText("brew install vfox")
+	// The way that needs an administrator is behind "more ways", which a person opens.
+	ta.mustText("More ways, which need an administrator")
+	if ta.text("apt (its packages are not signed)") || ta.containing("sudo apt-get install vfox") != 0 {
+		t.Fatalf("the way that needs an administrator is shown before it is asked for: %q", ta.texts())
+	}
+	ta.button("More ways, which need an administrator")
+	ta.settle()
+	ta.mustText("apt (its packages are not signed)")
+	ta.mustContain("sudo apt-get install vfox")
 	ta.snapshot("install-vfox")
 	// What is installed runs.
 	ta.runner.SetMissingExecutable(false)
@@ -96,7 +112,7 @@ func TestAMachineWithoutVfoxInstallsIt(t *testing.T) {
 
 func TestAnInstallThatDoesNotMatchSaysSoAndMayBeTriedAgain(t *testing.T) {
 	ta := missingApp(t, func([]byte) []byte { return []byte("other") })
-	ta.withHome("/home/u")
+	ta.withHome()
 	ta.openInstall()
 	ta.button("Install")
 	ta.until("the failure", func() bool { return ta.app.model().Installer.State().Phase == state.InstallFailed })

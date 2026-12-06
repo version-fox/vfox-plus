@@ -945,6 +945,10 @@ body.env-blocked .toolbarwrap{display:none}
 .installer h3{margin:16px 0 4px}
 .installer [data-manager]+[data-manager]{margin-top:12px}
 .installer [data-manager] p{margin:0}
+.installer [data-manager] p+p{margin-top:2px}
+.installer .moreways{margin:12px 0 4px}
+.installer .moreways summary{cursor:pointer;font-weight:500;color:var(--m3-primary);padding:4px 0}
+.installer .moreways[open] summary{margin-bottom:8px}
 .installer .cmdbox code{white-space:pre-wrap}
 /* with room around the buttons for their focus ring, which the scrolling body of the sheet would cut off; the bar reaches the
    edge of the body, below its 4 px of padding, so that no line of what scrolls under it shows there */

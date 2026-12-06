@@ -473,15 +473,23 @@ which `HEAD`, answered 405 otherwise, tells without starting anything.
 {"vfox": {"availability": "notFound", "activations": [], "error": "…"}, "phase": "planned",
  "plan": {"version": "1.1.0", "page": "https://github.com/version-fox/vfox/releases/tag/v1.1.0",
           "path": "/home/u/.local/bin/vfox",
-          "commands": [{"manager": "apt", "script": "echo … | sudo tee /etc/apt/sources.list.d/versionfox.list\n…",
-                        "unsigned": true}]}}
+          "commands": [{"id": "script", "manager": "install script",
+                        "script": "(cd \"$(mktemp -d)\" && curl -sSL … | bash -s -- --user --version 1.1.0)"},
+                       {"id": "apt", "manager": "apt", "script": "echo … | sudo tee /etc/apt/sources.list.d/versionfox.list\n…",
+                        "administrator": true, "unsigned": true}]}}
 ```
 
 - `phase` is `idle`, `planning`, `planned`, `downloading` (with `progress`, from 0 to 1, where the size is known),
   `writing`, `done` or `failed`; `error` says why it failed, in English. A `done` install made the environment use the
   vfox at `plan.path`, as its settings say when needed.
-- `plan.replaces` is true where a file is at `plan.path` already; `plan.commands` install vfox with the package managers
-  that the environment has, `unsigned` where the repository that they add signs nothing.
+- `plan.replaces` is true where a file is at `plan.path` already. `plan.commands` are the other ways to install vfox, which a
+  person runs in a terminal of the environment, those that need no administrator first
+  ([the contract](vfox-cli-contract.md#installing-vfox) lists them): `id` names the way (`script`, the install script of
+  vfox, `homebrew`, `scoop`, `winget`, `apt`, `dnf`, `yum` or `aur`); `administrator` is true for a way that needs an
+  administrator, which the clients keep behind a "more ways"; `unsigned` is true where the repository that it adds signs
+  nothing; `mirrored` is true for a script and a download that come through the update mirror of the settings. What is
+  false is left out. An older vfox+ sends neither `id`, `administrator` nor `mirrored`, so a client lists its commands as it
+  listed them, without saying that they need no administrator; a client that does not know a field ignores it.
 - An environment that is stopped is not started: planning there fails.
 
 ## Health

@@ -17,7 +17,8 @@ package screens
 // Installing vfox in an environment that has none, one that does not work or one
 // that is too old: the button beside what says so, and the dialog that says what
 // the computer would install where, has it installed once the person agrees and
-// shows how far it is, with the commands of the package managers for a terminal
+// shows how far it is, with the other ways for a terminal, those that need no
+// administrator first and the others behind "more ways"
 // (docs/en/dev/ui-spec.md#installing-vfox). The computer installs it, and goes on
 // when the dialog is closed.
 
@@ -80,8 +81,11 @@ type installDialog struct {
 	environment string
 	// update says that vfox is there already, and too old.
 	update bool
-	// copied is the command of a package manager that was copied last.
+	// copied is the command of a way that was copied last.
 	copied shellState
+	// more says that the ways that need an administrator are shown, which a person
+	// opens.
+	more bool
 	// asking is set while the computer is asked to install.
 	asking atomic.Bool
 	// told says that the computer has said where installing stands, and replanned
@@ -276,9 +280,8 @@ func (r *Root) installVfoxContent(c kit.Ctx, d *installDialog, res app.Resource[
 }
 
 // installVfoxPlan says what installing does, where it waits for the person
-// (planned), and offers the commands of the package managers of the environment,
-// which a person runs in a terminal there, and the page of the release, which the
-// phone opens.
+// (planned), and offers the other ways to install vfox, which a person runs in a
+// terminal of the environment, and the page of the release, which the phone opens.
 func (r *Root) installVfoxPlan(c kit.Ctx, d *installDialog, plan remote.InstallPlan, planned bool) {
 	cs := c.Colors()
 	say := func(text string, color ui.Color) {
@@ -294,25 +297,85 @@ func (r *Root) installVfoxPlan(c kit.Ctx, d *installDialog, plan remote.InstallP
 			say(message("installVfoxInsteadOf", "path", settings.VfoxExecutable), cs.OnSurfaceVariant)
 		}
 	}
-	if len(plan.Commands) > 0 {
-		kit.Label(c, i18n.Text("installVfoxOrTerminal"), kit.Type(kit.TitleSmall), cs.OnSurface, kit.Heading(), kit.Breakable()).Margin(4, 0, 0, 0)
-		for _, command := range plan.Commands {
-			name := command.Manager
-			if command.Unsigned {
-				name = message("installVfoxUnsigned", "manager", name)
-			}
-			ui.Column(c.Key("command/" + command.Manager)).Gap(4).Children(func() {
-				say(name, cs.OnSurfaceVariant)
-				r.copyCommand(c, "command", command.Script, &d.copied)
-			})
-		}
-	}
+	r.installVfoxWays(c, d, plan.Commands)
 	services := c.Services()
 	ui.Row(c.Context).Children(func() {
 		kit.Button(c, kit.ButtonSpec{
 			ID: "release", Kind: kit.TextButton, Icon: "openInNew", Label: i18n.Text("installVfoxRelease"),
 			OnClick: func() { r.sdkOpenLink(services, plan.Page) },
 		})
+	})
+}
+
+// installVfoxWays offers the ways to install vfox in a terminal: first those that need no
+// administrator, each with what to know of it and the script to copy, then, folded away
+// until a person opens them, those that need one. A computer with an older vfox+ names no
+// way and none that needs an administrator: its commands are listed as it listed them,
+// which does not say that they need none.
+func (r *Root) installVfoxWays(c kit.Ctx, d *installDialog, commands []remote.PackageCommand) {
+	cs := c.Colors()
+	var plain, administrator []remote.PackageCommand
+	named := false
+	for _, command := range commands {
+		named = named || command.ID != ""
+		if command.Administrator {
+			administrator = append(administrator, command)
+		} else {
+			plain = append(plain, command)
+		}
+	}
+	if len(plain) > 0 {
+		kit.Label(c, i18n.Text("installVfoxOrTerminal"), kit.Type(kit.TitleSmall), cs.OnSurface, kit.Heading(), kit.Breakable()).Margin(4, 0, 0, 0)
+		if named {
+			kit.Label(c, i18n.Text("installVfoxNoAdministrator"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+		}
+		for _, command := range plain {
+			r.installVfoxWay(c, d, command)
+		}
+	}
+	if len(administrator) == 0 {
+		return
+	}
+	icon := "expandMore"
+	if d.more {
+		icon = "expandLess"
+	}
+	ui.Row(c.Key("more")).Margin(4, 0, 0, 0).Children(func() {
+		kit.Button(c, kit.ButtonSpec{
+			ID: "moreWays", Kind: kit.TextButton, Icon: icon, Label: i18n.Text("installVfoxMore"),
+			OnClick: func() { d.more = !d.more },
+		})
+	})
+	kit.Collapsible(c, "ways", d.more, func() {
+		ui.Column(c.Context).Gap(12).Children(func() {
+			for _, command := range administrator {
+				r.installVfoxWay(c, d, command)
+			}
+		})
+	})
+}
+
+// installVfoxWay is a way to install vfox for a terminal: its name, with what a person
+// should know of it, and the script that they copy.
+func (r *Root) installVfoxWay(c kit.Ctx, d *installDialog, command remote.PackageCommand) {
+	cs := c.Colors()
+	name := command.Manager
+	switch {
+	case command.ID == "script":
+		name = i18n.Text("installVfoxScript")
+	case command.Unsigned:
+		name = message("installVfoxUnsigned", "manager", name)
+	}
+	ui.Column(c.Key("command/" + command.ID + "/" + command.Manager)).Gap(4).Children(func() {
+		kit.Label(c, name, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+		if command.ID == "script" {
+			note := i18n.Text("installVfoxNoteScript")
+			if command.Mirrored {
+				note += " " + i18n.Text("installVfoxNoteMirror")
+			}
+			kit.Label(c, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+		}
+		r.copyCommand(c, "command", command.Script, &d.copied)
 	})
 }
 

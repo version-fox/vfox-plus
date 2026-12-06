@@ -142,12 +142,21 @@ func (fd *pairDesktop) asksOfInstaller() []string {
 	return slices.Clone(fd.installerAsks)
 }
 
+// installWays are the ways to install vfox that a machine of goos has that has every program.
+func installWays(goos string) []vfoxinstall.Command {
+	release := vfoxinstall.Release{Tag: "v1.1.0", Version: "1.1.0", Page: installPage}
+	return vfoxinstall.Commands(goos, func(string) bool { return true }, vfoxinstall.Options{Release: release})
+}
+
 // installPlanned is an installer of an environment of goos whose vfox is
 // availability, which waits for the person.
 func installPlanned(goos, availability string) remote.Installer {
 	var commands []remote.PackageCommand
-	for _, command := range vfoxinstall.Commands(goos, func(string) bool { return true }) {
-		commands = append(commands, remote.PackageCommand{Manager: command.Manager, Script: command.Script, Unsigned: command.Unsigned})
+	for _, command := range installWays(goos) {
+		commands = append(commands, remote.PackageCommand{
+			ID: command.ID, Manager: command.Manager, Script: command.Script, Administrator: command.Administrator,
+			Unsigned: command.Unsigned, Mirrored: command.Mirrored,
+		})
 	}
 	path := installPath
 	if goos == "windows" {
@@ -231,21 +240,40 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	plan := installSaying("installVfoxPlan")
 	pairWaitFor(t, tt, plan)
 	settle(tt)
-	for _, text := range []string{"Or run in a terminal", "apt (its packages are not signed)", "brew install vfox", "Release page", "Cancel", "Install"} {
+	for _, text := range []string{
+		"Or run in a terminal", "These need no administrator.", "The install script of vfox",
+		i18n.TextIn(i18n.English, "installVfoxNoteScript"), "Homebrew", "brew install vfox",
+		"More ways, which need an administrator", "Release page", "Cancel", "Install",
+	} {
 		if !hasText(tt, text) {
 			t.Errorf("the plan has no %q; the frame shows %q", text, tt.Texts())
 		}
+	}
+	// What needs an administrator is behind "more ways", which a person opens.
+	if hasText(tt, "apt (its packages are not signed)") {
+		t.Errorf("the ways that need an administrator are shown before they are asked for: %q", tt.Texts())
 	}
 	if hasText(tt, installSaying("installVfoxInsteadOf")) || hasText(tt, i18n.TextIn(i18n.English, "installVfoxReplaces")) {
 		t.Errorf("the plan says what does not apply: %q", tt.Texts())
 	}
 	pairSavePicture(t, tt, "install-planned")
-	// The first command is that of Homebrew.
-	brew := vfoxinstall.Commands("linux", func(program string) bool { return program == "brew" })[0].Script
-	envClick(t, tt, i18n.TextIn(i18n.English, "copyCommand"))
-	if got := tt.Clipboard(); got != brew {
-		t.Errorf("the clipboard holds %q, want %q", got, brew)
+	// The first command is that of the install script of vfox.
+	script := installWays("linux")[0]
+	if script.ID != vfoxinstall.WayScript {
+		t.Fatalf("the first way is %+v", script)
 	}
+	envClick(t, tt, i18n.TextIn(i18n.English, "copyCommand"))
+	if got := tt.Clipboard(); got != script.Script {
+		t.Errorf("the clipboard holds %q, want %q", got, script.Script)
+	}
+	envClick(t, tt, "More ways, which need an administrator")
+	settle(tt)
+	for _, text := range []string{"apt (its packages are not signed)", "AUR"} {
+		if !hasText(tt, text) {
+			t.Errorf("more ways has no %q; the frame shows %q", text, tt.Texts())
+		}
+	}
+	pairSavePicture(t, tt, "install-planned-more")
 	systemTap(t, tt, "Release page")
 	if got := tt.OpenedURLs(); !slices.Equal(got, []string{vfoxGuide, installPage}) {
 		t.Errorf("the release page opened %q", got)
@@ -446,13 +474,74 @@ func TestAComputerWithAnOldVfoxUpdatesIt(t *testing.T) {
 	_, tt := installPaired(t, fd, 480, 900)
 	pairWaitFor(t, tt, "vfox 1.0.13 is older than 1.1.0: read only")
 	envClick(t, tt, "Update vfox")
-	pairWaitFor(t, tt, "winget install --id version-fox.vfox -e")
+	pairWaitFor(t, tt, "scoop install vfox")
 	settle(tt)
-	if !hasText(tt, "scoop install vfox") || hasText(tt, "Environments") {
+	// Scoop needs no administrator; the package of WinGet installs for the machine, and is behind "more ways".
+	if hasText(tt, "Environments") || hasText(tt, "winget install --id version-fox.vfox -e") {
 		t.Errorf("the update shows %q", tt.Texts())
 	}
+	envClick(t, tt, "More ways, which need an administrator")
+	pairWaitFor(t, tt, "winget install --id version-fox.vfox -e")
 	envClick(t, tt, "Install")
 	pairWaitUntil(t, tt, "the update", func() bool { return slices.Equal(fd.installed(), []string{"local 1.1.0"}) })
+}
+
+// A computer with an older vfox+ names no way to install vfox and none that needs an administrator: the phone lists its
+// commands as it listed them, and does not say that they need no administrator. One that has the script of vfox says that the
+// update mirror serves it, where it does.
+func TestTheWaysToInstallOfAnOlderAndOfANewerComputer(t *testing.T) {
+	for name, c := range map[string]struct {
+		commands []remote.PackageCommand
+		shows    []string
+		hides    []string
+	}{
+		"older": {
+			commands: []remote.PackageCommand{
+				{Manager: "apt", Script: "sudo apt-get install vfox", Unsigned: true},
+				{Manager: "Homebrew", Script: "brew install vfox"},
+			},
+			shows: []string{"Or run in a terminal", "apt (its packages are not signed)", "sudo apt-get install vfox", "brew install vfox"},
+			hides: []string{"These need no administrator.", "More ways, which need an administrator"},
+		},
+		"mirrored": {
+			commands: []remote.PackageCommand{{ID: "script", Manager: "install script", Script: "curl -sSL x | bash", Mirrored: true}},
+			shows: []string{
+				"The install script of vfox", "These need no administrator.",
+				i18n.TextIn(i18n.English, "installVfoxNoteScript") + " " + i18n.TextIn(i18n.English, "installVfoxNoteMirror"),
+			},
+			hides: []string{"More ways, which need an administrator"},
+		},
+		"only administrator": {
+			commands: []remote.PackageCommand{{ID: "apt", Manager: "apt", Script: "sudo apt-get install vfox", Administrator: true, Unsigned: true}},
+			shows:    []string{"More ways, which need an administrator"},
+			hides:    []string{"Or run in a terminal", "These need no administrator.", "sudo apt-get install vfox"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fd := newPairDesktop(t)
+			fd.inventory = envInventory("", remote.AvailabilityNotFound, "")
+			installer := installPlanned("linux", remote.AvailabilityNotFound)
+			plan := *installer.Plan
+			plan.Commands = c.commands
+			installer.Plan = &plan
+			fd.setInstaller(remote.LocalEnvironment, installer)
+			_, tt := installPaired(t, fd, 480, 900)
+			pairWaitFor(t, tt, i18n.TextIn(i18n.English, "vfoxMissingTitle"))
+			envClick(t, tt, "Install vfox")
+			pairWaitFor(t, tt, installSaying("installVfoxPlan"))
+			settle(tt)
+			for _, text := range c.shows {
+				if !hasText(tt, text) {
+					t.Errorf("the plan has no %q; the frame shows %q", text, tt.Texts())
+				}
+			}
+			for _, text := range c.hides {
+				if hasText(tt, text) {
+					t.Errorf("the plan shows %q: %q", text, tt.Texts())
+				}
+			}
+		})
+	}
 }
 
 // An environment that the computer lists no longer takes its dialog with it.

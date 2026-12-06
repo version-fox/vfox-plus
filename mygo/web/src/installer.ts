@@ -17,14 +17,14 @@
 // Installing vfox where the environment that the page shows has none, or one that does not work or is too old
 // (mygo/ui/install.go; docs/en/dev/ui-spec.md#installing-vfox): the button that the pages offer, what the page says of a
 // computer without vfox, and the dialog that says what will be installed where, installs it once the person agrees, shows
-// how far it is and lists the commands of the package managers for a terminal. The computer does the work, and says how
+// how far it is and lists the other ways to install vfox for a terminal. The computer does the work, and says how
 // it goes (docs/en/dev/remote-protocol.md#installing-vfox); one with an older vfox+ has no route for it, and the pages
 // offer nothing then.
 
 import { html, nothing } from "lit-html";
 import { keyed } from "lit-html/directives/keyed.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, ApiError, messageOf, showError, type Environment, type Installer, type InstallPhase, type InstallPlan, type VfoxStatus } from "./api";
+import { api, ApiError, messageOf, showError, type Environment, type Installer, type InstallPhase, type InstallPlan, type PackageCommand, type VfoxStatus } from "./api";
 import { commandBox } from "./findings";
 import { t, tf } from "./i18n";
 import { webAddress } from "./links";
@@ -361,17 +361,37 @@ function details(step: Step, installer: Installer | null) {
   }
 }
 
-// The commands of the package managers of the environment, for a terminal, and the page of the release.
+// The other ways to install vfox, for a terminal of the environment: those that need no administrator, each with the script to
+// copy, then, folded away until a person opens them, those that need one; and the page of the release. A computer with an older
+// vfox+ names no way and no administrator: its commands are listed as it listed them, which does not say that they need none.
 function otherWays(plan: InstallPlan) {
   const page = webAddress(plan.page);
-  return html`${plan.commands.length
+  const plain = plan.commands.filter((command) => !command.administrator);
+  const administrator = plan.commands.filter((command) => command.administrator);
+  const known = plan.commands.some((command) => command.id);
+  return html`${plain.length
       ? html`<h3 class="t-title-s">${t("installVfoxOrTerminal")}</h3>
-          ${repeat(plan.commands, (command) => command.manager, (command) => html`<div data-manager=${command.manager}>
-            <p class="t-body muted">${command.unsigned ? tf("installVfoxUnsigned", { manager: command.manager }) : command.manager}</p>
-            ${commandBox(command.script)}
-          </div>`)}`
+          ${known ? html`<p class="t-body muted">${t("installVfoxNoAdministrator")}</p>` : nothing}
+          ${ways(plain)}`
+      : nothing}
+    ${administrator.length
+      ? html`<details class="moreways" data-more><summary>${t("installVfoxMore")}</summary>${ways(administrator)}</details>`
       : nothing}
     ${page
       ? html`<a class="btn text" id="installRelease" href=${page} target="_blank" rel="noopener noreferrer">${icon("open-in-new", "sm")}<span>${t("installVfoxRelease")}</span></a>`
       : nothing}`;
+}
+
+// What a way is called, and what to know of the install script, which checks no digest of what it downloads.
+const wayName = (command: PackageCommand) =>
+  command.id === "script" ? t("installVfoxScript") : command.unsigned ? tf("installVfoxUnsigned", { manager: command.manager }) : command.manager;
+
+function ways(commands: PackageCommand[]) {
+  return repeat(commands, (command) => command.id || command.manager, (command) => html`<div data-manager=${command.manager}>
+    <p class="t-body muted">${wayName(command)}</p>
+    ${command.id === "script"
+      ? html`<p class="t-label muted">${t("installVfoxNoteScript")}${command.mirrored ? " " + t("installVfoxNoteMirror") : ""}</p>`
+      : nothing}
+    ${commandBox(command.script)}
+  </div>`);
 }

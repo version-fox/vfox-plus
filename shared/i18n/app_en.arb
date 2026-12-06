@@ -776,7 +776,27 @@
   },
   "installVfoxOrTerminal": "Or run in a terminal",
   "@installVfoxOrTerminal": {
-    "description": "Above the commands of package managers."
+    "description": "Above the other ways to install vfox, which a person runs in a terminal."
+  },
+  "installVfoxNoAdministrator": "These need no administrator.",
+  "@installVfoxNoAdministrator": {
+    "description": "Under installVfoxOrTerminal, above the ways to install vfox that need no administrator: the install script of vfox, Homebrew and Scoop."
+  },
+  "installVfoxMore": "More ways, which need an administrator",
+  "@installVfoxMore": {
+    "description": "Opens and closes the part of the install dialog that lists the ways to install vfox that need an administrator, such as apt, dnf and WinGet."
+  },
+  "installVfoxScript": "The install script of vfox",
+  "@installVfoxScript": {
+    "description": "The name of the install script that vfox publishes, as one of the ways to install vfox in a terminal."
+  },
+  "installVfoxNoteScript": "Installs into ~/.local/bin. Checks no digest of the download.",
+  "@installVfoxNoteScript": {
+    "description": "Under the install script of vfox, on Linux and macOS: where it installs, and that, unlike the install that the application does, nothing checks the SHA-256 of what it downloads."
+  },
+  "installVfoxNoteMirror": "Your update mirror serves it unchecked.",
+  "@installVfoxNoteMirror": {
+    "description": "Under the install script of vfox, where the update mirror of the settings is set: the script and its download come through the mirror, which is trusted with them."
   },
   "installVfoxUnsigned": "{manager} (its packages are not signed)",
   "@installVfoxUnsigned": {

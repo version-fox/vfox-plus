@@ -255,8 +255,10 @@ var runs = []run{
 	// The distributions of WSL and a development container beside the machine.
 	{name: "environments", env: []string{official, otherTools, tallWindow, "VFOX_PLUS_E2E_ENVIRONMENTS=" + demoEnvironments()},
 		settings: withSSHHost(), scenario: environments},
-	// A computer without vfox, which the application offers to install, in the window that it opens in.
-	{name: "without vfox", env: []string{official, otherTools, "VFOX_PLUS_E2E_COMMANDS=apt-get=/usr/bin/apt-get"},
+	// A computer without vfox, which the application offers to install, in the window that it opens in. It has what the
+	// ways to install vfox in a terminal need: the install script of vfox, Homebrew and apt.
+	{name: "without vfox",
+		env:      []string{official, otherTools, "VFOX_PLUS_E2E_COMMANDS=apt-get=/usr/bin/apt-get,brew=/usr/bin/brew,bash=/usr/bin/bash,curl=/usr/bin/curl"},
 		settings: withoutVfox(), opens: "vfox is not installed", setup: demoHome, scenario: installingVfox},
 	// The pages of the plugins that have a profile.
 	{name: "profiles", env: []string{official, otherTools, tallWindow}, settings: demoSettings(), scenario: profiles},
@@ -700,13 +702,16 @@ func findings(s *appsession.Session, c shooter) {
 	c.shot(s, "terminals-more")
 }
 
-// installingVfox shows what a computer without vfox says, and what installing it would do, with the commands of its
-// package managers, in English and in Simplified Chinese.
+// installingVfox shows what a computer without vfox says, and what installing it would do, with the other ways to install
+// it in a terminal, those that need no administrator and, opened, those that need one, in English and in Simplified Chinese.
 func installingVfox(s *appsession.Session, c shooter) {
 	c.shot(s, "vfox-missing")
 	s.ClickButton("Install vfox")
 	s.WaitForTextContaining("goes to")
 	c.shot(s, "install-vfox")
+	s.ClickButton("More ways, which need an administrator")
+	s.WaitForTextContaining("its packages are not signed")
+	c.shot(s, "install-vfox-more")
 	s.TapDialog(false)
 	s.Navigate(appsession.Settings)
 	s.PressKey("simplifiedChinese")

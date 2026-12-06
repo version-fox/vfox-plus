@@ -364,14 +364,19 @@ vfox 进程运行时另持所在环境的跨进程文件锁（设置旁，电脑
 {"vfox": {"availability": "notFound", "activations": [], "error": "…"}, "phase": "planned",
  "plan": {"version": "1.1.0", "page": "https://github.com/version-fox/vfox/releases/tag/v1.1.0",
           "path": "/home/u/.local/bin/vfox",
-          "commands": [{"manager": "apt", "script": "echo … | sudo tee /etc/apt/sources.list.d/versionfox.list\n…",
-                        "unsigned": true}]}}
+          "commands": [{"id": "script", "manager": "install script",
+                        "script": "(cd \"$(mktemp -d)\" && curl -sSL … | bash -s -- --user --version 1.1.0)"},
+                       {"id": "apt", "manager": "apt", "script": "echo … | sudo tee /etc/apt/sources.list.d/versionfox.list\n…",
+                        "administrator": true, "unsigned": true}]}}
 ```
 
 - `phase` 为 `idle`、`planning`、`planned`、`downloading`（知道大小时带 0 到 1 的 `progress`）、`writing`、`done` 或
   `failed`；`error` 用英文说明失败原因。`done` 之后环境使用 `plan.path` 处的 vfox，需要时写进其设置。
-- `plan.path` 已有文件时 `plan.replaces` 为 true；`plan.commands` 是用环境里现有包管理器安装 vfox 的命令，所添加的仓库
-  不签名时带 `unsigned`。
+- `plan.path` 已有文件时 `plan.replaces` 为 true。`plan.commands` 是安装 vfox 的其他方式，供在环境的终端里运行，不需要管理员的
+  在前（[约定](vfox-cli-contract.md#安装-vfox)列出了它们）：`id` 是方式的名称（`script` 为 vfox 的安装脚本，其余为 `homebrew`、
+  `scoop`、`winget`、`apt`、`dnf`、`yum`、`aur`）；需要管理员的方式 `administrator` 为 true，客户端把它们收在“更多方式”后面；
+  所添加的仓库不签名时 `unsigned` 为 true；脚本及其下载经由设置里的更新镜像时 `mirrored` 为 true。为 false 的字段不发送。旧版本
+  vfox+ 不发 `id`、`administrator` 与 `mirrored`，所以客户端照旧列出它的命令，不说它们不需要管理员；不认识某个字段的客户端忽略它。
 - 停止的环境不会被启动：在那里制定计划会失败。
 
 ## 健康检查

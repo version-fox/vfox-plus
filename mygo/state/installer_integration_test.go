@@ -113,21 +113,22 @@ func TestInstallingTheLatestVfoxOnThisMachine(t *testing.T) {
 	if planned.Phase != state.InstallPlanned {
 		t.Fatalf("%+v %v", planned, planned.Err)
 	}
-	t.Logf("vfox %s into %s; package managers: %+v", planned.Plan.Version, planned.Plan.Path, planned.Plan.Commands)
+	t.Logf("vfox %s into %s; ways to install it in a terminal: %+v", planned.Plan.Version, planned.Plan.Path, planned.Plan.Commands)
 	if !strings.HasPrefix(planned.Plan.Path, home) {
 		t.Fatalf("%s is not in the home of the test", planned.Plan.Path)
 	}
-	// The package managers that a shell finds, which the plan names too, besides
+	// The ways that a shell finds the programs of, which the plan names too, besides
 	// those of the folders that it adds, such as that of Homebrew.
 	named := map[string]bool{}
 	for _, command := range planned.Plan.Commands {
 		named[command.Manager] = true
 	}
+	release := vfoxinstall.Release{Tag: "v" + planned.Plan.Version, Version: planned.Plan.Version, Page: planned.Plan.Page}
 	for _, command := range vfoxinstall.Commands(runtime.GOOS, func(program string) bool {
 		path, err := exec.LookPath(program)
 		t.Logf("%s on the PATH: %q %v", program, path, err)
 		return err == nil
-	}) {
+	}, vfoxinstall.Options{Release: release, Root: runtime.GOOS != "windows" && os.Geteuid() == 0}) {
 		if !named[command.Manager] {
 			t.Errorf("the plan names no %s", command.Manager)
 		}

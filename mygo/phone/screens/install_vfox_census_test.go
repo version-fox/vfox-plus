@@ -41,6 +41,8 @@ type installScene struct {
 	// shows the text that the screen shows.
 	open  string
 	shows func() string
+	// more opens the ways that need an administrator in the dialog.
+	more bool
 }
 
 // installWindow is a window of the census of installing vfox. A dialog is opened
@@ -115,6 +117,7 @@ func TestTheScreensOfInstallingVfoxAreWithinTheBudgetsOfTheCensus(t *testing.T) 
 			},
 			shows: installSays("installVfoxInsteadOf", "path", "/opt/vfox"),
 		},
+		{name: "planned-more", open: "installVfox", more: true, shows: installSays("installVfoxRelease")},
 		{name: "planned-windows", open: "installVfox", installer: func(remote.Installer) remote.Installer {
 			return installPlanned("windows", remote.AvailabilityNotFound)
 		}, shows: installSays("installVfoxRelease")},
@@ -180,6 +183,11 @@ func takeInstallCensus(t *testing.T, scene installScene, window installWindow) {
 		envClick(t, tt, i18n.Text(scene.open))
 	}
 	pairWaitFor(t, tt, scene.shows())
+	if scene.more {
+		envClick(t, tt, i18n.Text("installVfoxMore"))
+		settle(tt)
+		pairWaitFor(t, tt, message("installVfoxUnsigned", "manager", "apt"))
+	}
 	if window.shrunk != 0 {
 		tt.SetSize(window.width, window.shrunk)
 	}

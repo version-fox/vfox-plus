@@ -594,10 +594,36 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
    takes the archive for the environment: `vfox_<version>_linux_<arch>.tar.gz` (`x86_64`, `aarch64`, `armv7`, `i386`,
    `loong64`), `…_macos_<arch>.tar.gz` (`x86_64`, `aarch64`) or `…_windows_<arch>.zip` (`x86_64`, `aarch64`, `i386`).
 2. It shows what it would do: the version, the folder of the user's programs that vfox goes to (`~/.local/bin/vfox`,
-   `%LOCALAPPDATA%\Programs\vfox\vfox.exe`, both searched for vfox), and the commands of the package managers that the
-   environment has instead (`winget`, Scoop, Homebrew, apt, dnf or yum, whose repositories of vfox sign nothing, and
-   the AUR), for a terminal. A package manager counts wherever a shell finds it: WinGet through its app execution alias
-   in `Microsoft\WindowsApps`, which the commands of SDKs leave out.
+   `%LOCALAPPDATA%\Programs\vfox\vfox.exe`, both searched for vfox), and the other ways to install vfox, for a terminal
+   of the environment, each with a name, what to know of it and the script to copy: first those that need no
+   administrator, then, folded away as *more ways*, those that need one (`Command.Administrator`, which the
+   interfaces word as needing an administrator, not as needing sudo, since on Windows it is the approval of one):
+
+   | Way | Where | Needs |
+   | --- | ----- | ----- |
+   | The install script of vfox | Linux and macOS, with `bash` and `curl` (or `wget`) | No administrator |
+   | Homebrew, `brew install vfox` | Linux and macOS | No administrator |
+   | Scoop, `scoop install vfox` | Windows | No administrator |
+   | WinGet, `winget install --id version-fox.vfox -e` | Windows | An administrator: the package installs for the machine (`Scope: machine`, `ElevationRequirement: elevatesSelf` in its manifest, into `%ProgramFiles%\vfox`), and its installer elevates itself |
+   | apt, dnf or yum | Linux | An administrator (`sudo`, left out where the commands of the environment run as root, as in most containers, which have none), and the repositories of vfox that they add sign nothing |
+   | AUR, `yay -S vfox-bin` or `paru -S vfox-bin` | Linux | An administrator (the helper runs `sudo`), and not as root, which they refuse: none is offered then |
+
+   The install script is the one that vfox documents (<https://vfox.dev/guides/quick-start.html>), run as
+   `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`:
+   `--user` installs into `~/.local/bin` as the application does, without sudo; `--version` is the release that is shown;
+   the script is the one of the tag of that release, which nothing changes after it, and not that of `main`, which can change
+   under a person who pipes it into `bash` (the script of v1.1.0 has `--user`, `--version` and
+   `--vfox-installer-github-base-url`); it runs in a new temporary folder, because it downloads and unpacks into the folder that
+   it runs in; and it checks no digest of the download, which the download of the application does, so the dialog says so.
+   With an update mirror in the settings, the script and what it downloads come through the mirror, as the quick start says:
+   the script from `<mirror>https://raw.githubusercontent.com/…` and
+   `--vfox-installer-github-base-url=<mirror>https://github.com`; the mirror is then trusted with a script that runs as it is,
+   which the dialog says too. A mirror that is not an address of the web is left out. (`MirrorURL` of the update package puts
+   the prefix before the address, with a slash between.)
+
+   A way counts wherever a shell finds its program: WinGet through its app execution alias in `Microsoft\WindowsApps`, which
+   the commands of SDKs leave out. Whether the commands of an environment run as root, which `sudo` and the AUR depend on, is
+   asked with `id -u` in the same command that looks for a file at the path (in another environment, through its connection).
 3. Once asked, it downloads the archive, through the update mirror of the settings where set, and keeps it only when its
    SHA-256 is the one that GitHub publishes for it. It takes the program out of it and writes it into the folder (in
    another environment through the standard input of one shell script, which checks its size), first as a new file that
@@ -606,8 +632,11 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
    vfox would be found before it.
 
 CI installs the latest release from GitHub into a home of the test, as on a computer without vfox, on runners of Linux,
-macOS and Windows, and checks that the plan names the package managers that they have, WinGet of Windows Server 2025
-among them (see [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)).
+macOS and Windows, and checks that the plan names the ways that they have, WinGet of Windows Server 2025
+among them (see [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)). The script of vfox was
+tried in a container without sudo, as a user, with the real network and vfox 1.1.0: it put vfox 1.1.0 into `~/.local/bin`
+and left the folder that it was started in as it was, also through a mirror that forwards `<mirror>https://…` as the
+mirrors that vfox names do (it asks the mirror for the script, the API of the release and the archive).
 On Windows the installed package of the release installs vfox too, and CI looks
 for it from outside of the package, where terminals run it
 ([`installer_package_integration_test.go`](../../../mygo/state/installer_package_integration_test.go),

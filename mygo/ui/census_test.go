@@ -530,17 +530,25 @@ var censusScenes = []censusScene{
 		ta.chooseAddress(censusAddresses[1])
 	}},
 	{name: "vfox-missing", missing: true, reach: func(ta *testApp) {}},
-	// Installing vfox where it is missing: what is installed where, with the commands of the package managers of the
-	// machine, and what a failure says.
+	// Installing vfox where it is missing: what is installed where, with the ways to install it in a terminal that the
+	// machine has, those that need no administrator and, once opened, those that need one, and what a failure says.
 	{name: "install-vfox", missing: true, modal: true, reach: func(ta *testApp) {
 		ta.serveReleases(nil)
-		ta.withHome("/home/u")
-		ta.withPrograms("apt-get", "brew")
+		ta.withHome()
+		ta.withPrograms("apt-get", "brew", "bash", "curl")
 		ta.openInstall()
+	}},
+	{name: "install-vfox-more", missing: true, modal: true, reach: func(ta *testApp) {
+		ta.serveReleases(nil)
+		ta.withHome()
+		ta.withPrograms("apt-get", "dnf", "brew", "bash", "curl", "yay")
+		ta.openInstall()
+		ta.button("More ways, which need an administrator")
+		ta.settle()
 	}},
 	{name: "install-vfox-failed", missing: true, modal: true, reach: func(ta *testApp) {
 		ta.serveReleases(func([]byte) []byte { return []byte("other") })
-		ta.withHome("/home/u")
+		ta.withHome()
 		ta.openInstall()
 		ta.button("Install")
 		ta.until("the failure", func() bool { return ta.app.model().Installer.State().Phase == state.InstallFailed })

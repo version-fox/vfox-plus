@@ -361,7 +361,7 @@ tools installed too (`VFOX_PLUS_E2E_MACHINE=1`), which the application lists by 
 | the projects | the projects, and the overview at its top, with the title of the page and what needs attention, in both themes and languages: `projects`, `overview`, `dark-overview`, `zh-overview`, `zh-projects` |
 | `VFOX_PLUS_E2E_SHELLS=windows` | the overview with all the findings of the doctor, `system-overview`; what a version that changed says, `finding-drift`; the SDKs of the computer that vfox does not manage, `system`; the shells of Windows, Windows PowerShell opened, `terminals`; and those that the computer lacks, opened, `terminals-more` |
 | `VFOX_PLUS_E2E_ENVIRONMENTS` | two distributions of WSL and a development container beside the computer, and an SSH host of the settings: the overview of one distribution, `environment`, and the list of them all, `environments` |
-| a computer without vfox, whose releases the pictures serve | the page that says so and offers to install it, `vfox-missing`, and what installing it would do, in English and in Simplified Chinese: `install-vfox`, `zh-install-vfox` |
+| a computer without vfox, whose releases the pictures serve | the page that says so and offers to install it, `vfox-missing`, and what installing it would do, in English and in Simplified Chinese: `install-vfox`, `zh-install-vfox`, and in English with the ways that need an administrator opened, `install-vfox-more` |
 | the profiles | what vfox-plus offers for the plugins that it knows, Java, Flutter and Node.js: `java-installed`, `java-available`, `java-choose`, `java-temurin`, `java-install-name`, `java-all`, `flutter-available`, `options`, `options-mirror`, `zh-options`, `zh-java-available`, `options-aliases`, `alias-set`, `link-manual` |
 | Python | the options of Python and the filter of the GraalPy builds: `python-options`, `python-install-method` and `python-graalpy-community`, and in the dark theme `dark-python-options` |
 | `VFOX_PLUS_E2E_WINDOW=540x960` | the compact layout, where the window is narrower than 600 dp, and as wide as the emblem in the middle of the wallpaper, which would show around a narrower one: the overview scrolled to what is in use and the page of a plugin, `compact-overview`, `compact-detail` |
@@ -377,7 +377,7 @@ told environments that are not there, too: `VFOX_PLUS_E2E_ENVIRONMENTS`, a JSON 
 [`mygo/environments_e2e.go`](../../../mygo/environments_e2e.go)), makes each of them run the fake vfox on
 this computer, as it does the SSH hosts of its settings; one of the kind `ssh` can say why it cannot be
 connected to (`Failure`). So that no picture depends on the programs of the machine, it finds no command on the PATH
-for the plugins that could be added or the package managers that installing vfox names, but those that
+for the plugins that could be added or the programs that the ways to install vfox need, but those that
 `VFOX_PLUS_E2E_COMMANDS` lists, such as `python3=/usr/bin/python3,go=/usr/local/go/bin/go`
 ([`mygo/commands_e2e.go`](../../../mygo/commands_e2e.go)); and it plays the shells of the system that
 `VFOX_PLUS_E2E_SHELLS` names (`linux`, `windows` or `darwin`; that of the machine without it) rather than those that

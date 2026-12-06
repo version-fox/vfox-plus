@@ -590,10 +590,16 @@ vfox there.
 before it does anything: vfox-plus downloads the official archive, keeps it only
 when its SHA-256 matches the one that GitHub publishes, and puts `vfox` into
 `~/.local/bin`, or `%LOCALAPPDATA%\Programs\vfox` on Windows, which needs no
-administrator. The commands of the package managers that the machine has
-(`winget`, Scoop, Homebrew, apt, dnf, yum or the AUR) are listed too, to run in a
-terminal instead. Then activate vfox in your shell under
-[Terminals](#overview). The web interface and the phone app
+administrator. That is the default. Below it are the other ways to install vfox in a
+terminal, each with a note and a script to copy, those that need no administrator
+first: vfox's own install script (`--user`, into `~/.local/bin`, in the version that is
+shown; it checks no digest of what it downloads, and goes through your update mirror
+when you set one), Homebrew and Scoop, where the computer has them. **More ways**
+opens those that need an administrator: apt, dnf, yum and the AUR with `sudo`, whose
+repositories of vfox sign no packages, and WinGet, whose package installs for the whole
+machine. Then activate vfox in your shell under
+[Terminals](#overview); where vfox's folder is on no `PATH`, the line that it writes
+calls vfox by its whole path. The web interface and the phone app
 offer the same, where the computer's vfox+ is new enough to.
 
 ![What installing vfox does, with the command of the package manager](https://iili.io/oC552r7.png)

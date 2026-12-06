@@ -103,11 +103,26 @@ func (s scripted) Connect(ctx context.Context) (*env.Connection, error) {
 // test has, and reads the releases of server.
 func installerApp(t *testing.T, home, path string, server *httptest.Server) *state.Workspace {
 	t.Helper()
+	return installerAppWith(t, home, path, server, nil, settings.DefaultSettings())
+}
+
+// installerAppWith is installerApp for a machine that has the programs, with the
+// settings.
+func installerAppWith(t *testing.T, home, path string, server *httptest.Server, programs []string, app settings.AppSettings) *state.Workspace {
+	t.Helper()
 	environment := map[string]string{"HOME": home, "PATH": path}
 	workspace := state.NewWorkspace(state.WorkspaceOptions{
-		Runner: onDisk{testsupport.FixtureRunner()}, SettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings()),
+		Runner: onDisk{testsupport.FixtureRunner()}, SettingsStore: settings.NewMemorySettingsStore(app),
 		Environment: environment, OS: "linux", FindInstalls: fakemachine.None,
-		FindCommands: func(string, []string) ([]vfox.CommandPath, error) { return nil, nil },
+		FindCommands: func(_ string, names []string) ([]vfox.CommandPath, error) {
+			var found []vfox.CommandPath
+			for _, name := range names {
+				if slices.Contains(programs, name) {
+					found = append(found, vfox.CommandPath{Name: name, Path: "/usr/bin/" + name})
+				}
+			}
+			return found, nil
+		},
 		Locator: vfox.NewVfoxLocatorFor("linux", environment, func(candidate string) bool {
 			return strings.HasPrefix(candidate, home+"/") && vfox.IsExecutableFile(candidate)
 		}),
@@ -185,6 +200,74 @@ func TestInstallingVfoxPutsItIntoTheHomeOfTheUser(t *testing.T) {
 	want := []state.InstallPhase{state.InstallPlanning, state.InstallPlanned, state.InstallDownloading, state.InstallWriting, state.InstallDone}
 	if !strings.Contains(joinPhases(phases), joinPhases(want)) {
 		t.Errorf("phases %v", phases)
+	}
+}
+
+// The ways to install vfox in a terminal are those that the machine has, the install
+// script of vfox first, with the version of the release that is shown, and the ways that
+// need an administrator after those that do not.
+func TestThePlanListsTheWaysToInstallInATerminal(t *testing.T) {
+	server := testsupport.VfoxReleases(t, runtime.GOARCH, []byte("#!/bin/sh\n"), nil)
+	state.RunAsRoot(t, false)
+	m := installerAppWith(t, t.TempDir(), "", server, []string{"apt-get", "brew", "bash", "curl", "yay"}, settings.DefaultSettings()).Local
+	<-m.Installer.Plan(false)
+	plan := m.Installer.State().Plan
+	if plan == nil {
+		t.Fatalf("%+v", m.Installer.State())
+	}
+	var got []string
+	for _, command := range plan.Commands {
+		got = append(got, command.ID)
+		if command.Administrator != (command.ID == "apt" || command.ID == "aur") {
+			t.Errorf("%s: administrator %v", command.ID, command.Administrator)
+		}
+	}
+	if !slices.Equal(got, []string{"script", "homebrew", "apt", "aur"}) {
+		t.Fatalf("%q", got)
+	}
+	want := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`
+	if script := plan.Commands[0]; script.Script != want || script.Mirrored {
+		t.Errorf("%+v", script)
+	}
+	if apt := plan.Commands[2]; !strings.Contains(apt.Script, "| sudo tee") || !apt.Unsigned {
+		t.Errorf("%+v", apt)
+	}
+}
+
+// The update mirror of the settings goes to the script, which is fetched through it and
+// downloads through it, as vfox documents it.
+func TestTheInstallScriptGoesThroughTheUpdateMirror(t *testing.T) {
+	server := testsupport.VfoxReleases(t, runtime.GOARCH, []byte("#!/bin/sh\n"), nil)
+	app := settings.DefaultSettings()
+	app.UpdateMirror = "https://gh-proxy.org/"
+	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl"}, app).Local
+	<-m.Installer.Plan(false)
+	plan := m.Installer.State().Plan
+	if plan == nil || len(plan.Commands) != 1 {
+		t.Fatalf("%+v", m.Installer.State())
+	}
+	want := `(cd "$(mktemp -d)" && curl -sSL https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | ` +
+		`bash -s -- --user --version 1.1.0 --vfox-installer-github-base-url=https://gh-proxy.org/https://github.com)`
+	if command := plan.Commands[0]; command.Script != want || !command.Mirrored {
+		t.Errorf("got %+v, want %q", command, want)
+	}
+}
+
+// Where the application runs as root, nothing needs sudo: not in a container, which has none.
+func TestTheWaysToInstallOfARootNeedNoSudo(t *testing.T) {
+	server := testsupport.VfoxReleases(t, runtime.GOARCH, []byte("#!/bin/sh\n"), nil)
+	state.RunAsRoot(t, true)
+	m := installerAppWith(t, t.TempDir(), "", server, []string{"apt-get", "dnf", "yay", "bash", "curl"}, settings.DefaultSettings()).Local
+	<-m.Installer.Plan(false)
+	var got []string
+	for _, command := range m.Installer.State().Plan.Commands {
+		got = append(got, command.ID)
+		if strings.Contains(command.Script, "sudo") {
+			t.Errorf("%s: %q", command.ID, command.Script)
+		}
+	}
+	if !slices.Equal(got, []string{"script", "apt", "dnf"}) {
+		t.Errorf("%q", got)
 	}
 }
 
@@ -282,6 +365,14 @@ func TestInstallingVfoxInAnotherEnvironment(t *testing.T) {
 	if planned.Phase != state.InstallPlanned || planned.Plan.Path != "/root/.local/bin/vfox" {
 		t.Fatalf("%+v %v", planned.Plan, planned.Err)
 	}
+	// What the script of the environment found out, besides the file there: the ways
+	// follow the environment, whose user it asked.
+	mu.Lock()
+	asked := slices.IndexFunc(ranInside, func(r ran) bool { return len(r.args) == 4 && strings.Contains(r.args[1], "id -u") })
+	if asked < 0 || ranInside[asked].args[3] != "/root/.local/bin/vfox" {
+		t.Errorf("%+v", ranInside)
+	}
+	mu.Unlock()
 	done, err := m.Installer.Install("1.1.0")
 	if err != nil {
 		t.Fatal(err)
@@ -296,5 +387,60 @@ func TestInstallingVfoxInAnotherEnvironment(t *testing.T) {
 	written := slices.IndexFunc(ranInside, func(r ran) bool { return len(r.args) == 6 && r.args[3] == "/root/.local/bin" })
 	if written < 0 || ranInside[written].args[4] != "vfox" || ranInside[written].args[5] != "10" || string(ranInside[written].input) != "#!/bin/sh\n" {
 		t.Errorf("%+v", ranInside)
+	}
+}
+
+// answering is an environment whose script, which asks whether vfox is there and whether
+// the user is root, says what answer says.
+type answering struct {
+	*testsupport.FakeProcessRunner
+	answer string
+}
+
+func (r answering) Run(executable string, args []string, options core.ProcessOptions) (core.ProcessOutput, error) {
+	if executable == "sh" && len(args) == 4 && strings.Contains(args[1], "id -u") {
+		return core.ProcessOutput{Stdout: r.answer}, nil
+	}
+	return r.FakeProcessRunner.Run(executable, args, options)
+}
+
+// The ways to install vfox in a terminal of another environment are those of its user: a
+// package manager needs sudo there unless that user is root, which the environment says.
+func TestTheWaysToInstallInAnotherEnvironmentAreThoseOfItsUser(t *testing.T) {
+	server := testsupport.VfoxReleases(t, "arm64", []byte("#!/bin/sh\n"), nil)
+	for answer, want := range map[string]string{
+		"":              "sudo",
+		"there\n":       "sudo",
+		"root\n":        "no sudo",
+		"there\nroot\n": "no sudo",
+	} {
+		inside := testsupport.FixtureRunner()
+		fake := testsupport.NewFakeEnvironment(env.Info{ID: "container:u", Kind: env.KindContainer, Name: "u", Running: true}, inside, "/home/u")
+		fake.SetExecutable("")
+		box := scripted{fake, answering{inside, answer}}
+		workspace := state.NewWorkspace(state.WorkspaceOptions{
+			Runner: testsupport.FixtureRunner(), SettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings()),
+			Environment: map[string]string{"HOME": "/home/me"}, Discover: testsupport.Discover(box), FindInstalls: fakemachine.None,
+			FindCommands: func(string, []string) ([]vfox.CommandPath, error) {
+				return []vfox.CommandPath{{Name: "apt-get", Path: "/usr/bin/apt-get"}, {Name: "bash", Path: "/bin/bash"}, {Name: "curl", Path: "/usr/bin/curl"}}, nil
+			},
+			VfoxReleases: server.URL + "/latest", HTTPClient: server.Client(),
+		})
+		t.Cleanup(workspace.Dispose)
+		workspace.Start()
+		<-workspace.Discover()
+		m := model(t, workspace, "container:u")
+		m.Vfox.EnsureChecked()
+		<-m.Installer.Plan(false)
+		plan := m.Installer.State().Plan
+		if plan == nil || len(plan.Commands) != 2 {
+			t.Fatalf("%q: %+v %v", answer, m.Installer.State(), m.Installer.State().Err)
+		}
+		if plan.Replaces != strings.Contains(answer, "there") {
+			t.Errorf("%q: replaces %v", answer, plan.Replaces)
+		}
+		if got := strings.Contains(plan.Commands[1].Script, "sudo"); got != (want == "sudo") {
+			t.Errorf("%q: %q", answer, plan.Commands[1].Script)
+		}
 	}
 }

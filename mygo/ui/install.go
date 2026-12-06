@@ -16,14 +16,16 @@ package ui
 
 // Installing vfox in an environment that has none, or one that is broken or too
 // old: the dialog says what will be installed where, installs it once the person
-// agrees and says how it goes, and offers the commands of the package managers
-// for a terminal (docs/en/dev/ui-spec.md#installing-vfox).
+// agrees and says how it goes, and offers the other ways for a terminal, those that
+// need no administrator first and the others behind "more ways"
+// (docs/en/dev/ui-spec.md#installing-vfox).
 
 import (
 	"math"
 
 	mui "github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/core/vfoxinstall"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -46,6 +48,8 @@ func (a *App) askInstallVfox(model *state.EnvModel) {
 	if phase := model.Installer.State().Phase; !phase.Busy() {
 		model.Installer.Plan(phase != state.InstallIdle)
 	}
+	// Whether the ways that need an administrator are shown, which a person opens.
+	more := new(bool)
 	a.env.ShowDialog("install-vfox", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		current := model.Installer.State()
 		title := a.T("installVfoxTitle")
@@ -54,7 +58,7 @@ func (a *App) askInstallVfox(model *state.EnvModel) {
 		}
 		spec := kit.DialogSpec{
 			Icon: "install", Title: title, MaxWidth: 560,
-			Content: func() { a.installContent(k, model, current) },
+			Content: func() { a.installContent(k, model, current, more) },
 		}
 		button := func(id string, kind kit.ButtonKind, label string, click func()) func() {
 			return func() {
@@ -92,8 +96,9 @@ func (a *App) askInstallVfox(model *state.EnvModel) {
 	})
 }
 
-// installContent is what the dialog says in each phase.
-func (a *App) installContent(k kit.Ctx, model *state.EnvModel, current state.InstallState) {
+// installContent is what the dialog says in each phase; more says whether the ways that
+// need an administrator are shown.
+func (a *App) installContent(k kit.Ctx, model *state.EnvModel, current state.InstallState, more *bool) {
 	cs := k.Colors()
 	body := func(text string, color mui.Color) {
 		kit.Label(k, text, kit.Type(kit.BodyMedium), color, kit.Breakable())
@@ -143,21 +148,77 @@ func (a *App) installContent(k kit.Ctx, model *state.EnvModel, current state.Ins
 				body(a.T("installVfoxInsteadOf", "path", chosen), cs.OnSurfaceVariant)
 			}
 		}
-		if len(plan.Commands) > 0 {
-			kit.Label(k, a.T("installVfoxOrTerminal"), kit.Type(kit.TitleSmall), cs.OnSurface, kit.Breakable()).Margin(gapS, 0, 0, 0)
-			for _, command := range plan.Commands {
-				name := command.Manager
-				if command.Unsigned {
-					name = a.T("installVfoxUnsigned", "manager", name)
-				}
-				body(name, cs.OnSurfaceVariant)
-				a.commandCard(k, "command:"+command.Manager, command.Script)
-			}
-		}
+		a.installWays(k, plan.Commands, more)
 		page := plan.Page
 		mui.Row(k.Context).Children(func() {
 			kit.Button(k, kit.ButtonSpec{ID: "release", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("installVfoxRelease"),
 				OnClick: func() { a.openURL(page) }})
 		})
+	})
+}
+
+// installWays offers the other ways to install vfox, for a terminal of the environment: first
+// those that need no administrator, each with what to know of it and the script to copy, then,
+// folded away until a person opens them, those that need one.
+func (a *App) installWays(k kit.Ctx, commands []vfoxinstall.Command, more *bool) {
+	cs := k.Colors()
+	var plain, administrator []vfoxinstall.Command
+	for _, command := range commands {
+		if command.Administrator {
+			administrator = append(administrator, command)
+		} else {
+			plain = append(plain, command)
+		}
+	}
+	if len(plain) > 0 {
+		kit.Label(k, a.T("installVfoxOrTerminal"), kit.Type(kit.TitleSmall), cs.OnSurface, kit.Breakable()).Margin(gapS, 0, 0, 0)
+		kit.Label(k, a.T("installVfoxNoAdministrator"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+		for _, command := range plain {
+			a.installWay(k, command)
+		}
+	}
+	if len(administrator) == 0 {
+		return
+	}
+	icon := "expandMore"
+	if *more {
+		icon = "expandLess"
+	}
+	mui.Row(k.Context).Margin(gapS, 0, 0, 0).Children(func() {
+		kit.Button(k, kit.ButtonSpec{
+			ID: "more-ways", Kind: kit.TextButton, Icon: icon, Label: a.T("installVfoxMore"),
+			OnClick: func() { *more = !*more },
+		})
+	})
+	kit.Collapsible(k, "ways", *more, func() {
+		mui.Column(k.Context).Gap(gapM).Children(func() {
+			for _, command := range administrator {
+				a.installWay(k, command)
+			}
+		})
+	})
+}
+
+// installWay is a way to install vfox for a terminal: its name, with what a person should know
+// of it, and the script that they copy.
+func (a *App) installWay(k kit.Ctx, command vfoxinstall.Command) {
+	cs := k.Colors()
+	name := command.Manager
+	switch {
+	case command.ID == vfoxinstall.WayScript:
+		name = a.T("installVfoxScript")
+	case command.Unsigned:
+		name = a.T("installVfoxUnsigned", "manager", name)
+	}
+	mui.Column(k.Key("way:" + command.ID)).Gap(gapS).Children(func() {
+		kit.Label(k, name, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+		if command.ID == vfoxinstall.WayScript {
+			note := a.T("installVfoxNoteScript")
+			if command.Mirrored {
+				note += " " + a.T("installVfoxNoteMirror")
+			}
+			kit.Label(k, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+		}
+		a.commandCard(k, "command:"+command.ID, command.Script)
 	})
 }

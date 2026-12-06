@@ -452,17 +452,40 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
    `vfox_<版本>_linux_<架构>.tar.gz`（`x86_64`、`aarch64`、`armv7`、`i386`、`loong64`）、
    `…_macos_<架构>.tar.gz`（`x86_64`、`aarch64`）或 `…_windows_<架构>.zip`（`x86_64`、`aarch64`、`i386`）。
 2. 说明将做什么：版本、放置 vfox 的用户程序目录（`~/.local/bin/vfox`、`%LOCALAPPDATA%\Programs\vfox\vfox.exe`，
-   两处都在查找 vfox 的范围内），以及环境里现有包管理器的安装命令（`winget`、Scoop、Homebrew、apt、dnf 或 yum——它们的
-   vfox 仓库不签名——和 AUR），供在终端里运行。包管理器按 shell 能找到它的地方算：WinGet 经由
-   `Microsoft\WindowsApps` 里的应用执行别名找到，而查找 SDK 的命令时不算这些别名。
+   两处都在查找 vfox 的范围内），以及安装 vfox 的其他方式，供在环境的终端里运行，每种有名称、一句说明和可复制的脚本：
+   先是不需要管理员的，然后是折叠成*更多方式*的、需要管理员的（`Command.Administrator`；界面说成“需要管理员”而不是
+   “需要 sudo”，因为 Windows 上是要有管理员批准）：
+
+   | 方式 | 适用 | 需要 |
+   | ---- | ---- | ---- |
+   | vfox 的安装脚本 | Linux 与 macOS，需有 `bash` 与 `curl`（或 `wget`） | 不需要管理员 |
+   | Homebrew，`brew install vfox` | Linux 与 macOS | 不需要管理员 |
+   | Scoop，`scoop install vfox` | Windows | 不需要管理员 |
+   | WinGet，`winget install --id version-fox.vfox -e` | Windows | 需要管理员：这个包为整台机器安装（清单里是 `Scope: machine`、`ElevationRequirement: elevatesSelf`，装进 `%ProgramFiles%\vfox`），安装程序自己提权 |
+   | apt、dnf 或 yum | Linux | 需要管理员（`sudo`；环境里的命令以 root 运行时去掉，多数容器如此，而容器里往往没有 sudo），它们添加的 vfox 仓库不签名 |
+   | AUR，`yay -S vfox-bin` 或 `paru -S vfox-bin` | Linux | 需要管理员（助手会运行 `sudo`），且不能以 root 运行（它们拒绝），因此那时不提供 |
+
+   安装脚本就是 vfox 文档里的那个（<https://vfox.dev/guides/quick-start.html>），这样运行：
+   `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`：
+   `--user` 像应用一样装进 `~/.local/bin`，不用 sudo；`--version` 是所显示的版本；脚本取自该版本的标签而不是 `main`，因为标签之后不会再变，
+   而 `main` 可能在用户把它管道给 `bash` 时变化（v1.1.0 的脚本有 `--user`、`--version` 与 `--vfox-installer-github-base-url`）；
+   它在新的临时文件夹里运行，因为脚本会下载并解压到运行它的文件夹；它不核对下载内容的摘要，应用自己的下载会核对，所以对话框会说明这一点。
+   设置了更新镜像时，脚本和它下载的内容都经由镜像，如快速开始所说：脚本取自 `<镜像>https://raw.githubusercontent.com/…`，
+   并带 `--vfox-installer-github-base-url=<镜像>https://github.com`；这时要信任镜像，因为脚本会原样运行，对话框同样会说明。不是网址的镜像
+   不采用。（更新包的 `MirrorURL` 把前缀放在地址前，中间一个斜杠。）
+
+   一种方式按 shell 能找到它的程序的地方算：WinGet 经由 `Microsoft\WindowsApps` 里的应用执行别名找到，而查找 SDK 的命令时不算这些别名。
+   环境里的命令是否以 root 运行（`sudo` 与 AUR 取决于它），由查找该路径上文件的同一条命令用 `id -u` 一并询问（在其他环境里经它的连接）。
 3. 用户确认后下载压缩包（设置了更新镜像时经由镜像），仅当其 SHA-256 与 GitHub 公布的一致才保留。取出程序写入目录
    （其他环境里经一段 shell 脚本的标准输入传送并核对大小），先写成新文件，能运行 `--version` 后才替换原有文件。不需要
    管理员权限。
 4. 之后环境运行这个 vfox：清除设置里手选的可执行文件；若查找时会先找到别的 vfox，则在设置里选定它。
 
 CI 在 Linux、macOS 与 Windows 的 runner 上，像在没有 vfox 的电脑上那样，把 GitHub 上的最新版本装进测试的家目录，
-并核对安装方案列出了机器上的包管理器，其中包括 Windows Server 2025 的 WinGet
-（见 [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)）。
+并核对安装方案列出了机器上有的方式，其中包括 Windows Server 2025 的 WinGet
+（见 [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)）。vfox 的脚本在没有 sudo 的容器里、
+以普通用户、用真实网络与 vfox 1.1.0 试过：它把 vfox 1.1.0 装进 `~/.local/bin`，不改动启动它的文件夹；经一个转发
+`<镜像>https://…` 的镜像（如 vfox 提到的那些镜像）也一样（它向镜像要脚本、该版本的 API 与压缩包）。
 Windows 上，发布的已安装包也会安装 vfox，CI 再从包外查看它，终端运行的就是那里的 vfox
 （[`installer_package_integration_test.go`](../../../mygo/state/installer_package_integration_test.go)、
 [Windows 打包](packaging-windows.md#产出什么)）。

@@ -181,47 +181,253 @@ func TestExtract(t *testing.T) {
 	}
 }
 
-func TestCommandsOfThePackageManagersThatThereAre(t *testing.T) {
-	has := func(programs ...string) func(string) bool {
-		return func(program string) bool { return slices.Contains(programs, program) }
+func has(programs ...string) func(string) bool {
+	return func(program string) bool { return slices.Contains(programs, program) }
+}
+
+// release is the release that the commands are for.
+var release = vfoxinstall.Release{Tag: "v1.1.0", Version: "1.1.0", Page: "https://github.com/version-fox/vfox/releases/tag/v1.1.0"}
+
+func ids(commands []vfoxinstall.Command) string {
+	var ids []string
+	for _, c := range commands {
+		ids = append(ids, c.ID)
 	}
-	names := func(commands []vfoxinstall.Command) string {
-		var names []string
-		for _, c := range commands {
-			names = append(names, c.Manager)
-		}
-		return strings.Join(names, " ")
-	}
+	return strings.Join(ids, " ")
+}
+
+// The ways that need no administrator come first, and those that do after them.
+func TestTheWaysThatNeedNoAdministratorComeFirst(t *testing.T) {
+	everything := []string{"winget", "scoop", "brew", "bash", "curl", "wget", "apt-get", "dnf", "yum", "yay", "paru"}
 	for _, c := range []struct {
 		goos     string
 		programs []string
 		want     string
 	}{
-		{"windows", []string{"winget", "scoop", "brew"}, "winget Scoop"},
-		{"darwin", []string{"brew", "apt-get"}, "Homebrew"},
-		{"linux", []string{"apt-get", "brew"}, "Homebrew apt"},
-		{"linux", []string{"yum", "paru"}, "yum AUR"},
+		{"windows", everything, "scoop winget"},
+		{"windows", []string{"winget", "brew"}, "winget"},
+		{"darwin", everything, "script homebrew"},
+		{"darwin", []string{"brew", "apt-get"}, "homebrew"},
+		{"linux", everything, "script homebrew apt dnf aur"},
+		{"linux", []string{"apt-get", "brew"}, "homebrew apt"},
+		{"linux", []string{"apt-get", "bash", "curl"}, "script apt"},
+		{"linux", []string{"yum", "paru"}, "yum aur"},
 		{"linux", []string{"dnf", "yum"}, "dnf"},
+		{"linux", []string{"yum", "dnf"}, "dnf"},
 		{"linux", nil, ""},
+		{"freebsd", everything, ""},
 	} {
-		got := vfoxinstall.Commands(c.goos, has(c.programs...))
-		if names(got) != c.want {
-			t.Errorf("%s %v: %q", c.goos, c.programs, names(got))
+		got := vfoxinstall.Commands(c.goos, has(c.programs...), vfoxinstall.Options{Release: release})
+		if ids(got) != c.want {
+			t.Errorf("%s %v: %q, want %q", c.goos, c.programs, ids(got), c.want)
 		}
+		// No way that needs an administrator stands before one that does not, and an
+		// unsigned repository is one that needs an administrator.
+		administrator := false
 		for _, command := range got {
-			if command.Unsigned != strings.Contains("apt yum dnf", command.Manager) {
-				t.Errorf("%s: unsigned %v", command.Manager, command.Unsigned)
+			if administrator && !command.Administrator {
+				t.Errorf("%s: %s comes after a way that needs an administrator", c.goos, command.ID)
+			}
+			administrator = administrator || command.Administrator
+			if command.Unsigned && !command.Administrator || command.Manager == "" || command.Script == "" || command.ID == "" {
+				t.Errorf("%s: %+v", c.goos, command)
+			}
+			if command.Unsigned != strings.Contains("apt yum dnf", command.ID) || command.Mirrored {
+				t.Errorf("%s: unsigned %v, mirrored %v", command.ID, command.Unsigned, command.Mirrored)
 			}
 		}
 	}
-	yum := vfoxinstall.Commands("linux", has("yum"))[0]
-	if !strings.HasSuffix(yum.Script, "sudo yum install vfox") || strings.Contains(yum.Script, "dnf") {
+	// What needs no administrator: the script, Homebrew and Scoop; what does: WinGet,
+	// whose package installs for the machine and elevates itself, apt, dnf, yum and the AUR.
+	for id, administrator := range map[string]bool{
+		"script": false, "homebrew": false, "scoop": false, "winget": true, "apt": true, "dnf": true, "yum": true, "aur": true,
+	} {
+		var found bool
+		for _, goos := range []string{"windows", "linux"} {
+			for _, command := range vfoxinstall.Commands(goos, has("winget", "scoop", "brew", "bash", "curl", "apt-get", "dnf", "yay"), vfoxinstall.Options{Release: release}) {
+				if command.ID == id {
+					found = true
+					if command.Administrator != administrator {
+						t.Errorf("%s: administrator %v", id, command.Administrator)
+					}
+				}
+			}
+		}
+		if id != "yum" && !found {
+			t.Errorf("no %s", id)
+		}
+	}
+}
+
+func TestTheCommandsOfThePackageManagers(t *testing.T) {
+	options := vfoxinstall.Options{Release: release}
+	onLinux := func(programs ...string) vfoxinstall.Command {
+		return vfoxinstall.Commands("linux", has(programs...), options)[0]
+	}
+	if got := onLinux("brew"); got.Script != "brew install vfox" || got.Manager != "Homebrew" {
+		t.Errorf("%+v", got)
+	}
+	apt := onLinux("apt-get")
+	wantApt := `echo "deb [trusted=yes lang=none] https://apt.fury.io/versionfox/ /" | sudo tee /etc/apt/sources.list.d/versionfox.list
+sudo apt-get update
+sudo apt-get install vfox`
+	if apt.Script != wantApt || !apt.Unsigned || !apt.Administrator {
+		t.Errorf("%+v", apt)
+	}
+	yum := onLinux("yum")
+	if !strings.HasSuffix(yum.Script, "sudo yum install vfox") || strings.Contains(yum.Script, "dnf") || yum.Manager != "yum" {
 		t.Errorf("%q", yum.Script)
 	}
-	if paru := vfoxinstall.Commands("linux", has("paru"))[0]; paru.Script != "paru -S vfox-bin" {
-		t.Errorf("%q", paru.Script)
+	if got := onLinux("dnf"); !strings.HasSuffix(got.Script, "sudo dnf install vfox") || !strings.Contains(got.Script, "gpgcheck=0") {
+		t.Errorf("%q", got.Script)
 	}
-	if got := vfoxinstall.Programs("linux"); !slices.Equal(got, []string{"brew", "apt-get", "dnf", "yum", "yay", "paru"}) {
+	if paru := onLinux("paru"); paru.Script != "paru -S vfox-bin" || paru.Manager != "AUR" || !paru.Administrator {
+		t.Errorf("%+v", paru)
+	}
+	if yay := onLinux("paru", "yay"); yay.Script != "yay -S vfox-bin" {
+		t.Errorf("%q", yay.Script)
+	}
+	winget := vfoxinstall.Commands("windows", has("winget"), options)[0]
+	if winget.Script != "winget install --id version-fox.vfox -e" || !winget.Administrator || winget.Unsigned {
+		t.Errorf("%+v", winget)
+	}
+	if scoop := vfoxinstall.Commands("windows", has("scoop"), options)[0]; scoop.Script != "scoop install vfox" || scoop.Administrator {
+		t.Errorf("%+v", scoop)
+	}
+	if got := vfoxinstall.Programs("linux"); !slices.Equal(got, []string{"brew", "bash", "curl", "wget", "apt-get", "dnf", "yum", "yay", "paru"}) {
 		t.Errorf("%q", got)
+	}
+	if got := vfoxinstall.Programs("darwin"); !slices.Equal(got, []string{"brew", "bash", "curl", "wget"}) {
+		t.Errorf("%q", got)
+	}
+	if got := vfoxinstall.Programs("windows"); !slices.Equal(got, []string{"winget", "scoop"}) {
+		t.Errorf("%q", got)
+	}
+	// What the caller gets is its own.
+	vfoxinstall.Programs("linux")[0] = "changed"
+	if vfoxinstall.Programs("linux")[0] != "brew" {
+		t.Error("the list of programs changes")
+	}
+}
+
+// Where the commands of the machine run as root, nothing needs sudo, and the AUR is
+// left out, whose helpers refuse to run as root.
+func TestTheCommandsOfARootThatNeedNoSudo(t *testing.T) {
+	got := vfoxinstall.Commands("linux", has("apt-get", "dnf", "yay", "bash", "curl"), vfoxinstall.Options{Release: release, Root: true})
+	if ids(got) != "script apt dnf" {
+		t.Fatalf("%q", ids(got))
+	}
+	for _, command := range got {
+		if strings.Contains(command.Script, "sudo") {
+			t.Errorf("%s: %q", command.ID, command.Script)
+		}
+	}
+	if want := "sudo"; !strings.Contains(vfoxinstall.Commands("linux", has("apt-get"), vfoxinstall.Options{Release: release})[0].Script, want) {
+		t.Error("a user needs sudo")
+	}
+	if got[1].Script != `echo "deb [trusted=yes lang=none] https://apt.fury.io/versionfox/ /" | tee /etc/apt/sources.list.d/versionfox.list
+apt-get update
+apt-get install vfox` {
+		t.Errorf("%q", got[1].Script)
+	}
+}
+
+// The script of vfox installs into the folder of the user, as the application does, in
+// the version that the person is shown, from the script of that release, which nothing
+// changes after it.
+func TestTheInstallScriptOfVfox(t *testing.T) {
+	script := func(options vfoxinstall.Options, programs ...string) vfoxinstall.Command {
+		t.Helper()
+		got := vfoxinstall.Commands("linux", has(programs...), options)
+		if len(got) == 0 || got[0].ID != vfoxinstall.WayScript {
+			t.Fatalf("%v: %+v", programs, got)
+		}
+		return got[0]
+	}
+	const source = "https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh"
+	plain := script(vfoxinstall.Options{Release: release}, "bash", "curl", "wget")
+	want := `(cd "$(mktemp -d)" && curl -sSL ` + source + ` | bash -s -- --user --version 1.1.0)`
+	if plain.Script != want || plain.Administrator || plain.Unsigned || plain.Mirrored || plain.Manager == "" {
+		t.Errorf("got %+v, want %q", plain, want)
+	}
+	if got := vfoxinstall.InstallScript("v1.1.0"); got != source {
+		t.Errorf("got %q", got)
+	}
+	// Another release is another script.
+	newer := vfoxinstall.Release{Tag: "v1.2.3", Version: "1.2.3"}
+	if got := script(vfoxinstall.Options{Release: newer}, "bash", "curl").Script; !strings.Contains(got, "/vfox/v1.2.3/install.sh | bash -s -- --user --version 1.2.3)") {
+		t.Errorf("got %q", got)
+	}
+	// wget where there is no curl; none without either, or without bash, which the script wants.
+	if got := script(vfoxinstall.Options{Release: release}, "bash", "wget").Script; !strings.HasPrefix(got, `(cd "$(mktemp -d)" && wget -qO- `+source+" | bash") {
+		t.Errorf("got %q", got)
+	}
+	for _, programs := range [][]string{{"bash"}, {"curl", "wget"}, nil} {
+		if got := vfoxinstall.Commands("linux", has(programs...), vfoxinstall.Options{Release: release}); len(got) != 0 {
+			t.Errorf("%v: %+v", programs, got)
+		}
+	}
+	// It is Unix's: nothing for Windows.
+	if got := vfoxinstall.Commands("windows", has("bash", "curl"), vfoxinstall.Options{Release: release}); len(got) != 0 {
+		t.Errorf("%+v", got)
+	}
+	if got := vfoxinstall.Commands("darwin", has("bash", "curl"), vfoxinstall.Options{Release: release}); ids(got) != "script" {
+		t.Errorf("%+v", got)
+	}
+	// What cannot be an address or a word of a command is not given to a shell.
+	for _, bad := range []vfoxinstall.Release{
+		{}, {Tag: "v1", Version: ""}, {Tag: "", Version: "1.1.0"}, {Tag: "v1.1.0;rm -rf ~", Version: "1.1.0"},
+		{Tag: "v1.1.0", Version: "1.1.0 $(x)"}, {Tag: "v1.1.0\n", Version: "1.1.0"}, {Tag: "v1.1.0", Version: "1.1.0'"},
+	} {
+		if got := vfoxinstall.Commands("linux", has("bash", "curl"), vfoxinstall.Options{Release: bad}); len(got) != 0 {
+			t.Errorf("%+v: %+v", bad, got)
+		}
+	}
+}
+
+// With an update mirror, both the script and what it downloads come through it, as the
+// quick start of vfox says it.
+func TestTheInstallScriptThroughAMirror(t *testing.T) {
+	for _, c := range []struct{ mirror, want string }{
+		{
+			"https://gh-proxy.org/",
+			`(cd "$(mktemp -d)" && curl -sSL https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | ` +
+				`bash -s -- --user --version 1.1.0 --vfox-installer-github-base-url=https://gh-proxy.org/https://github.com)`,
+		},
+		// The prefix ends in a slash whether the settings say so or not.
+		{" https://gh-proxy.org ", `https://gh-proxy.org/https://raw.githubusercontent.com/`},
+		{"http://proxy.lan:8080/gh/", `curl -sSL http://proxy.lan:8080/gh/https://raw.githubusercontent.com/`},
+		// What a shell would take for more than a word is quoted.
+		{"https://mirror.example/?u=", `curl -sSL 'https://mirror.example/?u=/https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh' | `},
+		{"https://m.example/a b", ""},
+		{"https://m.example/it's", `'https://m.example/it'\''s/https://raw.githubusercontent.com/`},
+		{"https://m.example/x;touch", `'https://m.example/x;touch/https://raw.githubusercontent.com/`},
+		// None of these is a prefix of an address of the web.
+		{"gh-proxy.org", ""}, {"ftp://gh-proxy.org/", ""}, {"https://", ""}, {"file:///tmp/", ""}, {"https://m.example/a\nb", ""}, {"", ""},
+	} {
+		got := vfoxinstall.Commands("linux", has("bash", "curl"), vfoxinstall.Options{Release: release, Mirror: c.mirror})
+		if len(got) != 1 {
+			t.Fatalf("%q: %+v", c.mirror, got)
+		}
+		command := got[0]
+		if c.want == "" {
+			// A mirror that is not one is as no mirror: the script of GitHub.
+			plain := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`
+			if command.Mirrored || command.Script != plain {
+				t.Errorf("%q: %+v", c.mirror, command)
+			}
+			continue
+		}
+		if !command.Mirrored || !strings.Contains(command.Script, c.want) {
+			t.Errorf("%q: got %q, want %q", c.mirror, command.Script, c.want)
+		}
+	}
+}
+
+func TestPickKeepsTheTag(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+	picked, err := vfoxinstall.Pick(update.Release{Tag: "v1.2.0", Assets: []update.Asset{{Name: "vfox_1.2.0_linux_x86_64.tar.gz", Digest: digest}}}, "linux", "amd64")
+	if err != nil || picked.Tag != "v1.2.0" || picked.Version != "1.2.0" {
+		t.Errorf("%+v %v", picked, err)
 	}
 }

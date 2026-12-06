@@ -17,12 +17,14 @@ package pair_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/fakemachine"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/pair"
@@ -80,6 +82,65 @@ func TestWebInstallerInstallsTheReleaseThatItPlanned(t *testing.T) {
 		t.Fatalf("%d %s", status, answer)
 	}
 	if done, text := read("done"); done.Vfox.Availability != "ready" {
+		t.Errorf("%s", text)
+	}
+}
+
+// The ways to install vfox in a terminal are answered with what a client needs to put those that need an administrator
+// behind "more ways": each with its ID, whether it needs an administrator, whether its packages are not signed and whether
+// the update mirror of the settings serves it. What is false is left out, as before, so that an older client reads it as it
+// did.
+func TestWebInstallerAnswersTheWaysToInstallInATerminal(t *testing.T) {
+	releases := testsupport.VfoxReleases(t, "amd64", []byte("#!/bin/sh\n"), nil)
+	app := settings.DefaultSettings()
+	app.UpdateMirror = "https://gh-proxy.org/"
+	workspace := state.NewWorkspace(state.WorkspaceOptions{
+		Runner: testsupport.FixtureRunner(), SettingsStore: settings.NewMemorySettingsStore(app),
+		Environment: map[string]string{"HOME": t.TempDir()}, OS: "linux", FindInstalls: fakemachine.None,
+		FindCommands: func(_ string, names []string) ([]vfox.CommandPath, error) {
+			var found []vfox.CommandPath
+			for _, name := range names {
+				if slices.Contains([]string{"bash", "curl", "brew", "apt-get"}, name) {
+					found = append(found, vfox.CommandPath{Name: name, Path: "/usr/bin/" + name})
+				}
+			}
+			return found, nil
+		},
+		VfoxReleases: releases.URL + "/latest", HTTPClient: releases.Client(),
+	})
+	t.Cleanup(workspace.Dispose)
+	workspace.Start()
+	server := webServer(t, workspace.Local)
+	session := webSession(t, server)
+	var dto pair.InstallerDTO
+	var text string
+	for deadline := time.Now().Add(5 * time.Second); dto.Phase != "planned"; time.Sleep(5 * time.Millisecond) {
+		var status int
+		if status, text = webGet(t, server.BaseURL()+"/api/vfox/installer", session); status != http.StatusOK || time.Now().After(deadline) {
+			t.Fatalf("%d %s", status, text)
+		}
+		decodeJSON(t, text, &dto)
+	}
+	var got []string
+	for _, command := range dto.Plan.Commands {
+		got = append(got, command.ID)
+	}
+	if !slices.Equal(got, []string{"script", "homebrew", "apt"}) {
+		t.Fatalf("%q in %s", got, text)
+	}
+	script, brew, apt := dto.Plan.Commands[0], dto.Plan.Commands[1], dto.Plan.Commands[2]
+	if script.Administrator || !script.Mirrored || script.Unsigned || !strings.Contains(script.Script, "--user --version 1.1.0 ") ||
+		!strings.Contains(script.Script, "https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh") {
+		t.Errorf("%+v", script)
+	}
+	if brew.Administrator || brew.Mirrored || brew.Unsigned || brew.Script != "brew install vfox" || brew.Manager != "Homebrew" {
+		t.Errorf("%+v", brew)
+	}
+	if !apt.Administrator || !apt.Unsigned || apt.Mirrored || apt.Manager != "apt" {
+		t.Errorf("%+v", apt)
+	}
+	// What is false is not said.
+	if strings.Count(text, `"administrator"`) != 1 || strings.Count(text, `"unsigned"`) != 1 || strings.Count(text, `"mirrored"`) != 1 {
 		t.Errorf("%s", text)
 	}
 }

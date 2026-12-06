@@ -307,11 +307,19 @@ export interface Environments {
 /** Where installing vfox in an environment stands: idle, planning, planned, downloading, writing, done or failed. */
 export type InstallPhase = "idle" | "planning" | "planned" | "downloading" | "writing" | "done" | "failed";
 
-/** A command that installs vfox with a package manager, in a terminal; unsigned where the repository that it adds signs nothing. */
+/**
+ * A way to install vfox in a terminal: the install script of vfox, or a package manager. `id` names it (script, homebrew, scoop,
+ * winget, apt, dnf, yum or aur) where the computer says so, an older vfox+ does not; `administrator` says that it needs an
+ * administrator, `unsigned` that the repository that it adds signs nothing, and `mirrored` that the script and its download come
+ * through the update mirror of the settings.
+ */
 export interface PackageCommand {
+  id?: string;
   manager: string;
   script: string;
+  administrator?: boolean;
   unsigned?: boolean;
+  mirrored?: boolean;
 }
 
 /** The release of vfox that an install would put into an environment. */

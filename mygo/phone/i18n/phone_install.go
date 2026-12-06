@@ -58,6 +58,26 @@ func init() {
 			"Or run in a terminal",
 			"或在终端运行",
 		},
+		"installVfoxNoAdministrator": {
+			"These need no administrator.",
+			"这些方式不需要管理员。",
+		},
+		"installVfoxMore": {
+			"More ways, which need an administrator",
+			"更多方式，需要管理员",
+		},
+		"installVfoxScript": {
+			"The install script of vfox",
+			"vfox 的安装脚本",
+		},
+		"installVfoxNoteScript": {
+			"Installs into ~/.local/bin. Checks no digest of the download.",
+			"装进 ~/.local/bin。不核对下载文件的摘要。",
+		},
+		"installVfoxNoteMirror": {
+			"Your update mirror serves it unchecked.",
+			"由你的更新镜像提供，不做校验。",
+		},
 		"installVfoxUnsigned": {
 			"{manager} (its packages are not signed)",
 			"{manager}（软件包未签名）",

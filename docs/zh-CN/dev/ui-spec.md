@@ -107,15 +107,19 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
 
 - 查找版本时：`installVfoxLooking` 配加载指示器；
 - 之后说明装什么、装到哪里（`installVfoxPlan`，适用时加 `installVfoxReplaces`、`installVfoxInsteadOf`），
-  `installVfoxOrTerminal` 下是各包管理器的命令（名称、`installVfoxUnsigned` 与复制按钮），`installVfoxRelease`，操作为
-  `actionCancel` 与 `installVfoxConfirm`；
+  `installVfoxOrTerminal` 下是安装 vfox 的其他[方式](vfox-cli-contract.md#安装-vfox)，每种有名称（vfox 的安装脚本用
+  `installVfoxScript`，包管理器用它的名称，仓库不签名的加 `installVfoxUnsigned`）、说明（脚本：`installVfoxNoteScript`，
+  更新镜像提供它时再加 `installVfoxNoteMirror`）与复制按钮：先是 `installVfoxNoAdministrator` 与不需要管理员的方式，
+  然后是带箭头的文字按钮 `installVfoxMore`，它展开需要管理员的方式，起初折叠，没有这类方式时不出现；
+  `installVfoxRelease`，操作为 `actionCancel` 与 `installVfoxConfirm`；
 - `installVfoxDownloading` 配波浪进度条与百分比，然后 `installVfoxWriting` 配不确定进度条；`actionClose` 后继续进行；
 - 完成时 `installVfoxDone`，在本机上还有 `installVfoxActivate` 与 `installVfoxTerminals`（打开总览的[终端](#终端)）；
 - 失败以错误色显示原因，带命令与 `actionRetry`。
 
 网页界面在电脑表明能安装 vfox 后才提供安装器（`HEAD /api/vfox/installer`，旧版本 vfox+ 回答 404）；电脑之外的
 环境须在运行且进入过。它的 `installVfoxActivate` 说的是电脑上的终端（网页并不运行在电脑上）；它不知道所选的可执行
-文件，因此没有 `installVfoxInsteadOf`。对话框在窄窗口中是底部面板，命令滚动时操作按钮保持可见。
+文件，因此没有 `installVfoxInsteadOf`。对话框在窄窗口中是底部面板，命令滚动时操作按钮保持可见。旧版本 vfox+ 的电脑不给
+方式的名称，也不说哪些需要管理员，所以网页界面把它发来的命令只列在 `installVfoxOrTerminal` 下，不带 `installVfoxNoAdministrator`。
 
 手机端应用与网页界面一样在电脑能安装时提供安装器：vfox 缺失时，或电脑上、进入过的环境里 vfox 无法运行时；vfox 过旧时在
 环境条下方带 `installVfoxUpdate`。对话框每次打开都重新读取安装状态；失败且没有计划、或装完的 vfox 又失效时让电脑重新查找
