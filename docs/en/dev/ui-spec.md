@@ -446,7 +446,10 @@ and the detail pane are side by side. The detail pane is never empty: until a
 plugin is selected it shows the first plugin that has a version in use, or else the
 first plugin (the page shows it without making it the selection), and it fades
 through when the selection changes. With no plugin at all the list, which then has
-`sdksEmptyTitle` and its action, takes the whole page. On narrower pages the list
+`sdksEmptyTitle` and its action, takes the whole page. Side by side, the list and the
+details scroll on their own: choosing another item leaves the list where it is, and the
+details start at their top. (The web interface widens the list with larger text, to two
+fifths of the page at most.) On narrower pages the list
 and the detail replace each other along the horizontal shared axis, and the detail
 has a back button.
 

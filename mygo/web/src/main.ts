@@ -105,12 +105,20 @@ function motionBetween(from: Route, to: Route, back: boolean): Motion {
   return back ? "back" : "detail";
 }
 
-// Where each page was scrolled to when it was left.
-const scrolls = new Map<string, number>();
+// Where each page was scrolled to when it was left: the window, and the details of a page that has them beside its list, which
+// scroll on their own there.
+const scrolls = new Map<string, { page: number; details: number }>();
+
+const detailsPane = () => document.querySelector<HTMLElement>("#pages > .page.active .pane-detail");
 
 function scrollTo(route: Route, back: boolean, motion: Motion): void {
+  const pane = detailsPane();
+  const left = back ? scrolls.get(routeHash(route)) : undefined;
+  // The details that are shown start at their top, and those gone back to where they were left. The list beside them keeps its
+  // place by itself.
+  if (pane) pane.scrollTop = left?.details ?? 0;
   if (back) {
-    window.scrollTo(0, scrolls.get(routeHash(route)) ?? 0);
+    window.scrollTo(0, left?.page ?? 0);
     return;
   }
   if (motion !== "detail") {
@@ -118,7 +126,6 @@ function scrollTo(route: Route, back: boolean, motion: Motion): void {
     return;
   }
   // The list keeps its place, and the top of the details is shown.
-  const pane = document.querySelector<HTMLElement>("#pages > .page.active .pane-detail");
   if (pane && pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: "start" });
 }
 
@@ -128,7 +135,7 @@ function applyRoute(route: Route, back: boolean): void {
   const previous = state.route;
   const motion: Motion = started ? motionBetween(previous, route, back) : "none";
   const opening = takeOpening();
-  if (started) scrolls.set(routeHash(previous), window.scrollY);
+  if (started) scrolls.set(routeHash(previous), { page: window.scrollY, details: detailsPane()?.scrollTop ?? 0 });
   started = true;
   // What is over the pages is about the page that was shown: a confirmation would act from another one.
   closeOverlays();

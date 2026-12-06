@@ -21,8 +21,10 @@ const rules = cssRules();
 const of = (selector: string, media = "") => declarations(rules, selector, media);
 const px = (value: string | undefined) => parseFloat(value ?? "");
 
-// The compact layout of a window narrower than 600 dp.
+// The compact layout of a window narrower than 600 dp, and the two panes beside each other from 840.
 const COMPACT = "@media (max-width:599.98px)";
+const SIDE_BY_SIDE = "@media (min-width:840px) and (min-height:360px)";
+const PANES = "body:is([data-page=projects],[data-page=toolchain]):not(.env-blocked) ";
 
 describe("the style sheet", () => {
   it("is read", () => {
@@ -73,5 +75,14 @@ describe("the style sheet", () => {
   it("lets the rail reach every destination in a short window", () => {
     expect(of(".rail").overflow).toBe("hidden auto");
     expect(of(".rail .brand", "@media (max-height:560px)")).toMatchObject({ display: "none" });
+  });
+
+  it("scrolls the list and its details on their own beside each other", () => {
+    expect(of(PANES + ".app", SIDE_BY_SIDE)).toMatchObject({ height: "100dvh" });
+    expect(of(PANES + ":is(.pane-list,.pane-detail)", SIDE_BY_SIDE).overflow).toBe("hidden auto");
+  });
+
+  it("scrolls a menu that is taller than its room, without scrolling the page behind", () => {
+    expect(of(".menu")).toMatchObject({ overflow: "hidden auto", "overscroll-behavior": "contain" });
   });
 });

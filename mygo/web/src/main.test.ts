@@ -16,7 +16,7 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { confirmDlg } from "./api";
-import { overlaidPage } from "./fake-page";
+import { FakeElement, overlaidPage } from "./fake-page";
 import { openSheet, sheetOpen } from "./overlay";
 import type { Route } from "./route";
 
@@ -60,12 +60,15 @@ vi.mock("./toolchain", () => ({ reconcileToolchain: vi.fn(), toolchainPage: vi.f
 vi.mock("./transition", () => ({ takeOpening: () => null, transition: (_motion: unknown, apply: () => void) => apply() }));
 
 let on: ReturnType<typeof overlaidPage>;
+let details: FakeElement & { getBoundingClientRect(): { top: number }; scrollIntoView(): void };
 
 const go = (route: Route, back = false) => router.apply(route, back);
 const toolchain = (sdk: string | null): Route => ({ page: "toolchain", sdk, download: false });
 
 beforeAll(async () => {
   on = overlaidPage();
+  details = Object.assign(on.page.element(""), { getBoundingClientRect: () => ({ top: 20 }), scrollIntoView: () => {} });
+  on.page.one.set("#pages > .page.active .pane-detail", details);
   on.page.element("offline");
   vi.stubGlobal("document", on.page);
   vi.stubGlobal("window", { scrollY: 0, scrollTo: vi.fn(), setTimeout });
@@ -87,5 +90,17 @@ describe("a change of page", () => {
     openSheet({ title: () => "Install by name", body: () => "" });
     go(toolchain("java"));
     expect(sheetOpen()).toBe(false);
+  });
+});
+
+describe("the details beside a list", () => {
+  it("start at their top, and are where they were left once the page goes back to them", () => {
+    go(toolchain("nodejs"));
+    details.scrollTop = 200;
+    go(toolchain("scala"));
+    expect(details.scrollTop).toBe(0);
+    details.scrollTop = 50;
+    go(toolchain("nodejs"), true);
+    expect(details.scrollTop).toBe(200);
   });
 });

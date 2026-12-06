@@ -341,9 +341,11 @@ a.btn{text-decoration:none}
 #scrim .dialog>h2,#scrim .dialog>.actions{flex:none}
 #dlgBody{min-height:0;overflow-y:auto}
 /* menus */
-.menu{position:fixed;z-index:40;background:var(--m3-surface-container-high);border-radius:12px;padding:8px 0;min-width:200px;box-shadow:0 4px 16px rgba(0,0,0,.3);display:none}
+/* a menu is as tall as the room beside its button at most, and scrolls (overlay.ts) */
+.menu{position:fixed;z-index:40;background:var(--m3-surface-container-high);border-radius:12px;padding:8px 0;min-width:200px;max-width:calc(100% - 16px);overflow:hidden auto;overscroll-behavior:contain;box-shadow:0 4px 16px rgba(0,0,0,.3);display:none}
 .menu.open{display:block;animation:scaleIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)}
 .menu button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;text-align:left;padding:10px 16px;border-radius:4px}
+.menu button>span{min-width:0;overflow-wrap:anywhere}
 .menu button:hover,.menu button:focus-visible{background:color-mix(in srgb,var(--m3-on-surface) 8%,transparent)}
 .menu button[aria-checked=true]{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
 .menu button[aria-checked=true]:hover,.menu button[aria-checked=true]:focus-visible{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
@@ -671,6 +673,16 @@ code.key{font-size:.75rem;overflow-wrap:anywhere}
 }
 @media (max-width:599.98px){
   .pane-list,.pane-detail{background:none;border-radius:0;padding:0}
+}
+/* beside each other, the list and the details scroll on their own, so that each keeps its place while the other is read or
+   changes; the page itself does not scroll then (main.ts keeps the place of the details) */
+@media (min-width:840px) and (min-height:360px){
+  body:is([data-page=projects],[data-page=toolchain]):not(.env-blocked) .app{height:100vh;height:100dvh;min-height:0}
+  body:is([data-page=projects],[data-page=toolchain]):not(.env-blocked) .column{min-height:0}
+  body:is([data-page=projects],[data-page=toolchain]):not(.env-blocked) main{display:flex;flex-direction:column;min-height:0}
+  body:is([data-page=projects],[data-page=toolchain]):not(.env-blocked) :is(#pages,#pages>.page.active){display:flex;flex-direction:column;flex:1;min-height:0}
+  body:is([data-page=projects],[data-page=toolchain]):not(.env-blocked) .listdetail{flex:1;min-height:0;grid-template-rows:auto minmax(0,1fr);align-items:stretch}
+  body:is([data-page=projects],[data-page=toolchain]):not(.env-blocked) :is(.pane-list,.pane-detail){min-height:0;overflow:hidden auto;overscroll-behavior:contain}
 }
 /* the list is beside the details, so there is nothing to go back to */
 @media (min-width:840px){

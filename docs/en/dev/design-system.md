@@ -214,7 +214,8 @@ large as they are.
 A dialog keeps its title and its actions where they can be pressed, and what is between them scrolls; a menu is as tall as the room
 that the side of its button with the most has, and scrolls (`kit.Menu`). The census asks it (`Census.Spilling`): the actions of a
 dialog are drawn, in the dialog and in the window; the panel of a menu is in the window; nothing of a dialog is drawn wholly
-outside it.
+outside it. A browser may be shorter still, as that of a phone in landscape is: the web interface places its menus the same way,
+and its navigation rail draws itself closer and scrolls ([the window](ui-spec.md#window-and-navigation)).
 
 **Long words.** A word that has no space to break at, a name, an address, a path or a link, and that is
 longer than its room, breaks at any character (`kit.Breakable`, which an item of a list does for its
