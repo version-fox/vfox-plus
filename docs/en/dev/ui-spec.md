@@ -501,7 +501,9 @@ it, `versionLinked` (the second line ends with the folder that it points at),
 `versionCopyOf`, and `@<alias>` for each alias. A version that the health check finds wrong
 is tagged, with the icon `warning`, `driftTag` for one that changed and its severity for the
 others, and its menu starts with `findingDetails`, which shows the
-[finding](#findings).
+[finding](#findings). The page asks for the report of the health check itself, while a vfox
+that runs shows the versions of a plugin and the report is out of date, whichever page was
+visited before it: the tags are there when the page is opened by its address, too.
 
 - The current version has a filled `current` icon and an emphasized label, and no other
   row has an icon; its menu offers

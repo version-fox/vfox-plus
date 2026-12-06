@@ -300,7 +300,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 **版本**列出已安装版本，新版在前，各带说明用途的标签：当前版本的 `versionGlobal`、每个使用它的项目的
 `versionInProject`、`versionLinked`（第二行以它指向的文件夹结尾）、`versionCopyOf`，以及每个别名的 `@<别名>`。健康检查认为有
 问题的版本带 `warning` 图标的标签：变化了的用 `driftTag`，其余用严重程度；它的菜单第一项是 `findingDetails`，显示该
-[结果](#健康结果)。
+[结果](#健康结果)。vfox 可运行时，页面展示某个插件的版本且健康检查的报告已过期，就会自己去请求这份报告，
+不论此前访问过哪个页面：直接通过地址打开该页面，标签同样会显示。
 
 - 当前版本有填充 `current` 图标与强调标签，其它行没有图标；菜单提供
   `versionUseInProject`、`versionUnuse`、`versionCopyPath`、`versionReinstall`

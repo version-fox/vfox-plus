@@ -22,6 +22,7 @@ import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import type { InstalledSdk } from "./api";
 import { refreshAll, reloadInstalled } from "./data";
+import { reconcileDoctor } from "./findings";
 import { t, tn } from "./i18n";
 import { twoPanes } from "./layout";
 import { update } from "./render";
@@ -74,6 +75,8 @@ export function reconcileToolchain(): void {
   }
   // The installs of other tools, which the page and the dialog that links one offer besides what the plugin detects.
   reconcileSystem();
+  // The versions that the doctor finds wrong are tagged, whichever page was visited before this one.
+  reconcileDoctor();
   if (detail.tab === "versions" && mayDetect(detail) && detail.detection.status === "idle") {
     // A plugin with no version of its own offers what it finds on the computer.
     const sdk = installedSdk(name);
