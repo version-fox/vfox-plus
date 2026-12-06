@@ -37,6 +37,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/assets"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
+	"github.com/version-fox/vfox-plus/mygo/phone/internal/programpages"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -153,7 +154,7 @@ func New() (*Root, error) {
 	router := ui.NewRouter(app.RootPath)
 	theme := kit.NewTheme(seedColor, false, false, 1)
 	root := &Root{router: router, env: kit.NewEnv(theme), uiTheme: theme.UI(), service: service, pickFile: pickPluginFile,
-		openCamera: openSystemCamera, free: debug.FreeOSMemory}
+		openCamera: openSystemCamera, free: returnMemory}
 	root.env.Painting = root.restAfterFrames
 	root.app = app.New(routerHistory{router: router})
 	root.seen = service.Status().Session
@@ -186,10 +187,19 @@ func (r *Root) Attach(redraw func()) {
 // restDelay is how long the window has to draw no frame before the app frees what drawing left behind.
 var restDelay = 2 * time.Second
 
-// restAfterFrames has the memory that the frames left in the Go heap returned to the system once no frame has been
+// returnMemory returns to the system what the app holds and does not use at rest: the memory that the frames left in
+// the Go heap, which the runtime returns little of while the app rests, so that what loading the pages and drawing them
+// grew the heap by stays resident, as on the desktop; and the pages of the program that the start read and the app does
+// not read at rest (programpages), which are most of what the first screen holds (docs/en/dev/memory.md).
+func returnMemory() {
+	// The pages first: reading the mappings leaves some garbage in the heap, which the heap then returns with the rest.
+	programpages.Release()
+	debug.FreeOSMemory()
+}
+
+// restAfterFrames has the memory that the frames left returned to the system (returnMemory) once no frame has been
 // drawn for restDelay: neither a view built nor something painted again without one (kit.Env.Painting), such as the
-// water of the map. The runtime returns little of it while the app rests, so what loading the pages and drawing them
-// grew the heap by stays resident (docs/en/dev/memory.md), as on the desktop.
+// water of the map.
 func (r *Root) restAfterFrames() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
