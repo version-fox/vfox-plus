@@ -17,6 +17,7 @@
 import type { VersionAlias } from "./dom";
 import { t } from "./i18n";
 import { webAddress } from "./links";
+import { syncModality } from "./modal";
 import { scopedPath } from "./scope";
 import { state } from "./state";
 
@@ -628,6 +629,10 @@ export function confirmDlg(title: string, body: string, okLabel: string, danger:
     ok.textContent = okLabel;
     ok.className = "btn " + (danger ? "danger" : "primary");
     scrim.classList.add("open");
+    syncModality();
+    const dialog = scrim.querySelector<HTMLElement>(".dialog");
+    // The focus is in the dialog from the start, and on the button that changes nothing once the dialog is shown.
+    dialog?.focus({ preventScroll: true });
     const cancel = document.getElementById("dlgCancel") as HTMLButtonElement;
     const keys = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -638,6 +643,7 @@ export function confirmDlg(title: string, body: string, okLabel: string, danger:
       dismissDialog = null;
       document.removeEventListener("keydown", keys);
       scrim.classList.remove("open");
+      syncModality();
       ok.onclick = null;
       cancel.onclick = null;
       scrim.onclick = null;

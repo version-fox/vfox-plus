@@ -21,6 +21,8 @@
 import { html, nothing, render } from "lit-html";
 import { keyed } from "lit-html/directives/keyed.js";
 import { repeat } from "lit-html/directives/repeat.js";
+import { dismissConfirm } from "./api";
+import { focusInto, syncModality } from "./modal";
 import { update } from "./render";
 import { icon } from "./ui";
 
@@ -139,8 +141,12 @@ export function openSheet(sheet: Sheet): () => void {
   };
   document.addEventListener("keydown", onEscape);
   renderSheet();
+  syncModality();
+  // The focus is in the sheet from the start, and on what asks for it once the sheet is shown, which takes a moment.
+  const dialog = element.querySelector<HTMLElement>(".dialog");
+  dialog?.focus({ preventScroll: true });
   window.setTimeout(() => {
-    if (current?.key === key) element.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    if (current?.key === key && dialog) focusInto(dialog);
   }, 50);
   update();
   return () => {
@@ -157,9 +163,18 @@ export function closeSheet(): void {
   element.onclick = null;
   document.removeEventListener("keydown", onEscape);
   renderSheet();
+  // What is behind the sheet takes the focus again before the element that had it gets it back.
+  syncModality();
   sheet.onClose?.();
   if (before?.isConnected) before.focus({ preventScroll: true });
   before = null;
+}
+
+/** Closes what lies over the pages, which is about the page that was shown: the confirmation, the sheet and the menu. */
+export function closeOverlays(): void {
+  dismissConfirm();
+  closeSheet();
+  closeMenu();
 }
 
 /** Whether a sheet is open. */

@@ -1,0 +1,215 @@
+/*
+ * Copyright 2026 Han Li and contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// A page for the tests of what lies over the pages and of the frame, which have no browser: elements with the little that
+// these read and write, of which one has the focus, as a browser gives it, and helpers that read the templates of
+// lit-html, whose drawing the tests replace. Only tests import it.
+
+import { nothing } from "lit-html";
+
+export class FakeElement {
+  id: string;
+  classes = new Set<string>();
+  attributes = new Map<string, string>();
+  parentElement: FakeElement | null = null;
+  children: FakeElement[] = [];
+  /** What querySelector answers, by selector. */
+  found = new Map<string, FakeElement>();
+  textContent = "";
+  scrollTop = 0;
+  offsetHeight = 0;
+  title = "";
+  hidden = false;
+  className = "";
+  dataset: Record<string, string> = {};
+  onclick: ((event: unknown) => void) | null = null;
+  private inertness = false;
+  style: Record<string, string> & { setProperty(name: string, value: string): void } = Object.assign(
+    {} as Record<string, string>,
+    { setProperty: (name: string, value: string) => void (this.style[name] = value) },
+  );
+
+  constructor(
+    private page: FakePage,
+    id = "",
+  ) {
+    this.id = id;
+  }
+
+  classList = {
+    add: (name: string) => void this.classes.add(name),
+    remove: (name: string) => void this.classes.delete(name),
+    contains: (name: string) => this.classes.has(name),
+    toggle: (name: string, force?: boolean) => {
+      const on = force ?? !this.classes.has(name);
+      if (on) this.classes.add(name);
+      else this.classes.delete(name);
+      return on;
+    },
+  };
+
+  get inert(): boolean {
+    return this.inertness;
+  }
+
+  // What becomes inert loses the focus, which the page then has.
+  set inert(value: boolean) {
+    this.inertness = value;
+    if (value && this.holds(this.page.activeElement)) this.page.activeElement = this.page.body;
+  }
+
+  get isConnected(): boolean {
+    return true;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  querySelector(selector: string): FakeElement | null {
+    return this.found.get(selector) ?? null;
+  }
+
+  appendChild(child: FakeElement): void {
+    if (child.parentElement) child.parentElement.children = child.parentElement.children.filter((c) => c !== child);
+    child.parentElement = this;
+    this.children.push(child);
+  }
+
+  holds(other: FakeElement | null): boolean {
+    for (let at = other; at; at = at.parentElement) if (at === this) return true;
+    return false;
+  }
+
+  focus(): void {
+    for (let at: FakeElement | null = this; at; at = at.parentElement) if (at.inert) return;
+    this.page.activeElement = this;
+  }
+}
+
+export class FakePage {
+  body: FakeElement = new FakeElement(this, "body");
+  activeElement: FakeElement = this.body;
+  byId = new Map<string, FakeElement>();
+  /** What querySelector answers, and querySelectorAll, by selector. */
+  one = new Map<string, FakeElement>();
+  all = new Map<string, FakeElement[]>();
+  documentElement = new FakeElement(this, "html");
+  private listeners = new Map<string, Set<(event: unknown) => void>>();
+
+  element(id: string, parent: FakeElement = this.body): FakeElement {
+    const element = new FakeElement(this, id);
+    parent.appendChild(element);
+    if (id) this.byId.set(id, element);
+    return element;
+  }
+
+  getElementById(id: string): FakeElement | null {
+    return this.byId.get(id) ?? null;
+  }
+
+  querySelector(selector: string): FakeElement | null {
+    return this.one.get(selector) ?? null;
+  }
+
+  querySelectorAll(selector: string): FakeElement[] {
+    return this.all.get(selector) ?? [];
+  }
+
+  addEventListener(type: string, listener: (event: unknown) => void): void {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type)!.add(listener);
+  }
+
+  removeEventListener(type: string, listener: (event: unknown) => void): void {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  /** Presses a key, which the listeners of the page get. */
+  press(key: string): void {
+    for (const listener of [...(this.listeners.get("keydown") ?? [])]) listener({ key, preventDefault: () => {} });
+  }
+}
+
+/**
+ * The page of what lies over the pages (index.html): the frame and its navigation bar, the sheet, the confirmation over it,
+ * the menu and the messages. A button on the page has the focus.
+ */
+export function overlaidPage() {
+  const page = new FakePage();
+  const app = page.element("app");
+  const bar = page.element("barNav");
+  page.all.set(".app, #barNav", [app, bar]);
+  const button = page.element("button", app);
+  const scrim = page.element("scrim");
+  const confirmation = page.element("", scrim);
+  scrim.found.set(".dialog", confirmation);
+  for (const id of ["dlgTitle", "dlgBody", "dlgCancel", "dlgOk"]) page.element(id, confirmation);
+  const sheet = page.element("sheet");
+  const dialog = page.element("", sheet);
+  sheet.found.set(".dialog", dialog);
+  const field = page.element("field", dialog);
+  dialog.found.set("[data-autofocus]", field);
+  for (const id of ["sheetBody", "sheetTitle", "sheetIcon"]) page.element(id, dialog);
+  page.element("menu");
+  const snacks = page.element("snacks");
+  page.element("error", snacks);
+  button.focus();
+  return { page, app, bar, button, scrim, confirmation, sheet, dialog, field, snacks };
+}
+
+/** The markup and the values that a template of lit-html holds, with what its directives repeat() and keyed() draw. */
+export function drawn(part: unknown): string {
+  if (part === nothing || part === null || part === undefined || typeof part === "function") return "";
+  if (Array.isArray(part)) return part.map(drawn).join("");
+  if (typeof part !== "object") return String(part);
+  const { strings, values = [], _$litDirective$: directive } = part as { strings?: string[]; values?: unknown[]; _$litDirective$?: unknown };
+  if (directive) return directed(values).map(drawn).join("");
+  return (strings ?? []).map((text, index) => text + (index < values.length ? drawn(values[index]) : "")).join("");
+}
+
+// What repeat(items, key, draw) or keyed(key, part) draws, and else the values of the directive.
+function directed(values: unknown[]): unknown[] {
+  const [first, second, draw] = values;
+  if (typeof draw === "function") return (first as unknown[]).map((item, index) => draw(item, index));
+  return values.length === 2 ? [second] : values;
+}
+
+/**
+ * The value that a template binds where its markup has `binding` after `mark`, such as the handler `@click=` of the element
+ * with `id="installConfirm"`; undefined where nothing does.
+ */
+export function bound(part: unknown, mark: string, binding: string): unknown {
+  if (Array.isArray(part)) {
+    for (const one of part) {
+      const found = bound(one, mark, binding);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (!part || typeof part !== "object") return undefined;
+  const { strings = [], values = [], _$litDirective$: directive } = part as { strings?: string[]; values?: unknown[]; _$litDirective$?: unknown };
+  if (directive) return bound(directed(values), mark, binding);
+  for (let at = 0, marked = false; at < values.length; at++) {
+    marked ||= strings[at].includes(mark);
+    if (marked && strings[at].endsWith(binding)) return values[at];
+  }
+  return bound(values, mark, binding);
+}

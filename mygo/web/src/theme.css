@@ -306,6 +306,8 @@ a.btn{text-decoration:none}
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:30;padding:20px}
 .scrim.open{display:flex}
 .dialog{background:var(--m3-surface-container-high);border-radius:28px;padding:24px;max-width:440px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.3)}
+/* a dialog takes the focus where nothing in it can (modal.ts), and draws no ring around itself for it */
+.dialog:focus{outline:none}
 .scrim.open .dialog{animation:scaleIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
 @keyframes scaleIn{from{transform:scale(.8)}to{transform:scale(1)}}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}

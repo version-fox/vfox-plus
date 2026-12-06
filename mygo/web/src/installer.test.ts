@@ -40,7 +40,7 @@ vi.mock("./overlay", () => ({
     sheets.current = null;
     sheet?.onClose?.();
   }),
-  closeMenu: vi.fn(),
+  closeOverlays: vi.fn(),
   openMenu: vi.fn(),
 }));
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), showError: vi.fn() }));

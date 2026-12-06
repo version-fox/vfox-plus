@@ -24,7 +24,7 @@ import { chosenEnvironment, chosenVfox, initEnvironments, loadEnvironments, rend
 import { setLang, systemLang, type Lang } from "./i18n";
 import { installerChanged, reconcileInstaller, reconnectInstaller } from "./installer";
 import { TWO_PANES, twoPanes } from "./layout";
-import { closeMenu, closeSheet, renderSheet } from "./overlay";
+import { closeOverlays, renderSheet } from "./overlay";
 import { overviewPage, reconcileOverview } from "./overview";
 import { projectsPage, reconcileProjects } from "./projects";
 import { registryPage } from "./registry";
@@ -130,8 +130,8 @@ function applyRoute(route: Route, back: boolean): void {
   const opening = takeOpening();
   if (started) scrolls.set(routeHash(previous), window.scrollY);
   started = true;
-  closeMenu();
-  closeSheet();
+  // What is over the pages is about the page that was shown: a confirmation would act from another one.
+  closeOverlays();
   transition(
     motion,
     () => {

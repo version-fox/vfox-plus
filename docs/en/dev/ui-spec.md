@@ -763,6 +763,9 @@ Grouped in segmented lists:
   name.
 - Selected items, toggles and button groups expose their selected state.
 - Headers are marked as headers.
+- A dialog or a sheet takes the keyboard focus, keeps it while it is open and gives it back
+  once it closes; what is behind it takes no key. In the web interface a change of page, with
+  the back button of the browser too, closes what lies over the pages, a confirmation among it.
 - All motion stops or becomes instantaneous when the platform asks for reduced
   motion, unless the person chose full animation on the desktop (`motionFull`), and
   on the desktop when they chose reduced animation (see

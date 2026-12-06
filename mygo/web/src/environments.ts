@@ -21,7 +21,7 @@
 
 import { html, nothing, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, dismissConfirm, messageOf, showError, snack, type Environment, type Environments, type SshFailure, type VfoxStatus } from "./api";
+import { api, messageOf, showError, snack, type Environment, type Environments, type SshFailure, type VfoxStatus } from "./api";
 import { el } from "./dom";
 import {
   environmentAbout,
@@ -38,7 +38,7 @@ import {
 import { commandBox } from "./findings";
 import { t, tf } from "./i18n";
 import { computerBlock, installButton, installOffered } from "./installer";
-import { closeMenu, closeSheet, openSheet } from "./overlay";
+import { closeOverlays, openSheet } from "./overlay";
 import { update } from "./render";
 import { LOCAL } from "./scope";
 import { forgetEnvironmentData, state } from "./state";
@@ -98,9 +98,7 @@ export async function loadEnvironments(): Promise<void> {
 export function selectEnvironment(id: string): void {
   if (id === state.environment) return;
   // What is over the pages is about the environment that they showed: it would change the next one.
-  closeMenu();
-  closeSheet();
-  dismissConfirm();
+  closeOverlays();
   state.environment = id;
   try {
     localStorage.setItem(STORED, id);
