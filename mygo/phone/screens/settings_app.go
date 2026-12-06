@@ -16,6 +16,7 @@ package screens
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -63,7 +64,7 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 		settingsCard(k, func() {
 			settingsHeader(k, "language", i18n.Text("applicationLanguage"), "")
 			group := kit.ButtonGroupSpec{
-				ID: "language-group", Expand: true, Selected: language,
+				ID: "language-group", Selected: language,
 				Segments: []kit.Segment{
 					{Value: remote.LanguageSystem, Label: i18n.Text("langSystem")},
 					{Value: remote.LanguageEnglish, Label: i18n.Text("setLangEnglish")},
@@ -75,14 +76,14 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 				group.OnSelect = func(value string) { r.settingsPutLanguage(value) }
 			}
 			ui.Column(k.Context).FillWidth().Children(func() {
-				kit.ButtonGroup(k, group)
+				settingsChoice(k, group)
 			})
 		})
 		settingsCard(k, func() {
 			settingsHeader(k, "globalScope", i18n.Text("setUILanguage"), i18n.Text("setUILanguageHelp"))
 			ui.Column(k.Context).FillWidth().Children(func() {
-				kit.ButtonGroup(k, kit.ButtonGroupSpec{
-					ID: "screen-language-group", Expand: true, Selected: string(*screenLanguage),
+				settingsChoice(k, kit.ButtonGroupSpec{
+					ID: "screen-language-group", Selected: string(*screenLanguage),
 					Segments: []kit.Segment{
 						{Value: string(i18n.PreferenceSystem), Label: i18n.Text("langSystem")},
 						{Value: string(i18n.PreferenceEnglish), Label: i18n.Text("setLangEnglish")},
@@ -115,6 +116,36 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 func settingsCard(k kit.Ctx, build func()) {
 	ui.Column(k.Context).Background(k.Colors().SurfaceContainer).Radius(kit.CornerLarge).
 		Padding(16).Gap(12).FillWidth().Children(build)
+}
+
+// The room in dp that a card of the settings leaves its choice of one, besides the
+// width of the window, and what a segment of a choice that shares the width of the
+// card has besides its label.
+const (
+	settingsCardMargins   = 4 * 16
+	settingsSegmentsGap   = 2
+	settingsSegmentMargin = 2 * 16
+)
+
+// settingsChoice is a choice of one in a card of the settings. Its segments share the
+// width of the card where their labels fit it, and otherwise the group is as the
+// width of the card lets kit.ButtonGroup make it, a dropdown at the end: large text
+// does not cut a label.
+func settingsChoice(k kit.Ctx, group kit.ButtonGroupSpec) {
+	width, _ := k.Size()
+	_, right, _, left := k.SafeArea()
+	width -= settingsCardMargins + left + right
+	n := float32(len(group.Segments))
+	share := (width - settingsSegmentsGap*(n-1)) / n
+	style := kit.Type(kit.LabelLarge)
+	group.Expand = !slices.ContainsFunc(group.Segments, func(segment kit.Segment) bool {
+		label, _ := k.MeasureText(0, ui.Span{Text: segment.Label, Size: style.Size * k.Theme().TextScale, Weight: style.Weight})
+		return label+settingsSegmentMargin > share
+	})
+	if !group.Expand {
+		group.MaxWidth, group.Collapse = width, true
+	}
+	kit.ButtonGroup(k, group)
 }
 
 // settingsHeader is the title of a card that holds a choice, with its icon and, under

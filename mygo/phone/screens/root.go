@@ -72,8 +72,8 @@ type Root struct {
 	// which scrolls to them once (see overviewTerminals).
 	terminalsAsked bool
 
-	// mu guards redraw, done, said, refused and starting, which the goroutines of the
-	// calls reach (see Attach and Do).
+	// mu guards redraw, done, said, refused, portRefused, unconnected and starting,
+	// which the goroutines of the calls reach (see Attach and Do).
 	mu     sync.Mutex
 	redraw func()
 	// done holds the messages of the calls that succeeded, which sync shows once.
@@ -84,6 +84,9 @@ type Root struct {
 	// refused holds the links that the computer refused, which sync asks about one at
 	// a time (see askRefused).
 	refused []linkRefusal
+	// portRefused is why the computer refused a port that the settings sent, which
+	// the field of the port says at the next frame.
+	portRefused string
 	// unconnected holds the SSH hosts that the computer could not connect to when
 	// the phone asked it to, which sync tells where no page does.
 	unconnected []remote.Environment

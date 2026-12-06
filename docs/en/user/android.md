@@ -160,20 +160,28 @@ button that cancels it.
 **Settings** has these sections, from the top:
 
 - **This phone** (这台手机): *Connected to* (已连接到) the address of the PC, with
-  **Pair a new link** (配对新链接) and **Disconnect** (断开连接).
+  **Disconnect** (断开连接), and **Pair a new link** (配对新链接).
 - **Connections** (连接): the **Other devices** (其他设备) switch. Turning it on asks
   *Allow other devices?* (允许其他设备？) with **Allow** (允许). Turning it off asks
-  *Stop other devices?* (停止其他设备的访问？) with **Stop** (停止), and this phone loses its
-  connection too. Then come **Port** (端口), **Pair a phone** (配对手机) with **Show code**
+  *Stop other devices?* (停止其他设备的访问？) with **Stop** (停止): this phone loses its
+  connection, and so does every device that was paired, which must pair again. Then come
+  the **Port** (端口) field, **Pair a phone** (配对手机) with **Show code**
   (显示二维码), which shows the QR code of a pairing link for another device,
   **Lightweight mode** (轻量模式), and **Quit vfox+** (退出 vfox+). Quitting asks for a
   confirmation with **Quit** (退出); it ends vfox-plus on the PC, disconnects every device,
   and cancels the tasks that run.
+
+  Another port asks *Use port 9000?* (改用端口 9000？) when you press Enter or leave the
+  field: this phone and every paired device must pair again, with a new link. Tap **Change
+  port** (更改端口) to go on, and the phone shows the pairing page once the PC has changed
+  the port. A port that the PC cannot use, such as one that another program holds, is
+  refused: the field says why and holds the port of the PC again. The range of the ports,
+  1024 to 65535, is said only when what you typed is not one.
 - **Application** (应用): **vfox executable** (vfox 可执行文件), **Application language**
   (应用语言), which the PC keeps, and **Interface language** (界面语言), which changes only
   the screens of this phone. Both offer *system* (跟随系统), *English* and *简体中文*. Then
   come **Environment variables** (环境变量), one `KEY=value` per line, saved with **Save**
-  (保存) Blank lines and lines that start with `#` are skipped, and a name is letters,
+  (保存). Blank lines and lines that start with `#` are skipped, and a name is letters,
   digits and `_`, not starting with a digit. A line that is not like that is named under the
   field (*Line 2 is not KEY=VALUE.*), and nothing is saved until it is put right: saving
   replaces all the variables, so a line with a mistake would delete its variable.

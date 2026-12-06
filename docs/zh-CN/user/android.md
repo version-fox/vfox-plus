@@ -114,14 +114,20 @@ vfox 会切换到另一个已安装的版本（如有）；移除插件时写明
 
 **设置**从上到下有以下几节：
 
-- **这台手机**（This phone）：*已连接到*（Connected to）PC 的地址，有**配对新链接**（Pair a new link）
-  与**断开连接**（Disconnect）。
+- **这台手机**（This phone）：*已连接到*（Connected to）PC 的地址，有**断开连接**（Disconnect），以及
+  **配对新链接**（Pair a new link）。
 - **连接**（Connections）：**其他设备**（Other devices）开关。打开时会询问*允许其他设备？*（Allow other
   devices?），点**允许**（Allow）；关闭时会询问*停止其他设备的访问？*（Stop other devices?），点**停止**
-  （Stop），这台手机也会断开。然后是**端口**（Port）、**配对手机**（Pair a phone）及其**显示二维码**
+  （Stop）：这台手机会断开，所有已配对的设备也一样，它们都需要重新配对。然后是**端口**（Port）输入框、
+  **配对手机**（Pair a phone）及其**显示二维码**
   （Show code，为另一台设备显示配对链接的二维码）、**轻量模式**（Lightweight mode），以及**退出 vfox+**
   （Quit vfox+）。退出前会要求用**退出**（Quit）确认；它会结束 PC 上的 vfox-plus，断开所有设备，并取消
   正在运行的任务。
+
+  填入另一个端口后，按回车或离开输入框，会询问*改用端口 9000？*（Use port 9000?）：这台手机和所有已配对的
+  设备都需要用新链接重新配对。点**更改端口**（Change port）继续，PC 改好端口后手机会显示配对页。PC 无法使用的端口
+  （例如已被别的程序占用）会被拒绝：输入框会说明原因，并恢复为 PC 当前的端口。端口范围 1024 到 65535
+  只在你填的不是端口时才会提示。
 - **应用**（Application）：**vfox 可执行文件**（vfox executable）、**应用语言**（Application language，
   由 PC 保存）与**界面语言**（Interface language，只改变这台手机的界面）。两者都有*跟随系统*（system）、
   *English* 与*简体中文*。然后是**环境变量**（Environment variables），每行一个 `KEY=value`，用**保存**

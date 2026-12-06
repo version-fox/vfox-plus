@@ -847,13 +847,25 @@ are titled with what they do, name the plugin (and the version) in monospace, wh
 room is short, and say what is lost: `versionUninstallBody`, `versionUninstallCurrentBody` for the version
 in use, and `sdkRemoveBody` with the number of installed versions that go with the plugin.
 
-Settings holds the card *This phone* (the computer it is paired with, *Pair a new link* and *Disconnect*),
-the connections of other devices (*Connections*: *Other devices*, with the port and the lightweight mode;
-*Pair a phone*; and *Quit vfox+*, which quits the application on the computer), *Application* (*vfox
-executable*, *Application language*, *Interface language* and *Environment variables*) and *vfox config*,
-the configuration of vfox. The application language is the computer's, and the phone sets it there. The
+Settings holds the group *This phone*, a segmented list as the others are (*Connected to* the computer it
+is paired with, with *Disconnect*, and *Pair a new link*), the connections of other devices (*Connections*:
+*Other devices*; the *Port*, a field that is a row of its own, named by `webPort`, which says the range only
+when what it holds is not a port (`setPortRange`); *Pair a phone*, with the icon `qrCode`; the lightweight
+mode; and *Quit vfox+*, which quits the application on the computer, with a tonal button, since the
+confirmation that it asks is the one in the colour of errors), *Application* (*vfox executable*,
+*Application language*, *Interface language* and *Environment variables*) and *vfox config*, the
+configuration of vfox. The application language is the computer's, and the phone sets it there. The
 interface language is a preference of the phone's own, which changes only its screens: it follows the
-system's languages, or is one of English and Simplified Chinese.
+system's languages, or is one of English and Simplified Chinese. A choice of one in a card (the languages)
+gives its segments the width of the card where their labels fit it, and is a dropdown where they do not.
+
+Turning other devices off and another port end every session of the computer, this phone's too: both
+ask first (`setRemoteOffTitle`, `setPortTitle`) and say that this phone and every paired device must pair
+again. The port is asked about when Enter is pressed or the field is left with another port in it, and the
+field holds the computer's port again once the question is answered. A port that the computer cannot
+bind is answered with 409, nothing saved: the field says why in the computer's words (`setPortRefused`),
+and the phone stays paired. Once the computer has changed the port or turned other devices off, the phone
+forgets its session and shows the pairing page (*This phone must pair again*).
 
 *Environment variables* are one `KEY=value` per line, read as the desktop reads them
 (`settings.ParseEnvironmentLines`): blank lines and lines that begin with `#` are skipped, a name is

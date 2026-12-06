@@ -24,46 +24,34 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
-// phoneCard is the card of this phone in the settings: the computer it is paired with,
-// the button that pairs a new link, and the button that disconnects. The settings page
-// calls it. Pairing a new link keeps the connection until the new pairing succeeds.
-func (r *Root) phoneCard(k kit.Ctx) {
+// phoneGroup is the group of this phone in the settings: the computer it is paired
+// with, with the button that disconnects, and the row that pairs a new link. The
+// settings page calls it. Pairing a new link keeps the connection until the new
+// pairing succeeds.
+func (r *Root) phoneGroup(k kit.Ctx) {
 	cs := k.Colors()
 	address := r.service.Status().Server.Base
 	if address == "" {
 		address = i18n.Text("empty")
 	}
-	kit.Card(k, kit.CardSpec{
-		ID:      "phoneCard",
-		Color:   cs.SurfaceContainerHigh,
-		Radius:  16,
-		Content: cs.OnSurface,
-		Name:    i18n.Text("phone"),
-		Children: func() {
-			ui.Column(k.Context).Padding(16).Gap(12).Children(func() {
-				kit.Label(k, i18n.Text("phone"), kit.Type(kit.TitleMedium), cs.OnSurface)
-				kit.Label(k, i18n.Text("phoneLead"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
-				kit.Label(k, address, kit.Type(kit.TitleSmall), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
-				ui.Column(k.Context).Gap(8).Children(func() {
-					kit.Button(k, kit.ButtonSpec{
-						ID:    "pairNew",
-						Kind:  kit.TonalButton,
-						Label: i18n.Text("phonePair"),
-						Icon:  "link",
-						OnClick: func() {
-							r.app.Push(app.Page{Kind: app.PagePair})
-						},
-					})
-					kit.Button(k, kit.ButtonSpec{
-						ID:      "disconnect",
-						Kind:    kit.OutlinedButton,
-						Label:   i18n.Text("phoneOut"),
-						Icon:    "quit",
-						OnClick: r.phoneDisconnectDialog,
-					})
-				})
-			})
-		},
+	ui.Column(k.Context).Gap(2).Children(func() {
+		kit.GroupHeader(k, i18n.Text("phone"), nil)
+		kit.ListGroup(k,
+			kit.ListItemSpec{
+				ID: "connected", Name: i18n.Text("phoneLead"), Leading: settingsLeading(k, "envLocal"), Title: i18n.Text("phoneLead"),
+				SubtitleWidget: func(ui.Color) {
+					kit.Label(k, address, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
+				},
+				Trailing: func() {
+					kit.Button(k, kit.ButtonSpec{ID: "disconnect", Kind: kit.TonalButton, Label: i18n.Text("phoneOut"), OnClick: r.phoneDisconnectDialog})
+				},
+			},
+			kit.ListItemSpec{
+				ID: "pairNew", Leading: settingsLeading(k, "link"), Title: i18n.Text("phonePair"),
+				Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) },
+				OnClick:  func() { r.app.Push(app.Page{Kind: app.PagePair}) },
+			},
+		)
 	})
 }
 
