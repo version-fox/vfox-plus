@@ -397,7 +397,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   ，字段下是该插件档案里的指南（名称怎么写）；有档案的插件还有 `installNameExamples`，每个简写一个筛选 Chip，点击
   填入字段，并显示当前所输简写的含义。空名称（`installNameRequired`）会被拒绝；含空白或 `@`、以短横线开头、
   或是路径（含 `/` 或 `\`，或就是 `.`、`..`）的名称也会被拒绝（`installNameInvalid`）。vfox 会把版本原样拼进它的
-  文件夹路径，所以路径永远不会交给它；手机在询问电脑之前就拒绝。开关 `installUseAfter`（默认关）加上 `--use`。确认后排队
+  文件夹路径，并在安装某个版本前先删除它的文件夹，所以路径永远不会交给它；手机和网页界面在询问电脑之前就拒绝。
+  链接对话框与别名对话框对它们所接受的名称说法相同。开关 `installUseAfter`（默认关）加上 `--use`。确认后排队
   `vfox install --yes [--use] <插件>@<名称>` 并打开任务列表。
 - **链接**（`linkPath…`）：vfox 列出该版本用的名称（`linkVersionField`，规则同版本名称）与放着 SDK 的目录
   （`linkPathField`，带浏览按钮，必填），以及开关 `linkForce`（默认关），让已链接的版本指向别处

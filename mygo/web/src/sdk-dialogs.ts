@@ -39,9 +39,13 @@ import { state } from "./state";
 import { queueTask } from "./tasks";
 import { chip, icon, spinner, stateBlock, tag } from "./ui";
 
-/** A name that vfox takes as a version, or as the alias of one: no spaces and no @, and no dash in front. */
+/**
+ * A name that vfox takes as a version, or as the alias of one: no spaces and no @, no dash in front, and no path, which holds a
+ * / or a \ or is . or .. (core.IsPath: vfox joins a version into the paths of its folders and removes the folder of a version
+ * before it installs it, so that such a name would take a folder of the user with it, and the computer refuses it).
+ */
 export function validSpec(value: string): boolean {
-  return !!value && !value.startsWith("-") && !/[\s@]/.test(value);
+  return !!value && !value.startsWith("-") && !/[\s@/\\]/.test(value) && value !== "." && value !== "..";
 }
 
 // A switch in a sheet, like the ones of the options: its label, and a button that has the role of a switch.

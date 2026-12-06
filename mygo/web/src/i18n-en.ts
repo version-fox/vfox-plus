@@ -300,7 +300,7 @@ export const en = {
   versionName: "Version name",
   namesToTry: "Names to try",
   nameRequired: "Type a version name.",
-  nameInvalid: "A version name has no spaces and does not start with a dash.",
+  nameInvalid: "A version name has no spaces, / or \\, and does not start with a dash.",
   installUseAfter: "Use after install",
   versionReinstall: "Reinstall",
   install: "Install",

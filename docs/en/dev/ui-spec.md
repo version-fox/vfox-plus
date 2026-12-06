@@ -653,8 +653,10 @@ did not ship is asked about over the dialog, which stays beneath the question wh
   shorthand that fills the field, and the meaning of the shorthand that is
   typed. An empty name (`installNameRequired`) is refused, and so is one that has white
   space or an `@` in it, starts with a dash, or is a path: it holds a `/` or a `\`, or is `.` or
-  `..` (`installNameInvalid`). vfox joins a version into the paths of its folders as it is, so a
-  path is never handed to it; the phone refuses one before it asks the computer. A switch
+  `..` (`installNameInvalid`). vfox joins a version into the paths of its folders as it is, and
+  removes the folder of a version before it installs it, so a path is never handed to it; the
+  phone and the web interface refuse one before they ask the computer. The link dialog and the
+  alias dialog say the same of the names that they take. A switch
   `installUseAfter`, off at first, adds `--use`. The confirmation queues `vfox install --yes [--use] <plugin>@<name>`
   and shows the list of the tasks.
 - **Link** (`linkPath…`): the name that vfox lists the version under

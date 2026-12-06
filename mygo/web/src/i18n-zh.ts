@@ -300,7 +300,7 @@ export const zh = {
   versionName: "版本名称",
   namesToTry: "可以试试这些名称",
   nameRequired: "请输入版本名称。",
-  nameInvalid: "版本名称不能含空格，也不能以短横线开头。",
+  nameInvalid: "版本名称不能含空格、/ 或 \\，也不能以短横线开头。",
   installUseAfter: "安装后使用",
   versionReinstall: "重装",
   install: "安装",
