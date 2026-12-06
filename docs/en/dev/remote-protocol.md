@@ -609,7 +609,10 @@ ends its look, and when something puts what was found out of date), `shells` (wh
 whether they are being looked for, changed) and `web` (the connections of other devices, the [devices](#devices) that
 are paired, or the seed of the [theme](#theme), changed). A
 `: ping` heartbeat comment every 25 seconds keeps proxies from closing idle
-connections.
+connections. It is also how a client tells that the computer is there: a network that was
+cut without a word leaves the connection open, and so does a computer that hangs while its
+system still answers, which TCP alone tells in minutes or never. The phone app takes a stream
+that is silent for 65 seconds as broken (see [the phone app](#the-phone-app)).
 
 A stream ends when the session that opened it ends: when that session would expire, even if the device renewed it
 meanwhile (a renewal ends nothing that is open, and a client that reads on connects again with its new session), and at
@@ -787,6 +790,13 @@ It keeps one computer.
   when the app goes to the background; when the app comes back, the phone connects again and loads
   everything anew. A broken stream is tried again after three seconds. An answer of `401` means that
   the computer no longer accepts the session, and the phone asks the person to pair again.
+  A stream is also broken when it says nothing for 65 seconds, from the request on: the computer
+  pings every 25 seconds, so two pings are missed and a third is not waited for, and the phone shows
+  the computer as unreachable a minute or so after it went silent. What the callbacks take is not
+  counted. A silent stream also has the connections that the phone keeps closed, as they may be dead
+  ones. The phone also has the system probe a connection that is idle: after 15 seconds of silence,
+  three times, 15 seconds apart. A call that waits on a computer that is gone, such as a
+  long one for vfox, fails within a minute too, and not at the bound of 150 seconds.
 - **Environments.** The phone shows one environment at a time, the computer itself when the app
   starts and after a new pairing. It makes the calls about vfox on the routes of the chosen
   environment, lists the tasks of every environment, and refuses a change where vfox is outdated

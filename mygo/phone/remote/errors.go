@@ -51,6 +51,12 @@ var (
 	// ErrPluginFileTooLarge reports a plugin file that the server would not take:
 	// it is larger than MaxPluginFile. Nothing was sent.
 	ErrPluginFileTooLarge = errors.New("the plugin file is larger than the server takes")
+	// ErrSilent reports that the computer said nothing on its event stream for too long
+	// (EventSilence), though its connection is open: it is taken for gone, as the
+	// computer of a network that broke without a word, or one that hangs while its system
+	// still answers. It is also a context.DeadlineExceeded, which is a failure of the
+	// connection.
+	ErrSilent = errors.New("the computer said nothing for too long")
 	// ErrFileChanged reports a plugin file that did not have the size that it was said
 	// to have when it was read to be sent: it changed under the upload. The form was not
 	// completed, so the server added nothing.

@@ -52,6 +52,9 @@ type Service struct {
 	servers    store.ServerStore
 	sessions   store.SessionStore
 	retryDelay time.Duration
+	// silence is how long the event stream may say nothing, zero for
+	// remote.EventSilence (see Options).
+	silence time.Duration
 
 	// kick wakes the loop of Run, which looks again at the state of the connection.
 	kick chan struct{}
@@ -155,6 +158,10 @@ type Options struct {
 	// RetryDelay is the pause between two tries to reach the computer; zero means
 	// DefaultRetryDelay.
 	RetryDelay time.Duration
+	// EventSilence is how long the event stream of the computer may say nothing before
+	// the computer is taken for unreachable; zero means remote.EventSilence. It is for
+	// the tests, which cannot wait a minute.
+	EventSilence time.Duration
 }
 
 // Status is the connection of the phone to its computer.
@@ -221,6 +228,7 @@ func NewService(opts Options) (*Service, error) {
 		servers:    opts.Servers,
 		sessions:   opts.Sessions,
 		retryDelay: delay,
+		silence:    opts.EventSilence,
 		kick:       make(chan struct{}, 1),
 		state:      Unpaired,
 		foreground: true,
@@ -271,7 +279,15 @@ func (s *Service) restore() {
 		s.state, s.cause = NeedsPairing, err
 		return
 	}
-	s.client, s.state = client, Connecting
+	s.client, s.state = s.silent(client), Connecting
+}
+
+// silent gives client the silence of the event stream that the service was made with.
+func (s *Service) silent(client *remote.Client) *remote.Client {
+	if s.silence > 0 {
+		return client.WithEventSilence(s.silence)
+	}
+	return client
 }
 
 // SetNotify sets the function that asks the window for a frame after the state

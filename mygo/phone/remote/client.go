@@ -46,6 +46,15 @@ const (
 	requestTimeout = 150 * time.Second
 	// dialTimeout bounds connecting and the TLS handshake.
 	dialTimeout = 10 * time.Second
+	// keepAliveIdle and keepAliveInterval are how long a connection is idle, and then
+	// how often it is probed, before its system probes it; and keepAliveCount how many
+	// probes that nothing answers end it. A connection to a computer that is gone is
+	// found dead in a minute at the most, also while a call waits on it for the answer
+	// of vfox, which the system's 9 probes (150 s) would not tell before the call's own
+	// bound.
+	keepAliveIdle     = 15 * time.Second
+	keepAliveInterval = 15 * time.Second
+	keepAliveCount    = 3
 	// maxAnswerBytes bounds the answer to one call. The full log of a task is the
 	// largest answer.
 	maxAnswerBytes = 64 << 20
@@ -66,8 +75,10 @@ type Client struct {
 	// client makes the calls. It has a timeout, and it does not follow redirects.
 	client *http.Client
 	// streamer opens the event stream, which lasts as long as its context. It has
-	// no timeout.
+	// no timeout of its own: Events ends the stream when it is silent for silence.
 	streamer *http.Client
+	// silence is how long the event stream may say nothing, which EventSilence is.
+	silence time.Duration
 }
 
 // New returns a client for the server at base: https://host:port. For tests, a
@@ -109,7 +120,17 @@ func New(base *url.URL, pinned []byte, session string) (*Client, error) {
 		pinned:   certificate,
 		client:   &http.Client{Transport: transport, Timeout: requestTimeout, CheckRedirect: noRedirects},
 		streamer: &http.Client{Transport: transport, CheckRedirect: noRedirects},
+		silence:  EventSilence,
 	}, nil
+}
+
+// WithEventSilence returns the client with an event stream that is taken for broken
+// after d without a line, in place of EventSilence: for the tests, which cannot wait
+// a minute.
+func (c *Client) WithEventSilence(d time.Duration) *Client {
+	other := *c
+	other.silence = d
+	return &other
 }
 
 // normalizeBase checks an address of a server and returns the parts that a
@@ -161,12 +182,22 @@ func newTransport(pinned *x509.Certificate) *http.Transport {
 		tlsConfig.RootCAs = only
 		tlsConfig.ServerName = nameOf(pinned)
 	}
-	dialer := &net.Dialer{Timeout: dialTimeout}
 	return &http.Transport{
-		DialContext:         dialer.DialContext,
+		DialContext:         newDialer().DialContext,
 		TLSClientConfig:     tlsConfig,
 		TLSHandshakeTimeout: dialTimeout,
 		IdleConnTimeout:     90 * time.Second,
+	}
+}
+
+// newDialer returns the dialer of the connections: bounded in the time that it takes to
+// connect, and with the system probing a connection that is idle (see keepAliveIdle).
+func newDialer() *net.Dialer {
+	return &net.Dialer{
+		Timeout: dialTimeout,
+		KeepAliveConfig: net.KeepAliveConfig{
+			Enable: true, Idle: keepAliveIdle, Interval: keepAliveInterval, Count: keepAliveCount,
+		},
 	}
 }
 

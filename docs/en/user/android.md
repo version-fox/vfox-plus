@@ -197,8 +197,10 @@ system's settings.
 
 ## When the phone cannot reach the PC
 
-If the phone loses the PC, the app keeps trying. When the PC stays out of reach for a few
-seconds, a strip at the top says *The computer did not answer. Check the network,
+If the phone loses the PC, the app keeps trying. A PC that refuses the connection, or whose
+address does not answer, is given up on within about ten seconds. A connection that was open and
+goes silent without a word, as when the Wi-Fi drops, the PC sleeps or vfox+ hangs, is given up on
+after about a minute. Then a strip at the top says *The computer did not answer. Check the network,
 and that vfox+ runs on the computer.* and offers **Retry** (重试).
 
 If the session has ended, the pairing page shows *This phone must pair again* (需要重新配对).
