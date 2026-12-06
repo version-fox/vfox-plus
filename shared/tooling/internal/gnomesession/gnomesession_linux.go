@@ -59,12 +59,14 @@ func runAsRoot(o options) error {
 	if err != nil {
 		return fmt.Errorf("the user of the session: %w", err)
 	}
-	// The ids are 32 bits wide, and the parsing says so, so that nothing is cut off when they are used.
-	uid, err := strconv.ParseUint(account.Uid, 10, 32)
+	// The ids are parsed as 31 bits wide, so that nothing is cut off when they are used, as the int that os.Chown takes
+	// (which is 32 bits wide on some systems) or as the uint32 of the credentials. The user of a session has no id above
+	// that: the ids of the accounts that come with a system, and of the users that a container maps, are far below.
+	uid, err := strconv.ParseUint(account.Uid, 10, 31)
 	if err != nil {
 		return fmt.Errorf("the id of the user of the session: %w", err)
 	}
-	gid, err := strconv.ParseUint(account.Gid, 10, 32)
+	gid, err := strconv.ParseUint(account.Gid, 10, 31)
 	if err != nil {
 		return fmt.Errorf("the id of the group of the user of the session: %w", err)
 	}
@@ -84,7 +86,7 @@ func runAsRoot(o options) error {
 			return err
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
-		if err := os.Chown(dir, int(uid), int(gid)); err != nil { //nolint:gosec // The ids were parsed as 32 bits wide.
+		if err := os.Chown(dir, int(uid), int(gid)); err != nil { //nolint:gosec // The ids were parsed as 31 bits wide.
 			return err
 		}
 		if err := os.Chmod(dir, 0o700); err != nil {
