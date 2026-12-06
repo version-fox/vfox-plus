@@ -19,6 +19,7 @@ package env
 // The wrapper and the scripts, run for real by the shells of this machine.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -341,6 +342,84 @@ func TestACommandCancelledAtOnceEnds(t *testing.T) {
 	process.Kill()
 	if code := process.Wait(); code == 0 || time.Since(started) > 20*time.Second {
 		t.Errorf("exit %d after %v", code, time.Since(started))
+	}
+}
+
+// A file that its user may not read is no empty file: reading it fails, as it does
+// on the computer, whatever the shell, and so does reading a directory with one in it.
+func TestAFileThatCannotBeReadIsAnErrorInAnEnvironment(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			files := remoteFiles{&remoteRunner{transport: through}}
+			root := t.TempDir()
+			locked := filepath.Join(root, "plugin", ".vfox.toml")
+			if err := os.MkdirAll(filepath.Dir(locked), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for name, content := range map[string]string{".vfox.toml": "[tools]\n", "metadata.lua": "PLUGIN = {}\n"} {
+				if err := os.WriteFile(filepath.Join(root, "plugin", name), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if content, err := files.ReadFile(locked, 64); err != nil || string(content) != "[tools]\n" {
+				t.Fatalf("a file that can be read: %q %v", content, err)
+			}
+			if err := os.Chmod(locked, 0); err != nil {
+				t.Fatal(err)
+			}
+			if content, err := files.ReadFile(locked, 64); !errors.Is(err, fs.ErrPermission) {
+				t.Errorf("a file of mode 000 read as %q, %v", content, err)
+			}
+			if _, err := (core.LocalFiles{}).ReadFile(locked, 64); !errors.Is(err, fs.ErrPermission) {
+				t.Errorf("the computer says %v", err)
+			}
+			// The same for what tar reads.
+			metadata := filepath.Join(root, "plugin", "metadata.lua")
+			if err := os.Chmod(metadata, 0); err != nil {
+				t.Fatal(err)
+			}
+			if tree, err := files.Tree(filepath.Join(root, "plugin"), "metadata.lua", ".vfox.toml"); err == nil {
+				t.Errorf("a tree with files that cannot be read was read: %v", tree)
+			}
+			if err := os.Chmod(metadata, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(locked, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tree, err := files.Tree(filepath.Join(root, "plugin"), "metadata.lua", ".vfox.toml"); err != nil {
+				t.Errorf("the files can be read again: %v %v", tree, err)
+			}
+		})
+	}
+}
+
+// What the shell has to print in base64 passes as it is, whatever it holds.
+func TestAFileOfEveryByteIsReadInAnEnvironment(t *testing.T) {
+	var every []byte
+	for i := range 4 * 256 {
+		every = append(every, byte(i))
+	}
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			files := remoteFiles{&remoteRunner{transport: through}}
+			name := filepath.Join(t.TempDir(), "all")
+			if err := os.WriteFile(name, every, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if content, err := files.ReadFile(name, 1<<20); err != nil || !bytes.Equal(content, every) {
+				t.Errorf("%d bytes, %v", len(content), err)
+			}
+			if _, err := files.ReadFile(name, int64(len(every))-1); !errors.Is(err, core.ErrTooLarge) {
+				t.Errorf("a file that is too large: %v", err)
+			}
+			if content, err := files.ReadFile(name, int64(len(every))); err != nil || len(content) != len(every) {
+				t.Errorf("a file as large as the limit: %d bytes, %v", len(content), err)
+			}
+		})
 	}
 }
 
