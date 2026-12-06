@@ -501,21 +501,26 @@ export async function api(path: string, opts?: RequestInit): Promise<any> {
     credentials: "same-origin",
   };
   const r = await fetch(scopedPath(path, (init.method || "GET").toUpperCase(), state.environment), init);
-  if (r.status === 401) {
-    location.href = "/";
-    throw new ApiError(t("needSession"), r.status);
-  }
-  if (!r.ok) {
-    throw new ApiError(errorText(await r.text()) || t("failed"), r.status);
-  }
+  if (!r.ok) throw await failureOf(r);
   if (r.status === 204) return null;
   return r.json();
 }
 
-// The error toast of the page.
+/** What an answer that is an error says, for a person; one without a session leads to the page that pairs the browser. */
+export async function failureOf(answer: Response): Promise<ApiError> {
+  if (answer.status === 401) {
+    location.href = "/";
+    return new ApiError(t("needSession"), answer.status);
+  }
+  return new ApiError(errorText(await answer.text()) || t("failed"), answer.status);
+}
+
+// The message of an error of the page, one of the stack of the messages at its foot.
 export function showError(msg: string): void {
   const e = document.getElementById("error");
   if (!e) return;
+  // The newest message is the lowest of the stack.
+  e.parentElement?.appendChild(e);
   e.textContent = msg;
   e.style.display = "block";
   window.clearTimeout((showError as unknown as { t?: number }).t);

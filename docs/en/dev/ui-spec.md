@@ -712,6 +712,11 @@ dismissed and offer `taskView`, which opens the list, except on a page whose doc
 them. Snack bars sit above the dock; in the web interface, one that says what the one shown says
 takes its place, so that many tasks of one action do not stack the same message.
 
+The web interface says why a request failed, in the words of the computer, in a message in the
+colour of errors that goes after four seconds. It is one of the stack of the snack bars, which stays
+above the task dock and the toolbar of a selection, however high they are; on a narrow window,
+while a dialog or a sheet is open at its foot, the stack is at the top.
+
 ## Settings
 
 Grouped in segmented lists:

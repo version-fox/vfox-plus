@@ -50,10 +50,23 @@ function loadPage(stored: Map<string, string>) {
   const use = page.element("", toggle);
   use.setAttribute("href", "#i-menu");
   toggle.found.set("use", use);
+  const foot = page.element("");
+  page.one.set(".foot", foot);
+  const snacks = page.element("snacks");
+  let resized = () => {};
   vi.stubGlobal("document", page);
   vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value) });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
+      observe() {}
+    },
+  );
   initChrome();
-  return { rail, toggle, use };
+  return { rail, toggle, use, foot, snacks, resize: () => resized() };
 }
 
 const shown = (page: ReturnType<typeof loadPage>) => [page.rail.classes.has("expanded"), page.toggle.getAttribute("aria-expanded"), page.use.getAttribute("href")];
@@ -85,5 +98,16 @@ describe("the rail", () => {
     });
     press(page);
     expect(page.rail.classes.has("expanded")).toBe(true);
+  });
+});
+
+// The dock was taller than the 112 px that the style sheet kept for it, and covered the snack bars.
+describe("the messages at the foot of the page", () => {
+  it("stay above the foot, as high as it is", () => {
+    const page = loadPage(new Map());
+    page.foot.offsetHeight = 133;
+    page.resize();
+    expect(page.snacks.style["--foot-room"]).toBe("133px");
+    expect(declarations(cssRules(), "#snacks").bottom).toContain("var(--foot-room");
   });
 });

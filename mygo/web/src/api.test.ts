@@ -14,13 +14,55 @@
  * limitations under the License.
  */
 
-import { describe, expect, it } from "vitest";
-import { errorText } from "./api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, errorText, failureOf, showError } from "./api";
+import { bound, overlaidPage } from "./fake-page";
+import { openSheet, type Sheet } from "./overlay";
+import { registryPage } from "./registry";
 import { validSpec } from "./sdk-dialogs";
+
+vi.mock("./overlay", () => ({ openSheet: vi.fn(), openMenu: vi.fn() }));
+vi.mock("./data", () => ({ loadInventory: vi.fn(), loadTasks: vi.fn(), reloadRegistry: vi.fn() }));
+vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
+
+afterEach(() => vi.unstubAllGlobals());
+
+// What the gateway answers where it cannot reach the computer.
+const refused = () => new Response(JSON.stringify({ error: "the computer did not answer" }), { status: 502 });
 
 describe("an answer that is an error", () => {
   it("is said by its message", () => {
     expect(errorText('{"error":"vfox exited with code 1"}')).toBe("vfox exited with code 1");
+  });
+
+  it("is read the same whatever asked for it", async () => {
+    await expect(failureOf(refused())).resolves.toMatchObject({ message: "the computer did not answer", status: 502 });
+    vi.stubGlobal("fetch", vi.fn(async () => refused()));
+    await expect(api("/api/web")).rejects.toThrow(/^the computer did not answer$/);
+  });
+
+  // The upload of a plugin showed the JSON of the answer, {"error":…}, in the message of the error.
+  it("is said by its message for a plugin that is uploaded, too", async () => {
+    const on = overlaidPage();
+    vi.stubGlobal("document", on.page);
+    vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+    vi.stubGlobal("fetch", vi.fn(async () => refused()));
+    const add = bound(registryPage(), 'id="addPluginBtn"', "@click=") as () => void;
+    add();
+    const sheet = vi.mocked(openSheet).mock.lastCall![0] as Sheet;
+    const upload = bound(sheet.body(() => {}), 'id="addFile"', "@change=") as (event: unknown) => void;
+    upload({ target: { files: [new Blob(["-- a plugin"])] } });
+    await vi.waitFor(() => expect(on.page.getElementById("error")!.textContent).toBe("the computer did not answer"));
+  });
+
+  // The error toast and the snack bars were placed on their own, and one lay over the other.
+  it("is the newest message of the stack of the messages of the page", () => {
+    const on = overlaidPage();
+    vi.stubGlobal("document", on.page);
+    vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+    const copied = on.page.element("", on.snacks);
+    showError("no");
+    expect(on.snacks.children).toEqual([copied, on.page.getElementById("error")]);
   });
 
   it("is said as it is where it has none", () => {

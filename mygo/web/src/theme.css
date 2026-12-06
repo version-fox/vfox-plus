@@ -351,9 +351,9 @@ a.btn{text-decoration:none}
 .menu button[aria-checked=true]:hover,.menu button[aria-checked=true]:focus-visible{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
 .menu button.danger{color:var(--m3-error)}
 /* snackbar */
-#snacks{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + var(--sai-bottom) + var(--dock-room,0px) + var(--toolbar-room,0px));z-index:50;display:flex;flex-direction:column;gap:8px;align-items:center;width:max-content;max-width:92vw}
-body:has(.dockwrap.open){--dock-room:112px}
-body:has(.toolbarwrap.open){--toolbar-room:80px}
+/* the messages at the foot of the page, one stack of snack bars and of the message of an error, above the dock and the
+   toolbar of a selection, which are as high as they are (chrome.ts sets --foot-room) */
+#snacks{position:fixed;left:50%;transform:translateX(-50%);bottom:max(calc(24px + var(--sai-bottom)),calc(var(--foot-room,0px) + 8px));z-index:50;display:flex;flex-direction:column;gap:8px;align-items:center;width:max-content;max-width:92vw}
 .snack{display:flex;align-items:center;gap:12px;background:var(--m3-inverse-surface);color:var(--m3-inverse-on-surface);border-radius:12px;padding:12px 16px;box-shadow:0 4px 16px rgba(0,0,0,.35);animation:riseIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
 @keyframes riseIn{from{transform:translateY(16px)}to{transform:none}}
 .snack button{color:var(--m3-inverse-primary);font-weight:500}
@@ -381,7 +381,7 @@ th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--m3-outline-
 pre.log{background:#111;color:#e8e8e8;border-radius:12px;padding:12px;max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-all}
 @media (prefers-color-scheme:dark){pre.log{background:#000}}
 .navbar{display:none}
-#error{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + var(--sai-bottom) + var(--dock-room,0px) + var(--toolbar-room,0px));background:var(--m3-error);color:var(--m3-on-error);padding:10px 18px;border-radius:12px;display:none;max-width:88vw;z-index:60}
+#error{display:none;max-width:min(100%,40em);max-height:40vh;overflow:hidden auto;white-space:pre-line;overflow-wrap:anywhere;background:var(--m3-error);color:var(--m3-on-error);padding:12px 16px;border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.35);animation:riseIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
 /* ---------- plugin profiles: tabs, chips, sheets ---------- */
 .btn.tonal{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
 /* a split button: the action, and the way to the others, 2 px apart; the corners that face each other are small */
@@ -449,9 +449,10 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
   /* fields take the width of the screen instead of their size= */
   .row>input:not([type=file]){flex:1 1 200px;min-width:0}
   .row>input[type=file],textarea{width:100%}
-  /* terminal hint and cards: tonal containers where there is content to group */
-  #snacks{bottom:calc(104px + var(--sai-bottom) + var(--dock-room,0px) + var(--toolbar-room,0px))}
-  #error{bottom:calc(104px + var(--sai-bottom) + var(--dock-room,0px) + var(--toolbar-room,0px))}
+  /* the messages above the navigation bar, and above what is at the foot of the page */
+  #snacks{bottom:calc(84px + var(--sai-bottom) + max(20px,var(--foot-room,0px) + 8px))}
+  /* a dialog or a sheet is at the bottom of the screen: the messages go to its top then, over the scrim */
+  body:has(.scrim.open) #snacks{top:calc(12px + var(--sai-top));bottom:auto}
   .scrim{align-items:flex-end;padding:0}
   .scrim .dialog{max-width:none;border-radius:28px 28px 0 0;padding:24px 24px calc(24px + var(--sai-bottom))}
 }
@@ -819,10 +820,9 @@ body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
 .navbar{view-transition-name:navbar}
 .offline{view-transition-name:offline}
 #snacks{view-transition-name:snacks}
-#error{view-transition-name:error}
-::view-transition-group(rail),::view-transition-group(topbar),::view-transition-group(dock),::view-transition-group(toolbar),::view-transition-group(navbar),::view-transition-group(offline),::view-transition-group(snacks),::view-transition-group(error){z-index:1;animation:none}
-::view-transition-old(rail),::view-transition-old(topbar),::view-transition-old(dock),::view-transition-old(toolbar),::view-transition-old(navbar),::view-transition-old(offline),::view-transition-old(snacks),::view-transition-old(error){display:none}
-::view-transition-new(rail),::view-transition-new(topbar),::view-transition-new(dock),::view-transition-new(toolbar),::view-transition-new(navbar),::view-transition-new(offline),::view-transition-new(snacks),::view-transition-new(error){animation:none}
+::view-transition-group(rail),::view-transition-group(topbar),::view-transition-group(dock),::view-transition-group(toolbar),::view-transition-group(navbar),::view-transition-group(offline),::view-transition-group(snacks){z-index:1;animation:none}
+::view-transition-old(rail),::view-transition-old(topbar),::view-transition-old(dock),::view-transition-old(toolbar),::view-transition-old(navbar),::view-transition-old(offline),::view-transition-old(snacks){display:none}
+::view-transition-new(rail),::view-transition-new(topbar),::view-transition-new(dock),::view-transition-new(toolbar),::view-transition-new(navbar),::view-transition-new(offline),::view-transition-new(snacks){animation:none}
 ::view-transition-group(*){animation-duration:var(--sp-default-spatial-t);animation-timing-function:var(--sp-default-spatial)}
 ::view-transition-group(page),::view-transition-group(detail){animation:none}
 ::view-transition-old(page),::view-transition-old(detail){animation:vtFadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) both}

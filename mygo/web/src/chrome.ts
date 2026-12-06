@@ -15,7 +15,8 @@
  */
 
 // The frame of the page: the navigation of the rail and of the bar, the title of
-// the top bar of a phone, and the strip that says that the page reconnects.
+// the top bar of a phone, the strip that says that the page reconnects, and the
+// room that the dock and the toolbar take at the foot of the page.
 
 import { html, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
@@ -84,7 +85,16 @@ function widenRail(expanded: boolean): void {
   toggle.querySelector("use")?.setAttribute("href", expanded ? "#i-menu-open" : "#i-menu");
 }
 
-/** Wires the parts of the frame that are not drawn again: the button that widens the rail. */
+// The messages at the foot of the page stay above the dock and the toolbar of a selection, which are as high as what they
+// say makes them (see #snacks in the style sheet).
+function keepAboveFoot(): void {
+  const foot = document.querySelector<HTMLElement>(".foot");
+  const messages = document.getElementById("snacks");
+  if (!foot || !messages) return;
+  new ResizeObserver(() => messages.style.setProperty("--foot-room", foot.offsetHeight + "px")).observe(foot);
+}
+
+/** Wires the parts of the frame that are not drawn again: the button that widens the rail, and the room of the foot. */
 export function initChrome(): void {
   const rail = el("rail");
   // The rail comes as it was left, without growing into it.
@@ -101,4 +111,5 @@ export function initChrome(): void {
       /* private mode */
     }
   };
+  keepAboveFoot();
 }
