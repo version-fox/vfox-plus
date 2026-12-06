@@ -363,8 +363,7 @@ func TestSelectedSDKsOfTheSystemAreLinkedOnceAgreed(t *testing.T) {
 		t.Fatalf("the toolbar shows with nothing selected: %q", shownTexts(root))
 	}
 	// A press on the row, as a person's.
-	systemTap(t, tt, "22.12.0")
-	pairWaitFor(t, tt, "Link 1 selected")
+	systemTapUntil(t, tt, "22.12.0", "Link 1 selected")
 	if !hasText(tt, "Clear") {
 		t.Errorf("the toolbar cannot clear: %q", tt.Texts())
 	}
