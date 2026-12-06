@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
@@ -66,11 +67,13 @@ func availTrim(s string) string {
 	return strings.TrimFunc(s, availSpace)
 }
 
-// availValidSpec reports whether v can name a version to install, or the alias of
-// one, as vfox and the web take it (validSpec): v is not empty, has no white space and
-// no @, and does not start with a dash. v is the trimmed text.
+// availValidSpec reports whether v can name a version to install, as vfox and the
+// desktop take it: v is not empty, has no white space and no @, does not start with a
+// dash, and is not a path (core.IsPath: it holds a / or a \, or is . or ..). vfox joins a
+// version into the paths of its folders as it is, and removes the folder of a version
+// before it installs it, so the application hands it no path. v is the trimmed text.
 func availValidSpec(v string) bool {
-	return v != "" && !strings.HasPrefix(v, "-") && !strings.Contains(v, "@") && !strings.ContainsFunc(v, availSpace)
+	return v != "" && !strings.HasPrefix(v, "-") && !strings.Contains(v, "@") && !strings.ContainsFunc(v, availSpace) && !core.IsPath(v)
 }
 
 // availShorthand returns the shorthand of a profile that is named name, the name

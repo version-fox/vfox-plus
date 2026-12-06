@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
@@ -32,10 +33,11 @@ var (
 )
 
 // TestAVersionNameFollowsItsMessage covers the check of a version name, which is that of
-// vfox and the web: a name has no white space and no @, and does not start with a dash.
-// The white space is JavaScript's, so U+0085, which Go counts, is an ordinary character.
+// vfox and the desktop: a name has no white space and no @, does not start with a dash, and is
+// not a path. The white space is JavaScript's, so U+0085, which Go counts, is an ordinary
+// character, and dots are fine in a name as long as it is not . or .. alone.
 func TestAVersionNameFollowsItsMessage(t *testing.T) {
-	for _, name := range []string{"1.22.0", "go", "21.0.12.1+1-tem", "a-b", availNEL + "go"} {
+	for _, name := range []string{"1.22.0", "go", "21.0.12.1+1-tem", "a-b", availNEL + "go", "1..2", "..1", "1..", ".x", "a_b"} {
 		if !availValidSpec(name) {
 			t.Errorf("availValidSpec(%q) = false, want true", name)
 		}
@@ -43,6 +45,38 @@ func TestAVersionNameFollowsItsMessage(t *testing.T) {
 	for _, name := range []string{"", "-x", "--", "@go", "x@y", " go", "\tgo", "go ", "17 system", "17\tsystem", "1.22" + availNBSP + "x", availIdeographic + "go", availBOM + "go"} {
 		if availValidSpec(name) {
 			t.Errorf("availValidSpec(%q) = true, want false", name)
+		}
+	}
+}
+
+// TestAVersionThatIsAPathIsNotAVersionName covers the names that vfox would join into the paths
+// of its folders as they are, and remove the folder of before it installs them: one with a
+// slash or a backslash, and . and .. alone. The desktop refuses them, and so does the phone,
+// which does not leave it to the computer.
+func TestAVersionThatIsAPathIsNotAVersionName(t *testing.T) {
+	for _, name := range []string{
+		"/", "\\", ".", "..", "../x", "..\\x", "x/..", "a/b", "a\\b", "/etc", "~/x", "go/", "go\\",
+		"x/../../../../Documents", "C:\\Users\\x", "1.22.0/../..", "21.0.12/",
+	} {
+		if availValidSpec(name) {
+			t.Errorf("availValidSpec(%q) = true, want false: it is a path", name)
+		}
+	}
+}
+
+// TestThePhoneAgreesWithTheCoreOnWhatIsAPath keeps the phone with the core: whatever core.IsPath takes
+// for a path is no version name to the phone, and what it does not take for one is a name where nothing
+// else is wrong with it.
+func TestThePhoneAgreesWithTheCoreOnWhatIsAPath(t *testing.T) {
+	for _, name := range []string{
+		"", ".", "..", "...", "/", "\\", "a/b", "a\\b", ".x", "x.", "1..2", "x/../y", "1.22.0", "go", "a-b", "a_b",
+		"21.0.12.1+1-tem", "..\\", "\u2215", "a\u2044b",
+	} {
+		if core.IsPath(name) && availValidSpec(name) {
+			t.Errorf("the core takes %q for a path, and the phone takes it for a version", name)
+		}
+		if name != "" && !core.IsPath(name) && !availValidSpec(name) {
+			t.Errorf("the core takes %q for a name, and the phone refuses it", name)
 		}
 	}
 }

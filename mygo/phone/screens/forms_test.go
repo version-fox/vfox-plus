@@ -23,6 +23,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -200,5 +202,81 @@ func TestACallOfADialog(t *testing.T) {
 	form.edited()
 	if form.poll().problem != "" {
 		t.Error("what is typed does not take the reason away")
+	}
+}
+
+// A version that is a path is not asked of the computer: the dialog that installs by a name says why,
+// in the words of the desktop and in either language, keeps what was typed and the dialog open, and
+// sends nothing; a name that is not a path goes at once.
+func TestTheInstallByNameDialogRefusesAVersionThatIsAPath(t *testing.T) {
+	for _, language := range []i18n.Language{i18n.English, i18n.Chinese} {
+		t.Run(string(language), func(t *testing.T) {
+			fake := sdkDetailFake(t)
+			root := sdkRoot(t, fake)
+			i18n.SetLanguage(language)
+			tt := sdkWindow(root)
+			sdkWait(t, tt, "the inventory is not read", func() bool {
+				_, loaded := root.Service().Inventory().Value()
+				return loaded
+			})
+			root.availOpenInstallName(root.env, "go", nil, "")
+			sdkSettle(tt)
+			message := i18n.TextIn(language, "nameInvalid")
+			field, install := i18n.TextIn(language, "versionName"), i18n.TextIn(language, "install")
+			for _, name := range []string{"/", "\\", ".", "..", "  ..  ", "../x", "a/b", "a\\b", "x/../../../../Documents"} {
+				formField(t, root, field).Fill(name, false)
+				sdkSettle(tt)
+				if sdkHasText(tt, message) {
+					t.Errorf("the dialog refuses %q before it is sent: %q", name, tt.Texts())
+				}
+				press(t, root, tt, "", install)
+				sdkWait(t, tt, "the dialog does not refuse "+name, func() bool { return sdkHasText(tt, message) })
+				if !root.env.HasDialog() {
+					t.Fatalf("the dialog closed on %q: %q", name, tt.Texts())
+				}
+				if got := formField(t, root, field).Value(); got != name {
+					t.Errorf("the field holds %q after the refusal of %q", got, name)
+				}
+			}
+			sdkSettle(tt)
+			if sent := fake.Requests("POST", "/api/tasks"); len(sent) != 0 {
+				t.Fatalf("the computer received %d requests for names that are paths: %v", len(sent), sent)
+			}
+			sdkShot(t, tt, "install-by-name-refused-"+string(language))
+
+			formField(t, root, field).Fill("1.22.0", false)
+			sdkSettle(tt)
+			press(t, root, tt, "", install)
+			sdkWait(t, tt, "the dialog does not close once a name that is not a path is sent", func() bool { return !root.env.HasDialog() })
+			sent := fake.Requests("POST", "/api/tasks")
+			if len(sent) != 1 || !strings.Contains(sent[0].Body, `"1.22.0"`) {
+				t.Errorf("the computer received %v, want the install of 1.22.0 and nothing else", sent)
+			}
+		})
+	}
+}
+
+// The refusal of a name that is a path is within the budgets of the census in the windows of the
+// phones, with large text and in Chinese: it says more than the refusal that it replaced.
+func TestTheRefusalOfAVersionNameIsWithinTheBudgetsOfTheCensus(t *testing.T) {
+	for _, window := range censusWindows(phoneWindows...) {
+		t.Run(window.String(), func(t *testing.T) {
+			fake := sdkDetailFake(t)
+			root := sdkRoot(t, fake)
+			i18n.SetLanguage(window.language)
+			root.env.Reg.CollectText = true
+			tt := ui.NewTesterWith(root.View, window.width, window.height, ui.TesterOptions{
+				Preferences: ui.Preferences{TextScale: window.scale, ReduceMotion: true}, Dark: window.dark,
+			})
+			sdkWait(t, tt, "the inventory is not read", func() bool {
+				_, loaded := root.Service().Inventory().Value()
+				return loaded
+			})
+			root.availOpenInstallName(root.env, "go", nil, "x/../../../../Documents")
+			settle(tt)
+			press(t, root, tt, "", i18n.Text("install"))
+			sdkWait(t, tt, "the dialog does not refuse the name", func() bool { return sdkHasText(tt, i18n.Text("nameInvalid")) })
+			censusScrolled(t, root, tt, window, "install-by-name-refused")
+		})
 	}
 }

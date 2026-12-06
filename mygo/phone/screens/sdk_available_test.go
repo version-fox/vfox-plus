@@ -378,15 +378,27 @@ func TestInstallByNameChecksTheNameBeforeItIsSent(t *testing.T) {
 	if !hasText(tt, "Type a full version.") {
 		t.Errorf("the dialog does not show the guide of the plugin: %q", tt.Texts())
 	}
-	tt.Type("-x")
-	tt.Key(0, ui.KeyEnter)
-	availWaitText(t, tt, "A version name has no spaces and does not start with a dash.")
-	availShot(t, tt, "install-by-name-error")
-	if calls := f.recorded(); len(calls) != 0 {
-		t.Fatalf("a refused name was sent: %+v", calls)
+	// What is refused is said in the words of the desktop, and is not sent: a name with a dash in
+	// front, and a path, which vfox would join into the folders that it keeps its versions in.
+	const refusal = "A version name has no spaces, / or \\, and does not start with a dash."
+	typed := ""
+	for _, name := range []string{"-x", "../x", "a/b", "a\\b", ".."} {
+		for range []rune(typed) {
+			tt.Key(0, ui.KeyBackspace)
+		}
+		tt.Type(name)
+		typed = name
+		tt.Key(0, ui.KeyEnter)
+		availWaitText(t, tt, refusal)
+		if name == "-x" {
+			availShot(t, tt, "install-by-name-error")
+		}
+		if calls := f.recorded(); len(calls) != 0 {
+			t.Fatalf("%q was refused and sent: %+v", name, calls)
+		}
 	}
 
-	for i := 0; i < 2; i++ {
+	for range []rune(typed) {
 		tt.Key(0, ui.KeyBackspace)
 	}
 	tt.Type("1.22.0")

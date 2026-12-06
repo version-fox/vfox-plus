@@ -45,7 +45,8 @@ type availNameForm struct {
 
 // availOpenInstallName opens the dialog that installs a version of the plugin name by
 // the name that the person types. The plugin's profile suggests names, and its guide
-// explains them. The name is checked as the web checks it, before it is sent.
+// explains them. The name is checked as the desktop checks it, before it is sent: a name that is
+// a path is refused here, and the computer never hears of it.
 func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.Profile, initial string) {
 	form := &availNameForm{text: initial}
 	call := &dialogCall{}

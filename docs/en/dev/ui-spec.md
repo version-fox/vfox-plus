@@ -634,9 +634,11 @@ Dialogs scale in on a spring.
   plugin under it (how a name is written), and, for
   a plugin with a profile, `installNameExamples`, one filter chip for each
   shorthand that fills the field, and the meaning of the shorthand that is
-  typed. An empty name (`installNameRequired`) or one that has a space or a dash in
-  front (`installNameInvalid`) is refused. A switch `installUseAfter`, off at first,
-  adds `--use`. The confirmation queues `vfox install --yes [--use] <plugin>@<name>`
+  typed. An empty name (`installNameRequired`) is refused, and so is one that has white
+  space or an `@` in it, starts with a dash, or is a path: it holds a `/` or a `\`, or is `.` or
+  `..` (`installNameInvalid`). vfox joins a version into the paths of its folders as it is, so a
+  path is never handed to it; the phone refuses one before it asks the computer. A switch
+  `installUseAfter`, off at first, adds `--use`. The confirmation queues `vfox install --yes [--use] <plugin>@<name>`
   and shows the list of the tasks.
 - **Link** (`linkPath…`): the name that vfox lists the version under
   (`linkVersionField`, with the rules of a version name) and the directory that holds
