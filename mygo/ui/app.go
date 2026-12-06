@@ -469,10 +469,18 @@ func (a *App) listenModel(model *state.EnvModel) {
 	model.Installer.AddListener(a.invalidate)
 }
 
+// newTheme is the theme of the window: the panes stand out of the window, and the items of the lists out of the panes
+// (kit.Theme.StandApart), which the phone app, with its screens of one pane, does not need.
+func newTheme(seed uint32, dark, reducedMotion bool, textScale float32) *kit.Theme {
+	theme := kit.NewTheme(seed, dark, reducedMotion, textScale)
+	theme.StandApart()
+	return theme
+}
+
 // newEnv is the environment of the widgets of a window, as it is before the
 // settings give it its theme.
 func (a *App) newEnv() *kit.Env {
-	env := kit.NewEnv(kit.NewTheme(settings.DefaultSeedColor, false, false, 1))
+	env := kit.NewEnv(newTheme(settings.DefaultSeedColor, false, false, 1))
 	env.Painting = a.restAfterFrames
 	return env
 }
@@ -563,7 +571,7 @@ func (a *App) syncTheme(desktopDark bool, preferences mui.Preferences) {
 		return
 	}
 	a.themeKey = key
-	a.env.Theme = kit.NewTheme(seed, dark, current.Motion == settings.MotionReduced, preferences.TextScale)
+	a.env.Theme = newTheme(seed, dark, current.Motion == settings.MotionReduced, preferences.TextScale)
 	if current.Motion == settings.MotionFull {
 		a.env.Theme.MoveRegardless()
 	}

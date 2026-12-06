@@ -124,6 +124,8 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
 
 ## 总览
 
+页面的各组就是它的分区，每个分区有[分区标题](design-system.md#字体)，比分组的标题大，引导视线沿页面往下走。
+
 - 页眉：`navOverview`、`homeSubtitle`（`vfox <版本>`）与可执行文件路径，刷新按钮重新列出插件并再次询问各项目。
 - `overviewActivity`（有安装在排队或运行、或本次启动后结束过，或有其他任务在排队或运行时）：所有环境安装的
   [画面](design-system.md#图画)，用页眉所选的模式（`activityConveyor`、`activityOrbit`、`activityLoom`、
@@ -131,16 +133,20 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
   安装的各阶段（解析、带百分比的下载、校验、解包、已安装，标出已完成、进行中、失败或取消的那个）；运行中的任务与前两个
   排队任务按[任务列表](#任务)的行与顺序显示，其余排队的合为 `tasksMoreQueued` 一行，点击打开列表（只多一个时直接
   列出），页眉带 `tasksAll`。没有安装时不画图，也没有模式选择。
-- `overviewAttention`（待处理）：
-  - 每个缺版本的[项目](#项目)一项：`overviewMissing`、缺少的版本（`golang 1.27.0, nodejs 22`；超过四个时写前三个与余数
-    `+17`），安装能补上其中一些时带 `overviewInstall`（补齐）。点击打开该项目；
+- `overviewAttention`（待处理），一眼就能把出问题的与其余的分开（[有多严重](design-system.md#颜色)）：出错的那一行用错误
+  配色，头像上有对应严重程度的徽标（错误的圆形、警告的三角、提示的信息图标），出问题或需留意的标题用强调字重。这个分区里的
+  第一个操作是页面的填充按钮，其余是 tonal 按钮：
+  - 每个缺版本的[项目](#项目)一项，错误配色，方块标记上带错误徽标：`overviewMissing`、缺少的版本（`golang 1.27.0, nodejs 22`；
+    超过四个时写前三个与余数 `+17`），安装能补上其中一些时带 `overviewInstall`（补齐），对第一个这样的项目它就是这一分区的填充按钮。
+    点击打开该项目；
   - 有 vfox 可以链接的[系统里的 SDK](#系统里的-sdk) 时：带数量的 `systemOverview` 与打开其页面的 `systemView`；
   - vfox 与已安装 SDK 的健康状况，来自 `vfox doctor --json`（见 [CLI 契约](vfox-cli-contract.md#健康别名与链接版本)）。
     第一次自动询问，任务结束时、点击页眉按钮时，以及桌面端窗口重新获得焦点且报告超过一分钟时再问。vfox 未被要求忽略的结果里最严重的五条各一项
     （先错误、再警告、再提示，同级按 vfox 的插件与版本顺序）：
-    插件头像（与插件无关的用 `health` 图标）、用应用语言写的简短说明（`findingTitle…`，带 `<插件>@<版本>`；应用不认识的
-    检查项显示 vfox 的消息）、严重程度（`findingSeverityError`、`findingSeverityWarning`、`findingSeverityNotice`），
-    项尾是应用能做的事（见[健康结果](#健康结果)）。点击显示详情。超过五条时，下面的按钮 `findingsShowAll` 列出全部，`findingsShowFewer` 收回前五条；不超过五条时
+    插件头像（与插件无关的用 `health` 图标，上面带严重程度的徽标）、用应用语言写的简短说明（`findingTitle…`，带 `<插件>@<版本>`；
+    应用不认识的检查项显示 vfox 的消息）、用文字写出的严重程度（`findingSeverityError`、`findingSeverityWarning`、
+    `findingSeverityNotice`），项尾是应用能做的事（见[健康结果](#健康结果)），在它前面的各行都没有按钮时它是这一分区的填充按钮，
+    否则是 tonal 按钮。点击显示详情。超过五条时，下面的按钮 `findingsShowAll` 列出全部，`findingsShowFewer` 收回前五条；不超过五条时
     `doctorProblems` 给出数量。vfox 关于发问进程本身的结果
     （它的 shell 未激活）不列在其中（下面的[终端](#终端)说明哪里激活了 vfox）。询问失败时显示其消息与 `doctorCheck`；
   - 没有其他可报告的内容时是一项 `doctorNoProblems` 加 `doctorCheck`。

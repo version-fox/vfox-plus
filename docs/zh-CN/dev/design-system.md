@@ -13,9 +13,16 @@ vfox-plus 遵循 [Material 3 Expressive](https://m3.material.io/)——2025 年 
 - 种子为用户允许且桌面可给出的**桌面强调色**（XDG 桌面门户
   `org.freedesktop.appearance accent-color`，回退 GTK 主题），否则为设置中所选颜色。
   默认 vfox 徽标橙 `#F28C1B`。
-- 大面积用 surface 容器角色：窗口 `surface`，页面板 `surfaceContainerLow`，列表项
-  `surfaceContainer`，突出卡片 `surfaceContainerHighest`。主、次、第三容器标记
-  头像。
+- 大面积用 surface 容器角色，按主题的**层次**取：窗口、页面所在的面板、面板里列表的条目。手机端应用与 Web 界面三层之间的
+  差很小，按 WCAG 的对比度约 1.05，看上去像同一种色调：窗口 `surface`，页面板 `surfaceContainerLow`，列表项
+  `surfaceContainer`。桌面端的窗口里有面板，面板上又是列表，人得分得清，所以差得大些：浅色主题窗口 `surfaceContainerHigh`，
+  面板 `surfaceContainerLowest`，列表项 `surfaceContainer`（两步分别为 1.23 与 1.16）；深色主题窗口
+  `surfaceContainerLowest`，面板 `surfaceContainer`，列表项 `surfaceContainerHigh`（1.18 与 1.14）。突出卡片
+  `surfaceContainerHighest`。主、次、第三容器标记头像。
+- **有多严重**用颜色角色、图标与标题字重一起说，不只靠颜色。出错的用错误角色：它的行是 `errorContainer` 配
+  `onErrorContainer`（`kit.ToneError`），头像上的徽标是 `error` 色的实心错误图标；需要留意的，头像上是 `tertiary` 色的警告
+  三角；提示是 `onSurfaceVariant` 色的信息图标（`kit.Severity`、`kit.Badge`）。警告的行不用 `tertiaryContainer`：这个
+  角色在多数配色里是绿色，绿色的一行说的是一切正常。徽标在头像的右下端，外面一圈是该行的底色，画在头像之上，不遮住头像上的字。
 - 危险操作用 `error`。
 - Web 界面（`mygo/gateway/webapp.html` 的 `--m3-*` 变量）以字面值存放默认种子色方案的 48 个角色，它们与 `mygo/ui/mcu` 按该
   种子色算出的角色不同时，`mygo/gateway` 里的测试 `TestTheColoursOfThePageAreTheSchemeOfTheSeed` 会失败。页面读到应用的配色
@@ -23,7 +30,8 @@ vfox-plus 遵循 [Material 3 Expressive](https://m3.material.io/)——2025 年 
   按种子为系统给出的浅色或深色外观现算方案。
 
 mygo：`mygo/ui/kit/theme.go` 的 `PaletteFor`，由 `mygo/ui/mcu`（Material 颜色工具的 Go
-移植，tonal spot）计算。
+移植，tonal spot）计算。层次是同一文件里的 `Layers`：默认值是手机端应用用的，桌面端用 `Theme.StandApart`
+（`mygo/ui/app.go` 的 `newTheme`）。
 
 ## 形状
 
@@ -89,6 +97,11 @@ mygo：`mygo/ui/kit/draw.go` 的 `Corner*` 常量。
 | Label L、label M | 500 | 700 |
 
 mygo：`mygo/ui/kit/theme.go` 的 `Emph`。
+
+行很多的页面靠强调字重引导视线。页面分区的标题（`kit.SectionHeader`：总览的“待处理”“在用版本”、活动、终端与最近任务）用
+emphasized 的 title L，22 dp、字重 500、`onSurface` 色；分区里分组的标题（`kit.GroupHeader`）仍是小标题，由几个分区组成的
+页面于是读起来就是分成几块的。有问题或需要留意的行，其标题用 emphasized 的 body L，例如错误或警告级别的健康结果、缺版本的
+项目；提示级别的用常规字重。
 
 ## 文案与密度
 
@@ -349,7 +362,9 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，�
 | 常规按钮（按下形状形变） | [Buttons](https://m3.material.io/components/buttons) | `ui/kit/button.go` 的 `Button` |
 | 加载指示器（含式与裸式） | [Loading indicator](https://m3.material.io/components/loading-indicator) | `ui/kit/loading.go` 的 `LoadingIndicator` |
 | 波浪线性进度（确定与不定） | [Progress indicators](https://m3.material.io/components/progress-indicators) | `ui/kit/loading.go` 的 `WavyProgress` |
-| 分段列表 | [Lists](https://m3.material.io/components/lists) | `ui/kit/list.go` 的 `ListGroup`、`ListItem` |
+| 分段列表（有问题的条目用单独的色调） | [Lists](https://m3.material.io/components/lists) | `ui/kit/list.go` 的 `ListGroup`、`ListItem`、`Tone` |
+| 分区标题 | [Typography](https://m3.material.io/styles/typography/overview) | `ui/kit/parts.go` 的 `SectionHeader` |
+| 头像上的严重程度徽标 | [Badges](https://m3.material.io/components/badges) | `ui/kit/avatar.go` 的 `Badge`、`Severity` |
 | 筛选 Chip | [Chips](https://m3.material.io/components/chips) | `ui/kit/chip.go` 的 `FilterChip` |
 | 搜索栏、卡片、对话框、菜单、snack bar、开关、文本框 | Material 3 | `ui/kit` 的 `SearchBar`、`Card`、`Menu`、对话框与 snack bar，`ui/kit/theme.go` 定制 |
 | [任务条](#任务条) | [Cards](https://m3.material.io/components/cards) | `ui/kit/dock.go` 的 `TaskDock` |
@@ -361,6 +376,10 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，�
 跟随浏览器的字号；不随文字变大的位置上的内容，如上文*更大的文字*所述，用 `min()` 限制在 130 %。
 
 导航栏的切换器是菜单按钮下方的一块表面（`surfaceContainerHighest`，大圆角）：折叠时是 56 dp 的方块，图标在名称上方；展开时是一条带图标、名称、状态行和选择标志的栏，栏展开时两者交叉淡变。健康标记在图标右上角：可用为 `primary` 圆点，未运行为描边圆点，受限为警告标志、失败为错误标志（均为 `error` 色）；条目的状态在失败时用 `error` 色书写，受限时在前面加警告标志。页面当前显示的环境，其图标底色为 `primaryContainer`。
+
+**第一个操作。**一个分区里各行为补救待处理的事而提供的按钮，有一个是填充按钮，即最要紧的那个，其余是 tonal 按钮。总览里它是列在
+最前的缺版本项目的**补齐**，没有的话是健康结果里的第一个按钮；一个分区里不会有第二个填充按钮（`mygo/ui/overview.go` 的
+`attentionSection`）。
 
 ### 任务条
 

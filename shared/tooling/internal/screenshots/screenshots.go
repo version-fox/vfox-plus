@@ -645,7 +645,7 @@ func installing(s *appsession.Session, c shooter) {
 }
 
 // projects shows the projects of the pictures, and the overview: what needs attention, and the map of what is in use,
-// in both themes and languages.
+// in both themes and languages. The overview is as a person finds it, at its top, with the title of the page.
 func projects(s *appsession.Session, c shooter) {
 	s.Navigate(appsession.Projects)
 	// The first one, which asks for every plugin and misses versions of some.
@@ -653,19 +653,19 @@ func projects(s *appsession.Session, c shooter) {
 	s.WaitForTextGone("Asking vfox…")
 	c.shot(s, "projects")
 	s.Navigate(appsession.Overview)
-	showMap(s)
+	overview(s, true)
 	c.shot(s, "overview")
 	s.Navigate(appsession.Settings)
 	s.PressKey("dark")
 	s.Navigate(appsession.Overview)
-	showMap(s)
+	overview(s, true)
 	c.shot(s, "dark-overview")
 	s.Navigate(appsession.Settings)
 	s.PressKey("light")
 	s.PressKey("simplifiedChinese")
 	s.Navigate(appsession.Overview)
 	s.WaitForText("在用版本")
-	showMap(s)
+	overview(s, true)
 	c.shot(s, "zh-overview")
 	s.Navigate(appsession.Projects)
 	s.WaitForText("erlang 29.1.3")

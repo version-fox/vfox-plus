@@ -249,7 +249,7 @@ vfox 变化时用 `vfxtool capture` 重抓夹具，按
 | 工具链 | 工具链与可下载的 Node.js 版本、带导航标签的总览，以及深色主题下 Java 与 Node.js 的版本：`toolchain`、`download`、`dark-expanded`、`dark-toolchain`、`dark-download` |
 | 插件仓库与设置，用应用打开时的窗口 | `plugins`、`dialog`、`settings`，以及简体中文设置 `zh-settings` |
 | `VFOX_PLUS_FAKE_DELAY=20` | 安装中 `installing`、后面还有任务排队时总览的传送带 `conveyor`，以及任务列表 `tasks` |
-| 项目 | 项目页，以及滚动到“在用版本”地图的总览（双主题、双语言）：`projects`、`overview`、`dark-overview`、`zh-overview`、`zh-projects` |
+| 项目 | 项目页，以及停在页首的总览（带页面标题与“待处理”，双主题、双语言）：`projects`、`overview`、`dark-overview`、`zh-overview`、`zh-projects` |
 | `VFOX_PLUS_E2E_SHELLS=windows` | 带全部健康检查结果的总览 `system-overview`、有改动版本的详情 `finding-drift`、本机上不由 vfox 管理的 SDK `system`，展开了 Windows PowerShell 的 Windows 终端 `terminals`，以及展开的电脑上缺少的终端 `terminals-more` |
 | `VFOX_PLUS_E2E_ENVIRONMENTS` | 电脑之外的两个 WSL 发行版、一个开发容器，以及设置里的一台 SSH 主机：某个发行版的总览 `environment`，全部环境的列表 `environments` |
 | 没有 vfox 的电脑，发布信息由截图程序提供 | 说明此事并提供安装的页面 `vfox-missing`，以及安装会做什么（英文与简体中文）：`install-vfox`、`zh-install-vfox` |

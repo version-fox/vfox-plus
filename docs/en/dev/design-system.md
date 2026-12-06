@@ -18,10 +18,22 @@ defines them.
   desktop exposes one (XDG desktop portal `org.freedesktop.appearance
   accent-color`, falling back to the GTK theme), otherwise the colour chosen in
   Settings. The default is the orange of the vfox logo, `#F28C1B`.
-- Large surfaces use the surface container roles: the window is `surface`, page
-  panes `surfaceContainerLow`, list items `surfaceContainer`, prominent cards
-  `surfaceContainerHighest`. Primary, secondary and tertiary containers mark the
-  avatars.
+- Large surfaces use the surface container roles, as the **layers** of the theme: the window, the panes that
+  the pages sit on, and the items of the lists on them. The phone app and the web interface take small steps
+  between them, about 1.05 in the contrast ratio of WCAG, which look like one tint: the window is `surface`, page
+  panes `surfaceContainerLow`, list items `surfaceContainer`. The desktop shows panes with lists on them, which a
+  person has to tell apart, and takes larger steps: in the light theme the window is `surfaceContainerHigh`, the
+  panes `surfaceContainerLowest` and the list items `surfaceContainer` (steps of 1.23 and 1.16); in the dark theme
+  the window is `surfaceContainerLowest`, the panes `surfaceContainer` and the list items `surfaceContainerHigh`
+  (1.18 and 1.14). Prominent cards are `surfaceContainerHighest`. Primary, secondary and tertiary containers mark
+  the avatars.
+- **How bad something is** is said by the colour role, the icon and the weight of the title, so that it is never
+  only a colour. What is wrong is in the error roles: its row is `errorContainer` with `onErrorContainer`
+  (`kit.ToneError`), and the badge on its avatar is the filled error icon in `error`. What is to be looked at has the
+  warning triangle in `tertiary` on its avatar, and a notice the information icon in `onSurfaceVariant`
+  (`kit.Severity`, `kit.Badge`). The container of a warning is not `tertiaryContainer`: that role is green in most
+  schemes, and a green row says that all is well. The badge sits at the lower end of the avatar, in a ring of the
+  colour of the row, and is drawn over the avatar so that it does not cover its letters.
 - Destructive actions use `error`.
 - The web interface (the `--m3-*` variables of `mygo/gateway/webapp.html`) holds the 48 roles
   of the scheme of the default seed as literal values, and the test
@@ -33,7 +45,8 @@ defines them.
   same `ui/kit`, for the light or the dark appearance that the system shows.
 
 mygo: `PaletteFor` in `mygo/ui/kit/theme.go`, computed from `mygo/ui/mcu` (a
-Go port of the Material colour utilities, tonal spot).
+Go port of the Material colour utilities, tonal spot). The layers are `Layers` there, the default as
+the phone app has it and `Theme.StandApart` for the desktop (`newTheme` in `mygo/ui/app.go`).
 
 ## Shape
 
@@ -116,6 +129,13 @@ version) and card titles.
 | Label L, label M           |             500 |               700 |
 
 mygo: `Emph` in `mygo/ui/kit/theme.go`.
+
+The emphasis leads the eye on a page that has many rows. The title of a section of a page (`kit.SectionHeader`:
+*Needs attention*, *In use*, the activity, the terminals and the recent tasks of the overview) is the emphasized
+title L, 22 dp at weight 500 in `onSurface`, where the title of a group inside a section (`kit.GroupHeader`)
+stays the small title: a page of several sections reads as made of them. The title of a row that is wrong or to be
+looked at, such as a finding that is an error or a warning or a project that misses versions, is the emphasized
+body L; that of a notice is the baseline.
 
 ## Copy and density
 
@@ -490,7 +510,9 @@ the map includes the node that the keyboard is on.
 | Common buttons with pressed shape morph | [Buttons](https://m3.material.io/components/buttons) | `Button` in `ui/kit/button.go` |
 | Loading indicator (contained and uncontained) | [Loading indicator](https://m3.material.io/components/loading-indicator) | `LoadingIndicator` in `ui/kit/loading.go` |
 | Wavy linear progress indicator (determinate and indeterminate) | [Progress indicators](https://m3.material.io/components/progress-indicators) | `WavyProgress` in `ui/kit/loading.go` |
-| Segmented lists | [Lists](https://m3.material.io/components/lists) | `ListGroup`, `ListItem` in `ui/kit/list.go` |
+| Segmented lists, with items of a tone for what is wrong | [Lists](https://m3.material.io/components/lists) | `ListGroup`, `ListItem`, `Tone` in `ui/kit/list.go` |
+| Section titles | [Typography](https://m3.material.io/styles/typography/overview) | `SectionHeader` in `ui/kit/parts.go` |
+| Badge of a severity on an avatar | [Badges](https://m3.material.io/components/badges) | `Badge`, `Severity` in `ui/kit/avatar.go` |
 | Filter chips | [Chips](https://m3.material.io/components/chips) | `FilterChip` in `ui/kit/chip.go` |
 | Search bar, cards, dialogs, menus, snack bars, switches, text fields | Material 3 | `SearchBar`, `Card`, `Menu`, dialogs and snack bars in `ui/kit`, themed in `ui/kit/theme.go` |
 | [Task dock](#task-dock) | [Cards](https://m3.material.io/components/cards) | `TaskDock` in `ui/kit/dock.go` |
@@ -513,6 +535,11 @@ dot for what does not run, and a warning sign for a limit or an error sign for a
 `error`. The state of an item is written in `error` where it failed, and after a warning sign where
 it has a limit. The badge of the environment that the pages show is filled with
 `primaryContainer`.
+
+**The first action.** Of the buttons that the rows of a section offer to put right what needs attention, one is the
+filled button, the one that matters most, and the others are tonal. On the overview it is *Install* of the first
+project that misses versions, which the section lists first, or else the first button of the findings; a section has
+no second filled button (`attentionSection` in `mygo/ui/overview.go`).
 
 ### Task dock
 

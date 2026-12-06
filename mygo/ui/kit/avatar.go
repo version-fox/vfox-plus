@@ -67,6 +67,61 @@ func InitialScale(name string) float32 {
 	return 0.42
 }
 
+// Severity is how bad what an item is about is, which the badge of an avatar says by the colour role and the icon:
+// the error role and a circle for what is wrong, the tertiary role and a triangle for what is to be looked at.
+type Severity int
+
+// The severities.
+const (
+	// SeverityNone has no badge.
+	SeverityNone Severity = iota
+	// SeverityNotice is what is only worth a word: the icon of information, in the colour of the text.
+	SeverityNotice
+	// SeverityWarning is what is to be looked at: the warning triangle, in the tertiary role.
+	SeverityWarning
+	// SeverityError is what is wrong: the error role.
+	SeverityError
+)
+
+// badge is the icon of a severity and the colour that it is drawn in.
+func (s Severity) badge(cs *Palette) (icon string, colour ui.Color) {
+	switch s {
+	case SeverityNotice:
+		return "info", cs.OnSurfaceVariant
+	case SeverityWarning:
+		return "warning", cs.Tertiary
+	case SeverityError:
+		return "error", cs.Error
+	}
+	return "", ui.Color{}
+}
+
+// badgeSize is the diameter of the badge of an avatar of the size, in dp, and badgeRing the width of the ring that sets it
+// apart from the avatar.
+func badgeSize(size float32) float32 { return max(16, size*0.45) }
+
+const badgeRing = 2
+
+// Badge puts the badge of a severity at the end of el, which is size across: the icon of the severity, in the colour role
+// of it, in a ring of the colour that the element stands on (ground), which sticks out of el at its corner. The icon is
+// what the eye finds first, before the colour of what the badge is on.
+func Badge(c Ctx, el ui.Element, s Severity, size float32, ground ui.Color) {
+	icon, colour := s.badge(c.Colors())
+	if icon == "" {
+		return
+	}
+	d := badgeSize(size)
+	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		// The middle of the badge is a little inside the corner, so that it does not cover the letters.
+		at := ui.Rect{X: r.X + r.W - d/2 - 1, Y: r.Y + r.H - d/2 - 1, W: d, H: d}
+		ring := ui.Rect{X: at.X - badgeRing, Y: at.Y - badgeRing, W: d + 2*badgeRing, H: d + 2*badgeRing}
+		p.Fill(ring, ground, ring.W/2)
+		if svg := IconSVG(icon, true); svg != nil {
+			p.Icon(svg, ui.Rect{X: at.X - 1, Y: at.Y - 1, W: d + 2, H: d + 2}, colour)
+		}
+	})
+}
+
 // AvatarSpec describes the avatar of a plugin.
 type AvatarSpec struct {
 	// Name is the name that decides the shape and the colours.
@@ -75,6 +130,9 @@ type AvatarSpec struct {
 	Size float32
 	// Icon replaces the initial with an icon.
 	Icon string
+	// Status puts the badge of a severity on the avatar, at its end, in a ring of the colour that the avatar stands on, Ground.
+	Status Severity
+	Ground ui.Color
 }
 
 // Avatar is the avatar of a plugin: its initial, or its two letters
@@ -93,6 +151,7 @@ func Avatar(c Ctx, a AvatarSpec) ui.Element {
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		fillShape(p, cubics, r, float64(rotation), background)
 	})
+	Badge(c, box, a.Status, size, a.Ground)
 	return box.Children(func() {
 		if a.Icon != "" {
 			Icon(c, a.Icon, size/2, foreground, 0)

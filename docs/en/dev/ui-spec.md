@@ -215,6 +215,9 @@ settings, opens `installVfoxRelease` in the phone's browser, names the computer'
 
 ## Overview
 
+The groups of the page are its sections, and each has a [section title](design-system.md#typography), larger
+than the title of a group, which leads the eye down the page.
+
 - Header: `navOverview`, `homeSubtitle` (`vfox <version>`) with the executable path, and
   a refresh button that lists the plugins and asks about the projects again.
 - `overviewActivity`, while an installation is queued or runs, or has ended since the
@@ -230,10 +233,16 @@ settings, opens `installVfoxRelease` in the phone's browser, names the computer'
   wait, which opens the list (a single one more is listed instead), with `tasksAll` at the
   header. Without an installation there is no picture and no
   choice of one.
-- `overviewAttention`:
-  - an item for each [project](#projects) that misses versions: `overviewMissing`, the
+- `overviewAttention`, in which what is wrong is told from the rest at a glance
+  ([how bad](design-system.md#colour)): the row of an error is in the error colours and the avatar has the
+  badge of its severity (the error circle, the warning triangle, the information icon), and the titles of
+  what is wrong or to be looked at are emphasized. The first action of the section is the filled button of
+  the page, and the others are tonal:
+  - an item for each [project](#projects) that misses versions, in the error colours with the
+    error badge on its tile: `overviewMissing`, the
     missing versions (`golang 1.27.0, nodejs 22`; of more than four, the first three and how
-    many more, `+17`) and, when installing puts some of them right, `overviewInstall`.
+    many more, `+17`) and, when installing puts some of them right, `overviewInstall`, which is the
+    filled button of the section for the first of them.
     Tapping it opens the project;
   - when there are [SDKs of the system](#sdks-of-the-system) that vfox could link,
     `systemOverview` with their number and `systemView`, which opens their page;
@@ -244,11 +253,12 @@ settings, opens `installVfoxRelease` in the phone's browser, names the computer'
     minute. There is an item for each of the five worst findings that vfox is not told to ignore
     (errors, then warnings, then notices, each in the order of vfox, which is by plugin and
     version): the avatar of its plugin (the
-    icon `health` for one about no plugin), what it is in a few words in the language of the
+    icon `health` for one about no plugin) with the badge of its severity, what it is in a few words in the language of the
     application (`findingTitle…`, with `<plugin>@<version>`; the message of vfox for a check
-    that the application does not know), its severity (`findingSeverityError`,
+    that the application does not know), its severity in words (`findingSeverityError`,
     `findingSeverityWarning`, `findingSeverityNotice`) and, at its end, what the application
-    can do about it, when it can (see [findings](#findings)). A press shows its details.
+    can do about it, when it can (see [findings](#findings)), as the filled button of the
+    section when no row before it has a button, or else a tonal one. A press shows its details.
     With more than five, the button `findingsShowAll` under them lists them all, and
     `findingsShowFewer` the first five again; with five or fewer, `doctorProblems` counts them. What vfox finds about the process that asked, that
     its shell is not activated, is not among them (the [terminals](#terminals) below show where

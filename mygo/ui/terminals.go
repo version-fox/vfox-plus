@@ -40,7 +40,7 @@ func (a *App) terminalsSection(k kit.Ctx, model *state.EnvModel) {
 		found.EnsureLoaded()
 	}
 	mui.Column(k.Key("terminals")).Children(func() {
-		kit.GroupHeader(k, a.T("shellsTitle"), func() {
+		kit.SectionHeader(k, a.T("shellsTitle"), func() {
 			a.refreshButton(k, "shells-refresh", found.IsLoading(), func() { found.Load() })
 		})
 		list, ok := found.Value()

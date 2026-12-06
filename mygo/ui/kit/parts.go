@@ -21,9 +21,10 @@ import (
 )
 
 // Pane is a rounded surface that a page sits on: 28 dp corners, the content
-// clipped to them, on the surface container low.
+// clipped to them, in the colour of the panes of the theme (Layers), the surface
+// container low by default.
 func Pane(c Ctx, content func()) ui.Element {
-	return PaneColor(c, c.Colors().SurfaceContainerLow, content)
+	return PaneColor(c, c.Env.Theme.Layers.Pane, content)
 }
 
 // PaneColor is a pane of a colour other than the surface container low.
@@ -104,6 +105,20 @@ func GroupHeader(c Ctx, title string, trailing func()) ui.Element {
 	cs := c.Colors()
 	return ui.Row(c.Context).Padding(24, 4, 8, 16).Children(func() {
 		Label(c, title, Type(TitleSmall), cs.Primary, Breakable(), Heading()).Grow(1).Shrink(1).Role(ui.RoleHeading).Level(2)
+		if trailing != nil {
+			trailing()
+		}
+	})
+}
+
+// SectionHeader is the title of a section of a page, larger than the title of a group (GroupHeader): in the emphasized
+// title style of Material 3 Expressive and the colour of the text, so that a page of several sections, such as the overview,
+// reads as made of them and the eye finds the one that it looks for. It is copy, as the title of a group is: it goes on as
+// many lines as it needs, and is not cut by an ellipsis.
+func SectionHeader(c Ctx, title string, trailing func()) ui.Element {
+	cs := c.Colors()
+	return ui.Row(c.Context).Padding(28, 4, 12, 16).Gap(8).AlignItems(ui.Center).Children(func() {
+		Label(c, title, Emph(TitleLarge), cs.OnSurface, Breakable(), Heading()).Grow(1).Shrink(1).Role(ui.RoleHeading).Level(2)
 		if trailing != nil {
 			trailing()
 		}
