@@ -54,7 +54,7 @@ vi.mock("./render", () => ({ renderNow: vi.fn(), setRenderer: vi.fn(), update: v
 vi.mock("./sdk-data", () => ({ updateDetail: vi.fn() }));
 vi.mock("./settings", () => ({ forgetSettings: vi.fn(), loadWeb: vi.fn(), reconcileSettings: vi.fn(), settingsChanged: vi.fn(), settingsPage: vi.fn() }));
 vi.mock("./system", () => ({ reconcileSystem: vi.fn(), renderSelectionBar: vi.fn(), systemPage: vi.fn() }));
-vi.mock("./tasks", () => ({ refreshOutputs: vi.fn(), tasksPage: vi.fn(), watchTasks: vi.fn() }));
+vi.mock("./tasks", () => ({ followLogs: vi.fn(), refreshOutputs: vi.fn(), tasksPage: vi.fn(), watchTasks: vi.fn() }));
 vi.mock("./theme", () => ({ followAppearance: vi.fn() }));
 vi.mock("./toolchain", () => ({ reconcileToolchain: vi.fn(), toolchainPage: vi.fn() }));
 vi.mock("./transition", () => ({ takeOpening: () => null, transition: (_motion: unknown, apply: () => void) => apply() }));

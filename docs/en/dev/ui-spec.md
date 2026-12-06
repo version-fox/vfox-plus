@@ -715,18 +715,24 @@ with `tasksClearFinished` in the header. Each task shows:
   `cancel` for one about no plugin);
 - its title (`taskInstall`, `taskUse`, …) and status text, which begins with the
   name of its environment on a computer with more than one; failed tasks show
-  vfox's error message;
+  vfox's error message after it, in the colour of errors and in two lines at most (the
+  web interface says it whole above the output of the row that is open);
 - for running installations, the wavy progress indicator;
 - cancel (queued or running), retry (failed or cancelled) and a toggle that
   expands the output: the command line and the output in a monospaced, selectable
-  block with a copy button. Only the newest 500 lines of a finished task are
-  kept; older lines are counted, not shown (`taskDroppedLines`).
+  block with a copy button, which follows its end while lines arrive, unless the person
+  scrolled it up from there (it follows again once they scroll it back to its end). Only
+  the newest 500 lines of a finished task are kept; older lines are counted, not shown
+  (`taskDroppedLines`).
 
 When a task finishes while another page is shown, a snack bar reports it
 (`taskSucceeded`), naming its environment on a computer with more than one
 (`taskInEnvironment`). Failures (`taskFailed` plus vfox's message) stay until
 dismissed and offer `taskView`, which opens the list, except on a page whose dock says
-them. Snack bars sit above the dock; in the web interface, one that says what the one shown says
+them. A task that is in the list for the first time after the interface has read it once is
+reported as well when it has ended already, since the task of a vfox that fails at once ends
+before the interface asks for the list again: the overview, which has no dock, would show
+nothing of it but a row. Snack bars sit above the dock; in the web interface, one that says what the one shown says
 takes its place, so that many tasks of one action do not stack the same message.
 
 The web interface says why a request failed, in the words of the computer, in a message in the

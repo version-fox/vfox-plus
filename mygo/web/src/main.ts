@@ -36,7 +36,7 @@ import { updateDetail } from "./sdk-data";
 import { forgetSettings, loadWeb, reconcileSettings, settingsChanged, settingsPage } from "./settings";
 import { reconcileSystem, renderSelectionBar, systemPage } from "./system";
 import { setLive, state } from "./state";
-import { refreshOutputs, tasksPage, watchTasks } from "./tasks";
+import { followLogs, refreshOutputs, tasksPage, watchTasks } from "./tasks";
 import { followAppearance } from "./theme";
 import { reconcileToolchain, toolchainPage } from "./toolchain";
 import { takeOpening, transition, type Motion } from "./transition";
@@ -86,6 +86,8 @@ function renderAll(): void {
     section.classList.toggle("active", section.id === "page-" + page);
   }
   render(PAGES[page](), el("page-" + page));
+  // The logs that are open show the lines that arrived.
+  followLogs();
   renderSelectionBar();
   renderDock();
   renderSheet();

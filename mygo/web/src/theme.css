@@ -716,6 +716,9 @@ code.key{font-size:.75rem;overflow-wrap:anywhere}
 .tasklog{padding:0 16px 14px}
 .tasklog p{margin:0 0 8px;overflow-wrap:anywhere}
 .tasklog .bad{margin:0}
+/* what vfox said of a task that failed: in two lines at most in its row, and whole above its output */
+.taskrow .failure{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--m3-error)}
+.tasklog .failure{color:var(--m3-error);font-size:.75rem}
 /* ---------- the pictures of the overview (docs/en/dev/design-system.md#pictures) ---------- */
 /* Canvases as large as the desktop draws them: lower in a narrow window. A drag across turns them, and a swipe up or
    down scrolls the page. */

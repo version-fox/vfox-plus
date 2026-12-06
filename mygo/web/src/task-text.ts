@@ -62,3 +62,13 @@ const STATUSES: Record<string, Key> = {
 export function statusLabel(status: string): string {
   return STATUSES[status] ? t(STATUSES[status]) : status;
 }
+
+/**
+ * The line under the title of a task, as the lists show it: where it runs (`place`, which is empty on a computer with one
+ * environment), how it stands, how far it is while it runs, and for a failure what vfox said of it.
+ */
+export function statusLine(task: Pick<Task, "status" | "progress" | "errorMessage">, place: string): string {
+  const percent = task.status === "running" && task.progress != null ? Math.round(task.progress * 100) + "%" : "";
+  const message = task.status === "failed" ? task.errorMessage : "";
+  return [place, statusLabel(task.status), percent, message].filter(Boolean).join(" · ");
+}

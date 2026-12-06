@@ -27,7 +27,7 @@ import { t, tf, tn } from "./i18n";
 import { update } from "./render";
 import { goBack, navigate } from "./router";
 import { state } from "./state";
-import { statusLabel, taskTitle } from "./task-text";
+import { statusLine, taskTitle } from "./task-text";
 import { avatar, icon, pageHeader, spinner, stateBlock, wavy } from "./ui";
 
 export function isActive(task: Pick<Task, "status">): boolean {
@@ -103,6 +103,29 @@ export function refreshOutputs(tasks: Task[]): void {
   }
 }
 
+// A log follows its end, so that the lines that arrive show, until the person scrolls it up from there, and follows it again
+// once they scroll it back (mygo/ui/tasks.go does the same). A log that the person left is marked, and is where they put it.
+const STAYING = "stay";
+
+/** Whether a log shows its end: what is left below what it shows is less than a line. */
+export function atEnd(log: Pick<HTMLElement, "scrollTop" | "clientHeight" | "scrollHeight">): boolean {
+  return log.scrollHeight - log.scrollTop - log.clientHeight < 4;
+}
+
+/** Notes where the person scrolled a log to: up from its end it stays, at its end it follows. */
+export function logScrolled(event: Event): void {
+  const log = event.currentTarget as HTMLElement;
+  if (atEnd(log)) delete log.dataset[STAYING];
+  else log.dataset[STAYING] = "";
+}
+
+/** Scrolls the logs that follow their end to it, once the page has drawn the lines that arrived. */
+export function followLogs(): void {
+  for (const log of document.querySelectorAll<HTMLElement>("pre.log")) {
+    if (!(STAYING in log.dataset) && !atEnd(log)) log.scrollTop = log.scrollHeight;
+  }
+}
+
 function outputView(task: Task, output: Output) {
   const detail = output.task;
   if (!detail) {
@@ -110,12 +133,13 @@ function outputView(task: Task, output: Output) {
   }
   const log = (detail.log ?? []).join("\n");
   return html`<div class="tasklog">
+    ${detail.status === "failed" && detail.errorMessage ? html`<p class="failure">${detail.errorMessage}</p>` : nothing}
     <p class="muted"><code>${detail.commandLine}</code></p>
     ${detail.droppedLines ? html`<p class="muted">${tn("droppedOne", "droppedMany", detail.droppedLines)}</p>` : nothing}
     ${detail.hasFullLog
       ? html`<div class="row"><a class="btn text" download href=${"/api/tasks/" + task.id + "/log"}>${t("downloadLog")}</a></div>`
       : nothing}
-    ${log ? html`<pre class="log" tabindex="0">${log}</pre>` : nothing}
+    ${log ? html`<pre class="log" tabindex="0" @scroll=${logScrolled}>${log}</pre>` : nothing}
     <div class="row">
       ${isActive(task) ? html`<button type="button" class="btn danger" data-cancel=${task.id} @click=${() => cancelTask(task.id)}>${t("cancel")}</button>` : nothing}
       ${task.status === "failed" || task.status === "cancelled"
@@ -176,13 +200,12 @@ function leading(task: Task, place: number | undefined) {
 /** A task as a row of a list, with its output when the row is open. */
 export function taskRow(task: Task, place?: number) {
   const output = outputs.get(task.id);
-  const percent = task.status === "running" && task.progress != null ? Math.round(task.progress * 100) + "%" : "";
-  const line = [taskPlace(state.environments, task.environment), statusLabel(task.status), percent].filter(Boolean).join(" · ");
+  const line = statusLine(task, taskPlace(state.environments, task.environment));
   return html`<button type="button" class="taskrow" data-open=${task.id} aria-expanded=${!!output} @click=${() => toggleOutput(task.id)}>
       ${leading(task, place)}
       <span class="grow">
         <b>${taskTitle(task)}</b>
-        <span class="muted">${line}</span>
+        <span class=${task.status === "failed" ? "muted failure" : "muted"}>${line}</span>
         ${task.status === "running" ? wavy(task.progress ?? null, taskTitle(task)) : nothing}
       </span>
       ${icon("keyboard-arrow-down", "sm muted turn")}
@@ -254,10 +277,13 @@ export function clearFinished(): Promise<void> {
  * Says in a snack bar how the tasks that went on ended: a success, which goes by itself, unless the list of the tasks
  * shows it; a failure, which stays, unless the dock of the page says it. A cancellation, which the person asked for, is
  * not said.
+ *
+ * A task that the list has for the first time, after the first list, was queued since the list before: it may have run and
+ * ended in between, as the task of a vfox that fails at once does, so that no list showed it active. It went on as well.
  */
 export function watchTasks(tasks: Task[]): void {
   for (const task of tasks) {
-    const previous = state.prevTasks[task.id];
+    const previous = state.prevTasks[task.id] ?? (state.tasksLoaded ? "queued" : undefined);
     if (!previous || !isActive({ status: previous }) || isActive(task) || task.status === "cancelled") continue;
     const failed = task.status === "failed";
     if (failed ? dockSays(tasks, task) : state.route.page === "tasks") continue;
