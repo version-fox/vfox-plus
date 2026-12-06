@@ -177,8 +177,10 @@ func (l *lines) waitFor(t *testing.T, text string) {
 }
 
 // quiet is what a command said without the notice of a shell that a process which
-// it started ended on SIGTERM.
-func quiet(output string) string { return strings.ReplaceAll(output, "Terminated\n", "") }
+// it started ended on SIGTERM: "Terminated", and "Terminated: 15" on macOS.
+func quiet(output string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(output, "Terminated: 15\n", ""), "Terminated\n", "")
+}
 
 func TestACommandIsAskedToEnd(t *testing.T) {
 	for shell, through := range shells(t) {
@@ -219,6 +221,38 @@ func TestACommandThatIgnoresTheSignalIsKilledInside(t *testing.T) {
 				t.Errorf("exit %d after %v", code, took)
 			}
 		})
+	}
+}
+
+// A host that is slow to start a program, as the runners of macOS are, makes every pause of a tenth of a second
+// last longer. The half of the grace that a command has to end on its own is kept all the same, or the
+// command would be killed only when the program that asks has been ended already, which is all of it.
+func TestTheHalfOfTheGraceIsKeptOnAHostThatIsSlowToStartAProgram(t *testing.T) {
+	through := shells(t)["sh"]
+	slow := t.TempDir()
+	// Every program that the pause starts is started late.
+	script := "#!/bin/sh\n/bin/sleep 0.1\nexec /bin/sleep \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(slow, "sleep"), []byte(script), 0o700); err != nil { //nolint:gosec // The program of the test.
+		t.Fatal(err)
+	}
+	environment := map[string]string{}
+	for name, value := range through.environment {
+		environment[name] = value
+	}
+	environment["PATH"] = slow + ":" + environment["PATH"]
+	through.environment = environment
+	runner := &remoteRunner{transport: through, grace: 4 * time.Second}
+	output := &lines{arrived: make(chan struct{}, 1)}
+	process, err := runner.Start("sh", []string{"-c", `trap '' TERM; echo ignoring; while :; do sleep 0.05; done`}, core.ProcessOptions{}, output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output.waitFor(t, "ignoring")
+	started := time.Now()
+	process.Kill()
+	code := process.Wait()
+	if took := time.Since(started); code == 0 || took < time.Second || took > 3900*time.Millisecond {
+		t.Errorf("exit %d after %v", code, took)
 	}
 }
 
