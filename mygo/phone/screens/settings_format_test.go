@@ -15,44 +15,22 @@
 package screens
 
 import (
-	"maps"
 	"testing"
+
+	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 )
 
-func TestTheExtraEnvironmentIsReadLineByLine(t *testing.T) {
-	text := "A=1\n" +
-		"B=two=2\n" +
-		" =skipped\n" +
-		"=also skipped\n" +
-		"NO_EQUALS\n" +
-		"  C  = spaced value \n" +
-		"A=3\n" +
-		"EMPTY=\n"
-	want := map[string]string{
-		"A":     "3",
-		"B":     "two=2",
-		"C":     " spaced value ",
-		"EMPTY": "",
+func TestTheLinesThatCannotBeReadAreNamed(t *testing.T) {
+	tasksInEnglish(t)
+	if got, want := settingsInvalidLines([]int{2}), "Line 2 is not KEY=VALUE."; got != want {
+		t.Errorf("one line: %q, want %q", got, want)
 	}
-	if got := settingsParseEnvironment(text); !maps.Equal(got, want) {
-		t.Errorf("settingsParseEnvironment = %q, want %q", got, want)
+	if got, want := settingsInvalidLines([]int{1, 3}), "Lines 1, 3 are not KEY=VALUE."; got != want {
+		t.Errorf("two lines: %q, want %q", got, want)
 	}
-	if got := settingsParseEnvironment(""); len(got) != 0 {
-		t.Errorf("an empty field reads %q, want no variables", got)
-	}
-}
-
-func TestTheExtraEnvironmentIsWrittenInKeyOrder(t *testing.T) {
-	env := map[string]string{"ZED": "last", "ALPHA": "first=1", "MID": ""}
-	want := "ALPHA=first=1\nMID=\nZED=last"
-	if got := settingsFormatEnvironment(env); got != want {
-		t.Errorf("settingsFormatEnvironment = %q, want %q", got, want)
-	}
-	if got := settingsFormatEnvironment(nil); got != "" {
-		t.Errorf("settingsFormatEnvironment(nil) = %q, want an empty field", got)
-	}
-	if back := settingsParseEnvironment(settingsFormatEnvironment(env)); !maps.Equal(back, env) {
-		t.Errorf("the written environment reads back as %q, want %q", back, env)
+	i18n.SetLanguage(i18n.Chinese)
+	if got, want := settingsInvalidLines([]int{1, 3}), "第 1、3 行不是 KEY=VALUE 格式。"; got != want {
+		t.Errorf("in Chinese: %q, want %q", got, want)
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -36,13 +37,13 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 	env := ui.Local(section, "env", func() settingsDraft { return settingsDraft{} })
 	screenLanguage := ui.Local(section, "screenLanguage", loadUILanguage)
 	res := r.service.Settings()
-	settings, loaded := res.Value()
+	saved, loaded := res.Value()
 	language := remote.LanguageSystem
 	if loaded {
-		exe.follow(settings.VfoxExecutable)
-		env.follow(settingsFormatEnvironment(settings.ExtraEnvironment))
-		if settings.Language != "" {
-			language = settings.Language
+		exe.follow(saved.VfoxExecutable)
+		env.follow(settings.FormatEnvironmentLines(saved.ExtraEnvironment))
+		if saved.Language != "" {
+			language = saved.Language
 		}
 	}
 	section.Children(func() {
@@ -95,13 +96,14 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 		})
 		settingsCard(k, func() {
 			kit.TextField(k, kit.TextFieldSpec{
-				ID: "env-field", Label: i18n.Text("extraEnv"), Helper: i18n.Text("setEnvHelp"), Text: &env.text,
+				ID: "env-field", Label: i18n.Text("extraEnv"), Helper: i18n.Text("setEnvHelp"), Error: env.problem, Text: &env.text,
 				Monospace: true, Lines: 3, MaxLines: 8, Disabled: !loaded,
+				OnChange: func(string) { env.problem = "" },
 			})
 			settingsActions(k, func() {
 				kit.Button(k, kit.ButtonSpec{
 					ID: "env-save", Kind: kit.TonalButton, Label: i18n.Text("save"), Disabled: !loaded,
-					OnClick: func() { r.settingsPutEnv(env.text) },
+					OnClick: func() { r.settingsPutEnv(env) },
 				})
 			})
 		})
@@ -167,10 +169,18 @@ func (r *Root) settingsPutLanguage(language string) {
 	}, "saved")
 }
 
-// settingsPutEnv saves the extra environment that the text holds. It replaces all
-// the variables the computer has; the field says so.
-func (r *Root) settingsPutEnv(text string) {
-	env := settingsParseEnvironment(text)
+// settingsPutEnv saves the extra environment that the field holds, read as the
+// desktop reads it (settings.ParseEnvironmentLines). It replaces all the variables
+// the computer has, which the field says, so nothing is saved while a line cannot be
+// read: that would delete its variable. The field names the lines instead.
+func (r *Root) settingsPutEnv(field *settingsDraft) {
+	parsed := settings.ParseEnvironmentLines(field.text)
+	if len(parsed.InvalidLines) > 0 {
+		field.problem = settingsInvalidLines(parsed.InvalidLines)
+		return
+	}
+	field.problem = ""
+	env := parsed.Variables
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.PutSettings(ctx, remote.SettingsPatch{ExtraEnvironment: &env})
 		return err

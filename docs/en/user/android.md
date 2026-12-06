@@ -173,7 +173,10 @@ button that cancels it.
   (应用语言), which the PC keeps, and **Interface language** (界面语言), which changes only
   the screens of this phone. Both offer *system* (跟随系统), *English* and *简体中文*. Then
   come **Environment variables** (环境变量), one `KEY=value` per line, saved with **Save**
-  (保存).
+  (保存) Blank lines and lines that start with `#` are skipped, and a name is letters,
+  digits and `_`, not starting with a digit. A line that is not like that is named under the
+  field (*Line 2 is not KEY=VALUE.*), and nothing is saved until it is put right: saving
+  replaces all the variables, so a line with a mistake would delete its variable.
 - **vfox config** (vfox 配置): the settings of vfox on the PC. Open the **Actions** (操作)
   menu of one and choose **Edit** (修改) to change it, or **Reset** (重置) to remove it.
 

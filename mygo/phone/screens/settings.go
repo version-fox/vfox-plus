@@ -48,13 +48,16 @@ type settingsDraft struct {
 	text string
 	last string
 	set  bool
+	// problem is why what the field holds was not saved, which the field says
+	// until it is changed.
+	problem string
 }
 
 // follow sets the text to value when value is new: the first one that the computer
 // gave, or one that differs from the last.
 func (d *settingsDraft) follow(value string) {
 	if !d.set || value != d.last {
-		d.text, d.last, d.set = value, value, true
+		d.text, d.last, d.set, d.problem = value, value, true, ""
 	}
 }
 

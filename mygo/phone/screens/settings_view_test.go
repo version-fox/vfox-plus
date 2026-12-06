@@ -256,6 +256,59 @@ func TestThePortOutOfRangeIsSaidAndNotSaved(t *testing.T) {
 	settingsWaitCall(t, tt, f, `PUT /api/web {"port":9000}`)
 }
 
+// Saving the extra environment with a line that cannot be read sends nothing, and
+// names the lines: the computer would otherwise lose the variable of a line with a
+// mistake. Once they are put right, the variables are read as the desktop reads them.
+func TestTheEnvironmentIsNotSavedWithALineThatCannotBeRead(t *testing.T) {
+	f := settingsServer(t)
+	root, tt := settingsWindow(t, f)
+	settingsWaitLoaded(t, root)
+	settingsWaitSections(t, tt)
+	fill := func(text string) {
+		t.Helper()
+		for _, n := range root.env.Reg.Nodes() {
+			if n.Role == kit.RoleTextField && n.Name == i18n.TextIn(i18n.English, "extraEnv") {
+				n.Fill(text, false)
+				tsSettle(tt)
+				return
+			}
+		}
+		t.Fatalf("no field of the environment: %q", shownTexts(root))
+	}
+	// The button of the environment is the one after that of the executable.
+	save := func() {
+		t.Helper()
+		var found *kit.Node
+		for _, n := range root.env.Reg.Nodes() {
+			if n.Role == kit.RoleButton && n.Name == i18n.TextIn(i18n.English, "save") {
+				found = n
+			}
+		}
+		if found == nil {
+			t.Fatalf("no button saves: %q", tt.Texts())
+		}
+		found.Click()
+		tsSettle(tt)
+	}
+	fill("HTTP_PROXY http://proxy:3128\n#NO_PROXY=localhost\nexport FOO=bar\n  BAZ = 1")
+	save()
+	tsWaitText(t, tt, "Lines 1, 3 are not KEY=VALUE.")
+	tsShot(t, tt, "settings-environment-invalid")
+	time.Sleep(20 * time.Millisecond)
+	for _, call := range f.tsRecorded() {
+		if strings.HasPrefix(call, "PUT /api/settings") {
+			t.Fatalf("a field with lines that cannot be read was saved: %q", call)
+		}
+	}
+	fill("HTTP_PROXY=http://proxy:3128\n#NO_PROXY=localhost\nFOO=bar\n  BAZ = 1")
+	if tsHas(tt, "Lines 1, 3 are not KEY=VALUE.") {
+		t.Errorf("the lines are still said after the field was changed: %q", tt.Texts())
+	}
+	save()
+	want := `PUT /api/settings {"extraEnvironment":{"BAZ":"1","FOO":"bar","HTTP_PROXY":"http://proxy:3128"}}`
+	settingsWaitCall(t, tt, f, want)
+}
+
 // A value of the configuration that holds a list says that it is set in config.yaml,
 // and can only be reset: `vfox config` cannot set it.
 func TestAListOfTheConfigurationIsOnlyReset(t *testing.T) {

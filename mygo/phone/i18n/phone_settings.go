@@ -51,6 +51,14 @@ func init() {
 			"1024 to 65535",
 			"1024 到 65535",
 		},
+		"setEnvInvalidLine": {
+			"Line {lines} is not KEY=VALUE.",
+			"第 {lines} 行不是 KEY=VALUE 格式。",
+		},
+		"setEnvInvalidLines": {
+			"Lines {lines} are not KEY=VALUE.",
+			"第 {lines} 行不是 KEY=VALUE 格式。",
+		},
 		"setRemoteOffTitle": {
 			"Stop other devices?",
 			"停止其他设备的访问？",

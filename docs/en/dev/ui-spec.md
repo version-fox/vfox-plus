@@ -855,6 +855,13 @@ the configuration of vfox. The application language is the computer's, and the p
 interface language is a preference of the phone's own, which changes only its screens: it follows the
 system's languages, or is one of English and Simplified Chinese.
 
+*Environment variables* are one `KEY=value` per line, read as the desktop reads them
+(`settings.ParseEnvironmentLines`): blank lines and lines that begin with `#` are skipped, a name is
+letters, digits and `_` that does not begin with a digit, and the spaces around the name and the value go.
+A line that is not like that is named under the field (`setEnvInvalidLine`, `setEnvInvalidLines`: *Line 2 is
+not KEY=VALUE*, as `settingsEnvironmentInvalid` says on the desktop), and nothing is saved while there is
+one, since saving replaces every variable and would delete that of the line.
+
 The overview draws the same [pictures](design-system.md#pictures) as the desktop's, from the computer's
 [scene](remote-protocol.md#scene): the installations in the mode that the phone chooses and keeps, with their
 stages under it, and the map of what is in use or the lists, which the phone chooses between and keeps too. A

@@ -125,7 +125,8 @@ vfox 会切换到另一个已安装的版本（如有）；移除插件时写明
 - **应用**（Application）：**vfox 可执行文件**（vfox executable）、**应用语言**（Application language，
   由 PC 保存）与**界面语言**（Interface language，只改变这台手机的界面）。两者都有*跟随系统*（system）、
   *English* 与*简体中文*。然后是**环境变量**（Environment variables），每行一个 `KEY=value`，用**保存**
-  （Save）保存。
+  （Save）保存。空行与以 `#` 开头的行会被跳过，名称由字母、数字和 `_` 组成，且不能以数字开头。不符合的行会在输入框下
+  标出（*第 2 行不是 KEY=VALUE 格式。*），改正之前不会保存任何内容：保存会替换全部变量，写错的一行会让它的变量被删掉。
 - **vfox 配置**（vfox config）：PC 上 vfox 的设置。打开某一项的**操作**（Actions）菜单，选**修改**（Edit）
   来更改它，或选**重置**（Reset）来删除它。
 
