@@ -66,7 +66,8 @@ type censusWindow struct {
 
 // heightFor is the height of the window for a scene: its own, or, for a page that is taller than the windows of the census, as tall
 // as the page is: more, by a fifth or so, than the tallest page needs at the size of text of the window, in the fonts of Linux,
-// of Windows and of macOS (a list of the distributions of Java is 7 000 dp in the narrowest window and 9 000 at 200 %), so that
+// of Windows and of macOS (a list of the distributions of Java is 7 000 dp in the narrowest window and 9 000 at 200 %, and the settings
+// with three devices that are paired are 13 600 at 225 % in the fonts of Windows), so that
 // what a page has below the fold is drawn and counted, too. What the census says of a page that is taller than that is
 // kit.Census.Taller. A window as tall as that is much to draw, and no more is made of it than a page needs.
 func (w censusWindow) heightFor(s censusScene) int {
@@ -80,7 +81,7 @@ func (w censusWindow) heightFor(s censusScene) int {
 	case w.width >= 600:
 		return int(8500 + 3000*(scale-1))
 	default:
-		return int(9000 + 3500*(scale-1))
+		return int(9000 + 5200*(scale-1))
 	}
 }
 
