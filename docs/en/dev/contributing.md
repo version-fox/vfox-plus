@@ -145,7 +145,8 @@ A release is one manual run of the Release workflow:
    `--generate-notes`. The release holds the `.deb` and the `.tar.gz` of Linux for
    amd64 and for arm64, the APK, the snap (amd64), and the signed `.msix` of each
    architecture with the signed `.msixbundle`. The self-update check reads the
-   `.deb` or the `.tar.gz` of the platform, and the `.msix` or the `.msixbundle`;
+   `.deb`, the `.snap` or the `.tar.gz` that suits how the copy was installed (see
+   [Self updates](architecture.md#self-updates)), and the `.msix` or the `.msixbundle`;
    the rest is for manual use.
 
 The APK is signed with the release key, the same one for every release (see [Signing status](packaging-android.md#signing-status)): a release installs over the one before it, and the job refuses to run without the key. The secrets of the release and the signing identity are in the `release` environment. A run waits there once, for an approval from a member of `@version-fox/vfox-maintainers` or `@version-fox/vfox-committers`, before `sign-windows` signs the Windows packages and the APK: the publishing follows without a second approval. An administrator may start it without the approval.

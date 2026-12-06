@@ -245,16 +245,27 @@ vfox 配置（代理、仓库、存储目录等）**不是**这些设置的一�
 https://api.github.com/repos/version-fox/vfox-plus/releases/latest` 给出最新标签与附件，下载走
 `https://github.com/.../releases/download/...`，可按 `updateMirror` 设置（如 `https://gh-proxy.org/`）加前缀，
 github.com 慢的地方走镜像。检查本身直连，镜像只用于下载，镜像失败回退直连。下载不自行安装：`.deb` 留给 `dpkg`，
-`.msixbundle` 留给安装器。发布工作流发布的就是下面这些附件名。
-`TestPlatformAssetPrefersDebAndFallsBackToTarball` 锁定首选与回退之间的选择：
+`.snap` 留给 `snapd`，`.msixbundle` 留给安装器。发布工作流发布的就是下面这些附件名。
 
-| 平台 | 首选 | 回退 |
-| --- | --- | --- |
-| Linux amd64 | `vfox-plus_<版本>_amd64.deb` | `vfox-plus-<版本>-linux-x64.tar.gz` |
-| Linux arm64 | `vfox-plus_<版本>_arm64.deb` | `vfox-plus-<版本>-linux-arm64.tar.gz` |
-| Windows x64/arm64 | `vfox-plus_<版本>_x64.msix` / `vfox-plus_<版本>_arm64.msix` | `vfox-plus_<版本>.msixbundle` |
+Linux 上取哪个文件，看正在运行的这一份是怎么安装的（`update.CurrentInstallation`，由它的程序所在位置判定，
+只判定一次），因为另一种包会在旁边再装出第二份：程序在 `/usr/lib/vfox-plus`（`.deb` 放它的地方）的取
+`.deb`；在 `SNAP` 所指文件夹之内的取 `.snap`（文件被更新替换后，内核会在运行中进程的程序路径末尾加上空格和
+`(deleted)`，照样按原位置算）；其余的取 `.tar.gz`。release 里没有这一种文件时，什么都不提供，只提供它的页面。
+`TestPlatformAssetFollowsHowTheApplicationWasInstalled` 与 `TestDetectInstallation` 锁定这一选择：
 
-发布的其他附件（APK、snap、Windows 可执行文件压缩包与 `vfxtool.exe`）不提供下载，检查只认上面的名字。
+| 平台 | 文件 |
+| --- | --- |
+| Linux amd64，由 `.deb` 安装 | `vfox-plus_<版本>_amd64.deb` |
+| Linux arm64，由 `.deb` 安装 | `vfox-plus_<版本>_arm64.deb` |
+| Linux amd64，由 snap 安装 | `vfox-plus_<版本>_amd64.snap` |
+| Linux，由 `.tar.gz` 安装或从源码构建 | `vfox-plus-<版本>-linux-x64.tar.gz` / `vfox-plus-<版本>-linux-arm64.tar.gz` |
+| Windows x64/arm64 | `vfox-plus_<版本>_x64.msix` / `vfox-plus_<版本>_arm64.msix`，没有则 `vfox-plus_<版本>.msixbundle` |
+
+发布的其他附件（APK、Windows 可执行文件压缩包与 `vfxtool.exe`）不提供下载，检查只认上面的名字。
+
+下载的文件保留附件的名字，`apt`（不接受不以 `.deb` 结尾的文件）和 Windows 的安装器都靠名字认文件。文件放在临时目录下新建的
+`vfox-plus-update-<随机>` 文件夹里，只有该用户能进入，免得别的程序在核对与安装之间替换它；写入时先叫 `<名字>.part`，
+只有 sha256 与 GitHub 公布的摘要一致，才改成附件的名字，所以没下完的文件不会看起来像完整的。不一致的下载连同文件夹一起删除。
 
 桌面启动时静默检查一次，结果填入设置页；设置页的更新区（`updateSection`）有检查按钮、镜像输入框、
 下载按钮和旁边的发布页链接。只有比 `ui.Version` 新的版本才显示下载，否则显示已是最新。远程 API 带着

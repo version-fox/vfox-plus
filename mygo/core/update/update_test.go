@@ -22,9 +22,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestCompareVersions(t *testing.T) {
@@ -58,48 +60,118 @@ func TestCheckReadsGitHubAPI(t *testing.T) {
 	if !release.NewerThan("0.1.0") || release.NewerThan("0.2.0") {
 		t.Errorf("newer check wrong for %+v", release)
 	}
-	if asset, ok := PlatformAsset(release, "linux", "amd64"); !ok || !strings.HasSuffix(asset.Name, ".deb") {
+	if asset, ok := PlatformAsset(release, "linux", "amd64", FromDeb); !ok || !strings.HasSuffix(asset.Name, ".deb") {
 		t.Errorf("no linux asset: %+v", release.Assets)
 	}
 }
 
-func TestPlatformAssetPrefersDebAndFallsBackToTarball(t *testing.T) {
+// The file that updates the application is the one of the package manager that owns it:
+// the .deb for dpkg, the .snap for snapd, and the .tar.gz for a copy that nothing owns.
+// The file of another kind would install a second copy beside the first.
+func TestPlatformAssetFollowsHowTheApplicationWasInstalled(t *testing.T) {
 	release := Release{Tag: "v0.2.0", Assets: []Asset{
 		{Name: "vfox-plus-0.2.0-linux-x64.tar.gz", URL: "https://example.com/a.tar.gz"},
-		{Name: "vfox-plus_0.2.0_amd64.deb", URL: "https://example.com/a.deb"},
-	}}
-	if asset, ok := PlatformAsset(release, "linux", "amd64"); !ok || !strings.HasSuffix(asset.Name, ".deb") {
-		t.Errorf("deb is preferred: %+v", asset)
-	}
-	tarballOnly := Release{Tag: "v0.2.0", Assets: []Asset{
-		{Name: "vfox-plus-0.2.0-linux-x64.tar.gz", URL: "https://example.com/a.tar.gz"},
-	}}
-	if asset, ok := PlatformAsset(tarballOnly, "linux", "amd64"); !ok || !strings.HasSuffix(asset.Name, ".tar.gz") {
-		t.Errorf("tarball is the fallback: %+v", asset)
-	}
-	if _, ok := PlatformAsset(tarballOnly, "linux", "386"); ok {
-		t.Error("no 386 asset exists")
-	}
-	if asset, ok := PlatformAsset(Release{Tag: "v0.2.0", Assets: []Asset{
-		{Name: "vfox-plus_0.2.0.msixbundle", URL: "https://example.com/a.msixbundle"},
-	}}, "windows", "amd64"); !ok || !strings.HasSuffix(asset.Name, ".msixbundle") {
-		t.Errorf("bundle is the windows fallback: %+v", asset)
-	}
-	// The arm64 files of a release are picked for arm64, and the amd64 ones stay.
-	arm := Release{Tag: "v0.2.0", Assets: []Asset{
-		{Name: "vfox-plus-0.2.0-linux-x64.tar.gz", URL: "https://example.com/a.tar.gz"},
+		{Name: "vfox-plus_0.2.0_amd64.snap", URL: "https://example.com/a.snap"},
 		{Name: "vfox-plus_0.2.0_amd64.deb", URL: "https://example.com/a.deb"},
 		{Name: "vfox-plus-0.2.0-linux-arm64.tar.gz", URL: "https://example.com/arm.tar.gz"},
 		{Name: "vfox-plus_0.2.0_arm64.deb", URL: "https://example.com/arm.deb"},
+		{Name: "vfox-plus_0.2.0.apk", URL: "https://example.com/a.apk"},
 	}}
-	if asset, ok := PlatformAsset(arm, "linux", "arm64"); !ok || asset.Name != "vfox-plus_0.2.0_arm64.deb" {
-		t.Errorf("the arm64 deb is preferred: %+v", asset)
+	for _, c := range []struct {
+		goarch       string
+		installation Installation
+		want         string
+	}{
+		{"amd64", FromDeb, "vfox-plus_0.2.0_amd64.deb"},
+		{"amd64", FromSnap, "vfox-plus_0.2.0_amd64.snap"},
+		{"amd64", Standalone, "vfox-plus-0.2.0-linux-x64.tar.gz"},
+		{"arm64", FromDeb, "vfox-plus_0.2.0_arm64.deb"},
+		{"arm64", FromSnap, ""}, // There is no snap for arm64.
+		{"arm64", Standalone, "vfox-plus-0.2.0-linux-arm64.tar.gz"},
+		{"386", FromDeb, ""},
+		{"386", FromSnap, ""},
+		{"386", Standalone, ""},
+	} {
+		asset, ok := PlatformAsset(release, "linux", c.goarch, c.installation)
+		if c.want == "" && ok || asset.Name != c.want {
+			t.Errorf("%s, installation %d: %+v, want %q", c.goarch, c.installation, asset, c.want)
+		}
 	}
-	armTarballOnly := Release{Tag: "v0.2.0", Assets: []Asset{
-		{Name: "vfox-plus-0.2.0-linux-arm64.tar.gz", URL: "https://example.com/arm.tar.gz"},
-	}}
-	if asset, ok := PlatformAsset(armTarballOnly, "linux", "arm64"); !ok || asset.Name != "vfox-plus-0.2.0-linux-arm64.tar.gz" {
-		t.Errorf("the arm64 tarball is the fallback: %+v", asset)
+	// A kind that the release has no file for gets none, not the file of another kind.
+	for _, c := range []struct {
+		name         string
+		installation Installation
+		assets       []Asset
+	}{
+		{"tarball for a deb", FromDeb, []Asset{{Name: "vfox-plus-0.2.0-linux-x64.tar.gz"}, {Name: "vfox-plus_0.2.0_amd64.snap"}}},
+		{"deb for a snap", FromSnap, []Asset{{Name: "vfox-plus_0.2.0_amd64.deb"}, {Name: "vfox-plus-0.2.0-linux-x64.tar.gz"}}},
+		{"deb for a standalone copy", Standalone, []Asset{{Name: "vfox-plus_0.2.0_amd64.deb"}, {Name: "vfox-plus_0.2.0_amd64.snap"}}},
+	} {
+		if asset, ok := PlatformAsset(Release{Tag: "v0.2.0", Assets: c.assets}, "linux", "amd64", c.installation); ok {
+			t.Errorf("%s: offered %+v", c.name, asset)
+		}
+	}
+	// Windows has one kind of package, whatever Installation says.
+	for _, installation := range []Installation{Standalone, FromDeb, FromSnap} {
+		if asset, ok := PlatformAsset(Release{Tag: "v0.2.0", Assets: []Asset{
+			{Name: "vfox-plus_0.2.0.msixbundle", URL: "https://example.com/a.msixbundle"},
+			{Name: "vfox-plus_0.2.0_arm64.msix", URL: "https://example.com/arm.msix"},
+			{Name: "vfox-plus_0.2.0_x64.msix", URL: "https://example.com/x64.msix"},
+		}}, "windows", "amd64", installation); !ok || asset.Name != "vfox-plus_0.2.0_x64.msix" {
+			t.Errorf("the msix of the architecture is preferred: %+v", asset)
+		}
+		if asset, ok := PlatformAsset(Release{Tag: "v0.2.0", Assets: []Asset{
+			{Name: "vfox-plus_0.2.0.msixbundle", URL: "https://example.com/a.msixbundle"},
+		}}, "windows", "amd64", installation); !ok || !strings.HasSuffix(asset.Name, ".msixbundle") {
+			t.Errorf("bundle is the windows fallback: %+v", asset)
+		}
+	}
+	if _, ok := PlatformAsset(release, "darwin", "arm64", Standalone); ok {
+		t.Error("there is no package for macOS")
+	}
+}
+
+// The program of a test is built where no package puts the application, and the
+// answer does not change while it runs.
+func TestTheRunningProgramIsNoInstalledCopy(t *testing.T) {
+	for range 2 {
+		if got := CurrentInstallation(); got != Standalone {
+			t.Errorf("the installation of the test program is %d", got)
+		}
+	}
+}
+
+// How a copy was installed is told by where its program is.
+func TestDetectInstallation(t *testing.T) {
+	snap := map[string]string{"SNAP": "/snap/vfox-plus/12"}
+	for _, c := range []struct {
+		name        string
+		goos        string
+		executable  string
+		environment map[string]string
+		want        Installation
+	}{
+		{"the deb", "linux", "/usr/lib/vfox-plus/vfox-plus", nil, FromDeb},
+		{"the deb, replaced while it runs", "linux", "/usr/lib/vfox-plus/vfox-plus (deleted)", nil, FromDeb},
+		{"the deb, with a snap around the shell", "linux", "/usr/lib/vfox-plus/vfox-plus", map[string]string{"SNAP": "/snap/code/200"}, FromDeb},
+		{"the snap", "linux", "/snap/vfox-plus/12/usr/lib/vfox-plus/vfox-plus", snap, FromSnap},
+		{"the snap, replaced while it runs", "linux", "/snap/vfox-plus/12/usr/lib/vfox-plus/vfox-plus (deleted)", snap, FromSnap},
+		{"the snap of another revision", "linux", "/snap/vfox-plus/123/usr/lib/vfox-plus/vfox-plus", snap, Standalone},
+		{"a snap that is not told", "linux", "/snap/vfox-plus/12/usr/lib/vfox-plus/vfox-plus", nil, Standalone},
+		{"a tarball started from a terminal of a snap", "linux", "/home/me/vfox-plus/vfox-plus", map[string]string{"SNAP": "/snap/code/200"}, Standalone},
+		{"a folder that is called as the deb's", "linux", "/usr/lib/vfox-plusx/vfox-plus", nil, Standalone},
+		{"the folder of the deb itself", "linux", "/usr/lib/vfox-plus", nil, Standalone},
+		{"a path that leaves the folder of the deb", "linux", "/usr/lib/vfox-plus/../x/vfox-plus", nil, Standalone},
+		{"a tarball", "linux", "/home/me/Downloads/vfox-plus/vfox-plus", nil, Standalone},
+		{"a copy of /usr/local", "linux", "/usr/local/bin/vfox-plus", nil, Standalone},
+		{"a snap that is the root", "linux", "/home/me/vfox-plus", map[string]string{"SNAP": "/"}, Standalone},
+		{"no program", "linux", "", snap, Standalone},
+		{"Windows", "windows", `C:\Program Files\WindowsApps\dev.vfox.VfoxPlus\vfox-plus.exe`, nil, Standalone},
+		{"macOS", "darwin", "/usr/lib/vfox-plus/vfox-plus", nil, Standalone},
+	} {
+		if got := DetectInstallation(c.goos, c.executable, c.environment); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
 	}
 }
 
@@ -139,8 +211,127 @@ func TestDownloadFallsBackToDirect(t *testing.T) {
 	if err != nil || string(content) != "payload" {
 		t.Fatalf("got %q, %v", content, err)
 	}
-	if !strings.HasPrefix(filepath.Base(path), "file.deb") {
+	if filepath.Base(path) != "file.deb" {
 		t.Errorf("keeps the file name: %q", path)
+	}
+}
+
+// The file keeps the name of its asset, which apt and the installer of Windows go by,
+// in a folder of its own that no one else enters.
+func TestDownloadKeepsTheNameOfTheAssetInAFolderOfItsOwn(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("payload"))
+	}))
+	defer server.Close()
+	directory := t.TempDir()
+	// The address does not say the name: a mirror may answer for it with another one.
+	asset := Asset{Name: "vfox-plus_0.2.0_amd64.deb", URL: server.URL + "/download/12345", Digest: payloadDigest}
+	var folders []string
+	for range 2 {
+		path, err := Download(context.Background(), server.Client(), asset, "", directory, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(path) != "vfox-plus_0.2.0_amd64.deb" || filepath.Ext(path) != ".deb" {
+			t.Errorf("the file is called %q", filepath.Base(path))
+		}
+		folder := filepath.Dir(path)
+		if filepath.Dir(folder) != directory {
+			t.Errorf("%q is not in a folder of %q", path, directory)
+		}
+		if entries, err := os.ReadDir(folder); err != nil || len(entries) != 1 {
+			t.Errorf("the folder holds %v (%v), want the file alone", entries, err)
+		}
+		if runtime.GOOS != "windows" {
+			if info, err := os.Stat(folder); err != nil || info.Mode().Perm() != 0o700 {
+				t.Errorf("the folder may be entered by %v (%v), want its user alone", info.Mode().Perm(), err)
+			}
+		}
+		if content, err := os.ReadFile(path); err != nil || string(content) != "payload" { //nolint:gosec // The downloaded file.
+			t.Errorf("got %q, %v", content, err)
+		}
+		folders = append(folders, folder)
+	}
+	if folders[0] == folders[1] {
+		t.Errorf("two downloads share the folder %q", folders[0])
+	}
+}
+
+// What is on its way has no name of the asset: a file that is cut short, by a lost
+// connection or a quit, is no .deb that looks whole.
+func TestDownloadGivesTheNameOfTheAssetOnlyToAFileThatMatches(t *testing.T) {
+	half, resume := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("pay"))
+		w.(http.Flusher).Flush()
+		close(half)
+		<-resume
+		_, _ = w.Write([]byte("load"))
+	}))
+	defer server.Close()
+	directory := t.TempDir()
+	done := make(chan error, 1)
+	var path string
+	go func() {
+		var err error
+		path, err = Download(context.Background(), server.Client(), Asset{Name: "file.deb", URL: server.URL + "/file.deb", Digest: payloadDigest}, "", directory, nil)
+		done <- err
+	}()
+	<-half
+	// The write of the first bytes is not synchronous with the read of the server.
+	var names []string
+	for range 200 {
+		names = names[:0]
+		_ = filepath.WalkDir(directory, func(file string, entry os.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() {
+				names = append(names, entry.Name())
+			}
+			return nil
+		})
+		if len(names) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(names) != 1 || names[0] == "file.deb" {
+		t.Errorf("while it is on its way the files are %v, want a partial one", names)
+	}
+	close(resume)
+	if err := <-done; err != nil || filepath.Base(path) != "file.deb" {
+		t.Fatalf("%q, %v", path, err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
+		t.Errorf("the partial file is left: %v", entries)
+	}
+}
+
+// The name joins a path, so a name that holds a folder, or is none, is not the file's.
+func TestDownloadTakesNoFolderForAName(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("payload"))
+	}))
+	defer server.Close()
+	for _, c := range []struct{ name, address, want string }{
+		{"../../evil.deb", "/file.deb", "file.deb"},
+		{"a/b.deb", "/file.deb", "file.deb"},
+		{`a\b.deb`, "/file.deb", "file.deb"},
+		{"..", "/file.deb", "file.deb"},
+		{".", "/file.deb", "file.deb"},
+		{"", "/file.deb", "file.deb"},
+		{"", "/", "vfox-plus-update"},
+		{"..", "/..", "vfox-plus-update"},
+		{"a\x00b.deb", "/", "vfox-plus-update"},
+		{"vfox-plus_0.2.0_amd64.deb", "/other.deb", "vfox-plus_0.2.0_amd64.deb"},
+	} {
+		directory := t.TempDir()
+		path, err := Download(context.Background(), server.Client(), Asset{Name: c.name, URL: server.URL + c.address, Digest: payloadDigest}, "", directory, nil)
+		if err != nil {
+			t.Errorf("%q: %v", c.name, err)
+			continue
+		}
+		if relative, err := filepath.Rel(directory, path); err != nil || strings.HasPrefix(relative, "..") || filepath.Base(path) != c.want {
+			t.Errorf("%q at %q: the file is %q, want %q in the directory", c.name, c.address, path, c.want)
+		}
 	}
 }
 

@@ -639,9 +639,10 @@ jobs:
           git tag -a "v$VERSION" -m "v$VERSION"
           git push origin "v$VERSION"
       - name: Publish the GitHub release
-        # The self-update check (mygo/core/update) reads the .deb (preferred) or the
-        # .tar.gz on Linux, for amd64 and arm64, and the .msix (preferred) or the
-        # .msixbundle on Windows. The APK and the .snap are for manual use.
+        # The self-update check (mygo/core/update) reads on Linux the .deb, the .snap
+        # or the .tar.gz that suits how the copy was installed, for amd64 and arm64
+        # (the snap for amd64 only), and the .msix (preferred) or the .msixbundle on
+        # Windows. The APK is for manual use.
         if: inputs.dry-run != true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -78,6 +78,34 @@ Get-AppxPackage -Name dev.vfox.VfoxPlus | Select-Object PackageFullName, Publish
 Remove-AppxPackage -Package <PackageFullName>
 ```
 
+## Updating
+
+The application looks for a newer release when it starts, and when you ask in its
+settings (Application updates). Where there is one, Download fetches the file that
+updates the copy that you have, which depends on how it was installed, and installs
+nothing itself:
+
+| Installed from | Downloaded |
+| --- | --- |
+| the `.deb` (the program is `/usr/lib/vfox-plus/vfox-plus`) | the `.deb` of your processor |
+| the snap | the `.snap` (amd64) |
+| the `.tar.gz`, or any other copy on Linux | the `.tar.gz` of your processor |
+| Windows 11 | the `.msix` of your processor, or else the `.msixbundle` |
+
+A copy never gets the file of another kind, which would install a second copy
+beside it. A release without a file of your kind offers only its page. The file is
+checked against the sha256 digest that GitHub publishes for it, through the update
+mirror too, and is kept under its own name, which `apt`, `snap` and Windows go by,
+in a new folder of the temporary directory that only you can enter. The settings
+show the path, and Copy puts it on the clipboard: install the file as above, with
+that path in place of the one of the download, for example:
+
+```sh
+sudo apt install /tmp/vfox-plus-update-<number>/vfox-plus_<version>_amd64.deb
+```
+
+For a `.tar.gz`, extract it where the old copy is.
+
 ## Android
 
 Download `vfox-plus_<version>.apk` from the [latest GitHub release](https://github.com/version-fox/vfox-plus/releases/latest)

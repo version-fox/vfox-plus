@@ -63,6 +63,29 @@ Get-AppxPackage -Name dev.vfox.VfoxPlus | Select-Object PackageFullName, Publish
 Remove-AppxPackage -Package <PackageFullName>
 ```
 
+## 更新
+
+应用启动时会查找较新的 release，也可以在设置（应用更新）里手动检查。有新版本时，“下载”会取回
+更新你这份应用所用的文件，具体取决于它是怎么安装的，应用自己不安装任何东西：
+
+| 安装来源 | 下载的文件 |
+| --- | --- |
+| `.deb`（程序是 `/usr/lib/vfox-plus/vfox-plus`） | 适合你处理器的 `.deb` |
+| snap | `.snap`（amd64） |
+| `.tar.gz`，或 Linux 上的其他拷贝 | 适合你处理器的 `.tar.gz` |
+| Windows 11 | 适合你处理器的 `.msix`，没有则用 `.msixbundle` |
+
+不会给一份应用下载另一种类型的文件，否则会在旁边再装出第二份。release 里没有你这种类型的文件时，只提供它的页面。
+下载的文件会按 GitHub 为它公布的 sha256 摘要核对（走更新镜像也一样），并以它自己的名字保存——`apt`、
+`snap` 和 Windows 都靠名字认文件——放在临时目录下新建的、只有你能进入的文件夹里。设置页显示这个路径，
+“复制”把它放进剪贴板：照上文的方法安装，把其中的路径换成这个路径，例如：
+
+```sh
+sudo apt install /tmp/vfox-plus-update-<数字>/vfox-plus_<version>_amd64.deb
+```
+
+`.tar.gz` 则解压到旧版本所在的位置。
+
 ## 安卓
 
 从[最新的 GitHub release](https://github.com/version-fox/vfox-plus/releases/latest) 下载 `vfox-plus_<版本>.apk` 到手机，打开它，并在安卓提示时允许安装。这个 APK 用本项目的发布密钥签名，每个版本都是同一把：新版本直接装在旧版本上，数据与和 PC 的配对都保留。（它所取代的旧安卓客户端用另一种形式保存配对，所以第一次装在它上面之后需要重新配对：见[手机端 App](android.md#安装)。）用别的密钥签名的 APK（例如开发构建）不能装在它上面：要先卸载它，这会忘记与 PC 的配对。要从电脑安装，先开启 USB 调试，再运行 `adb install -r vfox-plus_<版本>.apk`。

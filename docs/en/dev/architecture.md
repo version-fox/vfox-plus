@@ -304,16 +304,36 @@ newest tag and its assets, and the download goes to
 `updateMirror` setting such as `https://gh-proxy.org/` where github.com is
 slow. The check itself is direct; the mirror applies to the download, which
 falls back to direct when the mirror fails. Nothing installs itself: the
-`.deb` is left for `dpkg` and the `.msixbundle` for the installer. The release
-workflow publishes the names below, and `TestPlatformAssetPrefersDebAndFallsBackToTarball` locks the choice between a package and its fallback:
+`.deb` is left for `dpkg`, the `.snap` for `snapd` and the `.msixbundle` for the
+installer. The release workflow publishes the names below.
 
-| Platform | Preferred | Fallback |
-| --- | --- | --- |
-| Linux amd64 | `vfox-plus_<version>_amd64.deb` | `vfox-plus-<version>-linux-x64.tar.gz` |
-| Linux arm64 | `vfox-plus_<version>_arm64.deb` | `vfox-plus-<version>-linux-arm64.tar.gz` |
-| Windows x64/arm64 | `vfox-plus_<version>_x64.msix` / `vfox-plus_<version>_arm64.msix` | `vfox-plus_<version>.msixbundle` |
+On Linux the file is the one of how the running copy was installed
+(`update.CurrentInstallation`, told once from where its program is), because a
+package of another kind would install a second copy beside the first: the `.deb`
+for a copy whose program is in `/usr/lib/vfox-plus`, where the `.deb` puts it, the
+`.snap` for one inside the folder that `SNAP` names (the program of a process whose
+file an update replaced, which the kernel marks with `(deleted)` after a space,
+counts as it did before), and the `.tar.gz` for any other. A release that lacks the file of that
+kind offers none, only its page. `TestPlatformAssetFollowsHowTheApplicationWasInstalled`
+and `TestDetectInstallation` lock the choice:
 
-The other assets of a release, the APK, the snap, the archive of the Windows executables and `vfxtool.exe`, are not offered: the check looks only at the names above.
+| Platform | File |
+| --- | --- |
+| Linux amd64, from the `.deb` | `vfox-plus_<version>_amd64.deb` |
+| Linux arm64, from the `.deb` | `vfox-plus_<version>_arm64.deb` |
+| Linux amd64, from the snap | `vfox-plus_<version>_amd64.snap` |
+| Linux, from the `.tar.gz` or built from source | `vfox-plus-<version>-linux-x64.tar.gz` / `vfox-plus-<version>-linux-arm64.tar.gz` |
+| Windows x64/arm64 | `vfox-plus_<version>_x64.msix` / `vfox-plus_<version>_arm64.msix`, else `vfox-plus_<version>.msixbundle` |
+
+The other assets of a release, the APK, the archive of the Windows executables and `vfxtool.exe`, are not offered: the check looks only at the names above.
+
+A download keeps the name of its asset, which `apt` (it takes no file that does not
+end in `.deb`) and the installer of Windows go by. It goes into a new folder of the
+temporary directory, `vfox-plus-update-<random>`, that only the user can enter, so
+that no other program replaces the file between the check and the installation,
+first as `<name>.part`: the file has the name of the asset only once its sha256 is
+the digest that GitHub publishes, so that a download that was cut short never looks
+whole. A download that does not match is removed with its folder.
 
 The desktop checks once silently on startup and fills the settings page; the
 update section there (`updateSection`) has the check button, the mirror field,
