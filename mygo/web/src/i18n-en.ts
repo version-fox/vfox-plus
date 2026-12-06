@@ -213,6 +213,7 @@ export const en = {
   nTools: "{n} tools",
   noProjectFile: "No .vfox.toml",
   noProjectFileYet: "No .vfox.toml yet",
+  projectError: "Cannot read the project",
   devContainer: "Dev container",
   foundInContainers: "Found in development containers",
   noProjects: "No projects yet",

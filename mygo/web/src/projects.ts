@@ -25,7 +25,7 @@ import { loadProjects, reloadProjects } from "./data";
 import { t, tf } from "./i18n";
 import { twoPanes } from "./layout";
 import { openMenu, openSheet } from "./overlay";
-import { addProject, installing, installMissing, installTool, openProject, removeProject, removeTool, useInProject } from "./project-actions";
+import { addProject, installing, installMissing, installTool, isRetrying, openProject, removeProject, removeTool, retryProject, useInProject } from "./project-actions";
 import {
   defaultProject,
   findProject,
@@ -264,14 +264,17 @@ const addToolButton = (project: Project) =>
 
 function body(project: Project) {
   if (project.error) {
+    // The file may be put right and the folder asked again, which is what the person does first. Only a folder that was
+    // added is forgotten: that of a development container is the container's.
     return stateBlock({
       error: true,
       icon: "error",
-      title: t("failed"),
+      title: t("projectError"),
       body: project.error,
-      actions: project.source === "added"
-        ? html`<button type="button" class="btn danger" id="removeFailed" @click=${() => void removeProject(project.path)}>${t("removeFromList")}</button>`
-        : undefined,
+      actions: html`<button type="button" class="btn tonal" id="retryProject" ?disabled=${isRetrying(project.path)} @click=${() => retryProject(project.path)}>${t("retry")}</button>
+        ${project.source === "added"
+          ? html`<button type="button" class="btn danger" id="removeFailed" @click=${() => void removeProject(project.path)}>${t("removeFromList")}</button>`
+          : nothing}`,
     });
   }
   if (project.loading && !project.file && !project.tools.length) return spinner();

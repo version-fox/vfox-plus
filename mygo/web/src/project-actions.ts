@@ -17,7 +17,7 @@
 // What the pages ask the application to do with the projects.
 
 import { api, messageOf, showError, type Project, type Projects, type ProjectTool } from "./api";
-import { loadProjects, loadTasks } from "./data";
+import { loadProjects, loadTasks, reloadProjects } from "./data";
 import { installableTools, toolTask } from "./project-model";
 import { update } from "./render";
 import { navigate } from "./router";
@@ -29,6 +29,25 @@ import { growFrom } from "./transition";
 export function openProject(path: string, from: EventTarget | null = null): void {
   growFrom(from);
   navigate({ page: "projects", project: path });
+}
+
+// The folders of the projects that are read again.
+const retrying = new Set<string>();
+
+/** Whether a project that could not be read is being read again. */
+export const isRetrying = (path: string): boolean => retrying.has(path);
+
+/** Has the application read the projects again, with what their .vfox.toml files say now, after the one of this folder could not be read. */
+export async function retryProject(path: string): Promise<void> {
+  if (retrying.has(path)) return;
+  retrying.add(path);
+  update();
+  try {
+    await reloadProjects();
+  } finally {
+    retrying.delete(path);
+    update();
+  }
 }
 
 /** Queues the installation of every version of a project that only installing puts right. */

@@ -213,6 +213,7 @@ export const zh = {
   nTools: "{n} 个工具",
   noProjectFile: "没有 .vfox.toml",
   noProjectFileYet: "还没有 .vfox.toml",
+  projectError: "无法读取项目",
   devContainer: "开发容器",
   foundInContainers: "开发容器中发现",
   noProjects: "还没有项目",
