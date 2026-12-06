@@ -390,11 +390,10 @@ func (i *VfoxInstaller) use(path string) {
 		})
 	}
 	check := func() {
-		if m.Local() {
-			m.Vfox.Apply(m.Preference())
-			return
-		}
-		m.Vfox.Configure(m.Preference())
+		// In turn with the change of the settings that does the same in the background: the last of
+		// them has read the latest, where the environment would be left at an older executable by
+		// one that had read the settings before the other had changed them.
+		m.configure()
 		m.Vfox.Check()
 	}
 	if chosen := m.Preference().VfoxExecutable; chosen != "" && chosen != path {

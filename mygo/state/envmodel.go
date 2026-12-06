@@ -90,6 +90,10 @@ type EnvModel struct {
 	stops            []Unsubscribe
 	lastAvailability VfoxAvailability
 	applied          *settings.EnvironmentSettings
+	// configuring orders what points the environment at its settings: the one that does it
+	// last has read the latest, however the changes of the settings and the installation of
+	// vfox, which change them and do it at once, interleave.
+	configuring sync.Mutex
 	// config is the configuration of vfox as it was last read, which a change of
 	// it is told from; saved reports that the application wrote it since.
 	config []core.ConfigEntry
@@ -576,6 +580,8 @@ func (m *EnvModel) applySettings() {
 // configure points the vfox client at the stored settings. It never spawns
 // vfox: locating the executable only searches the file system.
 func (m *EnvModel) configure() {
+	m.configuring.Lock()
+	defer m.configuring.Unlock()
 	current := m.Preference()
 	current.ExtraEnvironment = maps.Clone(current.ExtraEnvironment)
 	m.mu.Lock()
