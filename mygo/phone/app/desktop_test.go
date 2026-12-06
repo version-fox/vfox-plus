@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -78,7 +79,9 @@ type desktop struct {
 	web       remote.WebState
 	requests  map[string]int
 	// queries are the query of the last request of each method and path.
-	queries  map[string]string
+	queries map[string]string
+	// agents are the User-Agent of the last request of each method and path.
+	agents   map[string]string
 	uploads  []uploadedPlugin
 	linked   []linkedPlugin
 	holds    map[string]chan struct{}
@@ -124,6 +127,7 @@ func newDesktop(t *testing.T) *desktop {
 		}},
 		requests: map[string]int{},
 		queries:  map[string]string{},
+		agents:   map[string]string{},
 		holds:    map[string]chan struct{}{},
 		failures: map[string]int{},
 		subs:     map[chan [2]string]bool{},
@@ -307,6 +311,7 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	d.requests[key]++
 	d.queries[key] = r.URL.RawQuery
+	d.agents[key] = r.UserAgent()
 	hold := d.holds[key]
 	status, failing := d.failures[key]
 	d.mu.Unlock()
@@ -953,4 +958,11 @@ func (d *desktop) setMute(mute bool) {
 	d.mu.Lock()
 	d.mute = mute
 	d.mu.Unlock()
+}
+
+// userAgents returns the User-Agent of the last request of each method and path, as "method path".
+func (d *desktop) userAgents() map[string]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return maps.Clone(d.agents)
 }

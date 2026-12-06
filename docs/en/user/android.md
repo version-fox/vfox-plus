@@ -225,4 +225,5 @@ fingerprint in the settings of the PC, as in step 5.
 - **The certificate, the public address and the public tunnel** are set on the PC only.
 - **Disconnect** forgets the PC on this phone only. The PC keeps the session until it
   expires, after 24 hours, unless you revoke the phone there (*Settings → Other devices → Paired
-  devices*); the PC does not revoke it by itself.
+  devices*, where the phone is listed as a phone, with its model, such as *Pixel 9*); the PC does not
+  revoke it by itself.

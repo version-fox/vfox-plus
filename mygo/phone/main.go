@@ -23,6 +23,8 @@ package main
 import (
 	"context"
 	"log"
+	"runtime"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -31,6 +33,7 @@ import (
 	// Its native code for Android keeps the app as it was when Android makes
 	// its activity again.
 	_ "github.com/version-fox/vfox-plus/mygo/phone/internal/androidrecreate"
+	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/phone/screens"
 )
 
@@ -59,6 +62,9 @@ func main() {
 	mygo.App.OnOpenURL(root.OpenURL)
 	go service.Run(ctx)
 	mygo.App.WhenReady(func() {
+		// What the requests of the phone say it is, which the computer lists it by when it pairs: the
+		// version of the app that mygo packaged, and the model of the phone, which is known now.
+		remote.SetUserAgent(mygo.App.Version(), deviceModel(runtime.GOOS, func() string { return mygo.Screen.PrimaryDisplay().Label }))
 		screens.ApplyUILanguage(mygo.App.PreferredLanguages())
 		window := mygo.NewWindow(mygo.WindowOptions{
 			Title:     i18n.Text("appName"),
@@ -75,4 +81,17 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// deviceModel returns the model of the phone that the app runs on, as its system names it
+// ("Pixel 9"), and "" where it does not run on one. mygo gives the model as the label of
+// the screen of a phone, which is Android's Build.MODEL and needs no permission to read; on
+// a computer the label is that of a monitor, which is not the model of anything, so the
+// model is read on Android only, and the screen is not asked on any other system. goos is
+// runtime.GOOS and label returns the label of the primary display.
+func deviceModel(goos string, label func() string) string {
+	if goos != "android" {
+		return ""
+	}
+	return strings.TrimSpace(label())
 }

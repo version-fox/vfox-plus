@@ -792,6 +792,16 @@ It keeps one computer.
   only to the address of the computer. *Disconnect* (in *Settings → This phone*) forgets the
   computer and the session on the phone. It does not end the session on the computer, which lasts until it
   expires or the phone is revoked there (see [Devices](#devices)).
+- **Name.** Every request of the phone says `User-Agent: vfox-plus-phone/<version> (<model>)`: the pairing link, the
+  calls and the event stream alike. The version is the one that mygo packaged the app with (`mygo.json`), and the
+  model is that of the phone as Android names it (`Build.MODEL`, such as `Pixel 9`, which needs no permission), left
+  out, with its parentheses, where it is not known, as it is on a computer. The computer lists a paired device by the
+  `User-Agent` of the request that paired it ([Devices](#devices)), so this is what has it list the phone as a phone,
+  named by its model, and not as another device. The characters that would end the comment or the header (the
+  parentheses, what cannot be printed) are left out of the model, and it is cut to 64 characters. The model is known
+  once the app is ready, a moment after it starts: the requests of that moment say `vfox-plus-phone/dev`, the product
+  alone, and the pairing, which the person starts, comes later. The check of the certificate (*Probe*) is a TLS
+  handshake and no request, so it says nothing.
 - **Events.** While the app is in the foreground, the phone keeps `GET /api/events` open with the
   session and reads its `event:` lines. Each kind marks what it names as out of date: `hello`
   (everything, and the phone is paired), `task` (the tasks), `inventory` of the chosen environment

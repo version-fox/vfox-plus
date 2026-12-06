@@ -113,7 +113,8 @@ func New(base *url.URL, pinned []byte, session string) (*Client, error) {
 			return nil, errors.New("remote: the pinned certificate names no host and no address, so no connection can be verified against it")
 		}
 	}
-	transport := newTransport(certificate)
+	// Both clients share the connections, and every request that they make names the phone.
+	transport := agentTransport{next: newTransport(certificate)}
 	return &Client{
 		base:     address,
 		session:  session,
