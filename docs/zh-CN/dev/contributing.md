@@ -78,6 +78,12 @@ git 都忽略它们（开发容器创建时两个都已运行过）。APK 与 AA
 
 Dependabot 负责 Go 模块和 GitHub Actions 的更新；action 按提交 SHA 锁定。
 
+代码扫描用的是 CodeQL 的默认设置，仓库里没有它的工作流文件：每次推送到 `main`、每个 Pull Request 和每周一次，它分析 `actions`、`go` 与
+`javascript-typescript`。发现一门它还没有分析的语言时，它会先开一次只做验证的运行（那次运行的工作流里写着 `VALIDATION RUN ONLY`），
+验证成功就把这门语言收进来，失败就丢掉。手机端应用的 Kotlin 插件（`mygo/phone/internal/androidrecreate/android/`）只有 `mygo build`
+能编译，所以 Kotlin 的验证失败过一次（`de974d7` 那次运行的 `Analyze (java-kotlin)`："Could not detect a suitable build command for the source checkout"）；
+[`.gitattributes`](../../../.gitattributes) 让这个文件不算进 GitHub 为仓库统计的语言，这样推送不会再开那次验证。
+
 工作流用
 [`install-linux-packages`](../../../.github/actions/install-linux-packages/action.yml) 安装
 Ubuntu 包：下载的压缩包按包列表和周做缓存，每次 8 个文件并行下载，断点续传，

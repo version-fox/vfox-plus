@@ -102,6 +102,14 @@ emulator, which take a lot of a computer, can stay in CI.
 Dependabot keeps the Go modules and the GitHub Actions up to date; actions are
 pinned to commit SHAs.
 
+Code scanning is the default setup of CodeQL, which has no workflow file in the repository: it analyzes `actions`, `go` and
+`javascript-typescript` on every push to `main`, on every pull request and every week. When it finds a language that it does not
+analyze yet, it starts a run that only validates it (the workflow of that run says `VALIDATION RUN ONLY`), takes the language in
+when that succeeds and drops it when it fails. The Kotlin plugin of the phone app (`mygo/phone/internal/androidrecreate/android/`)
+is compiled by `mygo build` and by nothing else, so the validation of Kotlin failed once (`Analyze (java-kotlin)` of the run
+of `de974d7`: "Could not detect a suitable build command for the source checkout"); [`.gitattributes`](../../../.gitattributes)
+keeps the file out of the languages that GitHub counts for the repository, so that a push does not start that validation again.
+
 The workflows install their Ubuntu packages with
 [`install-linux-packages`](../../../.github/actions/install-linux-packages/action.yml), which
 keeps the downloaded archives in a cache (one for each list of packages and each
