@@ -214,7 +214,7 @@ func (m Machine) runOnce(ctx context.Context, shell Shell, file startupFile, com
 // machine, without the session of an activated shell (see vfox.VfoxEnvironment),
 // and with the folder of vfox first on PATH.
 func (m Machine) vfoxEnvironment() map[string]string {
-	environment := vfox.VfoxEnvironment(vfox.VfoxLaunchConfig{BaseEnvironment: maps.Clone(m.Environment)}, false)
+	environment := vfox.VfoxEnvironment(vfox.VfoxLaunchConfig{BaseEnvironment: maps.Clone(m.Environment), OS: m.OS}, false)
 	if m.Vfox == "" {
 		return environment
 	}

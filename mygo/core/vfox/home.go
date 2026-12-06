@@ -18,17 +18,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	core "github.com/version-fox/vfox-plus/mygo/core"
 )
 
 // userHomeDir returns the home directory that vfox uses on goos with
 // environment: %USERPROFILE% on Windows, HOME elsewhere.
 func userHomeDir(goos string, environment map[string]string) string {
-	if goos == "windows" {
-		if home := environment["USERPROFILE"]; home != "" {
-			return home
-		}
-	}
-	return environment["HOME"]
+	return core.HomeDirectory(goos, environment)
 }
 
 // neutralDirectory is the working directory for commands that are not tied to a

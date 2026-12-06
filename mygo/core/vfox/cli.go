@@ -20,6 +20,7 @@ import (
 	"maps"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,27 +67,52 @@ func DefaultLaunchConfig() VfoxLaunchConfig {
 	return VfoxLaunchConfig{Executable: VfoxExecutableName, NeutralDirectory: neutralDirectory(), OS: runtime.GOOS}
 }
 
-// VfoxEnvironment is the complete environment of a vfox child process.
+// VfoxEnvironment is the complete environment of a vfox child process. A machine
+// of Windows takes the names of variables whatever their case: a variable of the
+// settings replaces the one of the application that is called so in another case
+// (`PATH` for `Path`), where both would else go to the process and whichever came
+// last would count.
 func VfoxEnvironment(config VfoxLaunchConfig, hookShell bool) map[string]string {
+	windows := config.OS == "windows"
 	environment := make(map[string]string, len(config.BaseEnvironment)+len(config.ExtraEnvironment)+2)
+	// names holds, on Windows, the name that each variable has in environment, by
+	// its name in upper case.
+	names := map[string]string{}
+	set := func(key, value string) {
+		if windows {
+			upper := strings.ToUpper(key)
+			if old, ok := names[upper]; ok && old != key {
+				delete(environment, old)
+			}
+			names[upper] = key
+		}
+		environment[key] = value
+	}
 	session := make(map[string]bool, len(SessionVariables))
 	for _, key := range SessionVariables {
 		session[key] = true
 	}
-	for key, value := range config.BaseEnvironment {
-		if !session[key] {
-			environment[key] = value
+	isSession := func(key string) bool {
+		if windows {
+			key = strings.ToUpper(key)
+		}
+		return session[key]
+	}
+	// In order, so that the result does not depend on that of the maps.
+	for _, key := range slices.Sorted(maps.Keys(config.BaseEnvironment)) {
+		if !isSession(key) {
+			set(key, config.BaseEnvironment[key])
 		}
 	}
-	for key, value := range config.ExtraEnvironment {
-		if !session[key] {
-			environment[key] = value
+	for _, key := range slices.Sorted(maps.Keys(config.ExtraEnvironment)) {
+		if !isSession(key) {
+			set(key, config.ExtraEnvironment[key])
 		}
 	}
 	// Disable colours; vfox (through pterm) honours https://no-color.org.
-	environment["NO_COLOR"] = "1"
+	set("NO_COLOR", "1")
 	if hookShell {
-		environment["__VFOX_SHELL"] = "bash"
+		set("__VFOX_SHELL", "bash")
 	}
 	return environment
 }

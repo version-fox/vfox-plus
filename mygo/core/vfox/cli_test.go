@@ -56,6 +56,48 @@ func TestEnvironment(t *testing.T) {
 	}
 }
 
+// A machine of Windows takes the names of variables whatever their case: of
+// `Path` of the application and `PATH` of the settings one is left, the setting,
+// every time; a machine of another system keeps both.
+func TestEnvironmentOfWindowsTakesNamesWhateverTheirCase(t *testing.T) {
+	config := vfox.VfoxLaunchConfig{
+		OS:               "windows",
+		BaseEnvironment:  map[string]string{"Path": `C:\Windows`, "SystemRoot": `C:\Windows`, "__vfox_shell": "pwsh", "__VFOX_PID": "1", "No_Color": "0"},
+		ExtraEnvironment: map[string]string{"PATH": `D:\tools`, "systemroot": `E:\Windows`, "Vfox_Nodejs_Mirror": "https://mirror"},
+	}
+	for round := range 50 {
+		hook := round%2 == 0
+		environment := vfox.VfoxEnvironment(config, hook)
+		upper := map[string]int{}
+		for key := range environment {
+			upper[strings.ToUpper(key)]++
+		}
+		for key, count := range upper {
+			if count != 1 {
+				t.Fatalf("round %d: %s is there %d times: %v", round, key, count, environment)
+			}
+		}
+		want := 4
+		if hook {
+			want = 5
+		}
+		if environment["PATH"] != `D:\tools` || environment["systemroot"] != `E:\Windows` || environment["NO_COLOR"] != "1" ||
+			environment["Vfox_Nodejs_Mirror"] != "https://mirror" || len(environment) != want {
+			t.Fatalf("round %d: %v", round, environment)
+		}
+		// The session of the shell that started the application does not go on, whatever its case.
+		if _, ok := environment["__vfox_shell"]; ok || hook != (environment["__VFOX_SHELL"] == "bash") {
+			t.Fatalf("round %d: %v", round, environment)
+		}
+	}
+	config.OS = "linux"
+	environment := vfox.VfoxEnvironment(config, false)
+	if environment["Path"] != `C:\Windows` || environment["PATH"] != `D:\tools` || environment["__vfox_shell"] != "pwsh" ||
+		environment["No_Color"] != "0" || environment["NO_COLOR"] != "1" {
+		t.Errorf("a system that tells the names by their case: %v", environment)
+	}
+}
+
 type discardListener struct{}
 
 func (discardListener) Stdout([]byte) {}

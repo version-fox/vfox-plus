@@ -65,6 +65,23 @@ func TestRunCollectsOutput(t *testing.T) {
 	}
 }
 
+// A process gets its environment in the order of the names, not that of a map.
+func TestTheEnvironmentOfAProcessIsInOrder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix env; see process_windows_test.go")
+	}
+	environment := map[string]string{"B": "2", "A": "1", "C": "3", "D": "4", "E": "5", "F": "6"}
+	for range 20 {
+		output, err := core.OsProcessRunner{}.Run("/usr/bin/env", nil, core.ProcessOptions{WorkingDirectory: "/", Environment: environment})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if output.Stdout != "A=1\nB=2\nC=3\nD=4\nE=5\nF=6\n" {
+			t.Fatalf("got %q", output.Stdout)
+		}
+	}
+}
+
 func TestRunDecodesMalformedOutput(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix shell; see process_windows_test.go")

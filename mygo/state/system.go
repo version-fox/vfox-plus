@@ -746,11 +746,11 @@ func (c *SystemController) dispose() {
 // pluginTraits reads the name and the capability of the installed plugin called
 // name from its files, empty where they cannot be read.
 func (m *EnvModel) pluginTraits(name string) profile.Traits {
-	files, _, err := m.Vfox.Machine()
+	files, goos, err := m.Vfox.Machine()
 	if err != nil {
 		return profile.Traits{}
 	}
-	directory := profile.PluginDir(files, vfox.VfoxEnvironment(m.Cli.LaunchConfig(), false), name)
+	directory := profile.PluginDir(files, goos, vfox.VfoxEnvironment(m.Cli.LaunchConfig(), false), name)
 	if directory == "" {
 		return profile.Traits{}
 	}

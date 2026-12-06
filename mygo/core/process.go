@@ -19,6 +19,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -124,10 +125,7 @@ type OsProcessRunner struct{}
 func command(executable string, args []string, options ProcessOptions) *exec.Cmd {
 	cmd := exec.Command(executable, args...) //nolint:gosec // Running vfox is the purpose; there is no shell.
 	cmd.Dir = options.WorkingDirectory
-	cmd.Env = make([]string, 0, len(options.Environment))
-	for key, value := range options.Environment {
-		cmd.Env = append(cmd.Env, key+"="+value)
-	}
+	cmd.Env = EnvironmentList(runtime.GOOS, options.Environment)
 	// Only the Input is ever written to the child; see ProcessRunner.
 	switch {
 	case options.Stdin != nil:

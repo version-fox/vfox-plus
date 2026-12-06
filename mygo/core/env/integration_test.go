@@ -270,7 +270,7 @@ func exerciseVfox(t *testing.T, e environmentTest) {
 	if err != nil || len(installed) != 1 || installed[0].Name != "testsdk" {
 		t.Fatalf("installed %v %v", installed, err)
 	}
-	directory := profile.PluginDir(connection.Files, connection.Environment, "testsdk")
+	directory := profile.PluginDir(connection.Files, connection.Platform.OS, connection.Environment, "testsdk")
 	files, err := connection.Files.Tree(directory, profile.PluginEntries...)
 	if err != nil {
 		t.Fatal(err)

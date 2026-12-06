@@ -755,7 +755,7 @@ func (c *SdkDetailController) readFiles() profile.PluginFiles {
 	if c.cli == nil {
 		return profile.PluginFiles{}
 	}
-	machine, _, err := c.machine()
+	machine, goos, err := c.machine()
 	if err != nil {
 		log.Printf("reading the plugin %s: %v", c.Name, err)
 		return profile.PluginFiles{}
@@ -767,7 +767,7 @@ func (c *SdkDetailController) readFiles() profile.PluginFiles {
 		names = append(names, info.Name)
 	}
 	for _, name := range names {
-		directory := profile.PluginDir(machine, environment, name)
+		directory := profile.PluginDir(machine, goos, environment, name)
 		if directory == "" || !machine.IsDir(directory) {
 			continue
 		}

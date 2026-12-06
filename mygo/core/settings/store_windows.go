@@ -19,19 +19,18 @@ package settings
 import (
 	"os"
 	"path/filepath"
+
+	core "github.com/version-fox/vfox-plus/mygo/core"
 )
 
 func settingsPath(environment map[string]string, fallbackHome string) string {
-	if appData, ok := environment["APPDATA"]; ok && appData != "" {
+	if appData := core.Variable("windows", environment, "APPDATA"); appData != "" {
 		return filepath.Join(appData, "vfox-plus", "settings.json")
 	}
 	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
 		return filepath.Join(dir, "vfox-plus", "settings.json")
 	}
-	home, ok := environment["USERPROFILE"]
-	if !ok || home == "" {
-		home = environment["HOME"]
-	}
+	home := core.HomeDirectory("windows", environment)
 	if home == "" {
 		home = fallbackHome
 	}

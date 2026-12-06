@@ -59,6 +59,20 @@ Everything else passes through, including `VFOX_HOME`: when it is set, vfox
 keeps plugins, caches and its configuration in that shared directory rather than
 in `~/.vfox`.
 
+Windows takes the names of variables in any case, and so does the application
+where it puts the environment together: a variable of the extra environment called
+`PATH` replaces the `Path` of the application, and the session variables are
+removed whatever their case. No process therefore gets two variables that differ in
+case alone, of which Windows would keep whichever came last; on the other systems
+they are different variables and all pass. The variables reach a process in the
+order of their names, so that the same environment is always the same list.
+
+The home folder, where vfox keeps `.vfox`, is `%USERPROFILE%` on Windows, whatever
+`HOME` says (some shells of MSYS set it), and `$HOME` on the other systems. One
+lookup serves for the folder of the installed plugins that the application reads,
+the temporary folder of vfox that plugin files are copied into, the configuration
+of ssh and where a chooser starts.
+
 ### Working directory
 
 vfox reads the *project* configuration (`.vfox.toml`, and legacy files such as

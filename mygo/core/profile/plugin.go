@@ -205,13 +205,14 @@ func readFile(name string) ([]byte, error) {
 var PluginEntries = []string{"metadata.lua", "main.lua", "hooks", "lib"}
 
 // PluginHome returns the directory that holds the plugins of vfox on the machine
-// of files: VFOX_HOME when it is set, the legacy ~/.version-fox when it exists,
-// ~/.vfox otherwise (under %USERPROFILE% on Windows).
-func PluginHome(files core.Files, environment map[string]string) string {
-	if home := strings.TrimSpace(environment["VFOX_HOME"]); home != "" {
+// of files, which runs goos: VFOX_HOME when it is set, the legacy ~/.version-fox
+// when it exists, ~/.vfox otherwise (under %USERPROFILE% on Windows, where the
+// names of variables go by any case: see core.HomeDirectory).
+func PluginHome(files core.Files, goos string, environment map[string]string) string {
+	if home := strings.TrimSpace(core.Variable(goos, environment, "VFOX_HOME")); home != "" {
 		return home
 	}
-	home := pluginUserHome(environment)
+	home := core.HomeDirectory(goos, environment)
 	if home == "" {
 		return ""
 	}
@@ -222,15 +223,8 @@ func PluginHome(files core.Files, environment map[string]string) string {
 	return files.Join(home, ".vfox")
 }
 
-func pluginUserHome(environment map[string]string) string {
-	if home := strings.TrimSpace(environment["HOME"]); home != "" {
-		return home
-	}
-	return strings.TrimSpace(environment["USERPROFILE"])
-}
-
 // PluginDir returns the directory of the installed plugin name on the machine of
-// files.
+// files, which runs goos.
 //
 // The name comes from the user (an alias they typed, a segment of a URL), so
 // it is checked before it joins a path: anything but a single directory name
@@ -238,8 +232,8 @@ func pluginUserHome(environment map[string]string) string {
 // (see the CodeQL finding on reading a plugin: the reading must stay inside
 // the installed plugin). What vfox itself accepts as a name
 // (`core/vfox`.IsValidPluginName) always passes here.
-func PluginDir(files core.Files, environment map[string]string, plugin string) string {
-	home := PluginHome(files, environment)
+func PluginDir(files core.Files, goos string, environment map[string]string, plugin string) string {
+	home := PluginHome(files, goos, environment)
 	if home == "" || !isPluginDirName(plugin) {
 		return ""
 	}
