@@ -140,6 +140,8 @@ var copyExcludes = []string{
 	"--exclude=*.iml",
 	"--exclude=./mygo/build",
 	"--exclude=./mygo/coverage.out",
+	"--exclude=./mygo/coverage.race.out",
+	"--exclude=./mygo/coverage.plain.out",
 	"--exclude=./mygo/assets/i18n",
 	"--exclude=./mygo/assets/icons",
 	"--exclude=./mygo/assets/icons.json",
@@ -283,11 +285,9 @@ func Run(args []string) error {
 			offline("golangci-lint", "run"),
 			offline("golangci-lint", "run", "--build-tags", "e2e"),
 			offline("go", "vet", "./..."),
-			// The race detector needs the C compiler; the application is
-			// built without.
-			// The race run has half an hour, as CI's does: the tests of the screens ran past ten minutes with the race detector
-			// on a runner of CI, and take seven on a machine of ours.
-			offline("env", "CGO_ENABLED=1", "go", "test", "-race", "-timeout", "30m", "-coverprofile=coverage.out", "./..."),
+			// The tests with the race detector, which needs the C compiler (the application is built without), where code
+			// starts goroutines, and without it where none does, as the job unit of CI runs them. They have half an hour each.
+			offline("../shared/scripts/test-mygo.sh"),
 			// The census of the screens is taken by the census tasks, each in a job of its own (see CensusGroups).
 		} {
 			if err := asTester(app, step...); err != nil {
