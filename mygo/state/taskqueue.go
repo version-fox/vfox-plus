@@ -654,8 +654,11 @@ func (q *TaskQueue) OnFinished(listener func(*VfoxTask)) Unsubscribe {
 
 // Enqueue queues command and returns its task.
 //
-// If an identical command is already queued or running, its task is returned
-// instead of queueing the command twice.
+// If an identical command is already queued or running, and it is the last one
+// that touches the same plugin, its task is returned instead of queueing the
+// command twice. A command that another one on that plugin follows is queued
+// again: it must run after that one, or the one that the person asked for last
+// would not be the one that holds (use 20, use 22, use 20 ends with 20).
 func (q *TaskQueue) Enqueue(command vfox.VfoxCommand) *VfoxTask {
 	return q.EnqueueWithFinalizer(command, nil)
 }
@@ -675,14 +678,12 @@ func (q *TaskQueue) EnqueueWithFinalizer(command vfox.VfoxCommand, finalizer fun
 
 func (q *TaskQueue) enqueue(in *lane, command vfox.VfoxCommand, finalizer func()) *VfoxTask {
 	q.mu.Lock()
-	for element := q.all.Front(); element != nil; element = element.Next() {
-		if task := element.Value.(*VfoxTask); task.lane == in && task.Status().IsActive() && sameCommand(task.Command, command) {
-			q.mu.Unlock()
-			if finalizer != nil {
-				finalizer()
-			}
-			return task
+	if task := q.lastTouching(in, command); task != nil && sameCommand(task.Command, command) {
+		q.mu.Unlock()
+		if finalizer != nil {
+			finalizer()
 		}
+		return task
 	}
 	task := newTask(q.nextID, command, q.MaxLogLines, q.KeptLogLines, q.TaskLogDir)
 	task.lane, task.Environment = in, in.environment
@@ -696,6 +697,23 @@ func (q *TaskQueue) enqueue(in *lane, command vfox.VfoxCommand, finalizer func()
 	q.NotifyListeners()
 	q.pump()
 	return task
+}
+
+// lastTouching is the last active task of a lane that touches the plugin of
+// command, which is the one that its result stands on: nil where there is none.
+// A command without a plugin, such as updating all of them, touches every one,
+// and so is touched by every one. The caller holds the lock of the queue.
+func (q *TaskQueue) lastTouching(in *lane, command vfox.VfoxCommand) *VfoxTask {
+	for element := q.all.Back(); element != nil; element = element.Prev() {
+		task := element.Value.(*VfoxTask)
+		if task.lane != in || !task.Status().IsActive() {
+			continue
+		}
+		if task.Command.Sdk == "" || command.Sdk == "" || strings.EqualFold(task.Command.Sdk, command.Sdk) {
+			return task
+		}
+	}
+	return nil
 }
 
 // Retry queues the command of task again, in its environment.

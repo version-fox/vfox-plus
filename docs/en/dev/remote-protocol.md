@@ -292,7 +292,11 @@ and different environments run side by side. The queue is per process, and every
 task additionally holds a cross-process file lock of its environment next to the
 settings (`tasks.lock` for the computer, `tasks-<hash>.lock` for another) while
 its vfox process runs, so the applications of two users on one vfox data directory
-still serialize mutations.
+still serialize mutations. A command that is queued or runs already is not queued twice, but only
+where it is the last one on its plugin: a request for it after another command on that plugin
+queues it again, so that the last choice of the person is the one that holds (use 20, use 22 and
+use 20 once more ends with 20; install, uninstall and install ends installed). A command without a
+plugin, such as updating all of them, counts for every plugin.
 
 | Method and path | Meaning |
 | --- | --- |

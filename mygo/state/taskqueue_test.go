@@ -17,6 +17,7 @@ package state_test
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -128,6 +129,71 @@ func TestDoesNotQueueAnIdenticalActiveCommandTwice(t *testing.T) {
 	a := queue.Enqueue(cli.UpdateAllPlugins())
 	if b := queue.Enqueue(cli.UpdateAllPlugins()); b != a || len(queue.Tasks()) != 1 {
 		t.Error("identical commands must share a task")
+	}
+}
+
+// The last choice of the person is the one that holds: a command that is queued
+// again, after another one on the same plugin, runs after it. Use 20, use 22 and
+// use 20 once more must end with 20, and install, uninstall and install with the
+// version installed.
+func TestAnIdenticalCommandIsQueuedAgainAfterAnotherOneOnThePlugin(t *testing.T) {
+	runner := testsupport.NewFakeProcessRunner()
+	cli := testClient(runner)
+	queue := state.NewTaskQueue(cli, 3, 2)
+	defer queue.Dispose()
+	var mu sync.Mutex
+	var started []string
+	var processes []*testsupport.FakeRunningProcess
+	for _, args := range []string{"install --yes java@21", "uninstall java@21", "use --global nodejs@20.0.0", "use --global nodejs@22.0.0"} {
+		runner.OnStart(args, func() *testsupport.FakeRunningProcess {
+			process := testsupport.NewFakeRunningProcess()
+			mu.Lock()
+			defer mu.Unlock()
+			started, processes = append(started, args), append(processes, process)
+			return process
+		})
+	}
+	use := func(version string) *state.VfoxTask {
+		return queue.Enqueue(mustCommand(cli.Use("nodejs", version, core.UseScopeGlobal, "")))
+	}
+	java := queue.Enqueue(mustCommand(cli.Install("java", "21")))
+	first, second := use("20.0.0"), use("22.0.0")
+	if third := use("20.0.0"); third == first || third.Status() != state.TaskQueued {
+		t.Fatalf("use 20 after use 22 shares the task of the first one")
+	}
+	// What is queued again after the last of its plugin is that one.
+	again := use("20.0.0")
+	if again == first || again == second || len(queue.Tasks()) != 4 || use("20.0.0") != again {
+		t.Errorf("%d tasks", len(queue.Tasks()))
+	}
+	// Another plugin in between changes nothing: the last that touches nodejs is use 20.
+	queue.Enqueue(mustCommand(cli.Install("maven", "3.9.16")))
+	if use("20.0.0") != again || len(queue.Tasks()) != 5 {
+		t.Errorf("%d tasks", len(queue.Tasks()))
+	}
+	// A command on the same plugin that came before it is the last one to stand on.
+	uninstall := queue.Enqueue(mustCommand(cli.Uninstall("java", "21")))
+	reinstall := queue.Enqueue(mustCommand(cli.Install("java", "21")))
+	if reinstall == java || uninstall == java || len(queue.Tasks()) != 7 || queue.Enqueue(mustCommand(cli.Install("java", "21"))) != reinstall {
+		t.Errorf("%d tasks", len(queue.Tasks()))
+	}
+	// Each runs in the order that it was queued in, which the last of them ends.
+	for done := 0; done < 5; done++ {
+		waitFor(t, "the next process", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(processes) > done
+		})
+		mu.Lock()
+		process := processes[done]
+		mu.Unlock()
+		process.Exit(0)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"install --yes java@21", "use --global nodejs@20.0.0", "use --global nodejs@22.0.0", "use --global nodejs@20.0.0", "uninstall java@21"}
+	if len(started) < len(want) || !slices.Equal(started[:len(want)], want) {
+		t.Errorf("the commands ran as %q, want %q first", started, want)
 	}
 }
 
