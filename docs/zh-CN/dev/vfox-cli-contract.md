@@ -502,10 +502,30 @@ vfox 只检查 `__VFOX_SHELL` 非空。`--global` 或 `--project` 下 `use` 只�
 macOS 与 Linux 有 Bash、Zsh、fish、Nushell 与 PowerShell。排在最前的是 `SHELL` 指出的那个（`nu` 即
 Nushell），否则 Windows 为 PowerShell，macOS 为 Zsh，其他为 Bash。
 
-CI 用真实的 vfox 在各个 shell 里执行对应的激活，并确认之后新开的 shell 能运行 SDK 的全局版本（激活之前不能）：
+新开的 shell 只有在 vfox 所在文件夹位于 `PATH` 里时，才能按 `vfox` 这个名字找到它。包管理器装的 vfox 是这样，应用
+[安装 vfox](#安装-vfox) 所用的用户文件夹则不是（`~/.local/bin`，Windows 上是 `%LOCALAPPDATA%\Programs\vfox`）：
+用户自己加进去之前，没有任何 `PATH` 含有它。用户的终端把包管理器安装的文件夹放在 `PATH` 里（`/usr/bin`、`/usr/local/bin`、
+`/opt/homebrew/bin`、Linuxbrew、`/snap/bin`；Windows 上是 Program Files、Scoop 的 shims 与应用商店别名所在的 `WindowsApps`），
+而桌面启动的应用往往没有，比如 Mac 的 Finder 启动的应用：这些文件夹里的 vfox 不论应用的 `PATH` 如何，都按名字找到。应用知道
+vfox 在哪里、而它所在的文件夹不在本机的 `PATH` 里、又不是上面那些，或者程序不叫 `vfox` 时，它展示并写入的那一行就改为按完整路径调用程序（`Activation.Calling`），并按各 shell 读取一个词的方式加引号：
+
+| Shell      | 带 vfox 路径的命令 |
+| ---------- | ------------------ |
+| Bash、Zsh  | `eval "$('/home/u/.local/bin/vfox' activate bash)"`；Git Bash 的 Windows 路径用斜杠，与 vfox 写进自己钩子里的一致：`'C:/Users/u/AppData/Local/Programs/vfox/vfox.exe'` |
+| fish       | `'/home/u/.local/bin/vfox' activate fish \| source` |
+| PowerShell | `Invoke-Expression "$(& '/home/u/.local/bin/vfox' activate pwsh)"`（Windows 上是 `& 'C:\Users\u\AppData\Local\Programs\vfox\vfox.exe'`） |
+| Nushell    | `^'/home/u/.local/bin/vfox' activate nushell $nu.default-config-dir \| save --append $nu.config-path` |
+
+`vfox activate` 打印的钩子都按 vfox 被启动时的路径调用 vfox，所以只需要由启动钩子的那一行说明 vfox 在哪里；Nushell 读取的脚本也是如此。
+只有 vfox 1.1.0 的 Bash 与 Zsh 钩子在 shell 结束时按名字调用 `vfox env --cleanup`：文件夹不在任何 `PATH` 里时，shell 结束时会说一次
+`vfox: command not found`，会话的临时文件夹由别的 shell 下一次 `vfox env --cleanup` 清理；把文件夹加进 `PATH` 既能避免这一点，也省得
+输入路径。应用不会改用户的 `PATH`，Windows 上也一样（那里是注册表里用户的环境变量）。
+
+CI 用真实的 vfox 在各个 shell 里执行对应的激活，分别在 vfox 所在文件夹位于 `PATH` 里与不在（用按路径调用 vfox 的那一行）时，
+确认之后新开的 shell 能运行 SDK 的全局版本（激活之前不能）：
 Linux 与 macOS 上是 Bash、Zsh、fish、Nushell 与 PowerShell，Windows 上是 PowerShell、Windows PowerShell、Git Bash
 与 Nushell（见 [`activation_integration_test.go`](../../../mygo/core/vfox/activation_integration_test.go)）。Clink
-的脚本不在其中。
+的脚本不在其中。只有这些 runner 才验证到的是 Windows 路径的加引号：PowerShell、Windows PowerShell 与 Git Bash，以及 Git Bash 用的 `'C:/…'`。
 
 ### 查找 Shell
 
@@ -585,8 +605,10 @@ Linux 的包管理器按 `/etc/os-release`（否则 `/usr/lib/os-release`）的 
 | `notRunning` | 未运行的 WSL 发行版。 |
 
 `vfox doctor` 说的是发问的进程，无法得知终端是否激活 vfox，所以应用读启动文件（UTF-8，或带字节顺序标记的 UTF-16）。
-某行激活某个 shell，是指命令里 `vfox`（带路径或不带、加引号或不加）后面接 `activate <shell>`；注释（含 PowerShell
-的多行注释）不算。Nushell 是否激活，看 `config.nu` 或 `env.nu` 是否读取 `vfox.nu`（一次性命令把它写进配置文件夹），或该文件
+某行激活某个 shell，是指命令里 `vfox`（用户选了别的文件、程序不叫 `vfox` 时则是那个名字；带路径或不带、加引号或不加）后面接 `activate <shell>`；注释（含 PowerShell
+的多行注释）不算。按名字调用的那一行，在 vfox 所在文件夹不在本机任何 `PATH` 里、且该 shell 读取的启动文件也没有把它放进去
+（那个文件里有一行写着 `PATH` 与这个文件夹，写成全路径，或用 `$HOME`、`~`、`$env:LOCALAPPDATA`、`%LOCALAPPDATA%`）时，不算激活，见下面的附注；
+按路径调用 vfox 的那一行总是算。Nushell 是否激活，看 `config.nu` 或 `env.nu` 是否读取 `vfox.nu`（一次性命令把它写进配置文件夹），或该文件
 是否在 `autoload` 文件夹里。Bash、Zsh 与 fish 的启动文件用 `source` 或 `.` 读取的家目录下的文件也会跟进，最多三层。
 
 | Shell | 命令行写入 | 另外读取 |
@@ -609,6 +631,9 @@ Linux 的包管理器按 `/etc/os-release`（否则 `/usr/lib/os-release`）的 
   `test -f ~/.bashrc && . ~/.bashrc`。WSL 与经 SSH 的 Linux 主机上没有登录文件时按会加载处理。
 - **Git Bash**：vfox 1.1.0 把 Git Bash 的原生终端（mintty）当作非交互环境，在那里什么都不问，所以要写明版本
   （`vfox use nodejs@24.11.1`）；[1.1.0 之后已修复](https://github.com/version-fox/vfox/pull/763)。
+- **vfox 不在 `PATH` 里**：那一行按名字调用 vfox，而新开的 shell 找不到它（`notOnPath`，带有 vfox 所在的文件夹，以及
+  按路径调用它、用来替换的那一行）：这个 shell 处于 inactive。应用的早先版本曾为刚装好的 vfox 写下这样的一行。应用只往启动文件里追加、
+  不改其中已有的内容，所以要由用户自己改那一行。
 - **Clink**：没有注入它的 `AutoRun` 时，新开的 cmd 窗口不会启动它（`clink autorun install`）。
 - **Nushell**：`config.nu` 读取的 `vfox.nu` 缺失，Nushell 会因此报错。
 - 读不了的启动文件，或推算不出的 `ZDOTDIR`。
@@ -619,6 +644,7 @@ Linux 的包管理器按 `/etc/os-release`（否则 `/usr/lib/os-release`）的 
 
 - Bash、Zsh、fish 与 PowerShell：在启动文件末尾追加一条说明谁添加的注释和命令行；文件及其文件夹缺失时创建，保留原内容、
   编码（Windows PowerShell 写出的 UTF-16）与换行符（Windows 上新建的 profile 用 CRLF）；shell 已激活 vfox 时什么都不做。
+  这一行就是[查找 Shell](#查找-shell) 展示的那一行（`command`），不论客户端发来什么：新开的 shell 找不到按名字调用的 vfox 时，按路径调用它。
 - Nushell：先 `mkdir $nu.default-config-dir`，并让 `config.nu` 以换行结束（否则 vfox 追加的注释会接在最后一行后面），
   再用 `nu --no-config-file` 运行一次性命令，vfox 所在目录排在 `PATH` 最前。`vfox.nu` 缺失时只重新写脚本，不动 `config.nu`。
 - Clink：什么都不改，由用户把脚本复制进目录。

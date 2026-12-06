@@ -2890,6 +2890,18 @@
       }
     }
   },
+  "shellNoteNotOnPath": "{file} calls vfox by its name, but new terminals do not find it: its folder, {value}, is not on their PATH. Change that line to call it by its path:",
+  "@shellNoteNotOnPath": {
+    "description": "A note about a shell whose startup file activates vfox with a line that calls it by its name, which no PATH of a new terminal finds; the line that calls it by its path follows, to copy.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "shellsMore": "More shells",
   "@shellsMore": {
     "description": "Title of the folded part of the terminals that offers the shells that vfox works with and that are not installed."

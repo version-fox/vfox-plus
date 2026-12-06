@@ -139,6 +139,7 @@ export const zh = {
   shellNoteScriptMissing: "config.nu 读取的 {file} 不存在：重新激活即可写入。",
   shellNoteUnreadable: "无法读取 {file}：{value}",
   shellNoteZdotdir: "{file} 改变了 Zsh 启动文件的位置，无法确定。",
+  shellNoteNotOnPath: "{file} 按名字调用 vfox，但新终端找不到它：它所在的文件夹 {value} 不在 PATH 中。请把那一行改为按完整路径调用：",
   shellsNone: "没有找到终端。",
   shellsMore: "更多终端",
   shellDownload: "下载",

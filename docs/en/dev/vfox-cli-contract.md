@@ -654,12 +654,43 @@ has PowerShell, Bash (Git Bash), Clink and Nushell; macOS and Linux have Bash, Z
 fish, Nushell and PowerShell. The first is the one that `SHELL` names (`nu` is
 Nushell), or PowerShell on Windows, Zsh on macOS and Bash elsewhere.
 
-CI carries each activation out in its shell with the real vfox, and checks that a
-new shell then runs the global version of an SDK, which it did not before: Bash,
+A new shell finds `vfox` by that name only where its folder is on `PATH`. That is so
+for a vfox of a package manager, and not for the folder of the user that the application
+[installs vfox into](#installing-vfox) (`~/.local/bin`, or `%LOCALAPPDATA%\Programs\vfox`
+on Windows), which no `PATH` has until the person adds it. The terminals of a person have the
+folders that package managers install into on their `PATH` (`/usr/bin`, `/usr/local/bin`,
+`/opt/homebrew/bin`, Linuxbrew, `/snap/bin`; on Windows Program Files, the shims of Scoop and the
+aliases of the Store), which an application that a desktop started often does not, such as one that
+the Finder of a Mac started: a vfox there is found by its name whatever the `PATH` of the application
+says. Where the application knows where vfox is and its folder is on no `PATH` of the machine, and is
+none of those, or the program is not called
+`vfox`, the line that it shows and writes calls the program by its whole path instead
+(`Activation.Calling`), quoted as the shell reads a word:
+
+| Shell      | Command with the path of vfox |
+| ---------- | ----------------------------- |
+| Bash, Zsh  | `eval "$('/home/u/.local/bin/vfox' activate bash)"`; Git Bash takes a path of Windows with slashes, as vfox writes it into its hooks: `'C:/Users/u/AppData/Local/Programs/vfox/vfox.exe'` |
+| fish       | `'/home/u/.local/bin/vfox' activate fish \| source` |
+| PowerShell | `Invoke-Expression "$(& '/home/u/.local/bin/vfox' activate pwsh)"` (on Windows `& 'C:\Users\u\AppData\Local\Programs\vfox\vfox.exe'`) |
+| Nushell    | `^'/home/u/.local/bin/vfox' activate nushell $nu.default-config-dir \| save --append $nu.config-path` |
+
+The hooks that `vfox activate` prints call vfox by the path that it was started by, so the line
+that starts them is all that has to say where vfox is, and the script that Nushell reads does
+the same. Only the hooks of Bash and Zsh of vfox 1.1.0 call `vfox env --cleanup` by its name when the shell
+ends: where the folder is on no `PATH`, the shell says `vfox: command not found` once, as it ends, and
+the temporary folders of the session are cleaned up by the next `vfox env --cleanup` of another
+shell; adding the folder to `PATH` avoids both that and having to type the path.
+The application does not change the `PATH` of a person, on Windows too, where it would be
+the environment of the user in the registry.
+
+CI carries each activation out in its shell with the real vfox, with the folder of vfox on `PATH` and
+without it (with the line that calls vfox by its path), and checks that a new shell then runs the global
+version of an SDK, which it did not before: Bash,
 Zsh, fish, Nushell and PowerShell on Linux and macOS, and PowerShell, Windows
 PowerShell, Git Bash and Nushell on Windows (see
 [`activation_integration_test.go`](../../../mygo/core/vfox/activation_integration_test.go)).
-Clink's script is not run.
+Clink's script is not run. What only those runners verify is the quoting of the paths of
+Windows, in PowerShell, Windows PowerShell and Git Bash, and `'C:/…'` for Git Bash.
 
 ### Finding shells
 
@@ -767,8 +798,14 @@ as root, do not.
 `vfox doctor` cannot tell whether terminals activate vfox, since it describes the
 process that asks, so the application reads the startup files, in UTF-8 or in
 UTF-16 with a byte order mark. A line activates a shell when a command names
-`vfox`, with a path or without, quoted or not, followed by `activate <shell>`;
-comments, those of several lines of PowerShell too, count for nothing. Nushell is
+`vfox` (or the program that the person chose, where it is called otherwise), with a path or without, quoted or not,
+followed by `activate <shell>`;
+comments, those of several lines of PowerShell too, count for nothing. A line that
+calls it by its name does not activate the shell, as the notes say below, where the
+folder of vfox is on no `PATH` of the machine and no startup file that the shell reads
+puts it there (a line of such a file that names `PATH` and the folder, written out or
+with `$HOME`, `~`, `$env:LOCALAPPDATA` or `%LOCALAPPDATA%`). A line that calls vfox by a path
+always does. Nushell is
 activated when `config.nu` or `env.nu` reads `vfox.nu`, which the once command
 writes into the configuration folder, or when that file is in its `autoload`
 folder. For Bash, Zsh and fish, the files that a startup file reads from the home
@@ -801,6 +838,11 @@ What a person should know besides, as notes that the interfaces say:
   non-interactive and asks nothing there, so a version has to be named
   (`vfox use nodejs@24.11.1`); it is
   [fixed after 1.1.0](https://github.com/version-fox/vfox/pull/763).
+- **vfox not on `PATH`**: the line calls vfox by its name, and no new shell finds it
+  (`notOnPath`, with the folder of vfox and the line that calls it by its path, to put in its
+  place): the shell is inactive. An earlier version of the application wrote such a line for a vfox that
+  it had just installed. The application only adds to a startup file and changes nothing
+  in it, so the person edits the line.
 - **Clink**: without an `AutoRun` that injects it, new windows of cmd do not start
   it (`clink autorun install`).
 - **Nushell**: `config.nu` reads a `vfox.nu` that is missing, which Nushell fails
@@ -815,7 +857,9 @@ Activation changes files only when a person asks for it and confirms it:
   who added it and the line to the startup file, makes the file and its folders
   where they are missing, keeps what the file holds, its encoding (UTF-16 as
   Windows PowerShell writes it) and its line endings (CRLF for a new profile on
-  Windows), and does nothing where the shell activates vfox already.
+  Windows), and does nothing where the shell activates vfox already. The line is the
+  one that [finding shells](#finding-shells) shows (`command`), whatever a client sends:
+  calling vfox by its path where a new shell would not find it by its name.
 - For Nushell, it runs `nu --no-config-file` with the once command, after
   `mkdir $nu.default-config-dir` and after ending `config.nu` with a new line (the
   comment that vfox appends would otherwise join the last line), with the folder of

@@ -55,9 +55,20 @@ describe("the shells", () => {
     expect(shellLine(shell({ family: "wsl", state: "unknown" }))).toBe("WSL distribution");
     expect(shellLine(shell({ state: "unknown" }))).toBe("Activation unknown");
     expect(blocked(shell({ notes: [{ kind: "globalOnly" }, { kind: "mintty" }] }))).toBe(false);
+    // A line that calls vfox by a name that no new terminal finds activates nothing.
+    const stranded = shell({ notes: [{ kind: "notOnPath", file: "~/.bashrc", value: "/home/u/.local/bin", command: "eval \"$('/home/u/.local/bin/vfox' activate bash)\"" }] });
+    expect(blocked(stranded)).toBe(true);
+    expect(shellLine(stranded)).toBe("Not activated · Needs a step");
   });
   it("say their notes", () => {
     expect(noteText({ kind: "loginFile", file: "~/.bash_profile" })).toBe("Login shells do not read ~/.bashrc. Add this line to ~/.bash_profile:");
+    expect(noteText({ kind: "notOnPath", file: "~/.bashrc", value: "/home/u/.local/bin" })).toBe(
+      "~/.bashrc calls vfox by its name, but new terminals do not find it: its folder, /home/u/.local/bin, is not on their PATH. Change that line to call it by its path:",
+    );
+    setLang("zh");
+    expect(noteText({ kind: "notOnPath", file: "~/.bashrc", value: "/home/u/.local/bin" })).toBe(
+      "~/.bashrc 按名字调用 vfox，但新终端找不到它：它所在的文件夹 /home/u/.local/bin 不在 PATH 中。请把那一行改为按完整路径调用：",
+    );
     expect(noteText({ kind: "new" })).toBe("new");
   });
 });

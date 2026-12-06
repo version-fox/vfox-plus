@@ -264,7 +264,7 @@ func TestActivatingNushellRunsItsOnceCommand(t *testing.T) {
 		call := calls[len(calls)-1]
 		if got := call.Arguments; !reflect.DeepEqual(got, []string{
 			"--no-config-file", "--commands",
-			"mkdir $nu.default-config-dir; vfox activate nushell $nu.default-config-dir | save --append $nu.config-path",
+			"mkdir $nu.default-config-dir; ^'/opt/vfox/bin/vfox' activate nushell $nu.default-config-dir | save --append $nu.config-path",
 		}) {
 			t.Errorf("ran %q", got)
 		}
@@ -292,7 +292,7 @@ func TestActivatingNushellWritesAMissingScriptAgain(t *testing.T) {
 		t.Errorf("got %+v with %q", result, u.disk.content(config))
 	}
 	calls := u.runner.ran("/usr/local/bin/nu")
-	if got := calls[len(calls)-1].Arguments[2]; got != "mkdir $nu.default-config-dir; vfox activate nushell $nu.default-config-dir | ignore" {
+	if got := calls[len(calls)-1].Arguments[2]; got != "mkdir $nu.default-config-dir; ^'/opt/vfox/bin/vfox' activate nushell $nu.default-config-dir | ignore" {
 		t.Errorf("ran %q", got)
 	}
 	// A script that is read from elsewhere is taken to be there.

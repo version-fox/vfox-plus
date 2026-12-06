@@ -193,7 +193,13 @@ func (m Machine) ask(ctx context.Context, p *program) {
 
 // finder looks into the startup files of the machine.
 func (m Machine) finder(files *startupFiles) *finder {
-	return &finder{files: files, join: m.Files.Join, windows: m.OS == "windows"}
+	return &finder{
+		files: files, join: m.Files.Join, windows: m.OS == "windows", reach: m.reach(),
+		line: func(vfoxShell string) string {
+			activation, _ := m.activation(vfoxShell)
+			return activation.Command
+		},
+	}
 }
 
 // unixShells are the shells that programs are, in the order of the families, whose

@@ -452,8 +452,12 @@ nothing is known, and answers what is known now; the [events](#events) say `shel
   `activatedIn` is the file that activates vfox, also where the shell does not read it; a distribution of WSL names its
   `environment`.
 - A note is `{kind, file?, command?, value?}`, with `kind` `executionPolicy`, `loginFile`, `mintty`, `globalOnly`,
-  `clinkNotStarted`, `scriptMissing`, `unreadable` or `zdotdir`; the client says it in its language. The kinds
-  `executionPolicy`, `loginFile`, `clinkNotStarted` and `scriptMissing` keep an activation from taking effect.
+  `clinkNotStarted`, `scriptMissing`, `unreadable`, `zdotdir` or `notOnPath`; the client says it in its language. The
+  kinds `executionPolicy`, `loginFile`, `clinkNotStarted`, `scriptMissing` and `notOnPath` keep an activation from taking
+  effect. For `notOnPath` the line of `file` calls vfox by its name and no new shell finds it, `value` is the folder of
+  vfox and `command` the line that calls it by its path, to put in its place. A shell's `command` is the line that the
+  application writes: it calls vfox by its path where a new shell would not find it by its name
+  ([the contract](vfox-cli-contract.md#activating-a-shell)).
 
 ## Installing vfox
 

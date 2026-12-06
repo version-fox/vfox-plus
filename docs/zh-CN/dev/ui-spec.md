@@ -174,7 +174,8 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
 - 项尾：已激活时是填充标记（`current`），应用能激活时是 `shellActivate`，然后是展开按钮（`shellDetails`）。
 - 展开后显示程序路径、激活 vfox 的文件（`shellActivatedIn`），或[激活方法](vfox-cli-contract.md#激活-shell)的说明与带复制
   按钮的命令（启动文件里的一行用 `homeShellBody`，Nushell 用 `homeShellOnce`，Clink 用 `homeShellScript` 与
-  `homeShellGetScript`），以及提示（`shellNote…`）与各自可复制的命令。
+  `homeShellGetScript`），以及提示（`shellNote…`）与各自可复制的命令。这个命令就是应用写入的那一行：vfox 所在文件夹不在任何 `PATH` 里时，它按
+  完整路径调用 vfox；按名字调用它的那一行会让 shell 无法处于激活状态（`shellNoteNotOnPath`，带按路径调用它的那一行）。
 - `shellActivate` 先询问（`shellActivateTitle`；`shellActivateFile` 写明要改的文件，只需运行一次的命令用
   `shellActivateOnce`），然后[写入激活](vfox-cli-contract.md#按需激活)，并说明新窗口是否用上所选版本
   （`shellActivated`）、是否仍被某项阻止（`shellActivatedBlocked`，保持展开），或为什么失败（`shellActivateFailed`）。

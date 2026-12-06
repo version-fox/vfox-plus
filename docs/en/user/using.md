@@ -97,7 +97,9 @@ environments. Windows machines are not supported.
   Linux and macOS, with whether vfox is activated in each. Open one for the line to add to its startup file,
   or the command to run, with a copy button, and for what keeps vfox from it, such as the execution policy
   of PowerShell. **Activate** writes it for you once you agree, naming the file that changes; Clink is set up
-  by hand. A distribution of WSL opens its [environment](#environments), with shells of its own. Open
+  by hand. Where the folder of vfox is on no `PATH` (the folder that **Install vfox** uses is on none until you add it),
+  the line calls vfox by its whole path, so that new terminals find it; a line that calls it by its name there, such as
+  one that an earlier version wrote, leaves the shell inactive, and the shell says which line to change. A distribution of WSL opens its [environment](#environments), with shells of its own. Open
   **More shells** below them for those that vfox works with and that the computer lacks, such as fish,
   Nushell or PowerShell, and on Windows Git for Windows and Clink, which Command Prompt takes the versions of
   a project through. **Download** opens the official page of one; where a package manager of the system installs

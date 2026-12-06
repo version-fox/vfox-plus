@@ -351,6 +351,8 @@ func (a *App) shellNote(note shells.Note) string {
 		return a.T("shellNoteUnreadable", "file", note.File, "value", note.Value)
 	case shells.NoteZDotDir:
 		return a.T("shellNoteZdotdir", "file", note.File)
+	case shells.NoteNotOnPath:
+		return a.T("shellNoteNotOnPath", "file", note.File, "value", note.Value)
 	case shells.NoteMinimumVersion:
 		return a.T("shellNoteMinimumVersion", "value", note.Value)
 	case shells.NoteCommunityPackage:

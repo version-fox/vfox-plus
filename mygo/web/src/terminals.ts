@@ -56,7 +56,7 @@ export function shellStateText(shell: Shell): string {
 }
 
 // The notes that keep the activation from taking effect (shells.Shell.Blocked).
-const BLOCKING = new Set(["executionPolicy", "loginFile", "scriptMissing", "clinkNotStarted"]);
+const BLOCKING = new Set(["executionPolicy", "loginFile", "scriptMissing", "clinkNotStarted", "notOnPath"]);
 
 /** Whether something keeps the activation from taking effect, which a note says. */
 export function blocked(shell: Shell): boolean {
@@ -82,6 +82,7 @@ export function noteText(note: ShellNote): string {
     scriptMissing: "shellNoteScriptMissing",
     unreadable: "shellNoteUnreadable",
     zdotdir: "shellNoteZdotdir",
+    notOnPath: "shellNoteNotOnPath",
     minimumVersion: "shellNoteMinimumVersion",
     communityPackage: "shellNoteCommunityPackage",
     microsoftRepository: "shellNoteMicrosoftRepository",

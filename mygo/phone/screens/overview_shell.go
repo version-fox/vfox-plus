@@ -305,7 +305,7 @@ func shellNoteText(note shells.Note) string {
 		shells.NoteClinkNotStarted: "shellNoteClinkNotStarted", shells.NoteScriptMissing: "shellNoteScriptMissing",
 		shells.NoteUnreadable: "shellNoteUnreadable", shells.NoteZDotDir: "shellNoteZdotdir",
 		shells.NoteMinimumVersion: "shellNoteMinimumVersion", shells.NoteCommunityPackage: "shellNoteCommunityPackage",
-		shells.NoteMicrosoftRepository: "shellNoteMicrosoftRepository",
+		shells.NoteMicrosoftRepository: "shellNoteMicrosoftRepository", shells.NoteNotOnPath: "shellNoteNotOnPath",
 	}[note.Kind]
 	if key == "" {
 		return string(note.Kind)

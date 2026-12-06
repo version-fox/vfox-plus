@@ -347,8 +347,10 @@ vfox 进程运行时另持所在环境的跨进程文件锁（设置旁，电脑
   怎样激活，同[总览](#总览)里的激活方式；`activatedIn` 是激活 vfox 的文件（终端并不读它时也给出）；WSL 发行版带它的
   `environment`。
 - 提示为 `{kind, file?, command?, value?}`，`kind` 是 `executionPolicy`、`loginFile`、`mintty`、`globalOnly`、
-  `clinkNotStarted`、`scriptMissing`、`unreadable` 或 `zdotdir`，由客户端用自己的语言说明。其中 `executionPolicy`、
-  `loginFile`、`clinkNotStarted` 与 `scriptMissing` 让激活无法生效。
+  `clinkNotStarted`、`scriptMissing`、`unreadable`、`zdotdir` 或 `notOnPath`，由客户端用自己的语言说明。其中 `executionPolicy`、
+  `loginFile`、`clinkNotStarted`、`scriptMissing` 与 `notOnPath` 让激活无法生效。`notOnPath` 表示 `file` 里的那一行按名字调用 vfox，而新开的
+  shell 找不到它：`value` 是 vfox 所在的文件夹，`command` 是按路径调用它、用来替换的那一行。shell 的 `command` 就是应用写入的那一行：
+  新开的 shell 按名字找不到 vfox 时，它按路径调用 vfox（见[约定](vfox-cli-contract.md#激活-shell)）。
 
 ## 安装 vfox
 

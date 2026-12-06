@@ -303,7 +303,10 @@ activation `shellNeedsStep`.
   instruction and command of its [activation](vfox-cli-contract.md#activating-a-shell)
   with a copy button (`homeShellBody` for a line of a startup file, `homeShellOnce` for
   Nushell, `homeShellScript` and `homeShellGetScript` for Clink), and its notes
-  (`shellNote…`), each with its command to copy.
+  (`shellNote…`), each with its command to copy. The command is the line that the application
+  writes, which calls vfox by its whole path where its folder is on no `PATH`; a line that calls
+  it by its name there keeps the shell from being active (`shellNoteNotOnPath`, with the line that
+  calls it by its path).
 - `shellActivate` asks first (`shellActivateTitle`, naming the file in `shellActivateFile`
   or the command that runs once in `shellActivateOnce`), then
   [writes the activation](vfox-cli-contract.md#activating-on-request) and says whether

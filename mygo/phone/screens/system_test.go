@@ -21,6 +21,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/core/shells"
 	"github.com/version-fox/vfox-plus/mygo/internal/fakeshells"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
@@ -121,6 +122,34 @@ func TestTheOverviewListsTheShellsOfTheComputer(t *testing.T) {
 	// A distribution of WSL has shells of its own: a press shows its environment.
 	systemTap(t, tt, "Ubuntu (WSL)")
 	pairWaitFor(t, tt, "vfox 1.0.13 is older than 1.1.0: read only")
+}
+
+// A line that calls vfox by a name that no new terminal finds does not activate it: the shell is not active, says which line to
+// change, and has the line that calls vfox by its path, which the phone copies.
+func TestAShellWhoseLineCallsVfoxByAnUnknownNameSaysSo(t *testing.T) {
+	const line = `eval "$('/home/u/.local/bin/vfox' activate bash)"`
+	fd := newPairDesktop(t)
+	list := fakeshells.Of("linux")
+	list[0].ActivatedIn = list[0].File
+	list[0].Notes = []shells.Note{{Kind: shells.NoteNotOnPath, File: list[0].File, Value: "/home/u/.local/bin", Command: line}}
+	fd.shells = systemJSON(t, remote.Shells{
+		Vfox: remote.VfoxStatus{Availability: remote.AvailabilityReady, Version: "1.1.0"}, Loaded: true, Shells: list,
+	})
+	tt := overviewPaired(t, fd)
+	pairWaitFor(t, tt, "Bash 5.2.37")
+	systemTap(t, tt, "Bash 5.2.37")
+	const said = "/home/u/.bashrc calls vfox by its name, but new terminals do not find it: its folder, /home/u/.local/bin, is not on their PATH. Change that line to call it by its path:"
+	pairWaitFor(t, tt, said)
+	if !hasText(tt, line) || !hasText(tt, "Not activated · Default · Needs a step") {
+		t.Errorf("the frame shows %q", tt.Texts())
+	}
+	systemTap(t, tt, "Copy")
+	if got := tt.Clipboard(); got != line {
+		t.Errorf("the clipboard holds %q", got)
+	}
+	i18n.SetLanguage(i18n.Chinese)
+	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
+	pairWaitFor(t, tt, "/home/u/.bashrc 按名字调用 vfox，但新终端找不到它：它所在的文件夹 /home/u/.local/bin 不在 PATH 中。请把那一行改为按完整路径调用：")
 }
 
 // The shells that the computer lacks are offered after those that it has, folded

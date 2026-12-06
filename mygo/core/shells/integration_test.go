@@ -31,6 +31,7 @@ import (
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/shells"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 )
 
 // wantedFamilies are the families that VFOX_PLUS_TEST_SHELLS names, separated by
@@ -248,6 +249,18 @@ func TestActivatingTheShellsOfTheMachine(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Logf("%s:\n%s", shell.File, content)
+			// The vfox of the test is in a folder that no PATH has, so that the line that
+			// is shown, and written, calls it by its path: a new shell would not find it
+			// by its name (what runs it is checked by TestTheActivationsInTheShells).
+			if shell.Kind == vfox.ActivationStartup && bytes.IndexByte(content, 0) < 0 {
+				called := executable
+				if shell.VfoxShell == "bash" {
+					called = filepath.ToSlash(called)
+				}
+				if !strings.Contains(shell.Command, called) || !strings.Contains(string(content), shell.Command) {
+					t.Errorf("the line %q, written as %q, does not call vfox by its path %q", shell.Command, content, called)
+				}
+			}
 			found := logged(t, machine).Shells
 			i := slices.IndexFunc(found, func(s shells.Shell) bool { return s.ID == shell.ID })
 			if i < 0 {

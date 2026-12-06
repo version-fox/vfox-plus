@@ -139,6 +139,7 @@ export const en = {
   shellNoteScriptMissing: "config.nu reads {file}, which is missing: activate again to write it.",
   shellNoteUnreadable: "{file} cannot be read: {value}",
   shellNoteZdotdir: "{file} moves the startup files of Zsh in a way that cannot be followed.",
+  shellNoteNotOnPath: "{file} calls vfox by its name, but new terminals do not find it: its folder, {value}, is not on their PATH. Change that line to call it by its path:",
   shellsNone: "No shells were found.",
   shellsMore: "More shells",
   shellDownload: "Download",

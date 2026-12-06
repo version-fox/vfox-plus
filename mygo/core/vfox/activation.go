@@ -75,6 +75,57 @@ func ActivationOf(shell string) (Activation, bool) {
 	return activation, ok
 }
 
+// Calling is the activation that runs the vfox at executable, a whole path on a
+// machine of goos, instead of `vfox` by its name. A new shell finds vfox by its
+// name only where its folder is on PATH, which is not so for the folder of the
+// user that the application installs vfox into; the hooks that `vfox activate`
+// prints call vfox by the path that it was started by, so the line that starts
+// them is all that has to say where vfox is. The path is quoted as the shell
+// reads a word: Bash and Zsh take a path of Windows (Git Bash) with slashes, as
+// vfox writes it into its hooks. An executable that is not a path that fits on
+// a line, and the script of Clink, leave the activation as it is.
+func (a Activation) Calling(executable, goos string) Activation {
+	call, ok := callOf(a.Shell, executable, goos)
+	if !ok || a.Kind == ActivationScript {
+		return a
+	}
+	a.Command = strings.Replace(a.Command, "vfox activate ", call+" activate ", 1)
+	return a
+}
+
+// callOf is how the shell that `vfox activate` calls shell runs the program at
+// executable.
+func callOf(shell, executable, goos string) (string, bool) {
+	if executable == "" || strings.ContainsAny(executable, "\r\n\x00") {
+		return "", false
+	}
+	switch shell {
+	case "bash", "zsh":
+		if goos == "windows" {
+			executable = strings.ReplaceAll(executable, `\`, "/")
+		}
+		return quoted(executable), true
+	case "fish":
+		return "'" + strings.NewReplacer(`\`, `\\`, "'", `\'`).Replace(executable) + "'", true
+	case "pwsh":
+		// Typographic single quotes close a string of PowerShell, too.
+		return "& '" + strings.NewReplacer("'", "''", "‘", "‘‘", "’", "’’",
+			"‚", "‚‚", "‛", "‛‛").Replace(executable) + "'", true
+	case "nushell":
+		// A string with single quotes is raw, and holds no single quote.
+		if !strings.Contains(executable, "'") {
+			return "^'" + executable + "'", true
+		}
+		return `^"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(executable) + `"`, true
+	}
+	return "", false
+}
+
+// quoted is word as a word of a shell of the family of sh, in single quotes.
+func quoted(word string) string {
+	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+}
+
 // Activations are the ways to activate vfox in the shells of an operating system,
 // as runtime.GOOS names it. The first is the one to offer: the shell that the
 // environment names in SHELL, or the usual one of the system (PowerShell on
