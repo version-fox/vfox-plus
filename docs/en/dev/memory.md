@@ -100,8 +100,12 @@ more if they were drawn the obvious way:
   large turned shape costs many times as much as an upright one, and turned bars on a GPU
   and on phones, which keep what each frame draws and draw fewer shapes. While its water
   flows, a frame of the map takes about 5 ms at 1x and 15 ms at 2x (1000 × 420 dp, drawn
-  in memory, 2026-11-30; the map before the rivers took 4.5 ms and 13 ms), and 50 ms rather
-  than 36 ms while it is turned at 1x; it asks for frames, 24 a second or more, only while
+  in memory, 2026-11-30; the map before the rivers took 4.5 ms and 13 ms). While it is turned,
+  the processor draws it with the turned shapes that it can do without left out or drawn as shapes
+  that stand (no contour lines, no current, discs for the rivers that rest, polygons in rows for the pools:
+  [Pictures](design-system.md#pictures)), which took 35 ms at 1x and 49 ms at 2x for this map and 80 ms and
+  167 ms for the crowded one of every official plugin, and takes 9 and 10 ms, and 10 and 16 ms (the median of the
+  medians of four runs of 120 frames of a drag, on a host that was busy, 2026-12-06); it asks for frames, 24 a second or more, only while
   the water flows. On the crowded map of every official plugin of vfox, a frame of the
   whole flow took about 37 ms on the processor (400 dp wide at 2x, under the pointer while
   a version installs), longer than there is between two of 30 frames a second. There only

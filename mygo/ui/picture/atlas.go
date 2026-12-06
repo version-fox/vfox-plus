@@ -173,8 +173,17 @@ type atlas struct {
 	flowing bool
 	// calm is whether the water moves only as the map appears and where an
 	// installation fills its bed.
-	calm   bool
-	memory *atlasState
+	calm bool
+	// turning is whether the map is being turned (turn.turning), and light whether
+	// it is drawn with fewer turned shapes for that: on the processor, where every
+	// shape that is turned costs many times as much as one that stands (see
+	// river.go), the frames of a map that turns have to come as fast as the pointer
+	// moves. The contour lines of the land, the current of the rivers, the dashes and
+	// cracks of the dry beds and the reeds are left out, the rivers that rest are
+	// strings of discs in place of bars, and the pools are polygons in rows, until it
+	// comes to rest.
+	turning, light bool
+	memory         *atlasState
 	// crowd is where the nodes of a crowded map stand; nil for a map that is not.
 	crowd *arrangement
 	// painting is told each frame that the map asks to be painted again
@@ -215,6 +224,7 @@ func Atlas(k kit.Ctx, s AtlasSpec) ui.Element {
 		a.nodes[n.ID] = n
 	}
 	a.yaw, a.pitch = memory.turn.follow(k, el, turnLimits{yaw: atlasYawRange, low: atlasPitchLow, high: atlasPitchHigh}, s.Sideways)
+	a.turning = memory.turn.turning(a.yaw, a.pitch)
 
 	if _, ok := a.nodes[memory.selected]; !ok && len(s.Map.Nodes) > 0 {
 		memory.selected = s.Map.Nodes[0].ID
@@ -590,6 +600,8 @@ func (a *atlas) draw(p *ui.Painter, r ui.Rect, cs *kit.Palette) {
 	// crowded map can take longer than the time between two frames
 	// (docs/en/dev/memory.md#motion-and-memory).
 	a.calm = a.crowd != nil && !maskless(p)
+	a.light = a.turning && !p.Accelerated()
+	cam.light = a.light
 	a.tick(p, installing)
 	land := mix(cs.SurfaceContainerLow, cs.PrimaryContainer, 0.24)
 	runes := a.labelRunes(cam)
@@ -647,6 +659,10 @@ func (a *atlas) land(p *ui.Painter, cam camera, cs *kit.Palette, r ui.Rect, colo
 			pts := cam.shore(ring.z, w, d, rx, rz)
 			if i == 0 {
 				fillConvex(p, pts, colour)
+			}
+			if a.light {
+				// The lines are turned bars, which the map has again once it rests.
+				continue
 			}
 			for k, from := range pts {
 				segment(p, from, pts[(k+1)%len(pts)], 1, edge)
@@ -825,12 +841,16 @@ func (a *atlas) bed(p *ui.Painter, cs *kit.Palette, land ui.Color, s *stream) {
 		dry := a.faded(land, s, mix(land, cs.Error, 0.1))
 		s.water.ribbon(p, 1, 0, func(float32) ui.Color { return dry })
 		edge := a.faded(land, s, mix(land, cs.Error, 0.75))
-		s.water.banks(p, 0, 1, 0, 5, 4, 1.3, edge)
-		s.water.cracks(p, a.faded(land, s, mix(land, cs.Error, 0.45)))
+		if !a.light {
+			s.water.banks(p, 0, 1, 0, 5, 4, 1.3, edge)
+			s.water.cracks(p, a.faded(land, s, mix(land, cs.Error, 0.45)))
+		}
 	case scene.StateInstalling:
 		coming := a.faded(land, s, mix(land, cs.Tertiary, 0.14))
 		s.water.ribbon(p, 1, 0, func(float32) ui.Color { return coming })
-		s.water.banks(p, s.front, 1, float32(a.drift()*14), 3, 5, 1.1, a.faded(land, s, mix(land, cs.Tertiary, 0.75)))
+		if !a.light {
+			s.water.banks(p, s.front, 1, float32(a.drift()*14), 3, 5, 1.1, a.faded(land, s, mix(land, cs.Tertiary, 0.75)))
+		}
 		s.water.ribbon(p, s.front, rimWidth, func(float32) ui.Color { return a.faded(land, s, mix(land, cs.Tertiary, 0.55)) })
 	default:
 		// A river that rests has no rim, which halves what it takes to draw.
@@ -854,6 +874,10 @@ func (a *atlas) fill(p *ui.Painter, cs *kit.Palette, land ui.Color, s *stream) {
 	}
 	paint := func(t float32) ui.Color { return mix(land, colour, 0.65+0.35*t) }
 	if s.quiet {
+		if a.light {
+			s.water.dots(p, s.front, paint)
+			return
+		}
 		s.water.strand(p, s.front, paint)
 		return
 	}
@@ -863,7 +887,7 @@ func (a *atlas) fill(p *ui.Painter, cs *kit.Palette, land ui.Color, s *stream) {
 // ripples draws the current of a river, and the front of the water of an
 // installation.
 func (a *atlas) ripples(p *ui.Painter, cs *kit.Palette, s *stream) {
-	if s.link.State == scene.StateMissing || s.front <= 0 || s.quiet {
+	if s.link.State == scene.StateMissing || s.front <= 0 || s.quiet || a.light {
 		return
 	}
 	light, deep := s.hues.light, s.hues.deep
@@ -947,6 +971,9 @@ func (a *atlas) shore(p *ui.Painter, cam camera, cs *kit.Palette, land ui.Color,
 
 // reeds draws the reeds at a place, which sway as the water flows.
 func (a *atlas) reeds(p *ui.Painter, cam camera, colour ui.Color, at ground, seed string) {
+	if a.light {
+		return
+	}
 	h := float64(kit.StableHash(seed) % 17)
 	base := cam.at(at.x, 0, at.z)
 	for i := range 5 {

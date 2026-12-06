@@ -16,6 +16,7 @@ package picture
 
 import (
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 
@@ -32,6 +33,19 @@ func Maskless(t testing.TB) {
 	saved := maskless
 	maskless = func(*ui.Painter) bool { return true }
 	t.Cleanup(func() { maskless = saved })
+}
+
+// TurnedShapes counts the shapes that the pictures draw transformed, which cost the
+// processor many times as much as those that stand, until the test ends.
+func TurnedShapes(t testing.TB) *atomic.Int64 {
+	var count atomic.Int64
+	saved := turned
+	turned = func(p *ui.Painter, tr ui.Transform, x, y float32, draw func()) {
+		count.Add(1)
+		saved(p, tr, x, y, draw)
+	}
+	t.Cleanup(func() { turned = saved })
+	return &count
 }
 
 // Segment draws a straight line of width w from (x0, y0) to (x1, y1).
@@ -186,4 +200,13 @@ func Ribbon(p *ui.Painter, x0, x1, y, end, middle float32, col ui.Color) {
 	}
 	w.length = x1 - x0
 	w.ribbon(p, 1, 0, func(float32) ui.Color { return col })
+}
+
+// Pool draws the pool of a map, an ellipse of the ground of the radii rx and rz, around the middle of the
+// window of the painter, in the view that yaw and pitch give, with the shapes of a map that turns on the
+// processor if light is set.
+func Pool(p *ui.Painter, light bool, yaw, pitch float64, scale, cx, cy float32, rx, rz float64, col ui.Color) {
+	c := newCamera(yaw, pitch, scale)
+	c.cx, c.cy, c.light = cx, cy, light
+	c.pool(p, 0, 0, rx, rz, col)
 }

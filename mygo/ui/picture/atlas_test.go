@@ -15,6 +15,7 @@
 package picture_test
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,6 +57,8 @@ type atlasHarness struct {
 	*drawing
 	spec   picture.AtlasSpec
 	opened []string
+	// builds is how many times the map was built: once for each frame.
+	builds atomic.Int64
 }
 
 func drawAtlas(t *testing.T, width, height int, dark, reduced bool, m scene.Map) *atlasHarness {
@@ -67,7 +70,10 @@ func drawAtlas(t *testing.T, width, height int, dark, reduced bool, m scene.Map)
 		Describe:    func(n scene.Node) string { return string(n.Kind) + " " + n.Label },
 		OnOpen:      func(n scene.Node) { h.opened = append(h.opened, n.ID) },
 	}
-	h.drawing = draw(t, width, height, dark, reduced, func(k kit.Ctx) { picture.Atlas(k, h.spec) })
+	h.drawing = draw(t, width, height, dark, reduced, func(k kit.Ctx) {
+		h.builds.Add(1)
+		picture.Atlas(k, h.spec)
+	})
 	h.advance(2 * time.Second)
 	return h
 }

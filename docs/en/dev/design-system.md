@@ -368,8 +368,9 @@ A frame has 8.3 ms at 120 Hz, which every client is built to keep within:
   in virtual machines and WSL), a transition that scales redraws every pixel of the page
   in each frame and takes 10 to 40 ms, which is why the toolkit's transitions only fade
   there (`kit.Env.Software`, set from `Painter.Accelerated`). The overview's map goes past it
-  there: a frame of it takes about 5 ms at 1x and 15 ms at 2x while its water flows, and 50 ms
-  at 1x while it is turned ([memory](memory.md#motion-and-memory)).
+  there while its water flows, when a frame of it takes about 5 ms at 1x and 15 ms at 2x. While it is turned it is drawn with fewer shapes (see
+  [Pictures](#pictures)), and takes about 10 ms at 1x and 16 ms at 2x, the map of every official plugin of vfox too
+  ([memory](memory.md#motion-and-memory)).
 - Web interface: animate
   `transform` and `opacity`, which the compositor runs without the main thread
   of the page, and not `left`, `top` or `height`. A long list sets
@@ -460,6 +461,15 @@ and in the web interface, while a node is lit. On the processor of a computer, w
 whole flow can take longer than there is between two frames, an installation moves only the front of
 its water and the spinner of its version. A page at rest draws nothing, and with less motion the
 pictures stand still and show each stage as it is reached.
+
+While a drag turns the map on the processor of a computer, a frame has to come as fast as the pointer moves, and a shape
+that is turned costs the toolkit many times as much as one that stands. So until the map has come to rest, which includes the
+moment that it goes on by its spring once it is let go, it is drawn with the turned shapes that it can do without left out
+or drawn as shapes that stand (`atlas.light`): no contour lines of the land, no current in the rivers, no dashes and cracks of the beds and no
+reeds; a river that rests is a string of discs in place of bars, and a pool is a polygon filled in rows in place of a turned
+ellipse. A frame has 16 turned shapes in place of 920 (the map of every official plugin) or 510 (the example map). Where a GPU draws the window, on
+phones and in the web interface, the map is drawn whole throughout. Its shapes are back as soon as the spring is at rest, and do not come and go as it swings
+across the place where it ends.
 
 The text of a picture grows with the text of the system (in the web interface, with the font
 size of the root element of the page) up to 130 %, beyond which names would meet one

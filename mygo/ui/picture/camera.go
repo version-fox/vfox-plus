@@ -41,6 +41,9 @@ type camera struct {
 	cx, cy     float32
 	sinY, cosY float64
 	sinP, cosP float64
+	// light says that the map is drawn with fewer shapes that are turned (atlas.light):
+	// the pools of the ground are polygons in rows.
+	light bool
 }
 
 func newCamera(yaw, pitch float64, scale float32) camera {
@@ -119,6 +122,13 @@ func roundedPolygon(pts []point, r float32) *ui.Path {
 	return &path
 }
 
+// turned draws what draw draws under the transform t, around (x, y): the bars, the faces
+// and the ellipses of the ground that the pictures turn, shear or scale into place. A
+// shape that is transformed costs the processor many times as much as one that stands,
+// which is why the map draws fewer of them while it turns (atlas.light), and why the tests
+// count them; nothing else replaces it.
+var turned = func(p *ui.Painter, t ui.Transform, x, y float32, draw func()) { p.Transform(t, x, y, draw) }
+
 // A path takes a mask of the whole box around it in the glyph atlas of the
 // toolkit, which grows with the masks and keeps what it grew to: the faces of the
 // conveyor grew it to 4096 × 4096 on a phone, 16 MB of the application and as much
@@ -177,7 +187,7 @@ func parallelogram(p *ui.Painter, o, u, v point, r float32, col ui.Color) {
 	if !ok {
 		return
 	}
-	p.Transform(turn, 0, 0, func() {
+	turned(p, turn, 0, 0, func() {
 		p.Fill(ui.Rect{W: w, H: h}, col, min(r, w/2, h/2))
 	})
 }
@@ -284,7 +294,7 @@ func bar(p *ui.Painter, a, b point, w float32, col ui.Color) {
 	dx, dy := float64(b.x-a.x), float64(b.y-a.y)
 	length := float32(math.Hypot(dx, dy))
 	turn := ui.Rotation(float32(math.Atan2(dy, dx) * 180 / math.Pi)).Then(ui.Translation(a.x, a.y))
-	p.Transform(turn, 0, 0, func() {
+	turned(p, turn, 0, 0, func() {
 		p.Fill(ui.Rect{X: -w / 2, Y: -w / 2, W: length + w, H: w}, col, w/2)
 	})
 }
@@ -385,7 +395,7 @@ func (c camera) onFace(p *ui.Painter, origin, u, v [3]float64, draw func()) {
 	ux, uy := float64(right.x-o.x)/100, float64(right.y-o.y)/100
 	vx, vy := float64(down.x-o.x)/100, float64(down.y-o.y)/100
 	if transform, ok := affine(o, ux, uy, vx, vy); ok {
-		p.Transform(transform, 0, 0, draw)
+		turned(p, transform, 0, 0, draw)
 	}
 }
 
@@ -447,7 +457,7 @@ func shapeAt(p *ui.Painter, cubics []shapes.Cubic, x, y, size float32, rotation 
 		fill()
 		return
 	}
-	p.Transform(ui.Rotation(float32(math.Mod(rotation, 2*math.Pi)*180/math.Pi)), x, y, fill)
+	turned(p, ui.Rotation(float32(math.Mod(rotation, 2*math.Pi)*180/math.Pi)), x, y, fill)
 }
 
 // scaled draws what draw draws around c scaled by k.
@@ -457,6 +467,6 @@ func scaled(p *ui.Painter, c point, k float32, draw func()) {
 	case k == 1:
 		draw()
 	default:
-		p.Transform(ui.Scaling(k, k), c.x, c.y, draw)
+		turned(p, ui.Scaling(k, k), c.x, c.y, draw)
 	}
 }

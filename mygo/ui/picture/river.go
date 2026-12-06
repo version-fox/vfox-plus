@@ -44,6 +44,10 @@ const (
 	riverSteps  = 22
 	discSpacing = 0.3
 	maxDiscs    = 512
+	// dotSpacing is how far apart the discs of the dots of a thin river are, of their width,
+	// and poolCorners how many corners the polygon of a pool has while the map turns.
+	dotSpacing  = 0.65
+	poolCorners = 24
 	// riverStrokes is how many strokes of the current a river has, and
 	// strokeBars how many bars each is drawn with.
 	riverStrokes = 4
@@ -197,6 +201,25 @@ func (w *water) strand(p *ui.Painter, front float32, paint func(t float32) ui.Co
 	}
 }
 
+// dots draws the water of a river that rests in a crowded map, as far as front, as a
+// string of small discs, which stand: on the processor that costs a fraction of what
+// the turned bars of strand do, the bars of a line being all edge, which the toolkit
+// samples sixteen times a pixel, and a bar that is long being as large as the box
+// around it. The map is drawn with them while it turns, and with the bars once it
+// rests. As ribbon, it draws as many operations whatever front is.
+func (w *water) dots(p *ui.Painter, front float32, paint func(t float32) ui.Color) {
+	n := min(max(int(w.length/max(2*w.half[riverSteps/2]*dotSpacing, 1.5)), 8), maxDiscs)
+	for i := range n + 1 {
+		t := float32(i) / float32(n)
+		at, _, half := w.span(t)
+		col := paint(t)
+		if t > front || front <= 0 {
+			col = ui.Color{}
+		}
+		disc(p, at, 2*half, col)
+	}
+}
+
 // disc fills the disc of diameter d around c.
 func disc(p *ui.Painter, c point, d float32, col ui.Color) {
 	p.Fill(ui.Rect{X: c.x - d/2, Y: c.y - d/2, W: d, H: d}, col, d/2)
@@ -297,9 +320,19 @@ func frac(x float64) float64 { return x - math.Floor(x) }
 
 // pool draws an ellipse on the ground around (x, z), rx to each side and rz
 // forwards and backwards: a disc that lies on the ground, which the view shows as
-// an ellipse however it is turned.
+// an ellipse however it is turned. While the map turns on the processor it is the
+// polygon of poolCorners corners, filled in rows, which stand.
 func (c camera) pool(p *ui.Painter, x, z, rx, rz float64, col ui.Color) {
 	if col.A == 0 || rx <= 0 || rz <= 0 {
+		return
+	}
+	if c.light {
+		corners := make([]point, poolCorners)
+		for i := range corners {
+			sin, cos := math.Sincos(2 * math.Pi * float64(i) / poolCorners)
+			corners[i] = c.at(x+rx*cos, riverRise, z+rz*sin)
+		}
+		fillConvex(p, corners, col)
 		return
 	}
 	// The disc is as wide as the face, 200 units from -rx to rx.
