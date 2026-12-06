@@ -482,6 +482,15 @@ the map includes the node that the keyboard is on.
 | [Task dock](#task-dock) | [Cards](https://m3.material.io/components/cards) | `TaskDock` in `ui/kit/dock.go` |
 | [Environment](ui-spec.md#environments) switcher and items, with a health mark | [Navigation rail](https://m3.material.io/components/navigation-rail), [Lists](https://m3.material.io/components/lists) | `NavSwitcher` in `ui/kit/nav.go`, `ContextItem` in `ui/kit/context.go` |
 
+The web interface draws them in CSS (`mygo/web/src/theme.css`) with the same radii, colours and
+springs: segmented lists (`.list`), the settings among them, a connected button group for every
+choice of one (`.seg`, which goes on to a second line where it has no room, and `.connected`), the
+switch of Material 3 (`.switch`, with a check on its thumb while it is on), and its dialogs, which
+are sheets at the foot of a narrow window and make the page behind them
+[`inert`](ui-spec.md#accessibility). Its sizes of text are in `rem`, which follows the font size of
+the browser, and what has a room that does not grow with it, as above under *Larger text*, is
+capped at 130 % with `min()`.
+
 The switcher of the rail is a surface (`surfaceContainerHighest`, large corners) under the menu
 button: collapsed, a square of 56 dp with the icon over the name; expanded, a bar with the icon, the
 name, a line on the state and the sign of a choice, and the one fades into the other as the rail

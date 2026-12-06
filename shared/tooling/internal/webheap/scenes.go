@@ -102,8 +102,8 @@ func scrollTo(selector string) step {
 		"element.style.scrollMarginTop = '72px'; element.scrollIntoView({block: 'start'}); return true; })()", selector))
 }
 
-// connections opens the settings and waits for the card of the connections to be drawn.
-var connections = []step{pick(`[data-tab="settings"]`), exists("#webList .rowitem")}
+// connections opens the settings and waits for the list of the connections to be drawn.
+var connections = []step{pick(`[data-tab="settings"]`), exists("#webList .item")}
 
 // scenes are the pages that -scene can open. The pictures of the documentation play them on the machine of every
 // official plugin of the fixtures of `vfox` (VFOX_PLUS_FAKE_INVENTORY=official).
@@ -126,7 +126,7 @@ func init() {
 	scenes["flutter-chips"] = concat(plugin("flutter"), download, []step{
 		pick(`#vChips [data-v="stable"]`), exists(`#vChips [data-v="stable"][aria-pressed="true"]`),
 	})
-	// The card of the connections, and the code that it shows to pair a phone: they need the application to
+	// The connections of the settings, and the dialog with the code that pairs a phone: they need the application to
 	// allow other devices (the setting webRemote) and to have an address to give.
 	// Python has a profile too: its options, and the filter of the GraalPy builds in its versions. They
 	// need a machine that has Python installed.
@@ -135,7 +135,7 @@ func init() {
 		pick(`#vChips [data-v="GraalPy Community"]`), exists(`#vChips [data-v="GraalPy Community"][aria-pressed="true"]`),
 	})
 	scenes["connections"] = concat(connections, []step{scrollTo("#webCard")})
-	scenes["connections-pair"] = concat(connections, []step{pick("#webPair"), exists("#pairBox .qr"), scrollTo("#pairBox")})
+	scenes["connections-pair"] = concat(connections, []step{pick("#webPair"), exists("#sheetBody #pairBox .qr")})
 	// A computer without vfox (settings that name a vfox that is not there): its page says so, and the dialog that
 	// installs vfox says what it would do, or why it cannot look for the release.
 	scenes["install-vfox"] = []step{pick("#envBlock [data-install]"), exists("#sheetBody #installConfirm, #sheetBody #installRetry")}

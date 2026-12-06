@@ -456,7 +456,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   不是 1024 到 65535 的端口会被拒绝）、公网地址（`settingsWebPublicAddress`，文本框：反向代理、隧道或网关发布
 应用所用的地址，配对链接与二维码会带上它）、公网隧道（`settingsPublish`，先要求确认的开关：Cloudflare 快速隧道）、
 *配对手机*（`webPair`：本机的地址，以及一个对话框，里面有配对链接的
-  二维码、链接本身、本机有多个地址时的地址选择，和 `webPairNew`），以及证书（`webCertificate`：
+  二维码、链接本身、本机有多个地址时的地址选择，和 `webPairNew`；网页界面的对话框还显示证书指纹，
+  供另一台设备核对），以及证书（`webCertificate`：
   由应用生成，或用户自己的文件，SHA-256 指纹分行显示且可选中）。轻量模式开启且其他设备已允许时，
   *退出 vfox+*（`webQuit`，先确认）结束应用，因为关闭窗口不再退出它。没有窗口时，应用在托盘里有一个
   图标（`trayToolTip` 说明它是什么），菜单有*打开 vfox+*（`trayOpen`）和*退出 vfox+*（`webQuit`，不再确认：没有窗口可以问）。图标是应用图标的狐狸，不带底板；见
@@ -472,7 +473,9 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   `diagnostics.onUse`）、`legacyVersionFile.strategy` 与 `path.mode` 菜单（`pathModeLegacy`、
   `pathModeBaseline`、`pathModeAggressive`）、其余文本框（回车或失焦保存；清空重置），未知键 `configOther`。保存列表或表的键
   （如 `path.preserve`、`diagnostics.ignore`）`vfox config` 无法设置，按 vfox 打印的样子显示，带 `configListReadOnly`，非空时
-  带 `actionReset`。`aliases` 不在这里编辑：插件的别名在它的选项里。
+  带 `actionReset`。`aliases` 不在这里编辑：插件的别名在它的选项里。网页界面列出每个键及其值，各有一个菜单：
+  *修改*打开带输入框的对话框，清空即重置该键，vfox 拒绝这个值时对话框保持打开并显示电脑给出的原因；
+  *重置*把该键恢复为默认值。
 - **关于**：应用名、版本与许可证，源码与 vfox 文档链接，依赖开源许可证含打包的
   Material Symbols 图标（Apache-2.0，Google）。
 

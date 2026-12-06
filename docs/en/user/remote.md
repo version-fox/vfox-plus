@@ -52,7 +52,8 @@ The settings of the phone app and of the interface that the gateway shows have t
 switches: from a paired device you can allow
 other devices, change the port and turn the lightweight mode on or off, and *Pair a phone*
 shows the code there, too, which is how a computer without a window (lightweight mode)
-pairs a phone.
+pairs a phone. The interface shows it in a dialog, with the link, *Copy link*, *New code* and
+the fingerprint of the certificate.
 
 ![The connections in the settings of a paired interface, on a phone](https://iili.io/oBr2aCg.png)
 

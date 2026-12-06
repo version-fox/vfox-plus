@@ -228,10 +228,6 @@ main{flex:1;min-width:0;padding:20px calc(20px + var(--sai-right)) calc(20px + v
 .page{display:none}
 .page.active{display:block}
 @keyframes fadeThrough{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
-/* cards & panes: page panes on surface-container-low */
-.card{background:var(--m3-surface-container-low);border-radius:16px;padding:16px;margin-bottom:12px}
-.pane{background:var(--m3-surface-container-low);border-radius:28px;padding:20px}
-.card h3,.pane h3{margin:0 0 8px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 /* buttons: full at rest, 8dp corners while pressed */
 .btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 20px;border-radius:20px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-weight:500;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
@@ -244,13 +240,21 @@ main{flex:1;min-width:0;padding:20px calc(20px + var(--sai-right)) calc(20px + v
 .btn:disabled,.iconbtn:disabled{opacity:.45;cursor:default}
 a.btn{text-decoration:none}
 .btn[hidden]{display:none}
-/* segmented buttons */
-/* A segmented control never outgrows its container: the buttons that do not fit in a line go on to the next one, whole,
-   and those of a line share its width. */
-.seg{display:inline-flex;flex-wrap:wrap;max-width:100%;background:var(--m3-surface-container-highest);border-radius:20px;padding:2px;gap:2px}
-.seg button{display:inline-flex;flex:1 1 auto;justify-content:center;align-items:center;gap:6px;min-height:36px;padding:0 16px;border-radius:18px;color:var(--m3-on-surface-variant);font-weight:500;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
-.seg button[aria-pressed="true"]{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-radius:18px}
-.seg button:active{border-radius:8px}
+/* the choices of one: connected button groups (docs/en/dev/design-system.md#components). The outer corners are fully
+   round and the inner ones 8 dp; the chosen button is filled and fully round, and a pressed one pinches its inner corners to
+   4 dp. A group never outgrows its container: the buttons that do not fit in a line go on to the next one, whole, and
+   those of a line share its width. */
+.seg{display:inline-flex;flex-wrap:wrap;max-width:100%;gap:2px}
+.seg button{display:inline-flex;flex:1 1 auto;justify-content:center;align-items:center;gap:6px;min-width:48px;min-height:40px;padding:0 16px;border-radius:8px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-weight:500;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.seg button:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
+.seg button:first-child{border-radius:20px 8px 8px 20px}
+.seg button:last-child{border-radius:8px 20px 20px 8px}
+.seg button:only-child{border-radius:20px}
+.seg button[aria-pressed="true"],.seg button[aria-selected="true"]{border-radius:20px;background:var(--m3-primary);color:var(--m3-on-primary)}
+.seg button[aria-pressed="true"]:hover,.seg button[aria-selected="true"]:hover{background:color-mix(in srgb,var(--m3-on-primary) 8%,var(--m3-primary))}
+.seg button:active{border-radius:4px}
+.seg button:first-child:active{border-radius:20px 4px 4px 20px}
+.seg button:last-child:active{border-radius:4px 20px 20px 4px}
 /* A label and its choice in one column: the choice goes under the label and starts at the same edge, at every width. A
    choice of a few buttons does not fit beside a label on a phone; here it has the column to itself. */
 .stack{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
@@ -334,7 +338,7 @@ a.btn{text-decoration:none}
 .scrim.open .dialog{animation:scaleIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
 @keyframes scaleIn{from{transform:scale(.8)}to{transform:scale(1)}}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
-.dialog h2{margin:0 0 8px;font-size:1.375rem;line-height:1.25;font-weight:500}
+.dialog h2{margin:0 0 8px;font-size:1.375rem;line-height:1.25;font-weight:500;overflow-wrap:anywhere}
 .dialog .actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px}
 /* a question with a long body, such as the list of the SDKs to link, scrolls between its title and its buttons */
 #scrim .dialog{display:flex;flex-direction:column;max-height:min(88vh,720px)}
@@ -360,18 +364,23 @@ a.btn{text-decoration:none}
 .snack>span{min-width:0;max-height:40vh;overflow-y:auto;white-space:pre-line;overflow-wrap:anywhere}
 .snack button.snackclose{color:inherit}
 /* stat tiles: container colour + decorative shape */
-/* switch */
-.switch{position:relative;width:52px;height:32px;flex:none;border-radius:16px;background:var(--m3-outline-variant);transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
-.switch::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:var(--m3-on-surface-variant);transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
-.switch[aria-checked="true"]{background:var(--m3-primary)}
-.switch[aria-checked="true"]::after{transform:translateX(20px);background:var(--m3-on-primary)}
+/* the switch of Material 3 (kit.Switch of the desktop): off, a small thumb on an outlined track; on, a larger one with a
+   check on the filled track; the thumb grows while it is pressed */
+.switch{position:relative;box-sizing:border-box;width:52px;height:32px;flex:none;border:2px solid var(--m3-outline);border-radius:16px;background:var(--m3-surface-container-highest);transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:24px;height:24px;border-radius:50%;background:var(--m3-outline);transform:scale(.6667);transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.switch::before{content:"";position:absolute;z-index:1;top:6px;left:26px;width:16px;height:16px;background:var(--m3-on-primary-container);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z'/%3E%3C/svg%3E") center/contain no-repeat;opacity:0;transition:opacity var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.switch:hover::after{background:var(--m3-on-surface-variant)}
+.switch:active::after{transform:scale(1.1667)}
+.switch[aria-checked="true"]{border-color:var(--m3-primary);background:var(--m3-primary)}
+.switch[aria-checked="true"]::after{background:var(--m3-on-primary);transform:translateX(20px)}
+.switch[aria-checked="true"]:hover::after{background:var(--m3-primary-container)}
+.switch[aria-checked="true"]:active::after{transform:translateX(20px) scale(1.1667)}
+.switch[aria-checked="true"]::before{opacity:1}
 /* fields */
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
 .field label{font-size:.75rem;font-weight:500;color:var(--m3-on-surface-variant)}
 .qr{width:min(248px,100%);border-radius:12px;overflow:hidden;background:#fff;line-height:0}
 .qr svg{display:block;width:100%;height:auto}
-.pairbox{display:flex;flex-direction:column;align-items:flex-start;gap:12px;margin-top:12px}
-.pairbox code{overflow-wrap:anywhere}
 .list .item input[type=number]{width:7em;flex:none}
 .list .item>span{min-width:0}
 .list .item code{overflow-wrap:anywhere}
@@ -439,11 +448,6 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
   .navbar .dest{min-height:56px;flex:1 1 0;min-width:0;padding:0}
   /* the bar covers the end of the page: the column ends above it, and so does the dock, which sticks there */
   .column{padding-bottom:calc(84px + var(--sai-bottom))}
-  /* flat content: lists and panes sit directly on the surface, no card in a card */
-  .pane,.card{background:none;padding:0;border-radius:0;margin-bottom:20px}
-  .pane-list{padding:0}
-  .card.row,.row .card{background:none}
-  .t-title-m{font-size:.875rem;font-weight:500;color:var(--m3-primary);letter-spacing:.1px;margin:4px 4px 8px}
   /* the avatar and the name make one headline */
   .avatar.lg,.ptile.lg{width:56px;height:56px;font-size:min(1.5rem,31.2px)}
   /* fields take the width of the screen instead of their size= */
@@ -483,7 +487,6 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .seal{display:inline-flex;align-items:center;color:var(--m3-primary)}
 .icon-tile{width:40px;height:40px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
 .icon-tile .ic{width:22px;height:22px}
-.pane>.row:first-child{margin-bottom:6px}
 /* a command in the monospaced font, with the button that copies it */
 .cmdbox{align-self:stretch;display:flex;align-items:center;gap:12px;background:var(--m3-surface-container-lowest);color:var(--m3-on-surface);border-radius:12px;padding:4px 4px 4px 16px}
 .cmdbox code{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -554,16 +557,6 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .filterline #vCount{margin-left:auto;white-space:nowrap}
 .searchrow{align-items:center;gap:12px;margin-bottom:12px}
 .searchrow .search{margin:0}
-.rowitem{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--m3-outline-variant)}
-.rowitem:last-child{border-bottom:0}
-.rowitem .grow{display:flex;flex-direction:column;gap:6px}
-.rowitem.col{flex-direction:column;align-items:stretch}
-.rowitem.col .row{gap:14px;align-items:center}
-.rowitem textarea{width:100%}
-.rowitem code,.pane code{overflow-wrap:anywhere}
-.rowitem input.mono{width:100%}
-/* segmented buttons: the choice is the filled one, as in the desktop */
-.seg button[aria-pressed="true"],.seg button[aria-selected="true"]{background:var(--m3-primary);color:var(--m3-on-primary)}
 .pcard{justify-content:space-between}
 .pcard .lead{display:flex;align-items:center;gap:12px;min-width:0}
 .pcard .lead .avatar{width:40px;height:40px;font-size:min(1rem,20.8px)}
@@ -576,10 +569,18 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .pcard .actions .grow{flex:1}
 .btn.tonal{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-radius:999px;min-height:40px}
 .btn.tonal:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
-/* config rows */
-.confrow{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--m3-surface-container)}
-.confrow .grow{min-width:0;display:flex;flex-direction:column;gap:2px}
-.confrow .muted{font-size:.75rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ---------- settings (settings.ts): rows of segmented lists ---------- */
+/* a row of the settings goes under its text, its control, where there is no room beside it; a row with a field has it
+   under its title, as wide as the room */
+.list .item.setting{flex-wrap:wrap}
+.list .item.setting .grow{flex-basis:8rem}
+.list .item.setting .grow.stack{gap:6px}
+.list .item.setting.tall{align-items:flex-start}
+/* pressing in a field does not press the row */
+.list .item.setting:active{background:var(--m3-surface-container)}
+.fieldline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;align-self:stretch;margin-top:4px}
+.fieldline input{flex:1 1 12rem;min-width:0}
+.list .item.setting textarea{align-self:stretch;margin:4px 0;resize:vertical}
 /* ---------- rows ---------- */
 .centered{text-align:center}
 .list .item .grow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;flex:1 1 12rem}
@@ -849,9 +850,6 @@ body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
 .tabpane>.row{margin-top:8px}
 .group+.group{margin-top:8px}
 #page-overview>.group:first-of-type>.grouphead{margin-top:0}
-.confrow:first-child{border-radius:20px 20px 4px 4px}
-.confrow:last-child{border-radius:4px 4px 20px 20px}
-.confrow:only-child{border-radius:20px}
 /* ---------- phones: one column, the page title lives in the top bar ---------- */
 @media (max-width:599.98px){
   .list .item{--pad-y:14px;--pad-x:14px}
@@ -864,21 +862,20 @@ body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
   .pagehead .btn{min-height:40px;padding:0 12px}
   .pagehead.sub .pagetitle{font-size:1.375rem;line-height:1.2727}
   .sectionlabel{margin:12px 4px 4px}
-  .rowitem{flex-wrap:wrap;padding:12px 0}
   .searchrow{flex-direction:column;align-items:stretch;gap:8px}
   .searchrow .seg{align-self:flex-start}
   /* the shells of the system on one line, where a phone has the room for them */
   .shellcard .seg button{padding:0 10px}
-  /* the label of a row starts where the control of the row starts; the margin of .t-title-m on a phone is for a heading */
-  .rowitem .t-title-m{margin:0}
 }
 
-/* The pairing box: the code first, the link and the fingerprint folded away */
-.pairbox .qr{max-width:240px}
-.pairbox .tech{margin-top:4px;font-size:.75rem;color:var(--m3-on-surface-variant);max-width:100%}
-.pairbox .tech summary{cursor:pointer;font-weight:500;color:var(--m3-primary);padding:4px 0}
-.pairbox .tech code{display:block;overflow-wrap:anywhere;margin:4px 0 8px}
-.pairbox .tech p{margin:0}
+/* the sheet that pairs a phone: the code, how to use it, the addresses to choose from, the link and the fingerprint */
+.pairing{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}
+.pairing p{margin:0}
+.pairing .qr{flex:none;max-width:240px}
+.pairing .pairtext{align-self:stretch;display:flex;flex-direction:column;gap:2px;text-align:left}
+/* the link breaks where it must, and the fingerprint after its colons (settings.ts) */
+.pairing .pairtext code{overflow-wrap:anywhere;user-select:all}
+.pairing .actions{align-self:stretch}
 /* ---------- environments ---------- */
 /* the switcher of the rail: a tile with the name under it, and a bar with the state while the rail is expanded */
 .envswitch{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;margin:4px 0 8px;color:var(--m3-on-surface)}
@@ -942,8 +939,9 @@ body.env-blocked .toolbarwrap{display:none}
 .installer [data-manager]+[data-manager]{margin-top:12px}
 .installer [data-manager] p{margin:0}
 .installer .cmdbox code{white-space:pre-wrap}
-/* with room around the buttons for their focus ring, which the scrolling body of the sheet would cut off */
-.installer .actions{position:sticky;bottom:-2px;flex-wrap:wrap;margin-top:12px;padding:8px 2px 4px 0;background:var(--m3-surface-container-high)}
+/* with room around the buttons for their focus ring, which the scrolling body of the sheet would cut off; the bar reaches the
+   edge of the body, below its 4 px of padding, so that no line of what scrolls under it shows there */
+.installer .actions,.pairing .actions{position:sticky;bottom:-4px;flex-wrap:wrap;margin-top:12px;padding:8px 2px 6px 0;background:var(--m3-surface-container-high)}
 /* what a button of another page brings into view stays clear of the top bar of a phone, and a heading that takes the focus
    for it draws no ring */
 #h-shells,#setVfox{scroll-margin-block:72px}

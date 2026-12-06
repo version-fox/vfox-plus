@@ -85,4 +85,15 @@ describe("the style sheet", () => {
   it("scrolls a menu that is taller than its room, without scrolling the page behind", () => {
     expect(of(".menu")).toMatchObject({ overflow: "hidden auto", "overscroll-behavior": "contain" });
   });
+
+  // docs/en/dev/design-system.md#components: segmented lists, the switch of Material 3 and connected button groups.
+  it("draws the settings with the components of the design system", () => {
+    expect(of(".switch").border).toBe("2px solid var(--m3-outline)");
+    expect(of(".switch::after").transform).toBe("scale(.6667)");
+    expect(of(".seg button:first-child")["border-radius"]).toBe("20px 8px 8px 20px");
+    expect(of('.seg button[aria-pressed="true"]')["border-radius"]).toBe("20px");
+    // A row title is no section heading, whatever the width of the window.
+    expect(rules.filter((rule) => rule.selectors.some((s) => /t-title-m/.test(s))).map((rule) => rule.media)).toEqual([""]);
+    expect(of(".t-title-m").color).toBeUndefined();
+  });
 });

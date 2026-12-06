@@ -345,6 +345,11 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，�
 | [任务条](#任务条) | [Cards](https://m3.material.io/components/cards) | `ui/kit/dock.go` 的 `TaskDock` |
 | [运行环境](ui-spec.md#运行环境)切换器与条目，带健康标记 | [Navigation rail](https://m3.material.io/components/navigation-rail)、[Lists](https://m3.material.io/components/lists) | `ui/kit/nav.go` 的 `NavSwitcher`、`ui/kit/context.go` 的 `ContextItem` |
 
+网页界面用 CSS（`mygo/web/src/theme.css`）画这些组件，圆角、颜色与弹簧都相同：分段列表（`.list`，设置也是），
+每个单选都是连接按钮组（`.seg`，放不下时换到第二行，以及 `.connected`），Material 3 开关（`.switch`，开启时
+滑块上有勾号），以及对话框：在窄窗口里是底部面板，并让后面的页面 [`inert`](ui-spec.md#无障碍)。文字大小用 `rem`，
+跟随浏览器的字号；不随文字变大的位置上的内容，如上文*更大的文字*所述，用 `min()` 限制在 130 %。
+
 导航栏的切换器是菜单按钮下方的一块表面（`surfaceContainerHighest`，大圆角）：折叠时是 56 dp 的方块，图标在名称上方；展开时是一条带图标、名称、状态行和选择标志的栏，栏展开时两者交叉淡变。健康标记在图标右上角：可用为 `primary` 圆点，未运行为描边圆点，受限为警告标志、失败为错误标志（均为 `error` 色）；条目的状态在失败时用 `error` 色书写，受限时在前面加警告标志。页面当前显示的环境，其图标底色为 `primaryContainer`。
 
 ### 任务条

@@ -370,7 +370,7 @@ export const en = {
   save: "Save",
   edit: "Edit",
   reset: "Reset",
-  pairDetails: "Link and certificate",
+  pairNewCode: "New code",
   pairScan: "Take a photo of this code with the vfox+ phone app, or pick it from your photos.",
   pairShowCode: "Show code",
   // Shared.

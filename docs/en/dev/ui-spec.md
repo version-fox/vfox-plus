@@ -740,7 +740,8 @@ Grouped in segmented lists:
   which the pairing links and the code then carry), the public tunnel (`settingsPublish`, a switch that
   asks for a confirmation first: a Cloudflare quick tunnel), *Pair a phone* (`webPair`: the addresses of
   the computer, and a dialog with the QR code of a pairing link, the link, the choice among the
-  addresses when there are several, and `webPairNew`) and the certificate (`webCertificate`: made by
+  addresses when there are several, and `webPairNew`; the dialog of the web interface also shows
+  the fingerprint of the certificate, for the device that compares it) and the certificate (`webCertificate`: made by
   the application, or the files of the user, with the SHA-256 fingerprint in lines that can be
   selected). While the lightweight mode is on and other devices are allowed, *Quit vfox+* (`webQuit`,
   after a confirmation) ends the application, which closing the window no longer does. With no
@@ -767,6 +768,9 @@ Grouped in segmented lists:
   table, such as `path.preserve` or `diagnostics.ignore`, which `vfox config` cannot set,
   is shown as vfox prints it, with `configListReadOnly` and, when it is not empty,
   `actionReset`. `aliases` is not edited here: the aliases of a plugin are in its options.
+  The web interface lists every key with its value and a menu: *Edit* opens a dialog with a
+  field, in which an empty value resets the key and which stays open with what the computer
+  says where vfox refuses the value, and *Reset* takes the key back to its default.
 - **About**: application name, version and license, links to the source code
   and the vfox documentation, and the open-source licenses of the dependencies,
   including the bundled Material Symbols icons (Apache-2.0, Google).

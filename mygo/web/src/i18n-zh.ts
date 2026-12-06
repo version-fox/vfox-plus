@@ -370,7 +370,7 @@ export const zh = {
   save: "保存",
   edit: "修改",
   reset: "重置",
-  pairDetails: "链接与证书",
+  pairNewCode: "换一个二维码",
   pairScan: "用 vfox+ 手机端拍照或从相册选择这个二维码。",
   pairShowCode: "显示二维码",
   // 通用。
