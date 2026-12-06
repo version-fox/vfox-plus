@@ -162,6 +162,10 @@ func TestACertificateThatChangedIsNotTrustedAndIsAskedAboutWithAWarning(t *testi
 		!strings.Contains(body, second.fingerprint) || !strings.Contains(body, first.fingerprint) {
 		t.Errorf("a certificate that is not the trusted one: %d %s", response.StatusCode, body)
 	}
+	if refusal := refusalOf(t, response.StatusCode, body); refusal.Code != pair.CodeInstanceCertificate ||
+		refusal.Params["fingerprint"] != second.fingerprint || refusal.Params["trusted"] != first.fingerprint || refusal.Params["address"] == "" {
+		t.Errorf("the refusal does not say which certificate it is, in the form that the interface says in its own words: %+v", refusal)
+	}
 	if !g.Status().Connected {
 		t.Error("the gateway dropped its session because of a certificate that it did not trust, which tells it nothing of the session")
 	}

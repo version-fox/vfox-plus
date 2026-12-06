@@ -58,6 +58,10 @@ import (
 //	/api/quit                 end the application (POST)
 //	/api/events               server-sent events: task, inventory, vfox, projects, system,
 //	                          shells, installer, environments and web
+//	/api/token                a pairing link for another device (GET)
+//	/api/session/renew        replace the session with a new one of the same device (POST)
+//	/api/devices              the paired devices (GET)
+//	/api/devices/<id>         revoke a device and those that it invited (DELETE)
 //	/api/environments         the environments that vfox runs in (GET)
 //	/api/environments/refresh        look for them again (POST)
 //	/api/environments/<id>/start     start one that does not run (POST)
@@ -70,12 +74,21 @@ import (
 // foreign page cannot drive a paired browser. Requests that no browser sent, like
 // curl, are allowed through: the session cookie is the credential.
 func (s *Server) requireSession(writer http.ResponseWriter, request *http.Request) bool {
-	if !s.hasSession(request) {
-		http.Error(writer, "Not paired. Open a pairing link first.", http.StatusUnauthorized)
-		return false
-	}
-	return true
+	_, ok := s.pairedSession(writer, request)
+	return ok
 }
+
+// pairedSession is requireSession for a route that asks about the session.
+func (s *Server) pairedSession(writer http.ResponseWriter, request *http.Request) (session, bool) {
+	paired, ok := s.authenticate(request)
+	if !ok {
+		refuse(writer, http.StatusUnauthorized, CodeNotPaired, notPaired)
+	}
+	return paired, ok
+}
+
+// notPaired is why a request without a session that lasts is refused.
+const notPaired = "Not paired. Open a pairing link first."
 
 // requireSameOrigin rejects the cross-origin requests of browsers that change
 // state, with the cross-origin protection of net/http: a request is refused when
@@ -146,15 +159,23 @@ func (e event) data() []byte {
 // {…}\n\n`; the data names the environment of an inventory, vfox, projects or
 // system event of another one than the machine of the application, and the
 // browser refetches what changed. A heartbeat comment keeps proxies from closing
-// idle connections.
+// idle connections. The stream ends when the session that opened it ends: when it
+// expires, even where it was renewed meanwhile, and when its device is revoked.
 func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) {
-	if !s.requireSession(writer, request) {
+	paired, ok := s.pairedSession(writer, request)
+	if !ok {
 		return
 	}
 	flusher, ok := writer.(http.Flusher)
 	if !ok {
 		refuse(writer, http.StatusInternalServerError, CodeServerFailed, "Streaming is not supported.")
 		return
+	}
+	var expired <-chan time.Time
+	if !paired.expires.IsZero() {
+		timer := time.NewTimer(time.Until(paired.expires))
+		defer timer.Stop()
+		expired = timer.C
 	}
 	writer.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	writer.Header().Set("Cache-Control", "no-store")
@@ -183,6 +204,9 @@ func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) 
 	watchTasks()
 
 	send := func(e event) bool {
+		if paired.over() {
+			return false
+		}
 		_, err := fmt.Fprintf(writer, "event: %s\ndata: %s\n\n", e.kind, e.data())
 		if err != nil {
 			return false
@@ -199,6 +223,10 @@ func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) 
 		select {
 		case <-request.Context().Done():
 			return
+		case <-paired.revoked:
+			return
+		case <-expired:
+			return
 		case <-changes.wake:
 			// Bursts, like download progress lines, drain into one update each.
 			for _, e := range changes.take() {
@@ -214,6 +242,7 @@ func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) 
 				return
 			}
 			flusher.Flush()
+			s.seen(paired.device)
 		}
 	}
 }
@@ -254,8 +283,10 @@ func (s *Server) listen(changes *changes) {
 	for _, model := range s.workspace.Models() {
 		listenTo(model)
 	}
+	web := func() { changes.add(event{kind: "web"}) }
+	changes.stopWith(s.AddDevicesListener(web))
 	if s.control != nil {
-		changes.stopWith(s.control.AddListener(func() { changes.add(event{kind: "web"}) }))
+		changes.stopWith(s.control.AddListener(web))
 	}
 }
 

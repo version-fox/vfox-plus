@@ -510,6 +510,14 @@ var censusScenes = []censusScene{
 		ta.waitFor("other devices", func(status pair.Status) bool { return status.Remote })
 		ta.openSettings()
 	}},
+	// The paired devices, with the longest names and origins that they have, and the question before one is revoked.
+	{name: "settings-web-devices", tall: true, reach: func(ta *testApp) { ta.pairSomeDevices() }},
+	{name: "device-revoke", modal: true, reach: func(ta *testApp) {
+		ta.pairSomeDevices()
+		ta.reveal(kit.RoleButton, "Revoke")
+		ta.button("Revoke")
+		ta.mustText("Revoke this device?")
+	}},
 	{name: "pairing", modal: true, reach: func(ta *testApp) {
 		ta.updateSettings(func(s *settings.AppSettings) {
 			s.WebRemote, s.WebPort = true, testsupport.FreePort(ta.t)

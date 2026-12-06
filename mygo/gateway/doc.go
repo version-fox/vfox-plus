@@ -37,10 +37,11 @@
 // instance's, and nothing the instance sets (its cookie, its headers about the origin) crosses
 // to the browser or the other way.
 //
-// The session at the instance lasts a day, and ends with the instance. The gateway renews it
-// while it runs, with the route that the instance gives a paired device to mint a link for a
-// second one, so that it stays paired for as long as the instance runs; when the instance
-// has ended, or was not reachable for a day, the person pairs it again on its page.
+// The session at the instance lasts a day, ends with the instance and can be revoked there. The
+// gateway renews it while it runs (POST /api/session/renew), which replaces it with a new one of
+// the same device, so that it stays paired for as long as the instance runs; when the instance
+// has ended, revoked the gateway, or was not reachable for a day, the person pairs it again on
+// its page. What is forwarded to a pairing ends with it, the events of the browsers among it.
 //
 // Like the application, the program has no flags and no switches: what it remembers is in its
 // directory (the certificate that it serves with, the instance, the certificate of the instance

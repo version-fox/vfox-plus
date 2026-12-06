@@ -17,6 +17,7 @@ package ui
 import (
 	"context"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -46,6 +47,10 @@ type Web interface {
 	Publish() (string, error)
 	// Unpublish ends the public tunnel.
 	Unpublish()
+	// Devices lists the devices that are paired with this computer.
+	Devices() []pair.Device
+	// RevokeDevice revokes a paired device, and the devices that it invited.
+	RevokeDevice(id string) []string
 	// SetAccent says the accent colour of the desktop (0xAARRGGBB), or 0 where it
 	// has none, which the colour scheme of the web interface follows while the
 	// settings say so.
@@ -68,8 +73,8 @@ type pairingState struct {
 }
 
 // webSection holds what the application asks of the user about other devices: whether they may connect,
-// the port and the addresses they reach it at, and whether the application stays running for them when the
-// window is closed.
+// the port and the addresses they reach it at, whether the application stays running for them when the
+// window is closed, and which devices are paired.
 func (a *App) webSection(k kit.Ctx) {
 	current := a.workspace.Settings.Settings()
 	status := a.web.Status()
@@ -86,6 +91,87 @@ func (a *App) webSection(k kit.Ctx) {
 	}
 	kit.GroupHeader(k, a.T("settingsRemote"), nil)
 	kit.ListGroup(k, items...)
+	if current.WebRemote && status.Remote {
+		a.devicesSection(k)
+	}
+}
+
+// devicesSection lists the devices that are paired with this computer, each of which can be revoked. It is left out
+// while none is: the code above pairs one.
+func (a *App) devicesSection(k kit.Ctx) {
+	devices := a.web.Devices()
+	if len(devices) == 0 {
+		return
+	}
+	items := make([]kit.ListItemSpec, 0, len(devices))
+	for _, device := range devices {
+		items = append(items, a.deviceItem(k, device, devices))
+	}
+	kit.GroupHeader(k, a.T("webDevices"), nil)
+	kit.ListGroup(k, items...)
+}
+
+// deviceTime is a time as the list of the devices writes it, in the same way in every language.
+const deviceTime = "2006-01-02 15:04"
+
+// deviceItem says what a paired device is, when it was paired and seen last, from where, and which device invited it.
+func (a *App) deviceItem(k kit.Ctx, device pair.Device, devices []pair.Device) kit.ListItemSpec {
+	name := a.deviceName(device)
+	return kit.ListItemSpec{
+		ID: "web-device-" + device.ID, Title: name, Subtitle: strings.Join(a.deviceLines(device, devices), "\n"),
+		// An avatar tells the rows apart, as an icon of every device would not.
+		Leading: func(mui.Color) { kit.Avatar(k, kit.AvatarSpec{Name: name, Size: 40}) }, Wrap: a.wideSettingsWrap(k),
+		Trailing: func() {
+			kit.Button(k, kit.ButtonSpec{ID: "web-device-revoke-" + device.ID, Kind: kit.TonalButton, Label: a.T("webDeviceRevoke"), OnClick: func() {
+				a.confirmRevoke(device)
+			}})
+		},
+	}
+}
+
+// deviceLines say when a device was paired and seen last, from where, and which of devices invited it.
+func (a *App) deviceLines(device pair.Device, devices []pair.Device) []string {
+	lines := []string{a.T("webDeviceSeen", "paired", device.PairedAt.Local().Format(deviceTime), "seen", device.LastSeen.Local().Format(deviceTime))}
+	if device.Address != "" {
+		lines = append(lines, a.T("webDeviceFrom", "address", device.Address))
+	}
+	if device.InvitedBy == "" {
+		return lines
+	}
+	invited := a.T("webDeviceInvitedByGone")
+	if i := slices.IndexFunc(devices, func(other pair.Device) bool { return other.ID == device.InvitedBy }); i >= 0 {
+		invited = a.T("webDeviceInvitedBy", "device", a.deviceName(devices[i]))
+	}
+	return append(lines, invited)
+}
+
+// deviceName is what a paired device is called: its kind, and what else it says of itself.
+func (a *App) deviceName(device pair.Device) string {
+	kind := "webDeviceOther"
+	switch device.Kind {
+	case pair.DeviceBrowser:
+		kind = "webDeviceBrowser"
+	case pair.DeviceGateway:
+		kind = "webDeviceGateway"
+	case pair.DevicePhone:
+		kind = "webDevicePhone"
+	}
+	if device.Name == "" {
+		return a.T(kind)
+	}
+	return a.T(kind) + " · " + device.Name
+}
+
+// confirmRevoke asks before a device is revoked, which cannot be undone but by pairing it again.
+func (a *App) confirmRevoke(device pair.Device) {
+	a.confirm("web-revoke", confirmation{
+		Title: a.T("webDeviceRevokeTitle"), Body: a.T("webDeviceRevokeBody", "device", a.deviceName(device)),
+		ConfirmLabel: a.T("webDeviceRevoke"), Icon: "otherDevices", Destructive: true,
+		OnConfirm: func() {
+			a.web.RevokeDevice(device.ID)
+			a.invalidate()
+		},
+	})
 }
 
 // switchItem is an item of a list with a switch at its end. A switch that cannot be

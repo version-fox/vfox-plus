@@ -26,6 +26,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/version-fox/vfox-plus/mygo/pair"
 )
 
 const (
@@ -69,6 +71,12 @@ type Status struct {
 	RenewedAt time.Time
 }
 
+// The causes for which the gateway leaves a pairing, which end what is forwarded to it.
+var (
+	errPairedAnew = errors.New("the gateway was paired with a vfox+ again")
+	errForgotten  = errors.New("the gateway forgot its vfox+")
+)
+
 // Gateway is the interface of one instance, served to the browsers that are paired with it.
 type Gateway struct {
 	options     Options
@@ -85,6 +93,9 @@ type Gateway struct {
 	// mu guards up, and the file that remembers it.
 	mu sync.Mutex
 	up *upstream
+	// renewing is held while the session at the instance is renewed, which ends the one before it: a request that the
+	// instance refuses meanwhile waits to see whether it was for that.
+	renewing sync.Mutex
 }
 
 // New makes a gateway that remembers in options.Dir, and is paired with the instance that it was paired
@@ -143,6 +154,8 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("POST /gateway/forget", g.serveForget)
 	mux.HandleFunc("/app", g.servePage)
 	mux.HandleFunc("/manifest.webmanifest", serveManifest)
+	// The session at the instance is the gateway's, and it renews it: a browser that did would take it away.
+	mux.HandleFunc(renewPath, g.serveRenew)
 	// What is the instance's: the routes of its API.
 	mux.HandleFunc("/api/", g.serveInstance)
 	return mux
@@ -155,8 +168,9 @@ func (g *Gateway) current() *upstream {
 	return g.up
 }
 
-// replace pairs the gateway with next (nil: with none) and remembers it. The connections to the instance
-// that it leaves are closed, unless next is the same instance with another session.
+// replace pairs the gateway with next (nil: with none) and remembers it. What it forwards to the pairing that it
+// leaves ends, the events among it, and the connections to that instance close, unless next is the same pairing with
+// another session.
 func (g *Gateway) replace(next *upstream) {
 	g.mu.Lock()
 	previous := g.up
@@ -164,8 +178,18 @@ func (g *Gateway) replace(next *upstream) {
 	g.rememberLocked()
 	g.mu.Unlock()
 	if previous != nil && (next == nil || next.transport != previous.transport) {
-		previous.transport.CloseIdleConnections()
+		cause := errPairedAnew
+		if next == nil {
+			cause = errForgotten
+		}
+		previous.end(cause)
 	}
+}
+
+// end ends what is forwarded to the pairing for cause, and closes its connections.
+func (u *upstream) end(cause error) {
+	u.leave(cause)
+	u.transport.CloseIdleConnections()
 }
 
 // swap is replace, for when previous is still the instance that the gateway is paired with: a renewal that
@@ -182,12 +206,13 @@ func (g *Gateway) swap(previous, next *upstream) bool {
 }
 
 // invalidate is what the gateway does when the instance says that it does not know the session any more: it
-// keeps the instance, to offer it to be paired again, and drops the session.
+// keeps the instance, to offer it to be paired again, drops the session, and ends what it forwards with it.
 func (g *Gateway) invalidate(up *upstream) {
 	if !up.connected() {
 		return
 	}
 	if g.swap(up, up.withSession("", time.Time{})) {
+		up.end(errSessionEnded)
 		log.Printf("gateway: the session at %s has ended; pair the gateway again on its page", up.base.Host)
 	}
 }
@@ -216,17 +241,18 @@ func (g *Gateway) trusted(base *url.URL) string {
 	return ""
 }
 
-// renew pairs the gateway with the instance again, with a link that the instance gives its session: the
-// session that results lasts a day from now. It is what keeps the gateway paired for as long as the
-// instance runs.
+// renew replaces the session of the gateway at the instance with a new one, which lasts a day from now. It is
+// what keeps the gateway paired for as long as the instance runs.
 func (g *Gateway) renew(ctx context.Context) error {
+	g.renewing.Lock()
+	defer g.renewing.Unlock()
 	up := g.current()
 	if !up.connected() {
 		return errNotConnected
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	token, err := up.mint(ctx)
+	session, err := up.renewSession(ctx)
 	if errors.Is(err, errSessionEnded) {
 		g.invalidate(up)
 		return err
@@ -234,11 +260,19 @@ func (g *Gateway) renew(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	session, err := up.pairWith(ctx, token)
-	if err != nil {
-		return err
-	}
 	g.swap(up, up.withSession(session, time.Now()))
+	return nil
+}
+
+// renewedSince is the pairing of up with the session that replaced the one of up, which the instance refused, or nil
+// where no renewal replaced it. A renewal that is under way is waited for.
+func (g *Gateway) renewedSince(up *upstream) *upstream {
+	g.renewing.Lock()
+	defer g.renewing.Unlock()
+	current := g.current()
+	if current.connected() && current.transport == up.transport && current.session != up.session {
+		return current
+	}
 	return nil
 }
 
@@ -310,15 +344,24 @@ func (g *Gateway) serveBrowserPairing(writer http.ResponseWriter, request *http.
 // device, in the address that the caller used.
 func (g *Gateway) serveToken(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet {
-		http.Error(writer, "Method not allowed.", http.StatusMethodNotAllowed)
+		refuse(writer, http.StatusMethodNotAllowed, pair.CodeMethodNotAllowed, "Method not allowed.")
 		return
 	}
 	if !g.browsers.paired(request) {
-		http.Error(writer, "Not paired. Open a pairing link first.", http.StatusUnauthorized)
+		refuseUnpaired(writer)
 		return
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(writer).Encode(map[string]string{"url": g.inviteLink(request)})
+}
+
+// serveRenew refuses a browser that asks to renew the session at the instance, which is the gateway's.
+func (g *Gateway) serveRenew(writer http.ResponseWriter, request *http.Request) {
+	if !g.browsers.paired(request) {
+		refuseUnpaired(writer)
+		return
+	}
+	refuse(writer, http.StatusForbidden, pair.CodeGatewayRenews, "The gateway renews its session at vfox+ itself.")
 }
 
 // inviteLink makes the pairing link of a new browser, with the host that the caller used.

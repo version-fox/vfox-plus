@@ -1125,7 +1125,8 @@ func (s *Server) serveWeb(writer http.ResponseWriter, request *http.Request) {
 // of it that a phone scans: {url, svg}. The body may name the address of this
 // computer to use, one of those that GET /api/web lists.
 func (s *Server) serveWebPairing(writer http.ResponseWriter, request *http.Request) {
-	if !s.requireSession(writer, request) {
+	paired, ok := s.pairedSession(writer, request)
+	if !ok {
 		return
 	}
 	if request.Method != http.MethodPost {
@@ -1147,7 +1148,7 @@ func (s *Server) serveWebPairing(writer http.ResponseWriter, request *http.Reque
 		refuseBody(writer, err, CodeInvalidRequest, "Invalid request.")
 		return
 	}
-	link, err := s.control.RemoteLink(strings.TrimSpace(req.Host))
+	link, err := s.inviteLink(strings.TrimSpace(req.Host), paired.device)
 	switch {
 	case errors.Is(err, ErrNoRemote):
 		refuse(writer, http.StatusConflict, CodeOtherDevicesOff, "Other devices are not allowed to connect. Turn that on first.")
@@ -1156,7 +1157,7 @@ func (s *Server) serveWebPairing(writer http.ResponseWriter, request *http.Reque
 		refuse(writer, http.StatusConflict, CodeNoSuchAddress, "This computer has no such address on a network.")
 		return
 	case err != nil:
-		http.Error(writer, "Cannot make a link right now.", http.StatusInternalServerError)
+		refuseInvitation(writer, err)
 		return
 	}
 	code, err := QRSVG(link)
@@ -1165,6 +1166,14 @@ func (s *Server) serveWebPairing(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 	writeJSON(writer, map[string]string{"url": link, "svg": code})
+}
+
+// inviteLink makes a pairing link for the device that asks, which the application makes where it knows who asks.
+func (s *Server) inviteLink(host, device string) (string, error) {
+	if inviting, ok := s.control.(Inviting); ok {
+		return inviting.InviteLink(host, Inviter{server: s, device: device})
+	}
+	return s.control.RemoteLink(host)
 }
 
 // serveQuit ends the application, for the paired device of whoever runs it

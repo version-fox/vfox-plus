@@ -108,7 +108,7 @@ func (g *Gateway) pairAndRemember(ctx context.Context, writer http.ResponseWrite
 	up := newUpstream(base, pinned, g.roots)
 	session, err := up.pairWith(ctx, token)
 	if err != nil {
-		up.transport.CloseIdleConnections()
+		up.end(err)
 		status := http.StatusBadGateway
 		if errors.Is(err, errRefused) {
 			status = http.StatusForbidden

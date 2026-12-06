@@ -175,6 +175,7 @@ func TestEveryRefusalHasItsCodeAndTheValuesOfItsMessage(t *testing.T) {
 		"a project that is none":                   {request{http.MethodDelete, "/api/projects?path=%2Fnope", ``}, 404, pair.CodeNoSuchProject, nil},
 		"a project that is not suggested":          {request{http.MethodPost, "/api/projects", `{"path":"/etc"}`}, 400, pair.CodeProjectNotSuggested, nil},
 		"a project without a path":                 {request{http.MethodPost, "/api/projects", `{}`}, 400, pair.CodeMissingFields, nil},
+		"a device that is none":                    {request{http.MethodDelete, "/api/devices/none", ``}, 404, pair.CodeNoSuchDevice, nil},
 		"an operation that is none":                {request{http.MethodPost, "/api/tasks", `{"operation":"bogus"}`}, 400, pair.CodeUnknownOperation, nil},
 		"a task without what it needs":             {request{http.MethodPost, "/api/tasks", `{"operation":"install","sdk":"go"}`}, 400, pair.CodeMissingFields, nil},
 		"a scope that the browser does not offer":  {request{http.MethodPost, "/api/tasks", `{"operation":"use","sdk":"go","version":"1","scope":"project","path":"/etc"}`}, 400, pair.CodeScopeNotOffered, nil},
@@ -193,6 +194,7 @@ func TestEveryRefusalHasItsCodeAndTheValuesOfItsMessage(t *testing.T) {
 		"a plugin that offers no choice":           {request{http.MethodPut, "/api/sdks/nodejs/search", `{"value":"x"}`}, 404, pair.CodeNoSearchChoice, map[string]string{"name": "nodejs"}},
 		"a plugin that cannot look":                {request{http.MethodGet, "/api/sdks/golang/detect", ``}, 404, pair.CodeDetectUnsupported, nil},
 		"a pairing without devices that connect":   {request{http.MethodPost, "/api/web/pairing", `{}`}, 200, "", nil},
+		"a session that is none":                   {request{http.MethodGet, "/api/web", ``}, 401, pair.CodeNotPaired, nil},
 	} {
 		cookie := session
 		if c.status == 401 {

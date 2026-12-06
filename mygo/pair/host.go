@@ -123,6 +123,12 @@ type Host struct {
 	accent, seed uint32
 }
 
+// The host is the control of the servers that it runs, and knows who asks for a link and how the connections change.
+var (
+	_ Control  = (*Host)(nil)
+	_ Inviting = (*Host)(nil)
+)
+
 // NewHost creates the host of the server for other devices. Nothing is served
 // until Start.
 func NewHost(workspace *state.Workspace, options HostOptions) *Host {
@@ -273,6 +279,7 @@ func (h *Host) startRemote(config webConfig) (server *Server, fingerprint string
 	if err != nil {
 		return nil, "", false, err
 	}
+	server.AddDevicesListener(h.NotifyListeners)
 	return server, fingerprint, selfSigned, nil
 }
 
@@ -353,10 +360,13 @@ func (h *Host) Status() Status {
 	return status
 }
 
-// RemoteLink implements Control: it makes a pairing link for a device on the
-// network, with host as the address of this computer in it, or the likeliest one
-// when host is empty.
-func (h *Host) RemoteLink(host string) (string, error) {
+// RemoteLink makes a pairing link of this computer for a device on the network,
+// with host as the address of this computer in it, or the likeliest one when host
+// is empty.
+func (h *Host) RemoteLink(host string) (string, error) { return h.InviteLink(host, Inviter{}) }
+
+// InviteLink implements Inviting: RemoteLink for a link that by asks for.
+func (h *Host) InviteLink(host string, by Inviter) (string, error) {
 	h.mu.Lock()
 	remote := h.remote
 	h.mu.Unlock()
@@ -391,11 +401,35 @@ func (h *Host) RemoteLink(host string) (string, error) {
 	if host == "" {
 		return "", ErrNoAddress
 	}
-	token, _, err := remote.NewToken()
+	token, err := remote.invite(by)
 	if err != nil {
 		return "", err
 	}
 	return remote.PairingURL(host, token), nil
+}
+
+// Devices lists the devices that are paired with the server for other devices,
+// none while there is no server.
+func (h *Host) Devices() []Device {
+	h.mu.Lock()
+	remote := h.remote
+	h.mu.Unlock()
+	if remote == nil {
+		return nil
+	}
+	return remote.Devices()
+}
+
+// RevokeDevice revokes a device of the server for other devices, and those that
+// it invited (see Server.Revoke).
+func (h *Host) RevokeDevice(id string) []string {
+	h.mu.Lock()
+	remote := h.remote
+	h.mu.Unlock()
+	if remote == nil {
+		return nil
+	}
+	return remote.Revoke(id)
 }
 
 // Quit implements Control: it ends the application.

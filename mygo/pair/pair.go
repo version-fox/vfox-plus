@@ -15,10 +15,7 @@
 package pair
 
 import (
-	"crypto/rand"
 	"crypto/tls"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -61,6 +58,14 @@ type Control interface {
 	Quit()
 }
 
+// Inviting is what a Control adds that knows which device asks for a pairing link,
+// as the Host does: the device that pairs with the link is then invited by it. A
+// Control without it makes the links of this computer.
+type Inviting interface {
+	// InviteLink is RemoteLink for a link that a paired device asked for.
+	InviteLink(host string, by Inviter) (string, error)
+}
+
 // Options configures a Server.
 type Options struct {
 	// Bind is the interface to listen on. Empty means DefaultBind. Only
@@ -99,13 +104,19 @@ type Server struct {
 	// crossOrigin refuses the cross-origin requests of browsers that change state.
 	crossOrigin *http.CrossOriginProtection
 	mu          sync.Mutex
-	tokens      map[string]time.Time
-	sessions    map[string]time.Time
-	ttl         time.Duration
-	sttl        time.Duration
-	workspace   *state.Workspace
-	control     Control
-	tls         bool
+	// tokens are the pairing links that were not used yet, devices the paired
+	// devices by their ID, and sessions the devices by the value of the cookie of
+	// their session.
+	tokens   map[string]invitation
+	devices  map[string]*pairedDevice
+	sessions map[string]*pairedDevice
+	// devicesChanged tells when a device was paired or revoked.
+	devicesChanged state.Notifier
+	ttl            time.Duration
+	sttl           time.Duration
+	workspace      *state.Workspace
+	control        Control
+	tls            bool
 }
 
 // NewServer starts a pairing server, by default on the loopback interface.
@@ -147,8 +158,9 @@ func NewServer(options Options) (*Server, error) {
 	server := &Server{
 		listener:    listener,
 		crossOrigin: http.NewCrossOriginProtection(),
-		tokens:      make(map[string]time.Time),
-		sessions:    make(map[string]time.Time),
+		tokens:      make(map[string]invitation),
+		devices:     make(map[string]*pairedDevice),
+		sessions:    make(map[string]*pairedDevice),
 		ttl:         ttl,
 		sttl:        options.SessionTTL,
 		workspace:   options.Workspace,
@@ -161,6 +173,9 @@ func NewServer(options Options) (*Server, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/auth/connect/", server.serveConnect)
 	mux.HandleFunc("/api/token", server.serveToken)
+	mux.HandleFunc("/api/session/renew", server.serveRenew)
+	mux.HandleFunc("/api/devices", server.serveDevices)
+	mux.HandleFunc("/api/devices/{id}", server.serveDevice)
 	mux.HandleFunc("/api/inventory", server.serveInventory)
 	mux.HandleFunc("/api/sdks/", server.serveSdks)
 	mux.HandleFunc("/api/doctor", server.serveDoctor)
@@ -216,24 +231,12 @@ func (s *Server) BaseURL() string {
 	return s.scheme() + "://" + host + ":" + port
 }
 
-// NewToken creates a one-time pairing link. Expired unused tokens are swept
-// along the way, so minting links for more browsers cannot grow the map
-// without bound on a long-lived server.
+// NewToken creates a one-time pairing link of this computer.
 func (s *Server) NewToken() (token string, url string, err error) {
-	var bytes [16]byte
-	if _, err := rand.Read(bytes[:]); err != nil {
+	token, err = s.invite(Inviter{})
+	if err != nil {
 		return "", "", err
 	}
-	token = hex.EncodeToString(bytes[:])
-	now := time.Now()
-	s.mu.Lock()
-	for known, expiry := range s.tokens {
-		if !now.Before(expiry) {
-			delete(s.tokens, known)
-		}
-	}
-	s.tokens[token] = now.Add(s.ttl)
-	s.mu.Unlock()
 	return token, s.BaseURL() + "/auth/connect/" + token, nil
 }
 
@@ -255,52 +258,11 @@ func (s *Server) Close() error {
 	return err
 }
 
-// takeToken consumes token. It reports whether the token was valid, unused
-// and unexpired.
-func (s *Server) takeToken(token string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	expiry, ok := s.tokens[token]
-	if !ok {
-		return false
-	}
-	delete(s.tokens, token)
-	return time.Now().Before(expiry)
-}
-
-// newSession issues a session cookie value for a paired browser.
-func (s *Server) newSession() string {
-	var bytes [16]byte
-	if _, err := rand.Read(bytes[:]); err != nil {
-		// rand.Read only fails when the operating system is out of entropy;
-		// fall back to a timestamped value rather than refusing to pair.
-		return fmt.Sprintf("fallback-%d", time.Now().UnixNano())
-	}
-	session := hex.EncodeToString(bytes[:])
-	s.mu.Lock()
-	s.sessions[session] = time.Now()
-	s.mu.Unlock()
-	return session
-}
-
 // hasSession reports whether the request carries a paired session that has
-// not expired yet. Expired sessions are dropped.
+// not expired yet.
 func (s *Server) hasSession(request *http.Request) bool {
-	cookie, err := request.Cookie("vfox-plus-session")
-	if err != nil {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	created, ok := s.sessions[cookie.Value]
-	if !ok {
-		return false
-	}
-	if s.sttl > 0 && time.Since(created) > s.sttl {
-		delete(s.sessions, cookie.Value)
-		return false
-	}
-	return true
+	_, ok := s.authenticate(request)
+	return ok
 }
 
 // publicURL renders a pairing path with the host the client used, so that a
@@ -330,23 +292,17 @@ func (s *Server) portSuffix() string {
 // browser to: the interface is the gateway's.
 func (s *Server) serveConnect(writer http.ResponseWriter, request *http.Request) {
 	token := strings.TrimPrefix(request.URL.Path, "/auth/connect/")
-	if token == "" || strings.Contains(token, "/") || !s.takeToken(token) {
+	var value string
+	ok := token != "" && !strings.Contains(token, "/")
+	if ok {
+		value, ok = s.redeem(token, request)
+	}
+	if !ok {
+		// In plain text: a pairing link may be opened in a browser, which shows it.
 		http.Error(writer, "This pairing link is invalid, already used or expired. Open vfox+ on the computer, go to Settings and get a new one.", http.StatusForbidden)
 		return
 	}
-	session := s.newSession()
-	// Secure unconditionally: loopback origins (localhost, 127.0.0.1) are
-	// trustworthy, so browsers send Secure cookies back over plain HTTP
-	// there; every non-loopback bind serves HTTPS, where Secure is required.
-	// Static analysis (CodeQL, gosec) only accepts the literal.
-	http.SetCookie(writer, &http.Cookie{
-		Name:     "vfox-plus-session",
-		Value:    session,
-		Path:     "/",
-		Secure:   true,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
+	setSession(writer, value)
 	writer.WriteHeader(http.StatusNoContent)
 }
 
@@ -355,15 +311,23 @@ func (s *Server) serveConnect(writer http.ResponseWriter, request *http.Request)
 // computer. It renders the link with the host the caller used, which is the
 // reachable address behind a port mapping.
 func (s *Server) serveToken(writer http.ResponseWriter, request *http.Request) {
-	if !s.hasSession(request) {
-		http.Error(writer, "Not paired. Open a pairing link first.", http.StatusUnauthorized)
+	paired, ok := s.pairedSession(writer, request)
+	if !ok {
 		return
 	}
-	token, _, err := s.NewToken()
+	token, err := s.invite(Inviter{server: s, device: paired.device})
 	if err != nil {
-		http.Error(writer, "Cannot mint a link right now.", http.StatusInternalServerError)
+		refuseInvitation(writer, err)
 		return
 	}
-	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(writer).Encode(map[string]string{"url": s.publicURL(request, token)})
+	writeJSON(writer, map[string]string{"url": s.publicURL(request, token)})
+}
+
+// refuseInvitation answers why no pairing link was made for a device.
+func refuseInvitation(writer http.ResponseWriter, err error) {
+	if errors.Is(err, errInviterGone) {
+		refuse(writer, http.StatusUnauthorized, CodeNotPaired, notPaired)
+		return
+	}
+	refuse(writer, http.StatusInternalServerError, CodeServerFailed, "Cannot make a link right now.")
 }
