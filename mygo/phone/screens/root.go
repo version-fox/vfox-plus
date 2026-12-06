@@ -111,6 +111,13 @@ type Root struct {
 	// when the user chose nothing. It blocks until the user answers, so it runs in the
 	// background. It is a field so that the tests answer for the user; see pickPluginFile.
 	pickFile func(ctx context.Context) (string, error)
+
+	// openCamera makes the camera of the pairing page. It is a field so that the tests, which
+	// have no camera, count what the screens do with one; see openSystemCamera.
+	openCamera func() (pairCamera, error)
+	// camera is the pairing page whose camera is open, nil without one (see
+	// releaseHiddenCamera). Only the frames use it, on the main thread.
+	camera *pairReading
 }
 
 // New loads the icons of the interface, and assembles the app: a router, which
@@ -143,7 +150,7 @@ func New() (*Root, error) {
 	router := ui.NewRouter(app.RootPath)
 	theme := kit.NewTheme(seedColor, false, false, 1)
 	root := &Root{router: router, env: kit.NewEnv(theme), uiTheme: theme.UI(), service: service, pickFile: pickPluginFile,
-		free: debug.FreeOSMemory}
+		openCamera: openSystemCamera, free: debug.FreeOSMemory}
 	root.env.Painting = root.restAfterFrames
 	root.app = app.New(routerHistory{router: router})
 	root.seen = service.Status().Session
@@ -261,6 +268,7 @@ func (r *Root) View(c *ui.Context) {
 		r.env.SnackbarRoom = r.dockRoom
 		c.Invalidate()
 	}
+	r.releaseHiddenCamera()
 	r.env.LayoutDialogs(k)
 	r.env.LayoutSnackbars(k)
 }
