@@ -112,7 +112,7 @@ type Service struct {
 	installers cache[string, remote.Installer]
 	offers     cache[string, bool]
 	// seen are the failed tasks that the person has seen (see Unseen).
-	seen map[taskIdentity]bool
+	seen map[TaskIdentity]bool
 }
 
 // DefaultRetryDelay is the pause between two tries to reach the computer, after
@@ -541,7 +541,7 @@ func (s *Service) resetCachesLocked() {
 	s.logs = newCache[int, string](logLimit)
 	s.installers = newCache[string, remote.Installer](installerLimit)
 	s.offers = newCache[string, bool](installerLimit)
-	s.seen = map[taskIdentity]bool{}
+	s.seen = map[TaskIdentity]bool{}
 	s.resetEnvironmentLocked()
 }
 

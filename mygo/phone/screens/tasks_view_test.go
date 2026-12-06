@@ -192,3 +192,30 @@ func TestAFinishedTaskIsAnnouncedOnce(t *testing.T) {
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Task succeeded.")
 }
+
+// A task of the computer that was paired before is not the one of the new computer
+// that has its number: the end of the new computer's task #1, which ended before
+// the phone saw it, is not announced as news.
+func TestATaskOfANewComputerIsNotTheEndOfOneOfTheOld(t *testing.T) {
+	task := func(sdk, version, status, created string) string {
+		return `[{"id":1,"operation":"install","sdk":"` + sdk + `","version":"` + version + `","status":"` + status +
+			`","commandLine":"","createdAt":"` + created + `","log":[],"droppedLines":0}]`
+	}
+	before := newPairDesktop(t)
+	before.taskList = task("go", "1.23.0", remote.TaskRunning, "2026-12-01T10:00:00Z")
+	after := newPairDesktop(t)
+	after.taskList = task("nodejs", "22.0.0", remote.TaskSucceeded, "2026-11-30T09:00:00Z")
+	root := pairSavedRoot(t, before.server.URL, before.certificate, true)
+	pairStartService(t, root)
+	tt := ui.NewTester(root.View, 480, 900)
+	pairWaitFor(t, tt, "Install go@1.23.0")
+
+	root.OpenURL(after.deepLink())
+	pairWaitFor(t, tt, "Trust and pair")
+	envClick(t, tt, "Trust and pair")
+	pairWaitFor(t, tt, "Install nodejs@22.0.0")
+	tt.Frame()
+	if said := i18n.TextIn(i18n.English, "taskSucceeded"); hasText(tt, said) {
+		t.Errorf("the task of the new computer that ended long ago is said to have ended: %q", tt.Texts())
+	}
+}

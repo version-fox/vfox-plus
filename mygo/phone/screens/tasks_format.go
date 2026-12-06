@@ -22,6 +22,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
@@ -146,9 +147,11 @@ func taskFailureText(task remote.Task) string {
 // taskWatch finds the tasks that ended since the last look, which the window
 // reports as messages, as the web does. The first look only records the statuses,
 // since the tasks that ended before it are not news. A task that is new since the
-// last look, and has ended by then, is not reported either.
+// last look, and has ended by then, is not reported either. A task of another
+// computer, or of another run of its application, is another task even where it has
+// the number of one that was watched (app.TaskIdentity).
 type taskWatch struct {
-	seen   map[int]string
+	seen   map[app.TaskIdentity]string
 	looked bool
 	// place names the environment of a task in its message, when it returns one; nil
 	// names none.
@@ -166,13 +169,14 @@ type taskEnd struct {
 // tasks; a task that the computer no longer lists is forgotten.
 func (w *taskWatch) observe(tasks []remote.Task) []taskEnd {
 	var ends []taskEnd
-	next := make(map[int]string, len(tasks))
+	next := make(map[app.TaskIdentity]string, len(tasks))
 	for _, task := range tasks {
-		next[task.ID] = task.Status
+		identity := app.IdentityOf(task)
+		next[identity] = task.Status
 		if !w.looked {
 			continue
 		}
-		if prev := w.seen[task.ID]; prev != remote.TaskQueued && prev != remote.TaskRunning {
+		if prev := w.seen[identity]; prev != remote.TaskQueued && prev != remote.TaskRunning {
 			continue
 		}
 		message := ""

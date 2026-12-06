@@ -21,16 +21,17 @@ package app
 
 import "github.com/version-fox/vfox-plus/mygo/phone/remote"
 
-// taskIdentity tells a task from every other, also from those of another run of the
-// application of the computer, which numbers its tasks from one again.
-type taskIdentity struct {
+// TaskIdentity tells a task from every other, also from those of another computer
+// and of another run of the application of one, which numbers its tasks from one
+// again.
+type TaskIdentity struct {
 	id      int
 	created string
 }
 
-// identityOf is the identity of task.
-func identityOf(task remote.Task) taskIdentity {
-	return taskIdentity{id: task.ID, created: task.CreatedAt}
+// IdentityOf is the identity of task.
+func IdentityOf(task remote.Task) TaskIdentity {
+	return TaskIdentity{id: task.ID, created: task.CreatedAt}
 }
 
 // Unseen reports whether task failed and the person has not seen the failure.
@@ -40,7 +41,7 @@ func (s *Service) Unseen(task remote.Task) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.seen[identityOf(task)]
+	return !s.seen[IdentityOf(task)]
 }
 
 // SeeFailures marks every failed task that the phone has read as seen: the person
@@ -55,10 +56,10 @@ func (s *Service) SeeFailures() {
 	}
 	// The failures of tasks that the computer forgot are of no use, so only the
 	// listed ones are kept.
-	seen := make(map[taskIdentity]bool)
+	seen := make(map[TaskIdentity]bool)
 	for _, task := range tasks {
 		if task.Status == remote.TaskFailed {
-			seen[identityOf(task)] = true
+			seen[IdentityOf(task)] = true
 		}
 	}
 	s.seen = seen
