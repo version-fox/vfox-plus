@@ -45,9 +45,76 @@ func TestTheArgumentsAreAUserAnExtensionAndACommand(t *testing.T) {
 	}
 }
 
+func TestTheMonitorIsOfTheSizeThatTheCallerAsksFor(t *testing.T) {
+	o, err := parseArgs([]string{"echo"})
+	if err != nil || o.monitor != "1280x800" {
+		t.Fatalf("the default monitor of %+v is not 1280x800: %v", o, err)
+	}
+	o, err = parseArgs([]string{"--monitor", "1440x1300", "--extension", "none", "echo"})
+	if err != nil || o.monitor != "1440x1300" || o.extension != "none" {
+		t.Errorf("options = %+v: %v", o, err)
+	}
+	for _, bad := range []string{"", "1440", "1440x", "x1300", "0x1300", "1440x0", "14x13", "1440X1300", "1440x1300x24", "1440x1300@60", "1e3x1300", " 1440x1300"} {
+		if _, err := parseArgs([]string{"--monitor", bad, "echo"}); err == nil || !strings.Contains(err.Error(), "WIDTHxHEIGHT") {
+			t.Errorf("the monitor %q is taken: %v", bad, err)
+		}
+	}
+}
+
+func TestSettingsAreGivenAsSchemaKeyAndValueAndReachTheSessionInTheirOrder(t *testing.T) {
+	o, err := parseArgs([]string{
+		"--set", "org.gnome.mutter:auto-maximize=false", "--set", "org.gnome.desktop.session:idle-delay=0",
+		"--set", "org.gnome.shell:favorite-apps=['a.desktop', 'b=c.desktop']", "--monitor", "1440x1300", "echo", "--set", "x",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []setting{
+		{"org.gnome.mutter", "auto-maximize", "false"},
+		{"org.gnome.desktop.session", "idle-delay", "0"},
+		{"org.gnome.shell", "favorite-apps", "['a.desktop', 'b=c.desktop']"},
+	}
+	if !slices.Equal(o.settings, want) || !slices.Equal(o.command, []string{"echo", "--set", "x"}) {
+		t.Fatalf("settings = %v, command = %q", o.settings, o.command)
+	}
+	// What the caller asked for is what the part inside the session gets, which parses it again.
+	inside, err := parseArgs(inSessionArgs(o)[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inside.inSession || !slices.Equal(inside.settings, want) || inside.monitor != "1440x1300" || inside.extension != defaultExtension ||
+		inside.user != "tester" || !slices.Equal(inside.command, o.command) {
+		t.Errorf("the session gets %+v, from %+v", inside, o)
+	}
+	for _, bad := range []string{"", "org.gnome.mutter", "org.gnome.mutter:auto-maximize", "org.gnome.mutter:auto-maximize=", ":key=value", "schema:=value", "schema key:k=v", "schema:k k=v"} {
+		if _, err := parseArgs([]string{"--set", bad, "echo"}); err == nil || !strings.Contains(err.Error(), "SCHEMA:KEY=VALUE") {
+			t.Errorf("--set %q is taken: %v", bad, err)
+		}
+	}
+}
+
 func TestTheExtensionIsEnabledByTheSettingOfTheShell(t *testing.T) {
 	if got := enabledExtensions("ubuntu-appindicators@ubuntu.com"); got != "['ubuntu-appindicators@ubuntu.com']" {
 		t.Errorf("setting = %q", got)
+	}
+	// A session without an extension enables none, which is not the extension named "none".
+	if got := enabledExtensions("none"); got != "@as []" {
+		t.Errorf("setting of a session without an extension = %q", got)
+	}
+}
+
+func TestTheShellIsUpWhenItSaysItHasStartedUp(t *testing.T) {
+	for answer, want := range map[string]bool{
+		"bs true \"true\"\n":                            true,
+		"bs true \"false\"\n":                           false,
+		"bs false \"\"\n":                               false,
+		"bs false \"TypeError: Main is not defined\"\n": false,
+		"": false,
+		"Failed to call method: no such object\n": false,
+	} {
+		if got := startedUp(answer); got != want {
+			t.Errorf("startedUp(%q) = %v, want %v", answer, got, want)
+		}
 	}
 }
 
