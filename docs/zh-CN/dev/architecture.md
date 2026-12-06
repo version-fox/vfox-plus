@@ -352,14 +352,20 @@ flowchart TB
   拒绝启动。证书是 `webCertificate` 与 `webKey` 指定的那一份，或由应用在设置旁为自己生成的（`EnsureServerCert`），
   设置里显示它的指纹供核对。*配对手机*为它生成链接（`Host.RemoteLink`），链接里带用户选的本机地址，并画成二维码
   （`pair.QRMatrix`）。关闭它会关掉服务器和它持有的所有连接，已配对页面的 server-sent events 也在内，会话随之结束。
-  端口被占用，或证书加载失败，设置会用 `Status.RemoteError` 说明。
+  端口被占用，或证书加载失败，设置会用 `Status.RemoteError` 说明。用户更换端口时，端口若被别的程序占用，会在保存任何东西之前
+  被拒绝，正在运行的服务器不受影响（`Host.Change`，它先绑定新端口）。
 - **公网地址**让电脑所在网络之外的设备也能连接。设置 `webPublicAddress` 写明用户自己的反向代理、隧道或网关在哪里发布服务器。
   设置里的开关*公网隧道*则改用 Cloudflare 快速隧道发布（`pair.Tunnel`），开启前先确认：应用运行 `cloudflared`（依次取
   `VFOX_PLUS_CLOUDFLARED` 指定的、应用旁边的、下载过的与 `PATH` 上的；都没有时下载一次固定版本并用 SHA-256 校验，
-  见 `pair/cloudflared.go`），取它打印的随机 `trycloudflare.com` 地址，随服务器一起结束。配对链接与二维码带的是公网地址。
+  见 `pair/cloudflared.go`），取它打印的随机 `trycloudflare.com` 地址，随服务器一起结束。配对链接与二维码带的是公网地址。隧道因 `cloudflared` 退出而自己结束时，
+  会连同它的地址一起撤下，设置会说明原因（`Status.TunnelError`）。
 - **设置立即生效。**`Host` 监听设置并应用差异（`Host.Apply`）；它再通知自己的监听者，窗口据此重绘，已配对的页面通过
   `web` 事件得知。
-- **已配对的页面**可以改变其他设备如何连接，并退出应用（`PUT /api/web`、`POST /api/quit`，仅限同源且已配对）。
+- **已配对的页面**可以改变其他设备如何连接，并退出应用（`PUT /api/web`、`POST /api/quit`，仅限同源且已配对）。会结束它们自己
+  连接的改动先应答，稍后再应用。
+- **已配对的设备**由服务器记录（`mygo/pair/devices.go`）：每台有 ID、它的 `User-Agent` 所说的身份、谁邀请了它，以及一个它会续期
+  或会结束的会话。设置列出并撤销它们：撤销会结束这台设备以及它所邀请的设备的会话，连同链接和流（`Host.Devices`、`Host.Revoke`），
+  与[远端协议](remote-protocol.md#设备)里的路由一样。
 - **端到端构建**（`e2e` 标签）在 `VFOX_PLUS_E2E_LINK` 指定了存放链接的文件时，还会启动一个回环服务器（`LocalLink`）。那个链接用来把网关与应用配对，工具经由该网关为界面拍照与测量。发布的构建没有它
   （`mygo/pair/loopback_e2e.go` 与 `loopback_off.go`）。
 
@@ -558,7 +564,7 @@ flowchart LR
   （`127.1`、`2130706433`、`0x7f.1`）既不是主机名也不是地址，主机名用不到的字符同样不行。关于地址，说的仅此而已。
   人可以指定哪些主机并不受限制，因为实例可能在任何地方，而与网关配对的人被信任可以这样做（用户指南里这么说）；
   运行网关的人授权的目标清单才能限制它，网关没有这样的清单。
-- **网关自己提供什么，什么属于实例。** 页面 `/`、`/auth/connect/`、`/api/token`、`/gateway/` 下的表单、
+- **网关自己提供什么，什么属于实例。** 页面 `/`、`/auth/connect/`、`/api/token`、`/api/session/renew`（对浏览器一律拒绝）、`/gateway/` 下的表单、
   `/app` 的界面页面及其清单 `/manifest.webmanifest` 属于网关（见[远端协议](remote-protocol.md#网关)）。
   实例不提供页面。`/api/*` 的路由属于实例，由 `httputil.ReverseProxy` 带着网关的会话转发；页面调用它们，
   而页面与网关由同一份源码构建，所以网关与实例的版本不同时，它们对路由的看法可能不一致。事件随到随发。
@@ -566,9 +572,11 @@ flowchart LR
   `Forwarded`、`X-Forwarded-*`、`X-Real-Ip` 和 `Sec-Fetch-*`：实例会拒绝来源指向另一台主机的修改，而网关在转发前
   已用 `http.CrossOriginProtection` 按自己的来源检查过），并去掉应答里的 `Set-Cookie`。
 - **保持配对。** 实例的会话 24 小时，随实例结束。`keepPaired` 在网关启动时和之后每六小时续期一次：用
-  `GET /api/token`（已配对设备可以为第二台设备生成链接），再用那个链接配对；连不上的实例五分钟后重试，会话
+  `POST /api/session/renew`，让实例里的同一台设备换一个新会话；连不上的实例五分钟后重试，会话
   保留，因为实例可能在会话结束前恢复；实例返回 `401` 就把会话标记为结束（`invalidate`），网关的页面
-  请人给新链接。请求总以开始时的实例和会话结束，哪怕网关中途重新配对了。
+  请人给新链接。续期会让之前的会话结束，所以一个带着旧会话在路上、并因此被拒绝的请求，会用新会话重发
+  （`instanceRoundTripper`），除非它的请求体太大、没有留下。网关转发的东西随配对结束：每个配对有一个上下文，网关离开这个配对时
+  （改与另一个实例配对、忘记实例，或得知会话已结束）就取消它，为它转发的请求与事件流随之结束；续期保留这个上下文。
 - **它记住什么。** `gateway.json`（权限 `0600`：里面有它在实例处的会话，和人核对过的实例证书）和网关自己的证书——由
   `pair.EnsureServerCert` 生成的 `serve-cert.pem` 与 `serve-key.pem`，或人放进去的 `cert.pem` 与 `key.pem`——都在
   用户配置目录的 `vfox-plus-gateway` 下（镜像里是一个卷）。浏览器的会话不记：重新启动的网关会打印新链接。

@@ -63,9 +63,13 @@ from nothing each time the container is made.
    | ![The interface of vfox-plus in a browser, served through the gateway](https://iili.io/oCC86HN.png) | ![The page of the gateway once it is paired: the address of vfox-plus and the certificate that it trusts](https://iili.io/oBr3aNS.png) |
 
 The session of the gateway at vfox-plus lasts a day, like that of a phone, and the gateway
-renews it every few hours for as long as it runs. When vfox-plus quits or starts again its
-sessions end: the page of the gateway says so, and you paste a new link. While vfox-plus is
-not running, the interface says that it cannot be reached.
+renews it every few hours for as long as it runs. It stays the same device of vfox-plus all
+along: its settings list it as a gateway under *Paired devices*. When vfox-plus quits or starts
+again its sessions end, and so does the session of the gateway when you revoke it there: the page
+of the gateway says so, and you paste a new link. Revoking the gateway revokes the phones that
+were paired through the interface that it shows, too. A vfox-plus that is older than the gateway
+cannot renew its session, which then ends after a day, so keep the two at one version. While
+vfox-plus is not running, the interface says that it cannot be reached.
 
 Good to know:
 

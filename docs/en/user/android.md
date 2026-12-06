@@ -176,8 +176,8 @@ seconds, a strip at the top says *The computer did not answer. Check the network
 and that vfox+ runs on the computer.* and offers **Retry** (重试).
 
 If the session has ended, the pairing page shows *This phone must pair again* (需要重新配对).
-That happens after vfox-plus on the PC restarts, after *Other devices* is turned off, and
-when the session of 24 hours expires. So does a phone that the app was restored to from a backup,
+That happens after vfox-plus on the PC restarts, after *Other devices* is turned off, after the
+phone is revoked on the PC, and when the session of 24 hours expires. So does a phone that the app was restored to from a backup,
 such as a new one: a backup holds the saved PC, but nothing that signs in. Copy the new link on the
 PC, then on the pairing page tap **Paste** (粘贴) and **Connect** (连接).
 
@@ -196,4 +196,5 @@ fingerprint in the settings of the PC, as in step 5.
   the phone.
 - **The certificate, the public address and the public tunnel** are set on the PC only.
 - **Disconnect** forgets the PC on this phone only. The PC keeps the session until it
-  expires, after 24 hours; the PC does not revoke it.
+  expires, after 24 hours, unless you revoke the phone there (*Settings → Other devices → Paired
+  devices*); the PC does not revoke it by itself.

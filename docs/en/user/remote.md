@@ -22,7 +22,9 @@ that you trust.
 | ![The question that asks whether other devices may connect](https://iili.io/oC55vG2.png) | ![The settings with other devices allowed: the port, the code that pairs a phone and the certificate](https://iili.io/oC55PTb.png) |
 
 - vfox-plus listens on the **port** that the settings show, 8369 unless you change it. The
-  firewall of this computer has to allow it.
+  firewall of this computer has to allow it. A port that another program has is refused: vfox-plus
+  says so and keeps the port that it had. Moving to another port ends the connections of the
+  devices, which then have to pair again.
 - Beyond your own network, vfox-plus is only reachable where something else publishes it: a
   reverse proxy, a tunnel, or the [gateway](gateway.md). Put that address — such as
   `https://vfox.example.com` — in **Public address** and the pairing links and the code use
@@ -41,8 +43,11 @@ that you trust.
   check it, is in the *Certificate* row of the settings. A computer that is on more than one
   network, or that has a public address, offers each address under the code: choose the one
   that the phone reaches. The link works once and expires after five minutes.
-- A paired device keeps its session for 24 hours. Turning *Other devices* off, or closing
-  vfox-plus, ends the connections of all of them at once, and they have to pair again.
+- A paired device keeps its session for 24 hours, and the gateway renews its own by itself, so
+  it stays paired for as long as it can reach vfox-plus. Turning *Other devices* off, changing the
+  port or closing vfox-plus ends the sessions sooner, those of all the devices at once, and they
+  have to pair again. You can also end the access of one device (see
+  [Paired devices](#paired-devices)).
 
 | The code and the link of *Pair a phone*, on the computer | The same code, in the settings of the interface that the gateway shows |
 | --- | --- |
@@ -56,6 +61,18 @@ pairs a phone. The interface shows it in a dialog, with the link, *Copy link*, *
 the fingerprint of the certificate.
 
 ![The connections in the settings of a paired interface, on a phone](https://iili.io/oBr2aCg.png)
+
+### Paired devices
+
+While devices are paired, *Settings → Other devices* lists them under *Paired devices*: a
+browser, the gateway or a phone, with where it paired from, when it paired and when it last
+asked for something. The list appears once a device has paired, and a device whose session
+ended, because nothing renewed it, drops off it.
+
+To end the access of one device, choose *Revoke* on its row and confirm. Its session ends at
+once, and so do the sessions of the devices that it invited: a phone that you paired through the
+gateway, say, is revoked with the gateway. The links that they made and nobody used stop
+working, too. A device that was revoked can pair again with a new link.
 
 ## Publishing to the internet
 
@@ -72,12 +89,13 @@ something that publishes it.
   it on downloads it (about 50 MB) from Cloudflare's GitHub release and checks its SHA-256.
   The address is random, such as
   `https://one-two-three.trycloudflare.com`, and changes at every start. It ends when you
-  turn the switch off or quit vfox+.
+  turn the switch off or quit vfox+, and when the tunnel program stops by itself: the switch
+  then shows that the tunnel stopped and why, and the address is gone.
 
 The tunnel carries the traffic of the gateways, phones and other devices that connect
 through it past Cloudflare; quick tunnels are meant for short-lived use, without a promise
-of uptime. What protects vfox-plus is the pairing: a device still needs a one-time link, and
-the session lasts 24 hours.
+of uptime. What protects vfox-plus is the pairing: a device still needs a one-time link, a
+session lasts 24 hours unless it is renewed, and you can revoke a device at any time.
 
 ## Lightweight mode
 

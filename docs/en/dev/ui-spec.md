@@ -738,12 +738,21 @@ Grouped in segmented lists:
   and refused when it is not a port from 1024 to 65535), the public address (`settingsWebPublicAddress`, a
   text field for the address at which a reverse proxy, a tunnel or the gateway publishes the application,
   which the pairing links and the code then carry), the public tunnel (`settingsPublish`, a switch that
-  asks for a confirmation first: a Cloudflare quick tunnel), *Pair a phone* (`webPair`: the addresses of
+  asks for a confirmation first: a Cloudflare quick tunnel; when the tunnel ends on its own, its subtitle says
+  that it stopped and why, `settingsPublishEnded`), *Pair a phone* (`webPair`: the addresses of
   the computer, and a dialog with the QR code of a pairing link, the link, the choice among the
   addresses when there are several, and `webPairNew`; the dialog of the web interface also shows
   the fingerprint of the certificate, for the device that compares it) and the certificate (`webCertificate`: made by
   the application, or the files of the user, with the SHA-256 fingerprint in lines that can be
-  selected). While the lightweight mode is on and other devices are allowed, *Quit vfox+* (`webQuit`,
+  selected). Once a device is paired, a group of its own follows the list: *Paired devices* (`webDevices`). It
+  has a row for each device, led by an avatar (the same icon on every row would not tell them apart), titled by
+  what the device is (`webDeviceBrowser`, `webDeviceGateway`, `webDevicePhone` or `webDeviceOther`, and what it says
+  of itself after a dot, such as *Browser · Firefox · Windows*), whose lines say when it paired and when it was last
+  seen (`webDeviceSeen`), the address it paired from (`webDeviceFrom`) and which device invited it
+  (`webDeviceInvitedBy`, or `webDeviceInvitedByGone` when that one is paired no longer), and ends in a button
+  *Revoke* (`webDeviceRevoke`) that asks first, in a dialog of the destructive kind (`webDeviceRevokeTitle`,
+  `webDeviceRevokeBody`). While no device is paired the group is left out: an empty list would say nothing that the code
+  above does not. While the lightweight mode is on and other devices are allowed, *Quit vfox+* (`webQuit`,
   after a confirmation) ends the application, which closing the window no longer does. With no
   window, the application has an icon in the tray (`trayToolTip` says what it is) whose menu has
   *Open vfox+* (`trayOpen`) and *Quit vfox+* (`webQuit`, without a confirmation: there is no window

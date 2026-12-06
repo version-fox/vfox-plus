@@ -454,11 +454,17 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   网页界面，所以没有给它的开关。轻量模式（`settingsLightweight`，让应用在没有窗口时为其他设备继续运行的开关；
   需要其他设备，关闭时副标题会这么说，`settingsNeedsOtherDevices`）。允许其他设备时，列表增加端口（`settingsWebPort`，文本框，按 Enter 或离开文本框时保存，
   不是 1024 到 65535 的端口会被拒绝）、公网地址（`settingsWebPublicAddress`，文本框：反向代理、隧道或网关发布
-应用所用的地址，配对链接与二维码会带上它）、公网隧道（`settingsPublish`，先要求确认的开关：Cloudflare 快速隧道）、
+应用所用的地址，配对链接与二维码会带上它）、公网隧道（`settingsPublish`，先要求确认的开关：Cloudflare 快速隧道；隧道自己结束时，
+  副标题会说明它已停止及原因，`settingsPublishEnded`）、
 *配对手机*（`webPair`：本机的地址，以及一个对话框，里面有配对链接的
   二维码、链接本身、本机有多个地址时的地址选择，和 `webPairNew`；网页界面的对话框还显示证书指纹，
   供另一台设备核对），以及证书（`webCertificate`：
-  由应用生成，或用户自己的文件，SHA-256 指纹分行显示且可选中）。轻量模式开启且其他设备已允许时，
+  由应用生成，或用户自己的文件，SHA-256 指纹分行显示且可选中）。有设备配对之后，列表后面多出单独的一组：*已配对设备*（`webDevices`）。
+  每台设备一行，前面是头像（每行都用同一个图标就分不出谁是谁），标题是设备是什么（`webDeviceBrowser`、`webDeviceGateway`、
+  `webDevicePhone` 或 `webDeviceOther`，后面用间隔号接上它自报的内容，如*浏览器 · Firefox · Windows*），各行说明它什么时候配对、
+  最近什么时候有请求（`webDeviceSeen`）、从哪个地址配对（`webDeviceFrom`）、由哪台设备邀请（`webDeviceInvitedBy`，那台设备已不再配对时
+  是 `webDeviceInvitedByGone`），末尾是*撤销*按钮（`webDeviceRevoke`），点击后先确认，对话框是破坏性的那种（`webDeviceRevokeTitle`、
+  `webDeviceRevokeBody`）。没有设备配对时这一组不显示：空列表说不出上面的二维码没说过的东西。轻量模式开启且其他设备已允许时，
   *退出 vfox+*（`webQuit`，先确认）结束应用，因为关闭窗口不再退出它。没有窗口时，应用在托盘里有一个
   图标（`trayToolTip` 说明它是什么），菜单有*打开 vfox+*（`trayOpen`）和*退出 vfox+*（`webQuit`，不再确认：没有窗口可以问）。图标是应用图标的狐狸，不带底板；见
   [架构](architecture.md#托盘)。

@@ -445,7 +445,9 @@ flowchart TB
   that the user chooses in it, and draws it as a QR code (`pair.QRMatrix`). Turning it off closes
   the server and every connection it holds, the server-sent events of the paired pages included,
   and with it the sessions. A port that is taken, or a certificate that does not load, is what the
-  settings report: `Status.RemoteError`.
+  settings report: `Status.RemoteError`. A port that another program has when the person changes it
+  is refused before anything is saved, and the server that was running is left alone (`Host.Change`,
+  which binds the new port first).
 - **A public address** lets a device outside the network of the computer connect. The setting
   `webPublicAddress` names where a reverse proxy, a tunnel or the gateway of the person publishes
   the server. The switch *Public tunnel* of the settings publishes it through a Cloudflare quick
@@ -453,12 +455,18 @@ flowchart TB
   that `VFOX_PLUS_CLOUDFLARED` names, one beside the application or on `PATH`, or a pinned release
   that it downloads once and checks by its SHA-256, `pair/cloudflared.go`), takes the random
   `trycloudflare.com` address that it prints, and ends it with the server. Pairing links and the
-  code carry the public address.
+  code carry the public address. A tunnel that ends on its own, because `cloudflared` exits, is taken
+  down with its address, and the settings say why (`Status.TunnelError`).
 - **Settings are applied at once.** `Host` listens to the settings and applies the difference
   (`Host.Apply`); it notifies its own listeners, which the window redraws on and the paired pages
   learn of by a `web` event.
 - **The paired pages** can change how other devices connect, and quit the application
-  (`PUT /api/web`, `POST /api/quit`, same-origin and paired only).
+  (`PUT /api/web`, `POST /api/quit`, same-origin and paired only). A change that ends their own
+  connection is answered first and applied a moment later.
+- **The paired devices** are recorded by the server (`mygo/pair/devices.go`): each has an ID, what its
+  `User-Agent` said it is, who invited it, and a session that it renews or that ends. The settings list
+  them and revoke them, which ends the session of a device and of those that it invited, with the links and the
+  streams (`Host.Devices`, `Host.Revoke`), as the routes of [the remote protocol](remote-protocol.md#devices) do.
 - **The end-to-end build** (the `e2e` tag) also starts a loopback server (`LocalLink`), when `VFOX_PLUS_E2E_LINK`
   names the file for its link. That link pairs the gateway that the tools picture and measure the interface through. The builds that are released have none
   (`mygo/pair/loopback_e2e.go` and `loopback_off.go`).
@@ -726,8 +734,8 @@ flowchart LR
   so); a list of the targets that the person who runs the gateway authorizes would restrict it, and the
   gateway has none.
 - **What the gateway serves, and what is the instance's.** The page `/`, `/auth/connect/`, `/api/token`,
-  the forms under `/gateway/`, the page of the interface at `/app` and its manifest at `/manifest.webmanifest`
-  are the gateway's (see [the remote protocol](remote-protocol.md#the-gateway)). The instance serves no page.
+  `/api/session/renew` (which it refuses to the browsers), the forms under `/gateway/`, the page of the
+  interface at `/app` and its manifest at `/manifest.webmanifest` are the gateway's (see [the remote protocol](remote-protocol.md#the-gateway)). The instance serves no page.
   The routes of `/api/*` are the instance's, forwarded by `httputil.ReverseProxy` with the session of the
   gateway. The page calls them, and it is built from the same sources as the gateway, so a gateway and an
   instance of different versions may disagree about the routes. The events are flushed as they come. The proxy takes out of the request what is the browser's
@@ -736,12 +744,15 @@ flowchart LR
   names another host, and the gateway has checked the origin against its own, with
   `http.CrossOriginProtection`, before it forwards), and the `Set-Cookie` of the answers.
 - **Staying paired.** A session of an instance lasts 24 hours and ends with the instance. `keepPaired`
-  renews it when the gateway starts and every six hours, with `GET /api/token` (a paired device may mint
-  a link for a second one) and the pairing with that link; an instance that cannot be reached is tried
+  renews it when the gateway starts and every six hours, with `POST /api/session/renew`, which gives the
+  same device of the instance a new session; an instance that cannot be reached is tried
   again after five minutes and the session is kept, since the instance may be back before it ends; a `401`
   of the instance marks the session as ended (`invalidate`), and the page of the gateway asks for a new
-  link. A request finishes with the instance and the session it began with, even if the gateway is paired
-  again meanwhile.
+  link. A renewal ends the session before it, so a request that was on its way with that one and is refused
+  is sent again with the new one (`instanceRoundTripper`), unless its body is too large to have been kept.
+  What is forwarded ends with the pairing: each pairing has a context that the gateway cancels when it
+  leaves it, because it is paired anew, forgets the instance or learns that its session ended, and the
+  requests and the events that were forwarded for it end with it. A renewal keeps the context.
 - **What it remembers.** `gateway.json` (mode `0600`: it holds the session at the instance, and the
   certificate of the instance that a person compared) and the
   certificate of the gateway, `serve-cert.pem` and `serve-key.pem` made by `pair.EnsureServerCert`, or
