@@ -74,10 +74,15 @@ func (g *Gateway) Serve(ctx context.Context, listener net.Listener, out io.Write
 
 	go g.keepPaired(ctx)
 
+	idle := g.options.idle
+	if idle <= 0 {
+		idle = pair.IdleTimeout
+	}
 	server := &http.Server{
 		Handler:           g.Handler(),
 		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: pair.ReadHeaderTimeout,
+		IdleTimeout:       idle,
 	}
 	ended := make(chan error, 1)
 	go func() { ended <- server.ServeTLS(listener, certFile, keyFile) }()

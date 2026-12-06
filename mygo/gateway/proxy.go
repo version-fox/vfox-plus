@@ -178,6 +178,9 @@ func (g *Gateway) fail(writer http.ResponseWriter, request *http.Request, err er
 		return
 	case errors.Is(err, context.Canceled):
 		return // The browser left, and there is no one to tell.
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		refuse(writer, http.StatusRequestTimeout, pair.CodeRequestTooSlow, "The request did not arrive in time.")
+		return
 	}
 	up := upstreamOf(request)
 	if up == nil {

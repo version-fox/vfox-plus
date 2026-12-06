@@ -113,6 +113,10 @@ type Options struct {
 	// listener, when set, is the listener to serve on, that was made before the
 	// server, which then owns it.
 	listener net.Listener
+	// limits are the limits of the bodies of requests, DefaultBodyLimits when zero.
+	limits BodyLimits
+	// idle is how long a connection without a request stays open, IdleTimeout when zero.
+	idle time.Duration
 }
 
 // Server is a pairing server. Create it with NewServer, hand out links with
@@ -219,10 +223,18 @@ func NewServer(options Options) (*Server, error) {
 	mux.HandleFunc("/api/theme", server.serveTheme)
 	mux.HandleFunc("/api/events", server.serveEvents)
 	server.routeEnvironments(mux)
-	server.handler = mux
-	// ReadHeaderTimeout only: the server answers big logs and keeps
-	// server-sent events open, so the body and the writes stay unbounded.
-	server.httpServer = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	limits := options.limits
+	if limits == (BodyLimits{}) {
+		limits = DefaultBodyLimits
+	}
+	server.handler = GuardBodies(boundBodies(mux), limits, server.known)
+	// The writes stay unbounded: the server answers big logs and keeps
+	// server-sent events open.
+	idle := options.idle
+	if idle <= 0 {
+		idle = IdleTimeout
+	}
+	server.httpServer = &http.Server{Handler: server.handler, ReadHeaderTimeout: ReadHeaderTimeout, IdleTimeout: idle}
 	go func() {
 		_ = server.httpServer.Serve(listener)
 	}()
@@ -287,6 +299,11 @@ func (s *Server) hasSession(request *http.Request) bool {
 	_, ok := s.authenticate(request)
 	return ok
 }
+
+// known reports whether the body of a request is worth waiting for: that of a
+// paired device. A pairing link, which is the one route that needs no session,
+// has no body.
+func (s *Server) known(request *http.Request) bool { return s.hasSession(request) }
 
 // publicURL renders a pairing path with the host the client used, so that a
 // browser behind a port mapping or a proxy gets a link it can open: a host

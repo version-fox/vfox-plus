@@ -54,6 +54,10 @@ type Options struct {
 	// clock is the time that the pairing links and the sessions of the browsers go by, time.Now when nil. The tests
 	// move it; a link works for DefaultTokenTTL and a session lasts DefaultSessionTTL.
 	clock func() time.Time
+	// limits are the limits of the bodies of requests, pair.DefaultBodyLimits when zero.
+	limits pair.BodyLimits
+	// idle is how long a connection without a request stays open, pair.IdleTimeout when zero.
+	idle time.Duration
 }
 
 // Status says to which instance the gateway is paired.
@@ -142,6 +146,8 @@ func (g *Gateway) Status() Status {
 }
 
 // Handler is the gateway: the pages that it serves itself, and the routes of the instance's API that it forwards.
+// The body of a request has to arrive in time, and that of one that is refused is not waited for (see
+// pair.GuardBodies).
 func (g *Gateway) Handler() http.Handler {
 	mux := http.NewServeMux()
 	// What the gateway serves itself: its own pages, the page of the interface, and the manifest of that page.
@@ -158,7 +164,11 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc(renewPath, g.serveRenew)
 	// What is the instance's: the routes of its API.
 	mux.HandleFunc("/api/", g.serveInstance)
-	return mux
+	limits := g.options.limits
+	if limits == (pair.BodyLimits{}) {
+		limits = pair.DefaultBodyLimits
+	}
+	return pair.GuardBodies(mux, limits, g.browsers.paired)
 }
 
 // current is the instance that the gateway is paired with, if any.
