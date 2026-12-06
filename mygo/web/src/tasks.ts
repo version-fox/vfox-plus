@@ -240,16 +240,25 @@ export function tasksPage() {
   ${!state.tasksLoaded ? spinner() : state.tasks.length ? taskList(orderTasks(state.tasks)) : stateBlock({ icon: "pending-actions", title: t("noTasks") })}`;
 }
 
-/** Queues a task; whether the application took it. The dock and the rows then show it. */
-export async function runTask(request: RunRequest): Promise<boolean> {
+/**
+ * Queues a task, and answers what the application refused it with, in its words and the language of the page, or null where it
+ * took it. A dialog that asked for the task says the refusal where the person typed what it refused.
+ */
+export async function queueTask(request: RunRequest): Promise<string | null> {
   try {
     await api("/api/tasks", { method: "POST", body: JSON.stringify(request) });
   } catch (error) {
-    showError(messageOf(error));
-    return false;
+    return messageOf(error);
   }
   await loadTasks();
-  return true;
+  return null;
+}
+
+/** Queues a task; whether the application took it. A refusal is said in a message. The dock and the rows then show the task. */
+export async function runTask(request: RunRequest): Promise<boolean> {
+  const refusal = await queueTask(request);
+  if (refusal !== null) showError(refusal);
+  return refusal === null;
 }
 
 async function change(path: string, method: "POST" | "DELETE"): Promise<void> {

@@ -219,5 +219,7 @@ export function renderSheet(): void {
   const { sheet, key } = current;
   title.textContent = sheet.title();
   render(sheet.icon ? icon(sheet.icon) : nothing, mark);
-  render(keyed(key, sheet.body(closeSheet)), box);
+  // A sheet that sends a request closes when the computer accepts it, which may be after another sheet took its place: the
+  // close that it is given closes it alone.
+  render(keyed(key, sheet.body(() => (current?.key === key ? closeSheet() : undefined))), box);
 }

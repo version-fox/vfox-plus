@@ -16,7 +16,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, errorText, failureOf, showError } from "./api";
-import { bound, overlaidPage } from "./fake-page";
+import { bound, drawn, overlaidPage } from "./fake-page";
 import { openSheet, type Sheet } from "./overlay";
 import { registryPage } from "./registry";
 import { validSpec } from "./sdk-dialogs";
@@ -41,7 +41,8 @@ describe("an answer that is an error", () => {
     await expect(api("/api/web")).rejects.toThrow(/^the computer did not answer$/);
   });
 
-  // The upload of a plugin showed the JSON of the answer, {"error":…}, in the message of the error.
+  // The upload of a plugin showed the JSON of the answer, {"error":…}, in the message of the error. The dialog of the form stays
+  // where the computer refuses the file, and says it.
   it("is said by its message for a plugin that is uploaded, too", async () => {
     const on = overlaidPage();
     vi.stubGlobal("document", on.page);
@@ -50,9 +51,11 @@ describe("an answer that is an error", () => {
     const add = bound(registryPage(), 'id="addPluginBtn"', "@click=") as () => void;
     add();
     const sheet = vi.mocked(openSheet).mock.lastCall![0] as Sheet;
-    const upload = bound(sheet.body(() => {}), 'id="addFile"', "@change=") as (event: unknown) => void;
-    upload({ target: { files: [new Blob(["-- a plugin"])] } });
-    await vi.waitFor(() => expect(on.page.getElementById("error")!.textContent).toBe("the computer did not answer"));
+    const upload = bound(sheet.body(() => {}), 'id="addFile"', "@change=") as (event: unknown) => Promise<void>;
+    await upload({ target: { files: [new Blob(["-- a plugin"])] } });
+    const said = drawn(sheet.body(() => {}));
+    expect(said).toContain('role="alert">the computer did not answer</div>');
+    expect(said).not.toContain('{"error"');
   });
 
   // The error toast and the snack bars were placed on their own, and one lay over the other.

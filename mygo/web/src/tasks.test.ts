@@ -15,14 +15,16 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, snack, type Task, type TaskStatus } from "./api";
+import { api, ApiError, showError, snack, type Task, type TaskStatus } from "./api";
+import { loadTasks } from "./data";
 import { dockSays } from "./dock";
 import { bound, drawn, FakePage } from "./fake-page";
 import { t } from "./i18n";
 import { state } from "./state";
-import { atEnd, atWork, followLogs, logScrolled, orderTasks, taskRow, toggleOutput, waitingPlaces, watchTasks } from "./tasks";
+import { atEnd, atWork, followLogs, logScrolled, orderTasks, queueTask, runTask, taskRow, toggleOutput, waitingPlaces, watchTasks } from "./tasks";
 
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn() }));
+vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(), showError: vi.fn() }));
+vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadTasks: vi.fn(async () => {}) }));
 vi.mock("./dock", () => ({ dockSays: vi.fn(() => false) }));
 
 const task = (status: TaskStatus, errorMessage = ""): Task =>
@@ -219,6 +221,40 @@ describe("the log of a task", () => {
     await vi.waitFor(() => expect(drawn(taskRow(running))).toContain('class="log"'));
     expect(bound(taskRow(running), 'class="log"', "@scroll=")).toBe(logScrolled);
     toggleOutput(5);
+  });
+});
+
+// A dialog that asks for a task needs the reason that the application refused it with, to say it where the person typed what
+// was refused; the rest says it in a message.
+describe("asking the application for a task", () => {
+  const request = { operation: "link", sdk: "go", version: "1.22.0", path: "/usr/local/go" };
+
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+    vi.mocked(loadTasks).mockClear();
+    vi.mocked(showError).mockReset();
+  });
+
+  it("answers nothing, and has the tasks read again, where the application took it", async () => {
+    vi.mocked(api).mockResolvedValue({ id: 9 });
+    expect(await queueTask(request)).toBeNull();
+    expect(api).toHaveBeenCalledWith("/api/tasks", { method: "POST", body: JSON.stringify(request) });
+    expect(loadTasks).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers the reason where it refused, in its words, and says nothing itself", async () => {
+    vi.mocked(api).mockRejectedValue(new ApiError("go already has a version 1.22.0 installed", 400, "linkNameInstalled"));
+    expect(await queueTask(request)).toBe("go already has a version 1.22.0 installed");
+    expect(loadTasks).not.toHaveBeenCalled();
+    expect(showError).not.toHaveBeenCalled();
+  });
+
+  it("is said in a message by what asks for a task without a dialog", async () => {
+    vi.mocked(api).mockRejectedValue(new ApiError("vfox is too old", 400));
+    expect(await runTask(request)).toBe(false);
+    expect(showError).toHaveBeenCalledWith("vfox is too old");
+    vi.mocked(api).mockResolvedValue({ id: 10 });
+    expect(await runTask(request)).toBe(true);
   });
 });
 

@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmDlg, dismissConfirm } from "./api";
 import { overlaidPage } from "./fake-page";
 import { focusInto } from "./modal";
-import { closeOverlays, closeSheet, openSheet } from "./overlay";
+import { closeOverlays, closeSheet, openSheet, sheetOpen } from "./overlay";
 
 vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
 
@@ -84,6 +84,27 @@ describe("a sheet", () => {
     expect(on.app.inert).toBe(true);
     dismissConfirm();
     expect(on.app.inert).toBe(false);
+  });
+});
+
+// A dialog that sends a request closes when the computer accepts it, which may be after another dialog took its place.
+describe("the close that a sheet is given", () => {
+  it("closes that sheet, and no other that is open by then", () => {
+    let closeFirst = () => {};
+    openSheet({ title: () => "Install by name", body: (close) => ((closeFirst = close), "") });
+    const closeSecond = vi.fn();
+    openSheet({ title: () => "Alias", body: (close) => (closeSecond.mockImplementation(close), "") });
+    closeFirst();
+    expect(sheetOpen()).toBe(true);
+    closeSecond();
+    expect(sheetOpen()).toBe(false);
+  });
+
+  it("closes the sheet that is open when it is its own", () => {
+    let close = () => {};
+    openSheet({ title: () => "Alias", body: (given) => ((close = given), "") });
+    close();
+    expect(sheetOpen()).toBe(false);
   });
 });
 

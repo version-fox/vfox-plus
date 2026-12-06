@@ -20,10 +20,12 @@
 // plugin.
 
 import { html, nothing } from "lit-html";
+import { ifDefined } from "lit-html/directives/if-defined.js";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, messageOf, showError, snack, type RunRequest, type Variable } from "./api";
+import { api, confirmDlg, messageOf, snack, type Variable } from "./api";
 import { validAddress } from "./checks";
+import { notSending, sendRequest } from "./dialog-send";
 import { txt } from "./dom";
 import { getLang, t, tf } from "./i18n";
 import { openSheet } from "./overlay";
@@ -32,7 +34,7 @@ import { update } from "./render";
 import { navigate } from "./router";
 import { installedSdk, readVersions, type DetailState } from "./sdk-data";
 import { state } from "./state";
-import { runTask } from "./tasks";
+import { queueTask } from "./tasks";
 import { chip, icon, stateBlock, tag } from "./ui";
 
 /** A name that vfox takes as a version, or as the alias of one: no spaces and no @, and no dash in front. */
@@ -54,9 +56,11 @@ export function openInstallByName(detail: DetailState, initial = ""): void {
   let value = initial;
   let problem = "";
   let use = false;
+  const sending = notSending();
   openSheet({
     title: () => tf("installNameTitle", { name: detail.name }),
     icon: "terminal",
+    onClose: () => (sending.closed = true),
     body: (close) => {
       const profile = detail.profile;
       const guide = profile && (profile.guide.en || profile.guide.zh) ? txt(profile.guide, getLang()) : "";
@@ -64,6 +68,7 @@ export function openInstallByName(detail: DetailState, initial = ""): void {
       const type = (text: string) => {
         value = text;
         problem = "";
+        sending.refusal = "";
         update();
       };
       const submit = (event: Event) => {
@@ -74,15 +79,19 @@ export function openInstallByName(detail: DetailState, initial = ""): void {
           update();
           return;
         }
-        close();
-        void queueAndShow({ operation: "install", sdk: detail.name, version: name, use });
+        // The dialog stays until the computer has taken the task, and says why where it did not.
+        return sendRequest(sending, () => queueTask({ operation: "install", sdk: detail.name, version: name, use }), () => {
+          close();
+          navigate({ page: "tasks" });
+        });
       };
-      return html`<form @submit=${submit} novalidate>
+      const said = problem || sending.refusal;
+      return html`<form @submit=${submit} novalidate aria-busy=${sending.busy}>
         <div class="field">
           <label for="nameIn">${t("versionName")}</label>
           <input id="nameIn" class="mono" data-autofocus autocomplete="off" autocapitalize="off" spellcheck="false" .value=${live(value)}
             aria-describedby="nameHelp" @input=${(event: Event) => type(input(event))}>
-          <div class=${problem ? "t-label bad" : "muted t-label"} id="nameHelp">${problem || guide}</div>
+          <div class=${said ? "t-label bad" : "muted t-label"} id="nameHelp" role=${ifDefined(said ? "alert" : undefined)}>${said || guide}</div>
         </div>
         ${profile?.shorthands.length
           ? html`<div class="muted t-label chiplabel">${t("namesToTry")}</div>
@@ -99,23 +108,18 @@ export function openInstallByName(detail: DetailState, initial = ""): void {
         })}
         <div class="actions">
           <button type="button" class="btn text" id="nameCancel" @click=${close}>${t("cancel")}</button>
-          <button type="submit" class="btn primary" id="nameOk">${icon("download", "sm")}<span>${t("install")}</span></button>
+          <button type="submit" class="btn primary" id="nameOk" ?disabled=${sending.busy}>${icon("download", "sm")}<span>${t("install")}</span></button>
         </div>
       </form>`;
     },
   });
 }
 
-// Queues the task of a dialog and shows the list of the tasks, once the application took it.
-async function queueAndShow(request: RunRequest): Promise<void> {
-  if (await runTask(request)) navigate({ page: "tasks" });
-}
-
 // Why a name of a version, or of its alias, is refused; nothing for one that vfox takes.
 const nameProblem = (value: string) => (!value ? t("nameRequired") : !validSpec(value) ? t("nameInvalid") : "");
 
-// What says under a field why it is refused.
-const refusal = (id: string, problem: string) => (problem ? html`<div class="t-label bad" id=${id}>${problem}</div>` : nothing);
+// What says under a field why it is refused: by the page before it asks, or by the computer, which it says in its words.
+const refusal = (id: string, problem: string) => (problem ? html`<div class="t-label bad" id=${id} role="alert">${problem}</div>` : nothing);
 
 /** What the dialog that links a directory starts with, why it opened, and whether the page stays once it links. */
 export interface LinkStart {
@@ -132,9 +136,11 @@ export function openLinkManual(name: string, start: LinkStart = {}): void {
   let force = false;
   let versionProblem = start.problem ?? "";
   let folderProblem = "";
+  const sending = notSending();
   openSheet({
     title: () => tf("linkPathTitle", { name }),
     icon: "link",
+    onClose: () => (sending.closed = true),
     body: (close) => {
       const submit = (event: Event) => {
         event.preventDefault();
@@ -144,20 +150,25 @@ export function openLinkManual(name: string, start: LinkStart = {}): void {
           update();
           return;
         }
-        close();
+        // The dialog stays until the computer has taken the link, and says why where it did not: a name that an installed
+        // version has, such as, is refused, and the path that was typed is not lost with the dialog.
         const request = { operation: "link", sdk: name, version: version.trim(), path: folder.trim(), force };
-        void (start.stay ? runTask(request) : queueAndShow(request));
+        return sendRequest(sending, () => queueTask(request), () => {
+          close();
+          if (!start.stay) navigate({ page: "tasks" });
+        });
       };
-      return html`<form @submit=${submit} novalidate>
+      return html`<form @submit=${submit} novalidate aria-busy=${sending.busy}>
         <div class="field">
           <label for="linkVer">${t("linkVersionField")}</label>
           <input id="linkVer" class="mono" data-autofocus autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="system"
             aria-describedby="linkVerProblem" .value=${live(version)} @input=${(event: Event) => {
               version = input(event);
               versionProblem = "";
+              sending.refusal = "";
               update();
             }}>
-          ${refusal("linkVerProblem", versionProblem)}
+          ${refusal("linkVerProblem", versionProblem || sending.refusal)}
         </div>
         <div class="field">
           <label for="linkPath">${t("linkPathField")}</label>
@@ -175,7 +186,7 @@ export function openLinkManual(name: string, start: LinkStart = {}): void {
         })}
         <div class="actions">
           <button type="button" class="btn text" id="linkCancel" @click=${close}>${t("cancel")}</button>
-          <button type="submit" class="btn primary" id="linkOk">${icon("link", "sm")}<span>${t("linkConfirm")}</span></button>
+          <button type="submit" class="btn primary" id="linkOk" ?disabled=${sending.busy}>${icon("link", "sm")}<span>${t("linkConfirm")}</span></button>
         </div>
       </form>`;
     },
@@ -188,9 +199,11 @@ export function openAliasSet(detail: DetailState, initialVersion = ""): void {
   let version = initialVersion || (sdk?.HasCurrent ? sdk.Current : (sdk?.Versions?.[0] ?? ""));
   let aliasProblem = "";
   let versionProblem = "";
+  const sending = notSending();
   openSheet({
     title: () => t("aliasSet"),
     icon: "label",
+    onClose: () => (sending.closed = true),
     body: (close) => {
       const submit = (event: Event) => {
         event.preventDefault();
@@ -200,19 +213,20 @@ export function openAliasSet(detail: DetailState, initialVersion = ""): void {
           update();
           return;
         }
-        close();
-        void runTask({ operation: "aliasSet", sdk: detail.name, alias: alias.trim(), version: version.trim() });
+        const request = { operation: "aliasSet", sdk: detail.name, alias: alias.trim(), version: version.trim() };
+        return sendRequest(sending, () => queueTask(request), close);
       };
-      return html`<form @submit=${submit} novalidate>
+      return html`<form @submit=${submit} novalidate aria-busy=${sending.busy}>
         <div class="field">
           <label for="aliasIn">${t("aliasField")}</label>
           <input id="aliasIn" class="mono" data-autofocus autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="lts"
             aria-describedby="aliasInProblem" .value=${live(alias)} @input=${(event: Event) => {
               alias = input(event);
               aliasProblem = "";
+              sending.refusal = "";
               update();
             }}>
-          ${refusal("aliasInProblem", aliasProblem)}
+          ${refusal("aliasInProblem", aliasProblem || sending.refusal)}
         </div>
         <div class="field">
           <label for="aliasVer">${t("linkVersionField")}</label>
@@ -220,13 +234,14 @@ export function openAliasSet(detail: DetailState, initialVersion = ""): void {
             aria-describedby="aliasVerProblem" .value=${live(version)} @input=${(event: Event) => {
               version = input(event);
               versionProblem = "";
+              sending.refusal = "";
               update();
             }}>
           ${refusal("aliasVerProblem", versionProblem)}
         </div>
         <div class="actions">
           <button type="button" class="btn text" id="aliasCancel" @click=${close}>${t("cancel")}</button>
-          <button type="submit" class="btn primary" id="aliasOk">${icon("add", "sm")}<span>${t("aliasSet")}</span></button>
+          <button type="submit" class="btn primary" id="aliasOk" ?disabled=${sending.busy}>${icon("add", "sm")}<span>${t("aliasSet")}</span></button>
         </div>
       </form>`;
     },
@@ -238,44 +253,55 @@ export function openChooser(detail: DetailState): void {
   const search = detail.profile?.search;
   if (!search) return;
   let query = "";
+  const sending = notSending();
   openSheet({
     title: () => txt(search.label, getLang()),
     icon: "hub",
+    onClose: () => (sending.closed = true),
     body: (close) => {
       const current = detail.search || search.default;
       const q = query.trim().toLowerCase();
       const matches = search.choices.filter(
         (c) => !q || [c.value, ...(c.aliases || []), c.name.en, c.name.zh, c.maker.en, c.maker.zh].some((x) => (x || "").toLowerCase().includes(q)),
       );
-      const choose = async (value: string) => {
-        close();
-        try {
-          const answer = (await api("/api/sdks/" + encodeURIComponent(detail.name) + "/search", {
-            method: "PUT",
-            body: JSON.stringify({ value }),
-          })) as { value: string };
-          search.current = answer.value;
-        } catch (error) {
-          showError(messageOf(error));
-          return;
-        }
-        if (state.detail !== detail) return;
-        detail.search = search.current === search.default ? "" : search.current;
-        void readVersions(detail);
-      };
+      // The dialog closes once the computer has taken the choice, and says why where it did not.
+      const choose = (value: string) =>
+        sendRequest(
+          sending,
+          async () => {
+            try {
+              const answer = (await api("/api/sdks/" + encodeURIComponent(detail.name) + "/search", {
+                method: "PUT",
+                body: JSON.stringify({ value }),
+              })) as { value: string };
+              search.current = answer.value;
+            } catch (error) {
+              return messageOf(error);
+            }
+            return null;
+          },
+          () => {
+            close();
+            if (state.detail !== detail) return;
+            detail.search = search.current === search.default ? "" : search.current;
+            void readVersions(detail);
+          },
+        );
       return html`<div class="search">
           ${icon("search", "sm muted")}
           <input id="chQuery" data-autofocus aria-label=${t("chooseHint")} placeholder=${t("chooseHint")} .value=${live(query)}
             @input=${(event: Event) => {
               query = input(event);
+              sending.refusal = "";
               update();
             }}>
         </div>
+        ${refusal("chProblem", sending.refusal)}
         ${matches.length
           ? html`<div class="list choices" id="chList">${repeat(
               matches,
               (c) => c.value,
-              (c) => html`<button type="button" class="item" data-v=${c.value} aria-current=${c.value === current} @click=${() => choose(c.value)}>
+              (c) => html`<button type="button" class="item" data-v=${c.value} aria-current=${c.value === current} ?disabled=${sending.busy} @click=${() => choose(c.value)}>
                 <span class="lead">${c.value === current ? icon("check") : nothing}</span>
                 <span class="grow"><b>${txt(c.name, getLang())}</b><span class="muted t-label">${[txt(c.maker, getLang()), c.value].filter(Boolean).join(" · ")}</span></span>
                 ${c.value === search.default ? tag(t("default")) : nothing}
@@ -308,17 +334,21 @@ export function openVariable(detail: DetailState, variable: Variable): void {
   const typed = variable.kind === "url" || variable.kind === "text";
   let value = variable.value || "";
   let problem = "";
+  const sending = notSending();
   openSheet({
     title: () => txt(variable.label, getLang()),
     icon: "tune",
+    onClose: () => (sending.closed = true),
     body: (close) => {
       const choose = (next: string) => {
         value = next;
         problem = "";
+        sending.refusal = "";
         update();
       };
       const submit = async (event: Event) => {
         event.preventDefault();
+        if (sending.busy) return;
         const chosen = value.trim();
         // What the computer would refuse, said before it is asked.
         if (variable.kind === "url" && chosen && !validAddress(chosen)) {
@@ -326,25 +356,23 @@ export function openVariable(detail: DetailState, variable: Variable): void {
           update();
           return;
         }
-        // The question takes the place of the sheet.
-        if (needsConfirmation(variable, chosen)) {
-          close();
-          try {
-            if (await confirmValue(variable, chosen)) await setVariable(detail, variable, chosen);
-          } catch (error) {
-            showError(messageOf(error));
-          }
-          return;
-        }
-        try {
-          await setVariable(detail, variable, chosen);
-          close();
-        } catch (error) {
-          problem = messageOf(error);
-          update();
-        }
+        // A value that the application did not ship is asked about over the sheet, which stays with what was typed whatever the
+        // answer is, and until the computer has accepted the value.
+        if (needsConfirmation(variable, chosen) && !(await confirmValue(variable, chosen))) return;
+        return sendRequest(
+          sending,
+          async () => {
+            try {
+              await setVariable(detail, variable, chosen);
+            } catch (error) {
+              return messageOf(error);
+            }
+            return null;
+          },
+          close,
+        );
       };
-      return html`<form @submit=${submit} novalidate>
+      return html`<form @submit=${submit} novalidate aria-busy=${sending.busy}>
         <p class="muted t-body">${txt(variable.help, getLang())}</p>
         <p class="muted t-label"><code>${variable.key}</code></p>
         ${typed
@@ -355,7 +383,7 @@ export function openVariable(detail: DetailState, variable: Variable): void {
                 @input=${(event: Event) => choose(input(event))}>
             </div>`
           : nothing}
-        <div class="t-label bad" id="varHelp" role="status">${problem}</div>
+        <div class="t-label bad" id="varHelp" role="status">${problem || sending.refusal}</div>
         <div class="muted t-label chiplabel">${t("quickPicks")}</div>
         <div class="row chips" id="varChips">
           ${chip({ label: t("defaultOption"), pressed: value.trim() === "", data: "", onClick: () => choose("") })}
@@ -367,7 +395,7 @@ export function openVariable(detail: DetailState, variable: Variable): void {
         </div>
         <div class="actions">
           <button type="button" class="btn text" id="varCancel" @click=${close}>${t("cancel")}</button>
-          <button type="submit" class="btn primary" id="varOk">${t("save")}</button>
+          <button type="submit" class="btn primary" id="varOk" ?disabled=${sending.busy}>${t("save")}</button>
         </div>
       </form>`;
     },

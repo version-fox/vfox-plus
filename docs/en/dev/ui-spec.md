@@ -622,6 +622,15 @@ are its chips):
 
 Dialogs scale in on a spring.
 
+A dialog that sends what a person typed or picked in it (the install by name, the link, the alias, the plugin
+source or file, a value of a variable, the choice of what a search lists, the tool of a project, a folder that
+the computer suggests) stays until the computer has accepted it, and its button waits while the request is under
+way, so that a second press sends nothing. A computer that refuses says why under the first field, in the words of
+the page's language where the answer has a code (see [the errors](remote-protocol.md#errors)), and the dialog keeps
+what was typed; a refusal that comes once the dialog was closed is said in a message. A value that the application
+did not ship is asked about over the dialog, which stays beneath the question whatever the answer is. The
+[phone app](#phone-app) does the same.
+
 #### Choices and names
 
 - **Choices** (`searchChoose…`): a dialog titled with the label of the choice
