@@ -16,6 +16,7 @@ package pairing_test
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -104,5 +105,38 @@ func TestValidToken(t *testing.T) {
 		if pairing.ValidToken(token) {
 			t.Errorf("ValidToken(%q) = true", token)
 		}
+	}
+}
+
+// ValidToken is a loop that answers as the pattern ^[A-Za-z0-9_-]{1,128}$ did, which every start of
+// the app compiled and kept in memory (see ValidToken): the two agree on every byte alone, on
+// a byte at the start, in the middle and at the end of a token, on the lengths around the
+// longest token, and on the ends of line and the letters that look like those of ASCII.
+func TestValidTokenAnswersAsThePatternItReplaced(t *testing.T) {
+	pattern := regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+	var tokens []string
+	for b := range 256 {
+		c := string([]byte{byte(b)})
+		tokens = append(tokens, c, "a"+c, c+"a", "a"+c+"a")
+	}
+	for n := range 131 {
+		tokens = append(tokens, strings.Repeat("a", n), strings.Repeat("Z-_", n/3), strings.Repeat("9", n)+"\n", strings.Repeat("é", n/2))
+	}
+	tokens = append(tokens, "abc\n", "\nabc", "a\x00b", "tok\u00e9", "ａｂｃ", "a\u212ab", "\u0131")
+	accepted := 0
+	for _, token := range tokens {
+		got, want := pairing.ValidToken(token), pattern.MatchString(token)
+		if got != want {
+			t.Errorf("ValidToken(%q) = %v, the pattern says %v", token, got, want)
+		}
+		if got {
+			accepted++
+		}
+	}
+	if accepted < 200 {
+		t.Errorf("only %d of the tokens are accepted: the cases do not cover what the function takes", accepted)
+	}
+	if !pairing.ValidToken(strings.Repeat("a", 128)) || pairing.ValidToken(strings.Repeat("a", 129)) {
+		t.Error("the longest token is not 128 characters")
 	}
 }

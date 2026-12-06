@@ -486,6 +486,52 @@ system and no renderer). A paired client shows its page in a WebView, whose rend
 its own, and no run of `main` before this change measured a paired client, so what the two apps cost in use is not
 known. And the emulator is x86_64 and draws with software, where a phone is arm64 and has a GPU.
 
+#### What a start holds, measured on a computer
+
+The emulator reports the sum and not its parts, so the parts were measured on a Linux build of the same program
+(`go build -trimpath ./phone`). The library of Android has another backend of mygo in the place of `internal/linux`, so
+the proportions below carry over and the figures do not. None of it was measured on an emulator or a phone: what
+it means for the PSS of `apk-cold` is for the `emulator` job to show.
+
+- **The heap.** Run under `xvfb-run` with `GODEBUG=memprofilerate=1`, the app wrote its heap 12 seconds after the
+  start, after a collection, at the pairing page: 2.0 MB live, 3.9 to 4.1 MB in use and 11.1 to 11.3 MB obtained from
+  the system, against the 6.2 MB that a paired session on Android holds live. The heap is not where the 15 MB are.
+  The largest holders were the glyph atlas of mygo (256 KB), the contexts that its engine pools (144 KB), the
+  patterns that the packages compile when they start (143 KB), the polygons of the shapes (96 KB), the translations
+  of the phone (93 KB) and the tables of the Reed–Solomon code of the QR reader (90 KB).
+- **What the initializations allocate.** `GODEBUG=inittrace=1` lists 148 of them, which allocated 1.31 MB in
+  8,400 allocations, most to be freed again: `ui/shapes` 399 KB, the translations of the phone 225 KB, the pattern of
+  a pairing token 116 KB (a repetition of up to 128 characters compiles to some two hundred instructions),
+  `core/shells` 105 KB, the QR reader 90 KB, `core/profile` 60 KB, `core/vfox` 58 KB, and the tables of the
+  character sets that the QR reader names 53 KB.
+- **The library.** Stripped, `.text` is 7.7 MB, `.gopclntab` 5.3 MB, the type data 1.7 MB, `.rodata` 1.0 MB and
+  `.noptrdata` 0.9 MB. In code, the engine of the interface of mygo is 1.1 MB, the screens of the phone 0.55 MB, the
+  runtime 0.46 MB, `crypto/tls` 0.24 MB, the pictures 0.20 MB, `net/http` 0.17 MB and the JSON codec 0.15 MB. About
+  0.65 MB of the data are the tables of the Chinese, Japanese and Korean character sets that the QR reader links
+  through `golang.org/x/text`, which a pairing link, being ASCII, never reads. The program also embeds all of
+  `mygo/assets`, 480 KB, of which the phone reads only the icons; the profiles of the plugins, the translations of the
+  desktop and the licenses, 380 KB, ride along. These are pages of a file that nothing reads, so they count in the
+  PSS only where a start touches them or the system reads around what it touches; whether they do is for the
+  report of the emulator to show.
+
+Two things changed because of this. The pattern of a pairing token is a loop, so the start no longer allocates 116 KB for
+it nor keeps its 39 KB program; and `Register` no longer keeps the list of the keys that only the tests read. The
+live heap at the pairing page went from 2.02–2.03 MB to 1.95–1.96 MB (three runs each; 57 KB less in the exact
+profile), and the allocations of the initializations from 1.31 MB in 8,400 to 1.17 MB in 6,692. That is a small part of
+a PSS of 44 MB, and the change is not expected to show in `apk-cold`.
+
+What was looked at and left, with what each is worth on the Linux build:
+
+| Candidate | Worth | Why it was left |
+| --- | --- | --- |
+| Build the app with `-tags nethttpomithttp2` | 380 KB less file: 150 KB of code, 140 KB of `.gopclntab`, 60 KB of types. The transport of the phone never speaks HTTP/2, and the linker cannot drop the code of it. | The tag belongs in the `GOFLAGS` of every build of the app, the measured one and the released one alike, which is a change of the workflows. It is for a run of CI to try, alternating the two builds in one emulator session, as the starts of one session read up to 22 MB apart. |
+| The icons in a package of their own | 380 KB of embedded files that the phone never reads. | It changes `mygo/assets`, how the desktop loads its icons and `vfxtool prepare`, all shared with the desktop. |
+| The initializations of `ui/shapes`, `core/shells`, `core/profile` and `core/vfox` | 399, 105, 60 and 58 KB allocated at the start of every build; the heap keeps 96 KB of the shapes and about 70 KB of the patterns of the other three. | The packages are shared with the desktop, and a change belongs where they are used. |
+| The character sets of the QR reader | 0.65 MB of the file. | It needs a copy of the reader without them. |
+
+Nothing here is the gap by itself: most of it is the mapped library and the memory of the runtime, which the emulator reports as Code and
+Private other.
+
 ## How it is measured
 
 `vfxtool measure` measures the application:

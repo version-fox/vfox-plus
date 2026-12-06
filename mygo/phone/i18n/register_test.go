@@ -36,11 +36,27 @@ func mustPanic(t *testing.T, what string, fn func()) {
 	fn()
 }
 
+// registeredKeys returns the keys that the init functions of the screens registered: those
+// of the catalogs that the web's catalogs and phone.go do not have. Register keeps no list of
+// them, which the app would hold for the tests only.
+func registeredKeys() []string {
+	var keys []string
+	for key := range catalogs[English] {
+		_, web := english[key]
+		_, own := phoneEnglish[key]
+		if !web && !own {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
 func TestRegisteredMessagesAreInBothLanguages(t *testing.T) {
-	if len(registered) == 0 {
+	keys := registeredKeys()
+	if len(keys) == 0 {
 		t.Fatal("no message was registered")
 	}
-	for key := range registered {
+	for _, key := range keys {
 		for _, lang := range []Language{English, Chinese} {
 			if TextIn(lang, key) == "" || TextIn(lang, key) == key {
 				t.Errorf("the registered message %q has no %s text", key, lang)
