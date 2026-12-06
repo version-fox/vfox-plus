@@ -18,6 +18,8 @@ package screens
 // where it comes from, and the tags of its use, of what it is and of its aliases.
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -57,6 +59,8 @@ func (r *Root) sdkVersions(k kit.Ctx, name string, sdk remote.InstalledSdk, limi
 	}
 	profile, _ := r.service.Profile(name).Value()
 	projects, _ := r.service.Projects().Value()
+	tasks, _ := r.service.Tasks().Value()
+	environment := r.service.Selected()
 	chinese := sdkChinese()
 	shown := min(*limit, len(sdk.Versions))
 	rows := make([]kit.ListItemSpec, 0, shown)
@@ -68,7 +72,14 @@ func (r *Root) sdkVersions(k kit.Ctx, name string, sdk remote.InstalledSdk, limi
 		marks := sdk.Marks[version]
 		current := sdk.HasCurrent && sdk.Current == version
 		tags := sdkVersionTags(name, version, current, marks, aliases, projects.Projects)
-		rows = append(rows, r.sdkVersionRow(k, name, version, current, marks.LinkedTo != "", sdkJoin(" · ", parts, marks.LinkedTo), tags))
+		row := r.sdkVersionRow(k, name, version, current, marks.LinkedTo != "", sdkJoin(" · ", parts, marks.LinkedTo), tags)
+		// While a task runs or waits for a version, a spinner stands for what can be done with it.
+		if task, busy := versionTask(tasks, environment, name, version); busy {
+			row.Trailing = func() {
+				kit.LoadingIndicator(k, kit.LoadingSpec{ID: "sdkBusy", Size: 40, Label: taskTitle(task) + ", " + taskStateText(task)})
+			}
+		}
+		rows = append(rows, row)
 	}
 	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
 		ui.Column(k.Context).Padding(0, 16, 16, 16).Children(func() {
@@ -78,6 +89,19 @@ func (r *Root) sdkVersions(k kit.Ctx, name string, sdk remote.InstalledSdk, limi
 			}
 		})
 	})
+}
+
+// versionTask returns the task that runs or waits for a version of the plugin sdk in
+// the environment, whatever it does with it, and false when none does.
+func versionTask(tasks []remote.Task, environment, sdk, version string) (remote.Task, bool) {
+	i := slices.IndexFunc(tasks, func(task remote.Task) bool {
+		return taskActive(task.Status) && cmp.Or(task.Environment, remote.LocalEnvironment) == environment &&
+			task.Sdk == sdk && task.Version == version
+	})
+	if i < 0 {
+		return remote.Task{}, false
+	}
+	return tasks[i], true
 }
 
 // sdkVersionTags are the tags of an installed version of the plugin name: that it is

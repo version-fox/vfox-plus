@@ -18,10 +18,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
+	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
 // sdkDetailFake is the computer of the page of go: two versions, one in use, and a
@@ -656,4 +661,110 @@ func TestSDKPageAsksBeforeItSetsAValueTheApplicationDidNotShip(t *testing.T) {
 		t.Errorf("sent %+v", sent)
 	}
 	sdkWaitText(t, tt, "Saved")
+}
+
+// rowButtons are the names of the buttons in the row of a list named row.
+func rowButtons(root *Root, row string) []string {
+	var names []string
+	for _, n := range root.env.Reg.Nodes() {
+		if n.Role == kit.RoleButton && n.Scope == row {
+			names = append(names, n.Name)
+		}
+	}
+	return names
+}
+
+// The pages of a plugin show the tasks that run or wait for its versions, as the
+// projects do: a spinner stands for the actions of an installed version, and the row
+// of a version that installs says how far it has come, with the way to cancel it. A
+// task of another environment is not of these versions.
+func TestTheVersionsShowTheTasksThatRunOnThem(t *testing.T) {
+	fake := sdkDetailFake(t)
+	percent := 0.42
+	task := func(id int, operation, version, status, environment string, progress *float64) remote.Task {
+		return remote.Task{
+			ID: id, Operation: operation, Sdk: "go", Version: version, Status: status, Environment: environment,
+			Progress: progress, CreatedAt: "2026-12-01T10:00:00Z", Log: []string{},
+		}
+	}
+	fake.Tasks = []remote.Task{
+		task(1, remote.OperationInstall, "1.23.0", remote.TaskRunning, "", &percent),
+		task(2, remote.OperationUninstall, "1.21.0", remote.TaskQueued, "", nil),
+		task(3, remote.OperationInstallUse, "1.20.0", remote.TaskQueued, "", nil),
+		task(4, remote.OperationInstall, "1.19.0", remote.TaskRunning, "wsl:Ubuntu", nil),
+		task(5, remote.OperationUninstall, "1.22.0", remote.TaskSucceeded, "", nil),
+	}
+	fake.Versions["go"] = []remote.AvailableVersion{
+		{Version: "1.23.0"}, {Version: "1.22.0"}, {Version: "1.21.0"}, {Version: "1.20.0"}, {Version: "1.19.0"},
+	}
+	root := sdkRoot(t, fake)
+	tt := sdkWindow(root)
+	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
+	sdkSettle(tt)
+	sdkWaitText(t, tt, "Versions (2)")
+	sdkWait(t, tt, "the actions of 1.21.0 stay while it waits to be uninstalled", func() bool {
+		return len(rowButtons(root, "1.21.0")) == 0
+	})
+	if _, ok := tt.Find("Uninstall go@1.21.0, Queued"); !ok {
+		t.Errorf("the row of 1.21.0 has no spinner that says what waits; the frame shows %q", tt.Texts())
+	}
+	if got := rowButtons(root, "1.22.0"); !slices.Contains(got, "Actions") {
+		t.Errorf("1.22.0, whose task ended, offers %q", got)
+	}
+	sdkShot(t, tt, "page-tasks")
+
+	root.App().Push(app.Page{Kind: app.PageDownload, Name: "go"})
+	sdkSettle(tt)
+	sdkWaitText(t, tt, "Downloading 42%")
+	for row, want := range map[string][]string{
+		"1.23.0": {"Cancel"}, "1.20.0": {"Cancel"}, "1.19.0": {"Install", "Actions"}, "1.22.0": nil,
+	} {
+		if got := rowButtons(root, row); !slices.Equal(got, want) {
+			t.Errorf("the row of %s offers %q, want %q", row, got, want)
+		}
+	}
+	if !sdkHasText(tt, "Queued") {
+		t.Errorf("the row of 1.20.0 does not say that it waits: %q", tt.Texts())
+	}
+	sdkShot(t, tt, "download-tasks")
+	press(t, root, tt, "1.23.0", "Cancel")
+	sdkWait(t, tt, "the task is not cancelled", func() bool { return len(fake.Requests("POST", "/api/tasks/1/cancel")) == 1 })
+	root.Service().Refresh()
+	sdkWait(t, tt, "the row does not offer the installation again", func() bool {
+		return slices.Contains(rowButtons(root, "1.23.0"), "Install")
+	})
+}
+
+// The rows of the versions that a task runs on, and the rows that say how far an installation
+// has come, are within the budgets of the census in the windows of narrow and wide phones, with
+// large text and in Chinese.
+func TestTheRowsWithTasksAreWithinTheBudgetsOfTheCensus(t *testing.T) {
+	for _, window := range censusWindows(phoneWindows...) {
+		t.Run(window.String(), func(t *testing.T) {
+			fake := sdkDetailFake(t)
+			percent := 0.42
+			fake.Tasks = []remote.Task{
+				{ID: 1, Operation: remote.OperationInstall, Sdk: "go", Version: "1.23.0", Status: remote.TaskRunning, Progress: &percent, CreatedAt: "2026-12-01T10:00:00Z", Log: []string{}},
+				{ID: 2, Operation: remote.OperationUninstall, Sdk: "go", Version: "1.21.0", Status: remote.TaskQueued, CreatedAt: "2026-12-01T10:00:01Z", Log: []string{}},
+				{ID: 3, Operation: remote.OperationInstallUse, Sdk: "go", Version: "1.20.0", Status: remote.TaskQueued, CreatedAt: "2026-12-01T10:00:02Z", Log: []string{}},
+			}
+			fake.Versions["go"] = []remote.AvailableVersion{{Version: "1.23.0"}, {Version: "1.22.0"}, {Version: "1.21.0"}, {Version: "1.20.0"}, {Version: "1.19.0"}}
+			root := sdkRoot(t, fake)
+			i18n.SetLanguage(window.language)
+			root.env.Reg.CollectText = true
+			tt := ui.NewTesterWith(root.View, window.width, window.height, ui.TesterOptions{
+				Preferences: ui.Preferences{TextScale: window.scale, ReduceMotion: true}, Dark: window.dark,
+			})
+			root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
+			sdkWait(t, tt, "the uninstall does not stand for the actions of 1.21.0", func() bool {
+				return countText(root, "1.21.0") > 0 && len(rowButtons(root, "1.21.0")) == 0
+			})
+			censusScrolled(t, root, tt, window, "sdk-tasks")
+			root.App().Push(app.Page{Kind: app.PageDownload, Name: "go"})
+			sdkWait(t, tt, "the row of 1.23.0 does not say how far it has come", func() bool {
+				return countText(root, message("dockDownloading", "n", 42)) > 0
+			})
+			censusScrolled(t, root, tt, window, "download-tasks")
+		})
+	}
 }

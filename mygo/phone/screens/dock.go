@@ -82,16 +82,8 @@ func dockOf(tasks []remote.Task, unseen func(remote.Task) bool) (dockContent, bo
 // dockDetail says how the task that the dock shows stands: how far it has come, and
 // how many tasks run and wait besides it.
 func dockDetail(content dockContent) string {
-	var state, running, waiting string
-	switch {
-	case content.task.Status == remote.TaskQueued:
-		state = i18n.Text("statusQueued")
-	case content.task.Progress != nil:
-		percent := strconv.Itoa(int(math.Round(*content.task.Progress * 100)))
-		state = strings.ReplaceAll(i18n.Text("dockDownloading"), "{n}", percent)
-	default:
-		state = i18n.Text("dockRunning")
-	}
+	var running, waiting string
+	state := taskStateText(content.task)
 	if content.running > 0 {
 		running = strings.ReplaceAll(i18n.Text("dockOthers"), "{n}", strconv.Itoa(content.running))
 	}
@@ -99,6 +91,19 @@ func dockDetail(content dockContent) string {
 		waiting = strings.ReplaceAll(i18n.Text("dockQueued"), "{n}", strconv.Itoa(content.queued))
 	}
 	return sdkJoin(" · ", state, running, waiting)
+}
+
+// taskStateText says how a task that waits or runs stands: that it waits, how far its
+// download has come, or that it runs.
+func taskStateText(task remote.Task) string {
+	switch {
+	case task.Status == remote.TaskQueued:
+		return i18n.Text("statusQueued")
+	case task.Progress != nil:
+		percent := strconv.Itoa(int(math.Round(*task.Progress * 100)))
+		return strings.ReplaceAll(i18n.Text("dockDownloading"), "{n}", percent)
+	}
+	return i18n.Text("dockRunning")
 }
 
 // dockProgress is how far the task of the dock has come, from 0 to 1, and negative
