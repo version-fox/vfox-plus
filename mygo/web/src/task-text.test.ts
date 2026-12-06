@@ -16,7 +16,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { statusLabel, statusLine, taskTitle } from "./task-text";
+import { progressText, statusLabel, statusLine, taskTitle } from "./task-text";
 
 describe("taskTitle", () => {
   it("says what a task does", () => {
@@ -61,5 +61,15 @@ describe("statusLine", () => {
     expect(statusLine(task("running"), "Ubuntu")).toBe("Ubuntu · Running");
     expect(statusLine(task("succeeded", null, "left over"), "")).toBe("Done");
     expect(statusLine(task("cancelled", null, "left over"), "")).toBe("Cancelled");
+  });
+});
+
+describe("progressText", () => {
+  it("says that a task waits, how far its download is, or that it runs", () => {
+    expect(progressText({ status: "queued", progress: null })).toBe("Queued");
+    expect(progressText({ status: "running", progress: 0.456 })).toBe("Downloading 46%");
+    expect(progressText({ status: "running", progress: null })).toBe("Running");
+    // A task that waits has no download to say.
+    expect(progressText({ status: "queued", progress: 0.5 })).toBe("Queued");
   });
 });

@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Facet, VersionEntry } from "./api";
-import { facetGroups, filterVersions } from "./search-model";
+import { facetGroups, filterVersions, type Kind } from "./search-model";
 
 const version = (name: string, facets: Record<string, string[]>, note = ""): VersionEntry => ({
   Version: name,
@@ -55,5 +55,31 @@ describe("filterVersions", () => {
     expect(names({}, "25.")).toEqual(["25.2.0"]);
     expect(names({}, "lts")).toEqual(["24.11.1"]);
     expect(names({ channel: { current: true } }, "22")).toEqual([]);
+  });
+
+  // The filter of the view of the versions to download: all of them, those with a note such as LTS, and those that are installed.
+  describe("by what kind of version they are", () => {
+    const of = (kind: Kind, installed: string[] = [], chosen: Parameters<typeof filterVersions>[1] = {}, query = "") =>
+      filterVersions(versions, chosen, query, kind, new Set(installed)).map((v) => v.Version);
+
+    it("keeps them all, which is also what it does without a kind", () => {
+      expect(of("all")).toEqual(["24.11.1", "25.2.0", "22.21.0"]);
+      expect(filterVersions(versions, {}, "")).toHaveLength(3);
+    });
+
+    it("keeps the versions that have a note, for the tagged", () => {
+      expect(of("tagged")).toEqual(["24.11.1"]);
+    });
+
+    it("keeps the versions that are installed, for the installed", () => {
+      expect(of("installed", ["22.21.0", "9.9.9"])).toEqual(["22.21.0"]);
+      expect(of("installed")).toEqual([]);
+    });
+
+    it("narrows the list with the chips and the search, as each of them does", () => {
+      expect(of("installed", ["24.11.1", "22.21.0", "25.2.0"], { channel: { lts: true } })).toEqual(["24.11.1", "22.21.0"]);
+      expect(of("installed", ["24.11.1", "22.21.0"], { channel: { lts: true } }, "22")).toEqual(["22.21.0"]);
+      expect(of("tagged", [], { channel: { current: true } })).toEqual([]);
+    });
   });
 });

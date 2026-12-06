@@ -26,40 +26,78 @@ import { getLang, t, tf, tn } from "./i18n";
 import { openMenu } from "./overlay";
 import { goUp } from "./router";
 import { installedSdk, PAGE, readVersions, searchChoice, type DetailState } from "./sdk-data";
-import { openChooser } from "./sdk-dialogs";
+import { openChooser, openInstallByName } from "./sdk-dialogs";
 import { state } from "./state";
-import { runTask } from "./tasks";
+import { cancelTask, runTask } from "./tasks";
+import { progressText, taskTitle } from "./task-text";
 import { update } from "./render";
-import { chip, icon, pageHeader, spinner, stateBlock, tag } from "./ui";
-import { facetGroups, filterVersions } from "./search-model";
+import { chip, icon, pageHeader, spinner, stateBlock, tag, wavy } from "./ui";
+import { facetGroups, filterVersions, type Kind } from "./search-model";
 import { versionTask } from "./version-model";
 
+/** Whether a chip of any facet is on. */
+const filtered = (detail: DetailState) => Object.values(detail.facets).some((values) => Object.keys(values).length > 0);
+
+// The filter chips: a row for each facet of the profile that some listed version has a value of, with the label of the facet in
+// front, and a button that clears them while one is on. The chips of one facet are alternatives, and the facets narrow each other.
 function chips(detail: DetailState) {
   const groups = facetGroups(detail.profile?.facets ?? [], detail.versions ?? []);
-  const options = groups.flatMap((group) => group.values.map((value) => ({ group: group.id, value })));
-  return html`<div class="row chips" id="vChips">${repeat(
-    options,
-    (option) => option.group + ":" + option.value,
-    ({ group, value }) =>
-      chip({
-        label: value,
-        value,
-        pressed: !!detail.facets[group]?.[value],
-        onClick: () => {
-          const chosen = (detail.facets[group] ??= {});
-          if (chosen[value]) delete chosen[value];
-          else chosen[value] = true;
+  if (!groups.length) return nothing;
+  return html`<div class="facets" id="vChips">
+    ${repeat(
+      groups,
+      (group) => group.id,
+      (group) => html`<div class="facet" role="group" aria-label=${txt(group.label, getLang())} data-facet=${group.id}>
+        <span class="t-label muted facetlabel">${txt(group.label, getLang())}</span>
+        ${repeat(
+          group.values,
+          (value) => value,
+          (value) =>
+            chip({
+              label: value,
+              value,
+              pressed: !!detail.facets[group.id]?.[value],
+              onClick: () => {
+                const chosen = (detail.facets[group.id] ??= {});
+                if (chosen[value]) delete chosen[value];
+                else chosen[value] = true;
+                detail.limit = PAGE;
+                update();
+              },
+            }),
+        )}
+      </div>`,
+    )}
+    ${filtered(detail)
+      ? html`<button type="button" class="btn text" id="vClear" @click=${() => {
+          detail.facets = {};
           detail.limit = PAGE;
           update();
-        },
-      }),
+        }}>${t("clearFilters")}</button>`
+      : nothing}
+  </div>`;
+}
+
+// The kinds of version that the list can be narrowed to: all of them, those with a note such as LTS, and those that are installed.
+function kinds(detail: DetailState) {
+  const choices: [Kind, string][] = [
+    ["all", t("all")],
+    ["tagged", t("filterTagged")],
+    ["installed", t("installed")],
+  ];
+  return html`<div class="seg" id="vKind" role="group" aria-label=${t("filterVersions")}>${choices.map(
+    ([kind, label]) => html`<button type="button" data-kind=${kind} aria-pressed=${detail.kind === kind}
+      @click=${() => {
+        detail.kind = kind;
+        detail.limit = PAGE;
+        update();
+      }}>${label}</button>`,
   )}</div>`;
 }
 
 function row(detail: DetailState, version: VersionEntry, installed: boolean, source: string) {
   const task = versionTask(state.tasks, state.environment, detail.name, version.Version);
   const additions = (version.Additions || []).map((a) => (a.Version ? a.Name + " " + a.Version : a.Name)).join(", ");
-  const percent = task?.progress != null ? Math.round(task.progress * 100) + "%" : "";
   const install = (use: boolean) => runTask({ operation: "install", sdk: detail.name, version: version.Version, ...(use ? { use } : {}) });
   return html`<div class="item vrow">
     <span class="grow">
@@ -72,7 +110,14 @@ function row(detail: DetailState, version: VersionEntry, installed: boolean, sou
       ${additions ? html`<span class="muted t-label">${additions}</span>` : nothing}
     </span>
     ${task
-      ? html`<span class="busy">${percent ? html`<span class="t-label muted">${percent}</span>` : nothing}${spinner(version.Version, true)}</span>`
+      ? html`<span class="busy" data-installing=${version.Version}>
+          <span class="installing">
+            ${wavy(task.status === "running" ? (task.progress ?? null) : null, taskTitle(task))}
+            <span class="t-label muted">${progressText(task)}</span>
+          </span>
+          <button type="button" class="iconbtn sm" data-cancel-install=${version.Version} aria-label=${t("cancel")} title=${t("cancel")}
+            @click=${() => cancelTask(task.id)}>${icon("close", "sm")}</button>
+        </span>`
       : installed
         ? nothing
         : html`<span class="split">
@@ -86,12 +131,13 @@ function row(detail: DetailState, version: VersionEntry, installed: boolean, sou
 }
 
 function list(detail: DetailState) {
-  const rows = filterVersions(detail.versions ?? [], detail.facets, detail.query);
+  const installed = new Set(installedSdk(detail.name)?.Versions ?? []);
+  const rows = filterVersions(detail.versions ?? [], detail.facets, detail.query, detail.kind, installed);
   const choice = searchChoice(detail);
   const showSource = !!choice?.everything;
-  const installed = new Set(installedSdk(detail.name)?.Versions ?? []);
   const shown = rows.slice(0, detail.limit);
-  return html`<div class="filterline">${chips(detail)}<span class="muted t-label" id="vCount" role="status">${tn("oneVersion", "nVersions", rows.length)}</span></div>
+  return html`${chips(detail)}
+    <div class="filterline"><span class="muted t-label" id="vCount" role="status">${tn("oneVersion", "nVersions", rows.length)}</span></div>
     ${rows.length
       ? html`<div id="vList" class="list">${repeat(
           shown,
@@ -119,14 +165,17 @@ function body(detail: DetailState) {
     });
   }
   if (detail.versions === null) return html`${spinner()}<p class="muted t-body centered">${t("fetching")}</p>`;
-  return html`<div class="search">
-      ${icon("search", "sm muted")}
-      <input id="vSearch" type="search" aria-label=${t("search")} placeholder=${t("search")} .value=${live(detail.query)}
-        @input=${(event: Event) => {
-          detail.query = (event.target as HTMLInputElement).value;
-          detail.limit = PAGE;
-          update();
-        }}>
+  return html`<div class="row searchrow">
+      <div class="search grow">
+        ${icon("search", "sm muted")}
+        <input id="vSearch" type="search" aria-label=${t("search")} placeholder=${t("search")} .value=${live(detail.query)}
+          @input=${(event: Event) => {
+            detail.query = (event.target as HTMLInputElement).value;
+            detail.limit = PAGE;
+            update();
+          }}>
+      </div>
+      ${kinds(detail)}
     </div>
     ${list(detail)}`;
 }
@@ -142,13 +191,14 @@ export function downloadView(detail: DetailState) {
       back: () => goUp({ page: "toolchain", sdk: detail.name, download: false }),
       backId: "downloadBack",
     })}
-    ${search
-      ? html`<div class="row actions">
-          <button type="button" class="btn tonal" id="chooseBtn" aria-haspopup="dialog" @click=${() => openChooser(detail)}>
-            ${icon("hub", "sm")}<span>${choice ? txt(choice.name, getLang()) : detail.search}</span>${icon("keyboard-arrow-down", "sm")}
-          </button>
-        </div>`
-      : nothing}
+    <div class="row actions">
+      ${search
+        ? html`<button type="button" class="btn tonal" id="chooseBtn" aria-haspopup="dialog" @click=${() => openChooser(detail)}>
+            ${icon("hub", "sm")}<span>${tf("choiceButton", { what: txt(search.label, getLang()), choice: choice ? txt(choice.name, getLang()) : detail.search })}</span>${icon("keyboard-arrow-down", "sm")}
+          </button>`
+        : nothing}
+      <button type="button" class="btn text" id="installByName" @click=${() => openInstallByName(detail)}>${icon("terminal", "sm")}<span>${t("installByName")}</span></button>
+    </div>
     ${body(detail)}
   </div>`;
 }

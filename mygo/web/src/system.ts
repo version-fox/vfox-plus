@@ -192,6 +192,7 @@ async function addPlugin(plugin: string): Promise<void> {
 export function installWithVfox(plugin: string, version = ""): void {
   const detail = ensureDetail(plugin);
   detail.query = version;
+  detail.kind = "all";
   detail.facets = {};
   navigate({ page: "toolchain", sdk: plugin, download: true });
 }

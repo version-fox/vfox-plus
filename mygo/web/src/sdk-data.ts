@@ -31,6 +31,7 @@ import {
 } from "./api";
 import { canDetect } from "./plugin-profile";
 import { update } from "./render";
+import type { Kind } from "./search-model";
 import { state } from "./state";
 
 export type Tab = "versions" | "options";
@@ -66,6 +67,8 @@ export interface DetailState {
   versionsLoading: boolean;
   /** The choice of what a search lists, empty for the default of the profile. */
   search: string;
+  /** What kind of version the list shows: all, those with a note, or those that are installed. */
+  kind: Kind;
   facets: Record<string, Record<string, boolean>>;
   query: string;
   limit: number;
@@ -96,6 +99,7 @@ function emptyDetail(name: string): DetailState {
     versionsError: "",
     versionsLoading: false,
     search: "",
+    kind: "all",
     facets: {},
     query: "",
     limit: PAGE,
@@ -198,6 +202,7 @@ export async function readVersions(detail: DetailState): Promise<void> {
   const token = ++detail.token;
   detail.versions = null;
   detail.versionsError = "";
+  detail.kind = "all";
   detail.facets = {};
   detail.limit = PAGE;
   detail.versionsLoading = true;

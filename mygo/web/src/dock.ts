@@ -26,7 +26,7 @@ import { t, tf } from "./i18n";
 import { update } from "./render";
 import { navigate } from "./router";
 import { state } from "./state";
-import { taskTitle } from "./task-text";
+import { progressText, taskTitle } from "./task-text";
 import { cancelTask } from "./tasks";
 import { icon, spinner, wavy } from "./ui";
 
@@ -61,13 +61,7 @@ function view(model: DockModel) {
   if (failed) {
     detail = task.errorMessage || "";
   } else {
-    const status =
-      task.status === "queued"
-        ? t("statusQueued")
-        : task.progress != null
-          ? tf("downloading", { percent: Math.round(task.progress * 100) })
-          : t("running");
-    detail = [status, model.running ? tf("nRunning", { n: model.running }) : "", model.queued ? tf("nQueued", { n: model.queued }) : ""]
+    detail = [progressText(task), model.running ? tf("nRunning", { n: model.running }) : "", model.queued ? tf("nQueued", { n: model.queued }) : ""]
       .filter(Boolean)
       .join(" · ");
   }

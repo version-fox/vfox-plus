@@ -552,9 +552,13 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .list .item:active{background:var(--m3-surface-container-high)}
 .list .item.offer:active{background:var(--m3-surface-container)}
 .spin{animation:spin var(--sp-default-spatial-t) var(--sp-default-spatial)}
+/* the versions to download: a row of chips for each facet with its label in front, the count of the versions, and a row that installs */
+.facets{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:0 4px 8px}
+.facet{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.facet .facetlabel{margin-right:4px}
 .filterline{display:flex;align-items:center;gap:12px;margin:8px 4px 8px;min-height:32px}
-.filterline #vChips{flex:1;min-width:0;margin:0}
-.filterline #vCount{margin-left:auto;white-space:nowrap}
+.filterline #vCount{white-space:nowrap}
+.installing{display:flex;flex-direction:column;gap:4px;width:min(14rem,100%)}
 .searchrow{align-items:center;gap:12px;margin-bottom:12px}
 .searchrow .search{margin:0}
 .pcard{justify-content:space-between}
