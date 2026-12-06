@@ -512,6 +512,7 @@ export const en = {
   refusalNoSuchTask: "There is no such task.",
   refusalNoTaskLog: "No full log was kept for this task.",
   refusalNoSuchPlugin: "vfox has no plugin called {name}. Add it first.",
+  refusalNoSuchVersion: "{name} has no installed version {version}.",
   refusalNoProfile: "vfox+ knows nothing more about {name}.",
   refusalNoSearchChoice: "{name} offers no choice of what it lists.",
   refusalUnknownSearch: "{name} does not list {value}.",

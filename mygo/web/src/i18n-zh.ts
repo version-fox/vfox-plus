@@ -512,6 +512,7 @@ export const zh = {
   refusalNoSuchTask: "没有这个任务。",
   refusalNoTaskLog: "此任务没有保存完整日志。",
   refusalNoSuchPlugin: "vfox 里没有名为 {name} 的插件，请先添加。",
+  refusalNoSuchVersion: "{name} 没有已安装的版本 {version}。",
   refusalNoProfile: "vfox+ 对 {name} 没有更多了解。",
   refusalNoSearchChoice: "{name} 没有可选择的列表范围。",
   refusalUnknownSearch: "{name} 的列表范围里没有 {value}。",

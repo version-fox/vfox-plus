@@ -109,6 +109,8 @@ const (
 	CodeNoTaskLog = "noTaskLog"
 	// CodeNoSuchPlugin: vfox knows no plugin of the name: {name}.
 	CodeNoSuchPlugin = "noSuchPlugin"
+	// CodeNoSuchVersion: no version of the plugin is installed under the name: {name}, {version}.
+	CodeNoSuchVersion = "noSuchVersion"
 	// CodeNoProfile: the application knows nothing more about the plugin: {name}.
 	CodeNoProfile = "noProfile"
 	// CodeNoSearchChoice: the plugin offers no choice of what it lists: {name}.

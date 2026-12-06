@@ -132,6 +132,7 @@ vfox 运行在电脑上，以及电脑能进入的[运行环境](environments.md
 | `GET /api/sdks/<name>/profile` | 插件的配置档案，见下。没有档案的插件回答 404。 |
 | `PUT /api/sdks/<name>/search` | 选择插件列出什么：`{value}`，档案里某个选择项的值；插件的默认值也是一个选择，空值即默认值。应用把选择保存在设置里，从此插件列出的就是它，各个界面一致，重启后仍在。回答 `{value}`，即现在的选择。未知的值与没有 value 的请求体回答 400，搜索不带参数的插件（以及没有档案的插件）回答 404。 |
 | `GET /api/sdks/<name>/aliases` | 版本别名（`vfox.VersionAlias[]`）：`{sdk, alias, target, display}`。超时回答 504。 |
+| `GET /api/sdks/<name>/path?version=<version>` | 某个已安装版本所在的目录（`vfox info <name>@<version>`），供用户复制：`{path}`。未安装的版本回答 404 `noSuchVersion`，vfox 不接受的版本回答 400 `invalidVersion`；vfox 失败 502，超时 504。 |
 | `GET /api/sdks/<name>/detect` | 插件找到、vfox 还不知道的本机安装，不链接任何东西（见 [CLI 契约](vfox-cli-contract.md#机器上的-sdk)）：`[{version, path, note?}]`。不能查找的插件回答 404；vfox 失败 502 与 `{"error": "…"}`。每次都重新查找，[系统里的 SDK](#系统里的-sdk) 保留结果。链接其中一个是带其 `version` 与 `path` 的 `link` 任务。 |
 | `PUT /api/sdks/<name>/variables` | 设置档案里列出的一个环境变量：`{key, value}`，值为空即取消。插件不读取的变量、它不接受的值与没有 key 的请求体回答 400 并附原因，没有档案的插件回答 404。值会加入设置里的额外环境。值在变量的 `unvetted` 列表里时，客户端先展示并询问，再发送。 |
 
@@ -548,6 +549,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | `installRunning` | 400 | | vfox 已经在安装了。 |
 | `notPlanned` | 409 | | 要安装的版本不是计划好的那个。 |
 | `noSuchPlugin` | 404 | `name` | vfox 不认识这个名称的插件：名称未添加时 vfox 会这么说，服务器把它作为 404 回答，而不是 vfox 的失败。 |
+| `noSuchVersion` | 404 | `name`、`version` | 这个插件没有以该名称安装的版本。 |
 | `noProfile` | 404 | `name` | 应用对这个插件没有更多了解。 |
 | `noSearchChoice` | 400、404 | `name` | 插件没有可选择的列表范围。 |
 | `unknownSearch` | 400 | `name`、`value` | 插件的列表里没有这个选择。 |

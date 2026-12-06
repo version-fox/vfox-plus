@@ -323,6 +323,27 @@ func (s *Server) serveSdks(writer http.ResponseWriter, request *http.Request) {
 		default:
 			writeJSON(writer, detectedDTOs(detection.Found))
 		}
+	case "path":
+		// The directory that an installed version is in, which a person copies to use it by hand.
+		version := request.URL.Query().Get("version")
+		var directory string
+		var found bool
+		var err error
+		if !within(ctx, func() {
+			model.Vfox.EnsureChecked()
+			directory, found, err = model.Cli.InstallPath(name, version)
+		}) {
+			refuseTimeout(writer, "Asking vfox for the directory timed out.")
+			return
+		}
+		switch {
+		case err != nil:
+			refuseVersionError(writer, version, err)
+		case !found:
+			refuse(writer, http.StatusNotFound, CodeNoSuchVersion, "No version "+version+" of "+name+" is installed.", "name", name, "version", version)
+		default:
+			writeJSON(writer, map[string]string{"path": directory})
+		}
 	case "aliases":
 		if !await(ctx, detail.Aliases.EnsureLoaded()) {
 			refuseTimeout(writer, "Loading aliases timed out.")
@@ -358,6 +379,20 @@ func writeSdkError(writer http.ResponseWriter, name string, err error) {
 		}
 	}
 	writeVfoxError(writer, err)
+}
+
+// refuseVersionError answers why vfox could not say where a version is installed: a version that vfox+ does not pass on to
+// vfox is the request's, and what else went wrong is vfox's or the environment's.
+func refuseVersionError(writer http.ResponseWriter, version string, err error) {
+	var failure *vfox.VfoxError
+	var unreachable *env.UnreachableError
+	var notFound *vfox.VfoxNotFoundError
+	var outdated *vfox.OutdatedError
+	if errors.As(err, &failure) || errors.As(err, &unreachable) || errors.As(err, &notFound) || errors.As(err, &outdated) || errors.Is(err, env.ErrNotRunning) {
+		writeVfoxError(writer, err)
+		return
+	}
+	refuse(writer, http.StatusBadRequest, CodeInvalidVersion, err.Error(), "version", version)
 }
 
 // refuseSearch answers why the plugin of the details does not list search.

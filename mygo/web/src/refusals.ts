@@ -65,6 +65,7 @@ const words: Record<string, Key | null> = {
   noSuchTask: "refusalNoSuchTask",
   noTaskLog: "refusalNoTaskLog",
   noSuchPlugin: "refusalNoSuchPlugin",
+  noSuchVersion: "refusalNoSuchVersion",
   noProfile: "refusalNoProfile",
   noSearchChoice: "refusalNoSearchChoice",
   unknownSearch: "refusalUnknownSearch",

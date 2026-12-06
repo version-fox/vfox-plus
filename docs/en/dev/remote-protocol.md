@@ -196,6 +196,7 @@ is `startup` (the command goes into `file`), `once` (run it once) or `script`
 | `GET /api/sdks/<name>/profile` | The profile of the plugin, see below. Plugins without one answer 404. |
 | `PUT /api/sdks/<name>/search` | Choose what the plugin lists: `{value}`, the value of a choice of its profile; the default of the plugin is a choice too, and an empty value means it. The application keeps the choice in the settings, so that it is what the plugin lists from now on, in every interface and after a restart. Answers `{value}`, the choice now. An unknown value and a body without a value answer 400, a plugin whose search takes no argument (and one without a profile) 404. |
 | `GET /api/sdks/<name>/aliases` | Version aliases (`vfox.VersionAlias[]`): `{sdk, alias, target, display}`. Timeouts answer 504. |
+| `GET /api/sdks/<name>/path?version=<version>` | The directory that an installed version is in (`vfox info <name>@<version>`), for the person who copies it: `{path}`. A version that is not installed answers 404 `noSuchVersion`, one that vfox does not take 400 `invalidVersion`; vfox failures 502 and timeouts 504. |
 | `GET /api/sdks/<name>/detect` | The installs of the machine that the plugin finds and vfox does not know yet, without linking any (see [the CLI contract](vfox-cli-contract.md#sdks-on-the-machine)): `[{version, path, note?}]`. A plugin that cannot look answers 404; vfox failures 502, with `{"error": "…"}`. It looks anew each time, and [the SDKs of the system](#sdks-of-the-system) keep what it finds. Linking one is the task `link` with its `version` and `path`. |
 | `PUT /api/sdks/<name>/variables` | Set one environment variable that the profile lists: `{key, value}`, an empty value takes it away. A variable the plugin does not read, a value it does not take and a body without a key answer 400 with the reason, a plugin without a profile 404. The value joins the extra environment of the settings. A client shows a value that is among the variable's `unvetted` ones and asks before it sends it. |
 
@@ -683,6 +684,7 @@ list the same as this one (`mygo/pair/refusal.go`).
 | `installRunning` | 400 | | vfox is being installed already. |
 | `notPlanned` | 409 | | The release to install is not the one that was planned. |
 | `noSuchPlugin` | 404 | `name` | vfox knows no plugin of that name: it says so for a name that is not added, which the server answers as 404 and not as a failure of vfox. |
+| `noSuchVersion` | 404 | `name`, `version` | No version of the plugin is installed under that name. |
 | `noProfile` | 404 | `name` | The application knows nothing more of the plugin. |
 | `noSearchChoice` | 400, 404 | `name` | The plugin offers no choice of what it lists. |
 | `unknownSearch` | 400 | `name`, `value` | The plugin lists no such choice. |
