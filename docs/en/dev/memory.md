@@ -448,7 +448,36 @@ the Go heap, as the desktop application does (`restAfterFrames` in `mygo/phone/s
 without); the runtime of Go returned nothing of it in those minutes. Android making the activity again forty
 times in a session did not grow what the heap held live after a collection, 6.2 to 6.3 MB.
 
+The pages of the program go back at the same moment (`returnMemory` in the same file, which calls
+`mygo/phone/internal/programpages`). The library of the app is one file of 18 MB that Android maps from the APK.
+A start runs the initialization of every package and draws the first screens, which reads code, types and
+tables all over the file, and the system maps 64 KB around each page that a read takes, so at the first screen
+the mapping was resident nearly all of it: `.apk mmap` held 16.3 MB of PSS in a cold start, where the app reads 3
+to 5 MB of it at rest. Those are pages of a file that nothing has written. The system keeps them in its page cache
+and drops them from the mapping of the process when it is asked to (`madvise` with `MADV_DONTNEED`), and the app
+reads them again from the cache where it needs them. The app asks that, once it rests, for the mappings of its own
+file that cannot be written through and hold no page that the process copied, which it reads from
+`/proc/self/smaps`, which took 17 to 200 ms in the background of CI's emulator when it was tried, and the heap is returned after it, since the
+reading leaves garbage. Two mappings qualify, the code and the read-only data, 13.3 to 13.6 MB at the first rest of
+a start. The tables that the linker relocates (`.data.rel.ro`, `.data`) are copies of pages that the process made,
+and giving them back would bring back the pages of the file as they were before the linker changed them, so a
+mapping with a page of the process is left alone; a test holds that, and fails when the check is taken out.
+
+On CI's emulator on 2026-12-06 the five cold starts of the run for `f8194b9` read 35 to 40 MB of PSS, median 35, and 158 to
+165 MB of RSS, median 159, where those of the run for `83b5511`, before, read 44 to 46 MB, median 45, and 168 MB. In the starts that
+had settled `.apk mmap` held 6.1 to 6.4 MB of PSS, against 16.3, and Code 8.2 to 8.5 MB, against 18.5; the
+first start of the session read 40 MB, with `.apk mmap` at 9.1 MB. The paired app, with the four tabs visited, read
+49 MB against 56.
+
+What this is, and is not. The pages stay in the page cache of the system until it needs the room, so no memory of
+the phone is freed at that moment. What falls is what the process maps, which PSS and RSS count, which the report of
+memory in pull requests compares, and which the system may take back at once where it needs the room; the app pays
+for it with the page faults of the pages that it reads again.
+
 #### The first screen, against the client it replaced
+
+The readings below are those of the app as it was at the switch, before it gave back the pages of its program
+(see [the app at rest](#the-phone-app-at-rest)); the last paragraph says what it reads now.
 
 One cold start of an emulator is a poor reading. In the runs of CI that kept their number, the first
 screen of the phone app read between 29 and 49 MB of PSS (nine runs of its branch, whose code changed
@@ -489,6 +518,12 @@ of a web page was running then (`ps` showed the `webview_zygote` and `webview_se
 system and no renderer). A paired client shows its page in a WebView, whose renderer is a process of
 its own, and no run of `main` before this change measured a paired client, so what the two apps cost in use is not
 known. And the emulator is x86_64 and draws with software, where a phone is arm64 and has a GPU.
+
+Since the app gives back the pages of its program once it rests, its first screen reads like the client's: the five cold starts of the
+run for `f8194b9` read 35 to 40 MB of PSS, median 35, against the 26 to 37 MB, median 31.5, of the client's single starts of `main`,
+and the 36.0 MB of the one session in which the two ran one after the other. What remains of the 15 MB, 3.5 MB between
+the medians, is inside the spread of the client's own readings. The table of the categories above, for the app as it is: `.apk mmap` 6.1 to 6.4 MB
+where it was 16.3, Code 8.2 to 8.5 MB where it was 18.5, and the other categories as they were within 1 MB.
 
 #### What a start holds, measured on a computer
 
@@ -534,7 +569,7 @@ What was looked at and left, with what each is worth on the Linux build:
 | The character sets of the QR reader | 0.65 MB of the file. | It needs a copy of the reader without them. |
 
 Nothing here is the gap by itself: most of it is the mapped library and the memory of the runtime, which the emulator reports as Code and
-Private other.
+Private other. The mapped library is what the app gives back once it rests (see [the app at rest](#the-phone-app-at-rest)).
 
 ## How it is measured
 
