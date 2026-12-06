@@ -41,7 +41,7 @@ func (g *Gateway) serveConnect(writer http.ResponseWriter, request *http.Request
 	link := request.PostFormValue("link")
 	base, token, err := parseLink(link)
 	if err != nil {
-		g.renderHome(writer, http.StatusBadRequest, sentence(err.Error()))
+		g.refuseLink(writer, request, http.StatusBadRequest, link, problemOf(err))
 		return
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), requestTimeout)
@@ -50,7 +50,7 @@ func (g *Gateway) serveConnect(writer http.ResponseWriter, request *http.Request
 	if base.Scheme == "https" {
 		certificate, verified, err := certificateOf(ctx, base, g.roots)
 		if err != nil {
-			g.renderHome(writer, http.StatusBadGateway, sentence(newUpstream(base, nil, g.roots).unreachable(err).Error()))
+			g.refuseLink(writer, request, http.StatusBadGateway, link, problemOf(newUpstream(base, nil, g.roots).unreachable(err)))
 			return
 		}
 		if !verified {
@@ -58,15 +58,32 @@ func (g *Gateway) serveConnect(writer http.ResponseWriter, request *http.Request
 			// The one that the person compared already, for this address, is not asked about again: it is
 			// what a gateway that is paired again after a day does. A certificate that changed is asked about
 			// with a warning.
-			trusted := g.trusted(base)
-			if trusted != fingerprint {
-				render(writer, http.StatusOK, view{Page: pageTrust, Address: base.Host, Fingerprint: fingerprint, Link: link, Changed: trusted != ""})
+			if g.trusted(base) != fingerprint {
+				render(writer, request, http.StatusOK, g.trustView(base, link, fingerprint))
 				return
 			}
 			pinned = certificate
 		}
 	}
-	g.pairAndRemember(ctx, writer, request, base, token, pinned)
+	g.pairAndRemember(ctx, writer, request, base, link, token, pinned)
+}
+
+// trustView is the page that asks the person to compare the fingerprint of the certificate of the instance at base, which is
+// not signed by an authority, with the one in the settings of vfox+ before the gateway trusts it. A certificate that is not the one
+// that was trusted for the address before is asked about with a warning, and with the one that was trusted. The page carries
+// what the next step needs, and can be shown again in the other language (see serveLanguage).
+func (g *Gateway) trustView(base *url.URL, link, fingerprint string) view {
+	page := view{Page: pageTrust, Address: base.Host, Fingerprint: fingerprint, Link: link,
+		Switch: &switchForm{Fields: []formField{{"page", pageTrust}, {"link", link}, {"fingerprint", fingerprint}}}}
+	if trusted := g.trusted(base); trusted != "" && trusted != fingerprint {
+		page.Changed, page.Trusted = true, trusted
+	}
+	return page
+}
+
+// refuseLink answers the page of a paired browser with what went wrong with the link that it pasted, which is kept in the field.
+func (g *Gateway) refuseLink(writer http.ResponseWriter, request *http.Request, status int, link string, found problem) {
+	g.renderHome(writer, request, status, &found, link)
 }
 
 // serveTrust pairs the gateway with the instance whose certificate the person compared. The certificate is
@@ -76,9 +93,10 @@ func (g *Gateway) serveTrust(writer http.ResponseWriter, request *http.Request) 
 	if !g.authorize(writer, request) {
 		return
 	}
-	base, token, err := parseLink(request.PostFormValue("link"))
+	link := request.PostFormValue("link")
+	base, token, err := parseLink(link)
 	if err != nil || base.Scheme != "https" {
-		g.renderHome(writer, http.StatusBadRequest, "That is not a pairing link of vfox+ over https.")
+		g.refuseLink(writer, request, http.StatusBadRequest, link, problem{Code: problemTrustNotHTTPS})
 		return
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), requestTimeout)
@@ -86,25 +104,25 @@ func (g *Gateway) serveTrust(writer http.ResponseWriter, request *http.Request) 
 	shown := request.PostFormValue("fingerprint")
 	certificate, _, err := certificateOf(ctx, base, g.roots)
 	if err != nil {
-		g.renderHome(writer, http.StatusBadGateway, sentence(newUpstream(base, nil, g.roots).unreachable(err).Error()))
+		g.refuseLink(writer, request, http.StatusBadGateway, link, problemOf(newUpstream(base, nil, g.roots).unreachable(err)))
 		return
 	}
 	if pair.Fingerprint(certificate.Raw) != shown {
-		g.renderHome(writer, http.StatusConflict, "The certificate at "+base.Host+" is not the one that was shown for the comparison. Nothing was trusted; try again.")
+		g.refuseLink(writer, request, http.StatusConflict, link, problem{Code: problemTrustChanged, Params: []string{"address", base.Host}})
 		return
 	}
 	// The certificate is verified for a name that it has, and a certificate that names no host or address has none: it
 	// could not be told from another that is served at the address.
 	if nameOf(certificate) == "" {
-		g.renderHome(writer, http.StatusBadRequest, "The certificate at "+base.Host+" names no host and no address, so the gateway could not tell it from another: it cannot be trusted.")
+		g.refuseLink(writer, request, http.StatusBadRequest, link, problem{Code: problemTrustNoNames, Params: []string{"address", base.Host}})
 		return
 	}
-	g.pairAndRemember(ctx, writer, request, base, token, certificate)
+	g.pairAndRemember(ctx, writer, request, base, link, token, certificate)
 }
 
 // pairAndRemember uses the token of the link, with the instance whose certificate is the one that was pinned or one
 // that the roots of the system vouch for, and takes the browser to its interface.
-func (g *Gateway) pairAndRemember(ctx context.Context, writer http.ResponseWriter, request *http.Request, base *url.URL, token string, pinned *x509.Certificate) {
+func (g *Gateway) pairAndRemember(ctx context.Context, writer http.ResponseWriter, request *http.Request, base *url.URL, link, token string, pinned *x509.Certificate) {
 	up := newUpstream(base, pinned, g.roots)
 	session, err := up.pairWith(ctx, token)
 	if err != nil {
@@ -113,7 +131,7 @@ func (g *Gateway) pairAndRemember(ctx context.Context, writer http.ResponseWrite
 		if errors.Is(err, errRefused) {
 			status = http.StatusForbidden
 		}
-		g.renderHome(writer, status, sentence(err.Error()))
+		g.refuseLink(writer, request, status, link, problemOf(err))
 		return
 	}
 	g.replace(up.withSession(session, time.Now()))

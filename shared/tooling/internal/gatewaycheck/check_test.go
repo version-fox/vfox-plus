@@ -56,12 +56,43 @@ func TestALinkIsMovedToAnotherHostOfTheSameApplication(t *testing.T) {
 }
 
 func TestWhatThePageOfTheGatewayCompainsOfIsReadFromItsAlert(t *testing.T) {
-	page := `<div class="card error" role="alert"><p>Cannot reach vfox+ at 10.1.2.3:8369.</p></div><div class="card"><p>Other text</p>`
-	if got := firstAlert(page); got != "Cannot reach vfox+ at 10.1.2.3:8369." {
+	// The alert of a page that says why a gateway cannot reach the application: the sentence, with the address in monospace, and
+	// the reason that the system gave, in elements that are inside the element that has the role.
+	page := `<div class="alert" role="alert"><svg class="ic"><use href="#i-error"/></svg><div class="text">
+<p>Cannot reach vfox&#43; at <code>10.1.2.3:8369</code>.</p>
+<p class="detail">Reason: <code lang="en">dial tcp 10.1.2.3:8369: i/o timeout</code></p></div></div><div class="list"><p>Other text</p></div>`
+	if got, want := firstAlert(page), "Cannot reach vfox+ at 10.1.2.3:8369 . Reason: dial tcp 10.1.2.3:8369: i/o timeout"; got != want {
+		t.Errorf("firstAlert = %q, want %q", got, want)
+	}
+	// An element of one paragraph, and one that is not closed, are read as far as they go.
+	if got := firstAlert(`<div class="card error" role="alert"><p>Cannot reach vfox+ at 10.1.2.3:8369.</p></div><div class="card"><p>Other text</p>`); got != "Cannot reach vfox+ at 10.1.2.3:8369." {
 		t.Errorf("firstAlert = %q", got)
+	}
+	if got := firstAlert(`<p role="alert">is not closed`); got != "is not closed" {
+		t.Errorf("an alert that is not closed: %q", got)
 	}
 	if got := firstAlert("<p>no alert here</p>"); got != "<p>no alert here</p>" {
 		t.Errorf("a page without an alert is shown as it is: %q", got)
+	}
+}
+
+func TestAPageOfTheGatewayIsKnownByWhatItsBodySaysOfItAndNotByItsWords(t *testing.T) {
+	c := &check{Session: &appsession.Session{}}
+	page := reply{status: 200, body: `<body data-page="home" data-state="paired"><span class="group">2E:66:1D:4C:</span><span class="group">EA:A5:CB:2F</span>`}
+	if got := failure(t, func() { c.expectPage(page, "home", "paired", "the page") }); got != "" {
+		t.Errorf("a page that says what it is failed the check: %s", got)
+	}
+	if got := failure(t, func() { c.expectPage(page, "home", "", "the page") }); got != "" {
+		t.Errorf("a page of which no state is asked failed the check: %s", got)
+	}
+	for name, wrong := range map[string][2]string{"another page": {"intro", ""}, "another state": {"home", "ended"}} {
+		if got := failure(t, func() { c.expectPage(page, wrong[0], wrong[1], "the page") }); !strings.Contains(got, "the page: the page is not the one that says data-page=") {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	// What a person reads of the fingerprint is the groups together, whichever way the page breaks them into lines.
+	if got := failure(t, func() { c.expectText(page, "2E:66:1D:4C:EA:A5:CB:2F", "the page") }); got != "" {
+		t.Errorf("the groups of a fingerprint are not read together: %s", got)
 	}
 }
 

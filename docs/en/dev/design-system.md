@@ -43,6 +43,8 @@ defines them.
   roles that `mygo/ui/mcu` computes for it. They are the colours of the page until it has read
   the scheme of the application ([`GET /api/theme`](remote-protocol.md#theme)), which it reads
   again when the application says that its colour changed.
+  The pages that the gateway serves itself hold the same 48 roles in `mygo/gateway/pages.css`, under the same guarantee
+  (`TestTheColoursOfThePagesAreTheSchemeOfTheSeed`; see [the pages of the gateway](#the-pages-of-the-gateway)).
   The phone app holds no table of colours: it computes the scheme from the same seed, with the
   same `ui/kit`, for the light or the dark appearance that the system shows.
 
@@ -542,6 +544,39 @@ it has a limit. The badge of the environment that the pages show is filled with
 filled button, the one that matters most, and the others are tonal. On the overview it is *Install* of the first
 project that misses versions, which the section lists first, or else the first button of the findings; a section has
 no second filled button (`attentionSection` in `mygo/ui/overview.go`).
+
+### The pages of the gateway
+
+Besides the interface, the gateway serves a few pages of its own ([what they say](ui-spec.md#pages-of-the-gateway)): they pair a
+browser, compare a fingerprint and say what was refused. They are server-rendered forms, and a person who pairs a browser sees them before
+anything else, so they are drawn in this system, from `mygo/gateway/pages.css`, and not in the style of the browser.
+
+- **Colour.** The 48 roles of the scheme of the default seed, as literal `--m3-*` variables: the light roles in `:root`, and the dark ones
+  in `@media (prefers-color-scheme: dark)`. They follow the colour scheme that the browser prefers, since a page that is served with no
+  script cannot read the scheme of the application. `TestTheColoursOfThePagesAreTheSchemeOfTheSeed` in `mygo/gateway` fails when they are not
+  the roles that `mygo/ui/mcu` computes (the test that the interface has, for its own table), `TestThePagesColourOnlyWithTheRolesOfTheScheme` when
+  the style writes a colour of its own, and `TestTheThemeColourOfThePagesIsTheSurface` when the colour that a phone draws around the
+  page (`theme-color`) is not the `surface` of the scheme.
+- **Components.** The ones of the interface, by its rules: the page is on a pane of 28 dp from 600 dp wide (on the surface itself
+  below), with segmented lists (20 dp outer corners, 4 dp between rows) whose rows are led by an icon tile; buttons are fully round and pinch to 8 dp
+  while pressed (filled `primary` for the one action of a page, tonal for the others, outlined for a way back, text-coloured `error` on an outline for
+  the action of a row that asks first, filled `error` for the one that confirms a loss); the language is a connected button group; a text field
+  is as in the settings; a fingerprint or a link is in a command box with a button that copies; what went wrong is a banner of `errorContainer`;
+  the icon of a page stands on a large shape, in `secondaryContainer`, `primaryContainer` for what is well and `errorContainer` for what is not. The shapes are
+  those of the avatars, and `TestTheShapesOfThePagesAreTheShapesOfTheAvatars` fails when one is not the shape that `ui/shapes` makes.
+  The row that folds the form that pairs again is a `details` element, which opens on the default spatial spring where the browser can animate it.
+- **Type and motion.** Sizes are those of the type scale, in `rem` (`TestTheTextOfThePagesIsInTheSizesOfTheTypeScale`), and the springs are the six of the
+  interface (`TestTheSpringsOfThePagesAreTheExpressiveSprings` recomputes them from `kit.Expressive`, and `TestThePagesMoveOnTheirSprings` fails
+  for a duration or a curve of its own). The pages stand still when the browser asks for less motion.
+- **Icons.** Material Symbols Rounded, the symbols that `shared/icons.json` names, inlined as a sprite (`pages.svg`) so that a page asks for
+  nothing: `TestTheIconsOfThePagesAreThoseOfTheIconSet` compares each with the set that `vfxtool prepare` cuts, and sees that every icon that a page
+  names is in the sprite and none is there that nothing names. The mark at the head of every page is the favicon of
+  [the application icon](#application-icon).
+- **Accessibility.** One language to a page, set in `lang`, and what is in another (the name of the other language, what a system said) marked as such.
+  A visible ring for the keyboard focus, targets of 40 dp at least, and contrast that holds in both themes
+  (`TestTheTextOfThePagesIsReadableInBothThemes` takes the pairs of roles that the style draws; the census of the web interface, `audit.js`,
+  finds no text under it and nothing wider than the window or cut short in any page, at 360 and at 1000 px). A page needs no script:
+  the only one it has shows the buttons that copy, and its policy allows it by a nonce.
 
 ### Task dock
 

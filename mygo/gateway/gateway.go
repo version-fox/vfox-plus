@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -150,16 +151,28 @@ func (g *Gateway) Status() Status {
 // pair.GuardBodies).
 func (g *Gateway) Handler() http.Handler {
 	mux := http.NewServeMux()
-	// What the gateway serves itself: its own pages, the page of the interface, and the manifest of that page.
+	// What the gateway serves itself: its own pages, the page of the interface, and the manifest of that page. A route that
+	// takes some methods answers the others with a page that says so (405), and a path that is none of these is a page too (404);
+	// the routes of /api/ are answered in JSON, below.
 	mux.HandleFunc("GET /{$}", g.serveHome)
+	mux.HandleFunc("/{$}", methods("GET, HEAD"))
 	mux.HandleFunc("GET "+pairingPath, g.serveBrowserPairing)
+	mux.HandleFunc(pairingPath, methods("GET, HEAD"))
 	mux.HandleFunc("/api/token", g.serveToken)
 	mux.HandleFunc("POST /gateway/connect", g.serveConnect)
+	mux.HandleFunc("/gateway/connect", methods("POST"))
 	mux.HandleFunc("POST /gateway/trust", g.serveTrust)
+	mux.HandleFunc("/gateway/trust", methods("POST"))
 	mux.HandleFunc("POST /gateway/invite", g.serveInvite)
+	mux.HandleFunc("/gateway/invite", methods("POST"))
+	mux.HandleFunc("POST /gateway/language", g.serveLanguage)
+	mux.HandleFunc("/gateway/language", methods("POST"))
+	mux.HandleFunc("GET /gateway/forget", g.serveForgetPage)
 	mux.HandleFunc("POST /gateway/forget", g.serveForget)
+	mux.HandleFunc("/gateway/forget", methods("GET, HEAD, POST"))
 	mux.HandleFunc("/app", g.servePage)
 	mux.HandleFunc("/manifest.webmanifest", serveManifest)
+	mux.HandleFunc("/", g.serveNotFound)
 	// The session at the instance is the gateway's, and it renews it: a browser that did would take it away.
 	mux.HandleFunc(renewPath, g.serveRenew)
 	// What is the instance's: the routes of its API.
@@ -310,19 +323,37 @@ func (g *Gateway) keepPaired(ctx context.Context) {
 // the instance it is paired with and the form to pair it with another.
 func (g *Gateway) serveHome(writer http.ResponseWriter, request *http.Request) {
 	if !g.browsers.paired(request) {
-		render(writer, http.StatusOK, view{Page: pageIntro, Fingerprint: g.fingerprint})
+		render(writer, request, http.StatusOK, view{Page: pageIntro, Fingerprint: g.fingerprint})
 		return
 	}
-	g.renderHome(writer, http.StatusOK, "")
+	g.renderHome(writer, request, http.StatusOK, nil, "")
 }
 
-// renderHome shows the page of a paired browser, with what went wrong with the last thing it asked.
-func (g *Gateway) renderHome(writer http.ResponseWriter, status int, problem string) {
-	page := view{Page: pageHome, Error: problem}
+// renderHome shows the page of a paired browser, with what went wrong with the last thing it asked, and the link that it
+// pasted, which the field keeps for the person to correct.
+func (g *Gateway) renderHome(writer http.ResponseWriter, request *http.Request, status int, found *problem, link string) {
+	page := view{Page: pageHome, State: stateUnpaired, Problem: found, Link: link}
 	if up := g.current(); up != nil {
-		page.Address, page.Connected, page.Trusted = up.base.String(), up.connected(), up.fingerprint()
+		page.Address, page.Trusted = up.base.String(), up.fingerprint()
+		page.State = stateEnded
+		if up.connected() {
+			page.State = statePaired
+		}
 	}
-	render(writer, status, page)
+	render(writer, request, status, page)
+}
+
+// serveNotFound answers a path that is none of the gateway's.
+func (g *Gateway) serveNotFound(writer http.ResponseWriter, request *http.Request) {
+	refusePage(writer, request, http.StatusNotFound, "notFound")
+}
+
+// methods answers a route that takes only the methods that it names: the page that says so, and the methods in Allow.
+func methods(allowed string) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Allow", allowed)
+		refusePage(writer, request, http.StatusMethodNotAllowed, "methodNotAllowed")
+	}
 }
 
 // serveBrowserPairing pairs a browser holding a one-time link, and takes it to the interface of the instance, or
@@ -330,7 +361,7 @@ func (g *Gateway) renderHome(writer http.ResponseWriter, status int, problem str
 func (g *Gateway) serveBrowserPairing(writer http.ResponseWriter, request *http.Request) {
 	token := strings.TrimPrefix(request.URL.Path, pairingPath)
 	if token == "" || strings.Contains(token, "/") || !g.browsers.takeToken(token) {
-		http.Error(writer, "This pairing link is invalid, already used or expired. Restart the gateway for a new one, or make one on the page of a browser that is paired.", http.StatusForbidden)
+		refusePage(writer, request, http.StatusForbidden, "linkInvalid")
 		return
 	}
 	// Secure unconditionally, as the servers of the application have it: the gateway serves HTTPS, and
@@ -343,6 +374,7 @@ func (g *Gateway) serveBrowserPairing(writer http.ResponseWriter, request *http.
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	})
+	remember(writer, request)
 	if g.current().connected() {
 		http.Redirect(writer, request, "/app", http.StatusSeeOther)
 		return
@@ -374,47 +406,110 @@ func (g *Gateway) serveRenew(writer http.ResponseWriter, request *http.Request) 
 	refuse(writer, http.StatusForbidden, pair.CodeGatewayRenews, "The gateway renews its session at vfox+ itself.")
 }
 
-// inviteLink makes the pairing link of a new browser, with the host that the caller used.
-func (g *Gateway) inviteLink(request *http.Request) string {
+// inviteBase is what the pairing link of a browser begins with, with the host that the caller used.
+func inviteBase(request *http.Request) string {
 	scheme := "https"
 	if request.TLS == nil {
 		scheme = "http"
 	}
-	return scheme + "://" + request.Host + pairingPath + g.browsers.newToken()
+	return scheme + "://" + request.Host + pairingPath
+}
+
+// inviteLink makes the pairing link of a new browser, with the host that the caller used.
+func (g *Gateway) inviteLink(request *http.Request) string {
+	return inviteBase(request) + g.browsers.newToken()
 }
 
 // authorize checks a form that changes what the gateway is paired with: a browser that is paired, a request that
-// comes from the page of the gateway and not from another site, and a form of reasonable size.
+// comes from the page of the gateway and not from another site, and a form of reasonable size that arrives in time.
+// A form that is refused is answered with a page that says why.
 func (g *Gateway) authorize(writer http.ResponseWriter, request *http.Request) bool {
 	if !g.browsers.paired(request) {
-		http.Error(writer, "Not paired. Open a pairing link first.", http.StatusUnauthorized)
+		refusePage(writer, request, http.StatusUnauthorized, "notPaired")
 		return false
 	}
 	if err := g.crossOrigin.Check(request); err != nil {
-		http.Error(writer, "Cross-site requests are not allowed.", http.StatusForbidden)
+		refusePage(writer, request, http.StatusForbidden, "crossSite")
 		return false
 	}
 	request.Body = http.MaxBytesReader(writer, request.Body, maxForm)
 	if err := request.ParseForm(); err != nil {
-		http.Error(writer, "Invalid request.", http.StatusBadRequest)
+		var large *http.MaxBytesError
+		switch {
+		case errors.As(err, &large):
+			refusePage(writer, request, http.StatusRequestEntityTooLarge, "tooLarge")
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			refusePage(writer, request, http.StatusRequestTimeout, "tooSlow")
+		default:
+			refusePage(writer, request, http.StatusBadRequest, "invalidRequest")
+		}
 		return false
 	}
 	return true
 }
 
-// serveInvite shows the link of another browser.
+// serveInvite shows the link of another browser. The page can be shown again in the other language without making another
+// link.
 func (g *Gateway) serveInvite(writer http.ResponseWriter, request *http.Request) {
 	if !g.authorize(writer, request) {
 		return
 	}
-	render(writer, http.StatusOK, view{Page: pageInvite, Link: g.inviteLink(request)})
+	link := g.inviteLink(request)
+	render(writer, request, http.StatusOK, view{Page: pageInvite, Link: link,
+		Switch: &switchForm{Fields: []formField{{"page", pageInvite}, {"link", link}}}})
 }
 
-// serveForget makes the gateway forget its instance and the session it holds there.
+// serveForgetPage asks before the gateway forgets its instance: it says what happens, and changes nothing. The question is a
+// page like the others, so that it needs no script and a browser that goes back is where it was.
+func (g *Gateway) serveForgetPage(writer http.ResponseWriter, request *http.Request) {
+	if !g.browsers.paired(request) {
+		refusePage(writer, request, http.StatusUnauthorized, "notPaired")
+		return
+	}
+	up := g.current()
+	if up == nil {
+		// There is nothing to forget, as there is not after the answer to the question.
+		remember(writer, request)
+		http.Redirect(writer, request, "/", http.StatusSeeOther)
+		return
+	}
+	render(writer, request, http.StatusOK, view{Page: pageForget, Address: up.base.String()})
+}
+
+// serveForget makes the gateway forget its instance and the session it holds there: the answer of the person to the question
+// that serveForgetPage asks.
 func (g *Gateway) serveForget(writer http.ResponseWriter, request *http.Request) {
 	if !g.authorize(writer, request) {
 		return
 	}
 	g.replace(nil)
+	remember(writer, request)
+	http.Redirect(writer, request, "/", http.StatusSeeOther)
+}
+
+// serveLanguage shows a page that is the answer to a form again, in the language that the person chose with it (?lang=): only
+// the pages that carry something that a request of their own cannot make again, the fingerprint to compare and the link of
+// another browser. It does nothing but show: the gateway pairs with nothing, and makes no link. Any other page is the first page.
+func (g *Gateway) serveLanguage(writer http.ResponseWriter, request *http.Request) {
+	if !g.authorize(writer, request) {
+		return
+	}
+	switch request.PostFormValue("page") {
+	case pageTrust:
+		link, fingerprint := request.PostFormValue("link"), request.PostFormValue("fingerprint")
+		if base, _, err := parseLink(link); err == nil && base.Scheme == "https" && fingerprint != "" {
+			render(writer, request, http.StatusOK, g.trustView(base, link, fingerprint))
+			return
+		}
+	case pageInvite:
+		// A link of this gateway, which is what the page shows, and nothing else.
+		link := request.PostFormValue("link")
+		if token, found := strings.CutPrefix(link, inviteBase(request)); found && tokenPattern.MatchString(token) {
+			render(writer, request, http.StatusOK, view{Page: pageInvite, Link: link,
+				Switch: &switchForm{Fields: []formField{{"page", pageInvite}, {"link", link}}}})
+			return
+		}
+	}
+	remember(writer, request)
 	http.Redirect(writer, request, "/", http.StatusSeeOther)
 }

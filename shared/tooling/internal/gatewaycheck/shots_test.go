@@ -86,12 +86,15 @@ func TestTheShotsNeedTheAddressOfTheDocumentation(t *testing.T) {
 
 // The steps of the pictures are tried against a small page that does what a page of the gateway does: a field that
 // a script reads, a button that changes the page, and a card (the main element) that the picture is as high as.
-const shotsPage = `<!doctype html><meta charset="utf-8"><title>test</title>
-<style>body{margin:0;padding:24px 16px} main{height:500px} h1{margin:0}</style>
-<main><h1>This is the gateway of vfox+</h1>
+const shotsPage = `<!doctype html><html lang="en"><meta charset="utf-8"><title>test</title>
+<style>body{margin:0;padding:24px 16px;background:#fff} main{height:500px} h1{margin:0}
+@media (max-width:400px){main{height:900px}}
+@media (prefers-color-scheme:dark){body{background:#000}}</style>
+<body data-page="intro" data-state="unpaired"><main><h1>This is the gateway of vfox+</h1>
+<code class="fingerprint"><span>2E:66:</span><span>1D:4C</span></code>
 <input type="text" id="link"><button id="go" type="button"
  onclick="document.getElementById('out').textContent = 'pasted ' + document.getElementById('link').value">Pair</button>
-<p id="out"></p></main>`
+<p id="out"></p></main></body></html>`
 
 // tab starts the Chrome of the tests on a page served over HTTPS with a certificate that nobody signed, as the
 // gateway serves its own, or ends the test on a machine without a Chrome.
@@ -116,7 +119,7 @@ func tab(t *testing.T) *pages {
 func TestThePicturesAreAsHighAsThePageAndItsMargin(t *testing.T) {
 	p := tab(t)
 	if err := p.run(
-		p.visit("/"), p.until("the page", `document.body.innerText.includes("This is the gateway of vfox+")`), p.shot("page"),
+		p.visit("/"), p.until("the page", is("intro", "unpaired")), p.shot("page"),
 		p.size(appWidth, appHeight), p.window("window"),
 	); err != nil {
 		t.Fatal(err)
@@ -135,6 +138,81 @@ func TestThePicturesAreAsHighAsThePageAndItsMargin(t *testing.T) {
 		if size.Width != want[0] || size.Height != want[1] {
 			t.Errorf("%s is %dx%d, want %dx%d", name, size.Width, size.Height, want[0], want[1])
 		}
+	}
+}
+
+// The picture of a page is as wide as the column that was asked for, so that the pages are shown as a phone shows them, and as
+// high as the page is at that width: a page is higher in a narrow column than in a wide one, and a picture that was
+// measured before the window was made narrow would cut it off.
+func TestAPictureOfAPageIsAsWideAsTheWidthThatWasAskedForAndAsHighAsThePageIsThere(t *testing.T) {
+	p := tab(t)
+	p.width = 360
+	// The window is as wide as the columns of the other pictures when the page is measured: 900 pixels of main is the page at
+	// 360, and 500 is the page at the width that the window had.
+	if err := p.run(p.visit("/"), p.until("the page", is("intro", "")), p.shot("phone")); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(filepath.Join(p.dir, shotPrefix+"phone.png")) //nolint:gosec // A picture of this test.
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	size, err := png.DecodeConfig(file)
+	if err != nil || size.Width != 360 || size.Height != 24+900+pageMargin {
+		t.Errorf("the picture is %dx%d (%v), want 360x%d", size.Width, size.Height, err, 24+900+pageMargin)
+	}
+}
+
+// What the steps wait for is said in no language: the kind of page and its state, the language of the document, and the
+// fingerprint that a box shows, whole, whatever way it is broken into elements.
+func TestWhatTheStepsWaitForIsSaidInNoLanguage(t *testing.T) {
+	p := tab(t)
+	if err := p.run(
+		p.visit("/"),
+		p.until("the kind of page", is("intro", "")), p.until("its state", is("intro", "unpaired")),
+		p.until("the language of the document", speaks("en")), p.until("the fingerprint in its box", shows("2E:66:1D:4C")),
+	); err != nil {
+		t.Fatal(err)
+	}
+	for name, expression := range map[string]string{
+		"another kind of page": is("home", ""), "another state": is("intro", "ended"),
+		"another language": speaks("zh-CN"), "another fingerprint": shows("00:11"),
+	} {
+		if err := p.until(name, expression)(); err == nil {
+			t.Errorf("%s was found", name)
+		}
+	}
+}
+
+// A browser that prefers the dark theme is one: the page answers as it does to one.
+func TestTheBrowserMayPreferTheDarkTheme(t *testing.T) {
+	p := tab(t)
+	if err := p.run(p.scheme(true), p.visit("/"), p.until("the dark theme", `window.matchMedia("(prefers-color-scheme: dark)").matches`)); err != nil {
+		t.Fatal(err)
+	}
+	// Left alone, the browser is as it was: it prefers the light one.
+	q := tab(t)
+	if err := q.run(q.scheme(false), q.visit("/"), q.until("the light theme", `window.matchMedia("(prefers-color-scheme: light)").matches`)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The first page is asked for in a language by the link that says it, which the gateway answers and remembers.
+func TestTheFirstPageIsAskedForInALanguageByItsLink(t *testing.T) {
+	var asked []string
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.RequestURI())
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(shotsPage))
+	}))
+	t.Cleanup(server.Close)
+	p := tab(t)
+	p.base = server.URL
+	if err := p.speak("zh")(); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || asked[0] != "/?lang=zh" {
+		t.Errorf("the page was asked for as %v", asked)
 	}
 }
 

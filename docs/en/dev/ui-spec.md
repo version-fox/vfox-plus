@@ -966,3 +966,45 @@ The overview lists the [findings](#findings), the [SDKs of the system](#sdks-of-
 icon `detect` of the toolchain opens too, and the [terminals](#terminals) of the computer.
 
 Its components, colours, shapes and springs are the desktop's; see [the design system](design-system.md#phone-app).
+
+## Pages of the gateway
+
+Besides the web interface, the gateway ([architecture](architecture.md#the-gateway)) serves a few pages of its own: one for a browser
+that is not paired with it, one for a browser that is, and one for each way that it refuses a request. They are drawn in the
+[design system](design-system.md#the-pages-of-the-gateway), in one language at a time ([how it is chosen](i18n.md#the-pages-of-the-gateway)),
+and every one of them works without script. At the head of each is the mark of the application with the name of the gateway, and the
+language: *English* and *简体中文* as a connected button group, each name in its own language and the language of the page filled.
+The title of a page is its heading and the name of its tab, and the icon above it stands on a large shape.
+
+| Page | Where | What it says and does |
+| --- | --- | --- |
+| Pair this browser | `/`, for a browser that is not paired | What the gateway is, and two rows: open the pairing link that the gateway printed (where to read it, and how to get another), and compare the certificate (the fingerprint of the gateway, with *Copy*). |
+| Pair the gateway with a vfox+ | `/`, for a paired browser, when the gateway is paired with none | The field for the pairing link (and how to get one on the computer that runs vfox+) with *Pair*, and *Pair another browser*. |
+| The session has ended | `/`, when the session of the gateway at its instance is gone | That the session at the address has ended; that the gateway renews its session while it runs, so it ended because vfox+ quit or started again, because the gateway could not reach it for a day, or because it was revoked under *Settings → Other devices → Paired devices*; and that it has to be paired again with a new link. The form, *Pair another browser* and *Forget this vfox+* follow. |
+| Paired with vfox+ | `/`, when the gateway is paired with an instance | The address and *Open vfox+*, and a list: the trusted certificate (its fingerprint, with *Copy*; none where an authority signed it), *Pair another browser* (*Make link*), *Pair with another vfox+* (folds the form that pairs again: it opens on a press, and by itself when a link did not work) and *Forget this vfox+* (*Forget…*, which asks first). |
+| Trust this vfox+? | the answer to `POST /gateway/connect` | The address, why its certificate has to be compared, the fingerprint (with *Copy*), the advice (the same: trust it; not the same: do not), *They are the same: trust and pair* and *Cancel*. A certificate that is not the one that was trusted for the address before is asked about with a warning and both fingerprints. |
+| Pair another browser | the answer to `POST /gateway/invite` | The one-time link for another browser, which works once and for five minutes, with *Copy*, and a way back. |
+| Forget this vfox+? | `GET /gateway/forget` | What happens: the gateway forgets the address, the session and the certificate; the browsers that are paired with it stay paired and show no interface until it is paired again; vfox+ is not told, and lists the gateway under *Paired devices* until it is revoked there or its session ends. *Forget* (a form that posts) and *Cancel*. The page changes nothing by itself. |
+
+**What was refused.** A request that the gateway refuses is a page with the layout of the others: the status that says it, a title, why
+and, where there is something to do, what to do, and a way back (*Back to the gateway*).
+
+| Status | Title | When |
+| --- | --- | --- |
+| `403` | This pairing link does not work | A pairing link that is not valid, was used already or has expired. |
+| `401` | This browser is not paired | A form of a browser that is not paired. |
+| `403` | That request came from another site | A form whose origin is not the gateway's. |
+| `413` | That is too much to send | A form of more than 8 KiB. |
+| `408` | That took too long to send | A form whose body did not arrive in time. |
+| `400` | The gateway could not read that | A form that cannot be read. |
+| `404` | There is no such page | Any path that is none of the gateway's. |
+| `405` | That address is for forms | The address of a form, asked for by a method that it does not take. |
+
+What went wrong with the link that a person pasted (it is not a link of vfox+, the instance cannot be reached, it refused the link, its
+certificate is not the one that was shown, …) is a banner at the head of the page of the gateway, whose field keeps what was pasted; it carries
+the reason that the system gave, marked as English, and, for the address of the container itself, what to do. The routes of `/api/` answer
+in JSON, as the instance's do, and the manifest in plain text: they are read by a program.
+
+**Reading a page with a tool.** The body of a page says which it is, in no language: `data-page` is `intro`, `home`, `trust`, `invite`,
+`forget` or `error`, and `data-state` of the page `home` is `unpaired`, `ended` or `paired`. `vfxtool gateway-check` and `gateway-shots` read
+the pages by them, and by the form of the pairing (`#link`, `form[action="/gateway/connect"] button`, the element with the role `alert`).

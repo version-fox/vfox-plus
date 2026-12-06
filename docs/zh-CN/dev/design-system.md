@@ -27,7 +27,9 @@ vfox-plus 遵循 [Material 3 Expressive](https://m3.material.io/)——2025 年 
   “tonal”按钮，免得在询问之前页面就在大喊。
 - Web 界面（`mygo/gateway/webapp.html` 的 `--m3-*` 变量）以字面值存放默认种子色方案的 48 个角色，它们与 `mygo/ui/mcu` 按该
   种子色算出的角色不同时，`mygo/gateway` 里的测试 `TestTheColoursOfThePageAreTheSchemeOfTheSeed` 会失败。页面读到应用的配色
-  方案（[`GET /api/theme`](remote-protocol.md#配色)）之前用这些颜色；应用说颜色变了时页面重新读取。手机端应用不存放颜色表：它与桌面应用用同一个 `ui/kit`，
+  方案（[`GET /api/theme`](remote-protocol.md#配色)）之前用这些颜色；应用说颜色变了时页面重新读取。网关自己提供的页面在
+  `mygo/gateway/pages.css` 里存放同样的 48 个角色，受同样的保证（`TestTheColoursOfThePagesAreTheSchemeOfTheSeed`；见[网关的页面](#网关的页面)）。
+  手机端应用不存放颜色表：它与桌面应用用同一个 `ui/kit`，
   按种子为系统给出的浅色或深色外观现算方案。
 
 mygo：`mygo/ui/kit/theme.go` 的 `PaletteFor`，由 `mygo/ui/mcu`（Material 颜色工具的 Go
@@ -381,6 +383,33 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧与 `AnimateTo`，只在动时绘制，�
 **第一个操作。**一个分区里各行为补救待处理的事而提供的按钮，有一个是填充按钮，即最要紧的那个，其余是 tonal 按钮。总览里它是列在
 最前的缺版本项目的**补齐**，没有的话是健康结果里的第一个按钮；一个分区里不会有第二个填充按钮（`mygo/ui/overview.go` 的
 `attentionSection`）。
+
+### 网关的页面
+
+除了界面，网关还提供几个自己的页面（[它们说什么](ui-spec.md#网关的页面)）：配对浏览器、核对指纹、说明什么被拒绝了。它们是服务器渲染的表单，
+人在配对浏览器时最先看到的就是它们，所以它们用这套系统绘制，样式在 `mygo/gateway/pages.css`，而不是浏览器的默认样式。
+
+- **颜色。** 默认种子色方案的 48 个角色，以字面的 `--m3-*` 变量存放：浅色角色在 `:root`，深色角色在
+  `@media (prefers-color-scheme: dark)` 里。它们跟随浏览器偏好的配色方案，因为不带脚本提供的页面读不到应用的配色方案。
+  它们与 `mygo/ui/mcu` 算出的角色不同时，`mygo/gateway` 里的 `TestTheColoursOfThePagesAreTheSchemeOfTheSeed` 会失败（界面
+  对自己那张表也有这样的测试）；样式写了自己的颜色时，`TestThePagesColourOnlyWithTheRolesOfTheScheme` 会失败；手机在页面周围画的颜色
+  （`theme-color`）不是配色方案的 `surface` 时，`TestTheThemeColourOfThePagesIsTheSurface` 会失败。
+- **组件。** 界面里那些，按界面的规则：宽度从 600 dp 起页面放在 28 dp 的面板上（更窄时直接在表面上），里面是分段列表（外角 20 dp，行间 4 dp），
+  每一行以图标块领起；按钮是全圆角，按下时收到 8 dp（一个页面唯一的动作用填充的 `primary`，其余用 tonal，返回用描边，会先询问的行内动作用描边加 `error` 色文字，
+  确认一项损失的按钮用填充的 `error`）；语言是连接按钮组；文本框与设置里的一样；指纹或链接放在带复制按钮的命令框里；出了什么问题用
+  `errorContainer` 的横幅；页面的图标放在大形状上，一般用 `secondaryContainer`，正常的用 `primaryContainer`，出问题的用 `errorContainer`。形状就是头像用的那些，
+  某个形状不是 `ui/shapes` 做出来的那个时，`TestTheShapesOfThePagesAreTheShapesOfTheAvatars` 会失败。折叠“再次配对”表单的那一行是 `details` 元素，
+  浏览器能做动画的地方，它按默认空间弹簧展开。
+- **字体与动效。** 字号取自字体 scale，单位是 `rem`（`TestTheTextOfThePagesIsInTheSizesOfTheTypeScale`），弹簧就是界面那六条
+  （`TestTheSpringsOfThePagesAreTheExpressiveSprings` 按 `kit.Expressive` 重新计算，`TestThePagesMoveOnTheirSprings` 在出现自己的时长或曲线时失败）。浏览器要求减少动效时，
+  页面不动。
+- **图标。** Material Symbols Rounded，取自 `shared/icons.json` 列出的符号，内联成一个雪碧图（`pages.svg`），页面因此不向外请求任何东西：
+  `TestTheIconsOfThePagesAreThoseOfTheIconSet` 把每个符号与 `vfxtool prepare` 切出的图标集比对，并确认页面用到的每个图标都在雪碧图里，
+  雪碧图里也没有谁都没用到的图标。每个页面顶部的标志是[应用图标](#应用图标)的 favicon。
+- **无障碍。** 每个页面只用一种语言，写在 `lang` 里；另一种语言的内容（另一种语言的名称、系统说过的话）会标明。
+  键盘焦点有可见的环，目标至少 40 dp，对比度在两种主题里都够
+  （`TestTheTextOfThePagesIsReadableInBothThemes` 取样式画的角色对；Web 界面的普查 `audit.js` 在任何一个页面、两种主题、360 与 1000 px 宽下，
+  既查不出对比度不足的文字，也查不出比窗口宽或被截短的东西）。页面不需要脚本：它仅有的那个脚本只显示复制按钮，策略用 nonce 放行它。
 
 ### 任务条
 

@@ -720,8 +720,8 @@ list the same as this one (`mygo/pair/refusal.go`).
 | `sessionRenewed` | 503 | | The gateway renewed its session while the request was under way, and it cannot send it again (see [the gateway](#the-gateway)). |
 | `gatewayRenews` | 403 | | The session of the gateway is the gateway's to renew. |
 
-What is not JSON is the answer to a pairing link that does not work, a `403` in plain text, since a browser opens it and
-the page that it shows is the browser's; the pages and the forms of the gateway, which answer in HTML or text; and a
+What is not JSON is the pages of the gateway, which a browser opens and a person reads (the answer to a pairing link that does not
+work is one of them, a `403` page that says why and what to do; see [the gateway](#the-gateway)); the web app manifest; and a
 log, which is text.
 
 ## Timeouts
@@ -866,20 +866,30 @@ instance it is a client, as the phone app is: a pairing link that a person paste
 
 | Route | Answered by | Notes |
 | --- | --- | --- |
-| `GET /` | the gateway | The page that says how to pair, for a browser that is not paired; for one that is, the instance it is paired with and the forms below. |
-| `GET /auth/connect/<token>` | the gateway | Pairs the browser: `303` to `/app` when the gateway is paired with an instance, to `/` when it is not. `403` for a link that is not valid, was used or expired. |
+| `GET /` | the gateway | The page that says how to pair, for a browser that is not paired; for one that is, the instance it is paired with (or none, or a session that ended) and the forms below. Its body says which page it is (`data-page`, and `data-state` of the page of a paired browser: `unpaired`, `ended` or `paired`). |
+| `GET /auth/connect/<token>` | the gateway | Pairs the browser: `303` to `/app` when the gateway is paired with an instance, to `/` when it is not. `403`, a page that says why and what to do, for a link that is not valid, was used or expired. |
 | `GET /api/token` | the gateway | A session of the gateway: `{"url": "https://<host of the request>/auth/connect/<token>"}`, a link for a second browser. |
-| `POST /gateway/connect` | the gateway | A paired browser, from the page, with the form field `link`: a pairing link of an instance. `303` to `/app` when the gateway is paired with it; `200` with the fingerprint to compare when nobody vouches for its certificate and it is not the one that was trusted; `400` when it is not a pairing link (an address that is not a host name or an IP address, with a port from 1 to 65535 or none, is not one); `403` when the instance refused it; `502` when it cannot be reached. |
+| `POST /gateway/connect` | the gateway | A paired browser, from the page, with the form field `link`: a pairing link of an instance. `303` to `/app` when the gateway is paired with it; `200` with the fingerprint to compare when nobody vouches for its certificate and it is not the one that was trusted; `400` when it is not a pairing link (an address that is not a host name or an IP address, with a port from 1 to 65535 or none, is not one); `403` when the instance refused it; `502` when it cannot be reached. What went wrong is a banner of the page of the gateway, which keeps the link in its field. |
 | `POST /gateway/trust` | the gateway | `link` and `fingerprint`, from the page that shows it: pairs with the certificate that has that fingerprint (`409` when the certificate at the address is not the one that was shown). |
 | `POST /gateway/invite` | the gateway | A page with a link for another browser. |
-| `POST /gateway/forget` | the gateway | Forgets the instance and the session at it; `303` to `/`. |
+| `GET /gateway/forget` | the gateway | The question before the gateway forgets its instance, a page that says what happens (`200`), and changes nothing. `401` for a browser that is not paired; `303` to `/` when the gateway is paired with none. |
+| `POST /gateway/forget` | the gateway | The answer to the question: forgets the instance and the session at it; `303` to `/`. |
+| `POST /gateway/language` | the gateway | A page that is the answer to a form, shown again in the language that `?lang=` of the request says: `page` (`trust` or `invite`) with the fields that the page carries (`link`, and for `trust` `fingerprint`). It pairs with nothing and makes no link; any other page is `303` to `/`. |
 | `GET /app` | the gateway | The single page of the interface, for a browser that is paired with the gateway while the gateway holds a session at an instance: `200`, `Cache-Control: no-store`, and no request to the instance (the page makes its calls to `/api/*`). Any other browser is redirected to `/` (`302`). |
 | `GET /manifest.webmanifest` | the gateway | The web app manifest of the page, to any browser, with no session. `GET` and `HEAD`; another method answers `405` with `Allow: GET, HEAD`. |
 | `/api/session/renew` | the gateway | Refused to a paired browser, whatever the method: `403` `gatewayRenews`. The session at the instance is the gateway's, which renews it by itself (see below), and one that a browser renewed would be taken from the gateway. |
 | `/api/*` | the instance | Forwarded with the session of the gateway. |
 
 The forms of the gateway need a paired browser (`401`), the origin of the gateway (`403`) and at most 8 KiB
-(`400`), and answer in HTML or text. What the gateway refuses on a route of `/api/*` is [JSON with a code](#errors), as
+(`413`; a form that cannot be read is `400`, and one whose body is late `408`), and answer in HTML: a form that is refused is
+a page, with the layout of the others, that says why and what to do. So are any other path (`404`) and a form asked for by a method
+that it does not take (`405`, with `Allow`). The pages are in one language at a time, English or Simplified Chinese: that of `?lang=` in the
+request (the person's choice, which the gateway keeps for a year in the cookie `vfox-plus-gateway-language`, a cookie that holds
+nothing else and is made only for a choice), else of that cookie, else the first that `Accept-Language` asks for (every Chinese
+tag is Simplified), else English. They say it in `lang` and `Content-Language` (`en`, `zh-CN`), are `Cache-Control: no-store` and vary by
+`Accept-Language` and `Cookie`, and carry a Content-Security-Policy that allows no source (`default-src 'none'`), inline data for the icon, the
+gateway's own forms, and the one style and the one script of the page by a nonce that is made for the answer (`style-src` and `script-src`
+`'nonce-…'`; `unsafe-inline` is in neither). What the gateway refuses on a route of `/api/*` is [JSON with a code](#errors), as
 the instance's refusals are: `401` `notPaired` for a browser that is not paired, `401` `gatewayNotPaired` for every route
 when the gateway is paired with no instance or its session ended, `403` `crossSite` for a request of another site, `408`
 `requestTooSlow` for a body that is late, and `502` `instanceUnreachable` or `instanceCertificate` when the instance

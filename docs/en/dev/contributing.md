@@ -543,9 +543,16 @@ not there: it opens the dialog that installs vfox.
 Chrome in the place of the person, and keeps what the Chrome shows at each step. It writes
 `gateway-intro` (a browser that is not paired), `gateway-home` (paired with the gateway, and the gateway
 paired with nothing), `gateway-link` (the link of the application pasted), `gateway-trust` (the
-fingerprint to compare), `gateway-app` and `gateway-zh-app` (the interface of the application through the
-gateway, in English and in Simplified Chinese) and `gateway-paired`, each as high as its page. The pages
-of the gateway are in both languages at once, so one picture serves both guides. The pictures show
+fingerprint to compare), `gateway-paired` (the gateway paired with the application), `gateway-another` (the row
+that folds the form that pairs again, opened), `gateway-forget` (the question before the gateway forgets its application),
+`gateway-invite` (the link of another browser) and `gateway-error` (a pairing link that does not work), each as high as its page, and
+`gateway-app` (the interface of the application through the gateway, a window of a desktop). The pages of the gateway are in
+one language at a time, so each has a second picture in Simplified Chinese whose name has `zh-` after `gateway-`
+(`gateway-zh-intro`, … and `gateway-zh-app`, the interface in Chinese), which the Chinese guide shows. The Chinese page is chosen as a person
+chooses it: with the buttons that the page has (the page that compares the fingerprint and the page of the link are shown
+again in Chinese by the form that those buttons are), or with the link `?lang=zh`. `--dark` takes the pictures in
+the dark theme, as a browser that prefers it shows them, and `--width 360` as wide as a phone; the pages are
+looked at in the four of them (light and dark, a column and a phone) before they change. The pictures show
 the address of the application, which the gateway really connects to, so the computer has to have it:
 `unshare -rn` runs a command in a network namespace of its own, in which you are root, that has nothing
 but a loopback interface, and the address goes to that interface, without touching your network. The

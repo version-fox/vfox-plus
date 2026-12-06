@@ -30,6 +30,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -63,6 +64,13 @@ type reply struct {
 // text is the body as a person reads it: the page of the gateway escapes what the program says, and a +
 // in "vfox+" is &#43; in it.
 func (r reply) text() string { return html.UnescapeString(r.body) }
+
+// tag is a tag of a page.
+var tag = regexp.MustCompile(`(?s)<[^>]*>`)
+
+// plain is the body of a page without its markup, as a person reads it: what the page puts in several elements that are
+// side by side, such as the four groups of a fingerprint, is read together.
+func (r reply) plain() string { return html.UnescapeString(tag.ReplaceAllString(r.body, "")) }
 
 // noRedirect makes a client show the redirects instead of following them: where a server sends a
 // browser is what is checked.

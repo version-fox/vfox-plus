@@ -774,6 +774,20 @@ flowchart LR
   `Forwarded`, `X-Forwarded-*`, `X-Real-Ip` and `Sec-Fetch-*`: the instance refuses a change whose origin
   names another host, and the gateway has checked the origin against its own, with
   `http.CrossOriginProtection`, before it forwards), and the `Set-Cookie` of the answers.
+- **Its own pages.** The pages that the gateway serves itself are one template (`pages.html`) with a part for each: the intro
+  for a browser that is not paired, the page of one that is (paired with an instance, with none, or with a session that ended),
+  the fingerprint to compare, the link of another browser, the question before the gateway forgets its instance, and the answer
+  to every request that is refused (`400`, `401`, `403`, `404`, `405`, `408`, `413`), which says why and what to do. They are
+  server-rendered forms drawn in the [design system](design-system.md#the-pages-of-the-gateway) of the interface (`pages.css`, with
+  the icons and shapes of `pages.svg`), and each is in one language, English or Simplified Chinese
+  ([the choice](i18n.md#the-pages-of-the-gateway): `Accept-Language`, or the person's own with `?lang=`, kept in a cookie of its
+  own; the texts are in `texts.go`). What went wrong with a link that was pasted, a certificate or an instance that cannot be
+  reached is a code and the values that its sentence names (`problems.go`), which the page says in its language; the English text of
+  the error stays what the log and the answers of `/api/*` say. The Content-Security-Policy of a page allows its one style and its
+  one script by a nonce that is made for the answer (the script shows the buttons that copy a fingerprint or a link, and nothing
+  else: the pages work without it), and nothing else, `unsafe-inline` least. The gateway asks before it forgets its instance: `GET
+  /gateway/forget` is the question and changes nothing, and the `POST` of its form is the answer. What a tool needs of a page it reads in
+  `data-page` and `data-state` of the body, in no language, and the routes of `/api/` answer in JSON as the instance's do.
 - **Staying paired.** A session of an instance lasts 24 hours and ends with the instance. `keepPaired`
   renews it when the gateway starts and every six hours, with `POST /api/session/renew`, which gives the
   same device of the instance a new session; an instance that cannot be reached is tried
@@ -799,5 +813,9 @@ flowchart LR
   expression, whatever the expression says. It does not make the gateway safe from a person who is paired
   with it, and nobody should read it so.
 - **Tests.** The package tests run the gateway against the real servers of `mygo/pair`, in plain HTTP and
-  in HTTPS with the certificate that the application makes. `vfxtool gateway-check` runs the image, or the
-  program, against the application itself (see [the implementation guide](implementation-mygo.md)).
+  in HTTPS with the certificate that the application makes. Those of the pages see that every page is in one language
+  and says so, that the choice is remembered and nothing else is, that a refusal is a page with the right status, that
+  nothing acts before it asks, and that the style is the design system's (the colours are the scheme of the seed, the springs
+  are those of `ui/kit`, the shapes and the icons are the library's and the set's). `vfxtool gateway-check` runs the image, or the
+  program, against the application itself, and `vfxtool gateway-shots` takes the pictures of the pages in a browser (see [the
+  implementation guide](implementation-mygo.md)).

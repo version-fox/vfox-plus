@@ -187,7 +187,9 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   application by `vfxtool gateway-check`. It starts the end-to-end build with other devices allowed, runs the image as a container with a volume of its own (or the program, with `--binary`, which
   listens on port 8080 of the machine), and does what a person does at a browser: it pairs the browser with the
   link in the log of the gateway, pastes a link of the application, compares the fingerprint and uses the
-  application through the gateway (its page, its API, its events, a task). It stops the container with
+  application through the gateway (its page, its API, its events, a task). It reads the pages of the gateway by
+  what their body says of them (`data-page`, `data-state`) and not by their words, which are English or Chinese
+  as the browser asks, and by their fingerprints and alerts as a person reads them. It stops the container with
   `docker stop` while the interface is open, starts it again and sees that it is paired still, and quits the
   application to see what the gateway says then. The `gateway` job runs it:
 
@@ -206,8 +208,9 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   say where else to get them from.
 
   `vfxtool gateway-shots` walks the same way with a headless Chrome in the place of the person, and keeps what it
-  shows at each step: the pictures of the pages of the gateway for the user guide (see
-  [Screenshots](contributing.md#screenshots), which says how to run it).
+  shows at each step: the pictures of the pages of the gateway for the user guide, each in English and in
+  Simplified Chinese (chosen with the buttons that the page has, as a person chooses), in the light theme or the
+  dark one, as wide as a column or as a phone (see [Screenshots](contributing.md#screenshots), which says how to run it).
 
   The end-to-end build also does what the tools write into the file that `VFOX_PLUS_E2E_CONTROL`
   names (`close`, `show`, `quit`: what a person does with the close button and the menu of the icon), and

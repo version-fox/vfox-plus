@@ -1,0 +1,240 @@
+/*
+ * Copyright 2026 Han Li and contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The look of the pages that the gateway serves itself (pages.go): the tokens and the components of the web interface
+   (mygo/web/src/theme.css), drawn without its script. docs/en/dev/design-system.md#the-pages-of-the-gateway says how the
+   two are kept the same, and pages_design_test.go fails when they are not. */
+
+/* ---------- colour: the 48 roles of the scheme of the default seed, light and dark ---------- */
+:root{
+  --m3-background:#fff8f5;--m3-on-background:#221a14;--m3-surface:#fff8f5;--m3-surface-dim:#e6d7cd;--m3-surface-bright:#fff8f5;
+  --m3-surface-container-lowest:#ffffff;--m3-surface-container-low:#fff1e8;--m3-surface-container:#fbebe1;--m3-surface-container-high:#f5e5db;--m3-surface-container-highest:#efe0d6;
+  --m3-on-surface:#221a14;--m3-on-surface-variant:#51443b;--m3-outline:#837469;--m3-outline-variant:#d6c3b6;
+  --m3-inverse-surface:#372f28;--m3-inverse-on-surface:#feeee4;
+  --m3-primary:#88521c;--m3-on-primary:#ffffff;--m3-primary-container:#ffdcc1;--m3-on-primary-container:#6b3b04;
+  --m3-primary-fixed:#ffdcc1;--m3-primary-fixed-dim:#ffb779;--m3-on-primary-fixed:#2e1500;--m3-on-primary-fixed-variant:#6b3b04;--m3-inverse-primary:#ffb779;
+  --m3-secondary:#745943;--m3-on-secondary:#ffffff;--m3-secondary-container:#ffdcc1;--m3-on-secondary-container:#5a422e;
+  --m3-secondary-fixed:#ffdcc1;--m3-secondary-fixed-dim:#e3c0a5;--m3-on-secondary-fixed:#2a1707;--m3-on-secondary-fixed-variant:#5a422e;
+  --m3-tertiary:#5b6237;--m3-on-tertiary:#ffffff;--m3-tertiary-container:#e0e7b1;--m3-on-tertiary-container:#434a22;
+  --m3-tertiary-fixed:#e0e7b1;--m3-tertiary-fixed-dim:#c3cb97;--m3-on-tertiary-fixed:#181e00;--m3-on-tertiary-fixed-variant:#434a22;
+  --m3-error:#ba1a1a;--m3-on-error:#ffffff;--m3-error-container:#ffdad6;--m3-on-error-container:#93000a;
+  --m3-surface-variant:#f3dfd1;--m3-shadow:#000000;--m3-scrim:#000000;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --m3-background:#19120c;--m3-on-background:#efe0d6;--m3-surface:#19120c;--m3-surface-dim:#19120c;--m3-surface-bright:#413731;
+    --m3-surface-container-lowest:#140d08;--m3-surface-container-low:#221a14;--m3-surface-container:#261e18;--m3-surface-container-high:#312822;--m3-surface-container-highest:#3c332c;
+    --m3-on-surface:#efe0d6;--m3-on-surface-variant:#d6c3b6;--m3-outline:#9e8e82;--m3-outline-variant:#51443b;
+    --m3-inverse-surface:#efe0d6;--m3-inverse-on-surface:#372f28;
+    --m3-primary:#ffb779;--m3-on-primary:#4c2700;--m3-primary-container:#6b3b04;--m3-on-primary-container:#ffdcc1;
+    --m3-primary-fixed:#ffdcc1;--m3-primary-fixed-dim:#ffb779;--m3-on-primary-fixed:#2e1500;--m3-on-primary-fixed-variant:#6b3b04;--m3-inverse-primary:#88521c;
+    --m3-secondary:#e3c0a5;--m3-on-secondary:#412c19;--m3-secondary-container:#5a422e;--m3-on-secondary-container:#ffdcc1;
+    --m3-secondary-fixed:#ffdcc1;--m3-secondary-fixed-dim:#e3c0a5;--m3-on-secondary-fixed:#2a1707;--m3-on-secondary-fixed-variant:#5a422e;
+    --m3-tertiary:#c3cb97;--m3-on-tertiary:#2d330e;--m3-tertiary-container:#434a22;--m3-on-tertiary-container:#e0e7b1;
+    --m3-tertiary-fixed:#e0e7b1;--m3-tertiary-fixed-dim:#c3cb97;--m3-on-tertiary-fixed:#181e00;--m3-on-tertiary-fixed-variant:#434a22;
+    --m3-error:#ffb4ab;--m3-on-error:#690005;--m3-error-container:#93000a;--m3-on-error-container:#ffdad6;
+    --m3-surface-variant:#51443b;--m3-shadow:#000000;--m3-scrim:#000000;
+  }
+}
+
+/* The safe area: what the system bars and a display cutout cover, reported by the browser as env(). */
+:root{color-scheme:light dark;--sai-top:env(safe-area-inset-top,0px);--sai-right:env(safe-area-inset-right,0px);--sai-bottom:env(safe-area-inset-bottom,0px);--sai-left:env(safe-area-inset-left,0px)}
+
+/* ---------- motion: the springs of Material 3 Expressive ---------- */
+/* The same six as the web interface has (docs/en/dev/design-system.md#motion): each one is its step response, sampled into
+   linear() over the time that it needs to settle (the -t variable). A browser without linear() keeps the curves below. */
+:root{
+  --sp-fast-spatial-t:408ms;--sp-fast-spatial:cubic-bezier(.34,1.3,.64,1);
+  --sp-default-spatial-t:487ms;--sp-default-spatial:cubic-bezier(.34,1.2,.64,1);
+  --sp-slow-spatial-t:654ms;--sp-slow-spatial:cubic-bezier(.34,1.2,.64,1);
+  --sp-fast-effects-t:183ms;--sp-fast-effects:cubic-bezier(.2,0,0,1);
+  --sp-default-effects-t:267ms;--sp-default-effects:cubic-bezier(.2,0,0,1);
+  --sp-slow-effects-t:367ms;--sp-slow-effects:cubic-bezier(.2,0,0,1);
+}
+@supports (transition-timing-function:linear(0,1)){:root{
+  --sp-fast-spatial:linear(0,.025,.091,.185,.294,.411,.527,.638,.738,.827,.902,.963,1.011,1.047,1.071,1.086,1.094,1.094,1.091,1.083,1.074,1.063,1.052,1.041,1.031,1.022,1.014,1.007,1.002,.998,.995,.993,.992,.991,.991,.992,.992,.993,.994,.995,.996,.997,.998,.999,1,1,1,1.001,1.001,1);
+  --sp-default-spatial:linear(0,.024,.084,.166,.26,.358,.455,.545,.628,.702,.767,.821,.867,.905,.935,.959,.977,.99,1,1.007,1.011,1.014,1.015,1.015,1.014,1.013,1.012,1.011,1.009,1.008,1.006,1.005,1.004,1.003,1.002,1.002,1.001,1.001,1.001,1,1,1);
+  --sp-slow-spatial:linear(0,.025,.087,.172,.269,.37,.468,.56,.643,.717,.78,.834,.879,.915,.943,.966,.982,.995,1.003,1.009,1.013,1.015,1.015,1.015,1.014,1.013,1.011,1.01,1.008,1.007,1.006,1.004,1.003,1.003,1.002,1.001,1.001,1.001,1,1);
+  --sp-fast-effects:linear(0,.025,.084,.163,.25,.338,.423,.502,.573,.637,.693,.741,.783,.819,.849,.875,.897,.915,.93,.942,.953,.961,.968,.974,.979,.983,.986,.989,.991,.993,.994,.995,.996,.997,.997,.998,.998,.999,.999,.999,.999,.999,1,1,1,1,1,1);
+  --sp-default-effects:linear(0,.026,.089,.171,.261,.352,.438,.518,.59,.653,.709,.756,.797,.832,.861,.886,.906,.923,.937,.949,.958,.966,.972,.978,.982,.985,.988,.991,.992,.994,.995,.996,.997,.997,.998,.998,.999,.999,.999,.999,.999,1,1,1);
+  --sp-slow-effects:linear(0,.025,.085,.164,.251,.34,.424,.503,.575,.638,.694,.743,.784,.82,.85,.876,.898,.915,.93,.943,.953,.962,.969,.974,.979,.983,.986,.989,.991,.993,.994,.995,.996,.997,.997,.998,.998,.999,.999,.999,.999,.999,1,1);
+}}
+
+/* ---------- base ---------- */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* The sizes of text are in rem, so that the page follows the font size that the browser is set to
+   (docs/en/dev/ui-spec.md#accessibility). */
+body{margin:0;background:var(--m3-surface);color:var(--m3-on-surface);font:400 1rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,p,ul{margin:0}
+ul{padding:0;list-style:none}
+a{color:var(--m3-primary)}
+button,input{font:inherit;color:inherit}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8125rem;overflow-wrap:anywhere}
+:focus-visible{outline:2px solid var(--m3-primary);outline-offset:2px}
+.ic{width:24px;height:24px;flex:none;fill:currentColor;display:inline-block;vertical-align:middle}
+/* what only screen readers read, and the sprite of the icons and shapes, which has no box */
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+/* the field that copying falls back on where the clipboard is not offered */
+.offscreen{position:fixed;top:0;left:0;opacity:0;pointer-events:none}
+
+/* ---------- the page: a column, with the brand and the language above it ---------- */
+.page{display:flex;flex-direction:column;max-width:42rem;min-height:100vh;min-height:100dvh;margin:0 auto;padding:calc(8px + var(--sai-top)) calc(16px + var(--sai-right)) calc(32px + var(--sai-bottom)) calc(16px + var(--sai-left))}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;min-height:64px;padding:8px 0}
+.brand{display:inline-flex;align-items:center;gap:12px;border-radius:12px;color:var(--m3-on-surface);text-decoration:none}
+.brand .mark{display:block;width:40px;height:40px}
+.brand .name{font-size:1rem;line-height:1.4}
+.brand .name b{font-weight:700}
+.brand .name span{color:var(--m3-on-surface-variant)}
+/* the pane that holds a page: a surface of its own from the width of a tablet, and none on a phone, as in the web interface */
+.pane{display:flex;flex-direction:column;gap:12px;margin-top:8px}
+@media (min-width:600px){
+  .pane{padding:24px;border-radius:28px;background:var(--m3-surface-container-low)}
+}
+
+/* ---------- the choice of language: a connected button group ---------- */
+.langs{display:flex;gap:2px;margin:0}
+.langs>a,.langs>button{display:inline-flex;align-items:center;justify-content:center;min-width:48px;min-height:40px;padding:0 16px;border:0;border-radius:8px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-size:.875rem;line-height:1.4;font-weight:500;text-decoration:none;cursor:pointer;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.langs>a:first-of-type,.langs>button:first-of-type{border-radius:20px 8px 8px 20px}
+.langs>a:last-of-type,.langs>button:last-of-type{border-radius:8px 20px 20px 8px}
+.langs>a:hover,.langs>button:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
+/* the one that is chosen is filled and fully round, whichever it is (these selectors have the weight of those above, and come after them) */
+.langs>a[aria-current="true"],.langs>button[aria-pressed="true"]{border-radius:20px;background:var(--m3-primary);color:var(--m3-on-primary)}
+.langs>a[aria-current="true"]:hover,.langs>button[aria-pressed="true"]:hover{background:color-mix(in srgb,var(--m3-on-primary) 8%,var(--m3-primary))}
+/* and a pressed one pinches its inner corners to 4 dp */
+.langs>a:active,.langs>button:active{border-radius:4px}
+.langs>a:first-of-type:active,.langs>button:first-of-type:active{border-radius:20px 4px 4px 20px}
+.langs>a:last-of-type:active,.langs>button:last-of-type:active{border-radius:4px 20px 20px 4px}
+
+/* ---------- the head of a page: the icon on a large shape, a title and what it says ---------- */
+.hero{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 0 4px;text-align:center}
+.shape{display:flex;align-items:center;justify-content:center;width:96px;height:96px;margin-bottom:8px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.shape .ic{width:40px;height:40px}
+.shape.good{background:var(--m3-primary-container);color:var(--m3-on-primary-container)}
+.shape.bad{background:var(--m3-error-container);color:var(--m3-on-error-container)}
+/* the shapes of the library that the avatars of the web interface have, by their index (the clip paths in the sprite) */
+.s0{clip-path:url(#av-shape-0)}
+.s1{clip-path:url(#av-shape-1)}
+.s2{clip-path:url(#av-shape-2)}
+.s3{clip-path:url(#av-shape-3)}
+.s4{clip-path:url(#av-shape-4)}
+.s6{clip-path:url(#av-shape-6)}
+.s7{clip-path:url(#av-shape-7)}
+h1{font-size:1.5rem;line-height:1.3333;font-weight:500;overflow-wrap:anywhere}
+@media (min-width:600px){h1{font-size:1.75rem;line-height:1.2857}}
+.lead{max-width:34rem;color:var(--m3-on-surface-variant);overflow-wrap:anywhere}
+.lead code,.address code{color:var(--m3-on-surface)}
+.address{max-width:100%;overflow-wrap:anywhere}
+.status{display:inline-flex;align-items:center;min-height:24px;padding:0 10px;border-radius:8px;background:var(--m3-surface-container-highest);color:var(--m3-on-surface-variant);font-size:.75rem;line-height:1.35;font-weight:500}
+.note{max-width:34rem;margin:4px auto 0;text-align:center;overflow-wrap:anywhere}
+
+/* ---------- buttons: fully round at rest, 8 dp while pressed ---------- */
+.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:8px}
+.actions form{margin:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 24px;border:0;border-radius:20px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-size:.875rem;line-height:1.4;font-weight:500;text-align:center;text-decoration:none;cursor:pointer;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.btn:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
+.btn:active{border-radius:8px}
+.btn.primary{background:var(--m3-primary);color:var(--m3-on-primary)}
+.btn.primary:hover{background:color-mix(in srgb,var(--m3-on-primary) 8%,var(--m3-primary))}
+.btn.danger{background:var(--m3-error);color:var(--m3-on-error)}
+.btn.danger:hover{background:color-mix(in srgb,var(--m3-on-error) 8%,var(--m3-error))}
+.btn.outline{background:transparent;border:1px solid var(--m3-outline);color:var(--m3-primary)}
+.btn.outline:hover{background:color-mix(in srgb,var(--m3-primary) 8%,transparent)}
+.btn.big{min-height:48px;padding:0 32px;font-size:1rem}
+/* a button of a row asks first, and takes the colour of what it can lose */
+.btn.warn{background:transparent;border:1px solid var(--m3-outline-variant);color:var(--m3-error)}
+.btn.warn:hover{background:color-mix(in srgb,var(--m3-error) 8%,transparent)}
+.iconbtn{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:48px;height:48px;border:0;border-radius:50%;background:transparent;color:var(--m3-on-surface-variant);cursor:pointer;transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.iconbtn[hidden]{display:none}
+.iconbtn:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,transparent)}
+.iconbtn:active{border-radius:12px}
+.iconbtn[data-copied] .ic{color:var(--m3-primary)}
+
+/* ---------- segmented lists: 20 dp at the outer corners, 4 dp between the rows ---------- */
+.list{display:flex;flex-direction:column;gap:2px}
+.item{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 16px;background:var(--m3-surface-container);color:var(--m3-on-surface)}
+.item:first-child{border-radius:20px 20px 4px 4px}
+.item:last-child{border-radius:4px 4px 20px 20px}
+.item:only-child{border-radius:20px}
+.item:not(:first-child):not(:last-child){border-radius:4px}
+.item .tile{display:inline-flex;align-items:center;justify-content:center;flex:none;width:40px;height:40px;border-radius:12px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.item .tile .ic{width:22px;height:22px}
+.item .grow{display:flex;flex:1 1 12rem;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+.item .grow>*{max-width:100%}
+.item .t{font-size:1rem;line-height:1.4;font-weight:700}
+.item .s{font-size:.875rem;line-height:1.4286;color:var(--m3-on-surface-variant);overflow-wrap:anywhere}
+.item .p{font-size:1rem;line-height:1.5;overflow-wrap:anywhere}
+.item .body{display:flex;flex:1 1 100%;flex-direction:column;gap:8px;min-width:0}
+.item>.btn,.item>form{flex:none;margin:0}
+/* the row that folds the form that pairs again: its own head opens it */
+.item.fold{display:block;padding:0}
+.fold>details{border-radius:inherit}
+.fold>details>summary{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:inherit;cursor:pointer;list-style:none}
+.fold>details>summary::-webkit-details-marker{display:none}
+.fold>details>summary:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,transparent)}
+.fold>details>summary:focus-visible{outline-offset:-2px}
+.fold .chev{transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.fold details[open] .chev{transform:rotate(180deg)}
+.fold .more{padding:4px 16px 16px}
+@supports (interpolate-size:allow-keywords){
+  :root{interpolate-size:allow-keywords}
+  .fold details::details-content{block-size:0;overflow:clip;transition:block-size var(--sp-default-spatial-t) var(--sp-default-spatial),content-visibility var(--sp-default-spatial-t) allow-discrete}
+  .fold details[open]::details-content{block-size:auto}
+}
+
+/* ---------- a command, a link or a fingerprint in the monospaced font, with the button that copies it ---------- */
+.cmdbox{display:flex;align-items:center;align-self:stretch;gap:12px;padding:4px 4px 4px 16px;border-radius:12px;background:var(--m3-surface-container-lowest);color:var(--m3-on-surface)}
+.cmdbox code{flex:1;min-width:0;padding:8px 0;line-height:1.6;user-select:all;-webkit-user-select:all}
+/* a fingerprint is four groups of eight bytes, which break between the groups and nowhere else: two lines where there is room,
+   four where there is not, as easy to compare as the lines of the settings that it is compared with */
+.cmdbox code.fingerprint{display:block;overflow-wrap:normal;letter-spacing:.02em}
+.cmdbox code.fingerprint .group{display:inline-block;margin-right:1ch;white-space:nowrap}
+.cmdbox code.fingerprint .group:last-child{margin-right:0}
+.caption{margin:4px 0 -2px;color:var(--m3-on-surface-variant);font-size:.75rem;line-height:1.35;font-weight:500}
+
+/* ---------- text fields, as in the web interface ---------- */
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{color:var(--m3-on-surface-variant);font-size:.75rem;line-height:1.35;font-weight:500}
+input[type=text]{width:100%;min-height:48px;padding:10px 14px;border:1px solid var(--m3-outline-variant);border-radius:12px;background:var(--m3-surface-container-highest);color:var(--m3-on-surface)}
+input[type=text]::placeholder{color:var(--m3-on-surface-variant);opacity:1}
+.hint{color:var(--m3-on-surface-variant);font-size:.875rem;line-height:1.4286}
+form.pairing{display:flex;flex-direction:column;gap:12px;align-items:stretch}
+form.pairing .actions{justify-content:flex-start;margin-top:0}
+
+/* ---------- what went wrong, above the page that it went wrong on ---------- */
+.alert{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;border-radius:16px;background:var(--m3-error-container);color:var(--m3-on-error-container)}
+.alert>.ic{margin-top:0}
+.alert .text{display:flex;flex-direction:column;gap:4px;min-width:0}
+.alert p{overflow-wrap:anywhere}
+.alert .detail{font-size:.875rem;line-height:1.4286}
+.alert code{color:inherit}
+
+/* ---------- more care for those who need it ---------- */
+@media (max-width:479.98px){
+  .langs>a,.langs>button{padding:0 12px}
+}
+@media (max-width:379.98px){
+  .item{padding:12px}
+  .btn{padding:0 20px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+}
+@media (forced-colors:active){
+  .btn,.langs>a,.langs>button,.iconbtn,.item,.alert,.cmdbox,input[type=text]{border:1px solid ButtonText}
+  .shape{border:0}
+}

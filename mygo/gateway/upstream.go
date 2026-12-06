@@ -43,7 +43,7 @@ var (
 	// it was ended by the instance (they last a day, end with the instance, and can be revoked there).
 	errSessionEnded = errors.New("the session at vfox+ has ended")
 	// errRefused is the answer of an instance to a pairing link that does not work.
-	errRefused = errors.New("vfox+ refused the pairing link: it is not valid, was used already or has expired (they work once, for five minutes); " +
+	errRefused = newReason(problemLinkRefused, "vfox+ refused the pairing link: it is not valid, was used already or has expired (they work once, for five minutes); "+
 		"make a new one in the settings of vfox+")
 )
 
@@ -180,25 +180,27 @@ func nameOf(certificate *x509.Certificate) string {
 // address has the form of one (hostPattern, checkAddress) and whose token has the form of one.
 func parseLink(link string) (base *url.URL, token string, err error) {
 	link = strings.TrimSpace(link)
+	notALink := newReason(problemLinkNotALink, "that is not a pairing link of vfox+: it looks like https://192.168.1.20:8369/auth/connect/…")
 	parsed, err := url.Parse(link)
 	if err != nil || parsed.Host == "" || parsed.Hostname() == "" {
-		return nil, "", errors.New("that is not a pairing link of vfox+: it looks like https://192.168.1.20:8369/auth/connect/…")
+		return nil, "", notALink
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return nil, "", errors.New("a pairing link of vfox+ begins with https:// (or http:// for the computer's own address)")
+		return nil, "", newReason(problemLinkScheme, "a pairing link of vfox+ begins with https:// (or http:// for the computer's own address)")
 	}
 	token, found := strings.CutPrefix(parsed.Path, pairingPath)
 	if !found || !tokenPattern.MatchString(token) || parsed.User != nil {
-		return nil, "", errors.New("that is not a pairing link of vfox+: it looks like https://192.168.1.20:8369/auth/connect/…")
+		return nil, "", notALink
 	}
 	if !hostPattern.MatchString(parsed.Host) {
-		return nil, "", fmt.Errorf("that is not a pairing link of vfox+: %q is not a host name or an IP address, with a port or without one", parsed.Host)
+		return nil, "", newReason(problemLinkHost, fmt.Sprintf("that is not a pairing link of vfox+: %q is not a host name or an IP address, with a port or without one", parsed.Host),
+			"host", parsed.Host)
 	}
 	if err := checkAddress(parsed.Hostname(), parsed.Port()); err != nil {
 		return nil, "", err
 	}
 	if parsed.Scheme == "http" && !isLoopback(parsed.Hostname()) {
-		return nil, "", errors.New("vfox+ serves plain HTTP only on the loopback address of its own computer; " +
+		return nil, "", newReason(problemLinkPlainHTTP, "vfox+ serves plain HTTP only on the loopback address of its own computer; "+
 			"for another computer, use the pairing link for other devices, which is https")
 	}
 	return &url.URL{Scheme: parsed.Scheme, Host: parsed.Host}, token, nil
@@ -208,11 +210,11 @@ func parseLink(link string) (base *url.URL, token string, err error) {
 // neither is 010.0.0.1, which some resolvers read as octal), and that a port is one of the ports of a computer.
 func checkAddress(hostname, port string) error {
 	if (strings.Trim(hostname, "0123456789.") == "" || strings.Contains(hostname, ":")) && net.ParseIP(hostname) == nil {
-		return fmt.Errorf("that is not a pairing link of vfox+: %q is not an IP address", hostname)
+		return newReason(problemLinkIP, fmt.Sprintf("that is not a pairing link of vfox+: %q is not an IP address", hostname), "host", hostname)
 	}
 	if port != "" {
 		if number, err := strconv.Atoi(port); err != nil || number < 1 || number > 65535 {
-			return fmt.Errorf("that is not a pairing link of vfox+: %q is not a port, which is a number from 1 to 65535", port)
+			return newReason(problemLinkPort, fmt.Sprintf("that is not a pairing link of vfox+: %q is not a port, which is a number from 1 to 65535", port), "port", port)
 		}
 	}
 	return nil
@@ -265,6 +267,10 @@ func certificateOf(ctx context.Context, base *url.URL, roots *x509.CertPool) (ce
 type unreachableError struct {
 	message string
 	refusal pair.Refusal
+	// reason is what the system said, without what a person can do about it, and loopback says that the address is the
+	// one of the container itself: the pages say each in their own language.
+	reason   string
+	loopback bool
 }
 
 func (e *unreachableError) Error() string { return e.message }
@@ -283,13 +289,14 @@ func (u *upstream) unreachable(err error) *unreachableError {
 				"address", u.base.Host, "fingerprint", got, "trusted", u.fingerprint())}
 		}
 	}
-	reason := err.Error()
-	if isLoopback(u.base.Hostname()) {
-		reason += " (inside a container, 127.0.0.1 is the container itself: pair the gateway with the link that the computer shows for other devices, which holds an address of the computer on the network)"
+	said, loopback := err.Error(), isLoopback(u.base.Hostname())
+	why := said
+	if loopback {
+		why += " (inside a container, 127.0.0.1 is the container itself: pair the gateway with the link that the computer shows for other devices, which holds an address of the computer on the network)"
 	}
-	message := fmt.Sprintf("cannot reach vfox+ at %s: %s", u.base.Host, reason)
+	message := fmt.Sprintf("cannot reach vfox+ at %s: %s", u.base.Host, why)
 	return &unreachableError{message: message, refusal: pair.NewRefusal(pair.CodeInstanceUnreachable, sentence(message),
-		"address", u.base.Host, "reason", reason)}
+		"address", u.base.Host, "reason", why), reason: said, loopback: loopback}
 }
 
 // pairWith pairs the gateway with the instance by a token of a pairing link, and returns the session that
@@ -314,12 +321,13 @@ func (u *upstream) pairWith(ctx context.Context, token string) (string, error) {
 	case response.StatusCode == http.StatusForbidden:
 		return "", errRefused
 	case response.StatusCode != http.StatusNoContent:
-		return "", fmt.Errorf("vfox+ answered %s to the pairing link, which is not what an instance of vfox+ does", response.Status)
+		return "", newReason(problemPairingAnswer, fmt.Sprintf("vfox+ answered %s to the pairing link, which is not what an instance of vfox+ does", response.Status),
+			"status", response.Status)
 	}
 	if session, ok := sessionOf(response); ok {
 		return session, nil
 	}
-	return "", errors.New("vfox+ accepted the pairing link and gave the gateway no session")
+	return "", newReason(problemPairingNone, "vfox+ accepted the pairing link and gave the gateway no session")
 }
 
 // sessionOf is the session that an answer of the instance gives.

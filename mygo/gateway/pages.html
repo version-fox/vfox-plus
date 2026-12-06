@@ -1,0 +1,239 @@
+{{- /*
+Copyright 2026 Han Li and contributors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+  http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+The pages that the gateway serves itself, one template with a part for each (pages.go). They are forms that post to the
+gateway, in one language at a time (texts.go), drawn with the tokens and the components of the web interface (pages.css),
+and the only script they have shows the buttons that copy (pages.js). What they need to be read by a tool, and need not
+be read by a person, is in data- attributes of the body, so that the words of a page may change.
+*/ -}}
+{{define "page"}}<!doctype html>
+<html lang="{{.HTMLLang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fff8f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#19120c" media="(prefers-color-scheme: dark)">
+<title>{{.Heading}} · vfox+ {{.T "gateway"}}</title>
+{{.Favicon}}
+<style nonce="{{.Nonce}}">
+/*css*/
+</style>
+</head>
+<body data-page="{{.Page}}"{{with .State}} data-state="{{.}}"{{end}}>
+{{template "sprite"}}
+<div class="page">
+<header class="top">
+<a class="brand" href="/">{{.Logo}}<span class="name"><b>vfox+</b> <span>{{.T "gateway"}}</span></span></a>
+{{template "languages" .}}
+</header>
+<main class="pane">
+{{if eq .Page "intro"}}{{template "intro" .}}
+{{else if eq .Page "home"}}{{template "home" .}}
+{{else if eq .Page "trust"}}{{template "trust" .}}
+{{else if eq .Page "invite"}}{{template "invite" .}}
+{{else if eq .Page "forget"}}{{template "forget" .}}
+{{else}}{{template "error" .}}{{end}}
+</main>
+</div>
+<script nonce="{{.Nonce}}">
+/*js*/
+</script>
+</body>
+</html>
+{{end}}
+
+{{define "sprite"}}/*sprite*/{{end}}
+
+{{define "languages"}}
+{{- if .Switch -}}
+<form class="langs" method="post" action="/gateway/language" role="group" aria-label="{{.T "language"}}">
+{{- range .Switch.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end -}}
+{{- range .Languages}}<button type="submit" formaction="/gateway/language?lang={{.Code}}" lang="{{.Tag}}"{{if .Current}} aria-pressed="true"{{end}}>{{.Name}}</button>{{end -}}
+</form>
+{{- else -}}
+<nav class="langs" aria-label="{{.T "language"}}">
+{{- range .Languages}}<a href="{{$.Here}}?lang={{.Code}}" lang="{{.Tag}}" hreflang="{{.Tag}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a>{{end -}}
+</nav>
+{{- end}}
+{{end}}
+
+{{define "shape"}}{{with .Hero}}<div class="shape {{.Class}}"><svg class="ic" aria-hidden="true"><use href="#{{.Icon}}"/></svg></div>{{end}}{{end}}
+
+{{define "box"}}<div class="cmdbox">
+<code class="{{.Kind}}">{{if eq .Kind "fingerprint"}}{{range .Groups}}<span class="group">{{.}}</span>{{end}}{{else}}{{.Text}}{{end}}</code>
+<button type="button" class="iconbtn" data-copy="{{.Text}}" data-done="{{.V.T "copied"}}" aria-label="{{.V.T "copy"}}" title="{{.V.T "copy"}}" hidden><svg class="ic" aria-hidden="true"><use href="#i-content-copy"/></svg></button>
+<span class="sr-only" role="status" data-status></span>
+</div>{{end}}
+
+{{define "problem"}}{{with .Problem}}<div class="alert" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-error"/></svg><div class="text">
+<p>{{$.Say .}}</p>
+{{- if .Detail}}<p class="detail">{{$.T "reason"}}<code lang="en">{{.Detail}}</code></p>{{end}}
+{{- if .Hint}}<p class="detail">{{$.SayHint .}}</p>{{end}}
+</div></div>{{end}}{{end}}
+
+{{define "pairing"}}<form class="pairing" method="post" action="/gateway/connect">
+<div class="field">
+<label for="link">{{.T "linkLabel"}}</label>
+<input type="text" id="link" name="link" required autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" placeholder="https://192.168.1.20:8369/auth/connect/…" value="{{.Link}}">
+<p class="hint">{{.T "linkHint"}}</p>
+</div>
+<div class="actions"><button class="btn primary" type="submit">{{.T "pair"}}</button></div>
+</form>{{end}}
+
+{{define "intro"}}
+<div class="hero">
+{{template "shape" .}}
+<h1>{{.Heading}}</h1>
+<p class="lead">{{.T "introLead"}}</p>
+</div>
+<ul class="list">
+<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg></span>
+<div class="grow"><h2 class="t">{{.T "introLinkTitle"}}</h2><p class="s">{{.T "introLinkBody"}}</p></div>
+</li>
+{{if .Fingerprint}}<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg></span>
+<div class="grow"><h2 class="t">{{.T "introCertTitle"}}</h2><p class="s">{{.T "introCertBody"}}</p></div>
+<div class="body">{{template "box" (.Show "fingerprint" .Fingerprint)}}</div>
+</li>{{end}}
+</ul>
+{{end}}
+
+{{define "home"}}
+{{template "problem" .}}
+<div class="hero">
+{{template "shape" .}}
+<h1>{{.Heading}}</h1>
+{{- if eq .State "paired"}}
+<p class="address"><code>{{.Address}}</code></p>
+<div class="actions"><a class="btn primary big" href="/app">{{.T "open"}}</a></div>
+{{- else if eq .State "ended"}}
+<p class="lead">{{.T "endedLead" "address" .Address}}</p>
+{{- else}}
+<p class="lead">{{.T "unpairedLead"}}</p>
+{{- end}}
+</div>
+{{if eq .State "paired"}}<ul class="list">
+{{if .Trusted}}<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg></span>
+<div class="grow"><h2 class="t">{{.T "certTitle"}}</h2></div>
+<div class="body">{{template "box" (.Show "fingerprint" .Trusted)}}</div>
+</li>{{end}}
+<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-devices"/></svg></span>
+<div class="grow"><h2 class="t">{{.T "inviteTitle"}}</h2></div>
+<form method="post" action="/gateway/invite"><button class="btn" type="submit">{{.T "inviteButton"}}</button></form>
+</li>
+<li class="item fold"><details{{if .Problem}} open{{end}}>
+<summary><span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg></span><span class="grow"><span class="t">{{.T "anotherTitle"}}</span></span><svg class="ic chev" aria-hidden="true"><use href="#i-keyboard-arrow-down"/></svg></summary>
+<div class="more">{{template "pairing" .}}</div>
+</details></li>
+<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-delete"/></svg></span>
+<div class="grow"><h2 class="t">{{.T "forgetTitle"}}</h2></div>
+<a class="btn warn" href="/gateway/forget">{{.T "forgetButton"}}</a>
+</li>
+</ul>
+{{else}}<ul class="list">
+<li class="item"><div class="body">{{template "pairing" .}}</div></li>
+</ul>
+<ul class="list">
+<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-devices"/></svg></span>
+<div class="grow"><h2 class="t">{{.T "inviteTitle"}}</h2></div>
+<form method="post" action="/gateway/invite"><button class="btn" type="submit">{{.T "inviteButton"}}</button></form>
+</li>
+{{if .Address}}<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-delete"/></svg></span>
+<div class="grow"><h2 class="t">{{.T "forgetTitle"}}</h2></div>
+<a class="btn warn" href="/gateway/forget">{{.T "forgetButton"}}</a>
+</li>{{end}}
+</ul>{{end}}
+{{end}}
+
+{{define "trust"}}
+{{if .Changed}}<div class="alert" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-warning"/></svg><div class="text"><p>{{.T "trustChanged"}}</p></div></div>{{end}}
+<div class="hero">
+{{template "shape" .}}
+<h1>{{.Heading}}</h1>
+<p class="lead">{{.T "trustLead" "address" .Address}}</p>
+</div>
+<ul class="list">
+<li class="item"><div class="body">
+<p class="caption">{{if .Changed}}{{.T "trustNow"}}{{else}}{{.T "fingerprint"}}{{end}}</p>
+{{template "box" (.Show "fingerprint" .Fingerprint)}}
+{{- if .Changed}}
+<p class="caption">{{.T "trustBefore"}}</p>
+{{template "box" (.Show "fingerprint" .Trusted)}}
+{{- end}}
+</div></li>
+</ul>
+<p class="note">{{.T "trustAdvice"}}</p>
+<div class="actions">
+<form method="post" action="/gateway/trust"><input type="hidden" name="link" value="{{.Link}}"><input type="hidden" name="fingerprint" value="{{.Fingerprint}}"><button class="btn primary" type="submit">{{.T "trustYes"}}</button></form>
+<a class="btn outline" href="/">{{.T "cancel"}}</a>
+</div>
+{{end}}
+
+{{define "invite"}}
+<div class="hero">
+{{template "shape" .}}
+<h1>{{.Heading}}</h1>
+<p class="lead">{{.T "inviteLead"}}</p>
+</div>
+<ul class="list">
+<li class="item"><div class="body">{{template "box" (.Show "link" .Link)}}</div></li>
+</ul>
+<div class="actions"><a class="btn outline" href="/">{{.T "back"}}</a></div>
+{{end}}
+
+{{define "forget"}}
+<div class="hero">
+{{template "shape" .}}
+<h1>{{.Heading}}</h1>
+<p class="lead">{{.T "forgetLead" "address" .Address}}</p>
+</div>
+<ul class="list">
+<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-devices"/></svg></span>
+<div class="grow"><p class="p">{{.T "forgetBrowsers"}}</p></div>
+</li>
+<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg></span>
+<div class="grow"><p class="p">{{.T "forgetInstance"}}</p></div>
+</li>
+</ul>
+<div class="actions">
+<form method="post" action="/gateway/forget"><button class="btn danger" type="submit">{{.T "forgetYes"}}</button></form>
+<a class="btn outline" href="/">{{.T "cancel"}}</a>
+</div>
+{{end}}
+
+{{define "error"}}
+<div class="hero">
+{{template "shape" .}}
+<h1>{{.Heading}}</h1>
+<span class="status">{{.Status}}</span>
+<p class="lead">{{.T (.Key "body")}}</p>
+</div>
+{{if .HasTodo}}<ul class="list">
+<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg></span>
+<div class="grow"><h2 class="t">{{.T "whatToDo"}}</h2><p class="s">{{.T (.Key "todo")}}</p></div>
+</li>
+</ul>{{end}}
+<div class="actions"><a class="btn primary" href="/">{{.T "back"}}</a></div>
+{{end}}

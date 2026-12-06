@@ -34,18 +34,23 @@ from nothing each time the container is made.
    browser shows with the printed one before you go on. The link works once and expires after
    five minutes; restart the container for a new one, which is the last in the log.
 
-   A browser that is not paired sees the page of the gateway, which shows the fingerprint
-   too:
+   A browser that is not paired sees the page *Pair this browser*, which says the same and
+   shows the fingerprint too, in four lines of eight bytes that are easy to compare with the
+   log. Select it with one click, or use the *Copy* button beside it:
 
    ![The page of the gateway for a browser that is not paired, with the fingerprint of its certificate](https://iili.io/oBr33KJ.png)
 
 2. **Pair the gateway with vfox-plus.** The page of the gateway has a field for the pairing
    link of a vfox-plus. On the PC, choose *Settings → Other devices → Pair a phone → Show
-   code → Copy link*, and paste the link there. The gateway then shows the fingerprint of the
-   certificate of vfox-plus: compare it with the one in the settings of vfox-plus
-   (*Certificate*), and choose *They are the same: trust and pair*. From then on the gateway
-   trusts that certificate and no other, and asks again, with a warning, if the one at the
-   address changes. A certificate that an authority signed needs no comparison.
+   code → Copy link*, and paste the link there. The gateway then asks *Trust this vfox+?* and
+   shows the fingerprint of the certificate of vfox-plus: compare it with the one in the
+   settings of vfox-plus (*Certificate*), and choose *They are the same: trust and pair*.
+   From then on the gateway trusts that certificate and no other, and asks again, with a
+   warning that shows the fingerprint that it trusted before, if the one at the address
+   changes. A certificate that an authority signed needs no comparison. If the link does not
+   work, the page says why (it is not a link of vfox-plus, it was used already or has
+   expired, or the computer cannot be reached) and keeps what you pasted in the field, for
+   you to correct.
 
    | The page of a gateway that is paired with nothing | The link of vfox-plus, pasted |
    | --- | --- |
@@ -54,11 +59,23 @@ from nothing each time the container is made.
    ![The page that asks to compare the fingerprint of the certificate of vfox-plus with the one in its settings](https://iili.io/oBr3jRV.png)
 
 3. **Use it.** The browser is taken to the interface of vfox-plus: the one a paired browser
-   has, served by the gateway itself: keep the gateway at the version of the vfox-plus that it pairs
-   with, since a page of another version may call routes that the running vfox-plus does not have. Pair
-   more browsers with *Pair another browser* on the page of the gateway, and pair the gateway
-   with another vfox-plus by pasting its link there (*Forget this vfox+* lets go of the one it
-   has).
+   has, served by the gateway itself: keep the gateway at the version of the vfox-plus that it
+   pairs with, since a page of another version may call routes that the running vfox-plus
+   does not have. The page of the gateway (the address of the gateway, with no path) then has
+   the button *Open vfox+* and a short list:
+
+   - **Trusted certificate**: the fingerprint of the certificate that the gateway trusts, with
+     *Copy*.
+   - **Pair another browser**: *Make link* shows a one-time link for one more browser, with
+     *Copy*. It works once and expires after five minutes.
+   - **Pair with another vfox+**: the form that pairs is folded away here, and opens when you
+     choose the row. Paste the link of another vfox-plus there, and the gateway pairs with
+     that one instead.
+   - **Forget this vfox+**: asks first. The question says what happens: the gateway forgets
+     the address, the session and the certificate that you trusted, the browsers that are
+     paired with the gateway stay paired and show no interface until it is paired again, and
+     vfox-plus is not told: it keeps listing the gateway under *Paired devices* until you
+     revoke it there or its session ends. Choose *Forget* to do it, or *Cancel*.
 
    | The interface of vfox-plus, through the gateway | The page of a gateway that is paired |
    | --- | --- |
@@ -66,12 +83,22 @@ from nothing each time the container is made.
 
 The session of the gateway at vfox-plus lasts a day, like that of a phone, and the gateway
 renews it every few hours for as long as it runs. It stays the same device of vfox-plus all
-along: its settings list it as a gateway under *Paired devices*. When vfox-plus quits or starts
-again its sessions end, and so does the session of the gateway when you revoke it there: the page
-of the gateway says so, and you paste a new link. Revoking the gateway revokes the phones that
-were paired through the interface that it shows, too. A vfox-plus that is older than the gateway
-cannot renew its session, which then ends after a day, so keep the two at one version. While
-vfox-plus is not running, the interface says that it cannot be reached.
+along: its settings list it as a gateway under *Paired devices*. The session ends, and the
+page of the gateway says *The session has ended*, when vfox-plus quits or starts again, when
+the gateway cannot reach it for a day, or when you revoke the gateway under *Settings →
+Other devices → Paired devices*: you then paste a new link on that page. Revoking the
+gateway revokes the phones that were paired through the interface that it shows, too. A
+vfox-plus that is older than the gateway cannot renew its session, which then ends after a
+day, so keep the two at one version. While vfox-plus is not running, the interface says
+that it cannot be reached.
+
+The pages of the gateway are in English or in Simplified Chinese, one at a time. They are in
+the language that your browser asks for first, and in English when it asks for neither.
+*English* and *简体中文* at the top of every page change it, and the gateway remembers the
+choice for a year in a cookie of its own, which holds nothing else. The interface of
+vfox-plus has its own setting of the language in its settings. When something goes wrong,
+such as a pairing link that does not work, a request that comes from another site or a page
+that is not there, the page says so in the same layout, with what to do.
 
 Good to know:
 
