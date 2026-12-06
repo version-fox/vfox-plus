@@ -70,6 +70,9 @@ type Status struct {
 	// TunnelURL is the public address of the tunnel while it runs, and empty
 	// otherwise: pairing links then name it instead of this computer.
 	TunnelURL string
+	// TunnelError says why the tunnel ended on its own, until it is published or
+	// turned off again.
+	TunnelError string
 }
 
 // HostOptions are what a Host needs besides the application state.
@@ -120,6 +123,8 @@ type Host struct {
 
 	// applyMu serializes Apply and Change, until the change is applied.
 	applyMu sync.Mutex
+	// publishMu serializes Publish.
+	publishMu sync.Mutex
 	// mu guards the fields below.
 	mu     sync.Mutex
 	remote *Server
@@ -454,13 +459,15 @@ func (h *Host) Close() {
 // Publish starts the public tunnel of the server for other devices, and returns
 // the address where it serves it. A tunnel that already runs is kept.
 func (h *Host) Publish() (string, error) {
+	h.publishMu.Lock()
+	defer h.publishMu.Unlock()
 	h.mu.Lock()
-	if h.tunnel != nil {
-		address := h.tunnel.URL()
+	if address := h.tunnelAddressLocked(); address != "" {
 		h.mu.Unlock()
 		return address, nil
 	}
 	remote, port := h.remote, h.status.Port
+	h.status.TunnelError = ""
 	h.mu.Unlock()
 	if remote == nil {
 		return "", ErrNoRemote
@@ -477,10 +484,35 @@ func (h *Host) Publish() (string, error) {
 		return "", ErrNoRemote
 	}
 	h.tunnel = tunnel
-	h.status.TunnelURL = tunnel.URL()
+	h.status.TunnelURL, h.status.TunnelError = tunnel.URL(), ""
 	h.mu.Unlock()
 	h.NotifyListeners()
+	go h.watch(tunnel)
 	return tunnel.URL(), nil
+}
+
+// watch takes the tunnel down once cloudflared ends on its own, and says why: its
+// address is gone with it.
+func (h *Host) watch(tunnel *Tunnel) {
+	<-tunnel.Done()
+	h.mu.Lock()
+	if h.tunnel != tunnel {
+		// It was stopped, with the server or by the switch.
+		h.mu.Unlock()
+		return
+	}
+	h.tunnel = nil
+	h.status.TunnelURL, h.status.TunnelError = "", tunnel.Err().Error()
+	h.mu.Unlock()
+	h.NotifyListeners()
+}
+
+// tunnelAddressLocked is the address of the tunnel while it runs, with mu held.
+func (h *Host) tunnelAddressLocked() string {
+	if h.tunnel == nil || !h.tunnel.running() {
+		return ""
+	}
+	return h.tunnel.URL()
 }
 
 // Unpublish ends the public tunnel, and its address with it.
@@ -488,7 +520,7 @@ func (h *Host) Unpublish() {
 	h.mu.Lock()
 	tunnel := h.tunnel
 	h.tunnel = nil
-	h.status.TunnelURL = ""
+	h.status.TunnelURL, h.status.TunnelError = "", ""
 	h.mu.Unlock()
 	tunnel.Stop()
 	h.NotifyListeners()
@@ -513,14 +545,11 @@ func (h *Host) RemoteLink(host string) (string, error) { return h.InviteLink(hos
 // InviteLink implements Inviting: RemoteLink for a link that by asks for.
 func (h *Host) InviteLink(host string, by Inviter) (string, error) {
 	h.mu.Lock()
-	remote := h.remote
+	remote, tunnelURL := h.remote, h.tunnelAddressLocked()
 	h.mu.Unlock()
 	if remote == nil {
 		return "", ErrNoRemote
 	}
-	h.mu.Lock()
-	tunnelURL := h.status.TunnelURL
-	h.mu.Unlock()
 	addresses := h.networkAddresses()
 	host = strings.TrimSpace(host)
 	public := h.workspace.Settings.Settings().EffectiveWebAddress()

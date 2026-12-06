@@ -288,6 +288,8 @@ func (a *App) publishItem(k kit.Ctx, status pair.Status) kit.ListItemSpec {
 		subtitle = status.TunnelURL
 	case a.pages.publishing:
 		subtitle = a.T("settingsPublishBusy")
+	case status.TunnelError != "":
+		subtitle = a.T("settingsPublishEnded", "reason", status.TunnelError)
 	}
 	return a.switchItem(k, "web-publish", a.T("settingsPublish"), subtitle, "otherDevices", on, status.Remote && !a.pages.publishing, func(want bool) {
 		if !want {

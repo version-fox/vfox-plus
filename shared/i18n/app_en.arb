@@ -1674,6 +1674,8 @@
   "@settingsPublishDownloadFailed": { "description": "Tells why the tunnel program was not downloaded.", "placeholders": { "reason": { "type": "String" } } },
   "settingsPublishFailed": "The tunnel could not start: {reason}",
   "@settingsPublishFailed": { "description": "Tells why the tunnel did not start.", "placeholders": { "reason": { "type": "String" } } },
+  "settingsPublishEnded": "The tunnel stopped: {reason}",
+  "@settingsPublishEnded": { "description": "Says that the public tunnel ended on its own, and why.", "placeholders": { "reason": { "type": "String", "example": "cloudflared ended (exit status 1)" } } },
   "webPortInvalid": "Choose a port between {min} and {max}.",
   "@webPortInvalid": {
     "description": "Says that the port is not one that can be used.",
