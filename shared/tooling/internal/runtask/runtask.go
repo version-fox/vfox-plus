@@ -702,10 +702,27 @@ func asTesterOutput(directory string, args ...string) (string, error) {
 }
 
 // copiedMembers are what copyRepository copies besides the directories that a task names: the shared resources, the
-// license, the docs, the workflows (which tests of the tooling read, as the release reads those that it asks for) and
-// the rules of OpenCode (which a test of the tooling holds to the pushes that they allow). A test of the tooling that
-// reads a file of the repository by its path from the root finds it in the copy as in a checkout of CI.
-var copiedMembers = []string{"./shared", "./LICENSE", "./docs", "./.github", "./opencode.jsonc"}
+// license, the docs, the workflows (which tests of the tooling read, as the release reads those that it asks for), the
+// rules of OpenCode (which a test of the tooling holds to the pushes that they allow) and the dev container (whose
+// Dockerfile tests of the tooling hold to the pins of the repository). A test of the tooling that reads a file of the
+// repository by its path from the root finds it in the copy as in a checkout of CI.
+var copiedMembers = []string{"./shared", "./LICENSE", "./docs", "./.github", "./opencode.jsonc", "./.devcontainer"}
+
+// Copies reports whether the copy of the repository that a task works in holds name, a member of the root of the
+// repository: one of copiedMembers, or mygo, which every task that runs the tests of the tooling names. The tests of the
+// tooling that read the repository ask it, so that one that reads what the sandbox leaves out fails on every machine,
+// and not only in the sandbox.
+func Copies(name string) bool {
+	if name == "mygo" {
+		return true
+	}
+	for _, member := range copiedMembers {
+		if strings.TrimPrefix(member, "./") == name {
+			return true
+		}
+	}
+	return false
+}
 
 // copyRepository copies copiedMembers and the given top-level directories of the
 // repository to the working directory, without what the host has built in them.

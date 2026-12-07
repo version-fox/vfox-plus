@@ -121,12 +121,14 @@ func splitList(s string) []string {
 	return parts
 }
 
-// The tests of the tooling read files of the repository by their path from its root (repositoryFile), and the sandbox
-// runs them in its copy of the repository: the copy holds each of them, as a checkout of CI does. Before, it left out
-// opencode.jsonc, and the test of the rules of OpenCode failed in the sandbox only.
+// The tests of the tooling read files of the repository by their path from its root (repositoryFile, readRepository),
+// and the sandbox runs them in its copy of the repository: the copy holds each of them, as a checkout of CI does.
+// Before, it left out opencode.jsonc, and the test of the rules of OpenCode failed in the sandbox only. This test sees
+// the paths that a test writes out; readRepository checks the others, such as a path in a list, when it reads them
+// (Copies): the tests of the dev container read .devcontainer/Dockerfile so, which the copy left out too.
 func TestTheCopyOfTheRepositoryHoldsWhatTheTestsOfTheToolingRead(t *testing.T) {
 	read := map[string][]string{}
-	call := regexp.MustCompile(`repositoryFile\("([^"]+)"`)
+	call := regexp.MustCompile(`(?:repositoryFile\(|readRepository\(t, )"([^"]+)"`)
 	module := filepath.Join("..", "..")
 	err := filepath.WalkDir(module, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || !strings.HasSuffix(path, "_test.go") {
@@ -147,14 +149,8 @@ func TestTheCopyOfTheRepositoryHoldsWhatTheTestsOfTheToolingRead(t *testing.T) {
 	if len(read) == 0 {
 		t.Fatal("no test of the tooling reads a file of the repository by repositoryFile: is the helper called otherwise now?")
 	}
-	copied := map[string]bool{}
-	for _, member := range copiedMembers {
-		copied[strings.TrimPrefix(member, "./")] = true
-	}
-	// Every task that runs the tests of the tooling copies the application too.
-	copied["mygo"] = true
 	for name, tests := range read {
-		if !copied[name] {
+		if !Copies(name) {
 			t.Errorf("%s reads %s of the repository, which the copy of the sandbox leaves out", strings.Join(tests, ", "), name)
 		}
 	}

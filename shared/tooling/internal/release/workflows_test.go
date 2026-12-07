@@ -25,6 +25,8 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/runtask"
 )
 
 // The tests below read the workflows of the repository that the release depends on: what it asks of the other
@@ -34,6 +36,24 @@ import (
 // repositoryFile is a path below the root of the repository, from this package.
 func repositoryFile(parts ...string) string {
 	return filepath.Join(append([]string{"..", "..", "..", ".."}, parts...)...)
+}
+
+// readRepository is the content of a file of the repository, by its path from the root. The sandbox runs these tests in
+// a copy of the repository that holds some of its members (runtask.Copies), so a test that reads a member that the copy
+// leaves out fails here, on every machine, as it would only in the sandbox: the tests read .devcontainer/Dockerfile,
+// which the copy did not hold, and passed everywhere but in the job of the sandbox.
+func readRepository(t *testing.T, parts ...string) string {
+	t.Helper()
+	path := filepath.ToSlash(filepath.Join(parts...))
+	if top, _, _ := strings.Cut(path, "/"); !runtask.Copies(top) {
+		t.Fatalf("a test reads %s, and the copy of the repository that the sandbox runs the tests in leaves %s out: add it to "+
+			"copiedMembers of internal/runtask", path, top)
+	}
+	data, err := os.ReadFile(repositoryFile(parts...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 // triggerFilter is what a workflow says of the events that start it.
@@ -533,10 +553,7 @@ func localActions(t *testing.T, uses string) []string {
 		return nil
 	}
 	file := strings.TrimPrefix(uses, "./") + "/action.yml"
-	data, err := os.ReadFile(repositoryFile(strings.Split(file, "/")...))
-	if err != nil {
-		t.Fatalf("the action of the repository %s: %v", uses, err)
-	}
+	data := []byte(readRepository(t, strings.Split(file, "/")...))
 	var action struct {
 		Runs struct {
 			Steps []struct {

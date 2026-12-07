@@ -16,7 +16,6 @@ package release
 
 import (
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -28,14 +27,6 @@ import (
 // MYGO_VERSION of mygo/phone/versions.env, which the release installs, and the module that the application is built
 // with, which mygo/go.mod requires and Dependabot updates alone.
 func TestTheMygoCLIIsTheFrameworkOfTheModule(t *testing.T) {
-	read := func(name string) string {
-		t.Helper()
-		data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "mygo", filepath.FromSlash(name)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
 	version := func(name, text, pattern string) string {
 		t.Helper()
 		found := regexp.MustCompile(pattern).FindAllStringSubmatch(text, -1)
@@ -44,8 +35,8 @@ func TestTheMygoCLIIsTheFrameworkOfTheModule(t *testing.T) {
 		}
 		return found[0][1]
 	}
-	cli := version("phone/versions.env", read("phone/versions.env"), `(?m)^MYGO_VERSION=(\S+)\s*$`)
-	module := version("go.mod", read("go.mod"), `(?m)^(?:require)?\s*github\.com/egoist/mygo v(\S+)`)
+	cli := version("phone/versions.env", readRepository(t, "mygo", "phone", "versions.env"), `(?m)^MYGO_VERSION=(\S+)\s*$`)
+	module := version("go.mod", readRepository(t, "mygo", "go.mod"), `(?m)^(?:require)?\s*github\.com/egoist/mygo v(\S+)`)
 	if cli != module {
 		t.Errorf("mygo/phone/versions.env installs the mygo CLI %s, but mygo/go.mod requires mygo %s: keep them in step", cli, module)
 	}
@@ -59,23 +50,15 @@ func TestTheMygoCLIIsTheFrameworkOfTheModule(t *testing.T) {
 // with the modules, and the images of Go: the others are raised with them. mygo/versions.env pinned the version too, as
 // GO_VERSION, with which the go lines had to agree: a second copy that only a person raised, which it has no more.
 func TestTheModulesAskForTheGoOfCI(t *testing.T) {
-	read := func(parts ...string) string {
-		t.Helper()
-		data, err := os.ReadFile(repositoryFile(parts...))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
 	goLine := regexp.MustCompile(`(?m)^go (\S+)\s*$`)
-	source := goLine.FindAllStringSubmatch(read("mygo", "go.mod"), -1)
+	source := goLine.FindAllStringSubmatch(readRepository(t, "mygo", "go.mod"), -1)
 	if len(source) != 1 {
 		t.Fatalf("mygo/go.mod has %d go lines, want one", len(source))
 	}
 	want := source[0][1]
 	for _, module := range [][]string{{"mygo", "go.mod"}, {"shared", "tooling", "go.mod"}} {
 		name := filepath.ToSlash(filepath.Join(module...))
-		text := read(module...)
+		text := readRepository(t, module...)
 		lines := goLine.FindAllStringSubmatch(text, -1)
 		if len(lines) != 1 {
 			t.Errorf("%s has %d go lines, want one", name, len(lines))
@@ -92,7 +75,7 @@ func TestTheModulesAskForTheGoOfCI(t *testing.T) {
 			}
 		}
 	}
-	if pinned := regexp.MustCompile(`(?m)^GO_VERSION=`).FindString(read("mygo", "versions.env")); pinned != "" {
+	if pinned := regexp.MustCompile(`(?m)^GO_VERSION=`).FindString(readRepository(t, "mygo", "versions.env")); pinned != "" {
 		t.Errorf("mygo/versions.env pins GO_VERSION: the version of Go is the go line of mygo/go.mod, and a second copy goes apart from it")
 	}
 }
@@ -111,19 +94,11 @@ var pinnedImage = regexp.MustCompile(`^([a-z0-9./_-]+):([A-Za-z0-9._-]+)@sha256:
 // golangci-lint itself and checked them against checksums of mygo/versions.env, and three grep -Fx of mygo.yml held the
 // defaults of the image of the gateway to them.
 func TestTheDockerfilesTakeTheGoAndTheGolangciLintOfTheRepository(t *testing.T) {
-	read := func(parts ...string) string {
-		t.Helper()
-		data, err := os.ReadFile(repositoryFile(parts...))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
-	goLines := regexp.MustCompile(`(?m)^go (\S+)\s*$`).FindAllStringSubmatch(read("mygo", "go.mod"), -1)
+	goLines := regexp.MustCompile(`(?m)^go (\S+)\s*$`).FindAllStringSubmatch(readRepository(t, "mygo", "go.mod"), -1)
 	if len(goLines) != 1 {
 		t.Fatalf("mygo/go.mod has %d go lines, want one", len(goLines))
 	}
-	lint := regexp.MustCompile(`(?m)^GOLANGCI_LINT_VERSION=(\S+)\s*$`).FindAllStringSubmatch(read("mygo", "versions.env"), -1)
+	lint := regexp.MustCompile(`(?m)^GOLANGCI_LINT_VERSION=(\S+)\s*$`).FindAllStringSubmatch(readRepository(t, "mygo", "versions.env"), -1)
 	if len(lint) != 1 {
 		t.Fatalf("mygo/versions.env names GOLANGCI_LINT_VERSION %d times, want once", len(lint))
 	}
@@ -138,7 +113,7 @@ func TestTheDockerfilesTakeTheGoAndTheGolangciLintOfTheRepository(t *testing.T) 
 	for _, dockerfile := range slices.Sorted(maps.Keys(want)) {
 		images := want[dockerfile]
 		found := map[string]int{}
-		for _, match := range fromImage.FindAllStringSubmatch(read(strings.Split(dockerfile, "/")...), -1) {
+		for _, match := range fromImage.FindAllStringSubmatch(readRepository(t, strings.Split(dockerfile, "/")...), -1) {
 			reference := match[1]
 			name, _, _ := strings.Cut(strings.SplitN(reference, "@", 2)[0], ":")
 			if _, ok := images[name]; !ok {
@@ -173,15 +148,7 @@ func TestTheDockerfilesTakeTheGoAndTheGolangciLintOfTheRepository(t *testing.T) 
 // its build arguments, and have to be VFOX_VERSION and VFOX_SHA256 of mygo/versions.env, which CI and the sandbox install.
 // Before, a step of the image read them from mygo/versions.env and downloaded vfox with a script of the repository.
 func TestTheDevContainerDownloadsTheVfoxOfTheRepository(t *testing.T) {
-	read := func(parts ...string) string {
-		t.Helper()
-		data, err := os.ReadFile(repositoryFile(parts...))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
-	versions, dockerfile := read("mygo", "versions.env"), read(".devcontainer", "Dockerfile")
+	versions, dockerfile := readRepository(t, "mygo", "versions.env"), readRepository(t, ".devcontainer", "Dockerfile")
 	for _, name := range []string{"VFOX_VERSION", "VFOX_SHA256"} {
 		pinned := regexp.MustCompile(`(?m)^`+name+`=(\S+)\s*$`).FindAllStringSubmatch(versions, -1)
 		if len(pinned) != 1 {
@@ -210,15 +177,7 @@ func TestTheDevContainerDownloadsTheVfoxOfTheRepository(t *testing.T) {
 // (ANDROID_CLI_BIN) before sdkmanager first runs, puts --no-metrics in the ~/.androidrc of root, for the build, and of vscode,
 // for the container, and fails when the CLI collected usage data all the same.
 func TestTheDevContainerRunsThePinnedAndroidCLIWithoutUsageData(t *testing.T) {
-	read := func(parts ...string) string {
-		t.Helper()
-		data, err := os.ReadFile(repositoryFile(parts...))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
-	}
-	versions, dockerfile := read("mygo", "phone", "versions.env"), read(".devcontainer", "Dockerfile")
+	versions, dockerfile := readRepository(t, "mygo", "phone", "versions.env"), readRepository(t, ".devcontainer", "Dockerfile")
 	for _, pin := range []struct{ name, value string }{{"ANDROID_CLI_VERSION", `\d+\.\d+\.\d+`}, {"ANDROID_CLI_SHA256", `[0-9a-f]{64}`}} {
 		if found := regexp.MustCompile(`(?m)^`+pin.name+`=`+pin.value+`\s*$`).FindAllString(versions, -1); len(found) != 1 {
 			t.Errorf("mygo/phone/versions.env pins %s %d times, want once", pin.name, len(found))

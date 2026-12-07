@@ -182,10 +182,7 @@ func TestSetVersionWritesTheFilesOfTheRepository(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{}
 	for _, file := range versionFiles {
-		data, err := os.ReadFile(repositoryFile(filepath.FromSlash(file)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		data := []byte(readRepository(t, strings.Split(file, "/")...))
 		files[file] = string(data)
 		path := filepath.Join(root, filepath.FromSlash(file))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
