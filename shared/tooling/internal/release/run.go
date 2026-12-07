@@ -20,6 +20,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -136,8 +137,9 @@ func CheckCIRun(args []string) error {
 const checkSettingsTimeout = time.Minute
 
 // CheckSettingsRun is vfxtool check-settings: it reads the settings of the repository on GitHub that the release relies on
-// (ReleaseSettings, docs/en/dev/repository-settings.md), prints those that hold, and reports each one that does not as an error
-// of the workflow. Its requests read and change nothing; GH_TOKEN, when it is set, raises the number that GitHub answers.
+// (ReleaseSettings, docs/en/dev/repository-settings.md), prints those that are as the record says, and reports as an error of
+// the workflow each one that differs from it and what would break the release. Its requests read and change nothing;
+// GH_TOKEN, when it is set, raises the number that GitHub answers.
 func CheckSettingsRun(args []string) error {
 	fs := flag.NewFlagSet("check-settings", flag.ContinueOnError)
 	repository := os.Getenv("GITHUB_REPOSITORY")
@@ -167,9 +169,19 @@ func CheckSettingsRun(args []string) error {
 	for _, line := range report.Drifts {
 		fmt.Fprintf(os.Stderr, "::error::%s\n", line)
 	}
+	for _, line := range report.Breaks {
+		fmt.Fprintf(os.Stderr, "::error::the release would break: %s\n", line)
+	}
+	var failed []string
 	if len(report.Drifts) > 0 {
-		return reported(fmt.Errorf("%d of the settings of %s that the release relies on are not as docs/en/dev/repository-settings.md says",
-			len(report.Drifts), repository))
+		failed = append(failed, fmt.Sprintf("%d of the settings of %s that the release relies on are not as docs/en/dev/repository-settings.md "+
+			"says: set them back on GitHub, or change the document and ReleaseSettings with them", len(report.Drifts), repository))
+	}
+	if len(report.Breaks) > 0 {
+		failed = append(failed, fmt.Sprintf("%d of what the settings of %s do would break the release", len(report.Breaks), repository))
+	}
+	if len(failed) > 0 {
+		return reported(errors.New(strings.Join(failed, "; ")))
 	}
 	fmt.Printf("The settings of %s that the release relies on are as docs/en/dev/repository-settings.md says.\n", repository)
 	return nil

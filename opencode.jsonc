@@ -26,8 +26,8 @@
 // characters and ? for one, so a push is refused when its words are quoted or computed, which
 // the rules cannot read. A long option is refused by the letters that git takes for it: git
 // takes --de for --delete and --m for --mirror. Patterns do not know every way to write a
-// command, and OpenCode says so: what holds main is its rule set on GitHub
-// (docs/en/dev/repository-settings.md). shared/tooling/internal/release/opencode_test.go
+// command, and OpenCode says so, and main has no rule set on GitHub that would refuse what
+// they let through (docs/en/dev/repository-settings.md). shared/tooling/internal/release/opencode_test.go
 // holds the rules to the commands that they allow and refuse.
 {
   "$schema": "https://opencode.ai/config.json",

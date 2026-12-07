@@ -181,7 +181,7 @@ The setup is done once, by a maintainer with the Azure subscription:
 
 A release waits for one approval of the `release` environment, before the signing
 of the Windows packages and of the APK: the publishing follows it without a second
-one. Who may approve it, and that nobody approves a run that they started, are
+one. Who may approve it, and that the person who started a run may approve it, are
 settings of the environment ([The settings of the repository](repository-settings.md)).
 Start a **dry run** first, with the `dry-run`
 input of Actions, Release, Run workflow: it builds, signs and installs the

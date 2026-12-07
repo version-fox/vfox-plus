@@ -125,7 +125,7 @@ CI 运行的 `vfox-plus-windows` 构件里是未签名的 bundle，旁边是暂�
 
    这四个变量只要有一个为空，发布就在第一个任务里、构建任何东西之前停下：`release` 环境的 secret 只有 `sign-windows` 读得到，由它在签名前检查。
 
-一次发布要在 `release` 环境里等一次批准，在签名 Windows 包与 APK 之前；发布紧接着进行，不再等第二次。谁可以批准、没有人能批准自己发起的运行，都是这个环境的设置（见[仓库的设置](repository-settings.md)）。先跑一次**试运行**，即在 Actions 的 Release
+一次发布要在 `release` 环境里等一次批准，在签名 Windows 包与 APK 之前；发布紧接着进行，不再等第二次。谁可以批准、发起运行的人可以批准自己发起的运行，都是这个环境的设置（见[仓库的设置](repository-settings.md)）。先跑一次**试运行**，即在 Actions 的 Release
 工作流里勾选 `dry-run` 输入：它构建、签名、安装 bundle，但不发布任何东西，连构建证明也不做。只有不勾选
 `dry-run` 的运行才会给 Linux 的包做构建证明、推送、打标签并发布。
 
