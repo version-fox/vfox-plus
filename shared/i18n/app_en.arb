@@ -48,6 +48,10 @@
   "@loading": {
     "description": "Accessibility label of loading indicators."
   },
+  "listSeparator": ", ",
+  "@listSeparator": {
+    "description": "What separates the items of a list in a sentence, such as the installed versions that can stand for the one that a project asks for."
+  },
   "navTasks": "Tasks",
   "@navTasks": {
     "description": "Navigation destination: running and finished operations."
@@ -575,13 +579,29 @@
   "@projectsRemove": {
     "description": "Forgets a project."
   },
-  "projectsMoreVersions": "More versions",
+  "projectsMoreVersions": "More versions: {name}",
   "@projectsMoreVersions": {
-    "description": "Names the button of a split button that lists the other installed versions a tool of a project can use."
+    "description": "Names the button of a split button that lists the other installed versions a tool of a project can use, with the name of the plugin of the tool.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "java"
+      }
+    }
   },
   "projectsRemoveTool": "Remove from project",
   "@projectsRemoveTool": {
     "description": "Takes a tool out of the .vfox.toml of a project (vfox unuse --project)."
+  },
+  "projectsToolActions": "Actions: {name}",
+  "@projectsToolActions": {
+    "description": "Tooltip of the button that opens the menu of the actions of a tool of a project, with the name of its plugin.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
   },
   "projectsSuggestions": "Found in development containers",
   "@projectsSuggestions": {
@@ -3763,14 +3783,6 @@
   "@phoneProjectUnreadable": {
     "description": "Phone app: title shown when the folder of a project cannot be read."
   },
-  "phoneToolInstalling": "Installing",
-  "@phoneToolInstalling": {
-    "description": "Phone app: shown while a version of a tool of a project installs."
-  },
-  "phoneToolSwitching": "Switching the version",
-  "@phoneToolSwitching": {
-    "description": "Phone app: shown while a tool of a project switches to another version."
-  },
   "phoneListSep": ", ",
   "@phoneListSep": {
     "description": "Phone app: what separates the versions of a list in a sentence."
@@ -3778,16 +3790,6 @@
   "phoneActions": "Actions",
   "@phoneActions": {
     "description": "Phone app: tooltip of the button that opens the menu of the actions of a page or a row."
-  },
-  "phoneActionsOf": "Actions: {name}",
-  "@phoneActionsOf": {
-    "description": "Phone app: tooltip of the button that opens the menu of the actions of a tool of a project.",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "nodejs"
-      }
-    }
   },
   "phoneSearchSdks": "Search installed plugins…",
   "@phoneSearchSdks": {

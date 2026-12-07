@@ -269,11 +269,14 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
   不可交给 vfox 的工具（如版本是路径，见 [CLI 契约](vfox-cli-contract.md#进程)）从不安装：该项显示
   `projectsRefusedPath` 或 `projectsRefusedName`，不提供任何可运行的操作，`projectsInstallMissing` 与总览也不计入它。
   然后是工具的分段列表：头像、`<插件> <版本>`，以及 `projectsUses`、`projectsNotInstalled`、`projectsPluginMissing` 或
-  `projectsCandidates`（部分版本号或别名对应的已安装版本）。项尾：一切正常时是勾号，有任务时显示它的进度，`projectsInstall`，
-  或使用候选版本的 `projectsUse`（多个候选时为拆分按钮），在该文件夹中排队 `vfox use --project <插件>@<版本>`。一项的任务
-  是安装文件所要求的那个版本，或在本文件夹中让插件使用或停用版本的任务；插件的其他任务不在这里显示。插件已添加的项
-  点击后在工具链中打开，没有显示任务时项尾还有菜单 `projectsRemoveTool`，在该文件夹中排队
-  `vfox unuse --project <插件>`：vfox 把这个工具从 `.vfox.toml` 里删掉。列表下的 `projectsAddTool` 打开对话框（`projectsAddToolTitle`），选一个已安装插件及其一个版本，
+  `projectsCandidates`（部分版本号或别名对应的已安装版本，以 `listSeparator` 相连）。项尾：一切正常时是填充的标记
+  `succeeded`，有任务时显示它的进度（波浪进度条，下面是与任务条同样的 `taskStatusQueued`、`taskDownloading` 或
+  `taskRunning`，以及图标按钮 `actionCancel`），带图标 `install` 的 `projectsInstall`，或使用候选版本、带图标 `check` 的
+  `projectsUse`（多个候选时为拆分按钮，其菜单名为 `projectsMoreVersions`），在该文件夹中排队
+  `vfox use --project <插件>@<版本>`。一项的任务是安装文件所要求的那个版本，或在本文件夹中让插件使用或停用版本的任务；
+  插件的其他任务不在这里显示。插件已添加的项点击后在工具链中打开，没有显示任务时项尾还有菜单（`projectsToolActions`），
+  其中的 `projectsRemoveTool` 在该文件夹中排队 `vfox unuse --project <插件>`：vfox 把这个工具从 `.vfox.toml` 里删掉。
+  桌面端与手机端用同一个函数画这些项（`pages.ToolList`），用网页端的词；窗格窄得放不下两者时，桌面端把项提供的操作放到文字下方。列表下的 `projectsAddTool` 打开对话框（`projectsAddToolTitle`），选一个已安装插件及其一个版本，
   排队在项目中使用。没有 `.vfox.toml` 时：`projectsNoFileTitle` / `projectsNoFileBody` 配 `projectsAddTool`。读不了的文件夹：
   `projectsError`、原因与重试。
 - **添加项目**（`projectsAddTitle`）：字段 `projectsPath`，填该环境中文件夹的完整路径（`projectsPathAbsolute`、

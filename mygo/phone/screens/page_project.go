@@ -109,8 +109,8 @@ func (r *Root) projectError(k kit.Ctx, project remote.Project) {
 }
 
 // projectTools lists the versions that the project asks for: the button that
-// installs those that only installing puts right, the versions, and the button that
-// adds a tool.
+// installs those that only installing puts right, the versions, as the desktop draws
+// them (pages.ToolList), and the button that adds a tool.
 func (r *Root) projectTools(k kit.Ctx, project remote.Project) {
 	if count, installing := r.installable(project); count > 0 {
 		ui.Row(k.Context).Children(func() {
@@ -122,78 +122,61 @@ func (r *Root) projectTools(k kit.Ctx, project remote.Project) {
 		})
 	}
 	if len(project.Tools) > 0 {
-		tasks, _ := r.service.Tasks().Value()
-		environment := r.service.Selected()
-		rows := make([]kit.ListItemSpec, 0, len(project.Tools))
-		for _, tool := range project.Tools {
-			busy := ""
-			if _, ok := installingTask(tasks, environment, tool.Sdk, tool.Required); ok {
-				busy = "phoneToolInstalling"
-			} else if _, ok := usingTask(tasks, environment, project.Path, tool.Sdk); ok {
-				busy = "phoneToolSwitching"
-			}
-			rows = append(rows, r.toolRow(k, project.Path, tool, busy))
-		}
-		kit.ListGroup(k, rows...)
+		pages.ToolList(k, i18n.Text, projectRows{root: r}, project.Path, pageProject(project).Tools, false)
 	}
 	ui.Row(k.Context).Children(func() {
 		r.addToolButton(k, project.Path)
 	})
 }
 
-// toolRow is the item of a version that a project asks for: how vfox answers it, and
-// what puts it right, as the desktop says and offers it (pages.Tool), or, while a task
-// does, busy, the text that says what it does. It opens the plugin when it is added.
-func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy string) kit.ListItemSpec {
-	name, required := tool.Sdk, tool.Required
-	title := name + " " + required
-	subtitle := toolState(tool)
-	about := pageTool(tool)
-	item := kit.ListItemSpec{
-		ID:       name,
-		Name:     title + ", " + subtitle,
-		Leading:  func(ui.Color) { sdkAvatar(k, name, 40) },
-		Title:    title,
-		Subtitle: subtitle,
-		Trailing: func() {
-			// The menu goes under the button that puts the tool right where they do not fit side by side, as with large
-			// text.
-			ui.Row(k.Context).Wrap().Gap(4).GapY(4).AlignItems(ui.Center).Children(func() {
-				switch offer := about.Offer(); {
-				case busy != "":
-					kit.LoadingIndicator(k, kit.LoadingSpec{ID: "busy", Size: 32, Label: i18n.Text(busy)})
-					return
-				case offer == pages.OfferInEffect:
-					kit.Icon(k, "check", 24, k.Colors().Primary, 0)
-				case offer == pages.OfferInstall:
-					kit.Button(k, kit.ButtonSpec{
-						ID: "install", Kind: kit.TonalButton, Label: i18n.Text("projectsInstall"),
-						OnClick: func() { r.installTool(about) },
-					})
-				case offer == pages.OfferRefused:
-					// vfox may not be asked for it, and the line under the name says why.
-				case offer == pages.OfferCandidate:
-					r.useCandidate(k, path, name, tool.Candidates)
-				}
-				// vfox takes a tool of an added plugin out of the .vfox.toml.
-				if tool.Plugin {
-					kit.IconButton(k, kit.IconButtonSpec{
-						ID: "toolMenu", Icon: "more", Tooltip: i18n.Text("phoneActionsOf", "name", name),
-						Menu: []kit.MenuItem{{
-							Label: i18n.Text("projectsRemoveTool"), Icon: "close",
-							OnClick: func() { r.removeFromProject(path, name) },
-						}},
-					})
-				}
-			})
-		},
+// projectRows is the computer of the rows of the tools of a project, in the environment
+// that the phone shows (pages.ProjectRows).
+type projectRows struct {
+	root *Root
+}
+
+// Task is the task that the row of tool in the project in folder shows.
+func (p projectRows) Task(folder string, tool pages.Tool) (pages.TaskInfo, bool) {
+	tasks, _ := p.root.service.Tasks().Value()
+	if task, ok := toolTask(tasks, p.root.service.Selected(), folder, tool); ok {
+		return taskInfo(task), true
 	}
-	if tool.Plugin {
-		item.OnClick = func() { r.app.Push(app.Page{Kind: app.PageSDK, Name: name}) }
-	} else if busy == "" && about.Bare() {
-		item.Trailing = nil
+	return pages.TaskInfo{}, false
+}
+
+// Cancel has the computer cancel the task of a row.
+func (p projectRows) Cancel(task pages.TaskInfo) { p.root.taskCancel(task.ID) }
+
+// Install installs the version that the tool asks for.
+func (p projectRows) Install(tool pages.Tool) { p.root.installTool(tool) }
+
+// Use has the project in folder use an installed version of the plugin of the tool.
+func (p projectRows) Use(folder string, tool pages.Tool, version string) {
+	p.root.useInProject(folder, tool.Sdk, version)
+}
+
+// Remove takes the tool out of the .vfox.toml of the project in folder.
+func (p projectRows) Remove(folder string, tool pages.Tool) {
+	p.root.removeFromProject(folder, tool.Sdk)
+}
+
+// Open shows the page of the plugin of the tool.
+func (p projectRows) Open(tool pages.Tool) {
+	p.root.app.Push(app.Page{Kind: app.PageSDK, Name: tool.Sdk})
+}
+
+// toolTask returns the task of the environment that the row of tool in the project in
+// folder shows (pages.Tool.Follows), and false when there is none.
+func toolTask(tasks []remote.Task, environment, folder string, tool pages.Tool) (remote.Task, bool) {
+	for _, task := range tasks {
+		work := pages.Work{
+			Status: pages.Status(task.Status), Operation: task.Operation, Sdk: task.Sdk, Version: task.Version, Folder: task.Path,
+		}
+		if taskEnvironment(task) == environment && tool.Follows(work, folder) {
+			return task, true
+		}
 	}
-	return item
+	return remote.Task{}, false
 }
 
 // toolState says how vfox answers a version that a project asks for, as the desktop
@@ -202,32 +185,9 @@ func toolState(tool remote.ProjectTool) string {
 	return toolLine(pageTool(tool))
 }
 
-// toolLine is the line under the name of a tool, with the separator of the lists of the
-// phone.
+// toolLine is the line under the name of a tool.
 func toolLine(tool pages.Tool) string {
-	return tool.State(i18n.Text, i18n.Text("phoneListSep"))
-}
-
-// useCandidate offers to use the installed versions that the version of a tool
-// stands for in the project: the newest of them, and the others in the menu of a
-// split button.
-func (r *Root) useCandidate(k kit.Ctx, path, sdk string, candidates []string) {
-	label := func(version string) string {
-		return i18n.Text("projectsUse", "version", version)
-	}
-	use := func(version string) func() { return func() { r.useInProject(path, sdk, version) } }
-	if len(candidates) == 1 {
-		kit.Button(k, kit.ButtonSpec{ID: "useCandidate", Kind: kit.TonalButton, Label: label(candidates[0]), OnClick: use(candidates[0])})
-		return
-	}
-	items := make([]kit.MenuItem, len(candidates))
-	for i, version := range candidates {
-		items[i] = kit.MenuItem{Label: label(version), Icon: "check", OnClick: use(version)}
-	}
-	kit.SplitButton(k, kit.SplitButtonSpec{
-		ID: "useCandidate", Label: label(candidates[0]), OnClick: use(candidates[0]),
-		MenuTooltip: i18n.Text("projectsMoreVersions") + ": " + sdk, Items: items, Wrap: true,
-	})
+	return tool.State(i18n.Text)
 }
 
 // removeFromProject queues the removal of a tool from the .vfox.toml of the project

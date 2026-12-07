@@ -42,10 +42,18 @@ func (q taskQueue) Tasks() []*state.VfoxTask { return q.app.workspace.Tasks.Task
 // Task is what the decision of the dock reads of a task.
 func (q taskQueue) Task(task *state.VfoxTask) pages.Task { return pageTask(task) }
 
-// About is what the dock says of a task: its title, its environment on a computer that
-// has more than one, how far its download has come, and what vfox said of a failure.
+// About is what the dock says of a task, with its environment on a computer that has
+// more than one.
 func (q taskQueue) About(task *state.VfoxTask) pages.TaskInfo {
-	about := pages.TaskInfo{Task: pageTask(task), Title: q.app.taskTitle(task.Command), Place: q.app.taskPlace(task), Progress: -1}
+	about := q.app.taskInfo(task)
+	about.Place = q.app.taskPlace(task)
+	return about
+}
+
+// taskInfo is what the pages say of a task, but its place: its title, how far its
+// download has come, and what vfox said of a failure.
+func (a *App) taskInfo(task *state.VfoxTask) pages.TaskInfo {
+	about := pages.TaskInfo{Task: pageTask(task), Title: a.taskTitle(task.Command), Progress: -1}
 	if progress, ok := task.Progress(); ok {
 		about.Progress = progress
 	}

@@ -192,11 +192,7 @@ func (r *Root) openProject(path string) func() {
 // environment, and false when none waits or runs.
 func installingTask(tasks []remote.Task, environment, sdk, version string) (remote.Task, bool) {
 	for _, task := range tasks {
-		where := task.Environment
-		if where == "" {
-			where = remote.LocalEnvironment
-		}
-		if taskActive(task.Status) && where == environment && task.Sdk == sdk && task.Version == version &&
+		if taskActive(task.Status) && taskEnvironment(task) == environment && task.Sdk == sdk && task.Version == version &&
 			(task.Operation == remote.OperationInstall || task.Operation == remote.OperationInstallUse) {
 			return task, true
 		}
@@ -204,21 +200,13 @@ func installingTask(tasks []remote.Task, environment, sdk, version string) (remo
 	return remote.Task{}, false
 }
 
-// usingTask returns the task that has the project in path use a version of the
-// plugin sdk, or stop using it, in the environment, and false when none waits or
-// runs.
-func usingTask(tasks []remote.Task, environment, path, sdk string) (remote.Task, bool) {
-	for _, task := range tasks {
-		where := task.Environment
-		if where == "" {
-			where = remote.LocalEnvironment
-		}
-		if taskActive(task.Status) && where == environment && task.Path == path && task.Sdk == sdk &&
-			(task.Operation == remote.OperationUse || task.Operation == remote.OperationUnuse) {
-			return task, true
-		}
+// taskEnvironment is the environment of a task, which a computer from before the
+// environments leaves out for its own.
+func taskEnvironment(task remote.Task) string {
+	if task.Environment == "" {
+		return remote.LocalEnvironment
 	}
-	return remote.Task{}, false
+	return task.Environment
 }
 
 // installable counts the versions of a project that the button that installs what it

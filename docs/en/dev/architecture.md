@@ -859,7 +859,10 @@ so that a rule is written, and fixed, once:
   installation, or nothing where vfox may not be asked for it), and which versions the button that
   installs what a project misses installs. A version or a plugin that is a path is refused whatever
   the computer says, as an older computer says nothing of it, and so is never offered; the button
-  is not offered for a project whose computer would install such a version itself;
+  is not offered for a project whose computer would install such a version itself. Which task the
+  row follows is decided there too (`pages.Tool.Follows`), and the rows themselves are one
+  function (`pages.ToolList`), with how far the task of a row has come (`pages.TaskProgress`, which
+  the rows of the versions of a plugin show too);
 - where an action goes: `pages.Begin` takes the place that the pages show when the person presses,
   the computer and its environment, and every call of the action (`pages.Action`) goes there, or
   nowhere, whatever the pages show by then. The installation of a version that a project asks for
@@ -876,7 +879,11 @@ tasks (`ui/dock.go` over the state, `phone/screens/dock.go` over what the comput
 what the dock says of one (`pages.TaskInfo`), whether a failure was seen, and what its buttons do,
 which are cancelling a task, dismissing a failure and opening the list of the tasks. The application
 keeps what the dock said last (`pages.DockMemory`), which it says while it closes, and places it at
-the foot of its pages. The actions go through `pages.Backend`, which each
+the foot of its pages. The rows of the tools of a project read `pages.ProjectRows`, which each
+application implements beside its page of a project (`ui/projects.go`, `phone/screens/page_project.go`):
+the task that works on a tool, and what the buttons of a row do, which are cancelling that task,
+installing the version, using an installed one, taking the tool out of the project and opening its
+plugin. The actions go through `pages.Backend`, which each
 application implements, and which has what the actions that moved need and no more: the place that
 the pages show, the installation of a version, and the installation of what a project misses. The
 desktop implements it over its state (`ui/backend.go`), which reaches every environment that it

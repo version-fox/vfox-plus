@@ -121,14 +121,15 @@ func (t Tool) Bare() bool {
 }
 
 // State says how vfox answers the tool, in the line under its name: the version in
-// effect, the installed versions that stand for the one that is written, joined with
-// separator, why vfox may not be asked for it, or why it is missing.
-func (t Tool) State(text Text, separator string) string {
+// effect, the installed versions that stand for the one that is written, joined as a
+// list of the language is (listSeparator), why vfox may not be asked for it, or why it
+// is missing.
+func (t Tool) State(text Text) string {
 	switch {
 	case !t.Missing():
 		return text("projectsUses", "version", t.Current)
 	case len(t.Candidates) > 0:
-		return text("projectsCandidates", "versions", strings.Join(t.Candidates, separator))
+		return text("projectsCandidates", "versions", strings.Join(t.Candidates, text("listSeparator")))
 	case t.Refusal() == RefusedPath:
 		return text("projectsRefusedPath")
 	case t.Refusal() != "":
@@ -137,6 +138,47 @@ func (t Tool) State(text Text, separator string) string {
 		return text("projectsPluginMissing")
 	}
 	return text("projectsNotInstalled")
+}
+
+// The operations of the tasks that the row of a tool follows, named as vfox and the remote
+// protocol name them.
+const (
+	operationInstall    = "install"
+	operationInstallUse = "installUse"
+	operationUse        = "use"
+	operationUnuse      = "unuse"
+)
+
+// Work is what a task of the queue does, as the row of a tool reads it.
+type Work struct {
+	// Status is how the task stands.
+	Status Status
+	// Operation is what vfox is asked, named as vfox and the remote protocol name it:
+	// install, installUse, use, unuse and others.
+	Operation string
+	// Sdk is the plugin, and Version the version, that the task is about.
+	Sdk, Version string
+	// Folder is the folder of the project that a use or an unuse is in.
+	Folder string
+}
+
+// Follows reports whether the row of the tool in the project in folder shows the task:
+// one that waits or runs, and that installs the very version that the file asks for, or
+// that has this project use a version of the plugin or stop using it. Another task of the
+// plugin, as the removal of another version or a use in another folder, is none of the
+// row's: the row keeps its buttons, and its Cancel does not cancel that task. The task is
+// one of the environment that the pages show.
+func (t Tool) Follows(work Work, folder string) bool {
+	if work.Status != Queued && work.Status != Running || work.Sdk != t.Sdk {
+		return false
+	}
+	switch work.Operation {
+	case operationInstall, operationInstallUse:
+		return work.Version == t.Required
+	case operationUse, operationUnuse:
+		return folder != "" && work.Folder == folder
+	}
+	return false
 }
 
 // Project is a folder whose .vfox.toml names the versions that it uses.

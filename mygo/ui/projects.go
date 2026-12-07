@@ -85,7 +85,7 @@ func (a *App) installMissing(project pages.Project) {
 // that the pages refuse is not asked for, and the line under its name says why.
 func (a *App) installTool(tool pages.Tool) {
 	if err := pages.Begin(a.backend()).InstallTool(context.Background(), tool); err != nil {
-		a.notify(a.actionProblem(err, tool.State(a.T, ", ")))
+		a.notify(a.actionProblem(err, tool.State(a.T)))
 	}
 }
 
@@ -348,16 +348,14 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, view projectView) {
 	if installable := len(project.Installable()); installable > 0 {
 		mui.Row(k.Context).Margin(0, 0, gapL, 0).Children(func() {
 			kit.Button(k, kit.ButtonSpec{
-				ID: "install-missing", Kind: kit.FilledButton, Icon: "install", Label: a.T("projectsInstallMissing", "count", installable),
+				ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Label: a.T("projectsInstallMissing", "count", installable),
 				OnClick: func() { a.installMissing(project) },
 			})
 		})
 	}
-	mui.Column(k.Context).Gap(hairline).Children(func() {
-		for i, tool := range view.project.Tools {
-			a.projectToolItem(k, model, view.ref, pageTool(tool), kit.PositionOf(i, len(view.project.Tools)))
-		}
-	})
+	// The rows are drawn as the phone draws them (pages.ToolList); the buttons of a row go
+	// under its text in a pane that is too narrow for both.
+	pages.ToolList(k, a.T, projectRows{app: a, model: model}, view.ref.Path, project.Tools, a.itemWraps())
 	mui.Row(k.Context).Margin(gapM, 0, 0, 0).Children(func() { addTool(kit.TonalButton) })
 }
 
@@ -380,95 +378,56 @@ func pageProject(project state.Project) pages.Project {
 	return pages.Project{Path: project.Path, Tools: tools}
 }
 
-// projectTask is the task of the environment of model that the row of tool in the project in
-// folder shows: one that installs the version that the file asks for, or that has this project
-// use a version of the plugin or stop using it. Another task of the plugin, as the removal of
-// another version, is none of the row's, and its Cancel would cancel it.
-func projectTask(model *state.EnvModel, folder string, tool pages.Tool) *state.VfoxTask {
-	for _, task := range model.Tasks.Tasks() {
-		command := task.Command
-		if !task.Status().IsActive() || command.Sdk != tool.Sdk {
-			continue
-		}
-		installs := command.IsInstall() && command.Version == tool.Required
-		changes := (command.Operation == vfox.OperationUse || command.Operation == vfox.OperationUnuse) && command.WorkingDirectory == folder
-		if installs || changes {
-			return task
-		}
-	}
-	return nil
+// projectRows is the computer of the rows of the tools of a project of the environment of
+// model (pages.ProjectRows): its state.
+type projectRows struct {
+	app   *App
+	model *state.EnvModel
 }
 
-// projectToolItem is a version that a project asks for, which says and offers what the
-// phone does of it (pages.Tool).
-func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.ProjectRef, tool pages.Tool, position kit.Position) {
-	cs := k.Colors()
-	task := projectTask(model, ref.Path, tool)
-	subtitle := tool.State(a.T, ", ")
-	use := func(version string) {
-		command, err := model.Cli.Use(tool.Sdk, version, core.UseScopeProject, ref.Path)
-		a.runIn(model, command, err)
+// Task is the task of the environment that the row of tool in the project in folder shows
+// (pages.Tool.Follows).
+func (r projectRows) Task(folder string, tool pages.Tool) (pages.TaskInfo, bool) {
+	for _, task := range r.model.Tasks.Tasks() {
+		command := task.Command
+		work := pages.Work{
+			Status: pages.Status(task.Status()), Operation: string(command.Operation), Sdk: command.Sdk, Version: command.Version,
+			Folder: command.WorkingDirectory,
+		}
+		if tool.Follows(work, folder) {
+			return r.app.taskInfo(task), true
+		}
 	}
-	item := kit.ListItemSpec{
-		// A row that only says that all is well, or that it is refused, keeps its mark
-		// at its end.
-		ID: "tool:" + tool.Sdk, Title: tool.Sdk + " " + tool.Required, Subtitle: subtitle, Position: position,
-		Name:    tool.Sdk + " " + tool.Required + ", " + subtitle,
-		Wrap:    a.itemWraps() && (task != nil || tool.Missing() && tool.Refusal() == ""),
-		Leading: func(mui.Color) { avatar(k, tool.Sdk, 40) },
-		Trailing: func() {
-			// The menu goes under the button that puts the tool right where they do not fit side by side, as with large text
-			// in a narrow window.
-			mui.Row(k.Context).Wrap().Gap(gapXS).GapY(gapXS).AlignItems(mui.Center).Children(func() {
-				offer := tool.Offer()
-				switch {
-				case task != nil:
-					a.installProgress(k, task)
-					return
-				case offer == pages.OfferInEffect:
-					kit.Icon(k, "succeeded", 24, cs.Primary, 1)
-				case offer == pages.OfferCandidate && len(tool.Candidates) > 1:
-					items := make([]kit.MenuItem, len(tool.Candidates))
-					for i, candidate := range tool.Candidates {
-						items[i] = kit.MenuItem{Label: a.T("projectsUse", "version", candidate), Icon: "check", OnClick: func() { use(candidate) }}
-					}
-					kit.SplitButton(k, kit.SplitButtonSpec{
-						ID: "use", Label: a.T("projectsUse", "version", tool.Candidates[0]), Icon: "check", MenuTooltip: a.T("projectsMoreVersions"),
-						OnClick: func() { use(tool.Candidates[0]) }, Items: items, Wrap: true,
-					})
-				case offer == pages.OfferCandidate:
-					kit.Button(k, kit.ButtonSpec{
-						ID: "use", Kind: kit.TonalButton, Icon: "check", Label: a.T("projectsUse", "version", tool.Candidates[0]),
-						OnClick: func() { use(tool.Candidates[0]) },
-					})
-				case offer == pages.OfferRefused:
-					// There is nothing to run: the line under the name says why.
-				case offer == pages.OfferInstall:
-					kit.Button(k, kit.ButtonSpec{
-						ID: "install", Kind: kit.TonalButton, Icon: "install", Label: a.T("projectsInstall"),
-						OnClick: func() { a.installTool(tool) },
-					})
-				}
-				// vfox takes a tool of an added plugin out of the .vfox.toml.
-				if tool.Plugin {
-					kit.IconButton(k, kit.IconButtonSpec{
-						ID: "tool-more", Icon: "more", Tooltip: a.T("sdkMoreActions"), MenuAlignEnd: true,
-						Menu: []kit.MenuItem{{Label: a.T("projectsRemoveTool"), Icon: "cancel", OnClick: func() {
-							command, err := model.Cli.Unuse(tool.Sdk, core.UseScopeProject, ref.Path)
-							a.runIn(model, command, err)
-						}}},
-					})
-				}
-			})
-		},
-	}
-	if tool.Plugin {
-		item.OnClick = func() { a.showSdk(tool.Sdk) }
-	} else if task == nil && tool.Bare() {
-		item.Trailing = nil
-	}
-	kit.ListItem(k, item)
+	return pages.TaskInfo{}, false
 }
+
+// Cancel cancels the task of a row, which the queue numbers.
+func (r projectRows) Cancel(task pages.TaskInfo) {
+	for _, each := range r.model.Tasks.Tasks() {
+		if each.ID == task.ID {
+			r.app.workspace.Tasks.Cancel(each)
+			return
+		}
+	}
+}
+
+// Install installs the version that the tool asks for.
+func (r projectRows) Install(tool pages.Tool) { r.app.installTool(tool) }
+
+// Use has the project in folder use an installed version of the plugin of the tool.
+func (r projectRows) Use(folder string, tool pages.Tool, version string) {
+	command, err := r.model.Cli.Use(tool.Sdk, version, core.UseScopeProject, folder)
+	r.app.runIn(r.model, command, err)
+}
+
+// Remove takes the tool out of the .vfox.toml of the project in folder.
+func (r projectRows) Remove(folder string, tool pages.Tool) {
+	command, err := r.model.Cli.Unuse(tool.Sdk, core.UseScopeProject, folder)
+	r.app.runIn(r.model, command, err)
+}
+
+// Open shows the plugin of the tool in the toolchain.
+func (r projectRows) Open(tool pages.Tool) { r.app.showSdk(tool.Sdk) }
 
 // askProject asks for the folder of a project of the environment of model, which
 // the computer suggests among the folders of its development containers.

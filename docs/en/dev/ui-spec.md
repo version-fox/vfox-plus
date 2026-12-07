@@ -456,15 +456,19 @@ pane at a time below, where the detail has a back button.
   `projectsInstallMissing` nor the overview counts it. Then a segmented list of the tools: avatar, `<plugin> <version>`, and
   `projectsUses`, `projectsNotInstalled`, `projectsPluginMissing` or
   `projectsCandidates` (installed versions that a version written in part, or an alias,
-  names). At the end of an item: a check mark when all is well, the progress of its task,
-  `projectsInstall`, or `projectsUse` for a candidate (a split button
-  when there are several), which queues `vfox use --project <plugin>@<version>` in the
-  folder. The task of an item is one that installs the very version that the file asks
-  for, or that uses or unuses the plugin in this folder; no other task of the plugin
-  shows there. An item whose plugin is added opens it in the toolchain and, unless it
-  shows a task, has a menu at its end with `projectsRemoveTool`, which queues
-  `vfox unuse --project <plugin>` in the folder: vfox takes the tool out of the
-  `.vfox.toml`. Under the list, `projectsAddTool` opens a dialog (`projectsAddToolTitle`) that picks an installed plugin
+  names, joined by `listSeparator`). At the end of an item: the filled mark `succeeded` when
+  all is well, the progress of its task (a wavy bar over `taskStatusQueued`, `taskDownloading`
+  or `taskRunning`, as the dock says them, and the icon button `actionCancel`), `projectsInstall`
+  with the icon `install`, or `projectsUse` with the icon `check` for a candidate (a split
+  button when there are several, whose menu is named `projectsMoreVersions`), which queues
+  `vfox use --project <plugin>@<version>` in the folder. The task of an item is one that
+  installs the very version that the file asks for, or that uses or unuses the plugin in this
+  folder; no other task of the plugin shows there. An item whose plugin is added opens it in
+  the toolchain and, unless it shows a task, has a menu at its end (`projectsToolActions`)
+  with `projectsRemoveTool`, which queues `vfox unuse --project <plugin>` in the folder: vfox
+  takes the tool out of the `.vfox.toml`. The desktop and the phone draw these items with one
+  function (`pages.ToolList`), in the words of the web interface; the desktop moves what an
+  item offers under its text where its pane is too narrow for both. Under the list, `projectsAddTool` opens a dialog (`projectsAddToolTitle`) that picks an installed plugin
   and one of its versions and queues its use in the project.
   Without a `.vfox.toml`: `projectsNoFileTitle` / `projectsNoFileBody` with
   `projectsAddTool`. A folder that cannot be read: `projectsError`, the reason and a retry.

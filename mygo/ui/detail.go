@@ -15,7 +15,6 @@
 package ui
 
 import (
-	"math"
 	"os"
 	"slices"
 	"strings"
@@ -26,6 +25,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -653,26 +653,10 @@ func (a *App) availableVersionRow(k kit.Ctx, sdk string, version core.AvailableV
 }
 
 // installProgress shows how far an installation has come, with a button that
-// cancels it.
+// cancels it, as the rows of the tools of a project and the phone show it
+// (pages.TaskProgress).
 func (a *App) installProgress(k kit.Ctx, task *state.VfoxTask) {
-	cs := k.Colors()
-	progress, hasProgress := task.Progress()
-	status := a.T("taskStatusRunning")
-	if task.Status() == state.TaskQueued {
-		status = a.T("taskStatusQueued")
-	}
-	if hasProgress {
-		status = a.T("taskDownloading", "percent", int(math.Round(progress*100)))
-	}
-	mui.Row(k.Context).Width(220).Shrink(0).Children(func() {
-		mui.Column(k.Context).Grow(1).Shrink(1).Gap(gapXS).Children(func() {
-			kit.WavyProgress(k, kit.WavySpec{ID: "progress", Value: progress, Indeterminate: !hasProgress, Label: a.taskTitle(task.Command)})
-			kit.Label(k, status, kit.Type(kit.LabelSmall), cs.OnSurfaceVariant)
-		})
-		kit.IconButton(k, kit.IconButtonSpec{
-			ID: "cancel", Icon: "cancel", Tooltip: a.T("actionCancel"), OnClick: func() { a.workspace.Tasks.Cancel(task) },
-		})
-	})
+	pages.TaskProgress(k, a.T, a.taskInfo(task), func() { a.workspace.Tasks.Cancel(task) })
 }
 
 func (a *App) confirmUninstall(sdk core.InstalledSdk, version string, current bool) {

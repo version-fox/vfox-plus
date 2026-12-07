@@ -15,9 +15,16 @@
 package pages
 
 // What the pages say of a task of the queue of the computer, in the words of the web
-// interface (progressText of mygo/web/src/task-text.ts).
+// interface (progressText of mygo/web/src/task-text.ts), and how far it has come in the
+// row of what it works on.
 
-import "math"
+import (
+	"math"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+)
 
 // TaskInfo is what the pages say of a task: what it does, where, how far it has come,
 // and why it failed.
@@ -35,7 +42,8 @@ type TaskInfo struct {
 	Error string
 }
 
-// Doing says how a task that waits or runs stands, as the dock of the tasks says it:
+// Doing says how a task that waits or runs stands, as the dock of the tasks and the
+// rows that show a task say it:
 // that it waits for its turn (taskStatusQueued), how far its download has come
 // (taskDownloading), or that it runs (taskRunning).
 func (t TaskInfo) Doing(text Text) string {
@@ -46,4 +54,26 @@ func (t TaskInfo) Doing(text Text) string {
 		return text("taskDownloading", "percent", int(math.Round(t.Progress*100)))
 	}
 	return text("taskRunning")
+}
+
+// progressWidth is the width in dp of how far a task has come, at the end of a row.
+const progressWidth = 220
+
+// TaskProgress shows at the end of a row how far the task that works on what the row is
+// about has come, with the button that cancels it: a wavy bar, which stands still while
+// the task waits and moves while it runs without saying how far, and under it what the
+// dock of the tasks says (Doing). The rows of the tools of a project and of the versions
+// of a plugin show it, on the desktop and on the phone.
+func TaskProgress(k kit.Ctx, text Text, task TaskInfo, cancel func()) ui.Element {
+	value, indeterminate := 0.0, task.Status == Running && task.Progress < 0
+	if task.Status == Running && task.Progress >= 0 {
+		value = task.Progress
+	}
+	return ui.Row(k.Context).Width(progressWidth).MaxWidthPercent(100).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Column(k.Context).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+			kit.WavyProgress(k, kit.WavySpec{ID: "progress", Value: value, Indeterminate: indeterminate, Label: task.Title})
+			kit.Label(k, task.Doing(text), kit.Type(kit.LabelSmall), k.Colors().OnSurfaceVariant, kit.Breakable())
+		})
+		kit.IconButton(k, kit.IconButtonSpec{ID: "cancel", Icon: "cancel", Tooltip: text("actionCancel"), OnClick: cancel})
+	})
 }

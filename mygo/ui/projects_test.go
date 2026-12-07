@@ -110,7 +110,7 @@ func TestAProjectShowsWhatItAsksForAndPutsItRight(t *testing.T) {
 	ta.settle()
 	// vfox takes a tool of an added plugin out of the file; one of a plugin that is
 	// not added has no menu.
-	ta.buttonNear("maven 3.9.16", "More actions")
+	ta.buttonNear("maven 3.9.16", "Actions: maven")
 	ta.snapshot("project-tool-menu")
 	ta.click(kit.RoleMenuItem, "Remove from project")
 	ta.until("the removal", func() bool { return len(ta.runner.Calls("unuse --project maven")) == 1 })
@@ -120,7 +120,7 @@ func TestAProjectShowsWhatItAsksForAndPutsItRight(t *testing.T) {
 	ta.until("it to end", func() bool { return ta.app.model().Tasks.ActiveCount() == 0 })
 	ta.settle()
 	for _, n := range ta.nodes() {
-		if n.Role == kit.RoleButton && n.Name == "More actions" && n.Scope == "golang 1.27.0" {
+		if n.Role == kit.RoleButton && n.Name == "Actions: golang" && n.Scope == "golang 1.27.0" {
 			t.Error("a plugin that is not added has a menu")
 		}
 	}
@@ -320,7 +320,7 @@ func TestARowOfAProjectFollowsOnlyItsOwnTasks(t *testing.T) {
 		if got := ta.busy(row); got != c.busy {
 			t.Errorf("%s: the row shows progress: %t, want %t (%q)", c.name, got, c.busy, ta.texts())
 		}
-		if !c.busy && (!ta.has(row, "Install") || !ta.has(row, "More actions")) {
+		if !c.busy && (!ta.has(row, "Install") || !ta.has(row, "Actions: nodejs")) {
 			t.Errorf("%s: the buttons of the row are gone (%q)", c.name, ta.texts())
 		}
 		process.Exit(0)

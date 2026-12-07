@@ -15,17 +15,17 @@
 // Package pages holds what the pages of the desktop application (mygo/ui) and
 // those of the phone app (mygo/phone/screens) decide and draw alike, so that a rule
 // is written, and fixed, in one place: the dock of the tasks, which it draws
-// (TaskDock), in the words of the web interface; what the row of a version that a
-// project asks for says and offers, with what the button that installs what a
-// project misses installs (a version that is a path is never offered, nor sent);
-// and where an action goes: to the place where the person started it, or nowhere
-// (Action).
+// (TaskDock), in the words of the web interface; the rows of the tools of a
+// project, which it draws too (ToolList), with what each says and offers and which
+// task it follows, and what the button that installs what a project misses
+// installs (a version that is a path is never offered, nor sent); and where an
+// action goes: to the place where the person started it, or nowhere (Action).
 //
 // The desktop reads its own state (mygo/state) and the phone the computer that it
 // is paired with, through the remote protocol (mygo/phone/app); each turns what it
 // reads into the values of this package, and implements the interfaces through
-// which what this package draws reads the computer (Queue) and the actions go
-// (Backend). The package knows neither: both import it, and it imports neither; it
+// which what this package draws reads the computer (Queue, ProjectRows) and the
+// actions go (Backend). The package knows neither: both import it, and it imports neither; it
 // draws with the components of mygo/ui/kit (see
 // docs/en/dev/architecture.md#the-pages-of-the-desktop-and-the-phone).
 package pages

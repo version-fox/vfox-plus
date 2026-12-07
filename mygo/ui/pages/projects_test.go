@@ -85,9 +85,13 @@ func TestTheRowOfAToolOffersWhatPutsItRight(t *testing.T) {
 	}
 }
 
-// keys is a Text that says the key of a message and its arguments.
+// keys is a Text that says the key of a message and its arguments, and separates the
+// items of a list with a comma.
 func keys(key string, pairs ...any) string {
-	if len(pairs) == 0 {
+	switch {
+	case key == "listSeparator":
+		return ", "
+	case len(pairs) == 0:
 		return key
 	}
 	return fmt.Sprint(key, pairs)
@@ -96,7 +100,7 @@ func keys(key string, pairs ...any) string {
 func TestTheLineUnderAToolSaysHowVfoxAnswersIt(t *testing.T) {
 	for want, tool := range map[string]Tool{
 		"projectsUses[version 22.21.0]":                   {Sdk: "nodejs", Required: "22", Current: "22.21.0", Plugin: true},
-		"projectsCandidates[versions 21.0.8 · 21.0.7]":    {Sdk: "java", Required: "21", Plugin: true, Candidates: []string{"21.0.8", "21.0.7"}},
+		"projectsCandidates[versions 21.0.8, 21.0.7]":     {Sdk: "java", Required: "21", Plugin: true, Candidates: []string{"21.0.8", "21.0.7"}},
 		"projectsCandidates[versions 21.0.8]":             {Sdk: "java", Required: "21/..", Plugin: true, Candidates: []string{"21.0.8"}},
 		"projectsRefusedPath":                             {Sdk: "gradle", Required: "x/../../../../Documents"},
 		"projectsRefusedName":                             {Sdk: "nodejs", Required: "20 || 22", Plugin: true, Refused: RefusedName},
@@ -106,7 +110,7 @@ func TestTheLineUnderAToolSaysHowVfoxAnswersIt(t *testing.T) {
 		"projectsUses[version x] (in effect, so allowed)": {Sdk: "nodejs", Required: "x/..", Current: "x"},
 	} {
 		want, _, _ = strings.Cut(want, " (")
-		if got := tool.State(keys, " · "); got != want {
+		if got := tool.State(keys); got != want {
 			t.Errorf("the line under %+v is %q, want %q", tool, got, want)
 		}
 	}
@@ -149,6 +153,37 @@ func TestAProjectIsGuardedWhereTheComputerRefusesWhatThePagesRefuse(t *testing.T
 		}
 		if !slices.Equal(installs, tc.install) {
 			t.Errorf("%s: the button installs %v, want %v", what, installs, tc.install)
+		}
+	}
+}
+
+// The row of a tool follows only a task that is about it: one that waits or runs, and
+// installs the version that the file asks for, or has the project use a version of the
+// plugin or stop using it, as both applications decided it each over its own tasks.
+func TestTheRowOfAToolFollowsOnlyItsOwnTasks(t *testing.T) {
+	tool := Tool{Sdk: "nodejs", Required: "23.0.0", Plugin: true}
+	const folder, other = "/work/app", "/work/other"
+	for _, c := range []struct {
+		name string
+		work Work
+		want bool
+	}{
+		{"the installation of the version", Work{Status: Running, Operation: "install", Sdk: "nodejs", Version: "23.0.0"}, true},
+		{"its installation and use, waiting", Work{Status: Queued, Operation: "installUse", Sdk: "nodejs", Version: "23.0.0"}, true},
+		{"a use in the project", Work{Status: Running, Operation: "use", Sdk: "nodejs", Version: "22.21.0", Folder: folder}, true},
+		{"an unuse in the project", Work{Status: Queued, Operation: "unuse", Sdk: "nodejs", Folder: folder}, true},
+		{"the installation that ended", Work{Status: Succeeded, Operation: "install", Sdk: "nodejs", Version: "23.0.0"}, false},
+		{"the installation that failed", Work{Status: Failed, Operation: "install", Sdk: "nodejs", Version: "23.0.0"}, false},
+		{"the installation of another version", Work{Status: Running, Operation: "install", Sdk: "nodejs", Version: "24.11.1"}, false},
+		{"the removal of another version", Work{Status: Running, Operation: "uninstall", Sdk: "nodejs", Version: "24.11.1"}, false},
+		{"the removal of the version", Work{Status: Running, Operation: "uninstall", Sdk: "nodejs", Version: "23.0.0"}, false},
+		{"a use in another folder", Work{Status: Running, Operation: "use", Sdk: "nodejs", Version: "22.21.0", Folder: other}, false},
+		{"a global use", Work{Status: Running, Operation: "use", Sdk: "nodejs", Version: "22.21.0"}, false},
+		{"the installation of the version of another plugin", Work{Status: Running, Operation: "install", Sdk: "deno", Version: "23.0.0"}, false},
+		{"an update of the plugin", Work{Status: Running, Operation: "updatePlugin", Sdk: "nodejs"}, false},
+	} {
+		if got := tool.Follows(c.work, folder); got != c.want {
+			t.Errorf("%s: the row follows it: %t, want %t", c.name, got, c.want)
 		}
 	}
 }

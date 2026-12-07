@@ -28,6 +28,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // availState is what the list of the versions to download keeps from frame to frame:
@@ -244,25 +245,8 @@ func (r *Root) availRowItem(k kit.Ctx, name string, version remote.AvailableVers
 	return item
 }
 
-// availProgressWidth is the width in dp of how far an installation has come in the row
-// of its version, where the row has it.
-const availProgressWidth = 220
-
 // availProgress shows how far the installation of a version has come, or that it waits,
-// with the button that cancels it.
+// with the button that cancels it, as the desktop shows it (pages.TaskProgress).
 func (r *Root) availProgress(k kit.Ctx, task remote.Task) {
-	// A bar of one that waits stands still, as in the list of the tasks.
-	value, indeterminate := 0.0, task.Status == remote.TaskRunning && task.Progress == nil
-	if task.Status == remote.TaskRunning && task.Progress != nil {
-		value = *task.Progress
-	}
-	ui.Row(k.Context).Width(availProgressWidth).MaxWidthPercent(100).Gap(4).AlignItems(ui.Center).Children(func() {
-		ui.Column(k.Context).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			kit.WavyProgress(k, kit.WavySpec{ID: "progress", Value: value, Indeterminate: indeterminate, Label: taskTitle(task)})
-			kit.Label(k, taskStateText(task), kit.Type(kit.LabelSmall), k.Colors().OnSurfaceVariant, kit.Breakable())
-		})
-		kit.IconButton(k, kit.IconButtonSpec{
-			ID: "cancelInstall", Icon: "cancel", Tooltip: i18n.Text("actionCancel"), OnClick: func() { r.taskCancel(task.ID) },
-		})
-	})
+	pages.TaskProgress(k, i18n.Text, taskInfo(task), func() { r.taskCancel(task.ID) })
 }
