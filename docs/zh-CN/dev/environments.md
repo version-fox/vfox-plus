@@ -212,7 +212,7 @@ SSH 主机不推荐项目文件夹，它的 shell 以登录 shell 启动。
 
 `core/env` 的测试在 Windows 之外的系统上针对模拟的 `wsl.exe`、`docker` 和 `ssh` 运行，包装脚本和各脚本由真实的 shell 执行，ssh 的命令则由机器上装有的登录 shell（sh、Bash、Zsh、fish、tcsh、csh 和 BusyBox）执行。机器自带的 OpenSSH 客户端（Windows 上也一样）还会登录测试在 127.0.0.1 上运行的 SSH 服务器（`ssh_server_test.go`）：密码、密码加验证码、经跳板机（它的未知密钥、慢回答、关闭提示和退出应用）、逐条命令询问的 `ssh`、ssh 先问是否把密钥加入代理再要密码，以及（Windows 除外）真正把密钥加入代理；askpass helper 另有不经 ssh 的测试。在 Windows 上，CI 还用 Git 的 ssh 登录，并在其中一台运行器上用 [`mygo/versions.env`](../../../mygo/versions.env) 钉住的 Windows OpenSSH 8.1 登录，它是能提问的最旧版本。三项集成测试在真实环境中运行真实的 vfox：添加插件、安装版本、在电脑上的项目里使用它，像任务一样在那里持有数据目录的锁，并取消命令，包括进程忽略信号的命令：
 
-- Docker（Linux 上）：`VFOX_PLUS_TEST_DOCKER_VFOX=<Linux 版 vfox 1.1.0> go test -run TestDevelopmentContainersOfDocker -v ./core/env/`。为 `VFOX_PLUS_TEST_DOCKER_IMAGES` 中的每个镜像创建一个带 `dev.vfox.vfox-plus.test` 标签的容器，测试后删除。
+- Docker（Linux 上）：`VFOX_PLUS_TEST_DOCKER_VFOX=<Linux 版 vfox 1.1.0> go test -run TestDevelopmentContainersOfDocker -v ./core/env/`。为 `VFOX_PLUS_TEST_DOCKER_IMAGES` 中的每个镜像（默认是 `mygo/versions.env` 的 `ALPINE_IMAGE` 与 `DEBIAN_IMAGE`，CI 也用它们测试）创建一个带 `dev.vfox.vfox-plus.test` 标签的容器，测试后删除。
 - WSL（Windows 上）：`VFOX_PLUS_TEST_WSL_DISTRIBUTION=<名称> go test -run TestDistributionsOfWSL -v ./core/env/`，需要一个专为测试准备、在 `/usr/local/bin/vfox` 装有 vfox 的发行版，测试会终止它。
 - 本机的 OpenSSH 服务器（Linux 与 macOS 上）：`VFOX_PLUS_TEST_SSH_HOSTS=<user@127.0.0.1,…> VFOX_PLUS_TEST_SSH_PORT=<端口> VFOX_PLUS_TEST_SSH_KEY=<密钥> VFOX_PLUS_TEST_SSH_KNOWN_HOSTS=<文件> go test -run TestSSHHosts -v ./core/env/`，需要专为测试准备、`PATH` 上有 vfox 的主机；可选的 `VFOX_PLUS_TEST_SSH_PASSWORD_HOST` 与 `VFOX_PLUS_TEST_SSH_MFA_HOST` 再测试仅密码登录和“公钥+密码”。`VFOX_PLUS_TEST_SSH_PASSWORD` 是测试密码；这些主机的命令必须共享一个只询问一次的连接，被拒绝的提示也只问一次。测试只读取它自己写的 ssh 配置，还会区分未知/已变更主机密钥、认证失败和关闭的端口。
 

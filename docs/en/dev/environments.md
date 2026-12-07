@@ -425,8 +425,9 @@ does, and is cancelled, as is a command whose processes ignore the signal:
 
 - with Docker, on Linux:
   `VFOX_PLUS_TEST_DOCKER_VFOX=<vfox 1.1.0 for Linux> go test -run TestDevelopmentContainersOfDocker -v ./core/env/`.
-  It makes a container of each image of `VFOX_PLUS_TEST_DOCKER_IMAGES`, labelled
-  `dev.vfox.vfox-plus.test`, and removes it.
+  It makes a container of each image of `VFOX_PLUS_TEST_DOCKER_IMAGES` (by default `ALPINE_IMAGE` and
+  `DEBIAN_IMAGE` of `mygo/versions.env`, which CI tests with), labelled `dev.vfox.vfox-plus.test`, and
+  removes it.
 - with WSL, on Windows:
   `VFOX_PLUS_TEST_WSL_DISTRIBUTION=<name> go test -run TestDistributionsOfWSL -v ./core/env/`, for a
   distribution made for the test, with vfox at `/usr/local/bin/vfox`, which the test terminates.
