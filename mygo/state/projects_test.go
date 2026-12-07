@@ -177,6 +177,54 @@ java = { version = "21\\..\\.." }
 	}
 }
 
+// A version with a no-break space, a vertical tab or NUL looks like one in a
+// project and is none that vfox takes: "Install missing" does not queue it.
+func TestAVersionWithABlankOrAControlCharacterIsNotInstalledForAProject(t *testing.T) {
+	runner := projectRunner()
+	workspace := containerWorkspace(t, runner, nil)
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+	folder := projectFolder(t, `[tools]
+gradle = "1.0.0 x"
+zig = "1.0.0\u0000x"
+scala = { version = "3.9.0\u000bx" }
+golang = "1.27.0"
+`)
+	if _, err := projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	status := projects.Status(folder)
+	<-status.EnsureLoaded()
+	project, ok := status.Value()
+	if !ok || status.Error() != nil || len(project.Tools) != 4 {
+		t.Fatalf("%+v %v", project, status.Error())
+	}
+	for _, tool := range project.Tools {
+		want := vfox.RefusedName
+		if tool.Sdk == "golang" {
+			want = ""
+		}
+		if tool.Refusal() != want || tool.Installable() != (want == "") {
+			t.Errorf("%+v: refusal %q, installable %v", tool, tool.Refusal(), tool.Installable())
+		}
+	}
+	tasks, err := projects.InstallMissing(folder)
+	if len(tasks) != 1 || tasks[0].Command.CommandLine() != "vfox install --yes golang@1.27.0" {
+		t.Fatalf("%v %v", tasks, err)
+	}
+	if err == nil || strings.Count(err.Error(), "Not a valid version") != 3 {
+		t.Errorf("the versions are not refused: %v", err)
+	}
+	<-tasks[0].Done()
+	for _, call := range runner.Invocations() {
+		for _, argument := range call.Arguments {
+			if strings.ContainsAny(argument, " \u0000\u000b") {
+				t.Errorf("vfox ran %q", call.Arguments)
+			}
+		}
+	}
+}
+
 func TestProjectsThatCannotBeRead(t *testing.T) {
 	workspace := containerWorkspace(t, projectRunner(), nil)
 	projects := workspace.Local.Projects

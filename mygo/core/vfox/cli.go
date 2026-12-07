@@ -37,7 +37,6 @@ var SessionVariables = []string{"__VFOX_SHELL", "__VFOX_PID", "__VFOX_CURTMPPATH
 var (
 	namePattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 	configKeyPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$`)
-	versionForbidden = regexp.MustCompile(`[\s@]`)
 )
 
 // VfoxLaunchConfig is how vfox processes are launched.
@@ -872,10 +871,19 @@ func checkAlias(alias string) (string, error) {
 }
 
 // IsValidVersion reports whether version can be handed to vfox: it is not empty,
-// does not look like a flag, holds no white space and no `@`, and is not a path
-// (see core.IsPath).
+// does not look like a flag, holds no white space and no control character, and
+// no `@`, and is not a path (see core.IsPath).
 func IsValidVersion(version string) bool {
-	return version != "" && !strings.HasPrefix(version, "-") && !versionForbidden.MatchString(version) && !core.IsPath(version)
+	return version != "" && !strings.HasPrefix(version, "-") && !strings.ContainsFunc(version, forbiddenInVersion) && !core.IsPath(version)
+}
+
+// forbiddenInVersion reports whether a version may not hold r: the `@` that
+// separates it from the plugin, and any white space or control character, which a
+// plugin or a person would see as the end of the version or not see at all. The
+// `\s` of Go's regular expressions is only `[\t\n\f\r ]`, and lets through the
+// no-break space, the vertical tab, the separators of lines and NUL.
+func forbiddenInVersion(r rune) bool {
+	return r == '@' || unicode.IsSpace(r) || unicode.IsControl(r)
 }
 
 func checkVersion(version string) (string, error) {

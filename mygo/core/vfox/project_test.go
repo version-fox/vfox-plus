@@ -84,6 +84,31 @@ java = { version = "21.0.8+9-tem" }
 	}
 }
 
+// A version with a no-break space, a vertical tab or NUL looks like a version, and
+// is none that vfox takes: it is refused as a name, and never offered for
+// installing.
+func TestARequirementWithABlankOrAControlCharacterIsRefused(t *testing.T) {
+	got, err := vfox.ParseProjectFile([]byte(`[tools]
+gradle = "1.0.0 x"
+maven = "1.0.0\u000bx"
+zig = "1.0.0\u0000x"
+scala = { version = "3.9.0 x" }
+nodejs = "24.11.1"
+`))
+	if err != nil || len(got) != 5 {
+		t.Fatalf("%#v %v", got, err)
+	}
+	for _, requirement := range got {
+		want := vfox.RefusedName
+		if requirement.Sdk == "nodejs" {
+			want = ""
+		}
+		if refusal := requirement.Refusal(); refusal != want {
+			t.Errorf("%q %q: %q, want %q", requirement.Sdk, requirement.Version, refusal, want)
+		}
+	}
+}
+
 // The findings of `vfox link --detect` of vfox 1.1.0, with the paths shortened.
 func TestDetect(t *testing.T) {
 	findings := core.ProcessOutput{

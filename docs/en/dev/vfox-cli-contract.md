@@ -30,8 +30,10 @@ it has and changes nothing with it.
 - Read standard output and standard error as UTF-8, replacing malformed bytes.
 - Validate user-provided values before passing them: plugin names match
   `^[A-Za-z0-9][A-Za-z0-9._+-]*$`; versions must not start with `-`, must not
-  contain whitespace or `@`, and must not be a path, that is, hold no `/` and no
-  `\` and not be `.` or `..`; configuration keys are dot-separated identifiers.
+  contain white space of any script (the no-break space and the vertical tab
+  too), a control character (NUL, escape) or `@`, and must not be a path, that
+  is, hold no `/` and no `\` and not be `.` or `..`; configuration keys are
+  dot-separated identifiers.
   This prevents option injection such as a plugin called `--all`.
 - A version that is a path would take folders of the user with it. vfox 1.1.0
   joins a version into the paths of its folders as it is and removes the folder

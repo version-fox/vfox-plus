@@ -578,6 +578,43 @@ func TestAVersionThatIsAPathReachesNoCommand(t *testing.T) {
 	}
 }
 
+// The contract says that a version holds no white space. The `\s` of Go's regular
+// expressions is only [\t\n\f\r ], so that a no-break space, a vertical tab, NUL
+// and the separators of lines passed for a version, which "Install missing" then
+// queued, and vfox failed.
+func TestAVersionWithWhiteSpaceOrAControlCharacterReachesNoCommand(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	cli := vfox.NewClient(runner, testConfig())
+	for _, version := range []string{
+		"1.0.0 x", "1.0.0\tx", "1.0.0\nx", "1.0.0 x", "1.0.0\vx", "1.0.0\x00x", "1.0.0\u0085x", "1.0.0 x",
+		"1.0.0　x", "1.0.0\x1bx", "1.0.0\x7fx", "1.0.0@x", " 1.0.0", "1.0.0 ",
+	} {
+		if vfox.IsValidVersion(version) {
+			t.Errorf("%q is a version", version)
+		}
+		for operation, call := range map[string]func() error{
+			"install": func() error { _, err := cli.Install("testsdk", version); return err },
+			"use":     func() error { _, err := cli.Use("testsdk", version, core.UseScopeGlobal, ""); return err },
+			"alias":   func() error { _, err := cli.AliasSet("testsdk", "a", version); return err },
+			"link":    func() error { _, err := cli.Link("testsdk", version, "/opt/x", false); return err },
+			"doctor":  func() error { _, err := cli.DoctorReport("testsdk", version); return err },
+		} {
+			if err := call(); err == nil || err.Error() != "Not a valid version: "+version {
+				t.Errorf("%s %q: %v", operation, version, err)
+			}
+		}
+	}
+	if calls := runner.Invocations(); len(calls) != 0 {
+		t.Errorf("vfox ran: %+v", calls)
+	}
+	// A letter of another script is no white space.
+	for _, version := range []string{"1.0.0-x", "8.0.0é", "21.0.8+9-tem", "latest"} {
+		if !vfox.IsValidVersion(version) {
+			t.Errorf("%q is no version", version)
+		}
+	}
+}
+
 func TestStart(t *testing.T) {
 	runner := testsupport.FixtureRunner()
 	cli := vfox.NewClient(runner, testConfig())
