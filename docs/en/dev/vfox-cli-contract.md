@@ -408,7 +408,14 @@ java = { version = "21-tem" }
 ```
 
 The application reads the file, at most 256 KiB, with a TOML parser as vfox does, and then asks vfox
-what is in effect there: `vfox current`, run in the folder, prints each plugin with its version, or
+what is in effect there. The file may come from anyone, and the parser takes time in proportion to the
+square of how deep a table nests (BurntSushi/toml v1.6.0, which vfox uses too: inline tables 2,000 deep
+in 8 KB take 0.3 s, in 32 KB 5 s, and a key of 40,000 segments, which has no bracket, takes more than
+fourteen minutes; [version-fox/vfox#907](https://github.com/version-fox/vfox/issues/907)). So a file
+that nests deeper than 32 levels is not parsed, and vfox is not asked about its project, which the
+interfaces show as unreadable, with the line. A level is a segment of the header of a table, a segment
+of a key (`a.b.c` has three) and each `[` and `{` that is open; a project file has three at most. What
+the application asks vfox is `vfox current`, run in the folder, which prints each plugin with its version, or
 `N/A` where the version of the file cannot be used: it is not installed, or it is written in part
 (`21`) or as an alias, which vfox 1.1.0 does not resolve there. Such a tool is missing. For it the
 application offers the installed versions that the written version names in part or by an alias (`21`

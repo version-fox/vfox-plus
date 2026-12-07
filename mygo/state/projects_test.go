@@ -254,6 +254,38 @@ func TestALinkedVersionThatStartsWithAVIsTheCurrentOne(t *testing.T) {
 	}
 }
 
+// A .vfox.toml that nests too deep is not parsed, and vfox is not asked about it:
+// the real vfox reads the file with the same parser, in the folder of the project,
+// and a file of 16 KB keeps it busy for 17 seconds (version-fox/vfox#907).
+func TestAProjectFileThatNestsTooDeepIsUnreadableAndVfoxIsNotAskedAboutIt(t *testing.T) {
+	runner := projectRunner()
+	workspace := containerWorkspace(t, runner, nil)
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+	for name, content := range map[string]string{
+		"inline tables": "[tools]\nx = " + strings.Repeat("{a=", 4000) + "1" + strings.Repeat("}", 4000) + "\n",
+		"a long key":    "[tools]\nmaven = \"3.9.16\"\n" + strings.Repeat("a.", 4000) + "a = 1\n",
+	} {
+		folder := projectFolder(t, content)
+		if _, err := projects.Add(folder); err != nil {
+			t.Fatal(err)
+		}
+		status := projects.Status(folder)
+		<-status.EnsureLoaded()
+		if _, ok := status.Value(); ok || !errors.Is(status.Error(), vfox.ErrProjectTooDeep) {
+			t.Errorf("%s: %v", name, status.Error())
+		}
+		if _, err := projects.InstallMissing(folder); !errors.Is(err, vfox.ErrProjectTooDeep) {
+			t.Errorf("%s: installing: %v", name, err)
+		}
+		for _, call := range runner.Calls("current") {
+			if call.WorkingDirectory == folder {
+				t.Errorf("%s: vfox ran in the folder of the project: %+v", name, call)
+			}
+		}
+	}
+}
+
 func TestProjectsThatCannotBeRead(t *testing.T) {
 	workspace := containerWorkspace(t, projectRunner(), nil)
 	projects := workspace.Local.Projects

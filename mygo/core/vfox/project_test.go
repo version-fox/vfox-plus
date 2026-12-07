@@ -16,6 +16,7 @@ package vfox_test
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -81,6 +82,145 @@ java = { version = "21.0.8+9-tem" }
 	for _, requirement := range got {
 		if refusal := requirement.Refusal(); refusal != want[requirement.Sdk] {
 			t.Errorf("%q %q: %q, want %q", requirement.Sdk, requirement.Version, refusal, want[requirement.Sdk])
+		}
+	}
+}
+
+// A .vfox.toml may come from anyone, and BurntSushi/toml v1.6.0 takes time in
+// proportion to the square of how deep a table nests: 8 KB of inline tables take
+// 0.3 s, 32 KB take 5 s, and a key of 40,000 segments, which has no bracket, takes
+// more than fourteen minutes. What nests deeper than MaxProjectDepth is refused
+// before it is parsed, with the line.
+func TestAProjectFileThatNestsTooDeepIsRefusedBeforeItIsParsed(t *testing.T) {
+	rep := strings.Repeat
+	for name, c := range map[string]struct {
+		content string
+		line    int
+	}{
+		"inline tables":                       {"[tools]\nx = " + rep("{a=", 4000) + "1" + rep("}", 4000) + "\n", 2},
+		"inline tables that are not closed":   {"[tools]\nx = " + rep("{a=", 4000) + "1\n", 2},
+		"a key of many segments":              {"[tools]\n" + rep("a.", 4000) + "a = 1\n", 2},
+		"a key of many segments, spaced":      {"[tools]\n" + rep("a . ", 4000) + "a = 1\n", 2},
+		"a header of many segments":           {"[tools." + rep("a.", 4000) + "a]\nb = 1\n", 1},
+		"an array of tables of many segments": {"\n\n[[" + rep("a.", 4000) + "a]]\n", 3},
+		"the keys of an inline table":         {"[tools]\nx = {" + rep("a.", 4000) + "a = 1}\n", 2},
+		"arrays":                              {"[tools]\nx = " + rep("[", 4000) + "1" + rep("]", 4000) + "\n", 2},
+		"arrays of inline tables":             {"[tools]\nx = " + rep("[{a=", 2000) + "1" + rep("}]", 2000) + "\n", 2},
+		"in an array":                         {"[tools]\nx = [\n1,\n" + rep("{a=", 4000) + "1" + rep("}", 4000) + "]\n", 4},
+		"keys of quoted segments":             {"[tools]\n" + rep(`"a".`, 4000) + "a = 1\n", 2},
+		"after a long file":                   {"[tools]\n" + rep("a = 1\n", 10000) + rep("b.", 4000) + "b = 1\n", 10002},
+	} {
+		_, err := vfox.ParseProjectFile([]byte(c.content))
+		if !errors.Is(err, vfox.ErrProjectTooDeep) || !strings.HasPrefix(err.Error(), fmt.Sprintf("%s: line %d: ", vfox.ProjectFile, c.line)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The limit counts each segment of a header and of a key, and each bracket that is
+// open: a file may nest as deep as it says, and not one level more.
+func TestAProjectFileMayNestAsDeepAsTheLimitSays(t *testing.T) {
+	rep := strings.Repeat
+	if vfox.MaxProjectDepth != 32 {
+		t.Fatalf("the cases are for a limit of 32, not %d", vfox.MaxProjectDepth)
+	}
+	for name, c := range map[string]struct{ allowed, refused string }{
+		// The header of [tools] is one level.
+		"a key":    {"[tools]\n" + rep("a.", 30) + "a = 1\n", "[tools]\n" + rep("a.", 31) + "a = 1\n"},
+		"a header": {"[" + rep("a.", 31) + "a]\n", "[" + rep("a.", 32) + "a]\n"},
+		"arrays":   {"[tools]\nx = " + rep("[", 30) + rep("]", 30) + "\n", "[tools]\nx = " + rep("[", 31) + rep("]", 31) + "\n"},
+		// Each inline table is a bracket and the key of a pair.
+		"inline tables": {
+			"[tools]\nx = " + rep("{a=", 15) + "1" + rep("}", 15) + "\n",
+			"[tools]\nx = " + rep("{a=", 16) + "1" + rep("}", 16) + "\n",
+		},
+		"the segments of a header and of a key": {
+			"[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]\n" + rep("b.", 15) + "b = 1\n",
+			"[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]\n" + rep("b.", 17) + "b = 1\n",
+		},
+	} {
+		if _, err := vfox.ParseProjectFile([]byte(c.allowed)); errors.Is(err, vfox.ErrProjectTooDeep) {
+			t.Errorf("%s: what the limit allows is refused: %v", name, err)
+		}
+		if _, err := vfox.ParseProjectFile([]byte(c.refused)); !errors.Is(err, vfox.ErrProjectTooDeep) {
+			t.Errorf("%s: one level too many is not refused: %v", name, err)
+		}
+	}
+}
+
+// A project file that is as large as may be read is parsed, and one byte more is
+// refused.
+func TestAProjectFileIsReadUpToTheLimitOfItsSize(t *testing.T) {
+	head := "[tools]\nnodejs = \"24.11.1\"\n# "
+	content := head + strings.Repeat("x", vfox.MaxProjectFile-len(head))
+	got, err := vfox.ParseProjectFile([]byte(content))
+	if len(content) != vfox.MaxProjectFile || err != nil || !reflect.DeepEqual(got, []vfox.Requirement{{Sdk: "nodejs", Version: "24.11.1"}}) {
+		t.Fatalf("%d bytes: %#v %v", len(content), got, err)
+	}
+	if _, err := vfox.ParseProjectFile([]byte(content + "x")); !errors.Is(err, core.ErrTooLarge) || !strings.HasPrefix(err.Error(), vfox.ProjectFile) {
+		t.Errorf("%v", err)
+	}
+}
+
+// What looks like depth and is none is read: brackets in strings, in comments and
+// in the keys that are quoted, the dots of numbers and dates, and strings of lines
+// whose last quotes touch what ends them.
+func TestAProjectFileThatIsOnlyLongToLookAtIsRead(t *testing.T) {
+	// B and C stand for forty brackets and forty braces, and the document is the
+	// same text each time they are put in.
+	fill := strings.NewReplacer("B", strings.Repeat("[", 40), "C", strings.Repeat("{", 40))
+	document := fill.Replace(`# a project: B C in a comment
+[tools]
+nodejs = "24.11.1" # B C
+"java" = { version = "21.0.8-tem", vendor = "temB" }
+'python' = '''C
+a literal string of lines B
+'''
+golang = """
+a string of lines with "quotes", ""two"" and \""" an escaped one, B
+C and one that ends touching its quotes: ""\\"""
+gradle = { version = "8.10", flags = ["--a", ["--b", ["--c"]]], note.deep.deeper = "x" }
+"a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z.a.b.c.d.e.f.g.h.i.j" = "1.0"
+'q.B' = "2"
+
+[other]
+pi = 3.14159
+date = 1979-05-27T07:32:00.999-08:00
+many = [
+  1.5, 2.5, # B
+  [[1.5], [2.5]],
+  { a.b.c.d = 1.5 },
+]
+a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z = 1
+
+[[plugins]]
+name = "x"
+[[plugins]]
+name = "y"
+`)
+	want := []vfox.Requirement{
+		{Sdk: "a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z.a.b.c.d.e.f.g.h.i.j", Version: "1.0"},
+		{Sdk: "golang", Version: fill.Replace("a string of lines with \"quotes\", \"\"two\"\" and \"\"\" an escaped one, B\nC and one that ends touching its quotes: \"\"\\")},
+		{Sdk: "gradle", Version: "8.10"},
+		{Sdk: "java", Version: "21.0.8-tem"},
+		{Sdk: "nodejs", Version: "24.11.1"},
+		{Sdk: "python", Version: fill.Replace("C\na literal string of lines B\n")},
+		{Sdk: fill.Replace("q.B"), Version: "2"},
+	}
+	for name, content := range map[string]string{
+		"as it is":      document,
+		"with CRLF":     strings.ReplaceAll(document, "\n", "\r\n"),
+		"with a prefix": "\n\n  \n" + document,
+	} {
+		got, err := vfox.ParseProjectFile([]byte(content))
+		// A CRLF is part of a string of lines, which the parser keeps as it is.
+		if name == "with CRLF" && len(got) == len(want) {
+			for i := range got {
+				got[i].Version = strings.ReplaceAll(got[i].Version, "\r\n", "\n")
+			}
+		}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %q %v", name, got, err)
 		}
 	}
 }
