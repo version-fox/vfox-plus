@@ -62,6 +62,8 @@ import (
 	"time"
 
 	getter "github.com/hashicorp/go-getter/v2"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/envvar"
 )
 
 // stdout receives the progress messages. It is a variable so that tests can
@@ -88,11 +90,11 @@ func Run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("fetch: invalid APT_DEADLINE %q", deadlineText)
 	}
-	minimum, err := envWithDefault("APT_MIN_SPEED", 262144)
+	minimum, err := envvar.Int("APT_MIN_SPEED", 262144)
 	if err != nil {
 		return fmt.Errorf("fetch: invalid APT_MIN_SPEED: %v", err)
 	}
-	window, err := envWithDefault("APT_SPEED_TIME", 10)
+	window, err := envvar.Int("APT_SPEED_TIME", 10)
 	if err != nil {
 		return fmt.Errorf("fetch: invalid APT_SPEED_TIME: %v", err)
 	}
@@ -209,16 +211,6 @@ func without(original []string, move string) []string {
 		}
 	}
 	return rest
-}
-
-// envWithDefault reads an integer variable that is empty when unset, like the
-// shell's ${APT_MIN_SPEED:-262144}.
-func envWithDefault(name string, def int64) (int64, error) {
-	text := os.Getenv(name)
-	if text == "" {
-		return def, nil
-	}
-	return strconv.ParseInt(text, 10, 64)
 }
 
 // have is the size of what has been downloaded.
