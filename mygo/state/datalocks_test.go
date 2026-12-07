@@ -1,0 +1,267 @@
+// Copyright 2026 Han Li and contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package state_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
+	"github.com/version-fox/vfox-plus/mygo/state"
+)
+
+// dataClient is a client of a vfox whose home folder is home, with the variables
+// of more.
+func dataClient(runner *testsupport.FakeProcessRunner, home string, more map[string]string) *vfox.Client {
+	config := vfox.DefaultLaunchConfig()
+	config.Executable = "vfox"
+	variable := "HOME"
+	if runtime.GOOS == "windows" {
+		variable = "USERPROFILE"
+	}
+	config.BaseEnvironment = map[string]string{variable: home}
+	for name, value := range more {
+		config.BaseEnvironment[name] = value
+	}
+	return vfox.NewClient(runner, config)
+}
+
+// dataHome is a home folder whose folder of vfox is there, as it is once vfox has
+// run, and the file of the lock of that folder.
+func dataHome(t *testing.T) (home, lock string) {
+	t.Helper()
+	home = t.TempDir()
+	if err := os.Mkdir(filepath.Join(home, ".vfox"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	return home, filepath.Join(home, ".vfox", core.DataLockName)
+}
+
+// heldBy reports whether probe cannot take its lock within a while, as another
+// process that waits for it: the lock is taken by someone else.
+func heldBy(t *testing.T, probe *core.ProcessLock) bool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	err := probe.LockContext(ctx)
+	if err == nil {
+		probe.Unlock()
+		return false
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	return true
+}
+
+// The applications of two settings folders, of two users or of one with two
+// configurations, on one vfox data directory take turns: the lock is in the data
+// directory, not next to the settings, which each has its own of (#212).
+func TestTwoSettingsFoldersOnOneDataDirectoryTakeTurns(t *testing.T) {
+	home, lock := dataHome(t)
+	runners := []*testsupport.FakeProcessRunner{testsupport.NewFakeProcessRunner(), testsupport.NewFakeProcessRunner()}
+	processes := []*testsupport.FakeRunningProcess{testsupport.NewFakeRunningProcess(), testsupport.NewFakeRunningProcess()}
+	var queues []*state.TaskQueue
+	var clients []*vfox.Client
+	for i, runner := range runners {
+		runner.OnStart("install --yes nodejs@24", func() *testsupport.FakeRunningProcess { return processes[i] })
+		cli := dataClient(runner, home, nil)
+		queue := state.NewTaskQueue(cli, 3, 2)
+		t.Cleanup(queue.Dispose)
+		queue.LockPath = filepath.Join(t.TempDir(), "vfox-plus", "tasks.lock")
+		queues, clients = append(queues, queue), append(clients, cli)
+	}
+
+	first := queues[0].Enqueue(mustCommand(clients[0].Install("nodejs", "24")))
+	waitFor(t, "the first command to start", func() bool { return len(runners[0].Calls("install")) == 1 })
+	second := queues[1].Enqueue(mustCommand(clients[1].Install("nodejs", "24")))
+	time.Sleep(300 * time.Millisecond)
+	if got := runners[1].Calls("install"); len(got) != 0 {
+		t.Fatalf("the second application ran %v while the first one installs into the same data directory", got)
+	}
+	if second.Status() != state.TaskRunning {
+		t.Errorf("the task that waits is %v", second.Status())
+	}
+	if _, err := os.Stat(lock); err != nil {
+		t.Errorf("the lock is not in the data directory: %v", err)
+	}
+
+	processes[0].Exit(0)
+	waitFor(t, "the second command to start once the first one ended", func() bool { return len(runners[1].Calls("install")) == 1 })
+	processes[1].Exit(0)
+	waitFor(t, "both to succeed", func() bool {
+		return first.Status() == state.TaskSucceeded && second.Status() == state.TaskSucceeded
+	})
+}
+
+// A task takes the lock of its data directory first and that next to the settings
+// after it, which is all that a vfox+ from before the locks of the data directories
+// takes: an old one that holds it makes the new one wait, holding the lock of the
+// data directory meanwhile, and a new one that runs makes an old one wait.
+func TestATaskTakesTheLockOfItsDataDirectoryBeforeTheOneNextToTheSettings(t *testing.T) {
+	home, lock := dataHome(t)
+	runner := testsupport.NewFakeProcessRunner()
+	process := testsupport.NewFakeRunningProcess()
+	runner.OnStart("install --yes nodejs@24", func() *testsupport.FakeRunningProcess { return process })
+	cli := dataClient(runner, home, nil)
+	queue := state.NewTaskQueue(cli, 3, 2)
+	t.Cleanup(queue.Dispose)
+	queue.LockPath = filepath.Join(t.TempDir(), "tasks.lock")
+	release := holdTheLock(t, queue.LockPath)
+
+	task := queue.Enqueue(mustCommand(cli.Install("nodejs", "24")))
+	time.Sleep(150 * time.Millisecond)
+	if got := runner.Calls("install"); len(got) != 0 {
+		t.Fatalf("the command ran while an old vfox+ holds the lock next to the settings: %v", got)
+	}
+	if !heldBy(t, core.NewSharedLock(lock)) {
+		t.Error("the task that waits for the lock next to the settings does not hold that of the data directory")
+	}
+
+	release()
+	waitFor(t, "the command to start", func() bool { return len(runner.Calls("install")) == 1 })
+	if !heldBy(t, core.NewProcessLock(queue.LockPath)) {
+		t.Error("an old vfox+ does not wait for the task that runs")
+	}
+	if !heldBy(t, core.NewSharedLock(lock)) {
+		t.Error("another vfox+ does not wait for the task that runs")
+	}
+	process.Exit(0)
+	waitFor(t, "the task to succeed", func() bool { return task.Status() == state.TaskSucceeded })
+	if heldBy(t, core.NewProcessLock(queue.LockPath)) || heldBy(t, core.NewSharedLock(lock)) {
+		t.Error("a lock is still held after the task")
+	}
+}
+
+// Every data directory of the command is locked: the folder of vfox in the home,
+// VFOX_HOME and storage.sdkPath, which vfox says. A task of another environment
+// locks none of those of the computer.
+func TestATaskLocksEveryDataDirectoryOfItsCommand(t *testing.T) {
+	home, own := dataHome(t)
+	shared, storage := t.TempDir(), t.TempDir()
+	runner := testsupport.NewFakeProcessRunner()
+	runner.On("config storage.sdkPath", core.ProcessOutput{Stdout: storage + "\n"})
+	process := testsupport.NewFakeRunningProcess()
+	runner.OnStart("install --yes nodejs@24", func() *testsupport.FakeRunningProcess { return process })
+	cli := dataClient(runner, home, map[string]string{"VFOX_HOME": shared})
+	queue := state.NewTaskQueue(cli, 3, 2)
+	t.Cleanup(queue.Dispose)
+	queue.LockPath = filepath.Join(t.TempDir(), "tasks.lock")
+	locks := []string{own, filepath.Join(shared, core.DataLockName), filepath.Join(storage, core.DataLockName)}
+
+	elsewhere := testsupport.NewFakeRunningProcess()
+	runner.OnStart("install --yes java@21", func() *testsupport.FakeRunningProcess { return elsewhere })
+	view := queue.View("container:x", cli, filepath.Join(t.TempDir(), "tasks-x.lock"))
+	other := view.Enqueue(mustCommand(cli.Install("java", "21")))
+	waitFor(t, "the command of the other environment to start", func() bool { return len(runner.Calls("install --yes java")) == 1 })
+	for _, lock := range locks {
+		if heldBy(t, core.NewSharedLock(lock)) {
+			t.Errorf("a task of another environment holds the lock %s of the computer", lock)
+		}
+	}
+	elsewhere.Exit(0)
+	waitFor(t, "the task of the other environment to succeed", func() bool { return other.Status() == state.TaskSucceeded })
+
+	task := queue.Enqueue(mustCommand(cli.Install("nodejs", "24")))
+	waitFor(t, "the command to start", func() bool { return len(runner.Calls("install --yes nodejs")) == 1 })
+	for _, lock := range locks {
+		if !heldBy(t, core.NewSharedLock(lock)) {
+			t.Errorf("the task does not hold %s", lock)
+		}
+	}
+	process.Exit(0)
+	waitFor(t, "the task to succeed", func() bool { return task.Status() == state.TaskSucceeded })
+}
+
+// Cancelling a task that waits for the lock of its data directory, which another
+// vfox+ holds, ends the wait at once: the command never runs, and the next task
+// waits in its place (#193).
+func TestCancellingATaskThatWaitsForTheLockOfItsDataDirectory(t *testing.T) {
+	home, lock := dataHome(t)
+	runner := testsupport.NewFakeProcessRunner()
+	cli := dataClient(runner, home, nil)
+	queue := state.NewTaskQueue(cli, 3, 2)
+	t.Cleanup(queue.Dispose)
+	queue.LockPath = filepath.Join(t.TempDir(), "tasks.lock")
+	other := core.NewSharedLock(lock)
+	if err := other.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Unlock)
+
+	a := queue.Enqueue(mustCommand(cli.Install("nodejs", "24")))
+	b := queue.Enqueue(mustCommand(cli.Install("java", "21")))
+	time.Sleep(150 * time.Millisecond)
+	queue.Cancel(a)
+	select {
+	case <-a.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cancelled task does not end while it waits for the lock of its data directory")
+	}
+	if _, ok := a.StartedAt(); a.Status() != state.TaskCancelled || ok {
+		t.Errorf("the cancelled task is %v, with a start %t", a.Status(), ok)
+	}
+	waitFor(t, "b to take the place of a", func() bool { return b.Status() == state.TaskRunning })
+	if got := runner.Calls("install"); len(got) != 0 {
+		t.Fatalf("a command started while another vfox+ holds the lock: %v", got)
+	}
+	other.Unlock()
+	waitFor(t, "b to run once the lock is free", func() bool { return b.Status() == state.TaskSucceeded })
+	if got := runner.Calls("install --yes nodejs"); len(got) != 0 {
+		t.Errorf("the command of the cancelled task ran: %v", got)
+	}
+}
+
+// A data directory that the user may not write, such as a VFOX_HOME that an
+// administrator keeps, is not locked, and the task runs all the same: its log says
+// so, which is not its summary.
+func TestADataDirectoryThatCannotBeLockedIsSaidAndTheTaskRuns(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that the user may not write")
+	}
+	home, _ := dataHome(t)
+	shared := t.TempDir()
+	if err := os.Chmod(shared, 0o555); err != nil { //nolint:gosec // G302: a folder that its user may not write is what the test is about.
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(shared, 0o755) }) //nolint:gosec // G302: the mode of a temporary folder, so that it can be removed.
+	runner := testsupport.NewFakeProcessRunner()
+	cli := dataClient(runner, home, map[string]string{"VFOX_HOME": shared})
+	queue := state.NewTaskQueue(cli, 3, 2)
+	t.Cleanup(queue.Dispose)
+	queue.LockPath = filepath.Join(t.TempDir(), "tasks.lock")
+
+	task := queue.Enqueue(mustCommand(cli.Use("nodejs", "24", core.UseScopeGlobal, "")))
+	waitFor(t, "the task to end", func() bool { return !task.Status().IsActive() })
+	if task.Status() != state.TaskSucceeded {
+		message, _ := task.ErrorMessage()
+		t.Fatalf("the task is %v: %s", task.Status(), message)
+	}
+	log := strings.Join(task.Log(), "\n")
+	if !strings.Contains(log, "vfox+ did not lock "+shared) || !strings.Contains(log, "permission denied") {
+		t.Errorf("the log does not say that the data directory was not locked: %q", log)
+	}
+	if line, ok := task.LastLine(); ok {
+		t.Errorf("the summary of the task is %q", line)
+	}
+}

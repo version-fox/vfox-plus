@@ -372,8 +372,15 @@ An SSH host suggests no folders of projects, and its shells start as login shell
   entry. A variable that a plugin profile lists is set in the environment that is shown. The theme, the
   language, the update mirror and the choices of what the searches list are of the application.
 - Tasks run one at a time in each environment, and side by side in different environments, since each
-  has a data directory of its own. Across processes, each environment has a lock next to the
-  settings: `tasks.lock` for the computer, `tasks-<hash>.lock` for another.
+  has a data directory of its own. Across processes, a task of the computer holds a lock in each data
+  directory of vfox that its command may change (`.vfox-plus.lock` in the folder of vfox in the home,
+  in `VFOX_HOME` and in `storage.sdkPath`), so that the applications of two users, or of two settings
+  folders, on one data directory take turns; then every task holds the lock of its environment next to
+  the settings: `tasks.lock` for the computer, `tasks-<hash>.lock` for another (see
+  [the architecture](architecture.md#the-window-and-the-lightweight-mode)). The lock next to the
+  settings holds for one settings folder only: a task of another environment does not wait for one of
+  another settings folder that changes the same data directory, such as that of an SSH host that is
+  this computer, or of a container that mounts its `~/.vfox`.
 - A task names its environment, and the lists of tasks show those of all.
 
 ## Tests

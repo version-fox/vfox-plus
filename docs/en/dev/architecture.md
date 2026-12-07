@@ -639,17 +639,40 @@ why the lightweight mode saves a few MB and not the most of the memory (see
 [Memory](memory.md#the-lightweight-mode)).
 
 State-changing commands stay serialized even when two models do run side
-by side (for example the applications of two users on one vfox data directory, or the
-end-to-end tests): every task holds a cross-process lock (`tasks.lock` next to the settings,
-`core.ProcessLock`) while its vfox process runs, in addition to the in-process queue. Taking the
-lock makes the file and its folder where they are missing, as on a computer where no setting was
-saved yet.
+by side (for example the applications of two users on one vfox data directory, a second
+application of one user with settings of its own, or the end-to-end tests): every task holds
+cross-process locks (`core.ProcessLock`) while its vfox process runs, in addition to the
+in-process queue. A task of the computer first locks each data directory of vfox that its command
+may change, as vfox 1.1 finds them in the environment that the application gives it
+(`vfox.DataDirectories`): the folder of vfox in the home folder (`~/.version-fox` where it is
+there, else `~/.vfox`), which holds the `.vfox.toml` and the links of the global scope; `VFOX_HOME`
+where it is set, which holds the plugins and the installations; and the folder of
+`storage.sdkPath` where one is set, which holds the installations, and which `vfox config
+storage.sdkPath` says before the task takes its locks. The lock is the file `.vfox-plus.lock` in the
+directory, so that whatever shares a directory shares its lock, whatever settings folder it has.
+Then the task takes `tasks.lock` next to the settings, which is all that a vfox+ from before the
+locks of the data directories takes, so that the two exclude each other while both are in use.
+Every task takes its locks in that order, the folder in the home, `VFOX_HOME`, `storage.sdkPath`
+and then `tasks.lock`, so that no two tasks wait for each other.
 
-Another process may hold the lock for as long as it likes, and the task that waits for it shows as
-running. The wait is made with the context of the task (`ProcessLock.LockContext`, which asks for the
-lock every 50 ms), so cancelling the task, or disposing of the queue, ends it at once: the task ends
-cancelled and with no start time, since its command never starts (the queue looks at the status once
-more after it has the lock), and the next task of the environment takes its place.
+A data directory that is not there is not locked: it holds nothing that a command could break, and
+vfox makes it. Two paths that name one directory, as a link does, lock it once. The file of the lock
+is made as writable as its directory, whatever the umask of the user who makes it
+(`core.SharedLockMode`: readable by everyone, and writable by the group or by everyone where they
+may write the directory), so that the other users who may change the directory may open it for
+writing; a file that the user may only read, made by another user, is locked open for reading,
+which flock(2) and LockFileEx allow (a lock that flock emulates over NFS does not). A directory
+whose lock cannot be taken all the same, such as a `VFOX_HOME` that an administrator keeps and the
+user may not write, is not locked: the log of the application and that of the task say so, the
+latter in a line that is not the summary of the task, and the command runs. Taking `tasks.lock`
+makes the file and its folder where they are missing, as on a computer where no setting was saved
+yet.
+
+Another process may hold a lock for as long as it likes, and the task that waits for it shows as
+running. Each wait is made with the context of the task (`ProcessLock.LockContext`, which asks for
+the lock every 50 ms), so cancelling the task, or disposing of the queue, ends it at once: the task
+ends cancelled and with no start time, since its command never starts (the queue looks at the
+status once more after it has the locks), and the next task of the environment takes its place.
 
 ### The tray
 

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -106,6 +107,8 @@ type VfoxTask struct {
 	logBytes     int64
 	mu           sync.Mutex
 	lines        []string
+	// notes are the lines of lines that the application wrote (see note).
+	notes        []string
 	stdoutLines  []string
 	stderrLines  []string
 	dropped      int
@@ -233,14 +236,30 @@ func (t *VfoxTask) DroppedLines() int {
 }
 
 // LastLine returns the text that summarises a successful run, usually its
-// last line, and whether there is one.
+// last line, and whether there is one: a note of the application is none.
 func (t *VfoxTask) LastLine() (string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if len(t.lines) == 0 {
+	if len(t.lines) == 0 || slices.Contains(t.notes, t.lines[len(t.lines)-1]) {
 		return "", false
 	}
 	return t.lines[len(t.lines)-1], true
+}
+
+// note adds a line of the application to the log of the task, which says how the
+// task ran, apart from what vfox wrote, such as a lock that it did not take. It is
+// in the log and in its file, and in neither the summary of a failure nor that of
+// a success.
+func (t *VfoxTask) note(line string) {
+	t.mu.Lock()
+	if len(t.lines) == t.maxLogLines {
+		t.dropped++
+	}
+	t.lines = appendTail(t.lines, line, t.maxLogLines)
+	t.notes = append(t.notes, line)
+	t.spillLocked(line)
+	t.mu.Unlock()
+	t.NotifyListeners()
 }
 
 func (t *VfoxTask) append(line string, isError bool) {
@@ -575,9 +594,10 @@ func (o *taskOutput) close() {
 // enqueued, and commands of different environments side by side: each has a data
 // directory of its own. The lock path of an environment, when set, extends that
 // guarantee across processes (the applications of two users, or the end-to-end
-// tests, may run side by side on one vfox data directory): every task holds a
-// cross-process lock on the file while its process runs. An empty path disables
-// it, as in tests.
+// tests, may run side by side on one vfox data directory): every task holds
+// cross-process locks while its process runs, that of each data directory of the
+// computer that its command may change, for a task of the computer, and the one
+// on the file (see lock). An empty path disables them, as in tests.
 //
 // The queue itself enqueues for the environment of the machine of the
 // application, with the client it was made for; View gives the queue of another
@@ -599,7 +619,8 @@ type TaskQueue struct {
 	// oldest are forgotten.
 	MaxFinishedTasks int
 	// LockPath is the cross-process lock held while a task of the machine of the
-	// application runs.
+	// application runs, after the locks of the data directories of vfox there; an
+	// empty path takes none of them.
 	LockPath string
 
 	mu       sync.Mutex
@@ -934,27 +955,21 @@ func (q *TaskQueue) run(task *VfoxTask) {
 			task.fail(errorString(recovered))
 		}
 	}()
-	lockPath := task.lane.lockPath
-	if task.lane == q.local {
-		lockPath = q.LockPath
-	}
-	if lockPath != "" {
-		lock := core.NewProcessLock(lockPath)
-		// Another process may hold the lock for as long as it likes. The task waits
-		// for it for as long as it is neither cancelled nor its queue disposed of,
-		// and its command never starts without the lock.
-		if err := lock.LockContext(task.ctx); err != nil {
-			if task.ctx.Err() != nil {
-				task.abandon()
-			} else {
-				task.fail(errorMessage(err))
-			}
-			return
+	// Another process may hold a lock for as long as it likes. The task waits for
+	// its locks for as long as it is neither cancelled nor its queue disposed of,
+	// and its command never starts without them.
+	locks, err := q.lock(task)
+	defer unlock(locks)
+	if err != nil {
+		if task.ctx.Err() != nil {
+			task.abandon()
+		} else {
+			task.fail(errorMessage(err))
 		}
-		defer lock.Unlock()
+		return
 	}
 	// The command of a task that was cancelled before this look never starts: it was
-	// cancelled while the lock was being taken or, where there is none, since its
+	// cancelled while the locks were being taken or, where there are none, since its
 	// turn came. One that is cancelled after it, while its process is being
 	// started, has the process killed below.
 	if task.Status() == TaskCancelled {

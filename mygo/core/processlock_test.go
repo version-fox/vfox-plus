@@ -17,6 +17,7 @@ package core
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -140,9 +141,14 @@ const (
 // when wait has passed: a lock that is free is taken at once, and given back.
 func isHeld(t *testing.T, path string, wait time.Duration) bool {
 	t.Helper()
+	return isHeldAgainst(t, NewProcessLock(path), wait)
+}
+
+// isHeldAgainst is isHeld, which asks with probe.
+func isHeldAgainst(t *testing.T, probe *ProcessLock, wait time.Duration) bool {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	probe := NewProcessLock(path)
 	err := probe.LockContext(ctx)
 	if err == nil {
 		probe.Unlock()
@@ -239,4 +245,40 @@ func TestProcessLockContextDoesNotTakeAFreeLockWhenItsContextEnded(t *testing.T)
 		t.Error("the lock was taken by a context that had ended")
 	}
 	lock.Unlock()
+}
+
+// The lock of a data directory of vfox, which the users of the directory share,
+// excludes another one on the same file, and its wait ends with its context.
+func TestSharedLockSerializes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), DataLockName)
+	first := NewSharedLock(path)
+	if err := first.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	if !isHeldAgainst(t, NewSharedLock(path), expectedHeld) {
+		t.Fatal("a second shared lock was taken while the first is held")
+	}
+	// What waits for it can be cancelled, and holds nothing then.
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := NewSharedLock(path).LockContext(cancelled); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v, want the cancellation", err)
+	}
+	first.Unlock()
+	if isHeldAgainst(t, NewSharedLock(path), expectedFree) {
+		t.Error("the shared lock is still held after Unlock")
+	}
+}
+
+// A data directory that is not there is not made by its lock: vfox makes it, and
+// the lock says that it is not there.
+func TestSharedLockDoesNotMakeItsFolder(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "missing")
+	err := NewSharedLock(filepath.Join(folder, DataLockName)).Lock()
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("got %v, want that the folder is not there", err)
+	}
+	if _, err := os.Stat(folder); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the lock made its folder: %v", err)
+	}
 }

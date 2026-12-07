@@ -50,8 +50,10 @@ type WorkspaceOptions struct {
 	// that searches `PATH` and the usual places.
 	Locator *vfox.VfoxLocator
 	// TaskLockPath, when set, is held by every task while its process runs,
+	// after the locks of the data directories of vfox that its command changes,
 	// so that processes on the same machine serialize vfox mutations. The tasks
-	// of other environments hold files next to it.
+	// of other environments hold files next to it. Without it, the tasks take no
+	// lock.
 	TaskLockPath string
 	// TaskLogDir, when set, spills the full log of every task to per-task
 	// files while it runs. Successful and cancelled tasks delete theirs when
