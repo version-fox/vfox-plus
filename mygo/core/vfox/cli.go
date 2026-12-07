@@ -64,16 +64,19 @@ type VfoxLaunchConfig struct {
 	// ErrDetectBrokenOnWindows).
 	OS string
 	// QueryTimeout is how long a query may take before it is ended, with what it
-	// started; zero takes DefaultQueryTimeout.
+	// started; zero takes DefaultQueryTimeout, which follows the
+	// `plugin.http.timeout` of vfox where that is longer.
 	QueryTimeout time.Duration
 }
 
 // DefaultQueryTimeout is how long a query of vfox may take before it is ended
-// (see docs/en/dev/vfox-cli-contract.md#queries): enough for a search that
-// fetches several lists from a slow network, where vfox waits for each answer 30 s
-// at most (`plugin.http.timeout`), and for a doctor or a detection of a machine
-// with many SDKs.
-const DefaultQueryTimeout = 2 * time.Minute
+// (see docs/en/dev/vfox-cli-contract.md#queries), while vfox waits for the network
+// as long as it does by default: the time of queryAnswers answers that take the
+// vfoxRequestTimeout each, as a search that fetches several lists from a slow
+// network may, and enough for a doctor or a detection of a machine with many SDKs.
+// A query that reaches it asks vfox for its `plugin.http.timeout`, and may go on to
+// queryAnswers times that setting where a person made it longer.
+const DefaultQueryTimeout = queryAnswers * vfoxRequestTimeout
 
 // DefaultLaunchConfig creates a launch configuration; zero values take the
 // defaults.
@@ -848,7 +851,7 @@ func (c *Client) query(args []string, allowFailure bool) (core.ProcessOutput, er
 
 // queryIn is query in directory, the neutral one for an empty directory. It ends
 // vfox, and what vfox started, once the query took the QueryTimeout of the launch
-// configuration, or once the context of the client is done.
+// configuration (see queryDeadline), or once the context of the client is done.
 func (c *Client) queryIn(directory string, args []string, allowFailure bool) (core.ProcessOutput, error) {
 	parent := c.ctx
 	if parent == nil {
@@ -864,12 +867,10 @@ func (c *Client) queryIn(directory string, args []string, allowFailure bool) (co
 	if directory == "" {
 		directory = config.NeutralDirectory
 	}
-	limit := config.QueryTimeout
-	if limit <= 0 {
-		limit = DefaultQueryTimeout
-	}
-	ctx, cancel := context.WithTimeout(parent, limit)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	deadline := c.deadline(ctx, cancel, config.QueryTimeout)
+	defer deadline.stop()
 	output, err := c.runner.Run(config.Executable, args, core.ProcessOptions{
 		WorkingDirectory: directory,
 		Environment:      VfoxEnvironment(config, false),
@@ -880,9 +881,9 @@ func (c *Client) queryIn(directory string, args []string, allowFailure bool) (co
 		switch {
 		case errors.As(err, &startErr):
 			return core.ProcessOutput{}, &VfoxNotFoundError{Executable: config.Executable, Err: err}
-		case errors.Is(err, context.DeadlineExceeded) && parent.Err() == nil:
+		case errors.Is(context.Cause(ctx), errQueryDeadline) && parent.Err() == nil:
 			// The deadline of the query, not one of the caller.
-			return core.ProcessOutput{}, &TimeoutError{Arguments: args, Limit: limit, Stderr: output.Stderr}
+			return core.ProcessOutput{}, &TimeoutError{Arguments: args, Limit: deadline.limit(), Stderr: output.Stderr}
 		}
 		return core.ProcessOutput{}, err
 	}

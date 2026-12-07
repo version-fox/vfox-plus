@@ -160,9 +160,21 @@ Queries are read-only and may run concurrently.
 
 A query ends after two minutes, with what vfox started, as a cancelled command
 does (see [Cancelling](#cancelling)), and the interfaces then say that vfox did
-not answer (`vfox.TimeoutError`). That is enough for a search that fetches
-several lists over a slow network, where vfox gives up on each answer after 30 s
-(`plugin.http.timeout`). A query that nobody waits for any more ends at once:
+not answer (`vfox.TimeoutError`). Two minutes are four answers of the network as
+long as vfox 1.1.0 waits for one by default, 30 s (`plugin.http.timeout`, for the
+connection, the headers and the whole answer of each request that a plugin
+makes): enough for a search that fetches several lists over a slow network, and
+for a doctor or a detection of a machine with many SDKs. The setting has no upper
+bound, so a query that reaches the two minutes asks vfox for it (`vfox config
+plugin.http.timeout`) and goes on until four times the setting where a person
+made it longer: with `2m`, a search may take eight minutes. A query that answers
+in time asks nothing, and one whose launch configuration sets a deadline of its
+own (`QueryTimeout`) keeps it. vfox reads its registry (`vfox available`) with no
+limit of its own, so the deadline is what ends a connection that stalls there. A
+task is not a query: an installation, which downloads for as long as
+`plugin.http.downloadTimeout` lets it (30 minutes by default) and builds what its
+plugin builds, has no deadline, and ends when vfox ends or the task is cancelled.
+A query that nobody waits for any more ends at once:
 that of the installed SDKs, of the registry, of the doctor or of a project, when
 a newer load replaces it (a project is read again after every task that
 finishes) or when its environment changed or is gone. In another environment the
