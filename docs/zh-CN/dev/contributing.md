@@ -178,7 +178,8 @@ docker run --rm --volume "$PWD:/workdir" \
 在 [`shared/i18n/app_en.arb`](../../../shared/i18n/app_en.arb) 中添加或修改消息
 （含 `description` 与占位符元数据），再译到
 [`app_zh.arb`](../../../shared/i18n/app_zh.arb)。见
-[i18n.md](i18n.md) 及术语表。
+[i18n.md](i18n.md) 及术语表。桌面应用与手机端应用都读取它们，读的是 `vfxtool prepare --root mygo`
+在 `mygo/assets` 中生成的副本：测试之前再运行一次，因为测试读取的是副本，副本与仓库里的文件不同时测试会失败。
 
 ### 图标
 

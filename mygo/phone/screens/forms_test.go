@@ -76,7 +76,7 @@ func TestADialogStaysUntilTheComputerAcceptsWhatItSends(t *testing.T) {
 	}{
 		"install by name": {
 			"POST /api/tasks", func(r *Root) { r.availOpenInstallName(r.env, "go", nil, "") },
-			map[string]string{english("versionName"): "1.22.0"}, "install",
+			map[string]string{english("installNameField"): "1.22.0"}, "versionInstall",
 		},
 		"link": {
 			"POST /api/tasks", func(r *Root) { r.availOpenLink(r.env, "go") },
@@ -84,18 +84,18 @@ func TestADialogStaysUntilTheComputerAcceptsWhatItSends(t *testing.T) {
 		},
 		"alias": {
 			"POST /api/tasks", func(r *Root) { r.sdkOpenAlias("go", "1.22.0") },
-			map[string]string{english("aliasField"): "latest"}, "aliasSet",
+			map[string]string{english("aliasField"): "latest"}, "aliasConfirm",
 		},
 		"plugin source": {
 			"POST /api/plugins", func(r *Root) { r.pluginsOpenAdd(r.env) },
-			map[string]string{english("sourceUrl"): "https://example.com/x.zip", english("aliasLabel"): "x"}, "add",
+			map[string]string{english("phoneSourceUrl"): "https://example.com/x.zip", english("phoneAliasLabel"): "x"}, "pluginsCustomConfirm",
 		},
 		"vfox config": {
 			"PUT /api/config", func(r *Root) { r.settingsEditConfig(kit.Ctx{Env: r.env}, "proxy.url", "") },
-			map[string]string{"proxy.url": "http://proxy:3128"}, "save",
+			map[string]string{"proxy.url": "http://proxy:3128"}, "actionSave",
 		},
 		"add a tool": {
-			"POST /api/tasks", func(r *Root) { r.openAddTool("/work/app") }, nil, "addTool",
+			"POST /api/tasks", func(r *Root) { r.openAddTool("/work/app") }, nil, "projectsAddTool",
 		},
 	}
 	for _, name := range slices.Sorted(maps.Keys(forms)) {
@@ -149,11 +149,11 @@ func TestARefusedPluginFileSaysWhyInItsDialog(t *testing.T) {
 	tt := sdkWindow(root)
 	root.pluginsOpenAdd(root.env)
 	sdkSettle(tt)
-	formField(t, root, i18n.TextIn(i18n.English, "aliasLabel")).Fill("demo", false)
+	formField(t, root, i18n.TextIn(i18n.English, "phoneAliasLabel")).Fill("demo", false)
 	sdkSettle(tt)
-	press(t, root, tt, "", i18n.TextIn(i18n.English, "chooseFile"))
+	press(t, root, tt, "", i18n.TextIn(i18n.English, "phoneChooseFile"))
 	sdkWait(t, tt, "the dialog does not say why the file was refused", func() bool { return sdkHasText(tt, reason) })
-	if got := formField(t, root, i18n.TextIn(i18n.English, "aliasLabel")).Value(); !root.env.HasDialog() || got != "demo" {
+	if got := formField(t, root, i18n.TextIn(i18n.English, "phoneAliasLabel")).Value(); !root.env.HasDialog() || got != "demo" {
 		t.Errorf("the dialog holds the alias %q (open %v), want demo", got, root.env.HasDialog())
 	}
 }
@@ -168,9 +168,9 @@ func TestARefusedTaskSaysWhy(t *testing.T) {
 	tt := sdkWindow(root)
 	root.sdkConfirmUninstall("go", "1.21.0")
 	sdkSettle(tt)
-	press(t, root, tt, "", i18n.TextIn(i18n.English, "uninstall"))
+	press(t, root, tt, "", i18n.TextIn(i18n.English, "versionUninstall"))
 	sdkWaitText(t, tt, reason)
-	if sdkHasText(tt, i18n.TextIn(i18n.English, "errRejected")) {
+	if sdkHasText(tt, i18n.TextIn(i18n.English, "phoneErrRejected")) {
 		t.Errorf("the refusal is said twice: %q", tt.Texts())
 	}
 }
@@ -229,8 +229,8 @@ func TestTheInstallByNameDialogRefusesAVersionThatIsAPath(t *testing.T) {
 			})
 			root.availOpenInstallName(root.env, "go", nil, "")
 			sdkSettle(tt)
-			message := i18n.TextIn(language, "nameInvalid")
-			field, install := i18n.TextIn(language, "versionName"), i18n.TextIn(language, "install")
+			message := i18n.TextIn(language, "installNameInvalid")
+			field, install := i18n.TextIn(language, "installNameField"), i18n.TextIn(language, "versionInstall")
 			for _, name := range []string{"/", "\\", ".", "..", "  ..  ", "../x", "a/b", "a\\b", "x/../../../../Documents"} {
 				formField(t, root, field).Fill(name, false)
 				sdkSettle(tt)
@@ -282,8 +282,8 @@ func TestTheRefusalOfAVersionNameIsWithinTheBudgetsOfTheCensus(t *testing.T) {
 			})
 			root.availOpenInstallName(root.env, "go", nil, "x/../../../../Documents")
 			settle(tt)
-			press(t, root, tt, "", i18n.Text("install"))
-			sdkWait(t, tt, "the dialog does not refuse the name", func() bool { return sdkHasText(tt, i18n.Text("nameInvalid")) })
+			press(t, root, tt, "", i18n.Text("versionInstall"))
+			sdkWait(t, tt, "the dialog does not refuse the name", func() bool { return sdkHasText(tt, i18n.Text("installNameInvalid")) })
 			censusScrolled(t, root, tt, window, "install-by-name-refused")
 		})
 	}
@@ -322,21 +322,21 @@ func TestARefusalIsSaidInTheLanguageOfThePhone(t *testing.T) {
 			// In the dialog, under the first field.
 			root.availOpenInstallName(root.env, "go", nil, "")
 			sdkSettle(tt)
-			formField(t, root, i18n.TextIn(tc.language, "versionName")).Fill("1.22.0", false)
+			formField(t, root, i18n.TextIn(tc.language, "installNameField")).Fill("1.22.0", false)
 			sdkSettle(tt)
-			press(t, root, tt, "", i18n.TextIn(tc.language, "install"))
+			press(t, root, tt, "", i18n.TextIn(tc.language, "versionInstall"))
 			sdkWait(t, tt, "the dialog does not say why the computer refused", func() bool { return sdkHasText(tt, tc.want) })
 			if tc.want != english && sdkHasText(tt, english) {
 				t.Errorf("the dialog shows the English of the computer as well: %q", tt.Texts())
 			}
 			sdkShot(t, tt, "refusal-"+strings.ReplaceAll(tc.name, " ", "-"))
-			press(t, root, tt, "", i18n.TextIn(tc.language, "cancel"))
+			press(t, root, tt, "", i18n.TextIn(tc.language, "actionCancel"))
 			sdkSettle(tt)
 
 			// In the snack bar, where a task that a page queues is refused.
 			root.sdkConfirmUninstall("go", "1.21.0")
 			sdkSettle(tt)
-			press(t, root, tt, "", i18n.TextIn(tc.language, "uninstall"))
+			press(t, root, tt, "", i18n.TextIn(tc.language, "versionUninstall"))
 			sdkWait(t, tt, "the snack bar does not say why the computer refused", func() bool { return sdkHasText(tt, tc.want) })
 			if tc.want != english && sdkHasText(tt, english) {
 				t.Errorf("the snack bar shows the English of the computer as well: %q", tt.Texts())

@@ -694,7 +694,9 @@ says in its own words; both are left out of an answer that only passes on what a
 its own words. A client says the codes that it knows and shows `error` for the others: a code keeps its meaning, so
 that a code that is new needs no new client, and a client that reads `error` alone, as every client did before the codes,
 still works. The web interface has words in both languages for every code below, and a test of the server keeps its
-list the same as this one (`mygo/pair/refusal.go`). The phone app has the same words (`mygo/phone/i18n/phone_refusals.go`),
+list the same as this one (`mygo/pair/refusal.go`). The phone app has the same words, as messages of the [shared
+catalogues](i18n.md), under keys that start with `refusal` but for two that the desktop says itself (the table of the
+codes is `mygo/phone/i18n/refusals.go`),
 and a test of it keeps its codes, and the values that their words name, the same as the server's.
 
 A path under `/api/` that is no route is answered the same way: `404` `noSuchEndpoint` for a paired device, as a client

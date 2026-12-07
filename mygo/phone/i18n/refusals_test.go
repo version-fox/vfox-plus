@@ -69,11 +69,12 @@ func codesOfTheComputer(t *testing.T) map[string][]string {
 	return codes
 }
 
-// valuesOf are the values that a message names, sorted.
-func valuesOf(text string) []string {
-	var names []string
-	for _, found := range placeholder.FindAllStringSubmatch(text, -1) {
-		names = append(names, found[1])
+// valuesOf are the values that the message of key names in lang, its arguments, sorted.
+func valuesOf(t *testing.T, lang Language, key string) []string {
+	t.Helper()
+	names, ok := arguments(lang, key)
+	if !ok {
+		t.Fatalf("the catalogues have no message %q that parses", key)
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
@@ -88,7 +89,7 @@ func TestThePhoneSaysEveryCodeOfTheComputer(t *testing.T) {
 	}
 	for code := range codes {
 		if _, ok := refusalWords[code]; !ok {
-			t.Errorf("the phone has no words for the code %q (mygo/phone/i18n/phone_refusals.go)", code)
+			t.Errorf("the phone has no words for the code %q (mygo/phone/i18n/refusals.go)", code)
 		}
 	}
 	for code, key := range refusalWords {
@@ -103,7 +104,7 @@ func TestThePhoneSaysEveryCodeOfTheComputer(t *testing.T) {
 			continue
 		}
 		for _, lang := range []Language{English, Chinese} {
-			if text := TextIn(lang, key); text == key || text == "" {
+			if text := TextIn(lang, key); !Has(lang, key) || text == "" {
 				t.Errorf("the code %q has no %s text under %q", code, lang, key)
 			}
 		}
@@ -122,7 +123,7 @@ func TestTheWordsOfARefusalNameTheValuesThatTheComputerSends(t *testing.T) {
 			continue
 		}
 		for _, lang := range []Language{English, Chinese} {
-			if named := valuesOf(TextIn(lang, key)); !slices.Equal(named, sent) {
+			if named := valuesOf(t, lang, key); !slices.Equal(named, sent) {
 				t.Errorf("the %s words of %q name %v, the computer sends %v", lang, code, named, sent)
 			}
 		}

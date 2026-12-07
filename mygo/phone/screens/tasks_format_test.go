@@ -17,6 +17,7 @@ package screens
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
@@ -54,20 +55,41 @@ func TestTasksTitleFollowsTheWebRules(t *testing.T) {
 	}
 }
 
-func TestTheMessagesOfTasksAreRegistered(t *testing.T) {
-	for op, key := range taskOperationKeys {
+func TestTheMessagesOfTasksAreInTheCatalogues(t *testing.T) {
+	for op, key := range taskTitleKeys {
 		for _, lang := range []i18n.Language{i18n.English, i18n.Chinese} {
-			if i18n.TextIn(lang, key) == key {
+			if !i18n.Has(lang, key) {
 				t.Errorf("operation %s: the message %q is missing in %s", op, key, lang)
 			}
 		}
 	}
 	for status, key := range taskStatusKeys {
 		for _, lang := range []i18n.Language{i18n.English, i18n.Chinese} {
-			if i18n.TextIn(lang, key) == key {
+			if !i18n.Has(lang, key) {
 				t.Errorf("status %s: the message %q is missing in %s", status, key, lang)
 			}
 		}
+	}
+}
+
+// A title of a task is a message with the subject in it, and not words put together: every operation that the
+// phone knows has one, with or without an SDK, in both languages.
+func TestTheTitleOfATaskIsAMessageOfItsOwn(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
+	for _, lang := range []i18n.Language{i18n.English, i18n.Chinese} {
+		i18n.SetLanguage(lang)
+		for op := range taskTitleKeys {
+			for _, task := range []remote.Task{{Operation: op, Sdk: "nodejs", Version: "24.11.0"}, {Operation: op}} {
+				title := taskTitle(task)
+				if title == "" || strings.Contains(title, "{") || strings.HasSuffix(title, " ") {
+					t.Errorf("%s: the title of %+v is %q", lang, task, title)
+				}
+			}
+		}
+	}
+	i18n.SetLanguage(i18n.Chinese)
+	if got := taskTitle(remote.Task{Operation: remote.OperationUse, Sdk: "nodejs", Version: "24"}); got != "设为全局 nodejs@24" {
+		t.Errorf("the title of a task that uses a version, in Chinese: %q", got)
 	}
 }
 

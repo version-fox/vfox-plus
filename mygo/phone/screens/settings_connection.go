@@ -18,7 +18,6 @@ import (
 	"context"
 	"errors"
 	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -44,7 +43,7 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 		port.follow(strconv.Itoa(web.Port))
 	}
 	section.Children(func() {
-		kit.GroupHeader(k, i18n.Text("webH"), nil)
+		kit.GroupHeader(k, i18n.Text("phoneConnectionsTitle"), nil)
 		switch {
 		case !loaded && res.Phase() == app.Failed:
 			kit.Label(k, noticeText(app.KindOf(res.Err())), kit.Type(kit.BodyMedium), k.Colors().Error, kit.Breakable())
@@ -71,11 +70,11 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 // flips it, as the switch does.
 func (r *Root) settingsRemoteItem(k kit.Ctx, web remote.WebState) kit.ListItemSpec {
 	return kit.ListItemSpec{
-		ID: "remote", Leading: settingsLeading(k, "otherDevices"), Title: i18n.Text("webRemote"),
+		ID: "remote", Leading: settingsLeading(k, "otherDevices"), Title: i18n.Text("settingsRemote"),
 		OnClick: func() { r.settingsAskRemote(k, !web.Remote) },
 		Trailing: func() {
 			kit.Switch(k, kit.SwitchSpec{
-				ID: "remote-switch", On: web.Remote, Label: i18n.Text("webRemote"),
+				ID: "remote-switch", On: web.Remote, Label: i18n.Text("settingsRemote"),
 				OnChange: func(on bool) { r.settingsAskRemote(k, on) },
 			})
 		},
@@ -88,12 +87,12 @@ func (r *Root) settingsRemoteItem(k kit.Ctx, web remote.WebState) kit.ListItemSp
 func (r *Root) settingsAskRemote(k kit.Ctx, on bool) {
 	if on {
 		r.settingsConfirm(k, "set-remote-on", "otherDevices",
-			i18n.Text("webRemoteTitle"), i18n.Text("webRemoteBody"), i18n.Text("webRemoteOk"), false,
+			i18n.Text("webRemoteConfirmTitle"), i18n.Text("webRemoteConfirmBody"), i18n.Text("webRemoteConfirmAction"), false,
 			func() { r.settingsPutWeb(remote.WebPatch{Remote: settingsBool(true)}) })
 		return
 	}
 	r.settingsConfirm(k, "set-remote-off", "otherDevices",
-		i18n.Text("setRemoteOffTitle"), i18n.Text("setRemoteOffBody"), i18n.Text("setRemoteOffOk"), true,
+		i18n.Text("phoneSetRemoteOffTitle"), i18n.Text("phoneSetRemoteOffBody"), i18n.Text("phoneSetRemoteOffOk"), true,
 		func() { r.settingsPutWeb(remote.WebPatch{Remote: settingsBool(false)}) })
 }
 
@@ -107,7 +106,7 @@ func (r *Root) settingsPortItem(k kit.Ctx, web remote.WebState, port *settingsDr
 	}
 	errorText := port.problem
 	if _, ok := settingsParsePort(port.text); !ok {
-		errorText = i18n.Text("setPortRange")
+		errorText = i18n.Text("phoneSetPortRange")
 	}
 	env := k.Env
 	commit := func(text string) {
@@ -116,10 +115,10 @@ func (r *Root) settingsPortItem(k kit.Ctx, web remote.WebState, port *settingsDr
 		}
 	}
 	return kit.ListItemSpec{
-		ID: "port", Name: i18n.Text("webPort"), Leading: settingsLeading(k, "options"),
+		ID: "port", Name: i18n.Text("settingsWebPort"), Leading: settingsLeading(k, "options"),
 		TitleWidget: func(ui.Color) {
 			kit.TextField(k, kit.TextFieldSpec{
-				ID: "port-field", Label: i18n.Text("webPort"), Helper: i18n.Text("webPortHelp"), Error: errorText, Text: &port.text,
+				ID: "port-field", Label: i18n.Text("settingsWebPort"), Helper: i18n.Text("settingsWebPortHelp"), Error: errorText, Text: &port.text,
 				OnChange: func(string) { port.problem = "" }, OnSubmit: commit, OnBlur: commit,
 				// A number, as the web interface's field of the port is: the keyboard of digits.
 				Keyboard: ui.KeyboardNumber,
@@ -139,17 +138,17 @@ const settingsFieldWidth = 480
 func (r *Root) settingsAskPort(env *kit.Env, port *settingsDraft, value int) {
 	r.showDialog(env, "set-port", func(c kit.Ctx, closeDialog func()) kit.DialogSpec {
 		return kit.DialogSpec{
-			Icon: "options", Title: message("setPortTitle", "port", value),
+			Icon: "options", Title: i18n.Text("webPortConfirmTitle", "port", strconv.Itoa(value)),
 			Content: func() {
-				kit.Label(c, i18n.Text("setPortBody"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Breakable(), kit.Centered())
+				kit.Label(c, i18n.Text("phoneSetPortBody"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Breakable(), kit.Centered())
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: closeDialog})
+					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: closeDialog})
 				},
 				func() {
 					kit.Button(c, kit.ButtonSpec{
-						ID: "confirm", Kind: kit.FilledButton, Danger: true, Label: i18n.Text("setPortOk"),
+						ID: "confirm", Kind: kit.FilledButton, Danger: true, Label: i18n.Text("webPortConfirmAction"),
 						OnClick: func() {
 							closeDialog()
 							r.settingsPutPort(value)
@@ -189,7 +188,8 @@ func portRefusal(port int, err error) string {
 			return text
 		}
 	}
-	return message("setPortRefused", "port", port, "error", sdkErrorText(err))
+	// A port is a name, which is not written as a number of the language (9,000).
+	return i18n.Text("phoneSetPortRefused", "port", strconv.Itoa(port), "error", sdkErrorText(err))
 }
 
 // takePortRefusal returns why the computer refused a port, once, or "".
@@ -203,7 +203,7 @@ func (r *Root) takePortRefusal() string {
 
 // settingsErrorItem says why other devices cannot connect, in the colour of errors.
 func settingsErrorItem(k kit.Ctx, message string) kit.ListItemSpec {
-	text := strings.Replace(i18n.Text("webError"), "{error}", message, 1)
+	text := i18n.Text("webRemoteFailed", "reason", message)
 	return kit.ListItemSpec{
 		ID: "error", Name: text, Leading: settingsLeading(k, "error"),
 		TitleWidget: func(ui.Color) {
@@ -215,10 +215,10 @@ func settingsErrorItem(k kit.Ctx, message string) kit.ListItemSpec {
 // settingsPairItem opens the pairing code, which another phone reads to pair.
 func (r *Root) settingsPairItem(k kit.Ctx) kit.ListItemSpec {
 	return kit.ListItemSpec{
-		ID: "pair", Leading: settingsLeading(k, "qrCode"), Title: i18n.Text("webPairBtn"),
+		ID: "pair", Leading: settingsLeading(k, "qrCode"), Title: i18n.Text("webPair"),
 		Trailing: func() {
 			kit.Button(k, kit.ButtonSpec{
-				ID: "pair-button", Kind: kit.TonalButton, Label: i18n.Text("pairShowCode"),
+				ID: "pair-button", Kind: kit.TonalButton, Label: i18n.Text("webPairShow"),
 				OnClick: func() { r.settingsOpenPairing(k) },
 			})
 		},
@@ -229,11 +229,11 @@ func (r *Root) settingsPairItem(k kit.Ctx) kit.ListItemSpec {
 // after its window closes.
 func (r *Root) settingsLightItem(k kit.Ctx, web remote.WebState) kit.ListItemSpec {
 	return kit.ListItemSpec{
-		ID: "light", Leading: settingsLeading(k, "lightweight"), Title: i18n.Text("webLight"),
-		Subtitle: i18n.Text("webLightHelp"),
+		ID: "light", Leading: settingsLeading(k, "lightweight"), Title: i18n.Text("settingsLightweight"),
+		Subtitle: i18n.Text("phoneWebLightHelp"),
 		Trailing: func() {
 			kit.Switch(k, kit.SwitchSpec{
-				ID: "light-switch", On: web.Lightweight, Label: i18n.Text("webLight"),
+				ID: "light-switch", On: web.Lightweight, Label: i18n.Text("settingsLightweight"),
 				OnChange: func(on bool) { r.settingsPutWeb(remote.WebPatch{Lightweight: settingsBool(on)}) },
 			})
 		},
@@ -247,10 +247,10 @@ func (r *Root) settingsQuitItem(k kit.Ctx) kit.ListItemSpec {
 		ID: "quit", Leading: settingsLeading(k, "quit"), Title: i18n.Text("webQuit"),
 		Trailing: func() {
 			kit.Button(k, kit.ButtonSpec{
-				ID: "quit-button", Kind: kit.TonalButton, Label: i18n.Text("webQuitBtn"),
+				ID: "quit-button", Kind: kit.TonalButton, Label: i18n.Text("webQuitAction"),
 				OnClick: func() {
 					r.settingsConfirm(k, "set-quit", "quit",
-						i18n.Text("webQuitTitle"), i18n.Text("webQuitBody"), i18n.Text("webQuitBtn"), true,
+						i18n.Text("webQuitConfirmTitle"), i18n.Text("phoneWebQuitBody"), i18n.Text("webQuitAction"), true,
 						func() { r.settingsQuit() })
 				},
 			})
@@ -276,7 +276,7 @@ func (r *Root) confirmDialog(env *kit.Env, id, icon, title, body, okLabel string
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: closeDialog})
+					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: closeDialog})
 				},
 				func() {
 					kit.Button(c, kit.ButtonSpec{
@@ -305,7 +305,7 @@ func (r *Root) settingsPutWeb(patch remote.WebPatch) {
 func (r *Root) settingsQuit() {
 	r.Do(func(ctx context.Context) error {
 		return r.service.Quit(ctx)
-	}, "webQuitting")
+	}, "phoneWebQuitting")
 }
 
 // settingsBool is a pointer to v, for the fields of a patch that are set only when

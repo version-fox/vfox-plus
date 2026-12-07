@@ -30,7 +30,7 @@ import (
 // explained above the field. The pairing is in pairForm.
 func (r *Root) pairingScreen(k kit.Ctx) {
 	ui.Column(k.Context).Fill().Children(func() {
-		kit.PageHeader(k, i18n.Text("phone"), "", nil)
+		kit.PageHeader(k, i18n.Text("phoneThisPhone"), "", nil)
 		r.pairForm(k)
 	})
 }
@@ -55,7 +55,7 @@ func (r *Root) pairForm(k kit.Ctx) {
 			ui.Column(k.Context).Padding(0, pairMargin, pairMargin, pairMargin).Gap(16).Children(func() {
 				r.pairStatusCard(k, reading, clipboard)
 				r.pairLastCard(k, reading, clipboard)
-				kit.Label(k, i18n.Text("pairLead"), kit.Type(kit.BodyLarge), k.Colors().OnSurfaceVariant)
+				kit.Label(k, i18n.Text("phonePairLead"), kit.Type(kit.BodyLarge), k.Colors().OnSurfaceVariant)
 				r.pairLinkField(k, reading)
 				r.pairEntries(k, reading, clipboard)
 				r.pairCameraPage(k, reading)
@@ -64,7 +64,7 @@ func (r *Root) pairForm(k kit.Ctx) {
 					kit.Button(k, kit.ButtonSpec{
 						ID:      "howToPair",
 						Kind:    kit.TextButton,
-						Label:   i18n.Text("pairHow"),
+						Label:   i18n.Text("phonePairHow"),
 						Icon:    "info",
 						OnClick: r.pairHowDialog,
 					})
@@ -84,8 +84,8 @@ func (r *Root) pairLinkField(k kit.Ctx, reading *pairReading) {
 	}
 	kit.TextField(k, kit.TextFieldSpec{
 		ID:          "link",
-		Label:       i18n.Text("pairLinkLabel"),
-		Hint:        i18n.Text("pairLinkHint"),
+		Label:       i18n.Text("phonePairLinkLabel"),
+		Hint:        addressHint,
 		LeadingIcon: "link",
 		Text:        &r.linkText,
 		Error:       message,
@@ -104,7 +104,7 @@ func (r *Root) pairEntries(k kit.Ctx, reading *pairReading, clipboard ui.Service
 		{
 			ID:    "paste",
 			Kind:  kit.TonalButton,
-			Label: i18n.Text("pairPaste"),
+			Label: i18n.Text("phonePairPaste"),
 			Icon:  "copy",
 			OnClick: func() {
 				reading.setNote(r.pairPasteClipboard(clipboard))
@@ -113,7 +113,7 @@ func (r *Root) pairEntries(k kit.Ctx, reading *pairReading, clipboard ui.Service
 		{
 			ID:       "photo",
 			Kind:     kit.TonalButton,
-			Label:    i18n.Text("pairPhoto"),
+			Label:    i18n.Text("phonePairPhoto"),
 			Icon:     "qrCode",
 			Disabled: busy,
 			OnClick:  func() { r.pairStartCamera(reading) },
@@ -121,7 +121,7 @@ func (r *Root) pairEntries(k kit.Ctx, reading *pairReading, clipboard ui.Service
 		{
 			ID:       "picture",
 			Kind:     kit.TonalButton,
-			Label:    i18n.Text("pairPicture"),
+			Label:    i18n.Text("phonePairPicture"),
 			Icon:     "folder",
 			Disabled: busy,
 			OnClick:  func() { r.pairPickPicture(reading) },
@@ -160,10 +160,10 @@ func (r *Root) pairStatusCard(k kit.Ctx, reading *pairReading, clipboard ui.Serv
 	}
 	switch r.service.Status().Session {
 	case app.NeedsPairing:
-		pairCard(k, "pairNeeds", "warning", i18n.Text("pairNeedsTitle"), pairNeedsText(r.service.Status().Cause),
+		pairCard(k, "pairNeeds", "warning", i18n.Text("phonePairNeedsTitle"), pairNeedsText(r.service.Status().Cause),
 			cs.SurfaceContainerHigh, cs.OnSurface, cs.OnSurfaceVariant, pairAgain)
 	case app.CertificateChanged:
-		pairCard(k, "pairCert", "certificate", i18n.Text("pairCertTitle"), noticeText(app.KindCertificateChanged),
+		pairCard(k, "pairCert", "certificate", i18n.Text("phonePairCertTitle"), noticeText(app.KindCertificateChanged),
 			cs.ErrorContainer, cs.OnErrorContainer, cs.OnErrorContainer, pairAgain)
 	}
 }
@@ -173,7 +173,7 @@ func (r *Root) pairStatusCard(k kit.Ctx, reading *pairReading, clipboard ui.Serv
 // restored to, which holds no key of the keystore of the phone that was backed up.
 func pairNeedsText(cause error) string {
 	if cause != nil && app.KindOf(cause) != app.KindUnpaired {
-		return i18n.Text("pairSessionUnreadable")
+		return i18n.Text("phonePairSessionUnreadable")
 	}
 	return noticeText(app.KindUnpaired)
 }
@@ -198,15 +198,15 @@ func (r *Root) pairLastCard(k kit.Ctx, reading *pairReading, clipboard ui.Servic
 		Color:   cs.SurfaceContainerHigh,
 		Radius:  16,
 		Content: cs.OnSurface,
-		Name:    i18n.Text("pairLastComputer"),
+		Name:    i18n.Text("phonePairLastComputer"),
 		Children: func() {
 			ui.Column(k.Context).Padding(16).Gap(8).Children(func() {
-				kit.Label(k, i18n.Text("pairLastComputer"), kit.Type(kit.TitleMedium), cs.OnSurface)
+				kit.Label(k, i18n.Text("phonePairLastComputer"), kit.Type(kit.TitleMedium), cs.OnSurface)
 				kit.Label(k, server.Base, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable())
 				kit.Button(k, kit.ButtonSpec{
 					ID:    "reconnect",
 					Kind:  kit.TonalButton,
-					Label: i18n.Text("connect"),
+					Label: i18n.Text("phoneConnect"),
 					Icon:  "link",
 					OnClick: func() {
 						if key := r.pairPasteClipboard(clipboard); key != "" {
@@ -227,7 +227,7 @@ func (r *Root) pairLinkButton(k kit.Ctx) {
 	kit.Button(k, kit.ButtonSpec{
 		ID:       "connect",
 		Kind:     kit.FilledButton,
-		Label:    i18n.Text("connect"),
+		Label:    i18n.Text("phoneConnect"),
 		Icon:     "link",
 		Disabled: !pairFieldHoldsLink(r.linkText),
 		OnClick:  func() { r.pairConnectText(r.linkText) },
@@ -240,9 +240,9 @@ func (r *Root) pairHowDialog() {
 	r.env.ShowDialog("pairHow", func(c kit.Ctx, close func()) kit.DialogSpec {
 		return kit.DialogSpec{
 			Icon:  "info",
-			Title: i18n.Text("pairHowTitle"),
+			Title: i18n.Text("phonePairHowTitle"),
 			Content: func() {
-				kit.Label(c, i18n.Text("pairHowBody"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant)
+				kit.Label(c, i18n.Text("phonePairHowBody"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant)
 			},
 			Actions: []func(){pairCloseAction(c, close)},
 		}
@@ -269,7 +269,7 @@ func pairCard(k kit.Ctx, id, icon, title, body string, background, foreground, t
 					kit.Button(k, kit.ButtonSpec{
 						ID:      "pairAgain",
 						Kind:    kit.TonalButton,
-						Label:   i18n.Text("pairAgain"),
+						Label:   i18n.Text("phonePairAgain"),
 						Icon:    "copy",
 						OnClick: action,
 					})

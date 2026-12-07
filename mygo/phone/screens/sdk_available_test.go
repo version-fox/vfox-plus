@@ -501,7 +501,8 @@ func TestTheListShowsTwoHundredVersionsAndAddsFourHundredMore(t *testing.T) {
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
 	tt := ui.NewTester(root.View, 480, 900)
-	availOpenVersions(t, root, tt, "1000 versions")
+	// A number is written the way of the language.
+	availOpenVersions(t, root, tt, "1,000 versions")
 	availShot(t, tt, "versions-long-list")
 	if !hasText(tt, "2.199.0") || hasText(tt, "2.200.0") {
 		t.Errorf("the first page is not the first 200 versions")

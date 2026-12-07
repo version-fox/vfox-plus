@@ -41,7 +41,7 @@ func (r *Root) toolchainTab(k kit.Ctx) {
 				kit.IconButton(k, kit.IconButtonSpec{
 					ID:      "sdkRefresh",
 					Icon:    "refresh",
-					Tooltip: i18n.Text("refresh"),
+					Tooltip: i18n.Text("actionRefresh"),
 					OnClick: r.service.Refresh,
 				})
 			},
@@ -49,15 +49,15 @@ func (r *Root) toolchainTab(k kit.Ctx) {
 				kit.IconButton(k, kit.IconButtonSpec{
 					ID:       "updateAll",
 					Icon:     "update",
-					Tooltip:  i18n.Text("updateAll"),
+					Tooltip:  i18n.Text("phoneUpdateAll"),
 					Disabled: len(inventory.Installed.Value) == 0,
 					OnClick:  func() { r.runTask(remote.TaskRequest{Operation: remote.RequestUpdate}) },
 				})
 			},
 			func() {
-				kit.IconButton(k, kit.IconButtonSpec{ID: "system", Icon: "detect", Tooltip: i18n.Text("systemTitle"), OnClick: r.openSystem})
+				kit.IconButton(k, kit.IconButtonSpec{ID: "system", Icon: "detect", Tooltip: i18n.Text("phoneSystemTitle"), OnClick: r.openSystem})
 			},
-			func() { r.addPluginButton(k, "addPlugin") },
+			func() { r.addPluginButton(k, "navAddPlugin") },
 		)
 		r.sdkListBody(k)
 	})
@@ -69,7 +69,7 @@ func (r *Root) addPluginButton(k kit.Ctx, id string) {
 		ID:      id,
 		Kind:    kit.TonalButton,
 		Icon:    "add",
-		Label:   i18n.Text("addPlugin"),
+		Label:   i18n.Text("navAddPlugin"),
 		OnClick: func() { r.app.Push(app.Page{Kind: app.PagePlugins}) },
 	})
 }
@@ -92,14 +92,14 @@ func (r *Root) sdkListBody(k kit.Ctx) {
 				ui.Column(k.Context).Padding(12, 16, 4, 16).Children(func() {
 					kit.SearchBar(k, kit.SearchBarSpec{
 						ID:           "sdkSearch",
-						Hint:         i18n.Text("searchSdks"),
+						Hint:         i18n.Text("phoneSearchSdks"),
 						Text:         query,
-						ClearTooltip: i18n.Text("sdkClearSearch"),
+						ClearTooltip: i18n.Text("phoneClearSearch"),
 					})
 				})
 				matches := sdkMatching(installed, *query)
 				if len(matches) == 0 {
-					kit.StatusMessage(k, kit.StatusSpec{Icon: "search", Title: i18n.Text("noSdkMatch")})
+					kit.StatusMessage(k, kit.StatusSpec{Icon: "search", Title: i18n.Text("phoneNoSdkMatch")})
 					return
 				}
 				r.sdkRows(k, matches, limit)
@@ -113,7 +113,7 @@ func (r *Root) sdkListBody(k kit.Ctx) {
 func (r *Root) sdkNoPlugins(k kit.Ctx) {
 	statusView(k, kit.StatusSpec{
 		Icon:    "toolchain",
-		Title:   i18n.Text("noSdks"),
+		Title:   i18n.Text("phoneNoSdks"),
 		Actions: []func(){func() { r.addPluginButton(k, "sdkAddPlugin") }},
 	})
 }

@@ -100,7 +100,7 @@ func (r *Root) pairOpenConfirm() {
 // pairConfirmSpec builds the dialog for the link in the field, in the state that the
 // probe and the call are in. Each frame reads them again.
 func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.DialogSpec {
-	spec := kit.DialogSpec{Icon: "certificate", Title: i18n.Text("pairConfirmTitle")}
+	spec := kit.DialogSpec{Icon: "certificate", Title: i18n.Text("phonePairConfirmTitle")}
 	busy, paired, failure := flow.state()
 	switch {
 	case paired:
@@ -128,7 +128,7 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 				kit.Button(c, kit.ButtonSpec{
 					ID:    "pairAgain",
 					Kind:  kit.FilledButton,
-					Label: i18n.Text("pairAgain"),
+					Label: i18n.Text("phonePairAgain"),
 					Icon:  "copy",
 					OnClick: func() {
 						if key := r.pairPasteClipboard(clipboard); key != "" {
@@ -162,7 +162,7 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 		spec.Actions = []func(){pairCloseAction(c, close)}
 		return spec
 	default:
-		spec.Content = func() { pairBusyContent(c, i18n.Text("pairProbing")) }
+		spec.Content = func() { pairBusyContent(c, i18n.Text("phonePairProbing")) }
 		spec.Actions = []func(){pairCloseAction(c, close)}
 		return spec
 	}
@@ -177,9 +177,9 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 	spec.Content = func() {
 		cs := c.Colors()
 		ui.Column(c.Context).Gap(12).Children(func() {
-			kit.Label(c, i18n.Text("pairConfirmBody"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
-			pairDetail(c, i18n.Text("address"), address)
-			pairDetail(c, i18n.Text("pairFingerprint"), candidate.Fingerprint)
+			kit.Label(c, i18n.Text("phonePairConfirmBody"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
+			pairDetail(c, i18n.Text("phonePairAddress"), address)
+			pairDetail(c, i18n.Text("phonePairFingerprint"), candidate.Fingerprint)
 			if warning != "" {
 				kit.Label(c, warning, kit.Type(kit.BodyMedium), cs.Error, kit.Breakable())
 			}
@@ -187,13 +187,13 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 	}
 	spec.Actions = []func(){
 		func() {
-			kit.Button(c, kit.ButtonSpec{ID: "pairCancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: close})
+			kit.Button(c, kit.ButtonSpec{ID: "pairCancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
 		},
 		func() {
 			kit.Button(c, kit.ButtonSpec{
 				ID:      "trustAndPair",
 				Kind:    kit.FilledButton,
-				Label:   i18n.Text("trustAndPair"),
+				Label:   i18n.Text("phoneTrustAndPair"),
 				Icon:    "verified",
 				OnClick: func() { r.pairTrust(candidate, flow) },
 			})
@@ -225,12 +225,12 @@ func pairWarning(saved store.Record, candidate app.Candidate) string {
 		if u, err := url.Parse(saved.Base); err == nil && u.Host != "" {
 			address = u.Host
 		}
-		return message("pairOtherComputer", "address", address)
+		return i18n.Text("phonePairOtherComputer", "address", address)
 	}
 	// A fingerprint that was compared warns only for a certificate that was pinned: a computer that the
 	// roots of the system vouch for renews its own.
 	if saved.Certificate != "" && saved.Fingerprint != candidate.Fingerprint {
-		return i18n.Text("pairCertDiffers")
+		return i18n.Text("phonePairCertDiffers")
 	}
 	return ""
 }
@@ -265,7 +265,7 @@ func (r *Root) pairTrust(candidate app.Candidate, flow *pairFlow) {
 // pairBusyContent is the content of the dialog while it waits: a progress indicator,
 // and the text beside it (the pairing's by default).
 func pairBusyContent(c kit.Ctx, text ...string) {
-	label := i18n.Text("pairPairing")
+	label := i18n.Text("phonePairPairing")
 	if len(text) > 0 {
 		label = text[0]
 	}
@@ -318,6 +318,6 @@ func pairFailureContent(c kit.Ctx, message, detail string) {
 // pairCloseAction is the button that closes a dialog.
 func pairCloseAction(c kit.Ctx, close func()) func() {
 	return func() {
-		kit.Button(c, kit.ButtonSpec{ID: "pairClose", Kind: kit.TextButton, Label: i18n.Text("close"), OnClick: close})
+		kit.Button(c, kit.ButtonSpec{ID: "pairClose", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: close})
 	}
 }

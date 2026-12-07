@@ -35,11 +35,7 @@ func settingsInvalidLines(lines []int) string {
 	for i, line := range lines {
 		numbers[i] = strconv.Itoa(line)
 	}
-	key := "setEnvInvalidLines"
-	if len(lines) == 1 {
-		key = "setEnvInvalidLine"
-	}
-	return message(key, "lines", strings.Join(numbers, i18n.Text("listSep")))
+	return i18n.Text("settingsEnvironmentInvalid", "count", len(lines), "lines", strings.Join(numbers, i18n.Text("phoneListSep")))
 }
 
 // settingsParsePort reads the port that the field holds. It is a whole number from

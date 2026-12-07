@@ -800,8 +800,9 @@ the certificate fingerprint on both screens, and then drives the vfox-plus insta
 computer. The [remote protocol](remote-protocol.md#the-phone-app) specifies how it pairs,
 keeps its session and makes its calls. Its packages are `remote` (the client of the API),
 `pairing` (the link and the fingerprint), `store` (the saved computer and its session),
-`app` (the connection and the data that the screens show), `screens` (the interface) and `i18n` (its
-texts, in English and Simplified Chinese).
+`app` (the connection and the data that the screens show), `screens` (the interface) and `i18n` (the
+language of its screens, whose texts, in English and Simplified Chinese, are the messages of the [shared
+catalogues](i18n.md) that the desktop reads too).
 
 The web interface follows the [design system](design-system.md) (seed colour, shapes, motion)
 with inlined assets, the favicon among them, because the gateway serves a single

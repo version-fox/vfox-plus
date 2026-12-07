@@ -74,7 +74,7 @@ func TestTheOverviewDrawsTheMapOrListsWhatIsInUse(t *testing.T) {
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
 	tt := ui.NewTester(root.View, 480, 900)
-	description := message("mapDescription", "projects", 1, "versions", 2, "plugins", 2)
+	description := i18n.Text("phoneMapDescription", "projects", 1, "versions", 2, "plugins", 2)
 	pairWaitUntil(t, tt, "the map", func() bool { _, ok := tt.Find(description); return ok })
 	if hasText(tt, "1.22.0") {
 		t.Errorf("the lists show beside the map: %q", tt.Texts())

@@ -39,7 +39,7 @@ func inUbuntu(t *testing.T) (*pairDesktop, *Root, *ui.Tester) {
 	pairStartService(t, root)
 	tt := ui.NewTester(root.View, 480, 900)
 	pairWaitFor(t, tt, "go")
-	envClick(t, tt, i18n.TextIn(i18n.English, "envSwitch"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "environmentSwitch"))
 	envClick(t, tt, "Ubuntu")
 	pairWaitFor(t, tt, "rust")
 	settle(tt)
@@ -54,7 +54,7 @@ func loseUbuntu(t *testing.T, fd *pairDesktop, root *Root, tt *ui.Tester) {
 	fd.environments = []remote.Environment{{ID: remote.LocalEnvironment, Kind: remote.EnvironmentLocal, Running: true}}
 	fd.mu.Unlock()
 	root.Service().Refresh()
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "envGone"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneEnvGone"))
 	settle(tt)
 }
 
@@ -97,7 +97,7 @@ func TestAnUninstallAskedOfAGoneEnvironmentNeverReachesTheComputer(t *testing.T)
 	if root.env.HasDialog() {
 		t.Errorf("the dialog of the environment that is gone stays: %q", tt.Texts())
 	}
-	if pressDialog(root, tt, i18n.TextIn(i18n.English, "uninstall")) {
+	if pressDialog(root, tt, i18n.TextIn(i18n.English, "versionUninstall")) {
 		t.Errorf("the dialog still offers to uninstall: %q", tt.Texts())
 		waitAMoment(tt)
 	}
@@ -169,7 +169,7 @@ func TestEveryDialogClosesWithItsEnvironment(t *testing.T) {
 		root.openEnvironments()
 		settle(tt)
 		loseUbuntu(t, fd, root, tt)
-		if !root.env.HasDialog() || !hasText(tt, i18n.TextIn(i18n.English, "envThisComputer")) {
+		if !root.env.HasDialog() || !hasText(tt, i18n.TextIn(i18n.English, "environmentLocal")) {
 			t.Errorf("the choice of the environment closes: %q", tt.Texts())
 		}
 	})
@@ -195,7 +195,7 @@ func TestADialogOfTheComputerPairedBeforeClosesAtANewPairing(t *testing.T) {
 	if root.env.HasDialog() {
 		t.Errorf("a dialog stays after the pairing: %q", tt.Texts())
 	}
-	if pressDialog(root, tt, i18n.TextIn(i18n.English, "uninstall")) {
+	if pressDialog(root, tt, i18n.TextIn(i18n.English, "versionUninstall")) {
 		t.Errorf("the dialog of the computer before still offers to uninstall")
 		waitAMoment(tt)
 	}

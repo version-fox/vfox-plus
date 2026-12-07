@@ -55,7 +55,7 @@ func (r *Root) pluginsActions(k kit.Ctx) []func() {
 			kit.IconButton(k, kit.IconButtonSpec{
 				ID:      "refresh",
 				Icon:    "refresh",
-				Tooltip: i18n.Text("refresh"),
+				Tooltip: i18n.Text("actionRefresh"),
 				OnClick: r.service.RefreshRegistry,
 			})
 		},
@@ -63,7 +63,7 @@ func (r *Root) pluginsActions(k kit.Ctx) []func() {
 			kit.Button(k, kit.ButtonSpec{
 				ID:    "addFromSource",
 				Kind:  kit.TonalButton,
-				Label: i18n.Text("addFromSource"),
+				Label: i18n.Text("phoneAddFromSource"),
 				Icon:  "add",
 				OnClick: func() {
 					r.pluginsOpenAdd(env)

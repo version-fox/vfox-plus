@@ -308,7 +308,7 @@ func TestAnotherPortIsAskedAboutFirst(t *testing.T) {
 	if calls := settingsPortCalls(f); len(calls) != 0 {
 		t.Fatalf("the port was sent before the answer: %q", calls)
 	}
-	press(t, root, tt, "", i18n.TextIn(i18n.English, "cancel"))
+	press(t, root, tt, "", i18n.TextIn(i18n.English, "actionCancel"))
 	if got := settingsPortField(t, root); got != "8443" {
 		t.Errorf("after Cancel the field holds %q, want the computer's port", got)
 	}
@@ -320,10 +320,10 @@ func TestAnotherPortIsAskedAboutFirst(t *testing.T) {
 	}
 	settingsTypePort(t, tt, "9000")
 	tsWaitText(t, tt, "Use port 9000?")
-	press(t, root, tt, "", i18n.TextIn(i18n.English, "setPortOk"))
+	press(t, root, tt, "", i18n.TextIn(i18n.English, "webPortConfirmAction"))
 	settingsWaitCall(t, tt, f, `PUT /api/web {"port":9000}`)
 	// The computer ends every session: the phone must pair again.
-	tsWaitText(t, tt, i18n.TextIn(i18n.English, "pairNeedsTitle"))
+	tsWaitText(t, tt, i18n.TextIn(i18n.English, "phonePairNeedsTitle"))
 	if calls := settingsPortCalls(f); !slices.Equal(calls, []string{`PUT /api/web {"port":9000}`}) {
 		t.Errorf("the computer was asked %q", calls)
 	}
@@ -337,7 +337,7 @@ func TestABusyPortKeepsTheComputersPort(t *testing.T) {
 	root, tt := settingsOnPort(t, f)
 	settingsTypePort(t, tt, "9000")
 	tsWaitText(t, tt, "Use port 9000?")
-	press(t, root, tt, "", i18n.TextIn(i18n.English, "setPortOk"))
+	press(t, root, tt, "", i18n.TextIn(i18n.English, "webPortConfirmAction"))
 	why := "Port 9000 cannot be used: listen tcp :9000: bind: address already in use"
 	tsWaitText(t, tt, why)
 	tsShot(t, tt, "settings-port-busy")
@@ -347,7 +347,7 @@ func TestABusyPortKeepsTheComputersPort(t *testing.T) {
 	if session := root.Service().Status().Session; session == app.NeedsPairing {
 		t.Errorf("the phone must pair again after a port that was refused")
 	}
-	if snacks := tt.Texts(); slices.Contains(snacks, i18n.TextIn(i18n.English, "errRejected")) {
+	if snacks := tt.Texts(); slices.Contains(snacks, i18n.TextIn(i18n.English, "phoneErrRejected")) {
 		t.Errorf("the refusal is said twice: %q", snacks)
 	}
 	// What is typed next takes the reason away.
@@ -376,20 +376,20 @@ func TestABusyPortIsSaidInTheLanguageOfThePhone(t *testing.T) {
 			settingsTypePort(t, tt, "9000")
 			tsWaitText(t, tt, "Use port 9000?")
 			i18n.SetLanguage(tc.language)
-			tsWaitText(t, tt, i18n.TextIn(tc.language, "setPortOk"))
-			press(t, root, tt, "", i18n.TextIn(tc.language, "setPortOk"))
+			tsWaitText(t, tt, i18n.TextIn(tc.language, "webPortConfirmAction"))
+			press(t, root, tt, "", i18n.TextIn(tc.language, "webPortConfirmAction"))
 			tsWaitText(t, tt, tc.want)
 			tsShot(t, tt, "settings-port-busy-"+string(tc.language))
 			field := ""
 			for _, n := range root.env.Reg.Nodes() {
-				if n.Role == kit.RoleTextField && n.Name == i18n.TextIn(tc.language, "webPort") {
+				if n.Role == kit.RoleTextField && n.Name == i18n.TextIn(tc.language, "settingsWebPort") {
 					field = n.Value()
 				}
 			}
 			if field != "8443" {
 				t.Errorf("the field holds %q after the refusal, want the computer's port", field)
 			}
-			wrapper := strings.NewReplacer("{port}", "9000", "{error}", "").Replace(i18n.TextIn(tc.language, "setPortRefused"))
+			wrapper := i18n.TextIn(tc.language, "phoneSetPortRefused", "port", "9000", "error", "")
 			for _, text := range tt.Texts() {
 				if strings.Contains(text, wrapper) {
 					t.Errorf("the line that says the port is there as well: %q", text)
@@ -410,7 +410,7 @@ func TestTheEnvironmentIsNotSavedWithALineThatCannotBeRead(t *testing.T) {
 	fill := func(text string) {
 		t.Helper()
 		for _, n := range root.env.Reg.Nodes() {
-			if n.Role == kit.RoleTextField && n.Name == i18n.TextIn(i18n.English, "extraEnv") {
+			if n.Role == kit.RoleTextField && n.Name == i18n.TextIn(i18n.English, "settingsEnvironment") {
 				n.Fill(text, false)
 				tsSettle(tt)
 				return
@@ -423,7 +423,7 @@ func TestTheEnvironmentIsNotSavedWithALineThatCannotBeRead(t *testing.T) {
 		t.Helper()
 		var found *kit.Node
 		for _, n := range root.env.Reg.Nodes() {
-			if n.Role == kit.RoleButton && n.Name == i18n.TextIn(i18n.English, "save") {
+			if n.Role == kit.RoleButton && n.Name == i18n.TextIn(i18n.English, "actionSave") {
 				found = n
 			}
 		}

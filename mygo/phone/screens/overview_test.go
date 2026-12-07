@@ -60,7 +60,7 @@ func TestTheOverviewSaysWhenNoSDKIsInUse(t *testing.T) {
 		`"installed":{"loading":false,"value":[{"Name":"node","Versions":["20.1.0"],"Current":"","HasCurrent":false}]},` +
 		`"registry":{"loading":false,"value":[]},"config":{"loading":false,"value":[]},"complete":true}`
 	tt := overviewPaired(t, fd)
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "activeEmpty"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "homeActiveEmpty"))
 	pairSavePicture(t, tt, "overview-empty")
 }
 
@@ -72,7 +72,7 @@ func TestTheOverviewSaysWhenVfoxIsMissing(t *testing.T) {
 		`"installed":{"loading":false,"value":[]},"registry":{"loading":false,"value":[]},` +
 		`"config":{"loading":false,"value":[]},"complete":true}`
 	tt := overviewPaired(t, fd)
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "vfoxMissing"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneVfoxMissing"))
 }
 
 // TestTheOverviewShowsAFailedInventoryInRed checks that a computer that does not
@@ -207,7 +207,7 @@ func TestTheShellCardSaysHowToActivateTheChosenShell(t *testing.T) {
 	shellCopy(t, tt, "vfox activate nushell")
 
 	shellChoose(t, tt, "Nushell", "Clink")
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "shellScript"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "homeShellScript"))
 	pairSavePicture(t, tt, "overview-shell")
 	if err := tt.Click("Get clink_vfox.lua"); err != nil {
 		t.Fatalf("Click(Get clink_vfox.lua): %v", err)
@@ -252,8 +252,8 @@ func TestAComputerThatSaysNothingOfItsShellsHasNoShellCard(t *testing.T) {
 		`"installed":{"loading":false,"value":[]},"registry":{"loading":false,"value":[]},` +
 		`"config":{"loading":false,"value":[]},"complete":true}`
 	tt := overviewPaired(t, fd)
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "activeEmpty"))
-	if title := i18n.TextIn(i18n.English, "shellTitle"); hasText(tt, title) {
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "homeActiveEmpty"))
+	if title := i18n.TextIn(i18n.English, "homeShellTitle"); hasText(tt, title) {
 		t.Errorf("the overview has the card %q without any shell", title)
 	}
 }

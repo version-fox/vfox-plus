@@ -615,9 +615,9 @@ func pairFieldOf(t *testing.T, root *Root) (text string, connects bool) {
 	found := false
 	for _, n := range root.env.Reg.Nodes() {
 		switch {
-		case n.Role == kit.RoleTextField && n.Name == i18n.Text("pairLinkLabel"):
+		case n.Role == kit.RoleTextField && n.Name == i18n.Text("phonePairLinkLabel"):
 			text, found = n.Value(), true
-		case n.Role == kit.RoleButton && n.Name == i18n.Text("connect"):
+		case n.Role == kit.RoleButton && n.Name == i18n.Text("phoneConnect"):
 			connects = n.Enabled
 		}
 	}
@@ -708,14 +708,14 @@ func TestTheDialogShowsTheAddressThatItConnectsTo(t *testing.T) {
 	tt := pairDialogWith(t, fd, "", nil)
 	for _, want := range []string{
 		"Trust this computer?", "Address", strings.TrimPrefix(fd.server.URL, "https://"), "Fingerprint", fd.fingerprint,
-		i18n.TextIn(i18n.English, "pairConfirmBody"),
+		i18n.TextIn(i18n.English, "phonePairConfirmBody"),
 	} {
 		if !hasText(tt, want) {
 			t.Errorf("the dialog has no %q; the frame shows %q", want, tt.Texts())
 		}
 	}
 	for _, text := range tt.Texts() {
-		if strings.HasPrefix(text, "This is not the computer") || text == i18n.TextIn(i18n.English, "pairCertDiffers") {
+		if strings.HasPrefix(text, "This is not the computer") || text == i18n.TextIn(i18n.English, "phonePairCertDiffers") {
 			t.Errorf("a phone with no computer is warned: %q", text)
 		}
 	}
@@ -730,14 +730,14 @@ func TestTheDialogSaysThatTheLinkIsOfAnotherComputer(t *testing.T) {
 	// The computer saved is at another address, and has another certificate than the one that answers.
 	tt := pairDialogWith(t, fd, "https://192.168.1.10:8369", phonetest.Another(t))
 	address := strings.TrimPrefix(fd.server.URL, "https://")
-	other := message("pairOtherComputer", "address", "192.168.1.10:8369")
+	other := i18n.Text("phonePairOtherComputer", "address", "192.168.1.10:8369")
 	if !hasText(tt, other) {
 		t.Errorf("the dialog does not say that this is another computer; the frame shows %q", tt.Texts())
 	}
 	if !hasText(tt, address) || !hasText(tt, fd.fingerprint) {
 		t.Errorf("the dialog does not show the address %s and the fingerprint %s; the frame shows %q", address, fd.fingerprint, tt.Texts())
 	}
-	if hasText(tt, i18n.TextIn(i18n.English, "pairCertDiffers")) {
+	if hasText(tt, i18n.TextIn(i18n.English, "phonePairCertDiffers")) {
 		t.Error("the dialog says that the certificate is not the one paired before, of another computer")
 	}
 	pairSavePicture(t, tt, "pair-confirm-other-computer")
@@ -749,7 +749,7 @@ func TestTheDialogSaysThatTheLinkIsOfAnotherComputer(t *testing.T) {
 func TestTheDialogWarnsOfAChangedCertificateOnlyOfTheSameComputer(t *testing.T) {
 	fd := newPairDesktop(t)
 	tt := pairDialogWith(t, fd, fd.server.URL, phonetest.Another(t))
-	if !hasText(tt, i18n.TextIn(i18n.English, "pairCertDiffers")) {
+	if !hasText(tt, i18n.TextIn(i18n.English, "phonePairCertDiffers")) {
 		t.Errorf("the dialog does not warn of the certificate; the frame shows %q", tt.Texts())
 	}
 	for _, text := range tt.Texts() {
@@ -769,7 +769,7 @@ func TestTheDialogWarnsOfNothingForTheComputerThatWasPaired(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tt := pairDialogWith(t, fd, base, fd.certificate)
 			for _, text := range tt.Texts() {
-				if strings.HasPrefix(text, "This is not the computer") || text == i18n.TextIn(i18n.English, "pairCertDiffers") {
+				if strings.HasPrefix(text, "This is not the computer") || text == i18n.TextIn(i18n.English, "phonePairCertDiffers") {
 					t.Errorf("the computer that was paired is warned of: %q", text)
 				}
 			}
@@ -790,8 +790,8 @@ func TestWhatTheDialogWarnsOf(t *testing.T) {
 	pinned := func(base string) store.Record {
 		return store.Record{Base: base, Fingerprint: "AA", Certificate: "cert"}
 	}
-	differs := i18n.TextIn(i18n.English, "pairCertDiffers")
-	other := func(address string) string { return message("pairOtherComputer", "address", address) }
+	differs := i18n.TextIn(i18n.English, "phonePairCertDiffers")
+	other := func(address string) string { return i18n.Text("phonePairOtherComputer", "address", address) }
 	changed := pinned("https://192.168.1.10:8369")
 	changed.Fingerprint = "BB"
 	trusted := changed
@@ -969,7 +969,7 @@ func TestPasteFillsTheFieldFromTheClipboard(t *testing.T) {
 	if err := tt.Click("Paste"); err != nil {
 		t.Fatalf("Click(Paste) with an empty clipboard: %v", err)
 	}
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "pairClipboardEmpty"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phonePairClipboardEmpty"))
 }
 
 // TestThePhotoEntryDegradesWithoutACamera checks the photo entry where no camera can be
@@ -980,7 +980,7 @@ func TestThePhotoEntryDegradesWithoutACamera(t *testing.T) {
 	if err := tt.Click("Photo"); err != nil {
 		t.Fatalf("Click(Photo): %v", err)
 	}
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "pairCameraUnavailable"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phonePairCameraUnavailable"))
 	pairSavePicture(t, tt, "pair-photo-unavailable")
 }
 
@@ -1044,7 +1044,7 @@ func TestTheHowToPairDialogExplainsTheSteps(t *testing.T) {
 	if err := tt.Click("How to pair"); err != nil {
 		t.Fatalf("Click(How to pair): %v", err)
 	}
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "pairHowTitle"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phonePairHowTitle"))
 	pairSavePicture(t, tt, "pair-how")
 }
 
@@ -1054,8 +1054,8 @@ func TestACameraWithoutPermissionAsksForIt(t *testing.T) {
 	root := newRoot(t)
 	tt := ui.NewTester(root.View, 480, 900)
 	root.pairCameraDenied()
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "pairCameraTitle"))
-	for _, text := range []string{i18n.TextIn(i18n.English, "openSettings"), "Cancel"} {
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phonePairCameraTitle"))
+	for _, text := range []string{i18n.TextIn(i18n.English, "phoneOpenSettings"), "Cancel"} {
 		if !hasText(tt, text) {
 			t.Errorf("the dialog has no %q; the frame shows %q", text, tt.Texts())
 		}
@@ -1106,9 +1106,9 @@ func TestAPictureThatHoldsNoCodeSaysWhy(t *testing.T) {
 		path string
 		want string
 	}{
-		{"a picture without a code", pairPictureFile(t, blank.Bytes()), "pairNoQRCode"},
-		{"a file that is not a picture", pairPictureFile(t, []byte("not a picture")), "pairNotPicture"},
-		{"a copy that is missing", filepath.Join(t.TempDir(), "missing"), "pairPhotoFailed"},
+		{"a picture without a code", pairPictureFile(t, blank.Bytes()), "phonePairNoQRCode"},
+		{"a file that is not a picture", pairPictureFile(t, []byte("not a picture")), "phonePairNotPicture"},
+		{"a copy that is missing", filepath.Join(t.TempDir(), "missing"), "phonePairPhotoFailed"},
 	}
 	for _, c := range cases {
 		link, note := pairReadCode(c.path)
@@ -1184,7 +1184,7 @@ func TestTheWaysToGetALinkNeverBreakTheirLabels(t *testing.T) {
 			tt := ui.NewTesterWith(root.View, c.width, 900, ui.TesterOptions{Preferences: ui.Preferences{TextScale: c.scale}})
 			settle(tt)
 			var buttons []ui.AccessInfo
-			for _, key := range []string{"pairPaste", "pairPhoto", "pairPicture"} {
+			for _, key := range []string{"phonePairPaste", "phonePairPhoto", "phonePairPicture"} {
 				button, ok := tt.AccessByRole(ui.RoleButton, i18n.Text(key))
 				if !ok {
 					t.Fatalf("no button %q; the frame shows %q", i18n.Text(key), tt.Texts())

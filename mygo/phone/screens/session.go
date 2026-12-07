@@ -40,8 +40,8 @@ func (r *Root) sessionStrip(k kit.Ctx) {
 	switch r.service.Status().Session {
 	case app.Connecting:
 		ui.Row(k.Context).Background(cs.SurfaceContainerHigh).Padding(12, 16, 12, 16).Gap(12).Children(func() {
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "connecting", Size: 24, Label: i18n.Text("sessionConnecting")})
-			kit.Label(k, i18n.Text("sessionConnecting"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Grow(1).Shrink(1)
+			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "connecting", Size: 24, Label: i18n.Text("phoneSessionConnecting")})
+			kit.Label(k, i18n.Text("phoneSessionConnecting"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Grow(1).Shrink(1)
 		})
 	case app.Unreachable:
 		if wait := r.quietUntil.Sub(k.Now()); wait > 0 {
@@ -54,7 +54,7 @@ func (r *Root) sessionStrip(k kit.Ctx) {
 			kit.Button(k, kit.ButtonSpec{
 				ID:      "retry",
 				Kind:    kit.TextButton,
-				Label:   i18n.Text("retry"),
+				Label:   i18n.Text("actionRetry"),
 				Icon:    "retry",
 				OnClick: r.service.Refresh,
 			})

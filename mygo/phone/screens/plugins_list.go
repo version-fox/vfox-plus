@@ -37,9 +37,9 @@ func (r *Root) pluginsBody(k kit.Ctx, st *pluginsState) {
 	ui.Column(k.Context).Padding(0, 16, 8, 16).Children(func() {
 		kit.SearchBar(k, kit.SearchBarSpec{
 			ID:           "pluginSearch",
-			Hint:         i18n.Text("searchPlugins"),
+			Hint:         i18n.Text("phoneSearchPlugins"),
 			Text:         &st.query,
-			ClearTooltip: i18n.Text("clearSearch"),
+			ClearTooltip: i18n.Text("phoneClearSearch"),
 			OnChange:     func(string) { st.limit = availPageSize },
 		})
 	})
@@ -47,9 +47,9 @@ func (r *Root) pluginsBody(k kit.Ctx, st *pluginsState) {
 		kit.ButtonGroup(k, kit.ButtonGroupSpec{
 			ID: "pluginFilter",
 			Segments: []kit.Segment{
-				{Value: pluginFilterAll, Label: i18n.Text("all")},
-				{Value: pluginFilterOfficial, Label: i18n.Text("pluginFilterOfficial")},
-				{Value: pluginFilterCommunity, Label: i18n.Text("community")},
+				{Value: pluginFilterAll, Label: i18n.Text("pluginsFilterAll")},
+				{Value: pluginFilterOfficial, Label: i18n.Text("pluginsFilterOfficial")},
+				{Value: pluginFilterCommunity, Label: i18n.Text("pluginsFilterCommunity")},
 			},
 			Selected: st.filter,
 			OnSelect: func(value string) {
@@ -84,7 +84,7 @@ func (r *Root) pluginsBody(k kit.Ctx, st *pluginsState) {
 		}
 	}
 	if len(shown) == 0 {
-		kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: i18n.Text("noPlugins")})
+		kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: i18n.Text("phoneNoPlugins")})
 		return
 	}
 	// The list shows the first plugins that match, as the versions do, and "show more"
@@ -102,7 +102,7 @@ func (r *Root) pluginsBody(k kit.Ctx, st *pluginsState) {
 				kit.Button(k, kit.ButtonSpec{
 					ID:      "showMore",
 					Kind:    kit.TonalButton,
-					Label:   availCount("showMore", rest),
+					Label:   i18n.Text("phoneShowMore", "count", rest),
 					OnClick: func() { st.limit += availPageStep },
 				})
 			}
@@ -130,7 +130,7 @@ func (r *Root) pluginCard(k kit.Ctx, plugin remote.AvailablePlugin, installed bo
 						ui.Row(k.Context).Wrap().Gap(8).GapY(4).AlignItems(ui.Center).Children(func() {
 							kit.Label(k, name, kit.Type(kit.TitleMedium), cs.OnSurface, kit.Monospace(), kit.Breakable())
 							if plugin.Official {
-								kit.Tag(k, kit.TagSpec{Label: i18n.Text("pluginOfficial"), Icon: "verified", Emphasized: true})
+								kit.Tag(k, kit.TagSpec{Label: i18n.Text("phonePluginOfficial"), Icon: "verified", Emphasized: true})
 							}
 						})
 						if source := pluginShortSource(plugin.Homepage); source != "" {
@@ -158,11 +158,11 @@ func pluginHomepage(k kit.Ctx, plugin remote.AvailablePlugin) {
 	kit.IconButton(k, kit.IconButtonSpec{
 		ID:      "homepage",
 		Icon:    "openInNew",
-		Tooltip: i18n.Text("homepage"),
+		Tooltip: i18n.Text("phoneHomepage"),
 		OnClick: func() {
 			address, ok := pluginWebAddress(plugin.Homepage)
 			if !ok {
-				env.ShowSnackbar(kit.Snack{Text: i18n.Text("linkRefused")})
+				env.ShowSnackbar(kit.Snack{Text: i18n.Text("openLinkRefused")})
 				return
 			}
 			services.OpenURL(address)
@@ -177,7 +177,7 @@ func (r *Root) pluginAction(k kit.Ctx, name string, installed bool) {
 		kit.Button(k, kit.ButtonSpec{
 			ID:    "open",
 			Kind:  kit.TonalButton,
-			Label: i18n.Text("added"),
+			Label: i18n.Text("phonePluginOpen"),
 			OnClick: func() {
 				r.App().Push(app.Page{Kind: app.PageSDK, Name: name})
 			},
@@ -187,7 +187,7 @@ func (r *Root) pluginAction(k kit.Ctx, name string, installed bool) {
 	kit.Button(k, kit.ButtonSpec{
 		ID:    "add",
 		Kind:  kit.TonalButton,
-		Label: i18n.Text("registryAdd"),
+		Label: i18n.Text("pluginsAdd"),
 		Icon:  "add",
 		OnClick: func() {
 			r.runTask(remote.TaskRequest{Operation: remote.RequestAdd, Source: name})

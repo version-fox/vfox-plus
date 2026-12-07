@@ -118,9 +118,9 @@ func (r *Root) sdkNoVersions(k kit.Ctx, name string, profile app.Resource[*remot
 	}
 	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
 		ui.Column(k.Context).Padding(0, 16, 16, 16).Gap(8).Children(func() {
-			kit.GroupHeader(k, i18n.Text("foundHere"), func() {
+			kit.GroupHeader(k, i18n.Text("detectTitle"), func() {
 				kit.IconButton(k, kit.IconButtonSpec{
-					ID: "detectAgain", Icon: "refresh", Tooltip: i18n.Text("refresh"), Disabled: loading, OnClick: again,
+					ID: "detectAgain", Icon: "refresh", Tooltip: i18n.Text("actionRefresh"), Disabled: loading, OnClick: again,
 				})
 			})
 			r.detected(k, name, detection, looks, besides, true, func() {})
@@ -133,13 +133,13 @@ func (r *Root) sdkNoVersions(k kit.Ctx, name string, profile app.Resource[*remot
 func (r *Root) sdkDownloadFirst(k kit.Ctx, name string) {
 	statusView(k, kit.StatusSpec{
 		Icon:  "install",
-		Title: i18n.Text("noVersions"),
+		Title: i18n.Text("phoneNoVersions"),
 		Actions: []func(){func() {
 			kit.Button(k, kit.ButtonSpec{
 				ID:      "sdkDownload",
 				Kind:    kit.TonalButton,
 				Icon:    "install",
-				Label:   i18n.Text("downloadTitle"),
+				Label:   i18n.Text("toolchainDownloadTitle"),
 				OnClick: func() { r.openDownload(name) },
 			})
 		}},
@@ -170,23 +170,23 @@ func (r *Root) detected(
 	case looks && !loaded && detection.Err() != nil:
 		ui.Column(k.Context).Gap(8).Padding(0, 16).AlignItems(ui.Start).Children(func() {
 			kit.Label(k, sdkErrorText(detection.Err()), kit.Type(kit.BodyMedium), cs.Error, kit.Breakable())
-			kit.Button(k, kit.ButtonSpec{ID: "detectRetry", Kind: kit.TonalButton, Label: i18n.Text("retry"), OnClick: r.service.Refresh})
+			kit.Button(k, kit.ButtonSpec{ID: "detectRetry", Kind: kit.TonalButton, Label: i18n.Text("actionRetry"), OnClick: r.service.Refresh})
 		})
 	case looks && !loaded:
 		ui.Row(k.Context).Gap(12).Padding(0, 16).AlignItems(ui.Center).Children(func() {
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "detecting", Size: 32, Label: i18n.Text("detecting")})
-			kit.Label(k, i18n.Text("detecting"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Shrink(1)
+			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "detecting", Size: 32, Label: i18n.Text("phoneDetecting")})
+			kit.Label(k, i18n.Text("phoneDetecting"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Shrink(1)
 		})
 	case len(rows) == 0:
 		ui.Column(k.Context).Gap(8).Padding(0, 16).AlignItems(ui.Start).Children(func() {
-			none := "nothingFound"
+			none := "detectNone"
 			if !looks {
-				none = "systemCannotLook"
+				none = "phoneSystemCannotLook"
 			}
 			kit.Label(k, i18n.Text(none), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
 			if offerFolder {
 				kit.Button(k, kit.ButtonSpec{
-					ID: "chooseFolder", Kind: kit.TonalButton, Icon: "folder", Label: i18n.Text("chooseFolder"),
+					ID: "chooseFolder", Kind: kit.TonalButton, Icon: "folder", Label: i18n.Text("detectChooseFolder"),
 					OnClick: func() {
 						done()
 						r.availOpenLink(env, name)
@@ -215,7 +215,7 @@ func (r *Root) detectedRow(k kit.Ctx, name string, install remote.Detected, done
 		Subtitle: sdkJoin(" · ", install.Path, install.Note),
 		Trailing: func() {
 			kit.Button(k, kit.ButtonSpec{
-				ID: "linkFound", Kind: kit.TonalButton, Label: i18n.Text("link"),
+				ID: "linkFound", Kind: kit.TonalButton, Label: i18n.Text("detectLink"),
 				OnClick: func() {
 					r.linkPicks([]systemPick{{plugin: name, added: true, install: remote.OutsideInstall{
 						Version: install.Version, Name: install.Version, Path: install.Path,
@@ -260,7 +260,7 @@ func (r *Root) openLinkDialog(name string) {
 		detection, looks := r.detectionOf(name, r.canDetect(profile))
 		return kit.DialogSpec{
 			Icon:  "link",
-			Title: i18n.Text("linkOneTitle"),
+			Title: i18n.Text("phoneLinkOneTitle"),
 			Content: func() {
 				// The list takes the width of the dialog, which otherwise fits its
 				// widest row.
@@ -273,7 +273,7 @@ func (r *Root) openLinkDialog(name string) {
 			Actions: []func(){
 				func() {
 					kit.Button(c, kit.ButtonSpec{
-						ID: "dialogChooseFolder", Kind: kit.TextButton, Label: i18n.Text("chooseFolder"),
+						ID: "dialogChooseFolder", Kind: kit.TextButton, Label: i18n.Text("detectChooseFolder"),
 						OnClick: func() {
 							close()
 							r.availOpenLink(c.Env, name)
@@ -281,7 +281,7 @@ func (r *Root) openLinkDialog(name string) {
 					})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("close"), OnClick: close})
+					kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: close})
 				},
 			},
 		}

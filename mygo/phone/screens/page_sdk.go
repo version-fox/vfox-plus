@@ -15,9 +15,6 @@
 package screens
 
 import (
-	"strconv"
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
@@ -86,10 +83,10 @@ func (r *Root) sdkHeader(k kit.Ctx, name string) {
 	openHomepage := func() { r.sdkOpenLink(services, homepage) }
 	var menu []kit.MenuItem
 	if homepage != "" {
-		menu = append(menu, kit.MenuItem{Label: i18n.Text("homepageOpen"), Icon: "openInNew", OnClick: openHomepage})
+		menu = append(menu, kit.MenuItem{Label: i18n.Text("phoneHomepage"), Icon: "openInNew", OnClick: openHomepage})
 	}
 	menu = append(menu, kit.MenuItem{
-		Label:   i18n.Text("remove"),
+		Label:   i18n.Text("phoneSdkRemove"),
 		Icon:    "removePlugin",
 		Danger:  true,
 		OnClick: func() { r.sdkConfirmRemove(name) },
@@ -102,10 +99,10 @@ func (r *Root) sdkHeader(k kit.Ctx, name string) {
 					switch {
 					case !loaded:
 					case installed && sdk.HasCurrent:
-						kit.Label(k, i18n.Text("active"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
+						kit.Label(k, i18n.Text("phoneInUse"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
 						kit.Tag(k, kit.TagSpec{Label: sdk.Current, Emphasized: true})
 					default:
-						kit.Label(k, i18n.Text("activeEmpty"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+						kit.Label(k, i18n.Text("homeActiveEmpty"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
 					}
 				})
 			})
@@ -113,21 +110,21 @@ func (r *Root) sdkHeader(k kit.Ctx, name string) {
 				kit.IconButton(k, kit.IconButtonSpec{
 					ID:      "sdkUpdate",
 					Icon:    "update",
-					Tooltip: i18n.Text("update"),
+					Tooltip: i18n.Text("phoneUpdate"),
 					OnClick: func() { r.runTask(remote.TaskRequest{Operation: remote.RequestUpdate, Sdk: name}) },
 				})
 				if homepage != "" {
 					kit.IconButton(k, kit.IconButtonSpec{
 						ID:      "sdkHomepage",
 						Icon:    "openInNew",
-						Tooltip: i18n.Text("homepage"),
+						Tooltip: i18n.Text("phoneHomepage"),
 						OnClick: openHomepage,
 					})
 				}
 				kit.IconButton(k, kit.IconButtonSpec{
 					ID:      "sdkMenu",
 					Icon:    "more",
-					Tooltip: i18n.Text("actions"),
+					Tooltip: i18n.Text("phoneActions"),
 					Menu:    menu,
 				})
 			})
@@ -153,15 +150,15 @@ func (r *Root) sdkAddButton(k kit.Ctx, name string, profile app.Resource[*remote
 	ui.Row(k.Context).Padding(8, 16, 4, 16).Children(func() {
 		kit.SplitButton(k, kit.SplitButtonSpec{
 			ID:          "addVersion",
-			Label:       i18n.Text("addVersion"),
+			Label:       i18n.Text("toolchainAddVersion"),
 			Icon:        "add",
 			Filled:      true,
 			OnClick:     download,
-			MenuTooltip: i18n.Text("moreWays"),
+			MenuTooltip: i18n.Text("availableMoreWays"),
 			Items: []kit.MenuItem{
-				{Label: i18n.Text("downloadVersion"), Icon: "install", OnClick: download},
-				{Label: i18n.Text("linkOne"), Icon: "link", OnClick: func() { r.openLinkDialog(name) }},
-				{Label: i18n.Text("installByName"), Icon: "terminal", OnClick: func() { r.availOpenInstallName(env, name, value, "") }},
+				{Label: i18n.Text("toolchainDownload"), Icon: "install", OnClick: download},
+				{Label: i18n.Text("toolchainLinkExisting"), Icon: "link", OnClick: func() { r.openLinkDialog(name) }},
+				{Label: i18n.Text("availableInstallByName"), Icon: "terminal", OnClick: func() { r.availOpenInstallName(env, name, value, "") }},
 			},
 		})
 	})
@@ -177,10 +174,10 @@ func (r *Root) openDownload(name string) {
 // installed, once the computer has answered; the options tab is there when the plugin
 // has options. A plugin without options has no choice, and its versions have a title.
 func (r *Root) sdkTabs(k kit.Ctx, name string, tab *string, options bool) {
-	label := i18n.Text("versionsN")
+	label := i18n.Text("phoneVersionsTab")
 	if inv, loaded := r.service.Inventory().Value(); loaded {
 		sdk, _ := sdkFindInstalled(inv.Installed.Value, name)
-		label = strings.ReplaceAll(i18n.Text("versionsTab"), "{n}", strconv.Itoa(len(sdk.Versions)))
+		label = i18n.Text("sdkTabVersions", "count", len(sdk.Versions))
 	}
 	if !options {
 		ui.Column(k.Context).Padding(0, 16, 0, 16).Children(func() {
@@ -194,7 +191,7 @@ func (r *Root) sdkTabs(k kit.Ctx, name string, tab *string, options bool) {
 			ID: "sdkTabs",
 			Segments: []kit.Segment{
 				{Value: sdkTabVersions, Label: label, Icon: "storage"},
-				{Value: sdkTabOptions, Label: i18n.Text("optionsTab"), Icon: "options"},
+				{Value: sdkTabOptions, Label: i18n.Text("sdkTabOptions"), Icon: "options"},
 			},
 			Selected: *tab,
 			OnSelect: func(value string) { *tab = value },

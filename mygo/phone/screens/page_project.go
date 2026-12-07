@@ -18,7 +18,6 @@ package screens
 // with what to do about each.
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -37,7 +36,7 @@ func (r *Root) projectPage(k kit.Ctx, page app.Page) {
 	}
 	project, found := list.Find(page.Name)
 	if !found {
-		statusView(k, kit.StatusSpec{Icon: "notFound", Title: i18n.Text("errNotFound")})
+		statusView(k, kit.StatusSpec{Icon: "notFound", Title: i18n.Text("phoneErrNotFound")})
 		return
 	}
 	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
@@ -50,7 +49,7 @@ func (r *Root) projectPage(k kit.Ctx, page app.Page) {
 				r.projectError(k, project)
 			case !project.File:
 				kit.StatusMessage(k, kit.StatusSpec{
-					Icon: "docs", Title: i18n.Text("noToml"),
+					Icon: "docs", Title: i18n.Text("projectsNoFileTitle"),
 					Actions: []func(){func() { r.addToolButton(k, project.Path) }},
 				})
 			default:
@@ -71,20 +70,20 @@ func (r *Root) projectHeader(k kit.Ctx, project remote.Project) {
 			ui.Row(k.Context).Gap(8).GapY(4).Wrap().AlignItems(ui.Center).Children(func() {
 				kit.Label(k, project.Name, kit.Type(kit.TitleLarge), cs.OnSurface, kit.Breakable())
 				if project.Source == remote.ProjectContainer {
-					kit.Tag(k, kit.TagSpec{Label: i18n.Text("devContainer")})
+					kit.Tag(k, kit.TagSpec{Label: i18n.Text("projectsContainerTag")})
 				}
 			})
 			kit.Label(k, project.Path, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
 		})
 		headerActions(k, func() {
 			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "projectRefresh", Icon: "refresh", Tooltip: i18n.Text("refresh"), OnClick: r.service.RefreshProjects,
+				ID: "projectRefresh", Icon: "refresh", Tooltip: i18n.Text("actionRefresh"), OnClick: r.service.RefreshProjects,
 			})
 			if project.Source == remote.ProjectAdded {
 				kit.IconButton(k, kit.IconButtonSpec{
-					ID: "projectMenu", Icon: "more", Tooltip: i18n.Text("actions"),
+					ID: "projectMenu", Icon: "more", Tooltip: i18n.Text("phoneActions"),
 					Menu: []kit.MenuItem{{
-						Label: i18n.Text("removeFromList"), Icon: "close",
+						Label: i18n.Text("projectsRemove"), Icon: "close",
 						OnClick: func() { r.confirmRemoveProject(project.Path) },
 					}},
 				})
@@ -100,13 +99,13 @@ func (r *Root) projectError(k kit.Ctx, project remote.Project) {
 	if project.Source == remote.ProjectAdded {
 		actions = append(actions, func() {
 			kit.Button(k, kit.ButtonSpec{
-				ID: "projectRemove", Kind: kit.TonalButton, Label: i18n.Text("removeFromList"), Icon: "close",
+				ID: "projectRemove", Kind: kit.TonalButton, Label: i18n.Text("projectsRemove"), Icon: "close",
 				OnClick: func() { r.confirmRemoveProject(project.Path) },
 			})
 		})
 	}
 	kit.StatusMessage(k, kit.StatusSpec{
-		Icon: "error", IsError: true, Title: i18n.Text("projectUnreadable"), Body: project.Error, Actions: actions,
+		Icon: "error", IsError: true, Title: i18n.Text("phoneProjectUnreadable"), Body: project.Error, Actions: actions,
 	})
 }
 
@@ -118,7 +117,7 @@ func (r *Root) projectTools(k kit.Ctx, project remote.Project) {
 		ui.Row(k.Context).Children(func() {
 			kit.Button(k, kit.ButtonSpec{
 				ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Disabled: installing == count,
-				Label:   strings.ReplaceAll(i18n.Text("installMissing"), "{n}", strconv.Itoa(count)),
+				Label:   i18n.Text("projectsInstallMissing", "count", count),
 				OnClick: func() { r.installProject(project.Path, "") },
 			})
 		})
@@ -130,9 +129,9 @@ func (r *Root) projectTools(k kit.Ctx, project remote.Project) {
 		for _, tool := range project.Tools {
 			busy := ""
 			if _, ok := installingTask(tasks, environment, tool.Sdk, tool.Required); ok {
-				busy = "toolInstalling"
+				busy = "phoneToolInstalling"
 			} else if _, ok := usingTask(tasks, environment, project.Path, tool.Sdk); ok {
-				busy = "toolSwitching"
+				busy = "phoneToolSwitching"
 			}
 			rows = append(rows, r.toolRow(k, project.Path, tool, busy))
 		}
@@ -168,7 +167,7 @@ func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy str
 					kit.Icon(k, "check", 24, k.Colors().Primary, 0)
 				case tool.Installable():
 					kit.Button(k, kit.ButtonSpec{
-						ID: "install", Kind: kit.TonalButton, Label: i18n.Text("install"),
+						ID: "install", Kind: kit.TonalButton, Label: i18n.Text("projectsInstall"),
 						OnClick: func() {
 							r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: required})
 						},
@@ -181,9 +180,9 @@ func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy str
 				// vfox takes a tool of an added plugin out of the .vfox.toml.
 				if tool.Plugin {
 					kit.IconButton(k, kit.IconButtonSpec{
-						ID: "toolMenu", Icon: "more", Tooltip: i18n.Text("actions") + ": " + name,
+						ID: "toolMenu", Icon: "more", Tooltip: i18n.Text("phoneActionsOf", "name", name),
 						Menu: []kit.MenuItem{{
-							Label: i18n.Text("removeTool"), Icon: "close",
+							Label: i18n.Text("projectsRemoveTool"), Icon: "close",
 							OnClick: func() { r.removeFromProject(path, name) },
 						}},
 					})
@@ -203,17 +202,17 @@ func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy str
 func toolState(tool remote.ProjectTool) string {
 	switch {
 	case !tool.Missing():
-		return strings.ReplaceAll(i18n.Text("toolUses"), "{current}", tool.Current)
+		return i18n.Text("projectsUses", "version", tool.Current)
 	case tool.Refusal() == remote.RefusedPath && len(tool.Candidates) == 0:
-		return i18n.Text("toolRefusedPath")
+		return i18n.Text("projectsRefusedPath")
 	case tool.Refusal() != "" && len(tool.Candidates) == 0:
-		return i18n.Text("toolRefusedName")
+		return i18n.Text("projectsRefusedName")
 	case !tool.Plugin:
-		return i18n.Text("toolNoPlugin")
+		return i18n.Text("projectsPluginMissing")
 	case len(tool.Candidates) > 0:
-		return strings.ReplaceAll(i18n.Text("toolInstalled"), "{list}", strings.Join(tool.Candidates, i18n.Text("listSep")))
+		return i18n.Text("projectsCandidates", "versions", strings.Join(tool.Candidates, i18n.Text("phoneListSep")))
 	}
-	return i18n.Text("toolNotInstalled")
+	return i18n.Text("projectsNotInstalled")
 }
 
 // useCandidate offers to use the installed versions that the version of a tool
@@ -221,7 +220,7 @@ func toolState(tool remote.ProjectTool) string {
 // split button.
 func (r *Root) useCandidate(k kit.Ctx, path, sdk string, candidates []string) {
 	label := func(version string) string {
-		return strings.ReplaceAll(i18n.Text("toolUseVersion"), "{version}", version)
+		return i18n.Text("projectsUse", "version", version)
 	}
 	use := func(version string) func() { return func() { r.useInProject(path, sdk, version) } }
 	if len(candidates) == 1 {
@@ -234,7 +233,7 @@ func (r *Root) useCandidate(k kit.Ctx, path, sdk string, candidates []string) {
 	}
 	kit.SplitButton(k, kit.SplitButtonSpec{
 		ID: "useCandidate", Label: label(candidates[0]), OnClick: use(candidates[0]),
-		MenuTooltip: i18n.Text("moreVersions") + ": " + sdk, Items: items, Wrap: true,
+		MenuTooltip: i18n.Text("projectsMoreVersions") + ": " + sdk, Items: items, Wrap: true,
 	})
 }
 
@@ -257,7 +256,7 @@ func useInProjectRequest(path, sdk, version string) remote.TaskRequest {
 // addToolButton opens the dialog that adds a tool to the project in path.
 func (r *Root) addToolButton(k kit.Ctx, path string) {
 	kit.Button(k, kit.ButtonSpec{
-		ID: "addTool", Kind: kit.TonalButton, Label: i18n.Text("addTool"), Icon: "add",
+		ID: "addTool", Kind: kit.TonalButton, Label: i18n.Text("projectsAddTool"), Icon: "add",
 		OnClick: func() { r.openAddTool(path) },
 	})
 }

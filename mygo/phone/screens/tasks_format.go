@@ -30,36 +30,38 @@ import (
 // taskListLimit bounds the tasks that the list shows: the newest ones.
 const taskListLimit = 200
 
-// taskOperationKeys are the messages of the operations of a task, by the name the
-// computer gives the task. The web shows the plugin operations by their own names;
-// the phone uses the messages of the operations they are (add, remove, update).
-var taskOperationKeys = map[string]string{
-	remote.OperationInstall:          "install",
-	remote.OperationInstallUse:       "installUse",
-	remote.OperationUninstall:        "uninstall",
-	remote.OperationUse:              "use",
-	remote.OperationUnuse:            "unuse",
-	remote.OperationAddPlugin:        "add",
-	remote.OperationRemovePlugin:     "remove",
-	remote.OperationUpdatePlugin:     "update",
-	remote.OperationUpdateAllPlugins: "updateAll",
-	remote.OperationLink:             "link",
-	remote.OperationLinkDetect:       "linkDetect",
-	remote.OperationDoctorAdopt:      "doctorAdopt",
+// taskTitleKeys are the messages of the titles of the tasks, by the name the computer
+// gives the operation of the task; each names the SDK, with its version, as its
+// subject. The web shows the plugin operations by their own names; the phone says
+// the operations they are (add, remove, update).
+var taskTitleKeys = map[string]string{
+	remote.OperationInstall:          "taskInstall",
+	remote.OperationInstallUse:       "taskInstallUse",
+	remote.OperationUninstall:        "taskUninstall",
+	remote.OperationUse:              "phoneTaskUse",
+	remote.OperationUnuse:            "phoneTaskUnuse",
+	remote.OperationAddPlugin:        "taskAddPlugin",
+	remote.OperationRemovePlugin:     "phoneTaskRemovePlugin",
+	remote.OperationUpdatePlugin:     "phoneTaskUpdatePlugin",
+	remote.OperationUpdateAllPlugins: "phoneTaskUpdateAllPlugins",
+	remote.OperationLink:             "taskLink",
+	remote.OperationLinkDetect:       "taskLinkDetect",
+	remote.OperationDoctorAdopt:      "phoneTaskDoctorAdopt",
 }
 
 // taskStatusKeys are the messages of the statuses of a task.
 var taskStatusKeys = map[string]string{
-	remote.TaskQueued:    "statusQueued",
-	remote.TaskRunning:   "statusRunning",
-	remote.TaskSucceeded: "statusDone",
-	remote.TaskFailed:    "statusFailed",
-	remote.TaskCancelled: "statusCancelled",
+	remote.TaskQueued:    "phoneStatusQueued",
+	remote.TaskRunning:   "taskStatusRunning",
+	remote.TaskSucceeded: "phoneStatusDone",
+	remote.TaskFailed:    "taskStatusFailed",
+	remote.TaskCancelled: "taskStatusCancelled",
 }
 
 // taskTitle is what a task does, as the web writes it: the operation and the SDK
 // with its version, such as "Install nodejs@24.11.0". The alias operations have
-// their own messages, which name the alias and the SDK.
+// their own messages, which name the alias and the SDK. An operation that the
+// phone does not know is said by its name.
 func taskTitle(task remote.Task) string {
 	subject := task.Sdk
 	if task.Version != "" {
@@ -67,19 +69,14 @@ func taskTitle(task remote.Task) string {
 	}
 	switch task.Operation {
 	case remote.OperationAliasSet:
-		return strings.NewReplacer("{alias}", task.Alias, "{subject}", subject).Replace(i18n.Text("taskAliasSet"))
+		return i18n.Text("taskAliasSet", "alias", task.Alias, "subject", subject)
 	case remote.OperationAliasUnset:
-		return strings.NewReplacer("{alias}", task.Alias, "{subject}", subject).Replace(i18n.Text("taskAliasUnset"))
+		return i18n.Text("taskAliasUnset", "alias", task.Alias, "subject", subject)
 	}
-	label := task.Operation
-	if key, ok := taskOperationKeys[task.Operation]; ok {
-		label = i18n.Text(key)
+	if key, ok := taskTitleKeys[task.Operation]; ok {
+		return strings.TrimSpace(i18n.Text(key, "subject", subject))
 	}
-	label = upperFirst(label)
-	if subject != "" {
-		label += " " + subject
-	}
-	return strings.TrimSpace(label)
+	return strings.TrimSpace(upperFirst(task.Operation) + " " + subject)
 }
 
 // upperFirst capitalises the first letter of s, as the web does with the names of
@@ -141,7 +138,7 @@ func taskFailureText(task remote.Task) string {
 	if task.ErrorMessage != "" {
 		return task.ErrorMessage
 	}
-	return i18n.Text("taskFailed")
+	return i18n.Text("phoneTaskFailed")
 }
 
 // taskWatch finds the tasks that ended since the last look, which the window
@@ -212,11 +209,11 @@ func (w *taskWatch) observe(tasks []remote.Task) []taskEnd {
 		message := ""
 		switch task.Status {
 		case remote.TaskSucceeded:
-			message = i18n.Text("taskSucceeded")
+			message = i18n.Text("phoneTaskSucceeded")
 		case remote.TaskFailed:
 			message = taskFailureText(task)
 		case remote.TaskCancelled:
-			message = i18n.Text("taskCancelled")
+			message = i18n.Text("phoneTaskCancelled")
 		default:
 			continue
 		}

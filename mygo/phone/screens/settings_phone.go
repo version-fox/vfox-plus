@@ -32,10 +32,10 @@ func (r *Root) phoneGroup(k kit.Ctx) {
 	cs := k.Colors()
 	address := r.service.Status().Server.Base
 	if address == "" {
-		address = i18n.Text("empty")
+		address = emptyValue
 	}
 	ui.Column(k.Context).Gap(2).Children(func() {
-		kit.GroupHeader(k, i18n.Text("phone"), nil)
+		kit.GroupHeader(k, i18n.Text("phoneThisPhone"), nil)
 		kit.ListGroup(k,
 			kit.ListItemSpec{
 				ID: "connected", Name: i18n.Text("phoneLead"), Leading: settingsLeading(k, "envLocal"), Title: i18n.Text("phoneLead"),
@@ -68,7 +68,7 @@ func (r *Root) phoneDisconnectDialog() {
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancelDisconnect", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: close})
+					kit.Button(c, kit.ButtonSpec{ID: "cancelDisconnect", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
 				},
 				func() {
 					kit.Button(c, kit.ButtonSpec{

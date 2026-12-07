@@ -351,7 +351,7 @@ func TestNoticesOfTheServiceAreShownAsSnackBars(t *testing.T) {
 	tt := ui.NewTester(root.View, 480, 900)
 	root.Service().Do(func(ctx context.Context) error { return nil })
 	root.Service().Do(func(ctx context.Context) error { return remote.ErrNotFound })
-	want := i18n.TextIn(i18n.English, "errNotFound")
+	want := i18n.TextIn(i18n.English, "phoneErrNotFound")
 	deadline := time.Now().Add(5 * time.Second)
 	for !hasText(tt, want) {
 		if time.Now().After(deadline) {
@@ -368,8 +368,8 @@ func TestASucceededCallShowsItsMessageOnce(t *testing.T) {
 	tt := ui.NewTester(root.View, 480, 900)
 	// "connect" is a text that only the pairing page shows, so the frame can only
 	// show it once the message is queued and drawn.
-	root.Do(func(ctx context.Context) error { return nil }, "connect")
-	want := i18n.TextIn(i18n.English, "connect")
+	root.Do(func(ctx context.Context) error { return nil }, "phoneConnect")
+	want := i18n.TextIn(i18n.English, "phoneConnect")
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		tt.Frame()

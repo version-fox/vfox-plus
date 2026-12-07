@@ -21,7 +21,6 @@ package screens
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -71,7 +70,7 @@ func (r *Root) projectsBody(k kit.Ctx) {
 				kit.ListGroup(k, rows...)
 			}
 			if len(list.Suggestions) > 0 {
-				kit.GroupHeader(k, i18n.Text("foundInContainers"), nil)
+				kit.GroupHeader(k, i18n.Text("projectsSuggestions"), nil)
 				r.suggestions(k, list.Suggestions, func() {})
 			}
 		})
@@ -86,7 +85,7 @@ func (r *Root) projectList(k kit.Ctx) (remote.Projects, bool) {
 	list, loaded := res.Value()
 	switch {
 	case !loaded && app.KindOf(res.Err()) == app.KindNotFound:
-		statusView(k, kit.StatusSpec{Icon: "projects", Title: i18n.Text("projectsOld")})
+		statusView(k, kit.StatusSpec{Icon: "projects", Title: i18n.Text("phoneProjectsOld")})
 	case !loaded && res.Err() != nil:
 		r.sdkFailed(k, sdkErrorText(res.Err()))
 	case !loaded:
@@ -99,8 +98,8 @@ func (r *Root) projectList(k kit.Ctx) (remote.Projects, bool) {
 func (r *Root) noProjects(k kit.Ctx) kit.StatusSpec {
 	return kit.StatusSpec{
 		Icon:    "projects",
-		Title:   i18n.Text("noProjects"),
-		Body:    i18n.Text("noProjectsBody"),
+		Title:   i18n.Text("projectsEmptyTitle"),
+		Body:    i18n.Text("projectsEmptyBody"),
 		Actions: []func(){func() { r.addProjectButton(k, kit.FilledButton) }},
 	}
 }
@@ -108,7 +107,7 @@ func (r *Root) noProjects(k kit.Ctx) kit.StatusSpec {
 // addProjectButton opens the dialog that adds a project.
 func (r *Root) addProjectButton(k kit.Ctx, kind kit.ButtonKind) {
 	kit.Button(k, kit.ButtonSpec{
-		ID: "addProject", Kind: kind, Label: i18n.Text("addProject"), Icon: "addProject", OnClick: r.openAddProject,
+		ID: "addProject", Kind: kind, Label: i18n.Text("projectsAdd"), Icon: "addProject", OnClick: r.openAddProject,
 	})
 }
 
@@ -125,7 +124,7 @@ func (r *Root) projectRow(k kit.Ctx, project remote.Project) kit.ListItemSpec {
 			ui.Row(k.Context).Gap(8).GapY(4).Wrap().AlignItems(ui.Center).Children(func() {
 				kit.Label(k, project.Name, kit.Type(kit.BodyLarge), foreground, kit.Breakable())
 				if project.Source == remote.ProjectContainer {
-					kit.Tag(k, kit.TagSpec{Label: i18n.Text("devContainer")})
+					kit.Tag(k, kit.TagSpec{Label: i18n.Text("projectsContainerTag")})
 				}
 			})
 		},
@@ -153,13 +152,11 @@ func projectState(project remote.Project) (text string, bad bool) {
 	case project.Loading:
 		return i18n.Text("loading"), false
 	case !project.File:
-		return i18n.Text("projectNoFile"), false
+		return i18n.Text("projectsNoFile"), false
 	case project.Missing > 0:
-		return strings.ReplaceAll(i18n.Text("projectMissing"), "{n}", strconv.Itoa(project.Missing)), true
-	case len(project.Tools) == 1:
-		return i18n.Text("projectToolOne"), false
+		return i18n.Text("projectsMissing", "count", project.Missing), true
 	}
-	return strings.ReplaceAll(i18n.Text("projectTools"), "{n}", strconv.Itoa(len(project.Tools))), false
+	return i18n.Text("projectsTools", "count", len(project.Tools)), false
 }
 
 // projectBadge is the tile of a project, as on the desktop: the first letters of

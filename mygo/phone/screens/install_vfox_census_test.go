@@ -75,7 +75,7 @@ var (
 )
 
 func installSays(key string, args ...any) func() string {
-	return func() string { return message(key, args...) }
+	return func() string { return i18n.Text(key, args...) }
 }
 
 // The screens of installing vfox are within the budgets of the design system
@@ -95,9 +95,9 @@ func TestTheScreensOfInstallingVfoxAreWithinTheBudgetsOfTheCensus(t *testing.T) 
 		}
 	}
 	scenes := []installScene{
-		{name: "computer-missing", shows: installSays("vfoxMissingTitle")},
+		{name: "computer-missing", shows: installSays("phoneVfoxMissingTitle")},
 		{
-			name: "computer-broken", tab: app.TabToolchain, shows: installSays("vfoxBrokenTitle"),
+			name: "computer-broken", tab: app.TabToolchain, shows: installSays("phoneVfoxBrokenTitle"),
 			computer: `{"vfox":{"availability":"broken","error":"fork/exec /home/someone/.version-fox/bin/vfox-1.0.0-linux-x86_64: permission denied"},` +
 				`"installed":{"loading":false,"value":[]},"registry":{"loading":false,"value":[]},"config":{"loading":false,"value":[]},"complete":true}`,
 		},
@@ -186,7 +186,7 @@ func takeInstallCensus(t *testing.T, scene installScene, window installWindow) {
 	if scene.more {
 		envClick(t, tt, i18n.Text("installVfoxMore"))
 		settle(tt)
-		pairWaitFor(t, tt, message("installVfoxUnsigned", "manager", "apt"))
+		pairWaitFor(t, tt, i18n.Text("installVfoxUnsigned", "manager", "apt"))
 	}
 	if window.shrunk != 0 {
 		tt.SetSize(window.width, window.shrunk)

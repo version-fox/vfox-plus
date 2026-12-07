@@ -23,7 +23,6 @@ import (
 	"errors"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -138,7 +137,7 @@ func sdkErrorText(err error) string {
 	if text := noticeText(app.KindOf(err)); text != "" {
 		return text
 	}
-	return i18n.Text("errOther")
+	return i18n.Text("phoneErrOther")
 }
 
 // sdkInventory draws what a tab of an SDK screen shows of the inventory, and calls
@@ -175,13 +174,13 @@ func (r *Root) sdkFailed(k kit.Ctx, reason string) {
 	kit.StatusMessage(k, kit.StatusSpec{
 		Icon:    "error",
 		IsError: true,
-		Title:   i18n.Text("failed"),
+		Title:   i18n.Text("phoneFailed"),
 		Body:    reason,
 		Actions: []func(){func() {
 			kit.Button(k, kit.ButtonSpec{
 				ID:      "sdkRetry",
 				Kind:    kit.TonalButton,
-				Label:   i18n.Text("retry"),
+				Label:   i18n.Text("actionRetry"),
 				OnClick: r.service.Refresh,
 			})
 		}},
@@ -197,7 +196,7 @@ func sdkShowMore(k kit.Ctx, id string, remaining int, limit *int) {
 	kit.Button(k, kit.ButtonSpec{
 		ID:      id,
 		Kind:    kit.TextButton,
-		Label:   strings.ReplaceAll(i18n.Text("showMore"), "{n}", strconv.Itoa(count)),
+		Label:   i18n.Text("phoneShowMore", "count", count),
 		OnClick: func() { *limit += sdkPageSize },
 	})
 }
@@ -211,7 +210,7 @@ func (r *Root) runTask(request remote.TaskRequest) {
 // queueTask is runTask for a page without the dock, which says that the task waits
 // for its turn.
 func (r *Root) queueTask(request remote.TaskRequest) {
-	r.startTask(request, "statusQueued")
+	r.startTask(request, "phoneStatusQueued")
 }
 
 // startTask queues a task on the computer, in the background, and says done when it
@@ -269,7 +268,7 @@ func (r *Root) sdkDefaultVersion(name string) string {
 func (r *Root) sdkOpenLink(services ui.Services, raw string) {
 	address, ok := sdkWebAddress(raw)
 	if !ok {
-		r.env.ShowSnackbar(kit.Snack{Text: i18n.Text("linkRefused")})
+		r.env.ShowSnackbar(kit.Snack{Text: i18n.Text("openLinkRefused")})
 		return
 	}
 	services.OpenURL(address)

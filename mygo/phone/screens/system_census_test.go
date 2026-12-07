@@ -235,7 +235,7 @@ func TestTheSDKsOfTheSystemAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 			// The question that lists everything that is ready to link.
 			press(t, root, tt, "", i18n.Text("systemSelectAll"))
 			system, _ := root.Service().System().Value()
-			press(t, root, tt, "", message("systemLinkSelected", "count", unmanaged(system)))
+			press(t, root, tt, "", i18n.Text("systemLinkSelected", "count", unmanaged(system)))
 			if !root.env.HasDialog() {
 				t.Fatalf("no question asks to link the SDKs: %q", shownTexts(root))
 			}

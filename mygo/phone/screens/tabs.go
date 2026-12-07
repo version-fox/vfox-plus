@@ -35,9 +35,18 @@ func (r *Root) tabPage(k kit.Ctx, tab app.Tab) {
 	}
 }
 
-// tabTitle is the title of a tab, which is also its name in the messages.
+// tabKeys are the messages of the titles of the tabs, which are those of the
+// destinations of the desktop.
+var tabKeys = map[app.Tab]string{
+	app.TabOverview:  "navOverview",
+	app.TabProjects:  "navProjects",
+	app.TabToolchain: "navToolchain",
+	app.TabSettings:  "navSettings",
+}
+
+// tabTitle is the title of a tab.
 func tabTitle(tab app.Tab) string {
-	return i18n.Text(tab.String())
+	return i18n.Text(tabKeys[tab])
 }
 
 // destinations returns the destinations of the bar of the tabs, in their order. The

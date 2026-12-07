@@ -36,7 +36,7 @@ func TestAConnectingPhoneShowsItsProgress(t *testing.T) {
 	if root.Service().Status().Session != app.Connecting {
 		t.Fatalf("the session is %v, want connecting", root.Service().Status().Session)
 	}
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "sessionConnecting"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneSessionConnecting"))
 	if !hasText(tt, "Settings") {
 		t.Errorf("a connecting phone shows %q; want the tabs", tt.Texts())
 	}
@@ -164,7 +164,7 @@ func TestASavedSessionThatCannotBeReadSaysSo(t *testing.T) {
 	if got := root.Service().Status().Session; got != app.NeedsPairing {
 		t.Fatalf("the session is %v, want needs pairing", got)
 	}
-	for _, text := range []string{"This phone must pair again", i18n.Text("pairSessionUnreadable"), "Last computer", fd.server.URL} {
+	for _, text := range []string{"This phone must pair again", i18n.Text("phonePairSessionUnreadable"), "Last computer", fd.server.URL} {
 		if !hasText(tt, text) {
 			t.Errorf("the pairing page has no %q; the frame shows %q", text, tt.Texts())
 		}

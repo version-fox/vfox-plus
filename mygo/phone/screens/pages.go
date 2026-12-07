@@ -132,7 +132,7 @@ func (r *Root) backButton(k kit.Ctx) {
 	kit.IconButton(k, kit.IconButtonSpec{
 		ID:      "back",
 		Icon:    "back",
-		Tooltip: i18n.Text("back"),
+		Tooltip: i18n.Text("actionBack"),
 		OnClick: func() {
 			r.app.Pop()
 		},
@@ -147,19 +147,19 @@ func pageTitle(page app.Page) string {
 	case app.PageSDK:
 		return page.Name
 	case app.PageDownload:
-		return i18n.Text("downloadTitle")
+		return i18n.Text("toolchainDownloadTitle")
 	case app.PagePlugins:
-		return i18n.Text("plugins")
+		return i18n.Text("pluginsTitle")
 	case app.PageProject:
 		return folderName(page.Name)
 	case app.PageTasks, app.PageTask:
-		return i18n.Text("tasksH")
+		return i18n.Text("navTasks")
 	case app.PageLog:
-		return i18n.Text("log")
+		return i18n.Text("phoneLog")
 	case app.PagePair:
 		return i18n.Text("phonePair")
 	case app.PageSystem:
-		return i18n.Text("systemTitle")
+		return i18n.Text("phoneSystemTitle")
 	}
 	return ""
 }

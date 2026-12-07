@@ -63,7 +63,7 @@ func (r *Root) overviewTab(k kit.Ctx) {
 					r.overviewTerminals(k, view, inventory, shell)
 				}
 				if recent := recentTasks(tasks); len(active) == 0 && len(recent) > 0 {
-					r.overviewTasks(k, "recent", i18n.Text("recentTasks"), recent)
+					r.overviewTasks(k, "recent", i18n.Text("overviewRecent"), recent)
 				}
 			})
 		})
@@ -81,7 +81,7 @@ func (r *Root) overviewHeader(k kit.Ctx, view environmentView, inventory app.Res
 		kit.IconButton(k, kit.IconButtonSpec{
 			ID:      "refresh",
 			Icon:    "refresh",
-			Tooltip: i18n.Text("refresh"),
+			Tooltip: i18n.Text("actionRefresh"),
 			OnClick: func() { r.refreshOverview(view) },
 		})
 	})
@@ -109,9 +109,9 @@ func versionLine(inventory app.Resource[remote.Inventory]) string {
 	value, loaded := inventory.Value()
 	switch {
 	case loaded && value.Vfox.Version != "":
-		return strings.ReplaceAll(i18n.Text("vfoxVersion"), "{version}", value.Vfox.Version)
+		return i18n.Text("homeSubtitle", "version", value.Vfox.Version)
 	case loaded:
-		return i18n.Text("vfoxMissing")
+		return i18n.Text("phoneVfoxMissing")
 	case inventory.Err() != nil:
 		return ""
 	}
@@ -167,7 +167,7 @@ func (r *Root) overviewActivity(k kit.Ctx, active []remote.Task) {
 	if !loaded || pictured.Pipeline.IsEmpty() {
 		if len(active) > 0 {
 			ui.Column(k.Key("activity")).Children(func() {
-				r.tasksHeader(k, i18n.Text("activity"))
+				r.tasksHeader(k, i18n.Text("overviewActivity"))
 				r.atWork(k, active)
 			})
 		}
@@ -206,7 +206,7 @@ func (r *Root) tasksHeader(k kit.Ctx, title string) {
 
 // allTasksButton is the button that shows all tasks.
 func (r *Root) allTasksButton(k kit.Ctx) {
-	kit.Button(k, kit.ButtonSpec{ID: "allTasks", Kind: kit.TextButton, Label: i18n.Text("allTasks"), OnClick: r.openTasks})
+	kit.Button(k, kit.ButtonSpec{ID: "allTasks", Kind: kit.TextButton, Label: i18n.Text("tasksAll"), OnClick: r.openTasks})
 }
 
 // taskRows is the segmented list of tasks.
@@ -227,7 +227,7 @@ func (r *Root) taskRowsAndMore(k kit.Ctx, tasks []remote.Task, more int, places 
 			r.taskRow(k, task, kit.PositionOf(i, rows), places[task.ID])
 		}
 		if more > 0 {
-			title := message("tasksMoreQueued", "n", more)
+			title := i18n.Text("tasksMoreQueued", "count", more)
 			kit.ListItem(k, kit.ListItemSpec{
 				ID: "queued-more", Position: kit.PositionOf(rows-1, rows), Title: title, Name: title,
 				Leading: func(ui.Color) {
@@ -265,7 +265,7 @@ func (r *Root) overviewInUse(k kit.Ctx, inventory app.Resource[remote.Inventory]
 		if drawable {
 			choice = func() { r.viewChoice(k, view) }
 		}
-		kit.GroupHeader(k, i18n.Text("inUse"), choice)
+		kit.GroupHeader(k, i18n.Text("overviewInUse"), choice)
 		value, loaded := inventory.Value()
 		switch {
 		case !loaded && inventory.Err() != nil:
@@ -291,7 +291,7 @@ func (r *Root) overviewInUse(k kit.Ctx, inventory app.Resource[remote.Inventory]
 			}
 		}
 		if len(global) == 0 {
-			kit.Label(k, i18n.Text("activeEmpty"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Margin(0, 16)
+			kit.Label(k, i18n.Text("homeActiveEmpty"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Margin(0, 16)
 		} else {
 			kit.ListGroup(k, global...)
 		}

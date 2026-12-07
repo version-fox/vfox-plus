@@ -270,7 +270,7 @@ func TestAPageWithTheDockSaysNoMessageOfATaskThatEnds(t *testing.T) {
 	// The dock says that the task failed, and no snack bar lies over it.
 	for range 5 {
 		tsSettle(tt)
-		if tsHas(tt, i18n.TextIn(i18n.English, "taskSucceeded")) || countOf(tt, i18n.TextIn(i18n.English, "taskFailed")) > 1 {
+		if tsHas(tt, i18n.TextIn(i18n.English, "phoneTaskSucceeded")) || countOf(tt, i18n.TextIn(i18n.English, "phoneTaskFailed")) > 1 {
 			t.Fatalf("a message of the task is shown with the dock; the frame shows %q", tt.Texts())
 		}
 	}

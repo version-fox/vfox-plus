@@ -342,35 +342,35 @@ func (r *Root) sync(k kit.Ctx) {
 func noticeText(kind app.Kind) string {
 	switch kind {
 	case app.KindNotLink:
-		return i18n.Text("errNotLink")
+		return i18n.Text("phoneErrNotLink")
 	case app.KindNotPluginFile:
-		return i18n.Text("errNotPluginFile")
+		return i18n.Text("phoneErrNotPluginFile")
 	case app.KindFileTooLarge:
-		return i18n.Text("errFileTooLarge")
+		return i18n.Text("phoneErrFileTooLarge")
 	case app.KindFileUnreadable:
-		return i18n.Text("errFileUnreadable")
+		return i18n.Text("phoneErrFileUnreadable")
 	case app.KindPairingRefused:
-		return i18n.Text("errPairingRefused")
+		return i18n.Text("phoneErrPairingRefused")
 	case app.KindUnpaired:
-		return i18n.Text("errUnpaired")
+		return i18n.Text("phoneErrUnpaired")
 	case app.KindCertificateChanged:
-		return i18n.Text("errCertificateChanged")
+		return i18n.Text("phoneErrCertificateChanged")
 	case app.KindUnreachable:
-		return i18n.Text("errUnreachable")
+		return i18n.Text("phoneErrUnreachable")
 	case app.KindUnavailable:
-		return i18n.Text("errUnavailable")
+		return i18n.Text("phoneErrUnavailable")
 	case app.KindNotFound:
-		return i18n.Text("errNotFound")
+		return i18n.Text("phoneErrNotFound")
 	case app.KindRejected:
-		return i18n.Text("errRejected")
+		return i18n.Text("phoneErrRejected")
 	case app.KindServer:
-		return i18n.Text("errServer")
+		return i18n.Text("phoneErrServer")
 	case app.KindReadOnly:
-		return i18n.Text("errReadOnly")
+		return i18n.Text("phoneErrReadOnly")
 	case app.KindPlaceChanged:
-		return i18n.Text("errPlaceChanged")
+		return i18n.Text("phoneErrPlaceChanged")
 	case app.KindOther:
-		return i18n.Text("errOther")
+		return i18n.Text("phoneErrOther")
 	}
 	return ""
 }

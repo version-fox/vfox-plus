@@ -18,7 +18,6 @@ package screens
 // matches that the web's sdks.ts makes, which the screen calls each frame.
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
@@ -248,16 +247,7 @@ func availSourceName(version remote.AvailableVersion) string {
 	return version.Parts.Source.Name.In(availChinese())
 }
 
-// availCount is the text of a count, such as "3 versions": the message with the
-// number in its place.
-func availCount(key string, n int) string {
-	return strings.ReplaceAll(i18n.Text(key), "{n}", strconv.Itoa(n))
-}
-
 // versionCount says how many versions there are.
 func versionCount(n int) string {
-	if n == 1 {
-		return i18n.Text("oneVersion")
-	}
-	return availCount("nVersions", n)
+	return i18n.Text("phoneVersionCount", "count", n)
 }

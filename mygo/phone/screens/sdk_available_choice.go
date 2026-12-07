@@ -80,12 +80,12 @@ func (r *Root) availOpenChooser(env *kit.Env, name string, search remote.Profile
 				ui.Column(c.Context).Width(kit.DialogContentWidth(c, 0)).Grow(1).Shrink(1).Gap(12).Children(func() {
 					kit.SearchBar(c, kit.SearchBarSpec{
 						ID:           "query",
-						Hint:         i18n.Text("chooseHint"),
+						Hint:         i18n.Text("searchChooseHint"),
 						Text:         &form.query,
-						ClearTooltip: i18n.Text("clearSearch"),
+						ClearTooltip: i18n.Text("phoneClearSearch"),
 					})
 					if len(rows) == 0 {
-						kit.StatusMessage(c, kit.StatusSpec{Icon: "notFound", Title: i18n.Text("chooseEmpty")})
+						kit.StatusMessage(c, kit.StatusSpec{Icon: "notFound", Title: i18n.Text("searchChooseEmpty")})
 						return
 					}
 					// The chooser opens on the choice in use, or on the first one: the dialog would give its first
@@ -109,7 +109,7 @@ func (r *Root) availOpenChooser(env *kit.Env, name string, search remote.Profile
 				})
 			},
 			Actions: []func(){func() {
-				kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("close"), OnClick: close})
+				kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: close})
 			}},
 		}
 	})
@@ -151,7 +151,7 @@ func (r *Root) availChoiceItem(c kit.Ctx, name string, search remote.ProfileSear
 	}
 	if value == search.Default {
 		item.Trailing = func() {
-			kit.Tag(c, kit.TagSpec{Label: i18n.Text("default")})
+			kit.Tag(c, kit.TagSpec{Label: i18n.Text("searchChoiceDefault")})
 		}
 	}
 	return item

@@ -548,7 +548,7 @@ func TestTheCallsOfOneActionAreNotMadeInAnotherEnvironment(t *testing.T) {
 			// The person switches to a distribution while the first call waits for the computer.
 			root.Service().SelectEnvironment(envUbuntu)
 			release()
-			notice := i18n.TextIn(i18n.English, "errPlaceChanged")
+			notice := i18n.TextIn(i18n.English, "phoneErrPlaceChanged")
 			pairWaitUntil(t, tt, "the end of the action", func() bool { return hasText(tt, notice) || len(fd.tasksMadeFor()) > 1 })
 			if got := fd.tasksMadeFor(); !reflect.DeepEqual(got, []string{"/api/tasks"}) {
 				t.Errorf("the computer was asked at %q, want the first call, at the computer, and no other", got)

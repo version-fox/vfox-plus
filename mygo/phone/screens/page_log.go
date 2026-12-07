@@ -17,7 +17,6 @@ package screens
 import (
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -34,7 +33,7 @@ func (r *Root) logPage(k kit.Ctx, page app.Page) {
 	cs := k.Colors()
 	id, err := strconv.Atoi(page.Name)
 	if err != nil {
-		kit.StatusMessage(k, kit.StatusSpec{Icon: "error", IsError: true, Title: i18n.Text("errNotFound")})
+		kit.StatusMessage(k, kit.StatusSpec{Icon: "error", IsError: true, Title: i18n.Text("phoneErrNotFound")})
 		return
 	}
 	res := r.service.TaskLog(id)
@@ -47,16 +46,16 @@ func (r *Root) logPage(k kit.Ctx, page app.Page) {
 		column.Children(func() {
 			ui.Row(k.Context).Gap(8).Padding(8, 16, 0, 16).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 				if shown < total {
-					note := strings.NewReplacer("{shown}", strconv.Itoa(shown), "{total}", strconv.Itoa(total)).Replace(i18n.Text("taskLogTail"))
+					note := i18n.Text("phoneTaskLogTail", "shown", shown, "total", total)
 					kit.Label(k, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Lines(2), kit.Breakable()).Grow(1).Shrink(1)
 				} else {
 					ui.Spacer(k.Context).Grow(1)
 				}
 				kit.Button(k, kit.ButtonSpec{
-					ID: "copy", Kind: kit.TonalButton, Label: i18n.Text("taskCopyLog"), Icon: "copy",
+					ID: "copy", Kind: kit.TonalButton, Label: i18n.Text("phoneTaskCopyLog"), Icon: "copy",
 					OnClick: func() {
 						taskCopy(tail)
-						k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("copied")})
+						k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("phoneCopied")})
 					},
 				})
 			})
@@ -77,13 +76,13 @@ func (r *Root) logPage(k kit.Ctx, page app.Page) {
 	case res.Phase() == app.Failed:
 		if app.KindOf(res.Err()) == app.KindNotFound {
 			ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-				kit.StatusMessage(k, kit.StatusSpec{Icon: "docs", Title: i18n.Text("taskLogNone")})
+				kit.StatusMessage(k, kit.StatusSpec{Icon: "docs", Title: i18n.Text("phoneTaskLogNone")})
 			})
 			return
 		}
 		ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
 			kit.StatusMessage(k, kit.StatusSpec{
-				Icon: "error", IsError: true, Title: i18n.Text("failed"),
+				Icon: "error", IsError: true, Title: i18n.Text("phoneFailed"),
 				Body: noticeText(app.KindOf(res.Err())),
 			})
 		})

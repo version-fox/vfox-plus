@@ -31,7 +31,7 @@ import (
 func (r *Root) taskPage(k kit.Ctx, page app.Page) {
 	id, err := strconv.Atoi(page.Name)
 	if err != nil {
-		kit.StatusMessage(k, kit.StatusSpec{Icon: "error", IsError: true, Title: i18n.Text("errNotFound")})
+		kit.StatusMessage(k, kit.StatusSpec{Icon: "error", IsError: true, Title: i18n.Text("phoneErrNotFound")})
 		return
 	}
 	cs := k.Colors()

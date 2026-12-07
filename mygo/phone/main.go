@@ -70,7 +70,7 @@ func main() {
 		remote.SetUserAgent(mygo.App.Version(), deviceModel(runtime.GOOS, func() string { return mygo.Screen.PrimaryDisplay().Label }))
 		screens.ApplyUILanguage(mygo.App.PreferredLanguages())
 		window := mygo.NewWindow(mygo.WindowOptions{
-			Title:     i18n.Text("appName"),
+			Title:     i18n.Text("appTitle"),
 			Width:     windowWidth,
 			Height:    windowHeight,
 			MinWidth:  minWidth,

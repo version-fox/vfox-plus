@@ -177,7 +177,7 @@ func installAt(installer remote.Installer, phase string) remote.Installer {
 // installSaying is the message of key with the version and the path of the
 // plan of an environment of Linux.
 func installSaying(key string) string {
-	return message(key, "version", "1.1.0", "path", installPath)
+	return i18n.Text(key, "version", "1.1.0", "path", installPath)
 }
 
 // installPaired is the window of a phone paired with fd, with its connection
@@ -214,7 +214,7 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	fd.shells = systemJSON(t, remote.Shells{Loaded: true, Shells: fakeshells.Of("linux")})
 	fd.setInstaller(remote.LocalEnvironment, installPlanned("linux", remote.AvailabilityNotFound))
 	root, tt := installPaired(t, fd, 480, 900)
-	missing := i18n.TextIn(i18n.English, "vfoxMissingTitle")
+	missing := i18n.TextIn(i18n.English, "phoneVfoxMissingTitle")
 	pairWaitFor(t, tt, missing)
 	for _, tab := range []app.Tab{app.TabProjects, app.TabToolchain} {
 		root.App().SelectTab(tab)
@@ -227,7 +227,7 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	}
 	root.App().SelectTab(app.TabOverview)
 	settle(tt)
-	if hasText(tt, i18n.TextIn(i18n.English, "vfoxMissing")) {
+	if hasText(tt, i18n.TextIn(i18n.English, "phoneVfoxMissing")) {
 		t.Errorf("the overview says twice that vfox is missing: %q", tt.Texts())
 	}
 	pairSavePicture(t, tt, "vfox-missing")
@@ -262,7 +262,7 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	if script.ID != vfoxinstall.WayScript {
 		t.Fatalf("the first way is %+v", script)
 	}
-	envClick(t, tt, i18n.TextIn(i18n.English, "copyCommand"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "actionCopy"))
 	if got := tt.Clipboard(); got != script.Script {
 		t.Errorf("the clipboard holds %q, want %q", got, script.Script)
 	}
@@ -314,7 +314,7 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	pairWaitFor(t, tt, installSaying("installVfoxDone"))
 	pairWaitFor(t, tt, "vfox 1.1.0")
 	settle(tt)
-	for _, text := range []string{i18n.TextIn(i18n.English, "installVfoxActivate"), "Show terminals", "Close"} {
+	for _, text := range []string{i18n.TextIn(i18n.English, "phoneInstallVfoxActivate"), "Show terminals", "Close"} {
 		if !hasText(tt, text) {
 			t.Errorf("the end has no %q; the frame shows %q", text, tt.Texts())
 		}
@@ -406,7 +406,7 @@ func TestAnotherEnvironmentInstallsOrUpdatesItsVfox(t *testing.T) {
 	pairSavePicture(t, tt, "environment-without-vfox")
 	envClick(t, tt, "Install vfox")
 	pairWaitFor(t, tt, installSaying("installVfoxPlan"))
-	pairWaitFor(t, tt, message("installVfoxInsteadOf", "path", "/opt/vfox"))
+	pairWaitFor(t, tt, i18n.Text("installVfoxInsteadOf", "path", "/opt/vfox"))
 	envClick(t, tt, "Install")
 	pairWaitUntil(t, tt, "the install", func() bool { return slices.Equal(fd.installed(), []string{envUbuntu + " 1.1.0"}) })
 	pairWaitFor(t, tt, installSaying("installVfoxDownloading"))
@@ -418,7 +418,7 @@ func TestAnotherEnvironmentInstallsOrUpdatesItsVfox(t *testing.T) {
 	fd.emit(remote.EventInstaller, envUbuntu)
 	pairWaitFor(t, tt, installSaying("installVfoxDone"))
 	settle(tt)
-	if hasText(tt, "Show terminals") || hasText(tt, i18n.TextIn(i18n.English, "installVfoxActivate")) {
+	if hasText(tt, "Show terminals") || hasText(tt, i18n.TextIn(i18n.English, "phoneInstallVfoxActivate")) {
 		t.Errorf("a distribution is offered the terminals of the computer: %q", tt.Texts())
 	}
 	for _, read := range fd.readsOfInstaller()[reads:] {
@@ -526,7 +526,7 @@ func TestTheWaysToInstallOfAnOlderAndOfANewerComputer(t *testing.T) {
 			installer.Plan = &plan
 			fd.setInstaller(remote.LocalEnvironment, installer)
 			_, tt := installPaired(t, fd, 480, 900)
-			pairWaitFor(t, tt, i18n.TextIn(i18n.English, "vfoxMissingTitle"))
+			pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneVfoxMissingTitle"))
 			envClick(t, tt, "Install vfox")
 			pairWaitFor(t, tt, installSaying("installVfoxPlan"))
 			settle(tt)
@@ -553,7 +553,7 @@ func TestTheDialogOfAnEnvironmentThatIsGoneCloses(t *testing.T) {
 	pairWaitFor(t, tt, installSaying("installVfoxPlan"))
 	fd.set(func() { fd.environments = fd.environments[:1] })
 	root.Service().Refresh()
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "envGone"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneEnvGone"))
 	installGone(t, tt, installSaying("installVfoxPlan"))
 }
 
@@ -571,13 +571,13 @@ func TestAnOlderComputerOffersNoInstallOfVfox(t *testing.T) {
 			return slices.Contains(fd.asksOfInstaller(), environment)
 		})
 		settle(tt)
-		for _, text := range []string{"Install vfox", "Update vfox", i18n.TextIn(i18n.English, "vfoxMissingTitle")} {
+		for _, text := range []string{"Install vfox", "Update vfox", i18n.TextIn(i18n.English, "phoneVfoxMissingTitle")} {
 			if hasText(tt, text) {
 				t.Errorf("an older computer shows %q in %s: %q", text, environment, tt.Texts())
 			}
 		}
 	}
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "vfoxMissing"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneVfoxMissing"))
 	asked(remote.LocalEnvironment)
 	root.Service().SelectEnvironment(envUbuntu)
 	pairWaitFor(t, tt, "vfox is not installed in Ubuntu")
@@ -607,9 +607,9 @@ func TestAFailedInstallOfVfoxIsTriedAgain(t *testing.T) {
 	newer.Plan.Version = "1.2.0"
 	fd.setInstaller(remote.LocalEnvironment, newer)
 	envClick(t, tt, "Install")
-	pairWaitFor(t, tt, message("installVfoxPlan", "version", "1.2.0", "path", installPath))
+	pairWaitFor(t, tt, i18n.Text("installVfoxPlan", "version", "1.2.0", "path", installPath))
 	settle(tt)
-	if got := fd.installed(); len(got) != 0 || hasText(tt, i18n.TextIn(i18n.English, "errRejected")) {
+	if got := fd.installed(); len(got) != 0 || hasText(tt, i18n.TextIn(i18n.English, "phoneErrRejected")) {
 		t.Errorf("a conflict installed %q and shows %q", got, tt.Texts())
 	}
 
@@ -625,13 +625,13 @@ func TestAFailedInstallOfVfoxIsTriedAgain(t *testing.T) {
 			t.Errorf("a failure has no %q; the frame shows %q", text, tt.Texts())
 		}
 	}
-	if hasText(tt, message("installVfoxPlan", "version", "1.2.0", "path", installPath)) {
+	if hasText(tt, i18n.Text("installVfoxPlan", "version", "1.2.0", "path", installPath)) {
 		t.Errorf("a failure says the plan: %q", tt.Texts())
 	}
 	pairSavePicture(t, tt, "install-failed")
 	envClick(t, tt, "Retry")
 	pairWaitUntil(t, tt, "another install", func() bool { return slices.Equal(fd.installed(), []string{"local 1.2.0"}) })
-	pairWaitFor(t, tt, message("installVfoxDownloading", "version", "1.2.0"))
+	pairWaitFor(t, tt, i18n.Text("installVfoxDownloading", "version", "1.2.0"))
 
 	// A look that failed has no plan: Retry has the computer look again.
 	lost := remote.Installer{

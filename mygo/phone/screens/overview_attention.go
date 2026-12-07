@@ -103,7 +103,7 @@ func (r *Root) overviewAttention(k kit.Ctx, view environmentView) {
 		return
 	}
 	ui.Column(k.Key("attention")).Gap(8).Children(func() {
-		kit.GroupHeader(k, i18n.Text("attention"), nil)
+		kit.GroupHeader(k, i18n.Text("overviewAttention"), nil)
 		if len(items) > 0 {
 			kit.ListGroup(k, items...)
 		}
@@ -119,7 +119,7 @@ func (r *Root) overviewAttention(k kit.Ctx, view environmentView) {
 // findingsToggle is the button under the findings of the overview that lists all
 // of them, or the first ones only.
 func (r *Root) findingsToggle(k kit.Ctx, findings int) {
-	label, icon := message("findingsShowAll", "n", findings), "expandMore"
+	label, icon := i18n.Text("findingsShowAll", "count", findings), "expandMore"
 	if r.allFindings {
 		label, icon = i18n.Text("findingsShowFewer"), "expandLess"
 	}
@@ -133,11 +133,7 @@ func (r *Root) findingsToggle(k kit.Ctx, findings int) {
 
 // attentionTitle says how many versions a project misses.
 func attentionTitle(project remote.Project) string {
-	key := "attentionMissing"
-	if project.Missing == 1 {
-		key = "attentionMissingOne"
-	}
-	return strings.NewReplacer("{name}", project.Name, "{n}", strconv.Itoa(project.Missing)).Replace(i18n.Text(key))
+	return i18n.Text("overviewMissing", "name", project.Name, "count", project.Missing)
 }
 
 // missingTools names the versions that a project asks for and misses, such as
@@ -169,9 +165,9 @@ func (r *Root) attentionProject(k kit.Ctx, project remote.Project) kit.ListItemS
 			kit.Button(k, kit.ButtonSpec{
 				ID:       "fill",
 				Kind:     kit.TonalButton,
-				Label:    i18n.Text("fillMissing"),
+				Label:    i18n.Text("overviewInstall"),
 				Disabled: waiting == count,
-				OnClick:  func() { r.installProject(path, "statusQueued") },
+				OnClick:  func() { r.installProject(path, "phoneStatusQueued") },
 			})
 		}
 	}
@@ -183,7 +179,7 @@ func (r *Root) attentionProject(k kit.Ctx, project remote.Project) kit.ListItemS
 func (r *Root) healthFailed(k kit.Ctx, err error, check func()) kit.ListItemSpec {
 	return kit.ListItemSpec{
 		ID:    "healthFailed",
-		Title: i18n.Text("doctorTitle"),
+		Title: i18n.Text("phoneDoctorTitle"),
 		SubtitleWidget: func(ui.Color) {
 			kit.Label(k, noticeText(app.KindOf(err)), kit.Type(kit.BodyMedium), k.Colors().Error, kit.Breakable())
 		},
@@ -215,10 +211,7 @@ func (r *Root) systemItem(k kit.Ctx) (kit.ListItemSpec, bool) {
 	if n == 0 {
 		return kit.ListItemSpec{}, false
 	}
-	title := message("systemOverview", "count", n)
-	if n == 1 {
-		title = i18n.Text("systemOverviewOne")
-	}
+	title := i18n.Text("systemOverview", "count", n)
 	return kit.ListItemSpec{
 		ID: "system", Title: title, Wrap: true,
 		Leading: func(foreground ui.Color) { kit.Icon(k, "detect", 24, foreground, 0) },
@@ -270,16 +263,16 @@ func (r *Root) findingAction(env *kit.Env, finding remote.DoctorFinding) (string
 	}
 	switch finding.Action {
 	case remote.ActionReinstall:
-		return ask("refresh", message("findingReinstallTitle", "name", subject), i18n.Text("findingReinstallBody"), i18n.Text("versionReinstall"))
+		return ask("refresh", i18n.Text("findingReinstallTitle", "name", subject), i18n.Text("findingReinstallBody"), i18n.Text("versionReinstall"))
 	case remote.ActionUnlink:
-		return ask("link", message("findingUnlinkTitle", "name", subject), i18n.Text("findingUnlinkBody"), i18n.Text("findingUnlink"))
+		return ask("link", i18n.Text("findingUnlinkTitle", "name", subject), i18n.Text("findingUnlinkBody"), i18n.Text("findingUnlink"))
 	case remote.ActionUnsetAlias:
-		return ask("alias", message("findingUnsetAliasTitle", "name", finding.Alias), i18n.Text("findingUnsetAliasBody"),
+		return ask("alias", i18n.Text("findingUnsetAliasTitle", "name", finding.Alias), i18n.Text("findingUnsetAliasBody"),
 			i18n.Text("findingUnsetAlias"))
 	case remote.ActionAdopt:
 		return i18n.Text("doctorAdopt"), run
 	case remote.ActionInstall:
-		return i18n.Text("fillMissing"), run
+		return i18n.Text("overviewInstall"), run
 	}
 	return i18n.Text("systemAddPlugin"), run
 }
@@ -290,7 +283,7 @@ func (r *Root) showFinding(env *kit.Env, finding remote.DoctorFinding) {
 	r.showDialog(env, "finding", func(c kit.Ctx, close func()) kit.DialogSpec {
 		cs := c.Colors()
 		actions := []func(){func() {
-			kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("close"), OnClick: close})
+			kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: close})
 		}}
 		if label, run := r.findingAction(env, finding); run != nil {
 			actions = append(actions, func() {
@@ -320,7 +313,7 @@ func (r *Root) showFinding(env *kit.Env, finding remote.DoctorFinding) {
 						if !ok {
 							continue
 						}
-						kit.Label(c, message("findingChange", "fact", fact, "was", was, "now", now),
+						kit.Label(c, i18n.Text("findingChange", "fact", fact, "was", was, "now", now),
 							kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable()).Key("change/"+fact).Margin(4, 16, 0, 16)
 					}
 				}
@@ -353,7 +346,7 @@ func findingTitle(finding remote.DoctorFinding) string {
 	}[finding.ID]
 	switch {
 	case key != "" && (finding.Sdk != "" || finding.ID == vfox.FindingPathUnusable):
-		return message(key, "name", findingSubject(finding))
+		return i18n.Text(key, "name", findingSubject(finding))
 	case finding.Message != "":
 		return finding.Message
 	}

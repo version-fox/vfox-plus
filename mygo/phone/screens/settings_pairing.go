@@ -102,18 +102,18 @@ func (r *Root) settingsPairingDialog(c kit.Ctx, st *settingsPairing, closeDialog
 	st.mu.Unlock()
 	hosts := settingsHostChoices(web)
 	return kit.DialogSpec{
-		Icon: "qrCode", Title: i18n.Text("webPairBtn"), MaxWidth: settingsPairingWidth,
+		Icon: "qrCode", Title: i18n.Text("webPair"), MaxWidth: settingsPairingWidth,
 		Content: func() {
 			ui.Column(c.Context).Gap(12).FillWidth().AlignItems(ui.Center).Children(func() {
 				switch {
 				case err != nil:
-					kit.Label(c, i18n.Text("failed"), kit.Type(kit.BodyMedium), cs.Error, kit.Centered())
+					kit.Label(c, i18n.Text("phoneFailed"), kit.Type(kit.BodyMedium), cs.Error, kit.Centered())
 				case matrix == nil || pending:
 					kit.LoadingIndicator(c, kit.LoadingSpec{ID: "pairing", Size: 48, Label: i18n.Text("loading")})
 				default:
 					settingsQRCode(c, matrix, settingsPairingSize)
-					kit.Label(c, i18n.Text("pairScan"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Centered(), kit.Breakable())
-					kit.Label(c, i18n.Text("setPairOnce"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Centered(), kit.Breakable())
+					kit.Label(c, i18n.Text("phonePairScan"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Centered(), kit.Breakable())
+					kit.Label(c, i18n.Text("phoneSetPairOnce"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Centered(), kit.Breakable())
 				}
 				if len(hosts) > 1 {
 					kit.ButtonGroup(c, kit.ButtonGroupSpec{
@@ -133,12 +133,12 @@ func (r *Root) settingsPairingDialog(c kit.Ctx, st *settingsPairing, closeDialog
 					ID: "copy-link", Kind: kit.TextButton, Label: i18n.Text("webCopyLink"), Disabled: code.URL == "",
 					OnClick: func() {
 						settingsCopy(code.URL)
-						c.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("copied")})
+						c.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("phoneCopied")})
 					},
 				})
 			},
 			func() {
-				kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("close"), OnClick: closeDialog})
+				kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: closeDialog})
 			},
 		},
 	}
@@ -152,13 +152,13 @@ func settingsPairingDetails(c kit.Ctx, link, fingerprint string) {
 	open := ui.Local(column, "details", func() bool { return false })
 	column.Children(func() {
 		kit.Button(c, kit.ButtonSpec{
-			ID: "details", Kind: kit.TextButton, Label: i18n.Text("pairDetails"), Icon: "expandMore",
+			ID: "details", Kind: kit.TextButton, Label: i18n.Text("phonePairDetails"), Icon: "expandMore",
 			OnClick: func() { *open = !*open },
 		})
 		kit.Collapsible(c, "details-body", *open, func() {
 			ui.Column(c.Context).Gap(4).FillWidth().Children(func() {
 				kit.Label(c, link, kit.Type(kit.BodySmall), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
-				kit.Label(c, i18n.Text("webFingerprint"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+				kit.Label(c, i18n.Text("phoneWebFingerprint"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 				kit.Label(c, fingerprint, kit.Type(kit.BodySmall), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
 			})
 		})

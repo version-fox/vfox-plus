@@ -171,7 +171,7 @@ func TestAHealthCheckThatFailedOffersAnother(t *testing.T) {
 	fake.Projects = &remote.Projects{}
 	fake.Fail["GET /api/doctor"] = sdkFailure{Status: 502, Message: "vfox did not answer"}
 	_, tt := overviewWindow(t, fake)
-	sdkWaitText(t, tt, i18n.TextIn(i18n.English, "errUnavailable"))
+	sdkWaitText(t, tt, i18n.TextIn(i18n.English, "phoneErrUnavailable"))
 	fake.mu.Lock()
 	delete(fake.Fail, "GET /api/doctor")
 	fake.mu.Unlock()

@@ -48,27 +48,27 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 		}
 	}
 	section.Children(func() {
-		kit.GroupHeader(k, i18n.Text("app"), nil)
+		kit.GroupHeader(k, i18n.Text("phoneApp"), nil)
 		settingsCard(k, func() {
 			kit.TextField(k, kit.TextFieldSpec{
-				ID: "exe-field", Label: i18n.Text("vfoxExecutable"), Text: &exe.text, Monospace: true, Disabled: !loaded,
+				ID: "exe-field", Label: i18n.Text("phoneVfoxExecutable"), Text: &exe.text, Monospace: true, Disabled: !loaded,
 				OnSubmit: func(text string) { r.settingsPutExe(strings.TrimSpace(text)) },
 			})
 			settingsActions(k, func() {
 				kit.Button(k, kit.ButtonSpec{
-					ID: "exe-save", Kind: kit.TonalButton, Label: i18n.Text("save"), Disabled: !loaded,
+					ID: "exe-save", Kind: kit.TonalButton, Label: i18n.Text("actionSave"), Disabled: !loaded,
 					OnClick: func() { r.settingsPutExe(strings.TrimSpace(exe.text)) },
 				})
 			})
 		})
 		settingsCard(k, func() {
-			settingsHeader(k, "language", i18n.Text("applicationLanguage"), "")
+			settingsHeader(k, "language", i18n.Text("phoneApplicationLanguage"), "")
 			group := kit.ButtonGroupSpec{
 				ID: "language-group", Selected: language,
 				Segments: []kit.Segment{
-					{Value: remote.LanguageSystem, Label: i18n.Text("langSystem")},
-					{Value: remote.LanguageEnglish, Label: i18n.Text("setLangEnglish")},
-					{Value: remote.LanguageSimplifiedChinese, Label: i18n.Text("setLangChinese")},
+					{Value: remote.LanguageSystem, Label: i18n.Text("languageSystem")},
+					{Value: remote.LanguageEnglish, Label: englishName},
+					{Value: remote.LanguageSimplifiedChinese, Label: chineseName},
 				},
 			}
 			// The choice is what the computer keeps: it changes when the answer of the computer does.
@@ -80,14 +80,14 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 			})
 		})
 		settingsCard(k, func() {
-			settingsHeader(k, "globalScope", i18n.Text("setUILanguage"), i18n.Text("setUILanguageHelp"))
+			settingsHeader(k, "globalScope", i18n.Text("phoneSetUILanguage"), i18n.Text("phoneSetUILanguageHelp"))
 			ui.Column(k.Context).FillWidth().Children(func() {
 				settingsChoice(k, kit.ButtonGroupSpec{
 					ID: "screen-language-group", Selected: string(*screenLanguage),
 					Segments: []kit.Segment{
-						{Value: string(i18n.PreferenceSystem), Label: i18n.Text("langSystem")},
-						{Value: string(i18n.PreferenceEnglish), Label: i18n.Text("setLangEnglish")},
-						{Value: string(i18n.PreferenceChinese), Label: i18n.Text("setLangChinese")},
+						{Value: string(i18n.PreferenceSystem), Label: i18n.Text("languageSystem")},
+						{Value: string(i18n.PreferenceEnglish), Label: englishName},
+						{Value: string(i18n.PreferenceChinese), Label: chineseName},
 					},
 					OnSelect: func(value string) {
 						r.settingsSetScreenLanguage(k, screenLanguage, i18n.Preference(value))
@@ -97,13 +97,13 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 		})
 		settingsCard(k, func() {
 			kit.TextField(k, kit.TextFieldSpec{
-				ID: "env-field", Label: i18n.Text("extraEnv"), Helper: i18n.Text("setEnvHelp"), Error: env.problem, Text: &env.text,
+				ID: "env-field", Label: i18n.Text("settingsEnvironment"), Helper: i18n.Text("phoneSetEnvHelp"), Error: env.problem, Text: &env.text,
 				Monospace: true, Lines: 3, MaxLines: 8, Disabled: !loaded,
 				OnChange: func(string) { env.problem = "" },
 			})
 			settingsActions(k, func() {
 				kit.Button(k, kit.ButtonSpec{
-					ID: "env-save", Kind: kit.TonalButton, Label: i18n.Text("save"), Disabled: !loaded,
+					ID: "env-save", Kind: kit.TonalButton, Label: i18n.Text("actionSave"), Disabled: !loaded,
 					OnClick: func() { r.settingsPutEnv(env) },
 				})
 			})
@@ -179,7 +179,7 @@ func (r *Root) settingsSetScreenLanguage(k kit.Ctx, preference *i18n.Preference,
 	*preference = value
 	applyUILanguage(value)
 	if err := saveUILanguage(value); err != nil {
-		k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("setUIPrefFailed")})
+		k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("phoneSetUIPrefFailed")})
 	}
 }
 
@@ -188,7 +188,7 @@ func (r *Root) settingsPutExe(value string) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.PutSettings(ctx, remote.SettingsPatch{VfoxExecutable: &value})
 		return err
-	}, "saved")
+	}, "settingsSaved")
 }
 
 // settingsPutLanguage saves the language of the application: system, english or
@@ -197,7 +197,7 @@ func (r *Root) settingsPutLanguage(language string) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.PutSettings(ctx, remote.SettingsPatch{Language: &language})
 		return err
-	}, "saved")
+	}, "settingsSaved")
 }
 
 // settingsPutEnv saves the extra environment that the field holds, read as the
@@ -215,5 +215,5 @@ func (r *Root) settingsPutEnv(field *settingsDraft) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.PutSettings(ctx, remote.SettingsPatch{ExtraEnvironment: &env})
 		return err
-	}, "saved")
+	}, "settingsSaved")
 }

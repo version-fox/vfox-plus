@@ -125,7 +125,7 @@ func (r *Root) linkPicks(picks []systemPick, done string) {
 		var said string
 		switch {
 		case len(added) > 0:
-			said = message("systemAdding", "name", strings.Join(added, ", "))
+			said = i18n.Text("systemAdding", "name", strings.Join(added, ", "))
 		case queued > 0 && done != "":
 			said = i18n.Text(done)
 		}
@@ -211,10 +211,7 @@ func (r *Root) say(text string) {
 // each with its folder, and the plugins that are added first, and then links them;
 // agreed runs once the person agreed.
 func (r *Root) confirmLinkSelected(env *kit.Env, picks []systemPick, agreed func()) {
-	title := message("systemLinkTitle", "count", len(picks))
-	if len(picks) == 1 {
-		title = i18n.Text("systemLinkTitleOne")
-	}
+	title := i18n.Text("systemLinkTitle", "count", len(picks))
 	var adding []string
 	lines := make([]string, len(picks))
 	for i, pick := range picks {
@@ -231,7 +228,7 @@ func (r *Root) confirmLinkSelected(env *kit.Env, picks []systemPick, agreed func
 				ui.Column(c.Context).Gap(12).Children(func() {
 					kit.Label(c, i18n.Text("systemLinkBody"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
 					if len(adding) > 0 {
-						kit.Label(c, message("systemAddsPlugins", "names", strings.Join(adding, ", ")),
+						kit.Label(c, i18n.Text("systemAddsPlugins", "names", strings.Join(adding, ", ")),
 							kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable())
 					}
 					for i, line := range lines {
@@ -242,13 +239,13 @@ func (r *Root) confirmLinkSelected(env *kit.Env, picks []systemPick, agreed func
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: close})
+					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: i18n.Text("link"), OnClick: func() {
+					kit.Button(c, kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: i18n.Text("linkConfirm"), OnClick: func() {
 						close()
 						agreed()
-						r.linkPicks(picks, "statusQueued")
+						r.linkPicks(picks, "phoneStatusQueued")
 					}})
 				},
 			},

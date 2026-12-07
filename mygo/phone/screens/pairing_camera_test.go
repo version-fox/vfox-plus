@@ -139,7 +139,7 @@ func TestTheCameraIsReleasedOnce(t *testing.T) {
 	cameras := countCameras(root)
 	tt := ui.NewTester(root.View, 480, 900)
 	clickText(t, tt, "Photo")
-	clickText(t, tt, i18n.TextIn(i18n.English, "cancel"))
+	clickText(t, tt, i18n.TextIn(i18n.English, "actionCancel"))
 	cameras.check(t, tt, "cancelled", 1, 1)
 
 	page := &pairReading{camOn: true, camera: countedCamera{cameras}}

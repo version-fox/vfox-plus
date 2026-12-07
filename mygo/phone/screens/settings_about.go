@@ -37,9 +37,9 @@ const licenseChunk = 20
 func (r *Root) settingsAboutSection(k kit.Ctx) {
 	cs := k.Colors()
 	ui.Column(k.Context).Gap(2).Children(func() {
-		kit.GroupHeader(k, i18n.Text("setAbout"), nil)
+		kit.GroupHeader(k, i18n.Text("settingsAbout"), nil)
 		kit.ListGroup(k, kit.ListItemSpec{
-			ID: "licenses", Leading: settingsLeading(k, "license"), Title: i18n.Text("setLicenses"),
+			ID: "licenses", Leading: settingsLeading(k, "license"), Title: i18n.Text("aboutLicenses"),
 			Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) },
 			OnClick:  r.showLicenses,
 		})
@@ -65,14 +65,14 @@ func (r *Root) showLicenses() {
 		style := kit.Type(kit.BodySmall)
 		list.Key = func(i int) any { return i }
 		return kit.DialogSpec{
-			Title: i18n.Text("setLicenses"), Tall: true,
+			Title: i18n.Text("aboutLicenses"), Tall: true,
 			Content: func() {
 				ui.List(k.Context, &list, len(chunks), func(i int) {
 					kit.Label(k, chunks[i], style, cs.OnSurfaceVariant, kit.Selectable(), kit.Monospace(), kit.Breakable())
 				}).Grow(1)
 			},
 			Actions: []func(){func() {
-				kit.Button(k, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("close"), OnClick: closeDialog})
+				kit.Button(k, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: closeDialog})
 			}},
 		}
 	})

@@ -42,7 +42,7 @@ func (r *Root) suggestions(k kit.Ctx, folders []string, added func()) {
 			Subtitle: folder,
 			Trailing: func() {
 				kit.Button(k, kit.ButtonSpec{
-					ID: "add", Kind: kit.TonalButton, Label: i18n.Text("addShort"),
+					ID: "add", Kind: kit.TonalButton, Label: i18n.Text("projectsAddSuggestion"),
 					OnClick: func() {
 						r.Do(func(ctx context.Context) error {
 							return r.sayRefusal(r.service.AddProject(ctx, folder))
@@ -64,10 +64,10 @@ func (r *Root) openAddProject() {
 		list, _ := r.service.Projects().Value()
 		return kit.DialogSpec{
 			Icon:  "addProject",
-			Title: i18n.Text("addProject"),
+			Title: i18n.Text("projectsAddTitle"),
 			Content: func() {
 				if len(list.Suggestions) == 0 {
-					kit.Label(c, i18n.Text("addProjectNone"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant,
+					kit.Label(c, i18n.Text("phoneAddProjectNone"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant,
 						kit.Breakable(), kit.Centered())
 					return
 				}
@@ -80,7 +80,7 @@ func (r *Root) openAddProject() {
 				})
 			},
 			Actions: []func(){func() {
-				kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("close"), OnClick: close})
+				kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: close})
 			}},
 		}
 	})
@@ -89,8 +89,8 @@ func (r *Root) openAddProject() {
 // confirmRemoveProject asks before a project is removed from the list, whose files
 // stay, and closes its page.
 func (r *Root) confirmRemoveProject(path string) {
-	r.confirmDialog(r.env, "removeProject/"+path, "close", i18n.Text("removeFromList"), i18n.Text("filesStay"),
-		i18n.Text("remove"), false, func() {
+	r.confirmDialog(r.env, "removeProject/"+path, "close", i18n.Text("projectsRemove"), i18n.Text("phoneFilesStay"),
+		i18n.Text("phoneProjectRemove"), false, func() {
 			r.Do(func(ctx context.Context) error {
 				return r.service.RemoveProject(ctx, path)
 			}, "")
@@ -155,7 +155,7 @@ func (r *Root) openAddTool(path string) {
 		}
 		return kit.DialogSpec{
 			Icon:    "add",
-			Title:   i18n.Text("addTool"),
+			Title:   i18n.Text("projectsAddTool"),
 			OnClose: call.leave,
 			Content: func() {
 				if state.problem != "" {
@@ -165,7 +165,7 @@ func (r *Root) openAddTool(path string) {
 				case !loaded:
 					kit.Label(c, i18n.Text("loading"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Centered())
 				case len(installed) == 0:
-					kit.Label(c, i18n.Text("addToolNone"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant,
+					kit.Label(c, i18n.Text("projectsAddToolEmpty"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant,
 						kit.Breakable(), kit.Centered())
 				default:
 					addToolFields(c, form, installed, call.edited)
@@ -175,7 +175,7 @@ func (r *Root) openAddTool(path string) {
 				sdkCancelAction(c, close),
 				func() {
 					kit.Button(c, kit.ButtonSpec{
-						ID: "addToolConfirm", Kind: kit.FilledButton, Label: i18n.Text("addTool"),
+						ID: "addToolConfirm", Kind: kit.FilledButton, Label: i18n.Text("projectsAddTool"),
 						Disabled: len(installed) == 0 || state.busy,
 						OnClick: func() {
 							r.submitTask(call, useInProjectRequest(path, form.sdk, form.version))
@@ -208,11 +208,11 @@ func addToolFields(c kit.Ctx, form *addToolForm, installed []remote.InstalledSdk
 		})
 	}
 	ui.Column(c.Context).Width(width).Gap(16).Children(func() {
-		field("toolPlugin", i18n.Text("addToolPlugin"), form.sdk, plugins, func(sdk string) {
+		field("toolPlugin", i18n.Text("projectsAddToolPlugin"), form.sdk, plugins, func(sdk string) {
 			form.sdk, form.version = sdk, ""
 			changed()
 		})
-		field("toolVersion", i18n.Text("addToolVersion"), form.version, versions, func(version string) {
+		field("toolVersion", i18n.Text("projectsAddToolVersion"), form.version, versions, func(version string) {
 			form.version = version
 			changed()
 		})

@@ -89,7 +89,7 @@ func (v environmentView) stripShown() bool {
 func environmentName(e remote.Environment) string {
 	switch {
 	case e.ID == remote.LocalEnvironment:
-		return i18n.Text("envThisComputer")
+		return i18n.Text("environmentLocal")
 	case e.Name != "":
 		return e.Name
 	}
@@ -129,11 +129,11 @@ func environmentAbout(e remote.Environment) string {
 	var parts []string
 	switch environmentKind(e) {
 	case remote.EnvironmentWSL:
-		parts = append(parts, i18n.Text("envKindWsl"))
+		parts = append(parts, i18n.Text("environmentKindWsl"))
 	case remote.EnvironmentContainer:
-		parts = append(parts, i18n.Text("envKindContainer"))
+		parts = append(parts, i18n.Text("environmentKindContainer"))
 	case remote.EnvironmentSSH:
-		parts = append(parts, i18n.Text("envKindSsh"))
+		parts = append(parts, i18n.Text("environmentKindSsh"))
 	}
 	if e.Detail != "" {
 		parts = append(parts, e.Detail)
@@ -148,37 +148,36 @@ func environmentState(e remote.Environment, starting bool, vfox *remote.VfoxStat
 	local := e.ID == remote.LocalEnvironment
 	switch {
 	case starting && isSSH(e):
-		return i18n.Text("envConnecting")
+		return i18n.Text("environmentConnecting")
 	case starting:
-		return i18n.Text("envStarting")
+		return i18n.Text("environmentStarting")
 	case !e.Running && isSSH(e) && e.Failure != nil:
 		return sshShortFailure(e.Failure.Reason)
 	case !e.Running && isSSH(e):
-		return i18n.Text("envNotConnected")
+		return i18n.Text("environmentNotConnected")
 	case !e.Running && !local:
-		return i18n.Text("envStopped")
+		return i18n.Text("environmentStopped")
 	case vfox == nil && local:
 		return ""
 	case vfox == nil:
-		return i18n.Text("envRunning")
+		return i18n.Text("environmentRunning")
 	}
-	version := strings.NewReplacer("{version}", vfox.Version)
 	switch vfox.Availability {
 	case remote.AvailabilityReady:
-		return version.Replace(i18n.Text("vfoxVersion"))
+		return i18n.Text("homeSubtitle", "version", vfox.Version)
 	case remote.AvailabilityOutdated:
-		return version.Replace(i18n.Text("envOutdated"))
+		return i18n.Text("environmentOutdated", "version", vfox.Version)
 	case remote.AvailabilityNotFound:
-		return i18n.Text("envNoVfox")
+		return i18n.Text("environmentNoVfox")
 	case remote.AvailabilityBroken:
 		if isSSH(e) && e.Failure != nil {
 			return sshShortFailure(e.Failure.Reason)
 		}
-		return i18n.Text("envBroken")
+		return i18n.Text("environmentBroken")
 	case remote.AvailabilityStopped:
-		return i18n.Text("envStopped")
+		return i18n.Text("environmentStopped")
 	}
-	return i18n.Text("envChecking")
+	return i18n.Text("environmentChecking")
 }
 
 // environmentHealth marks how an environment is.
@@ -233,7 +232,7 @@ func (r *Root) environmentStrip(k kit.Ctx, view environmentView) {
 			item.OnClick = r.openEnvironments
 			item.Trailing = func() {
 				kit.IconButton(k, kit.IconButtonSpec{
-					ID: "switchEnvironment", Icon: "envSwitch", Tooltip: i18n.Text("envSwitch"), OnClick: r.openEnvironments,
+					ID: "switchEnvironment", Icon: "envSwitch", Tooltip: i18n.Text("environmentSwitch"), OnClick: r.openEnvironments,
 				})
 			}
 		}
@@ -280,10 +279,10 @@ func (r *Root) environmentMessage(k kit.Ctx, view environmentView, show func(kit
 	}
 	e := view.chosen
 	local := e.ID == remote.LocalEnvironment
-	named := strings.NewReplacer("{name}", environmentName(e))
+	named := environmentName(e)
 	retry := func() {
 		kit.Button(k, kit.ButtonSpec{
-			ID: "environmentRetry", Kind: kit.TonalButton, Label: i18n.Text("retry"), Icon: "retry", OnClick: r.refreshEnvironments,
+			ID: "environmentRetry", Kind: kit.TonalButton, Label: i18n.Text("actionRetry"), Icon: "retry", OnClick: r.refreshEnvironments,
 		})
 	}
 	services := k.Services()
@@ -306,23 +305,23 @@ func (r *Root) environmentMessage(k kit.Ctx, view environmentView, show func(kit
 	switch view.vfox.Availability {
 	case remote.AvailabilityStopped:
 		show(kit.StatusSpec{
-			Icon: environmentIcon(e), Title: named.Replace(i18n.Text("envStoppedTitle")), Body: i18n.Text("envStoppedBody"),
+			Icon: environmentIcon(e), Title: i18n.Text("environmentStoppedTitle", "name", named), Body: i18n.Text("environmentStoppedBody"),
 			Actions: []func(){func() { r.environmentStartButton(k, e) }},
 		})
 	case remote.AvailabilityNotFound:
-		title, body := named.Replace(i18n.Text("envNoVfoxTitle")), i18n.Text("envNoVfoxBody")
+		title, body := i18n.Text("environmentNoVfoxTitle", "name", named), i18n.Text("environmentNoVfoxBody")
 		if local {
-			title, body = i18n.Text("vfoxMissingTitle"), i18n.Text("vfoxMissingBody")
+			title, body = i18n.Text("phoneVfoxMissingTitle"), i18n.Text("phoneVfoxMissingBody")
 		}
 		show(kit.StatusSpec{Icon: "notFound", Title: title, Body: body, Actions: actions()})
 	case remote.AvailabilityBroken:
-		title := named.Replace(i18n.Text("envBrokenTitle"))
+		title := i18n.Text("environmentBrokenTitle", "name", named)
 		if local {
-			title = i18n.Text("vfoxBrokenTitle")
+			title = i18n.Text("phoneVfoxBrokenTitle")
 		}
 		show(kit.StatusSpec{Icon: "error", IsError: true, Title: title, Body: view.vfox.Error, Actions: actions()})
 	default:
-		kit.LoadingMessage(k, "", i18n.Text("envChecking"))
+		kit.LoadingMessage(k, "", i18n.Text("environmentChecking"))
 	}
 }
 
@@ -330,9 +329,9 @@ func (r *Root) environmentMessage(k kit.Ctx, view environmentView, show func(kit
 // an SSH host, which only the user asks for.
 func (r *Root) environmentStartButton(k kit.Ctx, e remote.Environment) {
 	starting := r.environmentStarting(e)
-	label, busy, icon := "envStart", "envStarting", "envStart"
+	label, busy, icon := "environmentStart", "environmentStarting", "envStart"
 	if isSSH(e) {
-		label, busy, icon = "envConnect", "envConnecting", "envConnect"
+		label, busy, icon = "environmentConnect", "environmentConnecting", "envConnect"
 	}
 	if starting {
 		label = busy
@@ -350,19 +349,19 @@ func (r *Root) openEnvironments() {
 		list, _ := r.service.Environments().Value()
 		return kit.DialogSpec{
 			Icon:  "envSwitch",
-			Title: i18n.Text("envTitle"),
+			Title: i18n.Text("environmentTitle"),
 			Content: func() {
 				r.environmentChoices(c, list, close)
 			},
 			Actions: []func(){
 				func() {
 					kit.Button(c, kit.ButtonSpec{
-						ID: "environmentsRefresh", Kind: kit.TextButton, Label: i18n.Text("refresh"), Icon: "refresh",
+						ID: "environmentsRefresh", Kind: kit.TextButton, Label: i18n.Text("actionRefresh"), Icon: "refresh",
 						Disabled: list.Discovering, OnClick: r.refreshEnvironments,
 					})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "environmentsClose", Kind: kit.TextButton, Label: i18n.Text("close"), OnClick: close})
+					kit.Button(c, kit.ButtonSpec{ID: "environmentsClose", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: close})
 				},
 			},
 		}
@@ -375,8 +374,8 @@ func (r *Root) environmentChoices(c kit.Ctx, list remote.Environments, close fun
 	ui.Column(c.Context).Gap(8).Children(func() {
 		if list.Discovering {
 			ui.Row(c.Key("discovering")).Gap(12).AlignItems(ui.Center).Children(func() {
-				kit.LoadingIndicator(c, kit.LoadingSpec{ID: "discovering", Size: 24, Label: i18n.Text("envDiscovering")})
-				kit.Label(c, i18n.Text("envDiscovering"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant).Grow(1).Shrink(1)
+				kit.LoadingIndicator(c, kit.LoadingSpec{ID: "discovering", Size: 24, Label: i18n.Text("environmentDiscovering")})
+				kit.Label(c, i18n.Text("environmentDiscovering"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant).Grow(1).Shrink(1)
 			})
 		}
 		ui.Scroll(c.Context).MaxHeight(360).Children(func() {
@@ -467,7 +466,7 @@ func (r *Root) leaveAGoneEnvironment(k kit.Ctx) {
 	}
 	r.service.SelectEnvironment(remote.LocalEnvironment)
 	r.app.SelectTab(r.app.Tab())
-	k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("envGone")})
+	k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("phoneEnvGone")})
 }
 
 // refreshEnvironments has the computer look for the environments again, which checks

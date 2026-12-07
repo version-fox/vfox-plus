@@ -77,7 +77,7 @@ func (r *Root) systemActions(k kit.Ctx) []func() {
 			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "systemScanning", Size: 40, Label: i18n.Text("systemScanning")})
 			return
 		}
-		kit.IconButton(k, kit.IconButtonSpec{ID: "systemRefresh", Icon: "refresh", Tooltip: i18n.Text("refresh"), OnClick: r.service.RescanSystem})
+		kit.IconButton(k, kit.IconButtonSpec{ID: "systemRefresh", Icon: "refresh", Tooltip: i18n.Text("actionRefresh"), OnClick: r.service.RescanSystem})
 	}}
 }
 
@@ -91,7 +91,7 @@ func (r *Root) systemPage(k kit.Ctx) {
 		statusView(k, kit.StatusSpec{
 			Icon: "error", IsError: true, Title: noticeText(app.KindOf(resource.Err())),
 			Actions: []func(){func() {
-				kit.Button(k, kit.ButtonSpec{ID: "systemRetry", Kind: kit.TonalButton, Label: i18n.Text("retry"), OnClick: r.service.RescanSystem})
+				kit.Button(k, kit.ButtonSpec{ID: "systemRetry", Kind: kit.TonalButton, Label: i18n.Text("actionRetry"), OnClick: r.service.RescanSystem})
 			}},
 		})
 	case !loaded:
@@ -101,7 +101,7 @@ func (r *Root) systemPage(k kit.Ctx) {
 	case value.Outside != nil:
 		r.systemOutside(k, value)
 	case len(value.Plugins) == 0 && len(value.Suggestions) == 0 && !value.Scanning:
-		statusView(k, kit.StatusSpec{Icon: "detect", Shape: shapes.ShapeClover4, Title: i18n.Text("systemNoPlugins")})
+		statusView(k, kit.StatusSpec{Icon: "detect", Shape: shapes.ShapeClover4, Title: i18n.Text("phoneSystemNoPlugins")})
 	default:
 		r.systemOlder(k, value)
 	}
@@ -121,7 +121,7 @@ func (r *Root) systemOlder(k kit.Ctx, value remote.System) {
 			case len(links) > 0:
 				r.systemFound(k, value, links)
 			case !value.Scanning && len(value.Plugins) > 0:
-				kit.Label(k, i18n.Text("systemNone"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Margin(8, 16)
+				kit.Label(k, i18n.Text("phoneSystemNone"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Margin(8, 16)
 			}
 			r.systemSuggestions(k, value.Suggestions)
 			problems.groups(k)
@@ -155,7 +155,7 @@ func (r *Root) systemProblemsOf(k kit.Ctx, plugins []remote.PluginDetection) sys
 			problems.looking = append(problems.looking, name)
 		case remote.DetectionUnsupported:
 			problems.unsupported = append(problems.unsupported, kit.ListItemSpec{
-				ID: "unsupported/" + name, Title: name, Subtitle: i18n.Text("systemCannotLook"), Wrap: true,
+				ID: "unsupported/" + name, Title: name, Subtitle: i18n.Text("phoneSystemCannotLook"), Wrap: true,
 				Leading: func(ui.Color) { sdkAvatar(k, name, 40) }, Trailing: manual,
 			})
 		case remote.DetectionFailed:
@@ -168,7 +168,7 @@ func (r *Root) systemProblemsOf(k kit.Ctx, plugins []remote.PluginDetection) sys
 					// The buttons go one under the other where both do not fit a line.
 					ui.Row(k.Context).Wrap().Gap(4).GapY(4).AlignItems(ui.Center).MaxWidthPercent(100).MinWidth(0).Children(func() {
 						kit.IconButton(k, kit.IconButtonSpec{
-							ID: "retry/" + name, Icon: "refresh", Tooltip: i18n.Text("retry"), OnClick: func() { r.detectAgain(name) },
+							ID: "retry/" + name, Icon: "refresh", Tooltip: i18n.Text("actionRetry"), OnClick: func() { r.detectAgain(name) },
 						})
 						manual()
 					})
@@ -212,7 +212,7 @@ func systemLookingLine(k kit.Ctx, looking []string) {
 	}
 	text := i18n.Text("systemScanning")
 	if len(looking) <= 4 {
-		text = message("systemScanningPlugins", "names", strings.Join(looking, ", "))
+		text = i18n.Text("systemScanningPlugins", "names", strings.Join(looking, ", "))
 	}
 	kit.Label(k, text, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable()).Margin(0, 16)
 }
@@ -231,7 +231,7 @@ func (r *Root) systemFound(k kit.Ctx, value remote.System, links []remote.TaskRe
 		}
 		env := k.Env
 		kit.Button(k, kit.ButtonSpec{
-			ID: "linkAll", Kind: kit.TextButton, Label: message("systemLinkAllCounted", "count", len(links)),
+			ID: "linkAll", Kind: kit.TextButton, Label: i18n.Text("phoneSystemLinkAllCounted", "count", len(links)),
 			OnClick: func() { r.confirmLinkAll(env, links) },
 		})
 	})
@@ -244,7 +244,7 @@ func (r *Root) systemFound(k kit.Ctx, value remote.System, links []remote.TaskRe
 			Leading: func(ui.Color) { sdkAvatar(k, link.Sdk, 40) },
 			Trailing: func() {
 				kit.Button(k, kit.ButtonSpec{
-					ID: "link/" + strconv.Itoa(i), Kind: kit.TonalButton, Icon: "link", Label: i18n.Text("link"),
+					ID: "link/" + strconv.Itoa(i), Kind: kit.TonalButton, Icon: "link", Label: i18n.Text("detectLink"),
 					OnClick: func() { r.queueTask(link) },
 				})
 			},
@@ -260,8 +260,8 @@ func (r *Root) confirmLinkAll(env *kit.Env, links []remote.TaskRequest) {
 	for i, link := range links {
 		lines[i] = link.Sdk + "@" + link.Version + " ← " + link.Path
 	}
-	r.confirmDialog(env, "linkAll", "link", message("systemLinkTitle", "count", len(links)),
-		i18n.Text("systemLinkBody")+"\n\n"+strings.Join(lines, "\n"), i18n.Text("link"), false, func() {
+	r.confirmDialog(env, "linkAll", "link", i18n.Text("systemLinkTitle", "count", len(links)),
+		i18n.Text("systemLinkBody")+"\n\n"+strings.Join(lines, "\n"), i18n.Text("linkConfirm"), false, func() {
 			for _, link := range links {
 				r.queueTask(link)
 			}
@@ -292,7 +292,7 @@ func (r *Root) suggestionItem(k kit.Ctx, plugin string, commands []remote.Comman
 	}
 	return kit.ListItemSpec{
 		ID: "suggestion/" + plugin, Title: plugin, Wrap: true,
-		Subtitle: message("systemSuggestion", "commands", strings.Join(found, ", ")), SubtitleLines: 3,
+		Subtitle: i18n.Text("systemSuggestion", "commands", strings.Join(found, ", ")), SubtitleLines: 3,
 		Leading: func(ui.Color) { sdkAvatar(k, plugin, 40) },
 		Trailing: func() {
 			kit.Button(k, kit.ButtonSpec{
@@ -313,11 +313,11 @@ func skippedItem(k kit.Ctx, plugin string, skipped remote.Skipped) kit.ListItemS
 	why := skipped.Message
 	switch skipped.Reason {
 	case remote.SkippedInstalled:
-		why = message("systemSkippedInstalled", "version", skipped.Existing)
+		why = i18n.Text("systemSkippedInstalled", "version", skipped.Existing)
 	case remote.SkippedLinked:
-		why = message("systemSkippedLinked", "version", skipped.Existing)
+		why = i18n.Text("systemSkippedLinked", "version", skipped.Existing)
 	case remote.SkippedAlias:
-		why = message("systemSkippedAlias", "version", skipped.Version)
+		why = i18n.Text("systemSkippedAlias", "version", skipped.Version)
 	}
 	// Why is said whole, however long its version and its path are.
 	return kit.ListItemSpec{

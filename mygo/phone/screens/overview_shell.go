@@ -273,7 +273,7 @@ func (r *Root) shellDetail(k kit.Ctx, s shells.Shell, state *shellState, last bo
 			kit.Label(k, s.Path, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
 		}
 		if s.ActivatedIn != "" {
-			say(message("shellActivatedIn", "file", s.ActivatedIn))
+			say(i18n.Text("shellActivatedIn", "file", s.ActivatedIn))
 		}
 		if s.State != shells.StateActive && s.ActivatedIn == "" && s.Command != "" {
 			say(activationInstruction(remote.Activation{Name: phoneShellName(s), Kind: string(s.Kind), File: s.File}))
@@ -282,7 +282,7 @@ func (r *Root) shellDetail(k kit.Ctx, s shells.Shell, state *shellState, last bo
 				ui.Row(k.Context).Children(func() {
 					services := k.Services()
 					kit.Button(k, kit.ButtonSpec{
-						ID: "activationScript", Kind: kit.TextButton, Label: i18n.Text("shellGetScript"), Icon: "openInNew",
+						ID: "activationScript", Kind: kit.TextButton, Label: i18n.Text("homeShellGetScript"), Icon: "openInNew",
 						OnClick: func() { r.sdkOpenLink(services, s.URL) },
 					})
 				})
@@ -310,7 +310,7 @@ func shellNoteText(note shells.Note) string {
 	if key == "" {
 		return string(note.Kind)
 	}
-	return message(key, "value", note.Value, "file", note.File)
+	return i18n.Text(key, "value", note.Value, "file", note.File)
 }
 
 // copyCommand is a command in the monospaced font with the button that copies it,
@@ -335,7 +335,7 @@ func (r *Root) copyCommand(k kit.Ctx, id, command string, state *shellState) {
 				kit.IconButton(k, kit.IconButtonSpec{
 					ID:      "copyCommand",
 					Icon:    icon,
-					Tooltip: i18n.Text("copyCommand"),
+					Tooltip: i18n.Text("actionCopy"),
 					OnClick: func() {
 						services.WriteClipboard(command)
 						state.command, state.copied = command, time.Now()
@@ -363,11 +363,11 @@ func activationOf(activations []remote.Activation, shell string) remote.Activati
 func activationInstruction(activation remote.Activation) string {
 	switch activation.Kind {
 	case remote.ActivationOnce:
-		return strings.ReplaceAll(i18n.Text("shellOnce"), "{shell}", activation.Name)
+		return i18n.Text("homeShellOnce", "shell", activation.Name)
 	case remote.ActivationScript:
-		return i18n.Text("shellScript")
+		return i18n.Text("homeShellScript")
 	}
-	return strings.ReplaceAll(i18n.Text("shellStartup"), "{file}", activation.File)
+	return i18n.Text("homeShellBody", "file", activation.File)
 }
 
 // shellCard says how a terminal of the computer comes to use the versions that vfox
@@ -392,12 +392,12 @@ func (r *Root) shellCard(k kit.Ctx, inventory app.Resource[remote.Inventory], st
 		Color:   cs.SurfaceContainerHighest,
 		Radius:  kit.CornerLarge,
 		Content: cs.OnSurface,
-		Name:    i18n.Text("shellTitle"),
+		Name:    i18n.Text("homeShellTitle"),
 		Children: func() {
 			ui.Column(k.Context).Padding(16).Gap(12).Children(func() {
 				ui.Row(k.Context).Gap(12).Children(func() {
 					kit.Icon(k, "terminal", 24, cs.Primary, 0)
-					kit.Label(k, i18n.Text("shellTitle"), kit.Emph(kit.TitleMedium), cs.OnSurface, kit.Heading()).Grow(1).Shrink(1)
+					kit.Label(k, i18n.Text("homeShellTitle"), kit.Emph(kit.TitleMedium), cs.OnSurface, kit.Heading()).Grow(1).Shrink(1)
 				})
 				ui.Row(k.Context).Children(func() {
 					kit.Dropdown(k, kit.DropdownSpec{
@@ -415,7 +415,7 @@ func (r *Root) shellCard(k kit.Ctx, inventory app.Resource[remote.Inventory], st
 						kit.Button(k, kit.ButtonSpec{
 							ID:      "activationScript",
 							Kind:    kit.TextButton,
-							Label:   i18n.Text("shellGetScript"),
+							Label:   i18n.Text("homeShellGetScript"),
 							Icon:    "openInNew",
 							OnClick: func() { r.sdkOpenLink(services, chosen.URL) },
 						})

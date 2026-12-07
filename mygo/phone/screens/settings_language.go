@@ -28,6 +28,13 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 )
 
+// The names of the languages, each in its own language, as the desktop writes them:
+// they are not translated, and so are not in the catalogues (docs/en/dev/i18n.md).
+const (
+	englishName = "English"
+	chineseName = "简体中文"
+)
+
 // uiLanguageFile is the file of the interface language, which the phone keeps in
 // its configuration directory, next to the saved computer. It is a preference of
 // this phone only: the language of the computer is set on the computer.

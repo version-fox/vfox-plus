@@ -16,7 +16,7 @@
 | `pairing/` | 配对链接、电脑证书的指纹，以及从照片中读出承载链接的二维码。 |
 | `remote/` | [远端协议](remote-protocol.md)的客户端。 |
 | `store/` | 应用在两次启动之间保存的内容。 |
-| `i18n/` | 文本，英文与简体中文。 |
+| `i18n/` | 屏幕的语言；屏幕说的是 `shared/i18n` 目录中的英文与简体中文消息（[国际化](i18n.md)）。 |
 | `internal/androidrecreate/` | 应用自带的安卓 Kotlin 代码，由 `mygo build` 编入应用：安卓重建 Activity 时（比如换了壁纸配色或打开粗体文字），不让 Activity 带着的链接再打开一次，并让系统返回键仍归应用处理；这两点 mygo 0.11.1 都做不到。 |
 | `resources/` | 图标的源文件。`vfxtool appicon` 在构建前写出它们（见[图标](#图标)）。 |
 | `mygo.json` | 应用本身：名称、标识 `dev.vfox.vfoxplus`、slug、版本、URL 协议 `vfoxplus`，以及安卓的自适应图标。 |

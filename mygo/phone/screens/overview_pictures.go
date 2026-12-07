@@ -23,10 +23,8 @@ package screens
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -46,26 +44,16 @@ const (
 	modeChoiceShare = 0.45
 )
 
-// message is the message of key, with each name of the pairs of names and values
-// of args put in.
-func message(key string, args ...any) string {
-	pairs := make([]string, 0, len(args))
-	for i := 0; i+1 < len(args); i += 2 {
-		pairs = append(pairs, "{"+fmt.Sprint(args[i])+"}", fmt.Sprint(args[i+1]))
-	}
-	return strings.NewReplacer(pairs...).Replace(i18n.Text(key))
-}
-
 // activityHeader is the title of what installs, with the choice of how it is
 // pictured, which the phone keeps, and the button that shows all tasks.
 func (r *Root) activityHeader(k kit.Ctx) {
 	width, _ := k.Size()
-	kit.GroupHeader(k, i18n.Text("activity"), func() {
+	kit.GroupHeader(k, i18n.Text("overviewActivity"), func() {
 		kit.ButtonGroup(k, kit.ButtonGroupSpec{
 			ID: "activityView", Selected: string(r.activityMode()), MaxWidth: width * modeChoiceShare, Collapse: true,
 			OnSelect:      r.chooseActivity,
-			Segments:      picture.ModeSegments(i18n.Text),
-			CollapsedName: func(name string) string { return message("activityView", "name", name) },
+			Segments:      picture.ModeSegments(func(key string) string { return i18n.Text(key) }),
+			CollapsedName: func(name string) string { return i18n.Text("activityView", "name", name) },
 		}).Margin(0, 4, 0, 0)
 		r.allTasksButton(k)
 	}).AlignItems(ui.Center)
@@ -75,23 +63,23 @@ func (r *Root) activityHeader(k kit.Ctx) {
 // the list of tasks, and under it the stages of the installation that it shows.
 func (r *Root) activity(k kit.Ctx, pipeline scene.Pipeline) {
 	parcel, shown := pipeline.Shown()
-	description := message("conveyorQueued", "count", len(pipeline.Queue))
+	description := i18n.Text("conveyorQueued", "count", len(pipeline.Queue))
 	if shown {
-		description = message(picture.ParcelMessage(parcel), "name", parcel.Sdk, "version", parcel.Version)
+		description = i18n.Text(picture.ParcelMessage(parcel), "name", parcel.Sdk, "version", parcel.Version)
 	}
 	words := picture.StageWords{
 		Names: [5]string{
 			i18n.Text("conveyorResolve"), i18n.Text("conveyorDownload"), i18n.Text("conveyorVerify"),
 			i18n.Text("conveyorUnpack"), i18n.Text("conveyorInstalled"),
 		},
-		Percent: func(percent int) string { return message("conveyorPercent", "percent", percent) },
+		Percent: func(percent int) string { return i18n.Text("conveyorPercent", "percent", percent) },
 		Done:    i18n.Text("conveyorStepDone"), Current: i18n.Text("conveyorStepCurrent"), Waiting: i18n.Text("conveyorStepWaiting"),
-		Failed: i18n.Text("conveyorFailed"), Cancelled: i18n.Text("statusCancelled"),
+		Failed: i18n.Text("conveyorFailed"), Cancelled: i18n.Text("taskStatusCancelled"),
 	}
 	picture.Activity(k, picture.ActivitySpec{
 		ID: "activity", Mode: r.activityMode(), Pipeline: pipeline, Description: description,
 		Words: words, Shelf: i18n.Text("conveyorShelf"),
-		Queued:   func(count int) string { return message("conveyorQueued", "count", count) },
+		Queued:   func(count int) string { return i18n.Text("conveyorQueued", "count", count) },
 		OnClick:  r.openTasks,
 		Sideways: true,
 	})
@@ -124,7 +112,7 @@ func (r *Root) mapCard(k kit.Ctx, m scene.Map) {
 		ID: "atlas", Map: m,
 		Bands:  [3]string{i18n.Text("mapProjects"), i18n.Text("mapVersions"), i18n.Text("mapPlugins")},
 		Global: i18n.Text("mapGlobal"),
-		Description: message("mapDescription", "projects", count[scene.KindProject], "versions", count[scene.KindVersion],
+		Description: i18n.Text("phoneMapDescription", "projects", count[scene.KindProject], "versions", count[scene.KindVersion],
 			"plugins", count[scene.KindPlugin]),
 		Describe: nodeSays,
 		OnOpen:   func(n scene.Node) { r.openNode(m, n) },
@@ -135,9 +123,9 @@ func (r *Root) mapCard(k kit.Ctx, m scene.Map) {
 // nodeSays says what a node of the map stands for.
 func nodeSays(n scene.Node) string {
 	key, args := picture.NodeMessage(n)
-	said := message(key, args...)
+	said := i18n.Text(key, args...)
 	if more := picture.NodeMore(n); more > 0 {
-		said = message("mapNodeMore", "node", said, "count", more)
+		said = i18n.Text("mapNodeMore", "node", said, "count", more)
 	}
 	return said
 }

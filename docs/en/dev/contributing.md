@@ -321,7 +321,10 @@ A `|` ends the cell of a table even inside code; write `\|` there.
 Add or change messages in [`shared/i18n/app_en.arb`](../../../shared/i18n/app_en.arb)
 with a `description` (and placeholder metadata), then translate them in
 [`app_zh.arb`](../../../shared/i18n/app_zh.arb). See [docs/i18n.md](i18n.md),
-including the glossary.
+including the glossary. The desktop application and the phone app both read them,
+from the copies that `vfxtool prepare --root mygo` makes in `mygo/assets`: run it
+again before the tests, which read the copies, and fail where a copy is not the file
+of the repository.
 
 ### Icons
 

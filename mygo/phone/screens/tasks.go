@@ -15,9 +15,6 @@
 package screens
 
 import (
-	"strconv"
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
@@ -47,10 +44,10 @@ func (r *Root) tasksPage(k kit.Ctx) {
 		case !loaded && res.Phase() == app.Failed:
 			ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
 				kit.StatusMessage(k, kit.StatusSpec{
-					Icon: "error", IsError: true, Title: i18n.Text("failed"),
+					Icon: "error", IsError: true, Title: i18n.Text("phoneFailed"),
 					Body: noticeText(app.KindOf(res.Err())),
 					Actions: []func(){func() {
-						kit.Button(k, kit.ButtonSpec{ID: "refresh", Kind: kit.TonalButton, Label: i18n.Text("refresh"), Icon: "refresh", OnClick: r.service.Refresh})
+						kit.Button(k, kit.ButtonSpec{ID: "refresh", Kind: kit.TonalButton, Label: i18n.Text("actionRefresh"), Icon: "refresh", OnClick: r.service.Refresh})
 					}},
 				})
 			})
@@ -60,12 +57,12 @@ func (r *Root) tasksPage(k kit.Ctx) {
 			})
 		case len(tasks) == 0:
 			ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-				kit.StatusMessage(k, kit.StatusSpec{Icon: "tasks", Title: i18n.Text("noTasks")})
+				kit.StatusMessage(k, kit.StatusSpec{Icon: "tasks", Title: i18n.Text("phoneNoTasks")})
 			})
 		default:
 			ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
 				if cut > 0 {
-					note := strings.NewReplacer("{count}", strconv.Itoa(len(tasks))).Replace(i18n.Text("taskListCapped"))
+					note := i18n.Text("phoneTaskListCapped", "count", len(tasks))
 					kit.Label(k, note, kit.Type(kit.BodySmall), k.Colors().OnSurfaceVariant, kit.Lines(2)).Margin(0, 16, 8, 16)
 				}
 				list.Key = func(row int) any { return tasks[row].ID }
@@ -101,9 +98,9 @@ func (r *Root) announceTasks(k kit.Ctx, watch *taskWatch) {
 		if failed && r.dockSays(ended.task) || ended.task.Status == remote.TaskSucceeded && onTasks {
 			continue
 		}
-		snack := kit.Snack{Text: ended.text, Action: i18n.Text("view"), OnAction: r.openTasks}
+		snack := kit.Snack{Text: ended.text, Action: i18n.Text("taskView"), OnAction: r.openTasks}
 		if failed {
-			snack.Persist, snack.Closable, snack.CloseLabel = true, true, i18n.Text("close")
+			snack.Persist, snack.Closable, snack.CloseLabel = true, true, i18n.Text("actionClose")
 		}
 		k.Env.ShowSnackbar(snack)
 	}
@@ -112,7 +109,7 @@ func (r *Root) announceTasks(k kit.Ctx, watch *taskWatch) {
 // taskClearButton forgets the finished tasks of the computer.
 func (r *Root) taskClearButton(k kit.Ctx) {
 	kit.Button(k, kit.ButtonSpec{
-		ID: "clear", Kind: kit.TextButton, Icon: "succeeded", Label: i18n.Text("clear"),
+		ID: "clear", Kind: kit.TextButton, Icon: "succeeded", Label: i18n.Text("tasksClearFinished"),
 		OnClick: r.taskClearFinished,
 	})
 }

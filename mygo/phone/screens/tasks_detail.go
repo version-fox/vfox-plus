@@ -68,7 +68,7 @@ func (r *Root) taskDetail(k kit.Ctx, id int, lines int, inList bool) {
 			kit.Label(k, i18n.Text("taskNoOutput"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant)
 		} else {
 			if shown < total {
-				note := strings.NewReplacer("{shown}", strconv.Itoa(shown), "{total}", strconv.Itoa(total)).Replace(i18n.Text("taskLogTail"))
+				note := i18n.Text("phoneTaskLogTail", "shown", shown, "total", total)
 				kit.Label(k, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 			}
 			// The output follows its end, unless the user has scrolled up from it.
@@ -82,13 +82,13 @@ func (r *Root) taskDetail(k kit.Ctx, id int, lines int, inList bool) {
 		ui.Row(k.Context).Gap(8).Wrap().Children(func() {
 			if taskActive(task.Status) {
 				kit.Button(k, kit.ButtonSpec{
-					ID: "cancel", Kind: kit.TonalButton, Label: i18n.Text("cancel"), Icon: "cancel",
+					ID: "cancel", Kind: kit.TonalButton, Label: i18n.Text("actionCancel"), Icon: "cancel",
 					OnClick: func() { r.taskCancel(id) },
 				})
 			}
 			if taskRetryable(task.Status) {
 				kit.Button(k, kit.ButtonSpec{
-					ID: "retry", Kind: kit.TonalButton, Label: i18n.Text("retry"), Icon: "retry",
+					ID: "retry", Kind: kit.TonalButton, Label: i18n.Text("actionRetry"), Icon: "retry",
 					OnClick: func() { r.taskRetry(id) },
 				})
 			}
@@ -100,15 +100,15 @@ func (r *Root) taskDetail(k kit.Ctx, id int, lines int, inList bool) {
 			}
 			if inList {
 				kit.Button(k, kit.ButtonSpec{
-					ID: "details", Kind: kit.TextButton, Label: i18n.Text("taskDetails"), Icon: "openInNew",
+					ID: "details", Kind: kit.TextButton, Label: i18n.Text("phoneTaskDetails"), Icon: "openInNew",
 					OnClick: func() { r.app.Push(app.Page{Kind: app.PageTask, Name: strconv.Itoa(id)}) },
 				})
 			}
 			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "copy", Icon: "copy", Tooltip: i18n.Text("taskCopyLog"),
+				ID: "copy", Icon: "copy", Tooltip: i18n.Text("phoneTaskCopyLog"),
 				OnClick: func() {
 					taskCopy(text)
-					k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("copied")})
+					k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("phoneCopied")})
 				},
 			})
 		})
@@ -138,8 +138,5 @@ func (r *Root) taskClearFinished() {
 
 // droppedLines says how many old lines of the output of a task are gone.
 func droppedLines(n int) string {
-	if n == 1 {
-		return i18n.Text("droppedOne")
-	}
-	return strings.ReplaceAll(i18n.Text("droppedMany"), "{n}", strconv.Itoa(n))
+	return i18n.Text("taskDroppedLines", "count", n)
 }

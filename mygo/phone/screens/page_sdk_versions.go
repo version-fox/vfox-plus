@@ -20,7 +20,6 @@ package screens
 import (
 	"cmp"
 	"slices"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -112,21 +111,21 @@ func sdkVersionTags(name, version string, current bool, marks remote.VersionMark
 ) []kit.TagSpec {
 	var tags []kit.TagSpec
 	if current {
-		tags = append(tags, kit.TagSpec{Label: i18n.Text("tagGlobal"), Emphasized: true})
+		tags = append(tags, kit.TagSpec{Label: i18n.Text("versionGlobal"), Emphasized: true})
 	}
 	for _, project := range projects {
 		for _, tool := range project.Tools {
 			if tool.Sdk == name && tool.Current == version {
-				tags = append(tags, kit.TagSpec{Label: strings.ReplaceAll(i18n.Text("tagInProject"), "{project}", project.Name)})
+				tags = append(tags, kit.TagSpec{Label: i18n.Text("versionInProject", "name", project.Name)})
 				break
 			}
 		}
 	}
 	if marks.LinkedTo != "" {
-		tags = append(tags, kit.TagSpec{Label: i18n.Text("tagLinked"), Icon: "link"})
+		tags = append(tags, kit.TagSpec{Label: i18n.Text("versionLinked"), Icon: "link"})
 	}
 	if marks.CopyOf != "" {
-		tags = append(tags, kit.TagSpec{Label: strings.ReplaceAll(i18n.Text("tagCopyOf"), "{version}", marks.CopyOf)})
+		tags = append(tags, kit.TagSpec{Label: i18n.Text("versionCopyOf", "version", marks.CopyOf)})
 	}
 	for _, alias := range sdkAliasesOf(marks, aliases, name, version) {
 		tags = append(tags, kit.TagSpec{Label: "@" + alias})
@@ -158,7 +157,7 @@ func (r *Root) sdkVersionRow(k kit.Ctx, name, version string, current, linked bo
 			OnClick: func() { r.sdkOpenAlias(name, version) },
 		},
 		kit.MenuItem{
-			Label:   i18n.Text("uninstall"),
+			Label:   i18n.Text("versionUninstall"),
 			Icon:    "uninstall",
 			Danger:  true,
 			OnClick: func() { r.sdkConfirmUninstall(name, version) },
@@ -182,7 +181,7 @@ func (r *Root) sdkVersionRow(k kit.Ctx, name, version string, current, linked bo
 						ID:    "sdkUse",
 						Kind:  kit.TonalButton,
 						Icon:  "globalScope",
-						Label: i18n.Text("use"),
+						Label: i18n.Text("phoneUse"),
 						OnClick: func() {
 							r.runTask(remote.TaskRequest{Operation: remote.RequestUse, Sdk: name, Version: version, Scope: remote.ScopeGlobal})
 						},
@@ -191,7 +190,7 @@ func (r *Root) sdkVersionRow(k kit.Ctx, name, version string, current, linked bo
 				kit.IconButton(k, kit.IconButtonSpec{
 					ID:      "sdkVersionMenu",
 					Icon:    "more",
-					Tooltip: i18n.Text("actions"),
+					Tooltip: i18n.Text("phoneActions"),
 					Menu:    menu,
 				})
 			})

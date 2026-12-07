@@ -135,7 +135,7 @@ func (p *pairReading) answer(status permissionflow.Status, err error) {
 	defer p.mu.Unlock()
 	switch {
 	case err != nil:
-		p.note = "pairCameraUnavailable"
+		p.note = "phonePairCameraUnavailable"
 	case status == permissionflow.Denied:
 		p.permission = pairPermissionDenied
 	default:
@@ -177,7 +177,7 @@ func (r *Root) pairStartCamera(p *pairReading) {
 		// The system keeps no permission for apps on this system, as on a desktop.
 		p.camOn = true
 	case err != nil:
-		p.setNote("pairCameraUnavailable")
+		p.setNote("phonePairCameraUnavailable")
 	case status == permissionflow.Granted:
 		p.camOn = true
 	case status == permissionflow.Denied:
@@ -231,7 +231,7 @@ func (r *Root) pairCameraPage(k kit.Ctx, p *pairReading) {
 			kit.Button(k, kit.ButtonSpec{
 				ID:       "shoot",
 				Kind:     kit.FilledButton,
-				Label:    i18n.Text("pairShoot"),
+				Label:    i18n.Text("phonePairShoot"),
 				Icon:     "qrCode",
 				Disabled: busy,
 				OnClick:  func() { r.pairTakePhoto(p) },
@@ -239,7 +239,7 @@ func (r *Root) pairCameraPage(k kit.Ctx, p *pairReading) {
 			kit.Button(k, kit.ButtonSpec{
 				ID:      "stopCamera",
 				Kind:    kit.TextButton,
-				Label:   i18n.Text("cancel"),
+				Label:   i18n.Text("actionCancel"),
 				OnClick: func() { p.camOn = false },
 			})
 		})
@@ -262,7 +262,7 @@ func (r *Root) releaseHiddenCamera() {
 func (r *Root) pairOpenCamera(p *pairReading) pairCamera {
 	cam, err := r.openCamera()
 	if err != nil {
-		p.setNote("pairCameraUnavailable")
+		p.setNote("phonePairCameraUnavailable")
 		return nil
 	}
 	return cam
@@ -295,7 +295,7 @@ func (r *Root) pairTakePhoto(p *pairReading) {
 		path, err := cam.TakePhoto(ctx)
 		var link, note string
 		if err != nil {
-			note = "pairPhotoFailed"
+			note = "phonePairPhotoFailed"
 		} else {
 			link, note = pairReadCode(path)
 		}
@@ -318,7 +318,7 @@ func (r *Root) pairPickPicture(p *pairReading) {
 		var link, note string
 		switch {
 		case err != nil:
-			note = "pairPickFailed"
+			note = "phonePairPickFailed"
 		case len(paths) == 0:
 			// The user went back, and chose nothing.
 		default:
@@ -339,18 +339,18 @@ func pairReadCode(path string) (string, string) {
 	// directory, not text that the user typed. Clean only normalises its spelling.
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
-		return "", "pairPhotoFailed"
+		return "", "phonePairPhotoFailed"
 	}
 	text, err := pairing.DecodeQR(data)
 	switch {
 	case err == nil:
 		return text, ""
 	case errors.Is(err, pairing.ErrNotPicture):
-		return "", "pairNotPicture"
+		return "", "phonePairNotPicture"
 	case errors.Is(err, pairing.ErrPictureTooLarge):
-		return "", "pairPictureTooLarge"
+		return "", "phonePairPictureTooLarge"
 	}
-	return "", "pairNoQRCode"
+	return "", "phonePairNoQRCode"
 }
 
 // pairCameraDenied asks the user to allow the camera in the system's settings, or to
@@ -361,19 +361,19 @@ func (r *Root) pairCameraDenied() {
 		return kit.DialogSpec{
 			Icon:      "warning",
 			IconError: true,
-			Title:     i18n.Text("pairCameraTitle"),
+			Title:     i18n.Text("phonePairCameraTitle"),
 			Content: func() {
-				kit.Label(c, i18n.Text("pairCameraBody"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant)
+				kit.Label(c, i18n.Text("phonePairCameraBody"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant)
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cameraCancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: close})
+					kit.Button(c, kit.ButtonSpec{ID: "cameraCancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
 				},
 				func() {
 					kit.Button(c, kit.ButtonSpec{
 						ID:    "cameraSettings",
 						Kind:  kit.FilledButton,
-						Label: i18n.Text("openSettings"),
+						Label: i18n.Text("phoneOpenSettings"),
 						Icon:  "settings",
 						OnClick: func() {
 							_ = permissionflow.OpenSettings(permissionflow.Camera)

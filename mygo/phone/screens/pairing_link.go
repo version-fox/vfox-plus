@@ -24,6 +24,10 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 )
 
+// addressHint is the hint of a field that takes a web address, which is not
+// translated.
+const addressHint = "https://…"
+
 // The deep link that opens the pairing page with a link:
 // vfoxplus://pair?link=<the pairing link, percent-encoded>.
 const (
@@ -102,7 +106,7 @@ func pairFieldHoldsLink(text string) bool {
 func (r *Root) pairPasteClipboard(clipboard ui.Services) string {
 	text := strings.TrimSpace(clipboard.ReadClipboard())
 	if text == "" {
-		return "pairClipboardEmpty"
+		return "phonePairClipboardEmpty"
 	}
 	r.linkText = text
 	return ""

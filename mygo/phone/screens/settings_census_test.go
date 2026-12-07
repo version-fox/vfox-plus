@@ -54,7 +54,7 @@ func censusSettings(t *testing.T, window phoneWindow) (*tsFake, *Root, *ui.Teste
 func censusPortField(t *testing.T, root *Root) *kit.Node {
 	t.Helper()
 	for _, n := range root.env.Reg.Nodes() {
-		if n.Role == kit.RoleTextField && n.Name == i18n.Text("webPort") {
+		if n.Role == kit.RoleTextField && n.Name == i18n.Text("settingsWebPort") {
 			return n
 		}
 	}
@@ -75,7 +75,7 @@ func TestTheSettingsAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 				t.Fatalf("no question about the port: %q", shownTexts(root))
 			}
 			censusScrolled(t, root, tt, window, "port-question")
-			press(t, root, tt, "", i18n.Text("setPortOk"))
+			press(t, root, tt, "", i18n.Text("webPortConfirmAction"))
 			pairWaitUntil(t, tt, "the refusal of the port", func() bool {
 				return censusPortField(t, root).Value() == "8443" && !root.env.HasDialog()
 			})

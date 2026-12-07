@@ -35,7 +35,7 @@ func sdkCancelAction(c kit.Ctx, close func()) func() {
 		kit.Button(c, kit.ButtonSpec{
 			ID:      "sdkCancel",
 			Kind:    kit.TextButton,
-			Label:   i18n.Text("cancel"),
+			Label:   i18n.Text("actionCancel"),
 			OnClick: close,
 		})
 	}
@@ -64,7 +64,7 @@ func (r *Root) sdkOpenAlias(name, version string) {
 		}
 		return kit.DialogSpec{
 			Icon:    "alias",
-			Title:   i18n.Text("aliasSet"),
+			Title:   i18n.Text("phoneAliasTitle"),
 			OnClose: call.leave,
 			Content: func() {
 				ui.Column(c.Context).Gap(16).Children(func() {
@@ -94,7 +94,7 @@ func (r *Root) sdkOpenAlias(name, version string) {
 					kit.Button(c, kit.ButtonSpec{
 						ID:       "sdkAliasSave",
 						Icon:     "alias",
-						Label:    i18n.Text("aliasSet"),
+						Label:    i18n.Text("aliasConfirm"),
 						Disabled: state.busy,
 						OnClick:  submit,
 					})
@@ -118,7 +118,7 @@ func (r *Root) sdkOpenVariable(name string, variable remote.Variable) {
 		switch {
 		case state.done:
 			close()
-			c.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("saved")})
+			c.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("settingsSaved")})
 		case state.dismissed:
 			close()
 		}
@@ -148,7 +148,7 @@ func (r *Root) sdkOpenVariable(name string, variable remote.Variable) {
 					}
 					kit.Label(c, variable.Key, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace())
 					if variable.Kind == remote.VariableURL || variable.Kind == remote.VariableText {
-						label := i18n.Text("address")
+						label := i18n.Text("variableAddress")
 						if variable.Kind == remote.VariableText {
 							label = i18n.Text("variableValue")
 						}
@@ -165,7 +165,7 @@ func (r *Root) sdkOpenVariable(name string, variable remote.Variable) {
 					} else if state.problem != "" {
 						kit.Label(c, state.problem, kit.Type(kit.BodyMedium), cs.Error)
 					}
-					kit.Label(c, i18n.Text("quickPicks"), kit.Type(kit.TitleSmall), cs.OnSurfaceVariant)
+					kit.Label(c, i18n.Text("variablePresets"), kit.Type(kit.TitleSmall), cs.OnSurfaceVariant)
 					ui.Row(c.Context).Wrap().Gap(8).GapY(8).Children(func() {
 						pick := func(id, label, to string) {
 							kit.FilterChip(c, kit.ChipSpec{
@@ -178,7 +178,7 @@ func (r *Root) sdkOpenVariable(name string, variable remote.Variable) {
 								},
 							})
 						}
-						pick("sdkDefaultValue", i18n.Text("defaultOption"), "")
+						pick("sdkDefaultValue", i18n.Text("variableDefaultOption"), "")
 						for _, preset := range variable.Presets {
 							pick("sdkPreset/"+preset.Value, preset.Name.In(chinese), preset.Value)
 						}
@@ -190,7 +190,7 @@ func (r *Root) sdkOpenVariable(name string, variable remote.Variable) {
 				func() {
 					kit.Button(c, kit.ButtonSpec{
 						ID:       "sdkVariableSave",
-						Label:    i18n.Text("save"),
+						Label:    i18n.Text("actionSave"),
 						Disabled: state.busy,
 						OnClick:  submit,
 					})
@@ -209,7 +209,7 @@ func (r *Root) sdkChangeVariable(env *kit.Env, name string, variable remote.Vari
 			err := r.service.SetVariable(ctx, name, variable.Key, value)
 			r.invalidate()
 			if err == nil {
-				r.say(i18n.Text("saved"))
+				r.say(i18n.Text("settingsSaved"))
 			}
 			return r.sayRefusal(err)
 		}, "")
@@ -224,7 +224,7 @@ func (r *Root) sdkChangeVariable(env *kit.Env, name string, variable remote.Vari
 // sdkConfirmVariable asks before a variable of the plugin name is set to a value from
 // a profile that the application of the computer did not ship, and then runs set.
 func (r *Root) sdkConfirmVariable(env *kit.Env, name string, variable remote.Variable, value string, set func()) {
-	body := strings.NewReplacer("{key}", variable.Key, "{value}", value).Replace(i18n.Text("variableConfirmBody"))
+	body := i18n.Text("variableConfirmBody", "key", variable.Key, "value", value)
 	r.confirmDialog(env, "sdkVariableConfirm/"+name+"/"+variable.Key, "warning",
 		i18n.Text("variableConfirmTitle"), body, i18n.Text("variableConfirmAction"), false, set)
 }
@@ -233,7 +233,7 @@ func (r *Root) sdkConfirmVariable(env *kit.Env, name string, variable remote.Var
 // then queues it. The question names the plugin and the version, and says what it
 // means for the version in use, which the inventory of the frame tells.
 func (r *Root) sdkConfirmUninstall(name, version string) {
-	r.sdkConfirmDelete("sdkUninstall/"+name+"/"+version, "uninstall", i18n.Text("uninstall"), name+"@"+version,
+	r.sdkConfirmDelete("sdkUninstall/"+name+"/"+version, "uninstall", i18n.Text("versionUninstall"), name+"@"+version,
 		func() string { return r.sdkUninstallBody(name, version) }, func() {
 			r.runTask(remote.TaskRequest{Operation: remote.RequestUninstall, Sdk: name, Version: version})
 		})
@@ -253,7 +253,7 @@ func (r *Root) sdkUninstallBody(name, version string) string {
 // installed, which the question counts, and then queues the removal. The page of the
 // plugin closes with it, since the plugin goes away.
 func (r *Root) sdkConfirmRemove(name string) {
-	r.sdkConfirmDelete("sdkRemove/"+name, "removePlugin", i18n.Text("remove"), name,
+	r.sdkConfirmDelete("sdkRemove/"+name, "removePlugin", i18n.Text("sdkRemoveConfirm"), name,
 		func() string { return r.sdkRemoveBody(name) }, func() {
 			r.runTask(remote.TaskRequest{Operation: remote.RequestRemove, Sdk: name})
 			if top, ok := r.app.Top(); ok && top.Kind == app.PageSDK && top.Name == name {
@@ -302,15 +302,8 @@ func (r *Root) sdkConfirmDelete(id, icon, label, subject string, body func() str
 func (r *Root) sdkRemoveBody(name string) string {
 	inventory, loaded := r.service.Inventory().Value()
 	if !loaded || len(inventory.Installed.Value) == 0 && (inventory.Installed.Loading || inventory.Installed.Error != "") {
-		return i18n.Text("sdkRemoveBodyUnread")
+		return i18n.Text("phoneSdkRemoveBodyUnread")
 	}
 	sdk, _ := sdkFindInstalled(inventory.Installed.Value, name)
-	switch n := len(sdk.Versions); n {
-	case 0:
-		return i18n.Text("sdkRemoveBodyNone")
-	case 1:
-		return i18n.Text("sdkRemoveBodyOne")
-	default:
-		return message("sdkRemoveBody", "count", n)
-	}
+	return i18n.Text("sdkRemoveBody", "count", len(sdk.Versions))
 }

@@ -34,7 +34,7 @@ func (r *Root) settingsConfigSection(k kit.Ctx) {
 	res := r.service.Inventory()
 	inventory, loaded := res.Value()
 	section.Children(func() {
-		kit.GroupHeader(k, i18n.Text("config"), nil)
+		kit.GroupHeader(k, i18n.Text("phoneConfig"), nil)
 		config := inventory.Config
 		switch {
 		case !loaded && res.Phase() == app.Failed:
@@ -53,18 +53,21 @@ func (r *Root) settingsConfigSection(k kit.Ctx) {
 	})
 }
 
+// emptyValue is what a value that is empty shows, which is not translated.
+const emptyValue = "—"
+
 // settingsConfigItem is one key of the configuration.
 func (r *Root) settingsConfigItem(k kit.Ctx, entry remote.ConfigEntry) kit.ListItemSpec {
 	cs := k.Colors()
 	key, value := entry.Key, entry.Value
 	subtitle := value
 	if value == "" {
-		subtitle = i18n.Text("empty")
+		subtitle = emptyValue
 	}
 	// vfox cannot set a list with `vfox config`: it is reset only.
 	menu := []kit.MenuItem{
-		{Label: i18n.Text("edit"), Icon: "vfoxConfig", OnClick: func() { r.settingsEditConfig(k, key, value) }},
-		{Label: i18n.Text("reset"), Icon: "legacyFiles", Danger: true, OnClick: func() { r.settingsResetConfig(key) }},
+		{Label: i18n.Text("phoneConfigEdit"), Icon: "vfoxConfig", OnClick: func() { r.settingsEditConfig(k, key, value) }},
+		{Label: i18n.Text("phoneReset"), Icon: "legacyFiles", Danger: true, OnClick: func() { r.settingsResetConfig(key) }},
 	}
 	lines := 2
 	if entry.List {
@@ -79,7 +82,7 @@ func (r *Root) settingsConfigItem(k kit.Ctx, entry remote.ConfigEntry) kit.ListI
 		},
 		Subtitle: subtitle, SubtitleLines: lines,
 		Trailing: func() {
-			kit.IconButton(k, kit.IconButtonSpec{ID: "more", Icon: "more", Tooltip: i18n.Text("actions"), Menu: menu})
+			kit.IconButton(k, kit.IconButtonSpec{ID: "more", Icon: "more", Tooltip: i18n.Text("phoneActions"), Menu: menu})
 		},
 	}
 }
@@ -94,7 +97,7 @@ func (r *Root) settingsEditConfig(k kit.Ctx, key, value string) {
 		switch {
 		case state.done:
 			closeDialog()
-			c.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("saved")})
+			c.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("settingsSaved")})
 		case state.dismissed:
 			closeDialog()
 		}
@@ -105,7 +108,7 @@ func (r *Root) settingsEditConfig(k kit.Ctx, key, value string) {
 		return kit.DialogSpec{
 			Icon: "vfoxConfig", Title: key, OnClose: call.leave,
 			Content: func() {
-				kit.Label(c, i18n.Text("setConfigEdit"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Breakable())
+				kit.Label(c, i18n.Text("phoneSetConfigEdit"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Breakable())
 				kit.TextField(c, kit.TextFieldSpec{
 					ID: "config-value", Label: key, Text: &draft, Monospace: true, MaxLines: 4, Error: state.problem,
 					OnChange: func(string) { call.edited() },
@@ -114,10 +117,10 @@ func (r *Root) settingsEditConfig(k kit.Ctx, key, value string) {
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: closeDialog})
+					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: closeDialog})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "save", Kind: kit.FilledButton, Label: i18n.Text("save"), Disabled: state.busy, OnClick: save})
+					kit.Button(c, kit.ButtonSpec{ID: "save", Kind: kit.FilledButton, Label: i18n.Text("actionSave"), Disabled: state.busy, OnClick: save})
 				},
 			},
 		}

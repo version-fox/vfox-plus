@@ -25,7 +25,6 @@ package screens
 
 import (
 	"cmp"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -64,9 +63,9 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 			version := availTrim(form.text)
 			switch {
 			case version == "":
-				form.err = i18n.Text("nameRequired")
+				form.err = i18n.Text("installNameRequired")
 			case !availValidSpec(version):
-				form.err = i18n.Text("nameInvalid")
+				form.err = i18n.Text("installNameInvalid")
 			default:
 				r.submitTask(call, remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version, Use: form.use})
 			}
@@ -77,13 +76,13 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 		}
 		return kit.DialogSpec{
 			Icon:    "terminal",
-			Title:   strings.ReplaceAll(i18n.Text("installNameTitle"), "{name}", name),
+			Title:   i18n.Text("installNameTitle", "name", name),
 			OnClose: call.leave,
 			Content: func() {
 				ui.Column(c.Context).Gap(12).Children(func() {
 					kit.TextField(c, kit.TextFieldSpec{
 						ID:        "name",
-						Label:     i18n.Text("versionName"),
+						Label:     i18n.Text("installNameField"),
 						Text:      &form.text,
 						Monospace: true,
 						Helper:    guide,
@@ -103,11 +102,11 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: close})
+					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
 				},
 				func() {
 					kit.Button(c, kit.ButtonSpec{
-						ID: "install", Kind: kit.FilledButton, Label: i18n.Text("install"), Icon: "install", Disabled: state.busy, OnClick: submit,
+						ID: "install", Kind: kit.FilledButton, Label: i18n.Text("versionInstall"), Icon: "install", Disabled: state.busy, OnClick: submit,
 					})
 				},
 			},
@@ -121,7 +120,7 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 func availShorthands(c kit.Ctx, shorthands []remote.Shorthand, form *availNameForm, edited func()) {
 	text := availTrim(form.text)
 	ui.Column(c.Context).Gap(8).Children(func() {
-		kit.Label(c, i18n.Text("namesToTry"), kit.Type(kit.LabelLarge), c.Colors().OnSurfaceVariant)
+		kit.Label(c, i18n.Text("installNameExamples"), kit.Type(kit.LabelLarge), c.Colors().OnSurfaceVariant)
 		ui.Row(c.Context).Wrap().Gap(8).GapY(8).Children(func() {
 			for _, shorthand := range shorthands {
 				kit.FilterChip(c, kit.ChipSpec{
@@ -193,7 +192,7 @@ func (r *Root) availOpenLinkForm(env *kit.Env, id, name string, form *availLinkF
 		}
 		return kit.DialogSpec{
 			Icon:    "link",
-			Title:   i18n.Text("linkPathTitle"),
+			Title:   i18n.Text("phoneLinkPathTitle"),
 			OnClose: call.leave,
 			Content: func() {
 				ui.Column(c.Context).Gap(12).Children(func() {
@@ -220,7 +219,7 @@ func (r *Root) availOpenLinkForm(env *kit.Env, id, name string, form *availLinkF
 						OnChange:  func(string) { call.edited() },
 						OnSubmit:  func(string) { submit() },
 					})
-					kit.Label(c, i18n.Text("availPathOnComputer"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Lines(2))
+					kit.Label(c, i18n.Text("phoneAvailPathOnComputer"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Lines(2))
 					availSwitch(c, "linkForce", i18n.Text("linkForce"), form.force, func(on bool) {
 						form.force = on
 						call.edited()
@@ -229,7 +228,7 @@ func (r *Root) availOpenLinkForm(env *kit.Env, id, name string, form *availLinkF
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: close})
+					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
 				},
 				func() {
 					kit.Button(c, kit.ButtonSpec{

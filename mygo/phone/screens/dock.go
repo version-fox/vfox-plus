@@ -21,8 +21,6 @@ package screens
 
 import (
 	"math"
-	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -85,10 +83,10 @@ func dockDetail(content dockContent) string {
 	var running, waiting string
 	state := taskStateText(content.task)
 	if content.running > 0 {
-		running = strings.ReplaceAll(i18n.Text("dockOthers"), "{n}", strconv.Itoa(content.running))
+		running = i18n.Text("tasksDockRunning", "count", content.running)
 	}
 	if content.queued > 0 {
-		waiting = strings.ReplaceAll(i18n.Text("dockQueued"), "{n}", strconv.Itoa(content.queued))
+		waiting = i18n.Text("tasksDockQueued", "count", content.queued)
 	}
 	return sdkJoin(" · ", state, running, waiting)
 }
@@ -98,12 +96,11 @@ func dockDetail(content dockContent) string {
 func taskStateText(task remote.Task) string {
 	switch {
 	case task.Status == remote.TaskQueued:
-		return i18n.Text("statusQueued")
+		return i18n.Text("phoneStatusQueued")
 	case task.Progress != nil:
-		percent := strconv.Itoa(int(math.Round(*task.Progress * 100)))
-		return strings.ReplaceAll(i18n.Text("dockDownloading"), "{n}", percent)
+		return i18n.Text("phoneDockDownloading", "percent", int(math.Round(*task.Progress*100)))
 	}
-	return i18n.Text("dockRunning")
+	return i18n.Text("phoneDockRunning")
 }
 
 // dockProgress is how far the task of the dock has come, from 0 to 1, and negative
@@ -164,16 +161,16 @@ func (r *Root) taskDock(k kit.Ctx, here bool, bottom float32) {
 func (r *Root) dockSpec(k kit.Ctx, content dockContent) kit.DockSpec {
 	task := content.task
 	view := func() {
-		kit.Button(k, kit.ButtonSpec{ID: "dockView", Kind: kit.TextButton, Label: i18n.Text("view"), OnClick: r.openTasks})
+		kit.Button(k, kit.ButtonSpec{ID: "dockView", Kind: kit.TextButton, Label: i18n.Text("taskView"), OnClick: r.openTasks})
 	}
 	spec := kit.DockSpec{ID: "dock", Progress: dockProgress(task), OnClick: r.openTasks}
 	if content.failed {
 		spec.Failed = true
-		spec.Title = strings.ReplaceAll(i18n.Text("dockFailed"), "{title}", taskTitle(task))
+		spec.Title = i18n.Text("phoneDockFailed", "title", taskTitle(task))
 		spec.Detail = taskFailureText(task)
 		spec.Actions = []func(){view, func() {
 			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "dockDismiss", Icon: "close", Tooltip: i18n.Text("dockDismiss"), OnClick: r.service.SeeFailures,
+				ID: "dockDismiss", Icon: "close", Tooltip: i18n.Text("tasksDockDismiss"), OnClick: r.service.SeeFailures,
 			})
 		}}
 		return spec
@@ -182,7 +179,7 @@ func (r *Root) dockSpec(k kit.Ctx, content dockContent) kit.DockSpec {
 	spec.Detail = dockDetail(content)
 	spec.Actions = []func(){func() {
 		kit.Button(k, kit.ButtonSpec{
-			ID: "dockCancel", Kind: kit.TextButton, Label: i18n.Text("cancel"),
+			ID: "dockCancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"),
 			OnClick: func() { r.taskCancel(task.ID) },
 		})
 	}, view}

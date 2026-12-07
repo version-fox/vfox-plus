@@ -142,8 +142,8 @@ func (r *Root) systemNothing(k kit.Ctx, value remote.System) kit.StatusSpec {
 // names no plugin that looks.
 func systemStillLooking(k kit.Ctx) {
 	ui.Row(k.Context).Gap(12).Padding(8, 16).AlignItems(ui.Center).Children(func() {
-		kit.LoadingIndicator(k, kit.LoadingSpec{ID: "systemLooking", Size: 32, Label: i18n.Text("detecting")})
-		kit.Label(k, i18n.Text("detecting"), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable()).Shrink(1)
+		kit.LoadingIndicator(k, kit.LoadingSpec{ID: "systemLooking", Size: 32, Label: i18n.Text("phoneDetecting")})
+		kit.Label(k, i18n.Text("phoneDetecting"), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable()).Shrink(1)
 	})
 }
 
@@ -167,12 +167,12 @@ func systemChips(k kit.Ctx, sources []systemSource, choice *systemChoice) {
 	}
 	ui.Row(k.Key("sources")).Wrap().Gap(8).GapY(8).Padding(8, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 		kit.FilterChip(k, kit.ChipSpec{
-			ID: "all", Label: i18n.Text("all"), Selected: choice.source == "", OnClick: func() { choose("") },
+			ID: "all", Label: i18n.Text("systemAllSources"), Selected: choice.source == "", OnClick: func() { choose("") },
 		})
 		for _, source := range shown {
 			id := source.id
 			kit.FilterChip(k, kit.ChipSpec{
-				ID: "source/" + id, Label: message("systemSourceChip", "name", source.label, "count", source.count),
+				ID: "source/" + id, Label: i18n.Text("phoneSystemSourceChip", "name", source.label, "count", source.count),
 				Selected: choice.source == id,
 				OnClick: func() {
 					if choice.source == id {
@@ -186,7 +186,7 @@ func systemChips(k kit.Ctx, sources []systemSource, choice *systemChoice) {
 		if !folds {
 			return
 		}
-		label, icon := message("systemMoreSources", "count", len(sources)-len(shown)), "expandMore"
+		label, icon := i18n.Text("systemMoreSources", "count", len(sources)-len(shown)), "expandMore"
 		if choice.allSources {
 			label, icon = i18n.Text("systemFewerSources"), "expandLess"
 		}
@@ -301,7 +301,7 @@ func (r *Root) systemHeaderAction(env *kit.Env, sdk remote.OutsideSDK, linkable 
 		spec.Icon, spec.Label = "add", i18n.Text("systemAddAndLinkAll")
 		spec.OnClick = func() {
 			leave()
-			r.linkPicks(linkable, "statusQueued")
+			r.linkPicks(linkable, "phoneStatusQueued")
 		}
 		spec.Disabled = busy.adds[sdk.Plugin]
 	case !sdk.Added && len(linkable) == 0:
@@ -334,7 +334,7 @@ func (r *Root) systemInstall(k kit.Ctx, sdk remote.OutsideSDK, install remote.Ou
 		item.Trailing = func() {
 			r.outsideAction(k, pick, busy, func() {
 				delete(choice.selected, key)
-				r.linkPicks([]systemPick{pick}, "statusQueued")
+				r.linkPicks([]systemPick{pick}, "phoneStatusQueued")
 			}, nil)
 		}
 	}
@@ -436,7 +436,7 @@ func (r *Root) outsideAction(k kit.Ctx, pick systemPick, busy systemBusy, link, 
 			r.app.Push(app.Page{Kind: app.PageDownload, Name: pick.plugin, Search: pick.install.Version})
 		}
 	case pick.added:
-		spec.Icon, spec.Label, spec.OnClick = "link", i18n.Text("link"), link
+		spec.Icon, spec.Label, spec.OnClick = "link", i18n.Text("detectLink"), link
 		spec.Disabled = busy.linking(pick)
 	default:
 		spec.Icon, spec.Label, spec.OnClick = "link", i18n.Text("systemAddAndLink"), link
@@ -486,7 +486,7 @@ func (r *Root) systemToolbar(k kit.Ctx, choice *systemChoice, picks []systemPick
 		}
 		link := kit.ButtonSpec{
 			ID: "systemLinkSelected", Kind: kit.FilledButton, Icon: "link",
-			Label: message("systemLinkSelected", "count", choice.said), Disabled: len(picks) == 0,
+			Label: i18n.Text("systemLinkSelected", "count", choice.said), Disabled: len(picks) == 0,
 			OnClick: func() {
 				r.confirmLinkSelected(env, picks, func() { clear(choice.selected) })
 			},

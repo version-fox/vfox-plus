@@ -122,9 +122,9 @@ func (r *Root) installVfoxDialog(c kit.Ctx, d *installDialog, close func()) kit.
 	if d.update {
 		title = i18n.Text("installVfoxUpdateTitle")
 	}
-	dismiss := i18n.Text("close")
+	dismiss := i18n.Text("actionClose")
 	if phase == remote.InstallPlanning || phase == remote.InstallPlanned {
-		dismiss = i18n.Text("cancel")
+		dismiss = i18n.Text("actionCancel")
 	}
 	actions := []func(){func() {
 		kit.Button(c, kit.ButtonSpec{ID: "dismiss", Kind: kit.TextButton, Label: dismiss, OnClick: close})
@@ -138,14 +138,14 @@ func (r *Root) installVfoxDialog(c kit.Ctx, d *installDialog, close func()) kit.
 	}
 	switch {
 	case phase == installUnanswered:
-		confirm(i18n.Text("retry"), func() {
+		confirm(i18n.Text("actionRetry"), func() {
 			d.told, d.replanned = false, false
 			r.service.ForgetInstaller(d.environment)
 		})
 	case phase == remote.InstallPlanned:
 		confirm(i18n.Text("installVfoxConfirm"), func() { r.installVfox(d, current.Plan.Version) })
 	case phase == remote.InstallFailed:
-		confirm(i18n.Text("retry"), func() { r.retryInstallVfox(d, current.Plan) })
+		confirm(i18n.Text("actionRetry"), func() { r.retryInstallVfox(d, current.Plan) })
 	case phase == remote.InstallDone && d.environment == remote.LocalEnvironment:
 		confirm(i18n.Text("installVfoxTerminals"), func() {
 			close()
@@ -244,7 +244,7 @@ func (r *Root) installVfoxContent(c kit.Ctx, d *installDialog, res app.Resource[
 				kit.Label(c, looking, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Grow(1).Shrink(1)
 			})
 		case remote.InstallDownloading:
-			text := message("installVfoxDownloading", "version", current.Plan.Version)
+			text := i18n.Text("installVfoxDownloading", "version", current.Plan.Version)
 			value, known := 0.0, current.Progress != nil
 			if known {
 				value = *current.Progress
@@ -253,19 +253,19 @@ func (r *Root) installVfoxContent(c kit.Ctx, d *installDialog, res app.Resource[
 			say(text, cs.OnSurface)
 			kit.WavyProgress(c, kit.WavySpec{ID: "installProgress", Value: value, Indeterminate: !known, Label: text})
 		case remote.InstallWriting:
-			text := message("installVfoxWriting", "path", current.Plan.Path)
+			text := i18n.Text("installVfoxWriting", "path", current.Plan.Path)
 			say(text, cs.OnSurface)
 			kit.WavyProgress(c, kit.WavySpec{ID: "installProgress", Indeterminate: true, Label: text})
 		case remote.InstallDone:
-			say(message("installVfoxDone", "version", current.Plan.Version, "path", current.Plan.Path), cs.OnSurface)
+			say(i18n.Text("installVfoxDone", "version", current.Plan.Version, "path", current.Plan.Path), cs.OnSurface)
 			if d.environment == remote.LocalEnvironment {
-				say(i18n.Text("installVfoxActivate"), cs.OnSurfaceVariant)
+				say(i18n.Text("phoneInstallVfoxActivate"), cs.OnSurfaceVariant)
 			}
 		default:
 			if phase == remote.InstallFailed {
 				reason := current.Error
 				if reason == "" {
-					reason = i18n.Text("failed")
+					reason = i18n.Text("phoneFailed")
 				}
 				say(reason, cs.Error)
 			}
@@ -288,13 +288,13 @@ func (r *Root) installVfoxPlan(c kit.Ctx, d *installDialog, plan remote.InstallP
 		kit.Label(c, text, kit.Type(kit.BodyMedium), color, kit.Breakable())
 	}
 	if planned {
-		say(message("installVfoxPlan", "version", plan.Version, "path", plan.Path), cs.OnSurface)
+		say(i18n.Text("installVfoxPlan", "version", plan.Version, "path", plan.Path), cs.OnSurface)
 		if plan.Replaces {
 			say(i18n.Text("installVfoxReplaces"), cs.OnSurfaceVariant)
 		}
 		// The chosen environment is that of the dialog.
 		if settings, loaded := r.service.Settings().Value(); loaded && settings.VfoxExecutable != "" && settings.VfoxExecutable != plan.Path {
-			say(message("installVfoxInsteadOf", "path", settings.VfoxExecutable), cs.OnSurfaceVariant)
+			say(i18n.Text("installVfoxInsteadOf", "path", settings.VfoxExecutable), cs.OnSurfaceVariant)
 		}
 	}
 	r.installVfoxWays(c, d, plan.Commands)
@@ -364,7 +364,7 @@ func (r *Root) installVfoxWay(c kit.Ctx, d *installDialog, command remote.Packag
 	case command.ID == "script":
 		name = i18n.Text("installVfoxScript")
 	case command.Unsigned:
-		name = message("installVfoxUnsigned", "manager", name)
+		name = i18n.Text("installVfoxUnsigned", "manager", name)
 	}
 	ui.Column(c.Key("command/" + command.ID + "/" + command.Manager)).Gap(4).Children(func() {
 		kit.Label(c, name, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())

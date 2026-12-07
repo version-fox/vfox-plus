@@ -232,9 +232,9 @@ func TestSDKPageNamesAnAliasForTheVersionItWasOpenedFor(t *testing.T) {
 	sdkWaitText(t, tt, "Use globally")
 	sdkClickBeside(t, tt, "Use globally")
 	sdkSettle(tt)
-	sdkWaitText(t, tt, "Name alias")
-	if err := tt.Click("Name alias"); err != nil {
-		t.Fatalf("Click(Name alias) in the menu: %v", err)
+	sdkWaitText(t, tt, "Name alias…")
+	if err := tt.Click("Name alias…"); err != nil {
+		t.Fatalf("Click(Name alias…) in the menu: %v", err)
 	}
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Version name")
@@ -265,9 +265,9 @@ func TestSDKPageNamesAnAliasForTheVersionInUseFromTheOptions(t *testing.T) {
 		t.Fatalf("Click(Options): %v", err)
 	}
 	sdkSettle(tt)
-	sdkWaitText(t, tt, "Name alias")
-	if err := tt.Click("Name alias"); err != nil {
-		t.Fatalf("Click(Name alias): %v", err)
+	sdkWaitText(t, tt, "Name alias…")
+	if err := tt.Click("Name alias…"); err != nil {
+		t.Fatalf("Click(Name alias…): %v", err)
 	}
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Version name")
@@ -411,7 +411,7 @@ func TestSDKPageOptionsShowTheVariablesTheFilesAndTheAliases(t *testing.T) {
 	}
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Plugin variables")
-	for _, text := range []string{"Module mirror", "Default", "Channel", "Beta · beta", "Advanced", "GOPROXY_MIRROR", "Read legacy version files", ".go-version", "Version used from legacy files", "As written", "Latest installed", "Latest available", "Aliases", "latest", "go@1.22.0", "Remove alias", "Name alias", "Notes", "Versions come from go.dev.", "Documentation", "Guide"} {
+	for _, text := range []string{"Module mirror", "Default", "Channel", "Beta · beta", "Advanced", "GOPROXY_MIRROR", "Read legacy version files", ".go-version", "Version used from legacy files", "As written", "Latest installed", "Latest available", "Aliases", "latest", "go@1.22.0", "Remove", "Name alias…", "Notes", "Versions come from go.dev.", "Documentation", "Guide"} {
 		if !sdkHasText(tt, text) {
 			t.Errorf("the options have no %q; the frame shows %q", text, tt.Texts())
 		}
@@ -556,9 +556,9 @@ func TestSDKPageRemovesAnAlias(t *testing.T) {
 		t.Fatalf("Click(Options): %v", err)
 	}
 	sdkSettle(tt)
-	sdkWaitText(t, tt, "Remove alias")
-	if err := tt.Click("Remove alias"); err != nil {
-		t.Fatalf("Click(Remove alias): %v", err)
+	sdkWaitText(t, tt, "Remove")
+	if err := tt.Click("Remove"); err != nil {
+		t.Fatalf("Click(Remove): %v", err)
 	}
 	sdkWait(t, tt, "the alias is not removed", func() bool {
 		return len(sdkTaskRequests(t, fake)) == 1
@@ -765,7 +765,7 @@ func TestTheRowsWithTasksAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 			censusScrolled(t, root, tt, window, "sdk-tasks")
 			root.App().Push(app.Page{Kind: app.PageDownload, Name: "go"})
 			sdkWait(t, tt, "the row of 1.23.0 does not say how far it has come", func() bool {
-				return countText(root, message("dockDownloading", "n", 42)) > 0
+				return countText(root, i18n.Text("phoneDockDownloading", "percent", 42)) > 0
 			})
 			censusScrolled(t, root, tt, window, "download-tasks")
 		})
@@ -871,7 +871,7 @@ func TestTheConfirmationsToDeleteAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 			root.sdkConfirmUninstall(plugin, version)
 			settle(tt)
 			censusScrolled(t, root, tt, window, "uninstall-current")
-			press(t, root, tt, "", i18n.Text("cancel"))
+			press(t, root, tt, "", i18n.Text("actionCancel"))
 			root.sdkConfirmRemove(plugin)
 			settle(tt)
 			censusScrolled(t, root, tt, window, "remove")

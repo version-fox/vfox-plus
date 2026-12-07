@@ -90,7 +90,7 @@ func (r *Root) availBody(k kit.Ctx, name string, st *availState) {
 		versions := svc.Versions(name, availSearchValue(prof))
 		list, ok := versions.Value()
 		if !ok {
-			availStatus(k, svc, versions, i18n.Text("fetching"))
+			availStatus(k, svc, versions, i18n.Text("availableLoading"))
 			return
 		}
 		r.availList(k, name, st, search, prof, list, installed)
@@ -113,11 +113,11 @@ func availFailed(k kit.Ctx, svc *app.Service, cause string) {
 	kit.StatusMessage(k, kit.StatusSpec{
 		Icon:    "error",
 		IsError: true,
-		Title:   i18n.Text("failed"),
+		Title:   i18n.Text("phoneFailed"),
 		Body:    cause,
 		Actions: []func(){func() {
 			kit.Button(k, kit.ButtonSpec{
-				ID: "retry", Kind: kit.TonalButton, Label: i18n.Text("retry"), Icon: "retry", OnClick: svc.Refresh,
+				ID: "retry", Kind: kit.TonalButton, Label: i18n.Text("actionRetry"), Icon: "retry", OnClick: svc.Refresh,
 			})
 		}},
 	})
@@ -137,9 +137,9 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, search *remote.
 	ui.Column(k.Context).Padding(0, 16, 8, 16).Children(func() {
 		kit.SearchBar(k, kit.SearchBarSpec{
 			ID:           "search",
-			Hint:         i18n.Text("search"),
+			Hint:         i18n.Text("phoneSearch"),
 			Text:         &st.query,
-			ClearTooltip: i18n.Text("clearSearch"),
+			ClearTooltip: i18n.Text("phoneClearSearch"),
 			OnChange:     func(string) { st.limit = availPageSize },
 		})
 	})
@@ -164,7 +164,7 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, search *remote.
 		kit.Label(k, versionCount(len(rows)), kit.Type(kit.LabelLarge), cs.OnSurfaceVariant)
 	})
 	if len(rows) == 0 {
-		kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: i18n.Text("noMatch")})
+		kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: i18n.Text("availableEmpty")})
 		return
 	}
 	shown := rows
@@ -189,7 +189,7 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, search *remote.
 				kit.Button(k, kit.ButtonSpec{
 					ID:      "showMore",
 					Kind:    kit.TonalButton,
-					Label:   availCount("showMore", rest),
+					Label:   i18n.Text("phoneShowMore", "count", rest),
 					OnClick: func() { st.limit += availPageStep },
 				})
 			}
@@ -214,7 +214,7 @@ func (r *Root) availRowItem(k kit.Ctx, name string, version remote.AvailableVers
 					kit.Tag(k, kit.TagSpec{Label: version.Note})
 				}
 				if installed {
-					kit.Tag(k, kit.TagSpec{Label: i18n.Text("installed"), Icon: "check"})
+					kit.Tag(k, kit.TagSpec{Label: i18n.Text("versionInstalled"), Icon: "check"})
 				}
 			})
 		},
@@ -226,14 +226,14 @@ func (r *Root) availRowItem(k kit.Ctx, name string, version remote.AvailableVers
 	item.Trailing = func() {
 		kit.SplitButton(k, kit.SplitButtonSpec{
 			ID:    "install",
-			Label: i18n.Text("install"),
+			Label: i18n.Text("versionInstall"),
 			Icon:  "install",
 			OnClick: func() {
 				r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version.Version})
 			},
-			MenuTooltip: i18n.Text("actions"),
+			MenuTooltip: i18n.Text("phoneActions"),
 			Items: []kit.MenuItem{{
-				Label: i18n.Text("installUse"),
+				Label: i18n.Text("versionInstallUse"),
 				Icon:  "check",
 				OnClick: func() {
 					r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version.Version, Use: true})
@@ -262,7 +262,7 @@ func (r *Root) availProgress(k kit.Ctx, task remote.Task) {
 			kit.Label(k, taskStateText(task), kit.Type(kit.LabelSmall), k.Colors().OnSurfaceVariant, kit.Breakable())
 		})
 		kit.IconButton(k, kit.IconButtonSpec{
-			ID: "cancelInstall", Icon: "cancel", Tooltip: i18n.Text("cancel"), OnClick: func() { r.taskCancel(task.ID) },
+			ID: "cancelInstall", Icon: "cancel", Tooltip: i18n.Text("actionCancel"), OnClick: func() { r.taskCancel(task.ID) },
 		})
 	})
 }

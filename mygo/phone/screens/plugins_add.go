@@ -62,14 +62,14 @@ func (r *Root) pluginsOpenAdd(env *kit.Env) {
 		choose := func() { r.pluginsUploadFile(call, strings.TrimSpace(form.alias)) }
 		return kit.DialogSpec{
 			Icon:    "add",
-			Title:   i18n.Text("addPluginTitle"),
+			Title:   i18n.Text("phoneAddPluginTitle"),
 			OnClose: call.leave,
 			Content: func() {
 				ui.Column(c.Context).Gap(12).Children(func() {
 					kit.TextField(c, kit.TextFieldSpec{
 						ID:          "source",
-						Label:       i18n.Text("sourceUrl"),
-						Hint:        i18n.Text("pluginSourceHint"),
+						Label:       i18n.Text("phoneSourceUrl"),
+						Hint:        addressHint,
 						Text:        &form.source,
 						Error:       state.problem,
 						LeadingIcon: "link",
@@ -80,16 +80,16 @@ func (r *Root) pluginsOpenAdd(env *kit.Env) {
 					})
 					kit.TextField(c, kit.TextFieldSpec{
 						ID:       "alias",
-						Label:    i18n.Text("aliasLabel"),
+						Label:    i18n.Text("phoneAliasLabel"),
 						Text:     &form.alias,
 						OnChange: func(string) { call.edited() },
 						OnSubmit: func(string) { submit() },
 					})
-					kit.Label(c, i18n.Text("uploadAdd"), kit.Type(kit.LabelLarge), c.Colors().OnSurfaceVariant)
+					kit.Label(c, i18n.Text("phoneUploadAdd"), kit.Type(kit.LabelLarge), c.Colors().OnSurfaceVariant)
 					kit.Button(c, kit.ButtonSpec{
 						ID:       "chooseFile",
 						Kind:     kit.TonalButton,
-						Label:    i18n.Text("chooseFile"),
+						Label:    i18n.Text("phoneChooseFile"),
 						Icon:     "folder",
 						Disabled: state.busy,
 						OnClick:  choose,
@@ -102,13 +102,13 @@ func (r *Root) pluginsOpenAdd(env *kit.Env) {
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: close})
+					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
 				},
 				func() {
 					kit.Button(c, kit.ButtonSpec{
 						ID:       "add",
 						Kind:     kit.FilledButton,
-						Label:    i18n.Text("add"),
+						Label:    i18n.Text("pluginsCustomConfirm"),
 						Icon:     "add",
 						Disabled: strings.TrimSpace(form.source) == "" || state.busy,
 						OnClick:  submit,
@@ -152,7 +152,7 @@ func (r *Root) pluginsUploadFile(call *dialogCall, alias string) {
 // a file and not by its extension, and it knows no type for a .lua script, so the filter of
 // .zip and .lua would hide the scripts. The service checks the name of the file instead.
 func pickPluginFile(context.Context) (string, error) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: i18n.Text("chooseFile")})
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: i18n.Text("phoneChooseFile")})
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}

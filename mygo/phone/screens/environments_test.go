@@ -159,7 +159,7 @@ func TestAComputerWithOnlyItselfHasNoStrip(t *testing.T) {
 	tt := overviewPaired(t, fd)
 	pairWaitFor(t, tt, "vfox 0.6.0")
 	settle(tt)
-	if this := i18n.TextIn(i18n.English, "envThisComputer"); hasText(tt, this) {
+	if this := i18n.TextIn(i18n.English, "environmentLocal"); hasText(tt, this) {
 		t.Errorf("the strip names %q; the frame shows %q", this, tt.Texts())
 	}
 }
@@ -172,7 +172,7 @@ func TestTheStripSwitchesTheEnvironment(t *testing.T) {
 	pairWaitFor(t, tt, "This computer")
 	pairWaitFor(t, tt, "go")
 	pairSavePicture(t, tt, "environment-strip")
-	envClick(t, tt, i18n.TextIn(i18n.English, "envSwitch"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "environmentSwitch"))
 	for _, text := range []string{"Environments", "web", "Development container · debian:13", "Ubuntu", "WSL distribution", "Not running", "Start"} {
 		pairWaitFor(t, tt, text)
 	}
@@ -196,7 +196,7 @@ func TestAChosenEnvironmentThatIsGoneGivesWayToTheComputer(t *testing.T) {
 	pairStartService(t, root)
 	tt := ui.NewTester(root.View, 480, 900)
 	pairWaitFor(t, tt, "go")
-	envClick(t, tt, i18n.TextIn(i18n.English, "envSwitch"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "environmentSwitch"))
 	envClick(t, tt, "Ubuntu")
 	pairWaitFor(t, tt, "rust")
 	root.App().SelectTab(app.TabToolchain)
@@ -206,7 +206,7 @@ func TestAChosenEnvironmentThatIsGoneGivesWayToTheComputer(t *testing.T) {
 	fd.environments = []remote.Environment{{ID: remote.LocalEnvironment, Kind: remote.EnvironmentLocal, Running: true}}
 	fd.mu.Unlock()
 	root.Service().Refresh()
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "envGone"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneEnvGone"))
 	if selected := root.Service().Selected(); selected != remote.LocalEnvironment {
 		t.Errorf("the phone shows %q", selected)
 	}
@@ -222,7 +222,7 @@ func TestAStoppedEnvironmentOffersItsStart(t *testing.T) {
 	fd := newPairDesktop(t).withEnvironments()
 	tt := overviewPaired(t, fd)
 	pairWaitFor(t, tt, "go")
-	envClick(t, tt, i18n.TextIn(i18n.English, "envSwitch"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "environmentSwitch"))
 	envClick(t, tt, "web")
 	pairWaitFor(t, tt, "web is not running")
 	// The dialog of the environments fades out as the clock goes, which the frames above do not move, and while it fades it is
@@ -262,5 +262,5 @@ func TestTasksNameTheirEnvironment(t *testing.T) {
 	tsSettle(tt)
 	f.tsSetStatus(1, remote.TaskSucceeded)
 	root.Service().Refresh()
-	pairWaitFor(t, tt, "Ubuntu: "+i18n.TextIn(i18n.English, "taskSucceeded"))
+	pairWaitFor(t, tt, "Ubuntu: "+i18n.TextIn(i18n.English, "phoneTaskSucceeded"))
 }

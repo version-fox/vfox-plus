@@ -253,7 +253,7 @@ func TestATaskOfANewComputerIsNotTheEndOfOneOfTheOld(t *testing.T) {
 	envClick(t, tt, "Trust and pair")
 	pairWaitFor(t, tt, "Install nodejs@22.0.0")
 	tt.Frame()
-	if said := i18n.TextIn(i18n.English, "taskSucceeded"); hasText(tt, said) {
+	if said := i18n.TextIn(i18n.English, "phoneTaskSucceeded"); hasText(tt, said) {
 		t.Errorf("the task of the new computer that ended long ago is said to have ended: %q", tt.Texts())
 	}
 }
