@@ -34,6 +34,12 @@ import (
 // which the application asks in the folder of the project (version-fox/vfox#907).
 // No release of the library has a limit; its master refuses a table deeper than
 // 128. The guard can go when the one that the application uses has it.
+//
+// 32 is ten times what a project file needs. At it, a file of MaxProjectFile bytes
+// whose every line nests as deep as it may takes 0.48 s to read at the most, eight
+// times a file of that size that does not nest; the cost grows about as the limit
+// does, 1.6 s at 128 (BenchmarkReadingTheDeepestProjectFile, and
+// docs/en/dev/vfox-cli-contract.md#projects).
 const MaxProjectDepth = 32
 
 // ErrProjectTooDeep reports a project file that nests deeper than

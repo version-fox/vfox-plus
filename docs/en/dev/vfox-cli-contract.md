@@ -450,7 +450,14 @@ in 8 KB take 0.3 s, in 32 KB 5 s, and a key of 40,000 segments, which has no bra
 fourteen minutes; [version-fox/vfox#907](https://github.com/version-fox/vfox/issues/907)). So a file
 that nests deeper than 32 levels is not parsed, and vfox is not asked about its project, which the
 interfaces show as unreadable, with the line. A level is a segment of the header of a table, a segment
-of a key (`a.b.c` has three) and each `[` and `{` that is open; a project file has three at most. What
+of a key (`a.b.c` has three) and each `[` and `{` that is open; a project file has three at most. The
+limit leaves ten times that, and is a quarter of the 128 levels beyond which the master of the parser
+refuses a table, a limit that no release has yet. What it lets a file cost is measured by
+`BenchmarkReadingTheDeepestProjectFile`: a file of 256 KiB whose every line nests as deep as the limit lets
+it. The dearest, keys of 31 segments that share a prefix, takes 0.48 s to read, against 0.06 s for a file of
+the same size that does not nest (the median of five runs on a Ryzen 7 7840HS that was busy); the cost
+grows about as the limit does, 0.23 s at 16 levels, 0.73 s at 64 and 1.6 s at 128, so a lower limit would
+save a quarter of a second on a file that someone made to be slow, and refuse more of what vfox reads. What
 the application asks vfox is `vfox current`, run in the folder, which prints each plugin with its version, or
 `N/A` where the version of the file cannot be used: it is not installed, or it is written in part
 (`21`) or as an alias, which vfox 1.1.0 does not resolve there. Such a tool is missing. For it the
