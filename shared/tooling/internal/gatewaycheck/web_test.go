@@ -273,3 +273,25 @@ func TestAScreenIsHeldToTheBudgetsOfItsPage(t *testing.T) {
 		}
 	}
 }
+
+// The language that the flows and the census choose is the one that the pages keep: the cookie that the gateway reads for
+// its pages and the web interface reads as it starts. Before, the flows wrote the key in the storage of the browser where the
+// interface kept the choice before the cookie was the place of it, which the interface takes only where there is no cookie:
+// the half of the census in Chinese stayed in English, and timed out.
+func TestTheFlowsChooseTheLanguageWhereThePagesKeepIt(t *testing.T) {
+	for _, source := range []struct {
+		path    []string
+		pattern string
+	}{
+		{[]string{"mygo", "web", "src", "page-language.ts"}, `export const languageCookie = "([^"]+)";`},
+		{[]string{"mygo", "gateway", "language.go"}, `const languageCookie = "([^"]+)"`},
+	} {
+		found := regexp.MustCompile(source.pattern).FindSubmatch(repository(t, source.path...))
+		if found == nil {
+			t.Fatalf("%s names no cookie of the language", filepath.Join(source.path...))
+		}
+		if string(found[1]) != languageCookie {
+			t.Errorf("%s keeps the language in the cookie %q, and the flows write %q", filepath.Join(source.path...), found[1], languageCookie)
+		}
+	}
+}

@@ -271,7 +271,7 @@ func TestAStepChoosesTheLanguageThatThePageKeeps(t *testing.T) {
 	p := tab(t)
 	if err := p.run(
 		p.visit("/"), p.until("the page", `!!document.getElementById("link")`),
-		p.language("zh"), p.reload(), p.until("the page, loaded again", `localStorage.getItem("vfox-plus-lang") === "zh"`),
+		p.language("zh"), p.reload(), p.until("the page, loaded again", `document.cookie.split("; ").includes("vfox-plus-gateway-language=zh") && localStorage.getItem("vfox-plus-lang") === null`),
 	); err != nil {
 		t.Fatal(err)
 	}

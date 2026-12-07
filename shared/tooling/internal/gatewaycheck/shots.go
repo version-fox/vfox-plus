@@ -395,10 +395,20 @@ func (p *pages) scheme(dark bool) step {
 	}
 }
 
-// language chooses the language of the interface of the application the way its settings do for a browser: it keeps
-// the choice for the address that it is at. The page has to be loaded again for the choice to show.
+// languageCookie is where the pages of the browser keep the language that the person chose: the gateway reads it for its
+// own pages (mygo/gateway/language.go), and the web interface reads it as it starts and writes it when the person chooses
+// (mygo/web/src/page-language.ts).
+const languageCookie = "vfox-plus-gateway-language"
+
+// language has the pages that are loaded next take the language, as a person's choice does: the cookie of the language,
+// with the attributes that the web interface gives it. The key in the storage of the browser where the interface kept the
+// choice before goes, so that it is not taken for a choice.
 func (p *pages) language(code string) step {
-	expression := fmt.Sprintf(`(() => { localStorage.setItem("vfox-plus-lang", %q); return true; })()`, code)
+	expression := fmt.Sprintf(`(() => {
+		localStorage.removeItem("vfox-plus-lang");
+		document.cookie = %q + "=" + %q + "; Path=/; Max-Age=31536000; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+		return true;
+	})()`, languageCookie, code)
 	return func() error { return p.act("choose the language "+code, expression) }
 }
 
