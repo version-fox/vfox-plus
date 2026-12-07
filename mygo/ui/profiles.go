@@ -172,12 +172,13 @@ func (a *App) detectedList(k kit.Ctx, d *detailState, chosen func(), others bool
 				if install.Note != "" {
 					subtitle += " · " + install.Note
 				}
+				// A row is keyed by the folder of its install: two installs may have one version.
 				kit.ListItem(k, kit.ListItemSpec{
-					ID: "found:" + install.Version, Title: install.Version, Subtitle: subtitle, SubtitleLines: 4,
+					ID: "found:" + install.Path, Title: install.Version, Subtitle: subtitle, SubtitleLines: 4,
 					Position: kit.PositionOf(i, len(found)), Leading: icon(k, "detect"), Wrap: a.itemWraps(),
 					Trailing: func() {
 						kit.Button(k, kit.ButtonSpec{
-							ID: "link:" + install.Version, Kind: kit.TonalButton, Icon: "link", Label: a.T("detectLink"),
+							ID: "link:" + install.Path, Kind: kit.TonalButton, Icon: "link", Label: a.T("detectLink"),
 							OnClick: func() {
 								if chosen != nil {
 									chosen()
@@ -902,10 +903,11 @@ func (a *App) docsSection(k kit.Ctx, p profile.Profile) {
 	cs := k.Colors()
 	kit.GroupHeader(k, a.T("optionsDocs"), nil)
 	var items []kit.ListItemSpec
-	for _, link := range p.Docs {
+	// A row is keyed by its place, as two links may go to one address.
+	for i, link := range p.Docs {
 		address := a.text(link.URL)
 		items = append(items, kit.ListItemSpec{
-			ID: "doc:" + link.URL.EN, Title: a.text(link.Title),
+			ID: fmt.Sprintf("doc:%d", i), Title: a.text(link.Title),
 			Trailing: func() { kit.Icon(k, "openInNew", 24, cs.OnSurfaceVariant, 0) },
 			OnClick:  func() { a.openURL(address) },
 		})

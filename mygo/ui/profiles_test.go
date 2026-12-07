@@ -15,6 +15,9 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -696,6 +699,63 @@ func TestAPluginThatFindsInstallsLinksThem(t *testing.T) {
 	ta.addMore("Link one on this computer…")
 	ta.button("Choose a folder…")
 	ta.mustText("Link nodejs at a directory")
+}
+
+// Two installs that a plugin finds under one version, in two folders, are two rows, each of which links its own folder,
+// and so are two links of the documentation to one address. Their rows were keyed by the version and the address, which
+// two rows shared: they shared their hover and their focus, and the tester refused them.
+func TestRowsOfOneVersionOrOneAddressAreRowsOfTheirOwn(t *testing.T) {
+	runner := testsupport.FixtureRunner().
+		On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n└─┬ruby\n  └──3.4.1\n"}).
+		On("current", core.ProcessOutput{Stdout: "ruby -> v3.4.1\n"}).
+		On("info ruby --format "+vfox.PluginInfoTemplate, core.ProcessOutput{Stdout: "ruby\x1f0.1.0\x1fhttps://example.com/ruby\x1f/home/u/.vfox/cache/ruby\x1fRuby"}).
+		On("alias list ruby", testsupport.FixtureOutput("alias-list", 0)).
+		On("search ruby", core.ProcessOutput{Stdout: "Available versions:\n - 3.4.1\n"}).
+		On("link --detect ruby", detectedOutput("ruby@system  /usr/lib/ruby  (installed with the system)", "ruby@system  /opt/ruby  (installed by hand)"))
+	home := t.TempDir()
+	for name, content := range map[string]string{
+		"hooks/available.lua": ``,
+		"hooks/detect.lua":    ``,
+		"lib/vfox-plus.json": `{"docs": [
+			{"title": "Ruby guide", "url": "https://www.ruby-lang.org/en/documentation/"},
+			{"title": "Getting started", "url": "https://www.ruby-lang.org/en/documentation/"}]}`,
+	} {
+		file := filepath.Join(home, ".vfox", "plugin", "ruby", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ta := newTestAppAt(t, home, "linux", runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openPlugin("ruby")
+	ta.until("the files of the plugin", func() bool { return ta.app.detailFor("ruby").controller.Files.HasValue() })
+	ta.settle()
+	ta.addMore("Link one on this computer…")
+	ta.until("the detection", func() bool { return ta.text("/opt/ruby · installed by hand") })
+	ta.mustText("/usr/lib/ruby · installed with the system")
+	var links []*kit.Node
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleButton && n.Name == "Link" && n.Visible() {
+			links = append(links, n)
+		}
+	}
+	if len(links) != 2 {
+		t.Fatalf("%d buttons link an install, want 2", len(links))
+	}
+	links[1].Click()
+	ta.settle()
+	ta.until("the link of the second", func() bool { return len(ta.runner.Calls("link ruby@system /opt/ruby")) == 1 })
+
+	ta.openPlugin("ruby")
+	ta.button("Options")
+	ta.mustText("Ruby guide")
+	ta.item("Getting started")
+	if want := []string{"https://www.ruby-lang.org/en/documentation/"}; !slices.Equal(ta.desktop.opened, want) {
+		t.Errorf("opened %q, want %q", ta.desktop.opened, want)
+	}
 }
 
 func TestManualLinkNeedsAVersionAndADirectory(t *testing.T) {
