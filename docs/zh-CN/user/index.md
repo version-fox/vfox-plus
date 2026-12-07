@@ -42,11 +42,11 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
 
 | 浏览器里的网页界面 |
 | --- |
-| ![宽窗口里网页界面的总览](https://iili.io/oxH69Q2.png) |
+| ![宽窗口里网页界面的总览](https://iili.io/oxkR4Gs.png) |
 
 | 手机上的网页界面 | 网页界面里的项目 | 网页界面里的 Java |
 | --- | --- | --- |
-| ![手机上网页界面的总览](https://iili.io/oxH6nhQ.png) | ![手机上网页界面里的项目](https://iili.io/oxH4pI4.png) | ![网页界面里的 Temurin 长期支持版](https://iili.io/oxH4Z2n.png) |
+| ![手机上网页界面的总览](https://iili.io/oxkRlYQ.png) | ![手机上网页界面里的项目](https://iili.io/oxkRrnn.png) | ![网页界面里的 Temurin 长期支持版](https://iili.io/oxkRUZX.png) |
 
 | 安卓 App | 它的项目 | 一个插件 |
 | --- | --- | --- |

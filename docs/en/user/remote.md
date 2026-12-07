@@ -77,7 +77,7 @@ is a program that vfox runs however it is added.
 
 | The code and the link of *Pair a phone*, on the computer | The same code, in the settings of the interface that the gateway shows |
 | --- | --- |
-| ![The code that pairs a phone, with its link, in the window of vfox-plus](https://iili.io/oxHr7KF.png) | ![The code that pairs a phone, in the settings of the interface](https://iili.io/oxH4rIR.png) |
+| ![The code that pairs a phone, with its link, in the window of vfox-plus](https://iili.io/oxHr7KF.png) | ![The code that pairs a phone, in the settings of the interface](https://iili.io/oxkRGTP.png) |
 
 The settings of the phone app and of the interface that the gateway shows have the same
 switches: from a paired device you can allow
@@ -92,7 +92,7 @@ again. Once vfox-plus has done it, the interface says that it lost its connectio
 again* leads to the page of the gateway, where a new link pairs it. A port that another program
 has is refused, with the reason, and nothing changes: the device stays paired.
 
-![The connections in the settings of a paired interface, on a phone](https://iili.io/oxH4vdg.png)
+![The connections in the settings of a paired interface, on a phone](https://iili.io/oxkRhGa.png)
 
 ### Paired devices
 

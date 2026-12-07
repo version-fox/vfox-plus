@@ -44,11 +44,11 @@ colour.
 
 | The web interface in a browser |
 | --- |
-| ![The overview of the web interface in a wide window](https://iili.io/oxH69Q2.png) |
+| ![The overview of the web interface in a wide window](https://iili.io/oxkR4Gs.png) |
 
 | The web interface, on a phone | A project in the web interface | Java in the web interface |
 | --- | --- | --- |
-| ![The overview of the web interface on a phone](https://iili.io/oxH6qpj.png) | ![A project in the web interface on a phone](https://iili.io/oxH4s1t.png) | ![Temurin releases with long-term support in the web interface](https://iili.io/oxH4iBI.png) |
+| ![The overview of the web interface on a phone](https://iili.io/oxkR7Eb.png) | ![A project in the web interface on a phone](https://iili.io/oxkR8uI.png) | ![Temurin releases with long-term support in the web interface](https://iili.io/oxkROaR.png) |
 
 | The Android app | Its projects | A plugin |
 | --- | --- | --- |
