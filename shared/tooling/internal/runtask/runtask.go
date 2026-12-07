@@ -312,7 +312,7 @@ func Run(args []string) error {
 				return err
 			}
 		}
-		if err := tool(app, offlineEnv, "coverage", "coverage.out", "85"); err != nil {
+		if err := tool(app, offlineEnv, "coverage", "coverage.out"); err != nil {
 			return err
 		}
 		// The vfxtool sources the task runs, as the step Vet and test vfxtool of repository.yml checks them: vfxtool

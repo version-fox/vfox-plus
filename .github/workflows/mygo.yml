@@ -180,7 +180,7 @@ jobs:
         working-directory: mygo
         run: |
           ../shared/scripts/test-mygo.sh
-          "$RUNNER_TEMP/vfxtool" coverage coverage.out 85
+          "$RUNNER_TEMP/vfxtool" coverage coverage.out
 
   build:
     name: Test end to end and package
