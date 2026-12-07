@@ -28,10 +28,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/goreleaser/nfpm/v2"
-	_ "github.com/goreleaser/nfpm/v2/deb"
-	"github.com/goreleaser/nfpm/v2/files"
 )
 
 func TestMapDebArch(t *testing.T) {
@@ -123,82 +119,6 @@ func TestRunRefusesAnExecutableOfAnotherArchitecture(t *testing.T) {
 	}
 }
 
-func TestRenderControl(t *testing.T) {
-	got := RenderControl(Control{
-		Package:       "vfox-plus-mygo",
-		Version:       "1.2.3",
-		DebArch:       "amd64",
-		Maintainer:    "Han Li and contributors <https://github.com/version-fox/vfox-plus/issues>",
-		InstalledSize: "12345",
-		Depends:       "libc6, libgtk-3-0t64",
-		Recommends:    "fonts-noto-cjk",
-		Technology:    "mygo",
-	})
-	want := `Package: vfox-plus-mygo
-Version: 1.2.3
-Section: devel
-Priority: optional
-Architecture: amd64
-Maintainer: Han Li and contributors <https://github.com/version-fox/vfox-plus/issues>
-Installed-Size: 12345
-Depends: libc6, libgtk-3-0t64
-Recommends: vfox, fonts-noto-cjk
-Provides: vfox-plus
-Conflicts: vfox-plus
-Replaces: vfox-plus
-Homepage: https://github.com/version-fox/vfox-plus
-Description: Material 3 Expressive desktop GUI for vfox (mygo)
- vfox+ shows the installed SDKs and the versions in use, installs and
- uninstalls versions, pins versions in projects, browses the vfox plugin
- registry and edits the vfox configuration. It drives the vfox command line
- tool, which must be installed separately.
- .
- This package is the implementation of vfox+ built with mygo.
-`
-	if got != want {
-		t.Fatalf("RenderControl:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-func TestRenderControlVfoxPlus(t *testing.T) {
-	got := RenderControl(Control{
-		Package:       "vfox-plus",
-		Version:       "1.2.3",
-		DebArch:       "amd64",
-		Maintainer:    "Han Li and contributors <https://github.com/version-fox/vfox-plus/issues>",
-		InstalledSize: "12345",
-		Depends:       "libc6, libgtk-3-0t64",
-		Technology:    "mygo",
-	})
-	for _, want := range []string{
-		"Package: vfox-plus",
-		"Conflicts: vfox-plus-mygo",
-		"Replaces: vfox-plus-mygo",
-	} {
-		if !strings.Contains(got, want+"\n") {
-			t.Errorf("control missing %q:\n%s", want, got)
-		}
-	}
-	for _, line := range strings.Split(got, "\n") {
-		if strings.HasPrefix(line, "Provides:") {
-			t.Errorf("vfox-plus must not provide itself:\n%s", got)
-		}
-	}
-}
-
-func TestRenderControlWithoutRecommends(t *testing.T) {
-	got := RenderControl(Control{Recommends: ""})
-	line := ""
-	for _, l := range strings.Split(got, "\n") {
-		if strings.HasPrefix(l, "Recommends:") {
-			line = l
-		}
-	}
-	if line != "Recommends: vfox" {
-		t.Fatalf("Recommends line = %q, want %q", line, "Recommends: vfox")
-	}
-}
-
 func TestRenderChangelog(t *testing.T) {
 	got := RenderChangelog("vfox-plus", "1.2.3", "Jane Doe <jane@example.com>", 0)
 	if !strings.Contains(got, "vfox-plus (1.2.3) unstable; urgency=medium") {
@@ -223,20 +143,13 @@ func TestParseArgs(t *testing.T) {
 		"--technology", "mygo",
 		"--goarch", "arm64",
 		"--notice", "/tmp/NOTICE",
-		"--override", "a: b",
-		"--override", "c: d",
-		"--setuid", "helper",
-		"--strip",
 		"/tmp/out",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.pkg != "vfox-plus" || !opts.strip || opts.output != "/tmp/out" || opts.goarch != "arm64" {
+	if opts.pkg != "vfox-plus" || opts.output != "/tmp/out" || opts.goarch != "arm64" {
 		t.Fatalf("unexpected options: %+v", opts)
-	}
-	if len(opts.overrides) != 2 || len(opts.setuid) != 1 {
-		t.Fatalf("repeatable flags not collected: %+v", opts)
 	}
 	if _, err := parseArgs([]string{"--bogus", "x", "/tmp/out"}); err == nil {
 		t.Fatal("expected an error for an unknown option")
@@ -440,7 +353,6 @@ func TestRunBuildsDebAndTarball(t *testing.T) {
 		"--recommends", "fonts-noto-cjk",
 		"--technology", "testtech",
 		"--notice", notice,
-		"--override", "some-tag [usr/bin/vfox-plus]",
 		out,
 	)
 
@@ -564,6 +476,49 @@ func TestRunBuildsDebAndTarball(t *testing.T) {
 	}
 }
 
+// TestAStageUnderAPathWithGlobCharactersIsPackaged: nfpm reads the path of every file as a glob,
+// so the stage is packaged from a copy of it, whose path has no such characters. Packaged where it
+// lies, a stage under a folder named like this one is not found: nfpm looks for other paths.
+func TestAStageUnderAPathWithGlobCharactersIsPackaged(t *testing.T) {
+	stage, out := fixtureRoot(t)
+	folder := filepath.Join(filepath.Dir(stage), "build [old] {a,b}")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(folder, "stage")
+	if err := os.Rename(stage, moved); err != nil {
+		t.Fatal(err)
+	}
+	runBuild(t,
+		"--package", "vfox-plus-test",
+		"--version", "1.2.3",
+		"--stage", moved,
+		"--executable", "vfox-plus",
+		"--depends", "libc6",
+		"--technology", "testtech",
+		out,
+	)
+	var dataData []byte
+	for name, content := range readAr(t, globOne(t, out, "*.deb")) {
+		if strings.HasPrefix(name, "data.tar.") {
+			dataData = content
+		}
+	}
+	if dataData == nil {
+		t.Fatal("data tarball missing")
+	}
+	data := readTarGz(t, dataData)
+	for _, name := range []string{
+		"./usr/lib/vfox-plus/vfox-plus",
+		"./usr/lib/vfox-plus/bin/helper",
+		"./usr/lib/vfox-plus/data.txt",
+	} {
+		if header, ok := data[name]; !ok || header.Typeflag != tar.TypeReg {
+			t.Errorf("%s is not a file of the data tarball: %+v", name, header)
+		}
+	}
+}
+
 // TestTheTarballExtractsIntoItsOwnFolder extracts the tarball with tar, as the install guide says, into a folder of a
 // home that only its owner reads: it must add one folder to it and change neither it nor anything else.
 func TestTheTarballExtractsIntoItsOwnFolder(t *testing.T) {
@@ -615,65 +570,13 @@ func TestTheTarballExtractsIntoItsOwnFolder(t *testing.T) {
 	}
 }
 
-// TestNfpmPreservesSetuid proves that a setuid mode survives the nfpm files
-// package and the deb packager instead of assuming it.
-func TestNfpmPreservesSetuid(t *testing.T) {
-	dir := t.TempDir()
-	source := filepath.Join(dir, "helper")
-	if err := os.WriteFile(source, []byte("helper\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	mtime := time.Unix(1234567890, 0).UTC()
-	info := &nfpm.Info{
-		Name:          "vfox-plus-test",
-		Arch:          "amd64",
-		Platform:      "linux",
-		Version:       "1.2.3",
-		VersionSchema: "none",
-		MTime:         mtime,
-		Overridables: nfpm.Overridables{
-			Contents: files.Contents{
-				{
-					Source:      source,
-					Destination: "/usr/lib/vfox-plus/helper",
-					FileInfo:    &files.ContentFileInfo{Owner: "root", Group: "root", Mode: os.FileMode(0o755) | os.ModeSetuid, MTime: mtime},
-				},
-			},
-		},
-	}
-	packager, err := nfpm.Get("deb")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var buf bytes.Buffer
-	if err := packager.Package(info, &buf); err != nil {
-		t.Fatal(err)
-	}
-	deb := filepath.Join(dir, "setuid.deb")
-	if err := os.WriteFile(deb, buf.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	members := readAr(t, deb)
-	var dataData []byte
-	for name, content := range members {
-		if strings.HasPrefix(name, "data.tar.") {
-			dataData = content
-		}
-	}
-	if dataData == nil {
-		t.Fatal("data tarball missing")
-	}
-	header, ok := readTarGz(t, dataData)["./usr/lib/vfox-plus/helper"]
-	if !ok {
-		t.Fatal("helper missing in data tarball")
-	}
-	if header.Mode&0o7777 != 0o4755 {
-		t.Fatalf("helper mode = %o, want 4755", header.Mode)
-	}
-}
-
-func TestSetuidBit(t *testing.T) {
+// TestASetuidBitOfTheStageIsKept: nothing sets a setuid bit, but one that a file of the
+// stage has stays, in both packages, as chmod -R u+rwX,go+rX,go-w leaves it.
+func TestASetuidBitOfTheStageIsKept(t *testing.T) {
 	stage, out := fixtureRoot(t)
+	if err := os.Chmod(filepath.Join(stage, "bin", "helper"), 0o755|os.ModeSetuid); err != nil {
+		t.Fatal(err)
+	}
 	runBuild(t,
 		"--package", "vfox-plus-test",
 		"--version", "1.2.3",
@@ -681,7 +584,6 @@ func TestSetuidBit(t *testing.T) {
 		"--executable", "vfox-plus",
 		"--depends", "libc6",
 		"--technology", "testtech",
-		"--setuid", "bin/helper",
 		out,
 	)
 	deb := globOne(t, out, "*.deb")
@@ -752,7 +654,6 @@ func TestReproducibleBuild(t *testing.T) {
 			"--executable", "vfox-plus",
 			"--depends", "libc6",
 			"--technology", "testtech",
-			"--setuid", "bin/helper",
 			out,
 		)
 		debBytes, err := os.ReadFile(globOne(t, out, "*.deb"))

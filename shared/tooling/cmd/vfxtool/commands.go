@@ -49,6 +49,10 @@ import (
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/webheap"
 )
 
+// commands maps the name of each subcommand to the function that runs it. init fills it,
+// and usage in main.go lists the same names.
+var commands = map[string]func([]string) error{}
+
 func init() {
 	commands["golicenses"] = golicenses.Run
 	commands["build"] = build.Run
