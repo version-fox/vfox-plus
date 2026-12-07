@@ -122,6 +122,9 @@ func TestAPhoneRenewsItsSessionEveryTimeItComesBackToTheForeground(t *testing.T)
 	svc := renewingService(t, servers, sessions, Options{})
 	startRun(t, svc)
 	waitFor(t, "the phone to be paired", func() bool { return svc.Status().Session == Paired })
+	// The phone says that it is paired before it opens the stream: going to the background in between ends a stream that
+	// never reached the computer, and the stream that opens after it would be the first.
+	waitFor(t, "the stream to open", func() bool { return d.openedStreams() == 1 })
 	first := savedSession(t, sessions)
 
 	svc.Suspend()
@@ -240,6 +243,9 @@ func TestAComputerThatCannotRenewIsLeftAlone(t *testing.T) {
 	svc := renewingService(t, servers, sessions, Options{RenewEvery: 20 * time.Millisecond, RenewRetry: 20 * time.Millisecond})
 	startRun(t, svc)
 	waitFor(t, "the phone to be paired", func() bool { return svc.Status().Session == Paired })
+	// The phone says that it is paired before it opens the stream: going to the background in between ends a stream that
+	// never reached the computer, and the stream that opens after it would be the first.
+	waitFor(t, "the stream to open", func() bool { return d.openedStreams() == 1 })
 	svc.Suspend()
 	svc.Resume()
 	waitFor(t, "the stream to open again", func() bool { return d.openedStreams() == 2 })
