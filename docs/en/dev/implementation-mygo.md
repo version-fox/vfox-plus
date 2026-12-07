@@ -69,8 +69,8 @@ go -C ../shared/tooling build -o ~/.local/bin/vfxtool ./cmd/vfxtool
 | Cross-compile for Windows | `vfxtool build --goos windows --goarch amd64\|arm64 build/vfox-plus.exe` |
 | Run | `vfxtool build build/vfox-plus && build/vfox-plus` |
 | Format check (CI fails on a difference) | `golangci-lint fmt --diff` |
-| Lint (CI fails on any finding) | `golangci-lint run` and `golangci-lint run --build-tags e2e` |
-| Unit tests | `CGO_ENABLED=1 go test -race -coverprofile=coverage.out ./...` |
+| Lint (CI fails on any finding) | `golangci-lint run` and `golangci-lint run --build-tags e2e`, and `go vet ./...` |
+| Unit tests, as CI runs them: with the race detector, but for the packages that start no goroutine, and half an hour for each of the two runs | `../shared/scripts/test-mygo.sh` (it writes `coverage.out`; flags such as `-run` or `-count=1` go to both runs) |
 | Census of the screens (the unit tests skip it under `-race`) | `go test ./ui -run TestTheScreensAreWithinTheBudgets` |
 | Coverage gates | `vfxtool coverage coverage.out 85` |
 | `.deb`, `.tar.gz`, `.msix`, `.msixbundle` | see [Packaging](#packaging) |

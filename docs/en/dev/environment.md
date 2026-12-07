@@ -72,7 +72,7 @@ guide](implementation-mygo.md#everyday-commands) and of
 
 ```sh
 cd mygo
-golangci-lint run && CGO_ENABLED=1 go test -race ./...
+golangci-lint run && ../shared/scripts/test-mygo.sh
 vfxtool build --e2e build/vfox-plus-e2e
 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run real build/vfox-plus-e2e
 ```
@@ -308,29 +308,30 @@ install cpu-checker` adds `kvm-ok`, which says it in words.
   python3 -I -c 'import fcntl,os; print(fcntl.ioctl(os.open("/dev/kvm", os.O_RDWR), 0xAE00))'
   ```
 
-### Known problem: AMD processors, since the Windows update of October 2026
+### AMD processors and the Windows update of October 2026
 
-The cumulative update KB5127648 of Windows 11 (October 2026; build 26100.9711, and
-26200.9711 on 25H2) took the virtualization away from WSL2 on AMD processors: no
-`svm` in `/proc/cpuinfo`, no `/dev/kvm`, `Nested features: 0x0`, and `kvm_amd: SVM
-not supported by CPU` when the module is loaded, although `.wslconfig` is right and
-the firmware has SVM on. WSL asks Windows what the processor can do, the answer
-fails with `ERROR_INVALID_DATA`, and WSL leaves nested virtualization out without a
-word. The reports come from AMD processors of Zen 2 to Zen 4; a report of an Intel
-laptop that was not affected is among them.
-[microsoft/WSL#41917](https://github.com/microsoft/WSL/issues/41917) tracks it. On
-one development machine the journal of the kernel shows the day: the boot of
-2026-10-13 has `Host Build 10.0.26100.9444`, `Nested features: 0x4a0000` and
-`kvm_amd: Nested Virtualization enabled`, and the boot of 2026-10-14 has
-`Host Build 10.0.26100.9711` and `Nested features: 0x0`.
+The cumulative update KB5127648 of Windows 11 (13 October 2026; build 26100.9711 on
+24H2, 26200.9711 on 25H2 and 26300.9711 on 26H2) took the virtualization away from
+WSL2 on AMD processors: no `svm` in `/proc/cpuinfo`, no `/dev/kvm`, `Nested features:
+0x0`, and `kvm_amd: SVM not supported by CPU` when the module is loaded, although
+`.wslconfig` is right and the firmware has SVM on. WSL asks Windows what the processor
+can do, the answer fails with `ERROR_INVALID_DATA`, and WSL leaves nested
+virtualization out; WSL 3.0.4 adds a warning, `wsl: Failed to detect nested
+virtualization support, error: ERROR_INVALID_DATA`, and does not help. The reports,
+from AMD processors of Zen 2 to Zen 4, are in
+[microsoft/WSL#41917](https://github.com/microsoft/WSL/issues/41917). On one
+development machine the journal of the kernel shows the day: the boot of 2026-10-13
+has `Host Build 10.0.26100.9444`, `Nested features: 0x4a0000` and `kvm_amd: Nested
+Virtualization enabled`, and the boot of 2026-10-14 has `Host Build 10.0.26100.9711`
+and `Nested features: 0x0`.
 
-Microsoft wrote on 2026-10-26 that it believed a fix would come through Windows
-Update the next day. In Windows, install the updates that are offered, restart, run
-`wsl --shutdown`, and check again as above. Until then the update can be removed
-with `wusa /uninstall /kb:5127648` in an administrator terminal (it is a security
-update, and for some it cannot be removed this way). WSL 3.0.4 only adds a warning,
-`wsl: Failed to detect nested virtualization support, error: ERROR_INVALID_DATA`,
-and does not help.
+The update of 28 October 2026, KB5127936, fixes it on 25H2 and 26H2 (build 26200.9818
+and 26300.9818), and every update after it has the fix: the security update of
+10 November, KB5132061, brings it to the Enterprise and Education editions of 24H2 as
+well (build 26100.9974). The out-of-band update of 26 October, KB5134133 (build
+x.9725), which the WSL issue named first, does not fix it. Install the updates that Windows
+Update offers, restart, run `wsl --shutdown`, and check again as above; `winver` shows
+the build.
 
 ### Without KVM
 

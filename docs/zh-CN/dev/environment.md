@@ -59,7 +59,7 @@ devcontainer exec --workspace-folder . bash
 
 ```sh
 cd mygo
-golangci-lint run && CGO_ENABLED=1 go test -race ./...
+golangci-lint run && ../shared/scripts/test-mygo.sh
 vfxtool build --e2e build/vfox-plus-e2e
 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run real build/vfox-plus-e2e
 ```
@@ -246,22 +246,23 @@ Ubuntu 里的任何操作都改变不了；非 0 的值表示提供了（能用�
   python3 -I -c 'import fcntl,os; print(fcntl.ioctl(os.open("/dev/kvm", os.O_RDWR), 0xAE00))'
   ```
 
-### 已知问题：AMD 处理器，2026 年 10 月的 Windows 更新之后
+### AMD 处理器与 2026 年 10 月的 Windows 更新
 
-Windows 11 的累积更新 KB5127648（2026 年 10 月；版本 26100.9711，25H2 上是 26200.9711）让 AMD
-处理器上的 WSL2 失去了虚拟化：`/proc/cpuinfo` 里没有 `svm`，没有 `/dev/kvm`，
+Windows 11 的累积更新 KB5127648（2026 年 10 月 13 日；24H2 上是版本 26100.9711，25H2 上是 26200.9711，
+26H2 上是 26300.9711）让 AMD 处理器上的 WSL2 失去了虚拟化：`/proc/cpuinfo` 里没有 `svm`，没有 `/dev/kvm`，
 `Nested features: 0x0`，加载模块时是 `kvm_amd: SVM not supported by CPU`，尽管 `.wslconfig` 没错，
-固件里 SVM 也开着。WSL 询问 Windows 处理器能做什么，回答以 `ERROR_INVALID_DATA` 失败，WSL 便一声不响地
-把嵌套虚拟化省掉了。报告来自 Zen 2 到 Zen 4 的 AMD 处理器，其中有一份报告说一台 Intel 笔记本没受影响。
-[microsoft/WSL#41917](https://github.com/microsoft/WSL/issues/41917) 在跟踪它。在一台开发机上，内核日志
+固件里 SVM 也开着。WSL 询问 Windows 处理器能做什么，回答以 `ERROR_INVALID_DATA` 失败，WSL 便把嵌套虚拟化省掉了；
+WSL 3.0.4 只是多了一条警告 `wsl: Failed to detect nested virtualization support, error: ERROR_INVALID_DATA`，
+并没有解决问题。来自 Zen 2 到 Zen 4 的 AMD 处理器的报告都在
+[microsoft/WSL#41917](https://github.com/microsoft/WSL/issues/41917) 里。在一台开发机上，内核日志
 能看出是哪一天：2026-10-13 的那次启动有 `Host Build 10.0.26100.9444`、`Nested features: 0x4a0000` 和
 `kvm_amd: Nested Virtualization enabled`，2026-10-14 的那次启动是 `Host Build 10.0.26100.9711` 和
 `Nested features: 0x0`。
 
-微软在 2026-10-26 写道，它相信修复会在第二天通过 Windows 更新发出。在 Windows 里安装提供的更新，重启，
-运行 `wsl --shutdown`，再按上面的方法检查。在那之前，可以在管理员终端里用
-`wusa /uninstall /kb:5127648` 卸载该更新（它是安全更新，而且有人用这种方法卸载不掉）。WSL 3.0.4 只是多了一条
-警告 `wsl: Failed to detect nested virtualization support, error: ERROR_INVALID_DATA`，并没有解决问题。
+2026 年 10 月 28 日的更新 KB5127936 在 25H2 与 26H2 上修复了它（版本 26200.9818 与 26300.9818），此后的每个更新
+都带着这个修复：11 月 10 日的安全更新 KB5132061 也把它带给了 24H2 的企业版与教育版（版本 26100.9974）。
+10 月 26 日的带外更新 KB5134133（版本 x.9725）虽然在 WSL 的那个 issue 里先被提到，却修不好它。在 Windows 里安装
+Windows 更新提供的更新，重启，运行 `wsl --shutdown`，再按上面的方法检查；`winver` 会显示版本号。
 
 ### 没有 KVM 时
 

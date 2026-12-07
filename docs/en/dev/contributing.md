@@ -16,8 +16,9 @@ the [user guide](../user/index.md)); most of what follows applies to all of its 
   [`shared/i18n`](../../../shared/i18n) and are available in English and Simplified
   Chinese.
 - Documentation is written in **English with a Simplified Chinese translation**:
-  every Markdown document has a Chinese counterpart (see
-  [Documentation languages](#documentation-languages)).
+  every document of `docs/`, and every `README.md` and `CONTRIBUTING.md`, has a Chinese
+  counterpart (see [Documentation languages](#documentation-languages)). `AGENTS.md`, which
+  coding agents read, is the one Markdown file in English only.
 - Every source file starts with the Apache-2.0 license header used in this
   repository. Check with
   `docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0@sha256:cd89ccbbcba2e87d3fb0e34b156b1da208d6c5ac1ada4e2d335e920022c765b8 header check`
@@ -41,16 +42,25 @@ container, see [Development environment](environment.md).
 
 1. Open an issue or comment on an existing one before large changes.
 2. Create a branch from `main` and keep pull requests focused.
-3. Run the checks; they are the same as in CI and listed in the
+3. Run the checks of the Go code as the jobs `lint`, `unit` and `screens` of CI run them (the web interface
+   has its own, see [Web interface](#web-interface)); they are listed in the
    [mygo README](implementation-mygo.md#everyday-commands):
 
    ```sh
    cd mygo
    golangci-lint fmt --diff
    golangci-lint run && golangci-lint run --build-tags e2e
-   CGO_ENABLED=1 go test -race -coverprofile=coverage.out ./... && vfxtool coverage coverage.out 85
+   go vet ./...
+   ../shared/scripts/test-mygo.sh && vfxtool coverage coverage.out 85
    go test ./ui -run TestTheScreensAreWithinTheBudgets
    ```
+
+   [`shared/scripts/test-mygo.sh`](../../../shared/scripts/test-mygo.sh) runs the unit tests as CI does:
+   with the race detector, but for the packages that start no goroutine (`ui/picture` and `phone/screens`),
+   which it runs without, and with half an hour for each of the two runs. A plain `go test -race ./...` runs those
+   two under the detector as well, several times slower, and stops a package at the ten minutes that `go test`
+   gives it by default, which the tests of the screens of the desktop (`ui`) ran past under the detector on the
+   runners of CI.
 
    To run every check, the end-to-end tests and the packaging without installing
    anything but Docker, and without any risk for the vfox installation on your
@@ -96,7 +106,7 @@ emulator, which take a lot of a computer, can stay in CI.
 | [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`, `shared/`, `snap/`, `.github/actions/`, `.github/census-matrix.json`, and every night | Formatting and lint (golangci-lint, with and without the end-to-end build tag) and the web interface in one job, and the unit tests in another, with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates, the licenses of the Go modules, end-to-end scenarios that drive the built application against captured output and against the real vfox, the real vfox in [development containers, in a distribution of WSL and on hosts over SSH](environments.md#tests), the installation of vfox from the installed Windows package, the [activation of each shell](vfox-cli-contract.md#activating-a-shell) and the [health check](vfox-cli-contract.md#health-aliases-and-linked-versions) with the real vfox on Linux, macOS and Windows, the Docker image of the gateway built and run against the application, the web interface driven in a headless Chrome against the application and the gateway, through its flows and the census of its pages ([Auditing the interface](#auditing-the-interface)), the memory measurement, the census of the screens of the desktop, on Linux in every run, and on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in a push to `main`, in the run of every night and in a run started by hand, while a pull request that changes what draws the screens takes a reduced set on Linux, Windows and macOS, and any other pull request none beside Linux ([Auditing the interface](#auditing-the-interface)), release build with a smoke test, `.deb` and `.tar.gz` for amd64 validated with lintian and installed into a clean Ubuntu container, the classic snap packed from that `.deb` on core26 and started, and the arm64 `.deb` and `.tar.gz` validated with lintian and by the machine type of their program, as no arm64 machine installs them, unsigned `.msix` and `.msixbundle` for Windows 11 (x64 and arm64) validated with `vfxtool validate-msix` on Linux, signed there by a real osslsigncode in the test of `vfxtool sign-msix`, and validated plus installed/uninstalled on Windows Server 2025 (x64) and Windows 11 on ARM (arm64) |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`, `mygo/versions.env`, `shared/sandbox/`, `shared/scripts/download-release-asset.sh`, `shared/scripts/test-mygo.sh`, `shared/tooling/` | Builds the Docker sandbox and runs its parts in it (`vfxtool sandbox check`, `e2e` and `package`, and the four groups of the census), each in a job of its own |
 | [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`, `shared/`, `.github/actions/` | Builds the APK and the AAB of the [phone app](#the-phone-app) for the x86_64 emulator, signed with the debug key, and drives it on an emulator against the fake vfox: it pairs the app with the desktop application through the deep link, visits its four tabs, checks that a restored backup of it asks to pair again, and measures it cold (the median of five starts) and paired (see [The phone app](memory.md#the-phone-app)), and in a run started by hand takes the pictures of its guide, against a machine with every official plugin ([Screenshots](#screenshots)). A job on a Windows runner rehearses the signing of the APK of the release ([Signing status](packaging-android.md#signing-status)) |
-| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`, `.github/devcontainer-cli/`, `mygo/versions.env`, `mygo/phone/versions.env`, `shared/scripts/download-release-asset.sh` | Builds the [dev container](environment.md#the-dev-container), starts it the way an editor does and uses it: the tools against the pinned versions, lint, the end-to-end scenarios in the virtual display, the build of the phone app, and the checks that use Docker |
+| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`, `.github/devcontainer-cli/`, `mygo/versions.env`, `mygo/phone/versions.env`, `shared/scripts/download-release-asset.sh`, `shared/scripts/android-build.sh` | Builds the [dev container](environment.md#the-dev-container), starts it the way an editor does and uses it: the tools against the pinned versions, lint, the end-to-end scenarios in the virtual display, the build of the phone app, and the checks that use Docker |
 | [`settings.yml`](../../../.github/workflows/settings.yml) | every Monday, and by hand | The settings of the repository on GitHub that the release relies on, against [The settings of the repository](repository-settings.md) (`vfxtool check-settings`) |
 | [`release.yml`](../../../.github/workflows/release.yml) | by hand, from `main`, or a `v*` tag; a pull request that changes what it builds with, as a rehearsal ([Release](#release)) | Sets the version and commits it to `main`, tags `v<version>`, packages and publishes the GitHub release that the self-update check reads, with the phone app's APK and the Linux arm64 packages |
 
@@ -270,8 +280,10 @@ other developer topic. Developer specification (`dev/`) is for contributors:
 architecture, contracts, UI and design specifications, packaging and tooling.
 
 The repository root and the source directories keep only thin entry points
-(`README.md`, `mygo/README.md`, `shared/*/README.md`) that link into `docs/`;
-the substance lives in `docs/`.
+(`README.md` and `CONTRIBUTING.md`, `mygo/README.md`, and the `README.md` of `shared/` and of
+its folders) that link into `docs/`; the substance lives in `docs/`. `AGENTS.md`, the
+instructions for coding agents, is the one Markdown file that has no counterpart, and
+`vfxtool docs-check` does not ask it for one.
 
 Each document links to its counterpart at the top (`[简体中文](…)` in English,
 `[English](…)` in Chinese) and `vfxtool docs-check` verifies the mapping; the
@@ -680,8 +692,8 @@ AOSP's system image (`default`), which has none of Google's apps to compete with
 that slower drawing after the first boot, with navigation by gestures. The drawing is still slow enough that
 such a run can fail where the system says that processes do not answer: start it again. The guide's pictures are
 taken also after a memory run that failed. When an emulator fails,
-the job prints what the core dumps and the kernel of the runner say of it. Each run runs
-`vfxtool measure-apk`, the second one with `--pictures DIR`. With `--loopback-link-file` and `--link-host`, the
+the job prints what the core dumps and the kernel of the runner say of it. The memory run and the run of the
+pictures each run `vfxtool measure-apk`, the second with `--pictures DIR`. With `--loopback-link-file` and `--link-host`, the
 tool first pairs with the computer over its loopback server, allows other devices, and then asks it for a new
 pairing link for `10.0.2.2` each time it opens one. With `--mobile-network` the device keeps to its mobile network
 from the paired session on: the WiFi that the emulator plays drops every few seconds on some emulators, and each
@@ -906,4 +918,4 @@ the screens of the census. These three run only when asked, with
 `TestTheScreensAreWithinTheBudgetsMeasureWhatTheyDraw` is quick and always runs: it asks the text engine for the width of the labels of
 the navigation bar and draws them in a box of that width, which the census relies on to say that a label is cut.
 
-CI asks for them. The job `census` of `mygo.yml` takes them on seven machines, each in the text engine and the fonts of its own platform (DirectWrite and Core Text, where Linux has Pango): Windows Server 2025 and Windows Server 2022 (x64), Windows 11 on ARM (arm64), macOS 26 and macOS 15 (arm64) and macOS 15 on Intel, the newest and the oldest Windows and macOS that GitHub has, and the other architecture of each. It is four jobs on each machine, and five on Intel — the screens (the census and the fonts of the system, and on Intel the wider text in a job of its own), the widest fonts, and the sweep in two jobs, the windows of 1280 dp and the others — which run at once, so that a run of the census takes as long as the longest of them and not as long as their sum. They are the 29 jobs of `full` in [`.github/census-matrix.json`](../../../.github/census-matrix.json), and most of the minutes of the workflow. A public repository gets 20 jobs at a time from GitHub and five of macOS, so a pull request does not take them all: the job `changes` looks at what the pull request changes, and one that changes what draws the screens of the desktop (`mygo/ui/`, `mygo/state/`, `mygo/core/`, `mygo/internal/`, the Go files of `mygo/`, `mygo/go.mod` and `mygo/go.sum`, `mygo/assets/`, and the translations, the profiles and the fixtures of `shared/`, and the workflow and the matrix themselves) takes `reduced`, six jobs: the screens and the widest fonts on Ubuntu, on Windows Server 2025 and on macOS 26, where the three text engines differ. Any other pull request takes none of them. A push to `main`, the run of every night (at 03:17 UTC) and a run started by hand take `full`, so that what a pull request left out is taken within a day. The census of Linux in the fonts of the runner is the job `screens`, which every run takes, and the unit tests of the packages without goroutines run without the race detector, and so take every window of the census of the phone app and measure what the pictures hold (`raceDetector`, `shared/scripts/test-mygo.sh`). On Linux the fonts that the desktops set their text in are installed beside the ones of the application. The census waits for no job but `changes`, which takes seconds; it runs the tests of the kit on each platform, too; it prints the version of the system that it runs on; a group that runs no screen fails; and it keeps the pictures as an artifact: the pictures of the screens that are over a budget when a run fails, and the pictures of every screen when the workflow is run by hand (`workflow_dispatch`). The sandbox takes the same four groups of the census, each in a job of its own, in the fonts of its container. Ask for them yourself after a change of a layout, to know before the push.
+CI asks for them. The job `census` of `mygo.yml` takes them on seven machines, each in the text engine and the fonts of its own platform (DirectWrite and Core Text, where Linux has Pango): Windows Server 2025 and Windows Server 2022 (x64), Windows 11 on ARM (arm64), macOS 26 and macOS 15 (arm64) and macOS 15 on Intel, the newest and the oldest Windows and macOS that GitHub has, and the other architecture of each. It is four jobs on each machine, and five on Intel — the screens (the census, the fonts of the system and the wider text, which on Intel is a job of its own), the widest fonts, and the sweep in two jobs, the windows of 1280 dp and the others — which run at once, so that a run of the census takes as long as the longest of them and not as long as their sum. They are the 29 jobs of `full` in [`.github/census-matrix.json`](../../../.github/census-matrix.json), and most of the minutes of the workflow. A public repository gets 20 jobs at a time from GitHub and five of macOS, so a pull request does not take them all: the job `changes` looks at what the pull request changes, and one that changes what draws the screens of the desktop (`mygo/ui/`, `mygo/state/`, `mygo/core/`, `mygo/internal/`, the Go files of `mygo/`, `mygo/go.mod` and `mygo/go.sum`, `mygo/assets/`, and the translations, the icons (`icons.json`), the profiles and the fixtures of `shared/`, and the workflow and the matrix themselves) takes `reduced`, six jobs: the screens and the widest fonts on Ubuntu, on Windows Server 2025 and on macOS 26, where the three text engines differ. Any other pull request takes none of them. A push to `main`, the run of every night (at 03:17 UTC) and a run started by hand take `full`, so that what a pull request left out is taken within a day. The census of Linux in the fonts of the runner is the job `screens`, which every run takes, and the unit tests of the packages without goroutines run without the race detector, and so take every window of the census of the phone app and measure what the pictures hold (`raceDetector`, `shared/scripts/test-mygo.sh`). On Linux the fonts that the desktops set their text in are installed beside the ones of the application. The census waits for no job but `changes`, which takes seconds; it runs the tests of the kit on each platform, too; it prints the version of the system that it runs on; a group that runs no screen fails; and it keeps the pictures as an artifact: the pictures of the screens that are over a budget when a run fails, and the pictures of every screen when the workflow is run by hand (`workflow_dispatch`). The sandbox takes the same four groups of the census, each in a job of its own, in the fonts of its container. Ask for them yourself after a change of a layout, to know before the push.
