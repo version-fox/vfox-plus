@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -68,7 +69,7 @@ func reportOf(t *testing.T, profile string) (string, bool) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	ok := report(stats, 85, "85", &out)
+	ok := report(stats, coreStateMinimum, strconv.Itoa(coreStateMinimum), &out)
 	return out.String(), ok
 }
 
@@ -110,11 +111,11 @@ func TestAProfileThatEveryGatePasses(t *testing.T) {
 		"gateway  95.0 % of 100 statements",
 		"pair     90.0 % of 100 statements",
 		"phone    90.0 % of 100 statements",
-		"core and state: 95.0 % (minimum 85 %)",
+		"core and state: 95.0 % (minimum 88 %)",
 		"ui: 90.0 % (minimum 75 %)",
-		"pair: 90.0 % (minimum 80 %)",
-		"gateway: 95.0 % (minimum 85 %)",
-		"phone: 90.0 % (minimum 85 %)",
+		"pair: 90.0 % (minimum 86 %)",
+		"gateway: 95.0 % (minimum 93 %)",
+		"phone: 90.0 % (minimum 89 %)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the report misses %q:\n%s", want, out)
@@ -130,11 +131,11 @@ func TestAnEmptyProfileMeasuredNothing(t *testing.T) {
 		t.Fatalf("the gates pass an empty profile:\n%s", out)
 	}
 	for _, want := range []string{
-		"core and state: no statements in /mygo/core/ or /mygo/state/, so nothing was measured (minimum 85 %)",
+		"core and state: no statements in /mygo/core/ or /mygo/state/, so nothing was measured (minimum 88 %)",
 		"ui: no statements in /mygo/ui/, so nothing was measured (minimum 75 %)",
-		"pair: no statements in /mygo/pair/, so nothing was measured (minimum 80 %)",
-		"gateway: no statements in /mygo/gateway/, so nothing was measured (minimum 85 %)",
-		"phone: no statements in /mygo/phone/, so nothing was measured (minimum 85 %)",
+		"pair: no statements in /mygo/pair/, so nothing was measured (minimum 86 %)",
+		"gateway: no statements in /mygo/gateway/, so nothing was measured (minimum 93 %)",
+		"phone: no statements in /mygo/phone/, so nothing was measured (minimum 89 %)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the report misses %q:\n%s", want, out)
@@ -146,7 +147,7 @@ func TestAnEmptyProfileMeasuredNothing(t *testing.T) {
 	if err := os.WriteFile(path, []byte("mode: atomic\n"), 0o666); err != nil {
 		t.Fatal(err)
 	}
-	if err := Run([]string{path, "85"}); err == nil {
+	if err := Run([]string{path}); err == nil {
 		t.Error("Run passes an empty profile")
 	}
 }
@@ -159,7 +160,7 @@ func TestACoreThatMovedIsNotPassed(t *testing.T) {
 		t.Fatalf("the gates pass a profile without the core:\n%s", out)
 	}
 	for _, want := range []string{
-		"core and state: no statements in /mygo/core/, so nothing was measured (minimum 85 %)",
+		"core and state: no statements in /mygo/core/, so nothing was measured (minimum 88 %)",
 		"other   ",
 	} {
 		if !strings.Contains(out, want) {
@@ -172,19 +173,19 @@ func TestACoreThatMovedIsNotPassed(t *testing.T) {
 	if ok {
 		t.Fatalf("the gates pass the profile of the audit:\n%s", out)
 	}
-	if want := "core and state: no statements in /mygo/core/ or /mygo/state/, so nothing was measured (minimum 85 %)"; !strings.Contains(out, want) {
+	if want := "core and state: no statements in /mygo/core/ or /mygo/state/, so nothing was measured (minimum 88 %)"; !strings.Contains(out, want) {
 		t.Errorf("the report misses %q:\n%s", want, out)
 	}
 }
 
 func TestEveryGatedAreaHasToBeMeasured(t *testing.T) {
 	for _, c := range []struct{ area, directory, line string }{
-		{"core", "mygo/core/", "core and state: no statements in /mygo/core/, so nothing was measured (minimum 85 %)"},
-		{"state", "mygo/state/", "core and state: no statements in /mygo/state/, so nothing was measured (minimum 85 %)"},
+		{"core", "mygo/core/", "core and state: no statements in /mygo/core/, so nothing was measured (minimum 88 %)"},
+		{"state", "mygo/state/", "core and state: no statements in /mygo/state/, so nothing was measured (minimum 88 %)"},
 		{"ui", "mygo/ui/", "ui: no statements in /mygo/ui/, so nothing was measured (minimum 75 %)"},
-		{"pair", "mygo/pair/", "pair: no statements in /mygo/pair/, so nothing was measured (minimum 80 %)"},
-		{"gateway", "mygo/gateway/", "gateway: no statements in /mygo/gateway/, so nothing was measured (minimum 85 %)"},
-		{"phone", "mygo/phone/", "phone: no statements in /mygo/phone/, so nothing was measured (minimum 85 %)"},
+		{"pair", "mygo/pair/", "pair: no statements in /mygo/pair/, so nothing was measured (minimum 86 %)"},
+		{"gateway", "mygo/gateway/", "gateway: no statements in /mygo/gateway/, so nothing was measured (minimum 93 %)"},
+		{"phone", "mygo/phone/", "phone: no statements in /mygo/phone/, so nothing was measured (minimum 89 %)"},
 	} {
 		t.Run(c.area, func(t *testing.T) {
 			out, ok := reportOf(t, profileOf(moved(goodFiles(), c.directory, strings.Replace(c.directory, "mygo/", "mygo/internal/", 1))...))
@@ -198,24 +199,32 @@ func TestEveryGatedAreaHasToBeMeasured(t *testing.T) {
 	}
 }
 
-// The code of the network has a floor, as the user interface has: below it the gate fails, and at it the gate passes.
-func TestThePairingTheGatewayAndThePhoneHaveAFloor(t *testing.T) {
+// The core and the state, which the command line gates at 88% unless it says otherwise, and the code of the network have
+// a floor, as the user interface has: below it the gate fails, and at it the gate passes. The floors are what the unit
+// tests of CI covered on 2026-12-07 less about three points: 91.6% of core and state, 89.9% of pair, 96.5% of gateway and
+// 92.1% of phone.
+func TestTheCoreTheStateThePairingTheGatewayAndThePhoneHaveAFloor(t *testing.T) {
 	const module = "github.com/version-fox/vfox-plus/mygo/"
+	same := func(percent int) int { return percent }
 	for _, c := range []struct {
 		area    string
 		path    string
 		minimum int
+		// covered is how many of the 100 statements of the file at path the tests cover for its gate to be at percent.
+		covered func(percent int) int
 	}{
-		{"pair", module + "pair/pair.go", pairMinimum},
-		{"gateway", module + "gateway/gateway.go", gatewayMinimum},
-		{"phone", module + "phone/screens/screens.go", phoneMinimum},
+		// The state, which covers 95 of its 100 statements, is gated together with the core.
+		{"core and state", module + "core/env/env.go", 88, func(percent int) int { return 2*percent - 95 }},
+		{"pair", module + "pair/pair.go", 86, same},
+		{"gateway", module + "gateway/gateway.go", 93, same},
+		{"phone", module + "phone/screens/screens.go", 89, same},
 	} {
 		t.Run(c.area, func(t *testing.T) {
-			withCovered := func(covered int) []file {
+			withCovered := func(percent int) []file {
 				files := goodFiles()
 				for i := range files {
 					if files[i].path == c.path {
-						files[i].covered = covered
+						files[i].covered = c.covered(percent)
 					}
 				}
 				return files
@@ -235,6 +244,33 @@ func TestThePairingTheGatewayAndThePhoneHaveAFloor(t *testing.T) {
 	}
 }
 
+// The floor of the core and the state is that of the package, as the others are: a workflow that still asks for 85% has
+// them at 88%, and one that asks for more gets more.
+func TestTheCommandLineDoesNotLowerTheFloorOfTheCoreAndTheState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cover.out")
+	// at writes a profile that covers the core and the state together at percent; the state covers 95 of its 100.
+	at := func(percent int) {
+		files := goodFiles()
+		files[0].covered = 2*percent - 95
+		if err := os.WriteFile(path, []byte(profileOf(files...)), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at(87)
+	for _, args := range [][]string{{path}, {path, "85"}, {path, "87"}} {
+		if err := Run(args); err == nil {
+			t.Errorf("vfxtool coverage %q passes the core and the state at 87%%", args[1:])
+		}
+	}
+	at(88)
+	if err := Run([]string{path, "85"}); err != nil {
+		t.Errorf("the core and the state at 88%%: %v", err)
+	}
+	if err := Run([]string{path, "89"}); err == nil {
+		t.Error("a minimum of 89% passes the core and the state at 88%")
+	}
+}
+
 // The other gates are as they were: the arithmetic of a hand-made profile of the audit, core 10/15, state 20/20 and ui
 // 24/40, which printed 85.7 % and 60.0 %.
 func TestTheArithmeticOfTheGatesIsThatOfTheAudit(t *testing.T) {
@@ -246,7 +282,7 @@ func TestTheArithmeticOfTheGatesIsThatOfTheAudit(t *testing.T) {
 	if ok {
 		t.Fatalf("a ui at 60%% passes:\n%s", out)
 	}
-	for _, want := range []string{"core and state: 85.7 % (minimum 85 %)", "ui: 60.0 % (minimum 75 %)"} {
+	for _, want := range []string{"core and state: 85.7 % (minimum 88 %)", "ui: 60.0 % (minimum 75 %)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the report misses %q:\n%s", want, out)
 		}

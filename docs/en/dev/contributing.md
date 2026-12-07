@@ -51,7 +51,7 @@ container, see [Development environment](environment.md).
    golangci-lint fmt --diff
    golangci-lint run && golangci-lint run --build-tags e2e
    go vet ./...
-   ../shared/scripts/test-mygo.sh && vfxtool coverage coverage.out 85
+   ../shared/scripts/test-mygo.sh && vfxtool coverage coverage.out
    go test ./ui -run TestTheScreensAreWithinTheBudgets
    ```
 

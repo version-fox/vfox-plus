@@ -64,7 +64,7 @@ go -C ../shared/tooling build -o ~/.local/bin/vfxtool ./cmd/vfxtool
 | Lint（CI 有发现即失败） | `golangci-lint run` 与 `golangci-lint run --build-tags e2e`，以及 `go vet ./...` |
 | 单元测试，与 CI 的跑法相同：带竞态检测，但不启动协程的包不带，两次运行各有半小时 | `../shared/scripts/test-mygo.sh`（它写出 `coverage.out`；`-run`、`-count=1` 等参数会传给两次运行） |
 | 屏幕普查（单元测试在 `-race` 下跳过它） | `go test ./ui -run TestTheScreensAreWithinTheBudgets` |
-| 覆盖率门禁 | `vfxtool coverage coverage.out 85` |
+| 覆盖率门禁 | `vfxtool coverage coverage.out` |
 | `.deb`、`.tar.gz`、`.msix`、`.msixbundle` | 见[打包](#打包) |
 
 `vfxtool prepare` 从 [`shared/icons.json`](../../../shared/icons.json) 锁定的 npm 包里切出其中图标的 SVG
@@ -103,8 +103,12 @@ Go 模块与构建缓存。
 ## 测试
 
 - **单元测试**覆盖 `core`、`state`、配色与形状。门禁：`core` 与 `state` 合计语句
-  85%，`ui` 75%，其组件与页面测试把 `ui` 带到约 90%；其他设备会访问的代码也有门禁：`pair` 80%、
-  `gateway` 85%、`phone` 85%，测试把它们带到约 88%、96% 与 92%。覆盖率文件里没有某个门禁所属区域的语句
+  88%，`ui` 75%，其组件与页面测试把 `ui` 带到约 90%；其他设备会访问的代码也有门禁：`pair` 86%、
+  `gateway` 93%、`phone` 89%。每个门禁是上次设定时 CI 的单元测试对其代码的覆盖率减去约三个百分点后向下取整：
+  `core` 与 `state` 91.6%，`pair` 89.9%，`gateway` 96.5%，`phone` 92.1%（2026-12-07），这样留下未测代码的改动会失败，
+  只添了一点代码的改动不会。门禁的下限在
+  [`shared/tooling/internal/coverage`](../../../shared/tooling/internal/coverage/coverage.go) 里：命令行上的最低值可以对
+  `core` 与 `state` 要求更高，但不能更低。覆盖率文件里没有某个门禁所属区域的语句
   （`core` 与 `state` 各算一个）时，门禁同样失败，例如某个包搬到了别的目录：那时什么也没有测量，
   没有被测量的不算被覆盖。`vfxtool coverage` 会打印每个区域的语句数。
   解析器跑 [`shared/fixtures`](fixtures.md) **全部**用例。

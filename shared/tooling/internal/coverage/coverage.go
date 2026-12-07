@@ -16,10 +16,10 @@
 // coverage profile, and fails when an area that it gates is covered less than its
 // minimum, or has no statements in the profile at all: nothing was measured, which
 // is no reason to pass. The gates are core and state together, which have no user
-// interface, at the minimum that the command line gives; the user interface, which
-// the tests of its components and pages cover, at 75%; and the code that other
-// devices reach and that most changes are in, pair at 80%, gateway at 85% and
-// phone at 85%. The end-to-end scenarios do not count here.
+// interface, at 88%, or the higher minimum that the command line gives; the user
+// interface, which the tests of its components and pages cover, at 75%; and the
+// code that other devices reach and that most changes are in, pair at 86%, gateway
+// at 93% and phone at 89%. The end-to-end scenarios do not count here.
 //
 // It replaces mygo/tools/coverage.sh.
 package coverage
@@ -35,16 +35,20 @@ import (
 	"golang.org/x/tools/cover"
 )
 
-// The minimum percent of the statements of an area that the tests must cover. The
-// user interface is held to what its tests of components and pages bring it to,
-// about 90%, and pair, gateway and phone to a little below what the tests cover of
-// them (88%, 96% and 92% when they were first gated), so that a change that leaves
-// its code to chance fails and one that adds a little does not.
+// The minimum percent of the statements of an area that the tests must cover: what
+// the unit tests of CI covered of it when the minimum was last set, less about three
+// points, rounded down, so that a change that leaves its code to chance fails, and
+// one that adds a little untested code, or a test that runs a branch now and then,
+// does not. CI covered core and state together at 91.6%, pair at 89.9%, gateway at
+// 96.5% and phone at 92.1% (the unit tests of mygo.yml, 2026-12-07). The user
+// interface is held to 75%, under the 89.8% that its tests of components and pages
+// bring it to, as it was before.
 const (
-	uiMinimum      = 75
-	pairMinimum    = 80
-	gatewayMinimum = 85
-	phoneMinimum   = 85
+	coreStateMinimum = 88
+	uiMinimum        = 75
+	pairMinimum      = 86
+	gatewayMinimum   = 93
+	phoneMinimum     = 89
 )
 
 // areaStats counts the statements of one area and how many the tests cover.
@@ -194,18 +198,24 @@ func report(stats map[string]*areaStats, minimum float64, minimumRaw string, w i
 
 // Run reports the coverage of profile and fails when it is below the
 // minimum, or when it holds nothing of an area that is gated. It accepts PROFILE
-// [minimum percent of core and state], which defaults to 85.
+// [minimum percent of core and state]. The floors are those of this package: a
+// minimum of the command line asks for more than coreStateMinimum, and not for
+// less, so that one that a workflow wrote before the floor rose, such as 85, is
+// the floor.
 func Run(args []string) error {
 	if len(args) < 1 || len(args) > 2 {
 		return fmt.Errorf("usage: coverage PROFILE [minimum]")
 	}
-	minimumRaw := "85"
+	minimumRaw := strconv.Itoa(coreStateMinimum)
 	if len(args) == 2 {
 		minimumRaw = args[1]
 	}
 	minimum, err := strconv.ParseFloat(minimumRaw, 64)
 	if err != nil {
 		return fmt.Errorf("invalid minimum %q", minimumRaw)
+	}
+	if minimum < coreStateMinimum {
+		minimum, minimumRaw = coreStateMinimum, strconv.Itoa(coreStateMinimum)
 	}
 	profile, err := os.Open(args[0])
 	if err != nil {

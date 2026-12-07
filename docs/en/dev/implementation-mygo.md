@@ -72,7 +72,7 @@ go -C ../shared/tooling build -o ~/.local/bin/vfxtool ./cmd/vfxtool
 | Lint (CI fails on any finding) | `golangci-lint run` and `golangci-lint run --build-tags e2e`, and `go vet ./...` |
 | Unit tests, as CI runs them: with the race detector, but for the packages that start no goroutine, and half an hour for each of the two runs | `../shared/scripts/test-mygo.sh` (it writes `coverage.out`; flags such as `-run` or `-count=1` go to both runs) |
 | Census of the screens (the unit tests skip it under `-race`) | `go test ./ui -run TestTheScreensAreWithinTheBudgets` |
-| Coverage gates | `vfxtool coverage coverage.out 85` |
+| Coverage gates | `vfxtool coverage coverage.out` |
 | `.deb`, `.tar.gz`, `.msix`, `.msixbundle` | see [Packaging](#packaging) |
 
 `vfxtool prepare` cuts the SVGs of the icons of [`shared/icons.json`](../../../shared/icons.json)
@@ -118,10 +118,15 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
 ## Tests
 
 - **Unit tests** cover `core`, `state`, the colour scheme and the shapes. The
-  gates are 85 % of the statements of `core` and `state` together and 75 % of
+  gates are 88 % of the statements of `core` and `state` together and 75 % of
   those of `ui`, which the tests of its components and pages bring to about 90 %,
-  and, for the code that other devices reach, 80 % of `pair`, 85 % of `gateway` and
-  85 % of `phone`, which the tests bring to about 88 %, 96 % and 92 %. A gate fails as well when the
+  and, for the code that other devices reach, 86 % of `pair`, 93 % of `gateway` and
+  89 % of `phone`. A gate is what the unit tests of CI covered of its code when it was
+  last set, less about three points, rounded down: 91.6 % of `core` and `state`,
+  89.9 % of `pair`, 96.5 % of `gateway` and 92.1 % of `phone` (2026-12-07), so that a
+  change that leaves its code untested fails, and one that adds a little does not. The
+  floors are in [`shared/tooling/internal/coverage`](../../../shared/tooling/internal/coverage/coverage.go): a
+  minimum on the command line asks for more of `core` and `state`, and not for less. A gate fails as well when the
   profile has no statements of one of its areas (`core` and `state` each count), as when a
   package has moved to another directory: nothing was measured, and what nothing
   measured is not covered. `vfxtool coverage` prints the number of statements of every area.
