@@ -19,6 +19,7 @@ package ui
 // puts the missing ones right (docs/en/dev/ui-spec.md#projects).
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -66,18 +67,26 @@ func (a *App) describeProjectError(err error) string {
 	return describeError(err)
 }
 
-// installMissing queues the versions that the project in folder misses, which
-// asks vfox about the project first, off the main thread.
-func (a *App) installMissing(model *state.EnvModel, folder string) {
-	if model.Vfox.Availability() == state.VfoxOutdated {
-		a.notify(a.T("environmentReadOnly"))
-		return
-	}
+// installMissing has the environment that the pages show install what the project misses
+// and that only installing puts right (pages.Action.InstallMissing), which asks vfox about
+// the project first, off the main thread. Where the button would install nothing, which
+// the pages do not offer, nothing is asked.
+func (a *App) installMissing(project pages.Project) {
+	action := pages.Begin(a.backend())
 	go func() {
-		if _, err := model.Projects.InstallMissing(folder); err != nil {
-			a.post(func() { a.notify(a.describeProjectError(err)) })
+		if err := action.InstallMissing(context.Background(), project); err != nil && !errors.Is(err, pages.ErrRefused) {
+			a.post(func() { a.notify(a.actionProblem(err, "")) })
 		}
 	}()
+}
+
+// installTool installs the version that a tool of a project asks for, in the environment
+// that the pages show (pages.Action.InstallTool), and says why where it cannot: a tool
+// that the pages refuse is not asked for, and the line under its name says why.
+func (a *App) installTool(tool pages.Tool) {
+	if err := pages.Begin(a.backend()).InstallTool(context.Background(), tool); err != nil {
+		a.notify(a.actionProblem(err, tool.State(a.T, ", ")))
+	}
 }
 
 // projectsPage lists the projects and shows the one that is selected: beside the
@@ -335,11 +344,12 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, view projectView) {
 		}).MinHeight(320)
 		return
 	}
-	if installable := len(pageProject(view.project).Installable()); installable > 0 {
+	project := pageProject(view.project)
+	if installable := len(project.Installable()); installable > 0 {
 		mui.Row(k.Context).Margin(0, 0, gapL, 0).Children(func() {
 			kit.Button(k, kit.ButtonSpec{
 				ID: "install-missing", Kind: kit.FilledButton, Icon: "install", Label: a.T("projectsInstallMissing", "count", installable),
-				OnClick: func() { a.installMissing(model, view.ref.Path) },
+				OnClick: func() { a.installMissing(project) },
 			})
 		})
 	}
@@ -436,10 +446,7 @@ func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.Projec
 				case offer == pages.Install:
 					kit.Button(k, kit.ButtonSpec{
 						ID: "install", Kind: kit.TonalButton, Icon: "install", Label: a.T("projectsInstall"),
-						OnClick: func() {
-							command, err := model.Cli.Install(tool.Sdk, tool.Required)
-							a.runIn(model, command, err)
-						},
+						OnClick: func() { a.installTool(tool) },
 					})
 				}
 				// vfox takes a tool of an added plugin out of the .vfox.toml.

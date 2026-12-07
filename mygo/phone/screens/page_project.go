@@ -117,7 +117,7 @@ func (r *Root) projectTools(k kit.Ctx, project remote.Project) {
 			kit.Button(k, kit.ButtonSpec{
 				ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Disabled: installing == count,
 				Label:   i18n.Text("projectsInstallMissing", "count", count),
-				OnClick: func() { r.installProject(project.Path, "") },
+				OnClick: func() { r.installProject(project, "") },
 			})
 		})
 	}
@@ -168,9 +168,7 @@ func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy str
 				case offer == pages.Install:
 					kit.Button(k, kit.ButtonSpec{
 						ID: "install", Kind: kit.TonalButton, Label: i18n.Text("projectsInstall"),
-						OnClick: func() {
-							r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: required})
-						},
+						OnClick: func() { r.installTool(about) },
 					})
 				case offer == pages.Refused:
 					// vfox may not be asked for it, and the line under the name says why.
@@ -199,9 +197,15 @@ func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy str
 }
 
 // toolState says how vfox answers a version that a project asks for, as the desktop
-// says it (pages.Tool.State), with the separator of the lists of the phone.
+// says it (pages.Tool.State).
 func toolState(tool remote.ProjectTool) string {
-	return pageTool(tool).State(i18n.Text, i18n.Text("phoneListSep"))
+	return toolLine(pageTool(tool))
+}
+
+// toolLine is the line under the name of a tool, with the separator of the lists of the
+// phone.
+func toolLine(tool pages.Tool) string {
+	return tool.State(i18n.Text, i18n.Text("phoneListSep"))
 }
 
 // useCandidate offers to use the installed versions that the version of a tool

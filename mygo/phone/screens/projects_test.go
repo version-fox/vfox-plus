@@ -15,6 +15,7 @@
 package screens
 
 import (
+	"errors"
 	"net/http"
 	"reflect"
 	"slices"
@@ -806,5 +807,43 @@ func TestThePagesReadTheToolsOfTheComputerAsItSaysThem(t *testing.T) {
 	project := pageProject(remote.Project{Path: "/work/app", Name: "app", File: true, Tools: []remote.ProjectTool{tool}})
 	if project.Path != "/work/app" || len(project.Tools) != 1 || !reflect.DeepEqual(project.Tools[0], want) {
 		t.Errorf("the pages read the project as %+v", project)
+	}
+}
+
+// The actions of the shared pages go, on the phone, to the computer and the environment that it showed when the
+// person pressed, which the backend of the pages reads from the service and names in its calls: nowhere once the
+// phone shows another environment, and to the environment where they were begun.
+func TestTheActionsOfThePagesGoWhereThePhoneShowedThem(t *testing.T) {
+	fake := projectFake(t)
+	root, tt := projectWindow(t, fake)
+	sdkWaitText(t, tt, "/home/me/app")
+	backend := root.backend()
+	if got := appPlace(backend.Here()); got != root.service.Place() {
+		t.Fatalf("the pages are of %+v, and the phone shows %+v", got, root.service.Place())
+	}
+	tool := pages.Tool{Sdk: "golang", Required: "1.28.1"}
+	project := pages.Project{Path: "/home/me/app", Tools: []pages.Tool{tool}}
+	before := pages.Begin(backend)
+	root.service.SelectEnvironment("wsl:Ubuntu")
+	if err := before.InstallTool(t.Context(), tool); !errors.Is(err, app.ErrPlaceChanged) {
+		t.Errorf("an installation begun on the computer, while the phone shows a distribution: %v, want ErrPlaceChanged", err)
+	}
+	if err := before.InstallMissing(t.Context(), project); !errors.Is(err, app.ErrPlaceChanged) {
+		t.Errorf("what the project misses, begun on the computer, while the phone shows a distribution: %v, want ErrPlaceChanged", err)
+	}
+	after := pages.Begin(backend)
+	if got := after.Place().Environment; got != "wsl:Ubuntu" {
+		t.Fatalf("an action begun in the distribution is of %q", got)
+	}
+	// The computer of the test has no distribution, and answers 404: what matters is where the calls go.
+	_ = after.InstallTool(t.Context(), tool)
+	_ = after.InstallMissing(t.Context(), project)
+	for path, want := range map[string]int{
+		"/api/tasks": 0, "/api/projects/install": 0,
+		"/api/environments/wsl:Ubuntu/tasks": 1, "/api/environments/wsl:Ubuntu/projects/install": 1,
+	} {
+		if got := len(fake.Requests(http.MethodPost, path)); got != want {
+			t.Errorf("%d requests went to %s, want %d", got, path, want)
+		}
 	}
 }

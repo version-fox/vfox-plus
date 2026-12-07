@@ -280,12 +280,12 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, projects []proj
 			OnClick: func() { a.showProject(view.ref.Path) },
 		}
 		// The button installs what the button of the page of the project does.
-		if len(pageProject(view.project).Installable()) > 0 {
+		if project := pageProject(view.project); len(project.Installable()) > 0 {
 			kind := action()
 			item.Trailing = func() {
 				kit.Button(k, kit.ButtonSpec{
 					ID: "install:" + view.ref.Path, Kind: kind, Icon: "install", Label: a.T("overviewInstall"),
-					OnClick: func() { a.installMissing(model, view.ref.Path) },
+					OnClick: func() { a.installMissing(project) },
 				})
 			}
 		}

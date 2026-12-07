@@ -21,6 +21,7 @@ package screens
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -259,12 +260,38 @@ func pageProject(project remote.Project) pages.Project {
 	return pages.Project{Path: project.Path, Tools: tools}
 }
 
-// installProject queues the installation of the versions that the project in path
-// misses and that only installing puts right, in the background, and says done when
-// it is queued, unless done is "".
-func (r *Root) installProject(path, done string) {
+// installProject has the computer install the versions that the project misses and that
+// only installing puts right, in the background, at the place where the person pressed
+// (pages.Action.InstallMissing), and says done when they are queued, unless done is "".
+// Where the button would install nothing, which the pages do not offer, as for a project
+// whose computer would install a version that is a path itself, nothing is sent.
+func (r *Root) installProject(project remote.Project, done string) {
+	action := pages.Begin(r.backend())
+	about := pageProject(project)
 	r.Do(func(ctx context.Context) error {
-		_, err := r.service.InstallProject(ctx, path)
+		err := action.InstallMissing(ctx, about)
+		switch {
+		case errors.Is(err, pages.ErrRefused):
+			return nil
+		case err == nil && done != "":
+			r.say(i18n.Text(done))
+		}
 		return err
-	}, done)
+	}, "")
+}
+
+// installTool installs the version that a tool of a project asks for, in the background,
+// at the place where the person pressed (pages.Action.InstallTool). A tool that the
+// pages refuse is not sent, and the line under its name says why; a tool that the
+// computer refuses is said in its words.
+func (r *Root) installTool(tool pages.Tool) {
+	action := pages.Begin(r.backend())
+	r.Do(func(ctx context.Context) error {
+		err := action.InstallTool(ctx, tool)
+		if errors.Is(err, pages.ErrRefused) {
+			r.say(toolLine(tool))
+			return nil
+		}
+		return r.sayRefusal(err)
+	}, "")
 }

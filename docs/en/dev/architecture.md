@@ -843,12 +843,24 @@ so that a rule is written, and fixed, once:
   installation, or nothing where vfox may not be asked for it), and which versions the button that
   installs what a project misses installs. A version or a plugin that is a path is refused whatever
   the computer says, as an older computer says nothing of it, and so is never offered; the button
-  is not offered for a project whose computer would install such a version itself.
+  is not offered for a project whose computer would install such a version itself;
+- where an action goes: `pages.Begin` takes the place that the pages show when the person presses,
+  the computer and its environment, and every call of the action (`pages.Action`) goes there, or
+  nowhere, whatever the pages show by then. The installation of a version that a project asks for
+  and of what a project misses go through it, and refuse, before anything is sent, a version that
+  the pages refuse, whatever a page offers.
 
 The package imports neither `state` nor the packages of the phone, and draws nothing: each
 application turns what it reads into the values of the package (`pages.Task`, `pages.Tool`), with
 the refusal that its computer decides (the desktop its own, the phone what the computer answers),
-and draws the decision with its own pages.
+and draws the decision with its own pages. The actions go through `pages.Backend`, which each
+application implements, and which has what the actions that moved need and no more: the place that
+the pages show, the installation of a version, and the installation of what a project misses. The
+desktop implements it over its state (`ui/backend.go`), which reaches every environment that it
+has shown, so that an action goes to its environment after the person switched to another, and an
+environment whose vfox is only read refuses it. The phone implements it over its service
+(`phone/screens/backend.go`), whose calls `Service.StartTaskAt` and `Service.InstallProjectAt` go to
+their place or, once the phone shows another environment or computer, nowhere (`ErrPlaceChanged`).
 
 ### The gateway
 

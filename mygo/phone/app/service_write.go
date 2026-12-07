@@ -24,8 +24,10 @@ package app
 // A call goes to the environment that the phone shows when it is made. An action that
 // makes more than one call, such as the links of a selection, which the person may
 // leave while the calls wait for the network, makes them with the calls that end in At
-// (StartTaskAt, AddAndLinkAt), which go to the place where the action was started,
-// the computer and its environment (Place), or nowhere: they return ErrPlaceChanged.
+// (StartTaskAt, AddAndLinkAt, InstallProjectAt), which go to the place where the action
+// was started, the computer and its environment (Place), or nowhere: they return
+// ErrPlaceChanged. The screens make the calls of the actions of the shared pages
+// (pages.Action) with them too.
 //
 // What each call marks:
 //
@@ -46,7 +48,8 @@ package app
 //	Detect                    what the plugin detects and the SDKs of the system,
 //	                          even when the call fails
 //	AddProject, RemoveProject the projects are set to the answer
-//	InstallProject            the list of tasks (the new tasks are in it)
+//	InstallProject,
+//	InstallProjectAt          the list of tasks (the new tasks are in it)
 //	InstallVfox               where installing vfox stands in its environment is
 //	                          set to the answer, and marked (see service_install.go)
 //	CheckVfox                 the inventory and the doctor, whether it fails or not
@@ -395,8 +398,20 @@ func (s *Service) projectList(fn func(c *remote.Client) (remote.Projects, error)
 // InstallProject queues the installation of the versions that the project in folder
 // misses, and returns the tasks.
 func (s *Service) InstallProject(ctx context.Context, folder string) ([]remote.Task, error) {
+	return s.installProject(ctx, nil, folder)
+}
+
+// InstallProjectAt is InstallProject for an action that was started at place (see
+// StartTaskAt): the folder is one of the environment of place, and the computer installs
+// what the project there misses, or, once the phone shows another place, nothing.
+func (s *Service) InstallProjectAt(ctx context.Context, place Place, folder string) ([]remote.Task, error) {
+	return s.installProject(ctx, &place, folder)
+}
+
+// installProject is InstallProject and InstallProjectAt.
+func (s *Service) installProject(ctx context.Context, place *Place, folder string) ([]remote.Task, error) {
 	var tasks []remote.Task
-	err := s.change(func(c *remote.Client) (err error) {
+	err := s.changeIn(place, func(c *remote.Client) (err error) {
 		tasks, err = c.InstallProject(ctx, folder)
 		return err
 	})

@@ -167,7 +167,7 @@ func (r *Root) attentionProject(k kit.Ctx, project remote.Project) kit.ListItemS
 				Kind:     kit.TonalButton,
 				Label:    i18n.Text("overviewInstall"),
 				Disabled: waiting == count,
-				OnClick:  func() { r.installProject(path, "phoneStatusQueued") },
+				OnClick:  func() { r.installProject(project, "phoneStatusQueued") },
 			})
 		}
 	}

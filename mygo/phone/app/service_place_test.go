@@ -283,3 +283,35 @@ func TestACallThatWaitsStaysWhereItWasMadeAndTheNextOnesAreRefused(t *testing.T)
 		t.Errorf("%d requests went to the computer, want the one that was on its way", n)
 	}
 }
+
+// Installing what a project misses is one call for the folder of a project of an environment, which the button of
+// its page makes for the place where the person pressed it: once the phone shows another environment or another
+// computer, nothing is sent, where the folder would be another one, or none.
+func TestInstallingWhatAProjectMissesGoesToThePlaceWhereItWasAskedFor(t *testing.T) {
+	d := twoEnvironments(t)
+	svc := paired(t, d)
+	ctx := t.Context()
+	here := svc.Place()
+	tasks, err := svc.InstallProjectAt(ctx, here, "/work/app")
+	if err != nil {
+		t.Fatalf("InstallProjectAt: %v", err)
+	}
+	if len(tasks) != 1 || tasks[0].Sdk != "golang" || tasks[0].Version != "1.27.0" {
+		t.Errorf("the installation queued %+v", tasks)
+	}
+	svc.SelectEnvironment(outdatedBox)
+	if _, err := svc.InstallProjectAt(ctx, here, "/work/app"); !errors.Is(err, ErrPlaceChanged) {
+		t.Errorf("an installation for the computer, while the phone shows a distribution: %v, want ErrPlaceChanged", err)
+	}
+	svc.SelectEnvironment(remote.LocalEnvironment)
+	pairedWith(t, svc, d)
+	if _, err := svc.InstallProjectAt(ctx, here, "/work/app"); !errors.Is(err, ErrPlaceChanged) {
+		t.Errorf("an installation for the computer before a new pairing: %v, want ErrPlaceChanged", err)
+	}
+	if n := d.countOf(http.MethodPost, "/api/environments/"+outdatedBox+"/projects/install"); n != 0 {
+		t.Errorf("%d installations went to the distribution that the call was not made for", n)
+	}
+	if n := d.countOf(http.MethodPost, "/api/projects/install"); n != 1 {
+		t.Errorf("%d installations went to the computer, want the one that was made while it was shown", n)
+	}
+}

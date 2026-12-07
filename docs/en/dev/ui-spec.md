@@ -964,8 +964,9 @@ words of the web interface (`refusal…`, see [Errors](remote-protocol.md#errors
 the computer, which is in English, for a code that it has no words for and for an answer without one, such as
 what vfox said; the field of the port says a port that the computer cannot listen on the same way; a refusal that comes once the dialog was closed, and the refusal of a task that a page queues
 without a dialog, are said in a snack bar. What a person starts belongs to the computer and the environment where
-they started it as well: a task that a button or a dialog queues, and each of the links of a selection, which
-the phone sends one after the other and the person may leave meanwhile, go there or nowhere. Once the phone
+they started it as well: a task that a button or a dialog queues, the installation of what a project misses,
+and each of the links of a selection, which the phone sends one after the other and the person may leave
+meanwhile, go there or nowhere. Once the phone
 shows another environment or computer, the rest is not sent, and a snack bar says so (`errPlaceChanged`: *You
 switched to another environment or computer meanwhile, so the rest of this was left undone.*). The confirmations to uninstall a version and to remove a plugin
 are titled with what they do, name the plugin (and the version) in monospace, which breaks where the
