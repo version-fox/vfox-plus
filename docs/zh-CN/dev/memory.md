@@ -235,7 +235,7 @@ Pull Request 评论还跟踪桌面表格没有的两处：轻量模式与手机�
   只有私有内存参与判定（见[Pull Request 中的内存](#pull-request-中的内存)）。
   加 `--tray` 则改为测量托盘图标的开销（见[托盘图标](#托盘图标)）。
 - **手机端应用。**`phone.yml` 的 `emulator` 任务把 APK 装到模拟器
-  （API 36，x86_64），冷启动五次，每次启动后静置，再读 `dumpsys meminfo`：
+  （API 37.0，x86_64），冷启动五次，每次启动后静置，再读 `dumpsys meminfo`：
   `memory (apk-cold)` 是五次的中位数，单位 MB（见[手机端应用](#手机端应用)）。模拟器启动波动大于 GitHub runner，超过 5 MB 且 10%
   才算变化。
 
@@ -251,7 +251,7 @@ CI 中 `mygo.yml` 的 `measure-remote` 任务上传 `memory-lightweight`、`memo
 
 ### 手机端应用
 
-`vfxtool measure-apk` 在模拟器上测量手机端应用（API 36、AOSP 镜像、x86_64，软件 GPU），沉降 20 秒后读 `dumpsys meminfo`。报告里没有内存数字时（模拟器刚启动时 `dumpsys meminfo` 可能回答 `DUMP TIMEOUT`），读数会再要一次，最多四次，间隔五秒；不重新启动应用。一次运行给出两个数，单位 MB：
+`vfxtool measure-apk` 在模拟器上测量手机端应用（API 37.0、AOSP 镜像、x86_64，软件 GPU），沉降 20 秒后读 `dumpsys meminfo`。报告里没有内存数字时（模拟器刚启动时 `dumpsys meminfo` 可能回答 `DUMP TIMEOUT`），读数会再要一次，最多四次，间隔五秒；不重新启动应用。一次运行给出两个数，单位 MB：
 
 - `memory (apk-cold)`：首屏，经启动器冷启动之后。加 `--cold-runs N`，应用冷启动 N 次，每次都沉降 20 秒，那一行是 N 次读数的中位数（PSS 与 RSS 各取各的中位数）；CI 要五次。它是报告的那一行，在构件 `memory-android` 里。同一次运行还在它旁边写下按启动顺序排列的各次读数（`memory-cold-samples.txt`），以及每次启动的完整 `dumpsys meminfo` 报告（`meminfo-cold-N.txt`）和配对后那次读数的完整报告（`meminfo-paired.txt`）：两次运行不同时，由它们看是哪一类内存动了。CI 把它们放在构件 `phone-e2e-android` 的 `memory-android/` 里。
 - `memory (apk-paired)`：同一个进程配对之后，四个标签页都访问过。CI 把这一行放在构件 `phone-e2e-android` 里，与截图和应用日志在一起。报告只从 `memory-android` 读一行，所以这一行不在报告里。

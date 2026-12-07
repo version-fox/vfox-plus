@@ -810,7 +810,7 @@ guides use. CI uploads nothing to the image host: download the artifact from the
 and the start pages of the user guides.
 
 To take them on an emulator of your own ([An emulator of your own](environment.md#an-emulator-of-your-own):
-API 36, 1080 by 2400 at 420 dpi), do what the run started by hand does. Put `vfxtool` and the end-to-end build in a
+API 37.0, 1080 by 2400 at 420 dpi), do what the run started by hand does. Put `vfxtool` and the end-to-end build in a
 directory, as `vfxtool` and `vfox-plus-e2e`, and from the root of the repository run
 `RUNNER_TEMP=DIRECTORY shared/scripts/phone-desktop.sh official` (on Linux, with `xvfb-run` and
 `dbus-run-session`; it stops any end-to-end build that runs, and makes `/tmp/vfox-plus-demo` and the home of the

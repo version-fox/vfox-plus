@@ -100,7 +100,7 @@ size, which is quicker than an emulator for the screens.
 | `ANDROID_SDK_PLATFORM`, `ANDROID_SDK_BUILD_TOOLS` | The platform `android-36` and the build tools 37.0.0, which hold `aapt2` and `apksigner`. |
 | `ANDROID_GRADLE_BUILD_TOOLS` | The build tools 35.0.0, which the Android Gradle plugin asks for besides the ones above, and which it would download in the middle of the build: that fails where the SDK is not writable, as in the dev container. |
 | `ANDROID_NDK_VERSION` | The NDK, 30.0.16248370 (r30). |
-| `ANDROID_EMULATOR_API`, `ANDROID_SYSTEM_IMAGE_TARGET` | The emulators of [CI](#continuous-integration): API 36, for x86_64, with AOSP's image, `default`, which has none of Google's apps to compete for the processor after the boot. |
+| `ANDROID_EMULATOR_API`, `ANDROID_SYSTEM_IMAGE_TARGET` | The emulators of [CI](#continuous-integration): API 37.0 (Android 17), for x86_64, with AOSP's image, `default`, which has none of Google's apps to compete for the processor after the boot. |
 | `ANDROID_PICTURES_IMAGE_TARGET` | The system image of the emulator that takes the pictures of the guide, also AOSP's, `default`. |
 
 CI, the dev container and its check ([`devcontainer.yml`](../../../.github/workflows/devcontainer.yml))
@@ -242,7 +242,7 @@ workflow itself:
   `VFOX_PLUS_E2E_ADDRESSES=10.0.2.2`, the address at which the emulator reaches the runner,
   in a virtual display, against the fake vfox: the tabs hold what a person's do, SDKs that are
   installed, projects (`vfxtool demo-projects`) and plugins to offer
-  ([`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh)). It starts an emulator (API 36, AOSP's image, x86_64, with a software
+  ([`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh)). It starts an emulator (API 37.0, AOSP's image, x86_64, with a software
   GPU), and drives the app, installed anew, with `vfxtool measure-apk`, which pairs with the
   desktop application over its loopback server and asks it for a new pairing link for `10.0.2.2` each time it
   opens one (`--loopback-link-file`, `--link-host`): a link lasts five minutes, which the cold starts and the

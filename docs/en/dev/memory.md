@@ -344,7 +344,7 @@ above.
   [Memory in pull requests](#memory-in-pull-requests)). With `--tray` it measures instead what the
   icon in the tray costs (see [The tray icon](#the-tray-icon)).
 - **Phone app.** The `emulator` job of `phone.yml` installs the APK on an emulator
-  (API 36, x86_64), cold-starts it five times, settles after each start, and reads
+  (API 37.0, x86_64), cold-starts it five times, settles after each start, and reads
   `dumpsys meminfo`: `memory (apk-cold)` is the median of the five, in MB (see
   [The phone app](#the-phone-app)). Emulator boots vary more than GitHub runners, so a change
   counts only past 5 MB and 10%.
@@ -364,7 +364,7 @@ numbers do not stand for the browser or the phone app.
 
 ### The phone app
 
-`vfxtool measure-apk` measures the phone app on an emulator (API 36, AOSP's image, x86_64,
+`vfxtool measure-apk` measures the phone app on an emulator (API 37.0, AOSP's image, x86_64,
 with a software GPU), with `dumpsys meminfo` after 20 seconds of settling. When a report holds no
 memory (`dumpsys meminfo` can answer `DUMP TIMEOUT` right after the boot of an emulator), the
 reading is asked for again, up to four times and five seconds apart; the start is not repeated.

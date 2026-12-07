@@ -119,7 +119,7 @@ var (
 	totalLine = regexp.MustCompile(`(?m)^\s*TOTAL\s+(\d+)`)
 	rssField  = regexp.MustCompile(`\bRSS:\s*(\d+)K?`)
 	// resumedActivity is the line of `dumpsys activity activities` that names the activity in front, which is
-	// `topResumedActivity=ActivityRecord{… u0 package/Activity t12}` on the emulator of CI (API 36) and
+	// `topResumedActivity=ActivityRecord{… u0 package/Activity t12}` on an emulator of API 36 and
 	// `mResumedActivity: ActivityRecord{…}` on the releases before.
 	resumedActivity = regexp.MustCompile(`ResumedActivity[=:]\s*ActivityRecord\{\S+ u\d+ (\S+)`)
 	// editorInputType is the input type that the input method service reports for the field in focus, in `dumpsys input_method`:
