@@ -134,6 +134,9 @@ type Server struct {
 	listener   net.Listener
 	httpServer *http.Server
 	handler    http.Handler
+	// routes are the routes of the server, and environmentRoutes those that each environment has under
+	// /api/environments/<id>/, as /api/… (see routeEnvironments).
+	routes, environmentRoutes *Mux
 	// crossOrigin refuses the cross-origin requests of browsers that change state.
 	crossOrigin *http.CrossOriginProtection
 	// registry is the record of the paired devices: the pairing links that were
@@ -192,7 +195,7 @@ func NewServer(options Options) (*Server, error) {
 		server.tls = true
 		listener = tls.NewListener(listener, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
 	}
-	mux := http.NewServeMux()
+	mux := NewMux()
 	mux.HandleFunc("/auth/connect/", server.serveConnect)
 	mux.HandleFunc("/api/token", server.serveToken)
 	mux.HandleFunc("/api/session/renew", server.serveRenew)
@@ -218,6 +221,7 @@ func NewServer(options Options) (*Server, error) {
 	mux.HandleFunc("/api/theme", server.serveTheme)
 	mux.HandleFunc("/api/events", server.serveEvents)
 	server.routeEnvironments(mux)
+	server.routes = mux
 	limits := options.limits
 	if limits == (BodyLimits{}) {
 		limits = DefaultBodyLimits
@@ -359,10 +363,15 @@ func (s *Server) serveConnect(writer http.ResponseWriter, request *http.Request)
 // serveToken mints another one-time pairing link for an already paired
 // browser, so that a second browser can join without returning to the
 // computer. It renders the link with the host the caller used, which is the
-// reachable address behind a port mapping.
+// reachable address behind a port mapping. Only a GET makes one: what it answers
+// is read by the page that asked, and by no page of another site.
 func (s *Server) serveToken(writer http.ResponseWriter, request *http.Request) {
 	paired, ok := s.pairedSession(writer, request)
 	if !ok {
+		return
+	}
+	if request.Method != http.MethodGet {
+		refuseMethod(writer)
 		return
 	}
 	token, err := s.invite(Inviter{server: s, device: paired.device})

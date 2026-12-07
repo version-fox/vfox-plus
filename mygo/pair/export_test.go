@@ -23,3 +23,9 @@ func SetPatience(load, margin time.Duration) (restore func()) {
 	loadTimeout, startMargin = load, margin
 	return func() { loadTimeout, startMargin = previousLoad, previousMargin }
 }
+
+// Routes are the patterns of the routes of the server, and of those that each environment has under
+// /api/environments/<id>/, which are written as /api/… there.
+func Routes(s *Server) (server, environment []string) {
+	return s.routes.Patterns(), s.environmentRoutes.Patterns()
+}

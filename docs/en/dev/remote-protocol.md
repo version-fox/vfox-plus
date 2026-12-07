@@ -26,7 +26,13 @@ the API only. The web interface is a single page that the gateway serves (see
   browsers, with the cross-origin protection of `net/http`: a request whose
   `Sec-Fetch-Site` is not `same-origin` (or `none`), or, without that header,
   whose `Origin` names another host than the one asked, answers 403. Requests with
-  neither header (like curl) are allowed through with the session cookie.
+  neither header (like curl) are allowed through with the session cookie. A request
+  by a method that a route does not take answers 405, whatever its origin. A test
+  sends every method that is not safe (`POST`, `PUT`, `PATCH`, `DELETE`) to every
+  route of this server and of the gateway, as a page of another site: it takes the
+  routes from the servers themselves and has a table of the requests that change
+  something, so a route that is added fails it until the table says what that route
+  changes (`crossorigin_test.go` in `mygo/pair` and in `mygo/gateway`).
 - The **remote server** is the one server of the builds that are released (the end-to-end
   build also starts a loopback server for the tools), and it shares the application state with
   nothing else (see [the architecture](architecture.md#remote-front-ends)). It listens on
@@ -43,7 +49,7 @@ the API only. The web interface is a single page that the gateway serves (see
 | Method and path | Auth | Meaning |
 | --- | --- | --- |
 | `GET /auth/connect/<token>` | token | Consume the token, set the session cookie, answer `204 No Content`. Invalid, reused or expired tokens answer 403. |
-| `GET /api/token` | session | Mint another one-time pairing link for a second browser: `{url}` rendered with the caller's host. The device that pairs with it is recorded as invited by the caller (see [Devices](#devices)). |
+| `GET /api/token` | session | Mint another one-time pairing link for a second browser: `{url}` rendered with the caller's host. The device that pairs with it is recorded as invited by the caller (see [Devices](#devices)). Another method answers `405` and makes no link. |
 
 Only a `GET` pairs a device and uses the link up. A `HEAD`, which is what a link-preview bot or a link checker sends
 before it asks for the page, is answered as a `GET` would be (`204` for a link that works, `403` for one that does not)
@@ -639,7 +645,7 @@ changes. Methods other than `GET` answer `405`.
 
 ## Events
 
-`GET /api/events` (session) is a server-sent-events stream. Messages are
+`GET /api/events` (session) is a server-sent-events stream; another method answers `405`. Messages are
 `event: <kind>` with a JSON payload, `{}` but for `inventory`, `vfox`, `projects`, `system`, `shells` and `installer`
 of another environment than the computer, which name it: `{"environment": "<id>"}`. The
 client refetches what changed. Kinds: `hello` (after connecting), `task`,
@@ -916,7 +922,7 @@ instance it is a client, as the phone app is: a pairing link that a person paste
 | `POST /gateway/forget` | the gateway | The answer to the question: forgets the instance and the session at it; `303` to `/`. |
 | `POST /gateway/revoke` | the gateway | `id`, from the list of the paired browsers of the page: ends the session of that browser, and of the browsers that were paired with a link that it made, with the links that they made. `303` to `/`; where the browser that asks ended its own session (*Sign out*), with its cookie taken away. An ID that no browser has ends nothing. |
 | `POST /gateway/language` | the gateway | A page that is the answer to a form, shown again in the language that `?lang=` of the request says: `page` (`trust` or `invite`) with the fields that the page carries (`link`, and for `trust` `fingerprint`). It pairs with nothing and makes no link; any other page is `303` to `/`. |
-| `GET /app` | the gateway | The single page of the interface, for a browser that is paired with the gateway while the gateway holds a session at an instance: `200`, `Cache-Control: no-store`, and no request to the instance (the page makes its calls to `/api/*`). Any other browser is redirected to `/` (`302`). |
+| `GET /app` | the gateway | The single page of the interface, for a browser that is paired with the gateway while the gateway holds a session at an instance: `200`, `Cache-Control: no-store`, and no request to the instance (the page makes its calls to `/api/*`). Any other browser is redirected to `/` (`302`). `GET` and `HEAD`; another method answers `405` with `Allow: GET, HEAD`. |
 | `GET /manifest.webmanifest` | the gateway | The web app manifest of the page, to any browser, with no session. `GET` and `HEAD`; another method answers `405` with `Allow: GET, HEAD`. |
 | `/api/session/renew` | the gateway | Refused to a paired browser, whatever the method: `403` `gatewayRenews`. The session at the instance is the gateway's, which renews it by itself (see below), and one that a browser renewed would be taken from the gateway. |
 | `/api/*` | the instance | Forwarded with the session of the gateway. |

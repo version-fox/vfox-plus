@@ -761,7 +761,11 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 	idText, action, _ := strings.Cut(rest, "/")
 	id, err := strconv.Atoi(idText)
 	if err != nil || strings.Contains(idText, "/") {
-		if rest == "finished" && request.Method == http.MethodDelete {
+		if rest == "finished" {
+			if request.Method != http.MethodDelete {
+				refuseMethod(writer)
+				return
+			}
 			if !s.requireSameOrigin(writer, request) {
 				return
 			}

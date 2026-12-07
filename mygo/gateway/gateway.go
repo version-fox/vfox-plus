@@ -172,7 +172,16 @@ func (g *Gateway) Status() Status {
 // The body of a request has to arrive in time, and that of one that is refused is not waited for (see
 // pair.GuardBodies).
 func (g *Gateway) Handler() http.Handler {
-	mux := http.NewServeMux()
+	limits := g.options.limits
+	if limits == (pair.BodyLimits{}) {
+		limits = pair.DefaultBodyLimits
+	}
+	return pair.GuardBodies(g.routes(), limits, g.paired)
+}
+
+// routes are the routes of the gateway.
+func (g *Gateway) routes() *pair.Mux {
+	mux := pair.NewMux()
 	// What the gateway serves itself: its own pages, the page of the interface, and the manifest of that page. A route that
 	// takes some methods answers the others with a page that says so (405), and a path that is none of these is a page too (404);
 	// the routes of /api/ are answered in JSON, below.
@@ -194,18 +203,15 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("GET /gateway/forget", g.serveForgetPage)
 	mux.HandleFunc("POST /gateway/forget", g.serveForget)
 	mux.HandleFunc("/gateway/forget", methods("GET, HEAD, POST"))
-	mux.HandleFunc("/app", g.servePage)
+	mux.HandleFunc("GET /app", g.servePage)
+	mux.HandleFunc("/app", methods("GET, HEAD"))
 	mux.HandleFunc("/manifest.webmanifest", serveManifest)
 	mux.HandleFunc("/", g.serveNotFound)
 	// The session at the instance is the gateway's, and it renews it: a browser that did would take it away.
 	mux.HandleFunc(renewPath, g.serveRenew)
 	// What is the instance's: the routes of its API.
 	mux.HandleFunc("/api/", g.serveInstance)
-	limits := g.options.limits
-	if limits == (pair.BodyLimits{}) {
-		limits = pair.DefaultBodyLimits
-	}
-	return pair.GuardBodies(mux, limits, g.paired)
+	return mux
 }
 
 // current is the instance that the gateway is paired with, if any.

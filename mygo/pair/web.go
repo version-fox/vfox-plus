@@ -166,6 +166,10 @@ func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) 
 	if !ok {
 		return
 	}
+	if request.Method != http.MethodGet {
+		refuseMethod(writer)
+		return
+	}
 	flusher, ok := writer.(http.Flusher)
 	if !ok {
 		refuse(writer, http.StatusInternalServerError, CodeServerFailed, "Streaming is not supported.")

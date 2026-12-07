@@ -130,9 +130,10 @@ func scoped(request *http.Request) bool {
 }
 
 // routeEnvironments adds the routes of the environments to mux.
-func (s *Server) routeEnvironments(mux *http.ServeMux) {
+func (s *Server) routeEnvironments(mux *Mux) {
 	// The routes that each environment has, as /api/... without the prefix.
-	environment := http.NewServeMux()
+	environment := NewMux()
+	s.environmentRoutes = environment
 	environment.HandleFunc("/api/inventory", s.serveInventory)
 	environment.HandleFunc("/api/sdks/", s.serveSdks)
 	environment.HandleFunc("/api/doctor", s.serveDoctor)
