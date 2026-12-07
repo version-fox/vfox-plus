@@ -386,6 +386,13 @@ func (r *remoteRunner) Run(executable string, args []string, options core.Proces
 
 // runContext is Run, which ends the command when ctx is done.
 func (r *remoteRunner) runContext(ctx context.Context, executable string, args []string, options core.ProcessOptions) (core.ProcessOutput, error) {
+	return r.runAtMost(ctx, executable, args, options, 0)
+}
+
+// runAtMost is runContext for a command whose standard output is read up to limit
+// bytes, where limit is more than 0: one that writes more is ended, and fails with
+// errTooMuchOutput.
+func (r *remoteRunner) runAtMost(ctx context.Context, executable string, args []string, options core.ProcessOptions, limit int) (core.ProcessOutput, error) {
 	if err := r.transport.allowed(ctx); err != nil {
 		return core.ProcessOutput{}, err
 	}
@@ -395,7 +402,7 @@ func (r *remoteRunner) runContext(ctx context.Context, executable string, args [
 	}
 	defer leave()
 	arguments, input := r.command(executable, args, options)
-	output, err := collect(ctx, r.transport.runner, r.transport.program, arguments, r.transport.options(input))
+	output, err := collectAtMost(ctx, r.transport.runner, r.transport.program, arguments, r.transport.options(input), limit)
 	if err != nil {
 		return core.ProcessOutput{}, err
 	}
@@ -698,15 +705,29 @@ type collected struct {
 	code           int
 }
 
-// buffers collects the output of a process.
+// buffers collects the output of a process: all of it, or, where limit is more
+// than 0, its standard output up to limit bytes. The first byte past them closes
+// full, and what was kept is dropped.
 type buffers struct {
 	mu             sync.Mutex
 	stdout, stderr bytes.Buffer
+	limit          int
+	full           chan struct{}
+	over           bool
 }
 
 func (b *buffers) Stdout(chunk []byte) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.over {
+		return
+	}
+	if b.limit > 0 && b.stdout.Len()+len(chunk) > b.limit {
+		b.over = true
+		b.stdout = bytes.Buffer{}
+		close(b.full)
+		return
+	}
 	b.stdout.Write(chunk)
 }
 
@@ -716,13 +737,24 @@ func (b *buffers) Stderr(chunk []byte) {
 	b.stderr.Write(chunk)
 }
 
+// errTooMuchOutput is the failure of a command that wrote more than its caller
+// reads.
+var errTooMuchOutput = errors.New("the command wrote more than is read of it")
+
 // collect runs executable to its end, or ends it when ctx is done, and returns
 // what it wrote.
 func collect(ctx context.Context, runner core.ProcessRunner, executable string, args []string, options core.ProcessOptions) (collected, error) {
+	return collectAtMost(ctx, runner, executable, args, options, 0)
+}
+
+// collectAtMost is collect for a command whose standard output is read up to limit
+// bytes, where limit is more than 0: one that writes more is ended at the first
+// byte past them, which is not kept, and fails with errTooMuchOutput.
+func collectAtMost(ctx context.Context, runner core.ProcessRunner, executable string, args []string, options core.ProcessOptions, limit int) (collected, error) {
 	if err := ctx.Err(); err != nil {
 		return collected{}, err
 	}
-	var output buffers
+	output := buffers{limit: limit, full: make(chan struct{})}
 	process, err := runner.Start(executable, args, options, &output)
 	if err != nil {
 		return collected{}, err
@@ -733,7 +765,13 @@ func collect(ctx context.Context, runner core.ProcessRunner, executable string, 
 	case code := <-exit:
 		output.mu.Lock()
 		defer output.mu.Unlock()
+		if output.over {
+			return collected{}, errTooMuchOutput
+		}
 		return collected{stdout: output.stdout.Bytes(), stderr: output.stderr.Bytes(), code: code}, nil
+	case <-output.full:
+		process.Kill()
+		return collected{}, errTooMuchOutput
 	case <-ctx.Done():
 		process.Kill()
 		return collected{}, ctx.Err()

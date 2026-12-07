@@ -116,9 +116,16 @@ func (f remoteFiles) ReadFile(name string, limit int64) ([]byte, error) {
 	return content, nil
 }
 
-// Tree implements core.Files: the entries are read at once.
+// Tree implements core.Files: the entries are read at once, and the command that
+// reads them is ended once it has written more than maxArchive bytes, which are
+// not kept.
 func (f remoteFiles) Tree(directory string, entries ...string) (fs.FS, error) {
-	output, err := f.run(treeScript, nil, append([]string{directory}, entries...)...)
+	ctx, cancel := context.WithTimeout(context.Background(), f.runner.transport.limit())
+	defer cancel()
+	output, err := f.runner.runAtMost(ctx, "sh", append([]string{"-c", treeScript, wrapperName, directory}, entries...), core.ProcessOptions{}, maxArchive)
+	if errors.Is(err, errTooMuchOutput) {
+		return nil, fmt.Errorf("%s is too large", directory)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -128,9 +135,6 @@ func (f remoteFiles) Tree(directory string, entries ...string) (fs.FS, error) {
 		return nil, &fs.PathError{Op: "open", Path: directory, Err: fs.ErrNotExist}
 	default:
 		return nil, scriptError("reading "+directory, output)
-	}
-	if len(output.Stdout) > maxArchive {
-		return nil, fmt.Errorf("%s is too large", directory)
 	}
 	content, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(output.Stdout), ""))
 	if err != nil {
