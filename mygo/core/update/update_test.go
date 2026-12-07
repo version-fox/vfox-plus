@@ -18,6 +18,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -407,6 +410,191 @@ func TestDownloadDoesNotKeepATamperedMirror(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(directory); len(entries) != 1 {
 		t.Fatalf("%d files are left in the directory, want the one download", len(entries))
+	}
+}
+
+// countingTransport counts the bytes that the program takes from the bodies of the
+// responses: what a download writes to the disk, and the most that it can write.
+type countingTransport struct {
+	read *atomic.Int64
+}
+
+func (c countingTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := http.DefaultTransport.RoundTrip(request)
+	if err == nil {
+		response.Body = &countingBody{ReadCloser: response.Body, read: c.read}
+	}
+	return response, err
+}
+
+type countingBody struct {
+	io.ReadCloser
+	read *atomic.Int64
+}
+
+func (b *countingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.read.Add(int64(n))
+	return n, err
+}
+
+// neverStops is a server that sends 32 KiB at a time until the client has gone, or
+// until valve bytes are sent, which only keeps a download that nothing cuts off from
+// filling the disk of whoever runs the test.
+func neverStops(t *testing.T, valve int64) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := make([]byte, 32<<10)
+		for sent := int64(0); sent < valve; sent += int64(len(chunk)) {
+			if _, err := w.Write(chunk); err != nil || r.Context().Err() != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// A server that does not stop does not fill the disk: the transfer is cut as soon as it is more than the file that
+// the release announced, and nothing of it is left. Before, it ran until the context ended (30 minutes for the
+// application): a mirror of the settings that never stops would have filled the disk of the person who set it, and the digest was
+// compared after the last byte.
+func TestDownloadIsCutAtTheSizeThatTheReleaseAnnounced(t *testing.T) {
+	server := neverStops(t, 16<<20)
+	var read atomic.Int64
+	client := &http.Client{Transport: countingTransport{read: &read}}
+	directory := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	asset := Asset{Name: "file.deb", URL: server.URL + "/file.deb", Size: 1024, Digest: payloadDigest}
+	path, err := Download(ctx, client, asset, "", directory, nil)
+	if !errors.Is(err, errTooLong) {
+		t.Fatalf("an endless server gave %q, %v; want %v", path, err, errTooLong)
+	}
+	if got := read.Load(); got > asset.Size+1 {
+		t.Errorf("%d bytes were taken from a file of %d", got, asset.Size)
+	}
+	if entries, err := os.ReadDir(directory); err != nil || len(entries) != 0 {
+		t.Errorf("what was downloaded is left: %v, %v", entries, err)
+	}
+}
+
+// A server that says how long its file is, and says more than the release, is not read at all.
+func TestDownloadRefusesAServerThatAnnouncesMoreThanTheFile(t *testing.T) {
+	released := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "5000")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		// The body follows only when the client is still there for it.
+		select {
+		case <-r.Context().Done():
+		case <-released:
+			_, _ = w.Write(make([]byte, 5000))
+		}
+	}))
+	defer server.Close()
+	defer close(released)
+	var read atomic.Int64
+	client := &http.Client{Transport: countingTransport{read: &read}}
+	directory := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	asset := Asset{Name: "file.deb", URL: server.URL + "/file.deb", Size: 1024, Digest: payloadDigest}
+	if path, err := Download(ctx, client, asset, "", directory, nil); !errors.Is(err, errTooLong) {
+		t.Fatalf("a server that announces 5000 bytes of a file of 1024 gave %q, %v; want %v", path, err, errTooLong)
+	}
+	if got := read.Load(); got != 0 {
+		t.Errorf("%d bytes were taken from a response that is refused by its header", got)
+	}
+	if entries, _ := os.ReadDir(directory); len(entries) != 0 {
+		t.Errorf("a folder is left: %v", entries)
+	}
+}
+
+// An asset whose size the release does not give is held to what a download may be.
+func TestDownloadWithoutASizeIsCutAtTheMostThatADownloadMayBe(t *testing.T) {
+	previous := maxDownload
+	maxDownload = 4096
+	t.Cleanup(func() { maxDownload = previous })
+	server := neverStops(t, 16<<20)
+	for name, size := range map[string]int64{"no size": 0, "a size that is none": -1, "a size above the most": 1 << 40} {
+		t.Run(name, func(t *testing.T) {
+			var read atomic.Int64
+			client := &http.Client{Transport: countingTransport{read: &read}}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			asset := Asset{Name: "file.deb", URL: server.URL + "/file.deb", Size: size, Digest: payloadDigest}
+			if path, err := Download(ctx, client, asset, "", t.TempDir(), nil); !errors.Is(err, errTooLong) {
+				t.Fatalf("an endless server gave %q, %v; want %v", path, err, errTooLong)
+			}
+			if got := read.Load(); got > maxDownload+1 {
+				t.Errorf("%d bytes were taken, the most is %d", got, maxDownload)
+			}
+		})
+	}
+}
+
+// The size is a limit and no more than that: the file that has exactly the announced size is downloaded, one byte
+// more than it is not, and the digest alone decides what is kept of what is within it.
+func TestDownloadOfExactlyTheAnnouncedSizeIsKept(t *testing.T) {
+	// The length of the file is announced in the header, or it is not and the body ends the transfer.
+	for _, chunked := range []bool{false, true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("pay"))
+			if chunked {
+				w.(http.Flusher).Flush()
+			}
+			_, _ = w.Write([]byte("load"))
+		}))
+		defer server.Close()
+		for _, c := range []struct {
+			name    string
+			size    int64
+			kept    bool
+			tooLong bool
+		}{
+			{"as announced", 7, true, false},
+			{"one byte more than announced", 6, false, true},
+			{"a size that is not the one of the file, whose digest matches", 8, true, false},
+		} {
+			name := fmt.Sprintf("%s, chunked %t", c.name, chunked)
+			directory := t.TempDir()
+			var fractions []float64
+			path, err := Download(context.Background(), server.Client(), Asset{Name: "file.deb", URL: server.URL + "/file.deb", Size: c.size, Digest: payloadDigest},
+				"", directory, func(fraction float64) { fractions = append(fractions, fraction) })
+			if c.kept != (err == nil) || errors.Is(err, errTooLong) != c.tooLong {
+				t.Errorf("%s: %q, %v", name, path, err)
+			}
+			if entries, _ := os.ReadDir(directory); c.kept != (len(entries) == 1) {
+				t.Errorf("%s: the directory holds %v", name, entries)
+			}
+			if c.kept && !chunked && (len(fractions) == 0 || fractions[len(fractions)-1] != 1) {
+				t.Errorf("%s: the progress is %v, want it to end at 1", name, fractions)
+			}
+		}
+	}
+}
+
+// A mirror that sends too much is followed by the direct download, as one that fails is.
+func TestDownloadFallsBackToDirectFromAMirrorThatDoesNotStop(t *testing.T) {
+	direct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("payload"))
+	}))
+	defer direct.Close()
+	mirror := neverStops(t, 16<<20)
+	directory := t.TempDir()
+	asset := Asset{Name: "file.deb", URL: direct.URL + "/file.deb", Size: 7, Digest: payloadDigest}
+	path, err := Download(context.Background(), direct.Client(), asset, mirror.URL+"/", directory, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(path); err != nil || string(content) != "payload" { //nolint:gosec // The downloaded file.
+		t.Fatalf("got %q, %v; want the direct download", content, err)
+	}
+	if entries, _ := os.ReadDir(directory); len(entries) != 1 {
+		t.Fatalf("%d folders are left in the directory, want the one download", len(entries))
 	}
 }
 

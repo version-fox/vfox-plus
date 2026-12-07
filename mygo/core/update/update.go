@@ -355,6 +355,13 @@ func PlatformAsset(release Release, goos, goarch string, installation Installati
 // errNoDigest refuses a file that GitHub publishes no usable sha256 for.
 var errNoDigest = errors.New("the release publishes no sha256 digest for this file, so the file is not downloaded")
 
+// maxDownload is the most bytes that a download takes, whatever the release says
+// of the size of its file: the packages of a release are some tens of megabytes
+// (the bundle of Windows, which holds two programs, the largest of them), so a
+// gigabyte is far above any file and still a size that a disk has to spare. It is a
+// variable so that a test can lower it.
+var maxDownload int64 = 1 << 30
+
 // Download fetches the asset into a new folder of directory (the temporary
 // directory when it is empty), under the name that the asset has, and returns the
 // path of the file. The name matters: apt takes no file that does not end in
@@ -363,11 +370,14 @@ var errNoDigest = errors.New("the release publishes no sha256 digest for this fi
 // the file between the check and the installation. The bytes are written to a
 // partial file first, which becomes the file of the asset only when it matches the
 // digest GitHub publishes for it: a mirror is trusted with the transfer, never
-// with the bytes. A mirror that fails, or serves bytes that do not match, is
-// followed by the direct download, and a download that does not match is removed
-// with its folder. An asset without a digest is not downloaded at all. Progress
-// reports the fraction downloaded when the size is known, -1 otherwise; it may be
-// nil.
+// with the bytes. A transfer is cut as soon as it is more than the file can be:
+// the size that the release gives the asset, else maxDownload, and a server that
+// announces more is not read at all, so that a mirror that does not stop does not
+// fill the disk before the digest is compared. A mirror that fails, sends more or
+// serves bytes that do not match is followed by the direct download, and a download
+// that does not match is removed with its folder. An asset without a digest is not
+// downloaded at all. Progress reports the fraction downloaded when the size is
+// known, -1 otherwise; it may be nil.
 func Download(ctx context.Context, client *http.Client, asset Asset, mirrorPrefix, directory string, progress func(float64)) (string, error) {
 	if client == nil {
 		client = http.DefaultClient
@@ -377,15 +387,21 @@ func Download(ctx context.Context, client *http.Client, asset Asset, mirrorPrefi
 		return "", err
 	}
 	name := fileName(asset)
+	// The size is the release's word, which the digest backs; where it gives none
+	// (or one that is not a size), the file is held to what a download may be.
+	limit := maxDownload
+	if asset.Size > 0 && asset.Size < limit {
+		limit = asset.Size
+	}
 	// The mirror is tried first when one is configured, and direct otherwise.
 	// MirrorURL returns the address unchanged without a prefix, so the prefix is
 	// checked here: a direct download is never requested twice.
 	if strings.TrimSpace(mirrorPrefix) != "" {
-		if file, err := downloadOne(ctx, client, MirrorURL(mirrorPrefix, asset.URL), name, directory, want, progress); err == nil {
+		if file, err := downloadOne(ctx, client, MirrorURL(mirrorPrefix, asset.URL), name, directory, want, limit, progress); err == nil {
 			return file, nil
 		}
 	}
-	return downloadOne(ctx, client, asset.URL, name, directory, want, progress)
+	return downloadOne(ctx, client, asset.URL, name, directory, want, limit, progress)
 }
 
 // fileName is the name that a downloaded asset keeps: the one that the release
@@ -417,9 +433,15 @@ func parseDigest(digest string) (string, error) {
 	return strings.ToLower(hexPart), nil
 }
 
+// errTooLong refuses a download that is larger than its file can be.
+var errTooLong = errors.New("the download is larger than the file can be")
+
 // downloadOne downloads url into a new folder of directory, hashing the bytes as
-// they are written, and keeps the file, as name, only when its sha256 is want.
-func downloadOne(ctx context.Context, client *http.Client, address, name, directory, want string, progress func(float64)) (string, error) {
+// they are written, and keeps the file, as name, only when its sha256 is want. The
+// file has no more than limit bytes: a server that announces more is not read, and
+// one that sends more is cut off at the first byte past the limit, with nothing of
+// the download left behind.
+func downloadOne(ctx context.Context, client *http.Client, address, name, directory, want string, limit int64, progress func(float64)) (string, error) {
 	if strings.TrimSpace(address) == "" {
 		return "", fmt.Errorf("empty download url")
 	}
@@ -441,6 +463,9 @@ func downloadOne(ctx context.Context, client *http.Client, address, name, direct
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return "", fmt.Errorf("download: %s", response.Status)
 	}
+	if response.ContentLength > limit {
+		return "", fmt.Errorf("%w: the server announces %d bytes and the file has %d at most", errTooLong, response.ContentLength, limit)
+	}
 	folder, err := os.MkdirTemp(directory, "vfox-plus-update-")
 	if err != nil {
 		return "", err
@@ -461,11 +486,17 @@ func downloadOne(ctx context.Context, client *http.Client, address, name, direct
 	total := response.ContentLength
 	var done int64
 	buffer := make([]byte, 128*1024)
+	// One byte more than the file can have, to tell a file that is too long from one that
+	// is exactly as long as it can be.
+	body := io.LimitReader(response.Body, limit+1)
 	_, err = func() (int64, error) {
 		defer func() { _ = file.Close() }()
 		for {
-			n, readErr := response.Body.Read(buffer)
+			n, readErr := body.Read(buffer)
 			if n > 0 {
+				if done+int64(n) > limit {
+					return done, fmt.Errorf("%w: more than %d bytes arrived", errTooLong, limit)
+				}
 				if _, writeErr := writer.Write(buffer[:n]); writeErr != nil {
 					return done, writeErr
 				}
