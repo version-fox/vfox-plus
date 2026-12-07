@@ -110,10 +110,15 @@ emulator, which take a lot of a computer, can stay in CI.
 | [`settings.yml`](../../../.github/workflows/settings.yml) | every Monday, and by hand | The settings of the repository on GitHub that the release relies on, against [The settings of the repository](repository-settings.md) (`vfxtool check-settings`) |
 | [`release.yml`](../../../.github/workflows/release.yml) | by hand, from `main`, or a `v*` tag; a pull request that changes what it builds with, as a rehearsal ([Release](#release)) | Sets the version and commits it to `main`, tags `v<version>`, packages and publishes the GitHub release that the self-update check reads, with the phone app's APK and the Linux arm64 packages |
 
-Dependabot keeps the Go modules, the npm packages, the GitHub Actions, the base
-images of the Dockerfiles and the features of the dev container up to date; actions
+Dependabot keeps the Go modules, the npm packages, the GitHub Actions, the images
+of the Dockerfiles and the features of the dev container up to date; actions
 are pinned to commit SHAs, and the tools that the workflows run as images
-(markdownlint, SkyWalking Eyes) to their digest.
+(markdownlint, SkyWalking Eyes) to their digest. The images of the Dockerfiles are
+named by tag and digest: their bases, and the official images of Go and golangci-lint,
+which the gateway, the sandbox and the dev container take their Go and golangci-lint
+from; one pull request raises an image in every Dockerfile that has it, and a test of
+vfxtool holds Go to the `go` line of `mygo/go.mod` and golangci-lint to the
+`GOLANGCI_LINT_VERSION` of `mygo/versions.env`, which the `lint` job installs.
 The npm packages are those of the web interface and the dev container CLI, which
 [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) installs with
 `npm ci` from the lock file of

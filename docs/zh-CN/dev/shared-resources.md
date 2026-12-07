@@ -14,7 +14,7 @@ vfox-plus 使用的资源。构建与测试从这里取用它们（`vfxtool prep
 | [`test-plugin/`](../../../shared/test-plugin) | 对真实 vfox 做端到端测试的离线 vfox 插件，及下载它的本地服务器协议。 | [离线测试插件](test-plugin.md)、[对真实 vfox 测试](vfox-cli-contract.md#对真实-vfox-测试) |
 | [`packaging/linux/`](../../../shared/packaging/linux) | 应用的桌面入口、AppStream 元数据与图标，`vfxtool build-deb` 打包为 `.deb` 与 `.tar.gz`。 | [打包](implementation-mygo.md#打包) |
 | [`packaging/windows/`](../../../shared/packaging/windows) | 应用的 MSIX 清单、徽标与 bundle 布局，`vfxtool build-msix` 为 Windows 11 打包为 `.msix` 与 `.msixbundle`，发布时签名。 | [Windows 打包（MSIX）](packaging-windows.md)、[打包](implementation-mygo.md#打包) |
-| [`scripts/`](../../../shared/scripts) | 工作流运行的脚本：应用的单元测试（`test-mygo.sh`，沙箱也运行它）、下载钉住版本的发布附件（`download-release-asset.sh`，开发容器与沙箱构建时都用它）、Android SDK 的软件包、手机端应用的构建与 APK 的签名，以及它在模拟器上的运行。 | [持续集成](contributing.md#持续集成)、[手机端应用的持续集成](packaging-android.md#持续集成) |
+| [`scripts/`](../../../shared/scripts) | 工作流运行的脚本：应用的单元测试（`test-mygo.sh`，沙箱也运行它）、下载钉住版本的发布附件（`download-release-asset.sh`）、Android SDK 的软件包、手机端应用的构建与 APK 的签名，以及它在模拟器上的运行。 | [持续集成](contributing.md#持续集成)、[手机端应用的持续集成](packaging-android.md#持续集成) |
 | [`tooling/`](../../../shared/tooling) | `vfxtool`：构建、测试、测量并打包应用的 Go 工具：许可证收集、端到端运行器、内存测量、截图、离线测试服务器、Debian 与 MSIX 打包器、沙箱，以及对文档、CI 与发布的检查。不带命令运行时，它列出自己的命令。 | [图标](design-system.md#图标)、[如何测量](memory.md#如何测量) |
 | [`sandbox/`](../../../shared/sandbox) | 实现的 Docker 沙箱的基础镜像（`vfxtool sandbox` 驱动）。 | [共享沙箱](sandbox.md) |
 

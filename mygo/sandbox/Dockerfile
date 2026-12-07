@@ -21,18 +21,23 @@
 # no desktop here: the pictures of the documentation are taken as Ubuntu 26.04
 # draws a window, in the GNOME Shell of shared/sandbox/gnome.Dockerfile, and this
 # image only builds what they are taken with. Build and use it through
-# `vfxtool sandbox`, which passes the versions from ../versions.env.
+# `vfxtool sandbox`, which names the base image that it built.
+#
+# Go and golangci-lint are copied from their official images, by digest, which
+# Dependabot raises: the Go that mygo/go.mod asks for, and the golangci-lint of
+# GOLANGCI_LINT_VERSION of ../versions.env, the program of its release, which runs
+# as a tool and is linked into nothing (GPL-3.0). A test of vfxtool keeps them in
+# step with those files.
 #
 # Each step is its own layer, so that changing one input rebuilds only what
 # comes after it.
 ARG BASE_IMAGE
+FROM golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS go
+FROM golangci/golangci-lint:v2.15.0@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 AS golangci-lint
+
 FROM ${BASE_IMAGE}
 
 ARG UBUNTU_MIRROR=
-ARG GO_VERSION
-ARG GO_SHA256
-ARG GOLANGCI_LINT_VERSION
-ARG GOLANGCI_LINT_SHA256
 
 RUN <<EOF
 set -eu
@@ -47,36 +52,9 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
 rm -rf /var/lib/apt/lists/*
 EOF
 
-# Go, verified against the published checksum.
-RUN <<EOF
-set -eu
-test -n "$GO_VERSION"
-test -n "$GO_SHA256"
-# Go publishes the same archive on go.dev and dl.google.com; take the other
-# when one of them is slow, and let the checksum below judge the bytes.
-# IPv4: a container with a broken IPv6 route must not fail the build.
-curl -4 -fsSL --retry 5 --retry-all-errors -o /tmp/go.tar.gz \
-    "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz" ||
-  curl -4 -fsSL --retry 5 --retry-all-errors -o /tmp/go.tar.gz \
-    "https://dl.google.com/go/go$GO_VERSION.linux-amd64.tar.gz"
-echo "$GO_SHA256  /tmp/go.tar.gz" | sha256sum --check --strict -
-tar -xzf /tmp/go.tar.gz -C /opt
-rm /tmp/go.tar.gz
-install -d -o tester -g tester /home/tester/go /home/tester/go/pkg/mod /home/tester/.cache/go-build /home/tester/.cache/vfox-plus
-EOF
-
-# golangci-lint, verified against the published checksum.
-RUN <<EOF
-set -eu
-test -n "$GOLANGCI_LINT_VERSION"
-test -n "$GOLANGCI_LINT_SHA256"
-download-release-asset golangci/golangci-lint "v$GOLANGCI_LINT_VERSION" \
-  "golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64.tar.gz" \
-  /tmp/golangci-lint.tar.gz "$GOLANGCI_LINT_SHA256"
-tar -xzf /tmp/golangci-lint.tar.gz -C /tmp
-install -m 755 "/tmp/golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64/golangci-lint" /usr/local/bin/golangci-lint
-rm -rf /tmp/golangci-lint*
-EOF
+COPY --from=go /usr/local/go /opt/go
+COPY --from=golangci-lint /usr/bin/golangci-lint /usr/local/bin/golangci-lint
+RUN install -d -o tester -g tester /home/tester/go /home/tester/go/pkg/mod /home/tester/.cache/go-build /home/tester/.cache/vfox-plus
 
 # GOTOOLCHAIN=local: never download another Go than the pinned one.
 ENV PATH=/opt/go/bin:/home/tester/go/bin:$PATH \

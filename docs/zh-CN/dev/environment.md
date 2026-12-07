@@ -73,8 +73,9 @@ xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run real 
 
 ### 重建
 
-Dockerfile 在构建镜像时读取 `mygo/versions.env` 与 `mygo/phone/versions.env`，CI 与沙箱也这样做，所以那里改了
-某个版本（比如一次 `git pull`），重建容器时它就会进入容器：*Dev Containers: Rebuild Container*（重建容器），或
+Dockerfile 用的是 CI 与沙箱的版本：它在构建镜像时读取 `mygo/phone/versions.env`，并写明 Go 与 golangci-lint
+的镜像和 vfox 的发布文件，连同它们的摘要与校验和，vfxtool 有一个测试让它们与 `mygo/go.mod` 和 `mygo/versions.env`
+一致。所以某个版本改了（比如一次 `git pull`），重建容器时它就会进入容器：*Dev Containers: Rebuild Container*（重建容器），或
 `devcontainer up --workspace-folder . --remove-existing-container`。工具在 `/usr/local` 与 `/opt`，供用户使用而不是修改。
 用户下载的东西放在 `/home/vscode` 下，两个 Docker 卷让它们在容器重建后得以保留：`vfox-plus-devcontainer-go`
 （Go 的模块与构建缓存）与 `vfox-plus-devcontainer-gradle`（Gradle 与手机端应用的库）。`docker volume rm` 可删除它们。
@@ -83,7 +84,7 @@ Dockerfile 在构建镜像时读取 `mygo/versions.env` 与 `mygo/phone/versions
 
 沙箱的那些变量在这里同样有效。在启动编辑器或 CLI 的环境里设置 `SANDBOX_UBUNTU_MIRROR`（构建镜像时用）、
 `SANDBOX_GOPROXY` 与 `SANDBOX_NPM_REGISTRY`（它们以 `GOPROXY` 与 `VFOX_PLUS_NPM_REGISTRY` 进入容器）。
-Go、golangci-lint、vfox 与 Android 命令行工具分别来自 go.dev、GitHub 与 dl.google.com，mygo CLI 来自 Go 模块代理
+Go 与 golangci-lint 来自它们在 Docker Hub 上的镜像，vfox 来自 GitHub，Android 命令行工具来自 dl.google.com，mygo CLI 来自 Go 模块代理
 （`SANDBOX_GOPROXY` 只在容器运行时到达它，构建镜像时不到），各个 feature 来自 ghcr.io，
 它们都没有可指定的镜像（连不上 ghcr.io 时怎么办，见[容器里的 Docker](#容器里的-docker)）。
 你的 `~/.gradle` 不是容器的：mygo 为安卓工程运行的 Gradle 在容器里的用户目录是 `/home/vscode/.gradle`（`$GRADLE_USER_HOME`），它的下载镜像要放在那里，而不是仓库里（见[构建](packaging-android.md#构建)）。
@@ -118,18 +119,17 @@ Markdown 检查，在里面照写的样子就能工作（CI 就在里面跑这�
 
 ## Go 与本机工具
 
-Go 用它的发布压缩包，并对照 `mygo/versions.env` 固定的校验和（`go.mod` 要求 1.27.4
-或更高）。在仓库根目录运行：
+Go 用 `mygo/go.mod` 要求的版本（1.27.4）的发布压缩包，并对照 Go 随它发布的校验和。在仓库根目录运行：
 
 ```sh
-. ./mygo/versions.env
-curl -fsSL -o /tmp/go.tar.gz "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz"
-echo "$GO_SHA256  /tmp/go.tar.gz" | sha256sum --check --strict -
+archive="go$(sed -n 's/^go //p' mygo/go.mod).linux-amd64.tar.gz"
+curl -fsSL -o /tmp/go.tar.gz "https://dl.google.com/go/$archive"
+echo "$(curl -fsSL "https://dl.google.com/go/$archive.sha256")  /tmp/go.tar.gz" | sha256sum --check --strict -
 sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf /tmp/go.tar.gz
 echo 'export PATH="$HOME/.local/bin:/usr/local/go/bin:$PATH"' >> ~/.profile
 ```
 
-golangci-lint 用固定的版本，安装方式与沙箱相同：
+golangci-lint 用固定的版本，校验方式与 CI 的 `lint` 任务相同：
 
 ```sh
 . ./mygo/versions.env

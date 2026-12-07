@@ -19,12 +19,14 @@ it.
 ## How the sandbox works
 
 - The image is layered on the base image. It is tagged with a hash of its
-  Dockerfile, its pinned versions (`mygo/versions.env`), the vfxtool sources
+  Dockerfile, which names the images of Go and golangci-lint that it copies them
+  from by digest, its pinned versions (`mygo/versions.env`), the vfxtool sources
   and its parent, so it is rebuilt exactly when one of them changes. The base
-  image is tagged with a hash of its Dockerfile, of the file that the Dockerfile
-  copies (`shared/scripts/download-release-asset.sh`), of the vfxtool sources and
-  the version of vfox, so a fix of that script is tried by the next run and not by
-  an image that still has the old one.
+  image is tagged with a hash of its Dockerfile, which names the release of vfox
+  that it downloads and checks against the checksum (`ADD --checksum`), of what the
+  Dockerfile copies from the repository, which is nothing now, of the vfxtool
+  sources and the version of vfox, so a change of any of them is tried by the next
+  run and not by an image that still has the old one.
 - The census of the screens (`vfxtool sandbox census <group>`, and `all`) runs its
   tests with `-v`, as the jobs of CI do, and fails when no screen was drawn: for
   `go test`, a pattern that matches no test passes.

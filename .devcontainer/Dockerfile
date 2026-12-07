@@ -19,11 +19,16 @@
 # the pinned vfox of the end-to-end tests against the real vfox, and what the
 # phone app needs to build (the mygo CLI, a JDK and the Android SDK, but no emulator).
 #
-# Every version comes from mygo/versions.env or mygo/phone/versions.env, which the
-# steps below read, so the container moves with CI and the sandbox. The build
-# context is the root of the repository, which Dockerfile.dockerignore reduces
-# to those three files. Each step is its own layer, so that changing one input
-# rebuilds only what comes after it.
+# Every version is the one of CI and the sandbox. Go and golangci-lint are copied
+# from their official images by digest, which Dependabot raises: the Go that
+# mygo/go.mod asks for, and the golangci-lint of GOLANGCI_LINT_VERSION of
+# mygo/versions.env. vfox is VFOX_VERSION of mygo/versions.env, with its checksum,
+# repeated below as the defaults of the build arguments of the download, which needs
+# them before a step can read a file: a test of vfxtool keeps these in step with
+# those files. The steps read the versions of the phone app from
+# mygo/phone/versions.env. The build context is the root of the repository, which
+# Dockerfile.dockerignore reduces to that file. Each step is its own layer, so that
+# changing one input rebuilds only what comes after it.
 #
 # What the user changes is under /home/vscode (the module cache of Go, the
 # home of Gradle); the tools are not the user's to change, so a change of the
@@ -31,12 +36,18 @@
 
 # x86-64 only, as the archives that the versions files pin are. On another host,
 # Docker runs the image under emulation.
-FROM --platform=linux/amd64 ubuntu:26.04
+FROM --platform=linux/amd64 golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS go
+FROM --platform=linux/amd64 golangci/golangci-lint:v2.15.0@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 AS golangci-lint
 
-# The release downloads below fall back to the GitHub API when the release
-# service is slow or answers 504.
-COPY shared/scripts/download-release-asset.sh /usr/local/bin/download-release-asset
-RUN chmod 755 /usr/local/bin/download-release-asset
+# vfox, the VFOX_VERSION of mygo/versions.env, from its release, which ADD checks
+# against VFOX_SHA256 before anything uses it. It is a stage of its own, which the
+# step that installs it mounts, so that the archive is in no layer of the image.
+FROM scratch AS vfox
+ARG VFOX_VERSION=1.1.0
+ARG VFOX_SHA256=3b33c3c468b27bc17aecf0d6d3af24fe49fe204972984904a136a47b402a0ee4
+ADD --checksum=sha256:${VFOX_SHA256} https://github.com/version-fox/vfox/releases/download/v${VFOX_VERSION}/vfox_${VFOX_VERSION}_linux_x86_64.tar.gz /vfox.tar.gz
+
+FROM --platform=linux/amd64 ubuntu:26.04
 
 # An Ubuntu archive mirror such as http://mirrors.aliyun.com/ubuntu/, if the
 # default archive is slow from where the image is built (the build argument
@@ -124,23 +135,8 @@ for tool in \
 done
 EOF
 
-# Go, verified against the published checksum.
-RUN --mount=type=bind,source=mygo/versions.env,target=/tmp/mygo.env <<EOF
-set -eu
-. /tmp/mygo.env
-test -n "$GO_VERSION"
-test -n "$GO_SHA256"
-# Go publishes the same archive on go.dev and dl.google.com; take the other
-# when one of them is slow, and let the checksum below judge the bytes.
-# IPv4: a container with a broken IPv6 route must not fail the build.
-curl -4 -fsSL --retry 5 --retry-all-errors -o /tmp/go.tar.gz \
-    "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz" ||
-  curl -4 -fsSL --retry 5 --retry-all-errors -o /tmp/go.tar.gz \
-    "https://dl.google.com/go/go$GO_VERSION.linux-amd64.tar.gz"
-echo "$GO_SHA256  /tmp/go.tar.gz" | sha256sum --check --strict -
-tar -xzf /tmp/go.tar.gz -C /usr/local
-rm /tmp/go.tar.gz
-EOF
+# Go, of the image above.
+COPY --from=go /usr/local/go /usr/local/go
 
 # The mygo CLI that builds the phone app, from the release that mygo/phone/versions.env
 # pins, built with the Go above and installed in /usr/local/bin. Its module cache and
@@ -156,33 +152,18 @@ rm -rf /tmp/gopath /tmp/gocache
 mygo version | grep -F "$MYGO_VERSION"
 EOF
 
-# golangci-lint, verified against the published checksum.
-RUN --mount=type=bind,source=mygo/versions.env,target=/tmp/mygo.env <<EOF
-set -eu
-. /tmp/mygo.env
-test -n "$GOLANGCI_LINT_VERSION"
-test -n "$GOLANGCI_LINT_SHA256"
-download-release-asset golangci/golangci-lint "v$GOLANGCI_LINT_VERSION" \
-  "golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64.tar.gz" \
-  /tmp/golangci-lint.tar.gz "$GOLANGCI_LINT_SHA256"
-tar -xzf /tmp/golangci-lint.tar.gz -C /tmp
-install -m 755 "/tmp/golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64/golangci-lint" /usr/local/bin/golangci-lint
-rm -rf /tmp/golangci-lint*
-EOF
+# golangci-lint, of the image above.
+COPY --from=golangci-lint /usr/bin/golangci-lint /usr/local/bin/golangci-lint
 
-# vfox, verified against the checksum published with the release: the one that
-# the end-to-end tests against the real vfox run (VFOX_PLUS_E2E_VFOX), where it
-# has no ~/.vfox of yours to touch.
-RUN --mount=type=bind,source=mygo/versions.env,target=/tmp/mygo.env <<EOF
+# vfox, of the stage above: the one that the end-to-end tests against the real vfox
+# run (VFOX_PLUS_E2E_VFOX), where it has no ~/.vfox of yours to touch. The archive
+# holds it in a directory of the name of its version.
+RUN --mount=type=bind,from=vfox,target=/tmp/vfox <<EOF
 set -eu
-. /tmp/mygo.env
-test -n "$VFOX_VERSION"
-test -n "$VFOX_SHA256"
-download-release-asset version-fox/vfox "v$VFOX_VERSION" \
-  "vfox_${VFOX_VERSION}_linux_x86_64.tar.gz" /tmp/vfox.tar.gz "$VFOX_SHA256"
-tar -xzf /tmp/vfox.tar.gz -C /tmp
-install -m 755 "/tmp/vfox_${VFOX_VERSION}_linux_x86_64/vfox" /usr/local/bin/vfox
-rm -rf /tmp/vfox*
+mkdir /tmp/vfox-release
+tar -xzf /tmp/vfox/vfox.tar.gz -C /tmp/vfox-release
+install -m 755 /tmp/vfox-release/vfox_*_linux_x86_64/vfox /usr/local/bin/vfox
+rm -rf /tmp/vfox-release
 EOF
 
 # GOTOOLCHAIN=local: never download another Go than the pinned one, as in the

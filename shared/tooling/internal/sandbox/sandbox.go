@@ -82,11 +82,10 @@ const usage = `Usage: sandbox [--impl IMPL] [--repo DIR] <command>
 `
 
 // implConfig holds what sandbox-lib.sh expects the sourcing script to set:
-// the docker build arguments of the image, the cache volumes and the docker
-// run options of the containers of every task.
+// the cache volumes and the docker run options of the containers of every task.
+// The image of an implementation takes its toolchain from images that its
+// Dockerfile names by digest, and needs no build argument for it.
 type implConfig struct {
-	// imageArgs renders IMAGE_ARGS from the implementation's versions.env.
-	imageArgs func(versions map[string]string) []string
 	// cacheVolumes holds CACHE_VOLUMES, NAME:PATH pairs of the volumes that
 	// keep downloaded dependencies between runs.
 	cacheVolumes []string
@@ -100,14 +99,6 @@ type implConfig struct {
 // they would add a sandbox.sh sourcing sandbox-lib.sh.
 var configs = map[string]implConfig{
 	"mygo": {
-		imageArgs: func(versions map[string]string) []string {
-			return []string{
-				"--build-arg", "GO_VERSION=" + versions["GO_VERSION"],
-				"--build-arg", "GO_SHA256=" + versions["GO_SHA256"],
-				"--build-arg", "GOLANGCI_LINT_VERSION=" + versions["GOLANGCI_LINT_VERSION"],
-				"--build-arg", "GOLANGCI_LINT_SHA256=" + versions["GOLANGCI_LINT_SHA256"],
-			}
-		},
 		cacheVolumes: []string{
 			"vfox-plus-sandbox-go-modules:/home/tester/go/pkg/mod",
 			"vfox-plus-sandbox-go-build:/home/tester/.cache/go-build",
@@ -398,13 +389,13 @@ func toolingFiles(repo string) ([]string, error) {
 
 // baseImageFiles are the files of the repository, by their paths from its root, that the base
 // image is made of: its Dockerfile, and what the Dockerfile copies from the build context
-// (shared/, with COPY or ADD). The tag of the image follows each of them: an image whose tag
-// does not change when one of them does is reused as it is, and the sandbox then runs the
-// change against the old file. TestTheTagOfTheBaseImageFollowsEveryFileThatItsDockerfileCopies
-// keeps the list whole.
+// (shared/, with COPY or ADD), which is nothing now: what it downloads, it names in its text,
+// with the checksum. The tag of the image follows each of them: an image whose tag does not
+// change when one of them does is reused as it is, and the sandbox then runs the change against
+// the old file. TestTheTagOfTheBaseImageFollowsEveryFileThatItsDockerfileCopies keeps the list
+// whole.
 var baseImageFiles = []string{
 	"shared/sandbox/base.Dockerfile",
-	"shared/scripts/download-release-asset.sh",
 }
 
 // baseImage returns the tag of the shared base image.
@@ -490,7 +481,6 @@ func (s *session) ensureImage() error {
 	}
 	args := []string{"build", "--tag", image, "--build-arg", "BASE_IMAGE=" + parent}
 	args = append(args, mirrorArgs()...)
-	args = append(args, s.config.imageArgs(s.versions)...)
 	args = append(args, s.sandboxDir)
 	return docker(args...)
 }

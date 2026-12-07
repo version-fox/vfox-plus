@@ -15,10 +15,11 @@
 
 ## 沙箱如何工作
 
-- 镜像在基础镜像上分层。标签取 Dockerfile、锁定版本（`mygo/versions.env`）、vfxtool
-  源码与父镜像的哈希，一变即重建。基础镜像的标签取它的 Dockerfile、Dockerfile 复制的
-  文件（`shared/scripts/download-release-asset.sh`）、vfxtool 源码的哈希与 vfox 的版本，
-  所以这个脚本的修复由下一次运行来试，而不是沿用仍带着旧脚本的镜像。
+- 镜像在基础镜像上分层。标签取 Dockerfile（它按摘要指定从中复制 Go 与 golangci-lint 的镜像）、
+  锁定版本（`mygo/versions.env`）、vfxtool 源码与父镜像的哈希，一变即重建。基础镜像的标签取它的
+  Dockerfile（它写明下载的 vfox 发布文件，并用 `ADD --checksum` 对照校验和）、Dockerfile 从仓库复制的
+  文件（现在没有）、vfxtool 源码的哈希与 vfox 的版本，所以其中任何一个的改动都由下一次运行来试，
+  而不是沿用仍是旧样子的镜像。
 - 界面普查（`vfxtool sandbox census <组>`，以及 `all`）与 CI 的作业一样用 `-v` 运行它的测试，
   没有画出任何屏幕就失败：对 `go test` 来说，匹配不到任何测试的模式也算通过。
 - 各任务运行的就是 CI 的作业运行的东西：`check` 对应 `mygo.yml` 的 `lint` 与 `unit` 作业以及

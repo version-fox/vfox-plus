@@ -189,11 +189,11 @@ Go 模块与构建缓存。
     vfxtool web-check --binary build/vfox-plus-gateway --output build/web-check build/vfox-plus-e2e
   ```
 
-  Dockerfile 的构建参数默认值就是 `mygo/versions.env` 里的 Go 版本与校验和，两者不一致时任务失败。它的构建阶段运行在
-  构建主机的平台上（linux/amd64 或 linux/arm64），为镜像的平台交叉编译，所以 arm64 主机无需模拟就能构建（`gateway-arm64`
-  任务在一台这样的机器上构建并启动它），`docker buildx build --platform linux/amd64,linux/arm64` 则两种都构建。
-  Ubuntu 软件源或 Go 代理较慢的地方，可以用构建参数 `UBUNTU_MIRROR`（主机架构的软件源镜像：arm64 上是 ubuntu-ports 的）
-  和 `GOPROXY` 指定别处。
+  Dockerfile 在 Go 的官方镜像里构建程序，镜像是 `mygo/go.mod` 要求的那个 Go 版本，按摘要（digest）指定，由 Dependabot
+  升级；vfxtool 有一个测试让两者保持一致。它的构建阶段运行在构建主机的平台上（linux/amd64 或 linux/arm64），为镜像的平台
+  交叉编译，所以 arm64 主机无需模拟就能构建（`gateway-arm64` 任务在一台这样的机器上构建并启动它），
+  `docker buildx build --platform linux/amd64,linux/arm64` 则两种都构建。Go 代理较慢的地方，可以用构建参数 `GOPROXY`
+  指定从别处获取模块。
 
   `vfxtool gateway-shots` 照同样的路线走一遍，只是用无头 Chrome 代替人，并把每一步看到的画面留下来：用户指南里
   网关各页的截图，每页有英文和简体中文两张（像人那样用页面上的按钮切换），浅色或深色主题，宽度是一栏或手机的宽度

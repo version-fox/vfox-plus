@@ -15,9 +15,12 @@
 package release
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -84,5 +87,111 @@ func TestTheModulesAskForTheGoOfCI(t *testing.T) {
 				t.Errorf("%s asks for the toolchain %s, but CI and the containers have go%s", name, toolchain[1], want)
 			}
 		}
+	}
+}
+
+// fromImage is the image of a FROM line of a Dockerfile, after its options.
+var fromImage = regexp.MustCompile(`(?mi)^FROM[ \t]+(?:--\S+[ \t]+)*(\S+)`)
+
+// pinnedImage is an image named by its tag and its digest: the name, the tag.
+var pinnedImage = regexp.MustCompile(`^([a-z0-9./_-]+):([A-Za-z0-9._-]+)@sha256:[0-9a-f]{64}$`)
+
+// The Dockerfiles copy Go and golangci-lint from their official images, which they name by digest and Dependabot raises, one
+// pull request for each image in all the Dockerfiles (group-by: dependency-name). The Go of the images is the one that
+// mygo/go.mod asks for, and golangci-lint the one that the job lint of mygo.yml installs, GOLANGCI_LINT_VERSION of
+// mygo/versions.env, so that the containers check the code as CI does: a pull request that raises one of them fails here until
+// the others say the same version. Each image is the same one in every Dockerfile. Before, each Dockerfile downloaded Go and
+// golangci-lint itself and checked them against checksums of mygo/versions.env, and three grep -Fx of mygo.yml held the
+// defaults of the image of the gateway to them.
+func TestTheDockerfilesTakeTheGoAndTheGolangciLintOfTheRepository(t *testing.T) {
+	read := func(parts ...string) string {
+		t.Helper()
+		data, err := os.ReadFile(repositoryFile(parts...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	goLines := regexp.MustCompile(`(?m)^go (\S+)\s*$`).FindAllStringSubmatch(read("mygo", "go.mod"), -1)
+	if len(goLines) != 1 {
+		t.Fatalf("mygo/go.mod has %d go lines, want one", len(goLines))
+	}
+	lint := regexp.MustCompile(`(?m)^GOLANGCI_LINT_VERSION=(\S+)\s*$`).FindAllStringSubmatch(read("mygo", "versions.env"), -1)
+	if len(lint) != 1 {
+		t.Fatalf("mygo/versions.env names GOLANGCI_LINT_VERSION %d times, want once", len(lint))
+	}
+	golang, golangciLint := goLines[0][1], "v"+lint[0][1]
+	// The tag of each image that a Dockerfile takes.
+	want := map[string]map[string]string{
+		"mygo/Dockerfile":          {"golang": golang},
+		"mygo/sandbox/Dockerfile":  {"golang": golang, "golangci/golangci-lint": golangciLint},
+		".devcontainer/Dockerfile": {"golang": golang, "golangci/golangci-lint": golangciLint},
+	}
+	taken := map[string]string{} // The image, by its name, as the first Dockerfile takes it.
+	for _, dockerfile := range slices.Sorted(maps.Keys(want)) {
+		images := want[dockerfile]
+		found := map[string]int{}
+		for _, match := range fromImage.FindAllStringSubmatch(read(strings.Split(dockerfile, "/")...), -1) {
+			reference := match[1]
+			name, _, _ := strings.Cut(strings.SplitN(reference, "@", 2)[0], ":")
+			if _, ok := images[name]; !ok {
+				continue
+			}
+			found[name]++
+			parts := pinnedImage.FindStringSubmatch(reference)
+			if parts == nil {
+				t.Errorf("%s takes %s, want it by its tag and its digest", dockerfile, reference)
+				continue
+			}
+			if parts[2] != images[name] {
+				t.Errorf("%s takes %s, want the tag %s: Go is the one of mygo/go.mod, golangci-lint GOLANGCI_LINT_VERSION of mygo/versions.env; "+
+					"raise them together", dockerfile, reference, images[name])
+			}
+			if first, ok := taken[name]; ok && first != reference {
+				t.Errorf("%s takes %s, and another Dockerfile %s: take the same image", dockerfile, reference, first)
+			} else if !ok {
+				taken[name] = reference
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(images)) {
+			if found[name] != 1 {
+				t.Errorf("%s takes %s %d times, want once", dockerfile, name, found[name])
+			}
+		}
+	}
+}
+
+// The dev container downloads the vfox of the end-to-end tests with ADD, which checks the archive against its checksum, and
+// which needs the version and the checksum before a step of the image can read mygo/versions.env: so they are the defaults of
+// its build arguments, and have to be VFOX_VERSION and VFOX_SHA256 of mygo/versions.env, which CI and the sandbox install.
+// Before, a step of the image read them from mygo/versions.env and downloaded vfox with a script of the repository.
+func TestTheDevContainerDownloadsTheVfoxOfTheRepository(t *testing.T) {
+	read := func(parts ...string) string {
+		t.Helper()
+		data, err := os.ReadFile(repositoryFile(parts...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	versions, dockerfile := read("mygo", "versions.env"), read(".devcontainer", "Dockerfile")
+	for _, name := range []string{"VFOX_VERSION", "VFOX_SHA256"} {
+		pinned := regexp.MustCompile(`(?m)^`+name+`=(\S+)\s*$`).FindAllStringSubmatch(versions, -1)
+		if len(pinned) != 1 {
+			t.Fatalf("mygo/versions.env names %s %d times, want once", name, len(pinned))
+		}
+		defaults := regexp.MustCompile(`(?m)^ARG `+name+`=(\S+)\s*$`).FindAllStringSubmatch(dockerfile, -1)
+		if len(defaults) != 1 {
+			t.Errorf(".devcontainer/Dockerfile has %d build arguments %s with a default, want one", len(defaults), name)
+			continue
+		}
+		if defaults[0][1] != pinned[0][1] {
+			t.Errorf(".devcontainer/Dockerfile downloads vfox with %s=%s, but mygo/versions.env has %s: raise them together", name,
+				defaults[0][1], pinned[0][1])
+		}
+	}
+	download := regexp.MustCompile(`(?m)^ADD --checksum=sha256:\$\{VFOX_SHA256\} https://github\.com/version-fox/vfox/releases/download/v\$\{VFOX_VERSION\}/vfox_\$\{VFOX_VERSION\}_linux_x86_64\.tar\.gz \S+$`)
+	if !download.MatchString(dockerfile) {
+		t.Error(".devcontainer/Dockerfile does not download the release of vfox of VFOX_VERSION with ADD, checked against VFOX_SHA256")
 	}
 }

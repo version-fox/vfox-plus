@@ -213,7 +213,7 @@ func TestTheSandboxWorkflowWatchesTheScriptsOfTheSandbox(t *testing.T) {
 			scripts["shared/scripts/"+match[1]] = filepath.Base(source)
 		}
 	}
-	for _, script := range []string{"shared/scripts/download-release-asset.sh", "shared/scripts/test-mygo.sh"} {
+	for _, script := range []string{"shared/scripts/test-mygo.sh"} {
 		if _, ok := scripts[script]; !ok {
 			t.Fatalf("the sandbox does not name %s any more: update this test (found %v)", script, scripts)
 		}

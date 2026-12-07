@@ -89,9 +89,11 @@ container by default. The sandbox runs its containers the same way.
 
 ### Rebuilding
 
-The Dockerfile reads `mygo/versions.env` and `mygo/phone/versions.env` while the image is
-built, as CI and the sandbox do, so a version that changes there (in a `git pull`,
-say) reaches the container when you rebuild it: *Dev Containers: Rebuild Container*,
+The Dockerfile has the versions of CI and the sandbox: it reads `mygo/phone/versions.env`
+while the image is built, and names the images of Go and golangci-lint and the release of
+vfox, with their digests and checksum, which a test of vfxtool holds to `mygo/go.mod` and
+`mygo/versions.env`. So a version that changes (in a `git pull`, say) reaches the container
+when you rebuild it: *Dev Containers: Rebuild Container*,
 or `devcontainer up --workspace-folder . --remove-existing-container`. The
 tools are in `/usr/local` and `/opt`, for the user to use and not to change. What
 the user downloads lives under `/home/vscode`, and two Docker volumes keep it when the
@@ -104,8 +106,8 @@ app). `docker volume rm` deletes them.
 The variables of the sandbox work here too. Set `SANDBOX_UBUNTU_MIRROR` (for the
 build of the image), `SANDBOX_GOPROXY` and `SANDBOX_NPM_REGISTRY` (they reach the
 container as `GOPROXY` and `VFOX_PLUS_NPM_REGISTRY`) in the environment that starts the
-editor or the CLI. Go, golangci-lint, vfox and the Android command-line tools come
-from go.dev, GitHub and dl.google.com, the mygo CLI from the Go module proxy (which
+editor or the CLI. Go and golangci-lint come from their images on Docker Hub, vfox
+from GitHub, the Android command-line tools from dl.google.com, the mygo CLI from the Go module proxy (which
 `SANDBOX_GOPROXY` reaches only when the container runs, not when the image is built),
 and the features from ghcr.io, with no mirror to name for any of them
 ([Docker inside](#docker-inside) says what to do where ghcr.io cannot be reached). Your `~/.gradle` is not
@@ -156,19 +158,18 @@ later yourself, which `mygo/web` needs.
 
 ## Go and the native tools
 
-Go, from its release archive and checked against the checksum that
-`mygo/versions.env` pins (`go.mod` asks for 1.27.4 or later). Run this from the
-root of the repository:
+Go, the version that `mygo/go.mod` asks for (1.27.4), from its release archive and checked
+against the checksum that Go publishes with it. Run this from the root of the repository:
 
 ```sh
-. ./mygo/versions.env
-curl -fsSL -o /tmp/go.tar.gz "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz"
-echo "$GO_SHA256  /tmp/go.tar.gz" | sha256sum --check --strict -
+archive="go$(sed -n 's/^go //p' mygo/go.mod).linux-amd64.tar.gz"
+curl -fsSL -o /tmp/go.tar.gz "https://dl.google.com/go/$archive"
+echo "$(curl -fsSL "https://dl.google.com/go/$archive.sha256")  /tmp/go.tar.gz" | sha256sum --check --strict -
 sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf /tmp/go.tar.gz
 echo 'export PATH="$HOME/.local/bin:/usr/local/go/bin:$PATH"' >> ~/.profile
 ```
 
-golangci-lint, the pinned version, the way the sandbox installs it:
+golangci-lint, the pinned version, checked as the `lint` job of CI checks it:
 
 ```sh
 . ./mygo/versions.env
