@@ -423,11 +423,7 @@ func ciCommands(t *testing.T) map[comparedCommand][]string {
 				Strategy struct {
 					Matrix yaml.Node `yaml:"matrix"`
 				} `yaml:"strategy"`
-				Steps []struct {
-					Name             string `yaml:"name"`
-					Run              string `yaml:"run"`
-					WorkingDirectory string `yaml:"working-directory"`
-				} `yaml:"steps"`
+				Steps []ciStep `yaml:"steps"`
 			} `yaml:"jobs"`
 		}
 		if err := yaml.Unmarshal(data, &workflow); err != nil {
@@ -446,7 +442,7 @@ func ciCommands(t *testing.T) map[comparedCommand][]string {
 			}
 		}
 		found := map[string]bool{}
-		for _, step := range job.Steps {
+		for _, step := range runSteps(t, job.Steps) {
 			if step.Run == "" || (mirrored.steps != nil && !slices.Contains(mirrored.steps, step.Name)) {
 				continue
 			}
@@ -480,6 +476,70 @@ func ciCommands(t *testing.T) map[comparedCommand][]string {
 		}
 	}
 	return commands
+}
+
+// ciStep is a step of a job, or of a composite action of the repository, as the comparison reads it.
+type ciStep struct {
+	Name             string `yaml:"name"`
+	Run              string `yaml:"run"`
+	Uses             string `yaml:"uses"`
+	WorkingDirectory string `yaml:"working-directory"`
+}
+
+// notExpanded are the actions of the repository whose steps the comparison leaves out, and why: the sandbox does what they do
+// when it builds its image.
+var notExpanded = map[string]string{
+	"./.github/actions/install-linux-packages": "the packages of Ubuntu, which the image of the sandbox has",
+}
+
+// runSteps returns the steps that steps run: a step that uses an action of the repository (uses: ./.github/actions/NAME) runs
+// the steps of the composite action, and of the actions of the repository that those use, as steps of its own name, which the
+// lists of mirroredJobs choose by. The steps of a composite action run in the workspace, which their working directory says.
+func runSteps(t *testing.T, steps []ciStep) []ciStep {
+	t.Helper()
+	var run []ciStep
+	for _, step := range steps {
+		if !strings.HasPrefix(step.Uses, "./") {
+			run = append(run, step)
+			continue
+		}
+		if _, ok := notExpanded[step.Uses]; ok {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(step.Uses), "action.yml"))
+		if err != nil {
+			t.Fatalf("the action of the repository %s: %v", step.Uses, err)
+		}
+		var action struct {
+			Runs struct {
+				Using string   `yaml:"using"`
+				Steps []ciStep `yaml:"steps"`
+			} `yaml:"runs"`
+		}
+		if err := yaml.Unmarshal(data, &action); err != nil {
+			t.Fatalf("%s: %v", step.Uses, err)
+		}
+		if action.Runs.Using != "composite" {
+			t.Fatalf("%s is an action of the kind %q, whose steps the comparison cannot read", step.Uses, action.Runs.Using)
+		}
+		for _, inner := range action.Runs.Steps {
+			expanded := []ciStep{inner}
+			switch {
+			case strings.HasPrefix(inner.Uses, "./"):
+				expanded = runSteps(t, expanded)
+			case inner.Run != "" && inner.WorkingDirectory != "${{ github.workspace }}":
+				t.Fatalf("%s runs %q in %q: say that it runs in ${{ github.workspace }}, where a step of a job runs", step.Uses, inner.Name,
+					inner.WorkingDirectory)
+			default:
+				expanded[0].WorkingDirectory = ""
+			}
+			for _, e := range expanded {
+				e.Name = step.Name
+				run = append(run, e)
+			}
+		}
+	}
+	return run
 }
 
 // linuxCensus are the jobs of the full census on Linux, which the census tasks of the sandbox are.

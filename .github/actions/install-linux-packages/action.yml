@@ -51,6 +51,7 @@ runs:
         path: /var/cache/apt/archives/*.deb
         key: ${{ steps.names.outputs.key }}
         restore-keys: ${{ steps.names.outputs.prefix }}
+    - uses: ./.github/actions/build-vfxtool
     - name: Install the packages
       id: install
       shell: bash
@@ -58,7 +59,6 @@ runs:
         PACKAGES: ${{ inputs.packages }}
       run: |
         # shellcheck disable=SC2086 # The list is meant to be split.
-        go -C "${{ github.workspace }}/shared/tooling" build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
         "$RUNNER_TEMP/vfxtool" installpkgs $PACKAGES
     # The cache is saved by the user of the runner, and one archive that this user
     # cannot read fails the whole save (tar did on one archive on

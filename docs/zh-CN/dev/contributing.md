@@ -99,6 +99,13 @@ Ubuntu 包：下载的压缩包按包列表和周做缓存，每次 8 个文件�
 2026-10-23 某次连接只有 40 KB/s，而别的连接几秒下载 90 MB。apt 不校验已在目录中的
 压缩包，所以 action 按哈希逐个校验。失败的运行会保存已下载部分，下次继续。
 
+仓库里另有两个 action，装着许多任务都要运行的步骤。
+[`build-vfxtool`](../../../.github/actions/build-vfxtool/action.yml) 用任务安装的 Go 把 vfxtool 构建到
+`$RUNNER_TEMP/vfxtool`；[`prepare-assets`](../../../.github/actions/prepare-assets/action.yml) 先构建它，
+再运行 `vfxtool prepare --root mygo`，图标的 npm 包按 `shared/icons.json`（它钉住包的版本与校验和）
+放在缓存里。让沙箱的任务与 CI 的任务保持一致的测试（`TestTheTasksRunWhatTheJobsOfCIRun`）把这些
+action 的步骤当作使用它们的任务自己的步骤来读。
+
 手机端应用的构建（`phone.yml`、`devcontainer.yml` 与 `release.yml` 里）从 Google 的 Maven Central
 镜像 `https://maven-central.storage-download.googleapis.com/maven2/` 读取 Maven Central，它提供的文件
 与 Maven Central 上的完全相同：Maven Central 因为 GitHub 运行器的流量，有意对它们回答

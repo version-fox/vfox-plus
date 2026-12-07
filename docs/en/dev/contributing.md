@@ -159,6 +159,15 @@ connection while others downloaded 90 MB in seconds. apt does not check an archi
 directory, so the action checks every archive by its hash. A run that cannot finish
 saves what it downloaded, so that the next one gets further.
 
+Two more actions of the repository hold the steps that many jobs run.
+[`build-vfxtool`](../../../.github/actions/build-vfxtool/action.yml) builds vfxtool into
+`$RUNNER_TEMP/vfxtool` with the Go of the job, and
+[`prepare-assets`](../../../.github/actions/prepare-assets/action.yml) builds it and runs
+`vfxtool prepare --root mygo`, with the npm package of the icons in a cache by
+`shared/icons.json`, which pins its version and its checksum. The test that holds the tasks
+of the sandbox to the jobs of CI (`TestTheTasksRunWhatTheJobsOfCIRun`) reads the steps of
+these actions as steps of the jobs that use them.
+
 The builds of the phone app, in `phone.yml`, `devcontainer.yml` and `release.yml`, read Maven
 Central at Google's mirror of it, `https://maven-central.storage-download.googleapis.com/maven2/`,
 which serves its files as they are: Maven Central answers `429 Too Many Requests` to the runners

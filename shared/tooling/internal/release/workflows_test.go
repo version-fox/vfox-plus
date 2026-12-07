@@ -350,8 +350,8 @@ func TestARehearsalOfTheReleaseCannotPublish(t *testing.T) {
 }
 
 // The rehearsal runs when what the build of the release runs changes: the workflow, the code of the release that it runs
-// through vfxtool (check-version, set-version, check-version-commit, check-assets), the scripts of the repository that it runs,
-// and the files of pinned versions that it reads.
+// through vfxtool (check-version, set-version, check-version-commit, check-assets), the scripts and the actions of the
+// repository that it runs, and the files of pinned versions that it reads.
 func TestTheRehearsalOfTheReleaseWatchesWhatTheBuildRuns(t *testing.T) {
 	workflow := readWorkflow(t, "release.yml")
 	filter, ok := workflow.trigger(t, "pull_request")
@@ -365,6 +365,9 @@ func TestTheRehearsalOfTheReleaseWatchesWhatTheBuildRuns(t *testing.T) {
 	files := map[string]bool{".github/workflows/release.yml": true, "shared/tooling/internal/release/run.go": true}
 	pinned := regexp.MustCompile(`mygo/(?:phone/)?versions\.env`)
 	for _, step := range build.Steps {
+		for _, action := range localActions(t, step.Uses) {
+			files[action] = true
+		}
 		for _, match := range scriptPattern.FindAllStringSubmatch(step.Run, -1) {
 			files["shared/scripts/"+match[1]] = true
 		}
@@ -372,8 +375,8 @@ func TestTheRehearsalOfTheReleaseWatchesWhatTheBuildRuns(t *testing.T) {
 			files[match] = true
 		}
 	}
-	if !files["shared/scripts/android-build.sh"] || !files["mygo/phone/versions.env"] {
-		t.Fatalf("the build job does not name android-build.sh and the versions of the phone app any more: update this test (found %v)",
+	if !files["shared/scripts/android-build.sh"] || !files["mygo/phone/versions.env"] || !files[".github/actions/build-vfxtool/action.yml"] {
+		t.Fatalf("the build job does not name android-build.sh, the versions of the phone app and build-vfxtool any more: update this test (found %v)",
 			slices.Sorted(maps.Keys(files)))
 	}
 	for file := range files {
@@ -480,4 +483,33 @@ func TestTheJobsOfCISetUpTheGoOfAModule(t *testing.T) {
 	if setups < 20 {
 		t.Errorf("found %d steps of setup-go: the test does not read the workflows as it should", setups)
 	}
+}
+
+// localActions returns the files of the actions of the repository that a step runs when it uses one (uses:
+// ./.github/actions/NAME): the action.yml of the action, and of those that its steps use.
+func localActions(t *testing.T, uses string) []string {
+	t.Helper()
+	if !strings.HasPrefix(uses, "./") {
+		return nil
+	}
+	file := strings.TrimPrefix(uses, "./") + "/action.yml"
+	data, err := os.ReadFile(repositoryFile(strings.Split(file, "/")...))
+	if err != nil {
+		t.Fatalf("the action of the repository %s: %v", uses, err)
+	}
+	var action struct {
+		Runs struct {
+			Steps []struct {
+				Uses string `yaml:"uses"`
+			} `yaml:"steps"`
+		} `yaml:"runs"`
+	}
+	if err := yaml.Unmarshal(data, &action); err != nil {
+		t.Fatalf("%s: %v", file, err)
+	}
+	files := []string{file}
+	for _, step := range action.Runs.Steps {
+		files = append(files, localActions(t, step.Uses)...)
+	}
+	return files
 }

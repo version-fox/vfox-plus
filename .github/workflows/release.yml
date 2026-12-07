@@ -92,6 +92,9 @@ on:
       - shared/packaging/**
       - shared/scripts/android-build.sh
       - shared/scripts/maven-central-mirror.gradle
+      # The actions of the repository that the build job runs.
+      - .github/actions/build-vfxtool/**
+      - .github/actions/install-linux-packages/**
       - snap/**
       - mygo/versions.env
       - mygo/phone/versions.env
@@ -157,7 +160,7 @@ jobs:
           go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Build vfxtool
-        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
+        uses: ./.github/actions/build-vfxtool
       - name: Check the version
         # The version of the run (vfxtool check-version): a manual run takes it from
         # its input, and the step Set the version writes it into the files. A tag
@@ -662,7 +665,7 @@ jobs:
           go-version-file: shared/tooling/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Build vfxtool
-        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
+        uses: ./.github/actions/build-vfxtool
       - name: Download the Linux packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

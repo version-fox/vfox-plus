@@ -29,6 +29,7 @@ on:
       - shared/sandbox/**
       - shared/scripts/test-mygo.sh
       - shared/tooling/**
+      - .github/actions/build-vfxtool/**
       - .github/workflows/sandboxes.yml
   pull_request:
     paths:
@@ -37,6 +38,7 @@ on:
       - shared/sandbox/**
       - shared/scripts/test-mygo.sh
       - shared/tooling/**
+      - .github/actions/build-vfxtool/**
       - .github/workflows/sandboxes.yml
   workflow_dispatch:
 
@@ -82,7 +84,7 @@ jobs:
         with:
           go-version-file: shared/tooling/go.mod
           cache-dependency-path: mygo/go.sum
+      - name: Build vfxtool
+        uses: ./.github/actions/build-vfxtool
       - name: Run the part of the sandbox
-        run: |
-          go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
-          "$RUNNER_TEMP/vfxtool" sandbox ${{ matrix.command }}
+        run: '"$RUNNER_TEMP/vfxtool" sandbox ${{ matrix.command }}'
