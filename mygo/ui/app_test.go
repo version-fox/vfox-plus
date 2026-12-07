@@ -565,7 +565,7 @@ func TestThePluginRegistryListsAndAddsPlugins(t *testing.T) {
 	alias, _ := ta.find(kit.RoleTextField, "Name (optional)")
 	ta.fill(alias, "-bad name", false)
 	ta.button("Add plugin")
-	ta.mustText("Use letters, digits, dots, dashes and underscores only.")
+	ta.mustText("Start with a lowercase letter, and use only lowercase letters, digits, dashes and underscores, up to 64 characters.")
 	alias, _ = ta.find(kit.RoleTextField, "Name (optional)")
 	ta.fill(alias, "mine", false)
 	ta.button("Add plugin")
