@@ -88,36 +88,36 @@ type Offer int
 
 // The offers.
 const (
-	// InEffect: nothing, as vfox puts a version in effect; the row has its mark.
-	InEffect Offer = iota
-	// UseCandidate: use an installed version that stands for the one that is
+	// OfferInEffect: nothing, as vfox puts a version in effect; the row has its mark.
+	OfferInEffect Offer = iota
+	// OfferCandidate: use an installed version that stands for the one that is
 	// written, the newest of Candidates, or another of them.
-	UseCandidate
-	// Install: install the version that is written.
-	Install
-	// Refused: nothing, as vfox may not be asked for it; the line under the name says
-	// why.
-	Refused
+	OfferCandidate
+	// OfferInstall: install the version that is written.
+	OfferInstall
+	// OfferRefused: nothing, as vfox may not be asked for it; the line under the name
+	// says why.
+	OfferRefused
 )
 
 // Offer is what the row of the tool offers.
 func (t Tool) Offer() Offer {
 	switch {
 	case !t.Missing():
-		return InEffect
+		return OfferInEffect
 	case len(t.Candidates) > 0:
-		return UseCandidate
+		return OfferCandidate
 	case t.Refusal() != "":
-		return Refused
+		return OfferRefused
 	}
-	return Install
+	return OfferInstall
 }
 
 // Bare reports whether the row of the tool has nothing at its end while no task works
 // on it: the tool is refused, and its plugin, which the menu of the row would take the
 // tool out of the project with, is not added.
 func (t Tool) Bare() bool {
-	return !t.Plugin && t.Offer() == Refused
+	return !t.Plugin && t.Offer() == OfferRefused
 }
 
 // Text says a message of the shared catalogues (shared/i18n) in the language of the

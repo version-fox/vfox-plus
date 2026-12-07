@@ -163,16 +163,16 @@ func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy str
 				case busy != "":
 					kit.LoadingIndicator(k, kit.LoadingSpec{ID: "busy", Size: 32, Label: i18n.Text(busy)})
 					return
-				case offer == pages.InEffect:
+				case offer == pages.OfferInEffect:
 					kit.Icon(k, "check", 24, k.Colors().Primary, 0)
-				case offer == pages.Install:
+				case offer == pages.OfferInstall:
 					kit.Button(k, kit.ButtonSpec{
 						ID: "install", Kind: kit.TonalButton, Label: i18n.Text("projectsInstall"),
 						OnClick: func() { r.installTool(about) },
 					})
-				case offer == pages.Refused:
+				case offer == pages.OfferRefused:
 					// vfox may not be asked for it, and the line under the name says why.
-				case offer == pages.UseCandidate:
+				case offer == pages.OfferCandidate:
 					r.useCandidate(k, path, name, tool.Candidates)
 				}
 				// vfox takes a tool of an added plugin out of the .vfox.toml.

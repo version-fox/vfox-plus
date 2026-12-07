@@ -425,9 +425,9 @@ func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.Projec
 				case task != nil:
 					a.installProgress(k, task)
 					return
-				case offer == pages.InEffect:
+				case offer == pages.OfferInEffect:
 					kit.Icon(k, "succeeded", 24, cs.Primary, 1)
-				case offer == pages.UseCandidate && len(tool.Candidates) > 1:
+				case offer == pages.OfferCandidate && len(tool.Candidates) > 1:
 					items := make([]kit.MenuItem, len(tool.Candidates))
 					for i, candidate := range tool.Candidates {
 						items[i] = kit.MenuItem{Label: a.T("projectsUse", "version", candidate), Icon: "check", OnClick: func() { use(candidate) }}
@@ -436,14 +436,14 @@ func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.Projec
 						ID: "use", Label: a.T("projectsUse", "version", tool.Candidates[0]), Icon: "check", MenuTooltip: a.T("projectsMoreVersions"),
 						OnClick: func() { use(tool.Candidates[0]) }, Items: items, Wrap: true,
 					})
-				case offer == pages.UseCandidate:
+				case offer == pages.OfferCandidate:
 					kit.Button(k, kit.ButtonSpec{
 						ID: "use", Kind: kit.TonalButton, Icon: "check", Label: a.T("projectsUse", "version", tool.Candidates[0]),
 						OnClick: func() { use(tool.Candidates[0]) },
 					})
-				case offer == pages.Refused:
+				case offer == pages.OfferRefused:
 					// There is nothing to run: the line under the name says why.
-				case offer == pages.Install:
+				case offer == pages.OfferInstall:
 					kit.Button(k, kit.ButtonSpec{
 						ID: "install", Kind: kit.TonalButton, Icon: "install", Label: a.T("projectsInstall"),
 						OnClick: func() { a.installTool(tool) },

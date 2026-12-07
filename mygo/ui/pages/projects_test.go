@@ -61,17 +61,17 @@ func TestTheRowOfAToolOffersWhatPutsItRight(t *testing.T) {
 		offer Offer
 		bare  bool
 	}{
-		"in effect":                     {Tool{Sdk: "nodejs", Required: "22", Current: "22.21.0", Plugin: true}, InEffect, false},
-		"a version in effect of a path": {Tool{Sdk: "nodejs", Required: "x/..", Current: "x"}, InEffect, false},
-		"an installed version for it":   {Tool{Sdk: "java", Required: "21", Plugin: true, Candidates: []string{"21.0.8-tem"}}, UseCandidate, false},
+		"in effect":                     {Tool{Sdk: "nodejs", Required: "22", Current: "22.21.0", Plugin: true}, OfferInEffect, false},
+		"a version in effect of a path": {Tool{Sdk: "nodejs", Required: "x/..", Current: "x"}, OfferInEffect, false},
+		"an installed version for it":   {Tool{Sdk: "java", Required: "21", Plugin: true, Candidates: []string{"21.0.8-tem"}}, OfferCandidate, false},
 		"installed versions for a path": {
-			Tool{Sdk: "java", Required: "21/..", Plugin: true, Candidates: []string{"21.0.8-tem", "21.0.7-tem"}}, UseCandidate, false,
+			Tool{Sdk: "java", Required: "21/..", Plugin: true, Candidates: []string{"21.0.8-tem", "21.0.7-tem"}}, OfferCandidate, false,
 		},
-		"to install":                         {Tool{Sdk: "nodejs", Required: "22.21.0", Plugin: true}, Install, false},
-		"to install with its plugin":         {Tool{Sdk: "golang", Required: "1.27.0"}, Install, false},
-		"a path of an added plugin":          {Tool{Sdk: "gradle", Required: "x/../..", Plugin: true}, Refused, false},
-		"a path of a plugin that is missing": {Tool{Sdk: "gradle", Required: "x/../.."}, Refused, true},
-		"a name that the computer refuses":   {Tool{Sdk: "nodejs", Required: "-x", Refused: RefusedName}, Refused, true},
+		"to install":                         {Tool{Sdk: "nodejs", Required: "22.21.0", Plugin: true}, OfferInstall, false},
+		"to install with its plugin":         {Tool{Sdk: "golang", Required: "1.27.0"}, OfferInstall, false},
+		"a path of an added plugin":          {Tool{Sdk: "gradle", Required: "x/../..", Plugin: true}, OfferRefused, false},
+		"a path of a plugin that is missing": {Tool{Sdk: "gradle", Required: "x/../.."}, OfferRefused, true},
+		"a name that the computer refuses":   {Tool{Sdk: "nodejs", Required: "-x", Refused: RefusedName}, OfferRefused, true},
 	} {
 		if got := tc.tool.Offer(); got != tc.offer {
 			t.Errorf("%s: %+v offers %d, want %d", name, tc.tool, got, tc.offer)
@@ -79,7 +79,7 @@ func TestTheRowOfAToolOffersWhatPutsItRight(t *testing.T) {
 		if got := tc.tool.Bare(); got != tc.bare {
 			t.Errorf("%s: the row of %+v is bare: %t, want %t", name, tc.tool, got, tc.bare)
 		}
-		if installs := tc.tool.Offer() == Install; installs != tc.tool.Installable() {
+		if installs := tc.tool.Offer() == OfferInstall; installs != tc.tool.Installable() {
 			t.Errorf("%s: %+v offers to install: %t, but is installable: %t", name, tc.tool, installs, tc.tool.Installable())
 		}
 	}
