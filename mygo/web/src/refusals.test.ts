@@ -41,6 +41,14 @@ describe("a refusal", () => {
     expect(refusalText(unsaved)).toBe("无法保存设置：permission denied。这项更改在 vfox+ 退出前仍然有效。");
   });
 
+  // Another device does not change the program that vfox+ runs: the computer says so, and the page says where it is changed.
+  it("says that the vfox executable and the environment variables are changed on the computer", () => {
+    const refused = { message: "x", code: "changeOnComputer" };
+    expect(refusalText(refused)).toBe("The vfox executable and the environment variables can only be changed on the computer.");
+    setLang("zh");
+    expect(refusalText(refused)).toBe("vfox 可执行文件和环境变量只能在电脑上修改。");
+  });
+
   it("puts a value as it is, whatever it looks like", () => {
     expect(refusalText({ message: "x", code: "noDirectory", params: { path: "C:\\Users\\$1\\$&" } })).toBe("The folder C:\\Users\\$1\\$& does not exist.");
   });

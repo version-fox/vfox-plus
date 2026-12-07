@@ -4305,6 +4305,10 @@
       }
     }
   },
+  "refusalChangeOnComputer": "The vfox executable and the environment variables can only be changed on the computer.",
+  "@refusalChangeOnComputer": {
+    "description": "Phone app: why the computer refused a request, by the code changeOnComputer of the remote protocol: another device does not change the vfox executable or the environment variables, which choose the program that vfox+ runs; the settings of the computer change them."
+  },
   "refusalVfoxOutdated": "vfox {version} is too old for this. Version {minimum} or newer is needed.",
   "@refusalVfoxOutdated": {
     "description": "Phone app: why the computer refused a request, by the code vfoxOutdated of the remote protocol: vfox is too old for the change.",

@@ -100,10 +100,14 @@ func TestWebSSHHosts(t *testing.T) {
 	if got := list(); got.Failure != nil {
 		t.Errorf("a host whose vfox fails is reached: %+v", got.Failure)
 	}
-	// The settings of the environment are its own; the hosts are the computer's
-	// to change.
+	// The settings of the environment are its own, and its executable the
+	// computer's to change; so are the hosts.
 	if status, body := send(t, http.MethodPut, server.BaseURL()+route("/settings"), session,
-		`{"vfoxExecutable":"/opt/vfox","sshHosts":[]}`, ""); status != http.StatusOK || !strings.Contains(body, `"vfoxExecutable":"/opt/vfox"`) {
+		`{"vfoxExecutable":"/opt/vfox"}`, ""); status != http.StatusForbidden || !strings.Contains(body, pair.CodeChangeOnComputer) {
+		t.Errorf("the executable: %d %s", status, body)
+	}
+	if status, body := send(t, http.MethodPut, server.BaseURL()+route("/settings"), session,
+		`{"language":"english","sshHosts":[]}`, ""); status != http.StatusOK || !strings.Contains(body, `"vfoxExecutable":""`) {
 		t.Errorf("settings: %d %s", status, body)
 	}
 	if got := workspace.Settings.Settings().SSHHosts; !reflect.DeepEqual(got, []settings.SSHHost{host}) {

@@ -542,6 +542,7 @@ export const zh = {
   refusalPortUnavailable: "无法监听端口 {port}：{reason}。未作任何更改。",
   refusalUnknownLanguage: "vfox+ 没有这种语言。",
   refusalSettingsNotSaved: "无法保存设置：{reason}。这项更改在 vfox+ 退出前仍然有效。",
+  refusalChangeOnComputer: "vfox 可执行文件和环境变量只能在电脑上修改。",
   refusalVfoxOutdated: "vfox {version} 版本过旧，无法这样操作。需要 {minimum} 或更新的版本。",
   refusalVfoxNotFound: "无法启动 vfox：{reason}",
   refusalEnvironmentNotRunning: "该环境没有运行，请先启动它。",

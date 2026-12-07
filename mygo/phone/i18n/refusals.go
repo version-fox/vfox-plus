@@ -45,6 +45,7 @@ var refusalWords = map[string]string{
 	"portUnavailable":        "webPortRefused",
 	"unknownLanguage":        "refusalUnknownLanguage",
 	"settingsNotSaved":       "refusalSettingsNotSaved",
+	"changeOnComputer":       "refusalChangeOnComputer",
 	"vfoxOutdated":           "refusalVfoxOutdated",
 	"vfoxNotFound":           "refusalVfoxNotFound",
 	"environmentNotRunning":  "refusalEnvironmentNotRunning",

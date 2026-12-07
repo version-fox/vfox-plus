@@ -46,6 +46,7 @@ const words: Record<string, Key | null> = {
   portUnavailable: "refusalPortUnavailable",
   unknownLanguage: "refusalUnknownLanguage",
   settingsNotSaved: "refusalSettingsNotSaved",
+  changeOnComputer: "refusalChangeOnComputer",
   vfoxOutdated: "refusalVfoxOutdated",
   vfoxNotFound: "refusalVfoxNotFound",
   environmentNotRunning: "refusalEnvironmentNotRunning",

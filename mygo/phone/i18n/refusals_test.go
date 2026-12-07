@@ -147,6 +147,13 @@ func TestARefusalIsSaidInTheLanguageOfTheApp(t *testing.T) {
 	if got, ok := Refusal("pluginSourceRefused", nil); !ok || got != "只能从插件库或网址添加插件，不能使用电脑上的文件。" {
 		t.Errorf("a refusal with no values in Chinese: %q, %v", got, ok)
 	}
+	if got, ok := Refusal("changeOnComputer", nil); !ok || got != "vfox 可执行文件和环境变量只能在电脑上修改。" {
+		t.Errorf("a change of what runs in Chinese: %q, %v", got, ok)
+	}
+	SetLanguage(English)
+	if got, ok := Refusal("changeOnComputer", nil); !ok || got != "The vfox executable and the environment variables can only be changed on the computer." {
+		t.Errorf("a change of what runs in English: %q, %v", got, ok)
+	}
 }
 
 // A value is put as it is, whatever it looks like: a path of Windows, a dollar, a brace.
