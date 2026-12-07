@@ -58,11 +58,22 @@ func dataHome(t *testing.T) (home, lock string) {
 	return home, filepath.Join(home, ".vfox", core.DataLockName)
 }
 
-// heldBy reports whether probe cannot take its lock within a while, as another
-// process that waits for it: the lock is taken by someone else.
-func heldBy(t *testing.T, probe *core.ProcessLock) bool {
+// How long heldBy waits, where the test expects the lock to be held and where it
+// expects it free, as the tests of core.ProcessLock do. A lock that is free is taken
+// at once, however long the wait, so the wait for one that is held is as short as a
+// test can bear, and the one for a lock that should be free long enough for a
+// computer that is slow to get to it: the first try on a lock file that was just
+// made took more than 300 ms once on the runner of Windows on Arm.
+const (
+	expectedHeld = 300 * time.Millisecond
+	expectedFree = 5 * time.Second
+)
+
+// heldBy reports whether probe cannot take its lock within wait, as another process
+// that waits for it: the lock is taken by someone else.
+func heldBy(t *testing.T, probe *core.ProcessLock, wait time.Duration) bool {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	err := probe.LockContext(ctx)
 	if err == nil {
@@ -135,21 +146,21 @@ func TestATaskTakesTheLockOfItsDataDirectoryBeforeTheOneNextToTheSettings(t *tes
 	if got := runner.Calls("install"); len(got) != 0 {
 		t.Fatalf("the command ran while an old vfox+ holds the lock next to the settings: %v", got)
 	}
-	if !heldBy(t, core.NewSharedLock(lock)) {
+	if !heldBy(t, core.NewSharedLock(lock), expectedHeld) {
 		t.Error("the task that waits for the lock next to the settings does not hold that of the data directory")
 	}
 
 	release()
 	waitFor(t, "the command to start", func() bool { return len(runner.Calls("install")) == 1 })
-	if !heldBy(t, core.NewProcessLock(queue.LockPath)) {
+	if !heldBy(t, core.NewProcessLock(queue.LockPath), expectedHeld) {
 		t.Error("an old vfox+ does not wait for the task that runs")
 	}
-	if !heldBy(t, core.NewSharedLock(lock)) {
+	if !heldBy(t, core.NewSharedLock(lock), expectedHeld) {
 		t.Error("another vfox+ does not wait for the task that runs")
 	}
 	process.Exit(0)
 	waitFor(t, "the task to succeed", func() bool { return task.Status() == state.TaskSucceeded })
-	if heldBy(t, core.NewProcessLock(queue.LockPath)) || heldBy(t, core.NewSharedLock(lock)) {
+	if heldBy(t, core.NewProcessLock(queue.LockPath), expectedFree) || heldBy(t, core.NewSharedLock(lock), expectedFree) {
 		t.Error("a lock is still held after the task")
 	}
 }
@@ -176,7 +187,7 @@ func TestATaskLocksEveryDataDirectoryOfItsCommand(t *testing.T) {
 	other := view.Enqueue(mustCommand(cli.Install("java", "21")))
 	waitFor(t, "the command of the other environment to start", func() bool { return len(runner.Calls("install --yes java")) == 1 })
 	for _, lock := range locks {
-		if heldBy(t, core.NewSharedLock(lock)) {
+		if heldBy(t, core.NewSharedLock(lock), expectedFree) {
 			t.Errorf("a task of another environment holds the lock %s of the computer", lock)
 		}
 	}
@@ -186,7 +197,7 @@ func TestATaskLocksEveryDataDirectoryOfItsCommand(t *testing.T) {
 	task := queue.Enqueue(mustCommand(cli.Install("nodejs", "24")))
 	waitFor(t, "the command to start", func() bool { return len(runner.Calls("install --yes nodejs")) == 1 })
 	for _, lock := range locks {
-		if !heldBy(t, core.NewSharedLock(lock)) {
+		if !heldBy(t, core.NewSharedLock(lock), expectedHeld) {
 			t.Errorf("the task does not hold %s", lock)
 		}
 	}
