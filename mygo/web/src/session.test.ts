@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { snack } from "./api";
 import { FakePage } from "./fake-page";
 import { setLang } from "./i18n";
-import { sessionEnded } from "./session";
+import { sessionEnded, sessionHolds } from "./session";
 import { setLive, state } from "./state";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), snack: vi.fn() }));
@@ -69,5 +69,48 @@ describe("a session that ended", () => {
     setLang("zh");
     sessionEnded("其他设备已停止访问。");
     expect(vi.mocked(snack).mock.calls[0][1]).toBe("重新配对");
+  });
+});
+
+// The stream of the events cannot say why it ended, as an EventSource reads no status: a session that ended from outside looked
+// like a connection that broke. A call through api() reads the status, and its 401 sends the page to where the browser pairs again.
+describe("whether the session holds", () => {
+  const answering = (answer: () => Response | Promise<Response>) => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        asked.push(url);
+        return answer();
+      }),
+    );
+    return asked;
+  };
+
+  it("is not so where the application answers 401, and the page goes to where the browser pairs again", async () => {
+    const asked = answering(() => new Response(JSON.stringify({ error: "The gateway is not paired with a vfox+.", code: "gatewayNotPaired" }), { status: 401 }));
+    setLive(false);
+    await expect(sessionHolds()).resolves.toBe(false);
+    expect(asked).toEqual(["/api/theme"]);
+    expect(location.href).toBe("/");
+    // It is noted, as for an end that the page asked for, so that the page does not say that it reconnects.
+    expect(state.ended).toBe(true);
+    expect(page.getElementById("offline")!.hidden).toBe(true);
+  });
+
+  it("is so where the answer is anything else, or there is none: such a call says nothing of the session", async () => {
+    const failing = [
+      () => new Response("{}", { status: 200 }),
+      () => new Response(JSON.stringify({ error: "The gateway cannot reach vfox+.", code: "instanceUnreachable" }), { status: 502 }),
+      () => new Response("404 page not found", { status: 404 }),
+      () => new Response("<html>nginx</html>", { status: 503, headers: { "Content-Type": "text/html" } }),
+      () => Promise.reject(new TypeError("Failed to fetch")),
+    ];
+    for (const answer of failing) {
+      answering(answer);
+      await expect(sessionHolds()).resolves.toBe(true);
+      expect(location.href).toBe("https://gateway:8080/app#/settings");
+      expect(state.ended).toBe(false);
+    }
   });
 });

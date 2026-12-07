@@ -915,7 +915,8 @@ renewal says so), the requests that are under way, the events among them, end, a
 close. A request that was under way answers `502` `instanceChanged` where the gateway has another instance now, and `401`
 `gatewayNotPaired` where it has none. The instance also ends the events of a gateway that it revokes (see
 [Devices](#devices)): the browser that reads them through the gateway sees them end, asks again, and is told that the
-gateway is not paired.
+gateway is not paired. The web interface asks for its colours then (`GET /api/theme`), and the `401` leads it to the page of
+the gateway ([the interface](ui-spec.md#common-states)).
 
 **Invited devices.** The browsers of the gateway are the gateway's, and the instance does not know them. A device that
 pairs with a link that was made through the gateway (*Pair a phone* in the interface that it shows, which is `POST

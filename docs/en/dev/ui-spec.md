@@ -64,6 +64,15 @@ the top says that it reconnects (`reconnecting`); it goes away when they arrive
 again. The chip is the only sign of the connection: while it is there, what the
 pages show may be old.
 
+The events cannot say why they ended, since the browser's stream reads no status, and a
+session that ends from outside (a paired device that is revoked at the application, the
+application started again, a gateway that is paired with another application or forgets its
+own) looks like a connection that broke. So the page asks for something small when the stream
+ends, through the same calls as any other. An answer `401` leads to the page that pairs the
+browser again, the page of the gateway, and the page neither shows the chip nor tries again;
+any other answer, or none, is a connection that broke, and the page opens the stream again
+every three seconds.
+
 ## Environments
 
 vfox runs on the computer and in its [environments](environments.md). The pages show one of them,

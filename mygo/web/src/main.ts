@@ -33,6 +33,7 @@ import { depthOf, destinationOf, routeHash, type Page, type Route } from "./rout
 import { navigate, startRouter } from "./router";
 import { eventEnvironment } from "./scope";
 import { updateDetail } from "./sdk-data";
+import { sessionHolds } from "./session";
 import { forgetSettings, loadWeb, reconcileSettings, settingsChanged, settingsPage } from "./settings";
 import { reconcileSystem, renderSelectionBar, systemPage } from "./system";
 import { setLive, state } from "./state";
@@ -181,7 +182,13 @@ function connectEvents(): void {
     setLive(false);
     es.close();
     // A session that ended, with a change that this page asked for, has nothing to reconnect to: the page said where to pair again.
-    if (!state.ended) window.setTimeout(connectEvents, 3000);
+    if (state.ended) return;
+    // The stream cannot say why it ended, and a session that ended from outside looks like a connection that broke. A call
+    // that reads the status can: its 401 sends the page to where the browser pairs again, and the stream is opened anew only
+    // where the session holds.
+    void sessionHolds().then((holds) => {
+      if (holds && !state.ended) window.setTimeout(connectEvents, 3000);
+    });
   };
   // The events of another environment than the one that is shown change the list of them only.
   const shown = (event: Event) => eventEnvironment((event as MessageEvent<string>).data) === state.environment;

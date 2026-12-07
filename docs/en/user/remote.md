@@ -85,6 +85,11 @@ The interface of the gateway lists them too, and marks the one that it is connec
 interface itself: the question says so, and afterwards the interface says that it lost its
 connection and where to pair again.
 
+The connection of the interface ends without its asking, too, when the access is revoked on the
+computer itself, when vfox-plus is started again, or when the gateway is paired with another
+vfox-plus. The interface does not wait for a connection that will not come: it goes to the page
+of the gateway, which says what has happened and how to pair again.
+
 ## Publishing to the internet
 
 At home, other devices reach vfox-plus at the address of this computer on the network,

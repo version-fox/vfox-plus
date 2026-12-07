@@ -18,8 +18,12 @@
 // them to another port, revoking the device that the page is connected through. The computer answers the request and ends every
 // session, and this page cannot recover by itself: it would say that it reconnects for ever. It says what happened instead, and
 // where the browser pairs again (the page of the gateway, which says how).
+//
+// The session ends from outside too: a device revoked at the application, the application started again, a gateway that is paired
+// with another or forgets its instance. Nothing that the page did says so, and the stream of the events, which is where it would
+// show, cannot tell it from a connection that broke.
 
-import { snack } from "./api";
+import { api, ApiError, snack } from "./api";
 import { t } from "./i18n";
 import { setLive, state } from "./state";
 
@@ -29,4 +33,23 @@ export function sessionEnded(message: string): void {
   // The events of a session that ends stop with it, and the page may have said by now that it reconnects.
   setLive(state.live);
   snack(message, t("pairAgain"), () => (location.href = "/"), true);
+}
+
+/**
+ * Whether the session of this browser holds, asked with a small call: the stream of the events says nothing of why it ended, as
+ * an EventSource reads no status, but a call through api() does. Its 401 sends the page to where the browser pairs again, which
+ * says what the state is, and the page notes that the session ended, so that it neither says that it reconnects nor does. An
+ * answer of any other status, and none, say nothing of the session: it holds as far as the page can know.
+ */
+export async function sessionHolds(): Promise<boolean> {
+  try {
+    await api("/api/theme");
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      state.ended = true;
+      setLive(state.live);
+      return false;
+    }
+  }
+  return true;
 }

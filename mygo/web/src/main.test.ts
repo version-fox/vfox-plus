@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmDlg } from "./api";
 import { FakeElement, overlaidPage } from "./fake-page";
 import { openSheet, sheetOpen } from "./overlay";
 import type { Route } from "./route";
+import { state } from "./state";
 
 const router = vi.hoisted(() => ({ apply: (_route: unknown, _back: boolean) => {} }));
 vi.mock("./router", () => ({ startRouter: vi.fn((apply) => (router.apply = apply)), navigate: vi.fn() }));
@@ -59,8 +60,25 @@ vi.mock("./theme", () => ({ followAppearance: vi.fn() }));
 vi.mock("./toolchain", () => ({ reconcileToolchain: vi.fn(), toolchainPage: vi.fn() }));
 vi.mock("./transition", () => ({ takeOpening: () => null, transition: (_motion: unknown, apply: () => void) => apply() }));
 
+// The stream of the events, as the browser opens it: one that the tests end by hand. It reads no status, as none does.
+class FakeEventSource {
+  static opened: FakeEventSource[] = [];
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  closed = false;
+  constructor(readonly url: string) {
+    FakeEventSource.opened.push(this);
+  }
+  addEventListener(): void {}
+  close(): void {
+    this.closed = true;
+  }
+}
+
 let on: ReturnType<typeof overlaidPage>;
 let details: FakeElement & { getBoundingClientRect(): { top: number }; scrollIntoView(): void };
+// The reconnection of the stream waits three seconds: the page asks the window for the timer, and the tests run it by hand.
+const retries: (() => void)[] = [];
 
 const go = (route: Route, back = false) => router.apply(route, back);
 const toolchain = (sdk: string | null): Route => ({ page: "toolchain", sdk, download: false });
@@ -71,9 +89,14 @@ beforeAll(async () => {
   on.page.one.set("#pages > .page.active .pane-detail", details);
   on.page.element("offline");
   vi.stubGlobal("document", on.page);
-  vi.stubGlobal("window", { scrollY: 0, scrollTo: vi.fn(), setTimeout });
+  vi.stubGlobal("window", {
+    scrollY: 0,
+    scrollTo: vi.fn(),
+    setTimeout: (run: () => void, delay: number) => (delay === 3000 ? retries.push(run) : setTimeout(run, delay)),
+  });
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {} }));
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+  vi.stubGlobal("EventSource", FakeEventSource);
   await import("./main");
   go(toolchain("nodejs"));
 });
@@ -102,5 +125,86 @@ describe("the details beside a list", () => {
     details.scrollTop = 50;
     go(toolchain("nodejs"), true);
     expect(details.scrollTop).toBe(200);
+  });
+});
+
+// An EventSource cannot read the status of the answer, so a session that ended from outside (the device revoked at the
+// application, the application started again, the gateway paired with another) looked like a connection that broke: the page
+// said "Reconnecting…" and asked every three seconds for ever, each time answered 401, and never went to the page that pairs
+// the browser again.
+describe("the stream of the events that ends", () => {
+  const asked: string[] = [];
+  const notPaired = () => new Response(JSON.stringify({ error: "The gateway is not paired with a vfox+.", code: "gatewayNotPaired" }), { status: 401 });
+  const latest = () => FakeEventSource.opened[FakeEventSource.opened.length - 1];
+  // Lets the call that the page made about the session settle.
+  const settle = () => vi.waitFor(() => expect(asked.length).toBeGreaterThan(0)).then(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
+  const answering = (answer: () => Response | Promise<Response>) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        asked.push(url);
+        return answer();
+      }),
+    );
+  };
+
+  beforeEach(() => {
+    asked.length = 0;
+    retries.length = 0;
+    state.ended = false;
+    state.live = true;
+    vi.stubGlobal("location", { href: "https://gateway:8080/app#/overview" });
+  });
+
+  it("asks for something through api(), whose 401 sends the page to where the browser pairs again, and does not reconnect", async () => {
+    answering(notPaired);
+    const streams = FakeEventSource.opened.length;
+    latest().onerror!();
+    await settle();
+    expect(asked).toEqual(["/api/theme"]);
+    expect(location.href).toBe("/");
+    expect(state.ended).toBe(true);
+    // The chip that says that the page reconnects goes with it, and nothing is opened again.
+    expect(on.page.getElementById("offline")!.hidden).toBe(true);
+    expect(retries).toHaveLength(0);
+    expect(FakeEventSource.opened).toHaveLength(streams);
+  });
+
+  it("opens the stream again in three seconds where the connection broke, as it did", async () => {
+    answering(() => Promise.reject(new TypeError("Failed to fetch")));
+    const streams = FakeEventSource.opened.length;
+    const broken = latest();
+    broken.onerror!();
+    await settle();
+    expect(broken.closed).toBe(true);
+    expect(location.href).toBe("https://gateway:8080/app#/overview");
+    expect(state.ended).toBe(false);
+    expect(on.page.getElementById("offline")!.hidden).toBe(false);
+    await vi.waitFor(() => expect(retries).toHaveLength(1));
+    retries[0]();
+    expect(FakeEventSource.opened).toHaveLength(streams + 1);
+  });
+
+  it("opens it again where the application answers, or answers that it fails for another reason", async () => {
+    for (const answer of [() => new Response("{}", { status: 200 }), () => new Response("Bad Gateway", { status: 502 }), () => new Response("404 page not found", { status: 404 })]) {
+      asked.length = 0;
+      retries.length = 0;
+      answering(answer);
+      latest().onerror!();
+      await settle();
+      await vi.waitFor(() => expect(retries).toHaveLength(1));
+      expect(location.href).toBe("https://gateway:8080/app#/overview");
+      expect(state.ended).toBe(false);
+    }
+  });
+
+  it("asks nothing where the page said that its session ended", async () => {
+    answering(notPaired);
+    state.ended = true;
+    latest().onerror!();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(asked).toEqual([]);
+    expect(retries).toHaveLength(0);
   });
 });

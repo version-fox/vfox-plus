@@ -580,44 +580,44 @@
     <div class="seg" id="pluginFilter" role="group" aria-label=${O(`plugins`)}>${e.map(([e,t])=>y`<button type="button" data-f=${e} aria-pressed=${Np===e}
         @click=${()=>{Np=e,V()}}>${t}</button>`)}</div>
   </div>
-  ${zp()}`}function Vp(e){M.ended=!0,ht(M.live),Yt(e,O(`pairAgain`),()=>location.href=`/`,!0)}var Hp={browser:`webDeviceBrowser`,gateway:`webDeviceGateway`,phone:`webDevicePhone`};function Up(e){let t=O(Hp[e.kind]??`webDeviceOther`);return e.name?t+` · `+e.name:t}var Wp=e=>String(e).padStart(2,`0`);function Gp(e){let t=new Date(e);return Number.isNaN(t.getTime())?e:`${t.getFullYear()}-${Wp(t.getMonth()+1)}-${Wp(t.getDate())} ${Wp(t.getHours())}:${Wp(t.getMinutes())}`}function Kp(e,t){let n=[k(`webDeviceSeen`,{paired:Gp(e.pairedAt),seen:Gp(e.lastSeenAt)})];if(e.address&&n.push(k(`webDeviceFrom`,{address:e.address})),e.invitedBy){let r=t.find(t=>t.id===e.invitedBy);n.push(r?k(`webDeviceInvitedBy`,{device:Up(r)}):O(`webDeviceInvitedByGone`))}return n}function qp(e,t){let n=new Set;for(let r=t.find(e=>e.current);r&&!n.has(r.id);r=t.find(e=>e.id===r?.invitedBy)){if(r.id===e.id)return!0;n.add(r.id)}return!1}var Jp=!1,Yp=!1;async function Xp(){try{M.devices=(await z(`/api/devices`)).devices??[],M.devicesError=``,M.devicesUnsupported=!1}catch(e){e instanceof Ht&&e.status===404?M.devicesUnsupported=!0:M.devicesError=R(e)}V()}async function Zp(){if(Jp)Yp=!0;else{Jp=!0;try{do Yp=!1,await Xp();while(Yp)}finally{Jp=!1}}}async function Qp(e){let t=M.devices??[],n=Up(e),r=qp(e,t),i=k(r?`webDeviceRevokeThisBody`:`webDeviceRevokeBody`,{device:n});if(!await Qt(O(`webDeviceRevokeTitle`),i,O(`webDeviceRevoke`),!0))return;let a;try{a=(await z(`/api/devices/`+encodeURIComponent(e.id),{method:`DELETE`}))?.revoked??[]}catch(e){B(R(e)),await Zp();return}let o=t.find(e=>e.current);r||o&&a.includes(o.id)?Vp(k(`webDeviceRevoked`,{device:n})):await Zp()}function $p(e,t){let n=Up(e);return y`<div class="item device" data-device=${e.id}>
+  ${zp()}`}function Vp(e){M.ended=!0,ht(M.live),Yt(e,O(`pairAgain`),()=>location.href=`/`,!0)}async function Hp(){try{await z(`/api/theme`)}catch(e){if(e instanceof Ht&&e.status===401)return M.ended=!0,ht(M.live),!1}return!0}var Up={browser:`webDeviceBrowser`,gateway:`webDeviceGateway`,phone:`webDevicePhone`};function Wp(e){let t=O(Up[e.kind]??`webDeviceOther`);return e.name?t+` · `+e.name:t}var Gp=e=>String(e).padStart(2,`0`);function Kp(e){let t=new Date(e);return Number.isNaN(t.getTime())?e:`${t.getFullYear()}-${Gp(t.getMonth()+1)}-${Gp(t.getDate())} ${Gp(t.getHours())}:${Gp(t.getMinutes())}`}function qp(e,t){let n=[k(`webDeviceSeen`,{paired:Kp(e.pairedAt),seen:Kp(e.lastSeenAt)})];if(e.address&&n.push(k(`webDeviceFrom`,{address:e.address})),e.invitedBy){let r=t.find(t=>t.id===e.invitedBy);n.push(r?k(`webDeviceInvitedBy`,{device:Wp(r)}):O(`webDeviceInvitedByGone`))}return n}function Jp(e,t){let n=new Set;for(let r=t.find(e=>e.current);r&&!n.has(r.id);r=t.find(e=>e.id===r?.invitedBy)){if(r.id===e.id)return!0;n.add(r.id)}return!1}var Yp=!1,Xp=!1;async function Zp(){try{M.devices=(await z(`/api/devices`)).devices??[],M.devicesError=``,M.devicesUnsupported=!1}catch(e){e instanceof Ht&&e.status===404?M.devicesUnsupported=!0:M.devicesError=R(e)}V()}async function Qp(){if(Yp)Xp=!0;else{Yp=!0;try{do Xp=!1,await Zp();while(Xp)}finally{Yp=!1}}}async function $p(e){let t=M.devices??[],n=Wp(e),r=Jp(e,t),i=k(r?`webDeviceRevokeThisBody`:`webDeviceRevokeBody`,{device:n});if(!await Qt(O(`webDeviceRevokeTitle`),i,O(`webDeviceRevoke`),!0))return;let a;try{a=(await z(`/api/devices/`+encodeURIComponent(e.id),{method:`DELETE`}))?.revoked??[]}catch(e){B(R(e)),await Qp();return}let o=t.find(e=>e.current);r||o&&a.includes(o.id)?Vp(k(`webDeviceRevoked`,{device:n})):await Qp()}function em(e,t){let n=Wp(e);return y`<div class="item device" data-device=${e.id}>
     ${P(n)}
     <span class="grow">
       <span class="titleline"><b>${n}</b>${e.current?Ct(O(`webDeviceThis`)):x}</span>
-      ${Kp(e,t).map(e=>y`<span class="muted t-label">${e}</span>`)}
+      ${qp(e,t).map(e=>y`<span class="muted t-label">${e}</span>`)}
     </span>
-    <button type="button" class="btn tonal" data-revoke=${e.id} @click=${()=>Qp(e)}>${O(`webDeviceRevoke`)}</button>
-  </div>`}function em(){let e=M.devices;return M.devicesUnsupported||!e?.length&&!M.devicesError?x:y`<section class="group" id="devicesCard">
+    <button type="button" class="btn tonal" data-revoke=${e.id} @click=${()=>$p(e)}>${O(`webDeviceRevoke`)}</button>
+  </div>`}function tm(){let e=M.devices;return M.devicesUnsupported||!e?.length&&!M.devicesError?x:y`<section class="group" id="devicesCard">
     ${L(O(`webDevices`),void 0,`h-devices`)}
     <div class="list" id="deviceList">
-      ${e?.length?w(e,e=>e.id,t=>$p(t,e)):y`<div class="item"><span class="grow bad t-label" role="alert">${M.devicesError}</span>
-            <button type="button" class="btn tonal" id="devicesRetry" @click=${()=>void Zp()}>${O(`retry`)}</button></div>`}
+      ${e?.length?w(e,e=>e.id,t=>em(t,e)):y`<div class="item"><span class="grow bad t-label" role="alert">${M.devicesError}</span>
+            <button type="button" class="btn tonal" id="devicesRetry" @click=${()=>void Qp()}>${O(`retry`)}</button></div>`}
     </div>
-  </section>`}var tm=/^[A-Za-z_][A-Za-z0-9_]*$/;function nm(e){let t=Object.create(null),n=[];return e.split(`
-`).forEach((e,r)=>{let i=e.trim();if(i===``||i.startsWith(`#`))return;let a=i.indexOf(`=`),o=a<0?``:i.slice(0,a).trim();tm.test(o)?t[o]=i.slice(a+1).trim():n.push(r+1)}),{variables:t,invalidLines:n}}function rm(e){return Object.keys(e).sort().map(t=>t+`=`+e[t]).join(`
-`)}function im(e){return A(`envInvalidOne`,`envInvalidMany`,e.length,{lines:e.join(O(`listSeparator`))})}function am(e){return M.inventory?.config?.value?.find(t=>t.Key===e)?.Value??``}async function om(e,t){try{t==null?await z(`/api/config?key=`+encodeURIComponent(e),{method:`DELETE`}):await z(`/api/config`,{method:`PUT`,body:JSON.stringify({key:e,value:t})})}catch(e){B(R(e))}await xn()}async function sm(e,t){let n=t.value===t.on?t.off||``:t.on||``;try{if(Wu(t,n)&&!await Sd(t,n))return;await xd(e,t,n)}catch(e){B(R(e))}}function cm(e,t){let n=(t.presets||[]).find(e=>e.value===t.value),r=t.value?(n?T(n.name,D())+` · `:``)+t.value:O(`unset`),i=T(t.label,D());return y`<div class="item">
+  </section>`}var nm=/^[A-Za-z_][A-Za-z0-9_]*$/;function rm(e){let t=Object.create(null),n=[];return e.split(`
+`).forEach((e,r)=>{let i=e.trim();if(i===``||i.startsWith(`#`))return;let a=i.indexOf(`=`),o=a<0?``:i.slice(0,a).trim();nm.test(o)?t[o]=i.slice(a+1).trim():n.push(r+1)}),{variables:t,invalidLines:n}}function im(e){return Object.keys(e).sort().map(t=>t+`=`+e[t]).join(`
+`)}function am(e){return A(`envInvalidOne`,`envInvalidMany`,e.length,{lines:e.join(O(`listSeparator`))})}function om(e){return M.inventory?.config?.value?.find(t=>t.Key===e)?.Value??``}async function sm(e,t){try{t==null?await z(`/api/config?key=`+encodeURIComponent(e),{method:`DELETE`}):await z(`/api/config`,{method:`PUT`,body:JSON.stringify({key:e,value:t})})}catch(e){B(R(e))}await xn()}async function cm(e,t){let n=t.value===t.on?t.off||``:t.on||``;try{if(Wu(t,n)&&!await Sd(t,n))return;await xd(e,t,n)}catch(e){B(R(e))}}function lm(e,t){let n=(t.presets||[]).find(e=>e.value===t.value),r=t.value?(n?T(n.name,D())+` · `:``)+t.value:O(`unset`),i=T(t.label,D());return y`<div class="item">
     <span class="grow">
       <span class="titleline"><b>${i}</b>${t.advanced?Ct(O(`advanced`)):x}</span>
       <code class="muted key">${t.key}</code>
       <span class="muted t-label">${r}</span>
     </span>
     ${t.kind===`toggle`?y`<button type="button" class="switch" role="switch" data-toggle=${t.key} aria-checked=${t.value===t.on}
-          aria-label=${i} @click=${()=>sm(e,t)}></button>`:y`<button type="button" class="btn tonal" data-var=${t.key} @click=${()=>Cd(e,t)}>${O(`change`)}</button>`}
-  </div>`}function lm(e){if(!e.legacyFiles.length)return x;let t=am(`legacyVersionFile.enable`)===`true`,n=am(`legacyVersionFile.strategy`),r=[[`specified`,O(`strategySpecified`)],[`installed`,O(`strategyInstalled`)],[`available`,O(`strategyAvailable`)]];return y`${L(O(`legacyTitle`),x,`legacyHead`)}
+          aria-label=${i} @click=${()=>cm(e,t)}></button>`:y`<button type="button" class="btn tonal" data-var=${t.key} @click=${()=>Cd(e,t)}>${O(`change`)}</button>`}
+  </div>`}function um(e){if(!e.legacyFiles.length)return x;let t=om(`legacyVersionFile.enable`)===`true`,n=om(`legacyVersionFile.strategy`),r=[[`specified`,O(`strategySpecified`)],[`installed`,O(`strategyInstalled`)],[`available`,O(`strategyAvailable`)]];return y`${L(O(`legacyTitle`),x,`legacyHead`)}
     <div class="list">
       <div class="item">
         <span class="grow"><b>${O(`legacyEnable`)}</b><span class="tags">${e.legacyFiles.map(e=>Ct(e))}</span></span>
         <button type="button" class="switch" role="switch" id="legacySwitch" aria-checked=${t} aria-label=${O(`legacyEnable`)}
-          @click=${()=>om(`legacyVersionFile.enable`,t?`false`:`true`)}></button>
+          @click=${()=>sm(`legacyVersionFile.enable`,t?`false`:`true`)}></button>
       </div>
       ${e.legacyStrategy?y`<div class="item">
             <div class="grow stack">
               <b id="legacyStrategyLabel">${O(`legacyStrategy`)}</b>
               <div class="seg" id="legacyStrategy" role="group" aria-labelledby="legacyStrategyLabel">${r.map(([e,t])=>y`<button type="button" data-s=${e} aria-pressed=${n===e}
-                  @click=${()=>om(`legacyVersionFile.strategy`,e)}>${t}</button>`)}</div>
+                  @click=${()=>sm(`legacyVersionFile.strategy`,e)}>${t}</button>`)}</div>
             </div>
           </div>`:x}
-    </div>`}function um(e){return y`${L(O(`aliasTitle`),x,`aliasHead`)}
+    </div>`}function dm(e){return y`${L(O(`aliasTitle`),x,`aliasHead`)}
     <div class="list" id="aliasList">
       ${e.aliasesRead?e.aliasesError?y`<div class="item"><span class="grow bad">${e.aliasesError}</span></div>`:y`${w(e.aliases,e=>e.alias,t=>y`<div class="item">
                 <span class="grow"><code>${t.alias}</code><span class="muted t-label">${t.target}</span></span>
@@ -627,40 +627,40 @@
             <div class="item"><span class="grow"></span>
               <button type="button" class="btn tonal" id="aliasAdd" @click=${()=>_d(e)}>${N(`add`,`sm`)}<span>${O(`aliasSet`)}</span></button>
             </div>`:y`<div class="item">${F(O(`loading`),!0)}</div>`}
-    </div>`}function dm(e){let t=e.profile;return t?y`${t.variables.length?y`${L(O(`pluginVariables`))}
-          <div class="list">${w(t.variables,e=>e.key,t=>cm(e,t))}</div>`:x}
-    ${lm(t)} ${um(e)}
+    </div>`}function fm(e){let t=e.profile;return t?y`${t.variables.length?y`${L(O(`pluginVariables`))}
+          <div class="list">${w(t.variables,e=>e.key,t=>lm(e,t))}</div>`:x}
+    ${um(t)} ${dm(e)}
     ${t.tips.length?y`${L(O(`tips`))}
           <div class="list">${t.tips.map(e=>y`<div class="item"><span class="grow">${T(e,D())}</span></div>`)}</div>`:x}
     ${t.docs.length?y`${L(O(`docs`))}
           <div class="list">${t.docs.map(e=>{let t=T(e.url,D());return y`<button type="button" class="item" data-doc=${t} @click=${()=>Kt(t)}>
               <span class="grow">${T(e.title,D())}</span>${N(`open-in-new`,`sm muted`)}
-            </button>`})}</div>`:x}`:x}var $={vfoxExecutable:``,environment:``,language:`system`,port:null,portProblem:``},fm=new Map;function pm(e){let t=fm.get(e);return t||fm.set(e,t={vfoxExecutable:null,environment:null,invalidLines:[]}),t}var mm=!0;function hm(){mm=!0}function gm(){$.vfoxExecutable=``,$.environment=``,mm=!0}async function _m(){let e=M.environment;try{let t=await z(`/api/settings`);if(e!==M.environment)return;$.vfoxExecutable=t.vfoxExecutable||``,$.language=t.language||`system`,$.environment=rm(t.extraEnvironment||{}),V()}catch{}}function vm(){z(`/api/web`).then(e=>{M.web=e,V()}).catch(()=>{}),Zp()}function ym(){mm&&(mm=!1,_m(),vm())}async function bm(e){let t=!0;try{await z(`/api/settings`,{method:`PUT`,body:JSON.stringify(e)})}catch(e){B(R(e)),t=!1}return mm=!0,Ln(),t}async function xm(){let e=M.environment,t=pm(e),n=(t.vfoxExecutable??$.vfoxExecutable).trim();await bm({vfoxExecutable:n})&&(t.vfoxExecutable=null,e===M.environment&&($.vfoxExecutable=n))}async function Sm(){let e=M.environment,t=pm(e),n=nm(t.environment??$.environment);t.invalidLines=n.invalidLines,n.invalidLines.length?V():await bm({extraEnvironment:n.variables})&&(t.environment=null,e===M.environment&&($.environment=rm(n.variables)))}function Cm(e){return y`<div class="item setting">
+            </button>`})}</div>`:x}`:x}var $={vfoxExecutable:``,environment:``,language:`system`,port:null,portProblem:``},pm=new Map;function mm(e){let t=pm.get(e);return t||pm.set(e,t={vfoxExecutable:null,environment:null,invalidLines:[]}),t}var hm=!0;function gm(){hm=!0}function _m(){$.vfoxExecutable=``,$.environment=``,hm=!0}async function vm(){let e=M.environment;try{let t=await z(`/api/settings`);if(e!==M.environment)return;$.vfoxExecutable=t.vfoxExecutable||``,$.language=t.language||`system`,$.environment=im(t.extraEnvironment||{}),V()}catch{}}function ym(){z(`/api/web`).then(e=>{M.web=e,V()}).catch(()=>{}),Qp()}function bm(){hm&&(hm=!1,vm(),ym())}async function xm(e){let t=!0;try{await z(`/api/settings`,{method:`PUT`,body:JSON.stringify(e)})}catch(e){B(R(e)),t=!1}return hm=!0,Ln(),t}async function Sm(){let e=M.environment,t=mm(e),n=(t.vfoxExecutable??$.vfoxExecutable).trim();await xm({vfoxExecutable:n})&&(t.vfoxExecutable=null,e===M.environment&&($.vfoxExecutable=n))}async function Cm(){let e=M.environment,t=mm(e),n=rm(t.environment??$.environment);t.invalidLines=n.invalidLines,n.invalidLines.length?V():await xm({extraEnvironment:n.variables})&&(t.environment=null,e===M.environment&&($.environment=im(n.variables)))}function wm(e){return y`<div class="item setting">
     <span class="icon-tile">${N(e.icon)}</span>
     <span class="grow"><b>${e.title}</b>${e.problem?y`<span class="bad t-label" role="alert">${e.problem}</span>`:e.help?y`<span class="muted t-label">${e.help}</span>`:x}</span>
     ${e.control}
-  </div>`}var wm=(e,t,n,r)=>y`<button type="button" class="switch" role="switch" id=${e} aria-checked=${t} aria-label=${n} @click=${r}></button>`;async function Tm(e){try{M.web=await z(`/api/web`,{method:`PUT`,body:JSON.stringify(e)})}catch(e){return R(e)}return V(),null}async function Em(e){let t=await Tm(e);t!==null&&(B(t),V())}async function Dm(e){if(e.remote){if(!await Qt(O(`webRemoteOffTitle`),O(`webRemoteOffBody`),O(`webRemoteOffOk`),!0))return;let e=await Tm({remote:!1});if(e!==null){B(e);return}M.pairing=null,Vp(O(`webRemoteOffDone`))}else await Qt(O(`webRemoteTitle`),O(`webRemoteBody`),O(`webRemoteOk`),!1)&&(M.pairing=null,await Em({remote:!0}))}async function Om(e){if(!await Qt(k(`webPortTitle`,{port:e}),O(`webPortBody`),O(`webPortOk`),!0)){V();return}let t=await Tm({port:e});t===null?Vp(k(`webPortChanged`,{port:e})):($.portProblem=t,V())}async function km(){if(await Qt(O(`webQuitTitle`),O(`webQuitBody`),O(`webQuitBtn`),!0))try{await z(`/api/quit`,{method:`POST`}),Yt(O(`webQuitting`))}catch(e){B(R(e))}}function Am(e){let t=y`<input id="webPort" type="number" min="1024" max="65535" .value=${Q($.port??String(e.port))} aria-label=${O(`webPort`)}
+  </div>`}var Tm=(e,t,n,r)=>y`<button type="button" class="switch" role="switch" id=${e} aria-checked=${t} aria-label=${n} @click=${r}></button>`;async function Em(e){try{M.web=await z(`/api/web`,{method:`PUT`,body:JSON.stringify(e)})}catch(e){return R(e)}return V(),null}async function Dm(e){let t=await Em(e);t!==null&&(B(t),V())}async function Om(e){if(e.remote){if(!await Qt(O(`webRemoteOffTitle`),O(`webRemoteOffBody`),O(`webRemoteOffOk`),!0))return;let e=await Em({remote:!1});if(e!==null){B(e);return}M.pairing=null,Vp(O(`webRemoteOffDone`))}else await Qt(O(`webRemoteTitle`),O(`webRemoteBody`),O(`webRemoteOk`),!1)&&(M.pairing=null,await Dm({remote:!0}))}async function km(e){if(!await Qt(k(`webPortTitle`,{port:e}),O(`webPortBody`),O(`webPortOk`),!0)){V();return}let t=await Em({port:e});t===null?Vp(k(`webPortChanged`,{port:e})):($.portProblem=t,V())}async function Am(){if(await Qt(O(`webQuitTitle`),O(`webQuitBody`),O(`webQuitBtn`),!0))try{await z(`/api/quit`,{method:`POST`}),Yt(O(`webQuitting`))}catch(e){B(R(e))}}function jm(e){let t=y`<input id="webPort" type="number" min="1024" max="65535" .value=${Q($.port??String(e.port))} aria-label=${O(`webPort`)}
     @input=${e=>{$.port=e.target.value,$.portProblem=``,V()}}
-    @change=${t=>{$.port=null,$.portProblem=``;let n=od(t.target.value);if(n===null)$.portProblem=k(`refusalInvalidPort`,{min:id,max:ad}),V();else if(n===e.port)V();else return Om(n)}}>`,n=y`<button type="button" class="btn tonal" id="webPair" @click=${()=>Nm()}>${O(`pairShowCode`)}</button>`;return y`${Cm({icon:`devices`,title:O(`webRemote`),control:wm(`webRemote`,e.remote,O(`webRemote`),()=>Dm(e))})}
-    ${e.remote?y`${Cm({icon:`tune`,title:O(`webPort`),control:t,help:O(`webPortHelp`),problem:$.portProblem})}
-          ${e.error?y`<div class="item"><span class="grow bad t-label">${jm(e.error)}</span></div>`:e.listening?Cm({icon:`hub`,title:O(`webPairBtn`),control:n}):x}`:x}
-    ${Cm({icon:`eco`,title:O(`webLight`),control:wm(`webLight`,e.lightweight,O(`webLight`),()=>Em({lightweight:!e.lightweight})),help:O(`webLightHelp`)})}
-    ${Cm({icon:`power`,title:O(`webQuit`),control:y`<button type="button" class="btn tonal" id="webQuit" @click=${km}>${O(`webQuitBtn`)}</button>`})}`}var jm=e=>O(`webError`).replace(`{error}`,()=>e);async function Mm(e){try{let t=M.web,n=await z(`/api/web/pairing`,{method:`POST`,body:JSON.stringify({host:e})});n.host=e||t&&(t.publicAddress||t.addresses[0])||``,M.pairing=n}catch(e){return B(R(e)),!1}return V(),!0}async function Nm(){M.pairing=null,await Mm(``)&&U({title:()=>O(`webPairBtn`),icon:`devices`,onClose:()=>{M.pairing=null},body:Im})}function Pm(e){return`data:image/svg+xml;charset=utf-8,`+encodeURIComponent(e)}var Fm=e=>e.split(`:`).map((e,t,n)=>t<n.length-1?y`${e}:<wbr>`:e);function Im(e){let t=M.pairing,n=M.web,r=y`<button type="button" class="btn text" id="pairClose" data-autofocus @click=${e}>${O(`close`)}</button>`;if(!t||!n?.listening)return y`<p class="t-body bad">${n?.error?jm(n.error):O(`failed`)}</p>
+    @change=${t=>{$.port=null,$.portProblem=``;let n=od(t.target.value);if(n===null)$.portProblem=k(`refusalInvalidPort`,{min:id,max:ad}),V();else if(n===e.port)V();else return km(n)}}>`,n=y`<button type="button" class="btn tonal" id="webPair" @click=${()=>Pm()}>${O(`pairShowCode`)}</button>`;return y`${wm({icon:`devices`,title:O(`webRemote`),control:Tm(`webRemote`,e.remote,O(`webRemote`),()=>Om(e))})}
+    ${e.remote?y`${wm({icon:`tune`,title:O(`webPort`),control:t,help:O(`webPortHelp`),problem:$.portProblem})}
+          ${e.error?y`<div class="item"><span class="grow bad t-label">${Mm(e.error)}</span></div>`:e.listening?wm({icon:`hub`,title:O(`webPairBtn`),control:n}):x}`:x}
+    ${wm({icon:`eco`,title:O(`webLight`),control:Tm(`webLight`,e.lightweight,O(`webLight`),()=>Dm({lightweight:!e.lightweight})),help:O(`webLightHelp`)})}
+    ${wm({icon:`power`,title:O(`webQuit`),control:y`<button type="button" class="btn tonal" id="webQuit" @click=${Am}>${O(`webQuitBtn`)}</button>`})}`}var Mm=e=>O(`webError`).replace(`{error}`,()=>e);async function Nm(e){try{let t=M.web,n=await z(`/api/web/pairing`,{method:`POST`,body:JSON.stringify({host:e})});n.host=e||t&&(t.publicAddress||t.addresses[0])||``,M.pairing=n}catch(e){return B(R(e)),!1}return V(),!0}async function Pm(){M.pairing=null,await Nm(``)&&U({title:()=>O(`webPairBtn`),icon:`devices`,onClose:()=>{M.pairing=null},body:Lm})}function Fm(e){return`data:image/svg+xml;charset=utf-8,`+encodeURIComponent(e)}var Im=e=>e.split(`:`).map((e,t,n)=>t<n.length-1?y`${e}:<wbr>`:e);function Lm(e){let t=M.pairing,n=M.web,r=y`<button type="button" class="btn text" id="pairClose" data-autofocus @click=${e}>${O(`close`)}</button>`;if(!t||!n?.listening)return y`<p class="t-body bad">${n?.error?Mm(n.error):O(`failed`)}</p>
       <div class="actions">${r}</div>`;let i=[];return n.publicAddress&&i.push({value:n.publicAddress,label:n.publicAddress.replace(/^https?:\/\//,``)}),n.addresses.forEach(e=>i.push({value:e,label:e})),y`<div class="pairing" id="pairBox">
-    <div class="qr"><img src=${Pm(t.svg)} alt=${O(`pairScan`)}></div>
+    <div class="qr"><img src=${Fm(t.svg)} alt=${O(`pairScan`)}></div>
     <p class="muted t-body">${O(`pairScan`)}</p>
-    ${i.length>1?y`<div class="seg" id="pairHosts" role="group" aria-label=${O(`address`)}>${w(i,e=>e.value,e=>y`<button type="button" data-host=${e.value} aria-pressed=${e.value===t.host} @click=${()=>Mm(e.value)}>${e.label}</button>`)}</div>`:x}
+    ${i.length>1?y`<div class="seg" id="pairHosts" role="group" aria-label=${O(`address`)}>${w(i,e=>e.value,e=>y`<button type="button" data-host=${e.value} aria-pressed=${e.value===t.host} @click=${()=>Nm(e.value)}>${e.label}</button>`)}</div>`:x}
     <div class="pairtext"><code id="pairLink">${t.url}</code></div>
     <div class="pairtext">
       <span class="muted t-label">${O(`webFingerprint`)}</span>
-      <code id="pairFingerprint">${Fm(n.fingerprint)}</code>
+      <code id="pairFingerprint">${Im(n.fingerprint)}</code>
     </div>
     <div class="actions">
-      <button type="button" class="btn text" id="pairNew" @click=${()=>Mm(t.host)}>${O(`pairNewCode`)}</button>
+      <button type="button" class="btn text" id="pairNew" @click=${()=>Nm(t.host)}>${O(`pairNewCode`)}</button>
       <button type="button" class="btn text" id="pairCopy" @click=${()=>qt(t.url)}>${O(`webCopyLink`)}</button>
       ${r}
     </div>
-  </div>`}function Lm(e){M.langMode=e,Ue(e===`system`?We():e);try{localStorage.setItem(`vfox-plus-lang`,e)}catch{}}function Rm(e){$.language=e,V(),z(`/api/settings`,{method:`PUT`,body:JSON.stringify({language:e})}).catch(e=>B(R(e))).finally(()=>{mm=!0,V()})}function zm(e,t,n,r,i){return y`<div class="seg" id=${e} role="group" aria-labelledby=${t}>${n.map(([e,t])=>y`<button type="button" data-l=${e} aria-pressed=${r===e} @click=${()=>i(e)}>${t}</button>`)}</div>`}async function Bm(e,t){t?await z(`/api/config`,{method:`PUT`,body:JSON.stringify({key:e,value:t})}):await z(`/api/config?key=`+encodeURIComponent(e),{method:`DELETE`}),await xn()}function Vm(e){let t=e.Value,n=``,r=!1;U({title:()=>e.Key,icon:`tune`,body:i=>y`<form @submit=${async a=>{if(a.preventDefault(),!r){r=!0;try{await Bm(e.Key,t.trim()),i()}catch(e){n=R(e)}r=!1,V()}}} novalidate>
+  </div>`}function Rm(e){M.langMode=e,Ue(e===`system`?We():e);try{localStorage.setItem(`vfox-plus-lang`,e)}catch{}}function zm(e){$.language=e,V(),z(`/api/settings`,{method:`PUT`,body:JSON.stringify({language:e})}).catch(e=>B(R(e))).finally(()=>{hm=!0,V()})}function Bm(e,t,n,r,i){return y`<div class="seg" id=${e} role="group" aria-labelledby=${t}>${n.map(([e,t])=>y`<button type="button" data-l=${e} aria-pressed=${r===e} @click=${()=>i(e)}>${t}</button>`)}</div>`}async function Vm(e,t){t?await z(`/api/config`,{method:`PUT`,body:JSON.stringify({key:e,value:t})}):await z(`/api/config?key=`+encodeURIComponent(e),{method:`DELETE`}),await xn()}function Hm(e){let t=e.Value,n=``,r=!1;U({title:()=>e.Key,icon:`tune`,body:i=>y`<form @submit=${async a=>{if(a.preventDefault(),!r){r=!0;try{await Vm(e.Key,t.trim()),i()}catch(e){n=R(e)}r=!1,V()}}} novalidate>
         <div class="field">
           <label for="configValue">${O(`variableValue`)}</label>
           <input id="configValue" class="mono" data-autofocus autocomplete="off" autocapitalize="off" spellcheck="false"
@@ -672,16 +672,16 @@
           <button type="button" class="btn text" id="configCancel" @click=${i}>${O(`cancel`)}</button>
           <button type="submit" class="btn primary" id="configSave">${O(`save`)}</button>
         </div>
-      </form>`})}function Hm(){let e=M.inventory?.config;return!e||e.loading&&!e.value&&!e.error?F():e.error&&!e.value?.length?y`<p class="bad">${e.error}</p>`:w(e.value??[],e=>e.Key,e=>y`<div class="item" data-config=${e.Key}>
+      </form>`})}function Um(){let e=M.inventory?.config;return!e||e.loading&&!e.value&&!e.error?F():e.error&&!e.value?.length?y`<p class="bad">${e.error}</p>`:w(e.value??[],e=>e.Key,e=>y`<div class="item" data-config=${e.Key}>
       <span class="grow"><code>${e.Key}</code><span class="muted t-label">${e.Value||O(`empty`)}</span>${e.List?y`<span class="muted t-label">${O(`configListReadOnly`)}</span>`:x}</span>
       <button type="button" class="iconbtn sm" data-more=${e.Key} aria-haspopup="menu" aria-expanded="false" aria-label=${O(`actions`)+`: `+e.Key} title=${O(`actions`)}
-        @click=${t=>Yr(t.currentTarget,[...e.List?[]:[{icon:`tune`,label:O(`edit`),onclick:()=>Vm(e)}],{icon:`history`,label:O(`reset`),danger:!0,onclick:()=>void om(e.Key,null)}],{alignEnd:!0})}>${N(`more-vert`,`sm`)}</button>
-    </div>`)}function Um(){let e=M.environment===`local`?``:` · `+Wn(na()),t=pm(M.environment);return y`${Tt({title:O(`settings`)})}
+        @click=${t=>Yr(t.currentTarget,[...e.List?[]:[{icon:`tune`,label:O(`edit`),onclick:()=>Hm(e)}],{icon:`history`,label:O(`reset`),danger:!0,onclick:()=>void sm(e.Key,null)}],{alignEnd:!0})}>${N(`more-vert`,`sm`)}</button>
+    </div>`)}function Wm(){let e=M.environment===`local`?``:` · `+Wn(na()),t=mm(M.environment);return y`${Tt({title:O(`settings`)})}
     <section class="group" id="webCard">
       ${L(O(`webH`),void 0,`h-web`)}
-      <div class="list" id="webList">${M.web?Am(M.web):F()}</div>
+      <div class="list" id="webList">${M.web?jm(M.web):F()}</div>
     </section>
-    ${em()}
+    ${tm()}
     <section class="group">
       ${L(O(`app`),void 0,`h-gui`)}
       <div class="list" id="appList">
@@ -692,7 +692,7 @@
             <span class="fieldline">
               <input id="setVfox" class="mono" .value=${Q(t.vfoxExecutable??$.vfoxExecutable)}
                 @input=${e=>t.vfoxExecutable=e.target.value}>
-              <button type="button" id="saveVfox" class="btn tonal" @click=${xm}>${O(`save`)}</button>
+              <button type="button" id="saveVfox" class="btn tonal" @click=${Sm}>${O(`save`)}</button>
             </span>
           </span>
         </div>
@@ -700,14 +700,14 @@
           <span class="icon-tile">${N(`translate`)}</span>
           <div class="grow stack">
             <b id="l-lang">${O(`applicationLanguage`)}</b>
-            ${zm(`langSeg`,`l-lang`,[[`system`,O(`langSystem`)],[`english`,`English`],[`simplifiedChinese`,`简体中文`]],$.language,Rm)}
+            ${Bm(`langSeg`,`l-lang`,[[`system`,O(`langSystem`)],[`english`,`English`],[`simplifiedChinese`,`简体中文`]],$.language,zm)}
           </div>
         </div>
         <div class="item setting">
           <span class="icon-tile">${N(`language`)}</span>
           <div class="grow stack">
             <b id="l-pageLang">${O(`pageLang`)}</b>
-            ${zm(`pageLangSeg`,`l-pageLang`,[[`system`,O(`langSystem`)],[`en`,`English`],[`zh`,`简体中文`]],M.langMode,e=>{Lm(e),V(),Ln()})}
+            ${Bm(`pageLangSeg`,`l-pageLang`,[[`system`,O(`langSystem`)],[`en`,`English`],[`zh`,`简体中文`]],M.langMode,e=>{Rm(e),V(),Ln()})}
           </div>
         </div>
         <div class="item setting tall">
@@ -717,23 +717,23 @@
             <textarea id="setEnv" rows="3" placeholder="KEY=value" aria-invalid=${t.invalidLines.length?`true`:`false`}
               aria-describedby=${gt(t.invalidLines.length?`envProblem`:void 0)} .value=${Q(t.environment??$.environment)}
               @input=${e=>{t.environment=e.target.value,t.invalidLines=[],V()}}></textarea>
-            ${t.invalidLines.length?y`<span class="t-label bad" id="envProblem" role="alert">${im(t.invalidLines)}</span>`:x}
-            <button type="button" id="saveEnv" class="btn tonal" @click=${Sm}>${O(`save`)}</button>
+            ${t.invalidLines.length?y`<span class="t-label bad" id="envProblem" role="alert">${am(t.invalidLines)}</span>`:x}
+            <button type="button" id="saveEnv" class="btn tonal" @click=${Cm}>${O(`save`)}</button>
           </span>
         </div>
       </div>
     </section>
     <section class="group">
       ${L(O(`config`),void 0,`h-config`)}
-      <div class="list" id="configList">${Hm()}</div>
-    </section>`}function Wm(e,t){let n=[];for(let r of e){let e=new Set(t.flatMap(e=>e.facets?.[r.id]??[])),i=r.values.filter(t=>e.has(t));i.length&&n.push({...r,values:i})}return n}function Gm(e,t,n,r=`all`,i=new Set){let a=n.toLowerCase();return e.filter(e=>{if(r===`tagged`&&!e.HasNote||r===`installed`&&!i.has(e.Version))return!1;for(let[n,r]of Object.entries(t)){let t=Object.keys(r);if(t.length&&!t.some(t=>e.facets?.[n]?.includes(t)))return!1}return!a||e.Version.toLowerCase().includes(a)||(e.Note||``).toLowerCase().includes(a)})}var Km=e=>Object.values(e.facets).some(e=>Object.keys(e).length>0);function qm(e){let t=Wm(e.profile?.facets??[],e.versions??[]);return t.length?y`<div class="facets" id="vChips">
+      <div class="list" id="configList">${Um()}</div>
+    </section>`}function Gm(e,t){let n=[];for(let r of e){let e=new Set(t.flatMap(e=>e.facets?.[r.id]??[])),i=r.values.filter(t=>e.has(t));i.length&&n.push({...r,values:i})}return n}function Km(e,t,n,r=`all`,i=new Set){let a=n.toLowerCase();return e.filter(e=>{if(r===`tagged`&&!e.HasNote||r===`installed`&&!i.has(e.Version))return!1;for(let[n,r]of Object.entries(t)){let t=Object.keys(r);if(t.length&&!t.some(t=>e.facets?.[n]?.includes(t)))return!1}return!a||e.Version.toLowerCase().includes(a)||(e.Note||``).toLowerCase().includes(a)})}var qm=e=>Object.values(e.facets).some(e=>Object.keys(e).length>0);function Jm(e){let t=Gm(e.profile?.facets??[],e.versions??[]);return t.length?y`<div class="facets" id="vChips">
     ${w(t,e=>e.id,t=>y`<div class="facet" role="group" aria-label=${T(t.label,D())} data-facet=${t.id}>
         <span class="t-label muted facetlabel">${T(t.label,D())}</span>
         ${w(t.values,e=>e,n=>xt({label:n,value:n,pressed:!!e.facets[t.id]?.[n],onClick:()=>{let r=e.facets[t.id]??={};r[n]?delete r[n]:r[n]=!0,e.limit=200,V()}}))}
       </div>`)}
-    ${Km(e)?y`<button type="button" class="btn text" id="vClear" @click=${()=>{e.facets={},e.limit=200,V()}}>${O(`clearFilters`)}</button>`:x}
-  </div>`:x}function Jm(e){let t=[[`all`,O(`all`)],[`tagged`,O(`filterTagged`)],[`installed`,O(`installed`)]];return y`<div class="seg" id="vKind" role="group" aria-label=${O(`filterVersions`)}>${t.map(([t,n])=>y`<button type="button" data-kind=${t} aria-pressed=${e.kind===t}
-      @click=${()=>{e.kind=t,e.limit=200,V()}}>${n}</button>`)}</div>`}function Ym(e,t,n,r){let i=jd(M.tasks,M.environment,e.name,t.Version),a=(t.Additions||[]).map(e=>e.Version?e.Name+` `+e.Version:e.Name).join(`, `),o=n=>H({operation:`install`,sdk:e.name,version:t.Version,...n?{use:n}:{}});return y`<div class="item vrow">
+    ${qm(e)?y`<button type="button" class="btn text" id="vClear" @click=${()=>{e.facets={},e.limit=200,V()}}>${O(`clearFilters`)}</button>`:x}
+  </div>`:x}function Ym(e){let t=[[`all`,O(`all`)],[`tagged`,O(`filterTagged`)],[`installed`,O(`installed`)]];return y`<div class="seg" id="vKind" role="group" aria-label=${O(`filterVersions`)}>${t.map(([t,n])=>y`<button type="button" data-kind=${t} aria-pressed=${e.kind===t}
+      @click=${()=>{e.kind=t,e.limit=200,V()}}>${n}</button>`)}</div>`}function Xm(e,t,n,r){let i=jd(M.tasks,M.environment,e.name,t.Version),a=(t.Additions||[]).map(e=>e.Version?e.Name+` `+e.Version:e.Name).join(`, `),o=n=>H({operation:`install`,sdk:e.name,version:t.Version,...n?{use:n}:{}});return y`<div class="item vrow">
     <span class="grow">
       <span class="titleline">
         <code>${t.Version}</code>
@@ -757,18 +757,18 @@
               ${N(`keyboard-arrow-down`,`sm`)}
             </button>
           </span>`}
-  </div>`}function Xm(e){let t=new Set(Ku(e.name)?.Versions??[]),n=Gm(e.versions??[],e.facets,e.query,e.kind,t),r=!!td(e)?.everything,i=n.slice(0,e.limit);return y`${qm(e)}
+  </div>`}function Zm(e){let t=new Set(Ku(e.name)?.Versions??[]),n=Km(e.versions??[],e.facets,e.query,e.kind,t),r=!!td(e)?.everything,i=n.slice(0,e.limit);return y`${Jm(e)}
     <div class="filterline"><span class="muted t-label" id="vCount" role="status">${A(`oneVersion`,`nVersions`,n.length)}</span></div>
-    ${n.length?y`<div id="vList" class="list">${w(i,e=>e,n=>Ym(e,n,t.has(n.Version),r&&n.parts?.source?T(n.parts.source.name,D()):``))}</div>
-        ${n.length>i.length?y`<button type="button" class="btn showmore" id="showMore" @click=${()=>{e.limit+=400,V()}}>${k(`showMore`,{n:n.length-i.length})}</button>`:x}`:y`<div id="vList">${I({icon:`search-off`,title:O(`noMatch`)})}</div>`}`}function Zm(e){return e.versionsError?I({error:!0,icon:`error`,title:O(`failed`),body:e.versionsError,actions:y`<button type="button" class="btn" @click=${()=>void nd(e)}>${O(`retry`)}</button>`}):e.versions===null?y`${F()}<p class="muted t-body centered">${O(`fetching`)}</p>`:y`<div class="row searchrow">
+    ${n.length?y`<div id="vList" class="list">${w(i,e=>e,n=>Xm(e,n,t.has(n.Version),r&&n.parts?.source?T(n.parts.source.name,D()):``))}</div>
+        ${n.length>i.length?y`<button type="button" class="btn showmore" id="showMore" @click=${()=>{e.limit+=400,V()}}>${k(`showMore`,{n:n.length-i.length})}</button>`:x}`:y`<div id="vList">${I({icon:`search-off`,title:O(`noMatch`)})}</div>`}`}function Qm(e){return e.versionsError?I({error:!0,icon:`error`,title:O(`failed`),body:e.versionsError,actions:y`<button type="button" class="btn" @click=${()=>void nd(e)}>${O(`retry`)}</button>`}):e.versions===null?y`${F()}<p class="muted t-body centered">${O(`fetching`)}</p>`:y`<div class="row searchrow">
       <div class="search grow">
         ${N(`search`,`sm muted`)}
         <input id="vSearch" type="search" aria-label=${O(`search`)} placeholder=${O(`search`)} .value=${Q(e.query)}
           @input=${t=>{e.query=t.target.value,e.limit=200,V()}}>
       </div>
-      ${Jm(e)}
+      ${Ym(e)}
     </div>
-    ${Xm(e)}`}function Qm(e){let t=e.profile?.search,n=td(e);return y`<div class="download">
+    ${Zm(e)}`}function $m(e){let t=e.profile?.search,n=td(e);return y`<div class="download">
     ${Tt({title:O(`downloadVersion`),subtitle:e.name,back:()=>st({page:`toolchain`,sdk:e.name,download:!1}),backId:`downloadBack`})}
     <div class="row actions">
       ${t?y`<button type="button" class="btn tonal" id="chooseBtn" aria-haspopup="dialog" @click=${()=>bd(e)}>
@@ -776,32 +776,32 @@
           </button>`:x}
       <button type="button" class="btn text" id="installByName" @click=${()=>pd(e)}>${N(`terminal`,`sm`)}<span>${O(`installByName`)}</span></button>
     </div>
-    ${Zm(e)}
-  </div>`}function $m(e){return Uu(M.system.value,e.name,e.detection.found)}function eh(e,t,n){let r=jd(M.tasks,M.environment,e.name,t.version),i={operation:`link`,sdk:e.name,version:t.version,path:t.path};return y`<div class="item detected">
+    ${Qm(e)}
+  </div>`}function eh(e){return Uu(M.system.value,e.name,e.detection.found)}function th(e,t,n){let r=jd(M.tasks,M.environment,e.name,t.version),i={operation:`link`,sdk:e.name,version:t.version,path:t.path};return y`<div class="item detected">
     <span class="grow">
       <code>${t.version}</code>
       <code class="path muted">${t.path}</code>
       ${t.note?y`<span class="muted t-label">${t.note}</span>`:x}
     </span>
     ${r?F(t.version,!0):y`<button type="button" class="btn tonal" data-link=${t.version} ?disabled=${!!n?.sending.busy} @click=${()=>n?ld(n.sending,()=>Or(i),n.linked):H(i)}>${N(`link`,`sm`)}<span>${O(`link`)}</span></button>`}
-  </div>`}function th(e,t,n){return y`<div class="item detected other">
+  </div>`}function nh(e,t,n){return y`<div class="item detected other">
     <span class="grow">
       ${t.version?y`<code>${t.version}</code>`:y`<span>${O(`systemUnknownVersion`)}</span>`}
       <code class="path muted">${t.path}</code>
       <span class="muted t-label">${Du(t)}</span>
     </span>
     ${Qd({plugin:e.name,added:!0},t,n)}
-  </div>`}var nh=e=>y`<div class="item"><span class="grow muted">${e}</span></div>`;function rh(e,t,n){let r=e.detection,i=$m(e),a=r.status===`unsupported`||e.profileRead&&!$u(e),o=!a&&(r.status===`idle`||r.status===`loading`&&!r.found.length),s=r.status===`error`?y`<p class="bad t-body">${r.error}</p>`:x,c=y`<div class="item detecting">${F(O(`detecting`),!0)}<span class="grow muted">${O(`detecting`)}</span></div>`;if(!i.length){if(o)return y`<div class="list">${c}</div>`;if(r.status===`error`)return s;if(a)return y`<div class="list">${nh(O(`systemCannotLook`))}</div>`;if(!r.found.length)return y`<div class="list">${nh(O(`nothingFound`))}</div>`}return y`${s} ${i.some(e=>!ku(e))?y`<p class="t-body muted note" id=${t+`Shared`}>${O(`systemSharedNote`)}</p>`:x}
+  </div>`}var rh=e=>y`<div class="item"><span class="grow muted">${e}</span></div>`;function ih(e,t,n){let r=e.detection,i=eh(e),a=r.status===`unsupported`||e.profileRead&&!$u(e),o=!a&&(r.status===`idle`||r.status===`loading`&&!r.found.length),s=r.status===`error`?y`<p class="bad t-body">${r.error}</p>`:x,c=y`<div class="item detecting">${F(O(`detecting`),!0)}<span class="grow muted">${O(`detecting`)}</span></div>`;if(!i.length){if(o)return y`<div class="list">${c}</div>`;if(r.status===`error`)return s;if(a)return y`<div class="list">${rh(O(`systemCannotLook`))}</div>`;if(!r.found.length)return y`<div class="list">${rh(O(`nothingFound`))}</div>`}return y`${s} ${i.some(e=>!ku(e))?y`<p class="t-body muted note" id=${t+`Shared`}>${O(`systemSharedNote`)}</p>`:x}
     <div class="list" id=${t}>
       ${o?c:a||r.status===`error`?x:w(r.found,e=>e.version+`
-`+e.path,t=>eh(e,t,n))}
-      ${w(i,e=>e.path,t=>th(e,t,n?.linked??(()=>{})))}
-    </div>`}var ih=(e,t)=>y`<button type="button" class="btn text" id=${t} @click=${()=>gd(e.name)}>${N(`folder`,`sm`)}<span>${O(`chooseFolder`)}</span></button>`;function ah(e){e.linking=!0;let t=cd();U({title:()=>O(`linkLocalTitle`),icon:`travel-explore`,onClose:()=>{e.linking=!1,t.closed=!0},body:n=>y`${t.refusal?y`<p class="t-body bad" id="linkProblem" role="alert">${t.refusal}</p>`:x}
-      ${rh(e,`linkList`,{sending:t,linked:n})}
+`+e.path,t=>th(e,t,n))}
+      ${w(i,e=>e.path,t=>nh(e,t,n?.linked??(()=>{})))}
+    </div>`}var ah=(e,t)=>y`<button type="button" class="btn text" id=${t} @click=${()=>gd(e.name)}>${N(`folder`,`sm`)}<span>${O(`chooseFolder`)}</span></button>`;function oh(e){e.linking=!0;let t=cd();U({title:()=>O(`linkLocalTitle`),icon:`travel-explore`,onClose:()=>{e.linking=!1,t.closed=!0},body:n=>y`${t.refusal?y`<p class="t-body bad" id="linkProblem" role="alert">${t.refusal}</p>`:x}
+      ${ih(e,`linkList`,{sending:t,linked:n})}
       <div class="actions">
-        ${ih(e,`linkChoose`)}
+        ${ah(e,`linkChoose`)}
         <button type="button" class="btn text" data-autofocus @click=${n}>${O(`close`)}</button>
-      </div>`}),zd(),(!e.profileRead||$u(e))&&ed(e)}async function oh(e){let t=Ku(e)?.Versions?.length??0;await Qt(k(`sdkRemoveTitle`,{name:e}),Dd(t),O(`remove`),!0)&&H({operation:`remove`,sdk:e})}async function sh(e,t){await Qt(k(`versionUninstallTitle`,{name:e.Name,version:t}),Od(e,t),O(`uninstall`),!0)&&H({operation:`uninstall`,sdk:e.Name,version:t})}function ch(e){j({page:`toolchain`,sdk:e.name,download:!0})}function lh(e){e.profileRead&&!$u(e)&&!$m(e).length?gd(e.name):ah(e)}function uh(e,t){let n=e.info,r=M.tasks.some(t=>(t.status===`queued`||t.status===`running`)&&(t.environment||`local`)===M.environment&&t.operation===`updatePlugin`&&t.sdk===e.name);return y`<div class="detailhead sdkhead">
+      </div>`}),zd(),(!e.profileRead||$u(e))&&ed(e)}async function sh(e){let t=Ku(e)?.Versions?.length??0;await Qt(k(`sdkRemoveTitle`,{name:e}),Dd(t),O(`remove`),!0)&&H({operation:`remove`,sdk:e})}async function ch(e,t){await Qt(k(`versionUninstallTitle`,{name:e.Name,version:t}),Od(e,t),O(`uninstall`),!0)&&H({operation:`uninstall`,sdk:e.Name,version:t})}function lh(e){j({page:`toolchain`,sdk:e.name,download:!0})}function uh(e){e.profileRead&&!$u(e)&&!eh(e).length?gd(e.name):oh(e)}function dh(e,t){let n=e.info,r=M.tasks.some(t=>(t.status===`queued`||t.status===`running`)&&(t.environment||`local`)===M.environment&&t.operation===`updatePlugin`&&t.sdk===e.name);return y`<div class="detailhead sdkhead">
     <button type="button" class="iconbtn back" id="detailBack" aria-label=${O(`back`)} title=${O(`back`)}
       @click=${()=>st({page:`toolchain`,sdk:null,download:!1})}>${N(`arrow-back`)}</button>
     ${P(e.name,!0)}
@@ -817,14 +817,14 @@
       ${r?F(O(`updatePlugin`),!0):y`<button type="button" class="iconbtn" id="detailUpdate" aria-label=${O(`updatePlugin`)} title=${O(`updatePlugin`)}
             @click=${()=>H({operation:`update`,sdk:e.name})}>${N(`update`)}</button>`}
       <button type="button" class="iconbtn" id="detailMenu" aria-haspopup="menu" aria-expanded="false" aria-label=${O(`actions`)} title=${O(`actions`)}
-        @click=${t=>{let r=n?.Homepage;Yr(t.currentTarget,[...r?[{id:`homepage`,icon:`open-in-new`,label:O(`homepageOpen`),onclick:()=>Kt(r)}]:[],{id:`remove`,icon:`delete`,label:O(`remove`),danger:!0,onclick:()=>void oh(e.name)}])}}>${N(`more-vert`)}</button>
+        @click=${t=>{let r=n?.Homepage;Yr(t.currentTarget,[...r?[{id:`homepage`,icon:`open-in-new`,label:O(`homepageOpen`),onclick:()=>Kt(r)}]:[],{id:`remove`,icon:`delete`,label:O(`remove`),danger:!0,onclick:()=>void sh(e.name)}])}}>${N(`more-vert`)}</button>
     </div>
-  </div>`}function dh(e){return y`<div class="split primary" id="addVersion">
-    <button type="button" class="btn primary" id="addVersionButton" @click=${()=>ch(e)}>${N(`add`,`sm`)}<span>${O(`addVersion`)}</span></button>
+  </div>`}function fh(e){return y`<div class="split primary" id="addVersion">
+    <button type="button" class="btn primary" id="addVersionButton" @click=${()=>lh(e)}>${N(`add`,`sm`)}<span>${O(`addVersion`)}</span></button>
     <button type="button" class="btn primary" id="addVersionMore" aria-haspopup="menu" aria-expanded="false" aria-label=${O(`moreAddVersion`)}
-      title=${O(`moreAddVersion`)} @click=${t=>Yr(t.currentTarget,[{id:`download`,icon:`download`,label:O(`downloadVersionMenu`),onclick:()=>ch(e)},{id:`link`,icon:`link`,label:O(`linkLocalMenu`),onclick:()=>lh(e)},{id:`by-name`,icon:`terminal`,label:O(`installByName`),onclick:()=>pd(e)}])}>${N(`keyboard-arrow-down`,`sm`)}</button>
-  </div>`}function fh(e,t){let n=[{tab:`versions`,label:k(`versionsTab`,{n:t?.Versions.length??0}),icon:`deployed-code`}];e.profile&&n.push({tab:`options`,label:O(`optionsTab`),icon:`tune`});let r=t=>{e.tab!==t&&(e.tab=t,e.tabChanged=!0,V())},i=e.tab===`options`&&e.profile?`options`:`versions`;return y`<div class="seg" id="detailTabs" role="tablist">${w(n,e=>e.tab,e=>y`<button type="button" role="tab" data-tab=${e.tab} aria-selected=${i===e.tab} @click=${()=>r(e.tab)}>
-      ${N(e.icon,`sm`)}<span>${e.label}</span></button>`)}</div>`}function ph(e,t,n){let r=e.profile?.installed?.[n],i=r?wt(r,D()):``,a=Td(t,n),o=wd(t,n),s=jd(M.tasks,M.environment,t.Name,n),c=_i(t.Name,n)[0],l=async()=>{await Qt(k(`findingReinstallTitle`,{name:t.Name+`@`+n}),O(`findingReinstallBody`),O(`versionReinstall`),!0)&&H({operation:`install`,sdk:t.Name,version:n,reinstall:!0})},u=()=>H({operation:`use`,sdk:t.Name,version:n,scope:`global`}),d=()=>vd(t.Name,n);return y`<div class="item version" data-version=${n}>
+      title=${O(`moreAddVersion`)} @click=${t=>Yr(t.currentTarget,[{id:`download`,icon:`download`,label:O(`downloadVersionMenu`),onclick:()=>lh(e)},{id:`link`,icon:`link`,label:O(`linkLocalMenu`),onclick:()=>uh(e)},{id:`by-name`,icon:`terminal`,label:O(`installByName`),onclick:()=>pd(e)}])}>${N(`keyboard-arrow-down`,`sm`)}</button>
+  </div>`}function ph(e,t){let n=[{tab:`versions`,label:k(`versionsTab`,{n:t?.Versions.length??0}),icon:`deployed-code`}];e.profile&&n.push({tab:`options`,label:O(`optionsTab`),icon:`tune`});let r=t=>{e.tab!==t&&(e.tab=t,e.tabChanged=!0,V())},i=e.tab===`options`&&e.profile?`options`:`versions`;return y`<div class="seg" id="detailTabs" role="tablist">${w(n,e=>e.tab,e=>y`<button type="button" role="tab" data-tab=${e.tab} aria-selected=${i===e.tab} @click=${()=>r(e.tab)}>
+      ${N(e.icon,`sm`)}<span>${e.label}</span></button>`)}</div>`}function mh(e,t,n){let r=e.profile?.installed?.[n],i=r?wt(r,D()):``,a=Td(t,n),o=wd(t,n),s=jd(M.tasks,M.environment,t.Name,n),c=_i(t.Name,n)[0],l=async()=>{await Qt(k(`findingReinstallTitle`,{name:t.Name+`@`+n}),O(`findingReinstallBody`),O(`versionReinstall`),!0)&&H({operation:`install`,sdk:t.Name,version:n,reinstall:!0})},u=()=>H({operation:`use`,sdk:t.Name,version:n,scope:`global`}),d=()=>vd(t.Name,n);return y`<div class="item version" data-version=${n}>
     <span class="grow">
       <span class="titleline">
         <code>${n}</code>
@@ -841,16 +841,16 @@
                 title=${O(`versionUseOptions`)} @click=${e=>Yr(e.currentTarget,[{icon:`check`,label:O(`versionUseGlobally`),onclick:()=>void u()},{icon:`folder-code`,label:O(`versionUseInProject`),onclick:d}])}>${N(`keyboard-arrow-down`,`sm`)}</button>
             </span>`}
       <button type="button" class="iconbtn sm" data-more-version=${n} aria-haspopup="menu" aria-expanded="false" aria-label=${O(`actions`)}
-        title=${O(`actions`)} @click=${r=>Yr(r.currentTarget,[...c?[{icon:`health-and-safety`,label:O(`findingDetails`),onclick:()=>bi(c)}]:[],...o?[{icon:`folder-code`,label:O(`versionUseInProject`),onclick:d},{icon:`close`,label:O(`versionUnuse`),onclick:()=>void H({operation:`unuse`,sdk:t.Name,scope:`global`})}]:[],{icon:`content-copy`,label:O(`versionCopyPath`),onclick:()=>void yd(t.Name,n)},...Ed(t,n)?[{icon:`refresh`,label:O(`versionReinstall`),onclick:()=>void l()}]:[],{icon:`label`,label:O(`aliasSet`),onclick:()=>_d(e,n)},{icon:`delete`,label:O(`uninstall`),danger:!0,onclick:()=>void sh(t,n)}])}>${N(`more-vert`,`sm`)}</button>
+        title=${O(`actions`)} @click=${r=>Yr(r.currentTarget,[...c?[{icon:`health-and-safety`,label:O(`findingDetails`),onclick:()=>bi(c)}]:[],...o?[{icon:`folder-code`,label:O(`versionUseInProject`),onclick:d},{icon:`close`,label:O(`versionUnuse`),onclick:()=>void H({operation:`unuse`,sdk:t.Name,scope:`global`})}]:[],{icon:`content-copy`,label:O(`versionCopyPath`),onclick:()=>void yd(t.Name,n)},...Ed(t,n)?[{icon:`refresh`,label:O(`versionReinstall`),onclick:()=>void l()}]:[],{icon:`label`,label:O(`aliasSet`),onclick:()=>_d(e,n)},{icon:`delete`,label:O(`uninstall`),danger:!0,onclick:()=>void ch(t,n)}])}>${N(`more-vert`,`sm`)}</button>
     </span>
-  </div>`}function mh(e){let t=$u(e)&&(e.detection.status===`idle`||e.detection.status===`loading`);return y`<section class="group" id="foundHere">
+  </div>`}function hh(e){let t=$u(e)&&(e.detection.status===`idle`||e.detection.status===`loading`);return y`<section class="group" id="foundHere">
     ${L(O(`foundHere`),x,`h-found`)}
-    ${rh(e,`detectedList`)}
-    ${t?x:y`<div class="row">${ih(e,`foundChoose`)}</div>`}
-  </section>`}function hh(e,t){if(!t&&!M.inventory)return F();let n=t?.Versions??[];return n.length?y`<div class="list" id="versionList">${w(n,e=>e,n=>ph(e,t,n))}</div>`:e.profileRead?$u(e)||$m(e).length?mh(e):I({icon:`download`,title:O(`noVersions`)}):F()}function gh(e){if(M.route.page===`toolchain`&&M.route.download)return Qm(e);let t=Ku(e.name),n=e.tab===`options`&&e.profile?`options`:`versions`;return y`<div class="detail" data-sdk-detail=${e.name}>
-    ${uh(e,t)} ${dh(e)} ${fh(e,t)}
-    <div id="detailBody">${Hr(n,y`<div class=${e.tabChanged?`tabpane enter`:`tabpane`} role="tabpanel">${n===`options`?dm(e):hh(e,t)}</div>`)}</div>
-  </div>`}var _h=``,vh=()=>M.inventory?.installed.value??[],yh=()=>vh().filter(e=>!_h||e.Name.toLowerCase().includes(_h.toLowerCase()));function bh(){let e=M.route.page===`toolchain`?M.route.sdk:null;if(e!==null||!Ta())return e;if(M.detail&&Ku(M.detail.name))return M.detail.name;let t=vh();return(t.find(e=>e.HasCurrent)??t[0])?.Name??null}function xh(e){let t=M.inventory?.installed;return!!t?.value&&!t.loading&&!t.error&&!Ku(e)}function Sh(){if(M.route.page!==`toolchain`)return;let e=M.route;if(e.sdk&&xh(e.sdk)){queueMicrotask(()=>j({page:`toolchain`,sdk:null,download:!1},{replace:!0,back:!0}));return}let t=bh();if(!t)return;let n=Yu(t);if(e.download)n.profileRead&&n.versions===null&&!n.versionsError&&!n.versionsLoading&&nd(n);else if(zd(),yi(),n.tab===`versions`&&$u(n)&&n.detection.status===`idle`){let e=Ku(t);e&&!e.Versions.length&&ed(n)}}function Ch(e,t){Zl(t.currentTarget),j({page:`toolchain`,sdk:e,download:!1})}function wh(e,t){return y`<button type="button" class="item" data-container data-sdk=${e.Name} aria-current=${t===e.Name} @click=${t=>Ch(e.Name,t)}>
+    ${ih(e,`detectedList`)}
+    ${t?x:y`<div class="row">${ah(e,`foundChoose`)}</div>`}
+  </section>`}function gh(e,t){if(!t&&!M.inventory)return F();let n=t?.Versions??[];return n.length?y`<div class="list" id="versionList">${w(n,e=>e,n=>mh(e,t,n))}</div>`:e.profileRead?$u(e)||eh(e).length?hh(e):I({icon:`download`,title:O(`noVersions`)}):F()}function _h(e){if(M.route.page===`toolchain`&&M.route.download)return $m(e);let t=Ku(e.name),n=e.tab===`options`&&e.profile?`options`:`versions`;return y`<div class="detail" data-sdk-detail=${e.name}>
+    ${dh(e,t)} ${fh(e)} ${ph(e,t)}
+    <div id="detailBody">${Hr(n,y`<div class=${e.tabChanged?`tabpane enter`:`tabpane`} role="tabpanel">${n===`options`?fm(e):gh(e,t)}</div>`)}</div>
+  </div>`}var vh=``,yh=()=>M.inventory?.installed.value??[],bh=()=>yh().filter(e=>!vh||e.Name.toLowerCase().includes(vh.toLowerCase()));function xh(){let e=M.route.page===`toolchain`?M.route.sdk:null;if(e!==null||!Ta())return e;if(M.detail&&Ku(M.detail.name))return M.detail.name;let t=yh();return(t.find(e=>e.HasCurrent)??t[0])?.Name??null}function Sh(e){let t=M.inventory?.installed;return!!t?.value&&!t.loading&&!t.error&&!Ku(e)}function Ch(){if(M.route.page!==`toolchain`)return;let e=M.route;if(e.sdk&&Sh(e.sdk)){queueMicrotask(()=>j({page:`toolchain`,sdk:null,download:!1},{replace:!0,back:!0}));return}let t=xh();if(!t)return;let n=Yu(t);if(e.download)n.profileRead&&n.versions===null&&!n.versionsError&&!n.versionsLoading&&nd(n);else if(zd(),yi(),n.tab===`versions`&&$u(n)&&n.detection.status===`idle`){let e=Ku(t);e&&!e.Versions.length&&ed(n)}}function wh(e,t){Zl(t.currentTarget),j({page:`toolchain`,sdk:e,download:!1})}function Th(e,t){return y`<button type="button" class="item" data-container data-sdk=${e.Name} aria-current=${t===e.Name} @click=${t=>wh(e.Name,t)}>
     ${P(e.Name)}
     <span class="grow">
       <b><code>${e.Name}</code></b>
@@ -858,19 +858,19 @@
       ${e.HasCurrent?y`<span class="tags">${Ct(e.Current,!0)}</span>`:x}
     </span>
     ${N(`chevron-right`,`sm muted chevron`)}
-  </button>`}function Th(e){let t=M.inventory?.installed,n=bt(t,()=>void Sn());if(n)return n;if(!vh().length)return I({icon:`inventory-2`,title:O(`noSdks`),actions:y`<button type="button" class="btn primary" id="addFirstPlugin" @click=${()=>j({page:`registry`})}>${N(`add`,`sm`)}<span>${O(`add`)}</span></button>`});let r=yh();return y`<div class="search">
+  </button>`}function Eh(e){let t=M.inventory?.installed,n=bt(t,()=>void Sn());if(n)return n;if(!yh().length)return I({icon:`inventory-2`,title:O(`noSdks`),actions:y`<button type="button" class="btn primary" id="addFirstPlugin" @click=${()=>j({page:`registry`})}>${N(`add`,`sm`)}<span>${O(`add`)}</span></button>`});let r=bh();return y`<div class="search">
       ${N(`search`,`sm muted`)}
-      <input id="sdkSearch" type="search" aria-label=${O(`searchSdks`)} placeholder=${O(`searchSdks`)} .value=${Q(_h)}
-        @input=${e=>{_h=e.target.value,V()}}>
+      <input id="sdkSearch" type="search" aria-label=${O(`searchSdks`)} placeholder=${O(`searchSdks`)} .value=${Q(vh)}
+        @input=${e=>{vh=e.target.value,V()}}>
     </div>
-    ${r.length?y`<div class="list" id="sdkList">${w(r,e=>e.Name,t=>wh(t,e))}</div>`:y`<div id="sdkList">${I({icon:`search-off`,title:O(`noSdkMatch`)})}</div>`}`}function Eh(){Ln(!0),M.detail&&Xu(M.detail)}function Dh(){let e=bh(),t=M.route.page===`toolchain`&&M.route.sdk!==null,n=!!M.inventory?.installed.value&&!vh().length&&!M.inventory.installed.loading,r=y`<button type="button" class="iconbtn" id="sdkRefresh" aria-label=${O(`refresh`)} title=${O(`refresh`)} @click=${Eh}>${N(`refresh`)}</button>
+    ${r.length?y`<div class="list" id="sdkList">${w(r,e=>e.Name,t=>Th(t,e))}</div>`:y`<div id="sdkList">${I({icon:`search-off`,title:O(`noSdkMatch`)})}</div>`}`}function Dh(){Ln(!0),M.detail&&Xu(M.detail)}function Oh(){let e=xh(),t=M.route.page===`toolchain`&&M.route.sdk!==null,n=!!M.inventory?.installed.value&&!yh().length&&!M.inventory.installed.loading,r=y`<button type="button" class="iconbtn" id="sdkRefresh" aria-label=${O(`refresh`)} title=${O(`refresh`)} @click=${Dh}>${N(`refresh`)}</button>
     <button type="button" class="btn text" id="updateAllBtn" @click=${()=>H({operation:`update`})}>${N(`update`,`sm`)}<span>${O(`updateAll`)}</span></button>
     <button type="button" class="iconbtn" id="openSystem" aria-label=${O(`systemTitle`)} title=${O(`systemTitle`)} @click=${()=>j({page:`system`})}>${N(`travel-explore`)}</button>
     <button type="button" class="btn tonal" id="openRegistry" @click=${()=>j({page:`registry`})}>${N(`add`,`sm`)}<span>${O(`add`)}</span></button>`;return y`<div class=${`listdetail`+(t?` detail-open`:``)+(n?` none`:``)} id="toolchainGrid">
     <div class="listhead">${Tt({title:O(`toolchain`),actions:r})}</div>
-    <div class="pane-list">${Th(e)}</div>
-    <div class="pane-detail"><div id="sdkDetail">${e&&!n&&!xh(e)?gh(Yu(e)):x}</div></div>
-  </div>`}var Oh={overview:fp,projects:jp,toolchain:Dh,registry:Bp,system:Of,tasks:Dr,settings:Um};function kh(){switch(Ai(ra(),na()),M.route.page){case`overview`:Jf();break;case`projects`:mp();break;case`toolchain`:Sh();break;case`system`:zd();break;case`settings`:ym();break;case`tasks`:Ir().see(M.tasks)}}function Ah(){kh(),kt(),_a();let e=M.route.page;for(let t of document.querySelectorAll(`#pages > .page`))t.classList.toggle(`active`,t.id===`page-`+e);C(Oh[e](),E(`page-`+e)),vr(),Df(),Vr(),ai()}function jh(e,t,n){return t.page===`tasks`?`forward`:e.page===`tasks`?`back`:Je(e)===Je(t)?Ta()&&e.page===t.page&&(t.page===`projects`||t.page===`toolchain`)?`detail`:t.page===`registry`||t.page===`system`?`forward`:e.page===`registry`||e.page===`system`?t.page===`toolchain`&&!t.sdk?`back`:`forward`:Ze(t)>Ze(e)?`forward`:Ze(t)<Ze(e)||n?`back`:`detail`:`destination`}var Mh=new Map,Nh=()=>document.querySelector(`#pages > .page.active .pane-detail`);function Ph(e,t,n){let r=Nh(),i=t?Mh.get(qe(e)):void 0;r&&(r.scrollTop=i?.details??0),t?window.scrollTo(0,i?.page??0):n===`detail`?r&&r.getBoundingClientRect().top<0&&r.scrollIntoView({block:`start`}):window.scrollTo(0,0)}var Fh=!1;function Ih(e,t){let n=M.route,r=Fh?jh(n,e,t):`none`,i=Ql();Fh&&Mh.set(qe(n),{page:window.scrollY,details:Nh()?.scrollTop??0}),Fh=!0,ii(),eu(r,()=>{M.route=e,M.destination=Je(e)??M.destination,e.page===`toolchain`&&!e.sdk&&!Ta()&&(M.detail=null),nn(),Ph(e,t,r)},r===`forward`&&i?{from:i,to:()=>document.querySelector(`#pages > .page.active .detailhead`)}:void 0)}function Lh(){gm();let e=M.route;e.page===`projects`&&e.project!==null?j({page:`projects`,project:null},{replace:!0}):e.page===`toolchain`&&e.sdk!==null&&j({page:`toolchain`,sdk:null,download:!1},{replace:!0}),V(),Ln()}function Rh(){let e;try{e=new EventSource(`/api/events`)}catch{ht(!1);return}e.onopen=()=>ht(!0),e.onerror=()=>{ht(!1),e.close(),M.ended||window.setTimeout(Rh,3e3)};let t=e=>dt(e.data)===M.environment;e.addEventListener(`task`,()=>{Fn(),wn()}),e.addEventListener(`inventory`,e=>{t(e)&&(M.doctor.stale=!0,hm(),Fn(),Mn(`system`),xn())}),e.addEventListener(`system`,e=>{t(e)&&Mn(`system`)}),e.addEventListener(`shells`,e=>{t(e)&&Mn(`shells`)}),e.addEventListener(`installer`,e=>{t(e)&&ji()}),e.addEventListener(`projects`,e=>{t(e)&&(Fn(),En())}),e.addEventListener(`vfox`,e=>{sa(),t(e)&&(M.doctor.stale=!0,hm(),Fn(),Mn(`system`,`shells`),xn(),En())}),e.addEventListener(`environments`,()=>{sa(),En()}),e.addEventListener(`web`,()=>{vm(),In()}),e.addEventListener(`hello`,()=>{Mi(),In(),sa().then(()=>Ln())})}fn(),In();{let e=null;try{e=localStorage.getItem(`vfox-plus-lang`)}catch{}let t=e||`system`;M.langMode=t,Ue(t===`system`?We():t)}oa(),tn(Ah),Pt(),Ca(Lh),vn(rd),yn(e=>{Nr(e),mr(e)}),matchMedia(wa).addEventListener(`change`,V),at(Ih),sa().then(()=>Ln()),Rh();</script>
+    <div class="pane-list">${Eh(e)}</div>
+    <div class="pane-detail"><div id="sdkDetail">${e&&!n&&!Sh(e)?_h(Yu(e)):x}</div></div>
+  </div>`}var kh={overview:fp,projects:jp,toolchain:Oh,registry:Bp,system:Of,tasks:Dr,settings:Wm};function Ah(){switch(Ai(ra(),na()),M.route.page){case`overview`:Jf();break;case`projects`:mp();break;case`toolchain`:Ch();break;case`system`:zd();break;case`settings`:bm();break;case`tasks`:Ir().see(M.tasks)}}function jh(){Ah(),kt(),_a();let e=M.route.page;for(let t of document.querySelectorAll(`#pages > .page`))t.classList.toggle(`active`,t.id===`page-`+e);C(kh[e](),E(`page-`+e)),vr(),Df(),Vr(),ai()}function Mh(e,t,n){return t.page===`tasks`?`forward`:e.page===`tasks`?`back`:Je(e)===Je(t)?Ta()&&e.page===t.page&&(t.page===`projects`||t.page===`toolchain`)?`detail`:t.page===`registry`||t.page===`system`?`forward`:e.page===`registry`||e.page===`system`?t.page===`toolchain`&&!t.sdk?`back`:`forward`:Ze(t)>Ze(e)?`forward`:Ze(t)<Ze(e)||n?`back`:`detail`:`destination`}var Nh=new Map,Ph=()=>document.querySelector(`#pages > .page.active .pane-detail`);function Fh(e,t,n){let r=Ph(),i=t?Nh.get(qe(e)):void 0;r&&(r.scrollTop=i?.details??0),t?window.scrollTo(0,i?.page??0):n===`detail`?r&&r.getBoundingClientRect().top<0&&r.scrollIntoView({block:`start`}):window.scrollTo(0,0)}var Ih=!1;function Lh(e,t){let n=M.route,r=Ih?Mh(n,e,t):`none`,i=Ql();Ih&&Nh.set(qe(n),{page:window.scrollY,details:Ph()?.scrollTop??0}),Ih=!0,ii(),eu(r,()=>{M.route=e,M.destination=Je(e)??M.destination,e.page===`toolchain`&&!e.sdk&&!Ta()&&(M.detail=null),nn(),Fh(e,t,r)},r===`forward`&&i?{from:i,to:()=>document.querySelector(`#pages > .page.active .detailhead`)}:void 0)}function Rh(){_m();let e=M.route;e.page===`projects`&&e.project!==null?j({page:`projects`,project:null},{replace:!0}):e.page===`toolchain`&&e.sdk!==null&&j({page:`toolchain`,sdk:null,download:!1},{replace:!0}),V(),Ln()}function zh(){let e;try{e=new EventSource(`/api/events`)}catch{ht(!1);return}e.onopen=()=>ht(!0),e.onerror=()=>{ht(!1),e.close(),M.ended||Hp().then(e=>{e&&!M.ended&&window.setTimeout(zh,3e3)})};let t=e=>dt(e.data)===M.environment;e.addEventListener(`task`,()=>{Fn(),wn()}),e.addEventListener(`inventory`,e=>{t(e)&&(M.doctor.stale=!0,gm(),Fn(),Mn(`system`),xn())}),e.addEventListener(`system`,e=>{t(e)&&Mn(`system`)}),e.addEventListener(`shells`,e=>{t(e)&&Mn(`shells`)}),e.addEventListener(`installer`,e=>{t(e)&&ji()}),e.addEventListener(`projects`,e=>{t(e)&&(Fn(),En())}),e.addEventListener(`vfox`,e=>{sa(),t(e)&&(M.doctor.stale=!0,gm(),Fn(),Mn(`system`,`shells`),xn(),En())}),e.addEventListener(`environments`,()=>{sa(),En()}),e.addEventListener(`web`,()=>{ym(),In()}),e.addEventListener(`hello`,()=>{Mi(),In(),sa().then(()=>Ln())})}fn(),In();{let e=null;try{e=localStorage.getItem(`vfox-plus-lang`)}catch{}let t=e||`system`;M.langMode=t,Ue(t===`system`?We():t)}oa(),tn(jh),Pt(),Ca(Rh),vn(rd),yn(e=>{Nr(e),mr(e)}),matchMedia(wa).addEventListener(`change`,V),at(Lh),sa().then(()=>Ln()),zh();</script>
   <style rel="stylesheet" crossorigin>/*
  * Copyright 2026 Han Li and contributors
  *
