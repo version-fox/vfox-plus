@@ -894,8 +894,10 @@ flowchart LR
   certificate of the instance that a person compared, and the ID that names the cookie of its browsers) and the
   certificate of the gateway, `serve-cert.pem` and `serve-key.pem` made by `pair.EnsureServerCert`, or
   `cert.pem` and `key.pem` that a person puts there, in `vfox-plus-gateway` of the configuration
-  directory of the user (a volume in the image, whose user, 10001, has to be able to read them). The sessions of the browsers are not remembered: a
-  gateway that starts again prints a new link.
+  directory of the user (a volume in the image, whose user, 10001, has to be able to read them). The pair of the person
+  is read again at the first connection after its files changed, and served from then on if it can be used
+  (`servedCertificate`, the `GetCertificate` of its TLS), so a certificate that is renewed needs no restart. The sessions
+  of the browsers are not remembered: a gateway that starts again prints a new link.
 - **Stopping.** The events of the page never end, so a browser with the interface open would keep
   `docker stop` waiting for the whole grace period: the gateway lets the requests that are on their way
   finish for one second, and ends with the code 0.

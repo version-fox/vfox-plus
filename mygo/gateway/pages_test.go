@@ -121,7 +121,7 @@ func pageCases() []pageCase {
 	// ready is a gateway with a browser that is paired with it.
 	ready := func(t *testing.T) (*Gateway, *browser) {
 		g, server := serveGateway(t, Options{})
-		g.fingerprint = sampleFingerprint
+		g.served = &servedCertificate{fingerprint: sampleFingerprint}
 		return g, pairedBrowser(t, g, server)
 	}
 	// paired is one that is paired with a fake instance as well.
@@ -134,7 +134,7 @@ func pageCases() []pageCase {
 	return []pageCase{
 		{"the intro", 200, "intro", "", func(t *testing.T, language string) (*http.Response, string) {
 			g, server := serveGateway(t, Options{})
-			g.fingerprint = sampleFingerprint
+			g.served = &servedCertificate{fingerprint: sampleFingerprint}
 			return unpaired(t, server).getWith("/", in(language))
 		}},
 		{"a gateway that is paired with nothing", 200, "home", "unpaired", func(t *testing.T, language string) (*http.Response, string) {
@@ -687,7 +687,7 @@ func TestWhatThePageSaysWhenTheSessionEndedIsWhatHappens(t *testing.T) {
 // bytes, whole where it is copied, and the button that copies it says so to a screen reader.
 func TestAFingerprintIsEasyToCompareAndToCopy(t *testing.T) {
 	g, server := serveGateway(t, Options{})
-	g.fingerprint = sampleFingerprint
+	g.served = &servedCertificate{fingerprint: sampleFingerprint}
 	_, body := unpaired(t, server).getWith("/", in(askEnglish))
 
 	boxes := fingerprintBox.FindAllStringSubmatch(body, -1)

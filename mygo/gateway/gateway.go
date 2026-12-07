@@ -91,9 +91,9 @@ type Gateway struct {
 	browsers    *pair.Registry
 	crossOrigin *http.CrossOriginProtection
 	proxy       *httputil.ReverseProxy
-	// fingerprint is the certificate that the gateway serves with, which its intro page shows for the
-	// comparison with what it printed. Set before it serves.
-	fingerprint string
+	// served is the certificate that the gateway serves with, whose fingerprint its intro page shows for the comparison
+	// with what the browser shows. Set before it serves; nil for a handler that is served without it, as in tests.
+	served *servedCertificate
 	// roots are the authorities that vouch for the certificate of an instance; nil, the system's. The
 	// tests put their own.
 	roots *x509.CertPool
@@ -353,10 +353,18 @@ func (g *Gateway) keepPaired(ctx context.Context) {
 // the instance it is paired with and the form to pair it with another.
 func (g *Gateway) serveHome(writer http.ResponseWriter, request *http.Request) {
 	if !g.paired(request) {
-		render(writer, request, http.StatusOK, view{Page: pageIntro, Fingerprint: g.fingerprint})
+		render(writer, request, http.StatusOK, view{Page: pageIntro, Fingerprint: g.fingerprint()})
 		return
 	}
 	g.renderHome(writer, request, http.StatusOK, nil, "")
+}
+
+// fingerprint is the fingerprint of the certificate that the gateway serves with now, empty while it serves none.
+func (g *Gateway) fingerprint() string {
+	if g.served == nil {
+		return ""
+	}
+	return g.served.Fingerprint()
 }
 
 // renderHome shows the page of a paired browser, with what went wrong with the last thing it asked, and the link that it

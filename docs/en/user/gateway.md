@@ -120,13 +120,22 @@ Good to know:
   own. The gateway runs as the user with the ID `10001`, which must be able to read both
   files, or it stops at once. `docker cp` does not give the files that it copies to that
   user, so a `key.pem` that only its owner may read stays closed to the gateway. Copy the
-  two with a container that gives them to that user, from the folder that holds them, and
-  then start the gateway (again):
+  two with a container that gives them to that user, from the folder that holds them:
 
   ```sh
   docker run --rm -v vfox-plus-gateway:/config -v "$PWD:/certs:ro" alpine \
     sh -c 'cd /config && cp /certs/cert.pem /certs/key.pem . && chown 10001:10001 . cert.pem key.pem && chmod 600 key.pem'
   ```
+
+  The gateway reads the two files again when they change, and serves the new certificate
+  from the next connection on, without a restart: a gateway that is running takes them as
+  one that starts does. So a certificate of an authority, which lasts a few months, is
+  renewed by copying the new pair the same way, or by having the tool that renews it write
+  the two files into the volume. While the key is not the one of the certificate, as
+  between the copy of the first file and that of the second, the gateway goes on with the
+  certificate that it had, and says why in its log. The page *Pair this browser* shows the
+  fingerprint of the certificate that the gateway serves now. Taking the two files away
+  changes nothing until the gateway starts again, which then makes a certificate of its own.
 
 - **Who may use it.** A browser that is paired with the gateway has the whole interface of the
   vfox-plus it is paired with, as a paired phone does, and it can have the gateway connect to any
