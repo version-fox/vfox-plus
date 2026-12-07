@@ -22,9 +22,12 @@ that you trust.
 | ![The question that asks whether other devices may connect](https://iili.io/oxHrItV.png) | ![The settings with other devices allowed: the port, the code that pairs a phone and the certificate](https://iili.io/oxHr1NR.png) |
 
 - vfox-plus listens on the **port** that the settings show, 8369 unless you change it. The
-  firewall of this computer has to allow it. A port that another program has is refused: vfox-plus
-  says so and keeps the port that it had. Moving to another port ends the connections of the
-  devices, which then have to pair again.
+  firewall of this computer has to allow it. A port that another program has is refused, with the
+  reason, before anything is changed: vfox-plus keeps the port that it had, and the devices stay
+  connected. Moving to another port ends the connections of the paired devices, which then have to
+  pair again, so vfox-plus asks first while devices are paired. Where the port that is set cannot be
+  listened on, the settings say why, and vfox-plus tries again when the settings are saved, with the
+  same port too, once the other program has let it go.
 - Beyond your own network, vfox-plus is only reachable where something else publishes it: a
   reverse proxy, a tunnel, or the [gateway](gateway.md). Put that address — such as
   `https://vfox.example.com` — in **Public address** and the pairing links and the code use
@@ -35,7 +38,10 @@ that you trust.
   one for itself and signs it itself, and the settings show its SHA-256 fingerprint: compare
   it with the one that the browser, the gateway or the phone app shows before you trust it.
   To use your own, choose *Certificate → Browse…*, then the certificate and its private key
-  (PEM files).
+  (PEM files). A pair that vfox-plus cannot serve with, such as a file that is no certificate or a key
+  that is not the one of the certificate, is refused, with the reason, and the certificate that it had
+  stays. Changing the certificate ends the connections of the paired devices, as moving the port does,
+  and asks first in the same way.
 - *Pair a phone* shows the **QR code** of a pairing link. Read it with the
   [phone app](android.md) (a photo of the code, or a picture of it), or paste the link into
   the [phone app](android.md) or the [gateway](gateway.md). The link is shown under the
@@ -45,8 +51,8 @@ that you trust.
   that the phone reaches. The link works once and expires after five minutes.
 - A paired device keeps its session for 24 hours, and the gateway renews its own by itself, so
   it stays paired for as long as it can reach vfox-plus. Turning *Other devices* off, changing the
-  port or closing vfox-plus ends the sessions sooner, those of all the devices at once, and they
-  have to pair again. You can also end the access of one device (see
+  port or the certificate, or closing vfox-plus ends the sessions sooner, those of all the devices
+  at once, and they have to pair again. You can also end the access of one device (see
   [Paired devices](#paired-devices)).
 
 | The code and the link of *Pair a phone*, on the computer | The same code, in the settings of the interface that the gateway shows |

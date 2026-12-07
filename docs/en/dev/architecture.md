@@ -524,7 +524,12 @@ flowchart TB
   and with it the sessions. A port that is taken, or a certificate that does not load, is what the
   settings report: `Status.RemoteError`. A port that another program has when the person changes it
   is refused before anything is saved, and the server that was running is left alone (`Host.Change`,
-  which binds the new port first).
+  which binds the new port first); so is a certificate that the server cannot serve with
+  (`pair.CertificateError`: `Host.Change` loads it before it saves it). The window and the paired pages
+  change the connections through `Host.Change` both, and the window asks first while devices are paired,
+  since the restart of the server ends their sessions. A start that failed is not recorded as applied, so
+  the next `Host.Apply` tries again: any change of the settings makes one, and so does the same port saved
+  again, once the program that had it has let it go.
 - **A public address** lets a device outside the network of the computer connect. The setting
   `webPublicAddress` names where a reverse proxy, a tunnel or the gateway of the person publishes
   the server. The switch *Public tunnel* of the settings publishes it through a Cloudflare quick

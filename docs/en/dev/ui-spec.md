@@ -797,7 +797,11 @@ Grouped in segmented lists:
   The lightweight mode (`settingsLightweight`, a switch that keeps the application running without
   its window for the other devices; needs other devices, which its subtitle says when they are off,
   `settingsNeedsOtherDevices`). While other devices are allowed, the list adds the port (`settingsWebPort`, a text field saved on Enter or when leaving the field,
-  and refused when it is not a port from 1024 to 65535), the public address (`settingsWebPublicAddress`, a
+  and refused when it is not a port from 1024 to 65535; another port than the one that is set asks first while devices are
+  paired, in a question of the destructive kind that says that every paired device has to pair again, `webPortConfirmTitle`
+  and `webSessionsEndBody`, and the field holds the port that is set again however the question is closed; a port that the
+  computer cannot listen on is refused with the reason, `webPortRefused`, and nothing is saved: the server goes on with its
+  port and its devices; saving the port that is set again is a new try where the server could not listen on it), the public address (`settingsWebPublicAddress`, a
   text field for the address at which a reverse proxy, a tunnel or the gateway publishes the application,
   which the pairing links and the code then carry), the public tunnel (`settingsPublish`, a switch that
   asks for a confirmation first: a Cloudflare quick tunnel; when the tunnel ends on its own, its subtitle says
@@ -806,7 +810,9 @@ Grouped in segmented lists:
   addresses when there are several, and `webPairNew`; the dialog of the web interface also shows
   the fingerprint of the certificate, for the device that compares it) and the certificate (`webCertificate`: made by
   the application, or the files of the user, with the SHA-256 fingerprint in lines that can be
-  selected). Once a device is paired, a group of its own follows the list: *Paired devices* (`webDevices`). It
+  selected; changing it, or going back to the one that the application makes, asks first while devices are paired as
+  the port does, `webCertificateConfirmTitle`, and files that the server cannot serve with are refused with the reason,
+  `webCertificateRefused`, and change nothing). Once a device is paired, a group of its own follows the list: *Paired devices* (`webDevices`). It
   has a row for each device, led by an avatar (the same icon on every row would not tell them apart), titled by
   what the device is (`webDeviceBrowser`, `webDeviceGateway`, `webDevicePhone` or `webDeviceOther`, and what it says
   of itself after a dot, such as *Browser · Firefox · Windows*), whose lines say when it paired and when it was last

@@ -485,13 +485,16 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   因为它把电脑开放给网络；端口被占用时副标题会说明原因，`webRemoteFailed`）。应用不在自己的电脑上提供
   网页界面，所以没有给它的开关。轻量模式（`settingsLightweight`，让应用在没有窗口时为其他设备继续运行的开关；
   需要其他设备，关闭时副标题会这么说，`settingsNeedsOtherDevices`）。允许其他设备时，列表增加端口（`settingsWebPort`，文本框，按 Enter 或离开文本框时保存，
-  不是 1024 到 65535 的端口会被拒绝）、公网地址（`settingsWebPublicAddress`，文本框：反向代理、隧道或网关发布
+  不是 1024 到 65535 的端口会被拒绝；换成与当前不同的端口时，有设备配对就先询问，这是破坏性的询问，说明所有已配对的设备都需要重新配对，
+  `webPortConfirmTitle` 与 `webSessionsEndBody`，询问无论怎样关闭，文本框都会重新显示设置里的端口；电脑无法监听的端口会连同原因一起被拒绝，
+  `webPortRefused`，什么也不保存：服务器带着原来的端口和设备继续运行；再次保存设置里已有的端口，会让没能监听它的服务器重试）、公网地址（`settingsWebPublicAddress`，文本框：反向代理、隧道或网关发布
 应用所用的地址，配对链接与二维码会带上它）、公网隧道（`settingsPublish`，先要求确认的开关：Cloudflare 快速隧道；隧道自己结束时，
   副标题会说明它已停止及原因，`settingsPublishEnded`）、
 *配对手机*（`webPair`：本机的地址，以及一个对话框，里面有配对链接的
   二维码、链接本身、本机有多个地址时的地址选择，和 `webPairNew`；网页界面的对话框还显示证书指纹，
   供另一台设备核对），以及证书（`webCertificate`：
-  由应用生成，或用户自己的文件，SHA-256 指纹分行显示且可选中）。有设备配对之后，列表后面多出单独的一组：*已配对设备*（`webDevices`）。
+  由应用生成，或用户自己的文件，SHA-256 指纹分行显示且可选中；更换证书，或改回应用生成的证书，和端口一样在有设备配对时先询问，
+  `webCertificateConfirmTitle`；服务器无法使用的文件会连同原因一起被拒绝，`webCertificateRefused`，什么也不改变）。有设备配对之后，列表后面多出单独的一组：*已配对设备*（`webDevices`）。
   每台设备一行，前面是头像（每行都用同一个图标就分不出谁是谁），标题是设备是什么（`webDeviceBrowser`、`webDeviceGateway`、
   `webDevicePhone` 或 `webDeviceOther`，后面用间隔号接上它自报的内容，如*浏览器 · Firefox · Windows*），各行说明它什么时候配对、
   最近什么时候有请求（`webDeviceSeen`）、从哪个地址配对（`webDeviceFrom`）、由哪台设备邀请（`webDeviceInvitedBy`，那台设备已不再配对时

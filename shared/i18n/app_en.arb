@@ -1709,6 +1709,29 @@
     "description": "Says that the port is not one that can be used.",
     "placeholders": { "min": { "type": "String", "example": "1024" }, "max": { "type": "String", "example": "65535" } }
   },
+  "webPortRefused": "Cannot listen on port {port}: {reason}. Nothing was changed.",
+  "@webPortRefused": {
+    "description": "Says that another port could not be listened on, such as one that another program has, and that the server goes on as it was.",
+    "placeholders": { "port": { "type": "String", "example": "9000" }, "reason": { "type": "String", "example": "bind: address already in use" } }
+  },
+  "webPortConfirmTitle": "Use port {port}?",
+  "@webPortConfirmTitle": {
+    "description": "Asks before the port that other devices connect to is changed, while devices are paired.",
+    "placeholders": { "port": { "type": "String", "example": "9000" } }
+  },
+  "webPortConfirmAction": "Change port",
+  "@webPortConfirmAction": { "description": "Button that changes the port that other devices connect to." },
+  "webCertificateConfirmTitle": "Change the certificate?",
+  "@webCertificateConfirmTitle": { "description": "Asks before the certificate that other devices get is changed, while devices are paired." },
+  "webCertificateConfirmAction": "Change certificate",
+  "@webCertificateConfirmAction": { "description": "Button that changes the certificate that other devices get." },
+  "webSessionsEndBody": "Every paired device loses its connection and has to pair again, with a new link.",
+  "@webSessionsEndBody": { "description": "Says what a change of how other devices connect does to the devices that are paired." },
+  "webCertificateRefused": "Cannot use this certificate: {reason}. Nothing was changed.",
+  "@webCertificateRefused": {
+    "description": "Says that a certificate and its key could not be served with, and that the server goes on as it was.",
+    "placeholders": { "reason": { "type": "String", "example": "tls: private key does not match public key" } }
+  },
   "webPair": "Pair a phone",
   "@webPair": { "description": "Title of the item that shows the code that a phone scans, and of its dialog." },
   "webReachable": "Reachable at {addresses}",

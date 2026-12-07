@@ -16,6 +16,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"net"
 	"slices"
 	"strconv"
@@ -40,6 +41,13 @@ type Web interface {
 	Close()
 	// Status describes the server for other devices.
 	Status() pair.Status
+	// Change saves what change does to the settings of how other devices connect,
+	// and makes the server match them. A port that cannot be listened on and a
+	// certificate that cannot be served with are refused, with a *pair.PortError
+	// and a *pair.CertificateError, before anything is saved, and the server that
+	// runs goes on. Where apply is not nil, the change ends the connections of the
+	// devices that are paired, and the caller must call it to apply the change.
+	Change(change func(*settings.AppSettings)) (status pair.Status, apply func(), err error)
 	// RemoteLink makes a pairing link for a device on the network, with host as
 	// the address of this computer, or the likeliest one when it is empty.
 	RemoteLink(host string) (string, error)
@@ -223,6 +231,65 @@ func (a *App) allowOtherDevices(allow bool) {
 	})
 }
 
+// changeWeb saves a change of how other devices connect through the server, which
+// refuses a port that it cannot listen on and a certificate that it cannot serve
+// with before anything is saved, and goes on serving as it did: the settings then
+// say what is the case, as they do not when a refused change is saved and the
+// server stops for it. It says why a change was refused.
+func (a *App) changeWeb(change func(*settings.AppSettings)) {
+	_, apply, err := a.web.Change(change)
+	if apply != nil {
+		// The change ends the connections of the devices, which nobody has to be
+		// answered before: the application is the one that changes them.
+		apply()
+	}
+	var port *pair.PortError
+	var certificate *pair.CertificateError
+	switch {
+	case err == nil:
+	case errors.As(err, &port):
+		a.notify(a.T("webPortRefused", "port", itoa(port.Port), "reason", port.Err.Error()))
+	case errors.As(err, &certificate):
+		a.notify(a.T("webCertificateRefused", "reason", certificate.Err.Error()))
+	default:
+		a.notify(describeError(err))
+	}
+}
+
+// changeWebAsking is changeWeb for a change that ends the connections of the devices that are paired, which then have to
+// pair again: it asks first while there are any, and says so. question has the title, the label of the button, and what
+// to do when the question is closed, whichever way. A server with no device paired has no connection to end.
+func (a *App) changeWebAsking(id string, question confirmation, change func(*settings.AppSettings)) {
+	question.Body = a.T("webSessionsEndBody")
+	question.Destructive = true
+	question.OnConfirm = func() { a.changeWeb(change) }
+	if len(a.web.Devices()) > 0 {
+		a.confirm(id, question)
+		return
+	}
+	if question.OnClose != nil {
+		question.OnClose()
+	}
+	question.OnConfirm()
+}
+
+// setWebPort moves the server for other devices to port, after the question while devices are paired. The field holds the
+// port of the settings again once the question is closed, and where the port is refused. The port that is set already is
+// no move and asks nothing, but it is saved all the same: it makes a server that could not listen on it try again.
+func (a *App) setWebPort(port int) {
+	revert := func() { a.pages.portText = itoa(a.workspace.Settings.Settings().EffectiveWebPort()) }
+	change := func(s *settings.AppSettings) { s.WebPort = port }
+	if port == a.workspace.Settings.Settings().EffectiveWebPort() {
+		a.changeWeb(change)
+		revert()
+		return
+	}
+	a.changeWebAsking("web-port", confirmation{
+		Title: a.T("webPortConfirmTitle", "port", itoa(port)), ConfirmLabel: a.T("webPortConfirmAction"), Icon: "otherDevices",
+		OnClose: revert,
+	}, change)
+}
+
 // portItem is the port that other devices connect to.
 func (a *App) portItem(k kit.Ctx, current settings.AppSettings) kit.ListItemSpec {
 	// The field shows the port of the settings, also when another device changed it.
@@ -236,7 +303,7 @@ func (a *App) portItem(k kit.Ctx, current settings.AppSettings) kit.ListItemSpec
 			a.notify(a.T("webPortInvalid", "min", itoa(settings.MinWebPort), "max", itoa(settings.MaxWebPort)))
 			return
 		}
-		a.updateSettings(func(s *settings.AppSettings) { s.WebPort = port })
+		a.setWebPort(port)
 	}
 	return kit.ListItemSpec{
 		ID: "web-port", Title: a.T("settingsWebPort"), Subtitle: a.T("settingsWebPortHelp"), Leading: icon(k, "proxy"), Wrap: a.wideSettingsWrap(k),
@@ -264,7 +331,7 @@ func (a *App) publicAddressItem(k kit.Ctx, current settings.AppSettings) kit.Lis
 			return
 		}
 		a.pages.publicAddressSeen = address
-		a.updateSettings(func(s *settings.AppSettings) { s.WebPublicAddress = address })
+		a.changeWeb(func(s *settings.AppSettings) { s.WebPublicAddress = address })
 	}
 	return kit.ListItemSpec{
 		ID: "web-public-address", Title: a.T("settingsWebPublicAddress"), Subtitle: a.T("settingsWebPublicAddressHelp"),
@@ -429,7 +496,7 @@ func (a *App) certificateItem(k kit.Ctx, current settings.AppSettings, status pa
 			mui.Row(k.Context).Gap(gapXS).Children(func() {
 				if custom {
 					kit.IconButton(k, kit.IconButtonSpec{ID: "web-certificate-reset", Icon: "close", Tooltip: a.T("webCertificateReset"), OnClick: func() {
-						a.updateSettings(func(s *settings.AppSettings) { s.WebCertificate, s.WebKey = "", "" })
+						a.changeCertificate("", "")
 					}})
 				}
 				kit.Button(k, kit.ButtonSpec{ID: "web-certificate-button", Kind: kit.TonalButton, Label: a.T("actionBrowse"), OnClick: a.chooseCertificate})
@@ -466,9 +533,18 @@ func fingerprintLines(fingerprint string, perLine int) []string {
 func (a *App) chooseCertificate() {
 	a.choose(chooseOptions{Title: a.T("webCertificateFile"), Initial: a.home(), FilterLabel: a.T("webCertificateFilter"), Extensions: []string{"pem", "crt", "cer"}}, func(certificate string) {
 		a.choose(chooseOptions{Title: a.T("webKeyFile"), Initial: a.home(), FilterLabel: a.T("webCertificateFilter"), Extensions: []string{"pem", "key"}}, func(key string) {
-			a.updateSettings(func(s *settings.AppSettings) { s.WebCertificate, s.WebKey = certificate, key })
+			a.changeCertificate(certificate, key)
 		})
 	})
+}
+
+// changeCertificate makes the server serve with the certificate and the key, or with the one that the application makes where
+// both are empty. A server restarts for it, which ends the connections of the devices that are paired, so it asks while there
+// are any, and a certificate that the server cannot serve with is refused and changes nothing.
+func (a *App) changeCertificate(certificate, key string) {
+	a.changeWebAsking("web-certificate-change", confirmation{
+		Title: a.T("webCertificateConfirmTitle"), ConfirmLabel: a.T("webCertificateConfirmAction"), Icon: "otherDevices",
+	}, func(s *settings.AppSettings) { s.WebCertificate, s.WebKey = certificate, key })
 }
 
 // quitItem ends the application, which closing the window no longer does.

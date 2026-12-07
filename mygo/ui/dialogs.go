@@ -32,13 +32,15 @@ type confirmation struct {
 	// Destructive draws the confirmation in the colour of errors.
 	Destructive bool
 	OnConfirm   func()
+	// OnClose, when set, runs as the dialog closes, whichever way it is answered, before OnConfirm.
+	OnClose func()
 }
 
 // confirm asks the user to confirm an action.
 func (a *App) confirm(id string, question confirmation) {
 	a.env.ShowDialog(id, func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		return kit.DialogSpec{
-			Icon: question.Icon, IconError: question.Destructive, Title: question.Title,
+			Icon: question.Icon, IconError: question.Destructive, Title: question.Title, OnClose: question.OnClose,
 			Content: func() {
 				kit.Label(k, question.Body, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable())
 			},
