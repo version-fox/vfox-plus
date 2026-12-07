@@ -385,7 +385,9 @@ its 877 versions, because only the rows in view are built
   the screens is taken on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in CI too
   (the job `census`): what the text
   engine and the fonts of a platform do to a layout is for a machine of that platform to say. `core` is
-  portable: process termination (a group of processes with `SIGTERM`, then `SIGKILL`, on Unix; a job on Windows), `PATH`
+  portable: process termination (a group of processes with `SIGTERM`, then `SIGKILL`, on Unix; a job on Windows), a process that
+  ends with the application however that ends (`StartBound`: the parent death signal on Linux, a job that ends its processes
+  with its last handle on Windows, nothing on macOS), `PATH`
   splitting (`:` vs `;`), vfox lookup (`vfox` vs `vfox.exe` with Windows fallback
   directories) and the settings location (`~/.config` vs `%APPDATA%`) follow the
   platform.

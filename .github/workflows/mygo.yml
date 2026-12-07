@@ -837,10 +837,12 @@ jobs:
           cd mygo
           go test -count=1 -v -run 'TheSSHOfTheSystem|AClosedQuestion|ThroughAJumpHost|QuestionsThatWait' ./core/env/
       - name: Test the processes and the settings of Windows
+        # The tests of the process that ends with the application (core.StartBound) run here as well: the job that does it on
+        # Windows is code that only a machine of Windows runs, and Linux runs the others with the unit tests.
         if: runner.os == 'Windows'
         working-directory: mygo
         shell: bash
-        run: go test -count=1 -v -run 'Windows|Console' ./core/ ./core/settings/
+        run: go test -count=1 -v -run 'Windows|Console|Bound' ./core/ ./core/settings/
       - name: Test the lock of the tasks
         working-directory: mygo
         shell: bash

@@ -112,7 +112,11 @@ something that publishes it.
   The address is random, such as
   `https://one-two-three.trycloudflare.com`, and changes at every start. It ends when you
   turn the switch off or quit vfox+, and when the tunnel program stops by itself: the switch
-  then shows that the tunnel stopped and why, and the address is gone.
+  then shows that the tunnel stopped and why, and the address is gone. It ends with vfox+ when
+  vfox+ does not end cleanly, too, because it is killed or crashes: on Linux and on Windows the
+  system ends the tunnel program with it. macOS, which vfox+ is not released for, has no such
+  way: a vfox+ that is killed or crashes there leaves the tunnel program running, and its address
+  published, until you end `cloudflared` yourself; ending vfox+ in the ordinary ways ends it.
 
 The tunnel carries the traffic of the gateways, phones and other devices that connect
 through it past Cloudflare; quick tunnels are meant for short-lived use, without a promise

@@ -538,7 +538,19 @@ flowchart TB
   that it downloads once and checks by its SHA-256, `pair/cloudflared.go`), takes the random
   `trycloudflare.com` address that it prints, and ends it with the server. Pairing links and the
   code carry the public address. A tunnel that ends on its own, because `cloudflared` exits, is taken
-  down with its address, and the settings say why (`Status.TunnelError`).
+  down with its address, and the settings say why (`Status.TunnelError`). The program is started with
+  `core.StartBound`, so that it ends with the application however that ends, since a tunnel that
+  outlives it goes on forwarding its address to `127.0.0.1` and the port, which reaches whichever
+  program listens there next. On Linux the kernel sends it SIGKILL when the thread that started it
+  ends (`Pdeathsig`; one goroutine that holds its thread starts the program and waits for it, since a
+  thread of Go ends only when a goroutine that locked it does), and on Windows it runs in a job that
+  ends its processes with the last handle to it (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, in the code
+  of `mygo/core/process_windows.go` that holds the processes of the tasks), which the system closes
+  when the application ends. macOS has neither, so there the program ends when the application stops
+  it: `App.shutDown` closes the host, and the tunnel with it, on every way to quit that runs it (the
+  quit of the window, SIGINT and SIGTERM, which mygo turns into a quit, the end of a session, and
+  `os.Exit` after a failure of the window), and not when the application is killed or crashes, or
+  gets a second signal, which mygo answers by exiting at once.
 - **Settings are applied at once.** `Host` listens to the settings and applies the difference
   (`Host.Apply`); it notifies its own listeners, which the window redraws on and the paired pages
   learn of by a `web` event.

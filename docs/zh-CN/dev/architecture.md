@@ -407,7 +407,13 @@ flowchart TB
   设置里的开关*公网隧道*则改用 Cloudflare 快速隧道发布（`pair.Tunnel`），开启前先确认：应用运行 `cloudflared`（依次取
   `VFOX_PLUS_CLOUDFLARED` 指定的、应用旁边的、下载过的与 `PATH` 上的；都没有时下载一次固定版本并用 SHA-256 校验，
   见 `pair/cloudflared.go`），取它打印的随机 `trycloudflare.com` 地址，随服务器一起结束。配对链接与二维码带的是公网地址。隧道因 `cloudflared` 退出而自己结束时，
-  会连同它的地址一起撤下，设置会说明原因（`Status.TunnelError`）。
+  会连同它的地址一起撤下，设置会说明原因（`Status.TunnelError`）。程序用 `core.StartBound` 启动，所以无论应用怎样结束，它都会随应用结束：
+  比应用活得更久的隧道会继续把它的地址转发到 `127.0.0.1` 和那个端口，下一个监听该端口的程序就会被它连到。在 Linux 上，启动它的线程
+  结束时内核会向它发 SIGKILL（`Pdeathsig`；由一个守着自己线程的 goroutine 启动程序并等它结束，因为 Go 的线程只有在锁定它的 goroutine
+  结束时才会结束），在 Windows 上它运行在一个作业里，该作业在最后一个句柄关闭时结束其中的进程（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，
+  代码在 `mygo/core/process_windows.go`，和容纳任务进程的作业是同一份），应用结束时由系统关闭这个句柄。macOS 两者都没有，那里的程序只在应用
+  让它结束时才结束：`App.shutDown` 会关闭 host，隧道随之结束，凡是会运行它的退出方式都一样（窗口退出、mygo 当作退出的 SIGINT 与 SIGTERM、
+  会话结束、窗口失败后的 `os.Exit`）；应用被强行结束或崩溃，或收到第二个信号（mygo 会立即退出）时则不会。
 - **设置立即生效。**`Host` 监听设置并应用差异（`Host.Apply`）；它再通知自己的监听者，窗口据此重绘，已配对的页面通过
   `web` 事件得知。
 - **已配对的页面**可以改变其他设备如何连接，并退出应用（`PUT /api/web`、`POST /api/quit`，仅限同源且已配对）。会结束它们自己

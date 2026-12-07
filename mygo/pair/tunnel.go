@@ -62,7 +62,8 @@ var (
 )
 
 // Tunnel is a quick tunnel of Cloudflare in front of the server for other
-// devices: a random https address, no account, for as long as it runs.
+// devices: a random https address, no account, for as long as it runs, and no
+// longer than the application does (core.StartBound).
 type Tunnel struct {
 	cancel context.CancelFunc
 	// announced is closed once cloudflared has announced its address, and done once it has exited.
@@ -94,12 +95,15 @@ func PublishTunnel(ctx context.Context, port int) (*Tunnel, error) {
 	log := &lineWriter{line: tunnel.read}
 	cmd.Stderr = log
 	cmd.WaitDelay = tunnelDrain
-	if err := cmd.Start(); err != nil {
+	// The tunnel ends with the application, however that ends: a tunnel that outlives it goes on forwarding its address to
+	// 127.0.0.1 and the port, which reaches whichever program listens there next.
+	process, err := core.StartBound(cmd)
+	if err != nil {
 		cancel()
 		return nil, err
 	}
 	go func() {
-		err := cmd.Wait()
+		err := process.Wait()
 		cancel()
 		log.flush()
 		tunnel.exited(err)

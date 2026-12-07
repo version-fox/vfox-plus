@@ -269,7 +269,8 @@ func (a *App) Run() {
 	if !a.allowsSeveralInstances() && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
-	// Only the application that runs serves other devices.
+	// Only the application that runs serves other devices. It stops in shutDown, as the application quits, and here
+	// again for a way out of Run that does not pass there.
 	a.web.Start()
 	defer a.web.Close()
 	mygo.App.OnWindowAllClosed(a.windowsClosed)
@@ -296,11 +297,16 @@ func (a *App) Run() {
 	}
 }
 
-// shutDown ends what the application has running, as it quits. Nobody answers a
-// question of ssh any more, so that each ssh that asks ends; the tasks end over
-// the connections that the application holds, and then the connections; and
-// nothing of the sign-ins stays.
+// shutDown ends what the application has running, as it quits. The server for
+// other devices ends first, and the tunnel that publishes it with it: what reaches
+// the computer from outside is not to wait for the rest, and it is not to wait for
+// what the application defers either, which os.Exit after a failure of the window
+// and a session that the system ends do not run. Nobody answers a question of ssh
+// any more, so that each ssh that asks ends; the tasks end over the connections
+// that the application holds, and then the connections; and nothing of the
+// sign-ins stays.
 func (a *App) shutDown() {
+	a.web.Close()
 	a.sshAuth.Refuse()
 	a.workspace.Quit()
 	a.sshAuth.Close()
