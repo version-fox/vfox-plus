@@ -268,7 +268,8 @@ too:
 
 - **Install by name.** `latest` installs the newest stable release. A pre-release installs
   by its name, such as `4.0.0-rc-7`. For PHP, `latest` is the newest release, which on
-  Windows is the thread-safe build.
+  Windows is the thread-safe build, and a line such as `8.4`, or a major such as `8`,
+  installs its newest release.
 - **PHP builds.** On Linux and macOS a plain version is the non-thread-safe build; `-zts` names the
   thread-safe one, as in
   `8.5.12-zts`, and `vfox search php` does not list `-zts` builds. On Windows a plain
@@ -290,10 +291,13 @@ too:
 - **Java runtime.** Maven runs on a Java runtime that the plugin does not install: put a JDK
   on `PATH` or set `JAVA_HOME`. Maven 1.1 runs on JDK 8 only.
 - **Build time.** On Linux and macOS, PHP is compiled from its source, which takes a while.
-  The build checks its dependencies first and names any missing packages, so nothing is
-  compiled before a missing one is reported.
-- **Windows runtime.** On Windows the install adds the Visual C++ 2015-2022 runtime when it
-  is missing, after Windows asks for permission.
+  On Linux the build checks its dependencies first and names any missing packages, so nothing
+  is compiled before a missing one is reported. On macOS it uses the libraries of Homebrew and
+  stops where Homebrew is missing.
+- **Windows runtime.** On Windows the install adds the Visual C++ 2015-2026 runtime when it
+  is missing or older than the PHP build needs, after Windows asks for permission. PHP 8.6,
+  for instance, is built with Visual Studio 2026 and needs a newer runtime than the one that
+  Visual Studio 2022 brings.
 
 ### Dart, Kotlin and .NET
 
