@@ -30,7 +30,9 @@
 // of different versions may disagree about them.
 //
 // A browser is paired with the gateway as it is with an instance, with a one-time link that
-// the gateway prints when it starts, and has a session of its own. What the gateway serves
+// the gateway prints when it starts, and has a session of its own, which the gateway keeps in
+// the record of devices that the instances keep (pair.Registry): the page of a paired browser
+// lists the browsers, and revokes them or signs this one out. What the gateway serves
 // itself is the pairing of the browsers (/auth/connect/), the page that says to which instance
 // it is paired and pairs it with another (/ and /gateway/), /api/token for the second browser,
 // the page of the interface (/app) and its manifest; every other route, under /api/, is the

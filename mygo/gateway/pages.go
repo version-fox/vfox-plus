@@ -19,12 +19,15 @@ import (
 	_ "embed"
 	"html/template"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // The pages the gateway serves itself, one template (pages.html) with a part for each. They are forms that post to the
 // gateway, drawn with the tokens and the components of the web interface (pages.css) in one language at a time (texts.go,
-// language.go): the page of a browser that is not paired, the page of one that is, the fingerprint of a certificate that
+// language.go): the page of a browser that is not paired, the page of one that is, with the browsers that are paired, the
+// fingerprint of a certificate that
 // nobody vouches for, the link of another browser, the question before the gateway forgets its instance, and every answer
 // that refuses one of these with a reason. The only script that they have shows the buttons that copy (pages.js).
 const (
@@ -87,6 +90,8 @@ type view struct {
 	Link string
 	// Problem is what went wrong with the last thing asked.
 	Problem *problem
+	// Browsers are the browsers that are paired with the gateway, the one that paired first first (home only).
+	Browsers []browserRow
 	// Switch says how the person changes the language on a page that is the answer to a form: with the form that shows the same
 	// page again (language.go). On a page that can be asked for again the language is chosen by a link to the page itself, to
 	// which Here is the path.
@@ -98,6 +103,34 @@ type view struct {
 	Nonce   string
 	Favicon template.HTML
 	Logo    template.HTML
+}
+
+// browserRow is a browser that is paired with the gateway, as the page of a paired browser lists it.
+type browserRow struct {
+	// ID names it in the form that revokes it; Name and Address are what the gateway knows it by: the browser and the
+	// system that its User-Agent said, in every language the same, and where it paired from.
+	ID, Name, Address string
+	// Paired and Seen are how long ago it paired, and asked for something last.
+	Paired, Seen time.Duration
+	// Current marks the browser that asks, which signs out where the others are revoked.
+	Current bool
+}
+
+// Ago says how long ago something was that happened d ago, in the language of the page: in minutes within an hour, and
+// else in hours, as a session of a browser lasts a day.
+func (v *view) Ago(d time.Duration) string {
+	switch minutes := int(d / time.Minute); {
+	case minutes < 1:
+		return v.text("agoNow")
+	case minutes == 1:
+		return v.text("agoMinute")
+	case minutes < 60:
+		return strings.ReplaceAll(v.text("agoMinutes"), "{n}", strconv.Itoa(minutes))
+	case minutes < 120:
+		return v.text("agoHour")
+	default:
+		return strings.ReplaceAll(v.text("agoHours"), "{n}", strconv.Itoa(minutes/60))
+	}
 }
 
 // switchForm is the form that changes the language of a page that cannot be asked for again, which is the answer to a form: it

@@ -863,7 +863,8 @@ flowchart LR
   names another host, and the gateway has checked the origin against its own, with
   `http.CrossOriginProtection`, before it forwards), and the `Set-Cookie` of the answers.
 - **Its own pages.** The pages that the gateway serves itself are one template (`pages.html`) with a part for each: the intro
-  for a browser that is not paired, the page of one that is (paired with an instance, with none, or with a session that ended),
+  for a browser that is not paired, the page of one that is (paired with an instance, with none, or with a session that ended,
+  and the browsers that are paired with the gateway, which a form of it revokes, `POST /gateway/revoke`),
   the fingerprint to compare, the link of another browser, the question before the gateway forgets its instance, and the answer
   to every request that is refused (`400`, `401`, `403`, `404`, `405`, `408`, `413`), which says why and what to do. They are
   server-rendered forms drawn in the [design system](design-system.md#the-pages-of-the-gateway) of the interface (`pages.css`, with

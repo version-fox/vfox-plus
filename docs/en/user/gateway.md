@@ -77,6 +77,14 @@ from nothing each time the container is made.
      vfox-plus is not told: it keeps listing the gateway under *Paired devices* until you
      revoke it there or its session ends. Choose *Forget* to do it, or *Cancel*.
 
+   Under the list, *Paired browsers* lists every browser that is paired with the gateway: by
+   its browser and system (*Firefox · Windows*), when it paired and last asked for something,
+   and where from, with *This browser* on the one that you are using. *Revoke* ends the
+   session of another browser at once, and those of the browsers that were paired with a link
+   that it made, which is what to do with a browser that you shared a link with by mistake, or
+   a laptop that you lost; the others stay paired. *Sign out* does the same for the browser
+   that you are using. Either needs a new link to be paired again.
+
    | The interface of vfox-plus, through the gateway | The page of a gateway that is paired |
    | --- | --- |
    | ![The interface of vfox-plus in a browser, served through the gateway](https://iili.io/oxHrmiP.png) | ![The page of the gateway once it is paired: the address of vfox-plus and the certificate that it trusts](https://iili.io/oxH4xgn.png) |

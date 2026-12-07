@@ -189,6 +189,8 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("/gateway/invite", methods("POST"))
 	mux.HandleFunc("POST /gateway/language", g.serveLanguage)
 	mux.HandleFunc("/gateway/language", methods("POST"))
+	mux.HandleFunc("POST /gateway/revoke", g.serveRevoke)
+	mux.HandleFunc("/gateway/revoke", methods("POST"))
 	mux.HandleFunc("GET /gateway/forget", g.serveForgetPage)
 	mux.HandleFunc("POST /gateway/forget", g.serveForget)
 	mux.HandleFunc("/gateway/forget", methods("GET, HEAD, POST"))
@@ -352,7 +354,7 @@ func (g *Gateway) serveHome(writer http.ResponseWriter, request *http.Request) {
 }
 
 // renderHome shows the page of a paired browser, with what went wrong with the last thing it asked, and the link that it
-// pasted, which the field keeps for the person to correct.
+// pasted, which the field keeps for the person to correct, and the browsers that are paired with the gateway.
 func (g *Gateway) renderHome(writer http.ResponseWriter, request *http.Request, status int, found *problem, link string) {
 	page := view{Page: pageHome, State: stateUnpaired, Problem: found, Link: link}
 	if up := g.current(); up != nil {
@@ -362,7 +364,23 @@ func (g *Gateway) renderHome(writer http.ResponseWriter, request *http.Request, 
 			page.State = statePaired
 		}
 	}
+	current, _ := g.browsers.DeviceOf(request)
+	now := g.now()
+	for _, browser := range g.browsers.Devices() {
+		page.Browsers = append(page.Browsers, browserRow{
+			ID: browser.ID, Name: browser.Name, Address: browser.Address,
+			Paired: now.Sub(browser.PairedAt), Seen: now.Sub(browser.LastSeen), Current: browser.ID == current,
+		})
+	}
 	render(writer, request, status, page)
+}
+
+// now is the time of the gateway: that of its clock, which the tests move.
+func (g *Gateway) now() time.Time {
+	if g.options.clock != nil {
+		return g.options.clock()
+	}
+	return time.Now()
 }
 
 // serveNotFound answers a path that is none of the gateway's.
@@ -510,6 +528,29 @@ func (g *Gateway) serveInvite(writer http.ResponseWriter, request *http.Request)
 	}
 	render(writer, request, http.StatusOK, view{Page: pageInvite, Link: link,
 		Switch: &switchForm{Fields: []formField{{"page", pageInvite}, {"link", link}}}})
+}
+
+// serveRevoke ends the session of the browser that the form names, and those of the browsers that were paired with a link
+// that it made, with the links that they made: what Revoke asks for, and Sign out, which names the browser that asks. A
+// browser that is not paired any more is gone already. The browser that asks is taken back to the page of the gateway,
+// which is the first page if it ended its own session, and then its cookie goes too.
+func (g *Gateway) serveRevoke(writer http.ResponseWriter, request *http.Request) {
+	if !g.authorize(writer, request) {
+		return
+	}
+	g.browsers.Revoke(request.PostFormValue("id"))
+	if !g.paired(request) {
+		http.SetCookie(writer, &http.Cookie{
+			Name:     g.cookieName(),
+			Path:     "/",
+			MaxAge:   -1,
+			Secure:   true,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+		})
+	}
+	remember(writer, request)
+	http.Redirect(writer, request, "/", http.StatusSeeOther)
 }
 
 // serveForgetPage asks before the gateway forgets its instance: it says what happens, and changes nothing. The question is a

@@ -162,7 +162,21 @@ be read by a person, is in data- attributes of the body, so that the words of a 
 <a class="btn warn" href="/gateway/forget">{{.T "forgetButton"}}</a>
 </li>{{end}}
 </ul>{{end}}
+{{template "browsers" .}}
 {{end}}
+
+{{define "browsers"}}{{with .Browsers}}<p class="caption">{{$.T "browsersTitle"}}</p>
+<ul class="list">
+{{- range .}}
+<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-devices"/></svg></span>
+<div class="grow"><h2 class="t">{{if .Name}}{{.Name}}{{else}}{{$.T "browserUnnamed"}}{{end}}</h2>
+<p class="s">{{if .Current}}{{$.T "browserThis"}} · {{end}}{{$.T "browserSeen" "paired" ($.Ago .Paired) "seen" ($.Ago .Seen)}}{{with .Address}} · {{$.T "browserFrom" "address" .}}{{end}}</p></div>
+<form method="post" action="/gateway/revoke"><input type="hidden" name="id" value="{{.ID}}">{{if .Current}}<button class="btn outline" type="submit">{{$.T "signOut"}}</button>{{else}}<button class="btn warn" type="submit">{{$.T "revoke"}}</button>{{end}}</form>
+</li>
+{{- end}}
+</ul>
+<p class="note">{{$.T "browsersNote"}}</p>{{end}}{{end}}
 
 {{define "trust"}}
 {{if .Changed}}<div class="alert" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-warning"/></svg><div class="text"><p>{{.T "trustChanged"}}</p></div></div>{{end}}
