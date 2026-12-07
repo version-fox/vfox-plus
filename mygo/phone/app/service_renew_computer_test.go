@@ -281,15 +281,16 @@ func (c *computer) accepts(t *testing.T, session string) bool {
 	return response.StatusCode == http.StatusOK
 }
 
-// pairPhone pairs a phone with the server, as following a link of it does, and saves the computer, at the address of the
-// proxy, and the session in stores of the test. It returns the stores, and the session.
+// pairPhone pairs a phone with the server, as the phone does with a link of it, by a POST of the link (a GET only shows
+// what the link is), and saves the computer, at the address of the proxy, and the session in stores of the test. It
+// returns the stores, and the session.
 func (c *computer) pairPhone(t *testing.T) (store.ServerStore, store.SessionStore, string) {
 	t.Helper()
 	_, link, err := c.server.NewToken()
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, link, nil)
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, link, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
