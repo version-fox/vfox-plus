@@ -365,6 +365,10 @@ func (a *App) showWindow() {
 // is what it would keep running for: then the application goes on without its
 // window, and the server for other devices and the tasks with it.
 func (a *App) windowsClosed() {
+	// The field that had the focus is left with the window, which builds nothing
+	// more: what the person typed into it is saved as leaving it saves it, before the
+	// pages that hold it are let go of or the application ends.
+	a.env.Leave()
 	if !a.keepsRunning() {
 		a.desktop.quit()
 		return

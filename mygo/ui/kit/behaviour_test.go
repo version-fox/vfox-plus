@@ -17,6 +17,7 @@ package kit
 import (
 	"image"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -586,6 +587,61 @@ func TestSnackbarsShowForAWhileAndReplaceEachOther(t *testing.T) {
 	h.tester.Advance(time.Second)
 	if h.tester.HasText("Stay") {
 		t.Error("the registry closes the snack bar")
+	}
+}
+
+// A field that goes with the focus, with its page, is left all the same: what it does then runs once, at the next build,
+// with the text that the person typed. Only a build of the field called it, and the field was built no more. A field
+// whose window goes is left as the window goes (Env.Leave), and a field that was left is not left again.
+func TestAFieldThatGoesWithTheFocusIsLeft(t *testing.T) {
+	var blurred []string
+	shown := true
+	h := newTested(t, 600, 400, func(c Ctx) {
+		Column(c).Padding(16).Gap(16).Children(func() {
+			if shown {
+				TextField(c, TextFieldSpec{ID: "mirror", Label: "Mirror", OnBlur: func(text string) { blurred = append(blurred, text) }})
+			}
+			TextField(c, TextFieldSpec{ID: "other", Label: "Other"})
+		})
+	})
+	h.tester.Frame()
+	h.click("Mirror")
+	h.tester.Type("https://gh-proxy.org/")
+	h.tester.Advance(time.Second)
+	if len(blurred) != 0 {
+		t.Fatalf("a field that has the focus was left: %q", blurred)
+	}
+	shown = false
+	h.tester.Frame()
+	h.tester.Frame()
+	h.tester.Advance(time.Second)
+	if want := []string{"https://gh-proxy.org/"}; !slices.Equal(blurred, want) {
+		t.Fatalf("a field that went with the focus was left with %q, want %q", blurred, want)
+	}
+
+	// The window goes with the field, and nothing is built any more.
+	shown, blurred = true, nil
+	h.tester.Frame()
+	h.click("Mirror")
+	h.tester.Type("/x")
+	h.tester.Advance(time.Second)
+	h.env.Leave()
+	h.env.Leave()
+	if want := []string{"/x"}; !slices.Equal(blurred, want) {
+		t.Fatalf("a field whose window went was left with %q, want %q", blurred, want)
+	}
+
+	// A field that the person left, and that goes then, was left once.
+	shown, blurred = true, nil
+	h.tester.Frame()
+	h.click("Mirror")
+	h.click("Other")
+	shown = false
+	h.tester.Frame()
+	h.tester.Frame()
+	h.env.Leave()
+	if len(blurred) != 1 {
+		t.Errorf("a field that was left once was left %d times: %q", len(blurred), blurred)
 	}
 }
 

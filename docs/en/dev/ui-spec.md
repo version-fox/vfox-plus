@@ -881,6 +881,10 @@ Grouped in segmented lists:
   and the vfox documentation, and the open-source licenses of the dependencies,
   including the bundled Material Symbols icons (Apache-2.0, Google).
 
+A text field that is saved when it is left is left, too, when it goes while it has the focus: with its section, as the port
+does when another device turns other devices off, and with the window, before the application quits or runs on without it.
+What the person typed into it is saved then, as leaving it saves it (`kit.Env.Leave`).
+
 ## Accessibility
 
 - Every icon-only button has a tooltip, which also serves as its accessible

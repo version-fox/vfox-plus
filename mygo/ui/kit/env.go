@@ -92,7 +92,11 @@ type Env struct {
 	// where nothing asks.
 	Painting func()
 
-	frame   uint64
+	frame uint64
+	// editing is the text field that had the focus in the last build, and what it does
+	// when it loses the focus; nil where none has it, or where the one that has it does
+	// nothing then.
+	editing *editing
 	dialogs []*dialogEntry
 	// dialogGone is whether the last build took a dialog away (see
 	// LayoutDialogs).
@@ -125,11 +129,38 @@ func (e *Env) PaintsAgain() {
 }
 
 // Begin prepares a build of the view: the registry of the previous build is
-// forgotten, and the context of mygo is joined with the environment.
+// forgotten, and the context of mygo is joined with the environment. A text field
+// that had the focus and that the previous build did not build, as one of a page that
+// it left, lost the focus with it, which no build of the field could see: what the
+// field does then runs first (see Leave).
 func (e *Env) Begin(c *ui.Context) Ctx {
+	if e.editing != nil && e.editing.frame != e.frame {
+		e.Leave()
+	}
 	e.frame++
 	e.Reg.begin()
 	return Ctx{Context: c, Env: e}
+}
+
+// editing is a text field that has the focus.
+type editing struct {
+	// frame is the build that built it last, and field its state.
+	frame uint64
+	field *fieldState
+	// blur is what the field does when it loses the focus, with its text then
+	// (TextFieldSpec.OnBlur).
+	blur func()
+}
+
+// Leave takes the focus from the text field that has it, for what it does then
+// (TextFieldSpec.OnBlur), which runs once, with its text: a field saves what the
+// person typed when it is left. The application calls it before its window goes,
+// which takes the field with it, and builds nothing more.
+func (e *Env) Leave() {
+	if editing := e.editing; editing != nil {
+		e.editing = nil
+		editing.blur()
+	}
 }
 
 // Frame is the number of the build in progress.

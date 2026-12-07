@@ -26,6 +26,7 @@ import (
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
+	"github.com/version-fox/vfox-plus/mygo/pair"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -266,6 +267,70 @@ func TestTheUpdateMirrorIsSavedWhenItsFieldIsLeft(t *testing.T) {
 	if got := mirror(); got != "https://mirror.example/" {
 		t.Errorf("the mirror is %q", got)
 	}
+}
+
+// What the person typed into a field of the settings that saves it when it is left is saved when the field goes with the
+// focus: with the window, as the application quits or runs on without it, and with its section, as when another device
+// turns other devices off. Only a build of the field saved it, and none came: the mirror typed before the window was
+// closed was gone.
+func TestAFieldOfTheSettingsSavesWhatItHoldsWhenItGoesWithTheFocus(t *testing.T) {
+	typeMirror := func(ta *testApp) {
+		t.Helper()
+		ta.clickInto(ta.updateMirrorField())
+		ta.tester.Type("https://gh-proxy.org/")
+		ta.settle()
+		if got := ta.app.workspace.Settings.Settings().UpdateMirror; got != "" {
+			t.Fatalf("a field that has the focus saved %q", got)
+		}
+	}
+	serving := func(t *testing.T) *testApp {
+		t.Helper()
+		ta := newTestApp(t, testsupport.FixtureRunner(), windowWidth, 3000, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+		ta.start()
+		ta.updateSettings(func(s *settings.AppSettings) {
+			s.WebRemote, s.WebPort, s.Lightweight = true, testsupport.FreePort(t), true
+		})
+		ta.waitFor("other devices", func(status pair.Status) bool { return status.Remote })
+		ta.button("Settings")
+		return ta
+	}
+
+	t.Run("the window closes, and the application quits", func(t *testing.T) {
+		ta := tallSettings(t, testsupport.FixtureRunner())
+		typeMirror(ta)
+		ta.app.windowsClosed()
+		if got := ta.app.workspace.Settings.Settings().UpdateMirror; ta.desktop.quits != 1 || got != "https://gh-proxy.org/" {
+			t.Errorf("%d quits, and the mirror is %q", ta.desktop.quits, got)
+		}
+	})
+
+	t.Run("the window closes, and the application runs on without it", func(t *testing.T) {
+		ta := serving(t)
+		typeMirror(ta)
+		ta.app.windowsClosed()
+		if got := ta.app.workspace.Settings.Settings().UpdateMirror; ta.desktop.quits != 0 || got != "https://gh-proxy.org/" {
+			t.Errorf("%d quits, and the mirror is %q", ta.desktop.quits, got)
+		}
+	})
+
+	t.Run("another device turns other devices off, and the port goes", func(t *testing.T) {
+		ta := serving(t)
+		field, ok := ta.fieldIn("Port")
+		if !ok {
+			t.Fatalf("no field for the port: %q", ta.texts())
+		}
+		ta.clickInto(field)
+		port := testsupport.FreePort(t)
+		ta.fill(field, itoa(port), false)
+		ta.updateSettings(func(s *settings.AppSettings) { s.WebRemote = false })
+		ta.settle()
+		if _, ok := ta.fieldIn("Port"); ok {
+			t.Fatal("the field of the port is there while other devices are off")
+		}
+		if got := ta.app.workspace.Settings.Settings().WebPort; got != port {
+			t.Errorf("the port is %d, want %d", got, port)
+		}
+	})
 }
 
 // refusingStore keeps what it saves, and refuses to save while it has a reason, as a folder of the settings that

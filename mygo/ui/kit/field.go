@@ -45,7 +45,9 @@ type TextFieldSpec struct {
 	OnChange func(text string)
 	// OnSubmit runs with the text when the user presses Enter.
 	OnSubmit func(text string)
-	// OnBlur runs with the text when the field loses the focus.
+	// OnBlur runs with the text when the field loses the focus, also when it goes
+	// with the focus: with its page, at the next build, and with its window (see
+	// Env.Leave).
 	OnBlur func(text string)
 	// LeadingIcon is an icon before the text.
 	LeadingIcon string
@@ -279,8 +281,20 @@ func TextField(c Ctx, f TextFieldSpec) ui.Element {
 			}
 		})
 		focusedNow := input.Focused()
-		if st.wasFocus && !focusedNow && f.OnBlur != nil {
-			f.OnBlur(*buf)
+		switch {
+		case focusedNow && f.OnBlur != nil:
+			// A field that goes with the focus, with its page or its window, is built no
+			// more, and cannot see that it lost it: the environment does it for the field
+			// (Env.Begin, Env.Leave).
+			blur := f.OnBlur
+			c.Env.editing = &editing{frame: c.Env.frame, field: st, blur: func() { blur(*buf) }}
+		case st.wasFocus && !focusedNow:
+			if c.Env.editing != nil && c.Env.editing.field == st {
+				c.Env.editing = nil
+			}
+			if f.OnBlur != nil {
+				f.OnBlur(*buf)
+			}
 		}
 		if focusedNow != st.wasFocus {
 			st.wasFocus = focusedNow
