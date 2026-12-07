@@ -405,6 +405,11 @@ rm -rf $demo /tmp/shot-home /tmp/shot-gateway /tmp/shot.txt /tmp/demo-settings.j
 Testing 156 把 `--window 412,915` 拍成了 500×715 的图，同版本的
 `chrome-headless-shell` 恰好是 412×915，尺寸不对时用 `--chrome` 传它。
 
+工具的 Chrome 保留自己的沙箱；只有以 root 身份运行或在容器里时，它用不了沙箱，才不带沙箱运行。`--no-sandbox`
+让它在其他不允许 Chrome 使用沙箱的电脑上也不带沙箱运行，比如内核不让它创建沙箱所需命名空间的电脑。它接受网关那张
+没有人签名的证书，因此只去本机的网关：`--server` 与 `--pairing` 必须是回环接口上的地址（`localhost`、`127.0.0.1`、
+`[::1]`），别的地址在工具启动 Chrome 之前就被拒绝。
+
 场景 `install-vfox` 用于没有 vfox 的电脑（设置中的 `vfoxExecutable` 并不存在）：它打开安装 vfox 的对话框。
 
 **网关。** `vfxtool gateway-shots` 拍它各页的图：它做 `vfxtool gateway-check` 做的事（见[实现指南](implementation-mygo.md)），
@@ -427,7 +432,8 @@ unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
   /tmp/vfxtool gateway-shots --binary /tmp/vfox-plus-gateway --output /tmp/gateway-shots /tmp/vfox-plus-e2e'
 ```
 
-（应用的构建就是上面那个；要在仓库根目录运行，命令靠它找假 vfox 的夹具；`--chrome` 和 `webheap` 一样指定 Chrome。）
+（应用的构建就是上面那个；要在仓库根目录运行，命令靠它找假 vfox 的夹具；`--chrome` 和 `webheap` 一样指定 Chrome，
+`--no-sandbox` 也和那里一样让它不带沙箱运行。）
 
 **Android。** [手机端 App 指南](../user/android.md)用的图来自手动触发的 [`phone.yml`](../../../.github/workflows/phone.yml) `emulator` 任务（在它的页面点 *Run workflow*，或 `gh workflow run phone.yml --ref BRANCH`）；Pull Request 与推送不拍图：它们曾在第二次运行里对着一台小机器拍图，把应用再走一遍同样的标签页，占了任务 25 分钟里的 12 分钟。任务驱动应用，重新安装、对着它自己的电脑：桌面应用对着假 vfox 的端到端构建，由 [`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh) 按拍桌面图的做法启动：独立的家目录，一份名为 `vfox` 的 `vfxtool` 副本排在 `PATH` 最前，设 `VFOX_PLUS_FIXTURES`、`VFOX_PLUS_FAKE_INVENTORY`，以及该机器的项目（`vfxtool demo-projects` 创建它们，并写进该家目录的设置）。`VFOX_PLUS_E2E_ADDRESSES=10.0.2.2` 是模拟器访问运行器用的地址。这次运行对着 `profiles`（装了 Node.js、Java 与 Flutter 的机器，两个项目）测量应用的内存（见[手机端应用](memory.md#手机端应用)），所以无论图里拍什么，内存都对着同一台电脑测量。手动触发时随后拍图，对着 `official`（装满官方插件的机器及其五个项目，也就是桌面图里的那台），所以各标签页里有的与真人看到的一样，并使用单独的模拟器。测内存那次的模拟器用 SwiftShader 绘制（`-gpu swiftshader_indirect`），与内存报告用来对比的 `main` 上的运行相同。拍指南用图的那台用 `-gpu lavapipe` 启动，此时应用所用的 OpenGL ES 由 ANGLE 在 SwiftShader 的 Vulkan 上绘制，Vulkan 由 Mesa 的 lavapipe 绘制：用 SwiftShader 自带的 OpenGL ES 渲染器时，屏幕上画着 20 个插件的地图，模拟器进程会退出或卡死。测内存的那次运行若因模拟器坏掉而失败（[`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)），就换一台新模拟器再跑一次：滚动带地图的概览时，模拟器进程退出过，System UI 也曾连续几分钟不响应；启动后处理器被抢光的模拟器上，安卓曾因 `system_server` 结束而带着所有应用一起重启；还有一台移动网络始终没有起来、WiFi 又时断时续的模拟器，最后没有任何网络能连上电脑。拍指南用图的模拟器运行 AOSP 的系统镜像（`default`），其中没有 Google 应用在首次启动后与这种更慢的绘制争抢处理器，导航方式为手势。绘制仍然很慢，这样的运行可能因系统提示进程无响应而失败：重新触发即可。之前测内存的那次运行即使失败，指南的图仍照常拍。模拟器失败时，任务会打印运行器的核心转储记录与内核日志里与它有关的内容。每次运行都运行 `vfxtool measure-apk`，第二次带 `--pictures DIR`。带 `--loopback-link-file` 与 `--link-host` 时，该工具先经回环服务器与那台电脑配对、允许其他设备，之后每打开一次配对链接，都向电脑要一个给 `10.0.2.2` 的新链接。带 `--mobile-network` 时，从配对会话起设备只用它的移动网络：某些模拟器上它模拟的 WiFi 每隔几秒就掉线，在两种网络之间每切换一次，应用的连接就断一次。切换网络的命令失败时会重新下达（系统重启模拟器的电话进程期间就失败过）；切换不了、或这样连不上电脑时，保留 WiFi。它安装 APK，冷启动应用，再经深链 `vfoxplus://pair?link=…` 与它配对：点按*信任并配对*，逐个访问四个标签页，并为每个标签页保存一张截图与一份无障碍树的导出。配对成功后，应用在日志里写一行 `vfoxplus: paired host=… fingerprint=…`，`measure-apk` 等的就是这一行。首屏是构件 `screenshot-android`；标签页的截图与导出、手动触发的那次运行拍图时的（在 `shots-of-the-pictures` 里）、桌面应用的日志、应用的日志，以及配对后的内存，是构件 `phone-e2e-android`。
 

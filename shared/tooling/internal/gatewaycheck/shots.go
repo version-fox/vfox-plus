@@ -41,7 +41,7 @@ import (
 // English and in Simplified Chinese (the names of the Chinese ones begin with zh-), in the light theme or, with --dark,
 // the dark one, as wide as a column or, with --width, as a phone.
 
-const shotsUsage = "Usage: gateway-shots --binary FILE --output DIR [--chrome FILE] [--dark] [--width PIXELS] <application command...>"
+const shotsUsage = "Usage: gateway-shots --binary FILE --output DIR [--chrome FILE] [--no-sandbox] [--dark] [--width PIXELS] <application command...>"
 
 // documentationAddress is the address of the computer in the pictures of the documentation: the address that
 // the end-to-end build of the application is told to give (VFOX_PLUS_E2E_ADDRESSES, the same as the
@@ -108,6 +108,8 @@ func Shots(args []string) error {
 	binaryFlag := flags.String("binary", "", "the program of the gateway (go build ./cmd/vfox-plus-gateway in mygo); it listens on port 8080 of this computer")
 	outputFlag := flags.String("output", "", "the directory that gets the pictures")
 	chromeFlag := flags.String("chrome", "", "the Chrome to drive (default: $CHROME_BIN, then one in PATH)")
+	noSandboxFlag := flags.Bool("no-sandbox", false, "start Chrome without its sandbox, on a computer that does not let it have one "+
+		"(as root and in a container it goes without by itself)")
 	darkFlag := flags.Bool("dark", false, "take the pictures of the pages in the dark theme, as a browser that prefers it shows them")
 	widthFlag := flags.Int("width", pageWidth, "the width of the pictures of the pages, in pixels (360 is a phone)")
 	if err := flags.Parse(args); err != nil {
@@ -146,7 +148,7 @@ func Shots(args []string) error {
 	}
 	taker := &shots{
 		check:   &check{program: &binary{path: program, home: filepath.Join(dir, "gateway-home")}, linkFile: filepath.Join(dir, "link.txt")},
-		browser: browser, output: output, dark: *darkFlag, width: *widthFlag,
+		browser: browser, noSandbox: *noSandboxFlag, output: output, dark: *darkFlag, width: *widthFlag,
 	}
 	return appsession.RunScenario(appsession.Config{
 		Name: "gateway-shots", Command: command, Fixtures: appsession.FixturesDir(root),
@@ -160,10 +162,11 @@ func Shots(args []string) error {
 // shots is one run: the application and the gateway of a check, and the browser that takes the pictures.
 type shots struct {
 	*check
-	browser string // the Chrome to drive.
-	output  string // where the pictures go.
-	dark    bool   // whether the browser prefers the dark theme.
-	width   int    // how wide the pictures of the pages of the gateway are.
+	browser   string // the Chrome to drive.
+	noSandbox bool   // whether it goes without its sandbox.
+	output    string // where the pictures go.
+	dark      bool   // whether the browser prefers the dark theme.
+	width     int    // how wide the pictures of the pages of the gateway are.
 }
 
 // scenario starts the application and the gateway the way the check does, and takes the pictures.
@@ -220,7 +223,7 @@ func speaks(tag string) string { return fmt.Sprintf("document.documentElement.la
 func (c *shots) take(remote string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), shotsTimeout)
 	defer cancel()
-	tab, closeBrowser := openBrowser(ctx, c.browser)
+	tab, closeBrowser := openBrowser(ctx, c.browser, c.noSandbox)
 	defer closeBrowser()
 	p := &pages{tab: tab, base: "https://" + c.gateway.address(), dir: c.output, wait: pageWait, width: c.width}
 
@@ -273,11 +276,15 @@ func (c *shots) take(remote string) error {
 
 // openBrowser starts the throw-away Chrome that takes the pictures, and gives its tab. The gateway serves a
 // certificate that nobody signed, which a person trusts by its fingerprint, and which the first picture
-// shows next to the one that the gateway printed: the browser is not asked to verify it.
-func openBrowser(ctx context.Context, binary string) (tab context.Context, closeBrowser func()) {
-	options := chrome.Options(binary, pageWidth, appHeight)
-	options = append(options, chromedp.Flag("ignore-certificate-errors", true))
-	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, options...)
+// shows next to the one that the gateway printed: the browser is not asked to verify it. The gateway is the program
+// that the run started, on the loopback interface of this computer, and the browser goes nowhere else. It keeps its
+// sandbox, unless it cannot have it here or noSandbox asks it to go without.
+func openBrowser(ctx context.Context, binary string, noSandbox bool) (tab context.Context, closeBrowser func()) {
+	weaker := []chrome.Option{chrome.IgnoringCertificateErrors()}
+	if noSandbox {
+		weaker = append(weaker, chrome.WithoutSandbox())
+	}
+	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, chrome.Options(binary, pageWidth, appHeight, weaker...)...)
 	tab, closeTab := chromedp.NewContext(allocator)
 	return tab, func() {
 		closeTab()

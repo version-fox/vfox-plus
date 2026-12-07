@@ -57,7 +57,7 @@ import (
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
 )
 
-const usage = "Usage: webheap -server URL -pairing URL [-application URL] -output FILE [-settle SECONDS] [-idle SECONDS] [-timeout SECONDS] [-screenshot FILE [-audit FILE]] [-lang en|zh] [-window WIDTH,HEIGHT] [-tab NAME | -scene NAME] [-dark] [-chrome PATH]"
+const usage = "Usage: webheap -server URL -pairing URL [-application URL] -output FILE [-settle SECONDS] [-idle SECONDS] [-timeout SECONDS] [-screenshot FILE [-audit FILE]] [-lang en|zh] [-window WIDTH,HEIGHT] [-tab NAME | -scene NAME] [-dark] [-chrome PATH] [-no-sandbox]"
 
 // auditScript is the census of a screen: what a person reads, and what could not be read.
 //
@@ -97,6 +97,7 @@ type options struct {
 	idle        time.Duration
 	timeout     time.Duration
 	dark        bool
+	noSandbox   bool
 }
 
 // seconds converts a number of seconds of a flag.
@@ -110,8 +111,8 @@ func seconds(name string, value float64, zeroAllowed bool) (time.Duration, error
 func parseOptions(args []string) (options, error) {
 	var o options
 	flags := flag.NewFlagSet("webheap", flag.ContinueOnError)
-	flags.StringVar(&o.server, "server", "", "base `URL` of the running gateway, like https://localhost:8080")
-	flags.StringVar(&o.pairing, "pairing", "", "the one-time pairing `URL` that the gateway printed")
+	flags.StringVar(&o.server, "server", "", "base `URL` of the running gateway on this computer, like https://localhost:8080")
+	flags.StringVar(&o.pairing, "pairing", "", "the one-time pairing `URL` that the gateway printed, on this computer too")
 	flags.StringVar(&o.application, "application", "", "the pairing `URL` of the application (a link for this computer, from the end-to-end build), pasted on the page of the gateway when the gateway is not paired with it yet")
 	flags.StringVar(&o.output, "output", "", "`file` that gets the two webheap lines")
 	flags.StringVar(&o.screenshot, "screenshot", "", "also write a PNG screenshot of the settled page to this `file`")
@@ -125,6 +126,8 @@ func parseOptions(args []string) (options, error) {
 	idle := flags.Float64("idle", 20, "`seconds` to idle on the open page before the second measurement")
 	timeout := flags.Float64("timeout", 180, "`seconds` that the whole run may take")
 	flags.BoolVar(&o.dark, "dark", false, "emulate the dark colour scheme for the screenshot")
+	flags.BoolVar(&o.noSandbox, "no-sandbox", false, "start Chrome without its sandbox, on a computer that does not let it have one "+
+		"(as root and in a container it goes without by itself)")
 	if err := flags.Parse(args); err != nil {
 		return o, err
 	}
@@ -133,6 +136,14 @@ func parseOptions(args []string) (options, error) {
 	}
 	if o.server == "" || o.pairing == "" || o.output == "" {
 		return o, errors.New(usage)
+	}
+	// The browser takes the certificate of the gateway, which nobody signed, and may run without its sandbox: it goes to
+	// the gateway of this computer only. The pairing link is the first page that it opens.
+	if err := chrome.RequireLoopback(o.server); err != nil {
+		return o, fmt.Errorf("bad -server: %w", err)
+	}
+	if err := chrome.RequireLoopback(o.pairing); err != nil {
+		return o, fmt.Errorf("bad -pairing: %w", err)
 	}
 	var err error
 	if o.settle, err = seconds("settle", *settle, true); err != nil {
@@ -195,8 +206,8 @@ func formatLines(heap, settled int64) string {
 
 // Run implements `webheap`. The flags:
 //
-//	-server URL        base URL of the running gateway
-//	-pairing URL       the one-time pairing link it printed
+//	-server URL        base URL of the running gateway, on this computer (localhost, 127.0.0.1, [::1])
+//	-pairing URL       the one-time pairing link it printed, on this computer too
 //	-application URL   the pairing link of the application, pasted on the gateway's page when it is not paired yet
 //	-output FILE       gets `webheap (app): N bytes` and `webheap (app-settled): N bytes`
 //	-settle SECONDS    settle time after the overview loads (default 5)
@@ -210,6 +221,7 @@ func formatLines(heap, settled int64) string {
 //	-scene NAME        or play a scene: the details of a plugin, a dialog (see scenes.go)
 //	-dark              emulate the dark colour scheme for the screenshot
 //	-chrome PATH       Chrome executable (default: $CHROME_BIN, then PATH)
+//	-no-sandbox        start Chrome without its sandbox (as root and in a container, it goes without by itself)
 func Run(args []string) error {
 	return run(args, os.Stdout)
 }
@@ -404,9 +416,13 @@ func measure(ctx context.Context, o options) (measurement, error) {
 		return found, err
 	}
 	// The gateway serves a certificate that nobody signed, which the person trusts by its fingerprint. The throw-away
-	// browser of the tool does not verify it, as `gateway-shots` does not.
-	options := append(chrome.Options(binary, o.width, o.height), chromedp.Flag("ignore-certificate-errors", true))
-	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, options...)
+	// browser of the tool does not verify it, as `gateway-shots` does not: it goes to the gateway of this computer only
+	// (parseOptions).
+	weaker := []chrome.Option{chrome.IgnoringCertificateErrors()}
+	if o.noSandbox {
+		weaker = append(weaker, chrome.WithoutSandbox())
+	}
+	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, chrome.Options(binary, o.width, o.height, weaker...)...)
 	defer stopAllocator()
 	tab, closeTab := chromedp.NewContext(allocator)
 	defer closeTab()

@@ -23,9 +23,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chromedp/chromedp"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
 )
@@ -111,9 +115,45 @@ func tab(t *testing.T) *pages {
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
-	page, closeBrowser := openBrowser(ctx, binary)
+	// The tests open pages of their own, on computers (CI, containers) that may not let Chrome have its sandbox.
+	page, closeBrowser := openBrowser(ctx, binary, true)
 	t.Cleanup(closeBrowser)
 	return &pages{tab: page, base: server.URL, dir: t.TempDir(), wait: 300 * time.Millisecond}
+}
+
+// The browser of the pictures takes the certificate of the gateway, which nobody signed, and goes without its sandbox
+// only where it is asked to or cannot have it. A fake Chrome says what it was started with, and fails to start.
+func TestTheBrowserOfThePicturesTakesTheCertificateOfTheGatewayAndKeepsItsSandboxUnlessAsked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake browser is a shell script")
+	}
+	for _, noSandbox := range []bool{false, true} {
+		directory := t.TempDir()
+		binary, arguments := filepath.Join(directory, "chrome"), filepath.Join(directory, "arguments.txt")
+		script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + arguments + "'\nexit 3\n"
+		if err := os.WriteFile(binary, []byte(script), 0o755); err != nil { //nolint:gosec // A script of the test.
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		page, closeBrowser := openBrowser(ctx, binary, noSandbox)
+		err := chromedp.Do(page)
+		closeBrowser()
+		cancel()
+		if err == nil {
+			t.Fatal("a Chrome that fails to start was started")
+		}
+		content, err := os.ReadFile(arguments) //nolint:gosec // A file of this test.
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := strings.Split(strings.TrimSpace(string(content)), "\n")
+		if !slices.Contains(started, "--ignore-certificate-errors") {
+			t.Errorf("--no-sandbox %v: Chrome was started with %q, want --ignore-certificate-errors", noSandbox, started)
+		}
+		if noSandbox && !slices.Contains(started, "--no-sandbox") {
+			t.Errorf("--no-sandbox: Chrome was started with %q, want --no-sandbox", started)
+		}
+	}
 }
 
 func TestThePicturesAreAsHighAsThePageAndItsMargin(t *testing.T) {

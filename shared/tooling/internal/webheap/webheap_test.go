@@ -287,6 +287,8 @@ func runTool(t *testing.T, s *server, extra ...string) trial {
 		"-output", filepath.Join(directory, "out", "memory.txt"),
 		"-chrome", needChrome(t),
 		"-settle", "0", "-idle", "0.5", "-timeout", "60",
+		// The tests open pages of their own, on computers (CI, containers) that may not let Chrome have its sandbox.
+		"-no-sandbox",
 	}, extra...)
 	var stdout bytes.Buffer
 	var result trial
@@ -643,6 +645,85 @@ func TestScenesUseWhatThePageHas(t *testing.T) {
 	}
 }
 
+// fakeChrome is a browser that writes the arguments that it was started with to a file, a line each, and then fails
+// to start, as a Chrome does that cannot open a display.
+func fakeChrome(t *testing.T) (binary, arguments string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake browser is a shell script")
+	}
+	directory := t.TempDir()
+	binary, arguments = filepath.Join(directory, "chrome"), filepath.Join(directory, "arguments.txt")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + arguments + "'\necho 'fake chrome: cannot open a display' >&2\nexit 3\n"
+	if err := os.WriteFile(binary, []byte(script), 0o755); err != nil { //nolint:gosec // A script of the test.
+		t.Fatal(err)
+	}
+	return binary, arguments
+}
+
+// sandboxUnusableHere says whether this computer is one where Chrome goes without its sandbox by itself: Linux, as root
+// or in a container.
+func sandboxUnusableHere() bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(marker); err == nil {
+			return true
+		}
+	}
+	return os.Geteuid() == 0 || os.Getenv("container") != "" || os.Getenv("KUBERNETES_SERVICE_HOST") != ""
+}
+
+// The browser of the tool takes the certificate of the gateway, which nobody signed, and keeps its sandbox unless it is
+// asked to go without, or cannot have it.
+func TestTheBrowserTakesTheCertificateOfTheGatewayAndKeepsItsSandboxUnlessAsked(t *testing.T) {
+	for _, noSandbox := range []bool{false, true} {
+		binary, arguments := fakeChrome(t)
+		args := []string{"-server", "https://localhost:8080", "-pairing", "https://localhost:8080/auth/connect/abc",
+			"-output", filepath.Join(t.TempDir(), "memory.txt"), "-chrome", binary, "-timeout", "30"}
+		if noSandbox {
+			args = append(args, "-no-sandbox")
+		}
+		if err := run(args, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "cannot open a display") {
+			t.Fatalf("got %v, want the message of the browser", err)
+		}
+		content, err := os.ReadFile(arguments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := strings.Split(strings.TrimSpace(string(content)), "\n")
+		if !contains(started, "--ignore-certificate-errors") {
+			t.Errorf("-no-sandbox %v: Chrome was started with %q, want --ignore-certificate-errors", noSandbox, started)
+		}
+		if got, want := contains(started, "--no-sandbox"), noSandbox || sandboxUnusableHere(); got != want {
+			t.Errorf("-no-sandbox %v: Chrome was started with %q, --no-sandbox %v, want %v", noSandbox, started, got, want)
+		}
+	}
+}
+
+// The browser takes any certificate, and may go without its sandbox: it is sent to the gateway of this computer, and
+// to no other place, and is not started for another.
+func TestRunRefusesAGatewayThatIsNotOnThisComputer(t *testing.T) {
+	binary, arguments := fakeChrome(t)
+	for name, c := range map[string]struct {
+		server, pairing, want string
+	}{
+		"a server elsewhere":       {"https://example.com:8080", "https://example.com:8080/auth/connect/abc", "bad -server"},
+		"a server of the network":  {"https://192.168.1.20:8080", "https://localhost:8080/auth/connect/abc", "bad -server"},
+		"a pairing link elsewhere": {"https://localhost:8080", "https://example.com/auth/connect/abc", "bad -pairing"},
+	} {
+		err := run([]string{"-server", c.server, "-pairing", c.pairing, "-output", filepath.Join(t.TempDir(), "memory.txt"),
+			"-chrome", binary, "-timeout", "30"}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
+	if _, err := os.Stat(arguments); err == nil {
+		t.Error("a browser was started for a gateway that is not on this computer")
+	}
+}
+
 func TestRunWithoutAChrome(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("CHROME_BIN", "")
@@ -660,8 +741,16 @@ func TestParseOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.width != 1280 || got.height != 800 || got.settle != 5*time.Second || got.idle != 20*time.Second || got.timeout != 180*time.Second || got.dark {
+	if got.width != 1280 || got.height != 800 || got.settle != 5*time.Second || got.idle != 20*time.Second || got.timeout != 180*time.Second || got.dark || got.noSandbox {
 		t.Errorf("defaults: %+v", got)
+	}
+	if got, err := parseOptions(with("-no-sandbox")); err != nil || !got.noSandbox {
+		t.Errorf("-no-sandbox: %+v, %v", got, err)
+	}
+	for _, server := range []string{"https://localhost:8080", "http://[::1]:8080"} {
+		if _, err := parseOptions([]string{"-server", server, "-pairing", server + "/auth/connect/x", "-output", "memory.txt"}); err != nil {
+			t.Errorf("a gateway on this computer, %s: %v", server, err)
+		}
 	}
 	got, err = parseOptions(with("--settle", "10", "--window", "412,915", "--lang", "en", "--tab", "tasks", "--dark", "--timeout", "7.5", "--idle", "0"))
 	if err != nil {
@@ -686,20 +775,22 @@ func TestParseOptions(t *testing.T) {
 		args []string
 		want string
 	}{
-		"no flags":         {nil, "Usage: webheap"},
-		"no output":        {base[:4], "Usage: webheap"},
-		"negative settle":  {with("-settle", "-1"), "bad -settle"},
-		"negative idle":    {with("-idle", "-1"), "bad -idle"},
-		"settle not a num": {with("-settle", "NaN"), "bad -settle"},
-		"zero timeout":     {with("-timeout", "0"), "bad -timeout"},
-		"window":           {with("-window", "412x915"), "bad -window"},
-		"tiny window":      {with("-window", "4,9"), "bad -window"},
-		"language":         {with("-lang", "de"), "bad -lang"},
-		"tab":              {with("-tab", "x\"]"), "bad -tab"},
-		"scene":            {with("-screenshot", "x.png", "-scene", "nope"), "bad -scene"},
-		"scene alone":      {with("-scene", "options"), "goes with a -screenshot"},
-		"scene and tab":    {with("-screenshot", "x.png", "-scene", "options", "-tab", "tasks"), "instead of a -tab"},
-		"stray argument":   {with("extra"), "unexpected argument"},
+		"no flags":          {nil, "Usage: webheap"},
+		"no output":         {base[:4], "Usage: webheap"},
+		"negative settle":   {with("-settle", "-1"), "bad -settle"},
+		"negative idle":     {with("-idle", "-1"), "bad -idle"},
+		"settle not a num":  {with("-settle", "NaN"), "bad -settle"},
+		"zero timeout":      {with("-timeout", "0"), "bad -timeout"},
+		"window":            {with("-window", "412x915"), "bad -window"},
+		"tiny window":       {with("-window", "4,9"), "bad -window"},
+		"language":          {with("-lang", "de"), "bad -lang"},
+		"tab":               {with("-tab", "x\"]"), "bad -tab"},
+		"scene":             {with("-screenshot", "x.png", "-scene", "nope"), "bad -scene"},
+		"scene alone":       {with("-scene", "options"), "goes with a -screenshot"},
+		"scene and tab":     {with("-screenshot", "x.png", "-scene", "options", "-tab", "tasks"), "instead of a -tab"},
+		"stray argument":    {with("extra"), "unexpected argument"},
+		"server elsewhere":  {[]string{"-server", "https://example.com:8080", "-pairing", "https://example.com:8080/auth/connect/x", "-output", "m.txt"}, "bad -server"},
+		"pairing elsewhere": {[]string{"-server", "https://localhost:8080", "-pairing", "https://10.0.2.2:8080/auth/connect/x", "-output", "m.txt"}, "bad -pairing"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := parseOptions(tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {

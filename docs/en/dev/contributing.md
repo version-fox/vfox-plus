@@ -590,6 +590,12 @@ Chrome keeps a window that small. Chrome for Testing 156 answered
 the same version gives exactly 412 by 915, so pass that one with `--chrome` when
 the size is wrong.
 
+The Chrome of the tool keeps its sandbox, except as root and in a container, where it cannot have it and goes
+without; `--no-sandbox` makes it go without on another computer that does not let Chrome have its sandbox, such as
+one whose kernel does not let it make the namespaces of the sandbox. It takes the certificate of the gateway, which
+nobody signed, and so it only goes to the gateway of this computer: `--server` and `--pairing` must be addresses of
+the loopback interface (`localhost`, `127.0.0.1`, `[::1]`), and the tool refuses others before it starts Chrome.
+
 The scene `install-vfox` is of a computer without vfox, whose settings name a `vfoxExecutable` that is
 not there: it opens the dialog that installs vfox.
 
@@ -621,7 +627,8 @@ unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
 ```
 
 (The build of the application is the one above, run from the root of the repository, which the
-command needs for the fixtures of the fake vfox; `--chrome` names the Chrome as it does for `webheap`.)
+command needs for the fixtures of the fake vfox; `--chrome` names the Chrome as it does for `webheap`, and
+`--no-sandbox` makes it go without its sandbox as it does there.)
 
 **Android.** The pictures of the [guide to the phone app](../user/android.md) come from a run of the
 `emulator` job of [`phone.yml`](../../../.github/workflows/phone.yml) that is started by hand (*Run

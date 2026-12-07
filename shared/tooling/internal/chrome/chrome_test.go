@@ -15,11 +15,144 @@
 package chrome
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
+
+	"github.com/chromedp/chromedp"
 )
+
+// commandLine is what chromedp would start Chrome with, given the options. The binary of the options does not exist, so
+// no Chrome starts.
+func commandLine(t *testing.T, options []chromedp.ExecAllocatorOption) []string {
+	t.Helper()
+	var mu sync.Mutex
+	var args []string
+	options = append(slices.Clip(options), chromedp.ModifyCmdFunc(func(cmd *exec.Cmd) {
+		mu.Lock()
+		defer mu.Unlock()
+		args = slices.Clone(cmd.Args[1:])
+	}))
+	allocator, cancel := chromedp.NewExecAllocator(context.Background(), options...)
+	defer cancel()
+	tab, closeTab := chromedp.NewContext(allocator)
+	defer closeTab()
+	if err := chromedp.Do(tab); err == nil {
+		t.Fatal("a Chrome that does not exist was started")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(args) == 0 {
+		t.Fatal("chromedp made no command")
+	}
+	return args
+}
+
+// person is a person's computer: Linux, not root, no container.
+var person = computer{system: "linux", euid: 1000, exists: func(string) bool { return false }, getenv: func(string) string { return "" }}
+
+func TestTheOptionsAskForTheWeakeningsThatTheCaseNeedsAndNoOther(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "chrome")
+	plain := commandLine(t, optionsOn(person, missing, 412, 915))
+	for _, want := range []string{"--headless=new", "--window-size=412,915", "--no-first-run", "--no-proxy-server", "--hide-scrollbars", "--mute-audio"} {
+		if !slices.Contains(plain, want) {
+			t.Errorf("Chrome is started with %q, want %s", plain, want)
+		}
+	}
+	// Chrome keeps its sandbox, and checks certificates, unless something asks otherwise.
+	for _, unwanted := range []string{"--no-sandbox", "--ignore-certificate-errors"} {
+		if slices.Contains(plain, unwanted) {
+			t.Errorf("Chrome is started with %q, which has %s that nothing asked for", plain, unwanted)
+		}
+	}
+
+	for name, c := range map[string]struct {
+		options []Option
+		want    []string
+		not     []string
+	}{
+		"without the sandbox":       {[]Option{WithoutSandbox()}, []string{"--no-sandbox"}, []string{"--ignore-certificate-errors"}},
+		"for a server of the test":  {[]Option{IgnoringCertificateErrors()}, []string{"--ignore-certificate-errors"}, []string{"--no-sandbox"}},
+		"both, as a test asks them": {[]Option{IgnoringCertificateErrors(), WithoutSandbox()}, []string{"--no-sandbox", "--ignore-certificate-errors"}, nil},
+	} {
+		got := commandLine(t, optionsOn(person, missing, 412, 915, c.options...))
+		for _, want := range c.want {
+			if !slices.Contains(got, want) {
+				t.Errorf("%s: Chrome is started with %q, want %s", name, got, want)
+			}
+		}
+		for _, unwanted := range c.not {
+			if slices.Contains(got, unwanted) {
+				t.Errorf("%s: Chrome is started with %q, which has %s", name, got, unwanted)
+			}
+		}
+	}
+}
+
+func TestChromeGoesWithoutItsSandboxWhereItCannotHaveIt(t *testing.T) {
+	has := func(paths ...string) func(string) bool {
+		return func(path string) bool { return slices.Contains(paths, path) }
+	}
+	set := func(name, value string) func(string) string {
+		return func(asked string) string {
+			if asked == name {
+				return value
+			}
+			return ""
+		}
+	}
+	for name, c := range map[string]struct {
+		computer computer
+		unusable bool
+	}{
+		"a person on Linux":   {person, false},
+		"root":                {computer{"linux", 0, person.exists, person.getenv}, true},
+		"Docker":              {computer{"linux", 1000, has("/.dockerenv"), person.getenv}, true},
+		"Podman":              {computer{"linux", 1000, has("/run/.containerenv"), person.getenv}, true},
+		"systemd-nspawn, LXC": {computer{"linux", 1000, person.exists, set("container", "lxc")}, true},
+		"Kubernetes":          {computer{"linux", 1000, person.exists, set("KUBERNETES_SERVICE_HOST", "10.96.0.1")}, true},
+		"macOS, as root":      {computer{"darwin", 0, person.exists, person.getenv}, false},
+		"Windows":             {computer{"windows", -1, person.exists, person.getenv}, false},
+	} {
+		if got := c.computer.sandboxUnusable(); got != c.unusable {
+			t.Errorf("%s: sandboxUnusable = %v, want %v", name, got, c.unusable)
+		}
+	}
+	// Where it cannot have it, it goes without, with nothing asked.
+	got := commandLine(t, optionsOn(computer{"linux", 1000, has("/.dockerenv"), person.getenv}, filepath.Join(t.TempDir(), "chrome"), 800, 600))
+	if !slices.Contains(got, "--no-sandbox") {
+		t.Errorf("Chrome in a container is started with %q, want --no-sandbox", got)
+	}
+}
+
+func TestOnlyAnAddressOfThisComputerIsGivenToChrome(t *testing.T) {
+	for _, address := range []string{
+		"https://localhost:8080", "http://127.0.0.1:43123/auth/connect/abc", "https://[::1]:8080/app",
+		"http://LOCALHOST:1", "https://localhost.:8080", "https://gateway.localhost:8080", "http://127.8.9.10:80",
+		"http://[::ffff:127.0.0.1]:8080",
+	} {
+		if err := RequireLoopback(address); err != nil {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+	for _, address := range []string{
+		"https://example.com:8080", "https://192.168.1.20:8080", "http://10.0.2.2:8080/auth/connect/abc", "https://[fe80::1]:8080",
+		"http://0.0.0.0:8080", "http://[::]:8080", "https://localhost.example.com", "http://127.0.0.1@example.com/",
+		"ftp://127.0.0.1/", "file:///etc/passwd", "localhost:8080", "127.0.0.1:8080", "", "https://:8080",
+	} {
+		if err := RequireLoopback(address); err == nil {
+			t.Errorf("%s was taken for an address of this computer", address)
+		} else if address != "" && !strings.Contains(err.Error(), address) {
+			t.Errorf("%s: %v, want the address in the message", address, err)
+		}
+	}
+}
 
 func TestFind(t *testing.T) {
 	t.Setenv("CHROME_BIN", "/from/env")
