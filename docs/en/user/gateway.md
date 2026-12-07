@@ -32,7 +32,10 @@ from nothing each time the container is made.
    inside the container. Open the link in a browser. The gateway serves HTTPS with a certificate
    that it makes for itself, so the browser warns about it: compare the fingerprint that the
    browser shows with the printed one before you go on. The link works once and expires after
-   five minutes; restart the container for a new one, which is the last in the log.
+   five minutes; restart the container for a new one, which is the last in the log. It opens the
+   page *Pair this browser?*, which shows the fingerprint again: choose *Pair this browser* there.
+   Opening the link pairs nothing by itself, so a preview of it in a messenger or a mail does not
+   use it up.
 
    A browser that is not paired sees the page *Pair this browser*, which says the same and
    shows the fingerprint too, in four lines of eight bytes that are easy to compare with the
@@ -67,7 +70,8 @@ from nothing each time the container is made.
    - **Trusted certificate**: the fingerprint of the certificate that the gateway trusts, with
      *Copy*.
    - **Pair another browser**: *Make link* shows a one-time link for one more browser, with
-     *Copy*. It works once and expires after five minutes.
+     *Copy*. It works once and expires after five minutes, and opens the same question,
+     *Pair this browser?*, in that browser.
    - **Pair with another vfox+**: the form that pairs is folded away here, and opens when you
      choose the row. Paste the link of another vfox-plus there, and the gateway pairs with
      that one instead.

@@ -302,6 +302,43 @@ func (s *session) open(address, label, landing string) error {
 	return nil
 }
 
+// pairButton is the button of the page of a pairing link of the gateway, which posts the link and pairs the browser: the
+// page itself pairs nothing, as a link-preview bot sees it too.
+const pairButton = `form[action^="/auth/connect/"] button`
+
+// pairBrowser opens the pairing link of the gateway, whose page asks whether to pair the browser, and presses the button of
+// the page, as a person does. The gateway then takes the browser to landing.
+func (s *session) pairBrowser(ctx context.Context, link, landing string) error {
+	if err := s.open(link, "the pairing page", link); err != nil {
+		return err
+	}
+	asks := fmt.Sprintf(`document.body?.dataset.page === "connect" && !!document.querySelector(%q)`, pairButton)
+	if err := s.waitFor(ctx, asks+` || document.body?.dataset.page === "error"`, "the page of the pairing link"); err != nil {
+		return err
+	}
+	asking, err := evaluate[bool](s, asks)
+	if err != nil {
+		return fmt.Errorf("reading the pairing page: %w", err)
+	}
+	if !asking {
+		return errors.New("the pairing page did not open: the link does not work (was it used before?)")
+	}
+	if _, err := evaluate[chromedp.Void](s, fmt.Sprintf(`document.querySelector(%q).click()`, pairButton)); err != nil {
+		return fmt.Errorf("pressing the button of the pairing page: %w", err)
+	}
+	if err := s.waitFor(ctx, `!location.pathname.startsWith("/auth/connect/") && document.readyState === "complete"`, "the button of the pairing page"); err != nil {
+		return err
+	}
+	href, err := chromedp.Run(s.page, chromedp.Location())
+	if err != nil {
+		return fmt.Errorf("reading where the button of the pairing page went: %w", err)
+	}
+	if !strings.HasPrefix(href, landing) {
+		return fmt.Errorf("the button of the pairing page took the browser to %s, not to %s (is the gateway paired with an application? -application pastes the link of one)", href, landing)
+	}
+	return nil
+}
+
 // pairApplication pastes the pairing link of the application on the page of the gateway, and presses the button that
 // pairs the gateway with it, as a person does. The gateway then takes the browser to its interface, or the page says
 // what went wrong.
@@ -434,16 +471,17 @@ func measure(ctx context.Context, o options) (measurement, error) {
 		}
 	}
 
-	// Pair first, exactly like a browser: the pairing link sets the session cookie of the gateway. The gateway takes
-	// the browser to the app when it is paired with an application already, and to its own page when it is not, where
-	// the link of the application is pasted, as a person does.
+	// Pair first, exactly like a browser: the pairing link opens the page that asks whether to pair the browser, and its
+	// button sets the session cookie of the gateway. The gateway takes the browser to the app when it is paired with an
+	// application already, and to its own page when it is not, where the link of the application is pasted, as a person
+	// does.
 	base := strings.TrimSuffix(o.server, "/")
 	app := base + "/app"
 	landing := app
 	if o.application != "" {
 		landing = base + "/"
 	}
-	if err := s.open(o.pairing, "the pairing page", landing); err != nil {
+	if err := s.pairBrowser(ctx, o.pairing, landing); err != nil {
 		return found, err
 	}
 	if o.application != "" {

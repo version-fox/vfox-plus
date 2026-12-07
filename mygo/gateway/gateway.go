@@ -187,8 +187,9 @@ func (g *Gateway) routes() *pair.Mux {
 	// the routes of /api/ are answered in JSON, below.
 	mux.HandleFunc("GET /{$}", g.serveHome)
 	mux.HandleFunc("/{$}", methods("GET, HEAD"))
-	mux.HandleFunc("GET "+pairingPath, g.serveBrowserPairing)
-	mux.HandleFunc(pairingPath, methods("GET, HEAD"))
+	mux.HandleFunc("GET "+pairingPath, g.servePairingPage)
+	mux.HandleFunc("POST "+pairingPath, g.serveBrowserPairing)
+	mux.HandleFunc(pairingPath, methods("GET, HEAD, POST"))
 	mux.HandleFunc("/api/token", g.serveToken)
 	mux.HandleFunc("POST /gateway/connect", g.serveConnect)
 	mux.HandleFunc("/gateway/connect", methods("POST"))
@@ -410,39 +411,49 @@ func methods(allowed string) http.HandlerFunc {
 	}
 }
 
-// serveBrowserPairing pairs a browser holding a one-time link, and takes it to the interface of the instance, or
-// to the page of the gateway when it is paired with none.
-//
-// Only a GET pairs. A HEAD, which is what a link-preview bot or a link checker sends first, is answered as a GET would
-// be, without the cookie and without using the link up.
-func (g *Gateway) serveBrowserPairing(writer http.ResponseWriter, request *http.Request) {
+// servePairingPage is the page of a pairing link of a browser, /auth/connect/<token>: it asks whether to pair the
+// browser that shows it, and its button posts the link (serveBrowserPairing). A GET, and a HEAD, use nothing up and set
+// no cookie: a link that a person shares through a messenger or a mail, which a link-preview bot or a scanner fetches
+// before the person does, is still good for the browser that it was made for. A link that does not work is the page that
+// says so, as its button would be.
+func (g *Gateway) servePairingPage(writer http.ResponseWriter, request *http.Request) {
 	token := strings.TrimPrefix(request.URL.Path, pairingPath)
-	head := request.Method == http.MethodHead
+	if token == "" || strings.Contains(token, "/") || !g.browsers.LinkWorks(token) {
+		refusePage(writer, request, http.StatusForbidden, "linkInvalid")
+		return
+	}
+	render(writer, request, http.StatusOK, view{Page: pageConnect, Action: pairingPath + token, Fingerprint: g.fingerprint()})
+}
+
+// serveBrowserPairing pairs the browser that pressed the button of the page of a pairing link, which uses the link up,
+// and takes it to the interface of the instance, or to the page of the gateway when it is paired with none. The button is a
+// form of the page, and as every form of the gateway, the request of another site is refused: a page of another site that
+// holds a link does not pair the browser that shows it.
+func (g *Gateway) serveBrowserPairing(writer http.ResponseWriter, request *http.Request) {
+	if err := g.crossOrigin.Check(request); err != nil {
+		refusePage(writer, request, http.StatusForbidden, "crossSite")
+		return
+	}
+	token := strings.TrimPrefix(request.URL.Path, pairingPath)
 	session, ok := "", token != "" && !strings.Contains(token, "/")
-	switch {
-	case !ok:
-	case head:
-		ok = g.browsers.LinkWorks(token)
-	default:
+	if ok {
 		session, ok = g.browsers.Redeem(token, request)
 	}
 	if !ok {
 		refusePage(writer, request, http.StatusForbidden, "linkInvalid")
 		return
 	}
-	if !head {
-		// Secure unconditionally, as the servers of the application have it: the gateway serves HTTPS, and
-		// the browsers send a Secure cookie back over plain HTTP to a loopback address.
-		http.SetCookie(writer, &http.Cookie{
-			Name:     g.cookieName(),
-			Value:    session,
-			Path:     "/",
-			Secure:   true,
-			HttpOnly: true,
-			SameSite: http.SameSiteLaxMode,
-		})
-		remember(writer, request)
-	}
+	// Secure unconditionally, as the servers of the application have it: the gateway serves HTTPS, and the browsers send a
+	// Secure cookie back over plain HTTP to a loopback address.
+	http.SetCookie(writer, &http.Cookie{
+		Name:     g.cookieName(),
+		Value:    session,
+		Path:     "/",
+		Secure:   true,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+	remember(writer, request)
 	if g.current().connected() {
 		http.Redirect(writer, request, "/app", http.StatusSeeOther)
 		return

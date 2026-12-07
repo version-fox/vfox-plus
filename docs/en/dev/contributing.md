@@ -635,7 +635,8 @@ not there: it opens the dialog that installs vfox.
 **The gateway.** `vfxtool gateway-shots` takes the pictures of its pages: it does what
 `vfxtool gateway-check` does (see [the implementation guide](implementation-mygo.md)), with a headless
 Chrome in the place of the person, and keeps what the Chrome shows at each step. It writes
-`gateway-intro` (a browser that is not paired), `gateway-home` (paired with the gateway, and the gateway
+`gateway-intro` (a browser that is not paired), `gateway-connect` (the page of the pairing link of a browser,
+which asks before its button pairs the browser), `gateway-home` (paired with the gateway, and the gateway
 paired with nothing), `gateway-link` (the link of the application pasted), `gateway-trust` (the
 fingerprint to compare), `gateway-paired` (the gateway paired with the application), `gateway-another` (the row
 that folds the form that pairs again, opened), `gateway-forget` (the question before the gateway forgets its application),

@@ -184,7 +184,7 @@ func TestTheShapesOfThePagesAreTheShapesOfTheAvatars(t *testing.T) {
 // heroPages are every page and state that has a hero.
 func heroPages() []view {
 	return []view{
-		{Page: pageIntro}, {Page: pageHome, State: stateUnpaired}, {Page: pageHome, State: stateEnded}, {Page: pageHome, State: statePaired},
+		{Page: pageIntro}, {Page: pageConnect}, {Page: pageHome, State: stateUnpaired}, {Page: pageHome, State: stateEnded}, {Page: pageHome, State: statePaired},
 		{Page: pageTrust}, {Page: pageTrust, Changed: true}, {Page: pageInvite}, {Page: pageForget}, {Page: pageError, Code: "notFound"},
 	}
 }

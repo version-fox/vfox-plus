@@ -138,7 +138,7 @@ func TestEveryTextThatAPageSaysIsInTheCatalogueAndNoOtherIs(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range []string{"introTitle", "unpairedTitle", "endedTitle", "pairedTitle", "trustTitle", "inviteTitle", "forgetPageTitle"} {
+	for _, key := range []string{"introTitle", "connectTitle", "unpairedTitle", "endedTitle", "pairedTitle", "trustTitle", "inviteTitle", "forgetPageTitle"} {
 		used[key] = true
 	}
 	// The times that the list of the browsers says, which Ago chooses by how long ago a thing was, in both languages.

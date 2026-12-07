@@ -72,11 +72,7 @@ func TestTwoGatewaysOnOneHostKeepTheirBrowsersApart(t *testing.T) {
 		g      *Gateway
 		server *httptest.Server
 	}{{first, firstServer}, {second, secondServer}} {
-		response, err := browser.Get(pairing.server.URL + pairingPath + pairing.g.NewToken())
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = response.Body.Close()
+		_ = openWith(t, browser, pairing.server.URL+pairingPath+pairing.g.NewToken()).Body.Close()
 	}
 	for name, server := range map[string]*httptest.Server{"the first gateway": firstServer, "the second gateway": secondServer} {
 		if page := pageOf(t, browser, server.URL); page != pageHome {
@@ -121,10 +117,7 @@ func TestTheCookieOfAGatewayKeepsItsNameAcrossARestart(t *testing.T) {
 	g, server := serveTLSGateway(t, dir)
 	client := server.Client()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	response, err := client.Get(server.URL + pairingPath + g.NewToken())
-	if err != nil {
-		t.Fatal(err)
-	}
+	response := openWith(t, client, server.URL+pairingPath+g.NewToken())
 	_ = response.Body.Close()
 	var name string
 	for _, cookie := range response.Cookies() {

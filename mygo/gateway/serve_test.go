@@ -145,11 +145,8 @@ func TestTheGatewayServesHTTPSAndSaysHowToPairABrowser(t *testing.T) {
 	}
 	client := r.client(r.fingerprint())
 
-	// The browser pairs with the link of the announcement, and lands on the page of the gateway.
-	response, err := client.Get(r.link())
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The browser pairs with the link of the announcement, by the button of its page, and lands on the page of the gateway.
+	response := openWith(t, client, r.link())
 	page, _ := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusOK || !strings.Contains(string(page), "not paired with a vfox+ yet") {
@@ -164,7 +161,7 @@ func TestTheGatewayServesHTTPSAndSaysHowToPairABrowser(t *testing.T) {
 	request, _ := http.NewRequest(http.MethodPost, "https://"+r.address+"/gateway/connect", strings.NewReader(url.Values{"link": {instance.link()}}.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Origin", "https://"+r.address)
-	response, err = client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,11 +180,7 @@ func TestTheGatewayKeepsItsCertificateAndItsInstanceBetweenRuns(t *testing.T) {
 	dir := t.TempDir()
 	first := serve(t, dir)
 	client := first.client(first.fingerprint())
-	if response, err := client.Get(first.link()); err != nil {
-		t.Fatal(err)
-	} else {
-		_ = response.Body.Close()
-	}
+	_ = openWith(t, client, first.link()).Body.Close()
 	request, _ := http.NewRequest(http.MethodPost, "https://"+first.address+"/gateway/connect", strings.NewReader(url.Values{"link": {instance.link()}}.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Origin", "https://"+first.address)

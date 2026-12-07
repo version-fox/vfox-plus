@@ -289,13 +289,17 @@ func (w *webCheck) pages(tab context.Context) *pages {
 	return &pages{tab: tab, base: w.base, dir: w.output, wait: pageWait}
 }
 
-// pair pairs the browser with the link that the gateway printed, and the gateway with a link that the application makes
-// for other devices, on the pages of the gateway: it pastes the link, compares the fingerprint that the page shows with the
-// one that the application shows, and trusts it. The page then shows the interface. The gateway reaches the application at
-// one of the addresses that it names, not always the first: each is tried until the gateway reaches one.
+// pair pairs the browser with the link that the gateway printed, by the button of the page of the link, and the gateway with
+// a link that the application makes for other devices, on the pages of the gateway: it pastes the link, compares the
+// fingerprint that the page shows with the one that the application shows, and trusts it. The page then shows the interface.
+// The gateway reaches the application at one of the addresses that it names, not always the first: each is tried until the
+// gateway reaches one.
 func (w *webCheck) pair(tab context.Context) error {
 	p := w.pages(tab)
-	if err := p.run(p.visit(w.path), p.until("the page of the gateway, with the form for the link", is("home", "unpaired")+` && !!document.getElementById("link")`)); err != nil {
+	if err := p.run(
+		p.visit(w.path), p.until("the page of the pairing link, which asks whether to pair the browser", is("connect", "")+" && "+shows(w.printed)),
+		p.press(pairButton), p.until("the page of the gateway, with the form for the link", is("home", "unpaired")+` && !!document.getElementById("link")`),
+	); err != nil {
 		return err
 	}
 	var tried []string

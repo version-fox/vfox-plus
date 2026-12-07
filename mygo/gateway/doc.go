@@ -29,8 +29,9 @@
 // page calls the routes of the API of the build it was made with, so a gateway and an instance
 // of different versions may disagree about them.
 //
-// A browser is paired with the gateway as it is with an instance, with a one-time link that
-// the gateway prints when it starts, and has a session of its own, which the gateway keeps in
+// A browser is paired with the gateway with a one-time link that the gateway prints when it
+// starts, by the button of the page that the link opens (a GET of the link, as that of a
+// link-preview bot, uses nothing up), and has a session of its own, which the gateway keeps in
 // the record of devices that the instances keep (pair.Registry): the page of a paired browser
 // lists the browsers, and revokes them or signs this one out. What the gateway serves
 // itself is the pairing of the browsers (/auth/connect/), the page that says to which instance

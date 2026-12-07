@@ -214,12 +214,16 @@ func shows(fingerprint string) string {
 // speaks says that the document of the page is in the language that the tag names.
 func speaks(tag string) string { return fmt.Sprintf("document.documentElement.lang === %q", tag) }
 
+// pairButton is the button of the page of a pairing link of the gateway, which posts the link and pairs the browser that
+// shows the page: opening the link pairs nothing.
+const pairButton = `form[action^="/auth/connect/"] button`
+
 // take drives a headless Chrome through the pages that a person sees, in the order that the user guide
-// tells them: a browser that is not paired, a browser that is, the link pasted, the fingerprint to compare,
-// the interface of the application in both its languages, the page of a gateway that is paired, the question
-// before it forgets what it is paired with, the link of another browser and the page of a link that does not
-// work. Each page of the gateway is taken in English and in Simplified Chinese: the person chooses the language
-// with the buttons that the page has, or with the link that says it.
+// tells them: a browser that is not paired, the page of its pairing link, a browser that is paired, the link pasted,
+// the fingerprint to compare, the interface of the application in both its languages, the page of a gateway that is
+// paired, the question before it forgets what it is paired with, the link of another browser and the page of a link
+// that does not work. Each page of the gateway is taken in English and in Simplified Chinese: the person chooses the
+// language with the buttons that the page has, or with the link that says it.
 func (c *shots) take(remote string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), shotsTimeout)
 	defer cancel()
@@ -236,9 +240,13 @@ func (c *shots) take(remote string) error {
 		p.speak("en"), p.until("the page of the gateway", is("intro", "")+" && "+speaks(english)+" && "+shows(c.printed)), p.language("en"), p.shot("intro"),
 		p.speak("zh"), p.until("the page of the gateway in Chinese", is("intro", "")+" && "+speaks(chinese)), p.shot("zh-intro"),
 		p.speak("en"), p.until("the page of the gateway in English again", speaks(english)),
-		// The link that the gateway printed pairs the browser, once, and takes it to the page of a gateway that is paired
-		// with nothing.
-		p.visit(c.path), p.until("the form for the link", is("home", "unpaired")+` && !!document.getElementById("link")`), p.shot("home"),
+		// The link that the gateway printed opens a page that asks whether to pair the browser, in the language of the page
+		// and in the other one, by the link that the page has for it. Its button pairs the browser, once, and takes it to the
+		// page of a gateway that is paired with nothing.
+		p.visit(c.path), p.until("the page of the pairing link", is("connect", "")+" && "+speaks(english)+" && "+shows(c.printed)), p.shot("connect"),
+		p.visit(c.path+"?lang=zh"), p.until("the page of the pairing link in Chinese", is("connect", "")+" && "+speaks(chinese)), p.shot("zh-connect"),
+		p.visit(c.path+"?lang=en"), p.until("the page of the pairing link in English again", is("connect", "")+" && "+speaks(english)),
+		p.press(pairButton), p.until("the form for the link", is("home", "unpaired")+` && !!document.getElementById("link")`), p.shot("home"),
 		p.speak("zh"), p.until("the form for the link in Chinese", is("home", "unpaired")+" && "+speaks(chinese)), p.shot("zh-home"),
 		p.fill("#link", remote), p.shot("zh-link"),
 		p.speak("en"), p.until("the form for the link in English again", speaks(english)), p.fill("#link", remote), p.shot("link"),

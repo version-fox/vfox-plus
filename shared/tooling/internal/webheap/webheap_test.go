@@ -120,6 +120,7 @@ const (
 	refusing                    // paired with no application, and its form refuses the link of the application
 	mapped                      // draws the map of what is in use in place of the list, as the web interface does
 	modal                       // has a dialog open, with the page behind it inert, as the web interface does
+	usedLink                    // its pairing link was used before: the page says that it does not work
 )
 
 // clippedMarkup is what the page of the mode clipped has besides the page of the tests: a title and the label of a button
@@ -163,7 +164,18 @@ func newServer(t *testing.T, mode serverMode) *server {
 	paired := mode == unpaired || mode == refusing
 	mux := http.NewServeMux()
 	mux.HandleFunc("/auth/connect/abc", func(w http.ResponseWriter, r *http.Request) {
-		s.record("GET " + r.URL.Path)
+		s.record(r.Method + " " + r.URL.Path)
+		if mode == usedLink {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = fmt.Fprint(w, `<!doctype html><title>This pairing link does not work</title><body data-page="error"><a href="/">Back</a></body>`)
+			return
+		}
+		if r.Method != http.MethodPost {
+			// The page of the link asks whether to pair the browser, and pairs nothing: its button does.
+			_, _ = fmt.Fprint(w, `<!doctype html><title>Pair this browser?</title><body data-page="connect">`+
+				`<form method="post" action="/auth/connect/abc"><button type="submit">Pair this browser</button></form></body>`)
+			return
+		}
 		http.SetCookie(w, &http.Cookie{Name: "session", Value: "paired", Path: "/"})
 		if paired {
 			// A gateway that is paired with no application takes the browser to its own page.
@@ -353,10 +365,10 @@ func TestRunMeasures(t *testing.T) {
 	if !strings.Contains(string(got.stdout), `"heapUsedBytes":`) {
 		t.Errorf("the keys of the summary changed: %s", got.stdout)
 	}
-	// It pairs first and opens the app after: the pairing link sets the cookie.
-	// (The browser asks for the icon of each page, too.)
-	pairing, app := indexOf(s.requests, "GET /auth/connect/abc"), indexOf(s.requests, "GET /app")
-	if pairing < 0 || app < pairing {
+	// It pairs first and opens the app after: the button of the page of the pairing link sets the cookie, and the page
+	// is opened before the button is pressed. (The browser asks for the icon of each page, too.)
+	page, pairing, app := indexOf(s.requests, "GET /auth/connect/abc"), indexOf(s.requests, "POST /auth/connect/abc"), indexOf(s.requests, "GET /app")
+	if page < 0 || pairing < page || app < pairing {
 		t.Errorf("the order of the requests: %q", s.requests)
 	}
 	for _, note := range s.seen(t) {
@@ -405,8 +417,23 @@ func TestRunStopsWhenTheGatewayRefusesTheLinkOfTheApplication(t *testing.T) {
 func TestRunNeedsTheLinkOfTheApplicationForAGatewayThatIsPairedWithNone(t *testing.T) {
 	s := newServer(t, unpaired)
 	got := runTool(t, s)
-	if got.err == nil || !strings.Contains(got.err.Error(), "the pairing page did not open") {
+	if got.err == nil || !strings.Contains(got.err.Error(), "is the gateway paired with an application?") {
 		t.Fatalf("got %v", got.err)
+	}
+}
+
+// A pairing link that was used before, whose page says that it does not work, is said to be one.
+func TestRunStopsAtAPairingLinkThatDoesNotWork(t *testing.T) {
+	s := newServer(t, usedLink)
+	got := runTool(t, s)
+	if got.err == nil || !strings.Contains(got.err.Error(), "the link does not work (was it used before?)") {
+		t.Fatalf("got %v", got.err)
+	}
+	s.mu.Lock()
+	requests := append([]string(nil), s.requests...)
+	s.mu.Unlock()
+	if indexOf(requests, "POST /auth/connect/abc") >= 0 {
+		t.Errorf("the tool pressed a button that the page does not have: %q", requests)
 	}
 }
 
@@ -580,7 +607,7 @@ func TestRunFailures(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		{"the app sends an unpaired browser away", redirects, nil, "the pairing page did not open: the browser ended up on " + "http://127.0.0.1:"},
+		{"the app sends an unpaired browser away", redirects, nil, "the button of the pairing page took the browser to " + "http://127.0.0.1:"},
 		{"the overview never comes", neverList, []string{"-timeout", "30"}, "timed out waiting for the overview"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {

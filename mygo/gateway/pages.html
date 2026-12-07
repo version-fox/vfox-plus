@@ -41,6 +41,7 @@ be read by a person, is in data- attributes of the body, so that the words of a 
 </header>
 <main class="pane">
 {{if eq .Page "intro"}}{{template "intro" .}}
+{{else if eq .Page "connect"}}{{template "connect" .}}
 {{else if eq .Page "home"}}{{template "home" .}}
 {{else if eq .Page "trust"}}{{template "trust" .}}
 {{else if eq .Page "invite"}}{{template "invite" .}}
@@ -110,6 +111,25 @@ be read by a person, is in data- attributes of the body, so that the words of a 
 <div class="body">{{template "box" (.Show "fingerprint" .Fingerprint)}}</div>
 </li>{{end}}
 </ul>
+{{end}}
+
+{{define "connect"}}
+<div class="hero">
+{{template "shape" .}}
+<h1>{{.Heading}}</h1>
+<p class="lead">{{.T "connectLead"}}</p>
+</div>
+{{if .Fingerprint}}<ul class="list">
+<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg></span>
+<div class="grow"><h2 class="t">{{.T "introCertTitle"}}</h2><p class="s">{{.T "introCertBody"}}</p></div>
+<div class="body">{{template "box" (.Show "fingerprint" .Fingerprint)}}</div>
+</li>
+</ul>{{end}}
+<div class="actions">
+<form method="post" action="{{.Action}}"><button class="btn primary" type="submit">{{.T "connectButton"}}</button></form>
+<a class="btn outline" href="/">{{.T "cancel"}}</a>
+</div>
 {{end}}
 
 {{define "home"}}

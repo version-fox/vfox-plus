@@ -202,7 +202,8 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   The Docker image of the gateway ([The gateway](architecture.md#the-gateway)) is checked against the
   application by `vfxtool gateway-check`. It starts the end-to-end build with other devices allowed, runs the image as a container with a volume of its own (or the program, with `--binary`, which
   listens on port 8080 of the machine), and does what a person does at a browser: it pairs the browser with the
-  link in the log of the gateway, pastes a link of the application, compares the fingerprint and uses the
+  link in the log of the gateway, by the button of the page that the link opens, after it has seen that a browser
+  that only looks at the link pairs nothing, pastes a link of the application, compares the fingerprint and uses the
   application through the gateway (its page, its API, its events, a task). It reads the pages of the gateway by
   what their body says of them (`data-page`, `data-state`) and not by their words, which are English or Chinese
   as the browser asks, and by their fingerprints and alerts as a person reads them. It stops the container with

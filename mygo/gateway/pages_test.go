@@ -137,6 +137,11 @@ func pageCases() []pageCase {
 			g.served = &servedCertificate{fingerprint: sampleFingerprint}
 			return unpaired(t, server).getWith("/", in(language))
 		}},
+		{"the pairing link of a browser", 200, "connect", "", func(t *testing.T, language string) (*http.Response, string) {
+			g, server := serveGateway(t, Options{})
+			g.served = &servedCertificate{fingerprint: sampleFingerprint}
+			return unpaired(t, server).getWith(pairingPath+g.NewToken(), in(language))
+		}},
 		{"a gateway that is paired with nothing", 200, "home", "unpaired", func(t *testing.T, language string) (*http.Response, string) {
 			_, b := ready(t)
 			return b.getWith("/", in(language))

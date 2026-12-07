@@ -1027,7 +1027,8 @@ Its components, colours, shapes and springs are the desktop's; see [the design s
 ## Pages of the gateway
 
 Besides the web interface, the gateway ([architecture](architecture.md#the-gateway)) serves a few pages of its own: one for a browser
-that is not paired with it, one for a browser that is, and one for each way that it refuses a request. They are drawn in the
+that is not paired with it, one that its pairing link opens, one for a browser that is paired, and one for each way that it refuses a
+request. They are drawn in the
 [design system](design-system.md#the-pages-of-the-gateway), in one language at a time ([how it is chosen](i18n.md#the-pages-of-the-gateway)),
 and every one of them works without script. At the head of each is the mark of the application with the name of the gateway, and the
 language: *English* and *简体中文* as a connected button group, each name in its own language and the language of the page filled.
@@ -1036,6 +1037,7 @@ The title of a page is its heading and the name of its tab, and the icon above i
 | Page | Where | What it says and does |
 | --- | --- | --- |
 | Pair this browser | `/`, for a browser that is not paired | What the gateway is, and two rows: open the pairing link that the gateway printed (where to read it, and how to get another), and compare the certificate (the fingerprint of the gateway, with *Copy*). |
+| Pair this browser? | `GET /auth/connect/<token>`, a pairing link of a browser that works | What the button does: it pairs the browser that shows the page with the gateway, which then shows the interface there, and the link works once and for five minutes; the certificate to compare, as on the page above; *Pair this browser* (a form that posts the link) and *Cancel*. Opening the link pairs nothing, so a preview of a link that was shared does not use it up. |
 | Pair the gateway with a vfox+ | `/`, for a paired browser, when the gateway is paired with none | The field for the pairing link (and how to get one on the computer that runs vfox+) with *Pair*, and *Pair another browser*. |
 | The session has ended | `/`, when the session of the gateway at its instance is gone | That the session at the address has ended; that the gateway renews its session while it runs, so it ended because vfox+ quit or started again, because the gateway could not reach it for a day, or because it was revoked under *Settings → Other devices → Paired devices*; and that it has to be paired again with a new link. The form, *Pair another browser* and *Forget this vfox+* follow. |
 | Paired with vfox+ | `/`, when the gateway is paired with an instance | The address and *Open vfox+*, and a list: the trusted certificate (its fingerprint, with *Copy*; none where an authority signed it), *Pair another browser* (*Make link*), *Pair with another vfox+* (folds the form that pairs again: it opens on a press, and by itself when a link did not work) and *Forget this vfox+* (*Forget…*, which asks first). |
@@ -1063,6 +1065,7 @@ certificate is not the one that was shown, …) is a banner at the head of the p
 the reason that the system gave, marked as English, and, for the address of the container itself, what to do. The routes of `/api/` answer
 in JSON, as the instance's do, and the manifest in plain text: they are read by a program.
 
-**Reading a page with a tool.** The body of a page says which it is, in no language: `data-page` is `intro`, `home`, `trust`, `invite`,
-`forget` or `error`, and `data-state` of the page `home` is `unpaired`, `ended` or `paired`. `vfxtool gateway-check`, `gateway-shots` and `web-check` read
-the pages by them, and by the form of the pairing (`#link`, `form[action="/gateway/connect"] button`, the element with the role `alert`).
+**Reading a page with a tool.** The body of a page says which it is, in no language: `data-page` is `intro`, `connect`, `home`, `trust`,
+`invite`, `forget` or `error`, and `data-state` of the page `home` is `unpaired`, `ended` or `paired`. `vfxtool gateway-check`, `gateway-shots` and
+`web-check` read the pages by them, by the button of the page of a pairing link (`form[action^="/auth/connect/"] button`), and by the form of
+the pairing (`#link`, `form[action="/gateway/connect"] button`, the element with the role `alert`).

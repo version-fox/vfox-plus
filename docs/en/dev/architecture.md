@@ -937,8 +937,9 @@ flowchart LR
 ```
 
 - **Two pairings, as the protocol has them.** A browser pairs with the gateway with a one-time link
-  (`/auth/connect/<token>`, five minutes, printed when the gateway starts) and holds a session of its
-  own. Its cookie is `vfox-plus-gateway-<id>`, where `<id>` is 16 hexadecimal digits that the gateway makes when it
+  (`/auth/connect/<token>`, five minutes, printed when the gateway starts), by the button of the page that
+  the link opens: opening the link pairs nothing, so a link-preview bot that fetches a link that was shared
+  does not use it up. The browser then holds a session of its own. Its cookie is `vfox-plus-gateway-<id>`, where `<id>` is 16 hexadecimal digits that the gateway makes when it
   first starts and remembers, and not `vfox-plus-session`: cookies belong to a host and not to a port, so the cookie of
   a gateway and that of an instance on the same host would be one, and so would those of two gateways. The
   gateway pairs with an instance as the phone app does: a person pastes a pairing link of the instance

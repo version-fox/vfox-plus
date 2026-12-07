@@ -26,6 +26,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -264,6 +265,44 @@ func TestAStepFillsAFieldAndPressesAButton(t *testing.T) {
 		p.until("what the button did", `document.getElementById("out").textContent === "pasted https://192.168.1.20:8369/auth/connect/abc"`),
 	); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The browser is paired by the button of the page of the pairing link, as a person pairs it: opening the link shows the page,
+// and the button posts the link from the page itself, which the gateway takes from no other site.
+func TestTheButtonOfThePageOfAPairingLinkPostsTheLinkFromThePage(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.URL.Path+" "+r.Header.Get("Sec-Fetch-Site"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch {
+		case r.URL.Path == "/auth/connect/abc" && r.Method == http.MethodPost:
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+		case r.URL.Path == "/auth/connect/abc":
+			_, _ = w.Write([]byte(`<!doctype html><html lang="en"><title>Pair this browser?</title><body data-page="connect">` +
+				`<form method="post" action="/auth/connect/abc"><button class="btn primary" type="submit">Pair this browser</button></form>` +
+				`<a class="btn outline" href="/">Cancel</a></body></html>`))
+		default:
+			_, _ = w.Write([]byte(`<!doctype html><html lang="en"><title>home</title><body data-page="home" data-state="unpaired"><input id="link"></body></html>`))
+		}
+	}))
+	t.Cleanup(server.Close)
+	p := tab(t)
+	p.base = server.URL
+	p.wait = 10 * time.Second
+	if err := p.run(
+		p.visit("/auth/connect/abc"), p.until("the page of the link", is("connect", "")),
+		p.press(pairButton), p.until("the page of the gateway", is("home", "unpaired")),
+	); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Contains(asked, "GET /auth/connect/abc none") || !slices.Contains(asked, "POST /auth/connect/abc same-origin") {
+		t.Errorf("the gateway was asked %q, want the page of the link and then its button, from the page", asked)
 	}
 }
 

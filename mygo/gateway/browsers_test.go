@@ -33,7 +33,7 @@ const (
 func browserAs(t *testing.T, g *Gateway, base, path, agent string) *browser {
 	t.Helper()
 	b := &browser{t: t, base: base, cookie: g.cookieName()}
-	response := b.send(http.MethodGet, path, nil, map[string]string{"User-Agent": agent})
+	response := b.open(path, map[string]string{"User-Agent": agent})
 	for _, cookie := range response.Cookies() {
 		if cookie.Name == b.cookie {
 			b.session = cookie.Value

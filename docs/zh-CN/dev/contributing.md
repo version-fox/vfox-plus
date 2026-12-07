@@ -425,6 +425,7 @@ Testing 156 把 `--window 412,915` 拍成了 500×715 的图，同版本的
 
 **网关。** `vfxtool gateway-shots` 拍它各页的图：它做 `vfxtool gateway-check` 做的事（见[实现指南](implementation-mygo.md)），
 只是用无头 Chrome 代替人，并把 Chrome 每一步显示的画面留下来。它写出 `gateway-intro`（还没有配对的浏览器）、
+`gateway-connect`（浏览器配对链接打开的页面，先询问，再由它的按钮配对浏览器）、
 `gateway-home`（浏览器已与网关配对，网关还没有配对任何东西）、`gateway-link`（粘贴了应用的链接）、
 `gateway-trust`（要核对的指纹）、`gateway-paired`（网关已与应用配对）、`gateway-another`（折叠“再次配对”表单的那一行，已展开）、
 `gateway-forget`（网关忘记它的应用之前的询问）、`gateway-invite`（另一个浏览器的链接）和 `gateway-error`（无法使用的配对链接），每张的高度都恰好是那一页的高度，

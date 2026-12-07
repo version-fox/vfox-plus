@@ -96,6 +96,29 @@ func TestAPageOfTheGatewayIsKnownByWhatItsBodySaysOfItAndNotByItsWords(t *testin
 	}
 }
 
+// The button of the page of a pairing link of the gateway is found by its form, which posts the link; a page without it,
+// such as that of a link that does not work or the form that pairs the gateway with an application, has none.
+func TestTheButtonOfThePageOfAPairingLinkIsFoundByItsForm(t *testing.T) {
+	page := `<body data-page="connect"><div class="actions"><form method="post" action="/auth/connect/0123abcd">` +
+		`<button class="btn primary" type="submit">Pair this browser</button></form><a class="btn outline" href="/">Cancel</a></div>`
+	if action, ok := buttonOf(page); !ok || action != "/auth/connect/0123abcd" {
+		t.Errorf("the button posts to %q (%t), want the link", action, ok)
+	}
+	for _, other := range []string{
+		`<body data-page="error"><a class="btn primary" href="/">Back to the gateway</a>`,
+		`<form class="pairing" method="post" action="/gateway/connect"><input id="link"><button class="btn primary" type="submit">Pair</button></form>`,
+	} {
+		if action, ok := buttonOf(other); ok {
+			t.Errorf("a page without the button has one that posts to %q", action)
+		}
+	}
+	// What the check does with the answer: a page that is not the one that asks fails the scenario.
+	c := &check{Session: &appsession.Session{}}
+	if got := failure(t, func() { c.expectPage(reply{status: 200, body: page}, "connect", "", "the page of the link") }); got != "" {
+		t.Errorf("the page of the link failed the check: %s", got)
+	}
+}
+
 func TestAnAnswerIsShortenedForAMessage(t *testing.T) {
 	if got := excerpt("  short \n"); got != "short" {
 		t.Errorf("excerpt = %q", got)

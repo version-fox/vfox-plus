@@ -40,6 +40,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -305,17 +306,57 @@ func (c *check) gatewayCookie() string {
 	return ""
 }
 
-// pairABrowser pairs the browser with the link that the gateway printed, once.
+// pairABrowser pairs the browser with the link that the gateway printed, once, by the button of the page of the link. A
+// browser that only looks at the link, as a link-preview bot or the scanner of a mail does, is shown the page and pairs
+// nothing.
 func (c *check) pairABrowser() {
 	c.Step("pair a browser with the gateway")
-	paired, err := c.browser.get(c.path)
-	c.expect(paired, err, 303, "the pairing link of the gateway")
+	looker := c.pinned(c.gateway.address(), c.printed)
+	for range 2 {
+		page, err := looker.get(c.path)
+		c.expect(page, err, 200, "the page of the pairing link of the gateway, to a browser that only looks at it")
+		c.expectPage(page, "connect", "", "the page of the pairing link of the gateway")
+	}
+	paired := c.openPairingLink(c.browser, c.path)
+	c.expect(paired, nil, 303, "the button of the page of the pairing link of the gateway")
 	c.Check(paired.header.Get("Location") == "/", "a gateway that is paired with nothing takes the browser to its page")
-	again, err := c.pinned(c.gateway.address(), c.printed).get(c.path)
-	c.expect(again, err, 403, "the pairing link of the gateway, a second time")
-	home, err := c.browser.get("/")
+	again, err := looker.get(c.path)
+	c.expect(again, err, 403, "the page of the pairing link of the gateway, a second time")
+	c.expectPage(again, "error", "", "the page of a pairing link that was used")
+	home, err := looker.get("/")
+	c.expect(home, err, 200, "the page of the gateway, for the browser that only looked at the link")
+	c.expectPage(home, "intro", "", "the page of the gateway, for a browser that is not paired")
+	home, err = c.browser.get("/")
 	c.expect(home, err, 200, "the page of the gateway, for a browser that is paired")
 	c.expectPage(home, "home", "unpaired", "the page of the gateway")
+}
+
+// pairForm is the form of the page of a pairing link of the gateway, which posts the link: its button pairs the browser.
+var pairForm = regexp.MustCompile(`<form method="post" action="(/auth/connect/[^"]*)"><button`)
+
+// openPairingLink opens a pairing link of the gateway in the browser, as a person does: the page of the link asks whether to
+// pair the browser, and the button of the page posts its form, from the page. It fails the scenario unless the page is the one
+// that asks, with the button that posts the link, and returns the answer to the button.
+func (c *check) openPairingLink(browser *site, path string) reply {
+	page, err := browser.get(path)
+	c.expect(page, err, 200, "the page of the pairing link of the gateway")
+	c.expectPage(page, "connect", "", "the page of the pairing link of the gateway")
+	action, ok := buttonOf(page.body)
+	c.Check(ok && action == path, "the button of the page of the pairing link posts the link")
+	paired, err := browser.postForm(action)
+	if err != nil {
+		c.Fail("the button of the page of the pairing link: %v", err)
+	}
+	return paired
+}
+
+// buttonOf is where the button of the page of a pairing link of the gateway posts, if the page has it.
+func buttonOf(page string) (string, bool) {
+	found := pairForm.FindStringSubmatch(page)
+	if found == nil {
+		return "", false
+	}
+	return html.UnescapeString(found[1]), true
 }
 
 // pairTheGateway pastes a link for other devices that the application makes, compares the fingerprint
@@ -445,8 +486,8 @@ func (c *check) restartTheGateway() {
 	c.Check(strings.Contains(c.gateway.output(), "Paired with vfox+ at"), "the gateway says that it is paired with the application")
 	// The browsers are not remembered, the pairing with the application is.
 	c.browser = c.pinned(c.gateway.address(), printed)
-	paired, err := c.browser.get(path)
-	c.expect(paired, err, 303, "the pairing link of the gateway that was started again")
+	paired := c.openPairingLink(c.browser, path)
+	c.expect(paired, nil, 303, "the button of the pairing link of the gateway that was started again")
 	c.Check(paired.header.Get("Location") == "/app", "a gateway that is paired takes the browser straight to the interface")
 	inventory, err := c.browser.get("/api/inventory")
 	c.expect(inventory, err, 200, "the inventory, through the session the gateway kept")

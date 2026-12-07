@@ -59,9 +59,11 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 	routes := map[string]served{
 		"GET /{$}": {path: "/"},
 		"/{$}":     {path: "/"},
-		// A GET pairs, and the link is what a browser pairs with: a page of another site has none.
-		"GET " + pairingPath: {path: link},
-		pairingPath:          {path: link},
+		// The button of the page of a link pairs the browser that shows it, and a page of another site that holds a link
+		// does not pair the browser that shows that one; the page only looks at the link.
+		"GET " + pairingPath:  {path: link},
+		"POST " + pairingPath: {link, post, 0},
+		pairingPath:           {path: link},
 		// A GET makes a link, which the page that asked reads, and a page of another site cannot.
 		"/api/token":             {path: "/api/token"},
 		"POST /gateway/connect":  {"/gateway/connect", post, 0},

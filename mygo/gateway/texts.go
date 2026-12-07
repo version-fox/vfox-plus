@@ -48,6 +48,10 @@ var texts = map[language]map[string]string{
 		"introCertTitle": "Compare the certificate",
 		"introCertBody":  "The gateway makes a certificate for itself, so your browser warns about it. Before you go on, compare this fingerprint with the one in the log.",
 
+		"connectTitle":  "Pair this browser?",
+		"connectLead":   "This link pairs the browser that you are using with the gateway of vfox+, which then shows the web interface of vfox+ here. It works once and expires after five minutes.",
+		"connectButton": "Pair this browser",
+
 		"unpairedTitle": "Pair the gateway with a vfox+",
 		"unpairedLead":  "The gateway is not paired with a vfox+ yet.",
 		"endedTitle":    "The session has ended",
@@ -151,6 +155,10 @@ var texts = map[language]map[string]string{
 		"introLinkBody":  "网关启动时会把链接打印出来。在容器里用 <code>docker logs</code> 查看；<code>docker restart</code> 会生成新的链接。链接只能用一次，五分钟后失效。",
 		"introCertTitle": "核对证书",
 		"introCertBody":  "网关用的是自己生成的证书，所以浏览器会给出警告。继续之前，请先把下面的指纹与日志里的核对。",
+
+		"connectTitle":  "配对此浏览器吗？",
+		"connectLead":   "这个链接会把你正在使用的浏览器与 vfox+ 网关配对，之后网关会在这里显示 vfox+ 的网页界面。链接只能用一次，五分钟后失效。",
+		"connectButton": "配对此浏览器",
 
 		"unpairedTitle": "把网关与 vfox+ 配对",
 		"unpairedLead":  "网关还没有与任何 vfox+ 配对。",

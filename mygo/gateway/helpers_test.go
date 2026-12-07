@@ -23,6 +23,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"math/big"
@@ -31,6 +32,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -418,7 +420,7 @@ func unpaired(t *testing.T, server *httptest.Server) *browser {
 func pairedBrowser(t *testing.T, g *Gateway, server *httptest.Server) *browser {
 	t.Helper()
 	b := unpaired(t, server)
-	response := b.send(http.MethodGet, pairingPath+g.NewToken(), nil, nil)
+	response := b.open(pairingPath+g.NewToken(), nil)
 	if response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("pairing a browser answered %d, want 303", response.StatusCode)
 	}
@@ -432,6 +434,62 @@ func pairedBrowser(t *testing.T, g *Gateway, server *httptest.Server) *browser {
 		t.Fatal("pairing a browser gave it no session")
 	}
 	return b
+}
+
+// pairButton is the form of the page of a pairing link of the gateway, whose button pairs the browser that shows it.
+var pairButton = regexp.MustCompile(`<form method="post" action="(/auth/connect/[^"]*)"><button class="btn primary" type="submit">`)
+
+// buttonOf is where the button of the page of a pairing link posts. The test fails where the page is not that one.
+func buttonOf(t *testing.T, page string) string {
+	t.Helper()
+	found := pairButton.FindStringSubmatch(page)
+	if found == nil || !strings.Contains(page, `data-page="connect"`) {
+		t.Fatalf("the page of the link is not the one that asks to pair the browser: %.600s", page)
+	}
+	return html.UnescapeString(found[1])
+}
+
+// open opens a pairing link of the gateway at path in the browser, which shows the page that asks whether to pair it, and
+// presses the button of the page, as a person does: its form posts the link, from the page, with the origin of the gateway.
+// The headers go with both requests. It returns the answer to the button, with its body still to read.
+func (b *browser) open(path string, headers map[string]string) *http.Response {
+	b.t.Helper()
+	page := b.send(http.MethodGet, path, nil, headers)
+	body := readAll(b.t, page)
+	if page.StatusCode != http.StatusOK || len(page.Cookies()) != 0 {
+		b.t.Fatalf("the page of the link %s answered %d with the cookies %v, want 200 and none: %.300s", path, page.StatusCode, page.Cookies(), body)
+	}
+	posted := map[string]string{"Origin": b.base}
+	for name, value := range headers {
+		posted[name] = value
+	}
+	return b.send(http.MethodPost, buttonOf(b.t, body), nil, posted)
+}
+
+// openWith is open for a browser of its own, which keeps its cookies in a jar and follows where it is sent as the client
+// says. It returns the answer to the button, which the caller closes.
+func openWith(t *testing.T, client *http.Client, link string) *http.Response {
+	t.Helper()
+	response, err := client.Get(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := readAll(t, response)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("the page of the link %s answered %d: %.300s", link, response.StatusCode, page)
+	}
+	origin := mustURL(t, link)
+	origin.Path, origin.RawQuery = "", ""
+	request, err := http.NewRequest(http.MethodPost, origin.String()+buttonOf(t, page), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Origin", origin.String())
+	if response, err = client.Do(request); err != nil {
+		t.Fatal(err)
+	}
+	return response
 }
 
 // request is a request of the browser, with its session.

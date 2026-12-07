@@ -26,17 +26,18 @@ import (
 
 // The pages the gateway serves itself, one template (pages.html) with a part for each. They are forms that post to the
 // gateway, drawn with the tokens and the components of the web interface (pages.css) in one language at a time (texts.go,
-// language.go): the page of a browser that is not paired, the page of one that is, with the browsers that are paired, the
-// fingerprint of a certificate that
+// language.go): the page of a browser that is not paired, the question that the pairing link of a browser asks before it
+// pairs it, the page of one that is paired, with the browsers that are paired, the fingerprint of a certificate that
 // nobody vouches for, the link of another browser, the question before the gateway forgets its instance, and every answer
 // that refuses one of these with a reason. The only script that they have shows the buttons that copy (pages.js).
 const (
-	pageIntro  = "intro"  // a browser that is not paired with the gateway.
-	pageHome   = "home"   // a paired browser: to which instance the gateway is paired, and the form to pair it.
-	pageTrust  = "trust"  // the fingerprint of a certificate that nobody vouches for, to be compared.
-	pageInvite = "invite" // the pairing link of another browser.
-	pageForget = "forget" // the question before the gateway lets go of its instance.
-	pageError  = "error"  // a request that is refused, with why and what to do.
+	pageIntro   = "intro"   // a browser that is not paired with the gateway.
+	pageConnect = "connect" // the pairing link of a browser, which asks before it pairs it.
+	pageHome    = "home"    // a paired browser: to which instance the gateway is paired, and the form to pair it.
+	pageTrust   = "trust"   // the fingerprint of a certificate that nobody vouches for, to be compared.
+	pageInvite  = "invite"  // the pairing link of another browser.
+	pageForget  = "forget"  // the question before the gateway lets go of its instance.
+	pageError   = "error"   // a request that is refused, with why and what to do.
 )
 
 // What the page of a paired browser says of the gateway. A tool that drives the page finds it in data-state of the body.
@@ -76,8 +77,11 @@ type view struct {
 	// it answers with, which it shows.
 	Code   string
 	Status int
-	// Fingerprint is the certificate of the gateway (the intro) or of the instance (the page to trust it).
+	// Fingerprint is the certificate of the gateway (the intro and the pairing link of a browser) or of the instance (the
+	// page to trust it).
 	Fingerprint string
+	// Action is where the button of the pairing link of a browser posts: the path of the link.
+	Action string
 	// Address is the instance that the gateway is paired with or is to be paired with.
 	Address string
 	// Trusted is the fingerprint of the certificate of the instance that was trusted. On the page that asks about a certificate
@@ -200,6 +204,8 @@ func (v *view) Heading() string {
 	switch v.Page {
 	case pageIntro:
 		return v.text("introTitle")
+	case pageConnect:
+		return v.text("connectTitle")
 	case pageHome:
 		switch v.State {
 		case statePaired:
@@ -223,6 +229,8 @@ func (v *view) Hero() hero {
 	switch v.Page {
 	case pageIntro:
 		return hero{"i-link", "s0"}
+	case pageConnect:
+		return hero{"i-devices", "s0"}
 	case pageHome:
 		switch v.State {
 		case statePaired:
