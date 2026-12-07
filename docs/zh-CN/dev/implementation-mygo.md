@@ -86,9 +86,9 @@ Go 模块与构建缓存。
 
 | 命令 | 作用 |
 | --- | --- |
-| `vfxtool sandbox check` | 格式化、golangci-lint（含端到端标签）、`go vet`、单元测试（有协程的包带竞态检测，没有的不带，见 `shared/scripts/test-mygo.sh`）与覆盖率门禁 |
-| `vfxtool sandbox e2e` | 端到端场景，夹具与真实 vfox 各一 |
-| `vfxtool sandbox package` | 发布构建与冒烟测试，`.deb` 与 `.tar.gz`（另有 arm64 的 `.deb`，由 lintian 检查），未签名的 `.msix`/`.msixbundle`（由 `validate-msix` 检查），再装入干净 Ubuntu 26.04 容器 |
+| `vfxtool sandbox check` | 格式化、golangci-lint（含端到端标签）、`go vet`、单元测试（有协程的包带竞态检测，没有的不带，见 `shared/scripts/test-mygo.sh`）与覆盖率门禁；以及 vfxtool 的检查：`gofmt`、`go vet`、它的测试，和它在 Windows 上的构建与 `go vet` |
+| `vfxtool sandbox e2e` | CI 的端到端场景：对着夹具（`fake`、`python`，以及配置档里的插件 `plugins`），对着真实 vfox（`real`），以及对着托盘宿主替身的托盘图标（`tray`） |
+| `vfxtool sandbox package` | 发布构建与冒烟测试，`.deb` 与 `.tar.gz`（另有 arm64 的 `.deb`，由 `dpkg-deb` 检查其架构），由 lintian 检查，未签名的 `.msix`/`.msixbundle` 连同 `vfxtool sign-msix` 所需的输入（由 `validate-msix --self-sign` 检查），再装入干净 Ubuntu 26.04 容器 |
 | `vfxtool sandbox measure` | Home 页与列出 Node.js 版本时的内存 |
 | `vfxtool sandbox screenshots` | 各页截图，Java、Flutter 与 Node.js 选项的截图，以及其他设备设置（允许它们的提问、配对手机的二维码）的截图 |
 | `vfxtool sandbox census <组>` | 普查的一组屏幕，用容器自己的字体：`census`、`widest`、`sweep-wide` 或 `sweep-rest`。CI 每组跑在一个任务里 |

@@ -24,7 +24,8 @@
 # people who use it run it, and built on an ARM machine: it is not published), the Linux packages and the
 # Windows MSIX bundle, and the census of the screens of the desktop in the text
 # engine of each platform (Linux, Windows on x64 and on ARM, macOS).
-# shared/tooling/internal/runtask runs the same steps locally; keep them in sync.
+# shared/tooling/internal/runtask runs the same steps locally, in the sandbox, and a test of it
+# (TestTheTasksRunWhatTheJobsOfCIRun) fails when the jobs and the tasks run different commands.
 #
 # The jobs run at once, and a job waits for another only for what that one makes: the jobs that run the application on Windows and
 # install its package there, for the builds of the job windows-builds, which takes a few minutes. A run takes as long as the longest

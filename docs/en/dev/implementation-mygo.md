@@ -100,9 +100,9 @@ the Go module and build caches in Docker volumes.
 
 | Command | What it does |
 | --- | --- |
-| `vfxtool sandbox check` | Formatting, golangci-lint (also with the end-to-end tag), `go vet`, the unit tests with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates |
-| `vfxtool sandbox e2e` | The end-to-end scenarios, against the fixtures and against the real vfox |
-| `vfxtool sandbox package` | Release build with a smoke test, `.deb` and `.tar.gz` (and the `.deb` for arm64) checked by lintian, the unsigned `.msix` and `.msixbundle` checked by `validate-msix`, then an installation into a clean Ubuntu 26.04 container |
+| `vfxtool sandbox check` | Formatting, golangci-lint (also with the end-to-end tag), `go vet`, the unit tests with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates; and the checks of vfxtool: `gofmt`, `go vet`, its tests, and its build and `go vet` for Windows |
+| `vfxtool sandbox e2e` | The end-to-end scenarios of CI: against the fixtures (`fake`, `python`, and `plugins`, the plugins of the profiles), against the real vfox (`real`), and the icon in the tray against the stand-in for its host (`tray`) |
+| `vfxtool sandbox package` | Release build with a smoke test, `.deb` and `.tar.gz` (and the `.deb` for arm64, whose architecture `dpkg-deb` checks) checked by lintian, the unsigned `.msix` and `.msixbundle` with the inputs of `vfxtool sign-msix` checked by `validate-msix --self-sign`, then an installation into a clean Ubuntu 26.04 container |
 | `vfxtool sandbox measure` | The memory use on the Home page and with the versions of Node.js listed |
 | `vfxtool sandbox screenshots` | Screenshots of every page, of Java, Flutter and the options of Node.js, and of the settings of other devices (the question that allows them, the code that pairs a phone) |
 | `vfxtool sandbox census <group>` | One group of the census of the screens, in the fonts of the container: `census`, `widest`, `sweep-wide` or `sweep-rest`. CI runs each group in a job of its own (a pull request takes a part of them: [Auditing the interface](contributing.md#auditing-the-interface)) |

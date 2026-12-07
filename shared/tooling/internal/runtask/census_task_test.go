@@ -34,6 +34,10 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	// The test program stands in for a program that a task starts (TestTheTasksRunWhatTheJobsOfCIRun).
+	if standIn() {
+		os.Exit(0)
+	}
 	if text, ok := os.LookupEnv(fakeGoTestEnv); ok {
 		fmt.Print(text)
 		if os.Getenv(fakeGoTestStatusEnv) == "1" {

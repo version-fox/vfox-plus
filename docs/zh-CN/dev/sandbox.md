@@ -21,6 +21,12 @@
   所以这个脚本的修复由下一次运行来试，而不是沿用仍带着旧脚本的镜像。
 - 界面普查（`vfxtool sandbox census <组>`，以及 `all`）与 CI 的作业一样用 `-v` 运行它的测试，
   没有画出任何屏幕就失败：对 `go test` 来说，匹配不到任何测试的模式也算通过。
+- 各任务运行的就是 CI 的作业运行的东西：`check` 对应 `mygo.yml` 的 `lint` 与 `unit` 作业以及
+  `repository.yml` 对 vfxtool 的检查，`build`、`e2e`、`measure` 与 `package` 对应 `build` 与
+  `windows-builds` 作业，普查对应 Linux 上的普查作业。vfxtool 的测试
+  `TestTheTasksRunWhatTheJobsOfCIRun` 用替身代替每个任务启动的程序来运行它，读取这些作业的脚本，
+  一方运行了另一方没有运行的命令就失败，除非写明沙箱为何做不到（snap 需要 snapd，网页界面需要
+  Node.js，以及 Docker 的容器），或 CI 为何不做。
 - 每个任务在新容器跑，仓库只读挂载于 `/src`，复制后以 `tester` 在副本工作。结果进
   `dist/sandbox/mygo/<任务>/`。
 - 任务先删上一次运行的结果。rootless Docker 下 `tester` 写的文件属于宿主机上的从属用户，

@@ -28,6 +28,14 @@ it.
 - The census of the screens (`vfxtool sandbox census <group>`, and `all`) runs its
   tests with `-v`, as the jobs of CI do, and fails when no screen was drawn: for
   `go test`, a pattern that matches no test passes.
+- The tasks run what the jobs of CI run: `check` the jobs `lint` and `unit` of
+  `mygo.yml` and the checks of vfxtool of `repository.yml`, `build`, `e2e`, `measure`
+  and `package` the jobs `build` and `windows-builds`, and the census the jobs of the
+  census on Linux. A test of vfxtool, `TestTheTasksRunWhatTheJobsOfCIRun`, runs every
+  task with stand-ins for the programs that it starts, reads the scripts of those jobs,
+  and fails when one side runs a command that the other does not, unless it says why
+  the sandbox cannot (the snap, which needs snapd, the web interface, which needs
+  Node.js, the containers of Docker) or why CI does not.
 - Every task runs in a new container that sees the repository read-only at
   `/src`, copies it and works on the copy as `tester`. Results go to
   `dist/sandbox/mygo/<task>/`.

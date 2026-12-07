@@ -16,7 +16,10 @@
 // implementation, replacing mygo/sandbox/run-task.sh and
 // shared/sandbox/task-lib.sh.
 //
-// The steps mirror the jobs of .github/workflows/mygo.yml; keep them in sync.
+// The steps mirror the jobs of .github/workflows/mygo.yml, and the tests of vfxtool
+// that .github/workflows/repository.yml runs. TestTheTasksRunWhatTheJobsOfCIRun runs
+// every task with stand-ins for the programs that it starts, and fails when a task and
+// the jobs of CI do not run the same commands, but where it says why they differ.
 //
 // The repository is mounted read-only at /src and the results directory at
 // /out. A task works on a private copy of the repository as the
@@ -41,6 +44,21 @@ import (
 )
 
 const usage = "Usage: runtask <task>"
+
+// What a task starts: its programs, its virtual display and the smoke test of the
+// application, and where tester builds. They are variables so that a test can stand in
+// for them, and record what a task runs (TestTheTasksRunWhatTheJobsOfCIRun).
+var (
+	newCommand       = exec.Command
+	startDisplayOn   = display.Start
+	displaySmokeTest = display.SmokeTest
+	testerHome       = "/home/tester"
+)
+
+// inHome is a path in the home of tester.
+func inHome(parts ...string) string {
+	return filepath.Join(append([]string{testerHome}, parts...)...)
+}
 
 // Runtime dependencies of the release binary on Ubuntu 26.04; the
 // installation test checks that they are complete. The executable is linked
@@ -116,7 +134,7 @@ func loadEnv() env {
 	return env{
 		orDefault(os.Getenv("SRC"), "/src"),
 		orDefault(os.Getenv("OUT"), "/out"),
-		orDefault(os.Getenv("WORK"), "/home/tester/work"),
+		orDefault(os.Getenv("WORK"), inHome("work")),
 	}
 }
 
@@ -172,11 +190,11 @@ func alreadyTester() bool {
 // runuser when the process runs as root and directly when it already runs
 // as tester.
 func testerCommand(args ...string) *exec.Cmd {
-	full := append([]string{"env", "HOME=/home/tester"}, args...)
+	full := append([]string{"env", "HOME=" + testerHome}, args...)
 	if !alreadyTester() {
 		full = append([]string{"runuser", "-u", "tester", "--"}, full...)
 	}
-	return exec.Command(full[0], full[1:]...)
+	return newCommand(full[0], full[1:]...)
 }
 
 func tool(directory string, env []string, subcommand string, args ...string) error {
@@ -215,7 +233,7 @@ func Run(args []string) error {
 	}
 	e := loadEnv()
 	app := filepath.Join(e.work, "mygo")
-	binary := "/home/tester/build/vfox-plus"
+	binary := inHome("build", "vfox-plus")
 
 	prepare := func() error {
 		if err := e.copyRepository("mygo"); err != nil {
@@ -297,14 +315,25 @@ func Run(args []string) error {
 		if err := tool(app, offlineEnv, "coverage", "coverage.out", "85"); err != nil {
 			return err
 		}
-		// The vfxtool sources the task runs.
-		tooling := filepath.Join(e.work, "shared", "tooling")
-		if out, err := asTesterOutput(tooling, append(goOffline, "gofmt", "-l", ".")...); err != nil {
+		// The vfxtool sources the task runs, as the step Vet and test vfxtool of repository.yml checks them: vfxtool
+		// also runs on Windows (sign-msix), so it is built and vetted for Windows too.
+		if out, err := asTesterOutput(e.work, append(goOffline, "gofmt", "-l", "shared/tooling")...); err != nil {
 			return err
 		} else if strings.TrimSpace(out) != "" {
 			return fmt.Errorf("files need gofmt:\n%s", out)
 		}
-		return asTester(tooling, append(goOffline, "go", "test", "./...")...)
+		tooling := filepath.Join(e.work, "shared", "tooling")
+		for _, step := range [][]string{
+			offline("go", "vet", "./..."),
+			offline("go", "test", "./..."),
+			offline("env", "GOOS=windows", "CGO_ENABLED=0", "go", "build", "./..."),
+			offline("env", "GOOS=windows", "CGO_ENABLED=0", "go", "vet", "./..."),
+		} {
+			if err := asTester(tooling, step...); err != nil {
+				return err
+			}
+		}
+		return nil
 
 	case "build":
 		if err := prepare(); err != nil {
@@ -328,13 +357,18 @@ func Run(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := inDisplay("VFOX_PLUS_E2E_TIMEOUT=300", exe, "e2e-run", "fake", binary); err != nil {
-			return err
+		// The scenarios of the job build of mygo.yml, in its order. The real one runs the vfox of the image, and the tray
+		// one the stand-in for the host of the tray icons on the session bus of the display.
+		for _, scenario := range []string{"fake", "real", "python", "plugins", "tray"} {
+			args := []string{"VFOX_PLUS_E2E_TIMEOUT=300"}
+			if scenario == "real" {
+				args = append(args, "VFOX_PLUS_E2E_VFOX=/usr/local/bin/vfox")
+			}
+			if err := inDisplay(append(args, exe, "e2e-run", scenario, binary)...); err != nil {
+				return err
+			}
 		}
-		if err := inDisplay("VFOX_PLUS_E2E_TIMEOUT=300", exe, "e2e-run", "python", binary); err != nil {
-			return err
-		}
-		return inDisplay("VFOX_PLUS_E2E_TIMEOUT=300", "VFOX_PLUS_E2E_VFOX=/usr/local/bin/vfox", exe, "e2e-run", "real", binary)
+		return nil
 
 	case "measure":
 		if err := prepare(); err != nil {
@@ -356,10 +390,9 @@ func Run(args []string) error {
 		if err != nil {
 			return err
 		}
-		// Like `tee /tmp/measure.log`: the output goes to the log and to
-		// the console.
+		// Like `tee`: the output goes to the log and to the console.
 		fmt.Print(out)
-		if err := os.WriteFile("/tmp/measure.log", []byte(out), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(os.TempDir(), "measure.log"), []byte(out), 0o644); err != nil {
 			return err
 		}
 		var memory strings.Builder
@@ -368,10 +401,11 @@ func Run(args []string) error {
 				memory.WriteString(line + "\n")
 			}
 		}
-		if err := os.WriteFile("/tmp/memory.txt", []byte(memory.String()), 0o644); err != nil {
+		memoryFile := filepath.Join(os.TempDir(), "memory.txt")
+		if err := os.WriteFile(memoryFile, []byte(memory.String()), 0o644); err != nil {
 			return err
 		}
-		return e.publish("/tmp/memory.txt")
+		return e.publish(memoryFile)
 
 	case "screenshots-build":
 		// What the pictures are taken with, which is built here, where Go is, and not in the image that takes them (see
@@ -380,7 +414,7 @@ func Run(args []string) error {
 		if err := prepare(); err != nil {
 			return err
 		}
-		published := "/home/tester/screenshots-build"
+		published := inHome("screenshots-build")
 		application := published + "/vfox-plus-e2e"
 		if err := build("e2e", application); err != nil {
 			return err
@@ -405,7 +439,7 @@ func Run(args []string) error {
 		// The Windows executables cross-compile on Linux: mygo needs no C
 		// compiler. They are packaged as unsigned MSIX below.
 		for _, arch := range []string{"amd64", "arm64"} {
-			output := "/home/tester/stage-windows-" + arch + "/vfox-plus.exe"
+			output := inHome("stage-windows-"+arch, "vfox-plus.exe")
 			if err := run("install", "-d", "-o", "tester", "-g", "tester", filepath.Dir(output)); err != nil {
 				return err
 			}
@@ -413,10 +447,11 @@ func Run(args []string) error {
 				return err
 			}
 		}
-		if err := run("install", "-d", "-o", "tester", "-g", "tester", "/home/tester/stage", "/home/tester/dist"); err != nil {
+		stage, dist := inHome("stage"), inHome("dist")
+		if err := run("install", "-d", "-o", "tester", "-g", "tester", stage, dist); err != nil {
 			return err
 		}
-		if err := run("install", "-o", "tester", "-m", "755", binary, "/home/tester/stage/vfox-plus"); err != nil {
+		if err := run("install", "-o", "tester", "-m", "755", binary, filepath.Join(stage, "vfox-plus")); err != nil {
 			return err
 		}
 		// A static vfxtool for the installation test, which runs in a
@@ -424,7 +459,7 @@ func Run(args []string) error {
 		// to the .deb and mounted as /pkg.
 		tooling := filepath.Join(e.work, "shared", "tooling")
 		if err := asTester(tooling, append(append([]string{}, goOffline...),
-			"env", "CGO_ENABLED=0", "go", "build", "-o", "/home/tester/dist/vfxtool", "./cmd/vfxtool")...); err != nil {
+			"env", "CGO_ENABLED=0", "go", "build", "-o", filepath.Join(dist, "vfxtool"), "./cmd/vfxtool")...); err != nil {
 			return err
 		}
 		versionData, err := os.ReadFile(filepath.Join(app, "VERSION"))
@@ -450,24 +485,24 @@ func Run(args []string) error {
 			exe, "build-deb",
 			"--package", "vfox-plus",
 			"--version", version,
-			"--stage", "/home/tester/stage",
+			"--stage", stage,
 			"--executable", "vfox-plus",
 			"--technology", "mygo",
 			"--depends", Depends,
 			"--recommends", Recommends,
 			"--notice", filepath.Join(app, "assets", "licenses.txt"),
-			"/home/tester/dist"); err != nil {
+			dist); err != nil {
 			return err
 		}
 		if err := run("desktop-file-validate", filepath.Join(e.work, "shared", "packaging", "linux", "dev.vfox.VfoxPlus.desktop")); err != nil {
 			return err
 		}
-		debs, err := filepath.Glob("/home/tester/dist/*.deb")
+		debs, err := filepath.Glob(filepath.Join(dist, "*.deb"))
 		if err != nil {
 			return err
 		}
 		if len(debs) == 0 {
-			return fmt.Errorf("no .deb in /home/tester/dist")
+			return fmt.Errorf("no .deb in %s", dist)
 		}
 		if err := asTester(app, append([]string{
 			"lintian", "--fail-on", "error",
@@ -477,10 +512,10 @@ func Run(args []string) error {
 		}
 		// The Linux arm64 packages, as release.yml and mygo.yml build them: the
 		// same program cross-compiled, and packaged in directories of their own.
-		// The install test installs every .deb of /home/tester/dist, and an arm64
+		// The install test installs every .deb of the dist directory, and an arm64
 		// package does not install in this amd64 container.
-		arm64Stage := "/home/tester/stage-linux-arm64"
-		if err := run("install", "-d", "-o", "tester", "-g", "tester", arm64Stage, "/home/tester/dist-arm64"); err != nil {
+		arm64Stage, arm64Dist := inHome("stage-linux-arm64"), inHome("dist-arm64")
+		if err := run("install", "-d", "-o", "tester", "-g", "tester", arm64Stage, arm64Dist); err != nil {
 			return err
 		}
 		if err := tool(app, offlineEnv, "build", "--root", app, "--goos", "linux", "--goarch", "arm64", arm64Stage+"/vfox-plus"); err != nil {
@@ -498,15 +533,15 @@ func Run(args []string) error {
 			"--depends", Depends,
 			"--recommends", Recommends,
 			"--notice", filepath.Join(app, "assets", "licenses.txt"),
-			"/home/tester/dist-arm64"); err != nil {
+			arm64Dist); err != nil {
 			return err
 		}
-		arm64Debs, err := filepath.Glob("/home/tester/dist-arm64/*.deb")
+		arm64Debs, err := filepath.Glob(filepath.Join(arm64Dist, "*.deb"))
 		if err != nil {
 			return err
 		}
 		if len(arm64Debs) == 0 {
-			return fmt.Errorf("no arm64 .deb in /home/tester/dist-arm64")
+			return fmt.Errorf("no arm64 .deb in %s", arm64Dist)
 		}
 		if err := asTester(app, append([]string{
 			"lintian", "--fail-on", "error",
@@ -514,43 +549,55 @@ func Run(args []string) error {
 		}, arm64Debs...)...); err != nil {
 			return err
 		}
+		// The program of the package is for arm64, as the job build of mygo.yml checks: dpkg-deb says the architecture
+		// that the package is for.
+		for _, deb := range arm64Debs {
+			architecture, err := asTesterOutput(e.work, "dpkg-deb", "-f", deb, "Architecture")
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(architecture) != "arm64" {
+				return fmt.Errorf("%s is a package for %q, not for arm64", deb, strings.TrimSpace(architecture))
+			}
+		}
 		if err := asTester(app,
 			"SOURCE_DATE_EPOCH="+epoch,
 			exe, "build-msix",
 			"--package", "vfox-plus",
 			"--version", version,
-			"--stage-x64", "/home/tester/stage-windows-amd64",
-			"--stage-arm64", "/home/tester/stage-windows-arm64",
+			"--stage-x64", inHome("stage-windows-amd64"),
+			"--stage-arm64", inHome("stage-windows-arm64"),
 			"--executable", "vfox-plus.exe",
-			"/home/tester/dist"); err != nil {
-			return err
-		}
-		if err := asTester(app, exe, "validate-msix", "/home/tester/dist"); err != nil {
+			dist); err != nil {
 			return err
 		}
 		// The inputs of `vfxtool sign-msix`, which signs on the user's Windows
 		// machine: the loose executables, and a Windows vfxtool, which
 		// rebuilds the packages with the self-signed publisher.
 		if err := run("install", "-d", "-o", "tester", "-g", "tester",
-			"/home/tester/dist/stage-x64", "/home/tester/dist/stage-arm64"); err != nil {
+			filepath.Join(dist, "stage-x64"), filepath.Join(dist, "stage-arm64")); err != nil {
 			return err
 		}
 		if err := run("install", "-o", "tester", "-m", "644",
-			"/home/tester/stage-windows-amd64/vfox-plus.exe",
-			"/home/tester/dist/stage-x64/vfox-plus.exe"); err != nil {
+			inHome("stage-windows-amd64", "vfox-plus.exe"),
+			filepath.Join(dist, "stage-x64", "vfox-plus.exe")); err != nil {
 			return err
 		}
 		if err := run("install", "-o", "tester", "-m", "644",
-			"/home/tester/stage-windows-arm64/vfox-plus.exe",
-			"/home/tester/dist/stage-arm64/vfox-plus.exe"); err != nil {
+			inHome("stage-windows-arm64", "vfox-plus.exe"),
+			filepath.Join(dist, "stage-arm64", "vfox-plus.exe")); err != nil {
 			return err
 		}
 		if err := asTester(tooling, append(append([]string{}, goOffline...),
 			"env", "CGO_ENABLED=0", "GOOS=windows", "GOARCH=amd64",
-			"go", "build", "-o", "/home/tester/dist/vfxtool.exe", "./cmd/vfxtool")...); err != nil {
+			"go", "build", "-o", filepath.Join(dist, "vfxtool.exe"), "./cmd/vfxtool")...); err != nil {
 			return err
 		}
-		files, err := filepath.Glob("/home/tester/dist/*")
+		// The packages, and the inputs of the signing next to them, as the job windows-builds of mygo.yml validates them.
+		if err := asTester(app, exe, "validate-msix", "--self-sign", dist); err != nil {
+			return err
+		}
+		files, err := filepath.Glob(filepath.Join(dist, "*"))
 		if err != nil {
 			return err
 		}
@@ -669,7 +716,7 @@ func (e env) copyRepository(directories ...string) error {
 	}
 	createArgs := append([]string{"-C", e.src, "--create"}, copyExcludes...)
 	createArgs = append(createArgs, members...)
-	create := exec.Command("tar", createArgs...)
+	create := newCommand("tar", createArgs...)
 	create.Stderr = os.Stderr
 	extract := testerCommand("tar", "-C", e.work, "--extract")
 	extract.Stderr = os.Stderr
@@ -707,7 +754,7 @@ func (e env) publish(paths ...string) error {
 // The bus daemon runs as tester, so that the applications of the tasks,
 // which run as tester, can connect to it.
 func startDisplay(screen string) (*display.Display, error) {
-	d, err := display.Start(screen, func() ([]byte, error) {
+	d, err := startDisplayOn(screen, func() ([]byte, error) {
 		return testerCommand("dbus-launch", "--sh-syntax").Output()
 	})
 	if err != nil {
@@ -739,7 +786,7 @@ func inDisplayOutput(args ...string) (string, error) {
 // smokeTest starts the application on a virtual display and checks that it
 // still runs 15 seconds later.
 func smokeTest(executable string) error {
-	return display.SmokeTest(executable, display.Options{
+	return displaySmokeTest(executable, display.Options{
 		LogPath:   "/tmp/vfox-plus.log",
 		Prefix:    testerHead(),
 		LaunchBus: dbusLauncher(),
@@ -749,9 +796,9 @@ func smokeTest(executable string) error {
 // testerHead is the command prefix that runs what follows as tester.
 func testerHead() []string {
 	if alreadyTester() {
-		return []string{"env", "HOME=/home/tester"}
+		return []string{"env", "HOME=" + testerHome}
 	}
-	return []string{"runuser", "-u", "tester", "--", "env", "HOME=/home/tester"}
+	return []string{"runuser", "-u", "tester", "--", "env", "HOME=" + testerHome}
 }
 
 // dbusLauncher starts a session bus with the rights the applications need:
@@ -778,7 +825,7 @@ func installDebTest(pkg string, patterns ...string) error {
 	aptEnv := os.Environ()
 	aptEnv = append(aptEnv, "DEBIAN_FRONTEND=noninteractive")
 	apt := func(args ...string) error {
-		cmd := exec.Command("apt-get", args...)
+		cmd := newCommand("apt-get", args...)
 		cmd.Env = aptEnv
 		cmd.Stdin = os.Stdin
 		cmd.Stdout = os.Stdout
@@ -811,7 +858,7 @@ func installDebTest(pkg string, patterns ...string) error {
 		}
 		files = append(files, matches...)
 	}
-	ldd := exec.Command("ldd", files...)
+	ldd := newCommand("ldd", files...)
 	var lddOut bytes.Buffer
 	ldd.Stdout = &lddOut
 	ldd.Stderr = os.Stderr
@@ -855,7 +902,7 @@ func installDebTest(pkg string, patterns ...string) error {
 
 // run executes a command with the standard streams attached.
 func run(name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	cmd := newCommand(name, args...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
