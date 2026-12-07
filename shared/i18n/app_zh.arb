@@ -725,7 +725,6 @@
   "phoneProjectRemove": "移除",
   "phoneFilesStay": "文件会保留。",
   "phoneProjectUnreadable": "无法读取这个文件夹",
-  "phoneListSep": "、",
   "phoneActions": "操作",
   "phoneSearchSdks": "搜索已安装的插件…",
   "phoneClearSearch": "清除搜索",

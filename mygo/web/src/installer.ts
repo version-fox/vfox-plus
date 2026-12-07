@@ -205,24 +205,24 @@ function retry(open: Dialog, installer: Installer): void {
   else lookAgain();
 }
 
-// Brings an element of a page into view, with the focus, once that page is drawn, which takes a moment after the page
-// changes.
-function reveal(id: string, block: "start" | "center", tries = 100): void {
+// Brings the heading of a section of a page to the top of the view, with the focus, once that page is drawn, which takes a
+// moment after the page changes.
+function reveal(id: string, tries = 100): void {
   const element = document.getElementById(id);
   if (!element?.getClientRects().length) {
-    if (tries > 0) window.setTimeout(() => reveal(id, block, tries - 1), 50);
+    if (tries > 0) window.setTimeout(() => reveal(id, tries - 1), 50);
     return;
   }
-  if (!element.matches("input")) element.tabIndex = -1;
+  element.tabIndex = -1;
   element.focus({ preventScroll: true });
-  element.scrollIntoView({ block });
+  element.scrollIntoView({ block: "start" });
 }
 
 // The overview, at its terminals, where vfox is activated in the shells of the computer.
 function showTerminals(close: () => void): void {
   close();
   navigate({ page: "overview" });
-  reveal("h-shells", "start");
+  reveal("h-shells");
 }
 
 /** The button that opens the installer, which says that it updates a vfox that is too old. */

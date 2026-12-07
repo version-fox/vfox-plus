@@ -3783,10 +3783,6 @@
   "@phoneProjectUnreadable": {
     "description": "Phone app: title shown when the folder of a project cannot be read."
   },
-  "phoneListSep": ", ",
-  "@phoneListSep": {
-    "description": "Phone app: what separates the versions of a list in a sentence."
-  },
   "phoneActions": "Actions",
   "@phoneActions": {
     "description": "Phone app: tooltip of the button that opens the menu of the actions of a page or a row."
