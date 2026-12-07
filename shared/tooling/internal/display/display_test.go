@@ -59,8 +59,9 @@ func TestParseBusPID(t *testing.T) {
 
 // The fake tools do what Start relies on of the real ones. Xvfb is given its display, and writes the number of the display
 // that it took to the descriptor that -displayfd names when it listens, and stays until it is asked to end; dbus-launch leaves
-// a daemon running, which is no child of anybody, and prints how to reach it. Each says what happens to it in the log, a line
-// each, and the environment of the test tells it what to do:
+// a daemon running, which is no child of anybody, and prints how to reach it once the daemon is up, as the real one waits
+// until its daemon says its address. Each says what happens to it in the log, a line each, and the environment of the test
+// tells it what to do:
 //
 //	FAKE_XVFB_DISPLAY       the number that the fake Xvfb says, instead of the one that it was given
 //	FAKE_XVFB_TAKEN         the numbers of the displays that are taken: on one of them it ends at once, as Xvfb does
@@ -88,9 +89,14 @@ sleep "${FAKE_XVFB_DELAY:-0}"
 if [ -z "$FAKE_XVFB_SILENT" ] && [ -n "$fd" ]; then eval "echo ${FAKE_XVFB_DISPLAY:-$number} >&$fd"; fi
 while :; do sleep 0.05; done
 `
+	// The daemon is up once it has set its trap. Before, dbus-launch printed its number at once, and a Stop that came
+	// before the daemon set its trap ended it without a word in the log, on a busy machine: 15 of 16,000 runs.
 	fakeDbusLaunch = `#!/bin/sh
 echo "dbus-launch $*" >> "$FAKE_LOG"
-( trap 'echo "bus ended" >> "$FAKE_LOG"; exit 0' TERM; while :; do sleep 0.05; done ) >/dev/null 2>&1 </dev/null &
+up="$FAKE_DIR/bus.$$.up"
+( trap 'echo "bus ended" >> "$FAKE_LOG"; exit 0' TERM; : > "$up"; while :; do sleep 0.05; done ) >/dev/null 2>&1 </dev/null &
+waited=0
+while [ ! -e "$up" ] && [ $waited -lt 1000 ]; do sleep 0.01; waited=$((waited + 1)); done
 [ -n "$FAKE_BUS_NO_ADDRESS" ] || echo "DBUS_SESSION_BUS_ADDRESS='unix:path=/fake/bus,guid=1';"
 echo "export DBUS_SESSION_BUS_ADDRESS;"
 echo "DBUS_SESSION_BUS_PID=$!;"
