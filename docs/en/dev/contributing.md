@@ -260,10 +260,17 @@ repository workflow fails when a document has no counterpart. Future documents
 follow the same table: add both files together.
 
 `vfxtool docs-check` also checks the links of every Markdown document: a relative
-link, an image or an HTML `href` or `src` must go to a file or a directory of the
-repository, and the anchor of a link to a Markdown document must be one that GitHub
-gives it, from its headings (`## 在 Windows 11 安装` is `#在-windows-11-安装`) or
-its HTML `id`s. Links to addresses, such as `https://`, are not followed.
+link, an image or an HTML `href` or `src` (double-quoted, single-quoted or bare) must go
+to a file or a directory of the repository, and the anchor of a link to a Markdown
+document must be one that GitHub gives it, from its headings (`## 在 Windows 11 安装`
+is `#在-windows-11-安装`) or its HTML `id`s. A link whose path leaves the repository is
+an error, because GitHub resolves it against `/OWNER/REPO/blob/BRANCH/`, where no
+file of the repository is: `../docs/x.md` from `README.md` is a page that is not there.
+The two pages of GitHub that the repository links to are the exception, `../../releases`
+and `../../issues` from the root, and so everything below them (`../../issues/123`),
+which GitHub resolves against the URL of the repository; from `docs/en/dev` they are
+`../../../../../releases` and `../../../../../issues`. Links to addresses, such as
+`https://`, are not followed.
 
 ## Markdown
 

@@ -138,8 +138,12 @@ Pull Request 提交。中文逐节对照，代码块、命令行、文件路径�
 `vfxtool docs-check` 校验映射；仓库工作流在缺对照时失败。新增文档同样成对添加。
 
 `vfxtool docs-check` 还检查每个 Markdown 文档的链接：相对链接、图片以及 HTML 的 `href` 与 `src`
-必须指向仓库里的文件或目录；指向 Markdown 文档的链接，其锚点必须是 GitHub 为该文档生成的锚点，
-来自它的标题（`## 在 Windows 11 安装` 的锚点是 `#在-windows-11-安装`）或其中 HTML 的 `id`。
+（双引号、单引号或不加引号）必须指向仓库里的文件或目录；指向 Markdown 文档的链接，其锚点必须是
+GitHub 为该文档生成的锚点，来自它的标题（`## 在 Windows 11 安装` 的锚点是 `#在-windows-11-安装`）
+或其中 HTML 的 `id`。路径越出仓库的链接是错误：GitHub 把它按 `/OWNER/REPO/blob/BRANCH/` 解析，那里没有仓库的
+任何文件，例如 `README.md` 里的 `../docs/x.md` 指向一个不存在的页面。例外是仓库会链接的 GitHub 的两个页面：
+从根目录起的 `../../releases` 与 `../../issues`，以及它们之下的一切（`../../issues/123`），
+GitHub 按仓库的网址解析它们；在 `docs/en/dev` 里它们是 `../../../../../releases` 与 `../../../../../issues`。
 `https://` 之类的网址链接不会访问。
 
 ## Markdown

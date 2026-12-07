@@ -89,7 +89,7 @@ func TestTheLinksOfADocument(t *testing.T) {
 		"<!-- [hidden](no.md) -->",
 		"[ref]: ../ref.md#r",
 		"[^note]: a footnote",
-		`<img src="shared/logo.svg" alt="x"> <a href='no'>x</a> <a href="there.md">y</a>`,
+		`<img src="shared/logo.svg" alt="x"> <a href='single.md'>x</a> <a href="there.md">y</a> <img src=bare.png alt=x>`,
 		"[wiki](https://en.wikipedia.org/wiki/A_(b)) and [p](dir/(x).md)",
 		"A span over two lines: `x",
 		"y [no](no.md)` end [yes](yes.md)",
@@ -98,7 +98,7 @@ func TestTheLinksOfADocument(t *testing.T) {
 	for _, l := range doc.links {
 		got = append(got, l.target)
 	}
-	want := []string{"a.md", "b c.png", "logo.svg", "home.md#x", "../ref.md#r", "shared/logo.svg", "there.md",
+	want := []string{"a.md", "b c.png", "logo.svg", "home.md#x", "../ref.md#r", "shared/logo.svg", "single.md", "there.md", "bare.png",
 		"https://en.wikipedia.org/wiki/A_(b)", "dir/(x).md", "yes.md"}
 	slices.Sort(got)
 	slices.Sort(want)
@@ -135,7 +135,8 @@ func TestRunFindsTheLinksThatGoNowhere(t *testing.T) {
 			"[encoded](../../zh-CN/dev/b.md#%E4%B8%80%E8%8A%82) [root](/README.md#r) [dir](../../../shared/)",
 			"[readme of a directory](../../../shared#shared) [source](../../../shared/tool.go#L1-L3)",
 			"[plain](b.md?plain=1#L3) [web](https://example.org/x.md#y) [mail](mailto:a@example.org) [net](//example.org)",
-			"[releases](../../../../../releases)",
+			"[releases](../../../../../releases) [latest](../../../../../releases/latest) [issue](../../../../../issues/123#x)",
+			"<a href='b.md#a-section'>single</a> <img src=../../../shared/tool.go> <A HREF=\"b.md\">upper</A> <a\n  href=b.md>two lines</a>",
 		}, "\n"))
 		if err := Run([]string{"--root", root}); err != nil {
 			t.Fatal(err)
@@ -154,6 +155,18 @@ func TestRunFindsTheLinksThatGoNowhere(t *testing.T) {
 		"an image":                       {"![x](missing.png)", `"missing.png"`},
 		"HTML":                           {`<img src="missing.svg">`, `"missing.svg"`},
 		"a line of a page, not of plain": {"[x](b.md#L3)", "has no anchor #L3"},
+		// The cases of the audit of b0a52d9, which passed.
+		"a path above the repository":              {"[x](../../../../docs/en/dev/b.md)", `links to "../../../../docs/en/dev/b.md", which is outside the repository`},
+		"a path above the repository to nothing":   {"[y](../../../../shared/gone.md#anchor)", `links to "../../../../shared/gone.md#anchor", which is outside the repository`},
+		"a single-quoted attribute":                {`<a href='gone-single.md'>s</a>`, `links to "gone-single.md", which is not there`},
+		"a bare attribute":                         {`<img src=gone.png>`, `links to "gone.png", which is not there`},
+		"an attribute in capitals":                 {`<IMG SRC="gone-upper.png">`, `links to "gone-upper.png", which is not there`},
+		"an attribute on the next line of the tag": {"<a\n  href='gone-lines.md'>x</a>", `links to "gone-lines.md", which is not there`},
+		"a single-quoted attribute above the root": {`<a href='../../../../x.md'>s</a>`, `which is outside the repository`},
+		"a page of GitHub that is not in the list": {"[x](../../../../../actions)", `links to "../../../../../actions", which is outside the repository`},
+		"a path that leaves the page of GitHub":    {"[x](../../../../../releases/../../x)", "which is outside the repository"},
+		"too few levels for a page of GitHub":      {"[x](../../../../releases)", `links to "../../../../releases", which is outside the repository`},
+		"an absolute path above the repository":    {"[x](/../../releases)", `links to "/../../releases", which is outside the repository`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := repository(t, c.link)
@@ -170,4 +183,86 @@ func TestRunFindsTheLinksThatGoNowhere(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
+}
+
+// The README of the root links GitHub's pages of the repository with ../../releases, and anything else above the root of
+// the repository is a link that is wrong, with the file there or not.
+func TestLinksAboveTheRootOfTheRepository(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "README.zh-CN.md", "# R\n\n[English](README.md)\n")
+	write(t, root, "docs/en/a.md", "# A\n\n[简体中文](../zh-CN/a.md)\n")
+	write(t, root, "docs/zh-CN/a.md", "# A\n\n[English](../en/a.md)\n")
+	for name, c := range map[string]struct{ link, want string }{
+		"releases":   {"[x](../../releases)", ""},
+		"issues":     {"[x](../../issues) <a href='../../issues/new'>new</a>", ""},
+		"the parent": {"[x](../docs/en/a.md)", `README.md:3 links to "../docs/en/a.md", which is outside the repository`},
+		"a sibling":  {"[x](../../x/y.md)", `links to "../../x/y.md", which is outside the repository`},
+		"one level":  {"[x](../releases)", `links to "../releases", which is outside the repository`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			write(t, root, "README.md", "[简体中文](README.zh-CN.md)\n\n"+c.link+"\n")
+			err := Run([]string{"--root", root})
+			switch {
+			case c.want == "" && err != nil:
+				t.Fatalf("err = %v, want none", err)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestTheAttributesOfHTMLTags(t *testing.T) {
+	type attribute struct {
+		name, value string
+		line        int
+	}
+	for name, c := range map[string]struct {
+		text string
+		want []attribute
+	}{
+		"double quotes":                 {`<a href="a.md">`, []attribute{{"href", "a.md", 1}}},
+		"single quotes":                 {`<a href='a.md'>`, []attribute{{"href", "a.md", 1}}},
+		"no quotes":                     {`<img src=a.png alt=x>`, []attribute{{"src", "a.png", 1}, {"alt", "x", 1}}},
+		"spaces around the =":           {"<a href =  'a.md'>", []attribute{{"href", "a.md", 1}}},
+		"capitals":                      {`<A HREF="a.md" Id=x>`, []attribute{{"href", "a.md", 1}, {"id", "x", 1}}},
+		"another attribute":             {`<a title="see href='x.md'" href="y.md">`, []attribute{{"title", "see href='x.md'", 1}, {"href", "y.md", 1}}},
+		"a > in a value":                {`<a title="a>b" href=c.md>`, []attribute{{"title", "a>b", 1}, {"href", "c.md", 1}}},
+		"a tag on two lines":            {"x\n<a\n  href='a.md'\n  name=top>\n", []attribute{{"href", "a.md", 3}, {"name", "top", 4}}},
+		"a value on two lines":          {"<a title='a\nb' href=c.md>", []attribute{{"title", "a\nb", 1}, {"href", "c.md", 2}}},
+		"a self-closing tag":            {`<img src="a.png"/><br/>`, []attribute{{"src", "a.png", 1}}},
+		"an attribute and a <":          {`<a href="a.md" <b>`, []attribute{{"href", "a.md", 1}}},
+		"a tag that is not":             {"if a <b and c, href=x.md is no link", nil},
+		"an address":                    {"<https://example.org/src=x.md> and <mailto:a@example.org>", nil},
+		"an attribute with none":        {`<a download href="a.md">`, []attribute{{"href", "a.md", 1}}},
+		"an empty value":                {`<a href="">`, []attribute{{"href", "", 1}}},
+		"no value at the end":           {`<a href=`, nil},
+		"an open quote":                 {`<a href="a.md`, nil},
+		"a = for a name":                {`<a =x href="a.md">`, []attribute{{"href", "a.md", 1}}},
+		"closing tags":                  {`</a href="a.md">`, nil},
+		"a blank line ends a tag":       {"<a\n\nhref='a.md'>", nil},
+		"a blank line in a value":       {"<a title='x\n\ny' href=a.md>", nil},
+		"a blank line before the value": {"<a href=\n\n'a.md'>", nil},
+		"a tag that no > closes":        {"<a href='a.md' title=x", nil},
+		"an open quote hides nothing":   {"<a title=\"x>\n<img src=b.png>", []attribute{{"src", "b.png", 2}}},
+		"a blank line hides nothing":    {"a <b and\n\n<img src=b.png>", []attribute{{"src", "b.png", 3}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got []attribute
+			for _, a := range htmlAttributes(c.text) {
+				got = append(got, attribute{a.name, a.value, a.line})
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("htmlAttributes(%q) = %v, want %v", c.text, got, c.want)
+			}
+		})
+	}
+}
+
+// HTML names an anchor in any of the three ways, and so does it a link.
+func TestHTMLAnchorsAndLinksOfAnyQuoting(t *testing.T) {
+	doc := parseDocument("<a name=top></a> <span id='single'>x</span> <b ID=\"upper\">y</b>\n\n[a](#top) [b](#single) [c](#upper)\n")
+	if got, want := keys(doc.anchors), []string{"single", "top", "upper"}; !slices.Equal(got, want) {
+		t.Errorf("anchors = %q, want %q", got, want)
+	}
 }

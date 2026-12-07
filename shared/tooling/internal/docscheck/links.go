@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -54,10 +55,7 @@ var (
 	htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 	// reference is the definition of a link by its label; a footnote, [^1]:, is none.
 	reference = regexp.MustCompile(`^ {0,3}\[[^\]^][^\]]*\]:[ \t]*(<[^>]*>|\S+)`)
-	// htmlAttribute is a destination of HTML, and htmlAnchor a name that a link can go to.
-	htmlAttribute = regexp.MustCompile(`<[a-zA-Z][^<>]*?\s(?:href|src)\s*=\s*"([^"]*)"`)
-	htmlAnchor    = regexp.MustCompile(`<[a-zA-Z][^<>]*?\s(?:id|name)\s*=\s*"([^"]+)"`)
-	htmlTag       = regexp.MustCompile(`</?[a-zA-Z][^<>]*>`)
+	htmlTag   = regexp.MustCompile(`</?[a-zA-Z][^<>]*>`)
 
 	headingImage     = regexp.MustCompile(`!\[[^\]]*\](?:\([^()]*(?:\([^()]*\))?[^()]*\)|\[[^\]]*\])`)
 	headingLink      = regexp.MustCompile(`\[([^\]]*)\](?:\([^()]*(?:\([^()]*\))?[^()]*\)|\[[^\]]*\])`)
@@ -122,15 +120,20 @@ func parseDocument(content string) document {
 		}
 	}
 
-	stripped := strings.Split(withoutCodeSpans(strings.Join(lines, "\n")), "\n")
-	for i, line := range stripped {
+	text := withoutCodeSpans(strings.Join(lines, "\n"))
+	for _, attribute := range htmlAttributes(text) {
+		value := html.UnescapeString(attribute.value)
+		switch attribute.name {
+		case "id", "name":
+			if value != "" {
+				doc.anchors[value] = true
+			}
+		case "href", "src":
+			doc.links = append(doc.links, link{attribute.line, value})
+		}
+	}
+	for i, line := range strings.Split(text, "\n") {
 		number := i + 1
-		for _, match := range htmlAnchor.FindAllStringSubmatch(line, -1) {
-			doc.anchors[html.UnescapeString(match[1])] = true
-		}
-		for _, match := range htmlAttribute.FindAllStringSubmatch(line, -1) {
-			doc.links = append(doc.links, link{number, html.UnescapeString(match[1])})
-		}
 		if match := reference.FindStringSubmatch(line); match != nil {
 			doc.links = append(doc.links, link{number, strings.Trim(match[1], "<>")})
 		}
@@ -139,6 +142,131 @@ func parseDocument(content string) document {
 		}
 	}
 	return doc
+}
+
+// htmlAttribute is an attribute of an HTML start tag: its name in lower case, its value without the quotes,
+// and the line that the value starts on.
+type htmlAttribute struct {
+	name, value string
+	line        int
+}
+
+// blankLine ends a paragraph, and so a tag: no start tag of a Markdown document spans one.
+var blankLine = regexp.MustCompile(`\n[ \t\r]*\n`)
+
+// htmlAttributes reads the attributes of the start tags of a text as an HTML parser does: after the name of the
+// tag come the attributes, each a name that may have a value, and a value is "double-quoted", 'single-quoted' or
+// bare, which ends at a space or at the ">". A tag may span lines, and the names of the attributes are in any case.
+// A "<" and a letter that no ">" closes before the paragraph ends are text, as in "a <b and c, href=x", and so is
+// an address, <https://example.org/src=x>, whose name of a tag is not followed by a space or the end of the tag.
+func htmlAttributes(text string) []htmlAttribute {
+	var found []htmlAttribute
+	line, counted := 1, 0
+	for i := 0; i+1 < len(text); i++ {
+		if text[i] != '<' || !isASCIILetter(text[i+1]) {
+			continue
+		}
+		attributes, end := scanTag(text, i)
+		for _, attribute := range attributes {
+			line += strings.Count(text[counted:attribute.line], "\n")
+			counted = attribute.line
+			attribute.line = line
+			found = append(found, attribute)
+		}
+		i = max(i, end-1)
+	}
+	return found
+}
+
+// scanTag reads the start tag at text[start], which is a "<" and a letter. It returns its attributes, with the offset of
+// the value in place of the line, and the offset where the tag ends. Where it is no tag it returns no attribute and
+// the offset after the "<", so that a tag in what it read is read on its own.
+func scanTag(text string, start int) ([]htmlAttribute, int) {
+	n := len(text)
+	isSpace := func(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f' }
+	// space skips the spaces from i on, and says where they end and whether they hold a blank line.
+	space := func(i int) (int, bool) {
+		from := i
+		for i < n && isSpace(text[i]) {
+			i++
+		}
+		return i, blankLine.MatchString(text[from:i])
+	}
+	i := start + 1
+	for i < n && !isSpace(text[i]) && text[i] != '/' && text[i] != '>' {
+		i++
+	}
+	if i < n && !isSpace(text[i]) && text[i] != '>' && !strings.HasPrefix(text[i:], "/>") {
+		return nil, start + 1
+	}
+	var attributes []htmlAttribute
+	for i < n {
+		var blank bool
+		for i < n && (isSpace(text[i]) || text[i] == '/') {
+			if isSpace(text[i]) {
+				if i, blank = space(i); blank {
+					return nil, start + 1
+				}
+				continue
+			}
+			i++
+		}
+		if i >= n {
+			break
+		}
+		if text[i] == '>' {
+			return attributes, i + 1
+		}
+		nameStart := i
+		for i < n && !isSpace(text[i]) && text[i] != '/' && text[i] != '>' && text[i] != '=' {
+			i++
+		}
+		if i == nameStart {
+			// A "=" where a name should be.
+			i++
+			continue
+		}
+		name := strings.ToLower(text[nameStart:i])
+		if i, blank = space(i); blank {
+			return nil, start + 1
+		}
+		if i >= n || text[i] != '=' {
+			continue
+		}
+		if i, blank = space(i + 1); blank {
+			return nil, start + 1
+		}
+		if i >= n {
+			break
+		}
+		var value string
+		valueStart := i
+		if quote := text[i]; quote == '"' || quote == '\'' {
+			closing := strings.IndexByte(text[i+1:], quote)
+			if closing < 0 {
+				return nil, start + 1
+			}
+			valueStart = i + 1
+			value = text[valueStart : valueStart+closing]
+			if blankLine.MatchString(value) {
+				return nil, start + 1
+			}
+			i = valueStart + closing + 1
+		} else {
+			for i < n && !isSpace(text[i]) && text[i] != '>' {
+				i++
+			}
+			value = text[valueStart:i]
+		}
+		attributes = append(attributes, htmlAttribute{name: name, value: value, line: valueStart})
+	}
+	// The tag is not closed.
+	return nil, start + 1
+}
+
+// isASCIILetter reports whether b starts the name of a tag.
+func isASCIILetter(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }
 
 // inlineTargets returns the destinations of the inline links and images of a line: what follows "](", up to the ")" that
@@ -360,8 +488,26 @@ func (d *documents) brokenLinks(file string) ([]string, error) {
 	return problems, nil
 }
 
+// githubPages are the pages of the repository on GitHub that a document may link to by a path above the repository:
+// GitHub shows a document at /OWNER/REPO/blob/BRANCH/PATH, so ../../releases from the root of the repository is
+// /OWNER/REPO/releases, and so is ../../../../../releases from docs/en/dev. Any other path above the repository leads to
+// a page that is not there, as ../docs/x.md from README.md, which is /OWNER/REPO/blob/docs/x.md, and a link to
+// it is wrong whether or not a file of that name is on the disk.
+var githubPages = []string{"releases", "issues"}
+
+// isGitHubPage reports whether outside, the path of a link relative to the root of the repository, is a page of
+// the repository on GitHub, or below one.
+func isGitHubPage(outside string) bool {
+	rest, ok := strings.CutPrefix(filepath.ToSlash(outside), "../../")
+	if !ok {
+		return false
+	}
+	first, _, _ := strings.Cut(rest, "/")
+	return slices.Contains(githubPages, first)
+}
+
 // broken says why the destination of a link of the document at file goes nowhere, or "" when it goes somewhere or is no
-// path of the repository: an address, or a page of GitHub above the repository, such as ../../releases.
+// path of the repository: an address, or one of the pages of GitHub of the repository, such as ../../releases.
 func (d *documents) broken(file, target string) (string, error) {
 	if target == "" || scheme.MatchString(target) {
 		return "", nil
@@ -382,8 +528,13 @@ func (d *documents) broken(file, target string) (string, error) {
 	case path != "":
 		destination = filepath.Join(filepath.Dir(file), filepath.FromSlash(path))
 	}
-	if inside, err := filepath.Rel(d.root, destination); err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) {
-		return "", nil
+	inside, err := filepath.Rel(d.root, destination)
+	if err != nil || inside == ".." || strings.HasPrefix(filepath.ToSlash(inside), "../") {
+		// A path that starts at the root of the repository, as /../x, has no page of GitHub above it.
+		if err == nil && !strings.HasPrefix(path, "/") && isGitHubPage(inside) {
+			return "", nil
+		}
+		return "which is outside the repository", nil
 	}
 	info, err := os.Stat(destination)
 	if err != nil {
