@@ -191,6 +191,10 @@ func (s *Server) serveProjects(writer http.ResponseWriter, request *http.Request
 		refuseMethod(writer)
 		return
 	}
+	// The list of the projects is a setting.
+	if request.Method != http.MethodGet && refuseUnsaved(writer, model.Settings) {
+		return
+	}
 	ctx, cancel := patience(request)
 	defer cancel()
 	writeJSON(writer, projectsDTO(ctx, model, request.Method == http.MethodGet && request.URL.Query().Get("refresh") == "true"))

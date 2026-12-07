@@ -320,6 +320,10 @@ func (s *Server) serveSearch(writer http.ResponseWriter, request *http.Request, 
 		refuse(writer, http.StatusBadRequest, CodeUnknownSearch, err.Error(), "name", detail.Name, "value", *req.Value)
 		return
 	}
+	// The choice is kept in the settings (searches).
+	if refuseUnsaved(writer, s.workspace.Settings) {
+		return
+	}
 	writeJSON(writer, map[string]string{"value": detail.Search()})
 }
 
@@ -354,6 +358,9 @@ func (s *Server) serveVariables(writer http.ResponseWriter, request *http.Reques
 	}
 	if err := model.SetPluginVariable(known, req.Key, req.Value); err != nil {
 		WriteRefusal(writer, http.StatusBadRequest, variableRefusal(detail.Name, req.Key, err))
+		return
+	}
+	if refuseUnsaved(writer, model.Settings) {
 		return
 	}
 	writeJSON(writer, map[string]string{"key": req.Key, "value": model.PluginVariable(req.Key)})

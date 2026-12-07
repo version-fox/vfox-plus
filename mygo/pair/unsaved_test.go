@@ -17,6 +17,7 @@ package pair_test
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -56,11 +57,12 @@ func (s *refusingStore) Save(saved settings.AppSettings) error {
 	return s.MemorySettingsStore.Save(saved)
 }
 
-// unsavedModel is the model of the computer, whose settings the store keeps, once vfox has said what is installed.
-func unsavedModel(t *testing.T, store settings.SettingsStore) *state.EnvModel {
+// unsavedModel is the model of the computer that runner plays, whose settings the store keeps, once vfox has said what
+// is installed.
+func unsavedModel(t *testing.T, store settings.SettingsStore, runner *testsupport.FakeProcessRunner) *state.EnvModel {
 	t.Helper()
 	workspace := state.NewWorkspace(state.WorkspaceOptions{
-		Runner: testsupport.FixtureRunner(), SettingsStore: store, Environment: map[string]string{"HOME": t.TempDir()}, OS: "linux",
+		Runner: runner, SettingsStore: store, Environment: map[string]string{"HOME": t.TempDir()}, OS: "linux",
 		Profiles: profiletest.Registry(t, profile.CurrentPlatform()),
 		Locator:  vfox.NewVfoxLocator(map[string]string{}, func(path string) bool { return path == "/usr/bin/vfox" }),
 		Discover: testsupport.Discover(), FindInstalls: fakemachine.None,
@@ -88,7 +90,7 @@ func TestAChangeOfTheSettingsThatCannotBeSavedIsAnsweredSo(t *testing.T) {
 	for _, through := range []string{"the server", "the host"} {
 		t.Run(through, func(t *testing.T) {
 			store := &refusingStore{MemorySettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings())}
-			model := unsavedModel(t, store)
+			model := unsavedModel(t, store, testsupport.FixtureRunner())
 			options := pair.Options{Workspace: model.Workspace()}
 			if through == "the host" {
 				host := pair.NewHost(model.Workspace(), pair.HostOptions{SettingsDir: t.TempDir()})
@@ -128,5 +130,34 @@ func TestAChangeOfTheSettingsThatCannotBeSavedIsAnsweredSo(t *testing.T) {
 				t.Errorf("the store holds %+v", saved)
 			}
 		})
+	}
+}
+
+// The projects, the distribution that a plugin lists and the variables of a plugin are kept in the settings too: a change
+// of them from another device that cannot be saved is answered settingsNotSaved, and is used. Each was answered as made.
+func TestTheProjectsAndTheChoicesOfAPluginThatCannotBeSavedAreAnsweredSo(t *testing.T) {
+	store := &refusingStore{MemorySettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings())}
+	model := unsavedModel(t, store, javaRunner())
+	folder := t.TempDir()
+	model.Projects.Keep(folder)
+	server := webServer(t, model)
+	session := webSession(t, server)
+	store.refuse(errors.New("the disk is full"))
+	mirror := "https://npmmirror.com/mirrors/node"
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodDelete, "/api/projects?path=" + url.QueryEscape(folder), ""},
+		{http.MethodPut, "/api/sdks/java/search", `{"value":"tem"}`},
+		{http.MethodPut, "/api/sdks/nodejs/variables", `{"key":"VFOX_NODEJS_MIRROR","value":"` + mirror + `"}`},
+	} {
+		answer := call(t, c.method, server.BaseURL()+c.path, session, c.body, nil)
+		if answer.status != http.StatusInternalServerError || answer.refusal.Code != pair.CodeSettingsNotSaved || answer.refusal.Params["reason"] != "the disk is full" {
+			t.Errorf("%s %s: got %d %s", c.method, c.path, answer.status, answer.body)
+		}
+	}
+	if projects := model.Preference().Projects; len(projects) != 0 {
+		t.Errorf("the project is listed still: %q", projects)
+	}
+	if search, variable := model.Workspace().RememberedSearch("java"), model.PluginVariable("VFOX_NODEJS_MIRROR"); search != "tem" || variable != mirror {
+		t.Errorf("the choices in use are %q and %q", search, variable)
 	}
 }
