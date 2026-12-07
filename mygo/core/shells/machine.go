@@ -125,12 +125,20 @@ func (m Machine) Detect(ctx context.Context) (Detection, error) {
 // activation is how the shell that vfox calls name is activated on this machine, as
 // vfox says it, but for the program: vfox is called by its name where a new shell
 // finds it so, and by its path where it does not (see Calling of vfox.Activation).
+//
+// The line of PowerShell on Windows has no character outside ASCII (see asciiPath):
+// Windows PowerShell 5.1 reads a profile that has no byte order mark in the code page of
+// the system, and the path of a user called José is not one that it reads as written.
 func (m Machine) activation(name string) (vfox.Activation, bool) {
 	activation, ok := vfox.ActivationOf(name)
 	if !ok || m.reach().byName {
 		return activation, ok
 	}
-	return activation.Calling(m.Vfox, m.OS), ok
+	called := activation.Calling(m.Vfox, m.OS)
+	if name == "pwsh" && m.OS == "windows" && called.Command != activation.Command && !isASCII(called.Command) {
+		called.Command = strings.Replace(activation.Command, "vfox activate ", "& "+m.asciiPath(m.Vfox)+" activate ", 1)
+	}
+	return called, ok
 }
 
 // variable is the environment variable called name, whatever its case on Windows,

@@ -894,7 +894,15 @@ Activation changes files only when a person asks for it and confirms it:
   was written of the line is cut off again, and a file that the write made is removed,
   so that no half of a line is left to make every new shell fail. The line is the
   one that [finding shells](#finding-shells) shows (`command`), whatever a client sends:
-  calling vfox by its path where a new shell would not find it by its name.
+  calling vfox by its path where a new shell would not find it by its name. In PowerShell
+  on Windows the line has no character outside ASCII, since Windows PowerShell 5.1 reads a
+  profile that has no byte order mark in the code page of the system, and the path of a
+  user called José would not be read as it is written. The start of the path that a
+  variable of the user names (`LOCALAPPDATA`, `APPDATA` or `USERPROFILE`) is written as
+  that variable, and each other character outside ASCII as its code:
+  `Invoke-Expression "$(& ($env:LOCALAPPDATA + '\Programs\vfox\vfox.exe') activate pwsh)"`.
+  A profile is then read alike in every encoding that it may have, and a line that an earlier
+  version wrote with the path as it is stays as it is.
 - For Nushell, it runs `nu --no-config-file` with the once command, after
   `mkdir $nu.default-config-dir` and after ending `config.nu` with a new line (the
   comment that vfox appends would otherwise join the last line), with the folder of
