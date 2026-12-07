@@ -1387,7 +1387,7 @@
   "@pluginsCustomAliasHelp": {
     "description": "Help text of the alias field."
   },
-  "pluginsCustomInvalidName": "Use letters, digits, dots, dashes and underscores only.",
+  "pluginsCustomInvalidName": "Start with a lowercase letter, and use only lowercase letters, digits, dashes and underscores, up to 64 characters.",
   "@pluginsCustomInvalidName": {
     "description": "Validation error of the alias field."
   },

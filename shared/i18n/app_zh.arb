@@ -248,7 +248,7 @@
   "pluginsCustomFileType": "vfox 插件",
   "pluginsCustomAlias": "名称（可选）",
   "pluginsCustomAliasHelp": "以此名称而非插件自身的名称安装插件。",
-  "pluginsCustomInvalidName": "只能使用字母、数字、点、连字符和下划线。",
+  "pluginsCustomInvalidName": "以小写字母开头，只能使用小写字母、数字、连字符和下划线，最多 64 个字符。",
   "pluginsCustomConfirm": "添加插件",
   "pluginsCustomRequired": "请输入 URL 或路径。",
   "tasksEmptyTitle": "没有正在进行的任务",

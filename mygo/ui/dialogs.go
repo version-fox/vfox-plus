@@ -15,7 +15,6 @@
 package ui
 
 import (
-	"regexp"
 	"runtime"
 	"strings"
 
@@ -181,8 +180,6 @@ func (a *App) askProjectDirectory(name, version string) {
 	})
 }
 
-var pluginNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
-
 // askCustomPlugin asks for the source of a plugin that is not in the registry, and
 // adds it.
 func (a *App) askCustomPlugin() {
@@ -194,7 +191,7 @@ func (a *App) askCustomPlugin() {
 			if from == "" {
 				sourceProblem = a.T("pluginsCustomRequired")
 			}
-			if as != "" && !pluginNamePattern.MatchString(as) {
+			if as != "" && !core.IsValidPluginName(as) {
 				aliasProblem = a.T("pluginsCustomInvalidName")
 			}
 			if sourceProblem != "" || aliasProblem != "" {
