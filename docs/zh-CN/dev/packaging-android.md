@@ -24,7 +24,7 @@
 
 ## 配对
 
-配对从一条配对链接开始。`vfoxplus://pair?link=<链接>`（协议名取自 `mygo.json`）打开配对屏，链接已经填好。用户核对证书的指纹，然后点*信任并配对*（英文界面为 Trust and pair）。这是唯一信任证书、并完成配对的按钮。配对成功时，应用记一行日志：`vfoxplus: paired host=<主机> fingerprint=<指纹>`。
+配对从一条配对链接开始。`vfoxplus://pair?link=<链接>`（协议名取自 `mygo.json`）打开配对屏，链接已经填好。用户核对地址与证书的指纹，然后点*信任并配对*（英文界面为 Trust and pair）。这是唯一信任证书、并完成配对的按钮。配对成功时，应用记一行日志：`vfoxplus: paired host=<主机> fingerprint=<指纹>`。
 
 `vfxtool measure-apk` 走的就是这条路径。它查找那行日志，以及按钮与标签页的文字（见[维护者注记](#维护者注记)）。
 

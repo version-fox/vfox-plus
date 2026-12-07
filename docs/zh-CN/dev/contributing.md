@@ -442,7 +442,7 @@ unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
 | 图 | 内容 |
 | --- | --- |
 | `android-pairing`、`android-dark-pairing` | 配对界面，浅色主题与深色主题 |
-| `android-trust` | *信任这台电脑吗？*，带着指纹，在点按它的按钮之前 |
+| `android-trust` | *信任这台电脑吗？*，带着地址与指纹，在点按它的按钮之前 |
 | `android-projects`、`android-toolchain`、`android-settings` | 其中三个标签页 |
 | `android-dark-overview` | 深色主题下总览的顶部，带“待处理” |
 | `android-overview` | 滚动到在用版本的总览：项目、它们的版本与插件构成的地图 |

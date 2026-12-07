@@ -17,6 +17,8 @@ package screens
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -24,6 +26,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
+	"github.com/version-fox/vfox-plus/mygo/phone/store"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -168,18 +171,17 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 	if !ok {
 		return spec
 	}
-	// The fingerprint that the user compared last time warns only for a certificate that
-	// was pinned: a computer that the roots of the system vouch for renews its own.
-	known := ""
-	if saved := r.service.Status().Server; saved.Certificate != "" {
-		known = saved.Fingerprint
-	}
+	// The address of the link is what the phone is about to connect to, which the link says and the
+	// fingerprint does not: a link from a page or a message may name any computer.
+	address, warning := candidate.Link.Base.Host, pairWarning(r.service.Status().Server, candidate)
 	spec.Content = func() {
+		cs := c.Colors()
 		ui.Column(c.Context).Gap(12).Children(func() {
-			kit.Label(c, i18n.Text("pairConfirmBody"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant)
-			kit.Label(c, candidate.Fingerprint, kit.Type(kit.TitleSmall), c.Colors().OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
-			if known != "" && known != candidate.Fingerprint {
-				kit.Label(c, i18n.Text("pairCertDiffers"), kit.Type(kit.BodyMedium), c.Colors().Error)
+			kit.Label(c, i18n.Text("pairConfirmBody"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
+			pairDetail(c, i18n.Text("address"), address)
+			pairDetail(c, i18n.Text("pairFingerprint"), candidate.Fingerprint)
+			if warning != "" {
+				kit.Label(c, warning, kit.Type(kit.BodyMedium), cs.Error, kit.Breakable())
 			}
 		})
 	}
@@ -198,6 +200,50 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 		},
 	}
 	return spec
+}
+
+// pairDetail is a value that the dialog has the person compare, under its name: the address that the phone
+// connects to, or the fingerprint of the certificate that it found there.
+func pairDetail(c kit.Ctx, name, value string) {
+	ui.Column(c.Context).Gap(2).Children(func() {
+		kit.Label(c, name, kit.Type(kit.LabelMedium), c.Colors().OnSurfaceVariant)
+		kit.Label(c, value, kit.Type(kit.TitleSmall), c.Colors().OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
+	})
+}
+
+// pairWarning is what the dialog warns of in red, or "" for nothing, by comparing the computer of the
+// link with the one that the phone is paired with, which is the saved one: that this is another computer,
+// which pairing replaces, and, where it is the same computer, that its certificate is not the one paired
+// before. Another computer has another certificate, so that is not said of it. A phone that is paired with
+// none has nothing to compare with.
+func pairWarning(saved store.Record, candidate app.Candidate) string {
+	if saved.Base == "" {
+		return ""
+	}
+	if addressHost(saved.Base) != strings.ToLower(candidate.Link.Base.Hostname()) {
+		address := saved.Base
+		if u, err := url.Parse(saved.Base); err == nil && u.Host != "" {
+			address = u.Host
+		}
+		return message("pairOtherComputer", "address", address)
+	}
+	// A fingerprint that was compared warns only for a certificate that was pinned: a computer that the
+	// roots of the system vouch for renews its own.
+	if saved.Certificate != "" && saved.Fingerprint != candidate.Fingerprint {
+		return i18n.Text("pairCertDiffers")
+	}
+	return ""
+}
+
+// addressHost is the name of the host of an address such as https://host:port, in lower case, as names of hosts
+// are the same in any case, and without its port: a computer that is paired again on another port is the
+// same computer. It is "" for an address that names none.
+func addressHost(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
 }
 
 // pairTrust pairs the phone with the computer of candidate, in the background, and

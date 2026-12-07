@@ -43,6 +43,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
+	"github.com/version-fox/vfox-plus/mygo/phone/internal/phonetest"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/phone/store"
@@ -646,6 +647,162 @@ func TestDisconnectingEmptiesTheFieldOfTheLink(t *testing.T) {
 	pairWaitUntil(t, window, "the pairing page", func() bool { return root.App().Screen() == app.ScreenPairing })
 	if text, connects := pairFieldOf(t, root); text != "" || connects {
 		t.Errorf("the pairing page has %q in the field, and Connect can be pressed: %t; want an empty field and a button that waits", text, connects)
+	}
+}
+
+// pairDialogWith opens the dialog that asks to trust the computer of fd, which the deep link of a page or a
+// message may start with any computer, in the window of a phone that has saved the computer at base with
+// the certificate given, and none that is paired: base is "" for a phone that has none.
+func pairDialogWith(t *testing.T, fd *pairDesktop, base string, certificate []byte) *ui.Tester {
+	t.Helper()
+	var root *Root
+	if base == "" {
+		root = newRoot(t)
+	} else {
+		root = pairSavedRoot(t, base, certificate, false)
+	}
+	tt := ui.NewTester(root.View, 480, 900)
+	root.OpenURL(fd.deepLink())
+	pairWaitFor(t, tt, "Trust and pair")
+	return tt
+}
+
+// TestTheDialogShowsTheAddressThatItConnectsTo checks that the dialog says to which address the phone is about
+// to connect, besides the fingerprint of what it found there, and that a phone with no computer has nothing
+// to warn of: a link from a page may name any computer, and the fingerprint alone does not tell which.
+func TestTheDialogShowsTheAddressThatItConnectsTo(t *testing.T) {
+	fd := newPairDesktop(t)
+	tt := pairDialogWith(t, fd, "", nil)
+	for _, want := range []string{
+		"Trust this computer?", "Address", strings.TrimPrefix(fd.server.URL, "https://"), "Fingerprint", fd.fingerprint,
+		i18n.TextIn(i18n.English, "pairConfirmBody"),
+	} {
+		if !hasText(tt, want) {
+			t.Errorf("the dialog has no %q; the frame shows %q", want, tt.Texts())
+		}
+	}
+	for _, text := range tt.Texts() {
+		if strings.HasPrefix(text, "This is not the computer") || text == i18n.TextIn(i18n.English, "pairCertDiffers") {
+			t.Errorf("a phone with no computer is warned: %q", text)
+		}
+	}
+	pairSavePicture(t, tt, "pair-confirm-address")
+}
+
+// TestTheDialogSaysThatTheLinkIsOfAnotherComputer checks a link that names another computer than the one that
+// the phone is paired with: it says so, with the address of that one, and does not say that the certificate
+// is not the one paired before, which another computer cannot have.
+func TestTheDialogSaysThatTheLinkIsOfAnotherComputer(t *testing.T) {
+	fd := newPairDesktop(t)
+	// The computer saved is at another address, and has another certificate than the one that answers.
+	tt := pairDialogWith(t, fd, "https://192.168.1.10:8369", phonetest.Another(t))
+	address := strings.TrimPrefix(fd.server.URL, "https://")
+	other := message("pairOtherComputer", "address", "192.168.1.10:8369")
+	if !hasText(tt, other) {
+		t.Errorf("the dialog does not say that this is another computer; the frame shows %q", tt.Texts())
+	}
+	if !hasText(tt, address) || !hasText(tt, fd.fingerprint) {
+		t.Errorf("the dialog does not show the address %s and the fingerprint %s; the frame shows %q", address, fd.fingerprint, tt.Texts())
+	}
+	if hasText(tt, i18n.TextIn(i18n.English, "pairCertDiffers")) {
+		t.Error("the dialog says that the certificate is not the one paired before, of another computer")
+	}
+	pairSavePicture(t, tt, "pair-confirm-other-computer")
+}
+
+// TestTheDialogWarnsOfAChangedCertificateOnlyOfTheSameComputer checks the computer that the phone was paired
+// with, whose certificate is not the one saved: that is what the dialog says, and not that the computer is
+// another one.
+func TestTheDialogWarnsOfAChangedCertificateOnlyOfTheSameComputer(t *testing.T) {
+	fd := newPairDesktop(t)
+	tt := pairDialogWith(t, fd, fd.server.URL, phonetest.Another(t))
+	if !hasText(tt, i18n.TextIn(i18n.English, "pairCertDiffers")) {
+		t.Errorf("the dialog does not warn of the certificate; the frame shows %q", tt.Texts())
+	}
+	for _, text := range tt.Texts() {
+		if strings.HasPrefix(text, "This is not the computer") {
+			t.Errorf("the dialog says that the computer that was paired is another one: %q", text)
+		}
+	}
+	pairSavePicture(t, tt, "pair-confirm-certificate")
+}
+
+// TestTheDialogWarnsOfNothingForTheComputerThatWasPaired checks the way of a phone that pairs again: the
+// computer is the same, with the same certificate, also on another port, which a change of the port of the
+// computer makes it pair again on; nothing is said but what the dialog says always.
+func TestTheDialogWarnsOfNothingForTheComputerThatWasPaired(t *testing.T) {
+	fd := newPairDesktop(t)
+	for name, base := range map[string]string{"the same address": fd.server.URL, "another port": "https://127.0.0.1:1"} {
+		t.Run(name, func(t *testing.T) {
+			tt := pairDialogWith(t, fd, base, fd.certificate)
+			for _, text := range tt.Texts() {
+				if strings.HasPrefix(text, "This is not the computer") || text == i18n.TextIn(i18n.English, "pairCertDiffers") {
+					t.Errorf("the computer that was paired is warned of: %q", text)
+				}
+			}
+		})
+	}
+}
+
+// TestWhatTheDialogWarnsOf checks the choice between the warnings, which are the red lines of the dialog.
+func TestWhatTheDialogWarnsOf(t *testing.T) {
+	i18n.SetLanguage(i18n.English)
+	link := func(address string) app.Candidate {
+		parsed, err := pairing.ParseLink(address + "/auth/connect/abc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return app.Candidate{Link: parsed, Fingerprint: "AA"}
+	}
+	pinned := func(base string) store.Record {
+		return store.Record{Base: base, Fingerprint: "AA", Certificate: "cert"}
+	}
+	differs := i18n.TextIn(i18n.English, "pairCertDiffers")
+	other := func(address string) string { return message("pairOtherComputer", "address", address) }
+	changed := pinned("https://192.168.1.10:8369")
+	changed.Fingerprint = "BB"
+	trusted := changed
+	trusted.Certificate = ""
+	for name, tc := range map[string]struct {
+		saved     store.Record
+		candidate app.Candidate
+		want      string
+	}{
+		"no computer saved":                                          {store.Record{}, link("https://192.168.1.10:8369"), ""},
+		"the same computer":                                          {pinned("https://192.168.1.10:8369"), link("https://192.168.1.10:8369"), ""},
+		"the same computer on another port":                          {pinned("https://192.168.1.10:8369"), link("https://192.168.1.10:9000"), ""},
+		"the same computer, named in other case":                     {pinned("https://Desk.Example.com:8369"), link("https://desk.example.COM:8369"), ""},
+		"the same computer, its certificate changed":                 {changed, link("https://192.168.1.10:8369"), differs},
+		"the same computer on another port, its certificate changed": {changed, link("https://192.168.1.10:9000"), differs},
+		"the same computer, which the roots vouch for":               {trusted, link("https://192.168.1.10:8369"), ""},
+		"another address":                                            {pinned("https://192.168.1.10:8369"), link("https://192.168.1.11:8369"), other("192.168.1.10:8369")},
+		"another name":                                               {pinned("https://desk.example.com"), link("https://laptop.example.com"), other("desk.example.com")},
+		"another computer, whose certificate changed":                {changed, link("https://192.168.1.11:8369"), other("192.168.1.10:8369")},
+		"another computer of an address in brackets":                 {pinned("https://192.168.1.10:8369"), link("https://[2001:db8::1]:8369"), other("192.168.1.10:8369")},
+		"a saved address that names no host":                         {store.Record{Base: "https://", Certificate: "cert"}, link("https://192.168.1.10:8369"), other("https://")},
+	} {
+		if got := pairWarning(tc.saved, tc.candidate); got != tc.want {
+			t.Errorf("%s: the warning is %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// TestTheDialogIsInChinese checks the words of the dialog that are new: the names of what it shows, and the
+// warning that the computer is another one.
+func TestTheDialogIsInChinese(t *testing.T) {
+	fd := newPairDesktop(t)
+	root := pairSavedRoot(t, "https://192.168.1.10:8369", phonetest.Another(t), false)
+	i18n.SetLanguage(i18n.Chinese)
+	tt := ui.NewTester(root.View, 480, 900)
+	root.OpenURL(fd.deepLink())
+	pairWaitFor(t, tt, "信任并配对")
+	for _, want := range []string{
+		"信任这台电脑吗？", "地址", strings.TrimPrefix(fd.server.URL, "https://"), "指纹", fd.fingerprint,
+		"这不是这台手机已配对的电脑（192.168.1.10:8369）。配对会替换原来的那台。",
+	} {
+		if !hasText(tt, want) {
+			t.Errorf("the dialog has no %q; the frame shows %q", want, tt.Texts())
+		}
 	}
 }
 

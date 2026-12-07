@@ -810,7 +810,9 @@ It keeps one computer.
   verified and fails has the certificate that was presented, which the phone shows by its SHA-256
   fingerprint in the form that the computer shows: 32 pairs of upper-case hexadecimal digits
   separated by colons. The person compares it with the fingerprint under *Other devices* on the
-  computer. *Trust and pair* then calls `GET /auth/connect/<token>` over a connection whose only
+  computer. The dialog shows the address that the link names, `host[:port]`, beside it, which the
+  fingerprint does not say, and says in red that the computer is another one where its host is not that
+  of the computer that the phone is paired with. *Trust and pair* then calls `GET /auth/connect/<token>` over a connection whose only
   root is that certificate: it is verified as any certificate is, its dates and its use included, for
   a name that it has, since the computer names its own addresses in it and the phone may reach it by
   another. The phone saves the host, the address, the fingerprint and that certificate, which is

@@ -34,7 +34,7 @@ from `mygo/phone`, runs Gradle on it, and writes the APK and the AAB to
 
 A pairing link starts the pairing. The address `vfoxplus://pair?link=<link>`, with
 the scheme of `mygo.json`, opens the pairing screen with the link filled in. The
-person checks the fingerprint of the certificate and taps *Trust and pair* (信任并配对
+person checks the address and the fingerprint of the certificate and taps *Trust and pair* (信任并配对
 in Chinese). That is the one button that trusts the certificate and pairs the phone.
 When the pairing succeeds, the app logs one line: `vfoxplus: paired host=<host>
 fingerprint=<fingerprint>`.

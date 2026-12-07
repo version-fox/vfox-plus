@@ -49,16 +49,24 @@ func init() {
 			"配对这台手机",
 		},
 		"pairHowBody": {
-			"1. On your computer, open the vfox+ settings and turn on Other devices.\n2. Under Pair a phone, choose Show code. The computer shows a link and a QR code.\n3. Paste the link here, or take a photo of the code, or choose its picture.\n4. Compare the fingerprint shown here with the one under Other devices on your computer, and tap Trust and pair when they match.",
-			"1. 在电脑上打开 vfox+ 的设置，打开“其他设备”。\n2. 在“配对手机”下选择“显示二维码”，电脑会显示一个链接和一个二维码。\n3. 在这里粘贴链接，或拍下二维码，或从相册选择二维码图片。\n4. 把这里显示的指纹与电脑“其他设备”中的指纹对比，一致后点击“信任并配对”。",
+			"1. On your computer, open the vfox+ settings and turn on Other devices.\n2. Under Pair a phone, choose Show code. The computer shows a link and a QR code.\n3. Paste the link here, or take a photo of the code, or choose its picture.\n4. Check that the address shown here is your computer's, compare the fingerprint with the one under Other devices on your computer, and tap Trust and pair when both match.",
+			"1. 在电脑上打开 vfox+ 的设置，打开“其他设备”。\n2. 在“配对手机”下选择“显示二维码”，电脑会显示一个链接和一个二维码。\n3. 在这里粘贴链接，或拍下二维码，或从相册选择二维码图片。\n4. 确认这里显示的地址是你电脑的地址，把指纹与电脑“其他设备”中的指纹对比，两者都一致后点击“信任并配对”。",
 		},
 		"pairConfirmTitle": {
 			"Trust this computer?",
 			"信任这台电脑吗？",
 		},
 		"pairConfirmBody": {
-			"Compare this fingerprint with the one under Other devices in the settings of your computer. Trust the computer only when they match.",
-			"请把这里的指纹与电脑设置页“其他设备”中显示的指纹对比。两者一致时才信任这台电脑。",
+			"Check that the address is your computer's, and compare the fingerprint with the one under Other devices in the settings of your computer. Trust the computer only when both match.",
+			"请确认这个地址是你电脑的地址，并把指纹与电脑设置页“其他设备”中显示的指纹对比。两者都一致时才信任这台电脑。",
+		},
+		"pairFingerprint": {
+			"Fingerprint",
+			"指纹",
+		},
+		"pairOtherComputer": {
+			"This is not the computer that this phone is paired with ({address}). Pairing replaces that one.",
+			"这不是这台手机已配对的电脑（{address}）。配对会替换原来的那台。",
 		},
 		"pairProbing": {
 			"Checking the computer…",

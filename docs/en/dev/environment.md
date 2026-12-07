@@ -420,8 +420,8 @@ machine in it with `10.0.2.2`, and open it on the emulator as a deep link:
 adb shell am start -a android.intent.action.VIEW -d "vfoxplus://pair?link=https://10.0.2.2:PORT/auth/connect/TOKEN"
 ```
 
-The app opens its pairing screen with the link filled in. Check that the fingerprint it shows is
-the one that the settings show and that `openssl x509 -in cert.pem -noout -fingerprint -sha256`
+The app opens its pairing screen with the link filled in. Check that the address it shows is the one
+of the link and that the fingerprint it shows is the one that the settings show and that `openssl x509 -in cert.pem -noout -fingerprint -sha256`
 prints, then choose *Trust and pair*.
 
 `vfxtool measure-apk` runs on the same emulator. It installs the APK over the app that is there

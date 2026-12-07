@@ -45,9 +45,13 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
    the code.
 
 5. The app checks the PC and shows *Trust this computer?* (信任这台电脑吗？) with the
-   SHA-256 fingerprint of the certificate of the PC. Compare it with the fingerprint
-   that the PC shows in *Settings → Other devices*, in the *Certificate* (证书) row.
-6. Only when the two fingerprints match, tap **Trust and pair** (信任并配对). The app
+   address that the link names and the SHA-256 fingerprint of the certificate of the PC.
+   Check that the address is your PC's, and compare the fingerprint with the fingerprint
+   that the PC shows in *Settings → Other devices*, in the *Certificate* (证书) row. When
+   the phone is paired with another PC already, a line in red says that this is not that
+   PC, and that pairing replaces it.
+6. Only when the address is your PC's and the two fingerprints match, tap **Trust and
+   pair** (信任并配对). The app
    saves the address and the fingerprint of the PC and, unless Android already trusts
    its certificate, pins it: from then on the app accepts that certificate only, and
    refuses any other one.
@@ -60,8 +64,10 @@ The link works once and expires after five minutes. If the app says that the lin
 invalid, already used or expired, make a new one on the PC.
 
 The deep link `vfoxplus://pair?link=…` opens the pairing page with the link filled in,
-and checks the PC in the same way. It never pairs by itself: you still compare the
-fingerprint and tap **Trust and pair**.
+and checks the PC in the same way. It never pairs by itself: you still check the
+address, compare the fingerprint and tap **Trust and pair**. A link that you did not
+make yourself, one from a web page or a message, can open this question for any
+computer: tap **Cancel** unless the address is your PC's.
 
 ## The four destinations
 

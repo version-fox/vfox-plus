@@ -936,9 +936,12 @@ again*), when the computer's certificate changed (*The computer's certificate ch
 the tabs for *Pair a new link*. It has a short explanation (*How to pair*) and a field for the pairing link,
 which three buttons fill: *Paste*, *Photo* (the camera reads the code) and *Picture* (an image of the code).
 *Connect* checks the computer and opens the dialog *Trust this computer?*. The dialog shows
-*Checking the computer…* while the check runs, then the fingerprint of the certificate, with *Cancel* and
-*Trust and pair*. A line in red warns when the fingerprint is not the one paired before. The phone pairs
-only when the person chooses *Trust and pair*. The card of a phone that must pair again says that the
+*Checking the computer…* while the check runs, then the address that the link names (`host:port`) and the
+fingerprint of the certificate, each under its name, with *Cancel* and *Trust and pair*. A line in red warns
+when the link names another computer than the one that the phone is paired with, which says the address of
+that one and that pairing replaces it, and, where it names the same computer, when the fingerprint is not
+the one paired before. The same host is the same computer, whatever its port, so that a computer that moved
+to another port pairs again without a warning. The phone pairs only when the person chooses *Trust and pair*. The card of a phone that must pair again says that the
 computer does not accept it any more, or, where the saved session cannot be read, as after the app was
 restored from a backup, says that. A link works once, so the field is empty again once its link has paired the
 phone, and after *Disconnect*. A pairing whose computer or session the phone cannot save, as when the keystore

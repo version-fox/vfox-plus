@@ -681,7 +681,7 @@ paired session, the others after it. There are eleven:
 | Picture | What it shows |
 | --- | --- |
 | `android-pairing`, `android-dark-pairing` | the pairing page, in the light theme and in the dark one |
-| `android-trust` | the question *Trust this computer?*, with the fingerprint, before its button is tapped |
+| `android-trust` | the question *Trust this computer?*, with the address and the fingerprint, before its button is tapped |
 | `android-projects`, `android-toolchain`, `android-settings` | three of the tabs |
 | `android-dark-overview` | the overview, in the dark theme, at its top, with what needs attention |
 | `android-overview` | the overview, scrolled to what is in use: the map of the projects, their versions and the plugins |

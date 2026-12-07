@@ -334,7 +334,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
 adb shell am start -a android.intent.action.VIEW -d "vfoxplus://pair?link=https://10.0.2.2:PORT/auth/connect/TOKEN"
 ```
 
-应用会打开配对屏，链接已经填好。核对它显示的证书指纹与设置里显示的、以及 `openssl x509 -in cert.pem -noout -fingerprint -sha256` 打印的相同，然后点*信任并配对*。
+应用会打开配对屏，链接已经填好。核对它显示的地址与链接里的相同，核对它显示的证书指纹与设置里显示的、以及 `openssl x509 -in cert.pem -noout -fingerprint -sha256` 打印的相同，然后点*信任并配对*。
 
 `vfxtool measure-apk` 在同一个模拟器上运行：它用 `-r` 把 APK 装在已有的应用上，冷启动，并在给出配对链接时经深链配对，见[内存页](memory.md#手机端应用)。
 
