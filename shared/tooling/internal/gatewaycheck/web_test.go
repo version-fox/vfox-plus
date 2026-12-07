@@ -148,6 +148,7 @@ func browserFor(t *testing.T, handler http.Handler) (tab context.Context, base s
 	if err != nil {
 		t.Skip("no Chrome to drive: set CHROME_BIN")
 	}
+	ownTemporaryDirectory(t)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

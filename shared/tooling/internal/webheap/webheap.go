@@ -464,6 +464,7 @@ func measure(ctx context.Context, o options) (measurement, error) {
 	defer stopAllocator()
 	tab, closeTab := chromedp.NewContext(allocator)
 	defer closeTab()
+	defer chrome.Close(tab) // Before closeTab, which would kill the browser.
 	s := &session{page: tab}
 	if o.dark && o.screenshot != "" {
 		if err := s.emulateDark(); err != nil {

@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -151,6 +152,25 @@ func TestOnlyAnAddressOfThisComputerIsGivenToChrome(t *testing.T) {
 		} else if address != "" && !strings.Contains(err.Error(), address) {
 			t.Errorf("%s: %v, want the address in the message", address, err)
 		}
+	}
+}
+
+// Close leaves a tab whose browser never started to its cancel function, which then returns: chromedp.Cancel would take
+// the token that the function waits for, and it would wait forever.
+func TestCloseLeavesATabWhoseBrowserDidNotStartToItsCancelFunction(t *testing.T) {
+	allocator, stop := chromedp.NewExecAllocator(context.Background(), chromedp.ExecPath(filepath.Join(t.TempDir(), "no-chrome")))
+	defer stop()
+	tab, closeTab := chromedp.NewContext(allocator)
+	done := make(chan struct{})
+	go func() {
+		Close(tab)
+		closeTab()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * closeWait):
+		t.Fatal("the cancel function of a tab whose browser did not start still waits after Close")
 	}
 }
 

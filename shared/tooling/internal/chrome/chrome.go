@@ -18,6 +18,7 @@
 package chrome
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -26,6 +27,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -53,6 +55,26 @@ func Find(named string) (string, error) {
 		return macChrome, nil
 	}
 	return "", errors.New("no Chrome found (set -chrome or CHROME_BIN)")
+}
+
+// closeWait is how long Close waits for a browser to end.
+const closeWait = 5 * time.Second
+
+// Close closes the browser that tab started (the first context of chromedp.NewContext over an allocator), as a person
+// closes it, and waits until it has ended, for closeWait at most; a browser that is still there then is killed. The
+// cancel function of tab, which the caller still calls, then has nothing left to do. A browser that closes removes the
+// directory of its singleton socket from the temporary directory (com.google.Chrome.*); one that is killed, as
+// cancelling its context does, leaves it, and the tools left one for each browser that they started. A browser whose
+// context reached its deadline, in a run that failed, was killed already and leaves it still. A tab whose browser did
+// not start is left to its cancel function: chromedp.Cancel would take the token that that function waits for, and it
+// would wait forever.
+func Close(tab context.Context) {
+	if c := chromedp.FromContext(tab); c == nil || c.Browser == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(tab, closeWait)
+	defer cancel()
+	_ = chromedp.Cancel(ctx)
 }
 
 // An Option is a flag that makes Chrome weaker, which a caller asks for where its case needs it.

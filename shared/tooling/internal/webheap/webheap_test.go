@@ -305,10 +305,16 @@ type trial struct {
 	output string
 	stdout []byte
 	err    error
+	// temporary is the temporary directory of the browser of the run.
+	temporary string
 }
 
+// runTool runs the tool in a temporary directory of the test's own (ownTemporaryDirectory), so that what its browser
+// leaves there does not stay: the directory of its singleton socket when a run that ends at its deadline has it killed,
+// and a download that the updater of its components had begun.
 func runTool(t *testing.T, s *server, extra ...string) trial {
 	t.Helper()
+	temporary := ownTemporaryDirectory(t)
 	directory := t.TempDir()
 	args := append([]string{
 		"-server", s.URL, "-pairing", s.URL + "/auth/connect/abc",
@@ -319,7 +325,7 @@ func runTool(t *testing.T, s *server, extra ...string) trial {
 		"-no-sandbox",
 	}, extra...)
 	var stdout bytes.Buffer
-	var result trial
+	result := trial{temporary: temporary}
 	result.err = run(args, &stdout)
 	result.stdout = stdout.Bytes()
 	if written, err := os.ReadFile(filepath.Join(directory, "out", "memory.txt")); err == nil {
@@ -437,28 +443,38 @@ func TestRunStopsAtAPairingLinkThatDoesNotWork(t *testing.T) {
 	}
 }
 
-func TestRunCleansUp(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the temporary directory is TMP there")
-	}
-	// The browser makes its profile below the temporary directory. The name is
-	// short, because Chrome makes a socket in the profile, and the path of a socket
-	// may not be longer than about 100 bytes (the directory of t.TempDir is too long
-	// for that where $TMPDIR is, as on macOS).
+// ownTemporaryDirectory gives the browser of a test a temporary directory of the test's own, which the test removes, and
+// returns it. The browser makes its profile below it. The name is short, because Chrome makes a socket in the profile,
+// and the path of a socket may not be longer than about 100 bytes (the directory of t.TempDir is too long for that where
+// $TMPDIR is, as on macOS).
+func ownTemporaryDirectory(t *testing.T) string {
+	t.Helper()
 	temporary, err := os.MkdirTemp("", "wh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(temporary) })
 	t.Setenv("TMPDIR", temporary)
+	return temporary
+}
+
+func TestRunCleansUp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the temporary directory is TMP there")
+	}
 	got := runTool(t, newServer(t, serving))
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
-	// (A browser that is killed leaves the directory of its shared memory, which is not the profile.)
-	profiles, err := filepath.Glob(filepath.Join(temporary, "chromedp-runner*"))
-	if err != nil || len(profiles) != 0 {
-		t.Errorf("the profile is left behind: %v (%v)", profiles, err)
+	// Neither the profile (chromedp-runner*) nor the directory of the singleton socket of Chrome is left: the browser
+	// removes that one when it closes, and leaves it when it is killed, as the tools killed it, which left one for each
+	// browser that they started. (A download that the updater of its components had begun can stay either way, as
+	// com.google.Chrome.chrome_chrome_url_fetcher_.*.)
+	for _, pattern := range []string{"chromedp-runner*", filepath.Join("com.google.Chrome.*", "SingletonSocket")} {
+		left, err := filepath.Glob(filepath.Join(got.temporary, pattern))
+		if err != nil || len(left) != 0 {
+			t.Errorf("the browser left %v in the temporary directory (%v)", left, err)
+		}
 	}
 }
 

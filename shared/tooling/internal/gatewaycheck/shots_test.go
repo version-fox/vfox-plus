@@ -109,6 +109,7 @@ func tab(t *testing.T) *pages {
 	if err != nil {
 		t.Skip("no Chrome to drive: set CHROME_BIN")
 	}
+	ownTemporaryDirectory(t)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(shotsPage))
@@ -153,6 +154,49 @@ func TestTheBrowserOfThePicturesTakesTheCertificateOfTheGatewayAndKeepsItsSandbo
 		}
 		if noSandbox && !slices.Contains(started, "--no-sandbox") {
 			t.Errorf("--no-sandbox: Chrome was started with %q, want --no-sandbox", started)
+		}
+	}
+}
+
+// ownTemporaryDirectory gives the browser of a test a temporary directory of the test's own, which the test removes, and
+// returns it: what the browser leaves there, as a download of the updater of its components that it had begun, does not
+// stay. The name is short, because Chrome makes a socket below it, whose path may not be longer than about 100 bytes.
+func ownTemporaryDirectory(t *testing.T) string {
+	t.Helper()
+	temporary, err := os.MkdirTemp("", "gc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(temporary) })
+	t.Setenv("TMPDIR", temporary)
+	return temporary
+}
+
+// The browser of the pictures and of web-check closes as a person closes it (chrome.Close), and so it leaves neither its
+// profile nor the directory of its singleton socket in the temporary directory: killed, as it was, it left that one.
+func TestTheBrowserOfThePicturesLeavesNothingInTheTemporaryDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the temporary directory is TMP there")
+	}
+	binary, err := chrome.Find("")
+	if err != nil {
+		t.Skip("no Chrome to drive: set CHROME_BIN")
+	}
+	temporary := ownTemporaryDirectory(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	page, closeBrowser := openBrowser(ctx, binary, true)
+	err = chromedp.Do(page, chromedp.Navigate("about:blank"))
+	closeBrowser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// (A download that the updater of its components had begun can stay either way, as
+	// com.google.Chrome.chrome_chrome_url_fetcher_.*.)
+	for _, pattern := range []string{"chromedp-runner*", filepath.Join("com.google.Chrome.*", "SingletonSocket")} {
+		left, err := filepath.Glob(filepath.Join(temporary, pattern))
+		if err != nil || len(left) != 0 {
+			t.Errorf("the browser left %v in the temporary directory (%v)", left, err)
 		}
 	}
 }

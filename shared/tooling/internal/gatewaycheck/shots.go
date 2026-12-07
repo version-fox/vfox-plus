@@ -286,7 +286,8 @@ func (c *shots) take(remote string) error {
 // certificate that nobody signed, which a person trusts by its fingerprint, and which the first picture
 // shows next to the one that the gateway printed: the browser is not asked to verify it. The gateway is the program
 // that the run started, on the loopback interface of this computer, and the browser goes nowhere else. It keeps its
-// sandbox, unless it cannot have it here or noSandbox asks it to go without.
+// sandbox, unless it cannot have it here or noSandbox asks it to go without. closeBrowser closes it as a person
+// does (chrome.Close), so that it does not leave the directory of its singleton socket in the temporary directory.
 func openBrowser(ctx context.Context, binary string, noSandbox bool) (tab context.Context, closeBrowser func()) {
 	weaker := []chrome.Option{chrome.IgnoringCertificateErrors()}
 	if noSandbox {
@@ -295,6 +296,7 @@ func openBrowser(ctx context.Context, binary string, noSandbox bool) (tab contex
 	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, chrome.Options(binary, pageWidth, appHeight, weaker...)...)
 	tab, closeTab := chromedp.NewContext(allocator)
 	return tab, func() {
+		chrome.Close(tab)
 		closeTab()
 		stopAllocator()
 	}
