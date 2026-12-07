@@ -14,42 +14,7 @@
 
 package shells
 
-import (
-	"bytes"
-	"errors"
-	"testing"
-)
-
-func TestTheEncodingsOfStartupFiles(t *testing.T) {
-	text := "# vfox 配置 😀\r\n"
-	utf16le := []byte{0xFF, 0xFE, '#', 0, ' ', 0}
-	for _, c := range []struct {
-		name    string
-		content []byte
-		want    string
-		as      encoding
-		fails   bool
-	}{
-		{"UTF-8", []byte(text), text, utf8Text, false},
-		{"UTF-8 with a mark", append([]byte{0xEF, 0xBB, 0xBF}, text...), text, utf8Text, false},
-		{"a code page", []byte{'#', ' ', 0xC5, 0xE4}, "# \xc5\xe4", utf8Text, false},
-		{"UTF-16", append([]byte{0xFF, 0xFE}, encodeText(text, utf16LE)...), text, utf16LE, false},
-		{"UTF-16 big endian", append([]byte{0xFE, 0xFF}, encodeText(text, utf16BE)...), text, utf16BE, false},
-		{"only a mark", []byte{0xFF, 0xFE}, "", utf16LE, false},
-		{"half a unit", append(utf16le, 'x'), "", utf16LE, true},
-		{"UTF-32", []byte{0xFF, 0xFE, 0, 0, '#', 0, 0, 0}, "", utf8Text, true},
-		{"UTF-32 big endian", []byte{0, 0, 0xFE, 0xFF, 0, 0, 0, '#'}, "", utf8Text, true},
-		{"binary", []byte{'a', 0, 'b'}, "", utf8Text, true},
-	} {
-		got, as, err := decodeText(c.content)
-		if c.fails != (err != nil) || (c.fails && !errors.Is(err, errNotText)) || got != c.want || (!c.fails && as != c.as) {
-			t.Errorf("%s: got %q %v %v", c.name, got, as, err)
-		}
-	}
-	if got := encodeText("a", utf16BE); !bytes.Equal(got, []byte{0, 'a'}) {
-		t.Errorf("got %v", got)
-	}
-}
+import "testing"
 
 func TestWhatIsAppended(t *testing.T) {
 	for _, c := range []struct{ text, newline, want string }{

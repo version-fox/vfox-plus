@@ -20,7 +20,6 @@ package env
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"fmt"
 	"maps"
 	"regexp"
@@ -29,7 +28,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf16"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 )
@@ -190,16 +188,15 @@ func discoverWSL(ctx context.Context, host Host) ([]*distribution, error) {
 }
 
 // decodeWSL reads what wsl.exe writes: UTF-8 when it follows WSL_UTF8, and the
-// little-endian UTF-16 of Windows before it did.
+// little-endian UTF-16 of Windows before it did, of which a last byte that is
+// half a unit is dropped. Neither keeps a byte order mark.
 func decodeWSL(output []byte) string {
-	if !bytes.Contains(output, []byte{0}) {
-		return string(bytes.TrimPrefix(output, []byte("\uFEFF")))
+	encoding := core.UTF8
+	if bytes.IndexByte(output, 0) >= 0 {
+		encoding, output = core.UTF16LE, output[:len(output)&^1]
 	}
-	units := make([]uint16, len(output)/2)
-	for i := range units {
-		units[i] = binary.LittleEndian.Uint16(output[2*i:])
-	}
-	return strings.TrimPrefix(string(utf16.Decode(units)), "\uFEFF")
+	text, _ := encoding.Decode(output)
+	return text
 }
 
 // Info implements Environment.

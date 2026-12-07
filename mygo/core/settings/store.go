@@ -15,8 +15,6 @@
 package settings
 
 import (
-	"bytes"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,10 +23,11 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 
+	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
@@ -89,16 +88,16 @@ func (s JSONFileSettingsStore) Load() AppSettings {
 		s.keepAside(err)
 		return DefaultSettings()
 	}
-	text, err := withoutByteOrderMark(content)
+	text, _, err := core.DecodeText(content)
 	if err != nil {
 		s.keepAside(err)
 		return DefaultSettings()
 	}
-	if len(bytes.TrimSpace(text)) == 0 {
+	if strings.TrimSpace(text) == "" {
 		return DefaultSettings()
 	}
 	var data interface{}
-	if err := json.Unmarshal(text, &data); err != nil {
+	if err := json.Unmarshal([]byte(text), &data); err != nil {
 		s.keepAside(err)
 		return DefaultSettings()
 	}
@@ -107,32 +106,6 @@ func (s JSONFileSettingsStore) Load() AppSettings {
 		return DefaultSettings()
 	}
 	return SettingsFromJSON(data)
-}
-
-// withoutByteOrderMark is the text of a file that may start with a byte order
-// mark, in UTF-8.
-func withoutByteOrderMark(content []byte) ([]byte, error) {
-	switch {
-	case bytes.HasPrefix(content, []byte{0xEF, 0xBB, 0xBF}):
-		return content[3:], nil
-	case bytes.HasPrefix(content, []byte{0xFF, 0xFE}):
-		return utf16Text(content[2:], binary.LittleEndian)
-	case bytes.HasPrefix(content, []byte{0xFE, 0xFF}):
-		return utf16Text(content[2:], binary.BigEndian)
-	}
-	return content, nil
-}
-
-// utf16Text is content, whose units are in order, as UTF-8.
-func utf16Text(content []byte, order binary.ByteOrder) ([]byte, error) {
-	if len(content)%2 != 0 {
-		return nil, errors.New("it is UTF-16 that ends within a character")
-	}
-	units := make([]uint16, len(content)/2)
-	for i := range units {
-		units[i] = order.Uint16(content[2*i:])
-	}
-	return []byte(string(utf16.Decode(units))), nil
 }
 
 // keepAside renames the settings file that cannot be used, so that the next save
