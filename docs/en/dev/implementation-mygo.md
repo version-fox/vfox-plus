@@ -188,6 +188,12 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
     vfxtool gnome-session vfxtool e2e-run tray-gnome /usr/local/bin/vfox-plus-e2e
   ```
 
+  `vfxtool gnome-session` runs in a container only, and refuses a computer: as root it takes away
+  `/run/systemd/seats` and `/run/systemd/sessions`, where systemd-logind keeps the login sessions, and
+  in the session it sets the extensions of GNOME of its user. A process is in a container when it has the file that Docker
+  (`/.dockerenv`) or Podman (`/run/.containerenv`) makes, or the variable `container`, which systemd-nspawn, LXC and
+  Podman set; `--in-container` says that it is in one that leaves none of these.
+
   The Docker image of the gateway ([The gateway](architecture.md#the-gateway)) is checked against the
   application by `vfxtool gateway-check`. It starts the end-to-end build with other devices allowed, runs the image as a container with a volume of its own (or the program, with `--binary`, which
   listens on port 8080 of the machine), and does what a person does at a browser: it pairs the browser with the

@@ -29,17 +29,64 @@ import (
 	"time"
 )
 
+// computer is what the command asks of the machine that it runs on: who it is, whether it is in a container, and the two
+// parts of it. The tests give it fakes: what the command does to the machine that it is for, they must not do to this one.
+type computer struct {
+	euid        func() int
+	inContainer func() bool
+	asRoot      func(options) error
+	inSession   func(options) error
+}
+
+// thisComputer is the machine that the command runs on.
+var thisComputer = computer{
+	euid: os.Geteuid,
+	inContainer: func() bool {
+		return inContainer(func(name string) bool { _, err := os.Stat(name); return err == nil }, os.Getenv)
+	},
+	asRoot:    runAsRoot,
+	inSession: runInSession,
+}
+
+// marksOfAContainer are the files that a container runtime makes in its containers: Docker /.dockerenv, Podman and CRI-O
+// /run/.containerenv. systemd-nspawn, LXC and Podman also set the variable $container.
+var marksOfAContainer = []string{"/.dockerenv", "/run/.containerenv"}
+
+// inContainer says whether a process runs in a container, from the files that exist (exists) and the variables of its
+// environment.
+func inContainer(exists func(name string) bool, environment func(name string) string) bool {
+	for _, mark := range marksOfAContainer {
+		if exists(mark) {
+			return true
+		}
+	}
+	return environment("container") != ""
+}
+
+// errNotInContainer refuses a machine that is not known to be a container.
+var errNotInContainer = errors.New("gnome-session runs in a container only: as root it takes away /run/systemd/seats and /run/systemd/sessions, " +
+	"where systemd-logind keeps the login sessions of a machine, and in the session it changes the settings of GNOME of its user; " +
+	"this process has none of the marks of a container (/.dockerenv, /run/.containerenv, $container); if it is in one, say so with --in-container")
+
 // Run implements `gnome-session [--user NAME] [--extension ID] <command...>`.
-func Run(args []string) error {
+func Run(args []string) error { return run(args, thisComputer) }
+
+func run(args []string, c computer) error {
 	o, err := parseArgs(args)
 	if err != nil {
 		return err
 	}
 	switch {
 	case o.inSession:
-		return runInSession(o)
-	case os.Geteuid() == 0:
-		return runAsRoot(o)
+		if !o.container && !c.inContainer() {
+			return errNotInContainer
+		}
+		return c.inSession(o)
+	case c.euid() == 0:
+		if !o.container && !c.inContainer() {
+			return errNotInContainer
+		}
+		return c.asRoot(o)
 	default:
 		return errors.New("gnome-session starts the system bus of the container, which takes root; run it as root in a container, or as the user inside dbus-run-session with --in-session")
 	}

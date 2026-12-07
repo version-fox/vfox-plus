@@ -150,6 +150,11 @@ Go 模块与构建缓存。
     vfxtool gnome-session vfxtool e2e-run tray-gnome /usr/local/bin/vfox-plus-e2e
   ```
 
+  `vfxtool gnome-session` 只在容器里运行，在真实的电脑上会拒绝：以 root 运行时它会删掉 `/run/systemd/seats` 与
+  `/run/systemd/sessions`（systemd-logind 在那里记录登录会话），在会话里它还会设置其用户的 GNOME 扩展。进程有 Docker
+  创建的 `/.dockerenv`、Podman 创建的 `/run/.containerenv`，或者有 systemd-nspawn、LXC 与 Podman 设置的变量
+  `container`，就算在容器里；容器不留这些痕迹时，用 `--in-container` 声明。
+
   Docker 镜像的网关（[网关](architecture.md#网关)）由 `vfxtool gateway-check` 对着应用检查。它启动允许了其他设备的端到端构建，把镜像作为带独立卷的容器运行（或用 `--binary` 运行程序，它监听本机 8080 端口），并做
   人在浏览器前做的事：用网关日志里的链接配对浏览器，粘贴应用的链接，核对指纹，再通过网关使用应用（它的页面、
   API、事件、一个任务）。它读网关页面时，凭页面的 body 对自己的说明（`data-page`、`data-state`），而不是凭页面上的字句，
