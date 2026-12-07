@@ -96,13 +96,15 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
 可执行文件报不出版本显示 `vfoxBrokenTitle` / `vfoxBrokenBody`，动作相同。
 设置页始终可达。以上是电脑本身的 vfox；其他环境显示[各自的状态](#运行环境)，低于 1.1.0 的 vfox 只读。
 
-网页界面不能选择电脑上的文件；它用此状态代替除设置与任务列表之外的页面，带同样的四个动作，其中
-`vfoxLocate` 打开设置中 vfox 路径一项；vfox 无法运行时显示 `vfoxBrokenTitle` 和错误。它的重试让电脑
+网页界面不能选择电脑上的文件，也不修改 vfox 的路径（电脑会拒绝，`changeOnComputer`）；它用此状态代替除设置与任务列表之外的页面，
+带其中三个动作：`installVfox`、重试与安装指南。`vfoxMissingBody` 说明请安装 vfox，或在电脑上的 vfox+ 设置中指定它的位置；
+vfox 无法运行时显示 `vfoxBrokenTitle`、错误与 `vfoxPathOnComputer`。它的重试让电脑
 [重新查找运行环境](remote-protocol.md#运行环境)，从而重新检查 vfox。电脑上的 vfox+ 较旧、不能安装 vfox 时，
 页面保持原样，总览的刷新按钮让电脑重新检查 vfox。
 
 手机端应用在总览、项目与工具链处显示电脑的状态页（任务照常），带 `installVfox`、让电脑重新查找运行环境的 `retry` 与安装
-指南。它只向可用的 vfox 询问健康状况与插件找到的安装，只向能运行的 vfox 询问别名；vfox 无法运行时，`doctorCheck` 与
+指南。它的说明 `phoneVfoxMissingBody`，以及其他环境没有 vfox 时的 `phoneEnvironmentNoVfoxBody`，都说 vfox 的路径在电脑上的
+vfox+ 设置中填写，手机不修改它。它只向可用的 vfox 询问健康状况与插件找到的安装，只向能运行的 vfox 询问别名；vfox 无法运行时，`doctorCheck` 与
 总览的刷新按钮询问一次健康状况，让电脑重新检查。
 
 ### 安装 vfox
@@ -527,9 +529,9 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   （`environmentSettingsHeader`），vfox 路径在对话框中输入（`environmentExecutableChange`、
   `environmentExecutableTitle`）；下面的 vfox 配置也是该环境的。这些行的读法与桌面一致
   （`settings.ParseEnvironmentLines`）：空行与以 `#` 开头的行跳过，名称由字母、数字和 `_` 组成且不以数字开头，名称与值两侧的空白会去掉。
-  网页界面在文本框下指出不符合的那一行，如 `settingsEnvironmentInvalid` 所说的*第 2 行不是 KEY=VALUE 格式*，有这样的行时不保存任何内容，
-  因为保存会替换全部变量，会让那一行的变量被删掉。可执行文件或变量的文本框中已输入但尚未保存的内容会按运行环境保留，直到保存为止：
-  页面因为保存了另一个字段、选了应用语言或别的客户端的任务结束而重新读取设置时，绝不会替换它；每个保存按钮只发送它旁边的那个字段。
+  网页界面与手机端 App 显示所显示环境的可执行文件与变量，但两者都不修改：电脑拒绝其他设备修改它们（`changeOnComputer`，见
+  [远程协议](remote-protocol.md#概念)）。网页界面用等宽字体显示路径，未指定时显示 `vfoxExecutableDetected`；变量每行一个
+  `KEY=value`，按名称排序，没有时显示 `extraEnvNone`；每一项下面都有 `changeOnComputer`（*请在电脑上修改。*），字号与页面正文相同。
 - **vfox 配置**：[CLI 契约](vfox-cli-contract.md#配置)每键一编辑器——布尔开关（含
   `diagnostics.onUse`）、`legacyVersionFile.strategy` 与 `path.mode` 菜单（`pathModeLegacy`、
   `pathModeBaseline`、`pathModeAggressive`）、其余文本框（回车或失焦保存；清空重置；vfox 拒绝的值让位给它保留的值），未知键 `configOther`。保存列表或表的键
@@ -614,9 +616,10 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 电脑无法绑定的端口以 409 回答，什么也不保存：输入框用电脑的话说明原因（`setPortRefused`），手机仍保持配对。电脑改了端口或关闭了
 其他设备之后，手机忘记它的会话并显示配对页（*需要重新配对*）。
 
-*环境变量* 每行一个 `KEY=value`，读法与桌面相同（`settings.ParseEnvironmentLines`）：空行与以 `#` 开头的行跳过，名称由字母、数字和
-`_` 组成且不以数字开头，名称与值两侧的空白去掉。不符合的行会在输入框下标出（`setEnvInvalidLine`、`setEnvInvalidLines`：*第 2 行不是
-KEY=VALUE 格式*，与桌面的 `settingsEnvironmentInvalid` 一样），有这样的行时不保存任何内容，因为保存会替换全部变量，会让那一行的变量被删掉。
+*vfox 可执行文件* 与 *环境变量* 是显示电脑上现有内容的卡片，内容可以选中和复制：路径用等宽字体，未指定时显示
+`settingsExecutableDetected`；变量每行一个 `KEY=value`，按名称排序，没有时显示 `phoneEnvironmentNone`；每一项下面都有
+`phoneChangeOnComputer`（*请在电脑上修改。*）。只有电脑能修改它们，电脑拒绝手机的修改（`changeOnComputer`，见
+[远程协议](remote-protocol.md#概念)），手机发送的设置补丁也没有它们的字段。
 
 总览画与桌面相同的[图](design-system.md#图画)，数据来自电脑的[场景](remote-protocol.md#场景)：进行中是手机所选模式的安装
 画面及其阶段（模式由手机选择并记住），在用版本画成地图或列成列表，同样由手机选择并记住。手指只左右转动图，在图上竖直滑动

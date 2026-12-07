@@ -16,10 +16,17 @@
   有效 24 小时；设备被撤销、其他设备被关闭或端口变化、应用退出或重新启动时，会话会提前结束。已结束的会话返回 401，需重新配对。
   链接和会话按电脑的挂钟时间计时：电脑睡眠的时间也算在内，所以本应在夜里结束的会话，在电脑早上醒来时已经结束（Go 用单调时钟比较两个
   `time.Now` 的读数，而 Linux 和 macOS 的单调时钟在睡眠时停止，所以服务器取时间时去掉了这个读数）。
-- 已配对的设备能以运行 vfox+ 的用户身份在电脑上运行程序。`PUT /api/settings` 设置某个运行环境的 `vfoxExecutable` 与
-  `extraEnvironment`，它们不经任何检查，此后运行的每个任务都用它们启动 vfox；`POST /api/plugins` 从任意 URL 添加插件，而插件
-  是 vfox 运行的 Lua 程序；与网关配对的浏览器还能让网关连接它的容器能到达的任何地址（见[网关](#网关)）。配对一台设备就给了它
-  这么多，桌面和 Web 界面的设置在允许其他设备之前的询问会说明这一点；已配对的设备修改这些设置或添加插件时，电脑不会再询问。
+- 已配对的设备能以运行 vfox+ 的用户身份在电脑上运行程序：`POST /api/plugins` 从任意 URL 添加插件，而插件是 vfox 运行的
+  Lua 程序；与网关配对的浏览器还能让网关连接它的容器能到达的任何地址（见[网关](#网关)）。配对一台设备就给了它这么多，桌面和
+  Web 界面的设置在允许其他设备之前的询问会说明这一点；已配对的设备添加插件时，电脑不会再询问。添加插件、安装插件带来的版本，
+  正是其他设备的用处，而插件无论怎样添加都是 vfox 运行的代码，所以电脑上再问一次，比配对之前的那次询问多不了什么。
+- 决定运行哪个程序的设置只在电脑上修改：运行环境的 `vfoxExecutable` 与 `extraEnvironment`，此后运行的每个任务都用它们启动
+  vfox。`PUT /api/settings` 对改动其中任一项的请求回答 403 `changeOnComputer`（见[设置与 vfox 配置](#设置与-vfox-配置)），
+  Web 界面和手机端 App 显示这两项，但不提供修改的办法。电脑前的人在电脑自己的设置里修改它们；在电脑上先问一句再让其他设备
+  修改，只是请这个人同意自己就能做的事，而且点一下就过去了。插件配置档案列出的变量（例如它的镜像）仍可从已配对的设备设置
+  （`PUT /api/sdks/<name>/variables`，见 [SDK 详情](#sdk-详情)）：档案指明每个键，改变程序查找位置或加载内容的键（`PATH`、
+  `LD_PRELOAD`、`NODE_OPTIONS`）不能由档案列出，值也按变量的类型检查：地址、它的某个取值，或一行短文本。从设备安装 vfox
+  （[安装 vfox](#安装-vfox)）会让运行环境使用它装好的 vfox：这是电脑核对过摘要的 vfox 发布版，放在电脑选定的路径上。
 - 写操作路由另外拒绝浏览器的跨源请求，用 `net/http` 的跨源保护：`Sec-Fetch-Site`
   不是 `same-origin`（或 `none`），或没有该头时 `Origin` 的主机与所请求的主机不同，
   返回 403。两个头都不带（如 curl）的请求凭会话 cookie 直接放行。路由不接受的方法返回 405，不论来源。
@@ -93,7 +100,7 @@ Content-Security-Policy 不允许加载、运行、提交或嵌入任何东西�
 - 设备配对或被撤销时，`web` [事件](#事件)会告知。
 
 撤销是提前结束会话的办法。桌面的设置会这样做（*已配对设备*里的*撤销*），任何已配对的设备也可以通过这条路由做到：已配对的设备
-本来就拥有整个界面，凭它就能在电脑上运行程序（见[概念](#概念)），撤销另一台设备并不会让它多得到什么。
+本来就拥有这个界面，凭它就能在电脑上运行程序（见[概念](#概念)），撤销另一台设备并不会让它多得到什么。
 
 ## Web 界面
 
@@ -163,7 +170,7 @@ vfox 运行在电脑上，以及电脑能进入的[运行环境](environments.md
 | `GET /api/sdks/<name>/aliases` | 版本别名（`vfox.VersionAlias[]`）：`{sdk, alias, target, display}`。超时回答 504。 |
 | `GET /api/sdks/<name>/path?version=<version>` | 某个已安装版本所在的目录（`vfox info <name>@<version>`），供用户复制：`{path}`。未安装的版本回答 404 `noSuchVersion`，vfox 不接受的版本回答 400 `invalidVersion`；vfox 失败 502，超时 504。 |
 | `GET /api/sdks/<name>/detect` | 插件找到、vfox 还不知道的本机安装，不链接任何东西（见 [CLI 契约](vfox-cli-contract.md#机器上的-sdk)）：`[{version, path, note?}]`。不能查找的插件回答 404；vfox 失败 502 与 `{"error": "…"}`。每次都重新查找，[系统里的 SDK](#系统里的-sdk) 保留结果。链接其中一个是带其 `version` 与 `path` 的 `link` 任务。 |
-| `PUT /api/sdks/<name>/variables` | 设置档案里列出的一个环境变量：`{key, value}`，值为空即取消。插件不读取的变量、它不接受的值与没有 key 的请求体回答 400 并附原因，没有档案的插件回答 404。值会加入设置里的额外环境，已生效却无法保存的值回答 500 `settingsNotSaved`。值在变量的 `unvetted` 列表里时，客户端先展示并询问，再发送。 |
+| `PUT /api/sdks/<name>/variables` | 设置档案里列出的一个环境变量：`{key, value}`，值为空即取消。插件不读取的变量、它不接受的值与没有 key 的请求体回答 400 并附原因，没有档案的插件回答 404。值会加入设置里的额外环境，已生效却无法保存的值回答 500 `settingsNotSaved`。值在变量的 `unvetted` 列表里时，客户端先展示并询问，再发送。其他设备就是这样设置变量的：额外环境作为整体只在电脑上修改（见[概念](#概念)）。 |
 
 ### 插件配置档案
 
@@ -517,8 +524,8 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 
 | 方法与路径 | 含义 |
 | --- | --- |
-| `GET /api/settings` | 可编辑的 GUI 设置：`{vfoxExecutable, extraEnvironment, language, updateMirror}`，其中 `vfoxExecutable` 与 `extraEnvironment` 是路由所在运行环境的。镜像给 GitHub 下载加前缀，如 `https://gh-proxy.org/`：用于按 GitHub 公布的 SHA-256 核对的版本下载；仅当它是 `https://` 地址时，也用于 vfox 的安装脚本与插件配置档案的在线目录（见[自身更新](architecture.md#自身更新)）。 |
-| `PUT /api/settings` | 更新它们（`language` 为 `system`、`english` 或 `simplifiedChinese`）。未知语言 400。电脑无法保存的更改（例如文件夹不可写）返回 500 `settingsNotSaved`，带 `reason`：更改照样生效，直到 vfox+ 退出。 |
+| `GET /api/settings` | GUI 设置：`{vfoxExecutable, extraEnvironment, language, updateMirror}`，其中 `vfoxExecutable` 与 `extraEnvironment` 是路由所在运行环境的，其他设备只能读取、不能修改。镜像给 GitHub 下载加前缀，如 `https://gh-proxy.org/`：用于按 GitHub 公布的 SHA-256 核对的版本下载；仅当它是 `https://` 地址时，也用于 vfox 的安装脚本与插件配置档案的在线目录（见[自身更新](architecture.md#自身更新)）。 |
+| `PUT /api/settings` | 更新 `language`（`system`、`english` 或 `simplifiedChinese`）与 `updateMirror`。未知语言 400。会改动 `vfoxExecutable` 或 `extraEnvironment` 的请求返回 403 `changeOnComputer`，且什么都不改，请求里的语言和镜像也不改：它们由电脑在自己的设置里修改（见[概念](#概念)）。带着它们现有值的请求（例如客户端把读到的设置原样发回）会修改其余各项：可执行文件比较时去掉两端的空格，没有变量与 `{}` 相同。电脑无法保存的更改（例如文件夹不可写）返回 500 `settingsNotSaved`，带 `reason`：更改照样生效，直到 vfox+ 退出。 |
 | `GET /api/web` | 其他设备如何连接，以及应用没有窗口时是否继续运行：`{remote, port, lightweight, listening, addresses[], publicAddress, tunnel, fingerprint, selfSigned, error}`。`remote`、`port` 与 `lightweight` 是设置 `webRemote`、`webPort` 与 `lightweight`；其余是远端服务器据此做成的样子：是否 `listening`、本机在各网络上的 `addresses`（IPv4 在前）、别的东西发布该服务器所用的 `publicAddress`（设置 `webPublicAddress`，或应用经 Cloudflare 快速隧道发布它时隧道的地址，此时 `tunnel` 为 true；没有则为空；隧道因其程序退出而自己结束时，会连同它的地址一起撤下，`web` 事件会告知）、其证书的 SHA-256 `fingerprint` 以及是否由应用自己生成（`selfSigned`），以及允许其他设备却连不上时的 `error`（端口被占用、证书加载失败）。 |
 | `PUT /api/web` | 修改 `{remote, port, lightweight}` 中的任意项（同源）。`port` 不在 1024 到 65535 内返回 400 `invalidPort`。端口无法监听（例如已被占用）时返回 409 `portUnavailable`，且什么都不改：服务器先绑定端口，再保存设置。应答是新的 `GET /api/web`。会结束调用方连接的改动（关闭其他设备、更换端口）先应答、后应用：应答是完整的，带 `Connection: close`，服务器稍后才应用改动，所以 `listening` 与 `port` 说明的是应用之后的样子。会话随之结束，设备需要重新配对；客户端要在发请求之前说明这一点。其他改动在应答之前就已应用。已生效却无法保存的改动返回 500 `settingsNotSaved`，与 `PUT /api/settings` 一样；会结束连接的改动也是先这样应答、后应用。 |
 | `POST /api/web/pairing` | 为网络中的设备生成配对链接（同源）：请求体可以指定 `host`，即 `addresses` 之一或 `publicAddress`；应答 `{url, svg}`，链接与 SVG 形式的二维码。其他设备连不上，或该地址不属于本机，返回 409。 |
@@ -620,6 +627,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | `portUnavailable` | 409 | `port`、`reason` | 无法监听这个端口，什么都没有改。 |
 | `unknownLanguage` | 400 | | 应用没有这种语言。 |
 | `settingsNotSaved` | 500 | `reason` | 设置的更改在应用退出前仍然有效，但设置无法保存。 |
+| `changeOnComputer` | 403 | | vfox 可执行文件和环境变量只在电脑上修改；请求的任何部分都没有生效。 |
 | `gatewayNotPaired` | 401 | | 网关没有与任何 vfox+ 配对，或会话已结束（见[网关](#网关)）。 |
 | `instanceUnreachable` | 502 | `address`、`reason` | 网关连不上 vfox+。 |
 | `instanceCertificate` | 502 | `address`、`fingerprint`、`trusted` | vfox+ 的证书不是网关信任的那张。 |
@@ -712,7 +720,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
   （见[安装 vfox](#安装-vfox)），以及 `GET /api/settings` 与 `GET /api/web`。它用本文档的其他路由改变电脑：
   `POST /api/vfox/installer` 安装 vfox；`POST /api/tasks` 启动任务，如安装、使用或卸载（见[任务](#任务)）；`POST /api/plugins` 添加插件，来源是一个地址，或是人用系统选择器选的文件（至多 32 MiB 的 `.zip` 或 `.lua`，按[插件](#插件)所述的表单发送，并声明其长度）；`PUT /api/sdks/<name>/search` 与
   `PUT /api/sdks/<name>/variables` 设置 SDK 的搜索与环境变量；`PUT` 与 `DELETE /api/config` 设置与重置一个 vfox 键；
-  `PUT /api/settings` 与 `PUT /api/web` 修改设置与其他设备的连接方式；`POST /api/web/pairing` 为另一台设备制作配对链接，
+  `PUT /api/settings` 设置应用语言，不发送 vfox 可执行文件和变量，它们只由电脑修改；`PUT /api/web` 修改其他设备的连接方式；`POST /api/web/pairing` 为另一台设备制作配对链接，
   手机以文字和二维码展示它；`POST /api/quit` 退出电脑上的应用，须经人确认。一次调用最多等待 150 秒，比服务器等 vfox 的两分钟（启动运行环境是两分钟零十五秒）后应答 `504` 的时间更长。
   手机接受最多 64 MiB 的应答，即最大的应答：完整的任务日志。
 

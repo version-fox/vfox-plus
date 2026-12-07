@@ -135,9 +135,11 @@ vfox 会切换到另一个已安装的版本（如有）；移除插件时写明
   只在你填的不是端口时才会提示。
 - **应用**（Application）：**vfox 可执行文件**（vfox executable）、**应用语言**（Application language，
   由 PC 保存）与**界面语言**（Interface language，只改变这台手机的界面）。两者都有*跟随系统*（system）、
-  *English* 与*简体中文*。然后是**环境变量**（Environment variables），每行一个 `KEY=value`，用**保存**
-  （Save）保存。空行与以 `#` 开头的行会被跳过，名称由字母、数字和 `_` 组成，且不能以数字开头。不符合的行会在输入框下
-  标出（*第 2 行不是 KEY=VALUE 格式。*），改正之前不会保存任何内容：保存会替换全部变量，写错的一行会让它的变量被删掉。
+  *English* 与*简体中文*。然后是**环境变量**（Environment variables），每行一个 `KEY=value`。vfox 可执行文件
+  和环境变量决定 vfox-plus 在 PC 上运行哪个程序，所以 App 按 PC 上的样子显示它们，并注明*请在电脑上修改。*
+  （Change this on the computer.），只有 PC 上 vfox-plus 的设置才能修改它们（见[其他设备](remote.md#其他设备)）。
+  PC 没有指定 vfox 时，App 显示*自动检测*（Detected automatically）；没有变量时显示*无*（None）。插件的镜像仍可在
+  手机上设置，在插件的选项里。
 - **vfox 配置**（vfox config）：PC 上 vfox 的设置。打开某一项的**操作**（Actions）菜单，选**修改**（Edit）
   来更改它，或选**重置**（Reset）来删除它。
 - **关于**（About）：**开源许可**（Open-source licenses）打开这个 App 所用全部组成部分的许可证：

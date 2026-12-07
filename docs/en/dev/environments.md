@@ -371,7 +371,7 @@ Besides `unknown` and `checking`, the state of vfox in an environment is one of:
 | `ready` | vfox 1.1.0 or newer works | everything |
 | `outdated` | vfox is older than 1.1.0, on the computer too | reading only: the client refuses every change, and the commands that the old vfox does not know, with `vfox.OutdatedError` |
 | `stopped` | the environment does not run, or an SSH host is not connected | *Start*, or *Connect*, which only a person asks for |
-| `notFound` | there is no vfox in the environment | to try again, and the path of vfox in the settings |
+| `notFound` | there is no vfox in the environment | to try again, to install vfox where the computer can, and the path of vfox, which the settings of the computer set |
 | `broken` | the environment cannot be reached, or vfox does not work | the reason, and to try again |
 
 A new discovery connects anew to an environment that started, stopped or was made again, and checks

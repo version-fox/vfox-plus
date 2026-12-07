@@ -189,11 +189,13 @@ button that cancels it.
 - **Application** (应用): **vfox executable** (vfox 可执行文件), **Application language**
   (应用语言), which the PC keeps, and **Interface language** (界面语言), which changes only
   the screens of this phone. Both offer *system* (跟随系统), *English* and *简体中文*. Then
-  come **Environment variables** (环境变量), one `KEY=value` per line, saved with **Save**
-  (保存). Blank lines and lines that start with `#` are skipped, and a name is letters,
-  digits and `_`, not starting with a digit. A line that is not like that is named under the
-  field (*Line 2 is not KEY=VALUE.*), and nothing is saved until it is put right: saving
-  replaces all the variables, so a line with a mistake would delete its variable.
+  come **Environment variables** (环境变量), one `KEY=value` per line. The vfox executable and
+  the environment variables choose the program that vfox-plus runs on the PC, so the app shows
+  them as the PC has them, with *Change this on the computer.* (请在电脑上修改。), and only the
+  settings of vfox-plus on the PC change them (see [Other devices](remote.md#other-devices)).
+  Where the PC chose no vfox, the app says *Detected automatically* (自动检测), and where it
+  has no variables, *None* (无). The mirror of a plugin is still set from the phone, in the
+  options of the plugin.
 - **vfox config** (vfox 配置): the settings of vfox on the PC. Open the **Actions** (操作)
   menu of one and choose **Edit** (修改) to change it, or **Reset** (重置) to remove it.
 - **About** (关于): **Open-source licenses** (开源许可) opens the licenses of what the app is built

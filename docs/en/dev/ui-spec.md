@@ -176,16 +176,20 @@ does not report a version it shows `vfoxBrokenTitle` / `vfoxBrokenBody` with the
 actions. Settings stay reachable in every case. This is the computer's vfox; the others
 say [their own state](#environments), and an older vfox than 1.1.0 is read only.
 
-The web interface, which cannot choose a file of the computer, shows this in place of its pages
-but Settings and the list of the tasks, with the same four actions, `vfoxLocate` opening the
-settings at the path of vfox; a broken vfox shows `vfoxBrokenTitle` and the error. Its retry has
+The web interface, which cannot choose a file of the computer and does not change the path of vfox
+(the computer refuses it, `changeOnComputer`), shows this in place of its pages but Settings and the
+list of the tasks, with three of the actions, `installVfox`, retry and the guide: `vfoxMissingBody`
+says to install vfox or to set where it is in the settings of vfox+ on the computer, and a broken
+vfox shows `vfoxBrokenTitle`, the error and `vfoxPathOnComputer`. Its retry has
 the computer [look for the environments again](remote-protocol.md#environments), which checks
 vfox again. For a computer with an older vfox+, which installs no vfox, its pages stay as they
 are, and the refresh button of the overview has the computer check vfox again.
 
 The phone app shows the computer's page in place of the overview, the projects and the
 toolchain (the tasks stay), with `installVfox`, `retry`, which has the computer look for the
-environments again, and the installation guide. It asks for the health and for what a plugin
+environments again, and the installation guide. Its words, `phoneVfoxMissingBody`, and those of
+another environment without vfox, `phoneEnvironmentNoVfoxBody`, say that the path of vfox is set
+in the settings of vfox+ on the computer, which the phone does not change. It asks for the health and for what a plugin
 finds only of a vfox that is ready, and for aliases only of one that runs; where vfox does
 not run, `doctorCheck` and the refresh button of the overview ask for its health once, which
 has the computer check it again.
@@ -866,13 +870,13 @@ Grouped in segmented lists:
   configuration below is that environment's too. The lines are read as the desktop reads
   them (`settings.ParseEnvironmentLines`): blank lines and lines that begin with `#` are
   skipped, a name is letters, digits and `_` that does not begin with a digit, and the
-  spaces around the name and the value go. The web interface names a line that is none of
-  these under the field, `Line 2 is not KEY=VALUE` as `settingsEnvironmentInvalid` says, and
-  saves nothing while there is one, since saving replaces every variable and would delete that
-  of the line. What is typed in the field of the executable or of the variables and not saved
-  is kept until it is saved, for each environment: the page reading the settings again, because
-  another field was saved, an application language was chosen or a task of another client ended,
-  never replaces it, and each Save sends the field that it is beside and no other.
+  spaces around the name and the value go. The web interface and the phone app show the
+  executable and the variables of the environment that they show, and change neither: the
+  computer refuses another device a change of them (`changeOnComputer`, see
+  [the remote protocol](remote-protocol.md#concepts)). The web interface shows the path in
+  monospace, or `vfoxExecutableDetected` where none is chosen, and the variables a
+  `KEY=value` line each, sorted by name, or `extraEnvNone`, each with `changeOnComputer`
+  (*Change this on the computer.*) under it, in the size of the text of the page.
 - **vfox configuration**: an editor for each key listed in
   [the CLI contract](vfox-cli-contract.md#configuration) — switches for booleans
   (among them `diagnostics.onUse`), a menu for `legacyVersionFile.strategy` and for
@@ -1006,12 +1010,12 @@ bind is answered with 409, nothing saved: the field says why in the computer's w
 and the phone stays paired. Once the computer has changed the port or turned other devices off, the phone
 forgets its session and shows the pairing page (*This phone must pair again*).
 
-*Environment variables* are one `KEY=value` per line, read as the desktop reads them
-(`settings.ParseEnvironmentLines`): blank lines and lines that begin with `#` are skipped, a name is
-letters, digits and `_` that does not begin with a digit, and the spaces around the name and the value go.
-A line that is not like that is named under the field (`setEnvInvalidLine`, `setEnvInvalidLines`: *Line 2 is
-not KEY=VALUE*, as `settingsEnvironmentInvalid` says on the desktop), and nothing is saved while there is
-one, since saving replaces every variable and would delete that of the line.
+*vfox executable* and *Environment variables* are cards that show what the computer has, which can be
+selected and copied: the path in monospace, or `settingsExecutableDetected` where none is chosen, and the
+variables a `KEY=value` line each, sorted by name, or `phoneEnvironmentNone`, each with
+`phoneChangeOnComputer` (*Change this on the computer.*) under it. The computer alone changes them, and
+refuses the phone (`changeOnComputer`, see [the remote protocol](remote-protocol.md#concepts)), whose
+patch of the settings has no field for them.
 
 The overview draws the same [pictures](design-system.md#pictures) as the desktop's, from the computer's
 [scene](remote-protocol.md#scene): the installations in the mode that the phone chooses and keeps, with their
