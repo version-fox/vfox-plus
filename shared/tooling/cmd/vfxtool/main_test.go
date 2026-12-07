@@ -98,8 +98,8 @@ func sandboxed(t *testing.T, args ...string) (output string, status int, made, r
 // took it for a package and ran sudo apt-get update, coverage opened a profile called --help, and the commands that read
 // their options with a flag set printed how they are called and ended with 1.
 func TestEveryCommandAnswersARequestForHelpAndDoesNothingElse(t *testing.T) {
-	if len(commands) != 40 {
-		t.Errorf("vfxtool has %d commands, and this test was written for 40: is the new one asked for help here?", len(commands))
+	if len(commands) != 41 {
+		t.Errorf("vfxtool has %d commands, and this test was written for 41: is the new one asked for help here?", len(commands))
 	}
 	for _, c := range commands {
 		for _, help := range []string{"--help", "-h", "-help"} {
