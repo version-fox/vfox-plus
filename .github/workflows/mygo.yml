@@ -62,8 +62,9 @@ permissions:
   contents: read
 
 concurrency:
-  # The run of the night is one of its own: it does not end the run of a push to main, and a push does not end it.
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  # The run of the night and a run started by hand are ones of their own: they do not end the run of a push to main, which the
+  # release asks to have passed, and a push does not end them.
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:

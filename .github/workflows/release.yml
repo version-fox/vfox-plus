@@ -25,7 +25,7 @@
 # tags v* can use it (docs/en/dev/packaging-windows.md#signing-the-release).
 #
 # The build job checks the request first: the version is new and newer than the
-# newest tag, the runs of mygo and phone for the push to main of the released
+# newest tag, the runs of mygo, phone and repository for the push to main of the released
 # commit passed (or of its latest ancestor that has a run, when what came after
 # is not what they run on), and the variables of the signing are set. It sets the version in
 # mygo/VERSION, the Version constant of mygo/ui/app.go, the version of the phone app
@@ -125,15 +125,17 @@ jobs:
       - name: Output the version
         id: version
         run: echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Check that mygo and phone passed for the released commit
+      - name: Check that mygo, phone and repository passed for the released commit
         # The release vets the code and smoke-tests the build, but runs no tests: it starts only when the
-        # runs of mygo and phone for a push to main of this repository have passed for the commit that is
-        # released, or for its latest ancestor that has a run, when none of the commits in between changes
-        # what the workflow runs on (vfxtool check-ci). A run of another event, such as a pull request from
-        # the branch main of a fork, does not count. Before Set the version: HEAD is the released commit.
+        # runs of mygo, phone and repository for a push to main of this repository have passed for the commit
+        # that is released, or for its latest ancestor that has a run, when none of the commits in between
+        # changes what the workflow runs on (vfxtool check-ci). Repository runs the tests of vfxtool, which
+        # include those of this very release (check-ci, check-version, set-version, check-assets, rebundle).
+        # A run of another event, such as a pull request from the branch main of a fork, does not count.
+        # Before Set the version: HEAD is the released commit.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: '"$RUNNER_TEMP/vfxtool" check-ci mygo.yml phone.yml'
+        run: '"$RUNNER_TEMP/vfxtool" check-ci mygo.yml phone.yml repository.yml'
       - name: Check the signing variables
         # The packages carry the subject of the signing certificate as their publisher,
         # so the build needs WINDOWS_PUBLISHER. The other three variables are for the

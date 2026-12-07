@@ -28,6 +28,7 @@ on:
       - "mygo/versions.env"
       - shared/sandbox/**
       - shared/scripts/download-release-asset.sh
+      - shared/scripts/test-mygo.sh
       - shared/tooling/**
       - .github/workflows/sandboxes.yml
   pull_request:
@@ -36,6 +37,7 @@ on:
       - "mygo/versions.env"
       - shared/sandbox/**
       - shared/scripts/download-release-asset.sh
+      - shared/scripts/test-mygo.sh
       - shared/tooling/**
       - .github/workflows/sandboxes.yml
   workflow_dispatch:
