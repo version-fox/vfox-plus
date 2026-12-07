@@ -300,7 +300,7 @@ function installRow(sdk: OutsideSDK, install: OutsideInstall) {
           @click=${() => toggleIn(picked, key)}></button>`
       : nothing}
     ${chosen ? selectMark() : avatar(sdk.plugin)}
-    <span class="grow"><b>${title}</b><span class="muted t-label path">${line}</span></span>
+    <span class="grow"><b>${title}</b><span class="muted t-body path">${line}</span></span>
     ${installAction(sdk, install)}
   </div>`;
 }
@@ -441,7 +441,7 @@ function foundRow(found: Found) {
   return html`<div class=${"item linkrow found" + (chosen ? " selected" : "")} data-found=${found.plugin + "@" + found.version}>
     <button type="button" class="rowopen" aria-pressed=${chosen} aria-label=${tf("systemSelect", { name: title }) + ", " + line} @click=${() => toggleIn(selected, keyOf(found))}></button>
     ${chosen ? selectMark() : avatar(found.plugin)}
-    <span class="grow"><b>${title}</b><span class="muted t-label path">${line}</span></span>
+    <span class="grow"><b>${title}</b><span class="muted t-body path">${line}</span></span>
     <button type="button" class="btn tonal" data-link=${found.plugin} @click=${() => void link(found)}>${icon("link", "sm")}<span>${t("link")}</span></button>
   </div>`;
 }
@@ -464,7 +464,7 @@ function suggestionList(suggestions: Suggestion[]) {
         const commands = s.commands.map((c) => c.name + " (" + c.path + ")").join(", ");
         return html`<div class="item suggestion">
           ${avatar(s.plugin)}
-          <span class="grow"><b>${s.plugin}</b><span class="muted t-label path">${tf("systemSuggestion", { commands })}</span></span>
+          <span class="grow"><b>${s.plugin}</b><span class="muted t-body path">${tf("systemSuggestion", { commands })}</span></span>
           ${adding(s.plugin) ? waiting(s.plugin) : addPluginButton(s.plugin)}
         </div>`;
       },
@@ -496,7 +496,7 @@ function withoutLook(plugins: PluginDetection[]) {
             (p) => p.plugin,
             (p) => html`<div class="item suggestion failed">
               ${avatar(p.plugin)}
-              <span class="grow"><b>${p.plugin}</b><span class="muted t-label path">${p.reason === "brokenOnWindows" ? t("detectBrokenOnWindows") : p.error}</span></span>
+              <span class="grow"><b>${p.plugin}</b><span class="muted t-body path">${p.reason === "brokenOnWindows" ? t("detectBrokenOnWindows") : p.error}</span></span>
               <span class="rowactions">
                 ${p.reason === "brokenOnWindows"
                   ? nothing
@@ -516,7 +516,7 @@ function withoutLook(plugins: PluginDetection[]) {
             (p) => p.plugin,
             (p) => html`<div class="item suggestion">
               ${avatar(p.plugin)}
-              <span class="grow"><b>${p.plugin}</b><span class="muted t-label">${t("systemCannotLook")}</span></span>
+              <span class="grow"><b>${p.plugin}</b><span class="muted t-body">${t("systemCannotLook")}</span></span>
               ${linkFolder(p.plugin)}
             </div>`,
           )}</div>
@@ -548,7 +548,7 @@ function skippedList(plugins: PluginDetection[]) {
       (s) => s.plugin + "@" + s.version + (s.path ?? ""),
       (s) => html`<div class="item">
         ${avatar(s.plugin)}
-        <span class="grow"><b>${s.plugin + " " + s.version}</b><span class="muted t-label path">${[skippedReason(s), s.path].filter(Boolean).join(" · ")}</span></span>
+        <span class="grow"><b>${s.plugin + " " + s.version}</b><span class="muted t-body path">${[skippedReason(s), s.path].filter(Boolean).join(" · ")}</span></span>
       </div>`,
     )}</div>
   </section>`;

@@ -216,7 +216,7 @@ export function findingRow(finding: Finding) {
   return html`<div class="item linkrow finding" data-finding=${finding.id}>
     <button type="button" class="rowopen" aria-label=${title + ", " + severity} @click=${() => openFinding(finding)}></button>
     ${finding.sdk ? avatar(finding.sdk) : html`<span class="lead">${icon("health-and-safety")}</span>`}
-    <span class="grow"><b>${title}</b><span class="muted t-label">${severity}</span></span>
+    <span class="grow"><b>${title}</b><span class="muted t-body">${severity}</span></span>
     ${action
       ? html`<button type="button" class="btn tonal" data-fix=${finding.sdk} @click=${() => void fixFinding(finding)}>${action.label}</button>`
       : nothing}

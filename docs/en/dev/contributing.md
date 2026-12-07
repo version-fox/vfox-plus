@@ -821,13 +821,11 @@ census of the six pages of the navigation and of eight scenes (`project`, `java-
 `connections-pair`, `finding`, `system`, `terminals`) in five windows, 360 by 800, 412 by 915, 915 by 412, 740 by 360
 and 1280 by 800, in English and in Chinese and in the light and the dark scheme: 280 screens, each from the page
 loaded anew in its window, and the four blocks of a language and a scheme at once, each in a browser context of its own.
-A screen over a budget fails the job, with what it is over; the Chinese ones are held to the budgets of the layout, and
-so is the scene `system` in English, whose rows say a path, what installed it and the note of its plugin in second
-lines of 12 px, where the desktop draws the second line of a row in 14 dp: the run says the budgets of the copy that it
-is over (15 small lines of four words or more), and they fail nothing until that size is decided. Before the census it
-pairs as a person does, on the pages of the gateway; installs a version of Node.js and waits for the task to be done in
-the list of the tasks; and answers the request of an installation with the page of HTML of a proxy (a 502 of nginx),
-in English and in Chinese, where the page has to say *Request failed (502).* in its own words. After it, it makes the
+A screen over a budget fails the job, with what it is over; every page and every scene is held to every budget, and in
+Chinese to those of the layout. Before the census it pairs as a person does, on the pages of the gateway; installs a
+version of Node.js and waits for the task to be done in the list of the tasks; and answers the request of an
+installation with the page of HTML of a proxy (a 502 of nginx), in English and in Chinese, where the page has to say
+*Request failed (502).* in its own words. After it, it makes the
 gateway forget the application from another tab, and the page, which shows the interface, has to go to the page of the
 gateway within 20 seconds. An error in the console of the browser fails it too: a call of `console.error`, an
 exception that nothing caught, an error that the browser writes for the page, and a request of the page that failed or

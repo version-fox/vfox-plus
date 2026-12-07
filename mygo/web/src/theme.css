@@ -163,7 +163,10 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 .t-title-l code{font-size:inherit}
 .t-title-m{font-size:1rem;line-height:1.4;font-weight:700}
 .t-title-s{font-size:.875rem;line-height:1.4;font-weight:700}
-.t-body{font-size:.875rem;line-height:1.5;font-weight:400}
+/* body medium, 14 in a line of 20: the text of a paragraph, and the supporting text of a row, the lines under its title, as the
+   desktop draws them (kit.BodyMedium). The label, 12, is for what is meant to be small: the label of a field or of a group of
+   chips, the help and the error under a field, a caption, a badge, how far an installation has come. */
+.t-body{font-size:.875rem;line-height:1.4286;font-weight:400}
 .t-label{font-size:.75rem;line-height:1.35;font-weight:500}
 .muted{color:var(--m3-on-surface-variant)}
 /* ---------- app frame ---------- */
@@ -528,7 +531,7 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 /* an SDK that is selected, and the paths of what the plugins find */
 .selectmark{width:48px;height:48px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--m3-primary)}
 .selectmark .ic{width:40px;height:40px}
-.list .item .path.t-label{overflow-wrap:anywhere}
+.list .item .path{overflow-wrap:anywhere}
 /* the check mark of an SDK that becomes selected springs in */
 .selectmark .ic{animation:selectIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)}
 @keyframes selectIn{from{transform:scale(.4)}}
@@ -613,8 +616,11 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 /* a path in a line of its own, which an ellipsis ends in a list, and which breaks where it is read whole */
 .pathline{display:block;align-self:stretch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stateline{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere}
-code.path{font-size:.75rem;overflow-wrap:anywhere;color:var(--m3-on-surface-variant)}
-code.key{font-size:.75rem;overflow-wrap:anywhere}
+/* a path or a key in a line of a row is code in the size of code, beside the body medium of the other lines; the path under
+   the name of a project, in its header, is small, as the desktop draws it (body small) */
+code.path{overflow-wrap:anywhere;color:var(--m3-on-surface-variant)}
+code.key{overflow-wrap:anywhere}
+.detailhead code.path{font-size:.75rem}
 .toolsline{overflow-wrap:anywhere}
 .missingtool{color:var(--m3-error)}
 /* A row that opens a page and has a button of its own: the whole row opens it, by the area of an empty button that
@@ -709,7 +715,7 @@ code.key{font-size:.75rem;overflow-wrap:anywhere}
 .tasklist>.taskrow:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,var(--m3-surface-container))}
 .taskrow .grow{display:flex;flex-direction:column;gap:2px}
 .taskrow b{overflow-wrap:anywhere}
-.taskrow .muted{font-size:.75rem;overflow-wrap:anywhere}
+.taskrow .muted{overflow-wrap:anywhere}
 .taskrow .turn{transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
 .taskrow[aria-expanded="true"] .turn{transform:rotate(180deg)}
 .tstatus{display:inline-flex;flex:none}
@@ -724,7 +730,7 @@ code.key{font-size:.75rem;overflow-wrap:anywhere}
 .tasklog .bad{margin:0}
 /* what vfox said of a task that failed: in two lines at most in its row, and whole above its output */
 .taskrow .failure{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--m3-error)}
-.tasklog .failure{color:var(--m3-error);font-size:.75rem}
+.tasklog .failure{color:var(--m3-error)}
 /* ---------- the pictures of the overview (docs/en/dev/design-system.md#pictures) ---------- */
 /* Canvases as large as the desktop draws them: lower in a narrow window. A drag across turns them, and a swipe up or
    down scrolls the page. */
@@ -931,7 +937,9 @@ body.env-blocked .toolbarwrap{display:none}
 .envpick{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:12px 4px 12px 16px;color:inherit;text-align:left}
 .envpick .envtile{width:40px;height:40px;border-radius:20px}
 .envpick .envname{font-size:1rem}
-.envabout,.envlist .envstate{font-size:.75rem;line-height:1.35;color:var(--m3-on-surface-variant)}
+/* what an environment is, small, and its state, in body medium, as the desktop draws them (kit.ContextItem) */
+.envabout{font-size:.75rem;line-height:1.35}
+.envabout,.envlist .envstate{color:var(--m3-on-surface-variant)}
 .envlist .envstate.warning,.envlist .envstate.error{color:var(--m3-error)}
 .envlist .chosen .envabout,.envlist .chosen .envstate{color:var(--m3-on-secondary-container)}
 .envlist .envitem>.ic{flex:none;margin-right:4px}

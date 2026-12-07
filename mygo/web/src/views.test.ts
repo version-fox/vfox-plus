@@ -33,4 +33,42 @@ describe("the views", () => {
     const markup = /\b(innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|setHTMLUnsafe|DOMParser|unsafeHTML|unsafeSVG|unsafeStatic)\b|document\.write/;
     expect(sources.filter(([, text]) => markup.test(text)).map(([name]) => name)).toEqual([]);
   });
+
+  // docs/en/dev/design-system.md#typography: what a row says under its title is body medium (t-body), as on the desktop, and the
+  // size of a label (t-label, 12) is for what is meant to be small.
+  it("draw what a row says under its title in body medium", () => {
+    const rows = sources.flatMap(([name, text]) => rowTexts(text).map((row) => [name, row] as const));
+    expect(rows.length).toBeGreaterThan(40);
+    const small = rows
+      .filter(([, row]) => /\bt-label\b/.test(withoutWhatIsSmall(row)))
+      .map(([name, row]) => name + ": " + row.replace(/\s+/g, " ").slice(0, 120));
+    expect(small).toEqual([]);
+  });
 });
+
+/**
+ * A row without what stays small in it, as on the desktop: the path of a project in the list of the projects (body small there),
+ * and the help or the error of a field of the row, which the field names (aria-describedby), as the supporting text of a field.
+ */
+function withoutWhatIsSmall(row: string): string {
+  let rest = row.replace(/class="muted t-label pathline"/g, "");
+  for (const [, id] of row.matchAll(/aria-describedby=[^>]*?"([\w-]+)"/g)) rest = rest.replace(new RegExp(`class="[^"]*" id="${id}"`, "g"), "");
+  return rest;
+}
+
+/** The text of every row that a source draws: each `<span class="grow">` of its templates, to the end of that span. */
+function rowTexts(source: string): string[] {
+  const rows: string[] = [];
+  for (const start of source.matchAll(/<span class="grow[ "]/g)) {
+    const tags = /<span\b|<\/span>/g;
+    tags.lastIndex = start.index;
+    for (let depth = 0, tag = tags.exec(source); tag; tag = tags.exec(source)) {
+      depth += tag[0] === "</span>" ? -1 : 1;
+      if (depth === 0) {
+        rows.push(source.slice(start.index, tags.lastIndex));
+        break;
+      }
+    }
+  }
+  return rows;
+}

@@ -152,7 +152,7 @@ function row(shell: Shell) {
   return html`<div class="item linkrow" data-shell=${shell.id}>
       <button type="button" class="rowopen" aria-label=${name + ", " + line} aria-expanded=${wsl ? nothing : expanded} @click=${() => press(shell)}></button>
       ${avatar(shell.name)}
-      <span class="grow"><b>${name}</b><span class="muted t-label">${line}</span></span>
+      <span class="grow"><b>${name}</b><span class="muted t-body">${line}</span></span>
       <span class="shellmark">
         ${shell.state === "active" ? icon("check-circle", "good") : nothing}
         ${wsl ? icon("chevron-right", "sm muted") : icon("keyboard-arrow-down", "sm muted" + (expanded ? " turned" : ""))}
@@ -169,7 +169,7 @@ function offerRow(offer: ShellOffer) {
   const commands = offer.commands ?? [];
   return html`<div class="item offer" data-offer=${offer.id}>
     ${avatar(offer.name)}
-    <span class="grow"><b>${offer.name}</b>${line ? html`<span class="muted t-label">${line}</span>` : nothing}</span>
+    <span class="grow"><b>${offer.name}</b>${line ? html`<span class="muted t-body">${line}</span>` : nothing}</span>
     ${address
       ? html`<a class="btn tonal" data-download href=${address} target="_blank" rel="noopener noreferrer" aria-label=${tf("shellDownloadName", { shell: offer.name })}>${icon("open-in-new", "sm")}<span>${t("shellDownload")}</span></a>`
       : nothing}
@@ -189,7 +189,7 @@ function moreShells(offers: ShellOffer[]) {
     <div class="list">
       <button type="button" class="item morehead" id="moreShells" aria-expanded=${shown} aria-controls="moreShellsList" @click=${toggle}>
         <span class="moretile av-0" aria-hidden="true">${icon("download")}</span>
-        <span class="grow"><b>${t("shellsMore")}</b><span class="muted t-label">${names}</span></span>
+        <span class="grow"><b>${t("shellsMore")}</b><span class="muted t-body">${names}</span></span>
         ${icon("keyboard-arrow-down", "sm muted" + (shown ? " turned" : ""))}
       </button>
     </div>

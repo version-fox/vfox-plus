@@ -372,7 +372,7 @@ export function openChooser(detail: DetailState): void {
               (c) => c.value,
               (c) => html`<button type="button" class="item" data-v=${c.value} aria-current=${c.value === current} ?disabled=${sending.busy} @click=${() => choose(c.value)}>
                 <span class="lead">${c.value === current ? icon("check") : nothing}</span>
-                <span class="grow"><b>${txt(c.name, getLang())}</b><span class="muted t-label">${[txt(c.maker, getLang()), c.value].filter(Boolean).join(" · ")}</span></span>
+                <span class="grow"><b>${txt(c.name, getLang())}</b><span class="muted t-body">${[txt(c.maker, getLang()), c.value].filter(Boolean).join(" · ")}</span></span>
                 ${c.value === search.default ? tag(t("default")) : nothing}
               </button>`,
             )}</div>`

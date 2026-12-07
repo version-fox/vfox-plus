@@ -107,7 +107,7 @@ function row(detail: DetailState, version: VersionEntry, installed: boolean, sou
         ${version.HasNote ? tag(version.Note) : nothing}
         ${installed ? html`<span class="tag installed" role="img" aria-label=${t("installed")} title=${t("installed")}>✓</span>` : nothing}
       </span>
-      ${additions ? html`<span class="muted t-label">${additions}</span>` : nothing}
+      ${additions ? html`<span class="muted t-body">${additions}</span>` : nothing}
     </span>
     ${task
       ? html`<span class="busy" data-installing=${version.Version}>

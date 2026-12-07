@@ -24,7 +24,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -94,16 +93,6 @@ var censusLanguages = []string{"en", "zh"}
 // of the computer and a shell opened. They choose nothing that the application keeps (a distribution, a mirror, an alias),
 // so that a screen is the same whatever was taken before it.
 var censusScenes = []string{"project", "java-choose", "options", "alias-set", "connections-pair", "finding", "system", "terminals"}
-
-// layoutOnly are the scenes that the census holds to the budgets of the layout only, as it does every screen in Chinese, and
-// why: the budgets of the copy that they are over are said in the report of the run, and fail nothing, until what they are
-// over is decided.
-var layoutOnly = map[string]string{
-	// The second line of a row of the web interface is 12 px (t-label), where the desktop draws it in body medium, 14 dp, which
-	// its census does not count as a small line; the rows of this page say a path, what installed it and the note of the
-	// plugin there, and 15 of them have four words or more.
-	"system": "the second lines of its rows are 12 px in the web interface and 14 dp on the desktop",
-}
 
 // installed is the version that the flow of the installation installs: one that the machine of every official plugin does
 // not have, and that the versions of Node.js that can be downloaded list.
@@ -662,10 +651,7 @@ func (w *webCheck) take(tab context.Context, shot screen, reached error) bool {
 		return true
 	}
 	w.write(filepath.Join("census", shot.String()+".json"), []byte(written+"\n"))
-	over, spared := budgetsOver(shot, census)
-	for _, budget := range spared {
-		appsession.Report("%s is held to the budgets of the layout only (%s): %s", shot, layoutOnly[shot.page], budget)
-	}
+	over := budgetsOver(shot, census)
 	if len(over) == 0 {
 		return false
 	}
@@ -676,20 +662,10 @@ func (w *webCheck) take(tab context.Context, shot screen, reached error) bool {
 	return true
 }
 
-// budgetsOver are the budgets of the design system that the screen is over, and those of them that it is spared: a scene of
-// layoutOnly is held to the budgets of the layout only, in English too.
-func budgetsOver(shot screen, census webheap.Census) (over, spared []string) {
-	over = census.Over(shot.language == "zh")
-	if _, exempt := layoutOnly[shot.page]; !exempt || shot.language == "zh" {
-		return over, nil
-	}
-	layout := census.Over(true)
-	for _, budget := range over {
-		if !slices.Contains(layout, budget) {
-			spared = append(spared, budget)
-		}
-	}
-	return layout, spared
+// budgetsOver are the budgets of the design system that the screen is over. Every page and every scene is held to all of
+// them; a screen in Chinese is held to those of the layout, as webheap.Census.Over says.
+func budgetsOver(shot screen, census webheap.Census) []string {
+	return census.Over(shot.language == "zh")
 }
 
 // picture keeps what the page shows, whole, when there is a directory for it.

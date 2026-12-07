@@ -96,7 +96,7 @@ function row(sdk: InstalledSdk, shown: string | null) {
     ${avatar(sdk.Name)}
     <span class="grow">
       <b><code>${sdk.Name}</code></b>
-      <span class="muted t-label">${tn("oneVersion", "nVersions", sdk.Versions?.length ?? 0)}</span>
+      <span class="muted t-body">${tn("oneVersion", "nVersions", sdk.Versions?.length ?? 0)}</span>
       ${sdk.HasCurrent ? html`<span class="tags">${tag(sdk.Current, true)}</span>` : nothing}
     </span>
     ${icon("chevron-right", "sm muted chevron")}

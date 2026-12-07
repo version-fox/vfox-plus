@@ -137,7 +137,7 @@ function row(device: Device, devices: Device[]) {
     ${avatar(name)}
     <span class="grow">
       <span class="titleline"><b>${name}</b>${device.current ? tag(t("webDeviceThis")) : nothing}</span>
-      ${deviceLines(device, devices).map((line) => html`<span class="muted t-label">${line}</span>`)}
+      ${deviceLines(device, devices).map((line) => html`<span class="muted t-body">${line}</span>`)}
     </span>
     <button type="button" class="btn tonal" data-revoke=${device.id} @click=${() => revokeDevice(device)}>${t("webDeviceRevoke")}</button>
   </div>`;
@@ -156,7 +156,7 @@ export function devicesSection() {
     <div class="list" id="deviceList">
       ${devices?.length
         ? repeat(devices, (device) => device.id, (device) => row(device, devices))
-        : html`<div class="item"><span class="grow bad t-label" role="alert">${state.devicesError}</span>
+        : html`<div class="item"><span class="grow bad t-body" role="alert">${state.devicesError}</span>
             <button type="button" class="btn tonal" id="devicesRetry" @click=${() => void loadDevices()}>${t("retry")}</button></div>`}
     </div>
   </section>`;

@@ -183,9 +183,9 @@ function webRow(row: WebRow) {
   return html`<div class="item setting">
     <span class="icon-tile">${icon(row.icon)}</span>
     <span class="grow"><b>${row.title}</b>${row.problem
-      ? html`<span class="bad t-label" role="alert">${row.problem}</span>`
+      ? html`<span class="bad t-body" role="alert">${row.problem}</span>`
       : row.help
-        ? html`<span class="muted t-label">${row.help}</span>`
+        ? html`<span class="muted t-body">${row.help}</span>`
         : nothing}</span>
     ${row.control}
   </div>`;
@@ -291,7 +291,7 @@ function webRows(web: WebState) {
     ${web.remote
       ? html`${webRow({ icon: "tune", title: t("webPort"), control: port, help: t("webPortHelp"), problem: fields.portProblem })}
           ${web.error
-            ? html`<div class="item"><span class="grow bad t-label">${webError(web.error)}</span></div>`
+            ? html`<div class="item"><span class="grow bad t-body">${webError(web.error)}</span></div>`
             : web.listening
               ? webRow({ icon: "hub", title: t("webPairBtn"), control: pair })
               : nothing}`
@@ -476,8 +476,8 @@ function configList() {
     section.value ?? [],
     (c) => c.Key,
     (c) => html`<div class="item" data-config=${c.Key}>
-      <span class="grow"><code>${c.Key}</code><span class="muted t-label">${c.Value || t("empty")}</span>${c.List
-        ? html`<span class="muted t-label">${t("configListReadOnly")}</span>`
+      <span class="grow"><code>${c.Key}</code><span class="muted t-body">${c.Value || t("empty")}</span>${c.List
+        ? html`<span class="muted t-body">${t("configListReadOnly")}</span>`
         : nothing}</span>
       <button type="button" class="iconbtn sm" data-more=${c.Key} aria-haspopup="menu" aria-expanded="false" aria-label=${t("actions") + ": " + c.Key} title=${t("actions")}
         @click=${(event: Event) =>

@@ -141,6 +141,14 @@ stays the small title: a page of several sections reads as made of them. The tit
 looked at, such as a finding that is an error or a warning or a project that misses versions, is the emphasized
 body L; that of a notice is the baseline.
 
+The supporting text of an item of a list, the lines under its title, is body medium, 14 dp in a line of 20: `kit.ListItem` draws it
+so on the desktop and in the phone app, and the web interface gives it `.t-body` of `mygo/web/src/theme.css`, its body medium, which
+a paragraph has too, with a path or a key in it set as code, in the 13 px of the monospace. What is meant to be small stays at 12:
+the path of a project in the list of the projects, what an environment is, its state in the switcher of the rail, the state in the
+task dock and the source on the card of a plugin, which the desktop draws in body small, and in the web interface the labels
+(`.t-label`): of a field and of a group of chips, the help and the error under a field, a caption, a badge and how far an
+installation has come.
+
 ## Copy and density
 
 The three interfaces say as little as they can. A text earns its place when it helps a
@@ -179,10 +187,8 @@ The census of a screen is taken by `webheap -audit` for the web interface, and b
 six pages of its navigation and eight scenes, in a real Chrome, 360 by 800, 412 by 915, 915 by 412, 740 by 360 and 1280 by 800 px
 wide and high, in both languages and both colour schemes, 280 screens. It measures the rows of the table below but the four that
 only the desktop has (the texts drawn over one another or beyond their control, the dialogs and the menus that a person cannot
-reach, and the icons), and counts a page whole, below its fold too. The scene of the SDKs of the computer (`system`) is held to the
-budgets of the layout only, as a screen in Chinese is: the second lines of its rows are 12 px in the web interface where the desktop
-draws them in 14 dp, so that the web census counts 15 small lines of four words or more there that the desktop census does not, and
-the run says them without failing until the size of that line in the web interface is decided. The test draws every scene of
+reach, and the icons), and counts a page whole, below its fold too. Every page and every scene is held to every budget in English,
+and to those of the layout in Chinese (below). The test draws every scene of
 `censusScenes` (`mygo/ui/census_test.go`) in fourteen windows: 1280 dp wide in the light and in the dark theme, 700, 412 and 360 dp wide (the
 narrowest that the application opens in), with the text that the system makes larger, 130 % and
 150 % at 360 dp, 150 % at 412 dp, and 200 % at 360, 700 and 1280 dp, and in Chinese, 360 dp wide at

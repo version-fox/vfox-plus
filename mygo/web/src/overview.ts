@@ -80,7 +80,7 @@ function missingRow(project: Project) {
   return html`<div class="item linkrow" data-container data-project=${project.path}>
     <button type="button" class="rowopen" aria-label=${missingTitle(project)} @click=${(event: Event) => openProject(project.path, event.currentTarget)}></button>
     ${projectTile(project.name)}
-    <span class="grow"><b>${missingTitle(project)}</b><span class="muted t-label">${missingList(project)}</span></span>
+    <span class="grow"><b>${missingTitle(project)}</b><span class="muted t-body">${missingList(project)}</span></span>
     ${!installable
       ? icon("chevron-right", "sm muted")
       : installing(project)
@@ -156,7 +156,7 @@ function openSdk(name: string, from: EventTarget | null): void {
 function globalRow(sdk: InstalledSdk) {
   return html`<button type="button" class="item" data-container data-sdk=${sdk.Name} @click=${(event: Event) => openSdk(sdk.Name, event.currentTarget)}>
     ${avatar(sdk.Name)}
-    <span class="grow"><b>${sdk.Name}</b><span class="muted t-label">${sdk.Current}</span></span>
+    <span class="grow"><b>${sdk.Name}</b><span class="muted t-body">${sdk.Current}</span></span>
     ${icon("chevron-right", "sm muted")}
   </button>`;
 }
@@ -167,7 +167,7 @@ function projectRow(project: Project) {
     ${projectTile(project.name)}
     <span class="grow">
       <b>${project.name}</b>
-      <span class="muted t-label toolsline">${named.map((tool, i) => {
+      <span class="muted t-body toolsline">${named.map((tool, i) => {
         const used = toolInUse(tool);
         return html`${i ? " · " : ""}<span class=${used.missing ? "missingtool" : ""}>${used.text}${used.missing
           ? html` <span role="img" aria-label=${t("missingMark")}>✕</span>`

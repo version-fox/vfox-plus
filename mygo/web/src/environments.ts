@@ -295,7 +295,7 @@ function choice(e: Environment, close: () => void) {
       <span class="envtext">
         <b class="envname">${environmentName(e)}</b>
         ${about ? html`<span class="envabout">${about}</span>` : nothing}
-        ${line ? html`<span class=${"envstate " + health}>${line}</span>` : nothing}
+        ${line ? html`<span class=${"envstate t-body " + health}>${line}</span>` : nothing}
       </span>
     </button>
     ${stopped

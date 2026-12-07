@@ -245,31 +245,26 @@ fetch("/expected").then(() => fetch("/missing"));
 	}
 }
 
-// A scene of layoutOnly is held to the budgets of the layout only, in English too, and is spared those of the copy, which the
-// run says; every other screen is held to all of them, and one in Chinese to those of the layout.
-func TestAScreenIsHeldToTheBudgetsOfItsPage(t *testing.T) {
+// Every page and every scene of the census is held to every budget, and a screen in Chinese to those of the layout. The scene of
+// the SDKs of the computer (system) was held to those of the layout only, in English too, while the second line of a row of the
+// web interface was 12 px: its 15 small lines of four words or more failed nothing.
+func TestEveryScreenIsHeldToTheBudgetsOfItsLanguage(t *testing.T) {
 	var census webheap.Census
 	census.Helpers, census.HelperLines = 15, []string{"4: /usr · apt · Shared folder"}
 	census.Contrast.Failing, census.Contrast.Worst = 1, []webheap.Contrast{{Ratio: 2.5, Text: "Link", At: "button.btn"}}
 	contrast := `1 texts under the contrast of WCAG AA (4.5:1, 3:1 for large text): 2.50:1 "Link" at button.btn`
 	helpers := "15 small lines of four words or more, where 3 may be: 4: /usr · apt · Shared folder"
-	size := window{width: 360, height: 800}
-	for _, c := range []struct {
-		shot         screen
-		over, spared []string
-	}{
-		{screen{page: "system", language: "en", window: size}, []string{contrast}, []string{helpers}},
-		{screen{page: "system", language: "zh", window: size}, []string{contrast}, nil},
-		{screen{page: "settings", language: "en", window: size}, []string{contrast, helpers}, nil},
-	} {
-		over, spared := budgetsOver(c.shot, census)
-		if !slices.Equal(over, c.over) || !slices.Equal(spared, c.spared) {
-			t.Errorf("%s is over %q and spared %q, want over %q and spared %q", c.shot, over, spared, c.over, c.spared)
-		}
+	want := map[string][]string{"en": {contrast, helpers}, "zh": {contrast}}
+	pages := append(webheap.Tabs(), censusScenes...)
+	if !slices.Contains(pages, "system") {
+		t.Fatalf("the census takes no scene system: %q", pages)
 	}
-	for scene := range layoutOnly {
-		if !slices.Contains(censusScenes, scene) {
-			t.Errorf("the scene %q is held to the budgets of the layout only, and the census does not take it", scene)
+	for _, page := range pages {
+		for _, language := range censusLanguages {
+			shot := screen{page: page, language: language, window: window{width: 360, height: 800}}
+			if over := budgetsOver(shot, census); !slices.Equal(over, want[language]) {
+				t.Errorf("%s is over %q, want %q", shot, over, want[language])
+			}
 		}
 	}
 }

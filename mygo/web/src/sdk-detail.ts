@@ -175,7 +175,7 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
         ${versionTags(sdk, version, state.projects, detail.aliases).map((item) => tag(item.label, item.kind === "global"))}
         ${finding ? warningTag(finding.id === "sdk.drift" ? t("driftTag") : severityText(finding.severity)) : nothing}
       </span>
-      ${line ? html`<span class="muted t-label">${line}</span>` : nothing}
+      ${line ? html`<span class="muted t-body">${line}</span>` : nothing}
       ${target ? html`<code class="path muted">${target}</code>` : nothing}
     </span>
     <span class="rowactions">

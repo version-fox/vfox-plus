@@ -205,7 +205,7 @@ export function taskRow(task: Task, place?: number) {
       ${leading(task, place)}
       <span class="grow">
         <b>${taskTitle(task)}</b>
-        <span class=${task.status === "failed" ? "muted failure" : "muted"}>${line}</span>
+        <span class=${task.status === "failed" ? "t-body muted failure" : "t-body muted"}>${line}</span>
         ${task.status === "running" ? wavy(task.progress ?? null, taskTitle(task)) : nothing}
       </span>
       ${icon("keyboard-arrow-down", "sm muted turn")}

@@ -45,6 +45,21 @@ describe("the style sheet", () => {
     expect(sizes.filter((size) => /\d(\.\d+)?px/.test(size.replace(/min\([^)]*rem[^)]*px\)/g, "")))).toEqual([]);
   });
 
+  // docs/en/dev/design-system.md#typography: the supporting text of a row, the lines under its title, is body medium, 14 in a
+  // line of 20, as the desktop draws it (kit.BodyMedium). The web interface drew it in 12, the size of a label: its census
+  // counted 15 small lines of four words or more on the page of the SDKs of the computer, where 3 may be.
+  it("has body medium for the supporting text of a row, as the desktop", () => {
+    const body = of(".t-body");
+    expect(body["font-size"]).toBe(".875rem");
+    expect(px(body["line-height"]) * 14).toBeCloseTo(20, 2);
+    expect(body["font-weight"]).toBe("400");
+    // The lines of rows that the sheet sizes itself, which take the size of body medium, or of code for a path or a key: the
+    // state of a task and what failed of it, and the state of an environment in the list that chooses one.
+    for (const selector of [".taskrow .muted", ".tasklog .failure", ".envlist .envstate", "code.path", "code.key"]) {
+      expect(of(selector)["font-size"], selector).toBeUndefined();
+    }
+  });
+
   // The cards of the plugins were at least 240 px wide whatever the text, so that larger text left them cramped, with their
   // lines cut short.
   it("makes a card as wide as its text asks, and never wider than the page", () => {
