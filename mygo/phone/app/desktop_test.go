@@ -91,6 +91,14 @@ type desktop struct {
 	mute bool
 	// renews makes the computer one that renews sessions (see renewSession); the others are older than the phone.
 	renews bool
+	// replaced are the sessions that a renewal replaced, which the computer accepts for its grace, and renewed counts the
+	// sessions that renewals made (see renewSession).
+	replaced map[string]replacement
+	renewed  int
+	// carried are the sessions that the requests of each method and path carried, in order, and abandoned how many of them
+	// were held and ended before they were let go, which the computer never handled.
+	carried   map[string][]string
+	abandoned map[string]int
 	// environments are what GET /api/environments lists, and inventories the vfox of
 	// those besides the computer.
 	environments []remote.Environment
@@ -127,13 +135,16 @@ func newDesktop(t *testing.T) *desktop {
 			Status: remote.TaskFailed, CommandLine: "vfox install nodejs@22.21.0",
 			Log: []string{"no such version"}, HasFullLog: true,
 		}},
-		requests: map[string]int{},
-		queries:  map[string]string{},
-		agents:   map[string]string{},
-		holds:    map[string]chan struct{}{},
-		failures: map[string]int{},
-		subs:     map[chan [2]string]bool{},
-		cut:      make(chan struct{}),
+		requests:  map[string]int{},
+		queries:   map[string]string{},
+		agents:    map[string]string{},
+		holds:     map[string]chan struct{}{},
+		failures:  map[string]int{},
+		subs:      map[chan [2]string]bool{},
+		replaced:  map[string]replacement{},
+		carried:   map[string][]string{},
+		abandoned: map[string]int{},
+		cut:       make(chan struct{}),
 
 		inventories: map[string]remote.VfoxStatus{},
 		projects: remote.Projects{
@@ -265,6 +276,20 @@ func (d *desktop) query(method, path string) string {
 	return d.queries[method+" "+path]
 }
 
+// sessionsOf returns the sessions that the requests with method and path carried, in order.
+func (d *desktop) sessionsOf(method, path string) []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.carried[method+" "+path])
+}
+
+// abandonedOf returns how many requests with method and path were held and ended before they were let go.
+func (d *desktop) abandonedOf(method, path string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.abandoned[method+" "+path]
+}
+
 // openStreams returns how many event streams are open now.
 func (d *desktop) openStreams() int {
 	d.mu.Lock()
@@ -316,6 +341,9 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.agents[key] = r.UserAgent()
 	hold := d.holds[key]
 	status, failing := d.failures[key]
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		d.carried[key] = append(d.carried[key], cookie.Value)
+	}
 	d.mu.Unlock()
 	if strings.HasPrefix(r.URL.Path, "/auth/connect/") {
 		// Only a POST pairs, as on the computer, and nothing else uses the link up.
@@ -334,6 +362,9 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-hold:
 		case <-r.Context().Done():
+			d.mu.Lock()
+			d.abandoned[key]++
+			d.mu.Unlock()
 			return
 		}
 	}
@@ -370,7 +401,7 @@ func (d *desktop) authorized(r *http.Request) bool {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.sessions[cookie.Value]
+	return d.acceptsLocked(cookie.Value)
 }
 
 // route answers an authorized request. Paths are matched by their shape: a task's

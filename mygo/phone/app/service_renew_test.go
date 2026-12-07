@@ -18,9 +18,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/version-fox/vfox-plus/mygo/pair"
 	"github.com/version-fox/vfox-plus/mygo/phone/store"
 )
 
@@ -34,9 +36,18 @@ func (d *desktop) renewSessions() {
 	d.mu.Unlock()
 }
 
-// renewSession answers a renewal as a computer that renews does, and in the strictest way: the session of the request
-// ends at once, and a new one takes its place, so that a phone that went on with the old one would be refused. A computer
-// that does not renew is older than the phone, and has no such route.
+// replacement is the session that a renewal made in place of another, and until when the computer accepts the other.
+type replacement struct {
+	by    string
+	until time.Time
+}
+
+// renewSession answers a renewal as the server of the application does (mygo/pair, and docs/en/dev/remote-protocol.md#devices):
+// a new session takes the place of the one of the request, which is still accepted for the grace, pair.DefaultRenewGrace, on
+// every route; a renewal that carries it is answered with the session that replaced it, and changes nothing; and a renewal
+// with the newer session ends the older at once. A request that a phone sent with the replaced session, while it saved the
+// new one, is answered, as the computer answers it. A computer that does not renew is older than the phone, and has no such
+// route.
 func (d *desktop) renewSession(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	renews := d.renews
@@ -47,19 +58,41 @@ func (d *desktop) renewSession(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie, _ := r.Cookie(sessionCookie)
 	d.mu.Lock()
-	delete(d.sessions, cookie.Value)
-	session := fmt.Sprintf("renewed-%d", time.Now().UnixNano())
-	d.sessions[session] = true
+	session := ""
+	if replaced, ok := d.replaced[cookie.Value]; ok {
+		session = replaced.by
+	} else {
+		d.renewed++
+		session = fmt.Sprintf("renewed-%d", d.renewed)
+		delete(d.sessions, cookie.Value)
+		for older, replaced := range d.replaced {
+			if replaced.by == cookie.Value {
+				delete(d.replaced, older)
+			}
+		}
+		d.replaced[cookie.Value] = replacement{by: session, until: time.Now().Add(pair.DefaultRenewGrace)}
+		d.sessions[session] = true
+	}
 	d.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: session, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// accepts says whether the computer accepts the session.
+// accepts says whether the computer accepts the session: one that it made, or one that a renewal replaced, for the grace.
 func (d *desktop) accepts(session string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.sessions[session]
+	return d.acceptsLocked(session)
+}
+
+// acceptsLocked is accepts; the caller holds d.mu. A replaced session ends with the one that replaced it, as when the
+// computer revokes the phone.
+func (d *desktop) acceptsLocked(session string) bool {
+	if d.sessions[session] {
+		return true
+	}
+	replaced, ok := d.replaced[session]
+	return ok && time.Now().Before(replaced.until) && d.sessions[replaced.by]
 }
 
 // renewingService is a service over the stores, which retries in 10 ms, with the options besides.
@@ -102,15 +135,19 @@ func TestAPhoneThatRunsRenewsItsSessionBeforeItOpensTheStream(t *testing.T) {
 	if saved == "saved-session" || !d.accepts(saved) {
 		t.Errorf("the session that is saved is %q: want the one that the computer gave, which it accepts", saved)
 	}
-	if d.accepts("saved-session") {
-		t.Error("the computer still accepts the session before the renewal: the test does not show that the phone uses the new one")
-	}
 	if got := d.openedStreams(); got != 1 {
 		t.Errorf("%d event streams were opened, want one: the stream is opened with the session that was renewed, and not before", got)
 	}
 	loaded(t, svc.Inventory)
 	if got := d.count("/api/events"); got != 1 {
 		t.Errorf("the events were asked for %d times, want once", got)
+	}
+	// The computer accepts the session that the renewal replaced for its grace, as the server of the application does: what
+	// the phone sent says that it uses the new one.
+	for _, path := range []string{"/api/settings", "/api/events", "/api/inventory"} {
+		if got := d.sessionsOf(http.MethodGet, path); len(got) == 0 || slices.ContainsFunc(got, func(session string) bool { return session != saved }) {
+			t.Errorf("GET %s carried the sessions %q, want the one that the renewal gave, %q", path, got, saved)
+		}
 	}
 }
 
@@ -139,8 +176,19 @@ func TestAPhoneRenewsItsSessionEveryTimeItComesBackToTheForeground(t *testing.T)
 	waitFor(t, "the second renewal", func() bool { return d.countOf(http.MethodPost, renewPath) == 2 })
 	waitFor(t, "the stream to open again", func() bool { return d.openStreams() == 1 && d.openedStreams() == 2 })
 	second := savedSession(t, sessions)
-	if second == first || !d.accepts(second) || d.accepts(first) {
-		t.Errorf("the sessions: %q then %q, want a new one that the computer accepts and the old one gone", first, second)
+	if second == first || !d.accepts(second) {
+		t.Errorf("the sessions: %q then %q, want a new one that the computer accepts", first, second)
+	}
+	// The second renewal carried the session that the first gave, which ended the one before it at once, and the stream of
+	// the phone that came back was opened with what the second gave.
+	if got := d.sessionsOf(http.MethodPost, renewPath); !slices.Equal(got, []string{"saved-session", first}) {
+		t.Errorf("the renewals carried %q, want %q", got, []string{"saved-session", first})
+	}
+	if d.accepts("saved-session") {
+		t.Error("the computer accepts the session of before the first renewal, which the second ended")
+	}
+	if got := d.sessionsOf(http.MethodGet, "/api/events"); !slices.Equal(got, []string{first, second}) {
+		t.Errorf("the streams were opened with %q, want %q", got, []string{first, second})
 	}
 	if svc.Status().Session != Paired {
 		t.Errorf("the phone is %v after it came back", svc.Status().Session)
@@ -208,8 +256,14 @@ func TestARenewalThatFailsKeepsTheSessionAndIsAskedAgain(t *testing.T) {
 
 	d.fail(http.MethodPost, renewPath, 0)
 	waitFor(t, "the renewal that works", func() bool { return savedSession(t, sessions) != "saved-session" })
-	waitFor(t, "the stream to open again", func() bool { return d.openStreams() == 1 })
-	if saved := savedSession(t, sessions); !d.accepts(saved) {
+	saved := savedSession(t, sessions)
+	// The phone saves the session before it puts it to use, and the stream of the session that it had is open until then:
+	// the phone has the new session once the stream opens again with it.
+	waitFor(t, "the stream to open again with the new session", func() bool {
+		streams := d.sessionsOf(http.MethodGet, "/api/events")
+		return len(streams) >= 2 && streams[len(streams)-1] == saved && d.openStreams() == 1
+	})
+	if !d.accepts(saved) {
 		t.Errorf("the session that is saved, %q, is not accepted", saved)
 	}
 	loaded(t, svc.Inventory)
@@ -293,8 +347,9 @@ func TestARenewalThatEndsAfterAPairingChangesNothing(t *testing.T) {
 }
 
 // A renewal that the end of the app cancels changes nothing: nothing is known of what the computer did, and the app that
-// starts again renews the session that is saved. (Going to the background does not end a renewal: see
-// service_renew_computer_test.go.)
+// starts again renews the session that is saved. Here the computer saw the request end before it was let go, and never
+// handled it; one that handled it is TestARenewalThatTheEndOfTheAppCutShortIsAnsweredAgainWhenTheAppStarts. (Going to the
+// background does not end a renewal: see service_renew_computer_test.go.)
 func TestARenewalThatTheEndOfTheAppCancelsChangesNothing(t *testing.T) {
 	d := newDesktop(t)
 	d.renewSessions()
@@ -315,9 +370,9 @@ func TestARenewalThatTheEndOfTheAppCancelsChangesNothing(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the app did not end while a renewal was under way")
 	}
-	// The computer sees that the request was cancelled before it is let go.
+	// The request is let go once the computer has seen it end: it handles nothing then.
+	waitFor(t, "the computer to see the renewal end", func() bool { return d.abandonedOf(http.MethodPost, renewPath) == 1 })
 	release()
-	time.Sleep(100 * time.Millisecond)
 	if got := savedSession(t, sessions); got != "saved-session" {
 		t.Errorf("a renewal that the end of the app cancelled changed the session to %q", got)
 	}

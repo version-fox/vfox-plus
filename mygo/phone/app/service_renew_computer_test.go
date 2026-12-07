@@ -19,6 +19,7 @@ package app
 // what that server does, not what a fake of it does.
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"io"
@@ -69,6 +70,8 @@ type computer struct {
 	// streams are the sessions that the event streams were opened with, and open how many are open now.
 	streams []string
 	open    int
+	// carried are the sessions that the requests of each method and path carried, in order.
+	carried map[string][]string
 }
 
 // startComputer starts the server, with grace as the time that it accepts a session that a renewal replaced (zero for
@@ -110,7 +113,7 @@ func startComputer(t *testing.T, grace time.Duration) *computer {
 	}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: name, MinVersion: tls.VersionTLS12}}
 	c := &computer{
-		server: server, certificate: keyPair.Certificate[0], held: make(chan string, 8),
+		server: server, certificate: keyPair.Certificate[0], held: make(chan string, 8), carried: map[string][]string{},
 		client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 	c.forward = &httputil.ReverseProxy{
@@ -161,6 +164,9 @@ func (c *computer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
 		session = cookie.Value
 	}
+	c.mu.Lock()
+	c.carried[r.Method+" "+r.URL.Path] = append(c.carried[r.Method+" "+r.URL.Path], session)
+	c.mu.Unlock()
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == renewPath:
 		c.mu.Lock()
@@ -247,6 +253,13 @@ func (c *computer) asked() (renewals, given, streams []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return slices.Clone(c.renewals), slices.Clone(c.given), slices.Clone(c.streams)
+}
+
+// sessionsOf returns the sessions that the requests with method and path carried, in order.
+func (c *computer) sessionsOf(method, path string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.carried[method+" "+path])
 }
 
 // openStreams is how many event streams are open now.
@@ -436,6 +449,102 @@ func TestARenewalThatIsUnderWayWhenTheAppComesBackIsWaitedFor(t *testing.T) {
 	}
 	if streams[1] != given {
 		t.Errorf("the stream of the app that came back was opened with %q, want %q, which the timer's renewal gave", streams[1], given)
+	}
+	if got := svc.Status().Session; got != Paired {
+		t.Errorf("the phone is %v", got)
+	}
+}
+
+// A renewal that the computer handled, whose answer the end of the app cut short, is not lost: the phone saved nothing, and
+// the app that starts again renews the session that it saved, which the computer replaced and accepts for its grace, and is
+// answered with the session that the first renewal made.
+func TestARenewalThatTheEndOfTheAppCutShortIsAnsweredAgainWhenTheAppStarts(t *testing.T) {
+	c := startComputer(t, 0)
+	servers, sessions, paired := c.pairPhone(t)
+	c.hold()
+	svc := renewingService(t, servers, sessions, Options{})
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		svc.Run(ctx)
+	}()
+	given := c.heldSession(t)
+	cancel()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the app did not end while the answer of a renewal was on its way")
+	}
+	c.release()
+	if got := savedSession(t, sessions); got != paired {
+		t.Fatalf("the session that is saved is %q, want the one that the phone had, %q: the end of the app cancelled the call", got, paired)
+	}
+
+	again := renewingService(t, servers, sessions, Options{})
+	startRun(t, again)
+	waitFor(t, "the phone to be paired, or to need pairing", func() bool {
+		session := again.Status().Session
+		return session == Paired || session == NeedsPairing
+	})
+	if got := again.Status(); got.Session != Paired {
+		t.Fatalf("the app that started again is %v (%v), want it paired", got.Session, got.Cause)
+	}
+	waitFor(t, "the stream to open", func() bool { return c.openStreams() == 1 })
+	renewals, issued, streams := c.asked()
+	if !slices.Equal(renewals, []string{paired, paired}) || !slices.Equal(issued, []string{given, given}) {
+		t.Errorf("the renewals carried %q and were given %q, want %q twice and %q twice", renewals, issued, paired, given)
+	}
+	if !slices.Equal(streams, []string{given}) || savedSession(t, sessions) != given {
+		t.Errorf("the stream was opened with %q and the session that is saved is %q, want %q", streams, savedSession(t, sessions), given)
+	}
+}
+
+// gatedSessions is the store of the session of a phone, whose Save tells the test what it saved and waits for the test
+// before it returns: the phone has saved the session that a renewal gave, and has not put it to use yet.
+type gatedSessions struct {
+	store.SessionStore
+	saved   chan string
+	proceed chan struct{}
+}
+
+func (g *gatedSessions) Save(session string) error {
+	err := g.SessionStore.Save(session)
+	g.saved <- session
+	<-g.proceed
+	return err
+}
+
+// A read that the phone makes while it saves the session that a renewal gave carries the session that the renewal replaced:
+// the phone puts the new one to use once it is saved, so that what it uses is what it saved. The computer accepts the
+// replaced session for its grace, so the read is answered, and the phone goes on, paired, with the new session. A computer
+// that ended the replaced session at once would refuse that read, and none does: the fake computer of the other tests of the
+// renewal did, and failed them at random.
+func TestAReadWhileARenewedSessionIsSavedIsAnswered(t *testing.T) {
+	c := startComputer(t, 0)
+	servers, stored, paired := c.pairPhone(t)
+	gate := &gatedSessions{SessionStore: stored, saved: make(chan string, 1), proceed: make(chan struct{})}
+	svc := renewingService(t, servers, gate, Options{})
+	startRun(t, svc)
+	var once sync.Once
+	proceed := func() { once.Do(func() { close(gate.proceed) }) }
+	// Before the end of Run, which waits for the renewal.
+	t.Cleanup(proceed)
+
+	var given string
+	select {
+	case given = <-gate.saved:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the phone to save the session that the renewal gave")
+	}
+	loaded(t, svc.Inventory)
+	proceed()
+	if got := c.sessionsOf(http.MethodGet, "/api/inventory"); !slices.Equal(got, []string{paired}) {
+		t.Errorf("the read carried %q, want the session that the renewal replaced, %q", got, paired)
+	}
+	waitFor(t, "the stream to open", func() bool { return c.openStreams() == 1 })
+	if _, _, streams := c.asked(); !slices.Equal(streams, []string{given}) {
+		t.Errorf("the stream was opened with %q, want the session that the renewal gave, %q", streams, given)
 	}
 	if got := svc.Status().Session; got != Paired {
 		t.Errorf("the phone is %v", got)
