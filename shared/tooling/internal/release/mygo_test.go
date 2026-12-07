@@ -51,11 +51,13 @@ func TestTheMygoCLIIsTheFrameworkOfTheModule(t *testing.T) {
 	}
 }
 
-// TestTheModulesAskForTheGoOfCI keeps the go line of the modules at GO_VERSION of mygo/versions.env, the Go that the jobs
-// of CI set up, and that the dev container, the sandbox and the image of the gateway build with, and with no other
-// (GOTOOLCHAIN=local). A module that asks for a newer Go has the jobs of CI download it, quietly (GOTOOLCHAIN=auto), while
-// the containers fail with "requires go >= ...". Dependabot raises the go line with the modules: the pinned Go and its
-// checksums are raised with it.
+// TestTheModulesAskForTheGoOfCI keeps one version of Go: the one that the go line of mygo/go.mod asks for, which the jobs of
+// CI set up (go-version-file of actions/setup-go), and which the dev container, the sandbox and the image of the gateway copy
+// from the official image of Go (TestTheDockerfilesTakeTheGoAndTheGolangciLintOfTheRepository), with no other
+// (GOTOOLCHAIN=local). The go line of the tooling module is the same: a module that asks for a newer Go has the jobs of CI
+// download it, quietly (GOTOOLCHAIN=auto), while the containers fail with "requires go >= ...". Dependabot raises the go line
+// with the modules, and the images of Go: the others are raised with them. mygo/versions.env pinned the version too, as
+// GO_VERSION, with which the go lines had to agree: a second copy that only a person raised, which it has no more.
 func TestTheModulesAskForTheGoOfCI(t *testing.T) {
 	read := func(parts ...string) string {
 		t.Helper()
@@ -65,21 +67,23 @@ func TestTheModulesAskForTheGoOfCI(t *testing.T) {
 		}
 		return string(data)
 	}
-	pinned := regexp.MustCompile(`(?m)^GO_VERSION=(\S+)\s*$`).FindAllStringSubmatch(read("mygo", "versions.env"), -1)
-	if len(pinned) != 1 {
-		t.Fatalf("mygo/versions.env names GO_VERSION %d times, want once", len(pinned))
+	goLine := regexp.MustCompile(`(?m)^go (\S+)\s*$`)
+	source := goLine.FindAllStringSubmatch(read("mygo", "go.mod"), -1)
+	if len(source) != 1 {
+		t.Fatalf("mygo/go.mod has %d go lines, want one", len(source))
 	}
-	want := pinned[0][1]
+	want := source[0][1]
 	for _, module := range [][]string{{"mygo", "go.mod"}, {"shared", "tooling", "go.mod"}} {
 		name := filepath.ToSlash(filepath.Join(module...))
 		text := read(module...)
-		lines := regexp.MustCompile(`(?m)^go (\S+)\s*$`).FindAllStringSubmatch(text, -1)
+		lines := goLine.FindAllStringSubmatch(text, -1)
 		if len(lines) != 1 {
 			t.Errorf("%s has %d go lines, want one", name, len(lines))
 			continue
 		}
 		if lines[0][1] != want {
-			t.Errorf("%s asks for go %s, but CI and the containers have GO_VERSION %s of mygo/versions.env: raise them together", name, lines[0][1], want)
+			t.Errorf("%s asks for go %s, but mygo/go.mod, whose Go CI and the containers have, asks for go %s: raise them together", name,
+				lines[0][1], want)
 		}
 		// A toolchain line asks for a Go of its own, which the containers do not have either.
 		for _, toolchain := range regexp.MustCompile(`(?m)^toolchain (\S+)\s*$`).FindAllStringSubmatch(text, -1) {
@@ -87,6 +91,9 @@ func TestTheModulesAskForTheGoOfCI(t *testing.T) {
 				t.Errorf("%s asks for the toolchain %s, but CI and the containers have go%s", name, toolchain[1], want)
 			}
 		}
+	}
+	if pinned := regexp.MustCompile(`(?m)^GO_VERSION=`).FindString(read("mygo", "versions.env")); pinned != "" {
+		t.Errorf("mygo/versions.env pins GO_VERSION: the version of Go is the go line of mygo/go.mod, and a second copy goes apart from it")
 	}
 }
 

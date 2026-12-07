@@ -129,9 +129,13 @@ the tools by their version and the checksum of their download, and Snapcraft by 
 revision in the Snap Store, which is the same build for ever. The workflows download the
 archives of the releases with `gh release download`, through the API of GitHub, and check
 them against those checksums (`sha256sum --check`, and `shasum -a 256 --check` on macOS,
-which has no `sha256sum`); a Dockerfile downloads them with `ADD --checksum`. A test of vfxtool keeps
-the `go` line of the two Go modules at the `GO_VERSION` of `mygo/versions.env`, the Go
-of CI and of the containers, so that a change of one without the other fails. A
+which has no `sha256sum`); a Dockerfile downloads them with `ADD --checksum`. The version of Go is
+the one that the `go` line of `mygo/go.mod` asks for, and is pinned nowhere else: every job
+of CI sets it up from a `go.mod` (`go-version-file` of `actions/setup-go`), and a test of
+vfxtool keeps the `go` line of `shared/tooling/go.mod` and the images of Go of the
+Dockerfiles at it, so that a change of one without the others fails. That line is the
+source because both of what raises a version read it, Dependabot (with the modules) and
+`setup-go`, where a version in `mygo/versions.env` was a copy that only a person raised. A
 checkout of the repository drops its token (`persist-credentials: false`), so that
 the code that a job runs after it cannot read the token from `.git/config`; only the
 job of the release that pushes keeps it (a test of vfxtool checks every checkout).

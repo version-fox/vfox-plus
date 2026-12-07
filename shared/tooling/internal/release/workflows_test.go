@@ -446,3 +446,38 @@ func TestTheBuildsOfThePhoneAppReadMavenCentralAtAMirror(t *testing.T) {
 		t.Errorf("the workflows that build the phone app are %v, want %v: update this test", builds, want)
 	}
 }
+
+// goModules are the go.mod files whose Go a job of CI sets up: the application's, and the tooling's for a job that builds only
+// vfxtool; the workflow that the repositories of plugins call has this repository in vfox-plus/.
+var goModules = []string{"mygo/go.mod", "shared/tooling/go.mod", "vfox-plus/shared/tooling/go.mod"}
+
+// Every job sets up the Go that a go.mod of the repository asks for (go-version-file), which TestTheModulesAskForTheGoOfCI holds
+// to one version, and no job names a version of its own. Before, 26 steps read GO_VERSION of mygo/versions.env for it, a second
+// copy of the version, which only a person raised.
+func TestTheJobsOfCISetUpTheGoOfAModule(t *testing.T) {
+	files, err := filepath.Glob(repositoryFile(".github", "workflows", "*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setups := 0
+	for _, file := range files {
+		name := filepath.Base(file)
+		for jobName, job := range readWorkflow(t, name).Jobs {
+			for _, step := range job.Steps {
+				if !strings.HasPrefix(step.Uses, "actions/setup-go@") {
+					continue
+				}
+				setups++
+				if version, ok := step.With["go-version"]; ok {
+					t.Errorf("%s, job %s: setup-go has go-version %v, want go-version-file, the go.mod whose Go it sets up", name, jobName, version)
+				}
+				if module := fmt.Sprint(step.With["go-version-file"]); !slices.Contains(goModules, module) {
+					t.Errorf("%s, job %s: setup-go has go-version-file %q, want one of %v", name, jobName, module, goModules)
+				}
+			}
+		}
+	}
+	if setups < 20 {
+		t.Errorf("found %d steps of setup-go: the test does not read the workflows as it should", setups)
+	}
+}

@@ -77,7 +77,8 @@ jobs:
           devcontainer exec --workspace-folder . bash -eu <<'EOF'
           . mygo/versions.env
           . mygo/phone/versions.env
-          test "$(go env GOVERSION)" = "go$GO_VERSION"
+          # The Go of the image is the one that mygo/go.mod asks for.
+          test "$(go env GOVERSION)" = "go$(sed -n 's/^go //p' mygo/go.mod)"
           golangci-lint version | grep -F "has version $GOLANGCI_LINT_VERSION "
           vfox --version | grep -F "version $VFOX_VERSION"
           java -version 2>&1 | grep -F "version \"$JAVA_VERSION."

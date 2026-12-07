@@ -37,7 +37,8 @@ toolkit, and the parsers pass the [fixtures](../../../shared/fixtures/README.md)
 
 ## Requirements
 
-- Go (pinned in [`versions.env`](../../../mygo/versions.env)); mygo needs Go 1.27.
+- Go, the version that the `go` line of [`go.mod`](../../../mygo/go.mod) asks for, which CI and the
+  containers have; mygo needs Go 1.27.
 
 - At run time GTK 3, fontconfig and a font, and vfox 1.1.0 or later:
 

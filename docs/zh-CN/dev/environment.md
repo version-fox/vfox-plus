@@ -14,8 +14,9 @@ WSL2 中，或者用装齐了这一切的开发容器。要装什么取决于你
 | 在模拟器上运行手机端应用 | KVM、一台 adb 设备，或 CI（见[模拟器与 KVM](#模拟器与-kvm)） |
 
 固定的版本在 [`mygo/versions.env`](../../../mygo/versions.env) 与
-[`mygo/phone/versions.env`](../../../mygo/phone/versions.env)。下面的命令直接读取它们，
-所以某个版本改了，本页不会过时；开发容器的镜像在构建时也读取它们。
+[`mygo/phone/versions.env`](../../../mygo/phone/versions.env)，Go 的版本则是
+[`mygo/go.mod`](../../../mygo/go.mod) 的 `go` 行要求的那个。下面的命令直接读取它们，
+所以某个版本改了，本页不会过时；开发容器的镜像用的也是同样的版本。
 
 ## 沙箱
 

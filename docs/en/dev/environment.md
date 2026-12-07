@@ -16,9 +16,10 @@ depends on what you do:
 
 The pinned versions live in
 [`mygo/versions.env`](../../../mygo/versions.env) and
-[`mygo/phone/versions.env`](../../../mygo/phone/versions.env). The commands below read
-them, so that this page does not go stale when one changes, and so does the image of
-the dev container when it is built.
+[`mygo/phone/versions.env`](../../../mygo/phone/versions.env), and the version of Go is
+the one that the `go` line of [`mygo/go.mod`](../../../mygo/go.mod) asks for. The commands
+below read them, so that this page does not go stale when one changes, and the image of
+the dev container has the same versions.
 
 ## The sandbox
 
