@@ -13,13 +13,15 @@
 # limitations under the License.
 
 # The settings of the repository on GitHub that the release relies on, which no file of
-# the repository holds: who approves a release, that the person who starts it does not,
-# that no administrator goes around the approval, which refs may use the environment of
-# the release, and the rule set that keeps main from being deleted or forced
-# (docs/en/dev/repository-settings.md). vfxtool check-settings reads them with GET
-# requests and the token of the run, which can read them and change none, and fails,
-# naming each one, while a setting is not as the document says. It runs every week and
-# by hand: a pull request cannot change a setting, so it does not run there.
+# the repository holds, against their record (docs/en/dev/repository-settings.md): who
+# approves a release, whether the person who starts it may approve it and whether an
+# administrator may go around the approval, which refs may use the environment of the
+# release, and that main has no rule set or protection, which would refuse the version
+# commit that the release pushes. vfxtool check-settings reads them with GET requests and
+# the token of the run, which can read them and change none, and fails, naming each one,
+# while a setting differs from the record, stricter or looser, and apart for what would
+# break the release. It runs every week and by hand: a pull request cannot change a
+# setting, so it does not run there.
 name: Settings
 
 on:
