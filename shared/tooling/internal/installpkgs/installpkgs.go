@@ -72,6 +72,13 @@ func Run(args []string) error {
 	if len(args) == 0 {
 		return errors.New("Usage: installpkgs <package...>")
 	}
+	// apt-get takes what begins with a dash for one of its options, and the packages go to it after the options of the
+	// install: `installpkgs --help` ran sudo apt-get with it.
+	for _, name := range args {
+		if strings.HasPrefix(name, "-") {
+			return fmt.Errorf("Usage: installpkgs <package...>: %q is an option, and not the name of a package", name)
+		}
+	}
 	packages := append([]string(nil), args...)
 	seconds, err := envWithDefault("APT_DOWNLOAD_SECONDS", 900)
 	if err != nil {

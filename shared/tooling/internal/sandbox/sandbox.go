@@ -158,6 +158,11 @@ func Run(args []string) error {
 		return fmt.Errorf("no command given")
 	}
 	command, extra := rest[0], rest[1:]
+	// What the commands are is said without a repository, which a session needs.
+	if command == "-h" || command == "--help" || command == "help" {
+		fmt.Print(usage)
+		return nil
+	}
 
 	s, err := newSession(impl, repo)
 	if err != nil {
@@ -226,9 +231,6 @@ func Run(args []string) error {
 		return nil
 	case "clean":
 		return s.clean()
-	case "-h", "--help", "help":
-		fmt.Print(usage)
-		return nil
 	default:
 		_ = extra
 		usageError()
