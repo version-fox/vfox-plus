@@ -19,7 +19,6 @@ package ui
 import (
 	"log"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +26,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/version-fox/vfox-plus/mygo/core/profile"
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
 // startE2E prepares the application for the end-to-end tests, which vfxtool runs
@@ -124,10 +124,7 @@ func (a *App) writeLink() {
 			return
 		}
 		// The file appears whole: a tool that polls for it must not read half a link.
-		temporary := filepath.Join(filepath.Dir(path), ".link.tmp")
-		if os.WriteFile(temporary, []byte(link+"\n"), 0o600) == nil {
-			_ = os.Rename(temporary, path)
-		}
+		_ = atomicfile.WriteFile(path, []byte(link+"\n"), atomicfile.Options{})
 	}()
 }
 

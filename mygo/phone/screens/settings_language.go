@@ -25,6 +25,7 @@ import (
 	// which the screens are written in besides English.
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 )
 
@@ -132,22 +133,15 @@ func loadUILanguage() i18n.Preference {
 
 // saveUILanguage keeps the preference of the interface language. The file is
 // written whole, through a file of its own that replaces it, so that a failure
-// leaves the old one.
+// leaves the old one (see atomicfile).
 func saveUILanguage(preference i18n.Preference) error {
 	path, err := uiLanguagePath()
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	data, err := json.Marshal(settingsUILanguage{Language: string(preference)})
 	if err != nil {
 		return err
 	}
-	temp := path + ".tmp"
-	if err := os.WriteFile(temp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(temp, path)
+	return atomicfile.WriteFile(path, data, atomicfile.Options{DirPerm: 0o700})
 }

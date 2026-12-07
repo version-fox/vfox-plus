@@ -29,6 +29,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -219,22 +220,16 @@ func loadOverviewView() overviewView {
 	return saved
 }
 
-// saveOverviewView keeps the choices, in a file that replaces the old one whole.
+// saveOverviewView keeps the choices, in a file that replaces the old one whole
+// (see atomicfile).
 func saveOverviewView(view overviewView) error {
 	path, err := overviewViewPath()
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	data, err := json.Marshal(view)
 	if err != nil {
 		return err
 	}
-	temp := path + ".tmp"
-	if err := os.WriteFile(temp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(temp, path)
+	return atomicfile.WriteFile(path, data, atomicfile.Options{DirPerm: 0o700})
 }
