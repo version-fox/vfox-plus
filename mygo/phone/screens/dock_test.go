@@ -24,6 +24,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 func TestTheDockShowsTheRunningTaskOrTheFirstThatWaitsOrTheNewestFailure(t *testing.T) {
@@ -68,6 +69,19 @@ func TestTheDockShowsTheRunningTaskOrTheFirstThatWaitsOrTheNewestFailure(t *test
 		if shown != tc.shown || got.task.ID != tc.want || got.failed != tc.failed || got.running != tc.running || got.queued != tc.queued {
 			t.Errorf("%s: the dock shows task %d (failed %v, %d running, %d queued, shown %v), want %d (failed %v, %d running, %d queued, shown %v)",
 				tc.name, got.task.ID, got.failed, got.running, got.queued, shown, tc.want, tc.failed, tc.running, tc.queued, tc.shown)
+		}
+	}
+}
+
+// The decisions of the pages read the status of a task as the computer says it: the
+// remote protocol names the states as the pages do.
+func TestTheStatesOfTheTasksAreThoseOfThePages(t *testing.T) {
+	for status, want := range map[string]pages.Status{
+		remote.TaskQueued: pages.Queued, remote.TaskRunning: pages.Running, remote.TaskSucceeded: pages.Succeeded,
+		remote.TaskFailed: pages.Failed, remote.TaskCancelled: pages.Cancelled,
+	} {
+		if got := pageTask(remote.Task{ID: 7, Status: status}); got != (pages.Task{ID: 7, Status: want}) {
+			t.Errorf("the task %q is %+v to the pages, want the status %q", status, got, want)
 		}
 	}
 }

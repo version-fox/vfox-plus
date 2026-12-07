@@ -828,6 +828,18 @@ embedded page with no external requests. The gateway serves a web app manifest a
 `/manifest.webmanifest`, which lets Chromium browsers install the page as an application
 with the same icon.
 
+### The pages of the desktop and the phone
+
+The desktop application (`mygo/ui`) and the phone app (`mygo/phone/screens`) draw the same
+screens from the same components, over two data layers: the desktop over its own state
+(`mygo/state`), and the phone over the computer that it is paired with (`mygo/phone/app`,
+through `mygo/phone/remote`). What the pages of both decide alike is in one package, `ui/pages`,
+so that a rule is written, and fixed, once: what the [task dock](ui-spec.md#task-dock) shows,
+which is the newest task that runs, else the first that waits, else the newest failure that was
+not seen. The package imports neither `state` nor the packages of the phone, and draws nothing:
+each application turns what it reads into the values of the package (`pages.Task`), and draws
+the decision with its own pages.
+
 ### The gateway
 
 The Docker image (`mygo/Dockerfile`) is a second client of the remote server, next to the phone app,

@@ -28,6 +28,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // dockContent is what the dock shows.
@@ -41,40 +42,18 @@ type dockContent struct {
 	running, queued int
 }
 
-// dockOf picks what the dock shows of tasks: the newest task that runs, or the first
-// task that waits, or else the newest failure that unseen says the person has not
-// seen. It reports false when there is nothing to show.
+// dockOf picks what the dock shows of tasks, as the desktop decides it too
+// (pages.DockOf): the newest task that runs, or the first task that waits, or else the
+// newest failure that unseen says the person has not seen. It reports false when there
+// is nothing to show.
 func dockOf(tasks []remote.Task, unseen func(remote.Task) bool) (dockContent, bool) {
-	var running, waiting, failed *remote.Task
-	runs, queued := 0, 0
-	for i := range tasks {
-		task := &tasks[i]
-		switch task.Status {
-		case remote.TaskRunning:
-			runs++
-			if running == nil || task.ID > running.ID {
-				running = task
-			}
-		case remote.TaskQueued:
-			queued++
-			if waiting == nil || task.ID < waiting.ID {
-				waiting = task
-			}
-		case remote.TaskFailed:
-			if (failed == nil || task.ID > failed.ID) && unseen(*task) {
-				failed = task
-			}
-		}
-	}
-	switch {
-	case running != nil:
-		return dockContent{task: *running, running: runs - 1, queued: queued}, true
-	case waiting != nil:
-		return dockContent{task: *waiting, queued: queued - 1}, true
-	case failed != nil:
-		return dockContent{task: *failed, failed: true}, true
-	}
-	return dockContent{}, false
+	dock, shown := pages.DockOf(tasks, pageTask, unseen)
+	return dockContent{task: dock.Task, failed: dock.Failed, running: dock.Running, queued: dock.Queued}, shown
+}
+
+// pageTask is what the decisions of the pages read of a task of the computer.
+func pageTask(task remote.Task) pages.Task {
+	return pages.Task{ID: task.ID, Status: pages.Status(task.Status)}
 }
 
 // dockDetail says how the task that the dock shows stands: how far it has come, and

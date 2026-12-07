@@ -19,13 +19,13 @@ package ui
 
 import (
 	"math"
-	"slices"
 	"strings"
 
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // dockNews is what the dock says: the task that it shows, how many other tasks run
@@ -36,44 +36,22 @@ type dockNews struct {
 	failed          bool
 }
 
-// news is what the dock says now: the newest task that runs, or else the newest
-// failure that was not seen; nil without either.
+// news is what the dock says now, as the phone decides it too (pages.DockOf): the
+// newest task that runs, else the first that waits, else the newest failure that was
+// not seen; nil without any.
 func (a *App) news() *dockNews {
-	var news dockNews
-	var failure *state.VfoxTask
-	for _, task := range a.workspace.Tasks.Tasks() {
-		switch task.Status() {
-		case state.TaskRunning:
-			if news.task == nil {
-				news.task = task
-			} else {
-				news.running++
-			}
-		case state.TaskQueued:
-			news.queued++
-		case state.TaskFailed:
-			if failure == nil && !a.shell.seenFailures[task.ID] {
-				failure = task
-			}
-		}
-	}
-	switch {
-	case news.task != nil:
-		return &news
-	case news.queued > 0:
-		// The oldest task that waits for its turn is about to run.
-		for _, task := range slices.Backward(a.workspace.Tasks.Tasks()) {
-			if task.Status() == state.TaskQueued {
-				news.task = task
-				news.queued--
-				return &news
-			}
-		}
-	}
-	if failure == nil {
+	dock, shown := pages.DockOf(a.workspace.Tasks.Tasks(), pageTask, func(task *state.VfoxTask) bool {
+		return !a.shell.seenFailures[task.ID]
+	})
+	if !shown {
 		return nil
 	}
-	return &dockNews{task: failure, failed: true}
+	return &dockNews{task: dock.Task, running: dock.Running, queued: dock.Queued, failed: dock.Failed}
+}
+
+// pageTask is what the decisions of the pages read of a task of the queue.
+func pageTask(task *state.VfoxTask) pages.Task {
+	return pages.Task{ID: task.ID, Status: pages.Status(task.Status())}
 }
 
 // seeTasks takes every failure there is as seen.
