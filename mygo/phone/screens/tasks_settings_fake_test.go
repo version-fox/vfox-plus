@@ -60,8 +60,10 @@ type tsFake struct {
 	// environments are those of GET /api/environments, none for an older computer.
 	environments []remote.Environment
 
-	// busyPort is a port that the computer cannot use for other devices, 0 for none.
-	busyPort int
+	// busyPort is a port that the computer cannot use for other devices, 0 for none, and busyCoded
+	// says that the computer gives the code of that refusal, as one of this version does.
+	busyPort  int
+	busyCoded bool
 
 	// gates holds the paths whose answers wait for their test to release them (see tsHold).
 	gates map[string]chan struct{}
@@ -248,7 +250,15 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 			// As the computer answers a port that it cannot bind, saving nothing.
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusConflict)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "listen tcp :" + strconv.Itoa(f.busyPort) + ": bind: address already in use"})
+			port, reason := strconv.Itoa(f.busyPort), "listen tcp :"+strconv.Itoa(f.busyPort)+": bind: address already in use"
+			answer := map[string]any{"error": reason}
+			if f.busyCoded {
+				answer = map[string]any{
+					"error": "Cannot listen on port " + port + ": " + reason + ". Nothing was changed.",
+					"code":  "portUnavailable", "params": map[string]string{"port": port, "reason": reason},
+				}
+			}
+			_ = json.NewEncoder(w).Encode(answer)
 			return
 		}
 		if patch.Remote != nil {

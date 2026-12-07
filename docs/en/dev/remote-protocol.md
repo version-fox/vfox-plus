@@ -672,7 +672,8 @@ says in its own words; both are left out of an answer that only passes on what a
 its own words. A client says the codes that it knows and shows `error` for the others: a code keeps its meaning, so
 that a code that is new needs no new client, and a client that reads `error` alone, as every client did before the codes,
 still works. The web interface has words in both languages for every code below, and a test of the server keeps its
-list the same as this one (`mygo/pair/refusal.go`).
+list the same as this one (`mygo/pair/refusal.go`). The phone app has the same words (`mygo/phone/i18n/phone_refusals.go`),
+and a test of it keeps its codes, and the values that their words name, the same as the server's.
 
 A reverse proxy, a tunnel or the gateway may stand between the client and the server, and what a proxy answers on its
 own is not this JSON: the page of an error, a line of plain text, a page that asks for a sign-in in place of a `200`, or

@@ -57,6 +57,10 @@ type sdkCall struct {
 type sdkFailure struct {
 	Status  int
 	Message string
+	// Code and Params are what a computer of this version says besides its message, which is in English:
+	// why it refused, and the values that the message names. A computer from before the codes says none.
+	Code   string
+	Params map[string]string
 }
 
 // sdkFake is the computer of the tests. Its data are the fields below, which a test
@@ -155,6 +159,12 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	f.mu.Unlock()
 
 	if failing {
+		if failure.Code != "" {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(failure.Status)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": failure.Message, "code": failure.Code, "params": failure.Params})
+			return
+		}
 		http.Error(w, failure.Message, failure.Status)
 		return
 	}

@@ -146,9 +146,10 @@ tasks, nor a failure that the bar says. The message of a failure stays until you
 
 A dialog that sends what you typed (installing by name, linking a folder, naming an alias,
 adding a plugin, changing a value of the configuration or a variable) stays open until the
-PC accepts it. A PC that refuses says why under the first field, in its own words, and the
-dialog keeps what you typed. A change that the PC refuses without a dialog says why in a
-message. A dialog also closes when it no longer belongs to what the phone shows: when
+PC accepts it. A PC that refuses says why under the first field, and the dialog keeps what
+you typed. The app says the reason in its own language; a reason that it does not know, as
+one that vfox gives, is in the words of the PC, which are English. A change that the PC
+refuses without a dialog says why in a message, in the same way. A dialog also closes when it no longer belongs to what the phone shows: when
 the environment that it was opened for is gone, when the phone pairs with another PC, or when
 the PC stops accepting the phone.
 

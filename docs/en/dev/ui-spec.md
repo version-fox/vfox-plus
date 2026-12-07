@@ -954,8 +954,11 @@ computer stops accepting it. The dialog that chooses the environment belongs to 
 the dialogs of the pairing, which is how the computer changes, to neither. A dialog that sends what a
 person typed in it (the install by name, the link, the alias, the plugin source or file, a value of the vfox
 configuration or a variable, the tool of a project) stays, its button waiting, until the computer accepts
-it. A computer that refuses says why under the first field, in its own words, and the dialog keeps what
-was typed; a refusal that comes once the dialog was closed, and the refusal of a task that a page queues
+it. A computer that refuses says why under the first field, and the dialog keeps what was typed: the phone says
+the code of the refusal in the language of the interface, with the values that the computer names, in the
+words of the web interface (`refusal…`, see [Errors](remote-protocol.md#errors)), and shows the message of
+the computer, which is in English, for a code that it has no words for and for an answer without one, such as
+what vfox said; the field of the port says a port that the computer cannot listen on the same way; a refusal that comes once the dialog was closed, and the refusal of a task that a page queues
 without a dialog, are said in a snack bar. What a person starts belongs to the computer and the environment where
 they started it as well: a task that a button or a dialog queues, and each of the links of a selection, which
 the phone sends one after the other and the person may leave meanwhile, go there or nowhere. Once the phone

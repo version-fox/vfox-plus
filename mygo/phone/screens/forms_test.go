@@ -54,6 +54,14 @@ func (f *sdkFake) refuse(route, why string) {
 	f.Fail[route] = sdkFailure{Status: http.StatusBadRequest, Message: why}
 }
 
+// refuseWith is refuse as a computer of this version does: with the code of the refusal, and the values
+// that its message names, besides the message, which is in English.
+func (f *sdkFake) refuseWith(route, why, code string, params map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Fail[route] = sdkFailure{Status: http.StatusBadRequest, Message: why, Code: code, Params: params}
+}
+
 // Each dialog that sends what a person typed stays until the computer accepts it: where
 // the computer refuses, the dialog says why, in the computer's words, and keeps what was
 // typed.
@@ -277,6 +285,62 @@ func TestTheRefusalOfAVersionNameIsWithinTheBudgetsOfTheCensus(t *testing.T) {
 			press(t, root, tt, "", i18n.Text("install"))
 			sdkWait(t, tt, "the dialog does not refuse the name", func() bool { return sdkHasText(tt, i18n.Text("nameInvalid")) })
 			censusScrolled(t, root, tt, window, "install-by-name-refused")
+		})
+	}
+}
+
+// A computer that gives the code of a refusal, and the values of its message, is said in the language of the
+// phone, in the dialog, in the snack bar of a task that a page queues and where the computer refuses a
+// port; the message that it wrote, in English, is shown for a code that the phone has no words for and for an
+// answer that has none, such as that of a computer from before the codes.
+func TestARefusalIsSaidInTheLanguageOfThePhone(t *testing.T) {
+	const english = "The computer's own words, in English."
+	for _, tc := range []struct {
+		name     string
+		language i18n.Language
+		code     string
+		params   map[string]string
+		want     string
+	}{
+		{"a code in English", i18n.English, "invalidVersion", map[string]string{"version": "x y"}, "vfox takes no version called x y."},
+		{"a code in Chinese", i18n.Chinese, "invalidVersion", map[string]string{"version": "x y"}, "vfox 不接受名为 x y 的版本。"},
+		{"a code that is new", i18n.Chinese, "somethingNew", map[string]string{"x": "y"}, english},
+		{"no code", i18n.Chinese, "", nil, english},
+		{"a value that is lacking", i18n.Chinese, "invalidVersion", nil, english},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := sdkDetailFake(t)
+			fake.refuseWith("POST /api/tasks", english, tc.code, tc.params)
+			root := sdkRoot(t, fake)
+			i18n.SetLanguage(tc.language)
+			tt := sdkWindow(root)
+			sdkWait(t, tt, "the inventory is not read", func() bool {
+				_, loaded := root.Service().Inventory().Value()
+				return loaded
+			})
+
+			// In the dialog, under the first field.
+			root.availOpenInstallName(root.env, "go", nil, "")
+			sdkSettle(tt)
+			formField(t, root, i18n.TextIn(tc.language, "versionName")).Fill("1.22.0", false)
+			sdkSettle(tt)
+			press(t, root, tt, "", i18n.TextIn(tc.language, "install"))
+			sdkWait(t, tt, "the dialog does not say why the computer refused", func() bool { return sdkHasText(tt, tc.want) })
+			if tc.want != english && sdkHasText(tt, english) {
+				t.Errorf("the dialog shows the English of the computer as well: %q", tt.Texts())
+			}
+			sdkShot(t, tt, "refusal-"+strings.ReplaceAll(tc.name, " ", "-"))
+			press(t, root, tt, "", i18n.TextIn(tc.language, "cancel"))
+			sdkSettle(tt)
+
+			// In the snack bar, where a task that a page queues is refused.
+			root.sdkConfirmUninstall("go", "1.21.0")
+			sdkSettle(tt)
+			press(t, root, tt, "", i18n.TextIn(tc.language, "uninstall"))
+			sdkWait(t, tt, "the snack bar does not say why the computer refused", func() bool { return sdkHasText(tt, tc.want) })
+			if tc.want != english && sdkHasText(tt, english) {
+				t.Errorf("the snack bar shows the English of the computer as well: %q", tt.Texts())
+			}
 		})
 	}
 }

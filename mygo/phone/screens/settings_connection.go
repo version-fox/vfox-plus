@@ -172,11 +172,24 @@ func (r *Root) settingsPutPort(value int) {
 			return err
 		}
 		r.mu.Lock()
-		r.portRefused = message("setPortRefused", "port", value, "error", sdkErrorText(err))
+		r.portRefused = portRefusal(value, err)
 		r.mu.Unlock()
 		r.invalidate()
 		return nil
 	}, "")
+}
+
+// portRefusal says why the computer would not take the port, under the field of the port: in the words of
+// the app where the computer gives the code of its refusal, which says the port and that nothing was
+// changed, and otherwise with its own message after the port.
+func portRefusal(port int, err error) string {
+	var api *remote.APIError
+	if errors.As(err, &api) {
+		if text, said := i18n.Refusal(api.Code, api.Params); said {
+			return text
+		}
+	}
+	return message("setPortRefused", "port", port, "error", sdkErrorText(err))
 }
 
 // takePortRefusal returns why the computer refused a port, once, or "".

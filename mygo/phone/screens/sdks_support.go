@@ -121,11 +121,19 @@ func sdkWebAddress(raw string) (string, bool) {
 }
 
 // sdkErrorText says why a load or a change failed: the answer of the computer when
-// it gave one, and otherwise what kind of failure it was, in the words of the app.
+// it gave one, and otherwise what kind of failure it was, in the words of the app. A
+// refusal with a code that the app has words for is said in the language of the app,
+// with the values that the computer names; any other answer is said with the message
+// that the computer wrote, in English, as the answer of an older or a newer computer is.
 func sdkErrorText(err error) string {
 	var api *remote.APIError
-	if errors.As(err, &api) && api.Message != "" {
-		return api.Message
+	if errors.As(err, &api) {
+		if text, said := i18n.Refusal(api.Code, api.Params); said {
+			return text
+		}
+		if api.Message != "" {
+			return api.Message
+		}
 	}
 	if text := noticeText(app.KindOf(err)); text != "" {
 		return text

@@ -358,6 +358,47 @@ func TestABusyPortKeepsTheComputersPort(t *testing.T) {
 	}
 }
 
+// A computer that gives the code of its refusal is said in the language of the phone, and its words say the port and
+// that nothing was changed already: they are not put after the line that says the port, as the message of a computer
+// from before the codes is.
+func TestABusyPortIsSaidInTheLanguageOfThePhone(t *testing.T) {
+	for _, tc := range []struct {
+		language i18n.Language
+		want     string
+	}{
+		{i18n.English, "Cannot listen on port 9000: listen tcp :9000: bind: address already in use. Nothing was changed."},
+		{i18n.Chinese, "无法监听端口 9000：listen tcp :9000: bind: address already in use。未作任何更改。"},
+	} {
+		t.Run(string(tc.language), func(t *testing.T) {
+			f := settingsServer(t)
+			f.busyPort, f.busyCoded = 9000, true
+			root, tt := settingsOnPort(t, f)
+			settingsTypePort(t, tt, "9000")
+			tsWaitText(t, tt, "Use port 9000?")
+			i18n.SetLanguage(tc.language)
+			tsWaitText(t, tt, i18n.TextIn(tc.language, "setPortOk"))
+			press(t, root, tt, "", i18n.TextIn(tc.language, "setPortOk"))
+			tsWaitText(t, tt, tc.want)
+			tsShot(t, tt, "settings-port-busy-"+string(tc.language))
+			field := ""
+			for _, n := range root.env.Reg.Nodes() {
+				if n.Role == kit.RoleTextField && n.Name == i18n.TextIn(tc.language, "webPort") {
+					field = n.Value()
+				}
+			}
+			if field != "8443" {
+				t.Errorf("the field holds %q after the refusal, want the computer's port", field)
+			}
+			wrapper := strings.NewReplacer("{port}", "9000", "{error}", "").Replace(i18n.TextIn(tc.language, "setPortRefused"))
+			for _, text := range tt.Texts() {
+				if strings.Contains(text, wrapper) {
+					t.Errorf("the line that says the port is there as well: %q", text)
+				}
+			}
+		})
+	}
+}
+
 // Saving the extra environment with a line that cannot be read sends nothing, and
 // names the lines: the computer would otherwise lose the variable of a line with a
 // mistake. Once they are put right, the variables are read as the desktop reads them.
