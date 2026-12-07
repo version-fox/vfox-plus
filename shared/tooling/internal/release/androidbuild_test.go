@@ -34,15 +34,16 @@ import (
 // mirrorInitScript is the name of the init script of the mirror of Maven Central in the init.d of the Gradle user home.
 const mirrorInitScript = "vfox-plus-maven-central-mirror.gradle"
 
-// fakeMygo stands in for mygo: each call writes what it saw, the arguments, VFOX_PLUS_MAVEN_MIRROR and the init scripts of
-// the Gradle user home with their text, and then does what the line of the call in $STATE/outcomes says, as a build that
-// passes, one that a download refused, or one that is wrong.
+// fakeMygo stands in for mygo: each call writes what it saw, the arguments, VFOX_PLUS_MAVEN_MIRROR, ANDROID_NDK_HOME and the
+// init scripts of the Gradle user home with their text, and then does what the line of the call in $STATE/outcomes says, as a
+// build that passes, one that a download refused, or one that is wrong.
 const fakeMygo = `#!/bin/sh
 n=$(( $(cat "$STATE/count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$STATE/count"
 mkdir -p "$STATE/call-$n"
 echo "$*" > "$STATE/call-$n/args"
 printf '%s' "${VFOX_PLUS_MAVEN_MIRROR:-}" > "$STATE/call-$n/mirror"
+printf '%s' "${ANDROID_NDK_HOME:-}" > "$STATE/call-$n/ndk"
 for script in "${GRADLE_USER_HOME:-$HOME/.gradle}"/init.d/*; do
   [ -f "$script" ] && cp "$script" "$STATE/call-$n/"
 done
@@ -55,7 +56,8 @@ esac
 
 // androidBuildCall is what the stand-in of mygo saw at one call.
 type androidBuildCall struct {
-	args, mirror string
+	// ndk is ANDROID_NDK_HOME, the NDK that mygo compiles the Go code of the app with.
+	args, mirror, ndk string
 	// initScripts are the init scripts of the Gradle user home, by their names, with their text.
 	initScripts map[string]string
 }
@@ -143,6 +145,8 @@ func runAndroidBuild(t *testing.T, env map[string]string, outcomes []string, pre
 				call.args = strings.TrimSpace(string(data))
 			case "mirror":
 				call.mirror = string(data)
+			case "ndk":
+				call.ndk = string(data)
 			default:
 				call.initScripts[entry.Name()] = string(data)
 			}
@@ -269,6 +273,58 @@ func TestAndroidBuildBuildsAgainWhatADownloadRefused(t *testing.T) {
 			}
 			if test.code != 0 && !strings.Contains(run.output, "::error::mygo build failed.") {
 				t.Errorf("a build that failed does not say so:\n%s", run.output)
+			}
+		})
+	}
+}
+
+// mygo compiles the Go code of the app with the NDK that ANDROID_NDK_HOME names, else with the newest one of the SDK, and the
+// runners of GitHub set ANDROID_NDK_HOME to an NDK of their own: the APK of phone.yml on 2026-12-07 was built with their r27d,
+// while the workflow had installed the r28c of mygo/phone/versions.env. Where the workflow names the pinned NDK
+// (ANDROID_NDK_VERSION), mygo has that one from the SDK, and neither the NDK of the runner nor the newest one; the script ends
+// before it builds when the SDK does not hold it; and without the variable, as in the dev container, ANDROID_NDK_HOME is what it
+// was.
+func TestAndroidBuildCompilesWithThePinnedNDK(t *testing.T) {
+	const pinned = "30.0.16248370"
+	const runnerNDK = "$ROOT/runner/ndk/27.3.13750724"
+	pinnedEnv := map[string]string{"ANDROID_HOME": "$ROOT/sdk", "ANDROID_NDK_VERSION": pinned, "ANDROID_NDK_HOME": runnerNDK}
+	for _, test := range []struct {
+		name string
+		env  map[string]string
+		// ndks are the versions of the NDK in the SDK.
+		ndks []string
+		code int
+		// want is ANDROID_NDK_HOME at the call of mygo, or "" where the script ends before it builds.
+		want string
+	}{
+		{name: "pinned", env: pinnedEnv, ndks: []string{pinned, "31.0.17000000"}, want: "$ROOT/sdk/ndk/" + pinned},
+		{name: "pinned, not in the SDK", env: pinnedEnv, ndks: []string{"31.0.17000000"}, code: 1},
+		{name: "pinned, no SDK", env: map[string]string{"ANDROID_NDK_VERSION": pinned, "ANDROID_NDK_HOME": runnerNDK}, code: 1},
+		{name: "not pinned", env: map[string]string{"ANDROID_HOME": "$ROOT/sdk", "ANDROID_NDK_HOME": runnerNDK}, ndks: []string{pinned},
+			want: runnerNDK},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			run := runAndroidBuild(t, test.env, []string{"ok"}, func(home string) {
+				for _, version := range test.ndks {
+					if err := os.MkdirAll(filepath.Join(filepath.Dir(home), "sdk", "ndk", version), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			if test.want == "" {
+				if run.code == 0 || len(run.calls) != 0 {
+					t.Fatalf("the build ended with %d after %d calls of mygo, want a failure before mygo:\n%s", run.code, len(run.calls), run.output)
+				}
+				if !strings.Contains(run.output, "::error::The NDK "+pinned+" of mygo/phone/versions.env is not in the Android SDK") {
+					t.Errorf("the script does not say that the pinned NDK is missing:\n%s", run.output)
+				}
+				return
+			}
+			if run.code != 0 || len(run.calls) != 1 {
+				t.Fatalf("the build ended with %d after %d calls of mygo, want 0 after one:\n%s", run.code, len(run.calls), run.output)
+			}
+			if want := strings.ReplaceAll(test.want, "$ROOT", filepath.Dir(run.home)); run.calls[0].ndk != want {
+				t.Errorf("mygo was called with ANDROID_NDK_HOME %q, want %q", run.calls[0].ndk, want)
 			}
 		})
 	}

@@ -28,6 +28,9 @@
 # from Google's Maven repository or from the Gradle Plugin Portal. Any other failure ends the
 # script at once, with the output of the build.
 #
+# Where the workflow names the NDK of mygo/phone/versions.env (ANDROID_NDK_VERSION), the build
+# takes that one, and not the one that the runners of GitHub name in ANDROID_NDK_HOME.
+#
 #   android-build.sh MYGO_BUILD_ARGUMENT...
 #
 # It runs `mygo build` with the arguments, in the directory it is run in, which is the one
@@ -37,6 +40,23 @@ set -uo pipefail
 if [ "$#" -eq 0 ]; then
   echo "usage: $0 MYGO_BUILD_ARGUMENT..." >&2
   exit 2
+fi
+
+# mygo compiles the Go code of the app with the clang of the NDK that ANDROID_NDK_HOME names,
+# else with the newest NDK of the SDK. The runners of GitHub set ANDROID_NDK_HOME to an NDK of
+# their own: the APK of phone.yml on 2026-12-07 was built with their r27d, while the workflow
+# had installed the r28c of mygo/phone/versions.env. So where the workflow names the pinned NDK
+# (ANDROID_NDK_VERSION, which phone.yml and release.yml read from that file), the build takes
+# it from the SDK, and the script ends when the SDK does not hold it. Without the variable, as
+# in the dev container, whose SDK holds the pinned NDK alone, ANDROID_NDK_HOME stays as it is.
+if [ -n "${ANDROID_NDK_VERSION:-}" ]; then
+  ndk="${ANDROID_HOME:-}/ndk/$ANDROID_NDK_VERSION"
+  if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "$ndk" ]; then
+    echo "::error::The NDK $ANDROID_NDK_VERSION of mygo/phone/versions.env is not in the Android SDK (ANDROID_HOME=${ANDROID_HOME:-}): install ndk;$ANDROID_NDK_VERSION."
+    exit 1
+  fi
+  export ANDROID_NDK_HOME="$ndk"
+  echo "mygo compiles the Go code of the app with the NDK $ANDROID_NDK_VERSION ($ndk)."
 fi
 
 # What Gradle says when a download is cut or refused, and not when the build is wrong.

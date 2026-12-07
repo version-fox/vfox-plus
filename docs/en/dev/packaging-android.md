@@ -220,6 +220,11 @@ workflow itself:
   Android SDK with [`shared/scripts/android-packages.sh`](../../../shared/scripts/android-packages.sh),
   which tries up to three times: Google has cut such downloads (`Premature EOF`). The build itself,
   here, in the dev container job and in the release, is [`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh).
+  It has mygo compile the Go code of the app with the pinned NDK: mygo takes the NDK that `ANDROID_NDK_HOME`
+  names, else the newest one of the SDK, and the runners of GitHub set `ANDROID_NDK_HOME` to an NDK of their own
+  (the APK of this workflow on 2026-12-07 was built with their r27d, while the job had installed the pinned r28c),
+  so where the workflow has `ANDROID_NDK_VERSION`, the script points `ANDROID_NDK_HOME` at that NDK in the SDK,
+  and ends when the SDK does not hold it.
   Maven Central answers `429 Too Many Requests` to the runners of GitHub, on purpose, for the traffic that
   they make (it failed a dev container job on 2026-12-06, and the rehearsal of a release three times in a row
   on 2026-12-07), so the three workflows name Google's mirror of it, which serves its files as they are, in
