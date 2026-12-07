@@ -42,10 +42,62 @@ import (
 //
 // It is one line, for the command lines of Windows, and its variables have names
 // that no environment uses, since it must not change them.
-const wrapper = `echo "` + marker + `$$" >&2; cd -- "$1" || exit 126; vfox_plus_input=$2; shift 2; ` +
-	`while IFS= read -r vfox_plus_line; do case $vfox_plus_line in '') break ;; -*) unset "${vfox_plus_line#-}" ;; *) export "$vfox_plus_line" ;; esac; done; ` +
-	`if ! kill -0 -$$ 2>/dev/null && command -v setsid >/dev/null 2>&1; then set -- setsid "$@"; fi; ` +
-	`if [ "$vfox_plus_input" = yes ]; then exec "$@"; fi; exec "$@" </dev/null`
+const wrapper = wrapperStart + wrapperEnd
+
+// lockingWrapper is the wrapper that holds the locks of the data directories of
+// vfox (see locker) before it becomes the command, which is vfox
+// (core.ProcessOptions.DataLock).
+const lockingWrapper = wrapperStart + locker + wrapperEnd
+
+// wrapperStart and wrapperEnd are the wrapper before and after the environment of
+// the command is set.
+const (
+	wrapperStart = `echo "` + marker + `$$" >&2; cd -- "$1" || exit 126; vfox_plus_input=$2; shift 2; ` +
+		`while IFS= read -r vfox_plus_line; do case $vfox_plus_line in '') break ;; -*) unset "${vfox_plus_line#-}" ;; *) export "$vfox_plus_line" ;; esac; done; `
+	wrapperEnd = `if ! kill -0 -$$ 2>/dev/null && command -v setsid >/dev/null 2>&1; then set -- setsid "$@"; fi; ` +
+		`if [ "$vfox_plus_input" = yes ]; then exec "$@"; fi; exec "$@" </dev/null`
+)
+
+// locker takes the locks of the data directories of vfox inside an environment,
+// as the task queue takes those of the computer (see state.TaskQueue and
+// vfox.DataDirectories), for the vfox that "$@" runs, with the environment that
+// it gets: the folder of vfox in the home ($HOME/.version-fox where it is there,
+// else $HOME/.vfox), VFOX_HOME, and storage.sdkPath, which vfox says. In that
+// order, each once (`-ef`, as a link or a mount can name one folder twice), and
+// not one that is not there or not a whole path, as on the computer.
+//
+// It locks with flock(1), each on a descriptor of its own (7, 8 and 9) that the
+// command inherits, so that the locks are held until vfox, and what it started,
+// have ended. An environment without flock, as macOS has none, takes none, and
+// the lock next to the settings of the application is all that the task holds.
+// The file is made, where it is missing, as writable as its folder, as on the
+// computer, and opened for reading where it may not be written; a folder whose
+// lock cannot be taken all the same is said on a line `vfox-plus-unlocked
+// <folder>`. Once it holds the locks it says `vfox-plus-locked`: a wrapper whose
+// output was closed while it waited, as a connection that is lost closes it, ends
+// there, on the signal of the pipe, and runs nothing. Each wait is in flock, which the ender ends with the wrapper, so
+// that a task that is cancelled while it waits leaves nothing behind.
+const locker = `vfox_plus_lock() { case $1 in /*) ;; *) return 0 ;; esac; [ -d "$1" ] || return 0; ` +
+	`for vfox_plus_seen in "${vfox_plus_dir7-}" "${vfox_plus_dir8-}"; do if [ -n "$vfox_plus_seen" ] && [ "$1" -ef "$vfox_plus_seen" ]; then return 0; fi; done; ` +
+	`eval "vfox_plus_dir$2=\$1"; vfox_plus_file=$1/` + core.DataLockName + `; ` +
+	`case $(ls -ld -- "$1/" 2>/dev/null) in ????????w*) vfox_plus_mask=0 ;; ?????w*) vfox_plus_mask=2 ;; *) vfox_plus_mask=22 ;; esac; ` +
+	`if (umask "$vfox_plus_mask"; : >>"$vfox_plus_file") 2>/dev/null; then eval "exec $2>>\"\$vfox_plus_file\""; ` +
+	`elif [ -r "$vfox_plus_file" ]; then eval "exec $2<\"\$vfox_plus_file\""; else echo "` + unlockedPrefix + `$1" >&2; return 0; fi; ` +
+	`flock "$2" 2>/dev/null && return 0; eval "exec $2>&-"; echo "` + unlockedPrefix + `$1" >&2; }; ` +
+	`if command -v flock >/dev/null 2>&1; then ` +
+	`if [ -n "${HOME-}" ]; then vfox_plus_home=$HOME/.version-fox; [ -e "$vfox_plus_home" ] || vfox_plus_home=$HOME/.vfox; vfox_plus_lock "$vfox_plus_home" 7; fi; ` +
+	`if [ -n "${VFOX_HOME-}" ]; then vfox_plus_lock "$VFOX_HOME" 8; fi; ` +
+	`vfox_plus_nl=$(printf '\nx'); vfox_plus_nl=${vfox_plus_nl%x}; ` +
+	`vfox_plus_storage=$(cd / && "$1" config storage.sdkPath </dev/null 2>/dev/null) || vfox_plus_storage=; ` +
+	`vfox_plus_lock "${vfox_plus_storage##*"$vfox_plus_nl"}" 9; fi; ` +
+	`echo ` + lockedLine + ` >&2 || exit 1; `
+
+// unlockedPrefix starts the line of the locker that names a folder that it did
+// not lock, and lockedLine is the line that it writes once it holds the locks.
+const (
+	unlockedPrefix = "vfox-plus-unlocked "
+	lockedLine     = "vfox-plus-locked"
+)
 
 // marker starts the line that the wrapper writes to standard error first, which
 // ends with its process.
@@ -181,7 +233,8 @@ var _ core.ProcessRunner = (*remoteRunner)(nil)
 
 // command returns the arguments of the program and its input, for executable
 // with args and options. A nil environment keeps that of the environment; an
-// empty directory is the root.
+// empty directory is the root. The wrapper takes the locks of the data
+// directories of vfox before the command where options ask for them.
 func (r *remoteRunner) command(executable string, args []string, options core.ProcessOptions) ([]string, []byte) {
 	directory := options.WorkingDirectory
 	if directory == "" {
@@ -191,7 +244,11 @@ func (r *remoteRunner) command(executable string, args []string, options core.Pr
 	if options.Input != nil {
 		input = "yes"
 	}
-	argv := append([]string{"sh", "-c", wrapper, wrapperName, directory, input, executable}, args...)
+	script := wrapper
+	if options.DataLock {
+		script = lockingWrapper
+	}
+	argv := append([]string{"sh", "-c", script, wrapperName, directory, input, executable}, args...)
 	var stdin bytes.Buffer
 	for _, line := range changes(r.native, options.Environment) {
 		stdin.WriteString(line)
@@ -350,7 +407,10 @@ func (r *remoteRunner) runContext(ctx context.Context, executable string, args [
 }
 
 // Start implements core.ProcessRunner. The output of the command is what follows
-// the line of the wrapper on standard error, and all of standard output.
+// the line of the wrapper on standard error, and all of standard output. With
+// options.DataLock, what the wrapper says of the locks is not output: a folder
+// that it did not lock goes to a core.UnlockedListener, and the process is a
+// core.LockingProcess.
 func (r *remoteRunner) Start(executable string, args []string, options core.ProcessOptions, listener core.ProcessListener) (core.RunningProcess, error) {
 	if err := r.transport.allowed(context.Background()); err != nil {
 		return nil, err
@@ -366,7 +426,7 @@ func (r *remoteRunner) Start(executable string, args []string, options core.Proc
 	if err != nil {
 		return nil, err
 	}
-	process := &remoteProcess{transport: r.transport, listener: listener, grace: grace, leave: leave}
+	process := &remoteProcess{transport: r.transport, listener: listener, grace: grace, leave: leave, locking: options.DataLock}
 	running, err := r.transport.runner.Start(r.transport.program, arguments, r.transport.options(input), process)
 	if err != nil {
 		leave()
@@ -377,6 +437,8 @@ func (r *remoteRunner) Start(executable string, args []string, options core.Proc
 	process.mu.Unlock()
 	return process, nil
 }
+
+var _ core.LockingProcess = (*remoteProcess)(nil)
 
 // maxPreamble is the most of the standard error that a remoteProcess keeps while
 // it waits for the line of the wrapper.
@@ -392,7 +454,15 @@ type remoteProcess struct {
 	running core.RunningProcess
 	// process is the process inside, once the wrapper said which it is.
 	process int
-	// preamble is the standard error before the line of the wrapper.
+	// connected reports that the line of the wrapper came, or that too much came
+	// before it for it to come.
+	connected bool
+	// locking reports that the wrapper takes the locks of the data directories
+	// before the command (see locker), and locked that it said that it holds
+	// them, after which the command runs.
+	locking, locked bool
+	// preamble is the standard error before the line of the wrapper, and then,
+	// while the wrapper takes the locks, what of its lines has not come whole.
 	preamble []byte
 	// forward reports that the standard error goes to the listener as it comes.
 	forward bool
@@ -447,33 +517,95 @@ func (p *remoteProcess) Stderr(chunk []byte) {
 		return
 	}
 	p.preamble = append(p.preamble, chunk...)
-	process, rest, found := cutMarker(p.preamble)
-	switch {
-	case found:
-		p.process = process
-	case len(p.preamble) > maxPreamble:
-		rest = p.preamble
-	default:
-		p.mu.Unlock()
-		return
-	}
-	p.forward, p.preamble = true, nil
+	connected := false
 	var ended chan struct{}
-	if p.killed && p.process > 0 {
-		ended = make(chan struct{})
-		p.ended = ended
+	if !p.connected {
+		process, rest, found := cutMarker(p.preamble)
+		switch {
+		case found:
+			p.process, p.preamble = process, rest
+		case len(p.preamble) > maxPreamble:
+			// Without the line of the wrapper, nothing of it follows.
+			p.locking = false
+		default:
+			p.mu.Unlock()
+			return
+		}
+		p.connected, connected = true, true
+		if p.killed && p.process > 0 {
+			ended = make(chan struct{})
+			p.ended = ended
+		}
 	}
+	// What the wrapper says of the locks comes before the output of the command;
+	// any other line of it, such as a directory that it cannot change into, is
+	// output, as without the locks.
+	var unlocked []string
+	var said []byte
+	if p.locking && !p.locked {
+		unlocked, said, p.preamble, p.locked = cutLocks(p.preamble)
+		if !p.locked && len(p.preamble) > maxPreamble {
+			p.locked = true
+		}
+	}
+	var rest []byte
+	if !p.locking || p.locked {
+		p.forward, rest, p.preamble = true, p.preamble, nil
+	}
+	process := p.process
 	p.mu.Unlock()
-	// The command is connected.
-	if p.transport.holds == nil || !p.transport.holds() {
-		p.leave()
+	if connected {
+		// The command is connected.
+		if p.transport.holds == nil || !p.transport.holds() {
+			p.leave()
+		}
+		if ended != nil {
+			p.end(process, ended)
+		}
 	}
-	if ended != nil {
-		p.end(process, ended)
+	if listener, ok := p.listener.(core.UnlockedListener); ok {
+		for _, directory := range unlocked {
+			listener.Unlocked(directory)
+		}
+	}
+	if len(said) > 0 {
+		p.listener.Stderr(said)
 	}
 	if len(rest) > 0 {
 		p.listener.Stderr(rest)
 	}
+}
+
+// cutLocks takes the whole lines that the wrapper writes as it takes the locks of
+// the data directories (see locker) from the start of stderr: the folders that it
+// did not lock, the other lines, what is left, and whether it said that it holds
+// the locks, after which the rest is the output of the command.
+func cutLocks(stderr []byte) (unlocked []string, other, rest []byte, locked bool) {
+	for {
+		end := bytes.IndexByte(stderr, '\n')
+		if end < 0 {
+			return unlocked, other, stderr, false
+		}
+		line := strings.TrimRight(string(stderr[:end]), "\r")
+		next := stderr[end+1:]
+		switch {
+		case line == lockedLine:
+			return unlocked, other, next, true
+		case strings.HasPrefix(line, unlockedPrefix):
+			unlocked = append(unlocked, strings.TrimPrefix(line, unlockedPrefix))
+		default:
+			other = append(other, stderr[:end+1]...)
+		}
+		stderr = next
+	}
+}
+
+// Started implements core.LockingProcess: the command of a process that takes no
+// locks starts with it.
+func (p *remoteProcess) Started() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !p.locking || p.locked
 }
 
 // Wait implements core.RunningProcess. A command that was asked to end has ended

@@ -653,7 +653,10 @@ directory, so that whatever shares a directory shares its lock, whatever setting
 Then the task takes `tasks.lock` next to the settings, which is all that a vfox+ from before the
 locks of the data directories takes, so that the two exclude each other while both are in use.
 Every task takes its locks in that order, the folder in the home, `VFOX_HOME`, `storage.sdkPath`
-and then `tasks.lock`, so that no two tasks wait for each other.
+and then `tasks.lock`, so that no two tasks wait for each other. A task of another environment takes
+the lock of its environment next to the settings, `tasks-<hash>.lock`, and then the locks of the data
+directories there, in the same order, which the wrapper that runs vfox takes with `flock` where the
+environment has it ([Running commands](environments.md#running-commands)).
 
 A data directory that is not there is not locked: it holds nothing that a command could break, and
 vfox makes it. Two paths that name one directory, as a link does, lock it once. The file of the lock

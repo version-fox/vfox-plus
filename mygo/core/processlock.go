@@ -44,14 +44,16 @@ const DataLockName = ".vfox-plus.lock"
 // The applications of two users, a second one of the same user with other
 // settings, the end-to-end tests, or an environment that is this machine seen
 // another way, such as an SSH host that is localhost, can change one vfox data
-// directory at the same time, and vfox itself does not lock it. Every task
-// therefore holds a lock in each data directory of vfox that its command may
-// change (DataLockName, a shared lock), and then the lock of its environment
+// directory at the same time, and vfox itself does not lock it. A task of the
+// computer therefore holds a lock in each data directory of vfox that its command
+// may change (DataLockName, a shared lock), and then the lock of the computer
 // next to the settings (`tasks.lock`, which is all that a vfox-plus from before
 // the locks of the data directories takes), while its process runs, so that
 // concurrent installs, uses and removals cannot corrupt `.vfox.toml` or the
-// symlinks. Every task takes them in the same order, so that two tasks never
-// wait for each other.
+// symlinks. A task of another environment holds the lock of the environment next
+// to the settings, and then the locks of the data directories there, which the
+// wrapper that runs vfox takes with flock(1) (see package env). Every task takes
+// them in the same order, so that two tasks never wait for each other.
 // The lock is advisory and released when the holder dies, so a crashed
 // process never wedges the others; pass an empty path to disable it.
 //

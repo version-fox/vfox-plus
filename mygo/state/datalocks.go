@@ -33,7 +33,9 @@ import (
 // each other, and one from before the locks of the data directories, which takes
 // the lock next to the settings only, still waits for one that holds it, as it
 // waits for it. A task of another environment holds the lock of that environment
-// next to the settings only.
+// next to the settings here, and then those of its data directories there, which
+// the runner of the environment takes as it starts the command, where the
+// environment has flock(1) (see core.ProcessOptions.DataLock): in the same order.
 //
 // It returns the locks that it holds, also where it fails: with the error of the
 // context of the task where that ended, or where the lock next to the settings
@@ -98,8 +100,9 @@ func dataDirectories(cli *vfox.Client) []string {
 		// vfox does not run without a home folder.
 		return nil
 	}
-	// A vfox that does not answer has a storage.sdkPath only where its task fails
-	// too, as it does not start.
+	// A vfox that cannot say its storage.sdkPath, such as one that is not there,
+	// will not run the command of the task either: the task goes on without that
+	// lock.
 	storage, err := cli.StoragePath()
 	if err != nil {
 		storage = ""

@@ -828,7 +828,8 @@ func (c *Client) Start(command VfoxCommand, listener core.ProcessListener) (core
 		WorkingDirectory: workingDirectory,
 		Environment:      VfoxEnvironment(config, command.RequiresHookEnvironment),
 		// Cancelling ends what vfox started too, such as a build of a plugin.
-		Tree: true,
+		Tree:     true,
+		DataLock: command.DataLock,
 	}, listener)
 	if err != nil {
 		var startErr *core.ProcessStartError

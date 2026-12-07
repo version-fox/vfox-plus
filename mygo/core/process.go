@@ -73,6 +73,13 @@ type ProcessOptions struct {
 	// the command starts has it not start. It changes nothing for Start, whose
 	// process Kill ends. A runner that cannot end its commands ignores it.
 	Context context.Context
+	// DataLock has the runner of another environment than the computer hold the
+	// locks of the data directories of vfox there (DataLockName) while a started
+	// child, which is vfox, runs, where the environment has flock(1): the child
+	// starts once it holds them (see package env, LockingProcess and
+	// UnlockedListener). The runner of the computer leaves the locks to its
+	// caller, the task queue, which takes them before it starts the child.
+	DataLock bool
 }
 
 // ProcessListener receives the output of a started process while it runs.
@@ -81,6 +88,26 @@ type ProcessListener interface {
 	Stdout(chunk []byte)
 	// Stderr receives a chunk of raw standard error.
 	Stderr(chunk []byte)
+}
+
+// UnlockedListener is a ProcessListener that is told, apart from the output, of
+// each data directory of vfox that the runner of another environment did not
+// lock for the process (see ProcessOptions.DataLock), such as one whose lock its
+// user may not open.
+type UnlockedListener interface {
+	ProcessListener
+	// Unlocked receives the directory, a path of the environment.
+	Unlocked(directory string)
+}
+
+// LockingProcess is a RunningProcess that holds the locks of the data
+// directories of vfox in its environment before its command starts (see
+// ProcessOptions.DataLock).
+type LockingProcess interface {
+	RunningProcess
+	// Started reports whether the command started: once the locks were taken, or
+	// given up where they could not be. A process that ended before has not.
+	Started() bool
 }
 
 // RunningProcess is a child process whose output is consumed while it runs.

@@ -169,10 +169,17 @@ sh -c '<包装脚本>' vfox-plus <目录> <yes|no> <程序> <参数>…
 1. 向标准错误写出 `vfox-plus-process <pid>`，即它即将变成的进程；
 2. 切换到指定目录；
 3. 从输入读取环境变量的改动，每行一个 `NAME=value` 或 `-NAME`，到空行为止，因此令牌之类的值不会出现在本机其他用户可见的命令行上，也无需引号转义；
-4. 用目标程序替换自身，若有剩余输入则交给它读取。有 `setsid` 且本进程还不是进程组组长时，改经 `setsid` 运行，
+4. 运行任务的 vfox 时，像任务队列为电脑加锁那样（见[设置与任务](#设置与任务)），在环境内锁住 vfox 的各数据目录，
+   前提是环境里有 `flock`（util-linux 或 BusyBox 的；macOS 没有）：主目录下 vfox 的文件夹（有 `~/.version-fox` 时是它，
+   否则是 `~/.vfox`）、`VFOX_HOME`，以及 `vfox config storage.sdkPath` 给出的文件夹里的 `.vfox-plus.lock`，按此顺序，
+   每个只锁一次，且只锁存在的；每把锁占一个由目标程序继承的文件描述符，所以一直持有到 vfox 及其启动的一切结束。
+   缺失的锁文件创建时与所在文件夹一样可写，只能读的锁文件以只读方式打开后加锁。即便如此仍拿不到锁的文件夹，
+   会写一行 `vfox-plus-unlocked <文件夹>`，任务把它显示在日志里；包装脚本拿到锁后写 `vfox-plus-locked`；这两行都不算输出。
+   在这一行之前被取消的任务没有开始时间就结束，和在电脑上等锁的任务一样；等待期间输出被关闭的包装脚本（连接断开就会关闭它）在写这一行时结束，什么也不运行；
+5. 用目标程序替换自身，若有剩余输入则交给它读取。有 `setsid` 且本进程还不是进程组组长时，改经 `setsid` 运行，
    使目标程序成为自己的会话和进程组的组长，它启动的一切都在这个进程组里。
 
-于是参数原样传给 vfox。包装脚本那一行之前的内容来自 `wsl.exe`、`docker` 或 ssh（例如警告），会丢弃。没有这一行说明进入环境的程序在内部运行任何东西之前就失败了（`env.UnreachableError`，附它的信息）；退出码 126、127 表示目标程序无法启动（`core.ProcessStartError`）。取消命令时在环境内结束它以及它启动的一切，因为 `wsl.exe`、`docker exec` 和 ssh 都不转发信号（[moby#9098](https://github.com/moby/moby/issues/9098)）：另用一条同类命令（经 SSH 时另开一个连接）向程序所领的进程组发送 `SIGTERM`；它不领进程组时，则向它和 `ps` 列出的它启动的各进程发送；五秒后仍在运行的发送 `SIGKILL`。它们都结束后任务才结束，下一个任务不会与取消的任务留下的进程并行。若 10 秒后命令仍在运行，再结束进入环境的程序；无法下达指令时（例如环境已联系不上），最多等 10 秒。
+于是参数原样传给 vfox。包装脚本那一行之前的内容来自 `wsl.exe`、`docker` 或 ssh（例如警告），会丢弃。没有这一行说明进入环境的程序在内部运行任何东西之前就失败了（`env.UnreachableError`，附它的信息）；退出码 126、127 表示目标程序无法启动（`core.ProcessStartError`）。取消命令时在环境内结束它以及它启动的一切，因为 `wsl.exe`、`docker exec` 和 ssh 都不转发信号（[moby#9098](https://github.com/moby/moby/issues/9098)）：另用一条同类命令（经 SSH 时另开一个连接）向程序所领的进程组发送 `SIGTERM`；它不领进程组时，则向它和 `ps` 列出的它启动的各进程发送；五秒后仍在运行的发送 `SIGKILL`。它们都结束后任务才结束，下一个任务不会与取消的任务留下的进程并行。在环境内等锁的任务也这样结束：它在包装脚本启动的 `flock` 里等待，所以锁空出来后，那里不会留下任何会去运行 vfox 的东西。若 10 秒后命令仍在运行，再结束进入环境的程序；无法下达指令时（例如环境已联系不上），最多等 10 秒。
 
 ## 文件
 
@@ -198,12 +205,12 @@ SSH 主机不推荐项目文件夹，它的 shell 以登录 shell 启动。
 ## 设置与任务
 
 - 电脑本身的设置位置不变（`vfoxExecutable`、`extraEnvironment`）；其他环境的设置按 ID 放在 `environments` 下，没有任何设置的环境没有条目。插件配置档案列出的变量设置到当前显示的环境上。主题、语言、更新镜像和各搜索的选项属于整个应用。
-- 每个运行环境内任务一次执行一个，不同环境之间并行，因为各自有独立的数据目录。跨进程时，电脑本身的任务在其命令可能改动的每个 vfox 数据目录里持有一把锁（主目录下 vfox 的文件夹、`VFOX_HOME` 和 `storage.sdkPath` 里的 `.vfox-plus.lock`），这样两个用户的应用、或两个设置文件夹的应用共用一个数据目录时会轮流执行；之后每条任务再持有所在环境在设置文件旁的锁：电脑本身是 `tasks.lock`，其他环境是 `tasks-<哈希>.lock`（见[架构](architecture.md#窗口与轻量模式)）。设置文件旁的锁只对一个设置文件夹有效：其他环境的任务不会等待另一个设置文件夹改动同一数据目录的任务，例如 SSH 主机就是这台电脑，或容器挂载了它的 `~/.vfox`。
+- 每个运行环境内任务一次执行一个，不同环境之间并行，因为各自有独立的数据目录。跨进程时，每条任务在其命令可能改动的每个 vfox 数据目录里持有一把锁（主目录下 vfox 的文件夹、`VFOX_HOME` 和 `storage.sdkPath` 里的 `.vfox-plus.lock`），这样共用一个数据目录的都会轮流执行：两个用户或两个设置文件夹的应用，以及换个方式看到的这台电脑本身，例如 SSH 主机就是这台电脑，或容器挂载了它的 `~/.vfox`。电脑本身的任务在启动 vfox 之前拿这些锁（见[架构](architecture.md#窗口与轻量模式)），其他环境的任务则在环境内由[包装脚本](#运行命令)用 `flock` 拿。每条任务还持有所在环境在设置文件旁的锁，电脑本身是 `tasks.lock`，其他环境是 `tasks-<哈希>.lock`；数据目录加锁之前的 vfox+ 只拿这一把：电脑本身的任务在数据目录的锁之后拿它，其他环境的任务在那些锁之前拿它。没有 `flock` 的环境（如 macOS 主机）只有这一把锁，它只对一个设置文件夹有效：在那里，任务不会等待另一个设置文件夹的任务、也不会等待电脑本身改动同一数据目录的任务。锁只在同一个系统内有效：两个系统经文件共享共用的文件夹，例如 WSL 发行版挂载的 Windows 驱动器，或 Docker Desktop 的容器挂载的 macOS、Windows 文件夹，在两个系统之间不加锁。
 - 任务记录所属环境，任务列表显示所有环境的任务。
 
 ## 测试
 
-`core/env` 的测试在 Windows 之外的系统上针对模拟的 `wsl.exe`、`docker` 和 `ssh` 运行，包装脚本和各脚本由真实的 shell 执行，ssh 的命令则由机器上装有的登录 shell（sh、Bash、Zsh、fish、tcsh、csh 和 BusyBox）执行。机器自带的 OpenSSH 客户端（Windows 上也一样）还会登录测试在 127.0.0.1 上运行的 SSH 服务器（`ssh_server_test.go`）：密码、密码加验证码、经跳板机（它的未知密钥、慢回答、关闭提示和退出应用）、逐条命令询问的 `ssh`、ssh 先问是否把密钥加入代理再要密码，以及（Windows 除外）真正把密钥加入代理；askpass helper 另有不经 ssh 的测试。在 Windows 上，CI 还用 Git 的 ssh 登录，并在其中一台运行器上用 [`mygo/versions.env`](../../../mygo/versions.env) 钉住的 Windows OpenSSH 8.1 登录，它是能提问的最旧版本。三项集成测试在真实环境中运行真实的 vfox：添加插件、安装版本、在电脑上的项目里使用它，并取消命令，包括进程忽略信号的命令：
+`core/env` 的测试在 Windows 之外的系统上针对模拟的 `wsl.exe`、`docker` 和 `ssh` 运行，包装脚本和各脚本由真实的 shell 执行，ssh 的命令则由机器上装有的登录 shell（sh、Bash、Zsh、fish、tcsh、csh 和 BusyBox）执行。机器自带的 OpenSSH 客户端（Windows 上也一样）还会登录测试在 127.0.0.1 上运行的 SSH 服务器（`ssh_server_test.go`）：密码、密码加验证码、经跳板机（它的未知密钥、慢回答、关闭提示和退出应用）、逐条命令询问的 `ssh`、ssh 先问是否把密钥加入代理再要密码，以及（Windows 除外）真正把密钥加入代理；askpass helper 另有不经 ssh 的测试。在 Windows 上，CI 还用 Git 的 ssh 登录，并在其中一台运行器上用 [`mygo/versions.env`](../../../mygo/versions.env) 钉住的 Windows OpenSSH 8.1 登录，它是能提问的最旧版本。三项集成测试在真实环境中运行真实的 vfox：添加插件、安装版本、在电脑上的项目里使用它，像任务一样在那里持有数据目录的锁，并取消命令，包括进程忽略信号的命令：
 
 - Docker（Linux 上）：`VFOX_PLUS_TEST_DOCKER_VFOX=<Linux 版 vfox 1.1.0> go test -run TestDevelopmentContainersOfDocker -v ./core/env/`。为 `VFOX_PLUS_TEST_DOCKER_IMAGES` 中的每个镜像创建一个带 `dev.vfox.vfox-plus.test` 标签的容器，测试后删除。
 - WSL（Windows 上）：`VFOX_PLUS_TEST_WSL_DISTRIBUTION=<名称> go test -run TestDistributionsOfWSL -v ./core/env/`，需要一个专为测试准备、在 `/usr/local/bin/vfox` 装有 vfox 的发行版，测试会终止它。

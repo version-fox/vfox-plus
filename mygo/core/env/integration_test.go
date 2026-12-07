@@ -242,6 +242,9 @@ func exerciseVfox(t *testing.T, e environmentTest) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// As the task queue runs a command of an environment: with the locks of the
+		// data directories of vfox there, which the wrapper takes where it has flock.
+		command.DataLock = true
 		output := &listener{}
 		process, err := client.Start(command, output)
 		if err != nil {
@@ -301,6 +304,16 @@ func exerciseVfox(t *testing.T, e environmentTest) {
 	})
 	waitUntil(t, "the server", func() bool { return strings.Contains(served.String(), "listening") })
 	vfoxRun(client.Install("testsdk", "2.0.0"))
+	// The installation held the lock of the folder of vfox in the home, which the
+	// command before made, where the environment has flock (not on macOS).
+	own := path.Join(home, ".vfox")
+	if connection.Files.IsDir(path.Join(home, ".version-fox")) {
+		own = path.Join(home, ".version-fox")
+	}
+	if got := run(t, connection, `if command -v flock >/dev/null; then if [ -f "$1" ]; then echo locked; else echo unlocked; fi; fi`,
+		path.Join(own, core.DataLockName)); got == "unlocked" {
+		t.Errorf("the commands of vfox did not take the lock of %s", own)
+	}
 	installedAt, found, err := client.InstallPath("testsdk", "2.0.0")
 	if err != nil || !found || !strings.HasPrefix(installedAt, home+"/") {
 		t.Errorf("path %q %v %v", installedAt, found, err)

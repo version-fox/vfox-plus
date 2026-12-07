@@ -114,6 +114,8 @@ type ProcessCall struct {
 	WorkingDirectory string
 	Environment      map[string]string
 	Streamed         bool
+	// DataLock is that of the options (see core.ProcessOptions.DataLock).
+	DataLock bool
 }
 
 // chunk is output that a FakeRunningProcess wrote before its listener was
@@ -366,6 +368,7 @@ func (r *FakeProcessRunner) record(executable string, args []string, options cor
 		WorkingDirectory: options.WorkingDirectory,
 		Environment:      environment,
 		Streamed:         streamed,
+		DataLock:         options.DataLock,
 	})
 	if r.failure != nil {
 		return r.failure

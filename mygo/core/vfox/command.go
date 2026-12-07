@@ -80,6 +80,11 @@ type VfoxCommand struct {
 	// `--global` or `--project` it only edits `.vfox.toml` and symlinks,
 	// which is exactly what a GUI needs. See docs/en/dev/vfox-cli-contract.md.
 	RequiresHookEnvironment bool
+	// DataLock has the runner of another environment hold the locks of the data
+	// directories of vfox there while the command runs (see
+	// core.ProcessOptions.DataLock). The task queue sets it as it starts a task
+	// of another environment than the computer, whose locks it takes itself.
+	DataLock bool
 }
 
 // IsInstall reports whether the command installs a version.

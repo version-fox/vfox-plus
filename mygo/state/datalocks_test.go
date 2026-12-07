@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -263,5 +264,101 @@ func TestADataDirectoryThatCannotBeLockedIsSaidAndTheTaskRuns(t *testing.T) {
 	}
 	if line, ok := task.LastLine(); ok {
 		t.Errorf("the summary of the task is %q", line)
+	}
+}
+
+// lockingRunner is the runner of another environment whose processes take the
+// locks of its data directories there before their command, as that of a
+// container does: it says that it did not lock the folders of unlocked, and the
+// command of a process has started once started is set.
+type lockingRunner struct {
+	*testsupport.FakeProcessRunner
+	started  *atomic.Bool
+	unlocked []string
+}
+
+func (r lockingRunner) Start(executable string, args []string, options core.ProcessOptions, listener core.ProcessListener) (core.RunningProcess, error) {
+	process, err := r.FakeProcessRunner.Start(executable, args, options, listener)
+	if err != nil {
+		return nil, err
+	}
+	if told, ok := listener.(core.UnlockedListener); ok {
+		for _, directory := range r.unlocked {
+			told.Unlocked(directory)
+		}
+	}
+	return lockingProcess{RunningProcess: process, started: r.started}, nil
+}
+
+// lockingProcess is a process of a lockingRunner.
+type lockingProcess struct {
+	core.RunningProcess
+	started *atomic.Bool
+}
+
+func (p lockingProcess) Started() bool { return p.started.Load() }
+
+// A task of another environment asks its runner for the locks of the data
+// directories there, after the lock of the environment next to the settings; one
+// of the computer does not, since the queue takes those itself, and neither does
+// one without the locks. A folder that the runner did not lock is in the log, and
+// a task that is cancelled before its command started, while it waited for the
+// locks inside, ends as one that waited on the computer: without a start.
+func TestATaskOfAnotherEnvironmentHoldsTheLocksOfItsDataDirectoriesThere(t *testing.T) {
+	local := testsupport.NewFakeProcessRunner()
+	queue := state.NewTaskQueue(testClient(local), 3, 2)
+	t.Cleanup(queue.Dispose)
+	settings := t.TempDir()
+	queue.LockPath = filepath.Join(settings, "tasks.lock")
+	runner := testsupport.NewFakeProcessRunner()
+	var started atomic.Bool
+	config := vfox.VfoxLaunchConfig{Executable: "vfox", NeutralDirectory: "/", OS: "linux"}
+	cli := vfox.NewClient(lockingRunner{FakeProcessRunner: runner, started: &started, unlocked: []string{"/srv/vfox"}}, config)
+	view := queue.View("container:x", cli, filepath.Join(settings, "tasks-x.lock"))
+
+	waiting := testsupport.NewFakeRunningProcess()
+	runner.OnStart("install --yes nodejs@24", func() *testsupport.FakeRunningProcess { return waiting })
+	task := view.Enqueue(mustCommand(cli.Install("nodejs", "24")))
+	waitFor(t, "the command to start", func() bool { return len(runner.Calls("install")) == 1 })
+	if call := runner.Calls("install")[0]; !call.DataLock {
+		t.Error("the task of another environment does not ask for the locks of its data directories")
+	}
+	waitFor(t, "the note", func() bool { return len(task.Log()) == 1 })
+	if log := task.Log()[0]; log != "vfox+ did not lock /srv/vfox, so this task does not wait for other processes that change it." {
+		t.Errorf("the log is %q", log)
+	}
+	view.Cancel(task)
+	waitFor(t, "the task to end", func() bool { return !task.Status().IsActive() })
+	<-task.Done()
+	if _, ok := task.StartedAt(); task.Status() != state.TaskCancelled || ok {
+		t.Errorf("the task that waited inside is %v, with a start %t", task.Status(), ok)
+	}
+	if _, ok := task.ExitCode(); ok {
+		t.Error("a command that never started has an exit code")
+	}
+
+	// One whose command started ends as a cancelled command does.
+	started.Store(true)
+	running := testsupport.NewFakeRunningProcess()
+	runner.OnStart("install --yes java@21", func() *testsupport.FakeRunningProcess { return running })
+	ran := view.Enqueue(mustCommand(cli.Install("java", "21")))
+	waitFor(t, "the second command to start", func() bool { return len(runner.Calls("install --yes java")) == 1 })
+	view.Cancel(ran)
+	<-ran.Done()
+	if _, ok := ran.StartedAt(); ran.Status() != state.TaskCancelled || !ok {
+		t.Errorf("the task whose command ran is %v, with a start %t", ran.Status(), ok)
+	}
+
+	// The computer takes its locks itself, and a queue without locks takes none.
+	queue.Enqueue(mustCommand(testClient(local).Install("go", "1")))
+	waitFor(t, "the command of the computer", func() bool { return len(local.Calls("install")) == 1 })
+	if local.Calls("install")[0].DataLock {
+		t.Error("a task of the computer asks its runner for the locks")
+	}
+	unlocked := queue.View("container:y", cli, "")
+	unlocked.Enqueue(mustCommand(cli.Install("go", "1")))
+	waitFor(t, "the command without locks", func() bool { return len(runner.Calls("install --yes go")) == 1 })
+	if runner.Calls("install --yes go")[0].DataLock {
+		t.Error("a task without locks asks for those of its data directories")
 	}
 }

@@ -352,17 +352,20 @@ func (t *VfoxTask) cancel() (TaskStatus, core.RunningProcess) {
 	return previous, nil
 }
 
-// abandon ends a task that was running but never started its process: it was
+// abandon ends a task that was running but never started its command: it was
 // cancelled, or its queue disposed of, while it waited for the lock of another
-// process. It ends cancelled, as a task cancelled in the queue does, and without a
-// start, since its command never ran.
+// process, on the computer or in its environment. It ends cancelled, as a task
+// cancelled in the queue does, and without a start, since its command never ran.
 func (t *VfoxTask) abandon() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.process = nil
 	t.status = TaskCancelled
 	t.errorMessage, t.hasError = "", false
 	t.startedAt, t.hasStarted = time.Time{}, false
 	t.finishedAt, t.hasFinished = time.Now(), true
+	// Its log holds the notes of the application at most.
+	t.finishLogFile(false)
 }
 
 // attach records the started process. It reports whether the task was
@@ -574,6 +577,12 @@ func (o *taskOutput) Stderr(chunk []byte) {
 	}
 }
 
+// Unlocked implements core.UnlockedListener: the runner of the environment did
+// not lock a data directory there.
+func (o *taskOutput) Unlocked(directory string) {
+	o.task.note(unlockedNote(directory, nil))
+}
+
 func (o *taskOutput) close() {
 	o.mu.Lock()
 	stdout, stderr := o.stdout.Close(), o.stderr.Close()
@@ -595,9 +604,9 @@ func (o *taskOutput) close() {
 // directory of its own. The lock path of an environment, when set, extends that
 // guarantee across processes (the applications of two users, or the end-to-end
 // tests, may run side by side on one vfox data directory): every task holds
-// cross-process locks while its process runs, that of each data directory of the
-// computer that its command may change, for a task of the computer, and the one
-// on the file (see lock). An empty path disables them, as in tests.
+// cross-process locks while its process runs, that of each data directory of vfox
+// that its command may change, in its environment, and the one on the file (see
+// lock). An empty path disables them, as in tests.
 //
 // The queue itself enqueues for the environment of the machine of the
 // application, with the client it was made for; View gives the queue of another
@@ -977,7 +986,12 @@ func (q *TaskQueue) run(task *VfoxTask) {
 		return
 	}
 	output := &taskOutput{task: task}
-	process, err := task.lane.cli.Start(task.Command, output)
+	command := task.Command
+	// The command of another environment than the computer holds the locks of the
+	// data directories of vfox there, which its runner takes where it can, after
+	// the lock of the environment next to the settings.
+	command.DataLock = task.lane != q.local && len(locks) > 0
+	process, err := task.lane.cli.Start(command, output)
 	if err != nil {
 		task.fail(errorMessage(err))
 		return
@@ -988,6 +1002,13 @@ func (q *TaskQueue) run(task *VfoxTask) {
 	}
 	code := process.Wait()
 	output.close()
+	// A process that was cancelled while it waited for the locks of its
+	// environment ends as a task that was cancelled while it waited for those of
+	// the computer: its command never started.
+	if locking, ok := process.(core.LockingProcess); ok && !locking.Started() && task.Status() == TaskCancelled {
+		task.abandon()
+		return
+	}
 	task.settle(code)
 }
 
