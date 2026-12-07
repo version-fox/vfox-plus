@@ -4203,6 +4203,10 @@
   "@phoneVfoxBrokenTitle": {
     "description": "Phone app: title shown when the vfox of the computer does not work."
   },
+  "phoneVfoxPathOnComputer": "To use another vfox, set its path in the settings of vfox+ on the computer.",
+  "@phoneVfoxPathOnComputer": {
+    "description": "Phone app: under what vfox said when the vfox of the computer does not work: the phone does not change the path of vfox, which the computer sets."
+  },
   "phoneInstallVfoxActivate": "Activate it in a shell of the computer to use it in a terminal there.",
   "@phoneInstallVfoxActivate": {
     "description": "Phone app: says, once vfox is installed on the computer, how to use it in a terminal there."

@@ -317,11 +317,16 @@ func (r *Root) environmentMessage(k kit.Ctx, view environmentView, show func(kit
 		}
 		show(kit.StatusSpec{Icon: "notFound", Title: title, Body: body, Actions: actions()})
 	case remote.AvailabilityBroken:
-		title := i18n.Text("environmentBrokenTitle", "name", named)
+		title, body := i18n.Text("environmentBrokenTitle", "name", named), view.vfox.Error
 		if local {
-			title = i18n.Text("phoneVfoxBrokenTitle")
+			// What vfox said, and, as on the web, where another vfox is chosen: in the
+			// settings of the computer, which the phone does not change.
+			title, body = i18n.Text("phoneVfoxBrokenTitle"), i18n.Text("phoneVfoxPathOnComputer")
+			if view.vfox.Error != "" {
+				body = view.vfox.Error + "\n\n" + body
+			}
 		}
-		show(kit.StatusSpec{Icon: "error", IsError: true, Title: title, Body: view.vfox.Error, Actions: actions()})
+		show(kit.StatusSpec{Icon: "error", IsError: true, Title: title, Body: body, Actions: actions()})
 	default:
 		kit.LoadingMessage(k, "", i18n.Text("environmentChecking"))
 	}

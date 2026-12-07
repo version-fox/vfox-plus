@@ -813,6 +813,7 @@
   "phoneVfoxMissingBody": "vfox+ 通过 vfox 命令行工具管理 SDK。请安装 vfox，或在电脑上的 vfox+ 设置中填写它的路径。",
   "phoneEnvironmentNoVfoxBody": "请在其中安装 vfox 1.1.0 或更新版本，或在电脑上的 vfox+ 设置中填写它的路径，然后重试。",
   "phoneVfoxBrokenTitle": "电脑上的 vfox 无法运行",
+  "phoneVfoxPathOnComputer": "要使用另一个 vfox，请在电脑上的 vfox+ 设置中填写它的路径。",
   "phoneInstallVfoxActivate": "在电脑的终端中激活后即可在命令行使用。",
   "phoneSystemTitle": "电脑上的 SDK",
   "phoneSystemNoPlugins": "添加插件后即可查找本机 SDK。",

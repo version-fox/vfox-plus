@@ -44,6 +44,23 @@ func TestThePagesWithoutVfoxSayThatItsPathIsSetOnTheComputer(t *testing.T) {
 		pairWaitFor(t, tt, "vfox+ 通过 vfox 命令行工具管理 SDK。请安装 vfox，或在电脑上的 vfox+ 设置中填写它的路径。")
 	})
 
+	// A vfox of the computer that does not work: the page says what vfox said, and, as the web interface does, that
+	// another vfox is chosen in the settings of vfox+ on the computer. It said what vfox said alone.
+	t.Run("a computer whose vfox does not work", func(t *testing.T) {
+		fd := newPairDesktop(t)
+		fd.greets = true
+		fd.inventory = `{"vfox":{"availability":"` + remote.AvailabilityBroken + `","error":"vfox: exit status 2"},` +
+			`"installed":{"loading":false,"value":[]},"registry":{"loading":false,"value":[]},` +
+			`"config":{"loading":false,"value":[]},"complete":true}`
+		fd.setInstaller(remote.LocalEnvironment, installPlanned("linux", remote.AvailabilityBroken))
+		_, tt := installPaired(t, fd, 480, 900)
+		pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneVfoxBrokenTitle"))
+		pairWaitFor(t, tt, "vfox: exit status 2\n\nTo use another vfox, set its path in the settings of vfox+ on the computer.")
+		i18n.SetLanguage(i18n.Chinese)
+		t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
+		pairWaitFor(t, tt, "vfox: exit status 2\n\n要使用另一个 vfox，请在电脑上的 vfox+ 设置中填写它的路径。")
+	})
+
 	t.Run("another environment", func(t *testing.T) {
 		fd := installEnvironments(newPairDesktop(t))
 		root, tt := installPaired(t, fd, 480, 900)
