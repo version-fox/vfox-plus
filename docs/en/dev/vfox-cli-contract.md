@@ -667,6 +667,20 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
    mirror knows that the script comes from GitHub. (`MirrorURL` of the update package puts the prefix before the address, with
    a slash between.)
 
+   Nothing pins a hash of the script. The command names the script of the tag of the release that the dialog shows, the
+   latest, which the application learns only when it plans, and the releases of vfox change that script now and then (1.0.11
+   and 1.0.12 did; the other releases from 1.0.0 to 1.1.0 kept the script of the one before them): a hash that the application
+   carried would be that of a script that it knew when it was built, and at the first release that changes the script the
+   command would have to keep to the older script, or fail, until the application is updated. A hash would check the script
+   and nothing more. The script comes over https, from GitHub or from an update mirror
+   that is an `https://` address, which the dialog says is trusted with it; and what the script downloads, a hash of it would
+   not check, as the script checks no digest of the archive that it fetches, from GitHub or from the mirror that served it.
+   The way that is checked is the application's own: it reads the release, with the SHA-256 that GitHub publishes for each
+   archive (its `digest`), from the API of GitHub over https, never through the mirror (step 1); it installs nothing from an
+   archive that has none; and it keeps the archive only when its SHA-256 is that one, whether it came through the update
+   mirror of the settings, `http://` or `https://`, or from GitHub itself, which it is downloaded from where the mirror fails or
+   sends other bytes (step 3).
+
    A way counts wherever a shell finds its program: WinGet through its app execution alias in `Microsoft\WindowsApps`, which
    the commands of SDKs leave out. Whether the commands of an environment run as root, which `sudo` and the AUR depend on, is
    asked with `id -u` in the same command that looks for a file at the path (in another environment, through its connection).
