@@ -194,6 +194,8 @@ GUI 自身设置存为 JSON：
   `~/.config/vfox-plus/settings.json`）；
 - Windows：`%APPDATA%/vfox-plus/settings.json`。
 
+`settings.json` 如果是链接（例如指向 dotfile 管理工具保管的文件），会穿过链接写入：链接保持不变，被指向的文件被替换，并保留原来的权限模式。
+
 文件可以以字节顺序标记（BOM）开头，Windows 上有些编辑器会这样写（UTF-8，或 PowerShell 的 UTF-16）。无法使用的文件（不是 JSON
 对象，或读不了）不会在下一次保存设置时被覆盖：它会改名为 `settings.json.invalid-<日期>-<时间>`，日志里会说明，应用用默认值
 启动。同时发生的更改按顺序保存，因此文件最终是最新的设置。

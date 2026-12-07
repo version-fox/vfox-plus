@@ -242,6 +242,9 @@ Settings of the GUI itself are stored as JSON:
   `~/.config/vfox-plus/settings.json`);
 - on Windows, `%APPDATA%/vfox-plus/settings.json`.
 
+A `settings.json` that is a link, such as one to a file that a dotfile manager keeps, is written through:
+the link stays, and the file that it leads to is replaced, with the mode that it had.
+
 The file may start with a byte order mark, as some editors of Windows write it (UTF-8, or the UTF-16
 of PowerShell). A file that cannot be used, because it is not a JSON object or cannot be read, is not
 replaced when the next setting is saved: it is renamed `settings.json.invalid-<date>-<time>`, the

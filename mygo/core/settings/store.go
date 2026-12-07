@@ -139,7 +139,10 @@ func (s JSONFileSettingsStore) keepAside(reason error) {
 	}
 }
 
-// Save implements SettingsStore.
+// Save implements SettingsStore. It replaces the file that Path stands for: where
+// Path is a link, such as one to a file that a dotfile manager keeps, the link
+// stays and the file that it leads to is the one that changes. The file keeps
+// the mode that it had; a new one is for its owner only.
 func (s JSONFileSettingsStore) Save(settings AppSettings) error {
 	// A temporary file is written first and renamed, so that a crash never
 	// leaves a truncated settings file behind.
@@ -148,10 +151,19 @@ func (s JSONFileSettingsStore) Save(settings AppSettings) error {
 		return err
 	}
 	content = append(content, '\n')
-	if err := os.MkdirAll(filepath.Dir(s.Path), 0o750); err != nil {
+	// The rename replaces what it names, which is the link if Path is one.
+	path, err := writtenFile(s.Path)
+	if err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(s.Path), ".settings-*.json")
+	mode := os.FileMode(0o600)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".settings-*.json")
 	if err != nil {
 		return err
 	}
@@ -161,15 +173,54 @@ func (s JSONFileSettingsStore) Save(settings AppSettings) error {
 		_ = os.Remove(name)
 		return err
 	}
+	// The temporary file is for its owner only. A file system that has no modes, or
+	// that does not take this one, keeps what it gives: that is no reason to lose the
+	// settings.
+	if mode != 0o600 {
+		_ = temporary.Chmod(mode)
+	}
 	if err := temporary.Close(); err != nil {
 		_ = os.Remove(name)
 		return err
 	}
-	if err := os.Rename(name, s.Path); err != nil {
+	if err := os.Rename(name, path); err != nil {
 		_ = os.Remove(name)
 		return err
 	}
 	return nil
+}
+
+// maxLinks is how many links are followed to the file that a path stands for. The
+// kernels of Unix give up after 40.
+const maxLinks = 40
+
+// writtenFile is the file that a write to path replaces: path itself, or, where
+// path is a link, the file that the links lead to, which may not exist yet.
+func writtenFile(path string) (string, error) {
+	original := path
+	for range maxLinks {
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+			// A file that is missing or is no link is the one to write; what else may be
+			// wrong with it shows when it is.
+			return path, nil
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(target) {
+			// A relative link leads from the folder that holds it as the system walks it:
+			// that folder may be a link, too.
+			directory, err := filepath.EvalSymlinks(filepath.Dir(path))
+			if err != nil {
+				return "", err
+			}
+			target = filepath.Join(directory, target)
+		}
+		path = target
+	}
+	return "", &fs.PathError{Op: "save", Path: original, Err: errors.New("too many levels of links")}
 }
 
 // MemorySettingsStore keeps settings in memory. Used by tests and as a

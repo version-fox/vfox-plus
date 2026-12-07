@@ -16,6 +16,7 @@ package settings_test
 
 import (
 	"encoding/binary"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -66,6 +67,158 @@ func TestFileStoreSavesAtomicallyAndLoadsWhatItSaved(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil || len(entries) != 1 {
 		t.Errorf("no temporary file is left behind: %v %v", entries, err)
+	}
+}
+
+// isLink reports whether path is a link.
+func isLink(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&fs.ModeSymlink != 0
+}
+
+// modeOf is the mode of path, or why it has none, as a test says it.
+func modeOf(path string) string {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err.Error()
+	}
+	return info.Mode().String()
+}
+
+// A settings file that a dotfile manager keeps elsewhere and links to is written through the link,
+// which stays a link, and it keeps the mode that its owner gave it.
+func TestFileStoreSavesThroughALinkAndKeepsTheModeOfTheFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the modes of files are Unix's, and a link needs a privilege on Windows")
+	}
+	for name, link := range map[string]func(t *testing.T, root, dotfile, path string){
+		"a relative link": func(t *testing.T, _, _, path string) {
+			if err := os.Symlink(filepath.Join("..", "dotfiles", "vfox-plus-settings.json"), path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"an absolute link": func(t *testing.T, _, dotfile, path string) {
+			if err := os.Symlink(dotfile, path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a link to a link": func(t *testing.T, root, dotfile, path string) {
+			middle := filepath.Join(root, "middle.json")
+			if err := os.Symlink(dotfile, middle); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(middle, path); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dotfile := filepath.Join(root, "dotfiles", "vfox-plus-settings.json")
+			path := filepath.Join(root, "config", "settings.json")
+			for _, directory := range []string{filepath.Dir(dotfile), filepath.Dir(path)} {
+				if err := os.MkdirAll(directory, 0o750); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(dotfile, []byte(richSettings), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// What a dotfile manager makes of a file: readable by the group and by others.
+			if err := os.Chmod(dotfile, 0o664); err != nil { //nolint:gosec // A mode that saving has to keep.
+				t.Fatal(err)
+			}
+			link(t, root, dotfile, path)
+			store := settings.JSONFileSettingsStore{Path: path}
+			loaded := store.Load()
+			loaded.RailExpanded = true
+			if err := store.Save(loaded); err != nil {
+				t.Fatal(err)
+			}
+			if !isLink(path) {
+				t.Errorf("settings.json is not a link any more: %s", modeOf(path))
+			}
+			// The file that the link leads to holds the change, and what it held before.
+			saved := settings.JSONFileSettingsStore{Path: dotfile}.Load()
+			if !saved.RailExpanded || saved.Theme != settings.ThemeDark || len(saved.Projects) != 1 {
+				t.Errorf("the file of the dotfiles holds %#v", saved)
+			}
+			if info, err := os.Stat(dotfile); err != nil || info.Mode().Perm() != 0o664 {
+				t.Errorf("the mode of the file is %s, want -rw-rw-r--", modeOf(dotfile))
+			}
+			// Nothing but the file and the link that were there is left behind, in either folder.
+			for _, directory := range []string{filepath.Dir(dotfile), filepath.Dir(path)} {
+				if entries, err := os.ReadDir(directory); err != nil || len(entries) != 1 {
+					t.Errorf("%s holds %v %v, want one entry", directory, entries, err)
+				}
+			}
+		})
+	}
+}
+
+// A file that is not a link keeps its mode when it is saved, and a new one is for its owner only.
+func TestFileStoreKeepsTheModeOfAFileAndMakesANewOneForItsOwner(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the mode of a file is Unix's")
+	}
+	path := filepath.Join(t.TempDir(), "vfox-plus", "settings.json")
+	store := settings.JSONFileSettingsStore{Path: path}
+	if err := store.Save(settings.DefaultSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("a new file is %s, want -rw-------", modeOf(path))
+	}
+	for _, mode := range []os.FileMode{0o640, 0o644, 0o400} {
+		if err := os.Chmod(path, mode); err != nil { //nolint:gosec // A mode that saving has to keep.
+			t.Fatal(err)
+		}
+		changed := store.Load()
+		changed.RailExpanded = !changed.RailExpanded
+		if err := store.Save(changed); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
+			t.Errorf("%v: the file was saved as %s", mode, modeOf(path))
+		}
+	}
+}
+
+// A link that leads nowhere yet, such as one to a file that the dotfiles do not have yet, is written through as
+// well: the file that it names is made.
+func TestFileStoreMakesTheFileThatALinkNames(t *testing.T) {
+	root := t.TempDir()
+	dotfile := filepath.Join(root, "dotfiles", "vfox-plus-settings.json")
+	path := filepath.Join(root, "config", "settings.json")
+	for _, directory := range []string{filepath.Dir(dotfile), filepath.Dir(path)} {
+		if err := os.MkdirAll(directory, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(dotfile, path); err != nil {
+		t.Skipf("no links: %v", err)
+	}
+	changed := settings.DefaultSettings()
+	changed.RailExpanded = true
+	if err := (settings.JSONFileSettingsStore{Path: path}).Save(changed); err != nil {
+		t.Fatal(err)
+	}
+	if !isLink(path) {
+		t.Errorf("settings.json is not a link any more: %s", modeOf(path))
+	}
+	if !(settings.JSONFileSettingsStore{Path: dotfile}.Load().RailExpanded) {
+		t.Error("the file that the link names does not hold the change")
+	}
+}
+
+// A link that leads to itself is no file to write.
+func TestFileStoreFailsForALinkThatLeadsToItself(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.Symlink(path, path); err != nil {
+		t.Skipf("no links: %v", err)
+	}
+	if err := (settings.JSONFileSettingsStore{Path: path}).Save(settings.DefaultSettings()); err == nil {
+		t.Error("expected an error")
 	}
 }
 
