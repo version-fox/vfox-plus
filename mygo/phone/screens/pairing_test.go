@@ -263,12 +263,30 @@ func (fd *pairDesktop) deepLink() string {
 	return "vfoxplus://pair?link=" + url.QueryEscape(fd.server.URL+"/auth/connect/"+pairTestToken)
 }
 
-// connect answers a pairing link: the one-time token is exchanged for a session.
+// connect answers a pairing link as the computer does (pair.serveConnect): a POST exchanges the one-time token for a
+// session; a GET or a HEAD answers a page that says what the link is, and uses nothing and sets no cookie; any other
+// method is refused. Before, a GET paired here too, where the computer pairs by a POST alone (#198), so a phone that
+// paired by a GET passed these tests.
 func (fd *pairDesktop) connect(w http.ResponseWriter, r *http.Request) {
 	fd.mu.Lock()
 	defer fd.mu.Unlock()
 	fd.connects++
-	if strings.TrimPrefix(r.URL.Path, "/auth/connect/") != pairTestToken || fd.used {
+	works := strings.TrimPrefix(r.URL.Path, "/auth/connect/") == pairTestToken && !fd.used
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if !works {
+			w.WriteHeader(http.StatusForbidden)
+		}
+		_, _ = fmt.Fprint(w, "<!doctype html><p>A pairing link of vfox+.</p>")
+		return
+	case http.MethodPost:
+	default:
+		w.Header().Set("Allow", "GET, HEAD, POST")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if !works {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = fmt.Fprint(w, `{"error":"the pairing link is invalid, already used or expired"}`)
