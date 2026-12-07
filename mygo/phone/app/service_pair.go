@@ -30,6 +30,8 @@ import (
 // computer from then on, unless the roots of the system vouch for the computer, which
 // then needs no pinning. The pairing is not made when the certificate of the
 // computer is not the candidate's: the connection is refused, and nothing is saved.
+// A pairing whose computer or session cannot be saved leaves the computer that was
+// paired, and its session, as they were (see keep).
 func (s *Service) Pair(ctx context.Context, candidate Candidate) error {
 	if candidate.Link.Base == nil || candidate.Fingerprint == "" {
 		return errors.New("the candidate names no computer to pair with")
@@ -66,11 +68,7 @@ func (s *Service) Pair(ctx context.Context, candidate Candidate) error {
 		Fingerprint: candidate.Fingerprint,
 		Certificate: store.EncodeCertificate(pinned),
 	}
-	if err := s.servers.Save(record); err != nil {
-		return err
-	}
-	if err := s.sessions.Save(session); err != nil {
-		_ = s.servers.Forget()
+	if err := s.keep(record, session); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -84,6 +82,36 @@ func (s *Service) Pair(ctx context.Context, candidate Candidate) error {
 	s.kickLocked()
 	s.mu.Unlock()
 	s.notify()
+	return nil
+}
+
+// keep saves the record of the computer and the session with it, both or neither: a pairing
+// that cannot be saved leaves what was saved before as it was, the computer that the phone is
+// paired with and its session, and the phone that starts again is paired with it as before.
+// The session is saved first, as it is what a store fails to keep most often (the keystore of
+// the phone may be locked or not available), and it fails before the record of the computer
+// that is paired is touched. Where the record cannot be saved after it, the session that was
+// saved before is put back.
+func (s *Service) keep(record store.Record, session string) error {
+	before, loadErr := s.sessions.Load()
+	putBack := func() {
+		switch {
+		case loadErr == nil:
+			_ = s.sessions.Save(before)
+		case errors.Is(loadErr, store.ErrNoSession):
+			_ = s.sessions.Forget()
+		}
+		// A session that could not be read, as one that another key of the keystore encrypted, is not
+		// ours to take away, and cannot be put back.
+	}
+	if err := s.sessions.Save(session); err != nil {
+		putBack()
+		return err
+	}
+	if err := s.servers.Save(record); err != nil {
+		putBack()
+		return err
+	}
 	return nil
 }
 

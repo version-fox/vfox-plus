@@ -78,6 +78,8 @@ func (r *Root) phoneDisconnectDialog() {
 						Label:  i18n.Text("phoneOut"),
 						OnClick: func() {
 							close()
+							// The link that the field holds was of the computer that is forgotten.
+							r.linkText = ""
 							r.Do(func(context.Context) error { return r.service.Disconnect() }, "")
 						},
 					})

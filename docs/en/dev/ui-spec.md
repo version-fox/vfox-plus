@@ -940,7 +940,9 @@ which three buttons fill: *Paste*, *Photo* (the camera reads the code) and *Pict
 *Trust and pair*. A line in red warns when the fingerprint is not the one paired before. The phone pairs
 only when the person chooses *Trust and pair*. The card of a phone that must pair again says that the
 computer does not accept it any more, or, where the saved session cannot be read, as after the app was
-restored from a backup, says that.
+restored from a backup, says that. A link works once, so the field is empty again once its link has paired the
+phone, and after *Disconnect*. A pairing whose computer or session the phone cannot save, as when the keystore
+is locked, leaves the computer that the phone was paired with, and its session, as they were.
 
 A dialog belongs to the computer and to the environment that the phone showed when it opened: it closes,
 and its buttons do nothing, once the phone shows another environment or computer, or none, as when the

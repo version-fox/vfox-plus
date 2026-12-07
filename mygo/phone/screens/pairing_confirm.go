@@ -101,7 +101,9 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 	busy, paired, failure := flow.state()
 	switch {
 	case paired:
-		// The phone is paired: the overview shows the computer, above any page.
+		// The phone is paired: the overview shows the computer, above any page. The link of the
+		// field was used, and works once: the next pairing starts from an empty field.
+		r.linkText = ""
 		r.app.SelectTab(app.TabOverview)
 		close()
 		return spec

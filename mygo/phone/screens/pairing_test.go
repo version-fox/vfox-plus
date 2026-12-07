@@ -46,6 +46,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/phone/store"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
 // pairTestToken is the one-time token of the fake computer's pairing link.
@@ -571,6 +572,81 @@ func TestTrustAndPairPairsThePhoneAndPrintsTheLine(t *testing.T) {
 		t.Errorf("the dialog is still open after pairing")
 	}
 	pairSavePicture(t, tt, "pair-home-after")
+}
+
+// pairFieldOf reads the field of the pairing link of the frame, and whether the button that connects can
+// be pressed.
+func pairFieldOf(t *testing.T, root *Root) (text string, connects bool) {
+	t.Helper()
+	found := false
+	for _, n := range root.env.Reg.Nodes() {
+		switch {
+		case n.Role == kit.RoleTextField && n.Name == i18n.Text("pairLinkLabel"):
+			text, found = n.Value(), true
+		case n.Role == kit.RoleButton && n.Name == i18n.Text("connect"):
+			connects = n.Enabled
+		}
+	}
+	if !found {
+		t.Fatalf("the frame has no field of the pairing link; it shows %q", shownTexts(root))
+	}
+	return text, connects
+}
+
+// TestTheFieldOfTheLinkIsEmptyOnceItsLinkWasUsed checks that a link, which works once, does not stay in the
+// field after it paired the phone: Settings, Pair a new link, opens the form with nothing in the field, and
+// Connect waits for a link, as it did before the first pairing.
+func TestTheFieldOfTheLinkIsEmptyOnceItsLinkWasUsed(t *testing.T) {
+	fd := newPairDesktop(t)
+	root := newRoot(t)
+	tt := ui.NewTester(root.View, 480, 900)
+	root.OpenURL(fd.deepLink())
+	pairWaitFor(t, tt, "Trust and pair")
+	if text, _ := pairFieldOf(t, root); text != fd.server.URL+"/auth/connect/"+pairTestToken {
+		t.Fatalf("the field holds %q before the pairing, want its link", text)
+	}
+	if err := tt.Click("Trust and pair"); err != nil {
+		t.Fatalf("Click(Trust and pair): %v", err)
+	}
+	pairWaitUntil(t, tt, "the pairing", func() bool { return root.Service().Status().Session == app.Paired })
+	settle(tt)
+	if root.linkText != "" {
+		t.Errorf("the field holds %q after its link paired the phone", root.linkText)
+	}
+	if !root.App().Push(app.Page{Kind: app.PagePair}) {
+		t.Fatal("Push refused the pairing page")
+	}
+	settle(tt)
+	if text, connects := pairFieldOf(t, root); text != "" || connects {
+		t.Errorf("the form of a new link has %q in the field, and Connect can be pressed: %t; want an empty field and a button that waits", text, connects)
+	}
+}
+
+// TestDisconnectingEmptiesTheFieldOfTheLink checks that the link of the field, of the computer that the phone
+// forgets, is not there when the phone shows the pairing page again.
+func TestDisconnectingEmptiesTheFieldOfTheLink(t *testing.T) {
+	fd := newPairDesktop(t)
+	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
+	pairStartService(t, root)
+	window := ui.NewTester(root.View, 480, 900)
+	pairWaitUntil(t, window, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
+	root.linkText = fd.server.URL + "/auth/connect/" + pairTestToken
+	tt := ui.NewTester(phoneGroupView(root), 480, 900)
+	if err := tt.Click("Disconnect"); err != nil {
+		t.Fatalf("Click(Disconnect): %v", err)
+	}
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneOutTitle"))
+	if root.linkText == "" {
+		t.Error("the field was emptied before the confirmation")
+	}
+	if err := tt.Click("Disconnect"); err != nil {
+		t.Fatalf("Click(Disconnect) to confirm: %v", err)
+	}
+	pairWaitUntil(t, tt, "the disconnection", func() bool { return root.Service().Status().Session == app.Unpaired })
+	pairWaitUntil(t, window, "the pairing page", func() bool { return root.App().Screen() == app.ScreenPairing })
+	if text, connects := pairFieldOf(t, root); text != "" || connects {
+		t.Errorf("the pairing page has %q in the field, and Connect can be pressed: %t; want an empty field and a button that waits", text, connects)
+	}
 }
 
 // TestAFailedProbeSaysWhyInTheDialog checks that a computer that does not answer is
