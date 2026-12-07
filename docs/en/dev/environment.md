@@ -54,7 +54,7 @@ CLI](https://github.com/devcontainers/cli) open it. The image is for x86-64, lik
 the archives it installs; Docker runs it under emulation on another processor.
 
 In VS Code, open the repository and run *Dev Containers: Reopen in Container*. From a
-terminal, with Docker running:
+terminal, with Docker running and Node.js 22.12 or later, which the CLI needs:
 
 ```sh
 npm install --global @devcontainers/cli

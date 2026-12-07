@@ -46,7 +46,7 @@ mygo CLI，以及 Docker。它构建在开发容器的 Ubuntu 26.04 镜像上（
 [开发容器 CLI](https://github.com/devcontainers/cli) 都能打开它。镜像面向 x86-64，与它所装的压缩包一致；
 在别的处理器上，Docker 以模拟方式运行它。
 
-在 VS Code 里打开仓库，运行 *Dev Containers: Reopen in Container*（在容器中重新打开）。在终端里，Docker 运行时：
+在 VS Code 里打开仓库，运行 *Dev Containers: Reopen in Container*（在容器中重新打开）。在终端里，Docker 运行时，用 Node.js 22.12 或更高版本（CLI 需要它）：
 
 ```sh
 npm install --global @devcontainers/cli
