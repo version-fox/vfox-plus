@@ -619,8 +619,10 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
    With an update mirror in the settings, the script and what it downloads come through the mirror, as the quick start says:
    the script from `<mirror>https://raw.githubusercontent.com/…` and
    `--vfox-installer-github-base-url=<mirror>https://github.com`; the mirror is then trusted with a script that runs as it is,
-   which the dialog says too. A mirror that is not an address of the web is left out. (`MirrorURL` of the update package puts
-   the prefix before the address, with a slash between.)
+   which the dialog says too. A mirror that is not an `https://` address is left out, and the command goes to GitHub as it does
+   without one: the script is piped into `bash` as it is, so it is not fetched over a channel that anyone on the path can change,
+   and an `http://` mirror, which the settings accept for the downloads that the application checks by their digest, is not one.
+   (`MirrorURL` of the update package puts the prefix before the address, with a slash between.)
 
    A way counts wherever a shell finds its program: WinGet through its app execution alias in `Microsoft\WindowsApps`, which
    the commands of SDKs leave out. Whether the commands of an environment run as root, which `sudo` and the AUR depend on, is

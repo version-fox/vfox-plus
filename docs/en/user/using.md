@@ -598,7 +598,9 @@ administrator. That is the default. Below it are the other ways to install vfox 
 terminal, each with a note and a script to copy, those that need no administrator
 first: vfox's own install script (`--user`, into `~/.local/bin`, in the version that is
 shown; it checks no digest of what it downloads, and goes through your update mirror
-when you set one), Homebrew and Scoop, where the computer has them. **More ways**
+when you set one that is an `https://` address, never through one that is `http://`,
+since a script that runs as it is must not be fetched in the clear), Homebrew and
+Scoop, where the computer has them. **More ways**
 opens those that need an administrator: apt, dnf, yum and the AUR with `sudo`, whose
 repositories of vfox sign no packages, and WinGet, whose package installs for the whole
 machine. Then activate vfox in your shell under

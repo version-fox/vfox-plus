@@ -272,7 +272,8 @@ Git Bash（随 Git for Windows 安装）会在 vfox 收到参数之前，改写�
 **安装 vfox**（或**更新 vfox**）先说明最新版本和安装位置，再动手：vfox-plus 下载官方压缩包，仅当其 SHA-256 与 GitHub
 公布的一致才保留，把 `vfox` 放到 `~/.local/bin`（Windows 上为 `%LOCALAPPDATA%\Programs\vfox`），不需要管理员权限。这是默认做法。
 它下面是在终端里安装 vfox 的其他方式，每种带一句说明和可复制的脚本，不需要管理员的在前：vfox 自己的安装脚本（`--user`，装进
-`~/.local/bin`，版本就是所显示的版本；它不核对下载内容的摘要，设置了更新镜像时会经由镜像）、Homebrew 与 Scoop（电脑上有才列出）。
+`~/.local/bin`，版本就是所显示的版本；它不核对下载内容的摘要，设置了 `https://` 开头的更新镜像时会经由镜像，
+`http://` 开头的镜像从不经由，因为会原样运行的脚本不能在明文通道里获取）、Homebrew 与 Scoop（电脑上有才列出）。
 **更多方式**展开的是需要管理员的：用 `sudo` 的 apt、dnf、yum 和 AUR（它们的 vfox 仓库不签名软件包），以及为整台机器安装的 WinGet。
 之后在[终端](#总览)里为你的 Shell 激活 vfox；vfox 所在的文件夹不在任何 `PATH` 里时，写入的那一行按完整路径调用 vfox。
 电脑上的 vfox+ 足够新时，网页界面与手机端应用也提供同样的功能。

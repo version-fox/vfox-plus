@@ -386,7 +386,8 @@ func TestTheInstallScriptOfVfox(t *testing.T) {
 }
 
 // With an update mirror, both the script and what it downloads come through it, as the
-// quick start of vfox says it.
+// quick start of vfox says it, when the mirror is an https address: the script is piped
+// into bash as it is, so a channel that anyone on the path can change does not carry it.
 func TestTheInstallScriptThroughAMirror(t *testing.T) {
 	for _, c := range []struct{ mirror, want string }{
 		{
@@ -396,7 +397,7 @@ func TestTheInstallScriptThroughAMirror(t *testing.T) {
 		},
 		// The prefix ends in a slash whether the settings say so or not.
 		{" https://gh-proxy.org ", `https://gh-proxy.org/https://raw.githubusercontent.com/`},
-		{"http://proxy.lan:8080/gh/", `curl -sSL http://proxy.lan:8080/gh/https://raw.githubusercontent.com/`},
+		{"https://proxy.lan:8080/gh/", `curl -sSL https://proxy.lan:8080/gh/https://raw.githubusercontent.com/`},
 		// What a shell would take for more than a word is quoted.
 		{"https://mirror.example/?u=", `curl -sSL 'https://mirror.example/?u=/https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh' | `},
 		{"https://m.example/a b", ""},
@@ -404,12 +405,20 @@ func TestTheInstallScriptThroughAMirror(t *testing.T) {
 		{"https://m.example/x;touch", `'https://m.example/x;touch/https://raw.githubusercontent.com/`},
 		// None of these is a prefix of an address of the web.
 		{"gh-proxy.org", ""}, {"ftp://gh-proxy.org/", ""}, {"https://", ""}, {"file:///tmp/", ""}, {"https://m.example/a\nb", ""}, {"", ""},
+		// A mirror at an http address is one of the settings, which serves the downloads that the application checks by their
+		// digest, but it is not a channel for a script that runs unchecked: the command goes to GitHub, as with no mirror.
+		{"http://proxy.lan:8080/gh/", ""}, {"http://gh-proxy.org/", ""}, {" http://gh-proxy.org ", ""}, {"HTTP://gh-proxy.org/", ""},
+		{"http:/gh-proxy.org/", ""}, {"https:/gh-proxy.org/", ""},
 	} {
 		got := vfoxinstall.Commands("linux", has("bash", "curl"), vfoxinstall.Options{Release: release, Mirror: c.mirror})
 		if len(got) != 1 {
 			t.Fatalf("%q: %+v", c.mirror, got)
 		}
 		command := got[0]
+		// Whatever the settings say, what is piped into bash is not fetched in the clear.
+		if strings.Contains(strings.ToLower(command.Script), "http://") {
+			t.Errorf("%q: the script is fetched over http: %q", c.mirror, command.Script)
+		}
 		if c.want == "" {
 			// A mirror that is not one is as no mirror: the script of GitHub.
 			plain := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`
