@@ -124,6 +124,7 @@ var commands = []command{
 	{name: "check-ci", run: release.CheckCIRun, summary: "check that the workflows that test the code have passed for the released commit"},
 	{name: "check-coauthors", run: coauthors.Run, summary: "refuse a commit that names an AI agent or tool as its co-author"},
 	{name: "check-assets", run: release.CheckAssetsRun, summary: "check the files that a release uploads, and print them"},
+	{name: "check-settings", run: release.CheckSettingsRun, summary: "check the settings of the repository on GitHub that the release relies on (see docs/en/dev/repository-settings.md)"},
 	{name: "install-check", run: msixinstall.Run, summary: "install the packages of a release on Windows and check the install and the removal (replaces the PowerShell steps of mygo.yml)"},
 }
 

@@ -132,6 +132,49 @@ func CheckCIRun(args []string) error {
 	return nil
 }
 
+// checkSettingsTimeout bounds all the requests of check-settings.
+const checkSettingsTimeout = time.Minute
+
+// CheckSettingsRun is vfxtool check-settings: it reads the settings of the repository on GitHub that the release relies on
+// (ReleaseSettings, docs/en/dev/repository-settings.md), prints those that hold, and reports each one that does not as an error
+// of the workflow. Its requests read and change nothing; GH_TOKEN, when it is set, raises the number that GitHub answers.
+func CheckSettingsRun(args []string) error {
+	fs := flag.NewFlagSet("check-settings", flag.ContinueOnError)
+	repository := os.Getenv("GITHUB_REPOSITORY")
+	if repository == "" {
+		repository = "version-fox/vfox-plus"
+	}
+	fs.StringVar(&repository, "repository", repository, "the repository, as OWNER/NAME (GITHUB_REPOSITORY)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return reported(fmt.Errorf("check-settings takes no operand, and was given %q", fs.Args()))
+	}
+	reader, err := newGitHubSettings(repository, os.Getenv("GH_TOKEN"), os.Getenv("GITHUB_API_URL"))
+	if err != nil {
+		return reported(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), checkSettingsTimeout)
+	defer cancel()
+	report, err := CheckSettings(ctx, reader, ReleaseSettings)
+	if err != nil {
+		return reported(err)
+	}
+	for _, line := range report.Holds {
+		fmt.Printf("holds: %s\n", line)
+	}
+	for _, line := range report.Drifts {
+		fmt.Fprintf(os.Stderr, "::error::%s\n", line)
+	}
+	if len(report.Drifts) > 0 {
+		return reported(fmt.Errorf("%d of the settings of %s that the release relies on are not as docs/en/dev/repository-settings.md says",
+			len(report.Drifts), repository))
+	}
+	fmt.Printf("The settings of %s that the release relies on are as docs/en/dev/repository-settings.md says.\n", repository)
+	return nil
+}
+
 // CheckAssetsRun is vfxtool check-assets: it prints the files that a release of the
 // version uploads, one per line.
 func CheckAssetsRun(args []string) error {
