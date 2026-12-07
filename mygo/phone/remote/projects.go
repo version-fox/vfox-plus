@@ -23,6 +23,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
+
+	"github.com/version-fox/vfox-plus/mygo/core"
 )
 
 // Sources of a project, in Project.Source.
@@ -83,8 +86,10 @@ type ProjectTool struct {
 	// Candidates are installed versions that the project could use instead of a
 	// version that vfox cannot use, newest first.
 	Candidates []string `json:"candidates,omitempty"`
-	// Refused says why vfox may not be asked to install the tool, empty where it
-	// may: RefusedPath or RefusedName.
+	// Refused says why the computer says that vfox may not be asked to install the
+	// tool, empty where it says nothing: RefusedPath or RefusedName. A computer from
+	// before it said so leaves it empty for every tool; Refusal is what the phone goes
+	// by.
 	Refused string `json:"refused,omitempty"`
 }
 
@@ -100,10 +105,39 @@ const (
 // Missing reports whether vfox cannot put a version in effect in the project.
 func (t ProjectTool) Missing() bool { return t.Current == "" }
 
+// Refusal says why vfox may not be asked to install the tool, and is empty where it
+// may. It is what the computer says (Refused) and, where the computer says nothing, as
+// one from before it refused such tools does, RefusedPath for a plugin or a version that
+// is a path (core.IsPath), which vfox takes into the paths of its folders and removes
+// the folder of: the phone asks for no such tool, whatever the computer answers. A name
+// that is not a path but one that vfox does not take is left to the computer, whose
+// answer to the request says so.
+func (t ProjectTool) Refusal() string {
+	switch {
+	case t.Refused != "":
+		return t.Refused
+	case core.IsPath(t.Sdk) || core.IsPath(t.Required):
+		return RefusedPath
+	}
+	return ""
+}
+
 // Installable reports whether installing Required is what puts the tool right: it
 // is missing, no installed version stands for it, and vfox may be asked for it.
 func (t ProjectTool) Installable() bool {
-	return t.Missing() && len(t.Candidates) == 0 && t.Refused == ""
+	return t.Missing() && len(t.Candidates) == 0 && t.Refusal() == ""
+}
+
+// Unguarded reports whether the computer would install a tool that the phone refuses to:
+// the computer did not refuse it, as one from before it refused such tools does not. Asked
+// to install what the project misses (Client.InstallProject), it takes the tools from the
+// project itself and installs each that is missing and has no installed version to stand
+// for it, so the phone leaves that request to a project whose tools the computer guards
+// as it does.
+func (p Project) Unguarded() bool {
+	return slices.ContainsFunc(p.Tools, func(t ProjectTool) bool {
+		return t.Missing() && len(t.Candidates) == 0 && t.Refused == "" && t.Refusal() != ""
+	})
 }
 
 // Detected is an SDK that is on the computer, which a plugin found and vfox can

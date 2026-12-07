@@ -329,7 +329,10 @@ func (f *sdkFake) serveProjects(w http.ResponseWriter, req *http.Request, body [
 		queued := []remote.Task{}
 		project, _ := f.Projects.Find(request.Path)
 		for _, tool := range project.Tools {
-			if tool.Installable() {
+			// What the computer says it refuses (Refused) and nothing else, as the computer does that has no
+			// check of its own beside it: the phone's own check (ProjectTool.Refusal) must not be what keeps a
+			// tool out of the tasks of these tests.
+			if tool.Missing() && len(tool.Candidates) == 0 && tool.Refused == "" {
 				queued = append(queued, f.queueLocked(remote.OperationInstall, tool.Sdk, tool.Required))
 			}
 		}

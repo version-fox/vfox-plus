@@ -223,8 +223,14 @@ func usingTask(tasks []remote.Task, environment, path, sdk string) (remote.Task,
 }
 
 // installable counts the versions of a project that only installing puts right, and
-// those of them that a task installs now.
+// those of them that a task installs now. It counts none for a project whose tools the
+// computer does not guard as the phone does (remote.Project.Unguarded): what asks the
+// computer to install what the project misses would have it install the tools that the
+// phone refuses too, and each tool that may be installed has its own button instead.
 func (r *Root) installable(project remote.Project) (count, installing int) {
+	if project.Unguarded() {
+		return 0, 0
+	}
 	tasks, _ := r.service.Tasks().Value()
 	environment := r.service.Selected()
 	for _, tool := range project.Tools {

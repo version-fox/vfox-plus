@@ -17,6 +17,7 @@ package screens
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -279,6 +280,82 @@ func TestAToolThatTheComputerRefusesSaysWhyAndIsNotInstalled(t *testing.T) {
 		t.Errorf("an installation is offered: %q", tt.Texts())
 	}
 	sdkShot(t, tt, "project-refused")
+}
+
+// A computer from before it said which tools it refuses leaves `refused` out of every tool, and a
+// .vfox.toml may name anything: the phone offers no installation of a version that is a path, and
+// sends none, whatever the computer answers.
+func TestAToolWhoseVersionIsAPathIsNotInstalledThoughTheComputerDoesNotRefuseIt(t *testing.T) {
+	fake := projectFake(t)
+	fake.Projects = &remote.Projects{Projects: []remote.Project{
+		{Path: "/home/me/bad", Name: "bad", Source: remote.ProjectAdded, File: true, Missing: 1, Tools: []remote.ProjectTool{
+			{Sdk: "testsdk", Required: "x/../../../../Documents", Plugin: true},
+		}},
+	}}
+	root, tt := projectWindow(t, fake)
+	projectOpen(t, root, tt, "/home/me/bad")
+	sdkWaitText(t, tt, "testsdk x/../../../../Documents")
+	const why = "Refused: with a path as a name or version, vfox could delete other folders"
+	if !sdkHasText(tt, why) {
+		t.Errorf("the page does not say why the tool is not installed; the frame shows %q", tt.Texts())
+	}
+	for _, offered := range []string{"Install", "Install missing (1)"} {
+		if sdkHasText(tt, offered) || tt.Click(offered) == nil {
+			t.Errorf("the page offers %q for a version that is a path", offered)
+		}
+	}
+	// The overview lists the project that misses a version, and offers no installation either.
+	root.App().Pop()
+	root.App().SelectTab(app.TabOverview)
+	sdkWaitText(t, tt, "bad: 1 version is missing")
+	sdkSettle(tt)
+	if sdkHasText(tt, "Install") || tt.Click("Install") == nil {
+		t.Errorf("the overview offers to install a version that is a path; the frame shows %q", tt.Texts())
+	}
+	sdkSettle(tt)
+	if posts := fake.Requests(http.MethodPost, "/api/"); len(posts) != 0 {
+		t.Errorf("the phone asked the computer for %+v", posts)
+	}
+}
+
+// Asked to install what a project misses, a computer that does not refuse a version that is a path
+// installs it with the others, for it takes the tools from the project: the phone then asks for the
+// tools that may be installed one by one, by their own buttons, and not for the project.
+func TestAProjectWithAToolThatIsAPathIsInstalledToolByToolWhereTheComputerDoesNotRefuseIt(t *testing.T) {
+	fake := projectFake(t)
+	fake.Projects = &remote.Projects{Projects: []remote.Project{
+		{Path: "/home/me/mixed", Name: "mixed", Source: remote.ProjectAdded, File: true, Missing: 2, Tools: []remote.ProjectTool{
+			{Sdk: "golang", Required: "1.28.1", Plugin: true},
+			{Sdk: "testsdk", Required: "x/../../../../Documents", Plugin: true},
+		}},
+	}}
+	root, tt := projectWindow(t, fake)
+	projectOpen(t, root, tt, "/home/me/mixed")
+	sdkWaitText(t, tt, "golang 1.28.1")
+	for _, text := range tt.Texts() {
+		if strings.HasPrefix(text, "Install missing") {
+			t.Errorf("the page asks the computer to install what the project misses (%q); the frame shows %q", text, tt.Texts())
+		}
+	}
+	if !sdkHasText(tt, "Refused: with a path as a name or version, vfox could delete other folders") {
+		t.Errorf("the page does not say why the tool is not installed; the frame shows %q", tt.Texts())
+	}
+	// The one button of the page installs the tool that may be installed.
+	if err := tt.Click("Install"); err != nil {
+		t.Fatalf("Click(Install): %v; the frame shows %q", err, tt.Texts())
+	}
+	sdkWait(t, tt, "the tool is not installed", func() bool { return len(sdkTaskRequests(t, fake)) == 1 })
+	want := remote.TaskRequest{Operation: remote.RequestInstall, Sdk: "golang", Version: "1.28.1"}
+	if got := sdkTaskRequests(t, fake)[0]; got != want {
+		t.Errorf("the task is %+v, want %+v", got, want)
+	}
+	sdkSettle(tt)
+	if posts := fake.Requests(http.MethodPost, "/api/projects/install"); len(posts) != 0 {
+		t.Errorf("the phone asked the computer to install what the project misses: %+v", posts)
+	}
+	if got := len(sdkTaskRequests(t, fake)); got != 1 {
+		t.Errorf("%d tasks, want the one of golang", got)
+	}
 }
 
 func TestToolStatesInChinese(t *testing.T) {
