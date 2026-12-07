@@ -21,8 +21,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"sync"
+
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
 // NewFileServerStore keeps the server record as JSON in the file at path, with
@@ -51,30 +52,10 @@ func (f *file) read() ([]byte, error) {
 	return os.ReadFile(f.path) //nolint:gosec // The path is chosen by the app, not by a user of the file.
 }
 
-// write replaces the content of the file. The temporary file is created with
-// mode 0600 and renamed over the file, so the final file has that mode too.
+// write replaces the content of the file, whole, with a file of mode 0600 (see
+// atomicfile).
 func (f *file) write(content []byte) error {
-	dir := filepath.Dir(f.path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(dir, filepath.Base(f.path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(temp.Name()) }()
-	if _, err := temp.Write(content); err != nil {
-		_ = temp.Close()
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		_ = temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), f.path)
+	return atomicfile.WriteFile(f.path, content, atomicfile.Options{DirPerm: 0o700})
 }
 
 // remove deletes the file; a missing file is not an error.

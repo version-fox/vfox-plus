@@ -27,6 +27,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
 // cloudflaredVersion is the cloudflared release that the public tunnel runs.
@@ -229,32 +231,18 @@ func downloadProgramOnce(ctx context.Context, url, name, want, path string) erro
 	if response.StatusCode != http.StatusOK {
 		return statusError{code: response.StatusCode, url: url}
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".cloudflared-*")
+	// The program must be executable by its owner.
+	file, err := atomicfile.Create(path, atomicfile.Options{Perm: 0o700})
 	if err != nil {
 		return err
 	}
-	temporary := file.Name()
-	defer func() { _ = os.Remove(temporary) }()
+	defer file.Discard()
 	sum := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(file, sum), response.Body); err != nil {
-		_ = file.Close()
 		return fmt.Errorf("download %s: %w", url, err)
-	}
-	if err := file.Close(); err != nil {
-		return err
 	}
 	if got := hex.EncodeToString(sum.Sum(nil)); got != want {
 		return fmt.Errorf("%s: %w: %s, want %s", name, errChecksum, got, want)
 	}
-	if err := os.Chmod(temporary, 0o700); err != nil { //nolint:gosec // The program must be executable by its owner.
-		return err
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		// Windows does not replace an existing file with a rename.
-		if removeErr := os.Remove(path); removeErr != nil {
-			return err
-		}
-		return os.Rename(temporary, path)
-	}
-	return nil
+	return file.Commit()
 }

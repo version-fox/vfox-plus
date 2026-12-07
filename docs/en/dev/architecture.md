@@ -250,6 +250,15 @@ variables it needs: it keeps nothing in the folder that it was started in. The l
 A `settings.json` that is a link, such as one to a file that a dotfile manager keeps, is written through:
 the link stays, and the file that it leads to is replaced, with the mode that it had.
 
+The settings, the cache of the online directory of the profiles, what the gateway remembers, the records of the
+phone app, `cloudflared`, the vfox that the application installs and the files of an update are written the same
+way, by [`mygo/internal/atomicfile`](../../../mygo/internal/atomicfile/atomicfile.go): into a new file in the folder of
+the file, which is synced to the disk and then renamed over it, so that a crash leaves the old content or the new
+one and never a part of it. The links are followed, except to a vfox that the application installs, which replaces a
+link with the program as the installation in an environment does. On Windows, where another program that holds a
+file open for a moment, such as a scanner of viruses, keeps it from being replaced, the rename is tried again for
+two seconds, and a file that is read-only is replaced as on Linux.
+
 The file may start with a byte order mark, as some editors of Windows write it (UTF-8, or the UTF-16
 of PowerShell). A file that cannot be used, because it is not a JSON object or cannot be read, is not
 replaced when the next setting is saved: it is renamed `settings.json.invalid-<date>-<time>`, the

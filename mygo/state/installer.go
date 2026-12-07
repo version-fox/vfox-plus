@@ -40,6 +40,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/update"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/core/vfoxinstall"
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
 // InstallPhase is where installing vfox stands.
@@ -417,27 +418,23 @@ func writeProgram(ctx context.Context, runner core.ProcessRunner, path string, c
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
 		return fmt.Errorf("%s is a folder", path)
 	}
-	extension := filepath.Ext(path)
-	file, err := os.CreateTemp(directory, ".vfox-plus-*"+extension)
+	// A link at path, which may lead to the copy of a package manager, is replaced, as
+	// env.InstallProgram replaces it on another machine.
+	file, err := atomicfile.Create(path, atomicfile.Options{Perm: 0o755, ReplaceLink: true, Pattern: ".vfox-plus-*" + filepath.Ext(path)})
 	if err != nil {
 		return err
 	}
-	temporary := file.Name()
-	defer func() { _ = os.Remove(temporary) }()
-	_, err = file.Write(content)
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
+	defer file.Discard()
+	if _, err := file.Write(content); err != nil {
 		return err
 	}
-	if err := os.Chmod(temporary, 0o755); err != nil { //nolint:gosec // A program of the user.
+	if err := file.Close(); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	output, err := runner.Run(temporary, []string{"--version"}, core.ProcessOptions{WorkingDirectory: directory})
+	output, err := runner.Run(file.Name(), []string{"--version"}, core.ProcessOptions{WorkingDirectory: directory})
 	var start *core.ProcessStartError
 	switch {
 	case errors.As(err, &start), errors.Is(err, exec.ErrNotFound):
@@ -447,7 +444,7 @@ func writeProgram(ctx context.Context, runner core.ProcessRunner, path string, c
 	case output.ExitCode != 0:
 		return fmt.Errorf("the program does not run on this machine: exit code %d", output.ExitCode)
 	}
-	if err := os.Rename(temporary, path); err != nil {
+	if err := file.Commit(); err != nil {
 		return fmt.Errorf("replacing %s, which may be running: %w", path, err)
 	}
 	return nil

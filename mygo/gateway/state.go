@@ -19,6 +19,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
 // stateFileName is the file of the directory that holds what the gateway remembers of the instance.
@@ -62,26 +64,5 @@ func saveState(dir string, state saved) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(dir, stateFileName+".*")
-	if err != nil {
-		return err
-	}
-	name := file.Name()
-	if _, err := file.Write(append(content, '\n')); err != nil {
-		_ = file.Close()
-		_ = os.Remove(name)
-		return err
-	}
-	if err := file.Close(); err != nil {
-		_ = os.Remove(name)
-		return err
-	}
-	if err := os.Rename(name, filepath.Join(dir, stateFileName)); err != nil {
-		_ = os.Remove(name)
-		return err
-	}
-	return nil
+	return atomicfile.WriteFile(filepath.Join(dir, stateFileName), append(content, '\n'), atomicfile.Options{DirPerm: 0o700})
 }

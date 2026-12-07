@@ -841,11 +841,12 @@ jobs:
           go test -count=1 -v -run 'TheSSHOfTheSystem|AClosedQuestion|ThroughAJumpHost|QuestionsThatWait' ./core/env/
       - name: Test the processes and the settings of Windows
         # The tests of the process that ends with the application (core.StartBound) run here as well: the job that does it on
-        # Windows is code that only a machine of Windows runs, and Linux runs the others with the unit tests.
+        # Windows is code that only a machine of Windows runs, and Linux runs the others with the unit tests. So do the tests
+        # of the rename that replaces a file that another program holds open for a moment (internal/atomicfile).
         if: runner.os == 'Windows'
         working-directory: mygo
         shell: bash
-        run: go test -count=1 -v -run 'Windows|Console|Bound' ./core/ ./core/settings/
+        run: go test -count=1 -v -run 'Windows|Console|Bound' ./core/ ./core/settings/ ./internal/atomicfile/
       - name: Test the lock of the tasks
         working-directory: mygo
         shell: bash

@@ -53,6 +53,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
 // Repository is the GitHub repository releases are read from.
@@ -476,11 +478,14 @@ func downloadOne(ctx context.Context, client *http.Client, address, name, direct
 			_ = os.RemoveAll(folder)
 		}
 	}()
-	partial := filepath.Join(folder, name+".part")
-	file, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // A new file in the folder that was just made, under the name of the asset.
+	// What is on its way is a partial file, which has the name of the asset only once it
+	// matches.
+	final := filepath.Join(folder, name)
+	file, err := atomicfile.Create(final, atomicfile.Options{})
 	if err != nil {
 		return "", err
 	}
+	defer file.Discard()
 	digest := sha256.New()
 	writer := io.MultiWriter(file, digest)
 	total := response.ContentLength
@@ -490,7 +495,6 @@ func downloadOne(ctx context.Context, client *http.Client, address, name, direct
 	// is exactly as long as it can be.
 	body := io.LimitReader(response.Body, limit+1)
 	_, err = func() (int64, error) {
-		defer func() { _ = file.Close() }()
 		for {
 			n, readErr := body.Read(buffer)
 			if n > 0 {
@@ -524,8 +528,7 @@ func downloadOne(ctx context.Context, client *http.Client, address, name, direct
 		return "", fmt.Errorf("the download does not match the sha256 GitHub publishes: got %s, want %s", got, want)
 	}
 	// Only what matches has the name of the asset.
-	final := filepath.Join(folder, name)
-	if err := os.Rename(partial, final); err != nil {
+	if err := file.Commit(); err != nil {
 		return "", err
 	}
 	kept = true

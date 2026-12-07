@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core/update"
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
 // CatalogURL is the online directory: shared/profile of the repository of the
@@ -292,19 +293,5 @@ func (c *Catalog) fetch(ctx context.Context, mirror, name string) ([]byte, error
 
 // writeFile replaces a file at once, so that nobody reads half of it.
 func writeFile(name string, content []byte) error {
-	temporary, err := os.CreateTemp(filepath.Dir(name), ".profile-*")
-	if err != nil {
-		return err
-	}
-	_, err = temporary.Write(content)
-	if closeErr := temporary.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(temporary.Name(), name)
-	}
-	if err != nil {
-		_ = os.Remove(temporary.Name())
-	}
-	return err
+	return atomicfile.WriteFile(name, content, atomicfile.Options{})
 }
