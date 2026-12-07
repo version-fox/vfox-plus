@@ -506,7 +506,10 @@ prefix `zh-` in Simplified Chinese), and the web interface on a phone: `web-conn
 there to look at when the interface changes; nothing links them.
 
 **The web interface.** Render it with the end-to-end build of the application, in a virtual
-display, and headless Chrome, in a language pinned for the picture. `vfxtool webheap` takes the screenshot of the page
+display, and headless Chrome, in a language pinned for the picture, with the locale `C.UTF-8`
+(`export LC_ALL=C.UTF-8`), as CI runs the web check: the pages fall back to `system-ui` and `monospace`,
+which Chrome asks fontconfig for by the language of the locale, so that in a Chinese locale even the
+English pages are drawn in a Chinese font. `vfxtool webheap` takes the screenshot of the page
 that `--tab` opens (`overview`, `projects`, `toolchain`, `registry`, `tasks`, `settings`) or of a scene
 that `--scene` plays: `home`, `map` (the overview scrolled to what is in use, which a window as high as a phone's
 shows under what needs attention), `project`, `connections`, `connections-pair`, `flutter-chips`, `java-available`,
@@ -655,14 +658,15 @@ command stops before it starts anything, and says so, when the computer lacks th
 
 ```sh
 go -C mygo build -o /tmp/vfox-plus-gateway ./cmd/vfox-plus-gateway
-unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
+LC_ALL=C.UTF-8 unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
   xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
   /tmp/vfxtool gateway-shots --binary /tmp/vfox-plus-gateway --output /tmp/gateway-shots /tmp/vfox-plus-e2e'
 ```
 
 (The build of the application is the one above, run from the root of the repository, which the
 command needs for the fixtures of the fake vfox; `--chrome` names the Chrome as it does for `webheap`, and
-`--no-sandbox` makes it go without its sandbox as it does there.)
+`--no-sandbox` makes it go without its sandbox as it does there. The locale is that of the pictures of the
+web interface, for the same reason.)
 
 **Android.** The pictures of the [guide to the phone app](../user/android.md) come from a run of the
 `emulator` job of [`phone.yml`](../../../.github/workflows/phone.yml) that is started by hand (*Run
@@ -834,11 +838,12 @@ that its server refused, which the console of DevTools shows, but for those that
 `--output DIR` it writes the census of every screen, the pictures of the screens over a budget and of a step that
 failed, and `summary.txt`, which the job keeps as the artifact `web-check` when it fails. On a computer of 16 cores
 the run took 134 seconds, of which the census took 129, its four blocks of two minutes each at once (one after the
-other they took nine minutes). Run it as the job does (the build of the application and of the gateway as in
+other they took nine minutes). Run it as the job does, in the locale of the job, since the lines that the budgets
+count depend on the fonts that it chooses (the build of the application and of the gateway as in
 [Screenshots](#screenshots)):
 
 ```sh
-xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+LC_ALL=C.UTF-8 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
   /tmp/vfxtool web-check --binary /tmp/vfox-plus-gateway --output /tmp/web-check /tmp/vfox-plus-e2e
 ```
 
@@ -847,7 +852,7 @@ something else listens on that port, run it in a network namespace of its own, w
 (`unshare -rn`, as for [the pictures of the gateway](#screenshots)):
 
 ```sh
-unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
+LC_ALL=C.UTF-8 unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
   VFOX_PLUS_E2E_ADDRESSES=192.168.1.20 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
   /tmp/vfxtool web-check --binary /tmp/vfox-plus-gateway --output /tmp/web-check /tmp/vfox-plus-e2e'
 ```
