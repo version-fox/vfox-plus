@@ -28,7 +28,6 @@ on:
       - .github/devcontainer-cli/**
       - mygo/versions.env
       - mygo/phone/versions.env
-      - shared/scripts/download-release-asset.sh
       - shared/scripts/android-build.sh
       - shared/scripts/maven-central-mirror.gradle
       - .github/workflows/devcontainer.yml
@@ -38,7 +37,6 @@ on:
       - .github/devcontainer-cli/**
       - mygo/versions.env
       - mygo/phone/versions.env
-      - shared/scripts/download-release-asset.sh
       - shared/scripts/android-build.sh
       - shared/scripts/maven-central-mirror.gradle
       - .github/workflows/devcontainer.yml

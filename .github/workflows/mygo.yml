@@ -104,14 +104,13 @@ jobs:
         with:
           packages: ${{ env.LINUX_PACKAGES }}
       - name: Install golangci-lint
+        # The archive of its release, through the API of GitHub (gh), checked against the checksum of mygo/versions.env.
         env:
-          # Raises the API rate limit of the fallback in the script.
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64"
-          shared/scripts/download-release-asset.sh \
-            golangci/golangci-lint "v$GOLANGCI_LINT_VERSION" "$archive.tar.gz" \
-            "$RUNNER_TEMP/$archive.tar.gz" "$GOLANGCI_LINT_SHA256"
+          gh release download "v$GOLANGCI_LINT_VERSION" --repo golangci/golangci-lint --pattern "$archive.tar.gz" --dir "$RUNNER_TEMP"
+          echo "$GOLANGCI_LINT_SHA256  $RUNNER_TEMP/$archive.tar.gz" | sha256sum --check --strict -
           tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -236,9 +235,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="vfox_${VFOX_VERSION}_linux_x86_64"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" \
-            "$RUNNER_TEMP/$archive.tar.gz" "$VFOX_SHA256"
+          gh release download "v$VFOX_VERSION" --repo version-fox/vfox --pattern "$archive.tar.gz" --dir "$RUNNER_TEMP"
+          echo "$VFOX_SHA256  $RUNNER_TEMP/$archive.tar.gz" | sha256sum --check --strict -
           tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
           echo "VFOX_PLUS_E2E_VFOX=$RUNNER_TEMP/$archive/vfox" >> "$GITHUB_ENV"
       - name: Test with development containers
@@ -507,14 +505,12 @@ jobs:
         run: |
           temp="$(cygpath -u "$RUNNER_TEMP")"
           archive="vfox_${VFOX_VERSION}_linux_x86_64"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" "$temp/$archive.tar.gz" "$VFOX_SHA256"
+          # And vfox of Windows, which the test of the installed package installs.
+          windows="vfox_${VFOX_VERSION}_windows_x86_64.zip"
+          gh release download "v$VFOX_VERSION" --repo version-fox/vfox --pattern "$archive.tar.gz" --pattern "$windows" --dir "$RUNNER_TEMP"
+          printf '%s  %s\n' "$VFOX_SHA256" "$temp/$archive.tar.gz" "$VFOX_WINDOWS_SHA256" "$temp/$windows" | sha256sum --check --strict -
           mkdir -p "$temp/vfox"
           tar -xzf "$temp/$archive.tar.gz" -C "$temp/vfox" --strip-components 1 "$archive/vfox"
-          # vfox of Windows, which the test of the installed package installs.
-          windows="vfox_${VFOX_VERSION}_windows_x86_64.zip"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$windows" "$temp/$windows" "$VFOX_WINDOWS_SHA256"
           curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 600 \
             --output "$temp/alpine.tar.gz" \
             "https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION%.*}/releases/x86_64/alpine-minirootfs-$ALPINE_VERSION-x86_64.tar.gz"
@@ -698,9 +694,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="vfox_${VFOX_VERSION}_linux_x86_64"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" \
-            "$RUNNER_TEMP/$archive.tar.gz" "$VFOX_SHA256"
+          gh release download "v$VFOX_VERSION" --repo version-fox/vfox --pattern "$archive.tar.gz" --dir "$RUNNER_TEMP"
+          echo "$VFOX_SHA256  $RUNNER_TEMP/$archive.tar.gz" | sha256sum --check --strict -
           tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
           sudo install -m 755 "$RUNNER_TEMP/$archive/vfox" /usr/local/bin/vfox
       - name: Make the users and start an SSH server on localhost
@@ -832,9 +827,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VFOX_PLUS_TEST_SSH_CLIENT: ${{ runner.temp }}\openssh\OpenSSH-Win64\ssh.exe
         run: |
-          shared/scripts/download-release-asset.sh \
-            PowerShell/Win32-OpenSSH "v$OPENSSH_WINDOWS_VERSION" OpenSSH-Win64.zip \
-            "$RUNNER_TEMP/openssh.zip" "$OPENSSH_WINDOWS_SHA256"
+          gh release download "v$OPENSSH_WINDOWS_VERSION" --repo PowerShell/Win32-OpenSSH --pattern OpenSSH-Win64.zip --output "$RUNNER_TEMP/openssh.zip"
+          echo "$OPENSSH_WINDOWS_SHA256  $RUNNER_TEMP/openssh.zip" | sha256sum --check --strict -
           unzip -q "$RUNNER_TEMP/openssh.zip" -d "$RUNNER_TEMP/openssh"
           "$VFOX_PLUS_TEST_SSH_CLIENT" -V
           cd mygo
@@ -877,9 +871,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="vfox_${VFOX_VERSION}_macos_aarch64"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" \
-            "$RUNNER_TEMP/$archive.tar.gz" "$VFOX_MACOS_SHA256"
+          gh release download "v$VFOX_VERSION" --repo version-fox/vfox --pattern "$archive.tar.gz" --dir "$RUNNER_TEMP"
+          # macOS has shasum, which checks as sha256sum does, and no sha256sum.
+          echo "$VFOX_MACOS_SHA256  $RUNNER_TEMP/$archive.tar.gz" | shasum -a 256 --check --strict -
           mkdir -p "$RUNNER_TEMP/vfox"
           tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP/vfox"
           sudo mkdir -p /usr/local/bin
@@ -983,22 +977,21 @@ jobs:
         run: |
           temp="$RUNNER_TEMP"
           if [ "$RUNNER_OS" = Windows ]; then temp="$(cygpath -u "$RUNNER_TEMP")"; fi
-          # extract ARCHIVE DIRECTORY
-          extract() {
-            mkdir -p "$2"
-            case "$1" in
-              *.zip) unzip -q "$1" -d "$2" ;;
-              *) tar -xzf "$1" -C "$2" ;;
+          # macOS has shasum, which checks as sha256sum does, and no sha256sum.
+          check=(sha256sum)
+          if [ "$RUNNER_OS" = macOS ]; then check=(shasum -a 256); fi
+          # download REPOSITORY TAG ARCHIVE CHECKSUM DIRECTORY: the archive of a release, checked and unpacked.
+          download() {
+            gh release download "$2" --repo "$1" --pattern "$3" --dir "$RUNNER_TEMP"
+            echo "$4  $temp/$3" | "${check[@]}" --check --strict -
+            mkdir -p "$5"
+            case "$3" in
+              *.zip) unzip -q "$temp/$3" -d "$5" ;;
+              *) tar -xzf "$temp/$3" -C "$5" ;;
             esac
           }
-          archive="vfox_${VFOX_VERSION}_$VFOX_PLATFORM"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$archive" "$temp/$archive" "${!VFOX_CHECKSUM}"
-          extract "$temp/$archive" "$temp/vfox"
-          archive="nu-$NUSHELL_VERSION-$NUSHELL_PLATFORM"
-          shared/scripts/download-release-asset.sh \
-            nushell/nushell "$NUSHELL_VERSION" "$archive" "$temp/$archive" "${!NUSHELL_CHECKSUM}"
-          extract "$temp/$archive" "$temp/nushell"
+          download version-fox/vfox "v$VFOX_VERSION" "vfox_${VFOX_VERSION}_$VFOX_PLATFORM" "${!VFOX_CHECKSUM}" "$temp/vfox"
+          download nushell/nushell "$NUSHELL_VERSION" "nu-$NUSHELL_VERSION-$NUSHELL_PLATFORM" "${!NUSHELL_CHECKSUM}" "$temp/nushell"
           vfox="$(find "$temp/vfox" -type f \( -name vfox -o -name vfox.exe \) | head -n 1)"
           nushell="$(dirname "$(find "$temp/nushell" -type f \( -name nu -o -name nu.exe \) | head -n 1)")"
           if [ "$RUNNER_OS" = Windows ]; then vfox="$(cygpath -w "$vfox")"; nushell="$(cygpath -w "$nushell")"; fi

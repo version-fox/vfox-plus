@@ -364,7 +364,8 @@ var onlyCI = []difference{
 	{regexp.MustCompile(`^\[shared/tooling\] go build \./cmd/vfxtool -o PATH$`), "the vfxtool that the job runs: the sandbox runs it with go run"},
 	{regexp.MustCompile(`^\[\.\] git log --format=%ct -1$`), "the time of the commit, for reproducible packages: the copy of the " +
 		"sandbox has no history, and the sandbox gives the tasks SOURCE_DATE_EPOCH"},
-	{regexp.MustCompile(`^shared/scripts/download-release-asset\.sh `), "golangci-lint and vfox, which the image of the sandbox has"},
+	{regexp.MustCompile(`^gh release download |^sha256sum - --check --strict$`), "golangci-lint and vfox, which the image of the sandbox " +
+		"has: the job downloads the archives of their releases and checks them against their checksums"},
 	{regexp.MustCompile(`^grep mygo/versions\.env |^(echo|tar|mkdir|install|cp|ls|set|tee|uname|test|\[|exit|\.|sw_vers|cmd|tr)( |$)`),
 		"the work of the runner: it reads the pinned versions, unpacks the tools that it downloads, makes directories and " +
 			"copies files, keeps the output of a step, says what system it is, and reads the version, which the sandbox does in Go"},
