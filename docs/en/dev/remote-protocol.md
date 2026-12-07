@@ -93,6 +93,16 @@ learns the new one when it asks again in time. A device has the session of its l
 more: a renewal with the newer one ends the older at once, and revoking the device ends both. Once the ten minutes are over,
 the old session answers 401, and a device that never learned the new one has to pair again.
 
+Ten minutes is the time of the tries that the clients make by themselves. The gateway waits 20 seconds for the answer and
+asks again five minutes later, so its second request reaches the computer within 5 minutes 40 seconds of the first, which a
+test of the gateway holds to the grace, 4 minutes 20 seconds before it ends. The phone asks again every half minute while it
+is in the foreground, each try waiting 10 seconds at most: 15 to 20 tries. A renewal changes the value of the session,
+and the old value works ten minutes more: while a device renews every six hours, a value works for 6 hours 10 minutes at
+most, not for the day that a session lasts. A grace long enough for a device that is away, a computer that sleeps or a
+phone that went to the background before the answer came, would be hours, and the old value would work for most of its day:
+the renewal would change nothing. Such a device pairs again; it takes the loss of one answer, on a renewal that a device
+asks for every six hours and when the phone comes to the foreground.
+
 A device is described like this:
 
 ```json
