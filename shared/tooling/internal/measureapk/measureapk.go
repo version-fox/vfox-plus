@@ -52,6 +52,10 @@
 // recreation.go). With --check-restore, last, it starts the app again, which has to be paired still, has the system back
 // it up, clears its data and restores the backup, where the app has to ask to pair again (see restore.go).
 //
+// It acts on the one emulator that adb lists, and on another device only where --device names it, every command of adb
+// naming the device; what it switches of the system (the WiFi and the mobile data, the theme, the weight of the text) is put
+// back as it was when the run ends, also when it fails (see device.go).
+//
 // The screens are read from the accessibility tree (uiautomator dump): the native UI of the app
 // exposes its elements with their labels and bounds (mygo's SurfaceWindow, the accessibility
 // provider). CI runs it from the emulator job of .github/workflows/phone.yml. adb is on the
@@ -109,7 +113,7 @@ const (
 )
 
 // usage is the command line of measure-apk, as its errors print it.
-const usage = "Usage: measure-apk --apk FILE --output DIR [--screenshot FILE] [--settle SECONDS] [--cold-runs N] [--aapt2 FILE] [--pair-link-file FILE --shots DIR [--loopback-link-file FILE --link-host ADDRESS] [--mobile-network] [--pictures DIR] [--check-back-key] [--check-input-type] [--check-dialog-insets] [--check-map-tap] [--check-back-after-recreation] [--check-restore]]"
+const usage = "Usage: measure-apk --apk FILE --output DIR [--device SERIAL] [--screenshot FILE] [--settle SECONDS] [--cold-runs N] [--aapt2 FILE] [--pair-link-file FILE --shots DIR [--loopback-link-file FILE --link-host ADDRESS] [--mobile-network] [--pictures DIR] [--check-back-key] [--check-input-type] [--check-dialog-insets] [--check-map-tap] [--check-back-after-recreation] [--check-restore]]"
 
 var (
 	totalLine = regexp.MustCompile(`(?m)^\s*TOTAL\s+(\d+)`)
@@ -303,6 +307,10 @@ type session struct {
 	sleep   func(time.Duration)
 	now     func() time.Time
 	log     io.Writer
+	// undos put back what the run changed of the device (see putBack), and themeNoted says that the theme of the
+	// system is among them.
+	undos      []func() error
+	themeNoted bool
 }
 
 // Run implements `measure-apk`: see the package documentation for what it measures.
@@ -326,6 +334,7 @@ func Run(args []string) error {
 	mobileNetwork := flags.Bool("mobile-network", false, "keep the device to its mobile network for the paired session, where it reaches the computer of the link without its WiFi (needs --pair-link-file)")
 	checkInput := flags.Bool("check-input-type", false, "read what the field of the pairing link asks of the keyboard, and fail unless it is the keyboard of addresses, with no capitalization and no corrections (needs --pair-link-file)")
 	aapt2 := flags.String("aapt2", "", "the aapt2 of the build tools (default: the newest in ANDROID_HOME, or the one on the PATH)")
+	device := flags.String("device", "", "the serial of the device to act on, as `adb devices` lists it (default: the one emulator that adb lists); a device that is not an emulator is used only when it is named, as the run installs the app over the one there, can clear its data, and turns off its WiFi and changes its theme for a while")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -370,7 +379,14 @@ func Run(args []string) error {
 		shots: *shots, pictures: *pictures, aapt2: *aapt2, settle: time.Duration(*settle) * time.Second, coldRuns: *coldRuns,
 		checkBack: *checkBack, checkInputType: *checkInput, checkInsets: *checkInsets, checkMap: *checkMap, checkRecreation: *checkRecreation,
 		checkRestore: *checkRestore, mobileNetwork: *mobileNetwork}
-	s := &session{adb: runAdb, badging: readBadging, connect: connectComputer, sleep: time.Sleep, now: time.Now, log: os.Stderr}
+	serial, err := chooseDevice(runAdbOn, *device)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "measure-apk: the device is %s\n", serial)
+	// Every command names the device: another one that is attached meanwhile is not the one that the run acts on.
+	pinned := func(args ...string) ([]byte, error) { return runAdbOn(serial, args...) }
+	s := &session{adb: pinned, badging: readBadging, connect: connectComputer, sleep: time.Sleep, now: time.Now, log: os.Stderr}
 	return s.measure(c)
 }
 
@@ -387,8 +403,10 @@ func connectComputer(loopbackFile, host string) (func() (string, error), error) 
 	return func() (string, error) { return computer.PairingLink(context.Background()) }, nil
 }
 
-// measure runs the steps of the command against the device.
-func (s *session) measure(c config) error {
+// measure runs the steps of the command against the device, and puts back what they changed of it when they end, as
+// they did or as they failed.
+func (s *session) measure(c config) (err error) {
+	defer func() { err = errors.Join(err, s.putBack()) }()
 	// The computer that makes the pairing links is paired with first: its loopback link works for five minutes from
 	// the start of its application, which the cold starts can outlast.
 	var makeLink func() (string, error)
@@ -705,6 +723,8 @@ func (s *session) keepToMobileNetwork(link string) error {
 	if !ok {
 		return errors.New("--mobile-network: the pairing link names no host that the device can be asked to reach")
 	}
+	// The WiFi and the mobile data are put back as they were at the end of the run (see putBack).
+	s.rememberNetworks()
 	switched := false
 	var failed error
 	for try := 1; try <= mobileTries; try++ {
@@ -1278,11 +1298,18 @@ var errNoAnswer = errors.New("the device did not answer in time")
 
 // runAdb runs adb with args and returns its standard output. Its error names the first argument
 // and the message of adb, and not the rest of the command, which can hold a pairing link.
-func runAdb(args ...string) ([]byte, error) {
+func runAdb(args ...string) ([]byte, error) { return runAdbOn("", args...) }
+
+// runAdbOn is runAdb on the device of the serial (adb -s), or on the one that adb chooses for "".
+func runAdbOn(serial string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), adbTimeout)
 	defer cancel()
 	var stdout, stderr strings.Builder
-	command := exec.CommandContext(ctx, "adb", args...)
+	full := args
+	if serial != "" {
+		full = append([]string{"-s", serial}, args...)
+	}
+	command := exec.CommandContext(ctx, "adb", full...)
 	command.Stdout = &stdout
 	command.Stderr = &stderr
 	// What adb started may hold the pipes of its output after adb is killed.

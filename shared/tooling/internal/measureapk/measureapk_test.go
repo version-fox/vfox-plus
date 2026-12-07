@@ -403,6 +403,11 @@ type fakeDevice struct {
 	// machine, when it is set, shows the screens that the taps lead to, as the app does, in place of
 	// the list of screens in the order that they are dumped.
 	machine *screenMachine
+	// settings are the values of `settings get` and `settings put` ("global wifi_on" and the like), which `svc wifi` and
+	// `svc data` switch too, and night is the theme that `cmd uimode night` says. A device that has none of them does not
+	// answer what its state is, and the run puts nothing back.
+	settings map[string]string
+	night    string
 }
 
 // screenMachine is a device that shows one screen at a time, and goes to another when it is tapped or when
@@ -584,8 +589,23 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 		text := d.logs[min(d.logIndex, len(d.logs)-1)]
 		d.logIndex++
 		return []byte(text), nil
+	case d.settings != nil && strings.HasPrefix(command, "shell settings get "):
+		value, ok := d.settings[strings.TrimPrefix(command, "shell settings get ")]
+		if !ok {
+			value = "null"
+		}
+		return []byte(value + "\n"), nil
+	case d.settings != nil && strings.HasPrefix(command, "shell svc "):
+		// svc wifi|data enable|disable
+		if fields := strings.Fields(command); len(fields) == 4 {
+			key := map[string]string{"wifi": "global wifi_on", "data": "global mobile_data"}[fields[2]]
+			d.settings[key] = map[string]string{"enable": "1", "disable": "0"}[fields[3]]
+		}
+		return nil, nil
 	case strings.HasPrefix(command, "shell svc "):
 		return nil, nil
+	case d.night != "" && command == "shell cmd uimode night":
+		return []byte("Night mode: " + d.night + "\n"), nil
 	case strings.HasPrefix(command, "shell ip "), strings.HasPrefix(command, "shell getprop "),
 		strings.HasPrefix(command, "shell ping "), strings.HasPrefix(command, "shell echo | nc "):
 		return []byte("answer of the device to: " + strings.TrimPrefix(command, "shell ") + "\n"), nil
@@ -611,6 +631,12 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 			d.machine.night = strings.HasSuffix(command, "yes")
 			d.machine.delay = d.machine.lag
 		}
+		if d.night != "" {
+			d.night = strings.TrimPrefix(command, "shell cmd uimode night ")
+		}
+		return nil, nil
+	case d.night != "" && strings.HasPrefix(command, "shell cmd uimode night "):
+		d.night = strings.TrimPrefix(command, "shell cmd uimode night ")
 		return nil, nil
 	case command == "shell input keyevent 4":
 		if d.machine != nil {
@@ -650,7 +676,11 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 		}
 		return []byte("      inputType=0x0 imeOptions=0x0 fieldId=0x0 fieldName=null actionId=0 actionLabel=null\n" + report +
 			"      curEditorInfo:\n        inputType=0x" + inputType + " imeOptions=0x2000006 privateImeOptions=null\n"), nil
-	case command == "shell "+boldTextOn, command == "shell "+boldTextOff:
+	case command == "shell "+boldTextOn, command == "shell "+boldTextOff,
+		d.settings != nil && strings.HasPrefix(command, "shell settings put secure font_weight_adjustment "):
+		if d.settings != nil {
+			d.settings["secure font_weight_adjustment"] = strings.TrimPrefix(command, "shell settings put secure font_weight_adjustment ")
+		}
 		if d.machine != nil && !d.machine.keepsActivity {
 			d.machine.recreations++
 			if d.machine.replays != "" {

@@ -38,6 +38,9 @@ const (
 	boldTextOff = "settings put secure font_weight_adjustment 0"
 )
 
+// fontWeight is a weight that the setting of the bold text can hold, and be given again.
+var fontWeight = regexp.MustCompile(`^-?[0-9]{1,4}$`)
+
 // backAfterRecreation is --check-back-after-recreation.
 func (s *session) backAfterRecreation(c config, pkg string) error {
 	if err := s.openTab(c, "toolchain"); err != nil {
@@ -50,11 +53,16 @@ func (s *session) backAfterRecreation(c config, pkg string) error {
 	if err != nil {
 		return err
 	}
+	// The weight of the text is put back as it was, which is no weight added (boldTextOff) where it was never set.
+	restore := boldTextOff
+	if was, err := s.readSetting("secure", "font_weight_adjustment"); err == nil && fontWeight.MatchString(was) {
+		restore = "settings put secure font_weight_adjustment " + was
+	}
 	if _, err := s.adb("shell", boldTextOn); err != nil {
 		return err
 	}
 	// The pictures that may follow on this device are taken with the text as it was.
-	defer func() { _, _ = s.adb("shell", boldTextOff) }()
+	defer func() { _, _ = s.adb("shell", restore) }()
 	if err := s.awaitNewWindow(pkg, before); err != nil {
 		return err
 	}

@@ -432,6 +432,12 @@ link that was made before, such as one of `vfxtool phone-link`, which works once
 without its WiFi, which drops every few seconds on some emulators; the cold starts are on the network that it
 starts with.
 
+The tool acts on the one emulator that `adb devices` lists, and names it in every command of adb, so that a device
+that is attached meanwhile is not the one that it changes; another device, a phone among them, only where
+`--device SERIAL` names it. What a run switches of the system, the WiFi and the mobile data (`--mobile-network`), the
+theme (`--pictures`) and the weight of the text (`--check-back-after-recreation`), is read before the first change
+and put back as it was when the run ends, also when it fails.
+
 With `--pictures DIR` a run takes the pictures of the guide to the phone app too, in the paired session,
 the ones that open pages after the paired line is read ([Screenshots](contributing.md#screenshots)).
 

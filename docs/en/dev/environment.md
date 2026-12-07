@@ -345,7 +345,12 @@ and does not help.
   through an adb server there (set `ANDROID_ADB_SERVER_ADDRESS` and
   `ANDROID_ADB_SERVER_PORT` in WSL, let that server listen with `adb -a nodaemon
   server`, and let the Windows firewall through). Its numbers belong to that
-  device: they do not compare with the emulator of CI.
+  device: they do not compare with the emulator of CI. It takes the one emulator
+  that `adb devices` lists, and a phone only where `--device SERIAL` names it: the
+  run installs the app over the one there, `--check-restore` clears its data, and
+  `--mobile-network` turns its WiFi off for a while, which ends the connection of
+  wireless debugging. What it switches (the WiFi and the mobile data, the theme,
+  the weight of the text) is put back as it was when the run ends.
 
 ### An emulator of your own
 

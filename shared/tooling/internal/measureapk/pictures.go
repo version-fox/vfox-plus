@@ -171,6 +171,8 @@ const (
 
 // theme sets the theme of the system, which the app follows: dark or light. It returns when the screen has followed.
 func (s *session) theme(dark bool) error {
+	// The theme that the system had is put back at the end of the run (rememberTheme), whatever the pictures leave.
+	s.rememberTheme()
 	before := s.page()
 	mode := "no"
 	if dark {
