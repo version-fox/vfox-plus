@@ -119,7 +119,12 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
 
 - **Unit tests** cover `core`, `state`, the colour scheme and the shapes. The
   gates are 85 % of the statements of `core` and `state` together and 75 % of
-  those of `ui`, which the tests of its components and pages bring to about 90 %.
+  those of `ui`, which the tests of its components and pages bring to about 90 %,
+  and, for the code that other devices reach, 80 % of `pair`, 85 % of `gateway` and
+  85 % of `phone`, which the tests bring to about 88 %, 96 % and 92 %. A gate fails as well when the
+  profile has no statements of one of its areas (`core` and `state` each count), as when a
+  package has moved to another directory: nothing was measured, and what nothing
+  measured is not covered. `vfxtool coverage` prints the number of statements of every area.
   The parsers run against **every** case in
   [`shared/fixtures`](../../../shared/fixtures/README.md).
 - **Component and page tests** run mygo's views without a window, with its
