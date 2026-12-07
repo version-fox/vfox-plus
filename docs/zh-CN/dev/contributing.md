@@ -15,7 +15,7 @@
 - 文档使用**英文并附简体中文译文**：每个 Markdown 文档都有中文对照版本（见
   [文档语言](#文档语言)）。
 - 每个源文件开头都带有本仓库使用的 Apache-2.0 许可证头。用
-  `docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0 header check`
+  `docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0@sha256:cd89ccbbcba2e87d3fb0e34b156b1da208d6c5ac1ada4e2d335e920022c765b8 header check`
   检查，用 `header fix` 补齐。
 - 运行时依赖必须采用与 Apache License 2.0 兼容的许可证。
 - 各层共享的行为——vfox CLI 契约、界面、设计标记、翻译、图标、设置——在
@@ -73,10 +73,10 @@ git 都忽略它们（开发容器创建时两个都已运行过）。APK 与 AA
 | [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`、`shared/`、`snap/`、`.github/actions/`、`.github/census-matrix.json`，以及每天夜里 | 格式化与 lint（golangci-lint，含端到端构建标签）和网页界面在一个任务里，单元测试在另一个任务里——有协程的地方带竞态检测，没有的地方不带（`shared/scripts/test-mygo.sh`）——与覆盖率门禁、Go 模块许可证、驱动构建好的应用的端到端场景（夹具与真实 vfox）、真实 vfox 在[开发容器、WSL 发行版与 SSH 主机](environments.md#测试)中的集成测试、从已安装的 Windows 包里安装 vfox、在 Linux、macOS 与 Windows 上用真实 vfox 执行[各 Shell 的激活](vfox-cli-contract.md#激活-shell)与[健康检查](vfox-cli-contract.md#健康别名与链接版本)、构建并对着应用运行的网关 Docker 镜像、内存测量、取桌面应用各屏幕的普查：Linux 上每次运行都取；Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上，推送到 `main`、每天夜里的运行和手动触发时才取全套，而改了屏幕绘制内容的 Pull Request 在 Linux、Windows 和 macOS 上取缩减的一套，其他 Pull Request 除 Linux 外都不取（[审查界面](#审查界面)）、发布构建与冒烟测试、amd64 的 `.deb` 与 `.tar.gz`（lintian 校验并装入干净 Ubuntu 容器），由这个 `.deb` 打包的 core26 classic snap（装好并启动），arm64 的 `.deb` 与 `.tar.gz`（lintian 校验，并核对程序的机器类型；没有 arm64 机器装它们），以及 Windows 11 未签名 `.msix` 和 `.msixbundle`（x64 与 arm64，Linux 上 `vfxtool validate-msix` 校验，并在 `vfxtool sign-msix` 的测试里由真正的 osslsigncode 在 Linux 上签名，Windows Server 2025（x64）与 ARM 版 Windows 11（arm64）上校验并安装/卸载） |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`、`mygo/versions.env`、`shared/sandbox/`、`shared/scripts/download-release-asset.sh`、`shared/scripts/test-mygo.sh`、`shared/tooling/` | 构建 Docker 沙箱并在其中分别跑各部分（`vfxtool sandbox check`、`e2e`、`package` 与普查的四组），每部分一个任务 |
 | [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`、`shared/`、`.github/actions/` | 为 x86_64 模拟器构建[手机端应用](#手机端应用)的 APK 与 AAB（用 debug 密钥签名），并在模拟器上对着假 vfox 驱动它：经深链与桌面应用配对，逐个访问四个标签页，检查从备份恢复的应用会要求重新配对，冷启动测五次取中位数、配对后测一次（见[手机端应用](memory.md#手机端应用)），手动触发时再拍它的指南用的图，对着装满官方插件的机器（[截图](#截图)）。Windows 运行器上的一个任务演练发布用的 APK 的签名（见[签名状态](packaging-android.md#签名状态)） |
-| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`、`mygo/versions.env`、`mygo/phone/versions.env`、`shared/scripts/download-release-asset.sh` | 构建[开发容器](environment.md#开发容器)，像编辑器那样启动并使用它：对照固定版本的工具、lint、虚拟显示里的端到端场景、手机端应用的构建，以及用到 Docker 的检查 |
+| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`、`.github/devcontainer-cli/`、`mygo/versions.env`、`mygo/phone/versions.env`、`shared/scripts/download-release-asset.sh` | 构建[开发容器](environment.md#开发容器)，像编辑器那样启动并使用它：对照固定版本的工具、lint、虚拟显示里的端到端场景、手机端应用的构建，以及用到 Docker 的检查 |
 | [`release.yml`](../../../.github/workflows/release.yml) | 在 `main` 上手动，或 `v*` 标签 | 设定版本并提交到 `main`，打 `v<版本>` 标签，打包（含 Linux arm64 与手机端 APK）并发布 GitHub release，自更新检查读取的就是它 |
 
-Dependabot 负责 Go 模块和 GitHub Actions 的更新；action 按提交 SHA 锁定。
+Dependabot 负责更新 Go 模块、npm 包、GitHub Actions、各 Dockerfile 的基础镜像和开发容器的 feature；action 按提交 SHA 锁定，工作流以镜像形式运行的工具（markdownlint、SkyWalking Eyes）按摘要（digest）锁定。npm 包指网页界面的包，以及开发容器 CLI：[`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) 用 `npm ci` 按 [`.github/devcontainer-cli`](../../../.github/devcontainer-cli/package.json) 的锁文件安装它。Dependabot 读不到的东西钉在 [`mygo/versions.env`](../../../mygo/versions.env) 与 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 里，由人手动升级：工具按版本与下载文件的校验和，Snapcraft 按它在 Snap Store 里的修订号（revision），同一个修订号永远是同一个构建。vfxtool 有一个测试让两个 Go 模块的 `go` 行等于 `mygo/versions.env` 的 `GO_VERSION`，即 CI 与各容器使用的 Go，只改其中一个就会失败。仓库的检出不保留令牌（`persist-credentials: false`），这样作业之后运行的代码读不到 `.git/config` 里的令牌；只有发布里负责推送的那个任务保留它（vfxtool 有一个测试检查每一个检出）。
 
 代码扫描用的是 CodeQL 的默认设置，仓库里没有它的工作流文件：每次推送到 `main`、每个 Pull Request 和每周一次，它分析 `actions`、`go` 与
 `javascript-typescript`。发现一门它还没有分析的语言时，它会先开一次只做验证的运行（那次运行的工作流里写着 `VALIDATION RUN ONLY`），

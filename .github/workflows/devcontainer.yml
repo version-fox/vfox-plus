@@ -25,6 +25,7 @@ on:
     branches: [main]
     paths:
       - .devcontainer/**
+      - .github/devcontainer-cli/**
       - mygo/versions.env
       - mygo/phone/versions.env
       - shared/scripts/download-release-asset.sh
@@ -33,6 +34,7 @@ on:
   pull_request:
     paths:
       - .devcontainer/**
+      - .github/devcontainer-cli/**
       - mygo/versions.env
       - mygo/phone/versions.env
       - shared/scripts/download-release-asset.sh
@@ -56,9 +58,16 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install the dev container CLI
+        # The version of .github/devcontainer-cli, from its lock file: npm ci checks every package
+        # that it downloads against the hash of the lock (Dependabot keeps both up to date). The
+        # CLI has no install script, and --ignore-scripts keeps it so.
         run: |
-          npm install --prefix "$RUNNER_TEMP/devcontainer-cli" @devcontainers/cli@0.90.0
+          mkdir -p "$RUNNER_TEMP/devcontainer-cli"
+          cp .github/devcontainer-cli/package.json .github/devcontainer-cli/package-lock.json "$RUNNER_TEMP/devcontainer-cli/"
+          npm ci --prefix "$RUNNER_TEMP/devcontainer-cli" --ignore-scripts --no-audit --no-fund
           echo "$RUNNER_TEMP/devcontainer-cli/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Start the dev container
         # Builds the image, adds Docker, and runs the post-create command.
@@ -114,5 +123,5 @@ jobs:
           docker run --rm --volume "$PWD:/workdir" \
             ghcr.io/igorshubovych/markdownlint-cli:v0.50.0@sha256:db7dcb73cd3163cc45854b60fc21eefe1ebe7fa52aad758706010b64a4778900 \
             --ignore-path .gitignore "**/*.md"
-          docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0 header check
+          docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0@sha256:cd89ccbbcba2e87d3fb0e34b156b1da208d6c5ac1ada4e2d335e920022c765b8 header check
           EOF

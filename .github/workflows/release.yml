@@ -111,6 +111,7 @@ jobs:
         with:
           # The tags are checked, and the version commit is made on this history.
           fetch-depth: 0
+          persist-credentials: false
       - name: Read the pinned versions
         run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -247,9 +248,12 @@ jobs:
         # core26 is packed by Snapcraft 9 (see snap/snapcraft.yaml), on this runner, which runs
         # the Ubuntu of the base: a build in a container of its own would not take the .deb,
         # which .gitignore leaves out of the project, so it is packed with --destructive-mode, as
-        # root, which installs the base snap that the build needs (snapcraft asks for it).
+        # root, which installs the base snap that the build needs (snapcraft asks for it). That
+        # root runs the Snapcraft of mygo/versions.env, by its revision: not what a channel holds
+        # that day, in the job whose artifacts the publish job takes.
         run: |
-          sudo snap install --channel=9.x/stable --classic snapcraft
+          sudo snap install --classic --revision="$SNAPCRAFT_REVISION" snapcraft
+          snap list snapcraft
           cp dist/vfox-plus_*_amd64.deb snap/vfox-plus.deb
           sudo /snap/bin/snapcraft pack --destructive-mode
       - name: Collect the snap package
@@ -400,6 +404,8 @@ jobs:
         # Before the downloads: a checkout cleans the workspace of the files that the
         # downloads put there. The pinned versions of the phone app are read from it.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Go
         # For vfxtool, below: the version that its module asks for.
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -592,6 +598,9 @@ jobs:
         with:
           # The tags are checked, and the version commit is fast-forwarded below.
           fetch-depth: 0
+          # The one checkout of the repository that keeps the token: this job pushes the
+          # version commit and the tag with it, below.
+          persist-credentials: true
       - name: Read the pinned versions
         run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

@@ -20,7 +20,7 @@ the [user guide](../user/index.md)); most of what follows applies to all of its 
   [Documentation languages](#documentation-languages)).
 - Every source file starts with the Apache-2.0 license header used in this
   repository. Check with
-  `docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0 header check`
+  `docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0@sha256:cd89ccbbcba2e87d3fb0e34b156b1da208d6c5ac1ada4e2d335e920022c765b8 header check`
   and add missing headers with `header fix`.
 - Runtime dependencies must be licensed under terms compatible with the Apache
   License 2.0.
@@ -96,11 +96,26 @@ emulator, which take a lot of a computer, can stay in CI.
 | [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`, `shared/`, `snap/`, `.github/actions/`, `.github/census-matrix.json`, and every night | Formatting and lint (golangci-lint, with and without the end-to-end build tag) and the web interface in one job, and the unit tests in another, with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates, the licenses of the Go modules, end-to-end scenarios that drive the built application against captured output and against the real vfox, the real vfox in [development containers, in a distribution of WSL and on hosts over SSH](environments.md#tests), the installation of vfox from the installed Windows package, the [activation of each shell](vfox-cli-contract.md#activating-a-shell) and the [health check](vfox-cli-contract.md#health-aliases-and-linked-versions) with the real vfox on Linux, macOS and Windows, the Docker image of the gateway built and run against the application, the memory measurement, the census of the screens of the desktop, on Linux in every run, and on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in a push to `main`, in the run of every night and in a run started by hand, while a pull request that changes what draws the screens takes a reduced set on Linux, Windows and macOS, and any other pull request none beside Linux ([Auditing the interface](#auditing-the-interface)), release build with a smoke test, `.deb` and `.tar.gz` for amd64 validated with lintian and installed into a clean Ubuntu container, the classic snap packed from that `.deb` on core26 and started, and the arm64 `.deb` and `.tar.gz` validated with lintian and by the machine type of their program, as no arm64 machine installs them, unsigned `.msix` and `.msixbundle` for Windows 11 (x64 and arm64) validated with `vfxtool validate-msix` on Linux, signed there by a real osslsigncode in the test of `vfxtool sign-msix`, and validated plus installed/uninstalled on Windows Server 2025 (x64) and Windows 11 on ARM (arm64) |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`, `mygo/versions.env`, `shared/sandbox/`, `shared/scripts/download-release-asset.sh`, `shared/scripts/test-mygo.sh`, `shared/tooling/` | Builds the Docker sandbox and runs its parts in it (`vfxtool sandbox check`, `e2e` and `package`, and the four groups of the census), each in a job of its own |
 | [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`, `shared/`, `.github/actions/` | Builds the APK and the AAB of the [phone app](#the-phone-app) for the x86_64 emulator, signed with the debug key, and drives it on an emulator against the fake vfox: it pairs the app with the desktop application through the deep link, visits its four tabs, checks that a restored backup of it asks to pair again, and measures it cold (the median of five starts) and paired (see [The phone app](memory.md#the-phone-app)), and in a run started by hand takes the pictures of its guide, against a machine with every official plugin ([Screenshots](#screenshots)). A job on a Windows runner rehearses the signing of the APK of the release ([Signing status](packaging-android.md#signing-status)) |
-| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`, `mygo/versions.env`, `mygo/phone/versions.env`, `shared/scripts/download-release-asset.sh` | Builds the [dev container](environment.md#the-dev-container), starts it the way an editor does and uses it: the tools against the pinned versions, lint, the end-to-end scenarios in the virtual display, the build of the phone app, and the checks that use Docker |
+| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`, `.github/devcontainer-cli/`, `mygo/versions.env`, `mygo/phone/versions.env`, `shared/scripts/download-release-asset.sh` | Builds the [dev container](environment.md#the-dev-container), starts it the way an editor does and uses it: the tools against the pinned versions, lint, the end-to-end scenarios in the virtual display, the build of the phone app, and the checks that use Docker |
 | [`release.yml`](../../../.github/workflows/release.yml) | by hand, from `main`, or a `v*` tag | Sets the version and commits it to `main`, tags `v<version>`, packages and publishes the GitHub release that the self-update check reads, with the phone app's APK and the Linux arm64 packages |
 
-Dependabot keeps the Go modules and the GitHub Actions up to date; actions are
-pinned to commit SHAs.
+Dependabot keeps the Go modules, the npm packages, the GitHub Actions, the base
+images of the Dockerfiles and the features of the dev container up to date; actions
+are pinned to commit SHAs, and the tools that the workflows run as images
+(markdownlint, SkyWalking Eyes) to their digest.
+The npm packages are those of the web interface and the dev container CLI, which
+[`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) installs with
+`npm ci` from the lock file of
+[`.github/devcontainer-cli`](../../../.github/devcontainer-cli/package.json). What
+Dependabot does not read is pinned in [`mygo/versions.env`](../../../mygo/versions.env)
+and [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) and raised by hand:
+the tools by their version and the checksum of their download, and Snapcraft by its
+revision in the Snap Store, which is the same build for ever. A test of vfxtool keeps
+the `go` line of the two Go modules at the `GO_VERSION` of `mygo/versions.env`, the Go
+of CI and of the containers, so that a change of one without the other fails. A
+checkout of the repository drops its token (`persist-credentials: false`), so that
+the code that a job runs after it cannot read the token from `.git/config`; only the
+job of the release that pushes keeps it (a test of vfxtool checks every checkout).
 
 Code scanning is the default setup of CodeQL, which has no workflow file in the repository: it analyzes `actions`, `go` and
 `javascript-typescript` on every push to `main`, on every pull request and every week. When it finds a language that it does not

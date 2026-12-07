@@ -15,6 +15,7 @@
 package release
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,8 +50,10 @@ type workflowFile struct {
 	} `yaml:"concurrency"`
 	Jobs map[string]struct {
 		Steps []struct {
-			Name string `yaml:"name"`
-			Run  string `yaml:"run"`
+			Name string         `yaml:"name"`
+			Uses string         `yaml:"uses"`
+			With map[string]any `yaml:"with"`
+			Run  string         `yaml:"run"`
 		} `yaml:"steps"`
 	} `yaml:"jobs"`
 }
@@ -140,6 +143,38 @@ func TestAManualRunDoesNotCancelTheRunOfAPush(t *testing.T) {
 			t.Errorf("%s ends a run in progress for the next one of its group, %q, and a manual run shares the group of the push "+
 				"to main: put github.run_id into the group of a workflow_dispatch", name, group)
 		}
+	}
+}
+
+// A checkout leaves the token in .git/config for the rest of the job, where every step reads it, the steps that run code that is
+// not ours as well (go install of a version, Gradle, npm, snapcraft as root). Only a job that pushes with git needs it there, so
+// every other checkout drops it (persist-credentials: false).
+func TestACheckoutKeepsTheTokenOnlyWhereTheJobPushes(t *testing.T) {
+	files, err := filepath.Glob(repositoryFile(".github", "workflows", "*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkouts := 0
+	for _, file := range files {
+		for name, job := range readWorkflow(t, filepath.Base(file)).Jobs {
+			pushes := false
+			for _, step := range job.Steps {
+				pushes = pushes || strings.Contains(step.Run, "git push")
+			}
+			for i, step := range job.Steps {
+				if !strings.HasPrefix(step.Uses, "actions/checkout@") {
+					continue
+				}
+				checkouts++
+				if persist := fmt.Sprint(step.With["persist-credentials"]); !pushes && persist != "false" {
+					t.Errorf("%s, job %s, step %d: the checkout has persist-credentials %q, but the job pushes nothing: set it to false",
+						filepath.Base(file), name, i+1, persist)
+				}
+			}
+		}
+	}
+	if checkouts < 30 {
+		t.Errorf("found %d checkouts: the test does not read the workflows as it should", checkouts)
 	}
 }
 

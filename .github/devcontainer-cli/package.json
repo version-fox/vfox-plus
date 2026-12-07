@@ -1,0 +1,9 @@
+{
+  "name": "vfox-plus-devcontainer-cli",
+  "private": true,
+  "description": "The dev container CLI that .github/workflows/devcontainer.yml installs with npm ci from package-lock.json, which holds the integrity of every package",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@devcontainers/cli": "0.90.0"
+  }
+}
