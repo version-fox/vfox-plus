@@ -884,6 +884,18 @@ Grouped in segmented lists:
 - A dialog or a sheet takes the keyboard focus, keeps it while it is open and gives it back
   once it closes; what is behind it takes no key. In the web interface a change of page, with
   the back button of the browser too, closes what lies over the pages, a confirmation among it.
+- In the web interface the keyboard focus does not stay on what a change of page hid, which would drop it to the
+  document: it goes back to the element that opened the page that is shown again, and else to the heading of the page,
+  which takes it without being a stop of the Tab key. Where what had it is still shown, as a row beside the details that
+  it opened or a button of the navigation, it stays. The title of the document names the page that is shown, then the
+  product (*Overview · vfox+*), so that every tab and every entry of the history has a title of its own.
+- A text field has a border of the `outline` of the colour scheme, which is 3:1 and more against the page and against
+  the fill of the field in both schemes (WCAG 1.4.11); the fill alone is hardly lighter or darker than the page.
+- Where the system forces its colours (Windows High Contrast, `forced-colors: active`) the web interface says in
+  system colours what a fill alone said: a switch that is on is a track of `Highlight` with a thumb of `HighlightText`
+  and the check on it, one that is off an outline with a small thumb; the button that is pressed in a group of choices
+  is `Highlight` with `HighlightText`; buttons, icon buttons, the buttons of a group of choices and the bar of a
+  search have an edge of `ButtonText`.
 - All motion stops or becomes instantaneous when the platform asks for reduced
   motion, unless the person chose full animation on the desktop (`motionFull`), and
   on the desktop when they chose reduced animation (see

@@ -148,7 +148,9 @@ html,body{margin:0;padding:0}
    and the letters of avatars and tiles, grows to 130 % at the most (min()), as on the desktop. */
 body{background:var(--m3-surface);color:var(--m3-on-surface);font:400 .875rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
-input,select,textarea{font:inherit;color:var(--m3-on-surface);background:var(--m3-surface-container-highest);border:1px solid var(--m3-outline-variant);border-radius:12px;padding:10px 14px}
+/* the border of a field is what tells where it is, as its fill is hardly lighter or darker than the page (1.2 to 1.5): it is the outline,
+   which is 3:1 and more against both in the light and in the dark (WCAG 1.4.11), not the variant that is 1.6 and 2.0 */
+input,select,textarea{font:inherit;color:var(--m3-on-surface);background:var(--m3-surface-container-highest);border:1px solid var(--m3-outline);border-radius:12px;padding:10px 14px}
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--m3-primary);outline-offset:2px}
 a{color:var(--m3-primary)}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8125rem}
@@ -957,3 +959,24 @@ body.env-blocked .toolbarwrap{display:none}
    for it draws no ring */
 #h-shells,#setVfox{scroll-margin-block:72px}
 #h-shells:focus{outline:none}
+/* a heading that takes the focus for a change of page (page-focus.ts) is no stop of the Tab key, and draws no ring for it */
+h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
+/* ---------- forced colours: Windows High Contrast and the like ---------- */
+/* The system puts its own colours in the place of those of the page. What told a state or a shape by its fill alone goes with
+   them: a switch is two outlines with no thumb in them, the choice that is made is like the others, a button is a text. These
+   say it in system colours, which the system keeps and the theme of the person decides. */
+@media (forced-colors:active){
+  /* a button has an edge, as the fill that gave it its shape is gone, and so has the bar of a search */
+  .btn,.iconbtn,.seg button,.connected button,.search{border:1px solid ButtonText}
+  /* the choice that is made, in the colours of what is selected. Left to the system, its text would get a box in the colour of the
+     page behind it, over the Highlight, and read as nothing: so these colours are not forced, and its ring is Highlight too */
+  .seg button[aria-pressed="true"],.seg button[aria-selected="true"],.connected button[aria-pressed="true"],.seg button[aria-pressed="true"]:hover,.seg button[aria-selected="true"]:hover,.connected button[aria-pressed="true"]:hover{forced-color-adjust:none;background:Highlight;color:HighlightText}
+  .seg button[aria-pressed="true"]:focus-visible,.seg button[aria-selected="true"]:focus-visible,.connected button[aria-pressed="true"]:focus-visible{outline-color:Highlight}
+  /* the switch: off, an outline with a small thumb in it; on, a track of Highlight with a thumb of HighlightText, and the check
+     on the thumb in Highlight */
+  .switch{border-color:ButtonText;background:Canvas}
+  .switch::after,.switch:hover::after{background:ButtonText}
+  .switch::before{background:Highlight}
+  .switch[aria-checked="true"]{border-color:Highlight;background:Highlight}
+  .switch[aria-checked="true"]::after,.switch[aria-checked="true"]:hover::after{background:HighlightText}
+}

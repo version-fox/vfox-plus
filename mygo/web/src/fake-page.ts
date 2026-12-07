@@ -33,6 +33,10 @@ export class FakeElement {
   offsetHeight = 0;
   title = "";
   hidden = false;
+  /** Whether a style draws it (not display: none), which a test turns off for what a change of page hides. */
+  shown = true;
+  /** The order of the Tab key: what takes the focus without being a stop of it is set to -1. */
+  tabIndex = 0;
   className = "";
   dataset: Record<string, string> = {};
   onclick: ((event: unknown) => void) | null = null;
@@ -83,6 +87,13 @@ export class FakeElement {
     return this.attributes.get(name) ?? null;
   }
 
+  toggleAttribute(name: string, force?: boolean): boolean {
+    const on = force ?? !this.attributes.has(name);
+    if (on) this.attributes.set(name, "");
+    else this.attributes.delete(name);
+    return on;
+  }
+
   querySelector(selector: string): FakeElement | null {
     return this.found.get(selector) ?? null;
   }
@@ -98,8 +109,14 @@ export class FakeElement {
     return false;
   }
 
+  /** The boxes that it is drawn in: none for what a style hides, as a browser says, which cannot be focused either. */
+  getClientRects(): unknown[] {
+    return this.shown ? [{}] : [];
+  }
+
   focus(): void {
     for (let at: FakeElement | null = this; at; at = at.parentElement) if (at.inert) return;
+    if (!this.shown) return;
     this.page.activeElement = this;
   }
 }
@@ -107,6 +124,8 @@ export class FakeElement {
 export class FakePage {
   body: FakeElement = new FakeElement(this, "body");
   activeElement: FakeElement = this.body;
+  /** The title of the document, which the tab and the history say. */
+  title = "";
   byId = new Map<string, FakeElement>();
   /** What querySelector answers, and querySelectorAll, by selector. */
   one = new Map<string, FakeElement>();

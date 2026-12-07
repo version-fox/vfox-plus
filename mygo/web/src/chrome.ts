@@ -22,7 +22,8 @@ import { html, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { el } from "./dom";
 import { getLang, t, type Key } from "./i18n";
-import { destinationRoute, isSubPage, type Destination } from "./route";
+import { findProject } from "./project-model";
+import { destinationRoute, isSubPage, type Destination, type Route } from "./route";
 import { navigate } from "./router";
 import { state } from "./state";
 import { icon } from "./ui";
@@ -49,11 +50,39 @@ const navigation = () =>
     (d) => destinationButton(d, state.destination === d.page),
   );
 
+/** The last folder of a path, as a computer of either kind writes it. */
+const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+/** What names the page that is shown, in the language of the page: its destination, or for a page below one, the page itself. */
+function pageName(route: Route): string {
+  switch (route.page) {
+    case "projects":
+      return route.project === null ? t("projects") : (findProject(state.projects, route.project)?.name ?? folderName(route.project));
+    case "toolchain":
+      if (route.sdk === null) return t("toolchain");
+      return route.download ? t("downloadVersion") + " · " + route.sdk : route.sdk;
+    case "registry":
+      return t("plugins");
+    case "system":
+      return t("systemTitle");
+    case "tasks":
+      return t("tasks");
+    default:
+      return t(route.page);
+  }
+}
+
+/** The title of the document, which the tab, the history and the list of the windows say: the page that is shown, and the product. */
+export function documentTitle(route: Route): string {
+  return pageName(route) + " · vfox+";
+}
+
 export function renderChrome(): void {
   document.documentElement.lang = getLang() === "zh" ? "zh-CN" : "en";
   render(html`${navigation()}`, el("railNav"));
   render(html`${navigation()}`, el("barNav"));
   const route = state.route;
+  document.title = documentTitle(route);
   // The bar of a phone names the destination; a page below it names itself, with its back button.
   el("pageTitle").textContent = t(state.destination);
   document.body.dataset.page = route.page;

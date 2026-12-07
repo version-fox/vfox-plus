@@ -26,6 +26,7 @@ import { installerChanged, reconcileInstaller, reconnectInstaller } from "./inst
 import { TWO_PANES, twoPanes } from "./layout";
 import { closeOverlays, renderSheet } from "./overlay";
 import { overviewPage, reconcileOverview } from "./overview";
+import { arrived, leaving } from "./page-focus";
 import { projectsPage, reconcileProjects } from "./projects";
 import { registryPage } from "./registry";
 import { renderNow, setRenderer, update } from "./render";
@@ -136,12 +137,15 @@ let started = false;
 
 function applyRoute(route: Route, back: boolean): void {
   const previous = state.route;
+  const first = !started;
   const motion: Motion = started ? motionBetween(previous, route, back) : "none";
   const opening = takeOpening();
   if (started) scrolls.set(routeHash(previous), { page: window.scrollY, details: detailsPane()?.scrollTop ?? 0 });
   started = true;
   // What is over the pages is about the page that was shown: a confirmation would act from another one.
   closeOverlays();
+  // What has the focus is what opened the next page, which going back to this one gives the focus again.
+  if (!first) leaving(previous, back);
   transition(
     motion,
     () => {
@@ -151,6 +155,9 @@ function applyRoute(route: Route, back: boolean): void {
       if (route.page === "toolchain" && !route.sdk && !twoPanes()) state.detail = null;
       renderNow();
       scrollTo(route, back, motion);
+      // The change of page hid what had the focus, which fell to the body: the page that came takes it. The first page does
+      // not: the browser opens it with the focus at its start.
+      if (!first) arrived(route, back);
     },
     // An item of a list grows into the page of its details.
     motion === "forward" && opening

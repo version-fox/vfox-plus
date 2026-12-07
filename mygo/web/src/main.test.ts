@@ -18,6 +18,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { confirmDlg } from "./api";
 import { FakeElement, overlaidPage } from "./fake-page";
 import { openSheet, sheetOpen } from "./overlay";
+import { renderNow } from "./render";
 import type { Route } from "./route";
 import { state } from "./state";
 
@@ -125,6 +126,31 @@ describe("the details beside a list", () => {
     details.scrollTop = 50;
     go(toolchain("nodejs"), true);
     expect(details.scrollTop).toBe(200);
+  });
+});
+
+// The change of page hid the row that had the focus, and the focus fell to the body: the next Tab started from the top of the
+// document, and nothing said that the page had changed.
+describe("the focus after a change of page", () => {
+  it("goes to the heading of the page that came, and back to the row that opened the page that is shown again", () => {
+    const row = on.page.element("sdkRow");
+    const heading = on.page.element("sdkHeading");
+    const detailBack = on.page.element("detailBack");
+    on.page.one.set("#pages > .page.active .pane-detail .detailhead h2", heading);
+    go(toolchain(null));
+    row.focus();
+    // The details are drawn in place of the list, which a style hides.
+    vi.mocked(renderNow).mockImplementationOnce(() => void (row.shown = false));
+    go(toolchain("golang"));
+    expect(on.page.activeElement).toBe(heading);
+    expect(heading.tabIndex).toBe(-1);
+    detailBack.focus();
+    vi.mocked(renderNow).mockImplementationOnce(() => {
+      detailBack.shown = false;
+      row.shown = true;
+    });
+    go(toolchain(null), true);
+    expect(on.page.activeElement).toBe(row);
   });
 });
 

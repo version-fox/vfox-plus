@@ -15,11 +15,22 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DESTINATIONS, destinationButton, initChrome } from "./chrome";
+import type { Projects } from "./api";
+import { DESTINATIONS, destinationButton, documentTitle, initChrome, renderChrome } from "./chrome";
 import { bound, FakePage } from "./fake-page";
+import { setLang } from "./i18n";
+import type { Route } from "./route";
+import { state } from "./state";
 import { cssRules, declarations } from "./style-sheet";
 
-afterEach(() => vi.unstubAllGlobals());
+vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setLang("en");
+  state.projects = null;
+  state.route = { page: "overview" };
+});
 
 // The mark that the navigation gives a destination, and the style of the mark, must be the same: the one moved to
 // aria-current="page" and the other stayed at "true", and no destination was marked.
@@ -98,6 +109,56 @@ describe("the rail", () => {
     });
     press(page);
     expect(page.rail.classes.has("expanded")).toBe(true);
+  });
+});
+
+// Every tab and every entry of the history said "vfox-plus", whatever page it showed, and nothing announced a change of page.
+describe("the title of the document", () => {
+  const project = { path: "/work/shop", name: "Shop (web)" } as Projects["projects"][number];
+
+  it("names the page that is shown, and then the product", () => {
+    const titles: [Route, string][] = [
+      [{ page: "overview" }, "Overview · vfox+"],
+      [{ page: "projects", project: null }, "Projects · vfox+"],
+      [{ page: "toolchain", sdk: null, download: false }, "Toolchain · vfox+"],
+      [{ page: "settings" }, "Settings · vfox+"],
+      [{ page: "tasks" }, "Tasks · vfox+"],
+      [{ page: "registry" }, "Plugins · vfox+"],
+      [{ page: "system" }, "SDKs on this computer · vfox+"],
+      [{ page: "toolchain", sdk: "golang", download: false }, "golang · vfox+"],
+      [{ page: "toolchain", sdk: "golang", download: true }, "Download a version · golang · vfox+"],
+    ];
+    for (const [route, title] of titles) expect(documentTitle(route), JSON.stringify(route)).toBe(title);
+  });
+
+  it("names a project by its name where the list has it, and else by its folder", () => {
+    state.projects = { projects: [project], suggestions: [] };
+    expect(documentTitle({ page: "projects", project: "/work/shop" })).toBe("Shop (web) · vfox+");
+    expect(documentTitle({ page: "projects", project: "/work/gone/" })).toBe("gone · vfox+");
+    expect(documentTitle({ page: "projects", project: "C:\\work\\mobile" })).toBe("mobile · vfox+");
+    state.projects = null;
+    expect(documentTitle({ page: "projects", project: "/work/shop" })).toBe("shop · vfox+");
+  });
+
+  it("is in the language of the page", () => {
+    setLang("zh");
+    expect(documentTitle({ page: "toolchain", sdk: null, download: false })).toBe("工具链 · vfox+");
+    expect(documentTitle({ page: "tasks" })).toBe("任务 · vfox+");
+  });
+
+  // The frame is drawn again with every change of the state, so that the title follows the page, the language and the projects.
+  it("is set by the frame where it is drawn", () => {
+    const page = new FakePage();
+    for (const id of ["railNav", "barNav", "pageTitle", "offlineText", "railToggle", "rail"]) page.element(id);
+    vi.stubGlobal("document", page);
+    state.route = { page: "settings" };
+    state.destination = "settings";
+    renderChrome();
+    expect(page.title).toBe("Settings · vfox+");
+    state.route = { page: "toolchain", sdk: "java", download: false };
+    state.destination = "toolchain";
+    renderChrome();
+    expect(page.title).toBe("java · vfox+");
   });
 });
 
