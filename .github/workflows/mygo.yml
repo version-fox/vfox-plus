@@ -746,7 +746,8 @@ jobs:
     # which the application runs on a computer without the OpenSSH client of Windows, on one runner with the OpenSSH 8.1
     # of older computers of Windows, and the tests of the processes and the settings that only Windows has run as well. On Linux the job of the unit tests runs the sign-ins, with the race
     # detector. Of Windows and of macOS the newest and the oldest that GitHub has, and the other architecture of each, as
-    # in the census. Forks do not run CI.
+    # in the census. The tests of the lock of the tasks run on each of them as well: the lock is another system call on
+    # each (flock(2), LockFileEx), and the job of the unit tests runs on Linux only. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     strategy:
       fail-fast: false
@@ -805,6 +806,12 @@ jobs:
         working-directory: mygo
         shell: bash
         run: go test -count=1 -v -run 'Windows|Console' ./core/ ./core/settings/
+      - name: Test the lock of the tasks
+        working-directory: mygo
+        shell: bash
+        run: |
+          go test -count=1 -v -run 'ProcessLock' ./core/
+          go test -count=1 -v -run 'Lock|ACancelledTask' ./state/
 
   ssh-macos:
     name: Run vfox on a host of macOS over SSH
