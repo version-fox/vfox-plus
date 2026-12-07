@@ -185,7 +185,8 @@ The searches and the plugin information of its plugins are captures of vfox 1.1.
 `info-<plugin>` for CMake, Dart, .NET, Go, Gradle, Kotlin and PHP, and `info-maven` (the search of Maven is
 `search-maven-installed`), adding each plugin from the zip that `VFOX_PLUGIN_ZIPS` names, or from the
 registry; it leaves the other captures as they are. Gradle is captured with vfox-gradle 0.1.5, which reads
-the releases from Gradle's version service.
+the releases from Gradle's version service. PHP is captured with vfox-php 0.3.5, from the zip of its release:
+when it was captured the registry listed 0.3.4, and the profile follows 0.3.5.
 
 The tests of the application answer with these files (`testsupport.OfficialRunner`), and so does the fake
 vfox. Every official plugin can look for the SDKs of the computer: both answer `link --detect` for flutter

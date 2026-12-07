@@ -149,6 +149,7 @@ Erlang/OTP、etcd、Flutter、Go、Gradle、Groovy、Java、Kotlin、Maven、Nod
 补上别的模式不生成的捕获：CMake、Dart、.NET、Go、Gradle、Kotlin 与 PHP 的 `search-<插件>` 与 `info-<插件>`，
 以及 `info-maven`（Maven 的搜索是 `search-maven-installed`）。每个插件从 `VFOX_PLUGIN_ZIPS` 指定的 zip 添加，
 否则从注册表添加；其他捕获保持不变。Gradle 的捕获来自 vfox-gradle 0.1.5，它从 Gradle 的版本服务读取发行版。
+PHP 的捕获来自 vfox-php 0.3.5 发行版的 zip：采集时注册表列的是 0.3.4，而配置档案跟随的是 0.3.5。
 
 应用测试用这些文件作答（`testsupport.OfficialRunner`），假 vfox 也一样。每个官方插件都能查找本机的 SDK：两者对
 flutter 与 maven 的 `link --detect` 回放上一节那台机器的捕获，对 java、golang 与 nodejs 回放它们自己的捕获，
