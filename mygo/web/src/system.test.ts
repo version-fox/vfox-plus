@@ -15,12 +15,13 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, confirmDlg, showError, snack, type OutsideInstall, type RunRequest } from "./api";
+import { api, ApiError, confirmDlg, showError, snack, type OutsideInstall, type RunRequest, type SystemSDKs } from "./api";
+import { bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
 import { navigate } from "./router";
 import { openLinkManual } from "./sdk-dialogs";
-import { state } from "./state";
-import { addAndLink, installWithVfox, linkInstall, linkSeveral } from "./system";
+import { emptyRead, state } from "./state";
+import { addAndLink, installWithVfox, linkInstall, linkSeveral, systemPage } from "./system";
 
 vi.mock("./api", async (original) => ({
   ...(await original<typeof import("./api")>()),
@@ -188,6 +189,30 @@ describe("linking the installs that are selected", () => {
     });
     await linkSeveral(offers);
     expect(api).not.toHaveBeenCalled();
+  });
+});
+
+// The SDKs that the plugins of a computer with an older vfox+ find were selected by their plugin, version and folder alone:
+// another environment that has the same SDK in the same folder showed it selected, and its toolbar linked it there.
+describe("the SDKs that the plugins find, selected", () => {
+  const system: SystemSDKs = {
+    vfox: { version: "1.1.0", availability: "ready" },
+    scanning: false,
+    plugins: [{ plugin: "java", state: "done", found: [{ version: "21", path: "/opt/jdk" }], skipped: [] }],
+    suggestions: [],
+  };
+  it("are selected in the environment where the person selected them", () => {
+    state.system = { ...emptyRead<SystemSDKs>(), value: system };
+    try {
+      (bound(systemPage(), "data-found=", "@click=") as () => void)();
+      expect(drawn(systemPage())).toContain("class=item linkrow found selected");
+      state.environment = "wsl:Ubuntu";
+      expect(drawn(systemPage())).not.toContain("class=item linkrow found selected");
+      state.environment = "local";
+      expect(drawn(systemPage())).toContain("class=item linkrow found selected");
+    } finally {
+      state.system = emptyRead();
+    }
   });
 });
 

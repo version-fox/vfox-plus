@@ -76,7 +76,9 @@ export function foundOf(system: SystemSDKs | null): Found[] {
   return (system?.plugins ?? []).flatMap((p) => (p.found ?? []).map((found) => ({ plugin: p.plugin, ...found })));
 }
 
-const keyOf = (found: Found) => [found.plugin, found.version, found.path].join("\u0000");
+// The key of a found SDK, in the environment that the page shows: a selection is of the environment where the person made
+// it, and another environment that has the same plugin, version and folder has a selection of its own.
+const keyOf = (found: Found) => installKey(state.environment, found.plugin, found.path) + "\u0000" + found.version;
 
 // The SDKs that the plugins find that are selected, by their keys.
 const selected = new Set<string>();
@@ -394,6 +396,7 @@ function sourceChips(counts: SourceCount[], chosen: string, all: boolean) {
 
 /** Links a found SDK as the version that its plugin names, and asks for another name where that one cannot be linked. */
 async function link(found: Found): Promise<void> {
+  const key = keyOf(found);
   try {
     await post({ operation: "link", sdk: found.plugin, version: found.version, path: found.path });
   } catch (error) {
@@ -404,23 +407,24 @@ async function link(found: Found): Promise<void> {
     }
     return;
   }
-  selected.delete(keyOf(found));
+  selected.delete(key);
   snack(tn("systemLinkedOne", "systemLinked", 1));
   await loadTasks();
 }
 
 /** Asks whether the SDKs selected are to be linked, and links them one at a time. */
 async function linkSelected(list: Found[]): Promise<void> {
+  const keys = list.map(keyOf);
   const lines = list.map((f) => f.plugin + "@" + f.version + " ← " + f.path);
   const title = tn("systemLinkTitleOne", "systemLinkTitle", list.length);
   if (!(await confirmDlg(title, t("systemLinkBody") + "\n\n" + lines.join("\n"), t("linkConfirm"), false))) return;
   let queued = 0;
   const failures: string[] = [];
-  for (const found of list) {
+  for (const [index, found] of list.entries()) {
     try {
       await post({ operation: "link", sdk: found.plugin, version: found.version, path: found.path });
       queued++;
-      selected.delete(keyOf(found));
+      selected.delete(keys[index]);
     } catch (error) {
       failures.push(found.plugin + "@" + found.version + ": " + messageOf(error));
     }

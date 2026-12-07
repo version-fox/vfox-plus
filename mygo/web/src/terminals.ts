@@ -100,16 +100,20 @@ export function offerLine(offer: ShellOffer): string {
   return words.join(" · ");
 }
 
-// The shell that is open, by its ID, and whether the shells that the computer lacks are shown.
-let open = "";
-let more = false;
+// The shell that is open, by its ID, and whether the shells that the computer lacks are shown, in the environment where the
+// person opened them: another environment has shells of its own, which a shell of the same ID there does not open.
+let open = { environment: "", shell: "" };
+let more = { environment: "", shown: false };
+
+const opened = (shell: Shell) => open.environment === state.environment && open.shell === shell.id;
+const moreShown = () => more.environment === state.environment && more.shown;
 
 function press(shell: Shell): void {
   if (shell.family === "wsl" && shell.environment) {
     selectEnvironment(shell.environment);
     return;
   }
-  open = open === shell.id ? "" : shell.id;
+  open = opened(shell) ? { environment: "", shell: "" } : { environment: state.environment, shell: shell.id };
   update();
 }
 
@@ -144,7 +148,7 @@ function row(shell: Shell) {
   const name = shellName(shell) + (shell.version ? " " + shell.version : "");
   const line = shellLine(shell);
   const wsl = shell.family === "wsl";
-  const expanded = !wsl && open === shell.id;
+  const expanded = !wsl && opened(shell);
   return html`<div class="item linkrow" data-shell=${shell.id}>
       <button type="button" class="rowopen" aria-label=${name + ", " + line} aria-expanded=${wsl ? nothing : expanded} @click=${() => press(shell)}></button>
       ${avatar(shell.name)}
@@ -176,19 +180,20 @@ function offerRow(offer: ShellOffer) {
 // The shells that the computer lacks, folded away after those that it has until a person opens them.
 function moreShells(offers: ShellOffer[]) {
   const names = offers.map((offer) => offer.name).join(", ");
+  const shown = moreShown();
   const toggle = () => {
-    more = !more;
+    more = { environment: state.environment, shown: !shown };
     update();
   };
   return html`<div class="moreshells">
     <div class="list">
-      <button type="button" class="item morehead" id="moreShells" aria-expanded=${more} aria-controls="moreShellsList" @click=${toggle}>
+      <button type="button" class="item morehead" id="moreShells" aria-expanded=${shown} aria-controls="moreShellsList" @click=${toggle}>
         <span class="moretile av-0" aria-hidden="true">${icon("download")}</span>
         <span class="grow"><b>${t("shellsMore")}</b><span class="muted t-label">${names}</span></span>
-        ${icon("keyboard-arrow-down", "sm muted" + (more ? " turned" : ""))}
+        ${icon("keyboard-arrow-down", "sm muted" + (shown ? " turned" : ""))}
       </button>
     </div>
-    <div class=${more ? "fold open" : "fold"} id="moreShellsList">
+    <div class=${shown ? "fold open" : "fold"} id="moreShellsList">
       <div><div class="list offers">${repeat(offers, (offer) => offer.id, offerRow)}</div></div>
     </div>
   </div>`;
