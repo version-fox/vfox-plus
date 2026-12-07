@@ -30,7 +30,7 @@
 
 ## 构建
 
-构建需要 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 钉住的工具（见[钉住的版本](#钉住的版本)）：JDK 17、平台 36 与构建工具 37.0.0 和 35.0.0 的 Android SDK、NDK 28.2.13676358（应用的 Go 代码由它的 clang 为各个 ABI 编译），以及 mygo CLI。[安卓](environment.md#android)一节说明怎样安装它们，[开发容器](environment.md#开发容器)里则全部装好了。mygo 为安卓工程运行的 Gradle，首次构建时要下载它的发行版与依赖，需要几分钟；它们留在 Gradle 的用户目录里：本机是 `~/.gradle`，容器里是 `/home/vscode/.gradle`。
+构建需要 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 钉住的工具（见[钉住的版本](#钉住的版本)）：JDK 17、平台 36 与构建工具 37.0.0 和 35.0.0 的 Android SDK、NDK 30.0.16248370（r30；应用的 Go 代码由它的 clang 为各个 ABI 编译），以及 mygo CLI。[安卓](environment.md#android)一节说明怎样安装它们，[开发容器](environment.md#开发容器)里则全部装好了。mygo 为安卓工程运行的 Gradle，首次构建时要下载它的发行版与依赖，需要几分钟；它们留在 Gradle 的用户目录里：本机是 `~/.gradle`，容器里是 `/home/vscode/.gradle`。
 
 在仓库根目录，用[沙箱](environment.md#沙箱)所说的方法构建 `vfxtool`，然后运行：
 
@@ -65,7 +65,7 @@ VFOX_PLUS_MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/mav
 | `ANDROID_CMDLINE_TOOLS_BUILD`、`ANDROID_CMDLINE_TOOLS_SHA256` | 开发容器安装的 SDK 命令行工具：dl.google.com 发布的 zip 文件名中的构建号，及其校验和。 |
 | `ANDROID_SDK_PLATFORM`、`ANDROID_SDK_BUILD_TOOLS` | 平台 `android-36` 与构建工具 37.0.0，后者含 `aapt2` 与 `apksigner`。 |
 | `ANDROID_GRADLE_BUILD_TOOLS` | 构建工具 35.0.0：Android Gradle 插件除上面那些之外还要它，缺了它会在构建中途下载，而在 SDK 不可写的地方（如开发容器）下载会失败。 |
-| `ANDROID_NDK_VERSION` | NDK，28.2.13676358。 |
+| `ANDROID_NDK_VERSION` | NDK，30.0.16248370（r30）。 |
 | `ANDROID_EMULATOR_API`、`ANDROID_SYSTEM_IMAGE_TARGET` | [CI](#持续集成) 的模拟器：API 36、x86_64，用 AOSP 的 `default` 镜像，开机后没有 Google 的应用与应用抢处理器。 |
 | `ANDROID_PICTURES_IMAGE_TARGET` | 拍指南用图的模拟器的系统镜像，也是 AOSP 的 `default`。 |
 
