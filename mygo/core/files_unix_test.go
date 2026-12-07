@@ -53,11 +53,21 @@ func TestAppendInAProcessWithALimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: bytesAllowed, Max: bytesAllowed}); err != nil {
+	// Only the soft limit is lowered, so that it can be raised again: a test binary that measures its coverage
+	// writes it as the process ends, and would fail on the limit.
+	var previous syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &previous); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: bytesAllowed, Max: previous.Max}); err != nil {
 		t.Fatal(err)
 	}
 	var files core.LocalFiles
-	fmt.Printf("appended: %v\n", files.Append(os.Getenv(appendFileVariable), bytes.Repeat([]byte("x"), appendedBytes)))
+	appended := files.Append(os.Getenv(appendFileVariable), bytes.Repeat([]byte("x"), appendedBytes))
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &previous); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("appended: %v\n", appended)
 }
 
 // appendWithALimit appends appendedBytes bytes to name in a process that may write files of limit bytes at most,
