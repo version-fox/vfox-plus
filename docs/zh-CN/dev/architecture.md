@@ -301,6 +301,24 @@ BSD-3-Clause）、`golang.org/x/sys`
 Windows `.msix` 与 `.msixbundle` 无额外运行时依赖：Go 可执行文件自包含，包自带徽标。
 优先用平台与技术官方库而非第三方包，依赖声明旁注明用途。
 
+### 选择依赖
+
+先找库，再写代码，没有合适的库才自己实现。第三方库满足以下全部条件才采用：
+
+- 许可证属于 A 类或 B 类（见上）；
+- 在 GitHub 上的 star 超过 1,000；
+- 近六个月内有发布：tag、GitHub release 或发布到其包仓库（Go 模块的伪版本不算发布）；
+- 使用广泛：其包仓库有下载统计的（npm、PyPI、crates.io，Docker 镜像看 Docker Hub 的拉取数），近 30
+  天下载量超过 200,000；没有统计的（Go 模块、GitHub Actions、dev container feature），依赖方超过
+  1,000：GitHub 的 "Used by"，Go 模块则取 pkg.go.dev 的 "Imported by"，各主版本合计。
+
+mygo 的生态刚起步，所以列在 [awesomemygo.dev](https://awesomemygo.dev/) 上的库，或被其上某个条目依赖的库，只需许可证属于 A 类或 B 类，
+并查看其源码确认没有恶意行为（没有它不需要的 `os/exec`、网络访问、`unsafe` 或 `init()`，没有二进制文件或编码的数据块，没有安全公告）：
+star、下载量与发布时间都不计。依赖声明旁的注释里说明它满足这两条规则中的哪一条。
+
+满足规则并不意味着合适：只是标准库薄薄一层封装的库、需要 cgo 的库（应用不用 cgo 构建）、比它所取代的代码重得多的库，仍然不采用。
+规则针对新增的依赖；已有的依赖在它们还胜任时保留。
+
 ## 内存
 
 低内存占用是项目目标。应用：
