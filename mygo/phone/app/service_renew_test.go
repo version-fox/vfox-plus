@@ -15,6 +15,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"testing"
@@ -291,34 +292,41 @@ func TestARenewalThatEndsAfterAPairingChangesNothing(t *testing.T) {
 	loaded(t, svc.Inventory)
 }
 
-// A renewal that the app's going to the background ends changes nothing, and the next time the app is in the foreground
-// renews the session again.
-func TestARenewalThatTheBackgroundEndsIsMadeAgain(t *testing.T) {
+// A renewal that the end of the app cancels changes nothing: nothing is known of what the computer did, and the app that
+// starts again renews the session that is saved. (Going to the background does not end a renewal: see
+// service_renew_computer_test.go.)
+func TestARenewalThatTheEndOfTheAppCancelsChangesNothing(t *testing.T) {
 	d := newDesktop(t)
 	d.renewSessions()
 	servers, sessions := savedComputer(t, d)
 	svc := renewingService(t, servers, sessions, Options{})
 	release := d.hold(http.MethodPost, renewPath)
-	startRun(t, svc)
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		svc.Run(ctx)
+	}()
 	waitFor(t, "the renewal to be asked for", func() bool { return d.countOf(http.MethodPost, renewPath) == 1 })
 
-	svc.Suspend()
-	// The computer sees that the request was cancelled before it is let go: it would renew the session of a request that
-	// was let go first, whose answer nobody reads, and this is the matter of the tests of the renewals that are asked again.
-	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the app did not end while a renewal was under way")
+	}
+	// The computer sees that the request was cancelled before it is let go.
 	release()
 	time.Sleep(100 * time.Millisecond)
 	if got := savedSession(t, sessions); got != "saved-session" {
-		t.Errorf("a renewal that the background ended changed the session to %q", got)
-	}
-	if got := svc.Status(); got.Session != Connecting {
-		t.Errorf("the phone is %v, want it as it was, Connecting: nothing was learned", got.Session)
+		t.Errorf("a renewal that the end of the app cancelled changed the session to %q", got)
 	}
 
-	svc.Resume()
-	waitFor(t, "the phone to be paired", func() bool { return svc.Status().Session == Paired })
+	again := renewingService(t, servers, sessions, Options{})
+	startRun(t, again)
+	waitFor(t, "the phone to be paired", func() bool { return again.Status().Session == Paired })
 	if got := savedSession(t, sessions); got == "saved-session" || !d.accepts(got) {
-		t.Errorf("after it came back the session is %q, want a new one that the computer accepts", got)
+		t.Errorf("after the app started again the session is %q, want a new one that the computer accepts", got)
 	}
-	loaded(t, svc.Inventory)
+	loaded(t, again.Inventory)
 }

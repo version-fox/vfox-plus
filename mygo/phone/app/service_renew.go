@@ -20,6 +20,14 @@ package app
 // that the stream opens once, with the new session; and every six hours while the app stays in the foreground, which opens
 // the stream again, since the computer ends a stream when the session that opened it would have expired.
 //
+// A renewal that was sent is not given up half way. The computer replaces the session when it gets the request, and accepts
+// the one that it replaced for ten minutes only, so going to the background does not end the call, as it ends the others:
+// the phone reads the answer, for renewTimeout at most, and saves the new session, without opening the stream or asking
+// anything else while the app is in the background. When the app comes back, the phone renews that session, as it does
+// whenever it comes back, and opens the stream with what it got. Only the end of the app ends the call, and then nothing is
+// known of what the computer did. There is one renewal at a time: one that is due when the app comes back waits for the
+// one that is under way, and the timer leaves it alone.
+//
 // A renewal that did not get its answer is not lost: the computer keeps the session that it replaced for ten minutes, so the
 // phone goes on with the one that it has and asks again after half a minute, and is answered with the new session that it
 // was not told of. A computer that has no such route is older than the phone, and is left alone.
@@ -40,8 +48,8 @@ const (
 	// DefaultRenewRetry is how soon a renewal that did not work is tried again. The computer accepts the session that a lost
 	// renewal replaced for ten minutes, so there is time for a score of tries.
 	DefaultRenewRetry = 30 * time.Second
-	// renewTimeout is how long the renewal that comes before the event stream may take: a computer that does not answer must
-	// not hold the stream back for the 150 seconds of a call.
+	// renewTimeout is how long a renewal may take: a computer that does not answer must not hold the stream back for the 150
+	// seconds of a call, nor keep a renewal going in the background.
 	renewTimeout = 10 * time.Second
 )
 
@@ -56,8 +64,12 @@ type renewal struct {
 	// the phone goes on with the session that it has, which ends within a day.
 	unsupported bool
 	// timer wakes the renewal that is made while a stream is open, every `every`, and every `retry` after one that did not
-	// work. It is nil while none is due.
+	// work. It is nil while none is due, and while the app is in the background.
 	timer *time.Timer
+	// running is closed when the renewal that is under way ends, and is nil while none is.
+	running chan struct{}
+	// app is the context of Run, which a renewal ends with; nil before Run.
+	app context.Context
 }
 
 // newRenewal is the renewal of a service that was made with options.
@@ -74,47 +86,83 @@ func newRenewal(options Options) renewal {
 
 // renewBeforeStream renews the session when the app has started or came back to the foreground, before the event stream is
 // opened with it. It asks nothing while the app is in the background, no computer is paired, or the computer has been
-// found to have no route to renew by. ctx is that of Run.
+// found to have no route to renew by. A renewal that is under way, such as one that the timer began before the app went to
+// the background, is waited for first, and may leave nothing to renew. ctx is that of Run.
 func (s *Service) renewBeforeStream(ctx context.Context) {
-	s.mu.Lock()
-	client, requests := s.client, s.reqCtx
-	due := s.renew.wanted && client != nil && s.foreground && !s.renew.unsupported
-	s.mu.Unlock()
-	if due {
-		s.renewSession(ctx, requests, client)
+	for {
+		s.mu.Lock()
+		if running := s.renew.running; running != nil {
+			s.mu.Unlock()
+			select {
+			case <-running:
+				continue
+			case <-ctx.Done():
+				return
+			}
+		}
+		client := s.client
+		due := s.renew.wanted && client != nil && s.foreground && !s.renew.unsupported
+		var end func()
+		if due {
+			end = s.beginRenewalLocked()
+		}
+		s.mu.Unlock()
+		if due {
+			s.renewSession(ctx, client)
+			end()
+		}
+		return
 	}
 }
 
-// renewInBackground is the renewal that the timer wakes while a stream is open.
-func (s *Service) renewInBackground() {
+// renewOnTimer is the renewal that the timer wakes while the app is in the foreground. One that is under way arms the timer
+// again when it ends, so the timer leaves it alone.
+func (s *Service) renewOnTimer() {
 	s.mu.Lock()
-	client, requests := s.client, s.reqCtx
-	due := client != nil && s.foreground && !s.renew.unsupported
+	client, app := s.client, s.renew.app
+	due := client != nil && s.foreground && !s.renew.unsupported && s.renew.running == nil && app != nil
+	var end func()
+	if due {
+		end = s.beginRenewalLocked()
+	}
 	s.mu.Unlock()
 	if due {
-		s.renewSession(context.Background(), requests, client)
+		s.renewSession(app, client)
+		end()
 	}
 }
 
-// renewSession asks the computer of client for a new session. The call ends with the app, whose context is app, and with
-// its going to the background, which ends requests; it takes renewTimeout at most. What comes of it:
+// beginRenewalLocked notes that a renewal begins, and returns what notes that it ended. The caller holds s.mu.
+func (s *Service) beginRenewalLocked() (end func()) {
+	done := make(chan struct{})
+	s.renew.running = done
+	return func() {
+		s.mu.Lock()
+		s.renew.running = nil
+		s.mu.Unlock()
+		close(done)
+	}
+}
+
+// renewSession asks the computer of client for a new session. The call ends with the app, whose context is app, and takes
+// renewTimeout at most; going to the background does not end it (see the top of the file). What comes of it:
 //   - a session is saved and put to use (renewed);
 //   - a computer that does not accept the session, or whose certificate is another, ends the connection, as any call that
 //     is told so does (observeLocked);
 //   - a computer without the route is left alone from then on;
-//   - any other failure says nothing of what the computer did, and the same renewal is asked for again after the retry
-//     time with the session that the phone has, which the computer still accepts.
-func (s *Service) renewSession(app, requests context.Context, client *remote.Client) {
-	ctx, cancel := context.WithTimeout(requests, renewTimeout)
+//   - any other failure says nothing of what the computer did, and the same renewal is asked for again with the session
+//     that the phone has, which the computer still accepts: after the retry time in the foreground, and when the app comes
+//     back from the background.
+func (s *Service) renewSession(app context.Context, client *remote.Client) {
+	ctx, cancel := context.WithTimeout(app, renewTimeout)
 	defer cancel()
-	defer context.AfterFunc(app, cancel)()
 	value, err := client.RenewSession(ctx)
 	switch {
 	case err == nil:
 		s.renewed(client, value)
-	case requests.Err() != nil || app.Err() != nil:
-		// The app went to the background or is ending, which cancelled the call. Nothing is known of how it ended, and the
-		// session is renewed again when the app is in the foreground.
+	case app.Err() != nil:
+		// The app is ending, which cancelled the call. Nothing is known of how it ended, and the session that is saved is
+		// renewed again when the app starts.
 	case errors.Is(err, remote.ErrNotFound):
 		s.mu.Lock()
 		if s.client == client {
@@ -124,7 +172,7 @@ func (s *Service) renewSession(app, requests context.Context, client *remote.Cli
 	default:
 		s.mu.Lock()
 		s.observeLocked(client, err)
-		if s.client == client {
+		if s.client == client && s.foreground {
 			s.armRenewalLocked(s.renew.retry)
 		}
 		s.mu.Unlock()
@@ -134,8 +182,10 @@ func (s *Service) renewSession(app, requests context.Context, client *remote.Cli
 
 // renewed keeps the session that the computer gave client, and puts it to use: the connection is the same one with another
 // session, and the event stream that is open, which the computer ends when the session that opened it would have expired, is
-// opened again with the new one. A phone that was paired again or disconnected meanwhile has no use for the session of the
-// computer that it left, which is left alone, and must not overwrite what the new pairing saved.
+// opened again with the new one. While the app is in the background there is no stream, and none is opened: the loop of Run
+// opens it when the app comes back, after the renewal of this session that coming back asks for. A phone that was paired
+// again or disconnected meanwhile has no use for the session of the computer that it left, which is left alone, and must not
+// overwrite what the new pairing saved.
 func (s *Service) renewed(client *remote.Client, value string) {
 	s.storeMu.Lock()
 	defer s.storeMu.Unlock()
@@ -156,12 +206,16 @@ func (s *Service) renewed(client *remote.Client, value string) {
 	if saveErr != nil {
 		// The session that is saved is the old one, which the computer accepts for a while: asking again gets the same new
 		// session, and saves it again.
-		s.armRenewalLocked(s.renew.retry)
+		if s.foreground {
+			s.armRenewalLocked(s.renew.retry)
+		}
 		return
 	}
 	s.client = client.WithSession(value)
 	s.renew.wanted = false
-	s.armRenewalLocked(s.renew.every)
+	if s.foreground {
+		s.armRenewalLocked(s.renew.every)
+	}
 	s.stopStreamLocked()
 	s.kickLocked()
 }
@@ -169,11 +223,11 @@ func (s *Service) renewed(client *remote.Client, value string) {
 // armRenewalLocked has the next renewal made after d, in place of the one that was due. The caller holds s.mu.
 func (s *Service) armRenewalLocked(d time.Duration) {
 	s.stopRenewalLocked()
-	s.renew.timer = time.AfterFunc(d, s.renewInBackground)
+	s.renew.timer = time.AfterFunc(d, s.renewOnTimer)
 }
 
-// stopRenewalLocked has no renewal made until one is asked for again: the app is in the background, or has no computer. The
-// caller holds s.mu.
+// stopRenewalLocked has no renewal made until one is asked for again: the app is in the background, or has no computer. A
+// renewal that is under way goes on (see renewSession). The caller holds s.mu.
 func (s *Service) stopRenewalLocked() {
 	if s.renew.timer != nil {
 		s.renew.timer.Stop()

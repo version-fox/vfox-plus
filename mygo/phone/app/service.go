@@ -46,10 +46,11 @@ import (
 //
 // Lifecycle. Run keeps the connection while the app lives. Suspend and Resume
 // follow the app going to the background and coming back: the event stream and
-// the calls in flight end at Suspend, and Resume connects again and marks every
-// resource out of date. The session at the computer is renewed when the app
-// starts and every time it comes back, before the stream opens, and every six
-// hours while it stays (see service_renew.go).
+// the calls in flight end at Suspend, but for a renewal of the session, whose
+// answer is read and saved, and Resume connects again and marks every resource
+// out of date. The session at the computer is renewed when the app starts and
+// every time it comes back, before the stream opens, and every six hours while it
+// stays (see service_renew.go).
 type Service struct {
 	servers    store.ServerStore
 	sessions   store.SessionStore
@@ -399,6 +400,9 @@ func (s *Service) TakeNotices() []Notice {
 // calls in flight. Run is called once, on a goroutine of its own.
 func (s *Service) Run(ctx context.Context) {
 	defer s.stop()
+	s.mu.Lock()
+	s.renew.app = ctx
+	s.mu.Unlock()
 	for ctx.Err() == nil {
 		s.renewBeforeStream(ctx)
 		client, stream, cancel := s.beginStream(ctx)
@@ -514,7 +518,9 @@ func (s *Service) stop() {
 
 // Suspend is called when the app goes to the background. The event stream ends and
 // the calls in flight are cancelled; the loads that they were are read again after
-// Resume, when the resources are read next.
+// Resume, when the resources are read next. A renewal of the session that is under
+// way goes on, as the computer has replaced the session already (see
+// service_renew.go).
 func (s *Service) Suspend() {
 	s.mu.Lock()
 	s.foreground = false

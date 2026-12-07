@@ -121,9 +121,10 @@ test of the gateway holds to the grace, 4 minutes 20 seconds before it ends. The
 is in the foreground, each try waiting 10 seconds at most: 15 to 20 tries. A renewal changes the value of the session,
 and the old value works ten minutes more: while a device renews every six hours, a value works for 6 hours 10 minutes at
 most, not for the day that a session lasts. A grace long enough for a device that is away, a computer that sleeps or a
-phone that went to the background before the answer came, would be hours, and the old value would work for most of its day:
-the renewal would change nothing. Such a device pairs again; it takes the loss of one answer, on a renewal that a device
-asks for every six hours and when the phone comes to the foreground.
+phone whose app ended before the answer came, would be hours, and the old value would work for most of its day: the
+renewal would change nothing. Such a device pairs again; it takes the loss of one answer, on a renewal that a device asks
+for every six hours and when the phone comes to the foreground. A phone that goes to the background reads the answer of a
+renewal that is under way all the same (see [The phone app](#the-phone-app)).
 
 A device is described like this:
 
@@ -903,13 +904,19 @@ It keeps one computer.
   the new session; and every six hours while the app stays in the foreground, which opens the stream again, since the
   computer ends a stream when the session that opened it would have expired. It saves the new session as it saved the
   first, and goes on with it: it stays the same device of the computer, with a session that lasts 24 hours from the
-  renewal, so a phone that is opened once a day does not have to pair again. The renewal that comes before the stream
-  waits for 10 seconds at most, so that a computer that does not answer does not hold the stream back. A renewal that gets
-  no usable answer (the connection breaks, the call is late, an error status) changes nothing: the phone goes on with the
-  session that it has, which the computer accepts for ten minutes after the renewal that it handled, and asks again after
-  half a minute, and is answered with the session that the first request made. A `401` ends the pairing, as for any call
-  (*This phone must pair again*). A computer that has no such route (`404`) is older than the phone: the phone does not
-  ask it again, and the session ends within a day.
+  renewal, so a phone that is opened once a day does not have to pair again. A renewal waits for 10 seconds at most, so
+  that a computer that does not answer does not hold the stream back. Going to the background does not end a renewal that
+  is under way, as it ends the other calls: the computer replaced the session when it got the request, and accepts the old
+  one for ten minutes only, so the phone reads the answer and saves the new session, without opening the stream or asking
+  anything else in the background. When the app comes back, the phone renews that session, as it does whenever it comes
+  back, and opens the stream with what it got. Only the end of the app ends a renewal half way. There is one renewal at a time: the one that the
+  app's coming back asks for waits for one that is under way, such as that of the six hours, and is not made when that
+  one renewed the session. A renewal that gets no usable answer (the connection breaks, the call is late, an error status)
+  changes nothing: the phone goes on with the session that it has, which the computer accepts for ten minutes after the
+  renewal that it handled, and asks again after half a minute, or when the app comes back from the background, and is
+  answered with the session that the first request made. A `401` ends the pairing, as for any call (*This phone must pair
+  again*). A computer that has no such route (`404`) is older than the phone: the phone does not ask it again, and the
+  session ends within a day.
 - **Name.** Every request of the phone says `User-Agent: vfox-plus-phone/<version> (<model>)`: the pairing link, the
   calls and the event stream alike. The version is the one that mygo packaged the app with (`mygo.json`), and the
   model is that of the phone as Android names it (`Build.MODEL`, such as `Pixel 9`, which needs no permission), left
