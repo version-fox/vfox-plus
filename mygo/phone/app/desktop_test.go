@@ -89,6 +89,8 @@ type desktop struct {
 	subs     map[chan [2]string]bool
 	// mute makes the streams that open from then on say nothing, not even a hello.
 	mute bool
+	// renews makes the computer one that renews sessions (see renewSession); the others are older than the phone.
+	renews bool
 	// environments are what GET /api/environments lists, and inventories the vfox of
 	// those besides the computer.
 	environments []remote.Environment
@@ -459,6 +461,8 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, remote.PairingCode{URL: d.base.String() + "/auth/connect/" + token, SVG: "<svg/>"})
 	case "POST api/quit":
 		w.WriteHeader(http.StatusAccepted)
+	case "POST api/session/renew":
+		d.renewSession(w, r)
 	case "GET api/sdks/:name/info":
 		writeJSON(w, http.StatusOK, remote.PluginInfo{Name: name, Version: "1.0.0", Homepage: "https://example.test/" + name})
 	case "GET api/sdks/:name/versions":

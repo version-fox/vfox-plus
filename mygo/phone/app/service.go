@@ -47,7 +47,9 @@ import (
 // Lifecycle. Run keeps the connection while the app lives. Suspend and Resume
 // follow the app going to the background and coming back: the event stream and
 // the calls in flight end at Suspend, and Resume connects again and marks every
-// resource out of date.
+// resource out of date. The session at the computer is renewed when the app
+// starts and every time it comes back, before the stream opens, and every six
+// hours while it stays (see service_renew.go).
 type Service struct {
 	servers    store.ServerStore
 	sessions   store.SessionStore
@@ -58,6 +60,12 @@ type Service struct {
 
 	// kick wakes the loop of Run, which looks again at the state of the connection.
 	kick chan struct{}
+
+	// storeMu makes a pairing, a disconnection and a renewal write the saved
+	// computer and its session one at a time. It is taken before mu and never with
+	// mu held, so that the stores are written without the lock that the window
+	// reads the service by every frame.
+	storeMu sync.Mutex
 
 	// mu guards every field below. No network call is made with mu held, and the
 	// window is never called with it held (see notify).
@@ -77,6 +85,8 @@ type Service struct {
 	// is none.
 	stopStream context.CancelFunc
 	notices    []Notice
+	// renew is the renewal of the session at the computer.
+	renew renewal
 
 	settings *entry[remote.AppSettings]
 	web      *entry[remote.WebState]
@@ -162,6 +172,12 @@ type Options struct {
 	// the computer is taken for unreachable; zero means remote.EventSilence. It is for
 	// the tests, which cannot wait a minute.
 	EventSilence time.Duration
+	// RenewEvery is how often a phone that stays in the foreground renews its
+	// session at the computer; zero means DefaultRenewEvery.
+	RenewEvery time.Duration
+	// RenewRetry is how soon a renewal that did not work is tried again; zero
+	// means DefaultRenewRetry. The tests shorten it and RenewEvery.
+	RenewRetry time.Duration
 }
 
 // Status is the connection of the phone to its computer.
@@ -232,6 +248,7 @@ func NewService(opts Options) (*Service, error) {
 		kick:       make(chan struct{}, 1),
 		state:      Unpaired,
 		foreground: true,
+		renew:      newRenewal(opts),
 	}
 	s.reqCtx, s.reqCancel = context.WithCancel(context.Background())
 	s.resetCachesLocked()
@@ -383,6 +400,7 @@ func (s *Service) TakeNotices() []Notice {
 func (s *Service) Run(ctx context.Context) {
 	defer s.stop()
 	for ctx.Err() == nil {
+		s.renewBeforeStream(ctx)
 		client, stream, cancel := s.beginStream(ctx)
 		if client == nil {
 			s.wait(ctx, 0)
@@ -490,6 +508,7 @@ func (s *Service) stop() {
 	s.mu.Lock()
 	s.reqCancel()
 	s.stopStreamLocked()
+	s.stopRenewalLocked()
 	s.mu.Unlock()
 }
 
@@ -501,18 +520,20 @@ func (s *Service) Suspend() {
 	s.foreground = false
 	s.reqCancel()
 	s.stopStreamLocked()
+	s.stopRenewalLocked()
 	s.kickLocked()
 	s.mu.Unlock()
 }
 
 // Resume is called when the app comes back to the foreground. The connection is
-// made again, and every resource is marked out of date, since events may have been
-// missed while the app was away.
+// made again, with a session that is renewed first, and every resource is marked
+// out of date, since events may have been missed while the app was away.
 func (s *Service) Resume() {
 	s.mu.Lock()
 	if !s.foreground {
 		s.foreground = true
 		s.reqCtx, s.reqCancel = context.WithCancel(context.Background())
+		s.renew.wanted = true
 	}
 	s.markAllLocked()
 	s.kickLocked()
@@ -539,6 +560,7 @@ func (s *Service) observeLocked(client *remote.Client, err error) {
 // dropLocked forgets the client and ends its stream. The caller holds s.mu.
 func (s *Service) dropLocked(state Session, cause error) {
 	s.stopStreamLocked()
+	s.stopRenewalLocked()
 	s.client = nil
 	s.computer++
 	s.state, s.cause = state, cause

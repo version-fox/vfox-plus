@@ -49,8 +49,10 @@ that you trust.
   check it, is in the *Certificate* row of the settings. A computer that is on more than one
   network, or that has a public address, offers each address under the code: choose the one
   that the phone reaches. The link works once and expires after five minutes.
-- A paired device keeps its session for 24 hours, and the gateway renews its own by itself, so
-  it stays paired for as long as it can reach vfox-plus. Turning *Other devices* off, changing the
+- A paired device keeps its session for 24 hours. The gateway renews its own by itself, and the
+  [phone app](android.md) renews its own each time it starts or comes back to the foreground and every
+  six hours while it stays open, so they stay paired for as long as they can reach vfox-plus, and a
+  phone that you open once a day never has to pair again. Turning *Other devices* off, changing the
   port or the certificate, or closing vfox-plus ends the sessions sooner, those of all the devices
   at once, and they have to pair again. You can also end the access of one device (see
   [Paired devices](#paired-devices)).

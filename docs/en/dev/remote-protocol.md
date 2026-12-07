@@ -829,6 +829,18 @@ It keeps one computer.
   only to the address of the computer. *Disconnect* (in *Settings → This phone*) forgets the
   computer and the session on the phone. It does not end the session on the computer, which lasts until it
   expires or the phone is revoked there (see [Devices](#devices)).
+- **Renewing.** The phone renews its session with `POST /api/session/renew` (see [Devices](#devices)) when the app starts
+  and every time it comes back to the foreground, before it opens the event stream, so that the stream opens once, with
+  the new session; and every six hours while the app stays in the foreground, which opens the stream again, since the
+  computer ends a stream when the session that opened it would have expired. It saves the new session as it saved the
+  first, and goes on with it: it stays the same device of the computer, with a session that lasts 24 hours from the
+  renewal, so a phone that is opened once a day does not have to pair again. The renewal that comes before the stream
+  waits for 10 seconds at most, so that a computer that does not answer does not hold the stream back. A renewal that gets
+  no usable answer (the connection breaks, the call is late, an error status) changes nothing: the phone goes on with the
+  session that it has, which the computer accepts for ten minutes after the renewal that it handled, and asks again after
+  half a minute, and is answered with the session that the first request made. A `401` ends the pairing, as for any call
+  (*This phone must pair again*). A computer that has no such route (`404`) is older than the phone: the phone does not
+  ask it again, and the session ends within a day.
 - **Name.** Every request of the phone says `User-Agent: vfox-plus-phone/<version> (<model>)`: the pairing link, the
   calls and the event stream alike. The version is the one that mygo packaged the app with (`mygo.json`), and the
   model is that of the phone as Android names it (`Build.MODEL`, such as `Pixel 9`, which needs no permission), left

@@ -57,6 +57,9 @@ func (s *Service) Pair(ctx context.Context, candidate Candidate) error {
 		return err
 	}
 	client = s.silent(client)
+	// What a renewal of the session that is left saves must not come after what this saves.
+	s.storeMu.Lock()
+	defer s.storeMu.Unlock()
 	record := store.Record{
 		Name:        candidate.Link.Base.Hostname(),
 		Base:        candidate.Link.Base.String(),
@@ -75,6 +78,9 @@ func (s *Service) Pair(ctx context.Context, candidate Candidate) error {
 	s.server, s.client = record, client
 	s.state, s.cause = Paired, nil
 	s.resetCachesLocked()
+	// The session is new: it is renewed in six hours, and a computer that could not renew the last one may be another.
+	s.renew.wanted, s.renew.unsupported = false, false
+	s.armRenewalLocked(s.renew.every)
 	s.kickLocked()
 	s.mu.Unlock()
 	s.notify()
@@ -85,8 +91,11 @@ func (s *Service) Pair(ctx context.Context, candidate Candidate) error {
 // page until it pairs again. The computer is not asked to end the session: the API
 // has no such call.
 func (s *Service) Disconnect() error {
+	s.storeMu.Lock()
+	defer s.storeMu.Unlock()
 	s.mu.Lock()
 	s.stopStreamLocked()
+	s.stopRenewalLocked()
 	s.client, s.server = nil, store.Record{}
 	s.state, s.cause = Unpaired, nil
 	s.resetCachesLocked()
