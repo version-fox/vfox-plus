@@ -954,7 +954,7 @@ The forms of the gateway need a paired browser (`401`), the origin of the gatewa
 a page, with the layout of the others, that says why and what to do. So are any other path (`404`) and a form asked for by a method
 that it does not take (`405`, with `Allow`). The pages are in one language at a time, English or Simplified Chinese: that of `?lang=` in the
 request (the person's choice, which the gateway keeps for a year in the cookie `vfox-plus-gateway-language`, a cookie that holds
-nothing else and is made only for a choice), else of that cookie, else the first that `Accept-Language` asks for (every Chinese
+nothing else and is made only for a choice, and which the web interface reads and writes as the language of its page), else of that cookie, else the first that `Accept-Language` asks for (every Chinese
 tag is Simplified), else English. They say it in `lang` and `Content-Language` (`en`, `zh-CN`), are `Cache-Control: no-store` and vary by
 `Accept-Language` and `Cookie`, and carry a Content-Security-Policy that allows no source (`default-src 'none'`), inline data for the icon, the
 gateway's own forms, and the one style and the one script of the page by a nonce that is made for the answer (`style-src` and `script-src`

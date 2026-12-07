@@ -291,7 +291,8 @@ func TestTheLanguageThatAPersonChoseIsRememberedAndNothingElseIs(t *testing.T) {
 			kept = cookie
 		}
 	}
-	if kept == nil || kept.Value != "en" || !kept.Secure || !kept.HttpOnly || kept.SameSite != http.SameSiteLaxMode || kept.Path != "/" || kept.MaxAge != int(languageLife.Seconds()) {
+	// The web interface reads it, as the language of its page, and writes it: it is no HttpOnly cookie.
+	if kept == nil || kept.Value != "en" || !kept.Secure || kept.HttpOnly || kept.SameSite != http.SameSiteLaxMode || kept.Path != "/" || kept.MaxAge != int(languageLife.Seconds()) {
 		t.Fatalf("the cookie of the choice: %+v", kept)
 	}
 	if kept.Name == b.cookie || len(response.Cookies()) != 1 {

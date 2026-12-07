@@ -21,12 +21,13 @@ import { loadInventory, loadProjects, loadTasks, loadTheme, onInventory, onTasks
 import { renderDock, seenFailures } from "./dock";
 import { el } from "./dom";
 import { chosenEnvironment, chosenVfox, initEnvironments, loadEnvironments, renderEnvironments, restoreEnvironment } from "./environments";
-import { setLang, systemLang, type Lang } from "./i18n";
+import { setLang, systemLang } from "./i18n";
 import { installerChanged, reconcileInstaller, reconnectInstaller } from "./installer";
 import { TWO_PANES, twoPanes } from "./layout";
 import { closeOverlays, renderSheet } from "./overlay";
 import { overviewPage, reconcileOverview } from "./overview";
 import { arrived, leaving } from "./page-focus";
+import { chosenLanguage } from "./page-language";
 import { projectsPage, reconcileProjects } from "./projects";
 import { registryPage } from "./registry";
 import { renderNow, setRenderer, update } from "./render";
@@ -257,15 +258,10 @@ function connectEvents(): void {
 followAppearance();
 void loadTheme();
 {
-  let stored: string | null = null;
-  try {
-    stored = localStorage.getItem("vfox-plus-lang");
-  } catch {
-    /* private mode */
-  }
-  const mode = stored || "system";
+  // The language that the person chose, here or on a page of the gateway, which keeps it.
+  const mode = chosenLanguage();
   state.langMode = mode;
-  setLang(mode === "system" ? systemLang() : (mode as Lang));
+  setLang(mode === "system" ? systemLang() : mode);
 }
 restoreEnvironment();
 setRenderer(renderAll);

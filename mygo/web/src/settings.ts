@@ -30,6 +30,7 @@ import { environmentName } from "./environment-text";
 import { chosenEnvironment } from "./environments";
 import { setLang, systemLang, t, tf, type Lang } from "./i18n";
 import { openMenu, openSheet } from "./overlay";
+import { rememberLanguage } from "./page-language";
 import { update } from "./render";
 import { LOCAL } from "./scope";
 import { vfoxConfig } from "./sdk-options";
@@ -390,14 +391,11 @@ function pairingView(close: () => void) {
 
 // ---- the application ----
 
+/** Shows the page in the language that the person chose, which the pages of the gateway are in from now on, too. */
 export function setPageLang(mode: string): void {
   state.langMode = mode;
   setLang(mode === "system" ? systemLang() : (mode as Lang));
-  try {
-    localStorage.setItem("vfox-plus-lang", mode);
-  } catch {
-    /* private mode */
-  }
+  rememberLanguage(mode);
 }
 
 function applicationLanguage(language: string): void {

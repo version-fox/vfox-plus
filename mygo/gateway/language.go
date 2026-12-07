@@ -136,15 +136,16 @@ func languageOf(request *http.Request) (chosen language, asked bool) {
 }
 
 // rememberLanguage is the cookie that keeps a choice. It is Secure as the other cookie of the gateway is (the browsers send
-// it back over plain HTTP to a loopback address), and nothing in the page reads it.
+// it back over plain HTTP to a loopback address). It is not HttpOnly: the web interface, which the gateway serves, reads it
+// as the language of its own page and writes it when the person chooses one there (mygo/web/src/page-language.ts), so that
+// the pages of the gateway and the interface are in one language. It holds the name of a language and nothing else.
 func rememberLanguage(chosen language) *http.Cookie {
-	return &http.Cookie{
+	return &http.Cookie{ //nolint:gosec // G124: the web interface reads it, and it holds nothing but the name of a language.
 		Name:     languageCookie,
 		Value:    string(chosen),
 		Path:     "/",
 		MaxAge:   int(languageLife.Seconds()),
 		Secure:   true,
-		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 	}
 }

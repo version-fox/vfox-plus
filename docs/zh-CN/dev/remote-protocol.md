@@ -730,7 +730,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 网关的表单需要已配对的浏览器（`401`）、网关自己的来源（`403`），且不超过 8 KiB（`413`；读不出来的表单是 `400`，请求体迟到的是 `408`），应答是 HTML：
 被拒绝的表单得到一个与其他页面版式相同、说明原因和该怎么办的页面。不属于网关的路径（`404`）、用表单不接受的方法请求它（`405`，带 `Allow`）也一样。
 页面一次只用一种语言，英文或简体中文：请求里 `?lang=` 说的（人自己的选择，网关用 cookie `vfox-plus-gateway-language` 记住一年，这个 cookie 里没有别的东西，
-只在人做了选择时才设置），否则是那个 cookie 里的，否则是 `Accept-Language` 最先要求的（所有中文标签都按简体中文），否则是英文。页面在 `lang` 与
+只在人做了选择时才设置，网页界面也把它作为自己页面的语言来读写），否则是那个 cookie 里的，否则是 `Accept-Language` 最先要求的（所有中文标签都按简体中文），否则是英文。页面在 `lang` 与
 `Content-Language`（`en`、`zh-CN`）里声明语言，是 `Cache-Control: no-store`，随 `Accept-Language` 与 `Cookie` 而变，并带着一条 Content-Security-Policy：
 不放行任何来源（`default-src 'none'`），图标用内联数据，只让网关自己的表单提交，页面唯一的样式与唯一的脚本凭为这次应答生成的 nonce 放行
 （`style-src` 与 `script-src` 都是 `'nonce-…'`，都没有 `unsafe-inline`）。网关在

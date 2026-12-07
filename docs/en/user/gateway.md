@@ -104,7 +104,9 @@ The pages of the gateway are in English or in Simplified Chinese, one at a time.
 the language that your browser asks for first, and in English when it asks for neither.
 *English* and *简体中文* at the top of every page change it, and the gateway remembers the
 choice for a year in a cookie of its own, which holds nothing else. The interface of
-vfox-plus has its own setting of the language in its settings. When something goes wrong,
+vfox-plus that the gateway shows is in the same language: its *Page language*, in its
+settings, is the same choice, and choosing one there changes the pages of the gateway too.
+Its *Application language* is that of vfox-plus on your computer. When something goes wrong,
 such as a pairing link that does not work, a request that comes from another site or a page
 that is not there, the page says so in the same layout, with what to do.
 
