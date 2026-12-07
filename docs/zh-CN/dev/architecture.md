@@ -290,7 +290,7 @@ GTK 3、GLib、Pango 和 Cairo：mygo 启动时从系统加载，包按
 `cloudflared`（Apache-2.0），只有当人开启隧道时应用才下载它（见[远端前端](#远端前端)）。`mygo` 中 SSH 主机的测试还使用 `golang.org/x/crypto`（SSH 服务器，BSD-3-Clause），应用从不构建它。应用不含 X 类
 强 copyleft 代码；若有 B 类弱 copyleft 依赖，按其许可证发布。`shared/tooling`
 中的构建工具（`vfxtool`，不随应用发布）还用 `go-github`（内存报告的 GitHub API）、
-`nfpm`（Debian 打包库）、`go-licenses`（许可证分类）、`go-getter`（带校验和的断点续传，用于包预取与图标的 npm 包）、`chromedp`
+`nfpm`（Debian 打包库）、`go-licenses`（许可证分类）、`go-getter`（带校验和的断点续传，用于包预取与图标的 npm 包，以及 `vfxtool sign-msix` 对 osslsigncode 压缩包的下载与解压）、`chromedp`
 （启动 Chrome 并讲 DevTools Protocol，用于 Web 堆的测量与 Web 界面的截图，MIT）、`golang.org/x/image`
 （绘制 Windows 徽标的矢量光栅化库，BSD-3-Clause）、`go.yaml.in/yaml/v3`（`vfxtool check-ci` 用它读取工作流关心的路径，MIT 与 Apache-2.0）、`golang.org/x/tools`（覆盖率文件的解析器，
 BSD-3-Clause）、`golang.org/x/sys`
