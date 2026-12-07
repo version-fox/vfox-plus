@@ -46,7 +46,7 @@ of the button and of the tabs ([Notes for maintainers](#notes-for-maintainers)).
 
 The build needs the tools that [`mygo/phone/versions.env`](../../../mygo/phone/versions.env)
 pins ([Pinned versions](#pinned-versions)): a JDK 17, the Android SDK with platform 36
-and the build-tools 36.0.0 and 35.0.0, the NDK 28.2.13676358 (its clang compiles the Go code of the app
+and the build-tools 37.0.0 and 35.0.0, the NDK 28.2.13676358 (its clang compiles the Go code of the app
 for Android), and the mygo CLI. [Android](environment.md#android) says how to install
 them, and [The dev container](environment.md#the-dev-container) has all of them. Gradle,
 which mygo runs on the Android project, downloads its distribution and the libraries on
@@ -97,7 +97,7 @@ size, which is quicker than an emulator for the screens.
 | `MYGO_VERSION` | The mygo CLI, installed with `go install github.com/egoist/mygo/cmd/mygo@v<version>`. It is the version of the `mygo` module in `mygo/go.mod`, which must match: a test of vfxtool fails when they differ, such as on an update of Dependabot, which moves the module alone. |
 | `JAVA_VERSION` | The JDK, 17: the least that Gradle 9.1.0, which mygo 0.11 runs on the Android project, and the Android Gradle plugin 8.13 need (mygo builds it on 17 through 25). CI uses Temurin 17, and the dev container the OpenJDK 17 of the Ubuntu archive. |
 | `ANDROID_CMDLINE_TOOLS_BUILD`, `ANDROID_CMDLINE_TOOLS_SHA256` | The command-line tools of the SDK that the dev container installs: the build in the name of the zip that dl.google.com publishes, and its checksum. |
-| `ANDROID_SDK_PLATFORM`, `ANDROID_SDK_BUILD_TOOLS` | The platform `android-36` and the build tools 36.0.0, which hold `aapt2` and `apksigner`. |
+| `ANDROID_SDK_PLATFORM`, `ANDROID_SDK_BUILD_TOOLS` | The platform `android-36` and the build tools 37.0.0, which hold `aapt2` and `apksigner`. |
 | `ANDROID_GRADLE_BUILD_TOOLS` | The build tools 35.0.0, which the Android Gradle plugin asks for besides the ones above, and which it would download in the middle of the build: that fails where the SDK is not writable, as in the dev container. |
 | `ANDROID_NDK_VERSION` | The NDK, 28.2.13676358. |
 | `ANDROID_EMULATOR_API`, `ANDROID_SYSTEM_IMAGE_TARGET` | The emulators of [CI](#continuous-integration): API 36, for x86_64, with AOSP's image, `default`, which has none of Google's apps to compete for the processor after the boot. |
