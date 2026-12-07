@@ -93,6 +93,9 @@ CI 运行的 `vfox-plus-windows` 构件里是未签名的 bundle，旁边是暂�
 4. 用 `vfxtool install-check --trusted` 安装 bundle（不带 `-AllowUnsigned`），然后卸载。只有签名与发布者都成立，
    Windows 才接受这次安装；运行器的证书库不受影响。
 
+运行第 2 步与第 4 步的 `vfxtool`，由任务在登录 Azure 之前从本次运行的提交自己构建：构建任务运行过不是我们写的代码（mygo CLI、Gradle、snapcraft），
+所以持有发布身份的地方不运行构建任务做出的任何程序。构建任务做出的包会原样被签名：签名说明的是，这些包是这个工作流做出来的。
+
 同一个任务之后还用发布密钥签名手机端的 APK：`zipalign` 与 `apksigner` 替换它的 debug 签名（见[签名状态](packaging-android.md#签名状态)）。
 
 服务给包加了时间戳，所以证书过期后签名依然有效；这些证书只有几天的寿命。

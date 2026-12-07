@@ -65,6 +65,39 @@ func SetVersionRun(args []string) error {
 	return nil
 }
 
+// CheckVersionCommitRun is vfxtool check-version-commit: the publish job of the release runs it before it pushes the commit
+// that the build job made to set the version, which came in an artifact of a job that ran code that is not ours (see
+// CheckVersionCommit). With the commit named it must be the version commit that is derived from the commit of the run; with
+// none, the files of the commit of the run must say the version already.
+func CheckVersionCommitRun(args []string) error {
+	fs := flag.NewFlagSet("check-version-commit", flag.ContinueOnError)
+	version := fs.String("version", "", "the version of the release")
+	released := fs.String("released", "HEAD", "the commit of the run, which the version commit is made on")
+	root := fs.String("root", ".", "the checkout, with its history")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	git := Git{Dir: *root}
+	switch fs.NArg() {
+	case 0:
+		if err := CheckSaysVersion(git, *version, *released); err != nil {
+			return reported(err)
+		}
+		commit, _ := git.Commit(*released) // Resolved by CheckSaysVersion.
+		fmt.Printf("%s says %s already: the release makes no version commit\n", short(commit), *version)
+	case 1:
+		if err := CheckVersionCommit(git, *version, *released, fs.Arg(0)); err != nil {
+			return reported(err)
+		}
+		commit, _ := git.Commit(fs.Arg(0)) // Resolved by CheckVersionCommit.
+		onTopOf, _ := git.Commit(*released)
+		fmt.Printf("%s is the commit that sets %s on top of %s\n", short(commit), *version, short(onTopOf))
+	default:
+		return reported(errors.New("name the version commit, or none when the run sets no version"))
+	}
+	return nil
+}
+
 // CheckCIRun is vfxtool check-ci: it looks, for each workflow named, for the passed run of a push to the branch of the
 // release that vouches for the released commit (see CheckCI), and prints it. GH_TOKEN reads the runs.
 func CheckCIRun(args []string) error {

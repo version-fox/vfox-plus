@@ -130,6 +130,12 @@ stored in the repository or its secrets. It does these steps, in this order:
    the signature and the publisher hold, and the certificates of the runner are
    left alone.
 
+The job builds the `vfxtool` that runs the second and the fourth step from the commit of
+the run, before it logs in to Azure: the build job ran code that is not ours (the mygo CLI,
+Gradle, snapcraft), so no program that it made runs where the identity of the release is.
+The packages that it made are signed as they come: the signature says that this workflow
+made them.
+
 The same job then signs the APK of the phone app with the release key, after the bundle
 is checked: `zipalign` and `apksigner` replace its debug signature
 ([Signing status](packaging-android.md#signing-status)).

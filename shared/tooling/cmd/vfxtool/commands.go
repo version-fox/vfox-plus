@@ -88,6 +88,7 @@ func init() {
 	commands["memory-report"] = memoryreport.Run
 	commands["check-version"] = release.CheckVersionRun
 	commands["set-version"] = release.SetVersionRun
+	commands["check-version-commit"] = release.CheckVersionCommitRun
 	commands["check-coauthors"] = coauthors.Run
 	commands["check-ci"] = release.CheckCIRun
 	commands["check-assets"] = release.CheckAssetsRun

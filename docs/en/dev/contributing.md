@@ -164,8 +164,23 @@ A release is one manual run of the Release workflow:
 4. The `sign-windows` job, which waits for the approval, signs the Windows packages
    with Artifact Signing and installs the bundle to check it ([Signing the
    release](packaging-windows.md#signing-the-release)). It signs the APK with the
-   release key too ([Signing status](packaging-android.md#signing-status)).
+   release key too ([Signing status](packaging-android.md#signing-status)). It
+   builds the `vfxtool` that it runs from the commit of the run: the build job ran
+   code that is not ours (the mygo CLI, Gradle, snapcraft as root), so no program
+   that it made runs in the job that holds the identity of the release. The
+   packages that it made are signed as they come: a signature says that this
+   workflow made them.
 5. The publish job checks the files of the release and attests the Linux packages.
+   It takes the version commit of the build job only when it is the commit that it
+   derives itself: `vfxtool check-version-commit` accepts a commit whose only parent
+   is the commit of the run, whose message is `Release v<version>`, and whose tree is
+   that of the commit of the run with the four files that carry the version as
+   `vfxtool set-version` writes them, down to their modes, and nothing else, because
+   the build job hands the commit over in an artifact, `main` has no protection, and
+   this job pushes to it. (The author and the dates of the commit are the build job's:
+   the date of the entry in the release list, which the build job sets the day it
+   starts, is the only thing that the check takes from the commit.) A run that sets
+   no version has no commit, and its files must say the version already.
    Only then does it push the commit
    to `main`, tag `v<version>`, and publish the GitHub release with
    `--generate-notes`. The release holds the `.deb` and the `.tar.gz` of Linux for
