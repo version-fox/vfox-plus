@@ -119,7 +119,7 @@ func (a *App) taskRow(k kit.Ctx, task *state.VfoxTask, position kit.Position, pl
 	cs := k.Colors()
 	column := mui.Column(k.Key("task:" + itoa(task.ID)))
 	expanded := mui.Local(column, "expanded", func() bool { return false })
-	logScroll := mui.Local(column, "log", func() mui.ScrollState { return mui.ScrollState{} })
+	logList := mui.Local(column, "log", func() mui.ListState { return mui.ListState{FollowEnd: true} })
 	status := task.Status()
 	progress, hasProgress := task.Progress()
 
@@ -202,46 +202,103 @@ func (a *App) taskRow(k kit.Ctx, task *state.VfoxTask, position kit.Position, pl
 			OnClick:  toggle,
 		})
 		kit.Collapsible(k, "output", *expanded, func() {
-			a.taskOutput(k, task, isLast, logScroll).Margin(hairline, 0, 0, 0)
+			a.taskOutput(k, task, isLast, logList).Margin(hairline, 0, 0, 0)
 		})
 	})
 }
 
-// taskOutput is what vfox printed, under the command, which can be copied.
-// Only the tail of a finished task is kept; older lines are counted, not
-// shown.
-func (a *App) taskOutput(k kit.Ctx, task *state.VfoxTask, isLast bool, scroll *mui.ScrollState) mui.Element {
-	cs := k.Colors()
-	lines := task.Log()
-	command := "$ " + task.Command.CommandLine()
-	body := a.T("taskNoOutput")
-	if len(lines) > 0 {
-		body = strings.Join(lines, "\n")
+// taskLog is the output of a task as the rows of the list that shows it: the command, the note that older lines were dropped,
+// the lines that vfox printed or the note that it printed none, and the note of where the full log is. Only the tail of a
+// finished task is kept; older lines are counted, not shown.
+type taskLog struct {
+	// head and tail are the rows before and after the lines.
+	head, tail []string
+	// lines are the lines of the output, or the one note that there are none (none).
+	lines []string
+	none  bool
+	// first is the number that the first of the lines has among all that the task printed. A line keeps its number when older
+	// ones are dropped from the top as new ones come, so the list, which knows its rows by them, stays at the line that the user
+	// scrolled up to.
+	first int
+}
+
+// taskLogOf reads the output of the task.
+func (a *App) taskLogOf(task *state.VfoxTask) taskLog {
+	log := taskLog{head: []string{"$ " + task.Command.CommandLine()}}
+	// The lines and the count of those dropped before them are read apart. One that was dropped between the two reads moves
+	// the numbers of all the lines by one, so the pair is read again.
+	for {
+		dropped := task.DroppedLines()
+		log.lines = task.Log()
+		if task.DroppedLines() == dropped {
+			log.first = dropped
+			break
+		}
 	}
-	if dropped := task.DroppedLines(); dropped > 0 {
-		body = a.T("taskDroppedLines", "count", dropped) + "\n" + body
+	if log.first > 0 {
+		log.head = append(log.head, a.T("taskDroppedLines", "count", log.first))
+	}
+	if len(log.lines) == 0 {
+		log.lines, log.none = []string{a.T("taskNoOutput")}, true
 	}
 	if path, ok := task.LogFile(); ok {
-		body += "\n" + a.T("taskFullLog") + ": " + path
+		log.tail = []string{a.T("taskFullLog") + ": " + path}
 	}
-	text := command + "\n" + body
+	return log
+}
+
+// rows is the number of rows of the list.
+func (l taskLog) rows() int { return len(l.head) + len(l.lines) + len(l.tail) }
+
+// row is the text of row i, and what the list knows the row by.
+func (l taskLog) row(i int) (text string, key any) {
+	switch {
+	case i < len(l.head):
+		return l.head[i], "head:" + itoa(i)
+	case i < len(l.head)+len(l.lines):
+		i -= len(l.head)
+		if l.none {
+			return l.lines[i], "none"
+		}
+		return l.lines[i], l.first + i
+	}
+	i -= len(l.head) + len(l.lines)
+	return l.tail[i], "tail:" + itoa(i)
+}
+
+// text is the whole output, as the rows show it, which the button that copies it puts on the clipboard.
+func (l taskLog) text() string {
+	rows := make([]string, 0, l.rows())
+	for i := range l.rows() {
+		text, _ := l.row(i)
+		rows = append(rows, text)
+	}
+	return strings.Join(rows, "\n")
+}
+
+// taskOutput is what vfox printed, under the command, which can be copied. It is a list of lines, of which only those in view are
+// built and laid out: a log of 2000 lines, which a task that prints a lot keeps, was one text of 200 KB, which every frame in which
+// a line came laid out whole, for hundreds of milliseconds.
+func (a *App) taskOutput(k kit.Ctx, task *state.VfoxTask, isLast bool, list *mui.ListState) mui.Element {
+	cs := k.Colors()
+	log := a.taskLogOf(task)
 	style := kit.Type(kit.BodySmall)
 	style.Line = style.Size * 1.5
 	bottom := kit.CornerExtraSmall
 	if isLast {
 		bottom = kit.CornerLargeInc
 	}
-	// The log follows its end, unless the user scrolled up from it.
-	if scroll.Y >= scroll.MaxY {
-		scroll.Y = math.MaxFloat32
-	}
+	list.Key = func(i int) any { _, key := log.row(i); return key }
 	return kit.Panel(k, cs.SurfaceContainerHighest, kit.CornerExtraSmall, bottom, func() {
 		mui.Row(k.Context).Padding(gapS, gapXS, gapM, gapL).AlignItems(mui.Start).Children(func() {
-			mui.Scroll(k.Context).TrackScroll(scroll).Grow(1).Shrink(1).MaxHeight(320).Children(func() {
-				kit.Label(k, text, style, cs.OnSurface, kit.Selectable(), kit.Monospace(), kit.Breakable())
-			})
+			// The list follows its end, unless the user scrolled up from it (ListState.FollowEnd). The lines are one selection, which
+			// a drag crosses from a line to the next, as far as the lines that are built.
+			mui.List(k.Context, list, log.rows(), func(i int) {
+				text, _ := log.row(i)
+				kit.Label(k, text, style, cs.OnSurface, kit.Monospace(), kit.Breakable())
+			}).Selectable().Grow(1).Shrink(1).MaxHeight(320)
 			kit.IconButton(k, kit.IconButtonSpec{ID: "copy", Icon: "copy", Tooltip: a.T("taskCopyOutput"), OnClick: func() {
-				a.copy(text)
+				a.copy(log.text())
 				a.notify(a.T("actionCopied"))
 			}})
 		})

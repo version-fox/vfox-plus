@@ -462,7 +462,8 @@ do their job.
 Low memory use is a goal of the project. The application:
 
 - keeps lists lazy (the version list of Node.js alone has close to 900
-  entries);
+  entries, and the output of a task, up to 2000 lines, is a list that builds
+  only the lines in view);
 - keeps the newest 500 lines of each finished task in memory (2000 while it
   streams) and forgets finished tasks past 50; a failed task keeps its full
   log on disk, pruned to the newest 20 files;

@@ -1,0 +1,312 @@
+// Copyright 2026 Han Li and contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package ui
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
+	"github.com/version-fox/vfox-plus/mygo/state"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+)
+
+// installCommand is the first row of the output of the task of these tests.
+const installCommand = "$ vfox install --yes maven@3.9.16"
+
+// logLine is the line n of what the task of these tests prints.
+func logLine(n int) string {
+	return fmt.Sprintf("line %d: Preinstalling maven@3.9.16 and unpacking the archive into the cache of vfox", n)
+}
+
+// outputApp is the application with a task that is running, whose output is open on the list of the tasks. The test prints its
+// lines, as a build does while it runs.
+type outputApp struct {
+	*testApp
+	process *testsupport.FakeRunningProcess
+	task    *state.VfoxTask
+}
+
+// newOutputApp starts the application; configure changes the queue of the tasks before the task is made.
+func newOutputApp(t *testing.T, configure func(queue *state.TaskQueue)) *outputApp {
+	t.Helper()
+	runner := testsupport.FixtureRunner()
+	process := testsupport.NewFakeRunningProcess()
+	runner.OnStart("install --yes maven@3.9.16", func() *testsupport.FakeRunningProcess { return process })
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	if configure != nil {
+		configure(ta.app.workspace.Tasks)
+	}
+	ta.start()
+	command, err := ta.app.model().Cli.Install("maven", "3.9.16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := ta.app.model().Run(command)
+	t.Cleanup(func() { process.Exit(0) })
+	ta.openTasks()
+	ta.buttonNear("Install maven@3.9.16", "Show output")
+	return &outputApp{testApp: ta, process: process, task: task}
+}
+
+// print prints the lines from to to, and draws what they show.
+func (o *outputApp) print(from, to int) {
+	o.t.Helper()
+	var text strings.Builder
+	for n := from; n <= to; n++ {
+		text.WriteString(logLine(n) + "\n")
+	}
+	o.process.WriteStdout(text.String())
+	o.until("the line "+strconv.Itoa(to), func() bool {
+		lines := o.task.Log()
+		return len(lines) > 0 && lines[len(lines)-1] == logLine(to)
+	})
+	o.settle()
+}
+
+// lineNumber is the number of the line that the text is, or 0 for another text.
+func lineNumber(text string) int {
+	if rest, ok := strings.CutPrefix(text, "line "); ok {
+		if digits, _, found := strings.Cut(rest, ":"); found {
+			if number, err := strconv.Atoi(digits); err == nil {
+				return number
+			}
+		}
+	}
+	return 0
+}
+
+// builtLines are the numbers of the lines of the output that the last frame built, in order: those in view, and the few above and
+// below them that the list keeps ready.
+func (o *outputApp) builtLines() []int {
+	var numbers []int
+	for _, n := range o.nodes() {
+		if number := lineNumber(n.Text); n.Role == kit.RoleText && number > 0 {
+			numbers = append(numbers, number)
+		}
+	}
+	slices.Sort(numbers)
+	return numbers
+}
+
+// viewedLines are the numbers of the lines that the window shows, in order.
+func (o *outputApp) viewedLines() []int {
+	var numbers []int
+	for _, n := range o.nodes() {
+		if number := lineNumber(n.Text); n.Role == kit.RoleText && number > 0 && n.Seen.H > 0 {
+			numbers = append(numbers, number)
+		}
+	}
+	slices.Sort(numbers)
+	return numbers
+}
+
+// shows reports whether the window shows the line n.
+func (o *outputApp) shows(n int) bool { return slices.Contains(o.viewedLines(), n) }
+
+// topOf is where the line n is on the screen, which the window shows.
+func (o *outputApp) topOf(n int) float32 {
+	o.t.Helper()
+	for _, node := range o.nodes() {
+		if node.Role == kit.RoleText && node.Text == logLine(n) && node.Seen.H > 0 {
+			return node.Rect.Y
+		}
+	}
+	o.t.Fatalf("line %d is not on the screen; it shows %v", n, o.viewedLines())
+	return 0
+}
+
+// textBytes is how much text the last frame built.
+func (o *outputApp) textBytes() int {
+	size := 0
+	for _, n := range o.nodes() {
+		if n.Role == kit.RoleText {
+			size += len(n.Text)
+		}
+	}
+	return size
+}
+
+// scrollLog scrolls the output by dy dp, as a touchpad does, with the pointer over a line of it that the window shows.
+func (o *outputApp) scrollLog(dy float32) {
+	o.t.Helper()
+	for _, node := range o.nodes() {
+		if node.Role == kit.RoleText && lineNumber(node.Text) > 0 && node.Seen.H > 0 {
+			o.tester.Scroll(node.Rect.X+node.Rect.W/2, node.Rect.Y+node.Rect.H/2, 0, dy)
+			o.settle()
+			return
+		}
+	}
+	o.t.Fatalf("no line of the output is on the screen (%q)", o.texts())
+}
+
+// The output of a task is a list of lines, of which the frame builds those in view: it was one text of all the lines, which every
+// frame in which a line came laid out whole. A task that prints a lot keeps 2000 lines (docs/en/dev/architecture.md, Memory), 200 KB
+// of text, which took hundreds of milliseconds to lay out, in each of those frames.
+func TestTheFrameOfALongLogBuildsWhatIsInView(t *testing.T) {
+	for _, lines := range []int{10, 500, 2000} {
+		t.Run(strconv.Itoa(lines)+" lines", func(t *testing.T) {
+			o := newOutputApp(t, nil)
+			o.print(1, lines)
+			if !o.shows(lines) {
+				t.Fatalf("the log does not show its end, line %d: the window shows %v", lines, o.viewedLines())
+			}
+			built, size := o.builtLines(), o.textBytes()
+			t.Logf("%d lines: %d of them built, %d bytes of text in the frame", lines, len(built), size)
+			if len(built) > 30 {
+				t.Errorf("a log of %d lines builds %d of them: %v", lines, len(built), built)
+			}
+			// What is laid out is the text that is built.
+			if size > 16<<10 {
+				t.Errorf("a log of %d lines builds %d bytes of text in a frame, of which a window shows a few lines", lines, size)
+			}
+			// The frame in which a line comes, which streaming makes of every one: its time is told, and is not checked, as the
+			// time of a machine is not what a test can hold to.
+			var took []time.Duration
+			for i := 1; i <= 9; i++ {
+				o.process.WriteStdout(logLine(lines+i) + "\n")
+				start := time.Now()
+				o.frame()
+				took = append(took, time.Since(start))
+			}
+			slices.Sort(took)
+			t.Logf("%d lines: the frame in which a line comes took %v at the median, %v to %v", lines, took[len(took)/2], took[0], took[len(took)-1])
+		})
+	}
+}
+
+// The button copies the output whole, and not what is in view: its text is made of the lines when it is pressed.
+func TestTheButtonThatCopiesTheOutputCopiesAllOfIt(t *testing.T) {
+	o := newOutputApp(t, nil)
+	o.print(1, 2500)
+	// The task kept the newest 2000 of them, and counted the 500 that it dropped.
+	want := []string{installCommand, "500 earlier lines dropped"}
+	for n := 501; n <= 2500; n++ {
+		want = append(want, logLine(n))
+	}
+	o.button("Copy output")
+	if len(o.desktop.copied) != 1 || o.desktop.copied[0] != strings.Join(want, "\n") {
+		got := strings.Join(o.desktop.copied, "|")
+		t.Fatalf("copied %d bytes, want %d; it starts %q and ends %q", len(got), len(strings.Join(want, "\n")), got[:min(len(got), 120)], got[max(0, len(got)-120):])
+	}
+	o.mustText("Copied to the clipboard")
+}
+
+// The output follows its end while lines come, unless the user scrolled up from it, which keeps what is in view where it is, and
+// scrolling back to the end follows it again.
+func TestTheOutputOfATaskFollowsItsEndUntilTheUserScrollsUp(t *testing.T) {
+	o := newOutputApp(t, nil)
+	o.print(1, 300)
+	o.print(301, 320)
+	if !o.shows(320) {
+		t.Fatalf("the output does not follow its end: the window shows %v", o.viewedLines())
+	}
+	o.scrollLog(-180)
+	if o.shows(320) {
+		t.Fatalf("the output still shows its end after the user scrolled up: the window shows %v", o.viewedLines())
+	}
+	viewed := o.viewedLines()
+	watched := viewed[len(viewed)/2]
+	before := o.topOf(watched)
+	o.print(321, 340)
+	if o.shows(340) {
+		t.Errorf("the output followed its end while the user read what is above it: the window shows %v", o.viewedLines())
+	}
+	if after := o.topOf(watched); after != before {
+		t.Errorf("line %d moved from %v to %v while lines came", watched, before, after)
+	}
+	// Back at the end it follows again.
+	o.scrollLog(100000)
+	if !o.shows(340) {
+		t.Fatalf("the output does not show its end after the user scrolled back to it: the window shows %v", o.viewedLines())
+	}
+	o.print(341, 360)
+	if !o.shows(360) {
+		t.Errorf("the output does not follow its end again: the window shows %v", o.viewedLines())
+	}
+}
+
+// A task keeps the newest lines and drops the oldest as new ones come. A log that was scrolled up from its end stays at the line
+// that the user reads, which the lines dropped above it do not move.
+func TestTheOutputOfATaskStaysAtItsLineWhileTheOldestLinesAreDropped(t *testing.T) {
+	o := newOutputApp(t, func(queue *state.TaskQueue) { queue.MaxLogLines = 100 })
+	o.print(1, 150)
+	// The task keeps lines 51 to 150, and the list shows from the end.
+	if !o.shows(150) {
+		t.Fatalf("the output does not show its end: the window shows %v", o.viewedLines())
+	}
+	o.scrollLog(-720)
+	viewed := o.viewedLines()
+	watched := viewed[len(viewed)/2]
+	if watched < 80 {
+		t.Fatalf("line %d is too near the oldest that the task keeps for a test of what drops: the window shows %v", watched, viewed)
+	}
+	before := o.topOf(watched)
+	// Twenty lines come, and the task drops the twenty oldest: 51 to 70.
+	o.print(151, 170)
+	if got := len(o.task.Log()); got != 100 {
+		t.Fatalf("the task keeps %d lines, want 100", got)
+	}
+	if after := o.topOf(watched); after != before {
+		t.Errorf("line %d moved from %v to %v while older lines were dropped", watched, before, after)
+	}
+}
+
+// A task that has printed nothing says so, and the output of a task that failed says where its full log is, where the queue spilled
+// it: both are rows of the list, and are copied with the lines.
+func TestTheOutputOfATaskSaysWhenThereIsNoneAndWhereTheFullLogIs(t *testing.T) {
+	t.Run("no output yet", func(t *testing.T) {
+		o := newOutputApp(t, nil)
+		o.mustText(installCommand)
+		o.mustText("No output yet.")
+		o.button("Copy output")
+		if len(o.desktop.copied) != 1 || o.desktop.copied[0] != installCommand+"\nNo output yet." {
+			t.Errorf("copied %q", o.desktop.copied)
+		}
+	})
+
+	t.Run("the full log", func(t *testing.T) {
+		logs := t.TempDir()
+		o := newOutputApp(t, func(queue *state.TaskQueue) {
+			queue.TaskLogDir, queue.MaxLogLines, queue.KeptLogLines = logs, 20, 10
+		})
+		o.print(1, 30)
+		o.process.Exit(1)
+		o.until("the failure", func() bool { return o.task.Status() == state.TaskFailed })
+		o.settle()
+		path, ok := o.task.LogFile()
+		if !ok {
+			t.Fatal("the task of a failure keeps no full log")
+		}
+		// A finished task keeps its newest 10 lines of the 30, and has dropped the other 20.
+		want := []string{installCommand, "20 earlier lines dropped"}
+		for n := 21; n <= 30; n++ {
+			want = append(want, logLine(n))
+		}
+		want = append(want, "Full log: "+path)
+		for _, row := range []string{"20 earlier lines dropped", "Full log: " + path} {
+			o.mustText(row)
+		}
+		o.button("Copy output")
+		if len(o.desktop.copied) != 1 || o.desktop.copied[0] != strings.Join(want, "\n") {
+			t.Errorf("copied %q, want %q", o.desktop.copied, strings.Join(want, "\n"))
+		}
+	})
+}

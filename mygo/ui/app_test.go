@@ -624,10 +624,12 @@ func TestTasksShowTheirStateAndOutput(t *testing.T) {
 	ta.settle()
 	ta.mustText("Downloading… 42%")
 	ta.buttonNear("Install maven@3.9.16", "Show output")
-	ta.mustText("$ vfox install --yes maven@3.9.16\nPreinstalling maven@3.9.16...")
+	// The output is a list of lines: the command, and each line that vfox printed.
+	ta.mustText("$ vfox install --yes maven@3.9.16")
+	ta.mustText("Preinstalling maven@3.9.16...")
 	ta.snapshot("tasks")
 	ta.button("Copy output")
-	if len(ta.desktop.copied) != 1 || !strings.Contains(ta.desktop.copied[0], "Preinstalling") {
+	if len(ta.desktop.copied) != 1 || ta.desktop.copied[0] != "$ vfox install --yes maven@3.9.16\nPreinstalling maven@3.9.16..." {
 		t.Errorf("got %q", ta.desktop.copied)
 	}
 	process.Exit(0)
