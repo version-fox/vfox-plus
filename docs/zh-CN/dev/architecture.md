@@ -194,6 +194,9 @@ GUI 自身设置存为 JSON：
   `~/.config/vfox-plus/settings.json`）；
 - Windows：`%APPDATA%/vfox-plus/settings.json`。
 
+该文件夹始终是完整路径。取不到时（Linux 上没有 `HOME` 且没有绝对路径的 `XDG_CONFIG_HOME`，Windows 上没有 `APPDATA`），
+应用不会启动，并说明需要哪些变量：它不会在启动它的文件夹里留下任何东西。任务锁（`tasks.lock`）、用户的配置档案，
+以及供其他设备连接的服务器的证书和密钥（`serve-cert.pem` 与 `serve-key.pem`）都放在同一个文件夹，所以它们也不会写到那里。
 `settings.json` 如果是链接（例如指向 dotfile 管理工具保管的文件），会穿过链接写入：链接保持不变，被指向的文件被替换，并保留原来的权限模式。
 
 文件可以以字节顺序标记（BOM）开头，Windows 上有些编辑器会这样写（UTF-8，或 PowerShell 的 UTF-16）。无法使用的文件（不是 JSON

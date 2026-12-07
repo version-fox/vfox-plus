@@ -97,6 +97,21 @@ func TestEnsureServerCert(t *testing.T) {
 	}
 }
 
+// The private key of the server is written where the settings are, which is a whole path. A folder that is
+// not one, such as none, would put it in the current directory, whatever that is.
+func TestEnsureServerCertWritesNothingToARelativeDirectory(t *testing.T) {
+	here := t.TempDir()
+	t.Chdir(here)
+	for _, dir := range []string{"", ".", filepath.Join(".config", "vfox-plus"), filepath.Join("..", "elsewhere")} {
+		if certFile, keyFile, _, err := pair.EnsureServerCert(dir, nil); err == nil {
+			t.Errorf("%q: made %s and %s", dir, certFile, keyFile)
+		}
+	}
+	if entries, err := os.ReadDir(here); err != nil || len(entries) != 0 {
+		t.Errorf("the current directory holds %v %v", entries, err)
+	}
+}
+
 func tlsClient() *http.Client {
 	return &http.Client{Transport: &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // Tests trust the self-signed certificate they just minted.

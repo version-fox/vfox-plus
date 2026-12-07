@@ -68,7 +68,13 @@ func main() {
 		}
 	}
 	home, _ := os.UserHomeDir()
-	settingsPath := settings.SettingsPath(environment, home)
+	// The settings, the lock of the tasks, the profiles and the key of the server for other
+	// devices are kept in one folder. A process that starts without a home has none, and
+	// writes nothing to the folder that it was started in instead.
+	settingsPath, err := settings.SettingsPath(environment, home)
+	if err != nil {
+		log.Fatal(err)
+	}
 	settingsDir := filepath.Dir(settingsPath)
 	taskLogDir, _ := core.UserCacheSubdir("vfox-plus", "tasks")
 	sshAuth := env.NewSSHAuthPrompts()

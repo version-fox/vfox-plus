@@ -16,6 +16,7 @@ package settings_test
 
 import (
 	"encoding/binary"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -40,8 +41,37 @@ func TestSettingsPathFollowsTheXDGDirectories(t *testing.T) {
 		"home":     {map[string]string{"HOME": "/home/u"}, "/home/u/.config/vfox-plus/settings.json"},
 		"fallback": {map[string]string{}, "/fallback/.config/vfox-plus/settings.json"},
 	} {
-		if got := settings.SettingsPath(tc.environment, "/fallback"); got != tc.want {
-			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		if got, err := settings.SettingsPath(tc.environment, "/fallback"); err != nil || got != tc.want {
+			t.Errorf("%s: got %q %v, want %q", name, got, err, tc.want)
+		}
+	}
+}
+
+// The settings, the lock of the tasks and the key of the server for other devices are written in one folder.
+// Where the environment tells none, which is no folder that is whole, they go nowhere: not to the current
+// directory, which is where a relative path leads.
+func TestSettingsPathIsNeverRelative(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths; see store_windows_test.go")
+	}
+	for name, tc := range map[string]struct {
+		environment map[string]string
+		home        string
+	}{
+		"no environment":                      {map[string]string{}, ""},
+		"an empty home":                       {map[string]string{"HOME": ""}, ""},
+		"a relative home":                     {map[string]string{"HOME": "home"}, "home"},
+		"a relative configuration":            {map[string]string{"XDG_CONFIG_HOME": "config"}, ""},
+		"a relative one and a relative home":  {map[string]string{"XDG_CONFIG_HOME": "config", "HOME": "home"}, "home"},
+		"only the home that the system tells": {map[string]string{}, "relative"},
+	} {
+		got, err := settings.SettingsPath(tc.environment, tc.home)
+		if got != "" || !errors.Is(err, settings.ErrNoConfigDirectory) {
+			t.Errorf("%s: got %q %v", name, got, err)
+		}
+		// The message says what to set.
+		if err != nil && !strings.Contains(err.Error(), "XDG_CONFIG_HOME") {
+			t.Errorf("%s: the message does not say which variables: %v", name, err)
 		}
 	}
 }

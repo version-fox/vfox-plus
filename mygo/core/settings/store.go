@@ -19,6 +19,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -37,14 +38,28 @@ type SettingsStore interface {
 	Save(settings AppSettings) error
 }
 
+// ErrNoConfigDirectory reports that the environment names no folder to keep the
+// settings in.
+var ErrNoConfigDirectory = errors.New("vfox-plus has no folder to keep its settings in")
+
 // SettingsPath returns the settings file for environment.
 //
 // On Unix it is `$XDG_CONFIG_HOME/vfox-plus/settings.json`, where
 // `XDG_CONFIG_HOME` defaults to `~/.config` as defined by the XDG Base
 // Directory Specification. On Windows it is `%APPDATA%\vfox-plus\settings.json`
 // (see settings_windows.go).
-func SettingsPath(environment map[string]string, fallbackHome string) string {
-	return settingsPath(environment, fallbackHome)
+//
+// The path is a whole one. Where the environment names no folder that is, as for
+// a process that starts without HOME, it fails with ErrNoConfigDirectory instead
+// of leading to the current directory: the lock of the tasks, the profiles and
+// the private key of the server for other devices are kept next to the settings,
+// and none of them belongs in whatever folder the application was started in.
+func SettingsPath(environment map[string]string, fallbackHome string) (string, error) {
+	path := settingsPath(environment, fallbackHome)
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("%w: %s", ErrNoConfigDirectory, configDirectoryNeeds)
+	}
+	return path, nil
 }
 
 // JSONFileSettingsStore stores settings as JSON in a file, by default the

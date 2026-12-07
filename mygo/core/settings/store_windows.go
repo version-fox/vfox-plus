@@ -23,6 +23,10 @@ import (
 	core "github.com/version-fox/vfox-plus/mygo/core"
 )
 
+// configDirectoryNeeds is what the environment has to have for the settings to
+// have a place (see SettingsPath).
+const configDirectoryNeeds = "neither APPDATA nor USERPROFILE is set to an absolute path"
+
 func settingsPath(environment map[string]string, fallbackHome string) string {
 	if appData := core.Variable("windows", environment, "APPDATA"); appData != "" {
 		return filepath.Join(appData, "vfox-plus", "settings.json")

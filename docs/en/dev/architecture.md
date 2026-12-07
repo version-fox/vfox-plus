@@ -242,6 +242,11 @@ Settings of the GUI itself are stored as JSON:
   `~/.config/vfox-plus/settings.json`);
 - on Windows, `%APPDATA%/vfox-plus/settings.json`.
 
+The folder is always a whole path. Where there is none to be had (no `HOME`, and no absolute
+`XDG_CONFIG_HOME`, on Linux; no `APPDATA` on Windows), the application does not start, and says which
+variables it needs: it keeps nothing in the folder that it was started in. The lock of the tasks
+(`tasks.lock`), the profiles of the user, and the certificate and the key of the server for other devices
+(`serve-cert.pem` and `serve-key.pem`) are kept in the same folder, so none of them goes there either.
 A `settings.json` that is a link, such as one to a file that a dotfile manager keeps, is written through:
 the link stays, and the file that it leads to is replaced, with the mode that it had.
 
