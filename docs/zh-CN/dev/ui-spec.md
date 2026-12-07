@@ -114,7 +114,8 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
 - 之后说明装什么、装到哪里（`installVfoxPlan`，适用时加 `installVfoxReplaces`、`installVfoxInsteadOf`），
   `installVfoxOrTerminal` 下是安装 vfox 的其他[方式](vfox-cli-contract.md#安装-vfox)，每种有名称（vfox 的安装脚本用
   `installVfoxScript`，包管理器用它的名称，仓库不签名的加 `installVfoxUnsigned`）、说明（脚本：`installVfoxNoteScript`，
-  更新镜像提供它时再加 `installVfoxNoteMirror`）与复制按钮：先是 `installVfoxNoAdministrator` 与不需要管理员的方式，
+  更新镜像提供它时再加 `installVfoxNoteMirror`；脚本因更新镜像不是 `https://` 地址而不经由它时，在其下单独一行
+  `installVfoxNoteMirrorLeftOut`）与复制按钮：先是 `installVfoxNoAdministrator` 与不需要管理员的方式，
   然后是带箭头的文字按钮 `installVfoxMore`，它展开需要管理员的方式，起初折叠，没有这类方式时不出现；
   `installVfoxRelease`，操作为 `actionCancel` 与 `installVfoxConfirm`；
 - `installVfoxDownloading` 配波浪进度条与百分比，然后 `installVfoxWriting` 配不确定进度条；`actionClose` 后继续进行；

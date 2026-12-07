@@ -138,6 +138,7 @@
   "installVfoxScript": "vfox 的安装脚本",
   "installVfoxNoteScript": "装进 ~/.local/bin。不核对下载文件的摘要。",
   "installVfoxNoteMirror": "由你的更新镜像提供，不做校验。",
+  "installVfoxNoteMirrorLeftOut": "更新镜像不是 https 地址，所以脚本从 GitHub 获取。",
   "installVfoxUnsigned": "{manager}（软件包未签名）",
   "installVfoxRelease": "发布页面",
   "installVfoxConfirm": "安装",

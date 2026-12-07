@@ -798,6 +798,10 @@
   "@installVfoxNoteMirror": {
     "description": "Under the install script of vfox, where the update mirror of the settings is set: the script and its download come through the mirror, which is trusted with them."
   },
+  "installVfoxNoteMirrorLeftOut": "The update mirror is not an https address, so the script comes from GitHub.",
+  "@installVfoxNoteMirrorLeftOut": {
+    "description": "A line of its own under the note of the install script of vfox, where the update mirror of the settings is not an https:// address, such as an http:// one: the script, which runs unchecked, is not fetched through it, and comes from GitHub."
+  },
   "installVfoxUnsigned": "{manager} (its packages are not signed)",
   "@installVfoxUnsigned": {
     "description": "A package manager whose repository of vfox is not signed.",

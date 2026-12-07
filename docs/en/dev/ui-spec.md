@@ -202,8 +202,9 @@ has the computer check it again.
   [ways to install vfox](vfox-cli-contract.md#installing-vfox), each with its name (`installVfoxScript` for
   the install script of vfox, the name of the package manager otherwise, `installVfoxUnsigned` for a repository
   that signs nothing), what to know of it (the script: `installVfoxNoteScript`, and `installVfoxNoteMirror` where
-  the update mirror serves it) and a copy button: first `installVfoxNoAdministrator` and the ways that need no
-  administrator, then a text button with a chevron, `installVfoxMore`, that opens the ways that need one, folded
+  the update mirror serves it, or, on a line of its own under it, `installVfoxNoteMirrorLeftOut` where the script leaves
+  out an update mirror that is not an `https://` address) and a copy button: first `installVfoxNoAdministrator` and the
+  ways that need no administrator, then a text button with a chevron, `installVfoxMore`, that opens the ways that need one, folded
   at first and absent where there are none; `installVfoxRelease`, and the actions `actionCancel` and
   `installVfoxConfirm`;
 - `installVfoxDownloading` with the wavy progress and the percentage, then `installVfoxWriting`

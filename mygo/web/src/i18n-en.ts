@@ -458,6 +458,7 @@ export const en = {
   installVfoxScript: "The install script of vfox",
   installVfoxNoteScript: "Installs into ~/.local/bin. Checks no digest of the download.",
   installVfoxNoteMirror: "Your update mirror serves it unchecked.",
+  installVfoxNoteMirrorLeftOut: "The update mirror is not an https address, so the script comes from GitHub.",
   installVfoxUnsigned: "{manager} (its packages are not signed)",
   installVfoxRelease: "Release page",
   installVfoxConfirm: "Install",

@@ -524,7 +524,8 @@ which `HEAD`, answered 405 otherwise, tells without starting anything.
   administrator, which the clients keep behind a "more ways"; `unsigned` is true where the repository that it adds signs
   nothing; `mirrored` is true for a script and a download that come through the update mirror of the settings, and
   `mirrorLeftOut` for the install script where the settings have an update mirror that is not an `https://` address, which
-  the script does not go through: it comes from GitHub. What is false is left out. An older vfox+ sends neither `id`,
+  the script does not go through: it comes from GitHub, which the clients say on a line of its own under the note of the
+  script. What is false is left out. An older vfox+ sends neither `id`,
   `administrator` nor `mirrored`, so a client lists its commands as it listed them, without saying that they need no
   administrator, and one that sends them without `mirrorLeftOut` says nothing of a mirror that it leaves out; a client that
   does not know a field ignores it.

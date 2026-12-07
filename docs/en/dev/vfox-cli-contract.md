@@ -662,8 +662,10 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
    and the command goes to GitHub as it does without one: the script is piped into `bash` as it is, so it is not fetched over a
    channel that anyone on the path can change, and an `http://` mirror, which the settings accept for the downloads that the
    application checks by their digest, is not one. The plan then says that the mirror of the settings is left out
-   (`Command.MirrorLeftOut`, `mirrorLeftOut` of [the remote protocol](remote-protocol.md#installing-vfox)). (`MirrorURL` of
-   the update package puts the prefix before the address, with a slash between.)
+   (`Command.MirrorLeftOut`, `mirrorLeftOut` of [the remote protocol](remote-protocol.md#installing-vfox)), and the dialog
+   says so on a line of its own under the note of the script (`installVfoxNoteMirrorLeftOut`), so that the person who set the
+   mirror knows that the script comes from GitHub. (`MirrorURL` of the update package puts the prefix before the address, with
+   a slash between.)
 
    A way counts wherever a shell finds its program: WinGet through its app execution alias in `Microsoft\WindowsApps`, which
    the commands of SDKs leave out. Whether the commands of an environment run as root, which `sudo` and the AUR depend on, is

@@ -117,7 +117,17 @@ func TestTheScreensOfInstallingVfoxAreWithinTheBudgetsOfTheCensus(t *testing.T) 
 			},
 			shows: installSays("installVfoxInsteadOf", "path", "/opt/vfox"),
 		},
-		{name: "planned-more", open: "installVfox", more: true, shows: installSays("installVfoxRelease")},
+		// Every way, with the script that leaves out an update mirror at an http address and says so on a line of its own:
+		// the longest that the dialog is.
+		{name: "planned-more", open: "installVfox", more: true, installer: func(i remote.Installer) remote.Installer {
+			plan := *i.Plan
+			plan.Commands = append([]remote.PackageCommand(nil), plan.Commands...)
+			for n := range plan.Commands {
+				plan.Commands[n].MirrorLeftOut = plan.Commands[n].ID == "script"
+			}
+			i.Plan = &plan
+			return i
+		}, shows: installSays("installVfoxNoteMirrorLeftOut")},
 		{name: "planned-windows", open: "installVfox", installer: func(remote.Installer) remote.Installer {
 			return installPlanned("windows", remote.AvailabilityNotFound)
 		}, shows: installSays("installVfoxRelease")},

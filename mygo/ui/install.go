@@ -208,7 +208,9 @@ func (a *App) installWays(k kit.Ctx, commands []vfoxinstall.Command, more *bool)
 }
 
 // installWay is a way to install vfox for a terminal: its name, with what a person should know
-// of it, and the script that they copy.
+// of it, and the script that they copy. The script says on a line of its own that it leaves out
+// the update mirror of the settings, which is not an https address, so that the person who set
+// the mirror knows that the script comes from GitHub.
 func (a *App) installWay(k kit.Ctx, command vfoxinstall.Command) {
 	cs := k.Colors()
 	name := command.Manager
@@ -226,6 +228,9 @@ func (a *App) installWay(k kit.Ctx, command vfoxinstall.Command) {
 				note += " " + a.T("installVfoxNoteMirror")
 			}
 			kit.Label(k, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+			if command.MirrorLeftOut {
+				kit.Label(k, a.T("installVfoxNoteMirrorLeftOut"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+			}
 		}
 		a.commandCard(k, "command:"+command.ID, command.Script)
 	})

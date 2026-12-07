@@ -155,7 +155,7 @@ func installPlanned(goos, availability string) remote.Installer {
 	for _, command := range installWays(goos) {
 		commands = append(commands, remote.PackageCommand{
 			ID: command.ID, Manager: command.Manager, Script: command.Script, Administrator: command.Administrator,
-			Unsigned: command.Unsigned, Mirrored: command.Mirrored,
+			Unsigned: command.Unsigned, Mirrored: command.Mirrored, MirrorLeftOut: command.MirrorLeftOut,
 		})
 	}
 	path := installPath
@@ -488,12 +488,17 @@ func TestAComputerWithAnOldVfoxUpdatesIt(t *testing.T) {
 
 // A computer with an older vfox+ names no way to install vfox and none that needs an administrator: the phone lists its
 // commands as it listed them, and does not say that they need no administrator. One that has the script of vfox says that the
-// update mirror serves it, where it does.
+// update mirror serves it, where it does, and on a line of its own that the script leaves out an update mirror that is not
+// an https address, where it does that.
 func TestTheWaysToInstallOfAnOlderAndOfANewerComputer(t *testing.T) {
+	leftOut := i18n.TextIn(i18n.English, "installVfoxNoteMirrorLeftOut")
+	note := i18n.TextIn(i18n.English, "installVfoxNoteScript")
 	for name, c := range map[string]struct {
 		commands []remote.PackageCommand
 		shows    []string
 		hides    []string
+		// zh is shown once the phone is in Chinese.
+		zh string
 	}{
 		"older": {
 			commands: []remote.PackageCommand{
@@ -507,9 +512,20 @@ func TestTheWaysToInstallOfAnOlderAndOfANewerComputer(t *testing.T) {
 			commands: []remote.PackageCommand{{ID: "script", Manager: "install script", Script: "curl -sSL x | bash", Mirrored: true}},
 			shows: []string{
 				"The install script of vfox", "These need no administrator.",
-				i18n.TextIn(i18n.English, "installVfoxNoteScript") + " " + i18n.TextIn(i18n.English, "installVfoxNoteMirror"),
+				note + " " + i18n.TextIn(i18n.English, "installVfoxNoteMirror"),
 			},
-			hides: []string{"More ways, which need an administrator"},
+			hides: []string{"More ways, which need an administrator", leftOut},
+		},
+		"mirror left out": {
+			commands: []remote.PackageCommand{{ID: "script", Manager: "install script", Script: "curl -sSL x | bash", MirrorLeftOut: true}},
+			shows:    []string{"The install script of vfox", note, "The update mirror is not an https address, so the script comes from GitHub."},
+			hides:    []string{note + " " + i18n.TextIn(i18n.English, "installVfoxNoteMirror")},
+			zh:       "更新镜像不是 https 地址，所以脚本从 GitHub 获取。",
+		},
+		"no mirror": {
+			commands: []remote.PackageCommand{{ID: "script", Manager: "install script", Script: "curl -sSL x | bash"}},
+			shows:    []string{"The install script of vfox", note},
+			hides:    []string{leftOut},
 		},
 		"only administrator": {
 			commands: []remote.PackageCommand{{ID: "apt", Manager: "apt", Script: "sudo apt-get install vfox", Administrator: true, Unsigned: true}},
@@ -539,6 +555,10 @@ func TestTheWaysToInstallOfAnOlderAndOfANewerComputer(t *testing.T) {
 				if hasText(tt, text) {
 					t.Errorf("the plan shows %q: %q", text, tt.Texts())
 				}
+			}
+			if c.zh != "" {
+				i18n.SetLanguage(i18n.Chinese)
+				pairWaitFor(t, tt, c.zh)
 			}
 		})
 	}

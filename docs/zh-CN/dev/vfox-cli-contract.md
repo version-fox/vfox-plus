@@ -495,7 +495,8 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
    并带 `--vfox-installer-github-base-url=<镜像>https://github.com`；这时要信任镜像，因为脚本会原样运行，对话框同样会说明。不是
    `https://` 地址的镜像（协议名不分大小写：`HTTPS://` 也是）不采用，命令照没有镜像时那样去 GitHub：脚本会原样管道给 `bash`，
    所以不能经过路径上任何人都能改动的通道获取，而 `http://` 镜像（设置接受它，用于应用按摘要核对的下载）不是这样的通道。这时安装方案
-   会说明设置里的镜像没有采用（`Command.MirrorLeftOut`，即[远程协议](remote-protocol.md#安装-vfox)的 `mirrorLeftOut`）。
+   会说明设置里的镜像没有采用（`Command.MirrorLeftOut`，即[远程协议](remote-protocol.md#安装-vfox)的 `mirrorLeftOut`），
+   对话框在脚本的说明下单独用一行说明这一点（`installVfoxNoteMirrorLeftOut`），让设置了镜像的人知道脚本从 GitHub 获取。
    （更新包的 `MirrorURL` 把前缀放在地址前，中间一个斜杠。）
 
    一种方式按 shell 能找到它的程序的地方算：WinGet 经由 `Microsoft\WindowsApps` 里的应用执行别名找到，而查找 SDK 的命令时不算这些别名。

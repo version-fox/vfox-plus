@@ -338,6 +338,34 @@ describe("the dialog", () => {
     asked[0].resolve(answer({ plan: { ...plan, commands: mirrored } }));
     await settle();
     expect(view()).toContain("Installs into ~/.local/bin. Checks no digest of the download. Your update mirror serves it unchecked.");
+    expect(view()).not.toContain("The update mirror is not an https address");
+  });
+  it("says on a line of its own that the script leaves out an update mirror that is not an https address", async () => {
+    const asked = requests();
+    openInstaller(false);
+    await settle();
+    const leftOut = plan.commands.map((command) => (command.id === "script" ? { ...command, mirrorLeftOut: true } : command));
+    asked[0].resolve(answer({ plan: { ...plan, commands: leftOut } }));
+    await settle();
+    const planned = view();
+    // The note of the script stays as it is, and the line is under it, in the block of the script and of no other way.
+    expect(planned).toContain('<p class="t-label muted">Installs into ~/.local/bin. Checks no digest of the download.</p>');
+    expect(planned).toContain('<p class="t-label muted">The update mirror is not an https address, so the script comes from GitHub.</p>');
+    const line = planned.indexOf("The update mirror is not an https address");
+    expect(line).toBeGreaterThan(planned.indexOf("data-manager=install script"));
+    expect(line).toBeLessThan(planned.indexOf("data-manager=Homebrew"));
+    expect(planned.match(/The update mirror is not an https address/g)).toHaveLength(1);
+    expect(planned).not.toContain("Your update mirror serves it unchecked.");
+    setLang("zh");
+    expect(view()).toContain("更新镜像不是 https 地址，所以脚本从 GitHub 获取。");
+  });
+  it("says nothing of a mirror that is left out where the computer does not say so", async () => {
+    const asked = requests();
+    openInstaller(false);
+    await settle();
+    asked[0].resolve(answer());
+    await settle();
+    expect(view()).not.toContain("The update mirror is not an https address");
   });
   it("has no part for more ways where every way needs no administrator", async () => {
     const asked = requests();

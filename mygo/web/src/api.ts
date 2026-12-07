@@ -310,8 +310,9 @@ export type InstallPhase = "idle" | "planning" | "planned" | "downloading" | "wr
 /**
  * A way to install vfox in a terminal: the install script of vfox, or a package manager. `id` names it (script, homebrew, scoop,
  * winget, apt, dnf, yum or aur) where the computer says so, an older vfox+ does not; `administrator` says that it needs an
- * administrator, `unsigned` that the repository that it adds signs nothing, and `mirrored` that the script and its download come
- * through the update mirror of the settings.
+ * administrator, `unsigned` that the repository that it adds signs nothing, `mirrored` that the script and its download come
+ * through the update mirror of the settings, and `mirrorLeftOut` that the script comes from GitHub, as the update mirror of the
+ * settings is not an https address.
  */
 export interface PackageCommand {
   id?: string;
@@ -320,6 +321,7 @@ export interface PackageCommand {
   administrator?: boolean;
   unsigned?: boolean;
   mirrored?: boolean;
+  mirrorLeftOut?: boolean;
 }
 
 /** The release of vfox that an install would put into an environment. */

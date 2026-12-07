@@ -532,7 +532,9 @@ var censusScenes = []censusScene{
 	}},
 	{name: "vfox-missing", missing: true, reach: func(ta *testApp) {}},
 	// Installing vfox where it is missing: what is installed where, with the ways to install it in a terminal that the
-	// machine has, those that need no administrator and, once opened, those that need one, and what a failure says.
+	// machine has, those that need no administrator and, once opened, those that need one, and what a failure says. The
+	// dialog with every way is that of an update mirror at an http address, too, which the script says on a line of its
+	// own that it leaves out: the longest that the dialog is.
 	{name: "install-vfox", missing: true, modal: true, reach: func(ta *testApp) {
 		ta.serveReleases(nil)
 		ta.withHome()
@@ -543,7 +545,9 @@ var censusScenes = []censusScene{
 		ta.serveReleases(nil)
 		ta.withHome()
 		ta.withPrograms("apt-get", "dnf", "brew", "bash", "curl", "yay")
+		ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = "http://gh-proxy.org/" })
 		ta.openInstall()
+		ta.mustText("The update mirror is not an https address, so the script comes from GitHub.")
 		ta.button("More ways, which need an administrator")
 		ta.settle()
 	}},

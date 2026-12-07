@@ -356,7 +356,9 @@ func (r *Root) installVfoxWays(c kit.Ctx, d *installDialog, commands []remote.Pa
 }
 
 // installVfoxWay is a way to install vfox for a terminal: its name, with what a person
-// should know of it, and the script that they copy.
+// should know of it, and the script that they copy. The script says on a line of its own
+// that it leaves out the update mirror of the computer's settings, which is not an https
+// address, so that the person who set the mirror knows that the script comes from GitHub.
 func (r *Root) installVfoxWay(c kit.Ctx, d *installDialog, command remote.PackageCommand) {
 	cs := c.Colors()
 	name := command.Manager
@@ -374,6 +376,9 @@ func (r *Root) installVfoxWay(c kit.Ctx, d *installDialog, command remote.Packag
 				note += " " + i18n.Text("installVfoxNoteMirror")
 			}
 			kit.Label(c, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+			if command.MirrorLeftOut {
+				kit.Label(c, i18n.Text("installVfoxNoteMirrorLeftOut"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+			}
 		}
 		r.copyCommand(c, "command", command.Script, &d.copied)
 	})
