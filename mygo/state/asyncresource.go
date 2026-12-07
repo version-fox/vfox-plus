@@ -15,6 +15,7 @@
 package state
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -24,11 +25,12 @@ import (
 // While a reload is in flight the previous Value stays available, so the
 // user interface can keep showing stale data with a progress indicator
 // instead of flashing an empty state. When loads overlap, only the latest
-// one wins.
+// one wins, and the context of a loader that takes one is done once its load is
+// replaced or dropped (see NewAsyncResourceContext).
 type AsyncResource[T any] struct {
 	Notifier
 	mu         sync.Mutex
-	loader     func() (T, error)
+	loader     func(ctx context.Context) (T, error)
 	value      T
 	loaded     bool
 	err        error
@@ -37,10 +39,21 @@ type AsyncResource[T any] struct {
 	loading    bool
 	generation uint64
 	inFlight   chan struct{}
+	// cancel ends the context of the load in flight, nil without one.
+	cancel context.CancelFunc
 }
 
 // NewAsyncResource creates a resource that loads with loader.
 func NewAsyncResource[T any](loader func() (T, error)) *AsyncResource[T] {
+	return NewAsyncResourceContext(func(context.Context) (T, error) { return loader() })
+}
+
+// NewAsyncResourceContext creates a resource that loads with loader, whose
+// context is done once nobody waits for what it loads: when a newer load replaces
+// it, and when SetValue, Reset or Dispose drop it. A loader that asks vfox ends
+// its query then (see vfox.Client.WithContext), instead of running beside the
+// load that replaced it.
+func NewAsyncResourceContext[T any](loader func(ctx context.Context) (T, error)) *AsyncResource[T] {
 	return &AsyncResource[T]{loader: loader}
 }
 
@@ -87,20 +100,39 @@ func (r *AsyncResource[T]) IsLoading() bool {
 	return r.loading
 }
 
-// Load loads the value, replacing any load that is still in progress. It
-// returns a channel that is closed when this load settles; a replaced load
-// settles immediately.
+// Load loads the value, replacing any load that is still in progress, whose
+// context it ends. It returns a channel that is closed when this load settles; a
+// replaced load settles as soon as its loader returns, and counts for nothing.
 func (r *AsyncResource[T]) Load() <-chan struct{} {
+	ctx, cancel := context.WithCancel(context.Background())
 	r.mu.Lock()
 	r.generation++
 	generation := r.generation
 	r.loading = true
 	done := make(chan struct{})
 	r.inFlight = done
+	replaced := r.cancel
+	r.cancel = cancel
 	r.mu.Unlock()
+	if replaced != nil {
+		replaced()
+	}
 	r.NotifyListeners()
-	go r.run(generation, done)
+	go r.run(ctx, cancel, generation, done)
 	return done
+}
+
+// drop forgets the load in flight, whose result then counts for nothing, and
+// ends its context. The caller holds r.mu; drop returns what ends the context,
+// to be called once it is released.
+func (r *AsyncResource[T]) drop() context.CancelFunc {
+	r.generation++
+	cancel := r.cancel
+	r.cancel = nil
+	if cancel == nil {
+		return func() {}
+	}
+	return cancel
 }
 
 // EnsureLoaded loads the value unless it is already loaded or loading.
@@ -135,44 +167,60 @@ func (r *AsyncResource[T]) EnsureLoadedUnlessFailed(since time.Duration) <-chan 
 }
 
 // SetValue replaces the value without loading, for example after an
-// optimistic update.
+// optimistic update. A load in flight counts for nothing, and its context ends.
 func (r *AsyncResource[T]) SetValue(value T) {
 	r.mu.Lock()
-	r.generation++
+	end := r.drop()
 	r.value = value
 	r.loaded = true
 	r.err = nil
 	r.loading = false
 	r.settled = time.Now()
 	r.mu.Unlock()
+	end()
 	r.NotifyListeners()
 }
 
 // Reset forgets the value and the error, and drops the load that is in
-// progress, for a resource whose value no longer answers the question that is
+// progress, whose context ends, for a resource whose value no longer answers the question that is
 // asked of it, such as the list of another distribution. Unlike Load it keeps
 // nothing on show while the next load runs.
 func (r *AsyncResource[T]) Reset() {
 	var zero T
 	r.mu.Lock()
-	r.generation++
+	end := r.drop()
 	r.value = zero
 	r.loaded = false
 	r.err = nil
 	r.loading = false
 	r.settled = time.Time{}
 	r.mu.Unlock()
+	end()
 	r.NotifyListeners()
 }
 
-func (r *AsyncResource[T]) run(generation uint64, done chan struct{}) {
-	value, err := r.loader()
+// Dispose ends the load in flight and releases the listeners (see
+// Notifier.Dispose); the resource must not be used afterwards.
+func (r *AsyncResource[T]) Dispose() {
+	r.mu.Lock()
+	end := r.drop()
+	r.loading = false
+	r.mu.Unlock()
+	end()
+	r.Notifier.Dispose()
+}
+
+func (r *AsyncResource[T]) run(ctx context.Context, cancel context.CancelFunc, generation uint64, done chan struct{}) {
+	// The context of a load that settled has nothing more to end.
+	defer cancel()
+	value, err := r.loader(ctx)
 	r.mu.Lock()
 	if generation != r.generation {
 		r.mu.Unlock()
 		close(done)
 		return
 	}
+	r.cancel = nil
 	if err != nil {
 		r.err, r.failed = err, time.Now()
 	} else {

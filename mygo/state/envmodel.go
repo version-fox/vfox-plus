@@ -153,10 +153,17 @@ func newRemoteModel(w *Workspace, place env.Environment) *EnvModel {
 func (m *EnvModel) wire() {
 	m.Settings = m.workspace.Settings
 	m.lastAvailability = VfoxUnknown
-	m.Installed = NewAsyncResource(m.Cli.InstalledSdks)
-	m.Registry = NewAsyncResource(m.Cli.AvailablePlugins)
+	// A load that a newer one replaces ends its queries (see AsyncResource).
+	m.Installed = NewAsyncResourceContext(func(ctx context.Context) ([]core.InstalledSdk, error) {
+		return m.Cli.WithContext(ctx).InstalledSdks()
+	})
+	m.Registry = NewAsyncResourceContext(func(ctx context.Context) ([]core.AvailablePlugin, error) {
+		return m.Cli.WithContext(ctx).AvailablePlugins()
+	})
 	m.VfoxConfig = NewVfoxConfigController(m.Cli)
-	m.Doctor = NewAsyncResource(func() (vfox.DoctorReport, error) { return m.Cli.DoctorReport("", "") })
+	m.Doctor = NewAsyncResourceContext(func(ctx context.Context) (vfox.DoctorReport, error) {
+		return m.Cli.WithContext(ctx).DoctorReport("", "")
+	})
 	m.Projects = newProjectsController(m)
 	m.System = newSystemController(m)
 	m.Installer = newVfoxInstaller(m)

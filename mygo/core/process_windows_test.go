@@ -17,6 +17,8 @@
 package core_test
 
 import (
+	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -83,4 +85,16 @@ func TestKillTerminatesWindows(t *testing.T) {
 // killing the tree ends it too.
 func TestKillEndsTheTreeWindows(t *testing.T) {
 	killed(t, "cmd", []string{"/c", "ping -n 30 127.0.0.1"}, true)
+}
+
+// A command that Run waits for ends with what it started once its context is done.
+func TestRunEndsTheTreeWhenItsContextIsDoneWindows(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	started := time.Now()
+	output, err := core.OsProcessRunner{}.Run("cmd", []string{"/c", "ping -n 30 127.0.0.1"},
+		core.ProcessOptions{WorkingDirectory: `C:\`, Environment: windowsEnvironment(), Context: ctx})
+	if took := time.Since(started); !errors.Is(err, context.DeadlineExceeded) || took > 10*time.Second {
+		t.Errorf("%+v %v after %v", output, err, took)
+	}
 }

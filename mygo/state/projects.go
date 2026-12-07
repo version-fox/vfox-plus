@@ -19,6 +19,7 @@
 package state
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -246,20 +247,26 @@ func (c *ProjectsController) Remove(folder string) {
 		return current
 	})
 	c.mu.Lock()
+	resource := c.resources[folder]
 	delete(c.resources, folder)
 	c.mu.Unlock()
+	if resource != nil {
+		// What vfox is asked about it is not wanted any more.
+		resource.Dispose()
+	}
 	c.NotifyListeners()
 }
 
 // Status is what vfox says of the project in folder, which loads when it is asked
-// for and again when a task of the environment finishes.
+// for and again when a task of the environment finishes. A load that a newer one
+// replaces ends what it asked vfox, as does one that is dropped.
 func (c *ProjectsController) Status(folder string) *AsyncResource[Project] {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if resource, ok := c.resources[folder]; ok {
 		return resource
 	}
-	resource := NewAsyncResource(func() (Project, error) { return c.read(folder) })
+	resource := NewAsyncResourceContext(func(ctx context.Context) (Project, error) { return c.read(ctx, folder) })
 	resource.AddListener(c.NotifyListeners)
 	c.resources[folder] = resource
 	return resource
@@ -280,8 +287,8 @@ func (c *ProjectsController) Ensure(folder string) (*AsyncResource[Project], <-c
 	return resource, resource.EnsureLoaded()
 }
 
-// read asks vfox about the project in folder.
-func (c *ProjectsController) read(folder string) (Project, error) {
+// read asks vfox about the project in folder, until ctx is done.
+func (c *ProjectsController) read(ctx context.Context, folder string) (Project, error) {
 	project := Project{Path: folder}
 	files, _, err := c.model.Vfox.Machine()
 	if err != nil {
@@ -302,11 +309,12 @@ func (c *ProjectsController) read(folder string) (Project, error) {
 	if err != nil || len(requirements) == 0 {
 		return project, err
 	}
-	installed, err := c.model.Cli.InstalledSdks()
+	cli := c.model.Cli.WithContext(ctx)
+	installed, err := cli.InstalledSdks()
 	if err != nil {
 		return project, err
 	}
-	current, err := c.model.Cli.CurrentIn(folder)
+	current, err := cli.CurrentIn(folder)
 	if err != nil {
 		return project, err
 	}
@@ -352,7 +360,7 @@ func candidates(sdk core.InstalledSdk, required string) []string {
 // the tasks, and an error says which versions vfox cannot be asked for, such as
 // one that is a path.
 func (c *ProjectsController) InstallMissing(folder string) ([]*VfoxTask, error) {
-	project, err := c.read(folder)
+	project, err := c.read(context.Background(), folder)
 	if err != nil {
 		return nil, err
 	}

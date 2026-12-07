@@ -16,6 +16,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -65,6 +66,13 @@ type ProcessOptions struct {
 	// says instead. The signals of that terminal reach it no more. On Windows,
 	// and for Run, it changes nothing. A Tree has a session of its own anyway.
 	NewSession bool
+	// Context, when set, ends the command that Run waits for once it is done: the
+	// child and everything that it started are ended as a Tree is (asked to end
+	// first, killed after the grace), Run waits for them, and returns the error of
+	// the context with what the command had written. A context that is done before
+	// the command starts has it not start. It changes nothing for Start, whose
+	// process Kill ends. A runner that cannot end its commands ignores it.
+	Context context.Context
 }
 
 // ProcessListener receives the output of a started process while it runs.
@@ -146,6 +154,9 @@ var outputGrace = 5 * time.Second
 
 // Run implements ProcessRunner.
 func (OsProcessRunner) Run(executable string, args []string, options ProcessOptions) (ProcessOutput, error) {
+	if options.Context != nil {
+		return runUntilDone(options.Context, executable, args, options)
+	}
 	cmd := command(executable, args, options)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -160,6 +171,48 @@ func (OsProcessRunner) Run(executable string, args []string, options ProcessOpti
 		Stdout: strings.ToValidUTF8(stdout.String(), "\uFFFD"),
 		Stderr: strings.ToValidUTF8(stderr.String(), "\uFFFD"),
 	}, nil
+}
+
+// runUntilDone is Run for a command that ends when ctx is done (see
+// ProcessOptions.Context). The child leads a tree of processes, as one that is
+// started with Tree does, so that what it starts ends with it.
+func runUntilDone(ctx context.Context, executable string, args []string, options ProcessOptions) (ProcessOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return ProcessOutput{}, err
+	}
+	cmd := command(executable, args, options)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	tree, err := startProcess(cmd, true)
+	if err != nil {
+		return ProcessOutput{}, &ProcessStartError{Executable: executable, Err: err}
+	}
+	process := &osRunningProcess{cmd: cmd, tree: tree, done: make(chan int, 1)}
+	go process.wait()
+	exited := make(chan int, 1)
+	go func() { exited <- process.Wait() }()
+	// What the command wrote, once it has ended and writes no more.
+	output := func(code int) ProcessOutput {
+		return ProcessOutput{
+			ExitCode: code,
+			Stdout:   strings.ToValidUTF8(stdout.String(), "�"),
+			Stderr:   strings.ToValidUTF8(stderr.String(), "�"),
+		}
+	}
+	select {
+	case code := <-exited:
+		return output(code), nil
+	case <-ctx.Done():
+	}
+	// A command that ended as the context did has answered.
+	select {
+	case code := <-exited:
+		return output(code), nil
+	default:
+	}
+	process.Kill()
+	return output(<-exited), ctx.Err()
 }
 
 // Start implements ProcessRunner.

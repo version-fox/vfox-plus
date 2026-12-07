@@ -113,6 +113,27 @@ func TestWrappedCommandsRunAsAsked(t *testing.T) {
 	}
 }
 
+// A command that the context in its options is given ends when that is done, as
+// a query of vfox that does not answer does at its deadline.
+func TestAWrappedCommandEndsWhenItsContextIsDone(t *testing.T) {
+	through := shells(t)["sh"]
+	runner := &remoteRunner{transport: through, native: through.environment}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	output, err := runner.Run("sleep", []string{"10"}, core.ProcessOptions{Context: ctx})
+	if took := time.Since(started); !errors.Is(err, context.DeadlineExceeded) || took > 5*time.Second {
+		t.Errorf("%+v %v after %v", output, err, took)
+	}
+	// One that ends before it does answers as without it.
+	ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	output, err = runner.Run("sh", []string{"-c", "echo yes; exit 3"}, core.ProcessOptions{Context: ctx})
+	if err != nil || output.ExitCode != 3 || output.Stdout != "yes\n" {
+		t.Errorf("%+v %v", output, err)
+	}
+}
+
 // A program that fails before the wrapper runs is the reason.
 func TestTheFailureOfTheProgramIsUnreachable(t *testing.T) {
 	through := shells(t)["sh"]

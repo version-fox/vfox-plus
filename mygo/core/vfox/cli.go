@@ -15,6 +15,7 @@
 package vfox
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -24,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
@@ -58,7 +60,17 @@ type VfoxLaunchConfig struct {
 	// `runtime.GOOS` names it, for what depends on it (see
 	// ErrDetectBrokenOnWindows).
 	OS string
+	// QueryTimeout is how long a query may take before it is ended, with what it
+	// started; zero takes DefaultQueryTimeout.
+	QueryTimeout time.Duration
 }
+
+// DefaultQueryTimeout is how long a query of vfox may take before it is ended
+// (see docs/en/dev/vfox-cli-contract.md#queries): enough for a search that
+// fetches several lists from a slow network, where vfox waits for each answer 30 s
+// at most (`plugin.http.timeout`), and for a doctor or a detection of a machine
+// with many SDKs.
+const DefaultQueryTimeout = 2 * time.Minute
 
 // DefaultLaunchConfig creates a launch configuration; zero values take the
 // defaults.
@@ -130,7 +142,17 @@ func IsValidPluginName(name string) bool {
 // Every command line built here is documented in
 // docs/en/dev/vfox-cli-contract.md. A Client is safe for use from several
 // goroutines.
+//
+// A query ends, with what it started, once it took QueryTimeout, and once the
+// context of a client that WithContext made is done.
 type Client struct {
+	*clientState
+	// ctx, when set, ends the queries of the client once it is done.
+	ctx context.Context
+}
+
+// clientState is what a client shares with those that WithContext makes of it.
+type clientState struct {
 	runner  core.ProcessRunner
 	mu      sync.RWMutex
 	config  VfoxLaunchConfig
@@ -143,7 +165,16 @@ type Client struct {
 
 // NewClient creates a client on runner with config.
 func NewClient(runner core.ProcessRunner, config VfoxLaunchConfig) *Client {
-	return &Client{runner: runner, config: cloneLaunchConfig(config)}
+	return &Client{clientState: &clientState{runner: runner, config: cloneLaunchConfig(config)}}
+}
+
+// WithContext returns a client of the same vfox whose queries end once ctx is
+// done, and at their deadline as those of c do: for a load that is replaced or
+// that nobody waits for any more. It shares everything else with c, such as how
+// vfox is launched and its version, and changing them on one changes them on the
+// other.
+func (c *Client) WithContext(ctx context.Context) *Client {
+	return &Client{clientState: c.clientState, ctx: ctx}
 }
 
 // LaunchConfig returns how vfox is launched. Its maps are shared with the
@@ -809,8 +840,17 @@ func (c *Client) query(args []string, allowFailure bool) (core.ProcessOutput, er
 	return c.queryIn("", args, allowFailure)
 }
 
-// queryIn is query in directory, the neutral one for an empty directory.
+// queryIn is query in directory, the neutral one for an empty directory. It ends
+// vfox, and what vfox started, once the query took the QueryTimeout of the launch
+// configuration, or once the context of the client is done.
 func (c *Client) queryIn(directory string, args []string, allowFailure bool) (core.ProcessOutput, error) {
+	parent := c.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	if err := parent.Err(); err != nil {
+		return core.ProcessOutput{}, err
+	}
 	if err := c.ready(); err != nil {
 		return core.ProcessOutput{}, err
 	}
@@ -818,14 +858,25 @@ func (c *Client) queryIn(directory string, args []string, allowFailure bool) (co
 	if directory == "" {
 		directory = config.NeutralDirectory
 	}
+	limit := config.QueryTimeout
+	if limit <= 0 {
+		limit = DefaultQueryTimeout
+	}
+	ctx, cancel := context.WithTimeout(parent, limit)
+	defer cancel()
 	output, err := c.runner.Run(config.Executable, args, core.ProcessOptions{
 		WorkingDirectory: directory,
 		Environment:      VfoxEnvironment(config, false),
+		Context:          ctx,
 	})
 	if err != nil {
 		var startErr *core.ProcessStartError
-		if errors.As(err, &startErr) {
+		switch {
+		case errors.As(err, &startErr):
 			return core.ProcessOutput{}, &VfoxNotFoundError{Executable: config.Executable, Err: err}
+		case errors.Is(err, context.DeadlineExceeded) && parent.Err() == nil:
+			// The deadline of the query, not one of the caller.
+			return core.ProcessOutput{}, &TimeoutError{Arguments: args, Limit: limit, Stderr: output.Stderr}
 		}
 		return core.ProcessOutput{}, err
 	}

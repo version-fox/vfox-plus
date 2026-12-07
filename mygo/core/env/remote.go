@@ -305,8 +305,12 @@ func (r *remoteRunner) result(executable string, output core.ProcessOutput) (cor
 	return output, nil
 }
 
-// Run implements core.ProcessRunner.
+// Run implements core.ProcessRunner. A command with a Context in its options ends
+// when that is done, as with runContext.
 func (r *remoteRunner) Run(executable string, args []string, options core.ProcessOptions) (core.ProcessOutput, error) {
+	if options.Context != nil {
+		return r.runContext(options.Context, executable, args, options)
+	}
 	if err := r.transport.allowed(context.Background()); err != nil {
 		return core.ProcessOutput{}, err
 	}

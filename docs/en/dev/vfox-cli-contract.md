@@ -146,6 +146,18 @@ If the executable cannot be started at all, report vfox as missing.
 
 Queries are read-only and may run concurrently.
 
+A query ends after two minutes, with what vfox started, as a cancelled command
+does (see [Cancelling](#cancelling)), and the interfaces then say that vfox did
+not answer (`vfox.TimeoutError`). That is enough for a search that fetches
+several lists over a slow network, where vfox gives up on each answer after 30 s
+(`plugin.http.timeout`). A query that nobody waits for any more ends at once:
+that of the installed SDKs, of the registry, of the doctor or of a project, when
+a newer load replaces it (a project is read again after every task that
+finishes) or when its environment changed or is gone. In another environment the
+program that reaches into it (`ssh`,
+`wsl.exe`, `docker`) is ended; what it runs inside may run on until it ends by
+itself, since neither `wsl.exe` nor `docker` passes a signal on.
+
 ### Version
 
 ```console

@@ -21,7 +21,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
@@ -284,6 +286,55 @@ func TestAProjectFileThatNestsTooDeepIsUnreadableAndVfoxIsNotAskedAboutIt(t *tes
 			}
 		}
 	}
+}
+
+// A project is read again after every task that finishes. A vfox that does not
+// answer in its folder, as one that a project file keeps busy, is ended when the
+// next read replaces it, and when the project is removed: one at most runs,
+// where each read started one more before.
+func TestAReadOfAProjectThatIsReplacedEndsItsVfox(t *testing.T) {
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	var running, ended atomic.Int32
+	started := make(chan struct{}, 16)
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	runner := projectRunner().OnRun("current", func(options core.ProcessOptions) (core.ProcessOutput, error) {
+		if options.WorkingDirectory != folder {
+			return core.ProcessOutput{Stdout: "nodejs -> N/A \nmaven -> 3.9.16\n"}, nil
+		}
+		running.Add(1)
+		defer running.Add(-1)
+		started <- struct{}{}
+		var done <-chan struct{}
+		if options.Context != nil {
+			done = options.Context.Done()
+		}
+		select {
+		case <-done:
+			ended.Add(1)
+			return core.ProcessOutput{}, options.Context.Err()
+		case <-stop:
+			return core.ProcessOutput{}, errors.New("the test ended")
+		}
+	})
+	workspace := containerWorkspace(t, runner, nil)
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+	if _, err := projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	status := projects.Status(folder)
+	for range 5 {
+		status.Load()
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("vfox was not asked")
+		}
+	}
+	waitFor(t, "the replaced reads to end", func() bool { return running.Load() == 1 && ended.Load() == 4 })
+	projects.Remove(folder)
+	waitFor(t, "the last read to end", func() bool { return running.Load() == 0 && ended.Load() == 5 })
 }
 
 func TestProjectsThatCannotBeRead(t *testing.T) {

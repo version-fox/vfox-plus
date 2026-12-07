@@ -14,7 +14,12 @@
 
 package vfox
 
-import "strings"
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+)
 
 // VfoxOperation is the kind of state-changing operation the application
 // performs:
@@ -133,6 +138,24 @@ type VfoxError struct {
 }
 
 func (e *VfoxError) Error() string { return e.Message }
+
+// TimeoutError reports that vfox did not answer a query within its limit (see
+// VfoxLaunchConfig.QueryTimeout), and was ended with what it started. It is a
+// context.DeadlineExceeded.
+type TimeoutError struct {
+	// The arguments of the query.
+	Arguments []string
+	// How long it was waited for.
+	Limit time.Duration
+	// What vfox wrote to standard error until then.
+	Stderr string
+}
+
+func (e *TimeoutError) Error() string {
+	return fmt.Sprintf("vfox did not answer `vfox %s` within %s, and was stopped", strings.Join(e.Arguments, " "), e.Limit)
+}
+
+func (e *TimeoutError) Unwrap() error { return context.DeadlineExceeded }
 
 // VfoxNotFoundError reports that the vfox executable could not be started.
 type VfoxNotFoundError struct {
