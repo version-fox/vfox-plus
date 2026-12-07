@@ -57,8 +57,11 @@ func TestClassifyFileKeepsOnlyShippable(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"ISC", "MIT"}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("classifyFile = %q, want %q (copyleft dropped, sorted, deduplicated)", got, want)
+	if fmt.Sprint(got.shippable) != fmt.Sprint(want) {
+		t.Errorf("classifyFile shippable = %q, want %q (copyleft apart, sorted, deduplicated)", got.shippable, want)
+	}
+	if fmt.Sprint(got.refused) != fmt.Sprint([]string{"GPL-3.0"}) {
+		t.Errorf("classifyFile refused = %q, want the copyleft license: it must not be dropped quietly", got.refused)
 	}
 }
 
@@ -71,8 +74,11 @@ func TestClassifyFileNoneShippable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 0 {
-		t.Errorf("classifyFile = %q, want none", got)
+	if len(got.shippable) != 0 {
+		t.Errorf("classifyFile shippable = %q, want none", got.shippable)
+	}
+	if fmt.Sprint(got.refused) != fmt.Sprint([]string{"GPL-3.0"}) {
+		t.Errorf("classifyFile refused = %q, want GPL-3.0", got.refused)
 	}
 }
 
@@ -124,7 +130,7 @@ func TestClassifyFileRealLicenses(t *testing.T) {
 				t.Fatal(err)
 			}
 			found := false
-			for _, name := range got {
+			for _, name := range got.shippable {
 				if name == tc.want {
 					found = true
 				}

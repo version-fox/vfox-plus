@@ -293,8 +293,9 @@ GTK), so that it matches the desktop entry. The licenses of the Go modules, of
 the Go standard library, of the ports and of the icons are installed as
 `/usr/share/doc/vfox-plus/THIRD-PARTY-LICENSES` and shown in the
 application ([`NOTICE.txt`](../../../mygo/NOTICE.txt) holds the notices of the ports; the rest
-is collected by `vfxtool golicenses`, which fails on a license that is not
-compatible with the Apache License 2.0).
+is collected by `vfxtool golicenses` for every build that ships, the Windows packages and
+the phone app among them, and it fails on a license that is not compatible with the Apache
+License 2.0: see [Dependencies](architecture.md#dependencies)).
 
 The package depends on GTK 3 (which brings GLib, Pango, Cairo and the rest of
 what mygo loads), fontconfig and a font (`fonts-ubuntu` or `fonts-noto-core`),

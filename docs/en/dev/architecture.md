@@ -399,6 +399,23 @@ package carries its own logos.
 Prefer the platform and the official libraries of a technology over third-party
 packages, and document why each dependency is needed next to its declaration.
 
+The license gate is `vfxtool golicenses`, which `vfxtool prepare` runs and which fails the
+build for a module that cannot be shipped. What a program compiles in depends on the system
+that it is built for (the Windows program reaches modules that the Linux one does not, and
+the phone app is a program of its own), so the gate lists the modules of every build that
+ships: the desktop application for Linux and for Windows, each for amd64 and arm64, and the
+phone app for each ABI of Android. For each module it reads the license files of the
+directory of every package that a build imports, and of the directories above it up to the
+root of the module. It accepts Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC and the
+Unlicense (Category A), and MPL-2.0 and EPL-2.0 (Category B). A module with a license file
+that has any other license that the classifier recognises, such as GPL or LGPL, fails the
+build, even when another file of the module is MIT. A module that is dual-licensed, and that
+the application uses under a license that can be shipped, is named in `allowed` of
+[`golicenses.go`](../../../shared/tooling/internal/golicenses/golicenses.go), with the license that it is used under;
+none is named today. The license texts of all the modules are in one file, `licenses.txt`,
+which every build embeds: the Linux packages install it, and the desktop application and the
+phone app show it.
+
 ### Choosing a dependency
 
 Look for a library before writing the code, and write the code only when none

@@ -222,8 +222,8 @@ Linux 上，共享工具 `vfxtool build-deb` 为 amd64 与 arm64（`--goarch`，
 `dev.vfox.VfoxPlus`（Wayland 应用 ID 与 X11 窗口类取自程序名，应用在 mygo 启动 GTK 前
 用 `g_set_prgname` 设置），与桌面入口对应。Go 模块、Go 标准库、移植代码与图标
 许可证装为 `/usr/share/doc/vfox-plus/THIRD-PARTY-LICENSES` 并在应用内展示
-（[`NOTICE.txt`](../../../mygo/NOTICE.txt) 存移植声明；其余 `vfxtool golicenses` 收集，
-  不兼容 Apache License 2.0 即失败）。
+（[`NOTICE.txt`](../../../mygo/NOTICE.txt) 存移植声明；其余由 `vfxtool golicenses` 为每个发布构建收集，
+Windows 包与手机应用也在其中，遇到不兼容 Apache License 2.0 的许可证即失败：见[依赖](architecture.md#依赖)）。
 
 包依赖 GTK 3（含 mygo 加载的 GLib、Pango、Cairo 等）、fontconfig 与字体
 （`fonts-ubuntu` 或 `fonts-noto-core`），推荐中文 `fonts-noto-cjk`、桌面门户、打开链接

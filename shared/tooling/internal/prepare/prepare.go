@@ -26,7 +26,8 @@
 //     they are;
 //   - tray.png: the icon of the tray, the fox of the application icon on its own
 //     (package appicon), which the repository holds no picture of;
-//   - licenses.txt: the licenses of what the application is built from.
+//   - licenses.txt: the licenses of what the application and the phone app are built
+//     from, for every build that ships (see licenseTargets).
 //
 // With --fetch it only makes sure that the package of the icons is in the
 // cache, which is all that needs the network (apart from the licenses of the Go
@@ -61,6 +62,24 @@ type config struct {
 
 // usage is the command line.
 const usage = "Usage: prepare [--fetch] [--assets DIR] [--root DIR]"
+
+// licenseTargets are the builds that ship, which the licenses of the Go modules are
+// checked and collected for, as vfxtool golicenses --target reads them: the desktop
+// application for Linux and for Windows, in the two architectures that the release
+// builds (.github/workflows/release.yml), and the phone app, a main package of its own,
+// for the three ABIs that mygo builds for Android. What a build compiles in depends on
+// the system that it is built for, and every one of them embeds licenses.txt, which
+// lists the modules of all of them, so each build carries the notices of what it has.
+// A test keeps the list in step with the builds of the release workflow.
+var licenseTargets = []string{
+	"linux/amd64",
+	"linux/arm64",
+	"windows/amd64",
+	"windows/arm64",
+	"./phone:android/arm64",
+	"./phone:android/arm",
+	"./phone:android/amd64",
+}
 
 // Run collects the embedded assets of the mygo application.
 func Run(args []string) error {
@@ -134,11 +153,15 @@ func Run(args []string) error {
 		if err := dl.Run(); err != nil {
 			return fmt.Errorf("go mod download in %s: %w", root, err)
 		}
-		if err := golicenses.Run([]string{
+		args := []string{
 			"--module", root,
 			"--output", filepath.Join(assets, "licenses.txt"),
 			"--append",
-		}); err != nil {
+		}
+		for _, target := range licenseTargets {
+			args = append(args, "--target", target)
+		}
+		if err := golicenses.Run(args); err != nil {
 			return fmt.Errorf("collect Go module licenses: %w", err)
 		}
 	}

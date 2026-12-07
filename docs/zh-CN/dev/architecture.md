@@ -304,6 +304,16 @@ BSD-3-Clause）、`golang.org/x/sys`
 Windows `.msix` 与 `.msixbundle` 无额外运行时依赖：Go 可执行文件自包含，包自带徽标。
 优先用平台与技术官方库而非第三方包，依赖声明旁注明用途。
 
+许可证门禁是 `vfxtool golicenses`，由 `vfxtool prepare` 运行；遇到不能发布的模块，构建即失败。程序编进什么，
+取决于它为哪个系统构建（Windows 程序会用到 Linux 程序用不到的模块，手机应用则是另一个程序），
+所以门禁列出每个发布构建的模块：Linux 与 Windows 的桌面应用（各有 amd64 与 arm64），以及 Android
+每个 ABI 的手机应用。对每个模块，它读取每个被构建引入的包所在目录、以及往上直到模块根的各级目录里的许可证文件。
+接受的许可证是 Apache-2.0、MIT、BSD-2-Clause、BSD-3-Clause、ISC 与 Unlicense（A 类），以及 MPL-2.0 与
+EPL-2.0（B 类）。模块里只要有一个许可证文件含有分类器识别出的其他许可证（如 GPL 或 LGPL），即使它的另一个文件是
+MIT，构建也失败。双重许可的模块，若应用按可发布的那个许可证使用，就在
+[`golicenses.go`](../../../shared/tooling/internal/golicenses/golicenses.go) 的 `allowed` 里按模块名列出，并写明使用的许可证；目前一个也没有。
+所有模块的许可证文本在同一个文件 `licenses.txt` 里，每个构建都嵌入它：Linux 包把它装进系统，桌面应用与手机应用展示它。
+
 ### 选择依赖
 
 先找库，再写代码，没有合适的库才自己实现。第三方库满足以下全部条件才采用：
