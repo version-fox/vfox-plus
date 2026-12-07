@@ -17,7 +17,9 @@ package state_test
 import (
 	"errors"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -285,6 +287,45 @@ func TestSettingsControllerHandsOutCopiesToChange(t *testing.T) {
 	})
 	if store.SaveCount() != 2 || controller.Settings().ExtraEnvironment["A"] != "2" {
 		t.Errorf("got %d saves", store.SaveCount())
+	}
+}
+
+// A change may read the settings, as one that looks at another setting or at what the
+// environment has does: it ran under the lock of the settings, and waited for itself.
+// Changes made at once are still each made on the settings that the one before left.
+func TestAChangeMayReadTheSettingsAndNoneIsLost(t *testing.T) {
+	controller := state.NewSettingsController(settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	controller.Load()
+	count := func(s settings.AppSettings) int {
+		n, _ := strconv.Atoi(s.ExtraEnvironment["N"])
+		return n
+	}
+	const rounds = 100
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var changes sync.WaitGroup
+		for range 2 {
+			changes.Go(func() {
+				for range rounds {
+					controller.Update(func(current settings.AppSettings) settings.AppSettings {
+						if controller.SaveError() == nil {
+							current.ExtraEnvironment["N"] = strconv.Itoa(count(controller.Settings()) + 1)
+						}
+						return current
+					})
+				}
+			})
+		}
+		changes.Wait()
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a change that reads the settings waits for itself")
+	}
+	if got := count(controller.Settings()); got != 2*rounds {
+		t.Errorf("%d changes were made, of %d", got, 2*rounds)
 	}
 }
 

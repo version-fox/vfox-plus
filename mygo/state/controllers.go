@@ -35,6 +35,10 @@ import (
 // SettingsController holds the AppSettings and persists every change.
 type SettingsController struct {
 	Notifier
+	// changing orders the changes, and the load: each is made on the settings that
+	// the one before it left. The change of a caller runs under it, and not under
+	// mu, so that it may read the settings.
+	changing sync.Mutex
 	// saving orders the saves: one waits for the one before it, and writes the
 	// settings that are the latest by then.
 	saving   sync.Mutex
@@ -66,16 +70,24 @@ func (c *SettingsController) Settings() settings.AppSettings {
 // that failed before is no failure of them.
 func (c *SettingsController) Load() {
 	loaded := c.store.Load()
+	c.changing.Lock()
 	c.mu.Lock()
 	c.settings = loaded
 	c.saved, c.saveErr = c.changes, nil
 	c.mu.Unlock()
+	c.changing.Unlock()
 	c.NotifyListeners()
 }
 
 // Update applies change to a copy of the settings and saves the result,
-// unless nothing changed. Changes made at once are saved in order, and the
+// unless nothing changed. Changes made at once are made one after the other,
+// each on the settings that the one before it left, and saved in order, and the
 // store ends up with the latest.
+//
+// change runs while the other changes wait, but not under the lock of the
+// settings: it may read them, with Settings, SaveError or EnvModel.Preference.
+// It may not make a change itself, with Update or EnvModel.UpdatePreference,
+// which would wait for it to end.
 //
 // A change is kept in memory, and used, whether the save works or not. One that
 // fails is logged and kept for SaveError, which whoever tells the person that
@@ -84,11 +96,15 @@ func (c *SettingsController) Load() {
 // write is tried again, as when the person saves once more what they have seen
 // was not saved.
 func (c *SettingsController) Update(change func(settings.AppSettings) settings.AppSettings) {
+	c.changing.Lock()
+	// The settings are replaced whole, never changed in place, so a copy can be
+	// made of them outside mu.
+	updated := change(c.Settings().Clone())
 	c.mu.Lock()
-	updated := change(c.settings.Clone())
 	if updated.Equal(c.settings) {
 		unsaved := c.saved != c.changes
 		c.mu.Unlock()
+		c.changing.Unlock()
 		if unsaved {
 			c.save()
 		}
@@ -97,6 +113,7 @@ func (c *SettingsController) Update(change func(settings.AppSettings) settings.A
 	c.settings = updated
 	c.changes++
 	c.mu.Unlock()
+	c.changing.Unlock()
 	c.NotifyListeners()
 	c.save()
 }
