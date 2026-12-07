@@ -3466,5 +3466,1197 @@
   "findingSeverityNotice": "Notice",
   "@findingSeverityNotice": {
     "description": "How bad a finding is."
+  },
+  "phoneThisPhone": "This phone",
+  "@phoneThisPhone": {
+    "description": "Phone app: title of the pairing page, and heading of the section of the settings about the phone and the computer that it is paired with."
+  },
+  "phonePairLead": "Paste the pairing link that vfox+ shows on your computer, under Other devices in Settings.",
+  "@phonePairLead": {
+    "description": "Phone app: says, on the pairing page, where the pairing link is found on the computer."
+  },
+  "phonePairLinkLabel": "Pairing link",
+  "@phonePairLinkLabel": {
+    "description": "Phone app: label of the field of the pairing link."
+  },
+  "phoneConnect": "Connect",
+  "@phoneConnect": {
+    "description": "Phone app: button of the pairing page that pairs with the link in the field."
+  },
+  "phonePairPaste": "Paste",
+  "@phonePairPaste": {
+    "description": "Phone app: button of the pairing page that pastes a pairing link from the clipboard."
+  },
+  "phonePairPhoto": "Photo",
+  "@phonePairPhoto": {
+    "description": "Phone app: button of the pairing page that takes a photo of the QR code of a pairing link."
+  },
+  "phonePairPicture": "Picture",
+  "@phonePairPicture": {
+    "description": "Phone app: button of the pairing page that reads the QR code of a pairing link from a picture of the gallery."
+  },
+  "phonePairHow": "How to pair",
+  "@phonePairHow": {
+    "description": "Phone app: button of the pairing page that explains how to pair."
+  },
+  "phonePairHowTitle": "Pair this phone",
+  "@phonePairHowTitle": {
+    "description": "Phone app: title of the dialog that explains how to pair."
+  },
+  "phonePairHowBody": "1. On your computer, open the vfox+ settings and turn on Other devices.\n2. Under Pair a phone, choose Show code. The computer shows a link and a QR code.\n3. Paste the link here, or take a photo of the code, or choose its picture.\n4. Check that the address shown here is your computer's, compare the fingerprint with the one under Other devices on your computer, and tap Trust and pair when both match.",
+  "@phonePairHowBody": {
+    "description": "Phone app: the steps of the pairing, one per line, in the dialog that explains how to pair."
+  },
+  "phonePairLastComputer": "Last computer",
+  "@phonePairLastComputer": {
+    "description": "Phone app: row of the pairing page that shows the computer that the phone was paired with before."
+  },
+  "phonePairAgain": "Pair again",
+  "@phonePairAgain": {
+    "description": "Phone app: button that pairs again with the computer that the phone was paired with."
+  },
+  "phonePairNeedsTitle": "This phone must pair again",
+  "@phonePairNeedsTitle": {
+    "description": "Phone app: title of the card of the pairing page when the computer no longer accepts the phone."
+  },
+  "phonePairCertTitle": "The computer's certificate changed",
+  "@phonePairCertTitle": {
+    "description": "Phone app: title of the card of the pairing page when the certificate of the computer is no longer the one that was trusted."
+  },
+  "phonePairSessionUnreadable": "The session saved on this phone cannot be read, as after the app was restored from a backup. Pair it again.",
+  "@phonePairSessionUnreadable": {
+    "description": "Phone app: says that the saved session cannot be read, as after a restore of the app from a backup."
+  },
+  "phonePairClipboardEmpty": "The clipboard holds no text.",
+  "@phonePairClipboardEmpty": {
+    "description": "Phone app: says that the clipboard has no text to paste as a pairing link."
+  },
+  "phonePairShoot": "Take the photo",
+  "@phonePairShoot": {
+    "description": "Phone app: button of the camera that takes the photo of a QR code."
+  },
+  "phonePairCameraTitle": "Camera access is off",
+  "@phonePairCameraTitle": {
+    "description": "Phone app: title of the dialog shown when the app may not use the camera."
+  },
+  "phonePairCameraBody": "vfox+ reads the pairing code with the camera. Allow the camera in the system settings, or choose a picture of the code instead.",
+  "@phonePairCameraBody": {
+    "description": "Phone app: says why the camera is needed and what else can be done, in the dialog shown when the app may not use the camera."
+  },
+  "phoneOpenSettings": "Open settings",
+  "@phoneOpenSettings": {
+    "description": "Phone app: button that opens the settings of the system for the app."
+  },
+  "phonePairCameraUnavailable": "The camera is not available.",
+  "@phonePairCameraUnavailable": {
+    "description": "Phone app: says that the phone has no camera that the app can use."
+  },
+  "phonePairPhotoFailed": "The photo could not be read.",
+  "@phonePairPhotoFailed": {
+    "description": "Phone app: says that the photo taken for a QR code cannot be read."
+  },
+  "phonePairPickFailed": "The picture could not be chosen.",
+  "@phonePairPickFailed": {
+    "description": "Phone app: says that no picture could be chosen from the gallery."
+  },
+  "phonePairNotPicture": "That file is not a PNG or JPEG picture.",
+  "@phonePairNotPicture": {
+    "description": "Phone app: says that the chosen file is not a picture that the app reads."
+  },
+  "phonePairPictureTooLarge": "The picture is too large to read. Choose a smaller one.",
+  "@phonePairPictureTooLarge": {
+    "description": "Phone app: says that the chosen picture is too large to look for a QR code in."
+  },
+  "phonePairNoQRCode": "No QR code found in the picture.",
+  "@phonePairNoQRCode": {
+    "description": "Phone app: says that the photo or the picture has no QR code."
+  },
+  "phonePairProbing": "Checking the computer…",
+  "@phonePairProbing": {
+    "description": "Phone app: shown while the app reaches the computer of a pairing link, before it asks to trust it."
+  },
+  "phonePairConfirmTitle": "Trust this computer?",
+  "@phonePairConfirmTitle": {
+    "description": "Phone app: title of the dialog that asks to trust the computer of a pairing link."
+  },
+  "phonePairConfirmBody": "Check that the address is your computer's, and compare the fingerprint with the one under Other devices in the settings of your computer. Trust the computer only when both match.",
+  "@phonePairConfirmBody": {
+    "description": "Phone app: says what to compare before trusting the computer of a pairing link."
+  },
+  "phonePairAddress": "Address",
+  "@phonePairAddress": {
+    "description": "Phone app: label of the address of the computer, in the dialog that asks to trust it."
+  },
+  "phonePairFingerprint": "Fingerprint",
+  "@phonePairFingerprint": {
+    "description": "Phone app: label of the fingerprint of the certificate of the computer, in the dialog that asks to trust it."
+  },
+  "phonePairCertDiffers": "The certificate of this computer is not the one paired before. Check the fingerprint carefully.",
+  "@phonePairCertDiffers": {
+    "description": "Phone app: warns that the certificate of a computer that was paired before is another one now."
+  },
+  "phonePairOtherComputer": "This is not the computer that this phone is paired with ({address}). Pairing replaces that one.",
+  "@phonePairOtherComputer": {
+    "description": "Phone app: warns that the pairing link is of another computer than the paired one, which pairing replaces.",
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "192.168.1.20:8369"
+      }
+    }
+  },
+  "phoneTrustAndPair": "Trust and pair",
+  "@phoneTrustAndPair": {
+    "description": "Phone app: button that trusts the computer and pairs with it."
+  },
+  "phonePairPairing": "Pairing…",
+  "@phonePairPairing": {
+    "description": "Phone app: shown while the phone pairs."
+  },
+  "phoneSessionConnecting": "Connecting to the computer…",
+  "@phoneSessionConnecting": {
+    "description": "Phone app: shown while the paired phone connects to the computer."
+  },
+  "phoneLead": "Connected to",
+  "@phoneLead": {
+    "description": "Phone app: label of the computer that the phone is paired with, in the settings."
+  },
+  "phoneOut": "Disconnect",
+  "@phoneOut": {
+    "description": "Phone app: button that forgets the paired computer."
+  },
+  "phoneOutTitle": "Disconnect from this PC?",
+  "@phoneOutTitle": {
+    "description": "Phone app: title of the question before the phone forgets the paired computer."
+  },
+  "phoneOutBody": "This phone forgets the server and its session. Pair again with a new link to come back.",
+  "@phoneOutBody": {
+    "description": "Phone app: says what forgetting the paired computer does."
+  },
+  "phonePair": "Pair a new link",
+  "@phonePair": {
+    "description": "Phone app: item of the settings that opens the pairing page to pair with a new link."
+  },
+  "phoneErrNotLink": "That is not a pairing link.",
+  "@phoneErrNotLink": {
+    "description": "Phone app: says that the text given is not a pairing link."
+  },
+  "phoneErrNotPluginFile": "That file is not a plugin. A plugin is a .zip archive or a .lua script.",
+  "@phoneErrNotPluginFile": {
+    "description": "Phone app: says that the file chosen to add a plugin is not one."
+  },
+  "phoneErrFileTooLarge": "That file is larger than 32 MiB, which the computer does not take.",
+  "@phoneErrFileTooLarge": {
+    "description": "Phone app: says that the file chosen to add a plugin is larger than the computer takes."
+  },
+  "phoneErrFileUnreadable": "The file could not be read.",
+  "@phoneErrFileUnreadable": {
+    "description": "Phone app: says that the file chosen cannot be read."
+  },
+  "phoneErrPairingRefused": "The pairing link is invalid, already used or expired. Make a new one on the computer.",
+  "@phoneErrPairingRefused": {
+    "description": "Phone app: says that the computer refused the pairing link."
+  },
+  "phoneErrUnpaired": "The computer does not accept this phone any more. Pair it again.",
+  "@phoneErrUnpaired": {
+    "description": "Phone app: says that the computer no longer accepts the phone."
+  },
+  "phoneErrCertificateChanged": "The computer's certificate has changed, so the connection was refused. Compare its fingerprint with the one on the computer before pairing again.",
+  "@phoneErrCertificateChanged": {
+    "description": "Phone app: says that the certificate of the computer changed, so the app refused the connection."
+  },
+  "phoneErrUnreachable": "The computer did not answer. Check the network, and that vfox+ runs on the computer.",
+  "@phoneErrUnreachable": {
+    "description": "Phone app: says that the computer did not answer."
+  },
+  "phoneErrUnavailable": "vfox failed or did not answer in time.",
+  "@phoneErrUnavailable": {
+    "description": "Phone app: says that vfox failed on the computer, or took too long."
+  },
+  "phoneErrNotFound": "The computer no longer has this.",
+  "@phoneErrNotFound": {
+    "description": "Phone app: says that what the phone asked for is no longer on the computer."
+  },
+  "phoneErrRejected": "The computer refused the request.",
+  "@phoneErrRejected": {
+    "description": "Phone app: says that the computer refused a request, without a reason that the app knows."
+  },
+  "phoneErrServer": "The computer failed to answer the request.",
+  "@phoneErrServer": {
+    "description": "Phone app: says that the computer failed to answer a request."
+  },
+  "phoneErrReadOnly": "vfox here is older than 1.1.0. Upgrade it to make changes.",
+  "@phoneErrReadOnly": {
+    "description": "Phone app: says that the vfox of an environment is too old to change anything."
+  },
+  "phoneErrPlaceChanged": "You switched to another environment or computer meanwhile, so the rest of this was left undone.",
+  "@phoneErrPlaceChanged": {
+    "description": "Phone app: says that the rest of an action was left undone, because another environment or computer was chosen meanwhile."
+  },
+  "phoneErrOther": "Something went wrong.",
+  "@phoneErrOther": {
+    "description": "Phone app: says that something failed for a reason that the app does not know."
+  },
+  "phoneFailed": "Request failed.",
+  "@phoneFailed": {
+    "description": "Phone app: says that a request failed: the title of what the phone could not show, or why an installation of vfox failed where the computer gave no reason."
+  },
+  "phoneStatusQueued": "Queued",
+  "@phoneStatusQueued": {
+    "description": "Phone app: status of a task that waits for its turn, and what the phone says when it has started one."
+  },
+  "phoneStatusDone": "Done",
+  "@phoneStatusDone": {
+    "description": "Phone app: status of a task that succeeded."
+  },
+  "phoneDockRunning": "Running",
+  "@phoneDockRunning": {
+    "description": "Phone app: what the bar of the tasks says of a task that runs without a progress."
+  },
+  "phoneDockDownloading": "Downloading {percent}%",
+  "@phoneDockDownloading": {
+    "description": "Phone app: what the bar of the tasks says of a task that downloads.",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "example": "40"
+      }
+    }
+  },
+  "phoneDockFailed": "{title} failed",
+  "@phoneDockFailed": {
+    "description": "Phone app: what the bar of the tasks says of a task that failed.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "Install nodejs@24.11.0"
+      }
+    }
+  },
+  "phoneVfoxMissing": "vfox is missing or broken.",
+  "@phoneVfoxMissing": {
+    "description": "Phone app: subtitle of the overview when the computer has no vfox that works."
+  },
+  "phoneDoctorTitle": "Health",
+  "@phoneDoctorTitle": {
+    "description": "Phone app: title of the card of the overview with the findings of the health check of vfox."
+  },
+  "phoneMapDescription": "Map of what is in use. Projects: {projects}, versions: {versions}, plugins: {plugins}. The list shows the same.",
+  "@phoneMapDescription": {
+    "description": "Phone app: what the map of what is in use says to assistive technology.",
+    "placeholders": {
+      "projects": {
+        "type": "int",
+        "example": "2"
+      },
+      "versions": {
+        "type": "int",
+        "example": "5"
+      },
+      "plugins": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "phoneProjectsOld": "Update vfox+ on the computer to see its projects here.",
+  "@phoneProjectsOld": {
+    "description": "Phone app: says that the computer runs a vfox+ that is too old to list its projects."
+  },
+  "phoneAddProjectNone": "Add project folders on the computer; the folders of development containers appear here.",
+  "@phoneAddProjectNone": {
+    "description": "Phone app: says, in the dialog that adds a project, that projects are added on the computer."
+  },
+  "phoneProjectRemove": "Remove",
+  "@phoneProjectRemove": {
+    "description": "Phone app: button that removes a project from the list, in the question before it."
+  },
+  "phoneFilesStay": "The files stay.",
+  "@phoneFilesStay": {
+    "description": "Phone app: says, in the question before a project is removed from the list, that its files stay."
+  },
+  "phoneProjectUnreadable": "The folder cannot be read",
+  "@phoneProjectUnreadable": {
+    "description": "Phone app: title shown when the folder of a project cannot be read."
+  },
+  "phoneToolInstalling": "Installing",
+  "@phoneToolInstalling": {
+    "description": "Phone app: shown while a version of a tool of a project installs."
+  },
+  "phoneToolSwitching": "Switching the version",
+  "@phoneToolSwitching": {
+    "description": "Phone app: shown while a tool of a project switches to another version."
+  },
+  "phoneListSep": ", ",
+  "@phoneListSep": {
+    "description": "Phone app: what separates the versions of a list in a sentence."
+  },
+  "phoneActions": "Actions",
+  "@phoneActions": {
+    "description": "Phone app: tooltip of the button that opens the menu of the actions of a page or a row."
+  },
+  "phoneActionsOf": "Actions: {name}",
+  "@phoneActionsOf": {
+    "description": "Phone app: tooltip of the button that opens the menu of the actions of a tool of a project.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "phoneSearchSdks": "Search installed plugins…",
+  "@phoneSearchSdks": {
+    "description": "Phone app: hint of the field that filters the installed plugins."
+  },
+  "phoneClearSearch": "Clear search",
+  "@phoneClearSearch": {
+    "description": "Phone app: tooltip of the button that empties a search field."
+  },
+  "phoneNoSdkMatch": "No plugin matches.",
+  "@phoneNoSdkMatch": {
+    "description": "Phone app: says that no installed plugin matches the search."
+  },
+  "phoneNoSdks": "No SDKs installed yet.",
+  "@phoneNoSdks": {
+    "description": "Phone app: says that no SDK is installed."
+  },
+  "phoneUpdateAll": "Update all",
+  "@phoneUpdateAll": {
+    "description": "Phone app: tooltip of the button that updates every plugin."
+  },
+  "phoneHomepage": "Homepage",
+  "@phoneHomepage": {
+    "description": "Phone app: tooltip of the button, and item of the menu, that opens the homepage of a plugin."
+  },
+  "phoneUpdate": "Update",
+  "@phoneUpdate": {
+    "description": "Phone app: tooltip of the button that updates the plugin of an SDK."
+  },
+  "phoneSdkRemove": "Remove",
+  "@phoneSdkRemove": {
+    "description": "Phone app: item of the menu of an SDK that removes its plugin."
+  },
+  "phoneSdkRemoveBodyUnread": "The plugin and its installed versions will be deleted.",
+  "@phoneSdkRemoveBodyUnread": {
+    "description": "Phone app: says what removing a plugin deletes, while the number of its versions is not known."
+  },
+  "phoneInUse": "In use",
+  "@phoneInUse": {
+    "description": "Phone app: label of the version of an SDK that is in use."
+  },
+  "phoneVersionsTab": "Versions",
+  "@phoneVersionsTab": {
+    "description": "Phone app: tab of the versions of an SDK, before their number is known."
+  },
+  "phoneNoVersions": "No versions installed yet.",
+  "@phoneNoVersions": {
+    "description": "Phone app: says that an SDK has no installed version."
+  },
+  "phoneUse": "Use globally",
+  "@phoneUse": {
+    "description": "Phone app: item of the menu of a version that makes it the global default."
+  },
+  "phoneAliasTitle": "Name alias",
+  "@phoneAliasTitle": {
+    "description": "Phone app: title of the dialog that names an alias for a version."
+  },
+  "phoneSearch": "Search versions…",
+  "@phoneSearch": {
+    "description": "Phone app: hint of the field that searches the available versions."
+  },
+  "phoneVersionCount": "{count, plural, =1{1 version} other{{count} versions}}",
+  "@phoneVersionCount": {
+    "description": "Phone app: how many versions a list of available versions has.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "phoneShowMore": "Show {count} more",
+  "@phoneShowMore": {
+    "description": "Phone app: button under a list that shows more of its rows.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "50"
+      }
+    }
+  },
+  "phoneLinkPathTitle": "Link existing SDK",
+  "@phoneLinkPathTitle": {
+    "description": "Phone app: title of the dialog that links an SDK in a directory of the computer."
+  },
+  "phoneAvailPathOnComputer": "The folder is on the computer, not on this phone.",
+  "@phoneAvailPathOnComputer": {
+    "description": "Phone app: says, in the dialog that links an SDK, that the directory is one of the computer."
+  },
+  "phoneDetecting": "Looking…",
+  "@phoneDetecting": {
+    "description": "Phone app: shown while the plugins look for SDKs on the computer."
+  },
+  "phoneLinkOneTitle": "Link one on this computer",
+  "@phoneLinkOneTitle": {
+    "description": "Phone app: title of the page that lists the installs that a plugin found on the computer."
+  },
+  "phoneSystemCannotLook": "This plugin cannot look for installs.",
+  "@phoneSystemCannotLook": {
+    "description": "Phone app: says that the plugin cannot look for installs on the computer."
+  },
+  "phoneSearchPlugins": "Search plugins…",
+  "@phoneSearchPlugins": {
+    "description": "Phone app: hint of the field that searches the plugin registry."
+  },
+  "phoneNoPlugins": "No plugins match.",
+  "@phoneNoPlugins": {
+    "description": "Phone app: says that no plugin of the registry matches the search."
+  },
+  "phonePluginOfficial": "Official",
+  "@phonePluginOfficial": {
+    "description": "Phone app: tag of an official plugin in the registry."
+  },
+  "phonePluginOpen": "Open",
+  "@phonePluginOpen": {
+    "description": "Phone app: button of a plugin of the registry that is added already, which opens its page."
+  },
+  "phoneAddFromSource": "Add from source",
+  "@phoneAddFromSource": {
+    "description": "Phone app: button that opens the dialog that adds a plugin from a source."
+  },
+  "phoneAddPluginTitle": "Add a plugin",
+  "@phoneAddPluginTitle": {
+    "description": "Phone app: title of the dialog that adds a plugin from a source."
+  },
+  "phoneSourceUrl": "Source URL",
+  "@phoneSourceUrl": {
+    "description": "Phone app: label of the field of the address of the source of a plugin."
+  },
+  "phoneAliasLabel": "Alias (optional)",
+  "@phoneAliasLabel": {
+    "description": "Phone app: label of the field of the name of a plugin added from a source."
+  },
+  "phoneUploadAdd": "Upload & add",
+  "@phoneUploadAdd": {
+    "description": "Phone app: heading of the part of the dialog that adds a plugin from a file of the phone."
+  },
+  "phoneChooseFile": "Choose a file",
+  "@phoneChooseFile": {
+    "description": "Phone app: button that chooses the file of a plugin on the phone."
+  },
+  "phoneTaskUse": "Use globally {subject}",
+  "@phoneTaskUse": {
+    "description": "Phone app: title of a task that makes a version the global default.",
+    "placeholders": {
+      "subject": {
+        "type": "String",
+        "example": "nodejs@24.11.0"
+      }
+    }
+  },
+  "phoneTaskUnuse": "Unuse {subject}",
+  "@phoneTaskUnuse": {
+    "description": "Phone app: title of a task that stops using a version.",
+    "placeholders": {
+      "subject": {
+        "type": "String",
+        "example": "nodejs@24.11.0"
+      }
+    }
+  },
+  "phoneTaskRemovePlugin": "Remove {subject}",
+  "@phoneTaskRemovePlugin": {
+    "description": "Phone app: title of a task that removes a plugin.",
+    "placeholders": {
+      "subject": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "phoneTaskUpdatePlugin": "Update {subject}",
+  "@phoneTaskUpdatePlugin": {
+    "description": "Phone app: title of a task that updates a plugin.",
+    "placeholders": {
+      "subject": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "phoneTaskUpdateAllPlugins": "Update all",
+  "@phoneTaskUpdateAllPlugins": {
+    "description": "Phone app: title of a task that updates every plugin."
+  },
+  "phoneTaskDoctorAdopt": "Adopt {subject}",
+  "@phoneTaskDoctorAdopt": {
+    "description": "Phone app: title of a task that adopts installed versions for the detection of drift.",
+    "placeholders": {
+      "subject": {
+        "type": "String",
+        "example": "nodejs@24.11.0"
+      }
+    }
+  },
+  "phoneNoTasks": "No tasks yet.",
+  "@phoneNoTasks": {
+    "description": "Phone app: says that there is no task."
+  },
+  "phoneTaskListCapped": "Only the newest {count} tasks are listed.",
+  "@phoneTaskListCapped": {
+    "description": "Phone app: says that the list shows the newest tasks only.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "200"
+      }
+    }
+  },
+  "phoneTaskSucceeded": "Task succeeded.",
+  "@phoneTaskSucceeded": {
+    "description": "Phone app: what a task that succeeded says, on its page."
+  },
+  "phoneTaskFailed": "Task failed.",
+  "@phoneTaskFailed": {
+    "description": "Phone app: what a task that failed says when the computer gave no error."
+  },
+  "phoneTaskCancelled": "Task cancelled.",
+  "@phoneTaskCancelled": {
+    "description": "Phone app: what a task that was cancelled says."
+  },
+  "phoneTaskDetails": "Details",
+  "@phoneTaskDetails": {
+    "description": "Phone app: button of a task that opens its page."
+  },
+  "phoneTaskCopyLog": "Copy log",
+  "@phoneTaskCopyLog": {
+    "description": "Phone app: button that copies the log of a task."
+  },
+  "phoneCopied": "Copied.",
+  "@phoneCopied": {
+    "description": "Phone app: says that a text was copied."
+  },
+  "phoneLog": "Log",
+  "@phoneLog": {
+    "description": "Phone app: title of the page of the full log of a task."
+  },
+  "phoneTaskLogTail": "Showing the last {shown} of {total} lines.",
+  "@phoneTaskLogTail": {
+    "description": "Phone app: says that the page shows the end of a long log.",
+    "placeholders": {
+      "shown": {
+        "type": "int",
+        "example": "2000"
+      },
+      "total": {
+        "type": "int",
+        "example": "5120"
+      }
+    }
+  },
+  "phoneTaskLogNone": "The computer kept no complete log of this task.",
+  "@phoneTaskLogNone": {
+    "description": "Phone app: says that the computer kept no full log of a task."
+  },
+  "phoneApp": "Application",
+  "@phoneApp": {
+    "description": "Phone app: heading of the settings of the application on the computer."
+  },
+  "phoneVfoxExecutable": "vfox executable",
+  "@phoneVfoxExecutable": {
+    "description": "Phone app: label of the field of the path of vfox on the computer."
+  },
+  "phoneApplicationLanguage": "Application language",
+  "@phoneApplicationLanguage": {
+    "description": "Phone app: heading of the language of the application on the computer."
+  },
+  "phoneSetUILanguage": "Interface language",
+  "@phoneSetUILanguage": {
+    "description": "Phone app: heading of the language of the screens of the phone."
+  },
+  "phoneSetUILanguageHelp": "Changes only the screens of this phone.",
+  "@phoneSetUILanguageHelp": {
+    "description": "Phone app: says that the language of the screens of the phone is the phone's own."
+  },
+  "phoneSetUIPrefFailed": "The interface language could not be saved.",
+  "@phoneSetUIPrefFailed": {
+    "description": "Phone app: says that the language of the screens could not be saved on the phone."
+  },
+  "phoneSetEnvHelp": "One KEY=value per line. Saving replaces all the variables.",
+  "@phoneSetEnvHelp": {
+    "description": "Phone app: helper text of the field of the environment variables of the application."
+  },
+  "phoneConfig": "vfox config",
+  "@phoneConfig": {
+    "description": "Phone app: heading of the configuration of vfox on the computer."
+  },
+  "phoneConfigEdit": "Edit",
+  "@phoneConfigEdit": {
+    "description": "Phone app: item of the menu of a value of the configuration of vfox that changes it."
+  },
+  "phoneReset": "Reset",
+  "@phoneReset": {
+    "description": "Phone app: item of the menu of a value of the configuration of vfox that resets it."
+  },
+  "phoneSetConfigEdit": "Change the value. An empty value is saved as it is.",
+  "@phoneSetConfigEdit": {
+    "description": "Phone app: says, in the dialog that changes a value of the configuration of vfox, how an empty value is kept."
+  },
+  "phoneConnectionsTitle": "Connections",
+  "@phoneConnectionsTitle": {
+    "description": "Phone app: heading of the settings of the connections of other devices."
+  },
+  "phoneSetRemoteOffTitle": "Stop other devices?",
+  "@phoneSetRemoteOffTitle": {
+    "description": "Phone app: title of the question before other devices are no longer allowed."
+  },
+  "phoneSetRemoteOffBody": "Other devices lose their connection, and this phone with them. This phone and every paired device must pair again to come back.",
+  "@phoneSetRemoteOffBody": {
+    "description": "Phone app: says what no longer allowing other devices does to the phone."
+  },
+  "phoneSetRemoteOffOk": "Stop",
+  "@phoneSetRemoteOffOk": {
+    "description": "Phone app: button that no longer allows other devices."
+  },
+  "phoneSetPortRange": "Use a port from 1024 to 65535.",
+  "@phoneSetPortRange": {
+    "description": "Phone app: says which ports the field of the port takes."
+  },
+  "phoneSetPortBody": "Other devices lose their connection, and this phone with them. This phone and every paired device must pair again, with a new link.",
+  "@phoneSetPortBody": {
+    "description": "Phone app: says what changing the port does to the phone."
+  },
+  "phoneSetPortRefused": "Port {port} cannot be used: {error}",
+  "@phoneSetPortRefused": {
+    "description": "Phone app: says that the computer could not change the port.",
+    "placeholders": {
+      "port": {
+        "type": "String",
+        "example": "9000"
+      },
+      "error": {
+        "type": "String",
+        "example": "address already in use"
+      }
+    }
+  },
+  "phoneWebFingerprint": "Certificate fingerprint. Compare it on the other device.",
+  "@phoneWebFingerprint": {
+    "description": "Phone app: says, under the fingerprint of the certificate of the computer, to compare it on the other device."
+  },
+  "phoneSetPairOnce": "Each link works once, for five minutes.",
+  "@phoneSetPairOnce": {
+    "description": "Phone app: says how long a pairing link works, in the dialog that shows it."
+  },
+  "phonePairScan": "Take a photo of this code with the vfox+ phone app, or pick it from your photos.",
+  "@phonePairScan": {
+    "description": "Phone app: says, in the dialog that shows a pairing link, how another phone reads its code."
+  },
+  "phonePairDetails": "Link and certificate",
+  "@phonePairDetails": {
+    "description": "Phone app: button of the dialog that shows a pairing link, which shows the link and the certificate."
+  },
+  "phoneWebLightHelp": "Keeps running after the window closes.",
+  "@phoneWebLightHelp": {
+    "description": "Phone app: subtitle of the lightweight mode of the application on the computer."
+  },
+  "phoneWebQuitBody": "vfox+ ends on the computer, and this connection with it. Tasks that are running are cancelled.",
+  "@phoneWebQuitBody": {
+    "description": "Phone app: says what quitting the application on the computer does."
+  },
+  "phoneWebQuitting": "vfox+ is quitting…",
+  "@phoneWebQuitting": {
+    "description": "Phone app: says that the application on the computer quits."
+  },
+  "phoneEnvGone": "That environment is gone; this computer is shown.",
+  "@phoneEnvGone": {
+    "description": "Phone app: says that the environment that was shown is gone, and that the computer itself is shown."
+  },
+  "phoneEnvNotConnectedBody": "The computer connects only when you ask, with its SSH configuration, keys and agent. It asks for a password or verification code there when needed.",
+  "@phoneEnvNotConnectedBody": {
+    "description": "Phone app: says how the computer connects to an SSH host that is not connected."
+  },
+  "phoneSshConnectingBody": "If the host asks for a password or a verification code, enter it on the computer.",
+  "@phoneSshConnectingBody": {
+    "description": "Phone app: says where a password or a code that an SSH host asks for is entered."
+  },
+  "phoneSshFailureAuthentication": "The host refused the sign-in. Check the password or verification code entered on the computer, or configure an SSH key or agent there, then retry:",
+  "@phoneSshFailureAuthentication": {
+    "description": "Phone app: why the computer could not connect to an SSH host: it refused the sign-in. The command follows."
+  },
+  "phoneSshFailureUnknownHostKey": "Its host key is not known yet. Connect once in a terminal on the computer to check and accept it:",
+  "@phoneSshFailureUnknownHostKey": {
+    "description": "Phone app: why the computer could not connect to an SSH host: its host key is not known. The command follows."
+  },
+  "phoneSshFailureChangedHostKey": "Its host key changed: someone may be in the way, or it was reinstalled. Check it in a terminal on the computer:",
+  "@phoneSshFailureChangedHostKey": {
+    "description": "Phone app: why the computer could not connect to an SSH host: its host key changed. The command follows."
+  },
+  "phoneSshFailureNoClient": "Install the OpenSSH client on the computer, then try again.",
+  "@phoneSshFailureNoClient": {
+    "description": "Phone app: why the computer could not connect to an SSH host: it has no OpenSSH client."
+  },
+  "phoneSshFailureFailed": "ssh failed on the computer. The details say why.",
+  "@phoneSshFailureFailed": {
+    "description": "Phone app: why the computer could not connect to an SSH host: ssh failed for another reason."
+  },
+  "phoneVfoxMissingTitle": "vfox is not installed on the computer",
+  "@phoneVfoxMissingTitle": {
+    "description": "Phone app: title shown when the computer has no vfox."
+  },
+  "phoneVfoxMissingBody": "vfox+ manages your SDKs through the vfox command line tool. Install vfox, or give its path in the settings.",
+  "@phoneVfoxMissingBody": {
+    "description": "Phone app: says what to do when the computer has no vfox."
+  },
+  "phoneVfoxBrokenTitle": "vfox does not work on the computer",
+  "@phoneVfoxBrokenTitle": {
+    "description": "Phone app: title shown when the vfox of the computer does not work."
+  },
+  "phoneInstallVfoxActivate": "Activate it in a shell of the computer to use it in a terminal there.",
+  "@phoneInstallVfoxActivate": {
+    "description": "Phone app: says, once vfox is installed on the computer, how to use it in a terminal there."
+  },
+  "phoneSystemTitle": "SDKs on the computer",
+  "@phoneSystemTitle": {
+    "description": "Phone app: title of the page of the SDKs of the computer that vfox does not manage."
+  },
+  "phoneSystemNoPlugins": "Add plugins to find the SDKs of this computer.",
+  "@phoneSystemNoPlugins": {
+    "description": "Phone app: says that plugins are needed to find the SDKs of the computer."
+  },
+  "phoneSystemNone": "The plugins find nothing that vfox does not manage.",
+  "@phoneSystemNone": {
+    "description": "Phone app: says that the plugins found no SDK that vfox does not manage."
+  },
+  "phoneSystemLinkAllCounted": "Link all ({count})",
+  "@phoneSystemLinkAllCounted": {
+    "description": "Phone app: button that links every SDK found, with their number.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "phoneSystemSourceChip": "{name} ({count})",
+  "@phoneSystemSourceChip": {
+    "description": "Phone app: chip of a source of SDKs, with the number of its SDKs.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "SDKMAN!"
+      },
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "refusalNotPaired": "This device is not paired with vfox+. Open a pairing link again.",
+  "@refusalNotPaired": {
+    "description": "Phone app: why the computer refused a request, by the code notPaired of the remote protocol: the request carries no session that lasts."
+  },
+  "refusalCrossSite": "A page of another site cannot do this.",
+  "@refusalCrossSite": {
+    "description": "Phone app: why the computer refused a request, by the code crossSite of the remote protocol: a page of another site made the request."
+  },
+  "refusalMethodNotAllowed": "The computer does not take that kind of request here.",
+  "@refusalMethodNotAllowed": {
+    "description": "Phone app: why the computer refused a request, by the code methodNotAllowed of the remote protocol: the route does not take the method."
+  },
+  "refusalNoSuchEndpoint": "The computer does not know this request. Its vfox+ may be older than this page.",
+  "@refusalNoSuchEndpoint": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchEndpoint of the remote protocol: there is no such route."
+  },
+  "refusalInvalidRequest": "The request could not be read.",
+  "@refusalInvalidRequest": {
+    "description": "Phone app: why the computer refused a request, by the code invalidRequest of the remote protocol: the request cannot be read."
+  },
+  "refusalRequestTooLarge": "The request is larger than the computer takes.",
+  "@refusalRequestTooLarge": {
+    "description": "Phone app: why the computer refused a request, by the code requestTooLarge of the remote protocol: the body of the request is larger than the server takes."
+  },
+  "refusalRequestTooSlow": "The request did not arrive in time. Try again.",
+  "@refusalRequestTooSlow": {
+    "description": "Phone app: why the computer refused a request, by the code requestTooSlow of the remote protocol: the body of the request did not arrive in time."
+  },
+  "refusalTimeout": "The computer did not answer in time. What you asked for may still happen.",
+  "@refusalTimeout": {
+    "description": "Phone app: why the computer refused a request, by the code timeout of the remote protocol: the computer did not answer in time; what the request changes may still change."
+  },
+  "refusalNoPairing": "This vfox+ cannot pair other devices.",
+  "@refusalNoPairing": {
+    "description": "Phone app: why the computer refused a request, by the code noPairing of the remote protocol: this server cannot pair other devices."
+  },
+  "refusalNoQuit": "This vfox+ cannot be ended from here.",
+  "@refusalNoQuit": {
+    "description": "Phone app: why the computer refused a request, by the code noQuit of the remote protocol: this server cannot end the application."
+  },
+  "refusalOtherDevicesOff": "Other devices are not allowed to connect. Turn on Other devices in the settings first.",
+  "@refusalOtherDevicesOff": {
+    "description": "Phone app: why the computer refused a request, by the code otherDevicesOff of the remote protocol: other devices are not allowed to connect."
+  },
+  "refusalNoSuchAddress": "The computer has no such address on a network.",
+  "@refusalNoSuchAddress": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchAddress of the remote protocol: the computer has no such address on a network."
+  },
+  "refusalNoSuchDevice": "No paired device has that ID. It may be revoked already.",
+  "@refusalNoSuchDevice": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchDevice of the remote protocol: no paired device has the ID."
+  },
+  "refusalUnknownLanguage": "vfox+ has no such language.",
+  "@refusalUnknownLanguage": {
+    "description": "Phone app: why the computer refused a request, by the code unknownLanguage of the remote protocol: the language is none that the application has."
+  },
+  "refusalVfoxOutdated": "vfox {version} is too old for this. Version {minimum} or newer is needed.",
+  "@refusalVfoxOutdated": {
+    "description": "Phone app: why the computer refused a request, by the code vfoxOutdated of the remote protocol: vfox is too old for the change.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "24.11.0"
+      },
+      "minimum": {
+        "type": "String",
+        "example": "1.1.0"
+      }
+    }
+  },
+  "refusalVfoxNotFound": "vfox cannot be started: {reason}",
+  "@refusalVfoxNotFound": {
+    "description": "Phone app: why the computer refused a request, by the code vfoxNotFound of the remote protocol: vfox cannot be started.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "connection refused"
+      }
+    }
+  },
+  "refusalEnvironmentNotRunning": "The environment is not running. Start it first.",
+  "@refusalEnvironmentNotRunning": {
+    "description": "Phone app: why the computer refused a request, by the code environmentNotRunning of the remote protocol: the environment does not run."
+  },
+  "refusalEnvironmentUnreachable": "The environment cannot be reached: {reason}",
+  "@refusalEnvironmentUnreachable": {
+    "description": "Phone app: why the computer refused a request, by the code environmentUnreachable of the remote protocol: the environment cannot be reached.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "connection refused"
+      }
+    }
+  },
+  "refusalNoSuchEnvironment": "There is no such environment.",
+  "@refusalNoSuchEnvironment": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchEnvironment of the remote protocol: there is no such environment."
+  },
+  "refusalMissingFields": "The request lacks something that it needs.",
+  "@refusalMissingFields": {
+    "description": "Phone app: why the computer refused a request, by the code missingFields of the remote protocol: the request lacks what it needs."
+  },
+  "refusalUnknownOperation": "vfox+ does not know that operation.",
+  "@refusalUnknownOperation": {
+    "description": "Phone app: why the computer refused a request, by the code unknownOperation of the remote protocol: the task has no known operation."
+  },
+  "refusalScopeNotOffered": "From another device, only the global scope and the listed projects can be changed.",
+  "@refusalScopeNotOffered": {
+    "description": "Phone app: why the computer refused a request, by the code scopeNotOffered of the remote protocol: another device changes the global scope and the listed projects only."
+  },
+  "refusalPluginSourceRefused": "A plugin is added from the registry or a web address, not from a file of the computer.",
+  "@refusalPluginSourceRefused": {
+    "description": "Phone app: why the computer refused a request, by the code pluginSourceRefused of the remote protocol: a plugin of the registry or a URL is added from another device, and no file of the computer."
+  },
+  "refusalNotInRegistry": "Only a plugin of the registry is added together with the installs that are linked to it.",
+  "@refusalNotInRegistry": {
+    "description": "Phone app: why the computer refused a request, by the code notInRegistry of the remote protocol: only a plugin of the registry is added with the installs that are linked to it."
+  },
+  "refusalInvalidPluginName": "{name} is not the name of a plugin.",
+  "@refusalInvalidPluginName": {
+    "description": "Phone app: why the computer refused a request, by the code invalidPluginName of the remote protocol: the name is none of a plugin.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "refusalInvalidAlias": "{alias} is not a name that an alias can have.",
+  "@refusalInvalidAlias": {
+    "description": "Phone app: why the computer refused a request, by the code invalidAlias of the remote protocol: the name is none of an alias.",
+    "placeholders": {
+      "alias": {
+        "type": "String",
+        "example": "lts"
+      }
+    }
+  },
+  "refusalInvalidVersion": "vfox takes no version called {version}.",
+  "@refusalInvalidVersion": {
+    "description": "Phone app: why the computer refused a request, by the code invalidVersion of the remote protocol: the version is none that vfox takes.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "24.11.0"
+      }
+    }
+  },
+  "refusalLinkNameInvalid": "{name} cannot be the name of a version.",
+  "@refusalLinkNameInvalid": {
+    "description": "Phone app: why the computer refused a request, by the code linkNameInvalid of the remote protocol: the name cannot name a version.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "refusalLinkNameInstalled": "A version of {sdk} called {name} is installed already.",
+  "@refusalLinkNameInstalled": {
+    "description": "Phone app: why the computer refused a request, by the code linkNameInstalled of the remote protocol: a version of that name is installed.",
+    "placeholders": {
+      "sdk": {
+        "type": "String",
+        "example": "nodejs"
+      },
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "refusalLinkNameLinked": "{name} of {sdk} is linked already, to {target}.",
+  "@refusalLinkNameLinked": {
+    "description": "Phone app: why the computer refused a request, by the code linkNameLinked of the remote protocol: the name is linked already.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      },
+      "sdk": {
+        "type": "String",
+        "example": "nodejs"
+      },
+      "target": {
+        "type": "String",
+        "example": "24.11.0"
+      }
+    }
+  },
+  "refusalLinkNameAlias": "An alias of {sdk} is called {name} already, for {target}.",
+  "@refusalLinkNameAlias": {
+    "description": "Phone app: why the computer refused a request, by the code linkNameAlias of the remote protocol: an alias has the name.",
+    "placeholders": {
+      "sdk": {
+        "type": "String",
+        "example": "nodejs"
+      },
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      },
+      "target": {
+        "type": "String",
+        "example": "24.11.0"
+      }
+    }
+  },
+  "refusalNoSuchTask": "There is no such task.",
+  "@refusalNoSuchTask": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchTask of the remote protocol: no task has the ID."
+  },
+  "refusalNoTaskLog": "No full log was kept for this task.",
+  "@refusalNoTaskLog": {
+    "description": "Phone app: why the computer refused a request, by the code noTaskLog of the remote protocol: no full log was kept for the task."
+  },
+  "refusalNoSuchPlugin": "vfox has no plugin called {name}. Add it first.",
+  "@refusalNoSuchPlugin": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchPlugin of the remote protocol: vfox knows no plugin of the name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "refusalNoSuchVersion": "{name} has no installed version {version}.",
+  "@refusalNoSuchVersion": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchVersion of the remote protocol: no version of the plugin is installed under the name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      },
+      "version": {
+        "type": "String",
+        "example": "24.11.0"
+      }
+    }
+  },
+  "refusalNoProfile": "vfox+ knows nothing more about {name}.",
+  "@refusalNoProfile": {
+    "description": "Phone app: why the computer refused a request, by the code noProfile of the remote protocol: the application knows nothing more about the plugin.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "refusalNoSearchChoice": "{name} offers no choice of what it lists.",
+  "@refusalNoSearchChoice": {
+    "description": "Phone app: why the computer refused a request, by the code noSearchChoice of the remote protocol: the plugin offers no choice of what it lists.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "refusalUnknownSearch": "{name} does not list {value}.",
+  "@refusalUnknownSearch": {
+    "description": "Phone app: why the computer refused a request, by the code unknownSearch of the remote protocol: the plugin lists no such choice.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      },
+      "value": {
+        "type": "String",
+        "example": "lts"
+      }
+    }
+  },
+  "refusalDetectUnsupported": "{name} cannot look for the installs on the computer.",
+  "@refusalDetectUnsupported": {
+    "description": "Phone app: why the computer refused a request, by the code detectUnsupported of the remote protocol: the plugin cannot look for the installs of the computer.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "refusalUnknownVariable": "{name} does not read the variable {key}.",
+  "@refusalUnknownVariable": {
+    "description": "Phone app: why the computer refused a request, by the code unknownVariable of the remote protocol: the plugin does not read the variable.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      },
+      "key": {
+        "type": "String",
+        "example": "NODEJS_MIRROR"
+      }
+    }
+  },
+  "refusalVariableNotAddress": "{key} must be an address that starts with http:// or https://.",
+  "@refusalVariableNotAddress": {
+    "description": "Phone app: why the computer refused a request, by the code variableNotAddress of the remote protocol: the variable takes an address that starts with http:// or https://.",
+    "placeholders": {
+      "key": {
+        "type": "String",
+        "example": "NODEJS_MIRROR"
+      }
+    }
+  },
+  "refusalVariableNotChoice": "{key} takes one of its listed values.",
+  "@refusalVariableNotChoice": {
+    "description": "Phone app: why the computer refused a request, by the code variableNotChoice of the remote protocol: the variable takes one of its listed values.",
+    "placeholders": {
+      "key": {
+        "type": "String",
+        "example": "NODEJS_MIRROR"
+      }
+    }
+  },
+  "refusalVariableNotText": "{key} takes one line of text that is not too long.",
+  "@refusalVariableNotText": {
+    "description": "Phone app: why the computer refused a request, by the code variableNotText of the remote protocol: the variable takes one short line of text.",
+    "placeholders": {
+      "key": {
+        "type": "String",
+        "example": "NODEJS_MIRROR"
+      }
+    }
+  },
+  "refusalUploadUnreadable": "The uploaded file could not be read.",
+  "@refusalUploadUnreadable": {
+    "description": "Phone app: why the computer refused a request, by the code uploadUnreadable of the remote protocol: the uploaded file cannot be read."
+  },
+  "refusalProjectNotSuggested": "From another device, only the projects that the computer suggests can be added.",
+  "@refusalProjectNotSuggested": {
+    "description": "Phone app: why the computer refused a request, by the code projectNotSuggested of the remote protocol: another device adds the projects that the computer suggests only."
+  },
+  "refusalNoSuchProject": "That project is not in the list.",
+  "@refusalNoSuchProject": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchProject of the remote protocol: the project is not listed."
+  },
+  "refusalNoDirectory": "The folder {path} does not exist.",
+  "@refusalNoDirectory": {
+    "description": "Phone app: why the computer refused a request, by the code noDirectory of the remote protocol: the folder is not there.",
+    "placeholders": {
+      "path": {
+        "type": "String",
+        "example": "/home/me/app"
+      }
+    }
+  },
+  "refusalInstallRunning": "vfox is being installed already.",
+  "@refusalInstallRunning": {
+    "description": "Phone app: why the computer refused a request, by the code installRunning of the remote protocol: vfox is being installed already."
+  },
+  "refusalNotPlanned": "The release to install is not the one that was planned. Look for it again.",
+  "@refusalNotPlanned": {
+    "description": "Phone app: why the computer refused a request, by the code notPlanned of the remote protocol: the release to install is not the one that was planned."
+  },
+  "refusalGatewayNotPaired": "The gateway is not paired with a vfox+. Open its page and pair it.",
+  "@refusalGatewayNotPaired": {
+    "description": "Phone app: why the computer refused a request, by the code gatewayNotPaired of the remote protocol: the gateway is paired with no vfox+."
+  },
+  "refusalInstanceUnreachable": "The gateway cannot reach vfox+ at {address}: {reason}",
+  "@refusalInstanceUnreachable": {
+    "description": "Phone app: why the computer refused a request, by the code instanceUnreachable of the remote protocol: the gateway cannot reach the vfox+.",
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "192.168.1.20:8369"
+      },
+      "reason": {
+        "type": "String",
+        "example": "connection refused"
+      }
+    }
+  },
+  "refusalInstanceCertificate": "The certificate of vfox+ at {address} is not the one that was trusted: it is {fingerprint}, and {trusted} was trusted.",
+  "@refusalInstanceCertificate": {
+    "description": "Phone app: why the computer refused a request, by the code instanceCertificate of the remote protocol: the certificate of the vfox+ is not the one that the gateway trusts.",
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "192.168.1.20:8369"
+      },
+      "fingerprint": {
+        "type": "String",
+        "example": "AB:CD:EF:01"
+      },
+      "trusted": {
+        "type": "String",
+        "example": "12:34:56:78"
+      }
+    }
+  },
+  "refusalInstanceChanged": "The gateway was paired with another vfox+ while this was under way.",
+  "@refusalInstanceChanged": {
+    "description": "Phone app: why the computer refused a request, by the code instanceChanged of the remote protocol: the gateway was paired with another vfox+ while the request was under way."
+  },
+  "refusalSessionRenewed": "The gateway renewed its session meanwhile. Try again.",
+  "@refusalSessionRenewed": {
+    "description": "Phone app: why the computer refused a request, by the code sessionRenewed of the remote protocol: the gateway renewed its session while the request was under way, and it was not sent again."
+  },
+  "refusalGatewayRenews": "The gateway renews its session at vfox+ itself.",
+  "@refusalGatewayRenews": {
+    "description": "Phone app: why the computer refused a request, by the code gatewayRenews of the remote protocol: the session of the gateway at vfox+ is the gateway's to renew."
   }
 }
