@@ -21,7 +21,7 @@
 // integrity hash, and its SHAPE_PATHS table is extracted with a regular
 // expression, like the Node.js script this replaces did.
 //
-//	go run generate.go [@m3e/web@version | path/to/web-2.10.1.tgz | unpacked/dir]
+//	go run generate.go [@m3e/web@version | path/to/web-2.14.1.tgz | unpacked/dir]
 //
 // With no argument the pinned version below is downloaded; the output is
 // byte-identical to what the script wrote, so regenerating must not change
@@ -45,7 +45,7 @@ import (
 )
 
 // pinnedVersion is the @m3e/web release the committed shapes.json comes from.
-const pinnedVersion = "2.10.1"
+const pinnedVersion = "2.14.1"
 
 var shapePathsPattern = regexp.MustCompile(`const SHAPE_PATHS = (\{[\s\S]*?\n\});`)
 
