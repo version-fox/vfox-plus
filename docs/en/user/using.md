@@ -254,8 +254,9 @@ The **Options** tab holds what is particular to the plugin:
 
 What the tab shows comes from the plugin's [profile](../dev/profiles.md). The
 application brings those of the version-fox plugins and updates them from the
-online directory (at most once a day, through the update mirror, if you set one),
-a plugin may bring its own, and files of yours in `profiles/` next to the settings
+online directory (at most once a day, through your update mirror if you set one that
+is an `https://` address, and from GitHub otherwise), a plugin may bring its own, and
+files of yours in `profiles/` next to the settings
 override them. A value that the application itself does not offer, such as a
 mirror that only a plugin names, is shown and confirmed before it is set.
 
@@ -570,8 +571,12 @@ cleared. When a task finishes while you look at another page, a message reports 
   matches the SHA-256 that GitHub publishes, and shows where it is: vfox-plus does
   not install it itself. **Open releases** opens the page of the release. The
   **Update mirror** is a prefix for the downloads from GitHub, such as
-  `https://gh-proxy.org/`; updates, installing vfox and the online directory of
-  plugin profiles use it, and an empty one downloads directly.
+  `https://gh-proxy.org/`, and an empty one downloads directly. What is kept only
+  when it matches the SHA-256 that GitHub publishes, the packages of the updates
+  and vfox when vfox-plus installs it, goes through any mirror, `http://` too; what
+  nothing checks so, vfox's install script and the online directory of plugin
+  profiles, goes through it only when it is an `https://` address, and else straight
+  to GitHub. A mirror that is no address at all is as none.
 - **vfox configuration**: proxy, registry, storage directory, legacy version
   files, caches and timeouts, diagnostics (`diagnostics.onUse`) and PATH order
   (`path.mode` baseline by default) — switches, menus and text fields; clearing a field resets

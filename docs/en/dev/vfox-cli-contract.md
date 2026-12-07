@@ -680,7 +680,9 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
    which the dialog says too. A mirror that is not an `https://` address (a scheme has no case: `HTTPS://` is one) is left out,
    and the command goes to GitHub as it does without one: the script is piped into `bash` as it is, so it is not fetched over a
    channel that anyone on the path can change, and an `http://` mirror, which the settings accept for the downloads that the
-   application checks by their digest, is not one. The plan then says that the mirror of the settings is left out
+   application checks by their digest, is not one. That is the rule of what no digest checks, which the
+   [online directory](profiles.md) of the profiles follows too (`update.HTTPSMirror`, see
+   [Self updates](architecture.md#self-updates)). The plan then says that the mirror of the settings is left out
    (`Command.MirrorLeftOut`, `mirrorLeftOut` of [the remote protocol](remote-protocol.md#installing-vfox)), and the dialog
    says so on a line of its own under the note of the script (`installVfoxNoteMirrorLeftOut`), so that the person who set the
    mirror knows that the script comes from GitHub. (`MirrorURL` of the update package puts the prefix before the address, with

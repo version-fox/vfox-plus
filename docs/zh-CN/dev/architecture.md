@@ -234,7 +234,7 @@ GUI 自身设置存为 JSON：
 | `webPublicAddress` | string | 无 | 别的东西（反向代理、隧道或网关）为其他设备发布服务器的地址，如 `https://vfox.example.com`。配对链接与二维码随之使用它。 |
 | `webCertificate`、`webKey` | string | 无 | 其他设备得到的证书与私钥的 PEM 文件；无表示由应用自己生成证书。 |
 | `searches` | object | `{}` | 为某个插件选择的搜索列表，以插件名为键：`{"java": "tem"}`。默认值没有条目。 |
-| `updateMirror`     | string          | `""`         | GitHub 镜像前缀，如 `https://gh-proxy.org/`。空为直连。用于自身更新、[安装 vfox](ui-spec.md#安装-vfox) 与插件配置档案的在线目录。 |
+| `updateMirror`     | string          | `""`         | GitHub 镜像前缀，如 `https://gh-proxy.org/`。空为直连。用于自身更新与[安装 vfox](ui-spec.md#安装-vfox)（它们的文件按 GitHub 公布的 SHA-256 核对）；仅当它是 `https://` 地址时，也用于 vfox 的安装脚本与插件配置档案的在线目录（见[自身更新](#自身更新)）。 |
 
 未知键必须保留或忽略，不得拒绝。
 
@@ -262,6 +262,13 @@ https://api.github.com/repos/version-fox/vfox-plus/releases/latest` 给出最新
 `https://github.com/.../releases/download/...`，可按 `updateMirror` 设置（如 `https://gh-proxy.org/`）加前缀，
 github.com 慢的地方走镜像。检查本身直连，镜像只用于下载，镜像失败回退直连。下载不自行安装：`.deb` 留给 `dpkg`，
 `.snap` 留给 `snapd`，`.msixbundle` 留给安装器。发布工作流发布的就是下面这些附件名。
+
+镜像为三样东西服务，规则只有一条。只在与 GitHub API 经 https 给出的 SHA-256 一致时才保留的内容，即更新的安装包与应用安装的
+vfox 压缩包（[`update.Download`](vfox-cli-contract.md#安装-vfox)），经由任何镜像，`http://` 的也一样：保留与否由摘要决定，
+不一致的下载会再直接从 GitHub 下载。没有这样核对的内容，即会原样管道给 `bash` 的 vfox 安装脚本，以及插件配置档案的
+[在线目录](profiles.md)（其文件按同一途径取得的索引核对），只在镜像是 `https://` 地址时经由它，否则直接从 GitHub 上它的
+`https://` 原地址获取，不经过路径上任何人都能改动的通道。两者都由 `update.HTTPSMirror` 决定，规则不会分叉。根本不是地址的
+镜像对三者结果相同：前两者取原地址，经由它的下载失败后再从 GitHub 下载。
 
 Linux 上取哪个文件，看正在运行的这一份是怎么安装的（`update.CurrentInstallation`，由它的程序所在位置判定，
 只判定一次），因为另一种包会在旁边再装出第二份：程序在 `/usr/lib/vfox-plus`（`.deb` 放它的地方）的取

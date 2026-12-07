@@ -196,6 +196,64 @@ func TestMirrorURL(t *testing.T) {
 	}
 }
 
+// What no digest checks goes through the mirror only where it is an https address; for anything else the rule gives no
+// mirror, and the address is that of the origin.
+func TestHTTPSMirrorIsTheMirrorOfWhatNoDigestChecks(t *testing.T) {
+	const raw = "https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh"
+	for _, c := range []struct{ mirror, want string }{
+		{"https://gh-proxy.org/", "https://gh-proxy.org/"},
+		{" https://gh-proxy.org ", "https://gh-proxy.org"},
+		{"https://proxy.lan:8443/gh/", "https://proxy.lan:8443/gh/"},
+		// A scheme has no case (RFC 3986), and is written as https.
+		{"HTTPS://gh-proxy.org/", "https://gh-proxy.org/"},
+		{"Https://gh-proxy.org/", "https://gh-proxy.org/"},
+		// An http address, whose answers anyone on the path can change.
+		{"http://gh-proxy.org/", ""}, {"HTTP://gh-proxy.org/", ""}, {" http://proxy.lan:8080/gh/ ", ""},
+		// No scheme, or another one.
+		{"gh-proxy.org", ""}, {"gh-proxy.org/https://x", ""}, {"ftp://gh-proxy.org/", ""}, {"file:///tmp/", ""},
+		{"https:/gh-proxy.org/", ""}, {"https://", ""},
+		// A space or a control character, which no address has.
+		{"https://m.example/a b", ""}, {"https://m.example/a\tb", ""}, {"https://m.example/a\nb", ""},
+		// No mirror.
+		{"", ""}, {"   ", ""},
+	} {
+		got := HTTPSMirror(c.mirror)
+		if got != c.want {
+			t.Errorf("HTTPSMirror(%q) = %q, want %q", c.mirror, got, c.want)
+		}
+		if address := MirrorURL(got, raw); c.want == "" && address != raw || c.want != "" && !strings.HasPrefix(address, "https://") {
+			t.Errorf("%q: the address is %q", c.mirror, address)
+		}
+	}
+}
+
+// What GitHub publishes a digest for goes through any mirror, an http one too: the digest decides whether it is kept, and
+// GitHub is not asked when the mirror serves the file.
+func TestDownloadGoesThroughAnHTTPMirror(t *testing.T) {
+	var direct, mirrored atomic.Int32
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		direct.Add(1)
+		_, _ = w.Write([]byte("payload"))
+	}))
+	defer origin.Close()
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mirrored.Add(1)
+		_, _ = w.Write([]byte("payload"))
+	}))
+	defer mirror.Close()
+	asset := Asset{Name: "file.deb", URL: origin.URL + "/file.deb", Digest: payloadDigest}
+	path, err := Download(context.Background(), origin.Client(), asset, mirror.URL+"/", t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(path); err != nil || string(content) != "payload" { //nolint:gosec // The downloaded file.
+		t.Fatalf("got %q, %v", content, err)
+	}
+	if direct.Load() != 0 || mirrored.Load() != 1 {
+		t.Errorf("GitHub was asked %d times and the http mirror %d, want 0 and 1", direct.Load(), mirrored.Load())
+	}
+}
+
 // payloadDigest is the digest GitHub publishes for a file whose content is "payload".
 var payloadDigest = func() string {
 	sum := sha256.Sum256([]byte("payload"))

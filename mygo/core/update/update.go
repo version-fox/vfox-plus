@@ -54,6 +54,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"unicode"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
@@ -116,6 +117,26 @@ func MirrorURL(prefix, rawURL string) string {
 		prefix += "/"
 	}
 	return prefix + rawURL
+}
+
+// HTTPSMirror is the mirror prefix as what no digest checks may go through it: the
+// install script of vfox, which is piped into bash as it is, and the online directory of
+// the profiles, whose files are checked against an index that comes the same way. That
+// is an https address without a space or a control character, its scheme written as
+// https whatever case it was given in (a scheme has none, RFC 3986), and "" for anything
+// else: an http address, whose answers anyone on the path can change, an address of
+// another scheme or of none, or no mirror. MirrorURL leaves an address as it is for "",
+// so what is not checked then comes from its origin, over https. What GitHub publishes a
+// digest for goes through any mirror instead (Download), since the digest that the API of
+// GitHub gives over https decides whether it is kept.
+func HTTPSMirror(prefix string) string {
+	prefix = strings.TrimSpace(prefix)
+	scheme, rest, found := strings.Cut(prefix, "://")
+	if !found || !strings.EqualFold(scheme, "https") || rest == "" ||
+		strings.ContainsFunc(prefix, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return ""
+	}
+	return "https://" + rest
 }
 
 // Check asks the GitHub API for the newest release. apiURL defaults to

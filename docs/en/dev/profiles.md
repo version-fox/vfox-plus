@@ -38,12 +38,19 @@ alias (`vfox add --alias`) keeps its profile.
 
 **The online directory.** The application fetches `index.json`, which lists
 every profile with the SHA-256 of its file, at most once a day (after an hour
-when a fetch fails), through the update mirror of the settings, such as
-`https://gh-proxy.org/`. It downloads only the files that differ from those it
+when a fetch fails), from `raw.githubusercontent.com`, through the update mirror
+of the settings where it is an `https://` address, such as `https://gh-proxy.org/`.
+It downloads only the files that differ from those it
 shipped, checks them against the index, and keeps them in the cache of the user
 (`vfox-plus/profiles`). The cache is dropped when the application ships other
 profiles, so that an update of the application is not overridden by an older
-cache.
+cache. The index itself is checked against nothing, and a profile decides which
+variables, and which values of them, such as the presets of a mirror, a plugin installs
+with, so the directory is not fetched over a channel that anyone on the path can
+change: an update mirror that is not an `https://` address, such as an `http://` one,
+which serves the downloads that the application checks by the SHA-256 that GitHub
+publishes, is left out here, as it is for the install script of vfox, and the
+directory comes from GitHub (`update.HTTPSMirror` decides for both).
 
 **Inference.** For a plugin that neither the directory nor the application
 describes, what no other source carries is inferred: the variables from the

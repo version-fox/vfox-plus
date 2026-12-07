@@ -295,7 +295,7 @@ again saves it.
 | `webPublicAddress` | string          | absent       | The address at which something else publishes the server for other devices, such as `https://vfox.example.com`: a reverse proxy, a tunnel or the gateway. Pairing links and the code then carry it. |
 | `webCertificate`, `webKey` | string  | absent       | The PEM files of the certificate and the private key that other devices get; absent means a certificate that the application makes for itself. |
 | `searches`         | object          | `{}`         | What was chosen to list for a plugin, by its name: `{"java": "tem"}`. The default has no entry. |
-| `updateMirror`     | string          | `""`         | Mirror prefix for GitHub, e.g. `https://gh-proxy.org/`. Empty means direct. Used for self-updates, for [installing vfox](ui-spec.md#installing-vfox) and for the online directory of plugin profiles. |
+| `updateMirror`     | string          | `""`         | Mirror prefix for GitHub, e.g. `https://gh-proxy.org/`. Empty means direct. Used for self-updates and for [installing vfox](ui-spec.md#installing-vfox), whose files are checked by the SHA-256 that GitHub publishes, and, only where it is an `https://` address, for the install script of vfox and the online directory of plugin profiles (see [Self updates](#self-updates)). |
 
 Unknown keys must be preserved or ignored, never rejected.
 
@@ -333,6 +333,16 @@ slow. The check itself is direct; the mirror applies to the download, which
 falls back to direct when the mirror fails. Nothing installs itself: the
 `.deb` is left for `dpkg`, the `.snap` for `snapd` and the `.msixbundle` for the
 installer. The release workflow publishes the names below.
+
+The mirror serves three things, by one rule. What is kept only when it matches the SHA-256 that the API of GitHub gives
+over https, the packages of the updates and the archive of vfox that the application installs
+([`update.Download`](vfox-cli-contract.md#installing-vfox)), goes through any mirror, `http://` too: the digest decides
+whether it is kept, and a download that does not match is made again from GitHub. What nothing checks so, the install
+script of vfox, which is piped into `bash` as it is, and the [online directory](profiles.md) of plugin profiles, whose files
+are checked against an index that comes the same way, goes through the mirror only where it is an `https://` address,
+and else straight to its `https://` origin on GitHub, so that no channel that anyone on the path can change carries it.
+`update.HTTPSMirror` decides that for both, so that they keep to the same rule. A mirror that is no address at all comes to
+the same for the three: the first two take the origin, and a download through it fails and is made from GitHub.
 
 On Linux the file is the one of how the running copy was installed
 (`update.CurrentInstallation`, told once from where its program is), because a

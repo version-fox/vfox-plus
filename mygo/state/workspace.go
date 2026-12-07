@@ -502,7 +502,8 @@ const (
 )
 
 // refreshCatalog fetches the online directory of profiles in the background,
-// through the mirror of the settings, when its cache is older than a day.
+// through the update mirror of the settings where it is an https address (see
+// profile.Catalog.Refresh), when its cache is older than a day.
 func (w *Workspace) refreshCatalog() {
 	if w.catalog == nil {
 		return
