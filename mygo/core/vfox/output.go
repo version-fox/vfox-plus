@@ -44,7 +44,6 @@ const PluginInfoTemplate = `{{.Name}}{{"\x1f"}}{{.Version}}{{"\x1f"}}{{.Homepage
 // unexpected lines, which are skipped instead.
 
 var (
-	versionPattern          = regexp.MustCompile(`(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)`)
 	treeItemPattern         = regexp.MustCompile(`^([│ ]*)[├└]─[─┬](.+)$`)
 	availablePluginPattern  = regexp.MustCompile(`^\s+(\S+)\s+([✓✗])\s+(\S+)\s*$`)
 	downloadProgressPattern = regexp.MustCompile(`Downloading\.\.\.\s+(\d{1,3})%`)
@@ -59,11 +58,7 @@ var (
 // ParseVfoxVersion parses `vfox --version`, for example `vfox version 1.1.0.
 // It returns empty if no version number is found.
 func ParseVfoxVersion(output string) string {
-	match := versionPattern.FindStringSubmatch(core.StripANSI(output))
-	if match == nil {
-		return ""
-	}
-	return match[1]
+	return core.FindVersion(core.StripANSI(output))
 }
 
 // ParseCurrent parses `vfox current` without arguments of vfox 1.1.0 or later
@@ -591,70 +586,10 @@ const MinimumVfoxVersion = "1.1.0"
 
 // IsSupportedVersion reports whether version is at least MinimumVfoxVersion.
 // It compares the leading numeric release (for example `1.1.0` in
-// `1.1.0-beta.1`); a version without one counts as unsupported.
+// `1.1.0-beta.1`, see core.CompareVersions); a version without one counts as
+// unsupported.
 func IsSupportedVersion(version string) bool {
-	return CompareVersions(version, MinimumVfoxVersion) >= 0
-}
-
-// CompareVersions compares two version numbers by their leading numeric
-// release: 1.10.0 is newer than 1.2.0, and a suffix after the numbers (such as
-// `-beta.1`) does not order them. It returns -1, 0 or 1. A version without a
-// leading number sorts before any version with one.
-func CompareVersions(left, right string) int {
-	return compareNumericRelease(numericRelease(left), numericRelease(right))
-}
-
-func numericRelease(version string) []int {
-	match := versionPattern.FindStringSubmatch(version)
-	if match == nil {
-		return nil
-	}
-	numeric := match[1]
-	// Keep the leading numbers: `1.1.0-beta.1` is release `1.1.0`.
-	end := 0
-	for end < len(numeric) && (numeric[end] >= '0' && numeric[end] <= '9' || numeric[end] == '.') {
-		end++
-	}
-	var release []int
-	for _, part := range strings.Split(numeric[:end], ".") {
-		if part == "" {
-			continue
-		}
-		number, err := strconv.Atoi(part)
-		if err != nil {
-			break
-		}
-		release = append(release, number)
-	}
-	return release
-}
-
-func compareNumericRelease(left, right []int) int {
-	if len(left) == 0 && len(right) == 0 {
-		return 0
-	}
-	if len(left) == 0 {
-		return -1
-	}
-	if len(right) == 0 {
-		return 1
-	}
-	for i := 0; i < len(left) || i < len(right); i++ {
-		var l, r int
-		if i < len(left) {
-			l = left[i]
-		}
-		if i < len(right) {
-			r = right[i]
-		}
-		if l < r {
-			return -1
-		}
-		if l > r {
-			return 1
-		}
-	}
-	return 0
+	return core.CompareVersions(version, MinimumVfoxVersion) >= 0
 }
 
 // DoctorFinding is one problem, warning or notice that `vfox doctor --json`

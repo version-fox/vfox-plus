@@ -26,7 +26,6 @@ import (
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	pictures "github.com/version-fox/vfox-plus/mygo/core/scene"
-	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
@@ -234,7 +233,7 @@ func (b *builder) layout() pictures.Map {
 	}
 	versions := planes[pictures.LayerVersions]
 	slices.SortStableFunc(versions, func(x, y *pictures.Node) int {
-		return cmp.Or(cmp.Compare(rank[x.Sdk], rank[y.Sdk]), vfox.CompareVersions(y.Label, x.Label))
+		return cmp.Or(cmp.Compare(rank[x.Sdk], rank[y.Sdk]), core.CompareVersions(y.Label, x.Label))
 	})
 	place(versions)
 	// The barycentre of what a node of the top plane uses; the global node is

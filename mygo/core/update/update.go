@@ -38,6 +38,7 @@
 package update
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -54,6 +55,7 @@ import (
 	"strings"
 	"sync"
 
+	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
@@ -92,70 +94,13 @@ type Release struct {
 // Version strips the leading v of the tag: v0.2.0 becomes 0.2.0.
 func (r Release) Version() string { return strings.TrimPrefix(r.Tag, "v") }
 
-// NewerThan reports whether the release is newer than current, comparing
-// dot-separated numbers. A tag that is not a version never counts as newer.
+// NewerThan reports whether the release is newer than current: by the numbers
+// of their versions (core.CompareVersions), and a release is newer than a
+// pre-release of it, as 0.2.0 is newer than 0.2.0-rc.1 (core.ComparePrereleases).
+// A tag that is not a version never counts as newer.
 func (r Release) NewerThan(current string) bool {
-	return CompareVersions(r.Version(), current) > 0
-}
-
-// CompareVersions compares dot-separated versions with an optional leading
-// v: 0.2.0 is newer than 0.1.0, v0.2.0 equals 0.2.0. Non-numeric tails are
-// compared as text after the numbers, so 0.2.0-rc.1 is older than 0.2.0.
-func CompareVersions(a, b string) int {
-	pa, ta := splitVersion(a)
-	pb, tb := splitVersion(b)
-	for i := 0; i < len(pa) || i < len(pb); i++ {
-		var x, y int
-		if i < len(pa) {
-			x = pa[i]
-		}
-		if i < len(pb) {
-			y = pb[i]
-		}
-		if x != y {
-			if x < y {
-				return -1
-			}
-			return 1
-		}
-	}
-	// A tail such as -rc.1 marks a pre-release, older than the release.
-	if ta != "" && tb == "" {
-		return -1
-	}
-	if ta == "" && tb != "" {
-		return 1
-	}
-	return strings.Compare(ta, tb)
-}
-
-func splitVersion(version string) ([]int, string) {
-	version = strings.TrimSpace(strings.TrimPrefix(version, "v"))
-	var numbers []int
-	i := 0
-	for i < len(version) && (version[i] >= '0' && version[i] <= '9' || version[i] == '.' || version[i] == ' ' || version[i] == '_') {
-		i++
-	}
-	head, tail := version[:i], strings.TrimSpace(version[i:])
-	head = strings.ReplaceAll(strings.ReplaceAll(head, " ", "."), "_", ".")
-	for _, part := range strings.Split(head, ".") {
-		if part == "" {
-			continue
-		}
-		n := 0
-		for _, r := range part {
-			if r < '0' || r > '9' {
-				n = -1
-				break
-			}
-			n = n*10 + int(r-'0')
-		}
-		if n < 0 {
-			break
-		}
-		numbers = append(numbers, n)
-	}
-	return numbers, tail
+	version := r.Version()
+	return cmp.Or(core.CompareVersions(version, current), core.ComparePrereleases(version, current)) > 0
 }
 
 // MirrorURL prefixes rawURL with the mirror prefix, for example

@@ -105,24 +105,16 @@ func TestParseInstalledTreeStripsCurrentMarker(t *testing.T) {
 	}
 }
 
-func TestCompareVersions(t *testing.T) {
-	for _, tc := range []struct {
-		left, right string
-		want        int
-	}{
-		{"1.1.0", "1.1.0", 0},
-		{"1.10.0", "1.2.0", 1},
-		{"1.0.13", "1.1.0", -1},
-		{"1.1.0-beta.1", "1.1.0", 0},
-		{"", "1.1.0", -1},
-		{"garbage", "1.1.0", -1},
+// vfox before 1.1.0 lacks what the application relies on; a later one, or a pre-release of 1.1.0, has it (the order
+// itself is core.CompareVersions').
+func TestIsSupportedVersionNeedsTheMinimum(t *testing.T) {
+	for version, want := range map[string]bool{
+		"1.1.0": true, "1.2.0": true, "1.10.0": true, "1.1.0-beta.1": true, "vfox version 1.1.0": true,
+		"1.0.13": false, "": false, "garbage": false,
 	} {
-		if got := vfox.CompareVersions(tc.left, tc.right); got != tc.want {
-			t.Errorf("CompareVersions(%q, %q) = %d, want %d", tc.left, tc.right, got, tc.want)
+		if got := vfox.IsSupportedVersion(version); got != want {
+			t.Errorf("IsSupportedVersion(%q) = %v, want %v", version, got, want)
 		}
-	}
-	if !vfox.IsSupportedVersion("1.1.0") || !vfox.IsSupportedVersion("1.2.0") || vfox.IsSupportedVersion("1.0.13") {
-		t.Error("IsSupportedVersion must require 1.1.0")
 	}
 }
 

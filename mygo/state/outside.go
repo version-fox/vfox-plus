@@ -197,7 +197,7 @@ func outsideSDKs(
 			continue
 		}
 		slices.SortStableFunc(sdk.Installs, func(a, b OutsideInstall) int {
-			return cmp.Or(vfox.CompareVersions(b.Version, a.Version), cmp.Compare(a.Path, b.Path))
+			return cmp.Or(core.CompareVersions(b.Version, a.Version), cmp.Compare(a.Path, b.Path))
 		})
 		var versions []string
 		if i := slices.IndexFunc(installed, func(one core.InstalledSdk) bool { return one.Name == sdk.Plugin }); i >= 0 {

@@ -32,19 +32,27 @@ import (
 	"time"
 )
 
-func TestCompareVersions(t *testing.T) {
+// A release is newer by the numbers of its version, and newer than a pre-release of it; a tag that is no version never
+// is (the order itself is core.CompareVersions' and core.ComparePrereleases').
+func TestNewerThanFollowsTheNumbersAndThePrereleases(t *testing.T) {
 	for _, c := range []struct {
-		a, b string
-		want int
+		tag, current string
+		want         bool
 	}{
-		{"0.2.0", "0.1.0", 1},
-		{"v0.2.0", "0.2.0", 0},
-		{"0.10.0", "0.2.0", 1},
-		{"0.2.0-rc.1", "0.2.0", -1},
-		{"0.1.0", "0.1.0", 0},
+		{"v0.2.0", "0.1.0", true},
+		{"v0.10.0", "0.2.0", true},
+		{"v0.2.0", "0.2.0-rc.1", true},
+		{"v0.2.0-rc.2", "0.2.0-rc.1", true},
+		{"v0.2.0", "", true},
+		{"v0.2.0", "0.2.0", false},
+		{"0.2.0", "0.2.0", false},
+		{"v0.1.0", "0.2.0", false},
+		{"v0.2.0-rc.1", "0.2.0", false},
+		{"nightly", "0.1.0", false},
+		{"nightly", "", false},
 	} {
-		if got := CompareVersions(c.a, c.b); (got > 0) != (c.want > 0) || (got < 0) != (c.want < 0) {
-			t.Errorf("CompareVersions(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		if got := (Release{Tag: c.tag}).NewerThan(c.current); got != c.want {
+			t.Errorf("%s newer than %q = %v, want %v", c.tag, c.current, got, c.want)
 		}
 	}
 }

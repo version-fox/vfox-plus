@@ -159,7 +159,7 @@ func (c *Client) windowsBroken(output string) bool {
 	c.mu.RLock()
 	goos, version := c.config.OS, c.version
 	c.mu.RUnlock()
-	return goos == "windows" && (version == "" || CompareVersions(version, MinimumVfoxVersion) <= 0) &&
+	return goos == "windows" && (version == "" || core.CompareVersions(version, MinimumVfoxVersion) <= 0) &&
 		strings.Contains(output, detectHookError) && strings.Contains(output, luaNotAFunction)
 }
 
