@@ -327,14 +327,27 @@ func (s *Server) portSuffix() string {
 	return ":" + port
 }
 
-// serveConnect pairs a browser holding a one-time link, and answers with the
+// serveConnect pairs a device holding a one-time link, and answers with the
 // session cookie and 204 No Content. This server serves no page to send the
 // browser to: the interface is the gateway's.
+//
+// Only a GET pairs. A HEAD, which is what a link-preview bot or a link checker
+// sends first, is answered as a GET would be, without the cookie and without using
+// the link up; any other method is refused.
 func (s *Server) serveConnect(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		writer.Header().Set("Allow", "GET, HEAD")
+		refuseMethod(writer)
+		return
+	}
 	token := strings.TrimPrefix(request.URL.Path, "/auth/connect/")
 	var value string
 	ok := token != "" && !strings.Contains(token, "/")
-	if ok {
+	switch {
+	case !ok:
+	case request.Method == http.MethodHead:
+		ok = s.linkWorks(token)
+	default:
 		value, ok = s.redeem(token, request)
 	}
 	if !ok {
@@ -342,7 +355,9 @@ func (s *Server) serveConnect(writer http.ResponseWriter, request *http.Request)
 		http.Error(writer, "This pairing link is invalid, already used or expired. Open vfox+ on the computer, go to Settings and get a new one.", http.StatusForbidden)
 		return
 	}
-	setSession(writer, value)
+	if value != "" {
+		setSession(writer, value)
+	}
 	writer.WriteHeader(http.StatusNoContent)
 }
 

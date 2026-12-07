@@ -45,6 +45,11 @@ the API only. The web interface is a single page that the gateway serves (see
 | `GET /auth/connect/<token>` | token | Consume the token, set the session cookie, answer `204 No Content`. Invalid, reused or expired tokens answer 403. |
 | `GET /api/token` | session | Mint another one-time pairing link for a second browser: `{url}` rendered with the caller's host. The device that pairs with it is recorded as invited by the caller (see [Devices](#devices)). |
 
+Only a `GET` pairs a device and uses the link up. A `HEAD`, which is what a link-preview bot or a link checker sends
+before it asks for the page, is answered as a `GET` would be (`204` for a link that works, `403` for one that does not)
+without the cookie, and without using the link up; any other method answers `405` with `Allow: GET, HEAD`. A bot that
+sends a `GET` does use the link up, as a `GET` is what pairs.
+
 The pairing code of the settings is the pairing link of the remote server, with an
 address of the computer on a network in it (`Host.RemoteLink`), as a QR code
 (`mygo/pair.QRMatrix`; the page of the web interface gets it as an SVG from
@@ -877,7 +882,7 @@ instance it is a client, as the phone app is: a pairing link that a person paste
 | Route | Answered by | Notes |
 | --- | --- | --- |
 | `GET /` | the gateway | The page that says how to pair, for a browser that is not paired; for one that is, the instance it is paired with (or none, or a session that ended) and the forms below. Its body says which page it is (`data-page`, and `data-state` of the page of a paired browser: `unpaired`, `ended` or `paired`). |
-| `GET /auth/connect/<token>` | the gateway | Pairs the browser: `303` to `/app` when the gateway is paired with an instance, to `/` when it is not. `403`, a page that says why and what to do, for a link that is not valid, was used or expired. |
+| `GET /auth/connect/<token>` | the gateway | Pairs the browser: `303` to `/app` when the gateway is paired with an instance, to `/` when it is not. `403`, a page that says why and what to do, for a link that is not valid, was used or expired. Only a `GET` pairs: a `HEAD` is answered the same way without the cookie, and without using the link up, and any other method is `405` with `Allow: GET, HEAD`. |
 | `GET /api/token` | the gateway | A session of the gateway: `{"url": "https://<host of the request>/auth/connect/<token>"}`, a link for a second browser. |
 | `POST /gateway/connect` | the gateway | A paired browser, from the page, with the form field `link`: a pairing link of an instance. `303` to `/app` when the gateway is paired with it; `200` with the fingerprint to compare when nobody vouches for its certificate and it is not the one that was trusted; `400` when it is not a pairing link (an address that is not a host name or an IP address, with a port from 1 to 65535 or none, is not one); `403` when the instance refused it; `502` when it cannot be reached. What went wrong is a banner of the page of the gateway, which keeps the link in its field. |
 | `POST /gateway/trust` | the gateway | `link` and `fingerprint`, from the page that shows it: pairs with the certificate that has that fingerprint (`409` when the certificate at the address is not the one that was shown). |

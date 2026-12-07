@@ -150,6 +150,15 @@ func (s *Server) invite(by Inviter) (string, error) {
 	return token, nil
 }
 
+// linkWorks reports whether token is a pairing link that was not used and has not expired, and uses nothing up: it is
+// what a HEAD to the link is told.
+func (s *Server) linkWorks(token string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	link, ok := s.tokens[token]
+	return ok && time.Now().Before(link.expires)
+}
+
 // redeem consumes token and pairs the device of request, and returns the value of its session. It reports whether the
 // token was valid, unused and unexpired.
 func (s *Server) redeem(token string, request *http.Request) (string, bool) {

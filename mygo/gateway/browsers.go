@@ -70,6 +70,15 @@ func (b *browsers) newToken() string {
 	return token
 }
 
+// tokenWorks says whether token is one that was not used and has not expired, and uses nothing up: it is what a HEAD to
+// the link is told.
+func (b *browsers) tokenWorks(token string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	expiry, ok := b.tokens[token]
+	return ok && b.now().Before(expiry)
+}
+
 // takeToken uses up a token, and says whether it was a valid one that had not been used or expired.
 func (b *browsers) takeToken(token string) bool {
 	b.mu.Lock()

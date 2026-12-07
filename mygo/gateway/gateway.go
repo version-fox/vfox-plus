@@ -358,23 +358,29 @@ func methods(allowed string) http.HandlerFunc {
 
 // serveBrowserPairing pairs a browser holding a one-time link, and takes it to the interface of the instance, or
 // to the page of the gateway when it is paired with none.
+//
+// Only a GET pairs. A HEAD, which is what a link-preview bot or a link checker sends first, is answered as a GET would
+// be, without the cookie and without using the link up.
 func (g *Gateway) serveBrowserPairing(writer http.ResponseWriter, request *http.Request) {
 	token := strings.TrimPrefix(request.URL.Path, pairingPath)
-	if token == "" || strings.Contains(token, "/") || !g.browsers.takeToken(token) {
+	head := request.Method == http.MethodHead
+	if token == "" || strings.Contains(token, "/") || (head && !g.browsers.tokenWorks(token)) || (!head && !g.browsers.takeToken(token)) {
 		refusePage(writer, request, http.StatusForbidden, "linkInvalid")
 		return
 	}
-	// Secure unconditionally, as the servers of the application have it: the gateway serves HTTPS, and
-	// the browsers send a Secure cookie back over plain HTTP to a loopback address.
-	http.SetCookie(writer, &http.Cookie{
-		Name:     cookieName,
-		Value:    g.browsers.newSession(),
-		Path:     "/",
-		Secure:   true,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
-	remember(writer, request)
+	if !head {
+		// Secure unconditionally, as the servers of the application have it: the gateway serves HTTPS, and
+		// the browsers send a Secure cookie back over plain HTTP to a loopback address.
+		http.SetCookie(writer, &http.Cookie{
+			Name:     cookieName,
+			Value:    g.browsers.newSession(),
+			Path:     "/",
+			Secure:   true,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+		})
+		remember(writer, request)
+	}
 	if g.current().connected() {
 		http.Redirect(writer, request, "/app", http.StatusSeeOther)
 		return
