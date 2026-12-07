@@ -23,10 +23,11 @@
 #   sudo snap install --dangerous --classic vfox-plus_*.snap
 #
 # Classic confinement is deliberate: vfox-plus drives the vfox executable and
-# arbitrary SDK toolchains anywhere on the file system, and serves its web
-# interface on ports of the settings, which strict confinement would fence
-# off. A crowded store review is avoided altogether: the .snap ships on the
-# GitHub release next to the .deb, for manual installation.
+# arbitrary SDK toolchains anywhere on the file system, which strict
+# confinement would fence off. It serves no web interface (the gateway does);
+# other devices reach it on the port of its settings. A crowded store review
+# is avoided altogether: the .snap ships on the GitHub release next to the
+# .deb, for manual installation.
 name: vfox-plus
 adopt-info: vfox-plus
 summary: Graphical front end for the vfox version manager

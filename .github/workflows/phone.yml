@@ -212,7 +212,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Measure the memory of the app on an emulator, and take pictures
+      - name: Measure the memory of the app on an emulator, and drive its paired session
         # The memory run (shared/scripts/phone-memory.sh), against the desktop application on the fake vfox, as
         # a machine that has Node.js, Java and Flutter installed, with two projects: the computer that the
         # memory of the app is measured against, which stays the same whatever the pictures show, and which the
