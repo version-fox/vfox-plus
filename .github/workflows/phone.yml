@@ -141,7 +141,11 @@ jobs:
       - name: Build the APK and the AAB
         # mygo builds the Go code for x86_64 and the Android project with Gradle, and signs them
         # with the debug key, as the configuration has no keystore. Its files are in mygo/phone/dist/android.
-        # The script builds again where Maven Central refuses what Gradle downloads.
+        # Gradle reads Maven Central at Google's mirror of it, as Maven Central answers 429 to the runners
+        # (the script installs the init script of the mirror), and the script builds again where a download
+        # is refused.
+        env:
+          VFOX_PLUS_MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2/
         run: ../../shared/scripts/android-build.sh -platform android/amd64
         working-directory: mygo/phone
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -45,21 +45,24 @@ type triggerFilter struct {
 // workflowFile is the part of a workflow that these tests read.
 type workflowFile struct {
 	On          map[string]yaml.Node `yaml:"on"`
+	Env         map[string]string    `yaml:"env"`
 	Concurrency struct {
 		Group string `yaml:"group"`
 		// CancelInProgress is true, false, or an expression that says when.
 		CancelInProgress string `yaml:"cancel-in-progress"`
 	} `yaml:"concurrency"`
 	Jobs map[string]struct {
-		If          string    `yaml:"if"`
-		Environment yaml.Node `yaml:"environment"`
-		Permissions yaml.Node `yaml:"permissions"`
+		If          string            `yaml:"if"`
+		Environment yaml.Node         `yaml:"environment"`
+		Permissions yaml.Node         `yaml:"permissions"`
+		Env         map[string]string `yaml:"env"`
 		Steps       []struct {
-			Name string         `yaml:"name"`
-			If   string         `yaml:"if"`
-			Uses string         `yaml:"uses"`
-			With map[string]any `yaml:"with"`
-			Run  string         `yaml:"run"`
+			Name string            `yaml:"name"`
+			If   string            `yaml:"if"`
+			Uses string            `yaml:"uses"`
+			With map[string]any    `yaml:"with"`
+			Env  map[string]string `yaml:"env"`
+			Run  string            `yaml:"run"`
 		} `yaml:"steps"`
 	} `yaml:"jobs"`
 }
@@ -377,5 +380,69 @@ func TestTheRehearsalOfTheReleaseWatchesWhatTheBuildRuns(t *testing.T) {
 		if !pathsInclude(filter.Paths, file) {
 			t.Errorf("release.yml does not rehearse a change of %s, which its build runs or reads, in its paths %v", file, filter.Paths)
 		}
+	}
+}
+
+// mavenCentralMirror is the mirror of Maven Central that the builds of the phone app read it at: Google's, which serves the
+// files of Maven Central as they are there.
+const mavenCentralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+// Maven Central answers 429 (Too Many Requests) to the runners of GitHub, which failed the build of the phone app in the
+// rehearsal of a release three times in a row. shared/scripts/android-build.sh has Gradle read Maven Central at a mirror only
+// when VFOX_PLUS_MAVEN_MIRROR names one, so every step of a workflow that runs it names the mirror, and hands it into the dev
+// container where the build runs there; and the workflow runs on a change of the init script that the script installs, as it
+// does on one of the script.
+func TestTheBuildsOfThePhoneAppReadMavenCentralAtAMirror(t *testing.T) {
+	files, err := filepath.Glob(repositoryFile(".github", "workflows", "*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var builds []string
+	for _, file := range files {
+		name := filepath.Base(file)
+		workflow := readWorkflow(t, name)
+		found := false
+		for jobName, job := range workflow.Jobs {
+			for _, step := range job.Steps {
+				if !strings.Contains(step.Run, "android-build.sh") {
+					continue
+				}
+				found = true
+				mirror := workflow.Env["VFOX_PLUS_MAVEN_MIRROR"]
+				for _, env := range []map[string]string{job.Env, step.Env} {
+					if value, ok := env["VFOX_PLUS_MAVEN_MIRROR"]; ok {
+						mirror = value
+					}
+				}
+				if mirror != mavenCentralMirror {
+					t.Errorf("%s, job %s, step %q builds the phone app with VFOX_PLUS_MAVEN_MIRROR %q, want %s", name, jobName, step.Name,
+						mirror, mavenCentralMirror)
+				}
+				if strings.Contains(step.Run, "devcontainer exec") &&
+					!strings.Contains(step.Run, `--remote-env "VFOX_PLUS_MAVEN_MIRROR=$VFOX_PLUS_MAVEN_MIRROR"`) {
+					t.Errorf("%s, job %s, step %q builds the phone app in the dev container without handing it VFOX_PLUS_MAVEN_MIRROR "+
+						"(--remote-env)", name, jobName, step.Name)
+				}
+			}
+		}
+		if !found {
+			continue
+		}
+		builds = append(builds, name)
+		for _, event := range []string{"push", "pull_request"} {
+			filter, ok := workflow.trigger(t, event)
+			if !ok || len(filter.Paths) == 0 {
+				continue
+			}
+			for _, script := range []string{"shared/scripts/android-build.sh", "shared/scripts/maven-central-mirror.gradle"} {
+				if !pathsInclude(filter.Paths, script) {
+					t.Errorf("%s builds the phone app and does not run on a change of %s in its %s filter %v", name, script, event, filter.Paths)
+				}
+			}
+		}
+	}
+	slices.Sort(builds)
+	if want := []string{"devcontainer.yml", "phone.yml", "release.yml"}; !slices.Equal(builds, want) {
+		t.Errorf("the workflows that build the phone app are %v, want %v: update this test", builds, want)
 	}
 }

@@ -209,10 +209,20 @@ workflow itself:
   them as `vfox-plus-android-amd64`. It and the `emulator` job install what they need of the
   Android SDK with [`shared/scripts/android-packages.sh`](../../../shared/scripts/android-packages.sh),
   which tries up to three times: Google has cut such downloads (`Premature EOF`). The build itself,
-  here, in the dev container job and in the release, is [`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh),
-  which builds again, after a minute and then after two, when what Gradle downloads is refused
-  (Maven Central answered `429 Too Many Requests` to a dev container job on 2026-12-06); any other
-  failure ends it at once.
+  here, in the dev container job and in the release, is [`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh).
+  Maven Central answers `429 Too Many Requests` to the runners of GitHub, on purpose, for the traffic that
+  they make (it failed a dev container job on 2026-12-06, and the rehearsal of a release three times in a row
+  on 2026-12-07), so the three workflows name Google's mirror of it, which serves its files as they are, in
+  `VFOX_PLUS_MAVEN_MIRROR`, and the script then puts the init script
+  [`shared/scripts/maven-central-mirror.gradle`](../../../shared/scripts/maven-central-mirror.gradle) into the
+  `init.d` of the Gradle user home (`GRADLE_USER_HOME`, else `~/.gradle`) for the build, and takes it away after
+  it. The init script has every repository of Maven Central that the project of mygo declares, for its plugins
+  (`pluginManagement`, `buildscript`) and its dependencies (`dependencyResolutionManagement`), read at the
+  mirror, and puts the mirror before the Gradle Plugin Portal, which answers what it does not host with a
+  redirect to Maven Central; it adds no repository to a project, which the project forbids, and leaves
+  `google()` as it is. Without the variable, as on your machine, nothing is put into the Gradle user home. The
+  script still builds again, after a minute and then after two, when a download is refused; any other failure
+  ends it at once.
 - The `emulator` job starts the end-to-end build of the desktop application with
   `VFOX_PLUS_E2E_ADDRESSES=10.0.2.2`, the address at which the emulator reaches the runner,
   in a virtual display, against the fake vfox: the tabs hold what a person's do, SDKs that are

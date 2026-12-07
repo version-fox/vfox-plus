@@ -91,6 +91,7 @@ on:
       - shared/tooling/internal/appicon/**
       - shared/packaging/**
       - shared/scripts/android-build.sh
+      - shared/scripts/maven-central-mirror.gradle
       - snap/**
       - mygo/versions.env
       - mygo/phone/versions.env
@@ -349,8 +350,12 @@ jobs:
         # The APK is built before the approval, and it is the one that is released: the
         # build has no secrets, so mygo signs it with the debug key, and sign-windows
         # replaces that signature with the release key. After Set the version, so the
-        # build carries the version it is released as. The script builds again where
-        # Maven Central refuses what Gradle downloads.
+        # build carries the version it is released as. Gradle reads Maven Central at
+        # Google's mirror of it, as Maven Central answers 429 to the runners (the script
+        # installs the init script of the mirror), and the script builds again where a
+        # download is refused.
+        env:
+          VFOX_PLUS_MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2/
         run: ../../shared/scripts/android-build.sh -platform android
         working-directory: mygo/phone
       - name: Keep the unsigned APK of the phone app

@@ -30,6 +30,7 @@ on:
       - mygo/phone/versions.env
       - shared/scripts/download-release-asset.sh
       - shared/scripts/android-build.sh
+      - shared/scripts/maven-central-mirror.gradle
       - .github/workflows/devcontainer.yml
   pull_request:
     paths:
@@ -39,6 +40,7 @@ on:
       - mygo/phone/versions.env
       - shared/scripts/download-release-asset.sh
       - shared/scripts/android-build.sh
+      - shared/scripts/maven-central-mirror.gradle
       - .github/workflows/devcontainer.yml
   workflow_dispatch:
 
@@ -107,10 +109,14 @@ jobs:
           EOF
       - name: Build the phone app for the emulator
         # mygo builds the Go code of the app for x86_64 and the Android project with Gradle; the
-        # icons come first, as phone.yml writes them (the repository holds no binary files). The
-        # script builds again where Maven Central refuses what Gradle downloads.
+        # icons come first, as phone.yml writes them (the repository holds no binary files). Gradle
+        # reads Maven Central at Google's mirror of it, as Maven Central answers 429 to the runners:
+        # the script installs the init script of the mirror in the Gradle user home of the container,
+        # which has the variable from --remote-env, and builds again where a download is refused.
+        env:
+          VFOX_PLUS_MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2/
         run: |
-          devcontainer exec --workspace-folder . bash -eu <<'EOF'
+          devcontainer exec --workspace-folder . --remote-env "VFOX_PLUS_MAVEN_MIRROR=$VFOX_PLUS_MAVEN_MIRROR" bash -eu <<'EOF'
           vfxtool appicon mygo/phone/resources
           cd mygo/phone
           ../../shared/scripts/android-build.sh -platform android/amd64

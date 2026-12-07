@@ -1,0 +1,81 @@
+// Copyright 2026 Han Li and contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// A Gradle init script that has the build read Maven Central at the mirror that VFOX_PLUS_MAVEN_MIRROR names. Maven
+// Central answers 429 (Too Many Requests) to the runners of GitHub, for the traffic that they make, and the builds of
+// the phone app failed on it. shared/scripts/android-build.sh puts this file into the init.d of the Gradle user home
+// when the workflow names a mirror, and takes it away after the build; without the variable the script does nothing.
+//
+// Every repository of Maven Central that the build declares, with mavenCentral() or by its address, for the plugins
+// (pluginManagement, buildscript) and for the dependencies (dependencyResolutionManagement, a project), is read at the
+// mirror. The Gradle Plugin Portal answers what it does not host with a redirect to Maven Central, and Gradle asks it
+// for what the repositories before it did not give (it did, for the plugins of the project, after Maven Central had
+// answered 429): so the mirror comes before the portal among the repositories of the plugins. No repository is added to
+// a project, which the project that mygo writes forbids (RepositoriesMode.FAIL_ON_PROJECT_REPOS), and google() and every
+// other repository stay as they are.
+
+def mirror = System.getenv('VFOX_PLUS_MAVEN_MIRROR')
+if (!mirror) {
+    return
+}
+def mirrorUrl = new URI(mirror.endsWith('/') ? mirror : mirror + '/')
+
+// The two addresses of Maven Central: mavenCentral() names the first.
+def centralHosts = ['repo.maven.apache.org', 'repo1.maven.org']
+
+// urlOf is the address of a Maven repository, and null for a repository of another kind.
+def urlOf = { repository -> repository instanceof MavenArtifactRepository ? repository.url : null }
+def isCentral = { repository ->
+    def url = urlOf(repository)
+    url != null && url.host in centralHosts && url.path?.replaceAll('/+$', '') == '/maven2'
+}
+def isPortal = { repository -> urlOf(repository)?.host == 'plugins.gradle.org' }
+def isMirror = { repository -> urlOf(repository) == mirrorUrl }
+
+// readCentralAtTheMirror points the repositories of Maven Central of a list at the mirror: those that it has, and those
+// that the build declares in it later.
+def readCentralAtTheMirror = { RepositoryHandler repositories ->
+    repositories.configureEach { repository ->
+        if (isCentral(repository)) {
+            repository.url = mirrorUrl
+        }
+    }
+}
+
+beforeSettings { settings ->
+    readCentralAtTheMirror(settings.pluginManagement.repositories)
+    readCentralAtTheMirror(settings.buildscript.repositories)
+    readCentralAtTheMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+// The plugins of the projects are resolved after the settings, through the repositories of pluginManagement, which the
+// settings have all declared by then. Where Maven Central came before the portal, the mirror does already.
+settingsEvaluated { settings ->
+    def repositories = settings.pluginManagement.repositories
+    def portal = repositories.findIndexOf { isPortal(it) }
+    if (portal >= 0 && !repositories.take(portal).any { isMirror(it) }) {
+        def repository = repositories.maven { MavenArtifactRepository added ->
+            added.name = 'MavenCentralMirror'
+            added.url = mirrorUrl
+        }
+        repositories.remove(repository)
+        repositories.add(portal, repository)
+    }
+    logger.quiet("Maven Central is read at $mirrorUrl (VFOX_PLUS_MAVEN_MIRROR).")
+}
+
+beforeProject { project ->
+    readCentralAtTheMirror(project.buildscript.repositories)
+    readCentralAtTheMirror(project.repositories)
+}

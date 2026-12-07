@@ -79,7 +79,7 @@ git 都忽略它们（开发容器创建时两个都已运行过）。APK 与 AA
 | [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`、`shared/`、`snap/`、`.github/actions/`、`.github/census-matrix.json`，以及每天夜里 | 格式化与 lint（golangci-lint，含端到端构建标签）和网页界面在一个任务里，单元测试在另一个任务里——有协程的地方带竞态检测，没有的地方不带（`shared/scripts/test-mygo.sh`）——与覆盖率门禁、Go 模块许可证、驱动构建好的应用的端到端场景（夹具与真实 vfox）、真实 vfox 在[开发容器、WSL 发行版与 SSH 主机](environments.md#测试)中的集成测试，以及 Windows 与 macOS 的 SSH 客户端的登录、从已安装的 Windows 包里安装 vfox，以及在 Linux、macOS 与 Windows 的运行器上安装 GitHub 上最新的 vfox 并找出其他工具装的 SDK、在 Linux、macOS 与 Windows 上用真实 vfox 执行[各 Shell 的激活](vfox-cli-contract.md#激活-shell)与[健康检查](vfox-cli-contract.md#健康别名与链接版本)、构建并对着应用运行的网关 Docker 镜像（另在一台 ARM 机器上构建）、在无头 Chrome 里对着应用与网关驱动的网页界面（它的流程，以及它各页面的普查，见[审查界面](#审查界面)）、内存测量、Windows 上对着假 vfox 运行的应用及其托盘图标（GNOME 上的托盘图标也测）、取桌面应用各屏幕的普查：Linux 上每次运行都取；Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上，推送到 `main`、每天夜里的运行和手动触发时才取全套，而改了屏幕绘制内容的 Pull Request 在 Linux、Windows 和 macOS 上取缩减的一套，其他 Pull Request 除 Linux 外都不取（[审查界面](#审查界面)）、发布构建与冒烟测试、amd64 的 `.deb` 与 `.tar.gz`（lintian 校验并装入干净 Ubuntu 容器），由这个 `.deb` 打包的 core26 classic snap（装好并启动），arm64 的 `.deb` 与 `.tar.gz`（lintian 校验，并核对程序的机器类型；没有 arm64 机器装它们），以及 Windows 11 未签名 `.msix` 和 `.msixbundle`（x64 与 arm64，Linux 上 `vfxtool validate-msix` 校验，并在 `vfxtool sign-msix` 的测试里由真正的 osslsigncode 在 Linux 上签名，Windows Server 2025（x64）与 ARM 版 Windows 11（arm64）上校验并安装/卸载） |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`、`mygo/versions.env`、`shared/sandbox/`、`shared/scripts/download-release-asset.sh`、`shared/scripts/test-mygo.sh`、`shared/tooling/` | 构建 Docker 沙箱并在其中分别跑各部分（`vfxtool sandbox check`、`e2e`、`package` 与普查的四组），每部分一个任务 |
 | [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`、`shared/`、`.github/actions/` | 为 x86_64 模拟器构建[手机端应用](#手机端应用)的 APK 与 AAB（用 debug 密钥签名），并在模拟器上对着假 vfox 驱动它：经深链与桌面应用配对，逐个访问四个标签页，检查从备份恢复的应用会要求重新配对，冷启动测五次取中位数、配对后测一次（见[手机端应用](memory.md#手机端应用)），手动触发时再拍它的指南用的图，对着装满官方插件的机器（[截图](#截图)）。Windows 运行器上的一个任务演练发布用的 APK 的签名（见[签名状态](packaging-android.md#签名状态)） |
-| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`、`.github/devcontainer-cli/`、`mygo/versions.env`、`mygo/phone/versions.env`、`shared/scripts/download-release-asset.sh`、`shared/scripts/android-build.sh` | 构建[开发容器](environment.md#开发容器)，像编辑器那样启动并使用它：对照固定版本的工具、lint、虚拟显示里的端到端场景、手机端应用的构建，以及用到 Docker 的检查 |
+| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`、`.github/devcontainer-cli/`、`mygo/versions.env`、`mygo/phone/versions.env`、`shared/scripts/download-release-asset.sh`、`shared/scripts/android-build.sh`、`shared/scripts/maven-central-mirror.gradle` | 构建[开发容器](environment.md#开发容器)，像编辑器那样启动并使用它：对照固定版本的工具、lint、虚拟显示里的端到端场景、手机端应用的构建，以及用到 Docker 的检查 |
 | [`settings.yml`](../../../.github/workflows/settings.yml) | 每周一，以及手动 | GitHub 上发布所依赖的仓库设置，对照[仓库的设置](repository-settings.md)检查（`vfxtool check-settings`） |
 | [`release.yml`](../../../.github/workflows/release.yml) | 在 `main` 上手动，或 `v*` 标签；改动发布所用之物的 Pull Request 用它做演练（见[发布](#发布)） | 设定版本并提交到 `main`，打 `v<版本>` 标签，打包（含 Linux arm64 与手机端 APK）并发布 GitHub release，自更新检查读取的就是它 |
 
@@ -98,6 +98,16 @@ Ubuntu 包：下载的压缩包按包列表和周做缓存，每次 8 个文件�
 并删除它发来的部分），15 分钟内完成。部分 runners 的 Ubuntu 镜像有时很慢：
 2026-10-23 某次连接只有 40 KB/s，而别的连接几秒下载 90 MB。apt 不校验已在目录中的
 压缩包，所以 action 按哈希逐个校验。失败的运行会保存已下载部分，下次继续。
+
+手机端应用的构建（`phone.yml`、`devcontainer.yml` 与 `release.yml` 里）从 Google 的 Maven Central
+镜像 `https://maven-central.storage-download.googleapis.com/maven2/` 读取 Maven Central，它提供的文件
+与 Maven Central 上的完全相同：Maven Central 因为 GitHub 运行器的流量，有意对它们回答
+`429 Too Many Requests`，2026-12-07 一次发布演练因此连续失败了三次。工作流在
+`VFOX_PLUS_MAVEN_MIRROR` 里指明这个镜像（开发容器的任务把它交给容器），
+[`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh) 于是在构建期间把初始化脚本
+[`maven-central-mirror.gradle`](../../../shared/scripts/maven-central-mirror.gradle) 放进 Gradle 用户目录
+（见手机端应用的[持续集成](packaging-android.md#持续集成)）。没有这个变量时（比如在你的机器上），
+它什么也不放，Gradle 直接读 Maven Central。
 
 重建应用的 Pull Request 会收到一条内存评论及与 `main` 的差异，新提交会替换它
 而不是追加。超过 CI 噪声的变化会加粗；小数字先读
