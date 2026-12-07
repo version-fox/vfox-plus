@@ -182,11 +182,11 @@ only the desktop has (the texts drawn over one another or beyond their control, 
 reach, and the icons), and counts a page whole, below its fold too. The scene of the SDKs of the computer (`system`) is held to the
 budgets of the layout only, as a screen in Chinese is: the second lines of its rows are 12 px in the web interface where the desktop
 draws them in 14 dp, so that the web census counts 15 small lines of four words or more there that the desktop census does not, and
-the run says them without failing until the size of that line in the web interface is decided. The test draws 108 scenes in
-fourteen windows: 1280 dp wide in the light and in the dark theme, 700, 412 and 360 dp wide (the
+the run says them without failing until the size of that line in the web interface is decided. The test draws every scene of
+`censusScenes` (`mygo/ui/census_test.go`) in fourteen windows: 1280 dp wide in the light and in the dark theme, 700, 412 and 360 dp wide (the
 narrowest that the application opens in), with the text that the system makes larger, 130 % and
 150 % at 360 dp, 150 % at 412 dp, and 200 % at 360, 700 and 1280 dp, and in Chinese, 360 dp wide at
-100 % and at 200 %, and 1280 dp wide. The 43 screens that are a dialog, a menu or a tooltip are drawn in three windows more, the
+100 % and at 200 %, and 1280 dp wide. The scenes that end in a dialog, a menu or a tooltip are drawn in three windows more, the
 shortest that the application opens in, 360 by 480 dp, at 100 % and at 200 %, and a window as short and 1280 dp wide: the
 screen is reached in a window as tall as it needs, and the window is made shorter, as a person makes it, and a menu is opened
 from a button that has been scrolled to. What a dialog has below its fold is counted there, too: its content is scrolled to its end,
@@ -653,7 +653,7 @@ out of it, `SYMBOL.svg` outlined and `SYMBOL-fill.svg` filled, so that no icon i
 committed. mygo draws an SVG in the colour of the text (`ui.Icon`), so the
 application carries no icon font; the fill that the navigation and the buttons
 animate is the cross-fade of the outlined and the filled icon, and the SVGs
-(about 70 KB) are parsed when an icon is first drawn.
+(about 1.1 KB for each symbol, both forms) are parsed when an icon is first drawn.
 
 The phone app draws the same symbols from the same SVGs: its build embeds the icons that
 `shared/icons.json` names, as the desktop application does, and `ui/kit` draws them in the colour

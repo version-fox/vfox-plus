@@ -220,18 +220,20 @@ GUI 自身设置存为 JSON：
 | `language` | string | `"system"` | `system`、`english` 或 `simplifiedChinese`。 |
 | `vfoxExecutable` | string | 无 | 电脑上的 vfox 路径；无表示自动探测。 |
 | `extraEnvironment` | object | `{}` | 给电脑上 vfox 的额外环境变量，如镜像。 |
-| `environments` | object | 无 | 其他[运行环境](environments.md)的 `vfoxExecutable` 与 `extraEnvironment`，以环境 ID 为键：`{"wsl:Ubuntu": {"extraEnvironment": {}}}`。 |
+| `projects` | array | 无 | 用户在电脑上添加的[项目](ui-spec.md#项目)文件夹，按添加顺序：`["/srv/payments-api"]`。不是文本、为空或已经在列的条目忽略。 |
+| `environments` | object | 无 | 其他[运行环境](environments.md)的 `vfoxExecutable`、`extraEnvironment` 与 `projects`，以环境 ID 为键：`{"wsl:Ubuntu": {"extraEnvironment": {}, "projects": ["/srv/payments-api"]}}`。 |
 | `sshHosts` | array | 无 | 用户添加的 [SSH 主机](environments.md#ssh-主机)，按添加顺序：`[{"id": "ssh:0123456789ab", "name": "Build box", "destination": "ci@build.example.com", "port": 2222, "identityFile": "~/.ssh/build"}]`，其中 `port` 和 `identityFile` 可以没有。无效的条目忽略。 |
 | `railExpanded` | boolean | `false` | 导航栏是否显示标签。 |
 | `overviewList` | boolean | `false` | 总览是否用列表显示正在使用的内容，而不画[地图](ui-spec.md#总览)。 |
+| `activityView` | string | 无 | 总览用哪种模式画进行中的安装（[进行中](design-system.md#图画)）：`conveyor`、`orbit`、`loom`、`locks` 或 `rhythm`。没有，或是这个版本不认识的模式，即为 `conveyor`。 |
 | `lightweight` | boolean | `false` | 其他设备可以连接时，关闭窗口后应用不退出，继续无窗口运行。 |
 | `webRemote` | boolean | `false` | 允许网络中的其他设备通过 HTTPS 连接：Docker 网关、手机与其他电脑。 |
 | `webInterface`、`remoteAccess` | boolean | 无 | 已退役：应用不在自己的电脑上提供 Web 界面。只读，用来让它们从文件中被丢弃，且从不写入。 |
 | `webPort` | integer | 无 | 其他设备连接的端口，1024 到 65535；无表示 8369。 |
-| `webCertificate`、`webKey` | string | 无 | 其他设备得到的证书与私钥的 PEM 文件；无表示由应用自己生成证书。 |
 | `webPublicAddress` | string | 无 | 别的东西（反向代理、隧道或网关）为其他设备发布服务器的地址，如 `https://vfox.example.com`。配对链接与二维码随之使用它。 |
+| `webCertificate`、`webKey` | string | 无 | 其他设备得到的证书与私钥的 PEM 文件；无表示由应用自己生成证书。 |
 | `searches` | object | `{}` | 为某个插件选择的搜索列表，以插件名为键：`{"java": "tem"}`。默认值没有条目。 |
-| `updateMirror`     | string          | `""`         | GitHub 镜像前缀，如 `https://gh-proxy.org/`。空为直连。用于自身更新与插件配置档案。 |
+| `updateMirror`     | string          | `""`         | GitHub 镜像前缀，如 `https://gh-proxy.org/`。空为直连。用于自身更新、[安装 vfox](ui-spec.md#安装-vfox) 与插件配置档案的在线目录。 |
 
 未知键必须保留或忽略，不得拒绝。
 
@@ -274,7 +276,8 @@ Linux 上取哪个文件，看正在运行的这一份是怎么安装的（`upda
 | Linux，由 `.tar.gz` 安装或从源码构建 | `vfox-plus-<版本>-linux-x64.tar.gz` / `vfox-plus-<版本>-linux-arm64.tar.gz` |
 | Windows x64/arm64 | `vfox-plus_<版本>_x64.msix` / `vfox-plus_<版本>_arm64.msix`，没有则 `vfox-plus_<版本>.msixbundle` |
 
-发布的其他附件（APK、Windows 可执行文件压缩包与 `vfxtool.exe`）不提供下载，检查只认上面的名字。
+发布的另一个附件，即手机端应用的 APK，不提供下载：检查只认上面的名字。发布有哪些文件，以 `vfxtool check-assets`
+所取的为准（`shared/tooling/internal/release/assets.go`），[发布](contributing.md#发布)一节也列出了它们。
 
 下载的文件保留附件的名字，`apt`（不接受不以 `.deb` 结尾的文件）和 Windows 的安装器都靠名字认文件。文件放在临时目录下新建的
 `vfox-plus-update-<随机>` 文件夹里，只有该用户能进入，免得别的程序在核对与安装之间替换它；写入时先叫 `<名字>.part`，
@@ -352,7 +355,7 @@ star、下载量与发布时间都不计。依赖声明旁的注释里说明它�
 - 列表懒加载（仅 Node.js 版本列表就近 900 条；任务输出最多 2000 行，也是只构建可见行的列表）；
 - 每个已完成任务只在内存保留最新 500 行（运行时保留 2000 行），已完成任务
   最多记 50 条；失败任务的完整日志落盘，只保留最新 20 个文件；
-- 只打包使用的图标（63 个符号，描边与填充各一，SVG 共约 70 KB，首次绘制时才解析）；
+- 只打包使用的图标，即 `shared/icons.json` 列出的符号，描边与填充各一（每个符号的 SVG 约 1.1 KB），首次绘制时才解析；
 - 不可见动画停止，桌面不画转场，因为它的图层一直占着内存（见[设计系统](design-system.md#动效)）；
 - 最后一帧两秒后，归还绘制时撑大的 Go 堆；
 - 不缓存 vfox 可廉价重产的数据；

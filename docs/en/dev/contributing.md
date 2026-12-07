@@ -860,15 +860,19 @@ of a plugin, the lists of the plugins and of the distributions of Java: `censusW
 counts as well, and the census is over a budget when a page is still taller than its window (`Census.Taller`; a page that has a
 list with more rows than any window shows, the versions of Node.js, is counted by the rows that it shows). Six of the windows
 have the text scale of the system at 130, 150 and 200 %, and three show the Chinese text (a scene goes to its screen in
-English, and the language is changed there). Fourteen windows make 1504 screens. The scenes that end in a dialog or a menu (`modal`) are drawn in three windows more, the
+English, and the language is changed there). A scene is drawn in the fourteen windows unless it names windows of its own
+(`windows`: the rail with its labels, `environments-expanded`, is drawn in the six windows that have a rail). The scenes that end
+in a dialog, a menu or a tooltip (`modal`, `tooltip`) are drawn in three windows more, the
 shortest that the application opens in: the scene goes to its screen in a window as tall as it needs, the window is made
 shorter (`censusWindow.shrunk`), and a menu that the scene opens (`open`) is opened from a button that it has scrolled to, as a
 person does. The lists that scroll (`toEnd`) are drawn at their end as well, and so is the content of a dialog in a window that is
-shorter than it, and to the middle of what it scrolled. That is 1633 screens, 196 ends and 123 middles, which take
+shorter than it, and to the middle of what it scrolled. The 111 scenes make 1546 screens in the fourteen windows and 1681 with the
+short ones, and 202 ends and 129 middles, which take
 about five minutes: every frame of every screen is drawn by a software
 renderer, and three times slower under the race detector, which the census does not need, so
 the unit tests skip it there and CI and the sandbox take it in a step of its own. A new scene
-costs fourteen drawings and a new window 108, so weigh them; they are not worth a thread
+costs fourteen drawings at least (a dialog, 23 with its short windows, its ends and its middles), and a new window a drawing
+for each scene, so weigh them; they are not worth a thread
 more, as the renderer uses the cores already. The addresses that a computer has are told to
 the web interface by the test (`pair.HostOptions.Addresses`), an IPv4 and an IPv6 one of the
 ranges that are kept for documentation, so that the screen of the pairing is the same on every machine.
@@ -889,13 +893,15 @@ twenty of them breaks their budgets.
 
 Five more tests take the scenes in other windows, and in other text. `TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses` draws
 them in the font that the system gives for `sans-serif` and `monospace` (its log says which one that is),
-in three windows, about 20 s; `TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas` draws them in the same
+in three windows; `TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas` draws them in the same
 three windows in the three widest of the families that systems and desktops set their interface in (Verdana, DejaVu Sans,
-Geneva, Inter and the like, as the text engine measures them), and in Chinese in the widest of them, about a minute and a half;
-`TestTheScreensAreWithinTheBudgetsInATextThatIsWider` makes every text wider by letter spacing (`kit.Tracking`), by two fifths at every
-size of text, in ten windows, 390 screens in about a minute and a half; and
+Geneva, Inter and the like, as the text engine measures them), and in the three Chinese windows in the widest of them, twelve
+windows in all; `TestTheScreensAreWithinTheBudgetsInATextThatIsWider` makes every text wider by letter spacing (`kit.Tracking`), by
+two fifths at every size of text, in ten windows; and
 `TestTheScreensAreWithinTheBudgetsAtEverySizeOfText` takes the sizes of text that the census does not, 115, 130, 150 and 175 %,
-in four widths, in English and in Chinese, 1248 screens in about seven minutes. These three run only when asked, with
+in four widths, in English and in Chinese, 32 windows. Each draws every scene in each of its windows, with no short window, end
+or middle: the 111 scenes are 333 screens, 1332 at most (a system with fewer wide families has fewer), 1110 and 3552, twice
+the screens of the census. These three run only when asked, with
 `VFOX_PLUS_CENSUS_SWEEP=1 go test ./ui -run 'TestTheScreensAreWithinTheBudgets(AtEverySizeOfText|InTheWidestFonts|InATextThatIsWider)'`.
 `TestTheScreensAreWithinTheBudgetsMeasureWhatTheyDraw` is quick and always runs: it asks the text engine for the width of the labels of
 the navigation bar and draws them in a box of that width, which the census relies on to say that a label is cut.

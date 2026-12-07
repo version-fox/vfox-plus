@@ -278,18 +278,20 @@ and the next save that works, of a change that changes nothing too, writes it wi
 | `language`         | string          | `"system"`   | `system`, `english` or `simplifiedChinese`.                |
 | `vfoxExecutable`   | string          | absent       | Path of vfox on the computer; absent means "detect".       |
 | `extraEnvironment` | object          | `{}`         | Extra environment variables for vfox on the computer, e.g. mirrors. |
-| `environments`     | object          | absent       | The `vfoxExecutable` and `extraEnvironment` of the other [environments](environments.md), by their ID: `{"wsl:Ubuntu": {"extraEnvironment": {}}}`. |
+| `projects`         | array           | absent       | The folders of the [projects](ui-spec.md#projects) on the computer that the person added, in that order: `["/srv/payments-api"]`. An entry that is not text, is empty or is there already is left out. |
+| `environments`     | object          | absent       | The `vfoxExecutable`, `extraEnvironment` and `projects` of the other [environments](environments.md), by their ID: `{"wsl:Ubuntu": {"extraEnvironment": {}, "projects": ["/srv/payments-api"]}}`. |
 | `sshHosts`         | array           | absent       | The [SSH hosts](environments.md#ssh-hosts) that the person added, in that order: `[{"id": "ssh:0123456789ab", "name": "Build box", "destination": "ci@build.example.com", "port": 2222, "identityFile": "~/.ssh/build"}]`, where `port` and `identityFile` may be absent. An entry that is not valid is left out. |
 | `railExpanded`     | boolean         | `false`      | Whether the navigation rail shows its labels.              |
 | `overviewList`     | boolean         | `false`      | Whether the overview lists what is in use rather than drawing its [map](ui-spec.md#overview). |
+| `activityView`     | string          | absent       | How the overview pictures the installations on their way ([the activity](design-system.md#pictures)): `conveyor`, `orbit`, `loom`, `locks` or `rhythm`. Absent, or a mode that this version does not know, means `conveyor`. |
 | `lightweight`      | boolean         | `false`      | Closing the window leaves the application running without it, while other devices may connect. |
 | `webRemote`        | boolean         | `false`      | Let other devices on the network connect, over HTTPS: the Docker gateway, phones and other computers. |
 | `webInterface`, `remoteAccess` | boolean | absent | Retired: the application serves no web interface on its computer. Read only, so that they are dropped from the file, and never written. |
 | `webPort`          | integer         | absent       | The port that other devices connect to, from 1024 to 65535; absent means 8369. |
-| `webCertificate`, `webKey` | string  | absent       | The PEM files of the certificate and the private key that other devices get; absent means a certificate that the application makes for itself. |
 | `webPublicAddress` | string          | absent       | The address at which something else publishes the server for other devices, such as `https://vfox.example.com`: a reverse proxy, a tunnel or the gateway. Pairing links and the code then carry it. |
+| `webCertificate`, `webKey` | string  | absent       | The PEM files of the certificate and the private key that other devices get; absent means a certificate that the application makes for itself. |
 | `searches`         | object          | `{}`         | What was chosen to list for a plugin, by its name: `{"java": "tem"}`. The default has no entry. |
-| `updateMirror`     | string          | `""`         | Mirror prefix for GitHub, e.g. `https://gh-proxy.org/`. Empty means direct. Used for self-updates and plugin profiles. |
+| `updateMirror`     | string          | `""`         | Mirror prefix for GitHub, e.g. `https://gh-proxy.org/`. Empty means direct. Used for self-updates, for [installing vfox](ui-spec.md#installing-vfox) and for the online directory of plugin profiles. |
 
 Unknown keys must be preserved or ignored, never rejected.
 
@@ -346,7 +348,9 @@ and `TestDetectInstallation` lock the choice:
 | Linux, from the `.tar.gz` or built from source | `vfox-plus-<version>-linux-x64.tar.gz` / `vfox-plus-<version>-linux-arm64.tar.gz` |
 | Windows x64/arm64 | `vfox-plus_<version>_x64.msix` / `vfox-plus_<version>_arm64.msix`, else `vfox-plus_<version>.msixbundle` |
 
-The other assets of a release, the APK, the archive of the Windows executables and `vfxtool.exe`, are not offered: the check looks only at the names above.
+The other asset of a release, the APK of the phone app, is not offered: the check looks only at the names above. The
+files of a release are those that `vfxtool check-assets` takes (`shared/tooling/internal/release/assets.go`), which the
+[release](contributing.md#release) lists.
 
 A download keeps the name of its asset, which `apt` (it takes no file that does not
 end in `.deb`) and the installer of Windows go by. It goes into a new folder of the
@@ -476,7 +480,8 @@ Low memory use is a goal of the project. The application:
 - keeps the newest 500 lines of each finished task in memory (2000 while it
   streams) and forgets finished tasks past 50; a failed task keeps its full
   log on disk, pruned to the newest 20 files;
-- ships only the icons it uses (63 symbols, outlined and filled, about 70 KB of SVG, parsed when first drawn);
+- ships only the icons it uses, the symbols that `shared/icons.json` names, outlined and filled (about 1.1 KB of
+  SVG for each symbol), parsed when first drawn;
 - stops animations that are not visible, and draws no transitions on the desktop,
   whose layers stay allocated (see [the design system](design-system.md#motion));
 - frees what drawing grew the Go heap by two seconds after the last frame;
