@@ -20,7 +20,7 @@
 # tests of the icon in the tray meet the shell in it, and the pictures of the documentation are
 # taken in it (`vfxtool sandbox screenshots`). The build context is this directory; nothing is
 # copied into the image: vfxtool and the build of the application are mounted into it.
-FROM ubuntu:26.04
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # An Ubuntu archive mirror such as http://mirrors.aliyun.com/ubuntu/, if the
 # default archive is slow from where the image is built.

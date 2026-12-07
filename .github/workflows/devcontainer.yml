@@ -126,7 +126,7 @@ jobs:
         run: |
           devcontainer exec --workspace-folder . bash -eu <<'EOF'
           docker run --rm --volume "$PWD:/workdir" \
-            ghcr.io/igorshubovych/markdownlint-cli:v0.50.0@sha256:db7dcb73cd3163cc45854b60fc21eefe1ebe7fa52aad758706010b64a4778900 \
+            ghcr.io/igorshubovych/markdownlint-cli:v0.50.1@sha256:a5c590cf2782823187f45dc49c40c0e51c7343133b0a3a49b293767e58f88767 \
             --ignore-path .gitignore "**/*.md"
           docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0@sha256:cd89ccbbcba2e87d3fb0e34b156b1da208d6c5ac1ada4e2d335e920022c765b8 header check
           EOF
