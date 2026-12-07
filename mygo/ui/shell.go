@@ -249,10 +249,7 @@ func (a *App) layoutShell(k kit.Ctx) {
 		ID: "rail", Destinations: destinations, Selected: int(selected), OnSelect: onSelect,
 		Expanded: a.workspace.Settings.Settings().RailExpanded,
 		OnExpandedChange: func(expanded bool) {
-			a.workspace.Settings.Update(func(s settings.AppSettings) settings.AppSettings {
-				s.RailExpanded = expanded
-				return s
-			})
+			a.updateSettings(func(s *settings.AppSettings) { s.RailExpanded = expanded })
 		},
 		ExpandTooltip: a.T("navExpand"), CollapseTooltip: a.T("navCollapse"),
 	}

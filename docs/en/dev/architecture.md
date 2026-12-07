@@ -266,8 +266,11 @@ log says so, and the application starts with the defaults. Changes made at once 
 so that the file ends as the latest settings are. A change that cannot be saved, as in a folder that
 cannot be written in or on a full disk, is used all the same until the application ends: the desktop
 says that the settings could not be saved, and why (`settingsNotSaved`), instead of that they were,
-and the next save that works, of a change that changes nothing too, writes it with what changed since
-(`SettingsController.SaveError`).
+for every change that it makes, such as the labels of the rail, a project or the vfox that it is to run, and
+the next save that works, of a change that changes nothing too, writes it with what changed since
+(`SettingsController.SaveError`). An installation of vfox whose choice of the program cannot be saved
+ends as failed, with that reason (`SettingsNotSavedError`): vfox is installed and runs, and trying
+again saves it.
 
 | Key                | Type            | Default      | Meaning                                                    |
 | ------------------ | --------------- | ------------ | ---------------------------------------------------------- |

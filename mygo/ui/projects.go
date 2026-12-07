@@ -246,6 +246,7 @@ func (a *App) addProject(model *state.EnvModel, folder string, done func(error) 
 				a.notify(a.describeProjectError(err))
 			case err == nil:
 				model.Projects.Keep(found)
+				a.settingsSaved()
 				a.showProject(found)
 			}
 		})
@@ -288,6 +289,7 @@ func (a *App) projectHeader(k kit.Ctx, model *state.EnvModel, view projectView, 
 				ID: "more", Icon: "more", Tooltip: a.T("sdkMoreActions"), MenuAlignEnd: true,
 				Menu: []kit.MenuItem{{Label: a.T("projectsRemove"), Icon: "cancel", OnClick: func() {
 					model.Projects.Remove(view.ref.Path)
+					a.settingsSaved()
 					a.showProject("")
 				}}},
 			})

@@ -97,6 +97,13 @@ func (a *App) updateSettings(change func(s *settings.AppSettings)) bool {
 	return a.settingsSaved()
 }
 
+// updatePreference changes the settings of the environment of model, and tells the person
+// when they could not be saved, and why, as updateSettings does.
+func (a *App) updatePreference(model *state.EnvModel, change func(settings.EnvironmentSettings) settings.EnvironmentSettings) {
+	model.UpdatePreference(change)
+	a.settingsSaved()
+}
+
 // settingsSaved reports whether the file of the settings holds them as they are, and
 // tells the person when it does not, and why: a change is used until the
 // application ends all the same, and the next save that works writes it.
@@ -372,7 +379,7 @@ func (a *App) vfoxSection(k kit.Ctx) {
 // setExecutable sets the path of vfox in the environment of model, empty to detect
 // it.
 func (a *App) setExecutable(model *state.EnvModel, path string) {
-	model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+	a.updatePreference(model, func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
 		current.VfoxExecutable = path
 		return current
 	})

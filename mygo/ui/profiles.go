@@ -357,6 +357,7 @@ func (a *App) applySearch(d *detailState, value string) {
 		a.notify(describeError(err))
 		return
 	}
+	a.settingsSaved()
 	d.available = mui.ListState{}
 	d.controller.Versions.EnsureLoaded()
 	a.invalidate()

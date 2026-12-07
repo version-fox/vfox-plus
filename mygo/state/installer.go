@@ -368,7 +368,7 @@ func (i *VfoxInstaller) install(ctx context.Context, plan *InstallPlan) error {
 	if err != nil {
 		return fmt.Errorf("installing vfox into %s: %w", plan.Path, err)
 	}
-	i.use(plan.Path)
+	unsaved := i.use(plan.Path)
 	if availability := m.Vfox.Availability(); availability != VfoxReady {
 		reason := m.Vfox.Error()
 		if reason == nil {
@@ -376,15 +376,24 @@ func (i *VfoxInstaller) install(ctx context.Context, plan *InstallPlan) error {
 		}
 		return fmt.Errorf("vfox %s is installed, but cannot be used: %w", plan.Version, reason)
 	}
+	if unsaved != nil {
+		return fmt.Errorf("vfox %s is installed, and used until vfox+ ends, but %w", plan.Version, unsaved)
+	}
 	return nil
 }
 
 // use has the environment run the vfox at path, the one that was installed: it
 // forgets an executable that the person chose, and chooses path where the
-// environment would find another vfox before it.
-func (i *VfoxInstaller) use(path string) {
+// environment would find another vfox before it. The settings that it changed,
+// or that name path, are what the next start of the application runs: it fails
+// with a *SettingsNotSavedError where they cannot be saved, after it has tried
+// again to save what an earlier install could not, and the environment runs
+// path all the same until the application ends.
+func (i *VfoxInstaller) use(path string) error {
 	m := i.model
+	changed := false
 	choose := func(executable string) {
+		changed = true
 		m.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
 			current.VfoxExecutable = executable
 			return current
@@ -405,6 +414,17 @@ func (i *VfoxInstaller) use(path string) {
 		choose(path)
 		check()
 	}
+	if !changed && m.Preference().VfoxExecutable != path {
+		return nil
+	}
+	if !changed && m.Settings.SaveError() != nil {
+		// A change that changes nothing saves again what was not saved.
+		m.Settings.Update(func(current settings.AppSettings) settings.AppSettings { return current })
+	}
+	if err := m.Settings.SaveError(); err != nil {
+		return &SettingsNotSavedError{Err: err}
+	}
+	return nil
 }
 
 // writeProgram writes content as the program at path on the machine of the

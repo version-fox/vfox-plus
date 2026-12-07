@@ -78,7 +78,7 @@ func (a *App) unavailablePage(k kit.Ctx) {
 func (a *App) locateVfox() {
 	model := a.workspace.Local
 	a.choose(chooseOptions{Title: a.T("vfoxLocate"), Initial: "/usr/local/bin"}, func(path string) {
-		model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		a.updatePreference(model, func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
 			current.VfoxExecutable = path
 			return current
 		})

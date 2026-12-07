@@ -516,7 +516,7 @@ func (a *App) askExecutable(model *state.EnvModel) {
 		submit := func() {
 			closeDialog()
 			value := strings.TrimSpace(text)
-			model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+			a.updatePreference(model, func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
 				current.VfoxExecutable = value
 				return current
 			})

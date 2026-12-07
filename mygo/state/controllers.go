@@ -129,6 +129,19 @@ func (c *SettingsController) SaveError() error {
 	return c.saveErr
 }
 
+// SettingsNotSavedError is a change of the settings that is used, and that the store
+// does not hold (SettingsController.SaveError): it is gone when the application ends.
+type SettingsNotSavedError struct {
+	// Err is why the save failed.
+	Err error
+}
+
+func (e *SettingsNotSavedError) Error() string {
+	return "the settings could not be saved: " + e.Err.Error()
+}
+
+func (e *SettingsNotSavedError) Unwrap() error { return e.Err }
+
 // save has the store hold the latest settings, once the saves before it are done,
 // unless one of them wrote them already. A save that failed is made up for by the
 // next, which writes what changed since too.

@@ -21,6 +21,7 @@ package ui
 // (docs/en/dev/ui-spec.md#installing-vfox).
 
 import (
+	"errors"
 	"math"
 
 	mui "github.com/egoist/mygo/ui"
@@ -133,7 +134,14 @@ func (a *App) installContent(k kit.Ctx, model *state.EnvModel, current state.Ins
 			}
 			return
 		case state.InstallFailed:
-			body(describeError(current.Err), cs.Error)
+			var unsaved *state.SettingsNotSavedError
+			if errors.As(current.Err, &unsaved) && current.Plan != nil {
+				// vfox is installed and runs: what failed is keeping the choice of it.
+				body(a.T("installVfoxDone", "version", current.Plan.Version, "path", current.Plan.Path), cs.OnSurface)
+				body(a.T("settingsNotSaved", "reason", describeError(unsaved.Err)), cs.Error)
+			} else {
+				body(describeError(current.Err), cs.Error)
+			}
 		}
 		plan := current.Plan
 		if plan == nil {

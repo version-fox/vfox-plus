@@ -247,6 +247,7 @@ func (a *App) changeWeb(change func(*settings.AppSettings)) {
 	var certificate *pair.CertificateError
 	switch {
 	case err == nil:
+		a.settingsSaved()
 	case errors.As(err, &port):
 		a.notify(a.T("webPortRefused", "port", itoa(port.Port), "reason", port.Err.Error()))
 	case errors.As(err, &certificate):
