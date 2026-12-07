@@ -24,15 +24,14 @@ import (
 	"fmt"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
-	"github.com/version-fox/vfox-plus/shared/tooling/internal/measure"
 )
 
-const usage = "Usage: e2e-run <fake|real|python|plugins|measure|tray|tray-gnome> <application command...>"
+const usage = "Usage: e2e-run <fake|real|python|plugins|tray|tray-gnome> <application command...>"
 
 // IsValidScenario reports whether s names a known end-to-end scenario.
 func IsValidScenario(s string) bool {
 	switch s {
-	case "fake", "real", "python", "plugins", "measure", "tray", "tray-gnome":
+	case "fake", "real", "python", "plugins", "tray", "tray-gnome":
 		return true
 	default:
 		return false
@@ -47,8 +46,7 @@ func ValidateScenario(s string) error {
 	return nil
 }
 
-// Run implements `e2e-run <fake|real|python|plugins|measure|tray|tray-gnome> <app command...>`. The measure
-// scenario delegates to the measure package in-process.
+// Run implements `e2e-run <fake|real|python|plugins|tray|tray-gnome> <app command...>`.
 func Run(args []string) error {
 	if len(args) < 2 {
 		return errors.New(usage)
@@ -58,8 +56,6 @@ func Run(args []string) error {
 		return err
 	}
 	switch scenario {
-	case "measure":
-		return measure.Run(command)
 	case "fake":
 		return runFake(command)
 	case "python":
