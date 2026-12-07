@@ -395,6 +395,35 @@ package carries its own logos.
 Prefer the platform and the official libraries of a technology over third-party
 packages, and document why each dependency is needed next to its declaration.
 
+### Choosing a dependency
+
+Look for a library before writing the code, and write the code only when none
+fits. A third-party library is adopted when all of this holds:
+
+- its license is in Category A or B (above);
+- it has more than 1,000 stars on GitHub;
+- it has had a release in the last six months: a tag, a GitHub release or a
+  publish to its registry (the pseudo-version of a Go module is no release);
+- it is in wide use: more than 200,000 downloads in the last 30 days where its
+  registry counts them (npm, PyPI, crates.io; the pulls of Docker Hub for an
+  image), and where nothing counts them (Go modules, GitHub Actions, dev
+  container features) more than 1,000 dependents: the "Used by" of GitHub, or
+  for a Go module the "Imported by" of pkg.go.dev, all major versions together.
+
+The ecosystem of mygo is young, so a library that is listed on
+[awesomemygo.dev](https://awesomemygo.dev/), or that something listed there
+depends on, needs only a license in Category A or B and a look at its source
+for malicious behaviour (no `os/exec`, network access, `unsafe` or `init()`
+that it does not need, no binaries or encoded blobs, no advisories): its stars,
+its downloads and its releases do not count. Say which of the two rules a
+dependency meets in the comment next to its declaration.
+
+Meeting the rule does not make a library fit: one that is a thin wrapper over
+the standard library, that needs cgo (the application is built without it), or
+that is much heavier than the code it would replace, is not adopted. The rule
+is for a dependency that is added; those that are here already stay while they
+do their job.
+
 ## Memory
 
 Low memory use is a goal of the project. The application:
