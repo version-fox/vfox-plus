@@ -485,6 +485,46 @@ func TestTheJobsOfCISetUpTheGoOfAModule(t *testing.T) {
 	}
 }
 
+// A job that sets up the Go of the tooling builds vfxtool and no other module, so setup-go keys its cache, the modules and the
+// builds, on the go.sum of the tooling, which changes with what vfxtool depends on. Without a key setup-go looks for a go.mod at
+// the root of the repository, which has none, and only warns ("Restore cache failed: Dependencies file is not found"), as in the
+// lint of repository.yml, which had no cache; and a key on mygo/go.sum, as in sandboxes.yml and the publish job of release.yml,
+// restored the cache of the jobs of the application and did not change with the modules of vfxtool. A job may turn the cache
+// off instead, as the signing of the release does.
+func TestTheJobsThatBuildOnlyTheToolsCacheByTheirGoSum(t *testing.T) {
+	files, err := filepath.Glob(repositoryFile(".github", "workflows", "*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := 0
+	for _, file := range files {
+		name := filepath.Base(file)
+		for jobName, job := range readWorkflow(t, name).Jobs {
+			for _, step := range job.Steps {
+				module := fmt.Sprint(step.With["go-version-file"])
+				if !strings.HasPrefix(step.Uses, "actions/setup-go@") || !strings.HasSuffix(module, "shared/tooling/go.mod") {
+					continue
+				}
+				tools++
+				if fmt.Sprint(step.With["cache"]) == "false" {
+					continue
+				}
+				want := strings.TrimSuffix(module, "go.mod") + "go.sum"
+				switch path, ok := step.With["cache-dependency-path"]; {
+				case !ok:
+					t.Errorf("%s, job %s: setup-go sets up the Go of %s and caches without a key file, want cache-dependency-path %s",
+						name, jobName, module, want)
+				case fmt.Sprint(path) != want:
+					t.Errorf("%s, job %s: setup-go sets up the Go of %s and keys its cache on %q, want %s", name, jobName, module, path, want)
+				}
+			}
+		}
+	}
+	if tools < 5 {
+		t.Errorf("found %d steps of setup-go for the tooling: the test does not read the workflows as it should", tools)
+	}
+}
+
 // localActions returns the files of the actions of the repository that a step runs when it uses one (uses:
 // ./.github/actions/NAME): the action.yml of the action, and of those that its steps use.
 func localActions(t *testing.T, uses string) []string {

@@ -62,6 +62,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: shared/tooling/go.mod
+          cache-dependency-path: shared/tooling/go.sum
       - name: No AI agent co-authors
         # A commit carries the people who wrote and reviewed it (AGENTS.md). vfxtool check-coauthors
         # matches the names and the addresses that the tools write, whole, so that a person called
