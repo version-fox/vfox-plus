@@ -463,8 +463,10 @@ Each install that is offered is `<sdk>@<name>` (vfox writes the name of the SDK 
 spaces, the path, which may hold spaces and parentheses, and optionally two spaces and a note in
 parentheses. Without anything new vfox says `No new <sdk> installations found.` and exits with 0; with
 `Skipping` lines before it, too. A plugin without the `Detect` hook says
-`<sdk>: the plugin cannot detect SDKs installed elsewhere` and exits with 1. The names that a plugin
-returns are names that vfox takes (`^[A-Za-z0-9][A-Za-z0-9._+-]*$`, not `latest`). The plugins of the
+`<sdk>: the plugin cannot detect SDKs installed elsewhere` and exits with 1. The names that the plugins
+of the organisation return are names that vfox takes (`^[A-Za-z0-9][A-Za-z0-9._+-]*$`, not `latest`), but a
+plugin may return any text, such as `1.0 beta` or `17.0.2 (Oracle)`, which the application shows as it is
+and does not link under (see below). The plugins of the
 version-fox organisation that have the hook are vfox-clang, vfox-cmake, vfox-dart, vfox-deno,
 vfox-dotnet, vfox-elixir, vfox-erlang, vfox-etcd, vfox-flutter, vfox-golang, vfox-gradle, vfox-groovy,
 vfox-java, vfox-kotlin, vfox-maven, vfox-nodejs, vfox-php, vfox-python, vfox-scala and vfox-zig.
@@ -508,8 +510,9 @@ for an install comes first) and, for a plugin that is not added, its commands on
   `/opt/homebrew`, the home folder or a shim folder of Windows, is shown but not offered to be
   linked, since vfox would put all of its programs first on the PATH.
 - Linking proposes a name that no installed version has: the name of the plugin, or the version, then
-  `<version>-<source>`, and `system` without a version. The name is checked against the aliases as
-  above.
+  `<version>-<source>`, and `system` without a version, or with a version that no name that vfox takes
+  can be made of, then `<source>` and `<source>-2`. There is always one. The name is checked against the
+  aliases as above.
 - For a plugin that is not added, the application adds it with `vfox add <name>` and then links.
 
 CI looks for the SDKs that other tools installed on its runners on Linux, macOS and Windows, which

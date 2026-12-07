@@ -117,6 +117,31 @@ func TestAFoundSDKWhoseNameIsTakenIsLinkedUnderAnother(t *testing.T) {
 	ta.until("the link", func() bool { return ta.ran("link flutter@3.38.5-system /home/u/development/flutter") })
 }
 
+// A plugin may find an SDK whose version is no name that vfox takes, with a space
+// or parentheses: it is linked under one that vfox takes, alone and with others,
+// where the page ended with an index out of range.
+func TestAFoundSDKWhoseVersionIsNoNameIsLinkedUnderAValidOne(t *testing.T) {
+	runner := testsupport.SystemRunner()
+	detection := testsupport.FixtureOutput("detect-system-flutter", 1)
+	detection.Stdout = strings.Replace(detection.Stdout, "flutter@3.38.5  ", "flutter@3.38.5 (beta)  ", 1)
+	runner.On("link --detect flutter", detection)
+	// The installed flutter is called system already.
+	link := "link flutter@system-2 /home/u/development/flutter"
+	runner.On(link, core.ProcessOutput{Stdout: "Linked.\n"})
+	ta := systemApp(t, runner)
+	ta.openSystem()
+	ta.mustText("flutter 3.38.5 (beta)")
+	ta.button("Link")
+	ta.until("the link", func() bool { return ta.ran(link) })
+	ta.settle()
+	// So it is once it is selected, which the fake vfox did not link.
+	ta.item("Select flutter 3.38.5 (beta)")
+	ta.button("Link 1 selected")
+	ta.mustText("Link 1 SDK?")
+	ta.button("Link")
+	ta.until("the second link", func() bool { return len(runner.Calls(link)) == 2 })
+}
+
 // What the doctor finds says what the application can do about it, which asks
 // before it removes anything, and its details say what changed.
 func TestTheFindingsOfTheDoctorSayWhatCanBeDone(t *testing.T) {

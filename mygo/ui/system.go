@@ -48,11 +48,15 @@ func (f foundSDK) key() string { return f.plugin + "\x00" + f.install.Path }
 
 // request links the SDK under the name proposed, or the next that vfox takes.
 func (f foundSDK) request() state.LinkRequest {
-	names := state.LinkNames(f.install.Version, f.install.Sources)
-	if f.install.Name != "" {
-		names = append([]string{f.install.Name}, slices.DeleteFunc(names, func(name string) bool { return name == f.install.Name })...)
+	return state.LinkRequest{Names: f.install.LinkNames(), Path: f.install.Path}
+}
+
+// name is the name that linking the SDK proposes first, empty where it has none.
+func (f foundSDK) name() string {
+	if names := f.request().Names; len(names) > 0 {
+		return names[0]
 	}
-	return state.LinkRequest{Names: names, Path: f.install.Path}
+	return ""
 }
 
 // found are the SDKs that vfox can link, by SDK.
@@ -623,6 +627,11 @@ func (a *App) linkOne(model *state.EnvModel, f foundSDK) {
 		return
 	}
 	request := f.request()
+	if len(request.Names) == 0 {
+		// The person names the version, where no name can be proposed.
+		a.askLink(model, f.plugin, "", f.install.Path, a.T("installNameInvalid"))
+		return
+	}
 	name := request.Names[0]
 	// Where the name is refused, the next that is asked for is not the version,
 	// which is installed where the computer proposed another.
@@ -694,7 +703,7 @@ func (a *App) askLinkSelected(model *state.EnvModel, list []foundSDK) {
 	lines := make([]string, len(list))
 	var adding []string
 	for i, f := range list {
-		lines[i] = f.plugin + "@" + f.request().Names[0] + " ← " + f.install.Path
+		lines[i] = f.plugin + "@" + f.name() + " ← " + f.install.Path
 		if !f.added && !slices.Contains(adding, f.plugin) {
 			adding = append(adding, f.plugin)
 		}
@@ -723,7 +732,7 @@ func (a *App) askLinkSelected(model *state.EnvModel, list []foundSDK) {
 					if _, err := model.LinkFirst(f.plugin, f.request()); err != nil {
 						var problem *state.LinkNameError
 						if !errors.As(err, &problem) {
-							err = errors.New(f.plugin + "@" + f.request().Names[0] + ": " + describeError(err))
+							err = errors.New(f.plugin + "@" + f.name() + ": " + describeError(err))
 						}
 						problems = append(problems, err)
 						continue

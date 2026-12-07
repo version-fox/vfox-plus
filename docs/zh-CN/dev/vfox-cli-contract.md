@@ -359,8 +359,9 @@ Use the -y flag to link what was found in non-interactive environments
 
 提供的每个安装是 `<sdk>@<名称>`（vfox 用小写写 SDK 名）、两个空格、路径（可以含空格和括号），可选地再跟两个空格和
 括号里的说明。没有新发现时 vfox 说 `No new <sdk> installations found.` 并以 0 退出，之前可能有 `Skipping` 行。没有
-`Detect` 钩子的插件会说 `<sdk>: the plugin cannot detect SDKs installed elsewhere` 并以 1 退出。插件返回的名称都是
-vfox 接受的名称（`^[A-Za-z0-9][A-Za-z0-9._+-]*$`，且不是 `latest`）。version-fox 组织的插件中带这个钩子的有
+`Detect` 钩子的插件会说 `<sdk>: the plugin cannot detect SDKs installed elsewhere` 并以 1 退出。组织内插件返回的名称都是
+vfox 接受的名称（`^[A-Za-z0-9][A-Za-z0-9._+-]*$`，且不是 `latest`），但插件可能返回任意文本，例如 `1.0 beta` 或
+`17.0.2 (Oracle)`：应用照原样显示，但不用它作为链接的名称（见下文）。version-fox 组织的插件中带这个钩子的有
 vfox-clang、vfox-cmake、vfox-dart、vfox-deno、vfox-dotnet、vfox-elixir、vfox-erlang、vfox-etcd、vfox-flutter、
 vfox-golang、vfox-gradle、vfox-groovy、vfox-java、vfox-kotlin、vfox-maven、vfox-nodejs、vfox-php、vfox-python、
 vfox-scala 与 vfox-zig。夹具：`detect-system-*`。
@@ -391,7 +392,8 @@ WSL 发行版里 Windows 盘上的程序。
 - 已有链接版本指向其目录的安装不再列出。
 - 除 SDK 外还装着其他程序的目录（如 `/usr`、`/usr/local`、`/opt/homebrew`、主目录或 Windows 的 shim 目录）只显示、
   不提供链接，否则 vfox 会把整个目录的程序排到 PATH 最前面。
-- 链接时建议一个没有已安装版本使用的名称：插件给的名称或版本号，其次 `<版本>-<来源>`，没有版本时为 `system`。
+- 链接时建议一个没有已安装版本使用的名称：插件给的名称或版本号，其次 `<版本>-<来源>`；没有版本，或版本无法变成 vfox
+  接受的名称时，为 `system`，其次 `<来源>` 与 `<来源>-2`。总会有一个名称。
   名称照上文对照别名检查。
 - 插件未添加时，应用先运行 `vfox add <名称>`，再链接。
 

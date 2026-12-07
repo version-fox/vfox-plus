@@ -181,6 +181,55 @@ func TestLinkNames(t *testing.T) {
 	}
 }
 
+// A version that no name can be made of is as good as none for linking an
+// install: a plugin may find `1.0 beta`, and linking it must not end with no
+// name. The name that is proposed comes first.
+func TestAnInstallHasNamesToLinkWhateverItsVersion(t *testing.T) {
+	for _, c := range []struct {
+		install state.OutsideInstall
+		want    []string
+	}{
+		{state.OutsideInstall{Version: "1.0 beta", Sources: []string{"apt"}}, []string{"system", "apt", "apt-2"}},
+		{state.OutsideInstall{Version: "17.0.2 (Oracle)", Sources: []string{installs.SourcePlugin}}, []string{"system", "system-2", "system-3"}},
+		{state.OutsideInstall{Version: "_1"}, []string{"system", "system-2"}},
+		{state.OutsideInstall{Version: "二十一", Sources: []string{"nvm"}}, []string{"system", "nvm", "nvm-2"}},
+		{state.OutsideInstall{Version: "1.0", Sources: []string{"nvm"}}, []string{"1.0", "1.0-nvm", "1.0-nvm-2"}},
+		{state.OutsideInstall{Version: "1.0", Name: "1.0-nvm", Sources: []string{"nvm"}}, []string{"1.0-nvm", "1.0", "1.0-nvm-2"}},
+		{state.OutsideInstall{Version: "1 0", Name: "system-3"}, []string{"system-3", "system", "system-2", "system-4"}},
+	} {
+		got := c.install.LinkNames()
+		if len(got) == 0 || slices.ContainsFunc(got, func(name string) bool { return !vfox.IsValidLinkName(name) }) {
+			t.Errorf("%+v: %q", c.install, got)
+		}
+		if len(got) > len(c.want) {
+			got = got[:len(c.want)]
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%+v: %q", c.install, got)
+		}
+	}
+}
+
+// What a plugin finds may have a version that is no name that vfox takes: it is
+// shown as the plugin says it, and linking it proposes a name that vfox takes.
+func TestAnInstallWhoseVersionIsNoNameIsLinkedUnderAValidName(t *testing.T) {
+	list := "All installed sdk versions\n└─┬java\n  └──system (linked → /usr/lib/jvm/java-17)\n"
+	runner := testsupport.FixtureRunner().On("list", core.ProcessOutput{Stdout: list}).On("current", core.ProcessOutput{}).
+		On("link --detect java", core.ProcessOutput{ExitCode: 1, Stdout: "Found:\n" +
+			"  java@17.0.2 (Oracle)  /opt/oracle-17\n  java@1.0 beta  /opt/beta\n  java@_1  /opt/one\n  java@二十一  /opt/21\n",
+			Stderr: "Use the -y flag to link what was found in non-interactive environments\n"})
+	m := systemModel(t, runner, state.WorkspaceOptions{}, "/home/u")
+	<-m.System.Ensure()
+	// The installed version is called system already.
+	want := []string{
+		"java: 17.0.2 (Oracle) as system-2 in /opt/oracle-17 of vfox",
+		"java: 二十一 as system-3 in /opt/21 of vfox",
+		"java: 1.0 beta as system-4 in /opt/beta of vfox",
+		"java: _1 as system-5 in /opt/one of vfox",
+	}
+	waitFor(t, "the installs with valid names", func() bool { return reflect.DeepEqual(outside(m.System.Snapshot()), want) })
+}
+
 func TestAddingAPluginLinksItsInstalls(t *testing.T) {
 	var mu sync.Mutex
 	list := "All installed sdk versions\n└─┬maven\n  └──3.9.16\n"
