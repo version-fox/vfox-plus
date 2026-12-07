@@ -348,8 +348,9 @@ func ContentTag(files []string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil))[:12], nil
 }
 
-// BaseImageName tags the shared base image by its Dockerfile, the vfxtool
-// sources the tasks run through, and the vfox of the end-to-end tests.
+// BaseImageName tags the shared base image by its Dockerfile and what it copies
+// (baseImageFiles), the vfxtool sources the tasks run through, and the vfox of the
+// end-to-end tests.
 func BaseImageName(vfoxVersion, tag string) string {
 	return fmt.Sprintf("%s:%s-vfox-%s", baseImageName, tag, vfoxVersion)
 }
@@ -393,13 +394,28 @@ func toolingFiles(repo string) ([]string, error) {
 	return files, nil
 }
 
+// baseImageFiles are the files of the repository, by their paths from its root, that the base
+// image is made of: its Dockerfile, and what the Dockerfile copies from the build context
+// (shared/, with COPY or ADD). The tag of the image follows each of them: an image whose tag
+// does not change when one of them does is reused as it is, and the sandbox then runs the
+// change against the old file. TestTheTagOfTheBaseImageFollowsEveryFileThatItsDockerfileCopies
+// keeps the list whole.
+var baseImageFiles = []string{
+	"shared/sandbox/base.Dockerfile",
+	"shared/scripts/download-release-asset.sh",
+}
+
 // baseImage returns the tag of the shared base image.
 func (s *session) baseImage() (string, error) {
 	files, err := toolingFiles(s.repo)
 	if err != nil {
 		return "", err
 	}
-	files = append([]string{filepath.Join(s.repo, "shared", "sandbox", "base.Dockerfile")}, files...)
+	var inputs []string
+	for _, name := range baseImageFiles {
+		inputs = append(inputs, filepath.Join(s.repo, filepath.FromSlash(name)))
+	}
+	files = append(inputs, files...)
 	tag, err := ContentTag(files)
 	if err != nil {
 		return "", err

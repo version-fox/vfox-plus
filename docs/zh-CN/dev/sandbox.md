@@ -16,7 +16,11 @@
 ## 沙箱如何工作
 
 - 镜像在基础镜像上分层。标签取 Dockerfile、锁定版本（`mygo/versions.env`）、vfxtool
-  源码与父镜像的哈希，一变即重建。
+  源码与父镜像的哈希，一变即重建。基础镜像的标签取它的 Dockerfile、Dockerfile 复制的
+  文件（`shared/scripts/download-release-asset.sh`）、vfxtool 源码的哈希与 vfox 的版本，
+  所以这个脚本的修复由下一次运行来试，而不是沿用仍带着旧脚本的镜像。
+- 界面普查（`vfxtool sandbox census <组>`，以及 `all`）与 CI 的作业一样用 `-v` 运行它的测试，
+  没有画出任何屏幕就失败：对 `go test` 来说，匹配不到任何测试的模式也算通过。
 - 每个任务在新容器跑，仓库只读挂载于 `/src`，复制后以 `tester` 在副本工作。结果进
   `dist/sandbox/mygo/<任务>/`。
 - 任务先删上一次运行的结果。rootless Docker 下 `tester` 写的文件属于宿主机上的从属用户，

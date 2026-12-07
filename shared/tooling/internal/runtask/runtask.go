@@ -27,6 +27,7 @@ package runtask
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -243,8 +244,7 @@ func Run(args []string) error {
 		if err := prepareLight(); err != nil {
 			return err
 		}
-		// The census of one group, without the race detector, as mygo.yml takes it: the sizes of text too (VFOX_PLUS_CENSUS_SWEEP).
-		return asTester(app, append(append([]string{}, goOffline...), "env", "VFOX_PLUS_CENSUS_SWEEP=1", "go", "test", "./ui", "-run", censusTests[group], "-count=1", "-timeout", "40m")...)
+		return census(os.Stdout, app, group)
 	}
 
 	switch task {
@@ -574,6 +574,59 @@ func Run(args []string) error {
 	default:
 		return fmt.Errorf("Unknown task: %s. Use vfxtool sandbox.", task)
 	}
+}
+
+// goTest starts the `go test` of the census, as tester. It is a variable so that a test can
+// stand in for it.
+var goTest = testerCommand
+
+// census takes the census of the screens of a group in the directory of the application, as the
+// job of mygo.yml does: without the race detector, with the sizes of text too
+// (VFOX_PLUS_CENSUS_SWEEP), and with -v, so that it can tell that a screen was drawn. What go test says
+// goes to out. A pattern that matches no test, or no subtest of the tests that it matches, passes
+// without one, and a group that drew none has not taken the census.
+func census(out io.Writer, app, group string) error {
+	pattern := censusTests[group]
+	watch := &screenWatch{out: out}
+	cmd := goTest(append(append([]string{}, goOffline...), "env", "VFOX_PLUS_CENSUS_SWEEP=1",
+		"go", "test", "./ui", "-run", pattern, "-count=1", "-timeout", "40m", "-v")...)
+	cmd.Dir = app
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = watch
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return err
+	}
+	if !watch.seen {
+		return fmt.Errorf("the pattern of the group %s runs no screen: %s", group, pattern)
+	}
+	return nil
+}
+
+// screenWatch passes on the output of `go test -v` of the census, and looks in it for the line that says
+// that a screen was begun: `=== RUN   TestName/screen`, the line of a subtest, where
+// .github/workflows/mygo.yml looks for `=== RUN .*/`.
+type screenWatch struct {
+	out     io.Writer
+	partial []byte
+	seen    bool
+}
+
+func (w *screenWatch) Write(p []byte) (int, error) {
+	n, err := w.out.Write(p)
+	data := append(w.partial, p[:n]...)
+	for {
+		end := bytes.IndexByte(data, '\n')
+		if end < 0 {
+			break
+		}
+		if rest, ok := bytes.CutPrefix(data[:end], []byte("=== RUN ")); ok && bytes.Contains(rest, []byte("/")) {
+			w.seen = true
+		}
+		data = data[end+1:]
+	}
+	w.partial = append([]byte(nil), data...)
+	return n, err
 }
 
 // asTester runs a command as tester in a directory, with HOME set like
