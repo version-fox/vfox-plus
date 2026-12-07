@@ -81,7 +81,9 @@ type InstallPlan struct {
 	// Commands are the other ways to install vfox, which a person runs in a
 	// terminal of the environment: the install script of vfox and the package
 	// managers that the environment has, those that need no administrator
-	// first.
+	// first. The install script says whether the update mirror of the settings
+	// serves it (Mirrored) or is left out, as it is not an https address
+	// (MirrorLeftOut).
 	Commands []vfoxinstall.Command
 
 	directory, goos string

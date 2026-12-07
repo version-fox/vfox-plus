@@ -522,9 +522,12 @@ which `HEAD`, answered 405 otherwise, tells without starting anything.
   ([the contract](vfox-cli-contract.md#installing-vfox) lists them): `id` names the way (`script`, the install script of
   vfox, `homebrew`, `scoop`, `winget`, `apt`, `dnf`, `yum` or `aur`); `administrator` is true for a way that needs an
   administrator, which the clients keep behind a "more ways"; `unsigned` is true where the repository that it adds signs
-  nothing; `mirrored` is true for a script and a download that come through the update mirror of the settings. What is
-  false is left out. An older vfox+ sends neither `id`, `administrator` nor `mirrored`, so a client lists its commands as it
-  listed them, without saying that they need no administrator; a client that does not know a field ignores it.
+  nothing; `mirrored` is true for a script and a download that come through the update mirror of the settings, and
+  `mirrorLeftOut` for the install script where the settings have an update mirror that is not an `https://` address, which
+  the script does not go through: it comes from GitHub. What is false is left out. An older vfox+ sends neither `id`,
+  `administrator` nor `mirrored`, so a client lists its commands as it listed them, without saying that they need no
+  administrator, and one that sends them without `mirrorLeftOut` says nothing of a mirror that it leaves out; a client that
+  does not know a field ignores it.
 - An environment that is stopped is not started: planning there fails.
 
 ## Health

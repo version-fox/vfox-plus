@@ -91,9 +91,58 @@ func TestWebInstallerInstallsTheReleaseThatItPlanned(t *testing.T) {
 // the update mirror of the settings serves it. What is false is left out, as before, so that an older client reads it as it
 // did.
 func TestWebInstallerAnswersTheWaysToInstallInATerminal(t *testing.T) {
+	dto, text := answeredWays(t, "https://gh-proxy.org/")
+	var got []string
+	for _, command := range dto.Plan.Commands {
+		got = append(got, command.ID)
+	}
+	if !slices.Equal(got, []string{"script", "homebrew", "apt"}) {
+		t.Fatalf("%q in %s", got, text)
+	}
+	script, brew, apt := dto.Plan.Commands[0], dto.Plan.Commands[1], dto.Plan.Commands[2]
+	if script.Administrator || !script.Mirrored || script.MirrorLeftOut || script.Unsigned || !strings.Contains(script.Script, "--user --version 1.1.0 ") ||
+		!strings.Contains(script.Script, "https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh") {
+		t.Errorf("%+v", script)
+	}
+	if brew.Administrator || brew.Mirrored || brew.Unsigned || brew.Script != "brew install vfox" || brew.Manager != "Homebrew" {
+		t.Errorf("%+v", brew)
+	}
+	if !apt.Administrator || !apt.Unsigned || apt.Mirrored || apt.Manager != "apt" {
+		t.Errorf("%+v", apt)
+	}
+	// What is false is not said.
+	if strings.Count(text, `"administrator"`) != 1 || strings.Count(text, `"unsigned"`) != 1 || strings.Count(text, `"mirrored"`) != 1 ||
+		strings.Contains(text, `"mirrorLeftOut"`) {
+		t.Errorf("%s", text)
+	}
+}
+
+// An update mirror of the settings that is not an https address does not serve the install script, which comes from
+// GitHub, and the answer says that the mirror is left out, on the script alone, so that a client tells the person who set
+// it. Without a mirror, nothing is said of one.
+func TestWebInstallerSaysThatTheScriptLeavesOutAnHTTPMirror(t *testing.T) {
+	const github = "https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)"
+	dto, text := answeredWays(t, "http://gh-proxy.org/")
+	script := dto.Plan.Commands[0]
+	if script.ID != "script" || !script.MirrorLeftOut || script.Mirrored || !strings.HasSuffix(script.Script, github) {
+		t.Errorf("%+v in %s", script, text)
+	}
+	if strings.Count(text, `"mirrorLeftOut":true`) != 1 || strings.Contains(text, `"mirrored"`) || strings.Contains(text, "http://") {
+		t.Errorf("%s", text)
+	}
+	dto, text = answeredWays(t, "")
+	if script := dto.Plan.Commands[0]; script.MirrorLeftOut || script.Mirrored || strings.Contains(text, `"mirror`) {
+		t.Errorf("%+v in %s", script, text)
+	}
+}
+
+// answeredWays is the answer of the web server of a machine of Linux with bash, curl, Homebrew and apt, whose settings have
+// mirror as their update mirror, once the installer has planned, and its text.
+func answeredWays(t *testing.T, mirror string) (pair.InstallerDTO, string) {
+	t.Helper()
 	releases := testsupport.VfoxReleases(t, "amd64", []byte("#!/bin/sh\n"), nil)
 	app := settings.DefaultSettings()
-	app.UpdateMirror = "https://gh-proxy.org/"
+	app.UpdateMirror = mirror
 	workspace := state.NewWorkspace(state.WorkspaceOptions{
 		Runner: testsupport.FixtureRunner(), SettingsStore: settings.NewMemorySettingsStore(app),
 		Environment: map[string]string{"HOME": t.TempDir()}, OS: "linux", FindInstalls: fakemachine.None,
@@ -121,28 +170,10 @@ func TestWebInstallerAnswersTheWaysToInstallInATerminal(t *testing.T) {
 		}
 		decodeJSON(t, text, &dto)
 	}
-	var got []string
-	for _, command := range dto.Plan.Commands {
-		got = append(got, command.ID)
+	if dto.Plan == nil || len(dto.Plan.Commands) == 0 {
+		t.Fatalf("no ways in %s", text)
 	}
-	if !slices.Equal(got, []string{"script", "homebrew", "apt"}) {
-		t.Fatalf("%q in %s", got, text)
-	}
-	script, brew, apt := dto.Plan.Commands[0], dto.Plan.Commands[1], dto.Plan.Commands[2]
-	if script.Administrator || !script.Mirrored || script.Unsigned || !strings.Contains(script.Script, "--user --version 1.1.0 ") ||
-		!strings.Contains(script.Script, "https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh") {
-		t.Errorf("%+v", script)
-	}
-	if brew.Administrator || brew.Mirrored || brew.Unsigned || brew.Script != "brew install vfox" || brew.Manager != "Homebrew" {
-		t.Errorf("%+v", brew)
-	}
-	if !apt.Administrator || !apt.Unsigned || apt.Mirrored || apt.Manager != "apt" {
-		t.Errorf("%+v", apt)
-	}
-	// What is false is not said.
-	if strings.Count(text, `"administrator"`) != 1 || strings.Count(text, `"unsigned"`) != 1 || strings.Count(text, `"mirrored"`) != 1 {
-		t.Errorf("%s", text)
-	}
+	return dto, text
 }
 
 // A release that cannot be looked for is answered until a client asks to look again: clients read where installing stands

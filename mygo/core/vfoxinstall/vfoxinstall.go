@@ -232,6 +232,10 @@ type Command struct {
 	// Mirrored reports that the script and what it downloads come through the update
 	// mirror of the settings, which is trusted with them.
 	Mirrored bool
+	// MirrorLeftOut reports that the settings have an update mirror that the script
+	// does not go through, as it is not an https address: the script and what it
+	// downloads come from GitHub, which the person who set the mirror is told.
+	MirrorLeftOut bool
 }
 
 // Options are what the commands depend on besides the programs that a machine has.
@@ -328,8 +332,8 @@ func Commands(goos string, has func(program string) bool, options Options) []Com
 // version that the person is shown. It downloads into the folder that it runs in,
 // so it runs in a new one. A mirror is told both where the script is and where it
 // downloads from, as vfox documents it, when it is an https address (see
-// mirrorPrefix); the script checks no digest of the download, which the application
-// does.
+// mirrorPrefix), and is left out otherwise, which the command says; the script
+// checks no digest of the download, which the application does.
 func scriptCommand(has func(program string) bool, options Options) (Command, bool) {
 	var fetch string
 	switch {
@@ -354,24 +358,26 @@ func scriptCommand(has func(program string) bool, options Options) (Command, boo
 	}
 	return Command{
 		ID: WayScript, Manager: "install script", Mirrored: mirrored,
-		Script: `(cd "$(mktemp -d)" && ` + fetch + " " + quote(source) + " | bash -s -- " + arguments + ")",
+		MirrorLeftOut: !mirrored && strings.TrimSpace(options.Mirror) != "",
+		Script:        `(cd "$(mktemp -d)" && ` + fetch + " " + quote(source) + " | bash -s -- " + arguments + ")",
 	}, true
 }
 
 // mirrorPrefix is the prefix of the update mirror of the settings as the script takes
-// it: an https address without a space or a control character; none otherwise. What
-// the script is given is piped into bash as it is and checked by no digest, so it is
-// not fetched over a channel that anyone on the path can change: a mirror at an
+// it: an https address without a space or a control character, its scheme written
+// as https whatever case the settings give it, as a scheme has none; none otherwise.
+// What the script is given is piped into bash as it is and checked by no digest, so
+// it is not fetched over a channel that anyone on the path can change: a mirror at an
 // http address, which the settings accept for the downloads that the application
 // checks by their digest, is as no mirror here, and the command goes to GitHub.
 func mirrorPrefix(prefix string) (string, bool) {
 	prefix = strings.TrimSpace(prefix)
 	scheme, rest, found := strings.Cut(prefix, "://")
-	if !found || scheme != "https" || rest == "" ||
+	if !found || !strings.EqualFold(scheme, "https") || rest == "" ||
 		strings.ContainsFunc(prefix, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return "", false
 	}
-	return prefix, true
+	return "https://" + rest, true
 }
 
 // safeWord reports whether word is a tag or a version that goes into an address and

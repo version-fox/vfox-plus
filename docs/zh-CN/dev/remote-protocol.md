@@ -396,8 +396,10 @@ vfox 进程运行时另持跨进程文件锁，两个用户的应用、或两个
 - `plan.path` 已有文件时 `plan.replaces` 为 true。`plan.commands` 是安装 vfox 的其他方式，供在环境的终端里运行，不需要管理员的
   在前（[约定](vfox-cli-contract.md#安装-vfox)列出了它们）：`id` 是方式的名称（`script` 为 vfox 的安装脚本，其余为 `homebrew`、
   `scoop`、`winget`、`apt`、`dnf`、`yum`、`aur`）；需要管理员的方式 `administrator` 为 true，客户端把它们收在“更多方式”后面；
-  所添加的仓库不签名时 `unsigned` 为 true；脚本及其下载经由设置里的更新镜像时 `mirrored` 为 true。为 false 的字段不发送。旧版本
-  vfox+ 不发 `id`、`administrator` 与 `mirrored`，所以客户端照旧列出它的命令，不说它们不需要管理员；不认识某个字段的客户端忽略它。
+  所添加的仓库不签名时 `unsigned` 为 true；脚本及其下载经由设置里的更新镜像时 `mirrored` 为 true；设置里的更新镜像不是 `https://`
+  地址、安装脚本因而不经由它时，该脚本的 `mirrorLeftOut` 为 true：脚本取自 GitHub。为 false 的字段不发送。旧版本 vfox+ 不发
+  `id`、`administrator` 与 `mirrored`，所以客户端照旧列出它的命令，不说它们不需要管理员；发这些字段而不发 `mirrorLeftOut` 的
+  vfox+ 不说明它没有采用的镜像；不认识某个字段的客户端忽略它。
 - 停止的环境不会被启动：在那里制定计划会失败。
 
 ## 健康检查
