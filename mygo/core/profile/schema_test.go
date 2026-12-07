@@ -16,12 +16,14 @@ package profile
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -181,6 +183,56 @@ func TestTheSchemaTakesThePathsOfTheInstallsOfTheProfiles(t *testing.T) {
 	}
 	if checked < 100 {
 		t.Errorf("only %d paths of installs were checked", checked)
+	}
+}
+
+// The patterns of the schema refuse in a name and in an address the characters that the reader refuses there, and no
+// other: each character of the BMP, and a sample beyond it, between two letters of the name of a shorthand, of an
+// argument of a search and of the name of a version file, and at the end of an https address. They list the spaces and
+// the control characters of Unicode that the reader refuses (unicode.IsSpace and unicode.IsControl) rather than use
+// \s, which is ASCII in RE2, with which the lint validates, and all of Unicode in ECMA-262, with which editors do. An
+// address is also a URI that url.Parse reads, as the lint asserts its format.
+func TestThePatternsOfTheSchemaRefuseTheCharactersThatTheReaderRefuses(t *testing.T) {
+	schema := readSchema(t)
+	pattern := func(name string) *regexp.Regexp {
+		t.Helper()
+		expr, err := regexp.Compile(schema.at(t, "#/$defs/"+name)["pattern"].(string))
+		if err != nil {
+			t.Fatalf("$defs/%s: %v", name, err)
+		}
+		return expr
+	}
+	argument, shorthand, versionFile, https := pattern("versionName"), pattern("shorthandName"), pattern("versionFile"), pattern("https")
+	checked := 0
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if r >= 0xd800 && r <= 0xdfff || r > 0xffff && r%0x1001 != 0 {
+			continue // A surrogate is no character of a string, and beyond the BMP a sample is enough.
+		}
+		checked++
+		name := "a" + string(r) + "b"
+		// An argument of a search has no @ in the schema either, which the reader does not ask of it.
+		if taken, read := argument.MatchString(name), isArgument(name) && r != '@'; taken != read {
+			t.Errorf("$defs/versionName %q: the schema takes it: %v, the reader: %v", name, taken, read)
+		}
+		if taken, read := shorthand.MatchString(name), isVersionName(name); taken != read {
+			t.Errorf("$defs/shorthandName %q: the schema takes it: %v, the reader: %v", name, taken, read)
+		}
+		raw, err := json.Marshal(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, read := (&parser{}).fileName("", raw)
+		if taken := versionFile.MatchString(name); taken != read {
+			t.Errorf("$defs/versionFile %q: the schema takes it: %v, the reader: %v", name, taken, read)
+		}
+		address := "https://example.com/a" + string(r)
+		_, err = url.Parse(address)
+		if taken, read := https.MatchString(address) && err == nil, isSecureAddress(address); taken != read {
+			t.Errorf("$defs/https %q: the schema takes it: %v, the reader: %v", address, taken, read)
+		}
+	}
+	if checked < 0x10000-0x800 {
+		t.Errorf("only %d characters were checked", checked)
 	}
 }
 

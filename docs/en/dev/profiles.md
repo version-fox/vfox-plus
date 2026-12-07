@@ -88,7 +88,8 @@ good in it that section, which then comes from the next source.
 
 **Texts** are a string, which every language shows, or an object by language:
 `{"en": "Mirror", "zh": "镜像"}`. The application has English and Simplified
-Chinese; English is shown where Chinese is missing.
+Chinese; English is shown where Chinese is missing. The English text may be
+empty only beside a Chinese one, which is then shown for it.
 
 **Platforms.** Most parts of a list take `"when": {"os": [...], "arch": [...]}`,
 as `GOOS` and `GOARCH` name them (a string or a list; a missing list stands for
@@ -201,10 +202,12 @@ A profile is data, held to the same rules wherever it comes from:
   [security.go](../../../mygo/core/profile/security.go). Such settings belong to
   the environment variables of the settings, where the user types them.
 - Documentation links and the preset addresses of `url` variables are
-  `https://` only. Search choices and shorthands are single arguments: no
-  leading `-` and no spaces. A shorthand is a version that vfox installs, so it
-  has no `@` either, and is not a path: no `/` and no `\`, and not `.` or `..`
-  (see [the CLI contract](vfox-cli-contract.md#process)).
+  `https://` only, with a host and without a space or a control character.
+  Search choices and shorthands are single arguments: no leading `-`, and no
+  space or control character, of ASCII or of Unicode. A shorthand is a version
+  that vfox installs, so it has no `@` either, and is not a path: no `/` and no
+  `\`, and not `.` or `..` (see [the CLI contract](vfox-cli-contract.md#process)).
+  The name of a version file has no control character.
 - A value that the application did not ship, from the plugin, the directory or a
   file of the user, is shown and confirmed before it is set. Typing a value is
   the user's own choice and asks nothing.
@@ -258,5 +261,12 @@ address fails the lint, and nothing is fetched for it. A `pattern` of the schema
 there by the regular expressions of Go (RE2), and in an editor by those of ECMA-262, so it
 has no lookahead or lookbehind, which RE2 does not have: `not` says what a pattern would need
 one for, as `shorthandName` does of `.` and `..`, and the paths of an install of a part `..`
-(`leavesItsFolder`). Tests hold the schema to the parser for the paths of an install
-(`core/profile`) and for the names of shorthands (`core/profile/cmd/profilelint`).
+(`leavesItsFolder`). Nor does it use `\s`, which is the spaces of ASCII in RE2 and those of
+Unicode in ECMA-262, or a class of Unicode: the spaces and the control characters that the
+reader refuses (U+0000 to U+0020, U+007F to U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029,
+U+202F, U+205F and U+3000) are listed in a class, each written as the JSON escape of its code
+point, which the decoder of JSON turns into the character before an engine reads the pattern,
+so that RE2 and ECMA-262, with the flag `u` and without it, read it alike. Tests hold the
+schema to the reader for the paths of an install and for every character of the BMP in a name
+and in an address (`core/profile`), and for a table of names, texts and addresses through the
+validator (`core/profile/cmd/profilelint`).

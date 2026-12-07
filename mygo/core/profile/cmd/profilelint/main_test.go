@@ -199,34 +199,127 @@ func TestRunSaysWhyEveryChoiceOfTheSchemaRefusesAValue(t *testing.T) {
 	}
 }
 
-// The schema takes the names of shorthands that the reader takes, and no other: a name is not `.` or `..`, which
-// the schema says with `not` rather than with a lookahead, which the regular expressions of Go (RE2) do not have.
-func TestTheSchemaTakesTheShorthandsThatTheReaderTakes(t *testing.T) {
+// with is the name ab with the character r between its letters.
+func with(r rune) string {
+	return "a" + string(r) + "b"
+}
+
+// The schema takes what the reader takes, and refuses what the reader refuses, wherever JSON Schema can say it:
+//
+//   - the name of a shorthand and an argument of a search have no space and no control character, of ASCII or of
+//     Unicode, and the name of a version file no control character, which a pattern lists, as \s is ASCII in RE2 and
+//     all of Unicode in ECMA-262;
+//   - the name of a shorthand is not `.` or `..`, which the schema says with `not` rather than with a lookahead, which
+//     RE2 does not have;
+//   - a text by language has an English text, or else a Chinese one, which stands for it;
+//   - an https address has a host, and no space or control character.
+func TestTheSchemaTakesWhatTheReaderTakes(t *testing.T) {
 	schema, err := readSchema(schemaFile)
 	if err != nil {
 		t.Fatal(err)
 	}
+	text := map[string]string{"en": "A version", "zh": "一个版本"}
+	// in is a profile with the value as the part that a row checks.
+	in := map[string]func(value any) map[string]any{
+		"shorthand": func(value any) map[string]any {
+			return map[string]any{"shorthands": []any{map[string]any{"name": value, "meaning": text}}}
+		},
+		"choice": func(value any) map[string]any {
+			return map[string]any{"search": map[string]any{"label": text, "default": value,
+				"choices": []any{map[string]any{"value": value}}}}
+		},
+		"version file": func(value any) map[string]any { return map[string]any{"legacyFiles": []any{value}} },
+		"guide":        func(value any) map[string]any { return map[string]any{"guide": value} },
+		"tip":          func(value any) map[string]any { return map[string]any{"tips": []any{value}} },
+		"link": func(value any) map[string]any {
+			return map[string]any{"docs": []any{map[string]any{"title": text, "url": value}}}
+		},
+		"mirror": func(value any) map[string]any {
+			return map[string]any{"variables": []any{map[string]any{"key": "DEMO_MIRROR", "label": text, "help": text,
+				"presets": []any{map[string]any{"value": value}}}}}
+		},
+	}
 	for _, test := range []struct {
-		name  string
+		part  string
+		value any
 		taken bool
 	}{
-		{"latest", true},
-		{"21", true},
-		{"lts.x", true},
-		{".x", true},
-		{"x..", true},
-		{"...", true},
-		{".", false},
-		{"..", false},
-		{"-x", false},
-		{"a b", false},
-		{"a@b", false},
-		{"a/b", false},
-		{`a\b`, false},
-		{"", false},
+		{"shorthand", "latest", true},
+		{"shorthand", "21", true},
+		{"shorthand", "lts.x", true},
+		{"shorthand", ".x", true},
+		{"shorthand", "x..", true},
+		{"shorthand", "...", true},
+		{"shorthand", "版本", true},
+		{"shorthand", with(0x200b), true}, // A zero-width space is no space to the reader.
+		{"shorthand", ".", false},
+		{"shorthand", "..", false},
+		{"shorthand", "-x", false},
+		{"shorthand", "a b", false},
+		{"shorthand", "a@b", false},
+		{"shorthand", "a/b", false},
+		{"shorthand", `a\b`, false},
+		{"shorthand", "", false},
+		{"shorthand", with(0x09), false},   // A tab.
+		{"shorthand", with(0x01), false},   // A control character of ASCII.
+		{"shorthand", with(0x7f), false},   // Delete.
+		{"shorthand", with(0x85), false},   // The next line of C1, a control character and a space.
+		{"shorthand", with(0xa0), false},   // A no-break space.
+		{"shorthand", with(0x2009), false}, // A thin space.
+		{"shorthand", with(0x2028), false}, // The separator of lines.
+		{"shorthand", with(0x3000), false}, // The ideographic space.
+		{"shorthand", string(rune(0xa0)) + "21", false},
+
+		{"choice", "tem", true},
+		{"choice", "版本", true},
+		{"choice", "-x", false},
+		{"choice", "a b", false},
+		{"choice", with(0x1b), false},   // Escape.
+		{"choice", with(0xa0), false},   // A no-break space.
+		{"choice", with(0x1680), false}, // The ogham space mark.
+		{"choice", with(0x205f), false}, // The medium mathematical space.
+		{"choice", with(0x3000), false}, // The ideographic space.
+
+		{"version file", ".nvmrc", true},
+		{"version file", "my version", true}, // A space is a character of the name of a file.
+		{"version file", with(0xa0), true},
+		{"version file", "版本.txt", true},
+		{"version file", "", false},
+		{"version file", with(0x0a), false}, // A new line.
+		{"version file", with(0x85), false},
+		{"version file", with(0x9f), false},
+
+		{"guide", "Read the guide", true},
+		{"guide", map[string]string{"en": "Read the guide", "zh": "阅读指南"}, true},
+		{"guide", map[string]string{"en": "", "zh": "阅读指南"}, true}, // The Chinese text stands for the English one.
+		{"guide", "", false},
+		{"guide", map[string]string{"en": ""}, false},
+		{"guide", map[string]string{"en": "", "zh": ""}, false},
+		{"tip", map[string]string{"en": "Install a version first", "zh": "先安装一个版本"}, true},
+		{"tip", map[string]string{"en": "", "zh": "先安装一个版本"}, true},
+		{"tip", map[string]string{"en": ""}, false},
+
+		{"link", "https://example.com", true},
+		{"link", "https://example.com/docs", true},
+		{"link", "https://example.com/文档", true},
+		{"link", "https://example.com/a?b#c", true},
+		{"link", "https://user@example.com/docs", true},
+		{"link", "https://example.com/a b", false},
+		{"link", "https://example.com/" + with(0x01), false},
+		{"link", "https://example.com/" + with(0xa0), false},
+		{"link", "https://example.com/" + with(0x3000), false},
+		{"link", "https://", false},
+		{"link", "https:///docs", false},
+		{"link", "https://?docs", false},
+		{"link", "https://user@/docs", false},
+		{"link", "http://example.com/docs", false},
+		{"mirror", "https://mirror.example.com/dist", true},
+		{"mirror", "https://mirror.example.com/a b", false},
+		{"mirror", "https://#dist", false},
 	} {
-		content, err := json.Marshal(map[string]any{"schema": 2, "plugin": "demo",
-			"shorthands": []any{map[string]any{"name": test.name, "meaning": map[string]string{"en": "A version", "zh": "一个版本"}}}})
+		document := in[test.part](test.value)
+		document["schema"], document["plugin"] = 2, "demo"
+		content, err := json.Marshal(document)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -235,10 +328,10 @@ func TestTheSchemaTakesTheShorthandsThatTheReaderTakes(t *testing.T) {
 			read = read && problem.Warning
 		}
 		if read != test.taken {
-			t.Errorf("%q: the reader takes it: %v, want %v", test.name, read, test.taken)
+			t.Errorf("%s %q: the reader takes it: %v, want %v", test.part, test.value, read, test.taken)
 		}
 		if problems := schema.check(content); (len(problems) == 0) != test.taken {
-			t.Errorf("%q: the schema takes it: %v, want %v (%v)", test.name, len(problems) == 0, test.taken, problems)
+			t.Errorf("%s %q: the schema takes it: %v, want %v (%v)", test.part, test.value, len(problems) == 0, test.taken, problems)
 		}
 	}
 }
