@@ -234,7 +234,7 @@ func TestAnInstanceThatDoesNotAnswerInTimeIsGivenUpOn(t *testing.T) {
 // gateway expire with its lifetimes, and that each pairs once.
 func TestTheTokensThatExpiredAreSweptWhenANewOneIsMade(t *testing.T) {
 	moment := newClock()
-	b := newBrowsers(moment.now)
+	b := newBrowsers(newID(), moment.now)
 	request := httptest.NewRequest(http.MethodGet, pairingPath, nil)
 	for range 5 {
 		if _, err := b.NewLink(""); err != nil {
@@ -267,7 +267,7 @@ func TestTheTokensThatExpiredAreSweptWhenANewOneIsMade(t *testing.T) {
 }
 
 func TestATokenIsLongAndDifferentEachTime(t *testing.T) {
-	b := newBrowsers(nil)
+	b := newBrowsers(newID(), nil)
 	request := httptest.NewRequest(http.MethodGet, pairingPath, nil)
 	seen := map[string]bool{}
 	for range 200 {

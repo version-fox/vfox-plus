@@ -688,7 +688,8 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 
 `mygo/gateway`（Docker 镜像，见[网关](architecture.md#网关)）把某个实例的界面，经 HTTPS 在 8080 端口提供给与它
 配对的浏览器。它把本协议用了两次。对浏览器它是服务器：同样的一次性链接（`/auth/connect/<token>`，五分钟）
-和会话（24 小时），cookie 是 `vfox-plus-gateway`。对某个实例的远端服务器它是客户端，和手机端应用一样：人粘贴
+和会话（24 小时），cookie 是 `vfox-plus-gateway-<id>`：`<id>` 是网关第一次启动时生成、保存在 `gateway.json` 里的 16 个十六进制数字，
+这样同一主机上的两个网关（不论端口，浏览器都会把同样的 cookie 发给它们）能把各自的浏览器分开。对某个实例的远端服务器它是客户端，和手机端应用一样：人粘贴
 的配对链接、会话 cookie `vfox-plus-session`，以及由根证书或指纹信任的证书。它在请求的 `User-Agent` 里自报家门，`vfox-plus-gateway`，
 实例据此把它列为网关（见[设备](#设备)）。
 

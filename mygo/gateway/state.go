@@ -27,6 +27,9 @@ const stateFileName = "gateway.json"
 // saved is what the gateway remembers of the instance it is paired with, so that a gateway that is
 // started again is paired still, for as long as the session at the instance lasts.
 type saved struct {
+	// ID tells the gateway from another on the same host: the name of the cookie of its browsers ends with it. It is
+	// made when the gateway starts for the first time, or for the first time since it remembers one.
+	ID string `json:"id,omitempty"`
 	// Upstream is the address of the instance, without a path: https://192.168.1.20:8369.
 	Upstream string `json:"upstream"`
 	// Certificate is the certificate of the instance (DER) that its owner compared, by its fingerprint, and the

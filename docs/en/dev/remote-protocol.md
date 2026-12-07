@@ -893,7 +893,9 @@ It keeps one computer.
 `mygo/gateway` (the Docker image, see [the gateway](architecture.md#the-gateway)) serves the interface
 of one instance to the browsers that are paired with it, over HTTPS on port 8080. It speaks this
 protocol twice. To its browsers it is a server: the same one-time links (`/auth/connect/<token>`, five
-minutes) and sessions (24 hours), with the cookie `vfox-plus-gateway`. To the remote server of an
+minutes) and sessions (24 hours), with the cookie `vfox-plus-gateway-<id>`: `<id>` is 16 hexadecimal digits that the
+gateway makes when it first starts and keeps in `gateway.json`, so that two gateways on one host, to which a browser sends
+the same cookies whatever their ports, keep their browsers apart. To the remote server of an
 instance it is a client, as the phone app is: a pairing link that a person pasted, the session cookie
 `vfox-plus-session`, and the certificate trusted by the roots or by a fingerprint. It names itself in the
 `User-Agent` of its requests, `vfox-plus-gateway`, so that the instance lists it as a gateway (see

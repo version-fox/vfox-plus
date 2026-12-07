@@ -607,8 +607,8 @@ config:
 ---
 flowchart LR
     accTitle: 网关的两次配对
-    accDescr: 浏览器用网关的证书经 HTTPS 与网关配对，持有 cookie vfox-plus-gateway。网关经 HTTPS 与某个实例的远端服务器配对，以人核对过的证书为唯一的根，持有 cookie vfox-plus-session。网关提供自己的页面与界面页面，并转发实例的 API。
-    b(["<b>浏览器</b>"]) -->|"HTTPS，网关的证书<br/>cookie <code>vfox-plus-gateway</code>"| g("<b>网关</b><br/>自己的页面与界面，<br/>以及反向代理")
+    accDescr: 浏览器用网关的证书经 HTTPS 与网关配对，持有一个以网关自己命名的 cookie，即 vfox-plus-gateway 加上它的 ID。网关经 HTTPS 与某个实例的远端服务器配对，以人核对过的证书为唯一的根，持有 cookie vfox-plus-session。网关提供自己的页面与界面页面，并转发实例的 API。
+    b(["<b>浏览器</b>"]) -->|"HTTPS，网关的证书<br/>cookie <code>vfox-plus-gateway-#lt;id#gt;</code>"| g("<b>网关</b><br/>自己的页面与界面，<br/>以及反向代理")
     g -->|"HTTPS，人核对过的证书就是根<br/>cookie <code>vfox-plus-session</code>"| r("<b>某个实例的</b><br/><b>远端服务器</b>")
 
     classDef own fill:#FFE9D0,stroke:#F28C1B,color:#3B2200,stroke-width:1.5px,rx:12,ry:12
@@ -619,8 +619,8 @@ flowchart LR
 ```
 
 - **两次配对，按协议来。** 浏览器用一次性链接（`/auth/connect/<token>`，五分钟，网关启动时打印）与网关配对，
-  并持有自己的会话。它的 cookie 是 `vfox-plus-gateway` 而不是 `vfox-plus-session`：cookie 属于主机而不属于
-  端口，同一主机上网关与实例的 cookie 否则就成了同一个。网关与实例配对的方式和手机端应用一样：人把实例的
+  并持有自己的会话。它的 cookie 是 `vfox-plus-gateway-<id>`（`<id>` 是网关第一次启动时生成并记住的 16 个十六进制数字），
+  而不是 `vfox-plus-session`：cookie 属于主机而不属于端口，同一主机上网关与实例的 cookie 否则就成了同一个，两个网关的也一样。网关与实例配对的方式和手机端应用一样：人把实例的
   配对链接粘贴到网关的页面上，网关查看证书（`certificateOf`），拿到的会话 cookie 归网关所有。系统根证书
   担保的证书直接信任；应用自己生成的证书则以指纹显示，与应用设置里的核对，只有人说两者一致才信任并固定。
   任何连接都不会跳过证书校验（不使用 `InsecureSkipVerify`）：被查看的证书取自一次校验失败的连接的错误，其中
@@ -656,7 +656,7 @@ flowchart LR
   请人给新链接。更旧的实例会让之前的会话立即结束，所以一个带着旧会话在路上、并因此被拒绝的请求，会用新会话重发
   （`instanceRoundTripper`），除非它的请求体太大、没有留下。网关转发的东西随配对结束：每个配对有一个上下文，网关离开这个配对时
   （改与另一个实例配对、忘记实例，或得知会话已结束）就取消它，为它转发的请求与事件流随之结束；续期保留这个上下文。
-- **它记住什么。** `gateway.json`（权限 `0600`：里面有它在实例处的会话，和人核对过的实例证书）和网关自己的证书——由
+- **它记住什么。** `gateway.json`（权限 `0600`：里面有它在实例处的会话、人核对过的实例证书，以及给它的浏览器的 cookie 命名的 ID）和网关自己的证书——由
   `pair.EnsureServerCert` 生成的 `serve-cert.pem` 与 `serve-key.pem`，或人放进去的 `cert.pem` 与 `key.pem`——都在
   用户配置目录的 `vfox-plus-gateway` 下（镜像里是一个卷，其用户 10001 必须能读取它们）。浏览器的会话不记：重新启动的网关会打印新链接。
 - **停止。** 页面的事件永不结束，开着界面的浏览器会让 `docker stop` 等满整个宽限期：网关让在途的请求再

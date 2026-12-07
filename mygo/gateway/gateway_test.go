@@ -80,7 +80,7 @@ func TestThePairingLinkOfABrowserWorksOnceAndExpires(t *testing.T) {
 	}
 	var cookie *http.Cookie
 	for _, c := range response.Cookies() {
-		if c.Name == cookieName {
+		if c.Name == g.cookieName() {
 			cookie = c
 		}
 	}

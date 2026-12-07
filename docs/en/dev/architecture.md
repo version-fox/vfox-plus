@@ -815,8 +815,8 @@ config:
 ---
 flowchart LR
     accTitle: The two pairings of the gateway
-    accDescr: A browser pairs with the gateway over HTTPS with the certificate of the gateway, and holds the cookie vfox-plus-gateway. The gateway pairs with the remote server of an instance over HTTPS, with the certificate that a person compared as the only root, and holds the cookie vfox-plus-session. The gateway serves pages of its own and the page of the interface, and forwards the API of the instance.
-    b(["<b>Browser</b>"]) -->|"HTTPS, the certificate of the gateway<br/>cookie <code>vfox-plus-gateway</code>"| g("<b>gateway</b><br/>its pages and the interface,<br/>and a reverse proxy")
+    accDescr: A browser pairs with the gateway over HTTPS with the certificate of the gateway, and holds a cookie that the gateway names after itself, vfox-plus-gateway and its ID. The gateway pairs with the remote server of an instance over HTTPS, with the certificate that a person compared as the only root, and holds the cookie vfox-plus-session. The gateway serves pages of its own and the page of the interface, and forwards the API of the instance.
+    b(["<b>Browser</b>"]) -->|"HTTPS, the certificate of the gateway<br/>cookie <code>vfox-plus-gateway-#lt;id#gt;</code>"| g("<b>gateway</b><br/>its pages and the interface,<br/>and a reverse proxy")
     g -->|"HTTPS, the certificate that<br/>a person compared is the root<br/>cookie <code>vfox-plus-session</code>"| r("<b>Remote server</b><br/>of an instance")
 
     classDef own fill:#FFE9D0,stroke:#F28C1B,color:#3B2200,stroke-width:1.5px,rx:12,ry:12
@@ -828,8 +828,9 @@ flowchart LR
 
 - **Two pairings, as the protocol has them.** A browser pairs with the gateway with a one-time link
   (`/auth/connect/<token>`, five minutes, printed when the gateway starts) and holds a session of its
-  own. Its cookie is `vfox-plus-gateway` and not `vfox-plus-session`: cookies belong to a host and
-  not to a port, so the cookie of a gateway and that of an instance on the same host would be one. The
+  own. Its cookie is `vfox-plus-gateway-<id>`, where `<id>` is 16 hexadecimal digits that the gateway makes when it
+  first starts and remembers, and not `vfox-plus-session`: cookies belong to a host and not to a port, so the cookie of
+  a gateway and that of an instance on the same host would be one, and so would those of two gateways. The
   gateway pairs with an instance as the phone app does: a person pastes a pairing link of the instance
   on the page of the gateway, the gateway looks at the certificate (`certificateOf`), and the session
   cookie it gets is the gateway's. A certificate that the roots of the system vouch for is trusted;
@@ -887,8 +888,8 @@ flowchart LR
   What is forwarded ends with the pairing: each pairing has a context that the gateway cancels when it
   leaves it, because it is paired anew, forgets the instance or learns that its session ended, and the
   requests and the events that were forwarded for it end with it. A renewal keeps the context.
-- **What it remembers.** `gateway.json` (mode `0600`: it holds the session at the instance, and the
-  certificate of the instance that a person compared) and the
+- **What it remembers.** `gateway.json` (mode `0600`: it holds the session at the instance, the
+  certificate of the instance that a person compared, and the ID that names the cookie of its browsers) and the
   certificate of the gateway, `serve-cert.pem` and `serve-key.pem` made by `pair.EnsureServerCert`, or
   `cert.pem` and `key.pem` that a person puts there, in `vfox-plus-gateway` of the configuration
   directory of the user (a volume in the image, whose user, 10001, has to be able to read them). The sessions of the browsers are not remembered: a

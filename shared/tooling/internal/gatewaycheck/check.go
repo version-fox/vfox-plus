@@ -284,9 +284,25 @@ func (c *check) turnAwayStrangers() {
 	started, err := stranger.postJSON("/api/tasks", `{"operation":"install","sdk":"nodejs","version":"24.11.0"}`)
 	c.expect(started, err, 401, "starting a task")
 	forged := c.pinned(c.gateway.address(), c.printed)
-	forged.cookie = "vfox-plus-gateway=" + strings.TrimPrefix(c.app.cookie, sessionCookie+"=")
+	forged.cookie = c.gatewayCookie() + "=" + strings.TrimPrefix(c.app.cookie, sessionCookie+"=")
 	denied, err := forged.get("/api/inventory")
 	c.expect(denied, err, 401, "the inventory, with the session of the application as the cookie of the gateway")
+}
+
+// gatewayCookie is the name of the cookie of the session that the gateway gave the browser that it paired: the gateway
+// names it after itself (vfox-plus-gateway-<id>), so that two gateways on one host keep their browsers apart.
+func (c *check) gatewayCookie() string {
+	base, err := parseURL(c.browser.base)
+	if err != nil {
+		c.Fail("the address of the gateway: %v", err)
+	}
+	for _, cookie := range c.browser.client.Jar.Cookies(base) {
+		if strings.HasPrefix(cookie.Name, "vfox-plus-gateway-") && cookie.Name != "vfox-plus-gateway-language" {
+			return cookie.Name
+		}
+	}
+	c.Fail("the gateway gave the browser that it paired no cookie of its own")
+	return ""
 }
 
 // pairABrowser pairs the browser with the link that the gateway printed, once.

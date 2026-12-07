@@ -85,7 +85,9 @@ var (
 
 // Gateway is the interface of one instance, served to the browsers that are paired with it.
 type Gateway struct {
-	options     Options
+	options Options
+	// id tells the gateway from another on the same host (see cookiePrefix).
+	id          string
 	browsers    *pair.Registry
 	crossOrigin *http.CrossOriginProtection
 	proxy       *httputil.ReverseProxy
@@ -114,13 +116,19 @@ func New(options Options) (*Gateway, error) {
 	if options.RenewEvery <= 0 {
 		options.RenewEvery = DefaultRenewEvery
 	}
+	remembered := loadState(options.Dir)
+	id := remembered.ID
+	if !idPattern.MatchString(id) {
+		id = newID()
+	}
 	g := &Gateway{
 		options:     options,
-		browsers:    newBrowsers(options.clock),
+		id:          id,
+		browsers:    newBrowsers(id, options.clock),
 		crossOrigin: http.NewCrossOriginProtection(),
 	}
 	g.proxy = g.newProxy()
-	if remembered := loadState(options.Dir); remembered.Upstream != "" {
+	if remembered.Upstream != "" {
 		if base, err := url.Parse(remembered.Upstream); err == nil && (base.Scheme == "https" || (base.Scheme == "http" && isLoopback(base.Hostname()))) && base.Host != "" {
 			// A certificate that cannot be read is no certificate that was compared: the gateway is paired with nothing.
 			var pinned *x509.Certificate
@@ -131,6 +139,13 @@ func New(options Options) (*Gateway, error) {
 				g.up = newUpstream(&url.URL{Scheme: base.Scheme, Host: base.Host}, pinned, g.roots).withSession(remembered.Session, remembered.RenewedAt)
 			}
 		}
+	}
+	if remembered.ID != id {
+		// The ID is remembered at once, so that the cookie keeps its name: a gateway that was made before gateways had
+		// one gets it now.
+		g.mu.Lock()
+		g.rememberLocked()
+		g.mu.Unlock()
 	}
 	return g, nil
 }
@@ -250,9 +265,9 @@ func (g *Gateway) invalidate(up *upstream) {
 // rememberLocked writes what the gateway remembers. A failure is reported and no more: the gateway works
 // until it ends.
 func (g *Gateway) rememberLocked() {
-	var state saved
+	state := saved{ID: g.id}
 	if up := g.up; up != nil {
-		state = saved{Upstream: up.base.String(), Session: up.session, RenewedAt: up.renewedAt}
+		state.Upstream, state.Session, state.RenewedAt = up.base.String(), up.session, up.renewedAt
 		if up.pinned != nil {
 			state.Certificate = up.pinned.Raw
 		}
@@ -387,7 +402,7 @@ func (g *Gateway) serveBrowserPairing(writer http.ResponseWriter, request *http.
 		// Secure unconditionally, as the servers of the application have it: the gateway serves HTTPS, and
 		// the browsers send a Secure cookie back over plain HTTP to a loopback address.
 		http.SetCookie(writer, &http.Cookie{
-			Name:     cookieName,
+			Name:     g.cookieName(),
 			Value:    session,
 			Path:     "/",
 			Secure:   true,

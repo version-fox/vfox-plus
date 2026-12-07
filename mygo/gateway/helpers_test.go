@@ -380,7 +380,7 @@ type browser struct {
 	t       *testing.T
 	base    string
 	session string
-	// cookie is the name of the cookie that carries the session: the gateway's when empty.
+	// cookie is the name of the cookie that carries the session: the gateway's, or the instance's.
 	cookie string
 }
 
@@ -418,8 +418,9 @@ func pairedBrowser(t *testing.T, g *Gateway, server *httptest.Server) *browser {
 	if response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("pairing a browser answered %d, want 303", response.StatusCode)
 	}
+	b.cookie = g.cookieName()
 	for _, cookie := range response.Cookies() {
-		if cookie.Name == cookieName {
+		if cookie.Name == b.cookie {
 			b.session = cookie.Value
 		}
 	}
@@ -437,11 +438,10 @@ func (b *browser) request(method, path string, body io.Reader, headers map[strin
 		b.t.Fatal(err)
 	}
 	if b.session != "" {
-		name := b.cookie
-		if name == "" {
-			name = cookieName
+		if b.cookie == "" {
+			b.t.Fatal("a browser that has a session needs the name of its cookie")
 		}
-		request.Header.Add("Cookie", name+"="+b.session)
+		request.Header.Add("Cookie", b.cookie+"="+b.session)
 	}
 	for name, value := range headers {
 		request.Header.Set(name, value)

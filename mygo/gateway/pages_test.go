@@ -294,13 +294,13 @@ func TestTheLanguageThatAPersonChoseIsRememberedAndNothingElseIs(t *testing.T) {
 	if kept == nil || kept.Value != "en" || !kept.Secure || !kept.HttpOnly || kept.SameSite != http.SameSiteLaxMode || kept.Path != "/" || kept.MaxAge != int(languageLife.Seconds()) {
 		t.Fatalf("the cookie of the choice: %+v", kept)
 	}
-	if kept.Name == cookieName || len(response.Cookies()) != 1 {
+	if kept.Name == b.cookie || len(response.Cookies()) != 1 {
 		t.Errorf("the choice is kept in the cookie of a session, or with something else: %v", response.Cookies())
 	}
 
 	// The cookie is what the next page is in, whatever the browser asks for; a choice made later replaces it.
 	with := func(language string) map[string]string {
-		return map[string]string{"Cookie": cookieName + "=" + b.session + "; " + languageCookie + "=" + language, "Accept-Language": askEnglish}
+		return map[string]string{"Cookie": b.cookie + "=" + b.session + "; " + languageCookie + "=" + language, "Accept-Language": askEnglish}
 	}
 	if _, body := b.getWith("/", with("zh")); !strings.Contains(body, `<html lang="zh-CN">`) {
 		t.Errorf("the cookie was not followed: %.100s", body)
@@ -497,7 +497,7 @@ func TestAFormThatCannotBeReadOrIsLateIsRefusedWithAPage(t *testing.T) {
 	post := func(headers, body string, length int) (*http.Response, string) {
 		conn, reader := rawConn(t, address)
 		_, _ = fmt.Fprintf(conn, "POST /gateway/connect HTTP/1.1\r\nHost: x\r\nCookie: %s=%s\r\nAccept-Language: zh\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %d\r\n%s\r\n%s",
-			cookieName, b.session, length, headers, body)
+			b.cookie, b.session, length, headers, body)
 		if err := conn.SetReadDeadline(time.Now().Add(answerTime)); err != nil {
 			t.Fatal(err)
 		}
