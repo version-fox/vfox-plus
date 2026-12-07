@@ -41,7 +41,8 @@ vfxtool sandbox all
 
 [`.devcontainer`](../../../.devcontainer) 描述了一个容器，下面各节要装的东西它都有，所以你什么都不用装：
 Ubuntu 26.04，固定版本的 Go、golangci-lint 与 vfox，CI 安装的软件包，一块虚拟显示，JDK、带 NDK 的 Android SDK、
-mygo CLI，以及 Docker。VS Code（装有 Dev Containers 扩展）、GitHub Codespaces 与
+mygo CLI，以及 Docker。它构建在开发容器的 Ubuntu 26.04 镜像上（`mcr.microsoft.com/devcontainers/base`，按摘要指定），
+这个镜像带有可以用 `sudo` 的用户 `vscode` 和 shell 的常用工具。VS Code（装有 Dev Containers 扩展）、GitHub Codespaces 与
 [开发容器 CLI](https://github.com/devcontainers/cli) 都能打开它。镜像面向 x86-64，与它所装的压缩包一致；
 在别的处理器上，Docker 以模拟方式运行它。
 

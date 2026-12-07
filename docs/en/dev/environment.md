@@ -46,7 +46,9 @@ Behind a slow connection, set `SANDBOX_UBUNTU_MIRROR`, `SANDBOX_GOPROXY` and `SA
 [`.devcontainer`](../../../.devcontainer) describes a container that has what the
 sections below install, so that you install none of it: Ubuntu 26.04 with Go,
 golangci-lint and vfox in the pinned versions, the packages that CI installs, a
-virtual display, a JDK, the Android SDK with the NDK, the mygo CLI, and Docker. VS Code (with the Dev
+virtual display, a JDK, the Android SDK with the NDK, the mygo CLI, and Docker. It is built on
+the Ubuntu 26.04 image of the dev containers (`mcr.microsoft.com/devcontainers/base`, by its
+digest), which has the user `vscode`, who may use `sudo`, and the tools of a shell. VS Code (with the Dev
 Containers extension), GitHub Codespaces and the [dev container
 CLI](https://github.com/devcontainers/cli) open it. The image is for x86-64, like
 the archives it installs; Docker runs it under emulation on another processor.

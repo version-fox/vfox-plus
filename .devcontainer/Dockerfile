@@ -19,6 +19,12 @@
 # the pinned vfox of the end-to-end tests against the real vfox, and what the
 # phone app needs to build (the mygo CLI, a JDK and the Android SDK, but no emulator).
 #
+# It is built on the Ubuntu 26.04 image of the dev containers
+# (mcr.microsoft.com/devcontainers/base), by digest, which Dependabot raises: it has
+# the user vscode (1000, who may use sudo without a password, as editors expect), a
+# locale of UTF-8, and the tools of a shell that works in a repository (git, curl,
+# jq, less, nano, the OpenSSH client, unzip, xz and zip).
+#
 # Every version is the one of CI and the sandbox. Go and golangci-lint are copied
 # from their official images by digest, which Dependabot raises: the Go that
 # mygo/go.mod asks for, and the golangci-lint of GOLANGCI_LINT_VERSION of
@@ -47,7 +53,7 @@ ARG VFOX_VERSION=1.1.0
 ARG VFOX_SHA256=3b33c3c468b27bc17aecf0d6d3af24fe49fe204972984904a136a47b402a0ee4
 ADD --checksum=sha256:${VFOX_SHA256} https://github.com/version-fox/vfox/releases/download/v${VFOX_VERSION}/vfox_${VFOX_VERSION}_linux_x86_64.tar.gz /vfox.tar.gz
 
-FROM --platform=linux/amd64 ubuntu:26.04
+FROM --platform=linux/amd64 mcr.microsoft.com/devcontainers/base:ubuntu26.04@sha256:e15941f70f26542ef9b0ef4bb64f88b8ecdfe8c3372e730ab6e405792805e742
 
 # An Ubuntu archive mirror such as http://mirrors.aliyun.com/ubuntu/, if the
 # default archive is slow from where the image is built (the build argument
@@ -56,8 +62,8 @@ ARG UBUNTU_MIRROR=
 
 # The packages of LINUX_PACKAGES in .github/workflows/mygo.yml (a C compiler
 # for the race detector, GTK 3 and the fonts that the application loads, a
-# virtual display, lintian and desktop-file-utils for the .deb), and the tools
-# of a shell that works in a repository.
+# virtual display, lintian and desktop-file-utils for the .deb), and file, the
+# one tool of a shell in a repository that the base does not have.
 RUN <<EOF
 set -eu
 if [ -n "$UBUNTU_MIRROR" ]; then
@@ -67,24 +73,13 @@ fi
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
   build-essential libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk \
-  xvfb xauth dbus-x11 lintian desktop-file-utils \
-  ca-certificates curl file git jq less nano openssh-client sudo unzip xz-utils zip
+  xvfb xauth dbus-x11 lintian desktop-file-utils file
 rm -rf /var/lib/apt/lists/*
 EOF
 
-# The user. The image of Ubuntu has a user "ubuntu" at 1000, which this one
-# replaces. The directories are where the volumes of devcontainer.json mount.
-RUN <<EOF
-set -eu
-if id -u ubuntu > /dev/null 2>&1; then
-  userdel --remove ubuntu
-fi
-groupadd --gid 1000 vscode
-useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash vscode
-echo "vscode ALL=(root) NOPASSWD:ALL" > /etc/sudoers.d/vscode
-chmod 0440 /etc/sudoers.d/vscode
-install -d -o vscode -g vscode /home/vscode/go /home/vscode/.gradle
-EOF
+# The directories where the volumes of devcontainer.json mount, in the home of the
+# user of the base.
+RUN install -d -o vscode -g vscode /home/vscode/go /home/vscode/.gradle
 
 # The Android SDK. The JDK is the one of JAVA_VERSION (CI uses Temurin, another
 # build of OpenJDK; the Ubuntu archive has this one, with its updates), the
