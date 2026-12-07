@@ -4,8 +4,8 @@
   "license": "Apache-2.0",
   "source": {
     "package": "@iconify-json/material-symbols",
-    "version": "1.2.100",
-    "sha512": "968dc9ba5bda0a70826156477e5778910d98364379e710ad2c6a65560113c749fa9d147c2249cca619274aa2291614ffe09deea592662c14d04fa732427f1385"
+    "version": "1.2.102",
+    "sha512": "1410f98a477c9843025d155e929dbbd7241da17ad5357c8a1d9c2cb751fc9d8e4b741ec2da714986f90b025d32ed00abac2f8f3713f89979a9795963978eeaed"
   },
   "icons": {
     "add": "add",
