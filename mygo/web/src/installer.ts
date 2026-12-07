@@ -225,12 +225,6 @@ function showTerminals(close: () => void): void {
   reveal("h-shells", "start");
 }
 
-// The settings, at the path of vfox, where a person says where it is.
-function locate(): void {
-  navigate({ page: "settings" });
-  reveal("setVfox", "center");
-}
-
 /** The button that opens the installer, which says that it updates a vfox that is too old. */
 export function installButton(vfox: VfoxStatus) {
   const older = vfox.availability === "outdated";
@@ -241,7 +235,8 @@ export function installButton(vfox: VfoxStatus) {
 
 /**
  * In place of the pages about vfox on the computer: that it has none, or one that does not work, and what to do, `retry`
- * having the computer look again.
+ * having the computer look again. Installing it works from this device; the path of another vfox is set on the computer,
+ * which the page says, as it does not change it (docs/en/dev/remote-protocol.md, "Settings and vfox configuration").
  */
 export function computerBlock(vfox: VfoxStatus, retry: () => void) {
   const missing = vfox.availability === "notFound";
@@ -249,9 +244,8 @@ export function computerBlock(vfox: VfoxStatus, retry: () => void) {
     error: !missing,
     icon: missing ? "search-off" : "error",
     title: t(missing ? "vfoxMissingTitle" : "vfoxBrokenTitle"),
-    body: missing ? t("vfoxMissingBody") : vfox.error || "",
+    body: missing ? t("vfoxMissingBody") : vfox.error ? html`${vfox.error}<br>${t("vfoxPathOnComputer")}` : t("vfoxPathOnComputer"),
     actions: html`${installButton(vfox)}
-      <button type="button" class="btn tonal" data-locate @click=${locate}>${icon("folder", "sm")}<span>${t("vfoxLocate")}</span></button>
       <button type="button" class="btn outline" data-act @click=${retry}>${t("retry")}</button>
       <a class="btn text" data-guide href=${GUIDE} target="_blank" rel="noopener noreferrer">${icon("open-in-new", "sm")}<span>${t("vfoxInstallGuide")}</span></a>`,
   });

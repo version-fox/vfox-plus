@@ -18,14 +18,13 @@
 // the configuration of vfox.
 
 import { html, nothing } from "lit-html";
-import { ifDefined } from "lit-html/directives/if-defined.js";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import { api, confirmDlg, copyText, messageOf, showError, snack, type ConfigEntry, type Pairing, type WebState } from "./api";
 import { MAX_PORT, MIN_PORT, portOf } from "./checks";
 import { loadInventory, refreshAll } from "./data";
 import { devicesSection, loadDevices } from "./devices";
-import { formatEnvironmentLines, invalidLinesText, parseEnvironmentLines } from "./environment-lines";
+import { formatEnvironmentLines } from "./environment-lines";
 import { environmentName } from "./environment-text";
 import { chosenEnvironment } from "./environments";
 import { setLang, systemLang, t, tf, type Lang } from "./i18n";
@@ -38,8 +37,13 @@ import { sessionEnded } from "./session";
 import { state } from "./state";
 import { groupHeader, icon, pageHeader, spinner } from "./ui";
 
-/** The settings of the application that the page edits, as the computer has them, and the draft of the port that is typed into. */
+/** The settings of the application that the page shows, as the computer has them, and the draft of the port that is typed into. */
 interface Fields {
+  /**
+   * The path of vfox and its variables, of the environment that the page shows, as lines of `KEY=value`: they choose the program
+   * that the tasks start and what it runs with, and the computer alone changes them, in its own settings (it refuses another
+   * device with `changeOnComputer`, docs/en/dev/remote-protocol.md). The page shows them.
+   */
   vfoxExecutable: string;
   environment: string;
   language: string;
@@ -51,26 +55,6 @@ interface Fields {
 
 const fields: Fields = { vfoxExecutable: "", environment: "", language: "system", port: null, portProblem: "" };
 
-/**
- * What was typed into a field of the application and not saved yet, which the field shows in the place of what the computer
- * has: null where nothing was typed. What the page reads never overwrites it, whatever has the page read again: Save beside
- * another field, a language that was chosen, a task of another client that ended. Each environment has its own, which another
- * one neither shows nor loses.
- */
-interface Draft {
-  vfoxExecutable: string | null;
-  environment: string | null;
-  /** The lines of the variables that are not KEY=VALUE, which is why they were not saved; none where they were. */
-  invalidLines: number[];
-}
-
-const drafts = new Map<string, Draft>();
-
-function draftOf(environment: string): Draft {
-  let draft = drafts.get(environment);
-  if (!draft) drafts.set(environment, (draft = { vfoxExecutable: null, environment: null, invalidLines: [] }));
-  return draft;
-}
 // Whether the settings are to be read again, for a change of them or of the environment.
 let stale = true;
 
@@ -92,7 +76,6 @@ async function loadSettings(): Promise<void> {
   try {
     const settings = (await api("/api/settings")) as { vfoxExecutable?: string; language?: string; extraEnvironment?: Record<string, string> };
     if (environment !== state.environment) return;
-    // What the computer has. What was typed is a draft of its own, which this leaves alone.
     fields.vfoxExecutable = settings.vfoxExecutable || "";
     fields.language = settings.language || "system";
     fields.environment = formatEnvironmentLines(settings.extraEnvironment || {});
@@ -121,49 +104,6 @@ export function reconcileSettings(): void {
   stale = false;
   void loadSettings();
   loadWeb();
-}
-
-/** Changes the settings of the application; whether the computer took the change, which has the page read them again. */
-async function save(body: Record<string, unknown>): Promise<boolean> {
-  let saved = true;
-  try {
-    await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
-  } catch (error) {
-    showError(messageOf(error));
-    saved = false;
-  }
-  stale = true;
-  void refreshAll();
-  return saved;
-}
-
-/** Saves the executable of vfox, and nothing else: the draft of another field is none of this button's. */
-async function saveExecutable(): Promise<void> {
-  const environment = state.environment;
-  const draft = draftOf(environment);
-  const typed = (draft.vfoxExecutable ?? fields.vfoxExecutable).trim();
-  if (!(await save({ vfoxExecutable: typed }))) return;
-  draft.vfoxExecutable = null;
-  // The field shows what the computer has now, before the page has read it again.
-  if (environment === state.environment) fields.vfoxExecutable = typed;
-}
-
-/**
- * Saves the variables, which the lines say as the desktop reads them. Saving replaces every variable, so a line that is not
- * KEY=VALUE is named and nothing is saved while there is one: dropping it would delete its variable.
- */
-async function saveEnvironment(): Promise<void> {
-  const environment = state.environment;
-  const draft = draftOf(environment);
-  const parsed = parseEnvironmentLines(draft.environment ?? fields.environment);
-  draft.invalidLines = parsed.invalidLines;
-  if (parsed.invalidLines.length) {
-    update();
-    return;
-  }
-  if (!(await save({ extraEnvironment: parsed.variables }))) return;
-  draft.environment = null;
-  if (environment === state.environment) fields.environment = formatEnvironmentLines(parsed.variables);
 }
 
 // ---- connections ----
@@ -494,10 +434,32 @@ function configList() {
   );
 }
 
+// A setting that the computer changes and the page shows: its title, what the computer has, a line each, and where it is
+// changed. The note is in the size of the text of the page, where the help of a setting is smaller: it says no more of the
+// setting than its title does, which the note does.
+function computerRow(id: string, tile: unknown, title: string, value: unknown) {
+  return html`<div class="item setting tall" id=${id}>
+    <span class="icon-tile">${tile}</span>
+    <span class="grow">
+      <b>${title}</b>
+      ${value}
+      <span class="muted t-body">${t("changeOnComputer")}</span>
+    </span>
+  </div>`;
+}
+
+// The path of vfox, or that the computer looks for vfox itself where none is chosen.
+const executableValue = () => (fields.vfoxExecutable ? html`<code>${fields.vfoxExecutable}</code>` : html`<span>${t("vfoxExecutableDetected")}</span>`);
+
+// The variables, a line of `KEY=value` each, as the computer writes them, or that there are none.
+function environmentValue() {
+  if (!fields.environment) return html`<span>${t("extraEnvNone")}</span>`;
+  return repeat(fields.environment.split("\n"), (line) => line, (line) => html`<code>${line}</code>`);
+}
+
 export function settingsPage() {
   // The labels of the settings that are of the environment name it, when it is not the computer.
   const of = state.environment === LOCAL ? "" : " · " + environmentName(chosenEnvironment());
-  const draft = draftOf(state.environment);
   return html`${pageHeader({ title: t("settings") })}
     <section class="group" id="webCard">
       ${groupHeader(t("webH"), undefined, "h-web")}
@@ -507,17 +469,7 @@ export function settingsPage() {
     <section class="group">
       ${groupHeader(t("app"), undefined, "h-gui")}
       <div class="list" id="appList">
-        <div class="item setting tall">
-          <span class="icon-tile">${icon("terminal")}</span>
-          <span class="grow">
-            <b><label id="l-vfox" for="setVfox">${t("vfoxExecutable") + of}</label></b>
-            <span class="fieldline">
-              <input id="setVfox" class="mono" .value=${live(draft.vfoxExecutable ?? fields.vfoxExecutable)}
-                @input=${(event: Event) => (draft.vfoxExecutable = (event.target as HTMLInputElement).value)}>
-              <button type="button" id="saveVfox" class="btn tonal" @click=${saveExecutable}>${t("save")}</button>
-            </span>
-          </span>
-        </div>
+        ${computerRow("vfoxRow", icon("terminal"), t("vfoxExecutable") + of, executableValue())}
         <div class="item setting">
           <span class="icon-tile">${icon("translate")}</span>
           <div class="grow stack">
@@ -536,23 +488,7 @@ export function settingsPage() {
             })}
           </div>
         </div>
-        <div class="item setting tall">
-          <span class="icon-tile">${icon("data-object")}</span>
-          <span class="grow">
-            <b><label id="l-env" for="setEnv">${t("extraEnv") + of}</label></b>
-            <textarea id="setEnv" rows="3" placeholder="KEY=value" aria-invalid=${draft.invalidLines.length ? "true" : "false"}
-              aria-describedby=${ifDefined(draft.invalidLines.length ? "envProblem" : undefined)} .value=${live(draft.environment ?? fields.environment)}
-              @input=${(event: Event) => {
-                draft.environment = (event.target as HTMLTextAreaElement).value;
-                draft.invalidLines = [];
-                update();
-              }}></textarea>
-            ${draft.invalidLines.length
-              ? html`<span class="t-label bad" id="envProblem" role="alert">${invalidLinesText(draft.invalidLines)}</span>`
-              : nothing}
-            <button type="button" id="saveEnv" class="btn tonal" @click=${saveEnvironment}>${t("save")}</button>
-          </span>
-        </div>
+        ${computerRow("envRow", icon("data-object"), t("extraEnv") + of, environmentValue())}
       </div>
     </section>
     <section class="group">
