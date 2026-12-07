@@ -141,6 +141,12 @@ those installs and link them (see [SDKs on the machine](vfox-cli-contract.md#sdk
 | `program` | Files of the home, one of which it takes to count. On Windows a name without an extension also stands for the `.exe`, `.bat` and `.cmd` of that name |
 | `version` | Where the version shows: `"name"` (the default: the name of the folder that `path` matched, without a leading `v` before a digit), `{"file": …, "pattern": …}` (a file of the home), `{"names": …, "pattern": …}` (the names of files of the home), `{"package": …}` (the version of an installed package of the system, from dpkg) or `"none"` |
 
+The paths of `home` and `program`, and the `file` and `names` of a `version`, stay in the folder of the
+install: they have no `/` or `~` at their start and no `$` or `:` in them, no part of them is `..`, and
+only `file` and `names` may hold `*`. [schema.json](../../../shared/profile/schema.json) takes the same
+paths of an install as the application, so an editor that checks a file against it refuses a path that the
+application would leave out.
+
 A `pattern` is a regular expression of Go (RE2) with a group `version`, or groups `major`, `minor`
 and `patch`, which are joined with dots; with `{"pattern": …}` alone it reads the name of the
 folder. A version has a digit and is a name that vfox takes; a folder whose version cannot be read

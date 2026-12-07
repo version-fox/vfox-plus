@@ -101,6 +101,11 @@
 | `program` | 根目录里的文件，至少要有其中一个才算数。Windows 上不带扩展名的名称也代表同名的 `.exe`、`.bat`、`.cmd` |
 | `version` | 版本写在哪里：`"name"`（默认：`path` 匹配到的目录名，数字前的 `v` 去掉）、`{"file": …, "pattern": …}`（根目录里的文件）、`{"names": …, "pattern": …}`（根目录里文件的文件名）、`{"package": …}`（系统软件包的已安装版本，取自 dpkg）或 `"none"` |
 
+`home`、`program` 的路径，以及 `version` 的 `file` 和 `names`，都留在安装目录之内：不以 `/` 或 `~` 开头，
+不含 `$` 或 `:`，任何一段都不能是 `..`，只有 `file` 和 `names` 可以含 `*`。
+[schema.json](../../../shared/profile/schema.json) 接受的安装路径与应用相同，所以编辑器据它检查文件时，
+会拒绝应用会略过的路径。
+
 `pattern` 是 Go 的正则表达式（RE2），带分组 `version`，或分组 `major`、`minor`、`patch`（用点号连接）；只写
 `{"pattern": …}` 时读目录名。版本须含数字且是 vfox 接受的名称；读不出版本的目录不算，因此 `current`
 之类的链接会被略过。应用只读取这些目录和文件，不运行任何程序，并略过 vfox 自己安装的内容。

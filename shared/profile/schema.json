@@ -234,10 +234,11 @@
         "when": { "$ref": "#/$defs/when" },
         "source": { "description": "What installs there, such as nvm or apt.", "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
         "path": {
-          "description": "The folders that may hold an install, with / between their parts: from ~, /, a drive of Windows or a variable (${NAME} or ${NAME:-default}); a part may hold *.",
+          "description": "The folders that may hold an install, with / between their parts: from ~, /, a drive of Windows or a variable (${NAME} or ${NAME:-default}); a part may hold *, and none is ..",
           "type": "string",
           "maxLength": 512,
-          "pattern": "^(/|~/|[A-Za-z]:/|\\$\\{[A-Za-z_][A-Za-z0-9_]*(\\(x86\\))?[}:])[^\\\\?\\[\\]|]*$"
+          "pattern": "^(/|~/|[A-Za-z]:/|\\$\\{[A-Za-z_][A-Za-z0-9_]*(\\(x86\\))?[}:])[^\\\\?\\[\\]|\\x00-\\x1f\\x7f-\\x9f]*$",
+          "not": { "$ref": "#/$defs/leavesItsFolder" }
         },
         "home": {
           "description": "The folders of an install that may be its home, relative to it; the first with a program is. Without it, the folder itself.",
@@ -260,8 +261,8 @@
             {
               "type": "object",
               "properties": {
-                "file": { "$ref": "#/$defs/relative" },
-                "names": { "$ref": "#/$defs/relative" },
+                "file": { "$ref": "#/$defs/relativePattern" },
+                "names": { "$ref": "#/$defs/relativePattern" },
                 "package": { "type": "string", "pattern": "^[a-z0-9][a-z0-9+.-]{0,127}$" },
                 "pattern": { "$ref": "#/$defs/pattern" }
               },
@@ -273,7 +274,26 @@
       "required": ["source", "path", "program"],
       "additionalProperties": false
     },
-    "relative": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^/~$:\\\\?\\[\\]|][^$:\\\\?\\[\\]|]*$" },
+    "relative": {
+      "description": "A path in the folder of an install, with / between its parts: none is .., and none holds *.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^/~$:*\\\\?\\[\\]|\\x00-\\x1f\\x7f-\\x9f][^$:*\\\\?\\[\\]|\\x00-\\x1f\\x7f-\\x9f]*$",
+      "not": { "$ref": "#/$defs/leavesItsFolder" }
+    },
+    "relativePattern": {
+      "description": "A path in the folder of an install, with / between its parts: none is .., and a part may hold *.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^/~$:\\\\?\\[\\]|\\x00-\\x1f\\x7f-\\x9f][^$:\\\\?\\[\\]|\\x00-\\x1f\\x7f-\\x9f]*$",
+      "not": { "$ref": "#/$defs/leavesItsFolder" }
+    },
+    "leavesItsFolder": {
+      "description": "A path with a part .., which leads out of the folder that it starts in.",
+      "pattern": "(^|/)\\.\\.(/|$)"
+    },
     "variable": {
       "type": "object",
       "properties": {
