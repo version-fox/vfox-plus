@@ -444,11 +444,15 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 页面下方的一条栏，说明正在运行什么，并打开[任务列表](#任务)；窄窗口里在导航条上方。除总览与任务列表（它们自己显示工作）外的
 每个页面，在有任务运行或排队，或有未看过的失败时显示。会画转场的界面里，它在页面中收起与展开。
 
-- 任务运行时：加载指示器、最新运行任务的标题（电脑有多个运行环境时带环境名）、`taskDownloading` 或
-  `taskStatusRunning`（等待中时 `taskStatusQueued`），然后是其他运行中任务的 `tasksDockRunning` 与排队任务的
-  `tasksDockQueued`，进度已知时有波浪进度条，按钮是 `actionCancel` 与 `taskView`。
-- 没有排队或运行中的任务但有未看过的失败时：错误图标、`taskFailed`、最多两行 vfox 消息、`taskView` 与
-  `tasksDockDismiss`。打开过任务列表或关掉任务条后，失败即视为看过。
+- 任务运行时：加载指示器、最新运行任务的标题（电脑有多个运行环境时后接 ` · ` 与环境名）、`taskDownloading` 或
+  `taskRunning`（排队时 `taskStatusQueued`），然后是其他运行中任务的 `tasksDockRunning` 与排队任务的
+  `tasksDockQueued`，都以 ` · ` 相连，进度已知时有波浪进度条，然后是图标按钮 `actionCancel` 与文字按钮 `taskView`。
+- 没有排队或运行中的任务但有未看过的失败时：错误图标、带任务标题的 `taskFailed`、最多两行 vfox 消息（vfox 什么也没说时没有）、
+  `taskView` 与图标按钮 `tasksDockDismiss`。打开过任务列表或关掉任务条后，失败即视为看过。
+
+任务条收起时，继续显示它最后显示的内容。三个界面在其中用同样的词：网页端的词，运行中的任务是 `taskRunning`（中文“运行中”），
+而任务列表说 `taskStatusRunning`（“进行中”）。桌面端与手机端用同一个函数画它（`pages.TaskDock`，见
+[桌面端与手机端的页面](architecture.md#桌面端与手机端的页面)）。
 
 ## 任务
 

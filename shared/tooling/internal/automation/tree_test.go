@@ -33,7 +33,7 @@ func sdkPage() Tree {
 		{ID: "7", Parent: "2", Role: "listItem", Key: "av:1.0.0", Label: "1.0.0 Install"},
 		{ID: "8", Parent: "7", Role: "text", Label: "1.0.0"},
 		{ID: "9", Parent: "7", Role: "button", Key: "install", Label: "Install", Actions: press},
-		{ID: "10", Parent: "7", Role: "text", Label: "Downloading… 40%"},
+		{ID: "10", Parent: "7", Role: "text", Label: "Downloading 40%"},
 		{ID: "11", Role: "scroll"},
 		{ID: "12", Parent: "11", Role: "text", Label: "Plugin registry"},
 		{ID: "13", Parent: "11", Role: "textField", Label: "Official registry", Actions: []string{"focus", "setValue"}},
@@ -78,7 +78,7 @@ func TestTextsAndWhatTheyShow(t *testing.T) {
 		t.Fatal("ShowsContaining")
 	}
 	texts := tree.Texts()
-	if strings.Join(texts, "|") != "2.0.0|LTS|1.0.0|Downloading… 40%|Plugin registry|2 versions" {
+	if strings.Join(texts, "|") != "2.0.0|LTS|1.0.0|Downloading 40%|Plugin registry|2 versions" {
 		t.Fatalf("Texts = %q", texts)
 	}
 }
@@ -125,7 +125,7 @@ func TestDownloadingSaysThePercent(t *testing.T) {
 	if percent, ok := sdkPage().Downloading(); !ok || percent != 40 {
 		t.Fatalf("Downloading = %d, %v", percent, ok)
 	}
-	idle := Tree{Nodes: []Node{{Role: "text", Label: "Install"}, {Role: "text", Label: "Downloading… many%"}}}
+	idle := Tree{Nodes: []Node{{Role: "text", Label: "Install"}, {Role: "text", Label: "Downloading many%"}}}
 	if percent, ok := idle.Downloading(); ok {
 		t.Fatalf("Downloading = %d, true for no percent", percent)
 	}

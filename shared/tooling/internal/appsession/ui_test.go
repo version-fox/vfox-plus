@@ -337,8 +337,10 @@ func TestWaitForTaskFailsWhenTheTaskFailsOrDoesNotFinish(t *testing.T) {
 		node automation.Node
 		want string
 	}{
-		"the snack bar":             {node("1", "", "status", "Install nodejs@24.11.0: failed\nvfox exited with 1"), "Install nodejs@24.11.0: failed: vfox exited with 1"},
-		"the row on the Tasks page": {node("1", "", "button", "Install nodejs@24.11.0, Failed", press...), "Install nodejs@24.11.0, Failed"},
+		"the snack bar":                    {node("1", "", "status", "Install nodejs@24.11.0 failed\nvfox exited with 1"), "Install nodejs@24.11.0 failed: vfox exited with 1"},
+		"the row on the Tasks page":        {node("1", "", "button", "Install nodejs@24.11.0, Failed", press...), "Install nodejs@24.11.0, Failed"},
+		"the task dock":                    {node("1", "", "button", "Install nodejs@24.11.0 failed, vfox exited with 1", press...), "Install nodejs@24.11.0 failed, vfox exited with 1"},
+		"the task dock, without a message": {node("1", "", "button", "Install nodejs@24.11.0 failed", press...), "Install nodejs@24.11.0 failed"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -356,16 +358,24 @@ func TestWaitForTaskFailsWhenTheTaskFailsOrDoesNotFinish(t *testing.T) {
 }
 
 func TestCheckNoTaskFailed(t *testing.T) {
-	s, _ := newSession(t, node("1", "", "status", "Add plugin x: done"), node("2", "", "button", "Add plugin x, Done", press...))
+	// What ended well, and an item whose state, after its name, says that something failed, which is no task.
+	s, _ := newSession(t, node("1", "", "status", "Add plugin x: done"), node("2", "", "button", "Add plugin x, Done", press...),
+		node("3", "", "button", "web-server, Connection failed", press...))
 	s.CheckNoTaskFailed()
 
-	for _, failed := range []automation.Node{
-		node("1", "", "status", "Install x: failed\nboom"),
-		node("1", "", "button", "Install x, Failed", press...),
+	for _, failed := range []struct {
+		node automation.Node
+		want string
+	}{
+		{node("1", "", "status", "Install x failed\nboom"), "Install x failed: boom"},
+		{node("1", "", "status", "Ubuntu: Install x failed\nboom"), "Ubuntu: Install x failed: boom"},
+		{node("1", "", "button", "Install x, Failed", press...), "Install x, Failed"},
+		{node("1", "", "button", "Install x failed, boom", press...), "Install x failed, boom"},
+		{node("1", "", "button", "Install x failed", press...), "Install x failed"},
 	} {
-		s, _ := newSession(t, node("0", "", "status", "Use y: done"), failed)
-		if message, ok := failsWith(t, s.CheckNoTaskFailed); !ok || !strings.HasPrefix(message, "Install x") {
-			t.Fatalf("got %q, %v", message, ok)
+		s, _ := newSession(t, node("0", "", "status", "Use y: done"), failed.node)
+		if message, ok := failsWith(t, s.CheckNoTaskFailed); !ok || message != failed.want {
+			t.Fatalf("got %q, %v, want %q", message, ok, failed.want)
 		}
 	}
 }

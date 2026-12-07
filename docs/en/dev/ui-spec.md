@@ -730,14 +730,22 @@ the navigation bar on a narrow window. It is on every page but the overview and 
 which show the work themselves, while a task runs or waits, or while a task failed that
 was not seen. Where the interface draws transitions, it collapses into and out of the page.
 
-- While tasks run: the loading indicator, the title of the newest running task (with its
-  environment on a computer with more than one), `taskDownloading` or `taskStatusRunning`
-  (`taskStatusQueued` while it waits), then `tasksDockRunning` for the others that run and
-  `tasksDockQueued` for those that wait, a wavy progress bar when the progress is known,
-  and the buttons `actionCancel` and `taskView`.
+- While tasks run: the loading indicator, the title of the newest running task (followed by
+  ` · ` and its environment on a computer with more than one), `taskDownloading` or
+  `taskRunning` (`taskStatusQueued` while it waits), then `tasksDockRunning` for the others
+  that run and `tasksDockQueued` for those that wait, all joined by ` · `, a wavy progress
+  bar when the progress is known, the icon button `actionCancel` and the text button
+  `taskView`.
 - With nothing queued or running but a failure that was not seen: the error icon,
-  `taskFailed`, vfox's message in at most two lines, `taskView` and `tasksDockDismiss`.
-  A failure is seen once the list of the tasks was open, or once the dock was dismissed.
+  `taskFailed` with the title of the task, vfox's message in at most two lines (nothing where
+  vfox said nothing), `taskView` and the icon button `tasksDockDismiss`. A failure is seen
+  once the list of the tasks was open, or once the dock was dismissed.
+
+While it closes, the dock goes on saying what it said last. The three interfaces say the same
+words in it: those of the web interface, whose word for a task that runs is `taskRunning`
+(运行中 in Chinese), where the list of the tasks says `taskStatusRunning` (进行中). The desktop
+and the phone draw it with one function (`pages.TaskDock`, see
+[the pages of the desktop and the phone](architecture.md#the-pages-of-the-desktop-and-the-phone)).
 
 ## Tasks
 

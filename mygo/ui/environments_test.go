@@ -290,7 +290,7 @@ func TestAFailureAfterANewerOneWasDismissedIsNews(t *testing.T) {
 	slow.Exit(1)
 	ta.until("the older failure", func() bool { return older.Status() == state.TaskFailed })
 	ta.settle()
-	if news := ta.app.news(); news == nil || news.task != older {
+	if news, shown := ta.app.news(); !shown || news.Task != older {
 		t.Errorf("the dock does not say the older failure: %+v", news)
 	}
 }

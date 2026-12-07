@@ -120,11 +120,6 @@ func (t Tool) Bare() bool {
 	return !t.Plugin && t.Offer() == OfferRefused
 }
 
-// Text says a message of the shared catalogues (shared/i18n) in the language of the
-// pages, with its arguments as pairs of name and value: App.T on the desktop and
-// i18n.Text on the phone.
-type Text func(key string, pairs ...any) string
-
 // State says how vfox answers the tool, in the line under its name: the version in
 // effect, the installed versions that stand for the one that is written, joined with
 // separator, why vfox may not be asked for it, or why it is missing.

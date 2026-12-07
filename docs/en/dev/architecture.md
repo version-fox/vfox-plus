@@ -852,7 +852,8 @@ through `mygo/phone/remote`). What the pages of both decide alike is in one pack
 so that a rule is written, and fixed, once:
 
 - what the [task dock](ui-spec.md#task-dock) shows, which is the newest task that runs, else the
-  first that waits, else the newest failure that was not seen;
+  first that waits, else the newest failure that was not seen, and the dock itself, which one
+  function draws for both (`pages.TaskDock`) in the words of the dock of the web interface;
 - what the row of a version that a [project](ui-spec.md#projects) asks for says under its name and
   offers at its end (the mark of a version in effect, the installed versions that stand for it, its
   installation, or nothing where vfox may not be asked for it), and which versions the button that
@@ -865,10 +866,17 @@ so that a rule is written, and fixed, once:
   and of what a project misses go through it, and refuse, before anything is sent, a version that
   the pages refuse, whatever a page offers.
 
-The package imports neither `state` nor the packages of the phone, and draws nothing: each
-application turns what it reads into the values of the package (`pages.Task`, `pages.Tool`), with
-the refusal that its computer decides (the desktop its own, the phone what the computer answers),
-and draws the decision with its own pages. The actions go through `pages.Backend`, which each
+The package imports neither `state` nor the packages of the phone. What both draw alike it draws
+with the components of `ui/kit`; for the rest, each application turns what it reads into the values
+of the package (`pages.Task`, `pages.Tool`), with the refusal that its computer decides (the desktop
+its own, the phone what the computer answers), and draws the decision with its own pages. A part
+that the package draws reads the computer through an interface of its own: the dock reads
+`pages.Queue`, the queue of the tasks of the computer, which each application implements over its
+tasks (`ui/dock.go` over the state, `phone/screens/dock.go` over what the computer lists): the tasks,
+what the dock says of one (`pages.TaskInfo`), whether a failure was seen, and what its buttons do,
+which are cancelling a task, dismissing a failure and opening the list of the tasks. The application
+keeps what the dock said last (`pages.DockMemory`), which it says while it closes, and places it at
+the foot of its pages. The actions go through `pages.Backend`, which each
 application implements, and which has what the actions that moved need and no more: the place that
 the pages show, the installation of a version, and the installation of what a project misses. The
 desktop implements it over its state (`ui/backend.go`), which reaches every environment that it

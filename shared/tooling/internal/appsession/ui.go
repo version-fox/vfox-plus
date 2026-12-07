@@ -201,15 +201,16 @@ func (s *Session) WaitForTextGone(text string) {
 
 // WaitForTask waits until the task with the title (in English) has succeeded. The
 // application tells it in a snack bar, "<title>: done", except on the list of the tasks,
-// where the row of the task says "<title>, Done". It fails when the task failed.
+// where the row of the task says "<title>, Done". It fails when the task failed, which a
+// snack bar and the task dock say "<title> failed".
 func (s *Session) WaitForTask(title string) {
-	snackDone, snackFailed := title+": done", title+": failed"
+	snackDone, snackFailed := title+": done", title+" failed"
 	rowDone, rowFailed := title+", Done", title+", Failed"
 	s.WaitUntil(fmt.Sprintf("the task %q to finish", title), taskWait, func(t automation.Tree) bool {
 		for _, node := range t.Nodes {
 			switch {
 			case node.Role == "status" && strings.HasPrefix(node.Label, snackFailed),
-				isPressable(node) && (strings.HasPrefix(node.Label, rowFailed) || strings.HasPrefix(node.Label, snackFailed+", ")):
+				isPressable(node) && (strings.HasPrefix(node.Label, rowFailed) || node.Label == snackFailed || strings.HasPrefix(node.Label, snackFailed+", ")):
 				s.Fail("%s", strings.ReplaceAll(node.Label, "\n", ": "))
 			case node.Role == "status" && strings.HasPrefix(node.Label, snackDone), isPressable(node) && strings.HasPrefix(node.Label, rowDone):
 				return true
@@ -364,9 +365,18 @@ func (s *Session) ChooseMenuItem(menuButton, item string) {
 // of the tasks shows the row.
 func (s *Session) CheckNoTaskFailed() {
 	for _, node := range s.Tree().Nodes {
-		if (node.Role == "status" && strings.Contains(node.Label, ": failed")) ||
-			(isPressable(node) && (strings.Contains(node.Label, ", Failed") || strings.Contains(node.Label, ": failed, "))) {
+		if (node.Role == "status" || isPressable(node)) && saysFailed(node.Label) ||
+			isPressable(node) && strings.Contains(node.Label, ", Failed") {
 			s.Fail("%s", strings.ReplaceAll(node.Label, "\n", ": "))
 		}
 	}
+}
+
+// saysFailed reports whether a label says that a task failed as a snack bar and the task
+// dock say it, "<title> failed": on the first line of the message of the snack bar, which
+// what vfox said follows, and before the ", " after which the dock names what vfox said.
+func saysFailed(label string) bool {
+	first, _, _ := strings.Cut(label, "\n")
+	title, _, _ := strings.Cut(first, ", ")
+	return strings.HasSuffix(title, " failed")
 }

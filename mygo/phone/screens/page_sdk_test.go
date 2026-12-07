@@ -765,7 +765,7 @@ func TestTheRowsWithTasksAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 			censusScrolled(t, root, tt, window, "sdk-tasks")
 			root.App().Push(app.Page{Kind: app.PageDownload, Name: "go"})
 			sdkWait(t, tt, "the row of 1.23.0 does not say how far it has come", func() bool {
-				return countText(root, i18n.Text("phoneDockDownloading", "percent", 42)) > 0
+				return countText(root, i18n.Text("taskDownloading", "percent", 42)) > 0
 			})
 			censusScrolled(t, root, tt, window, "download-tasks")
 		})

@@ -40,6 +40,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/internal/programpages"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // compactWidth is the width in dp below which the bar of the tabs is at the
@@ -105,6 +106,9 @@ type Root struct {
 	// dockRoom is the height of the dock of the page that the frame builds, with what
 	// is below it, which the snack bars stay above; 0 without a dock (see taskDock).
 	dockRoom float32
+	// dock is what the dock of the tasks said last, which it goes on saying while it
+	// shuts. Only the frames use it.
+	dock pages.DockMemory
 
 	// free returns to the system the memory that the app holds and does not use, and rest has it called once the
 	// window has rested (see restAfterFrames). They are fields so that the tests count the calls.

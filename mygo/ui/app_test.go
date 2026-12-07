@@ -323,26 +323,26 @@ func TestTheDockShowsTheWorkUntilAFailureIsSeen(t *testing.T) {
 	ta.until("the progress", func() bool { progress, ok := running.Progress(); return ok && progress == 0.42 })
 	ta.settle()
 	ta.mustText("Install maven@3.9.16")
-	ta.mustText("Downloading… 42%")
+	ta.mustText("Downloading 42%")
 	ta.snapshot("dock")
 	ta.button("View")
-	ta.mustText("Downloading… 42%")
+	ta.mustText("Downloading 42%")
 	ta.button("Back")
 	ta.mustText("Versions (2)")
 	process.Exit(1)
 	ta.until("the failure", func() bool { return running.Status() == state.TaskFailed })
 	ta.settle()
-	ta.mustText("Install maven@3.9.16: failed")
+	ta.mustText("Install maven@3.9.16 failed")
 	ta.snapshot("dock-failed")
 	// The dock closes on its spring, and goes on saying the failure meanwhile.
 	ta.tester.SetPreferences(mui.Preferences{TextScale: 1})
 	ta.settle()
 	ta.click(kit.RoleButton, "Dismiss")
-	if ta.app.news() != nil {
+	if _, shown := ta.app.news(); shown {
 		t.Error("a failure that was dismissed is still news")
 	}
 	ta.settle()
-	if ta.text("Install maven@3.9.16: failed") {
+	if ta.text("Install maven@3.9.16 failed") {
 		t.Errorf("the dock stays: %q", ta.texts())
 	}
 }
@@ -617,12 +617,12 @@ func TestTasksShowTheirStateAndOutput(t *testing.T) {
 	ta.openTasks()
 	ta.mustText("Install maven@3.9.16")
 	ta.mustText("Update plugin java")
-	ta.mustText("Waiting")
+	ta.mustText("Queued")
 	process.WriteStderr("\rDownloading...  42% [===>  ]\r")
 	process.WriteStdout("Preinstalling maven@3.9.16...\n")
 	ta.until("the progress", func() bool { progress, ok := running.Progress(); return ok && progress == 0.42 })
 	ta.settle()
-	ta.mustText("Downloading… 42%")
+	ta.mustText("Downloading 42%")
 	ta.buttonNear("Install maven@3.9.16", "Show output")
 	// The output is a list of lines: the command, and each line that vfox printed.
 	ta.mustText("$ vfox install --yes maven@3.9.16")
@@ -658,7 +658,7 @@ func TestSnackbarsAnnounceFinishedTasksAndFailuresStay(t *testing.T) {
 	ta.app.model().Run(update)
 	ta.until("the announcement", func() bool {
 		ta.app.runPending()
-		return ta.text("Update plugin java: failed\njava plugin not installed")
+		return ta.text("Update plugin java failed\njava plugin not installed")
 	})
 	ta.settle()
 	ta.snapshot("snackbar")

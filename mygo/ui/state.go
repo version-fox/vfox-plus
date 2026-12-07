@@ -22,6 +22,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/assets"
 	"github.com/version-fox/vfox-plus/mygo/core/update"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // pageStates is what the pages remember while the user moves between them.
@@ -38,9 +39,8 @@ type pageStates struct {
 	pluginsList      mui.ListState
 
 	tasksList mui.ListState
-	// dock is the news that the task dock said last, which it goes on saying while
-	// it closes.
-	dock *dockNews
+	// dock is what the task dock said last, which it goes on saying while it closes.
+	dock pages.DockMemory
 
 	// sshDetails is the SSH host whose page shows what ssh said, if one does.
 	sshDetails string

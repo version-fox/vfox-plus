@@ -15,7 +15,15 @@
 package pages
 
 // The dock of the tasks (docs/en/dev/ui-spec.md#task-dock): which task of the queue of
-// the computer it shows.
+// the computer it shows, and the dock itself, as both applications draw it.
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+)
 
 // Status is how a task stands. The state of the desktop and the remote protocol name
 // the states alike.
@@ -89,4 +97,94 @@ func DockOf[T any](tasks []T, task func(T) Task, unseen func(T) bool) (Dock[T], 
 		return Dock[T]{Task: tasks[failed], Failed: true}, true
 	}
 	return Dock[T]{}, false
+}
+
+// DockMemory is what the dock of the tasks showed last, which it goes on saying while it
+// closes. The application keeps one for its dock, from frame to frame.
+type DockMemory struct {
+	last *docked
+}
+
+// docked is what the dock shows: its task, and what its buttons do.
+type docked struct {
+	about TaskInfo
+	// failed says that the task is the newest failure that the person has not seen.
+	failed bool
+	// running and queued count the other tasks that run and wait.
+	running, queued int
+	// cancel cancels the task.
+	cancel func()
+}
+
+// DockInset is the room around the dock, in dp.
+type DockInset struct {
+	// Top is the room above it, Side that at its start and its end, Bottom that under
+	// it.
+	Top, Side, Bottom float32
+}
+
+// TaskDock draws the dock of the tasks of queue at the foot of a page, as both
+// applications draw it (docs/en/dev/ui-spec.md#task-dock). While the page has it (here)
+// and there is something to show (DockOf), it grows into the page; else it shrinks out of
+// it, saying meanwhile what it said last, which memory keeps. It returns its element, as
+// high as what shows of it, and whether it shows something.
+func TaskDock[T any](k kit.Ctx, text Text, queue Queue[T], memory *DockMemory, here bool, inset DockInset) (ui.Element, bool) {
+	var dock Dock[T]
+	shown := false
+	if here {
+		dock, shown = Showing(queue)
+	}
+	if shown {
+		task := dock.Task
+		memory.last = &docked{
+			about: queue.About(task), failed: dock.Failed, running: dock.Running, queued: dock.Queued,
+			cancel: func() { queue.Cancel(task) },
+		}
+	}
+	last := memory.last
+	return kit.Collapsible(k, "taskDock", shown, func() {
+		if last == nil {
+			return
+		}
+		ui.Column(k.Context).Padding(inset.Top, inset.Side, inset.Bottom, inset.Side).Children(func() {
+			dockCard(k, text, last, queue.OpenTasks, queue.SeeFailures)
+		})
+	}), shown
+}
+
+// dockCard is the card of the dock that shows a task: for one that runs or waits, how it
+// stands and how many others run and wait, with the button that cancels it; for a
+// failure, what vfox said, with the button that dismisses it. Both open the list of the
+// tasks.
+func dockCard(k kit.Ctx, text Text, shown *docked, open, dismiss func()) ui.Element {
+	about := shown.about
+	view := func() {
+		kit.Button(k, kit.ButtonSpec{ID: "dockView", Kind: kit.TextButton, Label: text("taskView"), OnClick: open})
+	}
+	spec := kit.DockSpec{ID: "dock", Progress: -1, OnClick: open}
+	if shown.failed {
+		spec.Failed = true
+		spec.Title = text("taskFailed", "title", about.Title)
+		spec.Detail = strings.TrimSpace(about.Error)
+		spec.Actions = []func(){view, func() {
+			kit.IconButton(k, kit.IconButtonSpec{ID: "dockDismiss", Icon: "close", Tooltip: text("tasksDockDismiss"), OnClick: dismiss})
+		}}
+		return kit.TaskDock(k, spec)
+	}
+	var running, queued string
+	if shown.running > 0 {
+		running = text("tasksDockRunning", "count", shown.running)
+	}
+	if shown.queued > 0 {
+		queued = text("tasksDockQueued", "count", shown.queued)
+	}
+	spec.Title = join(" · ", about.Title, about.Place)
+	spec.Detail = join(" · ", about.Doing(text), running, queued)
+	if about.Status == Running && about.Progress >= 0 {
+		spec.Progress = about.Progress
+	}
+	spec.Actions = []func(){func() {
+		kit.IconButton(k, kit.IconButtonSpec{ID: "dockCancel", Icon: "cancel", Tooltip: text("actionCancel"), OnClick: shown.cancel})
+	}, view}
+	return kit.TaskDock(k, spec)
 }

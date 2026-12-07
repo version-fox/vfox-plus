@@ -171,10 +171,10 @@ func (t Tree) RowSays(row, text string) bool {
 }
 
 // Downloading returns how many percent of a download the window says it has, as the
-// row of a version being installed does: "Downloading… 40%".
+// row of a version being installed does: "Downloading 40%".
 func (t Tree) Downloading() (percent int, ok bool) {
 	for _, node := range t.Nodes {
-		if text, found := strings.CutPrefix(node.Label, "Downloading… "); found {
+		if text, found := strings.CutPrefix(node.Label, "Downloading "); found {
 			if number, err := strconv.Atoi(strings.TrimSuffix(text, "%")); err == nil {
 				return number, true
 			}

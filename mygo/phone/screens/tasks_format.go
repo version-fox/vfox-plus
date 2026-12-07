@@ -51,7 +51,7 @@ var taskTitleKeys = map[string]string{
 
 // taskStatusKeys are the messages of the statuses of a task.
 var taskStatusKeys = map[string]string{
-	remote.TaskQueued:    "phoneStatusQueued",
+	remote.TaskQueued:    "taskStatusQueued",
 	remote.TaskRunning:   "taskStatusRunning",
 	remote.TaskSucceeded: "phoneStatusDone",
 	remote.TaskFailed:    "taskStatusFailed",

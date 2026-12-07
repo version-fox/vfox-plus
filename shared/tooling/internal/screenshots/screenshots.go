@@ -652,7 +652,7 @@ func installing(s *appsession.Session, c shooter) {
 	last := -1
 	s.WaitUntil("the download on the conveyor to go on", 30*time.Second, func(t automation.Tree) bool {
 		percent, _ := t.Downloading()
-		went := last > 0 && percent > last && percent < 100 && t.ShowsContaining("Waiting")
+		went := last > 0 && percent > last && percent < 100 && t.ShowsContaining("Queued")
 		last = percent
 		return went
 	})

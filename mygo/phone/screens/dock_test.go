@@ -65,10 +65,10 @@ func TestTheDockShowsTheRunningTaskOrTheFirstThatWaitsOrTheNewestFailure(t *test
 		},
 	}
 	for _, tc := range cases {
-		got, shown := dockOf(tc.tasks, tc.unseen)
-		if shown != tc.shown || got.task.ID != tc.want || got.failed != tc.failed || got.running != tc.running || got.queued != tc.queued {
+		got, shown := pages.DockOf(tc.tasks, pageTask, tc.unseen)
+		if shown != tc.shown || got.Task.ID != tc.want || got.Failed != tc.failed || got.Running != tc.running || got.Queued != tc.queued {
 			t.Errorf("%s: the dock shows task %d (failed %v, %d running, %d queued, shown %v), want %d (failed %v, %d running, %d queued, shown %v)",
-				tc.name, got.task.ID, got.failed, got.running, got.queued, shown, tc.want, tc.failed, tc.running, tc.queued, tc.shown)
+				tc.name, got.Task.ID, got.Failed, got.Running, got.Queued, shown, tc.want, tc.failed, tc.running, tc.queued, tc.shown)
 		}
 	}
 }
@@ -86,6 +86,8 @@ func TestTheStatesOfTheTasksAreThoseOfThePages(t *testing.T) {
 	}
 }
 
+// The dock and the rows of the versions say how a task of the computer stands as the
+// pages say it (pages.TaskInfo.Doing), from what the computer says of its progress.
 func TestTheDockSaysHowItsTaskStands(t *testing.T) {
 	tasksInEnglish(t)
 	progress := 0.619
@@ -93,26 +95,27 @@ func TestTheDockSaysHowItsTaskStands(t *testing.T) {
 	downloading := remote.Task{Status: remote.TaskRunning, Progress: &progress}
 	queued := remote.Task{Status: remote.TaskQueued, Progress: &progress}
 	for _, tc := range []struct {
-		content  dockContent
+		task     remote.Task
 		want     string
 		progress float64
 	}{
-		{dockContent{task: running}, "Running", -1},
-		{dockContent{task: downloading, queued: 2}, "Downloading 62% · 2 queued", 0.619},
-		{dockContent{task: downloading, running: 1, queued: 2}, "Downloading 62% · 1 more running · 2 queued", 0.619},
-		{dockContent{task: queued}, "Queued", -1},
-		{dockContent{task: queued, queued: 1}, "Queued · 1 queued", -1},
+		{running, "Running", -1},
+		{downloading, "Downloading 62%", 0.619},
+		{queued, "Queued", 0.619},
 	} {
-		if got := dockDetail(tc.content); got != tc.want {
-			t.Errorf("the detail of %+v is %q, want %q", tc.content, got, tc.want)
+		if got := taskStateText(tc.task); got != tc.want {
+			t.Errorf("the state of %+v is %q, want %q", tc.task, got, tc.want)
 		}
-		if got := dockProgress(tc.content.task); got != tc.progress {
-			t.Errorf("the progress of %+v is %v, want %v", tc.content, got, tc.progress)
+		if got := taskInfo(tc.task).Progress; got != tc.progress {
+			t.Errorf("the progress of %+v is %v, want %v", tc.task, got, tc.progress)
 		}
 	}
 	i18n.SetLanguage(i18n.Chinese)
-	if got := dockDetail(dockContent{task: downloading, queued: 2}); got != "下载中 62% · 还有 2 个排队" {
-		t.Errorf("the detail in Chinese is %q", got)
+	if got := taskStateText(downloading); got != "下载中 62%" {
+		t.Errorf("the state in Chinese is %q", got)
+	}
+	if got := taskStateText(running); got != "运行中" {
+		t.Errorf("the state of a task that runs in Chinese is %q", got)
 	}
 }
 
@@ -252,8 +255,10 @@ func TestAFailureStaysOnTheDockUntilItIsSeen(t *testing.T) {
 	f.tsSetTasks(failed, again)
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Install nodejs@24 failed")
-	if !tsHas(tt, "Task failed.") {
-		t.Errorf("a failure without a message of its own says nothing; the frame shows %q", tt.Texts())
+	// A failure without a message of its own says nothing under its title, which says
+	// that it failed already, as on the desktop and in the web interface.
+	if tsHas(tt, "Task failed.") {
+		t.Errorf("the dock says again that the task failed; the frame shows %q", tt.Texts())
 	}
 	if err := tt.Click("View"); err != nil {
 		t.Fatalf("Click(View): %v", err)

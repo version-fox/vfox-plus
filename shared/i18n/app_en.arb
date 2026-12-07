@@ -1411,9 +1411,9 @@
   "@tasksClearFinished": {
     "description": "Removes finished tasks from the list."
   },
-  "taskStatusQueued": "Waiting",
+  "taskStatusQueued": "Queued",
   "@taskStatusQueued": {
-    "description": "Status of a task that waits for other tasks."
+    "description": "Status of a task that waits for other tasks: in the list of the tasks, on the task dock and in the row of a version or a tool that it works on."
   },
   "taskStatusRunning": "Running",
   "@taskStatusRunning": {
@@ -1431,15 +1431,19 @@
   "@taskStatusCancelled": {
     "description": "Status of a cancelled task."
   },
-  "taskDownloading": "Downloading… {percent}%",
+  "taskDownloading": "Downloading {percent}%",
   "@taskDownloading": {
-    "description": "Download progress of a task.",
+    "description": "Download progress of a task: in the list of the tasks, on the task dock and in the row of a version or a tool that it works on.",
     "placeholders": {
       "percent": {
         "type": "int",
         "example": "42"
       }
     }
+  },
+  "taskRunning": "Running",
+  "@taskRunning": {
+    "description": "What the task dock and the row of a version or a tool say of a task that runs and does not say how far it has come; the list of the tasks says taskStatusRunning."
   },
   "taskShowOutput": "Show output",
   "@taskShowOutput": {
@@ -1559,9 +1563,9 @@
       }
     }
   },
-  "taskFailed": "{title}: failed",
+  "taskFailed": "{title} failed",
   "@taskFailed": {
-    "description": "Message after a task failed.",
+    "description": "A task that failed: the title of the task dock that says it, and the message after it.",
     "placeholders": {
       "title": {
         "type": "String",
@@ -3707,35 +3711,11 @@
   },
   "phoneStatusQueued": "Queued",
   "@phoneStatusQueued": {
-    "description": "Phone app: status of a task that waits for its turn, and what the phone says when it has started one."
+    "description": "Phone app: what the phone says when it has started a task, which waits for its turn."
   },
   "phoneStatusDone": "Done",
   "@phoneStatusDone": {
     "description": "Phone app: status of a task that succeeded."
-  },
-  "phoneDockRunning": "Running",
-  "@phoneDockRunning": {
-    "description": "Phone app: what the bar of the tasks says of a task that runs without a progress."
-  },
-  "phoneDockDownloading": "Downloading {percent}%",
-  "@phoneDockDownloading": {
-    "description": "Phone app: what the bar of the tasks says of a task that downloads.",
-    "placeholders": {
-      "percent": {
-        "type": "int",
-        "example": "40"
-      }
-    }
-  },
-  "phoneDockFailed": "{title} failed",
-  "@phoneDockFailed": {
-    "description": "Phone app: what the bar of the tasks says of a task that failed.",
-    "placeholders": {
-      "title": {
-        "type": "String",
-        "example": "Install nodejs@24.11.0"
-      }
-    }
   },
   "phoneVfoxMissing": "vfox is missing or broken.",
   "@phoneVfoxMissing": {
