@@ -331,3 +331,62 @@ func TestTheLicensesAreCollectedForEveryBuildThatTheReleaseMakes(t *testing.T) {
 		}
 	}
 }
+
+// The root of mygo is found from below it, from the root of the repository and from the module of the tooling, which
+// declares another module.
+func TestLocateMygoRoot(t *testing.T) {
+	tmp := t.TempDir()
+	mygo := filepath.Join(tmp, "mygo")
+	if err := os.MkdirAll(mygo, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mygo, "go.mod"), []byte("module github.com/version-fox/vfox-plus/mygo\n\ngo 1.27.1\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	// A tooling checkout next to mygo must not be mistaken for mygo.
+	tooling := filepath.Join(tmp, "shared", "tooling")
+	if err := os.MkdirAll(tooling, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tooling, "go.mod"), []byte("module github.com/version-fox/vfox-plus/shared/tooling\n\ngo 1.27.1\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, ok := locateMygoRoot(tooling); !ok || got != mygo {
+		t.Errorf("locateMygoRoot(tooling) = %q, %v; want %q, true", got, ok, mygo)
+	}
+	if got, ok := locateMygoRoot(mygo); !ok || got != mygo {
+		t.Errorf("locateMygoRoot(mygo) = %q, %v; want %q, true", got, ok, mygo)
+	}
+	if _, ok := locateMygoRoot(t.TempDir()); ok {
+		t.Error("locateMygoRoot(empty) = true, want false")
+	}
+}
+
+// --root names the module, which must be mygo; without it, the module is found from the current directory up.
+func TestResolveRoot(t *testing.T) {
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mygo := filepath.Join(tmp, "mygo")
+	docs := filepath.Join(tmp, "docs", "en")
+	for _, dir := range []string{mygo, docs} {
+		if err := os.MkdirAll(dir, 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(mygo, "go.mod"), []byte("module github.com/version-fox/vfox-plus/mygo\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ResolveRoot(mygo); err != nil || got != mygo {
+		t.Errorf("ResolveRoot(%q) = %q, %v", mygo, got, err)
+	}
+	if got, err := ResolveRoot(tmp); err == nil || !strings.Contains(err.Error(), "--root") {
+		t.Errorf("ResolveRoot of a folder without the module = %q, %v", got, err)
+	}
+	t.Chdir(docs)
+	if got, err := ResolveRoot(""); err != nil || got != mygo {
+		t.Errorf("ResolveRoot from %s = %q, %v", docs, got, err)
+	}
+}
