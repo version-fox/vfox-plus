@@ -25,7 +25,7 @@
 // (Connect), and asks for a new link each time it opens one (Computer.PairingLink).
 //
 // The loopback server is plain HTTP and its cookie is Secure, which a cookie jar does not send back
-// over plain HTTP, so the cookie is passed on by hand, as measurelightweight does.
+// over plain HTTP, so the cookie is passed on by hand (see package loopback).
 package phonelink
 
 import (
@@ -36,7 +36,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -44,10 +43,9 @@ import (
 	"runtime"
 	"strings"
 	"time"
-)
 
-// cookieName is the name of the session cookie of the pairing server.
-const cookieName = "vfox-plus-session"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/loopback"
+)
 
 // usage is the command line of phone-link, as its errors print it.
 const usage = "Usage: phone-link --loopback-link-file FILE --host ADDRESS --output FILE [--wait SECONDS]"
@@ -103,8 +101,9 @@ func waitForLink(ctx context.Context, path string) (string, error) {
 // Computer is the end-to-end build of the desktop application as Connect leaves it: paired with over its
 // loopback server, with other devices allowed. It makes the pairing links of the phone.
 type Computer struct {
-	client              *http.Client
-	base, session, host string
+	client *http.Client
+	// base is the address of the loopback server, and cookie the header that carries the session there.
+	base, cookie, host string
 }
 
 // Connect waits until loopbackFile holds the link that the end-to-end build writes when it starts, pairs with
@@ -113,76 +112,36 @@ type Computer struct {
 // HTTP on the loopback interface, as the build writes it. It works once, and for five minutes from the start of
 // the build; the session that the pairing gives lasts as long as the build runs.
 func Connect(ctx context.Context, loopbackFile, host string) (*Computer, error) {
-	loopback, err := waitForLink(ctx, loopbackFile)
-	if err != nil {
-		return nil, err
-	}
-	base, token, err := splitLoopbackLink(loopback)
+	link, err := waitForLink(ctx, loopbackFile)
 	if err != nil {
 		return nil, err
 	}
 	client := &http.Client{Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	session, err := pair(ctx, client, base, token)
+	session, err := loopback.Pair(ctx, client, link)
 	if err != nil {
+		return nil, fmt.Errorf("pairing with the loopback server of the end-to-end build: %w", err)
+	}
+	base, cookie := session.Base, session.Cookie()
+	if err := allowOtherDevices(ctx, client, base, cookie); err != nil {
 		return nil, err
 	}
-	if err := allowOtherDevices(ctx, client, base, session); err != nil {
+	if err := waitForListening(ctx, client, base, cookie); err != nil {
 		return nil, err
 	}
-	if err := waitForListening(ctx, client, base, session); err != nil {
-		return nil, err
-	}
-	return &Computer{client: client, base: base, session: session, host: host}, nil
+	return &Computer{client: client, base: base, cookie: cookie, host: host}, nil
 }
 
 // PairingLink asks the computer for a new pairing link for the phone, which works once, and for five minutes
 // from now.
 func (c *Computer) PairingLink(ctx context.Context) (string, error) {
-	return pairingURL(ctx, c.client, c.base, c.session, c.host)
-}
-
-// splitLoopbackLink returns the base URL of a loopback link, and its token.
-func splitLoopbackLink(link string) (base, token string, err error) {
-	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "http" || !isLoopback(u.Hostname()) || !strings.HasPrefix(u.Path, "/auth/connect/") {
-		// The link is not named: it is a secret until it is used.
-		return "", "", errors.New("the end-to-end build did not write a loopback pairing link (http://127.0.0.1:<port>/auth/connect/<token>)")
-	}
-	return u.Scheme + "://" + u.Host, strings.TrimPrefix(u.Path, "/auth/connect/"), nil
-}
-
-// isLoopback reports whether host is the loopback interface.
-func isLoopback(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
-// pair uses the one-time token of the loopback link, and returns the session cookie it sets.
-func pair(ctx context.Context, client *http.Client, base, token string) (string, error) {
-	response, err := do(ctx, client, http.MethodGet, base+"/auth/connect/"+token, "", "")
-	if err != nil {
-		return "", err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusNoContent {
-		return "", fmt.Errorf("the loopback link did not pair: %s", response.Status)
-	}
-	for _, cookie := range response.Cookies() {
-		if cookie.Name == cookieName && cookie.Value != "" {
-			return cookie.Value, nil
-		}
-	}
-	return "", fmt.Errorf("the pairing set no %s cookie", cookieName)
+	return pairingURL(ctx, c.client, c.base, c.cookie, c.host)
 }
 
 // allowOtherDevices turns on the access of other devices, which starts their server.
-func allowOtherDevices(ctx context.Context, client *http.Client, base, session string) error {
-	response, err := do(ctx, client, http.MethodPut, base+"/api/web", session, `{"remote":true}`)
+func allowOtherDevices(ctx context.Context, client *http.Client, base, cookie string) error {
+	response, err := do(ctx, client, http.MethodPut, base+"/api/web", cookie, `{"remote":true}`)
 	if err != nil {
 		return err
 	}
@@ -194,9 +153,9 @@ func allowOtherDevices(ctx context.Context, client *http.Client, base, session s
 }
 
 // waitForListening waits until the server for other devices listens.
-func waitForListening(ctx context.Context, client *http.Client, base, session string) error {
+func waitForListening(ctx context.Context, client *http.Client, base, cookie string) error {
 	for {
-		listening, err := webListening(ctx, client, base, session)
+		listening, err := webListening(ctx, client, base, cookie)
 		if err == nil && listening {
 			return nil
 		}
@@ -209,8 +168,8 @@ func waitForListening(ctx context.Context, client *http.Client, base, session st
 }
 
 // webListening reports the "listening" of the settings of other devices.
-func webListening(ctx context.Context, client *http.Client, base, session string) (bool, error) {
-	response, err := do(ctx, client, http.MethodGet, base+"/api/web", session, "")
+func webListening(ctx context.Context, client *http.Client, base, cookie string) (bool, error) {
+	response, err := do(ctx, client, http.MethodGet, base+"/api/web", cookie, "")
 	if err != nil {
 		return false, err
 	}
@@ -229,12 +188,12 @@ func webListening(ctx context.Context, client *http.Client, base, session string
 
 // pairingURL asks the server for a pairing link for host, and checks that it is the address of the
 // server that the phone reaches.
-func pairingURL(ctx context.Context, client *http.Client, base, session, host string) (string, error) {
+func pairingURL(ctx context.Context, client *http.Client, base, cookie, host string) (string, error) {
 	body, err := json.Marshal(map[string]string{"host": host})
 	if err != nil {
 		return "", err
 	}
-	response, err := do(ctx, client, http.MethodPost, base+"/api/web/pairing", session, string(body))
+	response, err := do(ctx, client, http.MethodPost, base+"/api/web/pairing", cookie, string(body))
 	if err != nil {
 		return "", err
 	}
@@ -254,9 +213,9 @@ func pairingURL(ctx context.Context, client *http.Client, base, session, host st
 	return answer.URL, nil
 }
 
-// do sends one request, with the session cookie passed on by hand when there is one, and a JSON
-// body when there is one.
-func do(ctx context.Context, client *http.Client, method, target, session, body string) (*http.Response, error) {
+// do sends one request, with the Cookie header of the session passed on by hand when there is one, and
+// a JSON body when there is one.
+func do(ctx context.Context, client *http.Client, method, target, cookie, body string) (*http.Response, error) {
 	var reader io.Reader
 	if body != "" {
 		reader = bytes.NewBufferString(body)
@@ -265,8 +224,8 @@ func do(ctx context.Context, client *http.Client, method, target, session, body 
 	if err != nil {
 		return nil, err
 	}
-	if session != "" {
-		request.Header.Set("Cookie", cookieName+"="+session)
+	if cookie != "" {
+		request.Header.Set("Cookie", cookie)
 	}
 	if body != "" {
 		request.Header.Set("Content-Type", "application/json")

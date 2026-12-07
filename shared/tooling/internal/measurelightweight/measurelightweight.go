@@ -33,6 +33,7 @@ package measurelightweight
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -45,21 +46,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/loopback"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/measure"
 )
-
-// sessionCookieValue reads the session cookie out of a Set-Cookie header.
-// The value is passed back as a Cookie header by hand, so that pairing does
-// not depend on cookie-jar handling of the Secure flag over plain HTTP.
-func sessionCookieValue(header string) (string, bool) {
-	for _, part := range strings.Split(header, ";") {
-		name, value, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if ok && name == "vfox-plus-session" && value != "" {
-			return value, true
-		}
-	}
-	return "", false
-}
 
 // settings are the settings of the measured application: other devices may connect, and
 // the lightweight mode keeps the application running when its window is closed.
@@ -285,27 +274,14 @@ func waitForLink(file string, done <-chan error, timeout time.Duration) (string,
 // inventory (which loads everything the desktop would show) and opens the
 // server-sent events stream past its first event. It returns the open stream.
 func pairAndLoad(pairingURL string) (io.ReadCloser, error) {
-	// The link answers with the session cookie and no content: the cookie is in the answer,
-	// and no redirect is followed.
+	// The link answers with the session cookie and no content, which goes back by hand (see package
+	// loopback), and no redirect is followed.
 	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	pair, err := client.Get(pairingURL)
+	session, err := loopback.Pair(context.Background(), client, pairingURL)
 	if err != nil {
 		return nil, err
 	}
-	var session string
-	for _, header := range pair.Header["Set-Cookie"] {
-		if value, ok := sessionCookieValue(header); ok {
-			session = value
-			break
-		}
-	}
-	_, _ = io.Copy(io.Discard, pair.Body)
-	_ = pair.Body.Close()
-	if session == "" {
-		return nil, errors.New("pairing did not issue a session cookie")
-	}
-	base := pairingURL[:strings.LastIndex(pairingURL, "/auth/connect/")]
-	cookie := "vfox-plus-session=" + session
+	base, cookie := session.Base, session.Cookie()
 	inventory, err := get(client, base+"/api/inventory", cookie)
 	if err != nil {
 		return nil, err

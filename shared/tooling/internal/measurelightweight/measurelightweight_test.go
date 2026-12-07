@@ -25,18 +25,6 @@ import (
 	"time"
 )
 
-func TestSessionCookieValue(t *testing.T) {
-	value, ok := sessionCookieValue("vfox-plus-session=abc123; Path=/; Secure; HttpOnly; SameSite=Lax")
-	if !ok || value != "abc123" {
-		t.Fatalf("got %q, %v", value, ok)
-	}
-	for _, header := range []string{"", "other=1", "vfox-plus-session=", "vfox-plus-session"} {
-		if _, ok := sessionCookieValue(header); ok {
-			t.Fatalf("got a cookie from %q", header)
-		}
-	}
-}
-
 func TestMeasureUsage(t *testing.T) {
 	if err := Run([]string{}); err == nil || !strings.Contains(err.Error(), "Usage:") {
 		t.Fatalf("got %v", err)

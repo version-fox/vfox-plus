@@ -33,6 +33,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/loopback"
 )
 
 // What the checks of this package do is what a person does at a browser: they talk to a server, which is
@@ -43,7 +45,7 @@ import (
 const requestTimeout = 60 * time.Second
 
 // sessionCookie is the cookie that the servers of the application give a browser that is paired.
-const sessionCookie = "vfox-plus-session"
+const sessionCookie = loopback.CookieName
 
 // site is a server and a browser at it.
 type site struct {
@@ -140,31 +142,15 @@ func newPinnedSite(address, fingerprint string) (*site, error) {
 // parseURL is url.Parse for a link that was made by the program that is checked.
 func parseURL(link string) (*url.URL, error) { return url.Parse(strings.TrimSpace(link)) }
 
-// pairPlain pairs a browser with the application, in plain HTTP, by a link that it made for this computer.
+// pairPlain pairs a browser with the application, in plain HTTP, by a link that it made for this computer
+// (see package loopback).
 func pairPlain(link string) (*site, error) {
-	u, err := parseURL(link)
+	client := &http.Client{Timeout: requestTimeout, CheckRedirect: noRedirect, Transport: &http.Transport{Proxy: nil}}
+	session, err := loopback.Pair(context.Background(), client, link)
 	if err != nil {
 		return nil, err
 	}
-	s := &site{
-		base:   u.Scheme + "://" + u.Host,
-		client: &http.Client{Timeout: requestTimeout, CheckRedirect: noRedirect, Transport: &http.Transport{Proxy: nil}},
-	}
-	response, err := s.client.Get(u.String())
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusNoContent {
-		return nil, fmt.Errorf("the pairing link answered %s, want 204", response.Status)
-	}
-	for _, cookie := range response.Cookies() {
-		if cookie.Name == sessionCookie && cookie.Value != "" {
-			s.cookie = sessionCookie + "=" + cookie.Value
-			return s, nil
-		}
-	}
-	return nil, errors.New("the pairing link gave the browser no session")
+	return &site{base: session.Base, client: client, cookie: session.Cookie()}, nil
 }
 
 // do sends a request and reads the answer to the end.
