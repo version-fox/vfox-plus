@@ -34,13 +34,15 @@ func TestParseVfoxVersion(t *testing.T) {
 	}
 }
 
+// vfox 1.1.0 prints the stored name of a version, so that a linked version that
+// is called v9.9.9 is printed as `vfox list` shows it.
 func TestParseCurrent(t *testing.T) {
-	got := vfox.ParseCurrent("go -> vv1.2\n")
-	want := []vfox.CurrentVersion{{Name: "go", Version: "v1.2", HasVersion: true}}
+	got := vfox.ParseCurrent("go -> vv1.2\ntestsdk -> v9.9.9\n")
+	want := []vfox.CurrentVersion{{Name: "go", Version: "vv1.2", HasVersion: true}, {Name: "testsdk", Version: "v9.9.9", HasVersion: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %#v", got)
 	}
-	got = vfox.ParseCurrent("Warning: something\njava -> \x1b[92mv21\x1b[0m\nmaven -> N/A \nbad name -> v1\n")
+	got = vfox.ParseCurrent("Warning: something\njava -> \x1b[92m21\x1b[0m\nmaven -> N/A \nbad name -> 1\n")
 	if len(got) != 2 || got[0] != (vfox.CurrentVersion{Name: "java", Version: "21", HasVersion: true}) || got[1].Name != "maven" || got[1].HasVersion {
 		t.Errorf("got %#v", got)
 	}
@@ -48,6 +50,32 @@ func TestParseCurrent(t *testing.T) {
 	got = vfox.ParseCurrent("ninja -> N/A (1.11.1 in project scope, not installed)\n")
 	if len(got) != 1 || got[0] != (vfox.CurrentVersion{Name: "ninja"}) {
 		t.Errorf("got %#v", got)
+	}
+}
+
+// vfox 1.0.x puts a v before each version that it prints, which is removed
+// again: only for that vfox, since a vfox of 1.1.0 or later prints the name that
+// was stored, and that may start with a v.
+func TestParseCurrentOfAVfoxBefore110RemovesTheV(t *testing.T) {
+	got := vfox.ParseCurrentOf("1.0.13", "go -> vv1.2\n")
+	want := []vfox.CurrentVersion{{Name: "go", Version: "v1.2", HasVersion: true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v", got)
+	}
+	got = vfox.ParseCurrentOf("1.0.13", "Warning: something\njava -> \x1b[92mv21\x1b[0m\nmaven -> N/A \nbad name -> v1\n")
+	if len(got) != 2 || got[0] != (vfox.CurrentVersion{Name: "java", Version: "21", HasVersion: true}) || got[1].Name != "maven" || got[1].HasVersion {
+		t.Errorf("got %#v", got)
+	}
+	for _, version := range []string{"1.0.13", "1.0.0", "0.9.9"} {
+		if got := vfox.ParseCurrentOf(version, "testsdk -> v9.9.9\n"); len(got) != 1 || got[0].Version != "9.9.9" {
+			t.Errorf("vfox %s: %#v", version, got)
+		}
+	}
+	// A vfox that is 1.1.0 or later, or whose version is not known, keeps the name.
+	for _, version := range []string{"1.1.0", "1.1.1", "1.1.0-beta.1", "2.0.0", ""} {
+		if got := vfox.ParseCurrentOf(version, "testsdk -> v9.9.9\n"); len(got) != 1 || got[0].Version != "v9.9.9" {
+			t.Errorf("vfox %q: %#v", version, got)
+		}
 	}
 }
 

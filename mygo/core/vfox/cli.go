@@ -263,7 +263,7 @@ func (c *Client) InstalledSdks() ([]core.InstalledSdk, error) {
 	if currentOutput.err != nil {
 		return nil, currentOutput.err
 	}
-	current := ParseCurrent(currentOutput.output.Stdout)
+	current := c.parseCurrent(currentOutput.output.Stdout)
 	if list.err != nil {
 		return nil, list.err
 	}
@@ -276,6 +276,16 @@ func (c *Client) InstalledSdks() ([]core.InstalledSdk, error) {
 		return nil, c.failure([]string{"list"}, list.output)
 	}
 	return MergeInstalledSdks(ParseInstalledTree(list.output.Stdout), current), nil
+}
+
+// parseCurrent reads the output of `vfox current` as the vfox that was checked
+// prints it: before 1.1.0 with a `v` before each version, which is removed, and
+// after it as stored (see ParseCurrentOf).
+func (c *Client) parseCurrent(output string) []CurrentVersion {
+	c.mu.RLock()
+	version := c.version
+	c.mu.RUnlock()
+	return ParseCurrentOf(version, output)
 }
 
 // PluginInfo returns metadata of the installed plugin name.

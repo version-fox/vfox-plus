@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -222,6 +223,34 @@ golang = "1.27.0"
 				t.Errorf("vfox ran %q", call.Arguments)
 			}
 		}
+	}
+}
+
+// vfox 1.1.0 prints the stored name of a version, so that a linked version that is
+// called v9.9.9 is the current one, among the installed versions and in the
+// project that asks for it: the pages mark it by comparing the names.
+func TestALinkedVersionThatStartsWithAVIsTheCurrentOne(t *testing.T) {
+	runner := testsupport.FixtureRunner().
+		On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n└─┬testsdk\n  ├──v9.9.9 (linked → /opt/sdk)\n  └──1.0.0\n"}).
+		On("current", core.ProcessOutput{Stdout: "testsdk -> v9.9.9\n"})
+	workspace := containerWorkspace(t, runner, nil)
+	local := workspace.Local
+	local.Vfox.Check()
+	<-local.Installed.EnsureLoaded()
+	installed, ok := local.Installed.Value()
+	if !ok || len(installed) != 1 || !installed[0].HasCurrent || installed[0].Current != "v9.9.9" ||
+		!slices.Contains(installed[0].Versions, installed[0].Current) {
+		t.Fatalf("%+v", installed)
+	}
+	folder := projectFolder(t, "[tools]\ntestsdk = \"v9.9.9\"\n")
+	if _, err := local.Projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	status := local.Projects.Status(folder)
+	<-status.EnsureLoaded()
+	project, ok := status.Value()
+	if !ok || status.Error() != nil || len(project.Tools) != 1 || project.Tools[0].Current != "v9.9.9" || project.Missing() != 0 {
+		t.Fatalf("%+v %v", project, status.Error())
 	}
 }
 

@@ -149,8 +149,9 @@ nodejs -> 24.11.1
 
 每行 `<名称> -> <版本>` 或 `<名称> -> N/A`。1.1.0 之后的 vfox 在要求的版本没有安装时说明原因，如
 `ninja -> N/A (1.11.1 in project scope, not installed)`（[version-fox/vfox#850](https://github.com/version-fox/vfox/pull/850)），
-这样的行同样没有版本。vfox 1.0.x 在版本前加 `v`，解析时去掉；vfox 1.1.0 原样打印存储的名称。
-`vfox current <sdk>` 对单个插件打印 `-> <版本>`。`vfox current` 反映 global < session < project 作用域链，
+这样的行同样没有版本。vfox 1.0.x 在版本前加 `v`，应用只对低于 1.1.0 的 vfox 把它去掉（版本来自检查）；
+vfox 1.1.0 原样打印存储的名称，所以名为 `v9.9.9` 的链接版本在 `vfox current` 里和在 `vfox list` 里一样是 `v9.9.9`，
+也是当前版本。`vfox current <sdk>` 对单个插件打印 `-> <版本>`。`vfox current` 反映 global < session < project 作用域链，
 故必须在 `/` 跑。夹具：`current`、`current-unset`、`current-empty`。
 
 ### 插件信息
@@ -724,7 +725,7 @@ code 就是 vfox 的。
 - `vfox config` 未知键静默成功。1.1.0 起只写被设置的键，把节、列表、表格当键、错误的布尔值与时长都以上述消息拒绝。
 - 下载失败会写明 HTTP 状态（`unexpected HTTP status 403 Forbidden for <url>`），并隐去 URL 里的凭据
   （`user:xxxxx@host`、`?token=****`）。
-- `vfox current` 原样打印存储的名称（没有前导 `v`）；`uninstall`、`info`、`doctor` 与 `use` 在不指代别的名称时
+- `vfox current` 原样打印存储的名称（不像 1.0.x 那样在前面加 `v`，以 `v` 开头的名称保持原样）；`uninstall`、`info`、`doctor` 与 `use` 在不指代别的名称时
   接受习惯上的前导 `v`。
 - `vfox add --source <路径>.lua` *搬走*文件：重命名到临时目录（`~/.vfox/tmp`，旧
   `~/.version-fox/tmp` 存在则彼处），用户文件消失；跨文件系统（如 tmpfs 的 `/tmp`）

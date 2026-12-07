@@ -66,16 +66,33 @@ func ParseVfoxVersion(output string) string {
 	return match[1]
 }
 
-// ParseCurrent parses `vfox current` without arguments into plugin name and
-// current version; an empty version means no version is in effect.
+// ParseCurrent parses `vfox current` without arguments of vfox 1.1.0 or later
+// into plugin name and current version; an empty version means no version is in
+// effect.
 //
 // Each line has the form `<name> -> <version>`, or `<name> -> N/A` when no
 // version is in effect. A vfox after 1.1.0 adds why where a version is asked for
 // and not installed: `N/A (1.11.1 in project scope, not installed)`
-// (https://github.com/version-fox/vfox/pull/850). vfox 1.0.x prefixes the
-// version with a `v`, which is removed again; vfox 1.1.0 prints the stored name
-// verbatim. The result preserves the order of the output.
+// (https://github.com/version-fox/vfox/pull/850). vfox 1.1.0 prints the stored
+// name verbatim, so that a version that is called `v9.9.9` is printed as it is
+// (see ParseCurrentOf for the vfox before it). The result preserves the order of
+// the output.
 func ParseCurrent(output string) []CurrentVersion {
+	return parseCurrent(output, false)
+}
+
+// ParseCurrentOf is ParseCurrent for the vfox that says vfoxVersion, as
+// ParseVfoxVersion reads it: vfox 1.0.x prefixes the version with a `v`, which is
+// removed again, where a vfox of 1.1.0 or later prints the stored name as it is
+// and the `v` belongs to it. A version that is not known (empty) is that of a
+// supported vfox.
+func ParseCurrentOf(vfoxVersion, output string) []CurrentVersion {
+	return parseCurrent(output, vfoxVersion != "" && !IsSupportedVersion(vfoxVersion))
+}
+
+// parseCurrent is ParseCurrent, and removes the `v` that vfox 1.0.x puts before
+// each version where prefixed is set.
+func parseCurrent(output string, prefixed bool) []CurrentVersion {
 	var result []CurrentVersion
 	for _, line := range lines(output) {
 		arrow := strings.Index(line, " -> ")
@@ -89,7 +106,10 @@ func ParseCurrent(output string) []CurrentVersion {
 		}
 		current := CurrentVersion{Name: name}
 		if value != "" && value != "N/A" && !strings.HasPrefix(value, "N/A (") {
-			current.Version = stripVPrefix(value)
+			current.Version = value
+			if prefixed {
+				current.Version = stripVPrefix(value)
+			}
 			current.HasVersion = true
 		}
 		result = append(result, current)

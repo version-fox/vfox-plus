@@ -17,6 +17,7 @@ package vfox_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -156,6 +157,36 @@ func TestCurrentInAProject(t *testing.T) {
 	calls := runner.Calls("current")
 	if len(calls) != 1 || calls[0].WorkingDirectory != "/work/app" {
 		t.Errorf("%+v", calls)
+	}
+}
+
+// vfox 1.1.0 prints the stored name of a version: a linked version that is called
+// v9.9.9 is listed and current as v9.9.9, and is the current one. Only a vfox
+// before it puts a v before the version that `vfox current` prints.
+func TestTheCurrentVersionIsTheOneThatVfoxListsWhateverItsName(t *testing.T) {
+	list := "All installed sdk versions\n└─┬testsdk\n  ├──v9.9.9 (linked → /opt/sdk)\n  └──1.0.0\n"
+	for _, c := range []struct{ vfox, current, want string }{
+		{"1.1.0", "testsdk -> v9.9.9\n", "v9.9.9"},
+		{"1.1.1", "testsdk -> v9.9.9\n", "v9.9.9"},
+		{"", "testsdk -> v9.9.9\n", "v9.9.9"},
+		{"1.1.0", "testsdk -> 1.0.0\n", "1.0.0"},
+		{"1.0.13", "testsdk -> v1.0.0\n", "1.0.0"},
+		{"1.0.13", "testsdk -> vv9.9.9\n", "v9.9.9"},
+	} {
+		runner := testsupport.NewFakeProcessRunner().
+			On("list", core.ProcessOutput{Stdout: list}).On("current", core.ProcessOutput{Stdout: c.current})
+		cli := vfox.NewClient(runner, vfox.DefaultLaunchConfig())
+		cli.SetVersion(c.vfox)
+		installed, err := cli.InstalledSdks()
+		if err != nil || len(installed) != 1 || !installed[0].HasCurrent || installed[0].Current != c.want ||
+			!slices.Contains(installed[0].Versions, installed[0].Current) {
+			t.Errorf("vfox %q, %q: %+v %v", c.vfox, c.current, installed, err)
+		}
+		// What is current in a project is read the same way.
+		current, err := cli.CurrentIn("/work/app")
+		if err != nil || len(current) != 1 || current[0].Version != c.want {
+			t.Errorf("vfox %q, %q in a project: %+v %v", c.vfox, c.current, current, err)
+		}
 	}
 }
 

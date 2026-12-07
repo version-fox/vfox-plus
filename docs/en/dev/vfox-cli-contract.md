@@ -191,9 +191,12 @@ Each line is `<name> -> <version>` or `<name> -> N/A`. A vfox after 1.1.0 adds
 why where a version is asked for and not installed, as in
 `ninja -> N/A (1.11.1 in project scope, not installed)`
 ([version-fox/vfox#850](https://github.com/version-fox/vfox/pull/850)); that line
-has no version either. vfox 1.0.x prefixes the version with a `v`, which is
-stripped again; vfox 1.1.0 prints the stored name verbatim. `vfox current <sdk>`
-prints `-> <version>` for one plugin.
+has no version either. vfox 1.0.x prefixes the version with a `v`, which the
+application strips again for a vfox older than 1.1.0 only (it knows the version
+from the check); vfox 1.1.0 prints the stored name verbatim, so that a linked
+version that is called `v9.9.9` is `v9.9.9` in `vfox current` as in `vfox list`,
+and is the current one. `vfox current <sdk>` prints `-> <version>` for one
+plugin.
 `vfox current` reflects the scope chain global < session < project, which is
 why it must run in `/`. Fixtures: `current`, `current-unset`, `current-empty`.
 
@@ -980,7 +983,8 @@ These hold for vfox 1.1.0.
 - Download failures now name the HTTP status (`unexpected HTTP status 403
   Forbidden for <url>`) and redact URL credentials (`user:xxxxx@host`,
   `?token=****`).
-- `vfox current` prints the stored name verbatim (no leading `v`);
+- `vfox current` prints the stored name verbatim (it puts no `v` before it, as
+  1.0.x did, and a name that starts with `v` stays so);
   `uninstall`, `info`, `doctor` and `use` accept a conventional leading `v`
   when it names nothing else.
 - `vfox add --source <path>.lua` *moves* the file: it renames it into a new

@@ -106,5 +106,5 @@ func (c *Client) CurrentIn(directory string) ([]CurrentVersion, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ParseCurrent(output.Stdout), nil
+	return c.parseCurrent(output.Stdout), nil
 }
