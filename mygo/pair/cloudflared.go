@@ -33,7 +33,7 @@ import (
 
 // cloudflaredVersion is the cloudflared release that the public tunnel runs.
 // The checksums below are the ones of that release: change them together.
-const cloudflaredVersion = "2026.10.7"
+const cloudflaredVersion = "2026.12.0"
 
 // cloudflaredDownloadBase is where Cloudflare publishes the release assets.
 const cloudflaredDownloadBase = "https://github.com/cloudflare/cloudflared/releases/download"
@@ -51,10 +51,10 @@ type cloudflaredAsset struct {
 // on. Cloudflare publishes no Windows arm64 build: Windows 11 on ARM runs the
 // x64 one, so it stands in for both.
 var cloudflaredAssets = map[string]cloudflaredAsset{
-	"linux/amd64":   {"cloudflared-linux-amd64", "1f99fb518b83dec2ba8d870a7cc991d82a77e6196295a3d2754ba17ab9f91872", "692817008"},
-	"linux/arm64":   {"cloudflared-linux-arm64", "3df43aedc9ff291d1735b5cb576cb97e0b157488796db2e32b28aecabb445775", "692818763"},
-	"windows/amd64": {"cloudflared-windows-amd64.exe", "2493dbc168923bb3e59e5e7716f71deced92992eea9acd6e9d74f84ac7751343", "692820426"},
-	"windows/arm64": {"cloudflared-windows-amd64.exe", "2493dbc168923bb3e59e5e7716f71deced92992eea9acd6e9d74f84ac7751343", "692820426"},
+	"linux/amd64":   {"cloudflared-linux-amd64", "55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef", "827675516"},
+	"linux/arm64":   {"cloudflared-linux-arm64", "113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c424bf2d373", "827676377"},
+	"windows/amd64": {"cloudflared-windows-amd64.exe", "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba", "827679612"},
+	"windows/arm64": {"cloudflared-windows-amd64.exe", "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba", "827679612"},
 }
 
 // cloudflaredName is the file name of the program on a platform.
