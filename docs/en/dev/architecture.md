@@ -419,7 +419,12 @@ runs on, for `vfxtool check-ci`; MIT and Apache-2.0), `golang.org/x/tools` (the 
 profiles, BSD-3-Clause) and `golang.org/x/sys` (the Windows calls of
 `vfxtool sign-msix`: the token for the elevation, the certificate store;
 BSD-3-Clause) and `godbus/dbus` (the session bus, for the stand-in for the host of the tray icons that
-the end-to-end tests use, and for what they ask of GNOME Shell; BSD-2-Clause), all Category A. The icons are Material Symbols Rounded by Google (Apache-2.0),
+the end-to-end tests use, and for what they ask of GNOME Shell; BSD-2-Clause), all Category A. The
+linter of the profiles that `vfxtool profile lint` runs, `core/profile/cmd/profilelint`, is a program of
+the `mygo` module, which therefore declares the one dependency that it adds: `santhosh-tekuri/jsonschema`
+(validates every profile against [its schema](profiles.md#describing-your-plugin); Apache-2.0, Category A),
+which only that program imports, so the application never builds it, as a test of the program checks with
+`go list -deps` of the desktop application and the phone app. The icons are Material Symbols Rounded by Google (Apache-2.0),
 which `vfxtool prepare` cuts out of the npm package `@iconify-json/material-symbols` that
 `shared/icons.json` pins: the package is downloaded and checked at build time, never linked,
 and only the SVGs of the symbols in use are embedded. The Windows `.msix` and `.msixbundle` need no

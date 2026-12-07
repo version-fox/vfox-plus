@@ -4,7 +4,8 @@
 
 对每个插件，vfox 列出、安装、选择和删除版本的方式都一样，但插件能做的不止这些，而且 vfox 的输出里看不出来：`vfox search java tem` 列出 Java 的一个发行版，而 `vfox search java` 只列出 OpenJDK；`nodejs@24` 安装最新的 Node.js 24；插件还会读取把下载换到镜像上的环境变量。**插件配置档案**（profile，下称档案）把这些写成数据：一份 JSON 文件，vfox+ 的所有界面都读它。适配一个插件，或插件的新版本，只改数据，不改应用。
 
-格式定义在 [schema.json](../../../shared/profile/schema.json)，文件在 `"$schema"` 里写上它，编辑器就能据此提示和检查。
+格式定义在 [schema.json](../../../shared/profile/schema.json)，文件在 `"$schema"` 里写上它，编辑器就能据此提示和检查；`vfxtool profile lint`
+也按它校验每份档案（见[描述你的插件](#描述你的插件)）。
 
 ## 档案从哪里来
 
@@ -163,7 +164,12 @@ jobs:
     uses: version-fox/vfox-plus/.github/workflows/profile-lint.yml@main
 ```
 
-应用读不懂的内容、同一平台上重复的键、插件除档案和文档外任何文件都没有提到的变量，都会让检查失败。
+[schema.json](../../../shared/profile/schema.json) 拒绝的内容、应用读不懂的内容、同一平台上重复的键、插件除档案和文档外任何文件都没有提到的变量，
+都会让检查失败。schema 拒绝的值用它的 JSON 指针指明，并给出原因和拒绝它的 schema 关键字：
+
+```text
+lib/vfox-plus.json: error: /installs/0/path: the schema refuses it: 'not' failed (schema.json#/$defs/install/properties/path/not)
+```
 
 ## 修改本仓库的档案
 
@@ -175,3 +181,9 @@ go -C shared/tooling run ./cmd/vfxtool profile index
 ```
 
 `index` 生成 `shared/profile/index.json`；它过期时 `core/profile` 的测试会失败。已安装的应用一天内就会从在线目录拿到改动，下个版本会内置它。
+
+检查用 [jsonschema](https://github.com/santhosh-tekuri/jsonschema) 按 schema 声明的 JSON Schema 草案 2020-12 校验文件，
+并像编辑器那样断言 `format`。除 schema 本身外它不加载任何文档：指向别的文件或地址的 `$ref` 会让检查失败，也不会为此下载任何东西。
+schema 里的 `pattern` 在检查中由 Go 的正则表达式（RE2）读取，在编辑器里由 ECMA-262 的正则表达式读取，所以不用 RE2 没有的
+前瞻和后顾：需要它们才能表达的条件用 `not` 表达，如 `shorthandName` 用它排除 `.` 与 `..`，安装路径用它排除 `..` 这一段
+（`leavesItsFolder`）。测试让 schema 与解析器在安装路径（`core/profile`）和简写名称（`core/profile/cmd/profilelint`）上保持一致。

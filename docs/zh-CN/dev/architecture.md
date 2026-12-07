@@ -315,7 +315,10 @@ GTK 3、GLib、Pango 和 Cairo：mygo 启动时从系统加载，包按
 （绘制 Windows 徽标的矢量光栅化库，BSD-3-Clause）、`go.yaml.in/yaml/v3`（`vfxtool check-ci` 用它读取工作流关心的路径，MIT 与 Apache-2.0）、`golang.org/x/tools`（覆盖率文件的解析器，
 BSD-3-Clause）、`golang.org/x/sys`
 （`vfxtool sign-msix` 的 Windows 调用：提权用的令牌、证书库；BSD-3-Clause）与 `godbus/dbus`（会话总线，端到端测试用它做
-替身托盘宿主，以及向 GNOME Shell 提问；BSD-2-Clause），均为 A 类。图标是 Google 的 Material Symbols Rounded（Apache-2.0），由 `vfxtool prepare` 从
+替身托盘宿主，以及向 GNOME Shell 提问；BSD-2-Clause），均为 A 类。`vfxtool profile lint` 运行的档案检查程序
+`core/profile/cmd/profilelint` 是 `mygo` 模块里的程序，所以它新增的唯一依赖声明在该模块中：`santhosh-tekuri/jsonschema`
+（按[档案的 schema](profiles.md#描述你的插件) 校验每份档案；Apache-2.0，A 类）。只有这个程序导入它，所以应用从不构建它，
+该程序的一个测试用桌面应用与手机应用的 `go list -deps` 检查这一点。图标是 Google 的 Material Symbols Rounded（Apache-2.0），由 `vfxtool prepare` 从
 `shared/icons.json` 锁定的 npm 包 `@iconify-json/material-symbols` 切出：该包在构建时下载并校验，
 不链接，只有所用符号的 SVG 被嵌入。
 Windows `.msix` 与 `.msixbundle` 无额外运行时依赖：Go 可执行文件自包含，包自带徽标。

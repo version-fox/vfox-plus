@@ -12,7 +12,8 @@ reads. Adapting a plugin, or a new release of one, is a change of data, not of
 the application.
 
 The format is [schema.json](../../../shared/profile/schema.json), which editors
-use when a file names it in `"$schema"`.
+use when a file names it in `"$schema"`, and which `vfxtool profile lint`
+validates every profile against (see [Describing your plugin](#describing-your-plugin)).
 
 ## Where profiles come from
 
@@ -226,9 +227,15 @@ jobs:
     uses: version-fox/vfox-plus/.github/workflows/profile-lint.yml@main
 ```
 
-The check fails for what the application cannot read, for a key twice on one
-platform and for a variable that no file of the plugin names, besides its
-profile and its documents.
+The check fails for what [schema.json](../../../shared/profile/schema.json)
+refuses, for what the application cannot read, for a key twice on one platform
+and for a variable that no file of the plugin names, besides its profile and its
+documents. A value that the schema refuses is named by its JSON pointer, with the
+reason and the keyword of the schema that refuses it:
+
+```text
+lib/vfox-plus.json: error: /installs/0/path: the schema refuses it: 'not' failed (schema.json#/$defs/install/properties/path/not)
+```
 
 ## Changing the profiles of this repository
 
@@ -243,3 +250,13 @@ go -C shared/tooling run ./cmd/vfxtool profile index
 `index` writes `shared/profile/index.json`; the tests of `core/profile` fail
 while it is stale. Installed applications get a change within a day, from the
 online directory, and the next release ships it.
+
+The lint validates the files with [jsonschema](https://github.com/santhosh-tekuri/jsonschema)
+by the draft of JSON Schema that the schema names, 2020-12, and asserts its `format`, as
+editors check it. It loads no document but the schema: a `$ref` to another file or to an
+address fails the lint, and nothing is fetched for it. A `pattern` of the schema is read
+there by the regular expressions of Go (RE2), and in an editor by those of ECMA-262, so it
+has no lookahead or lookbehind, which RE2 does not have: `not` says what a pattern would need
+one for, as `shorthandName` does of `.` and `..`, and the paths of an install of a part `..`
+(`leavesItsFolder`). Tests hold the schema to the parser for the paths of an install
+(`core/profile`) and for the names of shorthands (`core/profile/cmd/profilelint`).

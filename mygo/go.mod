@@ -19,6 +19,14 @@ require (
 	// Reads the QR code of a picture for the phone app to pair with (MIT; see
 	// docs/en/dev/architecture.md#dependencies).
 	github.com/makiuchi-d/gozxing v0.1.2-0.20250720151325-95e256b768ac
+	// Validates the plugin profiles against shared/profile/schema.json in
+	// `vfxtool profile lint` (core/profile/cmd/profilelint); the application
+	// never builds it. It meets the first rule of "Choosing a dependency"
+	// (1,304 stars, v6.0.3 released on 2026-08-06, imported by 2,581 packages
+	// on pkg.go.dev and 821 more for v5); it starts no process and opens no
+	// socket, and the lint lets it load no document but the schema
+	// (Apache-2.0; see docs/en/dev/architecture.md#choosing-a-dependency).
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	// Encodes the pairing link of the settings as a QR code for the phone app
 	// to scan (MIT; see docs/en/dev/architecture.md#dependencies).
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e

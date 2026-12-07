@@ -163,7 +163,8 @@
       "description": "A version name that vfox installs: no leading dash, no spaces, no @, no / or \\, and not . or ..",
       "type": "string",
       "maxLength": 128,
-      "pattern": "^(?!\\.{1,2}$)[^-\\s@/\\\\][^\\s@/\\\\]*$"
+      "pattern": "^[^-\\s@/\\\\][^\\s@/\\\\]*$",
+      "not": { "enum": [".", ".."] }
     },
     "pattern": { "description": "A regular expression of Go (RE2).", "type": "string", "minLength": 1, "maxLength": 512 },
     "text": {

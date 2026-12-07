@@ -15,12 +15,18 @@
 // Command profilelint checks vfox plus profile files (docs/en/dev/profiles.md),
 // for `vfxtool profile lint`:
 //
-//	profilelint [--plugin DIR] [--directory] [--strict] [FILE...]
+//	profilelint --schema FILE [--plugin DIR] [--directory] [--strict] [FILE...]
 //
+// Every file is validated against the JSON Schema of the profiles that --schema
+// names, shared/profile/schema.json, and read as the application reads it.
 // With --plugin, the profile is checked against the plugin in DIR, whose
 // lib/vfox-plus.json is checked when no file is given. With --directory, the
 // files are those of the directory of profiles, which are named after their
 // plugin. It fails for an error, and with --strict for a warning too.
+//
+// The validator of JSON Schema is linked into this command alone: the
+// application reads profiles with core/profile and does not validate them
+// against the schema.
 package main
 
 import (
@@ -35,6 +41,9 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/profile"
 )
 
+// usage is the command line.
+const usage = "usage: profilelint --schema FILE [--plugin DIR] [--directory] [--strict] [FILE...]"
+
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "profilelint: %v\n", err)
@@ -44,6 +53,7 @@ func main() {
 
 func run(arguments []string, output io.Writer) error {
 	flags := flag.NewFlagSet("profilelint", flag.ContinueOnError)
+	schemaFile := flags.String("schema", "", "the JSON Schema of the profiles, shared/profile/schema.json, which every file must satisfy")
 	plugin := flags.String("plugin", "", "the directory of the plugin that the profile describes")
 	directory := flags.Bool("directory", false, "the files are those of the directory of profiles, named after their plugin")
 	strict := flags.Bool("strict", false, "fail for warnings too")
@@ -54,8 +64,12 @@ func run(arguments []string, output io.Writer) error {
 	if len(files) == 0 && *plugin != "" {
 		files = []string{filepath.Join(*plugin, filepath.FromSlash(profile.PluginProfile))}
 	}
-	if len(files) == 0 {
-		return errors.New("usage: profilelint [--plugin DIR] [--directory] [--strict] [FILE...]")
+	if len(files) == 0 || *schemaFile == "" {
+		return errors.New(usage)
+	}
+	schema, err := readSchema(*schemaFile)
+	if err != nil {
+		return fmt.Errorf("the schema of the profiles: %w", err)
 	}
 	failed := 0
 	for _, file := range files {
@@ -70,7 +84,8 @@ func run(arguments []string, output io.Writer) error {
 		if *plugin != "" {
 			options.Plugin = os.DirFS(*plugin)
 		}
-		problems := profile.Lint(content, options)
+		problems := schema.check(content)
+		problems = append(problems, profile.Lint(content, options)...)
 		bad := false
 		for _, problem := range problems {
 			if _, err := fmt.Fprintf(output, "%s: %s\n", file, problem); err != nil {
@@ -85,7 +100,7 @@ func run(arguments []string, output io.Writer) error {
 	if failed > 0 {
 		return fmt.Errorf("problems in %d of %s", failed, countFiles(len(files)))
 	}
-	_, err := fmt.Fprintf(output, "%s checked\n", countFiles(len(files)))
+	_, err = fmt.Fprintf(output, "%s checked\n", countFiles(len(files)))
 	return err
 }
 
