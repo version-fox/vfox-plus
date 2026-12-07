@@ -21,7 +21,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
@@ -137,21 +136,12 @@ type Server struct {
 	handler    http.Handler
 	// crossOrigin refuses the cross-origin requests of browsers that change state.
 	crossOrigin *http.CrossOriginProtection
-	mu          sync.Mutex
-	// tokens are the pairing links that were not used yet, devices the paired
-	// devices by their ID, and sessions the devices by the value of the cookie of
-	// their session.
-	tokens   map[string]invitation
-	devices  map[string]*pairedDevice
-	sessions map[string]*pairedDevice
-	// devicesChanged tells when a device was paired or revoked.
-	devicesChanged state.Notifier
-	ttl            time.Duration
-	sttl           time.Duration
-	grace          time.Duration
-	workspace      *state.Workspace
-	control        Control
-	tls            bool
+	// registry is the record of the paired devices: the pairing links that were
+	// not used yet, the devices and their sessions (devices.go).
+	registry  *Registry
+	workspace *state.Workspace
+	control   Control
+	tls       bool
 }
 
 // NewServer starts a pairing server, by default on the loopback interface.
@@ -174,14 +164,6 @@ func NewServer(options Options) (*Server, error) {
 	if options.AllowNonLoopback && options.TLSCertFile == "" {
 		return nil, fmt.Errorf("pair: a server that other devices connect to needs a TLS certificate")
 	}
-	ttl := options.TokenTTL
-	if ttl <= 0 {
-		ttl = DefaultTokenTTL
-	}
-	grace := options.RenewGrace
-	if grace <= 0 {
-		grace = DefaultRenewGrace
-	}
 	var certificate tls.Certificate
 	if options.TLSCertFile != "" {
 		var err error
@@ -200,14 +182,11 @@ func NewServer(options Options) (*Server, error) {
 	server := &Server{
 		listener:    listener,
 		crossOrigin: http.NewCrossOriginProtection(),
-		tokens:      make(map[string]invitation),
-		devices:     make(map[string]*pairedDevice),
-		sessions:    make(map[string]*pairedDevice),
-		ttl:         ttl,
-		sttl:        options.SessionTTL,
-		grace:       grace,
-		workspace:   options.Workspace,
-		control:     options.Control,
+		registry: NewRegistry(RegistryOptions{
+			Cookie: sessionCookie, TokenTTL: options.TokenTTL, SessionTTL: options.SessionTTL, RenewGrace: options.RenewGrace,
+		}),
+		workspace: options.Workspace,
+		control:   options.Control,
 	}
 	if options.TLSCertFile != "" {
 		server.tls = true

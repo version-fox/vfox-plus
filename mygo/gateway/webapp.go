@@ -40,7 +40,7 @@ var (
 // gateway holds a session at the instance. Any other browser is sent to the page of the gateway. The
 // page is answered without a request to the instance, which the page then makes by the routes of /api.
 func (g *Gateway) servePage(writer http.ResponseWriter, request *http.Request) {
-	if !g.browsers.paired(request) || !g.current().connected() {
+	if !g.paired(request) || !g.current().connected() {
 		http.Redirect(writer, request, "/", http.StatusFound)
 		return
 	}

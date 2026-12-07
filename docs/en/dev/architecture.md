@@ -572,7 +572,9 @@ flowchart TB
 - **The paired devices** are recorded by the server (`mygo/pair/devices.go`): each has an ID, what its
   `User-Agent` said it is, who invited it, and a session that it renews or that ends. The settings list
   them and revoke them, which ends the session of a device and of those that it invited, with the links and the
-  streams (`Host.Devices`, `Host.Revoke`), as the routes of [the remote protocol](remote-protocol.md#devices) do.
+  streams (`Host.Devices`, `Host.Revoke`), as the routes of [the remote protocol](remote-protocol.md#devices) do. The
+  record is a `pair.Registry`, which the [gateway](#the-gateway) keeps of its browsers too: the links, the sessions and
+  revoking are written once, for both.
 - **The end-to-end build** (the `e2e` tag) also starts a loopback server (`LocalLink`), when `VFOX_PLUS_E2E_LINK`
   names the file for its link. That link pairs the gateway that the tools picture and measure the interface through. The builds that are released have none
   (`mygo/pair/loopback_e2e.go` and `loopback_off.go`).

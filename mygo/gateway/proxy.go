@@ -219,7 +219,7 @@ func sentence(message string) string {
 // serveInstance forwards a route of the API to the instance for a browser that is paired with the gateway, and
 // answers everyone else that they are not paired.
 func (g *Gateway) serveInstance(writer http.ResponseWriter, request *http.Request) {
-	if !g.browsers.paired(request) {
+	if !g.paired(request) {
 		refuseUnpaired(writer)
 		return
 	}

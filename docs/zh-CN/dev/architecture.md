@@ -427,7 +427,8 @@ flowchart TB
   连接的改动先应答，稍后再应用。
 - **已配对的设备**由服务器记录（`mygo/pair/devices.go`）：每台有 ID、它的 `User-Agent` 所说的身份、谁邀请了它，以及一个它会续期
   或会结束的会话。设置列出并撤销它们：撤销会结束这台设备以及它所邀请的设备的会话，连同链接和流（`Host.Devices`、`Host.Revoke`），
-  与[远端协议](remote-protocol.md#设备)里的路由一样。
+  与[远端协议](remote-protocol.md#设备)里的路由一样。这份记录是一个 `pair.Registry`，[网关](#网关)也用它记录自己的浏览器：链接、会话与撤销
+  只写一份，两者共用。
 - **端到端构建**（`e2e` 标签）在 `VFOX_PLUS_E2E_LINK` 指定了存放链接的文件时，还会启动一个回环服务器（`LocalLink`）。那个链接用来把网关与应用配对，工具经由该网关为界面拍照与测量。发布的构建没有它
   （`mygo/pair/loopback_e2e.go` 与 `loopback_off.go`）。
 

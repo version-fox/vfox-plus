@@ -229,37 +229,63 @@ func TestAnInstanceThatDoesNotAnswerInTimeIsGivenUpOn(t *testing.T) {
 	}
 }
 
+// The links of the browsers are those of the record of the devices that the servers of the application keep, whose tests
+// see that the links that expired are swept when a new one is made (TestNewTokenSweepsExpired): here, that the links of the
+// gateway expire with its lifetimes, and that each pairs once.
 func TestTheTokensThatExpiredAreSweptWhenANewOneIsMade(t *testing.T) {
 	moment := newClock()
-	b := newBrowsers(30*time.Second, time.Hour, moment.now)
+	b := newBrowsers(moment.now)
+	request := httptest.NewRequest(http.MethodGet, pairingPath, nil)
 	for range 5 {
-		b.newToken()
+		if _, err := b.NewLink(""); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if len(b.tokens) != 5 {
-		t.Fatalf("%d tokens, want 5", len(b.tokens))
+	if b.Links() != 5 {
+		t.Fatalf("%d links, want 5", b.Links())
 	}
-	moment.advance(time.Minute)
-	fresh := b.newToken()
-	if len(b.tokens) != 1 || !b.takeToken(fresh) {
-		t.Errorf("%d tokens are held after the sweep, want only the new one", len(b.tokens))
+	moment.advance(DefaultTokenTTL + time.Second)
+	fresh, err := b.NewLink("")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if b.takeToken(fresh) {
-		t.Error("a token was taken twice")
+	if b.Links() != 1 {
+		t.Errorf("%d links work after the others expired, want only the new one", b.Links())
 	}
-	if b.takeToken("") || b.takeToken("never-made") {
-		t.Error("a token that was never made was taken")
+	if _, ok := b.Redeem(fresh, request); !ok {
+		t.Error("the new link does not pair")
+	}
+	if _, ok := b.Redeem(fresh, request); ok {
+		t.Error("a link paired twice")
+	}
+	if _, ok := b.Redeem("", request); ok {
+		t.Error("no link paired")
+	}
+	if _, ok := b.Redeem("never-made", request); ok {
+		t.Error("a link that was never made paired")
 	}
 }
 
 func TestATokenIsLongAndDifferentEachTime(t *testing.T) {
-	b := newBrowsers(time.Minute, time.Minute, nil)
+	b := newBrowsers(nil)
+	request := httptest.NewRequest(http.MethodGet, pairingPath, nil)
 	seen := map[string]bool{}
 	for range 200 {
-		token := b.newToken()
-		if len(token) < 20 || seen[token] || b.newSession() == token {
+		token, err := b.NewLink("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(token) < 20 || seen[token] {
 			t.Fatalf("token %q is short or was made before", token)
 		}
 		seen[token] = true
+	}
+	for token := range seen {
+		session, ok := b.Redeem(token, request)
+		if !ok || len(session) < 20 || seen[session] {
+			t.Fatalf("the session %q of a link is short, or is a link", session)
+		}
+		break
 	}
 }
 

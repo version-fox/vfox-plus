@@ -402,13 +402,13 @@ func TestAPageThatAnswersAFormIsShownInTheOtherLanguageWithoutDoingItAgain(t *te
 	if shownLink == nil {
 		t.Fatalf("the page has no link: %.400s", invite)
 	}
-	before := len(g.browsers.tokens)
+	before := g.browsers.Links()
 	response, again := b.form("/gateway/language?lang=zh", url.Values{"page": {"invite"}, "link": {shownLink[1]}}, in(askEnglish))
 	if again2 := regexp.MustCompile(`<code class="link">(.*?)</code>`).FindStringSubmatch(again); response.StatusCode != http.StatusOK ||
 		again2 == nil || again2[1] != shownLink[1] || !strings.Contains(again, `<html lang="zh-CN">`) {
 		t.Errorf("the link of another browser, in Chinese: %d %.400s", response.StatusCode, again)
 	}
-	if after := len(g.browsers.tokens); after != before {
+	if after := g.browsers.Links(); after != before {
 		t.Errorf("changing the language made %d links", after-before)
 	}
 

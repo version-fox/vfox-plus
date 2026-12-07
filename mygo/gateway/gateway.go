@@ -86,7 +86,7 @@ var (
 // Gateway is the interface of one instance, served to the browsers that are paired with it.
 type Gateway struct {
 	options     Options
-	browsers    *browsers
+	browsers    *pair.Registry
 	crossOrigin *http.CrossOriginProtection
 	proxy       *httputil.ReverseProxy
 	// fingerprint is the certificate that the gateway serves with, which its intro page shows for the
@@ -116,7 +116,7 @@ func New(options Options) (*Gateway, error) {
 	}
 	g := &Gateway{
 		options:     options,
-		browsers:    newBrowsers(DefaultTokenTTL, DefaultSessionTTL, options.clock),
+		browsers:    newBrowsers(options.clock),
 		crossOrigin: http.NewCrossOriginProtection(),
 	}
 	g.proxy = g.newProxy()
@@ -136,8 +136,13 @@ func New(options Options) (*Gateway, error) {
 }
 
 // NewToken makes a one-time token that pairs a browser with the gateway: its link is
-// /auth/connect/<token> on the address that reaches the gateway.
-func (g *Gateway) NewToken() string { return g.browsers.newToken() }
+// /auth/connect/<token> on the address that reaches the gateway. It is a link of the gateway itself, which no browser
+// asked for.
+func (g *Gateway) NewToken() string {
+	// A link that no device asks for cannot fail.
+	token, _ := g.browsers.NewLink("")
+	return token
+}
 
 // Status says to which instance the gateway is paired.
 func (g *Gateway) Status() Status {
@@ -183,7 +188,7 @@ func (g *Gateway) Handler() http.Handler {
 	if limits == (pair.BodyLimits{}) {
 		limits = pair.DefaultBodyLimits
 	}
-	return pair.GuardBodies(mux, limits, g.browsers.paired)
+	return pair.GuardBodies(mux, limits, g.paired)
 }
 
 // current is the instance that the gateway is paired with, if any.
@@ -324,7 +329,7 @@ func (g *Gateway) keepPaired(ctx context.Context) {
 // serveHome is the page of the gateway: the intro for a browser that is not paired with it, and for one that is,
 // the instance it is paired with and the form to pair it with another.
 func (g *Gateway) serveHome(writer http.ResponseWriter, request *http.Request) {
-	if !g.browsers.paired(request) {
+	if !g.paired(request) {
 		render(writer, request, http.StatusOK, view{Page: pageIntro, Fingerprint: g.fingerprint})
 		return
 	}
@@ -366,7 +371,15 @@ func methods(allowed string) http.HandlerFunc {
 func (g *Gateway) serveBrowserPairing(writer http.ResponseWriter, request *http.Request) {
 	token := strings.TrimPrefix(request.URL.Path, pairingPath)
 	head := request.Method == http.MethodHead
-	if token == "" || strings.Contains(token, "/") || (head && !g.browsers.tokenWorks(token)) || (!head && !g.browsers.takeToken(token)) {
+	session, ok := "", token != "" && !strings.Contains(token, "/")
+	switch {
+	case !ok:
+	case head:
+		ok = g.browsers.LinkWorks(token)
+	default:
+		session, ok = g.browsers.Redeem(token, request)
+	}
+	if !ok {
 		refusePage(writer, request, http.StatusForbidden, "linkInvalid")
 		return
 	}
@@ -375,7 +388,7 @@ func (g *Gateway) serveBrowserPairing(writer http.ResponseWriter, request *http.
 		// the browsers send a Secure cookie back over plain HTTP to a loopback address.
 		http.SetCookie(writer, &http.Cookie{
 			Name:     cookieName,
-			Value:    g.browsers.newSession(),
+			Value:    session,
 			Path:     "/",
 			Secure:   true,
 			HttpOnly: true,
@@ -397,17 +410,18 @@ func (g *Gateway) serveToken(writer http.ResponseWriter, request *http.Request) 
 		refuse(writer, http.StatusMethodNotAllowed, pair.CodeMethodNotAllowed, "Method not allowed.")
 		return
 	}
-	if !g.browsers.paired(request) {
+	link, err := g.inviteLink(request)
+	if err != nil {
 		refuseUnpaired(writer)
 		return
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(writer).Encode(map[string]string{"url": g.inviteLink(request)})
+	_ = json.NewEncoder(writer).Encode(map[string]string{"url": link})
 }
 
 // serveRenew refuses a browser that asks to renew the session at the instance, which is the gateway's.
 func (g *Gateway) serveRenew(writer http.ResponseWriter, request *http.Request) {
-	if !g.browsers.paired(request) {
+	if !g.paired(request) {
 		refuseUnpaired(writer)
 		return
 	}
@@ -423,16 +437,28 @@ func inviteBase(request *http.Request) string {
 	return scheme + "://" + request.Host + pairingPath
 }
 
-// inviteLink makes the pairing link of a new browser, with the host that the caller used.
-func (g *Gateway) inviteLink(request *http.Request) string {
-	return inviteBase(request) + g.browsers.newToken()
+// inviteLink makes the pairing link of a new browser, which the browser of request invites, with the host that it used. It
+// fails for a browser that is not paired.
+func (g *Gateway) inviteLink(request *http.Request) (string, error) {
+	browser, ok := g.browsers.DeviceOf(request)
+	if !ok {
+		return "", errNotPaired
+	}
+	token, err := g.browsers.NewLink(browser)
+	if err != nil {
+		return "", err
+	}
+	return inviteBase(request) + token, nil
 }
+
+// errNotPaired is a request of a browser that is not paired with the gateway.
+var errNotPaired = errors.New("the browser is not paired with the gateway")
 
 // authorize checks a form that changes what the gateway is paired with: a browser that is paired, a request that
 // comes from the page of the gateway and not from another site, and a form of reasonable size that arrives in time.
 // A form that is refused is answered with a page that says why.
 func (g *Gateway) authorize(writer http.ResponseWriter, request *http.Request) bool {
-	if !g.browsers.paired(request) {
+	if !g.paired(request) {
 		refusePage(writer, request, http.StatusUnauthorized, "notPaired")
 		return false
 	}
@@ -462,7 +488,11 @@ func (g *Gateway) serveInvite(writer http.ResponseWriter, request *http.Request)
 	if !g.authorize(writer, request) {
 		return
 	}
-	link := g.inviteLink(request)
+	link, err := g.inviteLink(request)
+	if err != nil {
+		refusePage(writer, request, http.StatusUnauthorized, "notPaired")
+		return
+	}
 	render(writer, request, http.StatusOK, view{Page: pageInvite, Link: link,
 		Switch: &switchForm{Fields: []formField{{"page", pageInvite}, {"link", link}}}})
 }
@@ -470,7 +500,7 @@ func (g *Gateway) serveInvite(writer http.ResponseWriter, request *http.Request)
 // serveForgetPage asks before the gateway forgets its instance: it says what happens, and changes nothing. The question is a
 // page like the others, so that it needs no script and a browser that goes back is where it was.
 func (g *Gateway) serveForgetPage(writer http.ResponseWriter, request *http.Request) {
-	if !g.browsers.paired(request) {
+	if !g.paired(request) {
 		refusePage(writer, request, http.StatusUnauthorized, "notPaired")
 		return
 	}

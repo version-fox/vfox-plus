@@ -13,7 +13,8 @@
 // limitations under the License.
 
 // The devices that are paired with the server (see docs/en/dev/remote-protocol.md#devices): the one-time links that
-// pair them, their sessions, which they renew, what they are, which device invited each, and how they are revoked.
+// pair them, their sessions, which they renew, what they are, which device invited each, and how they are revoked. The
+// record of them is a Registry, which the gateway keeps for its browsers too.
 
 package pair
 
@@ -26,6 +27,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -130,93 +132,168 @@ func randomHex(n int) string {
 	return hex.EncodeToString(value)
 }
 
-// AddDevicesListener calls listener after a device was paired or revoked.
-func (s *Server) AddDevicesListener(listener state.Listener) state.Unsubscribe {
-	return s.devicesChanged.AddListener(listener)
+// Registry is the record of the devices that are paired with a server: the one-time links that pair them, their
+// sessions, which they renew, what they are, which device invited each, and how they are revoked. The server of the
+// application keeps one for the devices of the network, and the gateway one for the browsers that are paired with it. It
+// is safe for concurrent use.
+type Registry struct {
+	// cookie is the name of the cookie that carries a session.
+	cookie string
+	// ttl is how long a link works, sttl how long a session lasts unless it is renewed (as long as the registry where it
+	// is zero), and grace how long the session that a renewal replaced is still accepted.
+	ttl, sttl, grace time.Duration
+	// now is the time that the links and the sessions go by.
+	now func() time.Time
+
+	mu sync.Mutex
+	// tokens are the pairing links that were not used yet, devices the paired devices by their ID, and sessions the
+	// devices by the value of the cookie of their session, and of the one that a renewal replaced while it is accepted.
+	tokens   map[string]invitation
+	devices  map[string]*pairedDevice
+	sessions map[string]*pairedDevice
+	// changed tells when a device was paired or revoked.
+	changed state.Notifier
 }
 
-// invite makes a one-time token of a pairing link that by asked for. Expired unused tokens and devices are swept along
-// the way, so that minting links cannot grow the maps without bound on a long-lived server.
-func (s *Server) invite(by Inviter) (string, error) {
+// RegistryOptions configures a Registry.
+type RegistryOptions struct {
+	// Cookie is the name of the cookie that carries a session.
+	Cookie string
+	// TokenTTL is how long a pairing link works, DefaultTokenTTL when zero.
+	TokenTTL time.Duration
+	// SessionTTL is how long a session lasts unless it is renewed. Zero means as long as the registry.
+	SessionTTL time.Duration
+	// RenewGrace is how long the session that a renewal replaced is still accepted, DefaultRenewGrace when zero.
+	RenewGrace time.Duration
+	// Now is the time that the links and the sessions go by, time.Now when nil: the tests move it.
+	Now func() time.Time
+}
+
+// NewRegistry makes the record of a server that no device is paired with.
+func NewRegistry(options RegistryOptions) *Registry {
+	r := &Registry{
+		cookie: options.Cookie, ttl: options.TokenTTL, sttl: options.SessionTTL, grace: options.RenewGrace, now: options.Now,
+		tokens: map[string]invitation{}, devices: map[string]*pairedDevice{}, sessions: map[string]*pairedDevice{},
+	}
+	if r.ttl <= 0 {
+		r.ttl = DefaultTokenTTL
+	}
+	if r.grace <= 0 {
+		r.grace = DefaultRenewGrace
+	}
+	if r.now == nil {
+		r.now = time.Now
+	}
+	return r
+}
+
+// AddListener calls listener after a device was paired or revoked.
+func (r *Registry) AddListener(listener state.Listener) state.Unsubscribe {
+	return r.changed.AddListener(listener)
+}
+
+// NewLink makes the one-time token of a pairing link that the device with the ID invitedBy asked for: the device that
+// pairs with it is recorded as invited by that one. An empty invitedBy is this computer, or the console of the gateway. It
+// fails where that device is paired no longer. Expired unused tokens and devices are swept along the way, so that minting
+// links cannot grow the maps without bound on a long-lived server.
+func (r *Registry) NewLink(invitedBy string) (string, error) {
 	token := randomHex(16)
-	now := time.Now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.sweepLocked(now)
-	// A device of another server, such as the loopback one of the end-to-end tests, is none of this one: its link is
-	// one of this computer.
-	invitedBy := ""
-	if by.server == s && by.device != "" {
-		if _, paired := s.devices[by.device]; !paired {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.sweepLocked(now)
+	if invitedBy != "" {
+		if _, paired := r.devices[invitedBy]; !paired {
 			return "", errInviterGone
 		}
-		invitedBy = by.device
 	}
-	s.tokens[token] = invitation{expires: now.Add(s.ttl), invitedBy: invitedBy}
+	r.tokens[token] = invitation{expires: now.Add(r.ttl), invitedBy: invitedBy}
 	return token, nil
 }
 
-// linkWorks reports whether token is a pairing link that was not used and has not expired, and uses nothing up: it is
-// what a HEAD to the link is told.
-func (s *Server) linkWorks(token string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	link, ok := s.tokens[token]
-	return ok && time.Now().Before(link.expires)
+// Links is how many pairing links work that were not used yet.
+func (r *Registry) Links() int {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, link := range r.tokens {
+		if now.Before(link.expires) {
+			count++
+		}
+	}
+	return count
 }
 
-// redeem consumes token and pairs the device of request, and returns the value of its session. It reports whether the
+// LinkWorks reports whether token is a pairing link that was not used and has not expired, and uses nothing up: it is
+// what a HEAD to the link is told.
+func (r *Registry) LinkWorks(token string) bool {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	link, ok := r.tokens[token]
+	return ok && now.Before(link.expires)
+}
+
+// Redeem consumes token and pairs the device of request, and returns the value of its session. It reports whether the
 // token was valid, unused and unexpired.
-func (s *Server) redeem(token string, request *http.Request) (string, bool) {
-	now := time.Now()
+func (r *Registry) Redeem(token string, request *http.Request) (string, bool) {
+	now := r.now()
 	kind, name := describeClient(request.UserAgent())
 	address, _, err := net.SplitHostPort(request.RemoteAddr)
 	if err != nil {
 		address = ""
 	}
 	value := randomHex(16)
-	s.mu.Lock()
-	link, ok := s.tokens[token]
-	delete(s.tokens, token)
+	r.mu.Lock()
+	link, ok := r.tokens[token]
+	delete(r.tokens, token)
 	if !ok || !now.Before(link.expires) {
-		s.mu.Unlock()
+		r.mu.Unlock()
 		return "", false
 	}
 	device := &pairedDevice{
 		Device:  Device{ID: randomHex(8), Kind: kind, Name: name, Address: address, PairedAt: now, LastSeen: now, InvitedBy: link.invitedBy},
 		session: value, issued: now, revoked: make(chan struct{}),
 	}
-	s.devices[device.ID] = device
-	s.sessions[value] = device
-	s.sweepLocked(now)
-	s.mu.Unlock()
-	s.devicesChanged.NotifyListeners()
+	r.devices[device.ID] = device
+	r.sessions[value] = device
+	r.sweepLocked(now)
+	r.mu.Unlock()
+	r.changed.NotifyListeners()
 	return value, true
 }
 
-// expiresAt is when the session that was made at issued ends, zero for one that lasts as long as the server.
-func (s *Server) expiresAt(issued time.Time) time.Time {
-	if s.sttl <= 0 {
+// DeviceOf returns the ID of the device whose session the request carries, while it lasts, and notes that the device was
+// seen.
+func (r *Registry) DeviceOf(request *http.Request) (string, bool) {
+	paired, ok := r.authenticate(request)
+	return paired.device, ok
+}
+
+// expiresAt is when the session that was made at issued ends, zero for one that lasts as long as the registry.
+func (r *Registry) expiresAt(issued time.Time) time.Time {
+	if r.sttl <= 0 {
 		return time.Time{}
 	}
-	return issued.Add(s.sttl)
+	return issued.Add(r.sttl)
 }
 
 // expired reports whether the session that was made at issued has ended at now.
-func (s *Server) expired(issued, now time.Time) bool {
-	return s.sttl > 0 && !now.Before(issued.Add(s.sttl))
+func (r *Registry) expired(issued, now time.Time) bool {
+	return r.sttl > 0 && !now.Before(issued.Add(r.sttl))
 }
 
 // keepsPreviousLocked reports whether the session that the last renewal of device replaced is still accepted at now: for
-// the grace after the renewal, and not past the time that it would have lasted anyway. The caller holds s.mu.
-func (s *Server) keepsPreviousLocked(device *pairedDevice, now time.Time) bool {
-	return device.previous != "" && now.Before(device.previousUntil) && !s.expired(device.previousIssued, now)
+// the grace after the renewal, and not past the time that it would have lasted anyway. The caller holds r.mu.
+func (r *Registry) keepsPreviousLocked(device *pairedDevice, now time.Time) bool {
+	return device.previous != "" && now.Before(device.previousUntil) && !r.expired(device.previousIssued, now)
 }
 
-// dropPreviousLocked forgets the session that the last renewal of device replaced. The caller holds s.mu.
-func (s *Server) dropPreviousLocked(device *pairedDevice) {
+// dropPreviousLocked forgets the session that the last renewal of device replaced. The caller holds r.mu.
+func (r *Registry) dropPreviousLocked(device *pairedDevice) {
 	if device.previous != "" {
-		delete(s.sessions, device.previous)
+		delete(r.sessions, device.previous)
 	}
 	device.previous, device.previousIssued, device.previousUntil = "", time.Time{}, time.Time{}
 }
@@ -224,39 +301,40 @@ func (s *Server) dropPreviousLocked(device *pairedDevice) {
 // authenticate returns the session that the request carries, while it lasts, and notes that its device was seen.
 // Expired sessions are dropped. The session that a renewal replaced is accepted for a while longer (see renew), and ends
 // when it would have expired anyway.
-func (s *Server) authenticate(request *http.Request) (session, bool) {
-	cookie, err := request.Cookie(sessionCookie)
+func (r *Registry) authenticate(request *http.Request) (session, bool) {
+	cookie, err := request.Cookie(r.cookie)
 	if err != nil {
 		return session{}, false
 	}
-	now := time.Now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	device, ok := s.sessions[cookie.Value]
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	device, ok := r.sessions[cookie.Value]
 	if !ok {
 		return session{}, false
 	}
 	issued := device.issued
 	if cookie.Value == device.previous {
-		if !s.keepsPreviousLocked(device, now) {
-			s.dropPreviousLocked(device)
+		if !r.keepsPreviousLocked(device, now) {
+			r.dropPreviousLocked(device)
 			return session{}, false
 		}
 		issued = device.previousIssued
-	} else if s.expired(device.issued, now) {
-		delete(s.sessions, cookie.Value)
+	} else if r.expired(device.issued, now) {
+		delete(r.sessions, cookie.Value)
 		return session{}, false
 	}
 	device.LastSeen = now
-	return session{device: device.ID, expires: s.expiresAt(issued), revoked: device.revoked}, true
+	return session{device: device.ID, expires: r.expiresAt(issued), revoked: device.revoked}, true
 }
 
 // seen notes that the device with id was heard of, such as by a stream that it reads.
-func (s *Server) seen(id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if device, ok := s.devices[id]; ok {
-		device.LastSeen = time.Now()
+func (r *Registry) seen(id string) {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if device, ok := r.devices[id]; ok {
+		device.LastSeen = now
 	}
 }
 
@@ -264,52 +342,52 @@ func (s *Server) seen(id string) {
 // The streams that the old one opened go on until it would have ended. It returns the value of the new session, and
 // false for a request without a session that lasts.
 //
-// The old session is still accepted for the grace of the server, so that a device that did not get the answer, because
+// The old session is still accepted for the grace of the registry, so that a device that did not get the answer, because
 // the connection broke or the answer was late, goes on with the session that it has. Asking again with it is answered
 // with the session that the first request made, and no other: sending the request again does what sending it once did. The
 // session that a device has is the one that its last renewal made and the one before it, and no more.
-func (s *Server) renew(request *http.Request) (string, bool) {
-	cookie, err := request.Cookie(sessionCookie)
+func (r *Registry) renew(request *http.Request) (string, bool) {
+	cookie, err := request.Cookie(r.cookie)
 	if err != nil {
 		return "", false
 	}
-	now := time.Now()
+	now := r.now()
 	value := randomHex(16)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	device, ok := s.sessions[cookie.Value]
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	device, ok := r.sessions[cookie.Value]
 	if !ok {
 		return "", false
 	}
 	if cookie.Value == device.previous {
-		if !s.keepsPreviousLocked(device, now) || s.expired(device.issued, now) {
-			s.dropPreviousLocked(device)
+		if !r.keepsPreviousLocked(device, now) || r.expired(device.issued, now) {
+			r.dropPreviousLocked(device)
 			return "", false
 		}
 		device.LastSeen = now
 		return device.session, true
 	}
-	if s.expired(device.issued, now) {
+	if r.expired(device.issued, now) {
 		return "", false
 	}
-	s.dropPreviousLocked(device)
-	device.previous, device.previousIssued, device.previousUntil = device.session, device.issued, now.Add(s.grace)
+	r.dropPreviousLocked(device)
+	device.previous, device.previousIssued, device.previousUntil = device.session, device.issued, now.Add(r.grace)
 	device.session, device.issued, device.LastSeen = value, now, now
-	s.sessions[value] = device
+	r.sessions[value] = device
 	return value, true
 }
 
 // Devices lists the devices whose sessions last, the one that paired first first.
-func (s *Server) Devices() []Device {
-	now := time.Now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.sweepLocked(now)
+func (r *Registry) Devices() []Device {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.sweepLocked(now)
 	var devices []Device
-	for _, device := range s.devices {
-		if !s.expired(device.issued, now) {
+	for _, device := range r.devices {
+		if !r.expired(device.issued, now) {
 			one := device.Device
-			one.Expires = s.expiresAt(device.issued)
+			one.Expires = r.expiresAt(device.issued)
 			devices = append(devices, one)
 		}
 	}
@@ -322,17 +400,17 @@ func (s *Server) Devices() []Device {
 // Revoke ends the session of the device with id, and of every device that it invited, directly or through others, with
 // the links that they made and the streams that they read. It returns the IDs of the devices that it revoked, none for
 // an ID that no device has.
-func (s *Server) Revoke(id string) []string {
-	s.mu.Lock()
-	s.sweepLocked(time.Now())
-	if _, ok := s.devices[id]; !ok {
-		s.mu.Unlock()
+func (r *Registry) Revoke(id string) []string {
+	r.mu.Lock()
+	r.sweepLocked(r.now())
+	if _, ok := r.devices[id]; !ok {
+		r.mu.Unlock()
 		return nil
 	}
 	revoked := map[string]bool{id: true}
 	for more := true; more; {
 		more = false
-		for _, device := range s.devices {
+		for _, device := range r.devices {
 			if !revoked[device.ID] && revoked[device.InvitedBy] {
 				revoked[device.ID], more = true, true
 			}
@@ -340,31 +418,31 @@ func (s *Server) Revoke(id string) []string {
 	}
 	ids := make([]string, 0, len(revoked))
 	for one := range revoked {
-		device := s.devices[one]
-		delete(s.devices, one)
-		delete(s.sessions, device.session)
-		s.dropPreviousLocked(device)
+		device := r.devices[one]
+		delete(r.devices, one)
+		delete(r.sessions, device.session)
+		r.dropPreviousLocked(device)
 		close(device.revoked)
 		ids = append(ids, one)
 	}
-	for token, link := range s.tokens {
+	for token, link := range r.tokens {
 		if revoked[link.invitedBy] {
-			delete(s.tokens, token)
+			delete(r.tokens, token)
 		}
 	}
-	s.mu.Unlock()
+	r.mu.Unlock()
 	slices.Sort(ids)
-	s.devicesChanged.NotifyListeners()
+	r.changed.NotifyListeners()
 	return ids
 }
 
 // sweepLocked forgets the links that expired, and the devices whose sessions ended that no device or link that lasts
 // descends from.
-func (s *Server) sweepLocked(now time.Time) {
+func (r *Registry) sweepLocked(now time.Time) {
 	keep := map[string]bool{}
 	mark := func(id string) {
 		for id != "" && !keep[id] {
-			device, ok := s.devices[id]
+			device, ok := r.devices[id]
 			if !ok {
 				return
 			}
@@ -372,30 +450,75 @@ func (s *Server) sweepLocked(now time.Time) {
 			id = device.InvitedBy
 		}
 	}
-	for token, link := range s.tokens {
+	for token, link := range r.tokens {
 		if !now.Before(link.expires) {
-			delete(s.tokens, token)
+			delete(r.tokens, token)
 			continue
 		}
 		mark(link.invitedBy)
 	}
-	for _, device := range s.devices {
-		if !s.expired(device.issued, now) {
+	for _, device := range r.devices {
+		if !r.expired(device.issued, now) {
 			mark(device.ID)
 		}
 	}
-	for id, device := range s.devices {
-		if s.expired(device.issued, now) {
-			delete(s.sessions, device.session)
+	for id, device := range r.devices {
+		if r.expired(device.issued, now) {
+			delete(r.sessions, device.session)
 		}
-		if device.previous != "" && !s.keepsPreviousLocked(device, now) {
-			s.dropPreviousLocked(device)
+		if device.previous != "" && !r.keepsPreviousLocked(device, now) {
+			r.dropPreviousLocked(device)
 		}
 		if !keep[id] {
-			delete(s.devices, id)
+			delete(r.devices, id)
 		}
 	}
 }
+
+// The server keeps its devices in a registry (see Server.registry), which the methods below ask.
+
+// AddDevicesListener calls listener after a device was paired or revoked.
+func (s *Server) AddDevicesListener(listener state.Listener) state.Unsubscribe {
+	return s.registry.AddListener(listener)
+}
+
+// invite makes a one-time token of a pairing link that by asked for.
+func (s *Server) invite(by Inviter) (string, error) {
+	// A device of another server, such as the loopback one of the end-to-end tests, is none of this one: its link is
+	// one of this computer.
+	invitedBy := ""
+	if by.server == s {
+		invitedBy = by.device
+	}
+	return s.registry.NewLink(invitedBy)
+}
+
+// linkWorks is Registry.LinkWorks.
+func (s *Server) linkWorks(token string) bool { return s.registry.LinkWorks(token) }
+
+// redeem is Registry.Redeem.
+func (s *Server) redeem(token string, request *http.Request) (string, bool) {
+	return s.registry.Redeem(token, request)
+}
+
+// authenticate is Registry.authenticate.
+func (s *Server) authenticate(request *http.Request) (session, bool) {
+	return s.registry.authenticate(request)
+}
+
+// seen is Registry.seen.
+func (s *Server) seen(id string) { s.registry.seen(id) }
+
+// renew is Registry.renew.
+func (s *Server) renew(request *http.Request) (string, bool) { return s.registry.renew(request) }
+
+// Devices lists the devices whose sessions last, the one that paired first first.
+func (s *Server) Devices() []Device { return s.registry.Devices() }
+
+// Revoke ends the session of the device with id, and of every device that it invited, directly or through others, with
+// the links that they made and the streams that they read. It returns the IDs of the devices that it revoked, none for
+// an ID that no device has.
+func (s *Server) Revoke(id string) []string { return s.registry.Revoke(id) }
 
 // maxName is the most characters of a name that a client says of itself that is kept.
 const maxName = 64
