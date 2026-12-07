@@ -661,6 +661,14 @@ that a code that is new needs no new client, and a client that reads `error` alo
 still works. The web interface has words in both languages for every code below, and a test of the server keeps its
 list the same as this one (`mygo/pair/refusal.go`).
 
+A reverse proxy, a tunnel or the gateway may stand between the client and the server, and what a proxy answers on its
+own is not this JSON: the page of an error, a line of plain text, a page that asks for a sign-in in place of a `200`, or
+no answer at all. The web interface says such a failure in the language of its page and shows no raw body: an answer that
+is not this JSON is said by its status (*Request failed (502).*), except that a short line of `text/plain`, at most 200
+characters and one line, such as the `Too Many Requests` of a proxy, is shown as it is; a `2xx` that is not JSON is said as
+an answer that is not from the server; and a connection that was lost, or cut while the answer arrived, as a lost
+connection.
+
 | Code | Status | Params | Why |
 | --- | --- | --- | --- |
 | `notPaired` | 401 | | The request carries no session that lasts. |

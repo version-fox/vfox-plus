@@ -434,6 +434,10 @@ export const en = {
   empty: "—",
   needSession: "Not paired. Open a pairing link first.",
   failed: "Request failed.",
+  // What a call says where the answer is not the application's own: that of a proxy in front of it, a page that is no JSON, or none.
+  failedStatus: "Request failed ({status}).",
+  connectionLost: "The connection to the computer was lost. Check the network, and that vfox+ runs on the computer.",
+  answerUnreadable: "The answer is not from vfox+ and cannot be read. Something between this page and the computer may have answered instead.",
   vfoxMissing: "vfox is missing or broken.",
   // Installing vfox, with the texts of the desktop (shared/i18n); the computer, not this device, activates it.
   vfoxMissingTitle: "vfox is not installed",

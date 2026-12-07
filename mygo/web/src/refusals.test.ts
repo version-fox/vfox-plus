@@ -15,7 +15,7 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { ApiError, refused, refusalOf } from "./api";
+import { ApiError, plainTextOf, refused, refusalOf } from "./api";
 import { setLang } from "./i18n";
 import { refusalText } from "./refusals";
 
@@ -66,11 +66,35 @@ describe("the body of an answer that refused", () => {
     expect(refusalOf('{"error":"x","code":""}')).toEqual({ message: "x" });
   });
 
-  it("is all of it as the message where it is no refusal", () => {
-    expect(refusalOf("Method not allowed.\n")).toEqual({ message: "Method not allowed." });
-    expect(refusalOf('{"message":"no"}')).toEqual({ message: '{"message":"no"}' });
-    expect(refusalOf("null")).toEqual({ message: "null" });
-    expect(refusalOf("")).toEqual({ message: "" });
+  // What is not the JSON of the application is not its refusal: the whole body as the message put the source of the page of a
+  // proxy in the toast.
+  it("is none where it is not the JSON of the application", () => {
+    for (const body of ["Method not allowed.\n", '{"message":"no"}', "null", "[]", "", "<html>login</html>", '{"error":7}']) {
+      expect(refusalOf(body), body).toBeNull();
+    }
+  });
+});
+
+describe("the plain text of an answer that is no refusal", () => {
+  // What a reverse proxy or an older application writes for a person is short, and said as it is.
+  it("is said as it is where it is a short line of text/plain", () => {
+    expect(plainTextOf("Method not allowed.\n", "text/plain")).toBe("Method not allowed.");
+    expect(plainTextOf("  Too Many Requests  ", "text/plain; charset=utf-8")).toBe("Too Many Requests");
+    expect(plainTextOf("404 page not found\n", "TEXT/PLAIN")).toBe("404 page not found");
+    expect(plainTextOf("x".repeat(200), "text/plain")).toBe("x".repeat(200));
+  });
+
+  it("is not said where it is of another type, empty, long, in several lines, markup, or JSON", () => {
+    expect(plainTextOf("Bad Gateway", "text/html")).toBe("");
+    expect(plainTextOf("Bad Gateway", "application/json")).toBe("");
+    expect(plainTextOf("Bad Gateway", "")).toBe("");
+    expect(plainTextOf("   \n", "text/plain")).toBe("");
+    expect(plainTextOf("x".repeat(201), "text/plain")).toBe("");
+    expect(plainTextOf("first\nsecond", "text/plain")).toBe("");
+    expect(plainTextOf("<html>login</html>", "text/plain")).toBe("");
+    expect(plainTextOf('{"message":"no"}', "text/plain")).toBe("");
+    expect(plainTextOf("[1, 2]", "text/plain")).toBe("");
+    expect(plainTextOf("null", "text/plain")).toBe("");
   });
 });
 
@@ -92,7 +116,9 @@ describe("the error of an answer that refused", () => {
     expect((await refused(answer("Not paired. Open a pairing link first.\n", 401))).message).toBe("Not paired. Open a pairing link first.");
   });
 
-  it("says that it failed where there is nothing else to say", async () => {
-    expect((await refused(answer("", 500))).message).toBe("Request failed.");
+  it("says that it failed, with the status, where there is nothing else to say", async () => {
+    expect((await refused(answer("", 500))).message).toBe("Request failed (500).");
+    setLang("zh");
+    expect((await refused(answer({ message: "boom" }, 500))).message).toBe("请求失败（500）。");
   });
 });

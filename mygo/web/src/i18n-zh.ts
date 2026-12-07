@@ -434,6 +434,10 @@ export const zh = {
   empty: "—",
   needSession: "未配对，请先打开配对链接。",
   failed: "请求失败。",
+  // 回答不是 vfox+ 自己的时怎么说：前面的代理的回答、不是 JSON 的页面，或者根本没有回答。
+  failedStatus: "请求失败（{status}）。",
+  connectionLost: "与电脑的连接已中断。请检查网络，并确认电脑上的 vfox+ 正在运行。",
+  answerUnreadable: "收到的回答不是来自 vfox+，无法读取。可能是此页面与电脑之间的某个环节作了回答。",
   vfoxMissing: "vfox 缺失或损坏。",
   // 安装 vfox，文字与桌面端相同（shared/i18n）；激活是在电脑上进行，而不是在这台设备上。
   vfoxMissingTitle: "未安装 vfox",
