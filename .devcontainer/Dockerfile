@@ -93,13 +93,25 @@ RUN install -d -o vscode -g vscode /home/vscode/go /home/vscode/.gradle
 # user of the container can run the tools that the build starts: a file that cannot be
 # run shows up in the build as "cgo: C compiler not found: permission denied", far from
 # its cause.
-ENV ANDROID_HOME=/opt/android-sdk
+#
+# sdkmanager hands its work to the Android CLI, which the launcher of the command-line
+# tools would download at its first run from the address of the latest version, with no
+# checksum; the CLI then sends usage data to Google (play.google.com), unless it is given
+# --no-metrics. So the step downloads the CLI of ANDROID_CLI_VERSION and checks it against
+# ANDROID_CLI_SHA256, sdkmanager runs it (ANDROID_CLI_BIN, here and in the container), and
+# --no-metrics is in the ~/.androidrc of root and of vscode, whose flags the CLI adds to
+# every run. The step fails when the CLI collected usage data all the same (its analytics
+# in ~/.android/cli), and removes what the CLI unpacked for root there.
+ENV ANDROID_HOME=/opt/android-sdk \
+    ANDROID_CLI_BIN=/opt/android-cli/android-cli
 RUN --mount=type=bind,source=mygo/phone/versions.env,target=/tmp/android.env <<EOF
 set -eu
 . /tmp/android.env
 test -n "$JAVA_VERSION"
 test -n "$ANDROID_CMDLINE_TOOLS_BUILD"
 test -n "$ANDROID_CMDLINE_TOOLS_SHA256"
+test -n "$ANDROID_CLI_VERSION"
+test -n "$ANDROID_CLI_SHA256"
 test -n "$ANDROID_SDK_PLATFORM"
 test -n "$ANDROID_SDK_BUILD_TOOLS"
 test -n "$ANDROID_NDK_VERSION"
@@ -114,10 +126,22 @@ mkdir -p "$ANDROID_HOME/cmdline-tools"
 unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
 mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
 rm /tmp/cmdline-tools.zip
+mkdir -p "$(dirname "$ANDROID_CLI_BIN")"
+curl -fsSL --retry 5 --retry-all-errors -o "$ANDROID_CLI_BIN" \
+  "https://dl.google.com/android/cli/${ANDROID_CLI_VERSION}/linux_x86_64/android-cli"
+echo "$ANDROID_CLI_SHA256  $ANDROID_CLI_BIN" | sha256sum --check --strict -
+chmod 755 "$ANDROID_CLI_BIN"
+printf '%s\n' --no-metrics > /root/.androidrc
+install -m 644 -o vscode -g vscode /root/.androidrc /home/vscode/.androidrc
 sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 yes | "$sdkmanager" --licenses > /dev/null
 "$sdkmanager" "platform-tools" "platforms;android-$ANDROID_SDK_PLATFORM" "build-tools;$ANDROID_SDK_BUILD_TOOLS" \
   "build-tools;$ANDROID_GRADLE_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
+if [ -e /root/.android/cli/analytics ]; then
+  echo "the Android CLI collected usage data despite --no-metrics in /root/.androidrc" >&2
+  exit 1
+fi
+rm -rf /root/.android/cli
 chmod -R a+rX "$ANDROID_HOME"
 for tool in \
   "ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
@@ -128,6 +152,7 @@ for tool in \
   "platform-tools/adb"; do
   runuser -u vscode -- test -x "$ANDROID_HOME/$tool" || { echo "vscode cannot run $ANDROID_HOME/$tool" >&2; exit 1; }
 done
+runuser -u vscode -- test -x "$ANDROID_CLI_BIN" || { echo "vscode cannot run $ANDROID_CLI_BIN" >&2; exit 1; }
 EOF
 
 # Go, of the image above.

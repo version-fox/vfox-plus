@@ -83,7 +83,9 @@ xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run real 
 `VFOX_PLUS_E2E_VFOX` names the vfox that the image installs, in the version that
 `mygo/versions.env` pins, so the scenario against the real vfox needs no prefix and
 has no `~/.vfox` of yours to touch. `ANDROID_HOME` is set, and `cd mygo/phone &&
-mygo build -platform android` builds the phone app ([Android](#android)).
+mygo build -platform android` builds the phone app ([Android](#android)). `sdkmanager` runs
+the Android CLI that `mygo/phone/versions.env` pins (`ANDROID_CLI_BIN`), and `~/.androidrc` turns off
+the usage data that the CLI would send to Google (`--no-metrics`).
 
 The container runs with an init process (`init`), which reaps the processes that the
 tests leave behind, and with 1 GB of shared memory (`--shm-size`), because software

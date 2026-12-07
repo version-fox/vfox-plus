@@ -68,7 +68,8 @@ xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run real 
 
 `VFOX_PLUS_E2E_VFOX` 指向镜像装的 vfox，版本就是 `mygo/versions.env` 固定的，所以对真实 vfox 的场景不用加前缀，
 也没有你的 `~/.vfox` 可碰。`ANDROID_HOME` 已设好，`cd mygo/phone && mygo build -platform android`
-即可构建手机端应用（见 [Android](#android)）。
+即可构建手机端应用（见 [Android](#android)）。`sdkmanager` 运行 `mygo/phone/versions.env` 钉住的
+Android CLI（`ANDROID_CLI_BIN`），`~/.androidrc` 关掉了 CLI 本会发给 Google 的使用数据（`--no-metrics`）。
 
 容器带 init 进程运行（`init`），用来回收测试留下的进程；并带 1 GB 共享内存（`--shm-size`），因为软件渲染和
 内嵌的测试服务器需要的，比 Docker 默认给容器的 64 MB 多。沙箱的容器也是这样运行的。
