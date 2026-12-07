@@ -15,19 +15,17 @@
 package signmsix
 
 import (
-	"archive/zip"
-	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
+
+	getter "github.com/hashicorp/go-getter/v2"
 )
 
 // osslsigncode signs APPX and MSIX on any operating system. It is pinned, so
@@ -42,19 +40,32 @@ const (
 	toolFallbackURL = "https://api.github.com/repos/mtrojnar/osslsigncode/releases/assets/744514037"
 
 	toolExecutable = "osslsigncode.exe"
-	// maxDownload and maxUnpacked bound what a download may be, and what a file
-	// in it may unpack to.
+	// maxDownload bounds what a download may be, maxUnpacked what all the files
+	// of the archive may unpack to together, and maxFiles how many entries it
+	// may have. The zip of 2.16 is 2.6 MiB, unpacks to 6.8 MiB and has 4 entries.
 	maxDownload = 64 << 20
 	maxUnpacked = 64 << 20
+	maxFiles    = 1000
+	// downloadAttempts is how often the release URL is tried.
+	downloadAttempts = 3
 )
+
+// errChecksum is what bytes that are not the pinned archive fail with. They
+// are not tried again, and no other address is tried for them: they came, and
+// they are not the tool.
+var errChecksum = errors.New("osslsigncode checksum mismatch")
 
 // source is where the tool is downloaded from, the checksum that the download
 // must have, and the API endpoint to try when the release URL fails. The tests
 // point it at a server of their own.
 var source = struct{ url, sha256, fallback string }{toolURL, toolSHA256, toolFallbackURL}
 
-// retryDelay is the time between the attempts of a download.
-var retryDelay = 2 * time.Second
+// retryDelay is the time between the attempts of a download, and
+// downloadTimeout the time that one attempt may take.
+var (
+	retryDelay      = 2 * time.Second
+	downloadTimeout = 5 * time.Minute
+)
 
 // ensureTool returns the osslsigncode to sign with: the one that the caller
 // named, or the one below directory/tools (downloaded when it is not there, or
@@ -74,8 +85,15 @@ func ensureTool(directory, named string, force bool) (string, error) {
 		}
 	}
 	fmt.Printf("Downloading osslsigncode %s...\n", toolVersion)
-	archive, err := download(source.url, source.sha256, source.fallback)
+	// The tool that is there stays until the archive that replaces it has come
+	// whole and is the pinned one.
+	scratch, err := os.MkdirTemp("", "osslsigncode-")
 	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(scratch) }()
+	archive := filepath.Join(scratch, "osslsigncode.zip")
+	if err := download(archive, source.url, source.sha256, source.fallback); err != nil {
 		return "", err
 	}
 	target := filepath.Join(tools, "osslsigncode")
@@ -106,52 +124,32 @@ func findTool(dir string) string {
 	return found
 }
 
-// download fetches url, tries again after a failed connection (the network may
-// drop a TLS handshake), falls back to the GitHub API asset when the release
-// URL keeps failing, and checks the SHA-256 of what came.
-func download(url, wantSum, fallback string) ([]byte, error) {
-	client := &http.Client{Timeout: 5 * time.Minute}
-	var data []byte
+// download fetches the archive into file, tries again after a failed
+// connection (the network may drop a TLS handshake), falls back to the GitHub
+// API asset when the release URL keeps failing, and checks the SHA-256 of what
+// came, from whichever address.
+func download(file, address, wantSum, fallback string) error {
 	var err error
-	for attempt := 1; attempt <= 3; attempt++ {
-		if data, err = fetch(client, url); err == nil {
-			break
+	for attempt := 1; attempt <= downloadAttempts; attempt++ {
+		if err = fetch(file, address, wantSum, nil); err == nil || errors.Is(err, errChecksum) {
+			return err
 		}
-		if attempt < 3 {
+		if attempt < downloadAttempts {
 			fmt.Printf("Download failed (%v); trying again...\n", err)
 			time.Sleep(retryDelay)
 		}
 	}
-	if err != nil && fallback != "" {
-		fmt.Println("The release download failed; asking the GitHub API for the asset.")
-		data, err = fetchAsset(client, fallback)
+	if fallback == "" {
+		return err
 	}
-	if err != nil {
-		return nil, err
-	}
-	sum := sha256.Sum256(data)
-	if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, wantSum) {
-		return nil, fmt.Errorf("osslsigncode checksum mismatch: got %s", got)
-	}
-	return data, nil
+	fmt.Println("The release download failed; asking the GitHub API for the asset.")
+	return fetch(file, fallback, wantSum, assetHeader())
 }
 
-func fetch(client *http.Client, url string) ([]byte, error) {
-	request, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	return fetchRequest(client, request)
-}
-
-// fetchAsset asks the GitHub API for the bytes of an asset instead of its
+// assetHeader asks the GitHub API for the bytes of an asset instead of its
 // metadata.
-func fetchAsset(client *http.Client, url string) ([]byte, error) {
-	request, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("Accept", "application/octet-stream")
+func assetHeader() http.Header {
+	header := http.Header{"Accept": {"application/octet-stream"}}
 	// A token in the environment raises the API rate limit; a public asset
 	// needs none.
 	token := os.Getenv("GITHUB_TOKEN")
@@ -159,78 +157,70 @@ func fetchAsset(client *http.Client, url string) ([]byte, error) {
 		token = os.Getenv("GH_TOKEN")
 	}
 	if token != "" {
-		request.Header.Set("Authorization", "Bearer "+token)
+		header.Set("Authorization", "Bearer "+token)
 	}
-	return fetchRequest(client, request)
+	return header
 }
 
-func fetchRequest(client *http.Client, request *http.Request) ([]byte, error) {
-	response, err := client.Do(request) //nolint:gosec,noctx // The URL is a constant or a test server, with a timeout of its own.
-	if err != nil {
-		return nil, err
+// fetch downloads address into file, with header in the request. go-getter
+// checks the SHA-256 before it returns, so that file is the archive that wantSum
+// names, or an error says why not.
+func fetch(file, address, wantSum string, header http.Header) error {
+	// go-getter does not truncate a file that is there, and an attempt that was
+	// cut off has left bytes in it: every attempt starts clean.
+	_ = os.Remove(file)
+	transfer := &getter.Client{
+		// HTTP only, and no unpacking: the archive is checked as it is, and
+		// unzip unpacks what has passed.
+		Getters: []getter.Getter{&getter.HttpGetter{
+			Header: header,
+			// What is longer is cut off, so that it cannot have the checksum.
+			MaxBytes: maxDownload,
+			// Nothing is continued, so nothing asks with a HEAD whether the
+			// server could.
+			DoNotCheckHeadFirst:   true,
+			XTerraformGetDisabled: true,
+		}},
+		Decompressors: map[string]getter.Decompressor{},
 	}
-	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", request.URL, response.Status)
-	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxDownload+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxDownload {
-		return nil, fmt.Errorf("GET %s: more than %d bytes", request.URL, maxDownload)
-	}
-	return data, nil
-}
-
-// unzip extracts a zip archive below dest. It refuses an entry that would
-// land outside (a name with .. or a drive), a link, and a file that unpacks to
-// more than it should.
-func unzip(data []byte, dest string) error {
-	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return err
-	}
-	for _, file := range archive.File {
-		name := filepath.FromSlash(file.Name)
-		if !filepath.IsLocal(name) {
-			return fmt.Errorf("the archive has an entry outside its directory: %q", file.Name)
-		}
-		target := filepath.Join(dest, name)
-		switch {
-		case file.FileInfo().IsDir():
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return err
-			}
-			continue
-		case !file.Mode().IsRegular():
-			return fmt.Errorf("the archive has an entry that is not a file: %q", file.Name)
-		case file.UncompressedSize64 > maxUnpacked:
-			return fmt.Errorf("the archive entry %q is too large", file.Name)
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := unpack(file, target); err != nil {
-			return err
-		}
+	ctx, cancel := context.WithTimeout(context.Background(), downloadTimeout)
+	defer cancel()
+	_, err := transfer.Get(ctx, &getter.Request{
+		Src:     address + "?checksum=sha256:" + wantSum,
+		Dst:     file,
+		GetMode: getter.ModeFile,
+	})
+	var mismatch *getter.ChecksumError
+	var unreached *url.Error
+	switch {
+	case errors.As(err, &mismatch):
+		return fmt.Errorf("%w: got %x", errChecksum, mismatch.Actual)
+	case errors.As(err, &unreached):
+		return err // It says the address already.
+	case err != nil:
+		return fmt.Errorf("GET %s: %w", address, err)
 	}
 	return nil
 }
 
-func unpack(file *zip.File, target string) error {
-	in, err := file.Open()
-	if err != nil {
+// unzip extracts the archive below dest. go-getter's decompressor refuses an
+// entry that has a .. in its name, so that nothing lands outside, and an archive
+// that has more entries than maxFiles or unpacks to more than maxUnpacked. It
+// makes no link: an entry that is one becomes a file that holds its target.
+func unzip(archive, dest string) error {
+	unpacker := &getter.ZipDecompressor{FileSizeLimit: maxUnpacked, FilesLimit: maxFiles}
+	// The entries of this zip have no mode (a Windows tool made it), and go-getter
+	// gives such a file 0666 less the mask that it is passed, whatever the umask of
+	// the process is: with this mask, 0644, and not a file that others can write.
+	if err := unpacker.Decompress(dest, archive, true, 0o022); err != nil {
 		return err
 	}
-	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755) //nolint:gosec // The tool and its libraries must be executable.
-	if err != nil {
-		return err
-	}
-	_, copyErr := io.Copy(out, io.LimitReader(in, maxUnpacked))
-	if closeErr := out.Close(); copyErr == nil {
-		copyErr = closeErr
-	}
-	return copyErr
+	// The tool and its libraries must be executable: 0755, whatever the umask of
+	// the process is.
+	return filepath.WalkDir(dest, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		return os.Chmod(path, 0o755) //nolint:gosec // The tool and its libraries must be executable.
+	})
 }

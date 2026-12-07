@@ -378,7 +378,8 @@ in `shared/tooling` (`vfxtool`, never shipped in the application) additionally
 uses `go-github` (the GitHub API for the memory report),
 `nfpm` (Debian packaging as a library), `go-licenses` (license classification for
 the license collector), `go-getter` (resumable downloads with a checksum, for the
-package prefetch and the npm package of the icons), `chromedp` (starts Chrome and speaks the DevTools Protocol for the
+package prefetch and the npm package of the icons, and the download and unpacking
+of the zip of osslsigncode for `vfxtool sign-msix`), `chromedp` (starts Chrome and speaks the DevTools Protocol for the
 measurement of the web heap and the screenshots of the web interface, MIT),
 `golang.org/x/image` (the vector rasterizer that draws the
 Windows logos, BSD-3-Clause), `go.yaml.in/yaml/v3` (reads the paths that a workflow
