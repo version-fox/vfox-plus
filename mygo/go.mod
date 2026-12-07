@@ -33,7 +33,7 @@ require (
 	// The SSH servers of the tests, which the OpenSSH client of each system
 	// signs in to; the application never builds it (BSD; same section of the
 	// architecture).
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	// The Windows calls that the standard syscall package lacks: the job
 	// objects that end the processes of a task, and the registry (BSD; same
 	// section of the architecture).
@@ -43,7 +43,7 @@ require (
 require (
 	github.com/go-text/typesetting v0.3.5 // indirect
 	golang.org/x/image v0.48.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
-	golang.org/x/xerrors v0.0.0-20200804184101-5ec99f83aff1 // indirect
+	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 )
