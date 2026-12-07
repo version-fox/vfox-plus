@@ -104,6 +104,8 @@ func TestSetVersionRefusesWhatItCannotWrite(t *testing.T) {
 	}{
 		{name: "a version that is not major.minor.patch", version: "1.0", date: "2026-11-15",
 			wantErr: "Not a version"},
+		{name: "a version whose versionCode is another version's", version: "0.100.0", date: "2026-11-15",
+			wantErr: "must be below 100"},
 		{name: "a date that is not YYYY-MM-DD", version: "1.0.0", date: "15-11-2026",
 			wantErr: "must be YYYY-MM-DD"},
 		{name: "app.go without a Version constant", version: "1.0.0", date: "2026-11-15",

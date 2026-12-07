@@ -178,7 +178,9 @@ Android accepts an update only from the same signing key, and only with a higher
 the `version` of `mygo/phone/mygo.json` among them (`vfxtool set-version`), so the phone
 shows the version of the desktop application. The `versionCode` is mygo's default,
 `major × 10000 + minor × 100 + patch`: 1.2.3 is 10203. The minor and the patch numbers must
-therefore stay below 100, or the codes stop following the versions.
+therefore stay below 100, or the codes stop following the versions: 0.100.0 would have the
+code of 1.0.0. `vfxtool check-version` and `vfxtool set-version` refuse such a version, so
+a release of it stops before anything is built.
 
 An APK that the debug key signs, such as the one of CI or of `mygo build` on your machine,
 is not a release. It does not update to a release, and a release does not update it. Uninstall

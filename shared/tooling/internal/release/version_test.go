@@ -93,6 +93,15 @@ func TestCheckVersionOfAManualRun(t *testing.T) {
 			tags: []string{"v0.2.0", "vendor", "v0.10.0-rc1"}, want: "0.3.0"},
 		{name: "versions compare by number, not by text", input: "0.10.0", ref: "refs/heads/main",
 			tags: []string{"v0.9.0"}, want: "0.10.0"},
+		// The versionCode of the phone app is major × 10000 + minor × 100 + patch: 0.100.0 has the code of 1.0.0.
+		{name: "99 is the last minor and patch number", input: "1.99.99", ref: "refs/heads/main", want: "1.99.99"},
+		{name: "a minor of 100", input: "0.100.0", ref: "refs/heads/main",
+			wantErr: "The minor and the patch number of 0.100.0 must be below 100"},
+		{name: "a patch of 100", input: "0.1.100", ref: "refs/heads/main",
+			wantErr: "The minor and the patch number of 0.1.100 must be below 100"},
+		{name: "a major of 100 is not a problem", input: "100.0.0", ref: "refs/heads/main", want: "100.0.0"},
+		{name: "a number that no integer holds", input: "99999999999999999999.0.0", ref: "refs/heads/main",
+			wantErr: "Not a version (major.minor.patch, without v): 99999999999999999999.0.0"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -126,6 +135,12 @@ func TestCheckVersionOfATagRun(t *testing.T) {
 		files[PhoneConfigFile] = phoneConfigText("0.9.0")
 		_, err := tagRun(files)
 		checkResult(t, "", err, "", "mygo/phone/mygo.json does not say 1.0.0")
+	})
+	t.Run("a tag with a minor of 100", func(t *testing.T) {
+		// A tag that someone pushed by hand: its version has the versionCode of another one.
+		got, err := CheckVersion(Request{Event: "push", Ref: "refs/tags/v0.100.0", RefName: "v0.100.0"},
+			fakeRepo{files: sayingVersion("0.100.0")})
+		checkResult(t, got, err, "", "The minor and the patch number of 0.100.0 must be below 100")
 	})
 }
 

@@ -373,9 +373,10 @@ License: Apache-2.0
 }
 
 // RenderChangelog renders the plain text of changelog.gz. The date comes from
-// SOURCE_DATE_EPOCH, like `date -R -d "@$epoch"` in the script.
+// SOURCE_DATE_EPOCH, in UTC like the times of the archive entries, so that the
+// same inputs make the same package in every time zone.
 func RenderChangelog(pkg, version, maintainer string, epoch int64) string {
-	date := time.Unix(epoch, 0).Format("Mon, 02 Jan 2006 15:04:05 -0700")
+	date := time.Unix(epoch, 0).UTC().Format("Mon, 02 Jan 2006 15:04:05 -0700")
 	return fmt.Sprintf(`%s (%s) unstable; urgency=medium
 
   * Release %s. See https://github.com/version-fox/vfox-plus/releases.

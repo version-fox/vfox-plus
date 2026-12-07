@@ -164,10 +164,14 @@ The setup is done once, by a maintainer with the Azure subscription:
    - `ARTIFACT_SIGNING_ACCOUNT`: the name of the account;
    - `ARTIFACT_SIGNING_PROFILE`: the name of the certificate profile;
    - `WINDOWS_PUBLISHER`: the subject of the certificate, exactly as it is, in the
-     form `CN=..., O=..., L=..., S=..., C=...`. The build fails while it is empty.
+     form `CN=..., O=..., L=..., S=..., C=...`.
      The `sign-windows` job prints the subject of the signed bundle (step "Show the
      publisher of the signed bundle"): when the install then refuses the bundle,
      the log shows what to put here.
+
+   The release stops while one of the four is empty, in its first job, before it
+   builds anything: the secrets of the `release` environment can be read only by
+   `sign-windows`, which checks them before it signs.
 
 A release waits for one approval of the `release` environment, before the signing
 of the Windows packages and of the APK: the publishing follows it without a second

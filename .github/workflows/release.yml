@@ -25,9 +25,9 @@
 # tags v* can use it (docs/en/dev/packaging-windows.md#signing-the-release).
 #
 # The build job checks the request first: the version is new and newer than the
-# newest tag, and the runs of mygo and phone for the push to main of the released
+# newest tag, the runs of mygo and phone for the push to main of the released
 # commit passed (or of its latest ancestor that has a run, when what came after
-# is not what they run on). It sets the version in
+# is not what they run on), and the variables of the signing are set. It sets the version in
 # mygo/VERSION, the Version constant of mygo/ui/app.go, the version of the phone app
 # (mygo/phone/mygo.json) and the release list of the metainfo, and commits that in
 # the name of the person who started the run. It builds what mygo.yml builds for
@@ -134,14 +134,27 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: '"$RUNNER_TEMP/vfxtool" check-ci mygo.yml phone.yml'
-      - name: Check the Windows publisher
+      - name: Check the signing variables
         # The packages carry the subject of the signing certificate as their publisher,
-        # so the build needs it (docs/en/dev/packaging-windows.md#signing-the-release).
+        # so the build needs WINDOWS_PUBLISHER. The other three variables are for the
+        # signing, which comes after the build of about an hour and the approval: one
+        # that is missing stops the run here, not there. The secrets of the release
+        # environment cannot be read by this job, so sign-windows checks those
+        # (docs/en/dev/packaging-windows.md#signing-the-release).
         env:
           WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
         run: |
-          if [ -z "$WINDOWS_PUBLISHER" ]; then
-            echo "::error::The repository variable WINDOWS_PUBLISHER is empty: set it to the subject of the signing certificate (docs/en/dev/packaging-windows.md#signing-the-release)"
+          missing=""
+          for name in WINDOWS_PUBLISHER ARTIFACT_SIGNING_ENDPOINT ARTIFACT_SIGNING_ACCOUNT ARTIFACT_SIGNING_PROFILE; do
+            if [ -z "${!name}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::These repository variables are empty:$missing. Set them (docs/en/dev/packaging-windows.md#signing-the-release)"
             exit 1
           fi
       - name: Set the version

@@ -76,6 +76,29 @@ func parse(version string) ([3]int, error) {
 	return nums, nil
 }
 
+// codeBase is what the minor and the patch number of a version stay below: mygo gives the phone app the versionCode
+// major × 10000 + minor × 100 + patch (docs/en/dev/packaging-android.md#versions-and-updates), so a minor or a patch of
+// 100 makes the code of another version, and Android takes an update only with a higher code.
+const codeBase = 100
+
+// parseRelease reads a version that a release may have: major.minor.patch, whose versionCode is its own. It says why
+// another text is not one.
+func parseRelease(version string) ([3]int, error) {
+	notVersion := fmt.Errorf("Not a version (major.minor.patch, without v): %s", version)
+	if !versionPattern.MatchString(version) {
+		return [3]int{}, notVersion
+	}
+	nums, err := parse(version)
+	if err != nil {
+		return [3]int{}, notVersion // A number that no integer holds.
+	}
+	if nums[1] >= codeBase || nums[2] >= codeBase {
+		return [3]int{}, fmt.Errorf("The minor and the patch number of %s must be below %d: the versionCode of the phone app is "+
+			"major × 10000 + minor × 100 + patch, so a larger one has the code of another version", version, codeBase)
+	}
+	return nums, nil
+}
+
 // compareVersions orders two versions by their numbers: -1, 0 or 1.
 func compareVersions(a, b [3]int) int {
 	for i := range a {

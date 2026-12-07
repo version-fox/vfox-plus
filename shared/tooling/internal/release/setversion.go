@@ -35,8 +35,8 @@ import (
 // gets an entry dated date unless it has one for version already. The files are read
 // back to check them, and the metainfo must stay well-formed XML.
 func SetVersion(root, version, date string) error {
-	if !versionPattern.MatchString(version) {
-		return fmt.Errorf("Not a version (major.minor.patch, without v): %s", version)
+	if _, err := parseRelease(version); err != nil {
+		return err
 	}
 	if _, err := time.Parse("2006-01-02", date); err != nil {
 		return fmt.Errorf("The date of the release must be YYYY-MM-DD: %s", date)

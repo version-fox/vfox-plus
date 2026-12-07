@@ -130,6 +130,44 @@ func TestRenderChangelog(t *testing.T) {
 	if !strings.Contains(got, " -- Jane Doe <jane@example.com>  ") {
 		t.Fatalf("changelog trailer missing:\n%s", got)
 	}
+	// The whole line: the date of the epoch, in UTC.
+	if want := " -- Jane Doe <jane@example.com>  Thu, 01 Jan 1970 00:00:00 +0000\n"; !strings.HasSuffix(got, want) {
+		t.Fatalf("changelog trailer = %q, want it to end with %q", got[strings.LastIndex(got, " -- "):], want)
+	}
+}
+
+// inTimeZone sets the time zone of the machine, which time.Local is, to a zone of the given name and offset east of
+// UTC until the test ends.
+func inTimeZone(t *testing.T, name string, offset time.Duration) {
+	t.Helper()
+	previous := time.Local
+	time.Local = time.FixedZone(name, int(offset/time.Second))
+	t.Cleanup(func() { time.Local = previous })
+}
+
+// timeZones are zones far from UTC on both sides, and UTC itself.
+var timeZones = []struct {
+	name   string
+	offset time.Duration
+}{
+	{"UTC", 0},
+	{"Asia/Shanghai", 8 * time.Hour},
+	{"America/Los_Angeles", -8 * time.Hour},
+}
+
+// The date of the changelog is that of SOURCE_DATE_EPOCH in UTC, whatever the time zone of the machine is. 1700000000 is
+// Tue, 14 Nov 2023 22:13:20 UTC: 06:13:20 on the 15th in Shanghai, and 14:13:20 on the 14th in Los Angeles.
+func TestRenderChangelogDateIsInUTC(t *testing.T) {
+	const want = " -- Jane Doe <jane@example.com>  Tue, 14 Nov 2023 22:13:20 +0000\n"
+	for _, zone := range timeZones {
+		t.Run(zone.name, func(t *testing.T) {
+			inTimeZone(t, zone.name, zone.offset)
+			got := RenderChangelog("vfox-plus", "1.2.3", "Jane Doe <jane@example.com>", 1700000000)
+			if !strings.HasSuffix(got, want) {
+				t.Fatalf("changelog trailer = %q, want it to end with %q", got[strings.LastIndex(got, " -- "):], want)
+			}
+		})
+	}
 }
 
 func TestParseArgs(t *testing.T) {
@@ -673,6 +711,45 @@ func TestReproducibleBuild(t *testing.T) {
 	}
 	if !bytes.Equal(firstTarball, secondTarball) {
 		t.Fatal("two builds with the same SOURCE_DATE_EPOCH produced different .tar.gz files")
+	}
+}
+
+// The same inputs make the same packages on a machine in any time zone, so that whoever builds a release again to compare it
+// gets the same files as the runner of CI, which is on UTC.
+func TestReproducibleBuildInEveryTimeZone(t *testing.T) {
+	var first struct{ deb, tarball []byte }
+	for i, zone := range timeZones {
+		t.Run(zone.name, func(t *testing.T) {
+			inTimeZone(t, zone.name, zone.offset)
+			stage, out := fixtureRoot(t)
+			runBuild(t,
+				"--package", "vfox-plus-test",
+				"--version", "1.2.3",
+				"--stage", stage,
+				"--executable", "vfox-plus",
+				"--depends", "libc6",
+				"--technology", "testtech",
+				out,
+			)
+			deb, err := os.ReadFile(globOne(t, out, "*.deb"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tarball, err := os.ReadFile(globOne(t, out, "*.tar.gz"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i == 0 {
+				first.deb, first.tarball = deb, tarball
+				return
+			}
+			if !bytes.Equal(deb, first.deb) {
+				t.Errorf("the .deb built in %s is not the one built in %s", zone.name, timeZones[0].name)
+			}
+			if !bytes.Equal(tarball, first.tarball) {
+				t.Errorf("the .tar.gz built in %s is not the one built in %s", zone.name, timeZones[0].name)
+			}
+		})
 	}
 }
 

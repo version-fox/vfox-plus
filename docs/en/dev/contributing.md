@@ -133,8 +133,13 @@ A release is one manual run of the Release workflow:
 1. Actions, Release, Run workflow. Keep the branch `main`: the job refuses any
    other branch. Type the version without the `v`, for example `1.0.0`.
 2. The job checks the request before it changes anything. The version must have
-   the form `major.minor.patch`, be newer than the newest tag, and have no tag
-   yet. The release vets and smoke-tests the build, but runs no tests, so
+   the form `major.minor.patch`, with a minor and a patch number below 100 (they
+   make the `versionCode` of the phone app, see [Versions and
+   updates](packaging-android.md#versions-and-updates)), be newer than the newest
+   tag, and have no tag yet. The four repository variables of the signing must be
+   set ([Signing the release](packaging-windows.md#signing-the-release)); the
+   secrets of the `release` environment can be read only by the job that signs, which
+   checks them first. The release vets and smoke-tests the build, but runs no tests, so
    [`mygo`](#continuous-integration) and `phone` must have passed for the released
    commit (`vfxtool check-ci mygo.yml phone.yml`). Only a run of a push to `main`
    of this repository counts: not a pull request, also not one from the branch

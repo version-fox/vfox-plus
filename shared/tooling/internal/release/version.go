@@ -56,8 +56,9 @@ func CheckVersion(req Request, repo Repository) (string, error) {
 	}
 	// Every space goes, as tr -d '[:space:]' removed it in the shell.
 	version = strings.Join(strings.Fields(version), "")
-	if !versionPattern.MatchString(version) {
-		return "", fmt.Errorf("Not a version (major.minor.patch, without v): %s", version)
+	mine, err := parseRelease(version)
+	if err != nil {
+		return "", err
 	}
 	if !manual {
 		if err := checkFiles(version, repo.ReadFile); err != nil {
@@ -78,7 +79,6 @@ func CheckVersion(req Request, repo Repository) (string, error) {
 		return "", err
 	}
 	if newest := newestTag(tags); newest != "" {
-		mine, _ := parse(version)      // checked by versionPattern above
 		theirs, _ := parse(newest[1:]) // newestTag returns only versions
 		if compareVersions(mine, theirs) <= 0 {
 			return "", fmt.Errorf("v%s is not newer than %s", version, newest)

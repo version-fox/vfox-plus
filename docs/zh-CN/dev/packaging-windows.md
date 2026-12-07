@@ -116,9 +116,11 @@ CI 运行的 `vfox-plus-windows` 构件里是未签名的 bundle，旁边是暂�
    - `ARTIFACT_SIGNING_ENDPOINT`：账户所在区域的端点，例如 `https://eus.codesigning.azure.net/`；
    - `ARTIFACT_SIGNING_ACCOUNT`：账户名；
    - `ARTIFACT_SIGNING_PROFILE`：证书配置文件名；
-   - `WINDOWS_PUBLISHER`：证书的主题，须与证书完全一致，形如 `CN=..., O=..., L=..., S=..., C=...`。它为空时构建失败。
+   - `WINDOWS_PUBLISHER`：证书的主题，须与证书完全一致，形如 `CN=..., O=..., L=..., S=..., C=...`。
      `sign-windows` 任务会打印已签名 bundle 的主题（步骤「Show the publisher of the signed bundle」）：安装随后拒绝
      bundle 时，日志会说明该填什么。
+
+   这四个变量只要有一个为空，发布就在第一个任务里、构建任何东西之前停下：`release` 环境的 secret 只有 `sign-windows` 读得到，由它在签名前检查。
 
 一次发布要在 `release` 环境里等一次批准，在签名 Windows 包与 APK 之前；发布紧接着进行，不再等第二次。先跑一次**试运行**，即在 Actions 的 Release
 工作流里勾选 `dry-run` 输入：它构建、签名、安装 bundle，但不发布任何东西，连构建证明也不做。只有不勾选
