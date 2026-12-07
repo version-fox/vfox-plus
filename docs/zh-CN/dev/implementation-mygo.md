@@ -172,6 +172,18 @@ Go 模块与构建缓存。
   SIGTERM 会结束应用，删除容器、网关程序与卷 `vfox-plus-gateway-check-<pid>`，并让命令以 130 或 143 的状态退出。
   再按一次 Ctrl-C 则立即退出。
 
+  同一个任务还用 `vfxtool web-check` 在运行器的无头 Chrome 里驱动网页界面（`mygo/web` 的单元测试只在假 DOM 上驱动它）。
+  它启动允许了其他设备的端到端构建（在假 vfox 的“装有全部官方插件的机器”上）和网关程序，再次扮演浏览器前的人：在网关页面上
+  配对，安装一个 Node.js 版本，用代理的 HTML 页面回应一次安装请求并读页面对它怎么说，在五种窗口、两种语言、两种配色里给各页面
+  做普查并对照[设计系统的预算](design-system.md#预算)，最后在另一个标签页里让网关忘掉应用，之后页面必须转到浏览器重新配对的地方。
+  浏览器控制台里的错误会让它失败，只有某一步故意引起的请求失败除外（[审查界面](contributing.md#审查界面)）：
+
+  ```sh
+  go -C mygo build -o build/vfox-plus-gateway ./cmd/vfox-plus-gateway
+  xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+    vfxtool web-check --binary build/vfox-plus-gateway --output build/web-check build/vfox-plus-e2e
+  ```
+
   Dockerfile 的构建参数默认值就是 `mygo/versions.env` 里的 Go 版本与校验和，两者不一致时任务失败。它的构建阶段运行在
   构建主机的平台上（linux/amd64 或 linux/arm64），为镜像的平台交叉编译，所以 arm64 主机无需模拟就能构建（`gateway-arm64`
   任务在一台这样的机器上构建并启动它），`docker buildx build --platform linux/amd64,linux/arm64` 则两种都构建。

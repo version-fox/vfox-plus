@@ -216,6 +216,22 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   container, the gateway program and the volume `vfox-plus-gateway-check-<pid>`, and ends the command with the status
   130 or 143. A second Ctrl-C ends it at once.
 
+  The same job drives the web interface, which the unit tests of `mygo/web` drive on a fake DOM only, in the
+  headless Chrome of the runner, with `vfxtool web-check`. It starts the end-to-end build with other devices allowed,
+  on the machine of every official plugin of the fake vfox, and the program of the gateway, and is the person at
+  the browser again: it pairs on the pages of the gateway, installs a version of Node.js, answers the request of an
+  installation with the page of HTML of a proxy and reads what the page says of it, takes the census of the pages
+  in five windows, in both languages and both colour schemes, held to [the budgets of the design
+  system](design-system.md#budgets), and makes the gateway forget the application from another tab, after which the
+  page has to go where the browser pairs again. An error in the console of the browser fails it, but for the failed
+  requests that a step causes on purpose ([Auditing the interface](contributing.md#auditing-the-interface)):
+
+  ```sh
+  go -C mygo build -o build/vfox-plus-gateway ./cmd/vfox-plus-gateway
+  xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+    vfxtool web-check --binary build/vfox-plus-gateway --output build/web-check build/vfox-plus-e2e
+  ```
+
   The Dockerfile has the Go version and checksums of `mygo/versions.env` as the defaults of its build
   arguments, and the job fails when they differ. Its build stage runs on the platform of the host,
   linux/amd64 or linux/arm64, and cross-compiles for that of the image, so that an arm64 host builds it

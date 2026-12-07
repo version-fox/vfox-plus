@@ -21,7 +21,9 @@
 # the tray against a stand-in for the host of the tray icons on Linux, against
 # the GNOME Shell of Ubuntu in a container, and against the taskbar on Windows),
 # the Docker image of the gateway (built, and run against the application as the
-# people who use it run it, and built on an ARM machine: it is not published), the Linux packages and the
+# people who use it run it, and built on an ARM machine: it is not published), the web interface in a headless Chrome
+# against the application and the gateway (its flows, and the census of its pages held to the budgets of the design
+# system), the Linux packages and the
 # Windows MSIX bundle, and the census of the screens of the desktop in the text
 # engine of each platform (Linux, Windows on x64 and on ARM, macOS).
 # shared/tooling/internal/runtask runs the same steps locally, in the sandbox, and a test of it
@@ -1249,11 +1251,12 @@ jobs:
             vfxtool gnome-session vfxtool e2e-run tray-gnome /usr/local/bin/vfox-plus-e2e
 
   gateway:
-    name: Run the image of the gateway against the application
-    # Forks do not run CI.
+    name: Run the image of the gateway against the application, and the web interface in Chrome
+    # The web interface is driven in a real browser here, as its unit tests drive it on a fake DOM only: the job has
+    # what that needs, the end-to-end build and a display for it, and the runner has Chrome. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1299,6 +1302,29 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
             "$RUNNER_TEMP/vfxtool" gateway-check --image vfox-plus-gateway "$RUNNER_TEMP/vfox-plus-e2e"
+      - name: Drive the web interface in Chrome
+        # vfxtool web-check starts the application on the machine of every official plugin of the fake vfox, and the
+        # program of the gateway, and drives the page in the headless Chrome of the runner, as a person does: it pairs on
+        # the pages of the gateway, installs a version, answers an installation with the page of HTML of a proxy and reads
+        # the error in the words of the page, and ends the session from another tab, after which the page has to go
+        # where it pairs again. Between the last two, it takes the census of the six pages of the navigation and of
+        # eight scenes in five windows (360x800, 412x915, 915x412, 740x360, 1280x800), in both languages and both colour
+        # schemes, and holds each of the 280 screens to the budgets of the design system. An error in the console of the
+        # browser fails it too. It keeps Chrome's sandbox, which the runner lets it have.
+        run: |
+          go -C mygo build -o "$RUNNER_TEMP/vfox-plus-gateway" ./cmd/vfox-plus-gateway
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+            "$RUNNER_TEMP/vfxtool" web-check --binary "$RUNNER_TEMP/vfox-plus-gateway" \
+            --output "$RUNNER_TEMP/web-check" "$RUNNER_TEMP/vfox-plus-e2e"
+      - name: Keep the census of the web interface
+        # The census of every screen, the pictures of those over a budget and of a step that failed, and summary.txt.
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-check
+          path: ${{ runner.temp }}/web-check
+          retention-days: 7
+          if-no-files-found: ignore
 
   gateway-arm64:
     name: Build the image of the gateway on an ARM machine

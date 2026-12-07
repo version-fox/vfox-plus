@@ -93,7 +93,7 @@ emulator, which take a lot of a computer, can stay in CI.
 | --- | --- | --- |
 | [`repository.yml`](../../../.github/workflows/repository.yml) | every change | No `Co-authored-by` trailer of an AI agent or tool, license headers (SkyWalking Eyes), workflows (actionlint), vfxtool (`gofmt`, `go vet`, `go test`), documentation languages and links (`vfxtool docs-check`), Markdown (markdownlint), shared JSON, no committed binary files, and the [workflow that plugin repositories call](profiles.md) on a plugin of the repository |
 | [`memory.yml`](../../../.github/workflows/memory.yml) | the end of the `mygo` or `phone` workflow, on pull requests | One comment on the pull request with the memory of the application, and the difference from `main` (see [Memory in pull requests](memory.md#memory-in-pull-requests)) |
-| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`, `shared/`, `snap/`, `.github/actions/`, `.github/census-matrix.json`, and every night | Formatting and lint (golangci-lint, with and without the end-to-end build tag) and the web interface in one job, and the unit tests in another, with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates, the licenses of the Go modules, end-to-end scenarios that drive the built application against captured output and against the real vfox, the real vfox in [development containers, in a distribution of WSL and on hosts over SSH](environments.md#tests), the installation of vfox from the installed Windows package, the [activation of each shell](vfox-cli-contract.md#activating-a-shell) and the [health check](vfox-cli-contract.md#health-aliases-and-linked-versions) with the real vfox on Linux, macOS and Windows, the Docker image of the gateway built and run against the application, the memory measurement, the census of the screens of the desktop, on Linux in every run, and on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in a push to `main`, in the run of every night and in a run started by hand, while a pull request that changes what draws the screens takes a reduced set on Linux, Windows and macOS, and any other pull request none beside Linux ([Auditing the interface](#auditing-the-interface)), release build with a smoke test, `.deb` and `.tar.gz` for amd64 validated with lintian and installed into a clean Ubuntu container, the classic snap packed from that `.deb` on core26 and started, and the arm64 `.deb` and `.tar.gz` validated with lintian and by the machine type of their program, as no arm64 machine installs them, unsigned `.msix` and `.msixbundle` for Windows 11 (x64 and arm64) validated with `vfxtool validate-msix` on Linux, signed there by a real osslsigncode in the test of `vfxtool sign-msix`, and validated plus installed/uninstalled on Windows Server 2025 (x64) and Windows 11 on ARM (arm64) |
+| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`, `shared/`, `snap/`, `.github/actions/`, `.github/census-matrix.json`, and every night | Formatting and lint (golangci-lint, with and without the end-to-end build tag) and the web interface in one job, and the unit tests in another, with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates, the licenses of the Go modules, end-to-end scenarios that drive the built application against captured output and against the real vfox, the real vfox in [development containers, in a distribution of WSL and on hosts over SSH](environments.md#tests), the installation of vfox from the installed Windows package, the [activation of each shell](vfox-cli-contract.md#activating-a-shell) and the [health check](vfox-cli-contract.md#health-aliases-and-linked-versions) with the real vfox on Linux, macOS and Windows, the Docker image of the gateway built and run against the application, the web interface driven in a headless Chrome against the application and the gateway, through its flows and the census of its pages ([Auditing the interface](#auditing-the-interface)), the memory measurement, the census of the screens of the desktop, on Linux in every run, and on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in a push to `main`, in the run of every night and in a run started by hand, while a pull request that changes what draws the screens takes a reduced set on Linux, Windows and macOS, and any other pull request none beside Linux ([Auditing the interface](#auditing-the-interface)), release build with a smoke test, `.deb` and `.tar.gz` for amd64 validated with lintian and installed into a clean Ubuntu container, the classic snap packed from that `.deb` on core26 and started, and the arm64 `.deb` and `.tar.gz` validated with lintian and by the machine type of their program, as no arm64 machine installs them, unsigned `.msix` and `.msixbundle` for Windows 11 (x64 and arm64) validated with `vfxtool validate-msix` on Linux, signed there by a real osslsigncode in the test of `vfxtool sign-msix`, and validated plus installed/uninstalled on Windows Server 2025 (x64) and Windows 11 on ARM (arm64) |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`, `mygo/versions.env`, `shared/sandbox/`, `shared/scripts/download-release-asset.sh`, `shared/scripts/test-mygo.sh`, `shared/tooling/` | Builds the Docker sandbox and runs its parts in it (`vfxtool sandbox check`, `e2e` and `package`, and the four groups of the census), each in a job of its own |
 | [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`, `shared/`, `.github/actions/` | Builds the APK and the AAB of the [phone app](#the-phone-app) for the x86_64 emulator, signed with the debug key, and drives it on an emulator against the fake vfox: it pairs the app with the desktop application through the deep link, visits its four tabs, checks that a restored backup of it asks to pair again, and measures it cold (the median of five starts) and paired (see [The phone app](memory.md#the-phone-app)), and in a run started by hand takes the pictures of its guide, against a machine with every official plugin ([Screenshots](#screenshots)). A job on a Windows runner rehearses the signing of the APK of the release ([Signing status](packaging-android.md#signing-status)) |
 | [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`, `.github/devcontainer-cli/`, `mygo/versions.env`, `mygo/phone/versions.env`, `shared/scripts/download-release-asset.sh` | Builds the [dev container](environment.md#the-dev-container), starts it the way an editor does and uses it: the tools against the pinned versions, lint, the end-to-end scenarios in the virtual display, the build of the phone app, and the checks that use Docker |
@@ -798,6 +798,45 @@ short, the controls and the texts that a row holds beyond its padding, and wheth
 its window (the expression is `shared/tooling/internal/webheap/audit.js`), and names what each number is made
 of. A screen that has a dialog open is the dialog: what is behind it is inert, and is the census of its own
 screen, as on the desktop. The budgets that a screen is held to are in [the design system](design-system.md#budgets).
+
+CI holds the web interface to them with `vfxtool web-check`, in the `gateway` job of `mygo.yml`. It starts the
+end-to-end build on the machine of every official plugin of the fake vfox, with the SDKs of other tools and the five
+projects of the pictures, and the program of the gateway, and drives the page in a headless Chrome. It takes the
+census of the six pages of the navigation and of eight scenes (`project`, `java-choose`, `options`, `alias-set`,
+`connections-pair`, `finding`, `system`, `terminals`) in five windows, 360 by 800, 412 by 915, 915 by 412, 740 by 360
+and 1280 by 800, in English and in Chinese and in the light and the dark scheme: 280 screens, each from the page
+loaded anew in its window, and the four blocks of a language and a scheme at once, each in a browser context of its own.
+A screen over a budget fails the job, with what it is over; the Chinese ones are held to the budgets of the layout, and
+so is the scene `system` in English, whose rows say a path, what installed it and the note of its plugin in second
+lines of 12 px, where the desktop draws the second line of a row in 14 dp: the run says the budgets of the copy that it
+is over (15 small lines of four words or more), and they fail nothing until that size is decided. Before the census it
+pairs as a person does, on the pages of the gateway; installs a version of Node.js and waits for the task to be done in
+the list of the tasks; and answers the request of an installation with the page of HTML of a proxy (a 502 of nginx),
+in English and in Chinese, where the page has to say *Request failed (502).* in its own words. After it, it makes the
+gateway forget the application from another tab, and the page, which shows the interface, has to go to the page of the
+gateway within 20 seconds. An error in the console of the browser fails it too: a call of `console.error`, an
+exception that nothing caught, an error that the browser writes for the page, and a request of the page that failed or
+that its server refused, which the console of DevTools shows, but for those that a step causes on purpose. With
+`--output DIR` it writes the census of every screen, the pictures of the screens over a budget and of a step that
+failed, and `summary.txt`, which the job keeps as the artifact `web-check` when it fails. On a computer of 16 cores
+the run took 134 seconds, of which the census took 129, its four blocks of two minutes each at once (one after the
+other they took nine minutes). Run it as the job does (the build of the application and of the gateway as in
+[Screenshots](#screenshots)):
+
+```sh
+xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+  /tmp/vfxtool web-check --binary /tmp/vfox-plus-gateway --output /tmp/web-check /tmp/vfox-plus-e2e
+```
+
+The gateway listens on port 8080 and the application gives the addresses of the computer, so on a computer where
+something else listens on that port, run it in a network namespace of its own, with an address for the application
+(`unshare -rn`, as for [the pictures of the gateway](#screenshots)):
+
+```sh
+unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
+  VFOX_PLUS_E2E_ADDRESSES=192.168.1.20 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+  /tmp/vfxtool web-check --binary /tmp/vfox-plus-gateway --output /tmp/web-check /tmp/vfox-plus-e2e'
+```
 
 To audit the whole interface, shoot every tab (`-tab`) and every scene (`-scene`) as
 described above, in the two colour schemes (`-dark`), on a phone (`-window 412,915`) and

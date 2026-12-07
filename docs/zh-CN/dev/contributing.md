@@ -70,7 +70,7 @@ git 都忽略它们（开发容器创建时两个都已运行过）。APK 与 AA
 | --- | --- | --- |
 | [`repository.yml`](../../../.github/workflows/repository.yml) | 每次变更 | 没有 AI agent 或工具的 `Co-authored-by` trailer、许可证头（SkyWalking Eyes）、工作流（actionlint）、vfxtool（`gofmt`、`go vet`、`go test`）、文档语言与链接（`vfxtool docs-check`）、Markdown（markdownlint）、共享 JSON、无二进制文件，以及对本仓库一个插件运行[插件仓库调用的工作流](profiles.md) |
 | [`memory.yml`](../../../.github/workflows/memory.yml) | `mygo` 或 `phone` 工作流结束、Pull Request | 在 Pull Request 下评论应用内存及与 `main` 的差异（见[内存评论](memory.md#pull-request-中的内存)） |
-| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`、`shared/`、`snap/`、`.github/actions/`、`.github/census-matrix.json`，以及每天夜里 | 格式化与 lint（golangci-lint，含端到端构建标签）和网页界面在一个任务里，单元测试在另一个任务里——有协程的地方带竞态检测，没有的地方不带（`shared/scripts/test-mygo.sh`）——与覆盖率门禁、Go 模块许可证、驱动构建好的应用的端到端场景（夹具与真实 vfox）、真实 vfox 在[开发容器、WSL 发行版与 SSH 主机](environments.md#测试)中的集成测试、从已安装的 Windows 包里安装 vfox、在 Linux、macOS 与 Windows 上用真实 vfox 执行[各 Shell 的激活](vfox-cli-contract.md#激活-shell)与[健康检查](vfox-cli-contract.md#健康别名与链接版本)、构建并对着应用运行的网关 Docker 镜像、内存测量、取桌面应用各屏幕的普查：Linux 上每次运行都取；Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上，推送到 `main`、每天夜里的运行和手动触发时才取全套，而改了屏幕绘制内容的 Pull Request 在 Linux、Windows 和 macOS 上取缩减的一套，其他 Pull Request 除 Linux 外都不取（[审查界面](#审查界面)）、发布构建与冒烟测试、amd64 的 `.deb` 与 `.tar.gz`（lintian 校验并装入干净 Ubuntu 容器），由这个 `.deb` 打包的 core26 classic snap（装好并启动），arm64 的 `.deb` 与 `.tar.gz`（lintian 校验，并核对程序的机器类型；没有 arm64 机器装它们），以及 Windows 11 未签名 `.msix` 和 `.msixbundle`（x64 与 arm64，Linux 上 `vfxtool validate-msix` 校验，并在 `vfxtool sign-msix` 的测试里由真正的 osslsigncode 在 Linux 上签名，Windows Server 2025（x64）与 ARM 版 Windows 11（arm64）上校验并安装/卸载） |
+| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`、`shared/`、`snap/`、`.github/actions/`、`.github/census-matrix.json`，以及每天夜里 | 格式化与 lint（golangci-lint，含端到端构建标签）和网页界面在一个任务里，单元测试在另一个任务里——有协程的地方带竞态检测，没有的地方不带（`shared/scripts/test-mygo.sh`）——与覆盖率门禁、Go 模块许可证、驱动构建好的应用的端到端场景（夹具与真实 vfox）、真实 vfox 在[开发容器、WSL 发行版与 SSH 主机](environments.md#测试)中的集成测试、从已安装的 Windows 包里安装 vfox、在 Linux、macOS 与 Windows 上用真实 vfox 执行[各 Shell 的激活](vfox-cli-contract.md#激活-shell)与[健康检查](vfox-cli-contract.md#健康别名与链接版本)、构建并对着应用运行的网关 Docker 镜像、在无头 Chrome 里对着应用与网关驱动的网页界面（它的流程，以及它各页面的普查，见[审查界面](#审查界面)）、内存测量、取桌面应用各屏幕的普查：Linux 上每次运行都取；Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上，推送到 `main`、每天夜里的运行和手动触发时才取全套，而改了屏幕绘制内容的 Pull Request 在 Linux、Windows 和 macOS 上取缩减的一套，其他 Pull Request 除 Linux 外都不取（[审查界面](#审查界面)）、发布构建与冒烟测试、amd64 的 `.deb` 与 `.tar.gz`（lintian 校验并装入干净 Ubuntu 容器），由这个 `.deb` 打包的 core26 classic snap（装好并启动），arm64 的 `.deb` 与 `.tar.gz`（lintian 校验，并核对程序的机器类型；没有 arm64 机器装它们），以及 Windows 11 未签名 `.msix` 和 `.msixbundle`（x64 与 arm64，Linux 上 `vfxtool validate-msix` 校验，并在 `vfxtool sign-msix` 的测试里由真正的 osslsigncode 在 Linux 上签名，Windows Server 2025（x64）与 ARM 版 Windows 11（arm64）上校验并安装/卸载） |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`、`mygo/versions.env`、`shared/sandbox/`、`shared/scripts/download-release-asset.sh`、`shared/scripts/test-mygo.sh`、`shared/tooling/` | 构建 Docker 沙箱并在其中分别跑各部分（`vfxtool sandbox check`、`e2e`、`package` 与普查的四组），每部分一个任务 |
 | [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`、`shared/`、`.github/actions/` | 为 x86_64 模拟器构建[手机端应用](#手机端应用)的 APK 与 AAB（用 debug 密钥签名），并在模拟器上对着假 vfox 驱动它：经深链与桌面应用配对，逐个访问四个标签页，检查从备份恢复的应用会要求重新配对，冷启动测五次取中位数、配对后测一次（见[手机端应用](memory.md#手机端应用)），手动触发时再拍它的指南用的图，对着装满官方插件的机器（[截图](#截图)）。Windows 运行器上的一个任务演练发布用的 APK 的签名（见[签名状态](packaging-android.md#签名状态)） |
 | [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`、`.github/devcontainer-cli/`、`mygo/versions.env`、`mygo/phone/versions.env`、`shared/scripts/download-release-asset.sh` | 构建[开发容器](environment.md#开发容器)，像编辑器那样启动并使用它：对照固定版本的工具、lint、虚拟显示里的端到端场景、手机端应用的构建，以及用到 Docker 的检查 |
@@ -480,6 +480,36 @@ key），替换文档中的链接。curl 以 56 退出是连接断了：重试�
 （表达式在 `shared/tooling/internal/webheap/audit.js`），并写出每个数字由哪些东西构成。开着对话框的屏幕就是这个对话框：
 它后面的内容是 inert 的，算作它自己那个屏幕的普查，和桌面应用一样。一个屏幕要满足的预算在
 [设计系统](design-system.md#预算)里。
+
+CI 用 `vfxtool web-check` 让网页界面满足这些预算，在 `mygo.yml` 的 `gateway` 任务里。它在假 vfox 的“装有全部官方插件的机器”上
+启动端到端构建（带上其他工具装的 SDK 和图片里的五个项目），再启动网关程序，然后在无头 Chrome 里驱动页面。它给导航的六个页面
+和八个场景（`project`、`java-choose`、`options`、`alias-set`、`connections-pair`、`finding`、`system`、`terminals`）做普查，
+窗口有五种：360 × 800、412 × 915、915 × 412、740 × 360 和 1280 × 800，英文和中文、浅色和深色配色各一遍，共 280 个屏幕；
+每个屏幕都从在它的窗口里重新加载的页面开始，一种语言加一种配色为一组，四组同时进行，每组在自己的浏览器上下文里。
+超出预算的屏幕会让任务失败，并写出超了什么；中文屏幕只要满足版面的预算，英文的 `system` 场景也一样：它的各行用 12 px
+的第二行写路径、安装它的工具和插件的说明，而桌面应用把一行的第二行画成 14 dp，所以这次运行会写出它超出的文案预算
+（15 行四个词以上的说明小字），但在这个字号定下来之前不让任何东西失败。普查之前，它像人那样在网关页面上配对；安装一个
+Node.js 版本，等任务列表里的任务完成；再用代理的 HTML 页面（nginx 的 502）回应一次安装请求，英文和中文各一次，页面必须
+用自己的话说 *Request failed (502).*（中文为“请求失败（502）。”）。普查之后，它在另一个标签页里让网关忘掉应用，正显示界面的
+页面必须在 20 秒内转到网关的页面。浏览器控制台里的错误也会让它失败：`console.error` 的调用、没人捕获的异常、浏览器为页面写下的
+错误，以及页面失败或被服务器拒绝的请求（DevTools 的控制台会显示它们），只有某一步故意引起的除外。加上 `--output DIR`，
+它会写出每个屏幕的普查、超预算的屏幕和失败步骤的截图，以及 `summary.txt`，任务失败时把它们保存为制品 `web-check`。
+在一台 16 核的电脑上，一次运行用了 134 秒，其中普查 129 秒：四组同时进行，每组约两分钟（一组接一组地做要九分钟）。
+像任务那样运行它（应用和网关的构建见[截图](#截图)）：
+
+```sh
+xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+  /tmp/vfxtool web-check --binary /tmp/vfox-plus-gateway --output /tmp/web-check /tmp/vfox-plus-e2e
+```
+
+网关监听 8080 端口，应用会给出电脑的地址，所以在有别的程序监听这个端口的电脑上，请在自己的网络命名空间里运行它，并给应用
+一个地址（`unshare -rn`，和[网关的截图](#截图)一样）：
+
+```sh
+unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
+  VFOX_PLUS_E2E_ADDRESSES=192.168.1.20 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+  /tmp/vfxtool web-check --binary /tmp/vfox-plus-gateway --output /tmp/web-check /tmp/vfox-plus-e2e'
+```
 
 要审查整个界面，就按上文把每个页签（`-tab`）和每个场景（`-scene`）都拍一遍，浅色和深色（`-dark`）、
 手机（`-window 412,915`）和宽窗口（`-window 1280,800`）各一遍，每张带自己的 `-audit` 文件，再把这些文件

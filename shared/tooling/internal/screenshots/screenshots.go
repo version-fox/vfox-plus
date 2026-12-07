@@ -349,6 +349,26 @@ func makeDemoProjects(directory string, projects []demoProject) error {
 	return nil
 }
 
+// projectsOf makes the folders of the projects in the directory, which must not be there, and gives them in the order
+// that the application lists them in.
+func projectsOf(directory string, projects []demoProject) ([]string, error) {
+	if err := makeDemoProjects(directory, projects); err != nil {
+		return nil, err
+	}
+	folders := make([]string, 0, len(projects))
+	for _, project := range projects {
+		folders = append(folders, filepath.Join(directory, project.name))
+	}
+	return folders, nil
+}
+
+// OfficialProjects makes the folders of the five projects of the machine of every official plugin in the directory, which
+// must not be there, and gives them in the order that the application lists them in: the settings list them for a run
+// against that machine, as `vfxtool web-check` makes one.
+func OfficialProjects(directory string) ([]string, error) {
+	return projectsOf(directory, demoMachines[officialMachine])
+}
+
 // demoUsage is the command line of demo-projects, as its errors print it.
 const demoUsage = "Usage: demo-projects [--machine official|profiles] <directory> <settings file>"
 
@@ -368,12 +388,9 @@ func DemoProjects(args []string) error {
 		return errors.New(demoUsage)
 	}
 	directory, settings := flags.Arg(0), flags.Arg(1)
-	if err := makeDemoProjects(directory, projects); err != nil {
+	folders, err := projectsOf(directory, projects)
+	if err != nil {
 		return err
-	}
-	folders := make([]string, 0, len(projects))
-	for _, project := range projects {
-		folders = append(folders, filepath.Join(directory, project.name))
 	}
 	content, err := json.Marshal(map[string][]string{"projects": folders})
 	if err != nil {

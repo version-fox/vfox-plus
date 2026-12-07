@@ -652,5 +652,5 @@ KEY=VALUE 格式*，与桌面的 `settingsEnvironmentInvalid` 一样），有这
 读它们的是程序。
 
 **用工具读页面。** 页面的 body 以不涉及任何语言的方式说明自己是哪一页：`data-page` 是 `intro`、`home`、`trust`、`invite`、`forget` 或 `error`，
-页面 `home` 的 `data-state` 是 `unpaired`、`ended` 或 `paired`。`vfxtool gateway-check` 与 `gateway-shots` 凭它们读页面，也凭配对表单
+页面 `home` 的 `data-state` 是 `unpaired`、`ended` 或 `paired`。`vfxtool gateway-check`、`gateway-shots` 与 `web-check` 凭它们读页面，也凭配对表单
 （`#link`、`form[action="/gateway/connect"] button`、角色为 `alert` 的元素）。

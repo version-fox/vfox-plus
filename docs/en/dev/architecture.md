@@ -911,5 +911,6 @@ flowchart LR
   and says so, that the choice is remembered and nothing else is, that a refusal is a page with the right status, that
   nothing acts before it asks, and that the style is the design system's (the colours are the scheme of the seed, the springs
   are those of `ui/kit`, the shapes and the icons are the library's and the set's). `vfxtool gateway-check` runs the image, or the
-  program, against the application itself, and `vfxtool gateway-shots` takes the pictures of the pages in a browser (see [the
-  implementation guide](implementation-mygo.md)).
+  program, against the application itself, `vfxtool gateway-shots` takes the pictures of the pages in a browser, and `vfxtool
+  web-check` drives the web interface that the gateway serves in a headless Chrome (see [the implementation
+  guide](implementation-mygo.md)).

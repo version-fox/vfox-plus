@@ -669,4 +669,4 @@ flowchart LR
 - **测试。** 包测试让网关对着 `mygo/pair` 的真实服务器运行，包括明文 HTTP 和用应用生成的证书的 HTTPS。页面的测试确认：每个页面
   只用一种语言并如实声明，选择会被记住、除此之外什么都不记，拒绝是带正确状态码的页面，没有哪个动作不先询问就执行，样式确实是设计系统的
   （颜色是种子色的配色方案，弹簧是 `ui/kit` 的，形状与图标分别是形状库和图标集里的）。`vfxtool gateway-check` 让镜像（或程序）对着应用本身运行，
-  `vfxtool gateway-shots` 在浏览器里给这些页面拍图（见[实现指南](implementation-mygo.md)）。
+  `vfxtool gateway-shots` 在浏览器里给这些页面拍图，`vfxtool web-check` 在无头 Chrome 里驱动网关提供的网页界面（见[实现指南](implementation-mygo.md)）。

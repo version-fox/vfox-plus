@@ -1046,5 +1046,5 @@ the reason that the system gave, marked as English, and, for the address of the 
 in JSON, as the instance's do, and the manifest in plain text: they are read by a program.
 
 **Reading a page with a tool.** The body of a page says which it is, in no language: `data-page` is `intro`, `home`, `trust`, `invite`,
-`forget` or `error`, and `data-state` of the page `home` is `unpaired`, `ended` or `paired`. `vfxtool gateway-check` and `gateway-shots` read
+`forget` or `error`, and `data-state` of the page `home` is `unpaired`, `ended` or `paired`. `vfxtool gateway-check`, `gateway-shots` and `web-check` read
 the pages by them, and by the form of the pairing (`#link`, `form[action="/gateway/connect"] button`, the element with the role `alert`).

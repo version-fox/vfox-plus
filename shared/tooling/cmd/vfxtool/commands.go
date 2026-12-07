@@ -90,6 +90,7 @@ var commands = []command{
 		usage: "e2e-run <fake|real|python|plugins|tray|tray-gnome> <application command...>"},
 	{name: "gateway-check", run: gatewaycheck.Run, summary: "check the gateway (the Docker image vfox-plus-gateway) against the application"},
 	{name: "gateway-shots", run: gatewaycheck.Shots, summary: "take the pictures of the pages of the gateway for the documentation, in a headless Chrome"},
+	{name: "web-check", run: gatewaycheck.Web, summary: "drive the web interface in a headless Chrome against the application and the gateway: its flows, and the census of its pages held to the budgets"},
 	{name: "frame-phone", run: phoneframe.Run, summary: "frame the screenshot of a phone for the documentation: rounded corners and a grey border"},
 	{name: "gnome-session", run: gnomesession.Run, summary: "run a command inside a headless GNOME Shell session, with the AppIndicator extension"},
 	{name: "capture", run: capture.Run, summary: "capture vfox CLI fixtures (replaces shared/fixtures/capture.sh)"},
