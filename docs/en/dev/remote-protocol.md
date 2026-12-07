@@ -25,6 +25,14 @@ the API only. The web interface is a single page that the gateway serves (see
   the wall clock of the computer: the time that it sleeps counts, so a session that would end in the night has
   ended when the computer wakes in the morning (Go compares two readings of `time.Now` by its monotonic clock,
   which stops during a sleep on Linux and macOS, so the server takes its times without that reading).
+- A paired device can run programs on the computer, as the person who runs vfox+. `PUT /api/settings`
+  sets the `vfoxExecutable` and the `extraEnvironment` of an environment, which nothing checks and which
+  every task that runs afterwards starts vfox with; `POST /api/plugins` adds a plugin from any URL, and a
+  plugin is a Lua program that vfox runs; and a browser that is paired with the gateway can have the
+  gateway connect to any address that its container reaches (see [the gateway](#the-gateway)). Pairing a
+  device gives it that much, which the question before other devices are allowed says, in the settings of
+  the desktop and of the web interface; the computer does not ask again before a paired device changes
+  those settings or adds a plugin.
 - State-changing routes additionally refuse the cross-origin requests of
   browsers, with the cross-origin protection of `net/http`: a request whose
   `Sec-Fetch-Site` is not `same-origin` (or `none`), or, without that header,
@@ -108,7 +116,8 @@ A device is described like this:
 - A device that pairs or is revoked is told by the `web` [event](#events).
 
 Revoking is the way to end a session early. The settings of the desktop do it (*Paired devices*, *Revoke*), and so may
-any paired device through this route: a paired device has the whole interface already, and is trusted with it.
+any paired device through this route: a paired device has the whole interface already, with which it can run programs on
+the computer (see [Concepts](#concepts)), and revoking another one gives it nothing more.
 
 ## Web interface
 

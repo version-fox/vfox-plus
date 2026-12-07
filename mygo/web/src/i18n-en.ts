@@ -18,7 +18,7 @@ export const en = {
   webH: "Connections",
   webRemote: "Other devices",
   webRemoteTitle: "Allow other devices?",
-  webRemoteBody: "Phones and other computers on your network will be able to connect to vfox+ with a pairing link. Links work once, and the connection uses HTTPS. Only allow this in a network you trust.",
+  webRemoteBody: "Phones and other computers on your network will be able to connect to vfox+ with a pairing link. Whoever pairs a device can run programs on the computer as the person who runs vfox+. Links work once, and the connection uses HTTPS. Only allow this in a network you trust.",
   webRemoteOk: "Allow",
   webPort: "Port",
   webPortHelp: "Allow it in the firewall.",

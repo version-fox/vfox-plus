@@ -138,11 +138,15 @@ Good to know:
   changes nothing until the gateway starts again, which then makes a certificate of its own.
 
 - **Who may use it.** A browser that is paired with the gateway has the whole interface of the
-  vfox-plus it is paired with, as a paired phone does, and it can have the gateway connect to any
-  address that the container can reach (that is how the gateway is paired with a vfox-plus). The
-  gateway keeps its session at vfox-plus in the volume, in a file that only its user can read:
-  keep the volume as you keep a password. The log of the container shows the link that pairs a
-  browser, so whoever can read the log can pair one.
+  vfox-plus it is paired with, as a paired phone does, and with it it can run programs on the
+  computer of vfox-plus, as the person who runs vfox-plus there: in the settings of the
+  interface it can change the program that vfox-plus starts as vfox and the variables that it
+  starts it with, and it can add a plugin, which is a program that vfox runs, from any address.
+  It can also have the gateway connect to any address that the container can reach (that is how
+  the gateway is paired with a vfox-plus). So pair a browser only for someone whom you would let
+  use that computer as yourself. The gateway keeps its session at vfox-plus in the volume, in a
+  file that only its user can read: keep the volume as you keep a password. The log of the
+  container shows the link that pairs a browser, so whoever can read the log can pair one.
 - **The port.** The port inside the container is 8080; map it as you like (`-p 9443:8080`),
   and allow it in the firewall of the host. The link that the gateway prints names 8080:
   replace it with the port that you mapped.

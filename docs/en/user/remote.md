@@ -17,6 +17,14 @@ Turn on *Other devices* and confirm. A gateway or a phone can then pair with vfo
 It is off by default: it opens vfox-plus to the network, so allow it only in a network
 that you trust.
 
+A device that is paired can do more than look: whoever pairs one can run programs on this
+computer, as you. From the settings of the device they can change the program that vfox-plus
+starts as vfox and the variables that it starts it with, and add a plugin, which is a program
+that vfox runs, from any address; and a browser that is paired with the [gateway](gateway.md)
+can have the gateway connect to any address that it reaches. The question that comes first says
+so. Pair a device only for someone whom you would let use this computer as yourself, and revoke
+one that you lose (see [Paired devices](#paired-devices)).
+
 | The question that comes first | What the settings show once it is allowed |
 | --- | --- |
 | ![The question that asks whether other devices may connect](https://iili.io/oxHrItV.png) | ![The settings with other devices allowed: the port, the code that pairs a phone and the certificate](https://iili.io/oxHr1NR.png) |

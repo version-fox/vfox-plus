@@ -18,7 +18,7 @@ export const zh = {
   webH: "连接",
   webRemote: "其他设备",
   webRemoteTitle: "允许其他设备？",
-  webRemoteBody: "同一网络中的手机和其他电脑将能用配对链接连接 vfox+。链接一次性有效，连接使用 HTTPS。请只在可信网络中允许。",
+  webRemoteBody: "同一网络中的手机和其他电脑将能用配对链接连接 vfox+。配对了设备的人能以运行 vfox+ 的用户身份在电脑上运行程序。链接一次性有效，连接使用 HTTPS。请只在可信网络中允许。",
   webRemoteOk: "允许",
   webPort: "端口",
   webPortHelp: "需要在防火墙中放行。",
