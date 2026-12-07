@@ -313,7 +313,14 @@ func TestAToolWhoseVersionIsAPathIsNotInstalledThoughTheComputerDoesNotRefuseIt(
 		t.Errorf("the overview offers to install a version that is a path; the frame shows %q", tt.Texts())
 	}
 	sdkSettle(tt)
-	if posts := fake.Requests(http.MethodPost, "/api/"); len(posts) != 0 {
+	// The phone renews its session when it opens (#179), which asks for no installation.
+	var posts []sdkCall
+	for _, post := range fake.Requests(http.MethodPost, "/api/") {
+		if post.Path != "/api/session/renew" {
+			posts = append(posts, post)
+		}
+	}
+	if len(posts) != 0 {
 		t.Errorf("the phone asked the computer for %+v", posts)
 	}
 }
