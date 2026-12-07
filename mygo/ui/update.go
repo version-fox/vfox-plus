@@ -102,8 +102,9 @@ func (a *App) autoCheckUpdate() {
 func (a *App) saveUpdateMirror(text string) {
 	value := strings.TrimSpace(text)
 	a.pages.updateMirrorText = value
-	a.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = value })
-	a.notify(a.T("settingsSaved"))
+	if a.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = value }) {
+		a.notify(a.T("settingsSaved"))
+	}
 }
 
 // downloadUpdate fetches the asset for this platform, through the mirror

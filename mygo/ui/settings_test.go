@@ -15,7 +15,9 @@
 package ui
 
 import (
+	"errors"
 	"maps"
+	"sync"
 	"testing"
 	"time"
 
@@ -264,4 +266,124 @@ func TestTheUpdateMirrorIsSavedWhenItsFieldIsLeft(t *testing.T) {
 	if got := mirror(); got != "https://mirror.example/" {
 		t.Errorf("the mirror is %q", got)
 	}
+}
+
+// refusingStore keeps what it saves, and refuses to save while it has a reason, as a folder of the settings that
+// cannot be written in does: one that root owns after a run with sudo, a read-only home, a full disk.
+type refusingStore struct {
+	*settings.MemorySettingsStore
+	mu     sync.Mutex
+	reason error
+}
+
+func (s *refusingStore) refuse(reason error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reason = reason
+}
+
+func (s *refusingStore) Save(saved settings.AppSettings) error {
+	s.mu.Lock()
+	reason := s.reason
+	s.mu.Unlock()
+	if reason != nil {
+		return reason
+	}
+	return s.MemorySettingsStore.Save(saved)
+}
+
+// notSaved is what the person reads when the settings are not saved, because the disk is full.
+const notSaved = "Could not save the settings: the disk is full"
+
+// refusingApp is the application, whose settings cannot be saved from now on.
+func refusingApp(t *testing.T, height int) (*testApp, *refusingStore) {
+	t.Helper()
+	store := &refusingStore{MemorySettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings())}
+	ta := newTestApp(t, testsupport.FixtureRunner(), windowWidth, height, store)
+	ta.start()
+	store.refuse(errors.New("the disk is full"))
+	return ta, store
+}
+
+// A change of the settings that cannot be saved is not said to be saved: the person is told that it was not, and
+// why. The change is used all the same, until the application ends or a save that works writes it.
+func TestASettingThatCannotBeSavedIsNotSaidToBeSaved(t *testing.T) {
+	t.Run("the mirror of the updates", func(t *testing.T) {
+		ta, store := refusingApp(t, 3000)
+		ta.button("Settings")
+		ta.clickInto(ta.updateMirrorField())
+		ta.tester.Type("https://gh-proxy.org/")
+		ta.settle()
+		ta.leave()
+		ta.mustText(notSaved)
+		if ta.text("Saved") {
+			t.Errorf("a mirror that was not saved is said to be: %q", ta.texts())
+		}
+		if got := ta.app.workspace.Settings.Settings().UpdateMirror; got != "https://gh-proxy.org/" {
+			t.Errorf("the mirror in use is %q", got)
+		}
+		// The field, left once more when the disk has room again, saves it, and says so.
+		store.refuse(nil)
+		ta.tester.Advance(time.Minute)
+		ta.settle()
+		ta.clickInto(ta.updateMirrorField())
+		ta.leave()
+		ta.mustText("Saved")
+		if got := store.Load().UpdateMirror; got != "https://gh-proxy.org/" {
+			t.Errorf("the store holds %q", got)
+		}
+	})
+
+	t.Run("the environment variables", func(t *testing.T) {
+		ta, store := refusingApp(t, 3000)
+		ta.button("Settings")
+		ta.fill(ta.environmentField(), "HTTP_PROXY=http://proxy.example:8080", false)
+		ta.button("Save")
+		ta.mustText(notSaved)
+		if ta.text("Saved") {
+			t.Errorf("variables that were not saved are said to be: %q", ta.texts())
+		}
+		if got := ta.storedEnvironment(); got["HTTP_PROXY"] != "http://proxy.example:8080" {
+			t.Errorf("the variables in use are %v", got)
+		}
+		// Saving the same text again, once the disk has room, writes it.
+		store.refuse(nil)
+		ta.tester.Advance(time.Minute)
+		ta.settle()
+		ta.button("Save")
+		ta.mustText("Saved")
+		if got := store.Load().ExtraEnvironment; got["HTTP_PROXY"] != "http://proxy.example:8080" {
+			t.Errorf("the store holds %v", got)
+		}
+	})
+
+	t.Run("a setting that says nothing when it is saved", func(t *testing.T) {
+		ta, _ := refusingApp(t, 3000)
+		ta.button("Settings")
+		ta.button("Dark")
+		ta.mustText(notSaved)
+		if got := ta.app.workspace.Settings.Settings().Theme; got != settings.ThemeDark {
+			t.Errorf("the theme in use is %v", got)
+		}
+	})
+
+	t.Run("the variable of a plugin", func(t *testing.T) {
+		ta, _ := refusingApp(t, windowHeight)
+		ta.button("Toolchain")
+		ta.item("nodejs")
+		// The window is wide enough for the tabs to be buttons.
+		ta.button("Options")
+		ta.until("the configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
+		ta.loaded()
+		ta.button("Change")
+		ta.button("npmmirror")
+		ta.button("Save")
+		ta.mustText(notSaved)
+		if ta.text("Saved") {
+			t.Errorf("a mirror that was not saved is said to be: %q", ta.texts())
+		}
+		if got := ta.app.model().PluginVariable("VFOX_NODEJS_MIRROR"); got != "https://npmmirror.com/mirrors/node" {
+			t.Errorf("the mirror in use is %q", got)
+		}
+	})
 }

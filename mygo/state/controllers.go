@@ -44,6 +44,9 @@ type SettingsController struct {
 	// changes counts the changes that were made, and saved how many of them the
 	// store holds.
 	changes, saved int
+	// saveErr is why the store does not hold the settings as they are: the error
+	// of the save that was made last, nil once one worked.
+	saveErr error
 }
 
 // NewSettingsController creates a controller on store.
@@ -59,11 +62,13 @@ func (c *SettingsController) Settings() settings.AppSettings {
 	return c.settings
 }
 
-// Load loads the persisted settings.
+// Load loads the persisted settings, which are what the store holds: a save
+// that failed before is no failure of them.
 func (c *SettingsController) Load() {
 	loaded := c.store.Load()
 	c.mu.Lock()
 	c.settings = loaded
+	c.saved, c.saveErr = c.changes, nil
 	c.mu.Unlock()
 	c.NotifyListeners()
 }
@@ -71,11 +76,22 @@ func (c *SettingsController) Load() {
 // Update applies change to a copy of the settings and saves the result,
 // unless nothing changed. Changes made at once are saved in order, and the
 // store ends up with the latest.
+//
+// A change is kept in memory, and used, whether the save works or not. One that
+// fails is logged and kept for SaveError, which whoever tells the person that
+// the settings are saved asks first, and the next save makes up for it. That
+// holds for a change that changes nothing, too: what an earlier save could not
+// write is tried again, as when the person saves once more what they have seen
+// was not saved.
 func (c *SettingsController) Update(change func(settings.AppSettings) settings.AppSettings) {
 	c.mu.Lock()
 	updated := change(c.settings.Clone())
 	if updated.Equal(c.settings) {
+		unsaved := c.saved != c.changes
 		c.mu.Unlock()
+		if unsaved {
+			c.save()
+		}
 		return
 	}
 	c.settings = updated
@@ -83,6 +99,17 @@ func (c *SettingsController) Update(change func(settings.AppSettings) settings.A
 	c.mu.Unlock()
 	c.NotifyListeners()
 	c.save()
+}
+
+// SaveError is why the store does not hold the settings as they are now: the
+// error of the save that was made last, nil when it worked or none was needed. A
+// failure does not undo the change, which stays in memory until the application
+// ends or a later save writes it, with those that follow. The listeners are told
+// when it comes and when it goes.
+func (c *SettingsController) SaveError() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.saveErr
 }
 
 // save has the store hold the latest settings, once the saves before it are done,
@@ -98,13 +125,22 @@ func (c *SettingsController) save() {
 	if written {
 		return
 	}
-	if err := c.store.Save(latest); err != nil {
+	err := c.store.Save(latest)
+	if err != nil {
 		log.Printf("saving the settings failed: %v", err)
-		return
 	}
 	c.mu.Lock()
-	c.saved = changes
+	if err == nil {
+		c.saved = changes
+	}
+	// What a listener asks, SaveError, is new when a save has failed, and when one works
+	// again.
+	told := err != nil || c.saveErr != nil
+	c.saveErr = err
 	c.mu.Unlock()
+	if told {
+		c.NotifyListeners()
+	}
 }
 
 // VfoxAvailability tells whether vfox can be used:

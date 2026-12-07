@@ -87,11 +87,25 @@ func (a *App) settingsPage(k kit.Ctx) {
 	}).Grow(1)
 }
 
-func (a *App) updateSettings(change func(s *settings.AppSettings)) {
+// updateSettings changes the settings, and tells the person when they could not be
+// saved, and why. It reports whether they were, for what says that they are.
+func (a *App) updateSettings(change func(s *settings.AppSettings)) bool {
 	a.workspace.Settings.Update(func(s settings.AppSettings) settings.AppSettings {
 		change(&s)
 		return s
 	})
+	return a.settingsSaved()
+}
+
+// settingsSaved reports whether the file of the settings holds them as they are, and
+// tells the person when it does not, and why: a change is used until the
+// application ends all the same, and the next save that works writes it.
+func (a *App) settingsSaved() bool {
+	err := a.workspace.Settings.SaveError()
+	if err != nil {
+		a.notify(a.T("settingsNotSaved", "reason", describeError(err)))
+	}
+	return err == nil
 }
 
 // icon is the leading icon of an item of a list.
@@ -413,9 +427,9 @@ func (a *App) followUpdateMirror() {
 }
 
 // keepUpdateMirror saves the mirror when its field is submitted or left, where the person
-// changed it.
+// changed it, or where the settings could not be saved, which is then tried again.
 func (a *App) keepUpdateMirror(text string) {
-	if value := strings.TrimSpace(text); value != a.workspace.Settings.Settings().UpdateMirror {
+	if value := strings.TrimSpace(text); value != a.workspace.Settings.Settings().UpdateMirror || a.workspace.Settings.SaveError() != nil {
 		a.saveUpdateMirror(value)
 	}
 }
@@ -490,7 +504,9 @@ func (a *App) saveEnvironment(text string) {
 		current.ExtraEnvironment = parsed.Variables
 		return current
 	})
-	a.notify(a.T("settingsSaved"))
+	if a.settingsSaved() {
+		a.notify(a.T("settingsSaved"))
+	}
 }
 
 // configSection edits the configuration of vfox, key by key.

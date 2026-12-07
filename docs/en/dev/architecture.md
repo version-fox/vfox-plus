@@ -254,7 +254,11 @@ The file may start with a byte order mark, as some editors of Windows write it (
 of PowerShell). A file that cannot be used, because it is not a JSON object or cannot be read, is not
 replaced when the next setting is saved: it is renamed `settings.json.invalid-<date>-<time>`, the
 log says so, and the application starts with the defaults. Changes made at once are saved in order,
-so that the file ends as the latest settings are.
+so that the file ends as the latest settings are. A change that cannot be saved, as in a folder that
+cannot be written in or on a full disk, is used all the same until the application ends: the desktop
+says that the settings could not be saved, and why (`settingsNotSaved`), instead of that they were,
+and the next save that works, of a change that changes nothing too, writes it with what changed since
+(`SettingsController.SaveError`).
 
 | Key                | Type            | Default      | Meaning                                                    |
 | ------------------ | --------------- | ------------ | ---------------------------------------------------------- |

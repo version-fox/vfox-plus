@@ -370,6 +370,7 @@
   "settingsEnvironmentHelp": "传递给 vfox 及其插件。",
   "settingsEnvironmentInvalid": "{count, plural, other{第 {lines} 行不是 KEY=VALUE 格式。}}",
   "settingsSaved": "已保存",
+  "settingsNotSaved": "无法保存设置：{reason}",
   "settingsVfoxConfig": "vfox 配置",
   "settingsVfoxConfigHelp": "与 vfox 命令行共享。",
   "settingsVfoxConfigError": "无法读取 vfox 配置。",

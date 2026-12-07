@@ -650,7 +650,10 @@ func (a *App) setVariable(p profile.Profile, variable profile.Variable, value st
 			a.notify(describeError(err))
 			return
 		}
-		a.notify(a.T("settingsSaved"))
+		// The variable is set either way; whether its file holds it is the other half.
+		if a.settingsSaved() {
+			a.notify(a.T("settingsSaved"))
+		}
 	}
 	if !variable.NeedsConfirmation(value) {
 		apply()

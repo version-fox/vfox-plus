@@ -1861,6 +1861,11 @@
   "@settingsSaved": {
     "description": "Confirmation after saving a setting."
   },
+  "settingsNotSaved": "Could not save the settings: {reason}",
+  "@settingsNotSaved": {
+    "description": "Says that a change of the settings could not be written to the file that keeps them, and why. The change is used until the application ends.",
+    "placeholders": { "reason": { "type": "String", "example": "permission denied" } }
+  },
   "settingsVfoxConfig": "vfox configuration",
   "@settingsVfoxConfig": {
     "description": "Heading of the settings stored by vfox."
