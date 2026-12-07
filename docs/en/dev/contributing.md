@@ -795,8 +795,9 @@ texts under the contrast of WCAG AA, the rows of a list that have two buttons wi
 on them, the lists in which three rows start with the same icon, the sizes off the type
 scale, the controls under 24 px, the titles and the texts of controls that an ellipsis cuts
 short, the controls and the texts that a row holds beyond its padding, and whether the page is wider than
-its window (the expression is `shared/tooling/internal/webheap/audit.js`). The budgets that a screen is
-held to are in [the design system](design-system.md#budgets).
+its window (the expression is `shared/tooling/internal/webheap/audit.js`), and names what each number is made
+of. A screen that has a dialog open is the dialog: what is behind it is inert, and is the census of its own
+screen, as on the desktop. The budgets that a screen is held to are in [the design system](design-system.md#budgets).
 
 To audit the whole interface, shoot every tab (`-tab`) and every scene (`-scene`) as
 described above, in the two colour schemes (`-dark`), on a phone (`-window 412,915`) and

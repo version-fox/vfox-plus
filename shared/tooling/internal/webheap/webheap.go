@@ -330,14 +330,15 @@ func (s *session) pairApplication(ctx context.Context, link string) error {
 	return nil
 }
 
-// waitFor polls a JavaScript expression until it is true. An evaluation that
-// fails, as one does while the page is still loading, is tried again.
+// waitFor polls a JavaScript expression until it is true, every tenth of a second: a scene of many steps waits for each,
+// and `web-check` plays hundreds of them. An evaluation that fails, as one does while the page is still loading, is tried
+// again.
 func (s *session) waitFor(ctx context.Context, expression, label string) error {
 	for {
 		if ready, err := evaluate[bool](s, expression); err == nil && ready {
 			return nil
 		}
-		if err := sleep(ctx, 500*time.Millisecond); err != nil {
+		if err := sleep(ctx, 100*time.Millisecond); err != nil {
 			return fmt.Errorf("timed out waiting for %s", label)
 		}
 	}

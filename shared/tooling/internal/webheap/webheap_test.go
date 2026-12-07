@@ -119,6 +119,7 @@ const (
 	unpaired                    // paired with no application: its page has the form that pairs it, and /app waits for that
 	refusing                    // paired with no application, and its form refuses the link of the application
 	mapped                      // draws the map of what is in use in place of the list, as the web interface does
+	modal                       // has a dialog open, with the page behind it inert, as the web interface does
 )
 
 // clippedMarkup is what the page of the mode clipped has besides the page of the tests: a title and the label of a button
@@ -138,6 +139,16 @@ const clippedMarkup = `<h1 style="font-size:24px;width:80px;overflow:hidden;text
   <div style="display:flex;width:300px;padding:8px 16px"><span style="min-width:0;overflow-wrap:anywhere">A_word_with_no_space_in_it_that_breaks_where_the_row_ends_as_it_may</span></div>
   <div style="display:flex;width:300px;padding:8px 16px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">A_word_that_an_ellipsis_clips_which_the_cut_counts_if_it_counts_it_at_all</span></div>
 </div>`
+
+// modalMarkup is what the page of the mode modal has besides the page of the tests: the page is inert behind a dialog, as the
+// web interface makes it while a sheet or a confirmation is open, and both have small lines of four words or more and a
+// button of 20 px.
+var (
+	inertStart = `<div class="app" inert>` + strings.Repeat(`<p style="font-size:12px">A small line of six words</p>`, 5) +
+		`<button type="button" style="width:20px;height:20px" aria-label="Behind"></button>`
+	modalMarkup = `</div><div role="dialog"><p style="font-size:12px">The one small line of the dialog</p>` +
+		`<button type="button" style="width:20px;height:20px" aria-label="Close"></button></div>`
+)
 
 // gatewayPage is the page of a gateway that is paired with no application: the form that pairs it, and what went
 // wrong with the last thing that was asked of it.
@@ -192,6 +203,11 @@ func newServer(t *testing.T, mode serverMode) *server {
 		}
 		if mode == clipped {
 			_, _ = fmt.Fprint(w, strings.Replace(strings.Replace(testPage, "LISTED", listed, 1), "<script>", clippedMarkup+"\n<script>", 1))
+			return
+		}
+		if mode == modal {
+			page := strings.Replace(strings.Replace(testPage, "<nav>", inertStart+"<nav>", 1), "<script>", modalMarkup+"\n<script>", 1)
+			_, _ = fmt.Fprint(w, strings.Replace(page, "LISTED", listed, 1))
 			return
 		}
 		if mode == mapped {

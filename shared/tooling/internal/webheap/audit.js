@@ -68,8 +68,10 @@
     return colour;
   };
 
-  // ---- what is on the screen
+  // ---- what is on the screen. A screen that has a dialog open is the dialog: what is behind it is inert, dimmed under the
+  // scrim, and is the census of its own screen.
   const visible = (element) => {
+    if (element.closest("[inert]")) return false;
     const box = element.getBoundingClientRect();
     if (box.width < 1 || box.height < 1) return false;
     const style = getComputedStyle(element);
@@ -130,7 +132,7 @@
   const twoActions = rows.filter(
     (row) =>
       [...row.querySelectorAll("button,[role=button],a[href]")].filter((b) => visible(b) && words(b.textContent) > 0 && !b.closest(".seg")).length >= 2,
-  ).length;
+  );
 
   // ---- padding: a control or a text that a row holds and that is drawn beyond the padding of the row, nearer its edge than
   // anything else in it. A word that is longer than the room of its row does, and hangs out of it or is clipped by it. A text
@@ -184,9 +186,12 @@
   // ---- type: the sizes that are not on the type scale of Material 3 (the monospace of code is read as a size of its own)
   const scale = new Set([11, 12, 14, 16, 22, 24, 28, 32, 36, 45, 57]);
   const offScale = {};
+  const offScaleTexts = [];
   for (const t of texts) {
     const size = Math.round(t.size);
-    if (!t.mono && !scale.has(size)) offScale[size] = (offScale[size] || 0) + 1;
+    if (t.mono || scale.has(size)) continue;
+    offScale[size] = (offScale[size] || 0) + 1;
+    offScaleTexts.push(size + " px: " + t.text.slice(0, 30) + " at " + describe(t.element));
   }
 
   // ---- cut: a title (22 px and more) or the text of a control that does not fit its box, in one line that an ellipsis ends
@@ -215,18 +220,31 @@
     const box = e.getBoundingClientRect();
     return Math.min(box.width, box.height);
   });
+  // What a target under 24 px is: its element, its name and its size.
+  const small = targets
+    .filter((e, i) => smallest[i] < 24)
+    .map((e) => {
+      const box = e.getBoundingClientRect();
+      const name = (e.getAttribute("aria-label") || e.textContent || "").replace(/\s+/g, " ").trim().slice(0, 24);
+      return describe(e) + (name ? ' "' + name + '"' : "") + " " + Math.round(box.width) + "x" + Math.round(box.height);
+    });
 
+  // The lists of what a count is made of are as long as a message of a check reads at a glance.
+  const few = 6;
   return JSON.stringify({
     dark,
     width,
     words: texts.reduce((all, t) => all + t.words, 0),
     prose: { blocks: prose.length, words: prose.reduce((all, t) => all + t.words, 0), longest: prose.slice(0, 3).map((t) => t.words + ": " + t.text.slice(0, 60)) },
     helpers: helpers.length,
+    helperLines: helpers.slice(0, few).map((t) => t.words + ": " + t.text.slice(0, 60)),
     contrast: { measured, failing: failures.length, worst: failures.slice(0, 4) },
-    rowsWithTwoActions: twoActions,
+    rowsWithTwoActions: twoActions.length,
+    twoActionRows: twoActions.slice(0, few).map((row) => describe(row) + ": " + row.textContent.replace(/\s+/g, " ").trim().slice(0, 40)),
     wallpaper,
     offScale,
-    targets: { total: targets.length, under24: smallest.filter((s) => s < 24).length, under40: smallest.filter((s) => s < 40).length },
+    offScaleTexts: offScaleTexts.slice(0, few),
+    targets: { total: targets.length, under24: small.length, under40: smallest.filter((s) => s < 40).length, small: small.slice(0, few) },
     overflow: page.scrollWidth > page.clientWidth,
     cut,
     sticking,
