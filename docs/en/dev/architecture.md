@@ -360,6 +360,9 @@ shaper `go-text/typesetting` under the Unlicense or a BSD license, and the
 TOML parser `BurntSushi/toml` (MIT), the one that vfox uses, reads the `.vfox.toml` of a project; the
 QR encoder `skip2/go-qrcode` (MIT) encodes the pairing link of the settings as a
 QR code for the phone app to scan, and the QR decoder `makiuchi-d/gozxing` (MIT, a Go port of ZXing) reads the QR code of a photo for the phone app to pair with; the
+file lock `gofrs/flock` (BSD-3-Clause) takes the cross-process lock of the tasks on Linux and Windows, and
+a wait for it can be ended with a context (Nodra, the state library of
+[Awesome MyGo](https://awesomemygo.dev/state), depends on it, and its five files start no process and open no socket); the
 ports in `mygo/ui/mcu` and `mygo/ui/shapes` are of libraries under the Apache
 License 2.0 and the MIT license, and their notices ship with the application
 ([`mygo/NOTICE.txt`](../../../mygo/NOTICE.txt)). The application does not link GTK 3,

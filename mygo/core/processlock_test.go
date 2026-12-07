@@ -15,6 +15,8 @@
 package core
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -112,4 +114,129 @@ func TestProcessLockConcurrent(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// heldBy returns a lock on path that the test holds, as another process does.
+func heldBy(t *testing.T, path string) *ProcessLock {
+	t.Helper()
+	holder := NewProcessLock(path)
+	if err := holder.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(holder.Unlock)
+	return holder
+}
+
+// How long isHeld waits, where the test expects the lock to be held and where it
+// expects it free. A lock that is free is taken at once, however long the wait, so
+// the wait for one that is held is as short as a test can bear, and the one for a
+// lock that should be free long enough for a computer that is slow to get to it.
+const (
+	expectedHeld = 300 * time.Millisecond
+	expectedFree = 5 * time.Second
+)
+
+// isHeld reports whether the lock on path is taken by another, which it is told
+// when wait has passed: a lock that is free is taken at once, and given back.
+func isHeld(t *testing.T, path string, wait time.Duration) bool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	probe := NewProcessLock(path)
+	err := probe.LockContext(ctx)
+	if err == nil {
+		probe.Unlock()
+		return false
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	return true
+}
+
+// What waits for the lock can be cancelled: LockContext gives up with the error of
+// its context, whenever that ends, and holds nothing then.
+func TestProcessLockContextGivesUpWhenItsContextEnds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.lock")
+	holder := heldBy(t, path)
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() { result <- NewProcessLock(path).LockContext(cancelled) }()
+	select {
+	case err := <-result:
+		t.Fatalf("LockContext returned (%v) while the lock is held", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("got %v, want the cancellation", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("LockContext does not give up when its context is cancelled")
+	}
+
+	// A deadline ends it too.
+	timed, stop := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer stop()
+	if err := NewProcessLock(path).LockContext(timed); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v, want the deadline", err)
+	}
+
+	// It held nothing when it gave up: the holder is still the one that has the lock,
+	// and the next one has it once the holder lets go.
+	if !isHeld(t, path, expectedHeld) {
+		t.Fatal("the lock of the holder was lost")
+	}
+	holder.Unlock()
+	if isHeld(t, path, expectedFree) {
+		t.Error("a wait that gave up still holds the lock")
+	}
+}
+
+// The wait takes the lock once the holder lets go, within a moment, and then holds it.
+func TestProcessLockContextTakesTheLockWhenItIsReleased(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.lock")
+	holder := heldBy(t, path)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	waiter := NewProcessLock(path)
+	result := make(chan error, 1)
+	go func() { result <- waiter.LockContext(ctx) }()
+	time.Sleep(150 * time.Millisecond)
+	holder.Unlock()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the wait does not take the lock that was released")
+	}
+	if !isHeld(t, path, expectedHeld) {
+		t.Error("the wait returned without the lock")
+	}
+	waiter.Unlock()
+	if isHeld(t, path, expectedFree) {
+		t.Error("the lock is still held after Unlock")
+	}
+}
+
+// A context that has ended is not tried, so a task that was cancelled before it
+// asked does not take a lock that is free, and the next one finds it so.
+func TestProcessLockContextDoesNotTakeAFreeLockWhenItsContextEnded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.lock")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	lock := NewProcessLock(path)
+	if err := lock.LockContext(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v, want the cancellation", err)
+	}
+	if isHeld(t, path, expectedFree) {
+		t.Error("the lock was taken by a context that had ended")
+	}
+	lock.Unlock()
 }
