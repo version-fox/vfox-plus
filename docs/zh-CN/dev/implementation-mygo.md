@@ -167,6 +167,11 @@ Go 模块与构建缓存。
     vfxtool gateway-check --image vfox-plus-gateway build/vfox-plus-e2e
   ```
 
+  容器以 `--rm` 运行，所以容器一停，Docker 就把它连同退出码一起删除：检查用 `docker wait` 读这个必须为 0 的退出码，
+  并在 `docker stop` 之前就发出。一次运行做出的东西在运行结束或失败时删除，被中断时也删除：Ctrl-C（SIGINT）或
+  SIGTERM 会结束应用，删除容器、网关程序与卷 `vfox-plus-gateway-check-<pid>`，并让命令以 130 或 143 的状态退出。
+  再按一次 Ctrl-C 则立即退出。
+
   Dockerfile 的构建参数默认值就是 `mygo/versions.env` 里的 Go 版本与校验和，两者不一致时任务失败。它的构建阶段运行在
   构建主机的平台上（linux/amd64 或 linux/arm64），为镜像的平台交叉编译，所以 arm64 主机无需模拟就能构建（`gateway-arm64`
   任务在一台这样的机器上构建并启动它），`docker buildx build --platform linux/amd64,linux/arm64` 则两种都构建。

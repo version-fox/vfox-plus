@@ -210,6 +210,12 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
     vfxtool gateway-check --image vfox-plus-gateway build/vfox-plus-e2e
   ```
 
+  The container runs with `--rm`, so Docker removes it, and its exit code, once it has stopped: the check reads the
+  code, which has to be 0, with `docker wait`, asked for before `docker stop`. What a run made is removed when it ends
+  or fails, and also when it is interrupted: a Ctrl-C (SIGINT) or a SIGTERM ends the application, removes the
+  container, the gateway program and the volume `vfox-plus-gateway-check-<pid>`, and ends the command with the status
+  130 or 143. A second Ctrl-C ends it at once.
+
   The Dockerfile has the Go version and checksums of `mygo/versions.env` as the defaults of its build
   arguments, and the job fails when they differ. Its build stage runs on the platform of the host,
   linux/amd64 or linux/arm64, and cross-compiles for that of the image, so that an arm64 host builds it

@@ -61,39 +61,46 @@ func Run(args []string) error {
 	if (*imageFlag == "") == (*binaryFlag == "") || len(command) == 0 {
 		return errors.New(usage)
 	}
-	dir, err := os.MkdirTemp("", "vfox-plus-gateway-check-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-
-	var gateways program
-	if *imageFlag != "" {
-		gateways = newImage(*imageFlag)
-	} else {
-		path, err := filepath.Abs(*binaryFlag)
+	// What the run makes is removed when it returns, and when a SIGINT or a SIGTERM interrupts it (interrupt.go): the
+	// application first, then the gateway, its container and its volume, then the directory.
+	return guarded("gateway-check", func(steps *cleanups) error {
+		dir, err := os.MkdirTemp("", "vfox-plus-gateway-check-")
 		if err != nil {
 			return err
 		}
-		gateways = &binary{path: path, home: filepath.Join(dir, "gateway-home")}
-	}
-	defer gateways.cleanup()
+		steps.add(func() { _ = os.RemoveAll(dir) })
 
-	root, err := appsession.FindRepoRoot()
-	if err != nil {
-		return err
-	}
-	port, err := freePort()
-	if err != nil {
-		return err
-	}
-	check := &check{program: gateways, linkFile: filepath.Join(dir, "link.txt")}
-	return appsession.RunScenario(appsession.Config{
-		Name: "gateway", Command: command, Fixtures: appsession.FixturesDir(root),
-		// The settings that a person switches on: other devices, on a port of their own.
-		Settings: map[string]any{"webRemote": true, "webPort": port},
-		Env:      []string{"VFOX_PLUS_E2E_LINK=" + check.linkFile},
-	}, "gateway", check.scenario)
+		var gateways program
+		if *imageFlag != "" {
+			gateways = newImage(*imageFlag)
+		} else {
+			path, err := filepath.Abs(*binaryFlag)
+			if err != nil {
+				return err
+			}
+			gateways = &binary{path: path, home: filepath.Join(dir, "gateway-home")}
+		}
+		steps.add(gateways.cleanup)
+
+		root, err := appsession.FindRepoRoot()
+		if err != nil {
+			return err
+		}
+		port, err := freePort()
+		if err != nil {
+			return err
+		}
+		check := &check{program: gateways, linkFile: filepath.Join(dir, "link.txt")}
+		return appsession.RunScenario(appsession.Config{
+			Name: "gateway", Command: command, Fixtures: appsession.FixturesDir(root),
+			// The settings that a person switches on: other devices, on a port of their own.
+			Settings: map[string]any{"webRemote": true, "webPort": port},
+			Env:      []string{"VFOX_PLUS_E2E_LINK=" + check.linkFile},
+		}, "gateway", func(s *appsession.Session) {
+			steps.add(s.Close)
+			check.scenario(s)
+		})
+	})
 }
 
 // freePort is a port that nothing listens on now.

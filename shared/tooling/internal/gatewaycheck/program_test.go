@@ -15,6 +15,7 @@
 package gatewaycheck
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -42,6 +43,10 @@ var fakeFingerprint = strings.TrimSuffix(strings.Repeat("AB:", 32), ":")
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeGatewayEnv) != "" {
 		fakeGateway()
+		return
+	}
+	if os.Getenv(interruptedRunEnv) != "" {
+		interruptedRun()
 		return
 	}
 	os.Exit(m.Run())
@@ -210,6 +215,51 @@ func TestAProgramThatIsNotThereDoesNotStart(t *testing.T) {
 	if _, err := (&binary{path: file, home: filepath.Join(file, "home")}).start(); err == nil {
 		t.Error("a home was made inside a file")
 	}
+}
+
+func TestTheCleanupOfTheProgramStopsTheGatewayThatWasNotStopped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a program on Windows is not stopped by SIGTERM")
+	}
+	portIsFree(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(fakeGatewayEnv, "1")
+	program := &binary{path: self, home: t.TempDir()}
+	started, err := program.start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := waitForBanner(started, 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	program.cleanup()
+	select {
+	case <-started.(*process).exited:
+	default:
+		t.Error("the gateway still runs after the cleanup of its program")
+	}
+	if _, err := program.start(); !errors.Is(err, errEnding) {
+		t.Errorf("a start after the cleanup: %v", err)
+	}
+	// A gateway that the scenario stopped is not stopped again: the cleanup has nothing left.
+	again := &binary{path: self, home: t.TempDir()}
+	second, err := again.start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := waitForBanner(second, 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if len(again.running) != 0 {
+		t.Errorf("a stopped gateway is still counted as running: %v", again.running)
+	}
+	again.cleanup()
 }
 
 func TestAProgramThatNeedsPort8080IsNotStartedWhereSomebodyHasIt(t *testing.T) {

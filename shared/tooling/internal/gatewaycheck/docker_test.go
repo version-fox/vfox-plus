@@ -15,15 +15,23 @@
 package gatewaycheck
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeDocker puts a program named docker first on the PATH that records how it is called and answers as Docker
 // does for the commands that the image program uses. It returns the file that has the calls, a line each.
+//
+// Its docker stop fails unless docker wait was asked first: a container that runs with --rm is gone, and its exit
+// code with it, once it has stopped. Its docker volume rm says that the volume is in use the first
+// FAKE_DOCKER_VOLUME_BUSY times, as Docker does while it removes a container that used it.
 func fakeDocker(t *testing.T) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -33,16 +41,34 @@ func fakeDocker(t *testing.T) string {
 	calls := filepath.Join(dir, "calls.txt")
 	script := `#!/bin/sh
 echo "$*" >> "$FAKE_DOCKER_CALLS"
+[ "$1" = wait ] && touch "$FAKE_DOCKER_CALLS.waiting"
 if [ "$FAKE_DOCKER_FAIL" = "$1" ] || [ "$FAKE_DOCKER_FAIL" = "$1 $2" ]; then
   echo "docker said no to $1" >&2
   exit 1
 fi
 case "$1" in
-  volume) [ "$2" = create ] && echo "$3" ;;
+  volume)
+    [ "$2" = create ] && echo "$3"
+    if [ "$2" = rm ]; then
+      busy=$(cat "$FAKE_DOCKER_CALLS.busy" 2>/dev/null || echo 0)
+      if [ "$busy" -lt "${FAKE_DOCKER_VOLUME_BUSY:-0}" ]; then
+        echo $((busy + 1)) > "$FAKE_DOCKER_CALLS.busy"
+        echo "Error response from daemon: remove $4: volume is in use - [c0ffee0123456789]" >&2
+        exit 1
+      fi
+    fi ;;
   run) echo "c0ffee0123456789" ;;
   port) echo "${FAKE_DOCKER_PORT:-127.0.0.1:49153}" ;;
   logs) echo "from stdout"; echo "from stderr" >&2 ;;
-  inspect) echo "${FAKE_DOCKER_EXIT:-0}" ;;
+  wait) echo "${FAKE_DOCKER_EXIT:-0}" ;;
+  stop)
+    tries=0
+    while [ ! -e "$FAKE_DOCKER_CALLS.waiting" ] && [ $tries -lt 100 ]; do sleep 0.05; tries=$((tries + 1)); done
+    if [ ! -e "$FAKE_DOCKER_CALLS.waiting" ]; then
+      echo "docker wait was not asked before the stop: the exit code is gone with the container" >&2
+      exit 1
+    fi
+    rm -f "$FAKE_DOCKER_CALLS.waiting" ;;
 esac
 exit 0
 `
@@ -88,7 +114,8 @@ func TestAContainerIsRunWithAVolumeAHostNameAndAPortOnTheLoopback(t *testing.T) 
 		}
 	}
 	for _, want := range []string{
-		"--detach", "--publish 127.0.0.1::8080", "--add-host host.docker.internal:host-gateway",
+		// --rm: Docker removes a container that has stopped, also one that no run is left to remove.
+		"--detach", "--rm", "--publish 127.0.0.1::8080", "--add-host host.docker.internal:host-gateway",
 		"--volume " + program.volume + ":/home/vfoxplus/.config/vfox-plus-gateway",
 	} {
 		if !strings.Contains(run, want) {
@@ -118,20 +145,27 @@ func TestAContainerIsRunWithAVolumeAHostNameAndAPortOnTheLoopback(t *testing.T) 
 
 func TestAContainerIsStoppedAsDockerStopsItAndMustHaveEndedWell(t *testing.T) {
 	calls := fakeDocker(t)
-	started, err := newImage("img").start()
+	program := newImage("img")
+	started, err := program.start()
 	if err != nil {
 		t.Fatal(err)
 	}
+	before := len(callsOf(t, calls))
 	if _, err := started.stop(); err != nil {
 		t.Errorf("stop = %v", err)
 	}
-	all := callsOf(t, calls)
-	tail := all[len(all)-3:]
-	want := []string{"stop --time 10 c0ffee0123456789", "inspect --format {{.State.ExitCode}} c0ffee0123456789", "rm --force c0ffee0123456789"}
-	for i := range want {
-		if tail[i] != want[i] {
-			t.Errorf("call %d is %q, want %q", i, tail[i], want[i])
-		}
+	// The exit code is asked for with docker wait, before the stop (the fake docker stop fails otherwise), and nothing
+	// is removed by hand: Docker removes the container that it stopped (--rm), and its exit code with it.
+	stopping := callsOf(t, calls)[before:]
+	sort.Strings(stopping)
+	if want := []string{"stop --time 10 c0ffee0123456789", "wait c0ffee0123456789"}; strings.Join(stopping, ",") != strings.Join(want, ",") {
+		t.Errorf("stopping called %q, want %q", stopping, want)
+	}
+	// So the cleanup of the image has no container to remove, only the volume.
+	before = len(callsOf(t, calls))
+	program.cleanup()
+	if after := callsOf(t, calls)[before:]; len(after) != 1 || after[0] != "volume rm --force "+program.volume {
+		t.Errorf("the cleanup after a stop called %q", after)
 	}
 
 	t.Setenv("FAKE_DOCKER_EXIT", "137")
@@ -143,21 +177,109 @@ func TestAContainerIsStoppedAsDockerStopsItAndMustHaveEndedWell(t *testing.T) {
 		t.Errorf("a container that was killed: %v", err)
 	}
 	t.Setenv("FAKE_DOCKER_EXIT", "0")
+	t.Setenv("FAKE_DOCKER_FAIL", "wait")
+	unknown, err := newImage("img").start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unknown.stop(); err == nil || !strings.Contains(err.Error(), "not known") {
+		t.Errorf("a container whose exit code is not known ended well: %v", err)
+	}
+	// A container that docker stop did not stop is the cleanup's to remove.
 	t.Setenv("FAKE_DOCKER_FAIL", "stop")
-	hung, err := newImage("img").start()
+	hanging := newImage("img")
+	hung, err := hanging.start()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := hung.stop(); err == nil || !strings.Contains(err.Error(), "docker said no") {
 		t.Errorf("docker stop that fails: %v", err)
 	}
-	t.Setenv("FAKE_DOCKER_FAIL", "inspect")
-	unknown, err := newImage("img").start()
+	t.Setenv("FAKE_DOCKER_FAIL", "")
+	before = len(callsOf(t, calls))
+	hanging.cleanup()
+	if after := callsOf(t, calls)[before:]; len(after) != 2 || after[0] != "rm --force c0ffee0123456789" || after[1] != "volume rm --force "+hanging.volume {
+		t.Errorf("the cleanup after a stop that failed called %q, want the container removed and then the volume", after)
+	}
+}
+
+func TestTheCleanupRemovesTheContainersThatAreLeftAndThenTheVolume(t *testing.T) {
+	calls := fakeDocker(t)
+	program := newImage("img")
+	if _, err := program.start(); err != nil {
+		t.Fatal(err)
+	}
+	before := len(callsOf(t, calls))
+	program.cleanup()
+	after := callsOf(t, calls)[before:]
+	if len(after) != 2 || after[0] != "rm --force c0ffee0123456789" || after[1] != "volume rm --force "+program.volume {
+		t.Errorf("the cleanup called %q, want the container removed and then the volume", after)
+	}
+	// Once it has run, no container is started, as when a cleanup that a signal started meets the start of the
+	// gateway again; and a second cleanup has nothing to do.
+	if _, err := program.start(); !errors.Is(err, errEnding) {
+		t.Errorf("a start after the cleanup: %v", err)
+	}
+	before = len(callsOf(t, calls))
+	program.cleanup()
+	if after := callsOf(t, calls)[before:]; len(after) != 0 {
+		t.Errorf("a second cleanup called %q", after)
+	}
+}
+
+func TestTheVolumeIsRemovedOnceNoContainerUsesIt(t *testing.T) {
+	calls := fakeDocker(t)
+	t.Setenv("FAKE_DOCKER_VOLUME_BUSY", "3")
+	program := newImage("img")
+	if _, err := program.start(); err != nil {
+		t.Fatal(err)
+	}
+	var said strings.Builder
+	defer func(real io.Writer) { warnings = real }(warnings)
+	warnings = &said
+	program.cleanup()
+	removals := 0
+	for _, call := range callsOf(t, calls) {
+		if call == "volume rm --force "+program.volume {
+			removals++
+		}
+	}
+	if removals != 4 || said.Len() != 0 {
+		t.Errorf("the volume was asked to be removed %d times, want 4: three while a container used it and one that worked; said %q", removals, said.String())
+	}
+}
+
+func TestAVolumeThatStaysInUseIsSaid(t *testing.T) {
+	fakeDocker(t)
+	t.Setenv("FAKE_DOCKER_VOLUME_BUSY", "1000")
+	defer func(real time.Duration) { volumeGrace = real }(volumeGrace)
+	volumeGrace = 500 * time.Millisecond
+	var said strings.Builder
+	defer func(real io.Writer) { warnings = real }(warnings)
+	warnings = &said
+	program := newImage("img")
+	if _, err := program.start(); err != nil {
+		t.Fatal(err)
+	}
+	program.cleanup()
+	if !strings.Contains(said.String(), "the volume "+program.volume+" is left") || !strings.Contains(said.String(), "in use") {
+		t.Errorf("said %q, want the volume that is left and why", said.String())
+	}
+}
+
+func TestWhatAContainerPrintedIsKeptOnceItIsGone(t *testing.T) {
+	fakeDocker(t)
+	started, err := newImage("img").start()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := unknown.stop(); err == nil {
-		t.Error("a container whose exit code is not known ended well")
+	if got := started.output(); !strings.Contains(got, "from stdout") {
+		t.Fatalf("output = %q", got)
+	}
+	// Docker has removed the container that ended (--rm), and its logs with it.
+	t.Setenv("FAKE_DOCKER_FAIL", "logs")
+	if got := started.output(); !strings.Contains(got, "from stdout") || !strings.Contains(got, "from stderr") {
+		t.Errorf("output = %q, want what the container printed before it was gone", got)
 	}
 }
 
