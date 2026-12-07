@@ -282,7 +282,10 @@ mygo 为 MIT 许可证，其链接的 Go 模块 purego 为 Apache License 2.0，
 `go-text/typesetting` 为 Unlicense 或 BSD，`golang.org/x` 模块与 Go 标准库为 BSD；
 TOML 解析器 `BurntSushi/toml`（MIT，vfox 用的同一个）读取项目的 `.vfox.toml`；
 二维码编码器 `skip2/go-qrcode`（MIT）把设置里的配对链接编码成
-二维码供手机端扫描；二维码解码器 `makiuchi-d/gozxing`（MIT，ZXing 的 Go 移植）读取照片里的二维码，供手机端配对；`mygo/ui/mcu` 与 `mygo/ui/shapes` 中的移植代码来自 Apache License 2.0 与 MIT 许可证
+二维码供手机端扫描；二维码解码器 `makiuchi-d/gozxing`（MIT，ZXing 的 Go 移植）读取照片里的二维码，供手机端配对；
+文件锁 `gofrs/flock`（BSD-3-Clause）在 Linux 与 Windows 上取得任务的跨进程锁，对它的等待可以用 context 结束
+（Nodra，即 [Awesome MyGo](https://awesomemygo.dev/state) 收录的状态库，依赖它，
+它的五个文件不启动进程，也不打开套接字）；`mygo/ui/mcu` 与 `mygo/ui/shapes` 中的移植代码来自 Apache License 2.0 与 MIT 许可证
 的库，声明随应用发布（[`mygo/NOTICE.txt`](../../../mygo/NOTICE.txt)）。应用不链接 LGPL 的
 GTK 3、GLib、Pango 和 Cairo：mygo 启动时从系统加载，包按
 `vfxtool runtask`（`shared/tooling/internal/runtask`）声明依赖。托盘图标在 Linux 上不需要系统的库：

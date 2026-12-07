@@ -9,6 +9,11 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v0.11.1
 	github.com/godbus/dbus/v5 v5.2.4
+	// Takes the lock of the tasks across processes, and waits for it so that
+	// cancelling a task can end the wait; Nodra, the state library of
+	// awesomemygo.dev, depends on it, and its five files start no process and open
+	// no socket (BSD-3-Clause; see docs/en/dev/architecture.md#dependencies).
+	github.com/gofrs/flock v0.13.2
 	// Reads the QR code of a picture for the phone app to pair with (MIT; see
 	// docs/en/dev/architecture.md#dependencies).
 	github.com/makiuchi-d/gozxing v0.1.2-0.20250720151325-95e256b768ac
@@ -19,8 +24,9 @@ require (
 	// signs in to; the application never builds it (BSD; same section of the
 	// architecture).
 	golang.org/x/crypto v0.59.0
-	// Cross-process task lock on Windows, where the standard syscall
-	// package has no file locking (BSD; same section of the architecture).
+	// The Windows calls that the standard syscall package lacks: the job
+	// objects that end the processes of a task, and the registry (BSD; same
+	// section of the architecture).
 	golang.org/x/sys v0.50.0
 )
 
