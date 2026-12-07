@@ -21,7 +21,9 @@
 // publisher must equal the subject of the certificate), makes a self-signed
 // code-signing certificate for that subject, signs the packages with
 // osslsigncode (downloaded, pinned and checked by its SHA-256, so that no
-// Windows SDK is needed), puts the signed packages into the bundle again and
+// Windows SDK is needed, and unpacked again from the checked archive at every
+// run, because the elevated copy runs it as an administrator), puts the signed
+// packages into the bundle again and
 // signs the bundle (the packages in a bundle need their own signatures: the
 // signature of the bundle covers its manifest only), trusts the certificate for
 // the local machine and installs the bundle. The key of the certificate lives for this run only: it

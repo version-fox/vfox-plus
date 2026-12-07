@@ -169,8 +169,13 @@ func TestReplacesOnlyEarlierCertificatesOfThisTool(t *testing.T) {
 // and its own verification did not mind. So the signed files are also read as
 // ZIP archives, every entry to its end (which checks the sizes and the CRC), and
 // the bundle must hold the signed packages where its manifest says. The test is
-// skipped where there is no osslsigncode (CI runs the whole of it on Windows);
-// VFXTOOL_TEST_OSSLSIGNCODE names one that is not in PATH.
+// skipped where there is no osslsigncode, and a skipped test passes: the job
+// windows-builds of .github/workflows/mygo.yml installs the osslsigncode of
+// Ubuntu, names it in VFXTOOL_TEST_OSSLSIGNCODE (it names one that is not in
+// PATH) and wants the line that says that this test passed. The pinned
+// osslsigncode is a Windows program, which that job cannot run: the job
+// validate-windows signs with it, and installs the result (vfxtool install-check
+// --signed).
 func TestSignWithOsslsigncode(t *testing.T) {
 	tool := os.Getenv("VFXTOOL_TEST_OSSLSIGNCODE")
 	if tool == "" {

@@ -16,8 +16,11 @@ package signmsix
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -67,9 +70,21 @@ var (
 	downloadTimeout = 5 * time.Minute
 )
 
+// keptArchive is the file below tools that holds the archive that the tool was
+// unpacked from, beside the folder it unpacked to.
+const keptArchive = "osslsigncode.zip"
+
 // ensureTool returns the osslsigncode to sign with: the one that the caller
-// named, or the one below directory/tools (downloaded when it is not there, or
-// when force says so).
+// named, or the one below directory/tools.
+//
+// The elevated copy of sign-msix runs what this returns as an administrator,
+// and any program of the user can write below tools, so nothing that is there
+// is run as it is, whatever its name: the tool is unpacked again at every run,
+// from the archive that was kept the first time, after the checksum of that
+// archive is checked again. An archive that is not the pinned one, or none,
+// downloads the pinned one again (force does the same). This stops a file that
+// was planted before the run; a program that changes the files while the run is
+// under way is not stopped by it.
 func ensureTool(directory, named string, force bool) (string, error) {
 	if named != "" {
 		if _, err := os.Stat(named); err != nil {
@@ -78,23 +93,31 @@ func ensureTool(directory, named string, force bool) (string, error) {
 		return named, nil
 	}
 	tools := filepath.Join(directory, "tools")
-	if !force {
-		if found := findTool(tools); found != "" {
-			fmt.Println("Using", found)
-			return found, nil
-		}
-	}
-	fmt.Printf("Downloading osslsigncode %s...\n", toolVersion)
-	// The tool that is there stays until the archive that replaces it has come
-	// whole and is the pinned one.
 	scratch, err := os.MkdirTemp("", "osslsigncode-")
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 	archive := filepath.Join(scratch, "osslsigncode.zip")
-	if err := download(archive, source.url, source.sha256, source.fallback); err != nil {
-		return "", err
+	kept := filepath.Join(tools, keptArchive)
+	checked := false
+	if !force {
+		switch err := copyChecked(kept, archive, source.sha256); {
+		case err == nil:
+			checked = true
+		case errors.Is(err, fs.ErrNotExist):
+			// No archive kept: the first run, or a tool that an older vfxtool unpacked.
+		default:
+			fmt.Printf("The archive kept in %s is not the pinned one (%v).\n", kept, err)
+		}
+	}
+	if !checked {
+		fmt.Printf("Downloading osslsigncode %s...\n", toolVersion)
+		// What is there stays until the archive that replaces it has come whole
+		// and is the pinned one.
+		if err := download(archive, source.url, source.sha256, source.fallback); err != nil {
+			return "", err
+		}
 	}
 	target := filepath.Join(tools, "osslsigncode")
 	if err := os.RemoveAll(target); err != nil {
@@ -103,12 +126,58 @@ func ensureTool(directory, named string, force bool) (string, error) {
 	if err := unzip(archive, target); err != nil {
 		return "", err
 	}
-	found := findTool(tools)
+	// Only what was just unpacked is looked at: not tools, where a program of
+	// the user may have put another executable of the same name.
+	found := findTool(target)
 	if found == "" {
 		return "", errors.New(toolExecutable + " not found after extracting")
 	}
+	if !checked {
+		if err := keep(archive, kept); err != nil {
+			return "", err
+		}
+	}
 	fmt.Println("Using", found)
 	return found, nil
+}
+
+// copyChecked copies the archive src to dst when its SHA-256 is wantSum. What it
+// writes is the bytes that it checked, and not the file again, so that the file
+// cannot change between the check and the unpacking.
+func copyChecked(src, dst, wantSum string) error {
+	file, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(io.LimitReader(file, maxDownload+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxDownload {
+		return fmt.Errorf("%w: it is longer than %d bytes", errChecksum, maxDownload)
+	}
+	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != wantSum {
+		return fmt.Errorf("%w: got %x", errChecksum, sum)
+	}
+	return os.WriteFile(dst, data, 0o600)
+}
+
+// keep stores the archive, which has passed its checksum, as the archive below
+// tools that the next run unpacks the tool from. Whatever is there is replaced,
+// a folder as well.
+func keep(archive, kept string) error {
+	data, err := os.ReadFile(archive)
+	if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(kept); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(kept), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(kept, data, 0o644)
 }
 
 // findTool looks for the executable below dir.

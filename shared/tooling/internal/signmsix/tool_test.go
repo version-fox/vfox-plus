@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -174,6 +175,158 @@ func TestEnsureToolDownloadsOnceAndForce(t *testing.T) {
 	}
 	if _, err := os.Stat(stray); !os.IsNotExist(err) {
 		t.Errorf("an old file is left: %v", err)
+	}
+}
+
+// The archive that the tool was unpacked from stays below tools, beside what it unpacked to.
+func TestEnsureToolKeepsTheArchive(t *testing.T) {
+	data := release(t)
+	serveTool(t, data, 0)
+	directory := t.TempDir()
+	if _, err := ensureTool(directory, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := os.ReadFile(filepath.Join(directory, "tools", "osslsigncode.zip")); err != nil || !bytes.Equal(kept, data) {
+		t.Errorf("the archive that is kept: %d bytes, %v; want the %d bytes of the download", len(kept), err, len(data))
+	}
+}
+
+// plant makes the files that a program of the user can put below tools, to be run by the copy of sign-msix that runs as an
+// administrator: the executable replaced, a library beside it (the first place that Windows looks for one), and an executable of
+// the same name in another folder, which a walk through tools meets first.
+func plant(t *testing.T, directory, tool string) {
+	t.Helper()
+	for _, file := range []string{
+		tool,
+		filepath.Join(filepath.Dir(tool), "version.dll"),
+		filepath.Join(directory, "tools", "aaa", "osslsigncode.exe"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("MZ planted"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// checkGenuine fails the test unless tool is the executable of the release, with its library, and nothing else is in its folder.
+func checkGenuine(t *testing.T, tool string) {
+	t.Helper()
+	if data, err := os.ReadFile(tool); err != nil || string(data) != "MZ the tool" {
+		t.Errorf("the tool is %q, %v; want the one of the release", data, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(tool))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	if want := []string{"libcrypto-3-x64.dll", "osslsigncode.exe"}; !slices.Equal(names, want) {
+		t.Errorf("the folder of the tool holds %v, want %v", names, want)
+	}
+}
+
+// What is below tools is not trusted, because any program of the user can write there and the elevated copy of sign-msix runs
+// what this returns as an administrator: the tool is unpacked again, from the archive that is checked again, at every run.
+func TestEnsureToolRunsNothingThatWasPlanted(t *testing.T) {
+	requests := serveTool(t, release(t), 0)
+	directory := t.TempDir()
+	tool, err := ensureTool(directory, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plant(t, directory, tool)
+
+	again, err := ensureTool(directory, "", false)
+	if err != nil || again != tool {
+		t.Fatalf("a second call: %s, %v; want %s", again, err, tool)
+	}
+	checkGenuine(t, again)
+	// The archive was enough: no new download.
+	if requests.Load() != 1 {
+		t.Errorf("%d requests", requests.Load())
+	}
+}
+
+// An archive that is not the pinned one is not unpacked, whatever it holds, and nor is the tool that an older vfxtool left
+// without one: the pinned archive is downloaded again, and what is unpacked is what it holds.
+func TestEnsureToolDownloadsAgainWhatItCannotCheck(t *testing.T) {
+	for name, spoil := range map[string]func(t *testing.T, kept string){
+		"the archive is another one": func(t *testing.T, kept string) {
+			evil := zipOf(t, map[string]string{"bin/osslsigncode.exe": "MZ planted"})
+			if err := os.WriteFile(kept, evil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the archive is cut off": func(t *testing.T, kept string) {
+			data, err := os.ReadFile(kept)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(kept, data[:len(data)/2], 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the archive is a folder": func(t *testing.T, kept string) {
+			if err := os.Remove(kept); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(kept, "inside"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"no archive was kept": func(t *testing.T, kept string) {
+			if err := os.Remove(kept); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := release(t)
+			requests := serveTool(t, data, 0)
+			directory := t.TempDir()
+			tool, err := ensureTool(directory, "", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kept := filepath.Join(directory, "tools", "osslsigncode.zip")
+			spoil(t, kept)
+			plant(t, directory, tool)
+
+			again, err := ensureTool(directory, "", false)
+			if err != nil || again != tool {
+				t.Fatalf("a second call: %s, %v; want %s", again, err, tool)
+			}
+			checkGenuine(t, again)
+			if requests.Load() != 2 {
+				t.Errorf("%d requests, want the one of the first call and one more", requests.Load())
+			}
+			if after, err := os.ReadFile(kept); err != nil || !bytes.Equal(after, data) {
+				t.Errorf("the archive that is kept afterwards: %d bytes, %v; want the pinned one", len(after), err)
+			}
+		})
+	}
+}
+
+// Where the pinned archive cannot be had, the tool that cannot be checked is not run: the error is the answer.
+func TestEnsureToolDoesNotFallBackToAToolThatItCannotCheck(t *testing.T) {
+	serveTool(t, release(t), 0)
+	directory := t.TempDir()
+	tool, err := ensureTool(directory, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(directory, "tools", "osslsigncode.zip")); err != nil {
+		t.Fatal(err)
+	}
+	plant(t, directory, tool)
+	source.url, source.fallback = "http://127.0.0.1:1/release.zip", "" // Nobody answers there.
+
+	if got, err := ensureTool(directory, "", false); err == nil {
+		t.Fatalf("got %s: a tool that cannot be checked was used", got)
 	}
 }
 

@@ -394,6 +394,23 @@ jobs:
         run: |
           ls -la dist-windows dist-windows/stage-x64 dist-windows/stage-arm64
           "$RUNNER_TEMP/vfxtool" validate-msix --self-sign dist-windows
+      - name: Install osslsigncode
+        # For the test below. The osslsigncode that vfxtool sign-msix downloads is a program for Windows, and this runner has none.
+        uses: ./.github/actions/install-linux-packages
+        with:
+          packages: osslsigncode
+      - name: Sign the packages with a real osslsigncode
+        # TestSignWithOsslsigncode signs packages that vfxtool built and reads every entry of what comes out to its end: the guard
+        # against the corrupt [Content_Types].xml entry and the ZIP64 rules of docs/en/dev/packaging-windows.md, which only a real
+        # osslsigncode can fail. It is skipped where there is none, and a skipped test passes, so this step wants the line that says
+        # that it passed. It runs with the osslsigncode of Ubuntu; the pinned one is a Windows program, and the job validate-windows
+        # signs with that one and installs the result (vfxtool install-check --signed).
+        run: |
+          set -o pipefail
+          osslsigncode --version
+          VFXTOOL_TEST_OSSLSIGNCODE="$(command -v osslsigncode)" go -C shared/tooling test -count=1 -v \
+            -run '^TestSignWithOsslsigncode$' ./internal/signmsix | tee "$RUNNER_TEMP/sign-with-osslsigncode.log"
+          grep -q '^--- PASS: TestSignWithOsslsigncode ' "$RUNNER_TEMP/sign-with-osslsigncode.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vfox-plus-windows
