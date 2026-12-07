@@ -87,7 +87,8 @@ Dependabot 负责更新 Go 模块、npm 包、GitHub Actions、各 Dockerfile �
 工作流用
 [`install-linux-packages`](../../../.github/actions/install-linux-packages/action.yml) 安装
 Ubuntu 包：下载的压缩包按包列表和周做缓存，每次 8 个文件并行下载，断点续传，
-慢镜像自动切换，15 分钟内完成。部分 runners 的 Ubuntu 镜像有时很慢：
+慢镜像、或发来的字节比文件还多的镜像自动切换（一发现超出文件末尾的第一个字节就断开，
+并删除它发来的部分），15 分钟内完成。部分 runners 的 Ubuntu 镜像有时很慢：
 2026-10-23 某次连接只有 40 KB/s，而别的连接几秒下载 90 MB。apt 不校验已在目录中的
 压缩包，所以 action 按哈希逐个校验。失败的运行会保存已下载部分，下次继续。
 

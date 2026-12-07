@@ -129,7 +129,8 @@ The workflows install their Ubuntu packages with
 [`install-linux-packages`](../../../.github/actions/install-linux-packages/action.yml), which
 keeps the downloaded archives in a cache (one for each list of packages and each
 week) and downloads what the cache lacks eight files at a time, continuing what was cut
-and trying the next mirror when one is slow, in 15 minutes at most. The Ubuntu mirror of
+and trying the next mirror when one is slow or sends more bytes than the file has (it is
+dropped at the first byte past the end, and what it sent is removed), in 15 minutes at most. The Ubuntu mirror of
 the runners is slow for some of them at times: on 2026-10-23 a job got 40 KB/s for a
 connection while others downloaded 90 MB in seconds. apt does not check an archive that is in the
 directory, so the action checks every archive by its hash. A run that cannot finish
