@@ -37,7 +37,8 @@ const (
 	// session to end.
 	DefaultRenewEvery = 6 * time.Hour
 	// retryRenewAfter is how soon the gateway tries to renew its session again when the instance could not
-	// be reached.
+	// be reached, or its answer did not come, in which case the instance has replaced the session already: it accepts
+	// the old one for pair.DefaultRenewGrace, which this and the time of a request have to fit in.
 	retryRenewAfter = 5 * time.Minute
 )
 
@@ -98,8 +99,9 @@ type Gateway struct {
 	// mu guards up, and the file that remembers it.
 	mu sync.Mutex
 	up *upstream
-	// renewing is held while the session at the instance is renewed, which ends the one before it: a request that the
-	// instance refuses meanwhile waits to see whether it was for that.
+	// renewing is held while the session at the instance is renewed, which ends the one before it (at once, at an
+	// instance that is older, and else after its grace): a request that the instance refuses meanwhile waits to see
+	// whether it was for that.
 	renewing sync.Mutex
 }
 

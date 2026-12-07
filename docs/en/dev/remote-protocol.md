@@ -66,7 +66,15 @@ when it is told to.
 | --- | --- |
 | `GET /api/devices` | The devices whose sessions last, the one that paired first first: `{devices: [{id, kind, name?, address?, pairedAt, lastSeenAt, expiresAt?, invitedBy?, current}]}`. |
 | `DELETE /api/devices/<id>` | Revoke a device (same-origin). Its session ends at once, and so do the sessions of the devices that it invited, directly or through others, the pairing links that they made and the streams that they read. Answers `{revoked: [id, …]}`, those that ended; an ID that no device has answers 404 `noSuchDevice`. A device may revoke itself: its next request answers 401. |
-| `POST /api/session/renew` | Replace the session of the caller with a new one (same-origin): `204 No Content` with the cookie of the new session, as pairing answers. It lasts 24 hours from now; the old one ends at once, and the device stays the same one of the list. A request without a session that lasts answers 401. |
+| `POST /api/session/renew` | Replace the session of the caller with a new one (same-origin): `204 No Content` with the cookie of the new session, as pairing answers. It lasts 24 hours from now, and the device stays the same one of the list. The old session is still accepted for ten minutes more (see below), and then ends. A request without a session that lasts answers 401. |
+
+A renewal can be asked for again. The server keeps the session that a renewal replaced for ten minutes, and not past the
+time that it would have lasted anyway: for those ten minutes it is a session of the device for every route, and a renewal
+that carries it is answered with the session that the first renewal made, not with another. So a device that did not get
+the answer (the connection broke, a tunnel hiccupped, the request timed out) goes on with the session that it has, and
+learns the new one when it asks again in time. A device has the session of its last renewal and the one before it, and no
+more: a renewal with the newer one ends the older at once, and revoking the device ends both. Once the ten minutes are over,
+the old session answers 401, and a device that never learned the new one has to pair again.
 
 A device is described like this:
 
@@ -916,11 +924,15 @@ stays with the gateway, and the `Set-Cookie` of the instance does not reach the 
 **Renewing.** The gateway renews its session at the instance when it starts and every six hours, with
 `POST /api/session/renew` (see [Devices](#devices)): it stays the same device of the instance, with a session that lasts
 24 hours from the renewal. An instance that has no such route (`404`) is older than the gateway, which says so: it
-cannot renew its session, which then ends within a day, and that instance has to be updated. A renewal ends the session
-before it at once, so that a request of a browser that was on its way with that one is refused, and the gateway does not
-take that for the end of its session: it sends the request again with the new one. It keeps the body of a request
-for that, up to 1 MiB; a request with a larger body, the file of a plugin, answers `503` `sessionRenewed` and the client
-sends it again.
+cannot renew its session, which then ends within a day, and that instance has to be updated. A renewal that gets no
+answer (the connection breaks, the instance says nothing in 20 seconds, a tunnel answers with an error) leaves the
+gateway with the session that it had, which the instance has replaced if it handled the request. The gateway keeps that
+session, goes on with it, and renews again after five minutes: the instance accepts the session that it replaced for ten
+minutes and answers the second renewal with the session that the first one made (see [Devices](#devices)), so the gateway
+stays paired. An instance that is older ends the session before it at once, so that a request of a browser that was on
+its way with that one is refused, and the gateway does not take that for the end of its session either: it sends the
+request again with the new one. It keeps the body of a request for that, up to 1 MiB; a request with a larger body, the
+file of a plugin, answers `503` `sessionRenewed` and the client sends it again.
 
 **Leaving a pairing.** What the gateway forwards ends with the pairing that it was forwarded for. When the gateway is
 paired with another instance, forgets its instance, or learns that its session ended (the instance answers `401`, or a

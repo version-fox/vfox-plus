@@ -341,7 +341,9 @@ func sessionOf(response *http.Response) (string, bool) {
 }
 
 // renewSession asks the instance for a new session in place of the one of u, which the instance then ends (POST
-// /api/session/renew): the gateway stays the same device of the instance.
+// /api/session/renew): the gateway stays the same device of the instance. An error that is no answer of the instance (the
+// connection broke, it was late) does not say whether the instance handled the request: the caller keeps the session of u,
+// which the instance accepts for a while still, and asks again.
 func (u *upstream) renewSession(ctx context.Context) (string, error) {
 	// The address is the one that the gateway was paired with (see pairWith).
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, u.base.String()+renewPath, nil) //nolint:gosec // See above.

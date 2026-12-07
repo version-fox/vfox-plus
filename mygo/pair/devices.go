@@ -90,6 +90,12 @@ type pairedDevice struct {
 	// session is the value of the cookie of its session, which was made at issued.
 	session string
 	issued  time.Time
+	// previous is the value of the session that the last renewal replaced, which is accepted until previousUntil, and
+	// previousIssued is when it was made, which says when it would have expired anyway. They are empty and zero where
+	// no renewal replaced one, or the time that it is accepted for is over.
+	previous       string
+	previousIssued time.Time
+	previousUntil  time.Time
 	// revoked is closed once the device is revoked.
 	revoked chan struct{}
 }
@@ -201,8 +207,23 @@ func (s *Server) expired(issued, now time.Time) bool {
 	return s.sttl > 0 && !now.Before(issued.Add(s.sttl))
 }
 
+// keepsPreviousLocked reports whether the session that the last renewal of device replaced is still accepted at now: for
+// the grace after the renewal, and not past the time that it would have lasted anyway. The caller holds s.mu.
+func (s *Server) keepsPreviousLocked(device *pairedDevice, now time.Time) bool {
+	return device.previous != "" && now.Before(device.previousUntil) && !s.expired(device.previousIssued, now)
+}
+
+// dropPreviousLocked forgets the session that the last renewal of device replaced. The caller holds s.mu.
+func (s *Server) dropPreviousLocked(device *pairedDevice) {
+	if device.previous != "" {
+		delete(s.sessions, device.previous)
+	}
+	device.previous, device.previousIssued, device.previousUntil = "", time.Time{}, time.Time{}
+}
+
 // authenticate returns the session that the request carries, while it lasts, and notes that its device was seen.
-// Expired sessions are dropped.
+// Expired sessions are dropped. The session that a renewal replaced is accepted for a while longer (see renew), and ends
+// when it would have expired anyway.
 func (s *Server) authenticate(request *http.Request) (session, bool) {
 	cookie, err := request.Cookie(sessionCookie)
 	if err != nil {
@@ -215,12 +236,19 @@ func (s *Server) authenticate(request *http.Request) (session, bool) {
 	if !ok {
 		return session{}, false
 	}
-	if s.expired(device.issued, now) {
+	issued := device.issued
+	if cookie.Value == device.previous {
+		if !s.keepsPreviousLocked(device, now) {
+			s.dropPreviousLocked(device)
+			return session{}, false
+		}
+		issued = device.previousIssued
+	} else if s.expired(device.issued, now) {
 		delete(s.sessions, cookie.Value)
 		return session{}, false
 	}
 	device.LastSeen = now
-	return session{device: device.ID, expires: s.expiresAt(device.issued), revoked: device.revoked}, true
+	return session{device: device.ID, expires: s.expiresAt(issued), revoked: device.revoked}, true
 }
 
 // seen notes that the device with id was heard of, such as by a stream that it reads.
@@ -233,8 +261,13 @@ func (s *Server) seen(id string) {
 }
 
 // renew replaces the session of the request with a new one of the same device, which lasts as long as a new one does.
-// The old one ends at once; the streams that it opened go on until it would have ended. It returns the value of the new
-// session, and false for a request without a session that lasts.
+// The streams that the old one opened go on until it would have ended. It returns the value of the new session, and
+// false for a request without a session that lasts.
+//
+// The old session is still accepted for the grace of the server, so that a device that did not get the answer, because
+// the connection broke or the answer was late, goes on with the session that it has. Asking again with it is answered
+// with the session that the first request made, and no other: sending the request again does what sending it once did. The
+// session that a device has is the one that its last renewal made and the one before it, and no more.
 func (s *Server) renew(request *http.Request) (string, bool) {
 	cookie, err := request.Cookie(sessionCookie)
 	if err != nil {
@@ -245,10 +278,22 @@ func (s *Server) renew(request *http.Request) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	device, ok := s.sessions[cookie.Value]
-	if !ok || s.expired(device.issued, now) {
+	if !ok {
 		return "", false
 	}
-	delete(s.sessions, cookie.Value)
+	if cookie.Value == device.previous {
+		if !s.keepsPreviousLocked(device, now) || s.expired(device.issued, now) {
+			s.dropPreviousLocked(device)
+			return "", false
+		}
+		device.LastSeen = now
+		return device.session, true
+	}
+	if s.expired(device.issued, now) {
+		return "", false
+	}
+	s.dropPreviousLocked(device)
+	device.previous, device.previousIssued, device.previousUntil = device.session, device.issued, now.Add(s.grace)
 	device.session, device.issued, device.LastSeen = value, now, now
 	s.sessions[value] = device
 	return value, true
@@ -298,6 +343,7 @@ func (s *Server) Revoke(id string) []string {
 		device := s.devices[one]
 		delete(s.devices, one)
 		delete(s.sessions, device.session)
+		s.dropPreviousLocked(device)
 		close(device.revoked)
 		ids = append(ids, one)
 	}
@@ -341,6 +387,9 @@ func (s *Server) sweepLocked(now time.Time) {
 	for id, device := range s.devices {
 		if s.expired(device.issued, now) {
 			delete(s.sessions, device.session)
+		}
+		if device.previous != "" && !s.keepsPreviousLocked(device, now) {
+			s.dropPreviousLocked(device)
 		}
 		if !keep[id] {
 			delete(s.devices, id)

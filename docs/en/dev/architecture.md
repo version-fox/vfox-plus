@@ -875,11 +875,13 @@ flowchart LR
   `data-page` and `data-state` of the body, in no language, and the routes of `/api/` answer in JSON as the instance's do.
 - **Staying paired.** A session of an instance lasts 24 hours and ends with the instance. `keepPaired`
   renews it when the gateway starts and every six hours, with `POST /api/session/renew`, which gives the
-  same device of the instance a new session; an instance that cannot be reached is tried
-  again after five minutes and the session is kept, since the instance may be back before it ends; a `401`
-  of the instance marks the session as ended (`invalidate`), and the page of the gateway asks for a new
-  link. A renewal ends the session before it, so a request that was on its way with that one and is refused
-  is sent again with the new one (`instanceRoundTripper`), unless its body is too large to have been kept.
+  same device of the instance a new session; an instance that cannot be reached, or whose answer to a renewal did not
+  come, is tried again after five minutes and the session is kept, since the instance may be back before it ends,
+  and since an instance goes on to accept the session that a renewal replaced for ten minutes
+  (`pair.DefaultRenewGrace`) and answers a second renewal with the session that the first made, so that an answer that was
+  lost costs nothing; a `401` of the instance marks the session as ended (`invalidate`), and the page of the gateway asks
+  for a new link. An instance that is older ends the session before it at once, so a request that was on its way with that
+  one and is refused is sent again with the new one (`instanceRoundTripper`), unless its body is too large to have been kept.
   What is forwarded ends with the pairing: each pairing has a context that the gateway cancels when it
   leaves it, because it is paired anew, forgets the instance or learns that its session ended, and the
   requests and the events that were forwarded for it end with it. A renewal keeps the context.

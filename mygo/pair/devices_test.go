@@ -118,8 +118,8 @@ func ownServer(t *testing.T, options pair.Options) *pair.Server {
 	return server
 }
 
-// A renewal replaces the session of a device: the one before it ends at once, and the device stays the same one of the
-// list, with a session that lasts from the renewal.
+// A renewal replaces the session of a device: the device stays the same one of the list, with a session that lasts from the
+// renewal. What becomes of the session before it is the matter of renew_test.go.
 func TestARenewalReplacesTheSessionOfTheSameDevice(t *testing.T) {
 	server := ownServer(t, pair.Options{SessionTTL: time.Hour})
 	first := webSession(t, server)
@@ -128,12 +128,6 @@ func TestARenewalReplacesTheSessionOfTheSameDevice(t *testing.T) {
 	status, second := renew(t, server, first)
 	if status != http.StatusNoContent || second == "" || second == first {
 		t.Fatalf("got %d, %q", status, second)
-	}
-	if status, body := webGet(t, server.BaseURL()+"/api/devices", first); status != http.StatusUnauthorized || !strings.Contains(body, pair.CodeNotPaired) {
-		t.Errorf("the session before the renewal: %d %s", status, body)
-	}
-	if status, _ := renew(t, server, first); status != http.StatusUnauthorized {
-		t.Errorf("a session that was replaced renews nothing: %d", status)
 	}
 	after := currentDevice(t, server, second)
 	if after.ID != before.ID || after.PairedAt != before.PairedAt {

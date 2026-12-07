@@ -39,6 +39,11 @@ const DefaultBind = "127.0.0.1"
 // paired. Zero means the session lives as long as the server.
 const DefaultSessionTTL = 24 * time.Hour
 
+// DefaultRenewGrace is how long the session that a renewal replaced is still
+// accepted: ten minutes, which is longer than the five that the gateway waits
+// before it asks again for a renewal whose answer did not come.
+const DefaultRenewGrace = 10 * time.Minute
+
 // Control is what the server asks of the application besides vfox: how
 // the other devices can connect, the colour of the interface, and the end of
 // the application. The Host implements it. Its listeners are told when the
@@ -100,6 +105,11 @@ type Options struct {
 	// session lives as long as the server. Expired sessions answer 401 and
 	// must pair again.
 	SessionTTL time.Duration
+	// RenewGrace is how long the session that a renewal replaced is still
+	// accepted, so that a device that did not get the answer to the renewal goes
+	// on with it, and asking again with it is answered with the new session that
+	// it was not told of. Zero means DefaultRenewGrace.
+	RenewGrace time.Duration
 	// Workspace is the application state behind the server.
 	Workspace *state.Workspace
 	// TLSCertFile and TLSKeyFile switch the server to HTTPS. Empty means
@@ -138,6 +148,7 @@ type Server struct {
 	devicesChanged state.Notifier
 	ttl            time.Duration
 	sttl           time.Duration
+	grace          time.Duration
 	workspace      *state.Workspace
 	control        Control
 	tls            bool
@@ -167,6 +178,10 @@ func NewServer(options Options) (*Server, error) {
 	if ttl <= 0 {
 		ttl = DefaultTokenTTL
 	}
+	grace := options.RenewGrace
+	if grace <= 0 {
+		grace = DefaultRenewGrace
+	}
 	var certificate tls.Certificate
 	if options.TLSCertFile != "" {
 		var err error
@@ -190,6 +205,7 @@ func NewServer(options Options) (*Server, error) {
 		sessions:    make(map[string]*pairedDevice),
 		ttl:         ttl,
 		sttl:        options.SessionTTL,
+		grace:       grace,
 		workspace:   options.Workspace,
 		control:     options.Control,
 	}
