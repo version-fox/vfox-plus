@@ -701,16 +701,21 @@ func asTesterOutput(directory string, args ...string) (string, error) {
 	return stdout.String(), nil
 }
 
-// copyRepository copies the shared resources, the license, the docs, the
-// workflows (which tests of the tooling read, as the release reads those that
-// it asks for) and the given top-level directories of the repository to the
-// working directory, without what the host has built in them. The extraction
-// runs as tester, like the piped tar of copy_repository in task-lib.sh.
+// copiedMembers are what copyRepository copies besides the directories that a task names: the shared resources, the
+// license, the docs, the workflows (which tests of the tooling read, as the release reads those that it asks for) and
+// the rules of OpenCode (which a test of the tooling holds to the pushes that they allow). A test of the tooling that
+// reads a file of the repository by its path from the root finds it in the copy as in a checkout of CI.
+var copiedMembers = []string{"./shared", "./LICENSE", "./docs", "./.github", "./opencode.jsonc"}
+
+// copyRepository copies copiedMembers and the given top-level directories of the
+// repository to the working directory, without what the host has built in them.
+// The extraction runs as tester, like the piped tar of copy_repository in
+// task-lib.sh.
 func (e env) copyRepository(directories ...string) error {
 	if err := run("install", "-d", "-o", "tester", "-g", "tester", e.work); err != nil {
 		return err
 	}
-	members := []string{"./shared", "./LICENSE", "./docs", "./.github"}
+	members := append([]string{}, copiedMembers...)
 	for _, directory := range directories {
 		members = append(members, "./"+directory)
 	}

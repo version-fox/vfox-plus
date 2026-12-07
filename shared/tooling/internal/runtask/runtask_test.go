@@ -15,7 +15,10 @@
 package runtask
 
 import (
+	"io/fs"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -116,4 +119,43 @@ func splitList(s string) []string {
 		}
 	}
 	return parts
+}
+
+// The tests of the tooling read files of the repository by their path from its root (repositoryFile), and the sandbox
+// runs them in its copy of the repository: the copy holds each of them, as a checkout of CI does. Before, it left out
+// opencode.jsonc, and the test of the rules of OpenCode failed in the sandbox only.
+func TestTheCopyOfTheRepositoryHoldsWhatTheTestsOfTheToolingRead(t *testing.T) {
+	read := map[string][]string{}
+	call := regexp.MustCompile(`repositoryFile\("([^"]+)"`)
+	module := filepath.Join("..", "..")
+	err := filepath.WalkDir(module, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, found := range call.FindAllStringSubmatch(string(data), -1) {
+			read[found[1]] = append(read[found[1]], path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(read) == 0 {
+		t.Fatal("no test of the tooling reads a file of the repository by repositoryFile: is the helper called otherwise now?")
+	}
+	copied := map[string]bool{}
+	for _, member := range copiedMembers {
+		copied[strings.TrimPrefix(member, "./")] = true
+	}
+	// Every task that runs the tests of the tooling copies the application too.
+	copied["mygo"] = true
+	for name, tests := range read {
+		if !copied[name] {
+			t.Errorf("%s reads %s of the repository, which the copy of the sandbox leaves out", strings.Join(tests, ", "), name)
+		}
+	}
 }
