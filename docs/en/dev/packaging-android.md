@@ -136,8 +136,9 @@ The APK is signed in two steps, in [`release.yml`](../../../.github/workflows/re
   there after the signing. The job writes the APK to `dist-android/vfox-plus_<version>.apk`.
   `vfxtool check-assets` requires exactly one such file before anything is published.
 
-**The rehearsal.** The release cannot be tried before it is merged: it is started by hand
-from `main`, and its key is in an environment that only `main` and the tags can use. So the
+**The rehearsal.** The signing of the release cannot be tried before it is merged: its key is
+in an environment that only `main` and the tags can use, and a pull request that rehearses the
+release builds it without the key ([Release](contributing.md#release)). So the
 `signing` job of [`phone.yml`](../../../.github/workflows/phone.yml) runs the same script on
 a Windows runner, as the release does, whenever the phone app or the script changes. The key
 is made by the job (a PKCS12 keystore, with a password that nothing else knows), and the APK

@@ -60,11 +60,44 @@
 #
 # Pushing a tag v* runs the same jobs without setting the version: the commit of
 # the tag must say the version already.
+#
+# A pull request that changes what the release builds with rehearses it: the build
+# job runs as it runs for a release, with every ABI of the phone app and the
+# Snapcraft of its revision, on a version of its own (the one after the newest,
+# vfxtool check-version), with a publisher of its own in the place of the subject
+# of the certificate, and it checks at its end what the publish job checks before it
+# pushes. It leaves out the gate of check-ci, which counts the runs of pushes to main,
+# and the check of the variables of the signing. sign-windows and publish do not run:
+# a rehearsal holds no secret, names no environment and has no permission to write,
+# so it signs, pushes and publishes nothing (a test of vfxtool holds every job to
+# that).
 name: Release
 
 on:
   push:
     tags: ['v*']
+  # The rehearsal (see above), for a change of what the release builds with and CI
+  # does not build as the release does: this workflow and the code of the release,
+  # the tools that make the packages with the options of a release (its maintainer,
+  # the publisher of its certificate), the packaging, and the phone app for every ABI
+  # (its build, the versions that it pins, and the Go modules that it compiles).
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - shared/tooling/internal/release/**
+      - shared/tooling/internal/builddeb/**
+      - shared/tooling/internal/buildmsix/**
+      - shared/tooling/internal/validatemsix/**
+      - shared/tooling/internal/appicon/**
+      - shared/packaging/**
+      - shared/scripts/android-build.sh
+      - snap/**
+      - mygo/versions.env
+      - mygo/phone/versions.env
+      - mygo/phone/mygo.json
+      - mygo/phone/internal/androidrecreate/**
+      - mygo/go.mod
+      - mygo/go.sum
   workflow_dispatch:
     inputs:
       version:
@@ -82,7 +115,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  # A release runs to its end; a rehearsal gives way to the next push of its pull request.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   LINUX_PACKAGES: >-
@@ -106,6 +140,9 @@ jobs:
       # builddeb names the maintainer of the .deb from this when it builds it: a release
       # names the project, not the placeholder of the CI packages (mygo.yml).
       DEB_MAINTAINER: Han Li and contributors <https://github.com/version-fox/vfox-plus/issues>
+      # The Windows packages carry the subject of the signing certificate as their publisher.
+      # A rehearsal signs nothing, and names a publisher of its own, of the same form.
+      WINDOWS_PUBLISHER: ${{ github.event_name == 'pull_request' && 'CN=vfox-plus release rehearsal, O=version-fox' || vars.WINDOWS_PUBLISHER }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,6 +161,7 @@ jobs:
         # The version of the run (vfxtool check-version): a manual run takes it from
         # its input, and the step Set the version writes it into the files. A tag
         # push takes it from the tag, and the commit of the tag must say it already.
+        # A rehearsal takes the one after the newest, which Set the version writes.
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
@@ -139,7 +177,8 @@ jobs:
         # changes what the workflow runs on (vfxtool check-ci). Repository runs the tests of vfxtool, which
         # include those of this very release (check-ci, check-version, set-version, check-assets, rebundle).
         # A run of another event, such as a pull request from the branch main of a fork, does not count.
-        # Before Set the version: HEAD is the released commit.
+        # Before Set the version: HEAD is the released commit. A rehearsal releases no commit of main.
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: '"$RUNNER_TEMP/vfxtool" check-ci mygo.yml phone.yml repository.yml'
@@ -149,9 +188,9 @@ jobs:
         # signing, which comes after the build of about an hour and the approval: one
         # that is missing stops the run here, not there. The secrets of the release
         # environment cannot be read by this job, so sign-windows checks those
-        # (docs/en/dev/packaging-windows.md#signing-the-release).
+        # (docs/en/dev/packaging-windows.md#signing-the-release). A rehearsal signs nothing.
+        if: github.event_name != 'pull_request'
         env:
-          WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
           ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
           ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
           ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
@@ -170,8 +209,9 @@ jobs:
         # A manual run writes the version into the files that carry it (vfxtool
         # set-version), and commits them in the name of the person who started the
         # run: the repository wants its commits to name the people who wrote them.
-        # The commit reaches main only in the publish job, after everything is signed.
-        if: github.event_name == 'workflow_dispatch'
+        # The commit reaches main only in the publish job, after everything is signed. A
+        # rehearsal makes the commit too, and checks it at its end.
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -270,8 +310,6 @@ jobs:
         # The packages carry the subject of the certificate as their publisher from
         # the start. sign-windows signs them, and makes the bundle again from them
         # (vfxtool rebundle), so the bundle built here is replaced.
-        env:
-          WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
         run: |
           mkdir -p dist-windows
           # Reproducible timestamps in the package metadata.
@@ -283,8 +321,6 @@ jobs:
         # Pure-Go validation without the Windows SDK (vfxtool validate-msix): ZIP
         # layout, manifests, block maps, bundle offsets, version consistency, and the
         # publisher of the certificate on both architectures.
-        env:
-          WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
         run: |
           ls -la dist-windows
           "$RUNNER_TEMP/vfxtool" validate-msix --publisher "$WINDOWS_PUBLISHER" dist-windows
@@ -358,11 +394,26 @@ jobs:
           name: vfox-plus-version
           path: ${{ runner.temp }}/version/*
           if-no-files-found: error
+      - name: Rehearse the checks of the publish job
+        # A rehearsal has no sign-windows and no publish job. What the publish job checks before it pushes is checked
+        # here, on what this job built: the version commit, which must be the one that set-version makes on top of the
+        # commit of the run, and the files of the release, the unsigned packages standing in for the signed ones, whose
+        # names they have.
+        if: github.event_name == 'pull_request'
+        run: |
+          "$RUNNER_TEMP/vfxtool" check-version-commit --version "$VERSION" --released "$GITHUB_SHA" HEAD
+          release="$RUNNER_TEMP/release"
+          mkdir -p "$release/dist-android"
+          for dir in dist dist-arm64 dist-snap dist-windows; do
+            ln -s "$PWD/$dir" "$release/$dir"
+          done
+          cp dist-android-unsigned/*.apk "$release/dist-android/vfox-plus_${VERSION}.apk"
+          "$RUNNER_TEMP/vfxtool" check-assets --root "$release" --version "$VERSION"
 
   sign-windows:
     name: Sign the Windows packages
-    # Forks do not run CI.
-    if: github.repository == 'version-fox/vfox-plus'
+    # Forks do not run CI, and a rehearsal signs nothing.
+    if: github.repository == 'version-fox/vfox-plus' && github.event_name != 'pull_request'
     needs: build
     # The signing identity of the Windows packages is in this environment, and a run
     # waits here for its approval (see the top of this file). The federated credential
@@ -579,8 +630,8 @@ jobs:
 
   publish:
     name: Attest, push the version commit, tag and publish
-    # Forks do not run CI.
-    if: github.repository == 'version-fox/vfox-plus'
+    # Forks do not run CI, and a rehearsal publishes nothing.
+    if: github.repository == 'version-fox/vfox-plus' && github.event_name != 'pull_request'
     # No environment: nothing here needs a secret, and the approval of the run is the one
     # of sign-windows, which this job waits for.
     needs: [build, sign-windows]

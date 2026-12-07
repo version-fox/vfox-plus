@@ -74,7 +74,7 @@ git 都忽略它们（开发容器创建时两个都已运行过）。APK 与 AA
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`、`mygo/versions.env`、`shared/sandbox/`、`shared/scripts/download-release-asset.sh`、`shared/scripts/test-mygo.sh`、`shared/tooling/` | 构建 Docker 沙箱并在其中分别跑各部分（`vfxtool sandbox check`、`e2e`、`package` 与普查的四组），每部分一个任务 |
 | [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`、`shared/`、`.github/actions/` | 为 x86_64 模拟器构建[手机端应用](#手机端应用)的 APK 与 AAB（用 debug 密钥签名），并在模拟器上对着假 vfox 驱动它：经深链与桌面应用配对，逐个访问四个标签页，检查从备份恢复的应用会要求重新配对，冷启动测五次取中位数、配对后测一次（见[手机端应用](memory.md#手机端应用)），手动触发时再拍它的指南用的图，对着装满官方插件的机器（[截图](#截图)）。Windows 运行器上的一个任务演练发布用的 APK 的签名（见[签名状态](packaging-android.md#签名状态)） |
 | [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`、`.github/devcontainer-cli/`、`mygo/versions.env`、`mygo/phone/versions.env`、`shared/scripts/download-release-asset.sh` | 构建[开发容器](environment.md#开发容器)，像编辑器那样启动并使用它：对照固定版本的工具、lint、虚拟显示里的端到端场景、手机端应用的构建，以及用到 Docker 的检查 |
-| [`release.yml`](../../../.github/workflows/release.yml) | 在 `main` 上手动，或 `v*` 标签 | 设定版本并提交到 `main`，打 `v<版本>` 标签，打包（含 Linux arm64 与手机端 APK）并发布 GitHub release，自更新检查读取的就是它 |
+| [`release.yml`](../../../.github/workflows/release.yml) | 在 `main` 上手动，或 `v*` 标签；改动发布所用之物的 Pull Request 用它做演练（见[发布](#发布)） | 设定版本并提交到 `main`，打 `v<版本>` 标签，打包（含 Linux arm64 与手机端 APK）并发布 GitHub release，自更新检查读取的就是它 |
 
 Dependabot 负责更新 Go 模块、npm 包、GitHub Actions、各 Dockerfile 的基础镜像和开发容器的 feature；action 按提交 SHA 锁定，工作流以镜像形式运行的工具（markdownlint、SkyWalking Eyes）按摘要（digest）锁定。npm 包指网页界面的包，以及开发容器 CLI：[`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) 用 `npm ci` 按 [`.github/devcontainer-cli`](../../../.github/devcontainer-cli/package.json) 的锁文件安装它。Dependabot 读不到的东西钉在 [`mygo/versions.env`](../../../mygo/versions.env) 与 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 里，由人手动升级：工具按版本与下载文件的校验和，Snapcraft 按它在 Snap Store 里的修订号（revision），同一个修订号永远是同一个构建。vfxtool 有一个测试让两个 Go 模块的 `go` 行等于 `mygo/versions.env` 的 `GO_VERSION`，即 CI 与各容器使用的 Go，只改其中一个就会失败。仓库的检出不保留令牌（`persist-credentials: false`），这样作业之后运行的代码读不到 `.git/config` 里的令牌；只有发布里负责推送的那个任务保留它（vfxtool 有一个测试检查每一个检出）。
 
@@ -109,6 +109,8 @@ Ubuntu 包：下载的压缩包按包列表和周做缓存，每次 8 个文件�
 APK 用发布密钥签名，每个 release 都是同一把（见[签名状态](packaging-android.md#签名状态)），所以新版本直接装在旧版本上；任务没有这把密钥就拒绝运行。发布的 secret 与 Windows 签名的身份都在 `release` 环境里。运行要在 `sign-windows` 签名 Windows 包与 APK 之前，等 `@version-fox/vfox-maintainers` 或 `@version-fox/vfox-committers` 的成员批准一次；发布紧接着进行，不再等第二次。仓库管理员发起的运行可以跳过审批。
 
 勾选 `dry-run` 则构建、签名并安装全部东西，但不给 Linux 的包做构建证明，也不推送、不打标签、不发布：构建证明是公开且永久保留的，会为任何发布都不包含的包作保。签名或 secret 有改动时，先这样运行一次。在那之前，APK 的签名每次有改动都已由 [`phone.yml`](../../../.github/workflows/phone.yml) 的 `signing` 任务用发布的脚本和任务自己生成的密钥演练过：dry run 多出来的，是只有发布才有的部分，即它的 secret、Azure 的步骤与批准（见[签名状态](packaging-android.md#签名状态)）。
+
+改动了发布所用之物的 Pull Request 会演练一次发布，且不用任何 secret。所用之物指：工作流本身、vfxtool 里发布的代码、制作包的工具、打包，以及手机端应用的构建，连同它固定的版本和它编译的 Go 模块（[`release.yml`](../../../.github/workflows/release.yml) 中 `pull_request` 的路径）。构建任务照发布时那样运行，构建手机端应用的每个 ABI，用固定修订版的 Snapcraft；版本取最新版本之后的那个（由 `vfxtool check-version` 给出，`set-version` 写入并做版本提交），Windows 包的发布者用一个演练自己的值代替证书的主题。它跳过 `check-ci` 的门禁与签名变量的检查，并在最后检查发布任务推送之前检查的东西：版本提交（`check-version-commit`）与发布的文件（`check-assets`），由未签名的包代替已签名的包。`sign-windows` 与 `publish` 不运行；运行的那个任务不指定环境，除本次运行的令牌外不读任何 secret，也没有写权限，vfxtool 的一个测试保证工作流如此。演练做不到的，是只有发布才有的部分：批准、Azure 登录、签名、构建证明与推送。
 
 版本提交不会在 `main` 上启动 CI 运行：工作流自己的令牌推送的提交，GitHub 不会启动任何工作流。所以那个提交上不跑测试：下一次发布以它之前提交的运行为准，`check-ci` 认得它的提交信息与改动的文件，会跳过它。
 

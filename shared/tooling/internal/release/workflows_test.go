@@ -16,6 +16,7 @@ package release
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,12 +46,17 @@ type triggerFilter struct {
 type workflowFile struct {
 	On          map[string]yaml.Node `yaml:"on"`
 	Concurrency struct {
-		Group            string `yaml:"group"`
-		CancelInProgress bool   `yaml:"cancel-in-progress"`
+		Group string `yaml:"group"`
+		// CancelInProgress is true, false, or an expression that says when.
+		CancelInProgress string `yaml:"cancel-in-progress"`
 	} `yaml:"concurrency"`
 	Jobs map[string]struct {
-		Steps []struct {
+		If          string    `yaml:"if"`
+		Environment yaml.Node `yaml:"environment"`
+		Permissions yaml.Node `yaml:"permissions"`
+		Steps       []struct {
 			Name string         `yaml:"name"`
+			If   string         `yaml:"if"`
 			Uses string         `yaml:"uses"`
 			With map[string]any `yaml:"with"`
 			Run  string         `yaml:"run"`
@@ -135,7 +141,8 @@ func TestTheReleaseGateAsksForTheWorkflowsThatTestTheCode(t *testing.T) {
 func TestAManualRunDoesNotCancelTheRunOfAPush(t *testing.T) {
 	for _, name := range gateWorkflows {
 		workflow := readWorkflow(t, name)
-		if _, manual := workflow.trigger(t, "workflow_dispatch"); !manual || !workflow.Concurrency.CancelInProgress {
+		cancels := workflow.Concurrency.CancelInProgress
+		if _, manual := workflow.trigger(t, "workflow_dispatch"); !manual || cancels == "" || cancels == "false" {
 			continue
 		}
 		group := workflow.Concurrency.Group
@@ -235,4 +242,140 @@ func pathsInclude(patterns []string, file string) bool {
 		}
 	}
 	return false
+}
+
+// pullRequestExcluded reports whether a condition of a job or a step of a workflow keeps it from running on a pull request:
+// github.event_name != 'pull_request' is one of the conditions that it joins with &&, and it has no ||.
+func pullRequestExcluded(condition string) bool {
+	condition = strings.TrimSpace(condition)
+	if inner, ok := strings.CutPrefix(condition, "${{"); ok {
+		condition = strings.TrimSuffix(inner, "}}")
+	}
+	if strings.Contains(condition, "||") {
+		return false
+	}
+	for _, part := range strings.Split(condition, "&&") {
+		if strings.TrimSpace(part) == "github.event_name != 'pull_request'" {
+			return true
+		}
+	}
+	return false
+}
+
+// scalars calls found with each scalar of a node of YAML, keys and values.
+func scalars(node *yaml.Node, found func(string)) {
+	if node.Kind == yaml.ScalarNode {
+		found(node.Value)
+	}
+	for _, child := range node.Content {
+		scalars(child, found)
+	}
+}
+
+// secretPattern finds what a workflow reads of its secrets.
+var secretPattern = regexp.MustCompile(`secrets\.([A-Za-z0-9_]+)`)
+
+// A pull request that changes what the release builds with rehearses it: the build job runs for it (release.yml). The code of a
+// pull request has not been merged, and may come from a fork, so what runs for it holds no secret and can publish nothing. A job
+// that runs on a pull request names no environment, whose secrets and identities are the release's, asks for no permission to
+// write, reads no secret but the token of the run, and has no step that pushes, tags, attests, signs or publishes. The jobs that
+// sign and publish, sign-windows and publish, do not run on a pull request.
+func TestARehearsalOfTheReleaseCannotPublish(t *testing.T) {
+	workflow := readWorkflow(t, "release.yml")
+	if filter, ok := workflow.trigger(t, "pull_request"); !ok || len(filter.Paths) == 0 {
+		t.Fatal("release.yml has no rehearsal: it does not run on a pull request, with the paths that it builds with")
+	}
+	data, err := os.ReadFile(repositoryFile(".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw struct {
+		Jobs map[string]yaml.Node `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	publishes := regexp.MustCompile(`\bgit push\b|\bgit tag\b|\bgh release\b|\bgh attestation\b`)
+	rehearsed := 0
+	for name, job := range workflow.Jobs {
+		if pullRequestExcluded(job.If) {
+			continue
+		}
+		rehearsed++
+		if !job.Environment.IsZero() {
+			t.Errorf("the job %s runs on a pull request and names an environment, whose secrets are the release's", name)
+		}
+		permissions := job.Permissions
+		if permissions.IsZero() {
+			t.Errorf("the job %s runs on a pull request with the permissions of the workflow: give it its own, to read", name)
+		}
+		scalars(&permissions, func(value string) {
+			if strings.Contains(value, "write") {
+				t.Errorf("the job %s runs on a pull request and asks for a permission to write: %q", name, value)
+			}
+		})
+		node := raw.Jobs[name]
+		scalars(&node, func(value string) {
+			for _, secret := range secretPattern.FindAllStringSubmatch(value, -1) {
+				if secret[1] != "GITHUB_TOKEN" {
+					t.Errorf("the job %s runs on a pull request and reads the secret %s", name, secret[1])
+				}
+			}
+		})
+		for _, step := range job.Steps {
+			if publishes.MatchString(step.Run) {
+				t.Errorf("the job %s runs on a pull request, and its step %q pushes, tags or publishes", name, step.Name)
+			}
+			for _, signs := range []string{"azure/", "actions/attest-build-provenance@"} {
+				if strings.HasPrefix(step.Uses, signs) {
+					t.Errorf("the job %s runs on a pull request, and its step %q uses %s", name, step.Name, step.Uses)
+				}
+			}
+		}
+	}
+	if rehearsed == 0 {
+		t.Error("no job of release.yml runs on a pull request: there is nothing to rehearse")
+	}
+	for _, name := range []string{"sign-windows", "publish"} {
+		job, ok := workflow.Jobs[name]
+		if !ok {
+			t.Errorf("release.yml has no job %s", name)
+		} else if !pullRequestExcluded(job.If) {
+			t.Errorf("the job %s runs on a pull request (if: %q): it signs or publishes", name, job.If)
+		}
+	}
+}
+
+// The rehearsal runs when what the build of the release runs changes: the workflow, the code of the release that it runs
+// through vfxtool (check-version, set-version, check-version-commit, check-assets), the scripts of the repository that it runs,
+// and the files of pinned versions that it reads.
+func TestTheRehearsalOfTheReleaseWatchesWhatTheBuildRuns(t *testing.T) {
+	workflow := readWorkflow(t, "release.yml")
+	filter, ok := workflow.trigger(t, "pull_request")
+	if !ok || len(filter.Paths) == 0 {
+		t.Fatal("release.yml does not run on a pull request, with the paths that it builds with")
+	}
+	build, ok := workflow.Jobs["build"]
+	if !ok {
+		t.Fatal("release.yml has no job build")
+	}
+	files := map[string]bool{".github/workflows/release.yml": true, "shared/tooling/internal/release/run.go": true}
+	pinned := regexp.MustCompile(`mygo/(?:phone/)?versions\.env`)
+	for _, step := range build.Steps {
+		for _, match := range scriptPattern.FindAllStringSubmatch(step.Run, -1) {
+			files["shared/scripts/"+match[1]] = true
+		}
+		for _, match := range pinned.FindAllString(step.Run, -1) {
+			files[match] = true
+		}
+	}
+	if !files["shared/scripts/android-build.sh"] || !files["mygo/phone/versions.env"] {
+		t.Fatalf("the build job does not name android-build.sh and the versions of the phone app any more: update this test (found %v)",
+			slices.Sorted(maps.Keys(files)))
+	}
+	for file := range files {
+		if !pathsInclude(filter.Paths, file) {
+			t.Errorf("release.yml does not rehearse a change of %s, which its build runs or reads, in its paths %v", file, filter.Paths)
+		}
+	}
 }

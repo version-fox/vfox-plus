@@ -16,6 +16,8 @@ package release
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -142,6 +144,70 @@ func TestCheckVersionOfATagRun(t *testing.T) {
 			fakeRepo{files: sayingVersion("0.100.0")})
 		checkResult(t, got, err, "", "The minor and the patch number of 0.100.0 must be below 100")
 	})
+}
+
+// A rehearsal, a pull request, builds the version after the newer of the files and the newest tag, which is new, so that it
+// makes the version commit as a release does; it is a version that a release started by hand from main would take, whatever
+// the ref of the pull request is.
+func TestCheckVersionOfARehearsal(t *testing.T) {
+	cases := []struct {
+		name    string
+		said    string
+		tags    []string
+		want    string
+		wantErr string
+	}{
+		{name: "the next patch of the files", said: "0.1.0", want: "0.1.1"},
+		{name: "the next patch of a newer tag", said: "0.1.0", tags: []string{"v0.2.3", "vendor", "v0.10.0-rc1"}, want: "0.2.4"},
+		{name: "the files are newer than the tags", said: "0.3.0", tags: []string{"v0.2.3"}, want: "0.3.1"},
+		{name: "spaces are removed", said: " 0.3.0 \n", want: "0.3.1"},
+		{name: "the patch would reach 100", said: "0.1.99", want: "0.2.0"},
+		{name: "the minor would reach 100", said: "1.99.99", want: "2.0.0"},
+		{name: "a tag with a minor of 100", said: "0.1.0", tags: []string{"v0.100.0"}, want: "1.0.0"},
+		{name: "the files say no version", said: "next", wantErr: "mygo/VERSION does not say a version (major.minor.patch)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			req := Request{Event: EventRehearsal, Ref: "refs/pull/223/merge", RefName: "223/merge"}
+			got, err := CheckVersion(req, fakeRepo{tags: c.tags, files: map[string]string{VersionFile: c.said}})
+			checkResult(t, got, err, c.want, c.wantErr)
+		})
+	}
+}
+
+// The files of the repository take the version that a release sets: set-version writes the version of a rehearsal into a copy
+// of them, and they say it afterwards. A change of their form that set-version does not follow, such as a second Version
+// constant in mygo/ui/app.go, fails here, in the tests that every pull request runs, and not in the build of a release.
+func TestSetVersionWritesTheFilesOfTheRepository(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{}
+	for _, file := range versionFiles {
+		data, err := os.ReadFile(repositoryFile(filepath.FromSlash(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[file] = string(data)
+		path := filepath.Join(root, filepath.FromSlash(file))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	version, err := RehearsalVersion(fakeRepo{files: files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SetVersion(root, version, "2026-12-07"); err != nil {
+		t.Fatalf("set-version %s on the files of the repository: %v", version, err)
+	}
+	if err := checkFiles(version, func(path string) (string, error) {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		return string(data), err
+	}); err != nil {
+		t.Errorf("the files of the repository after set-version %s: %v", version, err)
+	}
 }
 
 func TestNewestTagComparesNumbers(t *testing.T) {

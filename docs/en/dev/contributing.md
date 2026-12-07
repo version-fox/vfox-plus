@@ -97,7 +97,7 @@ emulator, which take a lot of a computer, can stay in CI.
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`, `mygo/versions.env`, `shared/sandbox/`, `shared/scripts/download-release-asset.sh`, `shared/scripts/test-mygo.sh`, `shared/tooling/` | Builds the Docker sandbox and runs its parts in it (`vfxtool sandbox check`, `e2e` and `package`, and the four groups of the census), each in a job of its own |
 | [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`, `shared/`, `.github/actions/` | Builds the APK and the AAB of the [phone app](#the-phone-app) for the x86_64 emulator, signed with the debug key, and drives it on an emulator against the fake vfox: it pairs the app with the desktop application through the deep link, visits its four tabs, checks that a restored backup of it asks to pair again, and measures it cold (the median of five starts) and paired (see [The phone app](memory.md#the-phone-app)), and in a run started by hand takes the pictures of its guide, against a machine with every official plugin ([Screenshots](#screenshots)). A job on a Windows runner rehearses the signing of the APK of the release ([Signing status](packaging-android.md#signing-status)) |
 | [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`, `.github/devcontainer-cli/`, `mygo/versions.env`, `mygo/phone/versions.env`, `shared/scripts/download-release-asset.sh` | Builds the [dev container](environment.md#the-dev-container), starts it the way an editor does and uses it: the tools against the pinned versions, lint, the end-to-end scenarios in the virtual display, the build of the phone app, and the checks that use Docker |
-| [`release.yml`](../../../.github/workflows/release.yml) | by hand, from `main`, or a `v*` tag | Sets the version and commits it to `main`, tags `v<version>`, packages and publishes the GitHub release that the self-update check reads, with the phone app's APK and the Linux arm64 packages |
+| [`release.yml`](../../../.github/workflows/release.yml) | by hand, from `main`, or a `v*` tag; a pull request that changes what it builds with, as a rehearsal ([Release](#release)) | Sets the version and commits it to `main`, tags `v<version>`, packages and publishes the GitHub release that the self-update check reads, with the phone app's APK and the Linux arm64 packages |
 
 Dependabot keeps the Go modules, the npm packages, the GitHub Actions, the base
 images of the Dockerfiles and the features of the dev container up to date; actions
@@ -216,6 +216,23 @@ of the APK is rehearsed before that, on every change, by the `signing` job of
 [`phone.yml`](../../../.github/workflows/phone.yml), with the script of the release and a key
 that the job makes: what a dry run adds is what only the release has, its secrets, the steps of
 Azure and the approval ([Signing status](packaging-android.md#signing-status)).
+
+A pull request that changes what the release builds with rehearses it, without a secret: the
+workflow itself, the code of the release in vfxtool, the tools that make the packages, the
+packaging, and the build of the phone app, with the versions that it pins and the Go modules
+that it compiles (the paths of `pull_request` in
+[`release.yml`](../../../.github/workflows/release.yml)). The build job runs as it runs for a
+release, with every ABI of the phone app and the Snapcraft of its revision, on the version
+after the newest one (`vfxtool check-version` gives it, and `set-version` writes it and makes
+the version commit), and with a publisher of its own in the place of the subject of the
+certificate. It leaves out the gate of `check-ci` and the check of the variables of the
+signing, and checks at its end what the publish job checks before it pushes: the version
+commit (`check-version-commit`) and the files of the release (`check-assets`), with the
+unsigned packages standing in for the signed ones. `sign-windows` and `publish` do not run, and
+the job that runs names no environment, reads no secret but the token of the run and has no
+permission to write, which a test of vfxtool holds the workflow to. What a rehearsal cannot
+reach is what only a release has: the approval, the login to Azure, the signing, the
+attestation and the push.
 
 The version commit starts no CI run on `main`, because GitHub starts no workflow
 for a push made with a workflow's own token. So no test runs on that commit: the

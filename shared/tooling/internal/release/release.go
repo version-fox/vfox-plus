@@ -45,6 +45,11 @@ const (
 // version as its input.
 const EventManual = "workflow_dispatch"
 
+// EventRehearsal is the event of a rehearsal of the release: a pull request that
+// changes what the release builds with runs its build, with a version of its own
+// (RehearsalVersion), and signs, pushes and publishes nothing (release.yml).
+const EventRehearsal = "pull_request"
+
 // mainRef is the only ref that a release is started from by hand.
 const mainRef = "refs/heads/main"
 
