@@ -383,7 +383,7 @@ func TestAPairingLinkNamesTheHostThatItWasAskedFor(t *testing.T) {
 	// A link that was made for a host works on the address of the application.
 	_, token, _ := strings.Cut("x"+strings.TrimPrefix(call(t, http.MethodGet, server.BaseURL()+"/api/token", session, "", map[string]string{"Host": "p.example"}).body, ""), "/auth/connect/")
 	token, _, _ = strings.Cut(token, `"`)
-	if status, _, _ := get(t, server.BaseURL()+"/auth/connect/"+token, ""); status != http.StatusNoContent {
+	if status, _, _ := connect(t, server.BaseURL()+"/auth/connect/"+token); status != http.StatusNoContent {
 		t.Errorf("got %d", status)
 	}
 }

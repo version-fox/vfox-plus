@@ -302,6 +302,10 @@ func (f *fakeInstance) serve(writer http.ResponseWriter, request *http.Request) 
 	f.mu.Unlock()
 
 	switch {
+	case strings.HasPrefix(request.URL.Path, pairingPath) && request.Method != http.MethodPost:
+		// Only a POST pairs, as at an instance: a GET is a page about the link, which uses nothing up.
+		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(writer, "<!doctype html><title>Pairing link of vfox+</title>")
 	case strings.HasPrefix(request.URL.Path, pairingPath):
 		token := strings.TrimPrefix(request.URL.Path, pairingPath)
 		f.mu.Lock()
@@ -556,7 +560,11 @@ func pairGateway(t *testing.T, b *browser, link string) {
 func (i *instance) direct() *browser {
 	i.t.Helper()
 	b := &browser{t: i.t, base: i.server.BaseURL()}
-	response, err := noRedirect.Get(i.link())
+	request, err := http.NewRequest(http.MethodPost, i.link(), nil)
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	response, err := noRedirect.Do(request)
 	if err != nil {
 		i.t.Fatal(err)
 	}

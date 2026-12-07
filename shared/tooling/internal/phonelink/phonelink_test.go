@@ -39,7 +39,8 @@ func fakeServer(t *testing.T, listenAfter int, setCookie bool) *httptest.Server 
 	var mu sync.Mutex
 	polls, used, links := 0, false, 0
 	mux := http.NewServeMux()
-	mux.HandleFunc("/auth/connect/tok", func(w http.ResponseWriter, r *http.Request) {
+	// Only a POST pairs, as at the application.
+	mux.HandleFunc("POST /auth/connect/tok", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		if used {

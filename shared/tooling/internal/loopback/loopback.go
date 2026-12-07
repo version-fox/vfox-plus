@@ -15,8 +15,9 @@
 // Package loopback pairs a tool with the application as the browser of the
 // computer is paired with it: by the link to the server that the application
 // keeps on the loopback interface, in plain HTTP, which the end-to-end build
-// writes to the file that VFOX_PLUS_E2E_LINK names. The link answers 204 with the
-// session cookie, which is Secure: a cookie jar does not send it back over plain
+// writes to the file that VFOX_PLUS_E2E_LINK names. A POST of the link answers
+// 204 with the session cookie (a GET only shows a page about the link, and uses
+// nothing up), which is Secure: a cookie jar does not send it back over plain
 // HTTP, so the tool sends it by hand, as the Cookie header of Session.Cookie.
 //
 // vfxtool phone-link (and measure-apk through it), measure-lightweight and
@@ -77,16 +78,17 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Pair uses the one-time token of link, which Split takes, with client, and
-// returns the session that the server gives: the answer must be 204, with the
-// session cookie. No redirect is followed, whatever client does: the session is
-// in the answer to the link. The errors name neither the link nor its token.
+// Pair uses the one-time token of link, which Split takes, with client, by a
+// POST of the link, and returns the session that the server gives: the answer
+// must be 204, with the session cookie. No redirect is followed, whatever client
+// does: the session is in the answer to the link. The errors name neither the
+// link nor its token.
 func Pair(ctx context.Context, client *http.Client, link string) (Session, error) {
 	base, token, err := Split(link)
 	if err != nil {
 		return Session{}, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+connectPath+token, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+connectPath+token, nil)
 	if err != nil {
 		return Session{}, errors.New("the pairing link is no address")
 	}
@@ -98,7 +100,7 @@ func Pair(ctx context.Context, client *http.Client, link string) (Session, error
 		if errors.As(err, &unreached) {
 			err = unreached.Err
 		}
-		return Session{}, fmt.Errorf("GET %s<token>: %w", connectPath, err)
+		return Session{}, fmt.Errorf("POST %s<token>: %w", connectPath, err)
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))

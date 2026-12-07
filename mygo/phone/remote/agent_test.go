@@ -105,6 +105,10 @@ func newAgentStub(t *testing.T) (*agentStub, *Client) {
 		stub.seen = append(stub.seen, seenRequest{r.Method, r.URL.Path, r.Header.Get("Content-Type"), r.UserAgent()})
 		stub.mu.Unlock()
 		switch {
+		case strings.HasPrefix(r.URL.Path, "/auth/connect/") && r.Method != http.MethodPost:
+			// Only a POST pairs, as on the computer: anything else is a page about the link.
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, "<!doctype html><title>Pairing link of vfox+</title>")
 		case strings.HasPrefix(r.URL.Path, "/auth/connect/"):
 			http.SetCookie(w, &http.Cookie{
 				Name: sessionCookie, Value: "a-session", Path: "/",
@@ -183,7 +187,7 @@ func TestEveryRequestOfAClientNamesThePhone(t *testing.T) {
 		}
 	}
 	for _, kind := range []string{
-		"GET /auth/connect/0123456789abcdef", "GET /api/settings", "POST /api/plugins", "PUT /api/config",
+		"POST /auth/connect/0123456789abcdef", "GET /api/settings", "POST /api/plugins", "PUT /api/config",
 		"DELETE /api/config", "GET /api/events",
 	} {
 		if !slices.Contains(kinds, kind) {

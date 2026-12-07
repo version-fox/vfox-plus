@@ -118,8 +118,9 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 	post, put, del := []string{http.MethodPost}, []string{http.MethodPut}, []string{http.MethodDelete}
 
 	routes := map[string][]served{
-		// A GET pairs, and the link is what a device pairs with: a page of another site has none.
-		"/auth/connect/": {{path: "/auth/connect/" + token}},
+		// A POST pairs the device that sends it, and a page of another site that has a link does not pair the browser
+		// that shows it; a GET and a HEAD only look at the link.
+		"/auth/connect/": {{path: "/auth/connect/" + token, changes: post}},
 		// A GET makes a link, which the page that asked reads, and a page of another site cannot.
 		"/api/token":         {{path: "/api/token"}},
 		"/api/session/renew": {{path: "/api/session/renew", changes: post}},

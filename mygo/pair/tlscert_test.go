@@ -142,16 +142,8 @@ func TestTLSServerPairsOverHTTPS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = response.Body.Close() }()
+	response, _ := pairWith(t, client, http.MethodPost, url, nil)
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("got %d", response.StatusCode)
 	}
@@ -172,7 +164,7 @@ func TestServerCookieIsSecure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, cookies := get(t, url, "")
+	_, _, cookies := connect(t, url)
 	for _, cookie := range cookies {
 		if cookie.Name == "vfox-plus-session" && !cookie.Secure {
 			t.Error("the session cookie must be Secure, on loopback and over TLS alike")

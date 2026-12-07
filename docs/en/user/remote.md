@@ -56,7 +56,10 @@ one that you lose (see [Paired devices](#paired-devices)).
   code, and *Copy link* copies it; the fingerprint of the certificate, for whoever wants to
   check it, is in the *Certificate* row of the settings. A computer that is on more than one
   network, or that has a public address, offers each address under the code: choose the one
-  that the phone reaches. The link works once and expires after five minutes.
+  that the phone reaches. The link works once and expires after five minutes. Opening it in a
+  browser pairs nothing: the browser shows a page that says what the link is and where to paste
+  it, and the link still works in the phone app or the gateway, as it does after a preview of it
+  in a messenger or a mail.
 - A paired device keeps its session for 24 hours. The gateway renews its own by itself, and the
   [phone app](android.md) renews its own each time it starts or comes back to the foreground and every
   six hours while it stays open, so they stay paired for as long as they can reach vfox-plus, and a

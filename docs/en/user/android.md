@@ -61,7 +61,9 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
 | ![The pairing page of the phone app, with the field for the pairing link and the buttons Paste, Photo and Picture](https://iili.io/oxHSYcG.png) | ![The question Trust this computer?, with the fingerprint of the certificate of the PC and the buttons Cancel and Trust and pair](https://iili.io/oxHSLRR.png) |
 
 The link works once and expires after five minutes. If the app says that the link is
-invalid, already used or expired, make a new one on the PC.
+invalid, already used or expired, make a new one on the PC. A link that the browser of the
+phone opens instead, as it does when the camera app of the phone reads the code, pairs
+nothing: the page says to paste it in the app, where it still works.
 
 The deep link `vfoxplus://pair?link=…` opens the pairing page with the link filled in,
 and checks the PC in the same way. It never pairs by itself: you still check the

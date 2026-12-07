@@ -51,11 +51,15 @@ func TestSplit(t *testing.T) {
 }
 
 // application is a loopback server that answers its links as the application does, with the Set-Cookie headers that
-// a path names.
+// a path names. Only a POST pairs: a GET or a HEAD of a link is a page about it, with no cookie, as the application
+// answers a browser or a link-preview bot.
 func application(t *testing.T) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch path := r.URL.Path; {
+		case strings.HasPrefix(path, "/auth/connect/") && r.Method != http.MethodPost:
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, "<!doctype html><title>Pairing link of vfox+</title>")
 		case path == "/auth/connect/good":
 			http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "s1", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 			w.WriteHeader(http.StatusNoContent)
@@ -68,7 +72,7 @@ func application(t *testing.T) *httptest.Server {
 			http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "s2", Path: "/"})
 			http.Redirect(w, r, "/auth/connect/good", http.StatusSeeOther)
 		case path == "/auth/connect/page":
-			_, _ = io.WriteString(w, "a page")
+			_, _ = io.WriteString(w, "a page, to a POST too")
 		case strings.HasPrefix(path, "/auth/connect/nocookie"):
 			// The headers without a session that measure-lightweight read by hand.
 			for _, header := range strings.Split(strings.TrimPrefix(path, "/auth/connect/nocookie"), "|") {
@@ -85,6 +89,8 @@ func application(t *testing.T) *httptest.Server {
 	return server
 }
 
+// The tool pairs by a POST of the link, which is what pairs at the application: a GET would be answered with a page
+// about the link, and no session.
 func TestPairTakesTheSessionFromTheAnswerToTheLink(t *testing.T) {
 	server := application(t)
 	for path, want := range map[string]string{"/auth/connect/good\n": "s1", "/auth/connect/raw": "abc123"} {

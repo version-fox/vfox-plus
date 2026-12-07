@@ -86,7 +86,7 @@ func webSession(t *testing.T, server *pair.Server) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, cookies := get(t, url, "")
+	_, _, cookies := connect(t, url)
 	for _, cookie := range cookies {
 		if cookie.Name == "vfox-plus-session" {
 			return cookie.Value
@@ -98,8 +98,7 @@ func webSession(t *testing.T, server *pair.Server) string {
 
 func webGet(t *testing.T, url, session string) (int, string) {
 	t.Helper()
-	status, body, _ := get(t, url, session)
-	return status, body
+	return get(t, url, session)
 }
 
 func webPost(t *testing.T, server *pair.Server, session, path, body, origin string) (int, string) {

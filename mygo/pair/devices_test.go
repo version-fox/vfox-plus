@@ -34,18 +34,11 @@ import (
 // pairAs pairs a device whose request says userAgent by link, and returns its session.
 func pairAs(t *testing.T, client *http.Client, link, userAgent string) string {
 	t.Helper()
-	request, err := http.NewRequest(http.MethodGet, link, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	headers := map[string]string{}
 	if userAgent != "" {
-		request.Header.Set("User-Agent", userAgent)
+		headers["User-Agent"] = userAgent
 	}
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = response.Body.Close() }()
+	response, _ := pairWith(t, client, http.MethodPost, link, headers)
 	if session := sessionOf(response.Cookies()); session != "" {
 		return session
 	}
@@ -251,7 +244,7 @@ func TestRevokingADeviceRevokesTheDevicesThatItInvited(t *testing.T) {
 			t.Errorf("%s is let in: %d", name, status)
 		}
 	}
-	if status, _, _ := get(t, waiting, ""); status != http.StatusForbidden {
+	if status, _, cookies := connect(t, waiting); status != http.StatusForbidden || sessionOf(cookies) != "" {
 		t.Errorf("a link of a revoked device pairs: %d", status)
 	}
 	if devices := listedDevices(t, server, a); len(devices) != 2 {

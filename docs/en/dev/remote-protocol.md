@@ -12,10 +12,11 @@ the API only. The web interface is a single page that the gateway serves (see
 ## Concepts
 
 - A **pairing link** is a one-time URL `/auth/connect/<token>`. Tokens work
-  once and expire after 5 minutes. Opening one pairs the browser: the server
-  answers `204 No Content` with `Set-Cookie: vfox-plus-session=<session>` (`Secure`,
+  once and expire after 5 minutes. The device that holds one pairs by posting to it: the server
+  answers the `POST` with `204 No Content` and `Set-Cookie: vfox-plus-session=<session>` (`Secure`,
   `HttpOnly`, `SameSite=Lax`) and no redirect, since it serves no page to go on to (see
-  [the web interface](#web-interface)). The application makes the links:
+  [the web interface](#web-interface)). Opening the link in a browser pairs nothing (see
+  [Pairing](#pairing)). The application makes the links:
   *Pair a phone* in its settings, for the devices of the network, which copy the link to the
   gateway or scan its code.
 - A **session** cookie authenticates every route except `/auth/connect/*`. A session lasts 24 hours
@@ -59,13 +60,21 @@ the API only. The web interface is a single page that the gateway serves (see
 
 | Method and path | Auth | Meaning |
 | --- | --- | --- |
-| `GET /auth/connect/<token>` | token | Consume the token, set the session cookie, answer `204 No Content`. Invalid, reused or expired tokens answer 403. |
+| `POST /auth/connect/<token>` | token | Consume the token, set the session cookie, answer `204 No Content`. Invalid, reused or expired tokens answer 403. |
+| `GET /auth/connect/<token>` | none | A page that says what the link is: `200` while it works, `403` once it does not. It uses nothing up and sets no cookie; so does `HEAD`. |
 | `GET /api/token` | session | Mint another one-time pairing link for a second browser: `{url}` rendered with the caller's host. The device that pairs with it is recorded as invited by the caller (see [Devices](#devices)). Another method answers `405` and makes no link. |
 
-Only a `GET` pairs a device and uses the link up. A `HEAD`, which is what a link-preview bot or a link checker sends
-before it asks for the page, is answered as a `GET` would be (`204` for a link that works, `403` for one that does not)
-without the cookie, and without using the link up; any other method answers `405` with `Allow: GET, HEAD`. A bot that
-sends a `GET` does use the link up, as a `GET` is what pairs.
+Only a `POST` pairs a device and uses the link up, and the clients send one: the phone app, the gateway and the tools of
+the repository. A `GET` or a `HEAD` is what a browser that the link is opened in sends, and a link-preview bot, or the
+scanner of a mail or of a messenger: it is answered with a small page that says what the link is, a pairing link of
+vfox+ that pairs the phone app or a gateway once it is pasted there, and that opening it in a browser does nothing; or,
+for a link that is not valid, was used or expired, that it does not work and where to make a new one. The page is in
+English and in Simplified Chinese at once, each part marked with its language, as the server does not know which one the
+person reads; it says nothing of the token, is `Cache-Control: no-store` and has a Content-Security-Policy that allows
+nothing to load, run, post or frame it. Neither pairs anybody, sets a cookie or uses the link up, however often it is
+sent. A `POST` that a page of another site makes a browser send is refused as every request that changes something is,
+`403` `crossSite`, and uses nothing up: a page that holds a link does not pair the browser that shows it. Any other method
+answers `405` with `Allow: GET, HEAD, POST`.
 
 The pairing code of the settings is the pairing link of the remote server, with an
 address of the computer on a network in it (`Host.RemoteLink`), as a QR code
@@ -856,7 +865,7 @@ It keeps one computer.
   separated by colons. The person compares it with the fingerprint under *Other devices* on the
   computer. The dialog shows the address that the link names, `host[:port]`, beside it, which the
   fingerprint does not say, and says in red that the computer is another one where its host is not that
-  of the computer that the phone is paired with. *Trust and pair* then calls `GET /auth/connect/<token>` over a connection whose only
+  of the computer that the phone is paired with. *Trust and pair* then calls `POST /auth/connect/<token>` over a connection whose only
   root is that certificate: it is verified as any certificate is, its dates and its use included, for
   a name that it has, since the computer names its own addresses in it and the phone may reach it by
   another. The phone saves the host, the address, the fingerprint and that certificate, which is

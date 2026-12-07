@@ -185,7 +185,7 @@ func newModel(t *testing.T, runner *testsupport.FakeProcessRunner, logDir string
 	return model
 }
 
-// pairRaw issues a pairing link and follows it, and returns the session that it
+// pairRaw issues a pairing link and pairs with it, and returns the session that it
 // gives. It reads the session cookie whatever the status of the answer, so the
 // tests of the other calls do not depend on how the answer to a link is written.
 // TestPairingIssuesASession tests Pair itself.
@@ -198,8 +198,8 @@ func (s *testServer) pairRaw(t *testing.T) string {
 	return s.follow(t, link)
 }
 
-// follow requests a pairing link without the client and returns the session
-// cookie of the answer.
+// follow posts to a pairing link without the client, as any device that pairs
+// does, and returns the session cookie of the answer.
 func (s *testServer) follow(t *testing.T, link string) string {
 	t.Helper()
 	// The certificate of the test server is the only root, as it is for the client of the
@@ -218,7 +218,11 @@ func (s *testServer) follow(t *testing.T, link string) string {
 		CheckRedirect: noRedirects,
 	}
 	defer client.CloseIdleConnections()
-	response, err := client.Get(link)
+	request, err := http.NewRequest(http.MethodPost, link, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}

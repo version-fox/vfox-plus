@@ -300,12 +300,13 @@ func (u *upstream) unreachable(err error) *unreachableError {
 }
 
 // pairWith pairs the gateway with the instance by a token of a pairing link, and returns the session that
-// the instance gives it: the instance answers the link with the cookie of the session and no content.
+// the instance gives it: the instance answers a POST of the link with the cookie of the session and no content
+// (a GET only shows a page about the link, and uses nothing up).
 func (u *upstream) pairWith(ctx context.Context, token string) (string, error) {
 	// The address is the one that the person who is paired with the gateway gave it, to pair with it, and what
 	// it can be is narrow: HTTP or HTTPS, the path of a pairing link with a token of its pattern, no redirect
 	// followed, and nothing of the answer shown but the cookie it sets.
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.base.String()+pairingPath+token, nil) //nolint:gosec // See above.
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, u.base.String()+pairingPath+token, nil) //nolint:gosec // See above.
 	if err != nil {
 		return "", err
 	}

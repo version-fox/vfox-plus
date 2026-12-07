@@ -73,8 +73,8 @@ func TestARequestThatIsRefusedIsNotWaitedForItsBody(t *testing.T) {
 		_, _ = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n", target)
 		started := time.Now()
 		response, _ := answerWithin(t, conn, reader)
-		// What is refused: no session (401), a link that does not work (403), no such route (404) and a pairing link
-		// that is asked with a method that it does not take, which only a GET pairs by (405).
+		// What is refused: no session (401), a link that does not work (403), no such route (404) and a method that a
+		// route does not take (405).
 		if response.StatusCode != http.StatusUnauthorized && response.StatusCode != http.StatusForbidden &&
 			response.StatusCode != http.StatusNotFound && response.StatusCode != http.StatusMethodNotAllowed {
 			t.Errorf("%s: got %d", target, response.StatusCode)

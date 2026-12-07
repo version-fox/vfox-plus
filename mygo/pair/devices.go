@@ -238,7 +238,7 @@ func (r *Registry) Links() int {
 }
 
 // LinkWorks reports whether token is a pairing link that was not used and has not expired, and uses nothing up: it is
-// what a HEAD to the link is told.
+// what a GET or a HEAD of the link is told, which only look at it.
 func (r *Registry) LinkWorks(token string) bool {
 	now := r.now()
 	r.mu.Lock()

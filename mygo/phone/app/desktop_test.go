@@ -318,6 +318,11 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	status, failing := d.failures[key]
 	d.mu.Unlock()
 	if strings.HasPrefix(r.URL.Path, "/auth/connect/") {
+		// Only a POST pairs, as on the computer, and nothing else uses the link up.
+		if r.Method != http.MethodPost {
+			http.Error(w, "only a POST pairs", http.StatusMethodNotAllowed)
+			return
+		}
 		d.pair(w, strings.TrimPrefix(r.URL.Path, "/auth/connect/"))
 		return
 	}

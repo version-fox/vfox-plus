@@ -22,10 +22,12 @@
 // certificate that the application makes for itself or the user brings. The pairing
 // code of the settings is a one-time URL like `https://ADDRESS:PORT/auth/connect/TOKEN`:
 // the token works once and expires after a few minutes, and the server issues a
-// session cookie for the paired device. The session lasts a day, which the device
-// can renew, or until the device is revoked: the server records each paired device,
-// which the settings list and revoke. The Docker gateway (package gateway) and
-// the phone app pair with that server.
+// session cookie to the device that posts to it. A GET of the link, such as that of
+// a browser or of a link-preview bot, is a page that says what the link is, and uses
+// nothing up. The session lasts a day, which the device can renew, or until the
+// device is revoked: the server records each paired device, which the settings list
+// and revoke. The Docker gateway (package gateway) and the phone app pair with that
+// server.
 //
 // A paired device gets the API of the server: installed SDKs, the plugin registry,
 // tasks with live progress and logs over server-sent events, and the settings, among

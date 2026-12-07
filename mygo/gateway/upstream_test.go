@@ -25,6 +25,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/version-fox/vfox-plus/mygo/pair"
 )
 
 func TestAPairingLinkIsTakenApartForWhatItMayBeUsedFor(t *testing.T) {
@@ -186,6 +188,29 @@ func TestWhatAnInstanceAnswersToAPairingLinkThatIsNotAPairingIsSaid(t *testing.T
 		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
 			t.Errorf("%s: %v, want it to say %q", name, err, c.want)
 		}
+	}
+}
+
+// The gateway pairs with an instance by the request that pairs, a POST of its link: an instance answers a GET with a page
+// about the link, which uses nothing up and gives no session. The instance then lists the gateway, and nothing else, and
+// the link is used up.
+func TestTheGatewayPairsWithAnInstanceByAPostOfItsLink(t *testing.T) {
+	instance := startInstance(t)
+	base, token, err := parseLink(instance.link())
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := newUpstream(base, nil, nil)
+	t.Cleanup(func() { up.end(errForgotten) })
+	session, err := up.pairWith(t.Context(), token)
+	if err != nil || session == "" {
+		t.Fatalf("pairWith = %q, %v, want a session", session, err)
+	}
+	if devices := instance.server.Devices(); len(devices) != 1 || devices[0].Kind != pair.DeviceGateway {
+		t.Errorf("the instance lists %+v, want the gateway alone", devices)
+	}
+	if _, err := up.pairWith(t.Context(), token); !errors.Is(err, errRefused) {
+		t.Errorf("the link a second time: %v, want it refused", err)
 	}
 }
 

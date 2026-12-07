@@ -142,6 +142,11 @@ func application(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 
 func TestABrowserIsPairedWithTheApplicationByItsLink(t *testing.T) {
 	server := application(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/auth/connect/") && r.Method != http.MethodPost {
+			// Only a POST pairs, as at the application: a GET is a page about the link.
+			_, _ = io.WriteString(w, "the page of a pairing link")
+			return
+		}
 		switch r.URL.Path {
 		case "/auth/connect/good":
 			http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "s3", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})

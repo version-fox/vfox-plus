@@ -110,7 +110,8 @@ func TestTheLinkIsNotWaitedForWhenTheApplicationIsGoneOrTooSlow(t *testing.T) {
 // The link pairs with no content: the session is in the answer.
 func TestPairingTakesTheSessionFromTheAnswerToTheLink(t *testing.T) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/auth/connect/abc", func(w http.ResponseWriter, r *http.Request) {
+	// Only a POST pairs, as at the application.
+	mux.HandleFunc("POST /auth/connect/abc", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "vfox-plus-session", Value: "s1", Path: "/", Secure: true, HttpOnly: true})
 		w.WriteHeader(http.StatusNoContent)
 	})
