@@ -66,6 +66,14 @@ CI、开发容器及其检查（[`devcontainer.yml`](../../../.github/workflows/
 
 仓库里不放二进制文件。`vfxtool appicon mygo/phone/resources` 从应用图标的路径绘制 `icon.png` 与 `icon-foreground.png`（见[应用图标](design-system.md#应用图标)），两者都被 git 忽略。自适应图标的背景是 `#1B1268`，由 `mygo.json` 指定。CI 与[开发容器](environment.md#开发容器)在构建前写出图标。
 
+## 许可证
+
+被编进 App 的模块，其许可证要求在把程序交到人手里的地方附上它的声明，所以 App 自带这些声明。
+它们在 `licenses.txt` 里：这个文件由 `vfxtool prepare` 写进 `mygo/assets`，由 App 嵌入，设置页在
+*关于 → 开源许可*里展示它们。手机端是单独的 main 包，它编进的模块与桌面应用的不同：多了
+`makiuchi-d/gozxing` 与 `golang.org/x/xerrors`。所以 `vfxtool prepare` 既检查并列出桌面各构建的模块，
+也检查并列出 `./phone` 在 mygo 构建的每个 ABI 上的模块，一个文件供所有构建使用（[依赖](architecture.md#依赖)）。
+
 ## 签名状态
 
 安卓只会把更新装在用同一把密钥签名的应用上，遇到别的密钥会拒绝（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）。所以 vfox-plus 的每个发布版本都用**发布密钥**签名：一把密钥，存为仓库 `release` 环境里的 secret，每次发布都用它。新版本直接装在旧版本上，应用数据与电脑的配对都保留。

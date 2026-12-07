@@ -1,0 +1,86 @@
+// Copyright 2026 Han Li and contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package screens
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/version-fox/vfox-plus/mygo/assets"
+)
+
+// showsLine reports whether a text of the frame has the line in it: the licenses are
+// shown in pieces of several lines.
+func showsLine(tt *ui.Tester, line string) bool {
+	return slices.ContainsFunc(tt.Texts(), func(text string) bool { return strings.Contains(text, line) })
+}
+
+// The app is given to people with the licenses of what it is built from, and shows them
+// where the settings are, as the desktop application does: the notice of a module that
+// no screen shows reaches nobody.
+func TestTheSettingsShowTheLicensesOfEverythingTheAppIsBuiltFrom(t *testing.T) {
+	embedded, err := assets.Files.ReadFile("licenses.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(string(embedded), "\r", ""), "\n"), "\n")
+	first, last := lines[0], lines[len(lines)-1]
+
+	f := settingsServer(t)
+	root, tt := settingsWindow(t, f)
+	settingsWaitSections(t, tt)
+	// The group is the last of the tab.
+	tt.Scroll(240, 450, 0, 6000)
+	settle(tt)
+	for _, want := range []string{"About", "Open-source licenses"} {
+		if !tsHas(tt, want) {
+			t.Fatalf("the settings have no %q; the frame shows %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Open-source licenses"); err != nil {
+		t.Fatalf("Click(Open-source licenses): %v", err)
+	}
+	settle(tt)
+	if !root.env.HasDialog() {
+		t.Fatalf("the row opened no dialog; the frame shows %q", tt.Texts())
+	}
+	if !showsLine(tt, first) {
+		t.Errorf("the licenses do not start with %q; the frame shows %q", first, tt.Texts())
+	}
+	tsShot(t, tt, "settings-licenses")
+
+	// Scrolled to the end, the dialog shows the end of the file: nothing is left out of its pieces.
+	for range 40 {
+		tt.Scroll(240, 450, 0, 100000)
+		settle(tt)
+		if showsLine(tt, last) {
+			break
+		}
+	}
+	if !showsLine(tt, last) {
+		t.Errorf("the licenses do not end with %q; the frame shows %q", last, tt.Texts())
+	}
+
+	if !pressDialog(root, tt, "Close") {
+		t.Fatalf("the dialog has no Close; the frame shows %q", tt.Texts())
+	}
+	settle(tt)
+	if root.env.HasDialog() {
+		t.Errorf("the licenses stay after Close; the frame shows %q", tt.Texts())
+	}
+}

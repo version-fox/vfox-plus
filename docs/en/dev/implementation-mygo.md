@@ -295,7 +295,8 @@ the Go standard library, of the ports and of the icons are installed as
 application ([`NOTICE.txt`](../../../mygo/NOTICE.txt) holds the notices of the ports; the rest
 is collected by `vfxtool golicenses` for every build that ships, the Windows packages and
 the phone app among them, and it fails on a license that is not compatible with the Apache
-License 2.0: see [Dependencies](architecture.md#dependencies)).
+License 2.0: see [Dependencies](architecture.md#dependencies)). The phone app shows the
+same file in its settings ([Licenses](packaging-android.md#licenses)).
 
 The package depends on GTK 3 (which brings GLib, Pango, Cairo and the rest of
 what mygo loads), fontconfig and a font (`fonts-ubuntu` or `fonts-noto-core`),

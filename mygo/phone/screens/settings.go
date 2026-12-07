@@ -35,6 +35,7 @@ func (r *Root) settingsTab(k kit.Ctx) {
 				r.settingsConnectionSection(k)
 				r.settingsAppSection(k)
 				r.settingsConfigSection(k)
+				r.settingsAboutSection(k)
 			})
 		})
 	})

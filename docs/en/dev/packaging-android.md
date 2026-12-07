@@ -104,6 +104,17 @@ The repository holds no binary files. `vfxtool appicon mygo/phone/resources` dra
 background of the adaptive icon is `#1B1268`, which `mygo.json` names. CI and the
 [dev container](environment.md#the-dev-container) write the icons before they build.
 
+## Licenses
+
+The license of a module that the app compiles in asks for its notice where the app is given to
+people, so the app carries them. `licenses.txt`, which `vfxtool prepare` writes into
+`mygo/assets` and the app embeds, holds them, and the Settings tab shows them under
+*About → Open-source licenses*. The phone app is a main package of its own, and the modules that it
+compiles in are not those of the desktop application: it adds `makiuchi-d/gozxing` and
+`golang.org/x/xerrors`. So `vfxtool prepare` checks and lists the modules of `./phone` for each ABI
+that mygo builds, as well as those of the desktop builds, and one file serves every build
+([Dependencies](architecture.md#dependencies)).
+
 ## Signing status
 
 Android installs an update only over an app that is signed with the same key, and it
