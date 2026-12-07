@@ -16,6 +16,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -43,7 +44,9 @@ type Files interface {
 	TemporaryCopy(root, name string, content []byte) (path string, dispose func(), err error)
 	// Append adds content to the end of the file at path and leaves what the file
 	// holds as it is. A missing file is made, with the directories that are
-	// missing, for the user only.
+	// missing, for the user only. It adds all of content or none: a write that
+	// fails leaves the file as it was, and a missing file missing, instead of
+	// with a part of content, which for a startup file is half of a line.
 	Append(path string, content []byte) error
 }
 
@@ -116,17 +119,43 @@ func (LocalFiles) TemporaryCopy(root, name string, content []byte) (string, func
 }
 
 // Append implements Files. The file is opened to append, so that a link, such as
-// a startup file that a dotfile manager keeps elsewhere, is written through.
+// a startup file that a dotfile manager keeps elsewhere, is written through. A
+// write that fails, as on a full disk, may have written a part of content: the
+// file is then cut back to the size that it had, or removed where this call made
+// it, so that no half of a line is left in it.
 func (LocalFiles) Append(name string, content []byte) error {
 	if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
 		return err
+	}
+	// What the file holds before, asked by its name: a file that is open to append has
+	// not the right to say its size on every system. A link that leads nowhere is not
+	// missing: its file is made, and cut back, but the link stays.
+	_, missing := os.Lstat(name)
+	made := errors.Is(missing, fs.ErrNotExist)
+	var size int64
+	if info, err := os.Stat(name); err == nil {
+		size = info.Size()
 	}
 	file, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) //nolint:gosec // A startup file that the user asked to change.
 	if err != nil {
 		return err
 	}
 	_, err = file.Write(content)
-	return errors.Join(err, file.Close())
+	if err = errors.Join(err, file.Close()); err != nil {
+		if undone := putBack(name, size, made); undone != nil {
+			err = fmt.Errorf("%w (and %s could not be put back as it was: %w)", err, name, undone)
+		}
+	}
+	return err
+}
+
+// putBack undoes a write that failed to the file called name: it is cut back to
+// size, what it held, or removed where the write made it.
+func putBack(name string, size int64, made bool) error {
+	if made {
+		return os.Remove(name)
+	}
+	return os.Truncate(name, size)
 }
 
 // CopyName is the name of the copy of the file called name: the last element of

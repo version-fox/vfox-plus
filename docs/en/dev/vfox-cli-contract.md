@@ -889,7 +889,10 @@ Activation changes files only when a person asks for it and confirms it:
   who added it and the line to the startup file, makes the file and its folders
   where they are missing, keeps what the file holds, its encoding (UTF-16 as
   Windows PowerShell writes it) and its line endings (CRLF for a new profile on
-  Windows), and does nothing where the shell activates vfox already. The line is the
+  Windows), and does nothing where the shell activates vfox already. A write that
+  fails, as on a full disk, leaves the file as it was, in another environment too: what
+  was written of the line is cut off again, and a file that the write made is removed,
+  so that no half of a line is left to make every new shell fail. The line is the
   one that [finding shells](#finding-shells) shows (`command`), whatever a client sends:
   calling vfox by its path where a new shell would not find it by its name.
 - For Nushell, it runs `nu --no-config-file` with the once command, after

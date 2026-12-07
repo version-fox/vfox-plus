@@ -668,7 +668,8 @@ Linux 的包管理器按 `/etc/os-release`（否则 `/usr/lib/os-release`）的 
 
 - Bash、Zsh、fish 与 PowerShell：在启动文件末尾追加一条说明谁添加的注释和命令行；文件及其文件夹缺失时创建，保留原内容、
   编码（Windows PowerShell 写出的 UTF-16）与换行符（Windows 上新建的 profile 用 CRLF）；shell 已激活 vfox 时什么都不做。
-  这一行就是[查找 Shell](#查找-shell) 展示的那一行（`command`），不论客户端发来什么：新开的 shell 找不到按名字调用的 vfox 时，按路径调用它。
+  写入失败（如磁盘已满）时，文件保持原样，其他环境里也一样：已写入的那一部分会被截去，写入时新建的文件会被删除，
+  不会留下半行让每个新开的 shell 都报错。这一行就是[查找 Shell](#查找-shell) 展示的那一行（`command`），不论客户端发来什么：新开的 shell 找不到按名字调用的 vfox 时，按路径调用它。
 - Nushell：先 `mkdir $nu.default-config-dir`，并让 `config.nu` 以换行结束（否则 vfox 追加的注释会接在最后一行后面），
   再用 `nu --no-config-file` 运行一次性命令，vfox 所在目录排在 `PATH` 最前。`vfox.nu` 缺失时只重新写脚本，不动 `config.nu`。
 - Clink：什么都不改，由用户把脚本复制进目录。
