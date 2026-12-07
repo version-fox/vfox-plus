@@ -65,6 +65,10 @@ spaces = "20 || 22"
 option = "--all"
 at = "1@2"
 "a b" = "1"
+"my+test" = "1.0.0"
+"my.test" = "1.0.0"
+MyTest = "1.0.0"
+1abc = "1.0.0"
 nodejs = "24.11.1"
 java = { version = "21.0.8+9-tem" }
 `))
@@ -75,6 +79,8 @@ java = { version = "21.0.8+9-tem" }
 		"gradle": vfox.RefusedPath, "testsdk": vfox.RefusedPath, "windows": vfox.RefusedPath, "parent": vfox.RefusedPath,
 		"../../x": vfox.RefusedPath, "spaces": vfox.RefusedName, "option": vfox.RefusedName, "at": vfox.RefusedName,
 		"a b": vfox.RefusedName, "nodejs": "", "java": "",
+		// Names of plugins that vfox cannot store.
+		"my+test": vfox.RefusedName, "my.test": vfox.RefusedName, "MyTest": vfox.RefusedName, "1abc": vfox.RefusedName,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("%#v", got)

@@ -147,7 +147,11 @@
   },
   "additionalProperties": false,
   "$defs": {
-    "pluginName": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" },
+    "pluginName": {
+      "description": "The name of a plugin as vfox can store it: a lower-case letter, then lower-case letters, digits, _ and -, 64 bytes at most (docs/en/dev/vfox-cli-contract.md#process).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+    },
     "name": { "type": "string", "minLength": 1, "maxLength": 128 },
     "versionName": {
       "description": "An argument of vfox search: no leading dash, no spaces and no @.",

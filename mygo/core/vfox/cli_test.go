@@ -526,11 +526,54 @@ func TestNameValidation(t *testing.T) {
 			t.Errorf("expected an error for %q %q", name, version)
 		}
 	}
-	if !vfox.IsValidPluginName("my-sdk.2") || vfox.IsValidPluginName("-x") {
+	if !vfox.IsValidPluginName("my-sdk_2") || vfox.IsValidPluginName("-x") {
 		t.Error("name validation is wrong")
 	}
 	if err := cli.SetConfig("proxy..url", "x"); err == nil {
 		t.Error("expected an error for a malformed key")
+	}
+}
+
+// vfox 1.1.0 takes plugin names and aliases that it cannot store: it writes the
+// name as a bare key into .vfox.toml, where `+` makes the file unreadable for every
+// later `vfox use` and `.` makes a table, and it looks a plugin up in lower case.
+// No command hands vfox such a name; the names of versions, which vfox stores
+// elsewhere, keep their rule.
+func TestNoCommandHandsVfoxAPluginNameThatItCannotStore(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	cli := vfox.NewClient(runner, testConfig())
+	cli.SetVersion("1.1.0")
+	for _, name := range []string{"my+test", "my.test", "MyTest", "1abc", "a..b"} {
+		for operation, call := range map[string]func() error{
+			"add":                func() error { _, err := cli.AddPlugin(name, "", ""); return err },
+			"add an alias":       func() error { _, err := cli.AddPlugin("", "/tmp/p.lua", name); return err },
+			"add as":             func() error { _, err := cli.AddPlugin("nodejs", "", name); return err },
+			"install":            func() error { _, err := cli.Install(name, "1.0.0"); return err },
+			"use":                func() error { _, err := cli.Use(name, "1.0.0", core.UseScopeGlobal, ""); return err },
+			"link":               func() error { _, err := cli.Link(name, "1.0.0", "/opt/x", false); return err },
+			"remove":             func() error { _, err := cli.RemovePlugin(name); return err },
+			"search":             func() error { _, err := cli.SearchVersions(name); return err },
+			"info":               func() error { _, err := cli.PluginInfo(name); return err },
+			"alias of a version": func() error { _, err := cli.AliasSet(name, "lts", "1.0.0"); return err },
+		} {
+			if err := call(); err == nil || !strings.HasPrefix(err.Error(), "Not a valid plugin name: ") && !strings.HasPrefix(err.Error(), "Not a valid alias: ") {
+				t.Errorf("%s %q: %v", operation, name, err)
+			}
+		}
+	}
+	if calls := runner.Invocations(); len(calls) != 0 {
+		t.Errorf("vfox ran: %+v", calls)
+	}
+	// What vfox stores well: a plugin of letters, digits, `_` and `-`, and the names
+	// of versions, aliases of versions too, which vfox keeps in YAML.
+	if command, err := cli.AddPlugin("", "/tmp/p.lua", "my_test-2"); err != nil || command.CommandLine() != "vfox add --source /tmp/p.lua --alias my_test-2" {
+		t.Errorf("%+v %v", command, err)
+	}
+	if command, err := cli.AliasSet("java", "lts.21", "21.0.8+9-tem"); err != nil || command.CommandLine() != "vfox alias set java lts.21 21.0.8+9-tem" {
+		t.Errorf("%+v %v", command, err)
+	}
+	if command, err := cli.Link("java", "21.0.8+9.system", "/opt/jdk", false); err != nil || command.CommandLine() != "vfox link java@21.0.8+9.system /opt/jdk" {
+		t.Errorf("%+v %v", command, err)
 	}
 }
 

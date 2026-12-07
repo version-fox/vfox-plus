@@ -37,8 +37,11 @@ import (
 var SessionVariables = []string{"__VFOX_SHELL", "__VFOX_PID", "__VFOX_CURTMPPATH", "__VFOX_INITIALIZED"}
 
 var (
-	namePattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
-	configKeyPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$`)
+	// versionNamePattern is a name that vfox stores for a version: a linked
+	// version, and an alias of a version. A plugin has a rule of its own (see
+	// core.IsValidPluginName).
+	versionNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+	configKeyPattern   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$`)
 )
 
 // VfoxLaunchConfig is how vfox processes are launched.
@@ -128,9 +131,11 @@ func VfoxEnvironment(config VfoxLaunchConfig, hookShell bool) map[string]string 
 	return environment
 }
 
-// IsValidPluginName reports whether name is accepted as a plugin name or alias.
+// IsValidPluginName reports whether name is accepted as the name of a plugin, or
+// as the alias that a plugin is added as: what vfox can store (see
+// core.IsValidPluginName).
 func IsValidPluginName(name string) bool {
-	return namePattern.MatchString(name)
+	return core.IsValidPluginName(name)
 }
 
 // Client drives the vfox CLI.
@@ -911,9 +916,10 @@ func scopeDirectory(scope core.UseScope, projectDirectory string) (string, error
 	return "", errors.New("A project directory is required for the project scope") //nolint:staticcheck // Shown to the user as it is.
 }
 
-// checkName rejects names that vfox could mistake for flags or that contain
-// separators. Arguments never pass through a shell, so this only guards
-// against option injection and typos.
+// checkName rejects a name of a plugin that vfox cannot store, which takes in
+// what vfox could mistake for a flag or for a separator. Arguments never pass
+// through a shell, so this guards against option injection, typos, and a name
+// that damages the configuration of vfox (see core.IsValidPluginName).
 func checkName(name string) (string, error) {
 	if !IsValidPluginName(name) {
 		return "", fmt.Errorf("Not a valid plugin name: %s", name) //nolint:staticcheck // Shown to the user as it is.
@@ -921,11 +927,12 @@ func checkName(name string) (string, error) {
 	return name, nil
 }
 
-// checkAlias rejects alias names the same way plugin names are rejected:
-// an alias is used where a version is used (`vfox use java@j17`), so it must
-// not look like a flag or contain separators.
+// checkAlias rejects an alias of a version that does not look like the name of a
+// version: an alias is used where a version is used (`vfox use java@j17`), so it
+// must not look like a flag or contain separators. vfox keeps them in YAML, which
+// stores any of them.
 func checkAlias(alias string) (string, error) {
-	if !IsValidPluginName(alias) {
+	if !versionNamePattern.MatchString(alias) {
 		return "", fmt.Errorf("Not a valid alias: %s", alias) //nolint:staticcheck // Shown to the user as it is.
 	}
 	return alias, nil

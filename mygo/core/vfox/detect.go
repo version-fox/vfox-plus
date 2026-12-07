@@ -241,5 +241,5 @@ func parseDetectedLine(sdk, line string) (DetectedInstall, bool) {
 // directory (`vfox link <sdk>@<name> <path>`): it becomes the name of a folder
 // and is typed in commands, and `latest` means the newest release.
 func IsValidLinkName(name string) bool {
-	return namePattern.MatchString(name) && name != "latest"
+	return versionNamePattern.MatchString(name) && name != "latest"
 }

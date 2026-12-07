@@ -78,9 +78,10 @@ A profile is a JSON object of at most 256 KiB:
 }
 ```
 
-`plugin` names the plugin of a file of the user or of the directory; the file
-that a plugin ships may leave it out, since it describes the plugin that it is
-in. Unknown fields are ignored, so that a newer file stays readable. A part that
+`plugin` names the plugin of a file of the user or of the directory, by a name
+that vfox can store (`^[a-z][a-z0-9_-]*$`, 64 bytes at most; see the
+[vfox CLI contract](vfox-cli-contract.md#process)); the file that a plugin ships
+may leave it out, since it describes the plugin that it is in. Unknown fields are ignored, so that a newer file stays readable. A part that
 cannot be read costs only itself: a bad item its item, a section with nothing
 good in it that section, which then comes from the next source.
 

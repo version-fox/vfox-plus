@@ -28,13 +28,25 @@ it has and changes nothing with it.
   Unix, so that nothing that it starts can ask in the terminal of the application,
   and [cancelling](#cancelling) ends all of it.
 - Read standard output and standard error as UTF-8, replacing malformed bytes.
-- Validate user-provided values before passing them: plugin names match
-  `^[A-Za-z0-9][A-Za-z0-9._+-]*$`; versions must not start with `-`, must not
+- Validate user-provided values before passing them: the names of plugins, and
+  the aliases that plugins are added as, match `^[a-z][a-z0-9_-]*$` and have 64
+  bytes at most (`core.IsValidPluginName`, which the profiles, their schema and the
+  folders of the plugins that are read take too); versions must not start with `-`, must not
   contain white space of any script (the no-break space and the vertical tab
   too), a control character (NUL, escape) or `@`, and must not be a path, that
   is, hold no `/` and no `\` and not be `.` or `..`; configuration keys are
   dot-separated identifiers.
   This prevents option injection such as a plugin called `--all`.
+- vfox 1.1.0 takes names of plugins that it cannot store: it writes the name as a
+  bare key into `.vfox.toml`, where a `+` makes the file unreadable for every later
+  `vfox use` and a `.` makes a table of its own, and looks a plugin up by its name
+  in lower case, so that one with capitals is never found again
+  ([version-fox/vfox#883](https://github.com/version-fox/vfox/issues/883)). A
+  later vfox refuses a name that is not a letter followed by letters, digits, `_`
+  and `-`. The application asks for that, in lower case, of whatever names a
+  plugin: a name from the user, a profile, a project file or another device.
+  Names of versions, linked ones and the aliases of versions among them, which
+  vfox stores elsewhere, keep `^[A-Za-z0-9][A-Za-z0-9._+-]*$`.
 - A version that is a path would take folders of the user with it. vfox 1.1.0
   joins a version into the paths of its folders as it is and removes the folder
   of a version before it installs it
@@ -269,7 +281,7 @@ instead of OpenJDK from jdk.java.net, which is what it lists without an argument
 (on Linux for loong64 `loongnix`, `lnxabi1` and `lnxabi2`). vfox caches the answer
 once per list of arguments. The application passes one argument, taken from the
 choices of the [profile](architecture.md#plugin-profiles) of the plugin, and none for the
-default. Each argument is checked like a plugin name is: not empty, not starting
+default. Each argument is checked: not empty, not starting
 with `-`, without whitespace or control characters. The list of `java all` has 2,683
 entries, the notes have the forms `LTS`, `JavaFX` and `LTS, JavaFX`, and the
 version names carry the distribution: `21.0.12.1+1-tem`, `25.0.4+9-librca-fx`.

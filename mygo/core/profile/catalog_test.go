@@ -166,6 +166,9 @@ func TestAnIndexThatCannotBeTrustedIsRefused(t *testing.T) {
 	for _, content := range []string{
 		`{`, `{"schema": 3, "plugins": {}}`, `{"schema": 2, "plugins": {"../x": "` + strings.Repeat("0", 64) + `"}}`,
 		`{"schema": 2, "plugins": {"x": "abc"}}`,
+		// A plugin that vfox cannot store has no profile either.
+		`{"schema": 2, "plugins": {"My.Plugin": "` + strings.Repeat("0", 64) + `"}}`,
+		`{"schema": 2, "plugins": {"x+y": "` + strings.Repeat("0", 64) + `"}}`,
 	} {
 		if _, err := ParseIndex([]byte(content)); err == nil {
 			t.Errorf("ParseIndex(%s) succeeded", content)
