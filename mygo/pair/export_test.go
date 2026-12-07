@@ -29,3 +29,17 @@ func SetPatience(load, margin time.Duration) (restore func()) {
 func Routes(s *Server) (server, environment []string) {
 	return s.routes.Patterns(), s.environmentRoutes.Patterns()
 }
+
+// WithClock is options with the time that the links and the sessions go by.
+func WithClock(options Options, now func() time.Time) Options {
+	options.now = now
+	return options
+}
+
+// SetHeartbeat makes the streams of events say that they are there every interval, until the function that it returns
+// is called.
+func SetHeartbeat(interval time.Duration) (restore func()) {
+	previous := heartbeat
+	heartbeat = interval
+	return func() { heartbeat = previous }
+}

@@ -126,6 +126,8 @@ type Options struct {
 	limits BodyLimits
 	// idle is how long a connection without a request stays open, IdleTimeout when zero.
 	idle time.Duration
+	// now is the time that the links and the sessions go by, time.Now when nil (see RegistryOptions.Now).
+	now func() time.Time
 }
 
 // Server is a pairing server. Create it with NewServer, hand out links with
@@ -187,6 +189,7 @@ func NewServer(options Options) (*Server, error) {
 		crossOrigin: http.NewCrossOriginProtection(),
 		registry: NewRegistry(RegistryOptions{
 			Cookie: sessionCookie, TokenTTL: options.TokenTTL, SessionTTL: options.SessionTTL, RenewGrace: options.RenewGrace,
+			Now: options.now,
 		}),
 		workspace: options.Workspace,
 		control:   options.Control,
@@ -220,6 +223,7 @@ func NewServer(options Options) (*Server, error) {
 	mux.HandleFunc("/api/vfox/installer", server.serveInstaller)
 	mux.HandleFunc("/api/theme", server.serveTheme)
 	mux.HandleFunc("/api/events", server.serveEvents)
+	mux.HandleFunc("/api/", server.serveNoSuchEndpoint)
 	server.routeEnvironments(mux)
 	server.routes = mux
 	limits := options.limits
@@ -380,6 +384,16 @@ func (s *Server) serveToken(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	writeJSON(writer, map[string]string{"url": s.publicURL(request, token)})
+}
+
+// serveNoSuchEndpoint answers a path of the API that is no route of the server, as the routes answer, in JSON: a paired
+// device is told that there is no such route (404 noSuchEndpoint), which a client that is newer than the server asks for,
+// and anyone else that they are not paired, as on every route.
+func (s *Server) serveNoSuchEndpoint(writer http.ResponseWriter, request *http.Request) {
+	if !s.requireSession(writer, request) {
+		return
+	}
+	refuse(writer, http.StatusNotFound, CodeNoSuchEndpoint, "No such endpoint.")
 }
 
 // refuseInvitation answers why no pairing link was made for a device.

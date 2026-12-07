@@ -105,8 +105,10 @@ type pairedDevice struct {
 // session is what a request that carries a session that lasts knows of it.
 type session struct {
 	device string
-	// expires is when the session of the request ends, zero for one that lasts as long as the server.
+	// expires is when the session of the request ends by now, the clock of the registry, and is zero for one that lasts as
+	// long as the server.
 	expires time.Time
+	now     func() time.Time
 	// revoked is closed once its device is revoked.
 	revoked <-chan struct{}
 }
@@ -117,9 +119,13 @@ func (s session) over() bool {
 	case <-s.revoked:
 		return true
 	default:
-		return !s.expires.IsZero() && !time.Now().Before(s.expires)
+		return !s.expires.IsZero() && !s.now().Before(s.expires)
 	}
 }
+
+// left is how long the session lasts from now, by the clock of the registry, which goes on while the computer sleeps: a
+// timer of this length, which does not, ends late by as long as the computer slept.
+func (s session) left() time.Duration { return s.expires.Sub(s.now()) }
 
 // errInviterGone means that the device that asked for a link was revoked meanwhile.
 var errInviterGone = errors.New("pair: the device that asked for a link is paired no longer")
@@ -142,7 +148,10 @@ type Registry struct {
 	// ttl is how long a link works, sttl how long a session lasts unless it is renewed (as long as the registry where it
 	// is zero), and grace how long the session that a renewal replaced is still accepted.
 	ttl, sttl, grace time.Duration
-	// now is the time that the links and the sessions go by.
+	// now is the time that the links and the sessions go by: the wall clock, without the reading of the monotonic clock
+	// that time.Now has. Go compares two times by that reading where both have one, and the monotonic clock of Linux and
+	// macOS stops while the computer sleeps: a link of five minutes, a session of a day and the grace of a renewal would
+	// last as long again as the computer slept.
 	now func() time.Time
 
 	mu sync.Mutex
@@ -165,14 +174,15 @@ type RegistryOptions struct {
 	SessionTTL time.Duration
 	// RenewGrace is how long the session that a renewal replaced is still accepted, DefaultRenewGrace when zero.
 	RenewGrace time.Duration
-	// Now is the time that the links and the sessions go by, time.Now when nil: the tests move it.
+	// Now is the time that the links and the sessions go by, time.Now when nil: the tests move it. Its times are taken
+	// without their reading of the monotonic clock (see Registry.now).
 	Now func() time.Time
 }
 
 // NewRegistry makes the record of a server that no device is paired with.
 func NewRegistry(options RegistryOptions) *Registry {
 	r := &Registry{
-		cookie: options.Cookie, ttl: options.TokenTTL, sttl: options.SessionTTL, grace: options.RenewGrace, now: options.Now,
+		cookie: options.Cookie, ttl: options.TokenTTL, sttl: options.SessionTTL, grace: options.RenewGrace,
 		tokens: map[string]invitation{}, devices: map[string]*pairedDevice{}, sessions: map[string]*pairedDevice{},
 	}
 	if r.ttl <= 0 {
@@ -181,9 +191,11 @@ func NewRegistry(options RegistryOptions) *Registry {
 	if r.grace <= 0 {
 		r.grace = DefaultRenewGrace
 	}
-	if r.now == nil {
-		r.now = time.Now
+	now := options.Now
+	if now == nil {
+		now = time.Now
 	}
+	r.now = func() time.Time { return now().Round(0) }
 	return r
 }
 
@@ -325,7 +337,7 @@ func (r *Registry) authenticate(request *http.Request) (session, bool) {
 		return session{}, false
 	}
 	device.LastSeen = now
-	return session{device: device.ID, expires: r.expiresAt(issued), revoked: device.revoked}, true
+	return session{device: device.ID, expires: r.expiresAt(issued), now: r.now, revoked: device.revoked}, true
 }
 
 // seen notes that the device with id was heard of, such as by a stream that it reads.

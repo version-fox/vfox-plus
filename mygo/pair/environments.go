@@ -148,6 +148,7 @@ func (s *Server) routeEnvironments(mux *Mux) {
 	environment.HandleFunc("/api/system", s.serveSystem)
 	environment.HandleFunc("/api/shells", s.serveShells)
 	environment.HandleFunc("/api/vfox/installer", s.serveInstaller)
+	environment.HandleFunc("/api/", s.serveNoSuchEndpoint)
 	mux.HandleFunc("/api/environments", s.serveEnvironments)
 	mux.HandleFunc("/api/environments/refresh", s.serveDiscover)
 	mux.HandleFunc("/api/environments/{environment}/start", s.serveStartEnvironment)

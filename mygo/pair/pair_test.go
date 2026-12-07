@@ -215,3 +215,32 @@ func TestTheServerServesNoPage(t *testing.T) {
 		}
 	}
 }
+
+// A path of the API that is no route is answered as the routes answer, in JSON with a code: a paired device is told that
+// there is no such route, as a client that is newer than the server is, and anyone else that they are not paired, as on
+// every route. So it is under the routes of an environment.
+func TestAPathOfTheAPIThatIsNoRouteIsAnsweredInJSON(t *testing.T) {
+	server := testServer(t)
+	session := webSession(t, server)
+	for _, path := range []string{"/api/nothing", "/api/", "/api/inventory/more", "/api/environments/local/nothing", "/api/sdks/nodejs/nothing"} {
+		for cookie, want := range map[string]struct {
+			status int
+			code   string
+		}{
+			session: {http.StatusNotFound, pair.CodeNoSuchEndpoint},
+			"":      {http.StatusUnauthorized, pair.CodeNotPaired},
+		} {
+			response := request(t, server.BaseURL()+path, cookie)
+			body, err := io.ReadAll(response.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var refusal pair.Refusal
+			if response.StatusCode != want.status || !strings.HasPrefix(response.Header.Get("Content-Type"), "application/json") ||
+				json.Unmarshal(body, &refusal) != nil || refusal.Code != want.code {
+				t.Errorf("%s (paired: %t) answers %d %s %q, want %d %s in JSON", path, cookie != "", response.StatusCode,
+					response.Header.Get("Content-Type"), body, want.status, want.code)
+			}
+		}
+	}
+}

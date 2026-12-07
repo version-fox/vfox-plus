@@ -154,6 +154,10 @@ func (e event) data() []byte {
 	return []byte("{}")
 }
 
+// heartbeat is how often a stream of events says that it is there, which keeps proxies from closing a connection that is
+// quiet, and lets a client tell a computer that is gone.
+var heartbeat = 25 * time.Second
+
 // serveEvents streams task, inventory, vfox, projects, system, environments and
 // web changes to the web interface. Each message is `event: <kind>\ndata:
 // {…}\n\n`; the data names the environment of an inventory, vfox, projects or
@@ -161,6 +165,10 @@ func (e event) data() []byte {
 // browser refetches what changed. A heartbeat comment keeps proxies from closing
 // idle connections. The stream ends when the session that opened it ends: when it
 // expires, even where it was renewed meanwhile, and when its device is revoked.
+//
+// The timer of the expiry goes by the monotonic clock, which stops while the computer sleeps, and the session by the wall
+// clock (see Registry.now): every heartbeat looks at the session too, so that a stream that the computer slept through
+// the end of ends within a heartbeat of its waking.
 func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) {
 	paired, ok := s.pairedSession(writer, request)
 	if !ok {
@@ -177,7 +185,7 @@ func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) 
 	}
 	var expired <-chan time.Time
 	if !paired.expires.IsZero() {
-		timer := time.NewTimer(time.Until(paired.expires))
+		timer := time.NewTimer(paired.left())
 		defer timer.Stop()
 		expired = timer.C
 	}
@@ -221,8 +229,8 @@ func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) 
 	if !send(event{kind: "hello"}) {
 		return
 	}
-	heartbeat := time.NewTicker(25 * time.Second)
-	defer heartbeat.Stop()
+	beat := time.NewTicker(heartbeat)
+	defer beat.Stop()
 	for {
 		select {
 		case <-request.Context().Done():
@@ -241,7 +249,10 @@ func (s *Server) serveEvents(writer http.ResponseWriter, request *http.Request) 
 					return
 				}
 			}
-		case <-heartbeat.C:
+		case <-beat.C:
+			if paired.over() {
+				return
+			}
 			if _, err := fmt.Fprintf(writer, ": ping\n\n"); err != nil {
 				return
 			}

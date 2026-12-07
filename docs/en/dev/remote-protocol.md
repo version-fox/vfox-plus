@@ -21,7 +21,10 @@ the API only. The web interface is a single page that the gateway serves (see
 - A **session** cookie authenticates every route except `/auth/connect/*`. A session lasts 24 hours
   from the pairing, or from its renewal (`POST /api/session/renew`, see [Devices](#devices)), and ends
   sooner when its device is revoked, when other devices are turned off or the port changes, and when the
-  application quits or starts again. An ended session answers 401 and must pair again.
+  application quits or starts again. An ended session answers 401 and must pair again. Links and sessions go by
+  the wall clock of the computer: the time that it sleeps counts, so a session that would end in the night has
+  ended when the computer wakes in the morning (Go compares two readings of `time.Now` by its monotonic clock,
+  which stops during a sleep on Linux and macOS, so the server takes its times without that reading).
 - State-changing routes additionally refuse the cross-origin requests of
   browsers, with the cross-origin protection of `net/http`: a request whose
   `Sec-Fetch-Site` is not `same-origin` (or `none`), or, without that header,
@@ -663,7 +666,9 @@ that is silent for 65 seconds as broken (see [the phone app](#the-phone-app)).
 
 A stream ends when the session that opened it ends: when that session would expire, even if the device renewed it
 meanwhile (a renewal ends nothing that is open, and a client that reads on connects again with its new session), and at
-once when its device is revoked. The client that asks again is told 401 if the session is gone.
+once when its device is revoked. The client that asks again is told 401 if the session is gone. The timer of a stream
+stops while the computer sleeps, and the session does not, so every heartbeat looks at the session too: a stream whose
+session ended during a sleep ends within 25 seconds of the computer waking.
 
 ## Errors
 
@@ -680,6 +685,10 @@ that a code that is new needs no new client, and a client that reads `error` alo
 still works. The web interface has words in both languages for every code below, and a test of the server keeps its
 list the same as this one (`mygo/pair/refusal.go`). The phone app has the same words (`mygo/phone/i18n/phone_refusals.go`),
 and a test of it keeps its codes, and the values that their words name, the same as the server's.
+
+A path under `/api/` that is no route is answered the same way: `404` `noSuchEndpoint` for a paired device, as a client
+that is newer than the server is told, and `401` `notPaired` for anyone else, as every route answers them; so is one
+under the routes of an [environment](#environments).
 
 A reverse proxy, a tunnel or the gateway may stand between the client and the server, and what a proxy answers on its
 own is not this JSON: the page of an error, a line of plain text, a page that asks for a sign-in in place of a `200`, or
@@ -922,7 +931,7 @@ instance it is a client, as the phone app is: a pairing link that a person paste
 | `POST /gateway/forget` | the gateway | The answer to the question: forgets the instance and the session at it; `303` to `/`. |
 | `POST /gateway/revoke` | the gateway | `id`, from the list of the paired browsers of the page: ends the session of that browser, and of the browsers that were paired with a link that it made, with the links that they made. `303` to `/`; where the browser that asks ended its own session (*Sign out*), with its cookie taken away. An ID that no browser has ends nothing. |
 | `POST /gateway/language` | the gateway | A page that is the answer to a form, shown again in the language that `?lang=` of the request says: `page` (`trust` or `invite`) with the fields that the page carries (`link`, and for `trust` `fingerprint`). It pairs with nothing and makes no link; any other page is `303` to `/`. |
-| `GET /app` | the gateway | The single page of the interface, for a browser that is paired with the gateway while the gateway holds a session at an instance: `200`, `Cache-Control: no-store`, and no request to the instance (the page makes its calls to `/api/*`). Any other browser is redirected to `/` (`302`). `GET` and `HEAD`; another method answers `405` with `Allow: GET, HEAD`. |
+| `GET /app` | the gateway | The single page of the interface, for a browser that is paired with the gateway while the gateway holds a session at an instance: `200`, `Cache-Control: no-store`, and no request to the instance (the page makes its calls to `/api/*`). No page may frame it (`Content-Security-Policy: frame-ancestors 'none'`: the cookie of the session, `SameSite=Lax`, keeps a frame of another site out, but not one of the same site, such as another port of the host), its type is not sniffed (`X-Content-Type-Options: nosniff`), and it sends no `Referer` (`Referrer-Policy: no-referrer`). Any other browser is redirected to `/` (`302`). `GET` and `HEAD`; another method answers `405` with `Allow: GET, HEAD`. |
 | `GET /manifest.webmanifest` | the gateway | The web app manifest of the page, to any browser, with no session. `GET` and `HEAD`; another method answers `405` with `Allow: GET, HEAD`. |
 | `/api/session/renew` | the gateway | Refused to a paired browser, whatever the method: `403` `gatewayRenews`. The session at the instance is the gateway's, which renews it by itself (see below), and one that a browser renewed would be taken from the gateway. |
 | `/api/*` | the instance | Forwarded with the session of the gateway. |

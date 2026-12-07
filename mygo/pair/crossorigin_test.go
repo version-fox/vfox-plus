@@ -15,6 +15,7 @@
 package pair_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -71,11 +72,12 @@ func TestStateChangingRoutesRefuseCrossOriginBrowsers(t *testing.T) {
 	}
 }
 
-// served is a path that a route of the server serves, and the methods by which a request for it changes something on
-// the computer.
+// served is a path that a route of the server serves, the methods by which a request for it changes something on the
+// computer, and the code of the refusal of the other methods that are not safe: methodNotAllowed (405) when it is empty.
 type served struct {
 	path    string
 	changes []string
+	refusal string
 }
 
 // unsafe are the methods that are not safe: a browser sends them across sites, and the cross-origin protection of
@@ -120,39 +122,42 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 		"/auth/connect/": {{path: "/auth/connect/" + token}},
 		// A GET makes a link, which the page that asked reads, and a page of another site cannot.
 		"/api/token":         {{path: "/api/token"}},
-		"/api/session/renew": {{"/api/session/renew", post}},
+		"/api/session/renew": {{path: "/api/session/renew", changes: post}},
 		"/api/devices":       {{path: "/api/devices"}},
-		"/api/devices/{id}":  {{"/api/devices/" + device, del}},
+		"/api/devices/{id}":  {{path: "/api/devices/" + device, changes: del}},
 		"/api/inventory":     {{path: "/api/inventory"}},
 		"/api/sdks/": {
 			{path: "/api/sdks/nodejs/info"}, {path: "/api/sdks/nodejs/versions"}, {path: "/api/sdks/nodejs/aliases"},
 			{path: "/api/sdks/nodejs/profile"}, {path: "/api/sdks/nodejs/detect"}, {path: "/api/sdks/nodejs/path?version=24.11.1"},
-			{"/api/sdks/java/search", put}, {"/api/sdks/java/variables", put},
+			{path: "/api/sdks/java/search", changes: put}, {path: "/api/sdks/java/variables", changes: put},
 		},
 		"/api/doctor": {{path: "/api/doctor"}},
-		"/api/tasks":  {{"/api/tasks", post}},
+		"/api/tasks":  {{path: "/api/tasks", changes: post}},
 		"/api/tasks/": {
-			{path: task}, {path: task + "/log"}, {task + "/cancel", post}, {task + "/retry", post}, {"/api/tasks/finished", del},
+			{path: task}, {path: task + "/log"}, {path: task + "/cancel", changes: post}, {path: task + "/retry", changes: post},
+			{path: "/api/tasks/finished", changes: del},
 		},
-		"/api/plugins":                          {{"/api/plugins", post}},
-		"/api/settings":                         {{"/api/settings", put}},
-		"/api/web":                              {{"/api/web", put}},
-		"/api/web/pairing":                      {{"/api/web/pairing", post}},
-		"/api/quit":                             {{"/api/quit", post}},
-		"/api/config":                           {{"/api/config?key=proxy.url", []string{http.MethodPut, http.MethodDelete}}},
-		"/api/projects":                         {{"/api/projects", []string{http.MethodPost, http.MethodDelete}}},
-		"/api/projects/install":                 {{"/api/projects/install", post}},
+		"/api/plugins":                          {{path: "/api/plugins", changes: post}},
+		"/api/settings":                         {{path: "/api/settings", changes: put}},
+		"/api/web":                              {{path: "/api/web", changes: put}},
+		"/api/web/pairing":                      {{path: "/api/web/pairing", changes: post}},
+		"/api/quit":                             {{path: "/api/quit", changes: post}},
+		"/api/config":                           {{path: "/api/config?key=proxy.url", changes: []string{http.MethodPut, http.MethodDelete}}},
+		"/api/projects":                         {{path: "/api/projects", changes: []string{http.MethodPost, http.MethodDelete}}},
+		"/api/projects/install":                 {{path: "/api/projects/install", changes: post}},
 		"/api/scene":                            {{path: "/api/scene"}},
 		"/api/system":                           {{path: "/api/system"}},
 		"/api/shells":                           {{path: "/api/shells"}},
-		"/api/vfox/installer":                   {{"/api/vfox/installer", post}},
+		"/api/vfox/installer":                   {{path: "/api/vfox/installer", changes: post}},
 		"/api/theme":                            {{path: "/api/theme"}},
 		"/api/events":                           {{path: "/api/events"}},
 		"/api/environments":                     {{path: "/api/environments"}},
-		"/api/environments/refresh":             {{"/api/environments/refresh", post}},
-		"/api/environments/{environment}/start": {{"/api/environments/local/start", post}},
+		"/api/environments/refresh":             {{path: "/api/environments/refresh", changes: post}},
+		"/api/environments/{environment}/start": {{path: "/api/environments/local/start", changes: post}},
 		// The routes of an environment are those of the computer, which the table has, under its prefix (below).
 		"/api/environments/{environment}/{rest...}": nil,
+		// A path of the API that is no route is none, whatever the method.
+		"/api/": {{path: "/api/nothing", refusal: pair.CodeNoSuchEndpoint}},
 	}
 
 	ofServer, ofEnvironment := pair.Routes(server)
@@ -170,7 +175,8 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 			t.Errorf("the route %s of an environment is not in the table: say which of its requests change something, if any", pattern)
 		}
 		for _, s := range one {
-			paths = append(paths, served{"/api/environments/local" + strings.TrimPrefix(s.path, "/api"), s.changes})
+			s.path = "/api/environments/local" + strings.TrimPrefix(s.path, "/api")
+			paths = append(paths, s)
 		}
 	}
 	for pattern := range routes {
@@ -180,6 +186,7 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 	}
 
 	for _, s := range paths {
+		refusal := cmp.Or(s.refusal, pair.CodeMethodNotAllowed)
 		for _, method := range unsafe {
 			changes := slices.Contains(s.changes, method)
 			for from, headers := range map[string]map[string]string{
@@ -189,13 +196,13 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 				status, code := fromAnotherSite(t, server, session, method, s.path, headers)
 				switch {
 				case status == http.StatusForbidden && code == pair.CodeCrossSite:
-				case !changes && status == http.StatusMethodNotAllowed && code == pair.CodeMethodNotAllowed:
+				case !changes && status/100 == 4 && code == refusal:
 				case changes:
 					t.Errorf("%s %s from %s answers %d %q, want 403 %s", method, s.path, from, status, code, pair.CodeCrossSite)
 				default:
-					t.Errorf("%s %s from %s answers %d %q, want 405 %s: a route that takes the method has to refuse another "+
+					t.Errorf("%s %s from %s answers %d %q, want %s: a route that takes the method has to refuse another "+
 						"site (requireSameOrigin), and the table has to say that the request changes something",
-						method, s.path, from, status, code, pair.CodeMethodNotAllowed)
+						method, s.path, from, status, code, refusal)
 				}
 			}
 		}

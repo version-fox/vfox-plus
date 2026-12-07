@@ -321,6 +321,24 @@ func TestOnlyThePostOfAFormChangesWhatTheGatewayIsPairedWith(t *testing.T) {
 	}
 }
 
+// The page of the interface holds what ends the application, revokes the devices and changes the settings: no page frames it,
+// not one of the same site either, which the cookie of the session (SameSite=Lax) does not keep out. It is not kept, its type
+// is not sniffed, and its links send no Referer.
+func TestThePageOfTheInterfaceIsNotKeptNorFramed(t *testing.T) {
+	instance := startFakeInstance(t)
+	g, server := serveGateway(t, Options{})
+	b := pairedBrowser(t, g, server)
+	pairGateway(t, b, instance.link())
+	response := b.send(http.MethodGet, "/app", nil, nil)
+	header := response.Header
+	if response.StatusCode != http.StatusOK || !strings.HasPrefix(header.Get("Content-Type"), "text/html") ||
+		header.Get("Cache-Control") != "no-store" || header.Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.Contains(header.Get("Content-Security-Policy"), "frame-ancestors 'none'") ||
+		header.Get("Referrer-Policy") != "no-referrer" {
+		t.Errorf("/app answers %d with %v", response.StatusCode, header)
+	}
+}
+
 func TestThePagesOfTheGatewayAreNotKeptNorFramed(t *testing.T) {
 	g, server := serveGateway(t, Options{})
 	b := pairedBrowser(t, g, server)
