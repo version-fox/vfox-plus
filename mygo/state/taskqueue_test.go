@@ -17,6 +17,7 @@ package state_test
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -426,6 +427,8 @@ func TestKillsCancelledRunningTasks(t *testing.T) {
 	}
 }
 
+// A task cancelled as soon as it is queued either has not started its process yet, and
+// never does, or has, and the process is killed.
 func TestKillsTasksCancelledWhileStarting(t *testing.T) {
 	runner := testsupport.NewFakeProcessRunner()
 	cli := testClient(runner)
@@ -435,14 +438,247 @@ func TestKillsTasksCancelledWhileStarting(t *testing.T) {
 	process := testsupport.NewFakeRunningProcess()
 	runner.OnStart("install --yes go@1", func() *testsupport.FakeRunningProcess { return process })
 	task := queue.Enqueue(mustCommand(cli.Install("go", "1")))
-	// Whether the process has started or not, it ends up killed.
 	queue.Cancel(task)
+	waitFor(t, "the task to be announced", func() bool { return finished.count() == 1 })
+	if len(runner.Invocations()) == 1 && !process.IsKilled() {
+		t.Error("the process that was started must be killed")
+	}
+	if task.Status() != state.TaskCancelled {
+		t.Errorf("got %v", task.Status())
+	}
+}
+
+// A task that is cancelled the moment it is running, before its goroutine has begun,
+// never starts its command, with a lock or without one. The queue tells its listeners
+// of the task that it has set running before the goroutine starts, and one cancels it
+// there.
+func TestACancelledTaskNeverStartsItsCommand(t *testing.T) {
+	runner := testsupport.NewFakeProcessRunner()
+	cli := testClient(runner)
+	queue := state.NewTaskQueue(cli, 3, 2)
+	defer queue.Dispose()
+	finished := collectFinished(queue)
+	queue.AddListener(func() {
+		for _, task := range queue.Tasks() {
+			if task.Status() == state.TaskRunning {
+				queue.Cancel(task)
+			}
+		}
+	})
+
+	for _, lockPath := range []string{"", filepath.Join(t.TempDir(), "tasks.lock")} {
+		queue.LockPath = lockPath
+		before := finished.count()
+		task := queue.Enqueue(mustCommand(cli.Install("go", fmt.Sprint(before))))
+		waitFor(t, "the task to be announced", func() bool { return finished.count() == before+1 })
+		if task.Status() != state.TaskCancelled {
+			t.Errorf("with the lock %q the task is %v", lockPath, task.Status())
+		}
+		if _, ok := task.StartedAt(); ok {
+			t.Errorf("with the lock %q the cancelled task has a start", lockPath)
+		}
+	}
+	if got := runner.Invocations(); len(got) != 0 {
+		t.Errorf("the command of a cancelled task started: %v", got)
+	}
+}
+
+// A task cancelled while its process is being started, which takes a while in an
+// environment other than the computer, has the process killed as soon as it is there.
+func TestKillsTasksCancelledWhileTheirProcessIsBeingStarted(t *testing.T) {
+	runner := testsupport.NewFakeProcessRunner()
+	cli := testClient(runner)
+	queue := state.NewTaskQueue(cli, 3, 2)
+	defer queue.Dispose()
+	finished := collectFinished(queue)
+	process := testsupport.NewFakeRunningProcess()
+	starting, proceed := make(chan struct{}), make(chan struct{})
+	runner.OnStart("install --yes go@1", func() *testsupport.FakeRunningProcess {
+		close(starting)
+		<-proceed
+		return process
+	})
+	task := queue.Enqueue(mustCommand(cli.Install("go", "1")))
+	select {
+	case <-starting:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the process is not started")
+	}
+	queue.Cancel(task)
+	if task.Status() != state.TaskCancelled {
+		t.Fatalf("got %v", task.Status())
+	}
+	close(proceed)
 	waitFor(t, "the task to be announced", func() bool { return finished.count() == 1 })
 	if !process.IsKilled() {
 		t.Error("the process must be killed")
 	}
-	if task.Status() != state.TaskCancelled {
-		t.Errorf("got %v", task.Status())
+}
+
+// queueLane is where a task is queued and cancelled: the queue, for the computer, or the
+// view of another environment.
+type queueLane interface {
+	Enqueue(command vfox.VfoxCommand) *state.VfoxTask
+	Cancel(task *state.VfoxTask)
+}
+
+// holdTheLock takes the lock at path as another process of the machine does, a second
+// vfox+ say, and keeps it until release is called or the test ends.
+func holdTheLock(t *testing.T, path string) (release func()) {
+	t.Helper()
+	other := core.NewProcessLock(path)
+	if err := other.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Unlock)
+	return other.Unlock
+}
+
+// Another process holds the lock of the tasks. The task that waits for it shows as running,
+// and cancelling it ends the wait at once, with the lock still held: its command never
+// starts, not even when the lock is released afterwards, and the next task of the
+// environment takes its place in the wait instead of staying behind it (#193).
+func TestCancellingATaskThatWaitsForTheLockEndsItAndLetsTheNextOneWait(t *testing.T) {
+	lanes := []struct {
+		name string
+		lane func(queue *state.TaskQueue, cli *vfox.Client, lockPath string) queueLane
+	}{
+		{"the computer", func(queue *state.TaskQueue, _ *vfox.Client, lockPath string) queueLane {
+			queue.LockPath = lockPath
+			return queue
+		}},
+		{"another environment", func(queue *state.TaskQueue, cli *vfox.Client, lockPath string) queueLane {
+			return queue.View("container:x", cli, lockPath)
+		}},
+	}
+	for _, c := range lanes {
+		t.Run(c.name, func(t *testing.T) {
+			runner := testsupport.NewFakeProcessRunner()
+			cli := testClient(runner)
+			queue := state.NewTaskQueue(cli, 3, 2)
+			t.Cleanup(queue.Dispose)
+			finished := collectFinished(queue)
+			path := filepath.Join(t.TempDir(), "tasks.lock")
+			lane := c.lane(queue, cli, path)
+			release := holdTheLock(t, path)
+
+			a := lane.Enqueue(mustCommand(cli.Install("nodejs", "24")))
+			b := lane.Enqueue(mustCommand(cli.Install("java", "21")))
+			if a.Status() != state.TaskRunning || b.Status() != state.TaskQueued {
+				t.Fatalf("a is %v and b is %v", a.Status(), b.Status())
+			}
+			// Time for a to reach the lock, which it waits for.
+			time.Sleep(150 * time.Millisecond)
+
+			lane.Cancel(a)
+			if a.Status() != state.TaskCancelled {
+				t.Fatalf("a is %v after it was cancelled", a.Status())
+			}
+			// The other process still holds the lock, and the task ends all the same. The
+			// bound only tells that it does from that it never does.
+			select {
+			case <-a.Done():
+			case <-time.After(5 * time.Second):
+				t.Fatal("the cancelled task does not end while it waits for the lock")
+			}
+			if got := finished.snapshot(); len(got) != 1 || got[0] != a {
+				t.Errorf("the tasks that finished are %v, want the cancelled one", got)
+			}
+			if message, ok := a.ErrorMessage(); ok {
+				t.Errorf("a cancelled task did not fail: %q", message)
+			}
+			if _, ok := a.ExitCode(); ok {
+				t.Error("a command that never ran has no exit code")
+			}
+			if _, ok := a.StartedAt(); ok {
+				t.Error("a command that never ran has no start")
+			}
+			if _, ok := a.FinishedAt(); !ok {
+				t.Error("a cancelled task has finished")
+			}
+
+			// b is not stuck behind a: it is the one that waits for the lock now.
+			waitFor(t, "b to take the place of a", func() bool { return b.Status() == state.TaskRunning })
+			if got := runner.Invocations(); len(got) != 0 {
+				t.Fatalf("a command started while the other process holds the lock: %v", got)
+			}
+
+			release()
+			waitFor(t, "b to run once the lock is free", func() bool { return b.Status() == state.TaskSucceeded })
+			if got := runner.Calls("install --yes nodejs@24"); len(got) != 0 {
+				t.Errorf("the command of the cancelled task ran after the lock was released: %v", got)
+			}
+			if got := runner.Calls("install --yes java@21"); len(got) != 1 {
+				t.Errorf("the command of b ran %d times", len(got))
+			}
+			if a.Status() != state.TaskCancelled {
+				t.Errorf("a is %v at the end", a.Status())
+			}
+		})
+	}
+}
+
+// A lock that cannot be taken at all, because a file is where its folder should be, fails
+// the task, whose command does not run without it: that is not a cancellation.
+func TestATaskFailsWhenItsLockCannotBeTaken(t *testing.T) {
+	runner := testsupport.NewFakeProcessRunner()
+	cli := testClient(runner)
+	queue := state.NewTaskQueue(cli, 3, 2)
+	defer queue.Dispose()
+	finished := collectFinished(queue)
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	queue.LockPath = filepath.Join(blocker, "tasks.lock")
+
+	task := queue.Enqueue(mustCommand(cli.Install("go", "1")))
+	waitFor(t, "the task to end", func() bool { return finished.count() == 1 })
+	if message, ok := task.ErrorMessage(); task.Status() != state.TaskFailed || !ok || message == "" {
+		t.Errorf("the task is %v, with the message %q", task.Status(), message)
+	}
+	if got := runner.Invocations(); len(got) != 0 {
+		t.Errorf("the command ran without the lock: %v", got)
+	}
+}
+
+// Disposing of the queue does not wait for a task that waits for the lock, which another
+// process may hold for as long as it likes, for the ten seconds that it gives a process.
+func TestDisposeDoesNotWaitForATaskThatWaitsForTheLock(t *testing.T) {
+	runner := testsupport.NewFakeProcessRunner()
+	cli := testClient(runner)
+	queue := state.NewTaskQueue(cli, 3, 2)
+	queue.LockPath = filepath.Join(t.TempDir(), "tasks.lock")
+	t.Cleanup(queue.Dispose)
+	release := holdTheLock(t, queue.LockPath)
+	waiting := queue.Enqueue(mustCommand(cli.Install("nodejs", "24")))
+	queue.Enqueue(mustCommand(cli.Install("java", "21")))
+	// Time for the first task to reach the lock, which it waits for.
+	time.Sleep(150 * time.Millisecond)
+
+	disposed := make(chan struct{})
+	go func() {
+		queue.Dispose()
+		close(disposed)
+	}()
+	select {
+	case <-disposed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Dispose waits for a task that waits for the lock")
+	}
+	select {
+	case <-waiting.Done():
+	default:
+		t.Error("the task that waited for the lock has not ended")
+	}
+	if waiting.Status() != state.TaskCancelled {
+		t.Errorf("the task that waited for the lock is %v", waiting.Status())
+	}
+	// Nothing starts once the lock is free, either.
+	release()
+	time.Sleep(200 * time.Millisecond)
+	if got := runner.Invocations(); len(got) != 0 {
+		t.Errorf("a disposed queue started %v", got)
 	}
 }
 

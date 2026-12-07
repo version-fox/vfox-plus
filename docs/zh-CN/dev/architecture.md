@@ -283,8 +283,8 @@ mygo 为 MIT 许可证，其链接的 Go 模块 purego 为 Apache License 2.0，
 TOML 解析器 `BurntSushi/toml`（MIT，vfox 用的同一个）读取项目的 `.vfox.toml`；
 二维码编码器 `skip2/go-qrcode`（MIT）把设置里的配对链接编码成
 二维码供手机端扫描；二维码解码器 `makiuchi-d/gozxing`（MIT，ZXing 的 Go 移植）读取照片里的二维码，供手机端配对；
-文件锁 `gofrs/flock`（BSD-3-Clause）在 Linux 与 Windows 上取得任务的跨进程锁，对它的等待可以用 context 结束
-（Nodra，即 [Awesome MyGo](https://awesomemygo.dev/state) 收录的状态库，依赖它，
+文件锁 `gofrs/flock`（BSD-3-Clause）在 Linux 与 Windows 上取得任务的跨进程锁，对它的等待可以用 context 结束，
+取消任务就是这样结束等待的（Nodra，即 [Awesome MyGo](https://awesomemygo.dev/state) 收录的状态库，依赖它，
 它的五个文件不启动进程，也不打开套接字）；`mygo/ui/mcu` 与 `mygo/ui/shapes` 中的移植代码来自 Apache License 2.0 与 MIT 许可证
 的库，声明随应用发布（[`mygo/NOTICE.txt`](../../../mygo/NOTICE.txt)）。应用不链接 LGPL 的
 GTK 3、GLib、Pango 和 Cairo：mygo 启动时从系统加载，包按
@@ -443,6 +443,10 @@ stateDiagram-v2
 即使两个模型同机并存（如两个用户的应用共用一个 vfox 数据目录，或端到端测试），变更命令依然
 串行：每条任务在 vfox 进程运行时持有跨进程锁（设置旁 `tasks.lock`，`core.ProcessLock`），
 进程内队列之外再加一道。加锁时若锁文件及其文件夹不存在就先创建，例如在还没保存过任何设置的电脑上。
+
+另一个进程可以任意久地持有这把锁，等待它的任务显示为运行中。等待用任务自己的 context 进行
+（`ProcessLock.LockContext`，每 50 毫秒问一次锁），所以取消任务或释放队列会立刻结束等待：任务以已取消结束，
+没有开始时间，它的命令绝不会启动（拿到锁之后，队列还会再看一次状态），同一环境的下一条任务接替它的位置。
 
 ### 托盘
 

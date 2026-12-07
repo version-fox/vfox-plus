@@ -76,7 +76,8 @@ func (l *ProcessLock) LockContext(ctx context.Context) error {
 	// The file is opened for writing, as it always was: where flock is emulated with
 	// locks on byte ranges, as over NFS, an exclusive lock needs a file that is.
 	lock := flock.New(l.path, flock.SetFlag(os.O_CREATE|os.O_RDWR))
-	// It returns without an error only when it has the lock.
+	// It asks again every lockRetryDelay until ctx ends, and returns without an error
+	// only when it has the lock.
 	if _, err := lock.TryLockContext(ctx, lockRetryDelay); err != nil {
 		return err
 	}

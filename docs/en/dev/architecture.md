@@ -361,7 +361,7 @@ TOML parser `BurntSushi/toml` (MIT), the one that vfox uses, reads the `.vfox.to
 QR encoder `skip2/go-qrcode` (MIT) encodes the pairing link of the settings as a
 QR code for the phone app to scan, and the QR decoder `makiuchi-d/gozxing` (MIT, a Go port of ZXing) reads the QR code of a photo for the phone app to pair with; the
 file lock `gofrs/flock` (BSD-3-Clause) takes the cross-process lock of the tasks on Linux and Windows, and
-a wait for it can be ended with a context (Nodra, the state library of
+a wait for it can be ended with a context, which is how cancelling a task ends it (Nodra, the state library of
 [Awesome MyGo](https://awesomemygo.dev/state), depends on it, and its five files start no process and open no socket); the
 ports in `mygo/ui/mcu` and `mygo/ui/shapes` are of libraries under the Apache
 License 2.0 and the MIT license, and their notices ship with the application
@@ -565,6 +565,12 @@ end-to-end tests): every task holds a cross-process lock (`tasks.lock` next to t
 `core.ProcessLock`) while its vfox process runs, in addition to the in-process queue. Taking the
 lock makes the file and its folder where they are missing, as on a computer where no setting was
 saved yet.
+
+Another process may hold the lock for as long as it likes, and the task that waits for it shows as
+running. The wait is made with the context of the task (`ProcessLock.LockContext`, which asks for the
+lock every 50 ms), so cancelling the task, or disposing of the queue, ends it at once: the task ends
+cancelled and with no start time, since its command never starts (the queue looks at the status once
+more after it has the lock), and the next task of the environment takes its place.
 
 ### The tray
 
