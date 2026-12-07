@@ -146,29 +146,34 @@ func (a *App) sdkList(k kit.Ctx, sdks []core.InstalledSdk, selected string, chev
 			ID: "search", Hint: a.T("sdksSearchHint"), Text: &a.pages.sdksQuery, ClearTooltip: a.T("actionClose"),
 		}).Margin(0, gapL, gapM, gapL)
 	}
+	// The header and the search field are the first two rows of the list, whatever it holds below them: a field that is built in
+	// another place of the tree is a new one, which has not the keyboard focus, so that a query that matches nothing would take it
+	// from the user. The message that nothing matches is a row below them.
+	rows := len(visible) + 2
 	if len(visible) == 0 {
-		headerAndBody(k, func() {
-			header()
-			search()
-		}, func() {
-			kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: a.T("sdksNoMatch", "query", strings.TrimSpace(a.pages.sdksQuery))})
-		})
-		return
+		rows = 3
 	}
 	list := &a.pages.sdksList
 	list.Key = func(i int) any {
-		if i < 2 {
+		switch {
+		case i < 2:
 			return i
+		case len(visible) == 0:
+			return "empty"
 		}
 		return "sdk:" + visible[i-2].Name
 	}
-	mui.List(k.Context, list, len(visible)+2, func(i int) {
+	mui.List(k.Context, list, rows, func(i int) {
 		switch i {
 		case 0:
 			header()
 			return
 		case 1:
 			search()
+			return
+		}
+		if len(visible) == 0 {
+			kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: a.T("sdksNoMatch", "query", strings.TrimSpace(a.pages.sdksQuery))})
 			return
 		}
 		sdk := visible[i-2]

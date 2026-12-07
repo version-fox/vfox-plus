@@ -105,31 +105,36 @@ func (a *App) pluginsPage(k kit.Ctx) {
 				})
 			})
 		}
-		top := func() {
-			header()
-			toolbar()
-		}
+		// The header and the toolbar are the first two rows of the list, whatever it holds below them: the grid, or the one row
+		// that says why there is none, while the registry loads, when it failed to load and when nothing matches. A search field
+		// that is built in another place of the tree is a new one, which has not the keyboard focus, so a query that matches
+		// nothing, or one that is typed while the registry loads, would take it from the user.
+		var message func()
+		messageKey := "empty"
 		switch {
 		case !loaded:
-			headerAndBody(k, top, func() {
+			messageKey = "loading"
+			message = func() {
 				a.loadingOrError(k, a.T("pluginsLoadError"), a.model().Registry.Error(), func() { a.model().Registry.Load() })
-			})
-			return
+			}
 		case len(visible) == 0:
-			headerAndBody(k, top, func() {
-				kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: a.T("pluginsNoMatch")})
-			})
-			return
+			message = func() { kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: a.T("pluginsNoMatch")}) }
 		}
 
 		// The grid: as many columns as fit, each at most 340 dp wide, or as wide as text that is larger needs.
 		available := a.pageWidth(k) - 2*registryInset
 		columns := max(1, int(math.Ceil(float64(available)/float64(scaled(k, cardMaxWidth)+cardGap))))
 		rows := (len(visible) + columns - 1) / columns
+		if message != nil {
+			rows = 1
+		}
 		list := &a.pages.pluginsList
 		list.Key = func(i int) any {
-			if i < 2 {
+			switch {
+			case i < 2:
 				return i
+			case message != nil:
+				return messageKey
 			}
 			return "row:" + visible[(i-2)*columns].Name
 		}
@@ -140,6 +145,10 @@ func (a *App) pluginsPage(k kit.Ctx) {
 				return
 			case 1:
 				toolbar()
+				return
+			}
+			if message != nil {
+				message()
 				return
 			}
 			mui.Row(k.Context).Gap(cardGap).AlignItems(mui.Stretch).Margin(0, registryInset, cardGap, registryInset).Children(func() {
