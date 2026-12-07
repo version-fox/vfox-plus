@@ -18,14 +18,13 @@ package screens
 // with what to do about each.
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // projectPage is the page of the project in the folder that the page names.
@@ -143,12 +142,13 @@ func (r *Root) projectTools(k kit.Ctx, project remote.Project) {
 }
 
 // toolRow is the item of a version that a project asks for: how vfox answers it, and
-// what puts it right, or, while a task does, busy, the text that says what it does.
-// It opens the plugin when it is added.
+// what puts it right, as the desktop says and offers it (pages.Tool), or, while a task
+// does, busy, the text that says what it does. It opens the plugin when it is added.
 func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy string) kit.ListItemSpec {
 	name, required := tool.Sdk, tool.Required
 	title := name + " " + required
 	subtitle := toolState(tool)
+	about := pageTool(tool)
 	item := kit.ListItemSpec{
 		ID:       name,
 		Name:     title + ", " + subtitle,
@@ -159,22 +159,22 @@ func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy str
 			// The menu goes under the button that puts the tool right where they do not fit side by side, as with large
 			// text.
 			ui.Row(k.Context).Wrap().Gap(4).GapY(4).AlignItems(ui.Center).Children(func() {
-				switch {
+				switch offer := about.Offer(); {
 				case busy != "":
 					kit.LoadingIndicator(k, kit.LoadingSpec{ID: "busy", Size: 32, Label: i18n.Text(busy)})
 					return
-				case !tool.Missing():
+				case offer == pages.InEffect:
 					kit.Icon(k, "check", 24, k.Colors().Primary, 0)
-				case tool.Installable():
+				case offer == pages.Install:
 					kit.Button(k, kit.ButtonSpec{
 						ID: "install", Kind: kit.TonalButton, Label: i18n.Text("projectsInstall"),
 						OnClick: func() {
 							r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: required})
 						},
 					})
-				case len(tool.Candidates) == 0:
+				case offer == pages.Refused:
 					// vfox may not be asked for it, and the line under the name says why.
-				default:
+				case offer == pages.UseCandidate:
 					r.useCandidate(k, path, name, tool.Candidates)
 				}
 				// vfox takes a tool of an added plugin out of the .vfox.toml.
@@ -192,27 +192,16 @@ func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy str
 	}
 	if tool.Plugin {
 		item.OnClick = func() { r.app.Push(app.Page{Kind: app.PageSDK, Name: name}) }
-	} else if busy == "" && tool.Refusal() != "" && tool.Missing() && len(tool.Candidates) == 0 {
+	} else if busy == "" && about.Bare() {
 		item.Trailing = nil
 	}
 	return item
 }
 
-// toolState says how vfox answers a version that a project asks for.
+// toolState says how vfox answers a version that a project asks for, as the desktop
+// says it (pages.Tool.State), with the separator of the lists of the phone.
 func toolState(tool remote.ProjectTool) string {
-	switch {
-	case !tool.Missing():
-		return i18n.Text("projectsUses", "version", tool.Current)
-	case tool.Refusal() == remote.RefusedPath && len(tool.Candidates) == 0:
-		return i18n.Text("projectsRefusedPath")
-	case tool.Refusal() != "" && len(tool.Candidates) == 0:
-		return i18n.Text("projectsRefusedName")
-	case !tool.Plugin:
-		return i18n.Text("projectsPluginMissing")
-	case len(tool.Candidates) > 0:
-		return i18n.Text("projectsCandidates", "versions", strings.Join(tool.Candidates, i18n.Text("phoneListSep")))
-	}
-	return i18n.Text("projectsNotInstalled")
+	return pageTool(tool).State(i18n.Text, i18n.Text("phoneListSep"))
 }
 
 // useCandidate offers to use the installed versions that the version of a tool

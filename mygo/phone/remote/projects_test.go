@@ -82,11 +82,13 @@ func TestProjectCallsDecodeAsTheClientTypes(t *testing.T) {
 	if project.Missing != 2 || len(project.Tools) != 2 {
 		t.Fatalf("the tools are %+v, %d missing", project.Tools, project.Missing)
 	}
+	// What the pages decide of each (pages.Tool) is tested there: installing puts right a
+	// missing tool that no installed version stands for and that the computer does not refuse.
 	golang, java := project.Tools[0], project.Tools[1]
-	if golang.Sdk != "golang" || golang.Plugin || !golang.Missing() || !golang.Installable() {
+	if golang.Sdk != "golang" || golang.Plugin || !golang.Missing() || len(golang.Candidates) != 0 || golang.Refused != "" {
 		t.Errorf("golang is %+v, want a missing plugin that installing puts right", golang)
 	}
-	if java.Sdk != "java" || !java.Plugin || !java.Missing() || java.Installable() || !slices.Equal(java.Candidates, []string{"17.0.9-tem"}) {
+	if java.Sdk != "java" || !java.Plugin || !java.Missing() || java.Refused != "" || !slices.Equal(java.Candidates, []string{"17.0.9-tem"}) {
 		t.Errorf("java is %+v, want it to offer the installed 17.0.9-tem", java)
 	}
 
@@ -244,63 +246,4 @@ func TestEventsTellOfTheProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForKind(EventProjects)
-}
-
-// The phone refuses a path as the computer does, without being told: a computer from before it
-// said so answers a tool whose version is a path with no reason (Refused), and such a tool is
-// no tool to install. A name that is none of vfox's but no path is left to the computer.
-func TestAToolThatIsAPathIsRefusedByThePhoneWhateverTheComputerSays(t *testing.T) {
-	for name, tc := range map[string]struct {
-		tool        ProjectTool
-		refusal     string
-		installable bool
-	}{
-		"a version that is a path":      {ProjectTool{Sdk: "testsdk", Required: "x/../../../../Documents", Plugin: true}, RefusedPath, false},
-		"a version of two dots":         {ProjectTool{Sdk: "nodejs", Required: ".."}, RefusedPath, false},
-		"a version of a Windows path":   {ProjectTool{Sdk: "gradle", Required: `C:\Users\me`}, RefusedPath, false},
-		"a plugin that is a path":       {ProjectTool{Sdk: "../x", Required: "1.0.0"}, RefusedPath, false},
-		"a version that is no path":     {ProjectTool{Sdk: "nodejs", Required: "20 || 22", Plugin: true}, "", true},
-		"what the computer says":        {ProjectTool{Sdk: "nodejs", Required: "22", Refused: RefusedName}, RefusedName, false},
-		"what the computer says of one": {ProjectTool{Sdk: "nodejs", Required: "22", Refused: RefusedPath}, RefusedPath, false},
-		"a version that is fine":        {ProjectTool{Sdk: "nodejs", Required: "22.21.0", Plugin: true}, "", true},
-		"a version to look for":         {ProjectTool{Sdk: "nodejs", Required: "latest"}, "", true},
-		"a version that stands for one": {ProjectTool{Sdk: "java", Required: "21", Candidates: []string{"21.0.8-tem"}}, "", false},
-		"a version in effect":           {ProjectTool{Sdk: "nodejs", Required: "22", Current: "22.21.0"}, "", false},
-	} {
-		if got := tc.tool.Refusal(); got != tc.refusal {
-			t.Errorf("%s: the refusal of %+v is %q, want %q", name, tc.tool, got, tc.refusal)
-		}
-		if got := tc.tool.Installable(); got != tc.installable {
-			t.Errorf("%s: %+v is installable: %t, want %t", name, tc.tool, got, tc.installable)
-		}
-	}
-}
-
-// What asks the computer to install what a project misses leaves the choice of the tools to the
-// computer, so it is safe only where the computer refuses the tools that the phone does.
-func TestAProjectIsUnguardedWhereTheComputerLetsThroughWhatThePhoneRefuses(t *testing.T) {
-	path := ProjectTool{Sdk: "testsdk", Required: "x/../../../../Documents", Plugin: true}
-	fine := ProjectTool{Sdk: "nodejs", Required: "22.21.0", Plugin: true}
-	guarded := path
-	guarded.Refused = RefusedPath
-	inEffect := path
-	inEffect.Current = "x"
-	covered := path
-	covered.Candidates = []string{"21.0.8-tem"}
-	for name, tc := range map[string]struct {
-		tools []ProjectTool
-		want  bool
-	}{
-		"no tool":             {nil, false},
-		"tools that are fine": {[]ProjectTool{fine}, false},
-		"a path that the computer does not refuse":   {[]ProjectTool{path}, true},
-		"a path among tools that are fine":           {[]ProjectTool{fine, path}, true},
-		"a path that the computer refuses":           {[]ProjectTool{fine, guarded}, false},
-		"a path that is in effect, so not installed": {[]ProjectTool{fine, inEffect}, false},
-		"a path that an installed version covers":    {[]ProjectTool{fine, covered}, false},
-	} {
-		if got := (Project{File: true, Tools: tc.tools}).Unguarded(); got != tc.want {
-			t.Errorf("%s: unguarded is %t, want %t", name, got, tc.want)
-		}
-	}
 }

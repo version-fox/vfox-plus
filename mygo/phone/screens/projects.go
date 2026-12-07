@@ -30,6 +30,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // projectsTab is the projects tab: its title, with the button that adds a project
@@ -219,27 +220,43 @@ func usingTask(tasks []remote.Task, environment, path, sdk string) (remote.Task,
 	return remote.Task{}, false
 }
 
-// installable counts the versions of a project that only installing puts right, and
-// those of them that a task installs now. It counts none for a project whose tools the
-// computer does not guard as the phone does (remote.Project.Unguarded): what asks the
-// computer to install what the project misses would have it install the tools that the
-// phone refuses too, and each tool that may be installed has its own button instead.
+// installable counts the versions of a project that the button that installs what it
+// misses installs, as the desktop counts them (pages.Project.Installable), and those of
+// them that a task installs now. It counts none for a project whose tools the computer
+// does not guard as the pages do (pages.Project.Guarded): what asks the computer to
+// install what the project misses would have it install the tools that the pages refuse
+// too, and each tool that may be installed has its own button instead.
 func (r *Root) installable(project remote.Project) (count, installing int) {
-	if project.Unguarded() {
+	tools := pageProject(project).Installable()
+	if len(tools) == 0 {
 		return 0, 0
 	}
 	tasks, _ := r.service.Tasks().Value()
 	environment := r.service.Selected()
-	for _, tool := range project.Tools {
-		if !tool.Installable() {
-			continue
-		}
-		count++
+	for _, tool := range tools {
 		if _, ok := installingTask(tasks, environment, tool.Sdk, tool.Required); ok {
 			installing++
 		}
 	}
-	return count, installing
+	return len(tools), installing
+}
+
+// pageTool is what the decisions of the pages read of a tool of a project: the refusal
+// is the computer's, which one from before it said so leaves out.
+func pageTool(tool remote.ProjectTool) pages.Tool {
+	return pages.Tool{
+		Sdk: tool.Sdk, Required: tool.Required, Current: tool.Current, Plugin: tool.Plugin,
+		Candidates: tool.Candidates, Refused: pages.Refusal(tool.Refused),
+	}
+}
+
+// pageProject is what the decisions of the pages read of a project.
+func pageProject(project remote.Project) pages.Project {
+	tools := make([]pages.Tool, len(project.Tools))
+	for i, tool := range project.Tools {
+		tools[i] = pageTool(tool)
+	}
+	return pages.Project{Path: project.Path, Tools: tools}
 }
 
 // installProject queues the installation of the versions that the project in path

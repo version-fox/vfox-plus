@@ -908,7 +908,8 @@ func (d *desktop) removeProject(w http.ResponseWriter, folder string) {
 }
 
 // installProject queues a task for each tool of a project that only installing
-// puts right, and answers the tasks.
+// puts right, as a computer does: one that is missing, that no installed version
+// stands for, and that the computer does not say it refuses. It answers the tasks.
 func (d *desktop) installProject(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Path string `json:"path"`
@@ -926,7 +927,7 @@ func (d *desktop) installProject(w http.ResponseWriter, r *http.Request) {
 	}
 	queued := []remote.Task{}
 	for _, tool := range project.Tools {
-		if !tool.Installable() {
+		if !tool.Missing() || len(tool.Candidates) > 0 || tool.Refused != "" {
 			continue
 		}
 		task := remote.Task{

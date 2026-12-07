@@ -29,6 +29,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -334,13 +335,7 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, view projectView) {
 		}).MinHeight(320)
 		return
 	}
-	installable := 0
-	for _, tool := range view.project.Tools {
-		if tool.Installable() {
-			installable++
-		}
-	}
-	if installable > 0 {
+	if installable := len(pageProject(view.project).Installable()); installable > 0 {
 		mui.Row(k.Context).Margin(0, 0, gapL, 0).Children(func() {
 			kit.Button(k, kit.ButtonSpec{
 				ID: "install-missing", Kind: kit.FilledButton, Icon: "install", Label: a.T("projectsInstallMissing", "count", installable),
@@ -350,17 +345,36 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, view projectView) {
 	}
 	mui.Column(k.Context).Gap(hairline).Children(func() {
 		for i, tool := range view.project.Tools {
-			a.projectToolItem(k, model, view.ref, tool, kit.PositionOf(i, len(view.project.Tools)))
+			a.projectToolItem(k, model, view.ref, pageTool(tool), kit.PositionOf(i, len(view.project.Tools)))
 		}
 	})
 	mui.Row(k.Context).Margin(gapM, 0, 0, 0).Children(func() { addTool(kit.TonalButton) })
+}
+
+// pageTool is what the decisions of the pages read of a tool of a project. Its refusal
+// is the one that the application decides itself (vfox.Requirement.Refusal), which the
+// server says to other devices too.
+func pageTool(tool state.ProjectTool) pages.Tool {
+	return pages.Tool{
+		Sdk: tool.Sdk, Required: tool.Required, Current: tool.Current, Plugin: tool.Plugin,
+		Candidates: tool.Candidates, Refused: pages.Refusal(tool.Refusal()),
+	}
+}
+
+// pageProject is what the decisions of the pages read of a project.
+func pageProject(project state.Project) pages.Project {
+	tools := make([]pages.Tool, len(project.Tools))
+	for i, tool := range project.Tools {
+		tools[i] = pageTool(tool)
+	}
+	return pages.Project{Path: project.Path, Tools: tools}
 }
 
 // projectTask is the task of the environment of model that the row of tool in the project in
 // folder shows: one that installs the version that the file asks for, or that has this project
 // use a version of the plugin or stop using it. Another task of the plugin, as the removal of
 // another version, is none of the row's, and its Cancel would cancel it.
-func projectTask(model *state.EnvModel, folder string, tool state.ProjectTool) *state.VfoxTask {
+func projectTask(model *state.EnvModel, folder string, tool pages.Tool) *state.VfoxTask {
 	for _, task := range model.Tasks.Tasks() {
 		command := task.Command
 		if !task.Status().IsActive() || command.Sdk != tool.Sdk {
@@ -375,25 +389,12 @@ func projectTask(model *state.EnvModel, folder string, tool state.ProjectTool) *
 	return nil
 }
 
-// projectToolItem is a version that a project asks for.
-func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.ProjectRef, tool state.ProjectTool, position kit.Position) {
+// projectToolItem is a version that a project asks for, which says and offers what the
+// phone does of it (pages.Tool).
+func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.ProjectRef, tool pages.Tool, position kit.Position) {
 	cs := k.Colors()
 	task := projectTask(model, ref.Path, tool)
-	var subtitle string
-	switch {
-	case !tool.Missing():
-		subtitle = a.T("projectsUses", "version", tool.Current)
-	case len(tool.Candidates) > 0:
-		subtitle = a.T("projectsCandidates", "versions", strings.Join(tool.Candidates, ", "))
-	case tool.Refusal() == vfox.RefusedPath:
-		subtitle = a.T("projectsRefusedPath")
-	case tool.Refusal() != "":
-		subtitle = a.T("projectsRefusedName")
-	case !tool.Plugin:
-		subtitle = a.T("projectsPluginMissing")
-	default:
-		subtitle = a.T("projectsNotInstalled")
-	}
+	subtitle := tool.State(a.T, ", ")
 	use := func(version string) {
 		command, err := model.Cli.Use(tool.Sdk, version, core.UseScopeProject, ref.Path)
 		a.runIn(model, command, err)
@@ -409,13 +410,14 @@ func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.Projec
 			// The menu goes under the button that puts the tool right where they do not fit side by side, as with large text
 			// in a narrow window.
 			mui.Row(k.Context).Wrap().Gap(gapXS).GapY(gapXS).AlignItems(mui.Center).Children(func() {
+				offer := tool.Offer()
 				switch {
 				case task != nil:
 					a.installProgress(k, task)
 					return
-				case !tool.Missing():
+				case offer == pages.InEffect:
 					kit.Icon(k, "succeeded", 24, cs.Primary, 1)
-				case len(tool.Candidates) > 1:
+				case offer == pages.UseCandidate && len(tool.Candidates) > 1:
 					items := make([]kit.MenuItem, len(tool.Candidates))
 					for i, candidate := range tool.Candidates {
 						items[i] = kit.MenuItem{Label: a.T("projectsUse", "version", candidate), Icon: "check", OnClick: func() { use(candidate) }}
@@ -424,14 +426,14 @@ func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.Projec
 						ID: "use", Label: a.T("projectsUse", "version", tool.Candidates[0]), Icon: "check", MenuTooltip: a.T("projectsMoreVersions"),
 						OnClick: func() { use(tool.Candidates[0]) }, Items: items, Wrap: true,
 					})
-				case len(tool.Candidates) == 1:
+				case offer == pages.UseCandidate:
 					kit.Button(k, kit.ButtonSpec{
 						ID: "use", Kind: kit.TonalButton, Icon: "check", Label: a.T("projectsUse", "version", tool.Candidates[0]),
 						OnClick: func() { use(tool.Candidates[0]) },
 					})
-				case tool.Refusal() != "":
+				case offer == pages.Refused:
 					// There is nothing to run: the line under the name says why.
-				default:
+				case offer == pages.Install:
 					kit.Button(k, kit.ButtonSpec{
 						ID: "install", Kind: kit.TonalButton, Icon: "install", Label: a.T("projectsInstall"),
 						OnClick: func() {
@@ -455,7 +457,7 @@ func (a *App) projectToolItem(k kit.Ctx, model *state.EnvModel, ref state.Projec
 	}
 	if tool.Plugin {
 		item.OnClick = func() { a.showSdk(tool.Sdk) }
-	} else if task == nil && tool.Missing() && len(tool.Candidates) == 0 && tool.Refusal() != "" {
+	} else if task == nil && tool.Bare() {
 		item.Trailing = nil
 	}
 	kit.ListItem(k, item)

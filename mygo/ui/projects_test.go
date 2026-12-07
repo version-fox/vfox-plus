@@ -17,6 +17,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -26,7 +27,9 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
+	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // projectRunner plays a vfox that has Node.js 22 and 24 and Maven 3.9.16, and in
@@ -323,5 +326,27 @@ func TestARowOfAProjectFollowsOnlyItsOwnTasks(t *testing.T) {
 		process.Exit(0)
 		ta.until("it to end, "+c.name, func() bool { return !task.Status().IsActive() })
 		ta.settle()
+	}
+}
+
+// The decisions of the pages read a tool of a project as the state says it, with the
+// refusal that the application decides itself: of a path, and of a name that vfox does
+// not take, which the phone leaves to the computer.
+func TestThePagesReadTheToolsOfTheStateAsTheyAre(t *testing.T) {
+	tool := state.ProjectTool{Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}}
+	want := pages.Tool{Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}}
+	if got := pageTool(tool); !reflect.DeepEqual(got, want) {
+		t.Errorf("the pages read %+v as %+v, want %+v", tool, got, want)
+	}
+	for required, refused := range map[string]pages.Refusal{
+		"x?/../../../../Documents": pages.RefusedPath, "-x": pages.RefusedName, "22.21.0": "",
+	} {
+		if got := pageTool(state.ProjectTool{Sdk: "nodejs", Required: required}).Refused; got != refused {
+			t.Errorf("the pages read the refusal of nodejs %s as %q, want %q", required, got, refused)
+		}
+	}
+	project := pageProject(state.Project{Path: "/work/app", File: true, Tools: []state.ProjectTool{tool}})
+	if project.Path != "/work/app" || len(project.Tools) != 1 || !reflect.DeepEqual(project.Tools[0], want) {
+		t.Errorf("the pages read the project as %+v", project)
 	}
 }

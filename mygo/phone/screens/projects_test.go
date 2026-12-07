@@ -16,6 +16,7 @@ package screens
 
 import (
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // projectFake is a computer with four projects: app, whose tools are fine, can be
@@ -780,5 +782,29 @@ func TestTheRefreshOfAProjectReadsTheProjectsAgain(t *testing.T) {
 	sdkWaitText(t, tt, "deno 2")
 	if got := len(fake.Requests("GET", "/api/projects")); got <= before {
 		t.Errorf("%d reads of the projects after the refresh, want more than %d", got, before)
+	}
+}
+
+// The decisions of the pages read a tool of a project as the computer says it, with the
+// refusal that it says, and with none where it says none, as a computer from before it
+// said so does: the pages refuse a path then all the same (pages.Tool.Refusal).
+func TestThePagesReadTheToolsOfTheComputerAsItSaysThem(t *testing.T) {
+	tool := remote.ProjectTool{Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}}
+	want := pages.Tool{Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}}
+	if got := pageTool(tool); !reflect.DeepEqual(got, want) {
+		t.Errorf("the pages read %+v as %+v, want %+v", tool, got, want)
+	}
+	for refused, want := range map[string]pages.Refusal{remote.RefusedPath: pages.RefusedPath, remote.RefusedName: pages.RefusedName, "": ""} {
+		if got := pageTool(remote.ProjectTool{Sdk: "nodejs", Required: "22", Refused: refused}).Refused; got != want {
+			t.Errorf("the pages read the refusal %q as %q, want %q", refused, got, want)
+		}
+	}
+	unsaid := pageTool(remote.ProjectTool{Sdk: "gradle", Required: "x?/../../../../Documents"})
+	if unsaid.Refused != "" || unsaid.Refusal() != pages.RefusedPath {
+		t.Errorf("the pages read a path that the computer does not refuse as %+v, refused %q", unsaid, unsaid.Refusal())
+	}
+	project := pageProject(remote.Project{Path: "/work/app", Name: "app", File: true, Tools: []remote.ProjectTool{tool}})
+	if project.Path != "/work/app" || len(project.Tools) != 1 || !reflect.DeepEqual(project.Tools[0], want) {
+		t.Errorf("the pages read the project as %+v", project)
 	}
 }

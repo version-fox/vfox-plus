@@ -834,11 +834,21 @@ The desktop application (`mygo/ui`) and the phone app (`mygo/phone/screens`) dra
 screens from the same components, over two data layers: the desktop over its own state
 (`mygo/state`), and the phone over the computer that it is paired with (`mygo/phone/app`,
 through `mygo/phone/remote`). What the pages of both decide alike is in one package, `ui/pages`,
-so that a rule is written, and fixed, once: what the [task dock](ui-spec.md#task-dock) shows,
-which is the newest task that runs, else the first that waits, else the newest failure that was
-not seen. The package imports neither `state` nor the packages of the phone, and draws nothing:
-each application turns what it reads into the values of the package (`pages.Task`), and draws
-the decision with its own pages.
+so that a rule is written, and fixed, once:
+
+- what the [task dock](ui-spec.md#task-dock) shows, which is the newest task that runs, else the
+  first that waits, else the newest failure that was not seen;
+- what the row of a version that a [project](ui-spec.md#projects) asks for says under its name and
+  offers at its end (the mark of a version in effect, the installed versions that stand for it, its
+  installation, or nothing where vfox may not be asked for it), and which versions the button that
+  installs what a project misses installs. A version or a plugin that is a path is refused whatever
+  the computer says, as an older computer says nothing of it, and so is never offered; the button
+  is not offered for a project whose computer would install such a version itself.
+
+The package imports neither `state` nor the packages of the phone, and draws nothing: each
+application turns what it reads into the values of the package (`pages.Task`, `pages.Tool`), with
+the refusal that its computer decides (the desktop its own, the phone what the computer answers),
+and draws the decision with its own pages.
 
 ### The gateway
 

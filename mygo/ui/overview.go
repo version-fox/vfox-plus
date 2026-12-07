@@ -265,11 +265,9 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, projects []proj
 			continue
 		}
 		var missing []string
-		installable := false
 		for _, tool := range view.project.Tools {
 			if tool.Missing() {
 				missing = append(missing, tool.Sdk+" "+tool.Required)
-				installable = installable || tool.Installable()
 			}
 		}
 		title := a.T("overviewMissing", "name", view.ref.Name(), "count", len(missing))
@@ -281,7 +279,8 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, projects []proj
 			Leading: func(mui.Color) { projectTileMarked(k, view.ref.Name(), 40, kit.SeverityError, kit.ToneError.Ground(k)) },
 			OnClick: func() { a.showProject(view.ref.Path) },
 		}
-		if installable {
+		// The button installs what the button of the page of the project does.
+		if len(pageProject(view.project).Installable()) > 0 {
 			kind := action()
 			item.Trailing = func() {
 				kit.Button(k, kit.ButtonSpec{

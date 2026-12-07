@@ -1,0 +1,181 @@
+// Copyright 2026 Han Li and contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package pages
+
+// The projects (docs/en/dev/ui-spec.md#projects): what the row of a version that a
+// project asks for says and offers, and what the button that installs what a project
+// misses installs. A project, and so its .vfox.toml, may come from anyone: a version
+// that is a path is never offered.
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/version-fox/vfox-plus/mygo/core"
+)
+
+// Refusal is why vfox may not be asked to install a tool, empty where it may. Its
+// values are those of vfox.Refusal and of the remote protocol.
+type Refusal string
+
+// The refusals.
+const (
+	// RefusedPath: the name of the plugin or the version is a path (core.IsPath),
+	// which vfox would take into the paths of its folders.
+	RefusedPath Refusal = "path"
+	// RefusedName: the plugin or the version is not one that vfox takes.
+	RefusedName Refusal = "invalid"
+)
+
+// Tool is a version that a project asks for, and how vfox answers it.
+type Tool struct {
+	// Sdk is the name of the plugin, Required the version as the file writes it.
+	Sdk, Required string
+	// Current is the version that vfox puts in effect in the project, empty when it
+	// cannot.
+	Current string
+	// Plugin reports whether the plugin is added.
+	Plugin bool
+	// Candidates are the installed versions that the project can use instead of one
+	// that vfox cannot use, newest first.
+	Candidates []string
+	// Refused is why the computer says that vfox may not be asked to install the tool,
+	// empty where it says nothing: the desktop decides it itself
+	// (vfox.Requirement.Refusal), and a computer from before it said so says nothing
+	// of any tool.
+	Refused Refusal
+}
+
+// Missing reports whether vfox cannot put a version in effect in the project.
+func (t Tool) Missing() bool { return t.Current == "" }
+
+// Refusal says why vfox may not be asked to install the tool, and is empty where it
+// may: what the computer says (Refused), and, where it says nothing, RefusedPath for a
+// plugin or a version that is a path (core.IsPath), which vfox takes into the paths of
+// its folders and removes the folder of. The pages ask for no such tool, whatever the
+// computer answers. A name that is no path, but one that vfox does not take, is left
+// to the computer, whose answer to the request says so.
+func (t Tool) Refusal() Refusal {
+	switch {
+	case t.Refused != "":
+		return t.Refused
+	case core.IsPath(t.Sdk) || core.IsPath(t.Required):
+		return RefusedPath
+	}
+	return ""
+}
+
+// Installable reports whether installing Required is what puts the tool right: it is
+// missing, no installed version stands for it, and vfox may be asked for it.
+func (t Tool) Installable() bool {
+	return t.Missing() && len(t.Candidates) == 0 && t.Refusal() == ""
+}
+
+// Offer is what the row of a tool offers, at its end, to put the tool right.
+type Offer int
+
+// The offers.
+const (
+	// InEffect: nothing, as vfox puts a version in effect; the row has its mark.
+	InEffect Offer = iota
+	// UseCandidate: use an installed version that stands for the one that is
+	// written, the newest of Candidates, or another of them.
+	UseCandidate
+	// Install: install the version that is written.
+	Install
+	// Refused: nothing, as vfox may not be asked for it; the line under the name says
+	// why.
+	Refused
+)
+
+// Offer is what the row of the tool offers.
+func (t Tool) Offer() Offer {
+	switch {
+	case !t.Missing():
+		return InEffect
+	case len(t.Candidates) > 0:
+		return UseCandidate
+	case t.Refusal() != "":
+		return Refused
+	}
+	return Install
+}
+
+// Bare reports whether the row of the tool has nothing at its end while no task works
+// on it: the tool is refused, and its plugin, which the menu of the row would take the
+// tool out of the project with, is not added.
+func (t Tool) Bare() bool {
+	return !t.Plugin && t.Offer() == Refused
+}
+
+// Text says a message of the shared catalogues (shared/i18n) in the language of the
+// pages, with its arguments as pairs of name and value: App.T on the desktop and
+// i18n.Text on the phone.
+type Text func(key string, pairs ...any) string
+
+// State says how vfox answers the tool, in the line under its name: the version in
+// effect, the installed versions that stand for the one that is written, joined with
+// separator, why vfox may not be asked for it, or why it is missing.
+func (t Tool) State(text Text, separator string) string {
+	switch {
+	case !t.Missing():
+		return text("projectsUses", "version", t.Current)
+	case len(t.Candidates) > 0:
+		return text("projectsCandidates", "versions", strings.Join(t.Candidates, separator))
+	case t.Refusal() == RefusedPath:
+		return text("projectsRefusedPath")
+	case t.Refusal() != "":
+		return text("projectsRefusedName")
+	case !t.Plugin:
+		return text("projectsPluginMissing")
+	}
+	return text("projectsNotInstalled")
+}
+
+// Project is a folder whose .vfox.toml names the versions that it uses.
+type Project struct {
+	// Path is its folder in the environment.
+	Path string
+	// Tools are the versions that its file asks for.
+	Tools []Tool
+}
+
+// Guarded reports whether the computer refuses every tool of the project that the
+// pages refuse. Asked to install what a project misses, the computer takes the tools
+// from the project itself, and installs each that is missing and that no installed
+// version stands for: a computer from before it refused such tools, which says nothing
+// of a version that is a path (Refused), would install that version too.
+func (p Project) Guarded() bool {
+	return !slices.ContainsFunc(p.Tools, func(t Tool) bool {
+		return t.Missing() && len(t.Candidates) == 0 && t.Refused == "" && t.Refusal() != ""
+	})
+}
+
+// Installable returns the tools that the button that installs what the project misses
+// installs: those that only installing puts right (Tool.Installable). It returns none
+// for a project that the computer does not guard (Guarded), where each tool that may be
+// installed keeps the button of its row.
+func (p Project) Installable() []Tool {
+	if !p.Guarded() {
+		return nil
+	}
+	var tools []Tool
+	for _, tool := range p.Tools {
+		if tool.Installable() {
+			tools = append(tools, tool)
+		}
+	}
+	return tools
+}

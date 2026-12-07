@@ -1,0 +1,154 @@
+// Copyright 2026 Han Li and contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package pages
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The pages refuse a path as the computer does, without being told: a computer from
+// before it said so answers a tool whose version is a path with no reason (Refused), and
+// such a tool is no tool to install. A name that is none of vfox's but no path is left
+// to the computer.
+func TestAToolThatIsAPathIsRefusedWhateverTheComputerSays(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tool        Tool
+		refusal     Refusal
+		installable bool
+	}{
+		"a version that is a path":      {Tool{Sdk: "testsdk", Required: "x/../../../../Documents", Plugin: true}, RefusedPath, false},
+		"a version of two dots":         {Tool{Sdk: "nodejs", Required: ".."}, RefusedPath, false},
+		"a version of one dot":          {Tool{Sdk: "nodejs", Required: "."}, RefusedPath, false},
+		"a version of a Windows path":   {Tool{Sdk: "gradle", Required: `C:\Users\me`}, RefusedPath, false},
+		"a plugin that is a path":       {Tool{Sdk: "../x", Required: "1.0.0"}, RefusedPath, false},
+		"a version that is no path":     {Tool{Sdk: "nodejs", Required: "20 || 22", Plugin: true}, "", true},
+		"what the computer says":        {Tool{Sdk: "nodejs", Required: "22", Refused: RefusedName}, RefusedName, false},
+		"what the computer says of one": {Tool{Sdk: "nodejs", Required: "22", Refused: RefusedPath}, RefusedPath, false},
+		"a version that is fine":        {Tool{Sdk: "nodejs", Required: "22.21.0", Plugin: true}, "", true},
+		"a version to look for":         {Tool{Sdk: "nodejs", Required: "latest"}, "", true},
+		"a version that stands for one": {Tool{Sdk: "java", Required: "21", Candidates: []string{"21.0.8-tem"}}, "", false},
+		"a version in effect":           {Tool{Sdk: "nodejs", Required: "22", Current: "22.21.0"}, "", false},
+	} {
+		if got := tc.tool.Refusal(); got != tc.refusal {
+			t.Errorf("%s: the refusal of %+v is %q, want %q", name, tc.tool, got, tc.refusal)
+		}
+		if got := tc.tool.Installable(); got != tc.installable {
+			t.Errorf("%s: %+v is installable: %t, want %t", name, tc.tool, got, tc.installable)
+		}
+	}
+}
+
+// The row of a tool offers one thing to put it right, and a refused tool of a plugin
+// that is not added offers nothing, not even the menu that takes it out of the project.
+func TestTheRowOfAToolOffersWhatPutsItRight(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tool  Tool
+		offer Offer
+		bare  bool
+	}{
+		"in effect":                     {Tool{Sdk: "nodejs", Required: "22", Current: "22.21.0", Plugin: true}, InEffect, false},
+		"a version in effect of a path": {Tool{Sdk: "nodejs", Required: "x/..", Current: "x"}, InEffect, false},
+		"an installed version for it":   {Tool{Sdk: "java", Required: "21", Plugin: true, Candidates: []string{"21.0.8-tem"}}, UseCandidate, false},
+		"installed versions for a path": {
+			Tool{Sdk: "java", Required: "21/..", Plugin: true, Candidates: []string{"21.0.8-tem", "21.0.7-tem"}}, UseCandidate, false,
+		},
+		"to install":                         {Tool{Sdk: "nodejs", Required: "22.21.0", Plugin: true}, Install, false},
+		"to install with its plugin":         {Tool{Sdk: "golang", Required: "1.27.0"}, Install, false},
+		"a path of an added plugin":          {Tool{Sdk: "gradle", Required: "x/../..", Plugin: true}, Refused, false},
+		"a path of a plugin that is missing": {Tool{Sdk: "gradle", Required: "x/../.."}, Refused, true},
+		"a name that the computer refuses":   {Tool{Sdk: "nodejs", Required: "-x", Refused: RefusedName}, Refused, true},
+	} {
+		if got := tc.tool.Offer(); got != tc.offer {
+			t.Errorf("%s: %+v offers %d, want %d", name, tc.tool, got, tc.offer)
+		}
+		if got := tc.tool.Bare(); got != tc.bare {
+			t.Errorf("%s: the row of %+v is bare: %t, want %t", name, tc.tool, got, tc.bare)
+		}
+		if installs := tc.tool.Offer() == Install; installs != tc.tool.Installable() {
+			t.Errorf("%s: %+v offers to install: %t, but is installable: %t", name, tc.tool, installs, tc.tool.Installable())
+		}
+	}
+}
+
+// keys is a Text that says the key of a message and its arguments.
+func keys(key string, pairs ...any) string {
+	if len(pairs) == 0 {
+		return key
+	}
+	return fmt.Sprint(key, pairs)
+}
+
+func TestTheLineUnderAToolSaysHowVfoxAnswersIt(t *testing.T) {
+	for want, tool := range map[string]Tool{
+		"projectsUses[version 22.21.0]":                   {Sdk: "nodejs", Required: "22", Current: "22.21.0", Plugin: true},
+		"projectsCandidates[versions 21.0.8 · 21.0.7]":    {Sdk: "java", Required: "21", Plugin: true, Candidates: []string{"21.0.8", "21.0.7"}},
+		"projectsCandidates[versions 21.0.8]":             {Sdk: "java", Required: "21/..", Plugin: true, Candidates: []string{"21.0.8"}},
+		"projectsRefusedPath":                             {Sdk: "gradle", Required: "x/../../../../Documents"},
+		"projectsRefusedName":                             {Sdk: "nodejs", Required: "20 || 22", Plugin: true, Refused: RefusedName},
+		"projectsPluginMissing":                           {Sdk: "golang", Required: "1.27.0"},
+		"projectsNotInstalled":                            {Sdk: "nodejs", Required: "24", Plugin: true},
+		"projectsRefusedPath (what the computer says)":    {Sdk: "nodejs", Required: "22", Plugin: true, Refused: RefusedPath},
+		"projectsUses[version x] (in effect, so allowed)": {Sdk: "nodejs", Required: "x/..", Current: "x"},
+	} {
+		want, _, _ = strings.Cut(want, " (")
+		if got := tool.State(keys, " · "); got != want {
+			t.Errorf("the line under %+v is %q, want %q", tool, got, want)
+		}
+	}
+}
+
+// What asks the computer to install what a project misses leaves the choice of the tools
+// to the computer, so it is safe only where the computer refuses the tools that the pages
+// do.
+func TestAProjectIsGuardedWhereTheComputerRefusesWhatThePagesRefuse(t *testing.T) {
+	path := Tool{Sdk: "testsdk", Required: "x/../../../../Documents", Plugin: true}
+	fine := Tool{Sdk: "nodejs", Required: "22.21.0", Plugin: true}
+	guarded := path
+	guarded.Refused = RefusedPath
+	inEffect := path
+	inEffect.Current = "x"
+	covered := path
+	covered.Candidates = []string{"21.0.8-tem"}
+	name := Tool{Sdk: "nodejs", Required: "-x", Refused: RefusedName}
+	for what, tc := range map[string]struct {
+		tools   []Tool
+		guarded bool
+		install []string
+	}{
+		"no tool":             {nil, true, nil},
+		"tools that are fine": {[]Tool{fine}, true, []string{"nodejs"}},
+		"a path that the computer does not refuse":   {[]Tool{path}, false, nil},
+		"a path among tools that are fine":           {[]Tool{fine, path}, false, nil},
+		"a path that the computer refuses":           {[]Tool{fine, guarded}, true, []string{"nodejs"}},
+		"a path that is in effect, so not installed": {[]Tool{fine, inEffect}, true, []string{"nodejs"}},
+		"a path that an installed version covers":    {[]Tool{fine, covered}, true, []string{"nodejs"}},
+		"a name that the computer refuses":           {[]Tool{name, fine}, true, []string{"nodejs"}},
+	} {
+		project := Project{Path: "/work/app", Tools: tc.tools}
+		if got := project.Guarded(); got != tc.guarded {
+			t.Errorf("%s: guarded is %t, want %t", what, got, tc.guarded)
+		}
+		var installs []string
+		for _, tool := range project.Installable() {
+			installs = append(installs, tool.Sdk)
+		}
+		if !slices.Equal(installs, tc.install) {
+			t.Errorf("%s: the button installs %v, want %v", what, installs, tc.install)
+		}
+	}
+}

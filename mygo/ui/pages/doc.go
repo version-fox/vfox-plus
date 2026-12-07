@@ -14,7 +14,10 @@
 
 // Package pages holds what the pages of the desktop application (mygo/ui) and
 // those of the phone app (mygo/phone/screens) decide alike, so that a rule is
-// written, and fixed, in one place: what the dock of the tasks shows.
+// written, and fixed, in one place: what the dock of the tasks shows, and what
+// the row of a version that a project asks for says and offers, with what the
+// button that installs what a project misses installs (a version that is a path
+// is never offered).
 //
 // The desktop reads its own state (mygo/state) and the phone the computer that
 // it is paired with, through the remote protocol (mygo/phone/app); each turns
