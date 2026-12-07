@@ -540,6 +540,7 @@ export const en = {
   refusalInvalidPort: "Choose a port between {min} and {max}.",
   refusalPortUnavailable: "Cannot listen on port {port}: {reason}. Nothing was changed.",
   refusalUnknownLanguage: "vfox+ has no such language.",
+  refusalSettingsNotSaved: "Could not save the settings: {reason}. The change is used until vfox+ ends.",
   refusalVfoxOutdated: "vfox {version} is too old for this. Version {minimum} or newer is needed.",
   refusalVfoxNotFound: "vfox cannot be started: {reason}",
   refusalEnvironmentNotRunning: "The environment is not running. Start it first.",

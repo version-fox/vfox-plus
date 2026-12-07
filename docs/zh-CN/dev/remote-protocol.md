@@ -504,9 +504,9 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | 方法与路径 | 含义 |
 | --- | --- |
 | `GET /api/settings` | 可编辑的 GUI 设置：`{vfoxExecutable, extraEnvironment, language, updateMirror}`，其中 `vfoxExecutable` 与 `extraEnvironment` 是路由所在运行环境的。镜像给 GitHub 下载加前缀，如 `https://gh-proxy.org/`，用于自身更新与插件配置档案。 |
-| `PUT /api/settings` | 更新它们（`language` 为 `system`、`english` 或 `simplifiedChinese`）。未知语言 400。 |
+| `PUT /api/settings` | 更新它们（`language` 为 `system`、`english` 或 `simplifiedChinese`）。未知语言 400。电脑无法保存的更改（例如文件夹不可写）返回 500 `settingsNotSaved`，带 `reason`：更改照样生效，直到 vfox+ 退出。 |
 | `GET /api/web` | 其他设备如何连接，以及应用没有窗口时是否继续运行：`{remote, port, lightweight, listening, addresses[], publicAddress, tunnel, fingerprint, selfSigned, error}`。`remote`、`port` 与 `lightweight` 是设置 `webRemote`、`webPort` 与 `lightweight`；其余是远端服务器据此做成的样子：是否 `listening`、本机在各网络上的 `addresses`（IPv4 在前）、别的东西发布该服务器所用的 `publicAddress`（设置 `webPublicAddress`，或应用经 Cloudflare 快速隧道发布它时隧道的地址，此时 `tunnel` 为 true；没有则为空；隧道因其程序退出而自己结束时，会连同它的地址一起撤下，`web` 事件会告知）、其证书的 SHA-256 `fingerprint` 以及是否由应用自己生成（`selfSigned`），以及允许其他设备却连不上时的 `error`（端口被占用、证书加载失败）。 |
-| `PUT /api/web` | 修改 `{remote, port, lightweight}` 中的任意项（同源）。`port` 不在 1024 到 65535 内返回 400 `invalidPort`。端口无法监听（例如已被占用）时返回 409 `portUnavailable`，且什么都不改：服务器先绑定端口，再保存设置。应答是新的 `GET /api/web`。会结束调用方连接的改动（关闭其他设备、更换端口）先应答、后应用：应答是完整的，带 `Connection: close`，服务器稍后才应用改动，所以 `listening` 与 `port` 说明的是应用之后的样子。会话随之结束，设备需要重新配对；客户端要在发请求之前说明这一点。其他改动在应答之前就已应用。 |
+| `PUT /api/web` | 修改 `{remote, port, lightweight}` 中的任意项（同源）。`port` 不在 1024 到 65535 内返回 400 `invalidPort`。端口无法监听（例如已被占用）时返回 409 `portUnavailable`，且什么都不改：服务器先绑定端口，再保存设置。应答是新的 `GET /api/web`。会结束调用方连接的改动（关闭其他设备、更换端口）先应答、后应用：应答是完整的，带 `Connection: close`，服务器稍后才应用改动，所以 `listening` 与 `port` 说明的是应用之后的样子。会话随之结束，设备需要重新配对；客户端要在发请求之前说明这一点。其他改动在应答之前就已应用。已生效却无法保存的改动返回 500 `settingsNotSaved`，与 `PUT /api/settings` 一样；会结束连接的改动也是先这样应答、后应用。 |
 | `POST /api/web/pairing` | 为网络中的设备生成配对链接（同源）：请求体可以指定 `host`，即 `addresses` 之一或 `publicAddress`；应答 `{url, svg}`，链接与 SVG 形式的二维码。其他设备连不上，或该地址不属于本机，返回 409。 |
 | `POST /api/quit` | 退出应用（同源）：应答 202 `{quitting: true}`，随后很快退出。运行中的任务会被取消。 |
 | `PUT /api/config` | 设置一个 vfox 键：`{key, value}`。vfox 失败 502 并带其消息。 |
@@ -605,6 +605,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | `invalidPort` | 400 | `min`、`max` | 这个端口不是其他设备可以连接的端口。 |
 | `portUnavailable` | 409 | `port`、`reason` | 无法监听这个端口，什么都没有改。 |
 | `unknownLanguage` | 400 | | 应用没有这种语言。 |
+| `settingsNotSaved` | 500 | `reason` | 设置的更改在应用退出前仍然有效，但设置无法保存。 |
 | `gatewayNotPaired` | 401 | | 网关没有与任何 vfox+ 配对，或会话已结束（见[网关](#网关)）。 |
 | `instanceUnreachable` | 502 | `address`、`reason` | 网关连不上 vfox+。 |
 | `instanceCertificate` | 502 | `address`、`fingerprint`、`trusted` | vfox+ 的证书不是网关信任的那张。 |

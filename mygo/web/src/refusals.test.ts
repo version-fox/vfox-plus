@@ -33,6 +33,14 @@ describe("a refusal", () => {
     expect(refusalText({ message: "x", code: "pluginSourceRefused" })).toBe("只能从插件库或网址添加插件，不能使用电脑上的文件。");
   });
 
+  // A change of the settings that the computer uses and could not save says so, with why, and not that it was saved.
+  it("says that the settings could not be saved, and why", () => {
+    const unsaved = { message: "x", code: "settingsNotSaved", params: { reason: "permission denied" } };
+    expect(refusalText(unsaved)).toBe("Could not save the settings: permission denied. The change is used until vfox+ ends.");
+    setLang("zh");
+    expect(refusalText(unsaved)).toBe("无法保存设置：permission denied。这项更改在 vfox+ 退出前仍然有效。");
+  });
+
   it("puts a value as it is, whatever it looks like", () => {
     expect(refusalText({ message: "x", code: "noDirectory", params: { path: "C:\\Users\\$1\\$&" } })).toBe("The folder C:\\Users\\$1\\$& does not exist.");
   });

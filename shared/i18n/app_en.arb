@@ -4309,6 +4309,16 @@
   "@refusalUnknownLanguage": {
     "description": "Phone app: why the computer refused a request, by the code unknownLanguage of the remote protocol: the language is none that the application has."
   },
+  "refusalSettingsNotSaved": "Could not save the settings: {reason}. The change is used until vfox+ ends.",
+  "@refusalSettingsNotSaved": {
+    "description": "Phone app: why the computer refused a request, by the code settingsNotSaved of the remote protocol: the change of the settings is used until the application ends, but the settings could not be saved.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "the disk is full"
+      }
+    }
+  },
   "refusalVfoxOutdated": "vfox {version} is too old for this. Version {minimum} or newer is needed.",
   "@refusalVfoxOutdated": {
     "description": "Phone app: why the computer refused a request, by the code vfoxOutdated of the remote protocol: vfox is too old for the change.",

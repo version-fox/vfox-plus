@@ -1045,10 +1045,34 @@ func (s *Server) serveSettings(writer http.ResponseWriter, request *http.Request
 			}
 			return current
 		})
+		if refuseUnsaved(writer, model.Settings) {
+			return
+		}
 		writeJSON(writer, settingsDTO(model))
 	default:
 		refuseMethod(writer)
 	}
+}
+
+// refuseUnsaved answers that the change of the settings that a request made is used, and could not be saved, where the
+// store does not hold the settings as they are (state.SettingsController.SaveError), and reports whether it did.
+func refuseUnsaved(writer http.ResponseWriter, controller *state.SettingsController) bool {
+	refusal, unsaved := unsavedRefusal(controller)
+	if unsaved {
+		WriteRefusal(writer, http.StatusInternalServerError, refusal)
+	}
+	return unsaved
+}
+
+// unsavedRefusal is the refusal of a change of the settings that is used until the application ends and could not be
+// saved, and whether the store does not hold the settings as they are.
+func unsavedRefusal(controller *state.SettingsController) (Refusal, bool) {
+	err := controller.SaveError()
+	if err == nil {
+		return Refusal{}, false
+	}
+	reason := err.Error()
+	return NewRefusal(CodeSettingsNotSaved, "Could not save the settings: "+reason+". The change is used until vfox+ ends.", "reason", reason), true
 }
 
 // settingsDTO is the editable subset of the GUI settings: the executable and the
@@ -1170,10 +1194,14 @@ func (s *Server) changeWeb(writer http.ResponseWriter, change func(*settings.App
 			change(&current)
 			return current
 		})
+		if refuseUnsaved(writer, s.workspace.Settings) {
+			return
+		}
 		writeJSON(writer, s.webDTO())
 		return
 	}
 	status, apply, err := changing.Change(change)
+	unsaved, notSaved := unsavedRefusal(s.workspace.Settings)
 	var port *PortError
 	switch {
 	case errors.As(err, &port):
@@ -1182,8 +1210,13 @@ func (s *Server) changeWeb(writer http.ResponseWriter, change func(*settings.App
 			"Cannot listen on port "+number+": "+port.Err.Error()+". Nothing was changed.", "port", number, "reason", port.Err.Error())
 	case err != nil:
 		refuse(writer, http.StatusInternalServerError, CodeServerFailed, err.Error())
+	case apply != nil && notSaved:
+		// The change, which is used, ends the connection that asked for it: it is answered first all the same.
+		answerThen(writer, http.StatusInternalServerError, unsaved, apply)
 	case apply != nil:
 		answerThen(writer, http.StatusOK, webDTOOf(s.workspace.Settings.Settings(), status), apply)
+	case notSaved:
+		WriteRefusal(writer, http.StatusInternalServerError, unsaved)
 	default:
 		writeJSON(writer, s.webDTO())
 	}

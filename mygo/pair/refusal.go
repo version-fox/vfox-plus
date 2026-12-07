@@ -67,6 +67,9 @@ const (
 	CodePortUnavailable = "portUnavailable"
 	// CodeUnknownLanguage: the language is none that the application has.
 	CodeUnknownLanguage = "unknownLanguage"
+	// CodeSettingsNotSaved: the change of the settings is used until the application ends, but the settings could not
+	// be saved: {reason}.
+	CodeSettingsNotSaved = "settingsNotSaved"
 
 	// CodeVfoxOutdated: vfox is too old for the change: {version}, {minimum}.
 	CodeVfoxOutdated = "vfoxOutdated"
