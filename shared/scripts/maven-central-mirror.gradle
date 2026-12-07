@@ -22,8 +22,15 @@
 // mirror. The Gradle Plugin Portal answers what it does not host with a redirect to Maven Central, and Gradle asks it
 // for what the repositories before it did not give (it did, for the plugins of the project, after Maven Central had
 // answered 429): so the mirror comes before the portal among the repositories of the plugins. No repository is added to
-// a project, which the project that mygo writes forbids (RepositoriesMode.FAIL_ON_PROJECT_REPOS), and google() and every
-// other repository stay as they are.
+// a project, which a project may forbid (RepositoriesMode.FAIL_ON_PROJECT_REPOS, as the one of mygo 0.11.1 does), and
+// google() and every other repository stay as they are.
+//
+// It relies on Gradle alone, and on no detail of the project that mygo writes, which a version of mygo may change: the
+// init scripts of the init.d of the Gradle user home; the hooks beforeSettings, settingsEvaluated and beforeProject; the
+// lists of repositories of pluginManagement, of the buildscript of the settings and of the projects, of
+// dependencyResolutionManagement and of the projects; a Maven repository and its address; and Maven Central and the
+// portal known by their addresses (repo.maven.apache.org or repo1.maven.org with the path /maven2, and plugins.gradle.org),
+// whatever names the build gives them.
 
 def mirror = System.getenv('VFOX_PLUS_MAVEN_MIRROR')
 if (!mirror) {

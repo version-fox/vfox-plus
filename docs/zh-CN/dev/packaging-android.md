@@ -45,6 +45,15 @@ mygo build -platform android
 
 配置里没有 keystore，所以 `mygo build` 用本机的 debug 密钥签名（Gradle 在首次构建时生成它）。这样的 APK 只供测试：发布时会替换它的签名（见[签名状态](#签名状态)）。产物在 `mygo/phone/dist/` 中，被 git 忽略。要把 APK 装到模拟器或手机上，用 `adb install -r`，见[运行 App](environment.md#运行-app)。
 
+Maven Central 拒绝或卡住 Gradle 的下载时，像 CI 那样构建：用 CI 的脚本并指明一个 Maven Central 镜像，
+Gradle 只在这一次构建里从镜像读取（见[持续集成](#持续集成)）：
+
+```sh
+cd mygo/phone
+VFOX_PLUS_MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/maven2/ \
+  ../../shared/scripts/android-build.sh -platform android
+```
+
 在 Linux 上，于 `mygo/` 目录运行 `go run ./phone`，会在手机大小的窗口里打开同一个应用，看屏幕时比模拟器快。
 
 ## 钉住的版本

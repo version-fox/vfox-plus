@@ -77,6 +77,16 @@ release replaces its signature ([Signing status](#signing-status)). The output i
 git-ignored, in `mygo/phone/dist/`. To install the APK on an emulator or a phone, use
 `adb install -r`, as [Run the app](environment.md#run-the-app) describes.
 
+Where Maven Central refuses or stalls what Gradle downloads, build as CI does, through the
+script of CI with a mirror of it, which Gradle reads for that build only
+([Continuous integration](#continuous-integration)):
+
+```sh
+cd mygo/phone
+VFOX_PLUS_MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/maven2/ \
+  ../../shared/scripts/android-build.sh -platform android
+```
+
 On Linux, `go run ./phone` (from `mygo/`) opens the same app in a window of a phone's
 size, which is quicker than an emulator for the screens.
 
