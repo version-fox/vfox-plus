@@ -151,18 +151,74 @@ func TestTheSettingsAreShownWhenTheConnectionAnswersLast(t *testing.T) {
 	settingsCheckSections(t, tt)
 }
 
-func TestTheExecutableFieldSavesWhatTheComputerHolds(t *testing.T) {
+// The vfox executable and the environment variables choose the program that the tasks
+// of the computer start and what it runs with: the computer alone changes them, and
+// refuses the phone (changeOnComputer). The settings had a field of each, with a
+// button that saved it; they show them now, as the computer has them, with no field
+// and no button, and say where they are changed, in the language of the phone.
+func TestTheProgramThatRunsIsShownAndChangedOnTheComputer(t *testing.T) {
 	f := settingsServer(t)
+	f.settings.ExtraEnvironment["VFOX_NODEJS_MIRROR"] = "https://npmmirror.com/mirrors/node"
 	root, tt := settingsWindow(t, f)
 	settingsWaitLoaded(t, root)
-	tsWaitText(t, tt, "vfox executable")
 	settingsWaitSections(t, tt)
-	if err := tt.Click("Save"); err != nil {
-		t.Fatalf("Click(Save): %v", err)
+	tsShot(t, tt, "settings-on-the-computer")
+	for _, want := range []string{
+		"vfox executable", "/usr/bin/vfox",
+		"Environment variables", "HTTP_PROXY=http://proxy:3128\nVFOX_NODEJS_MIRROR=https://npmmirror.com/mirrors/node",
+	} {
+		if !tsHas(tt, want) {
+			t.Errorf("the settings do not show %q: %q", want, tt.Texts())
+		}
 	}
-	if call := settingsWaitCall(t, tt, f, "PUT /api/settings"); !strings.Contains(call, `{"vfoxExecutable":"/usr/bin/vfox"}`) {
-		t.Errorf("the executable was saved as %q, want the one the computer holds", call)
+	if got := settingsCount(tt, "Change this on the computer."); got != 2 {
+		t.Errorf("%d notes say where the settings are changed, want 2: %q", got, tt.Texts())
 	}
+	for _, n := range root.env.Reg.Nodes() {
+		switch {
+		case n.Role == kit.RoleTextField && n.Name != i18n.TextIn(i18n.English, "settingsWebPort"):
+			t.Errorf("the settings have a field %q", n.Name)
+		case n.Role == kit.RoleButton && n.Name == i18n.TextIn(i18n.English, "actionSave"):
+			t.Errorf("the settings have a button that saves")
+		}
+	}
+	i18n.SetLanguage(i18n.Chinese)
+	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
+	tsWaitText(t, tt, "vfox 可执行文件")
+	if got := settingsCount(tt, "请在电脑上修改。"); got != 2 {
+		t.Errorf("%d notes in Chinese, want 2: %q", got, tt.Texts())
+	}
+	for _, call := range f.tsRecorded() {
+		if strings.HasPrefix(call, "PUT /api/settings") {
+			t.Errorf("the settings were sent: %q", call)
+		}
+	}
+}
+
+// Where the computer chose no vfox, and passes no variables, the settings say that it
+// looks for vfox itself and that there are none.
+func TestTheSettingsSayWhatTheComputerDoesWithoutAChoice(t *testing.T) {
+	f := settingsServer(t)
+	f.settings.VfoxExecutable, f.settings.ExtraEnvironment = "", map[string]string{}
+	root, tt := settingsWindow(t, f)
+	settingsWaitLoaded(t, root)
+	settingsWaitSections(t, tt)
+	for _, want := range []string{"Detected automatically", "None"} {
+		if settingsCount(tt, want) != 1 {
+			t.Errorf("the settings do not say %q: %q", want, tt.Texts())
+		}
+	}
+}
+
+// settingsCount counts the texts of the frame that are exactly s.
+func settingsCount(tt *ui.Tester, s string) int {
+	count := 0
+	for _, text := range tt.Texts() {
+		if text == s {
+			count++
+		}
+	}
+	return count
 }
 
 func TestOtherDevicesShowTheCodeOfThePublicAddress(t *testing.T) {
@@ -397,59 +453,6 @@ func TestABusyPortIsSaidInTheLanguageOfThePhone(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Saving the extra environment with a line that cannot be read sends nothing, and
-// names the lines: the computer would otherwise lose the variable of a line with a
-// mistake. Once they are put right, the variables are read as the desktop reads them.
-func TestTheEnvironmentIsNotSavedWithALineThatCannotBeRead(t *testing.T) {
-	f := settingsServer(t)
-	root, tt := settingsWindow(t, f)
-	settingsWaitLoaded(t, root)
-	settingsWaitSections(t, tt)
-	fill := func(text string) {
-		t.Helper()
-		for _, n := range root.env.Reg.Nodes() {
-			if n.Role == kit.RoleTextField && n.Name == i18n.TextIn(i18n.English, "settingsEnvironment") {
-				n.Fill(text, false)
-				tsSettle(tt)
-				return
-			}
-		}
-		t.Fatalf("no field of the environment: %q", shownTexts(root))
-	}
-	// The button of the environment is the one after that of the executable.
-	save := func() {
-		t.Helper()
-		var found *kit.Node
-		for _, n := range root.env.Reg.Nodes() {
-			if n.Role == kit.RoleButton && n.Name == i18n.TextIn(i18n.English, "actionSave") {
-				found = n
-			}
-		}
-		if found == nil {
-			t.Fatalf("no button saves: %q", tt.Texts())
-		}
-		found.Click()
-		tsSettle(tt)
-	}
-	fill("HTTP_PROXY http://proxy:3128\n#NO_PROXY=localhost\nexport FOO=bar\n  BAZ = 1")
-	save()
-	tsWaitText(t, tt, "Lines 1, 3 are not KEY=VALUE.")
-	tsShot(t, tt, "settings-environment-invalid")
-	time.Sleep(20 * time.Millisecond)
-	for _, call := range f.tsRecorded() {
-		if strings.HasPrefix(call, "PUT /api/settings") {
-			t.Fatalf("a field with lines that cannot be read was saved: %q", call)
-		}
-	}
-	fill("HTTP_PROXY=http://proxy:3128\n#NO_PROXY=localhost\nFOO=bar\n  BAZ = 1")
-	if tsHas(tt, "Lines 1, 3 are not KEY=VALUE.") {
-		t.Errorf("the lines are still said after the field was changed: %q", tt.Texts())
-	}
-	save()
-	want := `PUT /api/settings {"extraEnvironment":{"BAZ":"1","FOO":"bar","HTTP_PROXY":"http://proxy:3128"}}`
-	settingsWaitCall(t, tt, f, want)
 }
 
 // A value of the configuration that holds a list says that it is set in config.yaml,

@@ -16,23 +16,7 @@ package screens
 
 import (
 	"testing"
-
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 )
-
-func TestTheLinesThatCannotBeReadAreNamed(t *testing.T) {
-	tasksInEnglish(t)
-	if got, want := settingsInvalidLines([]int{2}), "Line 2 is not KEY=VALUE."; got != want {
-		t.Errorf("one line: %q, want %q", got, want)
-	}
-	if got, want := settingsInvalidLines([]int{1, 3}), "Lines 1, 3 are not KEY=VALUE."; got != want {
-		t.Errorf("two lines: %q, want %q", got, want)
-	}
-	i18n.SetLanguage(i18n.Chinese)
-	if got, want := settingsInvalidLines([]int{1, 3}), "第 1、3 行不是 KEY=VALUE 格式。"; got != want {
-		t.Errorf("in Chinese: %q, want %q", got, want)
-	}
-}
 
 func TestThePortIsAWholeNumberInTheRange(t *testing.T) {
 	cases := []struct {

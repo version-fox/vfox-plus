@@ -774,17 +774,11 @@ func (d *desktop) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if patch.VfoxExecutable != nil {
-		d.settings.VfoxExecutable = *patch.VfoxExecutable
-	}
 	if patch.Language != nil {
 		d.settings.Language = *patch.Language
 	}
 	if patch.UpdateMirror != nil {
 		d.settings.UpdateMirror = *patch.UpdateMirror
-	}
-	if patch.ExtraEnvironment != nil {
-		d.settings.ExtraEnvironment = *patch.ExtraEnvironment
 	}
 	writeJSON(w, http.StatusOK, d.settings)
 }

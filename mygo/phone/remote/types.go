@@ -563,13 +563,12 @@ type AppSettings struct {
 }
 
 // SettingsPatch changes the settings that are set. A nil field is left as it
-// is; a non-nil one, even an empty string, is written. ExtraEnvironment is a
-// pointer so that an empty map (no variables) is sent too.
+// is; a non-nil one, even an empty string, is written. It has no vfox executable
+// and no variables: the computer alone changes them, and refuses another device
+// (changeOnComputer).
 type SettingsPatch struct {
-	VfoxExecutable   *string            `json:"vfoxExecutable,omitempty"`
-	ExtraEnvironment *map[string]string `json:"extraEnvironment,omitempty"`
-	Language         *string            `json:"language,omitempty"`
-	UpdateMirror     *string            `json:"updateMirror,omitempty"`
+	Language     *string `json:"language,omitempty"`
+	UpdateMirror *string `json:"updateMirror,omitempty"`
 }
 
 // WebState says how other devices connect to the desktop, and what the server

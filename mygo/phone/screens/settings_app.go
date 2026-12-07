@@ -17,7 +17,6 @@ package screens
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -29,38 +28,26 @@ import (
 
 // settingsAppSection holds the settings of the application that the computer keeps:
 // vfox's executable, the language of the application and the extra environment, and
-// the language of this phone's screens, which the phone keeps itself. A field stays
-// disabled until the computer has answered, so that a save cannot write the empty
-// value that is shown before the answer.
+// the language of this phone's screens, which the phone keeps itself. The executable
+// and the variables choose the program that the tasks start and what it runs with:
+// the computer alone changes them, and refuses another device (changeOnComputer), so
+// the phone shows them and says where they are changed.
 func (r *Root) settingsAppSection(k kit.Ctx) {
 	section := ui.Column(k.Context).Gap(8)
-	exe := ui.Local(section, "exe", func() settingsDraft { return settingsDraft{} })
-	env := ui.Local(section, "env", func() settingsDraft { return settingsDraft{} })
 	screenLanguage := ui.Local(section, "screenLanguage", loadUILanguage)
 	res := r.service.Settings()
 	saved, loaded := res.Value()
 	language := remote.LanguageSystem
-	if loaded {
-		exe.follow(saved.VfoxExecutable)
-		env.follow(settings.FormatEnvironmentLines(saved.ExtraEnvironment))
-		if saved.Language != "" {
-			language = saved.Language
-		}
+	if loaded && saved.Language != "" {
+		language = saved.Language
 	}
 	section.Children(func() {
 		kit.GroupHeader(k, i18n.Text("phoneApp"), nil)
-		settingsCard(k, func() {
-			kit.TextField(k, kit.TextFieldSpec{
-				ID: "exe-field", Label: i18n.Text("phoneVfoxExecutable"), Text: &exe.text, Monospace: true, Disabled: !loaded,
-				OnSubmit: func(text string) { r.settingsPutExe(strings.TrimSpace(text)) },
-			})
-			settingsActions(k, func() {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "exe-save", Kind: kit.TonalButton, Label: i18n.Text("actionSave"), Disabled: !loaded,
-					OnClick: func() { r.settingsPutExe(strings.TrimSpace(exe.text)) },
-				})
-			})
-		})
+		executable := settingsShown{Text: saved.VfoxExecutable, Mono: true}
+		if executable.Text == "" {
+			executable = settingsShown{Text: i18n.Text("settingsExecutableDetected")}
+		}
+		settingsOnComputer(k, "terminal", i18n.Text("phoneVfoxExecutable"), executable, loaded)
 		settingsCard(k, func() {
 			settingsHeader(k, "language", i18n.Text("phoneApplicationLanguage"), "")
 			group := kit.ButtonGroupSpec{
@@ -95,19 +82,36 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 				})
 			})
 		})
-		settingsCard(k, func() {
-			kit.TextField(k, kit.TextFieldSpec{
-				ID: "env-field", Label: i18n.Text("settingsEnvironment"), Helper: i18n.Text("phoneSetEnvHelp"), Error: env.problem, Text: &env.text,
-				Monospace: true, Lines: 3, MaxLines: 8, Disabled: !loaded,
-				OnChange: func(string) { env.problem = "" },
-			})
-			settingsActions(k, func() {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "env-save", Kind: kit.TonalButton, Label: i18n.Text("actionSave"), Disabled: !loaded,
-					OnClick: func() { r.settingsPutEnv(env) },
-				})
-			})
-		})
+		variables := settingsShown{Text: settings.FormatEnvironmentLines(saved.ExtraEnvironment), Mono: true}
+		if variables.Text == "" {
+			variables = settingsShown{Text: i18n.Text("phoneEnvironmentNone")}
+		}
+		settingsOnComputer(k, "environment", i18n.Text("settingsEnvironment"), variables, loaded)
+	})
+}
+
+// settingsShown is what a setting that the phone shows holds, and whether that is
+// data, as a path or lines of KEY=value, drawn in the monospaced font, or words.
+type settingsShown struct {
+	Text string
+	Mono bool
+}
+
+// settingsOnComputer is a card of a setting that the computer changes and the phone
+// shows: its title, what the computer has once it has answered, which can be
+// selected and copied, and where it is changed.
+func settingsOnComputer(k kit.Ctx, icon, title string, shown settingsShown, loaded bool) {
+	cs := k.Colors()
+	settingsCard(k, func() {
+		settingsHeader(k, icon, title, "")
+		if loaded {
+			options := []kit.LabelOption{kit.Breakable(), kit.Selectable()}
+			if shown.Mono {
+				options = append(options, kit.Monospace())
+			}
+			kit.Label(k, shown.Text, kit.Type(kit.BodyMedium), cs.OnSurface, options...)
+		}
+		kit.Label(k, i18n.Text("phoneChangeOnComputer"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
 	})
 }
 
@@ -161,11 +165,6 @@ func settingsHeader(k kit.Ctx, icon, title, help string) {
 	}
 }
 
-// settingsActions is the row of buttons at the end of a card.
-func settingsActions(k kit.Ctx, build func()) {
-	ui.Row(k.Context).Justify(ui.End).Wrap().Gap(8).Children(build)
-}
-
 // settingsLeading is the icon at the start of a row of the settings.
 func settingsLeading(k kit.Ctx, name string) func(foreground ui.Color) {
 	return func(foreground ui.Color) {
@@ -183,37 +182,11 @@ func (r *Root) settingsSetScreenLanguage(k kit.Ctx, preference *i18n.Preference,
 	}
 }
 
-// settingsPutExe saves vfox's executable. An empty value is the default one.
-func (r *Root) settingsPutExe(value string) {
-	r.Do(func(ctx context.Context) error {
-		_, err := r.service.PutSettings(ctx, remote.SettingsPatch{VfoxExecutable: &value})
-		return err
-	}, "settingsSaved")
-}
-
 // settingsPutLanguage saves the language of the application: system, english or
 // simplifiedChinese.
 func (r *Root) settingsPutLanguage(language string) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.PutSettings(ctx, remote.SettingsPatch{Language: &language})
-		return err
-	}, "settingsSaved")
-}
-
-// settingsPutEnv saves the extra environment that the field holds, read as the
-// desktop reads it (settings.ParseEnvironmentLines). It replaces all the variables
-// the computer has, which the field says, so nothing is saved while a line cannot be
-// read: that would delete its variable. The field names the lines instead.
-func (r *Root) settingsPutEnv(field *settingsDraft) {
-	parsed := settings.ParseEnvironmentLines(field.text)
-	if len(parsed.InvalidLines) > 0 {
-		field.problem = settingsInvalidLines(parsed.InvalidLines)
-		return
-	}
-	field.problem = ""
-	env := parsed.Variables
-	r.Do(func(ctx context.Context) error {
-		_, err := r.service.PutSettings(ctx, remote.SettingsPatch{ExtraEnvironment: &env})
 		return err
 	}, "settingsSaved")
 }

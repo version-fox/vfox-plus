@@ -309,7 +309,9 @@ func (r *Root) environmentMessage(k kit.Ctx, view environmentView, show func(kit
 			Actions: []func(){func() { r.environmentStartButton(k, e) }},
 		})
 	case remote.AvailabilityNotFound:
-		title, body := i18n.Text("environmentNoVfoxTitle", "name", named), i18n.Text("environmentNoVfoxBody")
+		// The path of vfox is set on the computer, which the phone does not change: the
+		// words of the desktop say to set it in the settings, which are its own.
+		title, body := i18n.Text("environmentNoVfoxTitle", "name", named), i18n.Text("phoneEnvironmentNoVfoxBody")
 		if local {
 			title, body = i18n.Text("phoneVfoxMissingTitle"), i18n.Text("phoneVfoxMissingBody")
 		}

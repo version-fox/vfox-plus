@@ -1697,7 +1697,7 @@
   "webRemoteConfirmTitle": "Allow other devices?",
   "@webRemoteConfirmTitle": { "description": "Title of the dialog that asks whether other devices may connect." },
   "webRemoteConfirmBody": "Phones and other computers on your network will be able to connect to vfox+ with a pairing link. Whoever pairs a device can run programs on this computer as you. Links work once, and the connection uses HTTPS. Only allow this in a network you trust.",
-  "@webRemoteConfirmBody": { "description": "Warns about what letting other devices connect means: a paired device can change the program that vfox+ runs as vfox and add plugins, and so run programs on the computer as the person who runs vfox+." },
+  "@webRemoteConfirmBody": { "description": "Warns about what letting other devices connect means: a paired device can add a plugin from any address, a program that vfox runs, and so run programs on the computer as the person who runs vfox+. The program that vfox+ runs as vfox, and the variables that it runs it with, are changed on the computer only." },
   "webRemoteConfirmAction": "Allow",
   "@webRemoteConfirmAction": { "description": "Button that lets other devices connect." },
   "settingsWebPort": "Port",
@@ -4051,7 +4051,7 @@
   },
   "phoneVfoxExecutable": "vfox executable",
   "@phoneVfoxExecutable": {
-    "description": "Phone app: label of the field of the path of vfox on the computer."
+    "description": "Phone app: title of the path of vfox on the computer, which the settings show."
   },
   "phoneApplicationLanguage": "Application language",
   "@phoneApplicationLanguage": {
@@ -4069,9 +4069,13 @@
   "@phoneSetUIPrefFailed": {
     "description": "Phone app: says that the language of the screens could not be saved on the phone."
   },
-  "phoneSetEnvHelp": "One KEY=value per line. Saving replaces all the variables.",
-  "@phoneSetEnvHelp": {
-    "description": "Phone app: helper text of the field of the environment variables of the application."
+  "phoneEnvironmentNone": "None",
+  "@phoneEnvironmentNone": {
+    "description": "Phone app: what the settings show for the environment variables where the computer passes none to vfox."
+  },
+  "phoneChangeOnComputer": "Change this on the computer.",
+  "@phoneChangeOnComputer": {
+    "description": "Phone app: under the vfox executable and the environment variables, which the settings show and another device does not change: they choose the program that vfox+ runs, and the settings of the computer change them."
   },
   "phoneConfig": "vfox config",
   "@phoneConfig": {
@@ -4191,9 +4195,13 @@
   "@phoneVfoxMissingTitle": {
     "description": "Phone app: title shown when the computer has no vfox."
   },
-  "phoneVfoxMissingBody": "vfox+ manages your SDKs through the vfox command line tool. Install vfox, or give its path in the settings.",
+  "phoneVfoxMissingBody": "vfox+ manages your SDKs through the vfox command line tool. Install vfox, or set its path in the settings of vfox+ on the computer.",
   "@phoneVfoxMissingBody": {
-    "description": "Phone app: says what to do when the computer has no vfox."
+    "description": "Phone app: says what to do when the computer has no vfox; its path is set on the computer, which the phone does not change."
+  },
+  "phoneEnvironmentNoVfoxBody": "Install vfox 1.1.0 or newer there, or set its path in the settings of vfox+ on the computer, then try again.",
+  "@phoneEnvironmentNoVfoxBody": {
+    "description": "Phone app: explanation on the page of an environment without vfox; its path is set on the computer, which the phone does not change."
   },
   "phoneVfoxBrokenTitle": "vfox does not work on the computer",
   "@phoneVfoxBrokenTitle": {
