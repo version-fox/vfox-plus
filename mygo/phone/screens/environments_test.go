@@ -220,6 +220,9 @@ func TestAStoppedEnvironmentOffersItsStart(t *testing.T) {
 	envClick(t, tt, i18n.TextIn(i18n.English, "envSwitch"))
 	envClick(t, tt, "web")
 	pairWaitFor(t, tt, "web is not running")
+	// The dialog of the environments fades out as the clock goes, which the frames above do not move, and while it fades it is
+	// over the page and takes no click: the button is the page's once the dialog is gone.
+	settle(tt)
 	if len(fd.started()) != 0 {
 		t.Fatalf("started without the user: %q", fd.started())
 	}

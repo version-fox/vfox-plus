@@ -176,6 +176,10 @@ func (d *dialogEntry) layout(c Ctx) bool {
 			panel.Height(roomHeight - 2*dialogEdge)
 		}
 		Elevation(c, panel, 3)
+		// The panel stays on the screen while it fades out, and what is in it reacts to nothing then: a second click on a button,
+		// or a second press of Enter in a field, would do again what the first one did, as the dialog that saves a host does. It
+		// does not dim, as a disabled control does: it fades on its own spring.
+		panel.Disabled(d.closing).DimDisabled(false)
 		panel.Children(func() {
 			defer reg.EnterScope("dialog")()
 			// The back button of a mouse closes the dialog, as Escape does, which the dialog takes by itself. A press of back on

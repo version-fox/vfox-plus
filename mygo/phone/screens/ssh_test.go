@@ -113,6 +113,9 @@ func TestAFailedSSHConnectionSaysWhy(t *testing.T) {
 	pairWaitFor(t, tt, "go")
 	chooseEnvironment(t, tt, "Build box")
 	pairWaitFor(t, tt, "Build box is not connected")
+	// The dialog of the environments fades out as the clock goes, and takes no click meanwhile: the button is the page's once
+	// it is gone.
+	settle(tt)
 	envClick(t, tt, "Connect")
 	pairWaitFor(t, tt, "Cannot connect to Build box")
 	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "sshFailureUnknownHostKey"))
