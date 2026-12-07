@@ -524,6 +524,45 @@ func TestARefusedAddAndLinkSaysWhy(t *testing.T) {
 	}
 }
 
+// Every call of one action goes where the action was started: a person who switches to another environment while
+// the calls of a selection are made leaves the rest of them undone, and none reaches the environment that was
+// switched to, with the folders of the first.
+func TestTheCallsOfOneActionAreNotMadeInAnotherEnvironment(t *testing.T) {
+	for name, rows := range map[string][]string{
+		"two links":                  {rowGo, rowNode22},
+		"a link and a plugin to add": {rowGo, rowPyenv},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fd := systemDesktopWith(t, outsideSystem()).withEnvironments()
+			root, tt := outsidePage(t, fd)
+			for _, row := range rows {
+				press(t, root, tt, "", row)
+			}
+			press(t, root, tt, "", "Link 2 selected")
+			pairWaitFor(t, tt, "Link 2 SDKs?")
+			release := fd.holdsTheFirstTask()
+			t.Cleanup(release)
+			press(t, root, tt, "dialog", "Link")
+			pairWaitUntil(t, tt, "the first call", func() bool { return len(fd.tasksMadeFor()) == 1 })
+
+			// The person switches to a distribution while the first call waits for the computer.
+			root.Service().SelectEnvironment(envUbuntu)
+			release()
+			notice := i18n.TextIn(i18n.English, "errPlaceChanged")
+			pairWaitUntil(t, tt, "the end of the action", func() bool { return hasText(tt, notice) || len(fd.tasksMadeFor()) > 1 })
+			if got := fd.tasksMadeFor(); !reflect.DeepEqual(got, []string{"/api/tasks"}) {
+				t.Errorf("the computer was asked at %q, want the first call, at the computer, and no other", got)
+			}
+			if !hasText(tt, notice) {
+				t.Errorf("nothing says that the rest was left undone; the frame shows %q", tt.Texts())
+			}
+			if got := fd.linked(); len(got) != 0 {
+				t.Errorf("the computer was asked to add a plugin with %+v", got)
+			}
+		})
+	}
+}
+
 // While a task adds a plugin or links an install, its buttons wait.
 func TestTheButtonsWaitWhileTheirTasksRun(t *testing.T) {
 	fd := systemDesktopWith(t, outsideSystem())

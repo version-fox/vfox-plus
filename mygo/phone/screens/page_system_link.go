@@ -94,8 +94,10 @@ func (r *Root) linkPicks(picks []systemPick, done string) {
 	}
 	r.Do(func(ctx context.Context) error {
 		queued := 0
+		// Each call goes where the links were chosen, also where the person switches to another
+		// environment while they wait: the rest is then left undone, and says so.
 		for _, pick := range links {
-			_, err := r.service.StartTask(ctx, remote.TaskRequest{
+			_, err := r.service.StartTaskAt(ctx, place, remote.TaskRequest{
 				Operation: remote.RequestLink, Sdk: pick.plugin, Version: pick.install.Name, Path: pick.install.Path,
 			})
 			if reason, refused := refusalOf(err); refused {
@@ -109,7 +111,7 @@ func (r *Root) linkPicks(picks []systemPick, done string) {
 		}
 		var added, refusals []string
 		for _, plugin := range adding {
-			_, err := r.service.AddAndLink(ctx, plugin, adds[plugin])
+			_, err := r.service.AddAndLinkAt(ctx, place, plugin, adds[plugin])
 			if reason, refused := refusalOf(err); refused {
 				refusals = append(refusals, reason)
 				continue

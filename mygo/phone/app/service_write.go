@@ -21,10 +21,17 @@ package app
 // no resource. A call that fails because the computer does not accept the phone
 // ends the connection (see observeLocked), and the record stays saved.
 //
+// A call goes to the environment that the phone shows when it is made. An action that
+// makes more than one call, such as the links of a selection, which the person may
+// leave while the calls wait for the network, makes them with the calls that end in At
+// (StartTaskAt, AddAndLinkAt), which go to the place where the action was started,
+// the computer and its environment (Place), or nowhere: they return ErrPlaceChanged.
+//
 // What each call marks:
 //
-//	StartTask, AddPlugin,
-//	AddAndLink, UploadPlugin  the list of tasks (the new task is in it)
+//	StartTask, StartTaskAt, AddPlugin,
+//	AddAndLink, AddAndLinkAt,
+//	UploadPlugin              the list of tasks (the new task is in it)
 //	CancelTask, RetryTask     the list, and that task and its log
 //	ClearFinished             the list, and every task and log
 //	SetSearch                 the plugin's versions (every search) and profile
@@ -57,10 +64,26 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
 
-// StartTask queues a task on the computer and returns it.
+// StartTask queues a task on the computer and returns it, in the environment that the
+// phone shows when the call is made.
 func (s *Service) StartTask(ctx context.Context, request remote.TaskRequest) (remote.Task, error) {
+	return s.startTask(ctx, nil, request)
+}
+
+// StartTaskAt is StartTask for an action that was started at place, the computer and the
+// environment that the phone showed then: the task goes there, or nowhere. Once the phone
+// shows another place, it makes no request and returns ErrPlaceChanged. An action that
+// makes more than one call, such as a loop of links, makes each of them at the place where
+// it was started, which the person may leave while the calls wait for the network.
+func (s *Service) StartTaskAt(ctx context.Context, place Place, request remote.TaskRequest) (remote.Task, error) {
+	return s.startTask(ctx, &place, request)
+}
+
+// startTask is StartTask and StartTaskAt: it makes the call at place, or where the phone
+// shows now when there is none.
+func (s *Service) startTask(ctx context.Context, place *Place, request remote.TaskRequest) (remote.Task, error) {
 	var task remote.Task
-	err := s.change(func(c *remote.Client) (err error) {
+	err := s.changeIn(place, func(c *remote.Client) (err error) {
 		task, err = c.StartTask(ctx, request)
 		return err
 	})
@@ -122,8 +145,18 @@ func (s *Service) AddPlugin(ctx context.Context, source, alias string) (remote.T
 // them once vfox has added the plugin, in tasks of their own, each under the next
 // name that vfox takes where one is taken.
 func (s *Service) AddAndLink(ctx context.Context, plugin string, links []remote.LinkedInstall) (remote.Task, error) {
+	return s.addAndLink(ctx, nil, plugin, links)
+}
+
+// AddAndLinkAt is AddAndLink for an action that was started at place (see StartTaskAt).
+func (s *Service) AddAndLinkAt(ctx context.Context, place Place, plugin string, links []remote.LinkedInstall) (remote.Task, error) {
+	return s.addAndLink(ctx, &place, plugin, links)
+}
+
+// addAndLink is AddAndLink and AddAndLinkAt.
+func (s *Service) addAndLink(ctx context.Context, place *Place, plugin string, links []remote.LinkedInstall) (remote.Task, error) {
 	var task remote.Task
-	err := s.change(func(c *remote.Client) (err error) {
+	err := s.changeIn(place, func(c *remote.Client) (err error) {
 		task, err = c.AddAndLink(ctx, plugin, links)
 		return err
 	})
@@ -432,28 +465,52 @@ func (s *Service) CheckVfox(ctx context.Context) error {
 // outdated vfox cannot do: the phone says so itself, with ErrReadOnly, once the
 // inventory has said that it is.
 func (s *Service) change(fn func(c *remote.Client) error) error {
+	return s.changeIn(nil, fn)
+}
+
+// changeIn is change for what was started at place, or, where place is nil, for the
+// place that the phone shows when it is called (see callIn). The environment whose vfox is
+// outdated is that of place, which the phone shows while it is not refused.
+func (s *Service) changeIn(place *Place, fn func(c *remote.Client) error) error {
 	s.mu.Lock()
+	moved := s.movedLocked(place)
 	inventory, loaded := s.inventory.res.Value()
 	s.mu.Unlock()
-	if loaded && inventory.Vfox.Availability == remote.AvailabilityOutdated {
+	switch {
+	case moved:
+		return ErrPlaceChanged
+	case loaded && inventory.Vfox.Availability == remote.AvailabilityOutdated:
 		return ErrReadOnly
 	}
-	return s.call(fn)
+	return s.callIn(place, fn)
 }
 
 // call runs fn with the connection of the phone, in the chosen environment, and
 // then reads what the answer says about the connection. Without a paired computer
 // it returns ErrUnpaired.
 func (s *Service) call(fn func(c *remote.Client) error) error {
+	return s.callIn(nil, fn)
+}
+
+// callIn is call for what was started at place: where the phone shows another computer or
+// another environment by the time of the call, nothing is sent and the error is
+// ErrPlaceChanged. The connection that the call uses is the one of the place, chosen with
+// the check under one lock, so that a person who switches meanwhile does not move it. A
+// nil place is the place that the phone shows now.
+func (s *Service) callIn(place *Place, fn func(c *remote.Client) error) error {
 	s.mu.Lock()
 	client := s.client
+	moved := s.movedLocked(place)
 	var scoped *remote.Client
-	if client != nil {
+	if client != nil && !moved {
 		scoped = s.scopedLocked()
 	}
 	s.mu.Unlock()
-	if client == nil {
+	switch {
+	case client == nil:
 		return remote.ErrUnpaired
+	case moved:
+		return ErrPlaceChanged
 	}
 	err := fn(scoped)
 	s.mu.Lock()
@@ -461,6 +518,13 @@ func (s *Service) call(fn func(c *remote.Client) error) error {
 	s.mu.Unlock()
 	s.notify()
 	return err
+}
+
+// movedLocked reports whether the phone shows another place than place, which is nil for
+// none that must be kept to: then it never has. A phone with no computer has no place to
+// leave, and its calls say that it is unpaired. The caller holds s.mu.
+func (s *Service) movedLocked(place *Place) bool {
+	return place != nil && s.client != nil && *place != s.placeLocked()
 }
 
 // touch runs mark with s.mu held, and asks the window for a frame.

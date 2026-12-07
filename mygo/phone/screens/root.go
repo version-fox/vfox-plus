@@ -367,6 +367,8 @@ func noticeText(kind app.Kind) string {
 		return i18n.Text("errServer")
 	case app.KindReadOnly:
 		return i18n.Text("errReadOnly")
+	case app.KindPlaceChanged:
+		return i18n.Text("errPlaceChanged")
 	case app.KindOther:
 		return i18n.Text("errOther")
 	}

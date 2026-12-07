@@ -87,9 +87,13 @@ type pairDesktop struct {
 	// doctor is the body of GET /api/doctor.
 	doctor string
 	// tasks are the requests of POST /api/tasks, in order, and taskList the body of
-	// GET /api/tasks.
-	tasks    []remote.TaskRequest
-	taskList string
+	// GET /api/tasks. taskPaths are the paths of those requests, which say the environment that
+	// each was made for (/api/environments/<id>/tasks), and holdTask, when set, keeps the computer
+	// from answering the first of them until it is closed.
+	tasks     []remote.TaskRequest
+	taskList  string
+	taskPaths []string
+	holdTask  chan struct{}
 	// doctorReads counts the requests of GET /api/doctor.
 	doctorReads int
 	// environments are those of GET /api/environments, none for an older computer, and
@@ -315,11 +319,21 @@ func (fd *pairDesktop) createTask(w http.ResponseWriter, r *http.Request) {
 	request := body.TaskRequest
 	fd.mu.Lock()
 	fd.tasks = append(fd.tasks, request)
+	fd.taskPaths = append(fd.taskPaths, r.URL.Path)
 	if request.Operation == "addAndLink" {
 		fd.links = append(fd.links, body.Links)
 	}
 	reason, refused := fd.refused[cmp.Or(request.Path, request.Source)]
+	hold := fd.holdTask
+	fd.holdTask = nil
 	fd.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	if refused {
 		http.Error(w, reason, http.StatusBadRequest)
 		return
@@ -341,6 +355,25 @@ func (fd *pairDesktop) detected() []string {
 	fd.mu.Lock()
 	defer fd.mu.Unlock()
 	return slices.Clone(fd.detects)
+}
+
+// tasksMadeFor returns the paths of the requests of tasks that the phone made, in order: the path of
+// the computer is /api/tasks, and that of an environment /api/environments/<id>/tasks.
+func (fd *pairDesktop) tasksMadeFor() []string {
+	fd.mu.Lock()
+	defer fd.mu.Unlock()
+	return slices.Clone(fd.taskPaths)
+}
+
+// holdsTheFirstTask keeps the computer from answering the first request of a task until the function
+// that it returns is called, as a computer does that is slow or far away.
+func (fd *pairDesktop) holdsTheFirstTask() (release func()) {
+	hold := make(chan struct{})
+	fd.mu.Lock()
+	fd.holdTask = hold
+	fd.mu.Unlock()
+	var once sync.Once
+	return func() { once.Do(func() { close(hold) }) }
 }
 
 // tasksStarted returns the tasks the phone started, in order.

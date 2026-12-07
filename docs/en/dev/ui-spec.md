@@ -956,7 +956,11 @@ person typed in it (the install by name, the link, the alias, the plugin source 
 configuration or a variable, the tool of a project) stays, its button waiting, until the computer accepts
 it. A computer that refuses says why under the first field, in its own words, and the dialog keeps what
 was typed; a refusal that comes once the dialog was closed, and the refusal of a task that a page queues
-without a dialog, are said in a snack bar. The confirmations to uninstall a version and to remove a plugin
+without a dialog, are said in a snack bar. What a person starts belongs to the computer and the environment where
+they started it as well: a task that a button or a dialog queues, and each of the links of a selection, which
+the phone sends one after the other and the person may leave meanwhile, go there or nowhere. Once the phone
+shows another environment or computer, the rest is not sent, and a snack bar says so (`errPlaceChanged`: *You
+switched to another environment or computer meanwhile, so the rest of this was left undone.*). The confirmations to uninstall a version and to remove a plugin
 are titled with what they do, name the plugin (and the version) in monospace, which breaks where the
 room is short, and say what is lost: `versionUninstallBody`, `versionUninstallCurrentBody` for the version
 in use, and `sdkRemoveBody` with the number of installed versions that go with the plugin.

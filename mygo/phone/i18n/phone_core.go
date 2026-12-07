@@ -67,6 +67,10 @@ func init() {
 			"The computer failed to answer the request.",
 			"电脑处理这个请求时出错。",
 		},
+		"errPlaceChanged": {
+			"You switched to another environment or computer meanwhile, so the rest of this was left undone.",
+			"你在此期间切换了环境或电脑，这项操作剩下的部分没有执行。",
+		},
 		"errOther": {
 			"Something went wrong.",
 			"出了点问题。",

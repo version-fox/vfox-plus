@@ -112,10 +112,12 @@ func (r *Root) submit(form *dialogCall, call func(ctx context.Context) error) {
 	}, "")
 }
 
-// submitTask is submit for a dialog that queues a task.
+// submitTask is submit for a dialog that queues a task, which goes where the dialog was opened,
+// and nowhere once the phone shows another place.
 func (r *Root) submitTask(form *dialogCall, request remote.TaskRequest) {
+	place := r.service.Place()
 	r.submit(form, func(ctx context.Context) error {
-		_, err := r.service.StartTask(ctx, request)
+		_, err := r.service.StartTaskAt(ctx, place, request)
 		return err
 	})
 }

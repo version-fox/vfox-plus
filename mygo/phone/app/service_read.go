@@ -211,6 +211,11 @@ func (s *Service) Selected() string {
 func (s *Service) Place() Place {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.placeLocked()
+}
+
+// placeLocked is Place. The caller holds s.mu.
+func (s *Service) placeLocked() Place {
 	return Place{Computer: s.computer, Environment: s.selectedLocked()}
 }
 

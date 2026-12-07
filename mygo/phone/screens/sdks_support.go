@@ -207,10 +207,14 @@ func (r *Root) queueTask(request remote.TaskRequest) {
 }
 
 // startTask queues a task on the computer, in the background, and says done when it
-// is queued, unless done is "". A task that the computer refuses says why.
+// is queued, unless done is "". A task that the computer refuses says why. It goes to the
+// environment that the phone shows when it is started, which is where the person
+// pressed the button, and not to one that the person switched to while the call waited
+// for its turn: that makes no request, and says so.
 func (r *Root) startTask(request remote.TaskRequest, done string) {
+	place := r.service.Place()
 	r.Do(func(ctx context.Context) error {
-		_, err := r.service.StartTask(ctx, request)
+		_, err := r.service.StartTaskAt(ctx, place, request)
 		if err == nil && done != "" {
 			r.say(i18n.Text(done))
 		}

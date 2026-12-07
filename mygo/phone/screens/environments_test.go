@@ -48,6 +48,11 @@ func (fd *pairDesktop) serveEnvironments(w http.ResponseWriter, _ *http.Request)
 // serveEnvironment answers the routes of an environment: its start, its inventory
 // and its doctor.
 func (fd *pairDesktop) serveEnvironment(w http.ResponseWriter, r *http.Request) {
+	// A task of an environment is recorded as one of the computer is, with the path that it was made for.
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tasks") {
+		fd.createTask(w, r)
+		return
+	}
 	if fd.holdStart != nil && strings.HasSuffix(r.URL.Path, "/start") {
 		select {
 		case <-fd.holdStart:
