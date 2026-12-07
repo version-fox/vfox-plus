@@ -118,6 +118,11 @@ func fakeTools(t *testing.T) *fakeLog {
 	locks, sockets := lockDir, socketDir
 	t.Cleanup(func() { lockDir, socketDir = locks, sockets })
 	lockDir, socketDir = t.TempDir(), filepath.Join(t.TempDir(), "X11-unix")
+	// The bus daemon of the fake dbus-launch is nobody's child, and Stop asks it to end without waiting for it, as it
+	// does the real one: it says that it ended into the log in dir a moment later, which raced the removal of dir and
+	// failed the test that had passed. So once a test has stopped what it started, it waits until every daemon has
+	// said so. The cleanups of a test run last first: this one, made before the test makes its Stop one, runs after it.
+	t.Cleanup(func() { log.waitForTheBuses(t) })
 	return log
 }
 
@@ -153,6 +158,28 @@ func (l *fakeLog) say(t *testing.T, line string) {
 		}
 	}
 	t.Fatalf("the log never says %q: %q", line, l.lines())
+}
+
+// waitForTheBuses waits until every bus daemon that the fake dbus-launch started has said that it ended, for ten seconds
+// at most: the daemons of a test are all asked to end by then.
+func (l *fakeLog) waitForTheBuses(t *testing.T) {
+	t.Helper()
+	launched, ended := 0, 0
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		launched, ended = 0, 0
+		for _, line := range l.lines() {
+			switch {
+			case strings.HasPrefix(line, "dbus-launch"):
+				launched++
+			case line == "bus ended":
+				ended++
+			}
+		}
+		if ended >= launched {
+			return
+		}
+	}
+	t.Errorf("%d of the %d bus daemons of the fake dbus-launch did not end: %q", launched-ended, launched, l.lines())
 }
 
 // starts are the lines of the log that say how Xvfb was started, in order.
