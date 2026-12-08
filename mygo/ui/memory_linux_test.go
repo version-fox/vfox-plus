@@ -17,9 +17,16 @@
 package ui
 
 import (
+	"bufio"
 	"os"
+	"runtime"
+	"runtime/debug"
+	"strconv"
 	"strings"
 	"testing"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
 )
 
 // smapsSample is what /proc/<pid>/smaps shows of a process, cut down to the lines that matter and
@@ -174,4 +181,75 @@ func TestPagingOutTheFilesOfThisProcessLeavesItWorking(t *testing.T) {
 	if kb := pageOutFiles(); kb < 0 {
 		t.Errorf("a second paging = %d", kb)
 	}
+}
+
+// The heap of C gives back what was freed in it once it is trimmed: blocks freed between blocks that stay, which glibc keeps
+// in its heap, as it keeps the room of the textures of the frames of the window.
+func TestTrimmingTheHeapOfCGivesBackWhatWasFreedInIt(t *testing.T) {
+	if mallocTrim() == nil {
+		t.Skip("the C library has no malloc_trim")
+	}
+	libc, err := purego.Dlopen("libc.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var malloc func(size uintptr) unsafe.Pointer
+	var free func(block unsafe.Pointer)
+	purego.RegisterLibFunc(&malloc, libc, "malloc")
+	purego.RegisterLibFunc(&free, libc, "free")
+	// One thread, one arena of malloc, where the blocks lie one after the other. They are below the size above which glibc
+	// maps a block of its own, which it gives back as it is freed.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	const size, count = 64 << 10, 512
+	blocks := make([]unsafe.Pointer, count)
+	for i := range blocks {
+		blocks[i] = malloc(size)
+		if blocks[i] == nil {
+			t.Fatal("malloc failed")
+		}
+		// In memory: a block that malloc of C gave, of size bytes.
+		clear(unsafe.Slice((*byte)(blocks[i]), size)) //nolint:gosec // G103: the block is C memory, which the test writes.
+	}
+	// Every other block is freed, the last one stays: what is freed lies between blocks in use, where free gives
+	// nothing back, and not at the top of the heap, which it would.
+	for i := 0; i < count; i += 2 {
+		free(blocks[i])
+	}
+	defer func() {
+		for i := 1; i < count; i += 2 {
+			free(blocks[i])
+		}
+	}()
+	debug.FreeOSMemory()
+	before := anonymousKB(t)
+	if !trimCHeap() {
+		t.Error("the trim says that it gave nothing back")
+	}
+	freedKB := count / 2 * size / 1024
+	if given := before - anonymousKB(t); given < freedKB/2 {
+		t.Errorf("the trim gave %d KB back of the %d KB freed", given, freedKB)
+	}
+}
+
+// anonymousKB is the anonymous memory of the process, in KB: its heaps and its stacks.
+func anonymousKB(t *testing.T) int {
+	t.Helper()
+	file, err := os.Open("/proc/self/smaps_rollup")
+	if err != nil {
+		t.Skip("no /proc/self/smaps_rollup")
+	}
+	defer func() { _ = file.Close() }()
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		if fields := strings.Fields(scanner.Text()); len(fields) >= 2 && fields[0] == "Anonymous:" {
+			kb, err := strconv.Atoi(fields[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			return kb
+		}
+	}
+	t.Fatal("no Anonymous in /proc/self/smaps_rollup")
+	return 0
 }

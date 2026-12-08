@@ -18,3 +18,7 @@ package ui
 
 // pageOutFiles does nothing outside Linux.
 func pageOutFiles() int { return 0 }
+
+// trimCHeap does nothing outside Linux: what it gives back is what glibc's malloc keeps of the frames
+// of GTK there.
+func trimCHeap() bool { return false }

@@ -22,12 +22,47 @@ import (
 	"errors"
 	"io"
 	"os"
+	"sync"
 	"syscall"
+
+	"github.com/ebitengine/purego"
 )
 
 // madvPageout is MADV_PAGEOUT of Linux 5.4: reclaim the pages of the range now, those that only
 // this process maps.
 const madvPageout = 21
+
+// trimCHeap gives the system back the pages that the heap of C keeps of what was freed, and reports
+// whether it gave some.
+//
+// Every frame that mygo draws is copied into a texture of GTK that is as large as the window (4 MB at
+// 1280 by 820), and the texture of the frame before is freed. glibc's malloc keeps what is freed for
+// what is allocated next: once it has freed one such block, it takes the next ones from its heap
+// rather than from the system, and keeps their room when they are freed, in the middle of the heap,
+// where nothing gives it back. A window at rest, and one that closed, leave the heap as large as their
+// frames made it, which is several times what the process holds there (docs/en/dev/memory.md).
+// malloc_trim, which glibc has, tells the system that those pages are not wanted, in every arena of
+// malloc; the room stays the heap's, and pages come back as it uses it again. Another C library, as
+// musl, has no malloc_trim, and nothing happens.
+func trimCHeap() bool {
+	trim := mallocTrim()
+	return trim != nil && trim(0) == 1
+}
+
+// mallocTrim is glibc's malloc_trim, nil where the C library has none.
+var mallocTrim = sync.OnceValue(func() func(pad uintptr) int32 {
+	libc, err := purego.Dlopen("libc.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		return nil
+	}
+	symbol, err := purego.Dlsym(libc, "malloc_trim")
+	if err != nil {
+		return nil
+	}
+	var trim func(pad uintptr) int32
+	purego.RegisterFunc(&trim, symbol)
+	return trim
+})
 
 // pageOutFiles tells the system that the pages of the files that the process maps are not wanted
 // for now, and returns how many KB of them it asked it to take back.

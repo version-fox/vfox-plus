@@ -201,7 +201,7 @@ func New(options Options) (*App, error) {
 		quit:       mygo.App.Quit,
 		newTray:    newNativeTray,
 		pageOut:    func() { pageOutFiles() },
-		freeMemory: debug.FreeOSMemory,
+		freeMemory: freeMemory,
 		main:       mygo.App.WhenReady,
 		setLocale:  mygo.App.SetLocale,
 	}
@@ -435,7 +435,8 @@ func (a *App) scheduleTrim() {
 			return
 		}
 		a.desktop.pageOut()
-		debug.FreeOSMemory() // What the paging itself allocated.
+		// What the paging itself allocated, and what the frames of the window left in the heap of C.
+		a.desktop.freeMemory()
 	})
 }
 
@@ -477,11 +478,19 @@ func (a *App) newEnv() *kit.Env {
 // drawing left behind.
 var restDelay = 2 * time.Second
 
-// restAfterFrames has the memory that the frames left in the Go heap returned to the system once
-// no frame has been drawn for restDelay: neither a change of the pages nor something painted again
-// on its own (kit.Env.Painting), such as the water of the map. The runtime collects it only
-// when the heap grows again, which a window at rest does not make it do, so what an animation
-// grew it by stays resident (docs/en/dev/memory.md).
+// freeMemory returns to the system what the heaps of the process hold and do not use: the garbage
+// of the heap of Go, and the pages that the heap of C keeps of what was freed (trimCHeap).
+func freeMemory() {
+	debug.FreeOSMemory()
+	trimCHeap()
+}
+
+// restAfterFrames has the memory that the frames left in the heaps of Go and of C returned to the
+// system once no frame has been drawn for restDelay: neither a change of the pages nor something
+// painted again on its own (kit.Env.Painting), such as the water of the map. The runtime collects
+// it only when the heap grows again, which a window at rest does not make it do, and glibc keeps
+// the room of the textures of the frames (trimCHeap), so what an animation grew them by stays
+// resident (docs/en/dev/memory.md).
 func (a *App) restAfterFrames() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
