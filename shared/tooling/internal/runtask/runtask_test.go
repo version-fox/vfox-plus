@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -81,7 +82,8 @@ func TestTesterHead(t *testing.T) {
 func TestDependsComplete(t *testing.T) {
 	// The installation test checks these against ldd on Ubuntu 26.04; the
 	// constant must stay a comma-separated list with the fonts alternative.
-	for _, dep := range []string{"libc6", "libgtk-3-0t64", "fonts-ubuntu | fonts-noto-core"} {
+	// mygo 1.0 loads GTK 4 and refuses one older than 4.14.
+	for _, dep := range []string{"libc6", "libgtk-4-1 (>= 4.14)", "fonts-ubuntu | fonts-noto-core"} {
 		found := false
 		for _, part := range splitList(Depends) {
 			if part == dep {
@@ -94,6 +96,17 @@ func TestDependsComplete(t *testing.T) {
 	}
 	if Recommends == "" {
 		t.Error("Recommends must not be empty")
+	}
+	// GTK 3, which mygo 0.11 loaded, and WebKitGTK, which the desktop never loads (it shows no web page), are not
+	// what the application needs.
+	for _, old := range []string{"libgtk-3", "webkit"} {
+		if strings.Contains(Depends, old) || strings.Contains(Recommends, old) {
+			t.Errorf("Depends %q or Recommends %q names %s, which the application does not load", Depends, Recommends, old)
+		}
+	}
+	// GTK 4 speaks to the accessibility bus itself, which no other package that the application depends on brings in.
+	if !slices.Contains(splitList(Recommends), "at-spi2-core") {
+		t.Errorf("Recommends %q misses at-spi2-core, the accessibility bus that screen readers reach the window through", Recommends)
 	}
 	// The icon in the tray needs no library of its own: the application speaks the protocol of the
 	// panels over the session bus, so neither list names a library for it.

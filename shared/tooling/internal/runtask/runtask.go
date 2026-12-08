@@ -62,17 +62,25 @@ func inHome(parts ...string) string {
 
 // Runtime dependencies of the release binary on Ubuntu 26.04; the
 // installation test checks that they are complete. The executable is linked
-// to the C library alone: mygo loads GTK 3, which brings GLib, Pango, Cairo
+// to the C library alone: mygo loads GTK 4, which brings GLib, Pango, Cairo
 // and the rest, when it starts (see docs/en/dev/architecture.md#dependencies).
+// mygo refuses a GTK older than 4.14, so the package asks for that version,
+// as the packages that mygo makes itself do. It needs no WebKitGTK, which mygo
+// loads only for a window that shows a web page, and the desktop has none, nor
+// a driver of the GPU: without one, or with MYGO_GPU=0, which the application
+// sets, mygo draws on the processor and has GTK draw with Cairo.
 // Fonts: Ubuntu Sans, or any other sans-serif font of the desktop.
-const Depends = "libc6, libgtk-3-0t64, libglib2.0-0t64, libpango-1.0-0, libpangoft2-1.0-0, libcairo2, libgdk-pixbuf-2.0-0, fontconfig, fonts-ubuntu | fonts-noto-core"
+const Depends = "libc6, libgtk-4-1 (>= 4.14), libglib2.0-0t64, libpango-1.0-0, libpangoft2-1.0-0, libcairo2, libgdk-pixbuf-2.0-0, fontconfig, fonts-ubuntu | fonts-noto-core"
 
 // Chinese text needs a CJK font, the file choosers go through the desktop
-// portal where there is one, and links open in the browser. The icon that
+// portal where there is one, and links open in the browser. Screen readers
+// reach the window through the accessibility bus of at-spi2-core, which GTK 4
+// speaks to itself: GTK 3 brought the bus in through libatspi, the library of
+// its bridge to it, which recommends at-spi2-core, and GTK 4 links neither. The icon that
 // stands for the application in the tray, while it runs without its window,
 // needs no library of its own: the application speaks the protocol of the
 // panels over the session bus, and the panel of the desktop draws the icon.
-const Recommends = "fonts-noto-cjk, xdg-desktop-portal, xdg-utils"
+const Recommends = "fonts-noto-cjk, xdg-desktop-portal, xdg-utils, at-spi2-core"
 
 // tasks are the valid first arguments, mirroring the case of the old
 // run-task.sh.
