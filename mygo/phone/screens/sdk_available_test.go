@@ -16,8 +16,10 @@ package screens
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -283,6 +285,43 @@ func TestTheChooserOpensOnTheChoiceInUseWithoutAKeyboard(t *testing.T) {
 	}
 	if active, _ := tt.TextInputActive(); !active {
 		t.Error("the choice that came back to the list took the focus from the search")
+	}
+}
+
+// The chooser of the distributions, opened from the versions to download and closed by
+// its button, leaves the back to the pages: the system's back, as a phone hands it to the
+// window (systemBack) with the frames that the phone draws, goes back to the page of the
+// SDK, then to the tabs, and then to the overview. On an emulator it did nothing on the
+// versions: the window took its Escape, and the Back key that the router goes back with
+// never came.
+func TestTheSystemsBackLeavesTheVersionsOnceTheChooserCloses(t *testing.T) {
+	f := availNewComputer(t)
+	f.profiles["go"] = availGoProfile()
+	f.versions["go"] = availGoVersions()
+	f.inventory = availGoInventory()
+	root := availRoot(t, f)
+	tt := newTester(t, root, 480, 900)
+	root.App().SelectTab(app.TabToolchain)
+	settle(tt)
+	availOpenVersions(t, root, tt, "3 versions")
+	fingerTap(t, tt, "All distributions")
+	availWaitText(t, tt, "Distribution")
+	phoneFrames(tt, time.Second)
+	fingerTap(t, tt, "Close")
+	phoneFrames(tt, 3*time.Second)
+	if root.env.HasDialog() {
+		t.Fatalf("the chooser is open after its button closed it; the frame shows %q", tt.Texts())
+	}
+	sdk := app.Page{Kind: app.PageSDK, Name: "go"}
+	for _, want := range []struct {
+		pages []app.Page
+		tab   app.Tab
+	}{{[]app.Page{sdk}, app.TabToolchain}, {nil, app.TabToolchain}, {nil, app.TabOverview}} {
+		systemBack(tt)
+		phoneFrames(tt, 3*time.Second)
+		if pages, tab := root.App().Pages(), root.App().Tab(); !slices.Equal(pages, want.pages) || tab != want.tab {
+			t.Fatalf("after the system's back the pages are %v above the tab %v, want %v above %v", pages, tab, want.pages, want.tab)
+		}
 	}
 }
 

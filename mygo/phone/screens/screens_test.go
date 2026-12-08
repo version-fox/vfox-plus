@@ -210,15 +210,35 @@ func hasText(tt *ui.Tester, s string) bool {
 	return false
 }
 
-// systemBack is the back of Android as mygo hands it to the window: Escape, which a
-// dialog that is open takes and closes with, and only where nothing took it, the Back
-// key, which goes back a page.
-func systemBack(root *Root, tt *ui.Tester) {
-	taken := root.env.HasDialog()
+// systemBack is the back of Android as mygo hands it to the window: Escape, and the Back
+// key only where nothing took Escape. A window of mygo 1.0.0-beta.6 takes every Escape
+// that nothing in it takes, for a flyout to close on (surface.Conn.Escape), which the
+// window of a tester does not: on a phone the Back key never comes, and the back is
+// Escape alone.
+func systemBack(tt *ui.Tester) {
 	tt.Key(0, ui.KeyEscape)
-	if !taken {
-		tt.Key(0, ui.KeyBack)
+}
+
+// phoneFrames draws the frames that a phone draws in d, one every 16 ms, as what moves
+// goes on (a dialog that closes, a page that slides), where settle draws one at its end.
+func phoneFrames(tt *ui.Tester, d time.Duration) {
+	for range d / (16 * time.Millisecond) {
+		tt.Frame()
 	}
+}
+
+// fingerTap taps the first box that shows text with a finger, as a person taps it.
+func fingerTap(t *testing.T, tt *ui.Tester, text string) {
+	t.Helper()
+	box, ok := tt.Find(text)
+	if !ok {
+		t.Fatalf("nothing shows %q to tap; the frame shows %q", text, tt.Texts())
+	}
+	at := box.Center()
+	tt.FingerDown(at)
+	tt.Advance(50 * time.Millisecond)
+	tt.FingerUp(at)
+	tt.Frame()
 }
 
 // backKey is the key that the router takes as the way back, which is the system's
@@ -412,7 +432,7 @@ func TestTheSystemsBackGoesBackAPageAfterThePhonePairs(t *testing.T) {
 		settle(tt)
 	}
 	for i := len(pages) - 1; i >= 0; i-- {
-		systemBack(root, tt)
+		systemBack(tt)
 		settle(tt)
 		if got := root.App().Pages(); !slices.Equal(got, pages[:i]) {
 			t.Fatalf("pages after the system's back from %v: %v, want %v", pages[i], got, pages[:i])

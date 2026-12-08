@@ -383,6 +383,17 @@ func (r *Root) window(content func(k kit.Ctx)) {
 	ui.Show(r.takesBack, func() {
 		ui.Shortcut(0, ui.KeyBack, func() { r.app.Back() })
 	})
+	// Android's back comes to the window as Escape, and as the Back key only where nothing
+	// took Escape (mygo's mobile surface); but a window of mygo 1.0.0-beta.6 takes every
+	// Escape that nothing in it takes, for a flyout to close on (surface.Conn.Escape), so
+	// the Back key never came and the back did nothing on a page or a tab. Escape goes back
+	// where the back goes back: a page while the router has one to go back to, and a tab
+	// to the overview. A dialog or a menu that is open takes it first, and closes. As the
+	// window takes Escape there, the router slides no page with the gesture of the
+	// predictive back, and goes back as the gesture ends.
+	ui.Show(func() bool { return r.router.CanGoBack() || r.takesBack() }, func() {
+		ui.Shortcut(0, ui.KeyEscape, func() { r.app.Back() })
+	})
 	// A link that the computer refused waits for the dialogs to close (see askRefused).
 	ui.Watch(r.env.HasDialog, func(open, _ bool) {
 		if !open {

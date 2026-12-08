@@ -108,7 +108,7 @@ func TestTheSystemsBackClosesTheDialogAndLeavesThePage(t *testing.T) {
 	if !hasText(tt, "Add a plugin") {
 		t.Fatalf("the dialog is not open; the frame shows %q", tt.Texts())
 	}
-	systemBack(root, tt)
+	systemBack(tt)
 	settle(tt)
 	if hasText(tt, "Add a plugin") {
 		t.Errorf("the dialog is still open after the back; the frame shows %q", tt.Texts())
