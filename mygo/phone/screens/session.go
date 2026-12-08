@@ -17,10 +17,10 @@ package screens
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -37,27 +37,39 @@ const unreachableGrace = 5 * time.Second
 // paired phone shows nothing.
 func (r *Root) sessionStrip(k kit.Ctx) {
 	cs := k.Colors()
-	switch r.service.Status().Session {
-	case app.Connecting:
-		ui.Row(k.Context).Background(cs.SurfaceContainerHigh).Padding(12, 16, 12, 16).Gap(12).Children(func() {
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "connecting", Size: 24, Label: i18n.Text("phoneSessionConnecting")})
-			kit.Label(k, i18n.Text("phoneSessionConnecting"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Grow(1).Shrink(1)
-		})
-	case app.Unreachable:
-		if wait := r.quietUntil.Sub(k.Now()); wait > 0 {
-			k.After(wait)
-			return
+	// What the strip shows: nothing, the check, or the computer that does not answer.
+	shown := func() app.Session {
+		switch session := r.status.Get().Session; {
+		case session == app.Connecting:
+			return session
+		case session == app.Unreachable && !r.quiet.Get():
+			return session
 		}
-		ui.Row(k.Context).Background(cs.ErrorContainer).Padding(8, 16, 8, 16).Gap(8).Children(func() {
-			kit.Icon(k, "warning", 24, cs.OnErrorContainer, 0)
-			kit.Label(k, noticeText(app.KindUnreachable), kit.Type(kit.BodyMedium), cs.OnErrorContainer).Grow(1).Shrink(1)
-			kit.Button(k, kit.ButtonSpec{
-				ID:      "retry",
-				Kind:    kit.TextButton,
-				Label:   i18n.Text("actionRetry"),
-				Icon:    "retry",
-				OnClick: r.service.Refresh,
-			})
-		})
+		return app.Paired
 	}
+	ui.DynamicOn(shown, func(session app.Session) {
+		switch session {
+		case app.Connecting:
+			ui.Row().Style(k.Background(cs.SurfaceContainerHigh), s.Padding(12, 16, 12, 16), s.Gap(12)).Children(func() {
+				kit.LoadingIndicator(k, func() kit.LoadingSpec {
+					return kit.LoadingSpec{ID: "connecting", Size: 24, Label: tr("phoneSessionConnecting")}
+				})
+				kit.Label(k, msg("phoneSessionConnecting"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Style(s.Grow(1), s.Shrink(1))
+			})
+		case app.Unreachable:
+			ui.Row().Style(k.Background(cs.ErrorContainer), s.Padding(8, 16, 8, 16), s.Gap(8)).Children(func() {
+				kit.Icon(k, "warning", 24, cs.OnErrorContainer, 0)
+				kit.Label(k, func() string { return noticeText(app.KindUnreachable) }, kit.Type(kit.BodyMedium), cs.OnErrorContainer).Style(s.Grow(1), s.Shrink(1))
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID:      "retry",
+						Kind:    kit.TextButton,
+						Label:   tr("actionRetry"),
+						Icon:    "retry",
+						OnClick: r.service.Refresh,
+					}
+				})
+			})
+		}
+	})
 }

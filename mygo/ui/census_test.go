@@ -337,7 +337,7 @@ var censusScenes = []censusScene{
 		ta.button("Projects")
 		ta.item("polyglot-monorepo")
 		ta.until("what vfox says of the projects", func() bool {
-			return ta.app.model().Projects.Status(ta.app.shell.selectedProject).HasValue()
+			return ta.app.model().Projects.Status(ta.app.shell.selectedProject.Peek()).HasValue()
 		})
 		ta.settle()
 	}},
@@ -786,7 +786,7 @@ func takeScene(t *testing.T, scene censusScene, window censusWindow) *testApp {
 	scene.reach(ta)
 	ta.loaded()
 	if window.shrunk > 0 {
-		ta.tester.SetSize(window.width, window.shrunk)
+		ta.tester.Resize(float32(window.width), float32(window.shrunk))
 		ta.settle()
 		ta.settle()
 	}
@@ -818,7 +818,7 @@ func (ta *testApp) hover(role kit.Role, name string) {
 	if !ok || !n.Visible() {
 		ta.t.Fatalf("%s %q is not drawn, to rest the pointer on it (%q)", role, name, ta.texts())
 	}
-	ta.tester.Move(n.Rect.X+n.Rect.W/2, n.Rect.Y+n.Rect.H/2)
+	ta.tester.MoveTo(mui.Point{X: n.Rect.X + n.Rect.W/2, Y: n.Rect.Y + n.Rect.H/2})
 	ta.settle()
 	ta.settle()
 }
@@ -832,11 +832,11 @@ func (ta *testApp) reveal(role kit.Role, name string) {
 	img := ta.tester.Image()
 	width, height := float32(img.Bounds().Dx()), float32(img.Bounds().Dy())
 	room := height
-	if ta.app.env.Compact {
+	if ta.app.env.Compact.Peek() {
 		room -= float32(kit.NavBarHeight)
 	}
 	defer func() {
-		ta.tester.Move(-1, -1)
+		ta.tester.MoveTo(mui.Point{X: -1, Y: -1})
 		ta.settle()
 	}()
 	for range 200 {
@@ -846,14 +846,14 @@ func (ta *testApp) reveal(role kit.Role, name string) {
 			case n.Rect.Y >= 0 && n.Rect.Y+n.Rect.H <= room:
 				return
 			case n.Rect.Y < 0:
-				ta.tester.Scroll(width/2, height/2, 0, n.Rect.Y-8)
+				ta.tester.Scroll(mui.Point{X: width / 2, Y: height / 2}, 0, n.Rect.Y-8)
 			default:
-				ta.tester.Scroll(width/2, height/2, 0, n.Rect.Y+n.Rect.H-room+8)
+				ta.tester.Scroll(mui.Point{X: width / 2, Y: height / 2}, 0, n.Rect.Y+n.Rect.H-room+8)
 			}
 			ta.settle()
 			continue
 		}
-		ta.tester.Scroll(width/2, height/2, 0, height/4)
+		ta.tester.Scroll(mui.Point{X: width / 2, Y: height / 2}, 0, height/4)
 		ta.settle()
 	}
 	ta.t.Fatalf("%s %q is not in the room of the page, however far it is scrolled (%q)", role, name, ta.texts())
@@ -864,7 +864,7 @@ func (ta *testApp) reveal(role kit.Role, name string) {
 func (ta *testApp) scrollBack(height float32) {
 	ta.t.Helper()
 	x, y := ta.wheelAt()
-	ta.tester.Scroll(x, y, 0, -height)
+	ta.tester.Scroll(mui.Point{X: x, Y: y}, 0, -height)
 	ta.settle()
 	ta.settle()
 }
@@ -888,9 +888,9 @@ func (ta *testApp) wheelAt() (x, y float32) {
 func (ta *testApp) scrollToEnd() {
 	ta.t.Helper()
 	x, y := ta.wheelAt()
-	ta.tester.Scroll(x, y, 0, 1e6)
+	ta.tester.Scroll(mui.Point{X: x, Y: y}, 0, 1e6)
 	ta.settle()
-	ta.tester.Move(-1, -1)
+	ta.tester.MoveTo(mui.Point{X: -1, Y: -1})
 	ta.settle()
 	ta.settle()
 }

@@ -48,7 +48,7 @@ func javaPage(t *testing.T, fake *sdkFake) (*Root, *ui.Tester) {
 	t.Helper()
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	if !root.App().Push(app.Page{Kind: app.PageSDK, Name: "java"}) {
 		t.Fatal("the page of java was refused")
 	}

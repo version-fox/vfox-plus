@@ -69,7 +69,7 @@ func TestTheOtherChangesOfTheSettingsSayWhenTheyAreNotSaved(t *testing.T) {
 	t.Run("the vfox that is chosen", func(t *testing.T) {
 		ta, store := refusingAppWith(t, testsupport.FixtureRunner(), 3000, nil)
 		ta.button("Settings")
-		ta.desktop.chosen = "/opt/vfox/vfox"
+		ta.desktop.choose("/opt/vfox/vfox")
 		ta.button("Browse…")
 		ta.until("the executable", func() bool { return ta.app.model().Preference().VfoxExecutable == "/opt/vfox/vfox" })
 		ta.settle()
@@ -78,6 +78,7 @@ func TestTheOtherChangesOfTheSettingsSayWhenTheyAreNotSaved(t *testing.T) {
 			t.Errorf("the store holds %q", got)
 		}
 		ta.waitOutTheSnackBar()
+		ta.untilVfoxChecked()
 		ta.button("Detect automatically")
 		ta.mustText(notSaved)
 		if got := ta.app.model().Preference().VfoxExecutable; got != "" {

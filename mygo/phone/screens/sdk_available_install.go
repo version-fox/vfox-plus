@@ -26,87 +26,85 @@ package screens
 import (
 	"cmp"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
-
-// availNameForm is what the install-by-name dialog keeps while it is open: the name
-// that is typed, the message of the check that refused it, and whether to use the
-// version after it is installed.
-type availNameForm struct {
-	text string
-	err  string
-	use  bool
-}
 
 // availOpenInstallName opens the dialog that installs a version of the plugin name by
 // the name that the person types. The plugin's profile suggests names, and its guide
 // explains them. The name is checked as the desktop checks it, before it is sent: a name that is
 // a path is refused here, and the computer never hears of it.
 func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.Profile, initial string) {
-	form := &availNameForm{text: initial}
-	call := &dialogCall{}
 	r.showDialog(env, "availInstallName", func(c kit.Ctx, close func()) kit.DialogSpec {
-		state := call.poll()
-		if state.done || state.dismissed {
-			close()
-		}
+		// What is typed, what the check that refused it said, and whether to use the
+		// version after it is installed.
+		text, refused, use := ui.NewSignal(initial), ui.NewSignal(""), ui.NewSignal(false)
+		call := newDialogCall()
+		call.close = close
 		// What is typed changes: what was said of it goes.
 		edited := func() {
-			form.err = ""
+			refused.Set("")
 			call.edited()
 		}
 		submit := func() {
-			version := availTrim(form.text)
+			version := availTrim(text.Peek())
 			switch {
 			case version == "":
-				form.err = i18n.Text("installNameRequired")
+				refused.Set(once("installNameRequired"))
 			case !availValidSpec(version):
-				form.err = i18n.Text("installNameInvalid")
+				refused.Set(once("installNameInvalid"))
 			default:
-				r.submitTask(call, remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version, Use: form.use})
+				r.submitTask(call, remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version, Use: use.Peek()})
 			}
 		}
-		guide := ""
-		if profile != nil {
-			guide = profile.Guide.In(availChinese())
+		guide := func() string {
+			if profile == nil {
+				return ""
+			}
+			return profile.Guide.In(availChinese())
 		}
 		return kit.DialogSpec{
-			Icon:    "terminal",
-			Title:   i18n.Text("installNameTitle", "name", name),
-			OnClose: call.leave,
+			Icon:      "terminal",
+			TitleFunc: msg("installNameTitle", "name", name),
+			OnClose:   call.leave,
 			Content: func() {
-				ui.Column(c.Context).Gap(12).Children(func() {
-					kit.TextField(c, kit.TextFieldSpec{
-						ID:        "name",
-						Label:     i18n.Text("installNameField"),
-						Text:      &form.text,
-						Monospace: true,
-						Helper:    guide,
-						Error:     cmp.Or(form.err, state.problem),
-						AutoFocus: true,
-						OnChange:  func(string) { edited() },
-						OnSubmit:  func(string) { submit() },
+				ui.Column().Style(s.Gap(12)).Children(func() {
+					kit.TextField(c, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID:        "name",
+							Label:     tr("installNameField"),
+							Text:      text,
+							Monospace: true,
+							Helper:    guide(),
+							Error:     cmp.Or(refused.Get(), call.problem.Get()),
+							AutoFocus: true,
+							OnChange:  func(string) { edited() },
+							OnSubmit:  func(string) { submit() },
+						}
 					})
 					if profile != nil && len(profile.Shorthands) > 0 {
-						availShorthands(c, profile.Shorthands, form, edited)
+						availShorthands(c, profile.Shorthands, text, edited)
 					}
-					availSwitch(c, "use", i18n.Text("installUseAfter"), form.use, func(on bool) {
-						form.use = on
+					availSwitch(c, "use", msg("installUseAfter"), use, func(on bool) {
+						use.Set(on)
 						call.edited()
 					})
 				})
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: tr("actionCancel"), OnClick: close}
+					})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{
-						ID: "install", Kind: kit.FilledButton, Label: i18n.Text("versionInstall"), Icon: "install", Disabled: state.busy, OnClick: submit,
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "install", Kind: kit.FilledButton, Label: tr("versionInstall"), Icon: "install", Disabled: call.busy.Get(), OnClick: submit,
+						}
 					})
 				},
 			},
@@ -114,41 +112,50 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 	})
 }
 
-// availShorthands builds the names that the plugin suggests: a chip for each, which
+// availShorthands makes the names that the plugin suggests: a chip for each, which
 // puts it in the field and runs edited, and the meaning of the name that the field
-// holds, when the plugin says what it means.
-func availShorthands(c kit.Ctx, shorthands []remote.Shorthand, form *availNameForm, edited func()) {
-	text := availTrim(form.text)
-	ui.Column(c.Context).Gap(8).Children(func() {
-		kit.Label(c, i18n.Text("installNameExamples"), kit.Type(kit.LabelLarge), c.Colors().OnSurfaceVariant)
-		ui.Row(c.Context).Wrap().Gap(8).GapY(8).Children(func() {
+// holds, when the plugin says what it means. text is what the field holds.
+func availShorthands(c kit.Ctx, shorthands []remote.Shorthand, text *ui.Signal[string], edited func()) {
+	typed := func() string { return availTrim(text.Get()) }
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		kit.Label(c, msg("installNameExamples"), kit.Type(kit.LabelLarge), c.Colors().OnSurfaceVariant)
+		ui.Row().Style(s.Wrap(true), s.Gap(8), s.GapY(8)).Children(func() {
 			for _, shorthand := range shorthands {
-				kit.FilterChip(c, kit.ChipSpec{
-					ID:       shorthand.Name,
-					Label:    shorthand.Name,
-					Selected: text == shorthand.Name,
-					OnClick: func() {
-						form.text = shorthand.Name
-						edited()
-					},
+				kit.FilterChip(c, func() kit.ChipSpec {
+					return kit.ChipSpec{
+						ID:       shorthand.Name,
+						Label:    shorthand.Name,
+						Selected: typed() == shorthand.Name,
+						OnClick: func() {
+							text.Set(shorthand.Name)
+							edited()
+						},
+					}
 				})
 			}
 		})
-		if found, ok := availShorthand(shorthands, text); ok {
-			kit.Label(c, found.Meaning.In(availChinese()), kit.Type(kit.BodyLarge), c.Colors().OnSurface, kit.Lines(3))
+		meaning := func() string {
+			if found, ok := availShorthand(shorthands, typed()); ok {
+				return found.Meaning.In(availChinese())
+			}
+			return ""
 		}
+		ui.Show(func() bool { _, ok := availShorthand(shorthands, typed()); return ok }, func() {
+			kit.Label(c, meaning, kit.Type(kit.BodyLarge), c.Colors().OnSurface, kit.Lines(3))
+		})
 	})
 }
 
-// availSwitch is a row of a dialog: the label of a switch, and the switch that it names.
-func availSwitch(c kit.Ctx, id, label string, on bool, change func(bool)) {
-	ui.Row(c.Context).AlignItems(ui.Center).Gap(16).Children(func() {
-		kit.Label(c, label, kit.Type(kit.BodyLarge), c.Colors().OnSurface, kit.Lines(2)).Grow(1).Shrink(1)
-		kit.Switch(c, kit.SwitchSpec{ID: id, On: on, OnChange: change, Label: label})
+// availSwitch is a row of a dialog: the label of a switch, and the switch that it names,
+// which follows on.
+func availSwitch(c kit.Ctx, id string, label func() string, on *ui.Signal[bool], change func(bool)) {
+	ui.Row().Style(s.Align(s.Center), s.Gap(16)).Children(func() {
+		kit.Label(c, label, kit.Type(kit.BodyLarge), c.Colors().OnSurface, kit.Lines(2)).Style(s.Grow(1), s.Shrink(1))
+		kit.Switch(c, func() kit.SwitchSpec { return kit.SwitchSpec{ID: id, On: on.Get(), OnChange: change, Label: label()} })
 	})
 }
 
-// availLinkForm is what the link dialog keeps while it is open.
+// availLinkForm is what the link dialog is filled in with as it opens.
 type availLinkForm struct {
 	version string
 	folder  string
@@ -168,72 +175,79 @@ func (r *Root) availOpenLink(env *kit.Env, name string) {
 // availOpenLinkForm opens, as the dialog id, the dialog that links an SDK of the plugin
 // name, filled in with form.
 func (r *Root) availOpenLinkForm(env *kit.Env, id, name string, form *availLinkForm) {
-	call := &dialogCall{}
 	r.showDialog(env, id, func(c kit.Ctx, close func()) kit.DialogSpec {
-		state := call.poll()
-		if state.done || state.dismissed {
-			close()
-		}
+		version, folder, force := ui.NewSignal(form.version), ui.NewSignal(form.folder), ui.NewSignal(form.force)
+		problem := ui.NewSignal(form.problem)
+		call := newDialogCall()
+		call.close = close
 		ready := func() bool {
-			return availTrim(form.version) != "" && availTrim(form.folder) != ""
+			return availTrim(version.Get()) != "" && availTrim(folder.Get()) != ""
 		}
 		submit := func() {
 			if !ready() {
 				return
 			}
-			form.problem = ""
+			problem.Set("")
 			r.submitTask(call, remote.TaskRequest{
 				Operation: remote.RequestLink,
 				Sdk:       name,
-				Version:   availTrim(form.version),
-				Path:      availTrim(form.folder),
-				Force:     form.force,
+				Version:   availTrim(version.Peek()),
+				Path:      availTrim(folder.Peek()),
+				Force:     force.Peek(),
 			})
 		}
 		return kit.DialogSpec{
-			Icon:    "link",
-			Title:   i18n.Text("phoneLinkPathTitle"),
-			OnClose: call.leave,
+			Icon:      "link",
+			TitleFunc: msg("phoneLinkPathTitle"),
+			OnClose:   call.leave,
 			Content: func() {
-				ui.Column(c.Context).Gap(12).Children(func() {
-					kit.TextField(c, kit.TextFieldSpec{
-						ID:        "linkVersion",
-						Label:     i18n.Text("linkVersionField"),
-						Text:      &form.version,
-						Monospace: true,
-						AutoFocus: true,
-						// Why the computer refused, the name that the form proposed first.
-						Error: cmp.Or(state.problem, form.problem),
-						OnChange: func(string) {
-							form.problem = ""
-							call.edited()
-						},
-						OnSubmit: func(string) { submit() },
+				ui.Column().Style(s.Gap(12)).Children(func() {
+					kit.TextField(c, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID:        "linkVersion",
+							Label:     tr("linkVersionField"),
+							Text:      version,
+							Monospace: true,
+							AutoFocus: true,
+							// Why the computer refused, the name that the form proposed first.
+							Error: cmp.Or(call.problem.Get(), problem.Get()),
+							OnChange: func(string) {
+								problem.Set("")
+								call.edited()
+							},
+							OnSubmit: func(string) { submit() },
+						}
 					})
-					kit.TextField(c, kit.TextFieldSpec{
-						ID:        "linkFolder",
-						Label:     i18n.Text("linkPathField"),
-						Text:      &form.folder,
-						Monospace: true,
-						Helper:    i18n.Text("linkPathHelp"),
-						OnChange:  func(string) { call.edited() },
-						OnSubmit:  func(string) { submit() },
+					kit.TextField(c, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID:        "linkFolder",
+							Label:     tr("linkPathField"),
+							Text:      folder,
+							Monospace: true,
+							Helper:    tr("linkPathHelp"),
+							OnChange:  func(string) { call.edited() },
+							OnSubmit:  func(string) { submit() },
+						}
 					})
-					kit.Label(c, i18n.Text("phoneAvailPathOnComputer"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Lines(2))
-					availSwitch(c, "linkForce", i18n.Text("linkForce"), form.force, func(on bool) {
-						form.force = on
+					kit.Label(c, msg("phoneAvailPathOnComputer"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Lines(2))
+					availSwitch(c, "linkForce", msg("linkForce"), force, func(on bool) {
+						force.Set(on)
 						call.edited()
 					})
 				})
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: tr("actionCancel"), OnClick: close}
+					})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{
-						ID: "link", Kind: kit.FilledButton, Label: i18n.Text("linkConfirm"), Icon: "link",
-						Disabled: !ready() || state.busy, OnClick: submit,
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "link", Kind: kit.FilledButton, Label: tr("linkConfirm"), Icon: "link",
+							Disabled: !ready() || call.busy.Get(), OnClick: submit,
+						}
 					})
 				},
 			},

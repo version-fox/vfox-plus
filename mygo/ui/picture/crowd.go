@@ -264,7 +264,7 @@ func toolVersion(n scene.Node, runes int) string {
 // under that the pill of the version that it shows.
 func (a *atlas) tool(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, runes int, g growth) {
 	size := float32(crowdSize)
-	background, foreground := kit.AvatarColors(cs, n.Sdk)
+	background, foreground := kit.AvatarColorsIn(cs, n.Sdk)
 	if n.State == scene.StateMissing && len(n.InUse) == 0 {
 		background, foreground = cs.ErrorContainer, cs.OnErrorContainer
 	}
@@ -275,7 +275,7 @@ func (a *atlas) tool(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, run
 		initial(p, n.Sdk, at, size, g.words(foreground))
 	}
 	if a.ring == n.ID {
-		scaled(p, at, g.k, func() { p.Stroke(square(at, size*1.5), cs.Secondary, size*0.5, 3) })
+		scaled(p, at, g.k, func() { p.Border(square(at, size*1.5), cs.Secondary, 3, size*0.5) })
 	}
 	if g.words != nil {
 		name := g.from(at, a.nameAt(at))

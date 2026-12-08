@@ -15,6 +15,9 @@
 package kit
 
 import (
+	"slices"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,20 +29,21 @@ const (
 
 // DialogContentWidth is the width in dp that the content of a dialog has, the dialog being at most maxWidth wide (560 when that
 // is 0): a window leaves it less when it is narrow. What a dialog holds that has to know its room, a group of segments, is told it.
-func DialogContentWidth(c Ctx, maxWidth float32) float32 {
+// It reads the size of the window, which a binding that calls it follows.
+func DialogContentWidth(_ Ctx, maxWidth float32) float32 {
 	if maxWidth == 0 {
 		maxWidth = 560
 	}
-	width, _ := dialogRoom(c)
+	width, _ := dialogRoom()
 	return min(maxWidth, width-2*dialogEdge) - 2*dialogPadding
 }
 
 // dialogRoom is the width and the height in dp of the part of the window that nothing of the system covers, such as the bars, the
-// cutout and the keyboard of a phone, which a dialog keeps clear of.
-func dialogRoom(c Ctx) (width, height float32) {
-	width, height = c.Size()
-	top, right, bottom, left := c.SafeArea()
-	return width - left - right, height - top - bottom
+// cutout and the keyboard of a phone, which a dialog keeps clear of. A binding that calls it follows them.
+func dialogRoom() (width, height float32) {
+	c := ui.Current()
+	size, safe := c.Size().Get(), c.SafeArea().Get()
+	return size.Width - safe.Left - safe.Right, size.Height - safe.Top - safe.Bottom
 }
 
 // DialogSpec describes a Material 3 dialog: a modal surface with an icon, a title,
@@ -52,9 +56,12 @@ type DialogSpec struct {
 	IconError bool
 	// Title is the headline.
 	Title string
-	// Content builds the body of the dialog.
+	// TitleFunc, where it is set, gives the headline in place of Title, and the dialog follows it: a title in the language of
+	// the window, which says itself again as the language changes while the dialog is open.
+	TitleFunc func() string
+	// Content builds the body of the dialog, once, as the dialog opens.
 	Content func()
-	// Actions build the buttons at the bottom, from the left.
+	// Actions build the buttons at the bottom, from the left, once, as the dialog opens.
 	Actions []func()
 	// MaxWidth is the widest the dialog gets, in dp; 560 by default.
 	MaxWidth float32
@@ -65,178 +72,205 @@ type DialogSpec struct {
 	// of its buttons, Escape, the key back or a press beside it. What the dialog
 	// waits for then comes too late.
 	OnClose func()
+	// Live, when it is set, gives what of the head and the foot of the dialog changes with
+	// its state, which the dialog follows, in place of Icon and IconError: as the dialog of
+	// a pairing that shows a failure, or that waits for its answer with no buttons.
+	Live func() DialogLive
 }
 
-// dialogEntry is a dialog that is open.
+// DialogLive is what of a dialog follows its state (DialogSpec.Live): the icon above the
+// title, whether it is in the colour of errors, and whether the actions are hidden.
+type DialogLive struct {
+	Icon      string
+	IconError bool
+	NoActions bool
+}
+
+// titleOf is the headline of the dialog, as a function that a binding follows.
+func (d DialogSpec) titleOf() func() string {
+	if d.TitleFunc != nil {
+		return d.TitleFunc
+	}
+	title := d.Title
+	return func() string { return title }
+}
+
+// dialogEntry is a dialog that is open, or that goes.
 type dialogEntry struct {
-	id      string
-	build   func(c Ctx, close func()) DialogSpec
-	closing bool
-	shown   bool
+	id    string
+	build func(k Ctx, close func()) DialogSpec
+	// open is true until the dialog begins to close, and closed says that what follows its close has begun.
+	open    *ui.Signal[bool]
+	closed  bool
 	onClose func()
+	// pop is how the panel comes and goes, which the row of the dialog makes: it outlives the panel, which shrinks as it
+	// goes.
+	pop *pop
 }
 
-// dismiss begins to close the dialog, unless it is closing.
-func (d *dialogEntry) dismiss() {
-	if d.closing {
-		return
-	}
-	d.closing = true
-	if d.onClose != nil {
-		d.onClose()
-	}
-}
-
-// ShowDialog opens a dialog. id identifies it: a dialog with the id that is
-// already open is left as it is. build is called for every build of the view,
-// with a function that closes the dialog; the application builds the dialogs
-// with LayoutDialogs.
-func (e *Env) ShowDialog(id string, build func(c Ctx, close func()) DialogSpec) {
-	for _, d := range e.dialogs {
-		if d.id == id && !d.closing {
+// ShowDialog opens a dialog. id identifies it: a dialog with the id that is already open is left as it is. build is the
+// view of the dialog: it runs once, as the dialog opens, with a function that closes the dialog, and returns what the
+// dialog is: what its content and its actions show that changes, they bind, and the signals that it makes (a draft, an
+// error) are the dialog's own, which go with it. The window shows the dialogs (Env.Window). It is called on the main
+// thread, as signals are written.
+func (e *Env) ShowDialog(id string, build func(k Ctx, close func()) DialogSpec) {
+	for _, d := range e.dialogs.Peek() {
+		if d.id == id && d.open.Peek() {
 			return
 		}
 	}
-	e.dialogs = append(e.dialogs, &dialogEntry{id: id, build: build})
+	d := &dialogEntry{id: id, build: build, open: ui.NewSignal(true)}
+	e.dialogs.Set(append(slices.Clone(e.dialogs.Peek()), d))
 }
 
-// HasDialog reports whether a dialog is open.
+// HasDialog reports whether a dialog is open, which a binding follows.
 func (e *Env) HasDialog() bool {
-	for _, d := range e.dialogs {
-		if !d.closing {
+	for _, d := range e.dialogs.Get() {
+		if d.open.Get() {
 			return true
 		}
 	}
 	return false
 }
 
-// LayoutDialogs builds the open dialogs, above everything else. The application
-// calls it once in every build of the view, after its pages.
-func (e *Env) LayoutDialogs(c Ctx) {
-	if e.dialogGone {
-		// While a dialog is modal, the shortcuts of what is behind it register
-		// nothing, and so they do in the first frame without it, whose shortcuts
-		// tell a phone whether the app takes the key back (egoist/mygo#2524):
-		// build one more.
-		e.dialogGone = false
-		c.Invalidate()
+// dismiss begins to close the dialog, unless it is closing: what it does as it closes runs, and it goes once it has faded
+// out.
+func (e *Env) dismiss(d *dialogEntry) {
+	if !d.open.Peek() {
+		return
 	}
-	for i := 0; i < len(e.dialogs); i++ {
-		if e.dialogs[i].layout(c) {
-			e.dialogs = append(e.dialogs[:i], e.dialogs[i+1:]...)
-			i--
-			// The frame that is being built still has the dialog, which has faded
-			// out: build one more, so that no frame keeps it, for the elements that
-			// assistive technology reads are those of the last one.
-			c.Invalidate()
-			e.dialogGone = true
-		}
-	}
+	d.open.Set(false)
+	e.closed(d)
 }
 
-// layout builds a dialog; it reports that the dialog is gone.
-func (d *dialogEntry) layout(c Ctx) bool {
-	cs := c.Colors()
-	closeDialog := func() {
-		d.dismiss()
-		c.Invalidate()
+// closed is what follows the close of a dialog, by dismiss or by the window (Escape, a press beside it): what it does as it
+// closes, and its going once it has faded out.
+func (e *Env) closed(d *dialogEntry) {
+	if d.closed {
+		return
 	}
-	spec := d.build(c, closeDialog)
-	d.onClose = spec.OnClose
-	motion := c.Env.Theme.Motion
-	reg := c.Env.Reg
-	open, arrived := true, false
-	dialog := ui.DialogBase(c.Context, &open, func(backdrop, panel ui.Element) {
-		reg.SetModal(true)
-		defer reg.SetModal(false)
-		visible := d.shown && !d.closing
-		fade := backdrop.AnimateTo("fade", Flag(visible), motion.DefaultEffects.Anim())
-		arrived = d.closing && backdrop.Arrived("fade")
-		backdrop.Background(cs.Scrim.Alpha(0.32 * fade))
-		pose := ui.Pose{Scale: c.Env.scaled(0.8), Fade: 1}
-		if visible {
-			pose = ui.Pose{}
-		}
-		settlePose(c, panel, pose, motion.DefaultSpatial)
+	d.closed = true
+	if d.pop != nil {
+		d.pop.out()
+	}
+	if d.onClose != nil {
+		d.onClose()
+	}
+	gone := func() {
+		e.dialogs.Set(slices.DeleteFunc(slices.Clone(e.dialogs.Peek()), func(o *dialogEntry) bool { return o == d }))
+	}
+	theme := e.theme.Peek()
+	if theme.ReducedMotion || e.ctx == nil {
+		gone()
+		return
+	}
+	e.ctx.After(max(theme.Motion.DefaultSpatial.SettleTime(), theme.Motion.DefaultEffects.SettleTime()), gone)
+}
 
+// dialogsView shows the dialogs that are open, above everything else.
+func (e *Env) dialogsView() {
+	k := Ctx{Env: e}
+	ui.For(e.dialogs.Get, func(d *dialogEntry) *dialogEntry { return d }, func(d *dialogEntry) {
+		// Escape and a press on the scrim close the dialog, as its buttons do.
+		ui.Watch(d.open.Get, func(open, was bool) {
+			if was && !open {
+				e.closed(d)
+			}
+		})
+		d.pop = newPop(k, 0.8, DefaultSpatial, true)
+		d.view(k)
+	})
+}
+
+// view makes a dialog.
+func (d *dialogEntry) view(k Ctx) {
+	env := k.Env
+	cs := k.Colors()
+	closeDialog := func() { env.dismiss(d) }
+	ui.DialogBase(d.open, func(backdrop, panel ui.Element) {
+		spec := d.build(k, closeDialog)
+		d.onClose = spec.OnClose
+		title := spec.titleOf()
 		maxWidth := spec.MaxWidth
 		if maxWidth == 0 {
 			maxWidth = 560
 		}
-		// The scrim covers the whole window, and the dialog stands in the part of it that nothing of the system covers.
-		top, right, bottom, left := c.SafeArea()
-		backdrop.Padding(top, right, bottom, left)
-		roomWidth, roomHeight := dialogRoom(c)
-		width := min(maxWidth, roomWidth-2*dialogEdge)
-		node := reg.Add(Node{Role: RoleDialog, Name: spec.Title, Enabled: true, Modal: true})
-		panel.MinWidth(min(width, 280)).MaxWidth(width).Padding(dialogPadding).Radius(CornerExtraLarge).
-			Background(cs.SurfaceContainerHigh).MaxHeight(roomHeight - 2*dialogEdge).Gap(0).Label(spec.Title).
-			Draw(func(_ *ui.Painter, r ui.Rect) { node.Rect = r })
-		if spec.Tall {
-			panel.Height(roomHeight - 2*dialogEdge)
+		width := func() float32 {
+			roomWidth, _ := dialogRoom()
+			return min(maxWidth, roomWidth-2*dialogEdge)
 		}
-		Elevation(c, panel, 3)
-		// The panel stays on the screen while it fades out, and what is in it reacts to nothing then: a second click on a button,
-		// or a second press of Enter in a field, would do again what the first one did, as the dialog that saves a host does. It
-		// does not dim, as a disabled control does: it fades on its own spring.
-		panel.Disabled(d.closing).DimDisabled(false)
-		panel.Children(func() {
-			defer reg.EnterScope("dialog")()
-			// The back button of a mouse closes the dialog, as Escape does, which the dialog takes by itself. A press of back on
-			// Android comes as both keys, and closes it once. The shortcut is made inside the dialog: while a dialog is modal, one of
-			// the page behind it registers nothing.
-			if c.Shortcut(0, ui.KeyBack) {
-				closeDialog()
-			}
-			centred := spec.Icon != ""
-			if centred {
-				iconColor := cs.Secondary
-				if spec.IconError {
-					iconColor = cs.Error
+		height := func() float32 {
+			_, roomHeight := dialogRoom()
+			return roomHeight - 2*dialogEdge
+		}
+		// The scrim covers the whole window, and the dialog stands in the part of it that nothing of the system covers.
+		safe := ui.Current().SafeArea()
+		backdrop.Style(s.Padding(func() s.Edges {
+			in := safe.Get()
+			return s.Pad(in.Top, in.Right, in.Bottom, in.Left)
+		}), k.Background(cs.Scrim.Alpha(0.32)))
+		panel.Label(title).Style(
+			s.MinWidth(func() float32 { return min(width(), 280) }), s.MaxWidth(width), s.Padding(dialogPadding), s.Radius(CornerExtraLarge),
+			k.Background(cs.SurfaceContainerHigh), s.MaxHeight(height), s.Gap(0), k.Elevation(3),
+		)
+		if spec.Tall {
+			panel.Style(s.Height(height))
+		}
+		d.pop.in(panel, 0.5, 0.5)
+		// The panel is a dialog for the census, and what it holds is in it.
+		en := k.register(panel, Node{Role: RoleDialog, Name: ui.Untrack(title), Enabled: true, Modal: true}, liveNode{})
+		if en != nil {
+			en.opens = scopeOf{name: "dialog", modal: true}
+		}
+		paints(k, panel, en, func(*ui.Painter, ui.Rect) { env.PaintsAgain() }, nil)
+		// The back button of a mouse closes the dialog, as Escape does, which the dialog takes by itself. A press of back on
+		// Android comes as both keys, and closes it once. The shortcut is made inside the dialog: while a dialog is modal, those
+		// of the page behind it wait.
+		ui.Shortcut(0, ui.KeyBack, closeDialog)
+		live := spec.Live
+		if live == nil {
+			fixed := DialogLive{Icon: spec.Icon, IconError: spec.IconError}
+			live = func() DialogLive { return fixed }
+		}
+		// A dialog that follows its state has the place of an icon whatever it shows.
+		centred := spec.Icon != "" || spec.Live != nil
+		if centred {
+			iconColor := func() Color {
+				if live().IconError {
+					return cs.Error
 				}
-				Icon(c, spec.Icon, 24, iconColor, 0).AlignSelf(ui.Center).Margin(0, 0, 16, 0)
+				return cs.Secondary
 			}
-			var title []LabelOption
-			if centred {
-				title = append(title, Centered())
+			Icon(k, func() string { return live().Icon }, 24, iconColor, 0).Style(s.AlignSelf(s.Center), s.Margin(0, 0, 16, 0))
+		}
+		var centring []LabelOption
+		if centred {
+			centring = append(centring, Centered())
+		}
+		Label(k, title, Type(HeadlineSmall), cs.OnSurface, centring...).Role(ui.RoleHeading).Level(2)
+		if spec.Content != nil {
+			if spec.Tall {
+				ui.Column().Style(s.Margin(16, 0, 0, 0), s.Grow(1), s.Shrink(1)).Children(spec.Content)
+			} else {
+				// The content scrolls where the window has not the room for it, and the title and the actions stay where a
+				// person can reach them: a window of 480 dp, the least that the application opens in, is shorter than the
+				// dialogs of the mirrors and of the pairing.
+				ui.ScrollView().Style(s.Margin(16, 0, 0, 0), s.Shrink(1)).Children(func() {
+					ui.Column().Children(spec.Content)
+				})
 			}
-			Label(c, spec.Title, Type(HeadlineSmall), cs.OnSurface, title...).Role(ui.RoleHeading).Level(2)
-			if spec.Content != nil {
-				if spec.Tall {
-					ui.Column(c.Context).Margin(16, 0, 0, 0).Children(spec.Content).Grow(1).Shrink(1)
-				} else {
-					// The content scrolls where the window has not the room for it, and the title and the actions stay where a
-					// person can reach them: a window of 480 dp, the least that the application opens in, is shorter than the
-					// dialogs of the mirrors and of the pairing.
-					ui.Scroll(c.Context).Margin(16, 0, 0, 0).Shrink(1).Children(func() {
-						ui.Column(c.Context).Children(spec.Content)
-					})
-				}
-			}
-			if len(spec.Actions) > 0 {
-				row := ui.Row(c.Context).Justify(ui.End).Wrap().Gap(8).GapY(8).Margin(24, 0, 0, 0)
-				if reg.CollectText {
-					// Where the actions are is what the census asks of a dialog: they are in it, and in the window.
-					actions := reg.Add(Node{Role: RoleActions, Name: spec.Title, Enabled: true})
-					row.Draw(func(_ *ui.Painter, r ui.Rect) { actions.Rect = r })
-				}
+		}
+		if len(spec.Actions) > 0 {
+			ui.Show(func() bool { return !live().NoActions }, func() {
+				row := ui.Row().Style(s.Justify(s.End), s.Wrap(true), s.Gap(8), s.GapY(8), s.Margin(24, 0, 0, 0))
+				// Where the actions are is what the census asks of a dialog: they are in it, and in the window.
+				paints(k, row, k.register(row, Node{Role: RoleActions, Name: ui.Untrack(title), Enabled: true, Modal: true}, liveNode{}), nil, nil)
 				row.Children(func() {
 					for _, action := range spec.Actions {
 						action()
 					}
 				})
-			}
-		})
+			})
+		}
 	})
-	// Escape and a press on the scrim close the dialog, after the spring has
-	// taken it out.
-	if !open || dialog.Dismissed() {
-		d.dismiss()
-		c.Invalidate()
-	}
-	if !d.shown {
-		d.shown = true
-		c.AnimationFrame()
-	}
-	return arrived
 }

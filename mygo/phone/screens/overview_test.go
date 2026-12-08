@@ -31,7 +31,7 @@ func overviewPaired(t *testing.T, fd *pairDesktop) *ui.Tester {
 	t.Helper()
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 	return tt
 }

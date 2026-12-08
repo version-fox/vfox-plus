@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/env"
@@ -43,31 +44,41 @@ const pathTimeout = 30 * time.Second
 // the environments, beyond which it scrolls: room for about five of them.
 const environmentsHeight = 480
 
-// model is the state of the environment that the pages show.
+// model is the state of the environment that the pages show, for a handler, or the body of a page, which the shell makes
+// anew for another environment.
 func (a *App) model() *state.EnvModel {
-	if model, ok := a.workspace.Model(a.shell.environment); ok {
-		return model
+	if id := a.shell.environment.Peek(); id != "" {
+		if model, ok := a.workspace.Model(id); ok {
+			return model
+		}
 	}
 	return a.workspace.Local
 }
+
+// here is the mirror of the environment that the pages show, for a handler or the body of a page.
+func (a *App) here() *envMirror { return a.mirror.env(a.model()) }
 
 // selectEnvironment shows the pages of the environment with id.
 func (a *App) selectEnvironment(id string) {
 	if id == env.LocalID {
 		id = ""
 	}
-	if id == a.shell.environment {
+	if id == a.shell.environment.Peek() {
 		return
 	}
 	if id != "" {
-		if _, ok := a.workspace.Model(id); !ok {
+		model, ok := a.workspace.Model(id)
+		if !ok {
 			return
 		}
+		// The pages of the environment read its mirror, which is made here, out of their bindings.
+		a.mirror.env(model)
 	}
-	a.shell.environment = id
-	a.shell.selectedSdk, a.shell.registry, a.shell.system = "", false, false
 	a.resetEnvironmentPages()
-	a.invalidate()
+	a.shell.selectedSdk.Set("")
+	a.shell.registry.Set(false)
+	a.shell.system.Set(false)
+	a.shell.environment.Set(id)
 }
 
 // existingModel is the state of an environment that was shown or asked about, or
@@ -81,15 +92,15 @@ func (a *App) existingModel(id string) *state.EnvModel {
 	return nil
 }
 
-// environmentInfo is what discovery says about the environment of model now, or
-// said last when it no longer lists it.
-func (a *App) environmentInfo(model *state.EnvModel) env.Info {
-	for _, info := range a.workspace.Environments() {
-		if info.ID == model.ID() {
+// environmentInfo is what discovery says about the environment of id now, or what its model said last when it no
+// longer lists it. A binding follows it.
+func (a *App) environmentInfo(id string, v vfoxView) env.Info {
+	for _, info := range a.mirror.world.Get().Environments {
+		if info.ID == id {
 			return info
 		}
 	}
-	return model.Info()
+	return v.Info
 }
 
 // environmentName is what people call an environment.
@@ -101,6 +112,11 @@ func (a *App) environmentName(info env.Info) string {
 		return info.Name
 	}
 	return info.ID
+}
+
+// modelName is what people call the environment of model, for a handler.
+func (a *App) modelName(model *state.EnvModel) string {
+	return a.environmentName(a.environmentInfo(model.ID(), a.mirror.env(model).vfox.Peek()))
 }
 
 // environmentIcon is the icon of a kind of environment.
@@ -135,22 +151,20 @@ func (a *App) environmentAbout(info env.Info) string {
 	return strings.Join(parts, " · ")
 }
 
-// environmentState says how an environment is, once something asked for it: model
-// is nil while nothing did.
-func (a *App) environmentState(info env.Info, model *state.EnvModel) (string, kit.Health) {
+// environmentState says how an environment is, once something asked for it: v is nil while nothing did.
+func (a *App) environmentState(info env.Info, v *vfoxView) (string, kit.Health) {
 	local := info.ID == env.LocalID
 	ssh := info.Kind == env.KindSSH
 	availability, version := state.VfoxUnknown, ""
-	if model != nil {
-		availability = model.Vfox.Availability()
-		version, _ = model.Vfox.Version()
+	if v != nil {
+		availability, version = v.Availability, v.Version
 	}
 	switch {
-	case model != nil && model.Starting():
+	case v != nil && v.Starting:
 		return a.startingText(info), kit.HealthUnknown
 	case ssh && !info.Running:
-		if model != nil && model.StartFailure() != nil {
-			return a.sshShortError(model.StartFailure()), kit.HealthError
+		if v != nil && v.StartFailure != nil {
+			return a.sshShortError(v.StartFailure), kit.HealthError
 		}
 		return a.T("environmentNotConnected"), kit.HealthOff
 	case !local && !info.Running:
@@ -164,7 +178,7 @@ func (a *App) environmentState(info env.Info, model *state.EnvModel) (string, ki
 	case state.VfoxNotFound:
 		return a.T("environmentNoVfox"), kit.HealthError
 	case state.VfoxBroken:
-		if failure := sshFailureOf(model.Vfox.Error()); failure != nil {
+		if failure := sshFailureOf(v.Err); failure != nil {
 			return a.sshShortFailure(failure.Failure), kit.HealthError
 		}
 		return a.T("environmentBroken"), kit.HealthError
@@ -197,25 +211,32 @@ func (a *App) sshShortError(err error) string {
 }
 
 // environmentsShown reports whether the choice of the environment has a place: for
-// a machine with others, and while the pages show another one than the machine.
+// a machine with others, and while the pages show another one than the machine. A binding follows it.
 func (a *App) environmentsShown() bool {
-	return len(a.workspace.Environments()) > 1 || !a.model().Local()
+	return len(a.mirror.world.Get().Environments) > 1 || a.shell.environment.Get() != ""
+}
+
+// shownEnvironment is the environment that the pages show, its mirror, and what is known of it, which a binding
+// follows.
+func (a *App) shownEnvironment() (env.Info, vfoxView) {
+	model := a.shownModel()
+	v := a.mirror.env(model).vfox.Get()
+	return a.environmentInfo(model.ID(), v), v
 }
 
 // environmentSwitcher is the switcher of the navigation rail, which says how the
-// environment is in a few words: the pages say more.
+// environment is in a few words: the pages say more. A binding calls it.
 func (a *App) environmentSwitcher() *kit.NavSwitcher {
-	model := a.model()
-	info := a.environmentInfo(model)
-	text, health := a.environmentState(info, model)
+	info, v := a.shownEnvironment()
+	text, health := a.environmentState(info, &v)
 	if info.ID == env.LocalID || info.Running {
-		switch model.Vfox.Availability() {
+		switch v.Availability {
 		case state.VfoxOutdated:
 			text = a.T("environmentShortOutdated")
 		case state.VfoxNotFound:
 			text = a.T("environmentShortNoVfox")
 		case state.VfoxBroken:
-			if sshFailureOf(model.Vfox.Error()) == nil {
+			if sshFailureOf(v.Err) == nil {
 				text = a.T("environmentShortBroken")
 			}
 		}
@@ -229,23 +250,26 @@ func (a *App) environmentSwitcher() *kit.NavSwitcher {
 // environmentStrip is the strip above the pages of a narrow window that names the
 // environment that they are of and chooses another one.
 func (a *App) environmentStrip(k kit.Ctx) {
-	model := a.model()
-	info := a.environmentInfo(model)
-	text, health := a.environmentState(info, model)
-	// The pages say the version of a vfox that is ready, and the banner above them
-	// that it is only read: the strip then says what the environment is instead.
-	if health == kit.HealthGood || health == kit.HealthWarning {
-		text, health = a.environmentAbout(info), kit.HealthUnknown
-	}
-	mui.Column(k.Context).Padding(gapS, gapL, 0, gapL).Children(func() {
-		kit.ContextItem(k, kit.ContextSpec{
-			ID: "environment-strip", Position: kit.PosSingle, Current: true, Icon: environmentIcon(info.Kind),
-			Title: a.environmentName(info), State: text, Health: health, OnClick: a.openEnvironments,
-			Trailing: func() {
-				kit.IconButton(k, kit.IconButtonSpec{
-					ID: "switch-environment", Icon: "envSwitch", Tooltip: a.T("environmentSwitch"), OnClick: a.openEnvironments,
-				})
-			},
+	mui.Column().Style(s.Padding(gapS, gapL, 0, gapL)).Children(func() {
+		kit.ContextItem(k, func() kit.ContextSpec {
+			info, v := a.shownEnvironment()
+			text, health := a.environmentState(info, &v)
+			// The pages say the version of a vfox that is ready, and the banner above them
+			// that it is only read: the strip then says what the environment is instead.
+			if health == kit.HealthGood || health == kit.HealthWarning {
+				text, health = a.environmentAbout(info), kit.HealthUnknown
+			}
+			return kit.ContextSpec{
+				ID: "environment-strip", Position: kit.PosSingle, Current: true, Icon: environmentIcon(info.Kind),
+				Title: a.environmentName(info), State: text, Health: health, OnClick: a.openEnvironments,
+				Trailing: func() {
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						return kit.IconButtonSpec{
+							ID: "switch-environment", Icon: "envSwitch", Tooltip: a.T("environmentSwitch"), OnClick: a.openEnvironments,
+						}
+					})
+				},
+			}
 		})
 	})
 }
@@ -254,89 +278,168 @@ func (a *App) environmentStrip(k kit.Ctx) {
 // and to start one that does not run.
 func (a *App) openEnvironments() {
 	a.workspace.Discover()
+	world := a.mirror.world
 	a.env.ShowDialog("environments", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
-		environments := a.workspace.Environments()
-		discovering := a.workspace.Discovering()
+		discovering := world.Select(func(w *worldView) bool { return w.Discovering })
+		ids := world.SelectFunc(func(w *worldView) []string {
+			list := make([]string, len(w.Environments))
+			for i, info := range w.Environments {
+				list[i] = info.ID
+			}
+			return list
+		}, sameStrings)
 		return kit.DialogSpec{
-			Icon: "envSwitch", Title: a.T("environmentTitle"), MaxWidth: 560,
+			Icon: "envSwitch", TitleFunc: func() string { return a.T("environmentTitle") }, MaxWidth: 560,
 			Content: func() {
-				if discovering {
-					mui.Row(k.Key("discovering")).Gap(gapM).AlignItems(mui.Center).Margin(0, 0, gapM, 0).Children(func() {
-						kit.LoadingIndicator(k, kit.LoadingSpec{ID: "discovering", Size: 24, Label: a.T("environmentDiscovering")})
-						kit.Label(k, a.T("environmentDiscovering"), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant).Grow(1).Shrink(1)
+				mui.Show(discovering, func() {
+					mui.Row().Style(s.Gap(gapM), s.Align(s.Center), s.Margin(0, 0, gapM, 0)).Key("discovering").Children(func() {
+						kit.LoadingIndicator(k, func() kit.LoadingSpec {
+							return kit.LoadingSpec{ID: "discovering", Size: 24, Label: a.T("environmentDiscovering")}
+						})
+						kit.Label(k, func() string { return a.T("environmentDiscovering") }, kit.Type(kit.BodyMedium),
+							k.Colors().OnSurfaceVariant).Style(s.Grow(1), s.Shrink(1))
 					})
-				}
-				mui.Scroll(k.Context).MaxHeight(environmentsHeight).Shrink(1).Children(func() {
-					mui.Column(k.Context).Gap(hairline).Children(func() {
-						for i, info := range environments {
-							a.environmentChoice(k, info, kit.PositionOf(i, len(environments)), closeDialog)
-						}
+				})
+				mui.ScrollView().Style(s.MaxHeight(environmentsHeight), s.Shrink(1)).Children(func() {
+					mui.Column().Style(s.Gap(hairline)).Children(func() {
+						mui.For(ids, func(id string) string { return id }, func(id string) {
+							a.environmentChoice(k, id, ids.Get, closeDialog)
+						})
 					})
 				})
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{
-						ID: "environments-add-ssh", Kind: kit.TextButton, Icon: "add", Label: a.T("sshAdd"),
-						OnClick: func() {
-							closeDialog()
-							a.addSSHHost()
-						},
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "environments-add-ssh", Kind: kit.TextButton, Icon: "add", Label: a.T("sshAdd"),
+							OnClick: func() {
+								closeDialog()
+								a.addSSHHost()
+							},
+						}
 					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{
-						ID: "environments-refresh", Kind: kit.TextButton, Icon: "refresh", Label: a.T("actionRefresh"),
-						Disabled: discovering, OnClick: func() { a.workspace.Discover() },
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "environments-refresh", Kind: kit.TextButton, Icon: "refresh", Label: a.T("actionRefresh"),
+							Disabled: discovering.Get(), OnClick: func() { a.workspace.Discover() },
+						}
 					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: closeDialog}
+					})
 				},
 			},
 		}
 	})
 }
 
+// sameStrings reports whether two lists of strings are the same.
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// listedInfo is what discovery lists of the environment of id now, which a binding follows.
+func (a *App) listedInfo(id string) env.Info {
+	for _, info := range a.mirror.world.Get().Environments {
+		if info.ID == id {
+			return info
+		}
+	}
+	return env.Info{ID: id}
+}
+
+// existingVfox is what is known of vfox in the environment of id, nil while it has no model. A binding follows it.
+func (a *App) existingVfox(id string) *vfoxView {
+	if e := a.mirror.existing(id); e != nil {
+		v := e.vfox.Get()
+		return &v
+	}
+	return nil
+}
+
 // environmentChoice is an environment of the dialog: what it is and how it is, with
 // the button that starts one that does not run, or connects to it. Choosing it
-// shows its pages.
-func (a *App) environmentChoice(k kit.Ctx, info env.Info, position kit.Position, closeDialog func()) {
-	chosen := info.ID == a.model().ID()
-	text, health := a.environmentState(info, a.existingModel(info.ID))
-	kit.ContextItem(k, kit.ContextSpec{
-		ID: "environment:" + info.ID, Position: position, Selected: chosen, Current: chosen,
-		Icon: environmentIcon(info.Kind), Title: a.environmentName(info), About: a.environmentAbout(info), State: text, Health: health,
-		Trailing: func() {
-			switch {
-			case info.ID != env.LocalID && !info.Running:
-				a.startButton(k, info, "start:"+info.ID)
-			case chosen:
-				kit.Icon(k, "check", 24, k.Colors().Primary, 0)
-			}
-		},
-		OnClick: func() {
-			closeDialog()
-			a.selectEnvironment(info.ID)
-		},
+// shows its pages. ids are those of the dialog, in their order.
+func (a *App) environmentChoice(k kit.Ctx, id string, ids func() []string, closeDialog func()) {
+	stopped := func() bool {
+		info := a.listedInfo(id)
+		return info.ID != env.LocalID && !info.Running
+	}
+	kit.ContextItem(k, func() kit.ContextSpec {
+		info := a.listedInfo(id)
+		chosen := info.ID == a.shownModel().ID()
+		text, health := a.environmentState(info, a.existingVfox(id))
+		list := ids()
+		return kit.ContextSpec{
+			ID: "environment:" + info.ID, Position: kit.PositionOf(indexOf(list, id), len(list)), Selected: chosen, Current: chosen,
+			Icon: environmentIcon(info.Kind), Title: a.environmentName(info), About: a.environmentAbout(info), State: text, Health: health,
+			Trailing: func() {
+				mui.DynamicOn(func() int {
+					switch {
+					case stopped():
+						return 1
+					case a.listedInfo(id).ID == a.shownModel().ID():
+						return 2
+					}
+					return 0
+				}, func(what int) {
+					switch what {
+					case 1:
+						a.startButton(k, id, "start:"+id)
+					case 2:
+						kit.Icon(k, "check", 24, k.Colors().Primary, 0)
+					}
+				})
+			},
+			OnClick: func() {
+				closeDialog()
+				a.selectEnvironment(id)
+			},
+		}
 	})
+}
+
+// indexOf is the place of id in list, -1 where it is not in it.
+func indexOf(list []string, id string) int {
+	for i, each := range list {
+		if each == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // startButton starts an environment that does not run, or connects to an SSH
 // host, which only the user asks for.
-func (a *App) startButton(k kit.Ctx, info env.Info, id string) {
-	model := a.existingModel(info.ID)
-	starting := model != nil && model.Starting()
-	label, iconName := a.T("environmentStart"), "envStart"
-	if info.Kind == env.KindSSH {
-		label, iconName = a.T("environmentConnect"), "envConnect"
-	}
-	if starting {
-		label = a.startingText(info)
-	}
-	kit.Button(k, kit.ButtonSpec{
-		ID: id, Kind: kit.FilledButton, Icon: iconName, Label: label, Disabled: starting,
-		OnClick: func() { a.startEnvironment(info) },
+func (a *App) startButton(k kit.Ctx, id, buttonID string) {
+	kit.Button(k, func() kit.ButtonSpec {
+		info := a.listedInfo(id)
+		v := a.existingVfox(id)
+		starting := v != nil && v.Starting
+		label, iconName := a.T("environmentStart"), "envStart"
+		if info.Kind == env.KindSSH {
+			label, iconName = a.T("environmentConnect"), "envConnect"
+		}
+		if starting {
+			label = a.startingText(info)
+		}
+		return kit.ButtonSpec{
+			ID: buttonID, Kind: kit.FilledButton, Icon: iconName, Label: label, Disabled: starting,
+			OnClick: func() { a.startEnvironment(info) },
+		}
 	})
 }
 
@@ -347,6 +450,7 @@ func (a *App) startEnvironment(info env.Info) {
 	if !ok || model.Starting() {
 		return
 	}
+	a.mirror.env(model)
 	name := a.environmentName(info)
 	result := a.workspace.StartEnvironment(info.ID)
 	go func() {
@@ -367,44 +471,54 @@ func (a *App) startEnvironment(info env.Info) {
 // explains reports whether the page that is shown is one that says why the
 // environment of id cannot run vfox.
 func (a *App) explains(id string) bool {
-	return a.model().ID() == id && a.shell.destination != destSettings && a.shell.destination != destTasks
+	current := a.shell.destination.Peek()
+	return a.model().ID() == id && current != destSettings && current != destTasks
 }
 
 // taskPlace names the environment of a task, for a machine with more than one; it
-// is empty for a machine with only its own.
-func (a *App) taskPlace(task *state.VfoxTask) string {
-	local := task.Environment == "" || task.Environment == env.LocalID
-	if local {
-		if len(a.workspace.Environments()) < 2 {
+// is empty for a machine with only its own. A binding follows it.
+func (a *App) taskPlace(environment string) string {
+	world := a.mirror.world.Get()
+	if environment == "" || environment == env.LocalID {
+		if len(world.Environments) < 2 {
 			return ""
 		}
 		return a.T("environmentLocal")
 	}
-	if model, ok := a.workspace.Model(task.Environment); ok {
-		return a.environmentName(a.environmentInfo(model))
+	for _, info := range world.Environments {
+		if info.ID == environment {
+			return a.environmentName(info)
+		}
 	}
-	return task.Environment
+	if e := a.mirror.existing(environment); e != nil {
+		return a.environmentName(e.vfox.Get().Info)
+	}
+	return environment
 }
 
 // readOnlyBanner says above the pages of an environment that its vfox is only read
 // from, and how to upgrade it.
 func (a *App) readOnlyBanner(k kit.Ctx) mui.Element {
-	version, _ := a.model().Vfox.Version()
 	cs := k.Colors()
+	model := a.model()
+	vfox := a.mirror.env(model).vfox
 	return kit.Card(k, kit.CardSpec{
 		ID: "read-only", Color: cs.SecondaryContainer, Radius: kit.CornerLarge, Content: cs.OnSecondaryContainer,
 		Children: func() {
-			mui.Row(k.Context).Wrap().Gap(gapM).GapY(gapS).Padding(gapM, gapL).AlignItems(mui.Center).Children(func() {
+			mui.Row().Style(s.Wrap(true), s.Gap(gapM), s.GapY(gapS), s.Padding(gapM, gapL), s.Align(s.Center)).Children(func() {
 				kit.Icon(k, "warning", 24, cs.Error, 0)
-				mui.Column(k.Context).Grow(1).Shrink(1).Basis(scaled(k, 280)).Children(func() {
-					kit.Label(k, a.T("environmentReadOnlyTitle", "version", version), kit.Emph(kit.TitleSmall), cs.OnSecondaryContainer,
+				mui.Column().Style(s.Grow(1), s.Shrink(1), s.Basis(func() float32 { return scaled(k, 280) })).Children(func() {
+					kit.Label(k, func() string { return a.T("environmentReadOnlyTitle", "version", vfox.Get().Version) },
+						kit.Emph(kit.TitleSmall), cs.OnSecondaryContainer, kit.Breakable())
+					kit.Label(k, func() string { return a.T("environmentReadOnly") }, kit.Type(kit.BodyMedium), cs.OnSecondaryContainer,
 						kit.Breakable())
-					kit.Label(k, a.T("environmentReadOnly"), kit.Type(kit.BodyMedium), cs.OnSecondaryContainer, kit.Breakable())
 				})
-				a.installButton(k, a.model(), kit.FilledButton)
-				kit.Button(k, kit.ButtonSpec{
-					ID: "upgrade", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("environmentUpgrade"),
-					OnClick: func() { a.openURL(linkVfoxInstall) },
+				a.installButton(k, model, kit.FilledButton)
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID: "upgrade", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("environmentUpgrade"),
+						OnClick: func() { a.openURL(linkVfoxInstall) },
+					}
 				})
 			})
 		},
@@ -414,57 +528,76 @@ func (a *App) readOnlyBanner(k kit.Ctx) mui.Element {
 // remoteUnavailablePage says why vfox cannot be used in another environment than
 // the machine of the application, and what to do about it.
 func (a *App) remoteUnavailablePage(k kit.Ctx, model *state.EnvModel) {
-	info := a.environmentInfo(model)
-	name := a.environmentName(info)
+	vfox := a.mirror.env(model).vfox
+	info := func() env.Info { return a.environmentInfo(model.ID(), vfox.Get()) }
+	name := func() string { return a.environmentName(info()) }
 	retry := func() {
-		kit.Button(k, kit.ButtonSpec{
-			ID: "retry", Kind: kit.TonalButton, Icon: "retry", Label: a.T("actionRetry"),
-			OnClick: func() { go model.Vfox.Check() },
+		kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID: "retry", Kind: kit.TonalButton, Icon: "retry", Label: a.T("actionRetry"),
+				OnClick: func() { go model.Vfox.Check() },
+			}
 		})
 	}
 	settingsPage := func() {
-		kit.Button(k, kit.ButtonSpec{
-			ID: "settings", Kind: kit.OutlinedButton, Icon: "settings", Label: a.T("navSettings"),
-			OnClick: func() { a.navigate(destSettings) },
+		kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID: "settings", Kind: kit.OutlinedButton, Icon: "settings", Label: a.T("navSettings"),
+				OnClick: func() { a.navigate(destSettings) },
+			}
 		})
 	}
 	// vfox is installed in an environment that was reached.
-	install := func(actions ...func()) []func() {
-		if model.Vfox.Connection() == nil {
+	install := func(connected bool, actions ...func()) []func() {
+		if !connected {
 			return actions
 		}
 		return append([]func(){func() { a.installButton(k, model, kit.FilledButton) }}, actions...)
 	}
+	// What the page says changes as vfox is looked for: the message is made again for another state.
+	type shape struct {
+		availability state.VfoxAvailability
+		connected    bool
+		kind         env.Kind
+	}
 	kit.Pane(k, func() {
-		if info.Kind == env.KindSSH && a.sshStatus(k, model, info) {
-			return
-		}
-		switch model.Vfox.Availability() {
-		case state.VfoxStopped:
-			kit.StatusMessage(k, kit.StatusSpec{
-				Icon: environmentIcon(info.Kind), Shape: shapes.ShapeClover4,
-				Title: a.T("environmentStoppedTitle", "name", name), Body: a.T("environmentStoppedBody"),
-				Actions: []func(){func() { a.startButton(k, info, "start") }},
+		ssh := a.sshStatusShown(model)
+		mui.Show(ssh, func() { a.sshStatus(k, model) }, func() {
+			mui.DynamicOn(func() shape {
+				v := vfox.Get()
+				return shape{availability: v.Availability, connected: v.Connected, kind: info().Kind}
+			}, func(now shape) {
+				switch now.availability {
+				case state.VfoxStopped:
+					kit.StatusMessage(k, func() kit.StatusSpec {
+						return kit.StatusSpec{
+							Icon: environmentIcon(now.kind), Shape: shapes.ShapeClover4,
+							Title: a.T("environmentStoppedTitle", "name", name()), Body: a.T("environmentStoppedBody"),
+							Actions: []func(){func() { a.startButton(k, model.ID(), "start") }},
+						}
+					})
+				case state.VfoxNotFound:
+					actions := install(now.connected, retry, settingsPage)
+					kit.StatusMessage(k, func() kit.StatusSpec {
+						return kit.StatusSpec{
+							Icon: "notFound", Shape: shapes.ShapeClover4,
+							Title: a.T("environmentNoVfoxTitle", "name", name()), Body: a.T("environmentNoVfoxBody"), Actions: actions,
+						}
+					})
+				case state.VfoxBroken:
+					actions := install(now.connected, retry, settingsPage)
+					kit.StatusMessage(k, func() kit.StatusSpec {
+						return kit.StatusSpec{
+							Icon: "warning", Shape: shapes.ShapeSoftBurst, IsError: true,
+							Title: a.T("environmentBrokenTitle", "name", name()), Body: errorText(vfox.Get().Err), Actions: actions,
+						}
+					})
+				default:
+					a.loadingView(k, func() string { return a.T("environmentChecking") })
+				}
 			})
-		case state.VfoxNotFound:
-			kit.StatusMessage(k, kit.StatusSpec{
-				Icon: "notFound", Shape: shapes.ShapeClover4,
-				Title: a.T("environmentNoVfoxTitle", "name", name), Body: a.T("environmentNoVfoxBody"),
-				Actions: install(retry, settingsPage),
-			})
-		case state.VfoxBroken:
-			body := ""
-			if err := model.Vfox.Error(); err != nil {
-				body = describeError(err)
-			}
-			kit.StatusMessage(k, kit.StatusSpec{
-				Icon: "warning", Shape: shapes.ShapeSoftBurst, IsError: true,
-				Title: a.T("environmentBrokenTitle", "name", name), Body: body, Actions: install(retry, settingsPage),
-			})
-		default:
-			a.loadingView(k, a.T("environmentChecking"))
-		}
-	}).Grow(1)
+		})
+	}).Style(s.Grow(1))
 }
 
 // canBrowse reports whether the paths that the user chooses on the machine of the
@@ -511,32 +644,45 @@ func (a *App) choosePath(model *state.EnvModel, options chooseOptions, onChosen 
 // the application.
 func (a *App) askExecutable(model *state.EnvModel) {
 	text := model.Preference().VfoxExecutable
-	name := a.environmentName(a.environmentInfo(model))
+	name := a.modelName(model)
 	a.env.ShowDialog("executable", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
+		path := mui.NewSignal(text)
 		submit := func() {
 			closeDialog()
-			value := strings.TrimSpace(text)
+			value := strings.TrimSpace(path.Peek())
 			a.updatePreference(model, func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
 				current.VfoxExecutable = value
 				return current
 			})
 		}
 		return kit.DialogSpec{
-			Icon: "terminal", Title: a.T("environmentExecutableTitle", "name", name), MaxWidth: 560,
+			Icon: "terminal", TitleFunc: func() string { return a.T("environmentExecutableTitle", "name", name) }, MaxWidth: 560,
 			Content: func() {
-				kit.TextField(k, kit.TextFieldSpec{
-					ID: "path", Label: a.T("settingsExecutable"), Helper: a.T("environmentExecutableHelp"), AutoFocus: true,
-					Text: &text, Monospace: true, OnSubmit: func(string) { submit() },
+				kit.TextField(k, func() kit.TextFieldSpec {
+					return kit.TextFieldSpec{
+						ID: "path", Label: a.T("settingsExecutable"), Helper: a.T("environmentExecutableHelp"), AutoFocus: true,
+						Text: path, Monospace: true, OnSubmit: func(string) { submit() },
+					}
 				})
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: a.T("actionSave"), OnClick: submit})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: a.T("actionSave"), OnClick: submit}
+					})
 				},
 			},
 		}
 	})
+}
+
+// sameEnvironment reports whether two IDs name the same environment: an empty one names the machine of the application.
+func sameEnvironment(a, b string) bool {
+	local := func(id string) bool { return id == "" || id == env.LocalID }
+	return a == b || local(a) && local(b)
 }

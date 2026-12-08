@@ -22,6 +22,8 @@ import (
 	"sync"
 	"testing"
 
+	mui "github.com/egoist/mygo/ui"
+
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
@@ -137,10 +139,11 @@ func TestAnSSHHostIsAddedFromTheSettings(t *testing.T) {
 		ta.fill(ta.field("Identity file"), identity, true)
 		ta.mustText("Use a full path or one starting with ~, without % or variables")
 	}
-	ta.desktop.chosen = "/home/me/.ssh/build"
+	ta.desktop.choose("/home/me/.ssh/build")
 	ta.button("Browse…")
 	ta.until("the chosen identity file", func() bool { return ta.field("Identity file").Text == "/home/me/.ssh/build" })
-	if asked := ta.desktop.asked[len(ta.desktop.asked)-1]; asked.Title != "Choose the identity file" || !strings.HasSuffix(asked.Initial, ".ssh") {
+	choices := ta.desktop.choices()
+	if asked := choices[len(choices)-1]; asked.Title != "Choose the identity file" || !strings.HasSuffix(asked.Initial, ".ssh") {
 		t.Errorf("asked %+v", asked)
 	}
 	ta.button("Add")
@@ -344,7 +347,8 @@ func TestEachFailureOfSSHSaysWhatToDo(t *testing.T) {
 		if got := ta.text("ssh ci@build.example.com"); got != want.command {
 			t.Errorf("%s: the command is shown %v", failure, got)
 		}
-		if text, health := ta.app.environmentState(ta.app.environmentInfo(ta.app.model()), ta.app.model()); text != want.short || health != kit.HealthError {
+		v := ta.app.here().vfox.Peek()
+		if text, health := ta.app.environmentState(ta.app.environmentInfo(ta.app.model().ID(), v), &v); text != want.short || health != kit.HealthError {
 			t.Errorf("%s: %q %v", failure, text, health)
 		}
 	}
@@ -352,11 +356,11 @@ func TestEachFailureOfSSHSaysWhatToDo(t *testing.T) {
 
 func TestSSHAuthenticationDialogMasksAndDoesNotSaveTheAnswer(t *testing.T) {
 	ta := sshApp(t, windowWidth, windowHeight, testBuild)
-	response := ""
+	response := mui.NewSignal("")
 	answer := ""
 	submitted := false
 	ta.app.env.ShowDialog("ssh-auth-test", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
-		spec := ta.app.sshAuthDialog(k, env.SSHAuthPrompt{Host: testBuild.Name, Text: "Verification code:", Kind: env.SSHAuthSecret}, &response, func(value string) {
+		spec := ta.app.sshAuthDialog(k, env.SSHAuthPrompt{Host: testBuild.Name, Text: "Verification code:", Kind: env.SSHAuthSecret}, response, func(value string) {
 			answer, submitted = value, true
 		}, closeDialog)
 		spec.OnClose = func() {
@@ -370,7 +374,7 @@ func TestSSHAuthenticationDialogMasksAndDoesNotSaveTheAnswer(t *testing.T) {
 	ta.mustText("Verification code:")
 	ta.fill(ta.field("Password or verification code"), "123456", false)
 	field := ta.field("Password or verification code")
-	if field.Value() == "123456" || field.Text == "123456" || ta.text("123456") {
+	if info, _ := ta.tester.AccessNamed("Password or verification code"); info.Value == "123456" || field.Text == "123456" || ta.text("123456") {
 		t.Fatal("the response is masked from the field registry and screen text")
 	}
 	ta.button("Continue")

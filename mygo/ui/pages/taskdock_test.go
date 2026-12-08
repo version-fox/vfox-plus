@@ -15,6 +15,7 @@
 package pages_test
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -26,30 +27,42 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
-// fakeQueue is a queue of the tests, whose tasks say what the dock says of them.
+// fakeQueue is a queue of the tests, whose tasks say what the dock says of them. Its tasks, and the failures that the person
+// saw, are signals, which the dock follows, as it follows the state of an application.
 type fakeQueue struct {
-	tasks []pages.TaskInfo
-	seen  map[int]bool
+	tasks *ui.Signal[[]pages.TaskInfo]
+	seen  *ui.Signal[map[int]bool]
 	// cancelled are the tasks that the dock cancelled, by ID; opened and dismissed count
 	// the clicks that open the list of the tasks and that dismiss a failure.
 	cancelled         []int
 	opened, dismissed int
 }
 
-func (q *fakeQueue) Tasks() []pages.TaskInfo                  { return q.tasks }
+func newQueue(tasks ...pages.TaskInfo) *fakeQueue {
+	return &fakeQueue{tasks: ui.NewSignalFunc(tasks, nil), seen: ui.NewSignalFunc(map[int]bool{}, nil)}
+}
+
+func (q *fakeQueue) Tasks() []pages.TaskInfo                  { return q.tasks.Get() }
 func (q *fakeQueue) Task(task pages.TaskInfo) pages.Task      { return task.Task }
 func (q *fakeQueue) About(task pages.TaskInfo) pages.TaskInfo { return task }
-func (q *fakeQueue) Unseen(task pages.TaskInfo) bool          { return !q.seen[task.ID] }
+func (q *fakeQueue) Unseen(task pages.TaskInfo) bool          { return !q.seen.Get()[task.ID] }
 func (q *fakeQueue) Cancel(task pages.TaskInfo)               { q.cancelled = append(q.cancelled, task.ID) }
 func (q *fakeQueue) OpenTasks()                               { q.opened++ }
 
 func (q *fakeQueue) SeeFailures() {
 	q.dismissed++
-	for _, task := range q.tasks {
+	seen := maps.Clone(q.seen.Peek())
+	for _, task := range q.tasks.Peek() {
 		if task.Status == pages.Failed {
-			q.seen[task.ID] = true
+			seen[task.ID] = true
 		}
 	}
+	q.seen.Set(seen)
+}
+
+// update changes the tasks of the queue, as the computer does.
+func (q *fakeQueue) update(change func(tasks []pages.TaskInfo) []pages.TaskInfo) {
+	q.tasks.Set(change(slices.Clone(q.tasks.Peek())))
 }
 
 // task is a task of the queue of the tests.
@@ -58,30 +71,28 @@ func task(id int, status pages.Status, title, place string, progress float64) pa
 }
 
 // dockWindow draws the dock of queue in a window, on a page that has it while here says
-// so, and returns the window and what the dock said of itself in the last frame: whether
-// it shows something.
-func dockWindow(t *testing.T, text pages.Text, queue *fakeQueue, transitions bool, here *bool) (*ui.Tester, func() bool) {
+// so, and returns the window, with its environment, and what the dock says of itself: whether it shows something.
+func dockWindow(t *testing.T, text pages.Text, queue *fakeQueue, transitions bool, here *ui.Signal[bool]) (*ui.Tester, *kit.Env, func() bool) {
 	t.Helper()
-	memory := &pages.DockMemory{}
-	shown := false
-	tt := window(t, transitions, func(k kit.Ctx) {
-		_, shown = pages.TaskDock(k, text, pages.Queue[pages.TaskInfo](queue), memory, *here, pages.DockInset{Top: 8, Side: 16})
+	var shown func() bool
+	tt, env := window(t, transitions, func(k kit.Ctx) {
+		_, shown = pages.TaskDock(k, text, pages.Queue[pages.TaskInfo](queue), here.Get, pages.DockInset{Top: 8, Side: 16})
 	})
-	return tt, func() bool { return shown }
+	return tt, env, func() bool { return ui.Untrack(shown) }
 }
 
 // The dock says what runs in the words of the web interface, in both languages: the title
 // of the newest task that runs with its environment, how far its download has come, and how
 // many others run and wait; its buttons cancel that task and open the list.
 func TestTheDockSaysWhatRunsInTheWordsOfTheWebInterface(t *testing.T) {
-	queue := &fakeQueue{seen: map[int]bool{}, tasks: []pages.TaskInfo{
+	queue := newQueue(
 		task(3, pages.Running, "Install go@1.24", "", -1),
 		task(4, pages.Running, "Install nodejs@24.11.0", "Ubuntu", 0.42),
 		task(5, pages.Queued, "Install deno@2", "", -1),
 		task(6, pages.Queued, "Install bun@1.3", "", -1),
-	}}
-	here := true
-	tt, shown := dockWindow(t, textIn(t, i18n.English), queue, false, &here)
+	)
+	here := ui.NewSignal(true)
+	tt, _, shown := dockWindow(t, textIn(t, i18n.English), queue, false, here)
 	tt.Frame()
 	for _, want := range []string{"Install nodejs@24.11.0 · Ubuntu", "Downloading 42% · 1 more running · 2 queued", "View"} {
 		if !shows(tt, want) {
@@ -104,7 +115,7 @@ func TestTheDockSaysWhatRunsInTheWordsOfTheWebInterface(t *testing.T) {
 		t.Errorf("a click on the dock: %v, the list of the tasks was opened %d times", err, queue.opened)
 	}
 
-	tt, _ = dockWindow(t, textIn(t, i18n.SimplifiedChinese), queue, false, &here)
+	tt, _, _ = dockWindow(t, textIn(t, i18n.SimplifiedChinese), queue, false, here)
 	tt.Frame()
 	if want := "下载中 42% · 另有 1 个运行中 · 还有 2 个排队"; !shows(tt, want) {
 		t.Errorf("the dock does not say %q in Chinese: %s", want, showing(tt))
@@ -141,9 +152,9 @@ func TestTheDockSaysHowATaskStands(t *testing.T) {
 func TestTheDockSaysAFailureUntilItIsDismissed(t *testing.T) {
 	failed := task(7, pages.Failed, "Install nodejs@24.11.0", "Ubuntu", -1)
 	failed.Error = "  disk full\n"
-	queue := &fakeQueue{seen: map[int]bool{}, tasks: []pages.TaskInfo{failed, task(2, pages.Succeeded, "Install go@1.24", "", -1)}}
-	here := true
-	tt, shown := dockWindow(t, textIn(t, i18n.English), queue, false, &here)
+	queue := newQueue(failed, task(2, pages.Succeeded, "Install go@1.24", "", -1))
+	here := ui.NewSignal(true)
+	tt, _, shown := dockWindow(t, textIn(t, i18n.English), queue, false, here)
 	tt.Frame()
 	for _, want := range []string{"Install nodejs@24.11.0 failed", "disk full", "View"} {
 		if !shows(tt, want) {
@@ -163,7 +174,7 @@ func TestTheDockSaysAFailureUntilItIsDismissed(t *testing.T) {
 
 	// A failure without a message of its own says nothing under its title.
 	silent := task(8, pages.Failed, "Install deno@2", "", -1)
-	queue.tasks = append(queue.tasks, silent)
+	queue.update(func(tasks []pages.TaskInfo) []pages.TaskInfo { return append(tasks, silent) })
 	tt.Frame()
 	if !shows(tt, "Install deno@2 failed") {
 		t.Fatalf("the dock does not say the new failure: %s", showing(tt))
@@ -178,31 +189,46 @@ func TestTheDockSaysAFailureUntilItIsDismissed(t *testing.T) {
 // The dock is on a page that has it only; while it shuts, it goes on saying what it said
 // last, and it says nothing once it is shut.
 func TestTheDockShutsSayingWhatItSaidLast(t *testing.T) {
-	queue := &fakeQueue{seen: map[int]bool{}, tasks: []pages.TaskInfo{task(4, pages.Running, "Install nodejs@24.11.0", "", 0.42)}}
-	here := false
-	tt, shown := dockWindow(t, textIn(t, i18n.English), queue, true, &here)
+	queue := newQueue(task(4, pages.Running, "Install nodejs@24.11.0", "", 0.42))
+	here := ui.NewSignal(false)
+	tt, env, shown := dockWindow(t, textIn(t, i18n.English), queue, true, here)
 	tt.Frame()
 	if shown() || tt.HasText("Install nodejs@24.11.0") {
 		t.Fatalf("a page without the dock shows it: %s", showing(tt))
 	}
-	here = true
+	here.Set(true)
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	if !shown() || !shows(tt, "Downloading 42%") {
 		t.Fatalf("the dock does not say what runs: %s", showing(tt))
 	}
-	// The task ends: the dock shuts, and says what it said meanwhile.
-	queue.tasks[0].Status = pages.Succeeded
+	// The task ends: the dock shuts, and says what it said meanwhile. What goes is no longer among the texts of the window
+	// that a person acts on (ui.Tester.Texts), and is drawn until it is gone.
+	queue.update(func(tasks []pages.TaskInfo) []pages.TaskInfo {
+		tasks[0].Status = pages.Succeeded
+		return tasks
+	})
 	tt.Frame()
 	if shown() {
 		t.Error("the dock of a task that ended says that it shows it")
 	}
-	if !shows(tt, "Install nodejs@24.11.0") || !shows(tt, "Downloading 42%") {
-		t.Errorf("the dock that shuts does not say what it said last: %s", showing(tt))
+	if drawn := drawnTexts(env, tt); !slices.Contains(drawn, "Install nodejs@24.11.0") || !slices.Contains(drawn, "Downloading 42%") {
+		t.Errorf("the dock that shuts does not say what it said last: %q", drawn)
 	}
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if tt.HasText("Install nodejs@24.11.0") {
-		t.Errorf("the dock that has shut says %s", showing(tt))
+	if drawn := drawnTexts(env, tt); tt.HasText("Install nodejs@24.11.0") || slices.Contains(drawn, "Install nodejs@24.11.0") {
+		t.Errorf("the dock that has shut says %s, %q", showing(tt), drawn)
 	}
+}
+
+// drawnTexts are the texts that the window draws now, those that go included.
+func drawnTexts(env *kit.Env, tt *ui.Tester) []string {
+	var drawn []string
+	for _, n := range env.Reg.Snapshot(tt.Frame) {
+		if n.Role == kit.RoleText && n.Visible() {
+			drawn = append(drawn, n.Text)
+		}
+	}
+	return drawn
 }

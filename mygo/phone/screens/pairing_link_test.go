@@ -106,7 +106,7 @@ func TestPairLinkErrorIsEmptyForAValidLinkAndForNothing(t *testing.T) {
 // TestTheConfirmationFlowRecordsItsOutcome checks the states of a pairing: a call that
 // paired, one that failed with the kind of its error, and one that the app cancelled.
 func TestTheConfirmationFlowRecordsItsOutcome(t *testing.T) {
-	var flow pairFlow
+	flow := newPairFlow()
 	flow.begin()
 	if busy, paired, failure := flow.state(); !busy || paired || failure != app.KindNone {
 		t.Fatalf("after begin: busy %v, paired %v, failure %v", busy, paired, failure)
@@ -116,14 +116,14 @@ func TestTheConfirmationFlowRecordsItsOutcome(t *testing.T) {
 		t.Errorf("after a pairing: busy %v, paired %v; want idle and paired", busy, paired)
 	}
 
-	var refused pairFlow
+	refused := newPairFlow()
 	refused.begin()
 	refused.end(remote.ErrCertificateChanged)
 	if _, paired, failure := refused.state(); paired || failure != app.KindCertificateChanged {
 		t.Errorf("after a changed certificate: paired %v, failure %v", paired, failure)
 	}
 
-	var cancelled pairFlow
+	cancelled := newPairFlow()
 	cancelled.begin()
 	cancelled.end(context.Canceled)
 	if _, _, failure := cancelled.state(); failure != app.KindCanceled {

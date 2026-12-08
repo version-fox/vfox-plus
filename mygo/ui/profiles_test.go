@@ -279,7 +279,7 @@ func TestAnotherDistributionOfJavaIsChosenFromAListThatAFieldFilters(t *testing.
 	if !ok {
 		t.Fatalf("no Install button: %q", ta.texts())
 	}
-	node.Click()
+	ta.pressNode(node)
 	ta.until("the installation", func() bool { return len(ta.runner.Calls("install --yes java@27.0.1-tem")) == 1 })
 }
 
@@ -377,13 +377,13 @@ func TestAVersionIsInstalledByTheNameThatTheUserTypes(t *testing.T) {
 	// A name that the profile suggests fills the field, and says what it stands for.
 	ta.button("latest")
 	ta.mustText("The newest release of any line, LTS or not")
-	if field, _ = ta.find(kit.RoleTextField, "Version name"); field.Value() != "latest" {
-		t.Errorf("the field holds %q", field.Value())
+	if field, _ = ta.find(kit.RoleTextField, "Version name"); field.Text != "latest" {
+		t.Errorf("the field holds %q", field.Text)
 	}
 	ta.fill(field, "24", true)
 	ta.until("the installation", func() bool { return len(ta.runner.Calls("install --yes nodejs@24")) == 1 })
-	if ta.app.shell.destination != destTasks {
-		t.Errorf("the task is shown: %v", ta.app.shell.destination)
+	if ta.app.shell.destination.Peek() != destTasks {
+		t.Errorf("the task is shown: %v", ta.app.shell.destination.Peek())
 	}
 }
 
@@ -518,8 +518,8 @@ func TestTheOptionsOfNodejsSetTheMirrorAndShowTheVersionFiles(t *testing.T) {
 	}
 	// A mirror that was checked is picked with a click.
 	ta.button("npmmirror")
-	if field, _ = ta.find(kit.RoleTextField, "Address"); field.Value() != "https://npmmirror.com/mirrors/node" {
-		t.Errorf("the field holds %q", field.Value())
+	if field, _ = ta.find(kit.RoleTextField, "Address"); field.Text != "https://npmmirror.com/mirrors/node" {
+		t.Errorf("the field holds %q", field.Text)
 	}
 	ta.button("Save")
 	if got := ta.app.model().PluginVariable("VFOX_NODEJS_MIRROR"); got != "https://npmmirror.com/mirrors/node" {
@@ -539,7 +539,7 @@ func TestTheOptionsOfNodejsSetTheMirrorAndShowTheVersionFiles(t *testing.T) {
 
 	// A choice takes its values only.
 	nodejs, _ := ta.app.model().Profiles.Lookup("nodejs")
-	ta.app.askVariable(nodejs, mustVariable(t, ta, "nodejs", "VFOX_NODEJS_LIBC"))
+	ta.app.askVariable(ta.app.model(), nodejs, mustVariable(t, ta, "nodejs", "VFOX_NODEJS_LIBC"))
 	ta.settle()
 	ta.button("musl")
 	ta.button("Save")
@@ -595,7 +595,7 @@ func TestAShorthandFillsTheFieldOfTheNames(t *testing.T) {
 	ta.button("21-tem")
 	ta.mustText("The newest Temurin 21")
 	field, ok := ta.find(kit.RoleTextField, "Version name")
-	if !ok || field.Value() != "21-tem" {
+	if !ok || field.Text != "21-tem" {
 		t.Fatalf("the chip fills the field: %v %q", ok, ta.texts())
 	}
 	ta.button("Install")
@@ -745,7 +745,7 @@ func TestRowsOfOneVersionOrOneAddressAreRowsOfTheirOwn(t *testing.T) {
 	if len(links) != 2 {
 		t.Fatalf("%d buttons link an install, want 2", len(links))
 	}
-	links[1].Click()
+	ta.pressNode(links[1])
 	ta.settle()
 	ta.until("the link of the second", func() bool { return len(ta.runner.Calls("link ruby@system /opt/ruby")) == 1 })
 

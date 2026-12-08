@@ -15,6 +15,7 @@
 package picture
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -29,8 +30,8 @@ const narrowPicture = 560
 // beside them in text that grows without limit.
 const textLimit = 1.3
 
-// textScale is the scale of the text of a picture.
-func textScale(k kit.Ctx) float32 { return min(max(k.Theme().TextScale, 1), textLimit) }
+// textScale is the scale of the text of a picture, which follows the theme.
+func textScale(k kit.Ctx) float32 { return min(max(k.TextScale(), 1), textLimit) }
 
 // canvas is the element that a picture is drawn on, on which the toolkit sets
 // text as at 100 %: it sets no line of a canvas lower than a line of the text of
@@ -38,26 +39,30 @@ func textScale(k kit.Ctx) float32 { return min(max(k.Theme().TextScale, 1), text
 // of a picture, which the picture scales itself, grows to 130 % at the most
 // (textLimit).
 func canvas(k kit.Ctx) ui.Element {
-	theme := *k.Context.Theme()
-	theme.FontSize /= max(k.Theme().TextScale, 1)
-	return ui.Themed(k.Context, &theme).Background(ui.Transparent)
+	return ui.Themed(func() *ui.Theme {
+		kt := k.Theme()
+		theme := *kt.UI()
+		theme.FontSize /= max(kt.TextScale, 1)
+		return &theme
+	}).Style(s.Background(s.Transparent))
 }
 
-// present makes el the picture that draw draws: the registry knows it by its
-// name as what click presses, and the ring of the keyboard focus is around it.
-func present(k kit.Ctx, el ui.Element, name string, click func(), draw func(p *ui.Painter, r ui.Rect)) {
-	var node *kit.Node
-	if click != nil {
-		node = k.Env.Reg.Add(kit.Node{Role: kit.RoleButton, Name: name, Enabled: true, Click: click})
+// present makes el the picture that draw draws: the census knows it by its name as a button where it reacts to a click,
+// and the ring of the keyboard focus is around it.
+func present(k kit.Ctx, el ui.Element, name func() string, clicks bool, draw func(p *ui.Painter, r ui.Rect)) {
+	role := kit.Role("")
+	if clicks {
+		role = kit.RoleButton
 	}
-	el.Draw(func(p *ui.Painter, r ui.Rect) {
-		if node != nil {
-			node.Rect = r
+	kit.Draws(k, el, role, name, draw)
+	ring := k.Colors().Secondary
+	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if el.FocusVisible() {
+			kit.DrawFocusRing(p, r, kit.Uniform(kit.CornerExtraLarge), k.Now(ring))
 		}
-		draw(p, r)
 	})
-	if el.FocusVisible() {
-		ring := k.Colors().Secondary
-		el.DrawOver(func(p *ui.Painter, r ui.Rect) { kit.DrawFocusRing(p, r, kit.Uniform(kit.CornerExtraLarge), ring) })
-	}
+	ui.Effect(func() {
+		el.FocusVisible()
+		el.Repaint()
+	})
 }

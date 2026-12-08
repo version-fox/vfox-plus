@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	mui "github.com/egoist/mygo/ui"
+
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -149,7 +151,7 @@ func (o *outputApp) scrollLog(dy float32) {
 	o.t.Helper()
 	for _, node := range o.nodes() {
 		if node.Role == kit.RoleText && lineNumber(node.Text) > 0 && node.Seen.H > 0 {
-			o.tester.Scroll(node.Rect.X+node.Rect.W/2, node.Rect.Y+node.Rect.H/2, 0, dy)
+			o.tester.Scroll(mui.Point{X: node.Rect.X + node.Rect.W/2, Y: node.Rect.Y + node.Rect.H/2}, 0, dy)
 			o.settle()
 			return
 		}
@@ -189,6 +191,44 @@ func TestTheFrameOfALongLogBuildsWhatIsInView(t *testing.T) {
 			slices.Sort(took)
 			t.Logf("%d lines: the frame in which a line comes took %v at the median, %v to %v", lines, took[len(took)/2], took[0], took[len(took)-1])
 		})
+	}
+}
+
+// A line of the output that is wider than the panel and has nowhere to break, as a checksum, breaks inside it, and the line after
+// it starts under it: mygo placed the lines of the list by a height that it measured at another width, and drew the next line
+// over the last part of a long one.
+func TestALongLineOfTheOutputIsNotDrawnOverTheNextOne(t *testing.T) {
+	o := newOutputApp(t, nil)
+	line := func(n int) string {
+		return fmt.Sprintf("line %d:%s", n, strings.Repeat("9f86d081884c7d659a2feaa0c55ad015", 8))
+	}
+	var text strings.Builder
+	for n := 1; n <= 4; n++ {
+		text.WriteString(line(n) + "\n")
+	}
+	o.process.WriteStdout(text.String())
+	o.until("the last line", func() bool {
+		lines := o.task.Log()
+		return len(lines) > 0 && lines[len(lines)-1] == line(4)
+	})
+	o.settle()
+	rects := map[int]mui.Rect{}
+	for _, n := range o.nodes() {
+		if number := lineNumber(n.Text); n.Role == kit.RoleText && number > 0 && n.Seen.H > 0 {
+			rects[number] = n.Rect
+		}
+	}
+	for n := 1; n < 4; n++ {
+		this, next := rects[n], rects[n+1]
+		if this.H == 0 || next.H == 0 {
+			t.Fatalf("the lines %d and %d are not on the screen: %v", n, n+1, rects)
+		}
+		if this.H < 2*kit.Type(kit.BodySmall).Line {
+			t.Fatalf("the line %d takes one line of the panel, %v dp: it is not longer than the panel is wide", n, this.H)
+		}
+		if bottom := this.Y + this.H; bottom > next.Y+0.5 {
+			t.Errorf("the line %d ends at %v, under the start of the line %d, at %v", n, bottom, n+1, next.Y)
+		}
 	}
 }
 

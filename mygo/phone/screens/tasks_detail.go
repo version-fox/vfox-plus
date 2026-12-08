@@ -17,22 +17,59 @@ package screens
 import (
 	"context"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
+	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
-// taskCopy puts text on the clipboard. It is called from a click, which is outside
-// of a frame, where the context of the window cannot write the clipboard; so it
-// uses the clipboard of mygo, as the desktop does.
+// taskCopy puts text on the clipboard, with the clipboard of mygo, as the desktop
+// does. It is called from a click.
 func taskCopy(text string) {
 	mygo.Clipboard.WriteText(text)
+}
+
+// The states of a resource that a part of a page shows.
+const (
+	partReady = iota
+	partFailed
+	partLoading
+)
+
+// partOf is the state of a resource that a part shows: its value, why it has none, or
+// that it loads.
+func partOf[T any](res app.Resource[T]) int {
+	if _, ok := res.Value(); ok {
+		return partReady
+	}
+	if res.Phase() == app.Failed {
+		return partFailed
+	}
+	return partLoading
+}
+
+// taskOutput is the output of a task as a page shows it: its newest lines (logTail),
+// how many lines it has, and how many of them show.
+type taskOutput struct {
+	text, output string
+	total, shown int
+}
+
+// followEnd scrolls scroll to its end each time text changes, unless the person has
+// scrolled up from it: a log follows what is added to it.
+func followEnd(scroll *ui.ScrollState, text func() string) {
+	ui.Watch(text, func(string, string) {
+		if scroll.Y() >= scroll.MaxY() {
+			scroll.ScrollTo(0, math.MaxFloat32)
+		}
+	})
 }
 
 // taskDetail is what a task ran and printed: the command, how many lines of its
@@ -41,76 +78,104 @@ func taskCopy(text string) {
 // page show the same detail, and differ only in how many lines of output they show.
 func (r *Root) taskDetail(k kit.Ctx, id int, lines int, inList bool) {
 	cs := k.Colors()
-	column := ui.Column(k.Context).Gap(8)
-	scroll := ui.Local(column, "output", func() ui.ScrollState { return ui.ScrollState{} })
-	res := r.service.Task(id)
-	task, ok := res.Value()
-	column.Children(func() {
-		if !ok {
-			if res.Phase() == app.Failed {
-				kit.Label(k, noticeText(app.KindOf(res.Err())), kit.Type(kit.BodyMedium), cs.Error, kit.Breakable())
-			} else {
-				kit.LoadingIndicator(k, kit.LoadingSpec{ID: "detail", Size: 24, Label: i18n.Text("loading")})
+	res := r.src.task.use(k, id)
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		ui.DynamicOn(func() int { return partOf(res.Get()) }, func(part int) {
+			switch part {
+			case partFailed:
+				kit.Label(k, func() string { return noticeText(app.KindOf(res.Get().Err())) }, kit.Type(kit.BodyMedium), cs.Error, kit.Breakable())
+			case partLoading:
+				kit.LoadingIndicator(k, func() kit.LoadingSpec { return kit.LoadingSpec{ID: "detail", Size: 24, Label: tr("loading")} })
+			default:
+				task := res.SelectFunc(func(res *app.Resource[remote.Task]) remote.Task {
+					task, _ := res.Value()
+					return task
+				}, func(a, b remote.Task) bool { return reflect.DeepEqual(a, b) })
+				r.taskShown(k, id, task.Get, lines, inList)
 			}
-			return
-		}
-		// A row of the list names the environment of its task already.
-		if place := r.taskPlace(task); place != "" && !inList {
-			kit.Label(k, place, kit.Type(kit.LabelLarge), cs.Primary, kit.Breakable())
-		}
-		kit.Label(k, task.CommandLine, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
-		if task.DroppedLines > 0 {
-			kit.Label(k, droppedLines(task.DroppedLines), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
-		}
-		text := strings.Join(task.Log, "\n")
+		})
+	})
+}
+
+// taskShown is the detail of a task that has loaded, which task gives and which it
+// follows.
+func (r *Root) taskShown(k kit.Ctx, id int, task func() remote.Task, lines int, inList bool) {
+	cs := k.Colors()
+	places := r.taskPlaces(k)
+	scroll := ui.NewScrollState()
+	output := ui.NewMemo(func() taskOutput {
+		text := strings.Join(task().Log, "\n")
 		output, total, shown := logTail(text, lines, taskOutputBytes)
-		if output == "" {
-			kit.Label(k, i18n.Text("taskNoOutput"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant)
-		} else {
-			if shown < total {
-				note := i18n.Text("phoneTaskLogTail", "shown", shown, "total", total)
-				kit.Label(k, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+		return taskOutput{text: text, output: output, total: total, shown: shown}
+	})
+	// A row of the list names the environment of its task already.
+	if !inList {
+		place := func() string { return places(task()) }
+		ui.Show(func() bool { return place() != "" }, func() {
+			kit.Label(k, place, kit.Type(kit.LabelLarge), cs.Primary, kit.Breakable())
+		})
+	}
+	kit.Label(k, func() string { return task().CommandLine }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
+	ui.Show(func() bool { return task().DroppedLines > 0 }, func() {
+		kit.Label(k, func() string { return droppedLines(task().DroppedLines) }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+	})
+	ui.Show(func() bool { return output.Get().output == "" }, func() {
+		kit.Label(k, msg("taskNoOutput"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant)
+	}, func() {
+		ui.Show(func() bool { o := output.Get(); return o.shown < o.total }, func() {
+			note := func() string {
+				o := output.Get()
+				return tr("phoneTaskLogTail", "shown", o.shown, "total", o.total)
 			}
-			// The output follows its end, unless the user has scrolled up from it.
-			if scroll.Y >= scroll.MaxY {
-				scroll.Y = math.MaxFloat32
-			}
-			ui.Scroll(k.Context).TrackScroll(scroll).MaxHeight(260).Children(func() {
-				kit.Label(k, output, kit.Type(kit.BodySmall), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
+			kit.Label(k, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+		})
+		// The output follows its end, unless the user has scrolled up from it.
+		followEnd(scroll, func() string { return output.Get().output })
+		ui.ScrollView().TrackScroll(scroll).Style(s.MaxHeight(260)).Children(func() {
+			kit.Label(k, func() string { return output.Get().output }, kit.Type(kit.BodySmall), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
+		})
+	})
+	ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+		ui.Show(func() bool { return taskActive(task().Status) }, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "cancel", Kind: kit.TonalButton, Label: tr("actionCancel"), Icon: "cancel",
+					OnClick: func() { r.taskCancel(id) },
+				}
+			})
+		})
+		ui.Show(func() bool { return taskRetryable(task().Status) }, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "retry", Kind: kit.TonalButton, Label: tr("actionRetry"), Icon: "retry",
+					OnClick: func() { r.taskRetry(id) },
+				}
+			})
+		})
+		ui.Show(func() bool { return task().HasFullLog }, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "full-log", Kind: kit.TextButton, Label: tr("taskFullLog"), Icon: "docs",
+					OnClick: func() { r.app.Push(app.Page{Kind: app.PageLog, Name: strconv.Itoa(id)}) },
+				}
+			})
+		})
+		if inList {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "details", Kind: kit.TextButton, Label: tr("phoneTaskDetails"), Icon: "openInNew",
+					OnClick: func() { r.app.Push(app.Page{Kind: app.PageTask, Name: strconv.Itoa(id)}) },
+				}
 			})
 		}
-		ui.Row(k.Context).Gap(8).Wrap().Children(func() {
-			if taskActive(task.Status) {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "cancel", Kind: kit.TonalButton, Label: i18n.Text("actionCancel"), Icon: "cancel",
-					OnClick: func() { r.taskCancel(id) },
-				})
-			}
-			if taskRetryable(task.Status) {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "retry", Kind: kit.TonalButton, Label: i18n.Text("actionRetry"), Icon: "retry",
-					OnClick: func() { r.taskRetry(id) },
-				})
-			}
-			if task.HasFullLog {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "full-log", Kind: kit.TextButton, Label: i18n.Text("taskFullLog"), Icon: "docs",
-					OnClick: func() { r.app.Push(app.Page{Kind: app.PageLog, Name: strconv.Itoa(id)}) },
-				})
-			}
-			if inList {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "details", Kind: kit.TextButton, Label: i18n.Text("phoneTaskDetails"), Icon: "openInNew",
-					OnClick: func() { r.app.Push(app.Page{Kind: app.PageTask, Name: strconv.Itoa(id)}) },
-				})
-			}
-			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "copy", Icon: "copy", Tooltip: i18n.Text("phoneTaskCopyLog"),
+		kit.IconButton(k, func() kit.IconButtonSpec {
+			return kit.IconButtonSpec{
+				ID: "copy", Icon: "copy", Tooltip: tr("phoneTaskCopyLog"),
 				OnClick: func() {
-					taskCopy(text)
-					k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("phoneCopied")})
+					taskCopy(output.Peek().text)
+					k.Env.ShowSnackbar(kit.Snack{Text: once("phoneCopied")})
 				},
-			})
+			}
 		})
 	})
 }
@@ -138,5 +203,5 @@ func (r *Root) taskClearFinished() {
 
 // droppedLines says how many old lines of the output of a task are gone.
 func droppedLines(n int) string {
-	return i18n.Text("taskDroppedLines", "count", n)
+	return tr("taskDroppedLines", "count", n)
 }

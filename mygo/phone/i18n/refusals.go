@@ -95,22 +95,32 @@ var refusalWords = map[string]string{
 // lacks, as a computer that names fewer values than the words need: the caller then shows the message of the
 // computer, which is better than a gap.
 func Refusal(code string, params map[string]string) (string, bool) {
-	key := refusalWords[code]
-	if key == "" {
-		return "", false
-	}
-	lang := Current()
-	names, ok := arguments(lang, key)
+	key, args, ok := RefusalMessage(code, params)
 	if !ok {
 		return "", false
 	}
-	args := make([]any, 0, 2*len(names))
+	return Text(key, args...), true
+}
+
+// RefusalMessage is Refusal as the key of its message and the arguments of the message, for
+// what says the message itself, as a view that says it again in another language. It is
+// false where Refusal is.
+func RefusalMessage(code string, params map[string]string) (key string, args []any, ok bool) {
+	key = refusalWords[code]
+	if key == "" {
+		return "", nil, false
+	}
+	names, ok := arguments(Current(), key)
+	if !ok {
+		return "", nil, false
+	}
+	args = make([]any, 0, 2*len(names))
 	for _, name := range names {
 		value, named := params[name]
 		if !named {
-			return "", false
+			return "", nil, false
 		}
 		args = append(args, name, value)
 	}
-	return TextIn(lang, key, args...), true
+	return key, args, true
 }

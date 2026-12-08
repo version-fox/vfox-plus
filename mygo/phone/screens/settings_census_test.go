@@ -41,25 +41,25 @@ func censusSettings(t *testing.T, window phoneWindow) (*tsFake, *Root, *ui.Teste
 	root.env.Reg.CollectText = true
 	pairStartService(t, root)
 	root.App().SelectTab(app.TabSettings)
-	tt := ui.NewTesterWith(root.View, window.width, window.height, ui.TesterOptions{
+	tt := newTesterWith(t, root, float32(window.width), float32(window.height), ui.TesterOptions{
 		Preferences: ui.Preferences{TextScale: window.scale, ReduceMotion: true}, Dark: window.dark,
 	})
 	tsWaitUntil(t, tt, "the settings", func() bool {
-		return countText(root, "legacyVersionFile.enable") == 1 && countText(root, i18n.Text("webQuit")) == 1
+		return countText(root, tt, "legacyVersionFile.enable") == 1 && countText(root, tt, i18n.Text("webQuit")) == 1
 	})
 	return f, root, tt
 }
 
 // censusPortField is the field of the port in the frame, which it scrolls to.
-func censusPortField(t *testing.T, root *Root) *kit.Node {
+func censusPortField(t *testing.T, root *Root, tt *ui.Tester) textField {
 	t.Helper()
-	for _, n := range root.env.Reg.Nodes() {
+	for _, n := range nodes(root, tt) {
 		if n.Role == kit.RoleTextField && n.Name == i18n.Text("settingsWebPort") {
-			return n
+			return textField{t: t, tt: tt, node: n}
 		}
 	}
-	t.Fatalf("no field of the port: %q", shownTexts(root))
-	return nil
+	t.Fatalf("no field of the port: %q", shownTexts(root, tt))
+	return textField{}
 }
 
 func TestTheSettingsAreWithinTheBudgetsOfTheCensus(t *testing.T) {
@@ -67,17 +67,17 @@ func TestTheSettingsAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 		t.Run(window.String(), func(t *testing.T) {
 			_, root, tt := censusSettings(t, window)
 			censusScrolled(t, root, tt, window, "settings")
-			tt.Scroll(float32(window.width)/2, float32(window.height)/2, 0, -1e5)
+			tt.Scroll(ui.Point{X: float32(window.width) / 2, Y: float32(window.height) / 2}, 0, -1e5)
 			settle(tt)
-			censusPortField(t, root).Fill("9000", true)
+			censusPortField(t, root, tt).Fill("9000", true)
 			settle(tt)
 			if !root.env.HasDialog() {
-				t.Fatalf("no question about the port: %q", shownTexts(root))
+				t.Fatalf("no question about the port: %q", shownTexts(root, tt))
 			}
 			censusScrolled(t, root, tt, window, "port-question")
 			press(t, root, tt, "", i18n.Text("webPortConfirmAction"))
 			pairWaitUntil(t, tt, "the refusal of the port", func() bool {
-				return censusPortField(t, root).Value() == "8443" && !root.env.HasDialog()
+				return censusPortField(t, root, tt).Value() == "8443" && !root.env.HasDialog()
 			})
 			censusScrolled(t, root, tt, window, "port-busy")
 		})

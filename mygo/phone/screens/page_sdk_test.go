@@ -102,7 +102,7 @@ func sdkTaskRequests(t *testing.T, fake *sdkFake) []remote.TaskRequest {
 func TestSDKPageShowsTheInstalledVersionsWithTheirOrigin(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
@@ -119,7 +119,7 @@ func TestSDKPageShowsTheInstalledVersionsWithTheirOrigin(t *testing.T) {
 func TestSDKPageSetsAVersionAsGlobal(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Use globally")
@@ -140,7 +140,7 @@ func TestSDKPageSetsAVersionAsGlobal(t *testing.T) {
 func TestSDKPageReinstallsAVersionFromItsMenu(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Use globally")
@@ -163,7 +163,7 @@ func TestSDKPageOffersNoReinstallForALinkedVersion(t *testing.T) {
 	fake := sdkDetailFake(t)
 	fake.Inventory.Installed.Value[0].Marks = map[string]remote.VersionMarks{"1.21.0": {LinkedTo: "/usr/local/go"}}
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Use globally")
@@ -178,7 +178,7 @@ func TestSDKPageOffersNoReinstallForALinkedVersion(t *testing.T) {
 func TestSDKPageUninstallsAVersionOnlyWhenConfirmed(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Use globally")
@@ -226,7 +226,7 @@ func TestSDKPageUninstallsAVersionOnlyWhenConfirmed(t *testing.T) {
 func TestSDKPageNamesAnAliasForTheVersionItWasOpenedFor(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Use globally")
@@ -257,10 +257,12 @@ func TestSDKPageNamesAnAliasForTheVersionItWasOpenedFor(t *testing.T) {
 func TestSDKPageNamesAnAliasForTheVersionInUseFromTheOptions(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
+	// The options come with the profile of the plugin, which may answer after the versions.
+	sdkWaitText(t, tt, "Options")
 	if err := tt.Click("Options"); err != nil {
 		t.Fatalf("Click(Options): %v", err)
 	}
@@ -294,7 +296,7 @@ func TestSDKPageShowsLongVersionListsAPageAtATime(t *testing.T) {
 	}
 	fake.Inventory.Installed.Value[0] = remote.InstalledSdk{Name: "go", Versions: versions, Current: "2.59.0", HasCurrent: true}
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "2.0.0")
@@ -308,7 +310,7 @@ func TestSDKPageShowsLongVersionListsAPageAtATime(t *testing.T) {
 func TestSDKPageRemovesThePluginAfterItAsks(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
@@ -339,7 +341,7 @@ func TestSDKPageRemovesThePluginAfterItAsks(t *testing.T) {
 func TestSDKPageOpensItsHomepageAsALinkOnly(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Homepage")
@@ -368,7 +370,7 @@ func TestSDKPageOpensItsHomepageAsALinkOnly(t *testing.T) {
 func TestSDKPageWithNoVersionsOffersTheVersionsToDownload(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "java"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "No versions installed yet.")
@@ -390,7 +392,7 @@ func TestSDKPageWaitsForTheInventory(t *testing.T) {
 	fake := sdkDetailFake(t)
 	open := fake.Hold()
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Loading…")
@@ -402,10 +404,12 @@ func TestSDKPageWaitsForTheInventory(t *testing.T) {
 func TestSDKPageOptionsShowTheVariablesTheFilesAndTheAliases(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
+	// The options come with the profile of the plugin, which may answer after the versions.
+	sdkWaitText(t, tt, "Options")
 	if err := tt.Click("Options"); err != nil {
 		t.Fatalf("Click(Options): %v", err)
 	}
@@ -422,10 +426,12 @@ func TestSDKPageOptionsShowTheVariablesTheFilesAndTheAliases(t *testing.T) {
 func TestSDKPageChangesAVariableWithItsAddress(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
+	// The options come with the profile of the plugin, which may answer after the versions.
+	sdkWaitText(t, tt, "Options")
 	if err := tt.Click("Options"); err != nil {
 		t.Fatalf("Click(Options): %v", err)
 	}
@@ -462,10 +468,12 @@ func TestSDKPageSavesAPresetAndSaysWhyAVariableWasNotSaved(t *testing.T) {
 	fake := sdkDetailFake(t)
 	fake.Fail["PUT /api/sdks/go/variables"] = sdkFailure{Status: http.StatusBadRequest, Message: "not a channel"}
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
+	// The options come with the profile of the plugin, which may answer after the versions.
+	sdkWaitText(t, tt, "Options")
 	if err := tt.Click("Options"); err != nil {
 		t.Fatalf("Click(Options): %v", err)
 	}
@@ -496,10 +504,12 @@ func TestSDKPageSavesAPresetAndSaysWhyAVariableWasNotSaved(t *testing.T) {
 func TestSDKPageTurnsTheLegacyFilesOn(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
+	// The options come with the profile of the plugin, which may answer after the versions.
+	sdkWaitText(t, tt, "Options")
 	if err := tt.Click("Options"); err != nil {
 		t.Fatalf("Click(Options): %v", err)
 	}
@@ -521,10 +531,12 @@ func TestSDKPageTurnsTheLegacyFilesOn(t *testing.T) {
 func TestSDKPageSwitchesTheLegacyFilesAndTheirStrategy(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
+	// The options come with the profile of the plugin, which may answer after the versions.
+	sdkWaitText(t, tt, "Options")
 	if err := tt.Click("Options"); err != nil {
 		t.Fatalf("Click(Options): %v", err)
 	}
@@ -548,10 +560,12 @@ func TestSDKPageSwitchesTheLegacyFilesAndTheirStrategy(t *testing.T) {
 func TestSDKPageRemovesAnAlias(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
+	// The options come with the profile of the plugin, which may answer after the versions.
+	sdkWaitText(t, tt, "Options")
 	if err := tt.Click("Options"); err != nil {
 		t.Fatalf("Click(Options): %v", err)
 	}
@@ -572,10 +586,12 @@ func TestSDKPageRemovesAnAlias(t *testing.T) {
 func TestSDKPageOpensADocumentInTheBrowser(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
+	// The options come with the profile of the plugin, which may answer after the versions.
+	sdkWaitText(t, tt, "Options")
 	if err := tt.Click("Options"); err != nil {
 		t.Fatalf("Click(Options): %v", err)
 	}
@@ -592,7 +608,7 @@ func TestSDKPageHasNoOptionsTabWithoutAProfile(t *testing.T) {
 	fake := sdkDetailFake(t)
 	delete(fake.Profiles, "go")
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
@@ -605,7 +621,7 @@ func TestSDKPageAsksAgainWhenTheOptionsFail(t *testing.T) {
 	fake := sdkDetailFake(t)
 	fake.Fail["GET /api/sdks/go/profile"] = sdkFailure{Status: 503, Message: "profile is busy"}
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Options")
@@ -632,10 +648,12 @@ func TestSDKPageAsksBeforeItSetsAValueTheApplicationDidNotShip(t *testing.T) {
 	}}
 	fake.Profiles["go"] = profile
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
+	// The options come with the profile of the plugin, which may answer after the versions.
+	sdkWaitText(t, tt, "Options")
 	if err := tt.Click("Options"); err != nil {
 		t.Fatalf("Click(Options): %v", err)
 	}
@@ -666,10 +684,19 @@ func TestSDKPageAsksBeforeItSetsAValueTheApplicationDidNotShip(t *testing.T) {
 	sdkWaitText(t, tt, "Saved")
 }
 
-// rowButtons are the names of the buttons in the row of a list named row.
-func rowButtons(root *Root, row string) []string {
+// rowButtons are the names of the buttons in the row of a list named row, or whose
+// title is row, which it scrolls into view, as a person does: a row out of view draws
+// nothing, and the window knows what is in it only as it draws it.
+func rowButtons(root *Root, tt *ui.Tester, row string) []string {
+	for _, n := range nodes(root, tt) {
+		if n.Role == kit.RoleListItem && (n.Name == row || n.Holds == row) && n.El.Valid() {
+			n.El.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			tt.Frame()
+			break
+		}
+	}
 	var names []string
-	for _, n := range root.env.Reg.Nodes() {
+	for _, n := range nodes(root, tt) {
 		if n.Role == kit.RoleButton && n.Scope == row {
 			names = append(names, n.Name)
 		}
@@ -701,17 +728,17 @@ func TestTheVersionsShowTheTasksThatRunOnThem(t *testing.T) {
 		{Version: "1.23.0"}, {Version: "1.22.0"}, {Version: "1.21.0"}, {Version: "1.20.0"}, {Version: "1.19.0"},
 	}
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
 	sdkWait(t, tt, "the actions of 1.21.0 stay while it waits to be uninstalled", func() bool {
-		return len(rowButtons(root, "1.21.0")) == 0
+		return len(rowButtons(root, tt, "1.21.0")) == 0
 	})
 	if _, ok := tt.Find("Uninstall go@1.21.0, Queued"); !ok {
 		t.Errorf("the row of 1.21.0 has no spinner that says what waits; the frame shows %q", tt.Texts())
 	}
-	if got := rowButtons(root, "1.22.0"); !slices.Contains(got, "Actions") {
+	if got := rowButtons(root, tt, "1.22.0"); !slices.Contains(got, "Actions") {
 		t.Errorf("1.22.0, whose task ended, offers %q", got)
 	}
 	sdkShot(t, tt, "page-tasks")
@@ -722,7 +749,7 @@ func TestTheVersionsShowTheTasksThatRunOnThem(t *testing.T) {
 	for row, want := range map[string][]string{
 		"1.23.0": {"Cancel"}, "1.20.0": {"Cancel"}, "1.19.0": {"Install", "Actions"}, "1.22.0": nil,
 	} {
-		if got := rowButtons(root, row); !slices.Equal(got, want) {
+		if got := rowButtons(root, tt, row); !slices.Equal(got, want) {
 			t.Errorf("the row of %s offers %q, want %q", row, got, want)
 		}
 	}
@@ -734,7 +761,7 @@ func TestTheVersionsShowTheTasksThatRunOnThem(t *testing.T) {
 	sdkWait(t, tt, "the task is not cancelled", func() bool { return len(fake.Requests("POST", "/api/tasks/1/cancel")) == 1 })
 	root.Service().Refresh()
 	sdkWait(t, tt, "the row does not offer the installation again", func() bool {
-		return slices.Contains(rowButtons(root, "1.23.0"), "Install")
+		return slices.Contains(rowButtons(root, tt, "1.23.0"), "Install")
 	})
 }
 
@@ -755,17 +782,17 @@ func TestTheRowsWithTasksAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 			root := sdkRoot(t, fake)
 			i18n.SetLanguage(window.language)
 			root.env.Reg.CollectText = true
-			tt := ui.NewTesterWith(root.View, window.width, window.height, ui.TesterOptions{
+			tt := newTesterWith(t, root, float32(window.width), float32(window.height), ui.TesterOptions{
 				Preferences: ui.Preferences{TextScale: window.scale, ReduceMotion: true}, Dark: window.dark,
 			})
 			root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 			sdkWait(t, tt, "the uninstall does not stand for the actions of 1.21.0", func() bool {
-				return countText(root, "1.21.0") > 0 && len(rowButtons(root, "1.21.0")) == 0
+				return countText(root, tt, "1.21.0") > 0 && len(rowButtons(root, tt, "1.21.0")) == 0
 			})
 			censusScrolled(t, root, tt, window, "sdk-tasks")
 			root.App().Push(app.Page{Kind: app.PageDownload, Name: "go"})
 			sdkWait(t, tt, "the row of 1.23.0 does not say how far it has come", func() bool {
-				return countText(root, i18n.Text("taskDownloading", "percent", 42)) > 0
+				return countText(root, tt, i18n.Text("taskDownloading", "percent", 42)) > 0
 			})
 			censusScrolled(t, root, tt, window, "download-tasks")
 		})
@@ -776,7 +803,7 @@ func TestTheRowsWithTasksAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 func TestTheConfirmationToUninstallTheVersionInUseSaysSo(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Versions (2)")
@@ -811,7 +838,7 @@ func TestTheConfirmationToRemoveAPluginCountsItsVersions(t *testing.T) {
 			fake.Inventory.Installed.Value[0].Versions = tc.versions
 			fake.Inventory.Installed.Value[0].HasCurrent = false
 			root := sdkRoot(t, fake)
-			tt := sdkWindow(root)
+			tt := sdkWindow(t, root)
 			root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 			sdkSettle(tt)
 			sdkWait(t, tt, "the inventory is not read", func() bool {
@@ -836,7 +863,7 @@ func TestTheConfirmationToRemoveAPluginWaitsForTheVersions(t *testing.T) {
 	fake := sdkDetailFake(t)
 	open := fake.Hold()
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	root.sdkConfirmRemove("go")
@@ -861,7 +888,7 @@ func TestTheConfirmationsToDeleteAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 			root := sdkRoot(t, fake)
 			i18n.SetLanguage(window.language)
 			root.env.Reg.CollectText = true
-			tt := ui.NewTesterWith(root.View, window.width, window.height, ui.TesterOptions{
+			tt := newTesterWith(t, root, float32(window.width), float32(window.height), ui.TesterOptions{
 				Preferences: ui.Preferences{TextScale: window.scale, ReduceMotion: true}, Dark: window.dark,
 			})
 			sdkWait(t, tt, "the inventory is not read", func() bool {

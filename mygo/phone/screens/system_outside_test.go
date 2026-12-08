@@ -89,7 +89,7 @@ func outsidePage(t *testing.T, fd *pairDesktop) (*Root, *ui.Tester) {
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	root.env.Reg.CollectText = true
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 	if !root.App().Push(app.Page{Kind: app.PageSystem}) {
 		t.Fatal("the page of the system was refused")
@@ -112,9 +112,9 @@ func systemDesktopWith(t *testing.T, system remote.System) *pairDesktop {
 
 // shownTexts are the texts of every label of the frame, also those scrolled out of
 // the window.
-func shownTexts(root *Root) []string {
+func shownTexts(root *Root, tt *ui.Tester) []string {
 	var texts []string
-	for _, n := range root.env.Reg.Nodes() {
+	for _, n := range nodes(root, tt) {
 		if n.Role == kit.RoleText {
 			texts = append(texts, n.Text)
 		}
@@ -123,9 +123,9 @@ func shownTexts(root *Root) []string {
 }
 
 // countText counts the labels of the frame that show text.
-func countText(root *Root, text string) int {
+func countText(root *Root, tt *ui.Tester, text string) int {
 	count := 0
-	for _, shown := range shownTexts(root) {
+	for _, shown := range shownTexts(root, tt) {
 		if shown == text {
 			count++
 		}
@@ -134,9 +134,9 @@ func countText(root *Root, text string) int {
 }
 
 // buttons counts the buttons of the frame that are named name.
-func buttons(root *Root, name string) int {
+func buttons(root *Root, tt *ui.Tester, name string) int {
 	count := 0
-	for _, n := range root.env.Reg.Nodes() {
+	for _, n := range nodes(root, tt) {
 		if n.Role == kit.RoleButton && n.Name == name {
 			count++
 		}
@@ -145,9 +145,9 @@ func buttons(root *Root, name string) int {
 }
 
 // hasField reports whether a text field of the frame holds value.
-func hasField(root *Root, value string) bool {
-	return slices.ContainsFunc(root.env.Reg.Nodes(), func(n *kit.Node) bool {
-		return n.Role == kit.RoleTextField && n.Value != nil && n.Value() == value
+func hasField(root *Root, tt *ui.Tester, value string) bool {
+	return slices.ContainsFunc(nodes(root, tt), func(n *kit.Node) bool {
+		return n.Role == kit.RoleTextField && n.Text == value
 	})
 }
 
@@ -156,18 +156,36 @@ func hasField(root *Root, value string) bool {
 // one is open.
 func press(t *testing.T, root *Root, tt *ui.Tester, row, name string) {
 	t.Helper()
-	modal := slices.ContainsFunc(root.env.Reg.Nodes(), func(n *kit.Node) bool { return n.Modal })
-	for _, n := range root.env.Reg.Nodes() {
-		if n.Name == name && (row == "" || n.Scope == row) && n.Click != nil && n.Modal == modal {
-			if !n.Enabled {
-				t.Fatalf("%q of %q cannot be pressed", name, row)
+	find := func() *kit.Node {
+		shown := nodes(root, tt)
+		modal := slices.ContainsFunc(shown, func(n *kit.Node) bool { return n.Modal })
+		for _, n := range shown {
+			if n.Name == name && (row == "" || n.Scope == row) && pressable(n) && n.Modal == modal && n.Visible() {
+				return n
 			}
-			n.Click()
-			settle(tt)
-			return
+		}
+		return nil
+	}
+	found := find()
+	if found == nil {
+		// The control is out of view, where the row that holds it is not known yet: each
+		// control of the name is scrolled to in turn.
+		for _, n := range nodes(root, tt) {
+			if found == nil && n.Name == name && pressable(n) && !n.Visible() && n.El.Valid() {
+				n.El.ScrollIntoView(ui.ScrollIntoViewOptions{})
+				settle(tt)
+				found = find()
+			}
 		}
 	}
-	t.Fatalf("no %q in %q; the frame shows %q", name, row, shownTexts(root))
+	if found == nil {
+		t.Fatalf("no %q in %q; the frame shows %q", name, row, shownTexts(root, tt))
+	}
+	if !found.Enabled {
+		t.Fatalf("%q of %q cannot be pressed", name, row)
+	}
+	clickNode(t, tt, found)
+	settle(tt)
 }
 
 // The names of the rows of outsideSystem, which are what their buttons are in.
@@ -197,17 +215,17 @@ func TestThePageListsTheSDKsOfTheSystemBySDK(t *testing.T) {
 		"vfox 1.1.0 cannot look with this plugin on Windows: link its folder.", "Plugins that cannot look", "Left out",
 		"3.47.7-x64 is installed already",
 	} {
-		if countText(root, text) == 0 {
+		if countText(root, tt, text) == 0 {
 			t.Errorf("the page has no %q", text)
 		}
 	}
 	for _, folded := range []string{"Installed by hand (1)", "Installer (1)", "Link all (7)"} {
-		if countText(root, folded) != 0 {
+		if countText(root, tt, folded) != 0 {
 			t.Errorf("the page shows %q", folded)
 		}
 	}
 	for text, want := range map[string]int{sharedNote: 1, "Plugin not added": 2, "/usr · apt · Shared folder": 2} {
-		if got := countText(root, text); got != want {
+		if got := countText(root, tt, text); got != want {
 			t.Errorf("%q shows %d times, want %d", text, got, want)
 		}
 	}
@@ -218,12 +236,7 @@ func TestThePageListsTheSDKsOfTheSystemBySDK(t *testing.T) {
 		rowGo: "Link", rowNode22: "Link", rowNode18: "Link", rowNodeApt: "Install with vfox", rowPyenv: "Add and link",
 		rowManual: "Add and link", rowPHP: "",
 	} {
-		var got []string
-		for _, n := range root.env.Reg.Nodes() {
-			if n.Role == kit.RoleButton && n.Scope == row {
-				got = append(got, n.Name)
-			}
-		}
+		got := rowButtons(root, tt, row)
 		if want == "" && got != nil || want != "" && !reflect.DeepEqual(got, []string{want}) {
 			t.Errorf("the row %q offers %q, want %q", row, got, want)
 		}
@@ -231,7 +244,7 @@ func TestThePageListsTheSDKsOfTheSystemBySDK(t *testing.T) {
 	// Header actions: Link all for the two of nodejs, none for the one of golang, adding
 	// php, and adding python with all of its four.
 	for name, want := range map[string]int{"Link all": 1, "Add and link all": 1, "Add plugin": 2, "Link": 3, "Add and link": 4} {
-		if got := buttons(root, name); got != want {
+		if got := buttons(root, tt, name); got != want {
 			t.Errorf("%d buttons %q, want %d", got, name, want)
 		}
 	}
@@ -243,38 +256,38 @@ func TestTheChipsOfTheSourcesNarrowTheInstalls(t *testing.T) {
 	root, tt := outsidePage(t, systemDesktopWith(t, outsideSystem()))
 	press(t, root, tt, "", "2 more")
 	for _, text := range []string{"Installed by hand (1)", "Installer (1)", "Fewer"} {
-		if countText(root, text) == 0 {
+		if countText(root, tt, text) == 0 {
 			t.Errorf("the chips unfolded have no %q", text)
 		}
 	}
 	press(t, root, tt, "", "Installed by hand (1)")
 	for _, gone := range []string{"golang", "nodejs", "php", sharedNote, "/home/u/miniconda3 · conda"} {
-		if countText(root, gone) != 0 {
+		if countText(root, tt, gone) != 0 {
 			t.Errorf("the installs of another source show: %q", gone)
 		}
 	}
-	if countText(root, "/opt/python · Installed by hand") != 1 || buttons(root, "Add and link all") != 0 {
-		t.Errorf("one install of python by hand is not shown with its button alone: %q", shownTexts(root))
+	if countText(root, tt, "/opt/python · Installed by hand") != 1 || buttons(root, tt, "Add and link all") != 0 {
+		t.Errorf("one install of python by hand is not shown with its button alone: %q", shownTexts(root, tt))
 	}
 	// Folded again, the chosen source keeps its chip.
 	press(t, root, tt, "", "Fewer")
-	if countText(root, "Installed by hand (1)") != 1 || countText(root, "1 more") != 1 || countText(root, "Installer (1)") != 0 {
-		t.Errorf("the chosen source is folded away: %q", shownTexts(root))
+	if countText(root, tt, "Installed by hand (1)") != 1 || countText(root, tt, "1 more") != 1 || countText(root, tt, "Installer (1)") != 0 {
+		t.Errorf("the chosen source is folded away: %q", shownTexts(root, tt))
 	}
 	pairSavePicture(t, tt, "system-chips")
 	// A press on the chosen chip shows every source again.
 	press(t, root, tt, "", "Installed by hand (1)")
-	if countText(root, "golang") == 0 || countText(root, "2 more") != 1 {
-		t.Errorf("every source does not show again: %q", shownTexts(root))
+	if countText(root, tt, "golang") == 0 || countText(root, tt, "2 more") != 1 {
+		t.Errorf("every source does not show again: %q", shownTexts(root, tt))
 	}
 	// Only shared folders: nothing is ready to link, and the SDKs offer no more than
 	// the plugin that is not added.
 	press(t, root, tt, "", "apt (2)")
-	if countText(root, "Ready to link") != 0 || countText(root, sharedNote) != 1 {
-		t.Errorf("shared folders alone: %q", shownTexts(root))
+	if countText(root, tt, "Ready to link") != 0 || countText(root, tt, sharedNote) != 1 {
+		t.Errorf("shared folders alone: %q", shownTexts(root, tt))
 	}
-	if buttons(root, "Link all") != 0 || buttons(root, "Add plugin") != 2 || buttons(root, "Install with vfox") != 1 {
-		t.Errorf("the buttons of shared folders: %q", shownTexts(root))
+	if buttons(root, tt, "Link all") != 0 || buttons(root, tt, "Add plugin") != 2 || buttons(root, tt, "Install with vfox") != 1 {
+		t.Errorf("the buttons of shared folders: %q", shownTexts(root, tt))
 	}
 }
 
@@ -319,14 +332,14 @@ func TestTheSDKsOfTheSystemAreLinkedAndTheirPluginsAdded(t *testing.T) {
 	}
 	// The title of php, which has nothing to link, adds it; so does the suggestion of
 	// cmake.
-	var adds []func()
-	for _, n := range root.env.Reg.Nodes() {
-		if n.Name == "Add plugin" {
-			adds = append(adds, n.Click)
+	var adds []*kit.Node
+	for _, n := range nodes(root, tt) {
+		if n.Name == "Add plugin" && pressable(n) {
+			adds = append(adds, n)
 		}
 	}
 	for _, add := range adds {
-		add()
+		clickNode(t, tt, add)
 	}
 	pairWaitUntil(t, tt, "both plugins", func() bool { return len(fd.tasksStarted()) == 7 })
 	var sources []string
@@ -359,8 +372,8 @@ func TestASharedFolderIsInstalledWithVfoxInstead(t *testing.T) {
 func TestSelectedSDKsOfTheSystemAreLinkedOnceAgreed(t *testing.T) {
 	fd := systemDesktopWith(t, outsideSystem())
 	root, tt := outsidePage(t, fd)
-	if countText(root, "Clear") != 0 || countText(root, "Link 1 selected") != 0 {
-		t.Fatalf("the toolbar shows with nothing selected: %q", shownTexts(root))
+	if countText(root, tt, "Clear") != 0 || countText(root, tt, "Link 1 selected") != 0 {
+		t.Fatalf("the toolbar shows with nothing selected: %q", shownTexts(root, tt))
 	}
 	// A press on the row, as a person's.
 	systemTapUntil(t, tt, "22.12.0", "Link 1 selected")
@@ -378,31 +391,31 @@ func TestSelectedSDKsOfTheSystemAreLinkedOnceAgreed(t *testing.T) {
 		t.Errorf("the toolbar stays once the selection is cleared: %q", tt.Texts())
 	}
 	// A shared install cannot be selected.
-	for _, n := range root.env.Reg.Nodes() {
-		if n.Name == rowNodeApt && n.Click != nil {
+	for _, n := range nodes(root, tt) {
+		if n.Name == rowNodeApt && pressable(n) && n.Enabled {
 			t.Error("a shared install can be selected")
 		}
 	}
 	press(t, root, tt, "", rowGo)
 	press(t, root, tt, "", "Link 1 selected")
-	if countText(root, "Link 1 SDK?") != 1 || countText(root, "golang@1.23.4 ← /usr/local/go") != 1 {
-		t.Errorf("the question of one SDK: %q", shownTexts(root))
+	if countText(root, tt, "Link 1 SDK?") != 1 || countText(root, tt, "golang@1.23.4 ← /usr/local/go") != 1 {
+		t.Errorf("the question of one SDK: %q", shownTexts(root, tt))
 	}
-	if slices.ContainsFunc(shownTexts(root), func(s string) bool { return strings.HasPrefix(s, "vfox+ adds") }) {
+	if slices.ContainsFunc(shownTexts(root, tt), func(s string) bool { return strings.HasPrefix(s, "vfox+ adds") }) {
 		t.Error("the question adds a plugin that is added")
 	}
 	press(t, root, tt, "", "Cancel")
 	press(t, root, tt, "", "Select all")
-	if countText(root, "Link 7 selected") != 1 || countText(root, "Select all") != 0 {
-		t.Fatalf("not everything is selected: %q", shownTexts(root))
+	if countText(root, tt, "Link 7 selected") != 1 || countText(root, tt, "Select all") != 0 {
+		t.Fatalf("not everything is selected: %q", shownTexts(root, tt))
 	}
 	press(t, root, tt, "", "Link 7 selected")
 	for _, text := range []string{
 		"Link 7 SDKs?", "vfox+ adds these plugins first: python.", "golang@1.23.4 ← /usr/local/go",
 		"nodejs@18.20.4-nvm ← /home/u/.nvm/versions/node/v18.20.4", "python@system ← /opt/python",
 	} {
-		if countText(root, text) != 1 {
-			t.Errorf("the question has no %q: %q", text, shownTexts(root))
+		if countText(root, tt, text) != 1 {
+			t.Errorf("the question has no %q: %q", text, shownTexts(root, tt))
 		}
 	}
 	pairSavePicture(t, tt, "system-link-selected")
@@ -436,7 +449,7 @@ func TestTheToolbarClearsWithAnIconWhereItsWordsDoNotFit(t *testing.T) {
 		pairWaitFor(t, tt, "Ready to link")
 		press(t, root, tt, "", rowPyenv)
 		var clears []*kit.Node
-		for _, n := range root.env.Reg.Nodes() {
+		for _, n := range nodes(root, tt) {
 			if n.Role == kit.RoleButton && n.Name == "Clear" {
 				clears = append(clears, n)
 			}
@@ -444,9 +457,9 @@ func TestTheToolbarClearsWithAnIconWhereItsWordsDoNotFit(t *testing.T) {
 		if len(clears) != 1 || (clears[0].Tooltip != "") != icon {
 			t.Fatalf("at %.0f %%, %d buttons clear, an icon: %t", scale*100, len(clears), len(clears) == 1 && clears[0].Tooltip != "")
 		}
-		clears[0].Click()
+		clickNode(t, tt, clears[0])
 		settle(tt)
-		if countText(root, "Link 1 selected") != 0 {
+		if countText(root, tt, "Link 1 selected") != 0 {
 			t.Errorf("at %.0f %%, the selection stays", scale*100)
 		}
 	}
@@ -469,7 +482,7 @@ func TestARefusedLinkIsLinkedByHand(t *testing.T) {
 		t.Errorf("the dialog has no reason: %q", tt.Texts())
 	}
 	for _, value := range []string{"22.12.0-nvm", "/home/u/.nvm/versions/node/v22.12.0"} {
-		if !hasField(root, value) {
+		if !hasField(root, tt, value) {
 			t.Errorf("no field of the dialog holds %q: %q", value, tt.Texts())
 		}
 	}
@@ -492,7 +505,7 @@ func TestARefusedLinkIsLinkedByHand(t *testing.T) {
 	press(t, root, tt, "dialog", "Link")
 	pairWaitFor(t, tt, "22.12.0-nvm is an alias too")
 	for _, value := range []string{"22.12.0-nvm", "/home/u/.nvm/versions/node/v22.12.0"} {
-		if !hasField(root, value) {
+		if !hasField(root, tt, value) {
 			t.Errorf("no field of the dialog holds %q after the refusal: %q", value, tt.Texts())
 		}
 	}
@@ -507,7 +520,7 @@ func TestARefusedLinkIsLinkedByHand(t *testing.T) {
 	}
 	pairWaitFor(t, tt, "18.20.4-nvm is an alias of nodejs@18.20.4")
 	settle(tt)
-	if !hasField(root, "18.20.4-nvm-nvm") {
+	if !hasField(root, tt, "18.20.4-nvm-nvm") {
 		t.Errorf("the second dialog proposes no name: %q", tt.Texts())
 	}
 }
@@ -574,7 +587,7 @@ func TestTheButtonsWaitWhileTheirTasksRun(t *testing.T) {
 		return len(tasks) == 2
 	})
 	settle(tt)
-	for _, n := range root.env.Reg.Nodes() {
+	for _, n := range nodes(root, tt) {
 		waits := n.Scope == rowGo && n.Name == "Link" || n.Name == "Add and link" || n.Name == "Add and link all"
 		runs := n.Scope == rowNode22 && n.Name == "Link"
 		if waits && n.Enabled || runs && !n.Enabled {
@@ -590,8 +603,8 @@ func TestAComputerWithNothingElseSaysSo(t *testing.T) {
 	const body = "vfox+ looks where tools such as nvm, SDKMAN!, pyenv, Homebrew, apt and Scoop install SDKs, and asks the plugins."
 	root, tt := outsidePage(t, systemDesktopWith(t, nothing))
 	for _, text := range []string{"No other SDKs found", body, "Add plugin"} {
-		if countText(root, text) != 1 {
-			t.Errorf("the empty page has no %q: %q", text, shownTexts(root))
+		if countText(root, tt, text) != 1 {
+			t.Errorf("the empty page has no %q: %q", text, shownTexts(root, tt))
 		}
 	}
 	pairSavePicture(t, tt, "system-empty")
@@ -602,12 +615,12 @@ func TestAComputerWithNothingElseSaysSo(t *testing.T) {
 	nothing.Plugins = []remote.PluginDetection{{Plugin: "mvn2", State: remote.DetectionUnsupported}}
 	root, _ = outsidePage(t, systemDesktopWith(t, nothing))
 	for _, text := range []string{"No other SDKs found", "Plugins that cannot look", "mvn2"} {
-		if countText(root, text) != 1 {
-			t.Errorf("the page has no %q: %q", text, shownTexts(root))
+		if countText(root, tt, text) != 1 {
+			t.Errorf("the page has no %q: %q", text, shownTexts(root, tt))
 		}
 	}
-	if countText(root, "Add plugin") != 0 || countText(root, "SDKs that other tools installed, which vfox can use where they are") != 1 {
-		t.Errorf("the page of a computer with a plugin: %q", shownTexts(root))
+	if countText(root, tt, "Add plugin") != 0 || countText(root, tt, "SDKs that other tools installed, which vfox can use where they are") != 1 {
+		t.Errorf("the page of a computer with a plugin: %q", shownTexts(root, tt))
 	}
 }
 
@@ -617,14 +630,14 @@ func TestAComputerThatStillLooksSaysSo(t *testing.T) {
 		Vfox: remote.VfoxStatus{Availability: remote.AvailabilityReady, Version: "1.1.0"}, Scanning: true,
 		Outside: []remote.OutsideSDK{},
 	}
-	root, _ := outsidePage(t, systemDesktopWith(t, looking))
-	if countText(root, "Looking…") != 1 || countText(root, "No other SDKs found") != 0 {
-		t.Errorf("a computer that looks: %q", shownTexts(root))
+	root, tt := outsidePage(t, systemDesktopWith(t, looking))
+	if countText(root, tt, "Looking…") != 1 || countText(root, tt, "No other SDKs found") != 0 {
+		t.Errorf("a computer that looks: %q", shownTexts(root, tt))
 	}
 	looking.Plugins = []remote.PluginDetection{{Plugin: "java", State: remote.DetectionRunning}}
-	root, _ = outsidePage(t, systemDesktopWith(t, looking))
-	if countText(root, "Looking with java…") != 1 || countText(root, "Looking…") != 0 {
-		t.Errorf("a plugin that looks: %q", shownTexts(root))
+	root, tt = outsidePage(t, systemDesktopWith(t, looking))
+	if countText(root, tt, "Looking with java…") != 1 || countText(root, tt, "Looking…") != 0 {
+		t.Errorf("a plugin that looks: %q", shownTexts(root, tt))
 	}
 }
 
@@ -632,7 +645,7 @@ func TestAComputerThatStillLooksSaysSo(t *testing.T) {
 func TestAFailedLookIsTriedAgain(t *testing.T) {
 	fd := systemDesktopWith(t, outsideSystem())
 	root, tt := outsidePage(t, fd)
-	if got := buttons(root, "Retry"); got != 1 {
+	if got := buttons(root, tt, "Retry"); got != 1 {
 		t.Fatalf("%d buttons look again, want one, for java alone", got)
 	}
 	press(t, root, tt, "java", "Retry")
@@ -654,17 +667,17 @@ func TestALongListOfSDKsIsShownAPageAtATime(t *testing.T) {
 		system.Outside = append(system.Outside, sdk)
 	}
 	root, tt := outsidePage(t, systemDesktopWith(t, system))
-	if countText(root, "nodejs") != 0 || buttons(root, "Link") != 60 || countText(root, "Show 30 more") != 1 {
-		t.Fatalf("the first page: %d links", buttons(root, "Link"))
+	if countText(root, tt, "nodejs") != 0 || buttons(root, tt, "Link") != 60 || countText(root, tt, "Show 30 more") != 1 {
+		t.Fatalf("the first page: %d links", buttons(root, tt, "Link"))
 	}
 	// Select all selects what is shown.
 	press(t, root, tt, "", "Select all")
-	if countText(root, "Link 60 selected") != 1 {
-		t.Errorf("the installs shown are not selected: %q", shownTexts(root))
+	if countText(root, tt, "Link 60 selected") != 1 {
+		t.Errorf("the installs shown are not selected: %q", shownTexts(root, tt))
 	}
 	press(t, root, tt, "", "Show 30 more")
-	if countText(root, "nodejs") != 1 || buttons(root, "Link") != 90 || countText(root, "Select all") != 1 {
-		t.Errorf("the whole list: %d links", buttons(root, "Link"))
+	if countText(root, tt, "nodejs") != 1 || buttons(root, tt, "Link") != 90 || countText(root, tt, "Select all") != 1 {
+		t.Errorf("the whole list: %d links", buttons(root, tt, "Link"))
 	}
 }
 
@@ -707,12 +720,12 @@ func TestThePageOfAPluginListsTheOtherInstallsOfItsSDK(t *testing.T) {
 	sdkWaitText(t, tt, "/home/u/.sdkman/candidates/java/11.0.25-zulu · SDKMAN!")
 	sdkSettle(tt)
 	for _, text := range []string{"Found on this computer", "21.0.8", "17.0.16", "11.0.25-zulu", "/usr · apt · Shared folder", sharedNote} {
-		if countText(root, text) != 1 {
-			t.Errorf("the page shows %q %d times; it shows %q", text, countText(root, text), shownTexts(root))
+		if countText(root, tt, text) != 1 {
+			t.Errorf("the page shows %q %d times; it shows %q", text, countText(root, tt, text), shownTexts(root, tt))
 		}
 	}
-	if countText(root, "/usr/lib/jvm/21/ · System") != 0 || countText(root, "/usr/local/go") != 0 {
-		t.Errorf("an install that the plugin reports, or of another SDK, shows again: %q", shownTexts(root))
+	if countText(root, tt, "/usr/lib/jvm/21/ · System") != 0 || countText(root, tt, "/usr/local/go") != 0 {
+		t.Errorf("an install that the plugin reports, or of another SDK, shows again: %q", shownTexts(root, tt))
 	}
 	sdkShot(t, tt, "page-outside")
 	press(t, root, tt, "11.0.25-zulu, /home/u/.sdkman/candidates/java/11.0.25-zulu", "Link")
@@ -728,7 +741,7 @@ func TestThePageOfAPluginListsTheOtherInstallsOfItsSDK(t *testing.T) {
 	if page, ok := root.App().Top(); !ok || page != (app.Page{Kind: app.PageDownload, Name: "java", Search: "8.0.432"}) {
 		t.Errorf("the page shown is %+v", page)
 	}
-	if !hasField(root, "8.0.432") || sdkHasText(tt, "21.0.5") {
+	if !hasField(root, tt, "8.0.432") || sdkHasText(tt, "21.0.5") {
 		t.Errorf("the versions to download are not searched: %q", tt.Texts())
 	}
 }
@@ -759,8 +772,8 @@ func TestAPluginThatCannotLookListsTheInstallsOfItsSDK(t *testing.T) {
 	}
 	root.openLinkDialog("java")
 	sdkSettle(tt)
-	if !sdkHasText(tt, "Link one on this computer") || countText(root, "/usr/lib/jvm/21 · System") != 2 {
-		t.Fatalf("the dialog that links one: %q", shownTexts(root))
+	if !sdkHasText(tt, "Link one on this computer") || countText(root, tt, "/usr/lib/jvm/21 · System") != 2 {
+		t.Fatalf("the dialog that links one: %q", shownTexts(root, tt))
 	}
 	sdkShot(t, tt, "dialog-outside")
 	press(t, root, tt, "21.0.8, /usr/lib/jvm/21", "Link")
@@ -838,7 +851,7 @@ func TestTheSourcesAndTheGroupsOfThePage(t *testing.T) {
 	if got := systemSources(twice); len(got) != 2 || got[0].count != 1 || got[1].count != 1 {
 		t.Errorf("the sources of one install are %+v", got)
 	}
-	groups := systemGroups(outside, "")
+	groups := systemGroupsOf(outside, "")
 	if len(groups) != 4 {
 		t.Fatalf("%d groups, want those of the four SDKs with installs", len(groups))
 	}
@@ -895,8 +908,8 @@ func TestAnOlderComputerKeepsItsListOfTheSDKs(t *testing.T) {
 	}
 	root, tt := outsidePage(t, fd)
 	for _, text := range []string{"golang 1.26.4", "/opt/go", "Looking failed", "cannot look"} {
-		if countText(root, text) != 1 {
-			t.Errorf("the page has no %q: %q", text, shownTexts(root))
+		if countText(root, tt, text) != 1 {
+			t.Errorf("the page has no %q: %q", text, shownTexts(root, tt))
 		}
 	}
 	press(t, root, tt, "java", "Retry")

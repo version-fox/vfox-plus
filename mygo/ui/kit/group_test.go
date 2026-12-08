@@ -18,6 +18,9 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // A group that has less width than it wants gives up its icons, and then part of the padding of its segments.
@@ -29,14 +32,14 @@ func TestAButtonGroupGivesUpItsIconsAndThenItsPaddingToFitTheWidthItHas(t *testi
 	}
 	drawn := func(room float32) (width float32, icons int) {
 		h := newTested(t, 600, 120, func(c Ctx) {
-			Row(c).Padding(16).Children(func() {
+			ui.Row().Style(s.Padding(16)).Children(func() {
 				ButtonGroup(c, ButtonGroupSpec{ID: "group", Segments: segments, Selected: "system", OnSelect: func(string) {}, MaxWidth: room})
 			})
 		})
 		h.tester.Frame()
 		h.tester.Advance(time.Second)
 		left, right := float32(1e9), float32(0)
-		for _, n := range h.env.Reg.Nodes() {
+		for _, n := range h.nodes() {
 			switch n.Role {
 			case RoleButton:
 				left, right = min(left, n.Rect.X), max(right, n.Rect.X+n.Rect.W)

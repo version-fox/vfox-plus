@@ -23,7 +23,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
 
@@ -69,12 +68,12 @@ func taskTitle(task remote.Task) string {
 	}
 	switch task.Operation {
 	case remote.OperationAliasSet:
-		return i18n.Text("taskAliasSet", "alias", task.Alias, "subject", subject)
+		return tr("taskAliasSet", "alias", task.Alias, "subject", subject)
 	case remote.OperationAliasUnset:
-		return i18n.Text("taskAliasUnset", "alias", task.Alias, "subject", subject)
+		return tr("taskAliasUnset", "alias", task.Alias, "subject", subject)
 	}
 	if key, ok := taskTitleKeys[task.Operation]; ok {
-		return strings.TrimSpace(i18n.Text(key, "subject", subject))
+		return strings.TrimSpace(tr(key, "subject", subject))
 	}
 	return strings.TrimSpace(upperFirst(task.Operation) + " " + subject)
 }
@@ -94,7 +93,7 @@ func upperFirst(s string) string {
 func taskStatusText(task remote.Task) string {
 	text := task.Status
 	if key, ok := taskStatusKeys[task.Status]; ok {
-		text = i18n.Text(key)
+		text = tr(key)
 	}
 	if task.Progress != nil {
 		text += " · " + taskPercent(*task.Progress)
@@ -138,7 +137,7 @@ func taskFailureText(task remote.Task) string {
 	if task.ErrorMessage != "" {
 		return task.ErrorMessage
 	}
-	return i18n.Text("phoneTaskFailed")
+	return once("phoneTaskFailed")
 }
 
 // taskWatch finds the tasks that ended since the last look, which the window
@@ -209,11 +208,11 @@ func (w *taskWatch) observe(tasks []remote.Task) []taskEnd {
 		message := ""
 		switch task.Status {
 		case remote.TaskSucceeded:
-			message = i18n.Text("phoneTaskSucceeded")
+			message = once("phoneTaskSucceeded")
 		case remote.TaskFailed:
 			message = taskFailureText(task)
 		case remote.TaskCancelled:
-			message = i18n.Text("phoneTaskCancelled")
+			message = once("phoneTaskCancelled")
 		default:
 			continue
 		}

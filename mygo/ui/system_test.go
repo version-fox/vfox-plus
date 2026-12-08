@@ -51,6 +51,39 @@ func (ta *testApp) ran(args string) bool {
 	})
 }
 
+// The snack bars keep above the toolbar of a selection, whose buttons they would cover while they show, and come back down
+// once it goes: the snack bar of a link that is done is over the list, not over Link 2 selected.
+func TestTheSnackBarsKeepAboveTheToolbarOfASelection(t *testing.T) {
+	runner := testsupport.SystemRunner()
+	runner.On("link flutter@3.38.5 /home/u/development/flutter", core.ProcessOutput{Stdout: "Linked.\n"})
+	ta := systemApp(t, runner)
+	ta.openSystem()
+	ta.item("Select golang 1.26.4")
+	ta.item("Select java 21.0.4-ms")
+	ta.button("Link")
+	ta.until("the link", func() bool { return ta.ran("link flutter@3.38.5 /home/u/development/flutter") })
+	ta.settle()
+	text := func(text string) *kit.Node {
+		t.Helper()
+		for _, n := range ta.nodes() {
+			if n.Role == kit.RoleText && n.Text == text && n.Visible() {
+				return n
+			}
+		}
+		t.Fatalf("no text %q on screen: %q", text, ta.texts())
+		return nil
+	}
+	said, bar := text("Link flutter@3.38.5: done"), text("Link 2 selected")
+	// A snack bar is at least 48 dp high, around its text.
+	if bottom := said.Rect.Y + said.Rect.H + 14; bottom > bar.Rect.Y-gapS {
+		t.Errorf("the snack bar goes down to %v, over the toolbar, whose button is at %v", bottom, bar.Rect.Y)
+	}
+	ta.button("Clear")
+	if room := ta.app.env.SnackbarRoom.Peek(); room != 0 {
+		t.Errorf("the snack bars keep %v dp for a toolbar that is gone", room)
+	}
+}
+
 // The overview says how many SDKs of the system vfox does not manage, and their
 // page lists them, with the plugins that cannot look and what vfox leaves out.
 // One of them is linked by its button, and several once they are selected and the
@@ -243,7 +276,7 @@ func TestTheSDKsOfOtherToolsAreListedBySDKAndLinked(t *testing.T) {
 	// The chip chosen stays among those shown.
 	ta.button("Gradle Wrapper 1")
 	// An SDK of a plugin that is not added adds it first.
-	ta.app.pages.systemSelected = nil
+	ta.app.pages.systemSelected.Set(nil)
 	name := "Select gradle 8.11.1, " + gradle + " · SDKMAN!"
 	ta.reveal(kit.RoleListItem, name)
 	ta.item(name)
@@ -259,7 +292,7 @@ func TestTheSDKsOfOtherToolsAreListedBySDKAndLinked(t *testing.T) {
 	ta.reveal(kit.RoleButton, "Install with vfox")
 	ta.button("Install with vfox")
 	d := ta.app.pages.detail
-	if d == nil || d.name != "nodejs" || !d.browsing || d.controller.Query() != "18.19.1" {
+	if d == nil || d.name != "nodejs" || !d.browsing.Peek() || d.controller.Query() != "18.19.1" {
 		t.Errorf("shows %+v", d)
 	}
 }

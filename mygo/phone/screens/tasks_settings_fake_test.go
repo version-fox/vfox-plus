@@ -421,6 +421,7 @@ func tsWaitUntil(t *testing.T, tt *ui.Tester, what string, ok func() bool) {
 // transitions of the window are over in it: a page slides in, and a dialog scales in.
 func tsShot(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
+	checkLanguage(t, tt)
 	dir := os.Getenv("VFOX_PHONE_SHOTS")
 	if dir == "" {
 		return

@@ -80,8 +80,8 @@ func TestTheArrowsReachEveryNode(t *testing.T) {
 func TestAnArrowShowsItsNodeAfterAPress(t *testing.T) {
 	h := drawAtlas(t, 900, 400, false, true, exampleMap())
 	box := h.box()
-	h.tester.ClickAt(box.X+box.W-6, box.Y+6)
-	h.tester.Move(box.X+box.W-6, box.Y+6)
+	h.tester.ClickAt(mui.Point{X: box.X + box.W - 6, Y: box.Y + 6})
+	h.tester.MoveTo(mui.Point{X: box.X + box.W - 6, Y: box.Y + 6})
 	h.advance(time.Second)
 	before := h.picture("atlas-pressed")
 	h.tester.Key(0, mui.KeyDown)
@@ -105,15 +105,15 @@ func TestADragThatLeavesThePictureGoesOn(t *testing.T) {
 	flick := func(pause bool) *drawing {
 		d := show()
 		d.advance(time.Second)
-		d.tester.Press(450, 270)
+		d.tester.Press(mui.Point{X: 450, Y: 270}, 0)
 		for step := 1; step <= 4; step++ {
-			d.tester.Move(450+float32(step)*15, 270+float32(step)*15)
+			d.tester.MoveTo(mui.Point{X: 450 + float32(step)*15, Y: 270 + float32(step)*15})
 			d.tester.Advance(16 * time.Millisecond)
 		}
 		if pause {
 			d.advance(500 * time.Millisecond)
 		}
-		d.tester.Release(510, 330)
+		d.tester.Release(mui.Point{X: 510, Y: 330})
 		d.advance(3 * time.Second)
 		return d
 	}
@@ -123,12 +123,12 @@ func TestADragThatLeavesThePictureGoesOn(t *testing.T) {
 	d := show()
 	d.advance(time.Second)
 	clicks = 0
-	d.tester.Press(450, 270)
+	d.tester.Press(mui.Point{X: 450, Y: 270}, 0)
 	for _, y := range []float32{285, 320, 340, 320, 299} {
-		d.tester.Move(520, y)
+		d.tester.MoveTo(mui.Point{X: 520, Y: y})
 		d.tester.Advance(16 * time.Millisecond)
 	}
-	d.tester.Release(520, 299)
+	d.tester.Release(mui.Point{X: 520, Y: 299})
 	d.advance(time.Second)
 	if clicks != 0 {
 		t.Errorf("a drag that came back clicked %d times", clicks)
@@ -158,10 +158,12 @@ func TestTheBeamScansAParcelThatWasThere(t *testing.T) {
 func TestACancelledInstallationUnpacksNothing(t *testing.T) {
 	shown := func(reduced bool) *drawing {
 		current := parcel("running", vfox.StageUnpacking, 1)
-		pipeline := scene.Pipeline{Current: &current}
-		d := draw(t, 900, 300, false, reduced, func(k kit.Ctx) { picture.Activity(k, conveyorSpec(pipeline)) })
+		pipeline := mui.NewSignalFunc(scene.Pipeline{Current: &current}, nil)
+		d := draw(t, 900, 300, false, reduced, func(k kit.Ctx) {
+			picture.Activity(k, func() picture.ActivitySpec { return conveyorSpec(pipeline.Get()) })
+		})
 		d.advance(800 * time.Millisecond)
-		pipeline = scene.Pipeline{Ended: []scene.Parcel{parcel("cancelled", vfox.StageUnpacking, 1)}}
+		pipeline.Set(scene.Pipeline{Ended: []scene.Parcel{parcel("cancelled", vfox.StageUnpacking, 1)}})
 		d.tester.Frame()
 		d.advance(5 * time.Second)
 		return d

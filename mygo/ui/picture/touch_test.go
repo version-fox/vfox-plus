@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -44,10 +45,10 @@ func scrolledAtlasOf(t *testing.T, height float32) *atlasHarness {
 		OnOpen: func(n scene.Node) { h.opened = append(h.opened, n.ID) },
 	}
 	h.drawing = draw(t, 400, 600, false, true, func(k kit.Ctx) {
-		mui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-			mui.Column(k.Context).Children(func() {
+		mui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+			mui.Column().Children(func() {
 				picture.Atlas(k, h.spec)
-				mui.Box(k.Context).Height(900).Children(func() { mui.Text(k.Context, "under the map") })
+				mui.Box().Style(s.Height(900)).Children(func() { mui.Text("under the map") })
 			})
 		})
 	})
@@ -55,15 +56,22 @@ func scrolledAtlasOf(t *testing.T, height float32) *atlasHarness {
 	return h
 }
 
+// scrollBack scrolls the page back to its top with the wheel of a mouse, whose pointer then leaves the window: one that
+// rests over the map would light what it is on, and over the page shows its scroll bar.
+func (h *atlasHarness) scrollBack() {
+	h.tester.Scroll(mui.Point{X: 200, Y: 590}, 0, -10000)
+	h.tester.MoveTo(mui.Point{X: 200, Y: 700})
+}
+
 // swipe moves a finger from one point to another in steps, a frame for each.
 func (h *atlasHarness) swipe(fromX, fromY, toX, toY float32) {
-	h.tester.FingerDown(fromX, fromY)
+	h.tester.FingerDown(mui.Point{X: fromX, Y: fromY})
 	for step := float32(1); step <= 8; step++ {
 		h.tester.Advance(16 * time.Millisecond)
-		h.tester.FingerMove(fromX+(toX-fromX)*step/8, fromY+(toY-fromY)*step/8)
+		h.tester.FingerMove(mui.Point{X: fromX + (toX-fromX)*step/8, Y: fromY + (toY-fromY)*step/8})
 	}
 	h.tester.Advance(16 * time.Millisecond)
-	h.tester.FingerUp(toX, toY)
+	h.tester.FingerUp(mui.Point{X: toX, Y: toY})
 	h.advance(3 * time.Second)
 }
 
@@ -87,7 +95,7 @@ func TestASwipeUpOnTheMapScrollsThePage(t *testing.T) {
 		t.Errorf("the page did not scroll: the text under the map is at %v, from %v", after, before)
 	}
 	// Scrolled back, the map is as it was.
-	h.tester.Wheel(200, 300, 0, -10000)
+	h.scrollBack()
 	h.advance(3 * time.Second)
 	if n := differs(shown, h.picture("touch-scrolled-back")); n != 0 {
 		t.Errorf("the swipe up turned the map: %d pixels differ", n)
@@ -110,7 +118,7 @@ func TestASwipeUpThatDriftsDoesNotTurnTheMap(t *testing.T) {
 				t.Errorf("a swipe by %v did not scroll the page: the text under the map is at %v, from %v", drift, after, before)
 			}
 		}
-		h.tester.Wheel(200, 300, 0, -10000)
+		h.scrollBack()
 		h.advance(3 * time.Second)
 		if n := differs(shown, h.picture("touch-scrolled-back")); n != 0 {
 			t.Errorf("a swipe by %v turned the map: %d pixels differ", drift, n)
@@ -162,9 +170,9 @@ func TestASwipeSidewaysTurnsTheMap(t *testing.T) {
 func TestATapOnTheMapOpensANode(t *testing.T) {
 	h := scrolledAtlas(t)
 	x, y := h.find("plugin:java")
-	h.tester.FingerDown(x, y)
+	h.tester.FingerDown(mui.Point{X: x, Y: y})
 	h.tester.Advance(50 * time.Millisecond)
-	h.tester.FingerUp(x, y)
+	h.tester.FingerUp(mui.Point{X: x, Y: y})
 	h.advance(time.Second)
 	if len(h.opened) != 1 || h.opened[0] != "plugin:java" {
 		t.Errorf("the tap opened %v, want plugin:java", h.opened)

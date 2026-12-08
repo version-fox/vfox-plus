@@ -85,16 +85,41 @@ func textIn(t testing.TB, language i18n.SupportedLanguage) pages.Text {
 }
 
 // window draws build in a window of a phone's width, in the theme of the vfox orange;
-// transitions draws the transitions that the desktop draws on a GPU.
-func window(t testing.TB, transitions bool, build func(k kit.Ctx)) *ui.Tester {
+// transitions draws the transitions that the desktop draws on a GPU. The registry of the window collects what it shows, for
+// what a test asks of what is drawn as it goes. The test ends by checking that the window kept to the rules of mygo's
+// signals (checkReactive).
+func window(t testing.TB, transitions bool, build func(k kit.Ctx)) (*ui.Tester, *kit.Env) {
 	t.Helper()
 	loadIcons(t)
-	env := kit.NewEnv(kit.NewTheme(testSeed, false, false, 1))
-	env.Theme.Transitions = transitions
-	return ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(env.Theme.UI())
-		build(env.Begin(c))
-	}, 412, 600)
+	theme := kit.NewTheme(testSeed, false, false, 1)
+	theme.Transitions = transitions
+	env := kit.NewEnv(theme)
+	env.Reg.CollectText = true
+	tt := ui.NewTester(func() { env.Window(func() { build(kit.Ctx{Env: env}) }) }, 412, 600)
+	t.Cleanup(func() {
+		checkReactive(t, tt)
+		tt.Close()
+	})
+	return tt, env
+}
+
+// checkReactive holds what a window made to the rules of mygo's signals: nothing read once in a view's body that changes,
+// no signal written in a body, an effect, a memo or a binding, no watch or effect that follows nothing, and no store
+// written outside its Update.
+func checkReactive(t testing.TB, tt *ui.Tester) {
+	t.Helper()
+	if found := tt.Untracked(); len(found) > 0 {
+		t.Errorf("signals read once in a view's body: %q", found)
+	}
+	if found := tt.OwnedWrites(); len(found) > 0 {
+		t.Errorf("signals written where they may not be: %q", found)
+	}
+	if found := tt.StaticEffects(); len(found) > 0 {
+		t.Errorf("watches and effects that follow nothing: %q", found)
+	}
+	if found := tt.StoreWrites(); len(found) > 0 {
+		t.Errorf("stores written outside their Update: %q", found)
+	}
 }
 
 // shows reports whether the window shows the text, whole.

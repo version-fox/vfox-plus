@@ -19,41 +19,47 @@ package screens
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
-// suggestions lists the folders that the computer suggests to add, each with the
-// button that adds it, after which added runs.
-func (r *Root) suggestions(k kit.Ctx, folders []string, added func()) {
-	rows := make([]kit.ListItemSpec, 0, len(folders))
-	for _, folder := range folders {
-		rows = append(rows, kit.ListItemSpec{
-			ID:       folder,
-			Name:     folder,
-			Leading:  func(ui.Color) { projectBadge(k, folderName(folder), 40) },
-			Title:    folderName(folder),
-			Subtitle: folder,
-			Trailing: func() {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "add", Kind: kit.TonalButton, Label: i18n.Text("projectsAddSuggestion"),
-					OnClick: func() {
-						r.Do(func(ctx context.Context) error {
-							return r.sayRefusal(r.service.AddProject(ctx, folder))
-						}, "")
-						added()
-					},
-				})
-			},
-		})
-	}
-	kit.ListGroup(k, rows...)
+// suggestions lists the folders that the computer suggests to add, which folders gives,
+// each with the button that adds it, after which added runs.
+func (r *Root) suggestions(k kit.Ctx, folders func() []string, added func()) {
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		all := folders()
+		rows := make([]kit.ListItemSpec, 0, len(all))
+		for _, folder := range all {
+			rows = append(rows, kit.ListItemSpec{
+				ID:       folder,
+				Name:     folder,
+				Leading:  func(func() kit.Color) { projectBadge(k, folderName(folder), 40) },
+				Title:    folderName(folder),
+				Subtitle: folder,
+				Trailing: func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "add", Kind: kit.TonalButton, Label: tr("projectsAddSuggestion"),
+							OnClick: func() {
+								r.Do(func(ctx context.Context) error {
+									return r.sayRefusal(r.service.AddProject(ctx, folder))
+								}, "")
+								added()
+							},
+						}
+					})
+				},
+			})
+		}
+		return rows
+	})
 }
 
 // openAddProject opens the dialog that adds a project. A phone adds only the folders
@@ -61,26 +67,32 @@ func (r *Root) suggestions(k kit.Ctx, folders []string, added func()) {
 // others are added on the computer.
 func (r *Root) openAddProject() {
 	r.showDialog(r.env, "addProject", func(c kit.Ctx, close func()) kit.DialogSpec {
-		list, _ := r.service.Projects().Value()
+		res := r.src.projects.use(c, one{})
+		suggestions := func() []string {
+			list, _ := res.Get().Value()
+			return list.Suggestions
+		}
 		return kit.DialogSpec{
-			Icon:  "addProject",
-			Title: i18n.Text("projectsAddTitle"),
+			Icon:      "addProject",
+			TitleFunc: msg("projectsAddTitle"),
 			Content: func() {
-				if len(list.Suggestions) == 0 {
-					kit.Label(c, i18n.Text("phoneAddProjectNone"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant,
+				ui.Show(func() bool { return len(suggestions()) == 0 }, func() {
+					kit.Label(c, msg("phoneAddProjectNone"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant,
 						kit.Breakable(), kit.Centered())
-					return
-				}
-				// The list takes the width of the dialog, which otherwise fits its
-				// widest row.
-				ui.Scroll(c.Context).Width(kit.DialogContentWidth(c, 0)).MaxHeight(360).Children(func() {
-					ui.Column(c.Context).Children(func() {
-						r.suggestions(c, list.Suggestions, close)
+				}, func() {
+					// The list takes the width of the dialog, which otherwise fits its
+					// widest row.
+					ui.ScrollView().Style(s.Width(func() float32 { return kit.DialogContentWidth(c, 0) }), s.MaxHeight(360)).Children(func() {
+						ui.Column().Children(func() {
+							r.suggestions(c, suggestions, close)
+						})
 					})
 				})
 			},
 			Actions: []func(){func() {
-				kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: close})
+				kit.Button(c, func() kit.ButtonSpec {
+					return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: tr("actionClose"), OnClick: close}
+				})
 			}},
 		}
 	})
@@ -89,8 +101,8 @@ func (r *Root) openAddProject() {
 // confirmRemoveProject asks before a project is removed from the list, whose files
 // stay, and closes its page.
 func (r *Root) confirmRemoveProject(path string) {
-	r.confirmDialog(r.env, "removeProject/"+path, "close", i18n.Text("projectsRemove"), i18n.Text("phoneFilesStay"),
-		i18n.Text("phoneProjectRemove"), false, func() {
+	r.confirmDialog(r.env, "removeProject/"+path, "close", msg("projectsRemove"), msg("phoneFilesStay"),
+		msg("phoneProjectRemove"), false, func() {
 			r.Do(func(ctx context.Context) error {
 				return r.service.RemoveProject(ctx, path)
 			}, "")
@@ -103,15 +115,15 @@ func (r *Root) confirmRemoveProject(path string) {
 // addToolForm is what the dialog that adds a tool keeps while it is open: the plugin
 // and the version that it has chosen.
 type addToolForm struct {
-	sdk     string
-	version string
+	sdk     *ui.Signal[string]
+	version *ui.Signal[string]
 }
 
 // settle chooses the plugin and the version of the form among the installed ones,
 // where it has none, or one that is not installed any more: the first plugin that the
 // project does not name yet, and its version in use, or else its first version.
 func (f *addToolForm) settle(installed []remote.InstalledSdk, project remote.Project) {
-	sdk, ok := sdkFindInstalled(installed, f.sdk)
+	sdk, ok := sdkFindInstalled(installed, f.sdk.Peek())
 	if !ok {
 		sdk = installed[0]
 		for _, candidate := range installed {
@@ -121,65 +133,97 @@ func (f *addToolForm) settle(installed []remote.InstalledSdk, project remote.Pro
 				break
 			}
 		}
-		f.sdk = sdk.Name
+		f.sdk.Set(sdk.Name)
 	}
-	if !slices.Contains(sdk.Versions, f.version) {
-		f.version = sdk.Versions[0]
+	if !slices.Contains(sdk.Versions, f.version.Peek()) {
+		version := sdk.Versions[0]
 		if sdk.HasCurrent && slices.Contains(sdk.Versions, sdk.Current) {
-			f.version = sdk.Current
+			version = sdk.Current
 		}
+		f.version.Set(version)
 	}
+}
+
+// addToolChoices are what the dialog that adds a tool chooses among: the plugins that
+// have a version installed, and the project.
+type addToolChoices struct {
+	loaded    bool
+	installed []remote.InstalledSdk
+	project   remote.Project
 }
 
 // openAddTool opens the dialog that adds a tool to the project in path: the use of
 // one of the installed versions of a plugin in the project.
 func (r *Root) openAddTool(path string) {
-	form := &addToolForm{}
-	call := &dialogCall{}
 	r.showDialog(r.env, "addTool/"+path, func(c kit.Ctx, close func()) kit.DialogSpec {
-		state := call.poll()
-		if state.done || state.dismissed {
-			close()
-		}
-		inventory, loaded := r.service.Inventory().Value()
-		list, _ := r.service.Projects().Value()
-		project, _ := list.Find(path)
-		var installed []remote.InstalledSdk
-		for _, sdk := range inventory.Installed.Value {
-			if len(sdk.Versions) > 0 {
-				installed = append(installed, sdk)
+		form := &addToolForm{sdk: ui.NewSignal(""), version: ui.NewSignal("")}
+		call := newDialogCall()
+		call.close = close
+		inventory := r.src.inventory.use(c, one{})
+		projects := r.src.projects.use(c, one{})
+		choices := ui.NewMemoFunc(func() addToolChoices {
+			inv, loaded := inventory.Get().Value()
+			list, _ := projects.Get().Value()
+			project, _ := list.Find(path)
+			var installed []remote.InstalledSdk
+			for _, sdk := range inv.Installed.Value {
+				if len(sdk.Versions) > 0 {
+					installed = append(installed, sdk)
+				}
 			}
-		}
-		if len(installed) > 0 {
-			form.settle(installed, project)
+			return addToolChoices{loaded: loaded, installed: installed, project: project}
+		}, func(a, b addToolChoices) bool { return reflect.DeepEqual(a, b) })
+		// The form chooses among what is installed, as it changes.
+		ui.WatchFunc(choices.Get, func(now, _ addToolChoices) {
+			if len(now.installed) > 0 {
+				form.settle(now.installed, now.project)
+			}
+		}, func(a, b addToolChoices) bool { return reflect.DeepEqual(a, b) })
+		const (
+			waiting = iota
+			none
+			ready
+		)
+		state := func() int {
+			switch now := choices.Get(); {
+			case !now.loaded:
+				return waiting
+			case len(now.installed) == 0:
+				return none
+			}
+			return ready
 		}
 		return kit.DialogSpec{
-			Icon:    "add",
-			Title:   i18n.Text("projectsAddTool"),
-			OnClose: call.leave,
+			Icon:      "add",
+			TitleFunc: msg("projectsAddTool"),
+			OnClose:   call.leave,
 			Content: func() {
-				if state.problem != "" {
-					kit.Label(c, state.problem, kit.Type(kit.BodyMedium), c.Colors().Error, kit.Breakable()).Margin(0, 0, 16, 0)
-				}
-				switch {
-				case !loaded:
-					kit.Label(c, i18n.Text("loading"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Centered())
-				case len(installed) == 0:
-					kit.Label(c, i18n.Text("projectsAddToolEmpty"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant,
-						kit.Breakable(), kit.Centered())
-				default:
-					addToolFields(c, form, installed, call.edited)
-				}
+				ui.Show(func() bool { return call.problem.Get() != "" }, func() {
+					kit.Label(c, call.problem, kit.Type(kit.BodyMedium), c.Colors().Error, kit.Breakable()).Style(s.Margin(0, 0, 16, 0))
+				})
+				ui.DynamicOn(state, func(state int) {
+					switch state {
+					case waiting:
+						kit.Label(c, msg("loading"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Centered())
+					case none:
+						kit.Label(c, msg("projectsAddToolEmpty"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant,
+							kit.Breakable(), kit.Centered())
+					default:
+						addToolFields(c, form, func() []remote.InstalledSdk { return choices.Get().installed }, call.edited)
+					}
+				})
 			},
 			Actions: []func(){
 				sdkCancelAction(c, close),
 				func() {
-					kit.Button(c, kit.ButtonSpec{
-						ID: "addToolConfirm", Kind: kit.FilledButton, Label: i18n.Text("projectsAddTool"),
-						Disabled: len(installed) == 0 || state.busy,
-						OnClick: func() {
-							r.submitTask(call, useInProjectRequest(path, form.sdk, form.version))
-						},
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "addToolConfirm", Kind: kit.FilledButton, Label: tr("projectsAddTool"),
+							Disabled: len(choices.Get().installed) == 0 || call.busy.Get(),
+							OnClick: func() {
+								r.submitTask(call, useInProjectRequest(path, form.sdk.Peek(), form.version.Peek()))
+							},
+						}
 					})
 				},
 			},
@@ -188,32 +232,44 @@ func (r *Root) openAddTool(path string) {
 }
 
 // addToolFields are the choices of the dialog that adds a tool: the plugin, and the
-// version of it. changed runs as either is chosen.
-func addToolFields(c kit.Ctx, form *addToolForm, installed []remote.InstalledSdk, changed func()) {
-	width := kit.DialogContentWidth(c, 0)
-	plugins := make([]kit.Choice, len(installed))
-	var versions []kit.Choice
-	for i, sdk := range installed {
-		plugins[i] = kit.Choice{Value: sdk.Name, Label: sdk.Name}
-		if sdk.Name == form.sdk {
+// version of it, among those that installed gives. changed runs as either is chosen.
+func addToolFields(c kit.Ctx, form *addToolForm, installed func() []remote.InstalledSdk, changed func()) {
+	width := func() float32 { return kit.DialogContentWidth(c, 0) }
+	plugins := func() []kit.Choice {
+		var plugins []kit.Choice
+		for _, sdk := range installed() {
+			plugins = append(plugins, kit.Choice{Value: sdk.Name, Label: sdk.Name})
+		}
+		return plugins
+	}
+	versions := func() []kit.Choice {
+		var versions []kit.Choice
+		if sdk, ok := sdkFindInstalled(installed(), form.sdk.Get()); ok {
 			for _, version := range sdk.Versions {
 				versions = append(versions, kit.Choice{Value: version, Label: version})
 			}
 		}
+		return versions
 	}
-	field := func(id, label string, value string, choices []kit.Choice, choose func(string)) {
-		ui.Column(c.Key(id)).Gap(4).Children(func() {
+	field := func(id string, label func() string, value *ui.Signal[string], choices func() []kit.Choice, choose func(string)) {
+		ui.Column().Key(id).Style(s.Gap(4)).Children(func() {
 			kit.Label(c, label, kit.Type(kit.LabelLarge), c.Colors().OnSurfaceVariant)
-			kit.Dropdown(c, kit.DropdownSpec{ID: id, Value: value, Choices: choices, OnSelect: choose, Width: width})
+			kit.Dropdown(c, func() kit.DropdownSpec {
+				return kit.DropdownSpec{ID: id, Value: value.Get(), Choices: choices(), OnSelect: choose, Width: width()}
+			})
 		})
 	}
-	ui.Column(c.Context).Width(width).Gap(16).Children(func() {
-		field("toolPlugin", i18n.Text("projectsAddToolPlugin"), form.sdk, plugins, func(sdk string) {
-			form.sdk, form.version = sdk, ""
+	ui.Column().Style(s.Width(width), s.Gap(16)).Children(func() {
+		field("toolPlugin", msg("projectsAddToolPlugin"), form.sdk, plugins, func(sdk string) {
+			form.sdk.Set(sdk)
+			form.version.Set("")
+			if now := installed(); len(now) > 0 {
+				form.settle(now, remote.Project{})
+			}
 			changed()
 		})
-		field("toolVersion", i18n.Text("projectsAddToolVersion"), form.version, versions, func(version string) {
-			form.version = version
+		field("toolVersion", msg("projectsAddToolVersion"), form.version, versions, func(version string) {
+			form.version.Set(version)
 			changed()
 		})
 	})

@@ -22,15 +22,17 @@ package screens
 import (
 	"cmp"
 	"context"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -38,51 +40,109 @@ import (
 // overviewRecent is how many finished tasks the overview lists while nothing runs.
 const overviewRecent = 3
 
-// overviewTab is the overview tab. Each part reads its resource without waiting; the
-// reads load what they need. The tasks are those of every environment, so they stay
-// while vfox cannot run in the chosen one, which the tab then says in place of the
-// rest.
+// overviewData is what the parts of the overview read, each a function that a binding
+// follows: the environments, the inventory, the pictures, the projects, the shells, the
+// health of a vfox that runs, and the SDKs of the system, which are read only where
+// vfox is known and not too old.
+type overviewData struct {
+	view      func() environmentView
+	inventory func() app.Resource[remote.Inventory]
+	scene     func() app.Resource[scene.Scene]
+	projects  func() app.Resource[remote.Projects]
+	shells    func() app.Resource[remote.Shells]
+	doctor    func() app.Resource[remote.DoctorReport]
+	system    func() app.Resource[remote.System]
+	// known says that the computer has said how vfox is, or could not say.
+	known func() bool
+}
+
+// overviewTab is the overview tab. Each part reads its resource, which loads what it
+// needs. The tasks are those of every environment, so they stay while vfox cannot run
+// in the chosen one, which the tab then says in place of the rest.
 func (r *Root) overviewTab(k kit.Ctx) {
-	view := r.readEnvironments()
-	inventory := r.service.Inventory()
-	column := ui.Column(k.Context).Fill()
-	shell := ui.Local(column, "shell", func() shellState { return shellState{} })
-	column.Children(func() {
-		r.overviewHeader(k, view, inventory)
-		ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-			ui.Column(k.Context).Padding(0, 16, 24, 16).Children(func() {
-				tasks, _ := r.service.Tasks().Value()
-				active := activeTasks(tasks)
-				r.overviewActivity(k, active)
-				if r.environmentDown(view) {
+	view := r.environments(k)
+	inventory := r.src.inventory.use(k, one{})
+	known := func() bool { return view().vfox != nil || inventory.Get().Err() != nil }
+	data := overviewData{
+		view: view, inventory: inventory.Get, scene: r.src.scene.use(k, one{}).Get, projects: r.src.projects.use(k, one{}).Get,
+		shells: r.src.shells.use(k, one{}).Get,
+		// A vfox that does not run is not asked about its health, nor an outdated one,
+		// which is not asked about the SDKs of the system either.
+		doctor: r.src.doctor.followIf(k, func() (doctorKey, bool) { return doctorKey{}, view().ready() }),
+		system: r.src.system.followIf(k, func() (one, bool) { return one{}, known() && !view().outdated() }),
+		known:  known,
+	}
+	shell := newShellState()
+	down := r.downFor(k, view)
+	tasks := ui.NewMemoFunc(func() overviewTasks { return overviewTasksOf(r.tasks.Get().Tasks) }, func(a, b overviewTasks) bool {
+		return reflect.DeepEqual(a, b)
+	})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		r.overviewHeader(k, data, down)
+		ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+			ui.Column().Style(s.Padding(0, 16, 24, 16)).Children(func() {
+				r.overviewActivity(k, data, tasks.Get)
+				ui.Show(down, func() {
 					// The overview scrolls already.
-					r.environmentMessage(k, view, func(spec kit.StatusSpec) { kit.StatusMessage(k, spec) })
-				} else {
-					r.overviewAttention(k, view)
-					r.overviewInUse(k, inventory)
-					r.overviewTerminals(k, view, inventory, shell)
-				}
-				if recent := recentTasks(tasks); len(active) == 0 && len(recent) > 0 {
-					r.overviewTasks(k, "recent", i18n.Text("overviewRecent"), recent)
-				}
+					r.environmentMessage(k, view, func(spec func() kit.StatusSpec) { kit.StatusMessage(k, spec) })
+				}, func() {
+					r.overviewAttention(k, data)
+					r.overviewInUse(k, data)
+					r.overviewTerminals(k, data, shell)
+				})
+				ui.Show(func() bool { t := tasks.Get(); return len(t.active) == 0 && len(t.recent) > 0 }, func() {
+					r.overviewTasks(k, "recent", msg("overviewRecent"), func() []int { return tasks.Get().recent })
+				})
 			})
 		})
 	})
 }
 
+// overviewTasks are the tasks that the overview lists, by their IDs: those that wait
+// or run, the newest first, those of them that it lists with how many more wait, their
+// places in line, and the last ones that ended.
+type overviewTasks struct {
+	active, listed, recent []int
+	more                   int
+	places                 map[int]int
+}
+
+// overviewTasksOf is what the overview lists of tasks.
+func overviewTasksOf(tasks []remote.Task) overviewTasks {
+	active := activeTasks(tasks)
+	listed, more := core.AtWork(active, taskStatus)
+	return overviewTasks{
+		active: idsOf(active), listed: idsOf(listed), recent: idsOf(recentTasks(tasks)), more: more,
+		places: waitingPlaces(core.OrderTasks(active, taskStatus)),
+	}
+}
+
+// idsOf are the IDs of tasks, in their order.
+func idsOf(tasks []remote.Task) []int {
+	ids := make([]int, len(tasks))
+	for i, task := range tasks {
+		ids[i] = task.ID
+	}
+	return ids
+}
+
 // overviewHeader is the title of the overview, with the version of vfox under it, and
 // the button that refreshes everything.
-func (r *Root) overviewHeader(k kit.Ctx, view environmentView, inventory app.Resource[remote.Inventory]) {
-	version := ""
-	if !r.environmentDown(view) {
-		version = versionLine(inventory)
+func (r *Root) overviewHeader(k kit.Ctx, data overviewData, down func() bool) {
+	version := func() string {
+		if down() {
+			return ""
+		}
+		return versionLine(data.inventory())
 	}
-	kit.PageHeader(k, tabTitle(app.TabOverview), version, nil, func() {
-		kit.IconButton(k, kit.IconButtonSpec{
-			ID:      "refresh",
-			Icon:    "refresh",
-			Tooltip: i18n.Text("actionRefresh"),
-			OnClick: func() { r.refreshOverview(view) },
+	kit.PageHeader(k, func() string { return tabTitle(app.TabOverview) }, version, nil, func() {
+		kit.IconButton(k, func() kit.IconButtonSpec {
+			return kit.IconButtonSpec{
+				ID:      "refresh",
+				Icon:    "refresh",
+				Tooltip: tr("actionRefresh"),
+				OnClick: func() { r.refreshOverview(ui.Untrack(data.view)) },
+			}
 		})
 	})
 }
@@ -109,37 +169,37 @@ func versionLine(inventory app.Resource[remote.Inventory]) string {
 	value, loaded := inventory.Value()
 	switch {
 	case loaded && value.Vfox.Version != "":
-		return i18n.Text("homeSubtitle", "version", value.Vfox.Version)
+		return tr("homeSubtitle", "version", value.Vfox.Version)
 	case loaded:
-		return i18n.Text("phoneVfoxMissing")
+		return tr("phoneVfoxMissing")
 	case inventory.Err() != nil:
 		return ""
 	}
-	return i18n.Text("loading")
+	return tr("loading")
 }
 
 // overviewTerminals is the shells of the environment, scrolled into view where the
 // person asked to see them, once nothing above them is loading, so that they stay
 // where they are scrolled to.
-func (r *Root) overviewTerminals(k kit.Ctx, view environmentView, inventory app.Resource[remote.Inventory], state *shellState) {
-	section := ui.Column(k.Key("shells")).Children(func() { r.terminals(k, inventory, state) })
-	if r.terminalsAsked && !r.overviewLoading(view) {
-		r.terminalsAsked = false
-		section.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
-	}
+func (r *Root) overviewTerminals(k kit.Ctx, data overviewData, state *shellState) {
+	section := ui.Column().Key("shells").Children(func() { r.terminals(k, data, state) })
+	ui.Watch(func() bool { return r.terminalsAsked.Get() && !r.overviewLoading(data) }, func(scroll, _ bool) {
+		if scroll {
+			r.terminalsAsked.Set(false)
+			section.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
+		}
+	})
 }
 
 // overviewLoading reports whether what the overview shows, up to the shells, is
-// loading.
-func (r *Root) overviewLoading(view environmentView) bool {
-	shells := r.service.Shells()
+// loading, which a binding follows.
+func (r *Root) overviewLoading(data overviewData) bool {
+	shells := data.shells()
 	found, loaded := shells.Value()
-	if shells.Loading() || loaded && found.Loading || r.service.Inventory().Loading() || r.service.Scene().Loading() || r.service.Projects().Loading() {
+	if shells.Loading() || loaded && found.Loading || data.inventory().Loading() || data.scene().Loading() || data.projects().Loading() {
 		return true
 	}
-	// A vfox that does not run is not asked about its health, nor an outdated one,
-	// which is not asked about the SDKs of the system either.
-	return view.ready() && r.service.Doctor("", "").Loading() || !view.outdated() && r.service.System().Loading()
+	return data.doctor().Loading() || data.system().Loading()
 }
 
 // activeTasks returns the tasks that wait or run, the newest first.
@@ -160,151 +220,178 @@ func recentTasks(tasks []remote.Task) []remote.Task {
 	return ended[:min(len(ended), overviewRecent)]
 }
 
+// activityShown is what the activity of the overview shows: whether there is an
+// installation to picture, and whether tasks wait or run.
+type activityShown struct {
+	pictured, active bool
+}
+
 // overviewActivity is what installs, in its picture, and the tasks that wait or
 // run; nothing without either.
-func (r *Root) overviewActivity(k kit.Ctx, active []remote.Task) {
-	pictured, loaded := r.service.Scene().Value()
-	if !loaded || pictured.Pipeline.IsEmpty() {
-		if len(active) > 0 {
-			ui.Column(k.Key("activity")).Children(func() {
-				r.tasksHeader(k, i18n.Text("overviewActivity"))
-				r.atWork(k, active)
-			})
-		}
-		return
+func (r *Root) overviewActivity(k kit.Ctx, data overviewData, tasks func() overviewTasks) {
+	pipeline := ui.NewMemoFunc(func() scene.Pipeline {
+		pictured, _ := data.scene().Value()
+		return pictured.Pipeline
+	}, func(a, b scene.Pipeline) bool { return reflect.DeepEqual(a, b) })
+	shown := func() activityShown {
+		pictured, loaded := data.scene().Value()
+		return activityShown{pictured: loaded && !pictured.Pipeline.IsEmpty(), active: len(tasks().active) > 0}
 	}
-	ui.Column(k.Key("activity")).Children(func() {
-		r.activityHeader(k)
-		r.activity(k, pictured.Pipeline)
-		if len(active) > 0 {
-			r.atWork(k, active).Margin(12, 0, 0, 0)
+	ui.DynamicOn(shown, func(shown activityShown) {
+		switch {
+		case !shown.pictured && shown.active:
+			ui.Column().Key("activity").Children(func() {
+				r.tasksHeader(k, msg("overviewActivity"))
+				r.atWork(k, tasks)
+			})
+		case shown.pictured:
+			ui.Column().Key("activity").Children(func() {
+				r.activityHeader(k)
+				r.activity(k, pipeline.Get)
+				if shown.active {
+					r.atWork(k, tasks).Style(s.Margin(12, 0, 0, 0))
+				}
+			})
 		}
 	})
 }
 
 // atWork is the list of the tasks that run and the first of those that wait, with
 // how many more wait (core.AtWork).
-func (r *Root) atWork(k kit.Ctx, active []remote.Task) ui.Element {
-	listed, more := core.AtWork(active, taskStatus)
-	return r.taskRowsAndMore(k, listed, more, waitingPlaces(core.OrderTasks(active, taskStatus)))
+func (r *Root) atWork(k kit.Ctx, tasks func() overviewTasks) ui.Element {
+	return r.taskRowsAndMore(k, func() []int { return tasks().listed }, func() int { return tasks().more },
+		func() map[int]int { return tasks().places })
 }
 
 // overviewTasks is a group of the overview that lists tasks, as the list of tasks
 // does, with the button that shows all of them.
-func (r *Root) overviewTasks(k kit.Ctx, id, title string, tasks []remote.Task) {
-	ui.Column(k.Key(id)).Children(func() {
+func (r *Root) overviewTasks(k kit.Ctx, id string, title func() string, ids func() []int) {
+	ui.Column().Key(id).Children(func() {
 		r.tasksHeader(k, title)
-		r.taskRows(k, tasks)
+		r.taskRowsAndMore(k, ids, func() int { return 0 }, func() map[int]int { return nil })
 	})
 }
 
 // tasksHeader is the title of a group of tasks, with the button that shows all of
 // them.
-func (r *Root) tasksHeader(k kit.Ctx, title string) {
-	kit.GroupHeader(k, title, func() { r.allTasksButton(k) }).AlignItems(ui.Center)
+func (r *Root) tasksHeader(k kit.Ctx, title func() string) {
+	kit.GroupHeader(k, title, func() { r.allTasksButton(k) }).Style(s.Align(s.Center))
 }
 
 // allTasksButton is the button that shows all tasks.
 func (r *Root) allTasksButton(k kit.Ctx) {
-	kit.Button(k, kit.ButtonSpec{ID: "allTasks", Kind: kit.TextButton, Label: i18n.Text("tasksAll"), OnClick: r.openTasks})
-}
-
-// taskRows is the segmented list of tasks.
-func (r *Root) taskRows(k kit.Ctx, tasks []remote.Task) ui.Element {
-	return r.taskRowsAndMore(k, tasks, 0, nil)
-}
-
-// taskRowsAndMore is the segmented list of tasks, those that wait with their places
-// in line, and at its end how many more are queued than it lists, which leads to
-// all of them; none for 0.
-func (r *Root) taskRowsAndMore(k kit.Ctx, tasks []remote.Task, more int, places map[int]int) ui.Element {
-	rows := len(tasks)
-	if more > 0 {
-		rows++
-	}
-	return ui.Column(k.Context).Gap(2).Children(func() {
-		for i, task := range tasks {
-			r.taskRow(k, task, kit.PositionOf(i, rows), places[task.ID])
-		}
-		if more > 0 {
-			title := i18n.Text("tasksMoreQueued", "count", more)
-			kit.ListItem(k, kit.ListItemSpec{
-				ID: "queued-more", Position: kit.PositionOf(rows-1, rows), Title: title, Name: title,
-				Leading: func(ui.Color) {
-					ui.Box(k.Context).Size(32, 32).Shrink(0).Center().Children(func() {
-						kit.Icon(k, "queued", 24, k.Colors().OnSurfaceVariant, 0)
-					})
-				},
-				Trailing: func() { kit.Icon(k, "chevronRight", 24, k.Colors().OnSurfaceVariant, 0) },
-				OnClick:  r.openTasks,
-			})
-		}
+	kit.Button(k, func() kit.ButtonSpec {
+		return kit.ButtonSpec{ID: "allTasks", Kind: kit.TextButton, Label: tr("tasksAll"), OnClick: r.openTasks}
 	})
 }
+
+// The states of what is in use on the overview.
+const (
+	inUseFailed = iota
+	inUseLoading
+	inUseBroken
+	inUseMap
+	inUseLists
+)
 
 // overviewInUse is what is in use, as the map of the environment or as lists,
 // which the header chooses between: the global version of each SDK, which opens the
 // SDK, and then each project with the versions that its .vfox.toml puts in effect,
 // which opens the project. Where there is nothing to draw, the lists are shown
 // without the choice.
-func (r *Root) overviewInUse(k kit.Ctx, inventory app.Resource[remote.Inventory]) {
+func (r *Root) overviewInUse(k kit.Ctx, data overviewData) {
 	cs := k.Colors()
-	pictures := r.service.Scene()
-	pictured, drawn := pictures.Value()
 	// A map of nothing says less than the list, which says that nothing is in use.
-	drawable := drawn && len(pictured.Map.Links) > 0
-	view := viewList
-	if drawable && !r.prefersList() {
-		view = viewMap
+	drawable := func() bool {
+		pictured, drawn := data.scene().Value()
+		return drawn && len(pictured.Map.Links) > 0
 	}
-	// The map that the person chose comes with the pictures: no list shows in its
-	// place while they are read.
-	waiting := !drawn && pictures.Err() == nil && !r.prefersList()
-	ui.Column(k.Key("inUse")).Gap(8).Children(func() {
-		var choice func()
-		if drawable {
-			choice = func() { r.viewChoice(k, view) }
+	view := func() string {
+		if drawable() && !r.prefersList() {
+			return viewMap
 		}
-		kit.GroupHeader(k, i18n.Text("overviewInUse"), choice)
+		return viewList
+	}
+	state := func() int {
+		inventory := data.inventory()
 		value, loaded := inventory.Value()
+		_, drawn := data.scene().Value()
+		// The map that the person chose comes with the pictures: no list shows in its
+		// place while they are read.
+		waiting := !drawn && data.scene().Err() == nil && !r.prefersList()
 		switch {
 		case !loaded && inventory.Err() != nil:
-			kit.Label(k, noticeText(app.KindOf(inventory.Err())), kit.Type(kit.BodyMedium), cs.Error).Margin(0, 16)
-			return
+			return inUseFailed
 		case !loaded:
-			kit.Label(k, i18n.Text("loading"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Margin(0, 16)
-			return
+			return inUseLoading
 		case value.Installed.Error != "":
-			kit.Label(k, value.Installed.Error, kit.Type(kit.BodyMedium), cs.Error).Margin(0, 16)
-			return
+			return inUseBroken
 		case waiting:
-			kit.Label(k, i18n.Text("loading"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Margin(0, 16)
-			return
-		case view == viewMap:
-			r.mapCard(k, pictured.Map)
-			return
+			return inUseLoading
+		case view() == viewMap:
+			return inUseMap
 		}
+		return inUseLists
+	}
+	ui.Column().Key("inUse").Style(s.Gap(8)).Children(func() {
+		kit.GroupHeader(k, msg("overviewInUse"), func() {
+			ui.Show(drawable, func() { r.viewChoice(k, view) })
+		})
+		ui.DynamicOn(state, func(state int) {
+			switch state {
+			case inUseFailed:
+				kit.Label(k, func() string { return noticeText(app.KindOf(data.inventory().Err())) }, kit.Type(kit.BodyMedium), cs.Error).
+					Style(s.Margin(0, 16))
+			case inUseLoading:
+				kit.Label(k, msg("loading"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Style(s.Margin(0, 16))
+			case inUseBroken:
+				kit.Label(k, func() string {
+					value, _ := data.inventory().Value()
+					return value.Installed.Error
+				}, kit.Type(kit.BodyMedium), cs.Error).Style(s.Margin(0, 16))
+			case inUseMap:
+				r.mapCard(k, func() scene.Map {
+					pictured, _ := data.scene().Value()
+					return pictured.Map
+				})
+			default:
+				r.inUseLists(k, data)
+			}
+		})
+	})
+}
+
+// inUseLists are the lists of what is in use: the global versions, and the projects
+// whose .vfox.toml puts versions in effect.
+func (r *Root) inUseLists(k kit.Ctx, data overviewData) {
+	cs := k.Colors()
+	global := func() []kit.ListItemSpec {
+		value, _ := data.inventory().Value()
 		var global []kit.ListItemSpec
 		for _, sdk := range value.Installed.Value {
 			if sdk.HasCurrent {
 				global = append(global, r.inUseSdk(k, sdk))
 			}
 		}
-		if len(global) == 0 {
-			kit.Label(k, i18n.Text("homeActiveEmpty"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Margin(0, 16)
-		} else {
-			kit.ListGroup(k, global...)
-		}
-		projects, _ := r.service.Projects().Value()
+		return global
+	}
+	used := func() []kit.ListItemSpec {
+		projects, _ := data.projects().Value()
 		var used []kit.ListItemSpec
 		for _, project := range projects.Projects {
 			if project.File {
 				used = append(used, r.inUseProject(k, project))
 			}
 		}
-		if len(used) > 0 {
-			kit.ListGroup(k, used...)
-		}
+		return used
+	}
+	ui.Show(func() bool { return len(global()) == 0 }, func() {
+		kit.Label(k, msg("homeActiveEmpty"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Style(s.Margin(0, 16))
+	}, func() {
+		kit.ListGroup(k, global)
+	})
+	ui.Show(func() bool { return len(used()) > 0 }, func() {
+		kit.ListGroup(k, used)
 	})
 }
 
@@ -314,7 +401,7 @@ func (r *Root) inUseSdk(k kit.Ctx, sdk remote.InstalledSdk) kit.ListItemSpec {
 	return kit.ListItemSpec{
 		ID:       "sdk/" + name,
 		Name:     name,
-		Leading:  func(ui.Color) { sdkAvatar(k, name, 40) },
+		Leading:  func(func() kit.Color) { sdkAvatar(k, name, 40) },
 		Title:    name,
 		Subtitle: sdk.Current,
 		Trailing: func() { kit.Icon(k, "chevronRight", 24, k.Colors().OnSurfaceVariant, 0) },
@@ -328,7 +415,7 @@ func (r *Root) inUseProject(k kit.Ctx, project remote.Project) kit.ListItemSpec 
 	return kit.ListItemSpec{
 		ID:       "project/" + project.Path,
 		Name:     project.Name,
-		Leading:  func(ui.Color) { projectBadge(k, project.Name, 40) },
+		Leading:  func(func() kit.Color) { projectBadge(k, project.Name, 40) },
 		Title:    project.Name,
 		Subtitle: toolsInUse(project),
 		Trailing: func() { kit.Icon(k, "chevronRight", 24, k.Colors().OnSurfaceVariant, 0) },

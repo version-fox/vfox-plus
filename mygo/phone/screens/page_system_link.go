@@ -29,10 +29,10 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -125,9 +125,9 @@ func (r *Root) linkPicks(picks []systemPick, done string) {
 		var said string
 		switch {
 		case len(added) > 0:
-			said = i18n.Text("systemAdding", "name", strings.Join(added, ", "))
+			said = once("systemAdding", "name", strings.Join(added, ", "))
 		case queued > 0 && done != "":
-			said = i18n.Text(done)
+			said = once(done)
 		}
 		if said = sdkJoin(" · ", append([]string{said}, refusals...)...); said != "" {
 			r.say(said)
@@ -141,7 +141,7 @@ func (r *Root) linkPicks(picks []systemPick, done string) {
 func refusalOf(err error) (string, bool) {
 	var api *remote.APIError
 	if errors.As(err, &api) && api.Status == http.StatusBadRequest {
-		return sdkErrorText(err), true
+		return sdkErrorTextBy(once, err), true
 	}
 	return "", false
 }
@@ -163,7 +163,8 @@ func handName(install remote.OutsideInstall) string {
 // askRefused opens the dialog that links by hand for the oldest link that the
 // computer refused, once no dialog is open, so that the person is asked about one at
 // a time. A refusal of another environment or computer than the one shown, which the
-// dialog would link in, is only said. It runs on the main thread.
+// dialog would link in, is only said. It runs on the main thread: as the window syncs,
+// and as its last dialog closes.
 func (r *Root) askRefused(env *kit.Env) {
 	if env.HasDialog() {
 		return
@@ -190,28 +191,29 @@ func (r *Root) askRefused(env *kit.Env) {
 	})
 }
 
-// refuse keeps a link that the computer refused, which askRefused asks about.
+// refuse keeps a link that the computer refused, which askRefused asks about. It is
+// safe from any goroutine.
 func (r *Root) refuse(refusal linkRefusal) {
 	r.mu.Lock()
 	r.refused = append(r.refused, refusal)
 	r.mu.Unlock()
-	r.invalidate()
+	r.notify()
 }
 
-// say shows text, which is in the words of the application, as a snack bar at the
-// next frame.
+// say shows text, which is in the words of the application, as a snack bar, from any
+// goroutine (see sync).
 func (r *Root) say(text string) {
 	r.mu.Lock()
 	r.said = append(r.said, text)
 	r.mu.Unlock()
-	r.invalidate()
+	r.notify()
 }
 
 // confirmLinkSelected asks whether the installs selected are to be linked, listing
 // each with its folder, and the plugins that are added first, and then links them;
 // agreed runs once the person agreed.
 func (r *Root) confirmLinkSelected(env *kit.Env, picks []systemPick, agreed func()) {
-	title := i18n.Text("systemLinkTitle", "count", len(picks))
+	title := msg("systemLinkTitle", "count", len(picks))
 	var adding []string
 	lines := make([]string, len(picks))
 	for i, pick := range picks {
@@ -223,12 +225,12 @@ func (r *Root) confirmLinkSelected(env *kit.Env, picks []systemPick, agreed func
 	r.showDialog(env, "systemLinkSelected", func(c kit.Ctx, close func()) kit.DialogSpec {
 		cs := c.Colors()
 		return kit.DialogSpec{
-			Icon: "link", Title: title,
+			Icon: "link", TitleFunc: title,
 			Content: func() {
-				ui.Column(c.Context).Gap(12).Children(func() {
-					kit.Label(c, i18n.Text("systemLinkBody"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+				ui.Column().Style(s.Gap(12)).Children(func() {
+					kit.Label(c, msg("systemLinkBody"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
 					if len(adding) > 0 {
-						kit.Label(c, i18n.Text("systemAddsPlugins", "names", strings.Join(adding, ", ")),
+						kit.Label(c, msg("systemAddsPlugins", "names", strings.Join(adding, ", ")),
 							kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable())
 					}
 					for i, line := range lines {
@@ -239,14 +241,18 @@ func (r *Root) confirmLinkSelected(env *kit.Env, picks []systemPick, agreed func
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: tr("actionCancel"), OnClick: close}
+					})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: i18n.Text("linkConfirm"), OnClick: func() {
-						close()
-						agreed()
-						r.linkPicks(picks, "phoneStatusQueued")
-					}})
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: tr("linkConfirm"), OnClick: func() {
+							close()
+							agreed()
+							r.linkPicks(picks, "phoneStatusQueued")
+						}}
+					})
 				},
 			},
 		}

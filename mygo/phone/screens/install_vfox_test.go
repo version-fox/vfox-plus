@@ -190,7 +190,7 @@ func installPaired(t *testing.T, fd *pairDesktop, width, height int, options ...
 	if len(options) > 0 {
 		o = options[0]
 	}
-	tt := ui.NewTesterWith(root.View, width, height, o)
+	tt := newTesterWith(t, root, float32(width), float32(height), o)
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 	return root, tt
 }
@@ -337,7 +337,7 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	}
 	pairSavePicture(t, tt, "install-terminals")
 	// The phone scrolls there once: the person may scroll away.
-	tt.Scroll(240, 450, 0, -2000)
+	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, -2000)
 	root.Service().Refresh()
 	pairWaitUntil(t, tt, "the overview read again", func() bool {
 		return !root.Service().Inventory().Loading() && !root.Service().Shells().Loading()
@@ -557,7 +557,8 @@ func TestTheWaysToInstallOfAnOlderAndOfANewerComputer(t *testing.T) {
 				}
 			}
 			if c.zh != "" {
-				i18n.SetLanguage(i18n.Chinese)
+				// The dialog that is open says its texts again in the language.
+				setLanguage(i18n.Chinese)
 				pairWaitFor(t, tt, c.zh)
 			}
 		})

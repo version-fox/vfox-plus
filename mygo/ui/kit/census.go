@@ -29,10 +29,10 @@ import (
 
 // The census of a screen: what a person reads on it, and what could not be read. It is the census that
 // `vfxtool webheap -audit` takes of the web interface (shared/tooling/internal/webheap/audit.js), taken of the
-// nodes that a frame of the desktop registered (they say where each text, icon and control is, and how a text
-// is set) and of the image of the window (which says what a text stands on). docs/en/dev/design-system.md has the
+// nodes of the widgets that a window shows (Registry.Snapshot: they say where each text, icon and control is, and how a
+// text is set) and of the image of the window (which says what a text stands on). docs/en/dev/design-system.md has the
 // budgets that a screen is held to, and Census.Over says which of them it is over. Only tests take it: the
-// registry knows the labels and the icons only while it collects them (Registry.CollectText).
+// registry knows the widgets only while it collects them (Registry.CollectText).
 
 // Census is the census of one screen.
 type Census struct {
@@ -149,7 +149,8 @@ func CountWords(text string) int {
 // proseWords counts the words of a text as a sentence has them: the addresses and the fingerprints in it are data.
 func proseWords(text string) int { return CountWords(dataToken.ReplaceAllString(text, " ")) }
 
-// TakeCensus takes the census of the nodes of a frame, drawn in a window of that size, as the image shows it. A
+// TakeCensus takes the census of the nodes of a window (Registry.Snapshot), drawn in a window of that size, as the image
+// shows it. A
 // screen with a dialog or a menu open is the dialog or the menu: what is behind them is dimmed, and is the census
 // of its own screen. A node that no frame has drawn, or that lies outside the window (scrolled away), is not on
 // the screen. The image may be nil, and then the contrast is not measured.

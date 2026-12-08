@@ -16,7 +16,6 @@ package screens
 
 import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -46,7 +45,7 @@ var tabKeys = map[app.Tab]string{
 
 // tabTitle is the title of a tab.
 func tabTitle(tab app.Tab) string {
-	return i18n.Text(tabKeys[tab])
+	return tr(tabKeys[tab])
 }
 
 // destinations returns the destinations of the bar of the tabs, in their order. The

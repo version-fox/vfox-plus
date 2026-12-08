@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
@@ -54,34 +55,86 @@ func (ta *testApp) openTasks() {
 // buttonNear clicks the button in the list item that is called row.
 func (ta *testApp) buttonNear(row, name string) {
 	ta.t.Helper()
-	for _, n := range ta.nodes() {
-		if n.Role == kit.RoleButton && n.Name == name && n.Scope == row {
-			n.Click()
-			ta.settle()
-			return
-		}
+	if _, ok := ta.inRow(row, func(n *kit.Node) bool { return n.Role == kit.RoleButton && n.Name == name }); !ok {
+		ta.t.Fatalf("no button %q next to %q: %q", name, row, ta.texts())
 	}
-	ta.t.Fatalf("no button %q next to %q: %q", name, row, ta.texts())
+	if !ta.press(func(nodes []*kit.Node) (*kit.Node, bool) {
+		for _, n := range nodes {
+			if n.Role == kit.RoleButton && n.Name == name && n.Scope == row {
+				return n, true
+			}
+		}
+		return nil, false
+	}) {
+		ta.t.Fatalf("no button %q next to %q: %q", name, row, ta.texts())
+	}
+	ta.settle()
 }
 
 // fieldIn finds the text field of the list item with the name.
 func (ta *testApp) fieldIn(name string) (*kit.Node, bool) {
-	for _, n := range ta.nodes() {
-		if n.Role == kit.RoleTextField && n.Scope == name {
-			return n, true
-		}
-	}
-	return nil, false
+	return ta.inRow(name, func(n *kit.Node) bool { return n.Role == kit.RoleTextField })
 }
 
-// fill puts text into a field and lets the interface react.
+// inRow finds a widget in the list item called row, the first that is reports. What a row that is scrolled out of view
+// holds is not drawn, and not known to be in it: a person scrolls to the row first, as inRow does.
+func (ta *testApp) inRow(row string, is func(*kit.Node) bool) (*kit.Node, bool) {
+	look := func() (*kit.Node, bool) {
+		for _, n := range ta.nodes() {
+			if n.Scope == row && is(n) {
+				return n, true
+			}
+		}
+		return nil, false
+	}
+	if n, ok := look(); ok {
+		return n, true
+	}
+	item, ok := ta.find(kit.RoleListItem, row)
+	if !ok || item.Visible() || !item.El.Valid() {
+		return nil, false
+	}
+	item.El.ScrollIntoView(mui.ScrollIntoViewOptions{Align: s.Center})
+	ta.tester.Frame()
+	ta.tester.Frame()
+	return look()
+}
+
+// fill puts text into a field, as a person does who clicks into it, selects what it holds and types, and lets the
+// interface react; submit presses Enter after.
 func (ta *testApp) fill(n *kit.Node, text string, submit bool) {
 	ta.t.Helper()
-	if n == nil || n.Fill == nil {
+	if n == nil {
 		ta.t.Fatalf("nothing to fill in (%q)", ta.texts())
 	}
-	n.Fill(text, submit)
+	ta.focusField(n)
+	ta.tester.Command("selectAll")
+	if text == "" {
+		ta.tester.Key(0, mui.KeyBackspace)
+	} else {
+		ta.tester.Type(text)
+	}
+	if submit {
+		ta.tester.Key(0, mui.KeyEnter)
+	}
 	ta.settle()
+}
+
+// focusField gives the field of n the focus, as a click into it does.
+func (ta *testApp) focusField(n *kit.Node) {
+	ta.t.Helper()
+	role, name, scope := n.Role, n.Name, n.Scope
+	if !ta.press(func(nodes []*kit.Node) (*kit.Node, bool) {
+		for _, other := range nodes {
+			if sameWidget(n, other) || other.Role == role && other.Name == name && other.Scope == scope {
+				return other, true
+			}
+		}
+		return nil, false
+	}) {
+		ta.t.Fatalf("no field %q in %q to click into: %q", name, scope, ta.texts())
+	}
+	ta.tester.Frame()
 }
 
 func TestTheOverviewShowsWhatIsInUseAndItsShells(t *testing.T) {
@@ -119,6 +172,10 @@ func TestTheOverviewShowsWhatIsInUseAndItsShells(t *testing.T) {
 	if ta.text(`eval "$(vfox activate bash)"`) {
 		t.Error("two shells are open")
 	}
+	// The refresh of the page is in its header, which the shells scrolled out of view: the shells have a refresh of their own,
+	// which a person who scrolls back up passes.
+	ta.tester.Scroll(mui.Point{X: windowWidth / 2, Y: windowHeight / 2}, 0, -10*windowHeight)
+	ta.settle()
 	ta.button("Refresh")
 	ta.until("the SDKs to be listed again", func() bool { return len(ta.runner.Calls("list")) >= 2 })
 }
@@ -234,7 +291,7 @@ func TestTheOverviewOfWindowsOffersTheShellsThatAreNotThere(t *testing.T) {
 // that scale then only fade (kit.Env.Software).
 func TestAWindowDrawnByTheCPUTellsItsTransitionsToOnlyFade(t *testing.T) {
 	ta := defaultApp(t)
-	if !ta.app.env.Software {
+	if !ta.app.env.Software.Peek() {
 		t.Error("the painter says that nothing accelerates the frame, and the environment follows it")
 	}
 }
@@ -255,13 +312,13 @@ func TestTheToolchainOpensAPluginNextToTheListAndTheChoiceOfTheUserWins(t *testi
 	// Nothing was chosen: the first plugin that has a version in use is open, and is the one that the list marks.
 	ta.mustText("Versions (2)")
 	ta.until("the details of maven", func() bool { return ta.app.pages.detail != nil && ta.app.pages.detail.name == "maven" })
-	if ta.app.shell.selectedSdk != "" {
-		t.Errorf("the page opens a plugin without making it the choice: %q", ta.app.shell.selectedSdk)
+	if ta.app.shell.selectedSdk.Peek() != "" {
+		t.Errorf("the page opens a plugin without making it the choice: %q", ta.app.shell.selectedSdk.Peek())
 	}
 	ta.item("nodejs")
 	ta.until("the details of nodejs", func() bool { return ta.app.pages.detail != nil && ta.app.pages.detail.name == "nodejs" })
-	if ta.app.shell.selectedSdk != "nodejs" {
-		t.Errorf("the choice is kept: %q", ta.app.shell.selectedSdk)
+	if ta.app.shell.selectedSdk.Peek() != "nodejs" {
+		t.Errorf("the choice is kept: %q", ta.app.shell.selectedSdk.Peek())
 	}
 }
 
@@ -362,15 +419,15 @@ func TestTheSdkPageSearchesAndShowsTheVersionsOfThePluginThatWasChosen(t *testin
 	}
 	ta.snapshot("toolchain")
 	// The search narrows the list of plugins.
-	ta.app.pages.sdksQuery = "mvn"
+	ta.app.pages.sdksQuery.Set("mvn")
 	ta.settle()
-	if ta.text("In use: 24.11.1\n2 versions installed") && ta.app.shell.selectedSdk == "" {
+	if ta.text("In use: 24.11.1\n2 versions installed") && ta.app.shell.selectedSdk.Peek() == "" {
 		t.Error("the search hides the other plugins")
 	}
-	ta.app.pages.sdksQuery = "zzz"
+	ta.app.pages.sdksQuery.Set("zzz")
 	ta.settle()
 	ta.mustText("No plugin matches “zzz”.")
-	ta.app.pages.sdksQuery = ""
+	ta.app.pages.sdksQuery.Set("")
 	ta.settle()
 	// Using another version.
 	ta.button("Use")
@@ -407,7 +464,7 @@ func TestTheVersionsThatCanBeInstalledAreFilteredAndInstalled(t *testing.T) {
 	if !ok {
 		t.Fatalf("no Install button: %q", ta.texts())
 	}
-	node.Click()
+	ta.pressNode(node)
 	ta.until("the installation", func() bool { return len(ta.runner.Calls("install --yes nodejs@24.11.0")) == 1 })
 	ta.until("the task to finish", func() bool { return ta.app.model().Tasks.ActiveCount() == 0 })
 	ta.settle()
@@ -431,8 +488,8 @@ func TestTheFilterFieldOfTheVersionsTakesTheTextTheUserTypes(t *testing.T) {
 	}
 	// The filter that the user typed in stays while the page is built again.
 	ta.settle()
-	if field, _ = ta.find(kit.RoleTextField, "Filter versions"); field.Value() != "22.21.0" {
-		t.Errorf("the field holds %q", field.Value())
+	if field, _ = ta.find(kit.RoleTextField, "Filter versions"); field.Text != "22.21.0" {
+		t.Errorf("the field holds %q", field.Text)
 	}
 }
 
@@ -458,7 +515,7 @@ func TestRemovingAPluginAsksForConfirmationFirst(t *testing.T) {
 	ta.click(kit.RoleMenuItem, "Remove plugin")
 	ta.button("Remove")
 	ta.until("the removal", func() bool { return len(ta.runner.Calls("remove --yes maven")) == 1 })
-	if ta.app.shell.selectedSdk != "" {
+	if ta.app.shell.selectedSdk.Peek() != "" {
 		t.Error("the page leaves the plugin that is removed")
 	}
 }
@@ -510,20 +567,20 @@ func TestUsingAVersionInAProjectAsksForTheDirectory(t *testing.T) {
 
 func TestTheProjectDirectoryCanBeChosenWithTheChooser(t *testing.T) {
 	ta := defaultApp(t)
-	ta.desktop.chosen = t.TempDir()
+	ta.desktop.choose(t.TempDir())
 	ta.button("Toolchain")
 	ta.item("nodejs")
 	ta.settle()
 	ta.click(kit.RoleButton, "More ways to use this version")
 	ta.click(kit.RoleMenuItem, "Use in a project…")
 	ta.button("Browse…")
-	ta.until("the chooser", func() bool { return len(ta.desktop.asked) == 1 })
-	if options := ta.desktop.asked[0]; !options.Directory {
+	ta.until("the chooser", func() bool { return len(ta.desktop.choices()) == 1 })
+	if options := ta.desktop.choices()[0]; !options.Directory {
 		t.Errorf("the chooser asks for a directory: %+v", options)
 	}
 	ta.until("the directory in the field", func() bool {
 		field, ok := ta.find(kit.RoleTextField, "Project directory")
-		return ok && field.Value() == ta.desktop.chosen
+		return ok && field.Text == ta.desktop.chosen()
 	})
 }
 
@@ -537,20 +594,20 @@ func TestThePluginRegistryListsAndAddsPlugins(t *testing.T) {
 	ta.snapshot("plugins")
 	// The filter and the search narrow the grid.
 	ta.button("Community")
-	if ta.app.pages.pluginsFilter != filterCommunity {
-		t.Errorf("got %q", ta.app.pages.pluginsFilter)
+	if ta.app.pages.pluginsFilter.Peek() != filterCommunity {
+		t.Errorf("got %q", ta.app.pages.pluginsFilter.Peek())
 	}
-	ta.app.pages.pluginsFilter = filterAll
-	ta.app.pages.pluginsQuery = "nothing like this"
+	ta.app.pages.pluginsFilter.Set(filterAll)
+	ta.app.pages.pluginsQuery.Set("nothing like this")
 	ta.settle()
 	ta.mustText("No plugin matches your search.")
-	ta.app.pages.pluginsQuery = ""
+	ta.app.pages.pluginsQuery.Set("")
 	ta.settle()
 	add, ok := ta.find(kit.RoleButton, "Add")
 	if !ok {
 		t.Fatalf("no Add button: %q", ta.texts())
 	}
-	add.Click()
+	ta.pressNode(add)
 	ta.until("the plugin to be added", func() bool { return len(ta.runner.Calls("add ")) >= 1 })
 	ta.settle()
 	// Adding from a source takes a dialog, which refuses an empty source and a
@@ -589,7 +646,7 @@ func TestTheSearchOfPluginsFindsTheOwnerOfAHomepageInEitherCase(t *testing.T) {
 	ta.openRegistry()
 	ta.until("the registry", func() bool { return ta.app.model().Registry.HasValue() })
 	for query, plugin := range map[string]string{"GuilleX7": "typst", "guillex7": "typst", "ARFAWONG": "bun", "Arfawong": "bun", "TYPST": "typst"} {
-		ta.app.pages.pluginsQuery = query
+		ta.app.pages.pluginsQuery.Set(query)
 		ta.settle()
 		if !ta.text(plugin) {
 			t.Errorf("%q does not find %s: %q", query, plugin, ta.texts())
@@ -656,14 +713,11 @@ func TestSnackbarsAnnounceFinishedTasksAndFailuresStay(t *testing.T) {
 	ta.start()
 	update, _ := ta.app.model().Cli.UpdatePlugin("java")
 	ta.app.model().Run(update)
-	ta.until("the announcement", func() bool {
-		ta.app.runPending()
-		return ta.text("Update plugin java failed\njava plugin not installed")
-	})
+	ta.until("the announcement", func() bool { return ta.text("Update plugin java failed\njava plugin not installed") })
 	ta.settle()
 	ta.snapshot("snackbar")
 	ta.button("View")
-	if ta.app.shell.destination != destTasks {
+	if ta.app.shell.destination.Peek() != destTasks {
 		t.Error("the action of the snack bar leads to the tasks")
 	}
 	ta.mustText("Failed · java plugin not installed")
@@ -711,7 +765,7 @@ func TestSettingsChangeTheAppearanceTheLanguageAndTheEnvironment(t *testing.T) {
 	if got := ta.app.workspace.Settings.Settings().Theme; got != settings.ThemeDark {
 		t.Errorf("got %v", got)
 	}
-	if !ta.app.env.Theme.Dark {
+	if !ta.app.env.Theme().Dark {
 		t.Error("the colours follow the theme")
 	}
 	ta.snapshot("settings-dark")
@@ -761,10 +815,34 @@ func TestSettingsChangeTheAppearanceTheLanguageAndTheEnvironment(t *testing.T) {
 	}
 }
 
+// untilVfoxChecked waits for the check of the vfox that was chosen to end: the button that detects vfox again comes in place of
+// its progress, once vfox answers, which takes as long as the machine makes it.
+func (ta *testApp) untilVfoxChecked() {
+	ta.t.Helper()
+	ta.until("vfox to be checked", func() bool {
+		_, ok := ta.find(kit.RoleButton, "Detect automatically")
+		return ok
+	})
+}
+
+// The window opens with pages of 1280 by 820 dp, and of 360 by 480 dp at the least, under its title bar, which the census of
+// the screens holds them to: the sizes are those of the pages, and not of the window with its title bar.
+func TestTheWindowOpensAtTheSizeOfTheSpecification(t *testing.T) {
+	ta := defaultApp(t)
+	ta.app.showWindow()
+	options := ta.desktop.windows[len(ta.desktop.windows)-1].options
+	if options.Width != 1280 || options.Height != 820 || options.MinWidth != 360 || options.MinHeight != 480 {
+		t.Errorf("the window opens %dx%d, at least %dx%d", options.Width, options.Height, options.MinWidth, options.MinHeight)
+	}
+	if !options.UseContentSize {
+		t.Error("the sizes are those of the window with its title bar")
+	}
+}
+
 func TestTheVfoxExecutableCanBeChosenAndDetectedAgain(t *testing.T) {
 	store := settings.NewMemorySettingsStore(settings.DefaultSettings())
 	ta := newTestApp(t, testsupport.FixtureRunner(), windowWidth, windowHeight, store)
-	ta.desktop.chosen = "/usr/local/bin/vfox"
+	ta.desktop.choose("/usr/local/bin/vfox")
 	ta.start()
 	ta.button("Settings")
 	ta.settle()
@@ -773,6 +851,7 @@ func TestTheVfoxExecutableCanBeChosenAndDetectedAgain(t *testing.T) {
 		return ta.app.workspace.Settings.Settings().VfoxExecutable == "/usr/local/bin/vfox"
 	})
 	ta.settle()
+	ta.untilVfoxChecked()
 	ta.button("Detect automatically")
 	ta.until("the choice to be forgotten", func() bool { return ta.app.workspace.Settings.Settings().VfoxExecutable == "" })
 }
@@ -792,13 +871,13 @@ func TestCompactWindowsGetTheBottomBarAndOnePaneAtATime(t *testing.T) {
 	// The back button leads to the list again.
 	ta.button("Back")
 	ta.mustText("In use: 24.11.1\n2 versions installed")
-	if !ta.app.env.Compact {
+	if !ta.app.env.Compact.Peek() {
 		t.Error("snack bars stay above the navigation bar")
 	}
 	// A wide window has the rail and two panes.
-	ta.tester.SetSize(1400, windowHeight)
+	ta.tester.Resize(float32(1400), float32(windowHeight))
 	ta.settle()
-	if ta.app.env.Compact {
+	if ta.app.env.Compact.Peek() {
 		t.Error("wide windows have a rail")
 	}
 }
@@ -855,8 +934,7 @@ func TestLoadingAndFailedListsOfSdks(t *testing.T) {
 
 func TestTheLanguageFollowsTheDesktopLocale(t *testing.T) {
 	store := settings.NewMemorySettingsStore(settings.DefaultSettings())
-	ta := newTestApp(t, testsupport.FixtureRunner(), windowWidth, windowHeight, store)
-	ta.app.locales = []string{"zh_CN.UTF-8"}
+	ta := newTestAppIn(t, t.TempDir(), "linux", "zh_CN.UTF-8", testsupport.FixtureRunner(), windowWidth, windowHeight, store)
 	ta.start()
 	ta.settle()
 	ta.mustText("在用版本")
@@ -909,20 +987,46 @@ func TestTheAccentColourOfTheDesktopIsTheSeedOfTheScheme(t *testing.T) {
 	store := settings.NewMemorySettingsStore(settings.DefaultSettings())
 	ta := newTestApp(t, testsupport.FixtureRunner(), windowWidth, windowHeight, store)
 	ta.start()
-	before := ta.app.env.Theme.Colors.Primary
-	ta.tester.SetPreferences(mui.Preferences{Accent: mui.RGB(0x1B, 0x8C, 0xF2), TextScale: 1.25})
+	before := ta.app.env.Theme().Colors.Primary
+	ta.tester.SetPreferences(mui.Preferences{Accent: s.RGB(0x1B, 0x8C, 0xF2), TextScale: 1.25})
 	ta.settle()
-	if ta.app.env.Theme.Colors.Primary == before {
+	if ta.app.env.Theme().Colors.Primary == before {
 		t.Error("the scheme follows the accent colour of the desktop")
 	}
-	if ta.app.env.Theme.TextScale != 1.25 {
-		t.Errorf("the text follows the scale of the desktop: %v", ta.app.env.Theme.TextScale)
+	if ta.app.env.Theme().TextScale != 1.25 {
+		t.Errorf("the text follows the scale of the desktop: %v", ta.app.env.Theme().TextScale)
 	}
 	ta.tester.SetDark(true)
 	ta.settle()
-	if !ta.app.env.Theme.Dark {
+	if !ta.app.env.Theme().Dark {
 		t.Error("the scheme follows the dark appearance of the desktop")
 	}
+}
+
+// The theme is light or dark as the settings say, whatever the desktop shows, and as the desktop shows its applications
+// where the settings leave it to the desktop, also as that changes and when the settings give it back to the desktop.
+func TestTheThemeIsThatOfTheSettingsOrOfTheDesktop(t *testing.T) {
+	ta := defaultApp(t)
+	dark := func(want bool, when string) {
+		t.Helper()
+		ta.settle()
+		if got := ta.app.env.Theme().Dark; got != want {
+			t.Errorf("%s: the theme is dark %t, want %t", when, got, want)
+		}
+	}
+	dark(false, "a light desktop")
+	ta.tester.SetDark(true)
+	dark(true, "a dark desktop")
+	ta.updateSettings(func(s *settings.AppSettings) { s.Theme = settings.ThemeLight })
+	dark(false, "the light theme on a dark desktop")
+	ta.tester.SetDark(false)
+	ta.updateSettings(func(s *settings.AppSettings) { s.Theme = settings.ThemeDark })
+	dark(true, "the dark theme on a light desktop")
+	ta.tester.SetDark(true)
+	ta.updateSettings(func(s *settings.AppSettings) { s.Theme = settings.ThemeSystem })
+	dark(true, "the desktop's again, which is dark")
+	ta.tester.SetDark(false)
+	dark(false, "the desktop's, which turned light")
 }
 
 // The desktop moves as the settings say: as the desktop asks unless it is told to move in full, or not
@@ -930,12 +1034,12 @@ func TestTheAccentColourOfTheDesktopIsTheSeedOfTheScheme(t *testing.T) {
 func TestSettingsSayHowMuchTheInterfaceMoves(t *testing.T) {
 	ta := defaultApp(t)
 	ta.button("Settings")
-	if theme := ta.app.env.Theme; theme.ReducedMotion || theme.MotionRegardless {
+	if theme := ta.app.env.Theme(); theme.ReducedMotion || theme.MotionRegardless {
 		t.Errorf("the interface follows the desktop at the start: %+v", theme)
 	}
 	ta.click(kit.RoleButton, "Full")
 	ta.settle()
-	if theme := ta.app.env.Theme; !theme.MotionRegardless || theme.ReducedMotion || !theme.Motion.FastSpatial.Regardless {
+	if theme := ta.app.env.Theme(); !theme.MotionRegardless || theme.ReducedMotion || !theme.Motion.FastSpatial.Regardless {
 		t.Errorf("the interface moves in full: %+v", theme)
 	}
 	if got := ta.app.workspace.Settings.Settings().Motion; got != settings.MotionFull {
@@ -943,13 +1047,14 @@ func TestSettingsSayHowMuchTheInterfaceMoves(t *testing.T) {
 	}
 	ta.click(kit.RoleButton, "Reduced")
 	ta.settle()
-	if theme := ta.app.env.Theme; !theme.ReducedMotion || theme.MotionRegardless {
+	if theme := ta.app.env.Theme(); !theme.ReducedMotion || theme.MotionRegardless {
 		t.Errorf("nothing moves: %+v", theme)
 	}
 }
 
 // The memory that frames leave in the heap is freed once the window has built none for a while,
-// and not while it builds them.
+// and not while it builds them. A window builds a frame where something in it changes: here its
+// size, as a person who resizes it changes it; a frame that changes nothing draws nothing.
 func TestTheMemoryOfTheFramesIsFreedOnceTheWindowRests(t *testing.T) {
 	// Long, so that a frame that a loaded machine takes long to build does not pass for a rest.
 	previous := restDelay
@@ -958,8 +1063,9 @@ func TestTheMemoryOfTheFramesIsFreedOnceTheWindowRests(t *testing.T) {
 	ta := defaultApp(t)
 	ta.frame()
 	freed := ta.desktop.freed.Load()
-	for range 8 {
+	for i := range 8 {
 		time.Sleep(restDelay / 6)
+		ta.tester.Resize(ta.width-float32(i%2+1), ta.height)
 		ta.frame()
 	}
 	if got := ta.desktop.freed.Load(); got != freed {
@@ -999,20 +1105,24 @@ func TestTheOverviewShowsHealthAndChecksAgain(t *testing.T) {
 // ended after everything else had loaded left the overview saying that it was still checking.
 func TestTheHealthCheckAsksForAFrameWhenItEnds(t *testing.T) {
 	ta := defaultApp(t)
-	ta.app.showWindow()
-	window := ta.desktop.windows[len(ta.desktop.windows)-1]
 	ta.runner.SlowDown("doctor --json", 100*time.Millisecond)
 	done := ta.app.model().Doctor.Load()
 	time.Sleep(20 * time.Millisecond)
-	before := window.invalidated.Load()
+	ta.frame()
+	ta.tester.Advance(time.Second)
+	if ta.tester.FrameRequested() {
+		t.Fatal("the window asks for frames while the check runs, which would hide whether its end asks for one")
+	}
 	<-done
 	deadline := time.Now().Add(5 * time.Second)
-	for window.invalidated.Load() == before && time.Now().Before(deadline) {
+	for !ta.tester.FrameRequested() && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if window.invalidated.Load() == before {
-		t.Error("the check ended without asking for a frame")
+	if !ta.tester.FrameRequested() {
+		t.Fatal("the check ended without asking for a frame")
 	}
+	ta.tester.Frame()
+	ta.mustText("No problems found.")
 }
 
 func TestALinkedVersionIsNotOfferedAReinstall(t *testing.T) {
@@ -1062,8 +1172,8 @@ func TestInstalledVersionsOfferReinstallAndAlias(t *testing.T) {
 	if !ok {
 		t.Fatalf("no version field: %q", ta.texts())
 	}
-	if ver.Value() != "22.21.0" {
-		t.Errorf("the version is prefilled: %q", ver.Value())
+	if ver.Text != "22.21.0" {
+		t.Errorf("the version is prefilled: %q", ver.Text)
 	}
 	ta.fill(ver, "22.21.0", true)
 	ta.until("the alias", func() bool { return len(ta.runner.Calls("alias set")) == 1 })

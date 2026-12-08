@@ -28,4 +28,11 @@
 // actions go (Backend). The package knows neither: both import it, and it imports neither; it
 // draws with the components of mygo/ui/kit (see
 // docs/en/dev/architecture.md#the-pages-of-the-desktop-and-the-phone).
+//
+// What it draws is made once and follows the state of the application, as the
+// components of kit do: it takes a value, which it reads once, or a function giving
+// one, which it follows, and what the methods of Queue and ProjectRows read of the
+// stores and the signals of the application, it follows too. A row or a dock that
+// changes changes in place, and keeps the focus and the pointer of the person who
+// uses it.
 package pages

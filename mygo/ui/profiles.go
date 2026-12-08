@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/installs"
@@ -33,8 +34,8 @@ import (
 // installation by name, and the options tab with its downloads, version files,
 // names and notes. The knowledge is in the profiles of core/profile.
 
-// text is a text of a profile in the language of the application.
-func (a *App) text(t profile.Text) string { return t.For(a.l10n.Load().LanguageTag()) }
+// text is a text of a profile in the language of the application. A binding that calls it follows the language.
+func (a *App) text(t profile.Text) string { return t.For(a.lang.Get().LanguageTag()) }
 
 // partsLine is what a version name says besides the version: the distribution
 // and the flavours, which the profile of the plugin takes out of the name.
@@ -50,21 +51,36 @@ func (a *App) partsLine(parts profile.Parts) string {
 // a search lists, where the plugin has one, and the way to name a version that
 // the list does not show.
 func (a *App) availableActions(k kit.Ctx, d *detailState) {
-	controller := d.controller
-	known, hasKnown := controller.Profile()
-	mui.Row(k.Context).Wrap().Gap(gapS).GapY(gapS).AlignItems(mui.Center).Margin(0, gapXL, gapS, gapXL).Children(func() {
-		if hasKnown && known.Search != nil {
-			search := known.Search
-			current, _ := search.Choice(controller.Search())
-			kit.Button(k, kit.ButtonSpec{
-				ID: "choose-search", Kind: kit.TonalButton, Icon: "registry",
-				Label:   a.T("availableChoiceButton", "what", a.text(search.Label), "choice", a.text(current.Name)),
-				OnClick: func() { a.chooseSearch(d) },
-			}).Shrink(1)
+	search := func() *profile.Search {
+		if view := d.view.Get(); view.HasProfile {
+			return view.Profile.Search
 		}
-		kit.Button(k, kit.ButtonSpec{
-			ID: "install-by-name", Kind: kit.TextButton, Icon: "terminal", Label: a.T("availableInstallByName"),
-			OnClick: func() { a.askInstallName(d.name, known, hasKnown, "") },
+		return nil
+	}
+	mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapS), s.Align(s.Center), s.Margin(0, gapXL, gapS, gapXL)).Children(func() {
+		mui.Show(func() bool { return search() != nil }, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				current := profile.Choice{}
+				if choices := search(); choices != nil {
+					current, _ = choices.Choice(d.view.Get().Search)
+				}
+				label := ""
+				if choices := search(); choices != nil {
+					label = a.T("availableChoiceButton", "what", a.text(choices.Label), "choice", a.text(current.Name))
+				}
+				return kit.ButtonSpec{
+					ID: "choose-search", Kind: kit.TonalButton, Icon: "registry", Label: label, OnClick: func() { a.chooseSearch(d) },
+				}
+			}).Style(s.Shrink(1))
+		})
+		kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID: "install-by-name", Kind: kit.TextButton, Icon: "terminal", Label: a.T("availableInstallByName"),
+				OnClick: func() {
+					known, hasKnown := d.controller.Profile()
+					a.askInstallName(d.name, known, hasKnown, "")
+				},
+			}
 		})
 	})
 }
@@ -73,46 +89,52 @@ func (a *App) availableActions(k kit.Ctx, d *detailState) {
 // the plugin finds, where it can look, and those that the profiles find where
 // other tools install them.
 func (a *App) detectedSection(k kit.Ctx, d *detailState) {
-	controller := d.controller
+	em := a.mirror.env(d.model)
 	// What the plugin can do is known once its files are.
-	if _, known := controller.Files.Value(); !known || d.model.Vfox.Availability() != state.VfoxReady {
-		return
-	}
-	d.model.System.EnsureInstalls()
-	others := a.otherInstalls(d)
-	canDetect := controller.CanDetect()
-	if !canDetect && len(others) == 0 {
-		return
-	}
-	detected := controller.Detected
-	if canDetect && !detected.HasValue() && detected.Error() == nil && !detected.IsLoading() {
-		detected.EnsureLoaded()
-	}
-	mui.Column(k.Context).Padding(0, gapXL, 0, gapXL).Children(func() {
-		kit.GroupHeader(k, a.T("detectTitle"), func() {
-			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "detect-again", Icon: "refresh", Tooltip: a.T("actionRefresh"), Disabled: canDetect && detected.IsLoading(),
-				OnClick: func() {
-					if canDetect {
-						detected.Load()
-					}
-					d.model.System.RescanInstalls()
-				},
-			})
-		})
-		if canDetect {
-			a.detectedList(k, d, nil, len(others) > 0)
+	looks := func() bool { return d.view.Get().Files.Has && em.vfox.Get().Availability == state.VfoxReady }
+	mui.Watch(looks, func(looks, _ bool) {
+		if looks {
+			d.model.System.EnsureInstalls()
 		}
-		a.otherList(k, d, others, nil)
-		a.skippedList(k, d)
+	})
+	canDetect := func() bool { return d.view.Get().CanDetect }
+	mui.Watch(func() bool {
+		detected := d.view.Get().Detected
+		return looks() && canDetect() && !detected.Has && detected.Err == nil && !detected.Loading
+	}, func(load, _ bool) {
+		if load {
+			d.controller.Detected.EnsureLoaded()
+		}
+	})
+	others := func() []foundSDK { return a.otherInstalls(d) }
+	mui.Show(func() bool { return looks() && (canDetect() || len(others()) > 0) }, func() {
+		mui.Column().Style(s.Padding(0, gapXL, 0, gapXL)).Children(func() {
+			kit.GroupHeader(k, func() string { return a.T("detectTitle") }, func() {
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					return kit.IconButtonSpec{
+						ID: "detect-again", Icon: "refresh", Tooltip: a.T("actionRefresh"),
+						Disabled: canDetect() && d.view.Get().Detected.Loading,
+						OnClick: func() {
+							if d.controller.CanDetect() {
+								d.controller.Detected.Load()
+							}
+							d.model.System.RescanInstalls()
+						},
+					}
+				})
+			})
+			mui.Show(canDetect, func() { a.detectedList(k, d, nil, func() bool { return len(others()) > 0 }) })
+			a.otherList(k, d, others, nil)
+			a.skippedList(k, d)
+		})
 	})
 }
 
 // otherInstalls are the installs besides those of vfox of the plugin that it does
-// not find itself.
+// not find itself, which a binding follows.
 func (a *App) otherInstalls(d *detailState) []foundSDK {
 	var others []foundSDK
-	for _, sdk := range d.model.System.Snapshot().Outside {
+	for _, sdk := range a.mirror.env(d.model).system.Get().Outside {
 		if sdk.Plugin != d.name || !sdk.Added {
 			continue
 		}
@@ -127,70 +149,103 @@ func (a *App) otherInstalls(d *detailState) []foundSDK {
 
 // otherList lists installs that the plugin does not find itself, each with what
 // links it; chosen runs after one was.
-func (a *App) otherList(k kit.Ctx, d *detailState, others []foundSDK, chosen func()) {
-	if len(others) == 0 {
-		return
-	}
-	kit.GroupHeader(k, a.T("systemByOtherTools"), nil)
-	items := make([]kit.ListItemSpec, len(others))
-	for i, f := range others {
-		items[i] = a.installItem(k, d.model, f, false, false, chosen)
-	}
-	kit.ListGroup(k, items...)
+func (a *App) otherList(k kit.Ctx, d *detailState, others func() []foundSDK, chosen func()) {
+	mui.Show(func() bool { return len(others()) > 0 }, func() {
+		kit.GroupHeader(k, func() string { return a.T("systemByOtherTools") }, nil)
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			list := others()
+			items := make([]kit.ListItemSpec, len(list))
+			for i, f := range list {
+				items[i] = a.installItem(k, d.model, f, nil, false, chosen)
+			}
+			return items
+		})
+	})
 }
 
 // detectedList is what the plugin found: each can be linked; chosen runs after
 // one was. Where others were found besides, it says nothing of finding nothing.
-func (a *App) detectedList(k kit.Ctx, d *detailState, chosen func(), others bool) {
+func (a *App) detectedList(k kit.Ctx, d *detailState, chosen func(), others func() bool) {
 	cs := k.Colors()
-	detected := d.controller.Detected
-	found, known := detected.Value()
-	switch {
-	case !known && detected.Error() == nil:
-		mui.Row(k.Context).Gap(gapM).AlignItems(mui.Center).Padding(gapS, gapL).Children(func() {
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "detecting", Size: 32, Label: a.T("detectLoading")})
-			kit.Label(k, a.T("detectLoading"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Grow(1).Shrink(1)
-		})
-	case !known:
-		kit.Label(k, a.vfoxDetectError(detected.Error()), kit.Type(kit.BodyMedium), cs.Error, kit.Breakable()).Padding(gapS, gapL)
-	case len(found) == 0 && others:
-	case len(found) == 0:
-		mui.Row(k.Context).Wrap().Gap(gapM).GapY(gapS).AlignItems(mui.Center).Padding(gapS, gapL).Children(func() {
-			kit.Label(k, a.T("detectNone"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
-			// The dialog that links one offers the folder with its actions.
-			if chosen == nil {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "detect-folder", Kind: kit.TextButton, Icon: "folder", Label: a.T("detectChooseFolder"),
-					OnClick: func() { a.askLinkPath(d.name) },
+	type shape int
+	const (
+		looking shape = iota
+		failed
+		silent
+		none
+		found
+	)
+	mui.DynamicOn(func() shape {
+		detected := d.view.Get().Detected
+		switch {
+		case !detected.Has && detected.Err == nil:
+			return looking
+		case !detected.Has:
+			return failed
+		case len(detected.Value) == 0 && others():
+			return silent
+		case len(detected.Value) == 0:
+			return none
+		}
+		return found
+	}, func(now shape) {
+		switch now {
+		case looking:
+			mui.Row().Style(s.Gap(gapM), s.Align(s.Center), s.Padding(gapS, gapL)).Children(func() {
+				kit.LoadingIndicator(k, func() kit.LoadingSpec {
+					return kit.LoadingSpec{ID: "detecting", Size: 32, Label: a.T("detectLoading")}
 				})
-			}
-		})
-	default:
-		mui.Column(k.Context).Gap(hairline).Children(func() {
-			for i, install := range found {
-				subtitle := install.Path
-				if install.Note != "" {
-					subtitle += " · " + install.Note
+				kit.Label(k, func() string { return a.T("detectLoading") }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).
+					Style(s.Grow(1), s.Shrink(1))
+			})
+		case failed:
+			kit.Label(k, func() string { return a.vfoxDetectError(d.view.Get().Detected.Err) }, kit.Type(kit.BodyMedium), cs.Error,
+				kit.Breakable()).Style(s.Padding(gapS, gapL))
+		case none:
+			mui.Row().Style(s.Wrap(true), s.Gap(gapM), s.GapY(gapS), s.Align(s.Center), s.Padding(gapS, gapL)).Children(func() {
+				kit.Label(k, func() string { return a.T("detectNone") }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
+				// The dialog that links one offers the folder with its actions.
+				if chosen == nil {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "detect-folder", Kind: kit.TextButton, Icon: "folder", Label: a.T("detectChooseFolder"),
+							OnClick: func() { a.askLinkPath(d.name) },
+						}
+					})
 				}
-				// A row is keyed by the folder of its install: two installs may have one version.
-				kit.ListItem(k, kit.ListItemSpec{
-					ID: "found:" + install.Path, Title: install.Version, Subtitle: subtitle, SubtitleLines: 4,
-					Position: kit.PositionOf(i, len(found)), Leading: icon(k, "detect"), Wrap: a.itemWraps(),
-					Trailing: func() {
-						kit.Button(k, kit.ButtonSpec{
-							ID: "link:" + install.Path, Kind: kit.TonalButton, Icon: "link", Label: a.T("detectLink"),
-							OnClick: func() {
-								if chosen != nil {
-									chosen()
+			})
+		case found:
+			kit.ListGroup(k, func() []kit.ListItemSpec {
+				list := d.view.Get().Detected.Value
+				items := make([]kit.ListItemSpec, len(list))
+				for i, install := range list {
+					subtitle := install.Path
+					if install.Note != "" {
+						subtitle += " · " + install.Note
+					}
+					// A row is keyed by the folder of its install: two installs may have one version.
+					items[i] = kit.ListItemSpec{
+						ID: "found:" + install.Path, Title: install.Version, Subtitle: subtitle, SubtitleLines: 4,
+						Leading: icon(k, "detect"), Wrap: a.itemWraps(),
+						Trailing: func() {
+							kit.Button(k, func() kit.ButtonSpec {
+								return kit.ButtonSpec{
+									ID: "link:" + install.Path, Kind: kit.TonalButton, Icon: "link", Label: a.T("detectLink"),
+									OnClick: func() {
+										if chosen != nil {
+											chosen()
+										}
+										a.linkOne(d.model, detectedSDK(d.name, install))
+									},
 								}
-								a.linkOne(d.model, detectedSDK(d.name, install))
-							},
-						})
-					},
-				})
-			}
-		})
-	}
+							})
+						},
+					}
+				}
+				return items
+			})
+		}
+	})
 }
 
 // detectedSDK is what the plugin that is added as name found.
@@ -203,23 +258,25 @@ func detectedSDK(name string, install vfox.DetectedInstall) foundSDK {
 
 // skippedList lists what the plugin finds and vfox leaves out, with why.
 func (a *App) skippedList(k kit.Ctx, d *detailState) {
-	skipped := d.controller.Skipped()
-	if len(skipped) == 0 {
-		return
-	}
-	kit.GroupHeader(k, a.T("systemSkipped"), nil)
-	items := make([]kit.ListItemSpec, len(skipped))
-	for i, s := range skipped {
-		items[i] = a.skippedItem(k, d.name, s)
-	}
-	kit.ListGroup(k, items...)
+	skipped := func() []vfox.SkippedInstall { return d.view.Get().Skipped }
+	mui.Show(func() bool { return len(skipped()) > 0 }, func() {
+		kit.GroupHeader(k, func() string { return a.T("systemSkipped") }, nil)
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			list := skipped()
+			items := make([]kit.ListItemSpec, len(list))
+			for i, each := range list {
+				items[i] = a.skippedItem(k, d.name, each)
+			}
+			return items
+		})
+	})
 }
 
 // askLinkExisting links an SDK that is on the machine already: one that the
 // plugin finds, or the folder that the person chooses, which is all that there is
 // for a plugin that cannot look.
 func (a *App) askLinkExisting(d *detailState) {
-	if d.model.Vfox.Availability() != state.VfoxReady || !d.controller.CanDetect() && len(a.otherInstalls(d)) == 0 {
+	if d.model.Vfox.Availability() != state.VfoxReady || !d.controller.CanDetect() && len(mui.Untrack(func() []foundSDK { return a.otherInstalls(d) })) == 0 {
 		a.askLinkPath(d.name)
 		return
 	}
@@ -227,59 +284,90 @@ func (a *App) askLinkExisting(d *detailState) {
 		d.controller.Detected.Load()
 	}
 	a.env.ShowDialog("link-existing", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
+		others := func() []foundSDK { return a.otherInstalls(d) }
 		return kit.DialogSpec{
-			Icon: "link", Title: a.T("linkExistingTitle", "name", d.name), MaxWidth: 560,
+			Icon: "link", TitleFunc: func() string { return a.T("linkExistingTitle", "name", d.name) }, MaxWidth: 560,
 			Content: func() {
-				others := a.otherInstalls(d)
-				if d.controller.CanDetect() {
-					a.detectedList(k, d, closeDialog, len(others) > 0)
-				}
+				mui.Show(func() bool { return d.view.Get().CanDetect }, func() {
+					a.detectedList(k, d, closeDialog, func() bool { return len(others()) > 0 })
+				})
 				a.otherList(k, d, others, closeDialog)
 				a.skippedList(k, d)
 				// The folder of an install that the plugin did not find is the last of
 				// the choices, where a window that is short scrolls to it.
-				mui.Row(k.Context).Margin(gapM, 0, 0, 0).Children(func() {
-					kit.Button(k, kit.ButtonSpec{ID: "choose-folder", Kind: kit.TextButton, Icon: "folder", Label: a.T("detectChooseFolder"), OnClick: func() {
-						closeDialog()
-						a.askLinkPath(d.name)
-					}})
+				mui.Row().Style(s.Margin(gapM, 0, 0, 0)).Children(func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "choose-folder", Kind: kit.TextButton, Icon: "folder", Label: a.T("detectChooseFolder"), OnClick: func() {
+							closeDialog()
+							a.askLinkPath(d.name)
+						}}
+					})
 				})
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+					})
 				},
 			},
 		}
 	})
 }
 
+// facetChip is a chip of the row of the facets: the label of a group, a value of it, or the button that clears them.
+type facetChip struct {
+	group, value string
+	label        bool
+}
+
 // facetRow shows the filter chips of the listed versions: the channels of Flutter,
 // LTS and JavaFX, the architectures. A chip narrows the list; the chips of one
 // group are alternatives, and the groups narrow each other.
-func (a *App) facetRow(k kit.Ctx, controller *state.SdkDetailController) {
-	groups := controller.Groups()
-	if len(groups) == 0 {
-		return
-	}
+func (a *App) facetRow(k kit.Ctx, d *detailState) {
 	cs := k.Colors()
-	selection := controller.Selection()
-	mui.Row(k.Context).Wrap().Gap(gapS).GapY(gapS).AlignItems(mui.Center).Margin(0, gapXL, gapM, gapXL).Children(func() {
-		for _, group := range groups {
-			kit.Label(k, a.text(group.Label), kit.Type(kit.LabelLarge), cs.OnSurfaceVariant).Margin(0, gapXS, 0, 0)
+	controller := d.controller
+	chips := func() []facetChip {
+		var list []facetChip
+		for _, group := range d.view.Get().Groups {
+			list = append(list, facetChip{group: group.ID, label: true})
 			for _, chip := range group.Chips {
-				id, value := group.ID, chip.Value
-				kit.FilterChip(k, kit.ChipSpec{
-					ID: "facet:" + id + ":" + value, Label: value, Selected: selection.Has(id, value),
-					OnClick: func() { controller.ToggleFacet(id, value) },
-				})
+				list = append(list, facetChip{group: group.ID, value: chip.Value})
 			}
 		}
-		if !selection.Empty() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "clear-facets", Kind: kit.TextButton, Label: a.T("availableClearFilters"), OnClick: controller.ClearFacets,
-			})
+		return list
+	}
+	groupLabel := func(id string) string {
+		for _, group := range d.view.Get().Groups {
+			if group.ID == id {
+				return a.text(group.Label)
+			}
 		}
+		return ""
+	}
+	mui.Show(func() bool { return len(d.view.Get().Groups) > 0 }, func() {
+		mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapS), s.Align(s.Center), s.Margin(0, gapXL, gapM, gapXL)).Children(func() {
+			mui.For(chips, func(chip facetChip) facetChip { return chip }, func(chip facetChip) {
+				if chip.label {
+					kit.Label(k, func() string { return groupLabel(chip.group) }, kit.Type(kit.LabelLarge), cs.OnSurfaceVariant).
+						Style(s.Margin(0, gapXS, 0, 0))
+					return
+				}
+				kit.FilterChip(k, func() kit.ChipSpec {
+					return kit.ChipSpec{
+						ID: "facet:" + chip.group + ":" + chip.value, Label: chip.value, Selected: d.view.Get().Selection.Has(chip.group, chip.value),
+						OnClick: func() { controller.ToggleFacet(chip.group, chip.value) },
+					}
+				})
+			})
+			mui.Show(func() bool { return !d.view.Get().Selection.Empty() }, func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID: "clear-facets", Kind: kit.TextButton, Label: a.T("availableClearFilters"), OnClick: controller.ClearFacets,
+					}
+				})
+			})
+		})
 	})
 }
 
@@ -293,58 +381,83 @@ func (a *App) chooseSearch(d *detailState) {
 	if !hasKnown || search == nil {
 		return
 	}
-	var query string
-	var list mui.ListState
 	a.env.ShowDialog("choose-search", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
-		var visible []profile.Choice
-		for _, choice := range search.Choices {
-			if choice.Matches(query) {
-				visible = append(visible, choice)
-			}
-		}
-		list.Key = func(i int) any { return "choice:" + visible[i].Value }
-		current := controller.Search()
-		return kit.DialogSpec{
-			Icon: "registry", Title: a.text(search.Label), MaxWidth: 560, Tall: true,
-			Content: func() {
-				kit.TextField(k, kit.TextFieldSpec{
-					ID: "query", Hint: a.T("searchChooseHint"), LeadingIcon: "search", Dense: true, AutoFocus: true, Text: &query,
-				}).Margin(0, 0, gapM, 0)
-				if len(visible) == 0 {
-					kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: a.T("searchChooseEmpty")}).Grow(1)
-					return
+		query := mui.NewSignal("")
+		visible := mui.NewMemoFunc(func() []profile.Choice {
+			var visible []profile.Choice
+			for _, choice := range search.Choices {
+				if choice.Matches(query.Get()) {
+					visible = append(visible, choice)
 				}
-				mui.List(k.Context, &list, len(visible), func(i int) {
-					choice := visible[i]
-					selected := choice.Value == current
-					details := []string{a.text(choice.Maker), choice.Value}
-					if a.text(choice.Maker) == "" {
-						details = details[1:]
+			}
+			return visible
+		}, nil)
+		values := func() []string {
+			list := make([]string, 0, len(visible.Get()))
+			for _, choice := range visible.Get() {
+				list = append(list, choice.Value)
+			}
+			return list
+		}
+		return kit.DialogSpec{
+			Icon: "registry", TitleFunc: func() string { return a.text(search.Label) }, MaxWidth: 560, Tall: true,
+			Content: func() {
+				kit.TextField(k, func() kit.TextFieldSpec {
+					return kit.TextFieldSpec{
+						ID: "query", Hint: a.T("searchChooseHint"), LeadingIcon: "search", Dense: true, AutoFocus: true, Text: query,
 					}
-					kit.ListItem(k, kit.ListItemSpec{
-						ID: "choice:" + choice.Value, Title: a.text(choice.Name), Subtitle: strings.Join(details, " · "),
-						Position: kit.PositionOf(i, len(visible)), Selected: selected,
-						Leading: func(foreground mui.Color) {
-							if selected {
-								kit.Icon(k, "check", 24, foreground, 0)
-							} else {
-								kit.Gap(k, 24, 0)
-							}
-						},
-						Trailing: func() {
-							if choice.Value == search.Default {
-								kit.Tag(k, kit.TagSpec{Label: a.T("searchChoiceDefault")})
-							}
-						},
-						OnClick: func() {
-							closeDialog()
-							a.applySearch(d, choice.Value)
-						},
-					}).Margin(0, 0, hairline, 0)
-				}).Grow(1)
+				}).Style(s.Margin(0, 0, gapM, 0))
+				mui.Show(func() bool { return len(visible.Get()) == 0 }, func() {
+					kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: a.T("searchChooseEmpty")} }).
+						Style(s.Grow(1))
+				}, func() {
+					// The choices are few: they are a column that scrolls, which is as wide as they are, and the dialog with it, as
+					// with mygo 0.11. A List of mygo 1.0 gives what holds it no width of its own, and the dialog was at its least.
+					mui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+						mui.Column().Children(func() {
+							mui.For(values, func(value string) string { return value }, func(value string) {
+								choice := func() profile.Choice {
+									for _, choice := range search.Choices {
+										if choice.Value == value {
+											return choice
+										}
+									}
+									return profile.Choice{Value: value}
+								}
+								selected := func() bool { return value == d.view.Get().Search }
+								kit.ListItem(k, func() kit.ListItemSpec {
+									now := choice()
+									details := []string{a.text(now.Maker), now.Value}
+									if a.text(now.Maker) == "" {
+										details = details[1:]
+									}
+									list := values()
+									return kit.ListItemSpec{
+										ID: "choice:" + value, Title: a.text(now.Name), Subtitle: strings.Join(details, " · "),
+										Position: kit.PositionOf(indexOf(list, value), len(list)), Selected: selected(),
+										Leading: func(foreground func() kit.Color) {
+											mui.Show(selected, func() { kit.Icon(k, "check", 24, foreground, 0) }, func() { kit.Gap(k, 24, 0) })
+										},
+										Trailing: func() {
+											if value == search.Default {
+												kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: a.T("searchChoiceDefault")} })
+											}
+										},
+										OnClick: func() {
+											closeDialog()
+											a.applySearch(d, value)
+										},
+									}
+								}).Style(s.Margin(0, 0, hairline, 0))
+							})
+						})
+					})
+				})
 			},
 			Actions: []func(){func() {
-				kit.Button(k, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: closeDialog})
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: closeDialog}
+				})
 			}},
 		}
 	})
@@ -358,9 +471,9 @@ func (a *App) applySearch(d *detailState, value string) {
 		return
 	}
 	a.settingsSaved()
-	d.available = mui.ListState{}
+	// The versions of another search are another list, which starts at its top.
+	d.scroll.ScrollTo(0, 0)
 	d.controller.Versions.EnsureLoaded()
-	a.invalidate()
 }
 
 // askInstallName installs a version by the name that the user types, which vfox
@@ -368,75 +481,89 @@ func (a *App) applySearch(d *detailState, value string) {
 // release of a Flutter channel, `21-tem` for the newest Temurin 21. The names
 // that the profile suggests are chips that fill the field.
 func (a *App) askInstallName(name string, p profile.Profile, hasProfile bool, initial string) {
-	text, problem := initial, ""
-	useAfter := false
-	guide := ""
-	if hasProfile {
-		guide = a.text(p.Guide)
-	}
+	model := a.model()
 	a.env.ShowDialog("install-by-name", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		cs := k.Colors()
-		submit := func(use bool) func() {
-			return func() {
-				spec := strings.TrimSpace(text)
-				switch {
-				case spec == "":
-					problem = a.T("installNameRequired")
-				case strings.HasPrefix(spec, "-") || strings.ContainsAny(spec, " \t\r\n@"):
-					problem = a.T("installNameInvalid")
-				default:
-					var command vfox.VfoxCommand
-					var err error
-					if use {
-						command, err = a.model().Cli.InstallWithOptions(name, spec, vfox.InstallOptions{Use: true})
-					} else {
-						command, err = a.model().Cli.Install(name, spec)
-					}
-					if err != nil {
-						problem = a.T("installNameInvalid")
-						return
-					}
-					closeDialog()
-					a.run(command, nil)
-					a.navigate(destTasks)
+		text, problem := mui.NewSignal(initial), mui.NewSignal("")
+		useAfter := mui.NewSignal(false)
+		submit := func() {
+			spec := strings.TrimSpace(text.Peek())
+			switch {
+			case spec == "":
+				problem.Set(a.T("installNameRequired"))
+			case strings.HasPrefix(spec, "-") || strings.ContainsAny(spec, " \t\r\n@"):
+				problem.Set(a.T("installNameInvalid"))
+			default:
+				var command vfox.VfoxCommand
+				var err error
+				if useAfter.Peek() {
+					command, err = model.Cli.InstallWithOptions(name, spec, vfox.InstallOptions{Use: true})
+				} else {
+					command, err = model.Cli.Install(name, spec)
 				}
+				if err != nil {
+					problem.Set(a.T("installNameInvalid"))
+					return
+				}
+				closeDialog()
+				a.runIn(model, command, nil)
+				a.navigate(destTasks)
 			}
 		}
+		meaning := func() string {
+			for _, shorthand := range p.Shorthands {
+				if strings.TrimSpace(text.Get()) == shorthand.Name {
+					return a.text(shorthand.Meaning)
+				}
+			}
+			return ""
+		}
 		return kit.DialogSpec{
-			Icon: "terminal", Title: a.T("installNameTitle", "name", name), MaxWidth: 560,
+			Icon: "terminal", TitleFunc: func() string { return a.T("installNameTitle", "name", name) }, MaxWidth: 560,
 			Content: func() {
-				kit.TextField(k, kit.TextFieldSpec{
-					ID: "name", Label: a.T("installNameField"), Helper: guide, Error: problem,
-					AutoFocus: true, Text: &text, Monospace: true, OnSubmit: func(string) { submit(useAfter)() },
-					OnChange: func(string) { problem = "" },
+				kit.TextField(k, func() kit.TextFieldSpec {
+					guide := ""
+					if hasProfile {
+						guide = a.text(p.Guide)
+					}
+					return kit.TextFieldSpec{
+						ID: "name", Label: a.T("installNameField"), Helper: guide, Error: problem.Get(),
+						AutoFocus: true, Text: text, Monospace: true, OnSubmit: func(string) { submit() },
+						OnChange: func(string) { problem.Set("") },
+					}
 				})
 				if hasProfile && len(p.Shorthands) > 0 {
-					kit.Label(k, a.T("installNameExamples"), kit.Type(kit.LabelLarge), cs.OnSurfaceVariant).Margin(gapL, 0, gapS, 0)
-					meaning := ""
-					mui.Row(k.Context).Wrap().Gap(gapS).GapY(gapS).Children(func() {
+					kit.Label(k, func() string { return a.T("installNameExamples") }, kit.Type(kit.LabelLarge), cs.OnSurfaceVariant).
+						Style(s.Margin(gapL, 0, gapS, 0))
+					mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapS)).Children(func() {
 						for _, shorthand := range p.Shorthands {
-							chosen := strings.TrimSpace(text) == shorthand.Name
-							if chosen {
-								meaning = a.text(shorthand.Meaning)
-							}
-							kit.FilterChip(k, kit.ChipSpec{
-								ID: "shorthand:" + shorthand.Name, Label: shorthand.Name, Selected: chosen,
-								OnClick: func() { text, problem = shorthand.Name, "" },
+							kit.FilterChip(k, func() kit.ChipSpec {
+								return kit.ChipSpec{
+									ID: "shorthand:" + shorthand.Name, Label: shorthand.Name, Selected: strings.TrimSpace(text.Get()) == shorthand.Name,
+									OnClick: func() {
+										text.Set(shorthand.Name)
+										problem.Set("")
+									},
+								}
 							})
 						}
 					})
-					if meaning != "" {
-						kit.Label(k, meaning, kit.Type(kit.BodyMedium), cs.OnSurface).Margin(gapM, 0, 0, 0)
-					}
+					mui.Show(func() bool { return meaning() != "" }, func() {
+						kit.Label(k, meaning, kit.Type(kit.BodyMedium), cs.OnSurface).Style(s.Margin(gapM, 0, 0, 0))
+					})
 				}
-				a.switchRow(k, "use-after", a.T("installUseAfter"), useAfter, func(on bool) { useAfter = on })
+				a.switchRow(k, "use-after", func() string { return a.T("installUseAfter") }, useAfter.Get, func(on bool) { useAfter.Set(on) })
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "install", Label: a.T("versionInstall"), OnClick: submit(useAfter)})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "install", Label: a.T("versionInstall"), OnClick: submit}
+					})
 				},
 			},
 		}
@@ -445,11 +572,11 @@ func (a *App) askInstallName(name string, p profile.Profile, hasProfile bool, in
 
 // switchRow is a switch of a dialog with its label in front of it: the label is the text of the row, and
 // names the switch for assistive technology.
-func (a *App) switchRow(k kit.Ctx, id, label string, on bool, change func(bool)) {
+func (a *App) switchRow(k kit.Ctx, id string, label func() string, on func() bool, change func(bool)) {
 	cs := k.Colors()
-	mui.Row(k.Context).AlignItems(mui.Center).Gap(gapM).Margin(gapL, 0, 0, 0).Children(func() {
-		kit.Label(k, label, kit.Type(kit.BodyLarge), cs.OnSurface).Grow(1)
-		kit.Switch(k, kit.SwitchSpec{ID: id, On: on, Label: label, OnChange: change})
+	mui.Row().Style(s.Align(s.Center), s.Gap(gapM), s.Margin(gapL, 0, 0, 0)).Children(func() {
+		kit.Label(k, label, kit.Type(kit.BodyLarge), cs.OnSurface).Style(s.Grow(1))
+		kit.Switch(k, func() kit.SwitchSpec { return kit.SwitchSpec{ID: id, On: on(), Label: label(), OnChange: change} })
 	})
 }
 
@@ -460,25 +587,28 @@ func (a *App) askLinkPath(name string) { a.askLink(a.model(), name, "", "", "") 
 // askLink is askLinkPath in the environment of model, starting with a version and
 // a directory, and with what keeps them from being linked.
 func (a *App) askLink(model *state.EnvModel, name, version, path, problem string) {
-	force := false
-	versionProblem, pathProblem := problem, ""
-	// checking says that vfox is asked about the name, and closed that the dialog
-	// is gone, so that what it answers comes too late.
-	checking, closed := false, false
 	a.env.ShowDialog("link-manual", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
+		versionText, pathText := mui.NewSignal(version), mui.NewSignal(path)
+		force := mui.NewSignal(false)
+		versionProblem, pathProblem := mui.NewSignal(problem), mui.NewSignal("")
+		// checking says that vfox is asked about the name, and closed that the dialog
+		// is gone, so that what it answers comes too late.
+		checking := mui.NewSignal(false)
+		closed := false
 		submit := func() {
-			if checking {
+			if checking.Peek() {
 				return
 			}
-			versionProblem, pathProblem = "", ""
-			trimmedVersion, trimmedPath := strings.TrimSpace(version), strings.TrimSpace(path)
+			versionProblem.Set("")
+			pathProblem.Set("")
+			trimmedVersion, trimmedPath := strings.TrimSpace(versionText.Peek()), strings.TrimSpace(pathText.Peek())
 			if trimmedVersion == "" || strings.HasPrefix(trimmedVersion, "-") || strings.ContainsAny(trimmedVersion, " \t\r\n@") {
-				versionProblem = a.T("installNameInvalid")
+				versionProblem.Set(a.T("installNameInvalid"))
 			}
 			if trimmedPath == "" {
-				pathProblem = a.T("installNameRequired")
+				pathProblem.Set(a.T("installNameRequired"))
 			}
-			if versionProblem != "" || pathProblem != "" {
+			if versionProblem.Peek() != "" || pathProblem.Peek() != "" {
 				return
 			}
 			if model.Vfox.Availability() == state.VfoxOutdated {
@@ -486,21 +616,21 @@ func (a *App) askLink(model *state.EnvModel, name, version, path, problem string
 				return
 			}
 			// vfox is asked whether the name can be linked, in the background.
-			checking = true
-			replace := force
+			checking.Set(true)
+			replace := force.Peek()
 			go func() {
 				_, err := model.Link(name, trimmedVersion, trimmedPath, replace)
 				a.post(func() {
-					checking = false
 					if closed {
 						return
 					}
+					checking.Set(false)
 					var linkProblem *state.LinkNameError
 					switch {
 					case errors.As(err, &linkProblem):
-						versionProblem = a.linkProblem(linkProblem)
+						versionProblem.Set(a.linkProblem(linkProblem))
 					case err != nil:
-						versionProblem = describeError(err)
+						versionProblem.Set(describeError(err))
 					default:
 						closeDialog()
 						a.navigate(destTasks)
@@ -510,44 +640,53 @@ func (a *App) askLink(model *state.EnvModel, name, version, path, problem string
 		}
 		return kit.DialogSpec{
 			OnClose: func() { closed = true },
-			Icon:    "link", Title: a.T("linkPathTitle", "name", name), MaxWidth: 560,
+			Icon:    "link", TitleFunc: func() string { return a.T("linkPathTitle", "name", name) }, MaxWidth: 560,
 			Content: func() {
-				kit.TextField(k, kit.TextFieldSpec{
-					ID: "version", Label: a.T("linkVersionField"), Hint: a.T("linkVersionHint"), Error: versionProblem,
-					AutoFocus: true, Text: &version, Monospace: true, OnSubmit: func(string) { submit() },
-					OnChange: func(string) { versionProblem = "" },
+				kit.TextField(k, func() kit.TextFieldSpec {
+					return kit.TextFieldSpec{
+						ID: "version", Label: a.T("linkVersionField"), Hint: a.T("linkVersionHint"), Error: versionProblem.Get(),
+						AutoFocus: true, Text: versionText, Monospace: true, OnSubmit: func(string) { submit() },
+						OnChange: func(string) { versionProblem.Set("") },
+					}
 				})
 				// The button that browses is beside the field, as in the other dialogs that ask for a directory, and under it where the
 				// room is short: a label that rests in a field has the room of the field, and not what a button at its end leaves.
-				mui.Row(k.Context).Wrap().Gap(gapS).AlignItems(mui.Start).Margin(gapM, 0, 0, 0).Children(func() {
-					kit.TextField(k, kit.TextFieldSpec{
-						ID: "path", Label: a.T("linkPathField"), Helper: a.T("linkPathHelp"), Error: pathProblem,
-						Text: &path, Monospace: true, OnSubmit: func(string) { submit() },
-						OnChange: func(string) { pathProblem = "" },
-					}).Grow(1).Shrink(1).Basis(scaled(k, 200))
+				mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.Align(s.Start), s.Margin(gapM, 0, 0, 0)).Children(func() {
+					kit.TextField(k, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID: "path", Label: a.T("linkPathField"), Helper: a.T("linkPathHelp"), Error: pathProblem.Get(),
+							Text: pathText, Monospace: true, OnSubmit: func(string) { submit() },
+							OnChange: func(string) { pathProblem.Set("") },
+						}
+					}).Style(s.Grow(1), s.Shrink(1), s.Basis(func() float32 { return scaled(k, 200) }))
 					if !canBrowse(model) {
 						return
 					}
 					a.browseButton(k, func() {
-						a.choosePath(model, chooseOptions{Title: a.T("linkPathField"), Initial: strings.TrimSpace(path), Directory: true},
-							func(picked string) { path, pathProblem = picked, "" },
-							func() {
-								pathProblem = a.T("environmentPathHidden", "name", a.environmentName(a.environmentInfo(model)))
-							})
-					}).Margin(gapS, 0, 0, 0)
+						a.choosePath(model, chooseOptions{Title: a.T("linkPathField"), Initial: strings.TrimSpace(pathText.Peek()), Directory: true},
+							func(picked string) {
+								pathText.Set(picked)
+								pathProblem.Set("")
+							},
+							func() { pathProblem.Set(a.T("environmentPathHidden", "name", a.modelName(model))) })
+					}).Style(s.Margin(gapS, 0, 0, 0))
 				})
-				a.switchRow(k, "force", a.T("linkForce"), force, func(on bool) { force = on })
+				a.switchRow(k, "force", func() string { return a.T("linkForce") }, force.Get, func(on bool) { force.Set(on) })
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+					})
 				},
 				func() {
-					if checking {
+					mui.Show(checking, func() {
 						kit.LoadingIndicator(k, kit.LoadingSpec{ID: "linking", Size: 40})
-						return
-					}
-					kit.Button(k, kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "link", Label: a.T("linkConfirm"), OnClick: submit})
+					}, func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "link", Label: a.T("linkConfirm"), OnClick: submit}
+						})
+					})
 				},
 			},
 		}
@@ -557,13 +696,13 @@ func (a *App) askLink(model *state.EnvModel, name, version, path, problem string
 // optionsBody is the tab of what is particular to a plugin: how its version names
 // work, the environment variables that it reads, the version files that vfox reads
 // through it, the names that it takes besides the listed versions, notes and
-// documentation.
-func (a *App) optionsBody(k kit.Ctx, d *detailState) detailBody {
-	p, _ := d.controller.EffectiveProfile()
-	return single("options", func() {
-		mui.Column(k.Context).Padding(0, gapXL, gapXXL, gapXL).Children(func() {
-			a.variablesSection(k, p)
-			a.legacySection(k, p)
+// documentation. It is made again where the profile changes, as the files of the plugin are read.
+func (a *App) optionsBody(k kit.Ctx, d *detailState) {
+	mui.Column().Style(s.Padding(0, gapXL, gapXXL, gapXL)).Children(func() {
+		mui.DynamicOn(func() any { return d.view.Get().Effective }, func(any) {
+			p := mui.Untrack(func() profile.Profile { return d.view.Get().Effective })
+			a.variablesSection(k, d.model, p)
+			a.legacySection(k, d.model, p)
 			a.aliasSection(k, d)
 			a.tipsSection(k, p)
 			a.docsSection(k, p)
@@ -571,27 +710,29 @@ func (a *App) optionsBody(k kit.Ctx, d *detailState) detailBody {
 	})
 }
 
-// longText is the content of a list item that is a few sentences long.
-func (a *App) longText(k kit.Ctx, text string, style kit.TextStyle) func(mui.Color) {
-	return func(foreground mui.Color) { kit.Label(k, text, style, foreground) }
-}
-
-func (a *App) variablesSection(k kit.Ctx, p profile.Profile) {
+func (a *App) variablesSection(k kit.Ctx, model *state.EnvModel, p profile.Profile) {
 	if len(p.Variables) == 0 {
 		return
 	}
-	kit.GroupHeader(k, a.T("optionsVariables"), nil)
-	var items []kit.ListItemSpec
-	for _, variable := range p.Variables {
-		items = append(items, a.variableItem(k, p, variable))
-	}
-	kit.ListGroup(k, items...)
+	kit.GroupHeader(k, func() string { return a.T("optionsVariables") }, nil)
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		var items []kit.ListItemSpec
+		for _, variable := range p.Variables {
+			items = append(items, a.variableItem(k, model, p, variable))
+		}
+		return items
+	})
+}
+
+// pluginVariable is the value of an environment variable of the environment of model, which a binding follows.
+func (a *App) pluginVariable(model *state.EnvModel, key string) string {
+	return a.mirror.settings.Get().Environment(model.ID()).ExtraEnvironment[key]
 }
 
 // variableItem is an environment variable of a plugin: a switch for one that is
-// on or off, and otherwise a button that changes it.
-func (a *App) variableItem(k kit.Ctx, p profile.Profile, variable profile.Variable) kit.ListItemSpec {
-	value := a.model().PluginVariable(variable.Key)
+// on or off, and otherwise a button that changes it. A binding makes it.
+func (a *App) variableItem(k kit.Ctx, model *state.EnvModel, p profile.Profile, variable profile.Variable) kit.ListItemSpec {
+	value := a.pluginVariable(model, variable.Key)
 	subtitle := a.T("optionsVariableUnset")
 	if value != "" {
 		subtitle = value
@@ -601,43 +742,57 @@ func (a *App) variableItem(k kit.Ctx, p profile.Profile, variable profile.Variab
 	}
 	item := kit.ListItemSpec{
 		ID: "variable:" + variable.Key, Wrap: a.itemWraps(),
-		TitleWidget: func(foreground mui.Color) {
-			mui.Row(k.Context).Wrap().Gap(gapS).Children(func() {
-				kit.Label(k, a.text(variable.Label), kit.Type(kit.BodyLarge), foreground)
+		TitleWidget: func(foreground func() kit.Color) {
+			titleWithTags(k, func() string { return a.text(variable.Label) }, kit.Type(kit.BodyLarge), foreground, func() []kit.TagSpec {
 				if variable.Advanced {
-					kit.Tag(k, kit.TagSpec{Label: a.T("optionsVariableAdvanced")})
+					return []kit.TagSpec{{Label: a.T("optionsVariableAdvanced")}}
 				}
+				return nil
 			})
 		},
 		Name: a.text(variable.Label),
-		SubtitleWidget: func(secondary mui.Color) {
-			mui.Column(k.Context).AlignItems(mui.Start).Children(func() {
+		SubtitleWidget: func(secondary func() kit.Color) {
+			mui.Column().Style(s.Align(s.Start)).Children(func() {
 				// The name of the variable is one word that has no space to break at, and the value is a few words or an address:
 				// both break where the room ends, at the size of the text of the system.
 				kit.Label(k, variable.Key, kit.Type(kit.BodyMedium), secondary, kit.Breakable())
-				kit.Label(k, subtitle, kit.Type(kit.BodyMedium), secondary, kit.Lines(2), kit.Breakable())
+				kit.Label(k, func() string {
+					value := a.pluginVariable(model, variable.Key)
+					if value == "" {
+						return a.T("optionsVariableUnset")
+					}
+					if preset, ok := variable.PresetFor(value); ok {
+						return a.text(preset.Name) + " · " + value
+					}
+					return value
+				}, kit.Type(kit.BodyMedium), secondary, kit.Lines(2), kit.Breakable())
 			})
 		},
 		Trailing: func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "change:" + variable.Key, Kind: kit.TonalButton, Label: a.T("optionsVariableChange"),
-				OnClick: func() { a.askVariable(p, variable) },
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "change:" + variable.Key, Kind: kit.TonalButton, Label: a.T("optionsVariableChange"),
+					OnClick: func() { a.askVariable(model, p, variable) },
+				}
 			})
 		},
 	}
+	_ = subtitle
 	if variable.Kind == profile.VariableToggle {
-		on := value == variable.On
+		on := func() bool { return a.pluginVariable(model, variable.Key) == variable.On }
 		toggle := func() {
 			next := variable.On
-			if on {
+			if mui.Untrack(on) {
 				next = variable.Off
 			}
-			a.setVariable(p, variable, next)
+			a.setVariable(model, p, variable, next)
 		}
 		// A switch is narrow: it stays at the end of the item.
 		item.Wrap = false
 		item.Trailing = func() {
-			kit.Switch(k, kit.SwitchSpec{ID: "toggle:" + variable.Key, On: on, Label: a.text(variable.Label), OnChange: func(bool) { toggle() }})
+			kit.Switch(k, func() kit.SwitchSpec {
+				return kit.SwitchSpec{ID: "toggle:" + variable.Key, On: on(), Label: a.text(variable.Label), OnChange: func(bool) { toggle() }}
+			})
 		}
 		item.OnClick = toggle
 	}
@@ -646,9 +801,9 @@ func (a *App) variableItem(k kit.Ctx, p profile.Profile, variable profile.Variab
 
 // setVariable sets a variable of a plugin to a value that it takes, after a
 // question for a value from a profile that the application does not ship.
-func (a *App) setVariable(p profile.Profile, variable profile.Variable, value string) {
+func (a *App) setVariable(model *state.EnvModel, p profile.Profile, variable profile.Variable, value string) {
 	apply := func() {
-		if err := a.model().SetPluginVariable(p, variable.Key, value); err != nil {
+		if err := model.SetPluginVariable(p, variable.Key, value); err != nil {
 			a.notify(describeError(err))
 			return
 		}
@@ -662,159 +817,182 @@ func (a *App) setVariable(p profile.Profile, variable profile.Variable, value st
 		return
 	}
 	a.confirm("variable-confirm", confirmation{
-		Title: a.T("variableConfirmTitle"), Icon: "warning",
-		Body:         a.T("variableConfirmBody", "key", variable.Key, "value", strings.TrimSpace(value)),
-		ConfirmLabel: a.T("variableConfirmAction"), OnConfirm: apply,
+		Title: a.says("variableConfirmTitle"), Icon: "warning",
+		Body:         a.says("variableConfirmBody", "key", variable.Key, "value", strings.TrimSpace(value)),
+		ConfirmLabel: a.says("variableConfirmAction"), OnConfirm: apply,
 	})
 }
 
 // askVariable sets an environment variable that the plugin reads: a mirror
 // address or a text that is typed or picked from the ones that were checked, or
 // one of the values of a choice.
-func (a *App) askVariable(p profile.Profile, variable profile.Variable) {
-	text, problem := a.model().PluginVariable(variable.Key), ""
+func (a *App) askVariable(model *state.EnvModel, p profile.Profile, variable profile.Variable) {
+	initial := model.PluginVariable(variable.Key)
 	a.env.ShowDialog("variable", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		cs := k.Colors()
+		text, problem := mui.NewSignal(initial), mui.NewSignal("")
 		submit := func() {
 			var invalid *profile.ValueError
-			switch err := variable.Validate(text); {
+			switch err := variable.Validate(text.Peek()); {
 			case errors.As(err, &invalid) && invalid.Reason == profile.ReasonChoice:
-				problem = a.T("variableInvalidChoice")
+				problem.Set(a.T("variableInvalidChoice"))
 			case errors.As(err, &invalid) && invalid.Reason == profile.ReasonText:
-				problem = a.T("variableInvalidText")
+				problem.Set(a.T("variableInvalidText"))
 			case err != nil:
-				problem = a.T("variableInvalidAddress")
+				problem.Set(a.T("variableInvalidAddress"))
 			default:
 				closeDialog()
-				a.setVariable(p, variable, text)
+				a.setVariable(model, p, variable, text.Peek())
 			}
 		}
 		return kit.DialogSpec{
-			Icon: "install", Title: a.text(variable.Label), MaxWidth: 560,
+			Icon: "install", TitleFunc: func() string { return a.text(variable.Label) }, MaxWidth: 560,
 			Content: func() {
-				kit.Label(k, a.text(variable.Help), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
-				kit.Label(k, variable.Key, kit.Type(kit.LabelMedium), cs.OnSurfaceVariant, kit.Monospace()).Margin(gapS, 0, 0, 0)
+				kit.Label(k, func() string { return a.text(variable.Help) }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
+				kit.Label(k, variable.Key, kit.Type(kit.LabelMedium), cs.OnSurfaceVariant, kit.Monospace()).Style(s.Margin(gapS, 0, 0, 0))
 				if variable.Kind == profile.VariableURL || variable.Kind == profile.VariableText {
-					label := a.T("variableAddress")
-					if variable.Kind == profile.VariableText {
-						label = a.T("variableValue")
-					}
-					kit.TextField(k, kit.TextFieldSpec{
-						ID: "value", Label: label, Hint: variable.Example, Error: problem, AutoFocus: true, Text: &text,
-						Monospace: true, OnSubmit: func(string) { submit() }, OnChange: func(string) { problem = "" },
-					}).Margin(gapL, 0, 0, 0)
-				} else if problem != "" {
-					kit.Label(k, problem, kit.Type(kit.BodySmall), cs.Error).Margin(gapS, 0, 0, 0)
+					kit.TextField(k, func() kit.TextFieldSpec {
+						label := a.T("variableAddress")
+						if variable.Kind == profile.VariableText {
+							label = a.T("variableValue")
+						}
+						return kit.TextFieldSpec{
+							ID: "value", Label: label, Hint: variable.Example, Error: problem.Get(), AutoFocus: true, Text: text,
+							Monospace: true, OnSubmit: func(string) { submit() }, OnChange: func(string) { problem.Set("") },
+						}
+					}).Style(s.Margin(gapL, 0, 0, 0))
+				} else {
+					mui.Show(func() bool { return problem.Get() != "" }, func() {
+						kit.Label(k, problem, kit.Type(kit.BodySmall), cs.Error).Style(s.Margin(gapS, 0, 0, 0))
+					})
 				}
-				kit.Label(k, a.T("variablePresets"), kit.Type(kit.LabelLarge), cs.OnSurfaceVariant).Margin(gapL, 0, gapS, 0)
-				mui.Row(k.Context).Wrap().Gap(gapS).GapY(gapS).Children(func() {
-					kit.FilterChip(k, kit.ChipSpec{
-						ID: "preset:default", Label: a.T("variableDefaultOption"), Selected: strings.TrimSpace(text) == "",
-						OnClick: func() { text, problem = "", "" },
+				kit.Label(k, func() string { return a.T("variablePresets") }, kit.Type(kit.LabelLarge), cs.OnSurfaceVariant).
+					Style(s.Margin(gapL, 0, gapS, 0))
+				mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapS)).Children(func() {
+					kit.FilterChip(k, func() kit.ChipSpec {
+						return kit.ChipSpec{
+							ID: "preset:default", Label: a.T("variableDefaultOption"), Selected: strings.TrimSpace(text.Get()) == "",
+							OnClick: func() {
+								text.Set("")
+								problem.Set("")
+							},
+						}
 					})
 					for _, preset := range variable.Presets {
-						kit.FilterChip(k, kit.ChipSpec{
-							ID: "preset:" + preset.Value, Label: a.text(preset.Name), Selected: strings.TrimSpace(text) == preset.Value,
-							OnClick: func() { text, problem = preset.Value, "" },
+						kit.FilterChip(k, func() kit.ChipSpec {
+							return kit.ChipSpec{
+								ID: "preset:" + preset.Value, Label: a.text(preset.Name), Selected: strings.TrimSpace(text.Get()) == preset.Value,
+								OnClick: func() {
+									text.Set(preset.Value)
+									problem.Set("")
+								},
+							}
 						})
 					}
 				})
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: a.T("actionSave"), OnClick: submit})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: a.T("actionSave"), OnClick: submit}
+					})
 				},
 			},
 		}
 	})
 }
 
-func (a *App) legacySection(k kit.Ctx, p profile.Profile) {
+func (a *App) legacySection(k kit.Ctx, model *state.EnvModel, p profile.Profile) {
 	if len(p.LegacyFiles) == 0 {
 		return
 	}
-	a.model().VfoxConfig.EnsureLoaded()
-	if !a.model().VfoxConfig.HasValue() {
-		return
-	}
-	kit.GroupHeader(k, a.T("optionsLegacy"), nil)
-	enable := a.configSwitch(k, keyLegacyEnable, "", a.T("configLegacyEnable"), "")
-	enable.Leading, enable.Wrap = nil, a.itemWraps()
-	enable.SubtitleWidget = func(mui.Color) {
-		mui.Row(k.Context).Wrap().Gap(gapS).GapY(gapS).Margin(gapS, 0, 0, 0).Children(func() {
-			for _, file := range p.LegacyFiles {
-				kit.Tag(k, kit.TagSpec{Label: file})
+	config := a.mirror.env(model).config
+	model.VfoxConfig.EnsureLoaded()
+	mui.Show(func() bool { return config.Get().Has }, func() {
+		kit.GroupHeader(k, func() string { return a.T("optionsLegacy") }, nil)
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			enable := a.configSwitch(k, model, keyLegacyEnable, "", a.T("configLegacyEnable"), "")
+			enable.Leading, enable.Wrap = nil, a.itemWraps()
+			enable.SubtitleWidget = func(func() kit.Color) {
+				mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapS), s.Margin(gapS, 0, 0, 0)).Children(func() {
+					for _, file := range p.LegacyFiles {
+						kit.Tag(k, kit.TagSpec{Label: file})
+					}
+				})
 			}
+			items := []kit.ListItemSpec{enable}
+			if p.LegacyStrategy {
+				strategy := a.configChoice(k, model, keyLegacyStrategy, a.T("configLegacyStrategy"), a.strategyChoices)
+				strategy.Leading = nil
+				items = append(items, strategy)
+			}
+			return items
 		})
-	}
-	items := []kit.ListItemSpec{enable}
-	if p.LegacyStrategy {
-		strategy := a.configChoice(k, keyLegacyStrategy, a.T("configLegacyStrategy"), []kit.Choice{
-			{Value: "specified", Label: a.T("strategySpecified")},
-			{Value: "latest_installed", Label: a.T("strategyLatestInstalled")},
-			{Value: "latest_available", Label: a.T("strategyLatestAvailable")},
-		})
-		strategy.Leading = nil
-		items = append(items, strategy)
-	}
-	kit.ListGroup(k, items...)
+	})
 }
 
 func (a *App) aliasSection(k kit.Ctx, d *detailState) {
-	kit.GroupHeader(k, a.T("aliasTitle"), nil)
-	aliases := d.controller.Aliases
-	switch {
-	case !aliases.HasValue() && aliases.Error() == nil:
-		aliases.EnsureLoaded()
-		mui.Column(k.Context).Height(120).Children(func() {
-			a.loadingOrError(k, a.T("settingsVfoxConfigError"), nil, func() { aliases.Load() })
-		})
-		return
-	case aliases.Error() != nil:
-		mui.Column(k.Context).Height(120).Children(func() {
-			a.loadingOrError(k, a.T("settingsVfoxConfigError"), aliases.Error(), func() { aliases.Load() })
-		})
-		return
-	}
-	values, _ := aliases.Value()
-	var items []kit.ListItemSpec
-	for _, alias := range values {
-		if alias.Sdk != d.name {
-			continue
+	kit.GroupHeader(k, func() string { return a.T("aliasTitle") }, nil)
+	aliases := func() resource[[]vfox.VersionAlias] { return d.view.Get().Aliases }
+	mui.Watch(func() bool { r := aliases(); return !r.Has && r.Err == nil }, func(load, _ bool) {
+		if load {
+			d.controller.Aliases.EnsureLoaded()
 		}
-		items = append(items, kit.ListItemSpec{
-			ID: "alias:" + alias.Alias, Title: alias.Alias, Subtitle: alias.Target,
-			Trailing: func() {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "unset:" + alias.Alias, Kind: kit.TextButton, Label: a.T("aliasUnset"), Danger: true,
-					OnClick: func() {
-						command, err := a.model().Cli.AliasUnset(d.name, alias.Alias)
-						if err != nil {
-							a.notify(describeError(err))
-							return
-						}
-						a.run(command, nil)
+	})
+	mui.Show(func() bool { return !aliases().Has }, func() {
+		mui.Column().Style(s.Height(120)).Children(func() {
+			a.loadingOrError(k, func() string { return a.T("settingsVfoxConfigError") }, func() error { return aliases().Err },
+				func() { d.controller.Aliases.Load() })
+		})
+	}, func() {
+		items := func() []kit.ListItemSpec {
+			var items []kit.ListItemSpec
+			for _, alias := range aliases().Value {
+				if alias.Sdk != d.name {
+					continue
+				}
+				items = append(items, kit.ListItemSpec{
+					ID: "alias:" + alias.Alias, Title: alias.Alias, Subtitle: alias.Target,
+					Trailing: func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{
+								ID: "unset:" + alias.Alias, Kind: kit.TextButton, Label: a.T("aliasUnset"), Danger: true,
+								OnClick: func() {
+									command, err := d.model.Cli.AliasUnset(d.name, alias.Alias)
+									if err != nil {
+										a.notify(describeError(err))
+										return
+									}
+									a.runIn(d.model, command, nil)
+								},
+							}
+						})
 					},
 				})
-			},
-		})
-	}
-	if len(items) > 0 {
-		kit.ListGroup(k, items...)
-	}
-	mui.Row(k.Context).Margin(gapM, 0, 0, gapL).Children(func() {
-		// The button gives way to the one beside it: its label goes on another line where the room is short, and the button that
-		// refreshes is not pushed out of the window.
-		kit.Button(k, kit.ButtonSpec{
-			ID: "alias-set", Kind: kit.TonalButton, Icon: "add", Label: a.T("aliasSet"),
-			OnClick: func() { a.askAliasSet(d) },
-		}).Shrink(1)
-		kit.IconButton(k, kit.IconButtonSpec{
-			ID: "alias-refresh", Icon: "refresh", Tooltip: a.T("actionRefresh"),
-			OnClick: func() { aliases.Load() },
+			}
+			return items
+		}
+		mui.Show(func() bool { return len(items()) > 0 }, func() { kit.ListGroup(k, items) })
+		mui.Row().Style(s.Margin(gapM, 0, 0, gapL)).Children(func() {
+			// The button gives way to the one beside it: its label goes on another line where the room is short, and the button that
+			// refreshes is not pushed out of the window.
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "alias-set", Kind: kit.TonalButton, Icon: "add", Label: a.T("aliasSet"),
+					OnClick: func() { a.askAliasSet(d) },
+				}
+			}).Style(s.Shrink(1))
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID: "alias-refresh", Icon: "refresh", Tooltip: a.T("actionRefresh"),
+					OnClick: func() { d.controller.Aliases.Load() },
+				}
+			})
 		})
 	})
 }
@@ -824,10 +1002,9 @@ func (a *App) askAliasSet(d *detailState) {
 }
 
 func (a *App) askAliasSetFor(d *detailState, initialVersion string) {
-	alias, version := "", initialVersion
-	aliasProblem, versionProblem := "", ""
+	version := initialVersion
 	if version == "" {
-		if sdk, ok := a.model().InstalledSdk(d.name); ok && len(sdk.Versions) > 0 {
+		if sdk, ok := d.model.InstalledSdk(d.name); ok && len(sdk.Versions) > 0 {
 			if sdk.HasCurrent {
 				version = sdk.Current
 			} else {
@@ -836,46 +1013,57 @@ func (a *App) askAliasSetFor(d *detailState, initialVersion string) {
 		}
 	}
 	a.env.ShowDialog("alias-set", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
+		aliasText, versionText := mui.NewSignal(""), mui.NewSignal(version)
+		aliasProblem, versionProblem := mui.NewSignal(""), mui.NewSignal("")
 		submit := func() {
-			aliasProblem, versionProblem = "", ""
-			trimmedAlias, trimmedVersion := strings.TrimSpace(alias), strings.TrimSpace(version)
+			aliasProblem.Set("")
+			versionProblem.Set("")
+			trimmedAlias, trimmedVersion := strings.TrimSpace(aliasText.Peek()), strings.TrimSpace(versionText.Peek())
 			if trimmedAlias == "" || strings.HasPrefix(trimmedAlias, "-") || strings.ContainsAny(trimmedAlias, " \t\r\n@") {
-				aliasProblem = a.T("installNameInvalid")
+				aliasProblem.Set(a.T("installNameInvalid"))
 			}
 			if trimmedVersion == "" || strings.HasPrefix(trimmedVersion, "-") || strings.ContainsAny(trimmedVersion, " \t\r\n@") {
-				versionProblem = a.T("installNameInvalid")
+				versionProblem.Set(a.T("installNameInvalid"))
 			}
-			if aliasProblem != "" || versionProblem != "" {
+			if aliasProblem.Peek() != "" || versionProblem.Peek() != "" {
 				return
 			}
-			command, err := a.model().Cli.AliasSet(d.name, trimmedAlias, trimmedVersion)
+			command, err := d.model.Cli.AliasSet(d.name, trimmedAlias, trimmedVersion)
 			if err != nil {
-				aliasProblem = a.T("installNameInvalid")
+				aliasProblem.Set(a.T("installNameInvalid"))
 				return
 			}
 			closeDialog()
-			a.run(command, nil)
+			a.runIn(d.model, command, nil)
 		}
 		return kit.DialogSpec{
-			Icon: "alias", Title: a.T("aliasDialogTitle", "name", d.name), MaxWidth: 560,
+			Icon: "alias", TitleFunc: func() string { return a.T("aliasDialogTitle", "name", d.name) }, MaxWidth: 560,
 			Content: func() {
-				kit.TextField(k, kit.TextFieldSpec{
-					ID: "alias", Label: a.T("aliasField"), Hint: a.T("aliasHint"), Error: aliasProblem,
-					AutoFocus: true, Text: &alias, Monospace: true, OnSubmit: func(string) { submit() },
-					OnChange: func(string) { aliasProblem = "" },
+				kit.TextField(k, func() kit.TextFieldSpec {
+					return kit.TextFieldSpec{
+						ID: "alias", Label: a.T("aliasField"), Hint: a.T("aliasHint"), Error: aliasProblem.Get(),
+						AutoFocus: true, Text: aliasText, Monospace: true, OnSubmit: func(string) { submit() },
+						OnChange: func(string) { aliasProblem.Set("") },
+					}
 				})
-				kit.TextField(k, kit.TextFieldSpec{
-					ID: "version", Label: a.T("linkVersionField"), Hint: a.T("linkVersionHint"), Error: versionProblem,
-					Text: &version, Monospace: true, OnSubmit: func(string) { submit() },
-					OnChange: func(string) { versionProblem = "" },
-				}).Margin(gapM, 0, 0, 0)
+				kit.TextField(k, func() kit.TextFieldSpec {
+					return kit.TextFieldSpec{
+						ID: "version", Label: a.T("linkVersionField"), Hint: a.T("linkVersionHint"), Error: versionProblem.Get(),
+						Text: versionText, Monospace: true, OnSubmit: func(string) { submit() },
+						OnChange: func(string) { versionProblem.Set("") },
+					}
+				}).Style(s.Margin(gapM, 0, 0, 0))
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "add", Label: a.T("aliasConfirm"), OnClick: submit})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "add", Label: a.T("aliasConfirm"), OnClick: submit}
+					})
 				},
 			},
 		}
@@ -886,15 +1074,19 @@ func (a *App) tipsSection(k kit.Ctx, p profile.Profile) {
 	if len(p.Tips) == 0 {
 		return
 	}
-	kit.GroupHeader(k, a.T("optionsTips"), nil)
-	var items []kit.ListItemSpec
-	for i, tip := range p.Tips {
-		items = append(items, kit.ListItemSpec{
-			ID:          fmt.Sprintf("tip:%d", i),
-			TitleWidget: a.longText(k, a.text(tip), kit.Type(kit.BodyMedium)),
-		})
-	}
-	kit.ListGroup(k, items...)
+	kit.GroupHeader(k, func() string { return a.T("optionsTips") }, nil)
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		var items []kit.ListItemSpec
+		for i, tip := range p.Tips {
+			items = append(items, kit.ListItemSpec{
+				ID: fmt.Sprintf("tip:%d", i),
+				TitleWidget: func(foreground func() kit.Color) {
+					kit.Label(k, func() string { return a.text(tip) }, kit.Type(kit.BodyMedium), foreground)
+				},
+			})
+		}
+		return items
+	})
 }
 
 func (a *App) docsSection(k kit.Ctx, p profile.Profile) {
@@ -902,16 +1094,18 @@ func (a *App) docsSection(k kit.Ctx, p profile.Profile) {
 		return
 	}
 	cs := k.Colors()
-	kit.GroupHeader(k, a.T("optionsDocs"), nil)
-	var items []kit.ListItemSpec
-	// A row is keyed by its place, as two links may go to one address.
-	for i, link := range p.Docs {
-		address := a.text(link.URL)
-		items = append(items, kit.ListItemSpec{
-			ID: fmt.Sprintf("doc:%d", i), Title: a.text(link.Title),
-			Trailing: func() { kit.Icon(k, "openInNew", 24, cs.OnSurfaceVariant, 0) },
-			OnClick:  func() { a.openURL(address) },
-		})
-	}
-	kit.ListGroup(k, items...)
+	kit.GroupHeader(k, func() string { return a.T("optionsDocs") }, nil)
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		var items []kit.ListItemSpec
+		// A row is keyed by its place, as two links may go to one address.
+		for i, link := range p.Docs {
+			address := a.text(link.URL)
+			items = append(items, kit.ListItemSpec{
+				ID: fmt.Sprintf("doc:%d", i), Title: a.text(link.Title),
+				Trailing: func() { kit.Icon(k, "openInNew", 24, cs.OnSurfaceVariant, 0) },
+				OnClick:  func() { a.openURL(address) },
+			})
+		}
+		return items
+	})
 }

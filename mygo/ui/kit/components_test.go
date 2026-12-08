@@ -21,8 +21,40 @@ import (
 	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+// mygo paints a frame again when the atlas of its glyphs fills up (the paint of ui): a
+// widget that a frame paints twice is one node of the snapshot.
+func TestAWidgetPaintedTwiceInAFrameIsOneNode(t *testing.T) {
+	h := newTested(t, 300, 200, func(k Ctx) {
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			Label(k, "Once", Type(BodyLarge), k.Colors().OnSurface)
+			Button(k, ButtonSpec{ID: "go", Kind: FilledButton, Label: "Go"})
+		})
+	})
+	reg := h.env.Reg
+	nodes := reg.Snapshot(func() {
+		h.tester.Frame()
+		for _, en := range reg.entries {
+			en.node.El.Repaint()
+		}
+		h.tester.Frame()
+	})
+	texts, buttons := 0, 0
+	for _, n := range nodes {
+		switch {
+		case n.Role == RoleText && n.Text == "Once":
+			texts++
+		case n.Role == RoleButton && n.Name == "Go":
+			buttons++
+		}
+	}
+	if texts != 1 || buttons != 1 {
+		t.Errorf("a frame that painted twice has %d texts and %d buttons, want one of each", texts, buttons)
+	}
+}
 
 func TestButtonsSnapshot(t *testing.T) {
 	for _, dark := range []bool{false, true} {
@@ -33,8 +65,8 @@ func TestButtonsSnapshot(t *testing.T) {
 		env := testEnv(t, dark)
 		snapshot(t, env, name, 900, 520, func(c Ctx) {
 			cs := c.Colors()
-			Column(c).Fill().Background(cs.Surface).Padding(24).Gap(16).Children(func() {
-				Row(c).Gap(12).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), c.Background(cs.Surface), s.Padding(24), s.Gap(16)).Children(func() {
+				ui.Row().Style(s.Gap(12)).Children(func() {
 					Button(c, ButtonSpec{Label: "Filled", Kind: FilledButton, OnClick: func() {}})
 					Button(c, ButtonSpec{Label: "Tonal", Kind: TonalButton, Icon: "add", OnClick: func() {}})
 					Button(c, ButtonSpec{Label: "Outlined", Kind: OutlinedButton, OnClick: func() {}})
@@ -42,7 +74,7 @@ func TestButtonsSnapshot(t *testing.T) {
 					Button(c, ButtonSpec{Label: "Disabled", Kind: FilledButton, Disabled: true})
 					Button(c, ButtonSpec{Label: "Delete", Kind: FilledButton, Danger: true, OnClick: func() {}})
 				})
-				Row(c).Gap(12).Children(func() {
+				ui.Row().Style(s.Gap(12)).Children(func() {
 					IconButton(c, IconButtonSpec{Icon: "refresh", Tooltip: "Refresh", OnClick: func() {}})
 					IconButton(c, IconButtonSpec{Icon: "more", Tooltip: "More", Kind: FilledIconButton, OnClick: func() {}})
 					IconButton(c, IconButtonSpec{Icon: "copy", Tooltip: "Copy", Kind: TonalIconButton, OnClick: func() {}})
@@ -54,13 +86,13 @@ func TestButtonsSnapshot(t *testing.T) {
 				ButtonGroup(c, ButtonGroupSpec{
 					ID: "group", Selected: "b", OnSelect: func(string) {},
 					Segments: []Segment{{Value: "a", Label: "Installed (2)", Icon: "versions"}, {Value: "b", Label: "Available", Icon: "install"}, {Value: "c", Label: "Other"}},
-				}).AlignSelf(ui.Start)
+				}).Style(s.AlignSelf(s.Start))
 				SplitButton(c, SplitButtonSpec{ID: "split", Label: "Use", Icon: "check", OnClick: func() {}, MenuTooltip: "More", Items: []MenuItem{{Label: "Use globally"}}})
 				ListGroup(c,
-					ListItemSpec{ID: "1", Title: "maven", Subtitle: "In use: 3.9.16", OnClick: func() {}},
-					ListItemSpec{ID: "2", Title: "mvn2", Subtitle: "No version in use", OnClick: func() {}, Selected: true},
-					ListItemSpec{ID: "3", Title: "nodejs", Subtitle: "In use: 24.11.1"},
-				).MaxWidth(420)
+					[]ListItemSpec{{ID: "1", Title: "maven", Subtitle: "In use: 3.9.16", OnClick: func() {}},
+						{ID: "2", Title: "mvn2", Subtitle: "No version in use", OnClick: func() {}, Selected: true},
+						{ID: "3", Title: "nodejs", Subtitle: "In use: 24.11.1"},
+					}).Style(s.MaxWidth(420))
 			})
 		})
 	}
@@ -68,11 +100,11 @@ func TestButtonsSnapshot(t *testing.T) {
 
 func TestFormsSnapshot(t *testing.T) {
 	env := testEnv(t, false)
-	text, query, notes := "nodejs", "", "FOO=bar\nBAZ=1"
+	text, query, notes := ui.NewSignal("nodejs"), ui.NewSignal(""), ui.NewSignal("FOO=bar\nBAZ=1")
 	snapshot(t, env, "forms-light", 900, 640, func(c Ctx) {
 		cs := c.Colors()
-		Column(c).Fill().Background(cs.Surface).Padding(24).Gap(16).Children(func() {
-			Row(c).Gap(24).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), c.Background(cs.Surface), s.Padding(24), s.Gap(16)).Children(func() {
+			ui.Row().Style(s.Gap(24)).Children(func() {
 				Switch(c, SwitchSpec{ID: "off", Label: "Off", On: false, OnChange: func(bool) {}})
 				Switch(c, SwitchSpec{ID: "on", Label: "On", On: true, OnChange: func(bool) {}})
 				Switch(c, SwitchSpec{ID: "dis", Label: "Disabled", On: true, Disabled: true})
@@ -84,13 +116,13 @@ func TestFormsSnapshot(t *testing.T) {
 				LoadingIndicator(c, LoadingSpec{ID: "l1", Size: 48})
 				LoadingIndicator(c, LoadingSpec{ID: "l2", Size: 48, Contained: true})
 			})
-			TextField(c, TextFieldSpec{ID: "name", Label: "Directory", Text: &text, Helper: "Where the project lives"}).MaxWidth(420)
-			TextField(c, TextFieldSpec{ID: "empty", Label: "Source", Hint: "https://", Value: ""}).MaxWidth(420)
-			TextField(c, TextFieldSpec{ID: "err", Label: "Directory", Text: &text, Error: "The directory does not exist"}).MaxWidth(420)
-			TextField(c, TextFieldSpec{ID: "env", Label: "Environment", Text: &notes, Lines: 3, MaxLines: 6, Monospace: true}).MaxWidth(420)
-			SearchBar(c, SearchBarSpec{ID: "search", Hint: "Search installed plugins", Text: &query}).MaxWidth(420)
-			WavyProgress(c, WavySpec{ID: "w1", Value: 0.4}).MaxWidth(420)
-			WavyProgress(c, WavySpec{ID: "w2", Indeterminate: true}).MaxWidth(420)
+			TextField(c, TextFieldSpec{ID: "name", Label: "Directory", Text: text, Helper: "Where the project lives"}).Style(s.MaxWidth(420))
+			TextField(c, TextFieldSpec{ID: "empty", Label: "Source", Hint: "https://", Value: ""}).Style(s.MaxWidth(420))
+			TextField(c, TextFieldSpec{ID: "err", Label: "Directory", Text: text, Error: "The directory does not exist"}).Style(s.MaxWidth(420))
+			TextField(c, TextFieldSpec{ID: "env", Label: "Environment", Text: notes, Lines: 3, MaxLines: 6, Monospace: true}).Style(s.MaxWidth(420))
+			SearchBar(c, SearchBarSpec{ID: "search", Hint: "Search installed plugins", Text: query}).Style(s.MaxWidth(420))
+			WavyProgress(c, WavySpec{ID: "w1", Value: 0.4}).Style(s.MaxWidth(420))
+			WavyProgress(c, WavySpec{ID: "w2", Indeterminate: true}).Style(s.MaxWidth(420))
 			Dropdown(c, DropdownSpec{ID: "dd", Value: "b", Choices: []Choice{{"a", "System"}, {"b", "English"}}, OnSelect: func(string) {}})
 		})
 	})
@@ -106,20 +138,20 @@ func TestNavSnapshot(t *testing.T) {
 		}
 		snapshot(t, env, name, 700, 520, func(c Ctx) {
 			cs := c.Colors()
-			Row(c).Fill().Background(cs.Surface).AlignItems(ui.Stretch).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), c.Background(cs.Surface), s.Align(s.Stretch)).Children(func() {
 				NavRail(c, NavRailSpec{
 					ID: "rail", Destinations: destinations, Selected: 1, OnSelect: func(int) {}, Expanded: expanded,
 					OnExpandedChange: func(bool) {}, ExpandTooltip: "Expand", CollapseTooltip: "Collapse",
 					FABIcon: "add", FABLabel: "Add plugin", OnFAB: func() {},
 				})
-				Pane(c, func() {}).Grow(1).Margin(16)
+				Pane(c, func() {}).Style(s.Grow(1), s.Margin(16))
 			})
 		})
 	}
 	snapshot(t, env, "bar", 400, 520, func(c Ctx) {
 		cs := c.Colors()
-		Column(c).Fill().Background(cs.Surface).Children(func() {
-			Pane(c, func() {}).Grow(1).Margin(16)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), c.Background(cs.Surface)).Children(func() {
+			Pane(c, func() {}).Style(s.Grow(1), s.Margin(16))
 			NavBar(c, NavBarSpec{ID: "bar", Destinations: destinations, Selected: 3, OnSelect: func(int) {}})
 		})
 	})
@@ -129,8 +161,8 @@ func TestMenuAndDialogSnapshot(t *testing.T) {
 	env := testEnv(t, false)
 	build := func(c Ctx) {
 		cs := c.Colors()
-		Column(c).Fill().Background(cs.Surface).Padding(24).Gap(16).Children(func() {
-			Row(c).Gap(12).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), c.Background(cs.Surface), s.Padding(24), s.Gap(16)).Children(func() {
+			ui.Row().Style(s.Gap(12)).Children(func() {
 				IconButton(c, IconButtonSpec{ID: "more", Icon: "more", Tooltip: "More", Menu: []MenuItem{
 					{Label: "Open homepage", Icon: "openInNew"}, {Label: "Remove plugin", Icon: "removePlugin", Danger: true}}, MenuAlignEnd: true})
 				Button(c, ButtonSpec{ID: "dialog", Label: "Dialog", Kind: TonalButton, OnClick: func() {
@@ -151,10 +183,8 @@ func TestMenuAndDialogSnapshot(t *testing.T) {
 				}})
 			})
 		})
-		c.Env.LayoutDialogs(c)
-		c.Env.LayoutSnackbars(c)
 	}
-	tt := ui.NewTester(view(env, build), 700, 420)
+	tt := newTester(t, env, build, 700, 420, ui.TesterOptions{})
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +209,7 @@ func TestMenuAndDialogSnapshot(t *testing.T) {
 // the pairing, and nothing could close them.
 func TestADialogThatIsTallerThanItsWindowScrollsItsContentAndKeepsItsActions(t *testing.T) {
 	h := newTested(t, 360, 480, func(c Ctx) {
-		Column(c).Fill().Padding(16).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
 			Button(c, ButtonSpec{ID: "open", Label: "Open", OnClick: func() {
 				c.Env.ShowDialog("d", func(c Ctx, closeDialog func()) DialogSpec {
 					return DialogSpec{
@@ -196,7 +226,6 @@ func TestADialogThatIsTallerThanItsWindowScrollsItsContentAndKeepsItsActions(t *
 				})
 			}})
 		})
-		c.Env.LayoutDialogs(c)
 	})
 	h.click("Open")
 	h.tester.Advance(time.Second)
@@ -211,7 +240,7 @@ func TestADialogThatIsTallerThanItsWindowScrollsItsContentAndKeepsItsActions(t *
 		t.Errorf("the action is in the dialog, where it can be pressed: %+v in %+v", closeButton, dialog.Rect)
 	}
 	last := func() *Node {
-		for _, n := range h.env.Reg.Nodes() {
+		for _, n := range h.nodes() {
 			if n.Role == RoleText && n.Text == "Line 39 of the content" && n.Visible() {
 				return n
 			}
@@ -221,13 +250,13 @@ func TestADialogThatIsTallerThanItsWindowScrollsItsContentAndKeepsItsActions(t *
 	if last() != nil {
 		t.Errorf("the last line is below the fold of the content, not drawn outside the dialog: %+v", last().Rect)
 	}
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range h.nodes() {
 		if n.Modal && n.Role == RoleText && n.Visible() && (n.Rect.Y+n.Rect.H < dialog.Rect.Y || n.Rect.Y > dialog.Rect.Y+dialog.Rect.H) {
 			t.Errorf("nothing of the dialog is drawn outside it: %q at %+v", n.Text, n.Rect)
 		}
 	}
 	// The content scrolls to its end, and the action is still there.
-	h.tester.Scroll(dialog.Rect.X+dialog.Rect.W/2, dialog.Rect.Y+dialog.Rect.H/2, 0, 100000)
+	h.tester.Scroll(ui.Point{X: dialog.Rect.X + dialog.Rect.W/2, Y: dialog.Rect.Y + dialog.Rect.H/2}, 0, 100000)
 	h.tester.Advance(time.Second)
 	if n := last(); n == nil || !inside(n) {
 		t.Errorf("the content scrolls to its last line: %+v in %+v", n, dialog.Rect)
@@ -246,7 +275,7 @@ func TestAMenuThatIsTallerThanItsWindowScrollsToItsLastEntry(t *testing.T) {
 		items = append(items, MenuItem{Label: "Entry " + strconv.Itoa(i), OnClick: func() {}})
 	}
 	h := newTested(t, 300, 300, func(c Ctx) {
-		Column(c).Background(c.Colors().Surface).Padding(16).Children(func() {
+		ui.Column().Style(c.Background(c.Colors().Surface), s.Padding(16)).Children(func() {
 			IconButton(c, IconButtonSpec{ID: "more", Icon: "more", Tooltip: "More", Menu: items})
 		})
 	})
@@ -255,7 +284,7 @@ func TestAMenuThatIsTallerThanItsWindowScrollsToItsLastEntry(t *testing.T) {
 	h.click("More")
 	h.tester.Advance(time.Second)
 	entry := func(name string) *Node {
-		for _, n := range h.env.Reg.Nodes() {
+		for _, n := range h.nodes() {
 			if n.Role == RoleMenuItem && n.Name == name && n.Visible() {
 				return n
 			}
@@ -269,15 +298,15 @@ func TestAMenuThatIsTallerThanItsWindowScrollsToItsLastEntry(t *testing.T) {
 	if entry("Entry 29") != nil {
 		t.Errorf("the last entry is below the fold of the menu, not drawn: %+v", entry("Entry 29").Rect)
 	}
-	h.tester.Scroll(first.Rect.X+first.Rect.W/2, first.Rect.Y+first.Rect.H/2, 0, 100000)
+	h.tester.Scroll(ui.Point{X: first.Rect.X + first.Rect.W/2, Y: first.Rect.Y + first.Rect.H/2}, 0, 100000)
 	h.tester.Advance(time.Second)
 	if last := entry("Entry 29"); last == nil || last.Rect.Y < 0 || last.Rect.Y+last.Rect.H > 300 {
 		t.Errorf("the menu scrolls to its last entry, which is in the window: %+v", last)
 	}
 	// The census asks where the panel is, and it is in the window.
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range h.nodes() {
 		if n.Role == RoleMenu && n.Visible() {
-			if census := TakeCensus(h.env.Reg.Nodes(), ui.Rect{W: 300, H: 300}, nil); len(census.Spilling) != 0 {
+			if census := TakeCensus(h.nodes(), ui.Rect{W: 300, H: 300}, nil); len(census.Spilling) != 0 {
 				t.Errorf("a menu that scrolls is in its window: %q", census.Spilling)
 			}
 			return
@@ -293,7 +322,7 @@ func TestAMenuThatIsTallerThanItsWindowScrollsToItsLastEntry(t *testing.T) {
 func TestAMenuEntryThatIsWiderThanTheMenuGoesOnMoreLines(t *testing.T) {
 	const long = "Use this version everywhere on this computer, in every project that has no version of its own"
 	h := newTested(t, 400, 500, func(c Ctx) {
-		Column(c).Background(c.Colors().Surface).Padding(16).Children(func() {
+		ui.Column().Style(c.Background(c.Colors().Surface), s.Padding(16)).Children(func() {
 			IconButton(c, IconButtonSpec{ID: "more", Icon: "more", Tooltip: "More", Menu: []MenuItem{
 				{Label: long, OnClick: func() {}},
 				{Label: "Short", OnClick: func() {}},
@@ -309,7 +338,7 @@ func TestAMenuEntryThatIsWiderThanTheMenuGoesOnMoreLines(t *testing.T) {
 		t.Fatalf("the entry is drawn: %+v", entry)
 	}
 	var text *Node
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range h.nodes() {
 		if n.Role == RoleText && n.Text == long && n.Visible() {
 			text = n
 		}
@@ -342,14 +371,14 @@ func TestTrackingWidensWhatIsDrawnAndWhatIsMeasuredAlike(t *testing.T) {
 		Tracking = tracking
 		defer func() { Tracking = 0 }()
 		h := newTested(t, 600, 200, func(c Ctx) {
-			Row(c).Padding(16).Children(func() {
+			ui.Row().Style(s.Padding(16)).Children(func() {
 				Line(c, text, style, c.Colors().OnSurface)
-				measured, _ = c.MeasureText(0, ui.Span{Text: text, Size: style.Size, Weight: style.Weight})
+				measured, _ = Measure(text, style, 1, 0)
 			})
 		})
 		h.tester.Frame()
 		h.tester.Advance(time.Second)
-		for _, n := range h.env.Reg.Nodes() {
+		for _, n := range h.nodes() {
 			if n.Role == RoleText && n.Text == text {
 				natural, drawn = n.Natural, n.Rect.W
 			}
@@ -383,31 +412,22 @@ func TestTrackingWidensWhatIsDrawnAndWhatIsMeasuredAlike(t *testing.T) {
 // its end ran on under the button. Material's field is as high as a label and a line need: 56 dp at 100 %.
 func TestATextFieldHoldsItsLabelAndItsTextAtEverySizeOfText(t *testing.T) {
 	for _, scale := range []float32{1, 1.5, 2} {
-		env := NewEnv(NewTheme(testSeed, false, false, scale))
-		env.Reg.CollectText = true
-		loadTestIcons(t)
-		value := "17-system"
-		var rested *string
-		tester := ui.NewTester(view(env, func(c Ctx) {
-			Column(c).Padding(24).Gap(24).Children(func() {
-				TextField(c, TextFieldSpec{ID: "raised", Label: "Version name", Text: &value, Monospace: true})
-				empty := ""
-				rested = &empty
+		value, rested := ui.NewSignal("17-system"), ui.NewSignal("")
+		h := scaledTested(t, 360, 600, scale, func(c Ctx) {
+			ui.Column().Style(s.Padding(24), s.Gap(24)).Children(func() {
+				TextField(c, TextFieldSpec{ID: "raised", Label: "Version name", Text: value, Monospace: true})
 				TextField(c, TextFieldSpec{ID: "rested", Label: "SDK directory", Text: rested, Monospace: true, Trailing: func() {
 					IconButton(c, IconButtonSpec{ID: "browse", Icon: "folder", Tooltip: "Browse", Size: 32})
 				}})
 			})
-		}), 360, 600)
-		tester.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: scale})
-		tester.Frame()
-		tester.Advance(time.Second)
-		census := TakeCensus(env.Reg.Nodes(), ui.Rect{W: 360, H: 600}, nil)
+		})
+		census := TakeCensus(h.nodes(), ui.Rect{W: 360, H: 600}, nil)
 		if len(census.Overlapping) != 0 {
 			t.Errorf("at %.0f %% the label and the text are not drawn over one another: %q", scale*100, census.Overlapping)
 		}
 		var fields []*Node
 		var label, browse *Node
-		for _, n := range env.Reg.Nodes() {
+		for _, n := range h.nodes() {
 			switch {
 			case n.Role == RoleTextField && n.Visible():
 				fields = append(fields, n)
@@ -460,22 +480,18 @@ func TestTheLabelsOfTheNavigationBarShrinkToTheirSlotsAndNotBelowTheSizeOfText(t
 		{"a label that does not fit at 100 %", 1, 0, destinations("Home", "SDKs", "A destination of a long name", "Tasks", "Settings"), false},
 	} {
 		Tracking = c.tracking
-		var atHundred float32
-		h := newTested(t, 360, 200, func(ctx Ctx) {
-			// The width of the third label at 100 %, the least that the text of the interface is.
-			atHundred, _ = ctx.MeasureText(0, ui.Span{Text: c.destinations[2].Label, Size: Type(LabelMedium).Size, Weight: 500})
-			Column(ctx).Fill().Children(func() {
+		// The width of the third label at 100 %, the least that the text of the interface is.
+		atHundred, _ := Measure(c.destinations[2].Label, Type(LabelMedium), 1, 0)
+		h := scaledTested(t, 360, 200, c.scale, func(ctx Ctx) {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 				Spacer(ctx)
 				NavBar(ctx, NavBarSpec{ID: "bar", Destinations: c.destinations, Selected: 4, OnSelect: func(int) {}})
 			})
 		})
-		h.env.Theme.TextScale = c.scale
-		h.tester.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: c.scale})
-		h.tester.Frame()
-		h.tester.Advance(time.Second)
+		nodes := h.nodes()
 		Tracking = 0
 		cut, drawn := 0, 0
-		for _, n := range h.env.Reg.Nodes() {
+		for _, n := range nodes {
 			if n.Role == RoleText && n.Natural > 0 && n.Visible() {
 				drawn++
 				if n.Rect.W < n.Natural-cutSlack {
@@ -489,18 +505,18 @@ func TestTheLabelsOfTheNavigationBarShrinkToTheirSlotsAndNotBelowTheSizeOfText(t
 		if (cut == 0) != c.fits {
 			t.Errorf("%s: %d labels are cut, and the labels fit is %v", c.name, cut, c.fits)
 		}
-		for _, n := range h.env.Reg.Nodes() {
+		for _, n := range nodes {
 			if n.Role == RoleText && n.Visible() && n.Rect.Y+n.Rect.H > 200-barPadding+0.5 {
 				t.Errorf("%s: the label %q ends %.1f dp above the foot of the bar, where it has %d dp", c.name, n.Text, 200-n.Rect.Y-n.Rect.H, barPadding)
 			}
 		}
 		// The bar is as high as the labels need, and they are in it, in the window too: at 130 % a label ended 5 dp below the bar, which is
 		// the foot of the window.
-		census := TakeCensus(h.env.Reg.Nodes(), ui.Rect{W: 360, H: 200}, nil)
+		census := TakeCensus(nodes, ui.Rect{W: 360, H: 200}, nil)
 		if len(census.Outside) != 0 {
 			t.Errorf("%s: the labels are in the bar: %q", c.name, census.Outside)
 		}
-		for _, n := range h.env.Reg.Nodes() {
+		for _, n := range nodes {
 			if n.Role == RoleButton && n.Visible() {
 				// As high as the labels need: not less than the nominal height at that size of text, and a line that is higher than the
 				// one that a label asks for makes it higher (a font that has a higher line, or Han characters, by a few dp).
@@ -514,7 +530,7 @@ func TestTheLabelsOfTheNavigationBarShrinkToTheirSlotsAndNotBelowTheSizeOfText(t
 		}
 		if !c.fits {
 			// What does not fit is cut at 100 %: the label wants the width of the text at that size, and is not made smaller.
-			for _, n := range h.env.Reg.Nodes() {
+			for _, n := range nodes {
 				if n.Role == RoleText && n.Text == c.destinations[2].Label && math.Abs(float64(n.Natural-atHundred)) > 1 {
 					t.Errorf("%s: the label that does not fit is set at 100 %%, %.1f dp wide, and is %.1f", c.name, atHundred, n.Natural)
 				}
@@ -527,7 +543,7 @@ func TestTheLabelsOfTheNavigationBarShrinkToTheirSlotsAndNotBelowTheSizeOfText(t
 // the texts that are drawn over one another leaves out.
 func TestATooltipIsATextOfTheScopeOfTooltips(t *testing.T) {
 	h := newTested(t, 300, 200, func(c Ctx) {
-		Row(c).Padding(16).Children(func() {
+		ui.Row().Style(s.Padding(16)).Children(func() {
 			IconButton(c, IconButtonSpec{ID: "more", Icon: "more", Tooltip: "More actions"})
 		})
 	})
@@ -537,10 +553,10 @@ func TestATooltipIsATextOfTheScopeOfTooltips(t *testing.T) {
 	if !ok {
 		t.Fatal("the button is drawn")
 	}
-	h.tester.Move(button.Rect.X+button.Rect.W/2, button.Rect.Y+button.Rect.H/2)
+	h.tester.MoveTo(ui.Point{X: button.Rect.X + button.Rect.W/2, Y: button.Rect.Y + button.Rect.H/2})
 	h.tester.Advance(2 * time.Second)
 	found := false
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range h.nodes() {
 		if n.Role == RoleText && n.Text == "More actions" {
 			found = true
 			if n.Scope != "tooltip" {
@@ -572,17 +588,14 @@ func TestTheLabelsOfTheNavigationRailFitTheRailAndTheItemsAreAsHighAsTheirLabels
 		{"200 % in a text that is wider by a fifth", 2, 0.095},
 	} {
 		Tracking = c.tracking
-		h := newTested(t, 400, 700, func(ctx Ctx) {
-			Row(ctx).Fill().AlignItems(ui.Start).Children(func() {
+		h := scaledTested(t, 400, 700, c.scale, func(ctx Ctx) {
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Start)).Children(func() {
 				NavRail(ctx, NavRailSpec{ID: "rail", Destinations: destinations, Selected: 2, OnSelect: func(int) {}})
 			})
 		})
-		h.env.Theme.TextScale = c.scale
-		h.tester.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: c.scale})
-		h.tester.Frame()
-		h.tester.Advance(time.Second)
+		nodes := h.nodes()
 		Tracking = 0
-		census := TakeCensus(h.env.Reg.Nodes(), ui.Rect{W: 400, H: 700}, nil)
+		census := TakeCensus(nodes, ui.Rect{W: 400, H: 700}, nil)
 		if len(census.Cut) != 0 {
 			t.Errorf("at %s the labels of the rail are not cut: %q", c.name, census.Cut)
 		}
@@ -591,7 +604,7 @@ func TestTheLabelsOfTheNavigationRailFitTheRailAndTheItemsAreAsHighAsTheirLabels
 		}
 		// Each label is in its item, which is what keeps it from the badge of the next.
 		var items, labels []*Node
-		for _, n := range h.env.Reg.Nodes() {
+		for _, n := range nodes {
 			switch {
 			case n.Role == RoleButton && n.Visible() && n.Rect.W == railCollapsed:
 				items = append(items, n)
@@ -626,7 +639,7 @@ func TestTheKeysMoveThroughTheEntriesOfAMenuThatScrolls(t *testing.T) {
 	} {
 		chosen = ""
 		h := newTested(t, 300, 300, func(ctx Ctx) {
-			Column(ctx).Padding(16).Children(func() {
+			ui.Column().Style(s.Padding(16)).Children(func() {
 				IconButton(ctx, IconButtonSpec{ID: "more", Icon: "more", Tooltip: "More", Menu: []MenuItem{entry("One"), entry("Two"), entry("Three")}})
 			})
 		})
@@ -647,17 +660,14 @@ func TestTheKeysMoveThroughTheEntriesOfAMenuThatScrolls(t *testing.T) {
 // The title of a row is a name, and goes on as many lines as it needs: it is not held to a line, so that a version that is longer than the
 // room is read whole, and the census has nothing to find cut in it.
 func TestTheTitleOfARowGoesOnAsManyLinesAsItNeeds(t *testing.T) {
-	h := newTested(t, 360, 400, func(c Ctx) {
-		Column(c).Padding(16).Children(func() {
-			ListGroup(c, ListItemSpec{ID: "row", Title: "21.0.12.1+1-tem-and-a-long-name", Subtitle: "Temurin"})
+	h := scaledTested(t, 360, 400, 2, func(c Ctx) {
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			ListGroup(c, []ListItemSpec{{ID: "row", Title: "21.0.12.1+1-tem-and-a-long-name", Subtitle: "Temurin"}})
 		})
 	})
-	h.env.Theme.TextScale = 2
-	h.tester.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 2})
-	h.tester.Frame()
-	h.tester.Advance(time.Second)
+	nodes := h.nodes()
 	var title *Node
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range nodes {
 		if n.Role == RoleText && n.Text == "21.0.12.1+1-tem-and-a-long-name" {
 			title = n
 		}
@@ -671,7 +681,7 @@ func TestTheTitleOfARowGoesOnAsManyLinesAsItNeeds(t *testing.T) {
 	if title.Rect.H < 2*Type(BodyLarge).Line*2-1 {
 		t.Errorf("the title of the row goes on more than one line at 200 %%: %.1f dp high", title.Rect.H)
 	}
-	if got := TakeCensus(h.env.Reg.Nodes(), ui.Rect{W: 360, H: 400}, nil); len(got.Cut) != 0 {
+	if got := TakeCensus(nodes, ui.Rect{W: 360, H: 400}, nil); len(got.Cut) != 0 {
 		t.Errorf("the title of a row is not cut: %q", got.Cut)
 	}
 }
@@ -686,21 +696,20 @@ func TestALabelOfAFieldThatHasNotTheRoomGoesOnAsManyLinesAsItNeeds(t *testing.T)
 		{300, 1}, // 268 dp of room: the label is one line
 		{200, 2}, // 168 dp: two, and the field is as high as they need
 	} {
-		value := ""
-		h := newTested(t, 400, 300, func(ctx Ctx) {
-			Column(ctx).Padding(24).Children(func() {
-				TextField(ctx, TextFieldSpec{ID: "path", Label: "SDK directory", Text: &value, Monospace: true}).Width(c.width)
+		value := ui.NewSignal("")
+		h := scaledTested(t, 400, 300, 2, func(ctx Ctx) {
+			ui.Column().Style(s.Padding(24)).Children(func() {
+				TextField(ctx, TextFieldSpec{ID: "path", Label: "SDK directory", Text: value, Monospace: true}).Style(s.Width(c.width))
 			})
 		})
-		h.env.Theme.TextScale = 2
-		h.tester.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 2})
-		for range 3 {
+		for range 2 {
 			h.tester.Frame()
 			h.tester.Advance(time.Second)
 		}
+		nodes := h.nodes()
 		var label *Node
 		var field *Node
-		for _, n := range h.env.Reg.Nodes() {
+		for _, n := range nodes {
 			switch {
 			case n.Role == RoleText && n.Text == "SDK directory":
 				label = n
@@ -724,7 +733,7 @@ func TestALabelOfAFieldThatHasNotTheRoomGoesOnAsManyLinesAsItNeeds(t *testing.T)
 		if c.lines > 1 && field.Rect.H < float32(c.lines)*Type(BodyLarge).Line*2 {
 			t.Errorf("the field at %.0f dp is %.1f dp high, where its label needs %d lines", c.width, field.Rect.H, c.lines)
 		}
-		if got := TakeCensus(h.env.Reg.Nodes(), ui.Rect{W: 400, H: 300}, nil); len(got.Cut) != 0 {
+		if got := TakeCensus(nodes, ui.Rect{W: 400, H: 300}, nil); len(got.Cut) != 0 {
 			t.Errorf("the label of a field is not cut: %q", got.Cut)
 		}
 	}
@@ -734,26 +743,22 @@ func TestALabelOfAFieldThatHasNotTheRoomGoesOnAsManyLinesAsItNeeds(t *testing.T)
 // held to cut it. It is drawn in the window, too.
 func TestATooltipGoesOnAsManyLinesAsItNeedsAndIsDrawnInTheWindow(t *testing.T) {
 	const tip = "More ways to install this version of the SDK, from a plugin or from a link"
-	h := newTested(t, 360, 480, func(c Ctx) {
-		Column(c).Fill().Padding(16).Children(func() {
+	h := scaledTested(t, 360, 480, 2, func(c Ctx) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
 			Spacer(c)
-			Row(c).Justify(ui.End).Children(func() {
+			ui.Row().Style(s.Justify(s.End)).Children(func() {
 				IconButton(c, IconButtonSpec{ID: "more", Icon: "more", Tooltip: tip})
 			})
 		})
 	})
-	h.tester.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 2})
-	h.env.Theme.TextScale = 2
-	h.tester.Frame()
-	h.tester.Advance(time.Second)
 	button, ok := h.node(RoleButton, tip)
 	if !ok {
 		t.Fatal("the button is drawn")
 	}
-	h.tester.Move(button.Rect.X+button.Rect.W/2, button.Rect.Y+button.Rect.H/2)
+	h.tester.MoveTo(ui.Point{X: button.Rect.X + button.Rect.W/2, Y: button.Rect.Y + button.Rect.H/2})
 	h.tester.Advance(2 * time.Second)
 	var text *Node
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range h.nodes() {
 		if n.Role == RoleText && n.Text == tip && n.Scope == "tooltip" {
 			text = n
 		}
@@ -767,7 +772,7 @@ func TestATooltipGoesOnAsManyLinesAsItNeedsAndIsDrawnInTheWindow(t *testing.T) {
 	if text.Rect.X < 0 || text.Rect.Y < 0 || text.Rect.X+text.Rect.W > 360.5 || text.Rect.Y+text.Rect.H > 480.5 {
 		t.Errorf("the tooltip is in the window: %+v", text.Rect)
 	}
-	if got := TakeCensus(h.env.Reg.Nodes(), ui.Rect{W: 360, H: 480}, nil); len(got.Cut) != 0 {
+	if got := TakeCensus(h.nodes(), ui.Rect{W: 360, H: 480}, nil); len(got.Cut) != 0 {
 		t.Errorf("the text of a tooltip is not cut: %q", got.Cut)
 	}
 }
@@ -777,13 +782,13 @@ func TestATooltipGoesOnAsManyLinesAsItNeedsAndIsDrawnInTheWindow(t *testing.T) {
 func TestTheTitleOfAGroupGoesOnAsManyLinesAsItNeeds(t *testing.T) {
 	const title = "A title of a group that is far too long for the room that it has"
 	h := newTested(t, 300, 400, func(c Ctx) {
-		ui.Column(c.Context).Background(c.Colors().Surface).Width(120).Children(func() {
+		ui.Column().Style(c.Background(c.Colors().Surface), s.Width(120)).Children(func() {
 			GroupHeader(c, title, nil)
 		})
 	})
 	h.tester.Frame()
 	h.tester.Advance(time.Second)
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range h.nodes() {
 		if n.Role == RoleText && n.Text == title {
 			if lines := n.Rect.H / Type(TitleSmall).Line; lines < 3 || n.Rect.W > 120 {
 				t.Errorf("a title that is far too long for 120 dp has as many lines as it needs, in the width of its room: %+v, %.1f lines", n.Rect, lines)
@@ -799,17 +804,17 @@ func TestWhatHoldsALabelWrapsItWhereTheRoomIsShort(t *testing.T) {
 	const room = 160
 	h := newTested(t, 300, 400, func(c Ctx) {
 		cs := c.Colors()
-		ui.Column(c.Context).Background(cs.Surface).Padding(16).Gap(8).Children(func() {
-			ui.Row(c.Context).Width(room).Wrap().Gap(8).Children(func() {
+		ui.Column().Style(c.Background(cs.Surface), s.Padding(16), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Width(room), s.Wrap(true), s.Gap(8)).Children(func() {
 				FilterChip(c, ChipSpec{ID: "long", Label: "Beijing Foreign Studies University"})
 			})
-			ui.Row(c.Context).Width(room).Wrap().Gap(8).Children(func() {
+			ui.Row().Style(s.Width(room), s.Wrap(true), s.Gap(8)).Children(func() {
 				Tag(c, TagSpec{Label: "In use: 21.0.12.1+1-tem"})
 			})
-			ui.Row(c.Context).Width(room).Children(func() {
-				Button(c, ButtonSpec{ID: "two", Label: "Distribution: OpenJDK", Kind: TonalButton}).Shrink(1)
+			ui.Row().Style(s.Width(room)).Children(func() {
+				Button(c, ButtonSpec{ID: "two", Label: "Distribution: OpenJDK", Kind: TonalButton}).Style(s.Shrink(1))
 			})
-			ui.Row(c.Context).Width(room).Children(func() {
+			ui.Row().Style(s.Width(room)).Children(func() {
 				Button(c, ButtonSpec{ID: "one", Label: "Fits", Kind: TonalButton})
 			})
 		})
@@ -817,7 +822,7 @@ func TestWhatHoldsALabelWrapsItWhereTheRoomIsShort(t *testing.T) {
 	h.tester.Frame()
 	h.tester.Advance(time.Second)
 	var chip, two, one *Node
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range h.nodes() {
 		switch {
 		case n.Role == RoleButton && n.Name == "Beijing Foreign Studies University":
 			chip = n
@@ -839,7 +844,7 @@ func TestWhatHoldsALabelWrapsItWhereTheRoomIsShort(t *testing.T) {
 	if one.Rect.H != buttonHeight || chip.Rect.X < 0 {
 		t.Errorf("a button with one line is 40 dp high: %+v", one.Rect)
 	}
-	got := TakeCensus(h.env.Reg.Nodes(), rect(0, 0, 300, 400), nil)
+	got := TakeCensus(h.nodes(), rect(0, 0, 300, 400), nil)
 	if len(got.Cut) != 0 || got.Overflow {
 		t.Errorf("nothing is cut and nothing is across the edge: %q", got.Cut)
 	}

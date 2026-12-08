@@ -29,7 +29,7 @@ func (a *App) closeOnSignal() {
 	signal.Notify(signals, syscall.SIGUSR1)
 	go func() {
 		for range signals {
-			a.closeWindow()
+			a.desktop.main(a.closeWindow)
 		}
 	}()
 }

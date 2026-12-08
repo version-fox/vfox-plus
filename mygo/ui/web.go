@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
@@ -84,39 +85,61 @@ type pairingState struct {
 // the port and the addresses they reach it at, whether the application stays running for them when the
 // window is closed, and which devices are paired.
 func (a *App) webSection(k kit.Ctx) {
-	current := a.workspace.Settings.Settings()
-	status := a.web.Status()
-	items := []kit.ListItemSpec{a.remoteItem(k, current, status)}
-	if current.WebRemote {
-		items = append(items, a.portItem(k, current), a.publicAddressItem(k, current), a.publishItem(k, status))
-		if status.Remote {
-			items = append(items, a.pairItem(k, status), a.certificateItem(k, current, status))
+	current, web := a.mirror.settings, a.mirror.web
+	a.followWebFields()
+	kit.GroupHeader(k, func() string { return a.T("settingsRemote") }, nil)
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		settings, status := current.Get(), web.Get().Status
+		items := []kit.ListItemSpec{a.remoteItem(k, status)}
+		if settings.WebRemote {
+			items = append(items, a.portItem(k), a.publicAddressItem(k), a.publishItem(k, status))
+			if status.Remote {
+				items = append(items, a.pairItem(k, status), a.certificateItem(k))
+			}
 		}
-	}
-	items = append(items, a.lightweightItem(k, current))
-	if current.Lightweight && status.Remote {
-		items = append(items, a.quitItem(k))
-	}
-	kit.GroupHeader(k, a.T("settingsRemote"), nil)
-	kit.ListGroup(k, items...)
-	if current.WebRemote && status.Remote {
+		items = append(items, a.lightweightItem(k, settings))
+		if settings.Lightweight && status.Remote {
+			items = append(items, a.quitItem(k))
+		}
+		return items
+	})
+	mui.Show(func() bool { return current.Get().WebRemote && web.Get().Status.Remote && len(web.Get().Devices) > 0 }, func() {
 		a.devicesSection(k)
-	}
+	})
+}
+
+// followWebFields keeps the fields of the port and of the public address with the settings, also when another device
+// changed them: what the person typed and did not save stays until they do.
+func (a *App) followWebFields() {
+	current := a.mirror.settings
+	mui.Watch(func() int { return current.Get().EffectiveWebPort() }, func(effective, _ int) {
+		p := &a.pages
+		if !p.portReady || effective != p.portSeen {
+			p.portReady, p.portSeen = true, effective
+			p.portText.Set(itoa(effective))
+		}
+	})
+	mui.Watch(func() string { return current.Get().EffectiveWebAddress() }, func(address, _ string) {
+		p := &a.pages
+		if !p.publicAddressReady || address != p.publicAddressSeen {
+			p.publicAddressReady, p.publicAddressSeen = true, address
+			p.publicAddressText.Set(address)
+		}
+	})
 }
 
 // devicesSection lists the devices that are paired with this computer, each of which can be revoked. It is left out
 // while none is: the code above pairs one.
 func (a *App) devicesSection(k kit.Ctx) {
-	devices := a.web.Devices()
-	if len(devices) == 0 {
-		return
-	}
-	items := make([]kit.ListItemSpec, 0, len(devices))
-	for _, device := range devices {
-		items = append(items, a.deviceItem(k, device, devices))
-	}
-	kit.GroupHeader(k, a.T("webDevices"), nil)
-	kit.ListGroup(k, items...)
+	kit.GroupHeader(k, func() string { return a.T("webDevices") }, nil)
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		devices := a.mirror.web.Get().Devices
+		items := make([]kit.ListItemSpec, 0, len(devices))
+		for _, device := range devices {
+			items = append(items, a.deviceItem(k, device, devices))
+		}
+		return items
+	})
 }
 
 // deviceTime is a time as the list of the devices writes it, in the same way in every language.
@@ -128,11 +151,13 @@ func (a *App) deviceItem(k kit.Ctx, device pair.Device, devices []pair.Device) k
 	return kit.ListItemSpec{
 		ID: "web-device-" + device.ID, Title: name, Subtitle: strings.Join(a.deviceLines(device, devices), "\n"),
 		// An avatar tells the rows apart, as an icon of every device would not.
-		Leading: func(mui.Color) { kit.Avatar(k, kit.AvatarSpec{Name: name, Size: 40}) }, Wrap: a.wideSettingsWrap(k),
+		Leading: func(func() kit.Color) { kit.Avatar(k, kit.AvatarSpec{Name: name, Size: 40}) }, Wrap: a.wideSettingsWrap(),
 		Trailing: func() {
-			kit.Button(k, kit.ButtonSpec{ID: "web-device-revoke-" + device.ID, Kind: kit.TonalButton, Label: a.T("webDeviceRevoke"), OnClick: func() {
-				a.confirmRevoke(device)
-			}})
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "web-device-revoke-" + device.ID, Kind: kit.TonalButton, Label: a.T("webDeviceRevoke"), OnClick: func() {
+					a.confirmRevoke(device)
+				}}
+			})
 		},
 	}
 }
@@ -173,26 +198,26 @@ func (a *App) deviceName(device pair.Device) string {
 // confirmRevoke asks before a device is revoked, which cannot be undone but by pairing it again.
 func (a *App) confirmRevoke(device pair.Device) {
 	a.confirm("web-revoke", confirmation{
-		Title: a.T("webDeviceRevokeTitle"), Body: a.T("webDeviceRevokeBody", "device", a.deviceName(device)),
-		ConfirmLabel: a.T("webDeviceRevoke"), Icon: "otherDevices", Destructive: true,
-		OnConfirm: func() {
-			a.web.RevokeDevice(device.ID)
-			a.invalidate()
-		},
+		Title: a.says("webDeviceRevokeTitle"), Body: a.says("webDeviceRevokeBody", "device", a.deviceName(device)),
+		ConfirmLabel: a.says("webDeviceRevoke"), Icon: "otherDevices", Destructive: true,
+		OnConfirm: func() { a.web.RevokeDevice(device.ID) },
 	})
 }
 
 // switchItem is an item of a list with a switch at its end. A switch that cannot be
-// flipped now is left out of the interaction.
-func (a *App) switchItem(k kit.Ctx, id, title, subtitle, iconName string, on, enabled bool, change func(on bool)) kit.ListItemSpec {
+// flipped now is left out of the interaction. A binding makes it; the switch follows on, enabled and label, which read
+// what the binding reads.
+func (a *App) switchItem(k kit.Ctx, id, title, subtitle, iconName string, on, enabled func() bool, label func() string, change func(on bool)) kit.ListItemSpec {
 	item := kit.ListItemSpec{
-		ID: id, Title: title, Subtitle: subtitle, Leading: icon(k, iconName), Wrap: a.wideSettingsWrap(k),
+		ID: id, Title: title, Subtitle: subtitle, Leading: icon(k, iconName), Wrap: a.wideSettingsWrap(),
 		Trailing: func() {
-			kit.Switch(k, kit.SwitchSpec{ID: id + "-switch", On: on, Label: title, Disabled: !enabled, OnChange: change})
+			kit.Switch(k, func() kit.SwitchSpec {
+				return kit.SwitchSpec{ID: id + "-switch", On: on(), Label: label(), Disabled: !enabled(), OnChange: change}
+			})
 		},
 	}
-	if enabled {
-		item.OnClick = func() { change(!on) }
+	if enabled() {
+		item.OnClick = func() { change(!mui.Untrack(on)) }
 	}
 	return item
 }
@@ -202,10 +227,14 @@ func (a *App) lightweightItem(k kit.Ctx, current settings.AppSettings) kit.ListI
 	if !current.WebRemote {
 		subtitle = a.T("settingsHelpAndReason", "help", subtitle, "reason", a.T("settingsNeedsOtherDevices"))
 	}
-	return a.switchItem(k, "lightweight", a.T("settingsLightweight"), subtitle, "lightweight", current.Lightweight, current.WebRemote,
+	settingsNow := a.mirror.settings
+	return a.switchItem(k, "lightweight", a.T("settingsLightweight"), subtitle, "lightweight",
+		func() bool { return settingsNow.Get().Lightweight }, func() bool { return settingsNow.Get().WebRemote },
+		func() string { return a.T("settingsLightweight") },
 		func(on bool) { a.updateSettings(func(s *settings.AppSettings) { s.Lightweight = on }) })
 }
-func (a *App) remoteItem(k kit.Ctx, current settings.AppSettings, status pair.Status) kit.ListItemSpec {
+
+func (a *App) remoteItem(k kit.Ctx, status pair.Status) kit.ListItemSpec {
 	subtitle := ""
 	switch {
 	case status.RemoteError != "":
@@ -213,7 +242,10 @@ func (a *App) remoteItem(k kit.Ctx, current settings.AppSettings, status pair.St
 	case status.Remote:
 		subtitle = a.T("webRemoteListening", "port", itoa(status.Port))
 	}
-	return a.switchItem(k, "web-remote", a.T("settingsRemote"), subtitle, "otherDevices", current.WebRemote, true, a.allowOtherDevices)
+	settingsNow := a.mirror.settings
+	return a.switchItem(k, "web-remote", a.T("settingsRemote"), subtitle, "otherDevices",
+		func() bool { return settingsNow.Get().WebRemote }, func() bool { return true }, func() string { return a.T("settingsRemote") },
+		a.allowOtherDevices)
 }
 
 // allowOtherDevices lets other devices connect, after the user has confirmed, or stops them.
@@ -223,9 +255,9 @@ func (a *App) allowOtherDevices(allow bool) {
 		return
 	}
 	a.confirm("web-remote", confirmation{
-		Title: a.T("webRemoteConfirmTitle"), Body: a.T("webRemoteConfirmBody"), ConfirmLabel: a.T("webRemoteConfirmAction"), Icon: "otherDevices",
+		Title: a.says("webRemoteConfirmTitle"), Body: a.says("webRemoteConfirmBody"), ConfirmLabel: a.says("webRemoteConfirmAction"), Icon: "otherDevices",
 		OnConfirm: func() {
-			a.pages.pairing = nil
+			a.pages.pairing.Set(nil)
 			a.updateSettings(func(s *settings.AppSettings) { s.WebRemote = true })
 		},
 	})
@@ -261,7 +293,7 @@ func (a *App) changeWeb(change func(*settings.AppSettings)) {
 // pair again: it asks first while there are any, and says so. question has the title, the label of the button, and what
 // to do when the question is closed, whichever way. A server with no device paired has no connection to end.
 func (a *App) changeWebAsking(id string, question confirmation, change func(*settings.AppSettings)) {
-	question.Body = a.T("webSessionsEndBody")
+	question.Body = a.says("webSessionsEndBody")
 	question.Destructive = true
 	question.OnConfirm = func() { a.changeWeb(change) }
 	if len(a.web.Devices()) > 0 {
@@ -278,7 +310,7 @@ func (a *App) changeWebAsking(id string, question confirmation, change func(*set
 // port of the settings again once the question is closed, and where the port is refused. The port that is set already is
 // no move and asks nothing, but it is saved all the same: it makes a server that could not listen on it try again.
 func (a *App) setWebPort(port int) {
-	revert := func() { a.pages.portText = itoa(a.workspace.Settings.Settings().EffectiveWebPort()) }
+	revert := func() { a.pages.portText.Set(itoa(a.workspace.Settings.Settings().EffectiveWebPort())) }
 	change := func(s *settings.AppSettings) { s.WebPort = port }
 	if port == a.workspace.Settings.Settings().EffectiveWebPort() {
 		a.changeWeb(change)
@@ -286,33 +318,29 @@ func (a *App) setWebPort(port int) {
 		return
 	}
 	a.changeWebAsking("web-port", confirmation{
-		Title: a.T("webPortConfirmTitle", "port", itoa(port)), ConfirmLabel: a.T("webPortConfirmAction"), Icon: "otherDevices",
+		Title: a.says("webPortConfirmTitle", "port", itoa(port)), ConfirmLabel: a.says("webPortConfirmAction"), Icon: "otherDevices",
 		OnClose: revert,
 	}, change)
 }
 
 // portItem is the port that other devices connect to.
-func (a *App) portItem(k kit.Ctx, current settings.AppSettings) kit.ListItemSpec {
-	// The field shows the port of the settings, also when another device changed it.
-	if effective := current.EffectiveWebPort(); !a.pages.portReady || effective != a.pages.portSeen {
-		a.pages.portReady, a.pages.portSeen, a.pages.portText = true, effective, itoa(effective)
-	}
+func (a *App) portItem(k kit.Ctx) kit.ListItemSpec {
 	save := func(text string) {
 		port, err := strconv.Atoi(strings.TrimSpace(text))
 		if err != nil || !settings.ValidWebPort(port) {
-			a.pages.portText = itoa(a.workspace.Settings.Settings().EffectiveWebPort())
+			a.pages.portText.Set(itoa(a.workspace.Settings.Settings().EffectiveWebPort()))
 			a.notify(a.T("webPortInvalid", "min", itoa(settings.MinWebPort), "max", itoa(settings.MaxWebPort)))
 			return
 		}
 		a.setWebPort(port)
 	}
 	return kit.ListItemSpec{
-		ID: "web-port", Title: a.T("settingsWebPort"), Subtitle: a.T("settingsWebPortHelp"), Leading: icon(k, "proxy"), Wrap: a.wideSettingsWrap(k),
+		ID: "web-port", Title: a.T("settingsWebPort"), Subtitle: a.T("settingsWebPortHelp"), Leading: icon(k, "proxy"), Wrap: a.wideSettingsWrap(),
 		Trailing: func() {
 			kit.TextField(k, kit.TextFieldSpec{
-				ID: "web-port.field", Hint: itoa(settings.DefaultWebPort), Text: &a.pages.portText, Dense: true,
+				ID: "web-port.field", Hint: itoa(settings.DefaultWebPort), Text: a.pages.portText, Dense: true,
 				OnSubmit: save, OnBlur: save,
-			}).Width(min(scaled(k, 120), a.settingsContentWidth(k)))
+			}).Style(s.Width(func() float32 { return min(scaled(k, 120), a.settingsContentWidth()) }))
 		},
 	}
 }
@@ -320,14 +348,11 @@ func (a *App) portItem(k kit.Ctx, current settings.AppSettings) kit.ListItemSpec
 // publicAddressItem is the address at which something else publishes the
 // interface: pairing links and the code a phone scans carry it instead of the
 // address of this computer on the network.
-func (a *App) publicAddressItem(k kit.Ctx, current settings.AppSettings) kit.ListItemSpec {
-	if address := current.EffectiveWebAddress(); !a.pages.publicAddressReady || address != a.pages.publicAddressSeen {
-		a.pages.publicAddressReady, a.pages.publicAddressSeen, a.pages.publicAddressText = true, address, address
-	}
+func (a *App) publicAddressItem(k kit.Ctx) kit.ListItemSpec {
 	save := func(text string) {
 		address := strings.TrimRight(strings.TrimSpace(text), "/")
 		if address != "" && !settings.ValidWebAddress(address) {
-			a.pages.publicAddressText = a.workspace.Settings.Settings().EffectiveWebAddress()
+			a.pages.publicAddressText.Set(a.workspace.Settings.Settings().EffectiveWebAddress())
 			a.notify(a.T("settingsWebPublicAddressInvalid"))
 			return
 		}
@@ -336,12 +361,12 @@ func (a *App) publicAddressItem(k kit.Ctx, current settings.AppSettings) kit.Lis
 	}
 	return kit.ListItemSpec{
 		ID: "web-public-address", Title: a.T("settingsWebPublicAddress"), Subtitle: a.T("settingsWebPublicAddressHelp"),
-		Leading: icon(k, "proxy"), Wrap: a.wideSettingsWrap(k),
+		Leading: icon(k, "proxy"), Wrap: a.wideSettingsWrap(),
 		Trailing: func() {
 			kit.TextField(k, kit.TextFieldSpec{
-				ID: "web-public-address.field", Hint: "https://vfox.example.com", Text: &a.pages.publicAddressText,
+				ID: "web-public-address.field", Hint: "https://vfox.example.com", Text: a.pages.publicAddressText,
 				Dense: true, OnSubmit: save, OnBlur: save,
-			}).Width(min(scaled(k, 260), a.settingsContentWidth(k)))
+			}).Style(s.Width(func() float32 { return min(scaled(k, 260), a.settingsContentWidth()) }))
 		},
 	}
 }
@@ -349,57 +374,58 @@ func (a *App) publicAddressItem(k kit.Ctx, current settings.AppSettings) kit.Lis
 // publishItem publishes the interface for other devices through a quick tunnel
 // of Cloudflare: a random public address, no account, while the switch is on.
 func (a *App) publishItem(k kit.Ctx, status pair.Status) kit.ListItemSpec {
-	on := status.TunnelURL != ""
 	subtitle := a.T("settingsPublishHelp")
 	switch {
-	case on:
+	case status.TunnelURL != "":
 		subtitle = status.TunnelURL
-	case a.pages.publishing:
+	case a.pages.publishing.Get():
 		subtitle = a.T("settingsPublishBusy")
 	case status.TunnelError != "":
 		subtitle = a.T("settingsPublishEnded", "reason", status.TunnelError)
 	}
-	return a.switchItem(k, "web-publish", a.T("settingsPublish"), subtitle, "otherDevices", on, status.Remote && !a.pages.publishing, func(want bool) {
-		if !want {
-			a.web.Unpublish()
-			return
-		}
-		body := a.T("settingsPublishConfirmBody")
-		if pair.CloudflaredPath() == "" {
-			body = a.T("settingsPublishDownloadBody")
-		}
-		a.confirm("web-publish", confirmation{
-			Title: a.T("settingsPublishConfirmTitle"), Body: body,
-			ConfirmLabel: a.T("settingsPublishConfirmAction"), Icon: "otherDevices",
-			OnConfirm: func() { a.publish() },
+	web := a.mirror.web
+	on := func() bool { return web.Get().Status.TunnelURL != "" }
+	enabled := func() bool { return web.Get().Status.Remote && !a.pages.publishing.Get() }
+	return a.switchItem(k, "web-publish", a.T("settingsPublish"), subtitle, "otherDevices", on, enabled,
+		func() string { return a.T("settingsPublish") }, func(want bool) {
+			if !want {
+				a.web.Unpublish()
+				return
+			}
+			body := a.says("settingsPublishConfirmBody")
+			if pair.CloudflaredPath() == "" {
+				body = a.says("settingsPublishDownloadBody")
+			}
+			a.confirm("web-publish", confirmation{
+				Title: a.says("settingsPublishConfirmTitle"), Body: body,
+				ConfirmLabel: a.says("settingsPublishConfirmAction"), Icon: "otherDevices",
+				OnConfirm: func() { a.publish() },
+			})
 		})
-	})
 }
 
 // publish downloads the tunnel program when it is not there yet, then starts
 // the tunnel off the main thread, and tells what became of it.
 func (a *App) publish() {
-	a.pages.publishing = true
-	a.invalidate()
+	a.pages.publishing.Set(true)
+	publishing := a.pages.publishing
 	go func() {
 		if pair.CloudflaredPath() == "" {
 			a.post(func() { a.notify(a.T("settingsPublishDownloading")) })
 			if _, err := pair.DownloadCloudflared(context.Background()); err != nil {
 				a.post(func() {
-					a.pages.publishing = false
+					publishing.Set(false)
 					a.notify(a.T("settingsPublishDownloadFailed", "reason", describeError(err)))
-					a.invalidate()
 				})
 				return
 			}
 		}
 		_, err := a.web.Publish()
 		a.post(func() {
-			a.pages.publishing = false
+			publishing.Set(false)
 			if err != nil {
 				a.notify(a.T("settingsPublishFailed", "reason", describeError(err)))
 			}
-			a.invalidate()
 		})
 	}()
 }
@@ -420,12 +446,15 @@ func (a *App) pairItem(k kit.Ctx, status pair.Status) kit.ListItemSpec {
 	if len(addresses) > 0 {
 		subtitle = a.T("webReachable", "addresses", strings.Join(addresses, " · "))
 	}
+	web := a.mirror.web
 	return kit.ListItemSpec{
-		ID: "web-pair", Title: a.T("webPair"), Subtitle: subtitle, Leading: icon(k, "qrCode"), Wrap: a.wideSettingsWrap(k),
+		ID: "web-pair", Title: a.T("webPair"), Subtitle: subtitle, Leading: icon(k, "qrCode"), Wrap: a.wideSettingsWrap(),
 		Trailing: func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "web-pair-button", Kind: kit.TonalButton, Label: a.T("webPairShow"), Disabled: len(addresses) == 0,
-				OnClick: func() { a.showPairing("") },
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "web-pair-button", Kind: kit.TonalButton, Label: a.T("webPairShow"), Disabled: len(a.pairAddresses(web.Get().Status)) == 0,
+					OnClick: func() { a.showPairing("") },
+				}
 			})
 		},
 	}
@@ -438,7 +467,7 @@ func (a *App) pairPublic(status pair.Status) string {
 	if status.TunnelURL != "" {
 		return status.TunnelURL
 	}
-	return a.workspace.Settings.Settings().EffectiveWebAddress()
+	return a.mirror.settings.Get().EffectiveWebAddress()
 }
 
 // pairAddresses are the addresses that the pairing row shows: the public one
@@ -465,42 +494,51 @@ func (a *App) pairChoices(status pair.Status) []pairChoice {
 }
 
 // certificateItem says which certificate other devices get, and lets the user bring their own.
-func (a *App) certificateItem(k kit.Ctx, current settings.AppSettings, status pair.Status) kit.ListItemSpec {
+func (a *App) certificateItem(k kit.Ctx) kit.ListItemSpec {
 	cs := k.Colors()
-	kind := a.T("webCertificateOwn", "file", current.WebCertificate)
-	if status.SelfSigned {
-		kind = a.T("webCertificateMade")
-	}
-	custom := current.WebCertificate != "" || current.WebKey != ""
+	current, web := a.mirror.settings, a.mirror.web
+	custom := func() bool { now := current.Get(); return now.WebCertificate != "" || now.WebKey != "" }
 	return kit.ListItemSpec{
-		ID: "web-certificate", Title: a.T("webCertificate"), Leading: icon(k, "certificate"), Wrap: a.wideSettingsWrap(k),
+		ID: "web-certificate", Title: a.T("webCertificate"), Leading: icon(k, "certificate"), Wrap: a.wideSettingsWrap(),
 		// The fingerprint is to be compared with the one that the other device shows, so it is
 		// text that can be selected, in lines that fit the item: a line of colons does not break.
-		SubtitleWidget: func(mui.Color) {
-			mui.Column(k.Context).Children(func() {
-				kit.Label(k, kind, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
-				kit.Label(k, a.T("webFingerprint"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
-				// Beside the buttons, the lines have what they leave.
-				room := a.settingsContentWidth(k)
-				if !a.wideSettingsWrap(k) {
-					room -= kit.ButtonWidth(k, kit.ButtonSpec{Label: a.T("actionBrowse")}) + gapL
-					if custom {
-						room -= 48 + gapXS
+		SubtitleWidget: func(func() kit.Color) {
+			mui.Column().Children(func() {
+				kit.Label(k, func() string {
+					if web.Get().Status.SelfSigned {
+						return a.T("webCertificateMade")
 					}
+					return a.T("webCertificateOwn", "file", current.Get().WebCertificate)
+				}, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+				kit.Label(k, func() string { return a.T("webFingerprint") }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
+				lines := func() []string {
+					// Beside the buttons, the lines have what they leave.
+					room := a.settingsContentWidth()
+					if !a.wideSettingsWrap() {
+						room -= kit.ButtonWidth(k, kit.ButtonSpec{Label: a.T("actionBrowse")}) + gapL
+						if custom() {
+							room -= 48 + gapXS
+						}
+					}
+					return fingerprintLines(web.Get().Status.Fingerprint, fingerprintBytesPerLine(k, room))
 				}
-				for _, line := range fingerprintLines(status.Fingerprint, fingerprintBytesPerLine(k, room)) {
+				mui.For(lines, func(line string) string { return line }, func(line string) {
 					kit.Label(k, line, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Selectable(), kit.Monospace())
-				}
+				})
 			})
 		},
 		Trailing: func() {
-			mui.Row(k.Context).Gap(gapXS).Children(func() {
-				if custom {
-					kit.IconButton(k, kit.IconButtonSpec{ID: "web-certificate-reset", Icon: "close", Tooltip: a.T("webCertificateReset"), OnClick: func() {
-						a.changeCertificate("", "")
-					}})
-				}
-				kit.Button(k, kit.ButtonSpec{ID: "web-certificate-button", Kind: kit.TonalButton, Label: a.T("actionBrowse"), OnClick: a.chooseCertificate})
+			mui.Row().Style(s.Gap(gapXS)).Children(func() {
+				mui.Show(custom, func() {
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						return kit.IconButtonSpec{ID: "web-certificate-reset", Icon: "close", Tooltip: a.T("webCertificateReset"), OnClick: func() {
+							a.changeCertificate("", "")
+						}}
+					})
+				})
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{ID: "web-certificate-button", Kind: kit.TonalButton, Label: a.T("actionBrowse"), OnClick: a.chooseCertificate}
+				})
 			})
 		},
 	}
@@ -508,10 +546,9 @@ func (a *App) certificateItem(k kit.Ctx, current settings.AppSettings, status pa
 
 // fingerprintBytesPerLine is how many bytes of a fingerprint a line holds in a width of dp, at most sixteen, which is two
 // lines for a SHA-256 fingerprint. A byte is two characters of the monospaced font and a colon; the width of a character
-// is measured, so that the lines follow the text scale.
+// is measured, so that the lines follow the text scale, which a binding that calls it follows.
 func fingerprintBytesPerLine(k kit.Ctx, width float32) int {
-	style := kit.Type(kit.BodySmall)
-	character, _ := k.MeasureText(0, mui.Span{Text: "0", Size: style.Size * k.Env.Theme.TextScale, Weight: style.Weight, Font: kit.MonoFamilies})
+	character, _ := kit.MeasureMono("0", kit.Type(kit.BodySmall), k.TextScale(), 0)
 	if character <= 0 {
 		return 16
 	}
@@ -544,7 +581,7 @@ func (a *App) chooseCertificate() {
 // are any, and a certificate that the server cannot serve with is refused and changes nothing.
 func (a *App) changeCertificate(certificate, key string) {
 	a.changeWebAsking("web-certificate-change", confirmation{
-		Title: a.T("webCertificateConfirmTitle"), ConfirmLabel: a.T("webCertificateConfirmAction"), Icon: "otherDevices",
+		Title: a.says("webCertificateConfirmTitle"), ConfirmLabel: a.says("webCertificateConfirmAction"), Icon: "otherDevices",
 	}, func(s *settings.AppSettings) { s.WebCertificate, s.WebKey = certificate, key })
 }
 
@@ -552,14 +589,16 @@ func (a *App) changeCertificate(certificate, key string) {
 // The confirm dialog explains what quitting ends, so the row needs no help.
 func (a *App) quitItem(k kit.Ctx) kit.ListItemSpec {
 	return kit.ListItemSpec{
-		ID: "web-quit", Title: a.T("webQuit"), Leading: icon(k, "quit"), Wrap: a.wideSettingsWrap(k),
+		ID: "web-quit", Title: a.T("webQuit"), Leading: icon(k, "quit"), Wrap: a.wideSettingsWrap(),
 		Trailing: func() {
-			kit.Button(k, kit.ButtonSpec{ID: "web-quit-button", Kind: kit.TonalButton, Label: a.T("webQuitAction"), OnClick: func() {
-				a.confirm("web-quit", confirmation{
-					Title: a.T("webQuitConfirmTitle"), Body: a.T("webQuitConfirmBody"), ConfirmLabel: a.T("webQuitAction"), Icon: "quit", Destructive: true,
-					OnConfirm: a.desktop.quit,
-				})
-			}})
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "web-quit-button", Kind: kit.TonalButton, Label: a.T("webQuitAction"), OnClick: func() {
+					a.confirm("web-quit", confirmation{
+						Title: a.says("webQuitConfirmTitle"), Body: a.says("webQuitConfirmBody"), ConfirmLabel: a.says("webQuitAction"), Icon: "quit", Destructive: true,
+						OnConfirm: a.desktop.quit,
+					})
+				}}
+			})
 		},
 	}
 }
@@ -571,31 +610,42 @@ const pairingWidth = 440
 // this computer, or the likeliest one when it is empty.
 func (a *App) showPairing(host string) {
 	a.makePairing(host)
+	pairing := a.pages.pairing
 	a.env.ShowDialog("web-pair", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		cs := k.Colors()
-		pairing := a.pages.pairing
 		return kit.DialogSpec{
-			Icon: "qrCode", Title: a.T("webPair"), MaxWidth: pairingWidth,
+			Icon: "qrCode", TitleFunc: func() string { return a.T("webPair") }, MaxWidth: pairingWidth,
 			Content: func() {
-				mui.Column(k.Context).Gap(gapM).AlignItems(mui.Center).Children(func() {
-					a.pairingContent(k, pairing)
-				})
+				mui.Column().Style(s.Gap(gapM), s.Align(s.Center)).Children(func() { a.pairingContent(k) })
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "copy-link", Kind: kit.TextButton, Label: a.T("webCopyLink"), Disabled: pairing == nil || pairing.err != nil, OnClick: func() {
-						a.copy(pairing.link)
-						a.notify(a.T("actionCopied"))
-					}})
+					kit.Button(k, func() kit.ButtonSpec {
+						now := pairing.Get()
+						return kit.ButtonSpec{ID: "copy-link", Kind: kit.TextButton, Label: a.T("webCopyLink"), Disabled: now == nil || now.err != nil, OnClick: func() {
+							a.copy(pairing.Peek().link)
+							a.notify(a.T("actionCopied"))
+						}}
+					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "new-code", Kind: kit.TextButton, Label: a.T("webPairNew"), OnClick: func() { a.makePairing(pairing.host) }})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "new-code", Kind: kit.TextButton, Label: a.T("webPairNew"), OnClick: func() {
+							host := ""
+							if now := pairing.Peek(); now != nil {
+								host = now.host
+							}
+							a.makePairing(host)
+						}}
+					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: func() {
-						a.pages.pairing = nil
-						closeDialog()
-					}, Content: cs.Primary})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: func() {
+							pairing.Set(nil)
+							closeDialog()
+						}, Content: cs.Primary}
+					})
 				},
 			},
 		}
@@ -609,52 +659,78 @@ func (a *App) makePairing(host string) {
 	if err == nil {
 		pairing.matrix, pairing.err = pair.QRMatrix(link)
 	}
-	a.pages.pairing = pairing
+	a.pages.pairing.Set(pairing)
 }
 
 // pairingContent is what the pairing dialog shows: the code, how to use it, the addresses
 // to choose from when the computer has more than one, and the link.
-func (a *App) pairingContent(k kit.Ctx, pairing *pairingState) {
+func (a *App) pairingContent(k kit.Ctx) {
 	cs := k.Colors()
-	if pairing == nil || pairing.err != nil {
-		reason := a.T("webPairNone")
-		if pairing != nil {
-			reason = a.T("webLinkFailed", "reason", describeError(pairing.err))
-		}
-		kit.Label(k, reason, kit.Type(kit.BodyMedium), cs.Error)
-		return
-	}
-	qrCode(k, pairing.matrix, 240)
-	kit.Label(k, a.T("webPairHelp", "minutes", itoa(int(pair.DefaultTokenTTL.Minutes()))), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
-	if choices := a.pairChoices(a.web.Status()); len(choices) > 1 {
-		segments := make([]kit.Segment, 0, len(choices))
-		selected := pairing.host
-		if selected == "" {
-			selected = choices[0].value
-		}
-		for _, choice := range choices {
-			segments = append(segments, kit.Segment{Value: choice.value, Label: choice.label})
-		}
-		// The addresses of a computer are as many as its networks, and an IPv6 one is 39 characters: they are segments while they fit
-		// the dialog, and a dropdown when they do not.
-		kit.ButtonGroup(k, kit.ButtonGroupSpec{
-			ID: "pair-hosts", Selected: selected, Segments: segments,
-			OnSelect: func(address string) { a.makePairing(address) },
-			MaxWidth: kit.DialogContentWidth(k, pairingWidth), Collapse: true,
+	pairing := a.pages.pairing
+	failed := func() bool { now := pairing.Get(); return now == nil || now.err != nil }
+	mui.Show(failed, func() {
+		kit.Label(k, func() string {
+			if now := pairing.Get(); now != nil && now.err != nil {
+				return a.T("webLinkFailed", "reason", describeError(now.err))
+			}
+			return a.T("webPairNone")
+		}, kit.Type(kit.BodyMedium), cs.Error)
+	}, func() {
+		qrCode(k, func() [][]bool {
+			if now := pairing.Get(); now != nil {
+				return now.matrix
+			}
+			return nil
+		}, 240)
+		kit.Label(k, func() string { return a.T("webPairHelp", "minutes", itoa(int(pair.DefaultTokenTTL.Minutes()))) },
+			kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
+		choices := func() []pairChoice { return a.pairChoices(a.mirror.web.Get().Status) }
+		mui.Show(func() bool { return len(choices()) > 1 }, func() {
+			// The addresses of a computer are as many as its networks, and an IPv6 one is 39 characters: they are segments while they fit
+			// the dialog, and a dropdown when they do not.
+			kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+				list := choices()
+				segments := make([]kit.Segment, 0, len(list))
+				selected := ""
+				if now := pairing.Get(); now != nil {
+					selected = now.host
+				}
+				if selected == "" && len(list) > 0 {
+					selected = list[0].value
+				}
+				for _, choice := range list {
+					segments = append(segments, kit.Segment{Value: choice.value, Label: choice.label})
+				}
+				return kit.ButtonGroupSpec{
+					ID: "pair-hosts", Selected: selected, Segments: segments,
+					OnSelect: func(address string) { a.makePairing(address) },
+					MaxWidth: kit.DialogContentWidth(k, pairingWidth), Collapse: true,
+				}
+			})
 		})
-	}
-	kit.Label(k, pairing.link, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Selectable(), kit.Monospace(), kit.Breakable())
+		kit.Label(k, func() string {
+			if now := pairing.Get(); now != nil {
+				return now.link
+			}
+			return ""
+		}, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Selectable(), kit.Monospace(), kit.Breakable())
+	})
 }
 
 // qrCode draws the modules of a QR code, black on white whatever the theme is: a scanner
-// reads the contrast and not the colours. The matrix has the quiet zone around the code.
-func qrCode(k kit.Ctx, matrix [][]bool, size float32) mui.Element {
-	el := mui.Column(k.Context).Size(size, size).Shrink(0)
-	black, white := mui.RGB(0, 0, 0), mui.RGB(255, 255, 255)
+// reads the contrast and not the colours. The matrix has the quiet zone around the code. It draws matrix again where it
+// changes.
+func qrCode(_ kit.Ctx, matrix func() [][]bool, size float32) mui.Element {
+	el := mui.Column().Style(s.Width(size), s.Height(size), s.NoShrink(true))
+	black, white := s.RGB(0, 0, 0), s.RGB(255, 255, 255)
 	el.Draw(func(p *mui.Painter, r mui.Rect) {
 		p.Fill(r, white, 12)
-		module := min(r.W, r.H) / float32(len(matrix))
-		for y, row := range matrix {
+		modules := mui.Untrack(matrix)
+		if len(modules) == 0 {
+			return
+		}
+		module := min(r.W, r.H) / float32(len(modules))
+		for y, row := range modules {
 			for x := 0; x < len(row); x++ {
 				if !row[x] {
 					continue
@@ -667,6 +743,10 @@ func qrCode(k kit.Ctx, matrix [][]bool, size float32) mui.Element {
 				x = end
 			}
 		}
+	})
+	mui.Effect(func() {
+		matrix()
+		el.Repaint()
 	})
 	return el
 }

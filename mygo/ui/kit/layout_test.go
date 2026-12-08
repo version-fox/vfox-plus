@@ -19,23 +19,19 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // drawnAtScale is a build that is drawn in a window of width dp, with the text scale of the system.
-func drawnAtScale(t *testing.T, width int, scale float32, build func(c Ctx)) *tested {
+func drawnAtScale(t *testing.T, width float32, scale float32, build func(c Ctx)) *tested {
 	t.Helper()
-	h := newTested(t, width, 600, build)
-	h.tester.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: scale})
-	h.env.Theme = NewTheme(testSeed, false, false, scale)
-	h.tester.Frame()
-	h.tester.Advance(time.Second)
-	return h
+	return scaledTested(t, width, 600, scale, build)
 }
 
 func (h *tested) rectOf(role Role, name string) ui.Rect {
 	h.t.Helper()
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range h.nodes() {
 		if n.Role == role && (n.Name == name || n.Text == name) {
 			return n.Rect
 		}
@@ -48,12 +44,12 @@ func (h *tested) rectOf(role Role, name string) ui.Rect {
 // of the text, when there is not: at the size of the text that the system asks for.
 func TestAListItemMovesItsControlUnderItsTextWhenThereIsNoRoomBesideIt(t *testing.T) {
 	item := func(c Ctx) {
-		ui.Column(c.Context).Background(c.Colors().Surface).Padding(24).Children(func() {
-			ListGroup(c, ListItemSpec{
+		ui.Column().Style(c.Background(c.Colors().Surface), s.Padding(24)).Children(func() {
+			ListGroup(c, []ListItemSpec{{
 				ID: "health", Title: "No problems found.",
-				Leading:  func(col ui.Color) { Icon(c, "check", 24, col, 0) },
+				Leading:  func(col func() Color) { Icon(c, "check", 24, col, 0) },
 				Trailing: func() { Button(c, ButtonSpec{ID: "check", Label: "Check health", Kind: TextButton}) },
-			})
+			}})
 		})
 	}
 	beside := drawnAtScale(t, 360, 1, item)
@@ -66,7 +62,7 @@ func TestAListItemMovesItsControlUnderItsTextWhenThereIsNoRoomBesideIt(t *testin
 	if button.Y < title.Y+title.H || button.X != title.X {
 		t.Errorf("at 150 %% the button is under the text, at its start: %+v and %+v", button, title)
 	}
-	got := TakeCensus(under.env.Reg.Nodes(), rect(0, 0, 360, 600), nil)
+	got := TakeCensus(under.nodes(), rect(0, 0, 360, 600), nil)
 	if len(got.Sticking) != 0 || got.Overflow {
 		t.Errorf("and it is inside the padding of the row: %q", got.Sticking)
 	}
@@ -75,7 +71,7 @@ func TestAListItemMovesItsControlUnderItsTextWhenThereIsNoRoomBesideIt(t *testin
 // The actions of the header of a page are beside its title where there is room, and under it where there is not.
 func TestThePageHeaderPutsItsActionsUnderTheTitleWhereThereIsNoRoomBesideIt(t *testing.T) {
 	header := func(c Ctx) {
-		ui.Column(c.Context).Background(c.Colors().Surface).Children(func() {
+		ui.Column().Style(c.Background(c.Colors().Surface)).Children(func() {
 			PageHeader(c, "Plugins", "", nil,
 				func() { IconButton(c, IconButtonSpec{ID: "reload", Icon: "refresh", Tooltip: "Reload"}) },
 				func() { Button(c, ButtonSpec{ID: "add", Label: "Add from source…", Kind: TonalButton, Icon: "add"}) })
@@ -98,13 +94,13 @@ func TestAButtonGroupThatMayCollapseIsADropdownWhenItDoesNotFit(t *testing.T) {
 	segments := []Segment{{Value: "system", Label: "System"}, {Value: "english", Label: "English"}, {Value: "chinese", Label: "简体中文"}}
 	group := func(room float32, collapse bool) func(c Ctx) {
 		return func(c Ctx) {
-			ui.Column(c.Context).Padding(16).Children(func() {
+			ui.Column().Style(s.Padding(16)).Children(func() {
 				ButtonGroup(c, ButtonGroupSpec{ID: "language", Segments: segments, Selected: "english", OnSelect: func(string) {}, MaxWidth: room, Collapse: collapse})
 			})
 		}
 	}
 	buttons := func(h *tested) (names []string) {
-		for _, n := range h.env.Reg.Nodes() {
+		for _, n := range h.nodes() {
 			if n.Role == RoleButton {
 				names = append(names, n.Name)
 			}
@@ -127,7 +123,7 @@ func TestAButtonGroupThatMayCollapseIsADropdownWhenItDoesNotFit(t *testing.T) {
 func TestAButtonGroupThatCollapsesToAMenuChoosesFromIt(t *testing.T) {
 	var chosen []string
 	h := drawnAtScale(t, 400, 1, func(c Ctx) {
-		ui.Column(c.Context).Padding(16).Children(func() {
+		ui.Column().Style(s.Padding(16)).Children(func() {
 			ButtonGroup(c, ButtonGroupSpec{
 				ID: "mode", Selected: "orbit", MaxWidth: 120, Collapse: true,
 				Segments:      []Segment{{Value: "conveyor", Label: "Conveyor", Icon: "check"}, {Value: "orbit", Label: "Orbit", Icon: "info"}},
@@ -137,7 +133,7 @@ func TestAButtonGroupThatCollapsesToAMenuChoosesFromIt(t *testing.T) {
 		})
 	})
 	if _, ok := h.node(RoleButton, "Animation: Orbit"); !ok {
-		t.Fatalf("no button of the choice: %+v", h.env.Reg.Nodes())
+		t.Fatalf("no button of the choice: %+v", h.nodes())
 	}
 	h.click("Animation: Orbit")
 	h.tester.Advance(time.Second)
@@ -158,11 +154,11 @@ func TestAButtonGroupThatCollapsesToAMenuChoosesFromIt(t *testing.T) {
 func TestALabelDoesNotGrowBeyondItsScaleCap(t *testing.T) {
 	width := func(scale float32, options ...LabelOption) float32 {
 		h := drawnAtScale(t, 400, scale, func(c Ctx) {
-			ui.Column(c.Context).Padding(16).Children(func() {
+			ui.Column().Style(s.Padding(16)).Children(func() {
 				Line(c, "Plugins", Type(LabelMedium), c.Colors().OnSurface, options...)
 			})
 		})
-		for _, n := range h.env.Reg.Nodes() {
+		for _, n := range h.nodes() {
 			if n.Text == "Plugins" && n.Natural > 0 {
 				return n.Natural
 			}
@@ -184,12 +180,12 @@ func TestTheLettersOfAnAvatarStayOnItsShape(t *testing.T) {
 	for _, name := range []string{"cmake", "dotnet", "maven", "ruby"} {
 		for _, size := range []float32{32, 40, 72} {
 			h := drawnAtScale(t, 400, 2, func(c Ctx) {
-				ui.Column(c.Context).Padding(16).AlignItems(ui.Start).Children(func() {
+				ui.Column().Style(s.Padding(16), s.Align(s.Start)).Children(func() {
 					Avatar(c, AvatarSpec{Name: name, Size: size})
 				})
 			})
 			letters := 0
-			for _, n := range h.env.Reg.Nodes() {
+			for _, n := range h.nodes() {
 				if n.Initial {
 					letters++
 					if n.Natural > size*0.8 {
@@ -207,11 +203,11 @@ func TestTheLettersOfAnAvatarStayOnItsShape(t *testing.T) {
 // listItemWith is a build of an item of a list in a window, with a button at its end.
 func listItemWith(title, subtitle string) func(c Ctx) {
 	return func(c Ctx) {
-		ui.Column(c.Context).Background(c.Colors().Surface).Padding(24).Children(func() {
-			ListGroup(c, ListItemSpec{
+		ui.Column().Style(c.Background(c.Colors().Surface), s.Padding(24)).Children(func() {
+			ListGroup(c, []ListItemSpec{{
 				ID: "item", Title: title, Subtitle: subtitle,
 				Trailing: func() { Button(c, ButtonSpec{ID: "show", Label: "Show code", Kind: TonalButton}) },
-			})
+			}})
 		})
 	}
 }
@@ -234,7 +230,7 @@ func TestAListItemBreaksAWordThatIsLongerThanItsRoom(t *testing.T) {
 		if button.Y < text.Y+text.H-0.5 {
 			t.Errorf("at %.0f %% the button is under the address: %+v and %+v", scale*100, button, text)
 		}
-		got := TakeCensus(h.env.Reg.Nodes(), rect(0, 0, 360, 600), nil)
+		got := TakeCensus(h.nodes(), rect(0, 0, 360, 600), nil)
 		if got.Overflow || len(got.Sticking) != 0 || len(got.Cut) != 0 {
 			t.Errorf("at %.0f %% nothing sticks out or is cut: %v %q %q", scale*100, got.Overflowing, got.Sticking, got.Cut)
 		}
@@ -259,7 +255,7 @@ func TestAListItemMovesItsControlUnderAWordBeforeItBreaksTheWord(t *testing.T) {
 	if inside >= word+16+control || word <= room+8 {
 		t.Fatalf("the word of %v dp, the control of %v dp and the room of %v dp do not make a room that tells the two apart", word, control, room)
 	}
-	h := drawnAtScale(t, int(math.Ceil(float64(inside)))+80, 1, listItemWith("Mirror", key))
+	h := drawnAtScale(t, float32(math.Ceil(float64(inside)))+80, 1, listItemWith("Mirror", key))
 	text, button := h.rectOf(RoleText, key), h.rectOf(RoleButton, "Show code")
 	if text.H > Type(BodyMedium).Line+0.5 {
 		t.Errorf("a word that fits the room is not broken to keep the control beside it: %+v", text)
@@ -275,9 +271,9 @@ func TestWhatHoldsADataLabelBreaksTheWordInsteadOfCuttingIt(t *testing.T) {
 	const room = 160
 	const longWord = "VFOX_JAVA_GITHUB_MIRROR"
 	build := func(c Ctx) {
-		ui.Column(c.Context).Background(c.Colors().Surface).Padding(16).Gap(8).Children(func() {
-			ui.Row(c.Context).Width(room).Wrap().Children(func() { FilterChip(c, ChipSpec{ID: "chip", Label: longWord}) })
-			ui.Row(c.Context).Width(room).Wrap().Children(func() { Tag(c, TagSpec{Label: longWord}) })
+		ui.Column().Style(c.Background(c.Colors().Surface), s.Padding(16), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Width(room), s.Wrap(true)).Children(func() { FilterChip(c, ChipSpec{ID: "chip", Label: longWord}) })
+			ui.Row().Style(s.Width(room), s.Wrap(true)).Children(func() { Tag(c, TagSpec{Label: longWord}) })
 			Dropdown(c, DropdownSpec{
 				ID: "hosts", Value: "v6", Width: 260,
 				Choices:  []Choice{{Value: "v4", Label: "192.0.2.17"}, {Value: "v6", Label: "2001:db8:85a3:8d3:1319:8a2e:370"}},
@@ -296,7 +292,7 @@ func TestWhatHoldsADataLabelBreaksTheWordInsteadOfCuttingIt(t *testing.T) {
 	if dropdown.W > 260.5 {
 		t.Errorf("and is not wider than it was told to be: %+v", dropdown)
 	}
-	got := TakeCensus(h.env.Reg.Nodes(), rect(0, 0, 300, 600), nil)
+	got := TakeCensus(h.nodes(), rect(0, 0, 300, 600), nil)
 	if len(got.Cut) != 0 || got.Overflow {
 		t.Errorf("nothing is cut and nothing sticks out: %q %q", got.Cut, got.Overflowing)
 	}
@@ -306,8 +302,8 @@ func TestWhatHoldsADataLabelBreaksTheWordInsteadOfCuttingIt(t *testing.T) {
 	const longer = "VFOX_JAVA_GITHUB_MIRROR_VFOX_JAVA_GITHUB_MIRROR_"
 	const address = "2001:db8:85a3:8d3:1319:8a2e:370:7334"
 	more := drawnAtScale(t, 300, 1, func(c Ctx) {
-		ui.Column(c.Context).Background(c.Colors().Surface).Padding(16).Gap(8).Children(func() {
-			ui.Row(c.Context).Width(room).Wrap().Children(func() { FilterChip(c, ChipSpec{ID: "chip", Label: longer}) })
+		ui.Column().Style(c.Background(c.Colors().Surface), s.Padding(16), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Width(room), s.Wrap(true)).Children(func() { FilterChip(c, ChipSpec{ID: "chip", Label: longer}) })
 			Dropdown(c, DropdownSpec{
 				ID: "hosts", Value: "v6", Width: 160,
 				Choices:  []Choice{{Value: "v6", Label: address}},
@@ -321,7 +317,7 @@ func TestWhatHoldsADataLabelBreaksTheWordInsteadOfCuttingIt(t *testing.T) {
 	if label := more.rectOf(RoleText, address); label.H < 3*Type(BodyLarge).Line {
 		t.Errorf("a dropdown that holds an address of four lines has more than two of them: %+v", label)
 	}
-	if got := TakeCensus(more.env.Reg.Nodes(), rect(0, 0, 300, 600), nil); len(got.Cut) != 0 || got.Overflow {
+	if got := TakeCensus(more.nodes(), rect(0, 0, 300, 600), nil); len(got.Cut) != 0 || got.Overflow {
 		t.Errorf("and nothing is cut: %q %q", got.Cut, got.Overflowing)
 	}
 }

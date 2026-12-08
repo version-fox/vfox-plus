@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,113 +39,100 @@ type Snack struct {
 	CloseLabel string
 }
 
-// ShowSnackbar shows a snack bar, replacing the one that is showing. It may be
-// called from event handlers: the snack bar shows in the next build of the view,
-// which the application asks for.
-func (e *Env) ShowSnackbar(s Snack) {
-	e.snacks = append(e.snacks, s)
-}
-
-// closeSnack closes the snack bar with the id in the next build.
-func (e *Env) closeSnack(id string) {
-	e.snackClose = append(e.snackClose, id)
-}
-
-// PendingSnack reports whether a snack bar waits for the next build: the
-// application asks for a frame then.
-func (e *Env) PendingSnack() bool { return len(e.snacks) > 0 || len(e.snackClose) > 0 }
-
-// LayoutSnackbars shows the snack bars that were asked for and builds the one
-// that is showing, above everything else. The application calls it once in every
-// build of the view. mygo keeps their time (4 seconds, stopped while the
-// pointer or the focus is in one), their stacking and their Escape.
-func (e *Env) LayoutSnackbars(c Ctx) {
-	for _, id := range e.snackClose {
-		c.CloseToast(id)
+// ShowSnackbar shows a snack bar, replacing the one that is showing. It is called on the main thread, as signals are
+// written: in a handler, or in what is posted to it. One asked for before the window is made shows as it is made. mygo keeps
+// their time (4 seconds, stopped while the pointer or the focus is in one), their stacking and their Escape.
+func (e *Env) ShowSnackbar(sn Snack) {
+	c := e.ctx
+	if c == nil {
+		e.pending = append(e.pending, sn)
+		return
 	}
-	e.snackClose = nil
-	for _, s := range e.snacks {
-		// One snack bar at a time: a new one replaces the one that shows.
-		c.CloseToast("")
-		e.snackCount++
-		timeout := time.Duration(0)
-		if s.Persist {
-			timeout = -1
-		}
-		c.AddToast(ui.Toast{
-			ID: "snack-" + strconv.Itoa(e.snackCount), Title: s.Text, Timeout: timeout,
-			Action: s.Action, OnAction: s.OnAction, Data: s,
-		})
+	// One snack bar at a time: a new one replaces the one that shows.
+	c.CloseToast("")
+	e.snackCount++
+	id := "snack-" + strconv.Itoa(e.snackCount)
+	e.snacks[id] = sn
+	timeout := time.Duration(0)
+	if sn.Persist {
+		timeout = -1
 	}
-	e.snacks = nil
-	cs := c.Colors()
-	ui.ToastViewportBase(c.Context, func(viewport ui.Element, toasts []ui.Toast) {
-		// The viewport covers the window, whose edges the bars, the cutout and the keyboard of a phone cover: the navigation bar
-		// and what else the window shows at its bottom stand above them.
-		_, right, covered, left := c.SafeArea()
-		bottom := 16 + e.Dock + covered
-		if e.Compact {
-			bottom += BarHeight(c)
-		}
-		if e.SnackbarRoom > 0 {
-			// Measured from the bottom of the window.
-			bottom = max(bottom, e.SnackbarRoom+8)
-		}
-		viewport.Padding(16, 16+right, bottom, 16+left).AlignItems(ui.Center).Gap(8)
-		for _, t := range toasts {
-			snack, _ := t.Data.(Snack)
-			parts := ui.ToastBase(c.Context, t)
-			parts.Root.Row().Gap(8).Padding(6, 8, 6, 16).Radius(CornerMedium).Background(cs.InverseSurface).
-				MinHeight(48).MinWidth(min(480, c.windowWidth()-32)).MaxWidth(480)
-			Elevation(c, parts.Root, 3)
-			if c.Env.Theme.Transitions {
-				slide := c.Env.Theme.Motion.DefaultSpatial.Anim()
-				parts.Root.Transition(ui.ElementTransition{
-					Animation: &slide,
-					Enter:     &ui.Motion{Y: 72},
-					Exit:      &ui.Motion{Y: 72},
-				})
-			}
-			parts.Root.Children(func() {
-				// What vfox says of a failure names paths and files, which are one word
-				// each and break where the bar is narrow.
-				Label(c, t.Title, Type(BodyMedium), cs.InverseOnSurface, Breakable()).Grow(1).Shrink(1)
-				if t.Action != "" {
-					action := parts.ActionButton()
-					actionNode := c.Env.Reg.Add(Node{
-						Role: RoleButton, Name: t.Action, Enabled: true,
-						Click: func() {
-							if t.OnAction != nil {
-								t.OnAction()
-							}
-							e.closeSnack(t.ID)
-						},
-					})
-					action.Height(40).PaddingX(12).Radius(CornerFull).Justify(ui.Center).
-						TextColor(cs.InversePrimary).Draw(func(p *ui.Painter, r ui.Rect) { actionNode.Rect = r })
-					action.Children(func() {
-						Line(c, t.Action, Type(LabelLarge), cs.InversePrimary)
-					})
-				}
-				if snack.Closable {
-					closeButton := parts.CloseButton().Label(snack.CloseLabel).Size(32, 32).Radius(CornerFull).Center().
-						TextColor(cs.InverseOnSurface)
-					closeNode := c.Env.Reg.Add(Node{
-						Role: RoleButton, Name: snack.CloseLabel, Enabled: true,
-						Click: func() { e.closeSnack(t.ID) },
-					})
-					closeButton.Draw(func(p *ui.Painter, r ui.Rect) { closeNode.Rect = r })
-					closeButton.Children(func() {
-						Icon(c, "close", 20, cs.InverseOnSurface, 0)
-					})
-				}
-			})
-		}
+	c.AddToast(ui.Toast{
+		ID: id, Title: sn.Text, Timeout: timeout, Action: sn.Action, OnAction: sn.OnAction,
+		OnClose: func() { delete(e.snacks, id) },
 	})
 }
 
-// windowWidth is the width of the window in dp.
-func (c Ctx) windowWidth() float32 {
-	w, _ := c.Size()
-	return w
+// snackbarsView shows the snack bars, above everything else: at the bottom of the window, above the navigation bar, the
+// dock of the tasks and what else the window shows there (Compact, Dock, SnackbarRoom), and the bars of the system.
+func (e *Env) snackbarsView() {
+	k := Ctx{Env: e}
+	cs := k.Colors()
+	c := ui.Current()
+	size, safe := c.Size(), c.SafeArea()
+	// A snack bar is as wide as the window leaves it, up to 480 dp.
+	width := func() float32 { return min(480, size.Get().Width-32) }
+	ui.ToastViewportBase(func(viewport ui.Element) {
+		// The viewport is where the snack bars are, and no larger: what is beside them and above them takes the pointer.
+		viewport.Style(s.Position(s.Absolute), s.Align(s.Center), s.Gap(8), s.Width(width),
+			s.Left(func() float32 {
+				in := safe.Get()
+				room := size.Get().Width - in.Left - in.Right
+				return in.Left + (room-width())/2
+			}),
+			s.Bottom(func() float32 {
+				// The viewport is over the window, whose edges the bars, the cutout and the keyboard of a phone cover: the
+				// navigation bar and what else the window shows at its bottom stand above them.
+				bottom := 16 + e.Dock.Get() + safe.Get().Bottom
+				if e.Compact.Get() {
+					bottom += barHeight(e.theme.Get())
+				}
+				if room := e.SnackbarRoom.Get(); room > 0 {
+					// Measured from the bottom of the window.
+					bottom = max(bottom, room+8)
+				}
+				return bottom
+			}))
+	}, func(t ui.ToastParts) {
+		sn := e.snacks[t.ID]
+		t.Root.Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Padding(6, 8, 6, 16), s.Radius(CornerMedium),
+			k.Background(cs.InverseSurface), s.MinHeight(48), s.MaxWidth(480), k.Elevation(3),
+			s.MinWidth(width))
+		if e.theme.Peek().Transitions {
+			t.Root.Style(s.Dynamic(func() s.Attr {
+				return s.Of(s.Enter(s.Y(72)), s.Exit(s.Y(72)), transition(e.theme.Get(), DefaultSpatial, ui.Transition{Pose: true}))
+			}))
+		}
+		paints(k, t.Root, nil, func(*ui.Painter, ui.Rect) { e.PaintsAgain() }, nil)
+		// What vfox says of a failure names paths and files, which are one word
+		// each and break where the bar is narrow.
+		Label(k, t.Title, Type(BodyMedium), cs.InverseOnSurface, Breakable()).Style(s.Grow(1), s.Shrink(1))
+		if t.Action != "" {
+			action := t.ActionButton()
+			action.Style(s.Height(40), s.PaddingX(12), s.Radius(CornerFull), s.Justify(s.Center), k.TextColor(cs.InversePrimary))
+			paints(k, action, k.register(action, Node{Role: RoleButton, Name: t.Action, Enabled: true}, liveNode{}), nil, nil)
+			action.Children(func() {
+				Line(k, t.Action, Type(LabelLarge), cs.InversePrimary)
+			})
+		}
+		if sn.Closable {
+			closeButton := t.CloseButton().Label(sn.CloseLabel).
+				Style(s.Width(32), s.Height(32), s.Radius(CornerFull), s.Align(s.Center), s.Justify(s.Center), k.TextColor(cs.InverseOnSurface))
+			paints(k, closeButton, k.register(closeButton, Node{Role: RoleButton, Name: sn.CloseLabel, Enabled: true}, liveNode{}), nil, nil)
+			closeButton.Children(func() {
+				Icon(k, "close", 20, cs.InverseOnSurface, 0)
+			})
+		}
+	})
+	// The snack bars asked for before the window was made show now, as from a handler.
+	if len(e.pending) > 0 {
+		ui.OnFrame(func(ui.Frame) bool {
+			pending := e.pending
+			e.pending = nil
+			for _, sn := range pending {
+				e.ShowSnackbar(sn)
+			}
+			return false
+		})
+	}
 }

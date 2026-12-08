@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	mui "github.com/egoist/mygo/ui"
+
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -60,7 +62,7 @@ func TestEveryModeShowsEachStage(t *testing.T) {
 			}{{"wide", 900, false}, {"narrow", 380, true}} {
 				spec := conveyorSpec(stage.pipeline)
 				spec.Mode = mode
-				d := draw(t, window.width, 300, window.dark, false, func(k kit.Ctx) { picture.Activity(k, spec) })
+				d := draw(t, float32(window.width), 300, window.dark, false, func(k kit.Ctx) { picture.Activity(k, spec) })
 				d.advance(2 * time.Second)
 				d.picture(string(mode) + "-" + stage.name + "-" + window.name)
 			}
@@ -73,14 +75,17 @@ func TestEveryModeShowsEachStage(t *testing.T) {
 func TestEveryModeMovesWhileSomethingRunsAndRests(t *testing.T) {
 	for _, mode := range picture.Modes {
 		t.Run(string(mode), func(t *testing.T) {
-			pipeline := history()
-			spec := conveyorSpec(pipeline)
+			pipeline := mui.NewSignalFunc(history(), nil)
+			spec := conveyorSpec(history())
 			spec.Mode = mode
 			clicked := 0
 			spec.OnClick = func() { clicked++ }
 			d := draw(t, 900, 300, false, false, func(k kit.Ctx) {
-				spec.Pipeline = pipeline
-				picture.Activity(k, spec)
+				picture.Activity(k, func() picture.ActivitySpec {
+					shown := spec
+					shown.Pipeline = pipeline.Get()
+					return shown
+				})
 			})
 			d.advance(2 * time.Second)
 			first := d.picture(string(mode) + "-running")
@@ -88,14 +93,14 @@ func TestEveryModeMovesWhileSomethingRunsAndRests(t *testing.T) {
 			if differs(first, d.picture(string(mode)+"-running-later")) == 0 {
 				t.Error("nothing moves while the installation runs")
 			}
-			d.tester.Press(200, 150)
-			d.tester.Release(200, 150)
+			d.tester.Press(mui.Point{X: 200, Y: 150}, 0)
+			d.tester.Release(mui.Point{X: 200, Y: 150})
 			if clicked != 1 {
 				t.Errorf("clicked %d times", clicked)
 			}
 			done := parcel("succeeded", vfox.StageInstalled, 1)
 			done.Task = 9
-			pipeline = scene.Pipeline{Ended: append([]scene.Parcel{done}, pipeline.Ended...)}
+			pipeline.Set(scene.Pipeline{Ended: append([]scene.Parcel{done}, pipeline.Peek().Ended...)})
 			d.tester.Frame()
 			d.advance(500 * time.Millisecond)
 			d.picture(string(mode) + "-landing")
@@ -121,23 +126,28 @@ func TestEveryModeMovesWhileSomethingRunsAndRests(t *testing.T) {
 // The notes of the rhythm that fall as an installation is cancelled fall on to the
 // line, and then the picture rests.
 func TestTheNotesOfTheRhythmFallOnAfterACancel(t *testing.T) {
-	pipeline := history()
-	spec := conveyorSpec(pipeline)
+	pipeline := mui.NewSignalFunc(history(), nil)
+	spec := conveyorSpec(history())
 	spec.Mode = picture.ModeRhythm
 	d := draw(t, 900, 300, false, false, func(k kit.Ctx) {
-		spec.Pipeline = pipeline
-		picture.Activity(k, spec)
+		picture.Activity(k, func() picture.ActivitySpec {
+			shown := spec
+			shown.Pipeline = pipeline.Get()
+			return shown
+		})
 	})
 	// A line of vfox, whose note falls when the installation is cancelled.
 	d.advance(2 * time.Second)
-	said := *pipeline.Current
+	said := *pipeline.Peek().Current
 	said.Line = "Downloading... 60%"
-	pipeline.Current = &said
+	saying := pipeline.Peek()
+	saying.Current = &said
+	pipeline.Set(saying)
 	d.tester.Frame()
 	d.advance(200 * time.Millisecond)
 	cancelled := said
 	cancelled.Status = scene.StatusCancelled
-	pipeline = scene.Pipeline{Ended: append([]scene.Parcel{cancelled}, pipeline.Ended...)}
+	pipeline.Set(scene.Pipeline{Ended: append([]scene.Parcel{cancelled}, pipeline.Peek().Ended...)})
 	d.tester.Frame()
 	// Past the springs of the cancel, while the note is on its way.
 	d.advance(600 * time.Millisecond)

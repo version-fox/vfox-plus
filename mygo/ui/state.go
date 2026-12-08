@@ -15,91 +15,112 @@
 package ui
 
 import (
+	"maps"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/assets"
 	"github.com/version-fox/vfox-plus/mygo/core/update"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
-	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
-// pageStates is what the pages remember while the user moves between them.
+// pageStates is what the pages remember while the user moves between them: signals of the window, which the pages
+// follow and their handlers write, and where the lists are scrolled to.
 type pageStates struct {
-	sdksQuery string
-	sdksList  mui.ListState
+	sdksQuery *mui.Signal[string]
+	sdksList  *mui.ScrollState
 	detail    *detailState
-	// detailWidth is the width in dp that the details of a plugin are built in.
-	detailWidth float32
 
 	pluginsRequested bool
-	pluginsQuery     string
-	pluginsFilter    string
-	pluginsList      mui.ListState
+	pluginsQuery     *mui.Signal[string]
+	pluginsFilter    *mui.Signal[string]
+	pluginsList      *mui.ScrollState
 
-	tasksList mui.ListState
-	// dock is what the task dock said last, which it goes on saying while it closes.
-	dock pages.DockMemory
+	tasksList *mui.ScrollState
 
 	// sshDetails is the SSH host whose page shows what ssh said, if one does.
-	sshDetails string
+	sshDetails *mui.Signal[string]
 
 	// openShell is the shell whose activation the overview shows, if one is open.
-	openShell string
+	openShell *mui.Signal[string]
 	// moreShells is whether the overview shows the shells that the environment
 	// lacks, which are folded away at first.
-	moreShells bool
+	moreShells *mui.Signal[bool]
 	// allFindings is whether the overview shows every finding of vfox, not only
 	// the first ones.
-	allFindings bool
+	allFindings *mui.Signal[bool]
 
 	// systemSelected are the SDKs of the system that are selected, by their key.
-	systemSelected map[string]bool
+	systemSelected *mui.Signal[map[string]bool]
 	// systemSource is the source whose installs the page of the SDKs of the system
 	// shows, empty for all, and systemAllSources whether its filter shows every
 	// source.
-	systemSource     string
-	systemAllSources bool
+	systemSource     *mui.Signal[string]
+	systemAllSources *mui.Signal[bool]
 
 	configRequested bool
 	configFields    map[string]*configField
-	// environmentReady says that environmentText, the field of the environment variables, was
-	// filled, and environmentStored are the variables that were stored when it was brought up to
-	// date last.
+	// environmentReady says that environmentText, the text of the field of the environment variables, was filled,
+	// environmentStored are the variables that were stored when it was brought up to date last, and environmentError why the
+	// last ones could not be saved.
 	environmentReady  bool
 	environmentStored map[string]string
-	environmentText   string
-	environmentError  string
+	environmentText   *mui.Signal[string]
+	environmentError  *mui.Signal[string]
 
-	// portReady says that portText was filled with the port of the settings, which was portSeen.
+	// portText is the text of the field of the port, which portReady says was filled with the port of the settings, which
+	// was portSeen.
 	portReady bool
 	portSeen  int
-	portText  string
-	// publicAddressReady says that publicAddressText was filled with the address of the settings.
+	portText  *mui.Signal[string]
+	// publicAddressText is the text of the field of the public address, which publicAddressReady says was filled with the
+	// address of the settings, publicAddressSeen.
 	publicAddressReady bool
 	publicAddressSeen  string
-	publicAddressText  string
+	publicAddressText  *mui.Signal[string]
 	// publishing says that the tunnel program is being downloaded or the
 	// tunnel started.
-	publishing bool
+	publishing *mui.Signal[bool]
 	// pairing is the link and the code that the dialog of the pairing shows.
-	pairing *pairingState
+	pairing *mui.Signal[*pairingState]
 
+	// updateMirrorText is the text of the field of the mirror of the updates, which updateMirrorReady says was filled with
+	// the mirror of the settings, updateMirrorSeen; update is where the check of the updates stands.
 	updateMirrorReady bool
-	// updateMirrorSeen is the mirror of the settings that updateMirrorText was filled with last.
 	updateMirrorSeen  string
-	updateMirrorText  string
-	updateChecking    bool
-	updateChecked     bool
-	updateError       string
-	updateRelease     update.Release
-	updateHasRelease  bool
-	updateDownloading bool
-	updateProgress    float64
-	updatePath        string
+	updateMirrorText  *mui.Signal[string]
+	update            *mui.Signal[updateState]
 
 	licenses []string
+}
+
+// updateState is where the check for a new release of the application stands.
+type updateState struct {
+	checking, checked bool
+	err               string
+	release           update.Release
+	hasRelease        bool
+	downloading       bool
+	progress          float64
+	path              string
+}
+
+// newPageStates is what the pages of a window that opens remember: nothing yet.
+func newPageStates() pageStates {
+	return pageStates{
+		sdksQuery: mui.NewSignal(""), sdksList: mui.NewScrollState(),
+		pluginsQuery: mui.NewSignal(""), pluginsFilter: mui.NewSignal(""), pluginsList: mui.NewScrollState(),
+		tasksList: mui.NewScrollState(), sshDetails: mui.NewSignal(""),
+		openShell: mui.NewSignal(""), moreShells: mui.NewSignal(false), allFindings: mui.NewSignal(false),
+		systemSelected: mui.NewSignalFunc[map[string]bool](nil, maps.Equal), systemSource: mui.NewSignal(""),
+		systemAllSources: mui.NewSignal(false),
+		environmentText:  mui.NewSignal(""), environmentError: mui.NewSignal(""),
+		portText: mui.NewSignal(""), publicAddressText: mui.NewSignal(""), publishing: mui.NewSignal(false),
+		pairing: mui.NewSignal[*pairingState](nil), updateMirrorText: mui.NewSignal(""),
+		update: mui.NewSignalFunc(updateState{progress: -1}, nil),
+	}
 }
 
 // resetEnvironmentPages forgets what the pages remember of the environment that
@@ -110,17 +131,31 @@ func (a *App) resetEnvironmentPages() {
 		a.pages.detail = nil
 	}
 	p := &a.pages
-	p.sdksQuery, p.sdksList = "", mui.ListState{}
-	a.shell.selectedProject = ""
-	p.pluginsRequested, p.pluginsQuery, p.pluginsFilter, p.pluginsList = false, "", "", mui.ListState{}
-	p.openShell, p.moreShells, p.systemSelected, p.systemSource, p.systemAllSources, p.sshDetails = "", false, nil, "", false, ""
+	p.sdksQuery.Set("")
+	p.sdksList = mui.NewScrollState()
+	a.shell.selectedProject.Set("")
+	p.pluginsRequested = false
+	p.pluginsQuery.Set("")
+	p.pluginsFilter.Set("")
+	p.pluginsList = mui.NewScrollState()
+	p.openShell.Set("")
+	p.moreShells.Set(false)
+	p.systemSelected.Set(nil)
+	p.systemSource.Set("")
+	p.systemAllSources.Set(false)
+	p.sshDetails.Set("")
 	p.configRequested, p.configFields = false, nil
-	p.environmentReady, p.environmentStored, p.environmentText, p.environmentError = false, nil, "", ""
+	p.environmentReady, p.environmentStored = false, nil
+	p.environmentText.Set("")
+	p.environmentError.Set("")
 }
 
 // licenseChunk is how many lines of the licenses are one item of the list that
 // shows them.
 const licenseChunk = 40
+
+// licensesWidth is the widest that the dialog of the licenses gets, in dp, which their lines are wider than.
+const licensesWidth = 760
 
 // showLicenses opens the licenses of everything the application is built from.
 func (a *App) showLicenses() {
@@ -136,21 +171,30 @@ func (a *App) showLicenses() {
 			a.pages.licenses = append(a.pages.licenses, strings.Join(lines[start:end], "\n"))
 		}
 	}
-	chunks := a.pages.licenses
-	var list mui.ListState
+	chunks := make([]int, len(a.pages.licenses))
+	for i := range chunks {
+		chunks[i] = i
+	}
+	texts := a.pages.licenses
 	a.env.ShowDialog("licenses", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		cs := k.Colors()
 		style := kit.Type(kit.BodySmall)
-		list.Key = func(i int) any { return i }
 		return kit.DialogSpec{
-			Title: a.T("aboutLicenses"), MaxWidth: 760, Tall: true,
+			TitleFunc: a.says("aboutLicenses"), MaxWidth: licensesWidth, Tall: true,
 			Content: func() {
-				mui.List(k.Context, &list, len(chunks), func(i int) {
-					kit.Label(k, chunks[i], style, cs.OnSurfaceVariant, kit.Selectable(), kit.Monospace())
-				}).Grow(1)
+				// The lines of the licenses are wider than the dialog can be, which is as wide as it can be, as it was with mygo
+				// 0.11: a List of mygo 1.0 gives the dialog no width of its own, which left it at its least.
+				var width listWidth
+				width.sized(mui.List(chunks, func(i int) int { return i }, func(i int, _ mui.ListRow) {
+					width.wide(func() {
+						kit.Label(k, texts[i], style, cs.OnSurfaceVariant, kit.Selectable(), kit.Monospace())
+					})
+				}).Style(s.Grow(1), s.Width(func() float32 { return kit.DialogContentWidth(k, licensesWidth) })))
 			},
 			Actions: []func(){func() {
-				kit.Button(k, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: closeDialog})
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: closeDialog}
+				})
 			}},
 		}
 	})

@@ -23,6 +23,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -168,7 +169,7 @@ func (s *painting) shuttle(c point, height float32) {
 
 // rowColour is the colour of the threads of a parcel: that of its plugin, or of
 // what became of it.
-func rowColour(cs *kit.Palette, parcel scene.Parcel) ui.Color {
+func rowColour(cs *kit.Palette, parcel scene.Parcel) style.Color {
 	switch parcel.Status {
 	case scene.StatusFailed:
 		return cs.Error
@@ -180,8 +181,8 @@ func rowColour(cs *kit.Palette, parcel scene.Parcel) ui.Color {
 
 // accentOf is the colour of a plugin over a ground, from the colours of its
 // avatar.
-func accentOf(cs *kit.Palette, sdk string) ui.Color {
-	switch background, _ := kit.AvatarColors(cs, sdk); background {
+func accentOf(cs *kit.Palette, sdk string) style.Color {
+	switch background, _ := kit.AvatarColorsIn(cs, sdk); background {
 	case cs.Secondary:
 		return cs.Secondary
 	case cs.TertiaryContainer:

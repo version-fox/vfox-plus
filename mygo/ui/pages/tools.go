@@ -19,6 +19,9 @@ package pages
 // each, and what puts it right.
 
 import (
+	"strings"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -45,17 +48,52 @@ type ProjectRows interface {
 	Open(tool Tool)
 }
 
-// ToolList draws the rows of the tools of the project in folder, a segmented list. wrap
-// moves what a row offers under its text where a row offers something (see ToolRow).
-func ToolList(k kit.Ctx, text Text, rows ProjectRows, folder string, tools []Tool, wrap bool) ui.Element {
-	items := make([]kit.ListItemSpec, len(tools))
-	for i, tool := range tools {
-		items[i] = ToolRow(k, text, rows, folder, tool, wrap)
-	}
-	return kit.ListGroup(k, items...)
+// ToolsValue is what ToolList takes as the tools of a project: a slice, which it reads once, or a function giving one,
+// which it follows.
+type ToolsValue interface {
+	[]Tool | func() []Tool
 }
 
-// ToolRow is the row of a tool that the project in folder asks for: its plugin and the
+// WrapValue is what ToolList takes as whether its rows wrap: a bool, which it reads once, or a function giving one, which
+// it follows.
+type WrapValue interface {
+	bool | func() bool
+}
+
+// ToolList draws the rows of the tools of the project in folder, a segmented list. wrap
+// moves what a row offers under its text where a row offers something (see toolRow). It follows tools and wrap, given as
+// functions, and rows: what its Task reads of the state of the application. A row stays while its tool is in the list, and
+// what it says and offers changes in it.
+func ToolList[L ToolsValue, W WrapValue](k kit.Ctx, text Text, rows ProjectRows, folder string, tools L, wrap W) ui.Element {
+	list, wraps := valueOf[[]Tool](tools), valueOf[bool](wrap)
+	// The tools by the name of their plugins, which name the rows, for what a row builds, which follows its tool.
+	bySdk := ui.NewMemoFunc(func() map[string]Tool {
+		tools := list()
+		named := make(map[string]Tool, len(tools))
+		for _, tool := range tools {
+			named[tool.Sdk] = tool
+		}
+		return named
+	}, nil)
+	return kit.ListGroup(k, func() []kit.ListItemSpec {
+		tools := list()
+		items := make([]kit.ListItemSpec, len(tools))
+		for i, tool := range tools {
+			// The tool of the row as it is now; one that goes keeps what it was, as its row goes too.
+			last := tool
+			live := func() Tool {
+				if now, ok := bySdk.Get()[last.Sdk]; ok {
+					last = now
+				}
+				return last
+			}
+			items[i] = toolRow(k, text, rows, folder, tool, live, wraps())
+		}
+		return items
+	})
+}
+
+// toolRow is the row of a tool that the project in folder asks for: its plugin and the
 // version that the file writes, how vfox answers it (Tool.State), and at its end how far
 // the task that works on it has come, or else what it offers (Tool.Offer): the mark of a
 // version in effect, the installed version that stands for the one that is written, with
@@ -63,46 +101,15 @@ func ToolList(k kit.Ctx, text Text, rows ProjectRows, folder string, tools []Too
 // not be asked for it. A tool of a plugin that is added has the menu that takes it out of
 // the project, and opens the plugin. wrap moves what the row offers under its text, for a
 // pane that the application finds too narrow for both; a row that only has its mark keeps
-// it beside its text.
-func ToolRow(k kit.Ctx, text Text, rows ProjectRows, folder string, tool Tool, wrap bool) kit.ListItemSpec {
-	cs := k.Colors()
-	task, busy := rows.Task(folder, tool)
+// it beside its text. What the end of the row shows, it reads of live, the tool as it is now.
+func toolRow(k kit.Ctx, text Text, rows ProjectRows, folder string, tool Tool, live func() Tool, wrap bool) kit.ListItemSpec {
+	_, busy := rows.Task(folder, tool)
 	title, state := tool.Sdk+" "+tool.Required, tool.State(text)
 	item := kit.ListItemSpec{
 		ID: "tool:" + tool.Sdk, Title: title, Subtitle: state, Name: title + ", " + state,
-		Wrap:    wrap && (busy || tool.Missing() && tool.Refusal() == ""),
-		Leading: func(ui.Color) { kit.Avatar(k, kit.AvatarSpec{Name: tool.Sdk, Size: 40}) },
-		Trailing: func() {
-			// The menu goes under the button that puts the tool right where they do not fit
-			// side by side, as with large text in a narrow window.
-			ui.Row(k.Context).Wrap().Gap(4).GapY(4).AlignItems(ui.Center).Children(func() {
-				switch offer := tool.Offer(); {
-				case busy:
-					TaskProgress(k, text, task, func() { rows.Cancel(task) })
-					return
-				case offer == OfferInEffect:
-					kit.Icon(k, "succeeded", 24, cs.Primary, 1)
-				case offer == OfferCandidate:
-					useCandidate(k, text, rows, folder, tool)
-				case offer == OfferInstall:
-					kit.Button(k, kit.ButtonSpec{
-						ID: "install", Kind: kit.TonalButton, Icon: "install", Label: text("projectsInstall"),
-						OnClick: func() { rows.Install(tool) },
-					})
-				case offer == OfferRefused:
-					// There is nothing to run: the line under the name says why.
-				}
-				// vfox takes a tool of an added plugin out of the .vfox.toml.
-				if tool.Plugin {
-					kit.IconButton(k, kit.IconButtonSpec{
-						ID: "toolMenu", Icon: "more", Tooltip: text("projectsToolActions", "name", tool.Sdk), MenuAlignEnd: true,
-						Menu: []kit.MenuItem{{
-							Label: text("projectsRemoveTool"), Icon: "close", OnClick: func() { rows.Remove(folder, tool) },
-						}},
-					})
-				}
-			})
-		},
+		Wrap:     wrap && (busy || tool.Missing() && tool.Refusal() == ""),
+		Leading:  func(func() kit.Color) { kit.Avatar(k, kit.AvatarSpec{Name: tool.Sdk, Size: 40}) },
+		Trailing: func() { toolEnd(k, text, rows, folder, live) },
 	}
 	if tool.Plugin {
 		item.OnClick = func() { rows.Open(tool) }
@@ -110,6 +117,66 @@ func ToolRow(k kit.Ctx, text Text, rows ProjectRows, folder string, tool Tool, w
 		item.Trailing = nil
 	}
 	return item
+}
+
+// offered is what the end of the row of a tool shows, which is made again as it changes: the task that works on the tool,
+// or what the row offers, and the menu of a tool of a plugin that is added.
+type offered struct {
+	busy   bool
+	offer  Offer
+	plugin bool
+	// candidates are the installed versions that stand for the one that is written, one after the other.
+	candidates string
+}
+
+// toolEnd is the end of the row of the tool that live gives: how far the task that works on it has come, or what the row
+// offers, and the menu that takes a tool of an added plugin out of the project in folder.
+func toolEnd(k kit.Ctx, text Text, rows ProjectRows, folder string, live func() Tool) {
+	cs := k.Colors()
+	// The menu goes under the button that puts the tool right where they do not fit
+	// side by side, as with large text in a narrow window.
+	ui.Row().Style(s.Wrap(true), s.Gap(4), s.GapY(4), s.Align(s.Center)).Children(func() {
+		ui.DynamicOn(func() offered {
+			tool := live()
+			_, busy := rows.Task(folder, tool)
+			return offered{busy: busy, offer: tool.Offer(), plugin: tool.Plugin, candidates: strings.Join(tool.Candidates, "\n")}
+		}, func(o offered) {
+			tool := ui.Untrack(live)
+			switch {
+			case o.busy:
+				task := func() TaskInfo {
+					task, _ := rows.Task(folder, live())
+					return task
+				}
+				TaskProgress(k, text, task, func() { rows.Cancel(task()) })
+				return
+			case o.offer == OfferInEffect:
+				kit.Icon(k, "succeeded", 24, cs.Primary, 1)
+			case o.offer == OfferCandidate:
+				useCandidate(k, text, rows, folder, tool)
+			case o.offer == OfferInstall:
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID: "install", Kind: kit.TonalButton, Icon: "install", Label: text("projectsInstall"),
+						OnClick: func() { rows.Install(live()) },
+					}
+				})
+			case o.offer == OfferRefused:
+				// There is nothing to run: the line under the name says why.
+			}
+			// vfox takes a tool of an added plugin out of the .vfox.toml.
+			if o.plugin {
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					return kit.IconButtonSpec{
+						ID: "toolMenu", Icon: "more", Tooltip: text("projectsToolActions", "name", tool.Sdk), MenuAlignEnd: true,
+						Menu: []kit.MenuItem{{
+							Label: text("projectsRemoveTool"), Icon: "close", OnClick: func() { rows.Remove(folder, live()) },
+						}},
+					}
+				})
+			}
+		})
+	})
 }
 
 // useCandidate offers to use the installed versions that the version of a tool stands
@@ -120,15 +187,19 @@ func useCandidate(k kit.Ctx, text Text, rows ProjectRows, folder string, tool To
 	use := func(version string) func() { return func() { rows.Use(folder, tool, version) } }
 	newest := tool.Candidates[0]
 	if len(tool.Candidates) == 1 {
-		kit.Button(k, kit.ButtonSpec{ID: "use", Kind: kit.TonalButton, Icon: "check", Label: label(newest), OnClick: use(newest)})
+		kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{ID: "use", Kind: kit.TonalButton, Icon: "check", Label: label(newest), OnClick: use(newest)}
+		})
 		return
 	}
-	items := make([]kit.MenuItem, len(tool.Candidates))
-	for i, version := range tool.Candidates {
-		items[i] = kit.MenuItem{Label: label(version), Icon: "check", OnClick: use(version)}
-	}
-	kit.SplitButton(k, kit.SplitButtonSpec{
-		ID: "use", Label: label(newest), Icon: "check", MenuTooltip: text("projectsMoreVersions", "name", tool.Sdk),
-		OnClick: use(newest), Items: items, Wrap: true,
+	kit.SplitButton(k, func() kit.SplitButtonSpec {
+		items := make([]kit.MenuItem, len(tool.Candidates))
+		for i, version := range tool.Candidates {
+			items[i] = kit.MenuItem{Label: label(version), Icon: "check", OnClick: use(version)}
+		}
+		return kit.SplitButtonSpec{
+			ID: "use", Label: label(newest), Icon: "check", MenuTooltip: text("projectsMoreVersions", "name", tool.Sdk),
+			OnClick: use(newest), Items: items, Wrap: true,
+		}
 	})
 }

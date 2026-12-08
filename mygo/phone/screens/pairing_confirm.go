@@ -19,12 +19,11 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/store"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -35,52 +34,45 @@ import (
 const pairConfirmID = "pairConfirm"
 
 // pairFlow is one pairing, from the tap on Trust and pair to its outcome. The dialog
-// keeps it while it is open: the goroutine of the call sets it under mu, and the dialog
-// takes it on the main thread, at its next build.
+// keeps it while it is open: what the call ends with is posted to the main thread, where
+// the dialog follows it.
 type pairFlow struct {
-	mu sync.Mutex
 	// busy is the call in progress.
-	busy bool
+	busy *ui.Signal[bool]
 	// paired is set when the call paired the phone; the dialog then closes.
-	paired bool
+	paired *ui.Signal[bool]
 	// failure is the kind of the error that the call ended with, KindNone for none.
-	failure app.Kind
+	failure *ui.Signal[app.Kind]
 	// reason is what the error says that the words of the kind do not (pairFailureDetail).
-	reason string
+	reason *ui.Signal[string]
+}
+
+// newPairFlow returns a pairing that has not begun.
+func newPairFlow() *pairFlow {
+	return &pairFlow{busy: ui.NewSignal(false), paired: ui.NewSignal(false), failure: ui.NewSignal(app.KindNone), reason: ui.NewSignal("")}
 }
 
 // begin marks the call as running.
 func (f *pairFlow) begin() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.busy, f.failure, f.reason = true, app.KindNone, ""
+	f.busy.Set(true)
+	f.failure.Set(app.KindNone)
+	f.reason.Set("")
 }
 
 // end records the error that the call ended with, nil for a call that paired the phone.
 func (f *pairFlow) end(err error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.busy = false
+	f.busy.Set(false)
 	if err == nil {
-		f.paired = true
+		f.paired.Set(true)
 		return
 	}
-	f.failure = app.KindOf(err)
-	f.reason = pairFailureDetail(f.failure, err)
+	f.failure.Set(app.KindOf(err))
+	f.reason.Set(pairFailureDetail(app.KindOf(err), err))
 }
 
-// detail is the reason of the failure that the call ended with, or "" for none.
-func (f *pairFlow) detail() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.reason
-}
-
-// state returns what the call is doing, and how it ended.
+// state returns what the call is doing, and how it ended, which a binding follows.
 func (f *pairFlow) state() (bool, bool, app.Kind) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.busy, f.paired, f.failure
+	return f.busy.Get(), f.paired.Get(), f.failure.Get()
 }
 
 // pairOpenConfirm opens the dialog that asks the user to trust the fingerprint of the
@@ -91,121 +83,182 @@ func (f *pairFlow) state() (bool, bool, app.Kind) {
 // up yet, is tried again when the user opens the dialog with the same link.
 func (r *Root) pairOpenConfirm() {
 	r.service.ForgetProbe()
-	flow := &pairFlow{}
+	r.src.probe.sync()
 	r.env.ShowDialog(pairConfirmID, func(c kit.Ctx, close func()) kit.DialogSpec {
-		return r.pairConfirmSpec(c, close, flow)
+		return r.pairConfirmSpec(c, close, newPairFlow())
 	})
 }
 
-// pairConfirmSpec builds the dialog for the link in the field, in the state that the
-// probe and the call are in. Each frame reads them again.
+// The phases of the dialog that asks the user to trust a computer.
+const (
+	// pairProbing waits for the certificate of the computer, and pairReady shows its
+	// fingerprint.
+	pairProbing = iota
+	pairReady
+	// pairPairing waits for the pairing, which pairPaired made, and which the app's going
+	// to the background cancelled in pairCancelled.
+	pairPairing
+	pairPaired
+	pairCancelled
+	// pairFailed is a pairing that failed, pairBadLink a field that holds no link, and
+	// pairProbeFailed a computer whose certificate could not be read.
+	pairFailed
+	pairBadLink
+	pairProbeFailed
+)
+
+// pairConfirmSpec makes the dialog for the link in the field, which follows the probe
+// and the call: its icon, its content and its buttons change with them.
 func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.DialogSpec {
-	spec := kit.DialogSpec{Icon: "certificate", Title: i18n.Text("phonePairConfirmTitle")}
-	busy, paired, failure := flow.state()
-	switch {
-	case paired:
-		// The phone is paired: the overview shows the computer, above any page. The link of the
-		// field was used, and works once: the next pairing starts from an empty field.
-		r.linkText = ""
-		r.app.SelectTab(app.TabOverview)
-		close()
-		return spec
-	case failure == app.KindCanceled:
-		// The app went to the background during the call. The call is not an error.
-		close()
-		return spec
-	case busy:
-		spec.Content = func() { pairBusyContent(c) }
-		return spec
-	case failure != app.KindNone:
-		spec.Icon, spec.IconError = "error", true
-		detail := flow.detail()
-		spec.Content = func() { pairFailureContent(c, noticeText(failure), detail) }
-		spec.Actions = []func(){pairCloseAction(c, close)}
-		if failure == app.KindCertificateChanged {
-			clipboard := c.Services()
-			spec.Actions = append(spec.Actions, func() {
-				kit.Button(c, kit.ButtonSpec{
-					ID:    "pairAgain",
-					Kind:  kit.FilledButton,
-					Label: i18n.Text("phonePairAgain"),
-					Icon:  "copy",
-					OnClick: func() {
-						if key := r.pairPasteClipboard(clipboard); key != "" {
-							c.Env.ShowSnackbar(kit.Snack{Text: i18n.Text(key)})
-							return
-						}
-						close()
-					},
-				})
-			})
+	link := func() (pairing.Link, error) { return pairing.ParseLink(r.linkText.Get()) }
+	// The probe of the link, which is read while the dialog has not paired: the first read
+	// starts it, and the reads of the same link share it.
+	probe := r.src.probe.followIf(c, func() (pairing.Link, bool) {
+		busy, paired, failure := flow.state()
+		link, err := link()
+		return link, err == nil && !busy && !paired && failure == app.KindNone
+	})
+	phase := ui.NewMemo(func() int {
+		busy, paired, failure := flow.state()
+		switch {
+		case paired:
+			return pairPaired
+		case failure == app.KindCanceled:
+			return pairCancelled
+		case busy:
+			return pairPairing
+		case failure != app.KindNone:
+			return pairFailed
 		}
-		return spec
+		if _, err := link(); err != nil {
+			return pairBadLink
+		}
+		switch probe().Phase() {
+		case app.Ready:
+			return pairReady
+		case app.Failed:
+			return pairProbeFailed
+		}
+		return pairProbing
+	})
+	ui.Watch(phase.Get, func(phase, _ int) {
+		switch phase {
+		case pairPaired:
+			// The phone is paired: the overview shows the computer, above any page. The link of
+			// the field was used, and works once: the next pairing starts from an empty field.
+			r.linkText.Set("")
+			r.app.SelectTab(app.TabOverview)
+			close()
+		case pairCancelled:
+			// The app went to the background during the call. The call is not an error.
+			close()
+		}
+	})
+	failed := func(phase int) bool { return phase == pairFailed || phase == pairBadLink || phase == pairProbeFailed }
+	candidate := func() app.Candidate {
+		candidate, _ := probe().Value()
+		return candidate
 	}
-
-	link, err := pairing.ParseLink(r.linkText)
-	if err != nil {
-		spec.Icon, spec.IconError = "error", true
-		spec.Content = func() { pairTextContent(c, noticeText(app.KindOf(err)), c.Colors().Error) }
-		spec.Actions = []func(){pairCloseAction(c, close)}
-		return spec
-	}
-	// The probe of the link: the first read starts it, and the reads of the same link
-	// share it.
-	probe := r.service.Probe(link)
-	switch probe.Phase() {
-	case app.Ready:
-	case app.Failed:
-		spec.Icon, spec.IconError = "error", true
-		kind, detail := app.KindOf(probe.Err()), pairFailureDetail(app.KindOf(probe.Err()), probe.Err())
-		spec.Content = func() { pairFailureContent(c, noticeText(kind), detail) }
-		spec.Actions = []func(){pairCloseAction(c, close)}
-		return spec
-	default:
-		spec.Content = func() { pairBusyContent(c, i18n.Text("phonePairProbing")) }
-		spec.Actions = []func(){pairCloseAction(c, close)}
-		return spec
-	}
-
-	candidate, ok := probe.Value()
-	if !ok {
-		return spec
-	}
-	// The address of the link is what the phone is about to connect to, which the link says and the
-	// fingerprint does not: a link from a page or a message may name any computer.
-	address, warning := candidate.Link.Base.Host, pairWarning(r.service.Status().Server, candidate)
-	spec.Content = func() {
-		cs := c.Colors()
-		ui.Column(c.Context).Gap(12).Children(func() {
-			kit.Label(c, i18n.Text("phonePairConfirmBody"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
-			pairDetail(c, i18n.Text("phonePairAddress"), address)
-			pairDetail(c, i18n.Text("phonePairFingerprint"), candidate.Fingerprint)
-			if warning != "" {
-				kit.Label(c, warning, kit.Type(kit.BodyMedium), cs.Error, kit.Breakable())
+	return kit.DialogSpec{
+		TitleFunc: msg("phonePairConfirmTitle"),
+		Live: func() kit.DialogLive {
+			p := phase.Get()
+			live := kit.DialogLive{Icon: "certificate", NoActions: p == pairPairing || p == pairPaired || p == pairCancelled}
+			if failed(p) {
+				live.Icon, live.IconError = "error", true
 			}
-		})
-	}
-	spec.Actions = []func(){
-		func() {
-			kit.Button(c, kit.ButtonSpec{ID: "pairCancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
+			return live
 		},
-		func() {
-			kit.Button(c, kit.ButtonSpec{
-				ID:      "trustAndPair",
-				Kind:    kit.FilledButton,
-				Label:   i18n.Text("phoneTrustAndPair"),
-				Icon:    "verified",
-				OnClick: func() { r.pairTrust(candidate, flow) },
+		Content: func() {
+			ui.DynamicOn(phase.Get, func(p int) {
+				switch p {
+				case pairPairing:
+					pairBusyContent(c)
+				case pairFailed:
+					failure := flow.failure.Peek()
+					pairFailureContent(c, func() string { return noticeText(failure) }, flow.reason.Get)
+				case pairBadLink:
+					_, err := pairing.ParseLink(r.linkText.Peek())
+					pairTextContent(c, func() string { return noticeText(app.KindOf(err)) }, c.Colors().Error)
+				case pairProbeFailed:
+					kind := app.KindOf(ui.Untrack(probe).Err())
+					pairFailureContent(c, func() string { return noticeText(kind) }, func() string {
+						err := probe().Err()
+						return pairFailureDetail(app.KindOf(err), err)
+					})
+				case pairProbing:
+					pairBusyContent(c, msg("phonePairProbing"))
+				case pairReady:
+					r.pairFingerprint(c, ui.Untrack(candidate))
+				}
 			})
 		},
+		Actions: []func(){func() {
+			ui.DynamicOn(phase.Get, func(p int) {
+				switch p {
+				case pairReady:
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "pairCancel", Kind: kit.TextButton, Label: tr("actionCancel"), OnClick: close}
+					})
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID:      "trustAndPair",
+							Kind:    kit.FilledButton,
+							Label:   tr("phoneTrustAndPair"),
+							Icon:    "verified",
+							OnClick: func() { r.pairTrust(candidate(), flow) },
+						}
+					})
+				case pairFailed:
+					pairCloseAction(c, close)()
+					if flow.failure.Peek() == app.KindCertificateChanged {
+						window := ui.Current()
+						kit.Button(c, func() kit.ButtonSpec {
+							return kit.ButtonSpec{
+								ID:    "pairAgain",
+								Kind:  kit.FilledButton,
+								Label: tr("phonePairAgain"),
+								Icon:  "copy",
+								OnClick: func() {
+									if key := r.pairPasteClipboard(window); key != "" {
+										c.Env.ShowSnackbar(kit.Snack{Text: once(key)})
+										return
+									}
+									close()
+								},
+							}
+						})
+					}
+				case pairBadLink, pairProbeFailed, pairProbing:
+					pairCloseAction(c, close)()
+				}
+			})
+		}},
 	}
-	return spec
+}
+
+// pairFingerprint is what the dialog has the person compare before trusting the
+// computer of candidate. The address of the link is what the phone is about to connect
+// to, which the link says and the fingerprint does not: a link from a page or a
+// message may name any computer.
+func (r *Root) pairFingerprint(c kit.Ctx, candidate app.Candidate) {
+	cs := c.Colors()
+	address := candidate.Link.Base.Host
+	warning := func() string { return pairWarning(r.status.Get().Server, candidate) }
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		kit.Label(c, msg("phonePairConfirmBody"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
+		pairDetail(c, msg("phonePairAddress"), address)
+		pairDetail(c, msg("phonePairFingerprint"), candidate.Fingerprint)
+		ui.Show(func() bool { return warning() != "" }, func() {
+			kit.Label(c, warning, kit.Type(kit.BodyMedium), cs.Error, kit.Breakable())
+		})
+	})
 }
 
 // pairDetail is a value that the dialog has the person compare, under its name: the address that the phone
 // connects to, or the fingerprint of the certificate that it found there.
-func pairDetail(c kit.Ctx, name, value string) {
-	ui.Column(c.Context).Gap(2).Children(func() {
+func pairDetail(c kit.Ctx, name func() string, value string) {
+	ui.Column().Style(s.Gap(2)).Children(func() {
 		kit.Label(c, name, kit.Type(kit.LabelMedium), c.Colors().OnSurfaceVariant)
 		kit.Label(c, value, kit.Type(kit.TitleSmall), c.Colors().OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
 	})
@@ -225,12 +278,12 @@ func pairWarning(saved store.Record, candidate app.Candidate) string {
 		if u, err := url.Parse(saved.Base); err == nil && u.Host != "" {
 			address = u.Host
 		}
-		return i18n.Text("phonePairOtherComputer", "address", address)
+		return tr("phonePairOtherComputer", "address", address)
 	}
 	// A fingerprint that was compared warns only for a certificate that was pinned: a computer that the
 	// roots of the system vouch for renews its own.
 	if saved.Certificate != "" && saved.Fingerprint != candidate.Fingerprint {
-		return i18n.Text("phonePairCertDiffers")
+		return tr("phonePairCertDiffers")
 	}
 	return ""
 }
@@ -256,27 +309,26 @@ func (r *Root) pairTrust(candidate app.Candidate, flow *pairFlow) {
 		if err == nil {
 			fmt.Printf("vfoxplus: paired host=%s fingerprint=%s\n", candidate.Link.Base.Hostname(), candidate.Fingerprint)
 		}
-		flow.end(err)
-		r.invalidate()
+		r.later(func() { flow.end(err) })
 		return nil
 	}, "")
 }
 
 // pairBusyContent is the content of the dialog while it waits: a progress indicator,
 // and the text beside it (the pairing's by default).
-func pairBusyContent(c kit.Ctx, text ...string) {
-	label := i18n.Text("phonePairPairing")
+func pairBusyContent(c kit.Ctx, text ...func() string) {
+	label := msg("phonePairPairing")
 	if len(text) > 0 {
 		label = text[0]
 	}
-	ui.Column(c.Context).Gap(12).Children(func() {
-		kit.LoadingIndicator(c, kit.LoadingSpec{ID: "pairBusy", Size: 40, Label: label})
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		kit.LoadingIndicator(c, func() kit.LoadingSpec { return kit.LoadingSpec{ID: "pairBusy", Size: 40, Label: label()} })
 		kit.Label(c, label, kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant, kit.Lines(2))
 	})
 }
 
 // pairTextContent is the content of the dialog that says one message, in colour.
-func pairTextContent(c kit.Ctx, text string, colour ui.Color) {
+func pairTextContent(c kit.Ctx, text func() string, colour kit.Color) {
 	kit.Label(c, text, kit.Type(kit.BodyMedium), colour)
 }
 
@@ -304,20 +356,22 @@ func pairFailureDetail(kind app.Kind, err error) string {
 }
 
 // pairFailureContent is the content of the dialog that says that a pairing failed: the message in
-// the words of the app, in the colour of an error, and under it the reason, in a smaller text that
-// the user can select and send to whoever helps.
-func pairFailureContent(c kit.Ctx, message, detail string) {
-	ui.Column(c.Context).Gap(8).Children(func() {
+// the words of the app, in the colour of an error, and under it the reason, which detail gives, in
+// a smaller text that the user can select and send to whoever helps.
+func pairFailureContent(c kit.Ctx, message, detail func() string) {
+	ui.Column().Style(s.Gap(8)).Children(func() {
 		kit.Label(c, message, kit.Type(kit.BodyMedium), c.Colors().Error)
-		if detail != "" {
+		ui.Show(func() bool { return detail() != "" }, func() {
 			kit.Label(c, detail, kit.Type(kit.BodySmall), c.Colors().OnSurfaceVariant, kit.Breakable(), kit.Selectable())
-		}
+		})
 	})
 }
 
 // pairCloseAction is the button that closes a dialog.
 func pairCloseAction(c kit.Ctx, close func()) func() {
 	return func() {
-		kit.Button(c, kit.ButtonSpec{ID: "pairClose", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: close})
+		kit.Button(c, func() kit.ButtonSpec {
+			return kit.ButtonSpec{ID: "pairClose", Kind: kit.TextButton, Label: tr("actionClose"), OnClick: close}
+		})
 	}
 }

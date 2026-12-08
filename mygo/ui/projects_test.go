@@ -66,7 +66,7 @@ func (ta *testApp) addProject(folder string) {
 		ta.t.Fatalf("no field of the folder: %q", ta.texts())
 	}
 	ta.fill(field, folder, true)
-	ta.until("the project", func() bool { return ta.app.shell.selectedProject == folder })
+	ta.until("the project", func() bool { return ta.app.shell.selectedProject.Peek() == folder })
 	ta.until("what vfox says of the project", func() bool {
 		resource := ta.app.model().Projects.Status(folder)
 		return resource.HasValue() && !resource.IsLoading()
@@ -133,8 +133,8 @@ func TestAProjectShowsWhatItAsksForAndPutsItRight(t *testing.T) {
 	ta.mustText("golang 1.27.0 ✕ · nodejs 22 ✕ · maven 3.9.16")
 	ta.snapshot("overview-project")
 	ta.item("my-app: 2 versions are missing")
-	if ta.app.shell.destination != destProjects || ta.app.shell.selectedProject != folder {
-		t.Errorf("the project is open: %v %q", ta.app.shell.destination, ta.app.shell.selectedProject)
+	if ta.app.shell.destination.Peek() != destProjects || ta.app.shell.selectedProject.Peek() != folder {
+		t.Errorf("the project is open: %v %q", ta.app.shell.destination.Peek(), ta.app.shell.selectedProject.Peek())
 	}
 
 	// The version that the project uses says so where the versions are listed.
@@ -224,7 +224,7 @@ func TestTheFoldersOfDevelopmentContainersAreSuggested(t *testing.T) {
 	ta.mustText("Found in development containers")
 	ta.snapshot("projects-suggested")
 	ta.button("Add")
-	ta.until("the project", func() bool { return ta.app.shell.selectedProject == folder })
+	ta.until("the project", func() bool { return ta.app.shell.selectedProject.Peek() == folder })
 	if text := ta.text("Found in development containers"); text {
 		t.Errorf("a listed folder is suggested: %q", ta.texts())
 	}

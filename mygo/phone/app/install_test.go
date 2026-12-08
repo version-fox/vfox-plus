@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -241,6 +242,30 @@ func TestReplanningAndForgettingTheInstaller(t *testing.T) {
 	}
 	if q := d.installerQuery(); q != "" {
 		t.Errorf("the read after forgetting asks %q", q)
+	}
+}
+
+// A look again that says what the look before said is another answer, which the
+// window tells from the one before though it never saw it load: the dialog that
+// installs vfox acts on each. A read that loads nothing is the same answer.
+func TestTwoLooksThatSayTheSameAreTwoAnswers(t *testing.T) {
+	d := newDesktop(t)
+	d.setInstaller(remote.LocalEnvironment, plannedInstall("1.1.0"))
+	svc := paired(t, d)
+	read := func() Resource[remote.Installer] { return svc.Installer(remote.LocalEnvironment) }
+	first := settle(t, read)
+	svc.ReplanInstaller(remote.LocalEnvironment)
+	second := settle(t, read)
+	was, _ := first.Value()
+	now, _ := second.Value()
+	if !reflect.DeepEqual(was, now) || first.Err() != nil || second.Err() != nil {
+		t.Fatalf("the looks said %+v and %+v", was, now)
+	}
+	if reflect.DeepEqual(first, second) {
+		t.Error("two looks that say the same are one answer")
+	}
+	if again := read(); !reflect.DeepEqual(again, second) {
+		t.Error("a read that loads nothing is another answer")
 	}
 }
 

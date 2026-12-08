@@ -18,8 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
+	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
@@ -31,7 +30,7 @@ import (
 func TestAConnectingPhoneShowsItsProgress(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	tt.Frame()
 	if root.Service().Status().Session != app.Connecting {
 		t.Fatalf("the session is %v, want connecting", root.Service().Status().Session)
@@ -50,7 +49,7 @@ func TestAnUnreachableComputerShowsRetry(t *testing.T) {
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	fd.server.Close()
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitUntil(t, tt, "the computer to be unreachable", func() bool {
 		return root.Service().Status().Session == app.Unreachable
 	})
@@ -74,12 +73,7 @@ func TestABriefBreakOfTheConnectionIsNotSaid(t *testing.T) {
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
 	// The strip alone: the pages say what their own reads met.
-	tt := ui.NewTester(func(c *ui.Context) {
-		root.applyTheme(c)
-		k := root.env.Begin(c)
-		root.sync(k)
-		root.sessionStrip(k)
-	}, 480, 900)
+	tt := newPartTester(t, root, root.sessionStrip)
 	paired := func() bool { return root.Service().Status().Session == app.Paired }
 	streaming := func(streams int) func() bool { return func() bool { return paired() && fd.openStreams() == streams } }
 	pairWaitUntil(t, tt, "the connection", streaming(1))
@@ -89,12 +83,19 @@ func TestABriefBreakOfTheConnectionIsNotSaid(t *testing.T) {
 	fd.server.CloseClientConnections()
 	pairWaitUntil(t, tt, "the break", func() bool { return !paired() })
 	tt.Frame()
-	pairWaitUntil(t, tt, "the connection again", func() bool {
+	// The phone tries again after app.DefaultRetryDelay. The frames are drawn at the
+	// pace of a phone's while it waits, as each moves the clock of the window, which the
+	// grace follows, on by one frame.
+	for deadline := time.Now().Add(3 * app.DefaultRetryDelay); !streaming(2)(); {
+		if time.Now().After(deadline) {
+			t.Fatalf("the connection again did not happen; the frame shows %q", tt.Texts())
+		}
 		if said() {
 			t.Fatalf("a break of a moment is said: %q", tt.Texts())
 		}
-		return streaming(2)()
-	})
+		time.Sleep(16 * time.Millisecond)
+		tt.Frame()
+	}
 	tt.Frame()
 
 	// A computer that stays away is said once the moment has passed.
@@ -120,7 +121,7 @@ func TestABriefBreakOfTheConnectionIsNotSaid(t *testing.T) {
 func TestANeedsPairingComputerShowsTheExplanation(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, false)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	tt.Frame()
 	if root.Service().Status().Session != app.NeedsPairing {
 		t.Fatalf("the session is %v, want needs pairing", root.Service().Status().Session)
@@ -140,8 +141,8 @@ func TestANeedsPairingComputerShowsTheExplanation(t *testing.T) {
 		t.Fatalf("Click(Pair again): %v", err)
 	}
 	tt.Frame()
-	if root.linkText != link {
-		t.Errorf("Pair again left the field with %q, want the clipboard's link %q", root.linkText, link)
+	if root.linkText.Peek() != link {
+		t.Errorf("Pair again left the field with %q, want the clipboard's link %q", root.linkText.Peek(), link)
 	}
 	pairSavePicture(t, tt, "session-needs-pairing")
 }
@@ -159,7 +160,7 @@ func TestASavedSessionThatCannotBeReadSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	tt.Frame()
 	if got := root.Service().Status().Session; got != app.NeedsPairing {
 		t.Fatalf("the session is %v, want needs pairing", got)
@@ -181,7 +182,7 @@ func TestACertificateThatChangedIsWarnedAndNotTrusted(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, phonetest.Another(t), true) // The computer presents another certificate than the one saved.
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitUntil(t, tt, "the refusal of the certificate", func() bool {
 		return root.Service().Status().Session == app.CertificateChanged
 	})
@@ -201,17 +202,6 @@ func TestACertificateThatChangedIsWarnedAndNotTrusted(t *testing.T) {
 	pairSavePicture(t, tt, "session-cert-changed")
 }
 
-// phoneGroupView draws the group of this phone alone, with what it shows above it.
-func phoneGroupView(root *Root) func(c *ui.Context) {
-	return func(c *ui.Context) {
-		root.applyTheme(c)
-		k := root.env.Begin(c)
-		root.phoneGroup(k)
-		root.env.LayoutDialogs(k)
-		root.env.LayoutSnackbars(k)
-	}
-}
-
 // TestThePhoneGroupShowsTheComputerAndPairsOrDisconnects checks the group of this phone:
 // the address of the computer, the page of a new link that keeps the session, and the
 // disconnection, which waits for the confirmation and then forgets the computer.
@@ -219,11 +209,11 @@ func TestThePhoneGroupShowsTheComputerAndPairsOrDisconnects(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	paired := ui.NewTester(root.View, 480, 900)
+	paired := newTester(t, root, 480, 900)
 	pairWaitUntil(t, paired, "the connection", func() bool {
 		return root.Service().Status().Session == app.Paired
 	})
-	tt := ui.NewTester(phoneGroupView(root), 480, 900)
+	tt := newPartTester(t, root, root.phoneGroup)
 	for _, text := range []string{"This phone", fd.server.URL, "Pair a new link", "Disconnect"} {
 		if !hasText(tt, text) {
 			t.Errorf("the group has no %q; the frame shows %q", text, tt.Texts())

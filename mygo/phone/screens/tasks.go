@@ -15,101 +15,141 @@
 package screens
 
 import (
+	"reflect"
+	"slices"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+)
+
+// taskListing is what the list of tasks shows: the IDs of the tasks in the order of
+// the list, how many older ones it leaves out, and the places in line of those that
+// wait (see waitingPlaces).
+type taskListing struct {
+	ids    []int
+	cut    int
+	places map[int]int
+}
+
+// The states of a list of tasks: its tasks, or why it has none.
+const (
+	tasksListed = iota
+	tasksFailed
+	tasksLoading
+	tasksNone
 )
 
 // tasksPage is the list of tasks: what vfox has done and is doing, in every
 // environment, the newest first. A row opens its output under it, and the task page
 // and the full log open from there. The list is a virtual list, so that only the rows
-// on the screen are built. The button that forgets the finished tasks is in the bar
-// of the page.
+// on the screen are made, and a row stays while its task changes. The button that
+// forgets the finished tasks is in the bar of the page.
 func (r *Root) tasksPage(k kit.Ctx) {
-	column := ui.Column(k.Context).Fill()
-	list := ui.Local(column, "list", func() ui.ListState { return ui.ListState{} })
-	res := r.service.Tasks()
-	values, loaded := res.Value()
-	tasks, cut := newestTasks(values)
-	// What runs, what waits in the order that it starts in, then what ended, the
-	// newest first.
-	tasks = core.OrderTasks(tasks, taskStatus)
-	places := waitingPlaces(tasks)
-	column.Children(func() {
-		switch {
-		case !loaded && res.Phase() == app.Failed:
-			ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-				kit.StatusMessage(k, kit.StatusSpec{
-					Icon: "error", IsError: true, Title: i18n.Text("phoneFailed"),
-					Body: noticeText(app.KindOf(res.Err())),
-					Actions: []func(){func() {
-						kit.Button(k, kit.ButtonSpec{ID: "refresh", Kind: kit.TonalButton, Label: i18n.Text("actionRefresh"), Icon: "refresh", OnClick: r.service.Refresh})
-					}},
-				})
-			})
-		case !loaded:
-			ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-				kit.LoadingMessage(k, "", i18n.Text("loading"))
-			})
-		case len(tasks) == 0:
-			ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-				kit.StatusMessage(k, kit.StatusSpec{Icon: "tasks", Title: i18n.Text("phoneNoTasks")})
-			})
-		default:
-			ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-				if cut > 0 {
-					note := i18n.Text("phoneTaskListCapped", "count", len(tasks))
-					kit.Label(k, note, kit.Type(kit.BodySmall), k.Colors().OnSurfaceVariant, kit.Lines(2)).Margin(0, 16, 8, 16)
-				}
-				list.Key = func(row int) any { return tasks[row].ID }
-				ui.List(k.Context, list, len(tasks), func(i int) {
-					r.taskRow(k, tasks[i], kit.PositionOf(i, len(tasks)), places[tasks[i].ID]).Margin(0, 16, 2, 16)
-				}).Grow(1)
-			})
+	listing := ui.NewMemoFunc(func() taskListing {
+		tasks, cut := newestTasks(r.tasks.Get().Tasks)
+		// What runs, what waits in the order that it starts in, then what ended, the
+		// newest first.
+		tasks = core.OrderTasks(tasks, taskStatus)
+		ids := make([]int, len(tasks))
+		for i, task := range tasks {
+			ids[i] = task.ID
 		}
+		return taskListing{ids: ids, cut: cut, places: waitingPlaces(tasks)}
+	}, func(a, b taskListing) bool { return reflect.DeepEqual(a, b) })
+	state := ui.NewMemo(func() int {
+		st := r.tasks.Get()
+		switch {
+		case !st.Loaded && st.resource().Phase() == app.Failed:
+			return tasksFailed
+		case !st.Loaded:
+			return tasksLoading
+		case len(st.Tasks) == 0:
+			return tasksNone
+		}
+		return tasksListed
+	})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.DynamicOn(state.Get, func(state int) {
+			ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+				switch state {
+				case tasksFailed:
+					kit.StatusMessage(k, func() kit.StatusSpec {
+						return kit.StatusSpec{
+							Icon: "error", IsError: true, Title: tr("phoneFailed"),
+							Body: noticeText(app.KindOf(r.tasks.Get().Err)),
+							Actions: []func(){func() {
+								kit.Button(k, func() kit.ButtonSpec {
+									return kit.ButtonSpec{ID: "refresh", Kind: kit.TonalButton, Label: tr("actionRefresh"), Icon: "refresh", OnClick: r.service.Refresh}
+								})
+							}},
+						}
+					})
+				case tasksLoading:
+					kit.LoadingMessage(k, "", msg("loading"))
+				case tasksNone:
+					kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "tasks", Title: tr("phoneNoTasks")} })
+				default:
+					ui.Show(func() bool { return listing.Get().cut > 0 }, func() {
+						note := func() string { return tr("phoneTaskListCapped", "count", len(listing.Get().ids)) }
+						kit.Label(k, note, kit.Type(kit.BodySmall), k.Colors().OnSurfaceVariant, kit.Lines(2)).Style(s.Margin(0, 16, 8, 16))
+					})
+					ids := func() []int { return listing.Get().ids }
+					ui.List(ids, func(id int) int { return id }, func(id int, _ ui.ListRow) {
+						position := func() kit.Position {
+							l := listing.Get()
+							return kit.PositionOf(slices.Index(l.ids, id), len(l.ids))
+						}
+						place := ui.NewMemo(func() int { return listing.Get().places[id] })
+						r.taskRow(k, id, position, place.Get).Style(s.Margin(0, 16, 2, 16))
+					}).Style(s.Grow(1))
+				}
+			})
+		})
 	})
 }
 
 // announceTasks shows a snack bar for each task that succeeded, failed or was
-// cancelled since the last call with the same watch, and for each that the list has for
-// the first time and has ended already (see taskWatch). The first call for a computer only
-// records the statuses. The window calls it on every frame with its one watch (see
-// Root.sync), so the message of a task that ends is shown once, on whatever page is
-// shown. The list of the tasks and its pages say a success themselves, and a page whose
-// dock shows a failure says that one; a failure stays until it is dismissed. It reads
-// the tasks of every environment of the computer, which loads them when they are out
-// of date, and it does nothing until they have loaded.
-func (r *Root) announceTasks(k kit.Ctx, watch *taskWatch) {
-	tasks, computer := r.service.TasksOf()
-	values, loaded := tasks.Value()
-	if !loaded {
+// cancelled since the last call, and for each that the list has for the first time and
+// has ended already (see taskWatch). The first call for a computer only records the
+// statuses. sync calls it each time the window comes up to the service, so the message
+// of a task that ends is shown once, on whatever page is shown. The list of the tasks
+// and its pages say a success themselves, and a page whose dock shows a failure says
+// that one; a failure stays until it is dismissed. It does nothing until the tasks of
+// every environment of the computer have loaded.
+func (r *Root) announceTasks() {
+	st := r.tasks.Peek()
+	if !st.Loaded {
 		return
 	}
-	watch.follow(computer)
+	watch := &r.watch
+	watch.follow(st.Computer)
 	watch.place = r.taskPlace
 	page, onPage := r.app.Top()
 	onTasks := onPage && showsTasks(page.Kind)
-	for _, ended := range watch.observe(values) {
+	for _, ended := range watch.observe(st.Tasks) {
 		failed := ended.task.Status == remote.TaskFailed
 		if failed && r.dockSays(ended.task) || ended.task.Status == remote.TaskSucceeded && onTasks {
 			continue
 		}
-		snack := kit.Snack{Text: ended.text, Action: i18n.Text("taskView"), OnAction: r.openTasks}
+		snack := kit.Snack{Text: ended.text, Action: once("taskView"), OnAction: r.openTasks}
 		if failed {
-			snack.Persist, snack.Closable, snack.CloseLabel = true, true, i18n.Text("actionClose")
+			snack.Persist, snack.Closable, snack.CloseLabel = true, true, once("actionClose")
 		}
-		k.Env.ShowSnackbar(snack)
+		r.env.ShowSnackbar(snack)
 	}
 }
 
 // taskClearButton forgets the finished tasks of the computer.
 func (r *Root) taskClearButton(k kit.Ctx) {
-	kit.Button(k, kit.ButtonSpec{
-		ID: "clear", Kind: kit.TextButton, Icon: "succeeded", Label: i18n.Text("tasksClearFinished"),
-		OnClick: r.taskClearFinished,
+	kit.Button(k, func() kit.ButtonSpec {
+		return kit.ButtonSpec{
+			ID: "clear", Kind: kit.TextButton, Icon: "succeeded", Label: tr("tasksClearFinished"),
+			OnClick: r.taskClearFinished,
+		}
 	})
 }

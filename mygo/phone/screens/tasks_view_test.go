@@ -35,7 +35,7 @@ func tasksWindow(t *testing.T, f *tsFake) (*Root, *ui.Tester) {
 	if !root.App().Push(app.Page{Kind: app.PageTasks}) {
 		t.Fatal("the list of tasks was refused")
 	}
-	return root, ui.NewTester(root.View, 480, 900)
+	return root, newTester(t, root, 480, 900)
 }
 
 func TestTheListShowsEachStatusWithItsTitle(t *testing.T) {
@@ -171,9 +171,9 @@ func TestAFinishedTaskIsAnnouncedOnAnyTab(t *testing.T) {
 	f := tsNewFake(t)
 	f.tsSetTasks(tsTask(9, "install", "node", "20", remote.TaskRunning))
 	root := tsRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	// The first look only records the statuses, so the change comes after it.
-	tsWaitUntil(t, tt, "the window to record the running task", func() bool { return root.tasks.looked })
+	tsWaitUntil(t, tt, "the window to record the running task", func() bool { return root.watch.looked })
 	f.tsSetStatus(9, remote.TaskFailed)
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Task failed.")
@@ -186,8 +186,8 @@ func TestAFinishedTaskIsAnnouncedOnce(t *testing.T) {
 	f := tsNewFake(t)
 	f.tsSetTasks(tsTask(9, "install", "node", "20", remote.TaskRunning))
 	root := tsRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
-	tsWaitUntil(t, tt, "the window to record the running task", func() bool { return root.tasks.looked })
+	tt := newTester(t, root, 480, 900)
+	tsWaitUntil(t, tt, "the window to record the running task", func() bool { return root.watch.looked })
 	f.tsSetStatus(9, remote.TaskSucceeded)
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Task succeeded.")
@@ -200,9 +200,9 @@ func TestAFinishedTaskIsAnnouncedOnce(t *testing.T) {
 func TestATaskThatIsNewAndHasEndedAlreadyIsAnnouncedOnce(t *testing.T) {
 	f := tsNewFake(t)
 	root := tsRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	// The first look, of a list that holds no task, only records.
-	tsWaitUntil(t, tt, "the window to look at the list of tasks", func() bool { return root.tasks.looked })
+	tsWaitUntil(t, tt, "the window to look at the list of tasks", func() bool { return root.watch.looked })
 	failed := tsTask(1, remote.OperationInstall, "node", "20", remote.TaskFailed)
 	failed.ErrorMessage = "no such version"
 	f.tsSetTasks(failed)
@@ -218,7 +218,7 @@ func TestATaskThatIsNewAndHasEndedAlreadyIsAnnouncedOnce(t *testing.T) {
 	}
 	f.tsSetTasks(failed, tsTask(2, remote.OperationInstall, "deno", "2", remote.TaskRunning))
 	root.Service().Refresh()
-	tsWaitUntil(t, tt, "the window to look at the list again", func() bool { return len(root.tasks.seen) == 2 })
+	tsWaitUntil(t, tt, "the window to look at the list again", func() bool { return len(root.watch.seen) == 2 })
 	tsSettle(tt)
 	if tsHas(tt, "no such version") {
 		t.Errorf("the failure of a task that was announced is said again: %q", tt.Texts())
@@ -245,7 +245,7 @@ func TestATaskOfANewComputerIsNotTheEndOfOneOfTheOld(t *testing.T) {
 	after.taskList = task("nodejs", "22.0.0", remote.TaskSucceeded, "2026-11-30T09:00:00Z")
 	root := pairSavedRoot(t, before.server.URL, before.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitFor(t, tt, "Install go@1.23.0")
 
 	root.OpenURL(after.deepLink())

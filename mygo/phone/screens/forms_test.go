@@ -31,15 +31,15 @@ import (
 )
 
 // formField is the text field named name of the frame.
-func formField(t *testing.T, root *Root, name string) *kit.Node {
+func formField(t *testing.T, root *Root, tt *ui.Tester, name string) textField {
 	t.Helper()
-	for _, n := range root.env.Reg.Nodes() {
+	for _, n := range nodes(root, tt) {
 		if n.Role == kit.RoleTextField && n.Name == name {
-			return n
+			return textField{t: t, tt: tt, node: n}
 		}
 	}
-	t.Fatalf("no field %q: %q", name, shownTexts(root))
-	return nil
+	t.Fatalf("no field %q: %q", name, shownTexts(root, tt))
+	return textField{}
 }
 
 // refuse makes the computer refuse the requests of route with why, or accept them
@@ -105,7 +105,7 @@ func TestADialogStaysUntilTheComputerAcceptsWhatItSends(t *testing.T) {
 			fake.Projects = &remote.Projects{Projects: []remote.Project{{Path: "/work/app", Name: "app", File: true}}}
 			fake.refuse(form.route, reason)
 			root := sdkRoot(t, fake)
-			tt := sdkWindow(root)
+			tt := sdkWindow(t, root)
 			sdkWait(t, tt, "the inventory is not read", func() bool {
 				_, loaded := root.Service().Inventory().Value()
 				return loaded
@@ -113,7 +113,7 @@ func TestADialogStaysUntilTheComputerAcceptsWhatItSends(t *testing.T) {
 			form.open(root)
 			sdkSettle(tt)
 			for field, text := range form.fields {
-				formField(t, root, field).Fill(text, false)
+				formField(t, root, tt, field).Fill(text, false)
 				sdkSettle(tt)
 			}
 			press(t, root, tt, "", english(form.send))
@@ -122,7 +122,7 @@ func TestADialogStaysUntilTheComputerAcceptsWhatItSends(t *testing.T) {
 				t.Fatalf("the dialog closed: %q", tt.Texts())
 			}
 			for field, text := range form.fields {
-				if got := formField(t, root, field).Value(); got != text {
+				if got := formField(t, root, tt, field).Value(); got != text {
 					t.Errorf("the field %q holds %q after the refusal, want %q", field, got, text)
 				}
 			}
@@ -146,14 +146,14 @@ func TestARefusedPluginFileSaysWhyInItsDialog(t *testing.T) {
 	fake.refuse("POST /api/plugins", reason)
 	root := sdkRoot(t, fake)
 	root.pickFile = func(context.Context) (string, error) { return pluginFile(t, "demo.zip", "PK"), nil }
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.pluginsOpenAdd(root.env)
 	sdkSettle(tt)
-	formField(t, root, i18n.TextIn(i18n.English, "phoneAliasLabel")).Fill("demo", false)
+	formField(t, root, tt, i18n.TextIn(i18n.English, "phoneAliasLabel")).Fill("demo", false)
 	sdkSettle(tt)
 	press(t, root, tt, "", i18n.TextIn(i18n.English, "phoneChooseFile"))
 	sdkWait(t, tt, "the dialog does not say why the file was refused", func() bool { return sdkHasText(tt, reason) })
-	if got := formField(t, root, i18n.TextIn(i18n.English, "phoneAliasLabel")).Value(); !root.env.HasDialog() || got != "demo" {
+	if got := formField(t, root, tt, i18n.TextIn(i18n.English, "phoneAliasLabel")).Value(); !root.env.HasDialog() || got != "demo" {
 		t.Errorf("the dialog holds the alias %q (open %v), want demo", got, root.env.HasDialog())
 	}
 }
@@ -165,7 +165,7 @@ func TestARefusedTaskSaysWhy(t *testing.T) {
 	const reason = "go@1.21.0 is used by the project /work/app"
 	fake.refuse("POST /api/tasks", reason)
 	root := sdkRoot(t, fake)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	root.sdkConfirmUninstall("go", "1.21.0")
 	sdkSettle(tt)
 	press(t, root, tt, "", i18n.TextIn(i18n.English, "versionUninstall"))
@@ -175,11 +175,23 @@ func TestARefusedTaskSaysWhy(t *testing.T) {
 	}
 }
 
+// dialogCallState is what the call of a dialog says once it ended: whether it runs, why
+// it did not do what was asked, and whether it closed its dialog, as accepted or as
+// dismissed with the connection.
+type dialogCallState struct {
+	busy            bool
+	problem         string
+	done, dismissed bool
+	closed          bool
+}
+
 // What becomes of the call of a dialog, by the error that it ended with.
 func TestACallOfADialog(t *testing.T) {
 	refusal := &remote.APIError{Status: http.StatusBadRequest, Message: "no"}
 	end := func(gone bool, err error) (dialogCallState, string, error) {
-		form := &dialogCall{}
+		form := newDialogCall()
+		closed := false
+		form.close = func() { closed = true }
 		if !form.begin() || form.begin() {
 			t.Fatal("a call that runs is not the only one")
 		}
@@ -187,7 +199,13 @@ func TestACallOfADialog(t *testing.T) {
 			form.leave()
 		}
 		said, notice := form.end(err)
-		return form.poll(), said, notice
+		state := dialogCallState{
+			busy: form.busy.Peek(), problem: form.problem.Peek(), done: form.done, dismissed: form.dismissed, closed: closed,
+		}
+		if closed != (state.done || state.dismissed) {
+			t.Errorf("a call that ended with %v closed its dialog: %v", err, closed)
+		}
+		return state, said, notice
 	}
 	if state, said, notice := end(false, nil); !state.done || notice != nil || said != "" {
 		t.Errorf("accepted: %+v %v %q", state, notice, said)
@@ -206,9 +224,10 @@ func TestACallOfADialog(t *testing.T) {
 	if state, _, notice := end(false, remote.ErrUnpaired); !state.dismissed || !errors.Is(notice, remote.ErrUnpaired) {
 		t.Errorf("unpaired: %+v %v", state, notice)
 	}
-	form := &dialogCall{problem: "no"}
+	form := newDialogCall()
+	form.problem.Set("no")
 	form.edited()
-	if form.poll().problem != "" {
+	if form.problem.Peek() != "" {
 		t.Error("what is typed does not take the reason away")
 	}
 }
@@ -222,7 +241,7 @@ func TestTheInstallByNameDialogRefusesAVersionThatIsAPath(t *testing.T) {
 			fake := sdkDetailFake(t)
 			root := sdkRoot(t, fake)
 			i18n.SetLanguage(language)
-			tt := sdkWindow(root)
+			tt := sdkWindow(t, root)
 			sdkWait(t, tt, "the inventory is not read", func() bool {
 				_, loaded := root.Service().Inventory().Value()
 				return loaded
@@ -232,7 +251,7 @@ func TestTheInstallByNameDialogRefusesAVersionThatIsAPath(t *testing.T) {
 			message := i18n.TextIn(language, "installNameInvalid")
 			field, install := i18n.TextIn(language, "installNameField"), i18n.TextIn(language, "versionInstall")
 			for _, name := range []string{"/", "\\", ".", "..", "  ..  ", "../x", "a/b", "a\\b", "x/../../../../Documents"} {
-				formField(t, root, field).Fill(name, false)
+				formField(t, root, tt, field).Fill(name, false)
 				sdkSettle(tt)
 				if sdkHasText(tt, message) {
 					t.Errorf("the dialog refuses %q before it is sent: %q", name, tt.Texts())
@@ -242,7 +261,7 @@ func TestTheInstallByNameDialogRefusesAVersionThatIsAPath(t *testing.T) {
 				if !root.env.HasDialog() {
 					t.Fatalf("the dialog closed on %q: %q", name, tt.Texts())
 				}
-				if got := formField(t, root, field).Value(); got != name {
+				if got := formField(t, root, tt, field).Value(); got != name {
 					t.Errorf("the field holds %q after the refusal of %q", got, name)
 				}
 			}
@@ -252,7 +271,7 @@ func TestTheInstallByNameDialogRefusesAVersionThatIsAPath(t *testing.T) {
 			}
 			sdkShot(t, tt, "install-by-name-refused-"+string(language))
 
-			formField(t, root, field).Fill("1.22.0", false)
+			formField(t, root, tt, field).Fill("1.22.0", false)
 			sdkSettle(tt)
 			press(t, root, tt, "", install)
 			sdkWait(t, tt, "the dialog does not close once a name that is not a path is sent", func() bool { return !root.env.HasDialog() })
@@ -273,7 +292,7 @@ func TestTheRefusalOfAVersionNameIsWithinTheBudgetsOfTheCensus(t *testing.T) {
 			root := sdkRoot(t, fake)
 			i18n.SetLanguage(window.language)
 			root.env.Reg.CollectText = true
-			tt := ui.NewTesterWith(root.View, window.width, window.height, ui.TesterOptions{
+			tt := newTesterWith(t, root, float32(window.width), float32(window.height), ui.TesterOptions{
 				Preferences: ui.Preferences{TextScale: window.scale, ReduceMotion: true}, Dark: window.dark,
 			})
 			sdkWait(t, tt, "the inventory is not read", func() bool {
@@ -313,7 +332,7 @@ func TestARefusalIsSaidInTheLanguageOfThePhone(t *testing.T) {
 			fake.refuseWith("POST /api/tasks", english, tc.code, tc.params)
 			root := sdkRoot(t, fake)
 			i18n.SetLanguage(tc.language)
-			tt := sdkWindow(root)
+			tt := sdkWindow(t, root)
 			sdkWait(t, tt, "the inventory is not read", func() bool {
 				_, loaded := root.Service().Inventory().Value()
 				return loaded
@@ -322,7 +341,7 @@ func TestARefusalIsSaidInTheLanguageOfThePhone(t *testing.T) {
 			// In the dialog, under the first field.
 			root.availOpenInstallName(root.env, "go", nil, "")
 			sdkSettle(tt)
-			formField(t, root, i18n.TextIn(tc.language, "installNameField")).Fill("1.22.0", false)
+			formField(t, root, tt, i18n.TextIn(tc.language, "installNameField")).Fill("1.22.0", false)
 			sdkSettle(tt)
 			press(t, root, tt, "", i18n.TextIn(tc.language, "versionInstall"))
 			sdkWait(t, tt, "the dialog does not say why the computer refused", func() bool { return sdkHasText(tt, tc.want) })

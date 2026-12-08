@@ -21,27 +21,24 @@ package screens
 // plugins_rules.go.
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
-// pluginsState is what the registry keeps from frame to frame: the search, the filter
-// that is on and how many plugins the list shows.
+// pluginsState is what the registry keeps while its page shows: the search, the
+// filter that is on and how many plugins the list shows.
 type pluginsState struct {
-	query  string
-	filter string
-	limit  int
+	query  *ui.Signal[string]
+	filter *ui.Signal[string]
+	limit  *ui.Signal[int]
 }
 
 // pluginsPage is the page of the plugin registry.
 func (r *Root) pluginsPage(k kit.Ctx) {
-	column := ui.Column(k.Context).Fill()
-	st := ui.Local(column, "pluginsState", func() pluginsState {
-		return pluginsState{filter: pluginFilterAll, limit: availPageSize}
-	})
-	column.Children(func() {
+	st := &pluginsState{query: ui.NewSignal(""), filter: ui.NewSignal(pluginFilterAll), limit: ui.NewSignal(availPageSize)}
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		r.pluginsBody(k, st)
 	})
 }
@@ -52,22 +49,26 @@ func (r *Root) pluginsActions(k kit.Ctx) []func() {
 	env := k.Env
 	return []func(){
 		func() {
-			kit.IconButton(k, kit.IconButtonSpec{
-				ID:      "refresh",
-				Icon:    "refresh",
-				Tooltip: i18n.Text("actionRefresh"),
-				OnClick: r.service.RefreshRegistry,
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID:      "refresh",
+					Icon:    "refresh",
+					Tooltip: tr("actionRefresh"),
+					OnClick: r.service.RefreshRegistry,
+				}
 			})
 		},
 		func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID:    "addFromSource",
-				Kind:  kit.TonalButton,
-				Label: i18n.Text("phoneAddFromSource"),
-				Icon:  "add",
-				OnClick: func() {
-					r.pluginsOpenAdd(env)
-				},
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID:    "addFromSource",
+					Kind:  kit.TonalButton,
+					Label: tr("phoneAddFromSource"),
+					Icon:  "add",
+					OnClick: func() {
+						r.pluginsOpenAdd(env)
+					},
+				}
 			})
 		},
 	}

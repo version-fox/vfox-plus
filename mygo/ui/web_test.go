@@ -110,7 +110,7 @@ func TestTheLightweightModeNeedsOtherDevices(t *testing.T) {
 	if !ok {
 		t.Fatalf("no item %q: %q", "Lightweight mode", ta.texts())
 	}
-	if item.Click != nil {
+	if item.Enabled {
 		t.Error("the lightweight mode cannot be switched while other devices are not allowed")
 	}
 	if count := strings.Count(strings.Join(ta.texts(), "\n"), "Turn on other devices first."); count != 1 {
@@ -119,7 +119,7 @@ func TestTheLightweightModeNeedsOtherDevices(t *testing.T) {
 
 	ta.updateSettings(func(s *settings.AppSettings) { s.WebRemote, s.WebPort = true, testsupport.FreePort(t) })
 	ta.waitFor("other devices", func(status pair.Status) bool { return status.Remote })
-	if item, _ := ta.listItem("Lightweight mode"); item == nil || item.Click == nil {
+	if item, _ := ta.listItem("Lightweight mode"); item == nil || !item.Enabled {
 		t.Error("the lightweight mode can be switched now")
 	}
 	if _, ok := ta.textWith("Turn on other devices first."); ok {
@@ -162,7 +162,7 @@ func TestClosingTheWindowQuitsUnlessTheLightweightModeKeepsTheApplicationRunning
 	ta.updateSettings(func(s *settings.AppSettings) { s.WebRemote, s.WebPort = true, testsupport.FreePort(t) })
 	ta.waitFor("other devices", func(status pair.Status) bool { return status.Remote })
 	a.navigate(destSettings)
-	a.pages.portText = "stale"
+	a.pages.portText.Set("stale")
 	a.post(func() {})
 	a.windowsClosed()
 	if ta.desktop.quits != 2 {
@@ -171,7 +171,7 @@ func TestClosingTheWindowQuitsUnlessTheLightweightModeKeepsTheApplicationRunning
 	if a.window() != nil || !a.released {
 		t.Fatal("the window is gone")
 	}
-	if a.shell.destination != destOverview || a.pages.portText != "" || len(a.pending) != 0 {
+	if a.shell.destination.Peek() != destOverview || a.pages.portText.Peek() != "" || len(a.pending) != 0 {
 		t.Errorf("what the window held is gone with it: %+v %+v %d", a.shell, a.pages, len(a.pending))
 	}
 	// What is meant for the window has no place to go, and does not pile up.
@@ -181,7 +181,6 @@ func TestClosingTheWindowQuitsUnlessTheLightweightModeKeepsTheApplicationRunning
 	if len(a.pending) != 0 {
 		t.Errorf("the work for a window that is gone was kept: %d", len(a.pending))
 	}
-	a.invalidate() // No window to ask for a frame.
 	if !ta.web.Status().Remote {
 		t.Error("other devices are what the application kept running for")
 	}
@@ -196,9 +195,11 @@ func TestClosingTheWindowQuitsUnlessTheLightweightModeKeepsTheApplicationRunning
 	if len(ta.desktop.windows) != 2 || ta.desktop.windows[1].shown.Load() != 1 || ta.desktop.windows[1].focus.Load() != 1 {
 		t.Errorf("one window, in front: %+v", ta.desktop.windows[1])
 	}
-	a.invalidate()
-	if ta.desktop.windows[1].invalidated.Load() == 0 {
-		t.Error("the window gets the frames that are asked for")
+	posted := false
+	a.post(func() { posted = true })
+	ta.frame()
+	if !posted {
+		t.Error("the window gets what is meant for it")
 	}
 	a.settleLanguage()
 }
@@ -307,15 +308,15 @@ func TestThePortIsChosenInTheSettingsAndOnlyAPortThatCanBeUsed(t *testing.T) {
 		if got := ta.app.workspace.Settings.Settings().WebPort; got == 80 || got == 70000 || got == 0 {
 			t.Errorf("%q is no port, and the setting is %d", text, got)
 		}
-		if ta.app.pages.portText != strconv.Itoa(ta.app.workspace.Settings.Settings().EffectiveWebPort()) {
-			t.Errorf("the field goes back to the port in use, got %q", ta.app.pages.portText)
+		if ta.app.pages.portText.Peek() != strconv.Itoa(ta.app.workspace.Settings.Settings().EffectiveWebPort()) {
+			t.Errorf("the field goes back to the port in use, got %q", ta.app.pages.portText.Peek())
 		}
 	}
 	// A page that changes the port changes what the field shows.
 	elsewhere := testsupport.FreePort(t)
 	ta.updateSettings(func(s *settings.AppSettings) { s.WebPort = elsewhere })
-	if ta.app.pages.portText != strconv.Itoa(elsewhere) {
-		t.Errorf("the field follows the settings, got %q want %d", ta.app.pages.portText, elsewhere)
+	if ta.app.pages.portText.Peek() != strconv.Itoa(elsewhere) {
+		t.Errorf("the field follows the settings, got %q want %d", ta.app.pages.portText.Peek(), elsewhere)
 	}
 	field, _ = ta.fieldIn("Port")
 	next := testsupport.FreePort(t)
@@ -346,8 +347,8 @@ func TestAPhoneIsPairedWithTheCodeOfTheSettings(t *testing.T) {
 	}
 	first := ta.mustTextWith(link(status.Addresses[0]))
 	ta.mustTextWith("Take a photo of this code with the vfox+ phone app")
-	if ta.app.pages.pairing == nil || len(ta.app.pages.pairing.matrix) < 29 {
-		t.Fatalf("the code is drawn from a matrix of modules: %+v", ta.app.pages.pairing)
+	if ta.app.pages.pairing.Peek() == nil || len(ta.app.pages.pairing.Peek().matrix) < 29 {
+		t.Fatalf("the code is drawn from a matrix of modules: %+v", ta.app.pages.pairing.Peek())
 	}
 	ta.snapshot("pair-phone")
 	ta.button("Copy link")
@@ -362,7 +363,7 @@ func TestAPhoneIsPairedWithTheCodeOfTheSettings(t *testing.T) {
 	ta.button(status.Addresses[1])
 	ta.mustTextWith(link(status.Addresses[1]))
 	ta.button("Close")
-	if ta.app.pages.pairing != nil {
+	if ta.app.pages.pairing.Peek() != nil {
 		t.Error("a closed dialog keeps no link")
 	}
 	if _, ok := ta.textWith("Take a photo of this code with the vfox+ phone app"); ok {
@@ -428,11 +429,11 @@ func TestTheCertificateOfTheUserIsChosenWithItsKey(t *testing.T) {
 		t.Error("nothing to go back from while the certificate is the one that vfox+ makes")
 	}
 
-	ta.desktop.chosen = both
+	ta.desktop.choose(both)
 	ta.buttonNear("Certificate", "Browse…")
-	ta.until("both choosers", func() bool { return len(ta.desktop.asked) == 2 })
-	if first, second := ta.desktop.asked[0], ta.desktop.asked[1]; first.Title != "Certificate file" || second.Title != "Private key file" || len(first.Extensions) == 0 {
-		t.Errorf("first the certificate, then its key: %+v", ta.desktop.asked)
+	ta.until("both choosers", func() bool { return len(ta.desktop.choices()) == 2 })
+	if first, second := ta.desktop.choices()[0], ta.desktop.choices()[1]; first.Title != "Certificate file" || second.Title != "Private key file" || len(first.Extensions) == 0 {
+		t.Errorf("first the certificate, then its key: %+v", ta.desktop.choices())
 	}
 	ta.until("the certificate", func() bool { return ta.app.workspace.Settings.Settings().WebCertificate == both })
 	if got := ta.app.workspace.Settings.Settings(); got.WebKey != both {
@@ -450,10 +451,10 @@ func TestTheCertificateOfTheUserIsChosenWithItsKey(t *testing.T) {
 	}
 
 	// Giving up in the second chooser changes nothing.
-	ta.desktop.chosen = ""
-	ta.desktop.asked = nil
+	ta.desktop.choose("")
+	ta.desktop.forgetChoices()
 	ta.buttonNear("Certificate", "Browse…")
-	ta.until("the first chooser", func() bool { return len(ta.desktop.asked) == 1 })
+	ta.until("the first chooser", func() bool { return len(ta.desktop.choices()) == 1 })
 	ta.settle()
 	if got := ta.app.workspace.Settings.Settings(); got.WebCertificate != "" {
 		t.Errorf("a certificate without a key is no choice: %+v", got)

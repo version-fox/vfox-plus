@@ -17,6 +17,7 @@ package ui
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
@@ -32,63 +33,94 @@ const twoPaneWidth = 840
 // listPaneWidth is the width in dp of the list of plugins next to the details.
 const listPaneWidth = 360
 
+// installedSdks are the plugins that the environment that the pages show has installed, which a binding follows.
+func (a *App) installedSdks() []core.InstalledSdk { return a.here().installed.Get().Value }
+
+// twoPanes tells whether a page of a list shows the details beside it, which a binding follows.
+func (a *App) twoPanes() bool { return a.pageWidth() >= twoPaneWidth }
+
+// detailWidth is the width in dp that the details of a plugin or of a project are laid out in: beside the list on a wide
+// page, and the whole page on a narrow one. A binding follows it.
+func (a *App) detailWidth() float32 {
+	if a.twoPanes() {
+		return a.pageWidth() - listPaneWidth - gapXL
+	}
+	return a.pageWidth()
+}
+
+// selectedSdk is the plugin whose details the toolchain shows, empty for none: the one that the user chose, and on a
+// wide page, where there is always one beside the list, else the one that is in use. A binding follows it.
+func (a *App) selectedSdk() string {
+	sdks := a.installedSdks()
+	chosen := a.shell.selectedSdk.Get()
+	for _, sdk := range sdks {
+		if sdk.Name == chosen {
+			return chosen
+		}
+	}
+	if a.twoPanes() && len(sdks) > 0 {
+		return defaultSdk(sdks)
+	}
+	return ""
+}
+
 // toolchainPage lists the installed plugins and shows the versions of the one
 // that is selected.
 func (a *App) toolchainPage(k kit.Ctx) {
-	sdks, ok := a.model().Installed.Value()
-	if !ok {
-		kit.Pane(k, func() {
-			a.loadingOrError(k, a.T("sdksLoadError"), a.model().Installed.Error(), func() { a.model().Installed.Load() })
-		}).Grow(1)
-		return
-	}
-	selected := ""
-	for _, sdk := range sdks {
-		if sdk.Name == a.shell.selectedSdk {
-			selected = sdk.Name
-		}
-	}
-	width := a.pageWidth(k)
-	if width >= twoPaneWidth && len(sdks) > 0 {
-		// Next to the list there is always a plugin: the one that the user chose, or else the one that is in use.
-		if selected == "" {
-			selected = defaultSdk(sdks)
-		}
-		a.pages.detailWidth = width - listPaneWidth - gapXL
-		mui.Row(k.Context).Grow(1).AlignItems(mui.Stretch).Gap(gapXL).Children(func() {
-			kit.Pane(k, func() { a.sdkList(k, sdks, selected, false) }).Width(listPaneWidth).Shrink(0)
+	model := a.model()
+	em := a.mirror.env(model)
+	has := em.installed.Select(func(r *resource[[]core.InstalledSdk]) bool { return r.Has })
+	type layout struct{ has, wide bool }
+	mui.DynamicOn(func() layout {
+		return layout{has: has.Get(), wide: has.Get() && a.twoPanes() && len(a.installedSdks()) > 0}
+	}, func(now layout) {
+		switch {
+		case !now.has:
 			kit.Pane(k, func() {
-				kit.SwitchView(k, kit.FadeThrough, 0, selected, func() { a.detailView(k, selected, nil) }).Grow(1)
-			}).Grow(1).Shrink(1)
-		})
-		return
-	}
-	// One pane at a time: the list, or the plugin that was chosen from it.
-	a.pages.detailWidth = width
-	side := float32(-1)
-	if selected != "" {
-		side = 1
-	}
-	kit.SwitchView(k, kit.SharedAxisX, side, selected, func() {
-		kit.Pane(k, func() {
-			if selected == "" {
-				a.sdkList(k, sdks, "", true)
-			} else {
-				a.detailView(k, selected, func() { a.showSdk("") })
+				a.loadingOrError(k, func() string { return a.T("sdksLoadError") }, func() error { return em.installed.Get().Err },
+					func() { model.Installed.Load() })
+			}).Style(s.Grow(1))
+		case now.wide:
+			mui.Row().Style(s.Grow(1), s.Align(s.Stretch), s.Gap(gapXL)).Children(func() {
+				kit.Pane(k, func() { a.sdkList(k, false) }).Style(s.Width(listPaneWidth), s.NoShrink(true))
+				kit.Pane(k, func() {
+					kit.SwitchView(k, kit.FadeThrough, 0, a.selectedSdk, func(name string) { a.detailView(k, name, nil) }).Style(s.Grow(1))
+				}).Style(s.Grow(1), s.Shrink(1))
+			})
+		default:
+			// One pane at a time: the list, or the plugin that was chosen from it.
+			side := func() float32 {
+				if a.selectedSdk() != "" {
+					return 1
+				}
+				return -1
 			}
-		}).Grow(1)
-	}).Grow(1)
+			kit.SwitchView(k, kit.SharedAxisX, mui.Untrack(side), a.selectedSdk, func(name string) {
+				kit.Pane(k, func() {
+					if name == "" {
+						a.sdkList(k, true)
+					} else {
+						a.detailView(k, name, func() { a.showSdk("") })
+					}
+				}).Style(s.Grow(1))
+			}).Style(s.Grow(1))
+		}
+	})
 }
 
 // updateAllButton updates every plugin, and shows that it does.
 func (a *App) updateAllButton(k kit.Ctx) {
-	if a.model().Tasks.ActiveTask(vfox.OperationUpdateAllPlugins, "", "") != nil {
+	model := a.model()
+	updating := func() bool { return a.activeTask(model.ID(), vfox.OperationUpdateAllPlugins, "", "") != nil }
+	mui.Show(updating, func() {
 		kit.LoadingIndicator(k, kit.LoadingSpec{ID: "updating-all", Size: 40})
-		return
-	}
-	kit.IconButton(k, kit.IconButtonSpec{
-		ID: "update-all", Icon: "update", Tooltip: a.T("pluginsUpdateAll"),
-		OnClick: func() { a.run(a.model().Cli.UpdateAllPlugins(), nil) },
+	}, func() {
+		kit.IconButton(k, func() kit.IconButtonSpec {
+			return kit.IconButtonSpec{
+				ID: "update-all", Icon: "update", Tooltip: a.T("pluginsUpdateAll"),
+				OnClick: func() { a.run(model.Cli.UpdateAllPlugins(), nil) },
+			}
+		})
 	})
 }
 
@@ -103,94 +135,165 @@ func defaultSdk(sdks []core.InstalledSdk) string {
 	return sdks[0].Name
 }
 
+// sdkRow is a row of the list of the installed plugins: its header, its search field, a plugin, or the message that none
+// matches.
+type sdkRow struct {
+	kind string
+	name string
+}
+
+// key is what the row of the list is known by: sdk: and the name of the plugin for the row of one, as its item is, which the
+// tools that drive the application scroll the list to, and the kind of the others.
+func (row sdkRow) key() string {
+	if row.name != "" {
+		return "sdk:" + row.name
+	}
+	return row.kind
+}
+
 // sdkList is the list of the installed plugins, with a field that searches it.
-func (a *App) sdkList(k kit.Ctx, sdks []core.InstalledSdk, selected string, chevrons bool) {
-	if len(sdks) == 0 {
-		kit.StatusMessage(k, kit.StatusSpec{
-			Icon: "empty", Shape: shapes.ShapeFlower, Title: a.T("sdksEmptyTitle"), Body: a.T("sdksEmptyBody"),
-			Actions: []func(){func() {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "add-plugin", Kind: kit.FilledButton, Icon: "add", Label: a.T("navAddPlugin"),
-					OnClick: a.showRegistry,
-				})
-			}},
+func (a *App) sdkList(k kit.Ctx, chevrons bool) {
+	model := a.model()
+	em := a.mirror.env(model)
+	mui.Show(func() bool { return len(a.installedSdks()) == 0 }, func() {
+		kit.StatusMessage(k, func() kit.StatusSpec {
+			return kit.StatusSpec{
+				Icon: "empty", Shape: shapes.ShapeFlower, Title: a.T("sdksEmptyTitle"), Body: a.T("sdksEmptyBody"),
+				Actions: []func(){func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "add-plugin", Kind: kit.FilledButton, Icon: "add", Label: a.T("navAddPlugin"), OnClick: a.showRegistry,
+						}
+					})
+				}},
+			}
 		})
-		return
+	}, func() {
+		cs := k.Colors()
+		query := a.pages.sdksQuery
+		visible := func() []core.InstalledSdk {
+			needle := strings.ToLower(strings.TrimSpace(query.Get()))
+			var visible []core.InstalledSdk
+			for _, sdk := range a.installedSdks() {
+				if needle == "" || strings.Contains(strings.ToLower(sdk.Name), needle) {
+					visible = append(visible, sdk)
+				}
+			}
+			return visible
+		}
+		// The header and the search field are the first two rows of the list, whatever it holds below them: a field that is
+		// made in another place is a new one, which has not the keyboard focus, so that a query that matches nothing would
+		// take it from the user. The message that nothing matches is a row below them.
+		rows := mui.NewMemoFunc(func() []sdkRow {
+			list := []sdkRow{{kind: "header"}, {kind: "search"}}
+			shown := visible()
+			if len(shown) == 0 {
+				return append(list, sdkRow{kind: "empty"})
+			}
+			for _, sdk := range shown {
+				list = append(list, sdkRow{kind: "sdk", name: sdk.Name})
+			}
+			return list
+		}, sameRows)
+		sdk := func(name string) core.InstalledSdk {
+			for _, sdk := range a.installedSdks() {
+				if sdk.Name == name {
+					return sdk
+				}
+			}
+			return core.InstalledSdk{Name: name}
+		}
+		var width listWidth
+		width.sized(mui.List(rows, sdkRow.key, func(row sdkRow, _ mui.ListRow) {
+			width.wide(func() {
+				switch row.kind {
+				case "header":
+					kit.PageHeader(k, func() string { return a.T("navToolchain") }, "", nil,
+						func() {
+							a.refreshButton(k, "refresh", func() bool { return em.installed.Get().Loading }, func() { model.Installed.Load() })
+						},
+						func() { a.updateAllButton(k) },
+						func() {
+							kit.IconButton(k, func() kit.IconButtonSpec {
+								return kit.IconButtonSpec{ID: "system", Icon: "detect", Tooltip: a.T("systemTitle"), OnClick: a.showSystem}
+							})
+						},
+						func() {
+							kit.Button(k, func() kit.ButtonSpec {
+								return kit.ButtonSpec{
+									ID: "add-plugin", Kind: kit.TonalButton, Icon: "add", Label: a.T("navAddPlugin"), OnClick: a.showRegistry,
+								}
+							})
+						},
+					)
+				case "search":
+					kit.SearchBar(k, func() kit.SearchBarSpec {
+						return kit.SearchBarSpec{ID: "search", Hint: a.T("sdksSearchHint"), Text: query, ClearTooltip: a.T("actionClose")}
+					}).Style(s.Margin(0, gapL, gapM, gapL))
+				case "empty":
+					kit.StatusMessage(k, func() kit.StatusSpec {
+						return kit.StatusSpec{Icon: "notFound", Title: a.T("sdksNoMatch", "query", strings.TrimSpace(query.Get()))}
+					})
+				default:
+					name := row.name
+					position := func() kit.Position {
+						list := rows.Get()
+						for i, other := range list {
+							if other == row {
+								return kit.PositionOf(i-2, len(list)-2)
+							}
+						}
+						return kit.PosSingle
+					}
+					kit.ListItem(k, func() kit.ListItemSpec {
+						now := sdk(name)
+						subtitle := a.T("sdksNoCurrent")
+						if now.HasCurrent {
+							subtitle = a.T("sdksCurrent", "version", now.Current)
+						}
+						subtitle += "\n" + a.T("sdksVersionCount", "count", len(now.Versions))
+						item := kit.ListItemSpec{
+							ID: "sdk:" + name, Title: name, Subtitle: subtitle, SubtitleLines: 2,
+							Position: position(), Selected: name == a.selectedSdk(),
+							Leading: func(func() kit.Color) { avatar(k, name, 40) },
+							OnClick: func() { a.showSdk(name) },
+						}
+						if chevrons {
+							item.Trailing = func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) }
+						}
+						return item
+					}).Style(s.Margin(0, gapL, hairline, gapL))
+				}
+			})
+		}).Style(s.Grow(1)).TrackScroll(a.pages.sdksList))
+	})
+}
+
+// sameRows reports whether two lists of rows are the same.
+func sameRows[T comparable](a, b []T) bool {
+	if len(a) != len(b) {
+		return false
 	}
-	cs := k.Colors()
-	query := strings.ToLower(strings.TrimSpace(a.pages.sdksQuery))
-	var visible []core.InstalledSdk
-	for _, sdk := range sdks {
-		if query == "" || strings.Contains(strings.ToLower(sdk.Name), query) {
-			visible = append(visible, sdk)
+	for i := range a {
+		if a[i] != b[i] {
+			return false
 		}
 	}
-	header := func() {
-		kit.PageHeader(k, a.T("navToolchain"), "", nil,
-			func() {
-				a.refreshButton(k, "refresh", a.model().Installed.IsLoading(), func() { a.model().Installed.Load() })
-			},
-			func() { a.updateAllButton(k) },
-			func() {
-				kit.IconButton(k, kit.IconButtonSpec{ID: "system", Icon: "detect", Tooltip: a.T("systemTitle"), OnClick: a.showSystem})
-			},
-			func() {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "add-plugin", Kind: kit.TonalButton, Icon: "add", Label: a.T("navAddPlugin"), OnClick: a.showRegistry,
-				})
-			},
-		)
+	return true
+}
+
+// activeTask is the task that runs or waits in the environment of id for the operation, the plugin and the version that
+// it names, any of them where it is empty, as TaskView.ActiveTask finds it; nil for none. A binding follows it.
+func (a *App) activeTask(id string, operation vfox.VfoxOperation, sdk, version string) *taskView {
+	for _, task := range a.mirror.tasks.Get() {
+		if !sameEnvironment(task.Environment, id) || !task.Status.IsActive() {
+			continue
+		}
+		command := task.Command
+		if operation != "" && command.Operation != operation || sdk != "" && command.Sdk != sdk || version != "" && command.Version != version {
+			continue
+		}
+		return &task
 	}
-	search := func() mui.Element {
-		return kit.SearchBar(k, kit.SearchBarSpec{
-			ID: "search", Hint: a.T("sdksSearchHint"), Text: &a.pages.sdksQuery, ClearTooltip: a.T("actionClose"),
-		}).Margin(0, gapL, gapM, gapL)
-	}
-	// The header and the search field are the first two rows of the list, whatever it holds below them: a field that is built in
-	// another place of the tree is a new one, which has not the keyboard focus, so that a query that matches nothing would take it
-	// from the user. The message that nothing matches is a row below them.
-	rows := len(visible) + 2
-	if len(visible) == 0 {
-		rows = 3
-	}
-	list := &a.pages.sdksList
-	list.Key = func(i int) any {
-		switch {
-		case i < 2:
-			return i
-		case len(visible) == 0:
-			return "empty"
-		}
-		return "sdk:" + visible[i-2].Name
-	}
-	mui.List(k.Context, list, rows, func(i int) {
-		switch i {
-		case 0:
-			header()
-			return
-		case 1:
-			search()
-			return
-		}
-		if len(visible) == 0 {
-			kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: a.T("sdksNoMatch", "query", strings.TrimSpace(a.pages.sdksQuery))})
-			return
-		}
-		sdk := visible[i-2]
-		subtitle := a.T("sdksNoCurrent")
-		if sdk.HasCurrent {
-			subtitle = a.T("sdksCurrent", "version", sdk.Current)
-		}
-		subtitle += "\n" + a.T("sdksVersionCount", "count", len(sdk.Versions))
-		item := kit.ListItemSpec{
-			ID: "sdk:" + sdk.Name, Title: sdk.Name, Subtitle: subtitle, SubtitleLines: 2,
-			Position: kit.PositionOf(i-2, len(visible)), Selected: sdk.Name == selected,
-			Leading: func(mui.Color) { avatar(k, sdk.Name, 40) },
-			OnClick: func() { a.showSdk(sdk.Name) },
-		}
-		if chevrons {
-			item.Trailing = func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) }
-		}
-		kit.ListItem(k, item).Margin(0, gapL, hairline, gapL)
-	}).Grow(1)
+	return nil
 }

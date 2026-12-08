@@ -71,6 +71,9 @@ type Service struct {
 	// mu guards every field below. No network call is made with mu held, and the
 	// window is never called with it held (see notify).
 	mu sync.Mutex
+	// loads numbers the loads of the resources as they begin (see Resource), across
+	// the entries that the service drops and makes again.
+	loads uint64
 	// onChange asks the window for a frame; see SetNotify.
 	onChange   func()
 	state      Session

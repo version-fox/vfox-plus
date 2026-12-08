@@ -406,8 +406,8 @@ func sdkRoot(t *testing.T, fake *sdkFake) *Root {
 }
 
 // sdkWindow is a window of the tests, with its frames.
-func sdkWindow(root *Root) *ui.Tester {
-	return ui.NewTester(root.View, 480, 900)
+func sdkWindow(t testing.TB, root *Root) *ui.Tester {
+	return newTester(t, root, 480, 900)
 }
 
 // sdkSettle draws the frame once the transitions of the window are over.
@@ -460,7 +460,7 @@ func sdkClickScrolled(t *testing.T, tt *ui.Tester, text string) {
 			}
 			return
 		}
-		tt.Scroll(240, 450, 0, 300)
+		tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 300)
 		tt.Frame()
 	}
 	t.Fatalf("%q does not come into the window; the frame shows %q", text, tt.Texts())
@@ -477,7 +477,7 @@ func sdkClickSwitch(t *testing.T, tt *ui.Tester, text string) {
 		t.Fatalf("no element shows %q; the frame shows %q", text, tt.Texts())
 	}
 	const fromEdge = 16 + 16 + 26
-	tt.ClickAt(480-fromEdge, box.Y+box.H/2)
+	tt.ClickAt(ui.Point{X: 480 - fromEdge, Y: box.Y + box.H/2})
 }
 
 // sdkBesideGap is how far past the right edge of the anchor the click of
@@ -494,13 +494,14 @@ func sdkClickBeside(t *testing.T, tt *ui.Tester, anchor string) {
 	if !ok {
 		t.Fatalf("no element shows %q; the frame shows %q", anchor, tt.Texts())
 	}
-	tt.ClickAt(box.X+box.W+sdkBesideGap, box.Y+box.H/2)
+	tt.ClickAt(ui.Point{X: box.X + box.W + sdkBesideGap, Y: box.Y + box.H/2})
 }
 
 // sdkShot saves the frame as a PNG in the directory named by PHONE_SDK_SHOTS, for
 // the check of the layout by eye. Without the variable, nothing is saved.
 func sdkShot(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
+	checkLanguage(t, tt)
 	dir := os.Getenv("PHONE_SDK_SHOTS")
 	if dir == "" {
 		return

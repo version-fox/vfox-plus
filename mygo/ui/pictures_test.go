@@ -51,11 +51,14 @@ func TestTheOverviewDrawsTheMapAndListsOnRequest(t *testing.T) {
 		t.Error("the page lists what the map draws")
 	}
 	ta.snapshot("overview-map")
-	// The node that the keyboard starts on is the global one.
-	m.Click()
+	// The node that the keyboard starts on is the global one, which Enter opens.
+	if err := ta.tester.Focus(m.Name); err != nil {
+		t.Fatal(err)
+	}
+	ta.tester.Key(0, mui.KeyEnter)
 	ta.settle()
-	if ta.app.shell.destination != destToolchain {
-		t.Errorf("the map opens the toolchain, got %v", ta.app.shell.destination)
+	if ta.app.shell.destination.Peek() != destToolchain {
+		t.Errorf("the map opens the toolchain, got %v", ta.app.shell.destination.Peek())
 	}
 	ta.button("Overview")
 	ta.button("List")
@@ -90,7 +93,7 @@ func TestTheMemoryOfThePaintedFramesIsFreedOnceTheyEnd(t *testing.T) {
 	if !ok {
 		t.Fatalf("no map: %q", ta.texts())
 	}
-	ta.tester.Move(m.Rect.X+m.Rect.W/2, m.Rect.Y+m.Rect.H/2)
+	ta.tester.MoveTo(mui.Point{X: m.Rect.X + m.Rect.W/2, Y: m.Rect.Y + m.Rect.H/2})
 	ta.frame()
 	freed := ta.desktop.freed.Load()
 	// Two seconds of the water, which paints after the view of the pointer's
@@ -102,7 +105,7 @@ func TestTheMemoryOfThePaintedFramesIsFreedOnceTheyEnd(t *testing.T) {
 	if got := ta.desktop.freed.Load(); got != freed {
 		t.Fatalf("freed %d times while the water flowed", got-freed)
 	}
-	ta.tester.Move(-1, -1)
+	ta.tester.MoveTo(mui.Point{X: -1, Y: -1})
 	ta.settle()
 	deadline := time.Now().Add(10 * time.Second)
 	for ta.desktop.freed.Load() == freed && time.Now().Before(deadline) {
@@ -152,10 +155,10 @@ func TestTheOverviewShowsAnInstallationOnTheConveyor(t *testing.T) {
 		t.Fatalf("no conveyor: %q", ta.texts())
 	}
 	ta.snapshot("overview-installing")
-	conveyor.Click()
+	ta.pressNode(conveyor)
 	ta.settle()
-	if ta.app.shell.destination != destTasks {
-		t.Errorf("the conveyor opens the tasks, got %v", ta.app.shell.destination)
+	if ta.app.shell.destination.Peek() != destTasks {
+		t.Errorf("the conveyor opens the tasks, got %v", ta.app.shell.destination.Peek())
 	}
 	ta.button("Back")
 	// The other modes of the picture, which the settings keep.
@@ -191,20 +194,22 @@ func TestTheMapOpensWhatItsNodesStandFor(t *testing.T) {
 	said := map[string]string{}
 	for _, n := range m.Nodes {
 		said[n.ID] = ta.app.nodeSays(n)
-		ta.app.shell.destination, ta.app.shell.selectedProject, ta.app.shell.selectedSdk = destOverview, "", ""
+		ta.app.shell.destination.Set(destOverview)
+		ta.app.shell.selectedProject.Set("")
+		ta.app.shell.selectedSdk.Set("")
 		ta.app.openNode(m, n)
 		switch n.Kind {
 		case scene.KindProject:
-			if ta.app.shell.selectedProject != "/work/app" {
-				t.Errorf("%s opens %v", n.ID, ta.app.shell.selectedProject)
+			if ta.app.shell.selectedProject.Peek() != "/work/app" {
+				t.Errorf("%s opens %v", n.ID, ta.app.shell.selectedProject.Peek())
 			}
 		case scene.KindVersion, scene.KindPlugin:
 			// What misses opens the project that misses it.
-			if n.State == scene.StateMissing && ta.app.shell.selectedProject != "/work/app" {
-				t.Errorf("%s opens %q", n.ID, ta.app.shell.selectedProject)
+			if n.State == scene.StateMissing && ta.app.shell.selectedProject.Peek() != "/work/app" {
+				t.Errorf("%s opens %q", n.ID, ta.app.shell.selectedProject.Peek())
 			}
-			if n.State == scene.StateReady && ta.app.shell.selectedSdk != n.Sdk {
-				t.Errorf("%s opens %q", n.ID, ta.app.shell.selectedSdk)
+			if n.State == scene.StateReady && ta.app.shell.selectedSdk.Peek() != n.Sdk {
+				t.Errorf("%s opens %q", n.ID, ta.app.shell.selectedSdk.Peek())
 			}
 		}
 	}
@@ -224,7 +229,7 @@ func TestTheMapOpensWhatItsNodesStandFor(t *testing.T) {
 		t.Error(got)
 	}
 	ta.app.openNode(m, scene.Node{Kind: scene.KindGlobal})
-	if ta.app.shell.destination != destToolchain {
+	if ta.app.shell.destination.Peek() != destToolchain {
 		t.Error("the global node opens the toolchain")
 	}
 	if got := ta.app.nodeSays(scene.Node{Kind: scene.KindGlobal}); !strings.HasPrefix(got, "Global versions") {

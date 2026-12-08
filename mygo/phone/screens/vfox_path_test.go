@@ -39,7 +39,7 @@ func TestThePagesWithoutVfoxSayThatItsPathIsSetOnTheComputer(t *testing.T) {
 		if !hasText(tt, "Install vfox") {
 			t.Errorf("the page does not offer to install vfox: %q", tt.Texts())
 		}
-		i18n.SetLanguage(i18n.Chinese)
+		setLanguage(i18n.Chinese)
 		t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
 		pairWaitFor(t, tt, "vfox+ 通过 vfox 命令行工具管理 SDK。请安装 vfox，或在电脑上的 vfox+ 设置中填写它的路径。")
 	})
@@ -56,7 +56,7 @@ func TestThePagesWithoutVfoxSayThatItsPathIsSetOnTheComputer(t *testing.T) {
 		_, tt := installPaired(t, fd, 480, 900)
 		pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneVfoxBrokenTitle"))
 		pairWaitFor(t, tt, "vfox: exit status 2\n\nTo use another vfox, set its path in the settings of vfox+ on the computer.")
-		i18n.SetLanguage(i18n.Chinese)
+		setLanguage(i18n.Chinese)
 		t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
 		pairWaitFor(t, tt, "vfox: exit status 2\n\n要使用另一个 vfox，请在电脑上的 vfox+ 设置中填写它的路径。")
 	})

@@ -17,10 +17,10 @@ package screens
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/assets"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -36,12 +36,14 @@ const licenseChunk = 20
 // program is given to people, and a notice that no screen shows is in no hands.
 func (r *Root) settingsAboutSection(k kit.Ctx) {
 	cs := k.Colors()
-	ui.Column(k.Context).Gap(2).Children(func() {
-		kit.GroupHeader(k, i18n.Text("settingsAbout"), nil)
-		kit.ListGroup(k, kit.ListItemSpec{
-			ID: "licenses", Leading: settingsLeading(k, "license"), Title: i18n.Text("aboutLicenses"),
-			Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) },
-			OnClick:  r.showLicenses,
+	ui.Column().Style(s.Gap(2)).Children(func() {
+		kit.GroupHeader(k, msg("settingsAbout"), nil)
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			return []kit.ListItemSpec{{
+				ID: "licenses", Leading: settingsLeading(k, "license"), Title: tr("aboutLicenses"),
+				Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) },
+				OnClick:  r.showLicenses,
+			}}
 		})
 	})
 }
@@ -59,20 +61,24 @@ func (r *Root) showLicenses() {
 	for start := 0; start < len(lines); start += licenseChunk {
 		chunks = append(chunks, strings.Join(lines[start:min(start+licenseChunk, len(lines))], "\n"))
 	}
-	var list ui.ListState
+	indexes := make([]int, len(chunks))
+	for i := range chunks {
+		indexes[i] = i
+	}
 	r.env.ShowDialog("licenses", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		cs := k.Colors()
 		style := kit.Type(kit.BodySmall)
-		list.Key = func(i int) any { return i }
 		return kit.DialogSpec{
-			Title: i18n.Text("aboutLicenses"), Tall: true,
+			TitleFunc: msg("aboutLicenses"), Tall: true,
 			Content: func() {
-				ui.List(k.Context, &list, len(chunks), func(i int) {
+				ui.List(indexes, func(i int) int { return i }, func(i int, _ ui.ListRow) {
 					kit.Label(k, chunks[i], style, cs.OnSurfaceVariant, kit.Selectable(), kit.Monospace(), kit.Breakable())
-				}).Grow(1)
+				}).Style(s.Grow(1))
 			},
 			Actions: []func(){func() {
-				kit.Button(k, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: closeDialog})
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: tr("actionClose"), OnClick: closeDialog}
+				})
 			}},
 		}
 	})

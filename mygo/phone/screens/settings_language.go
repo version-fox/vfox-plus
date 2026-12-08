@@ -60,10 +60,10 @@ func ApplyUILanguage(systemLanguages []string) {
 }
 
 // applyUILanguage makes the interface answer in the language of a preference, and tells
-// the toolkit.
+// the toolkit. It is called on the main thread.
 func applyUILanguage(preference i18n.Preference) {
 	language := i18n.Resolve(preference, settingsSystemLanguages)
-	i18n.SetLanguage(language)
+	setLanguage(language)
 	tellToolkit(toolkitLocale(preference, language))
 }
 

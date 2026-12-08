@@ -22,13 +22,14 @@ package screens
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
@@ -37,107 +38,154 @@ import (
 // projectsTab is the projects tab: its title, with the button that adds a project
 // once the projects are read, and the projects under it.
 func (r *Root) projectsTab(k kit.Ctx) {
-	ui.Column(k.Context).Fill().Children(func() {
-		var actions []func()
-		if _, loaded := r.service.Projects().Value(); loaded {
-			actions = append(actions, func() { r.addProjectButton(k, kit.TonalButton) })
-		}
-		kit.PageHeader(k, tabTitle(app.TabProjects), "", nil, actions...)
-		ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-			r.projectsBody(k)
+	res := r.src.projects.use(k, one{})
+	loaded := func() bool {
+		_, loaded := res.Get().Value()
+		return loaded
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		kit.PageHeader(k, func() string { return tabTitle(app.TabProjects) }, "", nil, func() {
+			ui.Show(loaded, func() { r.addProjectButton(k, kit.TonalButton) })
+		})
+		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+			r.projectsBody(k, res.Get)
 		})
 	})
 }
 
 // projectsBody lists the projects once the computer has answered, or says why it
 // cannot: a computer with an older vfox+ has no projects to show.
-func (r *Root) projectsBody(k kit.Ctx) {
-	list, ok := r.projectList(k)
-	if !ok {
-		return
-	}
-	if len(list.Projects) == 0 && len(list.Suggestions) == 0 {
-		statusView(k, r.noProjects(k))
-		return
-	}
-	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-		ui.Column(k.Context).Padding(0, 16, 24, 16).Gap(8).Children(func() {
-			if len(list.Projects) == 0 {
-				kit.StatusMessage(k, r.noProjects(k))
-			} else {
-				rows := make([]kit.ListItemSpec, 0, len(list.Projects))
-				for _, project := range list.Projects {
-					rows = append(rows, r.projectRow(k, project))
-				}
-				kit.ListGroup(k, rows...)
-			}
-			if len(list.Suggestions) > 0 {
-				kit.GroupHeader(k, i18n.Text("projectsSuggestions"), nil)
-				r.suggestions(k, list.Suggestions, func() {})
-			}
+func (r *Root) projectsBody(k kit.Ctx, res func() app.Resource[remote.Projects]) {
+	r.projectList(k, res, func(list func() remote.Projects) {
+		empty := func() bool { return len(list().Projects) == 0 && len(list().Suggestions) == 0 }
+		ui.Show(empty, func() {
+			statusView(k, r.noProjects(k))
+		}, func() {
+			ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+				ui.Column().Style(s.Padding(0, 16, 24, 16), s.Gap(8)).Children(func() {
+					ui.Show(func() bool { return len(list().Projects) == 0 }, func() {
+						kit.StatusMessage(k, r.noProjects(k))
+					}, func() {
+						kit.ListGroup(k, func() []kit.ListItemSpec {
+							projects := list().Projects
+							rows := make([]kit.ListItemSpec, 0, len(projects))
+							for _, project := range projects {
+								rows = append(rows, r.projectRow(k, project, itemOf(func() []remote.Project { return list().Projects },
+									projectPath, project.Path)))
+							}
+							return rows
+						})
+					})
+					ui.Show(func() bool { return len(list().Suggestions) > 0 }, func() {
+						kit.GroupHeader(k, msg("projectsSuggestions"), nil)
+						r.suggestions(k, func() []string { return list().Suggestions }, func() {})
+					})
+				})
+			})
 		})
 	})
 }
 
-// projectList returns the projects of the chosen environment once they are read.
-// Until then it draws what the page shows instead: that they load, or why they
-// cannot be read, and reports false.
-func (r *Root) projectList(k kit.Ctx) (remote.Projects, bool) {
-	res := r.service.Projects()
-	list, loaded := res.Value()
-	switch {
-	case !loaded && app.KindOf(res.Err()) == app.KindNotFound:
-		statusView(k, kit.StatusSpec{Icon: "projects", Title: i18n.Text("phoneProjectsOld")})
-	case !loaded && res.Err() != nil:
-		r.sdkFailed(k, sdkErrorText(res.Err()))
-	case !loaded:
-		sdkLoading(k)
+// projectPath is the key of a project.
+func projectPath(project remote.Project) string { return project.Path }
+
+// The states of the list of the projects.
+const (
+	projectsReady = iota
+	projectsOld
+	projectsFailed
+	projectsLoading
+)
+
+// projectList makes what build makes with the projects of the chosen environment, which
+// res gives, once they are read, with a function that gives them. Until then it makes
+// what the page shows instead: that they load, or why they cannot be read.
+func (r *Root) projectList(k kit.Ctx, res func() app.Resource[remote.Projects], build func(list func() remote.Projects)) {
+	list := ui.NewMemoFunc(func() remote.Projects {
+		list, _ := res().Value()
+		return list
+	}, func(a, b remote.Projects) bool { return reflect.DeepEqual(a, b) })
+	state := func() int {
+		res := res()
+		_, loaded := res.Value()
+		switch {
+		case !loaded && app.KindOf(res.Err()) == app.KindNotFound:
+			return projectsOld
+		case !loaded && res.Err() != nil:
+			return projectsFailed
+		case !loaded:
+			return projectsLoading
+		}
+		return projectsReady
 	}
-	return list, loaded
+	ui.DynamicOn(state, func(state int) {
+		switch state {
+		case projectsOld:
+			statusView(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "projects", Title: tr("phoneProjectsOld")} })
+		case projectsFailed:
+			r.sdkFailed(k, func() string { return sdkErrorText(res().Err()) })
+		case projectsLoading:
+			sdkLoading(k)
+		default:
+			build(list.Get)
+		}
+	})
 }
 
-// noProjects is the message that there are no projects, which offers to add one.
-func (r *Root) noProjects(k kit.Ctx) kit.StatusSpec {
-	return kit.StatusSpec{
-		Icon:    "projects",
-		Title:   i18n.Text("projectsEmptyTitle"),
-		Body:    i18n.Text("projectsEmptyBody"),
-		Actions: []func(){func() { r.addProjectButton(k, kit.FilledButton) }},
+// noProjects is the message that there are no projects, which offers to add one, as a
+// spec that follows the language.
+func (r *Root) noProjects(k kit.Ctx) func() kit.StatusSpec {
+	return func() kit.StatusSpec {
+		return kit.StatusSpec{
+			Icon:    "projects",
+			Title:   tr("projectsEmptyTitle"),
+			Body:    tr("projectsEmptyBody"),
+			Actions: []func(){func() { r.addProjectButton(k, kit.FilledButton) }},
+		}
 	}
 }
 
 // addProjectButton opens the dialog that adds a project.
 func (r *Root) addProjectButton(k kit.Ctx, kind kit.ButtonKind) {
-	kit.Button(k, kit.ButtonSpec{
-		ID: "addProject", Kind: kind, Label: i18n.Text("projectsAdd"), Icon: "addProject", OnClick: r.openAddProject,
+	kit.Button(k, func() kit.ButtonSpec {
+		return kit.ButtonSpec{
+			ID: "addProject", Kind: kind, Label: tr("projectsAdd"), Icon: "addProject", OnClick: r.openAddProject,
+		}
 	})
 }
 
 // projectRow is the item of a project: its name, its folder and how it stands, with
-// the mark of the project of a development container. It opens the project.
-func (r *Root) projectRow(k kit.Ctx, project remote.Project) kit.ListItemSpec {
+// the mark of the project of a development container. It opens the project. project is
+// the project as a binding makes the row, and now gives it as it is, which the parts of
+// the row follow.
+func (r *Root) projectRow(k kit.Ctx, project remote.Project, now func() remote.Project) kit.ListItemSpec {
 	cs := k.Colors()
-	state, bad := projectState(project)
+	state, _ := projectState(project)
 	return kit.ListItemSpec{
 		ID:      project.Path,
 		Name:    sdkJoin(", ", project.Name, state),
-		Leading: func(ui.Color) { projectBadge(k, project.Name, 40) },
-		TitleWidget: func(foreground ui.Color) {
-			ui.Row(k.Context).Gap(8).GapY(4).Wrap().AlignItems(ui.Center).Children(func() {
-				kit.Label(k, project.Name, kit.Type(kit.BodyLarge), foreground, kit.Breakable())
-				if project.Source == remote.ProjectContainer {
-					kit.Tag(k, kit.TagSpec{Label: i18n.Text("projectsContainerTag")})
-				}
+		Leading: func(func() kit.Color) { projectBadge(k, project.Name, 40) },
+		TitleWidget: func(foreground func() kit.Color) {
+			ui.Row().Style(s.Gap(8), s.GapY(4), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				kit.Label(k, func() string { return now().Name }, kit.Type(kit.BodyLarge), foreground, kit.Breakable())
+				ui.Show(func() bool { return now().Source == remote.ProjectContainer }, func() {
+					kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: tr("projectsContainerTag")} })
+				})
 			})
 		},
-		SubtitleWidget: func(foreground ui.Color) {
-			ui.Column(k.Context).MinWidth(0).MaxWidthPercent(100).Children(func() {
+		SubtitleWidget: func(foreground func() kit.Color) {
+			ui.Column().Style(s.MinWidth(0), s.MaxWidth(s.Percent(100))).Children(func() {
 				kit.Label(k, project.Path, kit.Type(kit.BodyMedium), foreground, kit.Lines(1))
-				color := foreground
-				if bad {
-					color = cs.Error
+				color := func() kit.Color {
+					if _, bad := projectState(now()); bad {
+						return cs.Error
+					}
+					return foreground()
 				}
-				kit.Label(k, state, kit.Type(kit.BodyMedium), color, kit.Lines(2), kit.Breakable())
+				kit.Label(k, func() string {
+					state, _ := projectState(now())
+					return state
+				}, kit.Type(kit.BodyMedium), color, kit.Lines(2), kit.Breakable())
 			})
 		},
 		Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) },
@@ -152,13 +200,13 @@ func projectState(project remote.Project) (text string, bad bool) {
 	case project.Error != "":
 		return project.Error, true
 	case project.Loading:
-		return i18n.Text("loading"), false
+		return tr("loading"), false
 	case !project.File:
-		return i18n.Text("projectsNoFile"), false
+		return tr("projectsNoFile"), false
 	case project.Missing > 0:
-		return i18n.Text("projectsMissing", "count", project.Missing), true
+		return tr("projectsMissing", "count", project.Missing), true
 	}
-	return i18n.Text("projectsTools", "count", len(project.Tools)), false
+	return tr("projectsTools", "count", len(project.Tools)), false
 }
 
 // projectBadge is the tile of a project, as on the desktop: the first letters of
@@ -166,8 +214,8 @@ func projectState(project remote.Project) (text string, bad bool) {
 // pairs of the avatars, which tells projects apart from one another and from
 // plugins.
 func projectBadge(k kit.Ctx, name string, size float32) {
-	background, foreground := kit.AvatarColors(k.Colors(), name)
-	ui.Box(k.Context).Size(size, size).Shrink(0).Radius(size * 0.3).Background(background).Center().Children(func() {
+	background, foreground := kit.AvatarColors(name)
+	ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(size*0.3), k.Background(background), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		style := kit.Emph(kit.TitleMedium).WithSize(kit.ScaleSize(size * 0.36)).WithWeight(700)
 		kit.Line(k, core.ProjectMonogram(name), style, foreground, kit.InitialText())
 	})
@@ -214,14 +262,15 @@ func taskEnvironment(task remote.Task) string {
 // them that a task installs now. It counts none for a project whose tools the computer
 // does not guard as the pages do (pages.Project.Guarded): what asks the computer to
 // install what the project misses would have it install the tools that the pages refuse
-// too, and each tool that may be installed has its own button instead.
+// too, and each tool that may be installed has its own button instead. A binding that
+// calls it follows the tasks and the place.
 func (r *Root) installable(project remote.Project) (count, installing int) {
 	tools := pageProject(project).Installable()
 	if len(tools) == 0 {
 		return 0, 0
 	}
-	tasks, _ := r.service.Tasks().Value()
-	environment := r.service.Selected()
+	tasks := r.tasks.Get().Tasks
+	environment := r.place.Get().Environment
 	for _, tool := range tools {
 		if _, ok := installingTask(tasks, environment, tool.Sdk, tool.Required); ok {
 			installing++
@@ -262,7 +311,7 @@ func (r *Root) installProject(project remote.Project, done string) {
 		case errors.Is(err, pages.ErrRefused):
 			return nil
 		case err == nil && done != "":
-			r.say(i18n.Text(done))
+			r.say(once(done))
 		}
 		return err
 	}, "")
@@ -277,7 +326,7 @@ func (r *Root) installTool(tool pages.Tool) {
 	r.Do(func(ctx context.Context) error {
 		err := action.InstallTool(ctx, tool)
 		if errors.Is(err, pages.ErrRefused) {
-			r.say(toolLine(tool))
+			r.say(toolLine(once, tool))
 			return nil
 		}
 		return r.sayRefusal(err)

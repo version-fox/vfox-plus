@@ -45,7 +45,7 @@ func TestTheSettingsShowTheLicensesOfEverythingTheAppIsBuiltFrom(t *testing.T) {
 	root, tt := settingsWindow(t, f)
 	settingsWaitSections(t, tt)
 	// The group is the last of the tab.
-	tt.Scroll(240, 450, 0, 6000)
+	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 6000)
 	settle(tt)
 	for _, want := range []string{"About", "Open-source licenses"} {
 		if !tsHas(tt, want) {
@@ -66,7 +66,7 @@ func TestTheSettingsShowTheLicensesOfEverythingTheAppIsBuiltFrom(t *testing.T) {
 
 	// Scrolled to the end, the dialog shows the end of the file: nothing is left out of its pieces.
 	for range 40 {
-		tt.Scroll(240, 450, 0, 100000)
+		tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 100000)
 		settle(tt)
 		if showsLine(tt, last) {
 			break
@@ -76,7 +76,7 @@ func TestTheSettingsShowTheLicensesOfEverythingTheAppIsBuiltFrom(t *testing.T) {
 		t.Errorf("the licenses do not end with %q; the frame shows %q", last, tt.Texts())
 	}
 
-	if !pressDialog(root, tt, "Close") {
+	if !pressDialog(t, root, tt, "Close") {
 		t.Fatalf("the dialog has no Close; the frame shows %q", tt.Texts())
 	}
 	settle(tt)

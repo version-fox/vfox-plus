@@ -28,7 +28,7 @@ import (
 func overviewWindow(t *testing.T, fake *sdkFake) (*Root, *ui.Tester) {
 	t.Helper()
 	root := sdkRoot(t, fake)
-	return root, sdkWindow(root)
+	return root, sdkWindow(t, root)
 }
 
 func TestTheOverviewListsWhatRunsAndThenWhatRanLately(t *testing.T) {
@@ -60,6 +60,8 @@ func TestTheOverviewListsWhatRunsAndThenWhatRanLately(t *testing.T) {
 		t.Fatalf("the page is %v (%v), want the list of tasks", top, ok)
 	}
 	root.App().Pop()
+	// The list slides away over the overview.
+	sdkSettle(tt)
 
 	fake.mu.Lock()
 	fake.Tasks = fake.Tasks[:4]
@@ -83,7 +85,7 @@ func sdkScrollTo(t *testing.T, tt *ui.Tester, text string) {
 		if box, ok := tt.Find(text); ok && box.Y >= 0 && box.Y+box.H <= 900 {
 			return
 		}
-		tt.Scroll(240, 450, 0, 300)
+		tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 300)
 		tt.Frame()
 	}
 	t.Fatalf("%q does not come into the window; the frame shows %q", text, tt.Texts())

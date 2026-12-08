@@ -21,6 +21,7 @@ package pages
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -59,21 +60,32 @@ func (t TaskInfo) Doing(text Text) string {
 // progressWidth is the width in dp of how far a task has come, at the end of a row.
 const progressWidth = 220
 
+// TaskInfoValue is what TaskProgress takes: a TaskInfo, which it reads once, or a function giving one, which it follows.
+type TaskInfoValue interface {
+	TaskInfo | func() TaskInfo
+}
+
 // TaskProgress shows at the end of a row how far the task that works on what the row is
 // about has come, with the button that cancels it: a wavy bar, which stands still while
 // the task waits and moves while it runs without saying how far, and under it what the
 // dock of the tasks says (Doing). The rows of the tools of a project and of the versions
-// of a plugin show it, on the desktop and on the phone.
-func TaskProgress(k kit.Ctx, text Text, task TaskInfo, cancel func()) ui.Element {
-	value, indeterminate := 0.0, task.Status == Running && task.Progress < 0
-	if task.Status == Running && task.Progress >= 0 {
-		value = task.Progress
-	}
-	return ui.Row(k.Context).Width(progressWidth).MaxWidthPercent(100).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
-		ui.Column(k.Context).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			kit.WavyProgress(k, kit.WavySpec{ID: "progress", Value: value, Indeterminate: indeterminate, Label: task.Title})
-			kit.Label(k, task.Doing(text), kit.Type(kit.LabelSmall), k.Colors().OnSurfaceVariant, kit.Breakable())
+// of a plugin show it, on the desktop and on the phone. It follows task, given as a function, as the task goes on.
+func TaskProgress[I TaskInfoValue](k kit.Ctx, text Text, task I, cancel func()) ui.Element {
+	info := valueOf[TaskInfo](task)
+	return ui.Row().Style(s.Width(progressWidth), s.MaxWidth(s.Percent(100)), s.NoShrink(true), s.Gap(4), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			kit.WavyProgress(k, func() kit.WavySpec {
+				task := info()
+				value, indeterminate := 0.0, task.Status == Running && task.Progress < 0
+				if task.Status == Running && task.Progress >= 0 {
+					value = task.Progress
+				}
+				return kit.WavySpec{ID: "progress", Value: value, Indeterminate: indeterminate, Label: task.Title}
+			})
+			kit.Label(k, func() string { return info().Doing(text) }, kit.Type(kit.LabelSmall), k.Colors().OnSurfaceVariant, kit.Breakable())
 		})
-		kit.IconButton(k, kit.IconButtonSpec{ID: "cancel", Icon: "cancel", Tooltip: text("actionCancel"), OnClick: cancel})
+		kit.IconButton(k, func() kit.IconButtonSpec {
+			return kit.IconButtonSpec{ID: "cancel", Icon: "cancel", Tooltip: text("actionCancel"), OnClick: cancel}
+		})
 	})
 }

@@ -19,9 +19,9 @@ package ui
 // (docs/en/dev/ui-spec.md#overview).
 
 import (
+	"github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
-	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -46,41 +46,58 @@ const (
 // activityHeader is the title of what installs, with the choice of how it is
 // pictured, which the settings keep, and the way to all tasks.
 func (a *App) activityHeader(k kit.Ctx) {
-	kit.SectionHeader(k, a.T("overviewActivity"), func() {
-		kit.ButtonGroup(k, kit.ButtonGroupSpec{
-			ID: "activity-view", Selected: string(a.activityMode()), MaxWidth: a.pageWidth(k) * modeChoiceShare, Collapse: true,
-			OnSelect: func(value string) {
-				a.updateSettings(func(s *settings.AppSettings) { s.ActivityView = value })
-			},
-			Segments:      picture.ModeSegments(func(key string) string { return a.T(key) }),
-			CollapsedName: func(name string) string { return a.T("activityView", "name", name) },
-		}).Margin(0, gapS, 0, 0)
+	kit.SectionHeader(k, func() string { return a.T("overviewActivity") }, func() {
+		kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+			return kit.ButtonGroupSpec{
+				ID: "activity-view", Selected: string(a.activityMode()), MaxWidth: a.pageWidth() * modeChoiceShare, Collapse: true,
+				OnSelect: func(value string) {
+					a.updateSettings(func(s *settings.AppSettings) { s.ActivityView = value })
+				},
+				Segments:      picture.ModeSegments(func(key string) string { return a.T(key) }),
+				CollapsedName: func(name string) string { return a.T("activityView", "name", name) },
+			}
+		}).Style(style.Margin(0, gapS, 0, 0))
 		a.allTasksButton(k)
-	}).AlignItems(mui.Center)
+	}).Style(style.Align(style.Center))
 }
 
-// activityMode is the mode of the picture of the installations.
+// activityMode is the mode of the picture of the installations, which a binding follows.
 func (a *App) activityMode() picture.Mode {
-	return picture.ParseMode(a.workspace.Settings.Settings().ActivityView)
+	return picture.ParseMode(a.mirror.settings.Get().ActivityView)
+}
+
+// pipeline is what installs, as the picture of the installations shows it, which a binding follows.
+func (a *App) pipeline() scene.Pipeline {
+	views := a.mirror.tasks.Get()
+	tasks := make([]*state.VfoxTask, len(views))
+	for i, view := range views {
+		tasks[i] = view.Task
+	}
+	return layout.NewPipeline(tasks)
 }
 
 // activityCard is the picture of the installations on their way and, under it,
 // the stages of the one that it shows.
-func (a *App) activityCard(k kit.Ctx, pipeline scene.Pipeline) {
-	parcel, shown := pipeline.Shown()
-	description := a.T("conveyorQueued", "count", len(pipeline.Queue))
-	if shown {
-		description = a.parcelSays(parcel)
-	}
-	picture.Activity(k, picture.ActivitySpec{
-		ID: "activity", Mode: a.activityMode(), Pipeline: pipeline, Description: description,
-		Words: a.stageWords(), Shelf: a.T("conveyorShelf"),
-		Queued:  func(count int) string { return a.T("conveyorQueued", "count", count) },
-		OnClick: a.showTasks,
+func (a *App) activityCard(k kit.Ctx) {
+	pipeline := mui.NewMemoFunc(a.pipeline, nil)
+	picture.Activity(k, func() picture.ActivitySpec {
+		current := pipeline.Get()
+		parcel, shown := current.Shown()
+		description := a.T("conveyorQueued", "count", len(current.Queue))
+		if shown {
+			description = a.parcelSays(parcel)
+		}
+		return picture.ActivitySpec{
+			ID: "activity", Mode: a.activityMode(), Pipeline: current, Description: description,
+			Words: a.stageWords(), Shelf: a.T("conveyorShelf"),
+			Queued:  func(count int) string { return a.T("conveyorQueued", "count", count) },
+			OnClick: a.showTasks,
+		}
 	})
-	if shown {
-		picture.Stages(k, parcel, a.stageWords()).Margin(gapM, gapXS, 0, gapXS)
-	}
+	mui.Show(func() bool { _, shown := pipeline.Get().Shown(); return shown }, func() {
+		picture.Stages(k, func() scene.Parcel { parcel, _ := pipeline.Get().Shown(); return parcel }, a.stageWords).
+			Style(style.Margin(gapM, gapXS, 0, gapXS))
+	})
 }
 
 // parcelSays says what an installation does, or did.
@@ -100,50 +117,83 @@ func (a *App) stageWords() picture.StageWords {
 	}
 }
 
+// inUseMap is the map of what is in use in the environment of model, which a binding follows.
+func (a *App) inUseMap(model *state.EnvModel) scene.Map {
+	em := a.mirror.env(model)
+	var projects []layout.Project
+	for _, entry := range em.projects.Get().Projects {
+		projects = append(projects, layout.Project{Name: entry.Ref.Name(), Path: entry.Ref.Path, Tools: entry.Status.Value.Tools})
+	}
+	// The installations that run and wait, as the conveyor has them, in the order of the tasks (layout.Of).
+	pipeline := a.pipeline()
+	parcels := map[int]scene.Parcel{}
+	if pipeline.Current != nil {
+		parcels[pipeline.Current.Task] = *pipeline.Current
+	}
+	for _, parcel := range pipeline.Queue {
+		parcels[parcel.Task] = parcel
+	}
+	var installs []scene.Parcel
+	for _, task := range a.mirror.tasks.Get() {
+		if parcel, ok := parcels[task.ID]; ok && task.Environment == model.ID() {
+			installs = append(installs, parcel)
+		}
+	}
+	return layout.NewMap(em.installed.Get().Value, projects, installs)
+}
+
 // inUseSection is what is in use: the global version of each plugin, and the
 // versions that each project uses, drawn as a map or listed.
-func (a *App) inUseSection(k kit.Ctx, model *state.EnvModel, sdks []core.InstalledSdk, projects []projectView) {
-	m := layout.Of(model, a.workspace.Tasks.Tasks()).Map
+func (a *App) inUseSection(k kit.Ctx, model *state.EnvModel) {
+	atlas := mui.NewMemoFunc(func() scene.Map { return a.inUseMap(model) }, nil)
 	// A map of nothing says less than the list, which says that nothing is in use.
-	drawable := len(m.Links) > 0
-	view := viewMap
-	if a.workspace.Settings.Settings().OverviewList || !drawable {
-		view = viewList
-	}
-	kit.SectionHeader(k, a.T("overviewInUse"), func() {
-		if !drawable {
-			return
+	drawable := func() bool { return len(atlas.Get().Links) > 0 }
+	view := func() string {
+		if a.mirror.settings.Get().OverviewList || !drawable() {
+			return viewList
 		}
-		kit.ButtonGroup(k, kit.ButtonGroupSpec{
-			ID: "overview-view", Selected: view, MaxWidth: min(viewChoiceWidth, a.pageWidth(k)*viewChoiceShare), Collapse: true,
-			OnSelect: func(value string) {
-				a.updateSettings(func(s *settings.AppSettings) { s.OverviewList = value == viewList })
-			},
-			Segments: []kit.Segment{
-				{Value: viewMap, Label: a.T("viewMap"), Icon: "map"},
-				{Value: viewList, Label: a.T("viewList"), Icon: "list"},
-			},
+		return viewMap
+	}
+	kit.SectionHeader(k, func() string { return a.T("overviewInUse") }, func() {
+		mui.Show(drawable, func() {
+			kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+				return kit.ButtonGroupSpec{
+					ID: "overview-view", Selected: view(), MaxWidth: min(viewChoiceWidth, a.pageWidth()*viewChoiceShare), Collapse: true,
+					OnSelect: func(value string) {
+						a.updateSettings(func(s *settings.AppSettings) { s.OverviewList = value == viewList })
+					},
+					Segments: []kit.Segment{
+						{Value: viewMap, Label: a.T("viewMap"), Icon: "map"},
+						{Value: viewList, Label: a.T("viewList"), Icon: "list"},
+					},
+				}
+			})
 		})
 	})
-	if view == viewList {
-		a.inUseList(k, sdks, projects)
-		return
-	}
-	a.mapCard(k, m)
+	mui.DynamicOn(view, func(view string) {
+		if view == viewList {
+			a.inUseList(k, model)
+			return
+		}
+		a.mapCard(k, atlas.Get)
+	})
 }
 
 // mapCard is the map of what is in use.
-func (a *App) mapCard(k kit.Ctx, m scene.Map) {
-	count := map[scene.NodeKind]int{}
-	for _, n := range m.Nodes {
-		count[n.Kind]++
-	}
-	picture.Atlas(k, picture.AtlasSpec{
-		ID: "atlas", Map: m,
-		Bands: [3]string{a.T("mapProjects"), a.T("mapVersions"), a.T("mapPlugins")}, Global: a.T("mapGlobal"),
-		Description: a.T("mapDescription", "projects", count[scene.KindProject], "versions", count[scene.KindVersion], "plugins", count[scene.KindPlugin]),
-		Describe:    a.nodeSays,
-		OnOpen:      func(n scene.Node) { a.openNode(m, n) },
+func (a *App) mapCard(k kit.Ctx, atlas func() scene.Map) {
+	picture.Atlas(k, func() picture.AtlasSpec {
+		m := atlas()
+		count := map[scene.NodeKind]int{}
+		for _, n := range m.Nodes {
+			count[n.Kind]++
+		}
+		return picture.AtlasSpec{
+			ID: "atlas", Map: m,
+			Bands: [3]string{a.T("mapProjects"), a.T("mapVersions"), a.T("mapPlugins")}, Global: a.T("mapGlobal"),
+			Description: a.T("mapDescription", "projects", count[scene.KindProject], "versions", count[scene.KindVersion], "plugins", count[scene.KindPlugin]),
+			Describe:    a.nodeSays,
+			OnOpen:      func(n scene.Node) { a.openNode(m, n) },
+		}
 	})
 }
 

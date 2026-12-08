@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	mygoi18n "github.com/egoist/mygo/i18n"
+	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/i18n"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
@@ -137,7 +138,7 @@ func TestTheMenuOfATextFieldIsInTheLanguageOfTheInterface(t *testing.T) {
 	if field == nil {
 		t.Fatalf("no field in view: %q", ta.texts())
 	}
-	ta.tester.RightClickAt(field.Rect.X+field.Rect.W/2, field.Rect.Y+field.Rect.H/2)
+	ta.tester.RightClickAt(mui.Point{X: field.Rect.X + field.Rect.W/2, Y: field.Rect.Y + field.Rect.H/2})
 	if menu := ta.tester.Menu(); !slices.Contains(menu, "粘贴") {
 		t.Errorf("the menu of the field says %q", menu)
 	}

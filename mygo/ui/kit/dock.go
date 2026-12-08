@@ -18,14 +18,17 @@ package kit
 // runs wherever the person is, and opens the list of tasks
 // (docs/en/dev/design-system.md#task-dock).
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // dockScope is the scope of the nodes of the task dock, which the census takes as fixed at the foot of the page.
 const dockScope = "task-dock"
 
 // DockSpec describes the task dock.
 type DockSpec struct {
-	// ID identifies the dock among its siblings between builds.
+	// ID names the dock for the automation of the end-to-end tests (Element.Key), as it is made.
 	ID string
 	// Failed marks a task that failed, with an error icon in place of the loading
 	// indicator.
@@ -35,55 +38,72 @@ type DockSpec struct {
 	// Progress is how far the task has come, from 0 to 1; negative for a task that
 	// does not say.
 	Progress float64
-	// Actions build the buttons at the end.
+	// Actions build the buttons at the end, once, as the dock is made.
 	Actions []func()
 	// OnClick opens the list of tasks.
 	OnClick func()
 }
 
+// DockValue is what TaskDock takes: a DockSpec, which it reads once, or a function giving one, which it follows.
+type DockValue interface {
+	DockSpec | func() DockSpec
+}
+
 // TaskDock is the dock of the work that runs.
-func TaskDock(c Ctx, s DockSpec) ui.Element {
-	cs := c.Colors()
-	name := s.Title
-	if s.Detail != "" {
-		name += ", " + s.Detail
+func TaskDock[D DockValue](k Ctx, spec D) ui.Element {
+	d := follow[DockSpec](spec)
+	first := peek(d)
+	cs := k.Colors()
+	name := func() string {
+		spec := d()
+		if spec.Detail != "" {
+			return spec.Title + ", " + spec.Detail
+		}
+		return spec.Title
 	}
-	leave := c.Env.Reg.EnterScope(dockScope)
-	defer leave()
-	return Card(c, CardSpec{
-		ID: s.ID, Color: cs.SurfaceContainerHigh, Radius: CornerLargeInc, Content: cs.OnSurface, Name: name,
-		OnClick: s.OnClick,
-		Children: func() {
-			ui.Column(c.Context).Padding(8, 8, 8, 16).Gap(4).Children(func() {
-				ui.Row(c.Context).Wrap().Gap(12).GapY(4).AlignItems(ui.Center).Children(func() {
-					if s.Failed {
-						Icon(c, "error", 24, cs.Error, 1)
-					} else {
-						LoadingIndicator(c, LoadingSpec{ID: "dock-busy", Size: 32, Label: s.Title})
-					}
-					// The text keeps a room to be read in, and the buttons go under it
-					// where both do not fit.
-					ui.Column(c.Context).Grow(1).Shrink(1).Basis(200 * c.Env.Theme.TextScale).MinWidth(0).Children(func() {
-						Label(c, s.Title, Type(TitleSmall), cs.OnSurface, Lines(3), Breakable())
-						if s.Detail != "" {
-							color, options := cs.OnSurfaceVariant, []LabelOption{Lines(2), Breakable()}
-							if s.Failed {
-								// The list of the tasks has the message of a failure in full.
-								color, options = cs.Error, append(options, Excerpt())
-							}
-							Label(c, s.Detail, Type(BodySmall), color, options...)
-						}
+	// What the dock holds is in its scope, the card too.
+	holder := ui.Column()
+	paints(k, holder, k.scope(holder, scopeOf{name: dockScope}), nil, nil)
+	return holder.Children(func() {
+		Card(k, func() CardSpec {
+			return CardSpec{
+				ID: first.ID, Color: cs.SurfaceContainerHigh, Radius: CornerLargeInc, Content: cs.OnSurface, Name: name(),
+				OnClick: peek(d).OnClick,
+				Children: func() {
+					ui.Column().Style(s.Padding(8, 8, 8, 16), s.Gap(4)).Children(func() {
+						ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(4), s.Align(s.Center)).Children(func() {
+							ui.Show(func() bool { return d().Failed }, func() {
+								Icon(k, "error", 24, cs.Error, 1)
+							}, func() {
+								LoadingIndicator(k, func() LoadingSpec { return LoadingSpec{ID: "dock-busy", Size: 32, Label: d().Title} })
+							})
+							// The text keeps a room to be read in, and the buttons go under it
+							// where both do not fit.
+							ui.Column().Style(s.Grow(1), s.Shrink(1), s.Basis(func() float32 { return 200 * k.TextScale() }), s.MinWidth(0)).Children(func() {
+								Label(k, func() string { return d().Title }, Type(TitleSmall), cs.OnSurface, Lines(3), Breakable())
+								ui.Show(func() bool { return d().Detail != "" }, func() {
+									ui.DynamicOn(func() bool { return d().Failed }, func(failed bool) {
+										color, options := cs.OnSurfaceVariant, []LabelOption{Lines(2), Breakable()}
+										if failed {
+											// The list of the tasks has the message of a failure in full.
+											color, options = cs.Error, append(options, Excerpt())
+										}
+										Label(k, func() string { return d().Detail }, Type(BodySmall), color, options...)
+									})
+								})
+							})
+							ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+								for _, action := range first.Actions {
+									action()
+								}
+							})
+						})
+						ui.Show(func() bool { spec := d(); return !spec.Failed && spec.Progress >= 0 }, func() {
+							WavyProgress(k, func() WavySpec { return WavySpec{ID: "dock-progress", Value: d().Progress, Label: d().Title} })
+						})
 					})
-					ui.Row(c.Context).Gap(4).AlignItems(ui.Center).Children(func() {
-						for _, action := range s.Actions {
-							action()
-						}
-					})
-				})
-				if !s.Failed && s.Progress >= 0 {
-					WavyProgress(c, WavySpec{ID: "dock-progress", Value: s.Progress, Label: s.Title})
-				}
-			})
-		},
+				},
+			}
+		})
 	})
 }

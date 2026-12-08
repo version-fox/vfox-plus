@@ -17,6 +17,9 @@ package kit
 import (
 	"testing"
 	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestScaleSizeKeepsToTheStepsOfTheTypeScale(t *testing.T) {
@@ -31,7 +34,7 @@ func TestScaleSizeKeepsToTheStepsOfTheTypeScale(t *testing.T) {
 
 func TestTheInitialInAnAvatarKeepsToTheTypeScaleWhateverTheSizeOfTheAvatar(t *testing.T) {
 	h := newTested(t, 420, 200, func(c Ctx) {
-		Row(c).Padding(16).Gap(8).Children(func() {
+		ui.Row().Style(s.Padding(16), s.Gap(8)).Children(func() {
 			for _, size := range []float32{24, 32, 40, 56, 72} {
 				Avatar(c, AvatarSpec{Name: "nodejs", Size: size})
 			}
@@ -39,7 +42,7 @@ func TestTheInitialInAnAvatarKeepsToTheTypeScaleWhateverTheSizeOfTheAvatar(t *te
 	})
 	h.tester.Frame()
 	h.tester.Advance(time.Second)
-	got := TakeCensus(h.env.Reg.Nodes(), rect(0, 0, 420, 200), nil)
+	got := TakeCensus(h.nodes(), rect(0, 0, 420, 200), nil)
 	if len(got.OffScale) != 0 || got.Words != 5 {
 		t.Errorf("five initials, all on the scale: %d words, off the scale %v", got.Words, got.OffScale)
 	}

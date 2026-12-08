@@ -21,12 +21,13 @@ package screens
 
 import (
 	"cmp"
+	"reflect"
 	"slices"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
@@ -37,13 +38,17 @@ import (
 // of every source, whether it shows the chips of every source, how many installs it
 // shows at the least, and those that are selected.
 type systemChoice struct {
-	source     string
-	allSources bool
-	limit      int
-	selected   map[systemKey]bool
-	// said is how many installs the toolbar at the bottom said last, which it says
-	// while it closes.
-	said int
+	source     *ui.Signal[string]
+	allSources *ui.Signal[bool]
+	limit      *ui.Signal[int]
+	selected   *ui.Set[systemKey]
+}
+
+// newSystemChoice is the choice of a page that shows every source and selects nothing.
+func newSystemChoice() *systemChoice {
+	return &systemChoice{
+		source: ui.NewSignal(""), allSources: ui.NewSignal(false), limit: ui.NewSignal(sdkPageSize), selected: ui.NewSet[systemKey](),
+	}
 }
 
 // systemKey tells the installs apart: the plugin and the folder.
@@ -78,60 +83,100 @@ const (
 // their sources where there are several, the installs of each SDK, the plugins to add
 // for the commands of the SDKs without an install, and what cannot be looked for or
 // linked; the toolbar that links the selected installs is docked at the bottom.
-func (r *Root) systemOutside(k kit.Ctx, value remote.System) {
-	problems := r.systemProblemsOf(k, value.Plugins)
-	nothing := len(value.Outside) == 0 && !value.Scanning && len(problems.failed) == 0
-	if nothing && len(problems.unsupported)+len(problems.skipped) == 0 {
-		statusView(k, r.systemNothing(k, value))
-		return
+func (r *Root) systemOutside(k kit.Ctx, value func() remote.System) {
+	problems := func() systemProblems { return r.systemProblemsOf(k, value().Plugins) }
+	nothing := func() bool {
+		v := value()
+		return len(v.Outside) == 0 && !v.Scanning && len(problems().failed) == 0
 	}
-	column := ui.Column(k.Context).Grow(1).Shrink(1)
-	choice := ui.Local(column, "systemChoice", func() systemChoice {
-		return systemChoice{limit: sdkPageSize, selected: map[systemKey]bool{}}
+	empty := func() bool {
+		p := problems()
+		return nothing() && len(p.unsupported)+len(p.skipped) == 0
+	}
+	ui.Show(empty, func() {
+		statusView(k, func() kit.StatusSpec { return r.systemNothing(k, value()) })
+	}, func() {
+		r.systemListed(k, value, problems, nothing)
 	})
-	column.Children(func() {
-		cs := k.Colors()
-		sources := systemSources(value.Outside)
-		if len(sources) < 2 || !slices.ContainsFunc(sources, func(s systemSource) bool { return s.id == choice.source }) {
-			choice.source = ""
+}
+
+// systemListed is the page of the SDKs of the system that lists something (see
+// systemOutside).
+func (r *Root) systemListed(k kit.Ctx, value func() remote.System, problems func() systemProblems, nothing func() bool) {
+	choice := newSystemChoice()
+	cs := k.Colors()
+	sources := func() []systemSource { return systemSources(value().Outside) }
+	// The installs are those of the chosen source while there are several sources and it
+	// is among them, and of every source else.
+	source := func() string {
+		source := choice.source.Get()
+		if all := sources(); len(all) < 2 || !slices.ContainsFunc(all, func(s systemSource) bool { return s.id == source }) {
+			return ""
 		}
-		shown, rest := systemShown(systemGroups(value.Outside, choice.source), choice.limit)
-		busy := r.systemBusy()
-		ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-			ui.Column(k.Context).Padding(0, 16, 24, 16).Gap(8).Children(func() {
-				kit.Label(k, i18n.Text("systemSubtitle"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Margin(0, 16)
-				if len(sources) > 1 {
-					systemChips(k, sources, choice)
-				}
-				systemLookingLine(k, problems.looking)
-				if value.Scanning && len(value.Outside) == 0 && len(problems.looking) == 0 {
+		return source
+	}
+	ui.Watch(source, func(source, _ string) {
+		if source == "" {
+			choice.source.Set("")
+		}
+	})
+	type shownGroups struct {
+		groups []systemGroup
+		rest   int
+	}
+	shown := ui.NewMemoFunc(func() shownGroups {
+		groups, rest := systemShown(systemGroupsOf(value().Outside, source()), choice.limit.Get())
+		return shownGroups{groups: groups, rest: rest}
+	}, func(a, b shownGroups) bool { return reflect.DeepEqual(a, b) })
+	groups := func() []systemGroup { return shown.Get().groups }
+	busy := r.systemBusyNow
+	ui.Column().Style(mygostyle.Grow(1), mygostyle.Shrink(1)).Children(func() {
+		ui.ScrollView().Style(mygostyle.Grow(1), mygostyle.Shrink(1)).Children(func() {
+			ui.Column().Style(mygostyle.Padding(0, 16, 24, 16), mygostyle.Gap(8)).Children(func() {
+				kit.Label(k, msg("systemSubtitle"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(mygostyle.Margin(0, 16))
+				ui.Show(func() bool { return len(sources()) > 1 }, func() {
+					systemChips(k, sources, source, choice)
+				})
+				looking := func() []string { return problems().looking }
+				systemLookingLine(k, looking)
+				ui.Show(func() bool { return value().Scanning && len(value().Outside) == 0 && len(looking()) == 0 }, func() {
 					systemStillLooking(k)
-				}
-				if nothing {
-					kit.StatusMessage(k, r.systemNothing(k, value)).Margin(16, 0)
-				}
-				if slices.ContainsFunc(shown, func(group systemGroup) bool { return hasShared(group.installs) }) {
+				})
+				ui.Show(nothing, func() {
+					kit.StatusMessage(k, func() kit.StatusSpec { return r.systemNothing(k, value()) }).Style(mygostyle.Margin(16, 0))
+				})
+				ui.Show(func() bool {
+					return slices.ContainsFunc(groups(), func(group systemGroup) bool { return hasShared(group.installs) })
+				}, func() {
 					systemSharedNote(k)
-				}
-				systemReady(k, shown, choice)
-				for _, group := range shown {
+				})
+				systemReady(k, groups, choice)
+				ui.For(func() []string {
+					var plugins []string
+					for _, group := range groups() {
+						plugins = append(plugins, group.sdk.Plugin)
+					}
+					return plugins
+				}, func(plugin string) string { return plugin }, func(plugin string) {
+					group := itemOf(groups, func(g systemGroup) string { return g.sdk.Plugin }, plugin)
 					r.systemGroupView(k, group, choice, busy)
-				}
-				if rest > 0 {
-					sdkShowMore(k, "systemInstalls", rest, &choice.limit)
-				}
-				r.systemToAdd(k, value.Outside, busy)
-				problems.groups(k)
+				})
+				rest := func() int { return shown.Get().rest }
+				ui.Show(func() bool { return rest() > 0 }, func() {
+					sdkShowMore(k, "systemInstalls", rest, choice.limit)
+				})
+				r.systemToAdd(k, func() []remote.OutsideSDK { return value().Outside }, busy)
+				systemGroups(k, problems)
 			})
 		})
-		r.systemToolbar(k, choice, systemSelected(value.Outside, choice.selected))
+		r.systemToolbar(k, choice, func() []systemPick { return systemSelected(value().Outside, choice.selected) })
 	})
 }
 
 // systemNothing says that nothing besides the SDKs of vfox was found, with the way
 // to add a plugin while none is added.
 func (r *Root) systemNothing(k kit.Ctx, value remote.System) kit.StatusSpec {
-	spec := kit.StatusSpec{Icon: "detect", Shape: shapes.ShapeClover4, Title: i18n.Text("systemNothing"), Body: i18n.Text("systemWhere")}
+	spec := kit.StatusSpec{Icon: "detect", Shape: shapes.ShapeClover4, Title: tr("systemNothing"), Body: tr("systemWhere")}
 	if len(value.Plugins) == 0 {
 		spec.Actions = []func(){func() { r.addPluginButton(k, "systemAddPlugin") }}
 	}
@@ -141,58 +186,76 @@ func (r *Root) systemNothing(k kit.Ctx, value remote.System) kit.StatusSpec {
 // systemStillLooking says that the computer looks, while it has found nothing and
 // names no plugin that looks.
 func systemStillLooking(k kit.Ctx) {
-	ui.Row(k.Context).Gap(12).Padding(8, 16).AlignItems(ui.Center).Children(func() {
-		kit.LoadingIndicator(k, kit.LoadingSpec{ID: "systemLooking", Size: 32, Label: i18n.Text("phoneDetecting")})
-		kit.Label(k, i18n.Text("phoneDetecting"), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable()).Shrink(1)
+	ui.Row().Style(mygostyle.Gap(12), mygostyle.Padding(8, 16), mygostyle.Align(mygostyle.Center)).Children(func() {
+		kit.LoadingIndicator(k, func() kit.LoadingSpec {
+			return kit.LoadingSpec{ID: "systemLooking", Size: 32, Label: tr("phoneDetecting")}
+		})
+		kit.Label(k, msg("phoneDetecting"), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable()).Style(mygostyle.Shrink(1))
 	})
 }
 
 // systemChips narrow the installs to those of one source: a chip for all of them, and
 // one for each source with how many it installed, the most first. A press on the chip
 // that is on shows all of them again. Where the sources are many, those that follow
-// the first ones fold away behind a button that shows them.
-func systemChips(k kit.Ctx, sources []systemSource, choice *systemChoice) {
+// the first ones fold away behind a button that shows them. source is the source
+// whose installs show.
+func systemChips(k kit.Ctx, sources func() []systemSource, source func() string, choice *systemChoice) {
 	choose := func(source string) {
-		choice.source, choice.limit = source, sdkPageSize
+		choice.source.Set(source)
+		choice.limit.Set(sdkPageSize)
 	}
-	shown := sources
-	folds := len(sources) > systemSourcesMost
-	if folds && !choice.allSources {
-		shown = slices.Clone(sources[:systemSourcesFirst])
-		for _, source := range sources[systemSourcesFirst:] {
-			if source.id == choice.source {
-				shown = append(shown, source)
+	folds := func() bool { return len(sources()) > systemSourcesMost }
+	shown := func() []systemSource {
+		all := sources()
+		if !folds() || choice.allSources.Get() {
+			return all
+		}
+		shown := slices.Clone(all[:systemSourcesFirst])
+		for _, s := range all[systemSourcesFirst:] {
+			if s.id == source() {
+				shown = append(shown, s)
 			}
 		}
+		return shown
 	}
-	ui.Row(k.Key("sources")).Wrap().Gap(8).GapY(8).Padding(8, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-		kit.FilterChip(k, kit.ChipSpec{
-			ID: "all", Label: i18n.Text("systemAllSources"), Selected: choice.source == "", OnClick: func() { choose("") },
+	ui.Row().Key("sources").Style(mygostyle.Wrap(true), mygostyle.Gap(8), mygostyle.GapY(8), mygostyle.Padding(8, 0, 0, 0), mygostyle.Align(mygostyle.Center)).Children(func() {
+		kit.FilterChip(k, func() kit.ChipSpec {
+			return kit.ChipSpec{ID: "all", Label: tr("systemAllSources"), Selected: source() == "", OnClick: func() { choose("") }}
 		})
-		for _, source := range shown {
-			id := source.id
-			kit.FilterChip(k, kit.ChipSpec{
-				ID: "source/" + id, Label: i18n.Text("phoneSystemSourceChip", "name", source.label, "count", source.count),
-				Selected: choice.source == id,
-				OnClick: func() {
-					if choice.source == id {
-						choose("")
-						return
-					}
-					choose(id)
-				},
+		ui.For(func() []string {
+			var ids []string
+			for _, s := range shown() {
+				ids = append(ids, s.id)
+			}
+			return ids
+		}, func(id string) string { return id }, func(id string) {
+			at := itemOf(sources, func(s systemSource) string { return s.id }, id)
+			kit.FilterChip(k, func() kit.ChipSpec {
+				s := at()
+				return kit.ChipSpec{
+					ID: "source/" + id, Label: tr("phoneSystemSourceChip", "name", s.label, "count", s.count),
+					Selected: source() == id,
+					OnClick: func() {
+						if ui.Untrack(source) == id {
+							choose("")
+							return
+						}
+						choose(id)
+					},
+				}
 			})
-		}
-		if !folds {
-			return
-		}
-		label, icon := i18n.Text("systemMoreSources", "count", len(sources)-len(shown)), "expandMore"
-		if choice.allSources {
-			label, icon = i18n.Text("systemFewerSources"), "expandLess"
-		}
-		kit.Button(k, kit.ButtonSpec{
-			ID: "sourcesFold", Kind: kit.TextButton, Icon: icon, Label: label,
-			OnClick: func() { choice.allSources = !choice.allSources },
+		})
+		ui.Show(folds, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				label, icon := tr("systemMoreSources", "count", len(sources())-len(shown())), "expandMore"
+				if choice.allSources.Get() {
+					label, icon = tr("systemFewerSources"), "expandLess"
+				}
+				return kit.ButtonSpec{
+					ID: "sourcesFold", Kind: kit.TextButton, Icon: icon, Label: label,
+					OnClick: func() { choice.allSources.Set(!choice.allSources.Peek()) },
+				}
+			})
 		})
 	})
 }
@@ -201,10 +264,10 @@ func systemChips(k kit.Ctx, sources []systemSource, choice *systemChoice) {
 // besides their SDK, why vfox does not link them.
 func systemSharedNote(k kit.Ctx) {
 	cs := k.Colors()
-	note := ui.Row(k.Key("sharedNote")).Gap(12).Padding(12, 16).Radius(kit.CornerMedium).Background(cs.SurfaceContainerHigh)
-	note.AlignItems(ui.Start).Children(func() {
+	ui.Row().Key("sharedNote").Style(mygostyle.Gap(12), mygostyle.Padding(12, 16), mygostyle.Radius(kit.CornerMedium),
+		k.Background(cs.SurfaceContainerHigh), mygostyle.Align(mygostyle.Start)).Children(func() {
 		kit.Icon(k, "info", 20, cs.Tertiary, 0)
-		kit.Label(k, i18n.Text("systemSharedNote"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Shrink(1)
+		kit.Label(k, msg("systemSharedNote"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(mygostyle.Shrink(1))
 	})
 }
 
@@ -216,41 +279,50 @@ func hasShared(installs []remote.OutsideInstall) bool {
 
 // systemReady is the title above the installs that can be linked, with the button
 // that selects all of those shown, or clears them once all are selected.
-func systemReady(k kit.Ctx, shown []systemGroup, choice *systemChoice) {
-	var linkable []systemPick
-	for _, group := range shown {
-		linkable = append(linkable, linkablePicks(group.sdk, group.installs)...)
+func systemReady(k kit.Ctx, shown func() []systemGroup, choice *systemChoice) {
+	linkable := func() []systemPick {
+		var linkable []systemPick
+		for _, group := range shown() {
+			linkable = append(linkable, linkablePicks(group.sdk, group.installs)...)
+		}
+		return linkable
 	}
-	if len(linkable) == 0 {
-		return
+	all := func() bool {
+		return !slices.ContainsFunc(linkable(), func(pick systemPick) bool { return !choice.selected.Has(pick.key()) })
 	}
-	all := !slices.ContainsFunc(linkable, func(pick systemPick) bool { return !choice.selected[pick.key()] })
-	label := i18n.Text("systemSelectAll")
-	if all {
-		label = i18n.Text("systemSelectNone")
-	}
-	kit.GroupHeader(k, i18n.Text("systemFound"), func() {
-		kit.Button(k, kit.ButtonSpec{ID: "systemSelectAll", Kind: kit.TextButton, Label: label, OnClick: func() {
-			for _, pick := range linkable {
-				if all {
-					delete(choice.selected, pick.key())
-					continue
+	ui.Show(func() bool { return len(linkable()) > 0 }, func() {
+		kit.GroupHeader(k, msg("systemFound"), func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				label := tr("systemSelectAll")
+				if all() {
+					label = tr("systemSelectNone")
 				}
-				choice.selected[pick.key()] = true
-			}
-		}})
+				return kit.ButtonSpec{ID: "systemSelectAll", Kind: kit.TextButton, Label: label, OnClick: func() {
+					every := all()
+					for _, pick := range linkable() {
+						choice.selected.Set(pick.key(), !every)
+					}
+				}}
+			})
+		})
 	})
 }
 
-// systemGroupView is the installs of an SDK under its title.
-func (r *Root) systemGroupView(k kit.Ctx, group systemGroup, choice *systemChoice, busy systemBusy) {
-	ui.Column(k.Key("sdk/" + group.sdk.Plugin)).Children(func() {
+// systemGroupView is the installs of an SDK under its title, which group gives.
+func (r *Root) systemGroupView(k kit.Ctx, group func() systemGroup, choice *systemChoice, busy func() systemBusy) {
+	ui.Column().Key("sdk/" + ui.Untrack(group).sdk.Plugin).Children(func() {
 		r.systemGroupHeader(k, group, choice, busy)
-		items := make([]kit.ListItemSpec, len(group.installs))
-		for i, install := range group.installs {
-			items[i] = r.systemInstall(k, group.sdk, install, choice, busy)
-		}
-		kit.ListGroup(k, items...)
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			g := group()
+			items := make([]kit.ListItemSpec, len(g.installs))
+			for i, install := range g.installs {
+				at := func() remote.OutsideInstall {
+					return itemOf(func() []remote.OutsideInstall { return group().installs }, outsidePath, install.Path)()
+				}
+				items[i] = r.systemInstall(k, g.sdk, install, at, choice, busy)
+			}
+			return items
+		})
 	})
 }
 
@@ -258,29 +330,37 @@ func (r *Root) systemGroupView(k kit.Ctx, group systemGroup, choice *systemChoic
 // that the plugin is not added where it is not, and the button of what can be done
 // with all of them at its end, which goes under the title where there is no room
 // beside it.
-func (r *Root) systemGroupHeader(k kit.Ctx, group systemGroup, choice *systemChoice, busy systemBusy) {
+func (r *Root) systemGroupHeader(k kit.Ctx, group func() systemGroup, choice *systemChoice, busy func() systemBusy) {
 	cs := k.Colors()
-	sdk := group.sdk
-	width := func(text string, style kit.TextStyle) float32 {
-		natural, _ := k.MeasureText(0, ui.Span{Text: text, Size: style.Size * k.Theme().TextScale, Weight: style.Weight})
-		return natural
-	}
+	sdk := func() remote.OutsideSDK { return group().sdk }
 	// The title asks for the width of its line, so that the button goes under it
 	// before it is squeezed; the tag has 20 dp of padding.
-	natural := width(sdk.Plugin, kit.Type(kit.TitleMedium))
-	if !sdk.Added {
-		natural += 8 + width(i18n.Text("systemNotAdded"), kit.Type(kit.LabelMedium)) + 20
-	}
-	ui.Row(k.Context).Wrap().Gap(8).GapY(4).AlignItems(ui.Center).Padding(16, 4, 4, 16).Children(func() {
-		ui.Row(k.Context).Grow(1).Shrink(1).Basis(natural).MinWidth(0).Wrap().Gap(8).GapY(4).AlignItems(ui.Center).Children(func() {
-			kit.Label(k, sdk.Plugin, kit.Type(kit.TitleMedium), cs.OnSurface, kit.Breakable(), kit.Heading()).Role(ui.RoleHeading).Level(2)
-			if !sdk.Added {
-				kit.Tag(k, kit.TagSpec{Label: i18n.Text("systemNotAdded")})
-			}
-		})
-		if spec, ok := r.systemHeaderAction(k.Env, sdk, linkablePicks(sdk, group.installs), choice, busy); ok {
-			kit.Button(k, spec).Shrink(0).MarginStart(ui.Auto)
+	natural := func() float32 {
+		scale := k.TextScale()
+		natural, _ := kit.Measure(sdk().Plugin, kit.Type(kit.TitleMedium), scale, 0)
+		if !sdk().Added {
+			tag, _ := kit.Measure(tr("systemNotAdded"), kit.Type(kit.LabelMedium), scale, 0)
+			natural += 8 + tag + 20
 		}
+		return natural
+	}
+	action := func() (kit.ButtonSpec, bool) {
+		g := group()
+		return r.systemHeaderAction(k.Env, g.sdk, linkablePicks(g.sdk, g.installs), choice, busy())
+	}
+	ui.Row().Style(mygostyle.Wrap(true), mygostyle.Gap(8), mygostyle.GapY(4), mygostyle.Align(mygostyle.Center), mygostyle.Padding(16, 4, 4, 16)).Children(func() {
+		ui.Row().Style(mygostyle.Grow(1), mygostyle.Shrink(1), mygostyle.Basis(natural), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.Gap(8), mygostyle.GapY(4), mygostyle.Align(mygostyle.Center)).Children(func() {
+			kit.Label(k, func() string { return sdk().Plugin }, kit.Type(kit.TitleMedium), cs.OnSurface, kit.Breakable(), kit.Heading()).Role(ui.RoleHeading).Level(2)
+			ui.Show(func() bool { return !sdk().Added }, func() {
+				kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: tr("systemNotAdded")} })
+			})
+		})
+		ui.Show(func() bool { _, ok := action(); return ok }, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				spec, _ := action()
+				return spec
+			}).Style(mygostyle.NoShrink(true), mygostyle.Margin(mygostyle.Pad(0, 0, 0, mygostyle.AutoMargin).Logical()))
+		})
 	})
 }
 
@@ -292,23 +372,23 @@ func (r *Root) systemGroupHeader(k kit.Ctx, group systemGroup, choice *systemCho
 func (r *Root) systemHeaderAction(env *kit.Env, sdk remote.OutsideSDK, linkable []systemPick, choice *systemChoice, busy systemBusy) (kit.ButtonSpec, bool) {
 	leave := func() {
 		for _, pick := range linkable {
-			delete(choice.selected, pick.key())
+			choice.selected.Delete(pick.key())
 		}
 	}
 	spec := kit.ButtonSpec{ID: "systemHeader", Kind: kit.TextButton}
 	switch {
 	case !sdk.Added && len(linkable) > 1:
-		spec.Icon, spec.Label = "add", i18n.Text("systemAddAndLinkAll")
+		spec.Icon, spec.Label = "add", tr("systemAddAndLinkAll")
 		spec.OnClick = func() {
 			leave()
 			r.linkPicks(linkable, "phoneStatusQueued")
 		}
 		spec.Disabled = busy.adds[sdk.Plugin]
 	case !sdk.Added && len(linkable) == 0:
-		spec.Icon, spec.Label, spec.OnClick = "add", i18n.Text("systemAddPlugin"), func() { r.addPlugin(sdk.Plugin) }
+		spec.Icon, spec.Label, spec.OnClick = "add", tr("systemAddPlugin"), func() { r.addPlugin(sdk.Plugin) }
 		spec.Disabled = busy.adds[sdk.Plugin]
 	case sdk.Added && len(linkable) > 1:
-		spec.Icon, spec.Label = "link", i18n.Text("systemLinkAll")
+		spec.Icon, spec.Label = "link", tr("systemLinkAll")
 		spec.OnClick = func() { r.confirmLinkSelected(env, linkable, leave) }
 		spec.Disabled = !slices.ContainsFunc(linkable, func(pick systemPick) bool { return !busy.linking(pick) })
 	default:
@@ -321,32 +401,31 @@ func (r *Root) systemHeaderAction(env *kit.Env, sdk remote.OutsideSDK, linkable 
 // button that links or replaces it, and, for one that can be linked, a press that
 // selects it, which turns its avatar into a check mark. An install in a shared folder
 // of a plugin that is not added has no button: the title of its SDK adds the plugin.
-func (r *Root) systemInstall(k kit.Ctx, sdk remote.OutsideSDK, install remote.OutsideInstall, choice *systemChoice, busy systemBusy) kit.ListItemSpec {
+// install is the install as a binding makes the item, and now gives it as it is, which
+// the parts of the item follow.
+func (r *Root) systemInstall(k kit.Ctx, sdk remote.OutsideSDK, install remote.OutsideInstall, now func() remote.OutsideInstall,
+	choice *systemChoice, busy func() systemBusy,
+) kit.ListItemSpec {
 	pick := systemPick{plugin: sdk.Plugin, added: sdk.Added, install: install}
 	key := pick.key()
-	chosen := !install.Shared && choice.selected[key]
+	chosen := func() bool { return !now().Shared && choice.selected.Has(key) }
 	item := outsideItem(k, install)
 	item.ID = "install/" + key.plugin + "/" + key.path
 	item.Name = sdk.Plugin + " " + item.Name
-	item.Leading = func(ui.Color) { systemMark(k, sdk.Plugin, chosen) }
+	item.Leading = func(func() kit.Color) { systemMark(k, sdk.Plugin, chosen) }
 	item.Wrap = true
 	if sdk.Added || !install.Shared {
 		item.Trailing = func() {
-			r.outsideAction(k, pick, busy, func() {
-				delete(choice.selected, key)
-				r.linkPicks([]systemPick{pick}, "phoneStatusQueued")
+			current := func() systemPick { return systemPick{plugin: sdk.Plugin, added: sdk.Added, install: now()} }
+			r.outsideAction(k, current, busy, func() {
+				choice.selected.Delete(key)
+				r.linkPicks([]systemPick{ui.Untrack(current)}, "phoneStatusQueued")
 			}, nil)
 		}
 	}
 	if !install.Shared {
-		item.Selected = chosen
-		item.OnClick = func() {
-			if choice.selected[key] {
-				delete(choice.selected, key)
-				return
-			}
-			choice.selected[key] = true
-		}
+		item.Selected = chosen()
+		item.OnClick = func() { choice.selected.Toggle(key) }
 	}
 	return item
 }
@@ -356,12 +435,12 @@ func (r *Root) systemInstall(k kit.Ctx, sdk remote.OutsideSDK, install remote.Ou
 // holds other programs besides the SDK. Its name, for assistive technology, is the
 // version and the folder.
 func outsideItem(k kit.Ctx, install remote.OutsideInstall) kit.ListItemSpec {
-	title := cmp.Or(install.Version, i18n.Text("systemUnknownVersion"))
+	title := cmp.Or(install.Version, tr("systemUnknownVersion"))
 	item := kit.ListItemSpec{Name: title + ", " + install.Path, Subtitle: outsideDetails(install)}
 	if install.Version == "" {
 		item.Title = title
 	} else {
-		item.TitleWidget = func(foreground ui.Color) {
+		item.TitleWidget = func(foreground func() kit.Color) {
 			kit.Label(k, title, kit.Type(kit.BodyLarge), foreground, kit.Monospace(), kit.Breakable())
 		}
 	}
@@ -377,7 +456,7 @@ func outsideDetails(install remote.OutsideInstall) string {
 	}
 	texts = append(texts, install.Note)
 	if install.Shared {
-		texts = append(texts, i18n.Text("systemSharedFolder"))
+		texts = append(texts, tr("systemSharedFolder"))
 	}
 	return sdkJoin(" · ", texts...)
 }
@@ -390,32 +469,32 @@ func sourceLabel(source remote.InstallSource) string {
 	}
 	switch source.ID {
 	case "system":
-		return i18n.Text("sourceSystem")
+		return tr("sourceSystem")
 	case "manual":
-		return i18n.Text("sourceManual")
+		return tr("sourceManual")
 	case "installer":
-		return i18n.Text("sourceInstaller")
+		return tr("sourceInstaller")
 	case sourcePlugin:
-		return i18n.Text("sourcePlugin")
+		return tr("sourcePlugin")
 	}
 	return source.ID
 }
 
 // systemMark is what an install starts with: the avatar of its plugin, which turns
-// into a check mark on a spring while the install is selected.
-func systemMark(k kit.Ctx, plugin string, chosen bool) {
-	box := ui.Box(k.Context).Size(40, 40).Shrink(0)
-	selection := box.AnimateTo("selection", kit.Flag(chosen), k.Theme().Motion.FastSpatial.Anim())
-	box.Children(func() {
-		if selection < 1 {
-			ui.Box(k.Context).Opacity(max(0, 1-selection)).Children(func() { sdkAvatar(k, plugin, 40) })
-		}
-		if selection > 0 {
+// into a check mark on a spring while chosen reports that the install is selected.
+func systemMark(k kit.Ctx, plugin string, chosen func() bool) {
+	selection := k.Animate(func() float32 { return kit.Flag(chosen()) }, kit.FastSpatial)
+	ui.Box().Style(mygostyle.Width(40), mygostyle.Height(40), mygostyle.NoShrink(true)).Children(func() {
+		ui.Show(func() bool { return selection.Get() < 1 }, func() {
+			ui.Box().Style(mygostyle.Opacity(func() float32 { return max(0, 1-selection.Get()) })).Children(func() { sdkAvatar(k, plugin, 40) })
+		})
+		ui.Show(func() bool { return selection.Get() > 0 }, func() {
 			// The spring overshoots, so that the mark grows a little beyond its size.
-			ui.Box(k.Context).Absolute().Top(0).Left(0).Scale(selection, selection).Opacity(min(selection, 1)).Children(func() {
+			ui.Box().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(0), mygostyle.Left(0),
+				mygostyle.Opacity(func() float32 { return min(selection.Get(), 1) }), mygostyle.Scale(selection.Get)).Children(func() {
 				kit.Icon(k, "current", 40, k.Colors().Primary, 1)
 			})
-		}
+		})
 	})
 }
 
@@ -423,42 +502,49 @@ func systemMark(k kit.Ctx, plugin string, chosen bool) {
 // adds its plugin first where it is not added, and, for a folder that holds other
 // programs besides the SDK, installing its version with vfox instead, which the
 // plugin has to be added for. link links it, and leave, if there is one, runs before
-// the versions to download are shown.
-func (r *Root) outsideAction(k kit.Ctx, pick systemPick, busy systemBusy, link, leave func()) {
-	spec := kit.ButtonSpec{ID: "outsideAction", Kind: kit.TonalButton}
-	switch {
-	case pick.install.Shared:
-		spec.Icon, spec.Label = "install", i18n.Text("systemInstallWithVfox")
-		spec.OnClick = func() {
-			if leave != nil {
-				leave()
+// the versions to download are shown. pick gives the install, and busy what the tasks
+// do, which the button follows.
+func (r *Root) outsideAction(k kit.Ctx, pick func() systemPick, busy func() systemBusy, link, leave func()) {
+	kit.Button(k, func() kit.ButtonSpec {
+		pick := pick()
+		spec := kit.ButtonSpec{ID: "outsideAction", Kind: kit.TonalButton}
+		switch {
+		case pick.install.Shared:
+			spec.Icon, spec.Label = "install", tr("systemInstallWithVfox")
+			spec.OnClick = func() {
+				if leave != nil {
+					leave()
+				}
+				r.app.Push(app.Page{Kind: app.PageDownload, Name: pick.plugin, Search: pick.install.Version})
 			}
-			r.app.Push(app.Page{Kind: app.PageDownload, Name: pick.plugin, Search: pick.install.Version})
+		case pick.added:
+			spec.Icon, spec.Label, spec.OnClick = "link", tr("detectLink"), link
+			spec.Disabled = busy().linking(pick)
+		default:
+			spec.Icon, spec.Label, spec.OnClick = "link", tr("systemAddAndLink"), link
+			spec.Disabled = busy().adds[pick.plugin]
 		}
-	case pick.added:
-		spec.Icon, spec.Label, spec.OnClick = "link", i18n.Text("detectLink"), link
-		spec.Disabled = busy.linking(pick)
-	default:
-		spec.Icon, spec.Label, spec.OnClick = "link", i18n.Text("systemAddAndLink"), link
-		spec.Disabled = busy.adds[pick.plugin]
-	}
-	kit.Button(k, spec)
+		return spec
+	})
 }
 
 // systemToAdd lists the plugins to add for the commands that are on the computer, of
 // the SDKs of which it has no install.
-func (r *Root) systemToAdd(k kit.Ctx, outside []remote.OutsideSDK, busy systemBusy) {
-	var items []kit.ListItemSpec
-	for _, sdk := range outside {
-		if !sdk.Added && len(sdk.Installs) == 0 {
-			items = append(items, r.suggestionItem(k, sdk.Plugin, sdk.Commands, busy.adds[sdk.Plugin]))
+func (r *Root) systemToAdd(k kit.Ctx, outside func() []remote.OutsideSDK, busy func() systemBusy) {
+	items := func() []kit.ListItemSpec {
+		var items []kit.ListItemSpec
+		for _, sdk := range outside() {
+			if !sdk.Added && len(sdk.Installs) == 0 {
+				plugin := sdk.Plugin
+				items = append(items, r.suggestionItem(k, plugin, sdk.Commands, func() bool { return busy().adds[plugin] }))
+			}
 		}
+		return items
 	}
-	if len(items) == 0 {
-		return
-	}
-	kit.GroupHeader(k, i18n.Text("systemSuggestions"), nil)
-	kit.ListGroup(k, items...)
+	ui.Show(func() bool { return len(items()) > 0 }, func() {
+		kit.GroupHeader(k, msg("systemSuggestions"), nil)
+		kit.ListGroup(k, items)
+	})
 }
 
 // The floating toolbar keeps toolbarMargin dp from the sides of the window, and has
@@ -473,58 +559,66 @@ const (
 // installs are selected, so that it is at hand wherever the list is scrolled: the
 // button that clears the selection, an icon where its words do not fit beside the
 // other, and the one that links the installs once the person agreed. The snack bars
-// stay above it.
-func (r *Root) systemToolbar(k kit.Ctx, choice *systemChoice, picks []systemPick) {
-	if len(picks) > 0 {
-		choice.said = len(picks)
-	}
-	env := k.Env
-	kit.Collapsible(k, "systemSelection", len(picks) > 0, func() {
-		unselect := kit.ButtonSpec{
-			ID: "systemClear", Kind: kit.TextButton, Label: i18n.Text("systemSelectNone"), Disabled: len(picks) == 0,
-			OnClick: func() { clear(choice.selected) },
+// stay above it. picks are the installs selected.
+func (r *Root) systemToolbar(k kit.Ctx, choice *systemChoice, picks func() []systemPick) {
+	// How many installs the toolbar said last, which it says while it closes.
+	said := 0
+	count := ui.NewMemo(func() int {
+		if n := len(picks()); n > 0 {
+			said = n
 		}
-		link := kit.ButtonSpec{
+		return said
+	})
+	env := k.Env
+	size := ui.Current().Size()
+	unselect := func() kit.ButtonSpec {
+		return kit.ButtonSpec{
+			ID: "systemClear", Kind: kit.TextButton, Label: tr("systemSelectNone"), Disabled: len(picks()) == 0,
+			OnClick: func() { choice.selected.Clear() },
+		}
+	}
+	link := func() kit.ButtonSpec {
+		return kit.ButtonSpec{
 			ID: "systemLinkSelected", Kind: kit.FilledButton, Icon: "link",
-			Label: i18n.Text("systemLinkSelected", "count", choice.said), Disabled: len(picks) == 0,
+			Label: tr("systemLinkSelected", "count", count.Get()), Disabled: len(picks()) == 0,
 			OnClick: func() {
-				r.confirmLinkSelected(env, picks, func() { clear(choice.selected) })
+				r.confirmLinkSelected(env, picks(), func() { choice.selected.Clear() })
 			},
 		}
-		width, _ := k.Size()
-		tight := kit.ButtonWidth(k, unselect)+toolbarGap+kit.ButtonWidth(k, link) > width-2*(toolbarMargin+toolbarPadding)
-		dock := ui.Column(k.Context).Padding(8, toolbarMargin, 8, toolbarMargin).AlignItems(ui.Center)
-		dock.Children(func() {
-			// As high as a floating toolbar of Material 3 Expressive, 64 dp, and
-			// fully round, where its buttons are a line high.
-			bar := ui.Row(k.Context).AlignItems(ui.Center).Gap(toolbarGap).Padding(toolbarPadding).MaxWidthPercent(100).
-				Radius(kit.CornerExtraLargeInc).Background(k.Colors().SurfaceContainerHigh)
-			kit.Elevation(k, bar, 3)
-			bar.Children(func() {
-				if tight {
-					kit.IconButton(k, kit.IconButtonSpec{
-						ID: unselect.ID, Icon: "close", Tooltip: unselect.Label, Disabled: unselect.Disabled, OnClick: unselect.OnClick,
+	}
+	tight := func() bool {
+		return kit.ButtonWidth(k, unselect())+toolbarGap+kit.ButtonWidth(k, link()) > size.Get().Width-2*(toolbarMargin+toolbarPadding)
+	}
+	r.bottomRoom(k, func() {
+		kit.Collapsible(k, "systemSelection", func() bool { return len(picks()) > 0 }, func() {
+			ui.Column().Style(mygostyle.Padding(8, toolbarMargin, 8, toolbarMargin), mygostyle.Align(mygostyle.Center)).Children(func() {
+				// As high as a floating toolbar of Material 3 Expressive, 64 dp, and
+				// fully round, where its buttons are a line high.
+				ui.Row().Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(toolbarGap), mygostyle.Padding(toolbarPadding), mygostyle.MaxWidth(mygostyle.Percent(100)),
+					mygostyle.Radius(kit.CornerExtraLargeInc), k.Background(k.Colors().SurfaceContainerHigh), k.Elevation(3)).Children(func() {
+					ui.DynamicOn(tight, func(tight bool) {
+						if tight {
+							kit.IconButton(k, func() kit.IconButtonSpec {
+								u := unselect()
+								return kit.IconButtonSpec{ID: u.ID, Icon: "close", Tooltip: u.Label, Disabled: u.Disabled, OnClick: u.OnClick}
+							})
+							return
+						}
+						kit.Button(k, unselect)
 					})
-				} else {
-					kit.Button(k, unselect)
-				}
-				kit.Button(k, link).Shrink(1)
+					kit.Button(k, link).Style(mygostyle.Shrink(1))
+				})
 			})
 		})
-		if box := dock.Bounds(); box.H > 0 {
-			_, height := k.Size()
-			r.dockRoom = max(r.dockRoom, height-box.Y)
-		}
 	})
 }
 
-// systemBusy reads what the tasks of the chosen environment do with the SDKs of the
-// system.
-func (r *Root) systemBusy() systemBusy {
+// systemBusyNow reads what the tasks of the chosen environment do with the SDKs of the
+// system, which a binding that calls it follows.
+func (r *Root) systemBusyNow() systemBusy {
 	busy := systemBusy{adds: map[string]bool{}, links: map[string]bool{}}
-	tasks, _ := r.service.Tasks().Value()
-	environment := r.service.Selected()
-	for _, task := range tasks {
+	environment := r.place.Get().Environment
+	for _, task := range r.tasks.Get().Tasks {
 		if !taskActive(task.Status) || cmp.Or(task.Environment, remote.LocalEnvironment) != environment {
 			continue
 		}
@@ -572,9 +666,9 @@ func systemSources(outside []remote.OutsideSDK) []systemSource {
 	return sources
 }
 
-// systemGroups are the installs of each SDK of outside that source installed, or all
+// systemGroupsOf are the installs of each SDK of outside that source installed, or all
 // of them for "", of the SDKs that have any, in their order.
-func systemGroups(outside []remote.OutsideSDK, source string) []systemGroup {
+func systemGroupsOf(outside []remote.OutsideSDK, source string) []systemGroup {
 	var groups []systemGroup
 	for _, sdk := range outside {
 		installs := sdk.Installs
@@ -622,12 +716,12 @@ func linkablePicks(sdk remote.OutsideSDK, installs []remote.OutsideInstall) []sy
 }
 
 // systemSelected are the installs of outside that can be linked and are selected, in
-// their order.
-func systemSelected(outside []remote.OutsideSDK, selected map[systemKey]bool) []systemPick {
+// their order, which a binding that asks follows.
+func systemSelected(outside []remote.OutsideSDK, selected *ui.Set[systemKey]) []systemPick {
 	var picks []systemPick
 	for _, sdk := range outside {
 		for _, pick := range linkablePicks(sdk, sdk.Installs) {
-			if selected[pick.key()] {
+			if selected.Has(pick.key()) {
 				picks = append(picks, pick)
 			}
 		}

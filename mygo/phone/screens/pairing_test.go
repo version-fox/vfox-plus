@@ -504,6 +504,7 @@ func pairQuiet(tt *ui.Tester) {
 // for the people who read the screens; without the variable nothing is written.
 func pairSavePicture(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
+	checkLanguage(t, tt)
 	dir := os.Getenv("VFOXPLUS_SHOTS")
 	if dir == "" {
 		return
@@ -571,7 +572,7 @@ func pairCaptureStdout(t *testing.T) func() string {
 func TestTheDeepLinkOpensTheFingerprintDialog(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.OpenURL(fd.deepLink())
 	pairWaitFor(t, tt, "Trust and pair")
 	if !hasText(tt, "Trust this computer?") {
@@ -580,8 +581,8 @@ func TestTheDeepLinkOpensTheFingerprintDialog(t *testing.T) {
 	if !hasText(tt, fd.fingerprint) {
 		t.Errorf("the dialog does not show the fingerprint %s; it shows %q", fd.fingerprint, tt.Texts())
 	}
-	if want := fd.server.URL + "/auth/connect/" + pairTestToken; root.linkText != want {
-		t.Errorf("the field holds %q, want the pairing link %q", root.linkText, want)
+	if want := fd.server.URL + "/auth/connect/" + pairTestToken; root.linkText.Peek() != want {
+		t.Errorf("the field holds %q, want the pairing link %q", root.linkText.Peek(), want)
 	}
 	pairSavePicture(t, tt, "pair-confirm")
 	if session := root.Service().Status().Session; session != app.Unpaired {
@@ -601,7 +602,7 @@ func TestTheDeepLinkOpensTheFingerprintDialog(t *testing.T) {
 func TestTrustAndPairPairsThePhoneAndPrintsTheLine(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	out := pairCaptureStdout(t)
 	root.OpenURL(fd.deepLink())
 	pairWaitFor(t, tt, "Trust and pair")
@@ -628,19 +629,19 @@ func TestTrustAndPairPairsThePhoneAndPrintsTheLine(t *testing.T) {
 
 // pairFieldOf reads the field of the pairing link of the frame, and whether the button that connects can
 // be pressed.
-func pairFieldOf(t *testing.T, root *Root) (text string, connects bool) {
+func pairFieldOf(t *testing.T, root *Root, tt *ui.Tester) (text string, connects bool) {
 	t.Helper()
 	found := false
-	for _, n := range root.env.Reg.Nodes() {
+	for _, n := range nodes(root, tt) {
 		switch {
 		case n.Role == kit.RoleTextField && n.Name == i18n.Text("phonePairLinkLabel"):
-			text, found = n.Value(), true
+			text, found = (textField{t: t, tt: tt, node: n}).Value(), true
 		case n.Role == kit.RoleButton && n.Name == i18n.Text("phoneConnect"):
 			connects = n.Enabled
 		}
 	}
 	if !found {
-		t.Fatalf("the frame has no field of the pairing link; it shows %q", shownTexts(root))
+		t.Fatalf("the frame has no field of the pairing link; it shows %q", shownTexts(root, tt))
 	}
 	return text, connects
 }
@@ -651,10 +652,10 @@ func pairFieldOf(t *testing.T, root *Root) (text string, connects bool) {
 func TestTheFieldOfTheLinkIsEmptyOnceItsLinkWasUsed(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.OpenURL(fd.deepLink())
 	pairWaitFor(t, tt, "Trust and pair")
-	if text, _ := pairFieldOf(t, root); text != fd.server.URL+"/auth/connect/"+pairTestToken {
+	if text, _ := pairFieldOf(t, root, tt); text != fd.server.URL+"/auth/connect/"+pairTestToken {
 		t.Fatalf("the field holds %q before the pairing, want its link", text)
 	}
 	if err := tt.Click("Trust and pair"); err != nil {
@@ -662,14 +663,14 @@ func TestTheFieldOfTheLinkIsEmptyOnceItsLinkWasUsed(t *testing.T) {
 	}
 	pairWaitUntil(t, tt, "the pairing", func() bool { return root.Service().Status().Session == app.Paired })
 	settle(tt)
-	if root.linkText != "" {
-		t.Errorf("the field holds %q after its link paired the phone", root.linkText)
+	if root.linkText.Peek() != "" {
+		t.Errorf("the field holds %q after its link paired the phone", root.linkText.Peek())
 	}
 	if !root.App().Push(app.Page{Kind: app.PagePair}) {
 		t.Fatal("Push refused the pairing page")
 	}
 	settle(tt)
-	if text, connects := pairFieldOf(t, root); text != "" || connects {
+	if text, connects := pairFieldOf(t, root, tt); text != "" || connects {
 		t.Errorf("the form of a new link has %q in the field, and Connect can be pressed: %t; want an empty field and a button that waits", text, connects)
 	}
 }
@@ -680,15 +681,15 @@ func TestDisconnectingEmptiesTheFieldOfTheLink(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	window := ui.NewTester(root.View, 480, 900)
+	window := newTester(t, root, 480, 900)
 	pairWaitUntil(t, window, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
-	root.linkText = fd.server.URL + "/auth/connect/" + pairTestToken
-	tt := ui.NewTester(phoneGroupView(root), 480, 900)
+	root.linkText.Set(fd.server.URL + "/auth/connect/" + pairTestToken)
+	tt := newPartTester(t, root, root.phoneGroup)
 	if err := tt.Click("Disconnect"); err != nil {
 		t.Fatalf("Click(Disconnect): %v", err)
 	}
 	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneOutTitle"))
-	if root.linkText == "" {
+	if root.linkText.Peek() == "" {
 		t.Error("the field was emptied before the confirmation")
 	}
 	if err := tt.Click("Disconnect"); err != nil {
@@ -696,7 +697,7 @@ func TestDisconnectingEmptiesTheFieldOfTheLink(t *testing.T) {
 	}
 	pairWaitUntil(t, tt, "the disconnection", func() bool { return root.Service().Status().Session == app.Unpaired })
 	pairWaitUntil(t, window, "the pairing page", func() bool { return root.App().Screen() == app.ScreenPairing })
-	if text, connects := pairFieldOf(t, root); text != "" || connects {
+	if text, connects := pairFieldOf(t, root, tt); text != "" || connects {
 		t.Errorf("the pairing page has %q in the field, and Connect can be pressed: %t; want an empty field and a button that waits", text, connects)
 	}
 }
@@ -712,7 +713,7 @@ func pairDialogWith(t *testing.T, fd *pairDesktop, base string, certificate []by
 	} else {
 		root = pairSavedRoot(t, base, certificate, false)
 	}
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.OpenURL(fd.deepLink())
 	pairWaitFor(t, tt, "Trust and pair")
 	return tt
@@ -844,7 +845,7 @@ func TestTheDialogIsInChinese(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, "https://192.168.1.10:8369", phonetest.Another(t), false)
 	i18n.SetLanguage(i18n.Chinese)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.OpenURL(fd.deepLink())
 	pairWaitFor(t, tt, "信任并配对")
 	for _, want := range []string{
@@ -864,7 +865,7 @@ func TestAFailedProbeSaysWhyInTheDialog(t *testing.T) {
 	closed := fd.server.URL
 	fd.server.Close()
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.OpenURL("vfoxplus://pair?link=" + url.QueryEscape(closed+"/auth/connect/"+pairTestToken))
 	pairWaitFor(t, tt, noticeText(app.KindUnreachable))
 	if hasText(tt, "Trust and pair") {
@@ -925,7 +926,7 @@ func TestOpeningTheDialogAgainProbesAComputerThatDidNotAnswer(t *testing.T) {
 	handler := fd.server.Config.Handler
 	fd.server.Close() // The computer is down.
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	deepLink := "vfoxplus://pair?link=" + url.QueryEscape("https://"+address+"/auth/connect/"+pairTestToken)
 	root.OpenURL(deepLink)
 	pairWaitFor(t, tt, noticeText(app.KindUnreachable))
@@ -956,8 +957,8 @@ func TestOpeningTheDialogAgainProbesAComputerThatDidNotAnswer(t *testing.T) {
 // TestAPairingLinkThatIsNotOneSaysSoInTheField checks the validation of the field.
 func TestAPairingLinkThatIsNotOneSaysSoInTheField(t *testing.T) {
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
-	root.linkText = "not a link"
+	tt := newTester(t, root, 480, 900)
+	root.linkText.Set("not a link")
 	tt.Frame()
 	if !hasText(tt, noticeText(app.KindNotLink)) {
 		t.Errorf("the field does not say that the text is not a link; the frame shows %q", tt.Texts())
@@ -972,7 +973,7 @@ func TestAPairingLinkThatIsNotOneSaysSoInTheField(t *testing.T) {
 // holds a link and with one that holds no text.
 func TestPasteFillsTheFieldFromTheClipboard(t *testing.T) {
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	link := "https://192.168.1.10:8369/auth/connect/abc123"
 	tt.SetClipboard(link)
 	tt.Frame()
@@ -980,8 +981,8 @@ func TestPasteFillsTheFieldFromTheClipboard(t *testing.T) {
 		t.Fatalf("Click(Paste): %v", err)
 	}
 	tt.Frame()
-	if root.linkText != link {
-		t.Errorf("the field holds %q after the paste, want %q", root.linkText, link)
+	if root.linkText.Peek() != link {
+		t.Errorf("the field holds %q after the paste, want %q", root.linkText.Peek(), link)
 	}
 	tt.SetClipboard("")
 	if err := tt.Click("Paste"); err != nil {
@@ -994,7 +995,7 @@ func TestPasteFillsTheFieldFromTheClipboard(t *testing.T) {
 // used, as on a desktop, where the window has no camera and the permission is not asked.
 func TestThePhotoEntryDegradesWithoutACamera(t *testing.T) {
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	if err := tt.Click("Photo"); err != nil {
 		t.Fatalf("Click(Photo): %v", err)
 	}
@@ -1006,7 +1007,7 @@ func TestThePhotoEntryDegradesWithoutACamera(t *testing.T) {
 // three ways to get a link, the button that connects and the way to learn how.
 func TestTheUnpairedPageHasItsEntries(t *testing.T) {
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	for _, text := range []string{"This phone", "Paste", "Photo", "Picture", "Connect", "How to pair"} {
 		if !hasText(tt, text) {
 			t.Errorf("the pairing page has no %q; the frame shows %q", text, tt.Texts())
@@ -1021,7 +1022,7 @@ func TestAPairedPhoneCanPairANewLinkAboveTheTabs(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 	if !root.App().Push(app.Page{Kind: app.PagePair}) {
 		t.Fatal("Push refused the pairing page")
@@ -1042,7 +1043,7 @@ func TestTheDeepLinkOfAPairedPhoneOpensThePairingPage(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 	root.OpenURL(fd.deepLink())
 	pairWaitFor(t, tt, "Trust and pair")
@@ -1058,7 +1059,7 @@ func TestTheDeepLinkOfAPairedPhoneOpensThePairingPage(t *testing.T) {
 // the page offers under its button.
 func TestTheHowToPairDialogExplainsTheSteps(t *testing.T) {
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	if err := tt.Click("How to pair"); err != nil {
 		t.Fatalf("Click(How to pair): %v", err)
 	}
@@ -1070,7 +1071,7 @@ func TestTheHowToPairDialogExplainsTheSteps(t *testing.T) {
 // denied shows: why the camera is needed, and the settings where the user allows it.
 func TestACameraWithoutPermissionAsksForIt(t *testing.T) {
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.pairCameraDenied()
 	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phonePairCameraTitle"))
 	for _, text := range []string{i18n.TextIn(i18n.English, "phoneOpenSettings"), "Cancel"} {
@@ -1141,8 +1142,8 @@ func TestAPictureThatHoldsNoCodeSaysWhy(t *testing.T) {
 func TestConnectAsksForTheFingerprintOfTheTypedLink(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
-	root.linkText = fd.server.URL + "/auth/connect/" + pairTestToken
+	tt := newTester(t, root, 480, 900)
+	root.linkText.Set(fd.server.URL + "/auth/connect/" + pairTestToken)
 	tt.Frame()
 	if err := tt.Click("Connect"); err != nil {
 		t.Fatalf("Click(Connect): %v", err)
@@ -1162,7 +1163,7 @@ func TestARefusedLinkSaysSoInTheDialog(t *testing.T) {
 	fd := newPairDesktop(t)
 	fd.used = true
 	root := newRoot(t)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.OpenURL(fd.deepLink())
 	pairWaitFor(t, tt, "Trust and pair")
 	if err := tt.Click("Trust and pair"); err != nil {
@@ -1199,7 +1200,7 @@ func TestTheWaysToGetALinkNeverBreakTheirLabels(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			root := newRoot(t)
 			i18n.SetLanguage(c.language)
-			tt := ui.NewTesterWith(root.View, c.width, 900, ui.TesterOptions{Preferences: ui.Preferences{TextScale: c.scale}})
+			tt := newTesterWith(t, root, float32(c.width), 900, ui.TesterOptions{Preferences: ui.Preferences{TextScale: c.scale}})
 			settle(tt)
 			var buttons []ui.AccessInfo
 			for _, key := range []string{"phonePairPaste", "phonePairPhoto", "phonePairPicture"} {

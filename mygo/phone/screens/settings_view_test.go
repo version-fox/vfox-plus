@@ -15,11 +15,13 @@
 package screens
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
@@ -33,7 +35,7 @@ func settingsWindow(t *testing.T, f *tsFake) (*Root, *ui.Tester) {
 	t.Helper()
 	root := tsRoot(t, f)
 	root.App().SelectTab(app.TabSettings)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	// Text typed into a field goes to the window that has the keyboard.
 	tt.SetFocused(true)
 	return root, tt
@@ -174,7 +176,7 @@ func TestTheProgramThatRunsIsShownAndChangedOnTheComputer(t *testing.T) {
 	if got := settingsCount(tt, "Change this on the computer."); got != 2 {
 		t.Errorf("%d notes say where the settings are changed, want 2: %q", got, tt.Texts())
 	}
-	for _, n := range root.env.Reg.Nodes() {
+	for _, n := range nodes(root, tt) {
 		switch {
 		case n.Role == kit.RoleTextField && n.Name != i18n.TextIn(i18n.English, "settingsWebPort"):
 			t.Errorf("the settings have a field %q", n.Name)
@@ -182,7 +184,7 @@ func TestTheProgramThatRunsIsShownAndChangedOnTheComputer(t *testing.T) {
 			t.Errorf("the settings have a button that saves")
 		}
 	}
-	i18n.SetLanguage(i18n.Chinese)
+	setLanguage(i18n.Chinese)
 	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
 	tsWaitText(t, tt, "vfox 可执行文件")
 	if got := settingsCount(tt, "请在电脑上修改。"); got != 2 {
@@ -288,26 +290,27 @@ func TestTurningOtherDevicesOffAsksFirstAndSaysWhatItCosts(t *testing.T) {
 
 // settingsTypePort puts text in place of what the field of the port holds, and presses
 // Enter.
-func settingsTypePort(t *testing.T, tt *ui.Tester, text string) {
+func settingsTypePort(t *testing.T, root *Root, tt *ui.Tester, text string) {
 	t.Helper()
-	if err := tt.Click("Port"); err != nil {
-		t.Fatalf("Click(the port field): %v; the frame shows %q", err, tt.Texts())
+	for _, n := range nodes(root, tt) {
+		if n.Role == kit.RoleTextField && n.Name == i18n.Text("settingsWebPort") {
+			fillNode(t, tt, n, text, true)
+			tt.Frame()
+			return
+		}
 	}
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Type(text)
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
+	t.Fatalf("no field of the port; the frame shows %q", tt.Texts())
 }
 
 // settingsPortField is what the field of the port holds.
-func settingsPortField(t *testing.T, root *Root) string {
+func settingsPortField(t *testing.T, root *Root, tt *ui.Tester) string {
 	t.Helper()
-	for _, n := range root.env.Reg.Nodes() {
+	for _, n := range nodes(root, tt) {
 		if n.Role == kit.RoleTextField && n.Name == "Port" {
-			return n.Value()
+			return (textField{t: t, tt: tt, node: n}).Value()
 		}
 	}
-	t.Fatalf("no field of the port: %q", shownTexts(root))
+	t.Fatalf("no field of the port: %q", shownTexts(root, tt))
 	return ""
 }
 
@@ -331,7 +334,7 @@ func settingsOnPort(t *testing.T, f *tsFake) (*Root, *ui.Tester) {
 	settingsWaitLoaded(t, root)
 	settingsWaitSections(t, tt)
 	tsWaitText(t, tt, "Show code")
-	if got := settingsPortField(t, root); got != "8443" {
+	if got := settingsPortField(t, root, tt); got != "8443" {
 		t.Fatalf("the field of the port holds %q, want 8443", got)
 	}
 	return root, tt
@@ -341,7 +344,7 @@ func TestThePortOutOfRangeIsSaidAndNotSaved(t *testing.T) {
 	f := settingsServer(t)
 	root, tt := settingsOnPort(t, f)
 	tsShot(t, tt, "settings-port")
-	settingsTypePort(t, tt, "9")
+	settingsTypePort(t, root, tt, "9")
 	tsWaitText(t, tt, "Use a port from 1024 to 65535.")
 	tsShot(t, tt, "settings-port-error")
 	time.Sleep(20 * time.Millisecond)
@@ -355,7 +358,7 @@ func TestThePortOutOfRangeIsSaidAndNotSaved(t *testing.T) {
 func TestAnotherPortIsAskedAboutFirst(t *testing.T) {
 	f := settingsServer(t)
 	root, tt := settingsOnPort(t, f)
-	settingsTypePort(t, tt, "9000")
+	settingsTypePort(t, root, tt, "9000")
 	tsWaitText(t, tt, "Use port 9000?")
 	if !tt.HasText("every paired device must pair again") {
 		t.Errorf("the question does not say that every paired device must pair again: %q", tt.Texts())
@@ -365,7 +368,7 @@ func TestAnotherPortIsAskedAboutFirst(t *testing.T) {
 		t.Fatalf("the port was sent before the answer: %q", calls)
 	}
 	press(t, root, tt, "", i18n.TextIn(i18n.English, "actionCancel"))
-	if got := settingsPortField(t, root); got != "8443" {
+	if got := settingsPortField(t, root, tt); got != "8443" {
 		t.Errorf("after Cancel the field holds %q, want the computer's port", got)
 	}
 	// The field loses the focus after Cancel, which asks nothing again.
@@ -374,7 +377,7 @@ func TestAnotherPortIsAskedAboutFirst(t *testing.T) {
 	if root.env.HasDialog() {
 		t.Errorf("a question opens again: %q", tt.Texts())
 	}
-	settingsTypePort(t, tt, "9000")
+	settingsTypePort(t, root, tt, "9000")
 	tsWaitText(t, tt, "Use port 9000?")
 	press(t, root, tt, "", i18n.TextIn(i18n.English, "webPortConfirmAction"))
 	settingsWaitCall(t, tt, f, `PUT /api/web {"port":9000}`)
@@ -391,13 +394,13 @@ func TestABusyPortKeepsTheComputersPort(t *testing.T) {
 	f := settingsServer(t)
 	f.busyPort = 9000
 	root, tt := settingsOnPort(t, f)
-	settingsTypePort(t, tt, "9000")
+	settingsTypePort(t, root, tt, "9000")
 	tsWaitText(t, tt, "Use port 9000?")
 	press(t, root, tt, "", i18n.TextIn(i18n.English, "webPortConfirmAction"))
 	why := "Port 9000 cannot be used: listen tcp :9000: bind: address already in use"
 	tsWaitText(t, tt, why)
 	tsShot(t, tt, "settings-port-busy")
-	if got := settingsPortField(t, root); got != "8443" {
+	if got := settingsPortField(t, root, tt); got != "8443" {
 		t.Errorf("the field holds %q after the refusal, want the computer's port", got)
 	}
 	if session := root.Service().Status().Session; session == app.NeedsPairing {
@@ -407,7 +410,7 @@ func TestABusyPortKeepsTheComputersPort(t *testing.T) {
 		t.Errorf("the refusal is said twice: %q", snacks)
 	}
 	// What is typed next takes the reason away.
-	settingsTypePort(t, tt, "9001")
+	settingsTypePort(t, root, tt, "9001")
 	tsWaitText(t, tt, "Use port 9001?")
 	if tsHas(tt, why) {
 		t.Errorf("the reason of the port before stays: %q", tt.Texts())
@@ -429,17 +432,18 @@ func TestABusyPortIsSaidInTheLanguageOfThePhone(t *testing.T) {
 			f := settingsServer(t)
 			f.busyPort, f.busyCoded = 9000, true
 			root, tt := settingsOnPort(t, f)
-			settingsTypePort(t, tt, "9000")
+			settingsTypePort(t, root, tt, "9000")
 			tsWaitText(t, tt, "Use port 9000?")
-			i18n.SetLanguage(tc.language)
+			// The question that is open says its texts again in the language.
+			setLanguage(tc.language)
 			tsWaitText(t, tt, i18n.TextIn(tc.language, "webPortConfirmAction"))
 			press(t, root, tt, "", i18n.TextIn(tc.language, "webPortConfirmAction"))
 			tsWaitText(t, tt, tc.want)
 			tsShot(t, tt, "settings-port-busy-"+string(tc.language))
 			field := ""
-			for _, n := range root.env.Reg.Nodes() {
+			for _, n := range nodes(root, tt) {
 				if n.Role == kit.RoleTextField && n.Name == i18n.TextIn(tc.language, "settingsWebPort") {
-					field = n.Value()
+					field = (textField{t: t, tt: tt, node: n}).Value()
 				}
 			}
 			if field != "8443" {
@@ -464,7 +468,7 @@ func TestAListOfTheConfigurationIsOnlyReset(t *testing.T) {
 	tsWaitText(t, tt, "Quit")
 	tsWaitText(t, tt, "path.preserve")
 	// The configuration is below the other sections, which the page scrolls past.
-	tt.Scroll(240, 450, 0, 3000)
+	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 3000)
 	tsSettle(tt)
 	tsWaitText(t, tt, "[/opt/corp/bin]\nSet in config.yaml.")
 	if err := tt.Click("Actions"); err != nil {
@@ -486,7 +490,7 @@ func TestTheConfigurationEditSavesEvenAnEmptyValue(t *testing.T) {
 	settingsWaitSections(t, tt)
 	tsWaitText(t, tt, "proxy.url")
 	// The configuration is below the other sections, which the page scrolls past.
-	tt.Scroll(240, 450, 0, 3000)
+	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 3000)
 	tsSettle(tt)
 	tsShot(t, tt, "settings-config")
 	if err := tt.Click("Actions"); err != nil {
@@ -511,7 +515,7 @@ func TestTheApplicationLanguageIsSentToTheComputer(t *testing.T) {
 	settingsWaitLoaded(t, root)
 	settingsWaitSections(t, tt)
 	tsWaitText(t, tt, "Application language")
-	tt.Scroll(240, 450, 0, 600)
+	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 600)
 	tsSettle(tt)
 	// The first "简体中文" is the application's; the screens' one is further down.
 	if err := tt.Click("简体中文"); err != nil {
@@ -524,14 +528,125 @@ func TestTheApplicationLanguageIsSentToTheComputer(t *testing.T) {
 
 func TestTheScreenLanguageIsSavedOnThePhoneAndAppliedAtOnce(t *testing.T) {
 	f := settingsServer(t)
-	root, _ := settingsWindow(t, f)
-	var preference = i18n.PreferenceSystem
-	root.settingsSetScreenLanguage(kit.Ctx{}, &preference, i18n.PreferenceChinese)
-	if preference != i18n.PreferenceChinese || i18n.Current() != i18n.Chinese {
+	root, tt := settingsWindow(t, f)
+	tsWaitText(t, tt, i18n.TextIn(i18n.English, "phoneThisPhone"))
+	preference := ui.NewSignal(i18n.PreferenceSystem)
+	root.settingsSetScreenLanguage(kit.Ctx{Env: root.env}, preference, i18n.PreferenceChinese)
+	tt.Frame()
+	if preference.Peek() != i18n.PreferenceChinese || i18n.Current() != i18n.Chinese {
 		t.Errorf("the screens answer %s after the choice of zh, want zh", i18n.Current())
+	}
+	if !tt.HasExactText(i18n.TextIn(i18n.Chinese, "phoneThisPhone")) || tt.HasExactText(i18n.TextIn(i18n.English, "phoneThisPhone")) {
+		t.Errorf("the screens do not say their texts in zh at once: %q", tt.Texts())
 	}
 	if got := loadUILanguage(); got != i18n.PreferenceChinese {
 		t.Errorf("the saved preference is %q, want zh", got)
+	}
+}
+
+// The language of the screens changes in place, as the person chooses it in the
+// settings: the page says its texts in the language at once, and keeps what the person
+// did on it, the place that it is scrolled to, the port that they typed and did not
+// send, with what is wrong with it, and the focus on their choice. Nothing of the page
+// goes, and nothing is made anew. The page has no row that opens; the shells of the
+// overview keep theirs open (TestAShellWhoseLineCallsVfoxByAnUnknownNameSaysSo).
+func TestAChangeOfLanguageKeepsWhatThePersonDid(t *testing.T) {
+	f := settingsServer(t)
+	settingsListening(f)
+	root, tt := settingsWindow(t, f)
+	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
+	settingsWaitLoaded(t, root)
+	settingsWaitSections(t, tt)
+	// The toolkit hears of the language once the choice is taken, as mygo.App.WhenReady
+	// has it.
+	told := ""
+	previous := tellToolkit
+	tellToolkit = func(tag string) { told = tag }
+	t.Cleanup(func() { tellToolkit = previous })
+	find := func(what string, match func(n *kit.Node) bool) []*kit.Node {
+		t.Helper()
+		var found []*kit.Node
+		for _, n := range nodes(root, tt) {
+			if match(n) {
+				found = append(found, n)
+			}
+		}
+		if len(found) == 0 {
+			t.Fatalf("no %s; the frame shows %q", what, tt.Texts())
+		}
+		return found
+	}
+	english := func(key string) string { return i18n.TextIn(i18n.English, key) }
+	header := find("title of the group of the phone", func(n *kit.Node) bool {
+		return n.Role == kit.RoleText && n.Text == english("phoneThisPhone")
+	})[0]
+	// A port that the person typed and did not send, which is none: the field says why.
+	port := find("field of the port", func(n *kit.Node) bool {
+		return n.Role == kit.RoleTextField && n.Name == english("settingsWebPort")
+	})[0]
+	fillNode(t, tt, port, "80", false)
+	tsWaitText(t, tt, english("phoneSetPortRange"))
+	// Down to the language of the screens, whose choice of Chinese is the second on the
+	// page, after the application's.
+	choices := find("choice of Chinese", func(n *kit.Node) bool { return n.Role == kit.RoleButton && n.Name == chineseName })
+	if len(choices) != 2 {
+		t.Fatalf("the settings have %d choices of Chinese, want the application's and the screens'", len(choices))
+	}
+	choice := choices[1]
+	top := header.El.Bounds().Y
+	choice.El.ScrollIntoView(ui.ScrollIntoViewOptions{Align: mygostyle.Center})
+	tsSettle(tt)
+	scrolled := header.El.Bounds().Y
+	if scrolled >= top {
+		t.Fatalf("the settings did not scroll down to the language: their first title went from %v to %v", top, scrolled)
+	}
+	before := nodes(root, tt)
+	made := tt.Stats().Made
+	clickNode(t, tt, choice)
+	tsSettle(tt)
+	if told != chineseTag {
+		t.Fatalf("the toolkit was told %q, want %s", told, chineseTag)
+	}
+	tt.SetLocale(told)
+	tsSettle(tt)
+
+	if i18n.Current() != i18n.Chinese {
+		t.Fatalf("the screens answer %s after the choice of Chinese", i18n.Current())
+	}
+	checkLeftovers(t, tt, i18n.English)
+	for _, key := range []string{"phoneThisPhone", "phoneSetUILanguage", "settingsWebPort", "phoneSetPortRange"} {
+		if !tt.HasExactText(i18n.TextIn(i18n.Chinese, key)) {
+			t.Errorf("the settings do not say %s in Chinese: %q", key, tt.Texts())
+		}
+	}
+	after := map[uint64]*kit.Node{}
+	for _, n := range nodes(root, tt) {
+		after[n.El.ID()] = n
+	}
+	for _, n := range before {
+		if now, ok := after[n.El.ID()]; !ok || !n.El.Valid() {
+			t.Errorf("the %s %q went with the change of language", n.Role, cmp.Or(n.Name, n.Text))
+		} else {
+			delete(after, n.El.ID())
+			if n.El == header.El && now.Text != i18n.TextIn(i18n.Chinese, "phoneThisPhone") {
+				t.Errorf("the first title of the settings says %q", now.Text)
+			}
+			if n.El == port.El && now.Text != "80" {
+				t.Errorf("the field of the port holds %q, want the 80 that was typed", now.Text)
+			}
+		}
+	}
+	for _, n := range after {
+		t.Errorf("the %s %q came with the change of language", n.Role, cmp.Or(n.Name, n.Text))
+	}
+	if more := tt.Stats().Made - made; more != 0 {
+		t.Errorf("the change of language made %d elements", more)
+	}
+	if y := header.El.Bounds().Y; y != scrolled {
+		t.Errorf("the settings went from %v to %v with the change of language", scrolled, y)
+	}
+	if !choice.El.Focused() {
+		t.Error("the choice of Chinese lost the focus with the change of language")
 	}
 }
 

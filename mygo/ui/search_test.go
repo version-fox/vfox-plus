@@ -56,7 +56,7 @@ func (ta *testApp) backspace(count int) {
 func TestTheSearchFieldOfTheToolchainKeepsTheFocusWhileNothingMatches(t *testing.T) {
 	ta := defaultApp(t)
 	ta.button("Toolchain")
-	query := func() string { return ta.app.pages.sdksQuery }
+	query := func() string { return ta.app.pages.sdksQuery.Peek() }
 	ta.clickInto(ta.field("Search installed plugins"))
 
 	// "nodejs" matches, and every letter after it matches nothing.
@@ -82,8 +82,8 @@ func TestTheSearchFieldOfTheToolchainKeepsTheFocusWhileNothingMatches(t *testing
 	}
 	ta.mustText("No plugin matches “zqxw”.")
 	// The field is the one that was there: it holds the query and shows the button that clears it.
-	if field := ta.field("Search installed plugins"); field.Value() != "zqxw" {
-		t.Errorf("the field holds %q", field.Value())
+	if field := ta.field("Search installed plugins"); field.Text != "zqxw" {
+		t.Errorf("the field holds %q", field.Text)
 	}
 }
 
@@ -93,7 +93,7 @@ func TestTheSearchFieldOfThePluginRegistryKeepsTheFocusWhileNothingMatches(t *te
 	ta.openRegistry()
 	ta.until("the registry", func() bool { return ta.app.model().Registry.HasValue() })
 	ta.settle()
-	query := func() string { return ta.app.pages.pluginsQuery }
+	query := func() string { return ta.app.pages.pluginsQuery.Peek() }
 	ta.clickInto(ta.field("Search plugins"))
 
 	if typed, ok := ta.typeEach("zqxw", query); !ok {
@@ -132,7 +132,7 @@ func TestTheSearchFieldOfThePluginRegistryKeepsTheFocusWhileItLoads(t *testing.T
 	if ta.app.model().Registry.HasValue() {
 		t.Fatal("the registry loaded before the test let it")
 	}
-	query := func() string { return ta.app.pages.pluginsQuery }
+	query := func() string { return ta.app.pages.pluginsQuery.Peek() }
 	ta.snapshot("plugins-loading")
 	ta.clickInto(ta.field("Search plugins"))
 	if typed, ok := ta.typeEach("dot", query); !ok {
@@ -147,7 +147,7 @@ func TestTheSearchFieldOfThePluginRegistryKeepsTheFocusWhileItLoads(t *testing.T
 	if typed, ok := ta.typeEach("ne", query); !ok {
 		t.Fatalf("the field lost the focus after the registry loaded, and %q: it holds %q", typed, query())
 	}
-	if got := ta.field("Search plugins").Value(); got != "dotne" {
+	if got := ta.field("Search plugins").Text; got != "dotne" {
 		t.Errorf("the field holds %q", got)
 	}
 }

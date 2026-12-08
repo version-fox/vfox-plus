@@ -21,18 +21,11 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
-
-// pluginsAddForm is what the add dialog keeps while it is open: the address of the
-// source, and the alias that names the plugin, which is optional.
-type pluginsAddForm struct {
-	source string
-	alias  string
-}
 
 // pluginsOpenAdd opens the dialog that adds a plugin, as the web interface does: from the
 // address of its source, with an optional alias, or from a file that the user chooses with
@@ -41,77 +34,85 @@ type pluginsAddForm struct {
 // the computer checks the rest. The dialog stays until the computer takes the plugin, and
 // says why where it does not.
 func (r *Root) pluginsOpenAdd(env *kit.Env) {
-	form := &pluginsAddForm{}
-	call := &dialogCall{}
 	r.showDialog(env, "pluginAdd", func(c kit.Ctx, close func()) kit.DialogSpec {
-		state := call.poll()
-		if state.done || state.dismissed {
-			close()
-		}
+		// The address of the source, and the alias that names the plugin, which is optional.
+		source, alias := ui.NewSignal(""), ui.NewSignal("")
+		call := newDialogCall()
+		call.close = close
 		submit := func() {
-			source := strings.TrimSpace(form.source)
+			source := strings.TrimSpace(source.Peek())
 			if source == "" {
 				return
 			}
-			alias := strings.TrimSpace(form.alias)
+			alias := strings.TrimSpace(alias.Peek())
 			r.submit(call, func(ctx context.Context) error {
 				_, err := r.Service().AddPlugin(ctx, source, alias)
 				return err
 			})
 		}
-		choose := func() { r.pluginsUploadFile(call, strings.TrimSpace(form.alias)) }
+		choose := func() { r.pluginsUploadFile(call, strings.TrimSpace(alias.Peek())) }
 		return kit.DialogSpec{
-			Icon:    "add",
-			Title:   i18n.Text("phoneAddPluginTitle"),
-			OnClose: call.leave,
+			Icon:      "add",
+			TitleFunc: msg("phoneAddPluginTitle"),
+			OnClose:   call.leave,
 			Content: func() {
-				ui.Column(c.Context).Gap(12).Children(func() {
-					kit.TextField(c, kit.TextFieldSpec{
-						ID:          "source",
-						Label:       i18n.Text("phoneSourceUrl"),
-						Hint:        addressHint,
-						Text:        &form.source,
-						Error:       state.problem,
-						LeadingIcon: "link",
-						AutoFocus:   true,
-						Keyboard:    ui.KeyboardURL,
-						OnChange:    func(string) { call.edited() },
-						OnSubmit:    func(string) { submit() },
+				ui.Column().Style(s.Gap(12)).Children(func() {
+					kit.TextField(c, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID:          "source",
+							Label:       tr("phoneSourceUrl"),
+							Hint:        addressHint,
+							Text:        source,
+							Error:       call.problem.Get(),
+							LeadingIcon: "link",
+							AutoFocus:   true,
+							Keyboard:    ui.KeyboardURL,
+							OnChange:    func(string) { call.edited() },
+							OnSubmit:    func(string) { submit() },
+						}
 					})
-					kit.TextField(c, kit.TextFieldSpec{
-						ID:       "alias",
-						Label:    i18n.Text("phoneAliasLabel"),
-						Text:     &form.alias,
-						OnChange: func(string) { call.edited() },
-						OnSubmit: func(string) { submit() },
+					kit.TextField(c, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID:       "alias",
+							Label:    tr("phoneAliasLabel"),
+							Text:     alias,
+							OnChange: func(string) { call.edited() },
+							OnSubmit: func(string) { submit() },
+						}
 					})
-					kit.Label(c, i18n.Text("phoneUploadAdd"), kit.Type(kit.LabelLarge), c.Colors().OnSurfaceVariant)
-					kit.Button(c, kit.ButtonSpec{
-						ID:       "chooseFile",
-						Kind:     kit.TonalButton,
-						Label:    i18n.Text("phoneChooseFile"),
-						Icon:     "folder",
-						Disabled: state.busy,
-						OnClick:  choose,
+					kit.Label(c, msg("phoneUploadAdd"), kit.Type(kit.LabelLarge), c.Colors().OnSurfaceVariant)
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID:       "chooseFile",
+							Kind:     kit.TonalButton,
+							Label:    tr("phoneChooseFile"),
+							Icon:     "folder",
+							Disabled: call.busy.Get(),
+							OnClick:  choose,
+						}
 					})
 					// A file may take a while to send.
-					if state.busy {
-						kit.WavyProgress(c, kit.WavySpec{ID: "adding", Indeterminate: true, Label: i18n.Text("loading")})
-					}
+					ui.Show(call.busy, func() {
+						kit.WavyProgress(c, func() kit.WavySpec { return kit.WavySpec{ID: "adding", Indeterminate: true, Label: tr("loading")} })
+					})
 				})
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: i18n.Text("actionCancel"), OnClick: close})
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: tr("actionCancel"), OnClick: close}
+					})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{
-						ID:       "add",
-						Kind:     kit.FilledButton,
-						Label:    i18n.Text("pluginsCustomConfirm"),
-						Icon:     "add",
-						Disabled: strings.TrimSpace(form.source) == "" || state.busy,
-						OnClick:  submit,
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID:       "add",
+							Kind:     kit.FilledButton,
+							Label:    tr("pluginsCustomConfirm"),
+							Icon:     "add",
+							Disabled: strings.TrimSpace(source.Get()) == "" || call.busy.Get(),
+							OnClick:  submit,
+						}
 					})
 				},
 			},
@@ -152,7 +153,7 @@ func (r *Root) pluginsUploadFile(call *dialogCall, alias string) {
 // a file and not by its extension, and it knows no type for a .lua script, so the filter of
 // .zip and .lua would hide the scripts. The service checks the name of the file instead.
 func pickPluginFile(context.Context) (string, error) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: i18n.Text("phoneChooseFile")})
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: tr("phoneChooseFile")})
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}

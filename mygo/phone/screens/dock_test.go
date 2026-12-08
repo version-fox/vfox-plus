@@ -129,7 +129,7 @@ func dockFixture(t *testing.T) (*tsFake, *Root, *ui.Tester) {
 	f.tsSetTasks(running, tsTask(5, remote.OperationInstall, "nodejs", "24", remote.TaskQueued))
 	root := tsRoot(t, f)
 	root.App().SetSession(root.seen)
-	return f, root, ui.NewTester(root.View, 480, 900)
+	return f, root, newTester(t, root, 480, 900)
 }
 
 func TestTheDockIsOnEveryPageButTheOverviewAndTheTasks(t *testing.T) {
@@ -203,10 +203,10 @@ func TestWhatTheDockDoesNotSayIsSaidInAMessage(t *testing.T) {
 	third := tsTask(6, remote.OperationInstall, "deno", "2", remote.TaskRunning)
 	f.tsSetTasks(first, second, third)
 	root := tsRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.App().SetSession(root.seen)
 	root.App().SelectTab(app.TabToolchain)
-	tsWaitUntil(t, tt, "the window to record the running tasks", func() bool { return root.tasks.looked })
+	tsWaitUntil(t, tt, "the window to record the running tasks", func() bool { return root.watch.looked })
 	f.tsSetStatus(5, remote.TaskFailed)
 	root.Service().Refresh()
 	tsWaitText(t, tt, "disk full")
@@ -236,7 +236,7 @@ func TestAFailureStaysOnTheDockUntilItIsSeen(t *testing.T) {
 	root := tsRoot(t, f)
 	root.App().SetSession(root.seen)
 	root.App().SelectTab(app.TabToolchain)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	tsWaitText(t, tt, "Install go@1.24 failed")
 	if !tsHas(tt, "disk full") {
 		t.Errorf("the dock does not say why the task failed; the frame shows %q", tt.Texts())
@@ -280,8 +280,8 @@ func TestAPageWithTheDockSaysNoMessageOfATaskThatEnds(t *testing.T) {
 	root := tsRoot(t, f)
 	root.App().SetSession(root.seen)
 	root.App().SelectTab(app.TabSettings)
-	tt := ui.NewTester(root.View, 480, 900)
-	tsWaitUntil(t, tt, "the window to record the running task", func() bool { return root.tasks.looked })
+	tt := newTester(t, root, 480, 900)
+	tsWaitUntil(t, tt, "the window to record the running task", func() bool { return root.watch.looked })
 	tsWaitText(t, tt, "Running")
 	f.tsSetStatus(9, remote.TaskFailed)
 	root.Service().Refresh()
@@ -326,8 +326,8 @@ func TestSnackBarsStayAboveTheDock(t *testing.T) {
 	root.App().SelectTab(app.TabOverview)
 	tsSettle(tt)
 	tsSettle(tt)
-	if root.env.SnackbarRoom != 0 {
-		t.Errorf("a page without a dock leaves %v dp under the snack bars", root.env.SnackbarRoom)
+	if root.env.SnackbarRoom.Peek() != 0 {
+		t.Errorf("a page without a dock leaves %v dp under the snack bars", root.env.SnackbarRoom.Peek())
 	}
 }
 
@@ -341,23 +341,21 @@ func TestADockThatStandsStillDrawsNoMoreFrames(t *testing.T) {
 	}
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	frames := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		frames++
-		root.View(c)
-	}, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	// A page that loads moves, so the tab is read first.
 	sdkWaitText(t, tt, "Install go@1.24 failed")
 	sdkWaitText(t, tt, "2 versions")
 	sdkSettle(tt)
 	sdkSettle(tt)
-	if root.env.SnackbarRoom <= 0 {
+	if root.env.SnackbarRoom.Peek() <= 0 {
 		t.Fatal("the dock leaves no room under the snack bars")
 	}
-	before := frames
-	tt.Frame()
-	if drawn := frames - before; drawn > 3 {
-		t.Errorf("%d frames were drawn for one", drawn)
+	before := tt.Stats().Frames
+	for range 3 {
+		tt.Frame()
+	}
+	if drawn := tt.Stats().Frames - before; drawn > 0 || tt.FrameRequested() {
+		t.Errorf("%d frames did work at rest, and the window asks for more: %v", drawn, tt.FrameRequested())
 	}
 }
 

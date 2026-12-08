@@ -52,7 +52,7 @@ func (ta *testApp) deviceSend(session, method, path, body string) (int, string) 
 // before, and the device reads what they chose.
 func TestTheDesktopChangesTheProgramThatRunsWhichAPairedDeviceDoesNot(t *testing.T) {
 	ta := newTestApp(t, testsupport.FixtureRunner(), windowWidth, 3000, settings.NewMemorySettingsStore(settings.DefaultSettings()))
-	ta.desktop.chosen = "/usr/local/bin/vfox"
+	ta.desktop.choose("/usr/local/bin/vfox")
 	ta.start()
 	ta.updateSettings(func(s *settings.AppSettings) { s.WebRemote, s.WebPort = true, testsupport.FreePort(t) })
 	ta.waitFor("other devices", func(status pair.Status) bool { return status.Remote })

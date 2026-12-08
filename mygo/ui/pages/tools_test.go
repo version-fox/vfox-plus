@@ -18,6 +18,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/i18n"
@@ -26,15 +27,20 @@ import (
 )
 
 // fakeRows is the computer of the rows of the tests: the tasks that work on its tools, by
-// the name of their plugin, and what the buttons of the rows asked for.
+// the name of their plugin, which the rows follow as they follow the state of an application, and what the buttons of the
+// rows asked for.
 type fakeRows struct {
-	tasks map[string]pages.TaskInfo
+	tasks *ui.Signal[map[string]pages.TaskInfo]
 	// asked are the actions of the rows, in the order of the clicks.
 	asked []string
 }
 
+func newRows(tasks map[string]pages.TaskInfo) *fakeRows {
+	return &fakeRows{tasks: ui.NewSignalFunc(tasks, nil)}
+}
+
 func (r *fakeRows) Task(folder string, tool pages.Tool) (pages.TaskInfo, bool) {
-	task, ok := r.tasks[tool.Sdk]
+	task, ok := r.tasks.Get()[tool.Sdk]
 	return task, ok
 }
 
@@ -67,12 +73,12 @@ var projectTools = []pages.Tool{
 // toolsWindow draws the rows of the tools of the project /work/app.
 func toolsWindow(t *testing.T, text pages.Text, rows *fakeRows) *ui.Tester {
 	t.Helper()
-	tt := window(t, false, func(k kit.Ctx) {
-		ui.Column(k.Context).Padding(16).Children(func() {
+	tt, _ := window(t, false, func(k kit.Ctx) {
+		ui.Column().Style(s.Padding(16)).Children(func() {
 			pages.ToolList(k, text, rows, "/work/app", projectTools, false)
 		})
 	})
-	tt.SetSize(560, 900)
+	tt.Resize(560, 900)
 	tt.Frame()
 	return tt
 }
@@ -80,9 +86,9 @@ func toolsWindow(t *testing.T, text pages.Text, rows *fakeRows) *ui.Tester {
 // The rows say how vfox answers each tool and offer what puts it right, with the names
 // that the web interface gives their buttons, and their buttons go where the row says.
 func TestTheRowsOfAProjectSayAndOfferWhatPutsEachToolRight(t *testing.T) {
-	rows := &fakeRows{tasks: map[string]pages.TaskInfo{
+	rows := newRows(map[string]pages.TaskInfo{
 		"deno": task(9, pages.Running, "Install deno@2", "", 0.42),
-	}}
+	})
 	tt := toolsWindow(t, textIn(t, i18n.English), rows)
 	for _, want := range []string{
 		"maven 3.9.16", "Uses 3.9.16", "java 21", "Installed: 21.0.8-tem, 21.0.7-tem", "Use 21.0.8-tem", "nodejs 24",
@@ -138,7 +144,7 @@ func TestTheRowsOfAProjectSayAndOfferWhatPutsEachToolRight(t *testing.T) {
 // In Chinese, the installed versions that stand for the one that is written are a list of
 // the language, as in the web interface.
 func TestTheRowsOfAProjectSayTheirListsInTheWayOfTheLanguage(t *testing.T) {
-	tt := toolsWindow(t, textIn(t, i18n.SimplifiedChinese), &fakeRows{})
+	tt := toolsWindow(t, textIn(t, i18n.SimplifiedChinese), newRows(nil))
 	for _, want := range []string{"已装：21.0.8-tem、21.0.7-tem", "使用 21.0.8-tem", "安装", "未安装", "插件未添加"} {
 		if !shows(tt, want) {
 			t.Errorf("the rows do not say %q in Chinese: %s", want, showing(tt))
@@ -164,7 +170,7 @@ func TestTheProgressOfATaskSaysItInTheWordsOfTheDock(t *testing.T) {
 		{task(1, pages.Running, "Install deno@2", "", 0.5), "Downloading 50%"},
 	} {
 		cancelled := 0
-		tt := window(t, false, func(k kit.Ctx) {
+		tt, _ := window(t, false, func(k kit.Ctx) {
 			pages.TaskProgress(k, text, tc.task, func() { cancelled++ })
 		})
 		tt.Frame()
@@ -174,5 +180,121 @@ func TestTheProgressOfATaskSaysItInTheWordsOfTheDock(t *testing.T) {
 		if err := tt.Click("Cancel"); err != nil || cancelled != 1 {
 			t.Errorf("Click(Cancel): %v, %d cancelled", err, cancelled)
 		}
+	}
+}
+
+// The progress of a task that goes on follows it, where it is: the person who points at its button, or holds the focus
+// on it, does not lose it as the task says how far it has come.
+func TestTheProgressOfATaskFollowsTheTaskWhereItIs(t *testing.T) {
+	text := textIn(t, i18n.English)
+	info := ui.NewSignal(task(1, pages.Queued, "Install deno@2", "", -1))
+	tt, _ := window(t, false, func(k kit.Ctx) {
+		pages.TaskProgress(k, text, info.Get, func() {})
+	})
+	tt.Frame()
+	if err := tt.Focus("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		task pages.TaskInfo
+		want string
+	}{
+		{task(1, pages.Running, "Install deno@2", "", -1), "Running"},
+		{task(1, pages.Running, "Install deno@2", "", 0.25), "Downloading 25%"},
+		{task(1, pages.Running, "Install deno@2", "", 0.5), "Downloading 50%"},
+	} {
+		info.Set(step.task)
+		tt.Frame()
+		if !shows(tt, step.want) {
+			t.Errorf("the progress of %+v does not say %q: %s", step.task, step.want, showing(tt))
+		}
+		if !tt.Focused("Cancel") {
+			t.Errorf("the button of the progress lost the focus at %q", step.want)
+		}
+	}
+}
+
+// The rows of the tools follow the tasks that work on them and the tools themselves: a row whose tool a task installs
+// says how far it has come, and offers what puts the tool right once it is done; the row of a tool whose plugin is added
+// opens it and has its menu. A row stays as it changes: the focus on the button that cancels a task stays while the task
+// goes on.
+func TestTheRowsOfAProjectFollowTheirTasksAndTheirTools(t *testing.T) {
+	text := textIn(t, i18n.English)
+	rows := newRows(nil)
+	tools := ui.NewSignalFunc([]pages.Tool{
+		{Sdk: "nodejs", Required: "24", Plugin: true},
+		{Sdk: "golang", Required: "1.27.0"},
+	}, nil)
+	tt, _ := window(t, false, func(k kit.Ctx) {
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			pages.ToolList(k, text, rows, "/work/app", tools.Get, false)
+		})
+	})
+	tt.Resize(560, 900)
+	tt.Frame()
+	// Both tools are missing, and both rows offer to install them.
+	installs := func() int {
+		n := 0
+		for _, text := range tt.Texts() {
+			if text == "Install" {
+				n++
+			}
+		}
+		return n
+	}
+	if installs() != 2 || !shows(tt, "Plugin not added") {
+		t.Fatalf("the rows do not offer the installation of both tools, or say that golang has no plugin: %s", showing(tt))
+	}
+	// A task installs nodejs, and says how far it has come.
+	installing := func(progress float64) {
+		rows.tasks.Set(map[string]pages.TaskInfo{"nodejs": task(3, pages.Running, "Install nodejs@24", "", progress)})
+		tt.Frame()
+	}
+	installing(-1)
+	if !shows(tt, "Running") || installs() != 1 {
+		t.Fatalf("the row of the tool that a task installs does not say so: %s", showing(tt))
+	}
+	if err := tt.Focus("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	for _, progress := range []float64{0.1, 0.5, 0.9} {
+		installing(progress)
+		if !tt.Focused("Cancel") {
+			t.Errorf("the button that cancels the task lost the focus at %v", progress)
+		}
+	}
+	if !shows(tt, "Downloading 90%") {
+		t.Errorf("the row does not say how far the task has come: %s", showing(tt))
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	// It is done: the version is in effect, and the row has its mark.
+	rows.tasks.Set(nil)
+	tools.Set([]pages.Tool{
+		{Sdk: "nodejs", Required: "24", Current: "24.11.0", Plugin: true},
+		{Sdk: "golang", Required: "1.27.0"},
+	})
+	tt.Frame()
+	if shows(tt, "Downloading 90%") || installs() != 1 || !shows(tt, "Uses 24.11.0") {
+		t.Errorf("the row of a tool in effect still says the task, or offers it: %s", showing(tt))
+	}
+	// The plugin of golang is added: its row opens it, and has its menu. Before, a click on it does nothing, which the
+	// actions that the rows asked for say at the end.
+	_ = tt.Click("golang 1.27.0")
+	tools.Set([]pages.Tool{
+		{Sdk: "nodejs", Required: "24", Current: "24.11.0", Plugin: true},
+		{Sdk: "golang", Required: "1.27.0", Plugin: true},
+	})
+	tt.Frame()
+	if err := tt.Click("golang 1.27.0"); err != nil {
+		t.Errorf("the row of a tool whose plugin is added does not open it: %v; %s", err, showing(tt))
+	}
+	if _, ok := tt.Find("Actions: golang"); !ok {
+		t.Errorf("the row of a tool whose plugin is added has no menu: %s", showing(tt))
+	}
+	want := []string{"cancel Install nodejs@24", "open golang"}
+	if !slices.Equal(rows.asked, want) {
+		t.Errorf("the rows asked for %q, want %q", rows.asked, want)
 	}
 }

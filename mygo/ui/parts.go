@@ -18,6 +18,7 @@ import (
 	"errors"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
@@ -28,45 +29,75 @@ import (
 )
 
 // errorView explains an error in the middle of the space, with a button that
-// tries again.
-func (a *App) errorView(k kit.Ctx, title string, err error, retry func()) {
+// tries again. It follows the title and the error, which it reads in a binding.
+func (a *App) errorView(k kit.Ctx, title func() string, err func() error, retry func()) {
 	var actions []func()
 	if retry != nil {
 		actions = append(actions, func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "retry", Kind: kit.TonalButton, Icon: "retry", Label: a.T("actionRetry"), OnClick: retry,
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "retry", Kind: kit.TonalButton, Icon: "retry", Label: a.T("actionRetry"), OnClick: retry}
 			})
 		})
 	}
-	kit.StatusMessage(k, kit.StatusSpec{
-		Icon: "error", Shape: shapes.ShapeSoftBurst, IsError: true, Title: title, Body: describeError(err), Actions: actions,
+	kit.StatusMessage(k, func() kit.StatusSpec {
+		body := ""
+		if failure := err(); failure != nil {
+			body = describeError(failure)
+		}
+		return kit.StatusSpec{
+			Icon: "error", Shape: shapes.ShapeSoftBurst, IsError: true, Title: title(), Body: body, Actions: actions,
+		}
 	})
 }
 
-// loadingView shows that something is loading, in the middle of the space.
-func (a *App) loadingView(k kit.Ctx, label string) {
-	accessible := label
-	if accessible == "" {
-		accessible = a.T("loading")
-	}
-	kit.LoadingMessage(k, label, accessible)
+// loadingView shows that something is loading, in the middle of the space, with label, or a
+// generic one where label says nothing.
+func (a *App) loadingView(k kit.Ctx, label func() string) {
+	kit.LoadingMessage(k, label, func() string {
+		if text := label(); text != "" {
+			return text
+		}
+		return a.T("loading")
+	})
 }
 
 // loadingOrError shows the error when there is one, and else that something is
 // loading.
-func (a *App) loadingOrError(k kit.Ctx, title string, err error, retry func()) {
-	if err != nil {
+func (a *App) loadingOrError(k kit.Ctx, title func() string, err func() error, retry func()) {
+	mui.Show(func() bool { return err() != nil }, func() {
 		a.errorView(k, title, err, retry)
-		return
-	}
-	a.loadingView(k, "")
+	}, func() {
+		a.loadingView(k, func() string { return "" })
+	})
 }
 
-// refreshButton is the icon button that loads a resource again.
-func (a *App) refreshButton(k kit.Ctx, id string, loading bool, refresh func()) {
-	kit.IconButton(k, kit.IconButtonSpec{
-		ID: id, Icon: "refresh", Tooltip: a.T("actionRefresh"), Disabled: loading, OnClick: refresh,
+// refreshButton is the icon button that loads a resource again, which is disabled while loading says that it loads.
+func (a *App) refreshButton(k kit.Ctx, id string, loading func() bool, refresh func()) {
+	kit.IconButton(k, func() kit.IconButtonSpec {
+		return kit.IconButtonSpec{ID: id, Icon: "refresh", Tooltip: a.T("actionRefresh"), Disabled: loading(), OnClick: refresh}
 	})
+}
+
+// listWidth is the width of a List of mygo, which its rows take as their own (wide). mygo measures a row of a List at the
+// width that what the row holds fits in, and places the row after it by that height, where it lays the row out as wide as
+// the list: a row whose text breaks inside a word, as a long version name in large text or a line of the output of a task,
+// was measured with a line fewer than it has, and the row after it was drawn over its last line; a row narrower than the
+// list, with lines more, which left a gap under it. A row as wide as the list is measured as it is laid out.
+type listWidth struct{ size mui.Reader[mui.Size] }
+
+// sized has the rows follow the width of list. The list makes its rows as it lays them out, after the view that makes it.
+func (w *listWidth) sized(list interface{ Size() mui.Reader[mui.Size] }) { w.size = list.Size() }
+
+// wide holds what content makes in a row of the list, in a column as wide as the list once the list is laid out.
+func (w *listWidth) wide(content func()) {
+	mui.Column().Style(s.Width(func() s.Length {
+		if w.size != nil {
+			if width := w.size.Get().Width; width > 0 {
+				return s.Px(width)
+			}
+		}
+		return s.Auto
+	})).Children(content)
 }
 
 // avatar is the avatar of a plugin in a list.
@@ -78,13 +109,14 @@ func avatar(k kit.Ctx, name string, size float32) {
 // (core.ProjectMonogram) on a rounded square, in one of the colour pairs of the
 // avatars, which tells projects apart from one another and from plugins.
 func projectTile(k kit.Ctx, name string, size float32) {
-	projectTileMarked(k, name, size, kit.SeverityNone, mui.Color{})
+	projectTileMarked(k, name, size, kit.SeverityNone, kit.Color{})
 }
 
 // projectTileMarked is projectTile with the badge of a severity, in a ring of the colour that the tile stands on.
-func projectTileMarked(k kit.Ctx, name string, size float32, status kit.Severity, ground mui.Color) {
-	background, foreground := kit.AvatarColors(k.Colors(), name)
-	tile := mui.Box(k.Context).Size(size, size).Shrink(0).Radius(size * 0.3).Background(background).Center()
+func projectTileMarked(k kit.Ctx, name string, size float32, status kit.Severity, ground kit.Color) {
+	background, foreground := kit.AvatarColors(name)
+	tile := mui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(size*0.3), k.Background(background),
+		s.Align(s.Center), s.Justify(s.Center))
 	kit.Badge(k, tile, status, size, ground)
 	tile.Children(func() {
 		style := kit.Emph(kit.TitleMedium).WithSize(kit.ScaleSize(size * 0.36)).WithWeight(700)
@@ -110,6 +142,11 @@ func (a *App) runIn(model *state.EnvModel, command vfox.VfoxCommand, err error) 
 	}
 }
 
+// queueIn is runIn in the environment of model, for a command and the error of making it.
+func (a *App) queueIn(model *state.EnvModel) func(command vfox.VfoxCommand, err error) {
+	return func(command vfox.VfoxCommand, err error) { a.runIn(model, command, err) }
+}
+
 // describeError is the message of an error that the user can read.
 func describeError(err error) string {
 	var failure *vfox.VfoxError
@@ -119,13 +156,36 @@ func describeError(err error) string {
 	return err.Error()
 }
 
+// errorText is the message of err, empty for none: what a binding compares.
+func errorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return describeError(err)
+}
+
 // itoa formats a number.
 func itoa(value int) string { return strconv.Itoa(value) }
 
 // orQuestionMark is the text of a value that may be unknown.
-func orQuestionMark(value func() (string, bool)) string {
-	if text, ok := value(); ok {
+func orQuestionMark(text string, known bool) string {
+	if known {
 		return text
 	}
 	return "?"
 }
+
+// icon is the leading icon of an item of a list, in the colour of the content of the item.
+func icon(k kit.Ctx, name string) func(func() kit.Color) {
+	return func(foreground func() kit.Color) { kit.Icon(k, name, 24, foreground, 0) }
+}
+
+// blank is the leading space of an item that has no icon, which aligns its text
+// with the others.
+func blank(k kit.Ctx) func(func() kit.Color) {
+	return func(func() kit.Color) { kit.Gap(k, 24, 0) }
+}
+
+// scaled is a width in dp that follows the text scale of the system: what holds text is as wide as the text that it
+// holds. A binding follows it.
+func scaled(k kit.Ctx, width float32) float32 { return width * k.TextScale() }

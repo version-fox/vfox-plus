@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,7 +29,7 @@ type closingDialog struct {
 	*tested
 	// clicks counts how often the button of the dialog acted, and submits how often the Enter key of its field did.
 	clicks, submits int
-	text            string
+	text            *ui.Signal[string]
 	// x and y are where the pointer clicked last.
 	x, y float32
 }
@@ -36,25 +37,26 @@ type closingDialog struct {
 func newClosingDialog(t *testing.T) *closingDialog {
 	t.Helper()
 	d := &closingDialog{}
-	d.tested = newTested(t, 700, 500, func(c Ctx) {
-		Column(c).Fill().Children(func() {})
-		c.Env.LayoutDialogs(c)
-	})
 	// The other tests turn the springs off, which has a dialog gone at the next frame; a double click needs it on the screen.
-	d.tester.SetPreferences(ui.Preferences{ReduceMotion: false, TextScale: 1})
+	env := testEnv(t, false)
+	tester := newTester(t, env, func(Ctx) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, 700, 500, motionOptions(false))
+	tester.Frame()
+	d.tested = &tested{t: t, env: env, tester: tester}
 	return d
 }
 
 // open shows the dialog, and lets it arrive.
 func (d *closingDialog) open() {
 	d.t.Helper()
-	d.text = ""
+	d.text = ui.NewSignal("")
 	d.env.ShowDialog("save", func(c Ctx, closeDialog func()) DialogSpec {
 		return DialogSpec{
 			Title: "Add host",
 			Content: func() {
 				TextField(c, TextFieldSpec{
-					ID: "name", Label: "Name", Text: &d.text, AutoFocus: true,
+					ID: "name", Label: "Name", Text: d.text, AutoFocus: true,
 					OnSubmit: func(string) { d.submits++; closeDialog() },
 				})
 			},
@@ -68,6 +70,15 @@ func (d *closingDialog) open() {
 	d.mustText("Add host")
 }
 
+// mustFade holds that the dialog is still drawn as it fades out. What goes is no longer among the texts of the window that a
+// person acts on (ui.Tester.Texts), and is drawn until it is gone.
+func (d *closingDialog) mustFade() {
+	d.t.Helper()
+	if panel, ok := d.node(RoleDialog, "Add host"); !ok || !panel.Visible() {
+		d.t.Fatalf("the dialog is not drawn as it fades out: %+v", panel)
+	}
+}
+
 // add clicks the button of the dialog as a person does, in the middle of it.
 func (d *closingDialog) add() {
 	d.t.Helper()
@@ -76,14 +87,14 @@ func (d *closingDialog) add() {
 		d.t.Fatalf("no button %q (on screen %q)", "Add", d.tester.Texts())
 	}
 	d.x, d.y = button.Rect.X+button.Rect.W/2, button.Rect.Y+button.Rect.H/2
-	d.tester.ClickAt(d.x, d.y)
+	d.tester.ClickAt(ui.Point{X: d.x, Y: d.y})
 }
 
 // addAgain clicks where the pointer clicked last, as the second click of a double click does: the button is where it was, the
 // panel only fades.
 func (d *closingDialog) addAgain() {
 	d.t.Helper()
-	d.tester.ClickAt(d.x, d.y)
+	d.tester.ClickAt(ui.Point{X: d.x, Y: d.y})
 }
 
 // A dialog that is closing reacts to nothing. Its panel is on the screen while it fades out, about a quarter of a second, and a
@@ -95,7 +106,7 @@ func TestAClosingDialogReactsToNothing(t *testing.T) {
 		d.open()
 		d.add()
 		d.tester.Advance(100 * time.Millisecond)
-		d.mustText("Add host")
+		d.mustFade()
 		d.addAgain()
 		d.tester.Advance(time.Second)
 		if d.clicks != 1 {
@@ -111,7 +122,7 @@ func TestAClosingDialogReactsToNothing(t *testing.T) {
 		d.open()
 		d.tester.Key(0, ui.KeyEnter)
 		d.tester.Advance(60 * time.Millisecond)
-		d.mustText("Add host")
+		d.mustFade()
 		d.tester.Key(0, ui.KeyEnter)
 		d.tester.Advance(time.Second)
 		if d.submits != 1 {
@@ -167,12 +178,93 @@ func TestAClosingDialogDoesNotDim(t *testing.T) {
 	// The click has drawn the frame in which the dialog begins to close, and a little later it is still in the tree.
 	for _, wait := range []time.Duration{0, 16 * time.Millisecond} {
 		d.tester.Advance(wait)
-		d.mustText("Add host")
+		d.mustFade()
 		closing := d.tester.Image().RGBAAt(x, y)
 		for name, channels := range map[string][2]uint8{"red": {open.R, closing.R}, "green": {open.G, closing.G}, "blue": {open.B, closing.B}} {
 			if difference := int(channels[0]) - int(channels[1]); difference > 12 || difference < -12 {
 				t.Errorf("the %s of the panel is %d open and %d, %v after it began to close", name, channels[0], channels[1], wait)
 			}
 		}
+	}
+}
+
+// A dialog that follows its state draws the icon of the state, in the colour of an error for a failure, and hides its
+// actions while its state says so, as the dialog of a pairing does while it waits for the answer.
+func TestADialogFollowsItsState(t *testing.T) {
+	env := testEnv(t, false)
+	tester := newTester(t, env, func(Ctx) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, 700, 500, motionOptions(true))
+	h := &tested{t: t, env: env, tester: tester}
+	state := ui.NewSignal(DialogLive{Icon: "certificate"})
+	env.ShowDialog("pair", func(c Ctx, closeDialog func()) DialogSpec {
+		return DialogSpec{
+			Title: "Pair", Live: state.Get,
+			Actions: []func(){func() {
+				Button(c, ButtonSpec{ID: "close", Kind: TextButton, Label: "Close", OnClick: closeDialog})
+			}},
+		}
+	})
+	tester.Frame()
+	icon := func() (*Node, bool) {
+		for _, n := range h.nodes() {
+			if n.Role == RoleIcon && n.Modal {
+				return n, true
+			}
+		}
+		return nil, false
+	}
+	first, ok := icon()
+	if !ok || first.Name != "certificate" || !tester.HasText("Close") {
+		t.Fatalf("the dialog opens with %+v and the texts %q", first, tester.Texts())
+	}
+	state.Set(DialogLive{Icon: "error", IconError: true, NoActions: true})
+	tester.Frame()
+	failed, ok := icon()
+	if !ok || failed.Name != "error" || failed.Color == first.Color {
+		t.Errorf("the icon of a failure is %+v, where it was %+v", failed, first)
+	}
+	if tester.HasText("Close") {
+		t.Error("the actions show while the state hides them")
+	}
+	state.Set(DialogLive{Icon: "certificate"})
+	tester.Frame()
+	if !tester.HasText("Close") {
+		t.Error("the actions do not come back")
+	}
+}
+
+// A dialog whose title is a function of signals says it again as they change, where it is, as the title of a dialog in the
+// language of the window does when the language changes while the dialog is open; the dialog stays as it is.
+func TestTheTitleOfADialogFollowsItsFunction(t *testing.T) {
+	h := newTested(t, 700, 500, func(Ctx) { ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)) })
+	language := ui.NewSignal("en")
+	draft := ui.NewSignal("")
+	h.env.ShowDialog("host", func(c Ctx, closeDialog func()) DialogSpec {
+		return DialogSpec{
+			TitleFunc: func() string {
+				if language.Get() == "zh" {
+					return "添加主机"
+				}
+				return "Add host"
+			},
+			Content: func() { TextField(c, TextFieldSpec{ID: "name", Label: "Name", Text: draft, AutoFocus: true}) },
+		}
+	})
+	h.tester.Frame()
+	h.tester.Advance(time.Second)
+	h.mustText("Add host")
+	h.tester.Type("web")
+	language.Set("zh")
+	h.tester.Frame()
+	h.mustText("添加主机")
+	if h.tester.HasText("Add host") {
+		t.Errorf("the dialog says its title of before: %q", h.tester.Texts())
+	}
+	if !h.tester.Focused("Name") || draft.Peek() != "web" {
+		t.Errorf("the dialog was made again: the field has the focus %t, and holds %q", h.tester.Focused("Name"), draft.Peek())
+	}
+	if panel, ok := h.node(RoleDialog, "Add host"); !ok || !panel.Visible() {
+		t.Errorf("the census reads the dialog by the title that it was made with: %+v", panel)
 	}
 }

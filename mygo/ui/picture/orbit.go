@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -160,7 +161,7 @@ func (s *painting) satellites(c point, radius float32, before bool) {
 // arc draws the arc of the circle of radius around c from from to to, radians, w
 // wide with round ends: a path on the processor of a computer, and without masks
 // the bars of its chords, which are as smooth as a circle of this size is.
-func (s *painting) arc(c point, radius float32, from, to float64, w float32, col ui.Color) {
+func (s *painting) arc(c point, radius float32, from, to float64, w float32, col style.Color) {
 	at := func(a float64) point {
 		sin, cos := math.Sincos(a)
 		return point{c.x + radius*float32(cos), c.y + radius*float32(sin)}

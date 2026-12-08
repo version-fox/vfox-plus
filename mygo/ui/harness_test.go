@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/env"
@@ -63,8 +64,11 @@ const (
 type recorder struct {
 	copied []string
 	opened []string
-	chosen string
-	asked  []chooseOptions
+	// answer is what the chooser of files answers, and asked what it was asked, in order. The application asks it on a
+	// goroutine of its own, as the chooser of the system blocks.
+	chooserMu sync.Mutex
+	answer    string
+	asked     []chooseOptions
 	// quits counts the times the application was asked to end.
 	quits int
 	// windows are the windows that the application opened.
@@ -84,6 +88,34 @@ type recorder struct {
 	locales   []string
 	// main holds what the application asked the main thread to do, until the next frame of the test.
 	main chan func()
+}
+
+// choose has the chooser of files answer path, "" for a person who gives up.
+func (r *recorder) choose(path string) {
+	r.chooserMu.Lock()
+	defer r.chooserMu.Unlock()
+	r.answer = path
+}
+
+// chosen is what the chooser of files answers.
+func (r *recorder) chosen() string {
+	r.chooserMu.Lock()
+	defer r.chooserMu.Unlock()
+	return r.answer
+}
+
+// choices are what the chooser of files was asked, in order.
+func (r *recorder) choices() []chooseOptions {
+	r.chooserMu.Lock()
+	defer r.chooserMu.Unlock()
+	return slices.Clone(r.asked)
+}
+
+// forgetChoices forgets what the chooser of files was asked.
+func (r *recorder) forgetChoices() {
+	r.chooserMu.Lock()
+	defer r.chooserMu.Unlock()
+	r.asked = nil
 }
 
 // toldLocales are the languages that the application told the toolkit so far.
@@ -138,14 +170,14 @@ func (t *fakeTray) choose(label string) bool {
 }
 
 // fakeWindow is a window that shows nothing, and notes what the application asks of it. The application
-// asks it from any goroutine, as it asks the window of the toolkit, which allows that: a change of the
-// settings asks for a frame from the goroutine that made it and from the one of the server for other
-// devices that follows it.
+// asks it from any goroutine, as it asks the window of the toolkit, which allows that.
 type fakeWindow struct {
-	mu                        sync.Mutex
-	title                     string
-	invalidated, shown, focus atomic.Int32
-	focused                   func()
+	// options are what the window was opened with.
+	options      mygo.WindowOptions
+	mu           sync.Mutex
+	title        string
+	shown, focus atomic.Int32
+	focused      func()
 }
 
 func (w *fakeWindow) OnFocus(listener func()) func() {
@@ -155,7 +187,6 @@ func (w *fakeWindow) OnFocus(listener func()) func() {
 	return func() {}
 }
 
-func (w *fakeWindow) Invalidate() { w.invalidated.Add(1) }
 func (w *fakeWindow) SetTitle(title string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -202,6 +233,9 @@ type testApp struct {
 	tester  *mui.Tester
 	desktop *recorder
 	web     *pair.Host
+	// width and height are the size of the window in dp, and options what the desktop says of itself to it.
+	width, height float32
+	options       mui.TesterOptions
 	// settingsDir holds the certificate that the server for other devices makes.
 	settingsDir string
 	// addresses are the addresses that the server for other devices says this computer has.
@@ -287,7 +321,13 @@ func newTestAppOn(t *testing.T, goos string, runner *testsupport.FakeProcessRunn
 // starts to look at them, which it may at its first frame.
 func newTestAppAt(t *testing.T, home, goos string, runner *testsupport.FakeProcessRunner, width, height int, store settings.SettingsStore, environments ...env.Environment) *testApp {
 	t.Helper()
-	environment := map[string]string{"HOME": home, "LANG": "en_US.UTF-8"}
+	return newTestAppIn(t, home, goos, "en_US.UTF-8", runner, width, height, store, environments...)
+}
+
+// newTestAppIn is newTestAppAt on a desktop whose locale (LANG) is locale, which the application starts in.
+func newTestAppIn(t *testing.T, home, goos, locale string, runner *testsupport.FakeProcessRunner, width, height int, store settings.SettingsStore, environments ...env.Environment) *testApp {
+	t.Helper()
+	environment := map[string]string{"HOME": home, "LANG": locale}
 	shellsOf := testShells(goos)
 	var commands atomic.Pointer[[]vfox.CommandPath]
 	var found atomic.Pointer[findInstalls]
@@ -330,17 +370,31 @@ func newTestAppAt(t *testing.T, home, goos string, runner *testsupport.FakeProce
 	}
 	a.env.Reg.CollectText = true
 	recording := &recorder{main: make(chan func(), 64)}
-	var tester *mui.Tester
+	ta := &testApp{
+		t: t, app: a, runner: runner, desktop: recording, web: web, settingsDir: settingsDir, addresses: &addresses,
+		shells: shellsOf, commands: &commands, installs: &found, releases: &releases, environment: environment, ssh: hosts,
+		width: float32(width), height: float32(height),
+		// Springs that jump to their targets keep the tests short: a dialog that
+		// scales in is drawn on the slow path of the renderer for a second.
+		options: mui.TesterOptions{ReduceMotion: true, Preferences: mui.Preferences{ReduceMotion: true, TextScale: 1}},
+	}
 	a.desktop = desktop{
 		openURL: func(address string) { recording.opened = append(recording.opened, address) },
 		copy:    func(text string) { recording.copied = append(recording.copied, text) },
 		choose: func(options chooseOptions) string {
+			recording.chooserMu.Lock()
+			defer recording.chooserMu.Unlock()
 			recording.asked = append(recording.asked, options)
-			return recording.chosen
+			return recording.answer
 		},
-		newWindow: func(mygo.WindowOptions) surface {
-			window := &fakeWindow{}
+		// The window of the tests is a Tester: one that opens while the one before is there stands for it, as the window
+		// that the application opened draws in it, and one that opens again after the window went is a new one.
+		newWindow: func(options mygo.WindowOptions, view func()) surface {
+			window := &fakeWindow{options: options}
 			recording.windows = append(recording.windows, window)
+			if a.mirror == nil || a.mirror.gone {
+				ta.openTester(view)
+			}
 			return window
 		},
 		quit:       func() { recording.quits++ },
@@ -353,7 +407,7 @@ func newTestAppAt(t *testing.T, home, goos string, runner *testsupport.FakeProce
 			recording.localesMu.Lock()
 			recording.locales = append(recording.locales, tag)
 			recording.localesMu.Unlock()
-			recording.main <- func() { tester.SetLocale(cmp.Or(tag, "en")) }
+			recording.main <- func() { ta.tester.SetLocale(cmp.Or(tag, "en")) }
 		},
 		newTray: func(options trayOptions) (trayIcon, error) {
 			if recording.trayError != nil {
@@ -368,13 +422,50 @@ func newTestAppAt(t *testing.T, home, goos string, runner *testsupport.FakeProce
 	t.Cleanup(workspace.Dispose)
 	web.Start()
 	t.Cleanup(web.Close)
-	tester = mui.NewTester(a.view, width, height)
-	// Springs that jump to their targets keep the tests short: a dialog that
-	// scales in is drawn on the slow path of the renderer for a second.
-	tester.SetPreferences(mui.Preferences{ReduceMotion: true, TextScale: 1})
-	return &testApp{
-		t: t, app: a, runner: runner, desktop: recording, tester: tester, web: web, settingsDir: settingsDir, addresses: &addresses,
-		shells: shellsOf, commands: &commands, installs: &found, releases: &releases, environment: environment, ssh: hosts,
+	ta.openTester(a.view)
+	return ta
+}
+
+// openTester makes the Tester of the window whose content view makes, as a window of the desktop makes its view: the
+// Tester of the window before goes, once it is held to the rules of mygo's signals.
+func (ta *testApp) openTester(view func()) {
+	if old := ta.tester; old != nil {
+		checkReactive(ta.t, old)
+		old.Close()
+	}
+	tester := mui.NewTesterWith(view, ta.width, ta.height, ta.options)
+	ta.tester = tester
+	ta.t.Cleanup(func() {
+		if ta.tester == tester {
+			checkReactive(ta.t, tester)
+			tester.Close()
+		}
+	})
+}
+
+// closeTester closes a tester that a test made of its own, once it is held to the rules of mygo's signals (checkReactive).
+func closeTester(t testing.TB, tester *mui.Tester) {
+	t.Helper()
+	checkReactive(t, tester)
+	tester.Close()
+}
+
+// checkReactive holds what a window made to the rules of mygo's signals: nothing read once in a view's body that changes,
+// no signal written in a body, an effect, a memo or a binding, no watch or effect that follows nothing, and no store
+// written outside its Update.
+func checkReactive(t testing.TB, tester *mui.Tester) {
+	t.Helper()
+	if found := tester.Untracked(); len(found) > 0 {
+		t.Errorf("signals read once in a view's body: %q", found)
+	}
+	if found := tester.OwnedWrites(); len(found) > 0 {
+		t.Errorf("signals written where they may not be: %q", found)
+	}
+	if found := tester.StaticEffects(); len(found) > 0 {
+		t.Errorf("watches and effects that follow nothing: %q", found)
+	}
+	if found := tester.StoreWrites(); len(found) > 0 {
+		t.Errorf("stores written outside their Update: %q", found)
 	}
 }
 
@@ -393,7 +484,7 @@ func (ta *testApp) start() {
 	ta.settle()
 }
 
-// frame draws what changed outside the view.
+// frame draws what changed outside the view, once what the application posted to the main thread ran.
 func (ta *testApp) frame() {
 	ta.t.Helper()
 	ta.runMain()
@@ -433,7 +524,8 @@ func (ta *testApp) until(description string, condition func() bool) {
 	}
 }
 
-func (ta *testApp) nodes() []*kit.Node { return ta.app.env.Reg.Nodes() }
+// nodes are the widgets of the window as it shows them now, after a frame that draws them.
+func (ta *testApp) nodes() []*kit.Node { return ta.app.env.Reg.Snapshot(ta.tester.Frame) }
 
 func (ta *testApp) text(text string) bool {
 	for _, n := range ta.nodes() {
@@ -462,13 +554,18 @@ func (ta *testApp) texts() []string {
 }
 
 // find returns the node a user can reach: when a dialog or a menu is open, only
-// its nodes.
+// its nodes. A tooltip, which the pointer that rests on what it names brings, blocks nothing.
 func (ta *testApp) find(role kit.Role, name string) (*kit.Node, bool) {
+	return ta.findIn(ta.nodes(), role, name)
+}
+
+// findIn is find among nodes.
+func (ta *testApp) findIn(nodes []*kit.Node, role kit.Role, name string) (*kit.Node, bool) {
 	modal := false
-	for _, n := range ta.nodes() {
-		modal = modal || n.Modal
+	for _, n := range nodes {
+		modal = modal || n.Modal && n.Visible() && n.Scope != "tooltip"
 	}
-	for _, n := range ta.nodes() {
+	for _, n := range nodes {
 		if n.Role == role && n.Modal == modal && (n.Name == name || role == kit.RoleListItem && strings.HasPrefix(n.Name, name)) {
 			return n, true
 		}
@@ -476,18 +573,86 @@ func (ta *testApp) find(role kit.Role, name string) (*kit.Node, bool) {
 	return nil, false
 }
 
+// press presses the widget that pick finds among the nodes, as a person does: where it is not in view, the page is
+// scrolled to it first. It reports whether it found one.
+func (ta *testApp) press(pick func(nodes []*kit.Node) (*kit.Node, bool)) bool {
+	ta.t.Helper()
+	n, ok := pick(ta.nodes())
+	if !ok {
+		return false
+	}
+	if !n.Visible() || n.Seen.H < n.Rect.H-1 || n.Seen.W < n.Rect.W-1 {
+		if n.El.Valid() {
+			// What the window did not draw is scrolled out of view: a person brings it to the middle of the page, away
+			// from what the window shows over the page at its edges, as a snack bar. What shows in part is shown whole.
+			options := mui.ScrollIntoViewOptions{}
+			if !n.Visible() {
+				options.Align = s.Center
+			}
+			n.El.ScrollIntoView(options)
+		}
+		ta.tester.Frame()
+		ta.tester.Frame()
+		if n, ok = pick(ta.nodes()); !ok {
+			return false
+		}
+	}
+	ta.tester.ClickAt(pressPoint(n))
+	return true
+}
+
+// sameWidget reports whether two nodes are of the same widget, as the window showed it at two times: the scope of a node
+// is that of where it is drawn, which a widget that the window had not drawn yet, scrolled out of view, has not.
+func sameWidget(n, other *kit.Node) bool {
+	return n.El.Valid() && other.El == n.El && other.Role == n.Role
+}
+
+// pressPoint is where a person presses a widget: the middle of what shows of it, and for an item of a list, where its
+// title starts, away from the buttons at its end.
+func pressPoint(n *kit.Node) mui.Point {
+	r := n.Seen
+	if r.W <= 0 || r.H <= 0 {
+		r = n.Rect
+	}
+	if n.Role == kit.RoleListItem {
+		return mui.Point{X: r.X + min(r.W/2, n.PadLeft+48), Y: r.Y + r.H/2}
+	}
+	return mui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+}
+
 // click does what a click on the widget does, and lets the interface react.
 func (ta *testApp) click(role kit.Role, name string) {
 	ta.t.Helper()
-	n, ok := ta.find(role, name)
-	if !ok || n.Click == nil {
+	if !ta.press(func(nodes []*kit.Node) (*kit.Node, bool) { return ta.findIn(nodes, role, name) }) {
 		ta.t.Fatalf("nothing to click: %s %q (%q)", role, name, ta.texts())
 	}
-	n.Click()
 	ta.settle()
 }
 
 func (ta *testApp) button(name string) { ta.t.Helper(); ta.click(kit.RoleButton, name) }
+
+// pressNode presses the widget of n, a node that the window showed, as a person does, without letting the interface react:
+// the widget of the same role, name and scope, the one that is drawn where n was, where there are several.
+func (ta *testApp) pressNode(n *kit.Node) {
+	ta.t.Helper()
+	if !ta.press(func(nodes []*kit.Node) (*kit.Node, bool) {
+		var found *kit.Node
+		for _, other := range nodes {
+			if sameWidget(n, other) {
+				return other, true
+			}
+			if other.Role != n.Role || other.Name != n.Name || other.Scope != n.Scope {
+				continue
+			}
+			if found == nil || other.Rect == n.Rect {
+				found = other
+			}
+		}
+		return found, found != nil
+	}) {
+		ta.t.Fatalf("nothing to press: %s %q (%q)", n.Role, n.Name, ta.texts())
+	}
+}
 
 // snapshot saves what the window shows to the directory that VFOX_PLUS_SNAPSHOTS
 // names, if it is set: the way to look at the pages.

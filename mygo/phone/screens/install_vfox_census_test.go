@@ -178,7 +178,7 @@ func takeInstallCensus(t *testing.T, scene installScene, window installWindow) {
 		Dark: window.dark, Preferences: ui.Preferences{TextScale: window.scale},
 	})
 	if window.language != "" {
-		i18n.SetLanguage(window.language)
+		setLanguage(window.language)
 	}
 	root.env.Reg.CollectText = true
 	root.Service().SelectEnvironment(environment)
@@ -199,12 +199,12 @@ func takeInstallCensus(t *testing.T, scene installScene, window installWindow) {
 		pairWaitFor(t, tt, i18n.Text("installVfoxUnsigned", "manager", "apt"))
 	}
 	if window.shrunk != 0 {
-		tt.SetSize(window.width, window.shrunk)
+		tt.Resize(float32(window.width), float32(window.shrunk))
 	}
 	settle(tt)
 	pairSavePicture(t, tt, "census-"+scene.name+"."+window.name)
 	img := tt.Image()
-	census := kit.TakeCensus(root.env.Reg.Nodes(), ui.Rect{W: float32(img.Bounds().Dx()), H: float32(img.Bounds().Dy())}, img)
+	census := kit.TakeCensus(nodes(root, tt), ui.Rect{W: float32(img.Bounds().Dx()), H: float32(img.Bounds().Dy())}, img)
 	over := census.Over()
 	if window.language == i18n.Chinese {
 		over = census.OverLayout()
@@ -212,4 +212,5 @@ func takeInstallCensus(t *testing.T, scene installScene, window installWindow) {
 	for _, budget := range over {
 		t.Error(budget)
 	}
+	checkLanguage(t, tt)
 }

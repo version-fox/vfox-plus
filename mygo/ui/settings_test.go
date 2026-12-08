@@ -50,7 +50,7 @@ func (ta *testApp) storedEnvironment() map[string]string {
 func TestSavingTheEnvironmentKeepsTheVariablesSetElsewhere(t *testing.T) {
 	ta := defaultApp(t)
 	ta.button("Settings")
-	if got := ta.environmentField().Value(); got != "" {
+	if got := ta.environmentField().Text; got != "" {
 		t.Fatalf("the field holds %q", got)
 	}
 	// The options of Node.js set its mirror.
@@ -65,10 +65,10 @@ func TestSavingTheEnvironmentKeepsTheVariablesSetElsewhere(t *testing.T) {
 	const mirror = "VFOX_NODEJS_MIRROR=https://npmmirror.com/mirrors/node"
 	ta.button("Settings")
 	field := ta.environmentField()
-	if got := field.Value(); got != mirror {
+	if got := field.Text; got != mirror {
 		t.Fatalf("the field holds %q, want %q", got, mirror)
 	}
-	ta.fill(field, field.Value()+"\nHTTP_PROXY=http://proxy.example:8080", false)
+	ta.fill(field, field.Text+"\nHTTP_PROXY=http://proxy.example:8080", false)
 	ta.button("Save")
 	want := map[string]string{
 		"VFOX_NODEJS_MIRROR": "https://npmmirror.com/mirrors/node", "HTTP_PROXY": "http://proxy.example:8080",
@@ -91,7 +91,7 @@ func TestWhatIsTypedInTheEnvironmentStaysWhenItChangesElsewhere(t *testing.T) {
 	})
 	ta.settle()
 	want := "# the proxy\nHTTP_PROXY=http://proxy.example:8080\nHTTPS_PR\nGOPROXY=https://goproxy.cn"
-	if got := ta.environmentField().Value(); got != want {
+	if got := ta.environmentField().Text; got != want {
 		t.Fatalf("the field holds %q, want %q", got, want)
 	}
 	// The line that is not finished is what stops the save, as before.
@@ -178,19 +178,22 @@ func TestARejectedSettingOfVfoxGivesItsFieldTheStoredValueBack(t *testing.T) {
 	if !ok {
 		t.Fatalf("no field of the timeout: %q", ta.texts())
 	}
-	stored := field.Value()
+	stored := field.Text
 	for attempt := 1; attempt <= 2; attempt++ {
 		field, _ = ta.fieldIn("Request timeout")
 		ta.fill(field, "5", true)
 		ta.until("vfox to be asked", func() bool { return len(ta.runner.Calls(refused)) == attempt })
 		ta.until("the stored value to come back", func() bool {
 			field, _ = ta.fieldIn("Request timeout")
-			return field.Value() == stored
+			return field.Text == stored
 		})
 	}
 }
 
-// What the person types while vfox is asked, and what vfox refuses of it is not in the way of, stays.
+// What the person typed after submitting a value, and what vfox refuses of it is not in the way of, stays. The field waits for
+// vfox from the frame after the submission, where it takes no more typing, and goes with the focus: what they type on goes in
+// before that frame, between the input that the tester sends and the frame that follows it, which the save that marks the key
+// may reach first. The test puts in the field what they typed, as their typing does, once the field waits.
 func TestARefusalDoesNotTakeWhatWasTypedSince(t *testing.T) {
 	const refused = "config plugin.http.timeout 5"
 	answer := make(chan struct{})
@@ -202,20 +205,25 @@ func TestARefusalDoesNotTakeWhatWasTypedSince(t *testing.T) {
 	field, _ := ta.fieldIn("Request timeout")
 	ta.fill(field, "5", true)
 	ta.until("vfox to be asked", func() bool { return len(ta.runner.Calls(refused)) == 1 })
-	field, _ = ta.fieldIn("Request timeout")
-	ta.fill(field, "5s", false)
+	if field, _ = ta.fieldIn("Request timeout"); field.Enabled {
+		t.Error("the field takes typing while vfox is asked")
+	}
+	ta.app.configFor("plugin.http.timeout").text.Set("5s")
 	close(answer)
 	ta.until("vfox to answer", func() bool { return !ta.app.model().VfoxConfig.IsSaving("plugin.http.timeout") })
 	ta.settle()
-	if field, _ = ta.fieldIn("Request timeout"); field.Value() != "5s" {
-		t.Errorf("the field holds %q", field.Value())
+	if calls := ta.runner.Calls("config plugin.http.timeout"); len(calls) != 1 {
+		t.Errorf("vfox is asked %d times, while the field waits for it", len(calls))
+	}
+	if field, _ = ta.fieldIn("Request timeout"); field.Text != "5s" {
+		t.Errorf("the field holds %q", field.Text)
 	}
 }
 
 // clickInto gives the field the focus, as a click on it does.
 func (ta *testApp) clickInto(n *kit.Node) {
 	ta.t.Helper()
-	ta.tester.ClickAt(n.Rect.X+n.Rect.W/2, n.Rect.Y+n.Rect.H/2)
+	ta.tester.ClickAt(mui.Point{X: n.Rect.X + n.Rect.W/2, Y: n.Rect.Y + n.Rect.H/2})
 	ta.settle()
 }
 
@@ -259,7 +267,7 @@ func TestTheUpdateMirrorIsSavedWhenItsFieldIsLeft(t *testing.T) {
 	// The field shows the mirror that another device set, and leaving it does not undo that.
 	ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = "https://mirror.example/" })
 	field := ta.updateMirrorField()
-	if got := field.Value(); got != "https://mirror.example/" {
+	if got := field.Text; got != "https://mirror.example/" {
 		t.Fatalf("the field holds %q", got)
 	}
 	ta.clickInto(field)

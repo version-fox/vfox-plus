@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
@@ -43,17 +44,26 @@ type projectView struct {
 	err            error
 }
 
-// projectViews are the projects of model, which vfox is asked about the first
-// time that they are shown.
+// projectViews are the projects of model, which a binding follows.
 func (a *App) projectViews(model *state.EnvModel) []projectView {
-	refs := model.Projects.List()
-	views := make([]projectView, len(refs))
-	for i, ref := range refs {
-		resource, _ := model.Projects.Ensure(ref.Path)
-		project, known := resource.Value()
-		views[i] = projectView{ref: ref, project: project, known: known, loading: resource.IsLoading(), err: resource.Error()}
+	entries := a.mirror.env(model).projects.Get().Projects
+	views := make([]projectView, len(entries))
+	for i, entry := range entries {
+		views[i] = projectView{
+			ref: entry.Ref, project: entry.Status.Value, known: entry.Status.Has, loading: entry.Status.Loading, err: entry.Status.Err,
+		}
 	}
 	return views
+}
+
+// projectOf is the project in folder of model, which a binding follows.
+func (a *App) projectOf(model *state.EnvModel, folder string) projectView {
+	for _, view := range a.projectViews(model) {
+		if view.ref.Path == folder {
+			return view
+		}
+	}
+	return projectView{ref: state.ProjectRef{Path: folder}}
 }
 
 // describeProjectError is the message of an error about a project.
@@ -93,77 +103,117 @@ func (a *App) installTool(tool pages.Tool) {
 // list on a wide page, and in its place on a narrow one.
 func (a *App) projectsPage(k kit.Ctx) {
 	model := a.model()
-	views := a.projectViews(model)
-	suggestions := model.Projects.Suggestions()
-	if len(views) == 0 {
-		kit.Pane(k, func() { a.noProjects(k, model, suggestions) }).Grow(1)
-		return
+	a.askAboutProjects(model)
+	paths := func() []string {
+		var paths []string
+		for _, view := range a.projectViews(model) {
+			paths = append(paths, view.ref.Path)
+		}
+		return paths
 	}
-	selected := slices.IndexFunc(views, func(v projectView) bool { return v.ref.Path == a.shell.selectedProject })
-	width := a.pageWidth(k)
-	if width >= twoPaneWidth {
-		selected = max(selected, 0)
-		a.pages.detailWidth = width - listPaneWidth - gapXL
-		mui.Row(k.Context).Grow(1).AlignItems(mui.Stretch).Gap(gapXL).Children(func() {
-			kit.Pane(k, func() { a.projectList(k, model, views, suggestions, views[selected].ref.Path, false) }).Width(listPaneWidth).Shrink(0)
-			kit.Pane(k, func() {
-				kit.SwitchView(k, kit.FadeThrough, 0, views[selected].ref.Path, func() { a.projectDetail(k, model, views[selected], nil) }).Grow(1)
-			}).Grow(1).Shrink(1)
-		})
-		return
+	// The project whose details show: the one chosen, and on a wide page, where there is always one beside the list, else
+	// the first.
+	selected := func() string {
+		list := paths()
+		chosen := a.shell.selectedProject.Get()
+		switch {
+		case slices.Contains(list, chosen):
+			return chosen
+		case a.twoPanes() && len(list) > 0:
+			return list[0]
+		}
+		return ""
 	}
-	a.pages.detailWidth = width
-	side, key := float32(-1), ""
-	if selected >= 0 {
-		side, key = 1, views[selected].ref.Path
-	}
-	kit.SwitchView(k, kit.SharedAxisX, side, key, func() {
-		kit.Pane(k, func() {
-			if selected < 0 {
-				a.projectList(k, model, views, suggestions, "", true)
-				return
+	type layout int
+	const (
+		empty layout = iota
+		wide
+		narrow
+	)
+	mui.DynamicOn(func() layout {
+		switch {
+		case len(paths()) == 0:
+			return empty
+		case a.twoPanes():
+			return wide
+		}
+		return narrow
+	}, func(now layout) {
+		switch now {
+		case empty:
+			kit.Pane(k, func() { a.noProjects(k, model) }).Style(s.Grow(1))
+		case wide:
+			mui.Row().Style(s.Grow(1), s.Align(s.Stretch), s.Gap(gapXL)).Children(func() {
+				kit.Pane(k, func() { a.projectList(k, model, selected, false) }).Style(s.Width(listPaneWidth), s.NoShrink(true))
+				kit.Pane(k, func() {
+					kit.SwitchView(k, kit.FadeThrough, 0, selected, func(folder string) { a.projectDetail(k, model, folder, nil) }).
+						Style(s.Grow(1))
+				}).Style(s.Grow(1), s.Shrink(1))
+			})
+		default:
+			side := func() float32 {
+				if selected() != "" {
+					return 1
+				}
+				return -1
 			}
-			a.projectDetail(k, model, views[selected], func() { a.showProject("") })
-		}).Grow(1)
-	}).Grow(1)
+			kit.SwitchView(k, kit.SharedAxisX, mui.Untrack(side), selected, func(folder string) {
+				kit.Pane(k, func() {
+					if folder == "" {
+						a.projectList(k, model, selected, true)
+						return
+					}
+					a.projectDetail(k, model, folder, func() { a.showProject("") })
+				}).Style(s.Grow(1))
+			}).Style(s.Grow(1))
+		}
+	})
 }
 
 // noProjects says what a project is, and adds one.
-func (a *App) noProjects(k kit.Ctx, model *state.EnvModel, suggestions []string) {
-	mui.Scroll(k.Context).Grow(1).Children(func() {
-		kit.PageHeader(k, a.T("navProjects"), "", nil)
-		kit.StatusMessage(k, kit.StatusSpec{
-			Icon: "projects", Shape: shapes.ShapeFlower, Title: a.T("projectsEmptyTitle"), Body: a.T("projectsEmptyBody"),
-			Actions: []func(){func() {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "add-project", Kind: kit.FilledButton, Icon: "addProject", Label: a.T("projectsAdd"),
-					OnClick: func() { a.askProject(model) },
-				})
-			}},
-		}).MinHeight(360)
+func (a *App) noProjects(k kit.Ctx, model *state.EnvModel) {
+	mui.ScrollView().Style(s.Grow(1)).Children(func() {
+		kit.PageHeader(k, func() string { return a.T("navProjects") }, "", nil)
+		kit.StatusMessage(k, func() kit.StatusSpec {
+			return kit.StatusSpec{
+				Icon: "projects", Shape: shapes.ShapeFlower, Title: a.T("projectsEmptyTitle"), Body: a.T("projectsEmptyBody"),
+				Actions: []func(){func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "add-project", Kind: kit.FilledButton, Icon: "addProject", Label: a.T("projectsAdd"),
+							OnClick: func() { a.askProject(model) },
+						}
+					})
+				}},
+			}
+		}).Style(s.MinHeight(360))
 		kit.ContentWidth(k, 720, func() {
-			mui.Column(k.Context).Padding(0, gapXL, gapXL, gapXL).Children(func() { a.suggestionGroup(k, model, suggestions) })
+			mui.Column().Style(s.Padding(0, gapXL, gapXL, gapXL)).Children(func() { a.suggestionGroup(k, model) })
 		})
 	})
 }
 
 // projectList is the list of the projects, under the button that adds one, and
 // above the folders that the computer suggests.
-func (a *App) projectList(k kit.Ctx, model *state.EnvModel, views []projectView, suggestions []string, selected string, chevrons bool) {
-	mui.Scroll(k.Context).Grow(1).Children(func() {
-		kit.PageHeader(k, a.T("navProjects"), "", nil, func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "add-project", Kind: kit.TonalButton, Icon: "addProject", Label: a.T("projectsAdd"),
-				OnClick: func() { a.askProject(model) },
-			})
-		})
-		mui.Column(k.Context).Padding(0, gapL, gapL, gapL).Children(func() {
-			mui.Column(k.Context).Gap(hairline).Children(func() {
-				for i, view := range views {
-					a.projectItem(k, view, kit.PositionOf(i, len(views)), view.ref.Path == selected, chevrons)
+func (a *App) projectList(k kit.Ctx, model *state.EnvModel, selected func() string, chevrons bool) {
+	mui.ScrollView().Style(s.Grow(1)).Children(func() {
+		kit.PageHeader(k, func() string { return a.T("navProjects") }, "", nil, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "add-project", Kind: kit.TonalButton, Icon: "addProject", Label: a.T("projectsAdd"),
+					OnClick: func() { a.askProject(model) },
 				}
 			})
-			a.suggestionGroup(k, model, suggestions)
+		})
+		mui.Column().Style(s.Padding(0, gapL, gapL, gapL)).Children(func() {
+			kit.ListGroup(k, func() []kit.ListItemSpec {
+				var items []kit.ListItemSpec
+				for _, view := range a.projectViews(model) {
+					items = append(items, a.projectItem(k, model, view, view.ref.Path == selected(), chevrons))
+				}
+				return items
+			})
+			a.suggestionGroup(k, model)
 		})
 	})
 }
@@ -184,62 +234,69 @@ func (a *App) projectState(view projectView) (string, bool) {
 	return a.T("projectsTools", "count", len(view.project.Tools)), false
 }
 
-// projectItem is a project of the list.
-func (a *App) projectItem(k kit.Ctx, view projectView, position kit.Position, selected, chevron bool) {
+// projectItem is a project of the list. A binding makes it.
+func (a *App) projectItem(k kit.Ctx, model *state.EnvModel, view projectView, selected, chevron bool) kit.ListItemSpec {
 	cs := k.Colors()
-	text, wrong := a.projectState(view)
+	path := view.ref.Path
+	text, _ := a.projectState(view)
 	item := kit.ListItemSpec{
-		ID: "project:" + view.ref.Path, Title: view.ref.Name(), Name: view.ref.Name() + ", " + text, Position: position, Selected: selected,
-		Leading: func(mui.Color) { projectTile(k, view.ref.Name(), 40) },
-		SubtitleWidget: func(secondary mui.Color) {
-			mui.Column(k.Context).Children(func() {
-				kit.Label(k, view.ref.Path, kit.Type(kit.BodySmall), secondary, kit.Lines(1))
-				color := secondary
-				if wrong && !selected {
-					color = cs.Error
-				}
-				kit.Label(k, text, kit.Type(kit.BodyMedium), color, kit.Lines(2), kit.Breakable())
+		ID: "project:" + path, Title: view.ref.Name(), Name: view.ref.Name() + ", " + text, Selected: selected,
+		Leading: func(func() kit.Color) { projectTile(k, view.ref.Name(), 40) },
+		SubtitleWidget: func(secondary func() kit.Color) {
+			now := func() projectView { return a.projectOf(model, path) }
+			mui.Column().Children(func() {
+				kit.Label(k, path, kit.Type(kit.BodySmall), secondary, kit.Lines(1))
+				kit.Label(k, func() string { text, _ := a.projectState(now()); return text }, kit.Type(kit.BodyMedium), func() kit.Color {
+					if _, wrong := a.projectState(now()); wrong && a.shell.selectedProject.Get() != path {
+						return cs.Error
+					}
+					return secondary()
+				}, kit.Lines(2), kit.Breakable())
 				if view.ref.Source == state.ProjectContainer {
-					mui.Row(k.Context).Margin(gapXS, 0, 0, 0).Children(func() {
-						kit.Tag(k, kit.TagSpec{Label: a.T("projectsContainerTag"), Icon: "envContainer"})
+					mui.Row().Style(s.Margin(gapXS, 0, 0, 0)).Children(func() {
+						kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: a.T("projectsContainerTag"), Icon: "envContainer"} })
 					})
 				}
 			})
 		},
-		OnClick: func() { a.showProject(view.ref.Path) },
+		OnClick: func() { a.showProject(path) },
 	}
 	if chevron {
 		item.Trailing = func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) }
 	}
-	kit.ListItem(k, item)
+	return item
 }
 
 // suggestionGroup offers the folders of the projects of development containers
 // that are not listed.
-func (a *App) suggestionGroup(k kit.Ctx, model *state.EnvModel, suggestions []string) {
-	if len(suggestions) == 0 {
-		return
-	}
-	kit.GroupHeader(k, a.T("projectsSuggestions"), nil)
-	items := make([]kit.ListItemSpec, len(suggestions))
-	for i, folder := range suggestions {
-		name := state.ProjectRef{Path: folder}.Name()
-		items[i] = kit.ListItemSpec{
-			ID: "suggestion:" + folder, Title: name, Subtitle: folder, SubtitleLines: 2, Wrap: a.itemWraps(),
-			Leading: func(mui.Color) { projectTile(k, name, 40) },
-			Trailing: func() {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "add:" + folder, Kind: kit.TonalButton, Label: a.T("projectsAddSuggestion"),
-					OnClick: func() { a.addProject(model, folder, nil) },
-				})
-			},
-		}
-	}
-	kit.ListGroup(k, items...)
+func (a *App) suggestionGroup(k kit.Ctx, model *state.EnvModel) {
+	projects := a.mirror.env(model).projects
+	suggestions := func() []string { return projects.Get().Suggestions }
+	mui.Show(func() bool { return len(suggestions()) > 0 }, func() {
+		kit.GroupHeader(k, func() string { return a.T("projectsSuggestions") }, nil)
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			list := suggestions()
+			items := make([]kit.ListItemSpec, len(list))
+			for i, folder := range list {
+				name := state.ProjectRef{Path: folder}.Name()
+				items[i] = kit.ListItemSpec{
+					ID: "suggestion:" + folder, Title: name, Subtitle: folder, SubtitleLines: 2, Wrap: a.itemWraps(),
+					Leading: func(func() kit.Color) { projectTile(k, name, 40) },
+					Trailing: func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{
+								ID: "add:" + folder, Kind: kit.TonalButton, Label: a.T("projectsAddSuggestion"),
+								OnClick: func() { a.addProject(model, folder, nil) },
+							}
+						})
+					},
+				}
+			}
+			return items
+		})
+	})
 }
 
-// addProject adds the project in folder, off the main thread for another
-// environment, and shows it; done, when set, hears the error instead of a message.
 // addProject adds folder to the projects of the environment of model, once it is
 // found there, and shows it. done, when it is not nil, takes the outcome, and
 // reports whether the person still waits for it: a dialog that closed meanwhile
@@ -263,100 +320,140 @@ func (a *App) addProject(model *state.EnvModel, folder string, done func(error) 
 	}()
 }
 
-// projectDetail shows what the project asks for, with what puts it right.
+// projectDetail shows what the project in folder asks for, with what puts it right.
 // onBack, when it is not nil, adds a button that leaves it.
-func (a *App) projectDetail(k kit.Ctx, model *state.EnvModel, view projectView, onBack func()) {
-	mui.Scroll(k.Key("detail:" + view.ref.Path)).Grow(1).Children(func() {
-		a.projectHeader(k, model, view, onBack)
-		mui.Column(k.Context).Padding(0, gapXL, gapXL, gapXL).Children(func() { a.projectTools(k, model, view) })
+func (a *App) projectDetail(k kit.Ctx, model *state.EnvModel, folder string, onBack func()) {
+	mui.ScrollView().Key("detail:" + folder).Style(s.Grow(1)).Children(func() {
+		a.projectHeader(k, model, folder, onBack)
+		mui.Column().Style(s.Padding(0, gapXL, gapXL, gapXL)).Children(func() { a.projectTools(k, model, folder) })
 	})
 }
 
 // projectHeader is the name and the folder of a project, with the buttons that
 // read it again and forget it, on a row of their own in a narrow pane, as the
 // header of an SDK has them.
-func (a *App) projectHeader(k kit.Ctx, model *state.EnvModel, view projectView, onBack func()) {
+func (a *App) projectHeader(k kit.Ctx, model *state.EnvModel, folder string, onBack func()) {
 	cs := k.Colors()
+	ref := mui.Untrack(func() projectView { return a.projectOf(model, folder) }).ref
 	back := func() {
 		if onBack != nil {
-			kit.IconButton(k, kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: onBack})
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: onBack}
+			})
 		}
 	}
 	name := func() {
-		projectTile(k, view.ref.Name(), 56)
-		mui.Column(k.Context).Grow(1).Shrink(1).MinWidth(0).AlignItems(mui.Start).Gap(gapXS).Children(func() {
-			kit.Label(k, view.ref.Name(), kit.Emph(kit.HeadlineMedium), cs.OnSurface, kit.Breakable())
-			kit.Label(k, view.ref.Path, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Selectable(), kit.Breakable())
-			if view.ref.Source == state.ProjectContainer {
-				kit.Tag(k, kit.TagSpec{Label: a.T("projectsContainerTag"), Icon: "envContainer"})
+		projectTile(k, ref.Name(), 56)
+		mui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Align(s.Start), s.Gap(gapXS)).Children(func() {
+			kit.Label(k, ref.Name(), kit.Emph(kit.HeadlineMedium), cs.OnSurface, kit.Breakable())
+			kit.Label(k, ref.Path, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Selectable(), kit.Breakable())
+			if ref.Source == state.ProjectContainer {
+				kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: a.T("projectsContainerTag"), Icon: "envContainer"} })
 			}
 		})
 	}
 	actions := func() {
-		a.refreshButton(k, "refresh-project", view.loading, func() { model.Projects.Status(view.ref.Path).Load() })
-		if view.ref.Source == state.ProjectAdded {
-			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "more", Icon: "more", Tooltip: a.T("sdkMoreActions"), MenuAlignEnd: true,
-				Menu: []kit.MenuItem{{Label: a.T("projectsRemove"), Icon: "cancel", OnClick: func() {
-					model.Projects.Remove(view.ref.Path)
-					a.settingsSaved()
-					a.showProject("")
-				}}},
+		a.refreshButton(k, "refresh-project", func() bool { return a.projectOf(model, folder).loading },
+			func() { model.Projects.Status(folder).Load() })
+		if ref.Source == state.ProjectAdded {
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID: "more", Icon: "more", Tooltip: a.T("sdkMoreActions"), MenuAlignEnd: true,
+					Menu: []kit.MenuItem{{Label: a.T("projectsRemove"), Icon: "cancel", OnClick: func() {
+						model.Projects.Remove(folder)
+						a.settingsSaved()
+						a.showProject("")
+					}}},
+				}
 			})
 		}
 	}
-	if a.pages.detailWidth < a.narrowHeaderWidth() {
-		mui.Column(k.Context).Padding(gapXL, gapL, gapL, gapL).Gap(gapS).Children(func() {
-			mui.Row(k.Context).Children(func() {
-				back()
-				mui.Spacer(k.Context)
-				actions()
+	mui.DynamicOn(func() bool { return a.detailWidth() < a.narrowHeaderWidth() }, func(narrow bool) {
+		if narrow {
+			mui.Column().Style(s.Padding(gapXL, gapL, gapL, gapL), s.Gap(gapS)).Children(func() {
+				mui.Row().Children(func() {
+					back()
+					mui.Spacer()
+					actions()
+				})
+				mui.Row().Style(s.Gap(gapM), s.Align(s.Start)).Children(name)
 			})
-			mui.Row(k.Context).Gap(gapM).AlignItems(mui.Start).Children(name)
+			return
+		}
+		mui.Row().Style(s.Padding(gapXL, gapL, gapL, gapL), s.Gap(gapM), s.Align(s.Start)).Children(func() {
+			back()
+			name()
+			actions()
 		})
-		return
-	}
-	mui.Row(k.Context).Padding(gapXL, gapL, gapL, gapL).Gap(gapM).AlignItems(mui.Start).Children(func() {
-		back()
-		name()
-		actions()
 	})
 }
 
-// projectTools are the versions that the project asks for.
-func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, view projectView) {
+// projectTools are the versions that the project in folder asks for.
+func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, folder string) {
+	view := func() projectView { return a.projectOf(model, folder) }
 	addTool := func(kind kit.ButtonKind) {
-		kit.Button(k, kit.ButtonSpec{
-			ID: "add-tool", Kind: kind, Icon: "add", Label: a.T("projectsAddTool"), OnClick: func() { a.askProjectTool(model, view.ref) },
+		kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID: "add-tool", Kind: kind, Icon: "add", Label: a.T("projectsAddTool"),
+				OnClick: func() { a.askProjectTool(model, mui.Untrack(view).ref) },
+			}
 		})
 	}
-	switch {
-	case view.err != nil:
-		a.errorView(k, a.T("projectsError"), errors.New(a.describeProjectError(view.err)), func() { model.Projects.Status(view.ref.Path).Load() })
-		return
-	case !view.known:
-		mui.Column(k.Context).Height(240).Children(func() { a.loadingView(k, a.T("projectsChecking")) })
-		return
-	case !view.project.File || len(view.project.Tools) == 0:
-		kit.StatusMessage(k, kit.StatusSpec{
-			Icon: "toolchain", Shape: shapes.ShapePill, Title: a.T("projectsNoFileTitle"), Body: a.T("projectsNoFileBody"),
-			Actions: []func(){func() { addTool(kit.FilledButton) }},
-		}).MinHeight(320)
-		return
-	}
-	project := pageProject(view.project)
-	if installable := len(project.Installable()); installable > 0 {
-		mui.Row(k.Context).Margin(0, 0, gapL, 0).Children(func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Label: a.T("projectsInstallMissing", "count", installable),
-				OnClick: func() { a.installMissing(project) },
+	type shape int
+	const (
+		failed shape = iota
+		checking
+		noFile
+		tools
+	)
+	mui.DynamicOn(func() shape {
+		now := view()
+		switch {
+		case now.err != nil:
+			return failed
+		case !now.known:
+			return checking
+		case !now.project.File || len(now.project.Tools) == 0:
+			return noFile
+		}
+		return tools
+	}, func(now shape) {
+		switch now {
+		case failed:
+			a.errorView(k, func() string { return a.T("projectsError") }, func() error {
+				if err := view().err; err != nil {
+					return errors.New(a.describeProjectError(err))
+				}
+				return nil
+			}, func() { model.Projects.Status(folder).Load() })
+		case checking:
+			mui.Column().Style(s.Height(240)).Children(func() { a.loadingView(k, func() string { return a.T("projectsChecking") }) })
+		case noFile:
+			kit.StatusMessage(k, func() kit.StatusSpec {
+				return kit.StatusSpec{
+					Icon: "toolchain", Shape: shapes.ShapePill, Title: a.T("projectsNoFileTitle"), Body: a.T("projectsNoFileBody"),
+					Actions: []func(){func() { addTool(kit.FilledButton) }},
+				}
+			}).Style(s.MinHeight(320))
+		default:
+			project := func() pages.Project { return pageProject(view().project) }
+			mui.Show(func() bool { return len(project().Installable()) > 0 }, func() {
+				mui.Row().Style(s.Margin(0, 0, gapL, 0)).Children(func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "installMissing", Kind: kit.FilledButton, Icon: "install",
+							Label:   a.T("projectsInstallMissing", "count", len(project().Installable())),
+							OnClick: func() { a.installMissing(mui.Untrack(project)) },
+						}
+					})
+				})
 			})
-		})
-	}
-	// The rows are drawn as the phone draws them (pages.ToolList); the buttons of a row go
-	// under its text in a pane that is too narrow for both.
-	pages.ToolList(k, a.T, projectRows{app: a, model: model}, view.ref.Path, project.Tools, a.itemWraps())
-	mui.Row(k.Context).Margin(gapM, 0, 0, 0).Children(func() { addTool(kit.TonalButton) })
+			// The rows are drawn as the phone draws them (pages.ToolList); the buttons of a row go
+			// under its text in a pane that is too narrow for both.
+			pages.ToolList(k, a.T, projectRows{app: a, model: model}, folder, func() []pages.Tool { return project().Tools }, a.itemWraps)
+			mui.Row().Style(s.Margin(gapM, 0, 0, 0)).Children(func() { addTool(kit.TonalButton) })
+		}
+	})
 }
 
 // pageTool is what the decisions of the pages read of a tool of a project. Its refusal
@@ -386,12 +483,15 @@ type projectRows struct {
 }
 
 // Task is the task of the environment that the row of tool in the project in folder shows
-// (pages.Tool.Follows).
+// (pages.Tool.Follows). A binding follows it.
 func (r projectRows) Task(folder string, tool pages.Tool) (pages.TaskInfo, bool) {
-	for _, task := range r.model.Tasks.Tasks() {
+	for _, task := range r.app.mirror.tasks.Get() {
+		if !sameEnvironment(task.Environment, r.model.ID()) {
+			continue
+		}
 		command := task.Command
 		work := pages.Work{
-			Status: pages.Status(task.Status()), Operation: string(command.Operation), Sdk: command.Sdk, Version: command.Version,
+			Status: pages.Status(task.Status), Operation: string(command.Operation), Sdk: command.Sdk, Version: command.Version,
 			Folder: command.WorkingDirectory,
 		}
 		if tool.Follows(work, folder) {
@@ -432,31 +532,30 @@ func (r projectRows) Open(tool pages.Tool) { r.app.showSdk(tool.Sdk) }
 // askProject asks for the folder of a project of the environment of model, which
 // the computer suggests among the folders of its development containers.
 func (a *App) askProject(model *state.EnvModel) {
-	var folder, problem, helper string
-	if !model.Local() {
-		helper = a.T("environmentPathInside", "name", a.environmentName(a.environmentInfo(model)))
-	}
-	// checking says that the folder is looked for, and closed that the dialog
-	// is gone, so that what is found comes too late.
-	checking, closed := false, false
+	suggestions := model.Projects.Suggestions()
 	a.env.ShowDialog("add-project", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
+		folder, problem := mui.NewSignal(""), mui.NewSignal("")
+		// checking says that the folder is looked for, and closed that the dialog
+		// is gone, so that what is found comes too late.
+		checking := mui.NewSignal(false)
+		closed := false
 		submit := func() {
-			value := strings.TrimSpace(folder)
+			value := strings.TrimSpace(folder.Peek())
 			switch {
-			case checking:
+			case checking.Peek():
 				return
 			case value == "":
-				problem = a.T("projectsPathAbsolute")
+				problem.Set(a.T("projectsPathAbsolute"))
 				return
 			}
-			checking = true
+			checking.Set(true)
 			a.addProject(model, value, func(err error) bool {
-				checking = false
-				switch {
-				case closed:
+				if closed {
 					return false
-				case err != nil:
-					problem = a.describeProjectError(err)
+				}
+				checking.Set(false)
+				if err != nil {
+					problem.Set(a.describeProjectError(err))
 					return false
 				}
 				closeDialog()
@@ -465,43 +564,61 @@ func (a *App) askProject(model *state.EnvModel) {
 		}
 		browse := func() {
 			a.choosePath(model, chooseOptions{Title: a.T("projectsPath"), Initial: a.home(), Directory: true},
-				func(chosen string) { folder, problem = chosen, "" },
-				func() { problem = a.T("environmentPathHidden", "name", a.environmentName(a.environmentInfo(model))) })
+				func(chosen string) {
+					folder.Set(chosen)
+					problem.Set("")
+				},
+				func() { problem.Set(a.T("environmentPathHidden", "name", a.modelName(model))) })
 		}
-		suggestions := model.Projects.Suggestions()
 		return kit.DialogSpec{
-			Icon: "addProject", Title: a.T("projectsAddTitle"), MaxWidth: 560, OnClose: func() { closed = true },
+			Icon: "addProject", TitleFunc: func() string { return a.T("projectsAddTitle") }, MaxWidth: 560, OnClose: func() { closed = true },
 			Content: func() {
-				mui.Row(k.Context).Wrap().Gap(gapS).AlignItems(mui.Start).Children(func() {
-					kit.TextField(k, kit.TextFieldSpec{
-						ID: "path", Label: a.T("projectsPath"), Helper: helper, Error: problem, AutoFocus: true, Text: &folder, Monospace: true,
-						OnSubmit: func(string) { submit() }, OnChange: func(string) { problem = "" },
-					}).Grow(1).Shrink(1).Basis(scaled(k, 200))
+				mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.Align(s.Start)).Children(func() {
+					kit.TextField(k, func() kit.TextFieldSpec {
+						helper := ""
+						if !model.Local() {
+							helper = a.T("environmentPathInside", "name", a.environmentName(a.environmentInfo(model.ID(), a.mirror.env(model).vfox.Get())))
+						}
+						return kit.TextFieldSpec{
+							ID: "path", Label: a.T("projectsPath"), Helper: helper, Error: problem.Get(), AutoFocus: true, Text: folder, Monospace: true,
+							OnSubmit: func(string) { submit() }, OnChange: func(string) { problem.Set("") },
+						}
+					}).Style(s.Grow(1), s.Shrink(1), s.Basis(func() float32 { return scaled(k, 200) }))
 					if canBrowse(model) {
-						a.browseButton(k, browse).Margin(gapS, 0, 0, 0)
+						a.browseButton(k, browse).Style(s.Margin(gapS, 0, 0, 0))
 					}
 				})
 				if len(suggestions) == 0 {
 					return
 				}
-				kit.Label(k, a.T("projectsSuggestions"), kit.Type(kit.LabelLarge), k.Colors().OnSurfaceVariant).Margin(gapL, 0, gapS, 0)
-				mui.Row(k.Context).Wrap().Gap(gapS).GapY(gapS).Children(func() {
+				kit.Label(k, func() string { return a.T("projectsSuggestions") }, kit.Type(kit.LabelLarge), k.Colors().OnSurfaceVariant).
+					Style(s.Margin(gapL, 0, gapS, 0))
+				mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapS)).Children(func() {
 					for _, suggestion := range suggestions {
-						kit.FilterChip(k, kit.ChipSpec{
-							ID: "suggestion:" + suggestion, Label: suggestion, Selected: folder == suggestion,
-							OnClick: func() { folder, problem = suggestion, "" },
+						kit.FilterChip(k, func() kit.ChipSpec {
+							return kit.ChipSpec{
+								ID: "suggestion:" + suggestion, Label: suggestion, Selected: folder.Get() == suggestion,
+								OnClick: func() {
+									folder.Set(suggestion)
+									problem.Set("")
+								},
+							}
 						})
 					}
 				})
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{
-						ID: "confirm", Kind: kit.FilledButton, Icon: "addProject", Label: a.T("projectsAddSuggestion"), Disabled: checking,
-						OnClick: submit,
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "confirm", Kind: kit.FilledButton, Icon: "addProject", Label: a.T("projectsAddSuggestion"), Disabled: checking.Get(),
+							OnClick: submit,
+						}
 					})
 				},
 			},
@@ -512,67 +629,87 @@ func (a *App) askProject(model *state.EnvModel) {
 // askProjectTool picks a plugin and one of its installed versions for the project
 // to use.
 func (a *App) askProjectTool(model *state.EnvModel, ref state.ProjectRef) {
-	sdkName, version := "", ""
+	installed := a.mirror.env(model).installed
 	a.env.ShowDialog("add-tool", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
-		sdks, _ := model.Installed.Value()
-		var installed []core.InstalledSdk
-		for _, sdk := range sdks {
-			if len(sdk.Versions) > 0 {
-				installed = append(installed, sdk)
+		sdkName, version := mui.NewSignal(""), mui.NewSignal("")
+		sdks := func() []core.InstalledSdk {
+			var list []core.InstalledSdk
+			for _, sdk := range installed.Get().Value {
+				if len(sdk.Versions) > 0 {
+					list = append(list, sdk)
+				}
 			}
+			return list
 		}
-		spec := kit.DialogSpec{Icon: "projects", Title: a.T("projectsAddToolTitle", "name", ref.Name()), MaxWidth: 560}
+		// The plugin chosen, the first where none is, and the version chosen of it, the one in use, or else its first.
+		chosen := func() (core.InstalledSdk, string) {
+			list := sdks()
+			sdk := list[max(slices.IndexFunc(list, func(s core.InstalledSdk) bool { return s.Name == sdkName.Get() }), 0)]
+			v := version.Get()
+			if !slices.Contains(sdk.Versions, v) {
+				v = sdk.Versions[0]
+				if sdk.HasCurrent {
+					v = sdk.Current
+				}
+			}
+			return sdk, v
+		}
 		cancel := func() {
-			kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+			})
 		}
-		if len(installed) == 0 {
+		spec := kit.DialogSpec{Icon: "projects", TitleFunc: func() string { return a.T("projectsAddToolTitle", "name", ref.Name()) }, MaxWidth: 560}
+		if len(mui.Untrack(sdks)) == 0 {
 			spec.Content = func() {
-				kit.Label(k, a.T("projectsAddToolEmpty"), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable())
+				kit.Label(k, func() string { return a.T("projectsAddToolEmpty") }, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable())
 			}
 			spec.Actions = []func(){cancel}
 			return spec
 		}
-		index := max(slices.IndexFunc(installed, func(s core.InstalledSdk) bool { return s.Name == sdkName }), 0)
-		sdk := installed[index]
-		sdkName = sdk.Name
-		if !slices.Contains(sdk.Versions, version) {
-			version = sdk.Versions[0]
-			if sdk.HasCurrent {
-				version = sdk.Current
-			}
-		}
-		plugins := make([]kit.Choice, len(installed))
-		for i, one := range installed {
-			plugins[i] = kit.Choice{Value: one.Name, Label: one.Name}
-		}
-		versions := make([]kit.Choice, len(sdk.Versions))
-		for i, one := range sdk.Versions {
-			versions[i] = kit.Choice{Value: one, Label: one}
-		}
 		spec.Content = func() {
-			mui.Column(k.Context).Gap(gapM).AlignItems(mui.Start).Children(func() {
-				kit.Label(k, a.T("projectsAddToolPlugin"), kit.Type(kit.LabelLarge), k.Colors().OnSurfaceVariant)
-				kit.Dropdown(k, kit.DropdownSpec{
-					ID: "tool-plugin", Value: sdk.Name, Choices: plugins, OnSelect: func(value string) { sdkName, version = value, "" },
+			mui.Column().Style(s.Gap(gapM), s.Align(s.Start)).Children(func() {
+				kit.Label(k, func() string { return a.T("projectsAddToolPlugin") }, kit.Type(kit.LabelLarge), k.Colors().OnSurfaceVariant)
+				kit.Dropdown(k, func() kit.DropdownSpec {
+					list := sdks()
+					plugins := make([]kit.Choice, len(list))
+					for i, one := range list {
+						plugins[i] = kit.Choice{Value: one.Name, Label: one.Name}
+					}
+					sdk, _ := chosen()
+					return kit.DropdownSpec{
+						ID: "tool-plugin", Value: sdk.Name, Choices: plugins, OnSelect: func(value string) {
+							sdkName.Set(value)
+							version.Set("")
+						},
+					}
 				})
-				kit.Label(k, a.T("projectsAddToolVersion"), kit.Type(kit.LabelLarge), k.Colors().OnSurfaceVariant)
-				kit.Dropdown(k, kit.DropdownSpec{
-					ID: "tool-version", Value: version, Choices: versions, OnSelect: func(value string) { version = value },
+				kit.Label(k, func() string { return a.T("projectsAddToolVersion") }, kit.Type(kit.LabelLarge), k.Colors().OnSurfaceVariant)
+				kit.Dropdown(k, func() kit.DropdownSpec {
+					sdk, v := chosen()
+					versions := make([]kit.Choice, len(sdk.Versions))
+					for i, one := range sdk.Versions {
+						versions[i] = kit.Choice{Value: one, Label: one}
+					}
+					return kit.DropdownSpec{ID: "tool-version", Value: v, Choices: versions, OnSelect: version.Set}
 				})
 			})
 		}
 		spec.Actions = []func(){cancel, func() {
-			kit.Button(k, kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "check", Label: a.T("useProjectConfirm"), OnClick: func() {
-				closeDialog()
-				command, err := model.Cli.Use(sdk.Name, version, core.UseScopeProject, ref.Path)
-				a.runIn(model, command, err)
-			}})
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "check", Label: a.T("useProjectConfirm"), OnClick: func() {
+					closeDialog()
+					sdk, v := chosen()
+					command, err := model.Cli.Use(sdk.Name, v, core.UseScopeProject, ref.Path)
+					a.runIn(model, command, err)
+				}}
+			})
 		}}
 		return spec
 	})
 }
 
-// projectsUsing are the names of the projects of model that use version of sdk.
+// projectsUsing are the names of the projects of model that use version of sdk, which a binding follows.
 func (a *App) projectsUsing(model *state.EnvModel, sdk, version string) []string {
 	var names []string
 	for _, view := range a.projectViews(model) {

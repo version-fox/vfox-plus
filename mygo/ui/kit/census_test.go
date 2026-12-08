@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -137,12 +138,12 @@ func TestTheCensusMeasuresTheContrastOfATextAgainstWhatItStandsOn(t *testing.T) 
 	window := rect(0, 0, 200, 100)
 	img := image.NewRGBA(image.Rect(0, 0, 200, 100))
 	draw.Draw(img, img.Bounds(), &image.Uniform{color.White}, image.Point{}, draw.Src)
-	gray := ui.Color{R: 140, G: 140, B: 140, A: 255}
+	gray := s.Color{R: 140, G: 140, B: 140, A: 255}
 	nodes := []*Node{
-		{Role: RoleText, Text: "Black on white", Rect: rect(0, 0, 100, 20), Size: 14, Color: ui.Color{A: 255}},
+		{Role: RoleText, Text: "Black on white", Rect: rect(0, 0, 100, 20), Size: 14, Color: s.Color{A: 255}},
 		{Role: RoleText, Text: "Gray, small", Rect: rect(0, 20, 100, 20), Size: 14, Color: gray},
 		{Role: RoleText, Text: "Gray, large", Rect: rect(0, 40, 100, 30), Size: 28, Color: gray},
-		{Role: RoleText, Text: "Faint, by its opacity", Rect: rect(0, 70, 100, 20), Size: 14, Color: ui.Color{A: 40}},
+		{Role: RoleText, Text: "Faint, by its opacity", Rect: rect(0, 70, 100, 20), Size: 14, Color: s.Color{A: 40}},
 		{Role: RoleButton, Name: "Off", Rect: rect(100, 0, 100, 40), Enabled: false},
 		{Role: RoleText, Text: "Gray in a disabled button", Rect: rect(105, 5, 90, 20), Size: 14, Color: gray},
 	}
@@ -184,7 +185,7 @@ func TestTheCensusReadsWhatATextStandsOnAndNotItsInk(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 40, 40))
 	draw.Draw(img, img.Bounds(), &image.Uniform{color.White}, image.Point{}, draw.Src)
 	draw.Draw(img, image.Rect(2, 2, 18, 18), &image.Uniform{color.Black}, image.Point{}, draw.Src)
-	black := ui.Color{A: 255}
+	black := s.Color{A: 255}
 	got := TakeCensus([]*Node{{Role: RoleText, Text: "E", Rect: rect(0, 0, 20, 20), Size: 14, Color: black}}, rect(0, 0, 40, 40), img)
 	if got.Contrast.Measured != 1 || got.Contrast.Failing != 0 {
 		t.Errorf("black on white, however much of the box the ink fills: %+v", got.Contrast)
@@ -210,7 +211,7 @@ func TestTheCensusReadsWhatATextStandsOnAndNotItsInk(t *testing.T) {
 	draw.Draw(img, img.Bounds(), &image.Uniform{cream}, image.Point{}, draw.Src)
 	draw.Draw(img, image.Rect(15, 15, 35, 35), &image.Uniform{color.RGBA{R: 60, G: 40, B: 20, A: 255}}, image.Point{}, draw.Src)
 	draw.Draw(img, image.Rect(21, 19, 29, 31), &image.Uniform{color.White}, image.Point{}, draw.Src)
-	if got := TakeCensus([]*Node{{Role: RoleText, Text: "E", Rect: rect(0, 0, 40, 40), Size: 14, Color: ui.Color{R: 255, G: 255, B: 255, A: 255}}}, rect(0, 0, 40, 40), img); got.Contrast.Measured != 1 || got.Contrast.Failing != 0 {
+	if got := TakeCensus([]*Node{{Role: RoleText, Text: "E", Rect: rect(0, 0, 40, 40), Size: 14, Color: s.Color{R: 255, G: 255, B: 255, A: 255}}}, rect(0, 0, 40, 40), img); got.Contrast.Measured != 1 || got.Contrast.Failing != 0 {
 		t.Errorf("white on a dark fill, in a box that holds more of a light page: %+v", got.Contrast)
 	}
 	// Text of the colour of what it stands on is not to be read: nothing is left that is not ink.
@@ -239,31 +240,31 @@ func TestTheCensusFindsTheSizesThatTheTypeScaleDoesNotHave(t *testing.T) {
 func TestTheCensusReadsAScreenThatIsDrawn(t *testing.T) {
 	h := newTested(t, 560, 900, func(c Ctx) {
 		cs := c.Colors()
-		Column(c).Background(cs.Surface).Padding(16).Gap(12).Children(func() {
+		ui.Column().Style(c.Background(cs.Surface), s.Padding(16), s.Gap(12)).Children(func() {
 			var wall []ListItemSpec
 			for _, name := range []string{"one", "two", "three"} {
 				wall = append(wall, ListItemSpec{
-					ID: name, Title: name, Leading: func(col ui.Color) { Icon(c, "info", 24, col, 0) },
+					ID: name, Title: name, Leading: func(col func() Color) { Icon(c, "info", 24, col, 0) },
 					Trailing: func() {
-						Row(c).Gap(8).Children(func() {
+						ui.Row().Style(s.Gap(8)).Children(func() {
 							Button(c, ButtonSpec{ID: "install", Label: "Install", Kind: TonalButton})
 							Button(c, ButtonSpec{ID: "use", Label: "Use", Kind: OutlinedButton})
 						})
 					},
 				})
 			}
-			ListGroup(c, wall...)
+			ListGroup(c, wall)
 			// One action in a row, and in two ways: a split button, and a group of segments.
-			ListGroup(c,
-				ListItemSpec{ID: "split", Title: "split", Leading: func(col ui.Color) { Icon(c, "check", 24, col, 0) }, Trailing: func() {
+			ListGroup(c, []ListItemSpec{
+				{ID: "split", Title: "split", Leading: func(col func() Color) { Icon(c, "check", 24, col, 0) }, Trailing: func() {
 					SplitButton(c, SplitButtonSpec{ID: "install", Label: "Install", MenuTooltip: "More", Items: []MenuItem{{Label: "Install and use"}}})
 				}},
-				ListItemSpec{ID: "segments", Title: "segments", Leading: func(col ui.Color) { Icon(c, "add", 24, col, 0) }, Trailing: func() {
+				{ID: "segments", Title: "segments", Leading: func(col func() Color) { Icon(c, "add", 24, col, 0) }, Trailing: func() {
 					ButtonGroup(c, ButtonGroupSpec{ID: "g", Selected: "a", OnSelect: func(string) {}, Segments: []Segment{
 						{Value: "a", Label: "One"}, {Value: "b", Label: "Two"}, {Value: "c", Label: "Three"},
 					}})
 				}},
-			)
+			})
 			Label(c, "This sentence has far more than eight words in it, to be a sentence.", Type(BodyMedium), cs.OnSurface)
 			Label(c, "A small line under a title", Type(BodySmall), cs.OnSurfaceVariant)
 			Label(c, "Faint text that nobody can read", Type(BodyMedium), cs.OnSurface.Alpha(0.12))
@@ -276,7 +277,7 @@ func TestTheCensusReadsAScreenThatIsDrawn(t *testing.T) {
 	if img.Bounds().Dx() != 560 || img.Bounds().Dy() != 900 {
 		t.Fatalf("a dp is a pixel here: %v", img.Bounds())
 	}
-	got := TakeCensus(h.env.Reg.Nodes(), rect(0, 0, 560, 900), img)
+	got := TakeCensus(h.nodes(), rect(0, 0, 560, 900), img)
 	if got.RowsWithTwoActions != 3 {
 		t.Errorf("three rows have two buttons with words: %d", got.RowsWithTwoActions)
 	}
@@ -303,28 +304,28 @@ func TestTheCensusReadsAScreenThatIsDrawn(t *testing.T) {
 func TestTheCensusFindsATitleOrAControlThatIsCutShort(t *testing.T) {
 	h := newTested(t, 300, 300, func(c Ctx) {
 		cs := c.Colors()
-		Column(c).Background(cs.Surface).Padding(16).Gap(8).Children(func() {
+		ui.Column().Style(c.Background(cs.Surface), s.Padding(16), s.Gap(8)).Children(func() {
 			// A title that is too long for its width, in one line: an ellipsis ends it.
-			Line(c, "A title that is far too long for the room it has", Type(TitleLarge), cs.OnSurface).Width(100)
+			Line(c, "A title that is far too long for the room it has", Type(TitleLarge), cs.OnSurface).Style(s.Width(100))
 			// As long, in a line of its own that has the room.
 			Line(c, "A title with room", Type(TitleLarge), cs.OnSurface)
 			// A button that is too narrow for its label does not cut it: the label goes on in a second line.
-			Button(c, ButtonSpec{ID: "wraps", Label: "A label that is far too long", Kind: TonalButton}).Width(90)
+			Button(c, ButtonSpec{ID: "wraps", Label: "A label that is far too long", Kind: TonalButton}).Style(s.Width(90))
 			// A button that has the room.
 			Button(c, ButtonSpec{ID: "fits", Label: "Fits", Kind: TonalButton})
 			// A name or a path that is data, in a line of its own, may be cut short.
-			Line(c, "version-fox/vfox-a-name-that-is-too-long-for-the-line", Type(BodyLarge), cs.OnSurface).Width(100)
+			Line(c, "version-fox/vfox-a-name-that-is-too-long-for-the-line", Type(BodyLarge), cs.OnSurface).Style(s.Width(100))
 			// A sentence that is free to wrap: nothing is cut.
-			Label(c, "A sentence that is far too long for the room it has", Type(TitleLarge), cs.OnSurface).Width(100)
+			Label(c, "A sentence that is far too long for the room it has", Type(TitleLarge), cs.OnSurface).Style(s.Width(100))
 		})
 	})
 	h.tester.Frame()
 	h.tester.Advance(time.Second)
-	got := TakeCensus(h.env.Reg.Nodes(), rect(0, 0, 300, 300), nil)
+	got := TakeCensus(h.nodes(), rect(0, 0, 300, 300), nil)
 	if len(got.Cut) != 1 || !strings.Contains(got.Cut[0], "A title that is far too long") {
 		t.Errorf("the title is cut, and the label of the button is not: %q", got.Cut)
 	}
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range h.nodes() {
 		if n.Role == RoleButton && n.Name == "A label that is far too long" && (n.Rect.W > 90.5 || n.Rect.H <= buttonHeight) {
 			t.Errorf("a button that is too narrow for its label is as wide as it was made, and has a second line: %+v", n.Rect)
 		}
@@ -395,20 +396,20 @@ func TestTheCensusFindsAControlThatIsDrawnBeyondThePaddingOfItsRow(t *testing.T)
 	// after the icon, 240 dp are left up to the padding.
 	census := func(width float32) Census {
 		h := newTested(t, 360, 300, func(c Ctx) {
-			Column(c).Background(c.Colors().Surface).Padding(24).Children(func() {
-				ListGroup(c, ListItemSpec{
+			ui.Column().Style(c.Background(c.Colors().Surface), s.Padding(24)).Children(func() {
+				ListGroup(c, []ListItemSpec{{
 					ID: "item", Title: "Item", Wrap: true,
-					Leading: func(col ui.Color) { Icon(c, "check", 24, col, 0) },
+					Leading: func(col func() Color) { Icon(c, "check", 24, col, 0) },
 					Trailing: func() {
 						// As a control that no width of what holds it limits.
-						Button(c, ButtonSpec{ID: "wide", Label: "A button", Kind: TonalButton}).Width(width).MaxWidthPercent(400).Shrink(0)
+						Button(c, ButtonSpec{ID: "wide", Label: "A button", Kind: TonalButton}).Style(s.Width(width), s.MaxWidth(s.Percent(400)), s.NoShrink(true))
 					},
-				})
+				}})
 			})
 		})
 		h.tester.Frame()
 		h.tester.Advance(time.Second)
-		return TakeCensus(h.env.Reg.Nodes(), rect(0, 0, 360, 300), nil)
+		return TakeCensus(h.nodes(), rect(0, 0, 360, 300), nil)
 	}
 	if got := census(240); len(got.Sticking) != 0 || got.Overflow {
 		t.Errorf("a button that fills what is left is inside the padding: %q", got.Sticking)
@@ -427,16 +428,18 @@ func TestTheCensusFindsATextThatIsDrawnBeyondThePaddingOfItsRow(t *testing.T) {
 	// within it, and one that is 20 dp wider hangs out of the row, as a word that is longer than the room of its row does.
 	census := func(width float32) Census {
 		h := newTested(t, 360, 300, func(c Ctx) {
-			Column(c).Background(c.Colors().Surface).Padding(24).Children(func() {
-				ListGroup(c, ListItemSpec{
+			ui.Column().Style(c.Background(c.Colors().Surface), s.Padding(24)).Children(func() {
+				ListGroup(c, []ListItemSpec{{
 					ID: "item", Title: "Item",
-					SubtitleWidget: func(col ui.Color) { Label(c, "A word", Type(BodyMedium), col).Width(width).Shrink(0) },
-				})
+					SubtitleWidget: func(col func() Color) {
+						Label(c, "A word", Type(BodyMedium), col).Style(s.Width(width), s.NoShrink(true))
+					},
+				}})
 			})
 		})
 		h.tester.Frame()
 		h.tester.Advance(time.Second)
-		return TakeCensus(h.env.Reg.Nodes(), rect(0, 0, 360, 300), nil)
+		return TakeCensus(h.nodes(), rect(0, 0, 360, 300), nil)
 	}
 	if got := census(280); len(got.Sticking) != 0 {
 		t.Errorf("a text as wide as the inside of the row is inside its padding: %q", got.Sticking)
@@ -448,14 +451,14 @@ func TestTheCensusFindsATextThatIsDrawnBeyondThePaddingOfItsRow(t *testing.T) {
 
 func TestTheCensusFindsAnIconThatTheTableDoesNotHave(t *testing.T) {
 	h := newTested(t, 300, 100, func(c Ctx) {
-		Row(c).Padding(16).Gap(8).Children(func() {
+		ui.Row().Style(s.Padding(16), s.Gap(8)).Children(func() {
 			Icon(c, "check", 24, c.Colors().OnSurface, 0)
 			Icon(c, "no-such-icon", 24, c.Colors().OnSurface, 0)
 		})
 	})
 	h.tester.Frame()
 	h.tester.Advance(time.Second)
-	got := TakeCensus(h.env.Reg.Nodes(), rect(0, 0, 300, 100), nil)
+	got := TakeCensus(h.nodes(), rect(0, 0, 300, 100), nil)
 	if !reflect.DeepEqual(got.MissingIcons, []string{"no-such-icon"}) {
 		t.Errorf("missing icons: %v", got.MissingIcons)
 	}
@@ -466,7 +469,7 @@ func TestTheCensusMeasuresTheContrastOfATextThatIsWhollyInTheWindow(t *testing.T
 	// its glyph is cut by the edge of the window, and whatever is left of it is not measured.
 	img := image.NewRGBA(image.Rect(0, 0, 40, 40))
 	draw.Draw(img, img.Bounds(), &image.Uniform{color.White}, image.Point{}, draw.Src)
-	white := ui.Color{R: 255, G: 255, B: 255, A: 255}
+	white := s.Color{R: 255, G: 255, B: 255, A: 255}
 	whole := TakeCensus([]*Node{{Role: RoleText, Text: "E", Rect: rect(0, 0, 20, 20), Size: 14, Color: white}}, rect(0, 0, 40, 40), img)
 	if whole.Contrast.Measured != 1 || whole.Contrast.Failing != 1 {
 		t.Errorf("white text on white in the window is measured and fails: %+v", whole.Contrast)
@@ -483,7 +486,7 @@ func TestTheCensusDoesNotMeasureTheContrastOfATextThatAScrollContainerClips(t *t
 	// of the text against it is not what a person reads ("npm" was 1.4 on Windows).
 	img := image.NewRGBA(image.Rect(0, 0, 40, 40))
 	draw.Draw(img, img.Bounds(), &image.Uniform{color.White}, image.Point{}, draw.Src)
-	white := ui.Color{R: 255, G: 255, B: 255, A: 255}
+	white := s.Color{R: 255, G: 255, B: 255, A: 255}
 	row := func(clipped bool) Census {
 		return TakeCensus([]*Node{{Role: RoleText, Text: "npm", Rect: rect(0, 0, 20, 20), Seen: rect(0, 0, 20, 8), Clipped: clipped, Size: 14, Color: white}}, rect(0, 0, 40, 40), img)
 	}
@@ -510,7 +513,7 @@ func TestTheCensusReadsAThinGlyphAgainstItsBackgroundAndNotAgainstItsOwnStrokes(
 				img.SetRGBA(x, y, ink)
 			}
 		}
-		return []*Node{{Role: RoleText, Text: "网页界面", Rect: rect(0, 0, 292, 24), Size: 14, Color: ui.Color{R: ink.R, G: ink.G, B: ink.B, A: 255}}}
+		return []*Node{{Role: RoleText, Text: "网页界面", Rect: rect(0, 0, 292, 24), Size: 14, Color: s.Color{R: ink.R, G: ink.G, B: ink.B, A: 255}}}
 	}
 	dark := color.RGBA{R: 136, G: 82, B: 28, A: 255}
 	if got := TakeCensus(text(dark), rect(0, 0, 300, 40), img); got.Contrast.Measured != 1 || got.Contrast.Failing != 0 {
@@ -531,7 +534,7 @@ func TestTheCensusKnowsTheTextOfAControlThatIsDisabledWhenItsLineIsTallerThanThe
 	img := image.NewRGBA(image.Rect(0, 0, 300, 200))
 	draw.Draw(img, img.Bounds(), &image.Uniform{color.RGBA{R: 255, G: 241, B: 232, A: 255}}, image.Point{}, draw.Src)
 	button := &Node{Role: RoleButton, Name: "清除已完成", Rect: rect(32, 114, 200, 40)}
-	text := &Node{Role: RoleText, Text: "清除已完成", Rect: rect(76, 113, 140, 42), Size: 14, Color: ui.Color{R: 34, G: 26, B: 20, A: 97}}
+	text := &Node{Role: RoleText, Text: "清除已完成", Rect: rect(76, 113, 140, 42), Size: 14, Color: s.Color{R: 34, G: 26, B: 20, A: 97}}
 	if got := TakeCensus([]*Node{button, text}, rect(0, 0, 300, 200), img); got.Contrast.Measured != 0 {
 		t.Errorf("the text of a disabled button is not measured, though its line is taller than the button: %+v", got.Contrast)
 	}
@@ -539,7 +542,7 @@ func TestTheCensusKnowsTheTextOfAControlThatIsDisabledWhenItsLineIsTallerThanThe
 		t.Errorf("and without a button it is measured, and as dim as it is it fails: %+v", got.Contrast)
 	}
 	// A text beside the button, whose line overlaps it but whose centre does not, is not the label of the button.
-	beside := &Node{Role: RoleText, Text: "next to it", Rect: rect(230, 113, 60, 42), Size: 14, Color: ui.Color{R: 34, G: 26, B: 20, A: 97}}
+	beside := &Node{Role: RoleText, Text: "next to it", Rect: rect(230, 113, 60, 42), Size: 14, Color: s.Color{R: 34, G: 26, B: 20, A: 97}}
 	if got := TakeCensus([]*Node{button, beside}, rect(0, 0, 300, 200), img); got.Contrast.Measured != 1 {
 		t.Errorf("a text that stands by a button is its own: %+v", got.Contrast)
 	}
@@ -790,13 +793,13 @@ func TestTheCensusFindsALabelThatNeedsMoreLinesThanItMayHave(t *testing.T) {
 	const word = "VFOX_JAVA_GITHUB_MIRROR_VFOX_JAVA_GITHUB_MIRROR_"
 	build := func(room float32) func(Ctx) {
 		return func(ctx Ctx) {
-			ui.Row(ctx.Context).Background(ctx.Colors().Surface).Padding(16).Children(func() {
-				ui.Row(ctx.Context).Width(room).Children(func() {
-					el, in, node := press(ctx, pressSpec{id: "data", role: RoleButton, name: word})
-					el.MinWidth(0).PaddingX(buttonPadding).Shrink(1)
-					paintPress(ctx, el, node, Uniform(8), stateLayer(ctx, el, in), ctx.Colors().OnSurface, in.keyboard)
+			ui.Row().Style(ctx.Background(ctx.Colors().Surface), s.Padding(16)).Children(func() {
+				ui.Row().Style(s.Width(room)).Children(func() {
+					el, in, node := press(ctx, pressSpec{id: "data", role: RoleButton, name: func() string { return word }})
+					el.Style(s.MinWidth(0), s.PaddingX(buttonPadding), s.Shrink(1))
+					paintPress(ctx, el, node, in, func() Radii { return Uniform(8) }, ctx.Color(ctx.Colors().OnSurface))
 					el.Children(func() {
-						Label(ctx, word, Type(LabelLarge), ctx.Colors().OnSurface, Lines(2), Breakable()).Shrink(1)
+						Label(ctx, word, Type(LabelLarge), ctx.Colors().OnSurface, Lines(2), Breakable()).Style(s.Shrink(1))
 					})
 				})
 			})
@@ -809,7 +812,7 @@ func TestTheCensusFindsALabelThatNeedsMoreLinesThanItMayHave(t *testing.T) {
 		cut  bool
 	}{{"three lines", 2*buttonPadding + 0.4*width, true}, {"two lines", 2*buttonPadding + 0.62*width, false}} {
 		h := drawnAtScale(t, 1200, 1, build(c.room))
-		got := TakeCensus(h.env.Reg.Nodes(), rect(0, 0, 1200, 300), nil)
+		got := TakeCensus(h.nodes(), rect(0, 0, 1200, 300), nil)
 		if cut := len(got.Cut) == 1; cut != c.cut {
 			t.Errorf("in the room of %s the label is cut: %v, want %v (%q)", c.name, cut, c.cut, got.Cut)
 		}

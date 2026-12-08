@@ -24,6 +24,7 @@ import (
 	"errors"
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/vfoxinstall"
@@ -34,11 +35,21 @@ import (
 // installButton opens the dialog that installs vfox in the environment of model,
 // or that updates it where it is too old.
 func (a *App) installButton(k kit.Ctx, model *state.EnvModel, kind kit.ButtonKind) {
-	label := a.T("installVfox")
-	if model.Vfox.Availability() == state.VfoxOutdated {
-		label = a.T("installVfoxUpdate")
-	}
-	kit.Button(k, kit.ButtonSpec{ID: "install-vfox", Kind: kind, Icon: "install", Label: label, OnClick: func() { a.askInstallVfox(model) }})
+	vfox := a.mirror.env(model).vfox
+	kit.Button(k, func() kit.ButtonSpec {
+		label := a.T("installVfox")
+		if vfox.Get().Availability == state.VfoxOutdated {
+			label = a.T("installVfoxUpdate")
+		}
+		return kit.ButtonSpec{ID: "install-vfox", Kind: kind, Icon: "install", Label: label, OnClick: func() { a.askInstallVfox(model) }}
+	})
+}
+
+// installShape is what the dialog that installs vfox shows, which it makes again where it changes: its phase, and whether
+// the plan is known.
+type installShape struct {
+	phase   state.InstallPhase
+	planned bool
 }
 
 // askInstallVfox looks for the latest release of vfox and shows what installing
@@ -49,118 +60,153 @@ func (a *App) askInstallVfox(model *state.EnvModel) {
 	if phase := model.Installer.State().Phase; !phase.Busy() {
 		model.Installer.Plan(phase != state.InstallIdle)
 	}
-	// Whether the ways that need an administrator are shown, which a person opens.
-	more := new(bool)
+	installer := a.mirror.env(model).installer
 	a.env.ShowDialog("install-vfox", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
-		current := model.Installer.State()
-		title := a.T("installVfoxTitle")
-		if update {
-			title = a.T("installVfoxUpdateTitle")
+		// Whether the ways that need an administrator are shown, which a person opens.
+		more := mui.NewSignal(false)
+		shape := func() installShape {
+			current := installer.Get()
+			return installShape{phase: current.Phase, planned: current.Plan != nil}
 		}
-		spec := kit.DialogSpec{
-			Icon: "install", Title: title, MaxWidth: 560,
-			Content: func() { a.installContent(k, model, current, more) },
+		button := func(id string, kind kit.ButtonKind, label func() string, click func()) {
+			kit.Button(k, func() kit.ButtonSpec { return kit.ButtonSpec{ID: id, Kind: kind, Label: label(), OnClick: click} })
 		}
-		button := func(id string, kind kit.ButtonKind, label string, click func()) func() {
-			return func() {
-				kit.Button(k, kit.ButtonSpec{ID: id, Kind: kind, Label: label, OnClick: click})
-			}
-		}
-		dismiss := a.T("actionClose")
-		if current.Phase == state.InstallIdle || current.Phase == state.InstallPlanning || current.Phase == state.InstallPlanned {
-			dismiss = a.T("actionCancel")
-		}
-		spec.Actions = []func(){button("cancel", kit.TextButton, dismiss, closeDialog)}
-		switch {
-		case current.Phase == state.InstallPlanned:
-			spec.Actions = append(spec.Actions, button("confirm", kit.FilledButton, a.T("installVfoxConfirm"), func() {
-				if _, err := model.Installer.Install(current.Plan.Version); err != nil {
-					a.notify(describeError(err))
+		return kit.DialogSpec{
+			Icon: "install", MaxWidth: 560,
+			TitleFunc: func() string {
+				if update {
+					return a.T("installVfoxUpdateTitle")
 				}
-			}))
-		case current.Phase == state.InstallFailed:
-			spec.Actions = append(spec.Actions, button("confirm", kit.FilledButton, a.T("actionRetry"), func() {
-				if current.Plan != nil {
-					if _, err := model.Installer.Install(current.Plan.Version); err == nil {
-						return
-					}
-				}
-				model.Installer.Plan(true)
-			}))
-		case current.Phase == state.InstallDone && model.Local():
-			spec.Actions = append(spec.Actions, button("confirm", kit.FilledButton, a.T("installVfoxTerminals"), func() {
-				closeDialog()
-				a.navigate(destOverview)
-			}))
+				return a.T("installVfoxTitle")
+			},
+			Content: func() {
+				mui.DynamicOn(shape, func(installShape) { a.installContent(k, model, more) })
+			},
+			Actions: []func(){
+				func() {
+					button("cancel", kit.TextButton, func() string {
+						switch installer.Get().Phase {
+						case state.InstallIdle, state.InstallPlanning, state.InstallPlanned:
+							return a.T("actionCancel")
+						}
+						return a.T("actionClose")
+					}, closeDialog)
+				},
+				func() {
+					mui.DynamicOn(func() state.InstallPhase { return installer.Get().Phase }, func(phase state.InstallPhase) {
+						switch {
+						case phase == state.InstallPlanned:
+							button("confirm", kit.FilledButton, func() string { return a.T("installVfoxConfirm") }, func() {
+								if current := installer.Peek(); current.Plan != nil {
+									if _, err := model.Installer.Install(current.Plan.Version); err != nil {
+										a.notify(describeError(err))
+									}
+								}
+							})
+						case phase == state.InstallFailed:
+							button("confirm", kit.FilledButton, func() string { return a.T("actionRetry") }, func() {
+								if current := installer.Peek(); current.Plan != nil {
+									if _, err := model.Installer.Install(current.Plan.Version); err == nil {
+										return
+									}
+								}
+								model.Installer.Plan(true)
+							})
+						case phase == state.InstallDone && model.Local():
+							button("confirm", kit.FilledButton, func() string { return a.T("installVfoxTerminals") }, func() {
+								closeDialog()
+								a.navigate(destOverview)
+							})
+						}
+					})
+				},
+			},
 		}
-		return spec
 	})
 }
 
-// installContent is what the dialog says in each phase; more says whether the ways that
-// need an administrator are shown.
-func (a *App) installContent(k kit.Ctx, model *state.EnvModel, current state.InstallState, more *bool) {
+// installContent is what the dialog says in the phase that it is made in, which it follows within it; more says whether
+// the ways that need an administrator are shown.
+func (a *App) installContent(k kit.Ctx, model *state.EnvModel, more *mui.Signal[bool]) {
 	cs := k.Colors()
-	body := func(text string, color mui.Color) {
+	installer := a.mirror.env(model).installer
+	current := mui.Untrack(installer.Get)
+	body := func(text func() string, color kit.Color) {
 		kit.Label(k, text, kit.Type(kit.BodyMedium), color, kit.Breakable())
 	}
-	mui.Column(k.Context).Gap(gapM).Children(func() {
+	plan := func() state.InstallPlan {
+		if now := installer.Get(); now.Plan != nil {
+			return *now.Plan
+		}
+		return state.InstallPlan{}
+	}
+	mui.Column().Style(s.Gap(gapM)).Children(func() {
 		switch current.Phase {
 		case state.InstallIdle, state.InstallPlanning:
-			mui.Row(k.Context).Gap(gapM).AlignItems(mui.Center).Children(func() {
-				kit.LoadingIndicator(k, kit.LoadingSpec{ID: "install-planning", Size: 32, Label: a.T("installVfoxLooking")})
-				kit.Label(k, a.T("installVfoxLooking"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Grow(1).Shrink(1)
+			mui.Row().Style(s.Gap(gapM), s.Align(s.Center)).Children(func() {
+				kit.LoadingIndicator(k, func() kit.LoadingSpec {
+					return kit.LoadingSpec{ID: "install-planning", Size: 32, Label: a.T("installVfoxLooking")}
+				})
+				kit.Label(k, func() string { return a.T("installVfoxLooking") }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).
+					Style(s.Grow(1), s.Shrink(1))
 			})
 			return
 		case state.InstallDownloading:
-			progress := 0.0
-			text := a.T("installVfoxDownloading", "version", current.Plan.Version)
-			if current.Progress >= 0 {
-				progress = current.Progress
-				text += " " + itoa(int(math.Floor(progress*100))) + "%"
+			text := func() string {
+				now := installer.Get()
+				text := a.T("installVfoxDownloading", "version", plan().Version)
+				if now.Progress >= 0 {
+					text += " " + itoa(int(math.Floor(now.Progress*100))) + "%"
+				}
+				return text
 			}
 			body(text, cs.OnSurface)
-			kit.WavyProgress(k, kit.WavySpec{ID: "install-progress", Value: progress, Indeterminate: current.Progress < 0, Label: text})
+			kit.WavyProgress(k, func() kit.WavySpec {
+				now := installer.Get()
+				return kit.WavySpec{ID: "install-progress", Value: max(now.Progress, 0), Indeterminate: now.Progress < 0, Label: text()}
+			})
 			return
 		case state.InstallWriting:
-			text := a.T("installVfoxWriting", "path", current.Plan.Path)
+			text := func() string { return a.T("installVfoxWriting", "path", plan().Path) }
 			body(text, cs.OnSurface)
-			kit.WavyProgress(k, kit.WavySpec{ID: "install-progress", Indeterminate: true, Label: text})
+			kit.WavyProgress(k, func() kit.WavySpec { return kit.WavySpec{ID: "install-progress", Indeterminate: true, Label: text()} })
 			return
 		case state.InstallDone:
-			body(a.T("installVfoxDone", "version", current.Plan.Version, "path", current.Plan.Path), cs.OnSurface)
+			body(func() string { return a.T("installVfoxDone", "version", plan().Version, "path", plan().Path) }, cs.OnSurface)
 			if model.Local() {
-				body(a.T("installVfoxActivate"), cs.OnSurfaceVariant)
+				body(func() string { return a.T("installVfoxActivate") }, cs.OnSurfaceVariant)
 			}
 			return
 		case state.InstallFailed:
 			var unsaved *state.SettingsNotSavedError
 			if errors.As(current.Err, &unsaved) && current.Plan != nil {
 				// vfox is installed and runs: what failed is keeping the choice of it.
-				body(a.T("installVfoxDone", "version", current.Plan.Version, "path", current.Plan.Path), cs.OnSurface)
-				body(a.T("settingsNotSaved", "reason", describeError(unsaved.Err)), cs.Error)
+				body(func() string { return a.T("installVfoxDone", "version", plan().Version, "path", plan().Path) }, cs.OnSurface)
+				body(func() string { return a.T("settingsNotSaved", "reason", describeError(unsaved.Err)) }, cs.Error)
 			} else {
-				body(describeError(current.Err), cs.Error)
+				body(func() string { return errorText(installer.Get().Err) }, cs.Error)
 			}
 		}
-		plan := current.Plan
-		if plan == nil {
+		if current.Plan == nil {
 			return
 		}
 		if current.Phase == state.InstallPlanned {
-			body(a.T("installVfoxPlan", "version", plan.Version, "path", plan.Path), cs.OnSurface)
-			if plan.Replaces {
-				body(a.T("installVfoxReplaces"), cs.OnSurfaceVariant)
+			body(func() string { return a.T("installVfoxPlan", "version", plan().Version, "path", plan().Path) }, cs.OnSurface)
+			if current.Plan.Replaces {
+				body(func() string { return a.T("installVfoxReplaces") }, cs.OnSurfaceVariant)
 			}
-			if chosen := model.Preference().VfoxExecutable; chosen != "" && chosen != plan.Path {
-				body(a.T("installVfoxInsteadOf", "path", chosen), cs.OnSurfaceVariant)
-			}
+			chosen := func() string { return a.mirror.settings.Get().Environment(model.ID()).VfoxExecutable }
+			mui.Show(func() bool { return chosen() != "" && chosen() != plan().Path }, func() {
+				body(func() string { return a.T("installVfoxInsteadOf", "path", chosen()) }, cs.OnSurfaceVariant)
+			})
 		}
-		a.installWays(k, plan.Commands, more)
-		page := plan.Page
-		mui.Row(k.Context).Children(func() {
-			kit.Button(k, kit.ButtonSpec{ID: "release", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("installVfoxRelease"),
-				OnClick: func() { a.openURL(page) }})
+		a.installWays(k, current.Plan.Commands, more)
+		page := current.Plan.Page
+		mui.Row().Children(func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "release", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("installVfoxRelease"),
+					OnClick: func() { a.openURL(page) }}
+			})
 		})
 	})
 }
@@ -168,7 +214,7 @@ func (a *App) installContent(k kit.Ctx, model *state.EnvModel, current state.Ins
 // installWays offers the other ways to install vfox, for a terminal of the environment: first
 // those that need no administrator, each with what to know of it and the script to copy, then,
 // folded away until a person opens them, those that need one.
-func (a *App) installWays(k kit.Ctx, commands []vfoxinstall.Command, more *bool) {
+func (a *App) installWays(k kit.Ctx, commands []vfoxinstall.Command, more *mui.Signal[bool]) {
 	cs := k.Colors()
 	var plain, administrator []vfoxinstall.Command
 	for _, command := range commands {
@@ -179,8 +225,9 @@ func (a *App) installWays(k kit.Ctx, commands []vfoxinstall.Command, more *bool)
 		}
 	}
 	if len(plain) > 0 {
-		kit.Label(k, a.T("installVfoxOrTerminal"), kit.Type(kit.TitleSmall), cs.OnSurface, kit.Breakable()).Margin(gapS, 0, 0, 0)
-		kit.Label(k, a.T("installVfoxNoAdministrator"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+		kit.Label(k, func() string { return a.T("installVfoxOrTerminal") }, kit.Type(kit.TitleSmall), cs.OnSurface, kit.Breakable()).
+			Style(s.Margin(gapS, 0, 0, 0))
+		kit.Label(k, func() string { return a.T("installVfoxNoAdministrator") }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
 		for _, command := range plain {
 			a.installWay(k, command)
 		}
@@ -188,18 +235,20 @@ func (a *App) installWays(k kit.Ctx, commands []vfoxinstall.Command, more *bool)
 	if len(administrator) == 0 {
 		return
 	}
-	icon := "expandMore"
-	if *more {
-		icon = "expandLess"
-	}
-	mui.Row(k.Context).Margin(gapS, 0, 0, 0).Children(func() {
-		kit.Button(k, kit.ButtonSpec{
-			ID: "more-ways", Kind: kit.TextButton, Icon: icon, Label: a.T("installVfoxMore"),
-			OnClick: func() { *more = !*more },
+	mui.Row().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
+		kit.Button(k, func() kit.ButtonSpec {
+			icon := "expandMore"
+			if more.Get() {
+				icon = "expandLess"
+			}
+			return kit.ButtonSpec{
+				ID: "more-ways", Kind: kit.TextButton, Icon: icon, Label: a.T("installVfoxMore"),
+				OnClick: func() { more.Set(!more.Peek()) },
+			}
 		})
 	})
-	kit.Collapsible(k, "ways", *more, func() {
-		mui.Column(k.Context).Gap(gapM).Children(func() {
+	kit.Collapsible(k, "ways", more, func() {
+		mui.Column().Style(s.Gap(gapM)).Children(func() {
 			for _, command := range administrator {
 				a.installWay(k, command)
 			}
@@ -213,23 +262,26 @@ func (a *App) installWays(k kit.Ctx, commands []vfoxinstall.Command, more *bool)
 // the mirror knows that the script comes from GitHub.
 func (a *App) installWay(k kit.Ctx, command vfoxinstall.Command) {
 	cs := k.Colors()
-	name := command.Manager
-	switch {
-	case command.ID == vfoxinstall.WayScript:
-		name = a.T("installVfoxScript")
-	case command.Unsigned:
-		name = a.T("installVfoxUnsigned", "manager", name)
-	}
-	mui.Column(k.Key("way:" + command.ID)).Gap(gapS).Children(func() {
-		kit.Label(k, name, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
-		if command.ID == vfoxinstall.WayScript {
-			note := a.T("installVfoxNoteScript")
-			if command.Mirrored {
-				note += " " + a.T("installVfoxNoteMirror")
+	mui.Column().Key("way:" + command.ID).Style(s.Gap(gapS)).Children(func() {
+		kit.Label(k, func() string {
+			switch {
+			case command.ID == vfoxinstall.WayScript:
+				return a.T("installVfoxScript")
+			case command.Unsigned:
+				return a.T("installVfoxUnsigned", "manager", command.Manager)
 			}
-			kit.Label(k, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+			return command.Manager
+		}, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+		if command.ID == vfoxinstall.WayScript {
+			kit.Label(k, func() string {
+				note := a.T("installVfoxNoteScript")
+				if command.Mirrored {
+					note += " " + a.T("installVfoxNoteMirror")
+				}
+				return note
+			}, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 			if command.MirrorLeftOut {
-				kit.Label(k, a.T("installVfoxNoteMirrorLeftOut"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+				kit.Label(k, func() string { return a.T("installVfoxNoteMirrorLeftOut") }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 			}
 		}
 		a.commandCard(k, "command:"+command.ID, command.Script)

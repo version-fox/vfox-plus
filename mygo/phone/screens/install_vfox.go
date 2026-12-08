@@ -25,13 +25,13 @@ package screens
 import (
 	"context"
 	"math"
+	"reflect"
 	"strconv"
-	"sync/atomic"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -39,59 +39,87 @@ import (
 // vfoxGuide is the guide of vfox on installing it.
 const vfoxGuide = "https://vfox.dev/guides/quick-start.html"
 
-// vfoxInstallable reports whether the phone offers to install vfox in the
-// environment that view shows: where it has no vfox, one that is too old, or one
-// that does not work in an environment that the computer reached, on a computer
+// vfoxInstallable returns whether the phone offers to install vfox in the environment
+// that view shows, which a binding follows: where it has no vfox, one that is too old,
+// or one that does not work in an environment that the computer reached, on a computer
 // that can install it.
-func (r *Root) vfoxInstallable(view environmentView) bool {
-	if view.vfox == nil {
-		return false
+func (r *Root) vfoxInstallable(k kit.Ctx, view func() environmentView) func() bool {
+	// The computer is asked whether it installs vfox in the environment shown, only
+	// where the phone would offer it.
+	wanted := func() (string, bool) {
+		v := view()
+		return v.chosen.ID, vfoxWanted(v)
 	}
-	switch view.vfox.Availability {
-	case remote.AvailabilityNotFound, remote.AvailabilityOutdated:
-	case remote.AvailabilityBroken:
-		// The computer says how the shells of another environment activate vfox
-		// once it has reached it.
-		if view.chosen.ID != remote.LocalEnvironment && len(view.vfox.Activations) == 0 {
+	can := r.src.canInstall.followIf(k, wanted)
+	return func() bool {
+		if _, ok := wanted(); !ok {
 			return false
 		}
-	default:
+		installs, _ := can().Value()
+		return installs
+	}
+}
+
+// vfoxWanted reports whether the environment of view lacks a vfox that works: it has
+// none, one that is too old, or one that does not work in an environment that the
+// computer reached.
+func vfoxWanted(v environmentView) bool {
+	if v.vfox == nil {
 		return false
 	}
-	return r.service.CanInstallVfox(view.chosen.ID)
+	switch v.vfox.Availability {
+	case remote.AvailabilityNotFound, remote.AvailabilityOutdated:
+		return true
+	case remote.AvailabilityBroken:
+		// The computer says how the shells of another environment activate vfox once it
+		// has reached it.
+		return v.chosen.ID == remote.LocalEnvironment || len(v.vfox.Activations) > 0
+	}
+	return false
 }
 
 // installVfoxButton is the button that opens the dialog that installs vfox in the
 // chosen environment, or updates it where it is too old.
-func (r *Root) installVfoxButton(k kit.Ctx, view environmentView) {
-	id, update := view.chosen.ID, view.outdated()
-	label := i18n.Text("installVfox")
-	if update {
-		label = i18n.Text("installVfoxUpdate")
-	}
-	kit.Button(k, kit.ButtonSpec{
-		ID: "installVfox", Kind: kit.FilledButton, Icon: "install", Label: label,
-		OnClick: func() { r.openInstallVfox(id, update) },
+func (r *Root) installVfoxButton(k kit.Ctx, view func() environmentView) {
+	kit.Button(k, func() kit.ButtonSpec {
+		v := view()
+		id, update := v.chosen.ID, v.outdated()
+		label := tr("installVfox")
+		if update {
+			label = tr("installVfoxUpdate")
+		}
+		return kit.ButtonSpec{
+			ID: "installVfox", Kind: kit.FilledButton, Icon: "install", Label: label,
+			OnClick: func() { r.openInstallVfox(id, update) },
+		}
 	})
 }
 
-// installDialog is what the dialog that installs vfox keeps from frame to frame.
+// installDialog is what the dialog that installs vfox keeps while it is open.
 type installDialog struct {
 	// environment is the ID of the environment that vfox is installed in.
 	environment string
 	// update says that vfox is there already, and too old.
 	update bool
 	// copied is the command of a way that was copied last.
-	copied shellState
+	copied *shellState
 	// more says that the ways that need an administrator are shown, which a person
 	// opens.
-	more bool
+	more *ui.Signal[bool]
 	// asking is set while the computer is asked to install.
-	asking atomic.Bool
+	asking *ui.Signal[bool]
 	// told says that the computer has said where installing stands, and replanned
 	// that it was asked to look again, since it told of an install that vfox has
-	// not outlived.
+	// not outlived. Only the main thread reads them.
 	told, replanned bool
+}
+
+// installShownState is what the dialog shows: what the computer answered, the
+// installer of the answer, and the phase that the dialog shows it in.
+type installShownState struct {
+	res     app.Resource[remote.Installer]
+	current remote.Installer
+	phase   string
 }
 
 // openInstallVfox opens the dialog that installs vfox in the environment with id,
@@ -99,7 +127,10 @@ type installDialog struct {
 // set.
 func (r *Root) openInstallVfox(id string, update bool) {
 	r.service.ForgetInstaller(id)
-	dialog := &installDialog{environment: id, update: update}
+	r.src.installer.sync()
+	dialog := &installDialog{
+		environment: id, update: update, copied: newShellState(), more: ui.NewSignal(false), asking: ui.NewSignal(false),
+	}
 	r.showDialog(r.env, "installVfox/"+id, func(c kit.Ctx, close func()) kit.DialogSpec {
 		return r.installVfoxDialog(c, dialog, close)
 	})
@@ -109,52 +140,73 @@ func (r *Root) openInstallVfox(id string, update bool) {
 // where installing stands, and why it has not is known.
 const installUnanswered = ""
 
-// installVfoxDialog is the dialog in a frame. It closes where the phone shows
-// another environment, such as when the computer lists its own no longer, or no
+// installVfoxDialog is the dialog, made once as it opens. It closes where the phone
+// shows another environment, such as when the computer lists its own no longer, or no
 // computer.
 func (r *Root) installVfoxDialog(c kit.Ctx, d *installDialog, close func()) kit.DialogSpec {
-	if r.app.Screen() != app.ScreenTabs || r.service.Selected() != d.environment {
-		close()
-	}
-	res := r.service.Installer(d.environment)
-	current, phase := r.installShown(d, res)
-	title := i18n.Text("installVfoxTitle")
-	if d.update {
-		title = i18n.Text("installVfoxUpdateTitle")
-	}
-	dismiss := i18n.Text("actionClose")
-	if phase == remote.InstallPlanning || phase == remote.InstallPlanned {
-		dismiss = i18n.Text("actionCancel")
-	}
-	actions := []func(){func() {
-		kit.Button(c, kit.ButtonSpec{ID: "dismiss", Kind: kit.TextButton, Label: dismiss, OnClick: close})
-	}}
-	confirm := func(label string, click func()) {
-		actions = append(actions, func() {
-			kit.Button(c, kit.ButtonSpec{
-				ID: "confirm", Kind: kit.FilledButton, Label: label, Disabled: d.asking.Load(), OnClick: click,
-			})
-		})
-	}
-	switch {
-	case phase == installUnanswered:
-		confirm(i18n.Text("actionRetry"), func() {
-			d.told, d.replanned = false, false
-			r.service.ForgetInstaller(d.environment)
-		})
-	case phase == remote.InstallPlanned:
-		confirm(i18n.Text("installVfoxConfirm"), func() { r.installVfox(d, current.Plan.Version) })
-	case phase == remote.InstallFailed:
-		confirm(i18n.Text("actionRetry"), func() { r.retryInstallVfox(d, current.Plan) })
-	case phase == remote.InstallDone && d.environment == remote.LocalEnvironment:
-		confirm(i18n.Text("installVfoxTerminals"), func() {
+	ui.Watch(func() bool {
+		return r.screen.Get() != app.ScreenTabs || r.place.Get().Environment != d.environment
+	}, func(gone, _ bool) {
+		if gone {
 			close()
-			r.showTerminals()
+		}
+	})
+	res := r.src.installer.use(c, d.environment)
+	shown := ui.NewSignalFunc(installShownState{phase: remote.InstallPlanning}, func(a, b installShownState) bool {
+		return reflect.DeepEqual(a, b)
+	})
+	// What the computer answers is shown as installShown says, which may have the
+	// computer look again.
+	ui.WatchFunc(res.Get, func(res, _ app.Resource[remote.Installer]) {
+		current, phase := r.installShown(d, res)
+		shown.Set(installShownState{res: res, current: current, phase: phase})
+	}, func(a, b app.Resource[remote.Installer]) bool { return reflect.DeepEqual(a, b) })
+	phase := ui.NewMemo(func() string { return shown.Get().phase })
+	title := func() string {
+		if d.update {
+			return tr("installVfoxUpdateTitle")
+		}
+		return tr("installVfoxTitle")
+	}
+	confirm := func(label func() string, click func()) {
+		kit.Button(c, func() kit.ButtonSpec {
+			return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: label(), Disabled: d.asking.Get(), OnClick: click}
 		})
 	}
 	return kit.DialogSpec{
-		Icon: "install", Title: title, MaxWidth: 560, Actions: actions,
-		Content: func() { r.installVfoxContent(c, d, res, current, phase) },
+		Icon: "install", TitleFunc: title, MaxWidth: 560,
+		Actions: []func(){
+			func() {
+				kit.Button(c, func() kit.ButtonSpec {
+					dismiss := tr("actionClose")
+					if p := phase.Get(); p == remote.InstallPlanning || p == remote.InstallPlanned {
+						dismiss = tr("actionCancel")
+					}
+					return kit.ButtonSpec{ID: "dismiss", Kind: kit.TextButton, Label: dismiss, OnClick: close}
+				})
+			},
+			func() {
+				ui.DynamicOn(phase.Get, func(p string) {
+					switch {
+					case p == installUnanswered:
+						confirm(msg("actionRetry"), func() {
+							d.told, d.replanned = false, false
+							r.service.ForgetInstaller(d.environment)
+						})
+					case p == remote.InstallPlanned:
+						confirm(msg("installVfoxConfirm"), func() { r.installVfox(d, shown.Peek().current.Plan.Version) })
+					case p == remote.InstallFailed:
+						confirm(msg("actionRetry"), func() { r.retryInstallVfox(d, shown.Peek().current.Plan) })
+					case p == remote.InstallDone && d.environment == remote.LocalEnvironment:
+						confirm(msg("installVfoxTerminals"), func() {
+							close()
+							r.showTerminals()
+						})
+					}
+				})
+			},
+		},
+		Content: func() { r.installVfoxContent(c, d, shown.Get, phase.Get) },
 	}
 }
 
@@ -163,7 +215,7 @@ func (r *Root) installVfoxDialog(c kit.Ctx, d *installDialog, close func()) kit.
 // what the phase needs is known, or installUnanswered. A look for a release that
 // failed before the dialog opened is made again, which the computer does only when
 // asked to; and so, once, is the look for an install that is done where vfox is
-// gone or too old again.
+// gone or too old again. The dialog calls it as the answer changes.
 func (r *Root) installShown(d *installDialog, res app.Resource[remote.Installer]) (remote.Installer, string) {
 	current, answered := res.Value()
 	switch {
@@ -203,14 +255,12 @@ func (r *Root) installShown(d *installDialog, res app.Resource[remote.Installer]
 // installVfox has the computer install the release of version that it planned,
 // once at a time.
 func (r *Root) installVfox(d *installDialog, version string) {
-	if d.asking.Swap(true) {
+	if d.asking.Peek() {
 		return
 	}
+	d.asking.Set(true)
 	r.Do(func(ctx context.Context) error {
-		defer func() {
-			d.asking.Store(false)
-			r.invalidate()
-		}()
+		defer r.later(func() { d.asking.Set(false) })
 		return r.service.InstallVfox(ctx, d.environment, version)
 	}, "")
 }
@@ -225,58 +275,93 @@ func (r *Root) retryInstallVfox(d *installDialog, plan *remote.InstallPlan) {
 	r.installVfox(d, plan.Version)
 }
 
-// installVfoxContent is what the dialog says in the phase shown, and why the
-// computer did not answer the last time it was asked.
-func (r *Root) installVfoxContent(c kit.Ctx, d *installDialog, res app.Resource[remote.Installer], current remote.Installer, phase string) {
+// installVfoxContent is what the dialog says in the phase shown, which it is made
+// anew for, and why the computer did not answer the last time it was asked.
+func (r *Root) installVfoxContent(c kit.Ctx, d *installDialog, shown func() installShownState, phase func() string) {
 	cs := c.Colors()
-	say := func(text string, color ui.Color) {
+	say := func(text func() string, color kit.Color) {
 		kit.Label(c, text, kit.Type(kit.BodyMedium), color, kit.Breakable())
 	}
-	ui.Column(c.Context).Gap(12).Children(func() {
-		switch phase {
-		case installUnanswered:
-			say(sdkErrorText(res.Err()), cs.Error)
-			return
-		case remote.InstallPlanning:
-			ui.Row(c.Key("looking")).Gap(12).AlignItems(ui.Center).Children(func() {
-				looking := i18n.Text("installVfoxLooking")
-				kit.LoadingIndicator(c, kit.LoadingSpec{ID: "installLooking", Size: 32, Label: looking})
-				kit.Label(c, looking, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Grow(1).Shrink(1)
-			})
-		case remote.InstallDownloading:
-			text := i18n.Text("installVfoxDownloading", "version", current.Plan.Version)
-			value, known := 0.0, current.Progress != nil
-			if known {
-				value = *current.Progress
-				text += " " + strconv.Itoa(int(math.Floor(value*100))) + "%"
-			}
-			say(text, cs.OnSurface)
-			kit.WavyProgress(c, kit.WavySpec{ID: "installProgress", Value: value, Indeterminate: !known, Label: text})
-		case remote.InstallWriting:
-			text := i18n.Text("installVfoxWriting", "path", current.Plan.Path)
-			say(text, cs.OnSurface)
-			kit.WavyProgress(c, kit.WavySpec{ID: "installProgress", Indeterminate: true, Label: text})
-		case remote.InstallDone:
-			say(i18n.Text("installVfoxDone", "version", current.Plan.Version, "path", current.Plan.Path), cs.OnSurface)
-			if d.environment == remote.LocalEnvironment {
-				say(i18n.Text("phoneInstallVfoxActivate"), cs.OnSurfaceVariant)
-			}
-		default:
-			if phase == remote.InstallFailed {
-				reason := current.Error
-				if reason == "" {
-					reason = i18n.Text("phoneFailed")
-				}
-				say(reason, cs.Error)
-			}
-			if current.Plan != nil {
-				r.installVfoxPlan(c, d, *current.Plan, phase == remote.InstallPlanned)
-			}
+	failure := func() string {
+		if err := shown().res.Err(); err != nil {
+			return sdkErrorText(err)
 		}
-		if err := res.Err(); err != nil {
-			say(sdkErrorText(err), cs.Error)
-		}
+		return ""
+	}
+	plan := ui.NewMemoFunc(func() *remote.InstallPlan { return shown().current.Plan }, func(a, b *remote.InstallPlan) bool {
+		return reflect.DeepEqual(a, b)
 	})
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		ui.DynamicOn(phase, func(p string) {
+			current := ui.Untrack(shown).current
+			switch p {
+			case installUnanswered:
+				return
+			case remote.InstallPlanning:
+				ui.Row().Key("looking").Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+					looking := msg("installVfoxLooking")
+					kit.LoadingIndicator(c, func() kit.LoadingSpec { return kit.LoadingSpec{ID: "installLooking", Size: 32, Label: looking()} })
+					kit.Label(c, looking, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(s.Grow(1), s.Shrink(1))
+				})
+			case remote.InstallDownloading:
+				// How far it is follows the computer, in place.
+				text := func() string {
+					current := shown().current
+					text := tr("installVfoxDownloading", "version", planVersion(current))
+					if current.Progress != nil {
+						text += " " + strconv.Itoa(int(math.Floor(*current.Progress*100))) + "%"
+					}
+					return text
+				}
+				kit.Label(c, text, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable())
+				kit.WavyProgress(c, func() kit.WavySpec {
+					current := shown().current
+					value, known := 0.0, current.Progress != nil
+					if known {
+						value = *current.Progress
+					}
+					return kit.WavySpec{ID: "installProgress", Value: value, Indeterminate: !known, Label: text()}
+				})
+			case remote.InstallWriting:
+				path := current.Plan.Path
+				text := func() string { return tr("installVfoxWriting", "path", path) }
+				say(text, cs.OnSurface)
+				kit.WavyProgress(c, func() kit.WavySpec { return kit.WavySpec{ID: "installProgress", Indeterminate: true, Label: text()} })
+			case remote.InstallDone:
+				version, path := current.Plan.Version, current.Plan.Path
+				say(func() string { return tr("installVfoxDone", "version", version, "path", path) }, cs.OnSurface)
+				if d.environment == remote.LocalEnvironment {
+					say(msg("phoneInstallVfoxActivate"), cs.OnSurfaceVariant)
+				}
+			default:
+				if p == remote.InstallFailed {
+					kit.Label(c, func() string {
+						reason := shown().current.Error
+						if reason == "" {
+							reason = tr("phoneFailed")
+						}
+						return reason
+					}, kit.Type(kit.BodyMedium), cs.Error, kit.Breakable())
+				}
+				ui.Dynamic(func() {
+					if plan := plan.Get(); plan != nil {
+						r.installVfoxPlan(c, d, *plan, p == remote.InstallPlanned)
+					}
+				})
+			}
+		})
+		ui.Show(func() bool { return failure() != "" }, func() {
+			kit.Label(c, failure, kit.Type(kit.BodyMedium), cs.Error, kit.Breakable())
+		})
+	})
+}
+
+// planVersion is the version that an installer plans, "" without a plan.
+func planVersion(installer remote.Installer) string {
+	if installer.Plan == nil {
+		return ""
+	}
+	return installer.Plan.Version
 }
 
 // installVfoxPlan says what installing does, where it waits for the person
@@ -284,25 +369,34 @@ func (r *Root) installVfoxContent(c kit.Ctx, d *installDialog, res app.Resource[
 // terminal of the environment, and the page of the release, which the phone opens.
 func (r *Root) installVfoxPlan(c kit.Ctx, d *installDialog, plan remote.InstallPlan, planned bool) {
 	cs := c.Colors()
-	say := func(text string, color ui.Color) {
+	say := func(text func() string, color kit.Color) {
 		kit.Label(c, text, kit.Type(kit.BodyMedium), color, kit.Breakable())
 	}
 	if planned {
-		say(i18n.Text("installVfoxPlan", "version", plan.Version, "path", plan.Path), cs.OnSurface)
+		say(func() string { return tr("installVfoxPlan", "version", plan.Version, "path", plan.Path) }, cs.OnSurface)
 		if plan.Replaces {
-			say(i18n.Text("installVfoxReplaces"), cs.OnSurfaceVariant)
+			say(msg("installVfoxReplaces"), cs.OnSurfaceVariant)
 		}
 		// The chosen environment is that of the dialog.
-		if settings, loaded := r.service.Settings().Value(); loaded && settings.VfoxExecutable != "" && settings.VfoxExecutable != plan.Path {
-			say(i18n.Text("installVfoxInsteadOf", "path", settings.VfoxExecutable), cs.OnSurfaceVariant)
+		settings := r.src.settings.use(c, one{})
+		instead := func() string {
+			if settings, loaded := settings.Get().Value(); loaded && settings.VfoxExecutable != "" && settings.VfoxExecutable != plan.Path {
+				return tr("installVfoxInsteadOf", "path", settings.VfoxExecutable)
+			}
+			return ""
 		}
+		ui.Show(func() bool { return instead() != "" }, func() {
+			kit.Label(c, instead, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+		})
 	}
 	r.installVfoxWays(c, d, plan.Commands)
-	services := c.Services()
-	ui.Row(c.Context).Children(func() {
-		kit.Button(c, kit.ButtonSpec{
-			ID: "release", Kind: kit.TextButton, Icon: "openInNew", Label: i18n.Text("installVfoxRelease"),
-			OnClick: func() { r.sdkOpenLink(services, plan.Page) },
+	window := ui.Current()
+	ui.Row().Children(func() {
+		kit.Button(c, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID: "release", Kind: kit.TextButton, Icon: "openInNew", Label: tr("installVfoxRelease"),
+				OnClick: func() { r.sdkOpenLink(window, plan.Page) },
+			}
 		})
 	})
 }
@@ -325,9 +419,10 @@ func (r *Root) installVfoxWays(c kit.Ctx, d *installDialog, commands []remote.Pa
 		}
 	}
 	if len(plain) > 0 {
-		kit.Label(c, i18n.Text("installVfoxOrTerminal"), kit.Type(kit.TitleSmall), cs.OnSurface, kit.Heading(), kit.Breakable()).Margin(4, 0, 0, 0)
+		kit.Label(c, msg("installVfoxOrTerminal"), kit.Type(kit.TitleSmall), cs.OnSurface, kit.Heading(), kit.Breakable()).
+			Style(s.Margin(4, 0, 0, 0))
 		if named {
-			kit.Label(c, i18n.Text("installVfoxNoAdministrator"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+			kit.Label(c, msg("installVfoxNoAdministrator"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
 		}
 		for _, command := range plain {
 			r.installVfoxWay(c, d, command)
@@ -336,18 +431,20 @@ func (r *Root) installVfoxWays(c kit.Ctx, d *installDialog, commands []remote.Pa
 	if len(administrator) == 0 {
 		return
 	}
-	icon := "expandMore"
-	if d.more {
-		icon = "expandLess"
-	}
-	ui.Row(c.Key("more")).Margin(4, 0, 0, 0).Children(func() {
-		kit.Button(c, kit.ButtonSpec{
-			ID: "moreWays", Kind: kit.TextButton, Icon: icon, Label: i18n.Text("installVfoxMore"),
-			OnClick: func() { d.more = !d.more },
+	ui.Row().Key("more").Style(s.Margin(4, 0, 0, 0)).Children(func() {
+		kit.Button(c, func() kit.ButtonSpec {
+			icon := "expandMore"
+			if d.more.Get() {
+				icon = "expandLess"
+			}
+			return kit.ButtonSpec{
+				ID: "moreWays", Kind: kit.TextButton, Icon: icon, Label: tr("installVfoxMore"),
+				OnClick: func() { d.more.Set(!d.more.Peek()) },
+			}
 		})
 	})
 	kit.Collapsible(c, "ways", d.more, func() {
-		ui.Column(c.Context).Gap(12).Children(func() {
+		ui.Column().Style(s.Gap(12)).Children(func() {
 			for _, command := range administrator {
 				r.installVfoxWay(c, d, command)
 			}
@@ -361,31 +458,36 @@ func (r *Root) installVfoxWays(c kit.Ctx, d *installDialog, commands []remote.Pa
 // address, so that the person who set the mirror knows that the script comes from GitHub.
 func (r *Root) installVfoxWay(c kit.Ctx, d *installDialog, command remote.PackageCommand) {
 	cs := c.Colors()
-	name := command.Manager
-	switch {
-	case command.ID == "script":
-		name = i18n.Text("installVfoxScript")
-	case command.Unsigned:
-		name = i18n.Text("installVfoxUnsigned", "manager", name)
+	name := func() string {
+		switch {
+		case command.ID == "script":
+			return tr("installVfoxScript")
+		case command.Unsigned:
+			return tr("installVfoxUnsigned", "manager", command.Manager)
+		}
+		return command.Manager
 	}
-	ui.Column(c.Key("command/" + command.ID + "/" + command.Manager)).Gap(4).Children(func() {
+	ui.Column().Key("command/" + command.ID + "/" + command.Manager).Style(s.Gap(4)).Children(func() {
 		kit.Label(c, name, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
 		if command.ID == "script" {
-			note := i18n.Text("installVfoxNoteScript")
-			if command.Mirrored {
-				note += " " + i18n.Text("installVfoxNoteMirror")
+			note := func() string {
+				note := tr("installVfoxNoteScript")
+				if command.Mirrored {
+					note += " " + tr("installVfoxNoteMirror")
+				}
+				return note
 			}
 			kit.Label(c, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 			if command.MirrorLeftOut {
-				kit.Label(c, i18n.Text("installVfoxNoteMirrorLeftOut"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+				kit.Label(c, msg("installVfoxNoteMirrorLeftOut"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 			}
 		}
-		r.copyCommand(c, "command", command.Script, &d.copied)
+		r.copyCommand(c, "command", command.Script, d.copied)
 	})
 }
 
 // showTerminals shows the shells of the computer, which are on the overview.
 func (r *Root) showTerminals() {
 	r.app.SelectTab(app.TabOverview)
-	r.terminalsAsked = true
+	r.terminalsAsked.Set(true)
 }

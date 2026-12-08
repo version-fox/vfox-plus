@@ -52,8 +52,8 @@ func TestAnSSHHostIsAddedOnceWhateverTheClicksAndKeysThatAddIt(t *testing.T) {
 		wait         time.Duration
 	}{
 		{
-			"a double click", func(ta *testApp, x, y float32) { ta.tester.ClickAt(x, y) },
-			func(ta *testApp, x, y float32) { ta.tester.ClickAt(x, y) }, 100 * time.Millisecond,
+			"a double click", func(ta *testApp, x, y float32) { ta.tester.ClickAt(mui.Point{X: x, Y: y}) },
+			func(ta *testApp, x, y float32) { ta.tester.ClickAt(mui.Point{X: x, Y: y}) }, 100 * time.Millisecond,
 		},
 		{
 			"Enter twice", func(ta *testApp, _, _ float32) { ta.tester.Key(0, mui.KeyEnter) },
@@ -93,18 +93,61 @@ func TestAVersionIsUninstalledOnceWhateverTheClicksOnTheConfirmation(t *testing.
 	ta.click(kit.RoleMenuItem, "Uninstall")
 	ta.mustText("Uninstall nodejs 22.21.0?")
 	x, y := ta.centreOf(kit.RoleButton, "Uninstall")
-	ta.tester.ClickAt(x, y)
+	ta.tester.ClickAt(mui.Point{X: x, Y: y})
 	ta.until("the first uninstallation to be over", func() bool {
 		return len(ta.runner.Calls("uninstall")) == 1 && ta.app.model().Tasks.ActiveCount() == 0
 	})
 	ta.tester.Advance(100 * time.Millisecond)
 	ta.mustText("Uninstall nodejs 22.21.0?")
-	ta.tester.ClickAt(x, y)
+	ta.tester.ClickAt(mui.Point{X: x, Y: y})
 	ta.settle()
 	if calls := ta.runner.Calls("uninstall"); len(calls) != 1 {
 		t.Errorf("a double click ran vfox uninstall %d times: %v", len(calls), calls)
 	}
 	if tasks := ta.app.model().Tasks.Tasks(); len(tasks) != 1 {
 		t.Errorf("a double click queued %d tasks, want one", len(tasks))
+	}
+}
+
+// dialogWidth is how wide the dialog that is open is drawn, 0 where none is.
+func (ta *testApp) dialogWidth() float32 {
+	ta.t.Helper()
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleDialog && n.Visible() {
+			return n.Rect.W
+		}
+	}
+	return 0
+}
+
+// A dialog is as wide as what it holds, up to its widest: a List of mygo gives it no width of its own, and the dialogs that hold
+// one were at their least, 280 dp, where mygo 0.11 had them wider. The choices of a search are as wide as the widest of them,
+// whose details go on one line; the licenses, whose lines are wider than any window, as wide as the dialog can be.
+func TestTheDialogsOfListsAreAsWideAsWhatTheyHold(t *testing.T) {
+	ta := javaApp(t)
+	ta.openAvailable("java")
+	ta.button("Distribution: OpenJDK")
+	ta.mustText("All distributions")
+	if width := ta.dialogWidth(); width <= 280 {
+		t.Errorf("the dialog of the choices is %v dp wide, its least", width)
+	}
+	const widest = "Every distribution at once, about 2,500 versions · all"
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleText && n.Text == widest && n.Rect.H > 1.5*kit.Type(kit.BodyMedium).Line {
+			t.Errorf("the details of the widest choice take %v dp, more than a line", n.Rect.H)
+		}
+	}
+	ta.button("Close")
+	ta.settle()
+
+	ta.app.showLicenses()
+	ta.settle()
+	if width := ta.dialogWidth(); width != licensesWidth {
+		t.Errorf("the dialog of the licenses is %v dp wide in a window of %v, want %v", width, ta.width, float32(licensesWidth))
+	}
+	ta.tester.Resize(400, windowHeight)
+	ta.settle()
+	if width := ta.dialogWidth(); width != 400-2*24 {
+		t.Errorf("the dialog of the licenses is %v dp wide in a window of 400, want the window less its edges", width)
 	}
 }

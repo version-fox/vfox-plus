@@ -19,41 +19,66 @@ package screens
 // part of an SDK's page that has no version installed, and the dialog that links one.
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
-// canDetect reports whether the computer can be asked what the plugin of the profile
-// finds: a plugin that can look, in an environment whose vfox runs and is new enough
-// (see environmentView.ready).
-func (r *Root) canDetect(profile *remote.Profile) bool {
-	return profile.CanDetect() && r.readEnvironments().ready()
+// canDetectIn reports whether the computer can be asked what the plugin of the
+// profile finds: a plugin that can look, in an environment whose vfox runs and is new
+// enough (see environmentView.ready).
+func canDetectIn(view environmentView, profile *remote.Profile) bool {
+	return profile.CanDetect() && view.ready()
 }
 
-// detectionOf is what the plugin name finds, which is asked for only where it can
-// look, and whether it can: the computer may answer that it cannot, too.
-func (r *Root) detectionOf(name string, canDetect bool) (app.Resource[remote.Detection], bool) {
-	if !canDetect {
-		return app.Resource[remote.Detection]{}, false
+// detection is what the plugin of a page finds on the computer, and the installs of
+// its SDK that the SDKs of the system list besides, each a function that a binding
+// follows.
+type detection struct {
+	// found is what the plugin finds, which is asked for only where it can look.
+	found func() app.Resource[remote.Detection]
+	// looks reports whether it can look: the computer may answer that it cannot, too.
+	looks func() bool
+	// system are the SDKs of the system, and besides the installs of the plugin among
+	// them that it does not report.
+	system  func() app.Resource[remote.System]
+	besides func() []remote.OutsideInstall
+}
+
+// detectionOf reads what the plugin name finds where its profile, which profile
+// gives, says it can look, and the installs of its SDK that the SDKs of the system list
+// besides, for the views of k.
+func (r *Root) detectionOf(k kit.Ctx, name string, view func() environmentView, profile func() app.Resource[*remote.Profile]) detection {
+	canDetect := func() bool {
+		value, _ := profile().Value()
+		return canDetectIn(view(), value)
 	}
-	detection := r.service.Detection(name)
-	found, loaded := detection.Value()
-	return detection, !loaded || !found.Unsupported
-}
-
-// outsideOf are the installs of the plugin name that the SDKs of the system list and
-// that the plugin does not report in detection.
-func (r *Root) outsideOf(name string, detection app.Resource[remote.Detection]) []remote.OutsideInstall {
-	system, _ := r.service.System().Value()
-	found, _ := detection.Value()
-	return outsideBesides(system, name, found.Found)
+	found := r.src.detection.followIf(k, func() (string, bool) { return name, canDetect() })
+	system := r.src.system.use(k, one{})
+	besides := ui.NewMemoFunc(func() []remote.OutsideInstall {
+		system, _ := system.Get().Value()
+		detected, _ := found().Value()
+		return outsideBesides(system, name, detected.Found)
+	}, func(a, b []remote.OutsideInstall) bool { return reflect.DeepEqual(a, b) })
+	return detection{
+		found: found,
+		looks: func() bool {
+			if !canDetect() {
+				return false
+			}
+			detected, loaded := found().Value()
+			return !loaded || !detected.Unsupported
+		},
+		system:  system.Get,
+		besides: besides.Get,
+	}
 }
 
 // outsideBesides are the installs of the plugin name among the SDKs of system whose
@@ -96,34 +121,45 @@ func comparedPath(path string) string {
 // its tab counts: what the plugin finds on the computer, when it can look, and the
 // installs of its SDK that it does not report; without either, the way to download
 // one. It waits for the profile, which says whether the plugin can look.
-func (r *Root) sdkNoVersions(k kit.Ctx, name string, profile app.Resource[*remote.Profile]) {
-	value, loaded := profile.Value()
-	if !loaded && profile.Err() == nil {
-		sdkLoading(k)
-		return
+func (r *Root) sdkNoVersions(k kit.Ctx, data sdkData) {
+	waiting := func() bool {
+		profile := data.profile()
+		_, loaded := profile.Value()
+		return !loaded && profile.Err() == nil
 	}
-	detection, looks := r.detectionOf(name, r.canDetect(value))
-	besides := r.outsideOf(name, detection)
-	if !looks && len(besides) == 0 {
-		r.sdkDownloadFirst(k, name)
-		return
-	}
-	loading, again := detection.Loading(), func() { r.service.RefreshDetection(name) }
-	if !looks {
-		// A plugin that cannot look has nothing to look with again: the computer looks
-		// for the installs of every SDK.
-		system := r.service.System()
-		found, _ := system.Value()
-		loading, again = system.Loading() || found.Scanning, r.service.RescanSystem
-	}
-	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-		ui.Column(k.Context).Padding(0, 16, 16, 16).Gap(8).Children(func() {
-			kit.GroupHeader(k, i18n.Text("detectTitle"), func() {
-				kit.IconButton(k, kit.IconButtonSpec{
-					ID: "detectAgain", Icon: "refresh", Tooltip: i18n.Text("actionRefresh"), Disabled: loading, OnClick: again,
+	ui.Show(waiting, func() { sdkLoading(k) }, func() {
+		found := r.detectionOf(k, data.name, data.view, data.profile)
+		nothing := func() bool { return !found.looks() && len(found.besides()) == 0 }
+		ui.Show(nothing, func() { r.sdkDownloadFirst(k, data.name) }, func() {
+			// A plugin that cannot look has nothing to look with again: the computer looks
+			// for the installs of every SDK.
+			loading := func() bool {
+				if !found.looks() {
+					system := found.system()
+					value, _ := system.Value()
+					return system.Loading() || value.Scanning
+				}
+				return found.found().Loading()
+			}
+			again := func() {
+				if found.looks() {
+					r.service.RefreshDetection(data.name)
+					return
+				}
+				r.service.RescanSystem()
+			}
+			ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+				ui.Column().Style(s.Padding(0, 16, 16, 16), s.Gap(8)).Children(func() {
+					kit.GroupHeader(k, msg("detectTitle"), func() {
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							return kit.IconButtonSpec{
+								ID: "detectAgain", Icon: "refresh", Tooltip: tr("actionRefresh"), Disabled: loading(), OnClick: again,
+							}
+						})
+					})
+					r.detected(k, data.name, found, true, func() {})
 				})
 			})
-			r.detected(k, name, detection, looks, besides, true, func() {})
 		})
 	})
 }
@@ -131,77 +167,119 @@ func (r *Root) sdkNoVersions(k kit.Ctx, name string, profile app.Resource[*remot
 // sdkDownloadFirst says that no version of the plugin is installed, and offers the
 // versions that can be downloaded.
 func (r *Root) sdkDownloadFirst(k kit.Ctx, name string) {
-	statusView(k, kit.StatusSpec{
-		Icon:  "install",
-		Title: i18n.Text("phoneNoVersions"),
-		Actions: []func(){func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID:      "sdkDownload",
-				Kind:    kit.TonalButton,
-				Icon:    "install",
-				Label:   i18n.Text("toolchainDownloadTitle"),
-				OnClick: func() { r.openDownload(name) },
-			})
-		}},
+	statusView(k, func() kit.StatusSpec {
+		return kit.StatusSpec{
+			Icon:  "install",
+			Title: tr("phoneNoVersions"),
+			Actions: []func(){func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID:      "sdkDownload",
+						Kind:    kit.TonalButton,
+						Icon:    "install",
+						Label:   tr("toolchainDownloadTitle"),
+						OnClick: func() { r.openDownload(name) },
+					}
+				})
+			}},
+		}
 	})
 }
 
+// The states of what a plugin finds, as detected says it.
+const (
+	detectShown = iota
+	detectFailed
+	detectLooking
+	detectNone
+)
+
 // detected lists what the plugin name finds on the computer, where it looks, and the
-// installs of besides, each with the button that links it, or says that the computer
-// looks, that it found nothing, or why it cannot look. offerFolder adds the button
-// that chooses a folder where nothing was found. done runs when a link was queued, and
-// before the folder is chosen or the versions to download are shown.
-func (r *Root) detected(
-	k kit.Ctx, name string, detection app.Resource[remote.Detection], looks bool, besides []remote.OutsideInstall,
-	offerFolder bool, done func(),
-) {
+// installs that it does not report, each with the button that links it, or says that
+// the computer looks, that it found nothing, or why it cannot look. offerFolder adds
+// the button that chooses a folder where nothing was found. done runs when a link was
+// queued, and before the folder is chosen or the versions to download are shown.
+func (r *Root) detected(k kit.Ctx, name string, found detection, offerFolder bool, done func()) {
 	cs := k.Colors()
 	env := k.Env
-	found, loaded := detection.Value()
-	rows := make([]kit.ListItemSpec, 0, len(found.Found)+len(besides))
-	for _, install := range found.Found {
-		rows = append(rows, r.detectedRow(k, name, install, done))
+	busy := r.systemBusyNow
+	detectedNow := func() remote.Detection {
+		value, _ := found.found().Value()
+		return value
 	}
-	busy := r.systemBusy()
-	for _, install := range besides {
-		rows = append(rows, r.outsideRow(k, systemPick{plugin: name, added: true, install: install}, busy, done))
-	}
-	switch {
-	case looks && !loaded && detection.Err() != nil:
-		ui.Column(k.Context).Gap(8).Padding(0, 16).AlignItems(ui.Start).Children(func() {
-			kit.Label(k, sdkErrorText(detection.Err()), kit.Type(kit.BodyMedium), cs.Error, kit.Breakable())
-			kit.Button(k, kit.ButtonSpec{ID: "detectRetry", Kind: kit.TonalButton, Label: i18n.Text("actionRetry"), OnClick: r.service.Refresh})
-		})
-	case looks && !loaded:
-		ui.Row(k.Context).Gap(12).Padding(0, 16).AlignItems(ui.Center).Children(func() {
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "detecting", Size: 32, Label: i18n.Text("phoneDetecting")})
-			kit.Label(k, i18n.Text("phoneDetecting"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Shrink(1)
-		})
-	case len(rows) == 0:
-		ui.Column(k.Context).Gap(8).Padding(0, 16).AlignItems(ui.Start).Children(func() {
-			none := "detectNone"
-			if !looks {
-				none = "phoneSystemCannotLook"
+	installs := func() []remote.Detected { return detectedNow().Found }
+	rows := func() []kit.ListItemSpec {
+		var rows []kit.ListItemSpec
+		for _, install := range installs() {
+			rows = append(rows, r.detectedRow(k, name, install, done))
+		}
+		for _, install := range found.besides() {
+			pick := func() systemPick {
+				install := itemOf(found.besides, outsidePath, install.Path)()
+				return systemPick{plugin: name, added: true, install: install}
 			}
-			kit.Label(k, i18n.Text(none), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
-			if offerFolder {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "chooseFolder", Kind: kit.TonalButton, Icon: "folder", Label: i18n.Text("detectChooseFolder"),
-					OnClick: func() {
-						done()
-						r.availOpenLink(env, name)
-					},
+			rows = append(rows, r.outsideRow(k, pick, busy, done))
+		}
+		return rows
+	}
+	state := func() int {
+		res := found.found()
+		_, loaded := res.Value()
+		switch {
+		case found.looks() && !loaded && res.Err() != nil:
+			return detectFailed
+		case found.looks() && !loaded:
+			return detectLooking
+		case len(installs())+len(found.besides()) == 0:
+			return detectNone
+		}
+		return detectShown
+	}
+	ui.DynamicOn(state, func(state int) {
+		switch state {
+		case detectFailed:
+			ui.Column().Style(s.Gap(8), s.Padding(0, 16), s.Align(s.Start)).Children(func() {
+				kit.Label(k, func() string { return sdkErrorText(found.found().Err()) }, kit.Type(kit.BodyMedium), cs.Error, kit.Breakable())
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{ID: "detectRetry", Kind: kit.TonalButton, Label: tr("actionRetry"), OnClick: r.service.Refresh}
 				})
-			}
-		})
-	}
-	if hasShared(besides) {
-		systemSharedNote(k)
-	}
-	if len(rows) > 0 {
-		kit.ListGroup(k, rows...)
-	}
+			})
+		case detectLooking:
+			ui.Row().Style(s.Gap(12), s.Padding(0, 16), s.Align(s.Center)).Children(func() {
+				kit.LoadingIndicator(k, func() kit.LoadingSpec { return kit.LoadingSpec{ID: "detecting", Size: 32, Label: tr("phoneDetecting")} })
+				kit.Label(k, msg("phoneDetecting"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(s.Shrink(1))
+			})
+		case detectNone:
+			ui.Column().Style(s.Gap(8), s.Padding(0, 16), s.Align(s.Start)).Children(func() {
+				none := func() string {
+					if !found.looks() {
+						return tr("phoneSystemCannotLook")
+					}
+					return tr("detectNone")
+				}
+				kit.Label(k, none, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+				if offerFolder {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "chooseFolder", Kind: kit.TonalButton, Icon: "folder", Label: tr("detectChooseFolder"),
+							OnClick: func() {
+								done()
+								r.availOpenLink(env, name)
+							},
+						}
+					})
+				}
+			})
+		}
+	})
+	ui.Show(func() bool { return hasShared(found.besides()) }, func() { systemSharedNote(k) })
+	ui.Show(func() bool { return len(installs())+len(found.besides()) > 0 }, func() {
+		kit.ListGroup(k, rows)
+	})
 }
+
+// outsidePath is the key of an install besides those of vfox.
+func outsidePath(install remote.OutsideInstall) string { return install.Path }
 
 // detectedRow is the item of an SDK that the plugin name found: its version, its
 // folder and what the plugin says about it, with the button that links it.
@@ -209,20 +287,22 @@ func (r *Root) detectedRow(k kit.Ctx, name string, install remote.Detected, done
 	return kit.ListItemSpec{
 		ID:   install.Version + " " + install.Path,
 		Name: install.Version,
-		TitleWidget: func(foreground ui.Color) {
+		TitleWidget: func(foreground func() kit.Color) {
 			kit.Label(k, install.Version, kit.Type(kit.BodyLarge), foreground, kit.Monospace(), kit.Breakable())
 		},
 		Subtitle: sdkJoin(" · ", install.Path, install.Note),
 		Trailing: func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "linkFound", Kind: kit.TonalButton, Label: i18n.Text("detectLink"),
-				OnClick: func() {
-					r.linkPicks([]systemPick{{plugin: name, added: true, install: remote.OutsideInstall{
-						Version: install.Version, Name: install.Version, Path: install.Path,
-						Sources: []remote.InstallSource{{ID: sourcePlugin}},
-					}}}, "")
-					done()
-				},
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "linkFound", Kind: kit.TonalButton, Label: tr("detectLink"),
+					OnClick: func() {
+						r.linkPicks([]systemPick{{plugin: name, added: true, install: remote.OutsideInstall{
+							Version: install.Version, Name: install.Version, Path: install.Path,
+							Sources: []remote.InstallSource{{ID: sourcePlugin}},
+						}}}, "")
+						done()
+					},
+				}
 			})
 		},
 	}
@@ -230,15 +310,17 @@ func (r *Root) detectedRow(k kit.Ctx, name string, install remote.Detected, done
 
 // outsideRow is the item of an install of a plugin that it does not report, on its
 // page: as the SDKs of the system list it, with the button that links it, or that
-// installs its version with vfox instead.
-func (r *Root) outsideRow(k kit.Ctx, pick systemPick, busy systemBusy, done func()) kit.ListItemSpec {
-	item := outsideItem(k, pick.install)
-	item.ID = "outside/" + pick.install.Path
+// installs its version with vfox instead. pick gives the install, which the parts of
+// the row follow.
+func (r *Root) outsideRow(k kit.Ctx, pick func() systemPick, busy func() systemBusy, done func()) kit.ListItemSpec {
+	shown := pick()
+	item := outsideItem(k, shown.install)
+	item.ID = "outside/" + shown.install.Path
 	// A long button goes under the text, which it would squeeze beside it.
-	item.Wrap = pick.install.Shared
+	item.Wrap = shown.install.Shared
 	item.Trailing = func() {
 		r.outsideAction(k, pick, busy, func() {
-			r.linkPicks([]systemPick{pick}, "")
+			r.linkPicks([]systemPick{ui.Untrack(pick)}, "")
 			done()
 		}, done)
 	}
@@ -248,40 +330,45 @@ func (r *Root) outsideRow(k kit.Ctx, pick systemPick, busy systemBusy, done func
 // openLinkDialog opens the dialog that links an SDK which is on the computer already:
 // what the plugin finds there and the installs of its SDK that it does not report,
 // and the way to choose a folder. A plugin that cannot look, without any of those,
-// goes to the folder at once.
+// goes to the folder at once. It is called from a click.
 func (r *Root) openLinkDialog(name string) {
 	profile, _ := r.service.Profile(name).Value()
-	if !r.canDetect(profile) && len(r.outsideOf(name, app.Resource[remote.Detection]{})) == 0 {
+	view := environmentsOf(r.service.Environments(), r.service.Selected(), r.service.Inventory())
+	system, _ := r.service.System().Value()
+	if !canDetectIn(view, profile) && len(outsideBesides(system, name, nil)) == 0 {
 		r.availOpenLink(r.env, name)
 		return
 	}
 	r.showDialog(r.env, "linkOne/"+name, func(c kit.Ctx, close func()) kit.DialogSpec {
-		profile, _ := r.service.Profile(name).Value()
-		detection, looks := r.detectionOf(name, r.canDetect(profile))
+		found := r.detectionOf(c, name, r.environments(c), r.src.profile.use(c, name).Get)
 		return kit.DialogSpec{
-			Icon:  "link",
-			Title: i18n.Text("phoneLinkOneTitle"),
+			Icon:      "link",
+			TitleFunc: msg("phoneLinkOneTitle"),
 			Content: func() {
 				// The list takes the width of the dialog, which otherwise fits its
 				// widest row.
-				ui.Scroll(c.Context).Width(kit.DialogContentWidth(c, 0)).MaxHeight(360).Children(func() {
-					ui.Column(c.Context).Children(func() {
-						r.detected(c, name, detection, looks, r.outsideOf(name, detection), false, close)
+				ui.ScrollView().Style(s.Width(func() float32 { return kit.DialogContentWidth(c, 0) }), s.MaxHeight(360)).Children(func() {
+					ui.Column().Children(func() {
+						r.detected(c, name, found, false, close)
 					})
 				})
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{
-						ID: "dialogChooseFolder", Kind: kit.TextButton, Label: i18n.Text("detectChooseFolder"),
-						OnClick: func() {
-							close()
-							r.availOpenLink(c.Env, name)
-						},
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "dialogChooseFolder", Kind: kit.TextButton, Label: tr("detectChooseFolder"),
+							OnClick: func() {
+								close()
+								r.availOpenLink(c.Env, name)
+							},
+						}
 					})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("actionClose"), OnClick: close})
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: tr("actionClose"), OnClick: close}
+					})
 				},
 			},
 		}

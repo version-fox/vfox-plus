@@ -26,12 +26,12 @@ import (
 	"os"
 	"path/filepath"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/picture"
 )
@@ -48,85 +48,107 @@ const (
 // activityHeader is the title of what installs, with the choice of how it is
 // pictured, which the phone keeps, and the button that shows all tasks.
 func (r *Root) activityHeader(k kit.Ctx) {
-	width, _ := k.Size()
-	kit.GroupHeader(k, i18n.Text("overviewActivity"), func() {
-		kit.ButtonGroup(k, kit.ButtonGroupSpec{
-			ID: "activityView", Selected: string(r.activityMode()), MaxWidth: width * modeChoiceShare, Collapse: true,
-			OnSelect:      r.chooseActivity,
-			Segments:      picture.ModeSegments(func(key string) string { return i18n.Text(key) }),
-			CollapsedName: func(name string) string { return i18n.Text("activityView", "name", name) },
-		}).Margin(0, 4, 0, 0)
+	size := ui.Current().Size()
+	kit.GroupHeader(k, msg("overviewActivity"), func() {
+		kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+			return kit.ButtonGroupSpec{
+				ID: "activityView", Selected: string(r.activityMode()), MaxWidth: size.Get().Width * modeChoiceShare, Collapse: true,
+				OnSelect:      r.chooseActivity,
+				Segments:      picture.ModeSegments(func(key string) string { return tr(key) }),
+				CollapsedName: func(name string) string { return tr("activityView", "name", name) },
+			}
+		}).Style(s.Margin(0, 4, 0, 0))
 		r.allTasksButton(k)
-	}).AlignItems(ui.Center)
+	}).Style(s.Align(s.Center))
+}
+
+// stageWords are the words of the stages of an installation.
+func stageWords() picture.StageWords {
+	return picture.StageWords{
+		Names: [5]string{
+			tr("conveyorResolve"), tr("conveyorDownload"), tr("conveyorVerify"),
+			tr("conveyorUnpack"), tr("conveyorInstalled"),
+		},
+		Percent: func(percent int) string { return tr("conveyorPercent", "percent", percent) },
+		Done:    tr("conveyorStepDone"), Current: tr("conveyorStepCurrent"), Waiting: tr("conveyorStepWaiting"),
+		Failed: tr("conveyorFailed"), Cancelled: tr("taskStatusCancelled"),
+	}
 }
 
 // activity is the picture of the installations of every environment, which opens
-// the list of tasks, and under it the stages of the installation that it shows.
-func (r *Root) activity(k kit.Ctx, pipeline scene.Pipeline) {
-	parcel, shown := pipeline.Shown()
-	description := i18n.Text("conveyorQueued", "count", len(pipeline.Queue))
-	if shown {
-		description = i18n.Text(picture.ParcelMessage(parcel), "name", parcel.Sdk, "version", parcel.Version)
-	}
-	words := picture.StageWords{
-		Names: [5]string{
-			i18n.Text("conveyorResolve"), i18n.Text("conveyorDownload"), i18n.Text("conveyorVerify"),
-			i18n.Text("conveyorUnpack"), i18n.Text("conveyorInstalled"),
-		},
-		Percent: func(percent int) string { return i18n.Text("conveyorPercent", "percent", percent) },
-		Done:    i18n.Text("conveyorStepDone"), Current: i18n.Text("conveyorStepCurrent"), Waiting: i18n.Text("conveyorStepWaiting"),
-		Failed: i18n.Text("conveyorFailed"), Cancelled: i18n.Text("taskStatusCancelled"),
-	}
-	picture.Activity(k, picture.ActivitySpec{
-		ID: "activity", Mode: r.activityMode(), Pipeline: pipeline, Description: description,
-		Words: words, Shelf: i18n.Text("conveyorShelf"),
-		Queued:   func(count int) string { return i18n.Text("conveyorQueued", "count", count) },
-		OnClick:  r.openTasks,
-		Sideways: true,
+// the list of tasks, and under it the stages of the installation that it shows. It
+// follows pipeline.
+func (r *Root) activity(k kit.Ctx, pipeline func() scene.Pipeline) {
+	picture.Activity(k, func() picture.ActivitySpec {
+		p := pipeline()
+		parcel, shown := p.Shown()
+		description := tr("conveyorQueued", "count", len(p.Queue))
+		if shown {
+			description = tr(picture.ParcelMessage(parcel), "name", parcel.Sdk, "version", parcel.Version)
+		}
+		return picture.ActivitySpec{
+			ID: "activity", Mode: r.activityMode(), Pipeline: p, Description: description,
+			Words: stageWords(), Shelf: tr("conveyorShelf"),
+			Queued:   func(count int) string { return tr("conveyorQueued", "count", count) },
+			OnClick:  r.openTasks,
+			Sideways: true,
+		}
 	})
-	if shown {
-		picture.Stages(k, parcel, words).Margin(12, 4, 0, 4)
-	}
+	ui.Show(func() bool {
+		_, shown := pipeline().Shown()
+		return shown
+	}, func() {
+		parcel := func() scene.Parcel {
+			parcel, _ := pipeline().Shown()
+			return parcel
+		}
+		picture.Stages(k, parcel, stageWords).Style(s.Margin(12, 4, 0, 4))
+	})
 }
 
 // viewChoice chooses between the map and the lists of what is in use, which the
-// phone keeps.
-func (r *Root) viewChoice(k kit.Ctx, view string) {
-	width, _ := k.Size()
-	kit.ButtonGroup(k, kit.ButtonGroupSpec{
-		ID: "overviewView", Selected: view, MaxWidth: min(240, width*0.55), Collapse: true,
-		OnSelect: func(value string) { r.chooseList(value == viewList) },
-		Segments: []kit.Segment{
-			{Value: viewMap, Label: i18n.Text("viewMap"), Icon: "map"},
-			{Value: viewList, Label: i18n.Text("viewList"), Icon: "list"},
-		},
+// phone keeps. view is the one shown.
+func (r *Root) viewChoice(k kit.Ctx, view func() string) {
+	size := ui.Current().Size()
+	kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+		return kit.ButtonGroupSpec{
+			ID: "overviewView", Selected: view(), MaxWidth: min(240, size.Get().Width*0.55), Collapse: true,
+			OnSelect: func(value string) { r.chooseList(value == viewList) },
+			Segments: []kit.Segment{
+				{Value: viewMap, Label: tr("viewMap"), Icon: "map"},
+				{Value: viewList, Label: tr("viewList"), Icon: "list"},
+			},
+		}
 	})
 }
 
-// mapCard is the map of what is in use.
-func (r *Root) mapCard(k kit.Ctx, m scene.Map) {
-	count := map[scene.NodeKind]int{}
-	for _, n := range m.Nodes {
-		count[n.Kind]++
-	}
-	picture.Atlas(k, picture.AtlasSpec{
-		ID: "atlas", Map: m,
-		Bands:  [3]string{i18n.Text("mapProjects"), i18n.Text("mapVersions"), i18n.Text("mapPlugins")},
-		Global: i18n.Text("mapGlobal"),
-		Description: i18n.Text("phoneMapDescription", "projects", count[scene.KindProject], "versions", count[scene.KindVersion],
-			"plugins", count[scene.KindPlugin]),
-		Describe: nodeSays,
-		OnOpen:   func(n scene.Node) { r.openNode(m, n) },
-		Sideways: true,
+// mapCard is the map of what is in use, which follows m.
+func (r *Root) mapCard(k kit.Ctx, m func() scene.Map) {
+	picture.Atlas(k, func() picture.AtlasSpec {
+		shown := m()
+		count := map[scene.NodeKind]int{}
+		for _, n := range shown.Nodes {
+			count[n.Kind]++
+		}
+		return picture.AtlasSpec{
+			ID: "atlas", Map: shown,
+			Bands:  [3]string{tr("mapProjects"), tr("mapVersions"), tr("mapPlugins")},
+			Global: tr("mapGlobal"),
+			Description: tr("phoneMapDescription", "projects", count[scene.KindProject], "versions", count[scene.KindVersion],
+				"plugins", count[scene.KindPlugin]),
+			Describe: nodeSays,
+			OnOpen:   func(n scene.Node) { r.openNode(shown, n) },
+			Sideways: true,
+		}
 	})
 }
 
 // nodeSays says what a node of the map stands for.
 func nodeSays(n scene.Node) string {
 	key, args := picture.NodeMessage(n)
-	said := i18n.Text(key, args...)
+	said := tr(key, args...)
 	if more := picture.NodeMore(n); more > 0 {
-		said = i18n.Text("mapNodeMore", "node", said, "count", more)
+		said = tr("mapNodeMore", "node", said, "count", more)
 	}
 	return said
 }
@@ -163,37 +185,44 @@ type overviewView struct {
 	Activity string `json:"activity,omitempty"`
 }
 
-// overviewChoices are the choices of how the overview shows. The file is read
-// once.
-func (r *Root) overviewChoices() *overviewView {
-	if r.overview == nil {
-		view := loadOverviewView()
-		r.overview = &view
-	}
-	return r.overview
+// overviewChoices are the choices of how the overview shows, which the views follow:
+// whether what is in use is listed, and how the installations are pictured.
+type overviewChoices struct {
+	list     *ui.Signal[bool]
+	activity *ui.Signal[string]
+}
+
+// newOverviewChoices reads the choices that the phone keeps.
+func newOverviewChoices() *overviewChoices {
+	view := loadOverviewView()
+	return &overviewChoices{list: ui.NewSignal(view.List), activity: ui.NewSignal(view.Activity)}
+}
+
+// saved is what the file of the choices holds.
+func (c *overviewChoices) saved() overviewView {
+	return overviewView{List: c.list.Peek(), Activity: c.activity.Peek()}
 }
 
 // prefersList reports whether the person chose the lists of what is in use over
-// the map.
-func (r *Root) prefersList() bool { return r.overviewChoices().List }
+// the map, which a binding follows.
+func (r *Root) prefersList() bool { return r.overview.list.Get() }
 
 // chooseList keeps the choice between the map and the lists. A choice that cannot
 // be saved holds while the app runs.
 func (r *Root) chooseList(list bool) {
-	view := r.overviewChoices()
-	view.List = list
-	_ = saveOverviewView(*view)
+	r.overview.list.Set(list)
+	_ = saveOverviewView(r.overview.saved())
 }
 
-// activityMode is the mode of the picture of the installations.
-func (r *Root) activityMode() picture.Mode { return picture.ParseMode(r.overviewChoices().Activity) }
+// activityMode is the mode of the picture of the installations, which a binding
+// follows.
+func (r *Root) activityMode() picture.Mode { return picture.ParseMode(r.overview.activity.Get()) }
 
 // chooseActivity keeps the mode of the picture of the installations, as
 // chooseList keeps its choice.
 func (r *Root) chooseActivity(mode string) {
-	view := r.overviewChoices()
-	view.Activity = mode
-	_ = saveOverviewView(*view)
+	r.overview.activity.Set(mode)
+	_ = saveOverviewView(r.overview.saved())
 }
 
 func overviewViewPath() (string, error) {

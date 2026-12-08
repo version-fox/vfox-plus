@@ -45,9 +45,9 @@ type availFacet struct {
 }
 
 // availChinese reports whether the interface is in Chinese, which picks the text of
-// the profiles and of the plugins.
+// the profiles and of the plugins, and follows the language (speaking).
 func availChinese() bool {
-	return i18n.Current() == i18n.Chinese
+	return speaking() == i18n.Chinese
 }
 
 // availSpace reports whether r is white space as JavaScript's \s is, which the web's
@@ -249,5 +249,5 @@ func availSourceName(version remote.AvailableVersion) string {
 
 // versionCount says how many versions there are.
 func versionCount(n int) string {
-	return i18n.Text("phoneVersionCount", "count", n)
+	return tr("phoneVersionCount", "count", n)
 }

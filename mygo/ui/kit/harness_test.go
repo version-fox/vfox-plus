@@ -53,7 +53,8 @@ func loadTestIcons(t testing.TB) {
 	}
 }
 
-// testEnv is the environment of a window with the theme of the vfox orange.
+// testEnv is the environment of a window with the theme of the vfox orange, whose registry collects the widgets for the
+// census.
 func testEnv(t testing.TB, dark bool) *Env {
 	t.Helper()
 	loadTestIcons(t)
@@ -62,20 +63,54 @@ func testEnv(t testing.TB, dark bool) *Env {
 	return env
 }
 
-// view makes a view of mygo of a function of the context of the kit, in the
-// theme of the environment, as the application does.
-func view(env *Env, build func(c Ctx)) func(c *ui.Context) {
-	return func(c *ui.Context) {
-		c.SetTheme(env.Theme.UI())
-		build(env.Begin(c))
+// view is the view of a window of the environment, whose pages build makes, as the application's is.
+func view(env *Env, build func(k Ctx)) func() {
+	return func() { env.Window(func() { build(Ctx{Env: env}) }) }
+}
+
+// newTester is a tester of the view that build makes in the window of env, which the test checks as it ends
+// (checkReactive), and closes.
+func newTester(t testing.TB, env *Env, build func(k Ctx), width, height float32, o ui.TesterOptions) *ui.Tester {
+	t.Helper()
+	tester := ui.NewTesterWith(view(env, build), width, height, o)
+	t.Cleanup(func() {
+		checkReactive(t, tester)
+		tester.Close()
+	})
+	return tester
+}
+
+// motionOptions are the settings of a window whose desktop asks for less motion, or does not, at the usual size of text.
+func motionOptions(reduced bool) ui.TesterOptions {
+	return ui.TesterOptions{ReduceMotion: reduced, Preferences: ui.Preferences{ReduceMotion: reduced, TextScale: 1}}
+}
+
+// checkReactive holds what a window made to the rules of mygo's signals: nothing read once in a view's body that changes,
+// no signal written in a body, an effect, a memo or a binding, no watch or effect that follows nothing, and no store
+// written outside its Update.
+func checkReactive(t testing.TB, tester *ui.Tester) {
+	t.Helper()
+	if found := tester.Untracked(); len(found) > 0 {
+		t.Errorf("signals read once in a view's body: %q", found)
+	}
+	if found := tester.OwnedWrites(); len(found) > 0 {
+		t.Errorf("signals written where they may not be: %q", found)
+	}
+	if found := tester.StaticEffects(); len(found) > 0 {
+		t.Errorf("watches and effects that follow nothing: %q", found)
+	}
+	if found := tester.StoreWrites(); len(found) > 0 {
+		t.Errorf("stores written outside their Update: %q", found)
 	}
 }
 
-// snapshot renders what build draws to a file in the directory that
-// VFOX_PLUS_SNAPSHOTS names, if it is set: the way to look at the components.
-func snapshot(t testing.TB, env *Env, name string, w, h int, build func(c Ctx)) {
+// snapshot renders what build draws to a file in the directory that VFOX_PLUS_SNAPSHOTS
+// names, if it is set: the way to look at the components.
+func snapshot(t testing.TB, env *Env, name string, w, h float32, build func(k Ctx)) {
 	t.Helper()
-	saveImage(t, name, ui.Render(view(env, build), w, h, 1))
+	tester := newTester(t, env, build, w, h, motionOptions(true))
+	tester.Frame()
+	saveImage(t, name, tester.Image())
 }
 
 // saveImage writes an image to the directory that VFOX_PLUS_SNAPSHOTS names, if

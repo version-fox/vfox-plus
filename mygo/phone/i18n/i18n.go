@@ -18,7 +18,8 @@
 // same ICU messages under the same keys, and the phone's own under keys that start
 // with "phone" (see docs/en/dev/i18n.md). The app reads the copies that
 // `vfxtool prepare` collects into package assets. Every message of the app is read
-// through Text, TextIn or Refusal, and nowhere else.
+// through Text, TextIn or Refusal, and nowhere else; RefusalMessage gives the key and
+// the arguments of the words of a refusal, for Text.
 package i18n
 
 import (

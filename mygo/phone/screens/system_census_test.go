@@ -155,7 +155,7 @@ func takePhoneCensus(t *testing.T, root *Root, tt *ui.Tester, window phoneWindow
 	t.Helper()
 	settle(tt)
 	img := tt.Image()
-	census := kit.TakeCensus(root.env.Reg.Nodes(), ui.Rect{W: float32(window.width), H: float32(window.height)}, img)
+	census := kit.TakeCensus(nodes(root, tt), ui.Rect{W: float32(window.width), H: float32(window.height)}, img)
 	census.Scrolls = true
 	over := census.Over()
 	if window.language != i18n.English {
@@ -165,6 +165,7 @@ func takePhoneCensus(t *testing.T, root *Root, tt *ui.Tester, window phoneWindow
 		pairSavePicture(t, tt, "census-"+name+"-"+window.String())
 		t.Errorf("%s is over the budgets of the design system:\n  %s", name, strings.Join(over, "\n  "))
 	}
+	checkLanguage(t, tt)
 }
 
 // censusScrolled takes the census of the screen at each place of its list, from where
@@ -179,7 +180,7 @@ func censusScrolled(t *testing.T, root *Root, tt *ui.Tester, window phoneWindow,
 			return
 		}
 		last = slices.Clone(shown)
-		tt.Scroll(float32(window.width)/2, float32(window.height)/2, 0, float32(window.height)/3)
+		tt.Scroll(ui.Point{X: float32(window.width) / 2, Y: float32(window.height) / 2}, 0, float32(window.height)/3)
 	}
 	t.Errorf("%s: the list does not end", name)
 }
@@ -192,7 +193,7 @@ func censusPhone(t *testing.T, fd *pairDesktop, window phoneWindow) (*Root, *ui.
 	i18n.SetLanguage(window.language)
 	root.env.Reg.CollectText = true
 	pairStartService(t, root)
-	tt := ui.NewTesterWith(root.View, window.width, window.height, ui.TesterOptions{
+	tt := newTesterWith(t, root, float32(window.width), float32(window.height), ui.TesterOptions{
 		Preferences: ui.Preferences{TextScale: window.scale, ReduceMotion: true}, Dark: window.dark,
 	})
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
@@ -224,12 +225,14 @@ func TestTheSDKsOfTheSystemAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 			settle(tt)
 			root.App().Push(app.Page{Kind: app.PageSystem})
 			settle(tt)
-			selected := 0
-			for _, n := range root.env.Reg.Nodes() {
-				if n.Role == kit.RoleListItem && n.Click != nil && selected < 2 {
-					n.Click()
-					selected++
+			var rows []*kit.Node
+			for _, n := range nodes(root, tt) {
+				if n.Role == kit.RoleListItem && n.Enabled && n.Visible() && len(rows) < 2 {
+					rows = append(rows, n)
 				}
+			}
+			for _, row := range rows {
+				clickNode(t, tt, row)
 			}
 			censusScrolled(t, root, tt, window, "selected")
 			// The question that lists everything that is ready to link.
@@ -237,7 +240,7 @@ func TestTheSDKsOfTheSystemAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 			system, _ := root.Service().System().Value()
 			press(t, root, tt, "", i18n.Text("systemLinkSelected", "count", unmanaged(system)))
 			if !root.env.HasDialog() {
-				t.Fatalf("no question asks to link the SDKs: %q", shownTexts(root))
+				t.Fatalf("no question asks to link the SDKs: %q", shownTexts(root, tt))
 			}
 			censusScrolled(t, root, tt, window, "link-selected")
 		})
@@ -258,12 +261,12 @@ func TestThePageOfAPluginWithOtherInstallsIsWithinTheBudgetsOfTheCensus(t *testi
 			root := sdkRoot(t, fake)
 			i18n.SetLanguage(window.language)
 			root.env.Reg.CollectText = true
-			tt := ui.NewTesterWith(root.View, window.width, window.height, ui.TesterOptions{
+			tt := newTesterWith(t, root, float32(window.width), float32(window.height), ui.TesterOptions{
 				Preferences: ui.Preferences{TextScale: window.scale, ReduceMotion: true},
 			})
 			root.App().SelectTab(app.TabToolchain)
 			root.App().Push(app.Page{Kind: app.PageSDK, Name: "python"})
-			sdkWait(t, tt, "the installs", func() bool { return countText(root, "/home/u/miniconda3 · Conda") == 1 })
+			sdkWait(t, tt, "the installs", func() bool { return countText(root, tt, "/home/u/miniconda3 · Conda") == 1 })
 			censusScrolled(t, root, tt, window, "sdk-page")
 			root.openLinkDialog("python")
 			settle(tt)

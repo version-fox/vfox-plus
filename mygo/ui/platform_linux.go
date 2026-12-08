@@ -30,22 +30,19 @@ import (
 // refers to. GTK takes the name from g_get_prgname, which a Go program does not
 // set, so it is set here, through the GLib that GTK loads anyway.
 //
-// mygo draws on the GPU where OpenGL runs on one, which loads Mesa and the
-// compiler of its software driver, some 50 MB. The pages of vfox+ are drawn on
-// the CPU in a fraction of a millisecond, so the application keeps to the CPU
-// and tells GDK, which opens an OpenGL connection of its own, to leave OpenGL
-// alone, unless the user sets MYGO_GPU, which says otherwise (MYGO_GPU=1 draws
-// with OpenGL).
+// mygo draws on the GPU where there is one, through Vulkan, and GTK with OpenGL or
+// Vulkan, which load a driver of Mesa, and with the software drivers of a machine
+// without a GPU their compiler LLVM: more than the application takes. The pages of
+// vfox+ are drawn on the CPU in a fraction of a millisecond, so the application
+// keeps to the CPU, unless the user sets MYGO_GPU, which says otherwise (another
+// value draws with Vulkan on a GPU, and MYGO_GPU=1 even on Mesa's lavapipe without
+// one). With MYGO_GPU=0, mygo has GTK draw with Cairo and turns GDK's OpenGL and
+// Vulkan off itself (GDK_DISABLE), unless the user chose GTK's renderer. GTK 4 does
+// not read GDK_GL, which GTK 3 took for that.
 func prepareProcess() {
 	if _, set := os.LookupEnv("MYGO_GPU"); !set {
-		defaults := map[string]string{"MYGO_GPU": "0"}
-		if _, set := os.LookupEnv("GDK_GL"); !set {
-			defaults["GDK_GL"] = "disable"
-		}
-		for name, value := range defaults {
-			if err := os.Setenv(name, value); err != nil {
-				log.Printf("cannot choose the renderer: %v", err)
-			}
+		if err := os.Setenv("MYGO_GPU", "0"); err != nil {
+			log.Printf("cannot choose the renderer: %v", err)
 		}
 	}
 	glib, err := purego.Dlopen("libglib-2.0.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)

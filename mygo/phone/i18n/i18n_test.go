@@ -193,7 +193,8 @@ func TestResolveFollowsThePreference(t *testing.T) {
 }
 
 // TestTheCodeAsksForMessagesThatTheCataloguesHave reads the code of the phone app with the parser, and checks every
-// call of Text and TextIn whose key is written as a literal: the catalogues have the key, and where the names of
+// call of Text and TextIn whose key is written as a literal, and of the functions of the screens that say a message
+// with Text (tr, msg and once, and a sayer that is called say): the catalogues have the key, and where the names of
 // the arguments are literals too, they are the names that the message has, all of them and no other. A key that
 // the catalogues lack would show as its name, and an argument that the call leaves out would show as {name}.
 // Keys and arguments computed at run time are not checked here: the tests of the screens fail on a key that is
@@ -221,24 +222,31 @@ func TestTheCodeAsksForMessagesThatTheCataloguesHave(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		screens := file.Name.Name == "screens"
 		ast.Inspect(file, func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)
 			if !ok {
 				return true
 			}
-			selector, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			if pkg, ok := selector.X.(*ast.Ident); !ok || pkg.Name != "i18n" {
-				return true
-			}
 			keyArg := -1
-			switch selector.Sel.Name {
-			case "Text":
-				keyArg = 0
-			case "TextIn":
-				keyArg = 1
+			switch fun := call.Fun.(type) {
+			case *ast.SelectorExpr:
+				if pkg, ok := fun.X.(*ast.Ident); !ok || pkg.Name != "i18n" {
+					return true
+				}
+				switch fun.Sel.Name {
+				case "Text":
+					keyArg = 0
+				case "TextIn":
+					keyArg = 1
+				}
+			case *ast.Ident:
+				switch fun.Name {
+				case "tr", "msg", "once", "say":
+					if screens {
+						keyArg = 0
+					}
+				}
 			}
 			if keyArg < 0 || len(call.Args) <= keyArg {
 				return true

@@ -27,6 +27,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
@@ -69,7 +70,7 @@ func projectWindow(t *testing.T, fake *sdkFake) (*Root, *ui.Tester) {
 	t.Helper()
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabProjects)
-	return root, sdkWindow(root)
+	return root, sdkWindow(t, root)
 }
 
 // projectOpen opens the page of the project in path.
@@ -181,20 +182,24 @@ func TestWithoutProjectsTheTabSaysWhatTheyAreAndAddsOne(t *testing.T) {
 func TestTheDialogAddsASuggestedFolderAndCloses(t *testing.T) {
 	fake := projectFake(t)
 	fake.Projects = &remote.Projects{Suggestions: []string{"/workspaces/docs", "/workspaces/api"}}
-	_, tt := projectWindow(t, fake)
+	root, tt := projectWindow(t, fake)
 	sdkWaitText(t, tt, "No projects yet")
 	if err := tt.Click("Add project"); err != nil {
 		t.Fatalf("Click(Add project): %v", err)
 	}
 	sdkSettle(tt)
 	// The dialog lists the suggestions, which the tab behind it lists too.
-	listed := 0
-	for _, text := range tt.Texts() {
-		if text == "/workspaces/api" {
-			listed++
+	inDialog, inTab := 0, 0
+	for _, n := range nodes(root, tt) {
+		if n.Role == kit.RoleListItem && n.Name == "/workspaces/api" {
+			if n.Modal {
+				inDialog++
+			} else {
+				inTab++
+			}
 		}
 	}
-	if listed != 2 {
+	if inDialog != 1 || inTab != 1 {
 		t.Fatalf("the dialog does not list the suggestions; the frame shows %q", tt.Texts())
 	}
 	sdkShot(t, tt, "projects-add-dialog")
@@ -493,7 +498,7 @@ func TestTheToolsOfAProjectStayInANarrowWindowWithLargeText(t *testing.T) {
 	fake := projectFake(t)
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabProjects)
-	tt := ui.NewTesterWith(root.View, width, 2000, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
+	tt := newTesterWith(t, root, width, 2000, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
 	projectOpen(t, root, tt, "/home/me/app")
 	sdkWaitText(t, tt, "Use 21.0.8-tem")
 	sdkSettle(tt)
@@ -642,25 +647,26 @@ func TestTheFormOfAToolSettlesOnWhatIsInstalled(t *testing.T) {
 		{Name: "java", Versions: []string{"17", "21"}},
 	}
 	project := remote.Project{Tools: []remote.ProjectTool{{Sdk: "nodejs"}}}
-	form := &addToolForm{}
+	form := &addToolForm{sdk: ui.NewSignal(""), version: ui.NewSignal("")}
 	form.settle(installed, project)
-	if form.sdk != "java" || form.version != "17" {
-		t.Errorf("the form chose %+v, want the plugin that the project does not name, and its first version", form)
+	if form.sdk.Peek() != "java" || form.version.Peek() != "17" {
+		t.Errorf("the form chose %s@%s, want the plugin that the project does not name, and its first version", form.sdk.Peek(), form.version.Peek())
 	}
-	form.sdk, form.version = "nodejs", ""
+	form.sdk.Set("nodejs")
+	form.version.Set("")
 	form.settle(installed, project)
-	if form.version != "22" {
-		t.Errorf("the form chose %q, want the version in use", form.version)
+	if form.version.Peek() != "22" {
+		t.Errorf("the form chose %q, want the version in use", form.version.Peek())
 	}
-	form.version = "20"
+	form.version.Set("20")
 	form.settle(installed, project)
-	if form.version != "20" {
-		t.Errorf("the form changed the chosen version to %q", form.version)
+	if form.version.Peek() != "20" {
+		t.Errorf("the form changed the chosen version to %q", form.version.Peek())
 	}
-	form.sdk = "gone"
+	form.sdk.Set("gone")
 	form.settle(installed[:1], project)
-	if form.sdk != "nodejs" || form.version != "20" {
-		t.Errorf("the form chose %+v after its plugin went, want nodejs", form)
+	if form.sdk.Peek() != "nodejs" || form.version.Peek() != "20" {
+		t.Errorf("the form chose %s@%s after its plugin went, want nodejs", form.sdk.Peek(), form.version.Peek())
 	}
 }
 
@@ -763,8 +769,7 @@ func TestTheSystemsBackClosesTheDialogAndLeavesTheTab(t *testing.T) {
 	if !sdkHasText(tt, "Close") {
 		t.Fatalf("the dialog is not open; the frame shows %q", tt.Texts())
 	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Key(0, ui.KeyBack)
+	systemBack(root, tt)
 	sdkSettle(tt)
 	if sdkHasText(tt, "Close") {
 		t.Errorf("the dialog is still open after the back; the frame shows %q", tt.Texts())
@@ -772,7 +777,7 @@ func TestTheSystemsBackClosesTheDialogAndLeavesTheTab(t *testing.T) {
 	if tab := root.App().Tab(); tab != app.TabProjects {
 		t.Errorf("tab %v after the back that closed the dialog, want the projects tab", tab)
 	}
-	tt.Key(0, ui.KeyBack)
+	systemBack(root, tt)
 	sdkSettle(tt)
 	if tab := root.App().Tab(); tab != app.TabOverview {
 		t.Errorf("tab %v after the next back, want the overview tab", tab)

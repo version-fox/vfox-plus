@@ -156,6 +156,33 @@ func TestARefusalIsSaidInTheLanguageOfTheApp(t *testing.T) {
 	}
 }
 
+// The words of a refusal come as the key of their message and its arguments too, for a view
+// that says them again in another language: they say in each language what Refusal says in it,
+// and they are not there where Refusal leaves the message to the computer.
+func TestTheWordsOfARefusalComeAsTheirMessage(t *testing.T) {
+	t.Cleanup(func() { SetLanguage(English) })
+	port := map[string]string{"min": "1024", "max": "65535", "extra": "x"}
+	key, args, ok := RefusalMessage("invalidPort", port)
+	if !ok || !slices.Equal(args, []any{"max", "65535", "min", "1024"}) && !slices.Equal(args, []any{"min", "1024", "max", "65535"}) {
+		t.Fatalf("the message is %q with %v, %v", key, args, ok)
+	}
+	for _, lang := range []Language{English, Chinese} {
+		SetLanguage(lang)
+		said, _ := Refusal("invalidPort", port)
+		if got := TextIn(lang, key, args...); got != said {
+			t.Errorf("in %s the message says %q, the refusal %q", lang, got, said)
+		}
+	}
+	for _, code := range []string{"", "somethingNew", "serverFailed"} {
+		if key, args, ok := RefusalMessage(code, nil); ok || key != "" || args != nil {
+			t.Errorf("%q: %q with %v, %v; want the message of the computer to be shown", code, key, args, ok)
+		}
+	}
+	if _, _, ok := RefusalMessage("invalidPort", map[string]string{"min": "1024"}); ok {
+		t.Error("a refusal that lacks a value that its words name has no message")
+	}
+}
+
 // A value is put as it is, whatever it looks like: a path of Windows, a dollar, a brace.
 func TestTheValuesOfARefusalAreNotTakenForWhatTheyLookLike(t *testing.T) {
 	SetLanguage(English)

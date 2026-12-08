@@ -68,13 +68,14 @@ func (a *App) followControlFile() {
 			if err != nil || os.Remove(path) != nil {
 				continue
 			}
+			// What a person does is done on the main thread, as the desktop does it.
 			switch strings.TrimSpace(string(request)) {
 			case "close":
-				a.closeWindow()
+				a.desktop.main(a.closeWindow)
 			case "show":
-				a.showWindow()
+				a.desktop.main(a.showWindow)
 			case "quit":
-				a.desktop.quit()
+				a.desktop.main(a.desktop.quit)
 			}
 		}
 	}()

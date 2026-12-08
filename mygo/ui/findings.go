@@ -19,7 +19,7 @@ package ui
 // installed it (docs/en/dev/ui-spec.md#overview).
 
 import (
-	mui "github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -94,18 +94,19 @@ func findingID(finding vfox.DoctorFinding) string {
 // press shows its details. How bad it is shows by the colour and the icon of the badge
 // on its avatar, by the row of an error being in the colours of errors, and by the weight of
 // its title, which is emphasized but for a notice. action says the kind of the button of what
-// puts it right, which is the filled button of the page for the first of them.
-func (a *App) findingItem(k kit.Ctx, model *state.EnvModel, finding vfox.DoctorFinding, action func() kit.ButtonKind) kit.ListItemSpec {
+// puts it right by its ID, which is the filled button of the page for the first of them, in a binding
+// that follows it. A binding makes the item.
+func (a *App) findingItem(k kit.Ctx, model *state.EnvModel, finding vfox.DoctorFinding, action func(id string) kit.ButtonKind, wrap bool) kit.ListItemSpec {
 	badge := findingBadge(finding.Severity)
 	tone := kit.ToneNeutral
 	if badge == kit.SeverityError {
 		tone = kit.ToneError
 	}
-	avatar := kit.AvatarSpec{Name: finding.ID, Icon: "health", Size: 40, Status: badge, Ground: tone.Ground(k)}
+	avatar := kit.AvatarSpec{Name: finding.ID, Icon: "health", Size: 40, Status: badge, Ground: tone.Ground()}
 	if finding.Sdk != "" {
-		avatar = kit.AvatarSpec{Name: finding.Sdk, Size: 40, Status: badge, Ground: tone.Ground(k)}
+		avatar = kit.AvatarSpec{Name: finding.Sdk, Size: 40, Status: badge, Ground: tone.Ground()}
 	}
-	leading := func(mui.Color) { kit.Avatar(k, avatar) }
+	leading := func(func() kit.Color) { kit.Avatar(k, avatar) }
 	style := kit.Type(kit.BodyLarge)
 	if badge != kit.SeverityNotice {
 		style = kit.Emph(kit.BodyLarge)
@@ -113,14 +114,17 @@ func (a *App) findingItem(k kit.Ctx, model *state.EnvModel, finding vfox.DoctorF
 	item := kit.ListItemSpec{
 		ID:    "doctor:" + findingID(finding),
 		Title: a.findingTitle(finding), TitleStyle: &style, Subtitle: a.findingSeverity(finding.Severity),
-		Wrap: a.pageWidth(k) < a.wrapItemWidth(), Leading: leading,
+		Wrap: wrap, Leading: leading,
 		OnClick: func() { a.showFinding(model, finding) },
 	}
 	item.Tone = tone
-	if label, run := a.findingAction(model, finding); run != nil {
-		kind := action()
+	if _, run := a.findingAction(model, finding); run != nil {
+		id := "fix:" + findingID(finding)
 		item.Trailing = func() {
-			kit.Button(k, kit.ButtonSpec{ID: "fix:" + findingID(finding), Kind: kind, Label: label, OnClick: run})
+			kit.Button(k, func() kit.ButtonSpec {
+				label, run := a.findingAction(model, finding)
+				return kit.ButtonSpec{ID: id, Kind: action(id), Label: label, OnClick: run}
+			})
 		}
 	}
 	return item
@@ -142,15 +146,15 @@ func (a *App) findingAction(model *state.EnvModel, finding vfox.DoctorFinding) (
 	switch finding.Action() {
 	case vfox.ActionReinstall:
 		return a.T("versionReinstall"), ask(confirmation{
-			Icon: "refresh", Title: a.T("findingReinstallTitle", "name", subject), Body: a.T("findingReinstallBody"),
-			ConfirmLabel: a.T("versionReinstall"), Destructive: true,
+			Icon: "refresh", Title: a.says("findingReinstallTitle", "name", subject), Body: a.says("findingReinstallBody"),
+			ConfirmLabel: a.says("versionReinstall"), Destructive: true,
 		})
 	case vfox.ActionAdopt:
 		return a.T("doctorAdopt"), run
 	case vfox.ActionUnlink:
 		return a.T("findingUnlink"), ask(confirmation{
-			Icon: "link", Title: a.T("findingUnlinkTitle", "name", subject), Body: a.T("findingUnlinkBody"),
-			ConfirmLabel: a.T("findingUnlink"), Destructive: true,
+			Icon: "link", Title: a.says("findingUnlinkTitle", "name", subject), Body: a.says("findingUnlinkBody"),
+			ConfirmLabel: a.says("findingUnlink"), Destructive: true,
 		})
 	case vfox.ActionInstall:
 		return a.T("overviewInstall"), run
@@ -158,8 +162,8 @@ func (a *App) findingAction(model *state.EnvModel, finding vfox.DoctorFinding) (
 		return a.T("systemAddPlugin"), run
 	case vfox.ActionUnsetAlias:
 		return a.T("findingUnsetAlias"), ask(confirmation{
-			Icon: "alias", Title: a.T("findingUnsetAliasTitle", "name", finding.AliasName()), Body: a.T("findingUnsetAliasBody"),
-			ConfirmLabel: a.T("findingUnsetAlias"), Destructive: true,
+			Icon: "alias", Title: a.says("findingUnsetAliasTitle", "name", finding.AliasName()), Body: a.says("findingUnsetAliasBody"),
+			ConfirmLabel: a.says("findingUnsetAlias"), Destructive: true,
 		})
 	}
 	return "", nil
@@ -172,14 +176,19 @@ func (a *App) showFinding(model *state.EnvModel, finding vfox.DoctorFinding) {
 	a.env.ShowDialog("finding", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		cs := k.Colors()
 		actions := []func(){func() {
-			kit.Button(k, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: closeDialog})
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: closeDialog}
+			})
 		}}
-		if label, run := a.findingAction(model, finding); run != nil {
+		if _, run := a.findingAction(model, finding); run != nil {
 			actions = append(actions, func() {
-				kit.Button(k, kit.ButtonSpec{ID: "fix", Kind: kit.FilledButton, Label: label, OnClick: func() {
-					closeDialog()
-					run()
-				}})
+				kit.Button(k, func() kit.ButtonSpec {
+					label, run := a.findingAction(model, finding)
+					return kit.ButtonSpec{ID: "fix", Kind: kit.FilledButton, Label: label, OnClick: func() {
+						closeDialog()
+						run()
+					}}
+				})
 			})
 		}
 		title := finding.Message
@@ -190,22 +199,23 @@ func (a *App) showFinding(model *state.EnvModel, finding vfox.DoctorFinding) {
 			Icon: "health", Title: findingSubject(finding), MaxWidth: 560,
 			Content: func() {
 				// The text of the dialog starts where the titles of its groups do.
-				kit.Label(k, title, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable()).Margin(0, gapL)
+				kit.Label(k, title, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable()).Style(s.Margin(0, gapL))
 				if changes := finding.Changes(); len(changes) > 0 {
-					kit.GroupHeader(k, a.T("findingChanges"), nil)
+					kit.GroupHeader(k, func() string { return a.T("findingChanges") }, nil)
 					for i, change := range changes {
-						kit.Label(k, a.T("findingChange", "fact", change.Fact, "was", change.Was, "now", change.Now),
+						kit.Label(k, func() string { return a.T("findingChange", "fact", change.Fact, "was", change.Was, "now", change.Now) },
 							kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable()).
-							Key("change"+itoa(i)).Margin(gapXS, gapL, 0, gapL)
+							Key("change" + itoa(i)).Style(s.Margin(gapXS, gapL, 0, gapL))
 					}
 				}
 				if len(finding.Hints) > 0 || len(finding.Fix) > 0 {
-					kit.GroupHeader(k, a.T("findingHints"), nil)
+					kit.GroupHeader(k, func() string { return a.T("findingHints") }, nil)
 					for i, hint := range finding.Hints {
-						kit.Label(k, hint, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Key("hint"+itoa(i)).Margin(gapXS, gapL, 0, gapL)
+						kit.Label(k, hint, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Key("hint" + itoa(i)).
+							Style(s.Margin(gapXS, gapL, 0, gapL))
 					}
 					for i, fix := range finding.Fix {
-						a.commandCard(k, "fix"+itoa(i), fix).Margin(gapS, 0, 0, 0)
+						a.commandCard(k, "fix"+itoa(i), fix).Style(s.Margin(gapS, 0, 0, 0))
 					}
 				}
 			},
@@ -215,9 +225,9 @@ func (a *App) showFinding(model *state.EnvModel, finding vfox.DoctorFinding) {
 }
 
 // findingTags is the tag of a version that vfox finds wrong, by its first
-// finding: that it changed since it was installed or linked, or how bad it is.
+// finding: that it changed since it was installed or linked, or how bad it is. A binding follows it.
 func (a *App) findingTags(model *state.EnvModel, sdk, version string) []kit.TagSpec {
-	finding, ok := versionFinding(model, sdk, version)
+	finding, ok := a.versionFinding(model, sdk, version)
 	if !ok {
 		return nil
 	}
@@ -228,9 +238,9 @@ func (a *App) findingTags(model *state.EnvModel, sdk, version string) []kit.TagS
 	return []kit.TagSpec{{Label: label, Icon: "warning"}}
 }
 
-// versionFinding is the first finding of a version, which its menu shows.
-func versionFinding(model *state.EnvModel, sdk, version string) (vfox.DoctorFinding, bool) {
-	findings := model.Findings(sdk, version)
+// versionFinding is the first finding of a version, which its menu shows. A binding follows it.
+func (a *App) versionFinding(model *state.EnvModel, sdk, version string) (vfox.DoctorFinding, bool) {
+	findings := a.findingsOf(model, sdk, version)
 	if len(findings) == 0 {
 		return vfox.DoctorFinding{}, false
 	}
@@ -239,7 +249,7 @@ func versionFinding(model *state.EnvModel, sdk, version string) (vfox.DoctorFind
 
 // findingMenu is the entry of the menu of a version that shows its finding.
 func (a *App) findingMenu(model *state.EnvModel, sdk, version string) []kit.MenuItem {
-	finding, ok := versionFinding(model, sdk, version)
+	finding, ok := a.versionFinding(model, sdk, version)
 	if !ok {
 		return nil
 	}

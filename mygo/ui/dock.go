@@ -19,6 +19,7 @@ package ui
 // phone draws the same dock (pages.TaskDock), over the tasks that the computer lists.
 
 import (
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -26,46 +27,46 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
-// taskQueue is the queue of the tasks of every environment, as the dock reads it.
+// taskQueue is the queue of the tasks of every environment, as the dock reads it: the tasks of the mirror, which a binding
+// that reads them follows.
 type taskQueue struct {
 	app *App
 }
 
 // queue is the queue of the tasks that the dock shows.
-func (a *App) queue() pages.Queue[*state.VfoxTask] {
+func (a *App) queue() pages.Queue[taskView] {
 	return taskQueue{app: a}
 }
 
 // Tasks are the tasks of every environment.
-func (q taskQueue) Tasks() []*state.VfoxTask { return q.app.workspace.Tasks.Tasks() }
+func (q taskQueue) Tasks() []taskView { return q.app.mirror.tasks.Get() }
 
 // Task is what the decision of the dock reads of a task.
-func (q taskQueue) Task(task *state.VfoxTask) pages.Task { return pageTask(task) }
+func (q taskQueue) Task(task taskView) pages.Task { return pageTask(task) }
 
 // About is what the dock says of a task, with its environment on a computer that has
 // more than one.
-func (q taskQueue) About(task *state.VfoxTask) pages.TaskInfo {
+func (q taskQueue) About(task taskView) pages.TaskInfo {
 	about := q.app.taskInfo(task)
-	about.Place = q.app.taskPlace(task)
+	about.Place = q.app.taskPlace(task.Environment)
 	return about
 }
 
 // taskInfo is what the pages say of a task, but its place: its title, how far its
 // download has come, and what vfox said of a failure.
-func (a *App) taskInfo(task *state.VfoxTask) pages.TaskInfo {
-	about := pages.TaskInfo{Task: pageTask(task), Title: a.taskTitle(task.Command), Progress: -1}
-	if progress, ok := task.Progress(); ok {
-		about.Progress = progress
+func (a *App) taskInfo(task taskView) pages.TaskInfo {
+	about := pages.TaskInfo{Task: pageTask(task), Title: a.taskTitle(task.Command), Progress: -1, Error: task.Error}
+	if task.HasProgress {
+		about.Progress = task.Progress
 	}
-	about.Error, _ = task.ErrorMessage()
 	return about
 }
 
 // Unseen reports whether the failure of a task was not seen.
-func (q taskQueue) Unseen(task *state.VfoxTask) bool { return !q.app.shell.seenFailures[task.ID] }
+func (q taskQueue) Unseen(task taskView) bool { return !q.app.shell.seenFailures.Get()[task.ID] }
 
 // Cancel cancels a task.
-func (q taskQueue) Cancel(task *state.VfoxTask) { q.app.workspace.Tasks.Cancel(task) }
+func (q taskQueue) Cancel(task taskView) { q.app.workspace.Tasks.Cancel(task.Task) }
 
 // SeeFailures takes every failure as seen.
 func (q taskQueue) SeeFailures() { q.app.seeTasks() }
@@ -75,13 +76,11 @@ func (q taskQueue) OpenTasks() { q.app.showTasks() }
 
 // news is what the dock says now (pages.Showing): the newest task that runs, else the
 // first that waits, else the newest failure that was not seen, and whether there is any.
-func (a *App) news() (pages.Dock[*state.VfoxTask], bool) {
-	return pages.Showing(a.queue())
-}
+func (a *App) news() (pages.Dock[taskView], bool) { return pages.Showing(a.queue()) }
 
 // pageTask is what the decisions of the pages read of a task of the queue.
-func pageTask(task *state.VfoxTask) pages.Task {
-	return pages.Task{ID: task.ID, Status: pages.Status(task.Status())}
+func pageTask(task taskView) pages.Task {
+	return pages.Task{ID: task.ID, Status: pages.Status(task.Status)}
 }
 
 // seeTasks takes every failure there is as seen.
@@ -92,13 +91,14 @@ func (a *App) seeTasks() {
 			seen[task.ID] = true
 		}
 	}
-	a.shell.seenFailures = seen
+	a.shell.seenFailures.Set(seen)
 }
 
 // docked reports whether the page that shows has the dock: the overview and the
-// list of the tasks show the work themselves.
+// list of the tasks show the work themselves. A binding follows it.
 func (a *App) docked() bool {
-	return a.shell.destination != destOverview && a.shell.destination != destTasks
+	current := a.shell.destination.Get()
+	return current != destOverview && current != destTasks
 }
 
 // dockSays reports whether the dock of the page that shows says that task failed,
@@ -108,18 +108,21 @@ func (a *App) dockSays(task *state.VfoxTask) bool {
 		return false
 	}
 	news, shown := a.news()
-	return shown && news.Failed && news.Task == task
+	return shown && news.Failed && news.Task.Task == task
 }
 
 // taskDock shows the dock under a page, where the page has one and there is news,
 // with the margin in dp at its sides (pages.TaskDock), and tells the snack bars how
 // high it is.
 func (a *App) taskDock(k kit.Ctx, margin float32) {
-	dock, shown := pages.TaskDock(k, a.T, a.queue(), &a.pages.dock, a.docked(), pages.DockInset{Top: gapS, Side: margin})
-	dock.Shrink(0)
-	if !shown {
-		a.env.Dock = 0
-		return
-	}
-	dock.Draw(func(_ *mui.Painter, r mui.Rect) { a.env.Dock = r.H })
+	dock, shown := pages.TaskDock(k, a.T, a.queue(), a.docked, pages.DockInset{Top: gapS, Side: margin})
+	dock.Style(s.NoShrink(true))
+	size := dock.Size()
+	env := a.env
+	mui.Watch(func() float32 {
+		if !shown() {
+			return 0
+		}
+		return size.Get().Height
+	}, func(height, _ float32) { env.Dock.Set(height) })
 }

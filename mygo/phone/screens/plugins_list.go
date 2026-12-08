@@ -19,154 +19,204 @@ package screens
 // loads, when it fails, or when no plugin matches.
 
 import (
+	"reflect"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
-// pluginsBody builds the search and the filter of the registry, and below them the
+// The states of the registry under its search and its filter.
+const (
+	registryWaiting = iota
+	registryFailed
+	registryLoading
+	registryNone
+	registryListed
+)
+
+// pluginsBody makes the search and the filter of the registry, and below them the
 // registry: its loading or failure, or the cards of the plugins that match.
 func (r *Root) pluginsBody(k kit.Ctx, st *pluginsState) {
 	svc := r.Service()
-	inventory := svc.Inventory()
-	ui.Column(k.Context).Padding(0, 16, 8, 16).Children(func() {
-		kit.SearchBar(k, kit.SearchBarSpec{
-			ID:           "pluginSearch",
-			Hint:         i18n.Text("phoneSearchPlugins"),
-			Text:         &st.query,
-			ClearTooltip: i18n.Text("phoneClearSearch"),
-			OnChange:     func(string) { st.limit = availPageSize },
+	inventory := r.src.inventory.use(k, one{})
+	inv := func() remote.Inventory {
+		inv, _ := inventory.Get().Value()
+		return inv
+	}
+	ui.Column().Style(s.Padding(0, 16, 8, 16)).Children(func() {
+		kit.SearchBar(k, func() kit.SearchBarSpec {
+			return kit.SearchBarSpec{
+				ID:           "pluginSearch",
+				Hint:         tr("phoneSearchPlugins"),
+				Text:         st.query,
+				ClearTooltip: tr("phoneClearSearch"),
+				OnChange:     func(string) { st.limit.Set(availPageSize) },
+			}
 		})
 	})
-	ui.Column(k.Context).Padding(0, 16, 8, 16).Children(func() {
-		kit.ButtonGroup(k, kit.ButtonGroupSpec{
-			ID: "pluginFilter",
-			Segments: []kit.Segment{
-				{Value: pluginFilterAll, Label: i18n.Text("pluginsFilterAll")},
-				{Value: pluginFilterOfficial, Label: i18n.Text("pluginsFilterOfficial")},
-				{Value: pluginFilterCommunity, Label: i18n.Text("pluginsFilterCommunity")},
-			},
-			Selected: st.filter,
-			OnSelect: func(value string) {
-				st.filter = value
-				st.limit = availPageSize
-			},
-			Expand: true,
+	ui.Column().Style(s.Padding(0, 16, 8, 16)).Children(func() {
+		kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+			return kit.ButtonGroupSpec{
+				ID: "pluginFilter",
+				Segments: []kit.Segment{
+					{Value: pluginFilterAll, Label: tr("pluginsFilterAll")},
+					{Value: pluginFilterOfficial, Label: tr("pluginsFilterOfficial")},
+					{Value: pluginFilterCommunity, Label: tr("pluginsFilterCommunity")},
+				},
+				Selected: st.filter.Get(),
+				OnSelect: func(value string) {
+					st.filter.Set(value)
+					st.limit.Set(availPageSize)
+				},
+				Expand: true,
+			}
 		})
 	})
-
-	inv, loaded := inventory.Value()
-	if !loaded {
-		availStatus(k, svc, inventory, i18n.Text("loading"))
-		return
-	}
-	section := inv.Registry
-	switch {
-	case len(section.Value) == 0 && section.Error != "":
-		availFailed(k, svc, section.Error)
-		return
-	case len(section.Value) == 0 && section.Loading:
-		kit.LoadingMessage(k, i18n.Text("loading"), i18n.Text("loading"))
-		return
-	}
-
-	installed := pluginInstalled(inv.Installed.Value)
-	query := strings.ToLower(st.query)
-	var shown []remote.AvailablePlugin
-	for _, plugin := range section.Value {
-		if pluginMatches(plugin, st.filter, query) {
-			shown = append(shown, plugin)
+	shown := ui.NewMemoFunc(func() []remote.AvailablePlugin {
+		query := strings.ToLower(st.query.Get())
+		var shown []remote.AvailablePlugin
+		for _, plugin := range inv().Registry.Value {
+			if pluginMatches(plugin, st.filter.Get(), query) {
+				shown = append(shown, plugin)
+			}
 		}
+		return shown
+	}, func(a, b []remote.AvailablePlugin) bool { return reflect.DeepEqual(a, b) })
+	state := func() int {
+		if _, loaded := inventory.Get().Value(); !loaded {
+			return registryWaiting
+		}
+		section := inv().Registry
+		switch {
+		case len(section.Value) == 0 && section.Error != "":
+			return registryFailed
+		case len(section.Value) == 0 && section.Loading:
+			return registryLoading
+		case len(shown.Get()) == 0:
+			return registryNone
+		}
+		return registryListed
 	}
-	if len(shown) == 0 {
-		kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: i18n.Text("phoneNoPlugins")})
-		return
+	ui.DynamicOn(state, func(state int) {
+		switch state {
+		case registryWaiting:
+			availStatus(k, svc, inventory.Get, msg("loading"))
+		case registryFailed:
+			availFailed(k, svc, func() string { return inv().Registry.Error })
+		case registryLoading:
+			kit.LoadingMessage(k, msg("loading"), msg("loading"))
+		case registryNone:
+			kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: tr("phoneNoPlugins")} })
+		default:
+			r.pluginsList(k, st, shown.Get, func() map[string]bool { return pluginInstalled(inv().Installed.Value) })
+		}
+	})
+}
+
+// pluginsList is the list of the cards of the plugins that match, which shown gives: the
+// first of them, as the versions do, and "show more" adds to them.
+func (r *Root) pluginsList(k kit.Ctx, st *pluginsState, shown func() []remote.AvailablePlugin, installed func() map[string]bool) {
+	names := func() []string {
+		all := shown()
+		var names []string
+		for _, plugin := range all[:min(len(all), st.limit.Get())] {
+			names = append(names, plugin.Name)
+		}
+		return names
 	}
-	// The list shows the first plugins that match, as the versions do, and "show more"
-	// adds to them.
-	visible := shown
-	if len(visible) > st.limit {
-		visible = visible[:st.limit]
-	}
-	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-		ui.Column(k.Context).Padding(0, 16, 16, 16).Gap(12).Children(func() {
-			for _, plugin := range visible {
-				r.pluginCard(k, plugin, installed[plugin.Name])
-			}
-			if rest := len(shown) - len(visible); rest > 0 {
-				kit.Button(k, kit.ButtonSpec{
-					ID:      "showMore",
-					Kind:    kit.TonalButton,
-					Label:   i18n.Text("phoneShowMore", "count", rest),
-					OnClick: func() { st.limit += availPageStep },
+	rest := func() int { return len(shown()) - min(len(shown()), st.limit.Get()) }
+	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		ui.Column().Style(s.Padding(0, 16, 16, 16), s.Gap(12)).Children(func() {
+			ui.For(names, func(name string) string { return name }, func(name string) {
+				plugin := itemOf(shown, func(p remote.AvailablePlugin) string { return p.Name }, name)
+				r.pluginCard(k, plugin, func() bool { return installed()[name] })
+			})
+			ui.Show(func() bool { return rest() > 0 }, func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID:      "showMore",
+						Kind:    kit.TonalButton,
+						Label:   tr("phoneShowMore", "count", rest()),
+						OnClick: func() { st.limit.Set(st.limit.Peek() + availPageStep) },
+					}
 				})
-			}
+			})
 		})
 	})
 }
 
-// pluginCard is the card of a plugin of the registry: its avatar, its name with the
-// mark of the official plugins, its source, and its homepage. Its action opens the
-// plugin when it is installed, and installs it from the registry when it is not.
-func (r *Root) pluginCard(k kit.Ctx, plugin remote.AvailablePlugin, installed bool) {
+// pluginCard is the card of a plugin of the registry, which plugin gives: its avatar,
+// its name with the mark of the official plugins, its source, and its homepage. Its
+// action opens the plugin when it is installed, and installs it from the registry when
+// it is not.
+func (r *Root) pluginCard(k kit.Ctx, plugin func() remote.AvailablePlugin, installed func() bool) {
 	cs := k.Colors()
-	name := plugin.Name
-	kit.Card(k, kit.CardSpec{
-		ID:      name,
-		Name:    name,
-		Color:   cs.SurfaceContainerLow,
-		Radius:  kit.CornerLarge,
-		Content: cs.OnSurface,
-		Children: func() {
-			ui.Column(k.Context).Padding(16).Gap(12).Children(func() {
-				ui.Row(k.Context).AlignItems(ui.Center).Gap(12).Children(func() {
-					sdkAvatar(k, name, 40)
-					ui.Column(k.Context).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Row(k.Context).Wrap().Gap(8).GapY(4).AlignItems(ui.Center).Children(func() {
-							kit.Label(k, name, kit.Type(kit.TitleMedium), cs.OnSurface, kit.Monospace(), kit.Breakable())
-							if plugin.Official {
-								kit.Tag(k, kit.TagSpec{Label: i18n.Text("phonePluginOfficial"), Icon: "verified", Emphasized: true})
-							}
+	name := ui.Untrack(plugin).Name
+	kit.Card(k, func() kit.CardSpec {
+		return kit.CardSpec{
+			ID:      name,
+			Name:    name,
+			Color:   cs.SurfaceContainerLow,
+			Radius:  kit.CornerLarge,
+			Content: cs.OnSurface,
+			Children: func() {
+				ui.Column().Style(s.Padding(16), s.Gap(12)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+						sdkAvatar(k, name, 40)
+						ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+							ui.Row().Style(s.Wrap(true), s.Gap(8), s.GapY(4), s.Align(s.Center)).Children(func() {
+								kit.Label(k, name, kit.Type(kit.TitleMedium), cs.OnSurface, kit.Monospace(), kit.Breakable())
+								ui.Show(func() bool { return plugin().Official }, func() {
+									kit.Tag(k, func() kit.TagSpec {
+										return kit.TagSpec{Label: tr("phonePluginOfficial"), Icon: "verified", Emphasized: true}
+									})
+								})
+							})
+							source := func() string { return pluginShortSource(plugin().Homepage) }
+							ui.Show(func() bool { return source() != "" }, func() {
+								kit.Label(k, source, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+							})
 						})
-						if source := pluginShortSource(plugin.Homepage); source != "" {
-							kit.Label(k, source, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
-						}
+					})
+					ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+						ui.Show(func() bool { return plugin().Homepage != "" }, func() {
+							pluginHomepage(k, plugin)
+						})
+						kit.Spacer(k)
+						ui.DynamicOn(installed, func(installed bool) {
+							r.pluginAction(k, name, installed)
+						})
 					})
 				})
-				ui.Row(k.Context).AlignItems(ui.Center).Gap(8).Children(func() {
-					if plugin.Homepage != "" {
-						pluginHomepage(k, plugin)
-					}
-					kit.Spacer(k)
-					r.pluginAction(k, name, installed)
-				})
-			})
-		},
+			},
+		}
 	})
 }
 
 // pluginHomepage is the button that opens the homepage of a plugin in the browser. A
 // homepage that is not a web address is refused with a message, as the web refuses it.
-func pluginHomepage(k kit.Ctx, plugin remote.AvailablePlugin) {
-	services := k.Services()
+func pluginHomepage(k kit.Ctx, plugin func() remote.AvailablePlugin) {
+	c := ui.Current()
 	env := k.Env
-	kit.IconButton(k, kit.IconButtonSpec{
-		ID:      "homepage",
-		Icon:    "openInNew",
-		Tooltip: i18n.Text("phoneHomepage"),
-		OnClick: func() {
-			address, ok := pluginWebAddress(plugin.Homepage)
-			if !ok {
-				env.ShowSnackbar(kit.Snack{Text: i18n.Text("openLinkRefused")})
-				return
-			}
-			services.OpenURL(address)
-		},
+	kit.IconButton(k, func() kit.IconButtonSpec {
+		return kit.IconButtonSpec{
+			ID:      "homepage",
+			Icon:    "openInNew",
+			Tooltip: tr("phoneHomepage"),
+			OnClick: func() {
+				address, ok := pluginWebAddress(plugin().Homepage)
+				if !ok {
+					env.ShowSnackbar(kit.Snack{Text: once("openLinkRefused")})
+					return
+				}
+				c.OpenURL(address)
+			},
+		}
 	})
 }
 
@@ -174,23 +224,27 @@ func pluginHomepage(k kit.Ctx, plugin remote.AvailablePlugin) {
 // added, and the plugin is added from the registry, by its name, when it is not.
 func (r *Root) pluginAction(k kit.Ctx, name string, installed bool) {
 	if installed {
-		kit.Button(k, kit.ButtonSpec{
-			ID:    "open",
-			Kind:  kit.TonalButton,
-			Label: i18n.Text("phonePluginOpen"),
-			OnClick: func() {
-				r.App().Push(app.Page{Kind: app.PageSDK, Name: name})
-			},
+		kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID:    "open",
+				Kind:  kit.TonalButton,
+				Label: tr("phonePluginOpen"),
+				OnClick: func() {
+					r.App().Push(app.Page{Kind: app.PageSDK, Name: name})
+				},
+			}
 		})
 		return
 	}
-	kit.Button(k, kit.ButtonSpec{
-		ID:    "add",
-		Kind:  kit.TonalButton,
-		Label: i18n.Text("pluginsAdd"),
-		Icon:  "add",
-		OnClick: func() {
-			r.runTask(remote.TaskRequest{Operation: remote.RequestAdd, Source: name})
-		},
+	kit.Button(k, func() kit.ButtonSpec {
+		return kit.ButtonSpec{
+			ID:    "add",
+			Kind:  kit.TonalButton,
+			Label: tr("pluginsAdd"),
+			Icon:  "add",
+			OnClick: func() {
+				r.runTask(remote.TaskRequest{Operation: remote.RequestAdd, Source: name})
+			},
+		}
 	})
 }

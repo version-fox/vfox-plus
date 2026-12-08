@@ -75,14 +75,17 @@ func environmentsApp(t *testing.T, width, height int) (*testApp, *testEnvironmen
 // environment that is shown.
 func (ta *testApp) switcher(name string) {
 	ta.t.Helper()
-	for _, n := range ta.nodes() {
-		if n.Role == kit.RoleButton && strings.HasPrefix(n.Name, name+",") && n.Click != nil {
-			n.Click()
-			ta.settle()
-			return
+	if !ta.press(func(nodes []*kit.Node) (*kit.Node, bool) {
+		for _, n := range nodes {
+			if n.Role == kit.RoleButton && strings.HasPrefix(n.Name, name+",") && n.Enabled {
+				return n, true
+			}
 		}
+		return nil, false
+	}) {
+		ta.t.Fatalf("no switcher of %q (%q)", name, ta.texts())
 	}
-	ta.t.Fatalf("no switcher of %q (%q)", name, ta.texts())
+	ta.settle()
 }
 
 // show shows the pages of an environment, once its vfox is checked.
@@ -249,10 +252,10 @@ func TestALinkTakesAPathThatTheChooserFindsInTheEnvironment(t *testing.T) {
 	ta.openPlugin("nodejs")
 	ta.addMore("Link one on this computer…")
 	ta.button("Choose a folder…")
-	ta.desktop.chosen = "/tmp/elsewhere"
+	ta.desktop.choose("/tmp/elsewhere")
 	ta.button("Browse…")
 	ta.until("the problem", func() bool { return ta.text("payments-api cannot see this folder or file.") })
-	ta.desktop.chosen = "/mnt/project/jdk"
+	ta.desktop.choose("/mnt/project/jdk")
 	ta.button("Browse…")
 	ta.until("the path inside", func() bool {
 		field, ok := ta.find(kit.RoleTextField, "SDK directory")
@@ -290,7 +293,7 @@ func TestAFailureAfterANewerOneWasDismissedIsNews(t *testing.T) {
 	slow.Exit(1)
 	ta.until("the older failure", func() bool { return older.Status() == state.TaskFailed })
 	ta.settle()
-	if news, shown := ta.app.news(); !shown || news.Task != older {
+	if news, shown := ta.app.news(); !shown || news.Task.Task != older {
 		t.Errorf("the dock does not say the older failure: %+v", news)
 	}
 }
@@ -309,13 +312,13 @@ func TestTheStorageDirectoryOfAnEnvironmentIsChosenThere(t *testing.T) {
 	ta.button("Settings")
 	ta.until("the configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
 	ta.settle()
-	ta.desktop.chosen = "/tmp/sdks"
+	ta.desktop.choose("/tmp/sdks")
 	ta.button("Browse…")
 	ta.until("the problem", func() bool { return ta.text("payments-api cannot see this folder or file.") })
 	if calls := e.boxRunner.Calls("config storage.sdkPath"); len(calls) != 0 {
 		t.Fatalf("a folder of this machine was set: %+v", calls)
 	}
-	ta.desktop.chosen = "/mnt/project/sdks"
+	ta.desktop.choose("/mnt/project/sdks")
 	ta.button("Browse…")
 	ta.until("the folder inside", func() bool {
 		return len(e.boxRunner.Calls("config storage.sdkPath /workspaces/project/sdks")) == 1

@@ -44,46 +44,40 @@ var downloadRelease = func(ctx context.Context, asset update.Asset, mirror strin
 	return update.Download(ctx, nil, asset, mirror, "", progress)
 }
 
-func (a *App) updateMirrorInitial() {
-	if !a.pages.updateMirrorReady {
-		a.pages.updateMirrorReady = true
-		a.pages.updateMirrorText = a.workspace.Settings.Settings().UpdateMirror
-	}
-}
-
 // checkUpdate asks the GitHub API for the newest release, unless a check is
 // already running. Silent reports only failures to callers that ask loudly:
 // the automatic check on startup never nags, the button does.
 func (a *App) checkUpdate(silent bool) {
-	if a.pages.updateChecking || a.pages.updateDownloading {
+	state := a.pages.update
+	if now := state.Peek(); now.checking || now.downloading {
 		return
 	}
-	a.pages.updateChecking = true
-	a.pages.updateError = ""
-	a.invalidate()
+	state.Update(func(u updateState) updateState {
+		u.checking, u.err = true, ""
+		return u
+	})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		release, err := checkRelease(ctx)
 		a.post(func() {
-			a.pages.updateChecking = false
-			a.pages.updateChecked = true
-			if err != nil {
-				a.pages.updateError = describeError(err)
-				if !silent {
-					a.notify(describeError(err))
+			state.Update(func(u updateState) updateState {
+				u.checking, u.checked = false, true
+				if err != nil {
+					u.err = describeError(err)
+					return u
 				}
-				return
-			}
-			a.pages.updateRelease = release
-			a.pages.updateHasRelease = true
-			a.pages.updateError = ""
-			if !silent {
-				if release.NewerThan(Version) {
-					a.notify(a.T("updateAvailable", "version", release.Version()))
-				} else {
-					a.notify(a.T("updateUpToDate"))
-				}
+				u.release, u.hasRelease, u.err = release, true, ""
+				return u
+			})
+			switch {
+			case silent:
+			case err != nil:
+				a.notify(describeError(err))
+			case release.NewerThan(Version):
+				a.notify(a.T("updateAvailable", "version", release.Version()))
+			default:
+				a.notify(a.T("updateUpToDate"))
 			}
 		})
 	}()
@@ -92,7 +86,7 @@ func (a *App) checkUpdate(silent bool) {
 // autoCheckUpdate is the silent check on startup: it fills the settings page
 // when the user opens it, without nagging.
 func (a *App) autoCheckUpdate() {
-	if a.pages.updateChecked || a.pages.updateChecking {
+	if now := a.pages.update.Peek(); now.checked || now.checking {
 		return
 	}
 	a.checkUpdate(true)
@@ -101,7 +95,7 @@ func (a *App) autoCheckUpdate() {
 // saveUpdateMirror stores the mirror prefix for GitHub downloads.
 func (a *App) saveUpdateMirror(text string) {
 	value := strings.TrimSpace(text)
-	a.pages.updateMirrorText = value
+	a.pages.updateMirrorText.Set(value)
 	if a.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = value }) {
 		a.notify(a.T("settingsSaved"))
 	}
@@ -112,35 +106,43 @@ func (a *App) saveUpdateMirror(text string) {
 // the .deb is left for dpkg, the .snap for snapd and the .msixbundle for the
 // installer.
 func (a *App) downloadUpdate() {
-	if a.pages.updateDownloading || !a.pages.updateHasRelease {
+	state := a.pages.update
+	now := state.Peek()
+	if now.downloading || !now.hasRelease {
 		return
 	}
-	asset, ok := platformAsset(a.pages.updateRelease)
+	asset, ok := platformAsset(now.release)
 	if !ok {
 		a.notify(a.T("updateNoAsset"))
 		return
 	}
-	a.pages.updateDownloading = true
-	a.pages.updateProgress = -1
-	a.pages.updatePath = ""
-	a.invalidate()
+	state.Update(func(u updateState) updateState {
+		u.downloading, u.progress, u.path = true, -1, ""
+		return u
+	})
 	mirror := a.workspace.Settings.Settings().UpdateMirror
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		path, err := downloadRelease(ctx, asset, mirror, func(fraction float64) {
 			a.post(func() {
-				a.pages.updateProgress = fraction
+				state.Update(func(u updateState) updateState {
+					u.progress = fraction
+					return u
+				})
 			})
 		})
 		a.post(func() {
-			a.pages.updateDownloading = false
-			a.pages.updateProgress = -1
+			state.Update(func(u updateState) updateState {
+				u.downloading, u.progress = false, -1
+				if err == nil {
+					u.path = path
+				}
+				return u
+			})
 			if err != nil {
 				a.notify(describeError(err))
-				return
 			}
-			a.pages.updatePath = path
 		})
 	}()
 }

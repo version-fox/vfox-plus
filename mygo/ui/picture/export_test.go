@@ -20,6 +20,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -40,7 +41,7 @@ func Maskless(t testing.TB) {
 func TurnedShapes(t testing.TB) *atomic.Int64 {
 	var count atomic.Int64
 	saved := turned
-	turned = func(p *ui.Painter, tr ui.Transform, x, y float32, draw func()) {
+	turned = func(p *ui.Painter, tr ui.Matrix, x, y float32, draw func()) {
 		count.Add(1)
 		saved(p, tr, x, y, draw)
 	}
@@ -48,14 +49,26 @@ func TurnedShapes(t testing.TB) *atomic.Int64 {
 	return &count
 }
 
+// Paintings counts the paintings of the maps, one for each frame that draws one, until the test ends.
+func Paintings(t testing.TB) *atomic.Int64 {
+	var count atomic.Int64
+	saved := painted
+	painted = func() {
+		count.Add(1)
+		saved()
+	}
+	t.Cleanup(func() { painted = saved })
+	return &count
+}
+
 // Segment draws a straight line of width w from (x0, y0) to (x1, y1).
-func Segment(p *ui.Painter, x0, y0, x1, y1, w float32, col ui.Color) {
+func Segment(p *ui.Painter, x0, y0, x1, y1, w float32, col style.Color) {
 	segment(p, point{x0, y0}, point{x1, y1}, w, col)
 }
 
 // Banks draws the banks of a river of the map that runs straight from (x0, y) to
 // (x1, y), half wide, from the part from of it to the part to, in dashes.
-func Banks(p *ui.Painter, x0, x1, y, half, from, to, start, on, off, w float32, col ui.Color) {
+func Banks(p *ui.Painter, x0, x1, y, half, from, to, start, on, off, w float32, col style.Color) {
 	var r water
 	for i := range riverSteps + 1 {
 		r.at[i] = point{x0 + (x1-x0)*float32(i)/riverSteps, y}
@@ -82,8 +95,8 @@ func NodeAt(s AtlasSpec, x, y, w, h float32) string {
 func ToolText(p *ui.Painter, cs *kit.Palette, scale float32) (name, top, bottom, next float32) {
 	a := &atlas{text: scale, crowd: &arrangement{}}
 	at := point{100, 100}
-	_, h := p.MeasureText(0, ui.Span{Text: "gjpqy", Font: kit.UIFamilies, Size: atlasCaption * scale, Weight: captionWeight})
-	same := func(c ui.Color) ui.Color { return c }
+	_, h := measure(p, ui.Span{Text: "gjpqy", Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(atlasCaption*scale), style.FontWeight(style.Weight(captionWeight)))})
+	same := func(c style.Color) style.Color { return c }
 	box := a.pill(p, cs, scene.StateReady, "1.2.3", a.pillAt(at), atlasCaption*scale, growth{tint: same, words: same, pill: same, k: 1, wide: 1})
 	return a.nameAt(at).y + h/2 - at.y, box.Y - at.y, box.Y + box.H - at.y, crowdRow*scale - crowdSize/2
 }
@@ -121,7 +134,7 @@ func Collisions(p *ui.Painter, s AtlasSpec, narrow bool, w, scale float32) []str
 	}
 	var parts []part
 	measure := func(text string, weight int) (float32, float32) {
-		return p.MeasureText(0, ui.Span{Text: text, Font: kit.UIFamilies, Size: atlasCaption * scale, Weight: weight})
+		return measure(p, ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(atlasCaption*scale), style.FontWeight(style.Weight(weight)))})
 	}
 	for _, n := range a.spec.Map.Nodes {
 		at := a.place(cam, n)
@@ -189,7 +202,7 @@ func Rivers(s AtlasSpec, w, h float32) (widest []float32, resting []bool, node f
 
 // Ribbon draws the water of a river that runs straight from (x0, y) to (x1, y), end wide
 // at its ends and middle wide in its middle.
-func Ribbon(p *ui.Painter, x0, x1, y, end, middle float32, col ui.Color) {
+func Ribbon(p *ui.Painter, x0, x1, y, end, middle float32, col style.Color) {
 	var w water
 	for i := range riverSteps + 1 {
 		t := float32(i) / riverSteps
@@ -199,13 +212,13 @@ func Ribbon(p *ui.Painter, x0, x1, y, end, middle float32, col ui.Color) {
 		w.half[i] = (middle + (end-middle)*off*off) / 2
 	}
 	w.length = x1 - x0
-	w.ribbon(p, 1, 0, func(float32) ui.Color { return col })
+	w.ribbon(p, 1, 0, func(float32) style.Color { return col })
 }
 
 // Pool draws the pool of a map, an ellipse of the ground of the radii rx and rz, around the middle of the
 // window of the painter, in the view that yaw and pitch give, with the shapes of a map that turns on the
 // processor if light is set.
-func Pool(p *ui.Painter, light bool, yaw, pitch float64, scale, cx, cy float32, rx, rz float64, col ui.Color) {
+func Pool(p *ui.Painter, light bool, yaw, pitch float64, scale, cx, cy float32, rx, rz float64, col style.Color) {
 	c := newCamera(yaw, pitch, scale)
 	c.cx, c.cy, c.light = cx, cy, light
 	c.pool(p, 0, 0, rx, rz, col)

@@ -15,8 +15,7 @@
 package kit
 
 import (
-	"slices"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -37,19 +36,29 @@ var (
 // Tracking is the width, in em, that is added after every character of the text of the interface, and is 0 where nothing asks for it.
 // A test sets it to see that the screens hold in a text that is wider than the fonts it is drawn in, as a translation is, or a font
 // that no system sets its interface in; nothing else writes it. The labels draw with it, and what measures a text, to make room for
-// it, measures with it (Ctx.MeasureText), so that the widths that the layouts decide by are those that are drawn.
+// it, measures with it (Measure), so that the widths that the layouts decide by are those that are drawn.
 var Tracking float32
 
-// MeasureText is the width and the height of the spans set in the room of width dp (no limit for 0), as the labels set them: with the
-// tracking that a test asks for, in the spans that have not their own letter spacing.
-func (c Ctx) MeasureText(width float32, spans ...ui.Span) (w, h float32) {
-	if Tracking != 0 {
-		spans = slices.Clone(spans)
-		for i := range spans {
-			if spans[i].LetterSpacing == 0 {
-				spans[i].LetterSpacing = Tracking * spans[i].Size
-			}
-		}
+// textAttrs is the font of a text of the style, at the scale of the text: its family, size, weight and tracking.
+func textAttrs(style TextStyle, scale float32, mono bool) s.Attr {
+	family := UIFamilies
+	if mono {
+		family = MonoFamilies
 	}
-	return c.Context.MeasureText(width, spans...)
+	size := style.Size * scale
+	return s.Of(s.Font(family), s.FontSize(size), s.FontWeight(s.Weight(style.Weight)), s.LetterSpacing(Tracking*size))
+}
+
+// Measure is the width and the height in dp of text set in the style at the scale of the text, in the room of width dp
+// (no limit for 0), as the labels set it: with the tracking that a test asks for. It reads no signal: a binding that measures
+// what follows the theme reads the scale itself (Ctx.TextScale).
+func Measure(text string, style TextStyle, scale float32, width float32) (w, h float32) {
+	l := ui.ShapeText(text, textAttrs(style, scale, false), width)
+	return l.Width, l.Height
+}
+
+// MeasureMono is Measure in the monospaced font.
+func MeasureMono(text string, style TextStyle, scale float32, width float32) (w, h float32) {
+	l := ui.ShapeText(text, textAttrs(style, scale, true), width)
+	return l.Width, l.Height
 }

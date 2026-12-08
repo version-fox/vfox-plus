@@ -16,8 +16,10 @@ package ui
 
 import (
 	"math"
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
@@ -29,180 +31,268 @@ import (
 
 // tasksPage lists what vfox did and is doing, in every environment.
 func (a *App) tasksPage(k kit.Ctx) {
-	// What fails while the list is open is seen.
-	a.seeTasks()
+	tasks := a.mirror.tasks
 	kit.Pane(k, func() {
-		tasks := a.workspace.Tasks.Tasks()
 		back := func() {
-			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: func() { a.navigate(a.shell.back) },
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: func() { a.navigate(a.shell.back.Peek()) },
+				}
 			})
 		}
 		header := func() {
-			kit.PageHeader(k, a.T("navTasks"), "", back, func() {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "clear", Kind: kit.TextButton, Icon: "succeeded", Label: a.T("tasksClearFinished"),
-					Disabled: !a.workspace.Tasks.HasFinished(), OnClick: a.workspace.Tasks.ClearFinished,
+			kit.PageHeader(k, func() string { return a.T("navTasks") }, "", back, func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					finished := slices.ContainsFunc(tasks.Get(), func(task taskView) bool { return !task.Status.IsActive() })
+					return kit.ButtonSpec{
+						ID: "clear", Kind: kit.TextButton, Icon: "succeeded", Label: a.T("tasksClearFinished"),
+						Disabled: !finished, OnClick: a.workspace.Tasks.ClearFinished,
+					}
 				})
 			})
 		}
-		if len(tasks) == 0 {
-			headerAndBody(k, header, func() {
-				kit.StatusMessage(k, kit.StatusSpec{
-					Icon: "tasks", Shape: shapes.ShapeSunny, Title: a.T("tasksEmptyTitle"),
+		// What runs, what waits in the order that it starts in, then what ended, the newest first.
+		ordered := mui.NewMemoFunc(func() []taskView { return core.OrderTasks(tasks.Get(), viewStatus) }, nil)
+		rows := mui.NewMemoFunc(func() []int {
+			list := []int{0}
+			for _, task := range ordered.Get() {
+				list = append(list, task.ID)
+			}
+			return list
+		}, sameRows[int])
+		mui.Show(func() bool { return len(tasks.Get()) == 0 }, func() {
+			headerAndBody(header, func() {
+				kit.StatusMessage(k, func() kit.StatusSpec {
+					return kit.StatusSpec{Icon: "tasks", Shape: shapes.ShapeSunny, Title: a.T("tasksEmptyTitle")}
 				})
 			})
-			return
-		}
-		// What runs, what waits in the order that it starts in, then what ended,
-		// the newest first.
-		tasks = core.OrderTasks(tasks, taskStatus)
-		places := waitingPlaces(tasks)
-		list := &a.pages.tasksList
-		list.Key = func(i int) any {
-			if i == 0 {
-				return "header"
-			}
-			return tasks[i-1].ID
-		}
-		mui.List(k.Context, list, len(tasks)+1, func(i int) {
-			if i == 0 {
-				header()
-				return
-			}
-			task := tasks[i-1]
-			a.taskRow(k, task, kit.PositionOf(i-1, len(tasks)), places[task.ID]).Margin(0, gapXL, hairline, gapXL)
-		}).Grow(1)
-	}).Grow(1)
+		}, func() {
+			// The header is the first row of the list; the IDs of the tasks start at 1.
+			var width listWidth
+			width.sized(mui.List(rows, func(id int) int { return id }, func(id int, _ mui.ListRow) {
+				width.wide(func() {
+					if id == 0 {
+						header()
+						return
+					}
+					position := func() kit.Position {
+						list := rows.Get()
+						return kit.PositionOf(slices.Index(list, id)-1, len(list)-1)
+					}
+					a.taskRow(k, id, position).Style(s.Margin(0, gapXL, hairline, gapXL))
+				})
+			}).Style(s.Grow(1)).TrackScroll(a.pages.tasksList))
+		})
+	}).Style(s.Grow(1))
 }
 
-// taskStatus is the status of a task, as core.OrderTasks reads it.
-func taskStatus(task *state.VfoxTask) string { return string(task.Status()) }
+// viewStatus is the status of a task, as core.OrderTasks reads it.
+func viewStatus(task taskView) string { return string(task.Status) }
 
 // waitingPlaces are the places in line of the tasks that wait, by their IDs, in
 // each environment on its own.
-func waitingPlaces(ordered []*state.VfoxTask) map[int]int {
-	return core.WaitingPlaces(ordered, taskStatus,
-		func(task *state.VfoxTask) string { return task.Environment }, func(task *state.VfoxTask) int { return task.ID })
+func waitingPlaces(ordered []taskView) map[int]int {
+	return core.WaitingPlaces(ordered, viewStatus,
+		func(task taskView) string { return task.Environment }, func(task taskView) int { return task.ID })
+}
+
+// placeInLine is the place in line of the task of id while it waits, 0 otherwise, which a binding follows.
+func (a *App) placeInLine(id int) int {
+	return waitingPlaces(core.OrderTasks(a.mirror.tasks.Get(), viewStatus))[id]
+}
+
+// taskNow is the task of id as it is, which a binding follows; its ID is 0 once it is gone.
+func (a *App) taskNow(id int) taskView {
+	for _, task := range a.mirror.tasks.Get() {
+		if task.ID == id {
+			return task
+		}
+	}
+	return taskView{}
 }
 
 // taskLeading is what a row of a task starts with: its place in line while it
 // waits, the loading indicator while it runs, the error that failed it, and else
 // the avatar of the plugin that it was about, which tells the rows of many
 // installations apart.
-func (a *App) taskLeading(k kit.Ctx, task *state.VfoxTask, status state.TaskStatus, place int) {
+func (a *App) taskLeading(k kit.Ctx, id int) {
 	cs := k.Colors()
-	sdk := task.Command.Sdk
-	switch {
-	case status == state.TaskQueued && place > 0:
-		mui.Box(k.Context).Size(32, 32).Radius(16).Background(cs.SurfaceContainerHighest).Center().Children(func() {
-			kit.Line(k, itoa(place), kit.Emph(kit.LabelLarge), cs.OnSurfaceVariant, kit.InitialText())
-		})
-	case status == state.TaskQueued:
-		kit.Icon(k, "queued", 24, cs.OnSurfaceVariant, 0)
-	case status == state.TaskRunning:
-		kit.LoadingIndicator(k, kit.LoadingSpec{ID: "running", Size: 32})
-	case status == state.TaskFailed:
-		kit.Icon(k, "error", 24, cs.Error, 1)
-	case sdk != "":
-		avatar(k, sdk, 32)
-	case status == state.TaskSucceeded:
-		kit.Icon(k, "succeeded", 24, cs.Primary, 1)
-	default:
-		kit.Icon(k, "cancel", 24, cs.OnSurfaceVariant, 0)
-	}
+	type mark int
+	const (
+		waiting mark = iota
+		queued
+		running
+		failed
+		plugin
+		succeeded
+		cancelled
+	)
+	mui.DynamicOn(func() mark {
+		task := a.taskNow(id)
+		switch {
+		case task.Status == state.TaskQueued && a.placeInLine(id) > 0:
+			return waiting
+		case task.Status == state.TaskQueued:
+			return queued
+		case task.Status == state.TaskRunning:
+			return running
+		case task.Status == state.TaskFailed:
+			return failed
+		case task.Command.Sdk != "":
+			return plugin
+		case task.Status == state.TaskSucceeded:
+			return succeeded
+		}
+		return cancelled
+	}, func(now mark) {
+		switch now {
+		case waiting:
+			mui.Box().Style(s.Width(32), s.Height(32), s.Radius(16), k.Background(cs.SurfaceContainerHighest), s.Align(s.Center),
+				s.Justify(s.Center)).Children(func() {
+				kit.Line(k, func() string { return itoa(a.placeInLine(id)) }, kit.Emph(kit.LabelLarge), cs.OnSurfaceVariant, kit.InitialText())
+			})
+		case queued:
+			kit.Icon(k, "queued", 24, cs.OnSurfaceVariant, 0)
+		case running:
+			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "running", Size: 32})
+		case failed:
+			kit.Icon(k, "error", 24, cs.Error, 1)
+		case plugin:
+			avatar(k, mui.Untrack(func() taskView { return a.taskNow(id) }).Command.Sdk, 32)
+		case succeeded:
+			kit.Icon(k, "succeeded", 24, cs.Primary, 1)
+		default:
+			kit.Icon(k, "cancel", 24, cs.OnSurfaceVariant, 0)
+		}
+	})
 }
 
-// taskRow is a task: what it does, how far it is, and its output. place is its
-// place in line while it waits (see waitingPlaces).
-func (a *App) taskRow(k kit.Ctx, task *state.VfoxTask, position kit.Position, place int) mui.Element {
-	cs := k.Colors()
-	column := mui.Column(k.Key("task:" + itoa(task.ID)))
-	expanded := mui.Local(column, "expanded", func() bool { return false })
-	logList := mui.Local(column, "log", func() mui.ListState { return mui.ListState{FollowEnd: true} })
-	status := task.Status()
-	progress, hasProgress := task.Progress()
-
-	leading := func() { a.taskLeading(k, task, status, place) }
-	var statusText string
-	switch status {
+// taskStatusText says how a task stands, in the row of the task. A binding follows it.
+func (a *App) taskStatusText(task taskView) string {
+	var text string
+	switch task.Status {
 	case state.TaskQueued:
-		statusText = a.T("taskStatusQueued")
+		text = a.T("taskStatusQueued")
 	case state.TaskRunning:
-		statusText = a.T("taskStatusRunning")
-		if hasProgress {
-			statusText = a.T("taskDownloading", "percent", int(math.Round(progress*100)))
+		text = a.T("taskStatusRunning")
+		if task.HasProgress {
+			text = a.T("taskDownloading", "percent", int(math.Round(task.Progress*100)))
 		}
 	case state.TaskSucceeded:
-		statusText = a.T("taskStatusSucceeded")
+		text = a.T("taskStatusSucceeded")
 	case state.TaskFailed:
-		message, _ := task.ErrorMessage()
-		statusText = a.T("taskStatusFailed") + " · " + message
+		text = a.T("taskStatusFailed") + " · " + task.Error
 	default:
-		statusText = a.T("taskStatusCancelled")
+		text = a.T("taskStatusCancelled")
 	}
-	if place := a.taskPlace(task); place != "" {
-		statusText = place + " · " + statusText
+	if place := a.taskPlace(task.Environment); place != "" {
+		text = place + " · " + text
 	}
-	statusColor := cs.OnSurfaceVariant
-	if status == state.TaskFailed {
-		statusColor = cs.Error
-	}
-	toggle := func() { *expanded = !*expanded }
-	tooltip := a.T("taskShowOutput")
-	if *expanded {
-		tooltip = a.T("taskHideOutput")
-	}
-	turn := column.AnimateTo("turn", kit.Flag(*expanded), k.Theme().Motion.FastSpatial.Anim())
+	return text
+}
+
+// taskRow is a task: what it does, how far it is, and its output. position is where it sits in its list.
+func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position) mui.Element {
+	cs := k.Colors()
+	expanded := mui.NewSignal(false)
+	task := func() taskView { return a.taskNow(id) }
+	statusText := func() string { return a.taskStatusText(task()) }
+	toggle := func() { expanded.Set(!expanded.Peek()) }
+	turn := k.Animate(func() float32 { return kit.Flag(expanded.Get()) }, kit.FastSpatial)
 	trailing := func() {
-		mui.Row(k.Context).Children(func() {
-			switch {
-			case status.IsActive():
-				kit.IconButton(k, kit.IconButtonSpec{
-					ID: "cancel", Icon: "cancel", Tooltip: a.T("actionCancel"), OnClick: func() { a.workspace.Tasks.Cancel(task) },
-				})
-			case status == state.TaskFailed || status == state.TaskCancelled:
-				kit.IconButton(k, kit.IconButtonSpec{
-					// Off the main thread: a task that copied a file into another environment copies it again, which waits.
-					ID: "retry", Icon: "retry", Tooltip: a.T("actionRetry"), OnClick: func() { go a.workspace.Tasks.Retry(task) },
-				})
-			}
-			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "toggle", Icon: "expandMore", Tooltip: tooltip, OnClick: toggle, Rotation: 180 * turn,
+		mui.Row().Children(func() {
+			type button int
+			mui.DynamicOn(func() button {
+				switch status := task().Status; {
+				case status.IsActive():
+					return 1
+				case status == state.TaskFailed || status == state.TaskCancelled:
+					return 2
+				}
+				return 0
+			}, func(b button) {
+				switch b {
+				case 1:
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						return kit.IconButtonSpec{
+							ID: "cancel", Icon: "cancel", Tooltip: a.T("actionCancel"),
+							OnClick: func() {
+								if t := task().Task; t != nil {
+									a.workspace.Tasks.Cancel(t)
+								}
+							},
+						}
+					})
+				case 2:
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						return kit.IconButtonSpec{
+							// Off the main thread: a task that copied a file into another environment copies it again, which waits.
+							ID: "retry", Icon: "retry", Tooltip: a.T("actionRetry"),
+							OnClick: func() {
+								if t := task().Task; t != nil {
+									go a.workspace.Tasks.Retry(t)
+								}
+							},
+						}
+					})
+				}
+			})
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				tooltip := a.T("taskShowOutput")
+				if expanded.Get() {
+					tooltip = a.T("taskHideOutput")
+				}
+				return kit.IconButtonSpec{ID: "toggle", Icon: "expandMore", Tooltip: tooltip, OnClick: toggle, Rotation: 180 * turn.Get()}
 			})
 		})
 	}
-	itemPosition := position
-	switch {
-	case *expanded && position == kit.PosLast:
-		itemPosition = kit.PosMiddle
-	case *expanded && position == kit.PosSingle:
-		itemPosition = kit.PosFirst
-	}
 	titleStyle := kit.Emph(kit.BodyLarge)
-	isLast := position == kit.PosLast || position == kit.PosSingle
-	return column.Children(func() {
-		kit.ListItem(k, kit.ListItemSpec{
-			// The row is one button, which assistive technology reads by its name:
-			// the status is part of it, as it is of what the row shows.
-			ID: "item", Position: itemPosition, Title: a.taskTitle(task.Command), TitleStyle: &titleStyle,
-			Name:    a.taskTitle(task.Command) + ", " + statusText,
-			Leading: func(mui.Color) { mui.Box(k.Context).Size(32, 32).Shrink(0).Center().Children(leading) },
-			SubtitleWidget: func(mui.Color) {
-				mui.Column(k.Context).Children(func() {
-					kit.Label(k, statusText, kit.Type(kit.BodyMedium), statusColor, kit.Lines(2), kit.Breakable())
-					if status == state.TaskRunning && task.Command.Operation == vfox.OperationInstall {
-						kit.WavyProgress(k, kit.WavySpec{
-							ID: "progress", Value: progress, Indeterminate: !hasProgress, Label: a.taskTitle(task.Command),
-						}).MaxWidth(480).Margin(gapS, 0, 0, 0)
-					}
-				})
-			},
-			Trailing: trailing,
-			OnClick:  toggle,
+	isLast := func() bool { p := position(); return p == kit.PosLast || p == kit.PosSingle }
+	return mui.Column().Key("task:" + itoa(id)).Children(func() {
+		kit.ListItem(k, func() kit.ListItemSpec {
+			now := task()
+			itemPosition := position()
+			switch {
+			case expanded.Get() && itemPosition == kit.PosLast:
+				itemPosition = kit.PosMiddle
+			case expanded.Get() && itemPosition == kit.PosSingle:
+				itemPosition = kit.PosFirst
+			}
+			return kit.ListItemSpec{
+				// The row is one button, which assistive technology reads by its name:
+				// the status is part of it, as it is of what the row shows.
+				ID: "item", Position: itemPosition, Title: a.taskTitle(now.Command), TitleStyle: &titleStyle,
+				Name: a.taskTitle(now.Command) + ", " + statusText(),
+				Leading: func(func() kit.Color) {
+					mui.Box().Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						a.taskLeading(k, id)
+					})
+				},
+				SubtitleWidget: func(func() kit.Color) {
+					mui.Column().Children(func() {
+						kit.Label(k, statusText, kit.Type(kit.BodyMedium), func() kit.Color {
+							if task().Status == state.TaskFailed {
+								return cs.Error
+							}
+							return cs.OnSurfaceVariant
+						}, kit.Lines(2), kit.Breakable())
+						mui.Show(func() bool {
+							t := task()
+							return t.Status == state.TaskRunning && t.Command.Operation == vfox.OperationInstall
+						}, func() {
+							kit.WavyProgress(k, func() kit.WavySpec {
+								t := task()
+								return kit.WavySpec{ID: "progress", Value: t.Progress, Indeterminate: !t.HasProgress, Label: a.taskTitle(t.Command)}
+							}).Style(s.MaxWidth(480), s.Margin(gapS, 0, 0, 0))
+						})
+					})
+				},
+				Trailing: trailing,
+				OnClick:  toggle,
+			}
 		})
-		kit.Collapsible(k, "output", *expanded, func() {
-			a.taskOutput(k, task, isLast, logList).Margin(hairline, 0, 0, 0)
+		kit.Collapsible(k, "output", expanded, func() {
+			a.taskOutput(k, task, isLast).Style(s.Margin(hairline, 0, 0, 0))
 		})
 	})
 }
@@ -222,33 +312,29 @@ type taskLog struct {
 	first int
 }
 
-// taskLogOf reads the output of the task.
-func (a *App) taskLogOf(task *state.VfoxTask) taskLog {
-	log := taskLog{head: []string{"$ " + task.Command.CommandLine()}}
-	// The lines and the count of those dropped before them are read apart. One that was dropped between the two reads moves
-	// the numbers of all the lines by one, so the pair is read again.
-	for {
-		dropped := task.DroppedLines()
-		log.lines = task.Log()
-		if task.DroppedLines() == dropped {
-			log.first = dropped
-			break
-		}
-	}
+// taskLogOf is the output of the task, which a binding that calls it follows in the language of the interface.
+func (a *App) taskLogOf(task taskView) taskLog {
+	log := taskLog{head: []string{"$ " + task.Command.CommandLine()}, lines: task.Log, first: task.Dropped}
 	if log.first > 0 {
 		log.head = append(log.head, a.T("taskDroppedLines", "count", log.first))
 	}
 	if len(log.lines) == 0 {
 		log.lines, log.none = []string{a.T("taskNoOutput")}, true
 	}
-	if path, ok := task.LogFile(); ok {
-		log.tail = []string{a.T("taskFullLog") + ": " + path}
+	if task.LogFile != "" {
+		log.tail = []string{a.T("taskFullLog") + ": " + task.LogFile}
 	}
 	return log
 }
 
 // rows is the number of rows of the list.
 func (l taskLog) rows() int { return len(l.head) + len(l.lines) + len(l.tail) }
+
+// logRow is a row of the output of a task: its text, and what the list knows it by.
+type logRow struct {
+	text string
+	key  any
+}
 
 // row is the text of row i, and what the list knows the row by.
 func (l taskLog) row(i int) (text string, key any) {
@@ -277,30 +363,44 @@ func (l taskLog) text() string {
 }
 
 // taskOutput is what vfox printed, under the command, which can be copied. It is a list of lines, of which only those in view are
-// built and laid out: a log of 2000 lines, which a task that prints a lot keeps, was one text of 200 KB, which every frame in which
+// made and laid out: a log of 2000 lines, which a task that prints a lot keeps, was one text of 200 KB, which every frame in which
 // a line came laid out whole, for hundreds of milliseconds.
-func (a *App) taskOutput(k kit.Ctx, task *state.VfoxTask, isLast bool, list *mui.ListState) mui.Element {
+func (a *App) taskOutput(k kit.Ctx, task func() taskView, isLast func() bool) mui.Element {
 	cs := k.Colors()
-	log := a.taskLogOf(task)
 	style := kit.Type(kit.BodySmall)
 	style.Line = style.Size * 1.5
-	bottom := kit.CornerExtraSmall
-	if isLast {
-		bottom = kit.CornerLargeInc
+	log := mui.NewMemoFunc(func() taskLog { return a.taskLogOf(task()) }, nil)
+	rows := func() []logRow {
+		l := log.Get()
+		list := make([]logRow, l.rows())
+		for i := range list {
+			list[i].text, list[i].key = l.row(i)
+		}
+		return list
 	}
-	list.Key = func(i int) any { _, key := log.row(i); return key }
+	// The corners at the foot of the output are those of the end of the list where the task is the last.
+	bottom := mui.Untrack(func() float32 {
+		if isLast() {
+			return kit.CornerLargeInc
+		}
+		return kit.CornerExtraSmall
+	})
 	return kit.Panel(k, cs.SurfaceContainerHighest, kit.CornerExtraSmall, bottom, func() {
-		mui.Row(k.Context).Padding(gapS, gapXS, gapM, gapL).AlignItems(mui.Start).Children(func() {
-			// The list follows its end, unless the user scrolled up from it (ListState.FollowEnd). The lines are one selection, which
-			// a drag crosses from a line to the next, as far as the lines that are built.
-			mui.List(k.Context, list, log.rows(), func(i int) {
-				text, _ := log.row(i)
-				kit.Label(k, text, style, cs.OnSurface, kit.Monospace(), kit.Breakable())
-			}).Selectable().Grow(1).Shrink(1).MaxHeight(320)
-			kit.IconButton(k, kit.IconButtonSpec{ID: "copy", Icon: "copy", Tooltip: a.T("taskCopyOutput"), OnClick: func() {
-				a.copy(log.text())
-				a.notify(a.T("actionCopied"))
-			}})
+		mui.Row().Style(s.Padding(gapS, gapXS, gapM, gapL), s.Align(s.Start)).Children(func() {
+			// The list follows its end, unless the user scrolled up from it (FollowEnd). The lines are one selection, which
+			// a drag crosses from a line to the next, as far as the lines that are made.
+			var width listWidth
+			width.sized(mui.List(rows, func(row logRow) any { return row.key }, func(row logRow, _ mui.ListRow) {
+				width.wide(func() {
+					kit.Label(k, row.text, style, cs.OnSurface, kit.Monospace(), kit.Breakable())
+				})
+			}).FollowEnd().Style(s.Grow(1), s.Shrink(1), s.MaxHeight(320)).Selectable())
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{ID: "copy", Icon: "copy", Tooltip: a.T("taskCopyOutput"), OnClick: func() {
+					a.copy(log.Peek().text())
+					a.notify(a.T("actionCopied"))
+				}}
+			})
 		})
 	})
 }

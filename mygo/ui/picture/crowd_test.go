@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -125,12 +126,12 @@ func TestTheWaterOfACrowdedAtlasRestsOnTheProcessor(t *testing.T) {
 				t.Error("the water moves with nothing pointed at")
 			}
 			x, y := h.find("plugin:java")
-			h.tester.Move(x, y)
+			h.tester.MoveTo(mui.Point{X: x, Y: y})
 			h.advance(time.Second)
 			if moves() != drawn.flowing {
 				t.Errorf("the water moves under the pointer: %v", !drawn.flowing)
 			}
-			h.tester.Move(-10, -10)
+			h.tester.MoveTo(mui.Point{X: -10, Y: -10})
 			h.advance(time.Second)
 			if moves() {
 				t.Error("the water moves after the pointer left")
@@ -149,9 +150,9 @@ func TestThePillsOfACrowdedAtlasLeaveTheNamesWhole(t *testing.T) {
 	for _, scale := range []float32{1, 1.3, 2} {
 		painted := false
 		draw(t, 300, 300, false, true, func(k kit.Ctx) {
-			mui.Box(k.Context).Fill().Draw(func(p *mui.Painter, _ mui.Rect) {
+			mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *mui.Painter, _ mui.Rect) {
 				painted = true
-				name, top, bottom, next := picture.ToolText(p, k.Colors(), scale)
+				name, top, bottom, next := picture.ToolText(p, &k.Env.Theme().Colors, scale)
 				if top < name || bottom > next {
 					t.Errorf("text %v: the pill is at %v to %v, the name ends at %v and the next row starts at %v",
 						scale, top, bottom, name, next)
@@ -181,7 +182,7 @@ func TestTheNodesOfACrowdedAtlasDoNotMeet(t *testing.T) {
 		}{{360, 328}, {411, 379}, {600, 568}, {700, 668}, {1100, 1068}} {
 			for _, scale := range []float32{1, 1.15, 1.3} {
 				draw(t, 300, 300, false, true, func(k kit.Ctx) {
-					mui.Box(k.Context).Fill().Draw(func(p *mui.Painter, _ mui.Rect) {
+					mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *mui.Painter, _ mui.Rect) {
 						spec := picture.AtlasSpec{Map: m.m, Global: "Global"}
 						found := picture.Collisions(p, spec, window.window < 560, window.picture, scale)
 						for _, collision := range found[:min(len(found), 5)] {
@@ -210,16 +211,16 @@ func TestTheVersionsOfACrowdedAtlasShowWhole(t *testing.T) {
 func TestACrowdedAtlasOpensItsPluginsAndProjects(t *testing.T) {
 	h := drawCrowd(t, 1100, false, false)
 	x, y := h.find("plugin:java")
-	h.tester.Move(x, y)
+	h.tester.MoveTo(mui.Point{X: x, Y: y})
 	h.advance(time.Second)
 	h.picture("atlas-crowd-hover")
-	h.tester.ClickAt(x, y)
+	h.tester.ClickAt(mui.Point{X: x, Y: y})
 	h.advance(time.Second)
 	x, y = h.find("project:/home/me/mobile-app")
-	h.tester.Move(x, y)
+	h.tester.MoveTo(mui.Point{X: x, Y: y})
 	h.advance(time.Second)
 	h.picture("atlas-crowd-hover-project")
-	h.tester.ClickAt(x, y)
+	h.tester.ClickAt(mui.Point{X: x, Y: y})
 	h.advance(time.Second)
 	if want := []string{"plugin:java", "project:/home/me/mobile-app"}; strings.Join(h.opened, " ") != strings.Join(want, " ") {
 		t.Errorf("opened %v, want %v", h.opened, want)

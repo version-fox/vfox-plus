@@ -15,6 +15,7 @@
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,9 +33,9 @@ type Segment struct {
 
 // ButtonGroupSpec describes a connected button group.
 type ButtonGroupSpec struct {
-	// ID identifies the group among its siblings between builds.
+	// ID names the group for the automation of the end-to-end tests (Element.Key), as it is made.
 	ID string
-	// Segments are the buttons.
+	// Segments are the buttons, each kept while its value is.
 	Segments []Segment
 	// Selected is the value of the selected segment.
 	Selected string
@@ -48,12 +49,18 @@ type ButtonGroupSpec struct {
 	// follows the language, the font and the text scale, and the page need not know how wide a group is.
 	MaxWidth float32
 	// Collapse makes the group a dropdown when its segments do not fit MaxWidth even when they give up all that they can:
-	// the choice stays one choice, in the room that there is.
+	// the choice stays one choice, in the room that there is. Whether a group may collapse is read as it is made.
 	Collapse bool
 	// CollapsedName makes a group that collapses an icon button with the icon of the selected segment, which opens a menu
 	// of them all, rather than a dropdown: for the header of a section, which has no room for a field. It names the
 	// button, given the label of the selected segment.
 	CollapsedName func(selected string) string
+}
+
+// ButtonGroupValue is what ButtonGroup takes: a ButtonGroupSpec, which it reads once, or a function giving one, which it
+// follows.
+type ButtonGroupValue interface {
+	ButtonGroupSpec | func() ButtonGroupSpec
 }
 
 // segmentFit is how the segments of a group are drawn: with their icons or without, and with so much padding at each
@@ -73,21 +80,21 @@ var segmentFits = [...]segmentFit{
 const segmentGap = 2
 
 // fit picks the first of the segmentFits in which the group is not wider than MaxWidth, or the last one when none is, and
-// says whether it is.
-func (g ButtonGroupSpec) fit(c Ctx) (segmentFit, bool) {
+// says whether it is. It measures at the text scale of the theme, which a binding that calls it follows.
+func (g ButtonGroupSpec) fit(k Ctx) (segmentFit, bool) {
 	if g.MaxWidth <= 0 || g.Expand || len(g.Segments) == 0 {
 		return segmentFits[0], true
 	}
-	style := Type(LabelLarge)
+	scale := k.TextScale()
 	labels := make([]float32, len(g.Segments))
-	for i, s := range g.Segments {
-		labels[i], _ = c.MeasureText(0, ui.Span{Text: s.Label, Size: style.Size * c.Env.Theme.TextScale, Weight: style.Weight})
+	for i, seg := range g.Segments {
+		labels[i], _ = Measure(seg.Label, Type(LabelLarge), scale, 0)
 	}
 	for _, fit := range segmentFits {
 		width := float32(segmentGap * (len(g.Segments) - 1))
-		for i, s := range g.Segments {
+		for i, seg := range g.Segments {
 			inner := labels[i]
-			if fit.icons && s.Icon != "" {
+			if fit.icons && seg.Icon != "" {
 				inner += buttonIcon + segmentIconGap
 			}
 			width += max(segmentMinWidth, 2*fit.padding+inner)
@@ -99,56 +106,115 @@ func (g ButtonGroupSpec) fit(c Ctx) (segmentFit, bool) {
 	return segmentFits[len(segmentFits)-1], false
 }
 
-// dropdown is the group as a dropdown, which has the choices of the segments in a menu.
-func (g ButtonGroupSpec) dropdown(c Ctx) ui.Element {
-	choices := make([]Choice, len(g.Segments))
-	for i, s := range g.Segments {
-		choices[i] = Choice{Value: s.Value, Label: s.Label}
-	}
-	return Dropdown(c, DropdownSpec{ID: g.ID, Value: g.Selected, Choices: choices, OnSelect: g.OnSelect, Width: g.MaxWidth, Disabled: g.OnSelect == nil})
-}
+// groupMode is how a group shows: its row of segments, a dropdown, or an icon button with a menu.
+type groupMode int
 
-// menu is the group as an icon button with the icon of the selected segment, which has the choices in a menu.
-func (g ButtonGroupSpec) menu(c Ctx) ui.Element {
-	items := make([]MenuItem, len(g.Segments))
-	selected := Segment{}
-	for i, s := range g.Segments {
-		if s.Value == g.Selected {
-			selected = s
-		}
-		items[i] = MenuItem{Label: s.Label, Icon: s.Icon, Selected: s.Value == g.Selected, OnClick: func() {
-			if s.Value != g.Selected {
-				g.OnSelect(s.Value)
-			}
-		}}
+const (
+	groupRow groupMode = iota
+	groupDropdown
+	groupMenu
+)
+
+// mode is how the group shows, which follows its fit.
+func (g ButtonGroupSpec) mode(k Ctx) groupMode {
+	_, fits := g.fit(k)
+	switch {
+	case fits || !g.Collapse:
+		return groupRow
+	case g.CollapsedName != nil:
+		return groupMenu
 	}
-	return IconButton(c, IconButtonSpec{
-		ID: g.ID, Kind: TonalIconButton, Icon: selected.Icon, Tooltip: g.CollapsedName(selected.Label),
-		Menu: items, MenuAlignEnd: true, Disabled: g.OnSelect == nil,
-	})
+	return groupDropdown
 }
 
 // ButtonGroup is a connected button group with a single selection
 // (docs/en/dev/design-system.md#components): the outer corners are fully round, the
 // inner ones 8 dp; the selected button becomes fully round, and a button that is
-// pressed pinches its inner corners to 4 dp.
-func ButtonGroup(c Ctx, g ButtonGroupSpec) ui.Element {
-	fit, fits := g.fit(c)
-	switch {
-	case fits || !g.Collapse:
-	case g.CollapsedName != nil:
-		return g.menu(c)
-	default:
-		return g.dropdown(c)
+// pressed pinches its inner corners to 4 dp. A group that may collapse shows as a dropdown or a menu while its segments do
+// not fit, and as its row again once they do.
+func ButtonGroup[G ButtonGroupValue](k Ctx, spec G) ui.Element {
+	g := follow[ButtonGroupSpec](spec)
+	first := peek(g)
+	if !first.Collapse {
+		return groupRowOf(k, g)
 	}
-	if hasKey(g.ID) {
-		c.Key(g.ID)
-	}
-	row := ui.Row(c.Context).Gap(segmentGap).FocusGroup(ui.Horizontal)
-	return row.Children(func() {
-		for i, segment := range g.Segments {
-			connectedButton(c, segment, segment.Value == g.Selected, i == 0, i == len(g.Segments)-1, g, fit)
+	holder := ui.Row()
+	return holder.Children(func() {
+		ui.DynamicOn(func() groupMode { return g().mode(k) }, func(mode groupMode) {
+			switch mode {
+			case groupMenu:
+				groupMenuOf(k, g)
+			case groupDropdown:
+				Dropdown(k, func() DropdownSpec {
+					spec := g()
+					choices := make([]Choice, len(spec.Segments))
+					for i, seg := range spec.Segments {
+						choices[i] = Choice{Value: seg.Value, Label: seg.Label}
+					}
+					return DropdownSpec{ID: spec.ID, Value: spec.Selected, Choices: choices, OnSelect: spec.OnSelect, Width: spec.MaxWidth, Disabled: spec.OnSelect == nil}
+				})
+			default:
+				groupRowOf(k, g)
+			}
+		})
+	})
+}
+
+// groupMenuOf is the group as an icon button with the icon of the selected segment, which has the choices in a menu.
+func groupMenuOf(k Ctx, g func() ButtonGroupSpec) ui.Element {
+	return IconButton(k, func() IconButtonSpec {
+		spec := g()
+		items := make([]MenuItem, len(spec.Segments))
+		selected := Segment{}
+		for i, seg := range spec.Segments {
+			if seg.Value == spec.Selected {
+				selected = seg
+			}
+			items[i] = MenuItem{Label: seg.Label, Icon: seg.Icon, Selected: seg.Value == spec.Selected, OnClick: func() {
+				if now := peek(g); seg.Value != now.Selected {
+					now.OnSelect(seg.Value)
+				}
+			}}
 		}
+		return IconButtonSpec{
+			ID: spec.ID, Kind: TonalIconButton, Icon: selected.Icon, Tooltip: spec.CollapsedName(selected.Label),
+			Menu: items, MenuAlignEnd: true, Disabled: spec.OnSelect == nil,
+		}
+	})
+}
+
+// groupRowOf is the row of the segments of the group.
+func groupRowOf(k Ctx, g func() ButtonGroupSpec) ui.Element {
+	row := ui.Row().Style(s.Gap(segmentGap)).FocusGroup(ui.Horizontal)
+	if id := peek(g).ID; hasKey(id) {
+		row.Key(id)
+	}
+	fit := ui.NewMemo(func() segmentFit {
+		f, _ := g().fit(k)
+		return f
+	})
+	values := func() []string {
+		segments := g().Segments
+		values := make([]string, len(segments))
+		for i, seg := range segments {
+			values[i] = seg.Value
+		}
+		return values
+	}
+	return row.Children(func() {
+		ui.For(values, func(v string) string { return v }, func(value string) {
+			// Where the segment is in the group, and what it is now.
+			at := func() (Segment, bool, bool) {
+				segments := g().Segments
+				for i, seg := range segments {
+					if seg.Value == value {
+						return seg, i == 0, i == len(segments)-1
+					}
+				}
+				return Segment{Value: value}, false, false
+			}
+			connectedButton(k, g, at, fit.Get)
+		})
 	})
 }
 
@@ -158,53 +224,81 @@ const (
 	segmentIconGap  = 8
 )
 
-func connectedButton(c Ctx, s Segment, selected, first, last bool, g ButtonGroupSpec, fit segmentFit) {
-	cs := c.Colors()
-	container, content := cs.SecondaryContainer, cs.OnSecondaryContainer
-	if selected {
-		container, content = cs.Primary, cs.OnPrimary
+func connectedButton(k Ctx, g func() ButtonGroupSpec, at func() (Segment, bool, bool), fit func() segmentFit) {
+	env := k.Env
+	cs := k.Colors()
+	segment := func() Segment {
+		seg, _, _ := at()
+		return seg
 	}
-	inert := g.OnSelect == nil
-	if inert {
-		container = cs.OnSurface.Alpha(0.1)
-	}
-	el, in, node := press(c, pressSpec{
-		id: s.Value, role: RoleButton, name: s.Label, tooltip: s.Tooltip, selected: selected, disabled: inert,
-		onClick: func() { g.OnSelect(s.Value) },
+	selected := func() bool { return segment().Value == g().Selected }
+	inert := func() bool { return g().OnSelect == nil }
+	el, in, en := press(k, pressSpec{
+		id: peek(segment).Value, role: RoleButton,
+		name:     func() string { return segment().Label },
+		tooltip:  func() string { return segment().Tooltip },
+		selected: selected, disabled: inert,
+		onClick: func() func() {
+			return func() {
+				if spec := peek(g); spec.OnSelect != nil {
+					spec.OnSelect(peek(segment).Value)
+				}
+			}
+		},
 	})
-	node.Choice = true
+	if en != nil {
+		en.node.Choice = true
+	}
 	el.Checked(selected) // A toggle button, as screen readers say it.
-	motion := c.Env.Theme.Motion.FastSpatial.Anim()
-	selection := el.AnimateTo("selection", Flag(selected), motion)
-	pressed := el.AnimateTo("shape", Flag(in.pressed), motion)
-	const full = buttonHeight / 2
-	inner := min(max(Lerp(Lerp(CornerSmall, full, selection), CornerExtraSmall, pressed), 0), full)
-	left, right := inner, inner
-	if first {
-		left = full
-	}
-	if last {
-		right = full
-	}
-	radii := Radii{left, right, right, left}
-	// As high as a button, and as its label needs beyond that: at 225 % its line is 45 dp.
-	el.MinHeight(buttonHeight).MinWidth(segmentMinWidth).PaddingX(fit.padding).Gap(segmentIconGap).Background(container).TextColor(content)
-	radii.Apply(el)
-	if g.Expand {
-		el.Grow(1).Basis(0)
-	}
-	paintPress(c, el, node, radii, stateLayer(c, el, in), content, in.keyboard)
-	el.Children(func() {
-		if fit.icons && s.Icon != "" {
-			Icon(c, s.Icon, buttonIcon, content, 0)
+	colors := func() (container, content Color) {
+		container, content = cs.SecondaryContainer, cs.OnSecondaryContainer
+		if selected() {
+			container, content = cs.Primary, cs.OnPrimary
 		}
-		Line(c, s.Label, Type(LabelLarge), content).Shrink(1)
+		if inert() {
+			container = cs.OnSurface.Alpha(0.1)
+		}
+		return container, content
+	}
+	content := func() Color {
+		_, c := colors()
+		return c
+	}
+	selection := k.Animate(func() float32 { return Flag(selected()) }, FastSpatial)
+	pressed := k.Animate(func() float32 { return Flag(in.pressing()) }, FastSpatial)
+	const full = buttonHeight / 2
+	radii := func() Radii {
+		inner := min(max(Lerp(Lerp(CornerSmall, full, selection.Get()), CornerExtraSmall, pressed.Get()), 0), full)
+		left, right := inner, inner
+		if _, first, _ := at(); first {
+			left = full
+		}
+		if _, _, last := at(); last {
+			right = full
+		}
+		return Radii{left, right, right, left}
+	}
+	// As high as a button, and as its label needs beyond that: at 225 % its line is 45 dp.
+	el.Style(s.MinHeight(buttonHeight), s.MinWidth(segmentMinWidth), s.PaddingX(func() float32 { return fit().padding }), s.Gap(segmentIconGap),
+		s.Background(func() s.Color {
+			c, _ := colors()
+			return c.In(env.theme.Get())
+		}), s.TextColor(func() s.Color { return content().In(env.theme.Get()) }), radiiAttr(radii))
+	if peek(g).Expand {
+		el.Style(s.Grow(1), s.Basis(0))
+	}
+	paintPress(k, el, en, in, radii, func() s.Color { return content().In(env.theme.Get()) })
+	el.Children(func() {
+		ui.Show(func() bool { return fit().icons && segment().Icon != "" }, func() {
+			Icon(k, func() string { return segment().Icon }, buttonIcon, content, 0)
+		})
+		Line(k, func() string { return segment().Label }, Type(LabelLarge), content).Style(s.Shrink(1))
 	})
 }
 
 // SplitButtonSpec describes a split button.
 type SplitButtonSpec struct {
-	// ID identifies the button among its siblings between builds.
+	// ID names the button for the automation of the end-to-end tests (Element.Key), as it is made.
 	ID string
 	// Label is the text of the action.
 	Label string
@@ -222,79 +316,112 @@ type SplitButtonSpec struct {
 	// page.
 	Filled bool
 	// Wrap has the label of the action go on as many lines as it needs where what
-	// holds the button has not the room for it, for a button on a row of its own.
+	// holds the button has not the room for it, for a button on a row of its own. It is read as the button is made.
 	Wrap bool
+}
+
+// SplitButtonValue is what SplitButton takes: a SplitButtonSpec, which it reads once, or a function giving one, which it
+// follows.
+type SplitButtonValue interface {
+	SplitButtonSpec | func() SplitButtonSpec
 }
 
 // SplitButton is a button with an action and a menu next to it. The trailing
 // button, which opens the menu, becomes a circle while the menu is open.
-func SplitButton(c Ctx, b SplitButtonSpec) ui.Element {
-	cs := c.Colors()
-	container, content := cs.SecondaryContainer, cs.OnSecondaryContainer
-	if b.Filled {
-		container, content = cs.Primary, cs.OnPrimary
+func SplitButton[B SplitButtonValue](k Ctx, spec B) ui.Element {
+	b := follow[SplitButtonSpec](spec)
+	first := peek(b)
+	env := k.Env
+	cs := k.Colors()
+	colors := func() (container, content Color) {
+		container, content = cs.SecondaryContainer, cs.OnSecondaryContainer
+		spec := b()
+		if spec.Filled {
+			container, content = cs.Primary, cs.OnPrimary
+		}
+		if spec.Disabled {
+			container, content = cs.OnSurface.Alpha(0.1), cs.OnSurface.Alpha(0.38)
+		}
+		return container, content
 	}
-	if b.Disabled {
-		container, content = cs.OnSurface.Alpha(0.1), cs.OnSurface.Alpha(0.38)
+	container := func() s.Color {
+		c, _ := colors()
+		return c.In(env.theme.Get())
 	}
-	motion := c.Env.Theme.Motion.FastSpatial.Anim()
+	contentInk := func() Color {
+		_, c := colors()
+		return c
+	}
+	content := func() s.Color { return contentInk().In(env.theme.Get()) }
 	const (
 		full         = buttonHeight / 2
 		inner        = CornerExtraSmall
 		pressedInner = CornerSmall
 	)
-	if hasKey(b.ID) {
-		c.Key(b.ID)
+	pair := ui.Row().Style(s.Gap(2))
+	if hasKey(first.ID) {
+		pair.Key(first.ID)
 	}
-	pair := ui.Row(c.Context).Gap(2)
-	if b.Wrap {
-		pair.MaxWidthPercent(100)
+	if first.Wrap {
+		pair.Style(s.MaxWidth(s.Percent(100)))
 	}
+	disabled := func() bool { return b().Disabled }
 	return pair.Children(func() {
-		lead, in, node := press(c, pressSpec{
-			id: "action", role: RoleButton, name: b.Label, disabled: b.Disabled, onClick: b.OnClick,
+		lead, in, en := press(k, pressSpec{
+			id: "action", role: RoleButton,
+			name: func() string { return b().Label }, disabled: disabled,
+			onClick: func() func() { return peek(b).OnClick },
 		})
-		pressed := lead.AnimateTo("shape", Flag(in.pressed), motion)
+		pressed := k.Animate(func() float32 { return Flag(in.pressing()) }, FastSpatial)
 		// The lead is as high as its label needs, as a button is: at 225 % the line of a label is 45 dp, and a fixed height of 40 cut it top
 		// and bottom. The trailing button is as high as the lead.
-		radii := Radii{full, Lerp(inner, pressedInner, pressed), Lerp(inner, pressedInner, pressed), full}
-		lead.MinHeight(buttonHeight).Padding(0, 12, 0, 16).Gap(8).Background(container).TextColor(content).AlignSelf(ui.Stretch)
-		if b.Wrap {
-			// Lines of the wrapped label keep clear of the edges, and one line is as high as before.
-			padding := max(0, (buttonHeight-Type(LabelLarge).Line*c.Env.Theme.TextScale)/2)
-			lead.MinWidth(0).Shrink(1).Padding(padding, 12, padding, 16)
+		radii := func() Radii {
+			corner := Lerp(inner, pressedInner, pressed.Get())
+			return Radii{full, corner, corner, full}
 		}
-		radii.Apply(lead)
-		paintPress(c, lead, node, radii, stateLayer(c, lead, in), content, in.keyboard)
-		lead.Children(func() {
-			if b.Icon != "" {
-				Icon(c, b.Icon, buttonIcon, content, 0)
+		lead.Style(s.MinHeight(buttonHeight), s.Padding(0, 12, 0, 16), s.Gap(8), s.Background(container), s.TextColor(content),
+			s.AlignSelf(s.Stretch), radiiAttr(radii))
+		if first.Wrap {
+			// Lines of the wrapped label keep clear of the edges, and one line is as high as before.
+			padding := func() s.Edges {
+				y := max(0, (buttonHeight-Type(LabelLarge).Line*k.TextScale())/2)
+				return s.Pad(y, 12, y, 16)
 			}
-			if b.Wrap {
-				Label(c, b.Label, Type(LabelLarge), content, Breakable()).Shrink(1)
+			lead.Style(s.MinWidth(0), s.Shrink(1), s.Padding(padding))
+		}
+		paintPress(k, lead, en, in, radii, content)
+		lead.Children(func() {
+			ui.Show(func() bool { return b().Icon != "" }, func() {
+				Icon(k, func() string { return b().Icon }, buttonIcon, contentInk, 0)
+			})
+			if first.Wrap {
+				Label(k, func() string { return b().Label }, Type(LabelLarge), contentInk, Breakable()).Style(s.Shrink(1))
 			} else {
-				Line(c, b.Label, Type(LabelLarge), content)
+				Line(k, func() string { return b().Label }, Type(LabelLarge), contentInk)
 			}
 		})
 
-		var open *bool
-		trail, tin, tnode := press(c, pressSpec{
-			id: "menu", role: RoleButton, name: b.MenuTooltip, tooltip: b.MenuTooltip, disabled: b.Disabled,
-			onClick: func() { *open = !*open },
+		open := ui.NewSignal(false)
+		trail, tin, ten := press(k, pressSpec{
+			id: "menu", role: RoleButton,
+			name:     func() string { return b().MenuTooltip },
+			tooltip:  func() string { return b().MenuTooltip },
+			selected: open.Get, disabled: disabled,
+			onClick: func() func() { return func() { open.Set(!open.Peek()) } },
 		})
-		open = menuToggle(trail)
-		state := trail.AnimateTo("open", Flag(*open), motion)
-		tpressed := trail.AnimateTo("shape", Flag(tin.pressed), motion)
-		radius := Lerp(Lerp(inner, pressedInner, tpressed), full, state)
-		tradii := Radii{radius, full, full, radius}
-		tnode.Selected = *open
-		trail.Width(44).Shrink(0).AlignSelf(ui.Stretch).Background(container).TextColor(content)
-		tradii.Apply(trail)
-		paintPress(c, trail, tnode, tradii, stateLayer(c, trail, tin), content, tin.keyboard)
+		state := k.Animate(func() float32 { return Flag(open.Get()) }, FastSpatial)
+		tpressed := k.Animate(func() float32 { return Flag(tin.pressing()) }, FastSpatial)
+		tradii := func() Radii {
+			radius := Lerp(Lerp(inner, pressedInner, tpressed.Get()), full, state.Get())
+			return Radii{radius, full, full, radius}
+		}
+		trail.Style(s.Width(44), s.NoShrink(true), s.AlignSelf(s.Stretch), s.Background(container), s.TextColor(content), radiiAttr(tradii))
+		paintPress(k, trail, ten, tin, tradii, content)
+		turn := k.Animate(func() float32 { return 180 * Flag(open.Get()) }, FastSpatial)
 		trail.Children(func() {
 			// The chevron turns over while the menu is open.
-			Icon(c, "expandMore", 22, content, 0).Rotate(180 * state)
+			Icon(k, "expandMore", 22, contentInk, 0).Style(ui.LivePose(ui.AnimatedPose{Rotate: turn}))
 		})
-		Menu(c, trail, open, b.Items, MenuOptions{AlignEnd: true})
+		Menu(k, trail, open, func() []MenuItem { return b().Items }, MenuOptions{AlignEnd: true})
 	})
 }

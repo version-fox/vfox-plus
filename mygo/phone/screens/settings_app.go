@@ -18,6 +18,7 @@ import (
 	"context"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
@@ -33,60 +34,70 @@ import (
 // the computer alone changes them, and refuses another device (changeOnComputer), so
 // the phone shows them and says where they are changed.
 func (r *Root) settingsAppSection(k kit.Ctx) {
-	section := ui.Column(k.Context).Gap(8)
-	screenLanguage := ui.Local(section, "screenLanguage", loadUILanguage)
-	res := r.service.Settings()
-	saved, loaded := res.Value()
-	language := remote.LanguageSystem
-	if loaded && saved.Language != "" {
-		language = saved.Language
-	}
-	section.Children(func() {
-		kit.GroupHeader(k, i18n.Text("phoneApp"), nil)
-		executable := settingsShown{Text: saved.VfoxExecutable, Mono: true}
-		if executable.Text == "" {
-			executable = settingsShown{Text: i18n.Text("settingsExecutableDetected")}
+	screenLanguage := r.screenLanguage
+	res := r.src.settings.use(k, one{})
+	saved := func() (remote.AppSettings, bool) { return res.Get().Value() }
+	loaded := func() bool { _, loaded := saved(); return loaded }
+	language := func() string {
+		if value, loaded := saved(); loaded && value.Language != "" {
+			return value.Language
 		}
-		settingsOnComputer(k, "terminal", i18n.Text("phoneVfoxExecutable"), executable, loaded)
-		settingsCard(k, func() {
-			settingsHeader(k, "language", i18n.Text("phoneApplicationLanguage"), "")
-			group := kit.ButtonGroupSpec{
-				ID: "language-group", Selected: language,
-				Segments: []kit.Segment{
-					{Value: remote.LanguageSystem, Label: i18n.Text("languageSystem")},
-					{Value: remote.LanguageEnglish, Label: englishName},
-					{Value: remote.LanguageSimplifiedChinese, Label: chineseName},
-				},
+		return remote.LanguageSystem
+	}
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		kit.GroupHeader(k, msg("phoneApp"), nil)
+		settingsOnComputer(k, "terminal", msg("phoneVfoxExecutable"), func() settingsShown {
+			value, _ := saved()
+			if value.VfoxExecutable == "" {
+				return settingsShown{Text: tr("settingsExecutableDetected")}
 			}
-			// The choice is what the computer keeps: it changes when the answer of the computer does.
-			if loaded {
-				group.OnSelect = func(value string) { r.settingsPutLanguage(value) }
-			}
-			ui.Column(k.Context).FillWidth().Children(func() {
-				settingsChoice(k, group)
-			})
-		})
+			return settingsShown{Text: value.VfoxExecutable, Mono: true}
+		}, loaded)
 		settingsCard(k, func() {
-			settingsHeader(k, "globalScope", i18n.Text("phoneSetUILanguage"), i18n.Text("phoneSetUILanguageHelp"))
-			ui.Column(k.Context).FillWidth().Children(func() {
-				settingsChoice(k, kit.ButtonGroupSpec{
-					ID: "screen-language-group", Selected: string(*screenLanguage),
-					Segments: []kit.Segment{
-						{Value: string(i18n.PreferenceSystem), Label: i18n.Text("languageSystem")},
-						{Value: string(i18n.PreferenceEnglish), Label: englishName},
-						{Value: string(i18n.PreferenceChinese), Label: chineseName},
-					},
-					OnSelect: func(value string) {
-						r.settingsSetScreenLanguage(k, screenLanguage, i18n.Preference(value))
-					},
+			settingsHeader(k, "language", msg("phoneApplicationLanguage"), nil)
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				settingsChoice(k, func() kit.ButtonGroupSpec {
+					group := kit.ButtonGroupSpec{
+						ID: "language-group", Selected: language(),
+						Segments: []kit.Segment{
+							{Value: remote.LanguageSystem, Label: tr("languageSystem")},
+							{Value: remote.LanguageEnglish, Label: englishName},
+							{Value: remote.LanguageSimplifiedChinese, Label: chineseName},
+						},
+					}
+					// The choice is what the computer keeps: it changes when the answer of the computer does.
+					if loaded() {
+						group.OnSelect = func(value string) { r.settingsPutLanguage(value) }
+					}
+					return group
 				})
 			})
 		})
-		variables := settingsShown{Text: settings.FormatEnvironmentLines(saved.ExtraEnvironment), Mono: true}
-		if variables.Text == "" {
-			variables = settingsShown{Text: i18n.Text("phoneEnvironmentNone")}
-		}
-		settingsOnComputer(k, "environment", i18n.Text("settingsEnvironment"), variables, loaded)
+		settingsCard(k, func() {
+			settingsHeader(k, "globalScope", msg("phoneSetUILanguage"), msg("phoneSetUILanguageHelp"))
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				settingsChoice(k, func() kit.ButtonGroupSpec {
+					return kit.ButtonGroupSpec{
+						ID: "screen-language-group", Selected: string(screenLanguage.Get()),
+						Segments: []kit.Segment{
+							{Value: string(i18n.PreferenceSystem), Label: tr("languageSystem")},
+							{Value: string(i18n.PreferenceEnglish), Label: englishName},
+							{Value: string(i18n.PreferenceChinese), Label: chineseName},
+						},
+						OnSelect: func(value string) {
+							r.settingsSetScreenLanguage(k, screenLanguage, i18n.Preference(value))
+						},
+					}
+				})
+			})
+		})
+		settingsOnComputer(k, "environment", msg("settingsEnvironment"), func() settingsShown {
+			value, _ := saved()
+			if text := settings.FormatEnvironmentLines(value.ExtraEnvironment); text != "" {
+				return settingsShown{Text: text, Mono: true}
+			}
+			return settingsShown{Text: tr("phoneEnvironmentNone")}
+		}, loaded)
 	})
 }
 
@@ -98,28 +109,29 @@ type settingsShown struct {
 }
 
 // settingsOnComputer is a card of a setting that the computer changes and the phone
-// shows: its title, what the computer has once it has answered, which can be
-// selected and copied, and where it is changed.
-func settingsOnComputer(k kit.Ctx, icon, title string, shown settingsShown, loaded bool) {
+// shows: its title, what the computer has once it has answered (loaded), which can be
+// selected and copied, and where it is changed. It follows shown and loaded.
+func settingsOnComputer(k kit.Ctx, icon string, title func() string, shown func() settingsShown, loaded func() bool) {
 	cs := k.Colors()
 	settingsCard(k, func() {
-		settingsHeader(k, icon, title, "")
-		if loaded {
-			options := []kit.LabelOption{kit.Breakable(), kit.Selectable()}
-			if shown.Mono {
-				options = append(options, kit.Monospace())
-			}
-			kit.Label(k, shown.Text, kit.Type(kit.BodyMedium), cs.OnSurface, options...)
-		}
-		kit.Label(k, i18n.Text("phoneChangeOnComputer"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+		settingsHeader(k, icon, title, nil)
+		ui.Show(loaded, func() {
+			ui.DynamicOn(func() bool { return shown().Mono }, func(mono bool) {
+				options := []kit.LabelOption{kit.Breakable(), kit.Selectable()}
+				if mono {
+					options = append(options, kit.Monospace())
+				}
+				kit.Label(k, func() string { return shown().Text }, kit.Type(kit.BodyMedium), cs.OnSurface, options...)
+			})
+		})
+		kit.Label(k, msg("phoneChangeOnComputer"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
 	})
 }
 
 // settingsCard is a surface of the settings that holds a field, or a choice, and its
-// buttons. It is built where it is called, as the other containers are.
+// buttons. It is made where it is called, as the other containers are.
 func settingsCard(k kit.Ctx, build func()) {
-	ui.Column(k.Context).Background(k.Colors().SurfaceContainer).Radius(kit.CornerLarge).
-		Padding(16).Gap(12).FillWidth().Children(build)
+	ui.Column().Style(k.Background(k.Colors().SurfaceContainer), s.Radius(kit.CornerLarge), s.Padding(16), s.Gap(12), s.Width(s.Fill)).Children(build)
 }
 
 // The room in dp that a card of the settings leaves its choice of one, besides the
@@ -131,54 +143,61 @@ const (
 	settingsSegmentMargin = 2 * 16
 )
 
-// settingsChoice is a choice of one in a card of the settings. Its segments share the
-// width of the card where their labels fit it, and otherwise the group is as the
-// width of the card lets kit.ButtonGroup make it, a dropdown at the end: large text
-// does not cut a label.
-func settingsChoice(k kit.Ctx, group kit.ButtonGroupSpec) {
-	width, _ := k.Size()
-	_, right, _, left := k.SafeArea()
-	width -= settingsCardMargins + left + right
-	n := float32(len(group.Segments))
-	share := (width - settingsSegmentsGap*(n-1)) / n
-	style := kit.Type(kit.LabelLarge)
-	group.Expand = !slices.ContainsFunc(group.Segments, func(segment kit.Segment) bool {
-		label, _ := k.MeasureText(0, ui.Span{Text: segment.Label, Size: style.Size * k.Theme().TextScale, Weight: style.Weight})
-		return label+settingsSegmentMargin > share
+// settingsChoice is a choice of one in a card of the settings, which group gives. Its
+// segments share the width of the card where their labels fit it, and otherwise the
+// group is as the width of the card lets kit.ButtonGroup make it, a dropdown at the
+// end: large text does not cut a label. It follows group, the width of the window and
+// the size of the text.
+func settingsChoice(k kit.Ctx, group func() kit.ButtonGroupSpec) {
+	c := ui.Current()
+	size, safe := c.Size(), c.SafeArea()
+	kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+		g := group()
+		insets := safe.Get()
+		width := size.Get().Width - settingsCardMargins - insets.Left - insets.Right
+		n := float32(len(g.Segments))
+		share := (width - settingsSegmentsGap*(n-1)) / n
+		style := kit.Type(kit.LabelLarge)
+		scale := k.TextScale()
+		g.Expand = !slices.ContainsFunc(g.Segments, func(segment kit.Segment) bool {
+			label, _ := kit.Measure(segment.Label, style, scale, 0)
+			return label+settingsSegmentMargin > share
+		})
+		if !g.Expand {
+			g.MaxWidth, g.Collapse = width, true
+		}
+		return g
 	})
-	if !group.Expand {
-		group.MaxWidth, group.Collapse = width, true
-	}
-	kit.ButtonGroup(k, group)
 }
 
 // settingsHeader is the title of a card that holds a choice, with its icon and, under
 // it, what the choice changes.
-func settingsHeader(k kit.Ctx, icon, title, help string) {
+func settingsHeader(k kit.Ctx, icon string, title, help func() string) {
 	cs := k.Colors()
-	ui.Row(k.Context).Gap(12).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 		kit.Icon(k, icon, 24, cs.OnSurfaceVariant, 0)
-		kit.Label(k, title, kit.Type(kit.TitleMedium), cs.OnSurface, kit.Breakable()).Grow(1).Shrink(1)
+		kit.Label(k, title, kit.Type(kit.TitleMedium), cs.OnSurface, kit.Breakable()).Style(s.Grow(1), s.Shrink(1))
 	})
-	if help != "" {
+	if help != nil {
 		kit.Label(k, help, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
 	}
 }
 
 // settingsLeading is the icon at the start of a row of the settings.
-func settingsLeading(k kit.Ctx, name string) func(foreground ui.Color) {
-	return func(foreground ui.Color) {
+func settingsLeading(k kit.Ctx, name string) func(foreground func() kit.Color) {
+	return func(foreground func() kit.Color) {
 		kit.Icon(k, name, 24, foreground, 0)
 	}
 }
 
-// settingsSetScreenLanguage changes the language of the screens at once, and keeps
-// the choice on the phone, so that the next start has it too.
-func (r *Root) settingsSetScreenLanguage(k kit.Ctx, preference *i18n.Preference, value i18n.Preference) {
-	*preference = value
+// settingsSetScreenLanguage changes the language of the screens at once, in which they
+// say their texts again in place, and keeps the choice on the phone, so that the next
+// start has it too.
+func (r *Root) settingsSetScreenLanguage(k kit.Ctx, preference *ui.Signal[i18n.Preference], value i18n.Preference) {
+	preference.Set(value)
 	applyUILanguage(value)
 	if err := saveUILanguage(value); err != nil {
-		k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("phoneSetUIPrefFailed")})
+		k.Env.ShowSnackbar(kit.Snack{Text: once("phoneSetUIPrefFailed")})
 	}
 }
 

@@ -89,8 +89,8 @@ func TestAPortThatAnotherProgramHasIsRefusedAndTheServerStays(t *testing.T) {
 	if !accepts(port) {
 		t.Errorf("the port %d answers no more", port)
 	}
-	if ta.app.pages.portText != itoa(port) {
-		t.Errorf("the field holds the port that is set again, got %q", ta.app.pages.portText)
+	if ta.app.pages.portText.Peek() != itoa(port) {
+		t.Errorf("the field holds the port that is set again, got %q", ta.app.pages.portText.Peek())
 	}
 	ta.mustText("Listening on port " + itoa(port))
 }
@@ -128,8 +128,8 @@ func TestMovingThePortAsksWhileDevicesArePairedAndTheirConnectionsEndOnlyOnYes(t
 	if got := ta.app.workspace.Settings.Settings().WebPort; got != port {
 		t.Errorf("a question that was answered no changed the port to %d", got)
 	}
-	if ta.app.pages.portText != itoa(port) {
-		t.Errorf("the field holds the port that is set again, got %q", ta.app.pages.portText)
+	if ta.app.pages.portText.Peek() != itoa(port) {
+		t.Errorf("the field holds the port that is set again, got %q", ta.app.pages.portText.Peek())
 	}
 	if status, body := ta.deviceGet(session, "/api/web"); status != http.StatusOK {
 		t.Errorf("the device stays paired: %d %s", status, body)
@@ -188,9 +188,9 @@ func TestACertificateThatCannotBeUsedIsRefusedAndTheServerStays(t *testing.T) {
 	if err := os.WriteFile(notACertificate, []byte("this is no certificate\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ta.desktop.chosen = notACertificate
+	ta.desktop.choose(notACertificate)
 	ta.buttonNear("Certificate", "Browse…")
-	ta.until("both choosers", func() bool { return len(ta.desktop.asked) == 2 })
+	ta.until("both choosers", func() bool { return len(ta.desktop.choices()) == 2 })
 	ta.until("the refusal", func() bool { _, ok := ta.textWith("Cannot use this certificate: "); return ok })
 	if !ta.shows("Nothing was changed.") {
 		t.Errorf("it says that the server goes on as it was: %q", ta.texts())
@@ -228,7 +228,7 @@ func TestChangingTheCertificateAsksWhileDevicesArePaired(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ta.desktop.chosen = both
+	ta.desktop.choose(both)
 	ta.buttonNear("Certificate", "Browse…")
 	ta.until("the question", func() bool { return ta.text("Change the certificate?") })
 	ta.mustText("Every paired device loses its connection and has to pair again, with a new link.")
@@ -240,7 +240,7 @@ func TestChangingTheCertificateAsksWhileDevicesArePaired(t *testing.T) {
 		t.Errorf("the device stays paired: %d %s", status, body)
 	}
 
-	ta.desktop.asked = nil
+	ta.desktop.forgetChoices()
 	ta.buttonNear("Certificate", "Browse…")
 	ta.until("the question", func() bool { return ta.text("Change the certificate?") })
 	ta.button("Change certificate")

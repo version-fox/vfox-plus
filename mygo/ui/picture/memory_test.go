@@ -37,10 +37,11 @@ func TestOnAPhoneThePicturesTakeNoLargeMasks(t *testing.T) {
 	// held is what the heap holds with a window of a phone that shows what build
 	// builds, after some seconds of it.
 	held := func(build func(k kit.Ctx)) int64 {
-		// A Tester of mygo 0.11 hands its text system, glyph atlas and all, to a
-		// later one once the collector finds it unreachable. That happens before the
-		// window is made, so that the window takes it, and empties its atlas, rather
-		// than leave it beside its own; an application's windows share one.
+		// Each window is closed once it is measured. A Tester of mygo hands its text
+		// system, glyph atlas and all, to a later one once the collector finds its
+		// window unreachable. That happens before the next window is made, so that
+		// the window takes it, and empties its atlas, rather than make one beside it;
+		// an application's windows share one.
 		for range 2 {
 			runtime.GC()
 			time.Sleep(50 * time.Millisecond)
@@ -53,6 +54,7 @@ func TestOnAPhoneThePicturesTakeNoLargeMasks(t *testing.T) {
 		var stats runtime.MemStats
 		runtime.ReadMemStats(&stats)
 		runtime.KeepAlive(d)
+		d.close()
 		return int64(stats.HeapAlloc) //nolint:gosec // A heap fits.
 	}
 	empty := held(func(kit.Ctx) {})
@@ -126,7 +128,7 @@ func alike(t *testing.T, name string, width int, dark bool, share int, build fun
 			if how == "maskless" {
 				picture.Maskless(t)
 			}
-			d := draw(t, width, 480, dark, true, build)
+			d := draw(t, float32(width), 480, dark, true, build)
 			d.advance(2 * time.Second)
 			img = d.picture(strings.ReplaceAll("alike-"+name+"-"+how, " ", "-"))
 		})
