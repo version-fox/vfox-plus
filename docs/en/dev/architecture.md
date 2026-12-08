@@ -7,7 +7,7 @@ line tool. It is built with [mygo](https://github.com/egoist/mygo), the
 desktop application framework for Go, and its native user interface: no web
 view, no HTML, no JavaScript. mygo draws the window itself, from elements that
 are laid out with flexbox and painted with its own renderer, and opens it
-through GTK 3 without a C compiler.
+through GTK 4 without a C compiler.
 
 ## Repository layout
 
@@ -404,7 +404,7 @@ a wait for it can be ended with a context, which is how cancelling a task ends i
 [Awesome MyGo](https://awesomemygo.dev/state), depends on it, and its five files start no process and open no socket); the
 ports in `mygo/ui/mcu` and `mygo/ui/shapes` are of libraries under the Apache
 License 2.0 and the MIT license, and their notices ship with the application
-([`mygo/NOTICE.txt`](../../../mygo/NOTICE.txt)). The application does not link GTK 3,
+([`mygo/NOTICE.txt`](../../../mygo/NOTICE.txt)). The application does not link GTK 4,
 GLib, Pango and Cairo, which are under the LGPL: mygo loads them from the system
 when it starts, and the package depends on them as declared in
 `vfxtool runtask` (`shared/tooling/internal/runtask`). The tray icon on Linux needs no library
@@ -667,7 +667,7 @@ the work that was meant for the window), puts the icon in the tray (see [The tra
 returns the memory of Go to the system, and two seconds later, if the window is still closed, tells the
 system that it does not want the pages of its files (`App.scheduleTrim`, see
 [Memory](memory.md#what-the-application-does-about-the-pages-of-files)); a window opened later starts from a clean state. Tasks,
-the server for other devices and its sessions go on, since they are not the window's. The toolkit of mygo (GTK 3 and its libraries) stays loaded, which is
+the server for other devices and its sessions go on, since they are not the window's. The toolkit of mygo (GTK 4 and its libraries) stays loaded, which is
 why the lightweight mode saves a few MB and not the most of the memory (see
 [Memory](memory.md#the-lightweight-mode)).
 

@@ -7,10 +7,11 @@ vfox-plus 靠 [vfox](https://vfox.dev/zh-hans/guides/quick-start.html) 干活，
 
 ## Linux
 
-需要 GTK 3、fontconfig 与字体，以及 vfox 1.1.0 或更高：
+需要 GTK 4.14 或更高（Ubuntu 24.04、Debian 13 及之后的版本都有）、fontconfig 与字体，以及
+vfox 1.1.0 或更高：
 
 ```sh
-sudo apt install libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk
+sudo apt install libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk
 ```
 
 vfox-plus 无窗口运行时（[轻量模式](remote.md#轻量模式)）显示的托盘图标不需要单独的包：在 GNOME 上由 Shell 的
@@ -48,6 +49,7 @@ sudo snap install --dangerous --classic vfox-plus_*.snap
 ```
 
 这个 snap 基于 core26 基础（Ubuntu 26.04），第一次安装时 snapd 会把它一并装上。
+它是经典 snap，运行在系统的库上：和 `.tar.gz` 一样，需要上面要求的 GTK 4。
 旁加载的 snap 不会自动更新：新版本下载新的 `.snap`，同样命令再装一次。
 
 vfox-plus 是桌面应用：不接受任何参数，需要桌面会话来显示窗口。想同时在手机上用，

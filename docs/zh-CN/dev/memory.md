@@ -374,10 +374,11 @@ PSS，这只是一小部分，预计不会在 `apk-cold` 里显现。
 
 - **RSS 与 PSS。**RSS 统计进程映射的每页，含共享页，多进程求和会重复计算共享页。
   PSS 把共享页分摊到映射它的进程，求和即应用占用。看 PSS。
-- **无 GPU。**虚拟显示器无 GPU，用 OpenGL 绘制的一切走 Mesa 软件光栅（llvmpipe），其内存
-  与编译器（LLVM）内存都计入被测进程。应用走处理器，并阻止 GTK 打开 OpenGL 连接：GDK
-  打开 OpenGL 连接即映射 Mesa，软件驱动再加编译器 LLVM，比应用本身还大（同构建 Home 页
-  GDK 打开时 PSS 约 78 MB，关闭约 43 MB，其它条件相同）。这种体量的界面不需要 GPU，
+- **无 GPU。**虚拟显示器无 GPU，用 OpenGL 或 Vulkan 绘制的一切走 Mesa 软件光栅（llvmpipe、
+  lavapipe），其内存与编译器（LLVM）内存都计入被测进程。应用走处理器，让 GTK 用 Cairo 绘制，
+  并阻止 GDK 打开 OpenGL 与 Vulkan 连接：GDK 打开 OpenGL 或 Vulkan 连接即映射 Mesa 的驱动，
+  软件驱动再加编译器 LLVM，比应用本身还大（mygo 0.11.1 与 GTK 3 时，同构建 Home 页 GDK
+  打开 OpenGL 时 PSS 约 78 MB，不打开约 43 MB，其它条件相同）。这种体量的界面不需要 GPU，
   内存不依赖本机驱动。真机有 GPU 时数字可能不同，重要时现测。
 - **单次测量。**每行只测一次，不做平均，小差异无意义。mygo 在 CI 中反复测量（见下）：
   相同代码 Home 与 Versions 页 PSS 相差至多 1 MB。

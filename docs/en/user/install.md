@@ -8,10 +8,11 @@ runs (see [When vfox is missing](using.md#when-vfox-is-missing)).
 
 ## Linux
 
-Requirements: GTK 3, fontconfig and a font, plus vfox 1.1.0 or later:
+Requirements: GTK 4.14 or later (Ubuntu 24.04, Debian 13 and later have it), fontconfig
+and a font, plus vfox 1.1.0 or later:
 
 ```sh
-sudo apt install libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk
+sudo apt install libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk
 ```
 
 The tray icon that vfox-plus shows while it runs without its window (the
@@ -57,6 +58,8 @@ sudo snap install --dangerous --classic vfox-plus_*.snap
 ```
 
 The snap is built on the core26 base (Ubuntu 26.04), which snapd installs with it the first time.
+As a classic snap, it runs on the libraries of the system: it needs the GTK 4 of the requirements
+above, as the `.tar.gz` does.
 A sideloaded snap does not refresh itself: download the `.snap` of the new
 release and install it again the same way.
 

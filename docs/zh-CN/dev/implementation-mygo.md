@@ -4,9 +4,9 @@
 
 vfox-plus 使用 [mygo](https://github.com/egoist/mygo)（Go 桌面应用框架）及其
 **原生用户界面**（`ui` 包）构建：无 Web 视图、无 HTML、无 JavaScript。mygo 从
-flexbox 布局的元素出发，用自研渲染器绘制窗口，经 GTK 3 打开，无需 C 编译器：
+flexbox 布局的元素出发，用自研渲染器绘制窗口，经 GTK 4 打开，无需 C 编译器：
 经 [purego](https://github.com/ebitengine/purego) 调用 GTK、GLib、Pango 与 Cairo，
-故应用是仅链接 C 库、启动时加载 GTK 3 的约 24 MB 单 Go 可执行文件。mygo 没有
+故应用是仅链接 C 库、启动时加载 GTK 4 的约 24 MB 单 Go 可执行文件。mygo 没有
 Material 3 Expressive 观感的部件；其元素与无样式部件之上全部为本项目 Go 手写：
 
 | 目录 | 职责 |
@@ -34,11 +34,13 @@ Material 3 Expressive 观感的部件；其元素与无样式部件之上全部�
 
 - Go，即 [`go.mod`](../../../mygo/go.mod) 的 `go` 行要求的版本，CI 与各容器用的就是它；mygo 需要 Go 1.27。
 
-- 运行时 GTK 3、fontconfig 与字体，以及 vfox 1.1.0 或更高：
+- 运行时 GTK 4.14 或更高、fontconfig 与字体，以及 vfox 1.1.0 或更高：
 
   ```sh
-  sudo apt install libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk
+  sudo apt install libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk
   ```
+
+  不需要 GPU 驱动：没有 GPU 时 mygo 用处理器绘制（见[局限](#局限)）。
 
 - C 编译器仅单元测试竞态检测需要（`go test -race` 需 cgo）；应用构建不用。
 
@@ -80,7 +82,7 @@ go -C ../shared/tooling build -o ~/.local/bin/vfxtool ./cmd/vfxtool
 ## 沙箱
 
 `vfxtool sandbox` 在一次性 Docker 容器跑 CI 检查、端到端测试与打包。只需 Docker，
-不改变本机：镜像带 Go、golangci-lint、GTK 3、Xvfb 与 vfox（扩展共享基础镜像，见
+不改变本机：镜像带 Go、golangci-lint、GTK 4、Xvfb 与 vfox（扩展共享基础镜像，见
 [`shared/sandbox`](sandbox.md)），只读看仓库，在缓存卷保留
 Go 模块与构建缓存。
 
@@ -124,7 +126,7 @@ Go 模块与构建缓存。
   尺寸 2% 内一致。各 `testdata` 说明重生成方法：配色需 Node.js 跑 JS 参考实现，形状
   `go run generate.go` 即可，无需 Node.js。
 - **端到端场景**从外部驱动构建好的应用，像辅助技术那样。`vfxtool build --e2e` 以标签 `e2e`
-  构建，链接 mygo 的[自动化插件](https://github.com/egoist/mygo/blob/v0.11.1/docs/plugins/automation.md)
+  构建，链接 mygo 的[自动化插件](https://github.com/egoist/mygo/blob/v1.0.0-beta.6/docs/plugins/automation.md)
   （[`automation_e2e.go`](../../../mygo/automation_e2e.go)）：`MYGO_AUTOMATION` 指定 Unix 套接字时，
   应用在其上监听，应答这些请求：列出窗口元素（给屏幕阅读器的那些，带组件设的 key）、按下元素、
   填写输入框、发送按键、截取窗口。场景在 [`shared/tooling`](../../../shared/tooling)
@@ -256,9 +258,11 @@ Linux 上，共享工具 `vfxtool build-deb` 为 amd64 与 arm64（`--goarch`，
 Windows 包与手机应用也在其中，遇到不兼容 Apache License 2.0 的许可证即失败：见[依赖](architecture.md#依赖)）。
 手机应用在设置里展示同一个文件（[许可证](packaging-android.md#许可证)）。
 
-包依赖 GTK 3（含 mygo 加载的 GLib、Pango、Cairo 等）、fontconfig 与字体
-（`fonts-ubuntu` 或 `fonts-noto-core`），推荐中文 `fonts-noto-cjk`、桌面门户、打开链接
-的 `xdg-utils`。列表即 `vfxtool runtask` 的 `Depends`
+包依赖 GTK 4.14 或更高，即 mygo 能运行的最早版本（`libgtk-4-1`，含 mygo 加载的 GLib、
+Pango、Cairo 等）、fontconfig 与字体（`fonts-ubuntu` 或 `fonts-noto-core`），推荐中文
+`fonts-noto-cjk`、桌面门户、打开链接的 `xdg-utils`，以及 `at-spi2-core`：GTK 4 经它的无障碍
+总线为读屏器服务。包不依赖 WebKitGTK（mygo 只为显示网页的窗口加载它），也不依赖 GPU 驱动
+（见[局限](#局限)）。列表即 `vfxtool runtask` 的 `Depends`
 （`shared/tooling/internal/runtask`），CI 装入干净 Ubuntu 容器证明完备。
 
 Windows 11 上，`vfxtool build-msix` 把交叉编译的可执行文件
@@ -281,27 +285,34 @@ CI 在 Linux 交叉编译打包（未签名），用 `vfxtool validate-msix` 校
 | Home 页 | 77 MB | 65 MB |
 | 列出 Node.js 版本 | 76 MB | 62 MB |
 
-mygo 用处理器绘制，应用阻止 GTK 加载 OpenGL：GDK 打开 OpenGL 连接即映射 Mesa，软件驱动
-再加其编译器 LLVM，比应用本身还大（同构建 GDK 打开时 Home 页 PSS 约 78 MB，关闭约
-43 MB，其它相同）。这种体量界面 CPU 绘制每帧零点几毫秒，不需要 GPU，内存不依赖本机
+mygo 用处理器绘制，并让 GTK 用 Cairo 绘制、不碰 OpenGL 与 Vulkan：GDK 打开 OpenGL 或
+Vulkan 连接即映射 Mesa 的驱动，软件驱动再加其编译器 LLVM，比应用本身还大（mygo 0.11.1 与
+GTK 3 时，同构建 GDK 打开 OpenGL 时 Home 页 PSS 约 78 MB，不打开约 43 MB，其它相同）。这种
+体量界面 CPU 绘制每帧零点几毫秒，不需要 GPU，内存不依赖本机
 驱动。剩下主要是带区域数据的可执行文件、Go 堆、GTK 及其 C 库。Home 页在它地图的水还在流动时读数；版本列表有 877 个版本，
 只构建可见行，读数反而少 3 MB（[内存](memory.md#结果)）。
 
 ## 局限
 
-- **OpenGL 故意关闭。**mygo 有 GPU 即走 OpenGL 绘制，加载 Mesa，软件驱动再加其编译器
-  LLVM：GDK 打开 OpenGL 连接即映射约 35 MB PSS。vfox+ 页面 CPU 绘制零点几毫秒，故应用
-  在启动 GTK 前设 `MYGO_GPU=0` 与 `GDK_GL=disable`，走 CPU，除非用户设 `MYGO_GPU`
-  （`MYGO_GPU=1` 走 OpenGL）。缩放的窗口是 CPU 最贵的帧；今日机器一帧
-  内画完。
+- **GPU 故意关闭。**有 GPU 时 mygo 用 Vulkan 绘制，并让 GTK 也用 Vulkan 合成，加载 GPU
+  的 Vulkan 驱动（mygo 0.11 用 OpenGL 绘制，单是 GDK 的 OpenGL 连接就映射约 35 MB PSS）。
+  vfox+ 页面 CPU 绘制零点几毫秒，故应用在启动 GTK 前设 `MYGO_GPU=0`，除非用户已设
+  `MYGO_GPU`：此时 mygo 走 CPU，让 GTK 用 Cairo 绘制并关掉 GDK 的 OpenGL 与 Vulkan
+  （`GDK_DISABLE=gl,vulkan`），不加载任何 GPU 驱动。`MYGO_GPU` 设为其它值时 mygo 在 GPU
+  上用 Vulkan 绘制，`MYGO_GPU=1` 则在没有 GPU 时也用 Vulkan，由 Mesa 的 lavapipe 在 CPU 上
+  绘制。没有 GPU 时（如 CI 的运行器与沙箱）除 `MYGO_GPU=1` 外都走 CPU。缩放的窗口是 CPU
+  最贵的帧；今日机器一帧内画完。
 - **标题栏是桌面的。**GTK 画标题栏（GNOME Wayland 客户端侧、X11 窗口管理器），随桌面风格；
   mygo 可把标题栏交给应用，本实现暂未用。
-- **缩放**走 GTK 3：整数倍，来自 `GDK_SCALE` 或桌面，加桌面文本缩放。
-- **mygo 年轻**（写作时 v0.11.1，API 尚变）：版本锁 [`go.mod`](../../../mygo/go.mod)，页面跟现行版本。
-- **无障碍**走 mygo ATK 对象，GTK 桥到 AT-SPI，Orca 读窗口。端到端场景经自动化插件读的是同一批
-  元素，所以组件给它们命名（图标按钮 tooltip 即其名；任务行说出它的状态）。mygo 读屏支持未在此用
-  Orca 试过。
-- **输入法**走 GTK 3（IBus、Fcitx、Wayland text input）。
+- **缩放**走 GTK 4：桌面按小数缩放时（Wayland 的小数缩放）取小数，否则取整数倍，来自
+  `GDK_SCALE` 或桌面，加桌面文本缩放。
+- **mygo 年轻**（写作时 v1.0.0-beta.6，API 尚变）：版本锁 [`go.mod`](../../../mygo/go.mod)，页面跟现行版本。
+- **无障碍**走 GTK 4 的 `GtkAccessible`：mygo 把窗口的元素交给 GTK，GTK 经 `at-spi2-core` 的
+  无障碍总线以 AT-SPI 提供它们，Orca 读窗口。GTK 4 不给非部件的元素 AT-SPI 的动作、可编辑文本、
+  选择与表格，所以读屏器能读出一切，但按下、聚焦与输入只能经键盘。端到端场景经自动化插件读的是
+  同一批元素，所以组件给它们命名（图标按钮 tooltip 即其名；任务行说出它的状态）。mygo 读屏支持
+  未在此用 Orca 试过。
+- **输入法**走 GTK 4（IBus、Fcitx、Wayland text input）。
 - **Linux x86-64 跑全、测全、打包。**mygo 另有 Windows 与 macOS 后端，应用可为它们及
   Linux arm64 编译（`vfxtool build --goos windows --goarch amd64` 等）。Windows 在 CI 的 `run-windows`
   任务里跑 `fake`、`python`、`plugins` 与 `tray` 场景。Windows 11 打包为

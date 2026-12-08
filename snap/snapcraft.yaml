@@ -28,6 +28,12 @@
 # other devices reach it on the port of its settings. A crowded store review
 # is avoided altogether: the .snap ships on the GitHub release next to the
 # .deb, for manual installation.
+#
+# A classic snap runs on the libraries of the system, so the program loads the
+# GTK 4 of the system (4.14 or later, which mygo asks for), as it does from the
+# .tar.gz. The GNOME extension, which brings GTK 4 into a snap, is for strict
+# and devmode confinement only, and the snap needs no plugs: a classic snap has
+# none to connect.
 name: vfox-plus
 adopt-info: vfox-plus
 summary: Graphical front end for the vfox version manager

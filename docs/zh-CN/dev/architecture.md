@@ -5,7 +5,7 @@
 vfox-plus 是 [vfox](https://vfox.dev) 命令行工具的图形化前端。它使用
 [mygo](https://github.com/egoist/mygo)（Go 桌面应用框架）及其原生用户界面构建：
 无 Web 视图、无 HTML、无 JavaScript。mygo 从 flexbox 布局的元素出发，用自研渲染器
-绘制窗口，经 GTK 3 打开，无需 C 编译器。
+绘制窗口，经 GTK 4 打开，无需 C 编译器。
 
 ## 仓库布局
 
@@ -311,7 +311,7 @@ TOML 解析器 `BurntSushi/toml`（MIT，vfox 用的同一个）读取项目的 
 取消任务就是这样结束等待的（Nodra，即 [Awesome MyGo](https://awesomemygo.dev/state) 收录的状态库，依赖它，
 它的五个文件不启动进程，也不打开套接字）；`mygo/ui/mcu` 与 `mygo/ui/shapes` 中的移植代码来自 Apache License 2.0 与 MIT 许可证
 的库，声明随应用发布（[`mygo/NOTICE.txt`](../../../mygo/NOTICE.txt)）。应用不链接 LGPL 的
-GTK 3、GLib、Pango 和 Cairo：mygo 启动时从系统加载，包按
+GTK 4、GLib、Pango 和 Cairo：mygo 启动时从系统加载，包按
 `vfxtool runtask`（`shared/tooling/internal/runtask`）声明依赖。托盘图标在 Linux 上不需要系统的库：
 应用用 `godbus/dbus`（BSD-2-Clause）通过会话总线说 StatusNotifierItem 协议，由桌面的面板画出图标（见[托盘](#托盘)）。公网隧道运行
 `cloudflared`（Apache-2.0），只有当人开启隧道时应用才下载它（见[远端前端](#远端前端)）。`mygo` 中 SSH 主机的测试还使用 `golang.org/x/crypto`（SSH 服务器，BSD-3-Clause），应用从不构建它。应用不含 X 类
@@ -502,7 +502,7 @@ stateDiagram-v2
 `Host.Status().Remote`。此时 `App.releaseWindow` 放掉窗口占用的全部东西（控件、页面、列表、任务上的监听、
 本为窗口准备的工作），在托盘里放上图标（见[托盘](#托盘)），并把 Go 的内存还给系统，两秒后如果窗口仍关着，
 再告诉系统它暂时不要自己文件的页（`App.scheduleTrim`，见
-[内存页](memory.md#应用对文件页做了什么)）；之后打开的窗口从干净状态开始。任务、给其他设备的服务器及其会话继续，因为它们不属于窗口。mygo 的界面库（GTK 3 及其库）仍留在内存里，所以轻量模式
+[内存页](memory.md#应用对文件页做了什么)）；之后打开的窗口从干净状态开始。任务、给其他设备的服务器及其会话继续，因为它们不属于窗口。mygo 的界面库（GTK 4 及其库）仍留在内存里，所以轻量模式
 只省几 MB，而不是大部分内存（见[内存页](memory.md#轻量模式)）。
 
 即使两个模型同机并存（如两个用户的应用共用一个 vfox 数据目录、同一用户的第二个应用用着自己的设置，

@@ -190,13 +190,14 @@ The Ubuntu packages are the ones that CI installs (`LINUX_PACKAGES` in
 [`mygo.yml`](../../../.github/workflows/mygo.yml)):
 
 ```sh
-sudo apt install build-essential libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk \
+sudo apt install build-essential libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk \
   xvfb xauth dbus-x11
 ```
 
 `build-essential` is only for the race detector of the unit tests, which needs a C
-compiler; the application is built without one. GTK 3 and the fonts are what the
-application loads when it starts. `xvfb`, `xauth` and `dbus-x11` give the
+compiler; the application is built without one. GTK 4 and the fonts are what the
+application loads when it starts; it needs no driver of a GPU, for it draws on the
+processor ([the mygo guide](implementation-mygo.md#limits)). `xvfb`, `xauth` and `dbus-x11` give the
 end-to-end tests a virtual display. Add `lintian desktop-file-utils` to check a
 `.deb` the way CI does. The icon that stands in the tray for the application while its window is closed
 needs no library; the end-to-end scenario `tray` needs the session bus of `dbus-run-session`, for it uses a stand-in for the host of the tray icons (see

@@ -604,15 +604,16 @@ nothing but Docker); the numbers above come from a WSL2 host with 16 logical CPU
   shared page several times. PSS divides each shared page among the processes that map it, so the
   sum is what the application uses. Compare PSS.
 - **No GPU.** The virtual display has no GPU, so everything that draws with OpenGL
-  uses the software rasterizer of Mesa (llvmpipe), and its memory, with that of its
-  compiler (LLVM), ends up in the measured process. The application draws on the
-  processor instead, and keeps GTK from loading OpenGL: a GDK that opens its OpenGL
-  connection maps Mesa, and with the software driver of Mesa its compiler LLVM,
-  which is more than the application takes (the same build took about 78 MB of PSS
-  on the Home page when GDK did, and about 43 MB when it did not, with every other
-  setting equal). An interface this size does not need the GPU, and the memory
-  does not depend on the driver of the machine. On a machine with a GPU the numbers
-  may differ; measure there when it matters.
+  or Vulkan uses the software rasterizers of Mesa (llvmpipe, lavapipe), and their
+  memory, with that of their compiler (LLVM), ends up in the measured process. The
+  application draws on the processor instead, has GTK draw with Cairo, and keeps GDK
+  from OpenGL and Vulkan: a GDK that opens an OpenGL or a Vulkan connection maps a
+  driver of Mesa, and with the software drivers of Mesa their compiler LLVM, which
+  is more than the application takes (with mygo 0.11.1 and GTK 3, the same build took
+  about 78 MB of PSS on the Home page when GDK opened OpenGL, and about 43 MB when it
+  did not, with every other setting equal). An interface this size does not need the
+  GPU, and the memory does not depend on the driver of the machine. On a machine with
+  a GPU the numbers may differ; measure there when it matters.
 - **One measurement per row.** Nothing is averaged over runs, so small differences
   mean little. mygo was measured repeatedly in CI (see below): identical code
   varied by at most 1 MB of PSS on either page.

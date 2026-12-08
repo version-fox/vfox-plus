@@ -6,10 +6,10 @@ vfox-plus built with [mygo](https://github.com/egoist/mygo), the desktop
 application framework for Go, and its **native user interface** (package `ui`):
 no web view, no HTML, no JavaScript. mygo draws the window itself, from elements
 that are laid out with flexbox and painted with its own renderer, and opens it
-through GTK 3 without a C compiler: it calls GTK, GLib, Pango and Cairo through
+through GTK 4 without a C compiler: it calls GTK, GLib, Pango and Cairo through
 [purego](https://github.com/ebitengine/purego), so that the application is one
 Go executable of about 24 MB that is linked to the C library alone and loads
-GTK 3 when it starts. mygo has no widgets that look like Material 3 Expressive;
+GTK 4 when it starts. mygo has no widgets that look like Material 3 Expressive;
 everything above its elements and its headless widgets is written for this
 project, in Go:
 
@@ -40,11 +40,13 @@ toolkit, and the parsers pass the [fixtures](../../../shared/fixtures/README.md)
 - Go, the version that the `go` line of [`go.mod`](../../../mygo/go.mod) asks for, which CI and the
   containers have; mygo needs Go 1.27.
 
-- At run time GTK 3, fontconfig and a font, and vfox 1.1.0 or later:
+- At run time GTK 4.14 or later, fontconfig and a font, and vfox 1.1.0 or later:
 
   ```sh
-  sudo apt install libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk
+  sudo apt install libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk
   ```
+
+  No driver of a GPU: without one, mygo draws on the processor (see [Limits](#limits)).
 
 - A C compiler only for the race detector of the unit tests (`go test -race`
   needs cgo); the application is built without one.
@@ -95,7 +97,7 @@ interface, and about 17 to 24 MB, depending on the system.
 `vfxtool sandbox` runs the checks of CI, the
 end-to-end tests and the packaging in throw-away Docker containers. It needs
 nothing but Docker and changes nothing on your machine: the image brings Go,
-golangci-lint, GTK 3, Xvfb and vfox (it extends the shared base image, see
+golangci-lint, GTK 4, Xvfb and vfox (it extends the shared base image, see
 [`shared/sandbox`](../../../shared/sandbox)), sees the repository read-only, and keeps
 the Go module and build caches in Docker volumes.
 
@@ -156,7 +158,7 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   plain `go run generate.go`, no Node.js required.
 - **End-to-end scenarios** drive the built application from outside, the way
   assistive technology does. `vfxtool build --e2e` builds it with the tag `e2e`, which links the
-  [automation plugin](https://github.com/egoist/mygo/blob/v0.11.1/docs/plugins/automation.md) of
+  [automation plugin](https://github.com/egoist/mygo/blob/v1.0.0-beta.6/docs/plugins/automation.md) of
   mygo ([`automation_e2e.go`](../../../mygo/automation_e2e.go)): when `MYGO_AUTOMATION` names a Unix
   socket, the application listens on it and answers requests to list the elements of its window
   (the ones it gives screen readers, with the keys that the components set), to press them, to
@@ -337,11 +339,14 @@ the phone app among them, and it fails on a license that is not compatible with 
 License 2.0: see [Dependencies](architecture.md#dependencies)). The phone app shows the
 same file in its settings ([Licenses](packaging-android.md#licenses)).
 
-The package depends on GTK 3 (which brings GLib, Pango, Cairo and the rest of
-what mygo loads), fontconfig and a font (`fonts-ubuntu` or `fonts-noto-core`),
-and recommends `fonts-noto-cjk` for Chinese, a desktop portal and `xdg-utils` for
-links. The list is the `Depends` of `vfxtool runtask` (`shared/tooling/internal/runtask`), and CI
-installs the package into a clean Ubuntu container to prove that it is complete.
+The package depends on GTK 4.14 or later, the first that mygo runs on (`libgtk-4-1`, which
+brings GLib, Pango, Cairo and the rest of what mygo loads), fontconfig and a font
+(`fonts-ubuntu` or `fonts-noto-core`), and recommends `fonts-noto-cjk` for Chinese, a desktop
+portal, `xdg-utils` for links, and `at-spi2-core`, the accessibility bus that GTK 4 speaks to
+for screen readers. It depends on no WebKitGTK, which mygo loads only for a window that shows a
+web page, and on no driver of a GPU (see [Limits](#limits)). The list is the `Depends` of
+`vfxtool runtask` (`shared/tooling/internal/runtask`), and CI installs the package into a clean
+Ubuntu container to prove that it is complete.
 
 On Windows 11, `vfxtool build-msix` packages cross-compiled executables
 (`vfxtool build --goos windows --goarch amd64|arm64`) as
@@ -368,11 +373,12 @@ take up to 1 MB of PSS).
 | Home page | 77 MB | 65 MB |
 | Versions of Node.js listed | 76 MB | 62 MB |
 
-mygo draws with the processor, and the application keeps GTK from loading
-OpenGL: a GDK that opens its OpenGL connection maps Mesa, and with the software
-driver of Mesa its compiler LLVM, which is more than the application takes (the
-same build took about 78 MB of PSS on the Home page when GDK did, and about
-43 MB when it did not, with every other setting equal). An interface this size
+mygo draws with the processor, and has GTK draw with Cairo and leave OpenGL and
+Vulkan alone: a GDK that opens an OpenGL or a Vulkan connection maps a driver of
+Mesa, and with the software drivers of Mesa their compiler LLVM, which is more
+than the application takes (with mygo 0.11.1 and GTK 3, the same build took about
+78 MB of PSS on the Home page when GDK opened OpenGL, and about 43 MB when it did
+not, with every other setting equal). An interface this size
 does not need the GPU, and the memory does not depend on the driver of the
 machine. What is left is mostly the executable with the locale data it embeds,
 the heap of Go, and GTK with the C libraries it loads. The Home page is read
@@ -382,28 +388,38 @@ its 877 versions, because only the rows in view are built
 
 ## Limits
 
-- **OpenGL is off on purpose.** mygo draws on the GPU with OpenGL where it runs
-  on one, which loads Mesa, and with the software driver of Mesa the compiler
-  LLVM: GDK opens its OpenGL connection when the display opens, and that alone
-  maps some 35 MB of PSS. The pages of vfox+ draw on the CPU in a fraction of a
-  millisecond, so the application sets `MYGO_GPU=0` and `GDK_GL=disable` before it
-  starts GTK, unless `MYGO_GPU` is set (`MYGO_GPU=1` draws with OpenGL). A window that is resized is the frame that costs most on the
-  CPU; a machine of today draws it within a frame.
+- **The GPU is off on purpose.** mygo draws with Vulkan where there is a GPU, and
+  has GTK composite with Vulkan too, which loads the Vulkan driver of the GPU (mygo
+  0.11 drew with OpenGL, and GDK's OpenGL connection alone mapped some 35 MB of PSS).
+  The pages of vfox+ draw on the CPU in a fraction of a millisecond, so the
+  application sets `MYGO_GPU=0` before it starts GTK, unless `MYGO_GPU` is set: mygo
+  then draws on the CPU, has GTK draw with Cairo and turns GDK's OpenGL and Vulkan
+  off (`GDK_DISABLE=gl,vulkan`), so that no driver of the GPU loads. With `MYGO_GPU`
+  set to anything else, mygo draws with Vulkan on a GPU, and `MYGO_GPU=1` has it draw
+  with Vulkan even without one, on Mesa's lavapipe. Without a GPU, as on the runners
+  of CI and in the sandbox, it draws on the CPU unless `MYGO_GPU=1`. A window that is
+  resized is the frame that costs most on the CPU; a machine of today draws it within
+  a frame.
 - **The title bar is the desktop's.** GTK draws the title bar (client-side on
   GNOME's Wayland session, the window manager's on X11) in the style of the
   desktop; mygo can hand the title bar to the application, which this implementation
   does not use yet.
-- **Scaling** is the one of GTK 3: whole numbers, from `GDK_SCALE` or the
-  desktop, and the text scale of the desktop.
-- **mygo is young** (v0.11.1 at the time of writing, with a changing API): the
+- **Scaling** is the one of GTK 4: in fractions where the desktop scales so (the
+  fractional scales of Wayland), else whole numbers from `GDK_SCALE` or the desktop,
+  and the text scale of the desktop.
+- **mygo is young** (v1.0.0-beta.6 at the time of writing, with a changing API): the
   version is pinned in [`go.mod`](../../../mygo/go.mod), and the pages follow what that
   version offers.
-- **Accessibility** goes through mygo's ATK objects, which GTK bridges to AT-SPI,
-  so that Orca reads the window. The end-to-end scenarios read the same elements
+- **Accessibility** goes through GTK 4's `GtkAccessible`: mygo gives GTK the
+  elements of the window, and GTK speaks AT-SPI for them over the accessibility bus
+  of `at-spi2-core`, so that Orca reads the window. GTK 4 gives elements that are not
+  widgets no AT-SPI actions, editable text, selection or tables, so a screen reader
+  reads everything, but presses, focuses and types only through the keyboard. The
+  end-to-end scenarios read the same elements
   through the automation plugin, which is why the components name theirs (the
   tooltip of an icon button is its name; the row of a task says its status). mygo's
   screen reader support has not been tried with Orca here.
-- **Input methods** are the ones of GTK 3 (IBus, Fcitx, the Wayland text input).
+- **Input methods** are the ones of GTK 4 (IBus, Fcitx, the Wayland text input).
 - **Linux on x86-64 is the platform that is run and tested in full.** mygo has its own backends
   for Windows and macOS, and the application compiles for them and for Linux on
   arm64 (`vfxtool build --goos windows --goarch amd64` and the like). Windows runs the
