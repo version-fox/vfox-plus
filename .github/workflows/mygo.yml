@@ -148,6 +148,14 @@ jobs:
       - name: Vet
         working-directory: mygo
         run: go vet ./...
+      - name: Check the native interface with mygo vet
+        # A view of mygo 1.0 runs once, and follows the signals that its bindings read: a signal read in the body of a
+        # view, an element made in a handler or a signal written in a binding compiles, and goes wrong as the person
+        # uses the window. mygo vet finds those in every package of the module ("Checking with mygo vet" in mygo's
+        # guide to 1.0). The CLI is a tool of the module (the tool directive of mygo/go.mod), so it is the mygo that
+        # the application is built with.
+        working-directory: mygo
+        run: go tool mygo vet
 
   unit:
     name: Test with the race detector

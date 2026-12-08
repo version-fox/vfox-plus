@@ -119,6 +119,11 @@ Go 模块与构建缓存。
   [`ui/app_test.go`](../../../mygo/ui/app_test.go) 对捕获的 vfox 输出跑完整应用，每流一测：Home、
   导航、SDK 列表与详情、安装、使用、卸载、仓库、任务、设置、窄布局、vfox 缺失。设
   `VFOX_PLUS_SNAPSHOTS=<目录>` 让测试写页面 PNG。
+- **mygo 信号的规则**有两道检查。每个建了 `ui.Tester` 的测试结束时都检查：视图没有在绑定之外读信号，没有在视图体、
+  绑定或 effect 里写信号，没有建什么都不跟随的 effect，也没有在 `Update` 之外改 store（测试器的 `Untracked`、
+  `OwnedWrites`、`StaticEffects` 与 `StoreWrites`）；`go tool mygo vet` 则在模块每个包的代码里找同样的错误，
+  由 CI 的 `lint` 任务和沙箱的 `check` 任务运行。mygo 的命令行是模块的工具（`mygo/go.mod` 的 `tool` 指令），
+  所以它就是构建应用所用的那个 mygo。
 - **普查**（[`ui/census_test.go`](../../../mygo/ui/census_test.go)）在五种窗口里画每个屏幕，从 1280 dp 宽到应用能打开的
   最窄 360 dp，任何一个超出[设计系统的预算](design-system.md#预算)就失败（[怎么做](contributing.md#审查界面)）。
 - **Golden 测试**比较 Go 配色形状与移植来源 JavaScript 库。[`ui/mcu/testdata`](../../../mygo/ui/mcu/testdata)

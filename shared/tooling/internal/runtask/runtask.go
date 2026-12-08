@@ -311,6 +311,8 @@ func Run(args []string) error {
 			offline("golangci-lint", "run"),
 			offline("golangci-lint", "run", "--build-tags", "e2e"),
 			offline("go", "vet", "./..."),
+			// The checks of mygo 1.0's model of the native interface, by the CLI of mygo, a tool of the module.
+			offline("go", "tool", "mygo", "vet"),
 			// The tests with the race detector, which needs the C compiler (the application is built without), where code
 			// starts goroutines, and without it where none does, as the job unit of CI runs them. They have half an hour each.
 			offline("../shared/scripts/test-mygo.sh"),

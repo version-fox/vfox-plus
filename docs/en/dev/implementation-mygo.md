@@ -144,6 +144,14 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   settings, the compact layout and the missing vfox. Set
   `VFOX_PLUS_SNAPSHOTS=<directory>` to have the tests write PNGs of the pages
   there.
+- **The rules of mygo's signals** are checked twice. Every test that makes a `ui.Tester`
+  ends by checking that the view read no signal outside a binding, wrote none in a body,
+  a binding or an effect, made no effect that follows nothing, and changed no store
+  outside its `Update` (`Untracked`, `OwnedWrites`, `StaticEffects` and `StoreWrites` of
+  the tester); and `go tool mygo vet` looks for the same mistakes in the code of every
+  package of the module, in the job `lint` of CI and the task `check` of the sandbox. The
+  CLI of mygo is a tool of the module (the `tool` directive of `mygo/go.mod`), so it is
+  the mygo that the application is built with.
 - **The census** ([`ui/census_test.go`](../../../mygo/ui/census_test.go)) draws every
   screen in five windows, from 1280 dp wide to the 360 dp that is the narrowest the
   application opens in, and fails when one is over a [budget of the design
