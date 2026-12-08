@@ -230,9 +230,12 @@ func TextField[F TextFieldValue](k Ctx, spec F) ui.Element {
 			env.theme.Get()
 			box.Repaint()
 		})
-		// A press anywhere in the field focuses the text, which only covers a part of the field.
-		box.ObserveInput(func(ev ui.InputEvent) {
-			if ev.Kind == ui.InputPointerDown && !focused.Peek() {
+		// A press anywhere in the field focuses the text, which only covers a part of the field. The label and the room around
+		// the line take no focus, and a press on them leaves none, as it does on anything that takes none: the text takes it once
+		// the press has moved it, as a click on the field did before mygo 1.0. A button at the end of the field that took the
+		// focus keeps it.
+		box.OnPressInside(func() {
+			if !box.FocusWithin() && !peek(f).Disabled {
 				input.Focus()
 			}
 		})
@@ -459,8 +462,9 @@ func SearchBar[B SearchBarValue](k Ctx, spec B) ui.Element {
 		box.Repaint()
 	})
 	var input ui.Element
-	box.ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind == ui.InputPointerDown && !focused.Peek() {
+	// A press anywhere in the bar focuses the text, as one in a text field does (TextField).
+	box.OnPressInside(func() {
+		if !box.FocusWithin() {
 			input.Focus()
 		}
 	})

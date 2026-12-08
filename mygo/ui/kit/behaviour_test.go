@@ -934,6 +934,60 @@ func TestClearingASearchBarLeavesItTheFocus(t *testing.T) {
 	}
 }
 
+// A press anywhere in a field gives its text the focus, which the line of the text only covers a part of: the label above the
+// line and the room around it take no focus of their own. A press there leaves the focus, and the text typed so far, in a field
+// that has it, and a button at the end of the field takes the press as it does. So does a search bar, around its text. A field
+// whose label takes more lines than one, as a long text at a large size does, has more of that room above its line.
+func TestAPressAnywhereInAFieldFocusesItsText(t *testing.T) {
+	text, query := ui.NewSignal(""), ui.NewSignal("")
+	browsed := 0
+	h := newTested(t, 600, 400, func(k Ctx) {
+		ui.Column().Style(s.Padding(16), s.Gap(16)).Children(func() {
+			TextField(k, TextFieldSpec{ID: "folder", Label: "Project folder", Text: text, Trailing: func() {
+				IconButton(k, IconButtonSpec{ID: "browse", Icon: "folder", Tooltip: "Browse", OnClick: func() { browsed++ }})
+			}})
+			TextField(k, TextFieldSpec{ID: "other", Label: "Other"})
+			SearchBar(k, SearchBarSpec{ID: "search", Hint: "Search", Text: query})
+		})
+	})
+	field, _ := h.node(RoleTextField, "Project folder")
+	line, _ := h.node(RoleInput, "Project folder")
+	// Where the label floats once the field has the focus, above the line, and the room at the start of the line.
+	above := ui.Point{X: line.Rect.X + line.Rect.W/2, Y: (field.Rect.Y + line.Rect.Y) / 2}
+	before := ui.Point{X: (field.Rect.X + line.Rect.X) / 2, Y: line.Rect.Y + line.Rect.H/2}
+	if above.Y >= line.Rect.Y-2 || before.X >= line.Rect.X-2 {
+		t.Fatalf("no room in the field around its line: %v in %v", line.Rect, field.Rect)
+	}
+	press := func(at ui.Point, typed, want string) {
+		t.Helper()
+		h.tester.ClickAt(at)
+		h.tester.Advance(time.Second)
+		if active, _ := h.tester.TextInputActive(); !active || !h.tester.Focused("Project folder") {
+			t.Fatalf("a press at %v of the field %v left its text without the focus", at, field.Rect)
+		}
+		h.tester.Type(typed)
+		if text.Peek() != want {
+			t.Fatalf("after a press at %v, the field holds %q, want %q", at, text.Peek(), want)
+		}
+	}
+	press(above, "/srv", "/srv")
+	press(above, "/app", "/srv/app")
+	h.click("Other")
+	press(before, "/x", "/srv/app/x")
+	press(before, "/y", "/srv/app/x/y")
+	h.click("Browse")
+	if browsed != 1 {
+		t.Errorf("the button at the end of the field was pressed %d times", browsed)
+	}
+	bar, _ := h.node(RoleTextField, "Search")
+	h.tester.ClickAt(ui.Point{X: bar.Rect.X + 20, Y: bar.Rect.Y + bar.Rect.H/2})
+	h.tester.Advance(time.Second)
+	h.tester.Type("node")
+	if query.Peek() != "node" || text.Peek() != "/srv/app/x/y" {
+		t.Errorf("a press on the icon of a search bar typed into %q and %q", query.Peek(), text.Peek())
+	}
+}
+
 func TestListItemsAndGroupsAreSegmented(t *testing.T) {
 	cases := []struct {
 		index, count int
