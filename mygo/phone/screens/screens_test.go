@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -385,6 +386,37 @@ func TestTheSystemsBackLeavesTheOverviewTabAlone(t *testing.T) {
 	settle(tt)
 	if root.App().Tab() != app.TabOverview || root.App().Screen() != app.ScreenTabs {
 		t.Errorf("the overview tab changed on the back key: tab %v, screen %v", root.App().Tab(), root.App().Screen())
+	}
+}
+
+// The phone pairs in the window that showed the pairing page, as an app opened for the
+// first time does, and the system's back, as Android sends it (systemBack), still goes
+// back a page at a time from the pages opened above the tabs after that: the page of an
+// SDK, its versions to download, and a task. The router is made as the tabs take the
+// place of the pairing page. Made in a DynamicOn that had run before, its keys were on
+// a group that mygo 1.0.0-beta.6 makes for that run and takes away after it, whose
+// number went to the next element made, here in the page of the SDK: with that page out
+// of sight under the next one, the keys waited, nothing took the back, and on an
+// emulator the back left the app from the versions of Java.
+func TestTheSystemsBackGoesBackAPageAfterThePhonePairs(t *testing.T) {
+	root := newRoot(t)
+	tt := newTester(t, root, 480, 900)
+	tt.Frame()
+	root.App().SetSession(app.Paired)
+	settle(tt)
+	root.App().SelectTab(app.TabToolchain)
+	settle(tt)
+	pages := []app.Page{{Kind: app.PageSDK, Name: "go"}, {Kind: app.PageDownload, Name: "go"}, {Kind: app.PageTask, Name: "7"}}
+	for _, page := range pages {
+		root.App().Push(page)
+		settle(tt)
+	}
+	for i := len(pages) - 1; i >= 0; i-- {
+		systemBack(root, tt)
+		settle(tt)
+		if got := root.App().Pages(); !slices.Equal(got, pages[:i]) {
+			t.Fatalf("pages after the system's back from %v: %v, want %v", pages[i], got, pages[:i])
+		}
 	}
 }
 

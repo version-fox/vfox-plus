@@ -346,11 +346,17 @@ func (r *Root) takeSaid() []string {
 // snack bars over them.
 func (r *Root) View() {
 	r.window(func(k kit.Ctx) {
-		ui.DynamicOn(r.screen.Get, func(screen app.Screen) {
-			if screen == app.ScreenPairing {
-				r.pairingScreen(k)
-				return
-			}
+		// The pairing page and the router are the branches of a Show, which makes them in
+		// a group of its own that stays. A DynamicOn makes what it shows after its first
+		// run in a group of that run, which it takes away once the run is through (mygo
+		// 1.0.0-beta.6): the keys of the router, made in the group that holds it, kept the
+		// number of that group, and the next element made took it. Where that element was
+		// in a page out of sight under another, the keys waited, nothing took the system's
+		// back, and the back left the app from a page above the tabs once the phone had
+		// paired in the window.
+		ui.Show(func() bool { return r.screen.Get() == app.ScreenPairing }, func() {
+			r.pairingScreen(k)
+		}, func() {
 			r.router.View(func(route *ui.Route) {
 				r.route(k, route)
 			})
