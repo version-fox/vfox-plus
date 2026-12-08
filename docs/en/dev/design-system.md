@@ -356,7 +356,10 @@ a pose, which is painted without building the view and draws no layer. While the
 asks for less motion, mygo takes values to their targets at once, so in Full the
 springs mark their values as moving nothing (`NonMotion`), which is mygo's one
 way to move them all the same, and a dialog or a menu, whose pose mygo takes at
-once then, grows on a value of its own.
+once then, grows as it comes and shrinks as it goes on a value of its own, while it
+fades. In System, while the desktop asks for less motion, a dialog or a menu is at
+its size at once and fades in; a dialog goes at the smaller scale at once, fading
+out, and a menu goes at once.
 
 The web interface is such an API: CSS has durations and curves, no springs. Its
 `--sp-*` variables are the six springs, each as `--sp-NAME-t`, the milliseconds
@@ -373,8 +376,8 @@ had before. The phone app takes the springs from the same theme. When the system
 motion, it follows that, as the desktop does in its System setting: its springs jump to their
 target.
 
-mygo: the springs and `AnimateTo` in `mygo/ui/kit/motion.go`, drawn only while
-they move, so the window is idle when nothing changes.
+mygo: the springs of `mygo/ui/kit/motion.go` (`Ctx.Animate`, and `Spring.Step` in the
+pictures), drawn only while they move, so the window is idle when nothing changes.
 
 An animation does not change the size of a text from frame to frame: every size that text
 is drawn at is a font of its own, whose glyphs and metrics stay in memory, and mygo draws

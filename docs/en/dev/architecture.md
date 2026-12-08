@@ -877,9 +877,9 @@ that the package draws reads the computer through an interface of its own: the d
 `pages.Queue`, the queue of the tasks of the computer, which each application implements over its
 tasks (`ui/dock.go` over the state, `phone/screens/dock.go` over what the computer lists): the tasks,
 what the dock says of one (`pages.TaskInfo`), whether a failure was seen, and what its buttons do,
-which are cancelling a task, dismissing a failure and opening the list of the tasks. The application
-keeps what the dock said last (`pages.DockMemory`), which it says while it closes, and places it at
-the foot of its pages. The rows of the tools of a project read `pages.ProjectRows`, which each
+which are cancelling a task, dismissing a failure and opening the list of the tasks. The dock
+follows what the methods of the queue read of the state of the application, keeps what it said
+last, which it says while it closes, and the application places it at the foot of its pages. The rows of the tools of a project read `pages.ProjectRows`, which each
 application implements beside its page of a project (`ui/projects.go`, `phone/screens/page_project.go`):
 the task that works on a tool, and what the buttons of a row do, which are cancelling that task,
 installing the version, using an installed one, taking the tool out of the project and opening its

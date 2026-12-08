@@ -267,48 +267,80 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
 
 ## How the user interface works
 
-mygo calls a function of the state, the view, for every frame that something
-changed in, and the view builds the elements of the window again: containers
-(`ui.Row`, `ui.Column`, `ui.Scroll`, `ui.List`), text, and the widgets without a
+mygo makes the view of a window once: the elements of the window, containers
+(`ui.Row`, `ui.Column`, `ui.ScrollView`, `ui.List`), text, and the widgets without a
 look that handle the pointer, the keyboard and the focus (`ui.ButtonBase`,
 `ui.SwitchBase`, `ui.TextInputBase`, `ui.PopoverBase`, `ui.DialogBase`,
-`ui.TooltipBase`, `ui.ToastViewportBase`). What persists between frames is kept
-by mygo under the identity of an element (its place among its siblings, or a
-key). [`ui/kit`](../../../mygo/ui/kit) gives these the look of Material 3 Expressive, and the
-pages are built from its components.
+`ui.TooltipBase`, `ui.ToastViewportBase`). What they show is bound to the state of
+the application, which the views read from stores and signals (`ui.Store`,
+`ui.Signal`): a property given a function, a signal, a memo or what a store selects
+follows it, only what reads what changed runs again, and `ui.Show`, `ui.For` and
+`ui.Dynamic` make and take away the parts that come and go. [`ui/kit`](../../../mygo/ui/kit)
+gives these widgets the look of Material 3 Expressive, and the pages are made of its
+components.
 
-- **Components** are functions of a `kit.Ctx` (mygo's context and the
-  environment of the window) that build their elements in place and return the
-  outermost one, which the caller places with the element methods
-  (`Grow`, `Margin`, `Width`, …): `kit.Button(k, kit.ButtonSpec{…})`. Their
-  actions are callbacks that mygo runs after the frame was built.
+- **The state** of the desktop is in the models of `state.Workspace`, which tell of
+  their changes through listeners, on any goroutine. A window mirrors them in stores
+  ([`ui/mirror.go`](../../../mygo/ui/mirror.go)): the settings, the server for other
+  devices, the environments, the tasks, and for each environment its vfox, its SDKs,
+  its registry, its configuration, its health, its shells, the SDKs of its machine and
+  its projects. A change is read again on the main thread, once however many come
+  before it, and reconciled into the stores by the keys of what they hold, so that only
+  the views of what changed run again; each task has its own entry, which its progress
+  and its output update alone. The mirror goes with its window, and a window that opens
+  again makes a new one from the state as it is.
+- **The language** is a signal that every text reads (`App.T`), set from the settings
+  or, where they follow the system, from its locale and from the display languages that
+  mygo tells once the application is ready; a text says itself again where it is, and
+  the toolkit is told the language after the frame that shows it. Goroutines say their
+  messages in the language as it is (`App.say`).
+- **Components** are functions of a `kit.Ctx` (the environment of the window)
+  that make their elements once, where they are called, and return the outermost
+  one, which the caller may style further. A component takes its spec as a value,
+  which it reads once, `kit.Button(k, kit.ButtonSpec{…})`, or as a function, which
+  it follows, `kit.Button(k, func() kit.ButtonSpec {…})`: what the function reads
+  changes the button in place (the package documentation of `ui/kit` says how).
+  Their actions are handlers that mygo runs between frames.
 - **Motion** is a damped spring per animated value, with the spatial and effects
   springs of the Material 3 Expressive motion scheme
-  ([`motion.go`](../../../mygo/ui/kit/motion.go)), given to mygo's `AnimateTo`: exact
-  solutions that keep their velocity when the target changes, drawn only while
-  they move, so the window is idle when nothing changes. The animation setting says
+  ([`motion.go`](../../../mygo/ui/kit/motion.go)), given to mygo's animated values
+  (`ui.Animated`, through `Ctx.Animate`), and stepped by the pictures of the overview
+  as they paint (`Spring.Step`): exact solutions that keep their velocity when the
+  target changes, drawn only while they move, so the window is idle when nothing
+  changes. The animation setting says
   whether they move: as the desktop asks (by default), always, or never (see
   [the design system](design-system.md#motion)). In every setting the views have no
   element transitions, whose children are drawn in layers that cost memory (see
   [memory](memory.md#motion-and-memory)): pages change at once. The loading indicator
-  and the wavy progress are drawn in the painter without building the view again, and
-  stop while nothing moves (`Theme.Still`).
+  and the wavy progress are drawn by the painter frame by frame, and stop while nothing
+  moves (`Theme.Still`).
 - **Overlays** — menus, tooltips, dialogs and snack bars — are mygo's popovers,
   tooltips, dialogs and toasts, which take care of the focus, Escape and the press
   outside; the kit styles them.
 - **Lists** are virtual: only the rows in view are built, their heights are
   remembered, and a jump of thousands of pixels costs the same as a step. The
-  version list of Node.js has 877 entries.
-- **The registry** ([`registry.go`](../../../mygo/ui/kit/registry.go)) is a flat list of the
-  nodes the components of a build registered: role, name, state, the list item or
-  dialog they are in, and what a click or an input does. The tests of the components
-  and the pages use it to find and operate widgets; it is not an accessibility tree
+  version list of Node.js has 877 entries. mygo measures a row at the width that what
+  it holds fits in and lays it out as wide as the list, so each row holds what it
+  shows in a column as wide as the list, which it is measured at
+  ([`parts.go`](../../../mygo/ui/parts.go), `listWidth`). A List gives what holds it
+  no width of its own: a dialog that holds one has the width of its content at its
+  widest (`kit.DialogContentWidth`), or holds a column instead where its rows are few.
+- **The registry** ([`registry.go`](../../../mygo/ui/kit/registry.go)) lists the widgets
+  that the components register as they are made, where a test asks for it
+  (`Registry.CollectText`): role, name, state, the list item or dialog they are in.
+  `Registry.Snapshot` paints a frame and gives them as the window shows them, where
+  they are drawn, which the census of the screens measures; the tests find and operate
+  the widgets through mygo's Tester, as a person does. It is not an accessibility tree
   (mygo gives screen readers its own, which the end-to-end scenarios read, see
   [Limits](#limits)).
 - **Colours** are generated at run time from the seed colour or the accent
   colour of the desktop with the Material colour utilities
   ([`ui/mcu`](../../../mygo/ui/mcu), tonal spot 2021). mygo's
-  own widgets (text fields, scroll bars, tooltips) follow them through its theme.
+  own widgets (text fields, scroll bars, tooltips) follow them through its theme. Where
+  the settings leave light or dark to the desktop, the window has a light and a dark
+  theme, and mygo shows the one of the appearance of the desktop as it changes
+  (`kit.Env.SetThemes`); the size of text and the wish for less motion of the desktop
+  are read from mygo's preferences of the window.
 - **Shapes** — the avatars, the swatches, the loading
   indicator — are the polygons and morphs of Material 3 Expressive, drawn as
   paths ([`ui/shapes`](../../../mygo/ui/shapes)).
@@ -410,6 +442,15 @@ its 877 versions, because only the rows in view are built
 - **mygo is young** (v1.0.0-beta.6 at the time of writing, with a changing API): the
   version is pinned in [`go.mod`](../../../mygo/go.mod), and the pages follow what that
   version offers.
+- **Scroll containers are kit's.** In mygo v1.0.0-beta.6, a box made out of view in a
+  scroll container keeps an old size after what it holds changes, and shows over what
+  follows it once it is scrolled into view (egoist/mygo#3112); mygo's main branch lays it
+  out right since egoist/mygo#3088, in no release yet. `kit.ScrollView` makes mygo's
+  scroll container with a pose of scale 1, under which mygo lays out all that it holds,
+  out of view too, and the kit, the desktop's pages and the phone's screens make every
+  scroll container with it: a test of each fails on another call of `ui.ScrollView`. The
+  pose goes once a release of mygo lays such a box out right, which a canary in `ui/kit`
+  says by failing, or once egoist/mygo#3112 is closed as fixed in a release.
 - **Accessibility** goes through GTK 4's `GtkAccessible`: mygo gives GTK the
   elements of the window, and GTK speaks AT-SPI for them over the accessibility bus
   of `at-spi2-core`, so that Orca reads the window. GTK 4 gives elements that are not

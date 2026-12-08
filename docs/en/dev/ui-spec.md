@@ -42,7 +42,8 @@ at once on the desktop and in the phone app (see [the design system](design-syst
 The selected destination's icon is filled;
 the others are outlined.
 
-The minimum window size is 360 × 480 dp. The default size is 1280 × 820 dp.
+The minimum window size is 360 × 480 dp. The default size is 1280 × 820 dp. Both are the size of what the
+window shows, under its title bar.
 
 ## Common states
 
@@ -788,8 +789,9 @@ reported as well when it has ended already, since the task of a vfox that fails 
 before the interface asks for the list again: the overview, which has no dock, would show
 nothing of it but a row. The phone, which pairs with other computers, starts over with each one: the
 first list that it reads of a computer reports nothing, as the tasks that ended before it are not news.
-Snack bars sit above the dock; in the web interface, one that says what the one shown says
-takes its place, so that many tasks of one action do not stack the same message.
+Snack bars sit above the dock, and above the toolbar of a selection while it is shown; in the web
+interface, one that says what the one shown says takes its place, so that many tasks of one action do
+not stack the same message.
 
 The web interface says why a request failed, in the words of the computer, in a message in the
 colour of errors that goes after four seconds. It is one of the stack of the snack bars, which stays
@@ -999,7 +1001,9 @@ confirmation that it asks is the one in the colour of errors), *Application* (*v
 *Application language*, *Interface language* and *Environment variables*) and *vfox config*, the
 configuration of vfox. The application language is the computer's, and the phone sets it there. The
 interface language is a preference of the phone's own, which changes only its screens: it follows the
-system's languages, or is one of English and Simplified Chinese. A choice of one in a card (the languages)
+system's languages, or is one of English and Simplified Chinese. Another one takes effect at once, in place:
+the page keeps where it is scrolled to, what was typed and the focus, and an open dialog or menu says its
+texts in it too. A choice of one in a card (the languages)
 gives its segments the width of the card where their labels fit it, and is a dropdown where they do not.
 
 Turning other devices off and another port end every session of the computer, this phone's too: both

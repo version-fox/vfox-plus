@@ -212,30 +212,47 @@ Go 模块与构建缓存。
 
 ## 用户界面如何工作
 
-mygo 每帧有变化即调用一次 state 的 view 函数，视图重建窗口元素：容器
-（`ui.Row`、`ui.Column`、`ui.Scroll`、`ui.List`）、文本、无观感但处理指针键盘焦点
-的部件（`ui.ButtonBase`、`ui.SwitchBase`、`ui.TextInputBase`、`ui.PopoverBase`、
-`ui.DialogBase`、`ui.TooltipBase`、`ui.ToastViewportBase`）。帧间保持靠 mygo 在元素
-身份（兄弟中位置或 key）下存续。[`ui/kit`](../../../mygo/ui/kit) 在其上实现 Material 3 Expressive
-观感，页面由其组件搭建。
+mygo 只构建一次窗口的视图：窗口元素包括容器（`ui.Row`、`ui.Column`、`ui.ScrollView`、
+`ui.List`）、文本、无观感但处理指针键盘焦点的部件（`ui.ButtonBase`、`ui.SwitchBase`、
+`ui.TextInputBase`、`ui.PopoverBase`、`ui.DialogBase`、`ui.TooltipBase`、`ui.ToastViewportBase`）。
+它们显示的内容绑定到应用状态，视图从 store 与 signal（`ui.Store`、`ui.Signal`）读取：属性
+给的是函数、signal、memo 或 store 的 Select 时就跟随它，只有读到变化之处的部分重新运行；
+`ui.Show`、`ui.For` 与 `ui.Dynamic` 负责增减来去的部分。[`ui/kit`](../../../mygo/ui/kit) 在这些部件上
+实现 Material 3 Expressive 观感，页面由其组件构成。
 
-- **组件**是 `kit.Ctx`（mygo 上下文与窗口环境）的函数，就地构建元素并返回最外层，
-  调用者用元素方法排布（`Grow`、`Margin`、`Width` 等）：`kit.Button(k, kit.ButtonSpec{…})`。
-  动作回调在帧构建后由 mygo 执行。
+- **状态**在 `state.Workspace` 的各个模型里，它们经监听器在任意 goroutine 上告知变化。窗口把它们镜像进
+  store（[`ui/mirror.go`](../../../mygo/ui/mirror.go)）：设置、给其他设备的服务、运行环境、任务，以及每个
+  运行环境的 vfox、SDK、插件库、配置、健康检查、shell、机器上的 SDK 与项目。变化在主线程上重读，此前
+  来了多少次都只读一次，并按所含内容的键协调进 store，只有显示变化之处的视图重新运行；每个任务有自己的
+  条目，进度与输出只更新它。镜像随窗口而去，重新打开的窗口按当时的状态新建一个。
+- **语言**是一个 signal，每段文本都读它（`App.T`）：来自设置，跟随系统时来自系统的 locale，以及应用就绪后
+  mygo 告知的显示语言；文本就地重新显示，界面工具包在显示它的那一帧之后才被告知语言。goroutine 用当时的
+  语言说出消息（`App.say`）。
+- **组件**是 `kit.Ctx`（窗口环境）的函数，在调用处只构建一次元素并返回最外层，调用者可再加样式。
+  组件的 spec 可以是值，只读一次：`kit.Button(k, kit.ButtonSpec{…})`；也可以是函数，组件跟随它：
+  `kit.Button(k, func() kit.ButtonSpec {…})`，函数读到的内容变化时按钮就地更新（做法见 `ui/kit` 的包文档）。
+  动作是 mygo 在帧之间执行的处理函数。
 - **动效**是每动画值一阻尼弹簧，Material 3 Expressive 动效方案的 spatial 与 effects
-  弹簧（[`motion.go`](../../../mygo/ui/kit/motion.go)），交 mygo `AnimateTo`：精确解，中途变目标保持
+  弹簧（[`motion.go`](../../../mygo/ui/kit/motion.go)），交给 mygo 的动画值（`ui.Animated`，经
+  `Ctx.Animate`），概览的图画则在绘制时逐帧推进（`Spring.Step`）：精确解，中途变目标保持
   速度，只在动时绘制，静止窗口空闲。动不动由动画设置决定：跟随桌面（默认）、总是动、从不动
   （见[设计系统](design-system.md#动效)）。任何设置下视图都不做元素转场（转场的子元素画在图层里，占内存，
-  见[内存](memory.md#动效与内存)）：页面即时切换。加载与波浪进度在 painter 中绘制、不重建视图，
+  见[内存](memory.md#动效与内存)）：页面即时切换。加载与波浪进度由 painter 逐帧绘制，
   什么都不动时静止（`Theme.Still`）。
 - **浮层**——菜单、tooltip、对话框、snack bar——是 mygo popover、tooltip、dialog 与
   toast，管焦点、Escape 与外部按压；kit 定样式。
-- **列表**虚拟：只构建可见行，记行高，千像素跳跃与单步同价。Node.js 版本列表 877 项。
-- **registry**（[`registry.go`](../../../mygo/ui/kit/registry.go)）是某次构建组件注册节点的扁平表：
-  角色、名称、状态、所在列表项或对话框、点击或输入作用。组件与页面测试用它找操作部件；
-  不是无障碍树（mygo 给屏幕阅读器另有一套，端到端场景读的是那一套，见[局限](#局限)）。
+- **列表**虚拟：只构建可见行，记行高，千像素跳跃与单步同价。Node.js 版本列表 877 项。mygo 按行内容
+  恰好放得下的宽度度量一行，却按列表的宽度排版，所以每一行把显示的内容放进与列表同宽的列中，度量与排版
+  一致（[`parts.go`](../../../mygo/ui/parts.go)，`listWidth`）。List 不给容纳它的元素提供自身宽度：含 List
+  的对话框取其内容在最宽时的宽度（`kit.DialogContentWidth`），行数少的则改用列。
+- **registry**（[`registry.go`](../../../mygo/ui/kit/registry.go)）在测试要求时（`Registry.CollectText`）
+  列出组件构建时注册的部件：角色、名称、状态、所在列表项或对话框。`Registry.Snapshot` 绘制一帧，
+  按窗口显示的样子给出它们及其绘制位置，供屏幕普查度量；测试像人一样经 mygo 的 Tester 查找与操作部件。
+  它不是无障碍树（mygo 给屏幕阅读器另有一套，端到端场景读的是那一套，见[局限](#局限)）。
 - **颜色**运行时从种子色或桌面强调色按 Material 颜色工具（[`ui/mcu`](../../../mygo/ui/mcu)，
-  tonal spot 2021）生成。mygo 自有部件（文本框、滚动条、tooltip）经其主题跟随。
+  tonal spot 2021）生成。mygo 自有部件（文本框、滚动条、tooltip）经其主题跟随。设置把浅色、深色交给桌面时，
+  窗口同时有浅色与深色主题，mygo 随桌面外观的变化显示对应的一个（`kit.Env.SetThemes`）；桌面的文本缩放与
+  减少动效的意愿从 mygo 的窗口偏好读取。
 - **形状**——头像、swatch、加载指示器——是 Material 3 Expressive 多边形与形变，
   按路径绘制（[`ui/shapes`](../../../mygo/ui/shapes)）。
 - **文本**由 Pango 用桌面 sans-serif 排版绘制：Ubuntu 上 Ubuntu Sans，中文字体按系统
@@ -307,6 +324,12 @@ GTK 3 时，同构建 GDK 打开 OpenGL 时 Home 页 PSS 约 78 MB，不打开�
 - **缩放**走 GTK 4：桌面按小数缩放时（Wayland 的小数缩放）取小数，否则取整数倍，来自
   `GDK_SCALE` 或桌面，加桌面文本缩放。
 - **mygo 年轻**（写作时 v1.0.0-beta.6，API 尚变）：版本锁 [`go.mod`](../../../mygo/go.mod)，页面跟现行版本。
+- **滚动容器用 kit 的。**mygo v1.0.0-beta.6 中，滚动容器里在视区外做出的盒子，所含内容变化后会保持旧尺寸，
+  滚入视区后压在后面的内容上（egoist/mygo#3112）；mygo 主分支自 egoist/mygo#3088 起已能正确排版，尚未发布。
+  `kit.ScrollView` 以缩放为 1 的姿态做出 mygo 的滚动容器，mygo 在此姿态下排版其中的全部内容，视区外的也不例外；
+  kit、桌面端页面与手机端屏幕的每个滚动容器都由它做出，三处各有一个测试在别处调用 `ui.ScrollView` 时失败。等 mygo 的某个
+  发布版能正确排版这样的盒子（`ui/kit` 里的哨兵测试会因此失败并提示），或 egoist/mygo#3112 随某个发布版修复而关闭时，
+  就去掉这一姿态。
 - **无障碍**走 GTK 4 的 `GtkAccessible`：mygo 把窗口的元素交给 GTK，GTK 经 `at-spi2-core` 的
   无障碍总线以 AT-SPI 提供它们，Orca 读窗口。GTK 4 不给非部件的元素 AT-SPI 的动作、可编辑文本、
   选择与表格，所以读屏器能读出一切，但按下、聚焦与输入只能经键盘。端到端场景经自动化插件读的是
