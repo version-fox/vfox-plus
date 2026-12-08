@@ -49,7 +49,7 @@ func (a *App) overviewPage(k kit.Ctx) {
 	has := em.installed.Select(func(r *resource[[]core.InstalledSdk]) bool { return r.Has })
 	kit.Pane(k, func() {
 		mui.Show(has, func() {
-			mui.ScrollView().Style(s.Grow(1)).Children(func() {
+			kit.ScrollView().Style(s.Grow(1)).Children(func() {
 				subtitle := func() string {
 					v := em.vfox.Get()
 					text := a.T("homeSubtitle", "version", orQuestionMark(v.Version, v.HasVersion))

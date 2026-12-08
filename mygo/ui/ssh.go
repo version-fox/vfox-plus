@@ -162,7 +162,7 @@ func (a *App) sshStatus(k kit.Ctx, model *state.EnvModel) {
 	type shape struct {
 		problem, ssh, editable bool
 	}
-	mui.ScrollView().Style(s.Grow(1)).Children(func() {
+	kit.ScrollView().Style(s.Grow(1)).Children(func() {
 		mui.DynamicOn(func() shape {
 			err, _ := a.sshProblem(model)
 			_, editable := a.mirror.settings.Get().SSHHost(model.ID())

@@ -80,7 +80,7 @@ func (a *App) settingsPage(k kit.Ctx) {
 		}
 	})
 	kit.Pane(k, func() {
-		mui.ScrollView().Style(s.Grow(1)).Children(func() {
+		kit.ScrollView().Style(s.Grow(1)).Children(func() {
 			kit.PageHeader(k, func() string { return a.T("navSettings") }, "", nil)
 			kit.ContentWidth(k, 840, func() {
 				mui.Column().Style(s.Padding(0, gapXL, gapXXL, gapXL)).Children(func() {

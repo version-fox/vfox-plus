@@ -81,7 +81,7 @@ func (a *App) systemPage(k kit.Ctx) {
 	model.System.Ensure()
 	selected := func() []foundSDK { return a.selectedFound(found(system.Get())) }
 	kit.Pane(k, func() {
-		mui.ScrollView().Style(s.Grow(1)).Children(func() {
+		kit.ScrollView().Style(s.Grow(1)).Children(func() {
 			back := func() {
 				kit.IconButton(k, func() kit.IconButtonSpec {
 					return kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: func() { a.showSdk("") }}
