@@ -806,6 +806,18 @@ func TestModelAppliesTheSettingsAgainWhenTheExecutableChanges(t *testing.T) {
 		current.VfoxExecutable = "/opt/vfox"
 		return current
 	})
+	// The vfox that worked stays ready until the probe of the new one says otherwise, so that the pages do not give way
+	// to a loading indicator (VfoxController.Check): the test waits for that probe, not for the availability, which is
+	// ready already. It waited for the availability and the executable, and looked at the calls before the probe had
+	// started, in 11 of 1,400 runs under the race detector.
+	waitFor(t, "the probe of the custom executable", func() bool {
+		for _, call := range runner.Calls("--version") {
+			if call.Executable == "/opt/vfox" {
+				return true
+			}
+		}
+		return false
+	})
 	waitFor(t, "the custom executable", func() bool {
 		executable, ok := model.Vfox.Executable()
 		return ok && executable == "/opt/vfox" && model.Vfox.Availability() == state.VfoxReady
