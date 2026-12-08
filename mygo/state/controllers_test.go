@@ -668,6 +668,95 @@ func TestModelStartsWithoutProbingVfox(t *testing.T) {
 	}
 }
 
+// onlyAt is a machine whose only vfox is the one at path, which the fake runner plays: the vfox that the application
+// starts with, which is looked for on the PATH, does not start. Where started is set, it is told when such a vfox is
+// started, which fails once held is closed, as on a slow machine.
+type onlyAt struct {
+	*testsupport.FakeProcessRunner
+	path          string
+	started, held chan struct{}
+}
+
+func (r onlyAt) Run(executable string, args []string, options core.ProcessOptions) (core.ProcessOutput, error) {
+	if executable == r.path {
+		return r.FakeProcessRunner.Run(executable, args, options)
+	}
+	if r.started != nil {
+		r.started <- struct{}{}
+		<-r.held
+	}
+	return core.ProcessOutput{}, &core.ProcessStartError{Executable: executable, Err: os.ErrNotExist}
+}
+
+// chosenVfoxWorkspace is a workspace, not started, whose settings name the vfox at /opt/vfox/vfox, which runner plays,
+// and that finds no other.
+func chosenVfoxWorkspace(t *testing.T, runner onlyAt) *state.Workspace {
+	t.Helper()
+	chosen := settings.DefaultSettings()
+	chosen.VfoxExecutable = runner.path
+	workspace := state.NewWorkspace(state.WorkspaceOptions{
+		Runner: runner, SettingsStore: settings.NewMemorySettingsStore(chosen), Environment: map[string]string{"HOME": "/home/u"},
+		Locator:      vfox.NewVfoxLocator(map[string]string{}, func(string) bool { return false }),
+		FindInstalls: fakemachine.None,
+	})
+	t.Cleanup(workspace.Dispose)
+	return workspace
+}
+
+// The first page of the window may need vfox before the settings are loaded: the window opens while Start reads them in
+// the background, and the page probes the vfox that the application starts with, which is not the one that the settings
+// name. Once Start has loaded them, the vfox that they name is what is probed: the page showed a vfox that was not
+// installed, else, until the person pressed Retry.
+func TestAProbeMadeBeforeTheSettingsWereLoadedIsMadeAgainWithTheirVfox(t *testing.T) {
+	runner := onlyAt{FakeProcessRunner: testsupport.FixtureRunner(), path: "/opt/vfox/vfox"}
+	workspace := chosenVfoxWorkspace(t, runner)
+	model := workspace.Local
+	model.Vfox.EnsureChecked()
+	if model.Vfox.Availability() != state.VfoxNotFound {
+		t.Fatalf("the vfox that the application starts with: %v", model.Vfox.Availability())
+	}
+	workspace.Start()
+	waitFor(t, "the vfox of the settings", func() bool { return model.Vfox.Availability() == state.VfoxReady })
+	if executable, _ := model.Vfox.Executable(); executable != runner.path || !model.Vfox.IsCustomExecutable() {
+		t.Errorf("executable %q", executable)
+	}
+	if version, _ := model.Vfox.Version(); version != "1.1.0" {
+		t.Errorf("version %q", version)
+	}
+}
+
+// A probe that runs while the settings are loaded, which name another vfox than the one that it runs, finds nothing of
+// the vfox that runs from then on: what it finds is not kept, and the page that waits for vfox does not tell for a moment
+// that the vfox of the settings is not installed.
+func TestAProbeThatTheSettingsOvertakeKeepsNothing(t *testing.T) {
+	runner := onlyAt{
+		FakeProcessRunner: testsupport.FixtureRunner(), path: "/opt/vfox/vfox", started: make(chan struct{}, 1), held: make(chan struct{}),
+	}
+	// The vfox of the settings answers after a while, in which a page would show what the probe before it kept.
+	runner.SlowDown("--version", 100*time.Millisecond)
+	workspace := chosenVfoxWorkspace(t, runner)
+	model := workspace.Local
+	var mu sync.Mutex
+	var seen []state.VfoxAvailability
+	model.Vfox.AddListener(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, model.Vfox.Availability())
+	})
+	go model.Vfox.EnsureChecked()
+	<-runner.started
+	workspace.Start()
+	close(runner.held)
+	waitFor(t, "the vfox of the settings", func() bool { return model.Vfox.Availability() == state.VfoxReady })
+	mu.Lock()
+	defer mu.Unlock()
+	for _, availability := range seen {
+		if availability != state.VfoxChecking && availability != state.VfoxReady {
+			t.Fatalf("the probe of the vfox before told %v: %v", availability, seen)
+		}
+	}
+}
+
 func TestModelLoadsTheInstalledSdksAfterTheFirstProbe(t *testing.T) {
 	model := startedModel(t, testsupport.FixtureRunner(), "/home/u")
 	if model.Vfox.Availability() != state.VfoxReady {

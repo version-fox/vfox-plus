@@ -227,6 +227,10 @@ type VfoxController struct {
 
 	mu           sync.Mutex
 	availability VfoxAvailability
+	// configurations counts the calls of Configure: a probe that one of them
+	// overtook is made again, of vfox as it runs since.
+	configurations int
+
 	// checks counts the probes that run or wait, and resets the calls of Reset:
 	// what was connected to or probed before the latest of them is not kept.
 	checks        int
@@ -487,6 +491,7 @@ func (c *VfoxController) Configure(preference settings.EnvironmentSettings) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.preference, c.custom, c.checked = preference, custom, false
+		c.configurations++
 		if c.connection != nil {
 			c.launchLocked()
 		} else {
@@ -510,6 +515,7 @@ func (c *VfoxController) Configure(preference settings.EnvironmentSettings) {
 	c.custom = custom
 	c.executable, c.hasExecutable = executable, executable != ""
 	c.checked = false
+	c.configurations++
 	c.mu.Unlock()
 }
 
@@ -560,20 +566,33 @@ func (c *VfoxController) Check() {
 }
 
 // probeAndKeep probes vfox and keeps what it found, unless the controller was
-// reset while it did.
+// reset while it did. A probe that a configuration overtook, such as that of the
+// settings as they are loaded, probed the vfox before it: it is made again, so
+// that what it keeps is of the vfox that runs.
 func (c *VfoxController) probeAndKeep() {
 	c.probing.Lock()
 	defer c.probing.Unlock()
 	c.mu.Lock()
-	resets := c.resets
-	c.mu.Unlock()
-	version, err := c.probe()
-	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.checks--
-	if c.resets != resets {
+	for {
+		resets, configurations := c.resets, c.configurations
+		c.mu.Unlock()
+		version, err := c.probe()
+		c.mu.Lock()
+		if c.resets == resets && c.configurations != configurations {
+			continue
+		}
+		c.checks--
+		if c.resets == resets {
+			c.keepLocked(version, err)
+		}
 		return
 	}
+}
+
+// keepLocked keeps what a probe found: the version of vfox, or why it cannot be
+// used. The caller holds c.mu.
+func (c *VfoxController) keepLocked(version string, err error) {
 	c.cli.SetVersion(version)
 	switch {
 	case err == nil && !vfox.IsSupportedVersion(version):
