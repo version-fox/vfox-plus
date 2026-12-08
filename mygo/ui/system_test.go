@@ -62,6 +62,8 @@ func TestTheSnackBarsKeepAboveTheToolbarOfASelection(t *testing.T) {
 	ta.item("Select java 21.0.4-ms")
 	ta.button("Link")
 	ta.until("the link", func() bool { return ta.ran("link flutter@3.38.5 /home/u/development/flutter") })
+	// The snack bar says so once the task has ended, which is after vfox ran, and later on a machine that is busy.
+	ta.until("the snack bar of the link", func() bool { return ta.text("Link flutter@3.38.5: done") })
 	ta.settle()
 	text := func(text string) *kit.Node {
 		t.Helper()
