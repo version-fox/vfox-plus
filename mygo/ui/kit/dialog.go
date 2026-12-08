@@ -255,7 +255,7 @@ func (d *dialogEntry) view(k Ctx) {
 				// The content scrolls where the window has not the room for it, and the title and the actions stay where a
 				// person can reach them: a window of 480 dp, the least that the application opens in, is shorter than the
 				// dialogs of the mirrors and of the pairing.
-				ui.ScrollView().Style(s.Margin(16, 0, 0, 0), s.Shrink(1)).Children(func() {
+				ScrollView().Style(s.Margin(16, 0, 0, 0), s.Shrink(1)).Children(func() {
 					ui.Column().Children(spec.Content)
 				})
 			}

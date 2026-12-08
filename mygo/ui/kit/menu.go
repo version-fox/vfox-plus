@@ -87,7 +87,7 @@ func Menu(k Ctx, anchor ui.Element, open *ui.Signal[bool], items func() []MenuIt
 		paints(k, panel, en, func(*ui.Painter, ui.Rect) { k.Env.PaintsAgain() }, nil)
 		pop.in(panel, originX, 0)
 		now := ui.NewMemoFunc(items, nil)
-		ui.ScrollView().Style(s.Shrink(1)).Children(func() {
+		ScrollView().Style(s.Shrink(1)).Children(func() {
 			ui.DynamicOn(func() int { return len(now.Get()) }, func(int) {
 				entries := ui.Untrack(now.Get)
 				focused := false
