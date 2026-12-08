@@ -33,8 +33,11 @@ ENV DEBIAN_FRONTEND=noninteractive
 # ubuntu-settings has the settings that Ubuntu sets over those of GNOME (the buttons of the title
 # bar, its fonts and themes, its wallpaper), and the Yaru themes of GTK, of the icons and of the shell
 # are the ones that those settings name; a system bus, which the shell looks for, and the session
-# bus and dconf that its settings use; the software drivers of Mesa that mutter draws with; and what
-# the application loads: GTK 4, fontconfig and the fonts (the icon in the tray needs no library of its own).
+# bus and dconf that its settings use; the software drivers of Mesa that mutter draws with; the
+# settings portal (xdg-desktop-portal, with the backend of GTK, which reads the settings of the
+# session), through which GTK 4 on Wayland takes the theme, the fonts and the style of the desktop:
+# without it GTK 4 takes its own defaults, where GTK 3 read the settings itself; and what the
+# application loads: GTK 4, fontconfig and the fonts (the icon in the tray needs no library of its own).
 RUN if [ -n "$UBUNTU_MIRROR" ]; then \
       sed -i "s|http://archive.ubuntu.com/ubuntu/|$UBUNTU_MIRROR|g; s|http://security.ubuntu.com/ubuntu/|$UBUNTU_MIRROR|g" /etc/apt/sources.list.d/ubuntu.sources; \
     fi \
@@ -45,6 +48,7 @@ RUN if [ -n "$UBUNTU_MIRROR" ]; then \
       dbus dbus-bin dbus-daemon dbus-user-session dbus-x11 \
       dconf-gsettings-backend dconf-service gsettings-desktop-schemas adwaita-icon-theme accountsservice \
       libgl1-mesa-dri libegl1 libgles2 mesa-vulkan-drivers \
+      xdg-desktop-portal xdg-desktop-portal-gtk \
       libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk \
       xdg-utils ca-certificates procps \
  && rm -rf /var/lib/apt/lists/* \

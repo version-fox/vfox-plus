@@ -9,7 +9,7 @@
 | --- | --- |
 | [`base.Dockerfile`](../../../shared/sandbox/base.Dockerfile) | 基础镜像：Ubuntu 26.04、虚拟显示器、字体、Debian 打包工具、锁定的 vfox 与非特权用户 `tester` |
 | [`../../mygo/sandbox/Dockerfile`](../../../mygo/sandbox/Dockerfile) | 应用的沙箱镜像，基于基础镜像：GTK 4、锁定版本的 Go 与 golangci-lint |
-| [`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile) | 没有屏幕的 GNOME Shell（Ubuntu 的，带它的 AppIndicator 扩展、Yaru 主题与 Ubuntu 会话的设置）与非特权用户 `tester` 的镜像，`vfxtool gnome-session` 在其中运行托盘图标的端到端场景（CI 的 `tray-gnome` 任务），`vfxtool sandbox screenshots` 在其中拍文档的图。它不是实现的沙箱镜像：由 `vfxtool sandbox screenshots` 构建，构建产物与 vfxtool 以挂载方式放进去 |
+| [`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile) | 没有屏幕的 GNOME Shell（Ubuntu 的，带它的 AppIndicator 扩展、Yaru 主题、Ubuntu 会话的设置，以及 GTK 4 经由取得这些设置的设置门户）与非特权用户 `tester` 的镜像，`vfxtool gnome-session` 在其中运行托盘图标的端到端场景（CI 的 `tray-gnome` 任务），`vfxtool sandbox screenshots` 在其中拍文档的图。它不是实现的沙箱镜像：由 `vfxtool sandbox screenshots` 构建，构建产物与 vfxtool 以挂载方式放进去 |
 | [`../tooling/internal/sandbox`](../../../shared/tooling/internal/sandbox) | 宿主侧（`vfxtool sandbox`）：构建镜像、在容器跑任务、跑安装测试 |
 | [`../tooling/internal/runtask`](../../../shared/tooling/internal/runtask) | 容器侧（`vfxtool runtask`）：复制仓库、以 `tester` 跑命令、发布结果、启动虚拟显示器、冒烟测试与安装测试包 |
 
