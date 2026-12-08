@@ -34,7 +34,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # bar, its fonts and themes, its wallpaper), and the Yaru themes of GTK, of the icons and of the shell
 # are the ones that those settings name; a system bus, which the shell looks for, and the session
 # bus and dconf that its settings use; the software drivers of Mesa that mutter draws with; and what
-# the application loads: GTK 3, the library of the icon in the tray, fontconfig and the fonts.
+# the application loads: GTK 4, fontconfig and the fonts (the icon in the tray needs no library of its own).
 RUN if [ -n "$UBUNTU_MIRROR" ]; then \
       sed -i "s|http://archive.ubuntu.com/ubuntu/|$UBUNTU_MIRROR|g; s|http://security.ubuntu.com/ubuntu/|$UBUNTU_MIRROR|g" /etc/apt/sources.list.d/ubuntu.sources; \
     fi \
@@ -45,7 +45,7 @@ RUN if [ -n "$UBUNTU_MIRROR" ]; then \
       dbus dbus-bin dbus-daemon dbus-user-session dbus-x11 \
       dconf-gsettings-backend dconf-service gsettings-desktop-schemas adwaita-icon-theme accountsservice \
       libgl1-mesa-dri libegl1 libgles2 mesa-vulkan-drivers \
-      libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk \
+      libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk \
       xdg-utils ca-certificates procps \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --shell /bin/bash tester

@@ -61,7 +61,7 @@ FROM --platform=linux/amd64 mcr.microsoft.com/devcontainers/base:ubuntu26.04@sha
 ARG UBUNTU_MIRROR=
 
 # The packages of LINUX_PACKAGES in .github/workflows/mygo.yml (a C compiler
-# for the race detector, GTK 3 and the fonts that the application loads, a
+# for the race detector, GTK 4 and the fonts that the application loads, a
 # virtual display, lintian and desktop-file-utils for the .deb), and file, the
 # one tool of a shell in a repository that the base does not have.
 RUN <<EOF
@@ -72,7 +72,7 @@ if [ -n "$UBUNTU_MIRROR" ]; then
 fi
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-  build-essential libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk \
+  build-essential libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk \
   xvfb xauth dbus-x11 lintian desktop-file-utils file
 rm -rf /var/lib/apt/lists/*
 EOF

@@ -15,8 +15,10 @@
 # limitations under the License.
 
 # The sandbox of the mygo implementation: the shared base image (see
-# shared/sandbox) with GTK 3, which mygo loads at run time (the application needs
-# no development files and no C compiler), and a pinned Go and golangci-lint.
+# shared/sandbox) with GTK 4, which mygo loads at run time (the application needs
+# no development files and no C compiler), and a pinned Go and golangci-lint. As
+# on the runners of CI, nothing is added for a GPU (no driver of Vulkan): mygo
+# draws on the processor, and has GTK draw with Cairo.
 # The C compiler is only there for the race detector of the unit tests. There is
 # no desktop here: the pictures of the documentation are taken as Ubuntu 26.04
 # draws a window, in the GNOME Shell of shared/sandbox/gnome.Dockerfile, and this
@@ -47,7 +49,7 @@ if [ -n "$UBUNTU_MIRROR" ]; then
 fi
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-  libgtk-3-0t64 fontconfig libgl1-mesa-dri libegl1 libgles2 \
+  libgtk-4-1 fontconfig \
   gcc libc6-dev
 rm -rf /var/lib/apt/lists/*
 EOF

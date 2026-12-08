@@ -73,12 +73,13 @@ concurrency:
 env:
   # Packages needed to build and run mygo applications on Linux: nothing to
   # build with (mygo needs no C compiler, and only the race detector of the tests
-  # needs one), and GTK 3 to run, which mygo loads when it starts. The icon in the
-  # tray needs no library: the application speaks to the panel of the desktop over
-  # the session bus.
+  # needs one), and GTK 4 to run, which mygo loads when it starts. Nothing for a
+  # GPU (no driver of Vulkan): the runners have none, and mygo draws on the
+  # processor there and has GTK draw with Cairo. The icon in the tray needs no
+  # library: the application speaks to the panel of the desktop over the session bus.
   # Fontconfig and the fonts are what the interface looks up.
   LINUX_PACKAGES: >-
-    build-essential libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk
+    build-essential libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk
     xvfb xauth dbus-x11 lintian desktop-file-utils
 
 jobs:
@@ -1044,11 +1045,11 @@ jobs:
             mygo/go.sum
             shared/tooling/go.sum
       - name: Install the Linux packages
-        # The application is a desktop application: it needs GTK 3 and a display, which
+        # The application is a desktop application: it needs GTK 4 and a display, which
         # the virtual one of xvfb gives, even to have its window drawn.
         uses: ./.github/actions/install-linux-packages
         with:
-          packages: libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk xvfb xauth dbus-x11
+          packages: libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk xvfb xauth dbus-x11
       - name: Prepare the embedded assets
         uses: ./.github/actions/prepare-assets
       - name: Build the end-to-end build of the application
@@ -1164,8 +1165,8 @@ jobs:
         # runs in the container below, which has what it loads.
         run: '"$RUNNER_TEMP/vfxtool" build --e2e --root mygo "$RUNNER_TEMP/vfox-plus-e2e"'
       - name: Build the image of a GNOME Shell with no screen
-        # Ubuntu's GNOME Shell and its AppIndicator extension, the library of the icon, and an
-        # ordinary user (shared/sandbox/gnome.Dockerfile). Its packages come from Azure's mirror of
+        # Ubuntu's GNOME Shell and its AppIndicator extension, GTK 4 and the fonts that the application
+        # loads, and an ordinary user (shared/sandbox/gnome.Dockerfile). Its packages come from Azure's mirror of
         # the Ubuntu archive: the archive itself stalled the download until the job's 40 minutes ran
         # out (run 45154694636, 2026-11-23).
         run: docker build --build-arg UBUNTU_MIRROR=http://azure.archive.ubuntu.com/ubuntu/ --tag vfox-plus-gnome --file shared/sandbox/gnome.Dockerfile shared/sandbox
@@ -1202,11 +1203,11 @@ jobs:
             mygo/go.sum
             shared/tooling/go.sum
       - name: Install the Linux packages
-        # The application is a desktop application: it needs GTK 3 and a display, which the virtual one
+        # The application is a desktop application: it needs GTK 4 and a display, which the virtual one
         # of xvfb gives, even to have its window drawn. The gateway is not: it is the image.
         uses: ./.github/actions/install-linux-packages
         with:
-          packages: libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk xvfb xauth dbus-x11
+          packages: libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk xvfb xauth dbus-x11
       - name: Prepare the embedded assets
         uses: ./.github/actions/prepare-assets
       - name: Build the end-to-end build of the application
