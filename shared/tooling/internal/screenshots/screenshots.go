@@ -59,10 +59,13 @@ func (c shooter) shot(s *appsession.Session, name string) {
 	c.parkPointer(s)
 	s.Settle()
 	s.Pause(1500 * time.Millisecond)
-	if err := c.take(s.Home, filepath.Join(c.dir, name+".png")); err != nil {
+	taken, err := c.take(s.Home, filepath.Join(c.dir, name+".png"))
+	if err != nil {
 		s.Fail("capture screenshot %s: %v", name, err)
 	}
-	fmt.Println(name + ".png")
+	if taken {
+		fmt.Println(name + ".png")
+	}
 }
 
 // A run of the application: what the fake vfox plays (its environment), the

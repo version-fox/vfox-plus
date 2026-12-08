@@ -22,7 +22,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -32,33 +31,48 @@ import (
 // picture of its screen (org.gnome.Shell.Screenshot).
 type shell struct {
 	conn *dbus.Conn
-	// dark is whether the style of the desktop is the dark one: the session starts in the light one.
-	dark bool
+	// isDark is whether the style of the desktop is the dark one, which the session started in.
+	isDark bool
 }
 
-// openShell connects to the shell of the session, and checks that the session is the one that the pictures are made for
-// (see SessionArguments): the settings that it is started with are in effect, and the shell answers as one in unsafe mode does.
+// openShell connects to the shell of the session, and checks that the session is one that the pictures are made for
+// (see SessionArguments): the settings that it is started with are in effect, with those of the light style or of the dark
+// one, and the shell answers as one in unsafe mode does.
 func openShell() (screen, error) {
 	for _, setting := range sessionSettings {
-		out, err := exec.Command("gsettings", "get", setting[0], setting[1]).CombinedOutput() //nolint:gosec // The settings of the pictures.
-		if err != nil {
-			return nil, fmt.Errorf("read %s %s: %w\n%s%s", setting[0], setting[1], err, strings.TrimSpace(string(out)), notMade)
+		if err := hasSetting(setting); err != nil {
+			return nil, err
 		}
-		// gsettings says the type of a number: `uint32 0`.
-		if got := strings.TrimPrefix(strings.TrimSpace(string(out)), "uint32 "); got != setting[2] {
-			return nil, fmt.Errorf("%s %s is %s, not %s%s", setting[0], setting[1], got, setting[2], notMade)
+	}
+	dark := hasSetting(darkStyle[0]) == nil
+	for _, setting := range styleSettings(dark) {
+		if err := hasSetting(setting); err != nil {
+			return nil, err
 		}
 	}
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return nil, fmt.Errorf("connect to the session bus: %w", err)
 	}
-	sh := &shell{conn: conn}
+	sh := &shell{conn: conn, isDark: dark}
 	if _, err := sh.eval("Main.overview.hide()"); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("%w%s", err, notMade)
 	}
 	return sh, nil
+}
+
+// hasSetting checks that the session has the setting, with the value of the pictures.
+func hasSetting(setting [3]string) error {
+	out, err := exec.Command("gsettings", "get", setting[0], setting[1]).CombinedOutput() //nolint:gosec // The settings of the pictures.
+	if err != nil {
+		return fmt.Errorf("read %s %s: %w\n%s%s", setting[0], setting[1], err, strings.TrimSpace(string(out)), notMade)
+	}
+	// gsettings says the type of a number: `uint32 0`.
+	if got := strings.TrimPrefix(strings.TrimSpace(string(out)), "uint32 "); got != setting[2] {
+		return fmt.Errorf("%s %s is %s, not %s%s", setting[0], setting[1], got, setting[2], notMade)
+	}
+	return nil
 }
 
 // notMade says what to do when the session is not the one that the pictures are taken in.
@@ -118,30 +132,11 @@ func (sh *shell) capture(area rect, file string) error {
 	return nil
 }
 
-// styleDelay is how long the windows and the wallpaper take to be drawn in a style that the desktop has changed to.
-const styleDelay = time.Second
-
-func (sh *shell) style(dark bool) error {
-	if dark == sh.dark {
-		return nil
-	}
-	settings := lightStyle
-	if dark {
-		settings = darkStyle
-	}
-	for _, setting := range settings {
-		if out, err := exec.Command("gsettings", "set", setting[0], setting[1], setting[2]).CombinedOutput(); err != nil { //nolint:gosec // The settings of the styles.
-			return fmt.Errorf("set %s %s: %w\n%s", setting[0], setting[1], err, strings.TrimSpace(string(out)))
-		}
-	}
-	sh.dark = dark
-	time.Sleep(styleDelay)
-	return nil
-}
+func (sh *shell) dark() bool { return sh.isDark }
 
 // link makes the database of the settings of the user of the session (dconf's) that of the home directory too, with a link
-// where dconf looks for it. The application runs with a home directory of its own, so it would else read none of them, and be
-// told of none of the changes that a picture asks for, such as that of the style, as a program of the session is.
+// where dconf looks for it. The application runs with a home directory of its own, so what of it reads the settings itself,
+// and not through the settings portal of the session, would else read none of them.
 func (sh *shell) link(home string) error {
 	config, err := os.UserConfigDir()
 	if err != nil {

@@ -639,7 +639,9 @@ func (s *session) ensureGnomeImage() error {
 // screenshots-build). The pictures are taken in the image of the GNOME Shell, which sees the repository, for the output of
 // vfox that the fake plays, and the build, and has no network: vfxtool gnome-session starts the shell with a monitor that
 // shows the tallest window whole and the settings that the pictures need (screenshots.SessionArguments), and vfxtool
-// screenshots drives the application in it.
+// screenshots drives the application in it. It does so twice, in a session in the light style of the desktop and in one in
+// the dark style, each of which takes the pictures of its style: GTK 4 draws a window with no theme once the style
+// changes while it is open.
 func (s *session) pictures() error {
 	if err := s.ensureGnomeImage(); err != nil {
 		return err
@@ -658,18 +660,20 @@ func (s *session) pictures() error {
 	if err != nil {
 		return err
 	}
-	args := []string{"--rm", "--network", "none",
-		"--volume", s.repo + ":/src:ro",
-		"--volume", filepath.Join(s.results, "screenshots-build") + ":/build:ro",
-		"--volume", results + ":/out",
-		"--workdir", "/src",
-	}
-	args = append(args, s.config.runOptions...)
-	args = append(args, image, "/build/vfxtool", "gnome-session")
-	args = append(args, screenshots.SessionArguments()...)
-	args = append(args, "/build/vfxtool", "screenshots", "/out", "/build/vfox-plus-e2e")
-	if err := docker(append([]string{"run"}, args...)...); err != nil {
-		return err
+	for _, dark := range []bool{false, true} {
+		args := []string{"--rm", "--network", "none",
+			"--volume", s.repo + ":/src:ro",
+			"--volume", filepath.Join(s.results, "screenshots-build") + ":/build:ro",
+			"--volume", results + ":/out",
+			"--workdir", "/src",
+		}
+		args = append(args, s.config.runOptions...)
+		args = append(args, image, "/build/vfxtool", "gnome-session")
+		args = append(args, screenshots.SessionArguments(dark)...)
+		args = append(args, "/build/vfxtool", "screenshots", "/out", "/build/vfox-plus-e2e")
+		if err := docker(append([]string{"run"}, args...)...); err != nil {
+			return err
+		}
 	}
 	if made, _ := filepath.Glob(filepath.Join(results, "*.png")); len(made) == 0 {
 		return fmt.Errorf("no pictures in %s", results)

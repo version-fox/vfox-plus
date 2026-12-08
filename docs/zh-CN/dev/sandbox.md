@@ -36,8 +36,8 @@
 - `deps` 任务联网把依赖下载到 Docker 卷（Go 模块缓存与图标的 npm 包）；检查、测试与构建断网跑
   （`--network none`）。
 - 文档的图不在那个没有桌面的镜像里拍：`vfxtool sandbox screenshots` 先在其中构建端到端应用与静态的
-  `vfxtool`（任务 `screenshots-build`，与其他任务一样断网），再在 `gnome.Dockerfile` 的容器里拍；该容器只读
-  地看到仓库与构建产物，没有网络，图写到 `dist/sandbox/mygo/screenshots/`（见[截图](contributing.md#截图)）。
+  `vfxtool`（任务 `screenshots-build`，与其他任务一样断网），再在 `gnome.Dockerfile` 的容器里拍，桌面的浅色样式与
+  深色样式各一个容器；容器只读地看到仓库与构建产物，没有网络，图写到 `dist/sandbox/mygo/screenshots/`（见[截图](contributing.md#截图)）。
   `vfxtool sandbox clean` 也会删除这个镜像。
 - 安装测试把 `.deb` 装入干净 `ubuntu:26.04` 容器，下载声明的依赖，在此启动应用：
   GUI 工具包部分库运行时加载，`ldd` 看不见，只有干净系统能证明依赖完备。

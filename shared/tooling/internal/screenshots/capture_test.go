@@ -99,34 +99,39 @@ func TestTheWindowsOfThePicturesFitTheScreen(t *testing.T) {
 }
 
 func TestTheSessionOfThePicturesIsMadeBySettingsOfGNOMEAndTheSizeOfTheMonitor(t *testing.T) {
-	args := SessionArguments()
-	if len(args) < 4 || args[0] != "--extension" || args[1] != "none" || args[2] != "--monitor" || args[3] != Screen {
-		t.Fatalf("the arguments are %q", args)
-	}
-	var settings []string
-	for i := 4; i < len(args); i += 2 {
-		if args[i] != "--set" {
-			t.Fatalf("%q is not a setting, in %q", args[i], args)
+	for _, dark := range []bool{false, true} {
+		args := SessionArguments(dark)
+		if len(args) < 4 || args[0] != "--extension" || args[1] != "none" || args[2] != "--monitor" || args[3] != Screen {
+			t.Fatalf("the arguments are %q", args)
 		}
-		settings = append(settings, args[i+1])
-	}
-	if len(settings) != len(sessionSettings) {
-		t.Fatalf("the session is made with %q, not with the %d settings", settings, len(sessionSettings))
-	}
-	seen := map[string]bool{}
-	for i, setting := range sessionSettings {
-		key := setting[0] + " " + setting[1]
-		if !strings.HasPrefix(setting[0], "org.gnome.") || setting[1] == "" || setting[2] == "" || seen[key] || settings[i] != setting[0]+":"+setting[1]+"="+setting[2] {
-			t.Errorf("the setting %q is not a value of a key of GNOME, is set twice, or is passed as %q", setting, settings[i])
+		var settings []string
+		for i := 4; i < len(args); i += 2 {
+			if args[i] != "--set" {
+				t.Fatalf("%q is not a setting, in %q", args[i], args)
+			}
+			settings = append(settings, args[i+1])
 		}
-		seen[key] = true
-	}
-	// What the pictures rely on: no banner over a window, no animation caught half way, and a window that is not maximized.
-	for _, key := range []string{
-		"org.gnome.desktop.notifications show-banners", "org.gnome.desktop.interface enable-animations", "org.gnome.mutter auto-maximize",
-	} {
-		if !seen[key] {
-			t.Errorf("the session is not set up with %s", key)
+		all := append(slices.Clone(sessionSettings), styleSettings(dark)...)
+		if len(settings) != len(all) {
+			t.Fatalf("the session is made with %q, not with the %d settings", settings, len(all))
+		}
+		seen := map[string]bool{}
+		for i, setting := range all {
+			key := setting[0] + " " + setting[1]
+			if !strings.HasPrefix(setting[0], "org.gnome.") || setting[1] == "" || setting[2] == "" || seen[key] || settings[i] != setting[0]+":"+setting[1]+"="+setting[2] {
+				t.Errorf("the setting %q is not a value of a key of GNOME, is set twice, or is passed as %q", setting, settings[i])
+			}
+			seen[key] = true
+		}
+		// What the pictures rely on: no banner over a window, no animation caught half way, a window that is not maximized,
+		// and the style of the desktop, which the session starts in.
+		for _, key := range []string{
+			"org.gnome.desktop.notifications show-banners", "org.gnome.desktop.interface enable-animations", "org.gnome.mutter auto-maximize",
+			"org.gnome.desktop.interface gtk-theme", "org.gnome.desktop.interface color-scheme",
+		} {
+			if !seen[key] {
+				t.Errorf("the session (dark %v) is not set up with %s", dark, key)
+			}
 		}
 	}
 }
@@ -159,7 +164,9 @@ func TestTheCompactWindowHidesTheEmblemOfTheWallpaper(t *testing.T) {
 	}
 }
 
-func TestTheStylesOfTheDesktopAreThoseOfUbuntuAndTheSessionStartsInTheLightOne(t *testing.T) {
+// The styles are those of Ubuntu, and a session of the pictures starts in one of them and in nothing of the other: GTK 4 draws
+// a window with no theme once the style changes while it is open, so no session changes it.
+func TestTheStylesOfTheDesktopAreThoseOfUbuntuAndEachSessionStartsInOne(t *testing.T) {
 	for name, c := range map[string]struct {
 		style       [][3]string
 		theme, mode string
@@ -172,38 +179,54 @@ func TestTheStylesOfTheDesktopAreThoseOfUbuntuAndTheSessionStartsInTheLightOne(t
 			t.Errorf("the %s style is %q, want %q", name, c.style, want)
 		}
 	}
-	for _, setting := range lightStyle {
-		if !slices.Contains(sessionSettings, setting) {
-			t.Errorf("the session does not start in the light style: %q is not among its settings", setting)
+	for _, dark := range []bool{false, true} {
+		args := strings.Join(SessionArguments(dark), " ")
+		for _, setting := range styleSettings(dark) {
+			if !strings.Contains(args, setting[0]+":"+setting[1]+"="+setting[2]) {
+				t.Errorf("the session (dark %v) does not start in its style: %q is not among its settings %s", dark, setting, args)
+			}
+		}
+		for _, setting := range styleSettings(!dark) {
+			if strings.Contains(args, setting[0]+":"+setting[1]+"="+setting[2]) {
+				t.Errorf("the session (dark %v) is set to the other style as well: %q is among its settings %s", dark, setting, args)
+			}
+		}
+	}
+	for _, setting := range append(slices.Clone(lightStyle), darkStyle...) {
+		if slices.ContainsFunc(sessionSettings, func(s [3]string) bool { return s[0] == setting[0] && s[1] == setting[1] }) {
+			t.Errorf("the settings of every session set %s %s, which the style sets", setting[0], setting[1])
 		}
 	}
 }
 
-// A picture of the application in the dark theme is taken in the dark style of the desktop, whose title bar is dark, and one of
-// the application in any other theme in the light style, before the capture.
-func TestAPictureIsTakenInTheStyleOfTheDesktopThatGoesWithTheThemeOfTheApplication(t *testing.T) {
+// A session in the dark style of the desktop, whose title bar is dark, takes the pictures of the application in the dark
+// theme, and a session in the light style those of the application in any other theme. The other pictures are left to the
+// session of the other style, and the screen is not asked for them.
+func TestAPictureIsTakenInTheSessionOfTheStyleThatGoesWithTheThemeOfTheApplication(t *testing.T) {
 	quick(t)
 	work := rect{Y: 32, Width: 1440, Height: 1268}
 	window := shellWindow{Title: "vfox+", Focus: true, Frame: rect{X: 100, Y: 100, Width: 1000, Height: 800}}
-	for theme, want := range map[string][]string{
-		"dark":   {"style dark", "capture"},
-		"light":  {"style light", "capture"},
-		"system": {"style light", "capture"},
-		"":       {"style light", "capture"},
-	} {
-		home := t.TempDir()
-		if err := os.MkdirAll(appsession.SettingsDir(home), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(appsession.SettingsDir(home), "settings.json"), []byte(`{"language":"english","theme":"`+theme+`"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		sh := &fakeScreen{layouts: []layout{{Work: work, Windows: []shellWindow{window}}}}
-		if err := (shooter{dir: t.TempDir(), screen: sh}).take(home, "/out/x.png"); err != nil {
-			t.Fatalf("theme %q: %v", theme, err)
-		}
-		if !slices.Equal(sh.events, want) {
-			t.Errorf("theme %q: the screen was asked %q, want %q", theme, sh.events, want)
+	for _, dark := range []bool{false, true} {
+		for theme, inDark := range map[string]bool{"dark": true, "light": false, "system": false, "": false} {
+			home := t.TempDir()
+			if err := os.MkdirAll(appsession.SettingsDir(home), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(appsession.SettingsDir(home), "settings.json"), []byte(`{"language":"english","theme":"`+theme+`"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sh := &fakeScreen{isDark: dark, layouts: []layout{{Work: work, Windows: []shellWindow{window}}}}
+			taken, err := (shooter{dir: t.TempDir(), screen: sh}).take(home, "/out/x.png")
+			if err != nil {
+				t.Fatalf("theme %q, dark %v: %v", theme, dark, err)
+			}
+			var want []string
+			if inDark == dark {
+				want = []string{"capture"}
+			}
+			if taken != (inDark == dark) || !slices.Equal(sh.events, want) {
+				t.Errorf("theme %q in a session of the dark style %v: taken %v and the screen was asked %q, want %q", theme, dark, taken, sh.events, want)
+			}
 		}
 	}
 }
@@ -292,7 +315,9 @@ type fakeScreen struct {
 	captured []rect
 	files    []string
 	fail     error
-	// events are what the screen was asked to do, in order: "style dark", "style light" and "capture".
+	// isDark is the style of the desktop that the session is in.
+	isDark bool
+	// events are what the screen was asked to do, in order: "capture".
 	events []string
 	linked []string
 }
@@ -312,10 +337,7 @@ func (f *fakeScreen) capture(area rect, file string) error {
 	return nil
 }
 
-func (f *fakeScreen) style(dark bool) error {
-	f.events = append(f.events, map[bool]string{true: "style dark", false: "style light"}[dark])
-	return nil
-}
+func (f *fakeScreen) dark() bool { return f.isDark }
 
 func (f *fakeScreen) link(home string) error {
 	f.linked = append(f.linked, home)

@@ -444,11 +444,14 @@ account, and linked.
 into `dist/sandbox/mygo/screenshots/`, reproducibly, as Ubuntu 26.04 draws a window: in
 GNOME Shell 50, which runs with no screen in a container of
 [`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile), with the settings of the Ubuntu
-session (the package `ubuntu-settings`) and its Yaru themes. On Wayland the window has the title bar that
+session (the package `ubuntu-settings`) and its Yaru themes, which GTK 4 takes through the settings portal of the
+session, as on Ubuntu. On Wayland the window has the title bar that
 GTK draws, with the buttons that Ubuntu puts in it (minimize, maximize and close: `button-layout` is
 `:minimize,maximize,close`) and its shadow, over the default wallpaper of Ubuntu. A picture of the dark theme
 is taken with the desktop in its dark style (the GTK theme `Yaru-dark`, the color scheme `prefer-dark`), so its title
-bar is dark, and so is the wallpaper; the style goes back when the application is in the light theme again.
+bar is dark, and so is the wallpaper. GTK 4 draws a window with no theme at all once the style changes while the window
+is open, so the pictures are taken in two sessions, one that starts in the light style and one that starts in the dark
+style, which run the same scenarios: each takes the pictures of its style, and leaves the others to the other.
 
 The end-to-end build and a static `vfxtool` are built in the sandbox image (the task `screenshots-build`). The container
 of the shell, which has no network, runs `vfxtool gnome-session` with the monitor and the settings that the pictures

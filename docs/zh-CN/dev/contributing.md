@@ -261,10 +261,12 @@ vfox 变化时用 `vfxtool capture` 重抓夹具，按
 **桌面应用。** `vfxtool sandbox screenshots` 可复现地把图渲染到
 `dist/sandbox/mygo/screenshots/`，画出 Ubuntu 26.04 里窗口的样子：在
 [`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile) 的容器里跑一个没有屏幕的 GNOME Shell 50，
-带 Ubuntu 会话的设置（软件包 `ubuntu-settings`）与 Yaru 主题。在 Wayland 上，窗口有 GTK 画的标题栏，
+带 Ubuntu 会话的设置（软件包 `ubuntu-settings`）与 Yaru 主题，GTK 4 和在 Ubuntu 上一样经会话的设置门户取得它们。
+在 Wayland 上，窗口有 GTK 画的标题栏，
 栏里是 Ubuntu 放进去的按钮（最小化、最大化与关闭：`button-layout` 是 `:minimize,maximize,close`），
 还有阴影，背景是 Ubuntu 的默认壁纸。深色主题的图在桌面处于深色样式时拍（GTK 主题 `Yaru-dark`，配色方案
-`prefer-dark`），所以标题栏是深色的，壁纸也是；应用回到浅色主题后，样式随之切回。
+`prefer-dark`），所以标题栏是深色的，壁纸也是。窗口开着时样式一变，GTK 4 就不带任何主题地画窗口，所以图在两个会话里拍：
+一个以浅色样式启动，一个以深色样式启动，两者跑同样的场景，各自只拍自己样式的图，其余的留给另一个。
 
 端到端构建与静态的 `vfxtool` 在沙箱镜像里构建（任务 `screenshots-build`）。没有网络的 Shell 容器先用图所需的显示器与设置运行
 `vfxtool gnome-session`（见

@@ -52,8 +52,9 @@ it.
 - The pictures of the documentation are not taken in that image, which has no
   desktop. `vfxtool sandbox screenshots` builds the end-to-end application and a
   static `vfxtool` in it (the task `screenshots-build`, offline like the others),
-  and takes the pictures in a container of `gnome.Dockerfile`, which sees the
-  repository and the build read-only, has no network and writes the pictures to
+  and takes the pictures in containers of `gnome.Dockerfile`, one for the light
+  style of the desktop and one for the dark style, which see the
+  repository and the build read-only, have no network and write the pictures to
   `dist/sandbox/mygo/screenshots/` (see [Screenshots](contributing.md#screenshots)).
   `vfxtool sandbox clean` deletes that image too.
 - The installation test installs the `.deb` into a clean `ubuntu:26.04`
