@@ -43,7 +43,7 @@ func (r *Root) taskPage(k kit.Ctx, page app.Page) {
 		task, _ := res.Value()
 		return task
 	}, func(a, b remote.Task) bool { return reflect.DeepEqual(a, b) })
-	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+	kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(16, 16, 24, 16), s.Gap(12)).Children(func() {
 			ui.Show(func() bool { return partOf(res.Get()) == partReady }, func() {
 				kit.Label(k, func() string { return taskTitle(task.Get()) }, kit.Emph(kit.TitleLarge), cs.OnSurface, kit.Breakable())

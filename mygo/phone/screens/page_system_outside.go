@@ -131,7 +131,7 @@ func (r *Root) systemListed(k kit.Ctx, value func() remote.System, problems func
 	groups := func() []systemGroup { return shown.Get().groups }
 	busy := r.systemBusyNow
 	ui.Column().Style(mygostyle.Grow(1), mygostyle.Shrink(1)).Children(func() {
-		ui.ScrollView().Style(mygostyle.Grow(1), mygostyle.Shrink(1)).Children(func() {
+		kit.ScrollView().Style(mygostyle.Grow(1), mygostyle.Shrink(1)).Children(func() {
 			ui.Column().Style(mygostyle.Padding(0, 16, 24, 16), mygostyle.Gap(8)).Children(func() {
 				kit.Label(k, msg("systemSubtitle"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(mygostyle.Margin(0, 16))
 				ui.Show(func() bool { return len(sources()) > 1 }, func() {

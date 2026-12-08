@@ -84,7 +84,7 @@ func (r *Root) sdkOptions(k kit.Ctx, data sdkData) {
 	}, func(a, b remote.Profile) bool { return reflect.DeepEqual(a, b) })
 	variableLimit := ui.NewSignal(sdkPageSize)
 	aliasLimit := ui.NewSignal(sdkPageSize)
-	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+	kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 24, 16), s.Gap(8)).Children(func() {
 			ui.Show(func() bool { return len(profile.Get().Variables) > 0 }, func() {
 				r.sdkVariables(k, data.name, func() []remote.Variable { return profile.Get().Variables }, variableLimit)

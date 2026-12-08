@@ -130,7 +130,7 @@ func (r *Root) pluginsList(k kit.Ctx, st *pluginsState, shown func() []remote.Av
 		return names
 	}
 	rest := func() int { return len(shown()) - min(len(shown()), st.limit.Get()) }
-	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+	kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 16, 16), s.Gap(12)).Children(func() {
 			ui.For(names, func(name string) string { return name }, func(name string) {
 				plugin := itemOf(shown, func(p remote.AvailablePlugin) string { return p.Name }, name)

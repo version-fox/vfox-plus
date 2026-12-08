@@ -79,7 +79,7 @@ func (r *Root) overviewTab(k kit.Ctx) {
 	})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		r.overviewHeader(k, data, down)
-		ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 			ui.Column().Style(s.Padding(0, 16, 24, 16)).Children(func() {
 				r.overviewActivity(k, data, tasks.Get)
 				ui.Show(down, func() {

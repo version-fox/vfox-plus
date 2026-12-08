@@ -110,7 +110,7 @@ func (r *Root) logShown(k kit.Ctx, text func() string) {
 		}, func() {
 			// The log follows its end, unless the user has scrolled up from it.
 			followEnd(scroll, func() string { return tail.Get().output })
-			ui.ScrollView().TrackScroll(scroll).Style(s.Grow(1), s.Shrink(1), s.Padding(0, 16, 16, 16)).Children(func() {
+			kit.ScrollView().TrackScroll(scroll).Style(s.Grow(1), s.Shrink(1), s.Padding(0, 16, 16, 16)).Children(func() {
 				kit.Label(k, func() string { return tail.Get().output }, kit.Type(kit.BodySmall), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
 			})
 		})

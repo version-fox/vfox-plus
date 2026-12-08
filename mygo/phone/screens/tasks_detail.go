@@ -131,7 +131,7 @@ func (r *Root) taskShown(k kit.Ctx, id int, task func() remote.Task, lines int, 
 		})
 		// The output follows its end, unless the user has scrolled up from it.
 		followEnd(scroll, func() string { return output.Get().output })
-		ui.ScrollView().TrackScroll(scroll).Style(s.MaxHeight(260)).Children(func() {
+		kit.ScrollView().TrackScroll(scroll).Style(s.MaxHeight(260)).Children(func() {
 			kit.Label(k, func() string { return output.Get().output }, kit.Type(kit.BodySmall), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
 		})
 	})
