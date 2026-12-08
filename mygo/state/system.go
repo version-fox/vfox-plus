@@ -102,6 +102,12 @@ type SystemSDKs struct {
 	Outside []OutsideSDK
 	// Scanning reports that looking runs or waits.
 	Scanning bool
+	// Wanted reports that there is something to look for that no look runs or
+	// waits for: what Ensure would look for. What was found goes, or is out of
+	// date, without vfox ceasing to be ready, as when another configuration of vfox
+	// answers or a task changes the versions: an interface that shows the SDKs of
+	// the system calls Ensure when it is set.
+	Wanted bool
 	// Err is why the added plugins are not known, such as when `vfox list` failed.
 	Err error
 }
@@ -208,7 +214,7 @@ func (c *SystemController) Snapshot() SystemSDKs {
 	_, goos, _ := c.model.Vfox.Machine()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	snapshot := SystemSDKs{Scanning: c.scanningLocked()}
+	snapshot := SystemSDKs{Scanning: c.scanningLocked(), Wanted: c.wantedLocked(installed, loaded)}
 	if !loaded {
 		snapshot.Err = installedErr
 		return snapshot
@@ -687,6 +693,30 @@ func (c *SystemController) profilesChanged() {
 	if looked {
 		c.NotifyListeners()
 	}
+}
+
+// wantedLocked reports whether Ensure would look for something that no look runs
+// or waits for: the commands or the installs, where what is known of them is out
+// of date, and the added plugins, given where they are loaded, unless their list
+// is being read, after which they look; the list itself where it is not loaded.
+// The caller holds c.mu.
+func (c *SystemController) wantedLocked(installed []core.InstalledSdk, loaded bool) bool {
+	if !c.commands.busy && c.commands.seen < c.commands.wanted || !c.installs.busy && c.installs.seen < c.installs.wanted {
+		return true
+	}
+	switch {
+	case c.listing:
+		return false
+	case !loaded:
+		return true
+	}
+	for _, sdk := range installed {
+		scan, ok := c.plugins[sdk.Name]
+		if !ok || !scan.busy && scan.seen < scan.wanted {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *SystemController) scanningLocked() bool {

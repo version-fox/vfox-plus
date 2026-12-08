@@ -325,13 +325,16 @@ func (a *App) wideItems() bool { return a.pageWidth() >= a.wrapItemWidth() }
 func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 	em := a.mirror.env(model)
 	ready := func() bool { return em.vfox.Get().Availability == state.VfoxReady }
-	// The SDKs of the system that vfox does not manage yet are worth a look, and a vfox that is ready is asked what it
-	// finds wrong, the first time that the overview shows it.
-	mui.Watch(ready, func(ready, _ bool) {
-		if ready {
+	// The SDKs of the system that vfox does not manage yet are worth a look, whenever there is something to look for
+	// while the overview shows them (state.SystemSDKs.Wanted): once vfox is ready, and again as what was found goes or is
+	// out of date while vfox stays ready, as when another configuration of it answers, which tells the overview nothing
+	// else. Each change of what is known asks again, and the look starts only what is wanted. A vfox that is ready is
+	// asked what it finds wrong, the first time that the overview shows it.
+	mui.WatchFunc(func() bool { return ready() && em.system.Get().Wanted }, func(wanted, _ bool) {
+		if wanted {
 			model.System.Ensure()
 		}
-	})
+	}, nil)
 	mui.Watch(func() bool {
 		doctor := em.doctor.Get()
 		return ready() && !doctor.Has && doctor.Err == nil && !doctor.Loading

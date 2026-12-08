@@ -330,3 +330,27 @@ func TestAMachineWithoutOtherSDKsSaysWhereItLooks(t *testing.T) {
 	ta.mustContain("nvm, SDKMAN!, pyenv, Homebrew, apt and Scoop")
 	ta.mustText("Add plugin")
 }
+
+// What the plugins found goes when another configuration of vfox answers, through which vfox stays ready, and the overview
+// that shows it has them look again: the overview said nothing of the SDKs of the system, else, until the person went to
+// another page and back.
+func TestTheOverviewLooksAgainOnceWhatThePluginsFoundWent(t *testing.T) {
+	runner := testsupport.SystemRunner()
+	ta := systemApp(t, runner)
+	ta.until("what the plugins find", func() bool { return ta.text("5 SDKs not managed by vfox") })
+	looked := len(runner.Calls("link --detect golang"))
+	model := ta.app.model()
+	model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		current.ExtraEnvironment = map[string]string{"VFOX_PLUS_TEST": "1"}
+		return current
+	})
+	ta.until("the plugins to look again", func() bool { return len(runner.Calls("link --detect golang")) > looked })
+	ta.until("what they find", func() bool {
+		return ta.text("5 SDKs not managed by vfox") && !model.System.Snapshot().Scanning
+	})
+	for _, call := range runner.Calls("link --detect golang")[looked:] {
+		if call.Environment["VFOX_PLUS_TEST"] != "1" {
+			t.Errorf("a plugin looked with the configuration before: %+v", call)
+		}
+	}
+}
