@@ -593,12 +593,28 @@ func TestAChangeOfLanguageKeepsWhatThePersonDid(t *testing.T) {
 		t.Fatalf("the settings have %d choices of Chinese, want the application's and the screens'", len(choices))
 	}
 	choice := choices[1]
-	top := header.El.Bounds().Y
+	// The place that the settings are scrolled to is how far their first title, the first
+	// thing in their scroll container, is above the top of the container. The place of the
+	// title in the window is not: the bars above and below the container are as high as the
+	// font of the language makes them, and Noto Sans CJK makes them higher in Chinese.
+	container := func(what string, el ui.Element) ui.Rect {
+		t.Helper()
+		at := el.Bounds().Center()
+		for _, a := range tt.AccessAll() {
+			if a.Role == ui.RoleScroll && a.Bounds.Contains(at) {
+				return a.Bounds
+			}
+		}
+		t.Fatalf("no scroll container shows the %s; the frame shows %q", what, tt.Texts())
+		return ui.Rect{}
+	}
+	place := func(box ui.Rect) float32 { return box.Y - header.El.Bounds().Y }
+	top := place(container("first title of the settings", header.El))
 	choice.El.ScrollIntoView(ui.ScrollIntoViewOptions{Align: mygostyle.Center})
 	tsSettle(tt)
-	scrolled := header.El.Bounds().Y
-	if scrolled >= top {
-		t.Fatalf("the settings did not scroll down to the language: their first title went from %v to %v", top, scrolled)
+	scrolled := place(container("choice of Chinese", choice.El))
+	if scrolled <= top {
+		t.Fatalf("the settings did not scroll down to the language: their first title went from %v to %v DIPs above the top of their scroll container", top, scrolled)
 	}
 	before := nodes(root, tt)
 	made := tt.Stats().Made
@@ -642,8 +658,15 @@ func TestAChangeOfLanguageKeepsWhatThePersonDid(t *testing.T) {
 	if more := tt.Stats().Made - made; more != 0 {
 		t.Errorf("the change of language made %d elements", more)
 	}
-	if y := header.El.Bounds().Y; y != scrolled {
-		t.Errorf("the settings went from %v to %v with the change of language", scrolled, y)
+	// The settings keep their place, unless the language made them end above it: they are
+	// then at their end, which a scroll down does not move.
+	if box := container("choice of Chinese", choice.El); place(box) != scrolled {
+		now := place(box)
+		tt.Scroll(box.Center(), 0, box.H)
+		tsSettle(tt)
+		if end := place(box); end != now || now > scrolled {
+			t.Errorf("the first title of the settings was %v DIPs above the top of their scroll container, and %v after the change of language, where their end is at %v", scrolled, now, end)
+		}
 	}
 	if !choice.El.Focused() {
 		t.Error("the choice of Chinese lost the focus with the change of language")
