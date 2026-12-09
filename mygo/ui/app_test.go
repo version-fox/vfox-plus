@@ -1182,3 +1182,30 @@ func TestInstalledVersionsOfferReinstallAndAlias(t *testing.T) {
 	ta.openTasks()
 	ta.mustText("Name alias lts for nodejs@22.21.0")
 }
+
+// The heap of C is trimmed while the window draws frames, once in trimEvery at the most, and not where it draws none.
+func TestTheHeapOfCIsTrimmedWhileTheWindowDrawsFramesAndNotElse(t *testing.T) {
+	previous, previousRest := trimEvery, restDelay
+	trimEvery, restDelay = 200*time.Millisecond, time.Hour
+	t.Cleanup(func() { trimEvery, restDelay = previous, previousRest })
+	ta := defaultApp(t)
+	ta.frame()
+	time.Sleep(2 * trimEvery)
+	before := ta.desktop.trimmed.Load()
+	started := time.Now()
+	for i := 0; time.Since(started) < 5*trimEvery+trimEvery/2; i++ {
+		ta.tester.Resize(ta.width-float32(i%2+1), ta.height)
+		ta.frame()
+		time.Sleep(trimEvery / 10)
+	}
+	time.Sleep(trimEvery / 2)
+	got := ta.desktop.trimmed.Load() - before
+	if got < 3 || got > 6 {
+		t.Errorf("trimmed %d times in 5.5 intervals of frames, want 3 to 6", got)
+	}
+	idle := ta.desktop.trimmed.Load()
+	time.Sleep(3 * trimEvery)
+	if again := ta.desktop.trimmed.Load(); again != idle {
+		t.Errorf("trimmed %d times more while the window drew nothing", again-idle)
+	}
+}

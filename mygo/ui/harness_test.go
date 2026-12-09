@@ -88,6 +88,8 @@ type recorder struct {
 	locales   []string
 	// main holds what the application asked the main thread to do, until the next frame of the test.
 	main chan func()
+	// trimmed counts the times that the application trimmed the heap of C while its window drew frames.
+	trimmed atomic.Int32
 }
 
 // choose has the chooser of files answer path, "" for a person who gives up.
@@ -417,6 +419,7 @@ func newTestAppIn(t *testing.T, home, goos, locale string, runner *testsupport.F
 			recording.trays = append(recording.trays, tray)
 			return tray, nil
 		},
+		trimHeap: func() { recording.trimmed.Add(1) },
 	}
 	a.listen()
 	t.Cleanup(workspace.Dispose)
