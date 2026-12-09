@@ -393,6 +393,10 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 
 ### 确认与对话框
 
+不能撤回的事，以及会让电脑向他人敞开的事，要先问：移除插件、卸载或重装版本、修复或取消链接健康检查找到的问题、批量链接系统 SDK、
+撤销已配对的设备、允许其他设备、公网隧道、退出。能撤回的事什么也不问：直接做，告诉结果的消息条带有*撤销*（`actionUndo`），
+把通知标为已读或未读、把项目从列表里移除都是这样（电脑会记住被移除的项目十分钟，设备因此能把它放回去）。
+
 - 移除插件：`sdkRemoveTitle` / `sdkRemoveBody`（含将删除的版本数），危险确认
   `sdkRemoveConfirm`。
 - 卸载：`versionUninstallTitle` 配 `versionUninstallBody`，当前版本用

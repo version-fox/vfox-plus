@@ -653,6 +653,12 @@ are its chips):
 
 ### Confirmations and dialogs
 
+A question is asked of what cannot be taken back, and of what opens the computer to others: removing a plugin, uninstalling
+or reinstalling a version, fixing or unlinking what the health check found, linking a batch of the SDKs of the system,
+revoking a paired device, allowing other devices, the public tunnel, and quitting. What can be taken back asks nothing: it is
+done at once, and the snack bar that tells it has *Undo* (`actionUndo`), as marking notices as read or as unread and removing a
+project from the list do (the computer remembers a removed project for ten minutes, so that a device can put it back).
+
 - Removing a plugin: `sdkRemoveTitle` / `sdkRemoveBody` (with the number of
   versions that will be deleted), destructive confirmation `sdkRemoveConfirm`.
 - Uninstalling: `versionUninstallTitle` with `versionUninstallBody`, or
