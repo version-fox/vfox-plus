@@ -44,7 +44,7 @@ colour.
 
 | The web interface in a browser |
 | --- |
-| ![The overview of the web interface in a wide window](https://basepic.com/tL2qQbjg/web-wide-overview.png) |
+| ![The overview of the web interface in a wide window](https://basepic.com/HE9GKNqj/web-wide-overview.png) |
 
 | The web interface, on a phone | A project in the web interface | Java in the web interface |
 | --- | --- | --- |

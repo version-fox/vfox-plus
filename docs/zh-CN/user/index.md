@@ -42,7 +42,7 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
 
 | 浏览器里的网页界面 |
 | --- |
-| ![宽窗口里网页界面的总览](https://basepic.com/tL2qQbjg/web-wide-overview.png) |
+| ![宽窗口里网页界面的总览](https://basepic.com/HE9GKNqj/web-wide-overview.png) |
 
 | 手机上的网页界面 | 网页界面里的项目 | 网页界面里的 Java |
 | --- | --- | --- |
