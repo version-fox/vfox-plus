@@ -54,10 +54,18 @@ func newCamera(yaw, pitch float64, scale float32) camera {
 	return c
 }
 
-// measure is the width and the height of span, set on one line as a painter sets it (Painter.RichText).
+// measure is the width and the height of span, set on one line as write paints it.
 func measure(p *ui.Painter, span ui.Span) (w, h float32) {
 	l := p.ShapeText(span.Text, span.Style, 0)
 	return l.Width, l.Height
+}
+
+// write paints span on one line, its top left corner at (x, y), in col: the layout that measure measures, so that a
+// text centred by its size is in the middle. Painter.RichText lays the text out again, over the style of the theme and
+// without the scale of the window, in mygo 1.0 in a line that can be a pixel of the window higher, with its baseline as
+// much lower: the words of the map sat below the middle of their pills and of their grounds.
+func write(p *ui.Painter, span ui.Span, x, y float32, col style.Color) {
+	p.Text(p.ShapeText(span.Text, span.Style, 0), x, y, col)
 }
 
 // raw is the point of the view of (x, y, z), in units, with its depth: the
@@ -410,9 +418,9 @@ func (c camera) onFace(p *ui.Painter, origin, u, v [3]float64, draw func()) {
 
 // label draws a line of text centred at (x, y), in the family of the interface.
 func label(p *ui.Painter, text string, x, y, size float32, weight int, col style.Color) {
-	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size), style.FontWeight(style.Weight(weight)), style.TextColor(col))}
+	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size), style.FontWeight(style.Weight(weight)))}
 	w, h := measure(p, span)
-	p.RichText(x-w/2, y-h/2, 0, span)
+	write(p, span, x-w/2, y-h/2, col)
 }
 
 // fitted is text cut so that, size high in weight, it is at most room wide, such
@@ -435,12 +443,12 @@ func chip(p *ui.Painter, text string, x, y, size float32, background, foreground
 	if x < left || x > right {
 		return
 	}
-	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size), style.FontWeight(600), style.TextColor(foreground))}
+	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size), style.FontWeight(600))}
 	w, h := measure(p, span)
 	width, height := w+size*1.6, max(h, size*2.1)
 	x = min(max(x-width/2, left+4), right-width-4)
 	p.Fill(ui.Rect{X: x, Y: y - height/2, W: width, H: height}, background, height/2)
-	p.RichText(x+(width-w)/2, y-h/2, 0, span)
+	write(p, span, x+(width-w)/2, y-h/2, foreground)
 }
 
 // icon draws an icon of the interface centred at (x, y).

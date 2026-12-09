@@ -800,9 +800,9 @@ func (a *atlas) land(p *ui.Painter, cam camera, cs *kit.Palette, r ui.Rect, colo
 			z = middle
 		}
 		at := cam.at(-half, 0, z)
-		span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(atlasCaption*a.text), style.FontWeight(700), style.TextColor(cs.OnSurfaceVariant))}
+		span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(atlasCaption*a.text), style.FontWeight(700))}
 		if w, h := measure(p, span); at.x-w-10 >= r.X+8 {
-			p.RichText(at.x-w-8, at.y-h/2, 0, span)
+			write(p, span, at.x-w-8, at.y-h/2, cs.OnSurfaceVariant)
 		}
 	}
 }
@@ -1269,8 +1269,7 @@ func (a *atlas) pill(p *ui.Painter, cs *kit.Palette, state scene.NodeState, text
 		wavyArc(p, disc, 4.8, 0.9, a.flow*5, 4.6, 1.8, tint(cs.OnTertiary))
 	}
 	if g.pill != nil {
-		span.Style = style.Of(span.Style, style.TextColor(g.pill(foreground)))
-		p.RichText(at.x-w/2, at.y-h/2, 0, span)
+		write(p, span, at.x-w/2, at.y-h/2, g.pill(foreground))
 	}
 	return box
 }
@@ -1304,10 +1303,10 @@ func wavyArc(p *ui.Painter, c point, r, amplitude float32, start, sweep float64,
 // caption is the name under a node, on a ground that keeps it readable over what
 // is behind it.
 func caption(p *ui.Painter, cs *kit.Palette, text string, x, y, size float32, tint func(style.Color) style.Color) {
-	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size), style.FontWeight(style.Weight(captionWeight)), style.TextColor(tint(cs.OnSurface)))}
+	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size), style.FontWeight(style.Weight(captionWeight)))}
 	w, h := measure(p, span)
 	p.Fill(captionBox(w, h, x, y), tint(cs.Surface.Alpha(0.84)), h/2)
-	p.RichText(x-w/2, y-h/2, 0, span)
+	write(p, span, x-w/2, y-h/2, tint(cs.OnSurface))
 }
 
 // captionBox is the ground of a name of w by h centred at (x, y).

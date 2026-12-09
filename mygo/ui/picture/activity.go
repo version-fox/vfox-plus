@@ -489,14 +489,14 @@ func (s *painting) text(text string, x, y, size float32, weight int, col style.C
 // textWithin is text kept between left and right, such as beside the chip of the
 // installations that wait.
 func (s *painting) textWithin(text string, x, y, size float32, weight int, col style.Color, align, left, right float32) {
-	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size*s.f.text), style.FontWeight(style.Weight(weight)), style.TextColor(col))}
+	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size*s.f.text), style.FontWeight(style.Weight(weight)))}
 	w, h := measure(s.p, span)
 	for w > right-left && len([]rune(span.Text)) > 4 {
 		span.Text = shorten(text, len([]rune(span.Text))-2)
 		w, h = measure(s.p, span)
 	}
 	x = max(min(x-w*align, right-w), left)
-	s.p.RichText(x, y-h/2, 0, span)
+	write(s.p, span, x, y-h/2, col)
 }
 
 // queuedChip is what the chip of the installations that wait says, and its size;
@@ -506,7 +506,7 @@ func (s *painting) queuedChip() (span ui.Span, size, text ui.Rect, ok bool) {
 	if n == 0 || s.f.spec.Queued == nil {
 		return span, size, text, false
 	}
-	span = ui.Span{Text: s.f.spec.Queued(n), Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(11*s.f.text), style.FontWeight(600), style.TextColor(s.cs.OnSurfaceVariant))}
+	span = ui.Span{Text: s.f.spec.Queued(n), Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(11*s.f.text), style.FontWeight(600))}
 	w, h := measure(s.p, span)
 	return span, ui.Rect{W: w + 18*s.f.text, H: max(h, 23*s.f.text)}, ui.Rect{W: w, H: h}, true
 }
@@ -528,7 +528,7 @@ func (s *painting) queued(x, y float32) {
 	}
 	box := ui.Rect{X: x - size.W, Y: y - size.H/2, W: size.W, H: size.H}
 	s.p.Fill(box, s.cs.SurfaceContainerHigh, size.H/2)
-	s.p.RichText(box.X+(size.W-text.W)/2, y-text.H/2, 0, span)
+	write(s.p, span, box.X+(size.W-text.W)/2, y-text.H/2, s.cs.OnSurfaceVariant)
 }
 
 // avatar draws the shape of a plugin with its initial, size dp wide at c.

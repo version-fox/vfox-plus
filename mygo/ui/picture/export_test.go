@@ -223,3 +223,18 @@ func Pool(p *ui.Painter, light bool, yaw, pitch float64, scale, cx, cy float32, 
 	c.cx, c.cy, c.light = cx, cy, light
 	c.pool(p, 0, 0, rx, rz, col)
 }
+
+// PillSpan is the text of the pill of a version of a node, at the scale of text.
+func PillSpan(text string, scale float32) ui.Span {
+	return ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(atlasCaption*scale), style.FontWeight(style.Weight(pillWeight)))}
+}
+
+// Pill paints the pill of a version of a node that is in use, centred at (x, y), at the scale of text, and returns its
+// box and the top left corner of its text as the pill measures it.
+func Pill(p *ui.Painter, cs *kit.Palette, text string, x, y, scale float32) (box ui.Rect, textX, textY float32) {
+	a := &atlas{text: scale, crowd: &arrangement{}}
+	same := func(c style.Color) style.Color { return c }
+	box = a.pill(p, cs, scene.StateReady, text, point{x, y}, atlasCaption*scale, growth{tint: same, words: same, pill: same, k: 1, wide: 1})
+	w, h := measure(p, PillSpan(text, scale))
+	return box, x - w/2, y - h/2
+}

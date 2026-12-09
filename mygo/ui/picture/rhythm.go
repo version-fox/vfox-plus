@@ -217,7 +217,7 @@ func (s *painting) fall(n note, x, head, line, width float32, said bool) {
 
 // mono writes a line in the monospaced font, centred at (x, y) and cut to fit.
 func (s *painting) mono(text string, x, y float32, col style.Color) {
-	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.MonoFamilies), style.FontSize(11*s.f.text), style.TextColor(col))}
+	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.MonoFamilies), style.FontSize(11*s.f.text))}
 	room := s.r.W - 32
 	w, h := measure(s.p, span)
 	if w > room {
@@ -225,5 +225,5 @@ func (s *painting) mono(text string, x, y float32, col style.Color) {
 		span.Text = shorten(text, max(int(float32(runes)*room/w)-1, 4))
 		w, h = measure(s.p, span)
 	}
-	s.p.RichText(x-w/2, y-h/2, 0, span)
+	write(s.p, span, x-w/2, y-h/2, col)
 }
