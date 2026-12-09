@@ -70,7 +70,7 @@ func (r *Root) projectShown(k kit.Ctx, project func() remote.Project) {
 		return projectShown
 	}
 	path := ui.Untrack(project).Path
-	kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(8, 16, 24, 16), s.Gap(12)).Children(func() {
 			r.projectHeader(k, project)
 			ui.DynamicOn(state, func(state int) {

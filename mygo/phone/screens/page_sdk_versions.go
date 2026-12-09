@@ -88,7 +88,7 @@ func (r *Root) sdkVersions(k kit.Ctx, data sdkData, limit *ui.Signal[int]) {
 		row.task, row.busy = versionTask(r.tasks.Get().Tasks, r.place.Get().Environment, name, version)
 		return row
 	}
-	kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 16, 16)).Children(func() {
 			kit.ListGroup(k, func() []kit.ListItemSpec {
 				all := versions()

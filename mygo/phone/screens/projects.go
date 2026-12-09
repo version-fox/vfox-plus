@@ -61,7 +61,7 @@ func (r *Root) projectsBody(k kit.Ctx, res func() app.Resource[remote.Projects])
 		ui.Show(empty, func() {
 			statusView(k, r.noProjects(k))
 		}, func() {
-			kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+			ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 				ui.Column().Style(s.Padding(0, 16, 24, 16), s.Gap(8)).Children(func() {
 					ui.Show(func() bool { return len(list().Projects) == 0 }, func() {
 						kit.StatusMessage(k, r.noProjects(k))

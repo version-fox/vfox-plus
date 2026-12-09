@@ -349,7 +349,7 @@ func (r *Root) View() {
 		// The pairing page and the router are the branches of a Show, which makes them in
 		// a group of its own that stays. A DynamicOn makes what it shows after its first
 		// run in a group of that run, which it takes away once the run is through (mygo
-		// 1.0.0-beta.6): the keys of the router, made in the group that holds it, kept the
+		// 1.0.0-beta.8 still): the keys of the router, made in the group that holds it, kept the
 		// number of that group, and the next element made took it. Where that element was
 		// in a page out of sight under another, the keys waited, nothing took the system's
 		// back, and the back left the app from a page above the tabs once the phone had
@@ -384,7 +384,7 @@ func (r *Root) window(content func(k kit.Ctx)) {
 		ui.Shortcut(0, ui.KeyBack, func() { r.app.Back() })
 	})
 	// Android's back comes to the window as Escape, and as the Back key only where nothing
-	// took Escape (mygo's mobile surface); but a window of mygo 1.0.0-beta.6 takes every
+	// took Escape (mygo's mobile surface); but a window of mygo 1.0.0-beta.8 takes every
 	// Escape that nothing in it takes, for a flyout to close on (surface.Conn.Escape), so
 	// the Back key never came and the back did nothing on a page or a tab. Escape goes back
 	// where the back goes back: a page while the router has one to go back to, and a tab

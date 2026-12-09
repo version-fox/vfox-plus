@@ -87,7 +87,7 @@ func statusView[M kit.StatusValue](k kit.Ctx, spec M) {
 			kit.StatusMessage(k, spec)
 			return
 		}
-		kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 			kit.StatusMessage(k, spec)
 		})
 	})

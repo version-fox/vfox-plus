@@ -166,7 +166,7 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   plain `go run generate.go`, no Node.js required.
 - **End-to-end scenarios** drive the built application from outside, the way
   assistive technology does. `vfxtool build --e2e` builds it with the tag `e2e`, which links the
-  [automation plugin](https://github.com/egoist/mygo/blob/v1.0.0-beta.6/docs/plugins/automation.md) of
+  [automation plugin](https://github.com/egoist/mygo/blob/v1.0.0-beta.8/docs/plugins/automation.md) of
   mygo ([`automation_e2e.go`](../../../mygo/automation_e2e.go)): when `MYGO_AUTOMATION` names a Unix
   socket, the application listens on it and answers requests to list the elements of its window
   (the ones it gives screen readers, with the keys that the components set), to press them, to
@@ -448,18 +448,9 @@ same way ([memory](memory.md#results)).
 - **Scaling** is the one of GTK 4: in fractions where the desktop scales so (the
   fractional scales of Wayland), else whole numbers from `GDK_SCALE` or the desktop,
   and the text scale of the desktop.
-- **mygo is young** (v1.0.0-beta.6 at the time of writing, with a changing API): the
+- **mygo is young** (v1.0.0-beta.8 at the time of writing, with a changing API): the
   version is pinned in [`go.mod`](../../../mygo/go.mod), and the pages follow what that
   version offers.
-- **Scroll containers are kit's.** In mygo v1.0.0-beta.6, a box made out of view in a
-  scroll container keeps an old size after what it holds changes, and shows over what
-  follows it once it is scrolled into view (egoist/mygo#3112); mygo's main branch lays it
-  out right since egoist/mygo#3088, in no release yet. `kit.ScrollView` makes mygo's
-  scroll container with a pose of scale 1, under which mygo lays out all that it holds,
-  out of view too, and the kit, the desktop's pages and the phone's screens make every
-  scroll container with it: a test of each fails on another call of `ui.ScrollView`. The
-  pose goes once a release of mygo lays such a box out right, which a canary in `ui/kit`
-  says by failing, or once egoist/mygo#3112 is closed as fixed in a release.
 - **Accessibility** goes through GTK 4's `GtkAccessible`: mygo gives GTK the
   elements of the window, and GTK speaks AT-SPI for them over the accessibility bus
   of `at-spi2-core`, so that Orca reads the window. GTK 4 gives elements that are not

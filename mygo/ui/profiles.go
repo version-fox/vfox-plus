@@ -427,7 +427,7 @@ func (a *App) chooseSearch(d *detailState) {
 				}, func() {
 					// The choices are few: they are a column that scrolls, which is as wide as they are, and the dialog with it, as
 					// with mygo 0.11. A List of mygo 1.0 gives what holds it no width of its own, and the dialog was at its least.
-					kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+					mui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 						mui.Column().Children(func() {
 							mui.For(values, func(value string) string { return value }, func(value string) {
 								choice := func() profile.Choice {

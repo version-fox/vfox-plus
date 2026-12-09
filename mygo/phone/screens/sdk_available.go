@@ -230,7 +230,7 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, prof func() *re
 		kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: tr("availableEmpty")} })
 	}, func() {
 		rest := func() int { return len(rows.Get()) - min(len(rows.Get()), st.limit.Get()) }
-		kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 			ui.Column().Style(s.Padding(0, 16, 16, 16), s.Gap(12)).Children(func() {
 				kit.ListGroup(k, func() []kit.ListItemSpec {
 					shown := rows.Get()

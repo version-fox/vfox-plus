@@ -96,7 +96,7 @@ func (r *Root) availOpenChooser(env *kit.Env, name string, search remote.Profile
 					ui.Show(func() bool { return len(rows()) == 0 }, func() {
 						kit.StatusMessage(c, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: tr("searchChooseEmpty")} })
 					}, func() {
-						kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+						ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 							ui.Column().Children(func() {
 								kit.ListGroup(c, func() []kit.ListItemSpec {
 									shown := rows()

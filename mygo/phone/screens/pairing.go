@@ -50,7 +50,7 @@ func (r *Root) pairForm(k kit.Ctx) {
 	reading := r.newPairReading(k)
 	c := ui.Current()
 	ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
-		kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 			ui.Column().Style(s.Padding(0, pairMargin, pairMargin, pairMargin), s.Gap(16)).Children(func() {
 				r.pairStatusCard(k, reading, c)
 				r.pairLastCard(k, reading, c)

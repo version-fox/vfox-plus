@@ -16,12 +16,6 @@ package kit
 
 import (
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
@@ -79,82 +73,13 @@ func layOutOutOfView(t *testing.T, scroll func() ui.Element, changed bool) boxOu
 	return boxOutOfView{text: text.Bounds(), box: box.Bounds(), after: after.Bounds(), extent: content.Bounds().H}
 }
 
-// A box that kit's scroll container holds out of view, whose text changes before it shows,
-// is laid out as one made with that text once it shows.
-func TestAScrollViewLaysOutABoxChangedOutOfViewAsItIs(t *testing.T) {
-	want := layOutOutOfView(t, ScrollView, false)
-	if got := layOutOutOfView(t, ScrollView, true); got != want {
+// A box that a scroll container holds out of view, whose text changes before it shows, is laid out as one made with that
+// text once it shows. mygo before v1.0.0-beta.7 left such a box in its old size, the text wrapped in the old width and the
+// box over what follows it (egoist/mygo#3112): the scroll containers of the kit and of the pages were a pose of it that
+// laid out all that they held, until mygo laid the box out right.
+func TestAScrollContainerLaysOutABoxChangedOutOfViewAsItIs(t *testing.T) {
+	want := layOutOutOfView(t, ui.ScrollView, false)
+	if got := layOutOutOfView(t, ui.ScrollView, true); got != want {
 		t.Errorf("the box changed out of view shows %v, where one made with its text shows %v", got, want)
 	}
-}
-
-// The canary of the pose of ScrollView: mygo's own scroll container leaves a box that it
-// holds out of view in an old size, as mygo v1.0.0-beta.6 does (egoist/mygo#3112). A mygo
-// that lays the box out right fails it, and the pose and this test go.
-func TestMygoStillLeavesABoxChangedOutOfViewStale(t *testing.T) {
-	want := layOutOutOfView(t, ui.ScrollView, false)
-	if got := layOutOutOfView(t, ui.ScrollView, true); got == want {
-		t.Fatal("mygo lays out a box that its scroll container holds out of view as it is " +
-			"(reported as egoist/mygo#3112, laid out right on mygo's main branch since egoist/mygo#3088): " +
-			"make kit.ScrollView ui.ScrollView again, without its pose, and drop this test")
-	}
-}
-
-// The other files of the package make their scroll containers with ScrollView, which works
-// around the layout of mygo, and name mygo's ui.ScrollView nowhere else.
-func TestTheKitMakesItsScrollContainersWithScrollView(t *testing.T) {
-	for _, at := range mygoScrollViews(t, "ScrollView") {
-		t.Errorf("%s makes mygo's scroll container: use kit.ScrollView, which works around a layout of mygo (see its documentation)", at)
-	}
-}
-
-// mygoScrollViews returns where the Go files of the package, but its tests, name mygo's
-// ui.ScrollView, outside the function of the package named own.
-func mygoScrollViews(t *testing.T, own string) []string {
-	t.Helper()
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fset := token.NewFileSet()
-	var found []string
-	read := 0
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(fset, name, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		read++
-		// The names that the file gives mygo's package ui.
-		mygoUI := map[string]bool{}
-		for _, spec := range file.Imports {
-			if path, _ := strconv.Unquote(spec.Path.Value); path == "github.com/egoist/mygo/ui" {
-				name := "ui"
-				if spec.Name != nil {
-					name = spec.Name.Name
-				}
-				mygoUI[name] = true
-			}
-		}
-		ast.Inspect(file, func(node ast.Node) bool {
-			if fn, ok := node.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == own {
-				return false
-			}
-			selector, ok := node.(*ast.SelectorExpr)
-			if !ok || selector.Sel.Name != "ScrollView" {
-				return true
-			}
-			if pkg, ok := selector.X.(*ast.Ident); ok && mygoUI[pkg.Name] {
-				found = append(found, fset.Position(selector.Pos()).String())
-			}
-			return true
-		})
-	}
-	if read == 0 {
-		t.Fatal("no Go file of the package was read")
-	}
-	return found
 }

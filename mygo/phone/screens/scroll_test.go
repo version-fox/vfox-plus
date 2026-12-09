@@ -16,12 +16,6 @@ package screens
 
 import (
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -34,8 +28,7 @@ import (
 // A list of the configuration of vfox that the computer changes while the settings show
 // their top, far above it, shows as it is once the person scrolls down to it: as it shows
 // once the window is laid out again, and what follows it where it belongs. mygo
-// v1.0.0-beta.6 left the section in its old size, and the one after it 20 dp too high,
-// where the scroll container was not kit's (kit.ScrollView).
+// before v1.0.0-beta.7 left the section in its old size, and the one after it 20 dp too high (egoist/mygo#3112).
 func TestAListOfTheConfigChangedFarDownShowsAsItIs(t *testing.T) {
 	f := settingsServer(t)
 	f.config = append(f.config, remote.ConfigEntry{Key: "path.preserve", Value: "[/opt/corp/bin]", List: true})
@@ -89,50 +82,4 @@ func configRows(root *Root, tt *ui.Tester) []string {
 		}
 	}
 	return out
-}
-
-// The screens make their scroll containers with kit.ScrollView, which works around a
-// layout of mygo, and name mygo's ui.ScrollView nowhere.
-func TestTheScreensMakeTheirScrollContainersWithKit(t *testing.T) {
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fset := token.NewFileSet()
-	read := 0
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(fset, name, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		read++
-		// The names that the file gives mygo's package ui.
-		mygoUI := map[string]bool{}
-		for _, spec := range file.Imports {
-			if path, _ := strconv.Unquote(spec.Path.Value); path == "github.com/egoist/mygo/ui" {
-				name := "ui"
-				if spec.Name != nil {
-					name = spec.Name.Name
-				}
-				mygoUI[name] = true
-			}
-		}
-		ast.Inspect(file, func(node ast.Node) bool {
-			selector, ok := node.(*ast.SelectorExpr)
-			if !ok || selector.Sel.Name != "ScrollView" {
-				return true
-			}
-			if pkg, ok := selector.X.(*ast.Ident); ok && mygoUI[pkg.Name] {
-				t.Errorf("%s makes mygo's scroll container: use kit.ScrollView, which works around a layout of mygo (see its documentation)",
-					fset.Position(selector.Pos()))
-			}
-			return true
-		})
-	}
-	if read == 0 {
-		t.Fatal("no Go file of the package was read")
-	}
 }

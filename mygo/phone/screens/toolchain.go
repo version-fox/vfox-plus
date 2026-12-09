@@ -151,7 +151,7 @@ func sdkMatching(installed []remote.InstalledSdk, query string) []remote.Install
 // sdkRows makes the rows of the plugins that match, the first page of them at once,
 // with the button that shows the next page, in a scrolling list. It follows plugins.
 func (r *Root) sdkRows(k kit.Ctx, plugins func() []remote.InstalledSdk, limit *ui.Signal[int]) {
-	kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 16, 16)).Children(func() {
 			kit.ListGroup(k, func() []kit.ListItemSpec {
 				all := plugins()

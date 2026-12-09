@@ -300,7 +300,7 @@ func (a *App) openEnvironments() {
 							k.Colors().OnSurfaceVariant).Style(s.Grow(1), s.Shrink(1))
 					})
 				})
-				kit.ScrollView().Style(s.MaxHeight(environmentsHeight), s.Shrink(1)).Children(func() {
+				mui.ScrollView().Style(s.MaxHeight(environmentsHeight), s.Shrink(1)).Children(func() {
 					mui.Column().Style(s.Gap(hairline)).Children(func() {
 						mui.For(ids, func(id string) string { return id }, func(id string) {
 							a.environmentChoice(k, id, ids.Get, closeDialog)

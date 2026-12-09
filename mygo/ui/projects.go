@@ -172,7 +172,7 @@ func (a *App) projectsPage(k kit.Ctx) {
 
 // noProjects says what a project is, and adds one.
 func (a *App) noProjects(k kit.Ctx, model *state.EnvModel) {
-	kit.ScrollView().Style(s.Grow(1)).Children(func() {
+	mui.ScrollView().Style(s.Grow(1)).Children(func() {
 		kit.PageHeader(k, func() string { return a.T("navProjects") }, "", nil)
 		kit.StatusMessage(k, func() kit.StatusSpec {
 			return kit.StatusSpec{
@@ -196,7 +196,7 @@ func (a *App) noProjects(k kit.Ctx, model *state.EnvModel) {
 // projectList is the list of the projects, under the button that adds one, and
 // above the folders that the computer suggests.
 func (a *App) projectList(k kit.Ctx, model *state.EnvModel, selected func() string, chevrons bool) {
-	kit.ScrollView().Style(s.Grow(1)).Children(func() {
+	mui.ScrollView().Style(s.Grow(1)).Children(func() {
 		kit.PageHeader(k, func() string { return a.T("navProjects") }, "", nil, func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
@@ -323,7 +323,7 @@ func (a *App) addProject(model *state.EnvModel, folder string, done func(error) 
 // projectDetail shows what the project in folder asks for, with what puts it right.
 // onBack, when it is not nil, adds a button that leaves it.
 func (a *App) projectDetail(k kit.Ctx, model *state.EnvModel, folder string, onBack func()) {
-	kit.ScrollView().Key("detail:" + folder).Style(s.Grow(1)).Children(func() {
+	mui.ScrollView().Key("detail:" + folder).Style(s.Grow(1)).Children(func() {
 		a.projectHeader(k, model, folder, onBack)
 		mui.Column().Style(s.Padding(0, gapXL, gapXL, gapXL)).Children(func() { a.projectTools(k, model, folder) })
 	})

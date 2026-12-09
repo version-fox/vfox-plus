@@ -148,7 +148,7 @@ func (r *Root) sdkNoVersions(k kit.Ctx, data sdkData) {
 				}
 				r.service.RescanSystem()
 			}
-			kit.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+			ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 				ui.Column().Style(s.Padding(0, 16, 16, 16), s.Gap(8)).Children(func() {
 					kit.GroupHeader(k, msg("detectTitle"), func() {
 						kit.IconButton(k, func() kit.IconButtonSpec {
@@ -347,7 +347,7 @@ func (r *Root) openLinkDialog(name string) {
 			Content: func() {
 				// The list takes the width of the dialog, which otherwise fits its
 				// widest row.
-				kit.ScrollView().Style(s.Width(func() float32 { return kit.DialogContentWidth(c, 0) }), s.MaxHeight(360)).Children(func() {
+				ui.ScrollView().Style(s.Width(func() float32 { return kit.DialogContentWidth(c, 0) }), s.MaxHeight(360)).Children(func() {
 					ui.Column().Children(func() {
 						r.detected(c, name, found, false, close)
 					})

@@ -163,7 +163,7 @@ func (r *Root) systemOlder(k kit.Ctx, value func() remote.System) {
 	cs := k.Colors()
 	links := func() []remote.TaskRequest { return foundOf(value()) }
 	problems := func() systemProblems { return r.systemProblemsOf(k, value().Plugins) }
-	kit.ScrollView().Style(style.Grow(1), style.Shrink(1)).Children(func() {
+	ui.ScrollView().Style(style.Grow(1), style.Shrink(1)).Children(func() {
 		ui.Column().Style(style.Padding(0, 16, 24, 16), style.Gap(8)).Children(func() {
 			kit.Label(k, msg("systemSubtitle"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(style.Margin(0, 16))
 			systemLookingLine(k, func() []string { return problems().looking })

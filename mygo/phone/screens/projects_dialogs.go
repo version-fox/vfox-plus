@@ -82,7 +82,7 @@ func (r *Root) openAddProject() {
 				}, func() {
 					// The list takes the width of the dialog, which otherwise fits its
 					// widest row.
-					kit.ScrollView().Style(s.Width(func() float32 { return kit.DialogContentWidth(c, 0) }), s.MaxHeight(360)).Children(func() {
+					ui.ScrollView().Style(s.Width(func() float32 { return kit.DialogContentWidth(c, 0) }), s.MaxHeight(360)).Children(func() {
 						ui.Column().Children(func() {
 							r.suggestions(c, suggestions, close)
 						})

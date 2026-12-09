@@ -211,7 +211,7 @@ func hasText(tt *ui.Tester, s string) bool {
 }
 
 // systemBack is the back of Android as mygo hands it to the window: Escape, and the Back
-// key only where nothing took Escape. A window of mygo 1.0.0-beta.6 takes every Escape
+// key only where nothing took Escape. A window of mygo 1.0.0-beta.8 takes every Escape
 // that nothing in it takes, for a flyout to close on (surface.Conn.Escape), which the
 // window of a tester does not: on a phone the Back key never comes, and the back is
 // Escape alone.
@@ -414,7 +414,7 @@ func TestTheSystemsBackLeavesTheOverviewTabAlone(t *testing.T) {
 // back a page at a time from the pages opened above the tabs after that: the page of an
 // SDK, its versions to download, and a task. The router is made as the tabs take the
 // place of the pairing page. Made in a DynamicOn that had run before, its keys were on
-// a group that mygo 1.0.0-beta.6 makes for that run and takes away after it, whose
+// a group that mygo 1.0.0-beta.8 makes for that run and takes away after it, whose
 // number went to the next element made, here in the page of the SDK: with that page out
 // of sight under the next one, the keys waited, nothing took the back, and on an
 // emulator the back left the app from the versions of Java.
