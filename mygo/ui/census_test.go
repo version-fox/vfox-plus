@@ -548,6 +548,9 @@ var censusScenes = []censusScene{
 		ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = "http://gh-proxy.org/" })
 		ta.openInstall()
 		ta.mustText("The update mirror is not an https address, so the script comes from GitHub.")
+		// In a window of narrow text the dialog is taller than the window, and what is out of it is not drawn, so not in the
+		// registry: a person scrolls to the button before pressing it.
+		ta.reveal(kit.RoleButton, "More ways, which need an administrator")
 		ta.button("More ways, which need an administrator")
 		ta.settle()
 	}},
