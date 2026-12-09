@@ -179,16 +179,10 @@ func (w *Workspace) ForgetProfiles() { w.profiles.Forget() }
 // at the online directory of profiles, in the background. It does not block.
 //
 // A page may need vfox before the settings are loaded: the window opens while Start
-// runs. Its probe ran the vfox that the application starts with, which the PATH
-// finds, and the settings may name another one: that one is probed once they are
-// loaded, as for a change of them. What the probe before found would else stay,
-// such as a vfox that is not installed, until the person checked it again.
+// runs (EnvModel.start).
 func (w *Workspace) Start() {
 	w.Settings.Load()
-	w.Local.configure()
-	if w.Local.Vfox.Availability() != VfoxUnknown {
-		go w.Local.Vfox.Check()
-	}
+	w.Local.start()
 	w.refreshCatalog()
 	w.Discover()
 }

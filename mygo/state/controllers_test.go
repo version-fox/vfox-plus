@@ -757,6 +757,55 @@ func TestAProbeThatTheSettingsOvertakeKeepsNothing(t *testing.T) {
 	}
 }
 
+// The first page of the window may probe vfox before the settings are loaded, as the window opens while Start reads them:
+// the vfox that the application starts with, which the settings launch too where they name no other and give it no
+// environment. What that probe found stays as Start applies them, and so does what was read of that vfox: vfox was probed
+// and its SDKs listed again, else, and what the window showed of them, such as the SDKs of the system, went and came back.
+func TestAProbeMadeBeforeTheSettingsWereLoadedStaysWhereTheyLaunchTheSameVfox(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	workspace := newTestWorkspace(runner, "/home/u")
+	t.Cleanup(workspace.Dispose)
+	model := workspace.Local
+	model.Vfox.EnsureChecked()
+	waitFor(t, "the installed SDKs", func() bool { return model.Installed.HasValue() })
+	probes, lists := runner.Calls("--version"), len(runner.Calls("list"))
+	if len(probes) != 1 || probes[0].Executable != "/usr/bin/vfox" {
+		t.Fatalf("the probe before the settings ran %+v, not the vfox that they launch", probes)
+	}
+	workspace.Start()
+	// A probe that the start asked for runs in the background.
+	time.Sleep(100 * time.Millisecond)
+	if again := len(runner.Calls("--version")) - len(probes); again != 0 || model.Vfox.Checking() {
+		t.Errorf("vfox was probed %d more times as the settings were applied", again)
+	}
+	if again := len(runner.Calls("list")) - lists; again != 0 {
+		t.Errorf("the SDKs were listed %d more times as the settings were applied", again)
+	}
+	if model.Vfox.Availability() != state.VfoxReady {
+		t.Errorf("got %v", model.Vfox.Availability())
+	}
+}
+
+// A start that kept what the probe before it found applies the settings all the same: a change of them that launches vfox
+// otherwise probes it again, with what they give it.
+func TestTheSettingsChangeVfoxAfterAStartThatKeptTheProbeBeforeIt(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	workspace := newTestWorkspace(runner, "/home/u")
+	t.Cleanup(workspace.Dispose)
+	model := workspace.Local
+	model.Vfox.EnsureChecked()
+	workspace.Start()
+	probes := len(runner.Calls("--version"))
+	model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		current.ExtraEnvironment = map[string]string{"VFOX_PLUS_TEST": "1"}
+		return current
+	})
+	waitFor(t, "vfox to be probed with the environment of the settings", func() bool {
+		calls := runner.Calls("--version")
+		return len(calls) > probes && calls[len(calls)-1].Environment["VFOX_PLUS_TEST"] == "1"
+	})
+}
+
 func TestModelLoadsTheInstalledSdksAfterTheFirstProbe(t *testing.T) {
 	model := startedModel(t, testsupport.FixtureRunner(), "/home/u")
 	if model.Vfox.Availability() != state.VfoxReady {

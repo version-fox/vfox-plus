@@ -131,6 +131,10 @@ func newLocalModel(w *Workspace, cli *vfox.Client) *EnvModel {
 		Tasks:       w.Tasks.View(env.LocalID, cli, ""),
 	}
 	m.wire()
+	// The vfox that the application starts with, which a page may probe before
+	// Start applies the settings (start): the one that they launch where they name
+	// no other and give it no environment.
+	controller.Configure(settings.EnvironmentSettings{})
 	return m
 }
 
@@ -572,6 +576,34 @@ func (m *EnvModel) onSettingsChanged() {
 		return
 	}
 	go m.applySettings()
+}
+
+// start applies the settings of the machine of the application as Workspace.Start
+// loads them. A page may have probed vfox before, as the window opens while Start
+// runs: it probed the vfox that the application starts with (newLocalModel), which
+// the settings launch too where they name no other and give it no environment.
+// What that probe found then stays, with what was read of that vfox: the probe and
+// the reads, the looks for the SDKs of the system among them, ran again else, and
+// what the window showed of them went and came back. Where the settings launch
+// another vfox, or launch it otherwise, that one is probed at once, as for a change
+// of them: what the probe before found would else stay, such as a vfox that is not
+// installed, until the person checked it again.
+func (m *EnvModel) start() {
+	probed := m.Vfox.Availability() != VfoxUnknown
+	if probed && m.Preference().SameLaunch(settings.EnvironmentSettings{}) {
+		m.configuring.Lock()
+		defer m.configuring.Unlock()
+		current := m.Preference()
+		current.ExtraEnvironment = maps.Clone(current.ExtraEnvironment)
+		m.mu.Lock()
+		m.applied = &current
+		m.mu.Unlock()
+		return
+	}
+	m.configure()
+	if probed {
+		go m.Vfox.Check()
+	}
 }
 
 func (m *EnvModel) applySettings() {
