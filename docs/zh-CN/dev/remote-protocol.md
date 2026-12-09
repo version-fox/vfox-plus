@@ -126,7 +126,7 @@ vfox 运行在电脑上，以及电脑能进入的[运行环境](environments.md
 | `GET /api/environments` | 运行环境列表，电脑本身在前，其后是上一次[发现](environments.md#发现)找到的环境，最后是 SSH 主机：`{environments, discovering}`。 |
 | `POST /api/environments/refresh` | 重新查找（需同源）并返回列表；超过两分钟返回 `504`。无法工作的 vfox（包括电脑本身的）会在后台重新检查。 |
 | `POST /api/environments/<id>/start` | 启动未运行的环境，或连接 SSH 主机（需同源），运行后返回列表。失败返回 `502` 与 `{"error": "…"}`；电脑本身和未知 ID 返回 `404`。 |
-| `/api/environments/<id>/inventory`、`…/sdks/<name>/…`、`…/projects`、`…/projects/install`、`…/scene`、`…/system`、`…/shells`、`…/doctor`、`…/tasks`、`…/tasks/…`、`…/plugins`、`…/settings`、`…/config` | 该环境中与下文同名路由相同的路由。未知 ID 返回 `404`。 |
+| `/api/environments/<id>/inventory`、`…/sdks/<name>/…`、`…/projects`、`…/projects/install`、`…/scene`、`…/system`、`…/shells`、`…/doctor`、`…/notices`、`…/tasks`、`…/tasks/…`、`…/plugins`、`…/settings`、`…/config` | 该环境中与下文同名路由相同的路由。未知 ID 返回 `404`。 |
 
 `start` 连接需要密码、密钥口令、键盘交互式回答、是/否确认或触摸安全密钥的 SSH 主机时，桌面会显示原生提示，请求等待回答，最长两分钟。轻量模式下窗口已关闭时，桌面会重新打开窗口来显示提示。回答在电脑上输入，不放进此 HTTP 请求，也不会保存。网页和手机连接同样如此；取消提示会使启动失败。已连接的主机[共享连接](environments.md#共享连接)丢失后，某个请求需要它时可能再次询问，该请求同样等待回答。
 
@@ -426,7 +426,8 @@ vfox 进程运行时另持跨进程文件锁，两个用户的应用、或两个
 
 `GET /api/doctor[?sdk=<name>[&version=<version>]]`（会话）回答 vfox 与已安装 SDK 的健康状况，即 `vfox doctor --json`
 的结果，去掉关于发问进程的检查项（见 [CLI 契约](vfox-cli-contract.md#健康别名与链接版本)）。超时回答 504，过旧的
-vfox 回答 502。
+vfox 回答 502。不带 `sdk` 的请求要的是桌面端与[通知](#通知)读取的整个环境的报告：报告正在读取时到达的请求等它读完，不再读一次；
+读完之后到达的请求会再读一次，桌面端与其他设备也都会看到。带 `sdk` 的请求只就那个插件问 vfox，不改变别的。
 
 ```json
 {"ok": false, "findings": [{"id": "sdk.drift", "severity": "warn", "sdk": "flutter", "version": "3.47.7-x64",
@@ -450,6 +451,47 @@ vfox 回答 502。
 | `unsetAlias` | `alias.dangling` | 带 `alias` 的 `aliasUnset` |
 | `none` | 其他，包括变化了的链接版本（vfox 不拥有它，不会替换）、`plugin.incompatible`（vfox 按安装方式升级）与 `path.shadowed` | `hints` 说明用户能做什么 |
 
+## 通知
+
+某个运行环境里需要人处理的事，以及后来怎样了，由电脑来判定（见[通知](ui-spec.md#通知)）：缺版本的[项目](#项目)、vfox 可以链接的
+[系统里的 SDK](#系统里的-sdk)，以及[健康检查](#健康检查)的结果。网页界面与手机端应用只负责画出来。
+
+`GET /api/notices`（会话）回答当前的通知，`POST /api/notices`（会话、同源）把通知标为已读或重新标为未读。其他方法返回 `405`。
+
+```json
+{"notices": [
+   {"id": "project:/home/me/api", "kind": "project", "severity": "error", "path": "/home/me/api", "name": "api",
+    "missing": [{"sdk": "nodejs", "required": "22"}], "state": "new", "first": "2026-12-09T10:00:00Z"},
+   {"id": "finding:sdk.drift:flutter@3.47.7-x64", "kind": "finding", "severity": "warn",
+    "finding": {"id": "sdk.drift", "sdk": "flutter", "version": "3.47.7-x64", "severity": "warn", "message": "…",
+      "hints": ["…"], "fix": ["vfox install --reinstall flutter@3.47.7-x64"], "ignored": false, "action": "reinstall"},
+    "state": "read", "first": "2026-12-08T09:00:00Z", "read": "2026-12-09T10:05:00Z"},
+   {"id": "system", "kind": "system", "severity": "info", "found": 2, "state": "resolved",
+    "first": "2026-12-01T08:00:00Z", "resolved": "2026-12-07T08:00:00Z"}],
+ "unread": 1, "changed": []}
+```
+
+- 通知是 `{id, kind, severity, state, first, read?, resolved?}`，再加上其 `kind` 的字段。`kind` 为 `project`（`path`、`name` 与 `missing`：项目要求而
+  vfox 无法生效的版本，每个是 `{sdk, required}`）、`system`（`found`：vfox 能链接的系统 SDK 的个数）或 `finding`（`finding`：
+  [健康检查](#健康检查)的一条结果，带它的 `action` 与 `alias`）。只要同一件事仍需处理，`id` 就不变：`project:<文件夹>`、`system`，以及
+  `finding:<检查项>:<插件>@<版本>`，别名再加 `:<别名>`。`severity` 为 `error`、`warn` 或 `info`。时间是 UTC 的 RFC 3339；`read` 在通知处于已读时才有，
+  `resolved` 在已解决后才有。
+- `state` 为 `new`（需要处理且无人标过）、`read`（需要处理且已标为已读）或 `resolved`（已不再需要处理）。回答按界面展示的顺序排好：未读的在前，
+  然后是已读的，最严重的在前，严重程度相同的按来源顺序（项目、系统里的 SDK、按 vfox 顺序的检查结果），最后是已解决的，最新的在前。`unread` 是未读的个数。
+  客户端不再重新排序。
+- 已读的通知只在有**新情况**时才重新变为未读，别的情形都不会：项目缺了先前不缺的版本，检查结果更严重或其消息、详情变了，系统里的 SDK 变多了。
+  找不到的通知变为已解决，不论读过与否；已解决的通知再次出现就是一条新通知。已解决的通知保留 30 天，电脑至多保留 200 条通知，仍需处理的绝不丢弃。
+- 电脑没有读到的就是不知道的：vfox 未就绪、项目还没看过、健康检查或系统 SDK 的查找还没答复（或正在重读）时，依赖它们的通知既不列出也不解决。
+  通知取决于该运行环境的页面加载了什么，所以客户端仍像为自己的页面那样去请求 [`/api/projects`](#项目)、[`/api/system`](#系统里的-sdk) 与
+  [`/api/doctor`](#健康检查)；`GET /api/notices` 不加载任何东西。
+- `POST` 接受 `{"action": "read", "ids": [...]}`、`{"action": "read", "all": true}`（把所有未读的都标为已读）或 `{"action": "unread", "ids": [...]}`，
+  回答与 `GET` 相同，另带 `changed`：状态确实变了的通知的 ID；未知的 ID 与已经处于该状态的通知不变，也不在其中。**撤销就是用
+  `changed` 里的那些 ID 做相反的操作。** 超过 200 个 ID、既非二者的操作、`all` 配 `unread`、没有 ID，回答 `400`（`invalidRequest`、`missingFields`）；
+  别的站点的页面回答 `403`。标记会同时被所有设备看到：[事件](#事件)里有 `notices`。
+- 标记以及通知后来的结果在电脑重启后仍保留，放在设置旁的 `notices.json` 里，每个运行环境各自一份（见[架构](architecture.md#通知)）。
+- 早于通知功能的电脑回答 `404`：客户端说明电脑需要更新，不列出任何通知，也不自己生成列表。网页界面把这个路由的任何 `404` 都当作如此，
+  只有说明运行环境不存在的那个（`noSuchEnvironment`）除外，它是另一种错误。
+
 ## 插件
 
 `POST /api/plugins`（会话，需同源）从 JSON 体 `{source, alias?}`（仅远端 URL）
@@ -466,7 +508,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | 方法与路径 | 含义 |
 | --- | --- |
 | `GET /api/projects` | 各项目与 vfox 对每个项目的回答，以及电脑建议的文件夹，见下。最多等 vfox 到加载超时；仍在询问、或在等 vfox 探测完成的项目带 `loading`。带 `?refresh=true` 时重新向 vfox 询问每个项目，因为它们的 `.vfox.toml` 也会被手工修改。 |
-| `POST /api/projects` | 添加建议的（或已列出的）文件夹 `{path}`（需同源）。其他文件夹回答 400。回答列表。 |
+| `POST /api/projects` | 添加建议的（或已列出的）文件夹 `{path}`（需同源），或刚刚移除的：被 `DELETE` 忘掉的、或被应用移除的项目会记住十分钟（最近二十个），设备就是这样**撤销移除**的，因为移除不问。其他文件夹回答 400 `projectNotSuggested`。回答列表。 |
 | `DELETE /api/projects?path=<path>` | 忘掉添加的项目，文件保留（需同源）。未列出的项目 404。回答列表。列表属于设置：这个请求或 `POST` 造成的、无法保存的改动回答 500 `settingsNotSaved`，改动照样生效。 |
 | `POST /api/projects/install` | 为已列出项目中只有安装能补上的每个版本排队 `vfox install`，`{path}`（需同源）：201 返回任务。未列出的项目 404，vfox 过旧 400。 |
 
@@ -537,9 +579,10 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 ## 事件
 
 `GET /api/events`（会话）是 server-sent-events 流；其他方法返回 `405`。消息为 `event: <kind>` 加 JSON 负载：除电脑之外运行环境的
-`inventory`、`vfox`、`projects`、`system`、`shells` 与 `installer` 带 `{"environment": "<id>"}` 外，都是 `{}`。客户端按类型重拉变化的内容。类型：`hello`
+`inventory`、`vfox`、`projects`、`system`、`notices`、`shells` 与 `installer` 带 `{"environment": "<id>"}` 外，都是 `{}`。客户端按类型重拉变化的内容。类型：`hello`
 （连接后）、`task`、`inventory`、`vfox`、`projects`（某运行环境的项目或 vfox 对其中一个的回答变了）、
 `system`（对[系统里的 SDK](#系统里的-sdk) 的了解变了：每个插件查完时，以及有变化使结果过期时）、
+`notices`（[通知](#通知)变了：出现了新的、已解决、因有新情况而重新出现，或有设备做了标记）、
 `shells`（对[终端](#终端)的了解变了）、`installer`（[安装 vfox](#安装-vfox) 有进展）、
 `environments`（运行环境列表或是否正在查找变了）、`web`（其他设备的连接、已配对的[设备](#设备)或[配色](#配色)的种子色变了）。
 每 25 秒 `: ping` 心跳注释，防止代理掐掉空闲连接。客户端也靠它判断电脑还在：网络不声不响地断开时连接仍然是开着的，
@@ -604,7 +647,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | `noSuchTask` | 404 | | 没有这个 ID 的任务。 |
 | `noTaskLog` | 404 | | 这个任务没有保存完整日志。 |
 | `uploadUnreadable` | 400 | | 无法读取上传的文件。 |
-| `projectNotSuggested` | 400 | | 在其他设备上，只能添加电脑建议的文件夹。 |
+| `projectNotSuggested` | 400 | | 在其他设备上，只能添加电脑建议的文件夹，以及刚刚移除的文件夹。 |
 | `noSuchProject` | 404 | | 这个项目不在列表里。 |
 | `noDirectory` | 400 | `path` | 没有这个文件夹。 |
 | `installRunning` | 400 | | vfox 已经在安装了。 |
@@ -709,7 +752,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
   只有产品名；由人发起的配对在那之后。证书检查（*Probe*）只是一次 TLS 握手，不是请求，所以不带这个头。
 - **事件。** 应用在前台时，手机带着会话保持 `GET /api/events` 打开，读取其中的 `event:` 行。每种类型把它所指的资源标记为过期：
   `hello`（全部，并且手机已配对）、`task`（任务）、所选运行环境的 `inventory`（清单、SDK 的版本、配置档案、别名与插件信息，
-  以及健康检查）、`vfox`（运行环境列表，以及所选环境的清单与健康检查）、`environments`（运行环境列表）、`installer`
+  以及健康检查）、所选环境的 `notices`（它的通知）、`vfox`（运行环境列表，以及所选环境的清单与健康检查）、`environments`（运行环境列表）、`installer`
   （该环境[安装 vfox](#安装-vfox) 的进展，以及所选环境的设置）与 `web`（其他设备的连接方式）。
   事件除了运行环境外不带数据：屏幕下次读取时才重新加载资源。应用进入后台时流结束；回到前台时手机重新连接，并把一切重新加载。
   流断开后三秒重试一次。应答 `401` 表示电脑不再接受这个会话，手机会要求人重新配对。
@@ -719,14 +762,17 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
   也会在一分钟内失败，不必等到 150 秒的上限。
 - **运行环境。** 手机一次显示一个运行环境，应用启动时和重新配对后是电脑本身。关于 vfox 的调用走所选环境的路由，任务列出所有环境的；
   vfox 过旧时，手机在请求电脑之前就拒绝改动。
-- **调用。** 手机读取 `GET /api/inventory`、`GET /api/doctor`、SDK 的 `info`、`versions`、`profile` 与 `aliases` 路由、
+- **调用。** 手机读取 `GET /api/inventory`、`GET /api/doctor`、`GET /api/notices`、SDK 的 `info`、`versions`、`profile` 与 `aliases` 路由、
   `GET /api/tasks` 与 `GET /api/tasks/<id>` 及其 `/log`、`GET /api/environments`、`GET` 与 `HEAD /api/vfox/installer`
   （见[安装 vfox](#安装-vfox)），以及 `GET /api/settings` 与 `GET /api/web`。它用本文档的其他路由改变电脑：
-  `POST /api/vfox/installer` 安装 vfox；`POST /api/tasks` 启动任务，如安装、使用或卸载（见[任务](#任务)）；`POST /api/plugins` 添加插件，来源是一个地址，或是人用系统选择器选的文件（至多 32 MiB 的 `.zip` 或 `.lua`，按[插件](#插件)所述的表单发送，并声明其长度）；`PUT /api/sdks/<name>/search` 与
+  `POST /api/vfox/installer` 安装 vfox；`POST /api/notices` 把通知标为已读或重新标为未读，并撤销它（见[通知](#通知)）；`POST /api/tasks` 启动任务，如安装、使用或卸载（见[任务](#任务)）；`POST /api/plugins` 添加插件，来源是一个地址，或是人用系统选择器选的文件（至多 32 MiB 的 `.zip` 或 `.lua`，按[插件](#插件)所述的表单发送，并声明其长度）；`PUT /api/sdks/<name>/search` 与
   `PUT /api/sdks/<name>/variables` 设置 SDK 的搜索与环境变量；`PUT` 与 `DELETE /api/config` 设置与重置一个 vfox 键；
   `PUT /api/settings` 设置应用语言，不发送 vfox 可执行文件和变量，它们只由电脑修改；`PUT /api/web` 修改其他设备的连接方式；`POST /api/web/pairing` 为另一台设备制作配对链接，
   手机以文字和二维码展示它；`POST /api/quit` 退出电脑上的应用，须经人确认。一次调用最多等待 150 秒，比服务器等 vfox 的两分钟（启动运行环境是两分钟零十五秒）后应答 `504` 的时间更长。
   手机接受最多 64 MiB 的应答，即最大的应答：完整的任务日志。
+- **通知。** 手机立刻显示标记，那一行离开列表或回到列表，并按标记的先后一次一个地把它们发给电脑，这样撤销绝不会赶在它所撤销的前面。每个答复都替换手机先前显示的内容，
+  失败的标记从中拿掉并说明原因。有标记在等待时，手机不去请求列表，因为那样得到的答复比标记还旧，期间到来的事件让列表在标记都答复之后再读一次。带撤销的提示条在电脑答复之后才出现，
+  因为撤销要标记的是电脑改变了的那些 ID。通知页随着分钟过去重新说出它的时间，时钟在别的页面盖住它时停止。
 
 ## 网关
 

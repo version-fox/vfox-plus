@@ -95,9 +95,13 @@ the SDKs of the computer that vfox does not manage yet, with **View** (查看), 
 computer** (电脑上的 SDK): what other tools installed, by SDK, filtered by what installed them. Tap **Link**
 (链接), or **Add and link** (添加并链接) where the plugin is not added yet, or select several and tap **Link N
 selected** (链接所选); a folder that holds other programs too offers **Install with vfox** (用 vfox 安装) once its
-plugin is added. Then the findings of the health check, the worst first (the rest after
-**Show all**), each with what can be done about it, such as **Reinstall** (重装), **Adopt** (纳入) or **Unlink** (取消链接), and its details,
-which say what changed; and **In use** (在用版本), a map of your projects, the versions that they use and the
+plugin is added. Then the findings of the health check (the worst first, and the rest after
+**Show all** 显示全部), each with what can be done about it, such as **Reinstall** (重装), **Adopt** (纳入) or **Unlink** (取消链接), and its details,
+which say what changed. Each ends with a check mark, **Mark as read** (标为已读), for when you know: it leaves the list at
+once, and the message that follows has **Undo** (撤销). **Mark all as read** (全部标为已读) marks every one that is new, and
+**All notices** (全部通知) opens everything that has needed your attention, and what became of it, as [the desktop does](using.md#notices): the notices that are
+new, read and resolved (未读、已读、已解决), each marked on the computer, so that a mark on the phone is a mark on the
+computer and in the browser. Then **In use** (在用版本), a map of your projects, the versions that they use and the
 plugins drawn as rivers, or the same as a **List** (列表): the global version of each SDK and the versions
 that each project uses. Drag the map or the conveyor sideways to turn it, and tap a node of the map to open
 what it stands for. Below them, **Terminals** (终端) lists the shells of the computer with whether vfox is
@@ -115,7 +119,7 @@ project shows each version that its file asks for and what puts it right: **Inst
 installing puts right. **Add tool** (添加工具) pins an installed version of a plugin in the project,
 **Remove from project** (从项目中移除), in the menu of a tool, takes it out again, and
 the refresh button reads the file again. **Remove from list** (从列表移除) forgets a project that was
-added; its files stay.
+added, at once and without asking; its files stay, and **Undo** (撤销) in the message that follows puts it back.
 
 **Toolchain** lists the plugins that you have installed, with their current versions, and searches
 them; **Update all** (全部更新) updates them, and **Add plugin** (添加插件) opens the plugin registry.

@@ -245,12 +245,12 @@ Settings of the GUI itself are stored as JSON:
 The folder is always a whole path. Where there is none to be had (no `HOME`, and no absolute
 `XDG_CONFIG_HOME`, on Linux; no `APPDATA` on Windows), the application does not start, and says which
 variables it needs: it keeps nothing in the folder that it was started in. The lock of the tasks
-(`tasks.lock`), the profiles of the user, and the certificate and the key of the server for other devices
+(`tasks.lock`), the [notices](#the-notices) (`notices.json`), the profiles of the user, and the certificate and the key of the server for other devices
 (`serve-cert.pem` and `serve-key.pem`) are kept in the same folder, so none of them goes there either.
 A `settings.json` that is a link, such as one to a file that a dotfile manager keeps, is written through:
 the link stays, and the file that it leads to is replaced, with the mode that it had.
 
-The settings, the cache of the online directory of the profiles, what the gateway remembers, the records of the
+The settings, the notices, the cache of the online directory of the profiles, what the gateway remembers, the records of the
 phone app, `cloudflared`, the vfox that the application installs and the files of an update are written the same
 way, by [`mygo/internal/atomicfile`](../../../mygo/internal/atomicfile/atomicfile.go): into a new file in the folder of
 the file, which is synced to the disk and then renamed over it, so that a crash leaves the old content or the new
@@ -863,11 +863,27 @@ so that a rule is written, and fixed, once:
   row follows is decided there too (`pages.Tool.Follows`), and the rows themselves are one
   function (`pages.ToolList`), with how far the task of a row has come (`pages.TaskProgress`, which
   the rows of the versions of a plugin show too);
+- what a task says in the lists of the tasks, where it runs, how it stands, how far it has come and why it failed
+  (`pages.TaskInfo.StatusLine`), and in the snack bar that tells that it ended (`pages.TaskInfo.Ended`), as the web interface says it;
+- how the button that installs what a project misses stands: offered while there is something to install, and idle while every
+  installation of it waits or runs, so that a second press does not queue them again (`pages.Project.InstallStateOf`);
+- what a batch of links of the [SDKs of the system](ui-spec.md#sdks-of-the-system) does and asks: which plugins it adds first, and
+  what its question says (`pages.PlanLinks`);
+- what an environment is called, which icon and which line say what it is and how it is, why an SSH host cannot be reached, and how a
+  task names its environment (`pages.Environment`, `pages.TaskPlace`, `pages.SSHShort`);
+- what the [notices](ui-spec.md#notices) say and how the overview and their page list them: which of them the overview lists
+  (the first five that are new), the groups of the page, what a notice is called and what its second line says (the
+  titles of the findings of vfox, once in `pages.FindingTitle`), how long ago it was, what the snack bar says after one
+  is marked and what the button that marks it is called for assistive technology (`pages.OverviewOf`, `pages.Groups`,
+  `pages.Title`, `pages.Detail`, `pages.Ago`, `pages.Marked`, `pages.MarkName`);
 - where an action goes: `pages.Begin` takes the place that the pages show when the person presses,
   the computer and its environment, and every call of the action (`pages.Action`) goes there, or
   nowhere, whatever the pages show by then. The installation of a version that a project asks for
   and of what a project misses go through it, and refuse, before anything is sent, a version that
   the pages refuse, whatever a page offers.
+
+The controls that the pictures of the guides and the end-to-end scenarios click by have one set of IDs on the desktop and on the phone
+(`projectRefresh`, `projectMenu`, `addTool`, `installMissing`, and those of the rows that `pages` draws), as the web interface has them.
 
 The package imports neither `state` nor the packages of the phone. What both draw alike it draws
 with the components of `ui/kit`; for the rest, each application turns what it reads into the values
@@ -891,6 +907,39 @@ has shown, so that an action goes to its environment after the person switched t
 environment whose vfox is only read refuses it. The phone implements it over its service
 (`phone/screens/backend.go`), whose calls `Service.StartTaskAt` and `Service.InstallProjectAt` go to
 their place or, once the phone shows another environment or computer, nowhere (`ErrPlaceChanged`).
+
+### The notices
+
+What needs the person in an environment, and what became of it (see [Notices](ui-spec.md#notices)), is decided once, on the
+computer that runs vfox, and the three interfaces only draw it: the desktop reads it from the model of the environment, the
+phone and the web interface over [`/api/notices`](remote-protocol.md#notices). Before, each of them made the list from the
+projects, the SDKs of the system and the health check itself, with its own rules.
+
+- **The model** is [`mygo/core/notice`](../../../mygo/core/notice): a `Notice` is data in no language (what it is about, how
+  bad it is, when it appeared, was read and was resolved), an `Item` is a notice as the sources say it now, with the facts
+  that decide whether a notice that was read is news, and a `Journal` keeps the notices that appeared. A journal is given
+  what the sources say, `Observe`, and the notices that the sources do not know yet are left alone (`unknown`); it
+  resolves what a source that has spoken no longer lists, forgets what is resolved for longer than 30 days and the
+  oldest beyond 200 notices, and marks (`Read`, `ReadAll`, `Unread`). A notice that was marked as read is new again when it has
+  a fact that it did not have when it was read: a version that the project misses, a severity that is worse, a message or
+  a detail that changed (kept as digests), one more SDK of the system. `Snapshot` orders them as the interfaces show them.
+  Nothing in the package knows a language, a window or a network.
+- **The board** is `state.EnvModel.Notices`, one for each environment, made with the rest of its model and disposed with it. It
+  observes the projects, the SDKs of the system, the health check and vfox, and reads them again a moment after any of them
+  changes, so that the burst of changes that the end of a task makes is one reading. It reads only what has settled: a project
+  that vfox said how it is, the SDKs of the system once the look is over, a health check that has a report and is not being
+  read again, and nothing while vfox is not ready; it asks for none of them, as the pages that need them do, and it holds
+  no lock while it reads. It tells its listeners when what a snapshot says changes, which is what the event `notices` of
+  the server and the mirror of the desktop follow. A mark answers with the IDs that it changed, which the interface undoes
+  it with.
+- **The file** is `notices.json` in the folder of the settings (`notice.FileStore`: `{"schema": 1, "environments": {id:
+  [entries]}}`, with the mode 0600, written by [`atomicfile`](../../../mygo/internal/atomicfile/atomicfile.go) a second
+  after the last change, and when the model ends). What the file says is not shown until a source says it again in this
+  run, so a project that was put right while the application was closed is resolved, and a notice that the person read is
+  still read. A file that cannot be read, or that a later version wrote, is as if there were none.
+- **The server** answers `GET` and `POST /api/notices` (and the same under an environment), and has the event `notices`.
+  `GET /api/doctor` takes the report of the whole environment through the same model as the pages (`EnvModel.CheckHealth`),
+  so that what a device asks for is what the notices are made of.
 
 ### The gateway
 

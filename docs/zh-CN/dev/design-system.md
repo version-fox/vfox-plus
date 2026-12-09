@@ -255,6 +255,7 @@ vfox-plus 使用 **expressive** 方案：
 | 对话框缩放进入 | default spatial（缩放）、default effects（淡入） |
 | 页面切换（fade through、shared axis） | Web：淡出淡入用 slow effects，沿轴移动用 default spatial；桌面与手机端应用：新视图就位用 default spatial |
 | 波浪进度、波幅 | default spatial / default effects |
+| 进入或离开列表的行，如被标记的通知 | default spatial（它占的空间）、default effects（Web：淡入淡出） |
 | 加载指示器形变 | 0.6 / 200，每 650 ms 一次，加 4666 ms 旋转 |
 
 弹簧中途变目标保持速度， interrupted 动画平滑。只接受时长曲线的 API（对话框）把
@@ -268,6 +269,12 @@ vfox-plus 使用 **expressive** 方案：
 下弹簧把自己的数值标为不产生运动（`NonMotion`），这是 mygo 里让它照常动的唯一办法；对话框和菜单的姿态（pose）那时也会被
 mygo 直接套用，它们改用自己的数值，出现时放大、离开时缩小，同时淡入淡出。在“跟随系统”下，桌面要求减少动态效果时，对话框和
 菜单出现时直接是原尺寸并淡入；对话框离开时直接缩到较小的比例并淡出，菜单则立即消失。
+
+进入或离开列表的行是不用转场也会动的东西：总览里“待处理”的行与[通知](ui-spec.md#通知)页的行用 `kit.CollapseRows` 构建，离开的行按 default spatial 弹簧把它占的
+空间收起（行被裁在这块空间里），后面的行随之上移；进入的行以同样方式长出。动的只是它占的空间，行画在原处，所以不产生图层（kit 的一个测试数过），
+桌面与手机在转场关闭时也有这个动效。数值直达目标的地方（减弱动态效果），行也立即出现与消失。虚拟列表的行立即消失（实测如此），
+所以桌面端的通知页就地变化，并像其他页面那样就位。Web 界面用同样的方式收起它的行，收起用 default spatial 弹簧、淡出用 default effects 弹簧；它的页面不是虚拟列表，
+所以换组的通知、出现或消失的整组也会这样移动。
 
 Web 界面就是这样的 API：CSS 只有时长和曲线，没有弹簧。它的 `--sp-*` 变量就是六个弹簧：`--sp-NAME-t` 是 settle 所需的毫秒数，
 `--sp-NAME` 是阶跃响应采样成的 `linear()` 曲线，取尽量少的采样点，使折线与曲线相差不超过 0.6 %。每个 `transition` 与
@@ -290,6 +297,7 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧（`Ctx.Animate`，图画中为 `Spring.
 - 窄窗口里从列表到其中一项（插件或项目）：**shared axis** 横向。
 - 详情面板里插件之间、项目之间：**fade through**。
 - [任务条](#任务条)在页面里收起与展开。
+- 通知列表里被标记的行收起，后面的行随之上移（见上）。
 - 应用内路由打开的页面（许可证）：**fade forwards**。
 
 ### 刷新率
@@ -302,7 +310,7 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧（`Ctx.Animate`，图画中为 `Spring.
   在 1 倍缩放下约 5 ms、2 倍下约 15 ms。拖动旋转时它用更少的形状绘制（见[图画](#图画)），1 倍下约 10 ms、2 倍下约
   16 ms，装满官方插件的那幅地图也是如此（见[内存](memory.md#动效与内存)）。
 - Web 界面：动画用 `transform` 和 `opacity`，由合成器
-  执行、不占页面主线程；不要动画 `left`、`top`、`height`。长列表设置
+  执行、不占页面主线程；不要动画 `left`、`top`、`height`；行进入或离开时要改变它占的空间，是例外，它把 `grid-template-rows` 从 `1fr` 动画到 `0fr`。长列表设置
   `content-visibility: auto`，打开页面时只布局屏幕上的部分（插件卡片在比桌面慢六倍的
   手机上布局要 58 ms，设置后 16 ms）。
 - Android：很多手机让普通窗口停在 60 Hz，所以 mygo 的安卓宿主（`SurfaceWindow.kt`）在 Android 11 及以后

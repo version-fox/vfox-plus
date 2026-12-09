@@ -257,8 +257,11 @@ than the title of a group, which leads the eye down the page.
 - `overviewAttention`, in which what is wrong is told from the rest at a glance
   ([how bad](design-system.md#colour)): the row of an error is in the error colours and the avatar has the
   badge of its severity (the error circle, the warning triangle, the information icon), and the titles of
-  what is wrong or to be looked at are emphasized. The first action of the section is the filled button of
-  the page, and the others are tonal:
+  what is wrong or to be looked at are emphasized. It lists the [notices](#notices) that are new and no other (those that
+  were marked as read, and those that are resolved, are on the page of the notices): the five worst, the errors first, then
+  the warnings, then the notices, and inside a severity the projects, then the SDKs of the system, then the findings in the
+  order of vfox, which is by plugin and version. The first action of the section is the filled button of the page, and the
+  others are tonal:
   - an item for each [project](#projects) that misses versions, in the error colours with the
     error badge on its tile: `overviewMissing`, the
     missing versions (`golang 1.27.0, nodejs 22`; of more than four, the first three and how
@@ -268,23 +271,29 @@ than the title of a group, which leads the eye down the page.
   - when there are [SDKs of the system](#sdks-of-the-system) that vfox could link,
     `systemOverview` with their number and `systemView`, which opens their page;
   - the health of vfox and of the installed SDKs, from `vfox doctor --json` (see
-    [the CLI contract](vfox-cli-contract.md#health-aliases-and-linked-versions)). vfox is
-    asked by itself the first time, again when a task finishes, by the button of the header
+    [the CLI contract](vfox-cli-contract.md#health-aliases-and-linked-versions)): an item for each finding that vfox is not
+    told to ignore. vfox is asked by itself the first time, again when a task finishes, by the button of the header
     and, on the desktop, when the window gets the focus again and the report is older than a
-    minute. There is an item for each of the five worst findings that vfox is not told to ignore
-    (errors, then warnings, then notices, each in the order of vfox, which is by plugin and
-    version): the avatar of its plugin (the
+    minute. An item shows the avatar of its plugin (the
     icon `health` for one about no plugin) with the badge of its severity, what it is in a few words in the language of the
     application (`findingTitle…`, with `<plugin>@<version>`; the message of vfox for a check
     that the application does not know), its severity in words (`findingSeverityError`,
     `findingSeverityWarning`, `findingSeverityNotice`) and, at its end, what the application
     can do about it, when it can (see [findings](#findings)), as the filled button of the
-    section when no row before it has a button, or else a tonal one. A press shows its details.
-    With more than five, the button `findingsShowAll` under them lists them all, and
-    `findingsShowFewer` the first five again; with five or fewer, `doctorProblems` counts them. What vfox finds about the process that asked, that
+    section when no row before it has a button, or else a tonal one. A press shows its details. What vfox finds about the process that asked, that
     its shell is not activated, is not among them (the [terminals](#terminals) below show where
-    vfox is activated). A failure to ask shows its message with `doctorCheck`;
-  - with nothing else to report, one item, `doctorNoProblems`, with `doctorCheck`.
+    vfox is activated).
+
+  Each item ends with the icon button `noticesMarkRead` (the icon `markRead`, named for its notice with
+  `noticesMarkReadNamed`), which marks the notice as read: the item leaves the section at once, and a snack bar says
+  `noticesMarkedRead` with `actionUndo`, which makes it new again. Nothing is asked first. The header has, besides the
+  button `doctorCheck`, the icon button `noticesMarkAllRead` (the icon `markAllRead`) while two or more notices are new, which
+  marks every one of them as read with one snack bar (`noticesMarkedRead` with their number), and the text button
+  `noticesAll`, which opens the [page of the notices](#notices). With more than five new notices, the button
+  `noticesShowAll` under them lists them all, and `findingsShowFewer` the first five again. Where no notice is new, one
+  item says why: `noticesNothing`, or `noticesNothingNew` where notices that were marked as read still need attention,
+  with `doctorCheck`. Two items are no notices: while vfox is asked for its health for the first time, `doctorCheck`
+  with a progress indicator, and when asking failed, its message with `doctorCheck`.
 
   A vfox that is [read only](#environments) has no health check: the group is then there
   only when a project misses versions.
@@ -303,7 +312,8 @@ than the title of a group, which leads the eye down the page.
   with `tasksAll`.
 
 The page has no counts of what the lists hold and no shortcut to a page that the
-navigation reaches.
+navigation reaches. The one number that it has is the badge of the Overview destination: how many [notices](#notices) are
+new (`noticesBadgeName`, at most 99), which says that something needs attention from every other page.
 
 ### Terminals
 
@@ -452,7 +462,9 @@ pane at a time below, where the detail has a back button.
 - **Empty**: `projectsEmptyTitle` / `projectsEmptyBody` on a flower shape with
   `projectsAdd`, and the suggestions under it.
 - **Detail**: its tile, the name, the path (selectable, monospaced), a refresh button
-  and, for an added project, a menu with `projectsRemove` (the files stay). When
+  and, for an added project, a menu with `projectsRemove` (the files stay), which asks nothing: a snack bar says
+  `projectsRemoved` with `actionUndo`, which puts the project back (the computer remembers it for ten minutes, so that the
+  phone and the web interface can too). When
   installing puts something right, the filled button `projectsInstallMissing` queues
   `vfox install --yes <plugin>@<version>` for each such tool; vfox adds a missing plugin
   itself. A tool that vfox may not be asked for, such as one whose version is a path (see
@@ -798,6 +810,83 @@ colour of errors that goes after four seconds. It is one of the stack of the sna
 above the task dock and the toolbar of a selection, however high they are; on a narrow window,
 while a dialog or a sheet is open at its foot, the stack is at the top.
 
+## Notices
+
+What needs the person in an environment, and what became of it. The application decides it once, on the computer that runs
+vfox ([`mygo/core/notice`](../../../mygo/core/notice), kept by the model of the environment, see
+[architecture](architecture.md#the-notices)), and every interface draws what it decides, so that the desktop, the phone
+and the browser say the same, and what is marked as read on one is read on all: the
+[overview](#overview) lists the notices that are new, and the page of the notices lists every notice that is known.
+
+A notice is about one of three things: a [project](#projects) that misses versions (`overviewMissing`, an error), the
+[SDKs of the system](#sdks-of-the-system) that vfox could link (`systemOverview`, a notice) or a [finding](#findings) of
+the health check of vfox (with the severity that vfox gives it). What it is about tells it from the others: the same
+project, the same check of the same plugin and version, the SDKs of the system. It stands in one of three states:
+
+| State | Is | Is in |
+| --- | --- | --- |
+| New | something that needs attention and that nobody marked as read | the overview, and `noticesGroupNew` |
+| Read | something that needs attention and that was marked as read | `noticesGroupRead` |
+| Resolved | something that does not need attention any more | `noticesGroupResolved` |
+
+- A notice is new from the moment that what it is about is known, and marking it as read is how a person says that they know.
+  It is **new again only on news about it**, never by the passing of time: a project that misses a version that it did not
+  miss when the notice was read, a finding that is worse (a warning that became an error) or whose message or details changed
+  (a Flutter that was changed again), more SDKs of the system. A notice that gets better, with fewer missing versions or a
+  finding that is milder, is no news. The page says so (`noticesNoteRead`).
+- A notice whose subject is no more (the project has what it asks for, or was removed from the application, vfox does not find
+  the finding, the SDKs were linked or are gone) is resolved, whether it was read or not, and says since when
+  (`noticesResolvedAt`). A resolved notice that comes back is a new notice, with a new first time. Resolved notices are kept
+  for 30 days (`noticesNoteResolved`), and the application keeps at most 200 notices, those that need attention never dropped.
+- **What was not read is not known.** While vfox is not ready, or a project has not been looked at, or the health check or the
+  look for SDKs of the system has not answered, or is being read again, the notices that depend on it are neither listed nor
+  resolved: a report that is being read again does not empty the list for a moment, and a vfox that does not answer does not
+  resolve what it cannot tell. The first time that the application asks after it started, the notices that it kept from the
+  run before show only when their source says again that they hold.
+- They are kept between runs in the settings folder (`notices.json`, one journal for each environment), and they are the
+  application's: a notice is never written to a project or to the configuration of vfox. The order is the one of the
+  overview: new, read, resolved, and inside the first two the worst severity first, the resolved newest first.
+
+### Page of the notices
+
+A page of its own, which `noticesAll` of the overview opens, with the back button of [the tasks](#tasks): it returns to
+the page that it was opened from, and does not change the navigation. It has the title `noticesTitle` and the line
+`noticesSubtitle`, and, while a notice is new, the icon button `noticesMarkAllRead` in its header. Under it, the groups of
+`noticesGroupNew`, `noticesGroupRead` and `noticesGroupResolved`, each with its title and the number of its notices, and
+under the title of the last two its note (`noticesNoteRead`, `noticesNoteResolved`), in a segmented list each. A group that has
+no notice is not there. **The resolved are folded under their title while another group exists**, as the shells that are not
+installed are (a press on the title opens them, the chevron turns), and are open where they are alone: what is history
+comes after what is to be done, and is one press away.
+
+A notice is a row as it is on the overview, quieter where it is read or resolved (not in the error colours; a resolved one has
+the mark `succeeded`): the avatar or tile of what it is about, `pages.Title` (`overviewMissing`, `systemOverview`, the title of
+the finding) and under it the line of what it says (the missing versions, how bad a finding is) and since when:
+`noticesSeen`, `noticesReadAt` or `noticesResolvedAt`, with how long ago in words (`noticesAgoNow`, `noticesAgoMinutes`,
+`noticesAgoHours`, `noticesAgoDays`), which are said again as the minutes pass while the page is open. At the end of a new row
+is `noticesMarkRead`, at the end of a read row `noticesMarkUnread` (the icon `markUnread`), and a resolved row has none. A
+press opens what it is about, as on the overview (the project, the page of the SDKs of the system, the details of the finding);
+a notice whose subject is gone, such as a project that was removed, is not pressable, and a finding that is resolved opens the
+page of its plugin where that is installed. Without any notice, the page says
+`noticesEmptyTitle` and `noticesEmptyBody` under an icon. Where the list could not be had, it says `noticesLoadError`
+with `actionRetry`; the phone and the web interface, which ask a computer, say `phoneNoticesOld` and its twin for one that
+is older than they are, and show no notice.
+
+### Marking
+
+Marking is never a question: it is done, and undone with a button. Each mark (one, or all at once) shows a snack bar that says
+what was marked (`noticesMarkedRead`, or `noticesMarkedUnread`, with how many) and offers `actionUndo`, which marks exactly
+those notices the other way. A newer snack bar takes the place of the older, so that the last mark is the one that can be
+undone. Marking is optimistic where the interface asks a computer: the notice moves at once, the answer of the computer,
+which has the last word, replaces what the interface showed, and a mark that failed puts the notice back and says why in a
+snack bar. After the focus was on the button of a notice that left, it goes to the button of the next one, or of the one before
+it, and where there is none to the title of the section in the web interface, and to *All notices* (on the page, to the back
+button) on the desktop and the phone.
+
+The notices move with the springs of the [motion](design-system.md#motion): the page arrives as the other pages do, and where
+the interface draws transitions (the web interface) a notice that is marked folds its height away on the default spatial
+spring while the ones below follow it, and one that changes group moves the same way; where it draws none (the desktop and
+the phone: see [memory](memory.md)) the list changes in place. With reduced motion everything is in place.
+
 ## Settings
 
 Grouped in segmented lists:
@@ -1028,8 +1117,11 @@ stages under it, and the map of what is in use or the lists, which the phone cho
 finger turns a picture sideways only, so that a swipe up or down on it scrolls the page. A computer with an
 older vfox+ answers no scene, and the overview then has the rows of the tasks and the lists alone.
 
-The overview lists the [findings](#findings), the [SDKs of the system](#sdks-of-the-system), whose page the
-icon `detect` of the toolchain opens too, and the [terminals](#terminals) of the computer.
+The overview lists the [notices](#notices) that are new, as the desktop does: with the button that marks each as read, the one
+that marks every one, and the way to the page of all of them, which opens above the tabs and which the back key and Escape close;
+a badge on the Overview tab counts the notices that are new. It lists the [terminals](#terminals) of the computer too. The page of the
+[SDKs of the system](#sdks-of-the-system), which a notice opens, is opened by the icon `detect` of the toolchain as well. A computer that
+is older than the phone has no notices to give, and the section says so (`phoneNoticesOld`).
 
 Its components, colours, shapes and springs are the desktop's; see [the design system](design-system.md#phone-app).
 

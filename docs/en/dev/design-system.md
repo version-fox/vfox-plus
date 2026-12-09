@@ -335,6 +335,7 @@ vfox-plus uses the **expressive** scheme:
 | Dialogs scaling in                                   | default spatial (scale), default effects (fade) |
 | Page transitions (fade through, shared axis)         | web: slow effects to fade through, default spatial along an axis; desktop and phone app: default spatial, as the new view arrives |
 | Progress of the wavy indicator, wave amplitude        | default spatial / default effects |
+| A row that comes to a list or goes from it, as a notice that is marked | default spatial (the room that it takes), default effects (web: it fades) |
 | Loading indicator morph                              | 0.6 / 200, every 650 ms, plus a 4666 ms rotation |
 
 A spring keeps its velocity when its target changes mid-flight, so interrupted
@@ -360,6 +361,16 @@ once then, grows as it comes and shrinks as it goes on a value of its own, while
 fades. In System, while the desktop asks for less motion, a dialog or a menu is at
 its size at once and fades in; a dialog goes at the smaller scale at once, fading
 out, and a menu goes at once.
+
+A row that comes to a list or goes from it is what moves without a transition: the rows of *Needs attention* on the overview
+and of the page of the [notices](ui-spec.md#notices) are made with `kit.CollapseRows`, which has a row that goes collapse the
+room that it takes on the default spatial spring, clipped to that room, while the rows after it follow, and has a row that
+comes grow in the same way. Only the room moves and the row is painted where it is, so no layer is made (a test of the kit
+counts them), and the desktop and the phone have it with their transitions off. Where values go to their targets at once
+(reduced motion), the rows come and go at once too. The rows of a virtual list go at once, as measured, so the page of the
+notices on the desktop changes in place and arrives as the other pages do. The web interface folds its rows the same way,
+on the default spatial spring while they fade on the default effects spring, and as its page is no virtual list it moves a
+notice that changes its group, and a group that comes or goes, too.
 
 The web interface is such an API: CSS has durations and curves, no springs. Its
 `--sp-*` variables are the six springs, each as `--sp-NAME-t`, the milliseconds
@@ -397,6 +408,7 @@ the layers of a transition cost (see above).
 - From a list to one of its items on narrow windows, a plugin or a project: **shared axis**, horizontal.
 - Between plugins or projects in the detail pane: **fade through**.
 - The [task dock](#task-dock) collapses into and out of the page.
+- A row of a list of notices that is marked collapses out, and those after it follow (see above).
 - Pages opened from the application's own routes (licenses): **fade forwards**.
 
 ### Refresh rate
@@ -413,7 +425,8 @@ A frame has 8.3 ms at 120 Hz, which every client is built to keep within:
   ([memory](memory.md#motion-and-memory)).
 - Web interface: animate
   `transform` and `opacity`, which the compositor runs without the main thread
-  of the page, and not `left`, `top` or `height`. A long list sets
+  of the page, and not `left`, `top` or `height`; the fold of a row that comes or goes, which has to
+  change the room that it takes, is the exception, and animates `grid-template-rows` from `1fr` to `0fr`. A long list sets
   `content-visibility: auto`, so that opening its page lays out only what is on
   the screen (the plugin cards took 58 ms to lay out on a phone six times slower
   than a desktop, 16 ms with it).

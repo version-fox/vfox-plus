@@ -865,9 +865,9 @@ screen, as on the desktop. The budgets that a screen is held to are in [the desi
 CI holds the web interface to them with `vfxtool web-check`, in the `gateway` job of `mygo.yml`. It starts the
 end-to-end build on the machine of every official plugin of the fake vfox, with the SDKs of other tools and the five
 projects of the pictures, and the program of the gateway, and drives the page in a headless Chrome. It takes the
-census of the six pages of the navigation and of eight scenes (`project`, `java-choose`, `options`, `alias-set`,
+census of the seven pages (the four of the navigation, the registry of the plugins, the list of the tasks and the notices) and of eight scenes (`project`, `java-choose`, `options`, `alias-set`,
 `connections-pair`, `finding`, `system`, `terminals`) in five windows, 360 by 800, 412 by 915, 915 by 412, 740 by 360
-and 1280 by 800, in English and in Chinese and in the light and the dark scheme: 280 screens, each from the page
+and 1280 by 800, in English and in Chinese and in the light and the dark scheme: 300 screens, each from the page
 loaded anew in its window, and the four blocks of a language and a scheme at once, each in a browser context of its own.
 A screen over a budget fails the job, with what it is over; every page and every scene is held to every budget, and in
 Chinese to those of the layout. Before the census it pairs as a person does, on the pages of the gateway; installs a

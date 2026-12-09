@@ -182,7 +182,7 @@ other environment has them under `/api/environments/<id>/`, with its ID URL-enco
 | `GET /api/environments` | The environments, the computer first, then those that the last [discovery](environments.md#discovery) found, then the SSH hosts: `{environments, discovering}`. |
 | `POST /api/environments/refresh` | Look for them again (same-origin) and answer the list; `504` when that takes more than two minutes. A vfox that did not work, of the computer too, is checked again, in the background. |
 | `POST /api/environments/<id>/start` | Start an environment that does not run, or connect to an SSH host (same-origin), and answer the list once it runs. A failure answers `502` with `{"error": "…"}`; the computer and an unknown ID `404`. |
-| `/api/environments/<id>/inventory`, `…/sdks/<name>/…`, `…/projects`, `…/projects/install`, `…/scene`, `…/system`, `…/shells`, `…/doctor`, `…/tasks`, `…/tasks/…`, `…/plugins`, `…/settings`, `…/config` | The route of that name below, of the environment. An unknown ID answers `404`. |
+| `/api/environments/<id>/inventory`, `…/sdks/<name>/…`, `…/projects`, `…/projects/install`, `…/scene`, `…/system`, `…/shells`, `…/doctor`, `…/notices`, `…/tasks`, `…/tasks/…`, `…/plugins`, `…/settings`, `…/config` | The route of that name below, of the environment. An unknown ID answers `404`. |
 
 When `start` connects to an SSH host that asks for a password, passphrase or
 keyboard-interactive response, yes or no, or to touch a security key, the desktop
@@ -569,7 +569,10 @@ which `HEAD`, answered 405 otherwise, tells without starting anything.
 `GET /api/doctor[?sdk=<name>[&version=<version>]]` (session) answers the health of vfox and of the installed SDKs,
 as `vfox doctor --json` says, without the findings about the process that asked (see
 [the CLI contract](vfox-cli-contract.md#health-aliases-and-linked-versions)). Timeouts answer 504, an outdated
-vfox 502.
+vfox 502. A request without `sdk` asks for the report of the whole environment that the desktop and the
+[notices](#notices) read: one that arrives while the report is being read waits for it and does not read it again, and
+one that arrives after it reads it again, which the desktop and the other devices see too. A request with `sdk` asks
+vfox about that plugin alone and changes nothing else.
 
 ```json
 {"ok": false, "findings": [{"id": "sdk.drift", "severity": "warn", "sdk": "flutter", "version": "3.47.7-x64",
@@ -594,6 +597,61 @@ A finding is `{id, severity, sdk, version, message, detail?, hints, fix, ignored
 | `unsetAlias` | `alias.dangling` | `aliasUnset` with `alias` |
 | `none` | the others, among them a linked SDK that changed, which vfox does not own and does not replace, `plugin.incompatible` (vfox is upgraded the way it was installed) and `path.shadowed` | the hints say what the person can do |
 
+## Notices
+
+What needs the person in an environment, and what became of it, as the computer decides it (see
+[Notices](ui-spec.md#notices)): the [projects](#projects) that miss versions, the [SDKs of the system](#sdks-of-the-system)
+that vfox could link, and the findings of the [health check](#health). The web interface and the phone app only draw it.
+
+`GET /api/notices` (session) answers the notices as they stand, and `POST /api/notices` (session, same-origin) marks
+them as read or as new again. Another method answers `405`.
+
+```json
+{"notices": [
+   {"id": "project:/home/me/api", "kind": "project", "severity": "error", "path": "/home/me/api", "name": "api",
+    "missing": [{"sdk": "nodejs", "required": "22"}], "state": "new", "first": "2026-12-09T10:00:00Z"},
+   {"id": "finding:sdk.drift:flutter@3.47.7-x64", "kind": "finding", "severity": "warn",
+    "finding": {"id": "sdk.drift", "sdk": "flutter", "version": "3.47.7-x64", "severity": "warn", "message": "…",
+      "hints": ["…"], "fix": ["vfox install --reinstall flutter@3.47.7-x64"], "ignored": false, "action": "reinstall"},
+    "state": "read", "first": "2026-12-08T09:00:00Z", "read": "2026-12-09T10:05:00Z"},
+   {"id": "system", "kind": "system", "severity": "info", "found": 2, "state": "resolved",
+    "first": "2026-12-01T08:00:00Z", "resolved": "2026-12-07T08:00:00Z"}],
+ "unread": 1, "changed": []}
+```
+
+- A notice is `{id, kind, severity, state, first, read?, resolved?}` with the fields of its `kind`. `kind` is `project`
+  (`path`, `name` and `missing`, the versions that the project asks for and vfox cannot put in effect, each
+  `{sdk, required}`), `system` (`found`, how many SDKs of the system vfox could link) or `finding` (`finding`, a finding
+  of [the health check](#health) with its `action` and `alias`). The `id` stays the same for as long as the same thing
+  needs attention: `project:<folder>`, `system`, and `finding:<check>:<plugin>@<version>`, with `:<alias>` for an alias.
+  `severity` is `error`, `warn` or `info`. The times are RFC 3339 in UTC; `read` is there while the notice is read, and
+  `resolved` once it is.
+- `state` is `new` (it needs attention and nobody marked it), `read` (it needs attention and was marked as read) or
+  `resolved` (it does not need attention any more). The answer is in the order that the interfaces show: those that are
+  new, then those that were read, the worst first and, among equals, in the order of the sources (the projects, the
+  SDKs of the system, the findings in the order of vfox), then those that are resolved, the newest first. `unread` is
+  how many are new. A client does not sort again.
+- A notice that was marked as read is new again on **news** about it, and only then: a version that the project did not
+  miss before, a finding that is worse, or whose message or details changed, more SDKs of the system. A notice that is
+  not found any more is resolved, read or not, and a resolved one that returns is a new notice. Resolved notices are
+  kept for 30 days, and the computer keeps at most 200 notices, those that need attention never dropped.
+- What the computer has not read is not known: while vfox is not ready, a project has not been looked at, or the
+  health check or the look for SDKs of the system has not answered (or is being read again), the notices of that source
+  are neither listed nor resolved. The notices are decided from what the pages of the environment load, so a client
+  still asks for [`/api/projects`](#projects), [`/api/system`](#sdks-of-the-system) and [`/api/doctor`](#health) as it
+  does for its own pages; `GET /api/notices` loads nothing.
+- `POST` takes `{"action": "read", "ids": [...]}`, `{"action": "read", "all": true}`, which marks every notice that
+  is new, or `{"action": "unread", "ids": [...]}`, and answers as `GET` does, with `changed`, the IDs of the notices
+  whose state changed: an unknown ID, and a notice that is in that state already, change nothing and are not in it. **Undo
+  is the opposite action with exactly the IDs of `changed`.** More than 200 IDs, an action that is neither, `all` with
+  `unread`, and no IDs answer `400` (`invalidRequest`, `missingFields`); a page of another site `403`. Marking is
+  seen by every device at once: the [events](#events) say `notices`.
+- The marks and what became of the notices are kept between runs of the computer, in `notices.json` next to the settings,
+  for each environment alone (see [architecture](architecture.md#the-notices)).
+- A computer from before the notices answers `404`: a client says that the computer needs an update and lists none, and
+  does not make the list itself. The web interface takes any `404` of the route for that, but the one that says that the
+  environment is none (`noSuchEnvironment`), which is an error of its own.
+
 ## Plugins
 
 `POST /api/plugins` (session, same-origin) adds a plugin from a JSON body
@@ -617,7 +675,7 @@ whose own path it then uses; no request names a folder of the machine for the ap
 | Method and path | Meaning |
 | --- | --- |
 | `GET /api/projects` | The projects with what vfox says of each, and the folders that the computer suggests, see below. It waits for vfox up to the load timeout; a project still being asked about, or one that waits for vfox to be probed, has `loading`. With `?refresh=true`, vfox is asked again about every project, as their `.vfox.toml` files change by hand, too. |
-| `POST /api/projects` | Add a suggested folder (or a listed one), `{path}` (same-origin). Another folder answers 400. Answers the list. |
+| `POST /api/projects` | Add a suggested folder (or a listed one), `{path}` (same-origin), or one that was removed lately: a project that `DELETE` forgot, or that the application removed, is remembered for ten minutes (the last twenty), which is how a device **undoes a removal**, as a removal asks nothing. Another folder answers 400 `projectNotSuggested`. Answers the list. |
 | `DELETE /api/projects?path=<path>` | Forget an added project, whose files stay (same-origin). 404 for a project that is not listed. Answers the list. The list is a setting: a change of it that cannot be saved, by this request or by `POST`, answers 500 `settingsNotSaved`, and is used. |
 | `POST /api/projects/install` | Queue `vfox install` for each version of a listed project that only installing puts right, `{path}` (same-origin): 201 with the tasks. 404 for a project that is not listed, 400 where vfox is outdated. |
 
@@ -697,12 +755,13 @@ changes. Methods other than `GET` answer `405`.
 ## Events
 
 `GET /api/events` (session) is a server-sent-events stream; another method answers `405`. Messages are
-`event: <kind>` with a JSON payload, `{}` but for `inventory`, `vfox`, `projects`, `system`, `shells` and `installer`
+`event: <kind>` with a JSON payload, `{}` but for `inventory`, `vfox`, `projects`, `system`, `notices`, `shells` and `installer`
 of another environment than the computer, which name it: `{"environment": "<id>"}`. The
 client refetches what changed. Kinds: `hello` (after connecting), `task`,
 `inventory`, `vfox`, `projects` (the projects of an environment, or what vfox says of one, changed),
 `system` (what is known of the [SDKs of the system](#sdks-of-the-system) changed, which happens as each plugin
-ends its look, and when something puts what was found out of date), `shells` (what is known of the
+ends its look, and when something puts what was found out of date), `notices` (the [notices](#notices) changed: one
+appeared, was resolved or came back as news, or a device marked some), `shells` (what is known of the
 [shells](#shells) changed), `installer` ([installing vfox](#installing-vfox) went on), `environments` (the list of environments, or
 whether they are being looked for, changed) and `web` (the connections of other devices, the [devices](#devices) that
 are paired, or the seed of the [theme](#theme), changed). A
@@ -779,7 +838,7 @@ connection.
 | `noSuchTask` | 404 | | No task has the ID. |
 | `noTaskLog` | 404 | | No full log was kept for the task. |
 | `uploadUnreadable` | 400 | | The uploaded file cannot be read. |
-| `projectNotSuggested` | 400 | | Another device adds the folders that the computer suggests only. |
+| `projectNotSuggested` | 400 | | Another device adds the folders that the computer suggests, and those removed a moment ago, only. |
 | `noSuchProject` | 404 | | The project is not listed. |
 | `noDirectory` | 400 | `path` | The folder is not there. |
 | `installRunning` | 400 | | vfox is being installed already. |
@@ -931,7 +990,7 @@ It keeps one computer.
   session and reads its `event:` lines. Each kind marks what it names as out of date: `hello`
   (everything, and the phone is paired), `task` (the tasks), `inventory` of the chosen environment
   (the inventory, the doctor, and the versions, profiles, aliases and plugin information of the
-  SDKs), `vfox` (the environments, and of the chosen one the inventory and the doctor),
+  SDKs), `notices` of the chosen environment (its notices), `vfox` (the environments, and of the chosen one the inventory and the doctor),
   `environments` (the environments), `installer` (where [installing vfox](#installing-vfox) stands in that
   environment, and the settings of the chosen one) and `web` (how other devices connect). The events carry no data
   but the environment: a resource is loaded again when the screen reads it next. The stream ends
@@ -949,11 +1008,11 @@ It keeps one computer.
   starts and after a new pairing. It makes the calls about vfox on the routes of the chosen
   environment, lists the tasks of every environment, and refuses a change where vfox is outdated
   before it asks the computer.
-- **Calls.** The phone reads `GET /api/inventory`, `GET /api/doctor`, the `info`, `versions`,
+- **Calls.** The phone reads `GET /api/inventory`, `GET /api/doctor`, `GET /api/notices`, the `info`, `versions`,
   `profile` and `aliases` routes of an SDK, `GET /api/tasks` with `GET /api/tasks/<id>` and its
   `/log`, `GET /api/environments`, `GET` and `HEAD /api/vfox/installer` (see
   [Installing vfox](#installing-vfox)), and `GET /api/settings` and `GET /api/web`. It changes the
-  computer with the other routes of this document: `POST /api/vfox/installer` installs vfox; `POST /api/tasks` starts a task, such as an install, a use or an uninstall (see
+  computer with the other routes of this document: `POST /api/vfox/installer` installs vfox; `POST /api/notices` marks notices as read or as new again, and undoes it (see [Notices](#notices)); `POST /api/tasks` starts a task, such as an install, a use or an uninstall (see
   [Tasks](#tasks)); `POST /api/plugins` adds a plugin, from a source URL or from the file that the person chose with the picker of the system (a `.zip` or a `.lua` of at most 32 MiB, sent as the form that [Plugins](#plugins) describes, with its length declared); `PUT /api/sdks/<name>/search` and
   `PUT /api/sdks/<name>/variables` set an SDK's search and environment variables; `PUT` and
   `DELETE /api/config` set and reset a vfox key; `PUT /api/settings` sets the language of the
@@ -964,6 +1023,12 @@ It keeps one computer.
   which is longer than the two minutes that the server waits for vfox (two minutes and fifteen seconds for an
   environment to start) before it answers `504`. The
   phone accepts an answer of up to 64 MiB, the size of the largest answer, a full task log.
+- **Notices.** The phone shows a mark at once, as the row leaves the list or comes back to it, and sends the marks to the computer
+  one at a time, in the order in which they were made, so that an undo never overtakes what it undoes. Each answer replaces what the
+  phone showed, and a mark that fails is taken out of it and says why. While a mark waits, the phone does not ask for the list, as an
+  answer to that would be older than the mark, and the events that come meanwhile have the list read once the marks are answered. The
+  snack bar with Undo is shown once the computer has answered, as Undo marks the IDs that the computer changed. The page of the notices
+  says its times again as the minutes pass, with a clock that stops while another page covers it.
 
 ## The gateway
 

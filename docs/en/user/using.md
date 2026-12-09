@@ -86,8 +86,10 @@ environments. Windows machines are not supported.
   `flutter@3.47.7-x64` changed, which `flutter upgrade` does to a version that vfox installed, and offers
   what can be done about it: **Reinstall**, **Adopt**, **Unlink**, **Install**, **Add plugin** or
   **Remove alias**, asking before anything is removed (vfox removes the old copy before it reinstalls). Press
-  one for what changed and what vfox suggests. The five worst findings are listed, errors first, and
-  **Show all** lists the rest. **Check health** asks vfox again.
+  one for what changed and what vfox suggests. Each ends with a check mark, **Mark as read**, for when you know:
+  it leaves the list at once, and the message that follows has **Undo**; nothing asks first. **Mark all as read**
+  does that for every one that is new, and **All notices** opens [the notices](#notices). The five worst that are new are
+  listed, errors first, and **Show all** lists the rest. **Check health** asks vfox again.
 - **In use**: a map of what is in use drawn as a watershed, with your plugins as springs, the versions that
   are used as pools and your projects and the global versions as islands, joined by rivers, which a drag
   turns; or, from **List**, the plugins that have a version in use and your projects with the version of
@@ -105,6 +107,18 @@ environments. Windows machines are not supported.
   a project through. **Download** opens the official page of one; where a package manager of the system installs
   it, copy the command and run it in a terminal. vfox-plus installs none of them itself.
 - **Recent tasks**, when nothing is running.
+
+## Notices
+
+**All notices** on the overview opens everything that has needed your attention, and what became of it, in three
+groups: **New**, which you have not marked; **Read**, which you marked as read and which still needs attention; and
+**Resolved**, which no longer needs it, kept for 30 days and folded away while there is anything else. Each says since
+when (*First seen yesterday*, *Read an hour ago*, *Resolved 2 days ago*), and a press opens the project, the SDKs of the
+computer or the finding it is about. **Mark as unread** makes a read notice new again, and so does news about it, such
+as one more missing version, a finding that got worse or changed, or more SDKs on the computer that vfox does not manage;
+a notice that only gets better stays read. A number on **Overview** in the navigation says how many are new, wherever you
+are. vfox+ decides this once, on the computer: what you mark on it is marked in the phone app and in the browser too, and
+the marks are kept when the application closes.
 
 ## SDKs of this computer
 
@@ -147,7 +161,7 @@ suggested folders only.
   use it; **Use 22.21.0** writes an installed version that it stands for into the project.
 - **Add tool** has the project use an installed version of a plugin. **Remove from
   project**, in the menu of a tool, takes it out of the project's `.vfox.toml` again.
-- **Remove from list** forgets a project; its files stay.
+- **Remove from list** forgets a project, at once and without asking; its files stay, and **Undo** in the message that follows puts it back.
 
 ## Toolchain
 
