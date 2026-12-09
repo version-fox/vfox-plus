@@ -410,7 +410,7 @@ take up to 1 MB of PSS).
 
 | State | RSS | PSS |
 | --- | ---: | ---: |
-| Home page | 107 MB | 95 MB |
+| Home page | 103 MB | 92 MB |
 | Versions of Node.js listed | 94 MB | 83 MB |
 
 mygo draws with the processor, and has GTK draw with Cairo and leave OpenGL and
@@ -422,7 +422,7 @@ not, with every other setting equal). An interface this size
 does not need the GPU, and the memory does not depend on the driver of the
 machine. What is left is mostly the executable with the locale data it embeds,
 the heap of Go, and GTK with the C libraries it loads. The Home page is read
-while the water of its map still flows; the list of versions reads 12 MB less with
+while the water of its map still flows; the list of versions reads 9 MB less with
 its 877 versions, as its frames rest and the application gives back what they left
 in the heaps of Go and of C. mygo 0.11.1 with GTK 3 read 65 and 62 MB of PSS the
 same way ([memory](memory.md#results)).

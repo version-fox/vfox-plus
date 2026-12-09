@@ -501,6 +501,11 @@ curl -s -F key=6d207e02198a847aa98d0a2a901485a5 -F action=upload -F format=json 
 key），替换文档中的链接。curl 以 56 退出是连接断了：重试。每次上传都有新 URL，
 旧图缓存不会串。匿名图无法删除；不可公开的东西不要传。
 
+每张图只传一次，读了应答再传下一张：只有连接断了、没有打印出 URL 时才重试。一个地址发了很多张图时，图床先是收下
+上传却不再提供图片（链接回应 404，freeimage.host 上那张图的页面还看得到），然后对每次上传都回答
+`You have been forbidden to use this website`（代码 103）。有一次脚本因为读不出应答（没有装 `jq`）而把每张图重复上传，
+一个半小时发了约 200 张图，同一台电脑两种情况都遇到了。脚本依赖 `jq` 之前先确认装了它，上传其余图片之前先打开一张图的链接看看。
+
 ### 审查界面
 
 `vfxtool webheap` 可以给它截图的那个页面做普查：`-screenshot` 旁边加 `-audit census.json`，会以 JSON

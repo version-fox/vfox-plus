@@ -842,6 +842,16 @@ Every upload gets a new URL, so cached copies of an old image never show. The
 uploader of an anonymous image cannot delete it; upload nothing that must not
 stay public.
 
+Upload each picture once, and read the answer before you send the next: run it
+again only when it printed no URL because the connection broke. The host answers an
+address that sends many pictures first with uploads that it accepts but never serves (the
+link answers 404, and the page of the picture at freeimage.host shows it), and then with
+`You have been forbidden to use this website` (code 103) to every upload. A script that
+repeated each upload because it could not read the answer (`jq` was not installed), and sent
+about 200 pictures in an hour and a half, met both from one computer. Check that `jq` is
+installed before a script of yours depends on it, and open the link of one picture before
+you upload the rest.
+
 ### Auditing the interface
 
 `vfxtool webheap` can take the census of the page that it shoots: `-audit census.json`

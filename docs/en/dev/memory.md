@@ -18,23 +18,25 @@ the page of Node.js in the toolchain with its 877 versions to download listed.
 
 | Implementation                   | Technology                                                        | Processes | Home PSS | Home RSS | Versions PSS | Versions RSS | The list adds (PSS) |
 | -------------------------------- | ----------------------------------------------------------------- | --------: | -------: | -------: | -----------: | -----------: | ------------------: |
-| [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.6, Go 1.27.4, GTK 4 (purego), CPU renderer | 1 | 95 | 107 | 83 | 94 | −12 |
+| [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.8, Go 1.27.4, GTK 4 (purego), CPU renderer | 1 | 92 | 103 | 83 | 94 | −9 |
 
-mygo (95 MB of PSS on the Home page, in one process) draws on the processor from a
+mygo (92 MB of PSS on the Home page, in one process) draws on the processor from a
 Go executable of about 31 MB and loads GTK 4 from the system, with the libraries that GTK 4
-links on Ubuntu 26.04 (GStreamer, CUPS, colord and Vulkan among some hundred, a few hundred KB
-of PSS each, whether the application uses them or not). The Home page is read three seconds
-after it appears, while the water of its map still flows and the heap that its frames grew
-is not freed yet (see [Motion and memory](#motion-and-memory)), which is why it reads
-differently from run to run: 84 to 99 MB of PSS in the nine runs. The list of versions, where
-nothing moves, reads 12 MB less with its 877 versions: its frames rest, and the application
-gives back what they left in the heaps of Go and of C.
+links on Ubuntu 26.04 (a look at its mappings under Xvfb found 114 libraries, GStreamer, CUPS,
+colord and Vulkan among them, the larger ones a few hundred KB of PSS each, whether the
+application uses them or not). The Home page is read three seconds after it appears, while
+the water of its map still flows and the heap that its frames grew is not freed yet (see
+[Motion and memory](#motion-and-memory)), which is why it reads differently from run to run:
+91 to 98 MB of PSS in the nine runs, 91 or 92 in six of them and 98 in three. The list of
+versions, where nothing moves, reads 9 MB less with its 877 versions (82 to 83 MB in the nine
+runs): its frames rest, and the application gives back what they left in the heaps of Go and
+of C.
 
 mygo 0.11.1 with GTK 3 read 65 and 62 MB of PSS (77 and 76 MB of RSS) the same way, on
-2026-12-02 and again on 2026-12-09 (at `93e8137`), from an executable of about 24 MB. GTK 4
-and the libraries that it loads, the textures of its frames and the elements that the
-retained interface of mygo 1.0 keeps take about 30 MB more on the Home page and 21 MB more
-with the list.
+2026-12-02 and again on 2026-12-09 (at `93e8137`), from an executable of about 24 MB. mygo 1.0
+takes 27 MB more on the Home page and 21 MB more with the list; how that divides between GTK 4
+with the libraries that it loads, the textures of its frames and the elements that the retained
+interface keeps has not been measured.
 
 The build that is measured is the end-to-end build: the release build with the inspector
 of the native user interface and the automation plugin of mygo, which the measuring drives
@@ -178,21 +180,24 @@ With other devices allowed and the lightweight mode on, closing the window leave
 application running without it (see [the architecture](architecture.md#the-window-and-the-lightweight-mode)).
 `vfxtool measure-lightweight` measures it the same way as the table above — one process,
 smaps_rollup, a fresh home directory with the fake vfox, settled after start. On the same WSL2
-host, under Xvfb with the end-to-end build in English, on 2026-12-09 with mygo 1.0.0-beta.6 and
+host, under Xvfb with the end-to-end build in English, on 2026-12-09 with mygo 1.0.0-beta.8 and
 on 2026-12-02 with mygo 0.11.1, the medians of three runs settled for ten seconds each, as CI settles
 them (the row with the window open, which the tool does not print, was read by a copy of it before it
 closed the window):
 
 | State | RSS | PSS | RSS with 0.11.1 | PSS with 0.11.1 |
 | --- | ---: | ---: | ---: | ---: |
-| Window open, overview, other devices allowed | 108 MB | 90 MB | 79 MB | 64 MB |
-| Window closed (`lightweight-idle`) | 64 MB | 47 MB | 55 MB | 40 MB |
-| Window closed, a browser paired and past its first inventory (`lightweight-loaded`) | 66 MB | 48 MB | 59 MB | 43 MB |
+| Window open, overview, other devices allowed | 103 MB | 89 MB | 79 MB | 64 MB |
+| Window closed (`lightweight-idle`) | 65 MB | 51 MB | 55 MB | 40 MB |
+| Window closed, a browser paired and past its first inventory (`lightweight-loaded`) | 66 MB | 52 MB | 59 MB | 43 MB |
 
-With its window closed, mygo 1.0 held 21.0 MB of private memory in each of the three runs, after
-the heap of C was given back ([motion and memory](#motion-and-memory)), where mygo 0.11.1 held
-15.8 MB ([below](#what-the-lightweight-mode-holds)); what the 5 MB more are has not been broken
-down yet.
+With its window closed, mygo 1.0 held 20.5 MB of private memory (20,956 to 21,012 KB) in each of the
+three runs, after the heap of C was given back ([motion and memory](#motion-and-memory)), where
+mygo 0.11.1 held 15.8 MB ([below](#what-the-lightweight-mode-holds)); what the 5 MB more are has not
+been broken down yet. The PSS of a run on this host depends on which other processes map the same
+libraries: three runs with mygo 1.0.0-beta.6 earlier the same day read 47 MB of PSS with the window
+closed, where these read 51, at the same RSS (64 to 65 MB) and the same private memory (20.5 to
+20.6 MB), so it is the RSS and the private memory that compare here.
 
 How far the window had got when it was closed once swung the resident memory: while the
 lightweight measurement closed it at once, CI read the same build at 42 MB for the idle state on
@@ -308,7 +313,7 @@ the icon on its runner, with the same tool (below). With mygo 1.0 and GTK 4 the 
 heap of C the frames of the window had grown by a different amount before it closed, which swung it from −7.7 MB to
 +11.6 MB, past the budget of CI; since the application gives that heap back
 ([motion and memory](#motion-and-memory)), the icon costs between −36 KB and +208 KB of private memory, in four runs
-under Xvfb, and +244 KB on the runner of CI (`b23a01e`).
+under Xvfb, and −172 KB on the runner of CI (`cbbf58f`, mygo 1.0.0-beta.8).
 
 With the library, where there is one, the icon cost little. Measured on the same host before the pages of files were paged
 out, with a stand-in StatusNotifier host that registers as `org.kde.StatusNotifierWatcher` (package
@@ -509,9 +514,9 @@ had settled `.apk mmap` held 6.1 to 6.4 MB of PSS, against 16.3, and Code 8.2 to
 first start of the session read 40 MB, with `.apk mmap` at 9.1 MB. The paired app, with the four tabs visited, read
 49 MB against 56.
 
-With mygo 1.0.0-beta.6, on CI's emulator on 2026-12-09, the five cold starts of the run for `e9e1d86` read 39 to
-43 MB of PSS, median 40, and 163 to 167 MB of RSS, median 163, and the paired app 56 MB of PSS; the report of
-memory in pull requests reads the cold start 5 MB above `main`, which is at its threshold of a change.
+With mygo 1.0.0-beta.8, on CI's emulator on 2026-12-09, the five cold starts of the run for `cbbf58f` read 40 MB of
+PSS each and 163 to 165 MB of RSS, median 163, and the paired app 55 MB of PSS; the report of memory in pull
+requests reads the cold start 5 MB above `main`, which is at its threshold of a change.
 
 What this is, and is not. The pages stay in the page cache of the system until it needs the room, so no memory of
 the phone is freed at that moment. What falls is what the process maps, which PSS and RSS count, which the report of
@@ -652,9 +657,10 @@ nothing but Docker); the numbers above come from a WSL2 host with 16 logical CPU
   did not, with every other setting equal). An interface this size does not need the
   GPU, and the memory does not depend on the driver of the machine. On a machine with
   a GPU the numbers may differ; measure there when it matters.
-- **One measurement per row.** Nothing is averaged over runs, so small differences
-  mean little. mygo was measured repeatedly in CI (see below): identical code
-  varied by at most 1 MB of PSS on either page.
+- **A median per row.** The row of the table is the median of nine runs of the same build, and
+  the Home page of mygo 1.0 varies by 7 MB of PSS between them (91 to 98), where the page of
+  the versions varies by 1 (82 to 83): small differences on the Home page mean little. With
+  mygo 0.11, identical code varied by at most 1 MB of PSS on either page in CI (see below).
 - **One snapshot at a time.** The numbers of the same code change from one
   snapshot to the next: measured again in sandbox images built from the Ubuntu
   archive of a later day, the same build may take a few MB more or less. Compare
@@ -698,8 +704,11 @@ the state of the window when it closed and with the pages of files that the syst
 judges them as follows:
 
 - The desktop table: a difference counts as a change, and is printed in bold, only when it is more than 5 MB and
-  more than 5% of the number on `main`. Comparing runs of identical code, the Home and the Versions PSS never
-  differed by more than 1 MB (2.4 % of the lowest number on the Home page; 0 MB with the versions listed).
+  more than 5% of the number on `main`. Comparing runs of identical code of mygo 0.11, the Home and the Versions PSS
+  never differed by more than 1 MB (2.4 % of the lowest number on the Home page; 0 MB with the versions listed).
+  With mygo 1.0 the Home PSS of nine runs of one build, in the sandbox, differed by 7 MB (91 to 98, 7.7 % of the
+  lowest number), more than the threshold of the report, and the versions PSS by 1 MB: a change of the Home PSS
+  of 5 to 7 MB may be none.
 - The lightweight mode: only the private memory is judged, and a difference counts as a change only when it is more
   than the larger of 1 MB and 5 % of the number on `main`. The resident and the proportional memory are shown with
   their difference, without bold. On CI, ten runs of one build read the private memory of each point within 0.29 MB
