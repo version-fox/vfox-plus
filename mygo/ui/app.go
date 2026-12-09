@@ -29,7 +29,6 @@ import (
 	"os"
 	"runtime/debug"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -116,6 +115,9 @@ type App struct {
 	environment map[string]string
 	locales     []string
 	desktop     desktop
+	// clock tells the time that the page of the notices says how long ago each of them appeared, was read or was resolved by:
+	// the time of the machine, which the notices were stamped with, and which tests replace.
+	clock func() time.Time
 
 	// mirror is the state of the application as the window shows it (mirror.go), nil before the first window, and one that
 	// follows nothing (mirror.gone) after a window went; size is the size of the window in dp. They are the main thread's.
@@ -186,7 +188,7 @@ func New(options Options) (*App, error) {
 	}
 	a := &App{
 		workspace: options.Workspace, web: options.Web, environment: options.Environment,
-		locales: i18n.SystemLocales(options.Environment), english: english,
+		locales: i18n.SystemLocales(options.Environment), english: english, clock: time.Now,
 		sshAuthTurn: make(chan struct{}, 1), sshAuth: options.SSHAuth,
 	}
 	if options.SSHAuth != nil {
@@ -680,25 +682,21 @@ func (a *App) announce(task *state.VfoxTask) {
 		return
 	}
 	a.post(func() {
-		title := a.taskTitle(task.Command)
-		if place := a.taskPlace(task.Environment); place != "" {
-			title = a.T("taskInEnvironment", "title", title, "name", place)
-		}
 		failed := task.Status() == state.TaskFailed
 		if !failed && a.shell.destination.Peek() == destTasks || failed && a.dockSays(task) {
 			return
 		}
-		snack := kit.Snack{CloseLabel: a.T("actionClose")}
+		// What the snack bar says is what every interface says (pages.TaskInfo.Ended): the task by its title, with its environment on a
+		// computer that has more than one, as done or failed, and for a failure what vfox said, on the line after.
+		about := a.taskInfo(taskViewOf(task))
+		about.Place = a.taskPlace(task.Environment)
+		snack := kit.Snack{CloseLabel: a.T("actionClose"), Text: about.Ended(a.T)}
 		if failed {
-			message, _ := task.ErrorMessage()
-			snack.Text = strings.TrimSpace(fmt.Sprintf("%s\n%s", a.T("taskFailed", "title", title), message))
 			// Failures stay until the user dismisses them, so that they can be
 			// read in full.
 			snack.Persist, snack.Closable = true, true
 			snack.Action = a.T("taskView")
 			snack.OnAction = a.showTasks
-		} else {
-			snack.Text = a.T("taskSucceeded", "title", title)
 		}
 		a.env.ShowSnackbar(snack)
 	})

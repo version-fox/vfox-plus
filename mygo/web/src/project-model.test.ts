@@ -23,12 +23,9 @@ import {
   installableTools,
   isInstallable,
   isMissing,
-  missingList,
-  missingTitle,
   projectsUsing,
   projectState,
   projectsWithFile,
-  projectsWithMissing,
   toolDetail,
   summarize,
   toolInUse,
@@ -125,24 +122,6 @@ describe("the state of a project", () => {
     setLang("zh");
     expect(projectState(list.projects[1]).text).toBe("缺 3 个版本");
     expect(projectState(list.projects[0]).text).toBe("1 个工具");
-  });
-});
-
-describe("what needs attention", () => {
-  it("are the projects that miss versions", () => {
-    expect(projectsWithMissing(list).map((p) => p.name)).toEqual(["shop"]);
-    expect(projectsWithMissing(null)).toEqual([]);
-  });
-  it("is titled with the project and the number, in the singular for one", () => {
-    expect(missingTitle(list.projects[1])).toBe("shop: 3 versions are missing");
-    expect(missingTitle(project("one", [absent]))).toBe("one: 1 version is missing");
-    setLang("zh");
-    expect(missingTitle(list.projects[1])).toBe("shop 缺少 3 个版本");
-  });
-  it("lists the versions that are missing", () => {
-    expect(missingList(list.projects[1])).toBe("golang 1.27.0, python 3.13.1, nodejs 22");
-    setLang("zh");
-    expect(missingList(list.projects[1])).toBe("golang 1.27.0、python 3.13.1、nodejs 22");
   });
 });
 

@@ -34,6 +34,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -51,6 +52,11 @@ func (f foundSDK) key() string { return f.plugin + "\x00" + f.install.Path }
 // request links the SDK under the name proposed, or the next that vfox takes.
 func (f foundSDK) request() state.LinkRequest {
 	return state.LinkRequest{Names: f.install.LinkNames(), Path: f.install.Path}
+}
+
+// pick is the SDK as the pages plan the linking of a batch (pages.PlanLinks).
+func (f foundSDK) pick() pages.LinkPick {
+	return pages.LinkPick{Plugin: f.plugin, Added: f.added, Name: f.name(), Version: f.install.Version, Path: f.install.Path}
 }
 
 // name is the name that linking the SDK proposes first, empty where it has none.
@@ -897,27 +903,18 @@ func (a *App) askLinkSelected(model *state.EnvModel, list []foundSDK) {
 		a.notify(a.T("environmentReadOnly"))
 		return
 	}
-	lines := make([]string, len(list))
-	var adding []string
+	// What the question says, and which plugins are added first, are what the phone says and does (pages.PlanLinks).
+	picks := make([]pages.LinkPick, len(list))
 	for i, f := range list {
-		lines[i] = f.plugin + "@" + f.name() + " ← " + f.install.Path
-		if !f.added && !slices.Contains(adding, f.plugin) {
-			adding = append(adding, f.plugin)
-		}
+		picks[i] = f.pick()
 	}
-	body := func() string {
-		body := a.T("systemLinkBody")
-		if len(adding) > 0 {
-			body += " " + a.T("systemAddsPlugins", "names", strings.Join(adding, ", "))
-		}
-		return body + "\n\n" + strings.Join(lines, "\n")
-	}
+	plan := pages.PlanLinks(picks)
 	a.confirm("link-selected", confirmation{
-		Icon: "link", Title: a.says("systemLinkTitle", "count", len(list)),
-		Body:         body,
+		Icon: "link", Title: func() string { return plan.Title(a.T) },
+		Body:         func() string { return plan.Body(a.T) },
 		ConfirmLabel: a.says("linkConfirm"),
 		OnConfirm: func() {
-			for _, plugin := range adding {
+			for _, plugin := range plan.Adding {
 				a.addAndLink(model, plugin, slices.DeleteFunc(slices.Clone(list), func(f foundSDK) bool { return f.plugin != plugin }))
 			}
 			added := slices.DeleteFunc(slices.Clone(list), func(f foundSDK) bool { return !f.added })

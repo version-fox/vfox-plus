@@ -20,6 +20,8 @@ package pages
 
 import (
 	"math"
+	"strconv"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -55,6 +57,52 @@ func (t TaskInfo) Doing(text Text) string {
 		return text("taskDownloading", "percent", int(math.Round(t.Progress*100)))
 	}
 	return text("taskRunning")
+}
+
+// StatusLine is the line under the title of a task in the lists of the tasks, as the web interface says it
+// (statusLine of mygo/web/src/task-text.ts): where it runs (on a computer with more than one environment), how it stands, how
+// far its download has come while it runs, and what vfox said of a failure, joined with a middle dot: `Running · 42%`,
+// `Failed · no such version`. The dock and the rows of the tools say how far a task has come with Doing instead.
+func (t TaskInfo) StatusLine(text Text) string {
+	var word string
+	switch t.Status {
+	case Queued:
+		word = text("taskStatusQueued")
+	case Running:
+		word = text("taskStatusRunning")
+	case Succeeded:
+		word = text("taskStatusSucceeded")
+	case Failed:
+		word = text("taskStatusFailed")
+	default:
+		word = text("taskStatusCancelled")
+	}
+	var percent, message string
+	if t.Status == Running && t.Progress >= 0 {
+		percent = strconv.Itoa(int(math.Round(t.Progress*100))) + "%"
+	}
+	if t.Status == Failed {
+		message = t.Error
+	}
+	return join(" · ", t.Place, word, percent, message)
+}
+
+// Ended is what the snack bar says of a task that ended, which every interface says alike: what the task was, with its
+// environment on a computer with more than one (`taskInEnvironment`), as done (`taskSucceeded`) or, for a failure,
+// failed (`taskFailed`) with what vfox said on the line after. A task that was cancelled is not said, as the person asked
+// for it: the text is empty, and so it is for a task that has not ended.
+func (t TaskInfo) Ended(text Text) string {
+	title := t.Title
+	if t.Place != "" {
+		title = text("taskInEnvironment", "title", title, "name", t.Place)
+	}
+	switch t.Status {
+	case Succeeded:
+		return text("taskSucceeded", "title", title)
+	case Failed:
+		return strings.TrimSpace(text("taskFailed", "title", title) + "\n" + t.Error)
+	}
+	return ""
 }
 
 // progressWidth is the width in dp of how far a task has come, at the end of a row.

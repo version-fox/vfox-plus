@@ -25,7 +25,6 @@ import (
 	"errors"
 	"reflect"
 	"slices"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -33,6 +32,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // environmentView is what the views show of the environments: those of the computer,
@@ -97,127 +97,52 @@ func (v environmentView) stripShown() bool {
 	return v.chosen.ID != remote.LocalEnvironment || len(v.list.Environments) > 1 || v.outdated()
 }
 
+// pageEnvironment is what the pages decide of an environment (pages.Environment), which the desktop decides in the same way: what the
+// computer lists of it, whether it is being started or connected to, and how vfox stands there once something asked for it.
+func pageEnvironment(e remote.Environment, starting bool, vfox *remote.VfoxStatus) pages.Environment {
+	out := pages.Environment{ID: e.ID, Kind: e.Kind, Name: e.Name, Detail: e.Detail, Running: e.Running, Starting: starting}
+	if e.Failure != nil {
+		out.Failure = e.Failure.Reason
+	}
+	if vfox != nil {
+		out.Vfox = &pages.Vfox{Availability: pages.Availability(vfox.Availability), Version: vfox.Version}
+	}
+	return out
+}
+
 // environmentName is what people call an environment.
 func environmentName(e remote.Environment) string { return environmentNameBy(tr, e) }
 
 // environmentNameBy is environmentName said with say.
 func environmentNameBy(say sayer, e remote.Environment) string {
-	switch {
-	case e.ID == remote.LocalEnvironment:
-		return say("environmentLocal")
-	case e.Name != "":
-		return e.Name
-	}
-	return e.ID
+	return pageEnvironment(e, false, nil).Called(say)
 }
 
 // environmentKind is the kind of an environment, which the ID of one that the computer
 // no longer lists still says.
-func environmentKind(e remote.Environment) string {
-	if e.Kind != "" {
-		return e.Kind
-	}
-	kind, _, found := strings.Cut(e.ID, ":")
-	if !found {
-		return remote.EnvironmentLocal
-	}
-	return kind
-}
+func environmentKind(e remote.Environment) string { return pageEnvironment(e, false, nil).KindOf() }
 
 // environmentIcon is the icon of the kind of an environment.
-func environmentIcon(e remote.Environment) string {
-	switch environmentKind(e) {
-	case remote.EnvironmentWSL:
-		return "envWsl"
-	case remote.EnvironmentContainer:
-		return "envContainer"
-	case remote.EnvironmentSSH:
-		return "envSsh"
-	}
-	return "envLocal"
-}
+func environmentIcon(e remote.Environment) string { return pageEnvironment(e, false, nil).Icon() }
 
 // environmentAbout says what an environment is: its kind, with the image of a
 // container, the distribution whose Docker runs it or the destination of an SSH
 // host. It is empty for the computer.
-func environmentAbout(e remote.Environment) string {
-	var parts []string
-	switch environmentKind(e) {
-	case remote.EnvironmentWSL:
-		parts = append(parts, tr("environmentKindWsl"))
-	case remote.EnvironmentContainer:
-		parts = append(parts, tr("environmentKindContainer"))
-	case remote.EnvironmentSSH:
-		parts = append(parts, tr("environmentKindSsh"))
-	}
-	if e.Detail != "" {
-		parts = append(parts, e.Detail)
-	}
-	return strings.Join(parts, " · ")
-}
+func environmentAbout(e remote.Environment) string { return pageEnvironment(e, false, nil).About(tr) }
 
 // environmentState says in a few words how an environment is: whether it runs, and the
 // vfox there, once something asked for it. It is empty for a computer that has not said
 // anything of its vfox.
 func environmentState(e remote.Environment, starting bool, vfox *remote.VfoxStatus) string {
-	local := e.ID == remote.LocalEnvironment
-	switch {
-	case starting && isSSH(e):
-		return tr("environmentConnecting")
-	case starting:
-		return tr("environmentStarting")
-	case !e.Running && isSSH(e) && e.Failure != nil:
-		return sshShortFailure(e.Failure.Reason)
-	case !e.Running && isSSH(e):
-		return tr("environmentNotConnected")
-	case !e.Running && !local:
-		return tr("environmentStopped")
-	case vfox == nil && local:
-		return ""
-	case vfox == nil:
-		return tr("environmentRunning")
-	}
-	switch vfox.Availability {
-	case remote.AvailabilityReady:
-		return tr("homeSubtitle", "version", vfox.Version)
-	case remote.AvailabilityOutdated:
-		return tr("environmentOutdated", "version", vfox.Version)
-	case remote.AvailabilityNotFound:
-		return tr("environmentNoVfox")
-	case remote.AvailabilityBroken:
-		if isSSH(e) && e.Failure != nil {
-			return sshShortFailure(e.Failure.Reason)
-		}
-		return tr("environmentBroken")
-	case remote.AvailabilityStopped:
-		return tr("environmentStopped")
-	}
-	return tr("environmentChecking")
+	state, _ := pageEnvironment(e, starting, vfox).State(tr)
+	return state
 }
 
 // environmentHealth marks how an environment is.
 func environmentHealth(e remote.Environment, starting bool, vfox *remote.VfoxStatus) kit.Health {
-	switch {
-	case starting:
-		return kit.HealthUnknown
-	case !e.Running && isSSH(e) && e.Failure != nil:
-		return kit.HealthError
-	case !e.Running && e.ID != remote.LocalEnvironment:
-		return kit.HealthOff
-	case vfox == nil:
-		return kit.HealthUnknown
-	}
-	switch vfox.Availability {
-	case remote.AvailabilityReady:
-		return kit.HealthGood
-	case remote.AvailabilityOutdated:
-		return kit.HealthWarning
-	case remote.AvailabilityNotFound, remote.AvailabilityBroken:
-		return kit.HealthError
-	case remote.AvailabilityStopped:
-		return kit.HealthOff
-	}
-	return kit.HealthUnknown
+	// The mark does not depend on the words, which are not said here.
+	_, health := pageEnvironment(e, starting, vfox).State(func(string, ...any) string { return "" })
+	return health
 }
 
 // environmentStrip is the strip above a tab that names the environment that the tab is
@@ -606,21 +531,13 @@ func (r *Root) refreshEnvironments() {
 }
 
 // taskPlaceIn names the environment of a task among those of list, for a computer with
-// more than one; it is empty for a computer with only its own.
+// more than one; it is empty for a computer with only its own (pages.TaskPlace, as the desktop names it).
 func taskPlaceIn(say sayer, list remote.Environments, task remote.Task) string {
-	if len(list.Environments) < 2 {
-		return ""
+	listed := make([]pages.Environment, len(list.Environments))
+	for i, e := range list.Environments {
+		listed[i] = pageEnvironment(e, false, nil)
 	}
-	id := task.Environment
-	if id == "" {
-		id = remote.LocalEnvironment
-	}
-	for _, e := range list.Environments {
-		if e.ID == id {
-			return environmentNameBy(say, e)
-		}
-	}
-	return environmentNameBy(say, remote.Environment{ID: id})
+	return pages.TaskPlace(say, listed, task.Environment)
 }
 
 // taskPlace names the environment of a task as the service lists them now, for what

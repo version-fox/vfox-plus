@@ -383,7 +383,8 @@ func TestTheDockShowsTheWorkUntilAFailureIsSeen(t *testing.T) {
 	ta.mustText("Downloading 42%")
 	ta.snapshot("dock")
 	ta.button("View")
-	ta.mustText("Downloading 42%")
+	// The list says how far it has come as the web interface and the phone say it (pages.TaskInfo.StatusLine), the dock as they do.
+	ta.mustText("Running · 42%")
 	ta.button("Back")
 	ta.mustText("Versions (2)")
 	process.Exit(1)
@@ -679,7 +680,7 @@ func TestTasksShowTheirStateAndOutput(t *testing.T) {
 	process.WriteStdout("Preinstalling maven@3.9.16...\n")
 	ta.until("the progress", func() bool { progress, ok := running.Progress(); return ok && progress == 0.42 })
 	ta.settle()
-	ta.mustText("Downloading 42%")
+	ta.mustText("Running · 42%")
 	ta.buttonNear("Install maven@3.9.16", "Show output")
 	// The output is a list of lines: the command, and each line that vfox printed.
 	ta.mustText("$ vfox install --yes maven@3.9.16")
@@ -1096,7 +1097,7 @@ func TestTheOverviewShowsHealthAndChecksAgain(t *testing.T) {
 	ta.mustText("Needs attention")
 	ta.until("the doctor", func() bool { return len(ta.runner.Calls("doctor --json")) >= 1 })
 	ta.settle()
-	ta.mustText("No problems found.")
+	ta.mustText("Nothing needs attention.")
 	ta.button("Check health")
 	ta.until("the doctor again", func() bool { return len(ta.runner.Calls("doctor --json")) >= 2 })
 }
@@ -1122,7 +1123,7 @@ func TestTheHealthCheckAsksForAFrameWhenItEnds(t *testing.T) {
 		t.Fatal("the check ended without asking for a frame")
 	}
 	ta.tester.Frame()
-	ta.mustText("No problems found.")
+	ta.mustText("Nothing needs attention.")
 }
 
 func TestALinkedVersionIsNotOfferedAReinstall(t *testing.T) {

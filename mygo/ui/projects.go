@@ -353,17 +353,13 @@ func (a *App) projectHeader(k kit.Ctx, model *state.EnvModel, folder string, onB
 		})
 	}
 	actions := func() {
-		a.refreshButton(k, "refresh-project", func() bool { return a.projectOf(model, folder).loading },
+		a.refreshButton(k, "projectRefresh", func() bool { return a.projectOf(model, folder).loading },
 			func() { model.Projects.Status(folder).Load() })
 		if ref.Source == state.ProjectAdded {
 			kit.IconButton(k, func() kit.IconButtonSpec {
 				return kit.IconButtonSpec{
-					ID: "more", Icon: "more", Tooltip: a.T("sdkMoreActions"), MenuAlignEnd: true,
-					Menu: []kit.MenuItem{{Label: a.T("projectsRemove"), Icon: "cancel", OnClick: func() {
-						model.Projects.Remove(folder)
-						a.settingsSaved()
-						a.showProject("")
-					}}},
+					ID: "projectMenu", Icon: "more", Tooltip: a.T("sdkMoreActions"), MenuAlignEnd: true,
+					Menu: []kit.MenuItem{{Label: a.T("projectsRemove"), Icon: "cancel", OnClick: func() { a.removeProject(model, ref) }}},
 				}
 			})
 		}
@@ -388,13 +384,34 @@ func (a *App) projectHeader(k kit.Ctx, model *state.EnvModel, folder string, onB
 	})
 }
 
+// removeProject forgets the project of ref, whose files stay, and says so with the button that puts it back: removing it asks nothing, as
+// one press undoes it (the computer remembers it for a while, so that another device may put it back too).
+func (a *App) removeProject(model *state.EnvModel, ref state.ProjectRef) {
+	model.Projects.Remove(ref.Path)
+	a.showProject("")
+	a.env.ShowSnackbar(kit.Snack{
+		Text: a.T("projectsRemoved", "name", ref.Name()), Action: a.T("actionUndo"),
+		OnAction: func() {
+			if _, err := model.Projects.Add(ref.Path); err != nil {
+				a.notify(a.describeProjectError(err))
+				return
+			}
+			a.showProject(ref.Path)
+			a.settingsSaved()
+		},
+	})
+	// A change that was not kept says so after the removal does, and in its place: a newer snack bar replaces the older, and that the
+	// list will be as it was before the next start is what the person has to read.
+	a.settingsSaved()
+}
+
 // projectTools are the versions that the project in folder asks for.
 func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, folder string) {
 	view := func() projectView { return a.projectOf(model, folder) }
 	addTool := func(kind kit.ButtonKind) {
 		kit.Button(k, func() kit.ButtonSpec {
 			return kit.ButtonSpec{
-				ID: "add-tool", Kind: kind, Icon: "add", Label: a.T("projectsAddTool"),
+				ID: "addTool", Kind: kind, Icon: "add", Label: a.T("projectsAddTool"),
 				OnClick: func() { a.askProjectTool(model, mui.Untrack(view).ref) },
 			}
 		})
@@ -437,12 +454,18 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, folder string) {
 			}).Style(s.MinHeight(320))
 		default:
 			project := func() pages.Project { return pageProject(view().project) }
-			mui.Show(func() bool { return len(project().Installable()) > 0 }, func() {
+			// How the button stands is decided where the phone decides it (pages.Project.InstallStateOf): it is there while something is to
+			// be installed, and idle while every installation of it waits or runs, so that a second press does not queue them again.
+			installing := func() pages.InstallState {
+				return project().InstallStateOf(func(tool pages.Tool) bool { return a.installs(model, tool) })
+			}
+			mui.Show(func() bool { return installing().Offered() }, func() {
 				mui.Row().Style(s.Margin(0, 0, gapL, 0)).Children(func() {
 					kit.Button(k, func() kit.ButtonSpec {
+						state := installing()
 						return kit.ButtonSpec{
-							ID: "installMissing", Kind: kit.FilledButton, Icon: "install",
-							Label:   a.T("projectsInstallMissing", "count", len(project().Installable())),
+							ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Disabled: state.Idle(),
+							Label:   a.T("projectsInstallMissing", "count", state.Count),
 							OnClick: func() { a.installMissing(mui.Untrack(project)) },
 						}
 					})
@@ -486,19 +509,28 @@ type projectRows struct {
 // (pages.Tool.Follows). A binding follows it.
 func (r projectRows) Task(folder string, tool pages.Tool) (pages.TaskInfo, bool) {
 	for _, task := range r.app.mirror.tasks.Get() {
-		if !sameEnvironment(task.Environment, r.model.ID()) {
-			continue
-		}
-		command := task.Command
-		work := pages.Work{
-			Status: pages.Status(task.Status), Operation: string(command.Operation), Sdk: command.Sdk, Version: command.Version,
-			Folder: command.WorkingDirectory,
-		}
-		if tool.Follows(work, folder) {
+		if sameEnvironment(task.Environment, r.model.ID()) && tool.Follows(workOf(task), folder) {
 			return r.app.taskInfo(task), true
 		}
 	}
 	return pages.TaskInfo{}, false
+}
+
+// workOf is what the pages read of a task of the queue, to tell which row follows it.
+func workOf(task taskView) pages.Work {
+	command := task.Command
+	return pages.Work{
+		Status: pages.Status(task.Status), Operation: string(command.Operation), Sdk: command.Sdk, Version: command.Version,
+		Folder: command.WorkingDirectory,
+	}
+}
+
+// installs reports whether a task of the environment of model installs the version that tool asks for (pages.Tool.Installs). A binding
+// follows it.
+func (a *App) installs(model *state.EnvModel, tool pages.Tool) bool {
+	return slices.ContainsFunc(a.mirror.tasks.Get(), func(task taskView) bool {
+		return sameEnvironment(task.Environment, model.ID()) && tool.Installs(workOf(task))
+	})
 }
 
 // Cancel cancels the task of a row, which the queue numbers.
@@ -630,7 +662,7 @@ func (a *App) askProject(model *state.EnvModel) {
 // to use.
 func (a *App) askProjectTool(model *state.EnvModel, ref state.ProjectRef) {
 	installed := a.mirror.env(model).installed
-	a.env.ShowDialog("add-tool", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
+	a.env.ShowDialog("addTool", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		sdkName, version := mui.NewSignal(""), mui.NewSignal("")
 		sdks := func() []core.InstalledSdk {
 			var list []core.InstalledSdk

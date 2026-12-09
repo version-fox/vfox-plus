@@ -16,6 +16,10 @@
   "@actionRetry": {
     "description": "Runs a failed operation again."
   },
+  "actionUndo": "Undo",
+  "@actionUndo": {
+    "description": "Button of the snack bar that puts back what the person just did."
+  },
   "actionClose": "Close",
   "@actionClose": {
     "description": "Closes a dialog or panel."
@@ -578,6 +582,16 @@
   "projectsRemove": "Remove from list",
   "@projectsRemove": {
     "description": "Forgets a project."
+  },
+  "projectsRemoved": "Removed {name}",
+  "@projectsRemoved": {
+    "description": "Message of the snack bar, with Undo, after a project was removed from the list: its files stay, and Undo puts it back.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "api"
+      }
+    }
   },
   "projectsMoreVersions": "More versions: {name}",
   "@projectsMoreVersions": {
@@ -2276,33 +2290,231 @@
   "@doctorAdopt": {
     "description": "Button of a finding of vfox doctor about an installed version that has no receipt: record its current state."
   },
-  "doctorNoProblems": "No problems found.",
-  "@doctorNoProblems": {
-    "description": "Shown when vfox doctor has nothing to report."
-  },
-  "findingsShowAll": "Show all {count} findings",
-  "@findingsShowAll": {
-    "description": "Button under the first findings of vfox doctor that Overview lists, which lists them all.",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "12"
-      }
-    }
-  },
   "findingsShowFewer": "Show fewer",
   "@findingsShowFewer": {
     "description": "Button under all the findings of vfox doctor that Overview lists, which lists the first ones only."
   },
-  "doctorProblems": "{count, plural, =1{1 finding} other{# findings}}",
-  "@doctorProblems": {
-    "description": "Number of findings of vfox doctor, below the first ones that Home lists.",
+  "noticesTitle": "Notices",
+  "@noticesTitle": {
+    "description": "Title of the page that lists every notice: what needed the person's attention, and what became of it."
+  },
+  "noticesAll": "All notices",
+  "@noticesAll": {
+    "description": "Button in the header of Needs attention, on the overview, that opens the page of all the notices."
+  },
+  "noticesSubtitle": "What needed your attention, and what became of it.",
+  "@noticesSubtitle": {
+    "description": "Line under the title of the page of the notices."
+  },
+  "noticesMarkRead": "Mark as read",
+  "@noticesMarkRead": {
+    "description": "Tooltip and name of the button of a notice that is new, which marks it as read."
+  },
+  "noticesMarkReadNamed": "Mark {name} as read",
+  "@noticesMarkReadNamed": {
+    "description": "Name, for assistive technology, of the button that marks the notice about name as read.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "api"
+      }
+    }
+  },
+  "noticesMarkUnread": "Mark as unread",
+  "@noticesMarkUnread": {
+    "description": "Tooltip and name of the button of a notice that was read, which makes it new again."
+  },
+  "noticesMarkUnreadNamed": "Mark {name} as unread",
+  "@noticesMarkUnreadNamed": {
+    "description": "Name, for assistive technology, of the button that makes the notice about name new again.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "api"
+      }
+    }
+  },
+  "noticesMarkAllRead": "Mark all as read",
+  "@noticesMarkAllRead": {
+    "description": "Tooltip and name of the button of the header of Needs attention that marks every new notice as read."
+  },
+  "noticesMarkedRead": "{count, plural, =1{Marked as read} other{# marked as read}}",
+  "@noticesMarkedRead": {
+    "description": "Message of the snack bar, with Undo, after notices were marked as read.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "noticesMarkedUnread": "{count, plural, =1{Marked as unread} other{# marked as unread}}",
+  "@noticesMarkedUnread": {
+    "description": "Message of the snack bar, with Undo, after notices were made new again.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "noticesGroupNew": "New · {count}",
+  "@noticesGroupNew": {
+    "description": "Title of the group of notices that nobody marked as read, on the page of the notices, with how many.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "noticesGroupRead": "Read · {count}",
+  "@noticesGroupRead": {
+    "description": "Title of the group of notices that were marked as read and still need attention, with how many.",
     "placeholders": {
       "count": {
         "type": "int",
         "example": "2"
       }
     }
+  },
+  "noticesGroupResolved": "Resolved · {count}",
+  "@noticesGroupResolved": {
+    "description": "Title of the group of notices that do not need attention any more, with how many.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "noticesNoteRead": "You marked these as read. They turn new again when there is news about them.",
+  "@noticesNoteRead": {
+    "description": "Line under the title of the group of notices that were read: when one becomes new again."
+  },
+  "noticesNoteResolved": "These no longer need attention. They are kept for {days} days.",
+  "@noticesNoteResolved": {
+    "description": "Line under the title of the group of notices that are resolved: how long they are kept.",
+    "placeholders": {
+      "days": {
+        "type": "int",
+        "example": "30"
+      }
+    }
+  },
+  "noticesSeen": "First seen {when}",
+  "@noticesSeen": {
+    "description": "Line of a notice: when it appeared. when is one of the messages noticesAgo…, such as 'yesterday'.",
+    "placeholders": {
+      "when": {
+        "type": "String",
+        "example": "yesterday"
+      }
+    }
+  },
+  "noticesReadAt": "Read {when}",
+  "@noticesReadAt": {
+    "description": "Line of a notice that was read: when it was marked as read. when is one of the messages noticesAgo….",
+    "placeholders": {
+      "when": {
+        "type": "String",
+        "example": "an hour ago"
+      }
+    }
+  },
+  "noticesResolvedAt": "Resolved {when}",
+  "@noticesResolvedAt": {
+    "description": "Line of a notice that does not need attention any more: since when. when is one of the messages noticesAgo….",
+    "placeholders": {
+      "when": {
+        "type": "String",
+        "example": "3 days ago"
+      }
+    }
+  },
+  "noticesAgoNow": "just now",
+  "@noticesAgoNow": {
+    "description": "How long ago something happened, when it was less than a minute ago."
+  },
+  "noticesAgoMinutes": "{count, plural, =1{a minute ago} other{# minutes ago}}",
+  "@noticesAgoMinutes": {
+    "description": "How long ago something happened, in minutes.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "5"
+      }
+    }
+  },
+  "noticesAgoHours": "{count, plural, =1{an hour ago} other{# hours ago}}",
+  "@noticesAgoHours": {
+    "description": "How long ago something happened, in hours.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "noticesAgoDays": "{count, plural, =1{yesterday} other{# days ago}}",
+  "@noticesAgoDays": {
+    "description": "How long ago something happened, in days.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "noticesShowAll": "Show all {count} new",
+  "@noticesShowAll": {
+    "description": "Button under the first new notices that Needs attention lists, which lists all of them.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "8"
+      }
+    }
+  },
+  "noticesNothing": "Nothing needs attention.",
+  "@noticesNothing": {
+    "description": "What Needs attention says when there is no notice that needs attention."
+  },
+  "noticesNothingNew": "{count, plural, =1{Nothing new. 1 notice that you marked as read still needs attention.} other{Nothing new. # notices that you marked as read still need attention.}}",
+  "@noticesNothingNew": {
+    "description": "What Needs attention says when no notice is new and some that were marked as read still need attention.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "noticesEmptyTitle": "Nothing has needed your attention yet",
+  "@noticesEmptyTitle": {
+    "description": "Title of the page of the notices when there is none yet."
+  },
+  "noticesEmptyBody": "Projects that miss versions, SDKs that vfox could take over and problems that vfox finds show up here, and stay for you to look back on.",
+  "@noticesEmptyBody": {
+    "description": "Text of the page of the notices when there is none yet."
+  },
+  "noticesLoadError": "Could not load the notices.",
+  "@noticesLoadError": {
+    "description": "What the page of the notices says when the computer did not give them."
+  },
+  "noticesBadgeName": "{count, plural, =1{1 new notice} other{# new notices}}",
+  "@noticesBadgeName": {
+    "description": "Name, for assistive technology, of the badge on Overview that counts the notices that are new.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "phoneNoticesOld": "Update vfox+ on the computer to see its notices here.",
+  "@phoneNoticesOld": {
+    "description": "Says why the phone shows no notices of a computer whose vfox+ is older than the phone app."
   },
   "versionReinstall": "Reinstall",
   "@versionReinstall": {
@@ -3733,10 +3945,6 @@
   "@phoneStatusQueued": {
     "description": "Phone app: what the phone says when it has started a task, which waits for its turn."
   },
-  "phoneStatusDone": "Done",
-  "@phoneStatusDone": {
-    "description": "Phone app: status of a task that succeeded."
-  },
   "phoneVfoxMissing": "vfox is missing or broken.",
   "@phoneVfoxMissing": {
     "description": "Phone app: subtitle of the overview when the computer has no vfox that works."
@@ -3770,14 +3978,6 @@
   "phoneAddProjectNone": "Add project folders on the computer; the folders of development containers appear here.",
   "@phoneAddProjectNone": {
     "description": "Phone app: says, in the dialog that adds a project, that projects are added on the computer."
-  },
-  "phoneProjectRemove": "Remove",
-  "@phoneProjectRemove": {
-    "description": "Phone app: button that removes a project from the list, in the question before it."
-  },
-  "phoneFilesStay": "The files stay.",
-  "@phoneFilesStay": {
-    "description": "Phone app: says, in the question before a project is removed from the list, that its files stay."
   },
   "phoneProjectUnreadable": "The folder cannot be read",
   "@phoneProjectUnreadable": {
@@ -3994,18 +4194,6 @@
         "example": "200"
       }
     }
-  },
-  "phoneTaskSucceeded": "Task succeeded.",
-  "@phoneTaskSucceeded": {
-    "description": "Phone app: what a task that succeeded says, on its page."
-  },
-  "phoneTaskFailed": "Task failed.",
-  "@phoneTaskFailed": {
-    "description": "Phone app: what a task that failed says when the computer gave no error."
-  },
-  "phoneTaskCancelled": "Task cancelled.",
-  "@phoneTaskCancelled": {
-    "description": "Phone app: what a task that was cancelled says."
   },
   "phoneTaskDetails": "Details",
   "@phoneTaskDetails": {
@@ -4593,9 +4781,9 @@
   "@refusalUploadUnreadable": {
     "description": "Phone app: why the computer refused a request, by the code uploadUnreadable of the remote protocol: the uploaded file cannot be read."
   },
-  "refusalProjectNotSuggested": "From another device, only the projects that the computer suggests can be added.",
+  "refusalProjectNotSuggested": "From another device, only the projects that the computer suggests, and those that were removed a moment ago, can be added.",
   "@refusalProjectNotSuggested": {
-    "description": "Phone app: why the computer refused a request, by the code projectNotSuggested of the remote protocol: another device adds the projects that the computer suggests only."
+    "description": "Phone app: why the computer refused a request, by the code projectNotSuggested of the remote protocol: another device adds the projects that the computer suggests, and those that were removed a moment ago, only."
   },
   "refusalNoSuchProject": "That project is not in the list.",
   "@refusalNoSuchProject": {

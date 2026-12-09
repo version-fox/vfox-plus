@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
@@ -127,6 +128,10 @@ type Service struct {
 	shells                 *entry[remote.Shells]
 	system                 *entry[remote.System]
 	shellsAnew, systemAnew bool
+	// journal is what needs attention in the chosen environment, and what stopped to, as the computer lists it, and book the
+	// marks of them that the computer has not answered (see service_notices.go).
+	journal *entry[notice.Snapshot]
+	book    *noticeBook
 	// installers are where installing vfox stands, and offers whether the computer
 	// installs it at all, by environment (see Installer and CanInstallVfox).
 	installers cache[string, remote.Installer]
@@ -370,20 +375,23 @@ func (s *Service) Do(fn func(ctx context.Context) error) {
 	s.mu.Lock()
 	ctx := s.reqCtx
 	s.mu.Unlock()
-	go func() {
-		err := fn(ctx)
-		kind := KindOf(err)
-		if err == nil || kind == KindCanceled {
-			return
-		}
-		s.mu.Lock()
-		s.notices = append(s.notices, Notice{Kind: kind, Err: err})
-		if len(s.notices) > maxNotices {
-			s.notices = s.notices[len(s.notices)-maxNotices:]
-		}
-		s.mu.Unlock()
-		s.notify()
-	}()
+	go func() { s.report(fn(ctx)) }()
+}
+
+// report makes the error of a call a Notice for the window to show, unless the call did not fail or the app's suspension
+// cancelled it.
+func (s *Service) report(err error) {
+	kind := KindOf(err)
+	if err == nil || kind == KindCanceled {
+		return
+	}
+	s.mu.Lock()
+	s.notices = append(s.notices, Notice{Kind: kind, Err: err})
+	if len(s.notices) > maxNotices {
+		s.notices = s.notices[len(s.notices)-maxNotices:]
+	}
+	s.mu.Unlock()
+	s.notify()
 }
 
 // TakeNotices returns the notices that Do made, oldest first, and forgets them.
@@ -624,6 +632,9 @@ func (s *Service) resetEnvironmentLocked() {
 	s.detections = newCache[string, remote.Detection](detectLimit)
 	s.shells, s.system = &entry[remote.Shells]{}, &entry[remote.System]{}
 	s.shellsAnew, s.systemAnew = false, false
+	// The marks that wait for the computer, of the environment that was shown, go on with their own book: what they were
+	// made for does not show any more.
+	s.journal, s.book = &entry[notice.Snapshot]{}, &noticeBook{}
 }
 
 // markAllLocked marks every resource out of date. The caller holds s.mu.
@@ -645,6 +656,7 @@ func (s *Service) markAllLocked() {
 	s.detections.mark(nil)
 	s.shells.dirty = true
 	s.system.dirty = true
+	s.journal.dirty = true
 	s.installers.mark(nil)
 	s.offers.mark(nil)
 }

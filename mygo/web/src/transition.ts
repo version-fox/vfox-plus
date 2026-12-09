@@ -55,8 +55,18 @@ export function takeOpening(): HTMLElement | null {
   return element?.isConnected ? element : null;
 }
 
-function lessMotion(): boolean {
+/** Whether the person asks for less motion: what moves then is in place at once. */
+export function lessMotion(): boolean {
   return matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * How long a spring of the style sheet takes to settle, in milliseconds, by its name (`default-spatial`, `fast-effects`): the
+ * `--sp-<name>-t` of the page. What the script waits for is what the style sheet moves for; none where the page has no such spring.
+ */
+export function springTime(name: string): number {
+  const time = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sp-" + name + "-t"));
+  return Number.isFinite(time) ? time : 0;
 }
 
 /** Makes the change of the page that `apply` draws, moving as `motion` says. */

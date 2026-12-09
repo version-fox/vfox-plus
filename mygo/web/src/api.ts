@@ -237,6 +237,52 @@ export interface DoctorReport {
   findings: Finding[];
 }
 
+/** What a notice is about: a project that misses versions, the SDKs of the system that vfox could link, or a finding of the doctor. */
+export type NoticeKind = "project" | "system" | "finding";
+
+/** Where a notice stands: new (needs attention, nobody marked it), read (needs attention, marked as read) or resolved (does not need it any more). */
+export type NoticeState = "new" | "read" | "resolved";
+
+/** A version that a project asks for and vfox cannot put in effect, as a notice names it. */
+export interface NoticeMissing {
+  sdk: string;
+  required: string;
+}
+
+/**
+ * Something that needs the person, or did, as the computer that runs vfox decides it once and every interface draws it
+ * (GET /api/notices, docs/en/dev/remote-protocol.md#notices): in no language, with what each interface needs to say it in its own
+ * and to offer what puts it right. Its times are RFC 3339; those that do not apply are left out.
+ */
+export interface Notice {
+  /** `project:<folder>`, `system` or `finding:<check>:<plugin>@<version>`: the same for as long as the same thing needs attention. */
+  id: string;
+  kind: NoticeKind;
+  /** error, warn or info: how bad it is. */
+  severity: string;
+  /** The folder of a project and the name that its folder has, and the versions that it misses (kind project). */
+  path?: string;
+  name?: string;
+  missing?: NoticeMissing[];
+  /** How many SDKs of the system vfox could link (kind system). */
+  found?: number;
+  /** What the health check found, in the shape of the answer of the doctor (kind finding). */
+  finding?: Finding;
+  state: NoticeState;
+  /** When it appeared, when it was marked as read, and since when it does not need attention. */
+  first: string;
+  read?: string;
+  resolved?: string;
+}
+
+/** The notices of an environment as the computer orders them (new, read, resolved), and how many are new. */
+export interface Notices {
+  notices: Notice[];
+  unread: number;
+  /** The IDs that a request that marked notices really changed, which the request that undoes it names; empty for a read. */
+  changed: string[];
+}
+
 export interface RegistryEntry {
   Name: string;
   Homepage: string;
@@ -678,10 +724,11 @@ const KEPT_SNACKS = 3;
 
 // The snackbar of the page. One that stays does so until the person dismisses it, with a button of its own, or takes its
 // action; the others go by themselves, and one that says what one of them that is shown says takes its place, so that the
-// many tasks of one action, such as links, do not fill the window.
-export function snack(msg: string, action?: string, onclick?: () => void, stays = false): void {
+// many tasks of one action, such as links, do not fill the window. What it answers takes the snack bar away, for a page that
+// has a newer one to say in its place (the last mark of the notices is the one that can be undone).
+export function snack(msg: string, action?: string, onclick?: () => void, stays = false): () => void {
   const box = document.getElementById("snacks");
-  if (!box) return;
+  if (!box) return () => {};
   if (!stays) {
     for (const shown of box.querySelectorAll(".snack:not([data-stays])")) {
       if (shown.querySelector("span")?.textContent === msg) shown.remove();
@@ -727,6 +774,7 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
   } else {
     window.setTimeout(dismiss, action ? 8000 : 4000);
   }
+  return dismiss;
 }
 
 // Dismisses the confirm dialog that is open.

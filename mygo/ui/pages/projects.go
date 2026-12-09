@@ -181,6 +181,15 @@ func (t Tool) Follows(work Work, folder string) bool {
 	return false
 }
 
+// Installs reports whether the task work installs the very version that the tool asks for: a task that waits or runs, that
+// installs (and uses) that version of the plugin of the tool. The task is one of the environment that the pages show.
+func (t Tool) Installs(work Work) bool {
+	if work.Status != Queued && work.Status != Running || work.Sdk != t.Sdk || work.Version != t.Required {
+		return false
+	}
+	return work.Operation == operationInstall || work.Operation == operationInstallUse
+}
+
 // Project is a folder whose .vfox.toml names the versions that it uses.
 type Project struct {
 	// Path is its folder in the environment.
@@ -198,6 +207,33 @@ func (p Project) Guarded() bool {
 	return !slices.ContainsFunc(p.Tools, func(t Tool) bool {
 		return t.Missing() && len(t.Candidates) == 0 && t.Refused == "" && t.Refusal() != ""
 	})
+}
+
+// InstallState is how the button that installs what a project misses stands.
+type InstallState struct {
+	// Count is how many tools it installs (Project.Installable), and Installing how many of those a task installs already.
+	Count, Installing int
+}
+
+// Offered reports whether the page has the button: there is something that installing puts right.
+func (s InstallState) Offered() bool { return s.Count > 0 }
+
+// Idle reports whether pressing the button would queue nothing new, as every tool that it installs is being installed
+// already: the button is there, and disabled, so that a second press does not queue the same installations again, on the
+// desktop and on the phone alike.
+func (s InstallState) Idle() bool { return s.Count > 0 && s.Installing == s.Count }
+
+// InstallStateOf is how the button that installs what the project misses stands, where installing says whether a task
+// installs a version that a tool asks for (Tool.Installs, over the tasks of the environment that the pages show).
+func (p Project) InstallStateOf(installing func(Tool) bool) InstallState {
+	tools := p.Installable()
+	state := InstallState{Count: len(tools)}
+	for _, tool := range tools {
+		if installing(tool) {
+			state.Installing++
+		}
+	}
+	return state
 }
 
 // Installable returns the tools that the button that installs what the project misses

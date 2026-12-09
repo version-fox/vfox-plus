@@ -29,6 +29,10 @@ type NavDestination struct {
 	Label string
 	// Badge shows a count on the icon when it is above zero.
 	Badge int
+	// BadgeName says what the count is, for assistive technology, which reads it after the label of the destination: the
+	// button is named by its label, and a screen reader that reached it would not read the digits drawn on its icon. It is
+	// empty where the destination has no badge, and never part of the name, which the label alone is.
+	BadgeName string
 }
 
 // NavSwitcher is the button of the navigation rail, above the destinations, that
@@ -193,6 +197,7 @@ func railItem(k Ctx, r func() NavRailSpec, index int, t *ui.Animated, width, hei
 		name: func() string { return d().Label }, selected: selected,
 		onClick: func() func() { return func() { peek(r).OnSelect(index) } },
 	})
+	el.Description(func() string { return d().BadgeName })
 	selection := k.Animate(func() float32 { return Flag(selected()) }, FastSpatial)
 	fill := k.Animate(func() float32 { return Flag(selected()) }, FastEffects)
 	layer := k.Animate(in.layer, FastEffects)
@@ -512,6 +517,7 @@ func barItem(k Ctx, b func() NavBarSpec, index int, labelScale func() float32) {
 		name: func() string { return d().Label }, selected: selected,
 		onClick: func() func() { return func() { peek(b).OnSelect(index) } },
 	})
+	el.Description(func() string { return d().BadgeName })
 	selection := k.Animate(func() float32 { return Flag(selected()) }, FastSpatial)
 	fill := k.Animate(func() float32 { return Flag(selected()) }, FastEffects)
 	layer := k.Animate(in.layer, FastEffects)

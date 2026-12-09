@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -257,26 +258,22 @@ func taskEnvironment(task remote.Task) string {
 	return task.Environment
 }
 
-// installable counts the versions of a project that the button that installs what it
-// misses installs, as the desktop counts them (pages.Project.Installable), and those of
-// them that a task installs now. It counts none for a project whose tools the computer
-// does not guard as the pages do (pages.Project.Guarded): what asks the computer to
-// install what the project misses would have it install the tools that the pages refuse
-// too, and each tool that may be installed has its own button instead. A binding that
-// calls it follows the tasks and the place.
-func (r *Root) installable(project remote.Project) (count, installing int) {
-	tools := pageProject(project).Installable()
-	if len(tools) == 0 {
-		return 0, 0
-	}
+// installState is how the button that installs what a project misses stands: how many versions it installs, as the desktop counts
+// them (pages.Project.Installable), and how many of those a task installs now (pages.Project.InstallStateOf), which is the same rule on the
+// desktop and on the phone: the button is offered while there is something to install, and is idle while every installation of it waits or
+// runs. It counts none for a project whose tools the computer does not guard as the pages do (pages.Project.Guarded): what asks the computer to
+// install what the project misses would have it install the tools that the pages refuse too, and each tool that may be installed has its own
+// button instead. A binding that calls it follows the tasks and the place.
+func (r *Root) installState(project remote.Project) pages.InstallState {
 	tasks := r.tasks.Get().Tasks
 	environment := r.place.Get().Environment
-	for _, tool := range tools {
-		if _, ok := installingTask(tasks, environment, tool.Sdk, tool.Required); ok {
-			installing++
-		}
-	}
-	return len(tools), installing
+	return pageProject(project).InstallStateOf(func(tool pages.Tool) bool {
+		return slices.ContainsFunc(tasks, func(task remote.Task) bool {
+			return taskEnvironment(task) == environment && tool.Installs(pages.Work{
+				Status: pages.Status(task.Status), Operation: task.Operation, Sdk: task.Sdk, Version: task.Version, Folder: task.Path,
+			})
+		})
+	})
 }
 
 // pageTool is what the decisions of the pages read of a tool of a project: the refusal

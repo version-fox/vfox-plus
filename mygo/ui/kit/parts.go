@@ -135,15 +135,45 @@ func GroupHeader[T Text](k Ctx, title T, trailing func()) ui.Element {
 // title style of Material 3 Expressive and the colour of the text, so that a page of several sections, such as the overview,
 // reads as made of them and the eye finds the one that it looks for. It is copy, as the title of a group is: it goes on as
 // many lines as it needs, and is not cut by an ellipsis.
-func SectionHeader[T Text](k Ctx, title T, trailing func()) ui.Element {
+//
+// A header whose controls are many can have them go under its title where there is no room for both on a line, as the header of a
+// page does (WrapTrailing), rather than the title being what gives way, down to a word broken in two.
+func SectionHeader[T Text](k Ctx, title T, trailing func(), options ...HeaderOption) ui.Element {
+	var o headerOptions
+	for _, option := range options {
+		option(&o)
+	}
 	cs := k.Colors()
-	return ui.Row().Style(s.Padding(28, 4, 12, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
-		Label(k, title, Emph(TitleLarge), cs.OnSurface, Breakable(), Heading()).Style(s.Grow(1), s.Shrink(1)).Role(ui.RoleHeading).Level(2)
+	style := Emph(TitleLarge)
+	row := ui.Row().Style(s.Padding(28, 4, 12, 16), s.Gap(8), s.Align(s.Center))
+	if o.wrap {
+		row.Style(s.Wrap(true), s.GapY(4))
+	}
+	return row.Children(func() {
+		heading := Label(k, title, style, cs.OnSurface, Breakable(), Heading()).Style(s.Grow(1), s.Shrink(1)).Role(ui.RoleHeading).Level(2)
+		if o.wrap {
+			// The title is what the controls give way to: it keeps the width that it needs, and they go under it when there is no
+			// room for both on a line.
+			said := textOf(title)
+			heading.Style(s.MinWidth(0), s.Basis(func() float32 {
+				w, _ := Measure(said(), style, k.TextScale(), 0)
+				return w
+			}))
+		}
 		if trailing != nil {
 			trailing()
 		}
 	})
 }
+
+// HeaderOption changes how SectionHeader is laid out.
+type HeaderOption func(*headerOptions)
+
+type headerOptions struct{ wrap bool }
+
+// WrapTrailing has the controls at the end of the header go under its title, at the start of the next line, where the line has no room
+// for the title at the width that it needs and for them: the title is then never made narrower than its words.
+func WrapTrailing() HeaderOption { return func(o *headerOptions) { o.wrap = true } }
 
 // ContentWidth limits the width of a page and centres it at the top.
 func ContentWidth(_ Ctx, maxWidth float32, content func()) ui.Element {

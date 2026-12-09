@@ -261,8 +261,8 @@ func (c *shots) take(remote string) error {
 		// in Simplified Chinese. The home page is whole when its last part, the health of vfox, has been asked for and says
 		// that there is nothing to report.
 		p.press(`form[action="/gateway/trust"] button`),
-		p.size(appWidth, appHeight), p.until("the interface of the application", says("No problems found.")), p.pause(appSettle), p.window("app"),
-		p.language("zh"), p.reload(), p.until("the interface of the application in Chinese", says("未发现问题。")), p.pause(appSettle), p.window("zh-app"),
+		p.size(appWidth, appHeight), p.until("the interface of the application", says("Nothing needs attention.")), p.pause(appSettle), p.window("app"),
+		p.language("zh"), p.reload(), p.until("the interface of the application in Chinese", says("没有需要处理的事项。")), p.pause(appSettle), p.window("zh-app"),
 		// The page of a gateway that is paired: it does not repeat the form that pairs, which is folded away under a row of its
 		// own, and a press on the row opens it.
 		p.speak("en"), p.until("the page of a gateway that is paired", is("home", "paired")+" && "+speaks(english)+" && "+shows(c.web.Fingerprint)), p.shot("paired"),

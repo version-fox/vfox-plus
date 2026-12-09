@@ -209,10 +209,10 @@ func TestWhatTheDockDoesNotSayIsSaidInAMessage(t *testing.T) {
 	tsWaitUntil(t, tt, "the window to record the running tasks", func() bool { return root.watch.looked })
 	f.tsSetStatus(5, remote.TaskFailed)
 	root.Service().Refresh()
-	tsWaitText(t, tt, "disk full")
+	tsWaitText(t, tt, "Install nodejs@24 failed\ndisk full")
 	tt.Advance(time.Minute)
 	tsSettle(tt)
-	if !tsHas(tt, "disk full") {
+	if !tsHas(tt, "Install nodejs@24 failed\ndisk full") {
 		t.Errorf("the message of the failure went by itself; the frame shows %q", tt.Texts())
 	}
 	if err := tt.Click("Close"); err != nil {
@@ -223,7 +223,7 @@ func TestWhatTheDockDoesNotSayIsSaidInAMessage(t *testing.T) {
 	f.tsSetStatus(6, remote.TaskSucceeded)
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Done")
-	if tsHas(tt, "Task succeeded.") {
+	if tsHas(tt, "Install deno@2: done") {
 		t.Errorf("a success is said on the list of the tasks; the frame shows %q", tt.Texts())
 	}
 }
@@ -255,10 +255,9 @@ func TestAFailureStaysOnTheDockUntilItIsSeen(t *testing.T) {
 	f.tsSetTasks(failed, again)
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Install nodejs@24 failed")
-	// A failure without a message of its own says nothing under its title, which says
-	// that it failed already, as on the desktop and in the web interface.
-	if tsHas(tt, "Task failed.") {
-		t.Errorf("the dock says again that the task failed; the frame shows %q", tt.Texts())
+	// The dock says that it failed, and a message does not say it again over it, as on the desktop and in the web interface.
+	if tsHas(tt, "Close") {
+		t.Errorf("a message says again that the task failed; the frame shows %q", tt.Texts())
 	}
 	if err := tt.Click("View"); err != nil {
 		t.Fatalf("Click(View): %v", err)
@@ -289,7 +288,7 @@ func TestAPageWithTheDockSaysNoMessageOfATaskThatEnds(t *testing.T) {
 	// The dock says that the task failed, and no snack bar lies over it.
 	for range 5 {
 		tsSettle(tt)
-		if tsHas(tt, i18n.TextIn(i18n.English, "phoneTaskSucceeded")) || countOf(tt, i18n.TextIn(i18n.English, "phoneTaskFailed")) > 1 {
+		if tsHas(tt, "Install node@20: done") || tsHas(tt, "Close") {
 			t.Fatalf("a message of the task is shown with the dock; the frame shows %q", tt.Texts())
 		}
 	}
@@ -357,15 +356,4 @@ func TestADockThatStandsStillDrawsNoMoreFrames(t *testing.T) {
 	if drawn := tt.Stats().Frames - before; drawn > 0 || tt.FrameRequested() {
 		t.Errorf("%d frames did work at rest, and the window asks for more: %v", drawn, tt.FrameRequested())
 	}
-}
-
-// countOf counts the texts of the frame that are s.
-func countOf(tt *ui.Tester, s string) int {
-	n := 0
-	for _, text := range tt.Texts() {
-		if text == s {
-			n++
-		}
-	}
-	return n
 }

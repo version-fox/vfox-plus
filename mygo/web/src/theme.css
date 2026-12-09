@@ -969,13 +969,47 @@ body.env-blocked .toolbarwrap{display:none}
 #h-shells:focus{outline:none}
 /* a heading that takes the focus for a change of page (page-focus.ts) is no stop of the Tab key, and draws no ring for it */
 h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
+/* ---------- the notices (docs/en/dev/ui-spec.md#notices) ---------- */
+/* the badge of the overview in the navigation: how many notices are new, on the corner of its icon, in the colours of errors, springing
+   in as the check mark of a selected SDK does. Its room does not grow with the text beyond 130 %, as the labels of the navigation do */
+.dest .pill .badge{position:absolute;top:0;left:calc(50% + 6px);display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--m3-error);color:var(--m3-on-error);font-size:min(.6875rem,14.3px);line-height:1;font-weight:500;font-variant-numeric:tabular-nums;pointer-events:none;animation:selectIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)}
+/* a row of a list of notices is in a wrapper that folds its height away on the default spatial spring as the row leaves, and grows
+   it from nothing as the row arrives, while its colour goes and comes on the effects spring: the rows below follow it. A row that is
+   leaving is kept for as long as that takes (row-memory.ts), and cannot be reached meanwhile. The groups of the page do the same */
+.nrow{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--sp-default-spatial-t) var(--sp-default-spatial),margin var(--sp-default-spatial-t) var(--sp-default-spatial),opacity var(--sp-default-effects-t) var(--sp-default-effects)}
+.nrow>.nclip{min-height:0;overflow:hidden}
+.nrow.leaving{grid-template-rows:0fr;opacity:0}
+.nrow.arriving{animation:rowIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
+@keyframes rowIn{from{grid-template-rows:0fr}}
+/* the rows of a list are 2 px apart, which the row that folds away takes with it, so that the rows below do not jump as it is gone */
+.nlist>.nrow.leaving{margin-bottom:-2px}
+.nlist>.nrow.arriving{animation:rowInList var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
+@keyframes rowInList{from{grid-template-rows:0fr;margin-bottom:-2px}}
+/* the corners of a segmented list are those of its rows by their place in it: here each row is alone in its wrapper, so the wrapper
+   has the place. The corners of the row that is pressed or pointed at are the middle ones, as in .list .item */
+.nlist>.nrow .item{border-radius:4px}
+.nlist>.nrow:first-child .item{border-radius:20px 20px 4px 4px}
+.nlist>.nrow:last-child .item{border-radius:4px 4px 20px 20px}
+.nlist>.nrow:only-child .item{border-radius:20px}
+.nlist>.nrow .item:hover{border-radius:12px}
+/* the row of a notice: what it says goes on as many lines as it needs, and the button that marks it keeps its size and is the last of its line */
+.notice .grow>*{overflow-wrap:anywhere}
+.item.quiet>.grow>b{font-weight:500}
+.trail>.btn,.trail>.iconbtn{flex:none}
+.trail>.btn{white-space:nowrap}
+/* the page of the notices: its groups are 8 px apart, the first not apart from the header; the title of the resolved ones, which are
+   folded away, is a button that stands in the line of the other titles */
+#noticesPage .group{margin-top:8px}
+#noticesPage>.ngroup:first-child .group{margin-top:0}
+.sectionlabel>.foldbtn{margin-left:-12px}
+.foldbtn .ic.sm{flex:none}
 /* ---------- forced colours: Windows High Contrast and the like ---------- */
 /* The system puts its own colours in the place of those of the page. What told a state or a shape by its fill alone goes with
    them: a switch is two outlines with no thumb in them, the choice that is made is like the others, a button is a text. These
    say it in system colours, which the system keeps and the theme of the person decides. */
 @media (forced-colors:active){
   /* a button has an edge, as the fill that gave it its shape is gone, and so has the bar of a search */
-  .btn,.iconbtn,.seg button,.connected button,.search{border:1px solid ButtonText}
+  .btn,.iconbtn,.seg button,.connected button,.search,.dest .pill .badge{border:1px solid ButtonText}
   /* the choice that is made, in the colours of what is selected. Left to the system, its text would get a box in the colour of the
      page behind it, over the Highlight, and read as nothing: so these colours are not forced, and its ring is Highlight too */
   .seg button[aria-pressed="true"],.seg button[aria-selected="true"],.connected button[aria-pressed="true"],.seg button[aria-pressed="true"]:hover,.seg button[aria-selected="true"]:hover,.connected button[aria-pressed="true"]:hover{forced-color-adjust:none;background:Highlight;color:HighlightText}

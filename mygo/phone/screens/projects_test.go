@@ -542,7 +542,9 @@ func TestTheOtherStatesOfAProject(t *testing.T) {
 	}
 }
 
-func TestAnAddedProjectIsRemovedAfterItAsks(t *testing.T) {
+// Removing a project asks nothing: it is done, a snack bar says so, and its Undo has the computer add the folder again, which it takes
+// for a while after the removal, and which goes where the removal was made.
+func TestAnAddedProjectIsRemovedAtOnceAndPutBackByUndo(t *testing.T) {
 	fake := projectFake(t)
 	root, tt := projectWindow(t, fake)
 	projectOpen(t, root, tt, "/home/me/app")
@@ -554,38 +556,30 @@ func TestAnAddedProjectIsRemovedAfterItAsks(t *testing.T) {
 	if err := tt.Click("Remove from list"); err != nil {
 		t.Fatalf("Click(Remove from list): %v", err)
 	}
-	sdkSettle(tt)
-	if !sdkHasText(tt, "The files stay.") {
-		t.Errorf("the dialog does not say that the files stay; the frame shows %q", tt.Texts())
-	}
-	sdkShot(t, tt, "project-remove-confirm")
-	if err := tt.Click("Cancel"); err != nil {
-		t.Fatalf("Click(Cancel): %v", err)
-	}
-	sdkSettle(tt)
-	if n := len(fake.Requests(http.MethodDelete, "/api/projects")); n != 0 {
-		t.Fatalf("removed without the answer: %d requests", n)
-	}
-	if err := tt.Click("Actions"); err != nil {
-		t.Fatalf("Click(Actions): %v", err)
-	}
-	sdkSettle(tt)
-	if err := tt.Click("Remove from list"); err != nil {
-		t.Fatalf("Click(Remove from list): %v", err)
-	}
-	sdkSettle(tt)
-	if err := tt.Click("Remove"); err != nil {
-		t.Fatalf("Click(Remove): %v", err)
-	}
-	sdkWait(t, tt, "the project is not removed", func() bool { return len(fake.Requests(http.MethodDelete, "/api/projects")) == 1 })
+	sdkWait(t, tt, "the project to be removed", func() bool { return len(fake.Requests(http.MethodDelete, "/api/projects")) == 1 })
 	if got := fake.Requests(http.MethodDelete, "/api/projects")[0].Path; got != "/api/projects?path=%2Fhome%2Fme%2Fapp" {
 		t.Errorf("the phone removed %s", got)
 	}
-	sdkSettle(tt)
+	// No question was asked: the page closed, and the snack bar has the way back.
+	sdkWaitText(t, tt, "Removed app")
+	sdkShot(t, tt, "project-removed")
+	if sdkHasText(tt, "The files stay.") || !sdkHasText(tt, "Undo") {
+		t.Errorf("the phone asked before it removed the project, or offers no undo; the frame shows %q", tt.Texts())
+	}
 	if pages := root.App().Pages(); len(pages) != 0 {
 		t.Errorf("the page of the removed project stays: %v", pages)
 	}
-	sdkWait(t, tt, "the project stays in the list", func() bool { return !sdkHasText(tt, "3 missing") })
+	sdkWait(t, tt, "the project to leave the list", func() bool { return !sdkHasText(tt, "3 missing") })
+	if n := len(fake.Requests(http.MethodPost, "/api/projects")); n != 0 {
+		t.Fatalf("%d projects were added before the undo", n)
+	}
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
+	}
+	sdkWait(t, tt, "the project to be added again", func() bool { return len(fake.Requests(http.MethodPost, "/api/projects")) == 1 })
+	if call := fake.Requests(http.MethodPost, "/api/projects")[0]; !strings.Contains(call.Body, `"path":"/home/me/app"`) {
+		t.Errorf("the undo added %s", call.Body)
+	}
 }
 
 func TestAddingAToolUsesAnInstalledVersionInTheProject(t *testing.T) {

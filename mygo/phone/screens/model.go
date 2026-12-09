@@ -31,6 +31,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
@@ -185,6 +186,7 @@ type sources struct {
 	scene        *source[one, scene.Scene]
 	shells       *source[one, remote.Shells]
 	system       *source[one, remote.System]
+	notices      *source[one, notice.Snapshot]
 	task         *source[int, remote.Task]
 	taskLog      *source[int, string]
 	doctor       *source[doctorKey, remote.DoctorReport]
@@ -210,6 +212,7 @@ func newSources(service *app.Service, shows func(scope any) bool, stale func()) 
 		scene:        single(service.Scene),
 		shells:       single(service.Shells),
 		system:       single(service.System),
+		notices:      single(service.Notices),
 		task:         newSource(service.Task),
 		taskLog:      newSource(service.TaskLog),
 		doctor: newSource(func(k doctorKey) app.Resource[remote.DoctorReport] {
@@ -232,11 +235,13 @@ func newSources(service *app.Service, shows func(scope any) bool, stale func()) 
 	}
 	s.inventory.shows, s.settings.shows, s.web.shows, s.environments.shows = shows, shows, shows, shows
 	s.projects.shows, s.scene.shows, s.shells.shows, s.system.shows = shows, shows, shows, shows
+	s.notices.shows = shows
 	s.task.shows, s.taskLog.shows, s.doctor.shows, s.profile.shows, s.versions.shows = shows, shows, shows, shows, shows
 	s.aliases.shows, s.detection.shows, s.info.shows, s.probe.shows = shows, shows, shows, shows
 	s.installer.shows, s.canInstall.shows = shows, shows
 	s.inventory.stale, s.settings.stale, s.web.stale, s.environments.stale = stale, stale, stale, stale
 	s.projects.stale, s.scene.stale, s.shells.stale, s.system.stale = stale, stale, stale, stale
+	s.notices.stale = stale
 	s.task.stale, s.taskLog.stale, s.doctor.stale, s.profile.stale, s.versions.stale = stale, stale, stale, stale, stale
 	s.aliases.stale, s.detection.stale, s.info.stale, s.probe.stale = stale, stale, stale, stale
 	s.installer.stale, s.canInstall.stale = stale, stale
@@ -253,6 +258,7 @@ func (s sources) sync() {
 	s.scene.sync()
 	s.shells.sync()
 	s.system.sync()
+	s.notices.sync()
 	s.task.sync()
 	s.taskLog.sync()
 	s.doctor.sync()

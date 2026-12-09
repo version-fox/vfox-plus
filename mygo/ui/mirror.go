@@ -30,6 +30,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/shells"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
@@ -179,6 +180,7 @@ type envMirror struct {
 	system    *mui.Store[state.SystemSDKs]
 	installer *mui.Store[state.InstallState]
 	projects  *mui.Store[projectsView]
+	notices   *mui.Store[noticesView]
 }
 
 // vfoxView is what the window shows of vfox in an environment, and of the environment itself.
@@ -372,7 +374,7 @@ func (m *mirror) add(model *state.EnvModel) *envMirror {
 	m.envs[model.ID()] = e
 	for _, l := range []state.Listenable{
 		model.Vfox, model.Installed, model.Registry, model.VfoxConfig, model.Doctor, model.Shells, model.System, model.Installer,
-		model.Projects,
+		model.Projects, model.Notices,
 	} {
 		m.follow(l)
 	}
@@ -385,6 +387,7 @@ func (m *mirror) add(model *state.EnvModel) *envMirror {
 	e.system = mui.NewStore(model.System.Snapshot())
 	e.installer = mui.NewStore(model.Installer.State())
 	e.projects = mui.NewStore(projectsViewOf(model.Projects))
+	e.notices = mui.NewStore(noticesViewOf(model))
 	return e
 }
 
@@ -403,6 +406,19 @@ func (e *envMirror) read() {
 	e.projects.Update(func(v *projectsView) {
 		mui.Reconcile(&v.Projects, fresh.Projects, projectPath)
 		v.Suggestions = fresh.Suggestions
+	})
+	e.keepNotices()
+}
+
+// keepNotices brings the store of the notices up to date: the notices whose IDs stay keep their place in it, and wake their
+// readers only where they changed, so that the row of a notice follows only its notice. A mark that the person made reads
+// them at once (App.markNotices), where the state would tell the mirror a frame later.
+func (e *envMirror) keepNotices() {
+	fresh := noticesViewOf(e.model)
+	e.notices.Update(func(v *noticesView) {
+		mui.Reconcile(&v.Snapshot.Notices, fresh.Snapshot.Notices, noticeID)
+		v.Snapshot.Unread = fresh.Snapshot.Unread
+		v.Loaded, v.Failed = fresh.Loaded, fresh.Failed
 	})
 }
 
@@ -465,6 +481,69 @@ func (c configView) valueFor(key string) string {
 		}
 	}
 	return ""
+}
+
+// noticesView is what the window shows of the notices of an environment (docs/en/dev/ui-spec.md#notices): the snapshot of
+// its journal, which the computer decided, and how far the sources that the notices are decided from have said what they
+// hold. The notices are in process here, so there is no request to wait for, and no failure of one: what a person may wait
+// for, and what may fail, is what the pages load.
+type noticesView struct {
+	Snapshot notice.Snapshot
+	// Loaded says that every source of the notices has answered, with what it holds or with why it could not: a snapshot
+	// without notices then says that nothing needs attention, and before that only that nobody has looked yet.
+	Loaded bool
+	// Failed says that a source could not be read, such as the health check of vfox: the notices that it would have said are
+	// not known, which is not the same as there being none.
+	Failed bool
+}
+
+// noticeID is the key of a notice.
+func noticeID(n notice.Notice) string { return n.ID }
+
+// noticesViewOf reads the notices of the environment of model as they are now.
+func noticesViewOf(model *state.EnvModel) noticesView {
+	view := noticesView{Snapshot: model.Notices.Snapshot()}
+	view.Loaded, view.Failed = noticeSourcesOf(model)
+	return view
+}
+
+// noticeSourcesOf says how far the sources of the notices of the environment of model have said what they hold: the projects
+// that vfox is asked about, and, where vfox is ready to be asked, the SDKs of the system and the health check (what
+// state.Notices reads of them: a source that has not said leaves its notices as they were, and one that failed does too). A
+// vfox that cannot be asked has said nothing.
+func noticeSourcesOf(model *state.EnvModel) (loaded, failed bool) {
+	availability := model.Vfox.Availability()
+	if !availability.Usable() {
+		return false, false
+	}
+	pending := false
+	for _, ref := range model.Projects.List() {
+		status := model.Projects.Status(ref.Path)
+		_, has := status.Value()
+		switch {
+		case status.Error() != nil:
+			failed = true
+		case status.IsLoading() || !has:
+			pending = true
+		}
+	}
+	if availability == state.VfoxReady {
+		system := model.System.Snapshot()
+		switch {
+		case system.Err != nil:
+			failed = true
+		case system.Scanning || system.Wanted:
+			pending = true
+		}
+		_, has := model.Doctor.Value()
+		switch {
+		case model.Doctor.Error() != nil:
+			failed = true
+		case model.Doctor.IsLoading() || !has:
+			pending = true
+		}
+	}
+	return !pending, failed
 }
 
 // projectsViewOf reads the projects as they are now.

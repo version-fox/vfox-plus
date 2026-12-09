@@ -23,6 +23,7 @@ package ui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -103,16 +105,57 @@ func (a *App) environmentInfo(id string, v vfoxView) env.Info {
 	return v.Info
 }
 
-// environmentName is what people call an environment.
-func (a *App) environmentName(info env.Info) string {
-	switch {
-	case info.ID == env.LocalID:
-		return a.T("environmentLocal")
-	case info.Name != "":
-		return info.Name
+// pageEnvironment is what the pages decide of an environment (pages.Environment), which the phone decides in the same way: what
+// discovery says of it, and how its vfox stands once something asked for it (v is nil while nothing did).
+func pageEnvironment(info env.Info, v *vfoxView) pages.Environment {
+	e := pages.Environment{ID: info.ID, Kind: string(info.Kind), Name: info.Name, Detail: info.Detail, Running: info.Running}
+	if v == nil {
+		return e
 	}
-	return info.ID
+	e.Starting = v.Starting
+	e.Vfox = &pages.Vfox{Availability: availabilityOf(v.Availability), Version: v.Version}
+	switch {
+	case info.Kind == env.KindSSH && !info.Running && v.StartFailure != nil:
+		// Why the latest connection failed.
+		e.Failure = failureReason(v.StartFailure)
+	case v.Availability == state.VfoxBroken:
+		// Why vfox could not be checked on a host that is connected.
+		if failure := sshFailureOf(v.Err); failure != nil {
+			e.Failure = string(failure.Failure)
+		}
+	}
+	return e
 }
+
+// availabilityOf is how vfox stands, as the pages name it.
+func availabilityOf(availability state.VfoxAvailability) pages.Availability {
+	switch availability {
+	case state.VfoxReady:
+		return pages.VfoxReady
+	case state.VfoxOutdated:
+		return pages.VfoxOutdated
+	case state.VfoxNotFound:
+		return pages.VfoxNotFound
+	case state.VfoxBroken:
+		return pages.VfoxBroken
+	case state.VfoxStopped:
+		return pages.VfoxStopped
+	case state.VfoxChecking:
+		return pages.VfoxChecking
+	}
+	return pages.VfoxUnknown
+}
+
+// failureReason is why err says that an SSH host could not be reached: the failure of ssh that it reports, or that ssh failed.
+func failureReason(err error) string {
+	if failure := sshFailureOf(err); failure != nil {
+		return string(failure.Failure)
+	}
+	return pages.SSHFailed
+}
+
+// environmentName is what people call an environment.
+func (a *App) environmentName(info env.Info) string { return pageEnvironment(info, nil).Called(a.T) }
 
 // modelName is what people call the environment of model, for a handler.
 func (a *App) modelName(model *state.EnvModel) string {
@@ -120,77 +163,16 @@ func (a *App) modelName(model *state.EnvModel) string {
 }
 
 // environmentIcon is the icon of a kind of environment.
-func environmentIcon(kind env.Kind) string {
-	switch kind {
-	case env.KindWSL:
-		return "envWsl"
-	case env.KindContainer:
-		return "envContainer"
-	case env.KindSSH:
-		return "envSsh"
-	}
-	return "envLocal"
-}
+func environmentIcon(kind env.Kind) string { return pages.Environment{Kind: string(kind)}.Icon() }
 
 // environmentAbout says what an environment is: its kind, with the image of a
 // container or the distribution whose Docker runs it, or the destination of an SSH
 // host. It is empty for the machine of the application.
-func (a *App) environmentAbout(info env.Info) string {
-	var parts []string
-	switch info.Kind {
-	case env.KindWSL:
-		parts = append(parts, a.T("environmentKindWsl"))
-	case env.KindContainer:
-		parts = append(parts, a.T("environmentKindContainer"))
-	case env.KindSSH:
-		parts = append(parts, a.T("environmentKindSsh"))
-	}
-	if info.Detail != "" {
-		parts = append(parts, info.Detail)
-	}
-	return strings.Join(parts, " · ")
-}
+func (a *App) environmentAbout(info env.Info) string { return pageEnvironment(info, nil).About(a.T) }
 
 // environmentState says how an environment is, once something asked for it: v is nil while nothing did.
 func (a *App) environmentState(info env.Info, v *vfoxView) (string, kit.Health) {
-	local := info.ID == env.LocalID
-	ssh := info.Kind == env.KindSSH
-	availability, version := state.VfoxUnknown, ""
-	if v != nil {
-		availability, version = v.Availability, v.Version
-	}
-	switch {
-	case v != nil && v.Starting:
-		return a.startingText(info), kit.HealthUnknown
-	case ssh && !info.Running:
-		if v != nil && v.StartFailure != nil {
-			return a.sshShortError(v.StartFailure), kit.HealthError
-		}
-		return a.T("environmentNotConnected"), kit.HealthOff
-	case !local && !info.Running:
-		return a.T("environmentStopped"), kit.HealthOff
-	}
-	switch availability {
-	case state.VfoxReady:
-		return a.T("homeSubtitle", "version", version), kit.HealthGood
-	case state.VfoxOutdated:
-		return a.T("environmentOutdated", "version", version), kit.HealthWarning
-	case state.VfoxNotFound:
-		return a.T("environmentNoVfox"), kit.HealthError
-	case state.VfoxBroken:
-		if failure := sshFailureOf(v.Err); failure != nil {
-			return a.sshShortFailure(failure.Failure), kit.HealthError
-		}
-		return a.T("environmentBroken"), kit.HealthError
-	case state.VfoxStopped:
-		return a.T("environmentStopped"), kit.HealthOff
-	case state.VfoxChecking:
-		return a.T("environmentChecking"), kit.HealthUnknown
-	}
-	if local {
-		return "", kit.HealthUnknown
-	}
-	return a.T("environmentRunning"), kit.HealthUnknown
+	return pageEnvironment(info, v).State(a.T)
 }
 
 // startingText says that an environment is being started, or an SSH host
@@ -203,12 +185,7 @@ func (a *App) startingText(info env.Info) string {
 }
 
 // sshShortError is why connecting to an SSH host failed, in a few words.
-func (a *App) sshShortError(err error) string {
-	if failure := sshFailureOf(err); failure != nil {
-		return a.sshShortFailure(failure.Failure)
-	}
-	return a.T("sshShortFailed")
-}
+func (a *App) sshShortError(err error) string { return pages.SSHShort(a.T, failureReason(err)) }
 
 // environmentsShown reports whether the choice of the environment has a place: for
 // a machine with others, and while the pages show another one than the machine. A binding follows it.
@@ -475,25 +452,21 @@ func (a *App) explains(id string) bool {
 	return a.model().ID() == id && current != destSettings && current != destTasks
 }
 
-// taskPlace names the environment of a task, for a machine with more than one; it
-// is empty for a machine with only its own. A binding follows it.
+// taskPlace names the environment of a task, for a machine with more than one; it is empty for a machine with only its own
+// (pages.TaskPlace, as the phone names it). An environment that the machine no longer lists, and whose model is still there,
+// is named as that model last said. A binding follows it.
 func (a *App) taskPlace(environment string) string {
 	world := a.mirror.world.Get()
-	if environment == "" || environment == env.LocalID {
-		if len(world.Environments) < 2 {
-			return ""
-		}
-		return a.T("environmentLocal")
+	listed := make([]pages.Environment, len(world.Environments))
+	for i, info := range world.Environments {
+		listed[i] = pageEnvironment(info, nil)
 	}
-	for _, info := range world.Environments {
-		if info.ID == environment {
-			return a.environmentName(info)
+	if environment != "" && environment != env.LocalID && !slices.ContainsFunc(listed, func(e pages.Environment) bool { return e.ID == environment }) {
+		if e := a.mirror.existing(environment); e != nil {
+			listed = append(listed, pageEnvironment(e.vfox.Get().Info, nil))
 		}
 	}
-	if e := a.mirror.existing(environment); e != nil {
-		return a.environmentName(e.vfox.Get().Info)
-	}
-	return environment
+	return pages.TaskPlace(a.T, listed, environment)
 }
 
 // readOnlyBanner says above the pages of an environment that its vfox is only read

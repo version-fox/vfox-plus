@@ -148,6 +148,9 @@ type pairDesktop struct {
 	probed      func()
 	refreshed   func()
 	profile     string
+	// desk is the notices of the computer, which it decides from the health report and the SDKs of the system that the phone asks for
+	// (see notices_fake_test.go).
+	desk *noticeDesk
 }
 
 // rescans is how often the phone had the computer look for its shells or the SDKs
@@ -169,7 +172,9 @@ func (fd *pairDesktop) openStreams() int {
 func newPairDesktop(t *testing.T) *pairDesktop {
 	t.Helper()
 	fd := &pairDesktop{inventory: pairTestInventory, doctor: `{"ok":true,"findings":[]}`, taskList: `[]`, events: make(chan [2]string, 16)}
+	fd.desk = newNoticeDesk(fd.noticeSources, fd.tellNotices)
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/notices", fd.desk.serve)
 	mux.HandleFunc("/api/vfox/installer", fd.serveInstaller)
 	mux.HandleFunc("/auth/connect/", fd.connect)
 	mux.HandleFunc("/api/settings", func(w http.ResponseWriter, r *http.Request) {
@@ -211,6 +216,7 @@ func newPairDesktop(t *testing.T) *pairDesktop {
 		fd.probeLocked(r.URL.Path)
 		fd.mu.Unlock()
 		pairWriteJSON(w, body)
+		fd.desk.ask("doctor")
 	})
 	mux.HandleFunc("/api/tasks", fd.createTask)
 	mux.HandleFunc("/api/scene", func(w http.ResponseWriter, r *http.Request) {
@@ -236,6 +242,9 @@ func newPairDesktop(t *testing.T) *pairDesktop {
 				return
 			}
 			pairWriteJSON(w, answer)
+			if path == "/api/system" {
+				fd.desk.ask("system")
+			}
 		})
 	}
 	mux.HandleFunc("/api/sdks/", func(w http.ResponseWriter, r *http.Request) {
@@ -255,6 +264,31 @@ func newPairDesktop(t *testing.T) *pairDesktop {
 	fd.certificate = fd.server.Certificate().Raw
 	fd.fingerprint = pairing.FormatFingerprint(fd.certificate)
 	return fd
+}
+
+// noticeSources are what the computer says of the sources of its notices now.
+func (fd *pairDesktop) noticeSources() noticeSources {
+	fd.mu.Lock()
+	doctor, system := fd.doctor, fd.system
+	fd.mu.Unlock()
+	var sources noticeSources
+	var report remote.DoctorReport
+	if doctor != "" && json.Unmarshal([]byte(doctor), &report) == nil {
+		sources.doctor = &report
+	}
+	var found remote.System
+	if system != "" && json.Unmarshal([]byte(system), &found) == nil {
+		sources.system = &found
+	}
+	return sources
+}
+
+// tellNotices tells the phone that the notices changed, as the computer does over its stream of events.
+func (fd *pairDesktop) tellNotices() {
+	select {
+	case fd.events <- [2]string{remote.EventNotices, "{}"}:
+	default:
+	}
 }
 
 // deepLink is the deep link of the pairing page that carries the pairing link of the

@@ -262,5 +262,5 @@ func TestTasksNameTheirEnvironment(t *testing.T) {
 	tsSettle(tt)
 	f.tsSetStatus(1, remote.TaskSucceeded)
 	root.Service().Refresh()
-	pairWaitFor(t, tt, "Ubuntu: "+i18n.TextIn(i18n.English, "phoneTaskSucceeded"))
+	pairWaitFor(t, tt, "Ubuntu: Install go@1.22.0: done")
 }

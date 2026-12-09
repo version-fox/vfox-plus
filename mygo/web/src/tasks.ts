@@ -297,7 +297,9 @@ export function watchTasks(tasks: Task[]): void {
     const failed = task.status === "failed";
     if (failed ? dockSays(tasks, task) : state.route.page === "tasks") continue;
     const place = taskPlace(state.environments, task.environment);
-    const message = failed ? [tf("taskFailedTitle", { title: taskTitle(task) }), task.errorMessage].filter(Boolean).join("\n") : t("taskSucceeded");
+    // What every interface says of a task that ended: what it was, as done or failed, and for a failure what vfox said, on the next line.
+    const title = taskTitle(task);
+    const message = failed ? [tf("taskFailedTitle", { title }), task.errorMessage].filter(Boolean).join("\n") : tf("taskSucceeded", { title });
     snack((place ? place + ": " : "") + message, t("view"), () => navigate({ page: "tasks" }), failed);
   }
   state.prevTasks = Object.fromEntries(tasks.map((task) => [task.id, task.status]));

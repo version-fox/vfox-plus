@@ -187,7 +187,10 @@ func (it ListItemSpec) colors() (background, foreground, secondary, iconColor Co
 }
 
 // ListItem is an item of a segmented list.
-func ListItem[L ListItemValue](k Ctx, spec L) ui.Element {
+func ListItem[L ListItemValue](k Ctx, spec L) ui.Element { return listItem(k, spec, false) }
+
+// listItem is ListItem, which, where collapse says so, grows in as it comes and collapses out as it goes (CollapseRows).
+func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
 	it := follow[ListItemSpec](spec)
 	first := peek(it)
 	env := k.Env
@@ -268,6 +271,9 @@ func ListItem[L ListItemValue](k Ctx, spec L) ui.Element {
 	resolved := func(c func() Color) func() s.Color { return func() s.Color { return c().In(env.theme.Get()) } }
 	el.Style(s.Padding(func() s.Edges { return it().padding() }), s.Gap(16), s.Background(resolved(background)),
 		s.TextColor(resolved(foreground)), radiiAttr(radii))
+	if collapse {
+		el.Style(rowCollapse(env))
+	}
 	if interactive {
 		paintPress(k, el, en, in, radii, resolved(foreground))
 	} else {
@@ -415,11 +421,37 @@ func keysOf(items []ListItemSpec) []rowKey {
 	return keys
 }
 
+// ListOption changes how ListGroup draws its rows.
+type ListOption func(*listOptions)
+
+type listOptions struct{ collapse bool }
+
+// CollapseRows has the rows of a group that come after it was shown grow in, and those that go collapse out, on the default
+// spatial spring, the rows after them following: a row that is taken out of a list does not vanish, and the list does not jump. It
+// clips the row to the room that it takes, which is no layer (the theme draws no transitions, Theme.Transitions, whose layers
+// cost memory: docs/en/dev/memory.md#motion-and-memory; a test holds this to none), and where the theme moves nothing
+// (Theme.ReducedMotion), or the desktop asks for less motion, the rows come and go at once. The rows that the group is made with
+// do not move: the page that has it arrives as a whole.
+func CollapseRows() ListOption { return func(o *listOptions) { o.collapse = true } }
+
+// rowCollapse is the style of a row that grows in as it comes and collapses out as it goes: the room that it takes follows the
+// spring, and nothing else of it is animated (a Pose transition names the one thing that moves, which nothing but the coming
+// and the going changes).
+func rowCollapse(env *Env) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		return s.Of(s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)), transition(env.theme.Get(), DefaultSpatial, ui.Transition{Pose: true}))
+	})
+}
+
 // ListGroup lays out items as a segmented list: the first and the last have
 // rounded outer corners, and the items are 2 dp apart. Given a function, it follows the items: an item keeps its row while
 // its ID does (ListItemSpec.ID), which follows its spec, rows are made for new IDs, and the rows of IDs that went go. An item
 // without an ID is kept by its place.
-func ListGroup[L ListItems](k Ctx, items L) ui.Element {
+func ListGroup[L ListItems](k Ctx, items L, options ...ListOption) ui.Element {
+	var o listOptions
+	for _, option := range options {
+		option(&o)
+	}
 	get := follow[[]ListItemSpec](items)
 	keys := ui.NewMemoFunc(func() []rowKey { return keysOf(get()) }, func(a, b []rowKey) bool {
 		if len(a) != len(b) {
@@ -444,14 +476,14 @@ func ListGroup[L ListItems](k Ctx, items L) ui.Element {
 		ui.For(keys.Get, func(key rowKey) rowKey { return key }, func(key rowKey) {
 			// A row that goes may read the list once more, without its item: it keeps the item that it had.
 			last := ListItemSpec{}
-			ListItem(k, func() ListItemSpec {
+			listItem(k, func() ListItemSpec {
 				list := get()
 				if i, ok := places.Get()[key]; ok && i < len(list) {
 					last = list[i]
 					last.Position = PositionOf(i, len(list))
 				}
 				return last
-			})
+			}, o.collapse)
 		})
 	})
 }

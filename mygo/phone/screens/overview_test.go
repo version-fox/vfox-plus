@@ -88,8 +88,8 @@ func TestTheOverviewShowsAFailedInventoryInRed(t *testing.T) {
 // TestTheHealthOfTheSDKsOffersItsActions checks the findings of the health check: an
 // SDK without its receipt is adopted, and one that drifted is installed again once the
 // person agreed, which both start tasks; the other findings only say what they are. The
-// computer is an older vfox+, which says no actions, so that they are worked out from
-// the fixes of vfox.
+// computer works the actions out from the fixes of vfox, and the notices that it makes of
+// the findings carry them.
 func TestTheHealthOfTheSDKsOffersItsActions(t *testing.T) {
 	fd := newPairDesktop(t)
 	fd.doctor = `{"ok":false,"findings":[` +
@@ -134,7 +134,8 @@ func TestTheHealthOfTheSDKsOffersItsActions(t *testing.T) {
 
 // TestTheWorstFindingsComeFirstAndAllOnRequest checks that with many findings the
 // errors come first, whatever plugin they are about, those that vfox is told to
-// ignore not at all, and the rest on request.
+// ignore not at all, and the rest on request: the findings are notices that are new, of which
+// the overview lists the first five.
 func TestTheWorstFindingsComeFirstAndAllOnRequest(t *testing.T) {
 	fd := newPairDesktop(t)
 	var findings []string
@@ -147,7 +148,7 @@ func TestTheWorstFindingsComeFirstAndAllOnRequest(t *testing.T) {
 	}
 	fd.doctor = `{"ok":false,"findings":[` + strings.Join(findings, ",") + `]}`
 	tt := overviewPaired(t, fd)
-	pairWaitFor(t, tt, "Show all 7 findings")
+	pairWaitFor(t, tt, "Show all 7 new")
 	for _, text := range []string{"zig needs a look", "deno needs a look"} {
 		if !hasText(tt, text) {
 			t.Errorf("%q is not among the first findings; the frame shows %q", text, tt.Texts())
@@ -158,7 +159,7 @@ func TestTheWorstFindingsComeFirstAndAllOnRequest(t *testing.T) {
 			t.Errorf("%q is among the first findings", text)
 		}
 	}
-	envClick(t, tt, "Show all 7 findings")
+	envClick(t, tt, "Show all 7 new")
 	pairWaitFor(t, tt, "elixir needs a look")
 	if hasText(tt, "gradle needs a look") {
 		t.Error("an ignored finding is listed")
@@ -173,7 +174,7 @@ func TestTheWorstFindingsComeFirstAndAllOnRequest(t *testing.T) {
 func TestAHealthyVfoxSaysSo(t *testing.T) {
 	fd := newPairDesktop(t)
 	tt := overviewPaired(t, fd)
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "doctorNoProblems"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "noticesNothing"))
 	reads := func() int {
 		fd.mu.Lock()
 		defer fd.mu.Unlock()
@@ -193,7 +194,7 @@ func TestTheShellCardSaysHowToActivateTheChosenShell(t *testing.T) {
 	const bash = `eval "$(vfox activate bash)"`
 	pairWaitFor(t, tt, bash)
 	// The card moves down when the health check answers, above it.
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "doctorNoProblems"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "noticesNothing"))
 	if want := "Add this line to ~/.bashrc so that new shells use the versions chosen here."; !hasText(tt, want) {
 		t.Errorf("the card has no %q; the frame shows %q", want, tt.Texts())
 	}

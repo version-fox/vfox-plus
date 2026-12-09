@@ -94,8 +94,11 @@ func pageTask(task remote.Task) pages.Task {
 
 // taskInfo is what the pages say of a task of the computer, but its place: its title,
 // how far its download has come, and what vfox said of a failure.
-func taskInfo(task remote.Task) pages.TaskInfo {
-	about := pages.TaskInfo{Task: pageTask(task), Title: taskTitle(task), Progress: -1, Error: task.ErrorMessage}
+func taskInfo(task remote.Task) pages.TaskInfo { return taskInfoBy(tr, task) }
+
+// taskInfoBy is taskInfo with the title said by say, such as once for a message that stays in the language it was said in.
+func taskInfoBy(say sayer, task remote.Task) pages.TaskInfo {
+	about := pages.TaskInfo{Task: pageTask(task), Title: taskTitleBy(say, task), Progress: -1, Error: task.ErrorMessage}
 	if task.Progress != nil {
 		about.Progress = *task.Progress
 	}

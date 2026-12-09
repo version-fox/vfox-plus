@@ -21,8 +21,8 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 )
 
-// With many plugins, the overview lists the worst findings first, and all of
-// them on request.
+// With many plugins, the overview lists the worst notices first, five of them, and all of those that are new on request: the ten
+// findings of the health check and the SDKs of the system, which the machine has besides.
 func TestTheOverviewListsTheWorstFindingsAndAllOfThemOnRequest(t *testing.T) {
 	ta := newTestApp(t, testsupport.OfficialRunner(), 1280, 2400, settings.NewMemorySettingsStore(settings.DefaultSettings()))
 	ta.start()
@@ -34,7 +34,7 @@ func TestTheOverviewListsTheWorstFindingsAndAllOfThemOnRequest(t *testing.T) {
 	if ta.text(notice) {
 		t.Errorf("a notice is among the first findings: %q", ta.texts())
 	}
-	ta.button("Show all 10 findings")
+	ta.button("Show all 11 new")
 	ta.mustText(notice)
 	ta.button("Show fewer")
 	if ta.text(notice) {
@@ -58,5 +58,8 @@ func (ta *testApp) officialReady() {
 		}
 		return true
 	})
+	// The notices read the sources a moment after they tell of a change, so that a burst is one reading: a test that has what it
+	// waited for read does not wait for that moment.
+	model.Notices.Refresh()
 	ta.settle()
 }

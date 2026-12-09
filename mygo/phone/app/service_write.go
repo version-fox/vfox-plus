@@ -53,6 +53,10 @@ package app
 //	InstallVfox               where installing vfox stands in its environment is
 //	                          set to the answer, and marked (see service_install.go)
 //	CheckVfox                 the inventory and the doctor, whether it fails or not
+//	MarkNotices,
+//	MarkNoticesAt             the notices are shown with the mark at once, and set to the
+//	                          answer; a mark that fails is taken back and the notices are
+//	                          marked (see service_notices.go)
 //	WebPairing, Quit          nothing: they change no resource the phone keeps
 //
 // The changes that the computer makes on its own, such as a task that finishes,
@@ -365,27 +369,39 @@ func (s *Service) Quit(ctx context.Context) error {
 // The list of the projects is the phone's own and changes nothing of vfox, so an
 // environment whose vfox is outdated takes it.
 func (s *Service) AddProject(ctx context.Context, folder string) error {
-	return s.projectList(func(c *remote.Client) (remote.Projects, error) {
+	return s.addProject(ctx, nil, folder)
+}
+
+// AddProjectAt is AddProject for an action that was started at place, such as the undo of a removal, which the person may press once the
+// phone shows another environment or computer: it adds nothing, and the error is ErrPlaceChanged, then. The computer adds the folder of a
+// project that was removed a moment ago, besides those that it suggests.
+func (s *Service) AddProjectAt(ctx context.Context, place Place, folder string) error {
+	return s.addProject(ctx, &place, folder)
+}
+
+// addProject is AddProject and AddProjectAt.
+func (s *Service) addProject(ctx context.Context, place *Place, folder string) error {
+	return s.projectList(place, func(c *remote.Client) (remote.Projects, error) {
 		return c.AddProject(ctx, folder)
 	})
 }
 
 // RemoveProject forgets a project that was added. Its files stay.
 func (s *Service) RemoveProject(ctx context.Context, folder string) error {
-	return s.projectList(func(c *remote.Client) (remote.Projects, error) {
+	return s.projectList(nil, func(c *remote.Client) (remote.Projects, error) {
 		return c.RemoveProject(ctx, folder)
 	})
 }
 
 // projectList runs a call that changes which projects the chosen environment has,
 // and sets the list to its answer, unless another environment was chosen while it
-// ran.
-func (s *Service) projectList(fn func(c *remote.Client) (remote.Projects, error)) error {
+// ran. A call that was started at place goes there, or nowhere (see callIn).
+func (s *Service) projectList(place *Place, fn func(c *remote.Client) (remote.Projects, error)) error {
 	s.mu.Lock()
 	target := s.projects
 	s.mu.Unlock()
 	var listed remote.Projects
-	err := s.call(func(c *remote.Client) (err error) {
+	err := s.callIn(place, func(c *remote.Client) (err error) {
 		listed, err = fn(c)
 		return err
 	})

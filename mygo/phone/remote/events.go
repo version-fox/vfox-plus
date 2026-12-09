@@ -46,6 +46,9 @@ const (
 	EventShells = "shells"
 	// EventInstaller says that installing vfox went on (see Client.Installer).
 	EventInstaller = "installer"
+	// EventNotices says that the notices of an environment changed (see Client.Notices): what needs attention there, or
+	// what a device marked as read, the phone itself included.
+	EventNotices = "notices"
 )
 
 // EventSilence is how long the event stream may say nothing before the computer is

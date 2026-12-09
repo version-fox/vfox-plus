@@ -79,7 +79,7 @@ func realScenario(s *appsession.Session, server, pluginSource string) {
 	// The real vfox finds that the application runs it outside of an activated shell,
 	// and exits with 1 for it, which is no problem of the machine.
 	s.Step("check the health")
-	s.WaitForText("No problems found.")
+	s.WaitForText("Nothing needs attention.")
 
 	// Point vfox to the local registry through the vfox configuration editor.
 	s.Step("configure the registry")

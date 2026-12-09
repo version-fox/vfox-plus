@@ -41,6 +41,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/internal/programpages"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // compactWidth is the width in dp below which the bar of the tabs is at the
@@ -86,9 +87,19 @@ type Root struct {
 	quiet *ui.Signal[bool]
 	// overview are the choices of how the overview shows.
 	overview *overviewChoices
-	// allFindings is whether the overview lists every finding of the health check,
-	// not only the first ones.
-	allFindings *ui.Signal[bool]
+	// allNotices is whether the overview lists every notice that is new, not only the
+	// first ones (pages.OverviewShown).
+	allNotices *ui.Signal[bool]
+	// markButtons are the buttons that mark a notice, by its ID, which the keyboard focus
+	// goes to the one of the next notice as the one that was pressed leaves its list, and
+	// noticesAll the button of the header of the overview that opens the page of them, where
+	// the focus goes when the list is empty then. clock says what time it is for what the
+	// notices say of how long ago they were. They are the main thread's.
+	markButtons map[string]*focusHandle
+	noticesAll  *focusHandle
+	clock       func() time.Time
+	// backs are the buttons of the way back of the pages above the tabs, by the path of the page.
+	backs map[string]*focusHandle
 	// terminalsAsked says that the person asked to see the shells on the overview,
 	// which scrolls to them once (see overviewTerminals).
 	terminalsAsked *ui.Signal[bool]
@@ -180,7 +191,7 @@ func New() (*Root, error) {
 	root := &Root{
 		router: router, env: kit.NewEnv(kit.NewTheme(seedColor, false, false, 1)), service: service,
 		pickFile: pickPluginFile, openCamera: openSystemCamera, free: returnMemory,
-		docks: map[*float32]float32{},
+		docks: map[*float32]float32{}, clock: time.Now,
 	}
 	root.env.Painting = root.restAfterFrames
 	root.app = app.New(routerHistory{router: router})
@@ -200,7 +211,9 @@ func New() (*Root, error) {
 	root.starting = ui.NewSet[string]()
 	root.portRefused = ui.NewSignal("")
 	root.quiet = ui.NewSignal(false)
-	root.allFindings = ui.NewSignal(false)
+	root.allNotices = ui.NewSignal(false)
+	root.markButtons = map[string]*focusHandle{}
+	root.backs = map[string]*focusHandle{}
 	root.terminalsAsked = ui.NewSignal(false)
 	root.overview = newOverviewChoices()
 	root.ssh = newSSHPage()
@@ -561,6 +574,12 @@ func (r *Root) tabShell(k kit.Ctx) {
 		// The tabs are of the chosen environment, which the strip above them names.
 		view := r.environments(k)
 		r.environmentStrip(k, view)
+		// What is new is told on the tab of the overview, whichever tab is shown.
+		notices := r.src.notices.use(k, one{})
+		unread := func() int {
+			snapshot, _ := notices.Get().Value()
+			return pages.BadgeCount(snapshot)
+		}
 		shown := func() tabView { return tabView{tab: r.tab.Get(), environment: view().chosen.ID} }
 		kit.SwitchView(k, kit.FadeThrough, 0, shown, func(shown tabView) {
 			// The overview says so itself, beside the tasks of every environment, and the
@@ -575,7 +594,7 @@ func (r *Root) tabShell(k kit.Ctx) {
 		kit.NavBar(k, func() kit.NavBarSpec {
 			return kit.NavBarSpec{
 				ID:           "tabs",
-				Destinations: destinations(),
+				Destinations: destinations(unread()),
 				Selected:     int(r.tab.Get()),
 				OnSelect: func(index int) {
 					r.app.SelectTab(app.Tabs()[index])

@@ -22,9 +22,11 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // The links that the user interface opens.
@@ -36,9 +38,6 @@ const (
 
 // overviewTasks is how many finished tasks the overview shows when none runs.
 const overviewTasks = 3
-
-// doctorShown is how many findings of vfox the overview shows.
-const doctorShown = 5
 
 // overviewPage is what the environment does and uses, drawn and in words, what
 // needs attention, and its shells with what activates vfox in them.
@@ -320,53 +319,39 @@ func summary(tools []string, separator string) string {
 // a binding follows.
 func (a *App) wideItems() bool { return a.pageWidth() >= a.wrapItemWidth() }
 
-// attentionSection is what needs attention: the projects that miss versions, and
-// what vfox finds wrong with itself and the installed SDKs.
+// attentionSection is what needs attention: the notices that are new (docs/en/dev/ui-spec.md#notices), which the computer decided
+// from what the pages load: the projects that miss versions, the SDKs of the system that vfox could link, and what vfox finds
+// wrong with itself and the installed SDKs. It lists the first pages.OverviewShown of them, and the rest on request. Each has the
+// button of what puts it right, and one that marks it as read, which says so in a snack bar that can be undone; the page of all of
+// them, with those that were read and those that are resolved, is one press away.
 func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 	em := a.mirror.env(model)
 	ready := func() bool { return em.vfox.Get().Availability == state.VfoxReady }
-	// The SDKs of the system that vfox does not manage yet are worth a look, whenever there is something to look for
-	// while the overview shows them (state.SystemSDKs.Wanted): once vfox is ready, and again as what was found goes or is
-	// out of date while vfox stays ready, as when another configuration of it answers, which tells the overview nothing
-	// else. Each change of what is known asks again, and the look starts only what is wanted. A vfox that is ready is
-	// asked what it finds wrong, the first time that the overview shows it.
-	mui.WatchFunc(func() bool { return ready() && em.system.Get().Wanted }, func(wanted, _ bool) {
-		if wanted {
-			model.System.Ensure()
+	a.followNoticeSources(model)
+	list := func() pages.OverviewList {
+		return pages.OverviewOf(em.notices.Get().Snapshot, a.pages.allNotices.Get())
+	}
+	// order is what the section lists, in its order, which the keyboard focus goes along as one of the notices is marked.
+	order := func() []string {
+		shown := pages.OverviewOf(em.notices.Peek().Snapshot, a.pages.allNotices.Peek()).Shown
+		ids := make([]string, len(shown))
+		for i, n := range shown {
+			ids[i] = n.ID
 		}
-	}, nil)
-	mui.Watch(func() bool {
-		doctor := em.doctor.Get()
-		return ready() && !doctor.Has && doctor.Err == nil && !doctor.Loading
-	}, func(load, _ bool) {
-		if load {
-			model.Doctor.EnsureLoaded()
-		}
-	})
-	// shownFindings are the findings of vfox that the section lists, nil while it lists none.
-	shownFindings := func() []vfox.DoctorFinding {
-		doctor := em.doctor.Get()
-		if !ready() || doctor.Loading && !doctor.Has || doctor.Err != nil {
-			return nil
-		}
-		attention := doctor.Value.Attention()
-		if len(attention) > doctorShown && !a.pages.allFindings.Get() {
-			attention = attention[:doctorShown]
-		}
-		return attention
+		return ids
 	}
 	// The first action of the section is the one that matters most, as the projects that miss versions come first, and it
 	// is the filled button of the page: the others are tonal. Which one it is changes as the projects and the findings
 	// load, after their rows were made: each button follows it.
 	first := mui.NewMemo(func() string {
-		for _, entry := range em.projects.Get().Projects {
-			if project := entry.Status.Value; project.Missing() > 0 && len(pageProject(project).Installable()) > 0 {
-				return "install:" + entry.Ref.Path
-			}
-		}
-		for _, finding := range shownFindings() {
-			if _, run := a.findingAction(model, finding); run != nil {
-				return "fix:" + findingID(finding)
+		for _, n := range list().Shown {
+			switch {
+			case n.Kind == notice.KindProject && len(pageProject(a.projectGot(model, n.Path)).Installable()) > 0:
+				return "install:" + n.Path
+			case n.Kind == notice.KindFinding && n.Finding != nil:
+				if _, run := a.findingAction(model, n.Finding.DoctorFinding); run != nil {
+					return "fix:" + findingID(n.Finding.DoctorFinding)
+				}
 			}
 		}
 		return ""
@@ -380,131 +365,97 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 	items := func() []kit.ListItemSpec {
 		var items []kit.ListItemSpec
 		wrap := !a.wideItems()
-		for _, entry := range em.projects.Get().Projects {
-			project := entry.Status.Value
-			if project.Missing() == 0 {
-				continue
-			}
-			var missing []string
-			for _, tool := range project.Tools {
-				if tool.Missing() {
-					missing = append(missing, tool.Sdk+" "+tool.Required)
-				}
-			}
-			ref := entry.Ref
-			title := a.T("overviewMissing", "name", ref.Name(), "count", len(missing))
-			// What is missing is what is wrong: the row is in the colours of errors, and its title in the emphasized weight.
-			emphasized := kit.Emph(kit.BodyLarge)
-			item := kit.ListItemSpec{
-				ID: "missing:" + ref.Path, Wrap: wrap, Tone: kit.ToneError,
-				Title: title, TitleStyle: &emphasized, Subtitle: summary(missing, ", "), Name: title + ", " + strings.Join(missing, ", "),
-				Leading: func(func() kit.Color) {
-					projectTileMarked(k, ref.Name(), 40, kit.SeverityError, kit.ToneError.Ground())
-				},
-				OnClick: func() { a.showProject(ref.Path) },
-			}
-			// The button installs what the button of the page of the project does.
-			if len(pageProject(project).Installable()) > 0 {
-				item.Trailing = func() {
-					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{
-							ID: "install:" + ref.Path, Kind: action("install:" + ref.Path), Icon: "install", Label: a.T("overviewInstall"),
-							OnClick: func() { a.installMissing(pageProject(a.projectNow(model, ref.Path))) },
-						}
-					})
-				}
-			}
-			items = append(items, item)
+		for _, n := range list().Shown {
+			items = append(items, a.overviewItem(k, model, n, order, action, wrap))
 		}
-		if !ready() {
-			return items
-		}
-		if n := em.system.Get().Found(); n > 0 {
-			items = append(items, kit.ListItemSpec{
-				ID: "system-found", Title: a.T("systemOverview", "count", n), Wrap: wrap,
-				Leading: icon(k, "detect"), OnClick: a.showSystem,
-				Trailing: func() {
-					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{ID: "system-view", Kind: kit.TonalButton, Label: a.T("systemView"), OnClick: a.showSystem}
-					})
-				},
-			})
-		}
-		doctor := em.doctor.Get()
-		switch {
-		case doctor.Loading && !doctor.Has:
-			items = append(items, kit.ListItemSpec{
-				ID: "doctor-loading", Title: a.T("doctorCheck"), Leading: icon(k, "health"),
-				Trailing: func() { kit.LoadingIndicator(k, kit.LoadingSpec{ID: "doctor-loading", Size: 24}) },
-			})
-		case doctor.Err != nil:
-			items = append(items, kit.ListItemSpec{
-				ID: "doctor-error", Title: a.T("doctorCheck"), Subtitle: describeError(doctor.Err),
-				Leading: icon(k, "health"),
-				Trailing: func() {
-					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{
-							ID: "doctor-retry", Kind: kit.TonalButton, Label: a.T("doctorCheck"), OnClick: func() { model.Doctor.Load() },
-						}
-					})
-				},
-			})
-		default:
-			for _, finding := range shownFindings() {
-				items = append(items, a.findingItem(k, model, finding, action, wrap))
-			}
-			if len(items) == 0 {
+		// What is not a notice, because it is not known yet or could not be: the health check being read for the first time, and
+		// one that failed. A vfox that is too old has no health check to ask.
+		if ready() {
+			switch doctor := em.doctor.Get(); {
+			case doctor.Loading && !doctor.Has:
 				items = append(items, kit.ListItemSpec{
-					ID: "doctor-ok", Title: a.T("doctorNoProblems"), Leading: icon(k, "health"),
+					ID: "doctor-loading", Title: a.T("doctorCheck"), Leading: icon(k, "health"),
+					Trailing: func() { kit.LoadingIndicator(k, kit.LoadingSpec{ID: "doctor-loading", Size: 24}) },
+				})
+			case doctor.Err != nil:
+				items = append(items, kit.ListItemSpec{
+					ID: "doctor-error", Title: a.T("doctorCheck"), Subtitle: describeError(doctor.Err),
+					Leading: icon(k, "health"),
 					Trailing: func() {
 						kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{
-								ID: "doctor-check", Kind: kit.TextButton, Label: a.T("doctorCheck"), OnClick: func() { model.Doctor.Load() },
+								ID: "doctor-retry", Kind: kit.TonalButton, Label: a.T("doctorCheck"), OnClick: func() { model.Doctor.Load() },
 							}
 						})
 					},
 				})
 			}
 		}
+		// Where nothing is listed, one row says why: nothing needs attention, or nothing is new while what was read still does.
+		if len(items) == 0 {
+			items = append(items, kit.ListItemSpec{
+				ID: "doctor-ok", Title: list().Empty(a.T), Leading: icon(k, "health"),
+				Trailing: func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "doctor-check", Kind: kit.TextButton, Label: a.T("doctorCheck"), OnClick: func() { model.Doctor.Load() },
+						}
+					})
+				},
+			})
+		}
 		return items
 	}
-	findings := func() int {
-		doctor := em.doctor.Get()
-		if !ready() || doctor.Err != nil || !doctor.Has && doctor.Loading {
-			return 0
-		}
-		return len(doctor.Value.Attention())
-	}
 	// A vfox that is too old has no `doctor --json`: the section has a header of its own while there is something to say.
-	mui.Show(func() bool { return ready() || len(items()) > 0 }, func() {
+	mui.Show(func() bool { return ready() || len(list().Shown) > 0 }, func() {
+		// The title keeps its words whole, and the buttons go under it where the window is too narrow for both.
 		kit.SectionHeader(k, func() string { return a.T("overviewAttention") }, func() {
-			mui.Show(func() bool { return ready() && !em.doctor.Get().Loading }, func() {
-				kit.IconButton(k, func() kit.IconButtonSpec {
-					return kit.IconButtonSpec{
-						ID: "doctor-refresh", Icon: "health", Tooltip: a.T("doctorCheck"), OnClick: func() { model.Doctor.Load() },
-					}
-				})
-			})
-		})
-		kit.ListGroup(k, items)
+			a.attentionActions(k, model, ready, func() int { return list().Unread })
+		}, kit.WrapTrailing())
+		// A notice that is marked collapses out of the list and the rows after it follow, and Undo has it grow back.
+		kit.ListGroup(k, items, kit.CollapseRows())
 	})
-	mui.Show(func() bool { return findings() > doctorShown }, func() {
+	mui.Show(func() bool { return list().Unread > pages.OverviewShown }, func() {
 		mui.Row().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
 			kit.Button(k, func() kit.ButtonSpec {
-				label, icon := a.T("findingsShowAll", "count", findings()), "expandMore"
-				if a.pages.allFindings.Get() {
+				label, icon := a.T("noticesShowAll", "count", list().Unread), "expandMore"
+				if a.pages.allNotices.Get() {
 					label, icon = a.T("findingsShowFewer"), "expandLess"
 				}
 				return kit.ButtonSpec{
 					ID: "findings-all", Kind: kit.TextButton, Icon: icon, Label: label,
-					OnClick: func() { a.pages.allFindings.Set(!a.pages.allFindings.Peek()) },
+					OnClick: func() { a.pages.allNotices.Set(!a.pages.allNotices.Peek()) },
 				}
 			})
 		})
-	}, func() {
-		mui.Show(func() bool { return findings() > 0 }, func() {
-			kit.Label(k, func() string { return a.T("doctorProblems", "count", findings()) }, kit.Type(kit.BodySmall),
-				k.Colors().OnSurfaceVariant).Style(s.Margin(gapS, 0, 0, gapL))
+	})
+}
+
+// attentionActions are the buttons in the header of the section that needs attention: the one that opens the page of all the
+// notices, which is there as long as the section is, the one that marks every notice that is new as read, which is there while
+// there are two or more to mark, and the one that has vfox check its health again.
+func (a *App) attentionActions(k kit.Ctx, model *state.EnvModel, ready func() bool, unread func() int) {
+	em := a.mirror.env(model)
+	// They wrap together, as one: the header is as wide as the section, and they are the least of it.
+	mui.Row().Style(s.Gap(gapXS), s.Align(s.Center), s.Wrap(true), s.MaxWidth(s.Percent(100))).Children(func() {
+		all := kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{ID: "notices-all", Kind: kit.TextButton, Label: a.T("noticesAll"), OnClick: a.showNotices}
+		})
+		// The focus goes to it where the list is empty after a notice was marked.
+		a.keepFallback(all)
+		mui.Show(func() bool { return unread() >= 2 }, func() {
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID: "notices-read-all", Icon: "markAllRead", Tooltip: a.T("noticesMarkAllRead"), OnClick: func() { a.markEvery(model) },
+				}
+			})
+		})
+		mui.Show(func() bool { return ready() && !em.doctor.Get().Loading }, func() {
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID: "doctor-refresh", Icon: "health", Tooltip: a.T("doctorCheck"), OnClick: func() { model.Doctor.Load() },
+				}
+			})
 		})
 	})
 }

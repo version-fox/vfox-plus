@@ -53,7 +53,7 @@ func (r *Root) taskPage(k kit.Ctx, page app.Page) {
 					}
 					return cs.OnSurfaceVariant
 				}
-				kit.Label(k, func() string { return taskStatusText(task.Get()) }, kit.Type(kit.BodyLarge), statusColor, kit.Breakable())
+				kit.Label(k, func() string { return taskLine(task.Get(), "") }, kit.Type(kit.BodyLarge), statusColor, kit.Breakable())
 				ui.Show(func() bool { return taskActive(task.Get().Status) }, func() {
 					taskProgress(k, task.Get)
 				})

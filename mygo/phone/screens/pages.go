@@ -27,7 +27,7 @@ import (
 // dock of the tasks at the bottom of a page that has it.
 func (r *Root) pageScreen(k kit.Ctx, page app.Page) {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		kit.PageHeader(k, func() string { return pageTitle(page) }, "", func() {
+		kit.PageHeader(k, func() string { return pageTitle(page) }, func() string { return pageSubtitle(page) }, func() {
 			r.backButton(k)
 		}, r.pageActions(k, page)...)
 		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
@@ -46,6 +46,8 @@ func (r *Root) pageActions(k kit.Ctx, page app.Page) []func() {
 		return []func(){func() { r.taskClearButton(k) }}
 	case app.PageSystem:
 		return r.systemActions(k)
+	case app.PageNotices:
+		return []func(){func() { r.noticesActions(k) }}
 	}
 	return nil
 }
@@ -72,6 +74,8 @@ func (r *Root) pageBody(k kit.Ctx, page app.Page) {
 		r.pairPage(k)
 	case app.PageSystem:
 		r.systemPage(k)
+	case app.PageNotices:
+		r.noticesPage(k)
 	}
 }
 
@@ -132,9 +136,11 @@ func headerActions(_ kit.Ctx, content func()) {
 	ui.Row().Style(s.Grow(1), s.Justify(s.End), s.Gap(4)).Children(content)
 }
 
-// backButton is the way back from the page shown, to the one before it.
+// backButton is the way back from the page shown, to the one before it. The page remembers it, for the keyboard focus to go to it
+// where the page has nothing else left to hold it.
 func (r *Root) backButton(k kit.Ctx) {
-	kit.IconButton(k, func() kit.IconButtonSpec {
+	handle := &focusHandle{}
+	handle.el = kit.IconButton(k, func() kit.IconButtonSpec {
 		return kit.IconButtonSpec{
 			ID:      "back",
 			Icon:    "back",
@@ -142,6 +148,16 @@ func (r *Root) backButton(k kit.Ctx) {
 			OnClick: func() {
 				r.app.Pop()
 			},
+		}
+	})
+	page, ok := k.Scope.(*pageScope)
+	if !ok || page == nil {
+		return
+	}
+	r.backs[page.path] = handle
+	ui.OnCleanup(func() {
+		if r.backs[page.path] == handle {
+			delete(r.backs, page.path)
 		}
 	})
 }
@@ -167,6 +183,16 @@ func pageTitle(page app.Page) string {
 		return tr("phonePair")
 	case app.PageSystem:
 		return tr("phoneSystemTitle")
+	case app.PageNotices:
+		return tr("noticesTitle")
+	}
+	return ""
+}
+
+// pageSubtitle is the line under the title of a page above the tabs, which most have none of.
+func pageSubtitle(page app.Page) string {
+	if page.Kind == app.PageNotices {
+		return tr("noticesSubtitle")
 	}
 	return ""
 }

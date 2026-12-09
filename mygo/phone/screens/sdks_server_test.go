@@ -100,6 +100,11 @@ type sdkFake struct {
 	// an older vfox+ does.
 	System *remote.System
 
+	// desk is the notices of the computer, which it decides from the health report, the SDKs of the system and the projects that the
+	// phone asks for (see notices_fake_test.go), and events are the events that it sends over its stream.
+	desk   *noticeDesk
+	events chan [2]string
+
 	mu    sync.Mutex
 	gate  chan struct{}
 	calls []sdkCall
@@ -116,9 +121,37 @@ func newSDKFake(t *testing.T) *sdkFake {
 		Found:    map[string][]remote.Detected{},
 		Versions: map[string][]remote.AvailableVersion{},
 		Doctor:   remote.DoctorReport{OK: true, Findings: []remote.DoctorFinding{}},
+		events:   make(chan [2]string, 16),
 	}
+	fake.desk = newNoticeDesk(fake.noticeSources, fake.tellNotices)
 	fake.server = newTLSServer(t, http.HandlerFunc(fake.serve))
 	return fake
+}
+
+// noticeSources are what the computer says of the sources of its notices now.
+func (f *sdkFake) noticeSources() noticeSources {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var sources noticeSources
+	doctor := f.Doctor
+	sources.doctor = &doctor
+	if f.System != nil {
+		system := *f.System
+		sources.system = &system
+	}
+	if f.Projects != nil {
+		projects := *f.Projects
+		sources.projects = &projects
+	}
+	return sources
+}
+
+// tellNotices tells the phone that the notices changed, as the computer does over its stream of events.
+func (f *sdkFake) tellNotices() {
+	select {
+	case f.events <- [2]string{remote.EventNotices, "{}"}:
+	default:
+	}
 }
 
 // Hold makes GET /api/inventory wait until the returned function is called, so
@@ -183,27 +216,45 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 		f.serveTask(w, req)
 	case req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/api/tasks/") && strings.HasSuffix(req.URL.Path, "/cancel"):
 		f.cancelTask(w, req)
+	case req.URL.Path == "/api/notices":
+		f.desk.serve(w, req)
 	case req.URL.Path == "/api/projects" || req.URL.Path == "/api/projects/install":
 		f.serveProjects(w, req, body)
+		if req.Method == http.MethodGet && req.URL.Path == "/api/projects" {
+			f.desk.ask("projects")
+		}
 	case req.Method == http.MethodGet && req.URL.Path == "/api/doctor":
 		f.mu.Lock()
 		report := f.Doctor
 		f.mu.Unlock()
 		f.reply(w, report)
+		f.desk.ask("doctor")
 	case req.Method == http.MethodGet && req.URL.Path == "/api/environments" && f.Environments != nil:
 		f.reply(w, f.Environments)
 	case req.Method == http.MethodGet && req.URL.Path == "/api/system" && f.System != nil:
 		f.reply(w, f.System)
+		f.desk.ask("system")
 	case req.Method == http.MethodGet && req.URL.Path == "/api/settings":
 		f.reply(w, remote.AppSettings{Language: remote.LanguageSystem})
 	case req.Method == http.MethodGet && req.URL.Path == "/api/events":
 		// The event stream stays open until the test ends, as the desktop's does.
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		if flusher, ok := w.(http.Flusher); ok {
+		flusher, _ := w.(http.Flusher)
+		if flusher != nil {
 			flusher.Flush()
 		}
-		<-req.Context().Done()
+		for {
+			select {
+			case event := <-f.events:
+				_, _ = io.WriteString(w, "event: "+event[0]+"\ndata: "+event[1]+"\n\n")
+				if flusher != nil {
+					flusher.Flush()
+				}
+			case <-req.Context().Done():
+				return
+			}
+		}
 	case req.Method == http.MethodPost && req.URL.Path == "/api/tasks":
 		var request remote.TaskRequest
 		_ = json.Unmarshal(body, &request)

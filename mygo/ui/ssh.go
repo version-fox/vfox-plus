@@ -32,6 +32,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -46,25 +47,6 @@ func sshFailureOf(err error) *env.SSHError {
 		return failure
 	}
 	return nil
-}
-
-// sshShortFailure is how an SSH host failed, in a few words.
-func (a *App) sshShortFailure(failure env.SSHFailure) string {
-	switch failure {
-	case env.SSHAuthentication:
-		return a.T("sshShortAuthentication")
-	case env.SSHUnknownHostKey:
-		return a.T("sshShortUnknownHostKey")
-	case env.SSHChangedHostKey:
-		return a.T("sshShortChangedHostKey")
-	case env.SSHUnreachable:
-		return a.T("sshShortUnreachable")
-	case env.SSHUnsupported:
-		return a.T("sshShortUnsupported")
-	case env.SSHNoClient:
-		return a.T("sshShortNoClient")
-	}
-	return a.T("sshShortFailed")
 }
 
 // sshFailureText says why an SSH host cannot be connected to, and what to do
@@ -89,13 +71,7 @@ func (a *App) sshFailureText(failure env.SSHFailure) string {
 
 // sshCommandShown reports whether the command that connects to a host in a
 // terminal helps with a failure.
-func sshCommandShown(failure env.SSHFailure) bool {
-	switch failure {
-	case env.SSHAuthentication, env.SSHUnknownHostKey, env.SSHChangedHostKey, env.SSHFailed:
-		return true
-	}
-	return false
-}
+func sshCommandShown(failure env.SSHFailure) bool { return pages.SSHCommandHelps(string(failure)) }
 
 // sshStatusShown reports whether the page of the SSH host of model says that it is not connected, or why it cannot be
 // reached, in place of the pages about vfox: a host whose vfox fails is shown as the other environments are. A binding

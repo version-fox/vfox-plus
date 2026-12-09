@@ -35,6 +35,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // sourcePlugin is the source of an install that only its plugin found
@@ -213,25 +214,24 @@ func (r *Root) say(text string) {
 // each with its folder, and the plugins that are added first, and then links them;
 // agreed runs once the person agreed.
 func (r *Root) confirmLinkSelected(env *kit.Env, picks []systemPick, agreed func()) {
-	title := msg("systemLinkTitle", "count", len(picks))
-	var adding []string
-	lines := make([]string, len(picks))
+	// What the question says, and which plugins are added first, are what the desktop says and does (pages.PlanLinks).
+	linking := make([]pages.LinkPick, len(picks))
 	for i, pick := range picks {
-		lines[i] = pick.plugin + "@" + cmp.Or(pick.install.Name, pick.install.Version, "system") + " ← " + pick.install.Path
-		if !pick.added && !slices.Contains(adding, pick.plugin) {
-			adding = append(adding, pick.plugin)
+		linking[i] = pages.LinkPick{
+			Plugin: pick.plugin, Added: pick.added, Name: pick.install.Name, Version: pick.install.Version, Path: pick.install.Path,
 		}
 	}
+	plan := pages.PlanLinks(linking)
+	lines := plan.Lines()
 	r.showDialog(env, "systemLinkSelected", func(c kit.Ctx, close func()) kit.DialogSpec {
 		cs := c.Colors()
 		return kit.DialogSpec{
-			Icon: "link", TitleFunc: title,
+			Icon: "link", TitleFunc: func() string { return plan.Title(tr) },
 			Content: func() {
 				ui.Column().Style(s.Gap(12)).Children(func() {
 					kit.Label(c, msg("systemLinkBody"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
-					if len(adding) > 0 {
-						kit.Label(c, msg("systemAddsPlugins", "names", strings.Join(adding, ", ")),
-							kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable())
+					if len(plan.Adding) > 0 {
+						kit.Label(c, func() string { return plan.Adds(tr) }, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable())
 					}
 					for i, line := range lines {
 						kit.Label(c, line, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Monospace(), kit.Breakable()).

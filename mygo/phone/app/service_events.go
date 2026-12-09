@@ -32,6 +32,9 @@ import "github.com/version-fox/vfox-plus/mygo/phone/remote"
 //	              system, the shells and the pictures
 //	projects      of the chosen environment: the projects and the pictures
 //	system        of the chosen environment: the SDKs of the system
+//	notices       of the chosen environment: the notices, which the computer
+//	              decides and tells of when they change, also when another
+//	              device marks them (see service_notices.go)
 //	shells        of the chosen environment: the shells
 //	installer     of the environment that it names: where installing vfox stands,
 //	              and of the chosen one the settings, whose vfox executable an
@@ -74,6 +77,10 @@ func (s *Service) onEvent(client *remote.Client, kind, environment string) {
 	case remote.EventSystem:
 		if chosen {
 			s.system.dirty = true
+		}
+	case remote.EventNotices:
+		if chosen {
+			s.journal.dirty = true
 		}
 	case remote.EventShells:
 		if chosen {

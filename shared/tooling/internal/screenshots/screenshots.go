@@ -556,19 +556,37 @@ func turnList(s *appsession.Session, dy float64) {
 
 // overview waits until the overview has what it asks vfox for: the findings of the doctor, the SDKs that vfox does not
 // manage, and what the projects miss, when it has them: those of the computer, or else of a distribution of WSL.
+//
+// The overview lists the five worst notices that are new (errors, then warnings, then notices), so the SDKs that vfox does
+// not manage, which are a notice, are below them: they are listed once the button under the notices lists them all. It waits
+// for them with all the notices listed, which fixes the count that the button says, and folds the list again, so that the
+// picture is of the list that the overview starts with.
 func overview(s *appsession.Session, projects bool) {
 	unmanaged := unmanagedInDistribution
 	if projects {
 		unmanaged = unmanagedOnComputer
 	}
-	s.WaitUntil("what the overview shows", 30*time.Second, func(t automation.Tree) bool {
-		_, findings := t.Find(func(n automation.Node) bool { return n.KeyText() == "findings-all" })
-		_, found := t.Find(func(n automation.Node) bool {
+	listed := func(t automation.Tree, key string) bool {
+		_, ok := t.Find(func(n automation.Node) bool { return n.KeyText() == key })
+		return ok
+	}
+	found := func(t automation.Tree) bool {
+		_, ok := t.Find(func(n automation.Node) bool {
 			return n.KeyText() == "system-found" && strings.HasPrefix(n.Label, unmanaged+" ")
 		})
-		_, missing := t.Find(func(n automation.Node) bool { return n.KeyText() == "missing:"+demoFolder("polyglot-monorepo") })
-		return findings && found && missing == projects
+		return ok
+	}
+	s.WaitUntil("what the overview shows", 30*time.Second, func(t automation.Tree) bool {
+		return listed(t, "findings-all") && listed(t, "missing:"+demoFolder("polyglot-monorepo")) == projects
 	})
+	if listed(s.Tree(), "system-found") {
+		s.WaitUntil("what the overview says of the SDKs that vfox does not manage", 30*time.Second, found)
+		return
+	}
+	s.PressKey("findings-all")
+	s.WaitUntil("what the overview says of the SDKs that vfox does not manage", 30*time.Second, found)
+	s.PressKey("findings-all")
+	s.WaitUntil("the list of the notices folded again", 10*time.Second, func(t automation.Tree) bool { return !listed(t, "system-found") })
 }
 
 // showMap waits for the overview, with the projects, and scrolls it to the map of what is in use.

@@ -46,6 +46,12 @@ describe("scopedPath", () => {
     expect(scopedPath("/api/system?refresh=true", "GET", box)).toBe(under + "/system?refresh=true");
     expect(scopedPath("/api/shells", "GET", LOCAL)).toBe("/api/shells");
   });
+  it("asks the notices of the environment that is shown", () => {
+    expect(scopedPath("/api/notices", "GET", LOCAL)).toBe("/api/notices");
+    expect(scopedPath("/api/notices", "GET", box)).toBe(under + "/notices");
+    expect(scopedPath("/api/notices", "POST", box)).toBe(under + "/notices");
+    expect(scopedPath("/api/notices", "POST", "wsl:Ubuntu 24.04")).toBe("/api/environments/wsl%3AUbuntu%2024.04/notices");
+  });
   it("installs vfox in the environment that is shown", () => {
     expect(scopedPath("/api/vfox/installer", "GET", LOCAL)).toBe("/api/vfox/installer");
     expect(scopedPath("/api/vfox/installer?refresh=true", "GET", box)).toBe(under + "/vfox/installer?refresh=true");

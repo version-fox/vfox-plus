@@ -25,6 +25,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // sshPage is what the page of an SSH host keeps while the app runs: whether it shows
@@ -39,38 +40,33 @@ func newSSHPage() sshPage {
 	return sshPage{details: ui.NewSignal(""), copy: newShellState()}
 }
 
-// sshFailureMessages are the keys of the short and of the whole message of each
-// failure of SSH, by the reason that the computer gives.
-var sshFailureMessages = map[string][2]string{
-	remote.SSHAuthentication: {"sshShortAuthentication", "phoneSshFailureAuthentication"},
-	remote.SSHUnknownHostKey: {"sshShortUnknownHostKey", "phoneSshFailureUnknownHostKey"},
-	remote.SSHChangedHostKey: {"sshShortChangedHostKey", "phoneSshFailureChangedHostKey"},
-	remote.SSHUnreachable:    {"sshShortUnreachable", "sshFailureUnreachable"},
-	remote.SSHUnsupported:    {"sshShortUnsupported", "sshFailureUnsupported"},
-	remote.SSHNoClient:       {"sshShortNoClient", "phoneSshFailureNoClient"},
-	remote.SSHFailed:         {"sshShortFailed", "phoneSshFailureFailed"},
+// sshFailureMessages are the keys of the whole message of each failure of SSH, by the reason that the computer gives. The
+// phone says it in words of its own, as the phone is not the computer; the few words that say how a host failed are the
+// desktop's (pages.SSHShort).
+var sshFailureMessages = map[string]string{
+	remote.SSHAuthentication: "phoneSshFailureAuthentication",
+	remote.SSHUnknownHostKey: "phoneSshFailureUnknownHostKey",
+	remote.SSHChangedHostKey: "phoneSshFailureChangedHostKey",
+	remote.SSHUnreachable:    "sshFailureUnreachable",
+	remote.SSHUnsupported:    "sshFailureUnsupported",
+	remote.SSHNoClient:       "phoneSshFailureNoClient",
+	remote.SSHFailed:         "phoneSshFailureFailed",
 }
 
-// sshFailure are the keys of the messages of a failure; a reason of a newer
-// computer is a failure.
-func sshFailure(reason string) [2]string {
-	if keys, ok := sshFailureMessages[reason]; ok {
-		return keys
+// sshFailure is the key of the message of a failure; a reason of a newer computer is a failure.
+func sshFailure(reason string) string {
+	if key, ok := sshFailureMessages[reason]; ok {
+		return key
 	}
 	return sshFailureMessages[remote.SSHFailed]
 }
 
-// sshShortFailure is how an SSH host failed, in a few words.
-func sshShortFailure(reason string) string { return sshShortFailureBy(tr, reason) }
-
 // sshShortFailureBy is sshShortFailure said with say.
-func sshShortFailureBy(say sayer, reason string) string { return say(sshFailure(reason)[0]) }
+func sshShortFailureBy(say sayer, reason string) string { return pages.SSHShort(say, reason) }
 
 // sshCommandHelps reports whether the command that connects to a host in a
 // terminal helps with a failure.
-func sshCommandHelps(reason string) bool {
-	return reason != remote.SSHUnreachable && reason != remote.SSHUnsupported && reason != remote.SSHNoClient
-}
+func sshCommandHelps(reason string) bool { return pages.SSHCommandHelps(reason) }
 
 // isSSH reports whether an environment is an SSH host.
 func isSSH(e remote.Environment) bool { return environmentKind(e) == remote.EnvironmentSSH }
@@ -117,7 +113,7 @@ func (r *Root) sshMessage(k kit.Ctx, view environmentView, m environmentMessageO
 	case failure != nil && (stopped || m.availability == remote.AvailabilityBroken):
 		show(func() kit.StatusSpec {
 			return kit.StatusSpec{
-				Icon: "error", IsError: true, Title: tr("sshFailureTitle", "name", environmentName(e)), Body: tr(sshFailure(failure.Reason)[1]),
+				Icon: "error", IsError: true, Title: tr("sshFailureTitle", "name", environmentName(e)), Body: tr(sshFailure(failure.Reason)),
 				Extra: func() { r.sshDetails(k, e.ID, *failure) }, Actions: []func(){connect},
 			}
 		})

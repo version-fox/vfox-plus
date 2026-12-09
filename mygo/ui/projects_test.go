@@ -149,6 +149,14 @@ func TestAProjectShowsWhatItAsksForAndPutsItRight(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(folder, ".vfox.toml")); err != nil {
 		t.Errorf("the file is gone: %v", err)
 	}
+	// It asked nothing: a snack bar says that the project is gone, and Undo puts it back, where it was.
+	ta.mustText("Removed my-app")
+	ta.button("Undo")
+	ta.until("the project to be back", func() bool { return len(ta.app.model().Projects.List()) == 1 })
+	ta.mustText("my-app")
+	if ta.app.shell.destination.Peek() != destProjects || ta.app.shell.selectedProject.Peek() != folder {
+		t.Errorf("the project is not open again: %v %q", ta.app.shell.destination.Peek(), ta.app.shell.selectedProject.Peek())
+	}
 }
 
 // A .vfox.toml may come from anyone, and vfox would take a version that is a path

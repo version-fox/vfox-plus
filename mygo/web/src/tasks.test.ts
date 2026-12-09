@@ -19,7 +19,6 @@ import { api, ApiError, showError, snack, type Task, type TaskStatus } from "./a
 import { loadTasks } from "./data";
 import { dockSays } from "./dock";
 import { bound, drawn, FakePage } from "./fake-page";
-import { t } from "./i18n";
 import { state } from "./state";
 import { atEnd, atWork, followLogs, logScrolled, orderTasks, queueTask, runTask, taskRow, toggleOutput, waitingPlaces, watchTasks } from "./tasks";
 
@@ -43,7 +42,7 @@ describe("how a task ended", () => {
   beforeEach(() => vi.mocked(dockSays).mockReturnValue(false));
 
   it("says a success, which goes by itself, unless the list of the tasks shows it", () => {
-    expect(says(task("succeeded"))).toEqual([[t("taskSucceeded"), false]]);
+    expect(says(task("succeeded"))).toEqual([["Install java@21: done", false]]);
     expect(says(task("succeeded"), "tasks")).toEqual([]);
   });
 
@@ -84,7 +83,7 @@ describe("a task that ended before the page saw it run", () => {
   });
 
   it("is said when it succeeded, too", () => {
-    expect(sayingOfNew(task("succeeded"))).toEqual([[t("taskSucceeded"), false]]);
+    expect(sayingOfNew(task("succeeded"))).toEqual([["Install java@21: done", false]]);
   });
 
   it("is not said where the person cancelled it, or where the dock says the failure", () => {

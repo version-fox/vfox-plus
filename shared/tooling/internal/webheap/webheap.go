@@ -67,9 +67,9 @@ var auditScript string
 var windowSize = regexp.MustCompile(`^([0-9]{2,5}),([0-9]{2,5})$`)
 
 // tabs are the pages that -tab can open, by the names of their addresses: the
-// four destinations of the navigation, the registry of the plugins and the list
-// of the tasks.
-var tabs = []string{"overview", "projects", "toolchain", "registry", "tasks", "settings"}
+// four destinations of the navigation, the registry of the plugins, the list of
+// the tasks and the notices.
+var tabs = []string{"overview", "projects", "toolchain", "registry", "tasks", "notices", "settings"}
 
 // The expressions that run in the page.
 const (

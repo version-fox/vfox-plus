@@ -48,13 +48,18 @@ func tabTitle(tab app.Tab) string {
 	return tr(tabKeys[tab])
 }
 
-// destinations returns the destinations of the bar of the tabs, in their order. The
-// name of a tab is the name of its icon.
-func destinations() []kit.NavDestination {
+// destinations returns the destinations of the bar of the tabs, in their order. The name of a tab is the name of its icon. The
+// overview has the badge of the notices that are new (pages.BadgeCount), which says how many they are to assistive technology
+// as well, since the digits drawn on the icon are no part of the name of the tab.
+func destinations(unread int) []kit.NavDestination {
 	tabs := app.Tabs()
 	out := make([]kit.NavDestination, 0, len(tabs))
 	for _, tab := range tabs {
-		out = append(out, kit.NavDestination{Icon: tab.String(), Label: tabTitle(tab)})
+		destination := kit.NavDestination{Icon: tab.String(), Label: tabTitle(tab)}
+		if tab == app.TabOverview && unread > 0 {
+			destination.Badge, destination.BadgeName = unread, tr("noticesBadgeName", "count", unread)
+		}
+		out = append(out, destination)
 	}
 	return out
 }

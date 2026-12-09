@@ -36,7 +36,8 @@ const (
 )
 
 // officialOverview is the overview of a machine that has every official plugin, with the projects of the census, in the
-// light theme or the dark, in a window that shows what needs attention whole.
+// light theme or the dark, in a window that shows what needs attention whole: all of the notices that are new, which the
+// section lists five of until it is asked for the rest.
 func officialOverview(t *testing.T, dark bool) *testApp {
 	t.Helper()
 	preferences := settings.DefaultSettings()
@@ -51,6 +52,10 @@ func officialOverview(t *testing.T, dark bool) *testApp {
 	ta := newTestAppOn(t, goos, testsupport.OfficialRunner(), 1280, 2400, settings.NewMemorySettingsStore(preferences))
 	ta.start()
 	ta.officialReady()
+	ta.button("Show all 12 new")
+	// The pointer rests where the button was, over a row that came there: the row shows its state layer. A person looks at the
+	// page with the pointer away.
+	ta.tester.MoveTo(mui.Point{X: -1, Y: -1})
 	ta.settle()
 	return ta
 }
@@ -125,7 +130,6 @@ func TestTheOverviewShowsHowBadAFindingIsByTheColoursOfItsRow(t *testing.T) {
 // page lead over the rest: they are larger than the titles of a group, and emphasized.
 func TestTheOverviewEmphasizesWhatNeedsAttentionAndLeadsWithItsSections(t *testing.T) {
 	ta := officialOverview(t, false)
-	ta.button("Show all 10 findings")
 	emphasized, baseline := kit.Emph(kit.BodyLarge), kit.Type(kit.BodyLarge)
 	title := func(text string) *kit.Node {
 		ta.t.Helper()

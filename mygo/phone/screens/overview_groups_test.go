@@ -99,15 +99,17 @@ func TestTheOverviewListsTheProjectsThatNeedTheirVersions(t *testing.T) {
 	}
 	root, tt := overviewWindow(t, fake)
 	sdkWaitText(t, tt, "app: 3 versions are missing")
+	// What the row says of the versions is what the pages that the desktop shares say (pages.Detail).
 	for _, want := range []string{
-		"Needs attention", "golang\u00a01.28.1, java\u00a021, bun\u00a01.3", "web: 1 version is missing", "deno\u00a02",
+		"Needs attention", "golang 1.28.1, java 21, bun 1.3", "web: 1 version is missing", "deno 2",
+		"Mark app as read", "Mark web as read", "Mark all as read", "All notices",
 	} {
 		if !sdkHasText(tt, want) {
 			t.Errorf("the overview has no %q; the frame shows %q", want, tt.Texts())
 		}
 	}
-	if sdkHasText(tt, "No problems found.") {
-		t.Error("the overview says that there is no problem while a project misses versions")
+	if sdkHasText(tt, "Nothing needs attention.") {
+		t.Error("the overview says that nothing needs attention while a project misses versions")
 	}
 	// Only the project with something to install has the button, which queues the
 	// installation and says so.
@@ -152,6 +154,8 @@ func TestTheOverviewShowsTheVersionsInUseOfTheProjects(t *testing.T) {
 	}
 }
 
+// An outdated vfox is not asked for its health, and the overview offers no check of it: with no notice to list, the section is not
+// there, and does not say that nothing needs attention, as the desktop and the web interface do.
 func TestAnOutdatedVfoxHasNoHealthCheckOnTheOverview(t *testing.T) {
 	fake := projectFake(t)
 	fake.Inventory.Vfox = remote.VfoxStatus{Availability: remote.AvailabilityOutdated, Version: "1.0.13"}
@@ -160,7 +164,7 @@ func TestAnOutdatedVfoxHasNoHealthCheckOnTheOverview(t *testing.T) {
 	sdkWaitText(t, tt, "vfox 1.0.13")
 	sdkWaitText(t, tt, "nodejs")
 	sdkSettle(tt)
-	if sdkHasText(tt, "Needs attention") || sdkHasText(tt, "No problems found.") {
+	if sdkHasText(tt, "Needs attention") || sdkHasText(tt, "Nothing needs attention.") || sdkHasText(tt, "Check health") {
 		t.Errorf("an outdated vfox has a group about its health; the frame shows %q", tt.Texts())
 	}
 	if n := len(fake.Requests("GET", "/api/doctor")); n != 0 {
@@ -180,7 +184,7 @@ func TestAHealthCheckThatFailedOffersAnother(t *testing.T) {
 	if err := tt.Click("Check health"); err != nil {
 		t.Fatalf("Click(Check health): %v", err)
 	}
-	sdkWaitText(t, tt, "No problems found.")
+	sdkWaitText(t, tt, "Nothing needs attention.")
 }
 
 func TestAProjectWhoseVersionsAreBeingInstalledHasAQuietButton(t *testing.T) {

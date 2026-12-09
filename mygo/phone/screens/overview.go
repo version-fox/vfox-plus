@@ -31,6 +31,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
@@ -42,8 +43,9 @@ const overviewRecent = 3
 
 // overviewData is what the parts of the overview read, each a function that a binding
 // follows: the environments, the inventory, the pictures, the projects, the shells, the
-// health of a vfox that runs, and the SDKs of the system, which are read only where
-// vfox is known and not too old.
+// health of a vfox that runs, the SDKs of the system, which are read only where vfox is
+// known and not too old, and the notices, which the computer decides from what the
+// projects, the SDKs of the system and the health say.
 type overviewData struct {
 	view      func() environmentView
 	inventory func() app.Resource[remote.Inventory]
@@ -52,6 +54,7 @@ type overviewData struct {
 	shells    func() app.Resource[remote.Shells]
 	doctor    func() app.Resource[remote.DoctorReport]
 	system    func() app.Resource[remote.System]
+	notices   func() app.Resource[notice.Snapshot]
 	// known says that the computer has said how vfox is, or could not say.
 	known func() bool
 }
@@ -65,7 +68,7 @@ func (r *Root) overviewTab(k kit.Ctx) {
 	known := func() bool { return view().vfox != nil || inventory.Get().Err() != nil }
 	data := overviewData{
 		view: view, inventory: inventory.Get, scene: r.src.scene.use(k, one{}).Get, projects: r.src.projects.use(k, one{}).Get,
-		shells: r.src.shells.use(k, one{}).Get,
+		shells: r.src.shells.use(k, one{}).Get, notices: r.src.notices.use(k, one{}).Get,
 		// A vfox that does not run is not asked about its health, nor an outdated one,
 		// which is not asked about the SDKs of the system either.
 		doctor: r.src.doctor.followIf(k, func() (doctorKey, bool) { return doctorKey{}, view().ready() }),

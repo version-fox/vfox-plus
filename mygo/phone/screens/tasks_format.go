@@ -15,9 +15,7 @@
 package screens
 
 import (
-	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -48,32 +46,26 @@ var taskTitleKeys = map[string]string{
 	remote.OperationDoctorAdopt:      "phoneTaskDoctorAdopt",
 }
 
-// taskStatusKeys are the messages of the statuses of a task.
-var taskStatusKeys = map[string]string{
-	remote.TaskQueued:    "taskStatusQueued",
-	remote.TaskRunning:   "taskStatusRunning",
-	remote.TaskSucceeded: "phoneStatusDone",
-	remote.TaskFailed:    "taskStatusFailed",
-	remote.TaskCancelled: "taskStatusCancelled",
-}
-
 // taskTitle is what a task does, as the web writes it: the operation and the SDK
 // with its version, such as "Install nodejs@24.11.0". The alias operations have
 // their own messages, which name the alias and the SDK. An operation that the
 // phone does not know is said by its name.
-func taskTitle(task remote.Task) string {
+func taskTitle(task remote.Task) string { return taskTitleBy(tr, task) }
+
+// taskTitleBy is taskTitle said with say, such as once for a message that stays in the language it was said in.
+func taskTitleBy(say sayer, task remote.Task) string {
 	subject := task.Sdk
 	if task.Version != "" {
 		subject += "@" + task.Version
 	}
 	switch task.Operation {
 	case remote.OperationAliasSet:
-		return tr("taskAliasSet", "alias", task.Alias, "subject", subject)
+		return say("taskAliasSet", "alias", task.Alias, "subject", subject)
 	case remote.OperationAliasUnset:
-		return tr("taskAliasUnset", "alias", task.Alias, "subject", subject)
+		return say("taskAliasUnset", "alias", task.Alias, "subject", subject)
 	}
 	if key, ok := taskTitleKeys[task.Operation]; ok {
-		return strings.TrimSpace(tr(key, "subject", subject))
+		return strings.TrimSpace(say(key, "subject", subject))
 	}
 	return strings.TrimSpace(upperFirst(task.Operation) + " " + subject)
 }
@@ -88,22 +80,13 @@ func upperFirst(s string) string {
 	return string(unicode.ToUpper(r)) + s[size:]
 }
 
-// taskStatusText is the status of a task with its progress, as the web writes it:
-// "Running · 40%". A task without a progress has no percentage.
-func taskStatusText(task remote.Task) string {
-	text := task.Status
-	if key, ok := taskStatusKeys[task.Status]; ok {
-		text = tr(key)
-	}
-	if task.Progress != nil {
-		text += " · " + taskPercent(*task.Progress)
-	}
-	return text
-}
-
-// taskPercent writes a progress, from 0 to 1, as a whole percentage.
-func taskPercent(progress float64) string {
-	return strconv.Itoa(int(math.Round(progress*100))) + "%"
+// taskLine is the line under the title of a task in the lists, which every interface says alike: where it runs, how it stands, how far its
+// download has come while it runs, and what vfox said of a failure (pages.TaskInfo.StatusLine). place is the name of its environment on a
+// computer that has more than one, and is empty on one that has only its own.
+func taskLine(task remote.Task, place string) string {
+	info := taskInfo(task)
+	info.Place = place
+	return info.StatusLine(tr)
 }
 
 // taskActive reports whether a task waits for its turn or runs, so that it can be
@@ -128,16 +111,6 @@ func newestTasks(tasks []remote.Task) ([]remote.Task, int) {
 		return out[:taskListLimit], len(out) - taskListLimit
 	}
 	return out, 0
-}
-
-// taskFailureText is what a failed task says: the error of the computer, or
-// "Task failed." when there is none. A cancelled task is not a failure: it says
-// "Task cancelled." instead, where the web shows a failure.
-func taskFailureText(task remote.Task) string {
-	if task.ErrorMessage != "" {
-		return task.ErrorMessage
-	}
-	return once("phoneTaskFailed")
 }
 
 // taskWatch finds the tasks that ended since the last look, which the window
@@ -205,21 +178,15 @@ func (w *taskWatch) observe(tasks []remote.Task) []taskEnd {
 		if prev != remote.TaskQueued && prev != remote.TaskRunning {
 			continue
 		}
-		message := ""
-		switch task.Status {
-		case remote.TaskSucceeded:
-			message = once("phoneTaskSucceeded")
-		case remote.TaskFailed:
-			message = taskFailureText(task)
-		case remote.TaskCancelled:
-			message = once("phoneTaskCancelled")
-		default:
-			continue
-		}
+		// What the snack bar says is what every interface says (pages.TaskInfo.Ended): the task by its title, with its environment on a
+		// computer with more than one, as done or failed, with what vfox said of a failure. A task that the person cancelled is not told.
+		info := taskInfoBy(once, task)
 		if w.place != nil {
-			if place := w.place(task); place != "" {
-				message = place + ": " + message
-			}
+			info.Place = w.place(task)
+		}
+		message := info.Ended(once)
+		if message == "" {
+			continue
 		}
 		ends = append(ends, taskEnd{task: task, text: message})
 	}

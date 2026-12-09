@@ -1,0 +1,729 @@
+// Copyright 2026 Han Li and contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package ui
+
+// The notices (docs/en/dev/ui-spec.md#notices): what needs the person in the environment that the pages show, and what became
+// of it. The computer decides them once (state.Notices), and the rules of how they are told are shared with the phone
+// (package pages); this file draws them: the rows of the overview and of the page of all of them, the button that marks one
+// as read, and the badge on the Overview of the navigation.
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	mui "github.com/egoist/mygo/ui"
+
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
+	"github.com/version-fox/vfox-plus/mygo/state"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
+	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
+)
+
+// noticeMark is what a press on a button that marks notices does.
+type noticeMark int
+
+const (
+	// markRead marks the notices that it is given as read, markUnread makes them new again, and markAllRead marks every notice
+	// that is new.
+	markRead noticeMark = iota
+	markUnread
+	markAllRead
+)
+
+// markNotices marks notices of the environment of model, and says so in a snack bar with Undo, which marks the notices that
+// changed the other way: it never asks first, as the marks are put back by it. A newer snack bar replaces the older one, so
+// that Undo takes back what was done last. It runs on the main thread, as the handler of a button does.
+func (a *App) markNotices(model *state.EnvModel, mark noticeMark, ids ...string) {
+	var changed []string
+	switch mark {
+	case markRead:
+		changed = model.Notices.Read(ids...)
+	case markUnread:
+		changed = model.Notices.Unread(ids...)
+	default:
+		changed = model.Notices.ReadAll()
+	}
+	if len(changed) == 0 {
+		return
+	}
+	em := a.mirror.env(model)
+	// The notice leaves its list at once, and the badge counts one less: the state would tell the mirror a frame later.
+	em.keepNotices()
+	read := mark != markUnread
+	a.env.ShowSnackbar(kit.Snack{
+		Text: pages.Marked(a.T, read, len(changed)), Action: a.T("actionUndo"),
+		OnAction: func() {
+			if read {
+				model.Notices.Unread(changed...)
+			} else {
+				model.Notices.Read(changed...)
+			}
+			em.keepNotices()
+		},
+	})
+}
+
+// markOne marks the notice of id, which is among those of order, in the order that they are listed in, and gives the keyboard
+// focus to where it goes as the row of the notice leaves its list: the button of the next notice, or of the one before it where
+// it was the last, or the element that the page has for it where it was the only one.
+func (a *App) markOne(model *state.EnvModel, mark noticeMark, id string, order []string) {
+	a.focusBeside(order, id)
+	a.markNotices(model, mark, id)
+}
+
+// markEvery marks every notice that is new, which leaves nothing listed beside it: the focus goes to the element that the page has for it.
+func (a *App) markEvery(model *state.EnvModel) {
+	a.focusBeside(nil, "")
+	a.markNotices(model, markAllRead)
+}
+
+// focusBeside gives the keyboard focus to the button that marks the notice that comes after id in order, or the one before it
+// where it is the last, and to the fallback element of the page where there is none: the button that was pressed goes with its
+// row, and the focus would be nowhere.
+func (a *App) focusBeside(order []string, id string) {
+	if i := slices.Index(order, id); i >= 0 {
+		near := make([]string, 0, len(order)-1)
+		near = append(near, order[i+1:]...)
+		for j := i - 1; j >= 0; j-- {
+			near = append(near, order[j])
+		}
+		for _, other := range near {
+			if button, ok := a.pages.markButtons[other]; ok && button.Valid() {
+				button.Focus()
+				return
+			}
+		}
+	}
+	if a.pages.markFallback.Valid() {
+		a.pages.markFallback.Focus()
+	}
+}
+
+// keepFallback makes element the one that the keyboard focus goes to where no button of a row is left (focusBeside), while
+// the page that made it shows.
+func (a *App) keepFallback(element mui.Element) {
+	a.pages.markFallback = element
+	mui.OnCleanup(func() {
+		if a.pages.markFallback == element {
+			a.pages.markFallback = mui.Element{}
+		}
+	})
+}
+
+// markButton is the icon button at the end of the row of the notice of id: it marks the notice as read, or, where read says
+// that it was, makes it new again. Its tooltip says what it does and its name which notice, for the rows of a list are many
+// and their buttons alike. order gives the notices that the list has, in its order, for the focus (markOne).
+func (a *App) markButton(k kit.Ctx, model *state.EnvModel, id string, read bool, order func() []string) {
+	automation, icon, tooltip, mark := "notice-read:"+id, "markRead", "noticesMarkRead", markRead
+	if !read {
+		automation, icon, tooltip, mark = "notice-unread:"+id, "markUnread", "noticesMarkUnread", markUnread
+	}
+	button := kit.IconButton(k, func() kit.IconButtonSpec {
+		n, _ := a.noticeGot(model, id)
+		return kit.IconButtonSpec{
+			ID: automation, Icon: icon, Tooltip: a.T(tooltip), Name: pages.MarkName(a.T, read, n),
+			OnClick: func() { a.markOne(model, mark, id, order()) },
+		}
+	})
+	a.pages.markButtons[id] = button
+	mui.OnCleanup(func() {
+		if a.pages.markButtons[id] == button {
+			delete(a.pages.markButtons, id)
+		}
+	})
+}
+
+// noticeGot is the notice of id as it is, which a binding follows.
+func (a *App) noticeGot(model *state.EnvModel, id string) (notice.Notice, bool) {
+	for _, n := range a.mirror.env(model).notices.Get().Snapshot.Notices {
+		if n.ID == id {
+			return n, true
+		}
+	}
+	return notice.Notice{}, false
+}
+
+// overviewDestination is the Overview of the navigation: with the badge that counts the notices that are new, in the
+// environment that the pages show, which assistive technology reads after its name.
+func (a *App) overviewDestination() kit.NavDestination {
+	destination := kit.NavDestination{Icon: "overview", Label: a.T("navOverview")}
+	snapshot := a.mirror.env(a.shownModel()).notices.Get().Snapshot
+	if count := pages.BadgeCount(snapshot); count > 0 {
+		destination.Badge, destination.BadgeName = count, a.T("noticesBadgeName", "count", snapshot.Unread)
+	}
+	return destination
+}
+
+// followNoticeSources has the sources of the notices of the environment of model read, as the pages that show them need: the
+// notices only observe what the pages load (state.Notices). The SDKs of the system that vfox does not manage yet are worth a
+// look whenever there is something to look for while the page shows them (state.SystemSDKs.Wanted): once vfox is ready, and
+// again as what was found goes or is out of date while vfox stays ready, as when another configuration of it answers, which
+// tells the page nothing else. Each change of what is known asks again, and the look starts only what is wanted. A vfox that
+// is ready is asked what it finds wrong, the first time that a page shows it.
+func (a *App) followNoticeSources(model *state.EnvModel) {
+	em := a.mirror.env(model)
+	ready := func() bool { return em.vfox.Get().Availability == state.VfoxReady }
+	mui.WatchFunc(func() bool { return ready() && em.system.Get().Wanted }, func(wanted, _ bool) {
+		if wanted {
+			model.System.Ensure()
+		}
+	}, nil)
+	mui.Watch(func() bool {
+		doctor := em.doctor.Get()
+		return ready() && !doctor.Has && doctor.Err == nil && !doctor.Loading
+	}, func(load, _ bool) {
+		if load {
+			model.Doctor.EnsureLoaded()
+		}
+	})
+}
+
+// retryNoticeSources reads again the sources of the notices that failed, which the page that has none to show offers.
+func (a *App) retryNoticeSources(model *state.EnvModel) {
+	if model.Doctor.Error() != nil {
+		model.Doctor.Load()
+	}
+	if model.System.Snapshot().Err != nil {
+		model.System.Rescan()
+	}
+	for _, ref := range model.Projects.List() {
+		if status := model.Projects.Status(ref.Path); status.Error() != nil {
+			status.Load()
+		}
+	}
+}
+
+// noticeSourceError is why the first of the sources of the notices that failed did, which a binding follows.
+func (a *App) noticeSourceError(model *state.EnvModel) error {
+	em := a.mirror.env(model)
+	if err := em.doctor.Get().Err; err != nil {
+		return err
+	}
+	if err := em.system.Get().Err; err != nil {
+		return err
+	}
+	for _, entry := range em.projects.Get().Projects {
+		if err := entry.Status.Err; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// noticeLook is how the row of a notice looks by where the notice stands: one that is new is as loud as what it is about is (the
+// error container for what is wrong, the title in the emphasized weight, the badge of its severity), one that was read is the
+// same quieter (no container, the regular weight, the badge still, as it still needs attention), and one that is resolved has
+// the mark of what was put right where the badge is.
+type noticeLook struct {
+	tone  kit.Tone
+	badge kit.Severity
+	title kit.TextStyle
+}
+
+// noticeLookOf is the look of the row of n.
+func noticeLookOf(n notice.Notice) noticeLook {
+	badge := findingBadge(n.Severity)
+	look := noticeLook{tone: kit.ToneNeutral, badge: badge, title: kit.Emph(kit.BodyLarge)}
+	if n.Kind == notice.KindSystem {
+		// The SDKs of the system are no fault: their icon says what they are.
+		look.badge = kit.SeverityNone
+	}
+	switch n.State {
+	case notice.StateRead:
+		look.title = kit.Type(kit.BodyLarge)
+	case notice.StateResolved:
+		look.badge, look.title = kit.SeverityResolved, kit.Type(kit.BodyLarge)
+	default:
+		// What is wrong is in the colours of errors; a notice is as the other rows, and its title is not emphasized.
+		if badge == kit.SeverityError {
+			look.tone = kit.ToneError
+		}
+		if badge == kit.SeverityNotice || n.Kind == notice.KindSystem {
+			look.title = kit.Type(kit.BodyLarge)
+		}
+	}
+	return look
+}
+
+// noticeLeading is what the row of n starts with: the tile of its project, the icon of the SDKs of the system, or the avatar of
+// the plugin that a finding is about, each with the badge that the look has.
+func (a *App) noticeLeading(k kit.Ctx, n notice.Notice, look noticeLook) func(func() kit.Color) {
+	ground := look.tone.Ground()
+	switch n.Kind {
+	case notice.KindProject:
+		return func(func() kit.Color) { projectTileMarked(k, n.Name, 40, look.badge, ground) }
+	case notice.KindSystem:
+		return func(foreground func() kit.Color) {
+			box := mui.Box().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
+			kit.Badge(k, box, look.badge, 40, ground)
+			box.Children(func() { kit.Icon(k, "detect", 24, foreground, 0) })
+		}
+	}
+	avatar := kit.AvatarSpec{Name: n.ID, Icon: "health", Size: 40, Status: look.badge, Ground: ground}
+	if n.Finding != nil && n.Finding.Sdk != "" {
+		avatar = kit.AvatarSpec{Name: n.Finding.Sdk, Size: 40, Status: look.badge, Ground: ground}
+	} else if n.Finding != nil {
+		avatar.Name = n.Finding.ID
+	}
+	return func(func() kit.Color) { kit.Avatar(k, avatar) }
+}
+
+// noticeItem is the row of a notice, as the overview and the page of the notices have it: what it is about and how bad it is
+// by its leading visual, its title, and the line under it. What a press on it opens, and what the end of the row holds, are the
+// page's to say.
+func (a *App) noticeItem(k kit.Ctx, n notice.Notice) kit.ListItemSpec {
+	look := noticeLookOf(n)
+	title := pages.Title(a.T, n)
+	style := look.title
+	item := kit.ListItemSpec{
+		ID: n.ID, Title: title, TitleStyle: &style, Subtitle: pages.Detail(a.T, n), Tone: look.tone,
+		Leading: a.noticeLeading(k, n, look),
+	}
+	if n.Kind == notice.KindProject {
+		// The line under the title names the first of the versions, and counts the rest: assistive technology reads them all.
+		missing := make([]string, len(n.Missing))
+		for i, version := range n.Missing {
+			missing[i] = version.Sdk + " " + version.Required
+		}
+		item.Name = title + ", " + strings.Join(missing, ", ")
+	}
+	return item
+}
+
+// overviewID is the ID that the row of n has for the automation of the end-to-end tests: the overview keeps the IDs that its
+// rows had before the notices, which the scenarios press.
+func overviewID(n notice.Notice) string {
+	switch {
+	case n.Kind == notice.KindProject:
+		return "missing:" + n.Path
+	case n.Kind == notice.KindSystem:
+		return "system-found"
+	case n.Finding != nil:
+		return "doctor:" + findingID(n.Finding.DoctorFinding)
+	}
+	return n.ID
+}
+
+// overviewItem is the row of a notice that is new in the section of the overview that needs attention: the row of its kind with
+// the button of what puts it right (a project that misses versions: Install, filled where it is the first action of the
+// section, and the SDKs of the system: View; a finding of vfox: the button of its action, which asks first where it removes
+// something), and at its end the button that marks it as read. A press on the row shows what it is about. action says the kind of
+// the button of what puts it right by its ID, in a binding that follows which is the first. A binding makes the item.
+func (a *App) overviewItem(k kit.Ctx, model *state.EnvModel, n notice.Notice, order func() []string, action func(id string) kit.ButtonKind, wrap bool) kit.ListItemSpec {
+	item := a.noticeItem(k, n)
+	item.ID = overviewID(n)
+	var puts func()
+	switch n.Kind {
+	case notice.KindProject:
+		path := n.Path
+		item.OnClick = func() { a.showProject(path) }
+		// The button installs what the button of the page of the project does.
+		if len(pageProject(a.projectGot(model, path)).Installable()) > 0 {
+			puts = func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID: "install:" + path, Kind: action("install:" + path), Icon: "install", Label: a.T("overviewInstall"),
+						OnClick: func() { a.installMissing(pageProject(a.projectNow(model, path))) },
+					}
+				})
+			}
+		}
+	case notice.KindSystem:
+		item.OnClick = a.showSystem
+		puts = func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "system-view", Kind: kit.TonalButton, Label: a.T("systemView"), OnClick: a.showSystem}
+			})
+		}
+	default:
+		if n.Finding == nil {
+			break
+		}
+		finding := n.Finding.DoctorFinding
+		item.OnClick = func() { a.showFinding(model, finding) }
+		if _, run := a.findingAction(model, finding); run != nil {
+			id := "fix:" + findingID(finding)
+			puts = func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					label, run := a.findingAction(model, finding)
+					return kit.ButtonSpec{ID: id, Kind: action(id), Label: label, OnClick: run}
+				})
+			}
+		}
+	}
+	// The button at the end keeps beside the text, where it is alone: the one that puts right goes under it where there is no room.
+	item.Wrap = wrap && puts != nil
+	item.Trailing = func() {
+		mui.Row().Style(s.Gap(gapXS), s.Align(s.Center)).Children(func() {
+			if puts != nil {
+				puts()
+			}
+			a.markButton(k, model, n.ID, true, order)
+		})
+	}
+	return item
+}
+
+// projectGot is what vfox says of the project in folder of the environment of model, which a binding follows.
+func (a *App) projectGot(model *state.EnvModel, folder string) state.Project {
+	for _, entry := range a.mirror.env(model).projects.Get().Projects {
+		if entry.Ref.Path == folder {
+			return entry.Status.Value
+		}
+	}
+	return state.Project{Path: folder}
+}
+
+// noticeEntryKind is what a row of the list of the page of the notices is.
+type noticeEntryKind int
+
+const (
+	// entryHeader is the header of the page, which scrolls with the list.
+	entryHeader noticeEntryKind = iota
+	// entryGroup is the title of a group of notices, entryNote the line under it that says how a notice gets into the group and
+	// out of it, and entryNotice a notice of it.
+	entryGroup
+	entryNote
+	entryNotice
+)
+
+// noticeEntry is a row of the list of the page of the notices, which the list knows it by: a notice that was read is another
+// row than the one that was new, in another group.
+type noticeEntry struct {
+	kind  noticeEntryKind
+	state notice.State
+	id    string
+}
+
+// noticeEntries are the rows of the list of the page of the notices, which are a group at a time in the order of the groups
+// (pages.Groups): its title, the line under it, and its notices. The group of the notices that are resolved is folded away
+// under its title while there are others, and open where it is the only one (docs/en/dev/ui-spec.md#notices).
+func (a *App) noticeEntries(snapshot notice.Snapshot, resolvedOpen bool) []noticeEntry {
+	groups := pages.Groups(a.T, snapshot)
+	entries := []noticeEntry{{kind: entryHeader}}
+	for _, group := range groups {
+		entries = append(entries, noticeEntry{kind: entryGroup, state: group.State})
+		if group.State == notice.StateResolved && len(groups) > 1 && !resolvedOpen {
+			continue
+		}
+		if group.Note != "" {
+			entries = append(entries, noticeEntry{kind: entryNote, state: group.State})
+		}
+		for _, n := range group.Notices {
+			entries = append(entries, noticeEntry{kind: entryNotice, state: group.State, id: n.ID})
+		}
+	}
+	return entries
+}
+
+// noticesShown says what the page of the notices shows.
+type noticesShown int
+
+const (
+	// noticesLoading is the page that waits for the sources of the notices, which are read for the first time, and noticesFailed the page
+	// that says that a source could not be read and nothing is known; noticesEmpty says that there has been nothing, and noticesListed
+	// lists the notices.
+	noticesLoading noticesShown = iota
+	noticesFailed
+	noticesEmpty
+	noticesListed
+)
+
+// noticesShownOf is what the page shows of the notices: the list where there are any, and else why there are none: the sources
+// have not said yet, a source failed, or nothing needed attention. The page does not say that there is nothing before it knows.
+func noticesShownOf(v *noticesView) noticesShown {
+	switch {
+	case len(v.Snapshot.Notices) > 0:
+		return noticesListed
+	case !v.Loaded:
+		return noticesLoading
+	case v.Failed:
+		return noticesFailed
+	}
+	return noticesEmpty
+}
+
+// pageClock is the time that the page says how long ago things were by. It moves on while the page is open: it is told anew
+// each minute, which is as often as the words change (pages.Ago says minutes), so that a notice does not stay "just now" for an
+// hour. The timer is the page's own, one for all its rows, and goes with the page.
+func (a *App) pageClock() *mui.Signal[time.Time] {
+	now := mui.NewSignal(a.clock())
+	ctx := mui.Current()
+	var cancel func()
+	var tick func()
+	tick = func() {
+		now.Set(a.clock())
+		cancel = ctx.After(time.Minute, tick)
+	}
+	cancel = ctx.After(time.Minute, tick)
+	mui.OnCleanup(func() { cancel() })
+	return now
+}
+
+// noticesPage lists every notice that is known in the environment that the pages show, in groups (docs/en/dev/ui-spec.md#notices):
+// those that are new, those that were read and still need attention, and those that do not any more. A press on a row opens what
+// it is about, and a button at its end marks it.
+func (a *App) noticesPage(k kit.Ctx) {
+	model := a.model()
+	em := a.mirror.env(model)
+	cs := k.Colors()
+	a.askAboutProjects(model)
+	a.followNoticeSources(model)
+	now := a.pageClock()
+	shown := em.notices.Select(noticesShownOf)
+	kit.Pane(k, func() {
+		header := func() {
+			kit.PageHeader(k, func() string { return a.T("noticesTitle") }, func() string { return a.T("noticesSubtitle") }, func() {
+				back := kit.IconButton(k, func() kit.IconButtonSpec {
+					return kit.IconButtonSpec{
+						ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: func() { a.navigate(destOverview) },
+					}
+				})
+				// The focus goes back to it where no row is left to give it to.
+				a.keepFallback(back)
+			}, func() {
+				mui.Show(func() bool { return em.notices.Get().Snapshot.Unread > 0 }, func() {
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						return kit.IconButtonSpec{
+							ID: "notices-read-all", Icon: "markAllRead", Tooltip: a.T("noticesMarkAllRead"),
+							OnClick: func() { a.markEvery(model) },
+						}
+					})
+				})
+			})
+		}
+		listed := func() {
+			rows := mui.NewMemoFunc(func() []noticeEntry {
+				return a.noticeEntries(em.notices.Get().Snapshot, a.pages.resolvedOpen.Get())
+			}, func(x, y []noticeEntry) bool { return slices.Equal(x, y) })
+			// Where each notice sits in its group, which the corners of its row follow.
+			positions := mui.NewMemoFunc(func() map[noticeEntry]kit.Position {
+				list := rows.Get()
+				counts := map[notice.State]int{}
+				for _, e := range list {
+					if e.kind == entryNotice {
+						counts[e.state]++
+					}
+				}
+				places, seen := make(map[noticeEntry]kit.Position, len(list)), map[notice.State]int{}
+				for _, e := range list {
+					if e.kind == entryNotice {
+						places[e] = kit.PositionOf(seen[e.state], counts[e.state])
+						seen[e.state]++
+					}
+				}
+				return places
+			}, nil)
+			// The notices of a group in the order that they are listed in, which the focus goes along as one is marked.
+			order := func(state notice.State) func() []string {
+				return func() []string {
+					var ids []string
+					for _, n := range em.notices.Peek().Snapshot.Notices {
+						if n.State == state {
+							ids = append(ids, n.ID)
+						}
+					}
+					return ids
+				}
+			}
+			var width listWidth
+			width.sized(mui.List(rows, func(e noticeEntry) noticeEntry { return e }, func(e noticeEntry, _ mui.ListRow) {
+				width.wide(func() {
+					switch e.kind {
+					case entryHeader:
+						header()
+					case entryGroup:
+						a.noticeGroupHeader(k, model, e.state)
+					case entryNote:
+						kit.Label(k, func() string { return a.noticeGroup(model, e.state).Note }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant,
+							kit.Breakable()).Style(s.Margin(0, gapXL+gapL, gapS, gapXL+gapL))
+					default:
+						a.noticeRow(k, model, e, func() kit.Position { return positions.Get()[e] }, now.Get, order(e.state)).
+							Style(s.Margin(0, gapXL, hairline, gapXL))
+					}
+				})
+			}).Style(s.Grow(1)).TrackScroll(a.pages.noticesList))
+		}
+		mui.DynamicOn(shown.Get, func(what noticesShown) {
+			switch what {
+			case noticesListed:
+				listed()
+			case noticesLoading:
+				headerAndBody(header, func() { a.loadingView(k, func() string { return "" }) })
+			case noticesFailed:
+				headerAndBody(header, func() {
+					a.errorView(k, func() string { return a.T("noticesLoadError") }, func() error { return a.noticeSourceError(model) },
+						func() { a.retryNoticeSources(model) })
+				})
+			default:
+				headerAndBody(header, func() {
+					kit.StatusMessage(k, func() kit.StatusSpec {
+						return kit.StatusSpec{
+							Icon: "notices", Shape: shapes.ShapeSunny, Title: a.T("noticesEmptyTitle"), Body: a.T("noticesEmptyBody"),
+						}
+					})
+				})
+			}
+		})
+	}).Style(s.Grow(1))
+}
+
+// noticeGroup is the group of the page of the notices in state, as it is, which a binding follows.
+func (a *App) noticeGroup(model *state.EnvModel, state notice.State) pages.Group {
+	for _, group := range pages.Groups(a.T, a.mirror.env(model).notices.Get().Snapshot) {
+		if group.State == state {
+			return group
+		}
+	}
+	return pages.Group{State: state}
+}
+
+// noticeGroupHeader is the title of a group of the page of the notices, with how many notices it has. That of the notices that are
+// resolved is a button that opens and closes the group, while there are other groups: they are kept for a month, and a page that
+// lists them all above the rest would lose what needs attention among them.
+func (a *App) noticeGroupHeader(k kit.Ctx, model *state.EnvModel, state notice.State) {
+	title := func() string { return a.noticeGroup(model, state).Title }
+	if state != notice.StateResolved {
+		kit.GroupHeader(k, title, nil).Style(s.Margin(0, gapXL, 0, gapXL))
+		return
+	}
+	// With no other group the notices are listed, and the title says only what they are.
+	folds := func() bool {
+		snapshot := a.mirror.env(model).notices.Get().Snapshot
+		fresh, read, _ := snapshot.Counts()
+		return fresh+read > 0
+	}
+	open := func() bool { return !folds() || a.pages.resolvedOpen.Get() }
+	mui.Show(folds, func() {
+		mui.Row().Style(s.Margin(gapL, gapXL, gapXS, gapXL)).Children(func() {
+			button := kit.Button(k, func() kit.ButtonSpec {
+				icon := "expandMore"
+				if open() {
+					icon = "expandLess"
+				}
+				return kit.ButtonSpec{
+					ID: "notices-resolved", Kind: kit.TextButton, Icon: icon, Label: title(),
+					OnClick: func() { a.pages.resolvedOpen.Set(!a.pages.resolvedOpen.Peek()) },
+				}
+			})
+			button.Expanded(open)
+		})
+	}, func() {
+		kit.GroupHeader(k, title, nil).Style(s.Margin(0, gapXL, 0, gapXL))
+	})
+}
+
+// noticeRow is the row of a notice on the page of them: how it looks by where it stands (noticeLook), the line that says what it
+// is and since when, and a button at its end that marks it as read, or makes it new again where it was read; none for a notice that
+// is resolved. A press on the row opens what it is about, where that is still there. A binding makes the item.
+func (a *App) noticeRow(k kit.Ctx, model *state.EnvModel, e noticeEntry, position func() kit.Position, now func() time.Time, order func() []string) mui.Element {
+	// A row that goes may read the notice once more, without it: it keeps the one that it had.
+	var last kit.ListItemSpec
+	return kit.ListItem(k, func() kit.ListItemSpec {
+		n, ok := a.noticeGot(model, e.id)
+		if !ok {
+			return last
+		}
+		item := a.noticeItem(k, n)
+		item.ID, item.Position = "notice:"+n.ID, position()
+		detail, when := pages.Detail(a.T, n), pages.When(a.T, now(), n)
+		item.Subtitle = ""
+		item.Name = strings.Join(nonEmpty(pages.Title(a.T, n), detail, when), ", ")
+		// The line under the title is what it is and since when: in two parts, so that the second goes under the first where the row
+		// is too narrow for both, and neither is as long as a sentence.
+		item.SubtitleWidget = func(secondary func() kit.Color) {
+			mui.Row().Style(s.Wrap(true), s.Gap(gapXS)).Children(func() {
+				mui.Show(func() bool { return detail != "" }, func() {
+					kit.Label(k, func() string { return a.noticeDetail(model, e.id) + " ·" }, kit.Type(kit.BodyMedium), secondary, kit.Breakable())
+				})
+				kit.Label(k, func() string { return a.noticeWhen(model, e.id, now()) }, kit.Type(kit.BodyMedium), secondary, kit.Breakable())
+			})
+		}
+		if target := a.noticeTarget(model, n); target != nil {
+			item.OnClick = target
+		}
+		switch n.State {
+		case notice.StateNew:
+			item.Trailing = func() { a.markButton(k, model, n.ID, true, order) }
+		case notice.StateRead:
+			item.Trailing = func() { a.markButton(k, model, n.ID, false, order) }
+		}
+		last = item
+		return item
+	})
+}
+
+// noticeDetail and noticeWhen are the two parts of the line under the title of a notice, as they are, which a binding follows.
+func (a *App) noticeDetail(model *state.EnvModel, id string) string {
+	n, _ := a.noticeGot(model, id)
+	return pages.Detail(a.T, n)
+}
+
+func (a *App) noticeWhen(model *state.EnvModel, id string, now time.Time) string {
+	n, _ := a.noticeGot(model, id)
+	return pages.When(a.T, now, n)
+}
+
+// nonEmpty are the parts that say something.
+func nonEmpty(parts ...string) []string {
+	var kept []string
+	for _, part := range parts {
+		if part != "" {
+			kept = append(kept, part)
+		}
+	}
+	return kept
+}
+
+// noticeTarget is what a press on the row of n on the page of the notices does: it opens what the notice is about, as the row of
+// the overview does (the page of the project, that of the SDKs of the system, the details of the finding). None where what it is
+// about is gone: a project that was removed, and the plugin of a finding that has been resolved since it was uninstalled: its
+// row does not react. A binding follows what is there.
+func (a *App) noticeTarget(model *state.EnvModel, n notice.Notice) func() {
+	em := a.mirror.env(model)
+	switch n.Kind {
+	case notice.KindProject:
+		for _, entry := range em.projects.Get().Projects {
+			if entry.Ref.Path == n.Path {
+				path := n.Path
+				return func() { a.showProject(path) }
+			}
+		}
+	case notice.KindSystem:
+		return a.showSystem
+	default:
+		if n.Finding == nil {
+			return nil
+		}
+		finding := n.Finding.DoctorFinding
+		if n.State != notice.StateResolved {
+			return func() { a.showFinding(model, finding) }
+		}
+		// What was wrong with a plugin is resolved: its page is what there is to open, where the plugin is still installed.
+		if finding.Sdk == "" {
+			return nil
+		}
+		for _, sdk := range em.installed.Get().Value {
+			if sdk.Name == finding.Sdk {
+				name := finding.Sdk
+				return func() { a.showSdk(name) }
+			}
+		}
+	}
+	return nil
+}

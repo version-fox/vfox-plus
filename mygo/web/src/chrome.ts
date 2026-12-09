@@ -18,10 +18,11 @@
 // the top bar of a phone, the strip that says that the page reconnects, and the
 // room that the dock and the toolbar take at the foot of the page.
 
-import { html, render } from "lit-html";
+import { html, nothing, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { el } from "./dom";
 import { getLang, t, type Key } from "./i18n";
+import { badgeCount, badgeName, noticesOf, unreadOf } from "./notices-model";
 import { findProject } from "./project-model";
 import { destinationRoute, isSubPage, type Destination, type Route } from "./route";
 import { navigate } from "./router";
@@ -35,11 +36,21 @@ export const DESTINATIONS: { page: Destination; label: Key; line: () => unknown;
   { page: "settings", label: "settings", line: () => icon("settings", "line"), fill: () => icon("settings-fill", "fill") },
 ];
 
+/**
+ * What a destination counts, on its icon: the overview, how many notices are new (at most 99), which tells from every other page that
+ * something needs attention. It is named for assistive technology, which says it after the name of the destination; none without any.
+ */
+function badge(page: Destination) {
+  if (page !== "overview") return nothing;
+  const count = badgeCount(unreadOf(noticesOf(state.notices)));
+  return count ? html`<span class="badge" role="img" aria-label=${badgeName(count)}>${count}</span>` : nothing;
+}
+
 /** A destination of the navigation, as the rail and the bar draw it; the one that is open is the current page. */
 export function destinationButton(d: (typeof DESTINATIONS)[number], current: boolean) {
   return html`<button type="button" class="dest" data-tab=${d.page} aria-current=${current ? "page" : "false"}
     @click=${() => navigate(destinationRoute(d.page))}>
-    <span class="pill">${d.line()}${d.fill()}</span><span class="lbl">${t(d.label)}</span>
+    <span class="pill">${d.line()}${d.fill()}${badge(d.page)}</span><span class="lbl">${t(d.label)}</span>
   </button>`;
 }
 
@@ -67,6 +78,8 @@ function pageName(route: Route): string {
       return t("systemTitle");
     case "tasks":
       return t("tasks");
+    case "notices":
+      return t("noticesTitle");
     default:
       return t(route.page);
   }

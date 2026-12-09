@@ -181,8 +181,12 @@ type IconButtonSpec struct {
 	// Icon is the icon.
 	Icon string
 	// Tooltip names the button, and shows when the pointer rests on it. It is
-	// the accessible name of the button.
+	// the accessible name of the button, unless Name says more.
 	Tooltip string
+	// Name is the accessible name of the button where it has to say more than the tooltip does: which of the rows that
+	// hold the same button it is of, as "Mark nodejs as read" and "Mark java as read" in the rows of a list whose tooltip
+	// is "Mark as read" in each. It is empty for the tooltip to be the name.
+	Name string
 	// OnClick runs when the button is clicked.
 	OnClick func()
 	// Disabled makes the button inert.
@@ -252,7 +256,8 @@ func IconButton[B IconButtonValue](k Ctx, spec B) ui.Element {
 	}
 	el, in, en := press(k, pressSpec{
 		id: first.ID, role: RoleButton,
-		name:     func() string { return b().Tooltip },
+		// An empty name is the tooltip, which press falls back to.
+		name:     func() string { return b().Name },
 		tooltip:  func() string { return b().Tooltip },
 		selected: func() bool { return b().Selected },
 		disabled: func() bool { return b().Disabled },

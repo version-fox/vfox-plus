@@ -187,3 +187,62 @@ func TestTheRowOfAToolFollowsOnlyItsOwnTasks(t *testing.T) {
 		}
 	}
 }
+
+// The button that installs what a project misses stands where the installations of what it installs stand: it is offered
+// while there is something to install, and idle once every installation of it waits or runs.
+func TestTheButtonThatInstallsWhatAProjectMissesKnowsWhatIsBeingInstalled(t *testing.T) {
+	project := Project{Path: "/p", Tools: []Tool{
+		{Sdk: "nodejs", Required: "22"}, {Sdk: "maven", Required: "3.9.16"}, {Sdk: "go", Required: "1.27", Current: "1.27.0"},
+		{Sdk: "java", Required: "/opt/jdk", Refused: RefusedPath},
+	}}
+	none := func(Tool) bool { return false }
+	if state := project.InstallStateOf(none); state != (InstallState{Count: 2}) || !state.Offered() || state.Idle() {
+		t.Errorf("nothing is installed yet: %+v", state)
+	}
+	tasks := []Work{
+		{Status: Running, Operation: "install", Sdk: "nodejs", Version: "22"},
+		{Status: Queued, Operation: "installUse", Sdk: "maven", Version: "3.9.16", Folder: "/p"},
+	}
+	installing := func(tool Tool) bool {
+		for _, work := range tasks {
+			if tool.Installs(work) {
+				return true
+			}
+		}
+		return false
+	}
+	if state := project.InstallStateOf(installing); state != (InstallState{Count: 2, Installing: 2}) || !state.Offered() || !state.Idle() {
+		t.Errorf("both are being installed: %+v", state)
+	}
+	tasks = tasks[:1]
+	if state := project.InstallStateOf(installing); state != (InstallState{Count: 2, Installing: 1}) || state.Idle() {
+		t.Errorf("one is: %+v", state)
+	}
+	// What is not offered has no button, whatever is going on.
+	if state := (Project{Path: "/q", Tools: []Tool{{Sdk: "go", Required: "1", Current: "1.0"}}}).InstallStateOf(installing); state.Offered() || state.Idle() {
+		t.Errorf("nothing to install: %+v", state)
+	}
+}
+
+// A task is the installation of a version of a tool when it waits or runs, installs, and is about that plugin and that version.
+func TestWhichTasksInstallAVersionOfATool(t *testing.T) {
+	tool := Tool{Sdk: "nodejs", Required: "22"}
+	for name, c := range map[string]struct {
+		work Work
+		want bool
+	}{
+		"an install that runs":       {Work{Status: Running, Operation: "install", Sdk: "nodejs", Version: "22"}, true},
+		"an install that waits":      {Work{Status: Queued, Operation: "install", Sdk: "nodejs", Version: "22"}, true},
+		"an install and use":         {Work{Status: Running, Operation: "installUse", Sdk: "nodejs", Version: "22"}, true},
+		"an install that ended":      {Work{Status: Succeeded, Operation: "install", Sdk: "nodejs", Version: "22"}, false},
+		"an install that failed":     {Work{Status: Failed, Operation: "install", Sdk: "nodejs", Version: "22"}, false},
+		"another version":            {Work{Status: Running, Operation: "install", Sdk: "nodejs", Version: "20"}, false},
+		"another plugin":             {Work{Status: Running, Operation: "install", Sdk: "go", Version: "22"}, false},
+		"a use, which installs none": {Work{Status: Running, Operation: "use", Sdk: "nodejs", Version: "22", Folder: "/p"}, false},
+		"an uninstall":               {Work{Status: Running, Operation: "uninstall", Sdk: "nodejs", Version: "22"}, false},
+	} {
+		if got := tool.Installs(c.work); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

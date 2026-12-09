@@ -119,15 +119,6 @@ export function bySource(sdks: OutsideSDK[], source: string): OutsideSDK[] {
   return filtered.filter((sdk) => sdk.installs.length > 0);
 }
 
-/**
- * How many SDKs of the computer vfox does not manage yet: the installs that it could link, those of plugins that are not
- * added among them, and what the plugins find on a computer with an older vfox+.
- */
-export function unmanagedCount(system: SystemSDKs | null): number {
-  if (system?.outside) return system.outside.reduce((all, sdk) => all + sdk.installs.filter(linkable).length, 0);
-  return (system?.plugins ?? []).reduce((all, plugin) => all + (plugin.found?.length ?? 0), 0);
-}
-
 /** The version name that linking an install asks for: the one that the computer proposes. */
 export function linkName(install: OutsideInstall): string {
   // The computer proposes none where every name that it would is taken: the version says what to try then.

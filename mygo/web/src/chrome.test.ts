@@ -17,10 +17,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Projects } from "./api";
 import { DESTINATIONS, destinationButton, documentTitle, initChrome, renderChrome } from "./chrome";
-import { bound, FakePage } from "./fake-page";
+import { bound, drawn, FakePage } from "./fake-page";
 import { setLang } from "./i18n";
+import { answerOf, asRead, project, storeOf } from "./notice-fixtures";
 import type { Route } from "./route";
-import { state } from "./state";
+import { emptyNotices, state } from "./state";
 import { cssRules, declarations } from "./style-sheet";
 
 vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
@@ -30,6 +31,7 @@ afterEach(() => {
   setLang("en");
   state.projects = null;
   state.route = { page: "overview" };
+  state.notices = emptyNotices();
 });
 
 // The mark that the navigation gives a destination, and the style of the mark, must be the same: the one moved to
@@ -48,6 +50,52 @@ describe("the destination that is open", () => {
     expect(of(current + " .pill .fill")).toMatchObject({ opacity: "1" });
     expect(of(current + " .pill .line")).toMatchObject({ opacity: "0" });
     expect(rules.flatMap((rule) => rule.selectors).filter((s) => s.startsWith(".dest[aria-current") && !s.startsWith(current))).toEqual([]);
+  });
+});
+
+// How many notices are new, on the icon of the overview, which says from every other page that something needs attention.
+describe("the badge of the overview", () => {
+  const flat = (part: unknown) => drawn(part).replace(/\s+/g, " ");
+  const overview = () => flat(destinationButton(DESTINATIONS[0], false));
+  const newOnes = (n: number) => Array.from({ length: n }, (_, i) => project("p" + i));
+
+  it("counts the notices that are new, and is named for assistive technology by how many", () => {
+    state.notices = storeOf([...newOnes(3), asRead(project("old"))]);
+    expect(overview()).toContain('<span class="badge" role="img" aria-label=3 new notices>3</span>');
+    state.notices = storeOf(newOnes(1));
+    expect(overview()).toContain("aria-label=1 new notice>1</span>");
+    setLang("zh");
+    expect(overview()).toContain("aria-label=1 项新通知>1</span>");
+  });
+
+  it("is on the icon, in the pill that the destination has, and in the name of the destination", () => {
+    state.notices = storeOf(newOnes(2));
+    expect(overview()).toMatch(/<span class="pill">.*<span class="badge".*<\/span><span class="lbl">Overview<\/span>/);
+  });
+
+  it("counts up to 99, and is none where nothing is new or the computer has not said", () => {
+    state.notices = storeOf(newOnes(120));
+    expect(overview()).toContain(">99</span>");
+    state.notices = storeOf([asRead(project("a"))]);
+    expect(overview()).not.toContain("badge");
+    state.notices = emptyNotices();
+    expect(overview()).not.toContain("badge");
+    state.notices = { ...emptyNotices(), old: true };
+    expect(overview()).not.toContain("badge");
+  });
+
+  it("is shown for a mark that waits, as the notices are", () => {
+    state.notices = storeOf(newOnes(2));
+    state.notices.marks.push({ ids: ["project:/work/p0"], read: true, at: "2026-12-09T10:00:00.000Z" });
+    expect(overview()).toContain(">1</span>");
+    state.notices.confirmed = answerOf([]);
+    state.notices.marks.length = 0;
+    expect(overview()).not.toContain("badge");
+  });
+
+  it("is on the overview and on no other destination", () => {
+    state.notices = storeOf(newOnes(2));
+    for (const destination of DESTINATIONS.slice(1)) expect(flat(destinationButton(destination, false)), destination.page).not.toContain("badge");
   });
 });
 
@@ -123,6 +171,7 @@ describe("the title of the document", () => {
       [{ page: "toolchain", sdk: null, download: false }, "Toolchain · vfox+"],
       [{ page: "settings" }, "Settings · vfox+"],
       [{ page: "tasks" }, "Tasks · vfox+"],
+      [{ page: "notices" }, "Notices · vfox+"],
       [{ page: "registry" }, "Plugins · vfox+"],
       [{ page: "system" }, "SDKs on this computer · vfox+"],
       [{ page: "toolchain", sdk: "golang", download: false }, "golang · vfox+"],
@@ -144,6 +193,7 @@ describe("the title of the document", () => {
     setLang("zh");
     expect(documentTitle({ page: "toolchain", sdk: null, download: false })).toBe("工具链 · vfox+");
     expect(documentTitle({ page: "tasks" })).toBe("任务 · vfox+");
+    expect(documentTitle({ page: "notices" })).toBe("通知 · vfox+");
   });
 
   // The frame is drawn again with every change of the state, so that the title follows the page, the language and the projects.

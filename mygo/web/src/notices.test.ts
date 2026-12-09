@@ -1,0 +1,528 @@
+/*
+ * Copyright 2026 Han Li and contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Notice, Project } from "./api";
+import { allBound, bound, drawn } from "./fake-page";
+import { openFinding } from "./findings";
+import { setLang } from "./i18n";
+import { adjacent, giveFocusBack, landing, markAllButton, markButton, noticeRow, noticesPage, reconcileNotices } from "./notices";
+import { markAllRead, markNotices } from "./notices-actions";
+import { answerOf, asRead, asResolved, found, NOW, project, system } from "./notice-fixtures";
+import { openProject } from "./project-actions";
+import { navigate } from "./router";
+import { forgetRows } from "./row-memory";
+import { emptyNotices, forgetEnvironmentData, state } from "./state";
+
+vi.mock("./notices-actions", () => ({ markNotices: vi.fn(), markAllRead: vi.fn(), onUndone: vi.fn() }));
+vi.mock("./project-actions", () => ({ openProject: vi.fn(), installMissing: vi.fn(), installing: vi.fn(() => false) }));
+vi.mock("./router", () => ({ navigate: vi.fn(), goBack: vi.fn() }));
+vi.mock("./findings", async (original) => ({ ...(await original<typeof import("./findings")>()), openFinding: vi.fn(), fixFinding: vi.fn() }));
+
+/** What a template says, on one line. */
+const flat = (part: unknown) => drawn(part).replace(/\s+/g, " ");
+
+// A project of the page, with a tool that installing puts right.
+const listed = (name: string, installable = true): Project =>
+  ({
+    path: "/work/" + name,
+    name,
+    source: "added",
+    loading: false,
+    file: true,
+    missing: 1,
+    // A version that is a path is one that vfox may not be asked to install: nothing that the page offers puts it right.
+    tools: [{ sdk: "nodejs", required: "22", plugin: true, ...(installable ? {} : { refused: "path" }) }],
+  }) as Project;
+
+const still = () => vi.stubGlobal("matchMedia", () => ({ matches: true }));
+
+beforeEach(() => {
+  still();
+  state.environment = "local";
+  forgetEnvironmentData();
+  state.projects = { projects: [listed("shop")], suggestions: [] };
+  state.route = { page: "overview" };
+  forgetRows();
+  vi.mocked(markNotices).mockClear();
+  vi.mocked(markAllRead).mockClear();
+  vi.mocked(navigate).mockClear();
+  vi.mocked(openProject).mockClear();
+  vi.mocked(openFinding).mockClear();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  setLang("en");
+  state.projects = null;
+});
+
+describe("the row of a notice on the overview", () => {
+  it("offers to install what a project misses, and marking it as read, which is named for the project", () => {
+    const row = flat(noticeRow(project("shop"), "overview", NOW));
+    expect(row).toContain("shop: 1 version is missing");
+    expect(row).toContain("<span>nodejs 22</span>");
+    expect(row).toContain('data-fill @click=>Install</button>');
+    expect(row).toContain("data-project=/work/shop");
+    expect(row).toContain('aria-label=Mark shop as read title=Mark as read');
+    expect(row).toContain("#i-mark-email-read");
+    // A press on the row opens the project, whose page it grows into.
+    expect(row).toContain("?data-container=true");
+    expect(row).not.toContain(" quiet");
+  });
+
+  it("shows where a project is open to be pressed where installing puts nothing right, with no button for it", () => {
+    state.projects = { projects: [listed("shop", false)], suggestions: [] };
+    const row = flat(noticeRow(project("shop"), "overview", NOW));
+    expect(row).not.toContain("data-fill");
+    expect(row).toContain("#i-chevron-right");
+    expect(row).toContain("data-mark=project:/work/shop");
+  });
+
+  it("is not pressable where the project was removed from the page, and offers nothing for it", () => {
+    state.projects = { projects: [], suggestions: [] };
+    const row = flat(noticeRow(project("shop"), "overview", NOW));
+    expect(row).not.toContain("rowopen");
+    expect(row).not.toContain("data-fill");
+    expect(row).not.toContain("#i-chevron-right");
+  });
+
+  it("has the SDKs of the system open their page, with the button that the page has had", () => {
+    const row = flat(noticeRow(system(3), "overview", NOW));
+    expect(row).toContain("3 SDKs not managed by vfox");
+    expect(row).toContain('?data-system=true');
+    expect(row).toContain('id="systemView"');
+    expect(row).toContain(">View</button>");
+    expect(row).toContain("#i-travel-explore");
+    (allBound(noticeRow(system(3), "overview", NOW), 'id="systemView"', "@click=")[0] as () => void)();
+    expect(navigate).toHaveBeenCalledWith({ page: "system" });
+  });
+
+  it("shows how bad a finding is, and what the application can do about it, with the avatar of its plugin", () => {
+    const row = flat(noticeRow(found(), "overview", NOW));
+    expect(row).toContain("data-finding=sdk.drift");
+    expect(row).toContain("flutter@3.47.7 changed");
+    expect(row).toContain("<span>Warning</span>");
+    expect(row).toContain("data-fix=flutter");
+    expect(row).toContain(">Reinstall</button>");
+    expect(row).toContain("<span>Fl</span>");
+    expect(row).toContain("aria-label=flutter@3.47.7 changed, Warning");
+  });
+
+  it("has no button for a finding that the application can do nothing about, and an icon where it is about no plugin", () => {
+    const row = flat(noticeRow(found({ id: "path.shadowed", sdk: "", version: "", action: "none", message: "another node comes first" }), "overview", NOW));
+    expect(row).not.toContain("data-fix");
+    expect(row).toContain("#i-health-and-safety");
+    expect(row).toContain("another node comes first");
+  });
+
+  it("says its words in the language of the page", () => {
+    setLang("zh");
+    const row = flat(noticeRow(project("shop", [["nodejs", "22"], ["golang", "1.27.0"]]), "overview", NOW));
+    expect(row).toContain("shop 缺少 2 个版本");
+    expect(row).toContain("nodejs 22、golang 1.27.0");
+    expect(row).toContain(">补齐</button>");
+    expect(row).toContain("aria-label=将 shop 标为已读 title=标为已读");
+  });
+
+  it("opens what it is about: the project, the page of the SDKs of the system, the details of the finding", () => {
+    const click = (notice: Notice) => bound(noticeRow(notice, "overview", NOW), 'class="rowopen"', "@click=") as (event: unknown) => void;
+    const from = { id: "row" };
+    click(project("shop"))({ currentTarget: from });
+    expect(openProject).toHaveBeenCalledWith("/work/shop", from);
+    click(system())({ currentTarget: from });
+    expect(navigate).toHaveBeenCalledWith({ page: "system" });
+    const one = found();
+    click(one)({ currentTarget: from });
+    expect(openFinding).toHaveBeenCalledWith(one.finding);
+  });
+});
+
+describe("the row of a notice on the page", () => {
+  it("says what it is and since when, in two texts of one line, and has the button that marks it as read where it is new", () => {
+    const row = flat(noticeRow(project("shop"), "page", NOW));
+    expect(row).toContain('<span class="muted t-body"><span>nodejs 22</span> · <span>First seen an hour ago</span></span>');
+    expect(row).toContain("aria-label=Mark shop as read");
+    // What the overview offers besides is not on the page.
+    expect(row).not.toContain("data-fill");
+    expect(row).not.toContain("systemView");
+    expect(row).not.toContain("data-fix");
+  });
+
+  it("has the SDKs of the system say only since when", () => {
+    expect(flat(noticeRow(system(), "page", NOW))).toContain('<span class="muted t-body"><span>First seen an hour ago</span></span>');
+  });
+
+  it("is quieter where it was read, and has the button that makes it new again", () => {
+    const row = flat(noticeRow(asRead(found()), "page", NOW));
+    expect(row).toContain("item linkrow notice finding quiet");
+    expect(row).toContain("<span>Read a minute ago</span>");
+    expect(row).toContain("aria-label=Mark flutter@3.47.7 changed as unread title=Mark as unread");
+    expect(row).toContain("#i-mark-email-unread");
+  });
+
+  it("is marked as done where it is resolved, with no button, and is pressable only for a project that is still there", () => {
+    const resolved = flat(noticeRow(asResolved(project("shop")), "page", NOW));
+    expect(resolved).toContain("<span>Resolved 2 days ago</span>");
+    expect(resolved).toContain("#i-task-alt");
+    expect(resolved).not.toContain("data-mark");
+    expect(resolved).toContain("rowopen");
+    for (const gone of [asResolved(found()), asResolved(system())]) expect(flat(noticeRow(gone, "page", NOW)), gone.id).not.toContain("rowopen");
+    expect(flat(noticeRow(asResolved(project("removed")), "page", NOW))).not.toContain("rowopen");
+  });
+});
+
+describe("the buttons that mark", () => {
+  it("mark the notice that they are in the row of, as read where it is new and as new again where it was read", () => {
+    vi.stubGlobal("document", { getElementById: () => null, querySelector: () => null });
+    const button = { focus: vi.fn(), closest: () => null } as unknown as HTMLElement;
+    const press = (notice: Notice, read: boolean) => (bound(markButton(notice, read), "<button", "@click=") as (event: unknown) => void)({ currentTarget: button });
+    press(project("shop"), true);
+    expect(markNotices).toHaveBeenLastCalledWith(["project:/work/shop"], true);
+    press(asRead(project("shop")), false);
+    expect(markNotices).toHaveBeenLastCalledWith(["project:/work/shop"], false);
+  });
+
+  it("have every notice that is new marked by the button of the header, and say so for assistive technology", () => {
+    vi.stubGlobal("document", { getElementById: () => null, querySelector: () => null });
+    const button = markAllButton("noticesMarkAll");
+    const markup = flat(button);
+    expect(markup).toContain('id=noticesMarkAll aria-label=Mark all as read title=Mark all as read');
+    expect(markup).toContain("#i-done-all");
+    (bound(button, "<button", "@click=") as (event: unknown) => void)({ currentTarget: { closest: () => null } });
+    expect(markAllRead).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The nodes of the page that the focus moves among, as the pages draw them: each row of a list, with its button.
+function listOf(...names: string[]) {
+  const make = (name: string, leaving = false) => ({ name, leaving, focus: vi.fn(), matches: () => true, tabIndex: 0 }) as unknown as HTMLElement & { name: string };
+  const marks = names.map((name) => make(name));
+  const scope = { querySelectorAll: () => marks };
+  const inside = (mark: HTMLElement) => Object.assign(mark, { closest: (selector: string) => (/attention|noticesPage/.test(selector) ? scope : null) });
+  marks.forEach(inside);
+  return marks;
+}
+
+describe("where the focus goes as a notice leaves", () => {
+  it("is the button of the next, else of the one before, and else the title of the section", () => {
+    const heading = { focus: vi.fn(), matches: () => false, tabIndex: 0 };
+    vi.stubGlobal("document", { getElementById: (id: string) => (id === "h-attention" ? heading : null), querySelector: () => null });
+    const marks = listOf("a", "b", "c");
+    expect(landing(marks[0])).toBe(marks[1]);
+    expect(landing(marks[1])).toBe(marks[2]);
+    expect(landing(marks[2])).toBe(marks[1]);
+    const only = listOf("a");
+    expect(landing(only[0])).toBe(heading);
+  });
+
+  it("is the title of the page where the notice is on the page of the notices, and nothing without a title", () => {
+    const title = { focus: vi.fn() };
+    vi.stubGlobal("document", { getElementById: () => null, querySelector: (selector: string) => (selector.includes(".pagetitle") ? title : null) });
+    const [only] = listOf("a");
+    Object.assign(only, { closest: (selector: string) => (/noticesPage/.test(selector) ? { querySelectorAll: () => [only] } : null) });
+    expect(landing(only)).toBe(title);
+    vi.stubGlobal("document", { getElementById: () => null, querySelector: () => null });
+    expect(landing(only)).toBeNull();
+  });
+
+  it("is told by the neighbours of an item, and none for one that is not among them", () => {
+    expect(adjacent(["a", "b", "c"], "b")).toBe("c");
+    expect(adjacent(["a", "b", "c"], "c")).toBe("b");
+    expect(adjacent(["a"], "a")).toBeNull();
+    expect(adjacent(["a", "b"], "x")).toBeNull();
+  });
+
+  it("is given to the next button as a mark is pressed, before the page is drawn again, and a title takes it for what is no stop of the Tab key", () => {
+    const heading = { focus: vi.fn(), matches: () => false, tabIndex: 0 };
+    vi.stubGlobal("document", { getElementById: () => heading, querySelector: () => null });
+    const [a, b] = listOf("a", "b");
+    (bound(markButton(project("shop"), true), "<button", "@click=") as (event: unknown) => void)({ currentTarget: a });
+    expect(b.focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(a.focus).not.toHaveBeenCalled();
+    // The last of them: the title, which is made a target of the focus first.
+    (bound(markAllButton("noticesMarkAll"), "<button", "@click=") as (event: unknown) => void)({ currentTarget: a });
+    expect(heading.tabIndex).toBe(-1);
+    expect(heading.focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it("goes back, after an undo, to the first notice that came back, and to the title where they leave again", () => {
+    const heading = { focus: vi.fn(), matches: () => false, tabIndex: 0 };
+    const buttons: Record<string, { focus: ReturnType<typeof vi.fn>; matches: () => boolean }> = {};
+    const query = vi.fn((selector: string) => {
+      if (selector.includes("h-attention")) return heading;
+      const named = /data-mark="(.*)"\]$/.exec(selector)?.[1];
+      return named ? (buttons[named.replace(/\\(["\\])/g, "$1")] ?? null) : null;
+    });
+    vi.stubGlobal("document", { querySelector: query });
+    buttons["project:/work/a"] = { focus: vi.fn(), matches: () => true };
+    buttons['project:/work/"b"'] = { focus: vi.fn(), matches: () => true };
+    giveFocusBack(["project:/work/none", 'project:/work/"b"', "project:/work/a"], false);
+    expect(buttons['project:/work/"b"'].focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(buttons["project:/work/a"].focus).not.toHaveBeenCalled();
+    giveFocusBack(["project:/work/a"], true);
+    expect(heading.focus).toHaveBeenCalledTimes(1);
+    // None of them there: the title.
+    giveFocusBack(["project:/work/none"], false);
+    expect(heading.focus).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the page of the notices", () => {
+  const withNotices = (...notices: Notice[]) => {
+    state.notices.confirmed = answerOf(notices);
+  };
+  const page = () => flat(noticesPage());
+
+  it("has a title and a line under it, a back button, and no button that marks while nothing is new", () => {
+    withNotices(asRead(project("shop")));
+    const markup = page();
+    expect(markup).toContain('<h1 class="pagetitle">Notices</h1>');
+    expect(markup).toContain("What needed your attention, and what became of it.");
+    expect(markup).toContain("id=noticesBack");
+    expect(markup).not.toContain("noticesPageMarkAll");
+  });
+
+  it("has the button that marks every notice as read while one is new", () => {
+    withNotices(project("shop"));
+    expect(page()).toContain("id=noticesPageMarkAll aria-label=Mark all as read");
+  });
+
+  it("groups the notices by where they stand, in this order, with the number of each and how a notice gets into it", () => {
+    withNotices(project("a"), project("b"), asRead(system()), asResolved(found()));
+    const markup = page();
+    const at = ["New · 2", "Read · 1", "Resolved · 1"].map((title) => markup.indexOf(title));
+    expect(at.every((index) => index > 0)).toBe(true);
+    expect([...at].sort((x, y) => x - y)).toEqual(at);
+    expect(markup).toContain("You marked these as read. They turn new again when there is news about them.");
+    expect(markup).toContain("These no longer need attention. They are kept for 30 days.");
+    expect((markup.match(/data-group=/g) ?? []).length).toBe(3);
+    expect((markup.match(/data-notice=/g) ?? []).length).toBe(4);
+  });
+
+  it("leaves out a group that has none, and has no note for the notices that are new", () => {
+    withNotices(project("a"));
+    const markup = page();
+    expect(markup).toContain("New · 1");
+    expect(markup).not.toContain("Read ·");
+    expect(markup).not.toContain("Resolved ·");
+    expect(markup).not.toContain('class="muted t-body note"');
+  });
+
+  it("folds the resolved ones under their title while another group has notices, and opens them where they are alone", () => {
+    withNotices(project("a"), asResolved(found()));
+    const folded = page();
+    expect(folded).toContain('id="noticesResolvedToggle" aria-expanded=false aria-controls="noticesResolvedList"');
+    expect(folded).toContain('class=fold id="noticesResolvedList"');
+    expect(folded).toContain("#i-keyboard-arrow-down");
+    // The note is folded with them.
+    expect(folded.indexOf("They are kept for 30 days")).toBeGreaterThan(folded.indexOf('id="noticesResolvedList"'));
+    withNotices(asResolved(found()), asResolved(project("a")));
+    const alone = page();
+    expect(alone).not.toContain("noticesResolvedToggle");
+    expect(alone).not.toContain("fold");
+    expect(alone).toContain("Resolved · 2");
+    expect(alone).toContain("These no longer need attention");
+  });
+
+  it("opens the resolved ones by a press on their title, and folds them again as the page is left", () => {
+    withNotices(project("a"), asResolved(found()));
+    const toggle = () => bound(noticesPage(), 'id="noticesResolvedToggle"', "@click=") as () => void;
+    toggle()();
+    const opened = page();
+    expect(opened).toContain('aria-expanded=true');
+    expect(opened).toContain('class=fold open id="noticesResolvedList"');
+    expect(opened).toContain("#i-keyboard-arrow-up");
+    state.route = { page: "overview" };
+    reconcileNotices();
+    expect(page()).toContain("aria-expanded=false");
+  });
+
+  it("says that the notices are being read, with a loading indicator and not an empty page, until the computer says them", () => {
+    state.notices = { ...emptyNotices(), loading: true };
+    const markup = page();
+    expect(markup).toContain('role="progressbar"');
+    expect(markup).not.toContain("Nothing has needed your attention yet");
+    expect(markup).not.toContain("data-group");
+  });
+
+  it("says that there is none, under an icon, where the computer has none", () => {
+    withNotices();
+    const markup = page();
+    expect(markup).toContain("Nothing has needed your attention yet");
+    expect(markup).toContain("Projects that miss versions, SDKs that vfox could take over and problems that vfox finds show up here, and stay for you to look back on.");
+    expect(markup).toContain("#i-notifications");
+    expect(markup).not.toContain("data-group");
+    setLang("zh");
+    expect(page()).toContain("还没有需要你处理的事项");
+  });
+
+  it("says that the computer could not give them, with what it said and a button that asks again", () => {
+    state.notices = { ...emptyNotices(), error: "The notices are broken." };
+    const markup = page();
+    expect(markup).toContain("Could not load the notices.");
+    expect(markup).toContain("The notices are broken.");
+    expect(markup).toContain('id="noticesRetry" ?disabled=false');
+    expect(markup).toContain(">Retry</button>");
+    expect(markup).toContain("state err");
+    // It asks once at a time: the button waits for the answer to the last time.
+    state.notices.loading = true;
+    expect(page()).toContain('id="noticesRetry" ?disabled=true');
+  });
+
+  it("says that the computer is old, which has no notices, and lists none", () => {
+    state.notices = { ...emptyNotices(), old: true };
+    const markup = page();
+    expect(markup).toContain("Update vfox+ on the computer to see its notices here.");
+    expect(markup).not.toContain("data-group");
+    setLang("zh");
+    expect(page()).toContain("在电脑上更新 vfox+ 后，才能在这里查看它的通知。");
+  });
+
+  it("shows a mark that waits for the computer as done, so that the notice has moved to the group that it is going to", () => {
+    withNotices(project("a"), project("b"));
+    state.notices.marks.push({ ids: ["project:/work/a"], read: true, at: new Date(NOW).toISOString() });
+    const markup = page();
+    expect(markup).toContain("New · 1");
+    expect(markup).toContain("Read · 1");
+  });
+});
+
+describe("the rows of the page that go and come", () => {
+  const timers: (() => void)[] = [];
+  beforeEach(() => {
+    timers.length = 0;
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("window", { setTimeout: (run: () => void) => timers.push(run), clearTimeout: () => {} });
+    vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: (name: string) => (name === "--sp-default-spatial-t" ? "487ms" : "") }));
+    vi.stubGlobal("document", { documentElement: {} });
+    state.notices.confirmed = answerOf([project("a"), project("b"), asRead(project("old"))]);
+    forgetRows();
+    flat(noticesPage());
+  });
+
+  it("fold away where a notice is marked, and grow where it goes to, while the others stay", () => {
+    state.notices.marks.push({ ids: ["project:/work/a"], read: true, at: new Date(NOW).toISOString() });
+    const markup = page();
+    // It is still in the group that it left, folding, and cannot be reached; it has come into the group that it went to, growing.
+    expect(markup).toMatch(/class=nrow leaving \?inert=true aria-hidden=true><div class="nclip"><div class=item linkrow notice data-notice=project:\/work\/a /);
+    expect(markup).toMatch(/class=nrow arriving \?inert=false aria-hidden=><div class="nclip"><div class=item linkrow notice quiet data-notice=project:\/work\/a /);
+    expect(markup).toMatch(/class=nrow \?inert=false aria-hidden=><div class="nclip"><div class=item linkrow notice data-notice=project:\/work\/b /);
+    expect(markup).toContain("New · 1");
+  });
+
+  it("are gone once the time of the fold is over, and the page is drawn again for it", () => {
+    state.notices.marks.push({ ids: ["project:/work/a"], read: true, at: new Date(NOW).toISOString() });
+    page();
+    expect(timers).toHaveLength(1);
+    timers[0]();
+    const after = page();
+    expect(after).not.toContain("leaving");
+    expect((after.match(/data-notice=project:\/work\/a /g) ?? []).length).toBe(1);
+  });
+
+  it("fold the group away as a whole where its last notice goes, and have the group that it goes to grow where there was none", () => {
+    state.notices.confirmed = answerOf([project("a")]);
+    forgetRows();
+    page();
+    state.notices.marks.push({ ids: ["project:/work/a"], read: true, at: new Date(NOW).toISOString() });
+    const markup = page();
+    expect(markup).toMatch(/class=nrow ngroup leaving \?inert=true aria-hidden=true>.*data-group=new/);
+    expect(markup).toMatch(/class=nrow ngroup arriving \?inert=false aria-hidden=>.*data-group=read/);
+    // The title of the group that goes still says what it said.
+    expect(markup).toContain("New · 1");
+  });
+
+  it("is drawn plainly, in place, for a person who asks for less motion", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    state.notices.marks.push({ ids: ["project:/work/a"], read: true, at: new Date(NOW).toISOString() });
+    const markup = page();
+    expect(markup).not.toContain("leaving");
+    expect(markup).not.toContain("arriving");
+    expect(timers).toHaveLength(0);
+  });
+
+  const page = () => flat(noticesPage());
+});
+
+describe("the times of the page", () => {
+  const timers: { run: () => void; wait: number }[] = [];
+  const cleared = vi.fn();
+  beforeEach(() => {
+    timers.length = 0;
+    cleared.mockClear();
+    vi.stubGlobal("window", { setTimeout: (run: () => void, wait: number) => timers.push({ run, wait }), clearTimeout: cleared });
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    state.route = { page: "notices" };
+    reconcileNotices();
+    timers.length = 0;
+    state.route = { page: "overview" };
+    reconcileNotices();
+    timers.length = 0;
+    cleared.mockClear();
+  });
+
+  const at = (seconds: number) => project("a", [["nodejs", "22"]], { first: new Date(NOW - seconds * 1000).toISOString() });
+
+  it("are drawn again when the next of them would say something else, by one timer for the page", () => {
+    state.notices.confirmed = answerOf([at(20), at(3000), at(600)]);
+    state.route = { page: "notices" };
+    reconcileNotices();
+    reconcileNotices();
+    reconcileNotices();
+    expect(timers.map((timer) => timer.wait)).toEqual([40_000]);
+  });
+
+  it("are drawn again at least every minute, and not more often than a second", () => {
+    state.route = { page: "notices" };
+    state.notices.confirmed = answerOf([{ ...at(0), first: new Date(NOW - 7 * 60 * 60 * 1000).toISOString() }]);
+    reconcileNotices();
+    expect(timers.map((timer) => timer.wait)).toEqual([60_000]);
+    timers.length = 0;
+    // The timer is spent, and the page asks again as it is drawn: it is drawn once the time is up.
+    state.notices.confirmed = answerOf([at(59.5)]);
+    reconcileNotices();
+    state.route = { page: "overview" };
+    reconcileNotices();
+    state.route = { page: "notices" };
+    reconcileNotices();
+    expect(timers.map((timer) => timer.wait)).toEqual([1_000]);
+  });
+
+  it("arm again after the page is drawn for them, and are none while the page has nothing to say how long ago of", () => {
+    state.route = { page: "notices" };
+    state.notices.confirmed = answerOf([]);
+    reconcileNotices();
+    expect(timers).toEqual([]);
+    state.notices.confirmed = answerOf([at(10)]);
+    reconcileNotices();
+    expect(timers).toHaveLength(1);
+    timers[0].run();
+    reconcileNotices();
+    expect(timers).toHaveLength(2);
+  });
+
+  it("stop with the page, which leaves no timer running", () => {
+    state.route = { page: "notices" };
+    state.notices.confirmed = answerOf([at(10)]);
+    reconcileNotices();
+    state.route = { page: "overview" };
+    reconcileNotices();
+    expect(cleared).toHaveBeenCalledTimes(1);
+    reconcileNotices();
+    expect(cleared).toHaveBeenCalledTimes(1);
+  });
+});

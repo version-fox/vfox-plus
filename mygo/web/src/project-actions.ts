@@ -16,8 +16,9 @@
 
 // What the pages ask the application to do with the projects.
 
-import { api, messageOf, showError, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
+import { api, messageOf, showError, snack, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
 import { loadProjects, loadTasks, reloadProjects } from "./data";
+import { t, tf } from "./i18n";
 import { installableTools, toolTask } from "./project-model";
 import { update } from "./render";
 import { navigate } from "./router";
@@ -108,15 +109,21 @@ export async function addProject(path: string): Promise<boolean> {
   return refusal === null;
 }
 
-/** Forgets a project that was added; its files stay. */
+/**
+ * Forgets a project that was added; its files stay. It asks nothing: a snack bar says that the project is gone, and has the
+ * button that puts it back, which the computer allows for a while (it takes the folder of a project that was removed lately), and
+ * which opens the project again.
+ */
 export async function removeProject(path: string): Promise<void> {
   const environment = state.environment;
+  const name = state.projects?.projects.find((project) => project.path === path)?.name ?? path;
   try {
     const projects = (await api("/api/projects?path=" + encodeURIComponent(path), { method: "DELETE" })) as Projects;
     if (environment !== state.environment) return;
     state.projects = projects;
     update();
     if (state.route.page === "projects" && state.route.project === path) navigate({ page: "projects", project: null }, { replace: true, back: true });
+    snack(tf("projectRemoved", { name }), t("actionUndo"), () => void addProject(path));
   } catch (error) {
     showError(messageOf(error));
     await loadProjects();

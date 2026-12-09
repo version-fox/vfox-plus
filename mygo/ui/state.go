@@ -40,6 +40,11 @@ type pageStates struct {
 
 	tasksList *mui.ScrollState
 
+	// noticesList is where the list of the page of the notices is scrolled to, and resolvedOpen whether that page lists the
+	// notices that do not need attention any more, which are folded away under their header while there are others.
+	noticesList  *mui.ScrollState
+	resolvedOpen *mui.Signal[bool]
+
 	// sshDetails is the SSH host whose page shows what ssh said, if one does.
 	sshDetails *mui.Signal[string]
 
@@ -48,9 +53,14 @@ type pageStates struct {
 	// moreShells is whether the overview shows the shells that the environment
 	// lacks, which are folded away at first.
 	moreShells *mui.Signal[bool]
-	// allFindings is whether the overview shows every finding of vfox, not only
-	// the first ones.
-	allFindings *mui.Signal[bool]
+	// allNotices is whether the overview lists every notice that is new, not only the first ones.
+	allNotices *mui.Signal[bool]
+	// markButtons are the buttons that the pages of the notices have that mark one, by the ID of the notice: the keyboard focus
+	// goes to the one of the next notice as the one that was pressed leaves its list, and markFallback is the element of the
+	// page where it goes when the list is empty then (the button of the header of the section of the overview that opens the
+	// page of all of them, the button back of that page). They are the main thread's.
+	markButtons  map[string]mui.Element
+	markFallback mui.Element
 
 	// systemSelected are the SDKs of the system that are selected, by their key.
 	systemSelected *mui.Signal[map[string]bool]
@@ -113,7 +123,8 @@ func newPageStates() pageStates {
 		sdksQuery: mui.NewSignal(""), sdksList: mui.NewScrollState(),
 		pluginsQuery: mui.NewSignal(""), pluginsFilter: mui.NewSignal(""), pluginsList: mui.NewScrollState(),
 		tasksList: mui.NewScrollState(), sshDetails: mui.NewSignal(""),
-		openShell: mui.NewSignal(""), moreShells: mui.NewSignal(false), allFindings: mui.NewSignal(false),
+		noticesList: mui.NewScrollState(), resolvedOpen: mui.NewSignal(false), markButtons: map[string]mui.Element{},
+		openShell: mui.NewSignal(""), moreShells: mui.NewSignal(false), allNotices: mui.NewSignal(false),
 		systemSelected: mui.NewSignalFunc[map[string]bool](nil, maps.Equal), systemSource: mui.NewSignal(""),
 		systemAllSources: mui.NewSignal(false),
 		environmentText:  mui.NewSignal(""), environmentError: mui.NewSignal(""),
@@ -140,6 +151,10 @@ func (a *App) resetEnvironmentPages() {
 	p.pluginsList = mui.NewScrollState()
 	p.openShell.Set("")
 	p.moreShells.Set(false)
+	// The notices are those of the environment: the other has its own, which it lists from the top.
+	p.allNotices.Set(false)
+	p.resolvedOpen.Set(false)
+	p.noticesList = mui.NewScrollState()
 	p.systemSelected.Set(nil)
 	p.systemSource.Set("")
 	p.systemAllSources.Set(false)

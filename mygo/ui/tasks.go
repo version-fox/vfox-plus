@@ -15,7 +15,6 @@
 package ui
 
 import (
-	"math"
 	"slices"
 	"strings"
 
@@ -167,28 +166,12 @@ func (a *App) taskLeading(k kit.Ctx, id int) {
 	})
 }
 
-// taskStatusText says how a task stands, in the row of the task. A binding follows it.
+// taskStatusText says how a task stands, in the row of the task, as the web interface and the phone say it: where it runs, how it stands,
+// how far it has come while it runs, and what vfox said of a failure (pages.TaskInfo.StatusLine). A binding follows it.
 func (a *App) taskStatusText(task taskView) string {
-	var text string
-	switch task.Status {
-	case state.TaskQueued:
-		text = a.T("taskStatusQueued")
-	case state.TaskRunning:
-		text = a.T("taskStatusRunning")
-		if task.HasProgress {
-			text = a.T("taskDownloading", "percent", int(math.Round(task.Progress*100)))
-		}
-	case state.TaskSucceeded:
-		text = a.T("taskStatusSucceeded")
-	case state.TaskFailed:
-		text = a.T("taskStatusFailed") + " · " + task.Error
-	default:
-		text = a.T("taskStatusCancelled")
-	}
-	if place := a.taskPlace(task.Environment); place != "" {
-		text = place + " · " + text
-	}
-	return text
+	about := a.taskInfo(task)
+	about.Place = a.taskPlace(task.Environment)
+	return about.StatusLine(a.T)
 }
 
 // taskRow is a task: what it does, how far it is, and its output. position is where it sits in its list.

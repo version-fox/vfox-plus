@@ -105,8 +105,9 @@ func TestATaskOpensItsOutputAndCanBeCancelled(t *testing.T) {
 	}
 	tsWaitCall(t, tt, f, "POST /api/tasks/4/cancel")
 	tsWaitText(t, tt, "Retry")
-	if !tsHas(tt, "Cancelled · 50%") {
-		t.Errorf("the cancelled task is not shown as cancelled, with its progress; the frame shows %q", tt.Texts())
+	// A task that was cancelled says that it was, and no percentage: the percentage is how far a task that runs has come.
+	if !tsHas(tt, "Cancelled") || tsHas(tt, "Cancelled · 50%") {
+		t.Errorf("the cancelled task is not shown as cancelled; the frame shows %q", tt.Texts())
 	}
 }
 
@@ -140,7 +141,7 @@ func TestTheTaskPageShowsTheNewestLinesAndTheFullLog(t *testing.T) {
 	root, tt := tasksWindow(t, f)
 	root.App().Push(app.Page{Kind: app.PageTask, Name: "4"})
 	tsWaitText(t, tt, "Install and use go@1.24")
-	tsWaitText(t, tt, "Failed")
+	tsWaitText(t, tt, "Failed · disk full")
 	tsShot(t, tt, "task-page")
 	if err := tt.Click("Full log"); err != nil {
 		t.Fatalf("Click(Full log): %v", err)
@@ -176,7 +177,7 @@ func TestAFinishedTaskIsAnnouncedOnAnyTab(t *testing.T) {
 	tsWaitUntil(t, tt, "the window to record the running task", func() bool { return root.watch.looked })
 	f.tsSetStatus(9, remote.TaskFailed)
 	root.Service().Refresh()
-	tsWaitText(t, tt, "Task failed.")
+	tsWaitText(t, tt, "Install node@20 failed")
 	if tab := root.App().Tab(); tab != app.TabOverview {
 		t.Errorf("the message was shown with the window on tab %v, want the overview", tab)
 	}
@@ -190,7 +191,7 @@ func TestAFinishedTaskIsAnnouncedOnce(t *testing.T) {
 	tsWaitUntil(t, tt, "the window to record the running task", func() bool { return root.watch.looked })
 	f.tsSetStatus(9, remote.TaskSucceeded)
 	root.Service().Refresh()
-	tsWaitText(t, tt, "Task succeeded.")
+	tsWaitText(t, tt, "Install node@20: done")
 }
 
 // A task that the list has for the first time after the phone has read it once may have ended
@@ -207,7 +208,8 @@ func TestATaskThatIsNewAndHasEndedAlreadyIsAnnouncedOnce(t *testing.T) {
 	failed.ErrorMessage = "no such version"
 	f.tsSetTasks(failed)
 	root.Service().Refresh()
-	tsWaitText(t, tt, "no such version")
+	// The message names the task and says why it failed; the list of recent tasks says it too, in its own words.
+	tsWaitText(t, tt, "Install node@20 failed\nno such version")
 	if tab := root.App().Tab(); tab != app.TabOverview {
 		t.Errorf("the message was shown with the window on tab %v, want the overview", tab)
 	}
@@ -220,13 +222,13 @@ func TestATaskThatIsNewAndHasEndedAlreadyIsAnnouncedOnce(t *testing.T) {
 	root.Service().Refresh()
 	tsWaitUntil(t, tt, "the window to look at the list again", func() bool { return len(root.watch.seen) == 2 })
 	tsSettle(tt)
-	if tsHas(tt, "no such version") {
+	if tsHas(tt, "Install node@20 failed\nno such version") {
 		t.Errorf("the failure of a task that was announced is said again: %q", tt.Texts())
 	}
 	f.tsSetStatus(2, remote.TaskSucceeded)
 	root.Service().Refresh()
-	tsWaitText(t, tt, "Task succeeded.")
-	if tsHas(tt, "no such version") {
+	tsWaitText(t, tt, "Install deno@2: done")
+	if tsHas(tt, "Install node@20 failed\nno such version") {
 		t.Errorf("the failure of the first task is said with the end of the second: %q", tt.Texts())
 	}
 }
@@ -253,7 +255,7 @@ func TestATaskOfANewComputerIsNotTheEndOfOneOfTheOld(t *testing.T) {
 	envClick(t, tt, "Trust and pair")
 	pairWaitFor(t, tt, "Install nodejs@22.0.0")
 	tt.Frame()
-	if said := i18n.TextIn(i18n.English, "phoneTaskSucceeded"); hasText(tt, said) {
+	if said := "Install nodejs@22.0.0: done"; hasText(tt, said) {
 		t.Errorf("the task of the new computer that ended long ago is said to have ended: %q", tt.Texts())
 	}
 }

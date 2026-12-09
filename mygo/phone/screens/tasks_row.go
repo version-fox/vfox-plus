@@ -56,11 +56,7 @@ func (r *Root) taskRow(k kit.Ctx, id int, position func() kit.Position, place fu
 	turn := k.Animate(func() float32 { return kit.Flag(open.Get()) }, kit.FastSpatial)
 	status := func() string {
 		t := task.Get()
-		status := taskStatusText(t)
-		if place := places(t); place != "" {
-			status = place + " · " + status
-		}
-		return status
+		return taskLine(t, places(t))
 	}
 	statusColor := func() kit.Color {
 		if task.Get().Status == remote.TaskFailed {

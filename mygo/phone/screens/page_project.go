@@ -123,7 +123,7 @@ func (r *Root) projectHeader(k kit.Ctx, project func() remote.Project) {
 						ID: "projectMenu", Icon: "more", Tooltip: tr("phoneActions"),
 						Menu: []kit.MenuItem{{
 							Label: tr("projectsRemove"), Icon: "close",
-							OnClick: func() { r.confirmRemoveProject(shown.Path) },
+							OnClick: func() { r.removeProject(shown.Path) },
 						}},
 					}
 				})
@@ -144,7 +144,7 @@ func (r *Root) projectError(k kit.Ctx, project func() remote.Project) {
 				kit.Button(k, func() kit.ButtonSpec {
 					return kit.ButtonSpec{
 						ID: "projectRemove", Kind: kit.TonalButton, Label: tr("projectsRemove"), Icon: "close",
-						OnClick: func() { r.confirmRemoveProject(path) },
+						OnClick: func() { r.removeProject(path) },
 					}
 				})
 			})
@@ -158,13 +158,13 @@ func (r *Root) projectError(k kit.Ctx, project func() remote.Project) {
 // them (pages.ToolList), and the button that adds a tool.
 func (r *Root) projectTools(k kit.Ctx, project func() remote.Project) {
 	path := ui.Untrack(project).Path
-	ui.Show(func() bool { count, _ := r.installable(project()); return count > 0 }, func() {
+	ui.Show(func() bool { return r.installState(project()).Offered() }, func() {
 		ui.Row().Children(func() {
 			kit.Button(k, func() kit.ButtonSpec {
-				count, installing := r.installable(project())
+				state := r.installState(project())
 				return kit.ButtonSpec{
-					ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Disabled: installing == count,
-					Label:   tr("projectsInstallMissing", "count", count),
+					ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Disabled: state.Idle(),
+					Label:   tr("projectsInstallMissing", "count", state.Count),
 					OnClick: func() { r.installProject(ui.Untrack(project), "") },
 				}
 			})

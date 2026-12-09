@@ -98,18 +98,29 @@ func (r *Root) openAddProject() {
 	})
 }
 
-// confirmRemoveProject asks before a project is removed from the list, whose files
-// stay, and closes its page.
-func (r *Root) confirmRemoveProject(path string) {
-	r.confirmDialog(r.env, "removeProject/"+path, "close", msg("projectsRemove"), msg("phoneFilesStay"),
-		msg("phoneProjectRemove"), false, func() {
-			r.Do(func(ctx context.Context) error {
-				return r.service.RemoveProject(ctx, path)
-			}, "")
-			if top, ok := r.app.Top(); ok && top.Kind == app.PageProject && top.Name == path {
-				r.app.Pop()
-			}
+// removeProject forgets a project that was added, whose files stay, and closes its page. It asks nothing: a snack bar says that the project was
+// removed, with the button that puts it back (the computer remembers the project for a while, and adds it again where the undo was
+// started: see Service.AddProjectAt).
+func (r *Root) removeProject(path string) {
+	place := r.service.Place()
+	name := folderName(path)
+	r.Do(func(ctx context.Context) error {
+		if err := r.service.RemoveProject(ctx, path); err != nil {
+			return err
+		}
+		r.later(func() {
+			r.env.ShowSnackbar(kit.Snack{
+				Text: once("projectsRemoved", "name", name), Action: once("actionUndo"),
+				OnAction: func() {
+					r.Do(func(ctx context.Context) error { return r.service.AddProjectAt(ctx, place, path) }, "")
+				},
+			})
 		})
+		return nil
+	}, "")
+	if top, ok := r.app.Top(); ok && top.Kind == app.PageProject && top.Name == path {
+		r.app.Pop()
+	}
 }
 
 // addToolForm is what the dialog that adds a tool keeps while it is open: the plugin

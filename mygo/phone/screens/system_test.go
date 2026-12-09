@@ -320,7 +320,7 @@ func TestAnOlderComputerHasNoPageOfItsSDKs(t *testing.T) {
 	fd := newPairDesktop(t)
 	tt := overviewPaired(t, fd)
 	pairWaitFor(t, tt, "Use the versions in a terminal")
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "doctorNoProblems"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "noticesNothing"))
 	settle(tt)
 	if hasText(tt, "View") || hasText(tt, "Terminals") {
 		t.Errorf("the overview offers what the computer cannot say: %q", tt.Texts())

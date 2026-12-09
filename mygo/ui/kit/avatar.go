@@ -90,6 +90,9 @@ const (
 	SeverityWarning
 	// SeverityError is what is wrong: the error role.
 	SeverityError
+	// SeverityResolved is what was wrong and is not any more: the check mark, in the primary role. It is no severity of
+	// what is wrong, and the item that has it is the quietest of a list; it is last so that the others keep their values.
+	SeverityResolved
 )
 
 // badge is the icon of a severity and the colour that it is drawn in.
@@ -102,6 +105,8 @@ func (sv Severity) badge() (icon string, colour Color) {
 		return "warning", cs.Tertiary
 	case SeverityError:
 		return "error", cs.Error
+	case SeverityResolved:
+		return "succeeded", cs.Primary
 	}
 	return "", Color{}
 }

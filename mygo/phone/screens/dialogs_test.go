@@ -128,10 +128,7 @@ func TestEveryDialogClosesWithItsEnvironment(t *testing.T) {
 		},
 		"plugin source": func(r *Root) { r.pluginsOpenAdd(r.env) },
 		"add project":   func(r *Root) { r.openAddProject() },
-		"remove project": func(r *Root) {
-			r.confirmRemoveProject("/work/app")
-		},
-		"add tool": func(r *Root) { r.openAddTool("/work/app") },
+		"add tool":      func(r *Root) { r.openAddTool("/work/app") },
 		"link selected": func(r *Root) {
 			r.confirmLinkSelected(r.env, []systemPick{pick}, func() {})
 		},

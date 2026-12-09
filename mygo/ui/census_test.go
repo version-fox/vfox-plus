@@ -261,6 +261,57 @@ var censusScenes = []censusScene{
 		ta.until("what the plugins find", func() bool { return ta.text("5 SDKs not managed by vfox") })
 		ta.settle()
 	}},
+	// The notices (docs/en/dev/ui-spec.md#notices): the overview of a machine that has twelve of them that are new, which lists five
+	// and offers the rest, and lists all twelve; what it says when what is new was all read (the snack bar that a mark shows is the unit tests': it stays at the foot of a window as tall as a page); the page of all of them, with the three
+	// groups, the one of those that are resolved folded under its title and opened; and what the page says where there are none, and
+	// where the health check of vfox failed and nothing is known.
+	{name: "notices-overview", official: true, tall: true, reach: func(ta *testApp) { ta.officialReady() }},
+	{name: "notices-overview-all", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.showAllNew("12")
+	}},
+	{name: "notices-overview-read", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.app.model().Notices.ReadAll()
+		ta.settle()
+	}},
+	{name: "notices-page", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.threeGroups()
+		ta.openNotices()
+	}},
+	{name: "notices-page-resolved", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.threeGroups()
+		ta.openNotices()
+		ta.reveal(kit.RoleButton, "Resolved · 2")
+		ta.button("Resolved · 2")
+		ta.tester.MoveTo(mui.Point{X: -1, Y: -1})
+		ta.settle()
+	}},
+	{name: "notices-page-only-resolved", projects: true, reach: func(ta *testApp) {
+		folder := censusProject(ta.t)
+		ta.button("Projects")
+		ta.addProject(folder)
+		model := ta.app.model()
+		ta.until("the notice", func() bool { model.Notices.Refresh(); return model.Notices.Snapshot().Unread == 1 })
+		model.Projects.Remove(folder)
+		model.Notices.Refresh()
+		ta.app.showNotices()
+		ta.settle()
+	}},
+	{name: "notices-page-empty", reach: func(ta *testApp) {
+		ta.app.model().Notices.Refresh()
+		ta.app.showNotices()
+		ta.settle()
+	}},
+	{name: "notices-page-failed", reach: func(ta *testApp) {
+		ta.runner.On("doctor --json", core.ProcessOutput{ExitCode: 2, Stderr: "doctor: it broke"})
+		<-ta.app.model().Doctor.Load()
+		ta.app.model().Notices.Refresh()
+		ta.app.showNotices()
+		ta.settle()
+	}},
 	{name: "system", system: true, tall: true, reach: func(ta *testApp) { ta.openSystem() }},
 	{name: "system-link-selected", system: true, modal: true, reach: func(ta *testApp) {
 		ta.openSystem()
@@ -933,6 +984,10 @@ func (ta *testApp) loaded() {
 			quiet = 0
 			return false
 		}
+		// The notices read what the lists hold a moment after the lists tell of it, so that a burst is one reading: the screen is
+		// taken once they did, as the badge and the rows that they give the overview would else come between its image and its
+		// widgets, which are read one after the other.
+		ta.app.model().Notices.Refresh()
 		quiet++
 		return quiet >= 2
 	})

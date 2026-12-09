@@ -36,6 +36,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
@@ -110,10 +111,14 @@ type desktop struct {
 	// "environment version".
 	installers map[string]remote.Installer
 	installs   []string
-	streams    int
-	opened     int
-	cut        chan struct{}
-	releases   []func()
+	// journals are the notices of the computer and of every environment, by the ID of the environment, empty for the
+	// computer, and marks the bodies of the requests that mark them, in the order in which they arrived (see notices_desktop_test.go).
+	journals map[string]*notice.Journal
+	marks    []string
+	streams  int
+	opened   int
+	cut      chan struct{}
+	releases []func()
 }
 
 // newDesktop starts a computer with one failed task, and a configuration of one key.
@@ -145,6 +150,7 @@ func newDesktop(t *testing.T) *desktop {
 		carried:   map[string][]string{},
 		abandoned: map[string]int{},
 		cut:       make(chan struct{}),
+		journals:  map[string]*notice.Journal{},
 
 		inventories: map[string]remote.VfoxStatus{},
 		projects: remote.Projects{
@@ -471,6 +477,8 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case "GET api/doctor":
 		writeJSON(w, http.StatusOK, remote.DoctorReport{OK: true, Findings: []remote.DoctorFinding{}})
+	case "GET api/notices", "POST api/notices":
+		d.serveNotices(w, r, "")
 	case "GET api/scene":
 		writeJSON(w, http.StatusOK, scene.Scene{Map: scene.Map{Nodes: []scene.Node{{ID: "global", Kind: scene.KindGlobal}}}})
 	case "GET api/projects":
@@ -551,6 +559,8 @@ func (d *desktop) environmentRoute(w http.ResponseWriter, r *http.Request, parts
 		writeJSON(w, http.StatusOK, remote.AppSettings{VfoxExecutable: "/opt/" + parts[0], ExtraEnvironment: map[string]string{}})
 	case len(parts) == 2 && parts[1] == "tasks" && r.Method == http.MethodPost:
 		d.startTask(w, r)
+	case len(parts) == 2 && parts[1] == "notices":
+		d.serveNotices(w, r, parts[0])
 	case len(parts) == 2 && parts[1] == "projects" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, remote.Projects{Projects: []remote.Project{{Path: "/in/" + parts[0], Name: parts[0]}}, Suggestions: []string{}})
 	default:

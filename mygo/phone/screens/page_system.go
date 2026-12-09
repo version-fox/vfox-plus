@@ -35,6 +35,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -324,12 +325,14 @@ func (r *Root) systemFound(k kit.Ctx, value func() remote.System, links func() [
 // confirmLinkAll asks whether everything found is to be linked, and queues the
 // links.
 func (r *Root) confirmLinkAll(env *kit.Env, links []remote.TaskRequest) {
-	lines := make([]string, len(links))
+	// Each link is of a plugin that is added, which is why the plan adds none (pages.PlanLinks).
+	linking := make([]pages.LinkPick, len(links))
 	for i, link := range links {
-		lines[i] = link.Sdk + "@" + link.Version + " ← " + link.Path
+		linking[i] = pages.LinkPick{Plugin: link.Sdk, Added: true, Name: link.Version, Path: link.Path}
 	}
-	r.confirmDialog(env, "linkAll", "link", msg("systemLinkTitle", "count", len(links)),
-		func() string { return tr("systemLinkBody") + "\n\n" + strings.Join(lines, "\n") }, msg("linkConfirm"), false, func() {
+	plan := pages.PlanLinks(linking)
+	r.confirmDialog(env, "linkAll", "link", func() string { return plan.Title(tr) },
+		func() string { return plan.Body(tr) }, msg("linkConfirm"), false, func() {
 			for _, link := range links {
 				r.queueTask(link)
 			}
