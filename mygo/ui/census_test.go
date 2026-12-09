@@ -356,13 +356,13 @@ var censusScenes = []censusScene{
 	}},
 	{name: "finding-drift", system: true, modal: true, reach: func(ta *testApp) {
 		ta.until("the report", func() bool { return ta.app.model().Doctor.HasValue() })
-		ta.settle()
+		ta.noticesRead()
 		ta.reveal(kit.RoleListItem, "flutter@system changed")
 		ta.item("flutter@system changed")
 	}},
 	{name: "finding-unlink", system: true, modal: true, reach: func(ta *testApp) {
 		ta.until("the report", func() bool { return ta.app.model().Doctor.HasValue() })
-		ta.settle()
+		ta.noticesRead()
 		ta.reveal(kit.RoleButton, "Unlink")
 		ta.button("Unlink")
 	}},

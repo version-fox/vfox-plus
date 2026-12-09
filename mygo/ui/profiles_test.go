@@ -84,12 +84,16 @@ func (ta *testApp) openPlugin(plugin string) {
 	ta.item(plugin)
 }
 
-// openAvailable opens the details of a plugin and the versions to download, which it waits for.
+// openAvailable opens the details of a plugin and the versions to download, which it waits for: for the controller to have them,
+// and then for the page to show them, which it does a moment after, as what the controller tells goes through the main thread.
 func (ta *testApp) openAvailable(plugin string) {
 	ta.t.Helper()
 	ta.openPlugin(plugin)
 	ta.button("Add version")
 	ta.until("the versions", func() bool { return ta.app.detailFor(plugin).controller.Versions.HasValue() })
+	ta.until("the page to show them", func() bool {
+		return !ta.text(ta.app.T("availableLoading")) && !ta.text(ta.app.T("availableLoadingEverything"))
+	})
 	ta.settle()
 }
 

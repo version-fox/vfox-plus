@@ -58,8 +58,15 @@ func (ta *testApp) officialReady() {
 		}
 		return true
 	})
-	// The notices read the sources a moment after they tell of a change, so that a burst is one reading: a test that has what it
-	// waited for read does not wait for that moment.
-	model.Notices.Refresh()
+	ta.noticesRead()
+}
+
+// noticesRead has the notices read the sources now, and draws what they say. They read them a moment after the sources tell of a
+// change (state.noticeSettle: real time, so that a burst is one reading), and a test that has what it waited for does not wait for
+// that moment: the frames of a test take so little that a scene may have ended by then, as the census of the widest fonts did on a
+// fast machine.
+func (ta *testApp) noticesRead() {
+	ta.t.Helper()
+	ta.app.model().Notices.Refresh()
 	ta.settle()
 }
