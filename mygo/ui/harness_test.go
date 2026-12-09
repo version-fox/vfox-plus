@@ -82,6 +82,8 @@ type recorder struct {
 	pagedOut atomic.Int32
 	// freed counts the times that the application freed the memory of the frames.
 	freed atomic.Int32
+	// unmapped counts the times that the application took the pages of its files out of its page tables.
+	unmapped atomic.Int32
 	// locales are the languages that the application told the toolkit, in order, and
 	// localesMu guards them.
 	localesMu sync.Mutex
@@ -402,6 +404,7 @@ func newTestAppIn(t *testing.T, home, goos, locale string, runner *testsupport.F
 		quit:       func() { recording.quits++ },
 		pageOut:    func() { recording.pagedOut.Add(1) },
 		freeMemory: func() { recording.freed.Add(1) },
+		unmapFiles: func() { recording.unmapped.Add(1) },
 		main:       func(f func()) { recording.main <- f },
 		// The toolkit draws the text of the window in the language that it is told, English
 		// where it follows the system, which is that of the tests.

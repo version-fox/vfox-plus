@@ -1082,6 +1082,69 @@ func TestTheMemoryOfTheFramesIsFreedOnceTheWindowRests(t *testing.T) {
 	}
 }
 
+// The files are unmapped once the window has had settleDelay to start up, where the frames of the overview go on, and
+// again where the window rests: what it ran when it started is not run again, and what it runs later is mapped again.
+func TestTheFilesAreUnmappedOnceTheWindowHasStartedUpAndWhereItRests(t *testing.T) {
+	previous, previousRest := settleDelay, restDelay
+	settleDelay, restDelay = 300*time.Millisecond, time.Hour
+	t.Cleanup(func() { settleDelay, restDelay = previous, previousRest })
+	ta := defaultApp(t)
+	ta.frame()
+	if got := ta.desktop.unmapped.Load(); got != 0 {
+		t.Fatalf("unmapped %d times in the first frame: the window has not started up", got)
+	}
+	// Frames that come on and on, as the water of the map draws them, do not put it off or make it more.
+	for i := range 10 {
+		time.Sleep(settleDelay / 4)
+		ta.tester.Resize(ta.width-float32(i%2+1), ta.height)
+		ta.frame()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for ta.desktop.unmapped.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(2 * settleDelay)
+	if got := ta.desktop.unmapped.Load(); got != 1 {
+		t.Fatalf("unmapped %d times while the window drew frames, want once", got)
+	}
+	if got := ta.desktop.freed.Load(); got != 0 {
+		t.Errorf("freed the heaps %d times while the window drew frames", got)
+	}
+
+	// Where it rests, the files that the frames ran go with the heaps.
+	ta.app.rested()
+	if unmapped, freed := ta.desktop.unmapped.Load(), ta.desktop.freed.Load(); unmapped != 2 || freed != 1 {
+		t.Errorf("a window at rest unmapped %d times and freed %d, want 2 and 1", unmapped, freed)
+	}
+}
+
+// A window that opens after the one before went, in the lightweight mode, starts up and unmaps the files as well.
+func TestTheFilesAreUnmappedOnceAgainForAWindowThatOpensAgain(t *testing.T) {
+	previous, previousRest, previousPageOut := settleDelay, restDelay, pageOutDelay
+	settleDelay, restDelay, pageOutDelay = 200*time.Millisecond, time.Hour, time.Hour
+	t.Cleanup(func() { settleDelay, restDelay, pageOutDelay = previous, previousRest, previousPageOut })
+	ta := lightweightApp(t)
+	waitFor := func(count int32) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for ta.desktop.unmapped.Load() < count && time.Now().Before(deadline) {
+			ta.frame()
+			time.Sleep(5 * time.Millisecond)
+		}
+		time.Sleep(2 * settleDelay)
+		if got := ta.desktop.unmapped.Load(); got != count {
+			t.Fatalf("unmapped %d times, want %d", got, count)
+		}
+	}
+	waitFor(1)
+	ta.app.windowsClosed()
+	if got := ta.desktop.unmapped.Load(); got != 1 {
+		t.Fatalf("unmapped %d times as the window closed, want no more", got)
+	}
+	ta.app.showWindow()
+	waitFor(2)
+}
+
 func TestTheVersionOfTheApplicationIsTheOneInTheVersionFile(t *testing.T) {
 	content, err := os.ReadFile("../VERSION")
 	if err != nil {

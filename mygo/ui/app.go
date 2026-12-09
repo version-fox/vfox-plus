@@ -89,6 +89,9 @@ type desktop struct {
 	pageOut func()
 	// freeMemory returns to the system the memory that the application holds and does not use.
 	freeMemory func()
+	// unmapFiles takes the pages of the files that the process maps out of its page tables: what a start ran
+	// once is not counted to the application any more, and what runs again is mapped from the page cache.
+	unmapFiles func()
 	// main has f run on the main thread once the application is ready, without waiting for it.
 	main func(f func())
 	// openURL opens a web address in the browser of the user.
@@ -162,6 +165,9 @@ type App struct {
 	trim *time.Timer
 	// rest is the timer that frees the memory of the frames once none has been drawn for a while.
 	rest *time.Timer
+	// settle is the timer that unmaps the files once the window has had settleDelay to start up, set by the
+	// first frame of a window and reset when it goes.
+	settle *time.Timer
 	// released is true while the application runs without its window, when the work that
 	// is meant for the window is dropped.
 	released bool
@@ -208,6 +214,7 @@ func New(options Options) (*App, error) {
 		newTray:    newNativeTray,
 		pageOut:    func() { pageOutFiles() },
 		freeMemory: freeMemory,
+		unmapFiles: func() { unmapFiles() },
 		main:       mygo.App.WhenReady,
 		setLocale:  mygo.App.SetLocale,
 	}
@@ -395,6 +402,10 @@ func (a *App) releaseWindow() {
 	a.released = true
 	a.pending = nil
 	a.ctx = nil
+	if a.settle != nil {
+		a.settle.Stop()
+		a.settle = nil
+	}
 	a.mu.Unlock()
 	// What the window showed of the state stays as it was for what of the window is left until it goes, and follows nothing.
 	if a.mirror != nil {
@@ -515,6 +526,11 @@ func (a *App) trimWhileDrawing() {
 // drawing left behind.
 var restDelay = 2 * time.Second
 
+// settleDelay is how long the first frames of a window have to start it up before the application unmaps the files: the
+// code that the start ran once is run no more. The page of the overview has been built and drawn by then, as it is in a
+// second or two on a machine of today, and what is run later is mapped again from the page cache.
+var settleDelay = 2 * time.Second
+
 // freeMemory returns to the system what the heaps of the process hold and do not use: the garbage
 // of the heap of Go, and the pages that the heap of C keeps of what was freed (trimCHeap).
 func freeMemory() {
@@ -528,14 +544,27 @@ func freeMemory() {
 // it only when the heap grows again, which a window at rest does not make it do, and glibc keeps
 // the room of the textures of the frames (trimCHeap), so what an animation grew them by stays
 // resident (docs/en/dev/memory.md).
+//
+// The first frame of a window also sets the time after which the files are unmapped, once (settleDelay): the overview
+// draws the water of its map for a while, and its window does not rest then.
 func (a *App) restAfterFrames() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.settle == nil && !a.released {
+		a.settle = time.AfterFunc(settleDelay, a.desktop.unmapFiles)
+	}
 	if a.rest == nil {
-		a.rest = time.AfterFunc(restDelay, a.desktop.freeMemory)
+		a.rest = time.AfterFunc(restDelay, a.rested)
 		return
 	}
 	a.rest.Reset(restDelay)
+}
+
+// rested gives back what a window that has drawn no frame for a while does not use: the pages of the files that it ran,
+// before the garbage that reading them leaves, and then the heaps.
+func (a *App) rested() {
+	a.desktop.unmapFiles()
+	a.desktop.freeMemory()
 }
 
 // view makes the window, once, as it opens: the shell, the dialogs and the snack bars, over the mirror of the state,
