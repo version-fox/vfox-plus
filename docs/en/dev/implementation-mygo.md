@@ -482,3 +482,9 @@ same way ([memory](memory.md#results)).
   [Packaging the phone app](packaging-android.md) describes. The phone drives the vfox-plus instance
   on the PC over the [remote protocol](remote-protocol.md#the-phone-app), and its screens follow the
   [design system](design-system.md#phone-app) (see [Remote front ends](architecture.md#remote-front-ends)).
+- **The phone works around two bugs of mygo 1.0.0-beta.8.** Its root shows the pairing page and the tabs with
+  `Show`, because a `DynamicOn` that runs again keeps a shortcut that it made on a group that it removes, and the
+  next element made takes that group's number, which held the back of the router (egoist/mygo#3186). It goes back on
+  Escape where it goes back, because a window of mygo takes every Escape that nothing in it takes, so that Android's
+  Back key never comes (egoist/mygo#3187): the predictive back gesture goes back as it ends, and does not slide the
+  page with the finger. Tests of `phone/screens` hold both.
