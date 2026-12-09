@@ -255,7 +255,7 @@ vfox 变化时用 `vfxtool capture` 重抓夹具，按
 
 ### 截图
 
-文档图片不提交：托管在 [freeimage.host](https://freeimage.host)（免账号免费图床）后
+文档图片不提交：托管在 [basepic.com](https://basepic.com)（免账号免 key 的免费图床）后
 引用。
 
 **桌面应用。** `vfxtool sandbox screenshots` 可复现地把图渲染到
@@ -492,19 +492,19 @@ LC_ALL=C.UTF-8 unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/
 **上传。** 上传新图：
 
 ```sh
-curl -s -F key=6d207e02198a847aa98d0a2a901485a5 -F action=upload -F format=json \
-  -F source=@dist/sandbox/mygo/screenshots/overview.png https://freeimage.host/api/1/upload |
-  jq -r '.image.url'
+curl -s -F image=@dist/sandbox/mygo/screenshots/overview.png -F filename=overview.png \
+  https://basepic.com/api/v1/images | jq -r '.image_url'
 ```
 
-输出 URL（key 是 freeimage.host 在 [API 页](https://freeimage.host/api) 给所有人的公开
-key），替换文档中的链接。curl 以 56 退出是连接断了：重试。每次上传都有新 URL，
-旧图缓存不会串。匿名图无法删除；不可公开的东西不要传。
+输出 URL（形如 `https://basepic.com/ID/overview.png`，就是图片本身，中间没有页面或跳转，GitHub 经它的图片代理显示），替换文档中的链接。
+图床会把 PNG 里的文本块（截图的时间和截图程序）拿掉，图片本身不变。应答里还有一个 `delete_key`，用它可以删除这张图
+（`curl -X DELETE https://basepic.com/api/v1/images/ID -H 'X-Delete-Key: KEY'`）：在确定这张图没问题之前，把它和链接放在一起；
+不可公开的东西不要传。图床不需要 key，同一地址每小时收 1000 次上传。图片保留到被删除为止，但图床只承诺会尽力保管它的文件
+（[它的条款](https://basepic.com/terms)）：图片可以用本节的命令重拍，链接坏了就换成新上传的链接。
 
-每张图只传一次，读了应答再传下一张：只有连接断了、没有打印出 URL 时才重试。一个地址发了很多张图时，图床先是收下
-上传却不再提供图片（链接回应 404，freeimage.host 上那张图的页面还看得到），然后对每次上传都回答
-`You have been forbidden to use this website`（代码 103）。有一次脚本因为读不出应答（没有装 `jq`）而把每张图重复上传，
-一个半小时发了约 200 张图，同一台电脑两种情况都遇到了。脚本依赖 `jq` 之前先确认装了它，上传其余图片之前先打开一张图的链接看看。
+每张图只传一次，读了应答再传下一张：一个地址发了很多张图时，图床可能先是收下上传却不再提供图片，然后拒绝每次上传。指南原先用的
+freeimage.host 就对一台电脑这样做过，那台电脑一个半小时发了约 200 张图，因为脚本读不出应答（没有装 `jq`）而把每张图重复上传。
+脚本依赖 `jq` 之前先确认装了它，上传其余图片之前先打开一张图的链接看看。
 
 ### 审查界面
 

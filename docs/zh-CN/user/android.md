@@ -42,7 +42,7 @@
 
 | 配对界面 | 询问是否信任这台电脑 |
 | --- | --- |
-| ![手机端 App 的配对界面（英文界面）：配对链接输入框，以及 Paste、Photo、Picture 三个按钮](https://iili.io/oxHSYcG.png) | ![询问是否信任这台电脑的对话框：PC 证书的指纹，以及 Cancel 与 Trust and pair 两个按钮](https://iili.io/oxHSLRR.png) |
+| ![手机端 App 的配对界面（英文界面）：配对链接输入框，以及 Paste、Photo、Picture 三个按钮](https://basepic.com/rdHQH5Ky/android-pairing.png) | ![询问是否信任这台电脑的对话框：PC 证书的指纹，以及 Cancel 与 Trust and pair 两个按钮](https://basepic.com/cd84wMwv/android-trust.png) |
 
 链接一次性有效，五分钟后过期。如果 App 提示链接无效、已使用或已过期，请在 PC 上重新生成。链接若是在手机的
 浏览器里打开的（例如手机自带的相机 App 从二维码里读出链接后打开它），不会配对任何东西：页面会提示把它粘贴到 App 里，
@@ -60,7 +60,7 @@
 
 | 总览 | 项目 | 工具链 | 设置 |
 | --- | --- | --- | --- |
-| ![手机端 App 的总览](https://iili.io/oxHSqFa.png) | ![手机端 App 的项目页](https://iili.io/oxHS0Al.png) | ![手机端 App 的工具链](https://iili.io/oxHSkNV.png) | ![手机端 App 的设置](https://iili.io/oxHSWPe.png) |
+| ![手机端 App 的总览](https://basepic.com/xvYcxBQe/android-overview.png) | ![手机端 App 的项目页](https://basepic.com/sfvvYZYT/android-projects.png) | ![手机端 App 的工具链](https://basepic.com/Z9zTFB9j/android-toolchain.png) | ![手机端 App 的设置](https://basepic.com/PxeXfE9B/android-settings.png) |
 
 电脑或它的发行版、容器、主机上没有 vfox、vfox 无法运行或低于 1.1.0 时，App 提供**安装 vfox**（Install vfox）或
 **更新 vfox**（Update vfox），由电脑像[桌面应用那样](using.md#找不到-vfox-时)完成（电脑上的 vfox+ 足够新时）。
@@ -115,7 +115,7 @@ vfox 会切换到另一个已安装的版本（如有）；移除插件时写明
 
 | 插件页面 | 添加插件 | 任务 |
 | --- | --- | --- |
-| ![nodejs 页面与已安装版本](https://iili.io/oxHSMo7.png) | ![从来源或文件添加插件的对话框](https://iili.io/oxHSHuV.png) | ![任务列表](https://iili.io/oxHSeAQ.png) |
+| ![nodejs 页面与已安装版本](https://basepic.com/iKak42wr/android-sdk.png) | ![从来源或文件添加插件的对话框](https://basepic.com/Xf9TqQ2y/android-add-plugin.png) | ![任务列表](https://basepic.com/8VL5Gjr4/android-tasks.png) |
 
 **设置**从上到下有以下几节：
 
@@ -149,7 +149,7 @@ App 跟随手机的深色主题；文字大小与动效跟随系统设置。
 
 | 深色主题的配对界面 | 深色主题的总览 |
 | --- | --- |
-| ![深色主题下手机端 App 的配对界面](https://iili.io/oxHSFMF.png) | ![深色主题下手机端 App 的总览](https://iili.io/oxHSdZP.png) |
+| ![深色主题下手机端 App 的配对界面](https://basepic.com/XWTXhXAq/android-dark-pairing.png) | ![深色主题下手机端 App 的总览](https://basepic.com/XAiNg7CA/android-dark-overview.png) |
 
 ## 手机无法连到 PC 时
 

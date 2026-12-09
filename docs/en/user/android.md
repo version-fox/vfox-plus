@@ -58,7 +58,7 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
 
 | The pairing page | The question that asks to trust the computer |
 | --- | --- |
-| ![The pairing page of the phone app, with the field for the pairing link and the buttons Paste, Photo and Picture](https://iili.io/oxHSYcG.png) | ![The question Trust this computer?, with the fingerprint of the certificate of the PC and the buttons Cancel and Trust and pair](https://iili.io/oxHSLRR.png) |
+| ![The pairing page of the phone app, with the field for the pairing link and the buttons Paste, Photo and Picture](https://basepic.com/rdHQH5Ky/android-pairing.png) | ![The question Trust this computer?, with the fingerprint of the certificate of the PC and the buttons Cancel and Trust and pair](https://basepic.com/cd84wMwv/android-trust.png) |
 
 The link works once and expires after five minutes. If the app says that the link is
 invalid, already used or expired, make a new one on the PC. A link that the browser of the
@@ -81,7 +81,7 @@ application shows, with the differences that
 
 | Overview | Projects | Toolchain | Settings |
 | --- | --- | --- | --- |
-| ![The overview of the phone app](https://iili.io/oxHSqFa.png) | ![The projects in the phone app](https://iili.io/oxHS0Al.png) | ![The toolchain in the phone app](https://iili.io/oxHSkNV.png) | ![The settings of the phone app](https://iili.io/oxHSWPe.png) |
+| ![The overview of the phone app](https://basepic.com/xvYcxBQe/android-overview.png) | ![The projects in the phone app](https://basepic.com/sfvvYZYT/android-projects.png) | ![The toolchain in the phone app](https://basepic.com/Z9zTFB9j/android-toolchain.png) | ![The settings of the phone app](https://basepic.com/PxeXfE9B/android-settings.png) |
 
 Where the computer, or a distribution, a container or a host of it, has no vfox, one that does not work or one
 older than 1.1.0, the app offers **Install vfox** (安装 vfox) or **Update vfox** (更新 vfox), which the computer
@@ -164,7 +164,7 @@ button that cancels it.
 
 | The page of a plugin | Adding a plugin | The tasks |
 | --- | --- | --- |
-| ![The page of nodejs, with its installed versions](https://iili.io/oxHSMo7.png) | ![The dialog that adds a plugin from a source or a file](https://iili.io/oxHSHuV.png) | ![The list of the tasks](https://iili.io/oxHSeAQ.png) |
+| ![The page of nodejs, with its installed versions](https://basepic.com/iKak42wr/android-sdk.png) | ![The dialog that adds a plugin from a source or a file](https://basepic.com/Xf9TqQ2y/android-add-plugin.png) | ![The list of the tasks](https://basepic.com/8VL5Gjr4/android-tasks.png) |
 
 **Settings** has these sections, from the top:
 
@@ -206,7 +206,7 @@ system's settings.
 
 | The pairing page in the dark theme | The overview in the dark theme |
 | --- | --- |
-| ![The pairing page of the phone app in the dark theme](https://iili.io/oxHSFMF.png) | ![The overview of the phone app in the dark theme](https://iili.io/oxHSdZP.png) |
+| ![The pairing page of the phone app in the dark theme](https://basepic.com/XWTXhXAq/android-dark-pairing.png) | ![The overview of the phone app in the dark theme](https://basepic.com/XAiNg7CA/android-dark-overview.png) |
 
 ## When the phone cannot reach the PC
 
