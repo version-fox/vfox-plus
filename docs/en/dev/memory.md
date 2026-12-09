@@ -4,27 +4,37 @@
 
 Low memory use is a goal of the project (see [the architecture](architecture.md#memory)).
 This page records what the application uses on Linux, measured the same way,
-so that regressions show up. The numbers are a snapshot: the row is the result
-of the `measure` task of the sandbox, run once, and the same numbers are in
+so that regressions show up. The numbers are a snapshot: the row is the median
+of nine runs of the `measure` task of the sandbox, as the Home page reads
+differently from run to run (below), and the same numbers are in
 the Memory section of the [mygo README](implementation-mygo.md#memory).
 
 ## Results
 
 In MB, for the application and all of its child processes together, in Docker on
-Ubuntu 26.04 with Xvfb (1280 × 800, no GPU), on 2026-12-02. "Home" is the
+Ubuntu 26.04 with Xvfb (1280 × 800, no GPU), on 2026-12-09. "Home" is the
 [overview](ui-spec.md#overview), which the application opens with, and "Versions" is
 the page of Node.js in the toolchain with its 877 versions to download listed.
 
 | Implementation                   | Technology                                                        | Processes | Home PSS | Home RSS | Versions PSS | Versions RSS | The list adds (PSS) |
 | -------------------------------- | ----------------------------------------------------------------- | --------: | -------: | -------: | -----------: | -----------: | ------------------: |
-| [mygo](../../../mygo/README.md) | mygo 0.11.1, Go 1.27.4, GTK 3 (purego), CPU renderer | 1 | 65 | 77 | 62 | 76 | −3 |
+| [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.6, Go 1.27.4, GTK 4 (purego), CPU renderer | 1 | 95 | 107 | 83 | 94 | −12 |
 
-mygo (65 MB of PSS on the Home page, in one process) draws on the processor from a
-Go executable of about 24 MB and loads GTK 3 from the system. The Home page is read three
-seconds after it appears, while the water of its map still flows and the heap that its
-frames grew is not freed yet (see [Motion and memory](#motion-and-memory)). The list of
-versions, where nothing moves, reads 3 MB less with its 877 versions, because only the rows
-in view are built.
+mygo (95 MB of PSS on the Home page, in one process) draws on the processor from a
+Go executable of about 31 MB and loads GTK 4 from the system, with the libraries that GTK 4
+links on Ubuntu 26.04 (GStreamer, CUPS, colord and Vulkan among some hundred, a few hundred KB
+of PSS each, whether the application uses them or not). The Home page is read three seconds
+after it appears, while the water of its map still flows and the heap that its frames grew
+is not freed yet (see [Motion and memory](#motion-and-memory)), which is why it reads
+differently from run to run: 84 to 99 MB of PSS in the nine runs. The list of versions, where
+nothing moves, reads 12 MB less with its 877 versions: its frames rest, and the application
+gives back what they left in the heaps of Go and of C.
+
+mygo 0.11.1 with GTK 3 read 65 and 62 MB of PSS (77 and 76 MB of RSS) the same way, on
+2026-12-02 and again on 2026-12-09 (at `93e8137`), from an executable of about 24 MB. GTK 4
+and the libraries that it loads, the textures of its frames and the elements that the
+retained interface of mygo 1.0 keeps take about 30 MB more on the Home page and 21 MB more
+with the list.
 
 The build that is measured is the end-to-end build: the release build with the inspector
 of the native user interface and the automation plugin of mygo, which the measuring drives
@@ -66,6 +76,19 @@ The springs cost memory in two ways, which the application undoes:
   (`restAfterFrames`). A frame that only paints again without building the view, such as one of
   the water of the map, counts too: counting the views alone, the application freed the heap while the
   water still flowed, and the overview held about 4 MB more once it rested.
+
+Every frame costs memory in one more way with mygo 1.0 on Linux: mygo copies the frame into a
+texture of GTK 4 as large as the window (4 MB at 1280 × 820) and frees the texture of the frame
+before. glibc's malloc keeps what is freed for what is allocated next, so it soon takes such blocks
+from its heap rather than from the system, and keeps their room when they are freed, in the middle
+of the heap, where nothing gives it back. With the window closed, the heap of C stayed at 11 MB for
+3.3 MB in use under Xvfb, where mygo 0.11 with GTK 3 left 3.5 MB, and at 16 MB in a run of CI; how
+large depended on the frames drawn before. The application tells glibc to give those pages back
+(`malloc_trim`, `trimCHeap` in `mygo/ui`) where it gives the heap of Go back: two seconds after the
+last frame, and two seconds after the window closed, with the paging out of its files. Under Xvfb,
+five runs each before and after, the private memory with the window closed went from 28.2 MB to
+19.8 MB, and the PSS with the versions of Node.js listed from 93 MB to 83 MB. A C library without
+`malloc_trim`, such as musl, gives nothing back.
 
 Measured on 2026-11-27 on WSL2 under Xvfb (X11, 1280 × 800, no GPU) with the
 end-to-end build and the fake vfox, the medians of five runs, in MB of PSS:
@@ -155,15 +178,21 @@ With other devices allowed and the lightweight mode on, closing the window leave
 application running without it (see [the architecture](architecture.md#the-window-and-the-lightweight-mode)).
 `vfxtool measure-lightweight` measures it the same way as the table above — one process,
 smaps_rollup, a fresh home directory with the fake vfox, settled after start. On the same WSL2
-host, under Xvfb with the end-to-end build in English, on 2026-12-02, the medians of three runs
-(the row with the window open, which the tool does not print, was read by a copy of it before it
+host, under Xvfb with the end-to-end build in English, on 2026-12-09 with mygo 1.0.0-beta.6 and
+on 2026-12-02 with mygo 0.11.1, the medians of three runs settled for ten seconds each, as CI settles
+them (the row with the window open, which the tool does not print, was read by a copy of it before it
 closed the window):
 
-| State | RSS | PSS |
-| --- | ---: | ---: |
-| Window open, overview, other devices allowed | 79 MB | 64 MB |
-| Window closed (`lightweight-idle`) | 55 MB | 40 MB |
-| Window closed, a browser paired and past its first inventory (`lightweight-loaded`) | 59 MB | 43 MB |
+| State | RSS | PSS | RSS with 0.11.1 | PSS with 0.11.1 |
+| --- | ---: | ---: | ---: | ---: |
+| Window open, overview, other devices allowed | 108 MB | 90 MB | 79 MB | 64 MB |
+| Window closed (`lightweight-idle`) | 64 MB | 47 MB | 55 MB | 40 MB |
+| Window closed, a browser paired and past its first inventory (`lightweight-loaded`) | 66 MB | 48 MB | 59 MB | 43 MB |
+
+With its window closed, mygo 1.0 held 21.0 MB of private memory in each of the three runs, after
+the heap of C was given back ([motion and memory](#motion-and-memory)), where mygo 0.11.1 held
+15.8 MB ([below](#what-the-lightweight-mode-holds)); what the 5 MB more are has not been broken
+down yet.
 
 How far the window had got when it was closed once swung the resident memory: while the
 lightweight measurement closed it at once, CI read the same build at 42 MB for the idle state on
@@ -275,7 +304,11 @@ within the noise of the machine (a mean of −73 KB), and between −48 KB and +
 122 KB): the connection to the bus, the items and the registration of the icon. The runs differ by more than the
 icon costs, so the figures are ranges. Where no host shows the icon, it waits holding no connection (see
 [the architecture](architecture.md#the-tray)), so the rows without a host are the rows without an icon. CI measures
-the icon on its runner, with the same tool (below).
+the icon on its runner, with the same tool (below). With mygo 1.0 and GTK 4 the cost is the difference of two runs whose
+heap of C the frames of the window had grown by a different amount before it closed, which swung it from −7.7 MB to
++11.6 MB, past the budget of CI; since the application gives that heap back
+([motion and memory](#motion-and-memory)), the icon costs between −36 KB and +208 KB of private memory, in four runs
+under Xvfb, and +244 KB on the runner of CI (`b23a01e`).
 
 With the library, where there is one, the icon cost little. Measured on the same host before the pages of files were paged
 out, with a stand-in StatusNotifier host that registers as `org.kde.StatusNotifierWatcher` (package
@@ -309,7 +342,8 @@ when the icon costs more than 5 MB of resident or 1.5 MB of private memory: room
 less than the fallback costs, so that an icon made the way the fallback makes it is caught. It does not use the
 automation plugin, for the glyph atlas above. Where there is no host, the scenario of the icon (`vfxtool e2e-run tray`, in its part `tray-late`) checks that the application runs
 on, and that the icon takes its place when a host comes up. Of the other ways to win the 0.4 MB back that were measured, none is in the code except the
-two above: `malloc_trim` after the window closes changed nothing, `MALLOC_ARENA_MAX=1` saved 0.1 MB, and a
+two above: `malloc_trim` after the window closes changed nothing with GTK 3 (with GTK 4 it gives back the room of the
+textures of the frames, and is in the code), `MALLOC_ARENA_MAX=1` saved 0.1 MB, and a
 second `debug.FreeOSMemory` a few seconds after the first saved 0.2 MB of private memory and nothing of
 RSS (the collection that follows the paging out is that call). What stays in the Go heap after the window closes
 is, among other things, the text engine of mygo (its paragraph cache, its glyph atlas and its SVG paths), which
@@ -474,6 +508,10 @@ On CI's emulator on 2026-12-06 the five cold starts of the run for `f8194b9` rea
 had settled `.apk mmap` held 6.1 to 6.4 MB of PSS, against 16.3, and Code 8.2 to 8.5 MB, against 18.5; the
 first start of the session read 40 MB, with `.apk mmap` at 9.1 MB. The paired app, with the four tabs visited, read
 49 MB against 56.
+
+With mygo 1.0.0-beta.6, on CI's emulator on 2026-12-09, the five cold starts of the run for `e9e1d86` read 39 to
+43 MB of PSS, median 40, and 163 to 167 MB of RSS, median 163, and the paired app 56 MB of PSS; the report of
+memory in pull requests reads the cold start 5 MB above `main`, which is at its threshold of a change.
 
 What this is, and is not. The pages stay in the page cache of the system until it needs the room, so no memory of
 the phone is freed at that moment. What falls is what the process maps, which PSS and RSS count, which the report of

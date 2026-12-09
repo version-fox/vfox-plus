@@ -304,15 +304,16 @@ CI 在 Linux 交叉编译打包（未签名），用 `vfxtool validate-msix` 校
 
 | 状态 | RSS | PSS |
 | --- | ---: | ---: |
-| Home 页 | 77 MB | 65 MB |
-| 列出 Node.js 版本 | 76 MB | 62 MB |
+| Home 页 | 107 MB | 95 MB |
+| 列出 Node.js 版本 | 94 MB | 83 MB |
 
 mygo 用处理器绘制，并让 GTK 用 Cairo 绘制、不碰 OpenGL 与 Vulkan：GDK 打开 OpenGL 或
 Vulkan 连接即映射 Mesa 的驱动，软件驱动再加其编译器 LLVM，比应用本身还大（mygo 0.11.1 与
 GTK 3 时，同构建 GDK 打开 OpenGL 时 Home 页 PSS 约 78 MB，不打开约 43 MB，其它相同）。这种
 体量界面 CPU 绘制每帧零点几毫秒，不需要 GPU，内存不依赖本机
 驱动。剩下主要是带区域数据的可执行文件、Go 堆、GTK 及其 C 库。Home 页在它地图的水还在流动时读数；版本列表有 877 个版本，
-只构建可见行，读数反而少 3 MB（[内存](memory.md#结果)）。
+读数反而少 12 MB：它的帧停下来，应用把帧留在 Go 堆和 C 堆里的内存还给系统。mygo 0.11.1 加 GTK 3 用同样方法读数为
+65 MB 和 62 MB PSS（[内存](memory.md#结果)）。
 
 ## 局限
 
