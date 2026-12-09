@@ -29,6 +29,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
+	"github.com/version-fox/vfox-plus/mygo/internal/fakemachine"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
@@ -395,5 +396,81 @@ func TestProjectsOfDevelopmentContainers(t *testing.T) {
 	want := []state.ProjectRef{{Path: "/workspaces/app", Source: state.ProjectContainer}}
 	if got := m.Projects.List(); !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A project that was removed can be added again for a while, which is how a device undoes a removal without being asked to
+// confirm it: only what was a project of the person's own, and only lately.
+func TestAProjectThatWasRemovedIsForgottenForAWhileOnly(t *testing.T) {
+	clock := newNoticeClock()
+	runner := projectRunner()
+	workspace := state.NewWorkspace(state.WorkspaceOptions{
+		Runner: runner, SettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings()), Environment: map[string]string{"HOME": "/home/u"},
+		Locator:      vfox.NewVfoxLocator(map[string]string{}, func(path string) bool { return path == "/usr/bin/vfox" }),
+		FindInstalls: fakemachine.None, Clock: clock.Now,
+	})
+	t.Cleanup(workspace.Dispose)
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	if _, ok := projects.Forgotten(folder); ok {
+		t.Fatal("a project that was never removed is forgotten")
+	}
+	if _, err := projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	projects.Remove(folder)
+	if got, ok := projects.Forgotten(folder); !ok || got != folder {
+		t.Fatalf("a project that was removed a moment ago is not forgotten: %q %v", got, ok)
+	}
+	if _, ok := projects.Forgotten(folder + "/other"); ok {
+		t.Error("a folder that was never a project is forgotten")
+	}
+	// Added again, it is listed, and no more forgotten.
+	if _, err := projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := projects.Forgotten(folder); ok {
+		t.Error("a project that is listed again is forgotten")
+	}
+	// What is not a project of the person's own is not remembered when it goes: a folder that was never added.
+	projects.Remove(filepath.Join(folder, "never-added"))
+	if _, ok := projects.Forgotten(filepath.Join(folder, "never-added")); ok {
+		t.Error("a folder that was never added is forgotten")
+	}
+	// A removal is forgotten after ten minutes.
+	projects.Remove(folder)
+	if _, ok := projects.Forgotten(folder); !ok {
+		t.Fatal("the removal is not remembered")
+	}
+	for range 11 {
+		clock.Now() // Each reading of this clock is a minute later.
+	}
+	if _, ok := projects.Forgotten(folder); ok {
+		t.Error("a removal is remembered for longer than ten minutes")
+	}
+}
+
+// Only the last twenty removals are remembered.
+func TestOnlyTheLastRemovedProjectsAreForgotten(t *testing.T) {
+	workspace := containerWorkspace(t, projectRunner(), settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+	var folders []string
+	for range 22 {
+		folder := projectFolder(t, "")
+		if _, err := projects.Add(folder); err != nil {
+			t.Fatal(err)
+		}
+		folders = append(folders, folder)
+	}
+	for _, folder := range folders {
+		projects.Remove(folder)
+	}
+	for i, folder := range folders {
+		if _, ok := projects.Forgotten(folder); ok != (i >= 2) {
+			t.Errorf("removal %d of 22 is remembered: %v", i, ok)
+		}
 	}
 }

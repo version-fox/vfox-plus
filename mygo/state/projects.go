@@ -28,6 +28,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
@@ -128,6 +129,63 @@ type ProjectsController struct {
 
 	mu        sync.Mutex
 	resources map[string]*AsyncResource[Project]
+	// forgotten are the projects that were removed lately, the newest last, which a device may add again (Forgotten).
+	forgotten []forgottenProject
+}
+
+// maxForgotten is how many removed projects a controller remembers, and forgottenFor for how long: the undo of a removal is a
+// matter of moments, and what is remembered is only a folder that the person had added themselves.
+const (
+	maxForgotten = 20
+	forgottenFor = 10 * time.Minute
+)
+
+// forgottenProject is a project that was removed, and when.
+type forgottenProject struct {
+	folder string
+	at     time.Time
+}
+
+// now is the time of the clock of the workspace, which tests set.
+func (c *ProjectsController) now() time.Time {
+	if clock := c.model.workspace.options.Clock; clock != nil {
+		return clock()
+	}
+	return time.Now()
+}
+
+// Forgotten returns the folder of the project that was removed lately (within ten minutes, the last twenty) that folder names,
+// as the controller holds it, and false for any other: a device that undoes a removal adds it again, which no other folder that
+// it names may be, as it adds the folders that the computer suggests and these only. A project that is listed again is forgotten
+// no more.
+func (c *ProjectsController) Forgotten(folder string) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	c.forgotten = slices.DeleteFunc(c.forgotten, func(f forgottenProject) bool { return now.Sub(f.at) > forgottenFor })
+	i := slices.IndexFunc(c.forgotten, func(f forgottenProject) bool { return f.folder == folder })
+	if i < 0 {
+		return "", false
+	}
+	return c.forgotten[i].folder, true
+}
+
+// forget remembers that the project in folder was removed, so that its removal can be undone.
+func (c *ProjectsController) forget(folder string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.forgotten = slices.DeleteFunc(c.forgotten, func(f forgottenProject) bool { return f.folder == folder })
+	c.forgotten = append(c.forgotten, forgottenProject{folder: folder, at: c.now()})
+	if extra := len(c.forgotten) - maxForgotten; extra > 0 {
+		c.forgotten = slices.Clone(c.forgotten[extra:])
+	}
+}
+
+// remembered forgets that the project in folder was removed, as it is listed again.
+func (c *ProjectsController) remembered(folder string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.forgotten = slices.DeleteFunc(c.forgotten, func(f forgottenProject) bool { return f.folder == folder })
 }
 
 func newProjectsController(model *EnvModel) *ProjectsController {
@@ -209,6 +267,7 @@ func (c *ProjectsController) Find(folder string) (string, error) {
 // Keep adds the folder that Find returned to the projects, unless it is one of
 // them.
 func (c *ProjectsController) Keep(folder string) {
+	c.remembered(folder)
 	if slices.ContainsFunc(c.List(), func(ref ProjectRef) bool { return ref.Path == folder }) {
 		return
 	}
@@ -242,10 +301,15 @@ func cleanFolder(goos, folder string) (string, error) {
 
 // Remove forgets the project in folder that the user added; its files stay.
 func (c *ProjectsController) Remove(folder string) {
+	added := slices.Contains(c.model.Preference().Projects, folder)
 	c.model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
 		current.Projects = slices.DeleteFunc(current.Projects, func(p string) bool { return p == folder })
 		return current
 	})
+	if added {
+		// What was removed may be put back for a while: the undo of a removal never asks.
+		c.forget(folder)
+	}
 	c.mu.Lock()
 	resource := c.resources[folder]
 	delete(c.resources, folder)
