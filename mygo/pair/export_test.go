@@ -14,7 +14,25 @@
 
 package pair
 
-import "time"
+import (
+	"context"
+	"time"
+)
+
+// EndedWithTheDeadline is endedWithTheDeadline.
+func EndedWithTheDeadline(ctx context.Context, err error) bool { return endedWithTheDeadline(ctx, err) }
+
+// SeeTheWorkEndFirst makes a request see the end of the work that it waits for before the end of its deadline, as it does where the
+// work ends at the instant of the deadline, until the function that it returns is called.
+func SeeTheWorkEndFirst() (restore func()) {
+	previous := awaiting
+	awaiting = func(ctx context.Context, done <-chan struct{}) bool {
+		<-ctx.Done()
+		<-done
+		return true
+	}
+	return func() { awaiting = previous }
+}
 
 // SetPatience makes requests wait for vfox for load, and the start of an environment for margin longer, until the
 // function that it returns is called.

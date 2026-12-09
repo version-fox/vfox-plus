@@ -281,6 +281,11 @@ func (s *Server) serveDoctor(writer http.ResponseWriter, request *http.Request) 
 		refuseTimeout(writer, "Checking vfox timed out.")
 		return
 	}
+	if endedWithTheDeadline(ctx, err) {
+		// The wait for the report of the environment ends with the deadline, as the wait for it here does.
+		refuseTimeout(writer, "Checking vfox timed out.")
+		return
+	}
 	if err != nil {
 		if sdk != "" {
 			writeSdkError(writer, sdk, err)
