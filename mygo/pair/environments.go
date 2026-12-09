@@ -145,6 +145,7 @@ func (s *Server) routeEnvironments(mux *Mux) {
 	environment.HandleFunc("/api/projects", s.serveProjects)
 	environment.HandleFunc("/api/projects/install", s.serveInstallProject)
 	environment.HandleFunc("/api/scene", s.serveScene)
+	environment.HandleFunc("/api/notices", s.serveNotices)
 	environment.HandleFunc("/api/system", s.serveSystem)
 	environment.HandleFunc("/api/shells", s.serveShells)
 	environment.HandleFunc("/api/vfox/installer", s.serveInstaller)

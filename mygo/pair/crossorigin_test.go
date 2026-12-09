@@ -147,6 +147,7 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 		"/api/projects":                         {{path: "/api/projects", changes: []string{http.MethodPost, http.MethodDelete}}},
 		"/api/projects/install":                 {{path: "/api/projects/install", changes: post}},
 		"/api/scene":                            {{path: "/api/scene"}},
+		"/api/notices":                          {{path: "/api/notices", changes: post}},
 		"/api/system":                           {{path: "/api/system"}},
 		"/api/shells":                           {{path: "/api/shells"}},
 		"/api/vfox/installer":                   {{path: "/api/vfox/installer", changes: post}},

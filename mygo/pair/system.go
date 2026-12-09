@@ -271,6 +271,11 @@ func (s *Server) serveDoctor(writer http.ResponseWriter, request *http.Request) 
 	var err error
 	if !within(ctx, func() {
 		model.Vfox.EnsureChecked()
+		if sdk == "" {
+			// The report of the whole environment is the one that its pages and its notices read.
+			report, err = model.CheckHealth(ctx)
+			return
+		}
 		report, err = model.Cli.DoctorReport(sdk, version)
 	}) {
 		refuseTimeout(writer, "Checking vfox timed out.")

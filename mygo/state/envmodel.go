@@ -67,6 +67,9 @@ type EnvModel struct {
 	Tasks *TaskView
 	// Projects are the projects of the environment, and what vfox says of them.
 	Projects *ProjectsController
+	// Notices are what needs the person in the environment, and what became of it: decided from what the projects, the
+	// SDKs of the system and the health of vfox say.
+	Notices *Notices
 	// Profiles is what the application knows about particular plugins, for the
 	// platform of the environment.
 	Profiles *profile.Registry
@@ -172,6 +175,8 @@ func (m *EnvModel) wire() {
 	m.System = newSystemController(m)
 	m.Installer = newVfoxInstaller(m)
 	m.Shells = NewAsyncResource(m.detectShells)
+	m.Notices = newNotices(m)
+	m.Notices.follow()
 	m.VfoxConfig.onSaved = m.onConfigSaved
 	m.stops = []Unsubscribe{
 		m.Tasks.OnFinished(m.onTaskFinished),
@@ -657,5 +662,6 @@ func (m *EnvModel) dispose() {
 	m.Projects.dispose()
 	m.System.dispose()
 	m.Installer.Dispose()
+	m.Notices.dispose()
 	m.Vfox.Dispose()
 }

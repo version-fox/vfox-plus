@@ -21,6 +21,7 @@
 package state
 
 import (
+	"context"
 	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
@@ -58,6 +59,41 @@ func (m *EnvModel) RefreshDoctorOlderThan(age time.Duration) <-chan struct{} {
 		return closed()
 	}
 	return m.Doctor.Load()
+}
+
+// CheckHealth asks vfox for its report of the environment now, for the request of a device that is not the desktop, and returns
+// it once it is in, or why it could not be had; ctx ends the wait. It goes through the report that the pages and the notices
+// of the environment read (Doctor), so that what it asks for is what they show: a report that is being read is waited for, and
+// not read again, which another device that asks at the same time would otherwise end. A vfox that is not ready is asked
+// directly, which says why it cannot answer.
+func (m *EnvModel) CheckHealth(ctx context.Context) (vfox.DoctorReport, error) {
+	if m.Vfox.Availability() != VfoxReady {
+		return m.Cli.WithContext(ctx).DoctorReport("", "")
+	}
+	var done <-chan struct{}
+	if m.Doctor.IsLoading() {
+		// Another one is under way: that report is the answer.
+		done = m.Doctor.EnsureLoaded()
+	} else {
+		done = m.Doctor.Load()
+	}
+	for {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return vfox.DoctorReport{}, ctx.Err()
+		}
+		// A load that a newer one replaced ends without a report: the newer one is waited for.
+		if !m.Doctor.IsLoading() {
+			break
+		}
+		done = m.Doctor.EnsureLoaded()
+	}
+	if err := m.Doctor.Error(); err != nil {
+		return vfox.DoctorReport{}, err
+	}
+	report, _ := m.Doctor.Value()
+	return report, nil
 }
 
 // Findings returns what the report of vfox says about the plugin sdk, about one

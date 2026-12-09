@@ -30,6 +30,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/profile"
 	"github.com/version-fox/vfox-plus/mygo/core/profile/builtin"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
@@ -68,8 +69,8 @@ func main() {
 		}
 	}
 	home, _ := os.UserHomeDir()
-	// The settings, the lock of the tasks, the profiles and the key of the server for other
-	// devices are kept in one folder. A process that starts without a home has none, and
+	// The settings, the lock of the tasks, the notices, the profiles and the key of the server
+	// for other devices are kept in one folder. A process that starts without a home has none, and
 	// writes nothing to the folder that it was started in instead.
 	settingsPath, err := settings.SettingsPath(environment, home)
 	if err != nil {
@@ -84,6 +85,7 @@ func main() {
 		Environment:   environment,
 		TaskLockPath:  filepath.Join(settingsDir, "tasks.lock"),
 		TaskLogDir:    taskLogDir,
+		NoticesStore:  &notice.FileStore{Path: filepath.Join(settingsDir, "notices.json")},
 		Profiles:      profile.NewLazyRegistry(profile.CurrentPlatform(), builtin.Names(), builtin.Document),
 		ProfilesDir:   profile.ProfilesDir(settingsPath),
 		Catalog:       onlineProfiles(),

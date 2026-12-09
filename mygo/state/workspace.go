@@ -29,6 +29,7 @@ import (
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/installs"
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/profile"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/shells"
@@ -95,6 +96,13 @@ type WorkspaceOptions struct {
 	// ID, and activating vfox in them (see EnvModel.Shells): nil asks the machine
 	// (package core/shells). Tests and the end-to-end build set it too.
 	Shells func(environment string) shells.Finder
+	// NoticesStore, when set, keeps the notices of the environments between runs
+	// (see EnvModel.Notices): which the person marked as read, and what stopped to
+	// need attention. Without it they are kept for the run only.
+	NoticesStore notice.Store
+	// Clock tells the time that the notices are stamped with; nil is the clock of
+	// the machine. Tests set it.
+	Clock func() time.Time
 }
 
 // Workspace is the state of the application: the settings, the tasks, and a

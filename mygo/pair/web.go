@@ -158,10 +158,10 @@ func (e event) data() []byte {
 // quiet, and lets a client tell a computer that is gone.
 var heartbeat = 25 * time.Second
 
-// serveEvents streams task, inventory, vfox, projects, system, environments and
+// serveEvents streams task, inventory, vfox, projects, system, notices, environments and
 // web changes to the web interface. Each message is `event: <kind>\ndata:
-// {…}\n\n`; the data names the environment of an inventory, vfox, projects or
-// system event of another one than the machine of the application, and the
+// {…}\n\n`; the data names the environment of an inventory, vfox, projects,
+// system or notices event of another one than the machine of the application, and the
 // browser refetches what changed. A heartbeat comment keeps proxies from closing
 // idle connections. The stream ends when the session that opened it ends: when it
 // expires, even where it was renewed meanwhile, and when its device is revoked.
@@ -286,6 +286,7 @@ func (s *Server) listen(changes *changes) {
 			model.Vfox.AddListener(func() { changes.add(event{"vfox", environment}) }),
 			model.Projects.AddListener(func() { changes.add(event{"projects", environment}) }),
 			model.System.AddListener(func() { changes.add(event{"system", environment}) }),
+			model.Notices.AddListener(func() { changes.add(event{"notices", environment}) }),
 			model.Shells.AddListener(func() { changes.add(event{"shells", environment}) }),
 			model.Installer.AddListener(func() { changes.add(event{"installer", environment}) }),
 		)

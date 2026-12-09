@@ -218,6 +218,7 @@ func NewServer(options Options) (*Server, error) {
 	mux.HandleFunc("/api/projects", server.serveProjects)
 	mux.HandleFunc("/api/projects/install", server.serveInstallProject)
 	mux.HandleFunc("/api/scene", server.serveScene)
+	mux.HandleFunc("/api/notices", server.serveNotices)
 	mux.HandleFunc("/api/system", server.serveSystem)
 	mux.HandleFunc("/api/shells", server.serveShells)
 	mux.HandleFunc("/api/vfox/installer", server.serveInstaller)
