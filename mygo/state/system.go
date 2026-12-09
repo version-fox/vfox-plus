@@ -106,7 +106,8 @@ type SystemSDKs struct {
 	// waits for: what Ensure would look for. What was found goes, or is out of
 	// date, without vfox ceasing to be ready, as when another configuration of vfox
 	// answers or a task changes the versions: an interface that shows the SDKs of
-	// the system calls Ensure when it is set.
+	// the system calls Ensure when it is set, or EnsureInstalls where it shows
+	// only what the places of the profiles hold, which it counts too.
 	Wanted bool
 	// Err is why the added plugins are not known, such as when `vfox list` failed.
 	Err error

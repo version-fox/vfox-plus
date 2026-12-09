@@ -77,8 +77,18 @@ func found(snapshot state.SystemSDKs) []foundSDK {
 // systemPage is the page of the SDKs of the system.
 func (a *App) systemPage(k kit.Ctx) {
 	model := a.model()
-	system := a.mirror.env(model).system
-	model.System.Ensure()
+	em := a.mirror.env(model)
+	system := em.system
+	// The plugins look, and the places that other tools install SDKs in are looked in, whenever there is something to look
+	// for while the page shows what they find (state.SystemSDKs.Wanted), as on the overview: as the page opens, and again as
+	// what was found goes or is out of date while vfox stays ready, as when another configuration of it answers. Each change
+	// of what is known asks again, and the look starts only what is wanted. The view of the page runs once: what it asked for
+	// as it opened alone left it empty once what was found went.
+	mui.WatchFunc(func() bool { return em.vfox.Get().Availability == state.VfoxReady && system.Get().Wanted }, func(wanted, _ bool) {
+		if wanted {
+			model.System.Ensure()
+		}
+	}, nil)
 	selected := func() []foundSDK { return a.selectedFound(found(system.Get())) }
 	kit.Pane(k, func() {
 		kit.ScrollView().Style(s.Grow(1)).Children(func() {

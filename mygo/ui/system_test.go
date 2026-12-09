@@ -17,9 +17,12 @@ package ui
 import (
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/installs"
+	"github.com/version-fox/vfox-plus/mygo/core/profile"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -319,6 +322,77 @@ func TestThePageOfAPluginListsTheSDKsOfOtherTools(t *testing.T) {
 	}
 	ta.snapshot("detected-others")
 	ta.reveal(kit.RoleButton, "Link")
+}
+
+// countFinds counts from now on the looks in the places that other tools install SDKs in, on the machine of useMachine.
+func (ta *testApp) countFinds() *atomic.Int32 {
+	ta.t.Helper()
+	var finds atomic.Int32
+	find := *ta.installs.Load()
+	counted := func(id string, rules map[string][]profile.InstallRule) (installs.Machine, []installs.Install, error) {
+		finds.Add(1)
+		return find(id, rules)
+	}
+	ta.installs.Store(&counted)
+	return &finds
+}
+
+// lookAgain has another configuration of vfox answer, through which it stays ready: what the plugins found and what was found
+// in the places of the other tools goes, and is looked for again where something asks.
+func (ta *testApp) lookAgain() {
+	ta.t.Helper()
+	ta.app.model().UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		current.ExtraEnvironment = map[string]string{"VFOX_PLUS_TEST": "1"}
+		return current
+	})
+}
+
+// What was found goes when another configuration of vfox answers, through which vfox stays ready, and the page of the SDKs of
+// the system that shows it has the plugins and the places of the other tools looked in again, as the overview does: the page
+// said that nothing was found until the person went to another page and back.
+func TestThePageOfTheSystemLooksAgainOnceWhatWasFoundWent(t *testing.T) {
+	runner := testsupport.SystemRunner()
+	ta := machineApp(t, runner)
+	ta.openFound()
+	finds := ta.countFinds()
+	looked := len(runner.Calls("link --detect golang"))
+	ta.lookAgain()
+	ta.until("the plugins and the places of the other tools to be looked in again", func() bool {
+		return len(runner.Calls("link --detect golang")) > looked && finds.Load() > 0
+	})
+	ta.openFound()
+	ta.mustContain("/home/u/.sdkman/candidates/gradle/8.11.1 · SDKMAN!")
+}
+
+// The dialog that links an SDK of the computer to a plugin looks again in the places of the other tools once what was found
+// there went, as when another configuration of vfox answered as the window opened: it listed only what the plugin finds, as
+// it lists what an overview or a page looked for before.
+func TestTheDialogThatLinksAnSDKOfTheComputerLooksAgainForTheSDKsOfOtherTools(t *testing.T) {
+	runner := testsupport.SystemRunner()
+	runner.On("alias list java", core.ProcessOutput{})
+	ta := machineApp(t, runner)
+	ta.openPlugin("java")
+	ta.addMore("Link one on this computer…")
+	ta.until("the SDKs of other tools", func() bool { return ta.text("Installed by other tools") })
+	finds := ta.countFinds()
+	ta.lookAgain()
+	ta.until("the places of the other tools to be looked in again", func() bool { return finds.Load() > 0 })
+	ta.until("the SDKs of other tools again", func() bool {
+		return ta.text("Installed by other tools") && !ta.app.model().System.Snapshot().Scanning
+	})
+	ta.settle()
+	ta.mustContain("/home/u/.sdkman/candidates/java/21.0.5-tem · SDKMAN!")
+}
+
+// The page of a plugin that has no version installed, which lists what the plugin and the places of the other tools find for
+// it, looks in those places again once what was found there went: it looked in them only as it opened.
+func TestThePageOfAPluginWithoutVersionsLooksAgainInThePlacesOfOtherTools(t *testing.T) {
+	ta := machineApp(t, testsupport.SystemRunner())
+	ta.openPlugin("mvn2")
+	ta.until("what is found for it", func() bool { return ta.text("Found on this computer") })
+	finds := ta.countFinds()
+	ta.lookAgain()
+	ta.until("the places of the other tools to be looked in again", func() bool { return finds.Load() > 0 })
 }
 
 // A machine without SDKs besides those of vfox says where it looks.

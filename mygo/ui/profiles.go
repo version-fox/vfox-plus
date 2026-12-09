@@ -92,11 +92,7 @@ func (a *App) detectedSection(k kit.Ctx, d *detailState) {
 	em := a.mirror.env(d.model)
 	// What the plugin can do is known once its files are.
 	looks := func() bool { return d.view.Get().Files.Has && em.vfox.Get().Availability == state.VfoxReady }
-	mui.Watch(looks, func(looks, _ bool) {
-		if looks {
-			d.model.System.EnsureInstalls()
-		}
-	})
+	a.lookForOtherInstalls(d, looks)
 	canDetect := func() bool { return d.view.Get().CanDetect }
 	mui.Watch(func() bool {
 		detected := d.view.Get().Detected
@@ -128,6 +124,20 @@ func (a *App) detectedSection(k kit.Ctx, d *detailState) {
 			a.skippedList(k, d)
 		})
 	})
+}
+
+// lookForOtherInstalls has the places that other tools install SDKs in looked in while what calls it lists what they hold
+// for the plugin of d: once the plugin can look (looks), and again whenever what was found there goes or is out of date, as
+// when another configuration of vfox answers. Each change of what is known of the SDKs of the system asks while something is
+// wanted (state.SystemSDKs.Wanted, which counts the places too), and the look starts only what is wanted of them. A view is
+// made once: a look that it asked for as it was made alone left it without them once what was found went.
+func (a *App) lookForOtherInstalls(d *detailState, looks func() bool) {
+	em := a.mirror.env(d.model)
+	mui.WatchFunc(func() bool { return looks() && em.system.Get().Wanted }, func(wanted, _ bool) {
+		if wanted {
+			d.model.System.EnsureInstalls()
+		}
+	}, nil)
 }
 
 // otherInstalls are the installs besides those of vfox of the plugin that it does
@@ -285,9 +295,13 @@ func (a *App) askLinkExisting(d *detailState) {
 	}
 	a.env.ShowDialog("link-existing", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		others := func() []foundSDK { return a.otherInstalls(d) }
+		em := a.mirror.env(d.model)
 		return kit.DialogSpec{
 			Icon: "link", TitleFunc: func() string { return a.T("linkExistingTitle", "name", d.name) }, MaxWidth: 560,
 			Content: func() {
+				// It lists what the places of the other tools hold, which may have gone since the page looked in them,
+				// such as when another configuration of vfox answered as it opened.
+				a.lookForOtherInstalls(d, func() bool { return em.vfox.Get().Availability == state.VfoxReady })
 				mui.Show(func() bool { return d.view.Get().CanDetect }, func() {
 					a.detectedList(k, d, closeDialog, func() bool { return len(others()) > 0 })
 				})
