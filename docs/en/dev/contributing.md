@@ -464,6 +464,13 @@ shell serves in unsafe mode). The session is set so that nothing but the window 
 notification, no animation, no blanking of the screen, and a window that opens as large as it asks, not maximized.
 `vfxtool screenshots` refuses a session that has not those settings, so run it through `vfxtool sandbox screenshots`.
 
+CI does not take the pictures, and the scenes wait for what the pages say: the list of the notices, the percent of a download
+(`automation.Tree.Downloading` reads the three ways in which the window says it: *Downloading 45%* in the rows of a version, *Download
+45%* on the conveyor, *Running · 45%* in the list of the tasks), the texts that a scene presses. A change of those words, or of the
+order of a page, can stop a scene or leave its page where a press moved it: after one, run `vfxtool sandbox screenshots` once (about
+five minutes) and look at the pictures of the overview. The scene of the conveyor ended at 30 s that way when the list of the
+tasks changed its words, and the Chinese picture of the overview was taken scrolled.
+
 The pictures show a machine that has every official plugin of vfox, with several versions of
 each (`VFOX_PLUS_FAKE_INVENTORY=official`, see [the fake vfox](fixtures.md#the-fake-vfox)), and
 five projects: `polyglot-monorepo`, whose `.vfox.toml` asks for all twenty plugins and misses four

@@ -277,6 +277,11 @@ vfox 变化时用 `vfxtool capture` 重抓夹具，按
 屏幕不熄灭，窗口按要求的大小打开而不被最大化。没有这些设置的会话里，`vfxtool screenshots` 会拒绝运行，所以请用
 `vfxtool sandbox screenshots`。
 
+CI 不拍这些图，而各场景要等页面上写着的东西：通知列表、下载的百分比（`automation.Tree.Downloading` 读窗口说它的三种方式：版本行里的
+*Downloading 45%*、传送带上的 *Download 45%*、任务列表里的 *Running · 45%*）、场景要按的文字。这些用词或页面顺序一变，就可能
+让某个场景停住，或让页面停在一次按键把它移到的地方：改动之后，运行一次 `vfxtool sandbox screenshots`（约五分钟），看一看总览的图。
+任务列表改了用词时，传送带的场景就这样在 30 秒时结束；中文总览图也曾被拍成滚动过的样子。
+
 图里是一台装着 vfox 全部官方插件、每个插件有多个版本的机器（`VFOX_PLUS_FAKE_INVENTORY=official`，见
 [假 vfox](fixtures.md#假-vfox)），以及五个项目：`polyglot-monorepo` 的 `.vfox.toml` 要求全部二十个插件、缺四个版本，
 `payments-api`、`mobile-app`、`ml-research` 与 `legacy-services` 用到几个已安装的插件。这台机器的列表很长，所以除了
