@@ -410,8 +410,8 @@ take up to 1 MB of PSS).
 
 | State | RSS | PSS |
 | --- | ---: | ---: |
-| Home page | 103 MB | 92 MB |
-| Versions of Node.js listed | 94 MB | 83 MB |
+| Home page | 61 MB | 55 MB |
+| Versions of Node.js listed | 44 MB | 40 MB |
 
 mygo draws with the processor, and has GTK draw with Cairo and leave OpenGL and
 Vulkan alone: a GDK that opens an OpenGL or a Vulkan connection maps a driver of
@@ -420,12 +420,16 @@ than the application takes (with mygo 0.11.1 and GTK 3, the same build took abou
 78 MB of PSS on the Home page when GDK opened OpenGL, and about 43 MB when it did
 not, with every other setting equal). An interface this size
 does not need the GPU, and the memory does not depend on the driver of the
-machine. What is left is mostly the executable with the locale data it embeds,
-the heap of Go, and GTK with the C libraries it loads. The Home page is read
-while the water of its map still flows; the list of versions reads 9 MB less with
+machine. What is left is mostly the heap of Go, GTK with the C libraries it loads,
+and the pages of the executable (with the locale data it embeds) and of the libraries
+that the frames run: the application takes the other pages of its files out of its
+mappings once its window has started up ([memory](memory.md#the-pages-that-a-start-ran-once)),
+and they stay in the page cache of the system. The Home page is read
+while the water of its map still flows; the list of versions reads 15 MB less with
 its 877 versions, as its frames rest and the application gives back what they left
-in the heaps of Go and of C. mygo 0.11.1 with GTK 3 read 65 and 62 MB of PSS the
-same way ([memory](memory.md#results)).
+in the heaps of Go and of C. mygo 0.11.1 with GTK 3, which maps its files whole, read
+65 and 62 MB of PSS the same way ([memory](memory.md#results)), and mygo 1.0 read 98 and
+83 before it gave back the heap of C while drawing and unmapped the pages of its files.
 
 ## Limits
 

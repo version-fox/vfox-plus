@@ -503,7 +503,12 @@ Low memory use is a goal of the project. The application:
   SVG for each symbol), parsed when first drawn;
 - stops animations that are not visible, and draws no transitions on the desktop,
   whose layers stay allocated (see [the design system](design-system.md#motion));
-- frees what drawing grew the Go heap by two seconds after the last frame;
+- frees what drawing grew the Go heap by two seconds after the last frame, and gives the heap of C the
+  pages that the frames left in it, at most once a second while the window draws and again when it rests;
+- takes the pages of its executable and of its libraries that the start ran once out of its mappings,
+  two seconds after the first frame and each time the window rests: they stay in the page cache of the
+  system and map again where the code runs (see
+  [the memory page](memory.md#the-pages-that-a-start-ran-once));
 - avoids caching data that vfox can produce again cheaply;
 - without its window, tells the system that it does not want the pages of its files for now
   (the resident set falls by 11 MB), and the Go scheduler uses at most four processors, which

@@ -18,25 +18,33 @@ the page of Node.js in the toolchain with its 877 versions to download listed.
 
 | Implementation                   | Technology                                                        | Processes | Home PSS | Home RSS | Versions PSS | Versions RSS | The list adds (PSS) |
 | -------------------------------- | ----------------------------------------------------------------- | --------: | -------: | -------: | -----------: | -----------: | ------------------: |
-| [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.8, Go 1.27.4, GTK 4 (purego), CPU renderer | 1 | 92 | 103 | 83 | 94 | −9 |
+| [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.8, Go 1.27.4, GTK 4 (purego), CPU renderer | 1 | 55 | 61 | 40 | 44 | −15 |
 
-mygo (92 MB of PSS on the Home page, in one process) draws on the processor from a
+mygo (55 MB of PSS on the Home page, in one process) draws on the processor from a
 Go executable of about 31 MB and loads GTK 4 from the system, with the libraries that GTK 4
 links on Ubuntu 26.04 (a look at its mappings under Xvfb found 114 libraries, GStreamer, CUPS,
 colord and Vulkan among them, the larger ones a few hundred KB of PSS each, whether the
-application uses them or not). The Home page is read three seconds after it appears, while
-the water of its map still flows and the heap that its frames grew is not freed yet (see
+application uses them or not). The application keeps mapped the pages of those files that it
+runs, and takes the others out of its mappings once its window has started up and each time
+the window rests ([the pages that a start ran once](#the-pages-that-a-start-ran-once)): the
+table counts what the process maps, and the files stay in the page cache of the system. The
+Home page is read three seconds after it appears, while the water of its map still flows and
+the heap of C that its frames use is trimmed once a second at most (see
 [Motion and memory](#motion-and-memory)), which is why it reads differently from run to run:
-91 to 98 MB of PSS in the nine runs, 91 or 92 in six of them and 98 in three. The list of
-versions, where nothing moves, reads 9 MB less with its 877 versions (82 to 83 MB in the nine
-runs): its frames rest, and the application gives back what they left in the heaps of Go and
-of C.
+48 to 58 MB of PSS in the nine runs, 55 in four of them. The list of versions, where nothing
+moves, reads 15 MB less with its 877 versions (40 MB in each of the nine runs): its frames
+rest, the application unmaps the files once more, and it gives back what the frames left in
+the heaps of Go and of C.
 
-mygo 0.11.1 with GTK 3 read 65 and 62 MB of PSS (77 and 76 MB of RSS) the same way, on
-2026-12-02 and again on 2026-12-09 (at `93e8137`), from an executable of about 24 MB. mygo 1.0
-takes 27 MB more on the Home page and 21 MB more with the list; how that divides between GTK 4
-with the libraries that it loads, the textures of its frames and the elements that the retained
-interface keeps has not been measured.
+The same nine runs of the build before those two changes (`42f39a7`), in the same session, read
+98 MB of PSS on the Home page (92 to 99) and 83 MB with the list (110 and 95 MB of RSS). mygo
+0.11.1 with GTK 3, which maps its files whole, read 65 and 62 MB of PSS (77 and 76 MB of RSS)
+the same way, on 2026-12-02 and again on 2026-12-09 (at `93e8137`), from an executable of about
+24 MB: counted alike, mygo 1.0 took 33 MB more on the Home page and 21 MB more with the list.
+[Where that went](#where-the-memory-goes) was measured: 54 % of the difference was the heap of C
+that the frames left, 23 % the larger executable and 24 % GTK 4 with its libraries. What mygo 1.0
+reads now is below the 0.11.1 of the table, but not for lack of those libraries: it maps less of
+its files than 0.11.1 does.
 
 The build that is measured is the end-to-end build: the release build with the inspector
 of the native user interface and the automation plugin of mygo, which the measuring drives
@@ -91,6 +99,15 @@ last frame, and two seconds after the window closed, with the paging out of its 
 five runs each before and after, the private memory with the window closed went from 28.2 MB to
 19.8 MB, and the PSS with the versions of Node.js listed from 93 MB to 83 MB. A C library without
 `malloc_trim`, such as musl, gives nothing back.
+
+A window that never rests holds more. The overview draws the water of its map for as long as it is open, so the two seconds
+never come, and the blocks of many frames lie in the heap one after the other: 11 to 23 MB of the Home page in the runs of the
+sandbox. While the window draws, the application therefore trims the heap of C at most once a second as well
+(`trimWhileDrawing`, off the thread that draws), which costs about a millisecond of a processor in the second that
+`malloc_trim` takes, and the faults of the pages that the frames use again. In seven runs each, interleaved in one session,
+it took the Home page from 96 to 92 MB of PSS, and from 71 to 63 MB with the pages of files unmapped
+([Where the memory goes](#where-the-memory-goes)); the processor on the Home page, over 15 s, took 11.7 % of one before and
+after.
 
 Measured on 2026-11-27 on WSL2 under Xvfb (X11, 1280 × 800, no GPU) with the
 end-to-end build and the fake vfox, the medians of five runs, in MB of PSS:
@@ -174,6 +191,130 @@ the one before it, three runs each, the medians: 12 s after it appeared the over
 the earlier build held 55 MB; 3 s after it appeared, while the water of the map flows, it held 66 MB,
 where the earlier build held 55 MB.
 
+## Where the memory goes
+
+mygo 1.0 takes more on the Home page than mygo 0.11.1 did, and where the difference lies was measured on 2026-12-09, in
+the sandbox, with the build before the two changes that follow: the medians of seven runs of it, and of five runs of a build
+of mygo 0.11.1 (run in the devcontainer image of the repository, which has GTK 3, and reading about 2 MB above the table of
+[the results](#results)), read 3 s after the Home page appears from the mappings of the process (`/proc/PID/smaps`):
+
+| MB of PSS on the Home page | mygo 1.0 | mygo 0.11.1 |
+| --- | ---: | ---: |
+| The executable: code, read-only data and the tables of types (pages of the file) | 26.4 | 20.9 |
+| The executable: relocated data (private copies, written by the dynamic linker) | 3.2 | 2.2 |
+| The libraries (pages of files): 114 with GTK 4, 67 with GTK 3 | 23.6 | 17.9 |
+| The libraries: relocated data | 2.2 | 1.1 |
+| Fonts, the caches of fontconfig, locale and icons | 2.4 | 1.9 |
+| The heap of Go and the metadata of its runtime | 11.7 | 12.8 |
+| The heap of C (the main arena of glibc) | 18.9 (11 to 23) | 3.3 |
+| The pixel buffer of mygo, the arenas of threads, stacks and the rest | 7.5 | 5.7 |
+| Shared memory of X11 (GTK 3 draws through a shared image) | 0.3 | 2.0 |
+| **Total** | **96.2** (88.8 to 100.0) | **67.5** (67.1 to 68.3) |
+
+Of the 28.7 MB between them, 15.6 MB (54 %) are the heap of C that the frames of the window leave, 6.5 MB (23 %) the
+larger executable (7.5 MB larger as a file, and the relocations of a program of that size), and 6.8 MB (24 %) GTK 4 and
+its libraries against GTK 3 and its fewer; the buffers, the heap of Go and the shared memory net out.
+
+- **The heap of C.** Each frame of 1280 × 820 makes blocks of 4 MB in C: the copy that mygo makes of it for the texture of
+  GTK (`g_bytes_new`, which lives until the next frame replaces the texture), a surface that the Cairo renderer of GTK makes
+  of that texture, and in some frames one more for the frame; the pixel buffer of mygo is a block of 4 MB that stays as long
+  as the window does. glibc maps the first blocks by themselves, raises its threshold to the size of the first that is freed,
+  and takes every later block from its heap, whose room stays resident until `malloc_trim`. At the reading the heap held 11 to
+  23 MB, about 15 MB of them blocks of frames; at rest it holds 7.7, 4.0 of which are the copy of the frame that is shown
+  (mygo 0.11.1 at the Home page: 3.3).
+- **The pages of files.** The executable and the libraries are resident far beyond what runs: after `clear_refs`, the pages
+  that the application touched in the three seconds after the Home page appeared were about 12 MB of the 54 MB of pages of
+  files that were resident (PSS 52.4). The rest is what the start ran once (the initialization of 137 packages, the
+  registration of the types of GTK, the relocation of 114 libraries), and the 64 KB that the system maps around each page
+  that runs, which `MADV_RANDOM` does not stop. The libraries of GTK 4 bring GStreamer, Vulkan and CUPS with them (and with
+  CUPS, GnuTLS and Kerberos), which load whether the application uses them or not.
+- **The heap of Go** is not where the memory is: 4.1 MB live at the Home page (an exact profile), of which the packages of
+  the application hold 0.25 MB; the engine of mygo holds 1.4 MB, 0.8 of them the table of its styles, which grows with
+  the elements of the page, and its scene 0.6 MB. The catalogues of the languages parse to 0.1 MB, and the icons are
+  parsed when they are drawn.
+- **With the window closed** the private memory is 19.5 MB against 13.5 (three runs each): six causes of about 1 MB each
+  (the heap of Go and that of C, the relocated data of the executable and of the libraries, the metadata of the runtime, the
+  arenas and the stacks of more threads), each the size of the larger executable or of GTK 4's dependencies. None has a
+  lever in the application.
+
+### What was changed
+
+Two changes follow from it, and are in the code: the heap of C is trimmed while the window draws, which the frames
+fill (see [Motion and memory](#motion-and-memory)), and the pages of files that the start ran once are taken out of the
+mappings of the process ([below](#the-pages-that-a-start-ran-once)). Seven runs of each build in the sandbox,
+interleaved in one session, the medians with the range, in MB of PSS:
+
+| Build | Home | Versions |
+| --- | ---: | ---: |
+| Before | 96 (88 to 100) | 85 (80 to 85) |
+| The heap of C trimmed while the window draws | 92 (84 to 92) | 84 (81 to 85) |
+| The pages of files unmapped | 71 (61 to 73) | 44 (39 to 46) |
+| Both | 63 (62 to 64) | 44 (44 to 46) |
+
+With the interface in Chinese (five runs each) the two changes took the Home page from 104 to 75 MB and the Versions page
+from 97 to 58: the two CJK fonts hold about 10 MB there, of which 5 stay, as fonts are not unmapped. The processor on
+the Home page, over 15 s, took 11.7 % of one before and with both.
+
+What was tried and did not pay for itself:
+
+- **A threshold of 1 MiB for the mapping of blocks in glibc** (`MALLOC_MMAP_THRESHOLD_`, or `mallopt`), so that the blocks
+  of the frames are mapped and given back each time: the Home page read 56 MB with the unmapping, where the trim reads 63,
+  but the processor took 15.5 % instead of 11.7 % while the water of the map flows, 2.3 ms for each frame, which maps and
+  faults three or four blocks of 4 MB. The trim costs about a millisecond in the second.
+- **`GTK_A11Y=none`, `MALLOC_ARENA_MAX=1` and `GOGC=50`** each moved the Home page by 3 MB or less (accessibility stays
+  on); `GOGC=50` doubles the collections and gains nothing once the heaps are given back.
+- **A build without PIE:** the anonymous memory falls by 3 MB, but the executable at an aligned address is mapped in huge
+  folios, and the Home page read 7 MB more (61 against 54 with the other changes), besides losing a hardening.
+- **`MADV_PAGEOUT` in the place of the unmapping** with the window open changed nothing in the sandbox: the pages of the
+  executable are dirty there (the file was just copied in) and the libraries are shared with the X server.
+
+Not measured: the runners of CI, whose kernel and page cache differ (how much the unmapping saves depends on how many pages
+of a file the kernel leaves resident after a start, which is a setting of the kernel); a session of a desktop, with its modules
+of GIO (dconf, GVfs), an input method, a screen reader, a Wayland compositor and a GPU, none of which the sandbox maps; and
+mygo 0.11.1 in the image of the sandbox itself.
+
+What the toolkit could still give back, for egoist/mygo: `PresentDamage` copies each frame (4.0 MB) for the texture, where a
+buffer wrapped with `g_bytes_new_with_free_func` would take one of the three or four blocks of a frame out of the heap;
+`IdleSurface.Idle()`, which calls `malloc_trim`, has no caller in mygo 1.0.0-beta.8; the pixel buffer and the copy that the
+texture holds stay for as long as the window does, 8 MB at rest; and the table of styles holds 0.8 MB at the Home page and
+2.1 MB at the Versions page.
+
+## The pages that a start ran once
+
+A start runs a great part of what the process maps once: the initialization of every package, the registration of the types
+of GTK, the relocation of its libraries. The system maps sixteen pages around each page that runs, so nearly the whole of
+the executable and of GTK's libraries is resident after it (about 54 MB of PSS in the sandbox), where the frames of the
+overview run about a fifth of that. Two seconds after the first frame of a window (`settleDelay`), and each time the window
+rests (two seconds without a frame, before the heaps are given back), the application takes the pages of its executable and
+of its libraries out of the page tables of the process (`unmapFiles` of `ui/memory_linux.go`: `madvise` with
+`MADV_DONTNEED`, on the ranges that `/proc/self/smaps` lists, which takes about 10 ms). What runs again is mapped again from
+the page cache of the system, by minor page faults that read no disk. Unlike
+[the paging out of a closed window](#what-the-application-does-about-the-pages-of-files), it does not evict the pages from the
+cache, which would make the next window read them from the disk.
+
+What this is, and is not. The pages stay in the page cache until the system needs the room, so no memory of the computer is
+freed at that moment. What falls is what the process maps, which PSS and RSS count, which the report of memory in pull
+requests compares and which a task manager shows, and which the system may take back at once where it needs the room; the
+application pays for it with the page faults of the pages that it runs again, which showed no change of the processor in the
+measurement above. Of the two changes, the trim of the heap of C gives back memory that the application held, and the
+unmapping lowers what it maps.
+
+`MADV_DONTNEED` destroys the contents of anonymous memory and of the pages of a file that the process wrote, and the ranges
+come from a reading of `smaps`, so the application gives it only where it cannot have done either:
+
+- to the executable and to the files that are named as libraries (`.so`), which the process does not unload (nothing in
+  mygo, and no `dlclose` in GTK's dependencies), and not to fonts, locale files and caches, which Pango and fontconfig map
+  and unmap while the process runs;
+- to the mappings that are code or read-only data (`r-xp`, `r--p`) with no page that the process wrote (`Anonymous: 0`: the
+  relocations of the dynamic linker are written pages) and with something resident;
+- after reading each range again as `/proc/self/map_files/START-END`, just before the call: a link that exists only for a
+  range that is exactly one mapping of a file, and that must still be the executable or a library. What is left is the
+  microseconds between that link and the call, and it needs a library that is unloaded and another mapping placed at its
+  address.
+
+Where the kernel does not show those links (before Linux 4.3 they were for root), or the program is not on Linux, nothing
+happens. A window that closes cancels the timer of the first unmapping, and the next window sets it again.
+
 ## The lightweight mode
 
 With other devices allowed and the lightweight mode on, closing the window leaves the
@@ -185,18 +326,22 @@ on 2026-12-02 with mygo 0.11.1, the medians of three runs settled for ten second
 them (the row with the window open, which the tool does not print, was read by a copy of it before it
 closed the window):
 
-| State | RSS | PSS | RSS with 0.11.1 | PSS with 0.11.1 |
-| --- | ---: | ---: | ---: | ---: |
-| Window open, overview, other devices allowed | 103 MB | 89 MB | 79 MB | 64 MB |
-| Window closed (`lightweight-idle`) | 65 MB | 51 MB | 55 MB | 40 MB |
-| Window closed, a browser paired and past its first inventory (`lightweight-loaded`) | 66 MB | 52 MB | 59 MB | 43 MB |
+| State | RSS | PSS | RSS before | PSS before | RSS with 0.11.1 | PSS with 0.11.1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Window open, overview, other devices allowed | 46 MB | 41 MB | 89 MB | 76 MB | 79 MB | 64 MB |
+| Window closed (`lightweight-idle`) | 41 MB | 34 MB | 65 MB | 52 MB | 55 MB | 40 MB |
+| Window closed, a browser paired and past its first inventory (`lightweight-loaded`) | 45 MB | 38 MB | 67 MB | 54 MB | 59 MB | 43 MB |
 
-With its window closed, mygo 1.0 held 20.5 MB of private memory (20,956 to 21,012 KB) in each of the
-three runs, after the heap of C was given back ([motion and memory](#motion-and-memory)), where
-mygo 0.11.1 held 15.8 MB ([below](#what-the-lightweight-mode-holds)); what the 5 MB more are has not
-been broken down yet. The PSS of a run on this host depends on which other processes map the same
-libraries: three runs with mygo 1.0.0-beta.6 earlier the same day read 47 MB of PSS with the window
-closed, where these read 51, at the same RSS (64 to 65 MB) and the same private memory (20.5 to
+"Before" is the build before the trim of the heap of C while the window draws and the unmapping of the pages of files
+(`42f39a7`), measured in the same session as the first columns.
+
+With its window closed, mygo 1.0 held 20.6 MB of private memory (20,976 to 21,096 KB) in each of the
+three runs, as the build before the two changes did (21,024 to 21,128 KB): the unmapping lowers what the process maps, which
+RSS and PSS count, and the private memory is the heap and the written pages, as it was after the heap of C was given back
+([motion and memory](#motion-and-memory)). mygo 0.11.1 held 15.8 MB ([below](#what-the-lightweight-mode-holds)); the 5 MB more are
+spread over six causes of about 1 MB each ([where the memory goes](#where-the-memory-goes)). The PSS of a run on this host depends
+on which other processes map the same libraries: three runs with mygo 1.0.0-beta.6 earlier the same day read 47 MB of PSS with the
+window closed, where the three before the changes read 52, at the same RSS (64 to 65 MB) and the same private memory (20.5 to
 20.6 MB), so it is the RSS and the private memory that compare here.
 
 How far the window had got when it was closed once swung the resident memory: while the
@@ -246,6 +391,8 @@ for twice the collections; it is not set.
 
 ### What the application does about the pages of files
 
+With the window open, the pages that the start ran once are taken out of the mappings of the process
+([the pages that a start ran once](#the-pages-that-a-start-ran-once)); what follows is what happens once the window is closed.
 When the window has stayed closed for two seconds, the application tells the system that it does not want
 those pages for now (`App.scheduleTrim`, `pageOutFiles` of `ui/memory_linux.go`): `madvise` with
 `MADV_PAGEOUT`, from Linux 5.4, on the mappings that are the code and the read-only data of files and have
@@ -657,9 +804,15 @@ nothing but Docker); the numbers above come from a WSL2 host with 16 logical CPU
   did not, with every other setting equal). An interface this size does not need the
   GPU, and the memory does not depend on the driver of the machine. On a machine with
   a GPU the numbers may differ; measure there when it matters.
+- **What a number counts.** PSS and RSS count the pages that a process maps. The application takes the pages
+  of files that it does not run out of its mappings ([the pages that a start ran once](#the-pages-that-a-start-ran-once)),
+  so its number is lower than what the computer holds for it: those pages stay in the page cache until the
+  system needs the room. The number of the process falls by it, which is what a task manager shows and
+  what the report compares, and the number of the computer does not. The rows of mygo 0.11.1 and of the
+  phone app before it gave back its pages count the pages that a start ran once; compare them with that in mind.
 - **A median per row.** The row of the table is the median of nine runs of the same build, and
-  the Home page of mygo 1.0 varies by 7 MB of PSS between them (91 to 98), where the page of
-  the versions varies by 1 (82 to 83): small differences on the Home page mean little. With
+  the Home page of mygo 1.0 varies by 10 MB of PSS between them (48 to 58), where the page of
+  the versions varies by 0 (40 in each): small differences on the Home page mean little. With
   mygo 0.11, identical code varied by at most 1 MB of PSS on either page in CI (see below).
 - **One snapshot at a time.** The numbers of the same code change from one
   snapshot to the next: measured again in sandbox images built from the Ubuntu
@@ -706,9 +859,9 @@ judges them as follows:
 - The desktop table: a difference counts as a change, and is printed in bold, only when it is more than 5 MB and
   more than 5% of the number on `main`. Comparing runs of identical code of mygo 0.11, the Home and the Versions PSS
   never differed by more than 1 MB (2.4 % of the lowest number on the Home page; 0 MB with the versions listed).
-  With mygo 1.0 the Home PSS of nine runs of one build, in the sandbox, differed by 7 MB (91 to 98, 7.7 % of the
-  lowest number), more than the threshold of the report, and the versions PSS by 1 MB: a change of the Home PSS
-  of 5 to 7 MB may be none.
+  With mygo 1.0 the Home PSS of nine runs of one build, in the sandbox, differed by 10 MB (48 to 58, 21 % of the
+  lowest number; 92 to 99 before the pages of files were unmapped), more than the threshold of the report, and the
+  versions PSS by 0 MB: a change of the Home PSS of 5 to 10 MB may be none.
 - The lightweight mode: only the private memory is judged, and a difference counts as a change only when it is more
   than the larger of 1 MB and 5 % of the number on `main`. The resident and the proportional memory are shown with
   their difference, without bold. On CI, ten runs of one build read the private memory of each point within 0.29 MB
