@@ -29,15 +29,15 @@
 
 ## 截图
 
-![vfox+ 总览：需要处理的事项与在用版本地图](https://basepic.com/aCAPYMcu/zh-overview.png)
+![vfox+ 总览：需要处理的事项与在用版本地图](https://basepic.com/AdZJystZ/zh-overview.png)
 
 | 项目与它的 `.vfox.toml` 要求的版本 | 深色主题的总览 |
 | --- | --- |
-| ![项目列表与其中一个项目要求的版本](https://basepic.com/JWQxSpnQ/zh-projects.png) | ![深色主题的总览](https://basepic.com/AdJ7LiK3/dark-overview.png) |
+| ![项目列表与其中一个项目要求的版本](https://basepic.com/JWQxSpnQ/zh-projects.png) | ![深色主题的总览](https://basepic.com/tdfA6A7c/dark-overview.png) |
 
 | WSL 发行版与开发容器 | 安装的传送带 |
 | --- | --- |
-| ![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://basepic.com/wmc5DQ3S/environments.png) | ![传送带上正在安装的版本与排队的另一个](https://basepic.com/2wW6iYZh/conveyor.png) |
+| ![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://basepic.com/hrNx9nCL/environments.png) | ![传送带上正在安装的版本与排队的另一个](https://basepic.com/K3MPWW74/conveyor.png) |
 
 | 某 SDK 的已安装版本 | 可安装版本（深色主题） |
 | --- | --- |
@@ -45,7 +45,7 @@
 
 | 正在安装 | 可跟随、可取消的任务 |
 | --- | --- |
-| ![正在安装 nodejs 版本](https://basepic.com/ZhM2wnK3/installing.png) | ![任务](https://basepic.com/XKpEtxyx/tasks.png) |
+| ![正在安装 nodejs 版本](https://basepic.com/ZhM2wnK3/installing.png) | ![任务](https://basepic.com/XA4uAmex/tasks.png) |
 
 | 插件仓库 | 设置 |
 | --- | --- |
@@ -53,7 +53,7 @@
 
 | 窄窗口的总览 | 窄窗口 SDK 页 |
 | --- | --- |
-| ![窄窗口的总览](https://basepic.com/gxajniDv/compact-overview.png) | ![窄窗口 SDK 页](https://basepic.com/EVhKxtPu/compact-detail.png) |
+| ![窄窗口的总览](https://basepic.com/xrM3KFEU/compact-overview.png) | ![窄窗口 SDK 页](https://basepic.com/EVhKxtPu/compact-detail.png) |
 
 | 选择要列出的 Java 发行版 | Temurin，用 Chip 筛选长期支持版 |
 | --- | --- |

@@ -31,15 +31,15 @@ what it does, [install](docs/en/user/install.md), [use](docs/en/user/using.md),
 
 ## Screenshots
 
-![vfox+ overview: what needs attention, and the map of what is in use](https://basepic.com/Xh6UUVpC/overview.png)
+![vfox+ overview: what needs attention, and the map of what is in use](https://basepic.com/QUAGBLxi/overview.png)
 
 | Projects, with what their `.vfox.toml` asks for | The overview in the dark theme |
 | --- | --- |
-| ![The projects, and the versions that one of them asks for](https://basepic.com/VeyMLvkn/projects.png) | ![The overview in the dark theme](https://basepic.com/AdJ7LiK3/dark-overview.png) |
+| ![The projects, and the versions that one of them asks for](https://basepic.com/VeyMLvkn/projects.png) | ![The overview in the dark theme](https://basepic.com/tdfA6A7c/dark-overview.png) |
 
 | WSL distributions and development containers | The conveyor of the installations |
 | --- | --- |
-| ![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://basepic.com/wmc5DQ3S/environments.png) | ![An installation on the conveyor, with another one waiting](https://basepic.com/2wW6iYZh/conveyor.png) |
+| ![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://basepic.com/hrNx9nCL/environments.png) | ![An installation on the conveyor, with another one waiting](https://basepic.com/K3MPWW74/conveyor.png) |
 
 | Installed versions of an SDK | Available versions, dark theme |
 | --- | --- |
@@ -47,7 +47,7 @@ what it does, [install](docs/en/user/install.md), [use](docs/en/user/using.md),
 
 | An installation in progress | Tasks, which can be followed and cancelled |
 | --- | --- |
-| ![Installing a version of nodejs](https://basepic.com/ZhM2wnK3/installing.png) | ![Tasks](https://basepic.com/XKpEtxyx/tasks.png) |
+| ![Installing a version of nodejs](https://basepic.com/ZhM2wnK3/installing.png) | ![Tasks](https://basepic.com/XA4uAmex/tasks.png) |
 
 | The plugin registry | Settings |
 | --- | --- |
@@ -55,7 +55,7 @@ what it does, [install](docs/en/user/install.md), [use](docs/en/user/using.md),
 
 | The overview in a compact window | An SDK in a compact window |
 | --- | --- |
-| ![The overview in a compact window](https://basepic.com/gxajniDv/compact-overview.png) | ![An SDK in a compact window](https://basepic.com/EVhKxtPu/compact-detail.png) |
+| ![The overview in a compact window](https://basepic.com/xrM3KFEU/compact-overview.png) | ![An SDK in a compact window](https://basepic.com/EVhKxtPu/compact-detail.png) |
 
 | The distribution of Java to list | Temurin, with the chip for long-term support |
 | --- | --- |
