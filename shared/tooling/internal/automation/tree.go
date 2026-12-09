@@ -170,13 +170,20 @@ func (t Tree) RowSays(row, text string) bool {
 	return false
 }
 
-// Downloading returns how many percent of a download the window says it has, as the
-// row of a version being installed does: "Downloading 40%".
+// downloadSayings are the ways in which the window says how far a download has come, before the percent: the row of a version
+// being installed and the dock say "Downloading 40%", the conveyor of the overview names its stage, "Download 40%", and the list
+// of the tasks says "Running · 40%" of the task that runs (the words of the first column, see ui/pages.TaskInfo.StatusLine).
+var downloadSayings = []string{"Downloading ", "Download ", "Running · "}
+
+// Downloading returns how many percent of a download the window says it has, in any of the ways of downloadSayings. A page that
+// shows none of them says nothing, as the overview does while nothing downloads.
 func (t Tree) Downloading() (percent int, ok bool) {
 	for _, node := range t.Nodes {
-		if text, found := strings.CutPrefix(node.Label, "Downloading "); found {
-			if number, err := strconv.Atoi(strings.TrimSuffix(text, "%")); err == nil {
-				return number, true
+		for _, saying := range downloadSayings {
+			if text, found := strings.CutPrefix(node.Label, saying); found {
+				if number, err := strconv.Atoi(strings.TrimSuffix(text, "%")); err == nil {
+					return number, true
+				}
 			}
 		}
 	}

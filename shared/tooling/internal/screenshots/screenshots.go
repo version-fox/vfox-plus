@@ -473,6 +473,19 @@ func scrollToEnd(s *appsession.Session, text string) {
 	s.Settle()
 }
 
+// scrollToTop moves the page to its top, where its title is: the title alone is brought into view first, which leaves the
+// room above it out of the window, and the wheel takes the page the rest of the way.
+func scrollToTop(s *appsession.Session) {
+	title := bringIntoView(s, "the title of the page", func(n automation.Node) bool { return n.Role == "heading" })
+	wheel := automation.Event{
+		Type: "wheel", X: title.Bounds.X + title.Bounds.Width/2, Y: title.Bounds.Y + title.Bounds.Height/2, DY: -100_000, Precise: true,
+	}
+	if err := s.Client().Input(wheel, automation.Event{Type: "pointerMove", X: 1, Y: 1}); err != nil {
+		s.Fail("scroll to the top: %v", err)
+	}
+	s.Settle()
+}
+
 // bringIntoView moves the page so that the first element that match takes, what names it, is in view,
 // and returns it as it then is.
 func bringIntoView(s *appsession.Session, what string, match func(automation.Node) bool) automation.Node {
@@ -587,6 +600,9 @@ func overview(s *appsession.Session, projects bool) {
 	s.WaitUntil("what the overview says of the SDKs that vfox does not manage", 30*time.Second, found)
 	s.PressKey("findings-all")
 	s.WaitUntil("the list of the notices folded again", 10*time.Second, func(t automation.Tree) bool { return !listed(t, "system-found") })
+	// The page was longer while the list was open, and pressing the button may have moved it: it is as a person finds it, at its
+	// top, once the list is folded (the Chinese picture was taken with its title half out of the window).
+	scrollToTop(s)
 }
 
 // showMap waits for the overview, with the projects, and scrolls it to the map of what is in use.

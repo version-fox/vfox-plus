@@ -131,6 +131,31 @@ func TestDownloadingSaysThePercent(t *testing.T) {
 	}
 }
 
+// The overview does not say "Downloading": its conveyor names the stage, and its list says that the task runs.
+func TestDownloadingReadsTheOverviewToo(t *testing.T) {
+	for name, label := range map[string]string{
+		"the conveyor":         "Download 45%",
+		"the list of tasks":    "Running · 45%",
+		"the row of a version": "Downloading 45%",
+	} {
+		tree := Tree{Nodes: []Node{
+			{Role: "group", Label: "Download 45%, in progress"},
+			{Role: "button", Label: "Download a version"},
+			{Role: "text", Label: "Running"},
+			{Role: "text", Label: label},
+		}}
+		if percent, ok := tree.Downloading(); !ok || percent != 45 {
+			t.Errorf("%s says %q, and Downloading = %d, %v", name, label, percent, ok)
+		}
+	}
+	nothing := Tree{Nodes: []Node{
+		{Role: "button", Label: "Download a version"}, {Role: "text", Label: "Queued"}, {Role: "text", Label: "Running"}, {Role: "text", Label: "Download"},
+	}}
+	if percent, ok := nothing.Downloading(); ok {
+		t.Errorf("Downloading = %d, true where nothing says a percent", percent)
+	}
+}
+
 func TestDescribeListsWhatAPersonSees(t *testing.T) {
 	tree := Tree{Nodes: []Node{
 		{Role: "heading", Label: "Tasks"},
