@@ -253,8 +253,18 @@ func isPressable(n automation.Node) bool {
 	return n.Role == "button" || n.Role == "listItem" && n.CanDo(automation.Press)
 }
 
+// isButton reports whether the element is called name and is pressed as a button is. So
+// are an item of a menu, a toggle button (a filter chip, a segment of a connected group)
+// and a radio button (a color swatch).
 func isButton(n automation.Node, name string) bool {
-	return n.Label == name && n.CanDo(automation.Press) && (n.Role == "button" || n.Role == "menuItem")
+	if n.Label != name || !n.CanDo(automation.Press) {
+		return false
+	}
+	switch n.Role {
+	case "button", "menuItem", "toggleButton", "radio":
+		return true
+	}
+	return false
 }
 
 // PressKey presses the first element with the key that the application gave it.

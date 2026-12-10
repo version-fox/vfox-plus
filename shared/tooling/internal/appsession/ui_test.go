@@ -115,6 +115,18 @@ func TestClickButtonSkipsWhatIsNoButtonOrCannotBePressed(t *testing.T) {
 	expectPressed(t, app, "5")
 }
 
+// The window tells assistive technology that a filter chip is a toggle button, and a color
+// swatch a radio button.
+func TestClickButtonPressesToggleAndRadioButtons(t *testing.T) {
+	s, app := newSession(t,
+		node("1", "", "toggleButton", "LTS", press...),
+		node("2", "", "radio", "Teal", press...),
+	)
+	s.ClickButton("LTS")
+	s.ClickButton("Teal")
+	expectPressed(t, app, "1", "2")
+}
+
 func TestClickItemTakesTheItemThatStartsWithTheTitle(t *testing.T) {
 	s, app := newSession(t,
 		node("1", "", "listItem", "Search installed plugins"),
