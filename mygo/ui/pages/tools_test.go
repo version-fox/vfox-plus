@@ -298,3 +298,41 @@ func TestTheRowsOfAProjectFollowTheirTasksAndTheirTools(t *testing.T) {
 		t.Errorf("the rows asked for %q, want %q", rows.asked, want)
 	}
 }
+
+// A file may write one plugin under two spellings, such as NodeJS and nodejs, which vfox puts under one name: each row
+// still says and asks for what its own tool is.
+func TestTheRowsOfOnePluginWrittenTwiceAskForTheirOwnVersions(t *testing.T) {
+	rows := newRows(nil)
+	tools := ui.NewSignalFunc([]pages.Tool{
+		{Sdk: "nodejs", Required: "99.0.0", Plugin: true},
+		{Sdk: "nodejs", Required: "98.0.0", Plugin: true},
+	}, nil)
+	tt, _ := window(t, false, func(k kit.Ctx) {
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			pages.ToolList(k, textIn(t, i18n.English), rows, "/work/app", tools.Get, false)
+		})
+	})
+	tt.Resize(560, 900)
+	tt.Frame()
+	if err := tt.Click("Install"); err != nil {
+		t.Fatalf("%v: %s", err, showing(tt))
+	}
+	if want := []string{"install nodejs@99.0.0"}; !slices.Equal(rows.asked, want) {
+		t.Fatalf("the first row asked for %q, want %q", rows.asked, want)
+	}
+	// The first version becomes a path that vfox may not be asked for: its row offers nothing, whatever the other does.
+	tools.Set([]pages.Tool{
+		{Sdk: "nodejs", Required: "x/../../y", Plugin: true},
+		{Sdk: "nodejs", Required: "98.0.0", Plugin: true},
+	})
+	tt.Frame()
+	installs := 0
+	for _, text := range tt.Texts() {
+		if text == "Install" {
+			installs++
+		}
+	}
+	if installs != 1 {
+		t.Errorf("%d rows offer to install: %s", installs, showing(tt))
+	}
+}

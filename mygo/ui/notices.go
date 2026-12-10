@@ -327,21 +327,26 @@ func overviewID(n notice.Notice) string {
 func (a *App) overviewItem(k kit.Ctx, model *state.EnvModel, n notice.Notice, order func() []string, action func(id string) kit.ButtonKind, wrap bool) kit.ListItemSpec {
 	item := a.noticeItem(k, n)
 	item.ID = overviewID(n)
+	// puts builds the button of what puts the notice right, and offered says, where it may change while the row stays,
+	// whether there is one now.
 	var puts func()
+	var offered func() bool
 	switch n.Kind {
 	case notice.KindProject:
 		path := n.Path
 		item.OnClick = func() { a.showProject(path) }
-		// The button installs what the button of the page of the project does.
-		if len(pageProject(a.projectGot(model, path)).Installable()) > 0 {
-			puts = func() {
-				kit.Button(k, func() kit.ButtonSpec {
-					return kit.ButtonSpec{
-						ID: "install:" + path, Kind: action("install:" + path), Icon: "install", Label: a.T("overviewInstall"),
-						OnClick: func() { a.installMissing(pageProject(a.projectNow(model, path))) },
-					}
-				})
-			}
+		// The button installs what the button of the page of the project does, is there while there is something that
+		// installing puts right, and waits as that one does while the tasks that do it run.
+		project := func() pages.Project { return pageProject(a.projectGot(model, path)) }
+		offered = func() bool { return len(project().Installable()) > 0 }
+		puts = func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				state := project().InstallStateOf(func(tool pages.Tool) bool { return a.installs(model, tool) })
+				return kit.ButtonSpec{
+					ID: "install:" + path, Kind: action("install:" + path), Icon: "install", Label: a.T("overviewInstall"),
+					Disabled: state.Idle(), OnClick: func() { a.installMissing(pageProject(a.projectNow(model, path))) },
+				}
+			})
 		}
 	case notice.KindSystem:
 		item.OnClick = a.showSystem
@@ -367,10 +372,13 @@ func (a *App) overviewItem(k kit.Ctx, model *state.EnvModel, n notice.Notice, or
 		}
 	}
 	// The button at the end keeps beside the text, where it is alone: the one that puts right goes under it where there is no room.
-	item.Wrap = wrap && puts != nil
+	item.Wrap = wrap && puts != nil && (offered == nil || offered())
 	item.Trailing = func() {
 		mui.Row().Style(s.Gap(gapXS), s.Align(s.Center)).Children(func() {
-			if puts != nil {
+			switch {
+			case offered != nil:
+				mui.Show(offered, puts)
+			case puts != nil:
 				puts()
 			}
 			a.markButton(k, model, n.ID, true, order)

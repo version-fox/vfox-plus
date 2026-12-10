@@ -66,23 +66,24 @@ type WrapValue interface {
 // what it says and offers changes in it.
 func ToolList[L ToolsValue, W WrapValue](k kit.Ctx, text Text, rows ProjectRows, folder string, tools L, wrap W) ui.Element {
 	list, wraps := valueOf[[]Tool](tools), valueOf[bool](wrap)
-	// The tools by the name of their plugins, which name the rows, for what a row builds, which follows its tool.
-	bySdk := ui.NewMemoFunc(func() map[string]Tool {
+	// The tools by their rows, for what a row builds, which follows its tool.
+	byRow := ui.NewMemoFunc(func() map[toolKey]Tool {
 		tools := list()
-		named := make(map[string]Tool, len(tools))
-		for _, tool := range tools {
-			named[tool.Sdk] = tool
+		keyed := make(map[toolKey]Tool, len(tools))
+		for i, key := range toolKeys(tools) {
+			keyed[key] = tools[i]
 		}
-		return named
+		return keyed
 	}, nil)
 	return kit.ListGroup(k, func() []kit.ListItemSpec {
 		tools := list()
+		keys := toolKeys(tools)
 		items := make([]kit.ListItemSpec, len(tools))
 		for i, tool := range tools {
 			// The tool of the row as it is now; one that goes keeps what it was, as its row goes too.
-			last := tool
+			key, last := keys[i], tool
 			live := func() Tool {
-				if now, ok := bySdk.Get()[last.Sdk]; ok {
+				if now, ok := byRow.Get()[key]; ok {
 					last = now
 				}
 				return last
@@ -91,6 +92,24 @@ func ToolList[L ToolsValue, W WrapValue](k kit.Ctx, text Text, rows ProjectRows,
 		}
 		return items
 	})
+}
+
+// toolKey tells the rows of the tools of a project apart: the name of the plugin, which names the row, and its turn among
+// the tools of that name, as a file may write one plugin under two spellings, such as NodeJS and nodejs.
+type toolKey struct {
+	sdk  string
+	turn int
+}
+
+// toolKeys are the keys of the rows of tools.
+func toolKeys(tools []Tool) []toolKey {
+	keys := make([]toolKey, len(tools))
+	turns := map[string]int{}
+	for i, tool := range tools {
+		keys[i] = toolKey{tool.Sdk, turns[tool.Sdk]}
+		turns[tool.Sdk]++
+	}
+	return keys
 }
 
 // toolRow is the row of a tool that the project in folder asks for: its plugin and the

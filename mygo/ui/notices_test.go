@@ -703,3 +703,55 @@ func TestThePageOfTheNoticesSpeaksChinese(t *testing.T) {
 	ta.mustText(zh("noticesGroupRead", "count", 2))
 	ta.mustText(zh("noticesNoteRead"))
 }
+
+// The button of a project that misses versions on the overview follows the project, as its row stays: it waits while the
+// installations that it queued run, goes once nothing is left that installing puts right, and is there again once
+// something is.
+func TestTheInstallButtonOfTheOverviewFollowsTheProject(t *testing.T) {
+	runner := projectRunner()
+	folder := censusProject(t) // nodejs "22", which 22.21.0 stands for, maven 3.9.16 and golang 1.27.0, which is not installed.
+	process := testsupport.NewFakeRunningProcess()
+	runner.OnStart("install --yes golang@1.27.0", func() *testsupport.FakeRunningProcess { return process })
+	ta := newTestAppOn(t, "linux", runner, windowWidth, 2000, settings.NewMemorySettingsStore(settings.AppSettings{Projects: []string{folder}}))
+	ta.start()
+	model := ta.app.model()
+	install := func() (*kit.Node, bool) { return ta.find(kit.RoleButton, "Install") }
+	read := func(missing int) {
+		t.Helper()
+		ta.until("the project", func() bool {
+			model.Notices.Refresh()
+			for _, n := range model.Notices.Snapshot().Notices {
+				if n.Path == folder {
+					return len(n.Missing) == missing
+				}
+			}
+			return false
+		})
+		ta.settle()
+	}
+	read(2)
+	ta.until("the button", func() bool { _, ok := install(); return ok })
+	ta.button("Install")
+	ta.until("the installation", func() bool { return len(runner.Calls("install --yes golang@1.27.0")) == 1 })
+	ta.settle()
+	if button, ok := install(); !ok || button.Enabled {
+		t.Errorf("while it is installed, the button is there: %v, and enabled: %v", ok, ok && button.Enabled)
+	}
+	// golang 1.27.0 is installed: what is left is nodejs 22, which an installed version stands for.
+	runner.On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n├─┬nodejs\n│ ├──24.11.1\n│ └──22.21.0\n├─┬maven\n│ └──3.9.16\n└─┬golang\n  └──1.27.0\n"})
+	runner.On("current", core.ProcessOutput{Stdout: "nodejs -> N/A \nmaven -> 3.9.16\ngolang -> 1.27.0\n"})
+	process.Exit(0)
+	read(1)
+	if _, ok := install(); ok {
+		t.Errorf("the button stays with nothing left to install: %q", ta.texts())
+	}
+	// 22.21.0 goes: only installing puts nodejs 22 right now.
+	runner.On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n├─┬nodejs\n│ └──24.11.1\n├─┬maven\n│ └──3.9.16\n└─┬golang\n  └──1.27.0\n"})
+	model.Installed.Load()
+	model.Projects.Status(folder).Load()
+	ta.until("the button again", func() bool {
+		model.Notices.Refresh()
+		_, ok := install()
+		return ok
+	})
+}

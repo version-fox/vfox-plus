@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/version-fox/vfox-plus/mygo/core/env"
+	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
@@ -74,4 +75,38 @@ func TestAnActionOfThePagesGoesToTheEnvironmentWhereItWasStarted(t *testing.T) {
 	if calls := e.ubuntuRunner.Calls("install"); len(calls) != 0 {
 		t.Errorf("the distribution was asked to install: %+v", calls)
 	}
+}
+
+// The pages of an environment that the machine no longer lists, as a container that is removed, still ask it for what they
+// offer, as the other actions of the page do, and its tasks are named after it.
+func TestTheActionsOfThePagesReachAnEnvironmentThatIsNoLongerListed(t *testing.T) {
+	e := newTestEnvironments(t)
+	places := e.places()
+	ta := newTestAppOn(t, "linux", testsupport.FixtureRunner(), windowWidth, windowHeight,
+		settings.NewMemorySettingsStore(settings.DefaultSettings()), places...)
+	ta.start()
+	install := testsupport.NewFakeRunningProcess()
+	e.boxRunner.OnStart("install --yes maven@3.9.16", func() *testsupport.FakeRunningProcess { return install })
+	e.box.Change(func(info *env.Info) { info.Running = true })
+	<-ta.app.workspace.Discover()
+	ta.settle()
+	ta.show(boxID)
+	// The next look for the environments does not find the container: another takes its place.
+	places[0] = testsupport.NewFakeEnvironment(env.Info{ID: "wsl:Debian", Kind: env.KindWSL, Name: "Debian", Running: true},
+		testsupport.FixtureRunner(), t.TempDir())
+	<-ta.app.workspace.Discover()
+	ta.settle()
+	if err := pages.Begin(ta.app.backend()).InstallTool(t.Context(), pages.Tool{Sdk: "maven", Required: "3.9.16", Plugin: true}); err != nil {
+		t.Fatalf("an installation in the container that is gone ends with %v", err)
+	}
+	ta.settle()
+	tasks := ta.app.workspace.Tasks.Tasks()
+	if len(tasks) != 1 || tasks[0].Environment != boxID {
+		t.Fatalf("queued %d tasks", len(tasks))
+	}
+	if got := ta.app.taskPlace(boxID); got != "payments-api" {
+		t.Errorf("the task of the container is in %q", got)
+	}
+	install.Exit(0)
+	ta.until("the installation to end", func() bool { return tasks[0].Status() == state.TaskSucceeded })
 }

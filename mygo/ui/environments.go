@@ -83,17 +83,6 @@ func (a *App) selectEnvironment(id string) {
 	a.shell.environment.Set(id)
 }
 
-// existingModel is the state of an environment that was shown or asked about, or
-// nil.
-func (a *App) existingModel(id string) *state.EnvModel {
-	for _, model := range a.workspace.Models() {
-		if model.ID() == id {
-			return model
-		}
-	}
-	return nil
-}
-
 // environmentInfo is what discovery says about the environment of id now, or what its model said last when it no
 // longer lists it. A binding follows it.
 func (a *App) environmentInfo(id string, v vfoxView) env.Info {
@@ -462,8 +451,10 @@ func (a *App) taskPlace(environment string) string {
 		listed[i] = pageEnvironment(info, nil)
 	}
 	if environment != "" && environment != env.LocalID && !slices.ContainsFunc(listed, func(e pages.Environment) bool { return e.ID == environment }) {
-		if e := a.mirror.existing(environment); e != nil {
-			listed = append(listed, pageEnvironment(e.vfox.Get().Info, nil))
+		// The model of an environment that the machine no longer lists is kept (Workspace.Model), though it is not
+		// among those that exist (Workspace.Models); it makes none here, as there is nothing to make one of.
+		if model, ok := a.workspace.Model(environment); ok {
+			listed = append(listed, pageEnvironment(model.Info(), nil))
 		}
 	}
 	return pages.TaskPlace(a.T, listed, environment)

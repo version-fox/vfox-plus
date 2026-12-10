@@ -49,11 +49,12 @@ func (b pageBackend) Here() pages.Place {
 }
 
 // modelAt is the state of the environment of place, which can make a change: the
-// workspace keeps the model of every environment that the pages have shown.
+// workspace keeps the model of every environment that the pages have shown, also
+// of one that the machine no longer lists, which Workspace.Models leaves out.
 func (b pageBackend) modelAt(at pages.Place) (*state.EnvModel, error) {
-	model := b.app.existingModel(at.Environment)
+	model, ok := b.app.workspace.Model(at.Environment)
 	switch {
-	case model == nil:
+	case !ok:
 		return nil, fmt.Errorf("no environment %q", at.Environment)
 	case model.Vfox.Availability() == state.VfoxOutdated:
 		return nil, errReadOnly
