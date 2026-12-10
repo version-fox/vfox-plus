@@ -773,10 +773,15 @@ func TestScreenReadersAreToldOfProgress(t *testing.T) {
 		}
 		return info
 	}
-	// A value below the range is how mygo says that how far it has come is not known.
-	if info := read("Looking"); info.Now >= info.Min {
-		t.Errorf("work of unknown length is read as %v of %v to %v", info.Now, info.Min, info.Max)
+	// A value below the range is how mygo says that how far it has come is not known. The range has no width then:
+	// Android is told a range as a percentage, whatever the value is, and would say "-100%".
+	unmeasured := func(info ui.AccessInfo) {
+		t.Helper()
+		if info.Now >= info.Min || info.Max > info.Min {
+			t.Errorf("work of unknown length is read as %v of %v to %v", info.Now, info.Min, info.Max)
+		}
 	}
+	unmeasured(read("Looking"))
 	for _, value := range []float64{0.25, 0.5} {
 		done.Set(value)
 		if info := read("Installing"); info.Min != 0 || info.Max != 1 || info.Now != value {
@@ -784,8 +789,10 @@ func TestScreenReadersAreToldOfProgress(t *testing.T) {
 		}
 	}
 	unknown.Set(true)
-	if info := read("Installing"); info.Now >= info.Min {
-		t.Errorf("work of unknown length is read as %v of %v to %v", info.Now, info.Min, info.Max)
+	unmeasured(read("Installing"))
+	unknown.Set(false)
+	if info := read("Installing"); info.Min != 0 || info.Max != 1 || info.Now != 0.5 {
+		t.Errorf("work that is measured again is read as %v of %v to %v", info.Now, info.Min, info.Max)
 	}
 }
 

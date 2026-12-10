@@ -105,8 +105,8 @@ func LoadingIndicator[L LoadingValue](k Ctx, spec L) ui.Element {
 	if hasKey(first.ID) {
 		box.Key(first.ID)
 	}
-	// A value below the range is how mygo says that how far the work has come is not known.
-	box.Label(func() string { return l().Label }).Role(ui.RoleProgress).Range(0, 1, -1.0)
+	box.Label(func() string { return l().Label })
+	progress(box, false, func() (float64, bool) { return 0, false })
 	en := k.register(box, Node{Role: RoleText}, liveNode{name: func() string { return l().Label }})
 	var start time.Time
 	paints(k, box, en, func(p *ui.Painter, r ui.Rect) {
@@ -142,6 +142,27 @@ func LoadingIndicator[L LoadingValue](k Ctx, spec L) ui.Element {
 		box.Repaint()
 	})
 	return box
+}
+
+// progress tells assistive technology that el is a progress indicator, and how far the work has come: done gives it from
+// 0 to 1, and whether that is known. follows says that what done gives may change.
+//
+// Work that is not measured has a value below its range, which is how mygo says so, and a range of no width: mygo gives
+// Android a range as a percentage, whatever the value is, and TalkBack would read "-100%".
+func progress(el ui.Element, follows bool, done func() (float64, bool)) {
+	el.Role(ui.RoleProgress)
+	tell := func() {
+		if value, known := done(); known {
+			el.Range(0, 1, value)
+		} else {
+			el.Range(0, 0, -1.0)
+		}
+	}
+	if !follows {
+		tell()
+		return
+	}
+	ui.Effect(tell)
 }
 
 // WavySpec describes a wavy progress indicator.
@@ -216,12 +237,7 @@ func WavyProgress[W WavyValue](k Ctx, spec W) ui.Element {
 	}
 	box.Label(func() string { return w().Label })
 	value := func() float64 { return math.Min(1, math.Max(0, w().Value)) }
-	box.Role(ui.RoleProgress).Range(0, 1, func() float64 {
-		if w().Indeterminate {
-			return -1
-		}
-		return value()
-	})
+	progress(box, changes[WavySpec](spec), func() (float64, bool) { return value(), !w().Indeterminate })
 	amplitudeOf := k.Animate(func() float32 {
 		if spec := w(); !spec.Indeterminate && (value() <= 0.1 || value() >= 0.95) {
 			return 0
