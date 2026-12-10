@@ -303,7 +303,7 @@ func (a *App) layoutShell(k kit.Ctx) {
 		}
 	}
 	page := func() {
-		kit.SwitchView(k, kit.FadeThrough, 0, a.page, func(key pageKey) { a.pageView(k, key) }).Style(s.Grow(1), s.Shrink(1))
+		kit.SwitchView(k, kit.FadeThrough, nil, a.page, func(key pageKey) { a.pageView(k, key) }).Style(s.Grow(1), s.Shrink(1))
 	}
 	// A window that crosses the width of the compact layout is laid out anew: the navigation goes to the other side.
 	mui.DynamicOn(a.env.Compact.Get, func(compact bool) {

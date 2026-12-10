@@ -571,7 +571,7 @@ func (r *Root) tabShell(k kit.Ctx) {
 			return pages.BadgeCount(snapshot)
 		}
 		shown := func() tabView { return tabView{tab: r.tab.Get(), environment: view().chosen.ID} }
-		kit.SwitchView(k, kit.FadeThrough, 0, shown, func(shown tabView) {
+		kit.SwitchView(k, kit.FadeThrough, nil, shown, func(shown tabView) {
 			// The overview says so itself, beside the tasks of every environment, and the
 			// settings stay, where another executable of vfox can be named.
 			if shown.tab == app.TabOverview || shown.tab == app.TabSettings {

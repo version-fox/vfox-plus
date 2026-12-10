@@ -44,24 +44,29 @@ const (
 // view of the old key goes and build makes the one of the new key. Where the theme draws transitions (Theme.Transitions),
 // the old view gives way to the new one on a slow effects spring; where it does not, as on the desktop and the phone, the
 // old view goes at once and the new one moves into its place, from below or from its side, which draws no layer. side
-// tells where a view of SharedAxisX lives, so that it comes from there and goes back there: -1 for the list at the start,
-// 1 for the details at the end. What the views of a key show that changes, they bind: the view is made again only for
+// tells where the view of SharedAxisX that is being made lives, so that it comes from there and goes back there: -1 for
+// the list at the start, 1 for the details at the end; it is read as the view is made, and may be nil for the other
+// transitions. What the views of a key show that changes, they bind: the view is made again only for
 // another key.
-func SwitchView[K comparable](k Ctx, kind Transition, side float32, key func() K, build func(K)) ui.Element {
+func SwitchView[K comparable](k Ctx, kind Transition, side func() float32, key func() K, build func(K)) ui.Element {
 	env := k.Env
 	view := s.Of(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.MinWidth(0))
 	return ui.Column().Children(func() {
 		ui.DynamicOn(key, func(v K) {
 			el := ui.Column().Style(view)
 			theme := env.theme.Peek()
+			var from float32
+			if side != nil {
+				from = ui.Untrack(side)
+			}
 			if !theme.Transitions || theme.ReducedMotion {
 				// Without a transition the view is made where it is, and the layers that a transition draws its children in are
 				// not made: a pose that only moves it brings it into place.
-				from := s.Transform{Y: riseFrom}
+				pose := s.Transform{Y: riseFrom}
 				if kind == SharedAxisX {
-					from = s.Transform{X: slideFrom * side}
+					pose = s.Transform{X: slideFrom * from}
 				}
-				arrive(k, el, from)
+				arrive(k, el, pose)
 				el.Children(func() { build(v) })
 				return
 			}
@@ -69,7 +74,7 @@ func SwitchView[K comparable](k Ctx, kind Transition, side float32, key func() K
 				var enter, exit s.Attr
 				switch kind {
 				case SharedAxisX:
-					enter, exit = s.Of(s.X(slideFrom*side), s.Opacity(0)), s.Of(s.X(slideFrom*side), s.Opacity(0))
+					enter, exit = s.Of(s.X(slideFrom*from), s.Opacity(0)), s.Of(s.X(slideFrom*from), s.Opacity(0))
 				default:
 					enter, exit = s.Of(s.Scale(env.scaled(0.92)), s.Opacity(0)), s.Opacity(0)
 				}

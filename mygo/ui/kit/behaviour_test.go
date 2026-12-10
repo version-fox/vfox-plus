@@ -1315,7 +1315,7 @@ func TestSwitchViewKeepsTheViewOfTheKeyAndGivesWayToTheNext(t *testing.T) {
 	key := ui.NewSignal("a")
 	h := newTested(t, 400, 300, func(k Ctx) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			SwitchView(k, FadeThrough, 0, key.Get, func(v string) { Label(k, "View "+v, Type(BodyLarge), k.Colors().OnSurface) }).Style(s.Grow(1))
+			SwitchView(k, FadeThrough, nil, key.Get, func(v string) { Label(k, "View "+v, Type(BodyLarge), k.Colors().OnSurface) }).Style(s.Grow(1))
 		})
 	})
 	h.mustText("View a")
@@ -1328,7 +1328,7 @@ func TestSwitchViewKeepsTheViewOfTheKeyAndGivesWayToTheNext(t *testing.T) {
 	}
 	shared := newTested(t, 400, 300, func(k Ctx) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			SwitchView(k, SharedAxisX, 1, key.Get, func(v string) { Label(k, "Detail "+v, Type(BodyLarge), k.Colors().OnSurface) }).Style(s.Grow(1))
+			SwitchView(k, SharedAxisX, func() float32 { return 1 }, key.Get, func(v string) { Label(k, "Detail "+v, Type(BodyLarge), k.Colors().OnSurface) }).Style(s.Grow(1))
 		})
 	})
 	shared.mustText("Detail b")
@@ -1342,7 +1342,7 @@ func TestTheDesktopSwitchesItsViewsAtOnce(t *testing.T) {
 	env := testEnv(t, false)
 	tester := newTester(t, env, func(k Ctx) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			SwitchView(k, FadeThrough, 0, key.Get, func(v string) { Label(k, "View "+v, Type(BodyLarge), k.Colors().OnSurface) }).Style(s.Grow(1))
+			SwitchView(k, FadeThrough, nil, key.Get, func(v string) { Label(k, "View "+v, Type(BodyLarge), k.Colors().OnSurface) }).Style(s.Grow(1))
 		})
 	}, 400, 300, motionOptions(false))
 	tester.Frame()
@@ -1371,7 +1371,7 @@ func TestAViewThatComesInMovesIntoItsPlace(t *testing.T) {
 			}
 			tester := newTester(t, env, func(k Ctx) {
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					SwitchView(k, kind, 1, key.Get, func(string) {
+					SwitchView(k, kind, func() float32 { return 1 }, key.Get, func(string) {
 						ui.Box().Style(s.Width(s.Fill), s.Height(40), k.Background(k.Colors().Primary))
 					}).Style(s.Grow(1))
 				})
@@ -2039,5 +2039,45 @@ func TestAnOpenMenuKeepsTheFocusOnItsEntryAsAnotherComes(t *testing.T) {
 	h.tester.Advance(time.Second)
 	if len(chosen) != 1 || chosen[0] != "remove" {
 		t.Errorf("the key did %v, want what Remove plugin does", chosen)
+	}
+}
+
+// A view of a shared axis comes from the side that is its own, which is read as each view is made: the details come from
+// the end and the list back from the start. Read once, the side of the first view was that of every one.
+func TestAViewOfASharedAxisComesFromItsOwnSide(t *testing.T) {
+	key := ui.NewSignal("list")
+	env := testEnv(t, false)
+	tester := newTester(t, env, func(k Ctx) {
+		side := func() float32 {
+			if key.Get() == "list" {
+				return -1
+			}
+			return 1
+		}
+		SwitchView(k, SharedAxisX, side, key.Get, func(v string) {
+			Label(k, v, Type(BodyLarge), k.Colors().OnSurface)
+		}).Style(s.Grow(1))
+	}, 400, 300, motionOptions(false))
+	tester.Frame()
+	tester.Advance(2 * time.Second)
+	at := func(text string) float32 {
+		t.Helper()
+		box, ok := tester.Find(text)
+		if !ok {
+			t.Fatalf("no %q", text)
+		}
+		return box.X
+	}
+	rest := at("list")
+	key.Set("details")
+	tester.Frame()
+	if got := at("details"); got <= rest {
+		t.Errorf("the details come from %v, and rest at %v: not from the end", got, rest)
+	}
+	tester.Advance(2 * time.Second)
+	key.Set("list")
+	tester.Frame()
+	if got := at("list"); got >= rest {
+		t.Errorf("the list comes back from %v, and rests at %v: not from the start", got, rest)
 	}
 }

@@ -84,7 +84,7 @@ func (a *App) toolchainPage(k kit.Ctx) {
 			mui.Row().Style(s.Grow(1), s.Align(s.Stretch), s.Gap(gapXL)).Children(func() {
 				kit.Pane(k, func() { a.sdkList(k, false) }).Style(s.Width(listPaneWidth), s.NoShrink(true))
 				kit.Pane(k, func() {
-					kit.SwitchView(k, kit.FadeThrough, 0, a.selectedSdk, func(name string) { a.detailView(k, name, nil) }).Style(s.Grow(1))
+					kit.SwitchView(k, kit.FadeThrough, nil, a.selectedSdk, func(name string) { a.detailView(k, name, nil) }).Style(s.Grow(1))
 				}).Style(s.Grow(1), s.Shrink(1))
 			})
 		default:
@@ -95,7 +95,7 @@ func (a *App) toolchainPage(k kit.Ctx) {
 				}
 				return -1
 			}
-			kit.SwitchView(k, kit.SharedAxisX, mui.Untrack(side), a.selectedSdk, func(name string) {
+			kit.SwitchView(k, kit.SharedAxisX, side, a.selectedSdk, func(name string) {
 				kit.Pane(k, func() {
 					if name == "" {
 						a.sdkList(k, true)

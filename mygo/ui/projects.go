@@ -146,7 +146,7 @@ func (a *App) projectsPage(k kit.Ctx) {
 			mui.Row().Style(s.Grow(1), s.Align(s.Stretch), s.Gap(gapXL)).Children(func() {
 				kit.Pane(k, func() { a.projectList(k, model, selected, false) }).Style(s.Width(listPaneWidth), s.NoShrink(true))
 				kit.Pane(k, func() {
-					kit.SwitchView(k, kit.FadeThrough, 0, selected, func(folder string) { a.projectDetail(k, model, folder, nil) }).
+					kit.SwitchView(k, kit.FadeThrough, nil, selected, func(folder string) { a.projectDetail(k, model, folder, nil) }).
 						Style(s.Grow(1))
 				}).Style(s.Grow(1), s.Shrink(1))
 			})
@@ -157,7 +157,7 @@ func (a *App) projectsPage(k kit.Ctx) {
 				}
 				return -1
 			}
-			kit.SwitchView(k, kit.SharedAxisX, mui.Untrack(side), selected, func(folder string) {
+			kit.SwitchView(k, kit.SharedAxisX, side, selected, func(folder string) {
 				kit.Pane(k, func() {
 					if folder == "" {
 						a.projectList(k, model, selected, true)
