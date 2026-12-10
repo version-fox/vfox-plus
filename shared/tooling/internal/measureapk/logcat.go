@@ -57,7 +57,7 @@ var (
 	processStart = regexp.MustCompile(`Start proc (\d+):([^/\s]+)/`)
 	crashProcess = regexp.MustCompile(`^Process: ([^,\s]+), PID: (\d+)`)
 	fatalSignal  = regexp.MustCompile(`^Fatal signal \d+ .*\bpid (\d+) \((.+)\)$`)
-	tombstone    = regexp.MustCompile(`^pid: (\d+), tid: \d+, name: .* >>> (\S+) <<<$`)
+	tombstone    = regexp.MustCompile(`^pid: (\d+), (?:ppid: \d+, )?tid: \d+, name: .* >>> (\S+) <<<$`)
 )
 
 // otherProcesses returns the numbers of the processes that the log shows to be of other

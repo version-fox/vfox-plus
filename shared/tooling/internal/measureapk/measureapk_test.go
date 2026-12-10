@@ -355,6 +355,18 @@ func TestAppErrors(t *testing.T) {
 	if got := appErrors(cleanLog+search+reported, pkg); len(got) != 1 {
 		t.Errorf("a report of a crash of the app next to one of the search: %v", got)
 	}
+	// Android 17 names the parent in that report too: System UI, which ART aborted on a slow emulator of CI, is another
+	// application still, and a crash of the app reported so counts.
+	systemUI := "11-20 10:00:09.600  3700  3700 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***\n" +
+		"11-20 10:00:09.600  3700  3700 F DEBUG   : pid: 990, ppid: 428, tid: 990, name: ndroid.systemui  >>> com.android.systemui <<<\n" +
+		"11-20 10:00:09.600  3700  3700 F DEBUG   : backtrace:\n"
+	if got := appErrors(cleanLog+systemUI, pkg); len(got) != 0 {
+		t.Errorf("a crash of System UI counted as the app's: %v", got)
+	}
+	reported17 := "11-20 10:00:09.700  3701  3701 F DEBUG   : pid: 2551, ppid: 428, tid: 2551, name: v.vfox.vfoxplus  >>> dev.vfox.vfoxplus <<<\n"
+	if got := appErrors(cleanLog+systemUI+reported17, pkg); len(got) != 1 {
+		t.Errorf("a report of Android 17 of a crash of the app next to one of System UI: %v", got)
+	}
 	// A crash of the app counts, whatever others did, in a process of its own too.
 	own := "11-20 10:00:09.000   624   684 I ActivityManager: Start proc 2551:dev.vfox.vfoxplus/u0a216 for next-top-activity {dev.vfox.vfoxplus/dev.mygo.MyGoActivity}\n" +
 		app + "11-20 10:00:09.000  3000  3000 E AndroidRuntime: Process: dev.vfox.vfoxplus:remote, PID: 3000\n"
