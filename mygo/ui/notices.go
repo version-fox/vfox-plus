@@ -537,17 +537,15 @@ func (a *App) noticesPage(k kit.Ctx) {
 				}
 				return places
 			}, nil)
-			// The notices of a group in the order that they are listed in, which the focus goes along as one is marked.
-			order := func(state notice.State) func() []string {
-				return func() []string {
-					var ids []string
-					for _, n := range em.notices.Peek().Snapshot.Notices {
-						if n.State == state {
-							ids = append(ids, n.ID)
-						}
-					}
-					return ids
+			// The notices of the page in the order that it lists them in, which is that of the computer, those that are new
+			// first, and which the focus goes along as one is marked, from one group into the next; those that are resolved
+			// have no button.
+			order := func() []string {
+				var ids []string
+				for _, n := range em.notices.Peek().Snapshot.Notices {
+					ids = append(ids, n.ID)
 				}
+				return ids
 			}
 			var width listWidth
 			width.sized(mui.List(rows, func(e noticeEntry) noticeEntry { return e }, func(e noticeEntry, _ mui.ListRow) {
@@ -561,7 +559,7 @@ func (a *App) noticesPage(k kit.Ctx) {
 						kit.Label(k, func() string { return a.noticeGroup(model, e.state).Note }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant,
 							kit.Breakable()).Style(s.Margin(0, gapXL+gapL, gapS, gapXL+gapL))
 					default:
-						a.noticeRow(k, model, e, func() kit.Position { return positions.Get()[e] }, now.Get, order(e.state)).
+						a.noticeRow(k, model, e, func() kit.Position { return positions.Get()[e] }, now.Get, order).
 							Style(s.Margin(0, gapXL, hairline, gapXL))
 					}
 				})

@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"runtime"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -794,4 +795,26 @@ func TestTheOverviewWaitsForTheProjectsBeforeSayingThatNothingNeedsAttention(t *
 		t.Errorf("while the project is asked about, the overview says %q", ta.texts())
 	}
 	ta.until("the notice", func() bool { return ta.text("my-app: 2 versions are missing") })
+}
+
+// On the page of the notices the focus goes on from the last notice that is new to the next one that is listed, which was
+// read, and not to the way back while there are notices with buttons.
+func TestTheFocusOfThePageOfTheNoticesGoesOnIntoTheNextGroup(t *testing.T) {
+	ta := officialNoticesApp(t, 1280)
+	model := ta.app.model()
+	model.Notices.ReadAll()
+	model.Notices.Unread(ta.noticeTitled(noticeLost).ID)
+	ta.settle()
+	ta.app.showNotices()
+	ta.settle()
+	if err := ta.tester.Focus("Mark " + noticeLost + " as read"); err != nil {
+		t.Fatal(err)
+	}
+	ta.tester.Key(0, mui.KeyEnter)
+	ta.settle()
+	if ta.tester.Focused("Back") || !slices.ContainsFunc(ta.nodes(), func(n *kit.Node) bool {
+		return n.Role == kit.RoleButton && strings.HasSuffix(n.Name, " as unread") && ta.tester.Focused(n.Name)
+	}) {
+		t.Errorf("the focus is not on a button of a notice that was read: %q", ta.texts())
+	}
 }
