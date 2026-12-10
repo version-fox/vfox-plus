@@ -14,7 +14,7 @@
 
 // Package androidrecreate keeps the phone app as it was when Android makes its activity again, as it does for the
 // colours of a new wallpaper or the bold text of the accessibility, and for an activity that it comes back to after it
-// ended the app. mygo (0.11.1) then gets two things wrong:
+// ended the app. mygo (1.0.0-beta.10) then gets two things wrong:
 //
 //   - it opens the link of the activity's intent once more, which Android keeps: a pairing link that the app was opened
 //     with brought the dialog that trusts the computer back over whatever the person was doing;

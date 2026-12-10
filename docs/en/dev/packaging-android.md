@@ -25,7 +25,7 @@ from `mygo/phone`, runs Gradle on it, and writes the APK and the AAB to
 | `remote/` | The client of [the remote protocol](remote-protocol.md). |
 | `store/` | What the app keeps between launches. |
 | `i18n/` | The language of the screens, which say the messages of the catalogues of `shared/i18n` in English and Simplified Chinese ([Internationalisation](i18n.md)). |
-| `internal/androidrecreate/` | The app's own Kotlin for Android, which `mygo build` compiles into it: when Android makes the activity again, as for a new colour of the wallpaper or bold text, it keeps the link of the activity from opening once more and the system's back with the app, neither of which mygo 0.11.1 does. |
+| `internal/androidrecreate/` | The app's own Kotlin for Android, which `mygo build` compiles into it: when Android makes the activity again, as for a new colour of the wallpaper or bold text, it keeps the link of the activity from opening once more and the system's back with the app, neither of which mygo 1.0.0-beta.10 does. |
 | `resources/` | The sources of the icons. `vfxtool appicon` writes them before a build ([Icons](#icons)). |
 | `mygo.json` | The application: its name, the identifier `dev.vfox.vfoxplus`, the slug, the version, the URL scheme `vfoxplus`, and the adaptive icon of Android. |
 | `versions.env` | The pinned versions ([Pinned versions](#pinned-versions)). |

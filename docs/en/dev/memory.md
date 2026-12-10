@@ -173,9 +173,9 @@ more if they were drawn the obvious way:
   conveyor took four times as long (16 ms instead of 4 ms at 1x). A test holds the
   pictures drawn without masks to those drawn with paths, and another the heap of a
   window of a phone with the map and each mode of the activity to 6 MB more than an empty
-  window (5.5 MB at most on 2026-12-02, with mygo 0.11.1); before each window it lets the
-  collector take back the one before, whose text system, atlas and all, a `Tester` of
-  mygo 0.11 hands to a later one. CI runs it without the race detector, which draws many
+  window (2.5 MB at most on 2026-12-10, with mygo 1.0.0-beta.10); before each window it
+  lets the collector take back the one before, whose text system, atlas and all, a
+  `Tester` of mygo hands to a later one. CI runs it without the race detector, which draws many
   times slower. On the emulator that CI uses (on the host
   above, 2026-11-30), paired with the computer of the pictures of the documentation and
   without an installation, the phone app held 58 MB of PSS, as much as before it had

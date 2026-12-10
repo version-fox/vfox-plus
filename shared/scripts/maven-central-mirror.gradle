@@ -22,7 +22,7 @@
 // mirror. The Gradle Plugin Portal answers what it does not host with a redirect to Maven Central, and Gradle asks it
 // for what the repositories before it did not give (it did, for the plugins of the project, after Maven Central had
 // answered 429): so the mirror comes before the portal among the repositories of the plugins. No repository is added to
-// a project, which a project may forbid (RepositoriesMode.FAIL_ON_PROJECT_REPOS, as the one of mygo 0.11.1 does), and
+// a project, which a project may forbid (RepositoriesMode.FAIL_ON_PROJECT_REPOS, as the one of mygo 1.0.0-beta.10 does), and
 // google() and every other repository stay as they are.
 //
 // It relies on Gradle alone, and on no detail of the project that mygo writes, which a version of mygo may change: the
