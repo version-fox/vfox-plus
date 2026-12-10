@@ -63,8 +63,9 @@ var sessionSettings = [][3]string{
 // theme of its windows, the title bar among them, from the style of the desktop, whatever theme it sets for its own page;
 // GTK 4 takes it through the settings portal (shared/sandbox/gnome.Dockerfile). GTK 4.22 draws a window with no theme at all
 // once the style changes while the window is open (a title bar without its background, buttons without their frames), where
-// GTK 3 drew it in the new style: so the pictures of each style are taken in a session of their own, which starts in that
-// style and keeps it (SessionArguments), and each session takes the pictures of its style alone (take).
+// GTK 3 drew it in the new style: it reads the CSS of Yaru again after unloading the theme's resource (GNOME/gtk#8499, fixed
+// on GTK's main branch). So the pictures of each style are taken in a session of their own, which starts in that style and
+// keeps it (SessionArguments), and each session takes the pictures of its style alone (take).
 var (
 	lightStyle = [][3]string{
 		{"org.gnome.desktop.interface", "gtk-theme", "'Yaru'"},
