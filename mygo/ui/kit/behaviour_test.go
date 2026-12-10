@@ -1988,3 +1988,56 @@ func TestAControlThatTurnsUnavailableKeepsTheFocus(t *testing.T) {
 		h.tester.Advance(time.Second)
 	}
 }
+
+// The focus of an open menu stays on its entry as another comes before it, as the homepage of a plugin once it has loaded:
+// the key Enter does what the entry says. It went to the first entry, which then did what the person had not chosen. As
+// the entry that has it goes, it goes to another.
+func TestAnOpenMenuKeepsTheFocusOnItsEntryAsAnotherComes(t *testing.T) {
+	loaded, removable := ui.NewSignal(false), ui.NewSignal(true)
+	var chosen []string
+	h := newTested(t, 500, 400, func(k Ctx) {
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			IconButton(k, func() IconButtonSpec {
+				var menu []MenuItem
+				if loaded.Get() {
+					menu = append(menu, MenuItem{Label: "Open homepage", OnClick: func() { chosen = append(chosen, "homepage") }})
+				}
+				menu = append(menu, MenuItem{Label: "Update", OnClick: func() { chosen = append(chosen, "update") }})
+				if removable.Get() {
+					menu = append(menu, MenuItem{Label: "Remove plugin", Danger: true, OnClick: func() { chosen = append(chosen, "remove") }})
+				}
+				return IconButtonSpec{ID: "more", Icon: "more", Tooltip: "More actions", Menu: menu}
+			})
+		})
+	})
+	h.click("More actions")
+	h.tester.Advance(time.Second)
+	h.tester.Key(0, ui.KeyDown)
+	h.tester.Advance(time.Second)
+	if !h.tester.Focused("Remove plugin") {
+		t.Fatal("the key down does not go to the second entry")
+	}
+	loaded.Set(true)
+	h.tester.Advance(time.Second)
+	if !h.tester.Focused("Remove plugin") {
+		t.Error("the focus left its entry as another came before it")
+	}
+	removable.Set(false)
+	h.tester.Advance(time.Second)
+	if !h.tester.Focused("Open homepage") && !h.tester.Focused("Update") {
+		t.Error("the focus went nowhere as its entry went")
+	}
+	removable.Set(true)
+	h.tester.Advance(time.Second)
+	for range 3 {
+		if !h.tester.Focused("Remove plugin") {
+			h.tester.Key(0, ui.KeyDown)
+			h.tester.Advance(time.Second)
+		}
+	}
+	h.tester.Key(0, ui.KeyEnter)
+	h.tester.Advance(time.Second)
+	if len(chosen) != 1 || chosen[0] != "remove" {
+		t.Errorf("the key did %v, want what Remove plugin does", chosen)
+	}
+}

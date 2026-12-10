@@ -15,6 +15,8 @@
 package kit
 
 import (
+	"slices"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -87,25 +89,105 @@ func Menu(k Ctx, anchor ui.Element, open *ui.Signal[bool], items func() []MenuIt
 		paints(k, panel, en, func(*ui.Painter, ui.Rect) { k.Env.PaintsAgain() }, nil)
 		pop.in(panel, originX, 0)
 		now := ui.NewMemoFunc(items, nil)
+		// The entries keep their elements, and the focus that one has, as the items change (entryIDs).
+		var identity entryIDs
+		ids := ui.NewMemoFunc(func() []int { return identity.of(now.Get()) }, slices.Equal)
 		ui.ScrollView().Style(s.Shrink(1)).Children(func() {
-			ui.DynamicOn(func() int { return len(now.Get()) }, func(int) {
-				entries := ui.Untrack(now.Get)
-				focused := false
-				for i, item := range entries {
-					first := !focused && !item.Disabled && (item.Selected || !hasSelected(entries))
-					focused = focused || first
-					// The item at the place of the entry, or the one that it was made from where there is none there.
-					live := func() MenuItem {
-						if items := now.Get(); i < len(items) {
-							return items[i]
-						}
-						return item
+			// The entry that takes the focus as the menu opens, the one chosen or else the first that can be: entries that
+			// come as it is open leave the focus where it is.
+			first, opening := -1, true
+			if i := focusIndex(ui.Untrack(now.Get)); i >= 0 {
+				first = ui.Untrack(ids.Get)[i]
+			}
+			// The elements of the entries, and the entry that had the focus last, to hand it on as that entry goes.
+			elements, focused := map[int]ui.Element{}, -1
+			ui.For(ids.Get, func(id int) int { return id }, func(id int) {
+				// The item of the entry as it is, and as it was last where the list has it no more.
+				var item MenuItem
+				at := func(items []MenuItem, ids []int) {
+					if i := slices.Index(ids, id); i >= 0 && i < len(items) {
+						item = items[i]
 					}
-					menuItem(k, open, item, live, first)
 				}
+				at(ui.Untrack(now.Get), ui.Untrack(ids.Get))
+				live := func() MenuItem {
+					at(now.Get(), ids.Get())
+					return item
+				}
+				el := menuItem(k, open, ui.Untrack(live), live, opening && id == first)
+				elements[id] = el
+				ui.Effect(func() {
+					if el.Focused() {
+						focused = id
+					}
+				})
+				// An element that goes has lost the focus by then, which the effect saw it have.
+				ui.OnCleanup(func() {
+					delete(elements, id)
+					if focused != id || !open.Peek() {
+						return
+					}
+					for _, other := range ui.Untrack(ids.Get) {
+						if next, ok := elements[other]; ok {
+							next.Focus()
+							return
+						}
+					}
+				})
 			})
+			opening = false
 		})
 	}, place)
+}
+
+// entryIDs tells the entries of a menu that is open apart as its items change: as many items as before are the same
+// entries at their places, which say other labels, as in another language, and where there are more or fewer, the entry of a
+// label stays that of the label, and the others are new.
+type entryIDs struct {
+	labels []string
+	ids    []int
+	next   int
+}
+
+// of gives the entry of each of items.
+func (e *entryIDs) of(items []MenuItem) []int {
+	ids := make([]int, len(items))
+	used := make([]bool, len(e.ids))
+	for i, item := range items {
+		ids[i] = -1
+		if len(items) == len(e.ids) {
+			ids[i] = e.ids[i]
+			continue
+		}
+		for j, label := range e.labels {
+			if !used[j] && label == item.Label {
+				ids[i], used[j] = e.ids[j], true
+				break
+			}
+		}
+	}
+	labels := make([]string, len(items))
+	for i, item := range items {
+		labels[i] = item.Label
+		if ids[i] < 0 {
+			ids[i] = e.next
+			e.next++
+		}
+	}
+	e.labels, e.ids = labels, ids
+	return slices.Clone(ids)
+}
+
+// focusIndex is the item that takes the focus as a menu opens: the one that is chosen, or else the first that is not
+// disabled, and -1 where all are.
+func focusIndex(items []MenuItem) int {
+	selected := hasSelected(items)
+	for i, item := range items {
+		if !item.Disabled && (item.Selected || !selected) {
+			return i
+		}
+	}
+	return -1
 }
 
 func hasSelected(items []MenuItem) bool {
@@ -118,7 +200,7 @@ func hasSelected(items []MenuItem) bool {
 }
 
 // menuItem is an entry of a menu, made as item is, which says the label of live and does what live does.
-func menuItem(k Ctx, open *ui.Signal[bool], item MenuItem, live func() MenuItem, focus bool) {
+func menuItem(k Ctx, open *ui.Signal[bool], item MenuItem, live func() MenuItem, focus bool) ui.Element {
 	cs := k.Colors()
 	foreground, iconColor := cs.OnSurface, cs.OnSurfaceVariant
 	if item.Selected {
@@ -160,6 +242,7 @@ func menuItem(k Ctx, open *ui.Signal[bool], item MenuItem, live func() MenuItem,
 		}
 		Label(k, func() string { return live().Label }, Type(BodyLarge), foreground, Breakable()).Style(s.Grow(1), s.Shrink(1))
 	})
+	return el
 }
 
 // Choice is an entry of a dropdown.
