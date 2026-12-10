@@ -1272,3 +1272,43 @@ func TestTheHeapOfCIsTrimmedWhileTheWindowDrawsFramesAndNotElse(t *testing.T) {
 		t.Errorf("trimmed %d times more while the window drew nothing", again-idle)
 	}
 }
+
+// The cards of the registry are as wide in a window that was resized as in one that opens at that width, also where a row
+// holds the same plugins before and after, as one that a search narrows to a single plugin.
+func TestTheCardsOfTheRegistryFollowAWindowThatIsResized(t *testing.T) {
+	open := func(width int) *testApp {
+		ta := newTestApp(t, testsupport.FixtureRunner(), width, 700, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+		ta.start()
+		ta.app.showRegistry()
+		ta.until("the registry", func() bool { return ta.app.model().Registry.HasValue() })
+		ta.app.pages.pluginsQuery.Set("clang")
+		ta.settle()
+		return ta
+	}
+	// The two buttons of a card are at its ends: how far apart they are says how wide it is.
+	width := func(ta *testApp) float32 {
+		t.Helper()
+		var add, home *kit.Node
+		for _, n := range ta.nodes() {
+			switch {
+			case n.Role == kit.RoleButton && n.Name == "Add":
+				add = n
+			case n.Role == kit.RoleButton && n.Name == "Open homepage":
+				home = n
+			}
+		}
+		if add == nil || home == nil {
+			t.Fatalf("no card: %q", ta.texts())
+		}
+		return add.Rect.X + add.Rect.W - home.Rect.X
+	}
+	for _, c := range []struct{ from, to int }{{1280, 700}, {700, 1280}} {
+		want := width(open(c.to))
+		ta := open(c.from)
+		ta.tester.Resize(float32(c.to), 700)
+		ta.settle()
+		if got := width(ta); got-want > 2 || want-got > 2 {
+			t.Errorf("resized from %d to %d, the card is %.0f dp wide; opened at %d, it is %.0f", c.from, c.to, got, c.to, want)
+		}
+	}
+}

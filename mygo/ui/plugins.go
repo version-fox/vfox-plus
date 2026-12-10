@@ -49,8 +49,10 @@ const (
 // there is none.
 type registryRow struct {
 	kind string
-	// names are the plugins of a row of cards, joined by spaces.
+	// names are the plugins of a row of cards, joined by spaces, and per the number of columns that it has room for,
+	// which a window that is resized changes also where the names stay.
 	names string
+	per   int
 }
 
 // pluginsPage lists the plugins of the registry, to add them.
@@ -148,7 +150,7 @@ func (a *App) pluginsPage(k kit.Ctx) {
 			for _, plugin := range shown[start:min(start+per, len(shown))] {
 				names = append(names, plugin.Name)
 			}
-			list = append(list, registryRow{kind: "cards", names: strings.Join(names, " ")})
+			list = append(list, registryRow{kind: "cards", names: strings.Join(names, " "), per: per})
 		}
 		return list
 	}, sameRows)
@@ -172,8 +174,7 @@ func (a *App) pluginsPage(k kit.Ctx) {
 				case "empty":
 					kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: a.T("pluginsNoMatch")} })
 				default:
-					names := strings.Fields(row.names)
-					per := mui.Untrack(columns)
+					names, per := strings.Fields(row.names), row.per
 					mui.Row().Style(s.Gap(cardGap), s.Align(s.Stretch), s.Margin(0, registryInset, cardGap, registryInset)).Children(func() {
 						for column := range per {
 							if column >= len(names) {
