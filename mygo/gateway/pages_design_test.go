@@ -15,6 +15,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -245,6 +247,117 @@ func TestTheIconsOfThePagesAreThoseOfTheIconSet(t *testing.T) {
 		want := regexp.MustCompile(`viewBox="([^"]*)".*<path[^>]* d="([^"]*)"`).FindStringSubmatch(string(content))
 		if want == nil || want[1] != got[0] || want[2] != got[1] {
 			t.Errorf("the icon %s of the sprite is not the one of %s", name, file)
+		}
+	}
+}
+
+// The web interface inlines the icons that it draws, as the pages of the gateway do: each is a symbol that shared/icons.json
+// lists, so that `vfxtool prepare` cuts it and the interfaces name their icons alike, drawn as the set pins it, outlined, or
+// filled where its name says so.
+func TestTheIconsOfTheWebInterfaceAreThoseOfTheIconSet(t *testing.T) {
+	page, err := os.ReadFile(filepath.Join("..", "web", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join("..", "assets", "icons")
+	if _, err := os.Stat(dir); err != nil {
+		t.Skipf("the icons of the set are cut by `vfxtool prepare --root mygo`, which has not run here: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join("..", "assets", "icons.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Icons map[string]string `json:"icons"`
+	}
+	if err := json.Unmarshal(data, &table); err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, symbol := range table.Icons {
+		listed[symbol] = true
+	}
+
+	symbols := regexp.MustCompile(`<symbol id="i-([a-z0-9-]+)" viewBox="([^"]*)"><path d="([^"]*)"/></symbol>`).FindAllStringSubmatch(string(page), -1)
+	if len(symbols) == 0 || len(symbols) != strings.Count(string(page), "<symbol ") {
+		t.Fatalf("%d of the %d symbols of the sprite are of one path in a box", len(symbols), strings.Count(string(page), "<symbol "))
+	}
+	for _, m := range symbols {
+		name, filled := strings.CutSuffix(m[1], "-fill")
+		symbol := strings.ReplaceAll(name, "-", "_")
+		if !listed[symbol] {
+			t.Errorf("the icon %s of the web interface is not listed in shared/icons.json", m[1])
+			continue
+		}
+		file := symbol + ".svg"
+		if filled {
+			file = symbol + "-fill.svg"
+		}
+		content, err := os.ReadFile(filepath.Join(dir, file)) //nolint:gosec // The icons that prepare cut.
+		if err != nil {
+			t.Errorf("%s: %v", m[1], err)
+			continue
+		}
+		want := regexp.MustCompile(`viewBox="([^"]*)".*<path[^>]* d="([^"]*)"`).FindStringSubmatch(string(content))
+		if want == nil || want[1] != m[2] || want[2] != m[3] {
+			t.Errorf("the icon %s of the web interface is not the one of %s", m[1], file)
+		}
+	}
+}
+
+// The web interface draws its text in the roles of the type scale in which the desktop draws it: each rule of its style
+// here has the size and the weight of its role of the kit.
+func TestTheTextOfTheWebInterfaceIsInTheRolesOfTheDesktop(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "web", "src", "theme.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(data), "")
+	for _, part := range []struct {
+		selector     string
+		role         kit.TextStyle
+		size, weight bool
+	}{
+		{".item b,.rowopen b", kit.Type(kit.BodyLarge), true, true},
+		{".item.notice[data-strong]>.grow>b", kit.Emph(kit.BodyLarge), false, true},
+		{".taskrow[data-more-queued] b", kit.Type(kit.BodyLarge), false, true},
+		{".taskrow b", kit.Emph(kit.BodyLarge), true, true},
+		{".pcard b", kit.Emph(kit.TitleMedium), true, true},
+		{".version .titleline code,.vrow .titleline code", kit.Type(kit.BodyLarge), true, false},
+		{".item>.grow>code:first-child", kit.Type(kit.BodyLarge), true, false},
+		{".version.inuse .titleline code", kit.Emph(kit.BodyLarge), false, true},
+		{".t-label-l", kit.Type(kit.LabelLarge), true, true},
+		{".sectionlabel", kit.Type(kit.TitleSmall), true, true},
+		{".grouphead .sectiontitle", kit.Emph(kit.TitleLarge), true, true},
+		{".state h2", kit.Emph(kit.TitleLarge), true, true},
+		{".dialog h2", kit.Type(kit.HeadlineSmall), true, true},
+		{".dialog h2.sectionlabel", kit.Type(kit.TitleSmall), true, true},
+	} {
+		rules := regexp.MustCompile(`(?m)^\s*`+regexp.QuoteMeta(part.selector)+`\{([^}]*)\}`).FindAllStringSubmatch(css, -1)
+		if rules == nil {
+			t.Errorf("theme.css has no rule %q", part.selector)
+			continue
+		}
+		// The last declaration of a property wins, as in the cascade of rules of one selector.
+		declared := func(property string) string {
+			value := ""
+			for _, rule := range rules {
+				for _, m := range regexp.MustCompile(`(?:^|;)\s*`+property+`:([^;]+)`).FindAllStringSubmatch(rule[1], -1) {
+					value = strings.TrimSpace(m[1])
+				}
+			}
+			return value
+		}
+		if part.size {
+			rem, err := strconv.ParseFloat(strings.TrimSuffix(declared("font-size"), "rem"), 64)
+			if err != nil || float32(rem*16) != part.role.Size {
+				t.Errorf("%q draws its text at %q, want %g dp", part.selector, declared("font-size"), part.role.Size)
+			}
+		}
+		if part.weight {
+			if weight := declared("font-weight"); weight != strconv.Itoa(part.role.Weight) {
+				t.Errorf("%q draws its text at the weight %q, want %d", part.selector, weight, part.role.Weight)
+			}
 		}
 	}
 }

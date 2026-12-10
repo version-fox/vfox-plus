@@ -87,7 +87,7 @@ function suggestionRow(path: string, add: () => void, busy = false) {
   const name = path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() || path;
   return html`<div class="item suggestion">
     ${projectTile(name)}
-    <span class="grow"><code class="path">${path}</code></span>
+    <span class="grow"><b>${name}</b><code class="path">${path}</code></span>
     <button type="button" class="btn tonal" data-suggestion=${path} ?disabled=${busy} @click=${add}>${t("addSuggested")}</button>
   </div>`;
 }

@@ -37,7 +37,7 @@ import { pluginsLook } from "./system";
 import { atWork, isActive, taskList } from "./tasks";
 import { terminalsSection } from "./terminals";
 import { growFrom } from "./transition";
-import { avatar, groupHeader, icon, pageHeader, projectTile, spinner } from "./ui";
+import { avatar, icon, pageHeader, projectTile, spinner, sectionHeader } from "./ui";
 
 /** How many finished tasks the overview shows. */
 const RECENT = 3;
@@ -73,7 +73,7 @@ function activity() {
   const pipeline = state.pipeline && !isEmptyPipeline(state.pipeline) ? state.pipeline : null;
   if (!pipeline && !listed.length) return nothing;
   return html`<section class="group">
-    ${pipeline ? activityHeader(allTasksButton()) : groupHeader(t("activity"), allTasksButton(), "h-activity")}
+    ${pipeline ? activityHeader(allTasksButton()) : sectionHeader(t("activity"), allTasksButton(), "h-activity")}
     ${pipeline ? activityCard(pipeline) : nothing}
     ${listed.length ? taskList(listed, "activityList", more) : nothing}
   </section>`;
@@ -182,7 +182,7 @@ function attention() {
   listed = !!notices;
   const drawn = attentionRows.draw(rows.map((row) => ({ key: rowKey(row), value: row })));
   return html`<section class="group" id="attention">
-    ${groupHeader(t("needsAttention"), attentionActions(list, notices !== null), "h-attention")}
+    ${sectionHeader(t("needsAttention"), attentionActions(list, notices !== null), "h-attention")}
     <div class="list grouped nlist" id="attentionList">${repeat(drawn, (row) => row.key, (row) => folding(row, attentionRow(row.value)))}</div>
     ${newToggle(list)}
   </section>`;
@@ -241,7 +241,7 @@ function inUse() {
   // The map that the person chose comes with the scene, which is read first: no list shows in its place meanwhile.
   const waiting = !scene && !state.sceneFailed && chosenView() === "map";
   return html`<section class="group">
-    ${groupHeader(t("inUse"), drawable ? viewChoice(view, "h-active") : nothing, "h-active")}
+    ${sectionHeader(t("inUse"), drawable ? viewChoice(view, "h-active") : nothing, "h-active")}
     ${waiting ? html`<div class="mapwait">${spinner()}</div>` : view === "map" && scene ? mapCard(scene.map) : inUseList()}
   </section>`;
 }
@@ -251,7 +251,7 @@ function recent() {
   const finished = state.tasks.slice(0, RECENT);
   if (!finished.length) return nothing;
   return html`<section class="group">
-    ${groupHeader(t("recentTasks"), allTasksButton(), "h-recent")}
+    ${sectionHeader(t("recentTasks"), allTasksButton(), "h-recent")}
     ${taskList(finished, "recentList")}
   </section>`;
 }

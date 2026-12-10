@@ -168,6 +168,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
    chips, the help and the error under a field, a caption, a badge, how far an installation has come. */
 .t-body{font-size:.875rem;line-height:1.4286;font-weight:400}
 .t-label{font-size:.75rem;line-height:1.35;font-weight:500}
+.t-label-l{font-size:.875rem;line-height:1.4286;font-weight:500}
 .muted{color:var(--m3-on-surface-variant)}
 /* ---------- app frame ---------- */
 .app{display:flex;min-height:100vh}
@@ -313,7 +314,7 @@ a.btn{text-decoration:none}
 .state .shape{width:96px;height:96px;display:flex;align-items:center;justify-content:center;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-radius:48% 52% 55% 45%/52% 45% 55% 48%}
 .state .shape .ic{width:40px;height:40px}
 .state.err .shape{background:var(--m3-error-container);color:var(--m3-on-error-container)}
-.state h2{margin:8px 0 0;color:var(--m3-on-surface);font-size:1rem;font-weight:700}
+.state h2{margin:8px 0 0;color:var(--m3-on-surface);font-size:1.375rem;line-height:1.2727;font-weight:500}
 .state .t-body{max-width:36em;overflow-wrap:anywhere}
 .state .stateextra{display:flex;flex-direction:column;gap:8px;width:100%;max-width:36em;min-width:0;text-align:left}
 /* what ssh said of a host that cannot be reached, behind its summary */
@@ -343,7 +344,7 @@ a.btn{text-decoration:none}
 .scrim.open .dialog{animation:scaleIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
 @keyframes scaleIn{from{transform:scale(.8)}to{transform:scale(1)}}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
-.dialog h2{margin:0 0 8px;font-size:1.375rem;line-height:1.25;font-weight:500;overflow-wrap:anywhere}
+.dialog h2{margin:0 0 8px;font-size:1.5rem;line-height:1.3333;font-weight:400;overflow-wrap:anywhere}
 .dialog .actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px}
 /* a question with a long body, such as the list of the SDKs to link, scrolls between its title and its buttons */
 #scrim .dialog{display:flex;flex-direction:column;max-height:min(88vh,720px)}
@@ -487,7 +488,8 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .grouphead{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;margin:12px 4px 4px}
 .grouphead .sectionlabel{margin:0}
 .grouphead .btn.text{min-height:32px}
-.sectionlabel{font-size:.75rem;font-weight:500;color:var(--m3-primary);margin:16px 4px 6px}
+.sectionlabel{font-size:.875rem;line-height:1.4286;font-weight:500;color:var(--m3-primary);margin:16px 4px 6px}
+.grouphead .sectiontitle{font-size:1.375rem;line-height:1.2727;font-weight:500;color:var(--m3-on-surface);margin:0}
 .grow{flex:1;min-width:0}
 .seal{display:inline-flex;align-items:center;color:var(--m3-primary)}
 .icon-tile{width:40px;height:40px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
@@ -523,7 +525,7 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .list .item.offer>.btn{margin-left:auto}
 .offercommands{flex-basis:100%;min-width:0;display:flex;flex-direction:column;gap:4px}
 /* what changed since vfox installed a version, and the commands that vfox suggests, under their labels */
-.dialog h2.sectionlabel{font-size:.75rem;line-height:1.3333;margin:0}
+.dialog h2.sectionlabel{font-size:.875rem;line-height:1.4286;font-weight:500;margin:0}
 #sheetBody .grouphead{margin:12px 4px 4px;min-height:0}
 .changes{list-style:none;margin:0 0 8px;padding:0 4px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
 #sheetBody .cmdbox{margin:4px 0 0}
@@ -994,7 +996,17 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
 .nlist>.nrow .item:hover{border-radius:12px}
 /* the row of a notice: what it says goes on as many lines as it needs, and the button that marks it keeps its size and is the last of its line */
 .notice .grow>*{overflow-wrap:anywhere}
-.item.quiet>.grow>b{font-weight:500}
+/* The titles of rows, in the roles of the desktop: Body Large, emphasized for a new notice of a fault, a task and a version in
+   use, and Title Medium emphasized for the card of a plugin. A name in code is in the size of its title. */
+.item b,.rowopen b{font-size:1rem;line-height:1.5;font-weight:400}
+.item.notice[data-strong]>.grow>b{font-weight:500}
+.item b code,.rowopen b code,.pcard b code{font-size:inherit}
+.taskrow b{font-size:1rem;line-height:1.5;font-weight:500}
+.taskrow[data-more-queued] b{font-weight:400}
+.pcard b{font-size:1rem;line-height:1.5;font-weight:700}
+.version .titleline code,.vrow .titleline code{font-size:1rem}
+.item>.grow>code:first-child{font-size:1rem}
+.version.inuse .titleline code{font-weight:500}
 .trail>.btn,.trail>.iconbtn{flex:none}
 .trail>.btn{white-space:nowrap}
 /* the page of the notices: its groups are 8 px apart, the first not apart from the header; the title of the resolved ones, which are

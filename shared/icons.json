@@ -86,6 +86,8 @@
     "warning": "warning",
     "link": "link",
     "alias": "tag",
+    "pageLanguage": "language",
+    "running": "schedule",
     "health": "health_and_safety",
     "diagnostics": "health_and_safety",
     "overview": "space_dashboard",

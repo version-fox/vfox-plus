@@ -208,10 +208,13 @@ export function noticeRow(notice: Notice, place: Place, now: number) {
   // What it says, and on the page since when: one line, in two texts, as a line of times is no sentence for the census to count.
   const line = [detail, place === "page" ? when(now, notice) : ""].filter(Boolean);
   const open = opener(notice);
+  // The title of a row is emphasized while it is new, as on the desktop (noticeLookOf), but not where it says no fault: a finding
+  // that is a notice, and the SDKs of the system.
+  const strong = notice.state === "new" && notice.severity !== "info" && notice.kind !== "system";
   const kind = "item linkrow notice" + (notice.kind === "finding" ? " finding" : "") + (notice.state === "new" ? "" : " quiet");
   return html`<div class=${kind} data-notice=${notice.id} data-project=${ifDefined(notice.kind === "project" ? notice.path : undefined)}
     data-finding=${ifDefined(notice.kind === "finding" ? notice.finding?.id : undefined)} ?data-system=${notice.kind === "system"}
-    ?data-container=${notice.kind === "project"}>
+    ?data-container=${notice.kind === "project"} ?data-strong=${strong}>
     ${open
       ? html`<button type="button" class="rowopen" aria-label=${[title, detail].filter(Boolean).join(", ")} @click=${(event: Event) => open(event.currentTarget)}></button>`
       : nothing}

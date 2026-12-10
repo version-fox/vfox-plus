@@ -29,7 +29,7 @@ import { webAddress } from "./links";
 import { update } from "./render";
 import { activationText } from "./shell";
 import { state } from "./state";
-import { avatar, groupHeader, icon, spinner } from "./ui";
+import { avatar, icon, spinner, sectionHeader } from "./ui";
 
 /** What a shell is called. */
 export function shellName(shell: Shell): string {
@@ -212,7 +212,7 @@ export function terminalsSection() {
     ? spinner(t("shellsTitle"), true)
     : html`<button type="button" class="iconbtn" id="shellsRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${() => lookAgain("shells")}>${icon("refresh")}</button>`;
   return html`<section class="group" id="terminals">
-    ${groupHeader(t("shellsTitle"), action, "h-shells")}
+    ${sectionHeader(t("shellsTitle"), action, "h-shells")}
     ${list.length
       ? html`<div class="list grouped" id="shellList" aria-labelledby="h-shells">${repeat(list, (s) => s.id, row)}</div>`
       : failed

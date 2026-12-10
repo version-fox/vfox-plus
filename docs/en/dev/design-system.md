@@ -134,20 +134,23 @@ version) and card titles.
 
 mygo: `Emph` in `mygo/ui/kit/theme.go`.
 
-The emphasis leads the eye on a page that has many rows. The title of a section of a page (`kit.SectionHeader`:
-*Needs attention*, *In use*, the activity, the terminals and the recent tasks of the overview) is the emphasized
-title L, 22 dp at weight 500 in `onSurface`, where the title of a group inside a section (`kit.GroupHeader`)
-stays the small title: a page of several sections reads as made of them. The title of a row that is wrong or to be
-looked at, such as a finding that is an error or a warning or a project that misses versions, is the emphasized
-body L; that of a notice is the baseline.
+The emphasis leads the eye on a page that has many rows. The title of a section of a page (`kit.SectionHeader`, and
+`sectionHeader` of the web interface: *Needs attention*, *In use*, the activity, the terminals and the recent tasks of
+the overview) is the emphasized title L, 22 dp at weight 500 in `onSurface`, where the title of a group inside a section
+(`kit.GroupHeader`) stays the small title: a page of several sections reads as made of them. The title of a row that is
+wrong or to be looked at, such as a finding that is an error or a warning or a project that misses versions, is the
+emphasized body L; that of a notice is the baseline. The web interface gives the titles of its rows the same roles
+(`mygo/web/src/theme.css`), a name in code at the size of its title, and a test of the gateway holds its style to the roles
+of the kit (`mygo/gateway/pages_design_test.go`).
 
 The supporting text of an item of a list, the lines under its title, is body medium, 14 dp in a line of 20: `kit.ListItem` draws it
 so on the desktop and in the phone app, and the web interface gives it `.t-body` of `mygo/web/src/theme.css`, its body medium, which
 a paragraph has too, with a path or a key in it set as code, in the 13 px of the monospace. What is meant to be small stays at 12:
 the path of a project in the list of the projects, what an environment is, its state in the switcher of the rail, the state in the
 task dock and the source on the card of a plugin, which the desktop draws in body small, and in the web interface the labels
-(`.t-label`): of a field and of a group of chips, the help and the error under a field, a caption, a badge and how far an
-installation has come.
+(`.t-label`): of a field, the help and the error under a field, a caption, a badge and how far an installation has come.
+The label of a group of chips, that of a facet of the versions and the count of the versions are label L, 14 dp
+(`.t-label-l`).
 
 ## Copy and density
 
@@ -681,6 +684,10 @@ The phone app draws the same symbols from the same SVGs: its build embeds the ic
 `shared/icons.json` names, as the desktop application does, and `ui/kit` draws them in the colour
 of the text. Nothing is added for the phone app. Its launcher icon has another source, drawn by
 `vfxtool appicon` ([Application icon](#application-icon)).
+
+The web interface inlines the symbols that it draws, as `<symbol>`s of `mygo/web/index.html` with the paths of the same
+SVGs, which a test of the gateway holds them to (`mygo/gateway/pages_design_test.go`): an icon that it draws is listed in
+`shared/icons.json` too.
 
 ### Application icon
 

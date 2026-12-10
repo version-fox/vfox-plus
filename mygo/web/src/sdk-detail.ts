@@ -159,7 +159,7 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
         : []),
       { icon: "content-copy", label: t("versionCopyPath"), onclick: () => void copyInstallPath(sdk.Name, version) },
       ...(canReinstall(sdk, version) ? [{ icon: "refresh", label: t("versionReinstall"), onclick: () => void reinstall() }] : []),
-      { icon: "label", label: t("aliasSet"), onclick: () => openAliasSet(detail, version) },
+      { icon: "tag", label: t("aliasSet"), onclick: () => openAliasSet(detail, version) },
       { icon: "delete", label: t("uninstall"), danger: true, onclick: () => void uninstallVersion(sdk, version) },
     ]);
   // Another version has a split button: use it globally, or in a project.
@@ -168,7 +168,7 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
       { icon: "check", label: t("versionUseGlobally"), onclick: () => void useGlobally() },
       { icon: "folder-code", label: t("versionUseInProject"), onclick: useInProject },
     ]);
-  return html`<div class="item version" data-version=${version}>
+  return html`<div class=${current ? "item version inuse" : "item version"} data-version=${version}>
     <span class="grow">
       <span class="titleline">
         <code>${version}</code>

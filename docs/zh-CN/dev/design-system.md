@@ -101,16 +101,17 @@ mygo：`mygo/ui/kit/draw.go` 的 `Corner*` 常量。
 
 mygo：`mygo/ui/kit/theme.go` 的 `Emph`。
 
-行很多的页面靠强调字重引导视线。页面分区的标题（`kit.SectionHeader`：总览的“待处理”“在用版本”、活动、终端与最近任务）用
-emphasized 的 title L，22 dp、字重 500、`onSurface` 色；分区里分组的标题（`kit.GroupHeader`）仍是小标题，由几个分区组成的
-页面于是读起来就是分成几块的。有问题或需要留意的行，其标题用 emphasized 的 body L，例如错误或警告级别的健康结果、缺版本的
-项目；提示级别的用常规字重。
+行很多的页面靠强调字重引导视线。页面分区的标题（`kit.SectionHeader`，网页界面是 `sectionHeader`：总览的“待处理”“在用版本”、
+活动、终端与最近任务）用 emphasized 的 title L，22 dp、字重 500、`onSurface` 色；分区里分组的标题（`kit.GroupHeader`）仍是
+小标题，由几个分区组成的页面于是读起来就是分成几块的。有问题或需要留意的行，其标题用 emphasized 的 body L，例如错误或警告
+级别的健康结果、缺版本的项目；提示级别的用常规字重。网页界面的行标题用同样的字号角色（`mygo/web/src/theme.css`），标题里的
+代码名字与标题同大；网关的一条测试要求它的样式与 kit 的字号角色一致（`mygo/gateway/pages_design_test.go`）。
 
 列表项的辅助文字，也就是标题下面的几行，用 body medium，14 dp、行高 20：桌面应用和手机端应用由 `kit.ListItem` 这样画，网页界面
 给它 `mygo/web/src/theme.css` 的 `.t-body`，也就是网页界面的 body medium，段落也用它；其中的路径或键按代码排，用等宽字体的 13 px。
 本来就该小的仍是 12：项目列表里项目的路径、环境是什么、导航栏切换器里环境的状态、任务条里的状态、插件卡片上的来源，这些桌面
-应用画成 body small；以及网页界面里的标签（`.t-label`）：字段和一组 chip 的标签、字段下面的帮助和错误、说明文字、徽标，以及安装
-进行到了哪里。
+应用画成 body small；以及网页界面里的标签（`.t-label`）：字段的标签、字段下面的帮助和错误、说明文字、徽标，以及安装进行到了
+哪里。一组 chip 的标签、版本筛选分类的标签和版本数用 label L，14 dp（`.t-label-l`）。
 
 ## 文案与密度
 
@@ -483,6 +484,9 @@ mygo 以文本颜色绘制 SVG（`ui.Icon`），应用因此不带图标字体�
 
 手机端应用用同样的 SVG 画同一套符号：它的构建与桌面应用一样内嵌 `shared/icons.json` 所指定的图标，`ui/kit` 以文本颜色绘制它们，
 所以手机端应用不需要为此添加任何东西。它的启动器图标另有来源，由 `vfxtool appicon` 绘制（见[应用图标](#应用图标)）。
+
+网页界面把它画的符号内嵌在 `mygo/web/index.html` 的 `<symbol>` 里，路径就是同一批 SVG 的路径，网关的一条测试保证两者一致
+（`mygo/gateway/pages_design_test.go`）：它画的图标同样列在 `shared/icons.json` 里。
 
 ### 应用图标
 

@@ -84,6 +84,13 @@ describe("the row of a notice on the overview", () => {
     // A press on the row opens the project, whose page it grows into.
     expect(row).toContain("?data-container=true");
     expect(row).not.toContain(" quiet");
+    // The title of a new notice of a fault is emphasized.
+    expect(row).toContain("?data-strong=true");
+  });
+
+  it("emphasizes no title that says no fault or that was read, as the desktop", () => {
+    for (const quiet of [system(), found({ severity: "info" }), asRead(project("shop")), asResolved(found())])
+      expect(flat(noticeRow(quiet, "page", NOW)), quiet.id + " " + quiet.state).toContain("?data-strong=false");
   });
 
   it("shows where a project is open to be pressed where installing puts nothing right, with no button for it", () => {

@@ -243,7 +243,7 @@ function webRows(web: WebState) {
       help: t("webLightHelp"),
     })}
     ${webRow({
-      icon: "power",
+      icon: "power-settings-new",
       title: t("webQuit"),
       // A tonal button, as on the desktop and the phone: the confirmation that it asks is the one in the colour of errors.
       control: html`<button type="button" class="btn tonal" id="webQuit" @click=${quit}>${t("webQuitBtn")}</button>`,
@@ -318,7 +318,7 @@ function pairingView(close: () => void) {
       : nothing}
     <div class="pairtext"><code id="pairLink">${pairing.url}</code></div>
     <div class="pairtext">
-      <span class="muted t-label">${t("webFingerprint")}</span>
+      <span class="muted t-body">${t("webFingerprint")}</span>
       <code id="pairFingerprint">${fingerprintText(web.fingerprint)}</code>
     </div>
     <div class="actions">
