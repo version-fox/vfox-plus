@@ -101,7 +101,16 @@
 // in its place) is made again where it changes, and an item that starts or stops
 // reacting to the pointer has another row. What those parts show, they bind: a part
 // that shows the state of the item reads it in a function too, and takes the colour
-// of the content of the item as a function, which follows its state.
+// of the content of the item as a function, which follows its state. How an item
+// is laid out (Wrap, what is below it) changes without making its controls again,
+// which keep the focus.
+//
+// An item that has nothing to show at its end leaves Trailing nil: what Trailing
+// builds has a box of its own, with its space beside the text. Measuring that box
+// instead does not work, as the sizes that the layout gives back (ui.Element.Size)
+// do not come all at once: a row reads its width while a child of it still reads
+// 0, and a style that follows both lays out once more, which left the output of a
+// task half open.
 //
 // # Fields, dialogs and snack bars
 //
