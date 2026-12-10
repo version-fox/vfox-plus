@@ -491,8 +491,13 @@ func TestRunScreenshot(t *testing.T) {
 	}
 	defer func() { _ = file.Close() }()
 	image, err := png.Decode(file)
-	if err != nil || image.Bounds().Dx() == 0 || image.Bounds().Dy() == 0 {
+	if err != nil {
 		t.Fatalf("the screenshot is not a picture: %v", err)
+	}
+	// The picture is of the size that was asked for, that of a phone: a window of Chrome 156 is no narrower than 500 pixels, and
+	// its bars take of the height of the page.
+	if size := image.Bounds().Size(); size.X != 412 || size.Y != 915 {
+		t.Errorf("the screenshot is %d by %d pixels, want 412 by 915", size.X, size.Y)
 	}
 	// The language is pinned, the page of the tab is open, and the colour scheme is dark from the first frame: a page
 	// that starts light and turns dark runs the transitions of its colours, which a screenshot catches half way.

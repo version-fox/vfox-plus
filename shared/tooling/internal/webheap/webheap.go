@@ -466,6 +466,11 @@ func measure(ctx context.Context, o options) (measurement, error) {
 	defer closeTab()
 	defer chrome.Close(tab) // Before closeTab, which would kill the browser.
 	s := &session{page: tab}
+	// The page is given the size that was asked for. The window alone does not give it: Chrome 156 makes none narrower than
+	// 500 pixels, and its bars take of the height, so a phone would be drawn at a size that no phone has.
+	if err := chromedp.Do(tab, chromedp.EmulateViewport(int64(o.width), int64(o.height))); err != nil {
+		return found, fmt.Errorf("sizing the page: %w", err)
+	}
 	if o.dark && o.screenshot != "" {
 		if err := s.emulateDark(); err != nil {
 			return found, err
