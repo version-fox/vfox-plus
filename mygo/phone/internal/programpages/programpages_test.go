@@ -22,7 +22,7 @@ import (
 
 // smaps is the mappings of a phone app as Android's kernel lists them, cut short: the library, which the linker maps from
 // the APK in four parts, the part of it that holds the relocated tables (a copy that the process made), the heap of Go,
-// and a mapping of another file.
+// another part with such tables that the system has put into swap, and a mapping of another file.
 const smaps = `7a3c10000000-7a3c11200000 r--p 00a44000 fd:08 262731                     /data/app/~~Zx7q==/dev.vfox.vfoxplus-3k==/base.apk
 Size:              18432 kB
 KernelPageSize:        4 kB
@@ -47,6 +47,13 @@ Anonymous:           900 kB
 Size:               3072 kB
 Rss:                 512 kB
 Anonymous:           512 kB
+7a3c12000000-7a3c12200000 r--p 02944000 fd:08 262731                     /data/app/~~Zx7q==/dev.vfox.vfoxplus-3k==/base.apk
+Size:               2048 kB
+Rss:                 208 kB
+Pss:                 208 kB
+Anonymous:             0 kB
+Swap:               1840 kB
+SwapPss:             920 kB
 7a3c20000000-7a3c20400000 r--p 00000000 fd:08 99                         /system/lib64/libc.so
 Size:               4096 kB
 Rss:                 800 kB
@@ -62,8 +69,8 @@ func TestParseSmapsReadsTheMappingsAndTheirSizes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(mappings) != 7 {
-		t.Fatalf("%d mappings, want 7: %+v", len(mappings), mappings)
+	if len(mappings) != 8 {
+		t.Fatalf("%d mappings, want 8: %+v", len(mappings), mappings)
 	}
 	text := mappings[1]
 	if text.start != 0x7a3c11200000 || text.end != 0x7a3c11a00000 || string(text.perms[:]) != "r-xp" ||
@@ -75,6 +82,9 @@ func TestParseSmapsReadsTheMappingsAndTheirSizes(t *testing.T) {
 	}
 	if bss := mappings[4]; bss.path != "[anon:.bss]" || bss.anonymous != 512 {
 		t.Errorf("the bss is %+v", bss)
+	}
+	if out := mappings[5]; out.rss != 208 || out.anonymous != 0 || out.swapped != 1840 {
+		t.Errorf("the tables in swap are %+v", out)
 	}
 }
 
@@ -109,8 +119,8 @@ func TestEligibleAreTheReadOnlyMappingsOfTheFileOfTheCode(t *testing.T) {
 	for _, m := range chosen {
 		starts = append(starts, m.start)
 	}
-	// The first part and the text, and not the tables that the process copied, which would bring back the pages of the file,
-	// nor what is written, nor what belongs to another file.
+	// The first part and the text, and not the tables that the process copied, in memory or in swap, which would bring back
+	// the pages of the file, nor what is written, nor what belongs to another file.
 	if len(starts) != 2 || starts[0] != 0x7a3c10000000 || starts[1] != 0x7a3c11200000 {
 		t.Errorf("chosen %#x, want the two that only read the file", starts)
 	}

@@ -306,8 +306,9 @@ come from a reading of `smaps`, so the application gives it only where it cannot
 - to the executable and to the files that are named as libraries (`.so`), which the process does not unload (nothing in
   mygo, and no `dlclose` in GTK's dependencies), and not to fonts, locale files and caches, which Pango and fontconfig map
   and unmap while the process runs;
-- to the mappings that are code or read-only data (`r-xp`, `r--p`) with no page that the process wrote (`Anonymous: 0`: the
-  relocations of the dynamic linker are written pages) and with something resident;
+- to the mappings that are code or read-only data (`r-xp`, `r--p`) with no page that the process wrote (the relocations of
+  the dynamic linker are written pages), which `smaps` counts under `Anonymous` while it is in memory and under `Swap`
+  while the system has it out (both 0), and with something resident;
 - after reading each range again as `/proc/self/map_files/START-END`, just before the call: a link that exists only for a
   range that is exactly one mapping of a file, and that must still be the executable or a library. What is left is the
   microseconds between that link and the call, and it needs a library that is unloaded and another mapping placed at its
@@ -652,7 +653,7 @@ the mapping was resident nearly all of it: `.apk mmap` held 16.3 MB of PSS in a 
 to 5 MB of it at rest. Those are pages of a file that nothing has written. The system keeps them in its page cache
 and drops them from the mapping of the process when it is asked to (`madvise` with `MADV_DONTNEED`), and the app
 reads them again from the cache where it needs them. The app asks that, once it rests, for the mappings of its own
-file that cannot be written through and hold no page that the process copied, which it reads from
+file that cannot be written through and hold no page that the process copied, in memory or in swap, which it reads from
 `/proc/self/smaps`, which took 17 to 200 ms in the background of CI's emulator when it was tried, and the heap is returned after it, since the
 reading leaves garbage. Two mappings qualify, the code and the read-only data, 13.3 to 13.6 MB at the first rest of
 a start. The tables that the linker relocates (`.data.rel.ro`, `.data`) are copies of pages that the process made,

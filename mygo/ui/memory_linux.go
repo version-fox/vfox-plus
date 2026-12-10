@@ -82,7 +82,7 @@ var mallocTrim = sync.OnceValue(func() func(pad uintptr) int32 {
 //
 // Only the mappings that cannot hold anything of the process's own are touched: the code and the
 // read-only data of files, with no page that was written (the relocations of a library are, and
-// writing them to swap and reading them again would only cost time). Pages that other programs map
+// writing them to swap and reading them again would only cost time), in memory or in swap. Pages that other programs map
 // too, as those of the libraries of the desktop, are left where they are by the system.
 func pageOutFiles() (kb int) { return adviseFiles(madvPageout) }
 
@@ -97,9 +97,11 @@ func pageOutFiles() (kb int) { return adviseFiles(madvPageout) }
 // again is no longer counted to the process. Unlike pageOutFiles it does not evict them, which would make the next window
 // read them from the disk.
 //
-// MADV_DONTNEED destroys what an anonymous mapping holds, so it is given only to ranges that cannot have been replaced since
-// smaps was read: the executable and the libraries are not unmapped as long as the process runs (nothing here unloads one),
-// and each range is checked again, as one mapping of a file of the same kind, just before the call.
+// MADV_DONTNEED destroys what the process wrote into a range, also what is in swap by now, as the relocations of a library
+// that the system moved there: it is given only to ranges of which no page was written (pageableSpans), and that cannot
+// have been replaced since smaps was read: the executable and the libraries are not unmapped as long as the process runs
+// (nothing here unloads one), and each range is checked again, as one mapping of a file of the same kind, just before the
+// call.
 func unmapFiles() (kb int) {
 	executable, _ := os.Readlink("/proc/self/exe")
 	file, err := os.Open("/proc/self/smaps")
@@ -164,7 +166,9 @@ func adviseFiles(advice uintptr) (kb int) {
 }
 
 // pageableSpans finds in the text of smaps the mappings that may be paged out: the code and the
-// read-only data of files, with no page of them that was written, and with something in memory.
+// read-only data of files, with no page of them that was written, and with something in memory. A
+// page that was written is counted under Anonymous while it is in memory, and under Swap while the
+// system has it out.
 //
 // The text is some 400 KB for a process like this one: it is read line by line and taken apart
 // where it lies, so that reading it leaves no garbage for the heap to keep.
@@ -178,10 +182,11 @@ func pageableSpansOf(source io.Reader, keep func(path []byte) bool) []span {
 		current   span
 		eligible  bool
 		anonymous int
+		swapped   int
 		inMapping bool
 	)
 	flush := func() {
-		if inMapping && eligible && anonymous == 0 && current.resident > 0 {
+		if inMapping && eligible && anonymous == 0 && swapped == 0 && current.resident > 0 {
 			spans = append(spans, current)
 		}
 		inMapping = false
@@ -202,7 +207,7 @@ func pageableSpansOf(source io.Reader, keep func(path []byte) bool) []span {
 				flush()
 				var ok bool
 				if current.start, current.end, eligible, ok = parseMapping(line); ok {
-					inMapping, anonymous, current.resident = true, 0, 0
+					inMapping, anonymous, swapped, current.resident = true, 0, 0, 0
 					if eligible && keep != nil {
 						eligible = keep(mappingPath(line))
 					}
@@ -210,6 +215,8 @@ func pageableSpansOf(source io.Reader, keep func(path []byte) bool) []span {
 			case !inMapping:
 			case bytes.HasPrefix(line, []byte("Anonymous:")):
 				anonymous = kilobytes(line)
+			case bytes.HasPrefix(line, []byte("Swap:")):
+				swapped = kilobytes(line)
 			case bytes.HasPrefix(line, []byte("Rss:")):
 				current.resident = kilobytes(line)
 			}

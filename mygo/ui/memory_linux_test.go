@@ -18,6 +18,7 @@ package ui
 
 import (
 	"bufio"
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -51,10 +52,17 @@ Anonymous:           900 kB
 Size:                1024 kB
 Rss:                 500 kB
 Anonymous:             0 kB
+Swap:                  0 kB
 7f0000100000-7f0000200000 r--p 00100000 08:30 2002                       /usr/lib/x86_64-linux-gnu/libgtk-3.so.0.2420.32 (deleted)
 Size:                1024 kB
 Rss:                 100 kB
 Anonymous:           100 kB
+7f0000200000-7f0000300000 r--p 00200000 08:30 2002                       /usr/lib/x86_64-linux-gnu/libgtk-3.so.0.2420.32
+Size:                1024 kB
+Rss:                 200 kB
+Anonymous:             0 kB
+Swap:                 64 kB
+SwapPss:               0 kB
 7f0000300000-7f0000400000 r--p 00000000 08:30 3003                       /usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf
 Size:                1024 kB
 Rss:                 700 kB
@@ -106,9 +114,9 @@ func TestOnlyTheCodeAndTheReadOnlyDataOfFilesArePagedOut(t *testing.T) {
 		}
 	}
 	// What is not there: the data of the executable that the process wrote (rw-p), the relocated
-	// part of a library (a page of it is the process's own), what no file backs, the heap, the
-	// buffer that the window shares with the display (a file, but written), the stack, the
-	// vdso, and what nothing has loaded.
+	// part of a library (a page of it is the process's own, in memory or in swap), what no file
+	// backs, the heap, the buffer that the window shares with the display (a file, but written),
+	// the stack, the vdso, and what nothing has loaded.
 }
 
 func TestParsingTheLinesOfSmaps(t *testing.T) {
@@ -371,4 +379,50 @@ func anonymousKB(t *testing.T) int {
 	}
 	t.Fatal("no Anonymous in /proc/self/smaps_rollup")
 	return 0
+}
+
+// What the process wrote into a mapping of a library is its own, as the relocated part of one that the dynamic linker
+// leaves read-only, also while it is out in swap, where smaps counts it under Swap and not under Anonymous. Taking such
+// a range out of the page tables destroyed what was written, and the next use of it read what the file holds.
+func TestUnmappingTheFilesKeepsWhatWasSwappedOut(t *testing.T) {
+	page := os.Getpagesize()
+	path := filepath.Join(t.TempDir(), "libswapped.so.1")
+	if err := os.WriteFile(path, bytes.Repeat([]byte{'f'}, 4*page), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	mapping, err := syscall.Mmap(int(file.Fd()), 0, 4*page, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_PRIVATE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = syscall.Munmap(mapping) }()
+	// Three pages that the process writes, and a fourth that it only reads, which the mapping has in memory.
+	for i := range 3 * page {
+		mapping[i] = 'w'
+	}
+	if err := syscall.Mprotect(mapping, syscall.PROT_READ); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Madvise(mapping, madvPageout); err != nil {
+		t.Skip("no MADV_PAGEOUT:", err)
+	}
+	runtime.KeepAlive(mapping[3*page])
+	smaps, err := os.ReadFile("/proc/self/smaps")
+	if err != nil {
+		t.Skip("no /proc/self/smaps")
+	}
+	_, rest, found := strings.Cut(string(smaps), path+"\n")
+	if _, after, ok := strings.Cut(rest, "\nSwap:"); !found || !ok || strings.HasPrefix(strings.TrimSpace(after), "0 kB") {
+		t.Skip("the system swapped nothing of the mapping out")
+	}
+	unmapFiles()
+	for i, c := range mapping {
+		if want := byte('w'); i < 3*page && c != want {
+			t.Fatalf("byte %d is %q after the files are unmapped, want %q", i, c, want)
+		}
+	}
 }

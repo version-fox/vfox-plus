@@ -24,7 +24,7 @@
 //
 // Release asks for that, for the mappings of the program's file that nothing can have written to, and only for those:
 // a mapping of which one page is a copy that the process made (the relocated tables of the library) is left alone,
-// since dropping it would bring back the page of the file.
+// whether that page is in memory or in swap, since dropping it would bring back the page of the file.
 package programpages
 
 import (
@@ -43,6 +43,9 @@ type mapping struct {
 	// rss is what of it is resident, and anonymous what of that is a copy made by the process: a page of the file that
 	// was written, or one that was never from a file.
 	rss, anonymous int
+	// swapped is what of it is such a copy that the system has out in swap, which is counted neither as resident nor as
+	// anonymous.
+	swapped int
 }
 
 // readOnlyFile reports whether m is a private mapping of a file that cannot be written through the mapping, which
@@ -80,6 +83,8 @@ func parseSmaps(r io.Reader) ([]mapping, error) {
 				current.rss = sizeKB(line[len("Rss:"):], current.rss)
 			case bytes.HasPrefix(line, []byte("Anonymous:")):
 				current.anonymous = sizeKB(line[len("Anonymous:"):], current.anonymous)
+			case bytes.HasPrefix(line, []byte("Swap:")):
+				current.swapped = sizeKB(line[len("Swap:"):], current.swapped)
 			}
 			continue
 		}
@@ -182,7 +187,7 @@ func eligible(mappings []mapping, address uintptr) []mapping {
 	}
 	var chosen []mapping
 	for _, m := range mappings {
-		if m.readOnlyFile(path) && m.anonymous == 0 && m.rss > 0 {
+		if m.readOnlyFile(path) && m.anonymous == 0 && m.swapped == 0 && m.rss > 0 {
 			chosen = append(chosen, m)
 		}
 	}
