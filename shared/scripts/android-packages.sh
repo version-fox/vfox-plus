@@ -36,7 +36,7 @@ fi
 : "${ANDROID_HOME:?}" "${ANDROID_CLI_VERSION:?}" "${ANDROID_CLI_SHA256:?}"
 
 cli="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/android-cli"
-if ! echo "$ANDROID_CLI_SHA256  $cli" | sha256sum --check --status 2>/dev/null; then
+if ! echo "$ANDROID_CLI_SHA256  $cli" | sha256sum --check --status >/dev/null 2>&1; then
   curl -fsSL --retry 5 --retry-all-errors -o "$cli" \
     "https://dl.google.com/android/cli/$ANDROID_CLI_VERSION/linux_x86_64/android-cli"
   echo "$ANDROID_CLI_SHA256  $cli" | sha256sum --check --strict -
