@@ -293,7 +293,9 @@ than the title of a group, which leads the eye down the page.
   `noticesShowAll` under them lists them all, and `findingsShowFewer` the first five again. Where no notice is new, one
   item says why: `noticesNothing`, or `noticesNothingNew` where notices that were marked as read still need attention,
   with `doctorCheck`. Two items are no notices: while vfox is asked for its health for the first time, `doctorCheck`
-  with a progress indicator, and when asking failed, its message with `doctorCheck`.
+  with a progress indicator, and when asking failed, its message with `doctorCheck`. On the desktop, nothing is not said
+  to need no attention before the sources of the notices have said: the item says `loading`, or where a source could not
+  be read, `noticesLoadError` with its message and `actionRetry`.
 
   A vfox that is [read only](#environments) has no health check: the group is then there
   only when a project misses versions.
@@ -883,7 +885,8 @@ is older than they are, and show no notice.
 
 Marking is never a question: it is done, and undone with a button. Each mark (one, or all at once) shows a snack bar that says
 what was marked (`noticesMarkedRead`, or `noticesMarkedUnread`, with how many) and offers `actionUndo`, which marks exactly
-those notices the other way. A newer snack bar takes the place of the older, so that the last mark is the one that can be
+those notices the other way, in the environment that they are of: in the web interface the snack bar goes as another
+environment is shown. A newer snack bar takes the place of the older, so that the last mark is the one that can be
 undone. Marking is optimistic where the interface asks a computer: the notice moves at once, the answer of the computer,
 which has the last word, replaces what the interface showed, and a mark that failed puts the notice back and says why in a
 snack bar. After the focus was on the button of a notice that left, it goes to the button of the next one, or of the one before
