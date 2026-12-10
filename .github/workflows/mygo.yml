@@ -797,7 +797,9 @@ jobs:
         run: |
           gh release download "v$OPENSSH_WINDOWS_VERSION" --repo PowerShell/Win32-OpenSSH --pattern OpenSSH-Win64.zip --output "$RUNNER_TEMP/openssh.zip"
           echo "$OPENSSH_WINDOWS_SHA256  $RUNNER_TEMP/openssh.zip" | sha256sum --check --strict -
-          unzip -q "$RUNNER_TEMP/openssh.zip" -d "$RUNNER_TEMP/openssh"
+          # The tar of Windows (bsdtar) reads a zip, which Git Bash does not unpack since Git for Windows 2.56.1.2.
+          mkdir -p "$RUNNER_TEMP/openssh"
+          "$SYSTEMROOT/System32/tar.exe" -xf "$RUNNER_TEMP/openssh.zip" -C "$RUNNER_TEMP/openssh"
           "$VFOX_PLUS_TEST_SSH_CLIENT" -V
           cd mygo
           go test -count=1 -v -run 'TheSSHOfTheSystem|AClosedQuestion|ThroughAJumpHost|QuestionsThatWait' ./core/env/
@@ -949,12 +951,14 @@ jobs:
           check=(sha256sum)
           if [ "$RUNNER_OS" = macOS ]; then check=(shasum -a 256); fi
           # download REPOSITORY TAG ARCHIVE CHECKSUM DIRECTORY: the archive of a release, checked and unpacked.
+          # The zip archives are those of Windows, unpacked by its own tar (bsdtar, which reads a zip): Git Bash has
+          # no unzip since Git for Windows 2.56.1.2 (git-for-windows/git#6585).
           download() {
             gh release download "$2" --repo "$1" --pattern "$3" --dir "$RUNNER_TEMP"
             echo "$4  $temp/$3" | "${check[@]}" --check --strict -
             mkdir -p "$5"
             case "$3" in
-              *.zip) unzip -q "$temp/$3" -d "$5" ;;
+              *.zip) "$SYSTEMROOT/System32/tar.exe" -xf "$temp/$3" -C "$5" ;;
               *) tar -xzf "$temp/$3" -C "$5" ;;
             esac
           }
