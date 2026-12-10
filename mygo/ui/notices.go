@@ -627,7 +627,7 @@ func (a *App) noticeGroupHeader(k kit.Ctx, model *state.EnvModel, state notice.S
 					OnClick: func() { a.pages.resolvedOpen.Set(!a.pages.resolvedOpen.Peek()) },
 				}
 			})
-			button.Expanded(open)
+			kit.Discloses(button, open, nil)
 		})
 	}, func() {
 		kit.GroupHeader(k, title, nil).Style(s.Margin(0, gapXL, 0, gapXL))

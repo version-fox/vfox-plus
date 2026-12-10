@@ -455,6 +455,8 @@
   "doctorCheck": "检查健康",
   "doctorAdopt": "纳入",
   "findingsShowFewer": "收起",
+  "a11yExpanded": "已展开",
+  "a11yCollapsed": "已收起",
   "noticesTitle": "通知",
   "noticesAll": "全部通知",
   "noticesSubtitle": "需要你关注过的事项，以及后来的结果。",

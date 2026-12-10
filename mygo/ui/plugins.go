@@ -259,7 +259,9 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 				}, func(b button) {
 					switch b {
 					case 1:
-						kit.LoadingIndicator(k, kit.LoadingSpec{ID: "adding", Size: 40})
+						kit.LoadingIndicator(k, func() kit.LoadingSpec {
+							return kit.LoadingSpec{ID: "adding", Size: 40, Label: a.T("loading")}
+						})
 					case 2:
 						kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{

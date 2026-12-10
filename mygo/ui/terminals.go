@@ -89,7 +89,11 @@ func (a *App) terminalsSection(k kit.Ctx, model *state.EnvModel) {
 				kit.ListGroup(k, func() []kit.ListItemSpec {
 					return []kit.ListItemSpec{{
 						ID: "shells-loading", Title: a.T("shellsLoading"), Leading: icon(k, "terminal"),
-						Trailing: func() { kit.LoadingIndicator(k, kit.LoadingSpec{ID: "shells-loading", Size: 24}) },
+						Trailing: func() {
+							kit.LoadingIndicator(k, func() kit.LoadingSpec {
+								return kit.LoadingSpec{ID: "shells-loading", Size: 24, Label: a.T("shellsLoading")}
+							})
+						},
 					}}
 				})
 			case none:
@@ -133,12 +137,12 @@ func (a *App) moreShells(k kit.Ctx, offers func() []shells.Offer) {
 					})
 				},
 				Trailing: func() {
-					kit.IconButton(k, func() kit.IconButtonSpec {
+					kit.Discloses(kit.IconButton(k, func() kit.IconButtonSpec {
 						return kit.IconButtonSpec{
 							ID: "more-toggle", Icon: "expandMore", Tooltip: a.T("shellsMore"), Rotation: 180 * turn.Get(), Selected: open.Get(),
 							OnClick: toggle,
 						}
-					})
+					}), open.Get, nil)
 				},
 			}
 		})
@@ -381,12 +385,12 @@ func (a *App) terminalItem(k kit.Ctx, model *state.EnvModel, shell func() shells
 						kit.Icon(k, "current", 24, cs.Primary, 1)
 					}
 				})
-				kit.IconButton(k, func() kit.IconButtonSpec {
+				kit.Discloses(kit.IconButton(k, func() kit.IconButtonSpec {
 					return kit.IconButtonSpec{
 						ID: "details:" + id, Icon: "expandMore", Tooltip: a.T("shellDetails", "shell", a.shellName(shell())),
 						Rotation: 180 * turn.Get(), Selected: open.Get() == id, OnClick: toggle,
 					}
-				})
+				}), func() bool { return open.Get() == id }, nil)
 			})
 		}
 		return item

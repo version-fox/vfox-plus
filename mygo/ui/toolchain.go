@@ -113,7 +113,9 @@ func (a *App) updateAllButton(k kit.Ctx) {
 	model := a.model()
 	updating := func() bool { return a.activeTask(model.ID(), vfox.OperationUpdateAllPlugins, "", "") != nil }
 	mui.Show(updating, func() {
-		kit.LoadingIndicator(k, kit.LoadingSpec{ID: "updating-all", Size: 40})
+		kit.LoadingIndicator(k, func() kit.LoadingSpec {
+			return kit.LoadingSpec{ID: "updating-all", Size: 40, Label: a.T("loading")}
+		})
 	}, func() {
 		kit.IconButton(k, func() kit.IconButtonSpec {
 			return kit.IconButtonSpec{

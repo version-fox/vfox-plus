@@ -105,7 +105,8 @@ func LoadingIndicator[L LoadingValue](k Ctx, spec L) ui.Element {
 	if hasKey(first.ID) {
 		box.Key(first.ID)
 	}
-	box.Label(func() string { return l().Label })
+	// A value below the range is how mygo says that how far the work has come is not known.
+	box.Label(func() string { return l().Label }).Role(ui.RoleProgress).Range(0, 1, -1.0)
 	en := k.register(box, Node{Role: RoleText}, liveNode{name: func() string { return l().Label }})
 	var start time.Time
 	paints(k, box, en, func(p *ui.Painter, r ui.Rect) {
@@ -215,6 +216,12 @@ func WavyProgress[W WavyValue](k Ctx, spec W) ui.Element {
 	}
 	box.Label(func() string { return w().Label })
 	value := func() float64 { return math.Min(1, math.Max(0, w().Value)) }
+	box.Role(ui.RoleProgress).Range(0, 1, func() float64 {
+		if w().Indeterminate {
+			return -1
+		}
+		return value()
+	})
 	amplitudeOf := k.Animate(func() float32 {
 		if spec := w(); !spec.Indeterminate && (value() <= 0.1 || value() >= 0.95) {
 			return 0

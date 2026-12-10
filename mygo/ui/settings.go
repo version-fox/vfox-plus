@@ -363,7 +363,9 @@ func (a *App) vfoxSection(k kit.Ctx, model *state.EnvModel) {
 						}, func(now mark) {
 							switch now {
 							case 1:
-								kit.LoadingIndicator(k, kit.LoadingSpec{ID: "checking", Size: 36})
+								kit.LoadingIndicator(k, func() kit.LoadingSpec {
+									return kit.LoadingSpec{ID: "checking", Size: 36, Label: a.T("environmentChecking")}
+								})
 							case 2:
 								kit.IconButton(k, func() kit.IconButtonSpec {
 									return kit.IconButtonSpec{
@@ -556,9 +558,13 @@ func (a *App) updateAction(k kit.Ctx) {
 		}
 		switch stage {
 		case updateBusyChecking:
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "update-checking", Size: 36})
+			kit.LoadingIndicator(k, func() kit.LoadingSpec {
+				return kit.LoadingSpec{ID: "update-checking", Size: 36, Label: a.T("updateChecking")}
+			})
 		case updateBusyDownloading:
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "update-downloading", Size: 36})
+			kit.LoadingIndicator(k, func() kit.LoadingSpec {
+				return kit.LoadingSpec{ID: "update-downloading", Size: 36, Label: a.T("updateDownloading")}
+			})
 		case updateNewer:
 			release := mui.Untrack(update.Get).release
 			mui.Row().Style(s.Gap(gapXS)).Children(func() {

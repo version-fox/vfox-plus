@@ -187,7 +187,7 @@ func (r *Root) moreShells(k kit.Ctx, offers func() []shells.Offer, state *shellS
 		return strings.Join(names, ", ")
 	}
 	ui.Column().Key("more-shells").Children(func() {
-		kit.ListItem(k, func() kit.ListItemSpec {
+		kit.Discloses(kit.ListItem(k, func() kit.ListItemSpec {
 			position := kit.PosSingle
 			if state.more.Get() {
 				position = kit.PosFirst
@@ -205,7 +205,7 @@ func (r *Root) moreShells(k kit.Ctx, offers func() []shells.Offer, state *shellS
 				},
 				OnClick: func() { state.more.Set(!state.more.Peek()) },
 			}
-		})
+		}), state.more.Get, expandedWords)
 		kit.Collapsible(k, "offers", state.more, func() {
 			ui.Column().Style(style.Gap(2), style.Margin(2, 0, 0, 0)).Children(func() {
 				ids := func() []string {
@@ -322,7 +322,7 @@ func (r *Root) shellItem(k kit.Ctx, found func() shells.Shell, position func() k
 	cs := k.Colors()
 	open := func() bool { return state.open.Get() == found().ID }
 	turn := k.Animate(func() float32 { return 180 * kit.Flag(open()) }, kit.FastSpatial)
-	kit.ListItem(k, func() kit.ListItemSpec {
+	row := kit.ListItem(k, func() kit.ListItemSpec {
 		s := found()
 		name := phoneShellName(s)
 		if s.Version != "" {
@@ -372,6 +372,10 @@ func (r *Root) shellItem(k kit.Ctx, found func() shells.Shell, position func() k
 			OnClick: click,
 		}
 	})
+	// A distribution of WSL opens its environment: it shows nothing below it.
+	if ui.Untrack(found).Family != shells.FamilyWSL {
+		kit.Discloses(row, open, expandedWords)
+	}
 }
 
 // shellDetail is how a shell is activated, what else a person should know of it,

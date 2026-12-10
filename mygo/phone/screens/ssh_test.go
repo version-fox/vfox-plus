@@ -134,8 +134,10 @@ func TestAFailedSSHConnectionSaysWhy(t *testing.T) {
 	if got := tt.Clipboard(); got != buildCommand {
 		t.Errorf("the clipboard holds %q", got)
 	}
+	foldSays(t, tt, "Details", "Collapsed")
 	envClick(t, tt, "Details")
 	pairWaitFor(t, tt, "Host key verification failed.")
+	foldSays(t, tt, "Details", "Expanded")
 	pairSavePicture(t, tt, "ssh-failure-details")
 	envClick(t, tt, "Details")
 	pairWaitUntil(t, tt, "the details close", func() bool { return !hasText(tt, "Host key verification failed.") })

@@ -254,14 +254,14 @@ func isPressable(n automation.Node) bool {
 }
 
 // isButton reports whether the element is called name and is pressed as a button is. So
-// are an item of a menu, a toggle button (a filter chip, a segment of a connected group)
-// and a radio button (a color swatch).
+// are an item of a menu, a toggle button (a filter chip, a segment of a connected group),
+// a radio button (a color swatch) and a disclosure (a button that shows something below it).
 func isButton(n automation.Node, name string) bool {
 	if n.Label != name || !n.CanDo(automation.Press) {
 		return false
 	}
 	switch n.Role {
-	case "button", "menuItem", "toggleButton", "radio":
+	case "button", "menuItem", "toggleButton", "radio", "disclosure":
 		return true
 	}
 	return false

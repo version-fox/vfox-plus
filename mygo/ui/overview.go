@@ -375,7 +375,11 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 			case doctor.Loading && !doctor.Has:
 				items = append(items, kit.ListItemSpec{
 					ID: "doctor-loading", Title: a.T("doctorCheck"), Leading: icon(k, "health"),
-					Trailing: func() { kit.LoadingIndicator(k, kit.LoadingSpec{ID: "doctor-loading", Size: 24}) },
+					Trailing: func() {
+						kit.LoadingIndicator(k, func() kit.LoadingSpec {
+							return kit.LoadingSpec{ID: "doctor-loading", Size: 24, Label: a.T("loading")}
+						})
+					},
 				})
 			case doctor.Err != nil:
 				items = append(items, kit.ListItemSpec{
@@ -399,7 +403,11 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 		case list().Read == 0 && !view.Loaded:
 			items = append(items, kit.ListItemSpec{
 				ID: "notices-loading", Title: a.T("loading"), Leading: icon(k, "health"),
-				Trailing: func() { kit.LoadingIndicator(k, kit.LoadingSpec{ID: "notices-loading", Size: 24}) },
+				Trailing: func() {
+					kit.LoadingIndicator(k, func() kit.LoadingSpec {
+						return kit.LoadingSpec{ID: "notices-loading", Size: 24, Label: a.T("loading")}
+					})
+				},
 			})
 		case list().Read == 0 && view.Failed:
 			items = append(items, kit.ListItemSpec{

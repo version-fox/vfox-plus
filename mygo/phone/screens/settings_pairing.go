@@ -188,12 +188,12 @@ func settingsPairingDetails(c kit.Ctx, link, fingerprint func() string) {
 	cs := c.Colors()
 	open := ui.NewSignal(false)
 	ui.Column().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
-		kit.Button(c, func() kit.ButtonSpec {
+		kit.Discloses(kit.Button(c, func() kit.ButtonSpec {
 			return kit.ButtonSpec{
 				ID: "details", Kind: kit.TextButton, Label: tr("phonePairDetails"), Icon: "expandMore",
 				OnClick: func() { open.Set(!open.Peek()) },
 			}
-		})
+		}), open.Get, expandedWords)
 		kit.Collapsible(c, "details-body", open, func() {
 			ui.Column().Style(s.Gap(4), s.Width(s.Fill)).Children(func() {
 				kit.Label(c, link, kit.Type(kit.BodySmall), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())

@@ -432,7 +432,7 @@ func (r *Root) installVfoxWays(c kit.Ctx, d *installDialog, commands []remote.Pa
 		return
 	}
 	ui.Row().Key("more").Style(s.Margin(4, 0, 0, 0)).Children(func() {
-		kit.Button(c, func() kit.ButtonSpec {
+		kit.Discloses(kit.Button(c, func() kit.ButtonSpec {
 			icon := "expandMore"
 			if d.more.Get() {
 				icon = "expandLess"
@@ -441,7 +441,7 @@ func (r *Root) installVfoxWays(c kit.Ctx, d *installDialog, commands []remote.Pa
 				ID: "moreWays", Kind: kit.TextButton, Icon: icon, Label: tr("installVfoxMore"),
 				OnClick: func() { d.more.Set(!d.more.Peek()) },
 			}
-		})
+		}), d.more.Get, expandedWords)
 	})
 	kit.Collapsible(c, "ways", d.more, func() {
 		ui.Column().Style(s.Gap(12)).Children(func() {

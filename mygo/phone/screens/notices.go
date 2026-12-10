@@ -365,7 +365,7 @@ func (r *Root) noticeGroupHeader(k kit.Ctx, state notice.State, group func(notic
 			return
 		}
 		ui.Row().Style(s.Padding(16, 0, 0, 0)).Children(func() {
-			kit.Button(k, func() kit.ButtonSpec {
+			kit.Discloses(kit.Button(k, func() kit.ButtonSpec {
 				icon := "expandMore"
 				if open.Get() {
 					icon = "expandLess"
@@ -374,7 +374,7 @@ func (r *Root) noticeGroupHeader(k kit.Ctx, state notice.State, group func(notic
 					ID: "resolved", Kind: kit.TextButton, Icon: icon, Label: title(),
 					OnClick: func() { open.Set(!open.Peek()) },
 				}
-			}).Expanded(open)
+			}), open.Get, expandedWords)
 		})
 	})
 	ui.Show(func() bool {

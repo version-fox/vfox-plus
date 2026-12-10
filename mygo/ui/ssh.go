@@ -200,7 +200,7 @@ func (a *App) sshFailureDetails(k kit.Ctx, model *state.EnvModel) {
 	open := func() bool { return a.pages.sshDetails.Get() == id }
 	mui.Show(func() bool { return failure().Message != "" }, func() {
 		mui.Row().Style(s.Justify(s.Center)).Children(func() {
-			kit.Button(k, func() kit.ButtonSpec {
+			kit.Discloses(kit.Button(k, func() kit.ButtonSpec {
 				icon := "expandMore"
 				if open() {
 					icon = "expandLess"
@@ -215,7 +215,7 @@ func (a *App) sshFailureDetails(k kit.Ctx, model *state.EnvModel) {
 						a.pages.sshDetails.Set(id)
 					},
 				}
-			})
+			}), open, nil)
 		})
 		mui.Show(open, func() {
 			kit.Card(k, kit.CardSpec{

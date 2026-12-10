@@ -79,6 +79,14 @@ func msg(key string, pairs ...any) func() string {
 	return func() string { return tr(key, pairs...) }
 }
 
+// expandedWords is what TalkBack reads of the state of what shows something below it (kit.Discloses).
+func expandedWords(open bool) string {
+	if open {
+		return tr("a11yExpanded")
+	}
+	return tr("a11yCollapsed")
+}
+
 // once says the message of key as it is said now, in the language of the screens, and
 // follows nothing: a message that a snack bar shows, a text made in a handler or on a
 // goroutine, which stays in the language it was said in.

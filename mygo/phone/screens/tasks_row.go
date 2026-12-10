@@ -167,7 +167,9 @@ func taskLeading(k kit.Ctx, task func() remote.Task, place func() int) {
 		case leadingQueued:
 			kit.Icon(k, "queued", 24, cs.OnSurfaceVariant, 0)
 		case leadingRunning:
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "running", Size: 32})
+			kit.LoadingIndicator(k, func() kit.LoadingSpec {
+				return kit.LoadingSpec{ID: "running", Size: 32, Label: tr("taskStatusRunning")}
+			})
 		case leadingFailed:
 			kit.Icon(k, "error", 24, cs.Error, 1)
 		case leadingAvatar:

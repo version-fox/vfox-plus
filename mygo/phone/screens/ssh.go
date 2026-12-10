@@ -162,7 +162,7 @@ func (r *Root) sshDetails(k kit.Ctx, id string, failure remote.SSHFailure) {
 	}
 	open := func() bool { return r.ssh.details.Get() == id }
 	ui.Row().Style(s.Justify(s.Center)).Children(func() {
-		kit.Button(k, func() kit.ButtonSpec {
+		kit.Discloses(kit.Button(k, func() kit.ButtonSpec {
 			icon := "expandMore"
 			if open() {
 				icon = "expandLess"
@@ -177,7 +177,7 @@ func (r *Root) sshDetails(k kit.Ctx, id string, failure remote.SSHFailure) {
 					}
 				},
 			}
-		})
+		}), open, expandedWords)
 	})
 	ui.Show(open, func() {
 		kit.Card(k, kit.CardSpec{

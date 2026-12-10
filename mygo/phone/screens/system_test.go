@@ -57,6 +57,19 @@ func systemJSON(t *testing.T, value any) string {
 	return string(body)
 }
 
+// foldSays checks what a screen reader of the phone reads of the state of the control called name, which shows something
+// below it.
+func foldSays(t *testing.T, tt *ui.Tester, name, words string) {
+	t.Helper()
+	info, ok := tt.AccessNamed(name)
+	if !ok {
+		t.Fatalf("nothing is called %q: %+v", name, tt.AccessAll())
+	}
+	if info.Value != words {
+		t.Errorf("%q says %q of itself, want %q", name, info.Value, words)
+	}
+}
+
 // systemTap taps the element that shows text, once the screen is at rest, scrolling
 // the window down until it can be.
 func systemTap(t *testing.T, tt *ui.Tester, text string) {
@@ -157,7 +170,10 @@ func TestAShellWhoseLineCallsVfoxByAnUnknownNameSaysSo(t *testing.T) {
 	_, tt := installPaired(t, fd, 480, 900)
 	pairWaitFor(t, tt, "Bash 5.2.37")
 	const said = "/home/u/.bashrc calls vfox by its name, but new terminals do not find it: its folder, /home/u/.local/bin, is not on their PATH. Change that line to call it by its path:"
+	row := "Bash 5.2.37, Not activated · Default · Needs a step"
+	foldSays(t, tt, row, "Collapsed")
 	systemTapUntil(t, tt, "Bash 5.2.37", said)
+	foldSays(t, tt, row, "Expanded")
 	if !hasText(tt, line) || !hasText(tt, "Not activated · Default · Needs a step") {
 		t.Errorf("the frame shows %q", tt.Texts())
 	}
@@ -182,7 +198,10 @@ func TestTheOverviewOffersTheShellsThatTheComputerLacks(t *testing.T) {
 	if !hasText(tt, "Nushell, Clink") || hasText(tt, nushell) {
 		t.Errorf("the shells that are not there are folded away; the frame shows %q", tt.Texts())
 	}
+	// TalkBack reads no expanded state: the row says in words whether the shells are shown.
+	foldSays(t, tt, "More shells, Nushell, Clink", "Collapsed")
 	systemTapUntil(t, tt, "More shells", nushell)
+	foldSays(t, tt, "More shells, Nushell, Clink", "Expanded")
 	for _, text := range []string{
 		"Version 0.106.0 or newer", "For Command Prompt · Version 1.3.10 or newer", "winget install --id chrisant996.Clink -e",
 	} {

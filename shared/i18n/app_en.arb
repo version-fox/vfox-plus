@@ -2294,6 +2294,14 @@
   "@findingsShowFewer": {
     "description": "Button under all the findings of vfox doctor that Overview lists, which lists the first ones only."
   },
+  "a11yExpanded": "Expanded",
+  "@a11yExpanded": {
+    "description": "What a screen reader of a phone reads of a button or a row that shows something below it, while it is shown."
+  },
+  "a11yCollapsed": "Collapsed",
+  "@a11yCollapsed": {
+    "description": "What a screen reader of a phone reads of a button or a row that shows something below it, while that is folded away."
+  },
   "noticesTitle": "Notices",
   "@noticesTitle": {
     "description": "Title of the page that lists every notice: what needed the person's attention, and what became of it."

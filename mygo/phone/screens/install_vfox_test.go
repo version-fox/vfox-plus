@@ -266,8 +266,10 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	if got := tt.Clipboard(); got != script.Script {
 		t.Errorf("the clipboard holds %q, want %q", got, script.Script)
 	}
+	foldSays(t, tt, "More ways, which need an administrator", "Collapsed")
 	envClick(t, tt, "More ways, which need an administrator")
 	settle(tt)
+	foldSays(t, tt, "More ways, which need an administrator", "Expanded")
 	for _, text := range []string{"apt (its packages are not signed)", "AUR"} {
 		if !hasText(tt, text) {
 			t.Errorf("more ways has no %q; the frame shows %q", text, tt.Texts())

@@ -753,6 +753,42 @@ func TestSnackbarsShowForAWhileAndReplaceEachOther(t *testing.T) {
 	}
 }
 
+// Screen readers are told that work goes on, and how far it has come where that is known.
+func TestScreenReadersAreToldOfProgress(t *testing.T) {
+	done, unknown := ui.NewSignal(0.25), ui.NewSignal(false)
+	h := newTested(t, 400, 200, func(k Ctx) {
+		ui.Column().Style(s.Padding(16), s.Gap(8)).Children(func() {
+			LoadingIndicator(k, LoadingSpec{ID: "loading", Label: "Looking"})
+			WavyProgress(k, func() WavySpec {
+				return WavySpec{ID: "wavy", Label: "Installing", Value: done.Get(), Indeterminate: unknown.Get()}
+			})
+		})
+	})
+	read := func(name string) ui.AccessInfo {
+		t.Helper()
+		h.tester.Advance(time.Second)
+		info, ok := h.tester.AccessByRole(ui.RoleProgress, name)
+		if !ok {
+			t.Fatalf("%q is not read as progress: %+v", name, h.tester.AccessAll())
+		}
+		return info
+	}
+	// A value below the range is how mygo says that how far it has come is not known.
+	if info := read("Looking"); info.Now >= info.Min {
+		t.Errorf("work of unknown length is read as %v of %v to %v", info.Now, info.Min, info.Max)
+	}
+	for _, value := range []float64{0.25, 0.5} {
+		done.Set(value)
+		if info := read("Installing"); info.Min != 0 || info.Max != 1 || info.Now != value {
+			t.Errorf("%v of the work is read as %v of %v to %v", value, info.Now, info.Min, info.Max)
+		}
+	}
+	unknown.Set(true)
+	if info := read("Installing"); info.Now >= info.Min {
+		t.Errorf("work of unknown length is read as %v of %v to %v", info.Now, info.Min, info.Max)
+	}
+}
+
 // A field that goes with the focus, with its page, is left all the same: what it does then runs once, with the text that
 // the person typed. A field whose window goes is left as the window goes (Env.Leave), and a field that was left is not
 // left again.

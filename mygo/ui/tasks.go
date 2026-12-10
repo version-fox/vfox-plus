@@ -153,7 +153,9 @@ func (a *App) taskLeading(k kit.Ctx, id int) {
 		case queued:
 			kit.Icon(k, "queued", 24, cs.OnSurfaceVariant, 0)
 		case running:
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "running", Size: 32})
+			kit.LoadingIndicator(k, func() kit.LoadingSpec {
+				return kit.LoadingSpec{ID: "running", Size: 32, Label: a.T("taskStatusRunning")}
+			})
 		case failed:
 			kit.Icon(k, "error", 24, cs.Error, 1)
 		case plugin:
@@ -220,13 +222,13 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position) mui.Eleme
 					})
 				}
 			})
-			kit.IconButton(k, func() kit.IconButtonSpec {
+			kit.Discloses(kit.IconButton(k, func() kit.IconButtonSpec {
 				tooltip := a.T("taskShowOutput")
 				if expanded.Get() {
 					tooltip = a.T("taskHideOutput")
 				}
 				return kit.IconButtonSpec{ID: "toggle", Icon: "expandMore", Tooltip: tooltip, OnClick: toggle, Rotation: 180 * turn.Get()}
-			})
+			}), expanded.Get, nil)
 		})
 	}
 	titleStyle := kit.Emph(kit.BodyLarge)

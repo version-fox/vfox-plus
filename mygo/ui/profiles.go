@@ -702,7 +702,9 @@ func (a *App) askLink(model *state.EnvModel, name, version, path, problem string
 				},
 				func() {
 					mui.Show(checking, func() {
-						kit.LoadingIndicator(k, kit.LoadingSpec{ID: "linking", Size: 40})
+						kit.LoadingIndicator(k, func() kit.LoadingSpec {
+							return kit.LoadingSpec{ID: "linking", Size: 40, Label: a.T("loading")}
+						})
 					}, func() {
 						kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "link", Label: a.T("linkConfirm"), OnClick: submit}

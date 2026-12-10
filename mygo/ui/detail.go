@@ -520,7 +520,9 @@ func (a *App) detailHeader(k kit.Ctx, d *detailState, onBack func()) {
 	updating := func() bool { return a.activeTask(d.model.ID(), vfox.OperationUpdatePlugin, name, "") != nil }
 	actions := func() {
 		mui.Show(updating, func() {
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "updating", Size: 40}).Style(s.Margin(gapXS))
+			kit.LoadingIndicator(k, func() kit.LoadingSpec {
+				return kit.LoadingSpec{ID: "updating", Size: 40, Label: a.T("loading")}
+			}).Style(s.Margin(gapXS))
 		}, func() {
 			kit.IconButton(k, func() kit.IconButtonSpec {
 				return kit.IconButtonSpec{
@@ -695,7 +697,9 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 	}
 	trailing := func() {
 		mui.Show(busy, func() {
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "busy", Size: 40})
+			kit.LoadingIndicator(k, func() kit.LoadingSpec {
+				return kit.LoadingSpec{ID: "busy", Size: 40, Label: a.T("taskStatusRunning")}
+			})
 		}, func() {
 			mui.Row().Style(s.Gap(gapXS)).Children(func() {
 				mui.Show(func() bool { return !current() }, func() {

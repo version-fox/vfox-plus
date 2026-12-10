@@ -1014,6 +1014,12 @@ func TestTheScreensAreWithinTheBudgets(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				ta := takeScene(t, scene, window)
 				census := ta.census()
+				// A screen reader says nothing of what goes on by a progress indicator that has no name.
+				for _, node := range ta.tester.AccessAll() {
+					if node.Role == mui.RoleProgress && node.Name == "" {
+						t.Errorf("a progress indicator with no name at %+v", node.Bounds)
+					}
+				}
 				over := window.over(census)
 				ta.snapshotOf("census."+name, over)
 				report[name] = census

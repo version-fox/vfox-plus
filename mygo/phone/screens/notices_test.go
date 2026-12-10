@@ -308,11 +308,13 @@ func TestThePageOfTheNoticesListsEveryNoticeInItsGroup(t *testing.T) {
 	if info, ok := tt.AccessByRole(ui.RoleButton, "Resolved · 1"); !ok || info.Expanded {
 		t.Errorf("the header of what is resolved is %+v (%v) before it is opened", info, ok)
 	}
+	foldSays(t, tt, "Resolved · 1", "Collapsed") // TalkBack reads no expanded state.
 	envClick(t, tt, "Resolved · 1")
 	pairWaitFor(t, tt, "clang@1.0.0 changed")
 	if info, ok := tt.AccessByRole(ui.RoleButton, "Resolved · 1"); !ok || !info.Expanded {
 		t.Errorf("the header of what is resolved is %+v (%v) once it is opened", info, ok)
 	}
+	foldSays(t, tt, "Resolved · 1", "Expanded")
 	for _, text := range []string{"These no longer need attention. They are kept for 30 days.", "Notice · Resolved just now"} {
 		if !hasText(tt, text) {
 			t.Errorf("the page has no %q; the frame shows %q", text, tt.Texts())

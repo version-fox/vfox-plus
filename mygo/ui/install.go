@@ -236,7 +236,7 @@ func (a *App) installWays(k kit.Ctx, commands []vfoxinstall.Command, more *mui.S
 		return
 	}
 	mui.Row().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
-		kit.Button(k, func() kit.ButtonSpec {
+		kit.Discloses(kit.Button(k, func() kit.ButtonSpec {
 			icon := "expandMore"
 			if more.Get() {
 				icon = "expandLess"
@@ -245,7 +245,7 @@ func (a *App) installWays(k kit.Ctx, commands []vfoxinstall.Command, more *mui.S
 				ID: "more-ways", Kind: kit.TextButton, Icon: icon, Label: a.T("installVfoxMore"),
 				OnClick: func() { more.Set(!more.Peek()) },
 			}
-		})
+		}), more.Get, nil)
 	})
 	kit.Collapsible(k, "ways", more, func() {
 		mui.Column().Style(s.Gap(gapM)).Children(func() {

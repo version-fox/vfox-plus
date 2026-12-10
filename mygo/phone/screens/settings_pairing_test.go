@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
 func TestThePairingAddressesStartWithThePublicOne(t *testing.T) {
@@ -73,4 +74,16 @@ func TestThePairingCodeIsASquareWithAQuietZone(t *testing.T) {
 			t.Fatal("the first row is dark: the code has no quiet zone")
 		}
 	}
+}
+
+// The link and the fingerprint of a pairing are folded away under a button, which says to TalkBack whether they are shown.
+func TestThePairingDetailsSayWhetherTheyAreShown(t *testing.T) {
+	tt := newPartTester(t, newRoot(t), func(k kit.Ctx) {
+		settingsPairingDetails(k, func() string { return "https://192.168.1.5:8443/auth/connect/0123" }, func() string { return "AB:CD" })
+	})
+	tt.Frame()
+	foldSays(t, tt, "Link and certificate", "Collapsed")
+	envClick(t, tt, "Link and certificate")
+	pairWaitFor(t, tt, "AB:CD")
+	foldSays(t, tt, "Link and certificate", "Expanded")
 }

@@ -82,6 +82,19 @@ func hasKey(id any) bool {
 // never is a condition that is never true.
 func never() bool { return false }
 
+// Discloses tells assistive technology that el shows and hides something, and whether it shows it now, as open says.
+//
+// A computer is told by the role of a disclosure: it reads no state of a plain button that is closed, and Windows none of
+// an open one either. A phone reads no such state of anything, so words says it there, as the state of el, which keeps its
+// role, as a row of a list that holds controls must. words is nil on a computer.
+func Discloses(el ui.Element, open func() bool, words func(open bool) string) ui.Element {
+	el.Expanded(open)
+	if words == nil {
+		return el.Role(ui.RoleDisclosure)
+	}
+	return el.Value(func() string { return words(open()) })
+}
+
 // press makes the element of a pressable area: a row that takes the keyboard focus and is clicked, without a look, which
 // mygo rings while the keyboard has the focus on it. It follows what the pointer and the keyboard do with it, registers it
 // for the census, and returns the entry, which the drawing of the area takes (paintPress).
