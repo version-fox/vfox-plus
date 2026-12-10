@@ -89,6 +89,16 @@ jobs:
           mygo version | grep -F "$MYGO_VERSION"
           command -v vfxtool
           EOF
+      - name: Install more of the SDK as the user of the container
+        # What a person does who wants a package that the image does not have: vscode, which
+        # takes the UID of the runner, may write the SDK.
+        run: |
+          devcontainer exec --workspace-folder . bash -eu <<'EOF'
+          test ! -e "$ANDROID_HOME/build-tools/36.0.0"
+          android sdk install build-tools/36.0.0
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test ! -e "$HOME/.android/cli/analytics"
+          EOF
       - name: Lint, and compile the tests with the race detector
         run: |
           devcontainer exec --workspace-folder . bash -eu <<'EOF'

@@ -83,9 +83,10 @@ xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run real 
 `VFOX_PLUS_E2E_VFOX` names the vfox that the image installs, in the version that
 `mygo/versions.env` pins, so the scenario against the real vfox needs no prefix and
 has no `~/.vfox` of yours to touch. `ANDROID_HOME` is set, and `cd mygo/phone &&
-mygo build -platform android` builds the phone app ([Android](#android)). `sdkmanager` runs
-the Android CLI that `mygo/phone/versions.env` pins (`ANDROID_CLI_BIN`), and `~/.androidrc` turns off
-the usage data that the CLI would send to Google (`--no-metrics`).
+mygo build -platform android` builds the phone app ([Android](#android)). `android`, the Android CLI
+that `mygo/phone/versions.env` pins, installs more of the SDK (`android sdk install emulator`, say):
+the SDK may be written by a group that `vscode` is in. `~/.androidrc` turns off the usage data that the
+CLI would send to Google (`--no-metrics`).
 
 The container runs with an init process (`init`), which reaps the processes that the
 tests leave behind, and with 1 GB of shared memory (`--shm-size`), because software
@@ -244,12 +245,15 @@ needs a JDK 17 or newer (CI uses Temurin 17; Gradle 9.1.0 runs on 17 through 25)
 with platform 36 and build-tools 37.0.0 and 35.0.0 (the Android Gradle plugin asks for the
 second), and the NDK 30.0.16248370 (r30), which compiles the Go code of the app.
 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) pins them.
-With `ANDROID_HOME` set, install the packages and the CLI at the pinned versions:
+The packages of the SDK are installed with the
+[Android CLI](https://developer.android.com/tools/agents/android-cli/download) (`android`), which
+replaces the deprecated `sdkmanager`; `--no-metrics` keeps it from sending usage data to Google. With
+`ANDROID_HOME` set, install the packages and the mygo CLI at the pinned versions:
 
 ```sh
 . ./mygo/phone/versions.env
-sdkmanager platform-tools "platforms;android-$ANDROID_SDK_PLATFORM" "build-tools;$ANDROID_SDK_BUILD_TOOLS" \
-  "build-tools;$ANDROID_GRADLE_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
+android --no-metrics sdk install platform-tools "platforms/android-$ANDROID_SDK_PLATFORM" \
+  "build-tools/$ANDROID_SDK_BUILD_TOOLS" "build-tools/$ANDROID_GRADLE_BUILD_TOOLS" "ndk/$ANDROID_NDK_VERSION"
 go install "github.com/egoist/mygo/cmd/mygo@v$MYGO_VERSION"
 ```
 
@@ -362,17 +366,15 @@ the build.
 
 ### An emulator of your own
 
-With KVM working, the emulator needs the command-line tools of the SDK, the build that
-`mygo/phone/versions.env` pins (the zip `commandlinetools-linux-<build>_latest.zip` of
-dl.google.com, checked against its checksum, unpacked to `$ANDROID_HOME/cmdline-tools/latest`), and
-three packages. The download is about 3 GB, and `sdkmanager` asks you to accept the licenses of the
-Android SDK:
+With KVM working, the emulator needs three packages of the SDK, and `avdmanager` of its command-line
+tools, which makes the virtual device (`android emulator create` takes a device profile alone, no
+system image). The download is about 3 GB, and the Android CLI records your acceptance of the license
+of the Android SDK as it installs:
 
 ```sh
 export ANDROID_HOME=$HOME/Android/Sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
-sdkmanager --licenses
-sdkmanager platform-tools emulator "system-images;android-37.0;default;x86_64"
+android --no-metrics sdk install platform-tools emulator cmdline-tools/latest system-images/android-37.0/default/x86_64
 avdmanager create avd -n pixel6 -k "system-images;android-37.0;default;x86_64" -d pixel_6
 emulator -avd pixel6 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
 adb wait-for-device && adb shell getprop sys.boot_completed   # 1 once it has booted, about a minute

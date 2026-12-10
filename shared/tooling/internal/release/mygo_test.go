@@ -170,13 +170,13 @@ func TestTheDevContainerDownloadsTheVfoxOfTheRepository(t *testing.T) {
 	}
 }
 
-// From the command-line tools 23.0 on, sdkmanager hands its work to the Android CLI, which the launcher of the tools downloads
-// at its first run from the address of the latest version, with no checksum, and which then sends usage data to Google
-// (play.google.com) unless it is given --no-metrics: the build of the dev container did both. So the image downloads the CLI of
-// ANDROID_CLI_VERSION of mygo/phone/versions.env, checks it against ANDROID_CLI_SHA256 and names it to sdkmanager
-// (ANDROID_CLI_BIN) before sdkmanager first runs, puts --no-metrics in the ~/.androidrc of root, for the build, and of vscode,
-// for the container, and fails when the CLI collected usage data all the same.
-func TestTheDevContainerRunsThePinnedAndroidCLIWithoutUsageData(t *testing.T) {
+// The dev container installs the packages of the Android SDK with the Android CLI, which sends usage data to Google
+// (play.google.com) unless it is given --no-metrics, and ends with 0 for a package that it does not have. So the image
+// downloads the CLI of ANDROID_CLI_VERSION of mygo/phone/versions.env and checks it against ANDROID_CLI_SHA256, puts
+// --no-metrics in the ~/.androidrc of root, for the build, and of vscode, for the container, before the CLI first runs, fails
+// when the CLI did not install a package or collected usage data all the same, and gives the SDK to a group that vscode is
+// in, so that a person in the container installs more of it.
+func TestTheDevContainerInstallsTheSDKWithThePinnedAndroidCLI(t *testing.T) {
 	versions, dockerfile := readRepository(t, "mygo", "phone", "versions.env"), readRepository(t, ".devcontainer", "Dockerfile")
 	for _, pin := range []struct{ name, value string }{{"ANDROID_CLI_VERSION", `\d+\.\d+\.\d+`}, {"ANDROID_CLI_SHA256", `[0-9a-f]{64}`}} {
 		if found := regexp.MustCompile(`(?m)^`+pin.name+`=`+pin.value+`\s*$`).FindAllString(versions, -1); len(found) != 1 {
@@ -186,26 +186,33 @@ func TestTheDevContainerRunsThePinnedAndroidCLIWithoutUsageData(t *testing.T) {
 	if strings.Contains(dockerfile, "android/cli/latest") {
 		t.Error(".devcontainer/Dockerfile names the latest Android CLI, which no checksum can pin")
 	}
-	sdkmanager := strings.Index(dockerfile, `"$sdkmanager"`)
-	if sdkmanager < 0 {
-		t.Fatal(".devcontainer/Dockerfile does not run sdkmanager any more: update this test")
+	install := strings.Index(dockerfile, "\nandroid sdk install ")
+	if install < 0 {
+		t.Fatal(".devcontainer/Dockerfile does not install the SDK with the Android CLI any more: update this test")
 	}
-	for _, step := range []struct{ what, text string }{
-		{"names the CLI to sdkmanager in the image", "ANDROID_CLI_BIN=/opt/android-cli/android-cli"},
-		{"downloads the CLI of ANDROID_CLI_VERSION",
-			`-o "$ANDROID_CLI_BIN" \` + "\n" + `  "https://dl.google.com/android/cli/${ANDROID_CLI_VERSION}/linux_x86_64/android-cli"`},
-		{"checks the CLI against ANDROID_CLI_SHA256", `echo "$ANDROID_CLI_SHA256  $ANDROID_CLI_BIN" | sha256sum --check --strict -`},
-		{"turns the usage data off for the build", `printf '%s\n' --no-metrics > /root/.androidrc`},
-		{"turns the usage data off in the container", `install -m 644 -o vscode -g vscode /root/.androidrc /home/vscode/.androidrc`},
+	for _, step := range []struct {
+		what, text string
+		after      bool
+	}{
+		{what: "names the CLI to an sdkmanager", text: "ANDROID_CLI_BIN=/opt/android-cli/android-cli"},
+		{what: "downloads the CLI of ANDROID_CLI_VERSION",
+			text: `-o "$ANDROID_CLI_BIN" \` + "\n" + `  "https://dl.google.com/android/cli/${ANDROID_CLI_VERSION}/linux_x86_64/android-cli"`},
+		{what: "checks the CLI against ANDROID_CLI_SHA256", text: `echo "$ANDROID_CLI_SHA256  $ANDROID_CLI_BIN" | sha256sum --check --strict -`},
+		{what: "turns the usage data off for the build", text: `printf '%s\n' --no-metrics > /root/.androidrc`},
+		{what: "turns the usage data off in the container", text: `install -m 644 -o vscode -g vscode /root/.androidrc /home/vscode/.androidrc`},
+		{what: "fails for a package that was not installed", text: `test -f "$ANDROID_HOME/$package/package.xml" ||`, after: true},
+		{what: "fails when the CLI collected usage data", text: "if [ -e /root/.android/cli/analytics ]; then", after: true},
+		{what: "puts vscode in the group of the SDK", text: "usermod --append --groups androidsdk vscode", after: true},
+		{what: "gives the SDK to that group", text: `chgrp -R androidsdk "$ANDROID_HOME"`, after: true},
+		{what: "lets that group write the SDK", text: `chmod -R a+rX,g+w "$ANDROID_HOME"`, after: true},
 	} {
 		switch at := strings.Index(dockerfile, step.text); {
 		case at < 0:
 			t.Errorf(".devcontainer/Dockerfile no longer %s: %s", step.what, step.text)
-		case at > sdkmanager:
-			t.Errorf(".devcontainer/Dockerfile %s only after sdkmanager runs", step.what)
+		case step.after && at < install:
+			t.Errorf(".devcontainer/Dockerfile %s before the CLI installs", step.what)
+		case !step.after && at > install:
+			t.Errorf(".devcontainer/Dockerfile %s only after the CLI installs", step.what)
 		}
-	}
-	if guard := strings.Index(dockerfile, "if [ -e /root/.android/cli/analytics ]; then"); guard < sdkmanager {
-		t.Error(".devcontainer/Dockerfile does not fail, after sdkmanager, when the Android CLI collected usage data")
 	}
 }

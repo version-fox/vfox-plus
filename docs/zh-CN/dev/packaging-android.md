@@ -62,10 +62,9 @@ VFOX_PLUS_MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/mav
 | --- | --- |
 | `MYGO_VERSION` | mygo CLI，用 `go install github.com/egoist/mygo/cmd/mygo@v<版本>` 安装。它必须与 `mygo/go.mod` 中 `mygo` 模块的版本一致：两者不同时 vfxtool 的一个测试会失败，例如 Dependabot 只更新了模块时。 |
 | `JAVA_VERSION` | JDK，17：mygo 1.0 与 0.11 一样为安卓工程运行的 Gradle 9.1.0，以及 Android Gradle 插件 8.13，至少要它（mygo 用 17 到 25 都能构建）。CI 用 Temurin 17，开发容器用 Ubuntu 软件源里的 OpenJDK 17。 |
-| `ANDROID_CMDLINE_TOOLS_BUILD`、`ANDROID_CMDLINE_TOOLS_SHA256` | 开发容器安装的 SDK 命令行工具：dl.google.com 发布的 zip 文件名中的构建号，及其校验和。 |
-| `ANDROID_CLI_VERSION`、`ANDROID_CLI_SHA256` | 这些工具的 `sdkmanager` 把工作交给 Android CLI：开发容器安装这一版并核对校验和，代替工具的启动器首次运行时从最新版地址下载的那一个，并关掉 CLI 发给 Google 的使用数据（`~/.androidrc` 里的 `--no-metrics`）。 |
+| `ANDROID_CLI_VERSION`、`ANDROID_CLI_SHA256` | Android CLI（`android`），Google 用它取代已弃用的 `sdkmanager`：开发容器以及 `phone.yml`、`release.yml` 的 job 用这个版本安装 SDK 包，核对校验和，并关掉它发给 Google 的使用数据（`--no-metrics`）。 |
 | `ANDROID_SDK_PLATFORM`、`ANDROID_SDK_BUILD_TOOLS` | 平台 `android-36` 与构建工具 37.0.0，后者含 `aapt2` 与 `apksigner`。 |
-| `ANDROID_GRADLE_BUILD_TOOLS` | 构建工具 35.0.0：Android Gradle 插件除上面那些之外还要它，缺了它会在构建中途下载，而在 SDK 不可写的地方（如开发容器）下载会失败。 |
+| `ANDROID_GRADLE_BUILD_TOOLS` | 构建工具 35.0.0：Android Gradle 插件除上面那些之外还要它，缺了它会在构建中途下载，绕过这里的版本固定。 |
 | `ANDROID_NDK_VERSION` | NDK，30.0.16248370（r30）。 |
 | `ANDROID_EMULATOR_API`、`ANDROID_SYSTEM_IMAGE_TARGET` | [CI](#持续集成) 的模拟器：API 37.0（Android 17）、x86_64，用 AOSP 的 `default` 镜像，开机后没有 Google 的应用与应用抢处理器。 |
 | `ANDROID_PICTURES_IMAGE_TARGET` | 拍指南用图的模拟器的系统镜像，也是 AOSP 的 `default`。 |

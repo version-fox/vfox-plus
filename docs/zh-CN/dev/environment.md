@@ -68,8 +68,9 @@ xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run real 
 
 `VFOX_PLUS_E2E_VFOX` 指向镜像装的 vfox，版本就是 `mygo/versions.env` 固定的，所以对真实 vfox 的场景不用加前缀，
 也没有你的 `~/.vfox` 可碰。`ANDROID_HOME` 已设好，`cd mygo/phone && mygo build -platform android`
-即可构建手机端应用（见 [Android](#android)）。`sdkmanager` 运行 `mygo/phone/versions.env` 钉住的
-Android CLI（`ANDROID_CLI_BIN`），`~/.androidrc` 关掉了 CLI 本会发给 Google 的使用数据（`--no-metrics`）。
+即可构建手机端应用（见 [Android](#android)）。要装更多 SDK 包，用 `android`（`mygo/phone/versions.env` 钉住的
+Android CLI），例如 `android sdk install emulator`：`vscode` 在可写 SDK 的组里。`~/.androidrc` 关掉了 CLI
+本会发给 Google 的使用数据（`--no-metrics`）。
 
 容器带 init 进程运行（`init`），用来回收测试留下的进程；并带 1 GB 共享内存（`--shm-size`），因为软件渲染和
 内嵌的测试服务器需要的，比 Docker 默认给容器的 64 MB 多。沙箱的容器也是这样运行的。
@@ -187,12 +188,14 @@ CI 构建页面、跑它的测试，构建产物与提交的不一致就失败�
 
 ## Android
 
-手机端应用用 mygo CLI 构建，mygo 为安卓工程运行 Gradle。它需要 JDK 17 或更新的（CI 用 Temurin 17；Gradle 9.1.0 能在 17 到 25 上运行）、platform 36 与 build-tools 37.0.0 和 35.0.0（后者是 Android Gradle 插件要的）的 Android SDK，以及 NDK 30.0.16248370（r30）（应用的 Go 代码由它编译）。这些版本钉在 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 里。设好 `ANDROID_HOME` 之后，按钉住的版本装好软件包与 CLI：
+手机端应用用 mygo CLI 构建，mygo 为安卓工程运行 Gradle。它需要 JDK 17 或更新的（CI 用 Temurin 17；Gradle 9.1.0 能在 17 到 25 上运行）、platform 36 与 build-tools 37.0.0 和 35.0.0（后者是 Android Gradle 插件要的）的 Android SDK，以及 NDK 30.0.16248370（r30）（应用的 Go 代码由它编译）。这些版本钉在 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 里。SDK 包用 [Android CLI](https://developer.android.com/tools/agents/android-cli/download)（`android`）安装，
+它取代了已弃用的 `sdkmanager`；`--no-metrics` 让它不向 Google 发送使用数据。设好 `ANDROID_HOME` 之后，按钉住的版本装好软件包与
+mygo CLI：
 
 ```sh
 . ./mygo/phone/versions.env
-sdkmanager platform-tools "platforms;android-$ANDROID_SDK_PLATFORM" "build-tools;$ANDROID_SDK_BUILD_TOOLS" \
-  "build-tools;$ANDROID_GRADLE_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
+android --no-metrics sdk install platform-tools "platforms/android-$ANDROID_SDK_PLATFORM" \
+  "build-tools/$ANDROID_SDK_BUILD_TOOLS" "build-tools/$ANDROID_GRADLE_BUILD_TOOLS" "ndk/$ANDROID_NDK_VERSION"
 go install "github.com/egoist/mygo/cmd/mygo@v$MYGO_VERSION"
 ```
 
@@ -283,15 +286,13 @@ Windows 更新提供的更新，重启，运行 `wsl --shutdown`，再按上面�
 
 ### 自己的模拟器
 
-KVM 能用之后，模拟器需要 SDK 的命令行工具，即 `mygo/phone/versions.env` 固定的那个版本（dl.google.com 上的
-`commandlinetools-linux-<build>_latest.zip`，按它的校验和核对，解压到 `$ANDROID_HOME/cmdline-tools/latest`），以及三个包。
-下载约 3 GB，`sdkmanager` 会要求你接受 Android SDK 的许可：
+KVM 能用之后，模拟器需要三个 SDK 包，以及命令行工具里的 `avdmanager` 来创建虚拟设备（`android emulator create`
+只接受机型，不能指定系统镜像）。下载约 3 GB，Android CLI 安装时会记录你已接受 Android SDK 的许可：
 
 ```sh
 export ANDROID_HOME=$HOME/Android/Sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
-sdkmanager --licenses
-sdkmanager platform-tools emulator "system-images;android-37.0;default;x86_64"
+android --no-metrics sdk install platform-tools emulator cmdline-tools/latest system-images/android-37.0/default/x86_64
 avdmanager create avd -n pixel6 -k "system-images;android-37.0;default;x86_64" -d pixel_6
 emulator -avd pixel6 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
 adb wait-for-device && adb shell getprop sys.boot_completed   # 启动完成后是 1，约一分钟
