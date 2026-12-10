@@ -452,10 +452,16 @@ func (r *Root) environmentChoice(c kit.Ctx, id string, list func() remote.Enviro
 		_, position := at()
 		chosen := e.ID == r.place.Get().Environment
 		starting := r.environmentStarting(e)
-		return kit.ContextSpec{
+		item := kit.ContextSpec{
 			ID: e.ID, Position: position, Selected: chosen, Current: chosen, Icon: environmentIcon(e), Title: environmentName(e),
 			About: environmentAbout(e), State: environmentState(e, starting, e.Vfox), Health: environmentHealth(e, starting, e.Vfox),
-			Trailing: func() {
+			OnClick: func() {
+				r.service.SelectEnvironment(id)
+				close()
+			},
+		}
+		if trailing() != 0 {
+			item.Trailing = func() {
 				ui.DynamicOn(trailing, func(trailing int) {
 					switch trailing {
 					case 1:
@@ -464,12 +470,9 @@ func (r *Root) environmentChoice(c kit.Ctx, id string, list func() remote.Enviro
 						kit.Icon(c, "check", 24, c.Colors().Primary, 0)
 					}
 				})
-			},
-			OnClick: func() {
-				r.service.SelectEnvironment(id)
-				close()
-			},
+			}
 		}
+		return item
 	})
 }
 

@@ -452,22 +452,23 @@ func (a *App) chooseSearch(d *detailState) {
 										details = details[1:]
 									}
 									list := values()
-									return kit.ListItemSpec{
+									item := kit.ListItemSpec{
 										ID: "choice:" + value, Title: a.text(now.Name), Subtitle: strings.Join(details, " · "),
 										Position: kit.PositionOf(indexOf(list, value), len(list)), Selected: selected(),
 										Leading: func(foreground func() kit.Color) {
 											mui.Show(selected, func() { kit.Icon(k, "check", 24, foreground, 0) }, func() { kit.Gap(k, 24, 0) })
-										},
-										Trailing: func() {
-											if value == search.Default {
-												kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: a.T("searchChoiceDefault")} })
-											}
 										},
 										OnClick: func() {
 											closeDialog()
 											a.applySearch(d, value)
 										},
 									}
+									if value == search.Default {
+										item.Trailing = func() {
+											kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: a.T("searchChoiceDefault")} })
+										}
+									}
+									return item
 								}).Style(s.Margin(0, 0, hairline, 0))
 							})
 						})

@@ -94,7 +94,9 @@ type ListItemSpec struct {
 	Subtitle       string
 	SubtitleLines  int
 	SubtitleWidget func(foreground func() Color)
-	// Trailing builds what is shown after the text.
+	// Trailing builds what is shown after the text: as the item is made, and again only as the title, the subtitle or their
+	// widgets come or go, so that the focus on its controls stays as the item wraps or what is below it changes. Leave it
+	// nil where there is nothing to show: what it builds has a box of its own, which takes its space beside the text.
 	Trailing func()
 	// Below builds what is under the leading content, the text and the trailing
 	// content, across the width of the item, such as a command with the button that
@@ -155,23 +157,37 @@ func (it ListItemSpec) padding() s.Edges { return s.Pad(it.pad()...) }
 
 // itemShape is what parts an item has, which it makes anew as they change.
 type itemShape struct {
-	leading, title, titleWidget, subtitle, subtitleWidget, trailing, below, wrap bool
-	titleStyle                                                                   TextStyle
-	subtitleLines                                                                int
+	leading, title, titleWidget, subtitle, subtitleWidget, trailing bool
+	titleStyle                                                      TextStyle
+	subtitleLines                                                   int
 }
 
-// shape is what parts the item has.
-func (it ListItemSpec) shape() itemShape {
+// leadingShape is what the leading of the item is made anew with: whether there is one, and what the item says, as it may
+// say how the item stands.
+func (it ListItemSpec) leadingShape() itemShape {
+	shape := it.textShape()
+	shape.leading = it.Leading != nil
+	return shape
+}
+
+// textShape is what the text of the item is made anew with.
+func (it ListItemSpec) textShape() itemShape {
 	style := Type(BodyLarge)
 	if it.TitleStyle != nil {
 		style = *it.TitleStyle
 	}
 	return itemShape{
-		leading: it.Leading != nil, title: it.Title != "", titleWidget: it.TitleWidget != nil,
-		subtitle: it.Subtitle != "", subtitleWidget: it.SubtitleWidget != nil,
-		trailing: it.Trailing != nil, below: it.Below != nil, wrap: it.Wrap && it.Trailing != nil,
-		titleStyle: style, subtitleLines: it.SubtitleLines,
+		title: it.Title != "", titleWidget: it.TitleWidget != nil, subtitle: it.Subtitle != "",
+		subtitleWidget: it.SubtitleWidget != nil, titleStyle: style, subtitleLines: it.SubtitleLines,
 	}
+}
+
+// trailingShape is what the controls at the end of the item are made anew with: whether there are any, and what the item
+// says, not how it looks or is laid out.
+func (it ListItemSpec) trailingShape() itemShape {
+	shape := it.textShape()
+	shape.trailing, shape.titleStyle, shape.subtitleLines = it.Trailing != nil, TextStyle{}, 0
+	return shape
 }
 
 // colors are the colours of the item: its container, its text, its second line and its icons.
@@ -294,61 +310,73 @@ func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
 	built := func(build func(func() Color), col func() Color) {
 		ui.Column().Style(s.MinWidth(0), s.MaxWidth(s.Percent(100))).Children(func() { build(col) })
 	}
-	return el.Children(func() {
-		ui.DynamicOn(func() itemShape { return it().shape() }, func(shape itemShape) {
-			spec := peek(it)
-			text := func() ui.Element {
-				// The text may be narrower than its longest word: its least width is not that of the word, or a name that is longer than
-				// the room would stick out of the item. Under the control it is a box in a column, which is as wide as the word unless it is
-				// held to the width of the column.
-				return ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Align(s.Start)).Children(func() {
-					switch {
-					case shape.titleWidget:
-						built(spec.TitleWidget, foreground)
-					case shape.title:
-						Label(k, func() string { return it().Title }, shape.titleStyle, foreground, Breakable())
-					}
-					switch {
-					case shape.subtitleWidget:
-						built(spec.SubtitleWidget, secondary)
-					case shape.subtitle:
-						Label(k, func() string { return it().Subtitle }, Type(BodyMedium), secondary, Lines(shape.subtitleLines), Breakable())
-					}
-				})
-			}
-			row := func() {
-				if shape.leading {
-					spec.Leading(iconColor)
+	// The leading, the text and the controls at the end are each made as their own parts change, and the layout, which wraps
+	// and holds what is below, changes without making any of them again: the focus on a control of the item stays on it.
+	text := func() ui.Element {
+		// The text may be narrower than its longest word: its least width is not that of the word, or a name that is longer than
+		// the room would stick out of the item. Under the control it is a box in a column, which is as wide as the word unless it is
+		// held to the width of the column.
+		column := ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Align(s.Start))
+		return column.Children(func() {
+			ui.DynamicOn(func() itemShape { return it().textShape() }, func(shape itemShape) {
+				spec := peek(it)
+				switch {
+				case shape.titleWidget:
+					built(spec.TitleWidget, foreground)
+				case shape.title:
+					Label(k, func() string { return it().Title }, shape.titleStyle, foreground, Breakable())
 				}
 				switch {
-				case shape.wrap:
-					ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Align(s.Start), s.Gap(8)).Children(func() {
-						text()
-						// As wide as the item at the most, so that a long label of a button
-						// goes on more lines.
-						ui.Box().Style(s.MaxWidth(s.Percent(100)), s.MinWidth(0)).Children(spec.Trailing)
-					})
-				case !shape.trailing:
-					text()
-				default:
-					// The control at the end sits beside the text while there is room for both, the text having its own room,
-					// textBasis, to be read in; when there is not, it goes under the text, at its start. The room is what the text
-					// and the control need, so it follows the language, the font and the text scale, where a width at which the item
-					// is told to wrap would be the one of a text of 100 %.
-					ui.Row().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Wrap(true), s.Gap(16), s.GapY(8), s.Align(s.Center)).Children(func() {
-						text().Style(s.Basis(func() float32 { return textBasis(k, it()) }))
-						spec.Trailing()
-					})
+				case shape.subtitleWidget:
+					built(spec.SubtitleWidget, secondary)
+				case shape.subtitle:
+					Label(k, func() string { return it().Subtitle }, Type(BodyMedium), secondary, Lines(shape.subtitleLines), Breakable())
 				}
-			}
-			if !shape.below {
-				row()
-				return
-			}
-			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8)).Children(func() {
-				ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(row)
-				spec.Below()
 			})
+		})
+	}
+	// The control at the end sits beside the text while there is room for both, the text having its own room,
+	// textBasis, to be read in; when there is not, it goes under the text, at its start. The room is what the text
+	// and the control need, so it follows the language, the font and the text scale, where a width at which the item
+	// is told to wrap would be the one of a text of 100 %. An item that wraps gives the text the whole of the first line.
+	body := func() {
+		ui.Row().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Wrap(true), s.Gap(16), s.GapY(8), s.Align(s.Center)).Children(func() {
+			text().Style(s.Basis(func() s.Length {
+				switch spec := it(); {
+				case spec.Trailing == nil:
+					return s.Auto
+				case spec.Wrap:
+					return s.Percent(100)
+				default:
+					return s.Px(textBasis(k, spec))
+				}
+			}))
+			ui.DynamicOn(func() itemShape { return it().trailingShape() }, func(shape itemShape) {
+				if shape.trailing {
+					// Beside the text the controls stand side by side. An item that wraps holds them in a column that is as wide as
+					// the item at the most, so that a long label of a button goes on more lines. It is the same box either way: the
+					// controls are not made again, and keep the focus.
+					ui.Column().Style(s.Shrink(1), s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Dynamic(func() s.Attr {
+						if it().Wrap {
+							return s.Direction(s.Vertical)
+						}
+						return s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(16), s.GapY(8), s.Align(s.Center))
+					})).Children(peek(it).Trailing)
+				}
+			})
+		})
+	}
+	return el.Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+				ui.DynamicOn(func() itemShape { return it().leadingShape() }, func(shape itemShape) {
+					if shape.leading {
+						peek(it).Leading(iconColor)
+					}
+				})
+				body()
+			})
+			ui.Show(func() bool { return it().Below != nil }, func() { peek(it).Below() })
 		})
 	})
 }

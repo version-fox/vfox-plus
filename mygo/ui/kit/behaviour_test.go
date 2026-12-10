@@ -2103,3 +2103,53 @@ func TestTheKeyboardGoesBackToTheSearchThatItCleared(t *testing.T) {
 		t.Error("the keyboard is not on the search after it cleared it")
 	}
 }
+
+// An item keeps the focus on a control at its end as it comes to wrap, to have something below it or something before it,
+// as a window that is resized and a command that comes make it: its controls were made again, and the focus was gone.
+func TestAnItemKeepsTheFocusOnItsControlAsItsLayoutChanges(t *testing.T) {
+	wrap, below, leading := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
+	h := newTested(t, 500, 400, func(k Ctx) {
+		ListGroup(k, func() []ListItemSpec {
+			item := ListItemSpec{ID: "row", Title: "Shell", Wrap: wrap.Get(), Trailing: func() {
+				Button(k, ButtonSpec{ID: "activate", Label: "Activate"})
+			}}
+			if below.Get() {
+				item.Below = func() { Label(k, "eval a command", Type(BodyMedium), k.Colors().OnSurface) }
+			}
+			if leading.Get() {
+				item.Leading = func(foreground func() Color) { Icon(k, "detect", 24, k.Colors().OnSurface, 0) }
+			}
+			return []ListItemSpec{item}
+		})
+	})
+	h.tester.Advance(time.Second)
+	if err := h.tester.Focus("Activate"); err != nil {
+		t.Fatal(err)
+	}
+	at := func(text string) (x, y float32) {
+		t.Helper()
+		box, ok := h.tester.Find(text)
+		if !ok {
+			t.Fatalf("no %q: %q", text, h.tester.Texts())
+		}
+		return box.X, box.Y
+	}
+	_, beside := at("Activate")
+	for _, step := range []struct {
+		name string
+		turn *ui.Signal[bool]
+	}{{"wraps", wrap}, {"has something below it", below}, {"has something before it", leading}} {
+		step.turn.Set(true)
+		h.tester.Advance(time.Second)
+		if !h.tester.Focused("Activate") {
+			t.Errorf("the item that %s lost the focus of its control", step.name)
+		}
+	}
+	// It is laid out as it says: the control under the text, the command under both, and the text after the icon.
+	_, under := at("Activate")
+	titleX, titleY := at("Shell")
+	_, command := at("eval a command")
+	if under <= beside || under <= titleY || command <= under || titleX <= 16 {
+		t.Errorf("the control moved from %v to %v, the title is at %v, %v, and the command at %v", beside, under, titleX, titleY, command)
+	}
+}

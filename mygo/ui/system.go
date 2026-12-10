@@ -625,6 +625,23 @@ func (a *App) installItem(k kit.Ctx, model *state.EnvModel, f foundSDK, adding f
 	}
 	selected := func() bool { return selectable && a.pages.systemSelected.Get()[f.key()] }
 	key := f.key()
+	// What stands at the end: the button that links the install, the one that adds its plugin first, or nothing while the
+	// plugin is being added.
+	type button int
+	const (
+		none button = iota
+		link
+		addAndLink
+	)
+	end := func() button {
+		switch {
+		case now().added:
+			return link
+		case adding == nil || !adding():
+			return addAndLink
+		}
+		return none
+	}
 	item := kit.ListItemSpec{
 		ID: "system:" + key, Title: title, Subtitle: subtitle, SubtitleLines: 4, Selected: selected(), Wrap: wrap,
 		Leading: func(func() kit.Color) {
@@ -632,26 +649,19 @@ func (a *App) installItem(k kit.Ctx, model *state.EnvModel, f foundSDK, adding f
 				kit.Icon(k, "current", 40, cs.Primary, 1)
 			}, func() { avatar(k, f.plugin, 40) })
 		},
-		Trailing: func() {
-			type button int
-			mui.DynamicOn(func() button {
-				switch {
-				case now().added:
-					return 1
-				case adding == nil || !adding():
-					return 2
-				}
-				return 0
-			}, func(b button) {
+	}
+	if end() != none {
+		item.Trailing = func() {
+			mui.DynamicOn(end, func(b button) {
 				switch b {
-				case 1:
+				case link:
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID: "link:" + key, Kind: kit.TonalButton, Icon: "link", Label: a.T("detectLink"),
 							OnClick: act(func() { a.linkOne(model, mui.Untrack(now)) }),
 						}
 					})
-				case 2:
+				case addAndLink:
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID: "add-link:" + key, Kind: kit.TonalButton, Icon: "add", Label: a.T("systemAddAndLink"),
@@ -660,7 +670,7 @@ func (a *App) installItem(k kit.Ctx, model *state.EnvModel, f foundSDK, adding f
 					})
 				}
 			})
-		},
+		}
 	}
 	if selectable {
 		item.Name = a.T("systemSelect", "name", title) + ", " + subtitle

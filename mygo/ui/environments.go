@@ -344,37 +344,47 @@ func (a *App) environmentChoice(k kit.Ctx, id string, ids func() []string, close
 		info := a.listedInfo(id)
 		return info.ID != env.LocalID && !info.Running
 	}
+	// What stands at the end: the button that starts one that does not run, the mark of the one on show, or nothing.
+	const (
+		nothing = iota
+		start
+		mark
+	)
+	end := func() int {
+		switch {
+		case stopped():
+			return start
+		case a.listedInfo(id).ID == a.shownModel().ID():
+			return mark
+		}
+		return nothing
+	}
 	kit.ContextItem(k, func() kit.ContextSpec {
 		info := a.listedInfo(id)
 		chosen := info.ID == a.shownModel().ID()
 		text, health := a.environmentState(info, a.existingVfox(id))
 		list := ids()
-		return kit.ContextSpec{
+		item := kit.ContextSpec{
 			ID: "environment:" + info.ID, Position: kit.PositionOf(indexOf(list, id), len(list)), Selected: chosen, Current: chosen,
 			Icon: environmentIcon(info.Kind), Title: a.environmentName(info), About: a.environmentAbout(info), State: text, Health: health,
-			Trailing: func() {
-				mui.DynamicOn(func() int {
-					switch {
-					case stopped():
-						return 1
-					case a.listedInfo(id).ID == a.shownModel().ID():
-						return 2
-					}
-					return 0
-				}, func(what int) {
-					switch what {
-					case 1:
-						a.startButton(k, id, "start:"+id)
-					case 2:
-						kit.Icon(k, "check", 24, k.Colors().Primary, 0)
-					}
-				})
-			},
 			OnClick: func() {
 				closeDialog()
 				a.selectEnvironment(id)
 			},
 		}
+		if end() != nothing {
+			item.Trailing = func() {
+				mui.DynamicOn(end, func(what int) {
+					switch what {
+					case start:
+						a.startButton(k, id, "start:"+id)
+					case mark:
+						kit.Icon(k, "check", 24, k.Colors().Primary, 0)
+					}
+				})
+			}
+		}
+		return item
 	})
 }
 
