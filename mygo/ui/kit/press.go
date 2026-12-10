@@ -56,6 +56,9 @@ type pressSpec struct {
 	name, tooltip func() string
 	selected      func() bool
 	disabled      func() bool
+	// choice is how assistive technology reads an area that is chosen or not: a radio button or a toggle button, which it
+	// is told the state of (selected). The area reads as a button without one, whose state no desktop reads.
+	choice ui.AccessRole
 	// inert says that the area reacts to nothing for now, without being disabled: it shows no state, and a click on it
 	// does nothing, but what it holds is not disabled with it.
 	inert func() bool
@@ -118,14 +121,28 @@ func press(k Ctx, spec pressSpec) (ui.Element, *interaction, *entry) {
 		OnHover(func(on bool) { in.hovered.Set(on) }).
 		OnPress(func(down bool) { in.pressed.Set(down) })
 	if spec.onClick != nil {
-		el.OnClick(func() {
+		pressed := func() {
 			if ui.Untrack(inert) || ui.Untrack(off) {
 				return
 			}
 			if click := spec.onClick(); click != nil {
 				click()
 			}
-		})
+		}
+		el.OnClick(pressed)
+		if spec.choice != ui.RoleGroup {
+			// mygo leaves Enter on a toggle or a radio button to the window: it presses this area, as it presses a button.
+			el.OnKey(func(key ui.KeyEvent) bool {
+				if key.Key != ui.KeyEnter || key.Mods != 0 {
+					return false
+				}
+				pressed()
+				return true
+			})
+		}
+	}
+	if spec.choice != ui.RoleGroup {
+		el.Role(spec.choice).Checked(spec.selected)
 	}
 	en := k.register(el, Node{Role: spec.role, Tooltip: ui.Untrack(spec.tooltip)}, liveNode{
 		name: name, selected: spec.selected,

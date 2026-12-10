@@ -2153,3 +2153,72 @@ func TestAnItemKeepsTheFocusOnItsControlAsItsLayoutChanges(t *testing.T) {
 		t.Errorf("the control moved from %v to %v, the title is at %v, %v, and the command at %v", beside, under, titleX, titleY, command)
 	}
 }
+
+// What is chosen or not says so to assistive technology, in a role whose state the desktops and the phones read, and the
+// destination on show says that it is the page: a screen reader could not tell which filter, which view, which colour or
+// which page was on. The key Enter presses each, as before, though mygo leaves it to the window on a toggle.
+func TestWhatIsChosenSaysSoAndTakesEnter(t *testing.T) {
+	chip, view, colour, page := ui.NewSignal(false), ui.NewSignal("map"), ui.NewSignal("Blue"), ui.NewSignal(0)
+	destinations := []NavDestination{{Icon: "home", Label: "Home"}, {Icon: "tasks", Label: "Tasks"}}
+	h := newTested(t, 500, 500, func(k Ctx) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			FilterChip(k, func() ChipSpec {
+				return ChipSpec{ID: "apt", Label: "apt", Selected: chip.Get(), OnClick: func() { chip.Set(!chip.Peek()) }}
+			})
+			ButtonGroup(k, func() ButtonGroupSpec {
+				segments := []Segment{{Value: "map", Label: "Map"}, {Value: "list", Label: "List"}}
+				return ButtonGroupSpec{ID: "view", Selected: view.Get(), OnSelect: view.Set, Segments: segments}
+			})
+			for name, seed := range map[string]uint32{"Blue": 0xFF3F6FD8, "Green": 0xFF2E7D32} {
+				ColorSwatch(k, func() SwatchSpec {
+					return SwatchSpec{ID: name, Seed: seed, Label: name, Selected: colour.Get() == name, OnClick: func() { colour.Set(name) }}
+				})
+			}
+			ui.Box().Style(s.Grow(1))
+			NavBar(k, func() NavBarSpec {
+				return NavBarSpec{ID: "bar", Destinations: destinations, Selected: page.Get(), OnSelect: page.Set}
+			})
+		})
+	})
+	h.tester.Advance(time.Second)
+	said := func(role ui.AccessRole, name string, on bool) {
+		t.Helper()
+		info, ok := h.tester.AccessByRole(role, name)
+		if !ok {
+			t.Errorf("%q is not read in the role that says whether it is chosen: %+v", name, h.tester.AccessAll())
+			return
+		}
+		if info.Checked != on {
+			t.Errorf("%q is read as chosen: %v, want %v", name, info.Checked, on)
+		}
+	}
+	onShow := func(name string, on bool) {
+		t.Helper()
+		info, _ := h.tester.AccessByRole(ui.RoleButton, name)
+		if info.Selected != on || (info.Current == ui.CurrentPage) != on {
+			t.Errorf("%q is read as selected: %v, and as the current page: %q; want %v", name, info.Selected, info.Current, on)
+		}
+	}
+	all := func(chipOn bool, shown, painted string, destination int) {
+		t.Helper()
+		said(ui.RoleToggleButton, "apt", chipOn)
+		for _, name := range []string{"Map", "List"} {
+			said(ui.RoleToggleButton, name, name == shown)
+		}
+		for _, name := range []string{"Blue", "Green"} {
+			said(ui.RoleRadio, name, name == painted)
+		}
+		for i, d := range destinations {
+			onShow(d.Label, i == destination)
+		}
+	}
+	all(false, "Map", "Blue", 0)
+	for _, name := range []string{"apt", "List", "Green", "Tasks"} {
+		if err := h.tester.Focus(name); err != nil {
+			t.Fatalf("focus %q: %v", name, err)
+		}
+		h.tester.Key(0, ui.KeyEnter)
+		h.tester.Advance(time.Second)
+	}
+	all(true, "List", "Green", 1)
+}

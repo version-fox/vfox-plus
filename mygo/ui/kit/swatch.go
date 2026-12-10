@@ -78,6 +78,7 @@ func ColorSwatch[W SwatchValue](k Ctx, spec W) ui.Element {
 		name:     func() string { return w().Label },
 		tooltip:  func() string { return w().Label },
 		selected: func() bool { return w().Selected },
+		choice:   ui.RoleRadio,
 		onClick:  func() func() { return peek(w).OnClick },
 	})
 	t := k.Animate(func() float32 { return Flag(w().Selected) }, FastSpatial)

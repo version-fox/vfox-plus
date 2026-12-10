@@ -56,13 +56,13 @@ func FilterChip[C ChipValue](k Ctx, spec C) ui.Element {
 		id: peek(c).ID, role: RoleButton,
 		name:     func() string { return c().Label },
 		selected: func() bool { return c().Selected },
+		choice:   ui.RoleToggleButton,
 		disabled: func() bool { return c().Disabled },
 		onClick:  func() func() { return peek(c).OnClick },
 	})
 	if en != nil {
 		en.node.Choice = true
 	}
-	el.Checked(func() bool { return c().Selected }) // A toggle button, as screen readers say it.
 	selection := k.Animate(func() float32 { return Flag(c().Selected) }, FastSpatial)
 	pressed := k.Animate(func() float32 { return Flag(in.pressing()) }, FastSpatial)
 	const full = chipHeight / 2

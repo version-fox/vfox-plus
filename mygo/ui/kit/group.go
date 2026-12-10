@@ -237,7 +237,7 @@ func connectedButton(k Ctx, g func() ButtonGroupSpec, at func() (Segment, bool, 
 		id: peek(segment).Value, role: RoleButton,
 		name:     func() string { return segment().Label },
 		tooltip:  func() string { return segment().Tooltip },
-		selected: selected, disabled: inert,
+		selected: selected, disabled: inert, choice: ui.RoleToggleButton,
 		onClick: func() func() {
 			return func() {
 				if spec := peek(g); spec.OnSelect != nil {
@@ -249,7 +249,6 @@ func connectedButton(k Ctx, g func() ButtonGroupSpec, at func() (Segment, bool, 
 	if en != nil {
 		en.node.Choice = true
 	}
-	el.Checked(selected) // A toggle button, as screen readers say it.
 	colors := func() (container, content Color) {
 		container, content = cs.SecondaryContainer, cs.OnSecondaryContainer
 		if selected() {

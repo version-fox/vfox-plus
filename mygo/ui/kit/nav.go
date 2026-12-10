@@ -174,7 +174,7 @@ func NavRail[R NavRailValue](k Ctx, spec R) ui.Element {
 			return Lerp(64, 56, tv) + 4 + Type(LabelMedium).Line*max(labelScale.Get()-1, 0)*(1-tv)
 		}
 		ui.For(func() []int { return indexes(len(r().Destinations)) }, func(i int) int { return i }, func(index int) {
-			railItem(k, r, index, t, width, itemHeight, labelScale.Get, expandedScale.Get)
+			railItem(k, r, changes[NavRailSpec](spec), index, t, width, itemHeight, labelScale.Get, expandedScale.Get)
 		})
 	})
 }
@@ -187,7 +187,7 @@ func destination(destinations []NavDestination, index int) NavDestination {
 	return NavDestination{}
 }
 
-func railItem(k Ctx, r func() NavRailSpec, index int, t *ui.Animated, width, height, labelScale, expandedScale func() float32) {
+func railItem(k Ctx, r func() NavRailSpec, follows bool, index int, t *ui.Animated, width, height, labelScale, expandedScale func() float32) {
 	cs := k.Colors()
 	env := k.Env
 	d := func() NavDestination { return destination(r().Destinations, index) }
@@ -198,6 +198,7 @@ func railItem(k Ctx, r func() NavRailSpec, index int, t *ui.Animated, width, hei
 		onClick: func() func() { return func() { peek(r).OnSelect(index) } },
 	})
 	el.Description(func() string { return d().BadgeName })
+	currentPage(el, follows, selected)
 	selection := k.Animate(func() float32 { return Flag(selected()) }, FastSpatial)
 	fill := k.Animate(func() float32 { return Flag(selected()) }, FastEffects)
 	layer := k.Animate(in.layer, FastEffects)
@@ -249,6 +250,25 @@ func railItem(k Ctx, r func() NavRailSpec, index int, t *ui.Animated, width, hei
 					s.Opacity(func() float32 { return (t.Get() - 0.5) * 2 }))
 		})
 	})
+}
+
+// currentPage tells assistive technology which destination is the page on show: as the current page on a computer, and
+// as selected on a phone, whose accessibility reads the one and not the other. follows says that the destination on show
+// may change.
+func currentPage(el ui.Element, follows bool, selected func() bool) {
+	el.AccessSelected(selected)
+	mark := func() {
+		current := ui.CurrentNone
+		if selected() {
+			current = ui.CurrentPage
+		}
+		el.Current(current)
+	}
+	if !follows {
+		mark()
+		return
+	}
+	ui.Effect(mark)
 }
 
 // navWeight is the weight of the label of a destination: bold when it is selected.
@@ -466,7 +486,7 @@ func NavBar[B NavBarValue](k Ctx, spec B) ui.Element {
 	return bar.Children(func() {
 		labelScale := ui.NewMemo(func() float32 { return barLabelScale(k, b(), size.Get().Width) })
 		ui.For(func() []int { return indexes(len(b().Destinations)) }, func(i int) int { return i }, func(index int) {
-			barItem(k, b, index, labelScale.Get)
+			barItem(k, b, changes[NavBarSpec](spec), index, labelScale.Get)
 		})
 	})
 }
@@ -507,7 +527,7 @@ func railLabelScale(k Ctx, r NavRailSpec) float32 {
 	return fitLabelScale(k, r.Destinations, Type(LabelMedium), railCollapsed-navLabelMargin, k.TextScale())
 }
 
-func barItem(k Ctx, b func() NavBarSpec, index int, labelScale func() float32) {
+func barItem(k Ctx, b func() NavBarSpec, follows bool, index int, labelScale func() float32) {
 	cs := k.Colors()
 	env := k.Env
 	d := func() NavDestination { return destination(b().Destinations, index) }
@@ -518,6 +538,7 @@ func barItem(k Ctx, b func() NavBarSpec, index int, labelScale func() float32) {
 		onClick: func() func() { return func() { peek(b).OnSelect(index) } },
 	})
 	el.Description(func() string { return d().BadgeName })
+	currentPage(el, follows, selected)
 	selection := k.Animate(func() float32 { return Flag(selected()) }, FastSpatial)
 	fill := k.Animate(func() float32 { return Flag(selected()) }, FastEffects)
 	layer := k.Animate(in.layer, FastEffects)
