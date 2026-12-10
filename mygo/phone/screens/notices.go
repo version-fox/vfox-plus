@@ -112,50 +112,59 @@ type focusHandle struct {
 	el ui.Element
 }
 
+// markKey is the button that marks the notice of id in the page of path, "" for the tabs: a page of the notices that was
+// left is kept, hidden, with buttons of the notices that the overview lists too.
+type markKey struct{ path, id string }
+
 // markButton is the icon button at the end of the row of a notice that marks it as read, or, on the page of the notices, makes a
 // notice that was read new again. Its tooltip says what it does, and its name which notice it is of, which a list of them needs. list
 // gives the IDs of the notices of the list that the row is in, in order, for the focus to go to the next button as the row leaves, and
 // fallback the button that it goes to where there is none.
 func (r *Root) markButton(k kit.Ctx, id string, at func() notice.Notice, read bool, list func() []string, fallback func() *focusHandle) {
+	key := markKey{id: id}
+	if page, ok := k.Scope.(*pageScope); ok && page != nil {
+		key.path = page.path
+	}
 	handle := &focusHandle{}
 	handle.el = kit.IconButton(k, func() kit.IconButtonSpec {
 		n := at()
 		spec := kit.IconButtonSpec{
 			ID: "markRead", Icon: "markRead", Tooltip: tr("noticesMarkRead"), Name: pages.MarkName(tr, true, n),
-			OnClick: func() { r.markOne(id, true, list, fallback) },
+			OnClick: func() { r.markOne(key, true, list, fallback) },
 		}
 		if !read {
 			spec.ID, spec.Icon, spec.Tooltip, spec.Name = "markUnread", "markUnread", tr("noticesMarkUnread"), pages.MarkName(tr, false, n)
-			spec.OnClick = func() { r.markOne(id, false, list, fallback) }
+			spec.OnClick = func() { r.markOne(key, false, list, fallback) }
 		}
 		return spec
 	})
-	r.markButtons[id] = handle
+	r.markButtons[key] = handle
 	ui.OnCleanup(func() {
-		if r.markButtons[id] == handle {
-			delete(r.markButtons, id)
+		if r.markButtons[key] == handle {
+			delete(r.markButtons, key)
 		}
 	})
 }
 
-// markOne marks the notice with id as the person pressed its button, and has the keyboard focus go on to the next notice.
-func (r *Root) markOne(id string, read bool, list func() []string, fallback func() *focusHandle) {
+// markOne marks the notice of the button of key as the person pressed it, and has the keyboard focus go on to the next
+// notice of its page.
+func (r *Root) markOne(key markKey, read bool, list func() []string, fallback func() *focusHandle) {
 	ids := list()
-	r.markNotices(r.service.Place(), read, []string{id}, false)
-	r.focusAfter(id, ids, fallback())
+	r.markNotices(r.service.Place(), read, []string{key.id}, false)
+	r.focusAfter(key, ids, fallback())
 }
 
-// focusAfter moves the keyboard focus from the button of the notice with id, which leaves the list ids as it is marked, to the
-// button of the notice after it, or before it where it is the last, and to fallback where it was the only one: the focus does not go
-// to nowhere as the element that holds it goes away.
-func (r *Root) focusAfter(id string, ids []string, fallback *focusHandle) {
-	at := slices.Index(ids, id)
+// focusAfter moves the keyboard focus from the button of key, whose notice leaves the list ids as it is marked, to the
+// button of the notice after it in its page, or before it where it is the last, and to fallback where it was the only one:
+// the focus does not go to nowhere as the element that holds it goes away.
+func (r *Root) focusAfter(key markKey, ids []string, fallback *focusHandle) {
+	at := slices.Index(ids, key.id)
 	if at >= 0 {
 		for _, other := range []int{at + 1, at - 1} {
 			if other < 0 || other >= len(ids) {
 				continue
 			}
-			if handle := r.markButtons[ids[other]]; handle != nil && handle.el.Valid() {
+			if handle := r.markButtons[markKey{key.path, ids[other]}]; handle != nil && handle.el.Valid() {
 				handle.el.Focus()
 				return
 			}

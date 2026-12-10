@@ -92,12 +92,12 @@ type Root struct {
 	// allNotices is whether the overview lists every notice that is new, not only the
 	// first ones (pages.OverviewShown).
 	allNotices *ui.Signal[bool]
-	// markButtons are the buttons that mark a notice, by its ID, which the keyboard focus
+	// markButtons are the buttons that mark a notice, by its page and ID, which the keyboard focus
 	// goes to the one of the next notice as the one that was pressed leaves its list, and
 	// noticesAll the button of the header of the overview that opens the page of them, where
 	// the focus goes when the list is empty then. clock says what time it is for what the
 	// notices say of how long ago they were. They are the main thread's.
-	markButtons map[string]*focusHandle
+	markButtons map[markKey]*focusHandle
 	noticesAll  *focusHandle
 	clock       func() time.Time
 	// backs are the buttons of the way back of the pages above the tabs, by the path of the page.
@@ -214,7 +214,7 @@ func New() (*Root, error) {
 	root.portRefused = ui.NewSignal("")
 	root.quiet = ui.NewSignal(false)
 	root.allNotices = ui.NewSignal(false)
-	root.markButtons = map[string]*focusHandle{}
+	root.markButtons = map[markKey]*focusHandle{}
 	root.backs = map[string]*focusHandle{}
 	root.terminalsAsked = ui.NewSignal(false)
 	root.overview = newOverviewChoices()

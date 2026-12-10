@@ -779,3 +779,22 @@ func TestWhatTheNoticesAreAboutIsDecidedByTheirData(t *testing.T) {
 		t.Errorf("the page of the notices has the title %q and the line %q", pageTitle(app.Page{Kind: app.PageNotices}), pageSubtitle(app.Page{Kind: app.PageNotices}))
 	}
 }
+
+// The focus goes on to the next notice on the overview also after a visit of the page of the notices, which is kept, hidden,
+// with buttons of the same notices.
+func TestTheFocusGoesOnOnTheOverviewAfterThePageOfTheNotices(t *testing.T) {
+	fd := newPairDesktop(t)
+	fd.doctor = reportOf(t, drifted("zig", "error"), drifted("deno", "warn"), drifted("clang", "info"))
+	_, tt := noticesPaired(t, fd)
+	pairWaitFor(t, tt, "zig@1.0.0 changed")
+	envClick(t, tt, "All notices")
+	settle(tt)
+	envClick(t, tt, "Back")
+	settle(tt)
+	pairWaitFor(t, tt, "zig@1.0.0 changed")
+	envClick(t, tt, "Mark zig@1.0.0 changed as read")
+	gone(t, tt, "zig@1.0.0 changed")
+	if !tt.Focused("Mark deno@1.0.0 changed as read") {
+		t.Error("the focus is not on the button of the next notice")
+	}
+}
