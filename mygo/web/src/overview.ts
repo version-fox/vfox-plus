@@ -138,7 +138,7 @@ function attentionRow(row: AttentionRow) {
         <span class="grow"><b>${t("noticesLoadError")}</b><span class="muted t-body">${row.error}</span></span>
         <button type="button" class="btn tonal" id="noticesRetry" ?disabled=${state.notices.loading} @click=${() => void loadNotices()}>${t("retry")}</button></div>`;
     default:
-      return html`<div class="item" data-notices="empty"><span class="lead">${icon("verified")}</span><span class="grow">${row.text}</span>${checkButton()}</div>`;
+      return html`<div class="item" data-notices="empty"><span class="lead">${icon("verified")}</span><span class="grow">${row.text}</span>${doctorAvailable() ? checkButton() : nothing}</div>`;
   }
 }
 
@@ -171,8 +171,9 @@ function attention() {
   const list = overviewOf(notices ?? [], allNew);
   if (list.unread <= OVERVIEW_SHOWN) allNew = false;
   const rows = rowsOf(notices, list);
-  // Without a vfox that can be asked, nothing is known to need attention, and the section does not say that nothing does.
-  if (!doctorAvailable() && !list.shown.length && !store.old) {
+  // Without a vfox that can be asked, nothing is known to need attention, and the section does not say that nothing does: it is there
+  // while something is known to, new or read, which is where the page of the notices is reached from.
+  if (!doctorAvailable() && !list.shown.length && !list.read && !store.old) {
     attentionRows.forget();
     return nothing;
   }

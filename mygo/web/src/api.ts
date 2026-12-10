@@ -667,6 +667,14 @@ export async function api(path: string, opts?: RequestInit): Promise<any> {
 }
 
 /**
+ * Takes away the snack bars whose action is about the environment that is shown (`snack` with `ofEnvironment`), which would act
+ * on the one that is shown next.
+ */
+export function dismissEnvironmentSnacks(): void {
+  for (const bar of document.getElementById("snacks")?.querySelectorAll(".snack[data-environment]") ?? []) bar.remove();
+}
+
+/**
  * What an answer that is an error says, for a person, in the language of the page where there are words for its code; one
  * without a session leads to the page that pairs the browser.
  */
@@ -726,7 +734,7 @@ const KEPT_SNACKS = 3;
 // action; the others go by themselves, and one that says what one of them that is shown says takes its place, so that the
 // many tasks of one action, such as links, do not fill the window. What it answers takes the snack bar away, for a page that
 // has a newer one to say in its place (the last mark of the notices is the one that can be undone).
-export function snack(msg: string, action?: string, onclick?: () => void, stays = false): () => void {
+export function snack(msg: string, action?: string, onclick?: () => void, stays = false, ofEnvironment = false): () => void {
   const box = document.getElementById("snacks");
   if (!box) return () => {};
   if (!stays) {
@@ -757,6 +765,7 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
       d.remove();
     }
   };
+  if (ofEnvironment) d.dataset.environment = "";
   if (stays) {
     d.dataset.stays = "";
     const close = document.createElement("button");

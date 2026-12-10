@@ -19,7 +19,7 @@ import type { Notice } from "./api";
 import { loadDoctor, loadNotices } from "./data";
 import { bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
-import { answerOf, asRead, found, NOW, project, system } from "./notice-fixtures";
+import { answerOf, asRead, asResolved, found, NOW, project, system } from "./notice-fixtures";
 import { overviewPage, reconcileOverview } from "./overview";
 import { forgetRows } from "./row-memory";
 import { emptyDoctor, emptyNotices, forgetEnvironmentData, state } from "./state";
@@ -202,6 +202,17 @@ describe("the section of what needs attention", () => {
     expect(section()).toBe("");
     withNotices(project("shop"));
     expect(rows(section())).toBe(1);
+  });
+
+  it("is there where vfox is only read and a notice that was read still needs attention, with no health check to ask", () => {
+    inventoryOf("outdated");
+    withNotices(asRead(project("shop")));
+    const markup = section();
+    expect(markup).toContain("Nothing new. 1 notice that you marked as read still needs attention.");
+    expect(markup).toContain('id="noticesAll"');
+    expect(markup).not.toContain('id="doctorCheck"');
+    withNotices(asResolved(project("shop")));
+    expect(section()).toBe("");
   });
 
   it("says that vfox is asked for its health, until the report comes, and that asking failed, as it did, and never that nothing needs attention then", () => {

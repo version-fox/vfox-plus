@@ -21,7 +21,7 @@
 
 import { html, nothing, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, messageOf, showError, snack, type Environment, type Environments, type SshFailure, type VfoxStatus } from "./api";
+import { api, dismissEnvironmentSnacks, messageOf, showError, snack, type Environment, type Environments, type SshFailure, type VfoxStatus } from "./api";
 import { el } from "./dom";
 import {
   environmentAbout,
@@ -97,8 +97,10 @@ export async function loadEnvironments(): Promise<void> {
 
 export function selectEnvironment(id: string): void {
   if (id === state.environment) return;
-  // What is over the pages is about the environment that they showed: it would change the next one.
+  // What is over the pages is about the environment that they showed: it would change the next one, as the button of a
+  // snack bar that undoes what was done there would.
   closeOverlays();
+  dismissEnvironmentSnacks();
   state.environment = id;
   try {
     localStorage.setItem(STORED, id);

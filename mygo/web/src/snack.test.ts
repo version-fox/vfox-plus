@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { snack } from "./api";
+import { dismissEnvironmentSnacks, snack } from "./api";
 
 // The little of the page that a snack bar needs: the stack of the messages, and elements that can be added to it and taken away.
 class Node {
@@ -45,7 +45,11 @@ class Node {
 class Stack extends Node {
   querySelectorAll(selector: string): Node[] {
     const stays = selector.includes("[data-stays]");
-    return this.children.filter((child) => !child.removed && (selector.includes(":not") ? !("stays" in child.dataset) : stays ? "stays" in child.dataset : true));
+    const environment = selector.includes("[data-environment]");
+    return this.children.filter(
+      (child) =>
+        !child.removed && (environment ? "environment" in child.dataset : selector.includes(":not") ? !("stays" in child.dataset) : stays ? "stays" in child.dataset : true),
+    );
   }
 }
 
@@ -96,6 +100,13 @@ describe("a snack bar", () => {
     expect(undo).toHaveBeenCalledTimes(1);
     dismiss();
     expect(undo).toHaveBeenCalledTimes(1);
+  });
+
+  it("whose action is about the environment that is shown goes as another one is shown, and the others stay", () => {
+    snack("Marked as read", "Undo", () => {}, false, true);
+    snack("Copied");
+    dismissEnvironmentSnacks();
+    expect(stack!.children.map((bar) => bar.removed)).toEqual([true, false]);
   });
 
   it("says nothing, and answers something that takes nothing away, where the page has no stack of messages", () => {

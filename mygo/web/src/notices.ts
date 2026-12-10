@@ -23,7 +23,7 @@ import { ifDefined } from "lit-html/directives/if-defined.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import type { Notice } from "./api";
 import { loadNotices } from "./data";
-import { fixFinding, findingAction, openFinding } from "./findings";
+import { fixFinding, findingAction, openFinding, reconcileDoctor } from "./findings";
 import { t } from "./i18n";
 import { markAllRead, markNotices, onUndone } from "./notices-actions";
 import { groupsOf, markName, noticeDetail, noticesOf, noticeTitle, opensNotice, unreadOf, untilChange, when, type NoticeGroup } from "./notices-model";
@@ -33,7 +33,8 @@ import { renderNow, update } from "./render";
 import { goBack, navigate } from "./router";
 import { RowMemory, type Clock, type Drawn } from "./row-memory";
 import { state } from "./state";
-import { lessMotion, springTime } from "./transition";
+import { reconcileSystem } from "./system";
+import { growFrom, lessMotion, springTime } from "./transition";
 import { avatar, groupHeader, icon, pageHeader, projectTile, spinner, stateBlock } from "./ui";
 
 /** What the lists of rows need of the page: motion that follows the person's choice, and the time that the style sheet gives a fold. */
@@ -89,7 +90,8 @@ function land(target: HTMLElement | null): void {
  */
 export function giveFocusBack(ids: string[], read: boolean): void {
   renderNow();
-  const named = (id: string) => `.nrow:not(.leaving) [data-mark="${id.replace(/["\\]/g, "\\$&")}"]`;
+  // The rows of the pages that are not shown are still there, with buttons of the same names.
+  const named = (id: string) => `#pages > .page.active .nrow:not(.leaving) [data-mark="${id.replace(/["\\]/g, "\\$&")}"]`;
   const buttons = ids.map((id) => document.querySelector<HTMLElement>(named(id))).filter((button): button is HTMLElement => !!button);
   const heading = document.querySelector<HTMLElement>("#pages > .page.active #h-attention") ?? document.querySelector<HTMLElement>("#pages > .page.active .pagetitle");
   land(read ? heading : (buttons[0] ?? heading));
@@ -127,14 +129,19 @@ export function markAllButton(id: string) {
 
 /** What a press on the row of a notice does, or none where what it is about is gone. */
 function opener(notice: Notice): ((from: EventTarget | null) => void) | null {
-  if (!opensNotice(notice, state.projects)) return null;
+  const installed = state.inventory?.installed.value?.map((sdk) => sdk.Name) ?? [];
+  if (!opensNotice(notice, state.projects, installed)) return null;
   switch (notice.kind) {
     case "project":
       return (from) => openProject(notice.path!, from);
     case "system":
       return () => navigate({ page: "system" });
     default:
-      return () => openFinding(notice.finding!);
+      if (notice.state !== "resolved") return () => openFinding(notice.finding!);
+      return (from) => {
+        growFrom(from);
+        navigate({ page: "toolchain", sdk: notice.finding!.sdk, download: false });
+      };
   }
 }
 
@@ -336,6 +343,10 @@ export function reconcileNotices(): void {
     tick = undefined;
     return;
   }
+  // The computer makes the notices of what the pages load, and this page loads nothing of its own: the health check and the SDKs of
+  // the system, which the overview asks for, are asked for here too, as a page that is opened at it, or another environment, has not.
+  reconcileDoctor();
+  reconcileSystem();
   if (tick !== undefined) return;
   const next = untilChange(Date.now(), noticesOf(state.notices) ?? []);
   // Nothing to say how long ago of, and nothing to keep true: the next notice that comes draws the page, and arms it.

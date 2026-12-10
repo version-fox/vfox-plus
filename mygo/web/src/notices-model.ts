@@ -320,15 +320,16 @@ export function untilChange(now: number, notices: Notice[]): number {
 
 /**
  * Whether a press on the row of a notice opens what it is about. A notice whose subject is gone is not pressable: a project that was
- * removed from the page, and what does not need attention any more but the folder of a project that is still listed.
+ * removed from the page, and what does not need attention any more but the folder of a project that is still listed, and the plugin
+ * of a finding that was put right while it is installed, `installed`, whose page is what there is to open.
  */
-export function opensNotice(notice: Notice, projects: Projects | null): boolean {
+export function opensNotice(notice: Notice, projects: Projects | null, installed: readonly string[] = []): boolean {
   switch (notice.kind) {
     case "project":
       return !!notice.path && (projects === null || !!findProject(projects, notice.path));
     case "system":
       return notice.state !== "resolved";
     default:
-      return notice.state !== "resolved" && !!notice.finding;
+      return !!notice.finding && (notice.state !== "resolved" || (!!notice.finding.sdk && installed.includes(notice.finding.sdk)));
   }
 }

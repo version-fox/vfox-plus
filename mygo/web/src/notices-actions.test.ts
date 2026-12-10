@@ -98,6 +98,8 @@ describe("marking a notice as read", () => {
     await done;
     expect(snack).toHaveBeenCalledTimes(1);
     const [message, action, undo] = vi.mocked(snack).mock.calls[0];
+    // The snack bar goes as another environment is shown, as its button would undo what was done in this one.
+    expect(vi.mocked(snack).mock.calls[0].slice(3)).toEqual([false, true]);
     expect([message, action]).toEqual(["Marked as read", "Undo"]);
     undo!();
     // Back at once, before the computer says it.

@@ -17,6 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Notice, Project } from "./api";
 import { allBound, bound, drawn } from "./fake-page";
+import { loadDoctor, loadSystem } from "./data";
 import { openFinding } from "./findings";
 import { setLang } from "./i18n";
 import { adjacent, giveFocusBack, landing, markAllButton, markButton, noticeRow, noticesPage, reconcileNotices } from "./notices";
@@ -31,6 +32,7 @@ vi.mock("./notices-actions", () => ({ markNotices: vi.fn(), markAllRead: vi.fn()
 vi.mock("./project-actions", () => ({ openProject: vi.fn(), installMissing: vi.fn(), installing: vi.fn(() => false) }));
 vi.mock("./router", () => ({ navigate: vi.fn(), goBack: vi.fn() }));
 vi.mock("./findings", async (original) => ({ ...(await original<typeof import("./findings")>()), openFinding: vi.fn(), fixFinding: vi.fn() }));
+vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadDoctor: vi.fn(), loadSystem: vi.fn() }));
 
 /** What a template says, on one line. */
 const flat = (part: unknown) => drawn(part).replace(/\s+/g, " ");
@@ -278,6 +280,8 @@ describe("where the focus goes as a notice leaves", () => {
     // None of them there: the title.
     giveFocusBack(["project:/work/none"], false);
     expect(heading.focus).toHaveBeenCalledTimes(2);
+    // Only the page that is shown is looked at: the rows of the others are still in the document, with buttons of the same names.
+    expect(query.mock.calls.map(([selector]) => selector).filter((selector) => !selector.startsWith("#pages > .page.active"))).toEqual([]);
   });
 });
 
@@ -456,6 +460,30 @@ describe("the rows of the page that go and come", () => {
   });
 
   const page = () => flat(noticesPage());
+});
+
+describe("what the notices are made of", () => {
+  beforeEach(() => {
+    vi.stubGlobal("window", { setTimeout: vi.fn(), clearTimeout: vi.fn() });
+    state.inventory = { vfox: { availability: "ready", version: "1.1.0" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] } };
+    vi.mocked(loadDoctor).mockClear();
+    vi.mocked(loadSystem).mockClear();
+  });
+  afterEach(() => {
+    state.inventory = null;
+  });
+
+  // The computer makes the notices of what the pages load, so a page of the notices that is opened first asks for it.
+  it("is asked for by the page of the notices, and by no other", () => {
+    state.route = { page: "tasks" };
+    reconcileNotices();
+    expect(loadDoctor).not.toHaveBeenCalled();
+    expect(loadSystem).not.toHaveBeenCalled();
+    state.route = { page: "notices" };
+    reconcileNotices();
+    expect(loadDoctor).toHaveBeenCalledTimes(1);
+    expect(loadSystem).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("the times of the page", () => {

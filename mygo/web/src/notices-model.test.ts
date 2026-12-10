@@ -398,6 +398,10 @@ describe("what a press on the row of a notice opens", () => {
     expect(opensNotice(asResolved(system()), null)).toBe(false);
     expect(opensNotice(found(), null)).toBe(true);
     expect(opensNotice(asResolved(found()), null)).toBe(false);
+    // A finding that was put right is its plugin, while that is installed.
+    expect(opensNotice(asResolved(found()), null, ["flutter"])).toBe(true);
+    expect(opensNotice(asResolved(found()), null, ["nodejs"])).toBe(false);
+    expect(opensNotice(asResolved(found({ id: "path.shadowed", sdk: "" })), null, [""])).toBe(false);
     expect(opensNotice({ ...found(), finding: undefined }, null)).toBe(false);
   });
 });

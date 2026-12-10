@@ -57,7 +57,7 @@ function say(read: boolean, changed: string[]): void {
     void markNotices(changed, !read);
     undone(changed, !read);
   };
-  forgetSnack = snack(marked(read, changed.length), t("actionUndo"), undo) ?? forgetSnack;
+  forgetSnack = snack(marked(read, changed.length), t("actionUndo"), undo, false, true) ?? forgetSnack;
 }
 
 function drop(store: NoticeStore, mark: NoticeMark): void {

@@ -123,7 +123,7 @@ export async function removeProject(path: string): Promise<void> {
     state.projects = projects;
     update();
     if (state.route.page === "projects" && state.route.project === path) navigate({ page: "projects", project: null }, { replace: true, back: true });
-    snack(tf("projectRemoved", { name }), t("actionUndo"), () => void addProject(path));
+    snack(tf("projectRemoved", { name }), t("actionUndo"), () => void addProject(path), false, true);
   } catch (error) {
     showError(messageOf(error));
     await loadProjects();
