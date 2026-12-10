@@ -430,3 +430,50 @@ func TestTheOverviewLooksAgainOnceWhatThePluginsFoundWent(t *testing.T) {
 		}
 	}
 }
+
+// A plugin that is added while the page shows it, as by the button of one of its installs, is one that the others link
+// with: their button said "Add and link" still, and added the plugin again, which fails, and linked nothing.
+func TestAnInstallOfAPluginThatWasAddedMeanwhileIsLinkedOnTheDesktop(t *testing.T) {
+	runner := testsupport.SystemRunner()
+	var added atomic.Bool
+	list := testsupport.FixtureOutput("list-system", 0)
+	runner.OnDynamic("list", func() core.ProcessOutput {
+		out := list
+		if added.Load() {
+			out.Stdout = strings.Replace(out.Stdout, "├──mvn2", "├──mvn2\n├──gradle", 1)
+		}
+		return out
+	})
+	runner.OnDynamic("add gradle", func() core.ProcessOutput {
+		added.Store(true)
+		return core.ProcessOutput{Stdout: "Added.\n"}
+	})
+	runner.On("link gradle@8.11.1 /home/u/.sdkman/candidates/gradle/8.11.1", core.ProcessOutput{Stdout: "Linked.\n"})
+	runner.On("alias list gradle", core.ProcessOutput{})
+	ta := machineApp(t, runner)
+	ta.openFound()
+	buttons := func() map[string]*kit.Node {
+		out := map[string]*kit.Node{}
+		for _, n := range ta.nodes() {
+			if n.Role == kit.RoleButton && (n.Name == "Add and link" || n.Name == "Link") && strings.Contains(n.Scope, "gradle ") {
+				out[n.Scope+": "+n.Name] = n
+			}
+		}
+		return out
+	}
+	ta.reveal(kit.RoleListItem, "Select gradle 8.11.1")
+	ta.settle()
+	ta.pressNode(buttons()["gradle 8.11.1: Add and link"])
+	ta.until("the link", func() bool { return ta.ran("link gradle@8.11.1 /home/u/.sdkman/candidates/gradle/8.11.1") })
+	ta.until("the tasks to end", func() bool { return ta.app.model().Tasks.ActiveCount() == 0 })
+	ta.settle()
+	ta.reveal(kit.RoleListItem, "Select gradle 8.10.2")
+	ta.settle()
+	if got := buttons(); got["gradle 8.10.2: Link"] == nil {
+		var shown []string
+		for name := range got {
+			shown = append(shown, name)
+		}
+		t.Fatalf("the other install offers %q", shown)
+	}
+}

@@ -915,3 +915,34 @@ func TestAnOlderComputerKeepsItsListOfTheSDKs(t *testing.T) {
 	press(t, root, tt, "java", "Retry")
 	pairWaitUntil(t, tt, "another look", func() bool { return len(fd.detected()) == 1 })
 }
+
+// A plugin that is added while the page shows it, as by the button of one of its installs, is one that the others link
+// with: their button said "Add and link" still, and asked the computer to add the plugin again, which fails, and the
+// install that waited to be linked was dropped.
+func TestAnInstallOfAPluginThatWasAddedMeanwhileIsLinked(t *testing.T) {
+	fd := systemDesktopWith(t, outsideSystem())
+	root, tt := outsidePage(t, fd)
+	system := outsideSystem()
+	for i := range system.Outside {
+		if system.Outside[i].Plugin == "python" {
+			system.Outside[i].Added = true
+		}
+	}
+	fd.mu.Lock()
+	fd.system = systemJSON(t, system)
+	fd.mu.Unlock()
+	root.Service().Refresh()
+	pairWaitUntil(t, tt, "python added", func() bool {
+		s, _ := root.Service().System().Value()
+		return slices.ContainsFunc(s.Outside, func(sdk remote.OutsideSDK) bool { return sdk.Plugin == "python" && sdk.Added })
+	})
+	settle(tt)
+	if got := rowButtons(root, tt, rowPyenv); !slices.Equal(got, []string{"Link"}) {
+		t.Fatalf("the install of an added plugin offers %q", got)
+	}
+	press(t, root, tt, rowPyenv, "Link")
+	pairWaitUntil(t, tt, "the task", func() bool { return len(fd.tasksStarted()) == 1 })
+	if got := fd.tasksStarted()[0]; got.Operation != remote.RequestLink || got.Sdk != "python" {
+		t.Errorf("the computer was asked for %+v", got)
+	}
+}

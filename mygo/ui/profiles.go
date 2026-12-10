@@ -17,6 +17,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -245,7 +246,12 @@ func (a *App) detectedList(k kit.Ctx, d *detailState, chosen func(), others func
 										if chosen != nil {
 											chosen()
 										}
-										a.linkOne(d.model, detectedSDK(d.name, install))
+										// The row stays while its folder is found, whatever the plugin says of it since.
+										found := install
+										if i := slices.IndexFunc(d.view.Peek().Detected.Value, func(each vfox.DetectedInstall) bool { return each.Path == install.Path }); i >= 0 {
+											found = d.view.Peek().Detected.Value[i]
+										}
+										a.linkOne(d.model, detectedSDK(d.name, found))
 									},
 								}
 							})

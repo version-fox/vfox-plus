@@ -553,6 +553,21 @@ func (a *App) sdkHeader(k kit.Ctx, title func() string, action func()) {
 	})
 }
 
+// foundNow is f as snapshot has it, or f where it has it no more.
+func foundNow(snapshot state.SystemSDKs, f foundSDK) foundSDK {
+	for _, sdk := range snapshot.Outside {
+		if sdk.Plugin != f.plugin {
+			continue
+		}
+		for _, install := range sdk.Installs {
+			if install.Path == f.install.Path {
+				return foundSDK{plugin: sdk.Plugin, added: sdk.Added, install: install}
+			}
+		}
+	}
+	return f
+}
+
 // installItem is an install besides those of vfox, with what links it, or, for
 // one in a folder of other programs, what installs its version with vfox. adding,
 // if set, says that its plugin is being added, which the button follows, as the
@@ -560,6 +575,10 @@ func (a *App) sdkHeader(k kit.Ctx, title func() string, action func()) {
 // before what its button does. A binding makes it.
 func (a *App) installItem(k kit.Ctx, model *state.EnvModel, f foundSDK, adding func() bool, selectable bool, chosen func()) kit.ListItemSpec {
 	cs := k.Colors()
+	// The install as it is now: its plugin may come to be added while the row stays, as by the button of another of its
+	// installs.
+	system := a.mirror.env(model).system
+	now := func() foundSDK { return foundNow(system.Get(), f) }
 	version := f.install.Version
 	if version == "" {
 		version = a.T("systemUnknownVersion")
@@ -617,7 +636,7 @@ func (a *App) installItem(k kit.Ctx, model *state.EnvModel, f foundSDK, adding f
 			type button int
 			mui.DynamicOn(func() button {
 				switch {
-				case f.added:
+				case now().added:
 					return 1
 				case adding == nil || !adding():
 					return 2
@@ -629,14 +648,14 @@ func (a *App) installItem(k kit.Ctx, model *state.EnvModel, f foundSDK, adding f
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID: "link:" + key, Kind: kit.TonalButton, Icon: "link", Label: a.T("detectLink"),
-							OnClick: act(func() { a.linkOne(model, f) }),
+							OnClick: act(func() { a.linkOne(model, mui.Untrack(now)) }),
 						}
 					})
 				case 2:
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID: "add-link:" + key, Kind: kit.TonalButton, Icon: "add", Label: a.T("systemAddAndLink"),
-							OnClick: act(func() { a.addAndLink(model, f.plugin, []foundSDK{f}) }),
+							OnClick: act(func() { a.addAndLink(model, f.plugin, []foundSDK{mui.Untrack(now)}) }),
 						}
 					})
 				}

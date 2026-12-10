@@ -319,7 +319,7 @@ func (r *Root) systemGroupView(k kit.Ctx, group func() systemGroup, choice *syst
 				at := func() remote.OutsideInstall {
 					return itemOf(func() []remote.OutsideInstall { return group().installs }, outsidePath, install.Path)()
 				}
-				items[i] = r.systemInstall(k, g.sdk, install, at, choice, busy)
+				items[i] = r.systemInstall(k, g.sdk, install, at, func() bool { return group().sdk.Added }, choice, busy)
 			}
 			return items
 		})
@@ -402,9 +402,10 @@ func (r *Root) systemHeaderAction(env *kit.Env, sdk remote.OutsideSDK, linkable 
 // selects it, which turns its avatar into a check mark. An install in a shared folder
 // of a plugin that is not added has no button: the title of its SDK adds the plugin.
 // install is the install as a binding makes the item, and now gives it as it is, which
-// the parts of the item follow.
+// the parts of the item follow; added says whether the plugin is added now, which it
+// may come to be while the item stays, as by the button of another of its installs.
 func (r *Root) systemInstall(k kit.Ctx, sdk remote.OutsideSDK, install remote.OutsideInstall, now func() remote.OutsideInstall,
-	choice *systemChoice, busy func() systemBusy,
+	added func() bool, choice *systemChoice, busy func() systemBusy,
 ) kit.ListItemSpec {
 	pick := systemPick{plugin: sdk.Plugin, added: sdk.Added, install: install}
 	key := pick.key()
@@ -416,7 +417,7 @@ func (r *Root) systemInstall(k kit.Ctx, sdk remote.OutsideSDK, install remote.Ou
 	item.Wrap = true
 	if sdk.Added || !install.Shared {
 		item.Trailing = func() {
-			current := func() systemPick { return systemPick{plugin: sdk.Plugin, added: sdk.Added, install: now()} }
+			current := func() systemPick { return systemPick{plugin: sdk.Plugin, added: added(), install: now()} }
 			r.outsideAction(k, current, busy, func() {
 				choice.selected.Delete(key)
 				r.linkPicks([]systemPick{ui.Untrack(current)}, "phoneStatusQueued")
