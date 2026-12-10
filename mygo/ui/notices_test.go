@@ -755,3 +755,23 @@ func TestTheInstallButtonOfTheOverviewFollowsTheProject(t *testing.T) {
 		return ok
 	})
 }
+
+// With a vfox that is only read, the section of what needs attention stays while a notice does, new or read, as the page of
+// the notices is reached from it, and offers no health check, which such a vfox has none of.
+func TestAnOutdatedVfoxKeepsTheNoticesThatWereReadReachable(t *testing.T) {
+	runner := projectRunner().On("--version", core.ProcessOutput{Stdout: "vfox version 1.0.13\n"})
+	folder := censusProject(t)
+	ta := newTestAppOn(t, "linux", runner, windowWidth, 2000, settings.NewMemorySettingsStore(settings.AppSettings{Projects: []string{folder}}))
+	ta.start()
+	model := ta.app.model()
+	ta.until("the notice", func() bool { model.Notices.Refresh(); return model.Notices.Snapshot().Unread >= 1 })
+	ta.settle()
+	model.Notices.Read("project:" + folder)
+	ta.settle()
+	ta.mustText(ta.app.T("noticesNothingNew", "count", 1))
+	if _, ok := ta.find(kit.RoleButton, "Check health"); ok {
+		t.Errorf("a health check of a vfox that has none: %q", ta.texts())
+	}
+	ta.button("All notices")
+	ta.mustText("my-app: 2 versions are missing")
+}

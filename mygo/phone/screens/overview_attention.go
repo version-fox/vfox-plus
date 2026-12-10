@@ -122,8 +122,12 @@ func (r *Root) overviewAttention(k kit.Ctx, data overviewData) {
 		return items
 	}, nil)
 	// A vfox that is too old has no health check, so nothing is known to need attention, and the section does not say that nothing does,
-	// as on the desktop and in the web interface: it is there while it lists a notice, or says that the computer has none to give.
-	silent := func() bool { return data.view().outdated() && len(list.Get().Shown) == 0 && state.Get() != noticesOld }
+	// as on the desktop and in the web interface: it is there while something needs attention, new or read, or says that the computer has
+	// no notices to give.
+	silent := func() bool {
+		l := list.Get()
+		return data.view().outdated() && len(l.Shown) == 0 && l.Read == 0 && state.Get() != noticesOld
+	}
 	ui.Show(func() bool { return !silent() }, func() {
 		ui.Column().Key("attention").Style(s.Gap(8)).Children(func() {
 			kit.GroupHeader(k, msg("overviewAttention"), func() { r.attentionActions(k, list.Get, state.Get) }).Style(s.Align(s.Center))

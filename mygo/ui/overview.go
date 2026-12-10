@@ -393,21 +393,24 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 		}
 		// Where nothing is listed, one row says why: nothing needs attention, or nothing is new while what was read still does.
 		if len(items) == 0 {
-			items = append(items, kit.ListItemSpec{
-				ID: "doctor-ok", Title: list().Empty(a.T), Leading: icon(k, "health"),
-				Trailing: func() {
+			item := kit.ListItemSpec{ID: "doctor-ok", Title: list().Empty(a.T), Leading: icon(k, "health")}
+			// A vfox that is too old to be asked for its health is not asked for it here either.
+			if ready() {
+				item.Trailing = func() {
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID: "doctor-check", Kind: kit.TextButton, Label: a.T("doctorCheck"), OnClick: func() { model.Doctor.Load() },
 						}
 					})
-				},
-			})
+				}
+			}
+			items = append(items, item)
 		}
 		return items
 	}
-	// A vfox that is too old has no `doctor --json`: the section has a header of its own while there is something to say.
-	mui.Show(func() bool { return ready() || len(list().Shown) > 0 }, func() {
+	// A vfox that is too old has no `doctor --json`: the section has a header of its own while something needs attention,
+	// new or read, which is where the page of the notices is reached from.
+	mui.Show(func() bool { l := list(); return ready() || len(l.Shown) > 0 || l.Read > 0 }, func() {
 		// The title keeps its words whole, and the buttons go under it where the window is too narrow for both.
 		kit.SectionHeader(k, func() string { return a.T("overviewAttention") }, func() {
 			a.attentionActions(k, model, ready, func() int { return list().Unread })

@@ -19,6 +19,7 @@ package screens
 // it. Nothing here reads the user's files or the network beyond the local server.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"image/png"
@@ -217,6 +218,8 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	case req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/api/tasks/") && strings.HasSuffix(req.URL.Path, "/cancel"):
 		f.cancelTask(w, req)
 	case req.URL.Path == "/api/notices":
+		// The desk reads the body of a request that marks, which was read above.
+		req.Body = io.NopCloser(bytes.NewReader(body))
 		f.desk.serve(w, req)
 	case req.URL.Path == "/api/projects" || req.URL.Path == "/api/projects/install":
 		f.serveProjects(w, req, body)

@@ -255,3 +255,18 @@ func TestAnUnavailableEnvironmentLeavesTheTasksOnTheOverview(t *testing.T) {
 		return len(fake.Requests("POST", "/api/environments/refresh")) == 1
 	})
 }
+
+// With a vfox that is only read, the section of what needs attention stays while a notice does, new or read, as the page of
+// the notices is reached from it, and offers no health check, which such a vfox has none of.
+func TestAnOutdatedVfoxKeepsTheNoticesThatWereReadOnTheOverview(t *testing.T) {
+	fake := projectFake(t)
+	fake.Inventory.Vfox = remote.VfoxStatus{Availability: remote.AvailabilityOutdated, Version: "1.0.13"}
+	_, tt := overviewWindow(t, fake)
+	sdkWaitText(t, tt, "app: 3 versions are missing")
+	envClick(t, tt, "Mark app as read")
+	sdkWaitText(t, tt, "Nothing new. 1 notice that you marked as read still needs attention.")
+	sdkSettle(tt)
+	if !sdkHasText(tt, "Needs attention") || !sdkHasText(tt, "All notices") || sdkHasText(tt, "Check health") {
+		t.Errorf("the section of an outdated vfox shows %q", tt.Texts())
+	}
+}
