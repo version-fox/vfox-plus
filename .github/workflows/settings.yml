@@ -16,8 +16,9 @@
 # the repository holds, against their record (docs/en/dev/repository-settings.md): who
 # approves a release, whether the person who starts it may approve it and whether an
 # administrator may go around the approval, which refs may use the environment of the
-# release, and that main has no rule set or protection, which would refuse the version
-# commit that the release pushes. vfxtool check-settings reads them with GET requests and
+# release, that main has no rule set or protection, which would refuse the version
+# commit that the release pushes, and that no rule set applies to the tags of the
+# versions, which it pushes too. vfxtool check-settings reads them with GET requests and
 # the token of the run, which can read them and change none, and fails, naming each one,
 # while a setting differs from the record, stricter or looser, and apart for what would
 # break the release. It runs every week and by hand: a pull request cannot change a

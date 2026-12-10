@@ -30,7 +30,8 @@ import (
 // The release relies on settings of the repository on GitHub that no file of the repository holds
 // (docs/en/dev/repository-settings.md, their record): the approval of a run in the environment of the release, who gives it,
 // whether the person who starts a run may give it and an administrator may go around it, which refs may use the environment,
-// and what protects main, which the release pushes its version commit to. vfxtool check-settings reads them, through requests
+// and what protects main, which the release pushes its version commit to, and the tags of the versions, which it pushes
+// too. vfxtool check-settings reads them, through requests
 // that change nothing, reports each one that differs from the record, in either direction, so that a change is noticed and the
 // record changes with it, and reports what would break the release whatever the record says.
 
@@ -60,6 +61,8 @@ type Settings struct {
 	BranchRules []string
 	// BranchProtection is whether Branch has a classic branch protection.
 	BranchProtection bool
+	// TagRules are the types of the rules that rule sets apply to the tags of the versions, v*, none when no rule set targets them.
+	TagRules []string
 }
 
 // ReleaseSettings are the settings that the release of vfox-plus relies on (docs/en/dev/repository-settings.md). The
@@ -74,6 +77,7 @@ var ReleaseSettings = Settings{
 	Branch:            "main",
 	BranchRules:       nil,
 	BranchProtection:  false,
+	TagRules:          nil,
 }
 
 // What a rule does to the push of the version commit, which the publish job makes with the token of its run: a
@@ -120,6 +124,27 @@ var branchRules = map[string]struct {
 	"max_file_size":               {"Restrict file size", mayRefuse, ""},
 }
 
+// tagRules are what a rule of a rule set for tags does to the push of the tag of a version, which the publish job makes with the
+// token of its run: it creates the tag, annotated, on the version commit, which no check or workflow has run on and nobody
+// signed. A type that is not here may refuse it.
+var tagRules = map[string]struct {
+	effect int
+	why    string
+}{
+	"creation":                    {refuses, "only those whom the rule set lets bypass it create such a tag"},
+	"update":                      {letsThrough, ""},
+	"deletion":                    {letsThrough, ""},
+	"required_linear_history":     {letsThrough, ""},
+	"non_fast_forward":            {letsThrough, ""},
+	"required_signatures":         {refuses, "nobody signed the commit of the tag"},
+	"required_status_checks":      {refuses, "no check has run on the commit of the tag"},
+	"required_deployments":        {refuses, "no environment had a deployment of the commit of the tag"},
+	"tag_name_pattern":            {mayRefuse, ""},
+	"commit_message_pattern":      {mayRefuse, ""},
+	"commit_author_email_pattern": {mayRefuse, ""},
+	"committer_email_pattern":     {mayRefuse, ""},
+}
+
 // ruleName names a rule for a person, as "Block force pushes (non_fast_forward)".
 func ruleName(rule string) string {
 	if known, ok := branchRules[rule]; ok {
@@ -128,8 +153,8 @@ func ruleName(rule string) string {
 	return "the rule " + rule
 }
 
-// BranchRule is a rule that a rule set applies to a branch.
-type BranchRule struct {
+// Rule is a rule that a rule set applies to a branch or to a tag.
+type Rule struct {
 	Type string
 	// Ruleset names the rule set that has the rule, as "rule set 7 of OWNER/NAME".
 	Ruleset string
@@ -151,9 +176,12 @@ type SettingsReader interface {
 	// DeploymentRefs lists the branches and the tags that may use an environment, when it names them.
 	DeploymentRefs(ctx context.Context, environment string) ([]DeploymentRef, error)
 	// BranchRules lists the rules that the rule sets of the repository, and of its organization, apply to a branch.
-	BranchRules(ctx context.Context, branch string) ([]BranchRule, error)
+	BranchRules(ctx context.Context, branch string) ([]Rule, error)
 	// BranchProtection reads what GitHub shows of the classic protection of a branch.
 	BranchProtection(ctx context.Context, branch string) (BranchProtection, error)
+	// TagRules lists the rules that the active rule sets of the repository, and of its organization, apply to the tags of the
+	// versions, v*.
+	TagRules(ctx context.Context) ([]Rule, error)
 }
 
 // GitHubEnvironment is what the API of GitHub says of an environment.
@@ -284,19 +312,7 @@ func CheckSettings(ctx context.Context, reader SettingsReader, want Settings) (S
 	if err != nil {
 		return report, fmt.Errorf("the rules of %s: %w", want.Branch, err)
 	}
-	// The rule sets that apply each type of rule, and the checks that they require.
-	rulesets, checks := map[string][]string{}, map[string][]string{}
-	for _, rule := range rules {
-		if !slices.Contains(rulesets[rule.Type], rule.Ruleset) {
-			rulesets[rule.Type] = append(rulesets[rule.Type], rule.Ruleset)
-		}
-		for _, check := range rule.Checks {
-			if !slices.Contains(checks[rule.Type], check) {
-				checks[rule.Type] = append(checks[rule.Type], check)
-			}
-		}
-	}
-	types := slices.Sorted(maps.Keys(rulesets))
+	types, rulesets, checks := byType(rules)
 	wantTypes := slices.Sorted(slices.Values(want.BranchRules))
 	if len(types) == 0 && len(wantTypes) == 0 {
 		holds("%s has no rule set", want.Branch)
@@ -352,7 +368,61 @@ func CheckSettings(ctx context.Context, reader SettingsReader, want Settings) (S
 		breaks("the classic protection of %s can refuse the version commit that publish pushes to it with the token of its run, "+
 			"by settings that only the token of an administrator reads (a pull request, signed commits, who may push)", want.Branch)
 	}
+
+	tags, err := reader.TagRules(ctx)
+	if err != nil {
+		return report, fmt.Errorf("the rules of the tags of the versions: %w", err)
+	}
+	types, rulesets, checks = byType(tags)
+	wantTypes = slices.Sorted(slices.Values(want.TagRules))
+	if len(types) == 0 && len(wantTypes) == 0 {
+		holds("no rule set applies to the tags of the versions (v*)")
+	}
+	for _, rule := range wantTypes {
+		if _, ok := rulesets[rule]; !ok {
+			drifts("no rule set of the tags of the versions has %s, which the record has", ruleName(rule))
+		}
+	}
+	for _, rule := range types {
+		by := strings.Join(rulesets[rule], ", ")
+		if slices.Contains(wantTypes, rule) {
+			holds("the tags of the versions have %s, of %s", ruleName(rule), by)
+		} else {
+			drifts("the tags of the versions have %s, of %s, which the record does not have", ruleName(rule), by)
+		}
+		known, ok := tagRules[rule]
+		switch {
+		case ok && known.effect == letsThrough:
+		case ok && known.effect == refuses:
+			why := known.why
+			if len(checks[rule]) > 0 {
+				why += " (it requires " + strings.Join(checks[rule], ", ") + ")"
+			}
+			breaks("%s, of %s, refuses the tag of the version that publish pushes with the token of its run: %s",
+				ruleName(rule), by, why)
+		default:
+			breaks("%s, of %s, can refuse the tag of the version that publish pushes with the token of its run, by what it is "+
+				"set to, which the check does not judge", ruleName(rule), by)
+		}
+	}
 	return report, nil
+}
+
+// byType groups rules by their types: the types, in order, the rule sets that apply each, and the status checks that they
+// require.
+func byType(rules []Rule) (types []string, rulesets, checks map[string][]string) {
+	rulesets, checks = map[string][]string{}, map[string][]string{}
+	for _, rule := range rules {
+		if !slices.Contains(rulesets[rule.Type], rule.Ruleset) {
+			rulesets[rule.Type] = append(rulesets[rule.Type], rule.Ruleset)
+		}
+		for _, check := range rule.Checks {
+			if !slices.Contains(checks[rule.Type], check) {
+				checks[rule.Type] = append(checks[rule.Type], check)
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(rulesets)), rulesets, checks
 }
 
 // sameRefs reports whether two lists hold the same refs, in any order.
@@ -468,31 +538,96 @@ func (g gitHubSettings) DeploymentRefs(ctx context.Context, environment string) 
 	return listed.Policies, nil
 }
 
+// apiRule is a rule of a rule set as the API says it.
+type apiRule struct {
+	Type       string `json:"type"`
+	RulesetID  int64  `json:"ruleset_id"`
+	Source     string `json:"ruleset_source"`
+	Parameters struct {
+		Checks []struct {
+			Context string `json:"context"`
+		} `json:"required_status_checks"`
+	} `json:"parameters"`
+}
+
+// rule is the rule of the rule set number id of source.
+func (r apiRule) rule(id int64, source string) Rule {
+	rule := Rule{Type: r.Type, Ruleset: fmt.Sprintf("rule set %d of %s", id, source)}
+	for _, check := range r.Parameters.Checks {
+		rule.Checks = append(rule.Checks, check.Context)
+	}
+	return rule
+}
+
 // BranchRules reads GET /repos/{owner}/{repo}/rules/branches/{branch}: the rules of the active rule sets that apply to the
 // branch, of the repository and of its organization, which a token that is not an administrator's reads too.
-func (g gitHubSettings) BranchRules(ctx context.Context, branch string) ([]BranchRule, error) {
-	var listed []struct {
-		Type       string `json:"type"`
-		RulesetID  int64  `json:"ruleset_id"`
-		Source     string `json:"ruleset_source"`
-		Parameters struct {
-			Checks []struct {
-				Context string `json:"context"`
-			} `json:"required_status_checks"`
-		} `json:"parameters"`
-	}
+func (g gitHubSettings) BranchRules(ctx context.Context, branch string) ([]Rule, error) {
+	var listed []apiRule
 	if err := g.get(ctx, "/rules/branches/"+url.PathEscape(branch)+"?per_page=100", &listed); err != nil {
 		return nil, err
 	}
-	rules := make([]BranchRule, 0, len(listed))
+	rules := make([]Rule, 0, len(listed))
 	for _, rule := range listed {
-		read := BranchRule{Type: rule.Type, Ruleset: fmt.Sprintf("rule set %d of %s", rule.RulesetID, rule.Source)}
-		for _, check := range rule.Parameters.Checks {
-			read.Checks = append(read.Checks, check.Context)
-		}
-		rules = append(rules, read)
+		rules = append(rules, rule.rule(rule.RulesetID, rule.Source))
 	}
 	return rules, nil
+}
+
+// TagRules reads the rules that the active rule sets for tags, of the repository and of its organization, apply to the tags
+// of the versions: GET /repos/{owner}/{repo}/rulesets?targets=tag lists the rule sets, and GET .../rulesets/{id} says the
+// rules of one and the names that it applies to. The API has no list of the rules of a tag, as it has of a branch.
+func (g gitHubSettings) TagRules(ctx context.Context) ([]Rule, error) {
+	var listed []struct {
+		ID          int64  `json:"id"`
+		Enforcement string `json:"enforcement"`
+	}
+	if err := g.get(ctx, "/rulesets?targets=tag&includes_parents=true&per_page=100", &listed); err != nil {
+		return nil, err
+	}
+	if len(listed) == 100 {
+		return nil, errors.New("100 rule sets of tags, more than one page of them may be")
+	}
+	var rules []Rule
+	for _, entry := range listed {
+		if entry.Enforcement != "active" {
+			continue // A disabled rule set, or one that only reports what it would refuse.
+		}
+		var ruleset struct {
+			Source     string `json:"source"`
+			Conditions struct {
+				RefName struct {
+					Include []string `json:"include"`
+					Exclude []string `json:"exclude"`
+				} `json:"ref_name"`
+			} `json:"conditions"`
+			Rules []apiRule `json:"rules"`
+		}
+		if err := g.get(ctx, fmt.Sprintf("/rulesets/%d?includes_parents=true", entry.ID), &ruleset); err != nil {
+			return nil, fmt.Errorf("rule set %d: %w", entry.ID, err)
+		}
+		if !coversVersionTags(ruleset.Conditions.RefName.Include, ruleset.Conditions.RefName.Exclude) {
+			continue
+		}
+		for _, rule := range ruleset.Rules {
+			rules = append(rules, rule.rule(entry.ID, ruleset.Source))
+		}
+	}
+	return rules, nil
+}
+
+// coversVersionTags reports whether a rule set that applies to the refs that include names and not to those that exclude
+// names can apply to the tag of a version, v<version>: GitHub matches the patterns against the whole name, as refs/tags/v*,
+// and ~ALL is every ref. It is on the side of reporting: a pattern that starts as a version could.
+func coversVersionTags(include, exclude []string) bool {
+	if slices.ContainsFunc(exclude, func(pattern string) bool {
+		return pattern == "~ALL" || pattern == "refs/tags/*" || pattern == "refs/tags/v*"
+	}) {
+		return false
+	}
+	return slices.ContainsFunc(include, func(pattern string) bool {
+		name, ofTags := strings.CutPrefix(pattern, "refs/tags/")
+		return pattern == "~ALL" || ofTags && name != "" && strings.ContainsRune("v*?[{", rune(name[0]))
+	})
 }
 
 // BranchProtection reads GET /repos/{owner}/{repo}/branches/{branch}, which says whether the branch has a classic protection

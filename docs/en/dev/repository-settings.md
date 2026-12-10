@@ -16,12 +16,13 @@ The release relies on two things:
   reviewers: a run of the release stops before `sign-windows`, the job that reads the
   secrets of the release and signs, until a reviewer approves it, and the publishing
   follows without a second approval.
-- **The push of the version commit.** The `publish` job pushes the commit that sets
-  the version to `main` with the token of the workflow (`GITHUB_TOKEN`, which pushes as
-  the GitHub Actions app), and then the tag `v<version>`. The push is a fast-forward of
-  `main` by one new commit, which no pull request brings, no check has run on and
-  nobody signed: a rule of `main` that asks for one of these refuses it, and the
-  release stops after everything is signed.
+- **The push of the version commit and of its tag.** The `publish` job pushes the
+  commit that sets the version to `main` with the token of the workflow (`GITHUB_TOKEN`,
+  which pushes as the GitHub Actions app), and then the tag `v<version>`. The push is a
+  fast-forward of `main` by one new commit, which no pull request brings, no check has
+  run on and nobody signed: a rule of `main` that asks for one of these refuses it, and
+  so does a rule of the tags that restricts who creates them or asks for one of these,
+  and the release stops after everything is signed.
 
 `vfxtool check-settings` reads the settings and compares them with this record, and
 [`settings.yml`](../../../.github/workflows/settings.yml) runs it every Monday and
@@ -30,8 +31,9 @@ which can read these settings and change none. It reports a setting that differs
 the record whichever way it differs, stricter or looser, so that every change shows as
 a failed run, and the setting goes back or this record changes with it. It reports
 apart what would break the release whatever the record says: a run that waits for no
-approval, and a rule or a protection of `main` that refuses the version commit. A pull
-request cannot change a setting, so the workflow does not run on one.
+approval, and a rule or a protection of `main`, or a rule of the tags of the versions,
+that refuses what `publish` pushes. A pull request cannot change a setting, so the
+workflow does not run on one.
 
 ## The environment of the release
 
@@ -91,6 +93,24 @@ The check cannot see who may bypass a rule set, which GitHub shows to administra
 alone. Should `main` get a protection, make it a rule set, which the check reads, not a
 classic protection.
 
+## The tags of the versions
+
+No rule set applies to the tags of the versions, `v*` (Settings, Rules, Rulesets, the
+rule sets of tags of the repository and of the organization): the release pushes the tag
+`v<version>` after the version commit, and nothing may refuse it. The API lists the
+rules that apply to a branch, not those of a tag, so the check reads the rule sets of
+tags (`GET /repos/{owner}/{repo}/rulesets?targets=tag`) and each that is active
+(`GET /repos/{owner}/{repo}/rulesets/{id}`), and takes those whose names could include a
+version tag. A rule of one is a drift from this record, and what it does to the push of
+the tag says whether it breaks the release as well:
+
+- a rule that restricts updates or deletions, blocks force pushes or requires a linear
+  history lets the new tag through;
+- a rule that restricts creations, or requires status checks, a deployment or signed
+  commits, refuses it;
+- a rule that restricts the names of tags or the metadata of commits refuses it or not
+  by what it is set to, and so does a rule that the check does not know.
+
 ## The rules of agents
 
 An agent that works in the repository with [OpenCode](https://opencode.ai) is held by
@@ -110,7 +130,8 @@ go -C shared/tooling run ./cmd/vfxtool check-settings
 ```
 
 The settings of a public repository can be read without a token. GitHub answers 60
-requests in an hour to a computer without one, and the check makes four: with
+requests in an hour to a computer without one, and the check makes five, and one
+more for each active rule set of tags: with
 `GH_TOKEN` set, it sends the token, and the limit is that of the token.
 `--repository OWNER/NAME` checks another repository (by default `GITHUB_REPOSITORY`,
 or `version-fox/vfox-plus`). The record that the check holds GitHub to is

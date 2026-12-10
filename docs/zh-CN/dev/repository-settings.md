@@ -7,9 +7,9 @@
 发布依赖两件事：
 
 - **`release` 环境里的一次批准。** 这个环境设有必需的审核者（required reviewers）：发布的运行在 `sign-windows`（读取发布的 secret 并签名的任务）之前停下，直到一位审核者批准；发布随后进行，不再等第二次批准。
-- **版本提交的推送。** `publish` 任务用工作流的令牌（`GITHUB_TOKEN`，以 GitHub Actions 应用的身份推送）把设置版本的提交推到 `main`，然后推送标签 `v<版本>`。这次推送把 `main` 快进一个新提交，这个提交不经任何 Pull Request、没有跑过任何检查、也没有签名：`main` 上要求其中任何一样的规则都会拒绝它，发布就会在一切签好之后停下。
+- **版本提交及其标签的推送。** `publish` 任务用工作流的令牌（`GITHUB_TOKEN`，以 GitHub Actions 应用的身份推送）把设置版本的提交推到 `main`，然后推送标签 `v<版本>`。这次推送把 `main` 快进一个新提交，这个提交不经任何 Pull Request、没有跑过任何检查、也没有签名：`main` 上要求其中任何一样的规则都会拒绝它，限制谁能创建标签、或要求其中任何一样的标签规则也会拒绝标签，发布就会在一切签好之后停下。
 
-`vfxtool check-settings` 读取这些设置并与本记录对照，[`settings.yml`](../../../.github/workflows/settings.yml) 每周一运行它，也可以手动发起。它用 GET 请求和本次运行的令牌读取：这个令牌能读这些设置，却一项也改不了。设置与记录不符时，无论是更严还是更松，它都报告，于是每次改动都会显示为一次失败的运行：要么把设置改回去，要么让本记录随之改动。它还单独报告无论记录怎么写都会让发布失败的情况：运行不等任何批准，以及 `main` 上会拒绝版本提交的规则或保护。Pull Request 改不了设置，所以这个工作流不在 Pull Request 上运行。
+`vfxtool check-settings` 读取这些设置并与本记录对照，[`settings.yml`](../../../.github/workflows/settings.yml) 每周一运行它，也可以手动发起。它用 GET 请求和本次运行的令牌读取：这个令牌能读这些设置，却一项也改不了。设置与记录不符时，无论是更严还是更松，它都报告，于是每次改动都会显示为一次失败的运行：要么把设置改回去，要么让本记录随之改动。它还单独报告无论记录怎么写都会让发布失败的情况：运行不等任何批准，以及 `main` 上的规则或保护、版本标签上的规则拒绝 `publish` 推送的内容。Pull Request 改不了设置，所以这个工作流不在 Pull Request 上运行。
 
 ## 发布的环境
 
@@ -38,6 +38,14 @@
 
 谁可以绕过一个规则集，检查看不到：GitHub 只把这一点展示给管理员。如果 `main` 将来要加保护，请用检查读得到的规则集，而不要用经典保护。
 
+## 版本标签
+
+没有任何规则集作用于版本标签 `v*`（Settings、Rules、Rulesets，仓库与组织里针对标签的规则集）：发布在版本提交之后推送标签 `v<版本>`，不能有任何东西拒绝它。API 只列出作用于分支的规则，不列出作用于标签的规则，因此检查读取针对标签的规则集（`GET /repos/{owner}/{repo}/rulesets?targets=tag`）以及其中处于启用状态的每一个（`GET /repos/{owner}/{repo}/rulesets/{id}`），取其中名称范围可能包含版本标签的那些。其中的任何规则都是与本记录的偏差，而它对标签推送做什么，决定它是否也会让发布失败：
+
+- 限制更新或删除、禁止强推、要求线性历史的规则放行新标签；
+- 限制创建，或要求状态检查、部署、签名提交的规则拒绝它；
+- 限制标签名或提交元数据的规则是否拒绝取决于它的设置，检查不认识的规则也一样。
+
 ## 智能体的规则
 
 在仓库里用 [OpenCode](https://opencode.ai) 工作的智能体受 [`opencode.jsonc`](../../../opencode.jsonc) 约束，这个文件就在仓库里，并在仓库里测试：它让智能体推送自己的分支、开 Pull Request 并在上面评论，而拒绝强推、删除、推到 `main` 或推送标签的推送，无论用户自己的规则如何。vfxtool 的一个测试按 OpenCode 的方式读取这些规则，并用它们应当允许与拒绝的命令来约束它们。模式无法穷尽一条命令的所有写法，而 `main` 上没有规则集来拒绝模式放过的推送：GitHub 把智能体的推送当作它所用凭据的那个人的推送。
@@ -48,4 +56,4 @@
 go -C shared/tooling run ./cmd/vfxtool check-settings
 ```
 
-公开仓库的设置不用令牌也能读。没有令牌时，GitHub 对一台计算机每小时只回答 60 个请求，而检查要发四个；设置了 `GH_TOKEN` 时，检查会带上这个令牌，限额就是令牌的限额。`--repository OWNER/NAME` 检查另一个仓库（默认是 `GITHUB_REPOSITORY`，或 `version-fox/vfox-plus`）。检查用来对照 GitHub 的记录是 `ReleaseSettings`（[`shared/tooling/internal/release/settings.go`](../../../shared/tooling/internal/release/settings.go)），它随本文一起改。
+公开仓库的设置不用令牌也能读。没有令牌时，GitHub 对一台计算机每小时只回答 60 个请求，而检查要发五个请求，每个生效的标签规则集再加一个；设置了 `GH_TOKEN` 时，检查会带上这个令牌，限额就是令牌的限额。`--repository OWNER/NAME` 检查另一个仓库（默认是 `GITHUB_REPOSITORY`，或 `version-fox/vfox-plus`）。检查用来对照 GitHub 的记录是 `ReleaseSettings`（[`shared/tooling/internal/release/settings.go`](../../../shared/tooling/internal/release/settings.go)），它随本文一起改。

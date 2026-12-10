@@ -17,6 +17,7 @@ package release
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -62,7 +63,29 @@ const (
 	refsPath        = "/repos/version-fox/vfox-plus/environments/release/deployment-branch-policies?per_page=100"
 	rulesPath       = "/repos/version-fox/vfox-plus/rules/branches/main?per_page=100"
 	branchPath      = "/repos/version-fox/vfox-plus/branches/main"
+	tagSetsPath     = "/repos/version-fox/vfox-plus/rulesets?targets=tag&includes_parents=true&per_page=100"
 )
+
+// tagSet is the answers of GitHub for the rule sets of tags: the list of them, with how each is enforced, and each of them
+// that is enforced, with its rules and the names that it applies to.
+func tagSet(answers map[string]string, sets ...string) {
+	listed := make([]string, len(sets))
+	for i, set := range sets {
+		id := 7 + i
+		enforcement, rest, _ := strings.Cut(set, " ")
+		listed[i] = fmt.Sprintf(`{"id": %d, "target": "tag", "enforcement": %q}`, id, enforcement)
+		if enforcement == "active" {
+			answers[fmt.Sprintf("/repos/version-fox/vfox-plus/rulesets/%d?includes_parents=true", id)] = rest
+		}
+	}
+	answers[tagSetsPath] = "[" + strings.Join(listed, ",") + "]"
+}
+
+// ofTags is the rule set of source that has rules for the names that include names, and not for those that exclude names.
+func ofTags(source, include, exclude, rules string) string {
+	return fmt.Sprintf(`{"source": %q, "target": "tag", "conditions": {"ref_name": {"include": [%s], "exclude": [%s]}}, "rules": [%s]}`,
+		source, include, exclude, rules)
+}
 
 // reviewersRule is the approval of the environment of the release, as the API of GitHub says it.
 const reviewersRule = `{"id": 2, "type": "required_reviewers", "prevent_self_review": false, "reviewers": [
@@ -79,9 +102,10 @@ func settingsAsTheyMustBe() map[string]string {
 		environmentPath: `{"id": 1, "name": "release", "can_admins_bypass": true,
 			"protection_rules": [` + reviewersRule + `, {"id": 3, "type": "branch_policy"}],
 			"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}`,
-		refsPath:   `{"total_count": 2, "branch_policies": [{"id": 1, "name": "main", "type": "branch"}, {"id": 2, "name": "v*", "type": "tag"}]}`,
-		rulesPath:  `[]`,
-		branchPath: unprotected,
+		refsPath:    `{"total_count": 2, "branch_policies": [{"id": 1, "name": "main", "type": "branch"}, {"id": 2, "name": "v*", "type": "tag"}]}`,
+		rulesPath:   `[]`,
+		branchPath:  unprotected,
+		tagSetsPath: `[]`,
 	}
 }
 
@@ -107,11 +131,11 @@ func TestTheSettingsAsTheyMustBeHold(t *testing.T) {
 	if len(report.Drifts) > 0 || len(report.Breaks) > 0 {
 		t.Errorf("drifts %q and breaks %q of the settings as they must be", report.Drifts, report.Breaks)
 	}
-	if len(report.Holds) != 6 {
-		t.Errorf("holds %d settings, want 6 (self-review, the approval, the bypass, the refs, no rule set, no protection): %q",
-			len(report.Holds), report.Holds)
+	if len(report.Holds) != 7 {
+		t.Errorf("holds %d settings, want 7 (self-review, the approval, the bypass, the refs, no rule set of main, no protection, "+
+			"no rule set of the tags): %q", len(report.Holds), report.Holds)
 	}
-	want := []string{"GET " + environmentPath, "GET " + refsPath, "GET " + rulesPath, "GET " + branchPath}
+	want := []string{"GET " + environmentPath, "GET " + refsPath, "GET " + rulesPath, "GET " + branchPath, "GET " + tagSetsPath}
 	if !slices.Equal(api.requests, want) {
 		t.Errorf("requests %q, want %q", api.requests, want)
 	}
@@ -229,6 +253,33 @@ func TestEachSettingThatDiffersIsReported(t *testing.T) {
 		}, record: func(record *Settings) { record.BranchRules = []string{"required_signatures"} },
 			breaks: []string{"Require signed commits (required_signatures), of rule set 7 of version-fox/vfox-plus, refuses the version commit " +
 				"that publish pushes to main with the token of its run: nobody signed the commit"}},
+
+		// The tags of the versions, which publish pushes: the record has no rule set of them.
+		{name: "rule sets that keep a tag from being moved or deleted", change: func(answers map[string]string) {
+			tagSet(answers, "active "+ofTags("version-fox", `"~ALL"`, ``, `{"type": "deletion"}, {"type": "non_fast_forward"}, {"type": "update"}`))
+		}, drifts: []string{
+			"the tags of the versions have Restrict deletions (deletion), of rule set 7 of version-fox, which the record does not have",
+			"the tags of the versions have Block force pushes (non_fast_forward), of rule set 7 of version-fox, which the record does not have",
+			"the tags of the versions have Restrict updates (update), of rule set 7 of version-fox, which the record does not have"}},
+		{name: "a rule set that restricts who creates the tag of a version", change: func(answers map[string]string) {
+			tagSet(answers, "active "+ofTags("version-fox/vfox-plus", `"refs/tags/v*"`, ``, `{"type": "creation"}`))
+		}, drifts: []string{"the tags of the versions have Restrict creations (creation), of rule set 7 of version-fox/vfox-plus, which the record does not have"},
+			breaks: []string{"Restrict creations (creation), of rule set 7 of version-fox/vfox-plus, refuses the tag of the version that publish pushes " +
+				"with the token of its run: only those whom the rule set lets bypass it create such a tag"}},
+		{name: "a rule set that requires a deployment and one that restricts tag names", change: func(answers map[string]string) {
+			tagSet(answers,
+				"active "+ofTags("version-fox/vfox-plus", `"refs/tags/*"`, ``, `{"type": "required_deployments"}`),
+				"active "+ofTags("version-fox/vfox-plus", `"refs/tags/v1.*"`, ``, `{"type": "tag_name_pattern"}`))
+		}, drifts: []string{"(required_deployments), of rule set 7 of", "(tag_name_pattern), of rule set 8 of"},
+			breaks: []string{"(required_deployments), of rule set 7 of version-fox/vfox-plus, refuses the tag",
+				"(tag_name_pattern), of rule set 8 of version-fox/vfox-plus, can refuse the tag"}},
+		{name: "rule sets of tags that are not enforced, or are not of the tags of the versions", change: func(answers map[string]string) {
+			tagSet(answers,
+				"disabled "+ofTags("version-fox/vfox-plus", `"~ALL"`, ``, `{"type": "creation"}`),
+				"evaluate "+ofTags("version-fox/vfox-plus", `"~ALL"`, ``, `{"type": "creation"}`),
+				"active "+ofTags("version-fox/vfox-plus", `"refs/tags/nightly*", "refs/tags/sandbox/*"`, ``, `{"type": "creation"}`),
+				"active "+ofTags("version-fox/vfox-plus", `"~ALL"`, `"refs/tags/v*"`, `{"type": "required_signatures"}`))
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			answers := settingsAsTheyMustBe()
@@ -289,7 +340,8 @@ func TestTheSettingsAsGitHubSaidThemHold(t *testing.T) {
 			"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}`,
 		refsPath: `{"total_count":2,"branch_policies":[{"id":66723513,"node_id":"MDE2OkdhdGVCcmFuY2hQb2xpY3k2NjcyMzUxMw==","name":"main","type":"branch"},
 			{"id":66723716,"node_id":"MDE2OkdhdGVCcmFuY2hQb2xpY3k2NjcyMzcxNg==","name":"v*","type":"tag"}]}`,
-		rulesPath: `[]`,
+		rulesPath:   `[]`,
+		tagSetsPath: `[]`,
 		branchPath: `{"name":"main","commit":{"sha":"b0a52d95a09c681461e937223da74f85f42fa33d"},"protected":false,
 			"protection":{"enabled":false,"required_status_checks":{"enforcement_level":"off","contexts":[],"checks":[]}},
 			"protection_url":"https://api.github.com/repos/version-fox/vfox-plus/branches/main/protection"}`,
@@ -301,8 +353,8 @@ func TestTheSettingsAsGitHubSaidThemHold(t *testing.T) {
 	if len(report.Drifts) > 0 || len(report.Breaks) > 0 {
 		t.Errorf("drifts:\n%s\nbreaks:\n%s", strings.Join(report.Drifts, "\n"), strings.Join(report.Breaks, "\n"))
 	}
-	if len(report.Holds) != 6 {
-		t.Errorf("holds %q, want the six settings of the record", report.Holds)
+	if len(report.Holds) != 7 {
+		t.Errorf("holds %q, want the seven settings of the record", report.Holds)
 	}
 }
 
@@ -350,6 +402,9 @@ func TestReleaseSettingsAreThoseOfTheDocument(t *testing.T) {
 	if len(ReleaseSettings.BranchRules) == 0 != strings.Contains(document, "`main` has no rule set") {
 		t.Errorf("ReleaseSettings has the rules %q of main, and the document says otherwise", ReleaseSettings.BranchRules)
 	}
+	if len(ReleaseSettings.TagRules) == 0 != strings.Contains(document, "No rule set applies to the tags of the versions") {
+		t.Errorf("ReleaseSettings has the rules %q of the tags, and the document says otherwise", ReleaseSettings.TagRules)
+	}
 	if ReleaseSettings.BranchProtection == strings.Contains(document, "no classic branch protection") {
 		t.Errorf("ReleaseSettings says %t of the classic protection of main, and the document otherwise", ReleaseSettings.BranchProtection)
 	}
@@ -377,6 +432,16 @@ func TestTheSettingsAreReadWithTheTokenAndAFailureIsAnError(t *testing.T) {
 	answers[refsPath] = `{"total_count": 101, "branch_policies": [{"name": "main", "type": "branch"}]}`
 	if _, err := checkSettingsOf(t, &settingsAPI{answers: answers}, "", ReleaseSettings); err == nil || !strings.Contains(err.Error(), "more than one page") {
 		t.Errorf("101 refs on one page: err = %v", err)
+	}
+	answers = settingsAsTheyMustBe()
+	answers[tagSetsPath] = `[{"id": 7, "enforcement": "active"}]`
+	if _, err := checkSettingsOf(t, &settingsAPI{answers: answers}, "", ReleaseSettings); err == nil ||
+		err.Error() != "the rules of the tags of the versions: rule set 7: not found" {
+		t.Errorf("a rule set that cannot be read: err = %v", err)
+	}
+	answers[tagSetsPath] = "[" + strings.Repeat(`{"id": 7, "enforcement": "disabled"},`, 99) + `{"id": 7, "enforcement": "disabled"}]`
+	if _, err := checkSettingsOf(t, &settingsAPI{answers: answers}, "", ReleaseSettings); err == nil || !strings.Contains(err.Error(), "more than one page") {
+		t.Errorf("100 rule sets of tags on one page: err = %v", err)
 	}
 	answers = settingsAsTheyMustBe()
 	delete(answers, branchPath)
@@ -425,7 +490,7 @@ func TestCheckSettingsRun(t *testing.T) {
 				t.Fatalf("err = %v, want an error %t\n%s%s", err, c.said != nil, stdout.text, stderr)
 			}
 			if err == nil {
-				if !strings.Contains(stdout.text, "are as docs/en/dev/repository-settings.md says") || strings.Count(stdout.text, "holds: ") != 6 {
+				if !strings.Contains(stdout.text, "are as docs/en/dev/repository-settings.md says") || strings.Count(stdout.text, "holds: ") != 7 {
 					t.Errorf("said:\n%s", stdout.text)
 				}
 				return
