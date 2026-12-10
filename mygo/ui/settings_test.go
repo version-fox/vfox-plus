@@ -18,6 +18,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -564,5 +565,65 @@ func TestTheControlsOfTheSettingsOfVfoxFollowTheLanguage(t *testing.T) {
 		if name := zh.T(key, nil); !has(name) {
 			t.Errorf("no control %q in Chinese", name)
 		}
+	}
+}
+
+// A value of vfox's configuration that is reset with the keyboard leaves the keyboard on what it was: on the field of a
+// value, whose button goes with the value, and on the button of a list, which goes once the keyboard leaves it.
+func TestResettingASettingOfVfoxKeepsTheKeyboardThere(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	list := testsupport.FixtureOutput("config-list", 0)
+	list.Stdout = strings.Replace(list.Stdout, "path.preserve = []", "path.preserve = [/opt/corp/bin]", 1)
+	var unset sync.Map
+	runner.OnDynamic("config --list", func() core.ProcessOutput {
+		out := list
+		for key, value := range map[string]string{"cache.availableHookDuration": "12h", "path.preserve": "[/opt/corp/bin]"} {
+			if _, ok := unset.Load(key); ok {
+				out.Stdout = strings.Replace(out.Stdout, key+" = "+value, key+" = ", 1)
+			}
+		}
+		return out
+	})
+	for _, key := range []string{"cache.availableHookDuration", "path.preserve"} {
+		runner.OnDynamic("config --unset "+key, func() core.ProcessOutput {
+			unset.Store(key, true)
+			return core.ProcessOutput{}
+		})
+	}
+	ta := tallSettings(t, runner)
+	reset := func(scope string) *kit.Node {
+		t.Helper()
+		for _, n := range ta.nodes() {
+			if n.Role == kit.RoleButton && n.Name == "Reset to default" && n.Scope == scope {
+				return n
+			}
+		}
+		t.Fatalf("no button that resets %q: %q", scope, ta.texts())
+		return nil
+	}
+	press := func(button *kit.Node) {
+		button.El.Focus()
+		ta.settle()
+		ta.tester.Key(0, mui.KeyEnter)
+		ta.settle()
+		ta.settle()
+	}
+	press(reset("Cache version lists for"))
+	if !slices.ContainsFunc(ta.nodes(), func(n *kit.Node) bool {
+		return n.Role == kit.RoleInput && n.Scope == "Cache version lists for" && n.El.Valid() && n.El.Focused()
+	}) {
+		t.Error("the keyboard is not on the field of the value that was reset")
+	}
+	button := reset("Directories kept in front")
+	press(button)
+	ta.until("the list to be reset", func() bool { return len(runner.Calls("config --unset path.preserve")) == 1 })
+	ta.settle()
+	if !button.El.Valid() || !button.El.Focused() {
+		t.Errorf("the button of the list is there: %v, and has the keyboard: %v", button.El.Valid(), button.El.Valid() && button.El.Focused())
+	}
+	ta.tester.Key(0, mui.KeyTab)
+	ta.settle()
+	if button.El.Valid() {
+		t.Error("the button of a list that has nothing to reset stays after the keyboard left it")
 	}
 }

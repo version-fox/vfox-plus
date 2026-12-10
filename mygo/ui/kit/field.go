@@ -52,6 +52,9 @@ type TextFieldSpec struct {
 	LeadingIcon string
 	// Trailing builds what is at the end of the field, such as an icon button, once, as the field is made.
 	Trailing func()
+	// Ready is given the input once, as the field is made, for what hands the keyboard focus to it, as a button of the
+	// field that goes with what it does.
+	Ready func(input ui.Element)
 	// Lines is the number of lines the field shows at least; 1 for a field with
 	// a single line. It is read as the field is made, as MaxLines, Monospace, Dense, AutoFocus and Keyboard are.
 	Lines int
@@ -280,6 +283,9 @@ func TextField[F TextFieldValue](k Ctx, spec F) ui.Element {
 				}
 				size := input.Size()
 				ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) { lineWidth.Set(w) })
+				if first.Ready != nil {
+					first.Ready(input)
+				}
 				// A field that has the focus keeps it while it is unavailable, as a button does (press), and is read only.
 				input.Label(name).Disabled(func() bool { return f().Disabled && !input.Focused() }).
 					AccessDisabled(func() bool { return f().Disabled }).Style(s.MinWidth(0))
@@ -490,6 +496,11 @@ func SearchBar[B SearchBarValue](k Ctx, spec B) ui.Element {
 				return IconButtonSpec{
 					ID: "clear", Icon: "close", Tooltip: b().ClearTooltip,
 					OnClick: func() {
+						// The button goes with the text: where the keyboard is on it, it goes to the field first. A press
+						// leaves it where it is, so that a phone whose keyboard is away does not bring it back.
+						if box.FocusWithin() {
+							input.Focus()
+						}
 						text.Set("")
 						change("")
 					},

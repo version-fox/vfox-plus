@@ -2081,3 +2081,25 @@ func TestAViewOfASharedAxisComesFromItsOwnSide(t *testing.T) {
 		t.Errorf("the list comes back from %v, and rests at %v: not from the start", got, rest)
 	}
 }
+
+// The button that clears a search goes with the text: the keyboard that was on it goes to the field, and not nowhere.
+func TestTheKeyboardGoesBackToTheSearchThatItCleared(t *testing.T) {
+	h := newTested(t, 400, 200, func(k Ctx) {
+		SearchBar(k, SearchBarSpec{ID: "search", Hint: "Search plugins", ClearTooltip: "Clear the search"})
+	})
+	if err := h.tester.Focus("Search plugins"); err != nil {
+		t.Fatal(err)
+	}
+	h.tester.Type("go")
+	h.tester.Advance(time.Second)
+	h.tester.Key(0, ui.KeyTab)
+	h.tester.Advance(time.Second)
+	if !h.tester.Focused("Clear the search") {
+		t.Fatal("the key Tab does not go to the button that clears")
+	}
+	h.tester.Key(0, ui.KeyEnter)
+	h.tester.Advance(time.Second)
+	if !h.tester.Focused("Search plugins") {
+		t.Error("the keyboard is not on the search after it cleared it")
+	}
+}

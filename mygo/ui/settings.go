@@ -777,12 +777,14 @@ func (a *App) configChoice(k kit.Ctx, model *state.EnvModel, key, title string, 
 	}
 }
 
-// configField is what a text field of the configuration remembers: the value of
-// the key that the field shows, the one that was saved last, and the text, which the field makes.
+// configField is what a setting of the configuration remembers. A text field: the value of the key that the field shows,
+// the one that was saved last, and the text, which the field makes. A list, which is only reset: whether its button was
+// pressed and still has the keyboard.
 type configField struct {
 	stored, saved string
 	known         bool
 	text          *mui.Signal[string]
+	resetting     *mui.Signal[bool]
 }
 
 // configFor is what the text field of the key remembers.
@@ -842,6 +844,8 @@ func (a *App) configText(
 			save(text)
 		}
 	}
+	// The input of the field, which the button that resets the value hands the keyboard to, as it goes with the value.
+	var input mui.Element
 	return kit.ListItemSpec{
 		ID: key, Title: title(), Subtitle: help, Wrap: a.wideSettingsWrap(),
 		Leading: configLeading(k, iconName),
@@ -859,7 +863,7 @@ func (a *App) configText(
 			kit.TextField(k, func() kit.TextFieldSpec {
 				return kit.TextFieldSpec{
 					ID: key + ".field", Hint: hint(), Text: memory.text, Dense: true, Disabled: store.Get().Saving[key],
-					OnSubmit: save, OnBlur: leave,
+					OnSubmit: save, OnBlur: leave, Ready: func(el mui.Element) { input = el },
 					Trailing: func() {
 						mui.DynamicOn(func() int {
 							switch {
@@ -881,8 +885,12 @@ func (a *App) configText(
 									}}
 								})
 							case 2:
-								kit.IconButton(k, func() kit.IconButtonSpec {
+								var reset mui.Element
+								reset = kit.IconButton(k, func() kit.IconButtonSpec {
 									return kit.IconButtonSpec{ID: key + ".reset", Icon: "close", Tooltip: a.T("actionReset"), Size: 32, OnClick: func() {
+										if reset.Focused() {
+											input.Focus()
+										}
 										memory.text.Set("")
 										save("")
 									}}
@@ -910,12 +918,30 @@ func (a *App) configList(k kit.Ctx, model *state.EnvModel, key, title, iconName 
 		ID: key, Title: title, Subtitle: subtitle, SubtitleLines: 4, Wrap: a.wideSettingsWrap(),
 		Leading: configLeading(k, iconName),
 	}
-	if value != "" && value != "[]" {
+	memory := a.configFor(key)
+	if memory.resetting == nil {
+		memory.resetting = mui.NewSignal(false)
+	}
+	empty := func() bool {
+		value := store.Get().valueFor(key)
+		return value == "" || value == "[]"
+	}
+	// The button is there while the list has something to reset, and once pressed until the focus leaves it, so that the
+	// keyboard is not left nowhere as the list empties.
+	if !empty() || memory.resetting.Get() {
 		item.Trailing = func() {
-			kit.Button(k, func() kit.ButtonSpec {
+			button := kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
-					ID: key + ".reset", Kind: kit.TextButton, Label: a.T("actionReset"), Disabled: store.Get().Saving[key],
-					OnClick: func() { a.saveConfig(func() error { return config.Reset(key) }, nil) },
+					ID: key + ".reset", Kind: kit.TextButton, Label: a.T("actionReset"), Disabled: empty() || store.Get().Saving[key],
+					OnClick: func() {
+						memory.resetting.Set(true)
+						a.saveConfig(func() error { return config.Reset(key) }, nil)
+					},
+				}
+			})
+			button.OnFocus(func(on bool) {
+				if !on {
+					memory.resetting.Set(false)
 				}
 			})
 		}
