@@ -390,7 +390,7 @@ func TestUnmappingTheFilesKeepsWhatWasSwappedOut(t *testing.T) {
 	if err := os.WriteFile(path, bytes.Repeat([]byte{'f'}, 4*page), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	file, err := os.Open(path)
+	file, err := os.Open(path) //nolint:gosec // The file of the test.
 	if err != nil {
 		t.Fatal(err)
 	}
