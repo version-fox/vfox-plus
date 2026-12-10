@@ -60,7 +60,7 @@
 
 | 总览 | 项目 | 工具链 | 设置 |
 | --- | --- | --- | --- |
-| ![手机端 App 的总览](https://basepic.com/xvYcxBQe/android-overview.png) | ![手机端 App 的项目页](https://basepic.com/sfvvYZYT/android-projects.png) | ![手机端 App 的工具链](https://basepic.com/Z9zTFB9j/android-toolchain.png) | ![手机端 App 的设置](https://basepic.com/PxeXfE9B/android-settings.png) |
+| ![手机端 App 的总览](https://basepic.com/V7BAzcWd/android-overview.png) | ![手机端 App 的项目页](https://basepic.com/sfvvYZYT/android-projects.png) | ![手机端 App 的工具链](https://basepic.com/Z9zTFB9j/android-toolchain.png) | ![手机端 App 的设置](https://basepic.com/PxeXfE9B/android-settings.png) |
 
 电脑或它的发行版、容器、主机上没有 vfox、vfox 无法运行或低于 1.1.0 时，App 提供**安装 vfox**（Install vfox）或
 **更新 vfox**（Update vfox），由电脑像[桌面应用那样](using.md#找不到-vfox-时)完成（电脑上的 vfox+ 足够新时）。
@@ -151,7 +151,7 @@ App 跟随手机的深色主题；文字大小与动效跟随系统设置。
 
 | 深色主题的配对界面 | 深色主题的总览 |
 | --- | --- |
-| ![深色主题下手机端 App 的配对界面](https://basepic.com/XWTXhXAq/android-dark-pairing.png) | ![深色主题下手机端 App 的总览](https://basepic.com/XAiNg7CA/android-dark-overview.png) |
+| ![深色主题下手机端 App 的配对界面](https://basepic.com/XWTXhXAq/android-dark-pairing.png) | ![深色主题下手机端 App 的总览](https://basepic.com/MDPWJise/android-dark-overview.png) |
 
 ## 手机无法连到 PC 时
 

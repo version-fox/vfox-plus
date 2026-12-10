@@ -81,7 +81,7 @@ application shows, with the differences that
 
 | Overview | Projects | Toolchain | Settings |
 | --- | --- | --- | --- |
-| ![The overview of the phone app](https://basepic.com/xvYcxBQe/android-overview.png) | ![The projects in the phone app](https://basepic.com/sfvvYZYT/android-projects.png) | ![The toolchain in the phone app](https://basepic.com/Z9zTFB9j/android-toolchain.png) | ![The settings of the phone app](https://basepic.com/PxeXfE9B/android-settings.png) |
+| ![The overview of the phone app](https://basepic.com/V7BAzcWd/android-overview.png) | ![The projects in the phone app](https://basepic.com/sfvvYZYT/android-projects.png) | ![The toolchain in the phone app](https://basepic.com/Z9zTFB9j/android-toolchain.png) | ![The settings of the phone app](https://basepic.com/PxeXfE9B/android-settings.png) |
 
 Where the computer, or a distribution, a container or a host of it, has no vfox, one that does not work or one
 older than 1.1.0, the app offers **Install vfox** (安装 vfox) or **Update vfox** (更新 vfox), which the computer
@@ -211,7 +211,7 @@ system's settings.
 
 | The pairing page in the dark theme | The overview in the dark theme |
 | --- | --- |
-| ![The pairing page of the phone app in the dark theme](https://basepic.com/XWTXhXAq/android-dark-pairing.png) | ![The overview of the phone app in the dark theme](https://basepic.com/XAiNg7CA/android-dark-overview.png) |
+| ![The pairing page of the phone app in the dark theme](https://basepic.com/XWTXhXAq/android-dark-pairing.png) | ![The overview of the phone app in the dark theme](https://basepic.com/MDPWJise/android-dark-overview.png) |
 
 ## When the phone cannot reach the PC
 

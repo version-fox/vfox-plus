@@ -50,7 +50,7 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
 
 | 安卓 App | 它的项目 | 一个插件 |
 | --- | --- | --- |
-| ![安卓 App 的总览](https://basepic.com/xvYcxBQe/android-overview.png) | ![安卓 App 里的项目](https://basepic.com/sfvvYZYT/android-projects.png) | ![安卓 App 里插件的页面](https://basepic.com/iKak42wr/android-sdk.png) |
+| ![安卓 App 的总览](https://basepic.com/V7BAzcWd/android-overview.png) | ![安卓 App 里的项目](https://basepic.com/sfvvYZYT/android-projects.png) | ![安卓 App 里插件的页面](https://basepic.com/iKak42wr/android-sdk.png) |
 
 ## 它能做什么
 
