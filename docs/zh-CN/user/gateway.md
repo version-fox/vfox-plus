@@ -64,7 +64,7 @@ docker run --rm -p 8080:8080 -v vfox-plus-gateway:/home/vfoxplus/.config/vfox-pl
 
    | 通过网关看到的 vfox-plus 界面 | 配对之后的网关页面 |
    | --- | --- |
-   | ![浏览器里通过网关提供的 vfox-plus 界面](https://basepic.com/EwcpSBeM/gateway-zh-app.png) | ![配对之后的网关页面：vfox-plus 的地址与它信任的证书](https://basepic.com/qzfwkuze/gateway-zh-paired.png) |
+   | ![浏览器里通过网关提供的 vfox-plus 界面](https://basepic.com/rNaUwkA5/gateway-zh-app.png) | ![配对之后的网关页面：vfox-plus 的地址与它信任的证书](https://basepic.com/qzfwkuze/gateway-zh-paired.png) |
 
 网关在 vfox-plus 那里的会话和手机的一样最长一天，网关运行期间每隔几小时就续期一次。它始终是 vfox-plus 里的同一台设备：
 vfox-plus 的设置在*已配对设备*下把它列为网关。vfox-plus 退出或重新启动、网关一整天都连不上它，或者你在*设置 → 其他设备 → 已配对设备*里撤销了网关，

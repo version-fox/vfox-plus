@@ -93,7 +93,7 @@ from nothing each time the container is made.
 
    | The interface of vfox-plus, through the gateway | The page of a gateway that is paired |
    | --- | --- |
-   | ![The interface of vfox-plus in a browser, served through the gateway](https://basepic.com/UpqU5FMH/gateway-app.png) | ![The page of the gateway once it is paired: the address of vfox-plus and the certificate that it trusts](https://basepic.com/xw9KYReC/gateway-paired.png) |
+   | ![The interface of vfox-plus in a browser, served through the gateway](https://basepic.com/XaSq4gLv/gateway-app.png) | ![The page of the gateway once it is paired: the address of vfox-plus and the certificate that it trusts](https://basepic.com/xw9KYReC/gateway-paired.png) |
 
 The session of the gateway at vfox-plus lasts a day, like that of a phone, and the gateway
 renews it every few hours for as long as it runs. It stays the same device of vfox-plus all
