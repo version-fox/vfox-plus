@@ -221,15 +221,15 @@ func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
 	if interactive {
 		el, in, en = press(k, pressSpec{
 			id: first.ID, role: RoleListItem, name: name,
-			selected: func() bool { return it().Selected },
-			inert:    func() bool { spec := it(); return spec.OnClick == nil || spec.Unavailable },
-			onClick:  func() func() { return peek(it).OnClick },
+			selected:    func() bool { return it().Selected },
+			inert:       func() bool { return it().OnClick == nil },
+			onClick:     func() func() { return peek(it).OnClick },
+			unavailable: func() bool { return it().Unavailable },
 		})
 		if changes[ListItemSpec](spec) {
-			el.AccessDisabled(func() bool { return it().Unavailable })
 			ui.Effect(func() { el.TabStop(!it().Unavailable) })
 		} else if first.Unavailable {
-			el.AccessDisabled(true).TabStop(false)
+			el.TabStop(false)
 		}
 		if first.AutoFocus {
 			el.AutoFocus()

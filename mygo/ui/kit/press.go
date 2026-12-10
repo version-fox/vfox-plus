@@ -59,6 +59,9 @@ type pressSpec struct {
 	// inert says that the area reacts to nothing for now, without being disabled: it shows no state, and a click on it
 	// does nothing, but what it holds is not disabled with it.
 	inert func() bool
+	// unavailable says that the area cannot be pressed for now, as inert does, and that assistive technology and the
+	// census are told so, as of a disabled one; what it holds is not disabled with it, and it keeps the focus.
+	unavailable func() bool
 	// onClick gives what a click on the area does, by a pointer, the keyboard or assistive technology: the latest that
 	// the spec of its component gives, as it is clicked.
 	onClick func() func()
@@ -92,6 +95,9 @@ func press(k Ctx, spec pressSpec) (ui.Element, *interaction, *entry) {
 	if spec.inert == nil {
 		spec.inert = never
 	}
+	if spec.unavailable == nil {
+		spec.unavailable = never
+	}
 	name := func() string {
 		if n := spec.name(); n != "" {
 			return n
@@ -102,17 +108,18 @@ func press(k Ctx, spec pressSpec) (ui.Element, *interaction, *entry) {
 	if hasKey(spec.id) {
 		el.Key(spec.id)
 	}
-	disabled, inert := spec.disabled, spec.inert
-	in := &interaction{el: el, hovered: ui.NewSignal(false), pressed: ui.NewSignal(false), disabled: func() bool { return disabled() || inert() }}
+	disabled, inert, unavailable := spec.disabled, spec.inert, spec.unavailable
+	off := func() bool { return disabled() || unavailable() }
+	in := &interaction{el: el, hovered: ui.NewSignal(false), pressed: ui.NewSignal(false), disabled: func() bool { return off() || inert() }}
 	// mygo takes the keyboard focus from an element as it is disabled, and does not give it back, as where a button is
 	// disabled while what it started runs: an element that has the focus keeps it while it is unavailable, ignoring what is
 	// done to it, and is disabled once the focus leaves it.
-	el.Label(name).Disabled(func() bool { return disabled() && !el.Focused() }).AccessDisabled(disabled).
+	el.Label(name).Disabled(func() bool { return disabled() && !el.Focused() }).AccessDisabled(off).
 		OnHover(func(on bool) { in.hovered.Set(on) }).
 		OnPress(func(down bool) { in.pressed.Set(down) })
 	if spec.onClick != nil {
 		el.OnClick(func() {
-			if ui.Untrack(inert) || ui.Untrack(disabled) {
+			if ui.Untrack(inert) || ui.Untrack(off) {
 				return
 			}
 			if click := spec.onClick(); click != nil {
@@ -122,7 +129,7 @@ func press(k Ctx, spec pressSpec) (ui.Element, *interaction, *entry) {
 	}
 	en := k.register(el, Node{Role: spec.role, Tooltip: ui.Untrack(spec.tooltip)}, liveNode{
 		name: name, selected: spec.selected,
-		enabled: func() bool { return !spec.disabled() },
+		enabled: func() bool { return !off() },
 	})
 	tooltipOf(k, el, func() string {
 		if spec.disabled() {
