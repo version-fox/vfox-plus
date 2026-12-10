@@ -91,6 +91,7 @@ on:
       - shared/tooling/internal/appicon/**
       - shared/packaging/**
       - shared/scripts/android-build.sh
+      - shared/scripts/android-packages.sh
       - shared/scripts/maven-central-mirror.gradle
       # The actions of the repository that the build job runs.
       - .github/actions/build-vfxtool/**
@@ -338,9 +339,10 @@ jobs:
       - name: Set up the Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          # The default package list still names the `tools` package, which
-          # Google removed; install only what the build needs.
-          packages: platform-tools platforms;android-${{ env.ANDROID_SDK_PLATFORM }} build-tools;${{ env.ANDROID_SDK_BUILD_TOOLS }} build-tools;${{ env.ANDROID_GRADLE_BUILD_TOOLS }} ndk;${{ env.ANDROID_NDK_VERSION }}
+          # The command line tools: the next step installs what the build needs, as phone.yml does.
+          packages: ""
+      - name: Install the packages of the Android SDK
+        run: shared/scripts/android-packages.sh platform-tools "platforms/android-$ANDROID_SDK_PLATFORM" "build-tools/$ANDROID_SDK_BUILD_TOOLS" "build-tools/$ANDROID_GRADLE_BUILD_TOOLS" "ndk/$ANDROID_NDK_VERSION"
       - name: Install the mygo CLI
         run: |
           go install "github.com/egoist/mygo/cmd/mygo@v$MYGO_VERSION"

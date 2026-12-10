@@ -117,7 +117,7 @@ jobs:
           # where a download fails.
           packages: ""
       - name: Install the packages of the Android SDK
-        run: shared/scripts/android-packages.sh platform-tools "platforms;android-$ANDROID_SDK_PLATFORM" "build-tools;$ANDROID_SDK_BUILD_TOOLS" "build-tools;$ANDROID_GRADLE_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
+        run: shared/scripts/android-packages.sh platform-tools "platforms/android-$ANDROID_SDK_PLATFORM" "build-tools/$ANDROID_SDK_BUILD_TOOLS" "build-tools/$ANDROID_GRADLE_BUILD_TOOLS" "ndk/$ANDROID_NDK_VERSION"
       - name: Install the mygo CLI
         run: |
           go install "github.com/egoist/mygo/cmd/mygo@v$MYGO_VERSION"
@@ -195,7 +195,7 @@ jobs:
           packages: ""
       - name: Install the emulator and its system image
         # The emulator runner would install them too, when they are missing, but tries once.
-        run: shared/scripts/android-packages.sh platform-tools "build-tools;$ANDROID_SDK_BUILD_TOOLS" emulator "system-images;android-$ANDROID_EMULATOR_API;$ANDROID_SYSTEM_IMAGE_TARGET;x86_64"
+        run: shared/scripts/android-packages.sh platform-tools "build-tools/$ANDROID_SDK_BUILD_TOOLS" emulator "system-images/android-$ANDROID_EMULATOR_API/$ANDROID_SYSTEM_IMAGE_TARGET/x86_64"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
