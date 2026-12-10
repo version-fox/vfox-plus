@@ -291,9 +291,9 @@ func TestTheChooserOpensOnTheChoiceInUseWithoutAKeyboard(t *testing.T) {
 // The chooser of the distributions, opened from the versions to download and closed by
 // its button, leaves the back to the pages: the system's back, as a phone hands it to the
 // window (systemBack) with the frames that the phone draws, goes back to the page of the
-// SDK, then to the tabs, and then to the overview. On an emulator it did nothing on the
-// versions: the window took its Escape, and the Back key that the router goes back with
-// never came.
+// SDK, then to the tabs, and then to the overview. Before v1.0.0-beta.10 it did nothing on
+// the versions on an emulator: the window of mygo took the Escape, and the Back key that the
+// router goes back with never came (egoist/mygo#3187).
 func TestTheSystemsBackLeavesTheVersionsOnceTheChooserCloses(t *testing.T) {
 	f := availNewComputer(t)
 	f.profiles["go"] = availGoProfile()
@@ -317,7 +317,7 @@ func TestTheSystemsBackLeavesTheVersionsOnceTheChooserCloses(t *testing.T) {
 		pages []app.Page
 		tab   app.Tab
 	}{{[]app.Page{sdk}, app.TabToolchain}, {nil, app.TabToolchain}, {nil, app.TabOverview}} {
-		systemBack(tt)
+		systemBack(root, tt)
 		phoneFrames(tt, 3*time.Second)
 		if pages, tab := root.App().Pages(), root.App().Tab(); !slices.Equal(pages, want.pages) || tab != want.tab {
 			t.Fatalf("after the system's back the pages are %v above the tab %v, want %v above %v", pages, tab, want.pages, want.tab)

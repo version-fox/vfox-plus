@@ -763,7 +763,7 @@ func TestTheSystemsBackClosesTheDialogAndLeavesTheTab(t *testing.T) {
 	if !sdkHasText(tt, "Close") {
 		t.Fatalf("the dialog is not open; the frame shows %q", tt.Texts())
 	}
-	systemBack(tt)
+	systemBack(root, tt)
 	sdkSettle(tt)
 	if sdkHasText(tt, "Close") {
 		t.Errorf("the dialog is still open after the back; the frame shows %q", tt.Texts())
@@ -771,7 +771,7 @@ func TestTheSystemsBackClosesTheDialogAndLeavesTheTab(t *testing.T) {
 	if tab := root.App().Tab(); tab != app.TabProjects {
 		t.Errorf("tab %v after the back that closed the dialog, want the projects tab", tab)
 	}
-	systemBack(tt)
+	systemBack(root, tt)
 	sdkSettle(tt)
 	if tab := root.App().Tab(); tab != app.TabOverview {
 		t.Errorf("tab %v after the next back, want the overview tab", tab)

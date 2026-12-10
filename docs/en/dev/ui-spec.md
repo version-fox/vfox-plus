@@ -1040,8 +1040,7 @@ environment of each task on a computer with more than one.
 
 The app draws its bars itself, and none of the system's screens: the page of a destination heads itself
 with its title under the status bar, and a page above the tabs has a bar with its title, a back button and
-its actions. The system's back key and its predictive back gesture go back a page; the page does not follow
-the finger in the gesture, which goes back as it ends, until egoist/mygo#3187 is fixed.
+its actions. The system's back key and its predictive back gesture go back a page.
 
 The pages above the tabs are the detail of an SDK, a task with its output, the full log of a task, and
 the pairing page. A paired phone shows nothing above the tabs, except while it checks the saved computer

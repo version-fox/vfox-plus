@@ -388,7 +388,7 @@ func TestThePageOfTheNoticesGoesBackWithTheBack(t *testing.T) {
 	if top, ok := root.App().Top(); !ok || top.Kind != app.PageNotices {
 		t.Fatalf("the page is %v (%v)", top, ok)
 	}
-	systemBack(tt)
+	systemBack(root, tt)
 	settle(tt)
 	if _, ok := root.App().Top(); ok {
 		t.Errorf("the page of the notices stays after the back of the system: %v", root.App().Pages())

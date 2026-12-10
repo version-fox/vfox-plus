@@ -210,13 +210,16 @@ func hasText(tt *ui.Tester, s string) bool {
 	return false
 }
 
-// systemBack is the back of Android as mygo hands it to the window: Escape, and the Back
-// key only where nothing took Escape. A window of mygo 1.0.0-beta.8 takes every Escape
-// that nothing in it takes, for a flyout to close on (surface.Conn.Escape,
-// egoist/mygo#3187), which the window of a tester does not: on a phone the Back key never comes, and the back is
-// Escape alone.
-func systemBack(tt *ui.Tester) {
+// systemBack is the back of Android as mygo hands it to the window: Escape, which a
+// dialog that is open takes and closes with, and only where nothing took it, the Back
+// key, which goes back a page. Before v1.0.0-beta.10 mygo took every Escape that nothing in a
+// window took, for a flyout to close on (egoist/mygo#3187), so the Back key never came.
+func systemBack(root *Root, tt *ui.Tester) {
+	taken := root.env.HasDialog()
 	tt.Key(0, ui.KeyEscape)
+	if !taken {
+		tt.Key(0, ui.KeyBack)
+	}
 }
 
 // phoneFrames draws the frames that a phone draws in d, one every 16 ms, as what moves
@@ -413,11 +416,11 @@ func TestTheSystemsBackLeavesTheOverviewTabAlone(t *testing.T) {
 // first time does, and the system's back, as Android sends it (systemBack), still goes
 // back a page at a time from the pages opened above the tabs after that: the page of an
 // SDK, its versions to download, and a task. The router is made as the tabs take the
-// place of the pairing page. Made in a DynamicOn that had run before, its keys were on
-// a group that mygo 1.0.0-beta.8 makes for that run and takes away after it (egoist/mygo#3186), whose
-// number went to the next element made, here in the page of the SDK: with that page out
-// of sight under the next one, the keys waited, nothing took the back, and on an
-// emulator the back left the app from the versions of Java.
+// place of the pairing page, by the second run of the DynamicOn of the root. Before
+// v1.0.0-beta.10 mygo made the keys of a router that such a run showed at a group that
+// the run took away (egoist/mygo#3186), whose number the next element made took, here in
+// the page of the SDK: with that page out of sight under the next one, the keys waited,
+// nothing took the back, and on an emulator the back left the app from the versions of Java.
 func TestTheSystemsBackGoesBackAPageAfterThePhonePairs(t *testing.T) {
 	root := newRoot(t)
 	tt := newTester(t, root, 480, 900)
@@ -432,7 +435,7 @@ func TestTheSystemsBackGoesBackAPageAfterThePhonePairs(t *testing.T) {
 		settle(tt)
 	}
 	for i := len(pages) - 1; i >= 0; i-- {
-		systemBack(tt)
+		systemBack(root, tt)
 		settle(tt)
 		if got := root.App().Pages(); !slices.Equal(got, pages[:i]) {
 			t.Fatalf("pages after the system's back from %v: %v, want %v", pages[i], got, pages[:i])

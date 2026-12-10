@@ -350,8 +350,3 @@ GTK 3 时，同构建 GDK 打开 OpenGL 时 Home 页 PSS 约 78 MB，不打开�
   mygo 用 `mygo build -platform android` 为应用写出安卓工程，所以 APK 由本代码构建，见[手机端打包](packaging-android.md)。
   手机经[远端协议](remote-protocol.md#手机端应用)驱动 PC 上的 vfox-plus 实例，它的屏幕遵循[设计系统](design-system.md#手机端应用)
   （见[远端前端](architecture.md#远端前端)）。
-- **手机端为 mygo 1.0.0-beta.8 的两个 bug 做了绕过。**它的根视图用 `Show` 显示配对页与标签页，因为再次运行的
-  `DynamicOn` 把它做出的快捷键记在它随后删除的组上，下一个做出的元素会拿走那个组的编号，路由器的返回就被卡住
-  （egoist/mygo#3186）。它在能返回的地方自己用 Escape 返回，因为 mygo 的窗口会把所有没人处理的 Escape 当成已处理，
-  Android 的返回键就到不了应用（egoist/mygo#3187）：预测性返回手势在结束时才返回，页面不会跟着手指滑动。
-  `phone/screens` 的测试守着这两处。

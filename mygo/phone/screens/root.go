@@ -359,17 +359,11 @@ func (r *Root) takeSaid() []string {
 // snack bars over them.
 func (r *Root) View() {
 	r.window(func(k kit.Ctx) {
-		// The pairing page and the router are the branches of a Show, which makes them in
-		// a group of its own that stays. A DynamicOn makes what it shows after its first
-		// run in a group of that run, which it takes away once the run is through (mygo
-		// 1.0.0-beta.8 still, egoist/mygo#3186): the keys of the router, made in the group that holds it, kept the
-		// number of that group, and the next element made took it. Where that element was
-		// in a page out of sight under another, the keys waited, nothing took the system's
-		// back, and the back left the app from a page above the tabs once the phone had
-		// paired in the window.
-		ui.Show(func() bool { return r.screen.Get() == app.ScreenPairing }, func() {
-			r.pairingScreen(k)
-		}, func() {
+		ui.DynamicOn(r.screen.Get, func(screen app.Screen) {
+			if screen == app.ScreenPairing {
+				r.pairingScreen(k)
+				return
+			}
 			r.router.View(func(route *ui.Route) {
 				r.route(k, route)
 			})
@@ -395,17 +389,6 @@ func (r *Root) window(content func(k kit.Ctx)) {
 	// dialog takes it itself.
 	ui.Show(r.takesBack, func() {
 		ui.Shortcut(0, ui.KeyBack, func() { r.app.Back() })
-	})
-	// Android's back comes to the window as Escape, and as the Back key only where nothing
-	// took Escape (mygo's mobile surface); but a window of mygo 1.0.0-beta.8 takes every
-	// Escape that nothing in it takes, for a flyout to close on (surface.Conn.Escape,
-	// egoist/mygo#3187), so the Back key never came and the back did nothing on a page or a tab. Escape goes back
-	// where the back goes back: a page while the router has one to go back to, and a tab
-	// to the overview. A dialog or a menu that is open takes it first, and closes. As the
-	// window takes Escape there, the router slides no page with the gesture of the
-	// predictive back, and goes back as the gesture ends.
-	ui.Show(func() bool { return r.router.CanGoBack() || r.takesBack() }, func() {
-		ui.Shortcut(0, ui.KeyEscape, func() { r.app.Back() })
 	})
 	// A link that the computer refused waits for the dialogs to close (see askRefused).
 	ui.Watch(r.env.HasDialog, func(open, _ bool) {
