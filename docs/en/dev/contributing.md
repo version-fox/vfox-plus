@@ -229,7 +229,11 @@ A release is one manual run of the Release workflow:
    code that is not ours (the mygo CLI, Gradle, snapcraft as root), so no program
    that it made runs in the job that holds the identity of the release. The
    packages that it made are signed as they come: a signature says that this
-   workflow made them.
+   workflow made them. Neither this job nor the publish job restores anything from
+   the Actions cache: the build job can write to it, and an entry that is restored
+   is unpacked over whatever files it names. So `setup-go` and the signing action
+   run without their caches, which a test of vfxtool holds every job with
+   credentials to.
 5. The publish job checks the files of the release and attests the Linux packages.
    It takes the version commit of the build job only when it is the commit that it
    derives itself: `vfxtool check-version-commit` accepts a commit whose only parent
@@ -239,8 +243,11 @@ A release is one manual run of the Release workflow:
    the build job hands the commit over in an artifact, `main` has no protection, and
    this job pushes to it. (The author and the dates of the commit are the build job's:
    the date of the entry in the release list, which the build job sets the day it
-   starts, is the only thing that the check takes from the commit.) A run that sets
-   no version has no commit, and its files must say the version already.
+   starts, is the only thing that the check takes from the commit. A release list
+   that has an entry for the version already, written by hand in whatever order of
+   its attributes, gets no other, and the check takes nothing from the commit then.)
+   A run that sets no version has no commit, and its files must say the version
+   already.
    Only then does it push the commit
    to `main`, tag `v<version>`, and publish the GitHub release with
    `--generate-notes`. The release holds the `.deb` and the `.tar.gz` of Linux for

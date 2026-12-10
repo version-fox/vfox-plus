@@ -46,7 +46,10 @@
 # commit of the run, and does not take it from the build job: the build job runs code
 # that is not ours (go install of the mygo CLI, Gradle, snapcraft as root) after it made
 # the version commit and before it uploads, and the job that signs holds the identity
-# of the release.
+# of the release. For the same reason neither this job nor publish restores anything
+# from the Actions cache (a test of vfxtool holds every job with credentials to that):
+# the build job runs on the same ref and can write the entries that they would read,
+# and an entry is unpacked over whatever its names say.
 #
 # The publish job checks that the version commit that the build job made is the one that
 # vfxtool set-version derives from the commit of the run (vfxtool check-version-commit),
@@ -511,6 +514,10 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+          # The action keeps signtool, its client and the module of Artifact Signing in the
+          # Actions cache by default, under keys that do not change, and this job restores
+          # nothing from the cache (see the top of this file). It downloads them each time.
+          cache-dependencies: false
           # The Azure CLI login above is the identity: the other sources of credentials stay out.
           exclude-environment-credential: true
           exclude-workload-identity-credential: true
@@ -540,6 +547,8 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+          # As for the .msix packages above.
+          cache-dependencies: false
           exclude-environment-credential: true
           exclude-workload-identity-credential: true
           exclude-managed-identity-credential: true
@@ -665,7 +674,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: shared/tooling/go.mod
-          cache-dependency-path: shared/tooling/go.sum
+          # No cache: this job can write main, and checks with vfxtool what it pushes
+          # there, so vfxtool is built from nothing that another job could have left.
+          cache: false
       - name: Build vfxtool
         uses: ./.github/actions/build-vfxtool
       - name: Download the Linux packages

@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -33,14 +32,34 @@ func versionCommitMessage(version string) string {
 	return "Release v" + version
 }
 
-// releaseDate returns the date of the entry of version in the release list of the metainfo.
-func releaseDate(metainfo, version string) (string, error) {
-	entry := regexp.MustCompile(`<release version="` + regexp.QuoteMeta(version) + `" date="([^"]*)"`)
-	found := entry.FindStringSubmatch(metainfo)
-	if found == nil {
+// anyDate is a date for set-version where the release list has an entry for the version already, as it adds none then and
+// the date goes nowhere.
+const anyDate = "1970-01-01"
+
+// entryDate is the date that set-version is run with to derive the version commit: that of the entry that the commit adds to
+// the release list, and anyDate where the released commit has an entry for the version, which set-version keeps as it is.
+func entryDate(g Git, version, released, commit string) (string, error) {
+	before, err := g.ReadFileAt(released, MetainfoFile)
+	if err != nil {
+		return "", err
+	}
+	if _, listed, err := releaseEntry(before, version); err != nil {
+		return "", err
+	} else if listed {
+		return anyDate, nil
+	}
+	after, err := g.ReadFileAt(commit, MetainfoFile)
+	if err != nil {
+		return "", err
+	}
+	date, listed, err := releaseEntry(after, version)
+	if err != nil {
+		return "", err
+	}
+	if !listed || date == "" {
 		return "", fmt.Errorf("%s has no release %s with a date", MetainfoFile, version)
 	}
-	return found[1], nil
+	return date, nil
 }
 
 // versionFilesAfterSetVersion returns the files that carry the version, by their paths from the root, as SetVersion writes
@@ -90,7 +109,8 @@ func versionFilesAfterSetVersion(g Git, released, version, date string) (map[str
 //
 // The date of the entry that set-version adds to the release list of the metainfo is the only thing that it takes from the
 // commit: a run that waits for its approval for days has set the date of the day it started on. That date has to be a date.
-// Who the commit names as its author and committer, and when, are not looked at.
+// A release list that has an entry for the version already gets none, and nothing is taken from the commit then. Who the
+// commit names as its author and committer, and when, are not looked at.
 func CheckVersionCommit(g Git, version, released, commit string) error {
 	if _, err := parseRelease(version); err != nil {
 		return err
@@ -119,11 +139,7 @@ func CheckVersionCommit(g Git, version, released, commit string) error {
 		return fmt.Errorf("the message of the version commit %s is %q, not %q", short(commit), message, want)
 	}
 
-	metainfo, err := g.ReadFileAt(commit, MetainfoFile)
-	if err != nil {
-		return err
-	}
-	date, err := releaseDate(metainfo, version)
+	date, err := entryDate(g, version, released, commit)
 	if err != nil {
 		return err
 	}

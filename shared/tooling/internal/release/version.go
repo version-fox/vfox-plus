@@ -152,7 +152,9 @@ func checkFiles(version string, read func(path string) (string, error)) error {
 	if said, err := phoneConfigVersion(phone); err != nil || said != version {
 		return fmt.Errorf("%s does not say %s", PhoneConfigFile, version)
 	}
-	if !strings.Contains(metainfo, `<release version="`+version+`"`) {
+	if _, listed, err := releaseEntry(metainfo, version); err != nil {
+		return err
+	} else if !listed {
 		return fmt.Errorf("%s has no release %s", MetainfoFile, version)
 	}
 	return nil

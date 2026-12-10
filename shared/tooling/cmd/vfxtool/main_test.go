@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -146,6 +147,26 @@ func TestTheHelpOfVfxtoolAndOfThePartsOfACommand(t *testing.T) {
 		if len(made) > 0 || len(ran) > 0 {
 			t.Errorf("vfxtool %q made %q and ran %q", c.args, made, ran)
 		}
+	}
+}
+
+// The help of coverage names the minimum of core and state that the gate has when the command line gives none, as the gate
+// prints it: it said 85 after the floor had risen to 88.
+func TestTheHelpOfCoverageNamesTheDefaultMinimum(t *testing.T) {
+	profile := filepath.Join(t.TempDir(), "coverage.out")
+	if err := os.WriteFile(profile, []byte("mode: set\n"+
+		"github.com/version-fox/vfox-plus/mygo/core/a.go:1.1,2.2 1 1\n"+
+		"github.com/version-fox/vfox-plus/mygo/state/b.go:1.1,2.2 1 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The gates of the areas that the profile lacks fail it, once the one of core and state is printed.
+	gate, _, _, _ := sandboxed(t, "coverage", profile)
+	found := regexp.MustCompile(`(?m)^core and state: [0-9.]+ % \(minimum (\d+) %\)`).FindStringSubmatch(gate)
+	if found == nil {
+		t.Fatalf("the gate printed no minimum of core and state:\n%s", gate)
+	}
+	if help, _, _, _ := sandboxed(t, "coverage", "--help"); !strings.Contains(help, found[1]+" by default") {
+		t.Errorf("the help of coverage does not say that the minimum is %s by default:\n%s", found[1], help)
 	}
 }
 

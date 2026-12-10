@@ -42,19 +42,26 @@
     { "action": "shell", "resource": "git push*$*", "effect": "deny" },
     { "action": "shell", "resource": "git push*`*", "effect": "deny" },
 
-    // Force: --force, --force-with-lease and --force-if-includes, -f alone or with one other
-    // short option, and a refspec that begins with +.
+    // Force: --force, --force-with-lease and --force-if-includes, -f alone or in a group of up
+    // to three short options, and a refspec that begins with +.
     { "action": "shell", "resource": "git push* --force*", "effect": "deny" },
     { "action": "shell", "resource": "git push* -f *", "effect": "deny" },
     { "action": "shell", "resource": "git push* -?f *", "effect": "deny" },
     { "action": "shell", "resource": "git push* -f? *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -??f *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -?f? *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -f?? *", "effect": "deny" },
     { "action": "shell", "resource": "git push* +*", "effect": "deny" },
 
-    // Delete: --delete, -d, a refspec without a source, --prune and --mirror.
+    // Delete: --delete, -d alone or in such a group, a refspec without a source, --prune and
+    // --mirror.
     { "action": "shell", "resource": "git push* --de*", "effect": "deny" },
     { "action": "shell", "resource": "git push* -d *", "effect": "deny" },
     { "action": "shell", "resource": "git push* -?d *", "effect": "deny" },
     { "action": "shell", "resource": "git push* -d? *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -??d *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -?d? *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -d?? *", "effect": "deny" },
     { "action": "shell", "resource": "git push* :*", "effect": "deny" },
     { "action": "shell", "resource": "git push* --pru*", "effect": "deny" },
     { "action": "shell", "resource": "git push* --m*", "effect": "deny" },

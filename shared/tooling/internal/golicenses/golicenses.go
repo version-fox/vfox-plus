@@ -47,6 +47,9 @@ import (
 // licenseFile matches the names of files that may hold a license text.
 var licenseFile = regexp.MustCompile(`(?i)^(UNLICENSE|LICEN[CS]E|COPYING|NOTICE)`)
 
+// noticeFile matches the names of the files that give notices rather than a license, which need not hold one.
+var noticeFile = regexp.MustCompile(`(?i)^NOTICE`)
+
 // isLicenseFile reports whether the file with this name in a directory of a package holds a license text: one of
 // the names above, and not Go code, which a package about licenses has in license.go.
 func isLicenseFile(name string) bool {
@@ -59,7 +62,10 @@ func isLicenseFile(name string) bool {
 // docs/en/dev/architecture.md (Dependencies) names as the policy. The Unlicense
 // and the weak-copyleft MPL-2.0 and EPL-2.0 are in it as well as the permissive
 // licenses, so that the gate refuses what the policy refuses, and no more. A license
-// that is not in it, such as GPL and LGPL, fails the module that has a file with it.
+// that is not in it, such as GPL and LGPL, fails the module that has a file with it,
+// and so does a license file in which the classifier recognises none, but a NOTICE:
+// the classifier knows a license by its text, and takes the notice that puts code
+// under the GPL, or the SPDX identifier of it, for nothing.
 var shippable = map[string]bool{
 	"Apache-2.0":   true,
 	"MIT":          true,
@@ -72,11 +78,12 @@ var shippable = map[string]bool{
 }
 
 // allowed names the modules that may have a license file with a license that is not
-// in shippable, each with the reason: a module that is dual-licensed, "GPL-2.0 OR MIT",
-// has the text of both licenses, and is used under the one that can be shipped. The
-// module still needs a license file with a license that is. Nothing is allowed
-// today; an entry is added in the change that adds the dependency, and the reason
-// says which license the application uses it under.
+// in shippable, or with none that the classifier recognises, each with the reason: a
+// module that is dual-licensed, "GPL-2.0 OR MIT", has the text of both licenses, and
+// is used under the one that can be shipped. The module still needs a license file
+// with a license that is. Nothing is allowed today; an entry is added in the change
+// that adds the dependency, and the reason says which license the application uses
+// it under.
 var allowed = map[string]string{}
 
 // newClassifier builds the go-licenses classifier. It is a variable so that
@@ -386,8 +393,8 @@ func sortedUses(uses map[string]*moduleUse) []*moduleUse {
 	return list
 }
 
-// refusedFile begins the message about a module that has a license file with a license that cannot be shipped.
-const refusedFile = "a license file with a license that cannot be shipped with the Apache License 2.0"
+// refusedFile begins the message about a module that has a license file that cannot be shipped.
+const refusedFile = "a license file that cannot be shipped with the Apache License 2.0"
 
 // separator joins the sections of the output file.
 const separator = "\n\n" + "------------------------------------------------------------------------" + "\n\n"
@@ -395,8 +402,8 @@ const separator = "\n\n" + "----------------------------------------------------
 // renderSections classifies the license of every entry with the go-licenses
 // classifier and renders the sections, returning the errors for the entries
 // that cannot be shipped: those with no license file with a license that may be
-// shipped, and those with a file that has a license that may not, unless the
-// module is allowed.
+// shipped, and those with a file that has a license that may not, or a license
+// file with none that the classifier recognises, unless the module is allowed.
 func renderSections(entries []entry) ([]string, []string, error) {
 	classifier, err := newClassifier()
 	if err != nil {
@@ -419,8 +426,11 @@ func renderSections(entries []entry) ([]string, []string, error) {
 			for _, name := range found.shippable {
 				known[name] = true
 			}
-			if len(found.refused) > 0 {
+			switch {
+			case len(found.refused) > 0:
 				refused = append(refused, fmt.Sprintf("%s is %s", e.name(file), strings.Join(found.refused, " and ")))
+			case len(found.shippable) == 0 && !noticeFile.MatchString(filepath.Base(file)):
+				refused = append(refused, e.name(file)+" holds no license that the classifier recognises")
 			}
 		}
 		if len(e.files) == 0 || len(known) == 0 {
@@ -486,7 +496,7 @@ func Run(args []string) error {
 	if len(errs) > 0 {
 		fmt.Fprintf(os.Stderr, "Modules with licenses that cannot be shipped:\n  %s\n", strings.Join(errs, "\n  "))
 		if hasRefusedFile(errs) {
-			fmt.Fprintln(os.Stderr, "A module that is dual-licensed, and used under the license that can be shipped, is named in `allowed` of shared/tooling/internal/golicenses/golicenses.go.")
+			fmt.Fprintln(os.Stderr, "A module that is dual-licensed, or has a license file that the classifier does not recognise, and is used under a license that can be shipped, is named in `allowed` of shared/tooling/internal/golicenses/golicenses.go.")
 		}
 		return fmt.Errorf("%d module(s) with licenses that cannot be shipped", len(errs))
 	}

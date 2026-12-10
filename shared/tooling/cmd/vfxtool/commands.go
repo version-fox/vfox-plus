@@ -73,7 +73,7 @@ var commands = []command{
 		usage: "profile lint [--root DIR] [--plugin DIR] [--strict] [FILE...] | profile index [--root DIR]\n\n" +
 			"`vfxtool profile lint --help` and `vfxtool profile index --help` print their options."},
 	{name: "coverage", run: coverage.Run, summary: "gate unit-test coverage (replaces mygo/tools/coverage.sh)",
-		usage: "coverage PROFILE [minimum percent of core and state, 85 by default]"},
+		usage: "coverage PROFILE [minimum percent of core and state, 88 by default]"},
 	{name: "measure", run: measure.Run, summary: "measure memory use (replaces shared/tools/measure.sh)"},
 	{name: "measure-lightweight", run: measurelightweight.Run, summary: "measure the memory use of the application in the lightweight mode"},
 	{name: "measure-apk", run: measureapk.Run, summary: "measure the memory use of the phone app on an emulator, cold and paired (with --pair-link-file, drives the paired session)"},

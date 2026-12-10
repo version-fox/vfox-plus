@@ -346,6 +346,66 @@ func TestALicenseFileThatCannotBeShippedFailsTheModule(t *testing.T) {
 	}
 }
 
+// A license file in which the classifier recognises no license fails the module. A GPL notice, which says that the code is under
+// the GPL without the text of it, and an SPDX identifier are no license to the classifier, which recognises the GPL by its whole
+// text: they were taken for nothing, and the module passed under the MIT license of the file beside them. The real classifier
+// reads every file here, as a stand-in that said what it found in the notice hid this.
+func TestALicenseFileInWhichNoLicenseIsRecognisedFailsTheModule(t *testing.T) {
+	withClassifier(t, nil)
+	const (
+		spdx         = "SPDX-License-Identifier: GPL-3.0-only\n"
+		unrecognised = " holds no license that the classifier recognises"
+	)
+	for name, c := range map[string]struct {
+		dependency files
+		imports    string
+		want       []string
+	}{
+		"a GPL notice beside an MIT license": {
+			dependency: files{"LICENSE": mitText, "COPYING": gplNotice, "mixed.go": goFile("mixed")},
+			imports:    "example.com/mixed",
+			want:       []string{"example.com/mixed@v0.0.0: " + refusedFile + ": COPYING" + unrecognised},
+		},
+		"an SPDX identifier beside an MIT license": {
+			dependency: files{"LICENSE": mitText, "LICENSE-GPL": spdx, "tagged.go": goFile("tagged")},
+			imports:    "example.com/tagged",
+			want:       []string{"example.com/tagged@v0.0.0: " + refusedFile + ": LICENSE-GPL" + unrecognised},
+		},
+		"a GPL notice in an imported package": {
+			dependency: files{"LICENSE": mitText, "part/LICENSE": gplNotice, "part/part.go": goFile("part"), "root.go": goFile("root")},
+			imports:    "example.com/root/part",
+			want:       []string{"example.com/root@v0.0.0: " + refusedFile + ": part/LICENSE" + unrecognised},
+		},
+		"a GPL notice alone": {
+			dependency: under("alone", gplNotice),
+			imports:    "example.com/alone",
+			want: []string{"example.com/alone@v0.0.0: no license file with a license compatible with the Apache License 2.0: LICENSE" +
+				unrecognised},
+		},
+		"a NOTICE that is no license beside the license": {
+			dependency: files{"LICENSE": mitText, "NOTICE": "This product includes software of Example.\n", "noticed.go": goFile("noticed")},
+			imports:    "example.com/noticed",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := workspace(t, files{"main.go": mainFile(c.imports)}, map[string]files{moduleOf(c.imports): c.dependency})
+			_, problems := check(t, dir, "linux/amd64")
+			if !slices.Equal(problems, c.want) {
+				t.Errorf("problems = %q\nwant %q", problems, c.want)
+			}
+		})
+	}
+
+	// Someone who has read the file can say that the module is used under the license that can be shipped.
+	withAllowed(t, map[string]string{"example.com/mixed": "used under the MIT license"})
+	dir := workspace(t, files{"main.go": mainFile("example.com/mixed")}, map[string]files{
+		"mixed": {"LICENSE": mitText, "COPYING": gplNotice, "mixed.go": goFile("mixed")},
+	})
+	if sections, problems := check(t, dir, "linux/amd64"); len(problems) != 0 || !strings.Contains(strings.Join(sections, "\n"), gplNotice) {
+		t.Errorf("an allowed module: problems = %q, and its notices keep the text of both files:\n%s", problems, sections)
+	}
+}
+
 // moduleOf is the name of the module that an import path is in: the first element of what follows example.com/.
 func moduleOf(importPath string) string {
 	name, _, _ := strings.Cut(strings.TrimPrefix(importPath, "example.com/"), "/")

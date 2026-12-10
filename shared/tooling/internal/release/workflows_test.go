@@ -66,6 +66,7 @@ type triggerFilter struct {
 type workflowFile struct {
 	On          map[string]yaml.Node `yaml:"on"`
 	Env         map[string]string    `yaml:"env"`
+	Permissions yaml.Node            `yaml:"permissions"`
 	Concurrency struct {
 		Group string `yaml:"group"`
 		// CancelInProgress is true, false, or an expression that says when.
@@ -76,7 +77,9 @@ type workflowFile struct {
 		Environment yaml.Node         `yaml:"environment"`
 		Permissions yaml.Node         `yaml:"permissions"`
 		Env         map[string]string `yaml:"env"`
-		Steps       []struct {
+		// Uses is the reusable workflow that a job calls instead of running steps.
+		Uses  string `yaml:"uses"`
+		Steps []struct {
 			Name string            `yaml:"name"`
 			If   string            `yaml:"if"`
 			Uses string            `yaml:"uses"`
@@ -468,6 +471,148 @@ func TestTheBuildsOfThePhoneAppReadMavenCentralAtAMirror(t *testing.T) {
 	if want := []string{"devcontainer.yml", "phone.yml", "release.yml"}; !slices.Equal(builds, want) {
 		t.Errorf("the workflows that build the phone app are %v, want %v: update this test", builds, want)
 	}
+}
+
+// cacheOff is, for each action that a job with credentials may use, how it is kept from restoring from the Actions cache: the
+// inputs that must have the value, "" for one that must not be set. An action that restores nothing has none. A job with
+// credentials that uses an action that is not here fails the test: look in the source of the action whether it restores from
+// the cache, and how it is told not to.
+var cacheOff = map[string]map[string]string{
+	"actions/checkout":                nil,
+	"actions/upload-artifact":         nil,
+	"actions/download-artifact":       nil,
+	"actions/attest-build-provenance": nil,
+	"azure/login":                     nil,
+	"android-actions/setup-android":   nil,
+	"actions/setup-go":                {"cache": "false"},
+	// setup-java restores only where cache names a build tool, which cache-jdk follows.
+	"actions/setup-java": {"cache": "", "cache-jdk": ""},
+	// It caches the programs that sign, signtool and the module of Artifact Signing among them, under keys that do not change.
+	"azure/artifact-signing-action": {"cache-dependencies": "false"},
+}
+
+// usedAction is a step that uses an action, with its inputs.
+type usedAction struct {
+	uses string
+	with map[string]any
+}
+
+// actionSteps are the actions that a step runs: its own, or those of the steps of an action of the repository.
+func actionSteps(t *testing.T, step usedAction) []usedAction {
+	t.Helper()
+	if !strings.HasPrefix(step.uses, "./") {
+		return []usedAction{step}
+	}
+	var action struct {
+		Runs struct {
+			Steps []struct {
+				Uses string         `yaml:"uses"`
+				With map[string]any `yaml:"with"`
+			} `yaml:"steps"`
+		} `yaml:"runs"`
+	}
+	file := strings.TrimPrefix(step.uses, "./") + "/action.yml"
+	if err := yaml.Unmarshal([]byte(readRepository(t, strings.Split(file, "/")...)), &action); err != nil {
+		t.Fatalf("%s: %v", file, err)
+	}
+	var steps []usedAction
+	for _, inner := range action.Runs.Steps {
+		if inner.Uses != "" {
+			steps = append(steps, actionSteps(t, usedAction{inner.Uses, inner.With})...)
+		}
+	}
+	return steps
+}
+
+// A job that holds credentials, an environment whose secrets and identities it has or a permission to write, restores nothing
+// from the Actions cache. The jobs of the runs on main share one cache, and code that runs on a runner can write to it: the
+// build job of the release runs code that is not ours before the jobs that sign and publish, and so do jobs of the other
+// workflows. An entry that a job restores is unpacked by tar -P, which writes where its names say: over the programs that
+// sign, the sources or the tools of the job.
+func TestAJobWithCredentialsRestoresNothingFromTheCache(t *testing.T) {
+	files, err := filepath.Glob(repositoryFile(".github", "workflows", "*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checked []string
+	for _, file := range files {
+		name := filepath.Base(file)
+		workflow := readWorkflow(t, name)
+		for jobName, job := range workflow.Jobs {
+			permissions := job.Permissions
+			if permissions.IsZero() {
+				permissions = workflow.Permissions
+			}
+			// Without permissions, the token may write what the settings of the repository let it.
+			credentials := !job.Environment.IsZero() || permissions.IsZero()
+			scalars(&permissions, func(value string) {
+				credentials = credentials || strings.Contains(value, "write")
+			})
+			if !credentials {
+				continue
+			}
+			checked = append(checked, name+" "+jobName)
+			if job.Uses != "" {
+				t.Errorf("%s, job %s holds credentials and calls the workflow %s, whose steps this test does not read", name, jobName, job.Uses)
+			}
+			for _, step := range job.Steps {
+				if step.Uses == "" {
+					continue
+				}
+				for _, used := range actionSteps(t, usedAction{step.Uses, step.With}) {
+					action, _, _ := strings.Cut(used.uses, "@")
+					inputs, ok := cacheOff[action]
+					if !ok {
+						t.Errorf("%s, job %s holds credentials and uses %s: see in its source whether it restores from the Actions cache, "+
+							"and add it to cacheOff with the input that stops it", name, jobName, action)
+						continue
+					}
+					for input, want := range inputs {
+						got := ""
+						if value, set := used.with[input]; set {
+							got = fmt.Sprint(value)
+						}
+						if got != want {
+							t.Errorf("%s, job %s holds credentials, and %s has %s %q, want %q: it would restore from the Actions cache",
+								name, jobName, action, input, got, want)
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, job := range []string{"release.yml sign-windows", "release.yml publish"} {
+		if !slices.Contains(checked, job) {
+			t.Errorf("the job %s was not checked (checked %v): the test does not read the workflows as it should", job, checked)
+		}
+	}
+}
+
+// The app shows the notices of the Java and Kotlin libraries that Gradle builds into it (mygo/phone/internal/androidnotices),
+// and only the APK says what Gradle resolved: the job that builds it runs the tests of the notices on it afterwards, with
+// VFOX_PLUS_APK, which they read, or they would skip the check without a word.
+func TestThePhoneWorkflowHoldsTheNoticesToTheAPK(t *testing.T) {
+	const variable = "VFOX_PLUS_APK"
+	if !strings.Contains(readRepository(t, "mygo", "phone", "internal", "androidnotices", "notices_test.go"), `apkVariable = "`+variable+`"`) {
+		t.Fatalf("the tests of the notices no longer read %s: update this test", variable)
+	}
+	job, ok := readWorkflow(t, "phone.yml").Jobs["build"]
+	if !ok {
+		t.Fatal("phone.yml has no job build")
+	}
+	built := false
+	for _, step := range job.Steps {
+		if strings.Contains(step.Run, "android-build.sh") {
+			built = true
+			continue
+		}
+		// The package alone, without -run: a test that was renamed would not run and the step would pass.
+		if built && strings.Contains(step.Run, variable+"=") && strings.Contains(step.Run, "go test") &&
+			strings.Contains(step.Run, "internal/androidnotices/") && !strings.Contains(step.Run, "-run") {
+			return
+		}
+	}
+	t.Errorf("the job build of phone.yml does not run the tests of internal/androidnotices with %s after it built the APK", variable)
 }
 
 // goModules are the go.mod files whose Go a job of CI sets up: the application's, and the tooling's for a job that builds only

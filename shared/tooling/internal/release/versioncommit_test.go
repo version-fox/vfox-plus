@@ -185,6 +185,46 @@ func TestCheckVersionCommit(t *testing.T) {
 	}
 }
 
+// releasedWithEntry makes the commit of a run whose release list holds the entry already, which someone wrote with the notes of
+// the release before the run, and whose other files say 0.1.0.
+func releasedWithEntry(t *testing.T, entry string) (repo testRepo, released string) {
+	t.Helper()
+	repo = newTestRepo(t)
+	writeCheckout(t, repo.dir, "0.1.0")
+	writeFile(t, repo.dir, MetainfoFile, strings.Replace(readFile(t, repo.dir, MetainfoFile), "<releases>\n", "<releases>\n    "+entry+"\n", 1))
+	repo.git("add", "--", ".")
+	repo.git("commit", "-q", "-m", "start")
+	return repo, repo.git("rev-parse", "HEAD")
+}
+
+// set-version adds no entry to a release list that has one for the version, so the check of the version commit reads no date
+// from the commit: it refused such a release in the publish job, after everything was signed, when the date was not right
+// after the version. What the entry says stays as the person wrote it.
+func TestCheckVersionCommitWithAReleaseListThatHasTheVersion(t *testing.T) {
+	for _, entry := range []string{
+		`<release version="1.0.0" date="2027-01-01"><description><p>First</p></description></release>`,
+		`<release version="1.0.0" type="stable" date="2027-01-01"/>`,
+		`<release version="1.0.0" timestamp="1798761600"/>`,
+		`<release date="2027-01-01" version="1.0.0"/>`,
+	} {
+		t.Run(entry, func(t *testing.T) {
+			repo, released := releasedWithEntry(t, entry)
+			commit := commitVersion(t, repo, "1.0.0", "2027-01-02")
+			if err := CheckVersionCommit(Git{Dir: repo.dir}, "1.0.0", released, commit); err != nil {
+				t.Errorf("the commit of the build job was refused: %v", err)
+			}
+		})
+	}
+
+	repo, released := releasedWithEntry(t, `<release version="1.0.0" type="stable" date="2027-01-01"/>`)
+	setVersion(t, repo, "1.0.0", "2027-01-02")
+	writeFile(t, repo.dir, MetainfoFile, strings.Replace(readFile(t, repo.dir, MetainfoFile), `type="stable"`, `type="development"`, 1))
+	changed := commitFiles(t, repo, "Release v1.0.0", VersionFile, AppFile, PhoneConfigFile, MetainfoFile)
+	if err := CheckVersionCommit(Git{Dir: repo.dir}, "1.0.0", released, changed); err == nil || !strings.Contains(err.Error(), "is not what set-version writes") {
+		t.Errorf("a version commit that changes the entry: %v", err)
+	}
+}
+
 // A run whose files say the version already makes no version commit, and there is none to push: an empty one that someone puts
 // in its place is refused, as is one that changes what the files say.
 func TestCheckVersionCommitRefusesACommitWhereThereIsNothingToSet(t *testing.T) {

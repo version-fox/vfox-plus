@@ -76,7 +76,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: shared/tooling/go.mod
-          cache-dependency-path: shared/tooling/go.sum
+          # No cache: this job can write to pull requests, and restores nothing that a
+          # job that runs code of others on main could have written.
+          cache: false
       - name: Build vfxtool
         uses: ./.github/actions/build-vfxtool
       - name: Write the report
