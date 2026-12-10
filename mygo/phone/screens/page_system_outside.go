@@ -337,9 +337,9 @@ func (r *Root) systemGroupHeader(k kit.Ctx, group func() systemGroup, choice *sy
 	// before it is squeezed; the tag has 20 dp of padding.
 	natural := func() float32 {
 		scale := k.TextScale()
-		natural, _ := kit.Measure(sdk().Plugin, kit.Type(kit.TitleMedium), scale, 0)
+		natural, _ := k.Measure(sdk().Plugin, kit.Type(kit.TitleMedium), scale, 0)
 		if !sdk().Added {
-			tag, _ := kit.Measure(tr("systemNotAdded"), kit.Type(kit.LabelMedium), scale, 0)
+			tag, _ := k.Measure(tr("systemNotAdded"), kit.Type(kit.LabelMedium), scale, 0)
 			natural += 8 + tag + 20
 		}
 		return natural

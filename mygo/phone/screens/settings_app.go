@@ -160,7 +160,7 @@ func settingsChoice(k kit.Ctx, group func() kit.ButtonGroupSpec) {
 		style := kit.Type(kit.LabelLarge)
 		scale := k.TextScale()
 		g.Expand = !slices.ContainsFunc(g.Segments, func(segment kit.Segment) bool {
-			label, _ := kit.Measure(segment.Label, style, scale, 0)
+			label, _ := k.Measure(segment.Label, style, scale, 0)
 			return label+settingsSegmentMargin > share
 		})
 		if !g.Expand {

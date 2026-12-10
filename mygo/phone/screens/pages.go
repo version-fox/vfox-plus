@@ -123,7 +123,7 @@ func headerText(k kit.Ctx, title string, content func()) {
 		scale := k.TextScale()
 		room := headerRoom * kit.Type(kit.BodyLarge).Size * scale
 		if title != "" {
-			natural, _ := kit.Measure(title, kit.Type(kit.TitleLarge), scale, 0)
+			natural, _ := k.Measure(title, kit.Type(kit.TitleLarge), scale, 0)
 			room = max(room, min(natural, size.Get().Width-headerBeside))
 		}
 		return room

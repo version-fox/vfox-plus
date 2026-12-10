@@ -488,7 +488,7 @@ func fitLabelScale(k Ctx, destinations []NavDestination, style TextStyle, room, 
 	scale := min(textScale, limit)
 	for _, d := range destinations {
 		// The label of the selected destination is bold, which is the widest that a label is.
-		natural, _ := Measure(d.Label, style.WithWeight(700), 1, 0)
+		natural, _ := k.Measure(d.Label, style.WithWeight(700), 1, 0)
 		if natural > 0 {
 			scale = min(scale, room/natural)
 		}

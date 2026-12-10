@@ -50,15 +50,35 @@ func textAttrs(style TextStyle, scale float32, mono bool) s.Attr {
 }
 
 // Measure is the width and the height in dp of text set in the style at the scale of the text, in the room of width dp
-// (no limit for 0), as the labels set it: with the tracking that a test asks for. It reads no signal: a binding that measures
-// what follows the theme reads the scale itself (Ctx.TextScale).
+// (no limit for 0), as the labels set it: with the tracking that a test asks for. It shapes outside any window, in mygo's
+// shared text system, which a test may measure with; what the interface lays out by is measured with Ctx.Measure.
 func Measure(text string, style TextStyle, scale float32, width float32) (w, h float32) {
 	l := ui.ShapeText(text, textAttrs(style, scale, false), width)
 	return l.Width, l.Height
 }
 
-// MeasureMono is Measure in the monospaced font.
-func MeasureMono(text string, style TextStyle, scale float32, width float32) (w, h float32) {
-	l := ui.ShapeText(text, textAttrs(style, scale, true), width)
+// Measure is Measure for the window of the environment, which shapes the text in its own text system and language, as it
+// draws it (ui.Context.ShapeText). In an application that system is the shared one; a Tester of mygo has one of its own, with
+// the language of its window, where a text can be wider than in the shared one (a "sans-serif" that is a Chinese font for the
+// language of the process and a Latin one for that of the window), and a layout that was measured in the shared one would cut
+// it. It reads no signal: a binding that measures what follows the theme reads the scale itself (Ctx.TextScale).
+func (k Ctx) Measure(text string, style TextStyle, scale float32, width float32) (w, h float32) {
+	return k.shape(text, textAttrs(style, scale, false), width)
+}
+
+// MeasureMono is Ctx.Measure in the monospaced font.
+func (k Ctx) MeasureMono(text string, style TextStyle, scale float32, width float32) (w, h float32) {
+	return k.shape(text, textAttrs(style, scale, true), width)
+}
+
+// shape is the size of text with attrs in the room of width dp, shaped by the window of the environment, or outside any
+// window, as in a test of a component, in mygo's shared text system. A memo may measure while no view of the window is made,
+// where ui.Current has no window to give: the environment keeps the one that it made.
+func (k Ctx) shape(text string, attrs s.Attr, width float32) (w, h float32) {
+	if k.Env != nil && k.Env.ctx != nil {
+		l := k.Env.ctx.ShapeText(text, attrs, width)
+		return l.Width, l.Height
+	}
+	l := ui.ShapeText(text, attrs, width)
 	return l.Width, l.Height
 }

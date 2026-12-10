@@ -548,7 +548,7 @@ func (a *App) certificateItem(k kit.Ctx) kit.ListItemSpec {
 // lines for a SHA-256 fingerprint. A byte is two characters of the monospaced font and a colon; the width of a character
 // is measured, so that the lines follow the text scale, which a binding that calls it follows.
 func fingerprintBytesPerLine(k kit.Ctx, width float32) int {
-	character, _ := kit.MeasureMono("0", kit.Type(kit.BodySmall), k.TextScale(), 0)
+	character, _ := k.MeasureMono("0", kit.Type(kit.BodySmall), k.TextScale(), 0)
 	if character <= 0 {
 		return 16
 	}

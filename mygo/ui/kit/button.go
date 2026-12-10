@@ -104,7 +104,7 @@ func (b ButtonSpec) colors() (container, content, border Color) {
 // ButtonWidth is the width in dp of a button that has the room for its label, as it is measured now: it follows the
 // language, the font and the text scale, which a binding that calls it follows.
 func ButtonWidth(k Ctx, b ButtonSpec) float32 {
-	text, _ := Measure(b.Label, Type(LabelLarge), k.TextScale(), 0)
+	text, _ := k.Measure(b.Label, Type(LabelLarge), k.TextScale(), 0)
 	width := 2*buttonPadding + text
 	if b.Icon != "" {
 		width += buttonIcon + buttonGap
@@ -356,7 +356,7 @@ func FAB[B FABValue](k Ctx, spec B) ui.Element {
 		Icon(k, func() string { return b().Icon }, 24, cs.OnPrimaryContainer, 0)
 		ui.Show(func() bool { return b().Label != "" && expansion() > 0 }, func() {
 			room := func() float32 {
-				label, _ := Measure(b().Label, Type(TitleSmall), k.TextScale(), 0)
+				label, _ := k.Measure(b().Label, Type(TitleSmall), k.TextScale(), 0)
 				return (label + 12 + 4) * expansion()
 			}
 			ui.Box().Style(s.Width(room), s.NoShrink(true), s.Overflow(s.ClipX)).Children(func() {

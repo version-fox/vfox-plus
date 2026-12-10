@@ -407,6 +407,37 @@ func TestTrackingWidensWhatIsDrawnAndWhatIsMeasuredAlike(t *testing.T) {
 	}
 }
 
+// What the interface measures is what its window draws, whatever the language of the window: where "sans-serif" is another font for
+// the language of the window than for that of the process, which mygo's shared text system shapes with, a layout that was measured
+// in the shared one cuts its texts (Ctx.Measure). A Tester of mygo shapes in a system of its own, with the language that it is
+// given: a CJK locale of the process takes a Chinese font for "sans-serif", where the window in English takes a Latin one that is
+// wider, and a process in C.UTF-8 shows the same the other way round with the window in Chinese, where a CJK font is installed.
+func TestWhatIsMeasuredIsWhatTheWindowDraws(t *testing.T) {
+	families := UIFamilies
+	UIFamilies = "sans-serif"
+	t.Cleanup(func() { UIFamilies = families })
+	const text = "Versions (2)"
+	style := Type(LabelLarge)
+	for _, language := range []string{"en", "zh-CN"} {
+		var window Ctx
+		h := newTested(t, 600, 200, func(c Ctx) {
+			window = c
+			Line(c, text, style, c.Colors().OnSurface)
+		})
+		h.tester.SetLocale(language)
+		h.tester.Advance(time.Second)
+		var natural float32
+		for _, n := range h.nodes() {
+			if n.Role == RoleText && n.Text == text {
+				natural = n.Natural
+			}
+		}
+		if measured, _ := window.Measure(text, style, 1, 0); natural <= 0 || math.Abs(float64(measured-natural)) > 1 {
+			t.Errorf("in %s, the window draws %q %.1f dp wide, and it measures it %.1f dp wide", language, text, natural, measured)
+		}
+	}
+}
+
 // A text field that has a label and a text holds both at every size of text. It was 56 dp high at every size, and at 200 % the label
 // that floats above the text was drawn over it ("Version name" over "17-system"), and a label that rests in a field with a button at
 // its end ran on under the button. Material's field is as high as a label and a line need: 56 dp at 100 %.

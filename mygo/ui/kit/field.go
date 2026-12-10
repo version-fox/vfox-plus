@@ -131,7 +131,7 @@ func TextField[F TextFieldValue](k Ctx, spec F) ui.Element {
 			if width <= 0 {
 				return 1
 			}
-			natural, _ := Measure(f().Label, label, scale, 0)
+			natural, _ := k.Measure(f().Label, label, scale, 0)
 			if natural <= width {
 				return 1
 			}

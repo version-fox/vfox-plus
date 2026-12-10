@@ -88,7 +88,7 @@ func (g ButtonGroupSpec) fit(k Ctx) (segmentFit, bool) {
 	scale := k.TextScale()
 	labels := make([]float32, len(g.Segments))
 	for i, seg := range g.Segments {
-		labels[i], _ = Measure(seg.Label, Type(LabelLarge), scale, 0)
+		labels[i], _ = k.Measure(seg.Label, Type(LabelLarge), scale, 0)
 	}
 	for _, fit := range segmentFits {
 		width := float32(segmentGap * (len(g.Segments) - 1))

@@ -368,11 +368,11 @@ func textBasis(k Ctx, it ListItemSpec) float32 {
 		if line.text == "" {
 			continue
 		}
-		width, _ := Measure(line.text, line.style, scale, 0)
+		width, _ := k.Measure(line.text, line.style, scale, 0)
 		natural = max(natural, width)
 		if width > room {
 			// Only a line that is longer than the room may hold a word that is.
-			longest, _ := Measure(longestWord(line.text), line.style, scale, 0)
+			longest, _ := k.Measure(longestWord(line.text), line.style, scale, 0)
 			word = max(word, longest)
 		}
 	}

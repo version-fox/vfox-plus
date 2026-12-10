@@ -96,7 +96,7 @@ func PageHeader[T, U Text](k Ctx, title T, subtitle U, leading func(), actions .
 	// The title is what the actions give way to: it keeps the width that it needs, and the actions go under it when
 	// there is no room for both on a line. A title that is wider than the page goes on more lines.
 	room := func() float32 {
-		w, _ := Measure(heading(), style, k.TextScale(), 0)
+		w, _ := k.Measure(heading(), style, k.TextScale(), 0)
 		return w
 	}
 	return ui.Row().Style(s.Padding(24, 16, 16, 24), s.Gap(8), s.GapY(8), s.Wrap(true)).Children(func() {
@@ -156,7 +156,7 @@ func SectionHeader[T Text](k Ctx, title T, trailing func(), options ...HeaderOpt
 			// room for both on a line.
 			said := textOf(title)
 			heading.Style(s.MinWidth(0), s.Basis(func() float32 {
-				w, _ := Measure(said(), style, k.TextScale(), 0)
+				w, _ := k.Measure(said(), style, k.TextScale(), 0)
 				return w
 			}))
 		}
