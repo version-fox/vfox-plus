@@ -317,6 +317,65 @@ func TestALinkThatLeadsNowhereYetMakesItsFile(t *testing.T) {
 	}
 }
 
+// A ".." in a link leaves the folder that the link before it leads to, as the system walks it, and not the one that
+// holds that link: the file that is written is the one that is read through the path.
+func TestADotDotAfterALinkedFolderIsWalkedAsTheSystemDoes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows takes a .. of a path as it is written, before it follows any link")
+	}
+	// The layout: dotfiles/current is a link to versions/v2, so that dotfiles/current/.. is dotfiles/versions.
+	layout := func(t *testing.T) (root, real string) {
+		t.Helper()
+		root = t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, "dotfiles", "versions", "v2"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		link(t, filepath.Join("versions", "v2"), filepath.Join(root, "dotfiles", "current"))
+		return root, filepath.Join(root, "dotfiles", "versions", "settings.json")
+	}
+	// Written out: filepath.Join would take the ".." away.
+	up := "current/../settings.json"
+	for name, makeLink := range map[string]func(t *testing.T, root, path string){
+		"a relative link": func(t *testing.T, _, path string) {
+			link(t, "dotfiles"+string(filepath.Separator)+up, path)
+		},
+		"an absolute link": func(t *testing.T, root, path string) {
+			link(t, root+string(filepath.Separator)+"dotfiles"+string(filepath.Separator)+up, path)
+		},
+		"a link in a linked folder": func(t *testing.T, root, path string) {
+			// config is a link to dotfiles/current, and the link in it goes up from there.
+			link(t, filepath.Join("dotfiles", "current"), filepath.Join(root, "config"))
+			link(t, ".."+string(filepath.Separator)+"settings.json", filepath.Join(root, "config", "settings.json"))
+			link(t, filepath.Join("config", "settings.json"), path)
+		},
+	} {
+		for file, existing := range map[string]bool{"to a file": true, "to no file yet": false} {
+			t.Run(name+" "+file, func(t *testing.T) {
+				root, real := layout(t)
+				path := filepath.Join(root, "settings.json")
+				makeLink(t, root, path)
+				if existing {
+					if err := os.WriteFile(real, []byte("old"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := WriteFile(path, []byte("new"), Options{KeepPerm: true}); err != nil {
+					t.Fatal(err)
+				}
+				if got := read(path); got != "new" {
+					t.Errorf("read through the link, the file holds %q", got)
+				}
+				if got := read(real); got != "new" {
+					t.Errorf("%s holds %q", real, got)
+				}
+				if found := names(t, filepath.Join(root, "dotfiles")); !slices.Equal(found, []string{"current", "versions"}) {
+					t.Errorf("a file was made beside the link of the folder: %v", found)
+				}
+			})
+		}
+	}
+}
+
 // A link that leads to itself is no file to write.
 func TestALinkThatLeadsToItselfIsNoFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")

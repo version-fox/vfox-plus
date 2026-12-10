@@ -337,6 +337,74 @@ func TestFileStoreKeepsAFileThatItCannotUse(t *testing.T) {
 	}
 }
 
+// A settings file that is a link, such as one to a file that a dotfile manager keeps,
+// and that cannot be used, such as with the marks of a conflict: the file that the link
+// leads to is set aside, the link stays, and the next save writes the file through it,
+// so that it is the file of the dotfiles that the application reads from then on.
+func TestFileStoreKeepsTheLinkToAFileThatItCannotUse(t *testing.T) {
+	root := t.TempDir()
+	dotfile := filepath.Join(root, "dotfiles", "vfox-plus-settings.json")
+	path := filepath.Join(root, "config", "settings.json")
+	for _, directory := range []string{filepath.Dir(dotfile), filepath.Dir(path)} {
+		if err := os.MkdirAll(directory, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const conflict = "<<<<<<< ours\n" + richSettings
+	if err := os.WriteFile(dotfile, []byte(conflict), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dotfile, path); err != nil {
+		t.Skipf("no links: %v", err)
+	}
+	store := settings.JSONFileSettingsStore{Path: path}
+	if loaded := store.Load(); !loaded.Equal(settings.DefaultSettings()) {
+		t.Errorf("got %#v", loaded)
+	}
+	if !isLink(path) {
+		t.Fatalf("settings.json is not a link any more: %s", modeOf(path))
+	}
+	kept, err := filepath.Glob(dotfile + ".invalid-*")
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("kept %v %v", kept, err)
+	}
+	if got, err := os.ReadFile(kept[0]); err != nil || string(got) != conflict { //nolint:gosec // A file of the test.
+		t.Errorf("the kept file holds %q %v", got, err)
+	}
+	changed := settings.DefaultSettings()
+	changed.RailExpanded = true
+	if err := store.Save(changed); err != nil {
+		t.Fatal(err)
+	}
+	if !isLink(path) {
+		t.Errorf("settings.json is not a link any more: %s", modeOf(path))
+	}
+	if !(settings.JSONFileSettingsStore{Path: dotfile}.Load().RailExpanded) {
+		t.Error("the file of the dotfiles does not hold the change")
+	}
+}
+
+// What a link leads to is set aside only where it is a file: a link that leads to a
+// folder is set aside itself, and the folder stays as it is.
+func TestFileStoreSetsAsideALinkToAFolderAndNotTheFolder(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "folder")
+	if err := os.MkdirAll(folder, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "settings.json")
+	if err := os.Symlink(folder, path); err != nil {
+		t.Skipf("no links: %v", err)
+	}
+	(settings.JSONFileSettingsStore{Path: path}).Load()
+	if info, err := os.Lstat(folder); err != nil || !info.IsDir() {
+		t.Errorf("the folder that the link leads to is not there any more: %v", err)
+	}
+	if kept, _ := filepath.Glob(path + ".invalid-*"); len(kept) != 1 || !isLink(kept[0]) {
+		t.Errorf("kept %v, want the link", kept)
+	}
+}
+
 // A file with nothing in it holds nothing to keep.
 func TestFileStoreTakesAnEmptyFileForNoSettings(t *testing.T) {
 	for _, content := range []string{"", " \n\t", "\xef\xbb\xbf", "\xef\xbb\xbf\n"} {

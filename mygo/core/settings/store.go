@@ -109,22 +109,31 @@ func (s JSONFileSettingsStore) Load() AppSettings {
 }
 
 // keepAside renames the settings file that cannot be used, so that the next save
-// does not replace it, and says where it is.
+// does not replace it, and says where it is. Where Path is a link to a file, the
+// file that it leads to is the one that is renamed, beside itself: the link stays,
+// and the next save writes the file anew through it (see Save).
 func (s JSONFileSettingsStore) keepAside(reason error) {
+	file := s.Path
+	if target, err := atomicfile.Target(s.Path); err == nil && target != s.Path {
+		// A link that leads to what is no file, such as a folder, is renamed itself.
+		if info, err := os.Lstat(target); err == nil && info.Mode().IsRegular() {
+			file = target
+		}
+	}
 	stamp := time.Now().UTC().Format("20060102-150405")
 	for n := 1; n <= 100; n++ {
-		name := s.Path + ".invalid-" + stamp
+		name := file + ".invalid-" + stamp
 		if n > 1 {
 			name += "-" + strconv.Itoa(n)
 		}
 		if _, err := os.Lstat(name); err == nil {
 			continue
 		}
-		if err := os.Rename(s.Path, name); err != nil {
-			log.Printf("the settings file %s cannot be used (%v) and cannot be kept aside: %v", s.Path, reason, err)
+		if err := os.Rename(file, name); err != nil {
+			log.Printf("the settings file %s cannot be used (%v) and cannot be kept aside: %v", file, reason, err)
 			return
 		}
-		log.Printf("the settings file %s cannot be used (%v): it was kept as %s, and the defaults are used", s.Path, reason, name)
+		log.Printf("the settings file %s cannot be used (%v): it was kept as %s, and the defaults are used", file, reason, name)
 		return
 	}
 }

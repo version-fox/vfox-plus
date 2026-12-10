@@ -35,10 +35,10 @@ import (
 //     the folder in the home;
 //   - storage.sdkPath, where it is set: the installations.
 //
-// They come in that order, which is the one in which the tasks lock them, each
-// once, and without a path that is not whole, which vfox would take from the
-// folder that it runs in. There are none without a home folder, where vfox does
-// not run.
+// They come in that order, each once, and without a path that is not whole, which
+// vfox would take from the folder that it runs in. The tasks lock them in another
+// order, that of what they are (see core.LockDataDirectories). There are none
+// without a home folder, where vfox does not run.
 func DataDirectories(goos string, environment map[string]string, storage string) []string {
 	home := core.HomeDirectory(goos, environment)
 	if home == "" {

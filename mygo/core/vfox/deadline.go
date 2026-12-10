@@ -17,6 +17,7 @@ package vfox
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -76,7 +77,8 @@ func (c *Client) deadline(ctx context.Context, cancel context.CancelCauseFunc, l
 			if follow {
 				follow = false
 				// vfox answers the question at once; it may take the time of one answer.
-				if longer := queryAnswers * c.requestTimeout(ctx, limit/queryAnswers); longer > limit {
+				// A setting that vfox takes may be more than a quarter of what a Duration holds.
+				if longer := queryAnswers * min(c.requestTimeout(ctx, limit/queryAnswers), math.MaxInt64/queryAnswers); longer > limit {
 					d.mu.Lock()
 					d.took = longer
 					d.mu.Unlock()

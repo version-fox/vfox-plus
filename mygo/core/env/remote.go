@@ -42,57 +42,106 @@ import (
 //
 // It is one line, for the command lines of Windows, and its variables have names
 // that no environment uses, since it must not change them.
-const wrapper = wrapperStart + wrapperEnd
+const wrapper = wrapperStart + wrapperEnvironment + wrapperEnd
 
-// lockingWrapper is the wrapper that holds the locks of the data directories of
-// vfox (see locker) before it becomes the command, which is vfox
-// (core.ProcessOptions.DataLock).
-const lockingWrapper = wrapperStart + locker + wrapperEnd
+// lockingWrapper is the wrapper of the vfox of a task
+// (core.ProcessOptions.DataLock): the command becomes a shell that holds the locks
+// of the data directories of vfox and runs it (see holder). Its first argument,
+// before the command, is the script of that shell. The shell is the sh of the
+// environment as it is before its variables are changed, which may leave none on
+// its PATH.
+const lockingWrapper = wrapperStart + `vfox_plus_holder=$1; shift; vfox_plus_shell=$(command -v sh); ` + wrapperEnvironment +
+	`set -- "${vfox_plus_shell:-/bin/sh}" -c "$vfox_plus_holder" ` + wrapperName + ` "$@"; ` + wrapperEnd
 
-// wrapperStart and wrapperEnd are the wrapper before and after the environment of
-// the command is set.
+// wrapperStart, wrapperEnvironment and wrapperEnd are the wrapper before, while
+// and after the environment of the command is set.
 const (
-	wrapperStart = `echo "` + marker + `$$" >&2; cd -- "$1" || exit 126; vfox_plus_input=$2; shift 2; ` +
-		`while IFS= read -r vfox_plus_line; do case $vfox_plus_line in '') break ;; -*) unset "${vfox_plus_line#-}" ;; *) export "$vfox_plus_line" ;; esac; done; `
-	wrapperEnd = `if ! kill -0 -$$ 2>/dev/null && command -v setsid >/dev/null 2>&1; then set -- setsid "$@"; fi; ` +
+	wrapperStart       = `echo "` + marker + `$$" >&2; cd -- "$1" || exit 126; vfox_plus_input=$2; shift 2; `
+	wrapperEnvironment = `while IFS= read -r vfox_plus_line; do case $vfox_plus_line in '') break ;; -*) unset "${vfox_plus_line#-}" ;; *) export "$vfox_plus_line" ;; esac; done; `
+	wrapperEnd         = `if ! kill -0 -$$ 2>/dev/null && command -v setsid >/dev/null 2>&1; then set -- setsid "$@"; fi; ` +
 		`if [ "$vfox_plus_input" = yes ]; then exec "$@"; fi; exec "$@" </dev/null`
 )
 
-// locker takes the locks of the data directories of vfox inside an environment,
-// as the task queue takes those of the computer (see state.TaskQueue and
-// vfox.DataDirectories), for the vfox that "$@" runs, with the environment that
-// it gets: the folder of vfox in the home ($HOME/.version-fox where it is there,
-// else $HOME/.vfox), VFOX_HOME, and storage.sdkPath, which vfox says. In that
-// order, each once (`-ef`, as a link or a mount can name one folder twice), and
-// not one that is not there or not a whole path, as on the computer.
+// holder is the script of the shell that holds the locks of the data directories
+// of vfox while it runs "$@", the vfox of a task and its arguments, with the
+// environment that vfox gets: the folder of vfox in the home ($HOME/.version-fox
+// where it is there, else $HOME/.vfox), VFOX_HOME, and storage.sdkPath, which
+// vfox says, each where it is there and a whole path. The locks are those that
+// the task queue takes for the computer, with flock(1), in the same order (see
+// core.NewDataDirectoryLock and core.LockDataDirectories). First, for each folder
+// once (`-ef`, as a link or a mount can name one twice), in the order of what
+// they are, their inode and then their device: the folder itself, and the file
+// `.vfox-plus.lock` inside a folder of vfox, never inside that of
+// storage.sdkPath, which holds installations alone. Then, in the same order, the
+// file beside a folder, `<folder>.vfox-plus.lock`, for that of storage.sdkPath,
+// which other machines that share it see, and for a folder that could not be
+// locked itself.
 //
-// It locks with flock(1), each on a descriptor of its own (7, 8 and 9) that the
-// command inherits, so that the locks are held until vfox, and what it started,
-// have ended. An environment without flock, as macOS has none, takes none, and
-// the lock next to the settings of the application is all that the task holds.
-// The file is made, where it is missing, as writable as its folder, as on the
-// computer, and opened for reading where it may not be written; a folder whose
-// lock cannot be taken all the same is said on a line `vfox-plus-unlocked
-// <folder>`. Once it holds the locks it says `vfox-plus-locked`: a wrapper whose
-// output was closed while it waited, as a connection that is lost closes it, ends
-// there, on the signal of the pipe, and runs nothing. Each wait is in flock, which the ender ends with the wrapper, so
-// that a task that is cancelled while it waits leaves nothing behind.
-const locker = `vfox_plus_lock() { case $1 in /*) ;; *) return 0 ;; esac; [ -d "$1" ] || return 0; ` +
-	`for vfox_plus_seen in "${vfox_plus_dir7-}" "${vfox_plus_dir8-}"; do if [ -n "$vfox_plus_seen" ] && [ "$1" -ef "$vfox_plus_seen" ]; then return 0; fi; done; ` +
-	`eval "vfox_plus_dir$2=\$1"; vfox_plus_file=$1/` + core.DataLockName + `; ` +
-	`case $(ls -ld -- "$1/" 2>/dev/null) in ????????w*) vfox_plus_mask=0 ;; ?????w*) vfox_plus_mask=2 ;; *) vfox_plus_mask=22 ;; esac; ` +
-	`if (umask "$vfox_plus_mask"; : >>"$vfox_plus_file") 2>/dev/null; then eval "exec $2>>\"\$vfox_plus_file\""; ` +
-	`elif [ -r "$vfox_plus_file" ]; then eval "exec $2<\"\$vfox_plus_file\""; else echo "` + unlockedPrefix + `$1" >&2; return 0; fi; ` +
-	`flock "$2" 2>/dev/null && return 0; eval "exec $2>&-"; echo "` + unlockedPrefix + `$1" >&2; }; ` +
-	`if command -v flock >/dev/null 2>&1; then ` +
-	`if [ -n "${HOME-}" ]; then vfox_plus_home=$HOME/.version-fox; [ -e "$vfox_plus_home" ] || vfox_plus_home=$HOME/.vfox; vfox_plus_lock "$vfox_plus_home" 7; fi; ` +
-	`if [ -n "${VFOX_HOME-}" ]; then vfox_plus_lock "$VFOX_HOME" 8; fi; ` +
+// It holds the locks on descriptors (3 to 9) that it closes for vfox, so that what
+// vfox leaves running, such as a daemon that a plugin starts, holds none of them:
+// they are released once vfox has ended. It waits for vfox in the foreground, and
+// the SIGTERM that asks the command to end (see ender) waits for vfox too, so
+// that the locks are not released while vfox cleans up. Where it takes no lock,
+// it becomes vfox: an environment without flock, as macOS has none, has the lock
+// next to the settings of the application only.
+//
+// A file that is missing is made as writable as the folder that it locks, as on
+// the computer, and opened for reading where it may not be written; one that
+// cannot be made, or locked, is done without. A folder that cannot be locked at
+// all is said on a line `vfox-plus-unlocked <folder>`. Once it holds the locks it says `vfox-plus-locked`: a shell whose output was closed
+// while it waited, as a connection that is lost closes it, ends there, on the
+// signal of the pipe, and runs nothing. Each wait is in flock, which the ender
+// ends with the shell, so that a task that is cancelled while it waits leaves
+// nothing behind. It is one line, like the wrapper.
+const holder = `vfox_plus_pad() { vfox_plus_number=$1; while [ ${#vfox_plus_number} -lt 20 ]; do vfox_plus_number=0$vfox_plus_number; done; }; ` +
+	// The inode and the device of the folder $1, in vfox_plus_identity.
+	`vfox_plus_identify() { set -f; set -- $({ stat -c '%i %d' -- "$1/" || stat -f '%i %d' -- "$1/" || ls -di -- "$1/"; } 2>/dev/null); set +f; ` +
+	`vfox_plus_pad "${1:-0}"; vfox_plus_identity=$vfox_plus_number; ` +
+	`case ${2-} in ''|*[!0-9]*) vfox_plus_pad 0 ;; *) vfox_plus_pad "$2" ;; esac; vfox_plus_identity=$vfox_plus_identity$vfox_plus_number; }; ` +
+	// Adds the folder $1, a folder of vfox where $2 is not empty, to those to lock.
+	`vfox_plus_add() { case $1 in /*) ;; *) return 0 ;; esac; [ -d "$1" ] || return 0; ` +
+	`vfox_plus_i=0; while [ "$vfox_plus_i" -lt "$vfox_plus_count" ]; do vfox_plus_i=$((vfox_plus_i + 1)); eval "vfox_plus_seen=\$vfox_plus_folder$vfox_plus_i"; ` +
+	`if [ "$1" -ef "$vfox_plus_seen" ]; then [ -n "$2" ] || eval "vfox_plus_own$vfox_plus_i="; return 0; fi; done; ` +
+	`vfox_plus_count=$((vfox_plus_count + 1)); vfox_plus_identify "$1"; ` +
+	`eval "vfox_plus_folder$vfox_plus_count=\$1; vfox_plus_own$vfox_plus_count=\$2; vfox_plus_key$vfox_plus_count=\$vfox_plus_identity"; }; ` +
+	// Locks what the descriptor vfox_plus_fd is open on and keeps it, or closes it.
+	`vfox_plus_take() { if flock "$vfox_plus_fd" 2>/dev/null; then vfox_plus_fd=$((vfox_plus_fd + 1)); return 0; fi; eval "exec $vfox_plus_fd>&-"; return 1; }; ` +
+	// Locks the folder $1 itself.
+	`vfox_plus_dir() { (: <"$1") 2>/dev/null || return 1; eval "exec $vfox_plus_fd<\"\$1\""; vfox_plus_take; }; ` +
+	// Locks the file $1, made as writable as the folder $2.
+	`vfox_plus_file() { case $(ls -ld -- "$2/" 2>/dev/null) in ????????w*) vfox_plus_mask=0 ;; ?????w*) vfox_plus_mask=2 ;; *) vfox_plus_mask=22 ;; esac; ` +
+	`if (umask "$vfox_plus_mask"; : >>"$1") 2>/dev/null; then eval "exec $vfox_plus_fd>>\"\$1\""; elif [ -r "$1" ]; then eval "exec $vfox_plus_fd<\"\$1\""; else return 1; fi; ` +
+	`vfox_plus_take; }; ` +
+	// vfox is asked first: it makes its folder in the home where there is none.
+	`if command -v flock >/dev/null 2>&1; then vfox_plus_count=0; ` +
 	`vfox_plus_nl=$(printf '\nx'); vfox_plus_nl=${vfox_plus_nl%x}; ` +
 	`vfox_plus_storage=$(cd / && "$1" config storage.sdkPath </dev/null 2>/dev/null) || vfox_plus_storage=; ` +
-	`vfox_plus_lock "${vfox_plus_storage##*"$vfox_plus_nl"}" 9; fi; ` +
-	`echo ` + lockedLine + ` >&2 || exit 1; `
+	`if [ -n "${HOME-}" ]; then vfox_plus_home=$HOME/.version-fox; [ -e "$vfox_plus_home" ] || vfox_plus_home=$HOME/.vfox; vfox_plus_add "$vfox_plus_home" yes; fi; ` +
+	`if [ -n "${VFOX_HOME-}" ]; then vfox_plus_add "$VFOX_HOME" yes; fi; ` +
+	`vfox_plus_add "${vfox_plus_storage##*"$vfox_plus_nl"}" ''; ` +
+	// The folders in their order, in vfox_plus_sorted1 and on.
+	`vfox_plus_sorted=0; while :; do vfox_plus_next=; vfox_plus_i=0; while [ "$vfox_plus_i" -lt "$vfox_plus_count" ]; do vfox_plus_i=$((vfox_plus_i + 1)); ` +
+	`eval "vfox_plus_seen=\$vfox_plus_folder$vfox_plus_i; vfox_plus_identity=\$vfox_plus_key$vfox_plus_i"; ` +
+	`if [ -n "$vfox_plus_seen" ] && { [ -z "$vfox_plus_next" ] || [ "$vfox_plus_identity" \< "$vfox_plus_first" ]; }; then vfox_plus_next=$vfox_plus_i; vfox_plus_first=$vfox_plus_identity; fi; done; ` +
+	`[ -n "$vfox_plus_next" ] || break; vfox_plus_sorted=$((vfox_plus_sorted + 1)); ` +
+	`eval "vfox_plus_sorted$vfox_plus_sorted=\$vfox_plus_folder$vfox_plus_next vfox_plus_mine$vfox_plus_sorted=\$vfox_plus_own$vfox_plus_next vfox_plus_folder$vfox_plus_next="; done; ` +
+	// First each folder itself, and the file inside a folder of vfox.
+	`vfox_plus_fd=3; vfox_plus_i=0; while [ "$vfox_plus_i" -lt "$vfox_plus_sorted" ]; do vfox_plus_i=$((vfox_plus_i + 1)); ` +
+	`eval "vfox_plus_seen=\$vfox_plus_sorted$vfox_plus_i vfox_plus_inside=\$vfox_plus_mine$vfox_plus_i"; vfox_plus_got=; vfox_plus_beside=yes; ` +
+	`if vfox_plus_dir "$vfox_plus_seen"; then vfox_plus_got=yes; [ -z "$vfox_plus_inside" ] || vfox_plus_beside=; fi; ` +
+	`if [ -n "$vfox_plus_inside" ] && vfox_plus_file "$vfox_plus_seen/` + core.DataLockName + `" "$vfox_plus_seen"; then vfox_plus_got=yes; fi; ` +
+	`eval "vfox_plus_got$vfox_plus_i=\$vfox_plus_got vfox_plus_beside$vfox_plus_i=\$vfox_plus_beside"; done; ` +
+	// Then the files beside, which are waited for while no folder is left to lock.
+	`vfox_plus_i=0; while [ "$vfox_plus_i" -lt "$vfox_plus_sorted" ]; do vfox_plus_i=$((vfox_plus_i + 1)); ` +
+	`eval "vfox_plus_seen=\$vfox_plus_sorted$vfox_plus_i vfox_plus_got=\$vfox_plus_got$vfox_plus_i vfox_plus_beside=\$vfox_plus_beside$vfox_plus_i"; ` +
+	`if [ -n "$vfox_plus_beside" ]; then vfox_plus_real=$(cd -P -- "$vfox_plus_seen" 2>/dev/null && pwd -P); ` +
+	`if [ -n "${vfox_plus_real##*/}" ] && vfox_plus_file "$vfox_plus_real` + core.DataLockName + `" "$vfox_plus_seen"; then vfox_plus_got=yes; fi; fi; ` +
+	`if [ -n "$vfox_plus_got" ]; then vfox_plus_held=yes; else printf '%s\n' "` + unlockedPrefix + `$vfox_plus_seen" >&2; fi; done; fi; ` +
+	`echo ` + lockedLine + ` >&2 || exit 1; ` +
+	`if [ -z "${vfox_plus_held-}" ]; then exec "$@"; fi; ` +
+	`trap : TERM; "$@" 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exit $?`
 
-// unlockedPrefix starts the line of the locker that names a folder that it did
+// unlockedPrefix starts the line of the holder that names a folder that it did
 // not lock, and lockedLine is the line that it writes once it holds the locks.
 const (
 	unlockedPrefix = "vfox-plus-unlocked "
@@ -233,8 +282,9 @@ var _ core.ProcessRunner = (*remoteRunner)(nil)
 
 // command returns the arguments of the program and its input, for executable
 // with args and options. A nil environment keeps that of the environment; an
-// empty directory is the root. The wrapper takes the locks of the data
-// directories of vfox before the command where options ask for them.
+// empty directory is the root. Where options ask for the locks of the data
+// directories of vfox, the command runs under a shell that holds them (see
+// lockingWrapper).
 func (r *remoteRunner) command(executable string, args []string, options core.ProcessOptions) ([]string, []byte) {
 	directory := options.WorkingDirectory
 	if directory == "" {
@@ -244,11 +294,11 @@ func (r *remoteRunner) command(executable string, args []string, options core.Pr
 	if options.Input != nil {
 		input = "yes"
 	}
-	script := wrapper
+	script, program := wrapper, []string{executable}
 	if options.DataLock {
-		script = lockingWrapper
+		script, program = lockingWrapper, []string{holder, executable}
 	}
-	argv := append([]string{"sh", "-c", script, wrapperName, directory, input, executable}, args...)
+	argv := slices.Concat([]string{"sh", "-c", script, wrapperName, directory, input}, program, args)
 	var stdin bytes.Buffer
 	for _, line := range changes(r.native, options.Environment) {
 		stdin.WriteString(line)
@@ -465,7 +515,7 @@ type remoteProcess struct {
 	// before it for it to come.
 	connected bool
 	// locking reports that the wrapper takes the locks of the data directories
-	// before the command (see locker), and locked that it said that it holds
+	// before the command (see holder), and locked that it said that it holds
 	// them, after which the command runs.
 	locking, locked bool
 	// preamble is the standard error before the line of the wrapper, and then,
@@ -584,7 +634,7 @@ func (p *remoteProcess) Stderr(chunk []byte) {
 }
 
 // cutLocks takes the whole lines that the wrapper writes as it takes the locks of
-// the data directories (see locker) from the start of stderr: the folders that it
+// the data directories (see holder) from the start of stderr: the folders that it
 // did not lock, the other lines, what is left, and whether it said that it holds
 // the locks, after which the rest is the output of the command.
 func cutLocks(stderr []byte) (unlocked []string, other, rest []byte, locked bool) {

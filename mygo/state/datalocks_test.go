@@ -165,9 +165,25 @@ func TestATaskTakesTheLockOfItsDataDirectoryBeforeTheOneNextToTheSettings(t *tes
 	}
 }
 
+// filesIn are the names of what is in directory.
+func filesIn(t *testing.T, directory string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
 // Every data directory of the command is locked: the folder of vfox in the home,
-// VFOX_HOME and storage.sdkPath, which vfox says. A task of another environment
-// locks none of those of the computer.
+// VFOX_HOME and storage.sdkPath, which vfox says. The folders of vfox hold a lock
+// inside as well, and nothing is made in that of storage.sdkPath, which `vfox
+// migrate` would refuse to move then. A task of another environment locks none of
+// those of the computer.
 func TestATaskLocksEveryDataDirectoryOfItsCommand(t *testing.T) {
 	home, own := dataHome(t)
 	shared, storage := t.TempDir(), t.TempDir()
@@ -179,16 +195,30 @@ func TestATaskLocksEveryDataDirectoryOfItsCommand(t *testing.T) {
 	queue := state.NewTaskQueue(cli, 3, 2)
 	t.Cleanup(queue.Dispose)
 	queue.LockPath = filepath.Join(t.TempDir(), "tasks.lock")
-	locks := []string{own, filepath.Join(shared, core.DataLockName), filepath.Join(storage, core.DataLockName)}
+	folders := []string{filepath.Dir(own), shared, storage}
+	// The files inside the folders of vfox, and that beside the folder of the
+	// installations, which another machine that shares it sees.
+	files := []string{own, filepath.Join(shared, core.DataLockName), storage + core.DataLockName}
+	// A probe of a file makes it, where it is not there.
+	locks := func() []*core.ProcessLock {
+		var found []*core.ProcessLock
+		for _, folder := range folders {
+			found = append(found, core.NewDataDirectoryLock(folder, false))
+		}
+		for _, file := range files {
+			found = append(found, core.NewSharedLock(file))
+		}
+		return found
+	}
 
 	elsewhere := testsupport.NewFakeRunningProcess()
 	runner.OnStart("install --yes java@21", func() *testsupport.FakeRunningProcess { return elsewhere })
 	view := queue.View("container:x", cli, filepath.Join(t.TempDir(), "tasks-x.lock"))
 	other := view.Enqueue(mustCommand(cli.Install("java", "21")))
 	waitFor(t, "the command of the other environment to start", func() bool { return len(runner.Calls("install --yes java")) == 1 })
-	for _, lock := range locks {
-		if heldBy(t, core.NewSharedLock(lock), expectedFree) {
-			t.Errorf("a task of another environment holds the lock %s of the computer", lock)
+	for i, lock := range locks() {
+		if heldBy(t, lock, expectedFree) {
+			t.Errorf("a task of another environment holds lock %d of the computer", i)
 		}
 	}
 	elsewhere.Exit(0)
@@ -196,10 +226,42 @@ func TestATaskLocksEveryDataDirectoryOfItsCommand(t *testing.T) {
 
 	task := queue.Enqueue(mustCommand(cli.Install("nodejs", "24")))
 	waitFor(t, "the command to start", func() bool { return len(runner.Calls("install --yes nodejs")) == 1 })
-	for _, lock := range locks {
-		if !heldBy(t, core.NewSharedLock(lock), expectedHeld) {
-			t.Errorf("the task does not hold %s", lock)
+	for i, lock := range locks() {
+		if !heldBy(t, lock, expectedHeld) {
+			t.Errorf("the task does not hold lock %d", i)
 		}
+	}
+	if found := filesIn(t, storage); len(found) != 0 {
+		t.Errorf("the task made %q in the folder of the installations", found)
+	}
+	process.Exit(0)
+	waitFor(t, "the task to succeed", func() bool { return task.Status() == state.TaskSucceeded })
+	if found := filesIn(t, storage); len(found) != 0 {
+		t.Errorf("the task left %q in the folder of the installations", found)
+	}
+}
+
+// Nothing is made in the folder of storage.sdkPath, even where that is VFOX_HOME as
+// well, whose installations it holds then.
+func TestNothingIsMadeInTheFolderOfStorageSdkPathThatIsAlsoVfoxHome(t *testing.T) {
+	home, _ := dataHome(t)
+	both := t.TempDir()
+	runner := testsupport.NewFakeProcessRunner()
+	runner.On("config storage.sdkPath", core.ProcessOutput{Stdout: both + "\n"})
+	process := testsupport.NewFakeRunningProcess()
+	runner.OnStart("install --yes nodejs@24", func() *testsupport.FakeRunningProcess { return process })
+	cli := dataClient(runner, home, map[string]string{"VFOX_HOME": both})
+	queue := state.NewTaskQueue(cli, 3, 2)
+	t.Cleanup(queue.Dispose)
+	queue.LockPath = filepath.Join(t.TempDir(), "tasks.lock")
+
+	task := queue.Enqueue(mustCommand(cli.Install("nodejs", "24")))
+	waitFor(t, "the command to start", func() bool { return len(runner.Calls("install --yes nodejs")) == 1 })
+	if !heldBy(t, core.NewDataDirectoryLock(both, false), expectedHeld) {
+		t.Error("the folder is not locked")
+	}
+	if found := filesIn(t, both); len(found) != 0 {
+		t.Errorf("the task made %q in the folder of the installations", found)
 	}
 	process.Exit(0)
 	waitFor(t, "the task to succeed", func() bool { return task.Status() == state.TaskSucceeded })
@@ -244,21 +306,99 @@ func TestCancellingATaskThatWaitsForTheLockOfItsDataDirectory(t *testing.T) {
 	}
 }
 
-// A data directory that the user may not write, such as a VFOX_HOME that an
-// administrator keeps, is not locked, and the task runs all the same: its log says
-// so, which is not its summary.
+// A task asks vfox for its storage.sdkPath before it takes its locks, and a vfox
+// that does not answer, such as one on a disk that stalls, does not keep a task that
+// is cancelled, or a queue that is disposed of, waiting: the question ends with the
+// task.
+func TestCancellingATaskEndsTheQuestionOfTheStorageOfVfox(t *testing.T) {
+	home, _ := dataHome(t)
+	var questions atomic.Int32
+	asked := make(chan struct{}, 4)
+	runner := testsupport.NewFakeProcessRunner()
+	runner.OnRun("config storage.sdkPath", func(options core.ProcessOptions) (core.ProcessOutput, error) {
+		// The first and the third question are never answered.
+		n := questions.Add(1)
+		asked <- struct{}{}
+		if n != 1 && n != 3 {
+			return core.ProcessOutput{}, nil
+		}
+		if options.Context == nil {
+			return core.ProcessOutput{}, errors.New("a query without a context never ends")
+		}
+		<-options.Context.Done()
+		return core.ProcessOutput{}, options.Context.Err()
+	})
+	cli := dataClient(runner, home, nil)
+	queue := state.NewTaskQueue(cli, 3, 2)
+	t.Cleanup(queue.Dispose)
+	queue.LockPath = filepath.Join(t.TempDir(), "tasks.lock")
+	question := func() {
+		t.Helper()
+		select {
+		case <-asked:
+		case <-time.After(5 * time.Second):
+			t.Fatal("vfox was not asked for its storage.sdkPath")
+		}
+	}
+
+	a := queue.Enqueue(mustCommand(cli.Install("nodejs", "24")))
+	question()
+	b := queue.Enqueue(mustCommand(cli.Install("java", "21")))
+	queue.Cancel(a)
+	select {
+	case <-a.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cancelled task does not end while vfox does not say its storage.sdkPath")
+	}
+	if _, ok := a.StartedAt(); a.Status() != state.TaskCancelled || ok {
+		t.Errorf("the cancelled task is %v, with a start %t", a.Status(), ok)
+	}
+	question()
+	waitFor(t, "b to run in the place of a", func() bool { return b.Status() == state.TaskSucceeded })
+	if got := runner.Calls("install --yes nodejs"); len(got) != 0 {
+		t.Errorf("the command of the cancelled task ran: %v", got)
+	}
+
+	// Disposing of the queue ends the question too.
+	queue.Enqueue(mustCommand(cli.Install("go", "1")))
+	question()
+	disposed := make(chan struct{})
+	go func() {
+		defer close(disposed)
+		queue.Dispose()
+	}()
+	select {
+	case <-disposed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("disposing of the queue waits for the question")
+	}
+}
+
+// A data directory that cannot be locked, such as a folder of installations that
+// the user may not read, in a folder that the user may not write, is not locked,
+// and the task runs all the same: its log says so, which is not its summary.
 func TestADataDirectoryThatCannotBeLockedIsSaidAndTheTaskRuns(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs a folder that the user may not write")
+		t.Skip("needs a folder that the user may neither read nor make a file beside")
 	}
 	home, _ := dataHome(t)
-	shared := t.TempDir()
-	if err := os.Chmod(shared, 0o555); err != nil { //nolint:gosec // G302: a folder that its user may not write is what the test is about.
+	parent := t.TempDir()
+	storage := filepath.Join(parent, "sdks")
+	if err := os.Mkdir(storage, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(shared, 0o755) }) //nolint:gosec // G302: the mode of a temporary folder, so that it can be removed.
+	for _, folder := range []struct {
+		path string
+		mode os.FileMode
+	}{{storage, 0o111}, {parent, 0o555}} {
+		if err := os.Chmod(folder.path, folder.mode); err != nil { //nolint:gosec // G302: a folder that its user may not use is what the test is about.
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(folder.path, 0o750) }) //nolint:gosec // G302: the mode of a temporary folder, so that it can be removed.
+	}
 	runner := testsupport.NewFakeProcessRunner()
-	cli := dataClient(runner, home, map[string]string{"VFOX_HOME": shared})
+	runner.On("config storage.sdkPath", core.ProcessOutput{Stdout: storage + "\n"})
+	cli := dataClient(runner, home, nil)
 	queue := state.NewTaskQueue(cli, 3, 2)
 	t.Cleanup(queue.Dispose)
 	queue.LockPath = filepath.Join(t.TempDir(), "tasks.lock")
@@ -270,7 +410,7 @@ func TestADataDirectoryThatCannotBeLockedIsSaidAndTheTaskRuns(t *testing.T) {
 		t.Fatalf("the task is %v: %s", task.Status(), message)
 	}
 	log := strings.Join(task.Log(), "\n")
-	if !strings.Contains(log, "vfox+ did not lock "+shared) || !strings.Contains(log, "permission denied") {
+	if !strings.Contains(log, "vfox+ did not lock "+storage) || !strings.Contains(log, "permission denied") {
 		t.Errorf("the log does not say that the data directory was not locked: %q", log)
 	}
 	if line, ok := task.LastLine(); ok {

@@ -399,7 +399,7 @@ shaper `go-text/typesetting` under the Unlicense or a BSD license, and the
 TOML parser `BurntSushi/toml` (MIT), the one that vfox uses, reads the `.vfox.toml` of a project; the
 QR encoder `skip2/go-qrcode` (MIT) encodes the pairing link of the settings as a
 QR code for the phone app to scan, and the QR decoder `makiuchi-d/gozxing` (MIT, a Go port of ZXing) reads the QR code of a photo for the phone app to pair with; the
-file lock `gofrs/flock` (BSD-3-Clause) takes the cross-process lock of the tasks on Linux and Windows, and
+file lock `gofrs/flock` (BSD-3-Clause) takes the cross-process locks of the tasks on files, and
 a wait for it can be ended with a context, which is how cancelling a task ends it (Nodra, the state library of
 [Awesome MyGo](https://awesomemygo.dev/state), depends on it, and its five files start no process and open no socket); the
 ports in `mygo/ui/mcu` and `mygo/ui/shapes` are of libraries under the Apache
@@ -689,28 +689,53 @@ may change, as vfox 1.1 finds them in the environment that the application gives
 there, else `~/.vfox`), which holds the `.vfox.toml` and the links of the global scope; `VFOX_HOME`
 where it is set, which holds the plugins and the installations; and the folder of
 `storage.sdkPath` where one is set, which holds the installations, and which `vfox config
-storage.sdkPath` says before the task takes its locks. The lock is the file `.vfox-plus.lock` in the
-directory, so that whatever shares a directory shares its lock, whatever settings folder it has.
-Then the task takes `tasks.lock` next to the settings, which is all that a vfox+ from before the
-locks of the data directories takes, so that the two exclude each other while both are in use.
-Every task takes its locks in that order, the folder in the home, `VFOX_HOME`, `storage.sdkPath`
-and then `tasks.lock`, so that no two tasks wait for each other. A task of another environment takes
-the lock of its environment next to the settings, `tasks-<hash>.lock`, and then the locks of the data
-directories there, in the same order, which the wrapper that runs vfox takes with `flock` where the
-environment has it ([Running commands](environments.md#running-commands)).
+storage.sdkPath` says before the task takes its locks, a question that ends with the task as its
+waits do. Then the task takes `tasks.lock` next to the settings, which is all that a vfox+ from
+before the locks of the data directories takes, so that the two exclude each other while both are in
+use. Every task takes the locks of the data directories in the order of what the directories are,
+their inode and then their device (the index and the volume of their file on Windows;
+`core.CompareDirectories`), whatever vfox keeps in each: first, for each, the directory itself and
+the lock file inside it, then, in the same order, the lock files beside the directories
+(`core.LockDataDirectories`), and `tasks.lock` after them. So no two tasks wait for each other, even
+where the `VFOX_HOME` of one is the `storage.sdkPath` of the other.
+A task of another environment takes the lock of its environment next to the settings,
+`tasks-<hash>.lock`, and then the locks of the data directories there, in the same order, which the
+wrapper that runs vfox takes with `flock` where the environment has it
+([Running commands](environments.md#running-commands)).
 
-A data directory that is not there is not locked: it holds nothing that a command could break, and
-vfox makes it. Two paths that name one directory, as a link does, lock it once. The file of the lock
-is made as writable as its directory, whatever the umask of the user who makes it
+The lock of a data directory (`core.NewDataDirectoryLock`) is on the directory itself, which Linux
+and macOS lock with flock(2), and on a lock file. Nothing is made in the folder of
+`storage.sdkPath`, since `vfox migrate` (vfox 1.1.1) refuses to move a folder of installations that
+holds anything that vfox did not put there. A lock on a directory holds on one machine only, also on
+a network file system such as NFS, whose server holds a lock on a file for every machine; so the
+file is what two machines that share a folder see of each other:
+
+- the folders of vfox, the one in the home folder and `VFOX_HOME`, hold the lock file
+  `.vfox-plus.lock` inside, except where `storage.sdkPath` names one of them;
+- the folder of `storage.sdkPath` has its lock file beside it, `<directory>.vfox-plus.lock`, in the
+  folder that holds it: for `/mnt/share/vfox-sdks`, the file `/mnt/share/vfox-sdks.vfox-plus.lock`
+  (links are resolved first). The task makes it where the user may write that folder, and locks it
+  where it is there; where it can be neither made nor locked, the lock on the directory is all, and
+  the task runs. Two machines therefore wait for each other only where the folder that holds that of
+  the installations is shared too: where `storage.sdkPath` is the mount point of the share itself,
+  name a folder below it. The file stays after the tasks, and where `vfox migrate` has moved the
+  installations away; it may be deleted while no vfox+ runs.
+
+The file beside a directory also locks one that cannot be locked itself, as one that the user may
+not read or on a file system that does not lock folders, and Windows, which locks no folder, always
+locks it. A directory is locked where any of these can be taken. A data
+directory that is not there is not locked: it holds nothing that a command could break, and vfox
+makes it. Two paths that name one directory, as a link does, lock it once. A lock file is made as
+writable as the directory that it locks, whatever the umask of the user who makes it
 (`core.SharedLockMode`: readable by everyone, and writable by the group or by everyone where they
 may write the directory), so that the other users who may change the directory may open it for
 writing; a file that the user may only read, made by another user, is locked open for reading,
 which flock(2) and LockFileEx allow (a lock that flock emulates over NFS does not). A directory
-whose lock cannot be taken all the same, such as a `VFOX_HOME` that an administrator keeps and the
-user may not write, is not locked: the log of the application and that of the task say so, the
-latter in a line that is not the summary of the task, and the command runs. Taking `tasks.lock`
-makes the file and its folder where they are missing, as on a computer where no setting was saved
-yet.
+that cannot be locked at all, such as a folder of installations that the user may not read in a
+folder that they may not write, is not locked: the log of the application and that of the task say
+so, the latter in a line that is not the summary of the task, and the command runs. Taking
+`tasks.lock` makes the file and its folder where they are missing, as on a computer where no
+setting was saved yet.
 
 Another process may hold a lock for as long as it likes, and the task that waits for it shows as
 running. Each wait is made with the context of the task (`ProcessLock.LockContext`, which asks for
@@ -1056,7 +1081,10 @@ flowchart LR
   one and is refused is sent again with the new one (`instanceRoundTripper`), unless its body is too large to have been kept.
   What is forwarded ends with the pairing: each pairing has a context that the gateway cancels when it
   leaves it, because it is paired anew, forgets the instance or learns that its session ended, and the
-  requests and the events that were forwarded for it end with it. A renewal keeps the context.
+  requests and the events that were forwarded for it end with it. A renewal keeps the context. What is
+  forwarded for a browser ends with the session of that browser too: the gateway watches it while it
+  forwards (`pair.Registry.Watch`) and ends the request when the browser is revoked or signs out, or when
+  its session expires, by the wall clock, which it looks at every 25 seconds.
 - **What it remembers.** `gateway.json` (mode `0600`: it holds the session at the instance, the
   certificate of the instance that a person compared, and the ID that names the cookie of its browsers) and the
   certificate of the gateway, `serve-cert.pem` and `serve-key.pem` made by `pair.EnsureServerCert`, or

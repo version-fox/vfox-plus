@@ -38,10 +38,32 @@ var schemaFile = filepath.Join(repository, "shared", "profile", "schema.json")
 func write(t *testing.T, directory, name, content string) string {
 	t.Helper()
 	path := filepath.Join(directory, name)
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil { //nolint:gosec // A file of the test.
 		t.Fatal(err)
 	}
 	return path
+}
+
+// The schema is read from wherever the repository is checked out: its path is no URL, so the marks that a URL
+// reads otherwise, such as # and %, take nothing from it.
+func TestRunReadsTheSchemaOfAFolderWhateverItsName(t *testing.T) {
+	content, err := os.ReadFile(schemaFile) //nolint:gosec // The schema of the repository.
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a#b", "a%b", "a b", "a?b=c&d", "中文"} {
+		directory := filepath.Join(t.TempDir(), name)
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Skipf("no folder %q: %v", name, err)
+		}
+		schema := write(t, directory, "schema.json", string(content))
+		file := write(t, directory, "demo.json",
+			`{"schema": 2, "plugin": "demo", "shorthands": [{"name": "latest", "meaning": {"en": "The newest release", "zh": "最新版本"}}]}`)
+		var output strings.Builder
+		if err := run([]string{"--schema", schema, file}, &output); err != nil || output.String() != "1 file checked\n" {
+			t.Errorf("in %q: %q, %v", name, output.String(), err)
+		}
+	}
 }
 
 func TestRunSaysHowManyFilesItChecked(t *testing.T) {

@@ -15,6 +15,7 @@
 package state
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -29,19 +30,22 @@ import (
 // context of the task, so that cancelling the task ends the wait for any of them:
 // on the computer, the lock of each data directory of vfox that the command may
 // change, and then, on every environment, the lock of the environment next to the
-// settings. Every vfox-plus takes them in that order, so that two never wait for
-// each other, and one from before the locks of the data directories, which takes
-// the lock next to the settings only, still waits for one that holds it, as it
-// waits for it. A task of another environment holds the lock of that environment
-// next to the settings here, and then those of its data directories there, which
-// the runner of the environment takes as it starts the command, where the
-// environment has flock(1) (see core.ProcessOptions.DataLock): in the same order.
+// settings. The data directories are locked in one order (see
+// core.LockDataDirectories), whatever vfox keeps in each, so that two tasks do not
+// wait for each other, even where the VFOX_HOME of one is the storage.sdkPath of
+// the other. A vfox-plus from before the locks of the data directories, which
+// takes the lock next to the settings only, still waits for one that holds it, as
+// it waits for it. A task of another environment holds the lock of that
+// environment next to the settings here, and then those of its data directories
+// there, which the runner of the environment takes as it starts the command, where
+// the environment has flock(1) (see core.ProcessOptions.DataLock): in the same
+// order.
 //
 // It returns the locks that it holds, also where it fails: with the error of the
 // context of the task where that ended, or where the lock next to the settings
-// cannot be taken. A data directory whose lock cannot be taken, such as one that
-// the user may not write, is not locked: the log of the task and that of the
-// application say so, and the command runs all the same.
+// cannot be taken. A data directory that cannot be locked, such as one that the
+// user may neither read nor make a file beside, is not locked: the log of the
+// task and that of the application say so, and the command runs all the same.
 func (q *TaskQueue) lock(task *VfoxTask) ([]*core.ProcessLock, error) {
 	lockPath := task.lane.lockPath
 	if task.lane == q.local {
@@ -52,17 +56,15 @@ func (q *TaskQueue) lock(task *VfoxTask) ([]*core.ProcessLock, error) {
 	}
 	var held []*core.ProcessLock
 	if task.lane == q.local {
-		for _, directory := range dataDirectories(task.lane.cli) {
-			lock := core.NewSharedLock(filepath.Join(directory, core.DataLockName))
-			if err := lock.LockContext(task.ctx); err != nil {
-				if task.ctx.Err() != nil {
-					return held, task.ctx.Err()
-				}
-				log.Printf("not locking the vfox data directory %s for a task: %v", directory, err)
-				task.note(unlockedNote(directory, err))
-				continue
-			}
-			held = append(held, lock)
+		for _, directory := range dataDirectories(task.ctx, task.lane.cli) {
+			held = append(held, core.NewDataDirectoryLock(directory.path, directory.inside))
+		}
+		err := core.LockDataDirectories(task.ctx, held, func(directory string, err error) {
+			log.Printf("not locking the vfox data directory %s for a task: %v", directory, err)
+			task.note(unlockedNote(directory, err))
+		})
+		if err != nil {
+			return nil, err
 		}
 	}
 	lock := core.NewProcessLock(lockPath)
@@ -89,11 +91,21 @@ func unlockedNote(directory string, err error) string {
 	return note + ", so this task does not wait for other processes that change it."
 }
 
+// dataDirectory is a data directory of vfox that a task of the computer locks.
+type dataDirectory struct {
+	path string
+	// inside reports a folder of vfox, the one in the home or VFOX_HOME, which
+	// holds a lock inside as well (see core.NewDataDirectoryLock). The folder of
+	// storage.sdkPath holds installations alone: nothing is made in it, and the
+	// file beside it is locked.
+	inside bool
+}
+
 // dataDirectories are the data directories of the vfox of cli on the computer
 // (see vfox.DataDirectories) that are there, each once, even where two paths name
 // it, as a link does. One that is not there has nothing in it yet that a command
 // could break: vfox makes it.
-func dataDirectories(cli *vfox.Client) []string {
+func dataDirectories(ctx context.Context, cli *vfox.Client) []dataDirectory {
 	config := cli.LaunchConfig()
 	environment := vfox.VfoxEnvironment(config, false)
 	if core.HomeDirectory(config.OS, environment) == "" {
@@ -102,12 +114,20 @@ func dataDirectories(cli *vfox.Client) []string {
 	}
 	// A vfox that cannot say its storage.sdkPath, such as one that is not there,
 	// will not run the command of the task either: the task goes on without that
-	// lock.
-	storage, err := cli.StoragePath()
+	// lock. The question ends with the task, whose context ctx is, so that
+	// cancelling it, or quitting, does not wait for a vfox that does not answer.
+	storage, err := cli.WithContext(ctx).StoragePath()
 	if err != nil {
 		storage = ""
 	}
-	var found []string
+	own := vfox.DataDirectories(config.OS, environment, "")
+	var installations os.FileInfo
+	if filepath.IsAbs(storage) {
+		if info, err := os.Stat(storage); err == nil {
+			installations = info
+		}
+	}
+	var found []dataDirectory
 	var seen []os.FileInfo
 	for _, directory := range vfox.DataDirectories(config.OS, environment, storage) {
 		info, err := os.Stat(directory)
@@ -117,7 +137,8 @@ func dataDirectories(cli *vfox.Client) []string {
 		if slices.ContainsFunc(seen, func(other os.FileInfo) bool { return os.SameFile(info, other) }) {
 			continue
 		}
-		found = append(found, directory)
+		inside := slices.Contains(own, directory) && (installations == nil || !os.SameFile(info, installations))
+		found = append(found, dataDirectory{path: directory, inside: inside})
 		seen = append(seen, info)
 	}
 	return found

@@ -356,9 +356,10 @@ One state-changing command runs at a time in each environment; the rest queue,
 and different environments run side by side. The queue is per process, and every
 task additionally holds cross-process file locks while its vfox process runs, so
 the applications of two users, or of two settings folders, on one vfox data directory
-still serialize mutations: one in each data directory of vfox that its command may
-change (`.vfox-plus.lock`, which a task of another environment takes there, with
-`flock`, where the environment has it), and the lock of its environment next to the
+still serialize mutations: one of each data directory of vfox that its command may
+change (which a task of another environment takes there, with `flock`, where the
+environment has it; see [the architecture](architecture.md#the-window-and-the-lightweight-mode)),
+and the lock of its environment next to the
 settings (`tasks.lock` for the computer, `tasks-<hash>.lock` for another). A task that waits for one of them, while another process holds it, shows as
 `running` and has no process; cancelling it ends the wait, and it ends `cancelled`, with no
 `startedAt`, since its command never started. A command that is queued or runs already is not queued twice, but only

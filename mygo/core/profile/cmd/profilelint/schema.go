@@ -57,10 +57,9 @@ func readSchema(file string) (profileSchema, error) {
 	if err != nil {
 		return profileSchema{}, fmt.Errorf("%s: %w", file, err)
 	}
-	location, err := filepath.Abs(file)
-	if err != nil {
-		return profileSchema{}, err
-	}
+	// The name that the compiler knows the document by is a URL, which the path of a file is not: a # or a % in it,
+	// as in the name of a folder, would be read as a fragment or an escape.
+	const location = "file:///profile-schema.json"
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(noLoader{})
 	compiler.AssertFormat()

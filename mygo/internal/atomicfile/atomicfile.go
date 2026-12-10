@@ -34,6 +34,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 )
 
@@ -96,7 +98,7 @@ func Create(path string, options Options) (*File, error) {
 	target := path
 	if !options.ReplaceLink {
 		var err error
-		if target, err = linkedFile(path); err != nil {
+		if target, err = Target(path); err != nil {
 			return nil, err
 		}
 	}
@@ -234,9 +236,9 @@ func retry(attempt func() error, transient func(error) bool, wait time.Duration,
 // kernels of Unix give up after 40.
 const maxLinks = 40
 
-// linkedFile is the file that a write to path replaces: path itself, or, where
-// path is a link, the file that the links lead to, which may not exist yet.
-func linkedFile(path string) (string, error) {
+// Target is the file that a write to path replaces: path itself, or, where path is
+// a link, the file that the links lead to, which may not exist.
+func Target(path string) (string, error) {
 	original := path
 	for range maxLinks {
 		info, err := os.Lstat(path)
@@ -256,9 +258,49 @@ func linkedFile(path string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			target = filepath.Join(directory, target)
+			target = within(directory, target)
 		}
-		path = target
+		if path, err = walked(target); err != nil {
+			return "", err
+		}
 	}
 	return "", &fs.PathError{Op: "write", Path: original, Err: errors.New("too many levels of links")}
+}
+
+// within is the path that the relative target of a link names from directory,
+// where links are: as it is written, but on Windows, which takes a ".." as it is
+// written, joined.
+func within(directory, target string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(directory, target)
+	}
+	return strings.TrimSuffix(directory, "/") + "/" + target
+}
+
+// walked is path with the folders of it as the system walks them to its file: a
+// ".." leaves the folder that a link before it leads to, and not the one that
+// holds the link, which filepath.Clean and filepath.Join take it for. What does
+// not exist is kept as it is written. Windows takes a ".." as it is written, so
+// that there path is left as it is.
+func walked(path string) (string, error) {
+	if runtime.GOOS == "windows" {
+		return path, nil
+	}
+	folder, file := filepath.Split(path)
+	var missing []string
+	for {
+		real, err := filepath.EvalSymlinks(folder)
+		if err == nil {
+			return filepath.Join(append(append([]string{real}, missing...), file)...), nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		// The folder is not there: it is looked for above, as it is written.
+		parent, name := filepath.Split(strings.TrimRight(folder, "/"))
+		if parent == "" {
+			return filepath.Clean(path), nil
+		}
+		folder, missing = parent, append([]string{name}, missing...)
+	}
 }

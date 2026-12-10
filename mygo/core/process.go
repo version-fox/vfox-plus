@@ -74,11 +74,12 @@ type ProcessOptions struct {
 	// process Kill ends. A runner that cannot end its commands ignores it.
 	Context context.Context
 	// DataLock has the runner of another environment than the computer hold the
-	// locks of the data directories of vfox there (DataLockName) while a started
-	// child, which is vfox, runs, where the environment has flock(1): the child
-	// starts once it holds them (see package env, LockingProcess and
-	// UnlockedListener). The runner of the computer leaves the locks to its
-	// caller, the task queue, which takes them before it starts the child.
+	// locks of the data directories of vfox there (see NewDataDirectoryLock)
+	// while a started child, which is vfox, runs, where the environment has
+	// flock(1): the child starts once it holds them (see package env,
+	// LockingProcess and UnlockedListener). The runner of the computer leaves the
+	// locks to its caller, the task queue, which takes them before it starts the
+	// child.
 	DataLock bool
 }
 

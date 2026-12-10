@@ -23,13 +23,16 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -46,32 +49,41 @@ func requireFlock(t *testing.T) {
 
 // dataMachine is what vfox has in an environment: a home whose folder of vfox is
 // there, VFOX_HOME, the folder of storage.sdkPath, and a stand-in of vfox that
-// says that folder, and otherwise says that it runs, notes that it ran in ran, and
-// waits for the file release, which the end of the test makes, or for its folder
-// to be gone, so that a test that fails leaves nothing that runs.
+// says that folder, noting in asked that it was asked, and otherwise says that it
+// runs, notes that it ran in ran, and waits for the file release, which the end of
+// the test makes, or for its folder to be gone, so that a test that fails leaves
+// nothing that runs.
 type dataMachine struct {
 	home, own, shared, storage string
-	vfox, ran, release         string
+	folder                     string
+	vfox, asked, ran, release  string
 }
 
 func newDataMachine(t *testing.T) *dataMachine {
 	t.Helper()
-	m := &dataMachine{home: t.TempDir(), shared: t.TempDir(), storage: t.TempDir()}
+	m := &dataMachine{home: t.TempDir(), shared: t.TempDir(), storage: t.TempDir(), folder: t.TempDir()}
 	m.own = filepath.Join(m.home, ".vfox")
 	if err := os.Mkdir(m.own, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	folder := t.TempDir()
-	m.vfox, m.ran, m.release = filepath.Join(folder, "vfox"), filepath.Join(folder, "ran"), filepath.Join(folder, "release")
+	m.vfox, m.asked = filepath.Join(m.folder, "vfox"), filepath.Join(m.folder, "asked")
+	m.ran, m.release = filepath.Join(m.folder, "ran"), filepath.Join(m.folder, "release")
+	m.script(t, "echo running; : >'"+m.ran+"'\n"+
+		"while [ ! -e '"+m.release+"' ] && [ -d '"+m.folder+"' ]; do sleep 0.05; done\n")
+	t.Cleanup(m.end)
+	return m
+}
+
+// script makes the stand-in of vfox run body, once it was not asked for its
+// storage.sdkPath.
+func (m *dataMachine) script(t *testing.T, body string) {
+	t.Helper()
 	script := "#!/bin/sh\n" +
-		"if [ \"$1 $2\" = 'config storage.sdkPath' ]; then echo 'A new version of vfox is out.'; echo '" + m.storage + "'; exit 0; fi\n" +
-		"echo running; : >'" + m.ran + "'\n" +
-		"while [ ! -e '" + m.release + "' ] && [ -d '" + folder + "' ]; do sleep 0.05; done\n"
+		"if [ \"$1 $2\" = 'config storage.sdkPath' ]; then : >'" + m.asked + "'; " +
+		"echo 'A new version of vfox is out.'; printf '%s\\n' \"$VFOX_PLUS_TEST_STORAGE\"; exit 0; fi\n" + body
 	if err := os.WriteFile(m.vfox, []byte(script), 0o700); err != nil { //nolint:gosec // G306: the stand-in of vfox runs.
 		t.Fatal(err)
 	}
-	t.Cleanup(m.end)
-	return m
 }
 
 // end lets a stand-in that runs end.
@@ -83,14 +95,28 @@ func (m *dataMachine) end() {
 func (m *dataMachine) environment(through transport) map[string]string {
 	environment := maps.Clone(through.environment)
 	environment["HOME"], environment["VFOX_HOME"] = m.home, m.shared
+	environment["VFOX_PLUS_TEST_STORAGE"] = m.storage
 	return environment
 }
 
-// locks are the files of the locks of its data directories.
-func (m *dataMachine) locks() []string {
-	return []string{
-		filepath.Join(m.own, core.DataLockName), filepath.Join(m.shared, core.DataLockName), filepath.Join(m.storage, core.DataLockName),
+// folders are its data directories, and files the files of their locks: those
+// inside the folders of vfox, and that beside the folder of the installations.
+func (m *dataMachine) folders() []string { return []string{m.own, m.shared, m.storage} }
+
+func (m *dataMachine) files() []string {
+	return []string{filepath.Join(m.own, core.DataLockName), filepath.Join(m.shared, core.DataLockName), m.storage + core.DataLockName}
+}
+
+// locks are the locks that a vfox+ of the machine takes on its data directories.
+func (m *dataMachine) locks() map[string]*core.ProcessLock {
+	locks := map[string]*core.ProcessLock{}
+	for _, folder := range m.folders() {
+		locks[folder] = core.NewDataDirectoryLock(folder, false)
 	}
+	for _, file := range m.files() {
+		locks[file] = core.NewSharedLock(file)
+	}
+	return locks
 }
 
 // lockLines collects the output of a process, and the folders that the runner
@@ -113,13 +139,26 @@ func (l *lockLines) folders() []string {
 	return append([]string(nil), l.unlocked...)
 }
 
-// heldElsewhere reports whether the lock at path is held by someone else, as a
-// vfox+ of the machine that asks for it within a while finds.
-func heldElsewhere(t *testing.T, path string) bool {
+func newLockLines() *lockLines { return &lockLines{lines: lines{arrived: make(chan struct{}, 1)}} }
+
+// start starts the vfox of m as a task of an environment does.
+func (m *dataMachine) start(t *testing.T, through transport, environment map[string]string, output core.ProcessListener) core.RunningProcess {
+	t.Helper()
+	runner := &remoteRunner{transport: through, native: through.environment, grace: time.Minute}
+	process, err := runner.Start(m.vfox, []string{"install", "--yes", "x@1"},
+		core.ProcessOptions{Environment: environment, DataLock: true}, output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return process
+}
+
+// heldElsewhere reports whether probe cannot take its lock within a while, as a
+// vfox+ of the machine that asks for it finds.
+func heldElsewhere(t *testing.T, probe *core.ProcessLock) bool {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	probe := core.NewSharedLock(path)
 	err := probe.LockContext(ctx)
 	if err == nil {
 		probe.Unlock()
@@ -131,28 +170,51 @@ func heldElsewhere(t *testing.T, path string) bool {
 	return true
 }
 
+// wantNothingIn fails where the lock left anything in directory.
+func wantNothingIn(t *testing.T, directory string) {
+	t.Helper()
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		t.Errorf("%s was made in the folder of the installations", entry.Name())
+	}
+}
+
+// waitFor waits for the file at path to be there.
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not come", path)
+		}
+	}
+}
+
 // The wrapper of a task holds the locks of the data directories of vfox inside,
 // the folder in the home, VFOX_HOME and storage.sdkPath as vfox says it, while the
-// command runs, whatever the shell: a vfox+ of that machine waits for them. What
-// the wrapper says of them is not the output of the command.
+// command runs, whatever the shell: a vfox+ of that machine waits for them. The
+// folders of vfox hold a lock inside as well, and nothing is made in that of
+// storage.sdkPath, which `vfox migrate` would refuse to move then. What the wrapper
+// says of the locks is not the output of the command.
 func TestTheWrapperHoldsTheLocksOfTheDataDirectoriesWhileVfoxRuns(t *testing.T) {
 	requireFlock(t)
 	for shell, through := range shells(t) {
 		t.Run(shell, func(t *testing.T) {
 			m := newDataMachine(t)
-			runner := &remoteRunner{transport: through, native: through.environment, grace: time.Minute}
-			output := &lockLines{lines: lines{arrived: make(chan struct{}, 1)}}
-			process, err := runner.Start(m.vfox, []string{"install", "--yes", "x@1"},
-				core.ProcessOptions{Environment: m.environment(through), DataLock: true}, output)
-			if err != nil {
-				t.Fatal(err)
-			}
+			output := newLockLines()
+			process := m.start(t, through, m.environment(through), output)
 			output.waitFor(t, "running")
-			for _, lock := range m.locks() {
+			for name, lock := range m.locks() {
 				if !heldElsewhere(t, lock) {
-					t.Errorf("%s is not held while vfox runs", lock)
+					t.Errorf("%s is not held while vfox runs", name)
 				}
 			}
+			wantNothingIn(t, m.storage)
 			if !process.(core.LockingProcess).Started() {
 				t.Error("the command runs, and has not started")
 			}
@@ -163,9 +225,118 @@ func TestTheWrapperHoldsTheLocksOfTheDataDirectoriesWhileVfoxRuns(t *testing.T) 
 			if got := output.folders(); len(got) != 0 {
 				t.Errorf("folders that were not locked: %q", got)
 			}
-			for _, lock := range m.locks() {
+			for name, lock := range m.locks() {
 				if heldElsewhere(t, lock) {
-					t.Errorf("%s is still held after vfox", lock)
+					t.Errorf("%s is still held after vfox", name)
+				}
+			}
+			wantNothingIn(t, m.storage)
+		})
+	}
+}
+
+// What vfox leaves running, such as a daemon that a hook of a plugin starts, holds
+// none of the locks: once vfox has ended, the next task of the environment, and one
+// of the computer, take them.
+func TestWhatVfoxLeavesRunningHoldsNoLock(t *testing.T) {
+	requireFlock(t)
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			m := newDataMachine(t)
+			daemon := filepath.Join(m.folder, "daemon")
+			m.script(t, "echo running\nsleep 60 >/dev/null 2>&1 </dev/null & echo $! >>'"+daemon+"'\n")
+			t.Cleanup(func() { killNamed(daemon) })
+			for _, task := range []string{"first", "second"} {
+				output := newLockLines()
+				process := m.start(t, through, m.environment(through), output)
+				ended := make(chan int, 1)
+				go func() { ended <- process.Wait() }()
+				select {
+				case code := <-ended:
+					if code != 0 || output.String() != "running\n" {
+						t.Errorf("the %s task: exit %d, output %q", task, code, output.String())
+					}
+				case <-time.After(10 * time.Second):
+					process.Kill()
+					<-ended
+					t.Fatalf("the %s task waits for a lock that the daemon of the first holds", task)
+				}
+				for name, lock := range m.locks() {
+					if heldElsewhere(t, lock) {
+						t.Fatalf("%s is held by what the %s task left running", name, task)
+					}
+				}
+			}
+		})
+	}
+}
+
+// killNamed kills the processes whose numbers are in the file at path.
+func killNamed(path string) {
+	numbers, err := os.ReadFile(path) //nolint:gosec // A file of the test.
+	if err != nil {
+		return
+	}
+	for _, number := range strings.Fields(string(numbers)) {
+		if pid, err := strconv.Atoi(number); err == nil && pid > 1 {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+}
+
+// runs reports whether the process whose number is in the file at path runs: one
+// that has ended and was not waited for yet does not.
+func runs(t *testing.T, path string) bool {
+	t.Helper()
+	number, err := os.ReadFile(path) //nolint:gosec // A file of the test.
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := strings.TrimSpace(string(number))
+	status, err := os.ReadFile(filepath.Join("/proc", pid, "stat")) //nolint:gosec // A file of /proc.
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, _ := strings.Cut(string(status), ") ")
+	return !strings.HasPrefix(after, "Z")
+}
+
+// Cancelling a task whose command runs ends vfox and what it started, also what it
+// started and let go of, and holds the locks until vfox has ended: it may clean up
+// first.
+func TestCancellingATaskThatRunsEndsVfoxAndHoldsTheLocksUntilItEnded(t *testing.T) {
+	requireFlock(t)
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			m := newDataMachine(t)
+			orphan := filepath.Join(m.folder, "orphan")
+			m.script(t, "sh -c 'sleep 60 >/dev/null 2>&1 </dev/null & echo $! >\"$0\"' '"+orphan+"'\n"+
+				"trap 'sleep 3; echo asked; exit 7' TERM\necho running\n"+
+				"while [ -d '"+m.folder+"' ]; do sleep 0.05; done\n")
+			t.Cleanup(func() { killNamed(orphan) })
+			output := newLockLines()
+			process := m.start(t, through, m.environment(through), output)
+			output.waitFor(t, "running")
+			process.Kill()
+			for name, lock := range m.locks() {
+				if !heldElsewhere(t, lock) {
+					t.Errorf("%s was released while vfox cleans up", name)
+				}
+			}
+			if code := process.Wait(); code != 7 || quiet(output.String()) != "running\nasked\n" {
+				t.Errorf("exit %d, output %q", code, output.String())
+			}
+			for name, lock := range m.locks() {
+				if heldElsewhere(t, lock) {
+					t.Errorf("%s is still held after vfox", name)
+				}
+			}
+			for deadline := time.Now().Add(5 * time.Second); runs(t, orphan); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("what vfox started and let go of still runs")
 				}
 			}
 		})
@@ -180,13 +351,13 @@ func TestCancellingATaskThatWaitsInsideLeavesNothingBehind(t *testing.T) {
 	for shell, through := range shells(t) {
 		t.Run(shell, func(t *testing.T) {
 			m := newDataMachine(t)
-			holder := core.NewSharedLock(m.locks()[0])
+			holder := core.NewDataDirectoryLock(m.own, false)
 			if err := holder.Lock(); err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(holder.Unlock)
 			runner := &remoteRunner{transport: through, native: through.environment, grace: 10 * time.Second}
-			output := &lockLines{lines: lines{arrived: make(chan struct{}, 1)}}
+			output := newLockLines()
 			process, err := runner.Start(m.vfox, []string{"install", "--yes", "x@1"},
 				core.ProcessOptions{Environment: m.environment(through), DataLock: true}, output)
 			if err != nil {
@@ -205,11 +376,17 @@ func TestCancellingATaskThatWaitsInsideLeavesNothingBehind(t *testing.T) {
 			if process.(core.LockingProcess).Started() {
 				t.Error("the command of the cancelled task started")
 			}
-			// Nothing waits there any more: once the lock is free, vfox does not run.
+			// Nothing waits there any more: once the lock is free, vfox does not run,
+			// and no other folder is held.
 			holder.Unlock()
 			time.Sleep(500 * time.Millisecond)
 			if _, err := os.Stat(m.ran); err == nil {
 				t.Error("vfox ran after the task was cancelled")
+			}
+			for name, lock := range m.locks() {
+				if heldElsewhere(t, lock) {
+					t.Errorf("%s is still held after the cancelled task", name)
+				}
 			}
 			if quiet(output.String()) != "" {
 				t.Errorf("output %q", output.String())
@@ -220,6 +397,219 @@ func TestCancellingATaskThatWaitsInsideLeavesNothingBehind(t *testing.T) {
 			}
 			if strings.Contains(string(ps), m.vfox) {
 				t.Errorf("a process of the task is left:\n%s", ps)
+			}
+		})
+	}
+}
+
+// inodeOf is the number by which the data directories are locked in order.
+func inodeOf(t *testing.T, path string) uint64 {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return uint64(info.Sys().(*syscall.Stat_t).Ino) //nolint:unconvert,forcetypeassert // The type differs by system.
+}
+
+// The wrapper locks the folders in the order of what they are, as the computer
+// does, whatever vfox keeps in them: one whose VFOX_HOME is the second folder and
+// whose storage.sdkPath the first holds neither while it waits for the first, so
+// that two tasks whose folders cross never wait for each other.
+func TestTheWrapperLocksTheFoldersInTheOrderOfWhatTheyAre(t *testing.T) {
+	requireFlock(t)
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			m := newDataMachine(t)
+			first, second := m.shared, m.storage
+			if inodeOf(t, second) < inodeOf(t, first) {
+				first, second = second, first
+			}
+			m.shared, m.storage = second, first
+			holder := core.NewDataDirectoryLock(first, false)
+			if err := holder.Lock(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(holder.Unlock)
+			output := newLockLines()
+			process := m.start(t, through, m.environment(through), output)
+			waitForFile(t, m.asked)
+			time.Sleep(300 * time.Millisecond)
+			for _, lock := range []*core.ProcessLock{
+				core.NewDataDirectoryLock(second, false), core.NewSharedLock(filepath.Join(second, core.DataLockName)),
+			} {
+				if heldElsewhere(t, lock) {
+					t.Error("the task holds the second folder while it waits for the first")
+				}
+			}
+			holder.Unlock()
+			output.waitFor(t, "running")
+			m.end()
+			if code := process.Wait(); code != 0 {
+				t.Errorf("exit %d, output %q", code, output.String())
+			}
+		})
+	}
+}
+
+// The folder of the installations is locked by the file beside it too, which
+// another machine that shares it sees, and the lock on the folder it does not. The
+// wrapper waits for that file once it holds every folder, so that two machines do
+// not wait for each other.
+func TestTheWrapperLocksBesideTheFolderOfTheInstallationsLast(t *testing.T) {
+	requireFlock(t)
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			m := newDataMachine(t)
+			// The installations are in the folder that comes before VFOX_HOME.
+			if inodeOf(t, m.shared) < inodeOf(t, m.storage) {
+				m.shared, m.storage = m.storage, m.shared
+			}
+			elsewhere := core.NewSharedLock(m.storage + core.DataLockName)
+			if err := elsewhere.Lock(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(elsewhere.Unlock)
+			output := newLockLines()
+			process := m.start(t, through, m.environment(through), output)
+			waitForFile(t, m.asked)
+			time.Sleep(500 * time.Millisecond)
+			if _, err := os.Stat(m.ran); err == nil || process.(core.LockingProcess).Started() {
+				t.Fatal("vfox ran while another machine holds the file beside the folder of the installations")
+			}
+			for _, lock := range []*core.ProcessLock{
+				core.NewDataDirectoryLock(m.shared, true), core.NewSharedLock(filepath.Join(m.shared, core.DataLockName)),
+			} {
+				if !heldElsewhere(t, lock) {
+					t.Error("VFOX_HOME is not locked while the file beside the installations is waited for")
+				}
+			}
+			elsewhere.Unlock()
+			output.waitFor(t, "running")
+			m.end()
+			if code := process.Wait(); code != 0 || output.String() != "running\n" || len(output.folders()) != 0 {
+				t.Errorf("exit %d, output %q, unlocked %q", code, output.String(), output.folders())
+			}
+		})
+	}
+}
+
+// Where the folder that holds that of the installations may not be written, no
+// file is made beside it, and vfox runs with the lock on the folder; a file that is
+// there is locked, and one that cannot be opened is done without.
+func TestTheWrapperRunsVfoxWhereNothingCanBeMadeBesideTheInstallations(t *testing.T) {
+	requireFlock(t)
+	if os.Geteuid() == 0 {
+		t.Skip("root may write any folder")
+	}
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			parent := t.TempDir()
+			storage := filepath.Join(parent, "sdks")
+			if err := os.Mkdir(storage, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			writable := func(mode os.FileMode) {
+				if err := os.Chmod(parent, mode); err != nil { //nolint:gosec // G302: a folder that its user may not write is what the test is about.
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(func() { writable(0o750) })
+			beside := storage + core.DataLockName
+			// run runs the vfox of a task to its end, and reports what it held meanwhile.
+			run := func(when string) {
+				t.Helper()
+				m := newDataMachine(t)
+				m.storage = storage
+				output := newLockLines()
+				process := m.start(t, through, m.environment(through), output)
+				output.waitFor(t, "running")
+				if !heldElsewhere(t, core.NewDataDirectoryLock(storage, false)) {
+					t.Errorf("%s: the folder of the installations is not locked", when)
+				}
+				m.end()
+				if code := process.Wait(); code != 0 || output.String() != "running\n" || len(output.folders()) != 0 {
+					t.Errorf("%s: exit %d, output %q, unlocked %q", when, code, output.String(), output.folders())
+				}
+			}
+
+			writable(0o555)
+			run("a file cannot be made")
+			if _, err := os.Stat(beside); err == nil {
+				t.Error("the file beside the folder is there")
+			}
+
+			writable(0o750)
+			elsewhere := core.NewSharedLock(beside)
+			if err := elsewhere.Lock(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(elsewhere.Unlock)
+			writable(0o555)
+			m := newDataMachine(t)
+			m.storage = storage
+			m.end()
+			output := newLockLines()
+			process := m.start(t, through, m.environment(through), output)
+			waitForFile(t, m.asked)
+			time.Sleep(500 * time.Millisecond)
+			if _, err := os.Stat(m.ran); err == nil {
+				t.Error("vfox ran while another holds a file that is there")
+			}
+			elsewhere.Unlock()
+			if code := process.Wait(); code != 0 || output.String() != "running\n" {
+				t.Errorf("exit %d, output %q", code, output.String())
+			}
+
+			if err := os.Chmod(beside, 0); err != nil {
+				t.Fatal(err)
+			}
+			run("the file cannot be opened")
+		})
+	}
+}
+
+// Where a folder cannot be locked, as on a file system that does not lock folders,
+// the file beside it is, which a vfox+ of that machine locks then too, and nothing
+// is made in the folder of the installations.
+func TestTheWrapperLocksBesideAFolderThatCannotBeLocked(t *testing.T) {
+	requireFlock(t)
+	flock, err := exec.LookPath("flock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("/proc/self/fd"); err != nil {
+		t.Skip("no /proc on this machine")
+	}
+	// A flock that cannot lock a folder.
+	directory := t.TempDir()
+	script := "#!/bin/sh\nfor descriptor; do :; done\n" +
+		"if [ -d \"/proc/self/fd/$descriptor\" ]; then echo \"flock: $descriptor: Bad file descriptor\" >&2; exit 65; fi\n" +
+		"exec '" + flock + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(directory, "flock"), []byte(script), 0o700); err != nil { //nolint:gosec // G306: the stand-in of flock runs.
+		t.Fatal(err)
+	}
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			m := newDataMachine(t)
+			environment := m.environment(through)
+			environment["PATH"] = directory + ":" + environment["PATH"]
+			output := newLockLines()
+			process := m.start(t, through, environment, output)
+			output.waitFor(t, "running")
+			for _, folder := range m.folders() {
+				real, err := filepath.EvalSymlinks(folder)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !heldElsewhere(t, core.NewSharedLock(real+core.DataLockName)) {
+					t.Errorf("the file beside %s is not held", folder)
+				}
+			}
+			wantNothingIn(t, m.storage)
+			m.end()
+			if code := process.Wait(); code != 0 || output.String() != "running\n" || len(output.folders()) != 0 {
+				t.Errorf("exit %d, output %q, unlocked %q", code, output.String(), output.folders())
 			}
 		})
 	}
@@ -243,54 +633,120 @@ func TestTheWrapperRunsVfoxWithoutFlock(t *testing.T) {
 	through.environment["PATH"] = directory
 	m := newDataMachine(t)
 	m.end()
-	runner := &remoteRunner{transport: through, native: through.environment, grace: time.Minute}
-	output := &lockLines{lines: lines{arrived: make(chan struct{}, 1)}}
-	process, err := runner.Start(m.vfox, nil, core.ProcessOptions{Environment: m.environment(through), DataLock: true}, output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	output := newLockLines()
+	process := m.start(t, through, m.environment(through), output)
 	if code := process.Wait(); code != 0 || output.String() != "running\n" || !process.(core.LockingProcess).Started() {
 		t.Errorf("exit %d, output %q", code, output.String())
 	}
-	for _, lock := range m.locks() {
-		if _, err := os.Stat(lock); err == nil {
-			t.Errorf("%s was made without flock", lock)
+	for _, folder := range m.folders() {
+		for _, lock := range []string{folder + core.DataLockName, filepath.Join(folder, core.DataLockName)} {
+			if _, err := os.Stat(lock); err == nil {
+				t.Errorf("%s was made without flock", lock)
+			}
 		}
 	}
 }
 
-// A folder whose lock cannot be made, as one that the user may not write, is told
-// apart from the output, and the command runs. One that is there twice, through a
-// link, is locked once, and none that is not there.
+// An environment whose variables leave no sh on the PATH of vfox runs vfox all the
+// same: the shell that holds the locks is the one of the environment as it was.
+func TestTheWrapperRunsVfoxWithAPathThatHasNoShell(t *testing.T) {
+	through := shells(t)["sh"]
+	m := newDataMachine(t)
+	m.end()
+	environment := m.environment(through)
+	environment["PATH"] = filepath.Join(m.folder, "nothing")
+	output := newLockLines()
+	process := m.start(t, through, environment, output)
+	if code := process.Wait(); code != 0 || !strings.Contains(output.String(), "running\n") {
+		t.Errorf("exit %d, output %q", code, output.String())
+	}
+}
+
+// A folder whose lock cannot be taken, as one that the user may neither read nor
+// make a file beside, is told apart from the output, and the command runs. One that
+// is there twice, through a link, is locked once, and none that is not there.
 func TestTheWrapperSaysWhichFolderItDidNotLock(t *testing.T) {
 	requireFlock(t)
 	if os.Geteuid() == 0 {
-		t.Skip("root may write any folder")
+		t.Skip("root may read and write any folder")
 	}
 	through := shells(t)["sh"]
 	m := newDataMachine(t)
 	m.end()
-	if err := os.Chmod(m.storage, 0o555); err != nil { //nolint:gosec // G302: a folder that its user may not write is what the test is about.
+	parent := t.TempDir()
+	// A name that the echo of sh would read otherwise, in what the wrapper says.
+	m.storage = filepath.Join(parent, `sd\cks`)
+	if err := os.Mkdir(m.storage, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(m.storage, 0o755) }) //nolint:gosec // G302: the mode of a temporary folder, so that it can be removed.
+	for _, folder := range []struct {
+		path string
+		mode os.FileMode
+	}{{m.storage, 0o111}, {parent, 0o555}} {
+		if err := os.Chmod(folder.path, folder.mode); err != nil { //nolint:gosec // G302: a folder that its user may not use is what the test is about.
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(folder.path, 0o750) }) //nolint:gosec // G302: the mode of a temporary folder, so that it can be removed.
+	}
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(m.own, link); err != nil {
 		t.Fatal(err)
 	}
 	environment := m.environment(through)
 	environment["VFOX_HOME"] = link
-	runner := &remoteRunner{transport: through, native: through.environment, grace: time.Minute}
-	output := &lockLines{lines: lines{arrived: make(chan struct{}, 1)}}
-	process, err := runner.Start(m.vfox, nil, core.ProcessOptions{Environment: environment, DataLock: true}, output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	output := newLockLines()
+	process := m.start(t, through, environment, output)
 	if code := process.Wait(); code != 0 || output.String() != "running\n" {
 		t.Errorf("exit %d, output %q", code, output.String())
 	}
 	if got := output.folders(); !reflect.DeepEqual(got, []string{m.storage}) {
-		t.Errorf("the folders that were not locked are %q, want the one that cannot be written", got)
+		t.Errorf("the folders that were not locked are %q, want the one that cannot be", got)
+	}
+}
+
+// The folders are locked whatever characters their names have, and vfox makes its
+// folder in the home before it is locked where there is none yet.
+func TestTheWrapperLocksFoldersOfAnyName(t *testing.T) {
+	requireFlock(t)
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			m := newDataMachine(t)
+			name := "a b \\c 'q' \"d\" $HOME `x` *?[y] 中文"
+			m.home = filepath.Join(m.home, name)
+			m.own = filepath.Join(m.home, ".vfox")
+			m.shared, m.storage = filepath.Join(m.shared, name), filepath.Join(m.storage, name)
+			for _, folder := range []string{m.home, m.shared, m.storage} {
+				if err := os.Mkdir(folder, 0o750); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// vfox makes its folder in the home as it is asked for its settings.
+			m.script(t, "echo running; : >'"+m.ran+"'\n"+
+				"while [ ! -e '"+m.release+"' ] && [ -d '"+m.folder+"' ]; do sleep 0.05; done\n")
+			script, err := os.ReadFile(m.vfox)
+			if err != nil {
+				t.Fatal(err)
+			}
+			made := strings.Replace(string(script), "exit 0; fi\n", "mkdir -p \"$HOME/.vfox\"; exit 0; fi\n", 1)
+			if made == string(script) {
+				t.Fatal("the stand-in of vfox does not answer as expected")
+			}
+			if err := os.WriteFile(m.vfox, []byte(made), 0o700); err != nil { //nolint:gosec // G306: the stand-in of vfox runs.
+				t.Fatal(err)
+			}
+			output := newLockLines()
+			process := m.start(t, through, m.environment(through), output)
+			output.waitFor(t, "running")
+			for name, lock := range m.locks() {
+				if !heldElsewhere(t, lock) {
+					t.Errorf("%s is not held while vfox runs", name)
+				}
+			}
+			m.end()
+			if code := process.Wait(); code != 0 || output.String() != "running\n" || len(output.folders()) != 0 {
+				t.Errorf("exit %d, output %q, unlocked %q", code, output.String(), output.folders())
+			}
+		})
 	}
 }
 
@@ -316,14 +772,15 @@ func TestAWrapperWhoseOutputWasClosedWhileItWaitedRunsNothing(t *testing.T) {
 	m := newDataMachine(t)
 	// vfox, if it runs, ends at once: what tells is that it ran.
 	m.end()
-	holder := core.NewSharedLock(m.locks()[0])
+	holder := core.NewDataDirectoryLock(m.own, false)
 	if err := holder.Lock(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(holder.Unlock)
-	command := exec.Command("sh", "-c", lockingWrapper, wrapperName, "/", "no", m.vfox, "install") //nolint:gosec // The wrapper and the stand-in of vfox of the test.
+	arguments, input := (&remoteRunner{}).command(m.vfox, []string{"install"}, core.ProcessOptions{DataLock: true})
+	command := exec.Command(arguments[0], arguments[1:]...) //nolint:gosec // The wrapper and the stand-in of vfox of the test.
 	command.Env = []string{"HOME=" + m.home, "PATH=" + os.Getenv("PATH")}
-	command.Stdin = strings.NewReader("\n")
+	command.Stdin = strings.NewReader(string(input))
 	stderr, err := command.StderrPipe()
 	if err != nil {
 		t.Fatal(err)

@@ -148,6 +148,9 @@ func TestTheDeadlineOfAQueryFollowsTheNetworkSettingOfVfox(t *testing.T) {
 		{"the default of vfox keeps the deadline", "0s", 400 * time.Millisecond, 100 * time.Millisecond},
 		{"a shorter setting keeps the deadline", "10ms", 400 * time.Millisecond, 100 * time.Millisecond},
 		{"a vfox without the setting keeps the deadline", "", 400 * time.Millisecond, 100 * time.Millisecond},
+		// Four times it is more than a time.Duration holds, and it must not come
+		// out shorter than the default for that.
+		{"a setting as long as vfox takes lets a slow search answer", "1000000h0m0s", 400 * time.Millisecond, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			runner := testsupport.FixtureRunner().

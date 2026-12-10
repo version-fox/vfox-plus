@@ -103,6 +103,187 @@ func TestASharedLockTakesAFileThatItsUserMayOnlyRead(t *testing.T) {
 	}
 }
 
+// withoutFolderLocks plays a file system that does not lock folders, as flock(2)
+// says it for such a one.
+func withoutFolderLocks(t *testing.T) {
+	t.Helper()
+	before := flockDescriptor
+	flockDescriptor = func(int, int) error { return syscall.EBADF }
+	t.Cleanup(func() { flockDescriptor = before })
+}
+
+// Where a folder cannot be locked, the file beside it is, named after the folder
+// as the system resolves it, and nothing is written into the folder.
+func TestADataDirectoryThatCannotBeLockedIsLockedBesideIt(t *testing.T) {
+	withoutFolderLocks(t)
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(parent, "sdks")
+	if err := os.Mkdir(directory, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(directory, link); err != nil {
+		t.Fatal(err)
+	}
+	lock := NewDataDirectoryLock(link, false)
+	if err := lock.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	beside := directory + DataLockName
+	if _, err := os.Stat(beside); err != nil {
+		t.Errorf("no file beside the folder: %v", err)
+	}
+	if !isHeldAgainst(t, NewSharedLock(beside), expectedHeld) {
+		t.Error("the file beside the folder is not locked")
+	}
+	if !isHeldAgainst(t, NewDataDirectoryLock(directory, false), expectedHeld) {
+		t.Error("the folder is locked apart from the link to it")
+	}
+	if found := entries(t, directory); len(found) != 0 {
+		t.Errorf("the lock wrote into the folder: %q", found)
+	}
+	lock.Unlock()
+	if isHeldAgainst(t, NewSharedLock(beside), expectedFree) {
+		t.Error("the file beside the folder is still locked after Unlock")
+	}
+}
+
+// A folder that its user may not read cannot be locked itself, and is beside it.
+func TestADataDirectoryThatItsUserMayNotReadIsLockedBesideIt(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may read any folder")
+	}
+	parent := t.TempDir()
+	directory := filepath.Join(parent, "sdks")
+	if err := os.Mkdir(directory, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(directory, 0o333); err != nil { //nolint:gosec // G302: a folder that its user may not read is what the test is about.
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(directory, 0o750) }) //nolint:gosec // G302: the mode of a temporary folder, so that it can be removed.
+	lock := NewDataDirectoryLock(directory, false)
+	if err := lock.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+	if !isHeldAgainst(t, NewDataDirectoryLock(directory, false), expectedHeld) {
+		t.Error("a second lock was taken while the first is held")
+	}
+}
+
+// Where neither the folder can be locked nor a file made beside it, as in a
+// folder that the user may not write, the lock says why, and a folder of vfox,
+// which holds a lock inside, is locked all the same.
+func TestADataDirectoryThatCannotBeLockedAtAll(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may write any folder")
+	}
+	withoutFolderLocks(t)
+	parent := t.TempDir()
+	directory := filepath.Join(parent, "vfox")
+	if err := os.Mkdir(directory, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(parent, 0o555); err != nil { //nolint:gosec // G302: a folder that its user may not write is what the test is about.
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o750) }) //nolint:gosec // G302: the mode of a temporary folder, so that it can be removed.
+	err := NewDataDirectoryLock(directory, false).Lock()
+	if !errors.Is(err, syscall.EBADF) || !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("got %v, want why neither the folder nor the file beside it is locked", err)
+	}
+	own := NewDataDirectoryLock(directory, true)
+	if err := own.Lock(); err != nil {
+		t.Fatalf("a folder of vfox is not locked inside: %v", err)
+	}
+	defer own.Unlock()
+	if !isHeldAgainst(t, NewSharedLock(filepath.Join(directory, DataLockName)), expectedHeld) {
+		t.Error("the file inside is not locked")
+	}
+	// The root of a file system has no folder beside it.
+	if err := NewDataDirectoryLock("/", false).Lock(); !errors.Is(err, syscall.EBADF) {
+		t.Errorf("the root: %v", err)
+	}
+	if _, err := os.Stat("/" + DataLockName); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a file was made in the root: %v", err)
+	}
+}
+
+// A folder of vfox, which holds a lock inside, has none made beside it, in the
+// home folder or wherever it is.
+func TestAFolderOfVfoxIsNotLockedBesideIt(t *testing.T) {
+	parent := t.TempDir()
+	directory := filepath.Join(parent, ".vfox")
+	if err := os.Mkdir(directory, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	lock := NewDataDirectoryLock(directory, true)
+	if err := lock.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+	if found := entries(t, parent); len(found) != 1 {
+		t.Errorf("the lock made a file beside the folder: %q", found)
+	}
+}
+
+// Where the file beside the folder of the installations cannot be made, or
+// locked, the lock on the folder is all, and the task runs; a file that is there
+// already, made by one who may write the folder that holds it, is locked.
+func TestTheFileBesideTheInstallationsWhereTheirParentMayNotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may write any folder")
+	}
+	parent := t.TempDir()
+	directory := filepath.Join(parent, "sdks")
+	if err := os.Mkdir(directory, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writable := func(mode os.FileMode) {
+		if err := os.Chmod(parent, mode); err != nil { //nolint:gosec // G302: a folder that its user may not write is what the test is about.
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { writable(0o750) })
+	locked := func(when string) {
+		t.Helper()
+		lock := NewDataDirectoryLock(directory, false)
+		if err := lock.Lock(); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		defer lock.Unlock()
+		if !isHeldAgainst(t, NewDataDirectoryLock(directory, false), expectedHeld) {
+			t.Errorf("%s: a second lock was taken while the first is held", when)
+		}
+	}
+
+	writable(0o555)
+	locked("a file cannot be made")
+	if _, err := os.Stat(directory + DataLockName); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the file is there: %v", err)
+	}
+
+	writable(0o750)
+	elsewhere := NewSharedLock(directory + DataLockName)
+	if err := elsewhere.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	writable(0o555)
+	if !isHeldAgainst(t, NewDataDirectoryLock(directory, false), expectedHeld) {
+		t.Error("a file that is there is not locked")
+	}
+	elsewhere.Unlock()
+
+	if err := os.Chmod(directory+DataLockName, 0); err != nil {
+		t.Fatal(err)
+	}
+	locked("the file cannot be opened")
+}
+
 // A data directory that the user may not write, with no lock in it, cannot be
 // locked, and says why: the queue lets the command run without that lock.
 func TestASharedLockInAFolderThatItsUserMayNotWrite(t *testing.T) {
