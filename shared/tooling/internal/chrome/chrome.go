@@ -95,9 +95,16 @@ func WithoutSandbox() Option { return func(w *weakenings) { w.noSandbox = true }
 // Chrome to its own server only, at an address of the loopback interface (RequireLoopback).
 func IgnoringCertificateErrors() Option { return func(w *weakenings) { w.ignoreCertificates = true } }
 
+// loopbackOnly are the rules of the resolver of the browser of a tool: every name and address but those of the loopback
+// interface of this computer fails to resolve. The pages of the tools are served by their own runs there, and Chrome would
+// else ask Google, while it runs, for models, for updates of its components, for the accounts of a profile and for the
+// time. The rules match addresses written out as well as names, so each form of the loopback interface is excluded.
+const loopbackOnly = "MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE localhost. , EXCLUDE *.localhost , " +
+	"EXCLUDE 127.* , EXCLUDE ::1 , EXCLUDE ::ffff:7f*"
+
 // Options are the options of a throw-away headless browser: its own empty
-// profile (chromedp makes one and removes it), no network of its own, no
-// proxy, and the window size that was asked for. They are the whole list: the
+// profile (chromedp makes one and removes it), no network beyond the loopback
+// interface of this computer, no proxy, and the window size that was asked for. They are the whole list: the
 // defaults of chromedp, which are made for scraping, are not used, so that the
 // pages look the way that the screenshots of the documentation always showed them.
 //
@@ -124,6 +131,7 @@ func optionsOn(here computer, binary string, width, height int, options ...Optio
 		chromedp.Flag("mute-audio", true),
 		chromedp.Flag("hide-scrollbars", true),
 		chromedp.Flag("no-proxy-server", true),
+		chromedp.Flag("host-resolver-rules", loopbackOnly),
 		chromedp.WindowSize(width, height),
 		// Said either way: chromedp would add --no-sandbox by itself for root, and nothing else decides it.
 		chromedp.Flag("no-sandbox", weaker.noSandbox || here.sandboxUnusable()),

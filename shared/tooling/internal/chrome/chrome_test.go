@@ -16,6 +16,10 @@ package chrome
 
 import (
 	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,7 +65,8 @@ var person = computer{system: "linux", euid: 1000, exists: func(string) bool { r
 func TestTheOptionsAskForTheWeakeningsThatTheCaseNeedsAndNoOther(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "chrome")
 	plain := commandLine(t, optionsOn(person, missing, 412, 915))
-	for _, want := range []string{"--headless=new", "--window-size=412,915", "--no-first-run", "--no-proxy-server", "--hide-scrollbars", "--mute-audio"} {
+	for _, want := range []string{"--headless=new", "--window-size=412,915", "--no-first-run", "--no-proxy-server", "--hide-scrollbars", "--mute-audio",
+		"--host-resolver-rules=" + loopbackOnly} {
 		if !slices.Contains(plain, want) {
 			t.Errorf("Chrome is started with %q, want %s", plain, want)
 		}
@@ -129,6 +134,44 @@ func TestChromeGoesWithoutItsSandboxWhereItCannotHaveIt(t *testing.T) {
 	got := commandLine(t, optionsOn(computer{"linux", 1000, has("/.dockerenv"), person.getenv}, filepath.Join(t.TempDir(), "chrome"), 800, 600))
 	if !slices.Contains(got, "--no-sandbox") {
 		t.Errorf("Chrome in a container is started with %q, want --no-sandbox", got)
+	}
+}
+
+// The browser reaches every form of the loopback interface of this computer, and no other name: what it asks of its own
+// finds no server. A computer without a network fails the other name anyway.
+func TestChromeReachesNothingBeyondThisComputer(t *testing.T) {
+	binary, err := Find("")
+	if err != nil {
+		t.Skip("no Chrome to drive: set CHROME_BIN")
+	}
+	page := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "<!doctype html><title>here</title>")
+	})
+	four := httptest.NewServer(page)
+	t.Cleanup(four.Close)
+	port := four.URL[strings.LastIndex(four.URL, ":")+1:]
+	here := []string{four.URL, "http://localhost:" + port, "http://gateway.localhost:" + port}
+	if listener, err := net.Listen("tcp6", "[::1]:0"); err == nil {
+		six := &httptest.Server{Listener: listener, Config: &http.Server{Handler: page, ReadHeaderTimeout: time.Minute}}
+		six.Start()
+		t.Cleanup(six.Close)
+		here = append(here, six.URL)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, Options(binary, 800, 600, WithoutSandbox())...)
+	defer stopAllocator()
+	tab, closeTab := chromedp.NewContext(allocator)
+	defer closeTab()
+	defer Close(tab)
+	for _, address := range here {
+		if err := chromedp.Do(tab, chromedp.Navigate(address)); err != nil {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+	if err := chromedp.Do(tab, chromedp.Navigate("http://example.com/")); err == nil || !strings.Contains(err.Error(), "ERR_NAME_NOT_RESOLVED") {
+		t.Errorf("a name of another computer: err = %v, want ERR_NAME_NOT_RESOLVED", err)
 	}
 }
 
