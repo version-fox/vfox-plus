@@ -144,10 +144,7 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 	ui.Watch(phase.Get, func(phase, _ int) {
 		switch phase {
 		case pairPaired:
-			// The phone is paired: the overview shows the computer, above any page. The link of
-			// the field was used, and works once: the next pairing starts from an empty field.
-			r.linkText.Set("")
-			r.app.SelectTab(app.TabOverview)
+			// pairTrust has the overview show the computer.
 			close()
 		case pairCancelled:
 			// The app went to the background during the call. The call is not an error.
@@ -309,7 +306,17 @@ func (r *Root) pairTrust(candidate app.Candidate, flow *pairFlow) {
 		if err == nil {
 			fmt.Printf("vfoxplus: paired host=%s fingerprint=%s\n", candidate.Link.Base.Hostname(), candidate.Fingerprint)
 		}
-		r.later(func() { flow.end(err) })
+		r.later(func() {
+			flow.end(err)
+			if err != nil {
+				return
+			}
+			// The phone is paired, whether or not the dialog that did it is still open, as the key back closes it while it
+			// waits: the overview shows the computer, above any page. The link of the field was used, and works once: the
+			// next pairing starts from an empty field.
+			r.linkText.Set("")
+			r.app.SelectTab(app.TabOverview)
+		})
 		return nil
 	}, "")
 }

@@ -1259,3 +1259,38 @@ func TestTheWaysToGetALinkNeverBreakTheirLabels(t *testing.T) {
 		})
 	}
 }
+
+// The key back closes the dialog of the pairing while the computer has not answered, and the pairing goes on: once it is
+// done, the overview shows the computer, and the link that was used is not left in its field, as where the dialog stayed.
+func TestAPairingThatTheKeyBackLeftStillShowsTheNewComputer(t *testing.T) {
+	old, next := newPairDesktop(t), newPairDesktop(t)
+	hold := make(chan struct{})
+	inner := next.server.Config.Handler
+	next.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/auth/connect/") {
+			<-hold
+		}
+		inner.ServeHTTP(w, r)
+	})
+	root := pairSavedRoot(t, old.server.URL, old.certificate, true)
+	pairStartService(t, root)
+	tt := newTester(t, root, 480, 900)
+	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
+	root.OpenURL(next.deepLink())
+	pairWaitFor(t, tt, "Trust and pair")
+	envClick(t, tt, "Trust and pair")
+	systemBack(root, tt)
+	phoneFrames(tt, time.Second)
+	if root.env.HasDialog() {
+		t.Fatal("the key back does not close the dialog while it waits")
+	}
+	close(hold)
+	pairWaitUntil(t, tt, "the new pairing", func() bool { return root.Service().Status().Server.Base == next.server.URL })
+	settle(tt)
+	if got := root.linkText.Peek(); got != "" {
+		t.Errorf("the used link is left in the field: %q", got)
+	}
+	if top, ok := root.App().Top(); ok {
+		t.Errorf("a page is left over the overview: %+v", top)
+	}
+}

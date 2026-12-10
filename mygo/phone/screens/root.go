@@ -85,6 +85,8 @@ type Root struct {
 	// quiet says that the strip says nothing yet of a connection that broke while the
 	// phone was paired; see sessionStrip.
 	quiet *ui.Signal[bool]
+	// quietEnds takes away the timer that ends the quiet of the break before.
+	quietEnds func()
 	// overview are the choices of how the overview shows.
 	overview *overviewChoices
 	// allNotices is whether the overview lists every notice that is new, not only the
@@ -436,8 +438,13 @@ func (r *Root) syncOnce() {
 	if session := status.Session; session != r.seen {
 		quiet := r.seen == app.Paired && session == app.Unreachable && r.ctx != nil
 		r.quiet.Set(quiet)
+		// The time that an earlier break had is over with it: each break has the whole of it.
+		if r.quietEnds != nil {
+			r.quietEnds()
+			r.quietEnds = nil
+		}
 		if quiet {
-			r.ctx.After(unreachableGrace, func() { r.quiet.Set(false) })
+			r.quietEnds = r.ctx.After(unreachableGrace, func() { r.quiet.Set(false) })
 		}
 		r.seen = session
 		r.app.SetSession(session)

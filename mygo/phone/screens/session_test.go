@@ -108,6 +108,12 @@ func TestABriefBreakOfTheConnectionIsNotSaid(t *testing.T) {
 	if said() {
 		t.Error("said at once")
 	}
+	// The time of the first break, which the reconnection ended some seconds into, is not that of this one.
+	tt.Advance(unreachableGrace - time.Second)
+	tt.Frame()
+	if said() {
+		t.Errorf("said before the moment of this break has passed: %q", tt.Texts())
+	}
 	tt.Advance(unreachableGrace)
 	tt.Frame()
 	if !said() {

@@ -147,13 +147,13 @@ func (r *Root) pluginsUploadFile(call *dialogCall, alias string) {
 	})
 }
 
-// pickPluginFile shows the picker of the system and returns the path of the file that the
+// pickPluginFile shows the picker of the system, off the thread of the screens, and returns the path of the file that the
 // user chose, or "" when the user chose nothing. On a phone the picker gives a copy of the
 // file in the cache of the app. No filter is set: the picker of Android filters by the type of
 // a file and not by its extension, and it knows no type for a .lua script, so the filter of
 // .zip and .lua would hide the scripts. The service checks the name of the file instead.
 func pickPluginFile(context.Context) (string, error) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: tr("phoneChooseFile")})
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: once("phoneChooseFile")})
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}
