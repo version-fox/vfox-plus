@@ -53,6 +53,8 @@ func present(k kit.Ctx, el ui.Element, name func() string, clicks bool, draw fun
 	role := kit.Role("")
 	if clicks {
 		role = kit.RoleButton
+		// mygo 1.0 does not take what can be focused and clicked for a button, as 0.11 did: assistive technology is told.
+		el.Role(ui.RoleButton)
 	}
 	kit.Draws(k, el, role, name, draw)
 	ring := k.Colors().Secondary

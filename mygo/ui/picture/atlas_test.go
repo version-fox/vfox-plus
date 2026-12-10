@@ -263,3 +263,21 @@ func TestTheAtlasNeverFlowsWithReducedMotion(t *testing.T) {
 		t.Error("the water flows under the pointer with reduced motion")
 	}
 }
+
+// The map and what installs are buttons to assistive technology, where a press on them opens something: mygo 1.0 does not
+// take them for buttons by what they do.
+func TestThePicturesThatReactAreButtonsToAssistiveTechnology(t *testing.T) {
+	activity := conveyorSpec(history())
+	activity.OnClick = func() {}
+	atlas := picture.AtlasSpec{ID: "atlas", Map: exampleMap(), Global: "Global", Description: "Map of this computer"}
+	d := draw(t, 1000, 700, false, true, func(k kit.Ctx) {
+		picture.Activity(k, activity)
+		picture.Atlas(k, atlas)
+	})
+	d.tester.Frame()
+	for _, name := range []string{activity.Description, atlas.Description} {
+		if _, ok := d.tester.AccessByRole(mui.RoleButton, name); !ok {
+			t.Errorf("%q is no button: %+v", name, d.tester.AccessAll())
+		}
+	}
+}
