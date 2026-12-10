@@ -15,8 +15,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "./api";
-import { allBound, drawn, FakePage } from "./fake-page";
+import { api, ApiError, showError } from "./api";
+import { allBound, bound, drawn, FakePage } from "./fake-page";
 import { setLang } from "./i18n";
 import { forgetSettings, reconcileSettings, settingsChanged, settingsPage } from "./settings";
 import { LOCAL } from "./scope";
@@ -128,6 +128,58 @@ describe("the vfox executable and the environment variables", () => {
     await read();
     expect(row("vfoxRow")).toContain("<code>/home/me/.local/bin/vfox</code>");
     expect(row("envRow")).toContain("<code>UBUNTU=1</code>");
+  });
+
+  /** The markup of a row up to the next row, for a row that holds markup of its own, which row() would cut short. */
+  const untilNext = (id: string) => {
+    const page = drawn(settingsPage());
+    const start = page.indexOf(`id=${id}>`);
+    const end = page.indexOf('class="item setting', start);
+    return page.slice(start, end < 0 ? undefined : end);
+  };
+
+  // The rows said "Detected automatically" and "None" before the computer had answered, of a computer that may have chosen a vfox
+  // of its own and set variables, and said it for good where it did not answer.
+  it("are not said to be none before they are read, which a loading indicator says", () => {
+    for (const id of ["vfoxRow", "envRow"]) {
+      const shown = untilNext(id);
+      expect(shown).toContain('role="progressbar"');
+      expect(shown).not.toContain("Detected automatically");
+      expect(shown).not.toContain("None");
+      expect(shown).toContain("Change this on the computer.");
+    }
+  });
+
+  it("say why they could not be read, with a button that reads them again, and are never said to be none", async () => {
+    vi.mocked(showError).mockReset();
+    vi.mocked(api).mockImplementation(async (path: string) => {
+      if (path === "/api/settings") throw new ApiError("The gateway cannot reach vfox+.", 502, "instanceUnreachable");
+      return {};
+    });
+    await read();
+    expect(showError).toHaveBeenCalledWith("The gateway cannot reach vfox+.");
+    for (const id of ["vfoxRow", "envRow"]) {
+      const shown = untilNext(id);
+      expect(shown).toContain("The gateway cannot reach vfox+.");
+      expect(shown).toContain("data-reread");
+      expect(shown).not.toContain("Detected automatically");
+      expect(shown).not.toContain("None");
+    }
+    vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/settings" ? { ...computer } : {}));
+    (bound(settingsPage(), "data-reread", "@click=") as () => void)();
+    await vi.waitFor(() => expect(untilNext("vfoxRow")).toContain("<code>/usr/bin/vfox</code>"));
+    expect(untilNext("envRow")).toContain("<code>A=1</code><code>FOO=bar</code>");
+    expect(drawn(settingsPage())).not.toContain("data-reread");
+  });
+
+  it("stay as they were read where reading them again fails", async () => {
+    await read();
+    vi.mocked(api).mockImplementation(async () => {
+      throw new ApiError("The connection to the computer was lost.", 0);
+    });
+    await read();
+    expect(row("vfoxRow")).toContain("<code>/usr/bin/vfox</code>");
+    expect(drawn(settingsPage())).not.toContain("data-reread");
   });
 
   it("are not sent with the language that is chosen", async () => {

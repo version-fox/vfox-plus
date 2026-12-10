@@ -16,7 +16,7 @@
 
 // What the pages ask the application to do with the projects.
 
-import { api, messageOf, showError, snack, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
+import { api, ApiError, messageOf, showError, snack, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
 import { loadProjects, loadTasks, reloadProjects } from "./data";
 import { t, tf } from "./i18n";
 import { installableTools, toolTask } from "./project-model";
@@ -116,16 +116,26 @@ export async function addProject(path: string): Promise<boolean> {
  */
 export async function removeProject(path: string): Promise<void> {
   const environment = state.environment;
-  const name = state.projects?.projects.find((project) => project.path === path)?.name ?? path;
+  const listed = state.projects?.projects ?? [];
+  const project = listed.find((one) => one.path === path);
+  // Two folders of one name, whose snack bars would read the same, are told apart by where they are.
+  const name = !project || listed.some((one) => one !== project && one.name === project.name) ? path : project.name;
+  // Once the computer has forgotten it: its own page is left for the list, and the snack bar offers to put it back.
+  const removed = () => {
+    if (state.route.page === "projects" && state.route.project === path) navigate({ page: "projects", project: null }, { replace: true, back: true });
+    snack(tf("projectRemoved", { name }), t("actionUndo"), () => void addProject(path), false, true);
+  };
   try {
     const projects = (await api("/api/projects?path=" + encodeURIComponent(path), { method: "DELETE" })) as Projects;
     if (environment !== state.environment) return;
     state.projects = projects;
     update();
-    if (state.route.page === "projects" && state.route.project === path) navigate({ page: "projects", project: null }, { replace: true, back: true });
-    snack(tf("projectRemoved", { name }), t("actionUndo"), () => void addProject(path), false, true);
+    removed();
   } catch (error) {
     showError(messageOf(error));
     await loadProjects();
+    // The computer forgot the project and could not write the settings that say so: it is gone all the same, as the desktop says
+    // it, and is put back the same.
+    if (error instanceof ApiError && error.code === "settingsNotSaved" && environment === state.environment) removed();
   }
 }

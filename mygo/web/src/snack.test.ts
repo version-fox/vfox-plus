@@ -16,6 +16,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dismissEnvironmentSnacks, snack } from "./api";
+import { selectEnvironment } from "./environments";
+import { state } from "./state";
+
+// What lies over the pages is none of these tests'.
+vi.mock("./overlay", () => ({ closeOverlays: vi.fn(), openSheet: vi.fn() }));
 
 // The little of the page that a snack bar needs: the stack of the messages, and elements that can be added to it and taken away.
 class Node {
@@ -43,13 +48,11 @@ class Node {
 }
 
 class Stack extends Node {
+  // The bars that have the data attributes that the selector asks for, `[data-x]`, and none of those that it refuses, `:not([data-x])`.
   querySelectorAll(selector: string): Node[] {
-    const stays = selector.includes("[data-stays]");
-    const environment = selector.includes("[data-environment]");
-    return this.children.filter(
-      (child) =>
-        !child.removed && (environment ? "environment" in child.dataset : selector.includes(":not") ? !("stays" in child.dataset) : stays ? "stays" in child.dataset : true),
-    );
+    const without = [...selector.matchAll(/:not\(\[data-(\w+)\]\)/g)].map((found) => found[1]);
+    const having = [...selector.replace(/:not\([^)]*\)/g, "").matchAll(/\[data-(\w+)\]/g)].map((found) => found[1]);
+    return this.children.filter((child) => !child.removed && having.every((name) => name in child.dataset) && !without.some((name) => name in child.dataset));
   }
 }
 
@@ -107,6 +110,33 @@ describe("a snack bar", () => {
     snack("Copied");
     dismissEnvironmentSnacks();
     expect(stack!.children.map((bar) => bar.removed)).toEqual([true, false]);
+  });
+
+  // Choosing another environment takes them away, so that their button does not act on it.
+  it("whose action is about the environment that is shown goes as the person chooses another one", () => {
+    vi.stubGlobal("localStorage", { setItem: () => {} });
+    snack("Removed api", "Undo", () => {}, false, true);
+    snack("Copied");
+    try {
+      selectEnvironment("wsl:Ubuntu");
+      expect(stack!.children.map((bar) => bar.removed)).toEqual([true, false]);
+    } finally {
+      state.environment = "local";
+    }
+  });
+
+  it("takes the place of one that says the same, where neither undoes anything", () => {
+    snack("Copied");
+    snack("Copied");
+    expect(stack!.children.map((bar) => bar.removed)).toEqual([true, false]);
+  });
+
+  // The folders of two projects have one name, and both are removed: each has its own way back.
+  it("is not taken away by another that says the same, where its action undoes what was done in the environment", () => {
+    snack("Removed api", "Undo", () => {}, false, true);
+    snack("Removed api", "Undo", () => {}, false, true);
+    snack("Removed api");
+    expect(stack!.children.map((bar) => bar.removed)).toEqual([false, false, false]);
   });
 
   it("says nothing, and answers something that takes nothing away, where the page has no stack of messages", () => {

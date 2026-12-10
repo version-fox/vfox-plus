@@ -349,7 +349,8 @@ describe("the page of the notices", () => {
     expect(alone).toContain("These no longer need attention");
   });
 
-  it("opens the resolved ones by a press on their title, and folds them again as the page is left", () => {
+  // As on the desktop: who opened a resolved finding comes back to its row, which a group that folded again would hide.
+  it("opens the resolved ones by a press on their title, and keeps them open as the page is left, in that environment", () => {
     withNotices(project("a"), asResolved(found()));
     const toggle = () => bound(noticesPage(), 'id="noticesResolvedToggle"', "@click=") as () => void;
     toggle()();
@@ -359,7 +360,17 @@ describe("the page of the notices", () => {
     expect(opened).toContain("#i-keyboard-arrow-up");
     state.route = { page: "overview" };
     reconcileNotices();
-    expect(page()).toContain("aria-expanded=false");
+    state.route = { page: "notices" };
+    expect(page()).toContain('class=fold open id="noticesResolvedList"');
+    // Another environment has notices of its own, which it lists folded.
+    state.environment = "wsl:Ubuntu";
+    try {
+      expect(page()).toContain('class=fold id="noticesResolvedList"');
+    } finally {
+      state.environment = "local";
+    }
+    toggle()();
+    expect(page()).toContain('class=fold id="noticesResolvedList"');
   });
 
   it("says that the notices are being read, with a loading indicator and not an empty page, until the computer says them", () => {

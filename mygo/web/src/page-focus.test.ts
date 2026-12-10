@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FakeElement, FakePage } from "./fake-page";
+import { computedStyle, FakeElement, FakePage } from "./fake-page";
 import { arrived, leaving } from "./page-focus";
 import type { Route } from "./route";
 
@@ -45,6 +45,7 @@ beforeEach(() => {
   page.one.set(PAGE, pageHeading);
   page.one.set("#pageTitle", topTitle);
   vi.stubGlobal("document", page);
+  vi.stubGlobal("getComputedStyle", computedStyle);
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -155,5 +156,57 @@ describe("the focus after a change of page", () => {
     row.shown = false;
     arrived({ page: "overview" }, false);
     expect(page.activeElement).toBe(row);
+  });
+
+  // The dock of the tasks is not on their page: it is closed, not removed, so that it is still laid out, and the browser takes the
+  // focus from what became inert only a moment after the page has drawn it.
+  it("goes to the heading where what had the focus is closed and still laid out, as the dock on the page of the tasks", () => {
+    const dock = page.element("dock");
+    const view = page.element("view", dock);
+    view.focus();
+    leaving({ page: "settings" }, false);
+    dock.inert = true;
+    page.activeElement = view;
+    arrived({ page: "tasks" }, false);
+    expect(page.activeElement).toBe(pageHeading);
+  });
+
+  it("goes to the heading of the page that is shown again where what opened the other is inert there, or hidden by its style", () => {
+    for (const close of [(dock: FakeElement) => (dock.inert = true), (dock: FakeElement) => (dock.visibility = "hidden")]) {
+      const dock = page.element("dock");
+      const view = page.element("view", dock);
+      view.focus();
+      leaving({ page: "settings" }, false);
+      page.activeElement = page.body;
+      close(dock);
+      arrived({ page: "settings" }, true);
+      expect(page.activeElement).toBe(pageHeading);
+      page.activeElement = page.body;
+    }
+  });
+
+  it("goes to the heading where what opened the page does not take the focus, as a button that turned unavailable", () => {
+    row.focus();
+    leaving(list, false);
+    row.shown = false;
+    arrived(details, false);
+    back.focus();
+    leaving(details, true);
+    back.shown = false;
+    row.shown = true;
+    row.disabled = true;
+    arrived(list, true);
+    expect(page.activeElement).toBe(pageHeading);
+  });
+
+  // A snack bar goes with the button that was pressed in it, so that nothing has the focus as the page that it opens comes: what
+  // opened a page from this one before did not open that one.
+  it("forgets what opened a page from here before where nothing has the focus as it is left", () => {
+    row.focus();
+    leaving({ page: "overview" }, false);
+    page.activeElement = page.body;
+    leaving({ page: "overview" }, false);
+    arrived({ page: "overview" }, true);
+    expect(page.activeElement).toBe(pageHeading);
   });
 });

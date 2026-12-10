@@ -236,11 +236,14 @@ const groupRows: Record<NoticeGroup["state"], RowMemory<Notice>> = {
 };
 const groups = new RowMemory<{ group: NoticeGroup; rows: Drawn<Notice>[] }>(rowClock);
 
-// Whether the person opened the resolved notices, which are folded under their title while there are others.
-let resolvedOpen = false;
+// The environment where the person opened the resolved notices, which are folded under their title while there are others; empty
+// where they did not. They stay open there as the page is left, as on the desktop: who goes to what one is about comes back to it.
+let resolvedOpenIn = "";
+
+const resolvedOpen = () => resolvedOpenIn === state.environment;
 
 function toggleResolved(): void {
-  resolvedOpen = !resolvedOpen;
+  resolvedOpenIn = resolvedOpen() ? "" : state.environment;
   update();
 }
 
@@ -263,7 +266,7 @@ const note = (group: NoticeGroup) => (group.note ? html`<p class="muted t-body n
 function groupSection(drawn: Drawn<{ group: NoticeGroup; rows: Drawn<Notice>[] }>, now: number, others: boolean) {
   const { group, rows } = drawn.value;
   const foldable = group.state === "resolved" && others;
-  const folded = foldable && !resolvedOpen;
+  const folded = foldable && !resolvedOpen();
   const list = html`<div class="list grouped nlist" id=${"notices-" + group.state} aria-labelledby=${"h-notices-" + group.state}>
     ${repeat(rows, (row) => row.key, (row) => folding(row, noticeRow(row.value, "page", now)))}
   </div>`;
@@ -337,11 +340,10 @@ const SHORTEST = 1_000;
 /**
  * Keeps the page of the notices true while it is open. The times of its rows say how long ago, which stops being true as the
  * minutes pass: the page is drawn again when the next of them would say something else, at least every minute, and no timer is
- * left running where the page is not shown, which also folds the resolved notices again.
+ * left running where the page is not shown.
  */
 export function reconcileNotices(): void {
   if (state.route.page !== "notices") {
-    resolvedOpen = false;
     if (tick !== undefined) window.clearTimeout(tick);
     tick = undefined;
     return;

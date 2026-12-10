@@ -792,7 +792,10 @@ vfox-activity-choice[data-fit=menu] .modemenu{display:inline-flex}
 .foot{position:sticky;bottom:0;z-index:8;pointer-events:none}
 .dock,.toolbar{pointer-events:auto}
 .dockwrap,.toolbarwrap{display:grid;grid-template-rows:0fr;visibility:hidden;opacity:0;width:100%;max-width:1120px;margin:0 auto;padding:0 calc(20px + var(--sai-right)) 0 20px;transition:grid-template-rows var(--sp-default-spatial-t) var(--sp-default-spatial),visibility var(--sp-default-spatial-t) var(--sp-default-spatial),opacity var(--sp-default-effects-t) var(--sp-default-effects)}
-.dockwrap.open,.toolbarwrap.open{grid-template-rows:1fr;visibility:visible;opacity:1}
+/* what opens is visible at once, and only what closes stays visible while it collapses: with a transition of the visibility on the
+   way in, the dock that opens again would be hidden until its first frame, and could not take back the focus that opened a page
+   from it */
+.dockwrap.open,.toolbarwrap.open{grid-template-rows:1fr;visibility:visible;opacity:1;transition:grid-template-rows var(--sp-default-spatial-t) var(--sp-default-spatial),opacity var(--sp-default-effects-t) var(--sp-default-effects)}
 .dockclip,.toolbarclip{min-height:0;overflow:hidden}
 /* the floating toolbar of Material 3 Expressive, with what can be done with what is selected: it rises over the page */
 .toolbarclip{display:flex;justify-content:center}
@@ -1026,6 +1029,16 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
      page behind it, over the Highlight, and read as nothing: so these colours are not forced, and its ring is Highlight too */
   .seg button[aria-pressed="true"],.seg button[aria-selected="true"],.connected button[aria-pressed="true"],.seg button[aria-pressed="true"]:hover,.seg button[aria-selected="true"]:hover,.connected button[aria-pressed="true"]:hover{forced-color-adjust:none;background:Highlight;color:HighlightText}
   .seg button[aria-pressed="true"]:focus-visible,.seg button[aria-selected="true"]:focus-visible,.connected button[aria-pressed="true"]:focus-visible{outline-color:Highlight}
+  /* what is chosen in a list or a menu, which only its fill told: the row whose details are shown beside its list, and the
+     entry of a menu of choices. A bar of Highlight at its start, as it is no ring around it, which says where the focus is;
+     the padding makes room for it, so that nothing moves. A menu scrolls and so cuts off what is outside its entries: the
+     ring of their focus is inside them */
+  .list .item[aria-current="true"],.list .item.linkrow.selected{border-inline-start:4px solid Highlight;padding-inline-start:calc(var(--pad-x) - 4px)}
+  .menu button[aria-checked=true]{border-inline-start:4px solid Highlight;padding-inline-start:12px}
+  .menu button:focus-visible{outline-offset:-2px}
+  /* a loading indicator and the dot of an environment whose vfox is ready are a fill and nothing else: without one they are gone,
+     and with the indicator what says that something is being read */
+  .loader .blob,.health.good{background:CanvasText}
   /* the switch: off, an outline with a small thumb in it; on, a track of Highlight with a thumb of HighlightText, and the check
      on the thumb in Highlight */
   .switch{border-color:ButtonText;background:Canvas}

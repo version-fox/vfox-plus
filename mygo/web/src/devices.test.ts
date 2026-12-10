@@ -252,6 +252,30 @@ describe("revoking a device", () => {
     expect(api).toHaveBeenCalledTimes(1);
   });
 
+  // The computer ends the stream of the events of what it revokes before it answers: a call that asked then whether the session
+  // holds would send the page away before the answer says what was revoked.
+  it("is on its way while the computer has not answered, and says that the session ended before it stops being so", async () => {
+    let answer!: (value: unknown) => void;
+    vi.mocked(api).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const revoking = revoke("gw");
+    await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    expect(state.revoking).toBe(1);
+    let onItsWay = 0;
+    vi.mocked(sessionEnded).mockImplementation(() => (onItsWay = state.revoking));
+    answer({ revoked: ["gw", "ph"] });
+    await revoking;
+    expect([onItsWay, state.revoking]).toEqual([1, 0]);
+  });
+
+  it("is on its way no longer where the computer refuses it", async () => {
+    vi.mocked(api).mockImplementation(async (_path: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") throw new ApiError("no", 500);
+      return { devices: [gateway] };
+    });
+    await revoke("ph");
+    expect(state.revoking).toBe(0);
+  });
+
   it("says it of a device that invited the page, too", async () => {
     state.devices = [device({ id: "root", kind: "phone", name: "Pixel 9" }), device({ id: "me", kind: "gateway", name: undefined, invitedBy: "root", current: true })];
     vi.mocked(api).mockResolvedValue({ revoked: ["root", "me"] });

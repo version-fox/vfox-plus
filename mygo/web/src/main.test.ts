@@ -18,7 +18,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { render } from "lit-html";
 import { confirmDlg } from "./api";
 import { loadNotices } from "./data";
-import { FakeElement, overlaidPage } from "./fake-page";
+import { computedStyle, FakeElement, overlaidPage } from "./fake-page";
 import { noticesPage, reconcileNotices } from "./notices";
 import { openSheet, sheetOpen } from "./overlay";
 import { renderNow } from "./render";
@@ -108,6 +108,7 @@ beforeAll(async () => {
   on.page.one.set("#pages > .page.active .pane-detail", details);
   on.page.element("offline");
   vi.stubGlobal("document", on.page);
+  vi.stubGlobal("getComputedStyle", computedStyle);
   vi.stubGlobal("window", {
     scrollY: 0,
     scrollTo: vi.fn(),
@@ -336,6 +337,29 @@ describe("the stream of the events that ends", () => {
       expect(location.href).toBe("https://gateway:8080/app#/overview");
       expect(state.ended).toBe(false);
     }
+  });
+
+  // The stream of a device that the page revokes, and that it is connected through, ends before the answer of the revocation.
+  it("asks nothing and opens no stream while a revocation of this page's is on its way, and none where it ended the session", async () => {
+    answering(notPaired);
+    const streams = FakeEventSource.opened.length;
+    state.revoking = 1;
+    try {
+      latest().onerror!();
+      await vi.waitFor(() => expect(retries).toHaveLength(1));
+      // The answer is not there yet when the three seconds are over: another three.
+      retries[0]();
+      expect(retries).toHaveLength(2);
+      // It says that the session ended: there is nothing to open.
+      state.ended = true;
+    } finally {
+      state.revoking = 0;
+    }
+    retries[1]();
+    expect(retries).toHaveLength(2);
+    expect(asked).toEqual([]);
+    expect(FakeEventSource.opened).toHaveLength(streams);
+    expect(location.href).toBe("https://gateway:8080/app#/overview");
   });
 
   it("asks nothing where the page said that its session ended", async () => {

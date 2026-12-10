@@ -97,6 +97,16 @@ describe("the style sheet", () => {
     expect(of(PANES + ":is(.pane-list,.pane-detail)", SIDE_BY_SIDE).overflow).toBe("hidden auto");
   });
 
+  // A transition of the visibility hides what opens until its first frame, in which a change of page that goes back cannot give it
+  // the focus: only what closes stays visible while it collapses.
+  it("shows the dock and the toolbar at once as they open, and keeps them visible while they close", () => {
+    for (const wrap of [".dockwrap", ".toolbarwrap"]) {
+      expect(of(wrap).transition, wrap).toContain("visibility");
+      expect(of(wrap + ".open").transition, wrap).toContain("grid-template-rows");
+      expect(of(wrap + ".open").transition, wrap).not.toContain("visibility");
+    }
+  });
+
   it("scrolls a menu that is taller than its room, without scrolling the page behind", () => {
     expect(of(".menu")).toMatchObject({ overflow: "hidden auto", "overscroll-behavior": "contain" });
   });

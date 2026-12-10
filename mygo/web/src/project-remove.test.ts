@@ -15,8 +15,9 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, showError, snack, type Project, type Projects } from "./api";
+import { api, ApiError, showError, snack, type Project, type Projects } from "./api";
 import { addProject, removeProject } from "./project-actions";
+import { navigate } from "./router";
 import { state } from "./state";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(), showError: vi.fn() }));
@@ -34,6 +35,7 @@ describe("removing a project", () => {
     vi.mocked(api).mockReset();
     vi.mocked(snack).mockReset();
     vi.mocked(showError).mockReset();
+    vi.mocked(navigate).mockReset();
     state.environment = "local";
     state.projects = { projects: [project("/work/app", "app"), project("/work/web", "web")], suggestions: [] } as Projects;
     state.route = { page: "projects", project: "/work/app" } as typeof state.route;
@@ -45,9 +47,36 @@ describe("removing a project", () => {
     expect(vi.mocked(api).mock.calls).toEqual([["/api/projects?path=%2Fwork%2Fapp", { method: "DELETE" }]]);
     expect(state.projects?.projects.map((p) => p.name)).toEqual(["web"]);
     expect(vi.mocked(snack)).toHaveBeenCalledTimes(1);
-    const [message, action] = vi.mocked(snack).mock.calls[0];
+    const [message, action, , stays, ofEnvironment] = vi.mocked(snack).mock.calls[0];
     expect(message).toBe("Removed app");
     expect(action).toBe("Undo");
+    // It goes by itself, and as another environment is shown, where its button would add the folder to that one.
+    expect([stays, ofEnvironment]).toEqual([false, true]);
+  });
+
+  // Two snack bars that read the same would not tell which folder each of them puts back.
+  it("is said with its folder where another project is called as it is", async () => {
+    state.projects = { projects: [project("/work/a/api", "api"), project("/work/b/api", "api")], suggestions: [] } as Projects;
+    vi.mocked(api).mockResolvedValueOnce({ projects: [project("/work/b/api", "api")], suggestions: [] });
+    await removeProject("/work/a/api");
+    expect(vi.mocked(snack).mock.calls[0][0]).toBe("Removed /work/a/api");
+    // The one that is left is the only one of its name.
+    vi.mocked(api).mockResolvedValueOnce({ projects: [], suggestions: [] });
+    await removeProject("/work/b/api");
+    expect(vi.mocked(snack).mock.calls[1][0]).toBe("Removed api");
+  });
+
+  // The computer removes the project and then says that it could not write its settings (pair/projects.go): it is gone, so the
+  // way back is offered as for any removal, and what failed is said beside it.
+  it("is said with Undo too where the computer could not save the settings, which removed it all the same", async () => {
+    const unsaved = new ApiError("Could not save the settings: read-only file system.", 500, "settingsNotSaved", { reason: "read-only file system" });
+    vi.mocked(api).mockRejectedValueOnce(unsaved);
+    await removeProject("/work/app");
+    expect(vi.mocked(showError)).toHaveBeenCalledWith("Could not save the settings: read-only file system.");
+    expect(vi.mocked(snack)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(snack).mock.calls[0].slice(0, 2)).toEqual(["Removed app", "Undo"]);
+    // The page of the project that is gone is left for the list.
+    expect(vi.mocked(navigate)).toHaveBeenCalledWith({ page: "projects", project: null }, { replace: true, back: true });
   });
 
   it("is put back by Undo, with the folder that was removed", async () => {

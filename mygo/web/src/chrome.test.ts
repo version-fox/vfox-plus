@@ -59,18 +59,25 @@ describe("the badge of the overview", () => {
   const overview = () => flat(destinationButton(DESTINATIONS[0], false));
   const newOnes = (n: number) => Array.from({ length: n }, (_, i) => project("p" + i));
 
-  it("counts the notices that are new, and is named for assistive technology by how many", () => {
+  it("counts the notices that are new, which assistive technology is told in words", () => {
     state.notices = storeOf([...newOnes(3), asRead(project("old"))]);
-    expect(overview()).toContain('<span class="badge" role="img" aria-label=3 new notices>3</span>');
+    expect(overview()).toContain('<span class="badge" aria-hidden="true">3</span>');
+    expect(overview()).toContain("hidden>3 new notices</span>");
     state.notices = storeOf(newOnes(1));
-    expect(overview()).toContain("aria-label=1 new notice>1</span>");
+    expect(overview()).toContain("hidden>1 new notice</span>");
     setLang("zh");
-    expect(overview()).toContain("aria-label=1 项新通知>1</span>");
+    expect(overview()).toContain("hidden>1 项新通知</span>");
   });
 
-  it("is on the icon, in the pill that the destination has, and in the name of the destination", () => {
+  // The count was read before the name of the destination, as "1 new notice Overview". It is read after it, as the description of
+  // the button, as on the desktop: the name is the label alone.
+  it("is on the icon, in the pill that the destination has, and is the description of the button, not its name", () => {
     state.notices = storeOf(newOnes(2));
-    expect(overview()).toMatch(/<span class="pill">.*<span class="badge".*<\/span><span class="lbl">Overview<\/span>/);
+    expect(overview()).toMatch(/<span class="pill">.*<span class="badge" aria-hidden="true">2<\/span><\/span><span class="lbl">Overview<\/span>/);
+    expect(overview()).toContain("aria-describedby=rail-badge-name");
+    expect(overview()).toContain("<span id=rail-badge-name hidden>2 new notices</span>");
+    // The rail and the bar draw a button each, with a description of its own.
+    expect(flat(destinationButton(DESTINATIONS[0], false, "bar"))).toContain("aria-describedby=bar-badge-name");
   });
 
   it("counts up to 99, and is none where nothing is new or the computer has not said", () => {

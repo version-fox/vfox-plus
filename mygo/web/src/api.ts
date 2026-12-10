@@ -732,13 +732,15 @@ const KEPT_SNACKS = 3;
 
 // The snackbar of the page. One that stays does so until the person dismisses it, with a button of its own, or takes its
 // action; the others go by themselves, and one that says what one of them that is shown says takes its place, so that the
-// many tasks of one action, such as links, do not fill the window. What it answers takes the snack bar away, for a page that
-// has a newer one to say in its place (the last mark of the notices is the one that can be undone).
+// many tasks of one action, such as links, do not fill the window. One whose action is about the environment that is shown
+// (`ofEnvironment`), which undoes what was done there, is not taken away so: two that read the same undo two things. What it
+// answers takes the snack bar away, for a page that has a newer one to say in its place (the last mark of the notices is the
+// one that can be undone).
 export function snack(msg: string, action?: string, onclick?: () => void, stays = false, ofEnvironment = false): () => void {
   const box = document.getElementById("snacks");
   if (!box) return () => {};
   if (!stays) {
-    for (const shown of box.querySelectorAll(".snack:not([data-stays])")) {
+    for (const shown of box.querySelectorAll(".snack:not([data-stays]):not([data-environment])")) {
       if (shown.querySelector("span")?.textContent === msg) shown.remove();
     }
   }

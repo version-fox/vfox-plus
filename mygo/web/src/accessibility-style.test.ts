@@ -118,6 +118,35 @@ describe("the page in forced colours", () => {
     }
   });
 
+  // A loading indicator is a shape of one fill: in forced colours a page that was being read was an empty one.
+  it("draws a loading indicator, and the dot of an environment that is ready, in a colour of the system", () => {
+    for (const selector of [".loader .blob", ".health.good"]) {
+      expect(of(selector).background, selector).toBeDefined();
+      expect(forced(selector).background, selector).toBe("CanvasText");
+    }
+  });
+
+  // What was chosen in a list or a menu was told by its fill alone: the row whose details were shown beside its list read as the
+  // others.
+  it("draws a bar of Highlight at the start of the row chosen of a list, and of the entry chosen of a menu", () => {
+    const chosen = ['.list .item[aria-current="true"]', ".list .item.linkrow.selected", ".menu button[aria-checked=true]"];
+    for (const selector of chosen) {
+      // Each of them is marked by a fill.
+      expect(of(selector).background, selector).toBeDefined();
+      expect(forced(selector)["border-inline-start"], selector).toBe("4px solid Highlight");
+      // No ring: that is where the focus is, which these leave alone.
+      expect(forced(selector).border, selector).toBeUndefined();
+      expect(forced(selector).outline, selector).toBeUndefined();
+    }
+    // The bar takes its room from the padding, so that nothing moves as another is chosen.
+    expect(of(".list .item").padding).toBe("var(--pad-y) var(--pad-x)");
+    expect(forced(".list .item.linkrow.selected")["padding-inline-start"]).toBe("calc(var(--pad-x) - 4px)");
+    expect(of(".menu button").padding).toBe("10px 16px");
+    expect(forced(".menu button[aria-checked=true]")["padding-inline-start"]).toBe("12px");
+    // A menu cuts off what is outside its entries as it scrolls, the ring of their focus among it.
+    expect(forced(".menu button:focus-visible")["outline-offset"]).toBe("-2px");
+  });
+
   // What the block says is said in the colours of the system, which the person's theme decides: a colour of the page in it would
   // be forced away, or would stay and not follow the theme.
   it("says every colour in a colour of the system", () => {
@@ -128,7 +157,7 @@ describe("the page in forced colours", () => {
       .filter(([property]) => /color|background|border|outline/.test(property) && property !== "forced-color-adjust");
     expect(said.length).toBeGreaterThan(10);
     for (const [property, value] of said) {
-      const words = value.split(/\s+/).filter((word) => !/^\d+px$|^solid$/.test(word));
+      const words = value.split(/\s+/).filter((word) => !/^-?\d+px$|^solid$/.test(word));
       for (const word of words) expect(word, `${property}: ${value}`).toMatch(colours);
     }
   });

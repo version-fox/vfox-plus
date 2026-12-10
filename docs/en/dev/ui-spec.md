@@ -72,7 +72,9 @@ own) looks like a connection that broke. So the page asks for something small wh
 ends, through the same calls as any other. An answer `401` leads to the page that pairs the
 browser again, the page of the gateway, and the page neither shows the chip nor tries again;
 any other answer, or none, is a connection that broke, and the page opens the stream again
-every three seconds.
+every three seconds. While the page revokes a paired device it asks nothing and opens no stream:
+the computer ends what it revokes before it answers, and the answer says whether the connection of
+the page ended with it.
 
 ## Environments
 
@@ -315,7 +317,8 @@ than the title of a group, which leads the eye down the page.
 
 The page has no counts of what the lists hold and no shortcut to a page that the
 navigation reaches. The one number that it has is the badge of the Overview destination: how many [notices](#notices) are
-new (`noticesBadgeName`, at most 99), which says that something needs attention from every other page.
+new (`noticesBadgeName`, at most 99), which says that something needs attention from every other
+page. Assistive technology reads it after the name of the destination, as its description.
 
 ### Terminals
 
@@ -466,7 +469,9 @@ pane at a time below, where the detail has a back button.
 - **Detail**: its tile, the name, the path (selectable, monospaced), a refresh button
   and, for an added project, a menu with `projectsRemove` (the files stay), which asks nothing: a snack bar says
   `projectsRemoved` with `actionUndo`, which puts the project back (the computer remembers it for ten minutes, so that the
-  phone and the web interface can too). When
+  phone and the web interface can too). The web interface offers it also where the computer could
+  not save its settings, which has removed the project all the same, and, as it can show several
+  snack bars at once, names a project by its folder where another has its name. When
   installing puts something right, the filled button `projectsInstallMissing` queues
   `vfox install --yes <plugin>@<version>` for each such tool; vfox adds a missing plugin
   itself. A tool that vfox may not be asked for, such as one whose version is a path (see
@@ -811,7 +816,8 @@ nothing of it but a row. The phone, which pairs with other computers, starts ove
 first list that it reads of a computer reports nothing, as the tasks that ended before it are not news.
 Snack bars sit above the dock, and above the toolbar of a selection while it is shown; in the web
 interface, one that says what the one shown says takes its place, so that many tasks of one action do
-not stack the same message.
+not stack the same message. One that offers to undo what was done in an environment is not replaced so:
+two that read the same undo two things.
 
 The web interface says why a request failed, in the words of the computer, in a message in the
 colour of errors that goes after four seconds. It is one of the stack of the snack bars, which stays
@@ -866,7 +872,9 @@ the page that it was opened from, and does not change the navigation. It has the
 under the title of the last two its note (`noticesNoteRead`, `noticesNoteResolved`), in a segmented list each. A group that has
 no notice is not there. **The resolved are folded under their title while another group exists**, as the shells that are not
 installed are (a press on the title opens them, the chevron turns), and are open where they are alone: what is history
-comes after what is to be done, and is one press away.
+comes after what is to be done, and is one press away. In the window and in the web interface, a group that was opened
+stays open as the page is left, so that going back from what a notice opened comes to its row, and is folded again for
+another environment.
 
 A notice is a row as it is on the overview, quieter where it is read or resolved (not in the error colours; a resolved one has
 the mark `succeeded`): the avatar or tile of what it is about, `pages.Title` (`overviewMissing`, `systemOverview`, the title of
@@ -978,7 +986,9 @@ Grouped in segmented lists:
   [the remote protocol](remote-protocol.md#concepts)). The web interface shows the path in
   monospace, or `vfoxExecutableDetected` where none is chosen, and the variables a
   `KEY=value` line each, sorted by name, or `extraEnvNone`, each with `changeOnComputer`
-  (*Change this on the computer.*) under it, in the size of the text of the page.
+  (*Change this on the computer.*) under it, in the size of the text of the page. Until the web interface has read the
+  settings it says that they are being read, and where it cannot, why, with `actionRetry`: what is not read is not said
+  to be none.
 - **vfox configuration**: an editor for each key listed in
   [the CLI contract](vfox-cli-contract.md#configuration) — switches for booleans
   (among them `diagnostics.onUse`), a menu for `legacyVersionFile.strategy` and for
@@ -1015,8 +1025,9 @@ What the person typed into it is saved then, as leaving it saves it (`kit.Env.Le
 - A dialog or a sheet takes the keyboard focus, keeps it while it is open and gives it back
   once it closes; what is behind it takes no key. In the web interface a change of page, with
   the back button of the browser too, closes what lies over the pages, a confirmation among it.
-- In the web interface the keyboard focus does not stay on what a change of page hid, which would drop it to the
-  document: it goes back to the element that opened the page that is shown again, and else to the heading of the page,
+- In the web interface the keyboard focus does not stay on what a change of page hid or closed,
+  such as the dock of the tasks on their page, which would drop it to the document: it goes back to
+  the element that opened the page that is shown again, and else to the heading of the page,
   which takes it without being a stop of the Tab key. Where what had it is still shown, as a row beside the details that
   it opened or a button of the navigation, it stays. The title of the document names the page that is shown, then the
   product (*Overview · vfox+*), so that every tab and every entry of the history has a title of its own.
@@ -1025,8 +1036,10 @@ What the person typed into it is saved then, as leaving it saves it (`kit.Env.Le
 - Where the system forces its colours (Windows High Contrast, `forced-colors: active`) the web interface says in
   system colours what a fill alone said: a switch that is on is a track of `Highlight` with a thumb of `HighlightText`
   and the check on it, one that is off an outline with a small thumb; the button that is pressed in a group of choices
-  is `Highlight` with `HighlightText`; buttons, icon buttons, the buttons of a group of choices and the bar of a
-  search have an edge of `ButtonText`.
+  is `Highlight` with `HighlightText`; the row whose details are shown beside its list and the chosen
+  entry of a menu of choices have a bar of `Highlight` at their start; buttons, icon buttons, the
+  buttons of a group of choices and the bar of a search have an edge of `ButtonText`; a loading
+  indicator and the dot of an environment whose vfox is ready are `CanvasText`.
 - All motion stops or becomes instantaneous when the platform asks for reduced
   motion, unless the person chose full animation on the desktop (`motionFull`), and
   on the desktop when they chose reduced animation (see

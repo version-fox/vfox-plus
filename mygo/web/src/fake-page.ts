@@ -35,6 +35,10 @@ export class FakeElement {
   hidden = false;
   /** Whether a style draws it (not display: none), which a test turns off for what a change of page hides. */
   shown = true;
+  /** The visibility that its style gives it, which a test sets to "hidden" for what is laid out and not seen; what it holds is hidden with it. */
+  visibility = "visible";
+  /** Whether it is a control that is unavailable, which takes no focus. */
+  disabled = false;
   /** The order of the Tab key: what takes the focus without being a stop of it is set to -1. */
   tabIndex = 0;
   className = "";
@@ -114,12 +118,27 @@ export class FakeElement {
     return this.shown ? [{}] : [];
   }
 
+  /** The element or the one that holds it that is inert, which is all that the code under test asks for. */
+  closest(selector: string): FakeElement | null {
+    if (selector !== "[inert]") throw new Error("closest of the fake page knows [inert] only, not " + selector);
+    for (let at: FakeElement | null = this; at; at = at.parentElement) if (at.inert) return at;
+    return null;
+  }
+
+  /** Whether it or one that holds it is hidden by its style. */
+  hiddenByStyle(): boolean {
+    for (let at: FakeElement | null = this; at; at = at.parentElement) if (at.visibility === "hidden") return true;
+    return false;
+  }
+
   focus(): void {
-    for (let at: FakeElement | null = this; at; at = at.parentElement) if (at.inert) return;
-    if (!this.shown) return;
+    if (this.closest("[inert]") || this.hiddenByStyle() || this.disabled || !this.shown) return;
     this.page.activeElement = this;
   }
 }
+
+/** What getComputedStyle answers of an element of the fake page, of which the code under test reads the visibility. */
+export const computedStyle = (element: FakeElement): { visibility: string } => ({ visibility: element.hiddenByStyle() ? "hidden" : "visible" });
 
 export class FakePage {
   body: FakeElement = new FakeElement(this, "body");

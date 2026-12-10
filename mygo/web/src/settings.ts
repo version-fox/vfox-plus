@@ -46,6 +46,9 @@ interface Fields {
    */
   vfoxExecutable: string;
   environment: string;
+  /** Whether the path and the variables of the environment have been read, and why they could not be, where they were not. */
+  read: boolean;
+  problem: string;
   language: string;
   /** The port as it is typed, until it is set. */
   port: string | null;
@@ -53,7 +56,7 @@ interface Fields {
   portProblem: string;
 }
 
-const fields: Fields = { vfoxExecutable: "", environment: "", language: "system", port: null, portProblem: "" };
+const fields: Fields = { vfoxExecutable: "", environment: "", read: false, problem: "", language: "system", port: null, portProblem: "" };
 
 // Whether the settings are to be read again, for a change of them or of the environment.
 let stale = true;
@@ -67,6 +70,8 @@ export function settingsChanged(): void {
 export function forgetSettings(): void {
   fields.vfoxExecutable = "";
   fields.environment = "";
+  fields.read = false;
+  fields.problem = "";
   stale = true;
 }
 
@@ -79,9 +84,15 @@ async function loadSettings(): Promise<void> {
     fields.vfoxExecutable = settings.vfoxExecutable || "";
     fields.language = settings.language || "system";
     fields.environment = formatEnvironmentLines(settings.extraEnvironment || {});
+    fields.read = true;
+    fields.problem = "";
     update();
-  } catch {
-    /* the fields keep what they had */
+  } catch (error) {
+    if (environment !== state.environment) return;
+    // What was read before stays; where nothing was, the page says why, and not that there is none.
+    fields.problem = messageOf(error);
+    showError(fields.problem);
+    update();
   }
 }
 
@@ -448,6 +459,22 @@ function computerRow(id: string, tile: unknown, title: string, value: unknown) {
   </div>`;
 }
 
+// Reads the settings again, after they could not be read.
+function readAgain(): void {
+  fields.problem = "";
+  update();
+  void loadSettings();
+}
+
+// What a setting that the computer changes holds, once the settings are read: until then, that they are being read, or why they
+// could not be, with the button that reads them again. What is not read yet is not said to be none.
+function onceRead(value: () => unknown) {
+  if (fields.read) return value();
+  if (!fields.problem) return spinner(t("loading"), true);
+  return html`<span class="bad t-body">${fields.problem}</span>
+    <button type="button" class="btn tonal" data-reread @click=${readAgain}>${t("retry")}</button>`;
+}
+
 // The path of vfox, or that the computer looks for vfox itself where none is chosen.
 const executableValue = () => (fields.vfoxExecutable ? html`<code>${fields.vfoxExecutable}</code>` : html`<span>${t("vfoxExecutableDetected")}</span>`);
 
@@ -469,7 +496,7 @@ export function settingsPage() {
     <section class="group">
       ${groupHeader(t("app"), undefined, "h-gui")}
       <div class="list" id="appList">
-        ${computerRow("vfoxRow", icon("terminal"), t("vfoxExecutable") + of, executableValue())}
+        ${computerRow("vfoxRow", icon("terminal"), t("vfoxExecutable") + of, onceRead(executableValue))}
         <div class="item setting">
           <span class="icon-tile">${icon("translate")}</span>
           <div class="grow stack">
@@ -488,7 +515,7 @@ export function settingsPage() {
             })}
           </div>
         </div>
-        ${computerRow("envRow", icon("data-object"), t("extraEnv") + of, environmentValue())}
+        ${computerRow("envRow", icon("data-object"), t("extraEnv") + of, onceRead(environmentValue))}
       </div>
     </section>
     <section class="group">

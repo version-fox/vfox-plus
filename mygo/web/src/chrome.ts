@@ -36,29 +36,32 @@ export const DESTINATIONS: { page: Destination; label: Key; line: () => unknown;
   { page: "settings", label: "settings", line: () => icon("settings", "line"), fill: () => icon("settings-fill", "fill") },
 ];
 
-/**
- * What a destination counts, on its icon: the overview, how many notices are new (at most 99), which tells from every other page that
- * something needs attention. It is named for assistive technology, which says it after the name of the destination; none without any.
- */
-function badge(page: Destination) {
-  if (page !== "overview") return nothing;
-  const count = badgeCount(unreadOf(noticesOf(state.notices)));
-  return count ? html`<span class="badge" role="img" aria-label=${badgeName(count)}>${count}</span>` : nothing;
+/** What a destination counts, on its icon: the overview, how many notices are new (at most 99); none for the others. */
+function counted(page: Destination): number {
+  return page === "overview" ? badgeCount(unreadOf(noticesOf(state.notices))) : 0;
 }
 
-/** A destination of the navigation, as the rail and the bar draw it; the one that is open is the current page. */
-export function destinationButton(d: (typeof DESTINATIONS)[number], current: boolean) {
+/**
+ * A destination of the navigation, as the rail and the bar draw it; the one that is open is the current page. The badge of the
+ * overview tells from every other page that something needs attention. Assistive technology reads what it counts after the name
+ * of the destination, as the description of the button, which `place` tells apart from that of the other navigation: the name
+ * stays the label alone, as on the desktop.
+ */
+export function destinationButton(d: (typeof DESTINATIONS)[number], current: boolean, place: "rail" | "bar" = "rail") {
+  const count = counted(d.page);
+  const described = place + "-badge-name";
   return html`<button type="button" class="dest" data-tab=${d.page} aria-current=${current ? "page" : "false"}
-    @click=${() => navigate(destinationRoute(d.page))}>
-    <span class="pill">${d.line()}${d.fill()}${badge(d.page)}</span><span class="lbl">${t(d.label)}</span>
+    aria-describedby=${count ? described : nothing} @click=${() => navigate(destinationRoute(d.page))}>
+    <span class="pill">${d.line()}${d.fill()}${count ? html`<span class="badge" aria-hidden="true">${count}</span>` : nothing}</span><span class="lbl">${t(d.label)}</span>
+    ${count ? html`<span id=${described} hidden>${badgeName(count)}</span>` : nothing}
   </button>`;
 }
 
-const navigation = () =>
+const navigation = (place: "rail" | "bar") =>
   repeat(
     DESTINATIONS,
     (d) => d.page,
-    (d) => destinationButton(d, state.destination === d.page),
+    (d) => destinationButton(d, state.destination === d.page, place),
   );
 
 /** The last folder of a path, as a computer of either kind writes it. */
@@ -92,8 +95,8 @@ export function documentTitle(route: Route): string {
 
 export function renderChrome(): void {
   document.documentElement.lang = getLang() === "zh" ? "zh-CN" : "en";
-  render(html`${navigation()}`, el("railNav"));
-  render(html`${navigation()}`, el("barNav"));
+  render(html`${navigation("rail")}`, el("railNav"));
+  render(html`${navigation("bar")}`, el("barNav"));
   const route = state.route;
   document.title = documentTitle(route);
   // The bar of a phone names the destination; a page below it names itself, with its back button.

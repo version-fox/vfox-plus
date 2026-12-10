@@ -98,6 +98,19 @@ describe("whether the session holds", () => {
     expect(page.getElementById("offline")!.hidden).toBe(true);
   });
 
+  // The computer ends what a revocation of this page takes before it answers, and the answer says it: nothing is asked meanwhile.
+  it("is so, and nothing is asked, while a revocation that the page asked for is on its way", async () => {
+    const asked = answering(() => new Response("{}", { status: 401 }));
+    state.revoking = 1;
+    try {
+      await expect(sessionHolds()).resolves.toBe(true);
+    } finally {
+      state.revoking = 0;
+    }
+    expect(asked).toEqual([]);
+    expect(location.href).toBe("https://gateway:8080/app#/settings");
+  });
+
   it("is so where the answer is anything else, or there is none: such a call says nothing of the session", async () => {
     const failing = [
       () => new Response("{}", { status: 200 }),

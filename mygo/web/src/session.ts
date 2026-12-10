@@ -40,8 +40,13 @@ export function sessionEnded(message: string): void {
  * an EventSource reads no status, but a call through api() does. Its 401 sends the page to where the browser pairs again, which
  * says what the state is, and the page notes that the session ended, so that it neither says that it reconnects nor does. An
  * answer of any other status, and none, say nothing of the session: it holds as far as the page can know.
+ *
+ * While a revocation that this page asked for is on its way it asks nothing: the computer ends what it revokes before it
+ * answers, and a call then would send the page away before the answer says what was revoked. The session holds as far as the
+ * page knows.
  */
 export async function sessionHolds(): Promise<boolean> {
+  if (state.revoking) return true;
   try {
     await api("/api/theme");
   } catch (error) {

@@ -30,8 +30,13 @@ const openers = new Map<string, HTMLElement>();
 const DETAILS = ["#pages > .page.active .pane-detail .detailhead h2", "#pages > .page.active .pane-detail .pagetitle"];
 const PAGE = ["#pages > .page.active .pagetitle", "#pageTitle"];
 
-/** Whether a style draws the element, which an element that a change of page hides or removes is not. */
-const shown = (element: Element | null | undefined): element is HTMLElement => !!element?.isConnected && element.getClientRects().length > 0;
+/**
+ * Whether the element is drawn where it can take the focus, which one that a change of page hides or removes is not. Nor is one
+ * that it only closes, as the dock of the tasks: it is still laid out, inert or hidden by its style, and the browser takes the
+ * focus from it only a moment later.
+ */
+const shown = (element: Element | null | undefined): element is HTMLElement =>
+  !!element?.isConnected && element.getClientRects().length > 0 && !element.closest("[inert]") && getComputedStyle(element).visibility !== "hidden";
 
 function opensDetails(route: Route): boolean {
   return (route.page === "toolchain" && route.sdk !== null) || (route.page === "projects" && route.project !== null);
@@ -51,6 +56,8 @@ export function leaving(from: Route, back: boolean): void {
   if (back) return;
   const active = document.activeElement as HTMLElement | null;
   if (active && active !== document.body) openers.set(routeHash(from), active);
+  // Nothing has it, as after a button of a message that went: what opened a page from here before did not open this one.
+  else openers.delete(routeHash(from));
 }
 
 /** Puts the focus where it belongs once the page of `route` is drawn, where a change of page took it from what had it. */
@@ -60,7 +67,8 @@ export function arrived(route: Route, back: boolean): void {
   const opener = back ? openers.get(routeHash(route)) : undefined;
   if (shown(opener)) {
     opener.focus({ preventScroll: true });
-    return;
+    // What does not take it, as a button that turned unavailable meanwhile, leaves it to the heading.
+    if (document.activeElement === opener) return;
   }
   const heading = headingOf(route);
   if (!heading) return;

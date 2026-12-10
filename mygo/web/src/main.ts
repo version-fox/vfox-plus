@@ -190,6 +190,15 @@ function showEnvironment(): void {
   void refreshAll();
 }
 
+// Opens the stream of the events again in a while: once a revocation that this page asked for is answered, which says whether
+// the session ended with it, and not where it did.
+function reconnect(): void {
+  window.setTimeout(() => {
+    if (state.revoking) reconnect();
+    else if (!state.ended) connectEvents();
+  }, 3000);
+}
+
 function connectEvents(): void {
   let es: EventSource;
   try {
@@ -208,7 +217,7 @@ function connectEvents(): void {
     // that reads the status can: its 401 sends the page to where the browser pairs again, and the stream is opened anew only
     // where the session holds.
     void sessionHolds().then((holds) => {
-      if (holds && !state.ended) window.setTimeout(connectEvents, 3000);
+      if (holds && !state.ended) reconnect();
     });
   };
   // The events of another environment than the one that is shown change the list of them only.

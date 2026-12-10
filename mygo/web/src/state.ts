@@ -124,6 +124,11 @@ export const state = {
   devicesUnsupported: false,
   /** Whether the session of this browser ended, which the page said: it does not try to reconnect to what is gone. */
   ended: false,
+  /**
+   * How many revocations of paired devices that this page asked for are on their way. The computer ends what it revokes before it
+   * answers, which may be the session of this page: only the answer may say so meanwhile (session.ts).
+   */
+  revoking: 0,
   pairing: null as Pairing | null,
   live: false,
   langMode: "system" as string,
