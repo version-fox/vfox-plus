@@ -16,6 +16,7 @@ package notice_test
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -364,5 +365,44 @@ func TestTheJournalDropsWhatIsOld(t *testing.T) {
 	}
 	if !oldest.After(at(1)) {
 		t.Errorf("the oldest of what was resolved was not dropped first: %v", oldest)
+	}
+}
+
+// A check that tells of each folder by itself has findings of one version that are alike but for it: each keeps its own
+// mark, whichever of them goes.
+func TestTheFindingsOfTwoFoldersAreToldApart(t *testing.T) {
+	shadowed := func(directory string) notice.Item {
+		return notice.FindingItem(vfox.DoctorFinding{ID: vfox.FindingPathShadowed, Severity: "warn", Sdk: "java", Version: "21",
+			Message: directory + " runs instead", Detail: map[string]string{"directory": directory}})
+	}
+	j := notice.NewJournal(nil)
+	j.Observe(at(0), []notice.Item{shadowed("/opt/a"), shadowed("/opt/b")}, nobody)
+	j.Read(at(1), shadowed("/opt/a").ID, shadowed("/opt/b").ID)
+	j.Observe(at(2), []notice.Item{shadowed("/opt/b")}, nobody)
+	states := map[string]notice.State{}
+	for _, n := range j.Snapshot().Notices {
+		states[n.ID] = n.State
+	}
+	want := map[string]notice.State{
+		"finding:path.shadowed:java@21:/opt/a": notice.StateResolved,
+		"finding:path.shadowed:java@21:/opt/b": notice.StateRead,
+	}
+	if !maps.Equal(states, want) {
+		t.Errorf("%v, want %v", states, want)
+	}
+}
+
+// Two that are alike keep their version in the ID that tells them apart.
+func TestTheIDOfASecondFindingThatIsAlikeKeepsItsVersion(t *testing.T) {
+	one := finding("sdk.drift", "nodejs", "22.1.1", "warn", "head changed")
+	j := notice.NewJournal(nil)
+	j.Observe(at(0), []notice.Item{one, one}, nobody)
+	var ids []string
+	for _, n := range j.Snapshot().Notices {
+		ids = append(ids, n.ID)
+	}
+	slices.Sort(ids)
+	if want := []string{"finding:sdk.drift:nodejs@22.1.1", "finding:sdk.drift:nodejs@22.1.1#2"}; !slices.Equal(ids, want) {
+		t.Errorf("%q, want %q", ids, want)
 	}
 }

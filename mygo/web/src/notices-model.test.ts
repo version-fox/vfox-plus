@@ -336,6 +336,10 @@ describe("where a mark puts a notice", () => {
   it("names a finding as the computer does, by its check, its plugin and version, and its alias where it is about one", () => {
     expect(findingNoticeId({ id: "sdk.drift", severity: "warn", sdk: "dart", version: "3", message: "m", action: "none" })).toBe("finding:sdk.drift:dart@3");
     expect(findingNoticeId({ id: "alias.dangling", severity: "warn", sdk: "java", version: "21", message: "m", action: "unsetAlias", alias: "lts" })).toBe("finding:alias.dangling:java@21:lts");
+    expect(findingNoticeId({ id: "path.shadowed", severity: "warn", sdk: "java", version: "21", message: "m", action: "none", detail: { directory: "/usr/bin" } })).toBe(
+      "finding:path.shadowed:java@21:/usr/bin",
+    );
+    expect(findingNoticeId({ id: "path.unusable", severity: "error", sdk: "", version: "", message: "m", action: "none", detail: { path: "/opt/x" } })).toBe("finding:path.unusable:@:/opt/x");
     expect(found().id).toBe(findingNoticeId(found().finding!));
   });
 });

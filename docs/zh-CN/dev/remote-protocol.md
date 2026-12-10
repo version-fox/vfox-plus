@@ -474,7 +474,8 @@ vfox 回答 502。不带 `sdk` 的请求要的是桌面端与[通知](#通知)�
 - 通知是 `{id, kind, severity, state, first, read?, resolved?}`，再加上其 `kind` 的字段。`kind` 为 `project`（`path`、`name` 与 `missing`：项目要求而
   vfox 无法生效的版本，每个是 `{sdk, required}`）、`system`（`found`：vfox 能链接的系统 SDK 的个数）或 `finding`（`finding`：
   [健康检查](#健康检查)的一条结果，带它的 `action` 与 `alias`）。只要同一件事仍需处理，`id` 就不变：`project:<文件夹>`、`system`，以及
-  `finding:<检查项>:<插件>@<版本>`，别名再加 `:<别名>`。`severity` 为 `error`、`warn` 或 `info`。时间是 UTC 的 RFC 3339；`read` 在通知处于已读时才有，
+  `finding:<检查项>:<插件>@<版本>`，别名再加 `:<别名>`；`path.shadowed` 与 `path.unusable` 按文件夹各出一条结果，再加 `:<directory>` 或 `:<path>`。
+  即便如此仍 ID 相同的结果，按 vfox 给出的顺序加 `#2`、`#3`……。`severity` 为 `error`、`warn` 或 `info`。时间是 UTC 的 RFC 3339；`read` 在通知处于已读时才有，
   `resolved` 在已解决后才有。
 - `state` 为 `new`（需要处理且无人标过）、`read`（需要处理且已标为已读）或 `resolved`（已不再需要处理）。回答按界面展示的顺序排好：未读的在前，
   然后是已读的，最严重的在前，严重程度相同的按来源顺序（项目、系统里的 SDK、按 vfox 顺序的检查结果），最后是已解决的，最新的在前。`unread` 是未读的个数。
@@ -482,11 +483,12 @@ vfox 回答 502。不带 `sdk` 的请求要的是桌面端与[通知](#通知)�
 - 已读的通知只在有**新情况**时才重新变为未读，别的情形都不会：项目缺了先前不缺的版本，检查结果更严重或其消息、详情变了，系统里的 SDK 变多了。
   找不到的通知变为已解决，不论读过与否；已解决的通知再次出现就是一条新通知。已解决的通知保留 30 天，电脑至多保留 200 条通知，仍需处理的绝不丢弃。
 - 电脑没有读到的就是不知道的：vfox 未就绪、项目还没看过、健康检查或系统 SDK 的查找还没答复（或正在重读）时，依赖它们的通知既不列出也不解决。
+  查找系统 SDK 失败时，沿用它之前查到的结果。
   通知取决于该运行环境的页面加载了什么，所以客户端仍像为自己的页面那样去请求 [`/api/projects`](#项目)、[`/api/system`](#系统里的-sdk) 与
   [`/api/doctor`](#健康检查)；`GET /api/notices` 不加载任何东西。
 - `POST` 接受 `{"action": "read", "ids": [...]}`、`{"action": "read", "all": true}`（把所有未读的都标为已读）或 `{"action": "unread", "ids": [...]}`，
   回答与 `GET` 相同，另带 `changed`：状态确实变了的通知的 ID；未知的 ID 与已经处于该状态的通知不变，也不在其中。**撤销就是用
-  `changed` 里的那些 ID 做相反的操作。** 超过 200 个 ID、既非二者的操作、`all` 配 `unread`、没有 ID，回答 `400`（`invalidRequest`、`missingFields`）；
+  `changed` 里的那些 ID 做相反的操作。** `read` 超过 200 个 ID（`unread` 不限个数，因为撤销 `all` 要发回它标过的全部 ID）、既非二者的操作、`all` 配 `unread`、没有 ID，回答 `400`（`invalidRequest`、`missingFields`）；
   别的站点的页面回答 `403`。标记会同时被所有设备看到：[事件](#事件)里有 `notices`。
 - 标记以及通知后来的结果在电脑重启后仍保留，放在设置旁的 `notices.json` 里，每个运行环境各自一份（见[架构](architecture.md#通知)）。
 - 早于通知功能的电脑回答 `404`：客户端说明电脑需要更新，不列出任何通知，也不自己生成列表。网页界面把这个路由的任何 `404` 都当作如此，

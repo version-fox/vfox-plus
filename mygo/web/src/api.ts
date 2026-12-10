@@ -255,7 +255,7 @@ export interface NoticeMissing {
  * and to offer what puts it right. Its times are RFC 3339; those that do not apply are left out.
  */
 export interface Notice {
-  /** `project:<folder>`, `system` or `finding:<check>:<plugin>@<version>`: the same for as long as the same thing needs attention. */
+  /** `project:<folder>`, `system` or `finding:<check>:<plugin>@<version>`, with `:<alias>` or `:<folder>` where there is one: the same for as long as the same thing needs attention. */
   id: string;
   kind: NoticeKind;
   /** error, warn or info: how bad it is. */

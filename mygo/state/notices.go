@@ -57,7 +57,10 @@ type Notices struct {
 	save  *time.Timer
 	// writing orders the writes, so that the latest content is the one that stays.
 	writing sync.Mutex
-	stops   []Unsubscribe
+	// refreshing has one reading of the sources at a time be put into the journal, so that what an earlier one read is
+	// not put over what a later one read.
+	refreshing sync.Mutex
+	stops      []Unsubscribe
 }
 
 // newNotices makes the notices of the environment of model, from what the workspace kept of them.
@@ -108,19 +111,28 @@ func (n *Notices) Snapshot() notice.Snapshot {
 
 // Refresh reads the sources again now, which it does as they tell of a change.
 func (n *Notices) Refresh() {
-	items, unknown := n.sources()
-	n.mu.Lock()
-	if n.disposed {
-		n.mu.Unlock()
-		return
-	}
-	changes := n.journal.Observe(n.clock(), items, unknown)
-	n.keepLocked(changes.Stored)
-	n.mu.Unlock()
-	if changes.Shown {
+	if n.observe().Shown {
 		n.NotifyListeners()
 	}
 }
+
+// observe puts what the sources say now into the journal.
+func (n *Notices) observe() notice.Changes {
+	n.refreshing.Lock()
+	defer n.refreshing.Unlock()
+	items, unknown := n.sources()
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.disposed {
+		return notice.Changes{}
+	}
+	changes := n.journal.Observe(n.now(), items, unknown)
+	n.keepLocked(changes.Stored)
+	return changes
+}
+
+// now is the time of the clock of the notices in UTC, which the protocol gives them in.
+func (n *Notices) now() time.Time { return n.clock().UTC() }
 
 // sources reads what the models of the environment say now: the notices that they list, and which of those that were kept
 // belong to a source that has not said yet.
@@ -149,14 +161,15 @@ func (n *Notices) sources() (items []notice.Item, unknown func(notice.Entry) boo
 			items = append(items, notice.ProjectItem(ref.Path, ref.Name(), missing))
 		}
 	}
-	// What is asked of the vfox that is ready alone: the SDKs of the system and the health are not looked at otherwise.
-	ready := availability == VfoxReady
 	system := m.System.Snapshot()
-	systemSettled := ready && !system.Scanning && !system.Wanted && system.Err == nil
-	if found := system.Found(); systemSettled && found > 0 {
-		items = append(items, notice.SystemItem(found))
-	}
 	report, has := m.Doctor.Value()
+	// What is asked of the vfox that is ready alone: the SDKs of the system and the health are not looked at otherwise.
+	// vfox may have stopped being ready since it was asked, which empties what is answered: that is no answer.
+	ready := availability == VfoxReady && m.Vfox.Availability() == VfoxReady
+	systemSettled := ready && !system.Scanning && !system.Wanted && system.Err == nil
+	if systemSettled && system.Known > 0 {
+		items = append(items, notice.SystemItem(system.Known))
+	}
 	doctorSettled := ready && has && !m.Doctor.IsLoading() && m.Doctor.Error() == nil
 	if doctorSettled {
 		for _, finding := range report.Attention() {
@@ -168,7 +181,9 @@ func (n *Notices) sources() (items []notice.Item, unknown func(notice.Entry) boo
 		case notice.KindProject:
 			return unsettledProjects[e.Path]
 		case notice.KindSystem:
-			return !systemSettled
+			// Where a look failed that none before said anything of, it is not known that there is nothing, unless
+			// the notice is listed: what it counted was found in this run. The journal is held as this is asked.
+			return !systemSettled || system.Unsure && !n.journal.Listed(e.ID)
 		case notice.KindFinding:
 			return !doctorSettled
 		}
@@ -199,7 +214,7 @@ func (n *Notices) mark(change func(*notice.Journal, time.Time) []string) []strin
 		n.mu.Unlock()
 		return nil
 	}
-	changed := change(n.journal, n.clock())
+	changed := change(n.journal, n.now())
 	n.keepLocked(len(changed) > 0)
 	n.mu.Unlock()
 	if len(changed) > 0 {

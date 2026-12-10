@@ -23,7 +23,9 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/notice"
 )
 
-// maxNoticeIDs is the most notices that a request marks: the journal keeps no more than notice.MaxEntries.
+// maxNoticeIDs is the most notices that a request marks as read by their IDs: more of them are all of them, which all
+// names. What a request puts back as new has no such limit, as the undo of all names what that marked, and the notices
+// that need attention are never dropped, however many there are.
 const maxNoticeIDs = notice.MaxEntries
 
 // noticesRequest is what a request that marks notices says.
@@ -69,7 +71,7 @@ func (s *Server) serveNotices(writer http.ResponseWriter, request *http.Request)
 		case req.Action != "read" && req.Action != "unread" || req.All && req.Action != "read":
 			refuse(writer, http.StatusBadRequest, CodeInvalidRequest, "The action is read, or unread; all is for read.")
 			return
-		case len(req.IDs) > maxNoticeIDs:
+		case req.Action == "read" && len(req.IDs) > maxNoticeIDs:
 			refuse(writer, http.StatusBadRequest, CodeInvalidRequest, "Too many notices.")
 			return
 		case !req.All && len(req.IDs) == 0:

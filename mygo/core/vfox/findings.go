@@ -128,6 +128,19 @@ func (f DoctorFinding) fixStartsWith(prefix string) bool {
 	return slices.ContainsFunc(f.Fix, func(fix string) bool { return strings.HasPrefix(fix, prefix) })
 }
 
+// Folder is the folder that a finding is about, for a check that tells of each folder in a finding of its own: the one on
+// the PATH whose commands run instead of the version (path.shadowed), or the one of vfox that cannot be used
+// (path.unusable). The other checks give "".
+func (f DoctorFinding) Folder() string {
+	switch f.ID {
+	case FindingPathShadowed:
+		return f.Detail["directory"]
+	case FindingPathUnusable:
+		return f.Detail["path"]
+	}
+	return ""
+}
+
 // AliasName is the alias that an alias.dangling finding is about, empty for the
 // other findings and where vfox does not say it: its fix is `vfox alias unset
 // <sdk> <alias>`.

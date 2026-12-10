@@ -847,8 +847,10 @@ project, the same check of the same plugin and version, the SDKs of the system. 
 - **What was not read is not known.** While vfox is not ready, or a project has not been looked at, or the health check or the
   look for SDKs of the system has not answered, or is being read again, the notices that depend on it are neither listed nor
   resolved: a report that is being read again does not empty the list for a moment, and a vfox that does not answer does not
-  resolve what it cannot tell. The first time that the application asks after it started, the notices that it kept from the
-  run before show only when their source says again that they hold.
+  resolve what it cannot tell. A look for the SDKs of the system that fails keeps what it found before; where nothing is
+  found and a look failed that none before said anything of, their notice is left as it is unless it is listed. The first
+  time that the application asks after it started, the notices that it kept from the run before show only when their source
+  says again that they hold.
 - They are kept between runs in the settings folder (`notices.json`, one journal for each environment), and they are the
   application's: a notice is never written to a project or to the configuration of vfox. The order is the one of the
   overview: new, read, resolved, and inside the first two the worst severity first, the resolved newest first.

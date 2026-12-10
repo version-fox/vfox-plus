@@ -111,6 +111,13 @@ type SystemSDKs struct {
 	Wanted bool
 	// Err is why the added plugins are not known, such as when `vfox list` failed.
 	Err error
+	// Known is Found counting also, for the plugins whose latest look failed, what their latest look that did not fail
+	// found: a look that fails says nothing of what is there.
+	Known int
+	// Unsure reports that a latest look failed, that of a plugin or that of the places of the profiles, and that no look
+	// before it said what is there: where nothing is found, it is not known that there is nothing. A detection that vfox
+	// cannot run at all (vfox.ErrDetectBrokenOnWindows) never will, and is none.
+	Unsure bool
 }
 
 // Found is the number of installs besides those of vfox that vfox could link,
@@ -169,6 +176,9 @@ type pluginScan struct {
 	// declared is the name that the plugin declares, which differs from the name
 	// that it is added under for an alias.
 	declared string
+	// last is what the latest look that did not fail found, and looked reports that there was one.
+	last   []vfox.DetectedInstall
+	looked bool
 }
 
 // commandScan is what the controller keeps of the commands of the suggestions.
@@ -188,6 +198,8 @@ type installScan struct {
 	// machine is that of the installs.
 	machine installs.Machine
 	found   []installs.Install
+	// failed reports that the latest look failed.
+	failed bool
 	// As those of pluginScan.
 	wanted, seen uint64
 	busy, again  bool
@@ -255,7 +267,31 @@ func (c *SystemController) Snapshot() SystemSDKs {
 		machine.OS = goos
 	}
 	snapshot.Outside = outsideSDKs(installed, snapshot.Plugins, declared, machine, c.installs.found, snapshot.Suggestions)
+	snapshot.Known, snapshot.Unsure = c.knownLocked(installed, declared, machine, snapshot)
 	return snapshot
+}
+
+// knownLocked says what is known to be there besides the SDKs of vfox, and whether some of it could not be told (see
+// SystemSDKs.Known and Unsure), from what the plugins of snapshot show. The caller holds c.mu.
+func (c *SystemController) knownLocked(
+	installed []core.InstalledSdk, declared map[string]string, machine installs.Machine, snapshot SystemSDKs,
+) (known int, unsure bool) {
+	unsure = c.installs.failed
+	before := slices.Clone(snapshot.Plugins)
+	failed := false
+	for i, plugin := range before {
+		scan, ok := c.plugins[plugin.Plugin]
+		if !ok || scan.result.State != DetectionFailed {
+			continue
+		}
+		failed = true
+		before[i].Found = slices.Clone(scan.last)
+		unsure = unsure || !scan.looked && !errors.Is(scan.result.Err, vfox.ErrDetectBrokenOnWindows)
+	}
+	if !failed {
+		return snapshot.Found(), unsure
+	}
+	return SystemSDKs{Outside: outsideSDKs(installed, before, declared, machine, c.installs.found, nil)}.Found(), unsure
 }
 
 // Plugin returns what is known of the added plugin called name, and false while
@@ -505,10 +541,12 @@ func (c *SystemController) keepLocked(scan *pluginScan, ticket uint64, detection
 	switch {
 	case errors.Is(err, vfox.ErrDetectUnsupported):
 		result.State = DetectionUnsupported
+		scan.last, scan.looked = nil, true
 	case err != nil:
 		result.State, result.Err = DetectionFailed, err
 	default:
 		result.Found, result.Skipped = detection.Found, detection.Skipped
+		scan.last, scan.looked = detection.Found, true
 	}
 	scan.result = result
 }
@@ -595,7 +633,7 @@ func (c *SystemController) lookInstalls(epoch, wanted uint64) {
 		scan := &c.installs
 		scan.busy = false
 		if ready {
-			scan.seen = wanted
+			scan.seen, scan.failed = wanted, err != nil
 			if err == nil {
 				scan.machine, scan.found = machine, found
 			}

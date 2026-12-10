@@ -281,3 +281,104 @@ func TestTheNoticesFollowTheirSources(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// foundByTheSystem is what the plugin of nodejs finds where the notice of the SDKs of the system has one to count: an
+// install that vfox can link, as that of /usr/local, which many programs share, is not.
+var foundByTheSystem = core.ProcessOutput{ExitCode: 1, Stdout: "Found:\n  nodejs@system  /opt/node  (of the system)\n",
+	Stderr: "Use the -y flag to link what was found in non-interactive environments\n"}
+
+func noticeRunner() *testsupport.FakeProcessRunner {
+	return systemRunner().On("link --detect nodejs", foundByTheSystem)
+}
+
+// A look for the SDKs of the system that fails says nothing of what is there: what the plugin found before still counts, so
+// the notice stays as it was, read, and is not new once the look works again.
+func TestALookThatFailsDoesNotResolveTheNoticeOfTheSystem(t *testing.T) {
+	runner := noticeRunner()
+	m := systemModel(t, runner, state.WorkspaceOptions{Clock: newNoticeClock().Now}, "/home/u")
+	look := func() []string {
+		<-m.System.Rescan()
+		m.Notices.Refresh()
+		return noticeStates(m.Notices.Snapshot())
+	}
+	if got := look(); !slices.Equal(got, []string{"system=new"}) {
+		t.Fatalf("%q", got)
+	}
+	m.Notices.Read("system")
+	runner.On("link --detect nodejs", core.ProcessOutput{ExitCode: 1, Stderr: "exit status 1"})
+	if got := look(); !slices.Equal(got, []string{"system=read"}) {
+		t.Errorf("after a look that failed: %q", got)
+	}
+	runner.On("link --detect nodejs", foundByTheSystem)
+	if got := look(); !slices.Equal(got, []string{"system=read"}) {
+		t.Errorf("after the look works again: %q", got)
+	}
+	// What the plugin finds no more, once its look says so, is resolved.
+	runner.On("link --detect nodejs", core.ProcessOutput{Stdout: "No new nodejs installations found.\n"})
+	if got := look(); !slices.Equal(got, []string{"system=resolved"}) {
+		t.Errorf("after nothing is found: %q", got)
+	}
+}
+
+// Where no look of a run has said anything of a plugin, that nothing is found is not known: the notice that the run before
+// kept is neither shown nor resolved, and is as it was once the look works.
+func TestAFirstLookThatFailsLeavesTheNoticeOfTheSystemAsItWas(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "notices.json")
+	run := func(t *testing.T, runner *testsupport.FakeProcessRunner, work func(look func() []string, m *state.EnvModel)) {
+		t.Helper()
+		m := systemModel(t, runner, state.WorkspaceOptions{NoticesStore: &notice.FileStore{Path: path}, Clock: newNoticeClock().Now}, "/home/u")
+		work(func() []string {
+			<-m.System.Rescan()
+			m.Notices.Refresh()
+			return noticeStates(m.Notices.Snapshot())
+		}, m)
+		m.Workspace().Dispose()
+	}
+	run(t, noticeRunner(), func(look func() []string, m *state.EnvModel) {
+		look()
+		m.Notices.Read("system")
+	})
+	run(t, noticeRunner().On("link --detect nodejs", core.ProcessOutput{ExitCode: 1, Stderr: "exit status 1"}),
+		func(look func() []string, _ *state.EnvModel) {
+			if got := look(); len(got) != 0 {
+				t.Errorf("with the look that failed: %q", got)
+			}
+		})
+	run(t, noticeRunner(), func(look func() []string, _ *state.EnvModel) {
+		if got := look(); !slices.Equal(got, []string{"system=read"}) {
+			t.Errorf("with the look that works: %q", got)
+		}
+	})
+}
+
+// A plugin whose look always fails does not keep the notice once what the others found is gone.
+func TestALookThatAlwaysFailsDoesNotKeepTheNoticeOfTheSystem(t *testing.T) {
+	runner := noticeRunner().On("link --detect maven", core.ProcessOutput{ExitCode: 1, Stderr: "exit status 1"})
+	m := systemModel(t, runner, state.WorkspaceOptions{Clock: newNoticeClock().Now}, "/home/u")
+	look := func() []string {
+		<-m.System.Rescan()
+		m.Notices.Refresh()
+		return noticeStates(m.Notices.Snapshot())
+	}
+	if got := look(); !slices.Equal(got, []string{"system=new"}) {
+		t.Fatalf("%q", got)
+	}
+	runner.On("link --detect nodejs", core.ProcessOutput{Stdout: "No new nodejs installations found.\n"})
+	if got := look(); !slices.Equal(got, []string{"system=resolved"}) {
+		t.Errorf("after nothing is found: %q", got)
+	}
+}
+
+// The times of the notices are in UTC, as the protocol gives them, whatever zone the clock of the machine is in.
+func TestTheTimesOfTheNoticesAreInUTC(t *testing.T) {
+	zone := time.FixedZone("UTC+8", 8*60*60)
+	m := systemModel(t, noticeRunner(), state.WorkspaceOptions{Clock: func() time.Time { return time.Now().In(zone) }}, "/home/u")
+	<-m.System.Rescan()
+	m.Notices.Refresh()
+	m.Notices.Read("system")
+	for _, n := range m.Notices.Snapshot().Notices {
+		if n.First.Location() != time.UTC || n.Read.Location() != time.UTC {
+			t.Errorf("%s: first %s, read %s", n.ID, n.First, n.Read)
+		}
+	}
+}

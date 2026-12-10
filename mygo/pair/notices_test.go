@@ -123,6 +123,19 @@ func TestWebNoticesAreTheFindingsOfTheHealthCheck(t *testing.T) {
 	}
 }
 
+// The undo of all names every notice that all marked, and more than the journal keeps of those that need nothing are
+// still all of them: it is taken.
+func TestWebNoticesUndoTakesMoreIDsThanAMarkByID(t *testing.T) {
+	model := testModel(t, testsupport.FixtureRunner())
+	server := webServer(t, model)
+	session := webSession(t, server)
+	ids := `["` + strings.Repeat(`x","`, notice.MaxEntries+50) + `x"]`
+	answer := call(t, http.MethodPost, server.BaseURL()+"/api/notices", session, `{"action":"unread","ids":`+ids+`}`, nil)
+	if answer.status != http.StatusOK {
+		t.Errorf("%d %s", answer.status, answer.body)
+	}
+}
+
 // A request that marks notices says what it marks and how, and comes from the application's own pages, which the browser
 // of another site cannot pass for.
 func TestWebNoticesRefuseWhatTheyCannotMark(t *testing.T) {

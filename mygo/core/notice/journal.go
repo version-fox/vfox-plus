@@ -19,7 +19,6 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -99,8 +98,8 @@ func (j *Journal) Observe(now time.Time, current []Item, unknown func(Entry) boo
 	seen := make(map[string]bool, len(current))
 	for i, item := range current {
 		// Two that are alike are told apart by the order in which they were listed, so that neither takes the place of the other.
-		for n := 2; seen[item.ID]; n++ {
-			item.ID = strings.TrimRight(item.ID, "#0123456789") + "#" + strconv.Itoa(n)
+		for n, first := 2, item.ID; seen[item.ID]; n++ {
+			item.ID = first + "#" + strconv.Itoa(n)
 		}
 		seen[item.ID] = true
 		e := j.byID[item.ID]
@@ -189,6 +188,12 @@ func (j *Journal) trim(now time.Time) bool {
 		j.entries = slices.Delete(j.entries, oldest, oldest+1)
 	}
 	return dropped
+}
+
+// Listed reports whether the notice of id is one that a source said in this run, and that still needs attention.
+func (j *Journal) Listed(id string) bool {
+	e := j.byID[id]
+	return e != nil && e.present && e.Resolved.IsZero()
 }
 
 // Snapshot is the notices that the journal has been told of in this run, and that stopped to need attention in it or in an

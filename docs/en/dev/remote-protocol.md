@@ -623,7 +623,9 @@ them as read or as new again. Another method answers `405`.
   (`path`, `name` and `missing`, the versions that the project asks for and vfox cannot put in effect, each
   `{sdk, required}`), `system` (`found`, how many SDKs of the system vfox could link) or `finding` (`finding`, a finding
   of [the health check](#health) with its `action` and `alias`). The `id` stays the same for as long as the same thing
-  needs attention: `project:<folder>`, `system`, and `finding:<check>:<plugin>@<version>`, with `:<alias>` for an alias.
+  needs attention: `project:<folder>`, `system`, and `finding:<check>:<plugin>@<version>`, with `:<alias>` for an alias,
+  and `:<directory>` for `path.shadowed` or `:<path>` for `path.unusable`, which tell of each folder in a finding of its
+  own. Findings that have one ID all the same get `#2`, `#3` and so on, in the order of vfox.
   `severity` is `error`, `warn` or `info`. The times are RFC 3339 in UTC; `read` is there while the notice is read, and
   `resolved` once it is.
 - `state` is `new` (it needs attention and nobody marked it), `read` (it needs attention and was marked as read) or
@@ -637,15 +639,17 @@ them as read or as new again. Another method answers `405`.
   kept for 30 days, and the computer keeps at most 200 notices, those that need attention never dropped.
 - What the computer has not read is not known: while vfox is not ready, a project has not been looked at, or the
   health check or the look for SDKs of the system has not answered (or is being read again), the notices of that source
-  are neither listed nor resolved. The notices are decided from what the pages of the environment load, so a client
-  still asks for [`/api/projects`](#projects), [`/api/system`](#sdks-of-the-system) and [`/api/doctor`](#health) as it
-  does for its own pages; `GET /api/notices` loads nothing.
+  are neither listed nor resolved. A look for the SDKs of the system that fails keeps what it found before. The notices
+  are decided from what the pages of the environment load, so a client still asks for [`/api/projects`](#projects),
+  [`/api/system`](#sdks-of-the-system) and [`/api/doctor`](#health) as it does for its own pages; `GET /api/notices` loads
+  nothing.
 - `POST` takes `{"action": "read", "ids": [...]}`, `{"action": "read", "all": true}`, which marks every notice that
   is new, or `{"action": "unread", "ids": [...]}`, and answers as `GET` does, with `changed`, the IDs of the notices
   whose state changed: an unknown ID, and a notice that is in that state already, change nothing and are not in it. **Undo
-  is the opposite action with exactly the IDs of `changed`.** More than 200 IDs, an action that is neither, `all` with
-  `unread`, and no IDs answer `400` (`invalidRequest`, `missingFields`); a page of another site `403`. Marking is
-  seen by every device at once: the [events](#events) say `notices`.
+  is the opposite action with exactly the IDs of `changed`.** More than 200 IDs to `read` (`unread` takes any number, as
+  the undo of `all` names what it marked), an action that is neither, `all` with `unread`, and no IDs answer `400`
+  (`invalidRequest`, `missingFields`); a page of another site `403`. Marking is seen by every device at once: the
+  [events](#events) say `notices`.
 - The marks and what became of the notices are kept between runs of the computer, in `notices.json` next to the settings,
   for each environment alone (see [architecture](architecture.md#the-notices)).
 - A computer from before the notices answers `404`: a client says that the computer needs an update and lists none, and

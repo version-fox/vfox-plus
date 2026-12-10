@@ -93,7 +93,8 @@ func FindingOf(finding vfox.DoctorFinding) Finding {
 // each interface says in its own words, and what it offers is decided by them.
 type Notice struct {
 	// ID tells the notice apart from the others and stays the same for as long as the same thing needs attention:
-	// `project:<folder>`, `system` and `finding:<check>:<plugin>@<version>`.
+	// `project:<folder>`, `system` and `finding:<check>:<plugin>@<version>`, with `:<alias>` for an alias and `:<folder>`
+	// for a check that tells of each folder by itself.
 	ID   string `json:"id"`
 	Kind Kind   `json:"kind"`
 	// Severity is how bad it is: error, warn or info.
@@ -157,12 +158,16 @@ func SystemItem(found int) Item {
 }
 
 // FindingItem is the notice of a finding of the health check of vfox. What it is about is the check, the plugin and the
-// version (and the alias where it is about one), which the ID has; what the finding says, its message and its details, are
-// facts, and so is how bad it is, up to the severity that it has: a finding that gets worse is news.
+// version, the alias where it is about one, and the folder where the check tells of each folder by itself (a PATH with
+// two folders in front of vfox has two findings of one version): the ID has these. What the finding says, its message and
+// its details, are facts, and so is how bad it is, up to the severity that it has: a finding that gets worse is news.
 func FindingItem(finding vfox.DoctorFinding) Item {
 	id := "finding:" + finding.ID + ":" + finding.Sdk + "@" + finding.Version
 	if alias := finding.AliasName(); alias != "" {
 		id += ":" + alias
+	}
+	if folder := finding.Folder(); folder != "" {
+		id += ":" + folder
 	}
 	one := FindingOf(finding)
 	facts := []string{"message:" + digest(finding.Message)}

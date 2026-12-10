@@ -54,9 +54,18 @@ export function normalizeNotices(answer: Notices | null): Notices {
   return { notices, unread: answer?.unread ?? notices.filter((notice) => notice.state === "new").length, changed: answer?.changed ?? [] };
 }
 
-/** The ID that a finding of the report has as a notice (notice.FindingItem): the check, the plugin and the version, and the alias where it is about one. */
-export const findingNoticeId = (finding: Finding): string =>
-  "finding:" + finding.id + ":" + finding.sdk + "@" + finding.version + (finding.alias ? ":" + finding.alias : "");
+// The folder that a finding is about, for a check that tells of each folder in a finding of its own (vfox.DoctorFinding.Folder).
+const findingFolder = (finding: Finding): string =>
+  (finding.id === "path.shadowed" ? finding.detail?.directory : finding.id === "path.unusable" ? finding.detail?.path : "") ?? "";
+
+/**
+ * The ID that a finding of the report has as a notice (notice.FindingItem): the check, the plugin and the version, the alias
+ * where it is about one, and the folder where the check tells of each folder by itself.
+ */
+export const findingNoticeId = (finding: Finding): string => {
+  const folder = findingFolder(finding);
+  return "finding:" + finding.id + ":" + finding.sdk + "@" + finding.version + (finding.alias ? ":" + finding.alias : "") + (folder ? ":" + folder : "");
+};
 
 /**
  * The order in which the computer reads what the notices are made of, which orders the notices of one state, one severity and one
