@@ -56,6 +56,9 @@ type Options struct {
 	// clock is the time that the pairing links and the sessions of the browsers go by, time.Now when nil. The tests
 	// move it; a link works for DefaultTokenTTL and a session lasts DefaultSessionTTL.
 	clock func() time.Time
+	// check is how often what is forwarded for a browser looks at the clock for the end of its session (see
+	// pair.Registry.Watch), sessionCheck when zero. The tests make it short.
+	check time.Duration
 	// limits are the limits of the bodies of requests, pair.DefaultBodyLimits when zero.
 	limits pair.BodyLimits
 	// idle is how long a connection without a request stays open, pair.IdleTimeout when zero.
@@ -82,6 +85,9 @@ var (
 	errPairedAnew = errors.New("the gateway was paired with a vfox+ again")
 	errForgotten  = errors.New("the gateway forgot its vfox+")
 )
+
+// errBrowserGone ends what is forwarded for a browser whose session at the gateway is over.
+var errBrowserGone = errors.New("the session of the browser at the gateway has ended")
 
 // Gateway is the interface of one instance, served to the browsers that are paired with it.
 type Gateway struct {
@@ -115,6 +121,9 @@ func New(options Options) (*Gateway, error) {
 	}
 	if options.RenewEvery <= 0 {
 		options.RenewEvery = DefaultRenewEvery
+	}
+	if options.check <= 0 {
+		options.check = sessionCheck
 	}
 	remembered := loadState(options.Dir)
 	id := remembered.ID

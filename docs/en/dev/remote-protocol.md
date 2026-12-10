@@ -571,8 +571,10 @@ as `vfox doctor --json` says, without the findings about the process that asked 
 [the CLI contract](vfox-cli-contract.md#health-aliases-and-linked-versions)). Timeouts answer 504, an outdated
 vfox 502. A request without `sdk` asks for the report of the whole environment that the desktop and the
 [notices](#notices) read: one that arrives while the report is being read waits for it and does not read it again, and
-one that arrives after it reads it again, which the desktop and the other devices see too. A request with `sdk` asks
-vfox about that plugin alone and changes nothing else.
+one that arrives after it reads it again, which the desktop and the other devices see too. A report that is dropped while
+a request waits for it, as when vfox stops being ready or the environment is made again, is not answered as one that
+found nothing: vfox is asked again, and where it cannot answer, the request is refused with its reason (502). A request
+with `sdk` asks vfox about that plugin alone and changes nothing else.
 
 ```json
 {"ok": false, "findings": [{"id": "sdk.drift", "severity": "warn", "sdk": "flutter", "version": "3.47.7-x64",
@@ -679,7 +681,7 @@ whose own path it then uses; no request names a folder of the machine for the ap
 | Method and path | Meaning |
 | --- | --- |
 | `GET /api/projects` | The projects with what vfox says of each, and the folders that the computer suggests, see below. It waits for vfox up to the load timeout; a project still being asked about, or one that waits for vfox to be probed, has `loading`. With `?refresh=true`, vfox is asked again about every project, as their `.vfox.toml` files change by hand, too. |
-| `POST /api/projects` | Add a suggested folder (or a listed one), `{path}` (same-origin), or one that was removed lately: a project that `DELETE` forgot, or that the application removed, is remembered for ten minutes (the last twenty), which is how a device **undoes a removal**, as a removal asks nothing. Another folder answers 400 `projectNotSuggested`. Answers the list. |
+| `POST /api/projects` | Add a suggested folder (or a listed one), `{path}` (same-origin), or one that was removed lately: a project that `DELETE` forgot, or that the application removed, is remembered for ten minutes by the wall clock, the time that the computer sleeps among them (the last twenty), which is how a device **undoes a removal**, as a removal asks nothing. Another folder answers 400 `projectNotSuggested`. Answers the list. |
 | `DELETE /api/projects?path=<path>` | Forget an added project, whose files stay (same-origin). 404 for a project that is not listed. Answers the list. The list is a setting: a change of it that cannot be saved, by this request or by `POST`, answers 500 `settingsNotSaved`, and is used. |
 | `POST /api/projects/install` | Queue `vfox install` for each version of a listed project that only installing puts right, `{path}` (same-origin): 201 with the tasks. 404 for a project that is not listed, 400 where vfox is outdated. |
 
@@ -1104,6 +1106,13 @@ close. A request that was under way answers `502` `instanceChanged` where the ga
 [Devices](#devices)): the browser that reads them through the gateway sees them end, asks again, and is told that the
 gateway is not paired. The web interface asks for its colours then (`GET /api/theme`), and the `401` leads it to the page of
 the gateway ([the interface](ui-spec.md#common-states)).
+
+**The session of a browser.** What the gateway forwards for a browser ends with the session of that browser too, as the
+events of a device end at the instance (see [Events](#events)): once the browser is revoked or signs out, or its 24 hours
+are over, the events that it reads end, and a request of it that is under way answers `401` `notPaired`, or breaks off
+where its answer had begun. The instance may have done what it was asked by then. The 24 hours go by the wall clock,
+which the gateway looks at every 25 seconds: a gateway whose computer slept past them ends what it forwards within 25
+seconds of waking.
 
 **Invited devices.** The browsers of the gateway are the gateway's, and the instance does not know them. A device that
 pairs with a link that was made through the gateway (*Pair a phone* in the interface that it shows, which is `POST

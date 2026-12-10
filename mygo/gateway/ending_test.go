@@ -169,6 +169,81 @@ func TestRevokingTheGatewayAtTheInstanceEndsTheEventsOfItsBrowsers(t *testing.T)
 	}
 }
 
+// revokeBrowser presses, on the page of by, the button that ends the session of the browser of, which is Sign out where
+// they are one browser.
+func revokeBrowser(t *testing.T, g *Gateway, by, of *browser) {
+	t.Helper()
+	id, ok := g.browsers.DeviceOf(of.request(http.MethodGet, "/", nil, nil))
+	if !ok {
+		t.Fatal("the browser to revoke is not paired")
+	}
+	if response, body := by.post("/gateway/revoke", url.Values{"id": {id}}); response.StatusCode != http.StatusSeeOther {
+		t.Fatalf("revoking answers %d: %.300s", response.StatusCode, body)
+	}
+}
+
+// What the gateway forwards for a browser ends with the session of that browser, as the events of a device end at an
+// instance that revokes it: a browser that is revoked, signs out or whose session expired reads no more of the events,
+// which the instance would go on sending to the gateway. Those of another browser go on.
+func TestWhatTheGatewayForwardsEndsWithTheSessionOfItsBrowser(t *testing.T) {
+	for name, end := range map[string]func(t *testing.T, g *Gateway, now *clock, reader, other *browser){
+		"another browser revoked it": func(t *testing.T, g *Gateway, _ *clock, reader, other *browser) {
+			revokeBrowser(t, g, other, reader)
+		},
+		"it signed out": func(t *testing.T, g *Gateway, _ *clock, reader, _ *browser) {
+			revokeBrowser(t, g, reader, reader)
+		},
+		// By the clock alone, which a computer that sleeps moves past the end of a session and no timer of it does.
+		"its session expired": func(_ *testing.T, _ *Gateway, now *clock, _, _ *browser) {
+			now.advance(DefaultSessionTTL - time.Hour)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			instance := startFakeInstance(t)
+			now := newClock()
+			g, server := serveGateway(t, Options{clock: now.now, check: 10 * time.Millisecond})
+			reader := pairedBrowser(t, g, server)
+			pairGateway(t, reader, instance.link())
+			// The other browser is paired an hour later, so that its session outlasts that of the first.
+			now.advance(time.Hour)
+			other := pairedBrowser(t, g, server)
+			read := openStream(t, reader, "/api/stream")
+			kept := openStream(t, other, "/api/stream")
+			waitUntil(t, "the instance to hold both streams", func() bool { return instance.openStreams() == 2 })
+			read.stillOpen(t, "by itself")
+
+			end(t, g, now, reader, other)
+
+			read.ends(t, "though "+name)
+			waitUntil(t, "the instance to see that its connection closed", func() bool { return instance.openStreams() == 1 })
+			kept.stillOpen(t, "though its browser has its session")
+			if status, body := reader.get("/api/echo"); status != http.StatusUnauthorized {
+				t.Errorf("the browser asks again and is answered %d: %s", status, body)
+			}
+		})
+	}
+}
+
+// A request that is under way as the session of its browser ends is answered that the browser is not paired, without
+// waiting for the instance.
+func TestARequestUnderWayAsTheSessionOfItsBrowserEndsIsAnsweredNotPaired(t *testing.T) {
+	instance := startFakeInstance(t)
+	g, server := serveGateway(t, Options{})
+	b := pairedBrowser(t, g, server)
+	pairGateway(t, b, instance.link())
+	release := instance.holdRequests()
+	defer release()
+	pending := b.later(http.MethodGet, gatedPath, nil, nil)
+	waitUntil(t, "the instance to have the request", func() bool { return len(instance.requests(gatedPath)) == 1 })
+
+	revokeBrowser(t, g, b, b)
+
+	got := within(t, pending, "the request that was under way")
+	if got.status != http.StatusUnauthorized || refusalOf(t, got.status, got.body).Code != pair.CodeNotPaired {
+		t.Errorf("got %d %s, want 401 %s", got.status, got.body, pair.CodeNotPaired)
+	}
+}
+
 // echoed is what the fake instance says of the request that it got.
 type echoed struct{ Method, Body string }
 

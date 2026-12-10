@@ -15,6 +15,7 @@
 package state_test
 
 import (
+	"context"
 	"errors"
 	"sync/atomic"
 	"testing"
@@ -175,6 +176,44 @@ func TestAnOldOrMissingVfoxIsNotAskedForItsReport(t *testing.T) {
 	var outdated *vfox.OutdatedError
 	if _, err := m.Cli.DoctorReport("", ""); !errors.As(err, &outdated) || reports() != 1 {
 		t.Errorf("%v, %d reports", err, reports())
+	}
+}
+
+// A report that is dropped while a device waits for it, as it is once vfox stops being usable, is not one that found
+// nothing: vfox is asked again, and says why it cannot answer.
+func TestAReportThatIsDroppedWhileItIsReadIsNotOneThatFoundNothing(t *testing.T) {
+	runner := systemRunner()
+	m, _ := healthModel(t, runner)
+	asked := make(chan struct{}, 1)
+	// The report takes until it is dropped, which ends its query.
+	runner.OnRun("doctor --json", func(options core.ProcessOptions) (core.ProcessOutput, error) {
+		asked <- struct{}{}
+		<-options.Context.Done()
+		return core.ProcessOutput{}, options.Context.Err()
+	})
+	type answer struct {
+		findings int
+		err      error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		report, err := m.CheckHealth(context.Background())
+		answered <- answer{len(report.Findings), err}
+	}()
+	<-asked
+
+	// vfox is removed, and looked for again.
+	runner.SetMissingExecutable(true)
+	m.Vfox.Check()
+
+	select {
+	case got := <-answered:
+		var notFound *vfox.VfoxNotFoundError
+		if !errors.As(got.err, &notFound) {
+			t.Errorf("got %d findings and %v, want that vfox was not found", got.findings, got.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the check has no answer")
 	}
 }
 

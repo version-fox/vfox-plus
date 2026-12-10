@@ -531,7 +531,7 @@ type answer struct {
 }
 
 // later sends a request in the background, and says what it got on the channel that it returns.
-func (b *browser) later(method, path string, body io.Reader, headers map[string]string) <-chan answer {
+func (b *browser) later(method, path string, body io.Reader, headers map[string]string) <-chan answer { //nolint:unparam // The fake instance holds one path so far.
 	b.t.Helper()
 	request := b.request(method, path, body, headers)
 	done := make(chan answer, 1)

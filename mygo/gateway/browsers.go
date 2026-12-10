@@ -33,6 +33,11 @@ const (
 	DefaultSessionTTL = 24 * time.Hour
 )
 
+// sessionCheck is how often what is forwarded for a browser looks at the clock for the end of its session, as the events
+// of an instance do at each heartbeat: a computer that slept past the end of a session ends what it forwards for it
+// within this time of waking.
+const sessionCheck = 25 * time.Second
+
 // cookiePrefix begins the name of the cookie of a browser that is paired with the gateway, which the ID of the gateway
 // ends. Cookies belong to a host and not to a port, so two gateways on one host, each on a port of its own, would share a
 // cookie of one name, and a browser that pairs with the second would lose the first: the ID tells their cookies apart. It

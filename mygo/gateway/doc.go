@@ -33,7 +33,8 @@
 // starts, by the button of the page that the link opens (a GET of the link, as that of a
 // link-preview bot, uses nothing up), and has a session of its own, which the gateway keeps in
 // the record of devices that the instances keep (pair.Registry): the page of a paired browser
-// lists the browsers, and revokes them or signs this one out. What the gateway serves
+// lists the browsers, and revokes them or signs this one out, which, as the expiry of its
+// session does, ends what is forwarded for it too. What the gateway serves
 // itself is the pairing of the browsers (/auth/connect/), the page that says to which instance
 // it is paired and pairs it with another (/ and /gateway/), /api/token for the second browser,
 // the page of the interface (/app) and its manifest; every other route, under /api/, is the

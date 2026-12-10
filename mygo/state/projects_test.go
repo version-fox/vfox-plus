@@ -452,6 +452,24 @@ func TestAProjectThatWasRemovedIsForgottenForAWhileOnly(t *testing.T) {
 	}
 }
 
+// A removal is remembered by the wall clock: its time carries no reading of the monotonic clock, which Go compares two
+// times by where both have one, and which stops while the computer sleeps on Linux and macOS, so that the ten minutes
+// would last as long again as the computer slept.
+func TestTheTimeOfARemovalIsThatOfTheWallClock(t *testing.T) {
+	workspace := newTestWorkspace(projectRunner(), "/home/u")
+	t.Cleanup(workspace.Dispose)
+	projects := workspace.Local.Projects
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	if _, err := projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	projects.Remove(folder)
+	// The String of a time that has the reading ends with it, as "m=+0.1".
+	if times := state.RemovalTimes(projects); len(times) != 1 || strings.Contains(times[0].String(), " m=") {
+		t.Errorf("the removals are remembered at %v", times)
+	}
+}
+
 // Only the last twenty removals are remembered.
 func TestOnlyTheLastRemovedProjectsAreForgotten(t *testing.T) {
 	workspace := containerWorkspace(t, projectRunner(), settings.NewMemorySettingsStore(settings.DefaultSettings()))

@@ -127,6 +127,38 @@ func (s session) over() bool {
 // timer of this length, which does not, ends late by as long as the computer slept.
 func (s session) left() time.Duration { return s.expires.Sub(s.now()) }
 
+// wait waits until the session is over, which it reports with true, or until done is closed. It looks at the clock every
+// interval, as the timer of the expiry sleeps with the computer.
+func (s session) wait(done <-chan struct{}, interval time.Duration) bool {
+	var expired, look <-chan time.Time
+	if !s.expires.IsZero() {
+		timer := time.NewTimer(s.left())
+		defer timer.Stop()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		expired, look = timer.C, ticker.C
+	}
+	for {
+		select {
+		case <-done:
+			return false
+		case <-s.revoked:
+		case <-expired:
+		case <-look:
+			if !s.over() {
+				continue
+			}
+		}
+		// A session that ends once the watch was stopped is not said, even where both are seen at once.
+		select {
+		case <-done:
+			return false
+		default:
+			return true
+		}
+	}
+}
+
 // errInviterGone means that the device that asked for a link was revoked meanwhile.
 var errInviterGone = errors.New("pair: the device that asked for a link is paired no longer")
 
@@ -281,6 +313,26 @@ func (r *Registry) Redeem(token string, request *http.Request) (string, bool) {
 func (r *Registry) DeviceOf(request *http.Request) (string, bool) {
 	paired, ok := r.authenticate(request)
 	return paired.device, ok
+}
+
+// Watch calls over once the session that request carries is over: its device was revoked, which signing out does too,
+// or the session expired. It is for what goes on for a session after the request was let in, such as a stream that is
+// forwarded for it. The expiry has a timer, which goes by the monotonic clock and so stops while the computer sleeps:
+// the clock of the registry is looked at every interval too, so that a session that ended during a sleep is over within
+// one of the computer waking. The caller calls stop once it does no more for the session: over is not called for a
+// session that ends after that. It reports false, and watches nothing, for a request without a session that lasts.
+func (r *Registry) Watch(request *http.Request, interval time.Duration, over func()) (stop func(), ok bool) {
+	paired, ok := r.authenticate(request)
+	if !ok {
+		return func() {}, false
+	}
+	done := make(chan struct{})
+	go func() {
+		if paired.wait(done, interval) {
+			over()
+		}
+	}()
+	return sync.OnceFunc(func() { close(done) }), true
 }
 
 // expiresAt is when the session that was made at issued ends, zero for one that lasts as long as the registry.

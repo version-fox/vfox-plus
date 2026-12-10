@@ -146,12 +146,16 @@ type forgottenProject struct {
 	at     time.Time
 }
 
-// now is the time of the clock of the workspace, which tests set.
+// now is the time of the clock of the workspace, which tests set: that of the wall clock, without the reading of the
+// monotonic clock that time.Now has. Go compares two times by that reading where both have one, and the monotonic clock of
+// Linux and macOS stops while the computer sleeps: the ten minutes of a removal would last as long again as the computer
+// slept (see pair.Registry.now).
 func (c *ProjectsController) now() time.Time {
+	now := time.Now
 	if clock := c.model.workspace.options.Clock; clock != nil {
-		return clock()
+		now = clock
 	}
-	return time.Now()
+	return now().Round(0)
 }
 
 // Forgotten returns the folder of the project that was removed lately (within ten minutes, the last twenty) that folder names,

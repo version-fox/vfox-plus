@@ -65,7 +65,8 @@ func (m *EnvModel) RefreshDoctorOlderThan(age time.Duration) <-chan struct{} {
 // it once it is in, or why it could not be had; ctx ends the wait. It goes through the report that the pages and the notices
 // of the environment read (Doctor), so that what it asks for is what they show: a report that is being read is waited for, and
 // not read again, which another device that asks at the same time would otherwise end. A vfox that is not ready is asked
-// directly, which says why it cannot answer.
+// directly, which says why it cannot answer, and so is one whose report is dropped while it is waited for, as when vfox stops
+// being ready or the environment is made again: no report is never one that found nothing.
 func (m *EnvModel) CheckHealth(ctx context.Context) (vfox.DoctorReport, error) {
 	if m.Vfox.Availability() != VfoxReady {
 		return m.Cli.WithContext(ctx).DoctorReport("", "")
@@ -92,8 +93,10 @@ func (m *EnvModel) CheckHealth(ctx context.Context) (vfox.DoctorReport, error) {
 	if err := m.Doctor.Error(); err != nil {
 		return vfox.DoctorReport{}, err
 	}
-	report, _ := m.Doctor.Value()
-	return report, nil
+	if report, ok := m.Doctor.Value(); ok {
+		return report, nil
+	}
+	return m.Cli.WithContext(ctx).DoctorReport("", "")
 }
 
 // Findings returns what the report of vfox says about the plugin sdk, about one
