@@ -358,3 +358,26 @@ func TestThePagesReadTheToolsOfTheStateAsTheyAre(t *testing.T) {
 		t.Errorf("the pages read the project as %+v", project)
 	}
 }
+
+// The dialog that adds a tool follows what is installed: where the last version goes while it is open, as a task or
+// another device uninstalls it, it says that there is none, and offers nothing to confirm.
+func TestTheDialogThatAddsAToolSaysWhenNoVersionIsLeft(t *testing.T) {
+	runner := projectRunner()
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.button("Projects")
+	ta.addProject(projectFolder(t, ""))
+	ta.button("Add tool")
+	ta.mustText("Add a tool to my-app")
+	runner.On("list", core.ProcessOutput{}).On("current", core.ProcessOutput{})
+	ta.app.model().Installed.Load()
+	ta.until("the versions to go", func() bool {
+		installed, ok := ta.app.model().Installed.Value()
+		return ok && !ta.app.model().Installed.IsLoading() && len(installed) == 0
+	})
+	ta.settle()
+	ta.mustText(ta.app.T("projectsAddToolEmpty"))
+	if _, ok := ta.find(kit.RoleButton, "Use in project"); ok {
+		t.Errorf("there is still something to confirm: %q", ta.texts())
+	}
+}

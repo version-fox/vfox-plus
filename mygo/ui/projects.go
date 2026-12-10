@@ -673,9 +673,13 @@ func (a *App) askProjectTool(model *state.EnvModel, ref state.ProjectRef) {
 			}
 			return list
 		}
-		// The plugin chosen, the first where none is, and the version chosen of it, the one in use, or else its first.
+		// The plugin chosen, the first where none is, and the version chosen of it, the one in use, or else its first; neither
+		// where no plugin has a version, as one can come to have none while the dialog is open.
 		chosen := func() (core.InstalledSdk, string) {
 			list := sdks()
+			if len(list) == 0 {
+				return core.InstalledSdk{}, ""
+			}
 			sdk := list[max(slices.IndexFunc(list, func(s core.InstalledSdk) bool { return s.Name == sdkName.Get() }), 0)]
 			v := version.Get()
 			if !slices.Contains(sdk.Versions, v) {
@@ -692,14 +696,9 @@ func (a *App) askProjectTool(model *state.EnvModel, ref state.ProjectRef) {
 			})
 		}
 		spec := kit.DialogSpec{Icon: "projects", TitleFunc: func() string { return a.T("projectsAddToolTitle", "name", ref.Name()) }, MaxWidth: 560}
-		if len(mui.Untrack(sdks)) == 0 {
-			spec.Content = func() {
-				kit.Label(k, func() string { return a.T("projectsAddToolEmpty") }, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable())
-			}
-			spec.Actions = []func(){cancel}
-			return spec
-		}
-		spec.Content = func() {
+		// What there is to choose from follows what is installed, which tasks and other devices change.
+		empty := mui.NewMemo(func() bool { return len(sdks()) == 0 })
+		pick := func() {
 			mui.Column().Style(s.Gap(gapM), s.Align(s.Start)).Children(func() {
 				kit.Label(k, func() string { return a.T("projectsAddToolPlugin") }, kit.Type(kit.LabelLarge), k.Colors().OnSurfaceVariant)
 				kit.Dropdown(k, func() kit.DropdownSpec {
@@ -727,14 +726,25 @@ func (a *App) askProjectTool(model *state.EnvModel, ref state.ProjectRef) {
 				})
 			})
 		}
+		spec.Content = func() {
+			mui.Show(empty.Get, func() {
+				kit.Label(k, func() string { return a.T("projectsAddToolEmpty") }, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable())
+			})
+			mui.Show(func() bool { return !empty.Get() }, pick)
+		}
 		spec.Actions = []func(){cancel, func() {
-			kit.Button(k, func() kit.ButtonSpec {
-				return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "check", Label: a.T("useProjectConfirm"), OnClick: func() {
-					closeDialog()
-					sdk, v := chosen()
-					command, err := model.Cli.Use(sdk.Name, v, core.UseScopeProject, ref.Path)
-					a.runIn(model, command, err)
-				}}
+			mui.Show(func() bool { return !empty.Get() }, func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "check", Label: a.T("useProjectConfirm"), OnClick: func() {
+						sdk, v := chosen()
+						if sdk.Name == "" {
+							return
+						}
+						closeDialog()
+						command, err := model.Cli.Use(sdk.Name, v, core.UseScopeProject, ref.Path)
+						a.runIn(model, command, err)
+					}}
+				})
 			})
 		}}
 		return spec
