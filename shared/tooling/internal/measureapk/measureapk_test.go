@@ -1835,7 +1835,7 @@ func guideMachine() *screenMachine {
 			// a tap would be on a tab.
 			"overview": pageScreen("Overview", install(650, 750)+"\n"+inUse(2700, 2760)+"\n"+allTasks(2250, 2350)),
 			// Scrolled to what is in use, the button of the project is above the screen.
-			"overview-map": pageScreen("Overview", install(-1500, -1400)+"\n"+inUse(620, 680)),
+			"overview-map": pageScreen("Overview", install(-1500, -1400)+"\n"+inUse(440, 500)),
 			// The tap on the button of the project makes the task that installs, which the overview lists.
 			"overview-installing": pageScreen("Overview", install(650, 750)+"\n"+row("Install erlang@29.1.3, Succeeded", 2500, 2650)),
 			// Swiped up, the head of the overview is above the screen, and the button of the tasks is on it.

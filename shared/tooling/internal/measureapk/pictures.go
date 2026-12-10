@@ -104,10 +104,10 @@ var (
 type rows struct{ top, bottom int }
 
 var (
-	// inUseRows put the title of what is in use near the head of the overview, under the title of the page and the button
-	// that shows all the new notices, so that no line is cut at the top of the picture and the map under it shows above the bar
-	// of the tabs.
-	inUseRows = rows{600, 700}
+	// inUseRows put the title of what is in use right under the title of the page: the button that shows all the new notices,
+	// above it, is scrolled out whole, so that no line is cut at the top of the picture, and as much of the map under it as
+	// can be shows above the bar of the tabs.
+	inUseRows = rows{450, 490}
 	// installRows are those that the overview scrolls, between the title of the page and the bar of the tabs.
 	installRows = rows{450, 1900}
 	// sdkRows are those that the toolchain scrolls, under its search field and above the bar of the tabs.
