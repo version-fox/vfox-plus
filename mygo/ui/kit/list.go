@@ -103,6 +103,10 @@ type ListItemSpec struct {
 	// OnClick makes the item react to the pointer. Whether the item is one that reacts is read as it is made: an item made
 	// with an OnClick that its spec takes away later shows no state and does nothing while it has none.
 	OnClick func()
+	// Unavailable keeps the item from being pressed for now, as one whose switch is being saved or cannot be flipped: it
+	// stays the row that it is, with what is in it and the focus that it has, and out of the Tab order, which taking
+	// OnClick away would not.
+	Unavailable bool
 	// Selected highlights the item.
 	Selected bool
 	// Tone makes the item as loud as what it is about is: the error container for what is wrong.
@@ -218,9 +222,15 @@ func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
 		el, in, en = press(k, pressSpec{
 			id: first.ID, role: RoleListItem, name: name,
 			selected: func() bool { return it().Selected },
-			inert:    func() bool { return it().OnClick == nil },
+			inert:    func() bool { spec := it(); return spec.OnClick == nil || spec.Unavailable },
 			onClick:  func() func() { return peek(it).OnClick },
 		})
+		if changes[ListItemSpec](spec) {
+			el.AccessDisabled(func() bool { return it().Unavailable })
+			ui.Effect(func() { el.TabStop(!it().Unavailable) })
+		} else if first.Unavailable {
+			el.AccessDisabled(true).TabStop(false)
+		}
 		if first.AutoFocus {
 			el.AutoFocus()
 		}

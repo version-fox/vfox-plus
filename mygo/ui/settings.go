@@ -733,18 +733,16 @@ func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName, titl
 		next := boolText(!mui.Untrack(on))
 		a.saveConfig(func() error { return config.Set(key, next) }, nil)
 	}
-	item := kit.ListItemSpec{
+	return kit.ListItemSpec{
 		ID: key, Title: title, Subtitle: subtitle, Leading: configLeading(k, iconName),
+		// The row stays as it is while the value is saved, and with it the switch, which slides to its new place.
+		OnClick: toggle, Unavailable: saving(),
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
 				return kit.SwitchSpec{ID: key + ".switch", On: on(), Label: title, Disabled: saving(), OnChange: func(bool) { toggle() }}
 			})
 		},
 	}
-	if !saving() {
-		item.OnClick = toggle
-	}
-	return item
 }
 
 func boolText(value bool) string {

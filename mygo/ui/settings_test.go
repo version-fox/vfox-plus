@@ -499,3 +499,40 @@ func TestASettingThatCannotBeSavedIsNotSaidToBeSaved(t *testing.T) {
 		}
 	})
 }
+
+// A switch of the configuration of vfox that is flipped with the keyboard keeps the focus while its value is saved and
+// after, and its row stays: the row lost its OnClick meanwhile, which made it another row, and the focus went with it.
+func TestFlippingASettingOfVfoxKeepsTheFocusOnItsSwitch(t *testing.T) {
+	ta := defaultApp(t)
+	ta.button("Settings")
+	ta.until("the vfox configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
+	ta.loaded()
+	const label = "Download through a proxy"
+	node, ok := ta.find(kit.RoleSwitch, label)
+	if !ok {
+		t.Fatalf("no switch: %q", ta.texts())
+	}
+	node.El.ScrollIntoView(mui.ScrollIntoViewOptions{})
+	ta.settle()
+	node, _ = ta.find(kit.RoleSwitch, label)
+	node.El.Focus()
+	ta.settle()
+	element := node.El
+	release := make(chan struct{})
+	ta.runner.OnDynamic("config proxy.enable true", func() core.ProcessOutput {
+		<-release
+		return core.ProcessOutput{}
+	})
+	ta.tester.Key(0, mui.KeySpace)
+	ta.until("the value to be saved", func() bool { return ta.app.model().VfoxConfig.IsSaving("proxy.enable") })
+	ta.frame()
+	if !element.Valid() || !ta.tester.Focused(label) {
+		t.Errorf("while it is saved, the switch is the same: %v, and focused: %v", element.Valid(), ta.tester.Focused(label))
+	}
+	close(release)
+	ta.until("the value saved", func() bool { return !ta.app.model().VfoxConfig.IsSaving("proxy.enable") })
+	ta.settle()
+	if !element.Valid() || !ta.tester.Focused(label) {
+		t.Errorf("once saved, the switch is the same: %v, and focused: %v", element.Valid(), ta.tester.Focused(label))
+	}
+}

@@ -208,18 +208,15 @@ func (a *App) confirmRevoke(device pair.Device) {
 // flipped now is left out of the interaction. A binding makes it; the switch follows on, enabled and label, which read
 // what the binding reads.
 func (a *App) switchItem(k kit.Ctx, id, title, subtitle, iconName string, on, enabled func() bool, label func() string, change func(on bool)) kit.ListItemSpec {
-	item := kit.ListItemSpec{
+	return kit.ListItemSpec{
 		ID: id, Title: title, Subtitle: subtitle, Leading: icon(k, iconName), Wrap: a.wideSettingsWrap(),
+		OnClick: func() { change(!mui.Untrack(on)) }, Unavailable: !enabled(),
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
 				return kit.SwitchSpec{ID: id + "-switch", On: on(), Label: label(), Disabled: !enabled(), OnChange: change}
 			})
 		},
 	}
-	if enabled() {
-		item.OnClick = func() { change(!mui.Untrack(on)) }
-	}
-	return item
 }
 
 func (a *App) lightweightItem(k kit.Ctx, current settings.AppSettings) kit.ListItemSpec {
