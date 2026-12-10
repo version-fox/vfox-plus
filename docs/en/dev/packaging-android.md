@@ -125,6 +125,21 @@ compiles in are not those of the desktop application: it adds `makiuchi-d/gozxin
 that mygo builds, as well as those of the desktop builds, and one file serves every build
 ([Dependencies](architecture.md#dependencies)).
 
+The APK holds Java and Kotlin libraries too, which are no Go modules, and which Gradle builds
+into it: mygo's host of the app asks for AndroidX, Material and the coroutines of Kotlin, and
+the plugins that the app imports for CameraX and ZXing, with what these depend on. Their notices
+are in [`notices.txt`](../../../mygo/phone/internal/androidnotices/notices.txt), which the app
+shows after `licenses.txt`: each library with its version, under the Apache License 2.0 but where
+the file says otherwise, with the BSD license of libyuv, which CameraX builds into its native
+code, the MIT license of the Checker Framework's qualifiers and the `NOTICE` file of Jakarta
+Dependency Injection. A test holds the list to what mygo and the plugins declare, so that an
+update of mygo, or a plugin that the app comes to import, fails it until the list follows; and
+`phone.yml` holds it to the libraries that the APK it builds names in `META-INF`, which says what
+Gradle resolved. To take the list anew, run `gradlew :app:dependencies --configuration
+releaseRuntimeClasspath` in the Android project that mygo writes, and read the licenses of what it
+adds in its POM and its files: a license other than the Apache License 2.0, or a `NOTICE` file,
+gets a section of its own.
+
 ## Signing status
 
 Android installs an update only over an app that is signed with the same key, and it
@@ -215,8 +230,9 @@ emulator. It runs for every change of `mygo/`, which holds the app, the code tha
 with and the pinned versions, of `shared/`, of the actions of the repository and of the
 workflow itself:
 
-- The `build` job makes the APK and the AAB for x86_64, with the debug key, and uploads
-  them as `vfox-plus-android-amd64`. It and the `emulator` job install what they need of the
+- The `build` job makes the APK and the AAB for x86_64, with the debug key, checks the
+  [notices of the libraries](#licenses) against the APK, and uploads them as
+  `vfox-plus-android-amd64`. It and the `emulator` job install what they need of the
   Android SDK with [`shared/scripts/android-packages.sh`](../../../shared/scripts/android-packages.sh),
   which tries up to three times: Google has cut such downloads (`Premature EOF`). The build itself,
   here, in the dev container job and in the release, is [`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh).

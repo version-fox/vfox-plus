@@ -140,6 +140,14 @@ jobs:
           VFOX_PLUS_MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2/
         run: ../../shared/scripts/android-build.sh -platform android/amd64
         working-directory: mygo/phone
+      - name: Check the license notices of the libraries in the APK
+        # The licenses of the app list the Java and Kotlin libraries that Gradle builds into
+        # it (mygo/phone/internal/androidnotices): what the APK names in META-INF, which is
+        # what Gradle resolved, must be on the list, at its version.
+        run: |
+          apk="$(ls "$PWD"/dist/android/*.apk)"
+          VFOX_PLUS_APK="$apk" go test -count=1 -v ./internal/androidnotices/
+        working-directory: mygo/phone
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vfox-plus-android-amd64

@@ -21,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/assets"
+	"github.com/version-fox/vfox-plus/mygo/phone/internal/androidnotices"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -32,8 +33,10 @@ const licenseChunk = 20
 // settingsAboutSection is the group of the settings that opens the licenses of
 // everything that the app is built from. The app carries them, as the desktop
 // application does (assets/licenses.txt, which vfxtool prepare writes for every build
-// that ships): the license of a module asks that its notice is reproduced where the
-// program is given to people, and a notice that no screen shows is in no hands.
+// that ships, and after it the notices of the Java and Kotlin libraries that Gradle
+// builds into the app, androidnotices): the license of a library asks that its notice
+// is reproduced where the program is given to people, and a notice that no screen shows
+// is in no hands.
 func (r *Root) settingsAboutSection(k kit.Ctx) {
 	cs := k.Colors()
 	ui.Column().Style(s.Gap(2)).Children(func() {
@@ -56,7 +59,8 @@ func (r *Root) showLicenses() {
 		r.say(err.Error())
 		return
 	}
-	lines := strings.Split(strings.ReplaceAll(string(content), "\r", ""), "\n")
+	text := strings.TrimRight(string(content), "\n") + "\n\n" + androidnotices.Text
+	lines := strings.Split(strings.ReplaceAll(text, "\r", ""), "\n")
 	var chunks []string
 	for start := 0; start < len(lines); start += licenseChunk {
 		chunks = append(chunks, strings.Join(lines[start:min(start+licenseChunk, len(lines))], "\n"))

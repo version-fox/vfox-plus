@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/assets"
+	"github.com/version-fox/vfox-plus/mygo/phone/internal/androidnotices"
 )
 
 // showsLine reports whether a text of the frame has the line in it: the licenses are
@@ -32,14 +33,19 @@ func showsLine(tt *ui.Tester, line string) bool {
 
 // The app is given to people with the licenses of what it is built from, and shows them
 // where the settings are, as the desktop application does: the notice of a module that
-// no screen shows reaches nobody.
+// no screen shows reaches nobody. After those of the Go modules come those of the Java
+// and Kotlin libraries that Gradle builds into the app.
 func TestTheSettingsShowTheLicensesOfEverythingTheAppIsBuiltFrom(t *testing.T) {
 	embedded, err := assets.Files.ReadFile("licenses.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(string(embedded), "\r", ""), "\n"), "\n")
-	first, last := lines[0], lines[len(lines)-1]
+	// The notices say that the text of the Apache License is above them.
+	if !strings.Contains(string(embedded), "Version 2.0, January 2004") {
+		t.Fatal("licenses.txt has no text of the Apache License, to which the notices of the Android libraries refer")
+	}
+	notices := strings.Split(strings.TrimRight(androidnotices.Text, "\n"), "\n")
+	first, last := strings.Split(strings.ReplaceAll(string(embedded), "\r", ""), "\n")[0], notices[len(notices)-1]
 
 	f := settingsServer(t)
 	root, tt := settingsWindow(t, f)

@@ -203,7 +203,8 @@ button that cancels it.
 - **vfox config** (vfox 配置): the settings of vfox on the PC. Open the **Actions** (操作)
   menu of one and choose **Edit** (修改) to change it, or **Reset** (重置) to remove it.
 - **About** (关于): **Open-source licenses** (开源许可) opens the licenses of what the app is built
-  from: the Go modules and the standard library, the ported code and the icons.
+  from: the Go modules and the standard library, the ported code, the icons, and the Java and
+  Kotlin libraries of Android, such as AndroidX, CameraX and ZXing.
 
 The app follows the dark theme of the phone, and its text size and motion follow the
 system's settings.
