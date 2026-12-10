@@ -646,17 +646,17 @@ func (a *App) configSection(k kit.Ctx, model *state.EnvModel) {
 		case loaded:
 			kit.ListGroup(k, func() []kit.ListItemSpec {
 				return []kit.ListItemSpec{
-					a.configSwitch(k, model, keyProxyEnable, "proxy", a.T("configProxyEnable"), ""),
-					a.configText(k, model, keyProxyURL, a.T("configProxyUrl"), "", "", "http://127.0.0.1:7890", false),
-					a.configText(k, model, keyRegistry, a.T("configRegistry"), "registry", "", a.T("configRegistryHint"), false),
-					a.configText(k, model, keyStorage, a.T("configStorage"), "storage", "", a.T("configStorageHint"), true),
+					a.configSwitch(k, model, keyProxyEnable, "proxy", a.says("configProxyEnable"), ""),
+					a.configText(k, model, keyProxyURL, a.says("configProxyUrl"), "", "", literal("http://127.0.0.1:7890"), false),
+					a.configText(k, model, keyRegistry, a.says("configRegistry"), "registry", "", a.says("configRegistryHint"), false),
+					a.configText(k, model, keyStorage, a.says("configStorage"), "storage", "", a.says("configStorageHint"), true),
 				}
 			}).Style(s.Margin(0, 0, gapL, 0))
 			kit.ListGroup(k, func() []kit.ListItemSpec {
 				return []kit.ListItemSpec{
-					a.configSwitch(k, model, keyLegacyEnable, "legacyFiles", a.T("configLegacyEnable"), ""),
+					a.configSwitch(k, model, keyLegacyEnable, "legacyFiles", a.says("configLegacyEnable"), ""),
 					a.configChoice(k, model, keyLegacyStrategy, a.T("configLegacyStrategy"), a.strategyChoices),
-					a.configSwitch(k, model, keyGitignore, "gitignore", a.T("configGitignore"), a.T("configGitignoreHelp")),
+					a.configSwitch(k, model, keyGitignore, "gitignore", a.says("configGitignore"), a.T("configGitignoreHelp")),
 				}
 			}).Style(s.Margin(0, 0, gapL, 0))
 			kit.ListGroup(k, func() []kit.ListItemSpec {
@@ -668,23 +668,23 @@ func (a *App) configSection(k kit.Ctx, model *state.EnvModel) {
 							{Value: "aggressive", Label: a.T("pathModeAggressive")},
 						}
 					}),
-					a.configText(k, model, keyPathPreserve, a.T("configPathPreserve"), "", a.T("configPathPreserveHelp"), `["/opt/corp/bin"]`, false),
-					a.configSwitch(k, model, keyDiagnosticsOnUse, "diagnostics", a.T("configDiagnosticsOnUse"), a.T("configDiagnosticsOnUseHelp")),
-					a.configText(k, model, keyDiagnosticsIgnore, a.T("configDiagnosticsIgnore"), "", "", `["sdk.drift:flutter@3.47.0"]`, false),
+					a.configText(k, model, keyPathPreserve, a.says("configPathPreserve"), "", a.T("configPathPreserveHelp"), literal(`["/opt/corp/bin"]`), false),
+					a.configSwitch(k, model, keyDiagnosticsOnUse, "diagnostics", a.says("configDiagnosticsOnUse"), a.T("configDiagnosticsOnUseHelp")),
+					a.configText(k, model, keyDiagnosticsIgnore, a.says("configDiagnosticsIgnore"), "", "", literal(`["sdk.drift:flutter@3.47.0"]`), false),
 				}
 			}).Style(s.Margin(0, 0, gapL, 0))
 			kit.ListGroup(k, func() []kit.ListItemSpec {
 				return []kit.ListItemSpec{
-					a.configText(k, model, keyCache, a.T("configCache"), "cache", a.T("configCacheHelp"), "12h", false),
-					a.configText(k, model, keyHTTPTimeout, a.T("configHttpTimeout"), "timeout", a.T("configTimeoutHelp"), "30s", false),
-					a.configText(k, model, keyDownloadTimeout, a.T("configDownloadTimeout"), "", a.T("configTimeoutHelp"), "30m", false),
+					a.configText(k, model, keyCache, a.says("configCache"), "cache", a.T("configCacheHelp"), literal("12h"), false),
+					a.configText(k, model, keyHTTPTimeout, a.says("configHttpTimeout"), "timeout", a.T("configTimeoutHelp"), literal("30s"), false),
+					a.configText(k, model, keyDownloadTimeout, a.says("configDownloadTimeout"), "", a.T("configTimeoutHelp"), literal("30m"), false),
 				}
 			})
 			other := func() []kit.ListItemSpec {
 				var other []kit.ListItemSpec
 				for _, entry := range em.config.Get().Value {
 					if !knownConfigKeys[entry.Key] {
-						other = append(other, a.configText(k, model, entry.Key, entry.Key, "", "", "", false))
+						other = append(other, a.configText(k, model, entry.Key, literal(entry.Key), "", "", literal(""), false))
 					}
 				}
 				return other
@@ -723,8 +723,12 @@ func configLeading(k kit.Ctx, iconName string) func(func() kit.Color) {
 	return icon(k, iconName)
 }
 
-// configSwitch is a switch for a value of the vfox configuration that is true or false. A binding makes it.
-func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName, title, subtitle string) kit.ListItemSpec {
+// literal is the function of a text that is the same in every language, where the words of a message are expected.
+func literal(text string) func() string { return func() string { return text } }
+
+// configSwitch is a switch for a value of the vfox configuration that is true or false. A binding makes it, and title is
+// what names it, which the switch, made once, follows.
+func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName string, title func() string, subtitle string) kit.ListItemSpec {
 	config := model.VfoxConfig
 	store := a.mirror.env(model).config
 	on := func() bool { return store.Get().valueFor(key) == "true" }
@@ -734,12 +738,12 @@ func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName, titl
 		a.saveConfig(func() error { return config.Set(key, next) }, nil)
 	}
 	return kit.ListItemSpec{
-		ID: key, Title: title, Subtitle: subtitle, Leading: configLeading(k, iconName),
+		ID: key, Title: title(), Subtitle: subtitle, Leading: configLeading(k, iconName),
 		// The row stays as it is while the value is saved, and with it the switch, which slides to its new place.
 		OnClick: toggle, Unavailable: saving(),
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
-				return kit.SwitchSpec{ID: key + ".switch", On: on(), Label: title, Disabled: saving(), OnChange: func(bool) { toggle() }}
+				return kit.SwitchSpec{ID: key + ".switch", On: on(), Label: title(), Disabled: saving(), OnChange: func(bool) { toggle() }}
 			})
 		},
 	}
@@ -795,12 +799,15 @@ func (a *App) configFor(key string) *configField {
 }
 
 // configText is a text field for a value of the vfox configuration, saved when the
-// user presses Enter or leaves the field; an empty field resets the key. A binding makes it.
-func (a *App) configText(k kit.Ctx, model *state.EnvModel, key, title, iconName, help, hint string, pickDirectory bool) kit.ListItemSpec {
+// user presses Enter or leaves the field; an empty field resets the key. A binding makes it; title names it and hint is
+// what the field says while it is empty, which the field and its buttons, made once, follow.
+func (a *App) configText(
+	k kit.Ctx, model *state.EnvModel, key string, title func() string, iconName, help string, hint func() string, pickDirectory bool,
+) kit.ListItemSpec {
 	config := model.VfoxConfig
 	store := a.mirror.env(model).config
 	if store.Get().Lists[key] {
-		return a.configList(k, model, key, title, iconName)
+		return a.configList(k, model, key, title(), iconName)
 	}
 	memory := a.configFor(key)
 	stored := func() string { return store.Get().valueFor(key) }
@@ -827,16 +834,16 @@ func (a *App) configText(k kit.Ctx, model *state.EnvModel, key, title, iconName,
 			}
 		})
 	}
-	// The field waits for vfox while it saves, and takes no typing: mygo takes the focus from a field that it disables, which
-	// is no leaving of the person's. What they typed before stays in the field for them, and is not saved over the value that
-	// vfox is asked about.
+	// The field waits for vfox while it saves, and takes no typing, though it keeps the focus it has (kit.TextField). What
+	// the person typed before stays in the field for them, and is not saved over the value that vfox is asked about, also
+	// where they leave the field meanwhile.
 	leave := func(text string) {
 		if !store.Peek().Saving[key] {
 			save(text)
 		}
 	}
 	return kit.ListItemSpec{
-		ID: key, Title: title, Subtitle: help, Wrap: a.wideSettingsWrap(),
+		ID: key, Title: title(), Subtitle: help, Wrap: a.wideSettingsWrap(),
 		Leading: configLeading(k, iconName),
 		Trailing: func() {
 			if memory.text == nil {
@@ -851,7 +858,7 @@ func (a *App) configText(k kit.Ctx, model *state.EnvModel, key, title, iconName,
 			})
 			kit.TextField(k, func() kit.TextFieldSpec {
 				return kit.TextFieldSpec{
-					ID: key + ".field", Hint: hint, Text: memory.text, Dense: true, Disabled: store.Get().Saving[key],
+					ID: key + ".field", Hint: hint(), Text: memory.text, Dense: true, Disabled: store.Get().Saving[key],
 					OnSubmit: save, OnBlur: leave,
 					Trailing: func() {
 						mui.DynamicOn(func() int {
@@ -867,7 +874,7 @@ func (a *App) configText(k kit.Ctx, model *state.EnvModel, key, title, iconName,
 							case 1:
 								kit.IconButton(k, func() kit.IconButtonSpec {
 									return kit.IconButtonSpec{ID: key + ".browse", Icon: "folder", Tooltip: a.T("actionBrowse"), Size: 32, OnClick: func() {
-										a.choosePath(model, chooseOptions{Title: title, Initial: memory.stored, Directory: true}, func(path string) {
+										a.choosePath(model, chooseOptions{Title: title(), Initial: memory.stored, Directory: true}, func(path string) {
 											memory.text.Set(path)
 											save(path)
 										}, func() { a.notify(a.T("environmentPathHidden", "name", a.modelName(model))) })

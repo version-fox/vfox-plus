@@ -17,6 +17,7 @@ package ui
 import (
 	"errors"
 	"maps"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/i18n"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/pair"
@@ -534,5 +536,33 @@ func TestFlippingASettingOfVfoxKeepsTheFocusOnItsSwitch(t *testing.T) {
 	ta.settle()
 	if !element.Valid() || !ta.tester.Focused(label) {
 		t.Errorf("once saved, the switch is the same: %v, and focused: %v", element.Valid(), ta.tester.Focused(label))
+	}
+}
+
+// The controls of the settings that are made once say their words in the language that is chosen on the page: the names of
+// the switches of vfox's configuration and the hints of its fields stayed in the language that the page was made in.
+func TestTheControlsOfTheSettingsOfVfoxFollowTheLanguage(t *testing.T) {
+	ta := tallSettings(t, testsupport.FixtureRunner())
+	has := func(name string) bool {
+		return slices.ContainsFunc(ta.nodes(), func(n *kit.Node) bool {
+			return (n.Role == kit.RoleSwitch || n.Role == kit.RoleTextField) && n.Name == name
+		})
+	}
+	for _, name := range []string{"Download through a proxy", "Official registry", "Inside ~/.vfox"} {
+		if !has(name) {
+			t.Fatalf("no control %q: %q", name, ta.texts())
+		}
+	}
+	ta.updateSettings(func(s *settings.AppSettings) { s.Language = settings.LanguageSimplifiedChinese })
+	ta.settle()
+	catalogue, err := readCatalogue(i18n.SimplifiedChinese)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zh := i18n.NewLocalizations(i18n.SimplifiedChinese, catalogue, ta.app.english)
+	for _, key := range []string{"configProxyEnable", "configRegistryHint", "configStorageHint"} {
+		if name := zh.T(key, nil); !has(name) {
+			t.Errorf("no control %q in Chinese", name)
+		}
 	}
 }

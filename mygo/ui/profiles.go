@@ -936,7 +936,7 @@ func (a *App) legacySection(k kit.Ctx, model *state.EnvModel, p profile.Profile)
 	mui.Show(func() bool { return config.Get().Has }, func() {
 		kit.GroupHeader(k, func() string { return a.T("optionsLegacy") }, nil)
 		kit.ListGroup(k, func() []kit.ListItemSpec {
-			enable := a.configSwitch(k, model, keyLegacyEnable, "", a.T("configLegacyEnable"), "")
+			enable := a.configSwitch(k, model, keyLegacyEnable, "", a.says("configLegacyEnable"), "")
 			enable.Leading, enable.Wrap = nil, a.itemWraps()
 			enable.SubtitleWidget = func(func() kit.Color) {
 				mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapS), s.Margin(gapS, 0, 0, 0)).Children(func() {
