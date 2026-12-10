@@ -392,7 +392,26 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 			}
 		}
 		// Where nothing is listed, one row says why: nothing needs attention, or nothing is new while what was read still does.
-		if len(items) == 0 {
+		// Nothing is not said to need no attention before the sources of the notices have said: a project that vfox is still
+		// asked about may, and one that could not be read.
+		switch view := em.notices.Get(); {
+		case len(items) > 0:
+		case list().Read == 0 && !view.Loaded:
+			items = append(items, kit.ListItemSpec{
+				ID: "notices-loading", Title: a.T("loading"), Leading: icon(k, "health"),
+				Trailing: func() { kit.LoadingIndicator(k, kit.LoadingSpec{ID: "notices-loading", Size: 24}) },
+			})
+		case list().Read == 0 && view.Failed:
+			items = append(items, kit.ListItemSpec{
+				ID: "notices-error", Title: a.T("noticesLoadError"), Subtitle: describeError(a.noticeSourceError(model)),
+				Leading: icon(k, "health"),
+				Trailing: func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "notices-retry", Kind: kit.TonalButton, Label: a.T("actionRetry"), OnClick: func() { a.retryNoticeSources(model) }}
+					})
+				},
+			})
+		default:
 			item := kit.ListItemSpec{ID: "doctor-ok", Title: list().Empty(a.T), Leading: icon(k, "health")}
 			// A vfox that is too old to be asked for its health is not asked for it here either.
 			if ready() {

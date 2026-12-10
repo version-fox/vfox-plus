@@ -775,3 +775,23 @@ func TestAnOutdatedVfoxKeepsTheNoticesThatWereReadReachable(t *testing.T) {
 	ta.button("All notices")
 	ta.mustText("my-app: 2 versions are missing")
 }
+
+// The overview does not say that nothing needs attention before vfox has said what the projects miss.
+func TestTheOverviewWaitsForTheProjectsBeforeSayingThatNothingNeedsAttention(t *testing.T) {
+	runner := projectRunner()
+	runner.SlowDown("current", 1500*time.Millisecond)
+	folder := censusProject(t)
+	ta := newTestAppOn(t, "linux", runner, windowWidth, 2000, settings.NewMemorySettingsStore(settings.AppSettings{Projects: []string{folder}}))
+	ta.start()
+	model := ta.app.model()
+	ta.until("the report of the health", func() bool { return model.Doctor.HasValue() })
+	ta.until("the system scan", func() bool { s := model.System.Snapshot(); return !s.Scanning && !s.Wanted })
+	ta.settle()
+	if status := model.Projects.Status(folder); !status.IsLoading() && status.HasValue() {
+		t.Skip("vfox said what the project misses before the page was looked at")
+	}
+	if ta.text(ta.app.T("noticesNothing")) || !ta.text(ta.app.T("loading")) {
+		t.Errorf("while the project is asked about, the overview says %q", ta.texts())
+	}
+	ta.until("the notice", func() bool { return ta.text("my-app: 2 versions are missing") })
+}
