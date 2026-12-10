@@ -990,7 +990,9 @@ Grouped in segmented lists:
 - **Application updates** (desktop): the version with the check for a newer release, which
   offers its package or the releases page, and the update mirror (`updateMirror`, a prefix
   for GitHub downloads), a text field saved on Enter or when leaving the field that follows
-  the setting where it changes elsewhere.
+  the setting where it changes elsewhere. What is neither empty nor an `http://` or
+  `https://` address is not saved: the field keeps it, with a line under it that says what
+  an address is (`variableInvalidAddress`), also where such a mirror is stored already.
 - **About**: application name, version and license, links to the source code
   and the vfox documentation, and the open-source licenses of the dependencies,
   including the bundled Material Symbols icons (Apache-2.0, Google).

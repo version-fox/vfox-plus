@@ -605,6 +605,22 @@ func TestWebSettings(t *testing.T) {
 	if status, body := put(`{"updateMirror":"https://gh-proxy.org/"}`); status != http.StatusOK || !strings.Contains(body, "gh-proxy") {
 		t.Errorf("got %d: %s", status, body)
 	}
+	// What is no address of a mirror is refused, and changes nothing.
+	if status, body := put(`{"language":"english","updateMirror":"gh-proxy.org"}`); status != http.StatusBadRequest ||
+		!strings.Contains(body, pair.CodeInvalidRequest) {
+		t.Errorf("got %d: %s", status, body)
+	}
+	if got := model.Settings.Settings(); got.UpdateMirror != "https://gh-proxy.org/" || got.Language != settings.LanguageSimplifiedChinese {
+		t.Errorf("the refused request changed the settings to %q and %q", got.UpdateMirror, got.Language)
+	}
+	// A mirror that is stored already comes back with the other settings and is not refused.
+	model.Settings.Update(func(s settings.AppSettings) settings.AppSettings { s.UpdateMirror = "abc"; return s })
+	if status, body := put(`{"language":"english","updateMirror":"abc"}`); status != http.StatusOK {
+		t.Errorf("got %d: %s", status, body)
+	}
+	if status, body := put(`{"updateMirror":""}`); status != http.StatusOK || model.Settings.Settings().UpdateMirror != "" {
+		t.Errorf("got %d: %s", status, body)
+	}
 }
 
 func TestWebConfig(t *testing.T) {

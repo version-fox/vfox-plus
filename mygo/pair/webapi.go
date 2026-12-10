@@ -32,6 +32,7 @@ import (
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/update"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
@@ -1035,6 +1036,15 @@ func (s *Server) serveSettings(writer http.ResponseWriter, request *http.Request
 			case settings.LanguageSystem, settings.LanguageEnglish, settings.LanguageSimplifiedChinese:
 			default:
 				refuse(writer, http.StatusBadRequest, CodeUnknownLanguage, "Unknown language.")
+				return
+			}
+		}
+		// A mirror that is stored already is not checked: a client that sends the settings back as it read them changes
+		// nothing.
+		if req.UpdateMirror != nil {
+			mirror := strings.TrimSpace(*req.UpdateMirror)
+			if mirror != model.Settings.Settings().UpdateMirror && !update.ValidMirror(mirror) {
+				refuse(writer, http.StatusBadRequest, CodeInvalidRequest, "The update mirror is not an http or https address.")
 				return
 			}
 		}

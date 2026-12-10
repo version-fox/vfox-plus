@@ -277,6 +277,45 @@ func TestTheUpdateMirrorIsSavedWhenItsFieldIsLeft(t *testing.T) {
 	}
 }
 
+// What is no address of a mirror is not saved, and the field says what one is: a mirror such as "gh-proxy.org" was saved
+// all the same, and the downloads then came from GitHub without a word.
+func TestAnUpdateMirrorThatIsNoAddressIsNotSaved(t *testing.T) {
+	const refused = "Use an address that starts with http:// or https://."
+	ta := tallSettings(t, testsupport.FixtureRunner())
+	mirror := func() string { return ta.app.workspace.Settings.Settings().UpdateMirror }
+	write := func(text string) {
+		t.Helper()
+		ta.clickInto(ta.updateMirrorField())
+		ta.tester.Command("selectAll")
+		ta.tester.Type(text)
+		ta.settle()
+	}
+	write("gh-proxy.org")
+	if ta.text(refused) {
+		t.Errorf("the field refuses what is still being typed: %q", ta.texts())
+	}
+	ta.leave()
+	ta.mustText(refused)
+	if got, kept := mirror(), ta.updateMirrorField().Text; got != "" || kept != "gh-proxy.org" || ta.text("Saved") {
+		t.Fatalf("the mirror is %q, the field holds %q, and the page says %q", got, kept, ta.texts())
+	}
+	write("https://gh-proxy.org/")
+	if ta.text(refused) {
+		t.Errorf("the line stays while the person writes the address: %q", ta.texts())
+	}
+	ta.leave()
+	if got := mirror(); got != "https://gh-proxy.org/" || ta.text(refused) {
+		t.Fatalf("the mirror is %q, and the page says %q", got, ta.texts())
+	}
+	// A mirror that is stored already and is no address, as an earlier version could save it, says so too.
+	ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = "abc" })
+	ta.mustText(refused)
+	ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = "" })
+	if ta.text(refused) {
+		t.Errorf("no mirror is refused: %q", ta.texts())
+	}
+}
+
 // What the person typed into a field of the settings that saves it when it is left is saved when the field goes with the
 // focus: with the window, as the application quits or runs on without it, and with its section, as when another device
 // turns other devices off. Only a build of the field saved it, and none came: the mirror typed before the window was

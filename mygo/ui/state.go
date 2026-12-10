@@ -97,11 +97,13 @@ type pageStates struct {
 	pairing *mui.Signal[*pairingState]
 
 	// updateMirrorText is the text of the field of the mirror of the updates, which updateMirrorReady says was filled with
-	// the mirror of the settings, updateMirrorSeen; update is where the check of the updates stands.
-	updateMirrorReady bool
-	updateMirrorSeen  string
-	updateMirrorText  *mui.Signal[string]
-	update            *mui.Signal[updateState]
+	// the mirror of the settings, updateMirrorSeen; updateMirrorRefused is set while the field holds what is no address of a
+	// mirror, which is not saved; update is where the check of the updates stands.
+	updateMirrorReady   bool
+	updateMirrorSeen    string
+	updateMirrorText    *mui.Signal[string]
+	updateMirrorRefused *mui.Signal[bool]
+	update              *mui.Signal[updateState]
 
 	licenses []string
 }
@@ -129,7 +131,7 @@ func newPageStates() pageStates {
 		systemAllSources: mui.NewSignal(false),
 		environmentText:  mui.NewSignal(""), environmentError: mui.NewSignal(""),
 		portText: mui.NewSignal(""), publicAddressText: mui.NewSignal(""), publishing: mui.NewSignal(false),
-		pairing: mui.NewSignal[*pairingState](nil), updateMirrorText: mui.NewSignal(""),
+		pairing: mui.NewSignal[*pairingState](nil), updateMirrorText: mui.NewSignal(""), updateMirrorRefused: mui.NewSignal(false),
 		update: mui.NewSignalFunc(updateState{progress: -1}, nil),
 	}
 }

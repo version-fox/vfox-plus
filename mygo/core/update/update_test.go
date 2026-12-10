@@ -227,6 +227,28 @@ func TestHTTPSMirrorIsTheMirrorOfWhatNoDigestChecks(t *testing.T) {
 	}
 }
 
+// A mirror that can be saved is none, or an http or https address that MirrorURL can put in front of one of GitHub: what
+// is no address was saved too, and the downloads then went to GitHub without a word.
+func TestValidMirrorIsNoneOrAWebAddress(t *testing.T) {
+	for _, mirror := range []string{
+		"", "   ", "https://gh-proxy.org/", " https://gh-proxy.org ", "HTTPS://gh-proxy.org/", "http://gh-proxy.org/",
+		"https://proxy.lan:8443/gh/", "http://[::1]:8080/", "https://proxy.example/?url=",
+	} {
+		if !ValidMirror(mirror) {
+			t.Errorf("ValidMirror(%q) = false", mirror)
+		}
+	}
+	for _, mirror := range []string{
+		"gh-proxy.org", "gh-proxy.org/https://x", "localhost:8080", "ftp://gh-proxy.org/", "file:///tmp/",
+		"https://", "http://:80", "https:/gh-proxy.org/", "https:gh-proxy.org", "https://m.example/a b",
+		"https://m.example/a\tb", "https://gh proxy.org/", "https://gh-proxy.org/\x00",
+	} {
+		if ValidMirror(mirror) {
+			t.Errorf("ValidMirror(%q) = true", mirror)
+		}
+	}
+}
+
 // What GitHub publishes a digest for goes through any mirror, an http one too: the digest decides whether it is kept, and
 // GitHub is not asked when the mirror serves the file.
 func TestDownloadGoesThroughAnHTTPMirror(t *testing.T) {

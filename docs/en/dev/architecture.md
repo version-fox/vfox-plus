@@ -295,7 +295,7 @@ again saves it.
 | `webPublicAddress` | string          | absent       | The address at which something else publishes the server for other devices, such as `https://vfox.example.com`: a reverse proxy, a tunnel or the gateway. Pairing links and the code then carry it. |
 | `webCertificate`, `webKey` | string  | absent       | The PEM files of the certificate and the private key that other devices get; absent means a certificate that the application makes for itself. |
 | `searches`         | object          | `{}`         | What was chosen to list for a plugin, by its name: `{"java": "tem"}`. The default has no entry. |
-| `updateMirror`     | string          | `""`         | Mirror prefix for GitHub, e.g. `https://gh-proxy.org/`. Empty means direct. Used for self-updates and for [installing vfox](ui-spec.md#installing-vfox), whose files are checked by the SHA-256 that GitHub publishes, and, only where it is an `https://` address, for the install script of vfox and the online directory of plugin profiles (see [Self updates](#self-updates)). |
+| `updateMirror`     | string          | `""`         | Mirror prefix for GitHub, e.g. `https://gh-proxy.org/`. Empty means direct. The settings page and the API save only an `http://` or `https://` address. Used for self-updates and for [installing vfox](ui-spec.md#installing-vfox), whose files are checked by the SHA-256 that GitHub publishes, and, only where it is an `https://` address, for the install script of vfox and the online directory of plugin profiles (see [Self updates](#self-updates)). |
 
 Unknown keys must be preserved or ignored, never rejected.
 

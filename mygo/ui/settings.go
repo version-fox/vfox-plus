@@ -23,6 +23,7 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/update"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -456,10 +457,15 @@ func (a *App) updateSection(k kit.Ctx) {
 			Leading: blank(k), Wrap: wrap,
 			Trailing: func() {
 				kit.TextField(k, func() kit.TextFieldSpec {
-					return kit.TextFieldSpec{
+					spec := kit.TextFieldSpec{
 						ID: "update-mirror-field", Hint: "https://gh-proxy.org/", Text: a.pages.updateMirrorText,
 						Monospace: true, OnSubmit: a.keepUpdateMirror, OnBlur: a.keepUpdateMirror,
+						OnChange: func(string) { a.pages.updateMirrorRefused.Set(false) },
 					}
+					if a.pages.updateMirrorRefused.Get() {
+						spec.Error = a.T("variableInvalidAddress")
+					}
+					return spec
 				}).Style(s.Width(func() float32 { return min(scaled(k, 300), a.settingsContentWidth()) }))
 			},
 		})
@@ -474,14 +480,22 @@ func (a *App) followUpdateMirror() {
 		if !p.updateMirrorReady || stored != p.updateMirrorSeen {
 			p.updateMirrorReady, p.updateMirrorSeen = true, stored
 			p.updateMirrorText.Set(stored)
+			// A mirror that was saved before this was checked, or written into the file, says so too.
+			p.updateMirrorRefused.Set(!update.ValidMirror(stored))
 		}
 	})
 }
 
 // keepUpdateMirror saves the mirror when its field is submitted or left, where the person
-// changed it, or where the settings could not be saved, which is then tried again.
+// changed it, or where the settings could not be saved, which is then tried again. What is
+// no address of a mirror is not saved: the field keeps it, and says what an address is.
 func (a *App) keepUpdateMirror(text string) {
-	if value := strings.TrimSpace(text); value != a.workspace.Settings.Settings().UpdateMirror || a.workspace.Settings.SaveError() != nil {
+	value := strings.TrimSpace(text)
+	if !update.ValidMirror(value) {
+		a.pages.updateMirrorRefused.Set(true)
+		return
+	}
+	if value != a.workspace.Settings.Settings().UpdateMirror || a.workspace.Settings.SaveError() != nil {
 		a.saveUpdateMirror(value)
 	}
 }

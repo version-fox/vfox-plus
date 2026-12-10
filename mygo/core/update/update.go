@@ -139,6 +139,22 @@ func HTTPSMirror(prefix string) string {
 	return "https://" + rest
 }
 
+// ValidMirror reports whether prefix is one that can be saved as the mirror of the
+// downloads from GitHub: no mirror, or an http or https address with a host and without a
+// space or a control character, which MirrorURL can put in front of an address of GitHub.
+// Which of these also serve what no digest checks is for HTTPSMirror to say.
+func ValidMirror(prefix string) bool {
+	prefix = strings.TrimSpace(prefix)
+	if prefix == "" {
+		return true
+	}
+	if strings.ContainsFunc(prefix, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return false
+	}
+	address, err := url.Parse(prefix)
+	return err == nil && (address.Scheme == "http" || address.Scheme == "https") && address.Hostname() != ""
+}
+
 // Check asks the GitHub API for the newest release. apiURL defaults to
 // LatestAPI when empty; client defaults to http.DefaultClient.
 func Check(ctx context.Context, client *http.Client, apiURL string) (Release, error) {

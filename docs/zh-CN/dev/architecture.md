@@ -234,7 +234,7 @@ GUI 自身设置存为 JSON：
 | `webPublicAddress` | string | 无 | 别的东西（反向代理、隧道或网关）为其他设备发布服务器的地址，如 `https://vfox.example.com`。配对链接与二维码随之使用它。 |
 | `webCertificate`、`webKey` | string | 无 | 其他设备得到的证书与私钥的 PEM 文件；无表示由应用自己生成证书。 |
 | `searches` | object | `{}` | 为某个插件选择的搜索列表，以插件名为键：`{"java": "tem"}`。默认值没有条目。 |
-| `updateMirror`     | string          | `""`         | GitHub 镜像前缀，如 `https://gh-proxy.org/`。空为直连。用于自身更新与[安装 vfox](ui-spec.md#安装-vfox)（它们的文件按 GitHub 公布的 SHA-256 核对）；仅当它是 `https://` 地址时，也用于 vfox 的安装脚本与插件配置档案的在线目录（见[自身更新](#自身更新)）。 |
+| `updateMirror`     | string          | `""`         | GitHub 镜像前缀，如 `https://gh-proxy.org/`。空为直连。设置页与 API 只保存 `http://` 或 `https://` 地址。用于自身更新与[安装 vfox](ui-spec.md#安装-vfox)（它们的文件按 GitHub 公布的 SHA-256 核对）；仅当它是 `https://` 地址时，也用于 vfox 的安装脚本与插件配置档案的在线目录（见[自身更新](#自身更新)）。 |
 
 未知键必须保留或忽略，不得拒绝。
 
