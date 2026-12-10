@@ -381,3 +381,25 @@ func TestTheDialogThatAddsAToolSaysWhenNoVersionIsLeft(t *testing.T) {
 		t.Errorf("there is still something to confirm: %q", ta.texts())
 	}
 }
+
+// Two projects of one name that use one version are two tags of that version.
+func TestTwoProjectsOfOneNameAreTwoTagsOfTheVersionThatTheyUse(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), windowWidth, 2000, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.button("Projects")
+	for range 2 {
+		ta.addProject(projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n"))
+	}
+	ta.app.showSdk("maven")
+	ta.until("the versions", func() bool { return ta.text(ta.app.T("versionInProject", "name", "my-app")) })
+	ta.settle()
+	count := 0
+	for _, text := range ta.texts() {
+		if text == ta.app.T("versionInProject", "name", "my-app") {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Errorf("%d tags of my-app: %q", count, ta.texts())
+	}
+}

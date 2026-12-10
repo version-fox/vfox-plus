@@ -580,9 +580,24 @@ func (a *App) detailHeader(k kit.Ctx, d *detailState, onBack func()) {
 	})
 }
 
-// tagRow shows the tags that tags gives, which it follows.
+// tagRow shows the tags that tags gives, which it follows. Tags that say the same, as those of two projects of one name,
+// are each shown: they are told apart by their turn among the others like them.
 func tagRow(k kit.Ctx, tags func() []kit.TagSpec) {
-	mui.For(tags, func(tag kit.TagSpec) kit.TagSpec { return tag }, func(tag kit.TagSpec) { kit.Tag(k, tag) })
+	type turn struct {
+		tag kit.TagSpec
+		n   int
+	}
+	turns := func() []turn {
+		list := tags()
+		seen := map[kit.TagSpec]int{}
+		keyed := make([]turn, len(list))
+		for i, tag := range list {
+			keyed[i] = turn{tag, seen[tag]}
+			seen[tag]++
+		}
+		return keyed
+	}
+	mui.For(turns, func(t turn) turn { return t }, func(t turn) { kit.Tag(k, t.tag) })
 }
 
 // titleWithTags is the title of an item with its tags after it, in the colour of the content of the item, which follow

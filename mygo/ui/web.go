@@ -150,8 +150,17 @@ func (a *App) deviceItem(k kit.Ctx, device pair.Device, devices []pair.Device) k
 	name := a.deviceName(device)
 	return kit.ListItemSpec{
 		ID: "web-device-" + device.ID, Title: name, Subtitle: strings.Join(a.deviceLines(device, devices), "\n"),
-		// An avatar tells the rows apart, as an icon of every device would not.
-		Leading: func(func() kit.Color) { kit.Avatar(k, kit.AvatarSpec{Name: name, Size: 40}) }, Wrap: a.wideSettingsWrap(),
+		// An avatar tells the rows apart, as an icon of every device would not; it follows the name, as the row stays.
+		Leading: func(func() kit.Color) {
+			kit.Avatar(k, func() kit.AvatarSpec {
+				for _, now := range a.mirror.web.Get().Devices {
+					if now.ID == device.ID {
+						return kit.AvatarSpec{Name: a.deviceName(now), Size: 40}
+					}
+				}
+				return kit.AvatarSpec{Name: name, Size: 40}
+			})
+		}, Wrap: a.wideSettingsWrap(),
 		Trailing: func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{ID: "web-device-revoke-" + device.ID, Kind: kit.TonalButton, Label: a.T("webDeviceRevoke"), OnClick: func() {

@@ -242,7 +242,13 @@ func (a *App) sshSection(k kit.Ctx) {
 			items = append(items, kit.ListItemSpec{
 				ID: "ssh-host:" + host.ID, Title: host.Name, Subtitle: host.Address(),
 				// A host is told apart by its name, as an SDK is.
-				Leading: func(func() kit.Color) { kit.Avatar(k, kit.AvatarSpec{Name: host.Name, Size: 40}) },
+				Leading: func(func() kit.Color) {
+					// The name that the host has now, which an edit changes while its row stays.
+					kit.Avatar(k, func() kit.AvatarSpec {
+						now, _ := a.mirror.settings.Get().SSHHost(host.ID)
+						return kit.AvatarSpec{Name: now.Name, Size: 40}
+					})
+				},
 				Trailing: func() {
 					kit.IconButton(k, func() kit.IconButtonSpec {
 						now, _ := a.mirror.settings.Get().SSHHost(host.ID)

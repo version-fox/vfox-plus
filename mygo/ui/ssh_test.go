@@ -410,3 +410,28 @@ func TestANarrowWindowNamesAnSSHHost(t *testing.T) {
 	ta.button("Connect")
 	ta.until("the host to be ready", func() bool { return ta.app.model().Vfox.Availability() == state.VfoxReady })
 }
+
+// The avatar of an SSH host in the settings follows its name, which an edit changes while its row stays.
+func TestTheAvatarOfAnSSHHostFollowsItsName(t *testing.T) {
+	ta := defaultApp(t)
+	host := settings.SSHHost{ID: "h1", Name: "Alpha", Destination: "user@alpha.example"}
+	ta.updateSettings(func(s *settings.AppSettings) { s.SetSSHHost(host) })
+	ta.button("Settings")
+	initial := func() string {
+		for _, n := range ta.nodes() {
+			if n.Role == kit.RoleText && n.Initial && n.Scope == host.Name {
+				return n.Text
+			}
+		}
+		return ""
+	}
+	if got := initial(); got != "A" {
+		t.Fatalf("the avatar of %s says %q", host.Name, got)
+	}
+	host.Name = "Zulu"
+	ta.updateSettings(func(s *settings.AppSettings) { s.SetSSHHost(host) })
+	ta.settle()
+	if got := initial(); got != "Z" {
+		t.Errorf("the avatar of %s says %q", host.Name, got)
+	}
+}
