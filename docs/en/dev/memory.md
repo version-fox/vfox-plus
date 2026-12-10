@@ -12,15 +12,15 @@ the Memory section of the [mygo README](implementation-mygo.md#memory).
 ## Results
 
 In MB, for the application and all of its child processes together, in Docker on
-Ubuntu 26.04 with Xvfb (1280 × 800, no GPU), on 2026-12-09. "Home" is the
+Ubuntu 26.04 with Xvfb (1280 × 800, no GPU), on 2026-12-10. "Home" is the
 [overview](ui-spec.md#overview), which the application opens with, and "Versions" is
 the page of Node.js in the toolchain with its 877 versions to download listed.
 
 | Implementation                   | Technology                                                        | Processes | Home PSS | Home RSS | Versions PSS | Versions RSS | The list adds (PSS) |
 | -------------------------------- | ----------------------------------------------------------------- | --------: | -------: | -------: | -----------: | -----------: | ------------------: |
-| [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.8, Go 1.27.4, GTK 4 (purego), CPU renderer | 1 | 55 | 61 | 40 | 44 | −15 |
+| [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.10, Go 1.27.4, GTK 4 (purego), CPU renderer | 1 | 56 | 62 | 40 | 45 | −16 |
 
-mygo (55 MB of PSS on the Home page, in one process) draws on the processor from a
+mygo (56 MB of PSS on the Home page, in one process) draws on the processor from a
 Go executable of about 31 MB and loads GTK 4 from the system, with the libraries that GTK 4
 links on Ubuntu 26.04 (a look at its mappings under Xvfb found 114 libraries, GStreamer, CUPS,
 colord and Vulkan among them, the larger ones a few hundred KB of PSS each, whether the
@@ -31,19 +31,20 @@ table counts what the process maps, and the files stay in the page cache of the 
 Home page is read three seconds after it appears, while the water of its map still flows and
 the heap of C that its frames use is trimmed once a second at most (see
 [Motion and memory](#motion-and-memory)), which is why it reads differently from run to run:
-48 to 58 MB of PSS in the nine runs, 55 in four of them. The list of versions, where nothing
-moves, reads 15 MB less with its 877 versions (40 MB in each of the nine runs): its frames
+54 to 58 MB of PSS in the nine runs, 58 in four of them. The list of versions, where nothing
+moves, reads 16 MB less with its 877 versions (40 MB in eight of the nine runs, 41 in one): its frames
 rest, the application unmaps the files once more, and it gives back what the frames left in
 the heaps of Go and of C.
 
-The same nine runs of the build before those two changes (`42f39a7`), in the same session, read
+On mygo 1.0.0-beta.8, on 2026-12-09, the Home page read 55 MB and the list 40, and the same nine runs
+of the build before those two changes (`42f39a7`), in the same session, read
 98 MB of PSS on the Home page (92 to 99) and 83 MB with the list (110 and 95 MB of RSS). mygo
 0.11.1 with GTK 3, which maps its files whole, read 65 and 62 MB of PSS (77 and 76 MB of RSS)
 the same way, on 2026-12-02 and again on 2026-12-09 (at `93e8137`), from an executable of about
 24 MB: counted alike, mygo 1.0 took 33 MB more on the Home page and 21 MB more with the list.
 [Where that went](#where-the-memory-goes) was measured: 54 % of the difference was the heap of C
 that the frames left, 23 % the larger executable and 24 % GTK 4 with its libraries. What mygo 1.0
-reads now is below the 0.11.1 of the table, but not for lack of those libraries: it maps less of
+reads now is below that of 0.11.1, but not for lack of those libraries: it maps less of
 its files than 0.11.1 does.
 
 The build that is measured is the end-to-end build: the release build with the inspector
@@ -193,7 +194,7 @@ where the earlier build held 55 MB.
 
 ## Where the memory goes
 
-mygo 1.0 takes more on the Home page than mygo 0.11.1 did, and where the difference lies was measured on 2026-12-09, in
+mygo 1.0.0-beta.8 took more on the Home page than mygo 0.11.1 did, and where the difference lies was measured on 2026-12-09, in
 the sandbox, with the build before the two changes that follow: the medians of seven runs of it, and of five runs of a build
 of mygo 0.11.1 (run in the devcontainer image of the repository, which has GTK 3, and reading about 2 MB above the table of
 [the results](#results)), read 3 s after the Home page appears from the mappings of the process (`/proc/PID/smaps`):
@@ -275,7 +276,7 @@ mygo 0.11.1 in the image of the sandbox itself.
 
 What the toolkit could still give back, for egoist/mygo: `PresentDamage` copies each frame (4.0 MB) for the texture, where a
 buffer wrapped with `g_bytes_new_with_free_func` would take one of the three or four blocks of a frame out of the heap;
-`IdleSurface.Idle()`, which calls `malloc_trim`, has no caller in mygo 1.0.0-beta.8; the pixel buffer and the copy that the
+`IdleSurface.Idle()`, which calls `malloc_trim`, has no caller in mygo 1.0.0-beta.10; the pixel buffer and the copy that the
 texture holds stay for as long as the window does, 8 MB at rest; and the table of styles holds 0.8 MB at the Home page and
 2.1 MB at the Versions page.
 
@@ -321,26 +322,29 @@ With other devices allowed and the lightweight mode on, closing the window leave
 application running without it (see [the architecture](architecture.md#the-window-and-the-lightweight-mode)).
 `vfxtool measure-lightweight` measures it the same way as the table above — one process,
 smaps_rollup, a fresh home directory with the fake vfox, settled after start. On the same WSL2
-host, under Xvfb with the end-to-end build in English, on 2026-12-09 with mygo 1.0.0-beta.8 and
-on 2026-12-02 with mygo 0.11.1, the medians of three runs settled for ten seconds each, as CI settles
+host, under Xvfb with the end-to-end build in English, on 2026-12-10 with mygo 1.0.0-beta.10, on
+2026-12-09 with mygo 1.0.0-beta.8 for the build before, and on 2026-12-02 with mygo 0.11.1, the medians of three runs settled for ten seconds each, as CI settles
 them (the row with the window open, which the tool does not print, was read by a copy of it before it
 closed the window):
 
 | State | RSS | PSS | RSS before | PSS before | RSS with 0.11.1 | PSS with 0.11.1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Window open, overview, other devices allowed | 46 MB | 41 MB | 89 MB | 76 MB | 79 MB | 64 MB |
+| Window open, overview, other devices allowed | 47 MB | 42 MB | 89 MB | 76 MB | 79 MB | 64 MB |
 | Window closed (`lightweight-idle`) | 41 MB | 34 MB | 65 MB | 52 MB | 55 MB | 40 MB |
-| Window closed, a browser paired and past its first inventory (`lightweight-loaded`) | 45 MB | 38 MB | 67 MB | 54 MB | 59 MB | 43 MB |
+| Window closed, a browser paired and past its first inventory (`lightweight-loaded`) | 45 MB | 37 MB | 67 MB | 54 MB | 59 MB | 43 MB |
 
 "Before" is the build before the trim of the heap of C while the window draws and the unmapping of the pages of files
-(`42f39a7`), measured in the same session as the first columns.
+(`42f39a7`, with mygo 1.0.0-beta.8). In the same session the build with the two changes, still on beta.8, read 46 and 41 MB
+with the window open, 41 and 34 MB with it closed and 45 and 38 MB with a browser paired: beta.10 moves none of these by
+more than 1 MB.
 
-With its window closed, mygo 1.0 held 20.6 MB of private memory (20,976 to 21,096 KB) in each of the
-three runs, as the build before the two changes did (21,024 to 21,128 KB): the unmapping lowers what the process maps, which
+With its window closed, mygo 1.0 held 20.6 to 20.7 MB of private memory (21,044 to 21,184 KB) in the
+three runs, about what it held with beta.8 (20,976 to 21,096 KB), and the build before the two changes
+too (21,024 to 21,128 KB): the unmapping lowers what the process maps, which
 RSS and PSS count, and the private memory is the heap and the written pages, as it was after the heap of C was given back
 ([motion and memory](#motion-and-memory)). mygo 0.11.1 held 15.8 MB ([below](#what-the-lightweight-mode-holds)); the 5 MB more are
 spread over six causes of about 1 MB each ([where the memory goes](#where-the-memory-goes)). The PSS of a run on this host depends
-on which other processes map the same libraries: three runs with mygo 1.0.0-beta.6 earlier the same day read 47 MB of PSS with the
+on which other processes map the same libraries: three runs with mygo 1.0.0-beta.6 earlier on 2026-12-09 read 47 MB of PSS with the
 window closed, where the three before the changes read 52, at the same RSS (64 to 65 MB) and the same private memory (20.5 to
 20.6 MB), so it is the RSS and the private memory that compare here.
 

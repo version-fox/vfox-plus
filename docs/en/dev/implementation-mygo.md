@@ -166,7 +166,7 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   plain `go run generate.go`, no Node.js required.
 - **End-to-end scenarios** drive the built application from outside, the way
   assistive technology does. `vfxtool build --e2e` builds it with the tag `e2e`, which links the
-  [automation plugin](https://github.com/egoist/mygo/blob/v1.0.0-beta.8/docs/plugins/automation.md) of
+  [automation plugin](https://github.com/egoist/mygo/blob/v1.0.0-beta.10/docs/plugins/automation.md) of
   mygo ([`automation_e2e.go`](../../../mygo/automation_e2e.go)): when `MYGO_AUTOMATION` names a Unix
   socket, the application listens on it and answers requests to list the elements of its window
   (the ones it gives screen readers, with the keys that the components set), to press them, to
@@ -410,8 +410,8 @@ take up to 1 MB of PSS).
 
 | State | RSS | PSS |
 | --- | ---: | ---: |
-| Home page | 61 MB | 55 MB |
-| Versions of Node.js listed | 44 MB | 40 MB |
+| Home page | 62 MB | 56 MB |
+| Versions of Node.js listed | 45 MB | 40 MB |
 
 mygo draws with the processor, and has GTK draw with Cairo and leave OpenGL and
 Vulkan alone: a GDK that opens an OpenGL or a Vulkan connection maps a driver of
@@ -425,7 +425,7 @@ and the pages of the executable (with the locale data it embeds) and of the libr
 that the frames run: the application takes the other pages of its files out of its
 mappings once its window has started up ([memory](memory.md#the-pages-that-a-start-ran-once)),
 and they stay in the page cache of the system. The Home page is read
-while the water of its map still flows; the list of versions reads 15 MB less with
+while the water of its map still flows; the list of versions reads 16 MB less with
 its 877 versions, as its frames rest and the application gives back what they left
 in the heaps of Go and of C. mygo 0.11.1 with GTK 3, which maps its files whole, read
 65 and 62 MB of PSS the same way ([memory](memory.md#results)), and mygo 1.0 read 98 and
@@ -452,7 +452,7 @@ in the heaps of Go and of C. mygo 0.11.1 with GTK 3, which maps its files whole,
 - **Scaling** is the one of GTK 4: in fractions where the desktop scales so (the
   fractional scales of Wayland), else whole numbers from `GDK_SCALE` or the desktop,
   and the text scale of the desktop.
-- **mygo is young** (v1.0.0-beta.8 at the time of writing, with a changing API): the
+- **mygo is young** (v1.0.0-beta.10 at the time of writing, with a changing API): the
   version is pinned in [`go.mod`](../../../mygo/go.mod), and the pages follow what that
   version offers.
 - **Accessibility** goes through GTK 4's `GtkAccessible`: mygo gives GTK the
