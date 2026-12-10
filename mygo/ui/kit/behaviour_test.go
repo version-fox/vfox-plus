@@ -2222,3 +2222,39 @@ func TestWhatIsChosenSaysSoAndTakesEnter(t *testing.T) {
 	}
 	all(true, "List", "Green", 1)
 }
+
+// The dock of the tasks is pressed to open their list, and holds buttons of its own: assistive technology reads those, and
+// what the dock says, where a dock that was a button showed it nothing but its name.
+func TestTheDockShowsAssistiveTechnologyWhatItHolds(t *testing.T) {
+	opened, cancelled := 0, 0
+	h := newTested(t, 400, 300, func(k Ctx) {
+		TaskDock(k, DockSpec{
+			ID: "dock", Title: "Installing go 1.25", Detail: "Downloading", Progress: 0.4, OnClick: func() { opened++ },
+			Actions: []func(){func() {
+				IconButton(k, IconButtonSpec{ID: "cancel", Icon: "close", Tooltip: "Cancel the task", OnClick: func() { cancelled++ }})
+			}},
+		})
+	})
+	h.tester.Advance(time.Second)
+	if _, ok := h.tester.AccessByRole(ui.RoleButton, "Cancel the task"); !ok {
+		t.Errorf("the button of the dock is not read: %+v", h.tester.AccessAll())
+	}
+	if _, ok := h.tester.AccessByRole(ui.RoleText, "Downloading"); !ok {
+		t.Errorf("how the task stands is not read: %+v", h.tester.AccessAll())
+	}
+	dock, ok := h.tester.AccessByRole(ui.RoleGroup, "Installing go 1.25, Downloading")
+	if !ok || !dock.Focusable {
+		t.Fatalf("the dock is not read as a group that takes the keyboard: %+v", h.tester.AccessAll())
+	}
+	// The keyboard opens the list from the dock, as before, and presses its button, which does not open the list.
+	for _, name := range []string{"Installing go 1.25, Downloading", "Cancel the task"} {
+		if err := h.tester.Focus(name); err != nil {
+			t.Fatalf("focus %q: %v", name, err)
+		}
+		h.tester.Key(0, ui.KeyEnter)
+		h.tester.Advance(time.Second)
+	}
+	if opened != 1 || cancelled != 1 {
+		t.Errorf("the list was opened %d times, and the task cancelled %d times", opened, cancelled)
+	}
+}

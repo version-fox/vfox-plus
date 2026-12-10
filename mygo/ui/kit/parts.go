@@ -79,6 +79,9 @@ func Card[C CardValue](k Ctx, spec C) ui.Element {
 		onClick: func() func() { return peek(cd).OnClick },
 	})
 	el.Style(s.Radius(radius), s.Background(background), s.Overflow(s.Clip), s.TextColor(content), s.Align(s.Stretch), s.Justify(s.Start))
+	// A button takes what is inside it as its name, and shows assistive technology none of it: a card that can be pressed
+	// is a group that can be pressed, which shows what it holds, such as the buttons of the dock of the tasks.
+	el.Role(ui.RoleGroup)
 	paintPress(k, el, en, in, func() Radii { return Uniform(radius()) }, content)
 	// A card holds a column of content: the button of mygo is a row.
 	return el.Children(func() {
