@@ -360,9 +360,13 @@ the build.
   device: they do not compare with the emulator of CI. It takes the one emulator
   that `adb devices` lists, and a phone only where `--device SERIAL` names it: the
   run installs the app over the one there, `--check-restore` clears its data, and
-  `--mobile-network` turns its WiFi off for a while, which ends the connection of
-  wireless debugging. What it switches (the WiFi and the mobile data, the theme,
-  the weight of the text) is put back as it was when the run ends.
+  `--mobile-network` turns its WiFi off for a while. A device that adb reaches over
+  the network, by `HOST:PORT` or by the name that wireless debugging announces, keeps
+  its WiFi all the same: turning it off would end adb's connection, and the run could
+  not turn it on again. What the run switches (the WiFi and the mobile data, the
+  theme, the weight of the text, and with `--check-restore` the backups and their
+  transport) is put back as it was when the run ends, also when it is interrupted with
+  Ctrl-C or SIGTERM; a second Ctrl-C ends it at once, with what is not put back yet.
 
 ### An emulator of your own
 

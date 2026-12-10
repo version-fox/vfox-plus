@@ -29,6 +29,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 // A gateway is run as its users run it: as a container of the Docker image, with a volume for what it
@@ -109,6 +111,7 @@ type image struct {
 	mu         sync.Mutex
 	made       bool                // whether the volume has been made
 	containers map[*container]bool // the containers that were started and not stopped
+	runs       int                 // how many containers were run, for their names
 	closed     bool                // whether the cleanup has run
 }
 
@@ -134,10 +137,18 @@ func (*image) hosts(addresses []string) []string {
 	return append(append([]string{}, addresses...), hostGateway, slirpHost)
 }
 
+// dockerCommand is a command of Docker. A Ctrl-C does not end it: what it makes, the interrupted run removes once it
+// has ended, and would not find where the client ended before it said what it had made.
+func dockerCommand(ctx context.Context, args ...string) *exec.Cmd {
+	command := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // The tool of the system, with arguments of this program.
+	interrupt.Shield(command)
+	return command
+}
+
 // docker runs the Docker command and returns what it printed, and for the logs of a container what it
 // printed on both of its outputs: a container keeps them apart.
 func docker(ctx context.Context, args ...string) (stdout, stderr string, err error) {
-	command := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // The tool of the system, with arguments of this program.
+	command := dockerCommand(ctx, args...)
 	var out, errOut bytes.Buffer
 	command.Stdout, command.Stderr = &out, &errOut
 	if err := command.Run(); err != nil {
@@ -149,7 +160,7 @@ func docker(ctx context.Context, args ...string) (stdout, stderr string, err err
 // dockerLater starts a Docker command, and returns what waits for it to end and gives what it printed. The command is
 // waited for once, also when ctx ended it.
 func dockerLater(ctx context.Context, args ...string) (wait func() (string, error)) {
-	command := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // The tool of the system, with arguments of this program.
+	command := dockerCommand(ctx, args...)
 	var out, errOut bytes.Buffer
 	command.Stdout, command.Stderr = &out, &errOut
 	if err := command.Start(); err != nil {
@@ -173,14 +184,20 @@ func (i *image) start() (gateway, error) {
 	defer cancel()
 	if !i.made {
 		if _, _, err := docker(ctx, "volume", "create", i.volume); err != nil {
+			// Docker may have made it all the same.
+			_, _, _ = docker(context.Background(), "volume", "rm", "--force", i.volume)
 			return nil, err
 		}
 		i.made = true
 	}
-	// --rm: Docker removes the container once it has stopped, also when nothing is left of this run to remove it.
-	id, _, err := docker(ctx, "run", "--detach", "--rm", "--publish", "127.0.0.1::8080", "--add-host", hostGateway+":host-gateway",
-		"--volume", i.volume+":/home/vfoxplus/.config/vfox-plus-gateway", i.name)
+	// --rm: Docker removes the container once it has stopped, also when nothing is left of this run to remove it. The
+	// name is how a container that Docker made, but did not say the ID of, is removed.
+	i.runs++
+	name := fmt.Sprintf("%s-%d", i.volume, i.runs)
+	id, _, err := docker(ctx, "run", "--detach", "--rm", "--name", name, "--publish", "127.0.0.1::8080",
+		"--add-host", hostGateway+":host-gateway", "--volume", i.volume+":/home/vfoxplus/.config/vfox-plus-gateway", i.name)
 	if err != nil {
+		_, _, _ = docker(context.Background(), "rm", "--force", name)
 		return nil, err
 	}
 	c := &container{id: strings.TrimSpace(id), image: i}

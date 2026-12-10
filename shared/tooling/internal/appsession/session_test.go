@@ -22,6 +22,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -355,6 +356,71 @@ func TestStartFailures(t *testing.T) {
 	if _, err := Start(config); err == nil || !strings.Contains(err.Error(), "install the fake vfox") {
 		t.Errorf("a fake vfox that does not exist: %v", err)
 	}
+	if left := sandboxes(t); len(left) != 0 {
+		t.Errorf("left in the directory of the sandboxes: %v", left)
+	}
+}
+
+// A command that is interrupted while the application starts ends it and removes the sandbox by the Close that the
+// session gives it as soon as the sandbox is there. Before, the command had the session only once Start had returned.
+func TestTheCleanupOfASessionEndsAnApplicationThatIsStarting(t *testing.T) {
+	config := helperConfig(t, "serve")
+	started := filepath.Join(os.Getenv("TMPDIR"), "started")
+	// An application that takes a while to open its window.
+	config.Command = []string{"sh", "-c", `echo $$ > "` + started + `.new" && mv "` + started + `.new" "` + started + `"; exec sleep 30`}
+	var end func()
+	config.Cleanup = func(close func()) { end = close }
+	result := make(chan error, 1)
+	begun := time.Now()
+	go func() {
+		_, err := Start(config)
+		result <- err
+	}()
+	var pid int
+	for deadline := time.Now().Add(20 * time.Second); pid == 0; time.Sleep(20 * time.Millisecond) {
+		if content, err := os.ReadFile(started); err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(content)))
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the application did not start")
+		}
+	}
+	end()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Error("a session that was closed while it started has started")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("Start goes on waiting for a session that was closed")
+	}
+	if process, err := os.FindProcess(pid); err == nil && process.Signal(syscall.Signal(0)) == nil {
+		t.Errorf("the application (%d) still runs", pid)
+	}
+	if err := os.Remove(started); err != nil {
+		t.Fatal(err)
+	}
+	if left := sandboxes(t); len(left) != 0 {
+		t.Errorf("left in the directory of the sandboxes: %v", left)
+	}
+	if elapsed := time.Since(begun); elapsed > 25*time.Second {
+		t.Errorf("took %v: the application was not ended", elapsed)
+	}
+	// A second Close does nothing.
+	end()
+}
+
+// A Close that comes before the application starts, as one of a run that is already being interrupted does, leaves
+// nothing, and no application is started.
+func TestACleanupThatCameBeforeTheStartStartsNothing(t *testing.T) {
+	config := helperConfig(t, "serve")
+	started := filepath.Join(os.Getenv("TMPDIR"), "started")
+	config.Command = []string{"sh", "-c", `touch "` + started + `"; exec sleep 30`}
+	config.Cleanup = func(close func()) { close() }
+	if session, err := Start(config); err == nil || session != nil {
+		t.Errorf("Start = %v, %v; want a failure", session, err)
+	}
+	time.Sleep(200 * time.Millisecond)
 	if left := sandboxes(t); len(left) != 0 {
 		t.Errorf("left in the directory of the sandboxes: %v", left)
 	}

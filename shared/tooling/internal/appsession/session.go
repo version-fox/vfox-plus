@@ -31,6 +31,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -73,6 +74,11 @@ type Config struct {
 	// variables to its environment: what the desktop of the user has, for a scenario that
 	// needs more than the settings.
 	Setup func(home string) (env []string, err error)
+	// Cleanup, when set, is given the Close of the session as soon as its sandbox is there,
+	// before anything is in it and before the application starts: a command that is
+	// interrupted while the application starts ends it and removes the sandbox with the
+	// rest of what it made. Close may be called more than once, and from another goroutine.
+	Cleanup func(close func())
 }
 
 // Session is the application that is running, and the connection to it.
@@ -97,7 +103,17 @@ type Session struct {
 	// exited is closed when the application has ended, and exit is how.
 	exited chan struct{}
 	exit   error
+
+	// mu keeps a Close apart from the start of the session: one that comes while the files
+	// of the sandbox are made and the application starts waits for that, and ends it; after
+	// it, nothing more is started. closing runs the Close once.
+	mu      sync.Mutex
+	closed  bool
+	closing sync.Once
 }
+
+// errClosed is the start of a session that was closed while it started, as one that is interrupted is.
+var errClosed = errors.New("the session was closed while the application started")
 
 // reportTo is where the progress of a scenario goes: the output of vfxtool, which
 // the log of the CI shows.
@@ -131,6 +147,9 @@ func Start(cfg Config) (*Session, error) {
 		return nil, err
 	}
 	session := &Session{Sandbox: sandbox, Home: filepath.Join(sandbox, "home"), Log: filepath.Join(sandbox, "app.log")}
+	if cfg.Cleanup != nil {
+		cfg.Cleanup(session.Close)
+	}
 	if err := session.start(cfg); err != nil {
 		session.Close()
 		return nil, err
@@ -157,8 +176,23 @@ func fakeVfoxName() string {
 }
 
 func (s *Session) start(cfg Config) error {
+	socket, err := s.launch(cfg)
+	if err != nil {
+		return err
+	}
+	return s.connect(socket)
+}
+
+// launch makes the files of the sandbox and starts the application, and gives the socket
+// that it listens on. A Close waits until it is done.
+func (s *Session) launch(cfg Config) (socket string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return "", errClosed
+	}
 	if cfg.NoSettings && len(cfg.Settings) > 0 {
-		return errors.New("a session without settings has no settings to add to")
+		return "", errors.New("a session without settings has no settings to add to")
 	}
 	// The home directory is there on every computer; the folder of the settings is made by the
 	// application, unless a person has used it before.
@@ -167,7 +201,7 @@ func (s *Session) start(cfg Config) error {
 		folder = s.Home
 	}
 	if err := os.MkdirAll(folder, 0o755); err != nil {
-		return err
+		return "", err
 	}
 	s.Vfox = cfg.Vfox
 	if s.Vfox == "" {
@@ -176,11 +210,11 @@ func (s *Session) start(cfg Config) error {
 			directory = cfg.FakeVfoxDirectory
 		}
 		if err := os.MkdirAll(directory, 0o755); err != nil {
-			return err
+			return "", err
 		}
 		s.Vfox = filepath.Join(directory, fakeVfoxName())
 		if err := materializeFakeVfox(s.Vfox, cfg.FakeVfox); err != nil {
-			return fmt.Errorf("install the fake vfox: %w", err)
+			return "", fmt.Errorf("install the fake vfox: %w", err)
 		}
 	}
 	if !cfg.NoSettings {
@@ -190,13 +224,13 @@ func (s *Session) start(cfg Config) error {
 		}
 		content, err := json.MarshalIndent(settings, "", "  ")
 		if err != nil {
-			return err
+			return "", err
 		}
 		if err := os.WriteFile(filepath.Join(SettingsDir(s.Home), "settings.json"), append(content, '\n'), 0o644); err != nil {
-			return err
+			return "", err
 		}
 	}
-	socket := filepath.Join(s.Sandbox, "automation.sock")
+	socket = filepath.Join(s.Sandbox, "automation.sock")
 	s.control = filepath.Join(s.Sandbox, "control")
 	env := environment(s.Home, socket, s.Vfox, cfg)
 	env = append(env, "VFOX_PLUS_E2E_CONTROL="+s.control)
@@ -207,21 +241,21 @@ func (s *Session) start(cfg Config) error {
 	if cfg.Setup != nil {
 		more, err := cfg.Setup(s.Home)
 		if err != nil {
-			return fmt.Errorf("prepare the home directory: %w", err)
+			return "", fmt.Errorf("prepare the home directory: %w", err)
 		}
 		env = append(env, more...)
 	}
 	s.env = env
 	logFile, err := os.OpenFile(s.Log, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = logFile.Close() }()
 	s.cmd = exec.Command(cfg.Command[0], cfg.Command[1:]...) //nolint:gosec // The application of the test.
 	s.cmd.Env = env
 	s.cmd.Stdout, s.cmd.Stderr = logFile, logFile
 	if err := s.cmd.Start(); err != nil {
-		return fmt.Errorf("start the application: %w", err)
+		return "", fmt.Errorf("start the application: %w", err)
 	}
 	// Reap it in the background: that is how its end is noticed.
 	s.exited = make(chan struct{})
@@ -229,7 +263,11 @@ func (s *Session) start(cfg Config) error {
 		s.exit = s.cmd.Wait()
 		close(s.exited)
 	}()
+	return socket, nil
+}
 
+// connect connects to the application on its socket, once it has opened its window.
+func (s *Session) connect(socket string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
 	go func() {
@@ -244,7 +282,16 @@ func (s *Session) start(cfg Config) error {
 	if err != nil {
 		return s.explain(err)
 	}
-	s.client = client
+	s.mu.Lock()
+	closed := s.closed
+	if !closed {
+		s.client = client
+	}
+	s.mu.Unlock()
+	if closed {
+		_ = client.Close()
+		return errClosed
+	}
 	if _, err := client.WaitForWindow(ctx); err != nil {
 		return s.explain(err)
 	}
@@ -386,10 +433,17 @@ func (s *Session) LogText() string {
 	return string(data)
 }
 
-// Close ends the application and removes the sandbox.
-func (s *Session) Close() {
-	if s.client != nil {
-		_ = s.client.Close()
+// Close ends the application and removes the sandbox. It may be called more than once, and
+// from another goroutine: a second call waits until the first is done.
+func (s *Session) Close() { s.closing.Do(s.close) }
+
+func (s *Session) close() {
+	s.mu.Lock()
+	s.closed = true
+	client := s.client
+	s.mu.Unlock()
+	if client != nil {
+		_ = client.Close()
 	}
 	if s.exited != nil && s.Alive() {
 		// Windows has no signal to end a program with: it is killed at once.

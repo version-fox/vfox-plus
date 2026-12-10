@@ -35,6 +35,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/screenshots"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/webheap"
 )
@@ -144,14 +145,14 @@ func Web(args []string) error {
 			return err
 		}
 	}
-	return guarded("web-check", func(steps *cleanups) error {
+	return interrupt.Guard("web-check", func(steps *interrupt.Cleanups) error {
 		dir, err := os.MkdirTemp("", "vfox-plus-web-check-")
 		if err != nil {
 			return err
 		}
-		steps.add(func() { _ = os.RemoveAll(dir) })
+		steps.Add(func() { _ = os.RemoveAll(dir) })
 		gateways := &binary{path: program, home: filepath.Join(dir, "gateway-home")}
-		steps.add(gateways.cleanup)
+		steps.Add(gateways.cleanup)
 		root, err := appsession.FindRepoRoot()
 		if err != nil {
 			return err
@@ -172,7 +173,7 @@ func Web(args []string) error {
 		}
 		w := &webCheck{
 			check:   &check{program: gateways, linkFile: filepath.Join(dir, "link.txt")},
-			browser: browser, noSandbox: *noSandboxFlag, output: output,
+			browser: browser, noSandbox: *noSandboxFlag, output: output, steps: steps,
 		}
 		// Not RunScenario, whose time for a scenario is less than the census takes: the browser has webTimeout.
 		session, err := appsession.Start(appsession.Config{
@@ -181,11 +182,12 @@ func Web(args []string) error {
 			Settings: map[string]any{"webRemote": true, "webPort": port, "projects": projects},
 			// The machine of every official plugin, with the SDKs of other tools.
 			Env: []string{"VFOX_PLUS_E2E_LINK=" + w.linkFile, "VFOX_PLUS_FAKE_INVENTORY=official", "VFOX_PLUS_E2E_MACHINE=1", "TMPDIR=" + temporary},
+			// Ends the application also where the run is interrupted while it starts.
+			Cleanup: steps.Add,
 		})
 		if err != nil {
 			return err
 		}
-		steps.add(session.Close)
 		return session.Run("web-check", w.scenario)
 	})
 }
@@ -196,6 +198,8 @@ type webCheck struct {
 	browser   string // the Chrome to drive.
 	noSandbox bool   // whether it goes without its sandbox.
 	output    string // where the census and the pictures go; nothing is written without it.
+
+	steps *interrupt.Cleanups // what removes what the run made, the browser among it.
 
 	base    string        // the address of the gateway, with no path.
 	console *consoleWatch // what the browser writes to its console.
@@ -230,7 +234,7 @@ func (w *webCheck) scenario(s *appsession.Session) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), webTimeout)
 	defer cancel()
-	tab, closeBrowser := openBrowser(ctx, w.browser, w.noSandbox)
+	tab, closeBrowser := openBrowser(ctx, w.steps, w.browser, w.noSandbox)
 	defer closeBrowser()
 	w.console = &consoleWatch{}
 	if err := w.console.watch(tab, "the first tab"); err != nil {

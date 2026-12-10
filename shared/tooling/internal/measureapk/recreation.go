@@ -54,15 +54,16 @@ func (s *session) backAfterRecreation(c config, pkg string) error {
 		return err
 	}
 	// The weight of the text is put back as it was, which is no weight added (boldTextOff) where it was never set.
-	restore := boldTextOff
+	command := boldTextOff
 	if was, err := s.readSetting("secure", "font_weight_adjustment"); err == nil && fontWeight.MatchString(was) {
-		restore = "settings put secure font_weight_adjustment " + was
+		command = "settings put secure font_weight_adjustment " + was
 	}
+	// The pictures that may follow on this device are taken with the text as it was.
+	restore := s.onRestore(change{args: []string{"shell", command}})
+	defer func() { _ = restore() }()
 	if _, err := s.adb("shell", boldTextOn); err != nil {
 		return err
 	}
-	// The pictures that may follow on this device are taken with the text as it was.
-	defer func() { _, _ = s.adb("shell", restore) }()
 	if err := s.awaitNewWindow(pkg, before); err != nil {
 		return err
 	}

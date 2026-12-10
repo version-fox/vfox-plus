@@ -116,53 +116,66 @@ func (s *session) restoredBackupSignsInNowhere(c config, pkg, activity string) (
 }
 
 // useLocalBackups turns backups on, to the local transport, and returns what undoes it: it wipes what the transport
-// keeps of pkg, and selects the transport and sets the switch of backups as they were.
+// keeps of pkg, and selects the transport and sets the switch of backups as they were. A run that is interrupted undoes
+// it too (see putBack).
 func (s *session) useLocalBackups(pkg string) (undo func() error, err error) {
 	was, err := s.bmgr("Backup Manager currently ", "enabled")
 	if err != nil {
 		return nil, err
 	}
-	var undos []func() error
+	var restores []func() error
 	undo = func() error {
 		var errs []error
-		for i := len(undos) - 1; i >= 0; i-- {
-			errs = append(errs, undos[i]())
+		for i := len(restores) - 1; i >= 0; i-- {
+			errs = append(errs, restores[i]())
 		}
 		return errors.Join(errs...)
-	}
-	later := func(want string, args ...string) {
-		undos = append(undos, func() error {
-			_, err := s.bmgr(want, args...)
-			return err
-		})
 	}
 	defer func() {
 		if err != nil {
 			undo, err = nil, errors.Join(err, undo())
 		}
 	}()
+	if strings.Contains(was, "currently disabled") {
+		restores = append(restores, s.onRestore(backupChange("Backup Manager now disabled", "enable", "false")))
+	}
 	if _, err = s.bmgr("Backup Manager now enabled", "enable", "true"); err != nil {
 		return undo, err
 	}
-	if strings.Contains(was, "currently disabled") {
-		later("Backup Manager now disabled", "enable", "false")
-	}
-	said, err := s.bmgr("Selected transport "+localTransport, "transport", localTransport)
+	// What the former transport was is what the selection says: it is noted with it, as one.
+	restore, err := s.restorable(func() (*change, error) {
+		said, err := s.bmgr("Selected transport "+localTransport, "transport", localTransport)
+		if err != nil {
+			return nil, err
+		}
+		former := formerTransport.FindStringSubmatch(said)
+		if former == nil || former[1] == localTransport {
+			return nil, nil
+		}
+		back := backupChange("Selected transport "+former[1], "transport", former[1])
+		return &back, nil
+	})
+	restores = append(restores, restore)
 	if err != nil {
 		return undo, err
 	}
-	if former := formerTransport.FindStringSubmatch(said); former != nil && former[1] != localTransport {
-		later("Selected transport "+former[1], "transport", former[1])
-	}
-	later("Wiped backup data for "+pkg+" on "+localTransport, "wipe", localTransport, pkg)
+	restores = append(restores, s.onRestore(backupChange("Wiped backup data for "+pkg+" on "+localTransport, "wipe", localTransport, pkg)))
 	return undo, nil
+}
+
+// bmgrCommand is the command of the shell of the device that runs bmgr with args.
+func bmgrCommand(args ...string) string { return "bmgr " + strings.Join(args, " ") + " 2>&1" }
+
+// backupChange puts back something that bmgr changed: bmgr runs with args, and has to say want.
+func backupChange(want string, args ...string) change {
+	return change{args: []string{"shell", bmgrCommand(args...)}, want: want}
 }
 
 // bmgr runs bmgr with args on the device, and returns what it said, which has to hold want: bmgr can end well where it
 // did nothing.
 func (s *session) bmgr(want string, args ...string) (string, error) {
 	command := "bmgr " + strings.Join(args, " ")
-	out, err := s.adb("shell", command+" 2>&1")
+	out, err := s.adb("shell", bmgrCommand(args...))
 	if err != nil {
 		return "", err
 	}

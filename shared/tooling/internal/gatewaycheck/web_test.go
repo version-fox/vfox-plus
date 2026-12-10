@@ -32,6 +32,7 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/webheap"
 )
 
@@ -154,7 +155,7 @@ func browserFor(t *testing.T, handler http.Handler) (tab context.Context, base s
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
 	// The tests open pages of their own, on computers (CI, containers) that may not let Chrome have its sandbox.
-	tab, closeBrowser := openBrowser(ctx, binary, true)
+	tab, closeBrowser := openBrowser(ctx, &interrupt.Cleanups{}, binary, true)
 	t.Cleanup(closeBrowser)
 	return tab, server.URL
 }

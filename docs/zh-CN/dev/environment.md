@@ -281,8 +281,10 @@ Windows 更新提供的更新，重启，运行 `wsl --shutdown`，再按上面�
   模拟器（在 WSL 里设置 `ANDROID_ADB_SERVER_ADDRESS` 与 `ANDROID_ADB_SERVER_PORT`，让那台服务器用
   `adb -a nodaemon server` 监听，并让 Windows 防火墙放行）。它的数字属于那台设备，不能与 CI 的模拟器比较。
   它使用 `adb devices` 列出的唯一一台模拟器，手机只有用 `--device SERIAL` 点名时才用：运行会把应用装在已有的应用上，
-  `--check-restore` 会清掉它的数据，`--mobile-network` 会暂时关掉它的 WiFi（无线调试的连接也随之断开）。
-  运行切换过的东西（WiFi 与移动数据、主题、文字粗细）在运行结束时恢复原样。
+  `--check-restore` 会清掉它的数据，`--mobile-network` 会暂时关掉它的 WiFi。adb 经网络连上的设备（`HOST:PORT`，或无线调试
+  广播的名字）则保留 WiFi：关掉它会断开 adb 的连接，运行就再也打不开它了。运行切换过的东西（WiFi 与移动数据、主题、文字
+  粗细，以及 `--check-restore` 时的备份开关与传输方式）在运行结束时恢复原样，被 Ctrl-C 或 SIGTERM 中断时也一样；再按一次
+  Ctrl-C 立即退出，尚未恢复的就保持原样。
 
 ### 自己的模拟器
 

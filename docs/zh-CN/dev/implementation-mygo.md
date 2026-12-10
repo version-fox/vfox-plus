@@ -181,8 +181,10 @@ Go 模块与构建缓存。
 
   容器以 `--rm` 运行，所以容器一停，Docker 就把它连同退出码一起删除：检查用 `docker wait` 读这个必须为 0 的退出码，
   并在 `docker stop` 之前就发出。一次运行做出的东西在运行结束或失败时删除，被中断时也删除：Ctrl-C（SIGINT）或
-  SIGTERM 会结束应用，删除容器、网关程序与卷 `vfox-plus-gateway-check-<pid>`，并让命令以 130 或 143 的状态退出。
-  再按一次 Ctrl-C 则立即退出。
+  SIGTERM 会结束应用（还在启动中的也一样），删除它的沙箱、容器、网关程序与卷 `vfox-plus-gateway-check-<pid>`，
+  并让命令以 130 或 143 的状态退出。再按一次 Ctrl-C 则立即退出。`web-check` 与 `gateway-shots` 也这样做，并像人
+  那样关闭它们的无头 Chrome，让它在临时目录里不留东西；`vfxtool smoke-test` 会结束应用和虚拟显示（连同它的会话
+  总线守护进程）。
 
   同一个任务还用 `vfxtool web-check` 在运行器的无头 Chrome 里驱动网页界面（`mygo/web` 的单元测试只在假 DOM 上驱动它）。
   它启动允许了其他设备的端到端构建（在假 vfox 的“装有全部官方插件的机器”上）和网关程序，再次扮演浏览器前的人：在网关页面上
@@ -212,7 +214,8 @@ Go 模块与构建缓存。
   全新空家目录，启动应用，等它的窗口出现，跑场景，再结束应用。等待超时即场景失败，并先打印窗口
   当时显示的元素。场景走真实组件、状态、进程 spawn、流式、取消（进程组先收 `SIGTERM`，Windows 上结束作业）、
   设置文件与 vfox 本体。`vfxtool measure` 与 `vfxtool screenshots` 以同样方式启动应用
-  （见[如何测量](memory.md#如何测量)与[截图](contributing.md#截图)）。该构建保留原生用户界面的
+  （见[如何测量](memory.md#如何测量)与[截图](contributing.md#截图)）。三者之一被 Ctrl-C 或 SIGTERM 中断时，会结束应用
+  （还在启动中的也一样）并删除它的沙箱，命令以 130 或 143 的状态退出。该构建保留原生用户界面的
   inspector，插件需要它而发布构建不带，所以大约大 0.4 MB。
 
 ## 用户界面如何工作

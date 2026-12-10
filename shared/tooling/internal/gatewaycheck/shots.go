@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto/emulation"
@@ -31,6 +32,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 // `vfxtool gateway-shots` takes the pictures of the pages of the gateway for the documentation. It does what
@@ -137,26 +139,33 @@ func Shots(args []string) error {
 	if err := os.MkdirAll(output, 0o755); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp("", "vfox-plus-gateway-shots-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	root, err := appsession.FindRepoRoot()
-	if err != nil {
-		return err
-	}
-	taker := &shots{
-		check:   &check{program: &binary{path: program, home: filepath.Join(dir, "gateway-home")}, linkFile: filepath.Join(dir, "link.txt")},
-		browser: browser, noSandbox: *noSandboxFlag, output: output, dark: *darkFlag, width: *widthFlag,
-	}
-	return appsession.RunScenario(appsession.Config{
-		Name: "gateway-shots", Command: command, Fixtures: appsession.FixturesDir(root),
-		// The settings that a person switches on: other devices, on the port that vfox-plus has until it is
-		// changed, which the pictures show.
-		Settings: map[string]any{"webRemote": true},
-		Env:      []string{"VFOX_PLUS_E2E_LINK=" + taker.linkFile, "VFOX_PLUS_E2E_ADDRESSES=" + documentationAddress},
-	}, "gateway-shots", taker.scenario)
+	// What the run makes is removed when it returns, and when a SIGINT or a SIGTERM interrupts it (see package interrupt).
+	return interrupt.Guard("gateway-shots", func(steps *interrupt.Cleanups) error {
+		dir, err := os.MkdirTemp("", "vfox-plus-gateway-shots-")
+		if err != nil {
+			return err
+		}
+		steps.Add(func() { _ = os.RemoveAll(dir) })
+		gateways := &binary{path: program, home: filepath.Join(dir, "gateway-home")}
+		steps.Add(gateways.cleanup)
+		root, err := appsession.FindRepoRoot()
+		if err != nil {
+			return err
+		}
+		taker := &shots{
+			check:   &check{program: gateways, linkFile: filepath.Join(dir, "link.txt")},
+			browser: browser, noSandbox: *noSandboxFlag, output: output, dark: *darkFlag, width: *widthFlag, steps: steps,
+		}
+		return appsession.RunScenario(appsession.Config{
+			Name: "gateway-shots", Command: command, Fixtures: appsession.FixturesDir(root),
+			// The settings that a person switches on: other devices, on the port that vfox-plus has until it is
+			// changed, which the pictures show.
+			Settings: map[string]any{"webRemote": true},
+			Env:      []string{"VFOX_PLUS_E2E_LINK=" + taker.linkFile, "VFOX_PLUS_E2E_ADDRESSES=" + documentationAddress},
+			// Ends the application also where the run is interrupted while it starts.
+			Cleanup: steps.Add,
+		}, "gateway-shots", taker.scenario)
+	})
 }
 
 // shots is one run: the application and the gateway of a check, and the browser that takes the pictures.
@@ -167,6 +176,8 @@ type shots struct {
 	output    string // where the pictures go.
 	dark      bool   // whether the browser prefers the dark theme.
 	width     int    // how wide the pictures of the pages of the gateway are.
+
+	steps *interrupt.Cleanups // what removes what the run made, the browser among it.
 }
 
 // scenario starts the application and the gateway the way the check does, and takes the pictures.
@@ -227,7 +238,7 @@ const pairButton = `form[action^="/auth/connect/"] button`
 func (c *shots) take(remote string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), shotsTimeout)
 	defer cancel()
-	tab, closeBrowser := openBrowser(ctx, c.browser, c.noSandbox)
+	tab, closeBrowser := openBrowser(ctx, c.steps, c.browser, c.noSandbox)
 	defer closeBrowser()
 	p := &pages{tab: tab, base: "https://" + c.gateway.address(), dir: c.output, wait: pageWait, width: c.width}
 
@@ -287,19 +298,30 @@ func (c *shots) take(remote string) error {
 // shows next to the one that the gateway printed: the browser is not asked to verify it. The gateway is the program
 // that the run started, on the loopback interface of this computer, and the browser goes nowhere else. It keeps its
 // sandbox, unless it cannot have it here or noSandbox asks it to go without. closeBrowser closes it as a person
-// does (chrome.Close), so that it does not leave the directory of its singleton socket in the temporary directory.
-func openBrowser(ctx context.Context, binary string, noSandbox bool) (tab context.Context, closeBrowser func()) {
+// does (chrome.Close), so that it does not leave the directory of its singleton socket in the temporary directory;
+// it may be called more than once. steps closes it too where the run is interrupted, and has it from its start on.
+// Where the browser does not start, the first command of the tab says why.
+func openBrowser(ctx context.Context, steps *interrupt.Cleanups, binary string, noSandbox bool) (tab context.Context, closeBrowser func()) {
 	weaker := []chrome.Option{chrome.IgnoringCertificateErrors()}
 	if noSandbox {
 		weaker = append(weaker, chrome.WithoutSandbox())
 	}
 	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, chrome.Options(binary, pageWidth, appHeight, weaker...)...)
 	tab, closeTab := chromedp.NewContext(allocator)
-	return tab, func() {
+	closeBrowser = sync.OnceFunc(func() {
 		chrome.Close(tab)
 		closeTab()
 		stopAllocator()
+	})
+	// The browser starts here, so that no interrupt comes between its start and the note of how to close it: one that
+	// comes while it starts closes it once it has.
+	if err := steps.Make(func() (func(), error) {
+		_ = chromedp.Do(tab) // What fails, the first command of the tab says again.
+		return closeBrowser, nil
+	}); err != nil {
+		closeBrowser() // The run is ending: nothing was started.
 	}
+	return tab, closeBrowser
 }
 
 // pages is the tab of the browser and what the steps of the pictures do to it.

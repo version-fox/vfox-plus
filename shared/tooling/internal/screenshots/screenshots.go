@@ -37,6 +37,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/automation"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 // shooter captures the screen when a page has settled.
@@ -293,11 +294,25 @@ func Run(args []string) error {
 	if err != nil {
 		return err
 	}
-	demo := demoDirectory()
-	if err := makeDemoProjects(demo, demoMachines[officialMachine]); err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(demo) }()
+	// What the run makes is removed when it returns, and when a SIGINT or a SIGTERM interrupts it (see package interrupt):
+	// the application of the run that is going on and its sandbox, then the folders of the projects, which would else
+	// stop the next run.
+	return interrupt.Guard("screenshots", func(steps *interrupt.Cleanups) error {
+		demo := demoDirectory()
+		if err := steps.Make(func() (func(), error) {
+			if err := makeDemoProjects(demo, demoMachines[officialMachine]); err != nil {
+				return nil, err
+			}
+			return func() { _ = os.RemoveAll(demo) }, nil
+		}); err != nil {
+			return err
+		}
+		return takeRuns(steps, root, demo, outputDir, command)
+	})
+}
+
+// takeRuns takes the pictures of each of the runs, with the folders of the projects in demo.
+func takeRuns(steps *interrupt.Cleanups, root, demo, outputDir string, command []string) error {
 	releases := httptest.NewServer(http.HandlerFunc(latestVfox))
 	defer releases.Close()
 	sh, err := openScreen()
@@ -308,7 +323,7 @@ func Run(args []string) error {
 	for _, r := range runs {
 		env := append(slices.Clone(r.env), "VFOX_PLUS_E2E_VFOX_RELEASES="+releases.URL)
 		config := appsession.Config{Name: "screenshots", Command: command, Fixtures: appsession.FixturesDir(root), Env: env, Settings: r.settings,
-			FakeVfoxDirectory: filepath.Join(demo, "bin"), Setup: func(home string) ([]string, error) {
+			FakeVfoxDirectory: filepath.Join(demo, "bin"), Cleanup: steps.Add, Setup: func(home string) ([]string, error) {
 				if err := sh.link(home); err != nil {
 					return nil, err
 				}

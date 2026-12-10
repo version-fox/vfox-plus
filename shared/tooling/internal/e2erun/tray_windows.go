@@ -34,12 +34,12 @@ import (
 
 // runTray runs the application on the desktop of the runner, which has a taskbar and a notification
 // area of its own, so there is nothing to stand in for.
-func runTray(command []string) error {
+func runTray(command []string, run runner) error {
 	config, err := trayConfig(command)
 	if err != nil {
 		return err
 	}
-	return appsession.RunScenario(config, "tray", func(s *appsession.Session) { windowsTrayScenario(s, command[0]) })
+	return run(config, "tray", func(s *appsession.Session) { windowsTrayScenario(s, command[0]) })
 }
 
 // windowsTrayScenario is the application on Windows: the icon comes with the closing of the

@@ -31,7 +31,7 @@ import (
 
 // runReal runs the application against the real vfox (VFOX_PLUS_E2E_VFOX), with the
 // offline test plugin that a local server serves.
-func runReal(command []string) error {
+func runReal(command []string, run runner) error {
 	vfox := os.Getenv("VFOX_PLUS_E2E_VFOX")
 	if vfox == "" {
 		return errors.New("Set VFOX_PLUS_E2E_VFOX to the vfox executable.")
@@ -51,7 +51,7 @@ func runReal(command []string) error {
 	}
 	defer stop()
 	config := appsession.Config{Command: command, Vfox: vfox, Env: []string{"VFOX_PLUS_TEST_SERVER=" + server}}
-	return appsession.RunScenario(config, "real", func(s *appsession.Session) { realScenario(s, server, plugin) })
+	return run(config, "real", func(s *appsession.Session) { realScenario(s, server, plugin) })
 }
 
 // realScenario is the application against the real vfox: the plugin registry, the

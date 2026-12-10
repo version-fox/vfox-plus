@@ -527,7 +527,8 @@ set ([`mygo/installs_e2e.go`](../../../mygo/installs_e2e.go)); and installing vf
 ([`mygo/releases_e2e.go`](../../../mygo/releases_e2e.go)). The machine of every official plugin has SDKs of its
 own, which the plugins find, and `vfox doctor` has findings about it. The fake vfox and the folders of the projects
 of the pictures are in `vfox-plus-demo` in the temporary directory, so that the pictures show the same paths at
-every run; the command refuses to start while that folder is there already.
+every run; the command refuses to start while that folder is there already, and removes it when it ends, also when
+a Ctrl-C or a SIGTERM interrupts it.
 
 To take another picture, add a `c.shot(s, "name")` to the function of the run in
 `shared/tooling/internal/screenshots/screenshots.go` (`toolchainPages`, `settingsPages`, `installing`,

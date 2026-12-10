@@ -229,9 +229,12 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
 
   The container runs with `--rm`, so Docker removes it, and its exit code, once it has stopped: the check reads the
   code, which has to be 0, with `docker wait`, asked for before `docker stop`. What a run made is removed when it ends
-  or fails, and also when it is interrupted: a Ctrl-C (SIGINT) or a SIGTERM ends the application, removes the
-  container, the gateway program and the volume `vfox-plus-gateway-check-<pid>`, and ends the command with the status
-  130 or 143. A second Ctrl-C ends it at once.
+  or fails, and also when it is interrupted: a Ctrl-C (SIGINT) or a SIGTERM ends the application, also one that is
+  still starting, removes its sandbox, the container, the gateway program and the volume
+  `vfox-plus-gateway-check-<pid>`, and ends the command with the status 130 or 143. A second Ctrl-C ends it at once.
+  `web-check` and `gateway-shots` do the same, and close their headless Chrome as a person does, so that it leaves
+  nothing in the temporary directory; `vfxtool smoke-test` ends the application and the virtual display with its bus
+  daemon.
 
   The same job drives the web interface, which the unit tests of `mygo/web` drive on a fake DOM only, in the
   headless Chrome of the runner, with `vfxtool web-check`. It starts the end-to-end build with other devices allowed,
@@ -270,7 +273,9 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   exercise the real components, the state, process spawning, streaming, cancellation (a group of processes ends with `SIGTERM`),
   the settings file and vfox itself. `vfxtool measure` and `vfxtool screenshots` start the application
   the same way (see [How it is measured](memory.md#how-it-is-measured) and
-  [Screenshots](contributing.md#screenshots)). The build keeps the inspector of the native user
+  [Screenshots](contributing.md#screenshots)). A Ctrl-C or a SIGTERM that interrupts one of the three ends the
+  application and removes its sandbox, also while it starts, and the command exits with the status 130 or 143.
+  The build keeps the inspector of the native user
   interface, which the plugin needs and the release build leaves out; it is about 0.4 MB larger.
 
 ## How the user interface works

@@ -31,6 +31,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 const (
@@ -126,7 +128,10 @@ func Start(screen string, launchBus func() ([]byte, error)) (*Display, error) {
 	}
 	if launchBus == nil {
 		launchBus = func() ([]byte, error) {
-			return exec.Command("dbus-launch", "--sh-syntax").Output()
+			command := exec.Command("dbus-launch", "--sh-syntax")
+			// A Ctrl-C does not end it: it leaves the daemon running, and only what it prints says which that is.
+			interrupt.Shield(command)
+			return command.Output()
 		}
 	}
 	running, name, err := startServer(screen)
@@ -389,6 +394,9 @@ type Options struct {
 // test, including one that crashed immediately: the exit is observed through
 // Wait, because a `kill -0` probe alone cannot tell a live process from an
 // unreaped zombie.
+//
+// A SIGINT or a SIGTERM ends the application and stops the display, with its
+// bus daemon, before it ends the process (see package interrupt).
 func SmokeTest(executable string, opt Options) error {
 	if opt.Screen == "" {
 		opt.Screen = DefaultScreen
@@ -396,39 +404,56 @@ func SmokeTest(executable string, opt Options) error {
 	if opt.Timeout <= 0 {
 		opt.Timeout = DefaultTimeout
 	}
-	d, err := Start(opt.Screen, opt.LaunchBus)
-	if err != nil {
-		return err
-	}
-	defer d.Stop()
-	log, err := logWriter(opt.LogPath)
-	if err != nil {
-		return err
-	}
-	defer log.Close()
-	argv := append(append([]string{}, opt.Prefix...), executable)
-	argv = append(argv, opt.Args...)
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Env = append(os.Environ(), append(d.Environ(), opt.ExtraEnv...)...)
-	cmd.Stdout = log
-	cmd.Stderr = log
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	done := make(chan int, 1)
-	go func() {
-		done <- exitCode(cmd.Wait())
-	}()
-	select {
-	case code := <-done:
-		dumpLog(opt.LogPath)
-		return fmt.Errorf("vfox+ exited during startup (exit status %d)", code)
-	case <-time.After(opt.Timeout):
-	}
-	_ = cmd.Process.Kill()
-	<-done // Reap the killed process.
-	fmt.Println("vfox+ started: " + executable)
-	return nil
+	return interrupt.Guard("smoke-test", func(steps *interrupt.Cleanups) error {
+		var d *Display
+		if err := steps.Make(func() (func(), error) {
+			var err error
+			if d, err = Start(opt.Screen, opt.LaunchBus); err != nil {
+				return nil, err
+			}
+			return d.Stop, nil
+		}); err != nil {
+			return err
+		}
+		log, err := logWriter(opt.LogPath)
+		if err != nil {
+			return err
+		}
+		defer log.Close()
+		argv := append(append([]string{}, opt.Prefix...), executable)
+		argv = append(argv, opt.Args...)
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Env = append(os.Environ(), append(d.Environ(), opt.ExtraEnv...)...)
+		cmd.Stdout = log
+		cmd.Stderr = log
+		// done gets the exit of the application, and reaped is closed once it has been reaped.
+		done, reaped := make(chan int, 1), make(chan struct{})
+		if err := steps.Make(func() (func(), error) {
+			if err := cmd.Start(); err != nil {
+				return nil, err
+			}
+			go func() {
+				done <- exitCode(cmd.Wait())
+				close(reaped)
+			}()
+			return func() {
+				_ = cmd.Process.Kill()
+				<-reaped
+			}, nil
+		}); err != nil {
+			return err
+		}
+		select {
+		case code := <-done:
+			dumpLog(opt.LogPath)
+			return fmt.Errorf("vfox+ exited during startup (exit status %d)", code)
+		case <-time.After(opt.Timeout):
+		}
+		_ = cmd.Process.Kill()
+		<-done // Reap the killed process.
+		fmt.Println("vfox+ started: " + executable)
+		return nil
+	})
 }
 
 // dumpLog prints a collected application log for a failed smoke test.

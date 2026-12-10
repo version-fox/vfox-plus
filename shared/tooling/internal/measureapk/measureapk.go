@@ -53,8 +53,10 @@
 // it up, clears its data and restores the backup, where the app has to ask to pair again (see restore.go).
 //
 // It acts on the one emulator that adb lists, and on another device only where --device names it, every command of adb
-// naming the device; what it switches of the system (the WiFi and the mobile data, the theme, the weight of the text) is put
-// back as it was when the run ends, also when it fails (see device.go).
+// naming the device; what it switches of the system (the WiFi and the mobile data, the theme, the weight of the text,
+// backups) is put back as it was when the run ends, also when it fails, and when a SIGINT or a SIGTERM interrupts it,
+// which then ends it with the status of the signal. A device that adb reaches over the network keeps its WiFi (see
+// device.go).
 //
 // The screens are read from the accessibility tree (uiautomator dump): the native UI of the app
 // exposes its elements with their labels and bounds (mygo's SurfaceWindow, the accessibility
@@ -76,8 +78,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/phonelink"
 )
 
@@ -307,10 +312,19 @@ type session struct {
 	sleep   func(time.Duration)
 	now     func() time.Time
 	log     io.Writer
-	// undos put back what the run changed of the device (see putBack), and themeNoted says that the theme of the
+	// serial names the device that adb acts on (adb -s); it is "" for the device of a test.
+	serial string
+	// changes are how to put back what the run changed of the device (see putBack), and restoring keeps the putting back
+	// of one apart from another, which an interrupted run does while the run goes on. themeNoted says that the theme of the
 	// system is among them.
-	undos      []func() error
+	restoring  sync.Mutex
+	changes    []*change
 	themeNoted bool
+	// held keeps the commands of the run apart from stop, which sets stopped: the run then runs nothing more on the
+	// device, which stop is putting back. direct is adb as stop and the putting back run it, once hold has set the gate.
+	held    sync.Mutex
+	stopped atomic.Bool
+	direct  func(args ...string) ([]byte, error)
 }
 
 // Run implements `measure-apk`: see the package documentation for what it measures.
@@ -331,10 +345,10 @@ func Run(args []string) error {
 	checkMap := flags.Bool("check-map-tap", false, "tap the project payments-api of the machine profiles on the map of what is in use, and fail unless its page opens (needs --pair-link-file)")
 	checkRecreation := flags.Bool("check-back-after-recreation", false, "have Android make the activity again on the registry of the plugins, with the bold text of the accessibility, and fail unless the registry still shows and the key back leads to the toolchain with the app in front (needs --pair-link-file)")
 	checkRestore := flags.Bool("check-restore", false, "start the paired app again, which has to be paired still, back it up, clear its data and restore the backup, and fail unless the app then asks to pair again (needs --pair-link-file)")
-	mobileNetwork := flags.Bool("mobile-network", false, "keep the device to its mobile network for the paired session, where it reaches the computer of the link without its WiFi (needs --pair-link-file)")
+	mobileNetwork := flags.Bool("mobile-network", false, "keep the device to its mobile network for the paired session, where it reaches the computer of the link without its WiFi (needs --pair-link-file); a device that adb reaches over the network keeps its WiFi")
 	checkInput := flags.Bool("check-input-type", false, "read what the field of the pairing link asks of the keyboard, and fail unless it is the keyboard of addresses, with no capitalization and no corrections (needs --pair-link-file)")
 	aapt2 := flags.String("aapt2", "", "the aapt2 of the build tools (default: the newest in ANDROID_HOME, or the one on the PATH)")
-	device := flags.String("device", "", "the serial of the device to act on, as `adb devices` lists it (default: the one emulator that adb lists); a device that is not an emulator is used only when it is named, as the run installs the app over the one there, can clear its data, and turns off its WiFi and changes its theme for a while")
+	device := flags.String("device", "", "the serial of the device to act on, as `adb devices` lists it (default: the one emulator that adb lists); a device that is not an emulator is used only when it is named, as the run installs the app over the one there, can clear its data, and turns off its WiFi (not where adb reaches it over the network) and changes its theme for a while")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -386,8 +400,9 @@ func Run(args []string) error {
 	fmt.Fprintf(os.Stderr, "measure-apk: the device is %s\n", serial)
 	// Every command names the device: another one that is attached meanwhile is not the one that the run acts on.
 	pinned := func(args ...string) ([]byte, error) { return runAdbOn(serial, args...) }
-	s := &session{adb: pinned, badging: readBadging, connect: connectComputer, sleep: time.Sleep, now: time.Now, log: os.Stderr}
-	return s.measure(c)
+	s := &session{adb: pinned, serial: serial, badging: readBadging, connect: connectComputer, sleep: time.Sleep, now: time.Now,
+		log: os.Stderr}
+	return s.run(c)
 }
 
 // connectComputer pairs with the end-to-end build of the desktop application whose loopback link is in the file
@@ -711,10 +726,11 @@ func (s *session) paired(c config, pkg, activity string, links *pairingLinks) (e
 }
 
 // keepToMobileNetwork has the device use its mobile network alone, where it reaches the computer of the link without
-// its WiFi, and leaves the WiFi where it does not. The WiFi that the emulator plays drops every few seconds on some
-// emulators of CI, and each switch between it and the mobile network breaks the connections of the app, as in a run
-// whose pairing lost its connection after the button of the trust. The cold starts come before, on the network that the
-// device starts with, as in the runs of main that the memory report compares them with.
+// its WiFi, and leaves the WiFi where it does not, and on a device that adb reaches over the network, whose connection
+// turning the WiFi off would end. The WiFi that the emulator plays drops every few seconds on some emulators of CI, and
+// each switch between it and the mobile network breaks the connections of the app, as in a run whose pairing lost its
+// connection after the button of the trust. The cold starts come before, on the network that the device starts with, as
+// in the runs of main that the memory report compares them with.
 //
 // The commands that switch the networks are given again where they fail: the telephony service of a slow emulator is
 // away while the system starts its process again, which did not answer, and `svc data` then finds no service "phone".
@@ -722,6 +738,11 @@ func (s *session) keepToMobileNetwork(link string) error {
 	host, _, ok := addressOf(link)
 	if !ok {
 		return errors.New("--mobile-network: the pairing link names no host that the device can be asked to reach")
+	}
+	if reachedOverNetwork(s.serial) {
+		fmt.Fprintf(s.log, "--mobile-network: adb reaches %s over the network, which turning its WiFi off would end, and the run could "+
+			"not turn it on again: the WiFi stays\n", s.serial)
+		return nil
 	}
 	// The WiFi and the mobile data are put back as they were at the end of the run (see putBack).
 	s.rememberNetworks()
@@ -1310,6 +1331,9 @@ func runAdbOn(serial string, args ...string) ([]byte, error) {
 		full = append([]string{"-s", serial}, args...)
 	}
 	command := exec.CommandContext(ctx, "adb", full...)
+	// A Ctrl-C does not end a command that is changing the device, whose change the interrupted run puts back once it
+	// has ended (see device.go).
+	interrupt.Shield(command)
 	command.Stdout = &stdout
 	command.Stderr = &stderr
 	// What adb started may hold the pipes of its output after adb is killed.

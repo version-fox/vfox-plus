@@ -70,6 +70,7 @@ func TestParseBusPID(t *testing.T) {
 //	FAKE_XVFB_EXIT          it ends at once with this status, after printing FAKE_XVFB_SAY to its error output
 //	FAKE_XVFB_IGNORE_TERM   it does not end when it is asked to
 //	FAKE_BUS_NO_ADDRESS     dbus-launch leaves its daemon running and prints no address
+//	FAKE_BUS_DELAY          seconds that dbus-launch takes to print, once its daemon is up
 const (
 	fakeXvfb = `#!/bin/sh
 echo "Xvfb $*" >> "$FAKE_LOG"
@@ -95,8 +96,11 @@ while :; do sleep 0.05; done
 echo "dbus-launch $*" >> "$FAKE_LOG"
 up="$FAKE_DIR/bus.$$.up"
 ( trap 'echo "bus ended" >> "$FAKE_LOG"; exit 0' TERM; : > "$up"; while :; do sleep 0.05; done ) >/dev/null 2>&1 </dev/null &
+echo "$!" > "$FAKE_DIR/bus.pid"
 waited=0
 while [ ! -e "$up" ] && [ $waited -lt 1000 ]; do sleep 0.01; waited=$((waited + 1)); done
+echo "bus up" >> "$FAKE_LOG"
+sleep "${FAKE_BUS_DELAY:-0}"
 [ -n "$FAKE_BUS_NO_ADDRESS" ] || echo "DBUS_SESSION_BUS_ADDRESS='unix:path=/fake/bus,guid=1';"
 echo "export DBUS_SESSION_BUS_ADDRESS;"
 echo "DBUS_SESSION_BUS_PID=$!;"

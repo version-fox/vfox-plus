@@ -45,6 +45,7 @@ import (
 	"time"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 const usage = "Usage: gateway-check (--image NAME | --binary FILE) <application command...>"
@@ -62,14 +63,14 @@ func Run(args []string) error {
 	if (*imageFlag == "") == (*binaryFlag == "") || len(command) == 0 {
 		return errors.New(usage)
 	}
-	// What the run makes is removed when it returns, and when a SIGINT or a SIGTERM interrupts it (interrupt.go): the
-	// application first, then the gateway, its container and its volume, then the directory.
-	return guarded("gateway-check", func(steps *cleanups) error {
+	// What the run makes is removed when it returns, and when a SIGINT or a SIGTERM interrupts it (see package interrupt):
+	// the application first, then the gateway, its container and its volume, then the directory.
+	return interrupt.Guard("gateway-check", func(steps *interrupt.Cleanups) error {
 		dir, err := os.MkdirTemp("", "vfox-plus-gateway-check-")
 		if err != nil {
 			return err
 		}
-		steps.add(func() { _ = os.RemoveAll(dir) })
+		steps.Add(func() { _ = os.RemoveAll(dir) })
 
 		var gateways program
 		if *imageFlag != "" {
@@ -81,7 +82,7 @@ func Run(args []string) error {
 			}
 			gateways = &binary{path: path, home: filepath.Join(dir, "gateway-home")}
 		}
-		steps.add(gateways.cleanup)
+		steps.Add(gateways.cleanup)
 
 		root, err := appsession.FindRepoRoot()
 		if err != nil {
@@ -97,10 +98,9 @@ func Run(args []string) error {
 			// The settings that a person switches on: other devices, on a port of their own.
 			Settings: map[string]any{"webRemote": true, "webPort": port},
 			Env:      []string{"VFOX_PLUS_E2E_LINK=" + check.linkFile},
-		}, "gateway", func(s *appsession.Session) {
-			steps.add(s.Close)
-			check.scenario(s)
-		})
+			// Ends the application also where the run is interrupted while it starts.
+			Cleanup: steps.Add,
+		}, "gateway", check.scenario)
 	})
 }
 

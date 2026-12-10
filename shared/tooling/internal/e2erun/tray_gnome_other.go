@@ -19,6 +19,6 @@ package e2erun
 import "errors"
 
 // runTrayGnome has no shell to run on: GNOME runs on Linux.
-func runTrayGnome([]string) error {
+func runTrayGnome([]string, runner) error {
 	return errors.New("the GNOME scenario runs on Linux")
 }

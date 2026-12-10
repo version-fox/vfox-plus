@@ -20,7 +20,7 @@ import (
 
 // runPython runs the application against the fake vfox of a machine that has Python
 // installed next to the others of the profiles (VFOX_PLUS_FAKE_INVENTORY=python).
-func runPython(command []string) error {
+func runPython(command []string, run runner) error {
 	root, err := appsession.FindRepoRoot()
 	if err != nil {
 		return err
@@ -30,7 +30,7 @@ func runPython(command []string) error {
 		Fixtures: appsession.FixturesDir(root),
 		Env:      []string{"VFOX_PLUS_FAKE_INVENTORY=python"},
 	}
-	return appsession.RunScenario(config, "python", pythonScenario)
+	return run(config, "python", pythonScenario)
 }
 
 // pythonScenario is the application on that machine: the options of Python, where the

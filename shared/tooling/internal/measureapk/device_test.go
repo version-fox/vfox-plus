@@ -213,19 +213,114 @@ func TestTheRunPutsTheWeightOfTheTextBackAsItWas(t *testing.T) {
 
 // What cannot be put back fails the run, after what was done, and says so; the rest is put back all the same.
 func TestWhatCannotBePutBackIsSaid(t *testing.T) {
-	s := &session{log: os.Stderr}
 	var order []string
-	s.onRestore(func() error { order = append(order, "first"); return nil })
-	s.onRestore(func() error { order = append(order, "second"); return errors.New("the device has gone") })
-	s.onRestore(func() error { order = append(order, "third"); return nil })
+	s := &session{log: os.Stderr, adb: func(args ...string) ([]byte, error) {
+		order = append(order, args[0])
+		switch args[0] {
+		case "second":
+			return nil, errors.New("the device has gone")
+		case "fourth":
+			return []byte("it did nothing"), nil
+		}
+		return []byte("done"), nil
+	}}
+	s.onRestore(change{args: []string{"first"}})
+	s.onRestore(change{args: []string{"second"}})
+	s.onRestore(change{args: []string{"third"}, want: "done"})
+	s.onRestore(change{args: []string{"fourth"}, want: "done"})
+	early := s.onRestore(change{args: []string{"early"}})
+	// A change that is put back before the end of the run is put back once.
+	if err := early(); err != nil {
+		t.Errorf("early = %v", err)
+	}
+	if err := early(); err != nil {
+		t.Errorf("early, again = %v", err)
+	}
 	err := s.putBack()
-	if err == nil || !strings.Contains(err.Error(), "putting the device back as it was: the device has gone") {
+	if err == nil || !strings.Contains(err.Error(), "putting the device back as it was: the device has gone") ||
+		!strings.Contains(err.Error(), "putting the device back as it was: fourth: it did nothing") {
 		t.Errorf("putBack = %v", err)
 	}
-	if !slices.Equal(order, []string{"third", "second", "first"}) {
-		t.Errorf("put back in the order %v, want the last change first", order)
+	if !slices.Equal(order, []string{"early", "fourth", "third", "second", "first"}) {
+		t.Errorf("put back in the order %v, want the last change first, and each once", order)
 	}
-	if err := s.putBack(); err != nil || len(order) != 3 {
+	if err := s.putBack(); err != nil || len(order) != 5 {
 		t.Errorf("what was put back is put back again: %v, %v", err, order)
+	}
+}
+
+// A phone that adb reaches over the network is not taken off its WiFi: that ends the connection of adb, and the run could
+// not turn it on again.
+func TestTheWiFiOfADeviceReachedOverTheNetworkStaysOn(t *testing.T) {
+	for _, serial := range []string{
+		"192.168.1.5:5555", "[fd00::1]:37099", "pixel.local:5555", "127.0.0.1:5555",
+		"adb-R58M123ABC-x1y2z3._adb-tls-connect._tcp", "adb-R58M123ABC-x1y2z3._adb-tls-connect._tcp.", "adb-R58M123ABC._adb._tcp",
+	} {
+		dir := t.TempDir()
+		link := filepath.Join(dir, "link.txt")
+		if err := os.WriteFile(link, []byte("https://10.0.2.2:8443/auth/connect/tok123\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		settings := map[string]string{"global wifi_on": "1", "global mobile_data": "0"}
+		d := &fakeDevice{screens: []string{confirmScreen, tabsScreen}, settings: settings,
+			logs: []string{"", pairedLogText("10.0.2.2", "AA:BB"), pairedLogText("10.0.2.2", "AA:BB")}}
+		s := d.session()
+		s.serial = serial
+		var said strings.Builder
+		s.log = &said
+		c := config{apk: "phone.apk", outputDir: dir, pairLinkFile: link, shots: filepath.Join(dir, "shots"), aapt2: "aapt2", mobileNetwork: true}
+		if err := s.measure(c); err != nil {
+			t.Fatalf("%s: %v", serial, err)
+		}
+		for _, command := range d.commands {
+			if strings.HasPrefix(command, "shell svc ") {
+				t.Errorf("%s: the run switched a network of the device: %q", serial, command)
+			}
+		}
+		if !strings.Contains(said.String(), "adb reaches "+serial+" over the network") || !strings.Contains(said.String(), "the WiFi stays") {
+			t.Errorf("%s: the run did not say why the WiFi stays: %q", serial, said.String())
+		}
+		if settings["global wifi_on"] != "1" || settings["global mobile_data"] != "0" {
+			t.Errorf("%s: the device is %v after the run", serial, settings)
+		}
+	}
+	// An emulator, and a phone on its cable, have no network between them and adb that the WiFi carries.
+	for _, serial := range []string{"emulator-5554", "R58M123ABC", "0123456789ABCDEF", ""} {
+		if reachedOverNetwork(serial) {
+			t.Errorf("%q is said to be reached over the network", serial)
+		}
+	}
+}
+
+// The wireless debugging of a phone is on its WiFi: turning that off ended adb's connection, so that every command after
+// it failed, the one that turns the WiFi on again too, and the phone was left without its WiFi.
+func TestAWirelessPhoneKeepsAnAdbThatCanPutItBack(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "link.txt")
+	if err := os.WriteFile(link, []byte("https://192.168.1.20:8443/auth/connect/tok123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings := map[string]string{"global wifi_on": "1", "global mobile_data": "1"}
+	d := &fakeDevice{screens: []string{confirmScreen, tabsScreen}, settings: settings,
+		logs: []string{"", pairedLogText("192.168.1.20", "AA:BB"), pairedLogText("192.168.1.20", "AA:BB")}}
+	s := d.session()
+	s.serial = "192.168.1.50:5555"
+	adb, cut := s.adb, false
+	s.adb = func(args ...string) ([]byte, error) {
+		if cut {
+			return nil, errors.New("adb: device '192.168.1.50:5555' not found")
+		}
+		out, err := adb(args...)
+		if strings.Join(args, " ") == "shell svc wifi disable" {
+			cut = true
+		}
+		return out, err
+	}
+	c := config{apk: "phone.apk", outputDir: dir, pairLinkFile: link, shots: filepath.Join(dir, "shots"), aapt2: "aapt2", mobileNetwork: true}
+	if err := s.measure(c); err != nil {
+		t.Errorf("measure = %v", err)
+	}
+	if settings["global wifi_on"] != "1" {
+		t.Errorf("the phone is left with its WiFi %q", settings["global wifi_on"])
 	}
 }

@@ -49,6 +49,14 @@ func TestMain(m *testing.M) {
 		interruptedRun()
 		return
 	}
+	if command := os.Getenv(interruptedCommandEnv); command != "" {
+		interruptedCommand(command)
+		return
+	}
+	if browser := os.Getenv(interruptedBrowserEnv); browser != "" {
+		interruptedBrowser(browser)
+		return
+	}
 	os.Exit(m.Run())
 }
 

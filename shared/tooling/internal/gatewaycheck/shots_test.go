@@ -33,6 +33,7 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 func TestTheShotsNeedTheProgramTheDirectoryAndTheApplication(t *testing.T) {
@@ -118,7 +119,7 @@ func tab(t *testing.T) *pages {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
 	// The tests open pages of their own, on computers (CI, containers) that may not let Chrome have its sandbox.
-	page, closeBrowser := openBrowser(ctx, binary, true)
+	page, closeBrowser := openBrowser(ctx, &interrupt.Cleanups{}, binary, true)
 	t.Cleanup(closeBrowser)
 	return &pages{tab: page, base: server.URL, dir: t.TempDir(), wait: 300 * time.Millisecond}
 }
@@ -137,7 +138,7 @@ func TestTheBrowserOfThePicturesTakesTheCertificateOfTheGatewayAndKeepsItsSandbo
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		page, closeBrowser := openBrowser(ctx, binary, noSandbox)
+		page, closeBrowser := openBrowser(ctx, &interrupt.Cleanups{}, binary, noSandbox)
 		err := chromedp.Do(page)
 		closeBrowser()
 		cancel()
@@ -185,7 +186,7 @@ func TestTheBrowserOfThePicturesLeavesNothingInTheTemporaryDirectory(t *testing.
 	temporary := ownTemporaryDirectory(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	page, closeBrowser := openBrowser(ctx, binary, true)
+	page, closeBrowser := openBrowser(ctx, &interrupt.Cleanups{}, binary, true)
 	err = chromedp.Do(page, chromedp.Navigate("about:blank"))
 	closeBrowser()
 	if err != nil {

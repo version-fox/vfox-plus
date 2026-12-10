@@ -41,6 +41,7 @@ import (
 	"unicode"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/display"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 const usage = "Usage: runtask <task>"
@@ -837,7 +838,10 @@ func testerHead() []string {
 // as tester, like the settings daemon above.
 func dbusLauncher() func() ([]byte, error) {
 	return func() ([]byte, error) {
-		return testerCommand("dbus-launch", "--sh-syntax").Output()
+		command := testerCommand("dbus-launch", "--sh-syntax")
+		// As display.Start does: a Ctrl-C does not end it before it has said which daemon it leaves.
+		interrupt.Shield(command)
+		return command.Output()
 	}
 }
 

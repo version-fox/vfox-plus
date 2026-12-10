@@ -391,9 +391,9 @@ vfxtool measure-apk --apk APK --output DIR --screenshot DIR/first.png \
   --loopback-link-file LOOPBACK --link-host 10.0.2.2 --pair-link-file LINK --shots DIR/shots --mobile-network
 ```
 
-工具一开始就经回环服务器与那台电脑配对，并把它向电脑要到的每个配对链接写进 `LINK`。不带 `--loopback-link-file` 时，`--pair-link-file` 指向一个装着事先生成好的配对链接的文件（比如 `vfxtool phone-link` 写出的），它只能用一次、五分钟内有效。带 `--mobile-network` 时，配对会话里设备只用它的移动网络（前提是不用 WiFi 也连得上电脑），因为某些模拟器的 WiFi 每隔几秒就掉线；冷启动仍在设备起始的网络上进行。
+工具一开始就经回环服务器与那台电脑配对，并把它向电脑要到的每个配对链接写进 `LINK`。不带 `--loopback-link-file` 时，`--pair-link-file` 指向一个装着事先生成好的配对链接的文件（比如 `vfxtool phone-link` 写出的），它只能用一次、五分钟内有效。带 `--mobile-network` 时，配对会话里设备只用它的移动网络（前提是不用 WiFi 也连得上电脑），因为某些模拟器的 WiFi 每隔几秒就掉线；冷启动仍在设备起始的网络上进行。adb 经网络连上的设备（比如开了无线调试的手机）保留 WiFi，因为 adb 的连接要靠它。
 
-工具作用于 `adb devices` 列出的唯一一台模拟器，并在每条 adb 命令里点名它，这样运行中途接上的设备不会被它改动；别的设备（包括手机）只有用 `--device SERIAL` 点名时才用。一次运行切换的系统状态——WiFi 与移动数据（`--mobile-network`）、主题（`--pictures`）与文字粗细（`--check-back-after-recreation`）——在第一次改动前读出，运行结束时恢复原样，运行失败时也一样。
+工具作用于 `adb devices` 列出的唯一一台模拟器，并在每条 adb 命令里点名它，这样运行中途接上的设备不会被它改动；别的设备（包括手机）只有用 `--device SERIAL` 点名时才用。一次运行切换的系统状态——WiFi 与移动数据（`--mobile-network`）、主题（`--pictures`）、文字粗细（`--check-back-after-recreation`）与备份（`--check-restore`）——在第一次改动前读出，运行结束时恢复原样，运行失败时，以及被 Ctrl-C 或 SIGTERM 中断时（以 130 或 143 的状态退出）也一样。
 
 加上 `--pictures DIR`，一次运行还会在配对会话里拍下手机端 App 指南用的图，其中要打开页面的那些在读完配对行之后拍（见[截图](contributing.md#截图)）。
 

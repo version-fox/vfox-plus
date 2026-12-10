@@ -318,7 +318,7 @@ CI 不拍这些图，而各场景要等页面上写着的东西：通知列表�
 见 [`mygo/installs_e2e.go`](../../../mygo/installs_e2e.go)）；安装 vfox 时从 `VFOX_PLUS_E2E_VFOX_RELEASES` 给出的地址读取发布信息，未设置时
 不读取任何地方（[`mygo/releases_e2e.go`](../../../mygo/releases_e2e.go)）。装满官方插件的机器也有自带的 SDK，插件能找到它们，
 `vfox doctor` 对它们有检查项。图里的假 vfox 与项目文件夹放在临时目录下的 `vfox-plus-demo` 里，所以每次运行图里显示的路径都一样；
-这个文件夹已经存在时，命令拒绝启动。
+这个文件夹已经存在时，命令拒绝启动；运行结束时（被 Ctrl-C 或 SIGTERM 中断时也一样）删除它。
 
 要多拍一张，就在 `shared/tooling/internal/screenshots/screenshots.go` 里该运行的函数
 （`toolchainPages`、`settingsPages`、`installing`、`projects`、`findings`、`installingVfox`、`environments`、`profiles`、`pythonPages`、`compactPages`、`compactProfiles` 或 `webInterface`）加一句

@@ -22,7 +22,7 @@ import (
 
 // runPlugins runs the application against the fake vfox of a machine that has Erlang/OTP, clang and etcd
 // installed, and whose plugins are the ones of the profiles (VFOX_PLUS_FAKE_INVENTORY=plugins).
-func runPlugins(command []string) error {
+func runPlugins(command []string, run runner) error {
 	root, err := appsession.FindRepoRoot()
 	if err != nil {
 		return err
@@ -32,7 +32,7 @@ func runPlugins(command []string) error {
 		Fixtures: appsession.FixturesDir(root),
 		Env:      []string{"VFOX_PLUS_FAKE_INVENTORY=plugins"},
 	}
-	return appsession.RunScenario(config, "plugins", pluginsScenario)
+	return run(config, "plugins", pluginsScenario)
 }
 
 // profilePlugins are the plugins whose pages the scenario opens, with the description that their captured plugin

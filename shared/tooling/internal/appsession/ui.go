@@ -247,10 +247,12 @@ func (s *Session) pressWhere(description string, match func(automation.Tree, aut
 	s.Fail("press %s: %v", description, lastErr)
 }
 
-// isPressable reports whether the element is a button, or an item of a list that
-// can be pressed, as a row that holds buttons is.
+// isPressable reports whether the element is a button, or one that holds what it says and
+// can be pressed: an item of a list, as a row that holds buttons is, or a group, as the
+// task dock is. Where no other task runs or waits, the dock is the only thing that says
+// that a task failed: no snack bar says it again.
 func isPressable(n automation.Node) bool {
-	return n.Role == "button" || n.Role == "listItem" && n.CanDo(automation.Press)
+	return n.Role == "button" || (n.Role == "listItem" || n.Role == "group") && n.CanDo(automation.Press)
 }
 
 // isButton reports whether the element is called name and is pressed as a button is. So

@@ -17,6 +17,7 @@ package gatewaycheck
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -27,6 +28,10 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/chromedp/chromedp"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 // interruptedRunEnv makes the test program a run of gateway-check that has started its container, against the fake
@@ -34,9 +39,9 @@ import (
 const interruptedRunEnv = "GATEWAYCHECK_INTERRUPTED_RUN"
 
 func interruptedRun() {
-	err := guarded("gateway-check", func(steps *cleanups) error {
+	err := interrupt.Guard("gateway-check", func(steps *interrupt.Cleanups) error {
 		gateways := newImage("vfox-plus-gateway:ci")
-		steps.add(gateways.cleanup)
+		steps.Add(gateways.cleanup)
 		if _, err := gateways.start(); err != nil {
 			return err
 		}
@@ -48,38 +53,51 @@ func interruptedRun() {
 	os.Exit(1)
 }
 
-func TestTheCleanupsRunOnceTheLastFirst(t *testing.T) {
-	var ran []string
-	steps := &cleanups{}
-	steps.add(func() { ran = append(ran, "directory") })
-	steps.add(func() { ran = append(ran, "gateway") })
-	steps.add(func() { ran = append(ran, "application") })
-	steps.run()
-	steps.run()
-	if strings.Join(ran, ",") != "application,gateway,directory" {
-		t.Errorf("the steps ran as %q", ran)
-	}
-	// A step that comes after the cleanup, as what a scenario starts while the run is interrupted, runs at once.
-	steps.add(func() { ran = append(ran, "late") })
-	if ran[len(ran)-1] != "late" {
-		t.Errorf("a step that came late did not run: %q", ran)
-	}
+// interruptedCommandEnv makes the test program the command of vfxtool that it names, with its arguments, for the tests
+// that interrupt one while its application starts.
+const interruptedCommandEnv = "GATEWAYCHECK_INTERRUPTED_COMMAND"
+
+func interruptedCommand(name string) {
+	commands := map[string]func([]string) error{"gateway-check": Run, "web-check": Web, "gateway-shots": Shots}
+	fmt.Fprintln(os.Stderr, commands[name](os.Args[1:]))
+	os.Exit(1)
+}
+
+// interruptedBrowserEnv makes the test program a run that opens the Chrome that it names, as web-check and gateway-shots
+// do, and waits to be interrupted.
+const interruptedBrowserEnv = "GATEWAYCHECK_INTERRUPTED_BROWSER"
+
+func interruptedBrowser(binary string) {
+	err := interrupt.Guard("web-check", func(steps *interrupt.Cleanups) error {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		tab, closeBrowser := openBrowser(ctx, steps, binary, true)
+		defer closeBrowser()
+		if err := chromedp.Do(tab, chromedp.Navigate("about:blank")); err != nil {
+			return err
+		}
+		fmt.Println("started")
+		time.Sleep(time.Minute)
+		return errors.New("the run was not interrupted")
+	})
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(1)
 }
 
 func TestARunThatFailsRemovesWhatItMade(t *testing.T) {
 	calls := fakeDocker(t)
 	var volume string
-	err := guarded("gateway-check", func(steps *cleanups) error {
+	err := interrupt.Guard("gateway-check", func(steps *interrupt.Cleanups) error {
 		gateways := newImage("img")
 		volume = gateways.volume
-		steps.add(gateways.cleanup)
+		steps.Add(gateways.cleanup)
 		if _, err := gateways.start(); err != nil {
 			return err
 		}
 		return errors.New("the scenario failed")
 	})
 	if err == nil || err.Error() != "the scenario failed" {
-		t.Errorf("guarded = %v, want the error of the run", err)
+		t.Errorf("Guard = %v, want the error of the run", err)
 	}
 	all := callsOf(t, calls)
 	if tail := all[len(all)-2:]; tail[0] != "rm --force c0ffee0123456789" || tail[1] != "volume rm --force "+volume {

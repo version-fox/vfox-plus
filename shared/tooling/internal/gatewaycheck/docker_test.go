@@ -31,7 +31,11 @@ import (
 //
 // Its docker stop fails unless docker wait was asked first: a container that runs with --rm is gone, and its exit
 // code with it, once it has stopped. Its docker volume rm says that the volume is in use the first
-// FAKE_DOCKER_VOLUME_BUSY times, as Docker does while it removes a container that used it.
+// FAKE_DOCKER_VOLUME_BUSY times, as Docker does while it removes a container that used it. With FAKE_DOCKER_DELAY, a
+// command named by it ("volume create 1", "run 1") makes its volume or container only after that many seconds, as the
+// daemon of Docker does, which goes on with what it was asked when the client is ended. What it made is a file beside the
+// calls until docker volume rm or docker rm removes it; one named ".asked" says that the command is under way, and
+// one named ".made" that the daemon is done.
 func fakeDocker(t *testing.T) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -46,9 +50,19 @@ if [ "$FAKE_DOCKER_FAIL" = "$1" ] || [ "$FAKE_DOCKER_FAIL" = "$1 $2" ]; then
   echo "docker said no to $1" >&2
   exit 1
 fi
+slow() {
+  case "$FAKE_DOCKER_DELAY" in
+    "$1 "*)
+      # The daemon: a Ctrl-C does not reach it, as a background command of a script ignores it.
+      ( sleep "${FAKE_DOCKER_DELAY##* }"; : > "$FAKE_DOCKER_CALLS.$2"; : > "$FAKE_DOCKER_CALLS.$2.made" ) </dev/null >/dev/null 2>&1 &
+      : > "$FAKE_DOCKER_CALLS.$2.asked"
+      wait $! ;;
+  esac
+}
 case "$1" in
   volume)
-    [ "$2" = create ] && echo "$3"
+    if [ "$2" = create ]; then slow "volume create" volume; echo "$3"; fi
+    if [ "$2" = rm ]; then rm -f "$FAKE_DOCKER_CALLS.volume"; fi
     if [ "$2" = rm ]; then
       busy=$(cat "$FAKE_DOCKER_CALLS.busy" 2>/dev/null || echo 0)
       if [ "$busy" -lt "${FAKE_DOCKER_VOLUME_BUSY:-0}" ]; then
@@ -57,7 +71,8 @@ case "$1" in
         exit 1
       fi
     fi ;;
-  run) echo "c0ffee0123456789" ;;
+  run) slow run container; echo "c0ffee0123456789" ;;
+  rm) rm -f "$FAKE_DOCKER_CALLS.container" ;;
   port) echo "${FAKE_DOCKER_PORT:-127.0.0.1:49153}" ;;
   logs) echo "from stdout"; echo "from stderr" >&2 ;;
   wait) echo "${FAKE_DOCKER_EXIT:-0}" ;;
@@ -115,7 +130,7 @@ func TestAContainerIsRunWithAVolumeAHostNameAndAPortOnTheLoopback(t *testing.T) 
 	}
 	for _, want := range []string{
 		// --rm: Docker removes a container that has stopped, also one that no run is left to remove.
-		"--detach", "--rm", "--publish 127.0.0.1::8080", "--add-host host.docker.internal:host-gateway",
+		"--detach", "--rm", "--name " + program.volume + "-1", "--publish 127.0.0.1::8080", "--add-host host.docker.internal:host-gateway",
 		"--volume " + program.volume + ":/home/vfoxplus/.config/vfox-plus-gateway",
 	} {
 		if !strings.Contains(run, want) {
@@ -293,6 +308,10 @@ func TestWhatDockerCannotDoIsSaid(t *testing.T) {
 	failing := newImage("no-such-image")
 	if _, err := failing.start(); err == nil || !strings.Contains(err.Error(), "docker said no to run") {
 		t.Errorf("an image that cannot run: %v", err)
+	}
+	// A container that Docker made all the same, without saying its ID, is removed by its name.
+	if got := callsOf(t, calls); got[len(got)-1] != "rm --force "+failing.volume+"-1" {
+		t.Errorf("after a run that failed, Docker was asked %q, want the container removed by its name", got[len(got)-1])
 	}
 	failing.cleanup()
 	last := callsOf(t, calls)

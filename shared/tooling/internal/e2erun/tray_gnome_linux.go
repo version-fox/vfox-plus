@@ -36,7 +36,7 @@ import (
 // entry: send the event of a click to the application.
 
 // runTrayGnome runs the scenario against the shell that the session of the process has.
-func runTrayGnome(command []string) error {
+func runTrayGnome(command []string, run runner) error {
 	config, err := trayConfig(command)
 	if err != nil {
 		return err
@@ -52,7 +52,7 @@ func runTrayGnome(command []string) error {
 		return err
 	}
 	defer func() { _ = shell.Close() }()
-	return appsession.RunScenario(config, "tray-gnome", func(s *appsession.Session) { gnomeScenario(s, host, shellOf{shell}) })
+	return run(config, "tray-gnome", func(s *appsession.Session) { gnomeScenario(s, host, shellOf{shell}) })
 }
 
 // shellOf asks the shell about itself, which it answers in unsafe mode: org.gnome.Shell.Eval runs a
