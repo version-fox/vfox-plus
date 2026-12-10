@@ -154,8 +154,10 @@ for tool in \
   "platform-tools/adb"; do
   runuser -u vscode -- test -x "$ANDROID_HOME/$tool" || { echo "vscode cannot run $ANDROID_HOME/$tool" >&2; exit 1; }
 done
-runuser -u vscode -- test -w "$ANDROID_HOME/platforms" || { echo "vscode cannot install into $ANDROID_HOME" >&2; exit 1; }
 runuser -u vscode -- test -x "$ANDROID_CLI_BIN" || { echo "vscode cannot run $ANDROID_CLI_BIN" >&2; exit 1; }
+# A real write: test -w of Ubuntu's coreutils (uutils) reads the primary group of a user alone.
+runuser -u vscode -- touch "$ANDROID_HOME/platforms/.writable" || { echo "vscode cannot install into $ANDROID_HOME" >&2; exit 1; }
+rm "$ANDROID_HOME/platforms/.writable"
 EOF
 
 # Go, of the image above.

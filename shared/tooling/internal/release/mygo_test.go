@@ -205,6 +205,7 @@ func TestTheDevContainerInstallsTheSDKWithThePinnedAndroidCLI(t *testing.T) {
 		{what: "puts vscode in the group of the SDK", text: "usermod --append --groups androidsdk vscode", after: true},
 		{what: "gives the SDK to that group", text: `chgrp -R androidsdk "$ANDROID_HOME"`, after: true},
 		{what: "lets that group write the SDK", text: `chmod -R a+rX,g+w "$ANDROID_HOME"`, after: true},
+		{what: "writes into the SDK as vscode", text: `runuser -u vscode -- touch "$ANDROID_HOME/platforms/.writable"`, after: true},
 	} {
 		switch at := strings.Index(dockerfile, step.text); {
 		case at < 0:
