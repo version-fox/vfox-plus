@@ -104,12 +104,15 @@ func press(k Ctx, spec pressSpec) (ui.Element, *interaction, *entry) {
 	}
 	disabled, inert := spec.disabled, spec.inert
 	in := &interaction{el: el, hovered: ui.NewSignal(false), pressed: ui.NewSignal(false), disabled: func() bool { return disabled() || inert() }}
-	el.Label(name).Disabled(spec.disabled).
+	// mygo takes the keyboard focus from an element as it is disabled, and does not give it back, as where a button is
+	// disabled while what it started runs: an element that has the focus keeps it while it is unavailable, ignoring what is
+	// done to it, and is disabled once the focus leaves it.
+	el.Label(name).Disabled(func() bool { return disabled() && !el.Focused() }).AccessDisabled(disabled).
 		OnHover(func(on bool) { in.hovered.Set(on) }).
 		OnPress(func(down bool) { in.pressed.Set(down) })
 	if spec.onClick != nil {
 		el.OnClick(func() {
-			if ui.Untrack(inert) {
+			if ui.Untrack(inert) || ui.Untrack(disabled) {
 				return
 			}
 			if click := spec.onClick(); click != nil {

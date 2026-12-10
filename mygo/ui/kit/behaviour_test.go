@@ -1937,3 +1937,54 @@ func TestATipFollowsItsText(t *testing.T) {
 		t.Errorf("the tip says %q", h.tester.Texts())
 	}
 }
+
+// A control that turns unavailable while it has the focus, as a button whose own action is running and a switch whose
+// setting is being saved do, keeps it: mygo takes the focus from what is disabled and does not give it back. What is done
+// to it meanwhile does nothing, assistive technology is told that it is unavailable, and it works again after.
+func TestAControlThatTurnsUnavailableKeepsTheFocus(t *testing.T) {
+	busy := ui.NewSignal(false)
+	var pressed, flipped, submitted int
+	h := newTested(t, 500, 500, func(k Ctx) {
+		Button(k, func() ButtonSpec {
+			return ButtonSpec{ID: "refresh", Label: "Refresh", Disabled: busy.Get(), OnClick: func() { pressed++; busy.Set(true) }}
+		})
+		Switch(k, func() SwitchSpec {
+			spec := SwitchSpec{ID: "proxy", Label: "Proxy", Disabled: busy.Get(), OnChange: func(bool) { flipped++; busy.Set(true) }}
+			if busy.Get() {
+				spec.OnChange = nil
+			}
+			return spec
+		})
+		TextField(k, func() TextFieldSpec {
+			return TextFieldSpec{ID: "url", Label: "Address", Disabled: busy.Get(), OnSubmit: func(string) { submitted++; busy.Set(true) }}
+		})
+	})
+	for _, control := range []struct {
+		name  string
+		key   ui.Key
+		count *int
+	}{{"Refresh", ui.KeyEnter, &pressed}, {"Proxy", ui.KeySpace, &flipped}, {"Address", ui.KeyEnter, &submitted}} {
+		if err := h.tester.Focus(control.name); err != nil {
+			t.Fatal(err)
+		}
+		h.tester.Key(0, control.key)
+		h.tester.Advance(time.Second)
+		if !h.tester.Focused(control.name) {
+			t.Errorf("%s lost the focus as it turned unavailable", control.name)
+		}
+		h.tester.Key(0, control.key)
+		h.tester.Advance(time.Second)
+		if *control.count != 1 {
+			t.Errorf("%s did what it does %d times while it was unavailable", control.name, *control.count)
+		}
+		busy.Set(false)
+		h.tester.Advance(time.Second)
+		h.tester.Key(0, control.key)
+		h.tester.Advance(time.Second)
+		if *control.count != 2 || !h.tester.Focused(control.name) {
+			t.Errorf("%s did what it does %d times once available again", control.name, *control.count)
+		}
+		busy.Set(false)
+		h.tester.Advance(time.Second)
+	}
+}

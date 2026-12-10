@@ -254,9 +254,10 @@ func TextField[F TextFieldValue](k Ctx, spec F) ui.Element {
 				}
 				if single {
 					in := ui.TextInputBase(text).Placeholder(hint).Password(func() bool { return f().Password }).
-						Capitalize(ui.CapitalizeNone).Autocorrect(false).Keyboard(first.Keyboard)
+						Capitalize(ui.CapitalizeNone).Autocorrect(false).Keyboard(first.Keyboard).
+						ReadOnly(func() bool { return f().Disabled })
 					in.OnSubmit(func() {
-						if submit := peek(f).OnSubmit; submit != nil {
+						if submit := peek(f).OnSubmit; submit != nil && !peek(f).Disabled {
 							submit(text.Peek())
 						}
 					})
@@ -268,7 +269,8 @@ func TextField[F TextFieldValue](k Ctx, spec F) ui.Element {
 					input = in.Element
 				} else {
 					in := ui.TextAreaBase(text).Lines(lines, maxLines).Placeholder(hint).
-						Capitalize(ui.CapitalizeNone).Autocorrect(false).Keyboard(first.Keyboard)
+						Capitalize(ui.CapitalizeNone).Autocorrect(false).Keyboard(first.Keyboard).
+						ReadOnly(func() bool { return f().Disabled })
 					in.OnChange(func() {
 						if change := peek(f).OnChange; change != nil {
 							change(text.Peek())
@@ -278,7 +280,9 @@ func TextField[F TextFieldValue](k Ctx, spec F) ui.Element {
 				}
 				size := input.Size()
 				ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) { lineWidth.Set(w) })
-				input.Label(name).Disabled(func() bool { return f().Disabled }).Style(s.MinWidth(0))
+				// A field that has the focus keeps it while it is unavailable, as a button does (press), and is read only.
+				input.Label(name).Disabled(func() bool { return f().Disabled && !input.Focused() }).
+					AccessDisabled(func() bool { return f().Disabled }).Style(s.MinWidth(0))
 				if first.Monospace {
 					input.Style(s.Font(MonoFamilies))
 				}

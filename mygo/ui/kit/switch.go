@@ -63,14 +63,15 @@ func Switch[W SwitchValue](k Ctx, spec W) ui.Element {
 	if hasKey(first.ID) {
 		el.Key(first.ID)
 	}
-	el.Label(func() string { return w().Label }).Disabled(inert)
+	// As a button, a switch that has the focus keeps it while it is unavailable (press).
+	el.Label(func() string { return w().Label }).Disabled(func() bool { return inert() && !el.Focused() }).AccessDisabled(inert)
 	in := &interaction{el: el, hovered: ui.NewSignal(false), pressed: ui.NewSignal(false), disabled: inert}
 	el.OnHover(func(v bool) { in.hovered.Set(v) }).OnPress(func(down bool) { in.pressed.Set(down) })
 	el.OnChange(func() {
 		flipped := on.Peek()
 		// What shows is what the spec says, until the application changes it.
 		on.Set(peek(w).On)
-		if change := peek(w).OnChange; change != nil {
+		if change := peek(w).OnChange; change != nil && !ui.Untrack(inert) {
 			change(flipped)
 		}
 	})
