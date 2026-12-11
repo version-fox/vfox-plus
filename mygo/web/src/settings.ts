@@ -49,6 +49,7 @@ interface Fields {
   /** Whether the path and the variables of the environment have been read, and why they could not be, where they were not. */
   read: boolean;
   problem: string;
+  /** The language of the application, once it is read or chosen: none of the choices is pressed before. */
   language: string;
   /** The port as it is typed, until it is set. */
   port: string | null;
@@ -56,7 +57,7 @@ interface Fields {
   portProblem: string;
 }
 
-const fields: Fields = { vfoxExecutable: "", environment: "", read: false, problem: "", language: "system", port: null, portProblem: "" };
+const fields: Fields = { vfoxExecutable: "", environment: "", read: false, problem: "", language: "", port: null, portProblem: "" };
 
 // Whether the settings are to be read again, for a change of them or of the environment.
 let stale = true;

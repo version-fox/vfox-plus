@@ -182,6 +182,24 @@ describe("the vfox executable and the environment variables", () => {
     expect(drawn(settingsPage())).not.toContain("data-reread");
   });
 
+  it("have no language of the application chosen before it is read", async () => {
+    // A page that has read nothing: the modules anew, as the language, which is of the application, is kept from one environment
+    // to the next.
+    vi.resetModules();
+    const { api: asked } = await import("./api");
+    vi.mocked(asked).mockImplementation(async () => ({ language: "english" }));
+    const page = await import("./settings");
+    const languages = () => {
+      const shown = drawn(page.settingsPage());
+      const start = shown.indexOf("id=langSeg");
+      return shown.slice(start, shown.indexOf("</div>", start));
+    };
+    expect(languages()).toContain("data-l=system");
+    expect(languages()).not.toContain("aria-pressed=true");
+    page.reconcileSettings();
+    await vi.waitFor(() => expect(languages()).toContain("data-l=english aria-pressed=true"));
+  });
+
   it("are not sent with the language that is chosen", async () => {
     await read();
     chooseLanguage(1);
