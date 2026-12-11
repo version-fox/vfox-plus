@@ -141,6 +141,30 @@ func TestTheRowsOfAProjectSayAndOfferWhatPutsEachToolRight(t *testing.T) {
 	}
 }
 
+// A version file such as .nvmrc asks for a tool, which vfox cannot take out of the .vfox.toml: its row has no menu,
+// and one that nothing can put right has nothing at its end.
+func TestTheRowOfAToolOfAVersionFileCannotBeTakenOutOfTheProject(t *testing.T) {
+	rows := newRows(nil)
+	tt, _ := window(t, false, func(k kit.Ctx) {
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			pages.ToolList(k, textIn(t, i18n.English), rows, "/work/app", []pages.Tool{
+				{Sdk: "nodejs", Required: "22.21.0", Current: "22.21.0", Plugin: true, Legacy: true},
+				{Sdk: "java", Required: "x/../y", Plugin: true, Legacy: true},
+			}, false)
+		})
+	})
+	for _, want := range []string{"nodejs 22.21.0", "Uses 22.21.0\nFrom a version file such as .nvmrc"} {
+		if !shows(tt, want) {
+			t.Errorf("the rows do not say %q: %s", want, showing(tt))
+		}
+	}
+	for _, name := range []string{"Actions: nodejs", "Actions: java"} {
+		if _, ok := tt.Find(name); ok {
+			t.Errorf("the rows offer %q: %s", name, showing(tt))
+		}
+	}
+}
+
 // In Chinese, the installed versions that stand for the one that is written are a list of
 // the language, as in the web interface.
 func TestTheRowsOfAProjectSayTheirListsInTheWayOfTheLanguage(t *testing.T) {

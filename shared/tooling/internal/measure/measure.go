@@ -224,7 +224,7 @@ func scenario(s *appsession.Session, output string) {
 	s.Navigate(appsession.Toolchain)
 	s.ClickItem("nodejs")
 	s.ClickButton("Add version")
-	s.WaitForText("877 versions")
+	s.WaitForText("885 versions")
 	s.Pause(settle)
 	measureAt("nodejs")
 }

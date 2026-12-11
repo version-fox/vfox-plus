@@ -87,9 +87,7 @@ func (a *App) pluginsPage(k kit.Ctx) {
 	}
 	back := func() {
 		kit.IconButton(k, func() kit.IconButtonSpec {
-			return kit.IconButtonSpec{
-				ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: func() { a.showSdk(a.shell.selectedSdk.Peek()) },
-			}
+			return kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: a.leaveRegistry}
 		})
 	}
 	header := func() {
@@ -98,16 +96,22 @@ func (a *App) pluginsPage(k kit.Ctx) {
 				a.refreshButton(k, "refresh", func() bool { return em.registry.Get().Loading }, func() { model.Registry.Load() })
 			},
 			func() {
-				kit.Button(k, func() kit.ButtonSpec {
-					return kit.ButtonSpec{ID: "custom", Kind: kit.TonalButton, Icon: "add", Label: a.T("pluginsAddCustom"), OnClick: a.askCustomPlugin}
-				})
+				a.keepOpener(openerSource, kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID: "custom", Kind: kit.TonalButton, Icon: "add", Label: a.T("pluginsAddCustom"), Disabled: a.readOnly(model),
+						OnClick: a.askCustomPlugin,
+					}
+				}))
 			},
 		)
 	}
 	toolbar := func() {
 		mui.Row().Style(s.Wrap(true), s.Gap(gapM), s.GapY(gapM), s.Margin(0, registryInset, gapL, registryInset)).Children(func() {
 			kit.SearchBar(k, func() kit.SearchBarSpec {
-				return kit.SearchBarSpec{ID: "search", Hint: a.T("pluginsSearchHint"), Text: query, ClearTooltip: a.T("actionClose")}
+				return kit.SearchBarSpec{
+					ID: "search", Hint: a.T("pluginsSearchHint"), Text: query, ClearTooltip: a.T("actionClose"),
+					Ready: func(input mui.Element) { a.keepSearch(&a.pages.listSearch, input) },
+				}
 			}).Style(s.Width(func() float32 { return min(scaled(k, 420), a.pageWidth()-2*registryInset) }))
 			kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
 				selected := filter.Get()
@@ -272,7 +276,7 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 					default:
 						kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{
-								ID: "add", Kind: kit.TonalButton, Icon: "add", Label: a.T("pluginsAdd"),
+								ID: "add", Kind: kit.TonalButton, Icon: "add", Label: a.T("pluginsAdd"), Disabled: a.readOnly(model),
 								OnClick: func() { a.queueIn(model)(model.Cli.AddPlugin(name, "", "")) },
 							}
 						})

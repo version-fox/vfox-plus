@@ -296,7 +296,7 @@ func TestAnSSHHostIsConnectedToOnRequest(t *testing.T) {
 	ta.until("the host to be ready", func() bool { return ta.app.model().Vfox.Availability() == state.VfoxReady })
 	ta.until("its SDKs", func() bool { return ta.app.model().Installed.HasValue() })
 	ta.settle()
-	ta.mustText("vfox 1.1.0 · /usr/local/bin/vfox")
+	ta.mustText("vfox 1.1.1 · /usr/local/bin/vfox")
 	// A connected host that cannot be reached any more says so, and is tried again.
 	ta.ssh.fail(testBuild.Destination, env.SSHUnreachable)
 	go ta.app.model().Vfox.Check()

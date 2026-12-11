@@ -61,11 +61,11 @@ func pythonScenario(s *appsession.Session) {
 	s.WaitForText("uv-build only · 1")
 	s.Step("options")
 
-	// The filter of the GraalPy builds: 18 of the 999 versions that the plugin lists. The one that is
+	// The filter of the GraalPy builds: 19 of the 999 versions that the plugin lists. The one that is
 	// installed is found by its name in the filter, as the fake scenario does, so that one row is left.
 	s.ClickButton("Add version")
 	s.ClickButton("GraalPy Community")
-	s.WaitForText("18 versions")
+	s.WaitForText("19 versions")
 	s.Fill("Filter versions", "graalpy3.13-community-25.5.5", false)
 	s.WaitForText("1 version")
 	s.ClickButtonNear("graalpy3.13-community-25.5.5", "Install")

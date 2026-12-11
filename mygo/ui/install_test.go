@@ -15,7 +15,11 @@
 package ui
 
 import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
@@ -75,7 +79,7 @@ func TestAMachineWithoutVfoxInstallsIt(t *testing.T) {
 	ta := missingApp(t, nil)
 	ta.withPrograms("apt-get", "brew", "bash", "curl")
 	ta.openInstall()
-	ta.mustContain("vfox 1.1.0 from github.com/version-fox/vfox goes to ")
+	ta.mustContain("vfox 1.1.1 from github.com/version-fox/vfox goes to ")
 	ta.mustContain("/.local/bin/vfox")
 	// The ways that need no administrator are listed: the install script of vfox, in the version that is shown,
 	// and Homebrew.
@@ -83,7 +87,7 @@ func TestAMachineWithoutVfoxInstallsIt(t *testing.T) {
 	ta.mustText("These need no administrator.")
 	ta.mustText("The install script of vfox")
 	ta.mustText("Installs into ~/.local/bin. Checks no digest of the download.")
-	ta.mustContain("/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)")
+	ta.mustContain("/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)")
 	ta.mustText("Homebrew")
 	ta.mustText("brew install vfox")
 	// The way that needs an administrator is behind "more ways", which a person opens.
@@ -103,7 +107,7 @@ func TestAMachineWithoutVfoxInstallsIt(t *testing.T) {
 		return ta.app.model().Installer.State().Phase == state.InstallDone && ta.app.model().Vfox.Availability() == state.VfoxReady
 	})
 	ta.settle()
-	ta.mustContain("vfox 1.1.0 is installed at ")
+	ta.mustContain("vfox 1.1.1 is installed at ")
 	ta.mustText("Activate it in your shells to use it in a terminal.")
 	ta.snapshot("install-vfox-done")
 	ta.button("Show terminals")
@@ -134,7 +138,7 @@ func TestTheInstallDialogSaysThatTheScriptLeavesOutAnHTTPMirror(t *testing.T) {
 			}
 			// The script is that of GitHub, and the note of the script stays as it is, with the line under it.
 			ta.mustText("Installs into ~/.local/bin. Checks no digest of the download.")
-			ta.mustContain("curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)")
+			ta.mustContain("curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)")
 			ta.snapshot("install-vfox-mirror-left-out")
 			ta.updateSettings(func(s *settings.AppSettings) { s.Language = settings.LanguageSimplifiedChinese })
 			ta.mustText("更新镜像不是 https 地址，所以脚本从 GitHub 获取。")
@@ -155,4 +159,60 @@ func TestAnInstallThatDoesNotMatchSaysSoAndMayBeTriedAgain(t *testing.T) {
 	ta.button("Retry")
 	ta.until("the second failure", func() bool { return ta.app.model().Installer.State().Phase == state.InstallFailed })
 	ta.button("Close")
+}
+
+// holdDownloads has the release server hold the downloads of vfox until the gate is closed.
+func (ta *testApp) holdDownloads(gate <-chan struct{}) {
+	ta.t.Helper()
+	inner := ta.releases.Load()
+	var held *httptest.Server
+	held = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if strings.HasSuffix(request.URL.Path, ".tar.gz") {
+			<-gate
+		}
+		// The release names the address of its download, which is that of this server.
+		answered := httptest.NewRecorder()
+		inner.Config.Handler.ServeHTTP(answered, request)
+		writer.WriteHeader(answered.Code)
+		_, _ = writer.Write(bytes.ReplaceAll(answered.Body.Bytes(), []byte(inner.URL), []byte(held.URL)))
+	}))
+	ta.t.Cleanup(held.Close)
+	ta.releases.Store(held)
+}
+
+// An installation of vfox whose dialog was closed says how it ended: where it is installed, or what failed, with the
+// button that shows it again.
+func TestAnInstallationWhoseDialogWasClosedSaysHowItEnded(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the program of the test is a script")
+	}
+	for _, c := range []struct {
+		name     string
+		digested func([]byte) []byte
+	}{
+		{"installed", nil},
+		{"failed", func([]byte) []byte { return []byte("not the archive") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ta := missingApp(t, c.digested)
+			ta.withPrograms("bash", "curl")
+			gate := make(chan struct{})
+			ta.holdDownloads(gate)
+			ta.openInstall()
+			ta.runner.SetMissingExecutable(false)
+			ta.button("Install")
+			ta.button("Close")
+			if ta.containing("is installed at") != 0 || ta.text("Installing vfox failed") {
+				t.Fatalf("said before it ended: %q", ta.texts())
+			}
+			close(gate)
+			if c.digested == nil {
+				ta.until("the notification", func() bool { return ta.containing("vfox 1.1.1 is installed at ") == 1 })
+				return
+			}
+			ta.until("the failure", func() bool { return ta.shows("Installing vfox failed") })
+			ta.button("View")
+			ta.mustText("Retry")
+		})
+	}
 }

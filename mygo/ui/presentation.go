@@ -22,6 +22,9 @@ import (
 // interface.
 func (a *App) taskTitle(command vfox.VfoxCommand) string {
 	subject := command.Subject()
+	if source := command.CopyOf(); source != "" {
+		return a.T("taskInstallCopy", "name", command.Sdk, "version", source, "copy", command.Version)
+	}
 	switch command.Operation {
 	case vfox.OperationInstall:
 		return a.T("taskInstall", "subject", subject)
@@ -55,6 +58,8 @@ func (a *App) taskTitle(command vfox.VfoxCommand) string {
 			return a.T("taskDoctorAdoptAll")
 		}
 		return a.T("taskDoctorAdopt", "subject", subject)
+	case vfox.OperationMigrate:
+		return a.T("taskMigrate", "path", command.Arguments[len(command.Arguments)-1])
 	default:
 		return a.T("taskUpdateAllPlugins")
 	}

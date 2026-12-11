@@ -39,6 +39,16 @@ const (
 // overviewTasks is how many finished tasks the overview shows when none runs.
 const overviewTasks = 3
 
+// refreshOverview reads again what the overview shows of the environment of model.
+func (a *App) refreshOverview(model *state.EnvModel) {
+	model.Installed.Load()
+	model.RefreshDoctor()
+	model.RefreshShells()
+	for _, project := range model.Projects.List() {
+		model.Projects.Status(project.Path).Load()
+	}
+}
+
 // overviewPage is what the environment does and uses, drawn and in words, what
 // needs attention, and its shells with what activates vfox in them.
 func (a *App) overviewPage(k kit.Ctx) {
@@ -48,7 +58,7 @@ func (a *App) overviewPage(k kit.Ctx) {
 	has := em.installed.Select(func(r *resource[[]core.InstalledSdk]) bool { return r.Has })
 	kit.Pane(k, func() {
 		mui.Show(has, func() {
-			mui.ScrollView().Style(s.Grow(1)).Children(func() {
+			mui.ScrollView().Style(s.Grow(1)).TrackScroll(a.pages.overviewScroll).Children(func() {
 				subtitle := func() string {
 					v := em.vfox.Get()
 					text := a.T("homeSubtitle", "version", orQuestionMark(v.Version, v.HasVersion))
@@ -58,14 +68,7 @@ func (a *App) overviewPage(k kit.Ctx) {
 					return text
 				}
 				kit.PageHeader(k, func() string { return a.T("navOverview") }, subtitle, nil, func() {
-					a.refreshButton(k, "refresh", func() bool { return em.installed.Get().Loading }, func() {
-						model.Installed.Load()
-						model.RefreshDoctor()
-						model.RefreshShells()
-						for _, project := range model.Projects.List() {
-							model.Projects.Status(project.Path).Load()
-						}
-					})
+					a.refreshButton(k, "refresh", func() bool { return em.installed.Get().Loading }, func() { a.refreshOverview(model) })
 				})
 				kit.ContentWidth(k, 1080, func() {
 					mui.Column().Style(s.Padding(0, gapXL, gapXL, gapXL)).Children(func() {
@@ -270,15 +273,17 @@ func (a *App) inUseList(k kit.Ctx, model *state.EnvModel) {
 		var items []kit.ListItemSpec
 		for _, entry := range em.projects.Get().Projects {
 			project := entry.Status.Value
-			if !project.File || len(project.Tools) == 0 {
+			if len(project.Tools) == 0 {
 				continue
 			}
 			// What is missing comes first, as a row of many tools names only the first
 			// of them.
-			var missing, there []string
+			var missing, there, said []string
 			for _, tool := range project.Tools {
 				if tool.Missing() {
 					missing = append(missing, tool.Sdk+" "+tool.Required+" ✕")
+					// The cross is a picture: assistive technology is told in words.
+					said = append(said, tool.Sdk+" "+tool.Required+" "+a.T("projectsNotInstalled"))
 				} else {
 					there = append(there, tool.Sdk+" "+tool.Current)
 				}
@@ -287,7 +292,7 @@ func (a *App) inUseList(k kit.Ctx, model *state.EnvModel) {
 			ref := entry.Ref
 			items = append(items, kit.ListItemSpec{
 				ID: "project:" + ref.Path, Title: ref.Name(), Subtitle: summary(tools, " · "),
-				Name:     ref.Name() + ", " + strings.Join(tools, " · "),
+				Name:     ref.Name() + ", " + strings.Join(append(said, there...), " · "),
 				Leading:  func(func() kit.Color) { projectTile(k, ref.Name(), 40) },
 				Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) },
 				OnClick:  func() { a.showProject(ref.Path) },
@@ -348,6 +353,8 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 			switch {
 			case n.Kind == notice.KindProject && len(pageProject(a.projectGot(model, n.Path)).Installable()) > 0:
 				return "install:" + n.Path
+			case n.Kind == notice.KindMissing && !a.readOnly(model):
+				return "install-missing"
 			case n.Kind == notice.KindFinding && n.Finding != nil:
 				if _, run := a.findingAction(model, n.Finding.DoctorFinding); run != nil {
 					return "fix:" + findingID(n.Finding.DoctorFinding)
@@ -383,7 +390,7 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 				})
 			case doctor.Err != nil:
 				items = append(items, kit.ListItemSpec{
-					ID: "doctor-error", Title: a.T("doctorCheck"), Subtitle: describeError(doctor.Err),
+					ID: "doctor-error", Title: a.T("doctorCheck"), Subtitle: a.describeError(doctor.Err),
 					Leading: icon(k, "health"),
 					Trailing: func() {
 						kit.Button(k, func() kit.ButtonSpec {
@@ -411,7 +418,7 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 			})
 		case list().Read == 0 && view.Failed:
 			items = append(items, kit.ListItemSpec{
-				ID: "notices-error", Title: a.T("noticesLoadError"), Subtitle: describeError(a.noticeSourceError(model)),
+				ID: "notices-error", Title: a.T("noticesLoadError"), Subtitle: a.describeError(a.noticeSourceError(model)),
 				Leading: icon(k, "health"),
 				Trailing: func() {
 					kit.Button(k, func() kit.ButtonSpec {
@@ -459,6 +466,7 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 			})
 		})
 	})
+	a.ignoredSection(k, model)
 }
 
 // attentionActions are the buttons in the header of the section that needs attention: the one that opens the page of all the

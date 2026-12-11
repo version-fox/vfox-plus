@@ -100,7 +100,7 @@ func (a *App) systemPage(k kit.Ctx) {
 		mui.ScrollView().Style(s.Grow(1)).Children(func() {
 			back := func() {
 				kit.IconButton(k, func() kit.IconButtonSpec {
-					return kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: func() { a.showSdk("") }}
+					return kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: a.leaveSystem}
 				})
 			}
 			scanning := func() {
@@ -149,7 +149,8 @@ func (a *App) selectionBar(k kit.Ctx, model *state.EnvModel, selected func() []f
 			kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
 					ID: "system-link", Kind: kit.FilledButton, Icon: "link", Label: a.T("systemLinkSelected", "count", len(selected())),
-					OnClick: func() { a.askLinkSelected(model, mui.Untrack(selected)) },
+					Disabled: a.readOnly(model),
+					OnClick:  func() { a.askLinkSelected(model, mui.Untrack(selected)) },
 				}
 			})
 		})
@@ -194,7 +195,7 @@ func (a *App) systemBody(k kit.Ctx, model *state.EnvModel) {
 	mui.Show(func() bool { return system.Get().Err != nil }, func() {
 		kit.ListGroup(k, func() []kit.ListItemSpec {
 			return []kit.ListItemSpec{{
-				ID: "system-error", Title: a.T("sdksLoadError"), Subtitle: errorText(system.Get().Err), SubtitleLines: 3, Leading: icon(k, "error"),
+				ID: "system-error", Title: a.T("sdksLoadError"), Subtitle: a.errorText(system.Get().Err), SubtitleLines: 3, Leading: icon(k, "error"),
 				Trailing: func() {
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{ID: "system-retry", Kind: kit.TonalButton, Label: a.T("actionRetry"), OnClick: func() { model.System.Rescan() }}
@@ -504,7 +505,7 @@ func (a *App) systemSDK(k kit.Ctx, model *state.EnvModel, sdk func() state.Outsi
 			case linkAll:
 				kit.Button(k, func() kit.ButtonSpec {
 					return kit.ButtonSpec{
-						ID: "link-all:" + plugin, Kind: kit.TextButton, Icon: "link", Label: a.T("systemLinkAll"),
+						ID: "link-all:" + plugin, Kind: kit.TextButton, Icon: "link", Label: a.T("systemLinkAll"), Disabled: a.readOnly(model),
 						OnClick: func() { a.askLinkSelected(model, mui.Untrack(linkable)) },
 					}
 				})
@@ -657,14 +658,14 @@ func (a *App) installItem(k kit.Ctx, model *state.EnvModel, f foundSDK, adding f
 				case link:
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
-							ID: "link:" + key, Kind: kit.TonalButton, Icon: "link", Label: a.T("detectLink"),
+							ID: "link:" + key, Kind: kit.TonalButton, Icon: "link", Label: a.T("detectLink"), Disabled: a.readOnly(model),
 							OnClick: act(func() { a.linkOne(model, mui.Untrack(now)) }),
 						}
 					})
 				case addAndLink:
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
-							ID: "add-link:" + key, Kind: kit.TonalButton, Icon: "add", Label: a.T("systemAddAndLink"),
+							ID: "add-link:" + key, Kind: kit.TonalButton, Icon: "add", Label: a.T("systemAddAndLink"), Disabled: a.readOnly(model),
 							OnClick: act(func() { a.addAndLink(model, f.plugin, []foundSDK{mui.Untrack(now)}) }),
 						}
 					})
@@ -694,7 +695,7 @@ func (a *App) addPluginButton(k kit.Ctx, model *state.EnvModel, id, plugin strin
 	}, func() {
 		kit.Button(k, func() kit.ButtonSpec {
 			return kit.ButtonSpec{
-				ID: id, Kind: kind, Icon: "add", Label: a.T("systemAddPlugin"),
+				ID: id, Kind: kind, Icon: "add", Label: a.T("systemAddPlugin"), Disabled: a.readOnly(model),
 				OnClick: func() {
 					command, err := model.Cli.AddPlugin(plugin, "", "")
 					a.runIn(model, command, err)
@@ -751,7 +752,7 @@ func (a *App) systemWithoutLook(k kit.Ctx, model *state.EnvModel) {
 		return func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
-					ID: "manual:" + name, Kind: kit.TextButton, Icon: "folder", Label: a.T("systemLinkFolder"),
+					ID: "manual:" + name, Kind: kit.TextButton, Icon: "folder", Label: a.T("systemLinkFolder"), Disabled: a.readOnly(model),
 					OnClick: func() { a.askLinkPath(name) },
 				}
 			})
@@ -876,7 +877,7 @@ func (a *App) linkOne(model *state.EnvModel, f foundSDK) {
 			case errors.As(err, &problem):
 				a.askLink(model, f.plugin, other, f.install.Path, a.linkProblem(problem))
 			case err != nil:
-				a.notify(describeError(err))
+				a.notify(a.describeError(err))
 			default:
 				a.unselect(f.key())
 				a.notify(a.T("systemLinked", "count", 1))
@@ -899,7 +900,7 @@ func (a *App) addAndLink(model *state.EnvModel, plugin string, list []foundSDK) 
 		a.post(func() { a.notify(a.linkedText(linked, problems)) })
 	})
 	if err != nil {
-		a.notify(describeError(err))
+		a.notify(a.describeError(err))
 		return
 	}
 	for _, f := range list {
@@ -913,14 +914,28 @@ func (a *App) linkedText(linked int, problems []error) string {
 	said := a.T("systemLinked", "count", linked)
 	for _, err := range problems {
 		var problem *state.LinkNameError
-		if errors.As(err, &problem) {
+		var about *subjectError
+		switch {
+		case errors.As(err, &problem):
 			said += " · " + a.linkProblem(problem)
-		} else {
-			said += " · " + describeError(err)
+		case errors.As(err, &about):
+			said += " · " + about.subject + ": " + a.describeError(about.err)
+		default:
+			said += " · " + a.describeError(err)
 		}
 	}
 	return said
 }
+
+// subjectError is an error about one of several things that were done at once, which it names.
+type subjectError struct {
+	subject string
+	err     error
+}
+
+func (e *subjectError) Error() string { return e.subject + ": " + e.err.Error() }
+
+func (e *subjectError) Unwrap() error { return e.err }
 
 // askLinkSelected asks whether the SDKs selected are to be linked, adding their
 // plugins first where they are not added, and links them one at a time.
@@ -954,8 +969,9 @@ func (a *App) askLinkSelected(model *state.EnvModel, list []foundSDK) {
 				for _, f := range added {
 					if _, err := model.LinkFirst(f.plugin, f.request()); err != nil {
 						var problem *state.LinkNameError
+						// What went wrong is said on the main thread, in the language of the window.
 						if !errors.As(err, &problem) {
-							err = errors.New(f.plugin + "@" + f.name() + ": " + describeError(err))
+							err = &subjectError{subject: f.plugin + "@" + f.name(), err: err}
 						}
 						problems = append(problems, err)
 						continue
@@ -982,6 +998,8 @@ func (a *App) linkProblem(problem *state.LinkNameError) string {
 		return a.T("linkProblemLinked", "name", name, "target", problem.Target)
 	case state.LinkNameAlias:
 		return a.T("linkProblemAlias", "name", problem.Name, "target", problem.Sdk+"@"+problem.Target)
+	case state.LinkNameNumber:
+		return a.T("copyNameNumber", "name", problem.Name)
 	}
 	return a.T("installNameInvalid")
 }

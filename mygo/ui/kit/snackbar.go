@@ -15,6 +15,7 @@
 package kit
 
 import (
+	"slices"
 	"strconv"
 	"time"
 
@@ -33,34 +34,94 @@ type Snack struct {
 	// Persist keeps the snack bar until the user dismisses it; otherwise it goes
 	// after four seconds.
 	Persist bool
+	// Keep says that the message has to be seen, as why nothing was undone: it stays as long as one that offers an action,
+	// and is not pushed out by what comes after it.
+	Keep bool
 	// Closable adds a button that dismisses the snack bar.
 	Closable bool
 	// CloseLabel names the close button.
 	CloseLabel string
+	// Group names the snack bars that take the place of one another, such as the marks of the notices, of which the last is
+	// the one that can be undone. Without one, a snack bar that offers an action, that is kept, or that stays until it is
+	// dismissed is replaced by no other.
+	Group string
+	// Kind names what the snack bar is about, such as how a task ended, for DismissSnackbars to take back once the page
+	// says it; empty for none.
+	Kind string
 }
 
-// ShowSnackbar shows a snack bar, replacing the one that is showing. It is called on the main thread, as signals are
-// written: in a handler, or in what is posted to it. One asked for before the window is made shows as it is made. mygo keeps
-// their time (4 seconds, stopped while the pointer or the focus is in one), their stacking and their Escape.
+// snacksShown is how many snack bars show at once, as the toolkit does: the newest.
+const snacksShown = 3
+
+// actionTimeout is how long a snack bar that offers an action stays, longer than one that only says something, which the
+// toolkit shows for 4 seconds: what it offers, such as an undo, is read and decided on.
+const actionTimeout = 8 * time.Second
+
+// ShowSnackbar shows a snack bar. One that only says something gives way to the next, as does one of its group, or one
+// that says the same and offers nothing; one that offers an action, such as an undo, one that is kept (Keep), or one that
+// stays until it is dismissed, such as a failure, is what the person may still need, and stays, the new one stacked over
+// it, three at most. It is called on the main thread, as signals are written: in a handler,
+// or in what is posted to it. One asked for before the window is made shows as it is made. mygo keeps their time (4 seconds,
+// stopped while the pointer or the focus is in one), their stacking and their Escape.
 func (e *Env) ShowSnackbar(sn Snack) {
 	c := e.ctx
 	if c == nil {
 		e.pending = append(e.pending, sn)
 		return
 	}
-	// One snack bar at a time: a new one replaces the one that shows.
-	c.CloseToast("")
+	e.giveWay(c, sn)
 	e.snackCount++
 	id := "snack-" + strconv.Itoa(e.snackCount)
 	e.snacks[id] = sn
+	e.snackOrder = append(e.snackOrder, id)
 	timeout := time.Duration(0)
-	if sn.Persist {
+	switch {
+	case sn.Persist:
 		timeout = -1
+	case sn.Action != "" || sn.Keep:
+		timeout = actionTimeout
 	}
 	c.AddToast(ui.Toast{
 		ID: id, Title: sn.Text, Timeout: timeout, Action: sn.Action, OnAction: sn.OnAction,
-		OnClose: func() { delete(e.snacks, id) },
+		OnClose: func() {
+			delete(e.snacks, id)
+			e.snackOrder = slices.DeleteFunc(e.snackOrder, func(other string) bool { return other == id })
+		},
 	})
+}
+
+// DismissSnackbars closes the snack bars of kind, as once the page shows what they say. It is called on the main
+// thread, as ShowSnackbar is.
+func (e *Env) DismissSnackbars(kind string) {
+	c := e.ctx
+	if c == nil {
+		e.pending = slices.DeleteFunc(e.pending, func(sn Snack) bool { return sn.Kind == kind })
+		return
+	}
+	for _, id := range slices.Clone(e.snackOrder) {
+		if e.snacks[id].Kind == kind {
+			c.CloseToast(id)
+		}
+	}
+}
+
+// giveWay closes the snack bars that sn takes the place of, and the oldest of those that stay where there would be more
+// than show at once.
+func (e *Env) giveWay(c *ui.Context, sn Snack) {
+	var kept []string
+	for _, id := range slices.Clone(e.snackOrder) {
+		old := e.snacks[id]
+		same := old.Action == "" && old.Text == sn.Text
+		if sn.Group != "" && old.Group == sn.Group || old.Action == "" && !old.Persist && !old.Keep || same {
+			c.CloseToast(id)
+			continue
+		}
+		kept = append(kept, id)
+	}
+	for len(kept) >= snacksShown {
+		c.CloseToast(kept[0])
+		kept = kept[1:]
+	}
 }
 
 // snackbarsView shows the snack bars, above everything else: at the bottom of the window, above the navigation bar, the

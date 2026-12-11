@@ -296,10 +296,13 @@ func (s *Session) ClickButtonNear(row, name string) {
 	})
 }
 
-// Navigate chooses a page (Overview, Projects, ...) in the navigation.
+// Navigate chooses a page (Overview, Projects, ...) in the navigation: its
+// buttons are in the landmark of the navigation, and what has the same key
+// elsewhere is no page of it.
 func (s *Session) Navigate(page string) {
-	s.pressWhere("the page with the key "+page, func(_ automation.Tree, n automation.Node) bool {
-		return n.Role == "button" && n.Parent == "" && n.KeyText() == page && n.CanDo(automation.Press)
+	s.pressWhere("the page with the key "+page, func(t automation.Tree, n automation.Node) bool {
+		return n.Role == "button" && n.KeyText() == page && n.CanDo(automation.Press) &&
+			t.Within(n, func(parent automation.Node) bool { return parent.Role == "navigation" })
 	})
 }
 

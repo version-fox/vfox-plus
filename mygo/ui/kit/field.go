@@ -283,6 +283,7 @@ func TextField[F TextFieldValue](k Ctx, spec F) ui.Element {
 				}
 				size := input.Size()
 				ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) { lineWidth.Set(w) })
+				env.holdInput(input)
 				if first.Ready != nil {
 					first.Ready(input)
 				}
@@ -431,6 +432,8 @@ type SearchBarSpec struct {
 	OnChange func(text string)
 	// ClearTooltip names the clear button.
 	ClearTooltip string
+	// Ready is given the input once, as the bar is made, for what hands the keyboard focus to it.
+	Ready func(input ui.Element)
 }
 
 // SearchBarValue is what SearchBar takes: a SearchBarSpec, which it reads once, or a function giving one, which it follows.
@@ -489,6 +492,10 @@ func SearchBar[B SearchBarValue](k Ctx, spec B) ui.Element {
 		in.OnChange(func() { change(text.Peek()) })
 		input = in.Element
 		input.Label(func() string { return b().Hint }).Style(s.Grow(1), s.Shrink(1)).OnFocus(func(on bool) { focused.Set(on) })
+		env.holdInput(input)
+		if first.Ready != nil {
+			first.Ready(input)
+		}
 		ui.Show(func() bool { return text.Get() != "" }, func() {
 			// The button acts on the text of the field, which keeps the focus, and a phone
 			// its keyboard.

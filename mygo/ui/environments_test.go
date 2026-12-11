@@ -185,7 +185,7 @@ func TestAStoppedEnvironmentStartsFromItsPage(t *testing.T) {
 	ta.until("the container to be ready", func() bool { return ta.app.model().Vfox.Availability() == state.VfoxReady })
 	ta.until("its SDKs", func() bool { return ta.app.model().Installed.HasValue() })
 	ta.settle()
-	if e.box.Starts() != 1 || !ta.text("vfox 1.1.0 · /opt/vfox") {
+	if e.box.Starts() != 1 || !ta.text("vfox 1.1.1 · /opt/vfox") {
 		t.Errorf("%d starts, %q", e.box.Starts(), ta.texts())
 	}
 	for _, call := range e.boxRunner.Invocations() {
@@ -298,10 +298,11 @@ func TestAFailureAfterANewerOneWasDismissedIsNews(t *testing.T) {
 	}
 }
 
-// The storage directory of vfox in another environment is chosen there: a folder of this machine as the environment
-// sees it, and none that it does not see.
+// The folder that the versions of another environment move to is chosen there: a folder of this machine as the
+// environment sees it, and none that it does not see.
 func TestTheStorageDirectoryOfAnEnvironmentIsChosenThere(t *testing.T) {
 	ta, e := environmentsApp(t, windowWidth, windowHeight)
+	e.boxRunner.On("config storage.sdkPath", core.ProcessOutput{Stdout: "/root/.vfox/cache\n"})
 	e.box.Change(func(info *env.Info) { info.Running = true })
 	e.box.SetTargetPath(func(path string) (string, bool) {
 		inside, found := strings.CutPrefix(path, "/mnt/project")
@@ -310,19 +311,19 @@ func TestTheStorageDirectoryOfAnEnvironmentIsChosenThere(t *testing.T) {
 	<-ta.app.workspace.Discover()
 	ta.show(boxID)
 	ta.button("Settings")
-	ta.until("the configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
-	ta.settle()
+	ta.until("the folder of the versions", func() bool { return ta.text("/root/.vfox/cache") })
+	ta.button("Move…")
 	ta.desktop.choose("/tmp/sdks")
 	ta.button("Browse…")
 	ta.until("the problem", func() bool { return ta.text("payments-api cannot see this folder or file.") })
-	if calls := e.boxRunner.Calls("config storage.sdkPath"); len(calls) != 0 {
-		t.Fatalf("a folder of this machine was set: %+v", calls)
+	if got := ta.fieldValue("New folder"); got != "" {
+		t.Fatalf("a folder of this machine was set: %q", got)
 	}
 	ta.desktop.choose("/mnt/project/sdks")
 	ta.button("Browse…")
-	ta.until("the folder inside", func() bool {
-		return len(e.boxRunner.Calls("config storage.sdkPath /workspaces/project/sdks")) == 1
-	})
+	ta.until("the folder inside", func() bool { return ta.fieldValue("New folder") == "/workspaces/project/sdks" })
+	ta.button("Move")
+	ta.until("the move", func() bool { return len(e.boxRunner.Calls("migrate /workspaces/project/sdks")) == 1 })
 }
 
 // heldFiles are the files of an environment whose look for a folder waits until

@@ -56,6 +56,11 @@ type Tool struct {
 	// (vfox.Requirement.Refusal), and a computer from before it said so says nothing
 	// of any tool.
 	Refused Refusal
+	// Fallback is the version that terminals use instead of a missing Required, empty for none.
+	Fallback string
+	// Legacy reports that the version comes from a version file such as .nvmrc rather than the .vfox.toml of the
+	// folder, so that vfox cannot take the tool out of the project.
+	Legacy bool
 }
 
 // Missing reports whether vfox cannot put a version in effect in the project.
@@ -113,18 +118,35 @@ func (t Tool) Offer() Offer {
 	return OfferInstall
 }
 
+// Removable reports whether the tool can be taken out of the project: its plugin is
+// added, which vfox asks for, and it is written in the .vfox.toml, not in a version file.
+func (t Tool) Removable() bool { return t.Plugin && !t.Legacy }
+
 // Bare reports whether the row of the tool has nothing at its end while no task works
-// on it: the tool is refused, and its plugin, which the menu of the row would take the
-// tool out of the project with, is not added.
+// on it: the tool is refused, and the menu of the row, which takes the tool out of the
+// project, is not there (Removable).
 func (t Tool) Bare() bool {
-	return !t.Plugin && t.Offer() == OfferRefused
+	return !t.Removable() && t.Offer() == OfferRefused
 }
 
 // State says how vfox answers the tool, in the line under its name: the version in
 // effect, the installed versions that stand for the one that is written, joined as a
 // list of the language is (listSeparator), why vfox may not be asked for it, or why it
-// is missing.
+// is missing; on lines of their own, the version that terminals use instead of a missing
+// one, and that a version file asks for the tool.
 func (t Tool) State(text Text) string {
+	said := t.answer(text)
+	if t.Missing() && t.Fallback != "" {
+		said += "\n" + text("projectToolFallback", "version", t.Fallback)
+	}
+	if t.Legacy {
+		said += "\n" + text("projectToolLegacy")
+	}
+	return said
+}
+
+// answer is the first line of State: how vfox answers the version that is written.
+func (t Tool) answer(text Text) string {
 	switch {
 	case !t.Missing():
 		return text("projectsUses", "version", t.Current)

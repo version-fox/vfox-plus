@@ -188,6 +188,19 @@ func paintPress(k Ctx, el ui.Element, en *entry, in *interaction, radii func() R
 	})
 }
 
+// touchSize is the least height in dp over which a control takes the pointer: Material's 48 dp, though what is drawn of it
+// may be smaller, as a chip of 32 dp is.
+const touchSize = 48
+
+// touchTarget has the control whose children are being made, which is drawn drawn dp high, take the pointer over touchSize,
+// centred on it: where what holds it has room above and below it, and nothing else takes the pointer there. It takes no
+// room in the layout: it is a box that reaches out of the control, which a press on is a press on the control.
+func touchTarget(drawn float32) {
+	// The box is placed inside the border of the control, of 1 dp where it has one.
+	reach := (touchSize-drawn)/2 + 1
+	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(-reach), s.Bottom(-reach)).AccessHidden(true)
+}
+
 // radiiAttr is the attribute of the corners that radii gives, which follows it.
 func radiiAttr(radii func() Radii) s.Attr {
 	return s.Dynamic(func() s.Attr { return radii().Attr() })

@@ -431,7 +431,7 @@ var censusScenes = []censusScene{
 	{name: "options", tall: true, reach: optionsOf("nodejs")},
 	{name: "options-java", java: true, tall: true, reach: optionsOf("java")},
 	{name: "options-python", python: true, tall: true, reach: optionsOf("python")},
-	// The filter of the GraalPy builds is the longest chip of the screens of the profiles: 18 versions are left under it.
+	// The filter of the GraalPy builds is the longest chip of the screens of the profiles: 19 versions are left under it.
 	{name: "python-available", python: true, tall: true, reach: func(ta *testApp) { ta.openAvailable("python"); ta.button("GraalPy Community") }},
 	// The options and the install by name of the profiles of Maven and PHP, whose tips and guides are the copy of their profiles.
 	{name: "options-maven", tall: true, reach: optionsOf("maven")},
@@ -467,6 +467,31 @@ var censusScenes = []censusScene{
 		ta.hover(kit.RoleButton, "More ways to use this version")
 	}},
 	{name: "alias-set", modal: true, reach: func(ta *testApp) { optionsOf("nodejs")(ta); ta.button("Name alias…") }},
+	// The command palette as it opens, and with what typed words ask for.
+	{name: "palette", modal: true, reach: func(ta *testApp) { ta.key(mui.Cmd, mui.KeyK) }},
+	{name: "palette-asked", modal: true, reach: func(ta *testApp) { ta.ask("install maven 3.99") }},
+	{name: "install-copy", modal: true, reach: func(ta *testApp) { openCopy(ta, "3.8.9") }},
+	{name: "migrate", modal: true, reach: func(ta *testApp) {
+		ta.runner.On("config storage.sdkPath", core.ProcessOutput{Stdout: "/home/someone/.version-fox/cache\n"})
+		ta.openSettings()
+		ta.until("the folder of the versions", func() bool { return ta.text("/home/someone/.version-fox/cache") })
+		ta.reveal(kit.RoleButton, "Move…")
+		ta.button("Move…")
+	}},
+	{name: "github-mirror", modal: true, reach: func(ta *testApp) {
+		ta.openSettings()
+		ta.until("the configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
+		ta.settle()
+		ta.reveal(kit.RoleButton, "Change: GitHub mirror of vfox")
+		ta.button("Change: GitHub mirror of vfox")
+	}},
+	// A version that the global settings ask for and that is not installed: on the list, the header and the overview.
+	{name: "missing-version", reach: func(ta *testApp) {
+		ta.runner.On("current", testsupport.FixtureOutput("current-missing", 0))
+		<-ta.app.model().Installed.Load()
+		ta.settle()
+		ta.openPlugin("maven")
+	}},
 	{name: "mirror", modal: true, reach: func(ta *testApp) { optionsOf("nodejs")(ta); ta.button("Change") }},
 	{name: "use-in-project", modal: true, reach: func(ta *testApp) {
 		ta.button("Toolchain")
@@ -548,6 +573,15 @@ var censusScenes = []censusScene{
 		ta.button("Overview")
 	}},
 	{name: "projects-add", modal: true, reach: func(ta *testApp) { ta.button("Projects"); ta.button("Add project") }},
+	// The dialog that uses a version in a project, with the projects that it lists.
+	{name: "use-in-project-listed", projects: true, modal: true, reach: func(ta *testApp) {
+		ta.button("Projects")
+		ta.addProject(censusProject(ta.t))
+		ta.button("Toolchain")
+		ta.item("nodejs")
+		ta.click(kit.RoleButton, "More ways to use this version")
+		ta.click(kit.RoleMenuItem, "Use in a project…")
+	}},
 	{name: "projects-add-tool", projects: true, modal: true, reach: func(ta *testApp) {
 		ta.button("Projects")
 		ta.addProject(censusProject(ta.t))

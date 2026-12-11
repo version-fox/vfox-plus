@@ -26,8 +26,10 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/i18n"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/pair"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -168,6 +170,7 @@ func tallSettings(t *testing.T, runner *testsupport.FakeProcessRunner) *testApp 
 	ta.button("Settings")
 	ta.until("the vfox configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
 	ta.loaded()
+	ta.button("Advanced")
 	return ta
 }
 
@@ -543,13 +546,14 @@ func TestFlippingASettingOfVfoxKeepsTheFocusOnItsSwitch(t *testing.T) {
 // The controls of the settings that are made once say their words in the language that is chosen on the page: the names of
 // the switches of vfox's configuration and the hints of its fields stayed in the language that the page was made in.
 func TestTheControlsOfTheSettingsOfVfoxFollowTheLanguage(t *testing.T) {
-	ta := tallSettings(t, testsupport.FixtureRunner())
+	ta := tallSettings(t, testsupport.FixtureRunner().On("config storage.sdkPath", core.ProcessOutput{Stdout: "\n"}))
 	has := func(name string) bool {
 		return slices.ContainsFunc(ta.nodes(), func(n *kit.Node) bool {
-			return (n.Role == kit.RoleSwitch || n.Role == kit.RoleTextField) && n.Name == name
+			return (n.Role == kit.RoleSwitch || n.Role == kit.RoleTextField || n.Role == kit.RoleButton) && n.Name == name
 		})
 	}
-	for _, name := range []string{"Download through a proxy", "Official registry", "Inside ~/.vfox"} {
+	ta.until("the folder of the versions", func() bool { return has("Move…") })
+	for _, name := range []string{"Download through a proxy", "Official registry", "Move…"} {
 		if !has(name) {
 			t.Fatalf("no control %q: %q", name, ta.texts())
 		}
@@ -561,7 +565,7 @@ func TestTheControlsOfTheSettingsOfVfoxFollowTheLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	zh := i18n.NewLocalizations(i18n.SimplifiedChinese, catalogue, ta.app.english)
-	for _, key := range []string{"configProxyEnable", "configRegistryHint", "configStorageHint"} {
+	for _, key := range []string{"configProxyEnable", "configRegistryHint", "storageMigrate"} {
 		if name := zh.T(key, nil); !has(name) {
 			t.Errorf("no control %q in Chinese", name)
 		}
@@ -616,6 +620,9 @@ func TestResettingASettingOfVfoxKeepsTheKeyboardThere(t *testing.T) {
 	}
 	button := reset("Directories kept in front")
 	press(button)
+	// A list cannot be written again from here, so resetting it is asked first.
+	ta.mustText("Reset path.preserve?")
+	ta.button("Reset to default")
 	ta.until("the list to be reset", func() bool { return len(runner.Calls("config --unset path.preserve")) == 1 })
 	ta.settle()
 	if !button.El.Valid() || !button.El.Focused() {
@@ -626,4 +633,122 @@ func TestResettingASettingOfVfoxKeepsTheKeyboardThere(t *testing.T) {
 	if button.El.Valid() {
 		t.Error("the button of a list that has nothing to reset stays after the keyboard left it")
 	}
+}
+
+// The configuration of vfox is read again once the environment that the settings show is made again, as when a
+// distribution restarts: the section does not stay loading for good.
+func TestTheConfigurationOfAnEnvironmentThatRestartsIsReadAgain(t *testing.T) {
+	const id = "wsl:Ubuntu"
+	ubuntu := testsupport.NewFakeEnvironment(env.Info{ID: id, Kind: env.KindWSL, Name: "Ubuntu", Running: true, Instance: "1"},
+		testsupport.FixtureRunner(), t.TempDir())
+	ta := newTestAppOn(t, "linux", testsupport.FixtureRunner(), windowWidth, windowHeight,
+		settings.NewMemorySettingsStore(settings.DefaultSettings()), ubuntu)
+	ta.start()
+	<-ta.app.workspace.Discover()
+	ta.settle()
+	ta.app.selectEnvironment(id)
+	ta.app.navigate(destSettings)
+	ta.settle()
+	shown := func() bool { return ta.text("Download through a proxy") }
+	ta.until("the configuration of vfox", shown)
+	// Discovery says that the distribution is another instance: all that was read of it goes.
+	ubuntu.Change(func(info *env.Info) { info.Instance = "2" })
+	<-ta.app.workspace.Discover()
+	ta.settle()
+	ta.until("the configuration of vfox again", shown)
+}
+
+// A query that vfox does not answer in time is said in the words of the window, not in those of the program.
+func TestAQueryThatTimesOutIsSaidInTheLanguageOfTheWindow(t *testing.T) {
+	runner := testsupport.FixtureRunner().OnRun("config --list", func(core.ProcessOptions) (core.ProcessOutput, error) {
+		return core.ProcessOutput{}, &vfox.TimeoutError{Arguments: []string{"config", "--list"}, Limit: time.Minute}
+	})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openSettings()
+	ta.until("the reason", func() bool { return ta.text("vfox did not answer in time, and was stopped.") })
+	ta.updateSettings(func(s *settings.AppSettings) { s.Language = settings.LanguageSimplifiedChinese })
+	ta.mustText("vfox 没有及时回应，已停止。")
+}
+
+// A switch of the configuration of vfox shows what was chosen while vfox saves it, and goes back, with why, where vfox
+// keeps what it had; neither asks to be told that it was saved.
+func TestASwitchOfTheConfigurationShowsTheChoiceAtOnce(t *testing.T) {
+	answer := make(chan struct{})
+	runner := testsupport.FixtureRunner().OnDynamic("config proxy.enable true", func() core.ProcessOutput {
+		<-answer
+		return core.ProcessOutput{ExitCode: 1, Stderr: "cannot write config.yaml\n"}
+	})
+	ta := tallSettings(t, runner)
+	on := func() bool {
+		node, ok := ta.find(kit.RoleSwitch, "Download through a proxy")
+		if !ok {
+			t.Fatalf("no switch: %q", ta.texts())
+		}
+		return node.Selected
+	}
+	if on() {
+		t.Fatal("the proxy is on before it is chosen")
+	}
+	ta.click(kit.RoleSwitch, "Download through a proxy")
+	ta.until("vfox to be asked", func() bool { return len(ta.runner.Calls("config proxy.enable true")) == 1 })
+	if !on() {
+		t.Error("the switch waits for vfox to answer")
+	}
+	close(answer)
+	ta.until("the choice back", func() bool { return !on() })
+	ta.until("why", func() bool { return ta.shows("cannot write config.yaml") })
+	if ta.text("Saved") {
+		t.Errorf("said saved: %q", ta.texts())
+	}
+}
+
+// What is rarely changed is folded away, and the address of the proxy shows once downloads go through it.
+func TestTheSettingsOfVfoxShowWhatIsNeededAsItIs(t *testing.T) {
+	answer := make(chan struct{})
+	runner := testsupport.FixtureRunner().OnDynamic("config proxy.enable true", func() core.ProcessOutput {
+		<-answer
+		return core.ProcessOutput{}
+	})
+	ta := newTestApp(t, runner, windowWidth, 3000, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openSettings()
+	ta.until("the configuration", func() bool { return ta.text("Download through a proxy") })
+	for _, hidden := range []string{"Proxy URL", "Request timeout"} {
+		if ta.text(hidden) {
+			t.Errorf("%q shows before it is needed", hidden)
+		}
+	}
+	ta.click(kit.RoleSwitch, "Download through a proxy")
+	ta.until("the address of the proxy", func() bool { return ta.text("Proxy URL") })
+	close(answer)
+	ta.button("Advanced")
+	ta.mustText("Request timeout")
+}
+
+// A value of the configuration that is reset is set again by Undo.
+func TestResettingAValueOfTheConfigurationIsUndone(t *testing.T) {
+	list := testsupport.FixtureOutput("config-list", 0)
+	list.Stdout = strings.Replace(list.Stdout, "registry.address = ", "registry.address = https://plugins.example", 1)
+	runner := testsupport.FixtureRunner().On("config --list", list).
+		On("config --unset registry.address", core.ProcessOutput{}).
+		On("config registry.address https://plugins.example", core.ProcessOutput{})
+	ta := tallSettings(t, runner)
+	field, ok := ta.fieldIn("Plugin registry")
+	if !ok || field.Text != "https://plugins.example" {
+		t.Fatalf("no field of the registry: %q", ta.texts())
+	}
+	var reset *kit.Node
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleButton && n.Name == "Reset to default" && n.Scope == "Plugin registry" {
+			reset = n
+		}
+	}
+	if reset == nil {
+		t.Fatalf("no button that resets the registry: %q", ta.texts())
+	}
+	ta.pressNode(reset)
+	ta.until("what is said", func() bool { return ta.text("registry.address is back to its default") })
+	ta.button("Undo")
+	ta.until("the value back", func() bool { return len(ta.runner.Calls("config registry.address https://plugins.example")) == 1 })
 }

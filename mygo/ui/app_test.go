@@ -19,6 +19,8 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -144,7 +146,7 @@ func TestTheOverviewShowsWhatIsInUseAndItsShells(t *testing.T) {
 	for _, text := range []string{"Overview", "In use", "maven", "nodejs"} {
 		ta.mustText(text)
 	}
-	if !ta.text("vfox 1.1.0 · /usr/bin/vfox") {
+	if !ta.text("vfox 1.1.1 · /usr/bin/vfox") {
 		t.Errorf("the subtitle names the version and the executable: %q", ta.texts())
 	}
 	// The counts of what the lists hold, and the shortcuts to what the navigation reaches, are not on the page.
@@ -415,7 +417,7 @@ func TestTheSdkPageSearchesAndShowsTheVersionsOfThePluginThatWasChosen(t *testin
 	ta.item("nodejs")
 	ta.until("the plugin information", func() bool { _, ok := ta.app.detailFor("nodejs").controller.Info.Value(); return ok })
 	ta.settle()
-	for _, text := range []string{"Node.js runtime environment.", "Versions (2)", "24.11.1", "22.21.0", "Global", "Plugin 0.5.4"} {
+	for _, text := range []string{"Node.js runtime environment.", "Versions (2)", "24.11.1", "22.21.0", "Global", "Plugin 0.5.6"} {
 		ta.mustText(text)
 	}
 	ta.snapshot("toolchain")
@@ -449,7 +451,7 @@ func TestTheVersionsThatCanBeInstalledAreFilteredAndInstalled(t *testing.T) {
 	ta.button("Add version")
 	ta.until("the versions", func() bool { return ta.app.detailFor("nodejs").controller.Versions.HasValue() })
 	ta.settle()
-	ta.mustText("877 versions")
+	ta.mustText("885 versions")
 	ta.snapshot("available")
 	d := ta.app.detailFor("nodejs")
 	d.controller.SetQuery("24.11.0")
@@ -635,6 +637,11 @@ func TestThePluginRegistryListsAndAddsPlugins(t *testing.T) {
 		}
 		return false
 	})
+	// The dialog stays until vfox has added the plugin.
+	ta.until("the dialog to close", func() bool {
+		_, open := ta.find(kit.RoleDialog, "Add a plugin from source")
+		return !open
+	})
 	ta.button("Back")
 	ta.button("Update all plugins")
 	ta.until("the update", func() bool { return len(ta.runner.Calls("update --all")) == 1 })
@@ -646,7 +653,7 @@ func TestTheSearchOfPluginsFindsTheOwnerOfAHomepageInEitherCase(t *testing.T) {
 	ta := defaultApp(t)
 	ta.openRegistry()
 	ta.until("the registry", func() bool { return ta.app.model().Registry.HasValue() })
-	for query, plugin := range map[string]string{"GuilleX7": "typst", "guillex7": "typst", "ARFAWONG": "bun", "Arfawong": "bun", "TYPST": "typst"} {
+	for query, plugin := range map[string]string{"GuilleX7": "typst", "guillex7": "typst", "PENG-IO": "jdtls", "Peng-io": "jdtls", "TYPST": "typst"} {
 		ta.app.pages.pluginsQuery.Set(query)
 		ta.settle()
 		if !ta.text(plugin) {
@@ -770,7 +777,7 @@ func TestSettingsChangeTheAppearanceTheLanguageAndTheEnvironment(t *testing.T) {
 		t.Error("the colours follow the theme")
 	}
 	ta.snapshot("settings-dark")
-	ta.button("Accent color 3")
+	ta.button("Pink")
 	current := ta.app.workspace.Settings.Settings()
 	if current.UseSystemColor || current.SeedColor != seedColors[2] {
 		t.Errorf("a colour was chosen: %#v", current)
@@ -1311,4 +1318,149 @@ func TestTheCardsOfTheRegistryFollowAWindowThatIsResized(t *testing.T) {
 			t.Errorf("resized from %d to %d, the card is %.0f dp wide; opened at %d, it is %.0f", c.from, c.to, got, c.to, want)
 		}
 	}
+}
+
+// Copying the folder of a version that vfox knows no more, as one uninstalled elsewhere, says so.
+func TestCopyingThePathOfAVersionThatIsGoneSaysSo(t *testing.T) {
+	runner := testsupport.FixtureRunner().On("info maven@3.9.16", core.ProcessOutput{Stdout: "notfound\n"})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openPlugin("maven")
+	ta.until("the versions", func() bool { return ta.text("3.9.16") })
+	ta.button("More actions for 3.9.16")
+	ta.click(kit.RoleMenuItem, "Copy installation path")
+	ta.until("what is said", func() bool { return ta.text("maven@3.9.16 is not installed any more.") })
+	if len(ta.desktop.copied) != 0 {
+		t.Errorf("copied %q", ta.desktop.copied)
+	}
+}
+
+// A vfox that is read only queues nothing, and what was to queue leaves the person where they are.
+func TestARefusedInstallationLeavesThePersonWhereTheyAre(t *testing.T) {
+	runner := testsupport.FixtureRunner().On("--version", core.ProcessOutput{Stdout: "vfox version 1.0.13\n"})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openPlugin("maven")
+	ta.until("the versions", func() bool { return ta.text("3.8.9") })
+	d := ta.app.detailFor("maven")
+	known, has := d.controller.Profile()
+	ta.app.askInstallName("maven", known, has, "3.9.9")
+	ta.settle()
+	ta.button("Install")
+	if got := ta.app.shell.destination.Peek(); got != destToolchain {
+		t.Errorf("a refused installation moved the person to %v", got)
+	}
+}
+
+// A window that gets the focus again reads what is old: what was changed meanwhile in a terminal shows.
+func TestAWindowThatIsFocusedAgainReadsWhatIsOld(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	model := ta.app.model()
+	model.Projects.Keep(folder)
+	ta.settle()
+	ta.until("the project", func() bool { return model.Projects.Status(folder).HasValue() })
+	lists, currents := len(ta.runner.Calls("list")), len(ta.runner.Calls("current"))
+	// What was just read stays.
+	ta.app.refreshStale(model, time.Minute)
+	ta.settle()
+	if got := len(ta.runner.Calls("list")); got != lists {
+		t.Fatalf("what is new is read again: %d lists, %d before", got, lists)
+	}
+	ta.app.refreshStale(model, 0)
+	ta.until("what is installed to be read again", func() bool {
+		return len(ta.runner.Calls("list")) > lists && len(ta.runner.Calls("current")) > currents
+	})
+}
+
+// The swatches of the accent colour are named by their colours, which says what each is without seeing it.
+func TestTheAccentColoursAreNamed(t *testing.T) {
+	ta := defaultApp(t)
+	ta.openSettings()
+	for _, name := range []string{"Orange", "Red", "Pink", "Purple", "Blue", "Teal", "Green", "Olive"} {
+		if _, ok := ta.tester.AccessNamed(name); !ok {
+			t.Errorf("no swatch %q", name)
+		}
+	}
+	ta.updateSettings(func(s *settings.AppSettings) { s.Language = settings.LanguageSimplifiedChinese })
+	if _, ok := ta.tester.AccessNamed("蓝色"); !ok {
+		t.Errorf("the swatches are not named in Chinese: %q", ta.texts())
+	}
+}
+
+// A version to download that a project misses says which project needs it.
+func TestAVersionThatAProjectMissesSaysWhichNeedsIt(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\nnodejs = \"26.15.0\"\n")
+	ta.app.model().Projects.Keep(folder)
+	ta.openAvailable("nodejs")
+	ta.until("the tag", func() bool { return ta.text("my-app needs it") })
+}
+
+// The dialog that uses a version in a project lists the projects with what each uses of the plugin, and chooses the one
+// that the plugin was opened from.
+func TestTheDialogThatUsesAVersionInAProjectListsTheProjects(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	first := projectFolder(t, "[tools]\nnodejs = \"22.21.0\"\n")
+	second := projectFolder(t, "[tools]\nnodejs = \"24.11.1\"\n")
+	ta.app.model().Projects.Keep(first)
+	ta.app.model().Projects.Keep(second)
+	ta.app.showProject(second)
+	ta.until("the project", func() bool { return ta.text("nodejs 24.11.1") })
+	ta.app.showSdk("nodejs")
+	ta.settle()
+	ta.click(kit.RoleButton, "More ways to use this version")
+	ta.click(kit.RoleMenuItem, "Use in a project…")
+	field, ok := ta.find(kit.RoleTextField, "Project directory")
+	if !ok || field.Text != second {
+		t.Fatalf("the field says %q, not the project that the plugin was opened from", field.Text)
+	}
+	ta.mustText("Projects")
+	ta.mustContain("Installed: 22.21.0")
+	ta.mustContain("Installed: 24.11.1")
+	// Pressing a project chooses it.
+	for _, n := range ta.nodes() {
+		if strings.Contains(n.Name, first+",") {
+			ta.pressNode(n)
+			break
+		}
+	}
+	ta.until("the project in the field", func() bool {
+		field, ok := ta.find(kit.RoleTextField, "Project directory")
+		return ok && field.Text == first
+	})
+}
+
+// A refresh button shows a loading indicator in place of its icon while what it reads is being read.
+func TestARefreshButtonShowsThatItReads(t *testing.T) {
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	var held atomic.Bool
+	list := testsupport.FixtureOutput("list", 0)
+	runner := testsupport.FixtureRunner().OnDynamic("list", func() core.ProcessOutput {
+		if held.Load() {
+			<-gate
+		}
+		return list
+	})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	t.Cleanup(release)
+	ta.start()
+	ta.button("Toolchain")
+	ta.settle()
+	reading := func() bool {
+		_, ok := ta.find(kit.RoleText, "Loading…")
+		return ok
+	}
+	if reading() {
+		t.Fatalf("the page reads before it is asked to: %q", ta.texts())
+	}
+	held.Store(true)
+	ta.button("Refresh")
+	ta.until("the indicator of the button", reading)
+	release()
+	ta.until("it to go", func() bool { return !reading() })
 }

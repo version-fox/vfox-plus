@@ -1,0 +1,451 @@
+// Copyright 2026 Han Li and contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package ui
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
+	"github.com/version-fox/vfox-plus/mygo/state"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+)
+
+// Giving up the global version asks nothing, and Undo gives the plugin the version back.
+func TestGivingUpTheGlobalVersionIsUndone(t *testing.T) {
+	runner := testsupport.FixtureRunner().
+		On("unuse --global maven", core.ProcessOutput{}).
+		On("use --global maven@3.9.16", core.ProcessOutput{})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openPlugin("maven")
+	ta.until("the versions", func() bool { return ta.text("3.9.16") })
+	ta.button("More actions for 3.9.16")
+	ta.click(kit.RoleMenuItem, "Stop using")
+	ta.until("what is said", func() bool { return ta.text("maven has no global version now") })
+	ta.button("Undo")
+	ta.until("the version back", func() bool { return len(ta.runner.Calls("use --global maven@3.9.16")) == 1 })
+}
+
+// Removing an alias asks nothing, and Undo names it again.
+func TestRemovingAnAliasIsUndone(t *testing.T) {
+	runner := testsupport.FixtureRunner().
+		On("alias list maven", core.ProcessOutput{Stdout: "maven@lts -> maven@3.8.9\n"}).
+		On("alias unset maven lts", core.ProcessOutput{}).
+		On("alias set maven lts 3.8.9", core.ProcessOutput{})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openPlugin("maven")
+	ta.button("Options")
+	ta.until("the alias", func() bool { return ta.text("lts") })
+	ta.button("Remove")
+	ta.until("what is said", func() bool { return ta.text("Removed alias lts") })
+	ta.button("Undo")
+	ta.until("the alias back", func() bool { return len(ta.runner.Calls("alias set maven lts 3.8.9")) == 1 })
+}
+
+// Taking a tool out of a project asks nothing, and Undo writes it back as the file had it.
+func TestRemovingAToolFromAProjectIsUndone(t *testing.T) {
+	runner := projectRunner().
+		On("unuse --project maven", core.ProcessOutput{}).
+		On("use --project maven@3.9.16", core.ProcessOutput{})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	ta.app.model().Projects.Keep(folder)
+	ta.app.showProject(folder)
+	ta.until("the tool", func() bool { return ta.text("maven 3.9.16") })
+	ta.button("Actions: maven")
+	ta.click(kit.RoleMenuItem, "Remove from project")
+	ta.until("what is said", func() bool { return ta.shows("Removed maven from ") })
+	ta.button("Undo")
+	ta.until("the tool back", func() bool { return len(ta.runner.Calls("use --project maven@3.9.16")) == 1 })
+}
+
+// A tool whose version is not installed could not be put back, so taking it out of its project is asked first.
+func TestRemovingAToolThatIsNotInstalledAsksFirst(t *testing.T) {
+	runner := projectRunner().On("unuse --project golang", core.ProcessOutput{}).
+		On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n└─┬golang\n  └──1.23.4\n"})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\ngolang = \"1.99.0\"\n")
+	ta.app.model().Projects.Keep(folder)
+	ta.app.showProject(folder)
+	ta.until("the tool", func() bool { return ta.text("golang 1.99.0") })
+	ta.button("Actions: golang")
+	ta.click(kit.RoleMenuItem, "Remove from project")
+	ta.mustText("Remove golang from the project?")
+	ta.button("Cancel")
+	if calls := ta.runner.Calls("unuse"); len(calls) != 0 {
+		t.Fatalf("removed without a yes: %v", calls)
+	}
+	ta.button("Actions: golang")
+	ta.click(kit.RoleMenuItem, "Remove from project")
+	ta.button("Remove from project")
+	ta.until("the removal", func() bool { return len(ta.runner.Calls("unuse --project golang")) == 1 })
+}
+
+// The questions of uninstalling a version and of removing its plugin name the projects that use what goes.
+func TestUninstallingNamesTheProjectsThatUseWhatGoes(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	ta.app.model().Projects.Keep(folder)
+	ta.openPlugin("maven")
+	ta.until("the project", func() bool { return ta.text("In my-app") })
+	ta.button("More actions for 3.9.16")
+	ta.click(kit.RoleMenuItem, "Uninstall")
+	ta.mustContain("Projects that use it: my-app")
+	ta.button("Cancel")
+	ta.click(kit.RoleButton, "More actions")
+	ta.click(kit.RoleMenuItem, "Remove plugin")
+	ta.mustContain("Projects that use it: my-app")
+}
+
+// quiet waits until vfox was asked what starts with prefix more than before times, and no more for a while: what reads
+// it has.
+func (ta *testApp) quiet(prefix string, before int) {
+	ta.t.Helper()
+	ta.until("vfox to be asked "+prefix, func() bool { return len(ta.runner.Calls(prefix)) > before })
+	for last := 0; last != len(ta.runner.Calls(prefix)); {
+		last = len(ta.runner.Calls(prefix))
+		time.Sleep(100 * time.Millisecond)
+		ta.settle()
+	}
+}
+
+// undoRefused presses Undo and checks that nothing is put back: the value was changed since.
+func (ta *testApp) undoRefused(restore string) {
+	ta.t.Helper()
+	ta.button("Undo")
+	ta.until("why not", func() bool { return ta.text("Not undone: it was changed since") })
+	if calls := ta.runner.Calls(restore); len(calls) != 0 {
+		ta.t.Errorf("Undo overwrites what was changed since: %v", calls)
+	}
+}
+
+// Undo reads the value again before it writes it back: a global version that was set since, as in a terminal or on
+// another device, is left as it is.
+func TestUndoLeavesAGlobalVersionThatWasSetSince(t *testing.T) {
+	var current atomic.Value
+	current.Store("maven -> 3.9.16\nnodejs -> 24.11.1\n")
+	runner := testsupport.FixtureRunner().
+		OnDynamic("current", func() core.ProcessOutput { return core.ProcessOutput{Stdout: current.Load().(string)} }).
+		OnDynamic("unuse --global maven", func() core.ProcessOutput {
+			current.Store("nodejs -> 24.11.1\n")
+			return core.ProcessOutput{}
+		})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openPlugin("maven")
+	ta.until("the versions", func() bool { return ta.text("3.9.16") })
+	before := len(ta.runner.Calls("current"))
+	ta.button("More actions for 3.9.16")
+	ta.click(kit.RoleMenuItem, "Stop using")
+	ta.until("what is said", func() bool { return ta.text("maven has no global version now") })
+	ta.quiet("current", before+1)
+	current.Store("maven -> 3.8.9\nnodejs -> 24.11.1\n")
+	ta.undoRefused("use --global")
+}
+
+// An alias that was set since it was removed is left as it is.
+func TestUndoLeavesAnAliasThatWasSetSince(t *testing.T) {
+	var aliases atomic.Value
+	aliases.Store("maven@lts -> maven@3.8.9\n")
+	runner := testsupport.FixtureRunner().
+		OnDynamic("alias list maven", func() core.ProcessOutput { return core.ProcessOutput{Stdout: aliases.Load().(string)} }).
+		OnDynamic("alias unset maven lts", func() core.ProcessOutput {
+			aliases.Store("")
+			return core.ProcessOutput{}
+		})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openPlugin("maven")
+	ta.button("Options")
+	ta.until("the alias", func() bool { return ta.text("lts") })
+	before := len(ta.runner.Calls("alias list maven"))
+	ta.button("Remove")
+	ta.until("what is said", func() bool { return ta.text("Removed alias lts") })
+	ta.quiet("alias list maven", before)
+	aliases.Store("maven@lts -> maven@3.9.16\n")
+	ta.undoRefused("alias set")
+}
+
+// A tool that its project asks for again since it was removed is left as it is.
+func TestUndoLeavesAToolThatTheProjectAsksForAgain(t *testing.T) {
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	write := func(content string) {
+		if err := os.WriteFile(filepath.Join(folder, ".vfox.toml"), []byte(content), 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	runner := projectRunner().OnDynamic("unuse --project maven", func() core.ProcessOutput {
+		write("[tools]\n")
+		return core.ProcessOutput{}
+	})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.app.model().Projects.Keep(folder)
+	ta.app.showProject(folder)
+	ta.until("the tool", func() bool { return ta.text("maven 3.9.16") })
+	before := len(ta.runner.Calls("current"))
+	ta.button("Actions: maven")
+	ta.click(kit.RoleMenuItem, "Remove from project")
+	ta.until("what is said", func() bool { return ta.shows("Removed maven from ") })
+	ta.quiet("current", before)
+	write("[tools]\nmaven = \"3.8.9\"\n")
+	ta.undoRefused("use --project")
+}
+
+// A value of the configuration that was set since it was reset is left as it is.
+func TestUndoLeavesAValueOfTheConfigurationThatWasSetSince(t *testing.T) {
+	var registry atomic.Value
+	registry.Store("https://plugins.example")
+	list := testsupport.FixtureOutput("config-list", 0)
+	runner := testsupport.FixtureRunner().
+		OnDynamic("config --list", func() core.ProcessOutput {
+			output := list
+			output.Stdout = strings.Replace(list.Stdout, "registry.address = ", "registry.address = "+registry.Load().(string), 1)
+			return output
+		}).
+		OnDynamic("config --unset registry.address", func() core.ProcessOutput {
+			registry.Store("")
+			return core.ProcessOutput{}
+		})
+	ta := tallSettings(t, runner)
+	var reset *kit.Node
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleButton && n.Name == "Reset to default" && n.Scope == "Plugin registry" {
+			reset = n
+		}
+	}
+	if reset == nil {
+		t.Fatalf("no button that resets the registry: %q", ta.texts())
+	}
+	before := len(ta.runner.Calls("config --list"))
+	ta.pressNode(reset)
+	ta.until("what is said", func() bool { return ta.text("registry.address is back to its default") })
+	ta.quiet("config --list", before)
+	registry.Store("https://other.example")
+	ta.undoRefused("config registry.address")
+}
+
+// held is the answer of a vfox command that runs until the test lets it end, which it does at the latest as it ends.
+func held(t *testing.T, then func()) (respond func() core.ProcessOutput, release func()) {
+	t.Helper()
+	gate := make(chan struct{})
+	release = sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	return func() core.ProcessOutput {
+		<-gate
+		if then != nil {
+			then()
+		}
+		return core.ProcessOutput{}
+	}, release
+}
+
+// ended waits until no task of the application waits or runs any more.
+func (ta *testApp) ended() {
+	ta.t.Helper()
+	ta.until("the tasks to end", func() bool {
+		return !slices.ContainsFunc(ta.app.workspace.Tasks.Tasks(), func(task *state.VfoxTask) bool { return task.Status().IsActive() })
+	})
+	ta.settle()
+}
+
+// globalMaven is a vfox whose global version of Maven can be given up, and what its list says of it.
+func globalMaven(current *atomic.Value) *testsupport.FakeProcessRunner {
+	current.Store("maven -> 3.9.16\nnodejs -> 24.11.1\n")
+	return testsupport.FixtureRunner().
+		OnDynamic("current", func() core.ProcessOutput { return core.ProcessOutput{Stdout: current.Load().(string)} }).
+		OnDynamic("unuse --global maven", func() core.ProcessOutput {
+			current.Store("nodejs -> 24.11.1\n")
+			return core.ProcessOutput{}
+		})
+}
+
+// stopUsingMaven gives up the global version of Maven, and waits for what offers to take that back.
+func (ta *testApp) stopUsingMaven() {
+	ta.t.Helper()
+	ta.openPlugin("maven")
+	ta.until("the versions", func() bool { return ta.text("3.9.16") })
+	before := len(ta.runner.Calls("current"))
+	ta.button("More actions for 3.9.16")
+	ta.click(kit.RoleMenuItem, "Stop using")
+	ta.until("what is said", func() bool { return ta.text("maven has no global version now") })
+	ta.quiet("current", before+1)
+}
+
+// What was asked for since and has not changed the value yet counts as a change: an Undo that was queued after it would
+// undo it.
+func TestUndoLeavesAGlobalVersionThatWaitsToBeSet(t *testing.T) {
+	var current atomic.Value
+	respond, release := held(t, func() { current.Store("maven -> 3.8.9\nnodejs -> 24.11.1\n") })
+	runner := globalMaven(&current).OnDynamic("install --yes --use maven@3.8.9", respond)
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.stopUsingMaven()
+	model := ta.app.model()
+	command, err := model.Cli.InstallWithOptions("maven", "3.8.9", vfox.InstallOptions{Use: true})
+	ta.app.runIn(model, command, err)
+	ta.undoRefused("use --global")
+	release()
+	ta.ended()
+	if calls := ta.runner.Calls("use --global"); len(calls) != 0 {
+		t.Errorf("Undo overwrites what was asked for since: %v", calls)
+	}
+}
+
+// What waits to change something else, as the installation or the removal of another version, leaves the Undo, which is
+// queued after it.
+func TestUndoIsQueuedAfterWhatChangesSomethingElse(t *testing.T) {
+	var current atomic.Value
+	respond, release := held(t, nil)
+	runner := globalMaven(&current).OnDynamic("install --yes maven@3.7.0", respond)
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.stopUsingMaven()
+	model := ta.app.model()
+	command, err := model.Cli.Install("maven", "3.7.0")
+	ta.app.runIn(model, command, err)
+	command, err = model.Cli.Uninstall("maven", "3.8.9")
+	ta.app.runIn(model, command, err)
+	ta.button("Undo")
+	ta.until("the switch to be queued", func() bool {
+		return slices.ContainsFunc(ta.app.workspace.Tasks.Tasks(), func(task *state.VfoxTask) bool {
+			return task.Command.Operation == vfox.OperationUse
+		})
+	})
+	release()
+	ta.until("the switch", func() bool { return len(ta.runner.Calls("use --global maven@3.9.16")) == 1 })
+}
+
+// An alias that waits to be set again, as another dialog asked, is left to that.
+func TestUndoLeavesAnAliasThatWaitsToBeSet(t *testing.T) {
+	var aliases atomic.Value
+	aliases.Store("maven@lts -> maven@3.8.9\n")
+	respond, release := held(t, func() { aliases.Store("maven@lts -> maven@3.9.16\n") })
+	runner := testsupport.FixtureRunner().
+		OnDynamic("alias list maven", func() core.ProcessOutput { return core.ProcessOutput{Stdout: aliases.Load().(string)} }).
+		OnDynamic("alias unset maven lts", func() core.ProcessOutput {
+			aliases.Store("")
+			return core.ProcessOutput{}
+		}).
+		OnDynamic("alias set maven lts 3.9.16", respond)
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openPlugin("maven")
+	ta.button("Options")
+	ta.until("the alias", func() bool { return ta.text("lts") })
+	before := len(ta.runner.Calls("alias list maven"))
+	ta.button("Remove")
+	ta.until("what is said", func() bool { return ta.text("Removed alias lts") })
+	ta.quiet("alias list maven", before)
+	model := ta.app.model()
+	command, err := model.Cli.AliasSet("maven", "lts", "3.9.16")
+	ta.app.runIn(model, command, err)
+	ta.undoRefused("alias set maven lts 3.8.9")
+	release()
+	ta.ended()
+	if calls := ta.runner.Calls("alias set maven lts 3.8.9"); len(calls) != 0 {
+		t.Errorf("Undo overwrites what was asked for since: %v", calls)
+	}
+}
+
+// A tool that waits to be asked for again by its project is left to that.
+func TestUndoLeavesAToolThatWaitsToBeAskedFor(t *testing.T) {
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	write := func(content string) {
+		if err := os.WriteFile(filepath.Join(folder, ".vfox.toml"), []byte(content), 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	respond, release := held(t, func() { write("[tools]\nmaven = \"3.8.9\"\n") })
+	runner := projectRunner().OnDynamic("unuse --project maven", func() core.ProcessOutput {
+		write("[tools]\n")
+		return core.ProcessOutput{}
+	}).OnDynamic("use --project maven@3.8.9", respond)
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.app.model().Projects.Keep(folder)
+	ta.app.showProject(folder)
+	ta.until("the tool", func() bool { return ta.text("maven 3.9.16") })
+	before := len(ta.runner.Calls("current"))
+	ta.button("Actions: maven")
+	ta.click(kit.RoleMenuItem, "Remove from project")
+	ta.until("what is said", func() bool { return ta.shows("Removed maven from ") })
+	ta.quiet("current", before)
+	model := ta.app.model()
+	command, err := model.Cli.Use("maven", "3.8.9", core.UseScopeProject, folder)
+	ta.app.runIn(model, command, err)
+	ta.undoRefused("use --project maven@3.9.16")
+	release()
+	ta.ended()
+	if calls := ta.runner.Calls("use --project maven@3.9.16"); len(calls) != 0 {
+		t.Errorf("Undo overwrites what was asked for since: %v", calls)
+	}
+}
+
+// A value of the configuration that is being saved is left to that.
+func TestUndoLeavesAValueOfTheConfigurationThatIsBeingSaved(t *testing.T) {
+	var registry atomic.Value
+	registry.Store("https://plugins.example")
+	list := testsupport.FixtureOutput("config-list", 0)
+	respond, release := held(t, func() { registry.Store("https://other.example") })
+	runner := testsupport.FixtureRunner().
+		OnDynamic("config --list", func() core.ProcessOutput {
+			output := list
+			output.Stdout = strings.Replace(list.Stdout, "registry.address = ", "registry.address = "+registry.Load().(string), 1)
+			return output
+		}).
+		OnDynamic("config --unset registry.address", func() core.ProcessOutput {
+			registry.Store("")
+			return core.ProcessOutput{}
+		}).
+		OnDynamic("config registry.address https://other.example", respond)
+	ta := tallSettings(t, runner)
+	var reset *kit.Node
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleButton && n.Name == "Reset to default" && n.Scope == "Plugin registry" {
+			reset = n
+		}
+	}
+	if reset == nil {
+		t.Fatalf("no button that resets the registry: %q", ta.texts())
+	}
+	before := len(ta.runner.Calls("config --list"))
+	ta.pressNode(reset)
+	ta.until("what is said", func() bool { return ta.text("registry.address is back to its default") })
+	ta.quiet("config --list", before)
+	config := ta.app.model().VfoxConfig
+	ta.app.saveConfig(func() error { return config.Set("registry.address", "https://other.example") }, nil)
+	ta.until("the value to be saved", func() bool { return config.IsSaving("registry.address") })
+	ta.undoRefused("config registry.address https://plugins.example")
+	release()
+	ta.until("the value", func() bool { return !config.IsSaving("registry.address") })
+	if calls := ta.runner.Calls("config registry.address https://plugins.example"); len(calls) != 0 {
+		t.Errorf("Undo overwrites what was asked for since: %v", calls)
+	}
+}

@@ -68,6 +68,9 @@ type DialogSpec struct {
 	// Tall makes the dialog as high as the window allows, with the content taking
 	// the space between the title and the actions: for content that scrolls.
 	Tall bool
+	// Headless leaves out the icon, the headline and the padding of the dialog, whose title only names it: for content that
+	// says by itself what it is, such as the command palette, and scrolls what it holds by itself.
+	Headless bool
 	// OnClose runs once the dialog begins to close, however it is closed: by one
 	// of its buttons, Escape, the key back or a press beside it. What the dialog
 	// waits for then comes too late.
@@ -209,8 +212,16 @@ func (d *dialogEntry) view(k Ctx) {
 			in := safe.Get()
 			return s.Pad(in.Top, in.Right, in.Bottom, in.Left)
 		}), k.Background(cs.Scrim.Alpha(0.32)))
+		padding := float32(dialogPadding)
+		if spec.Headless {
+			padding = 0
+			panel.Style(s.Width(width), s.Overflow(s.Clip))
+			// Its content takes the keys in a field of its own, which keeps the keyboard while the pointer presses what is
+			// beside it: the panel is found under the pointer for that, which one that only holds what is in it is not.
+			panel.OnHover(func(bool) {}).KeepFocus()
+		}
 		panel.Label(title).Style(
-			s.MinWidth(func() float32 { return min(width(), 280) }), s.MaxWidth(width), s.Padding(dialogPadding), s.Radius(CornerExtraLarge),
+			s.MinWidth(func() float32 { return min(width(), 280) }), s.MaxWidth(width), s.Padding(padding), s.Radius(CornerExtraLarge),
 			k.Background(cs.SurfaceContainerHigh), s.MaxHeight(height), s.Gap(0), k.Elevation(3),
 		)
 		if spec.Tall {
@@ -227,6 +238,10 @@ func (d *dialogEntry) view(k Ctx) {
 		// Android comes as both keys, and closes it once. The shortcut is made inside the dialog: while a dialog is modal, those
 		// of the page behind it wait.
 		ui.Shortcut(0, ui.KeyBack, closeDialog)
+		if spec.Headless {
+			spec.Content()
+			return
+		}
 		live := spec.Live
 		if live == nil {
 			fixed := DialogLive{Icon: spec.Icon, IconError: spec.IconError}

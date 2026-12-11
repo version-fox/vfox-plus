@@ -519,3 +519,13 @@ func TestTheRetiredRemoteAccessSwitchTurnsNothingOn(t *testing.T) {
 		t.Error("the old switch allows no device")
 	}
 }
+
+// The code that a phone scans has a name that assistive technology reads.
+func TestTheCodeOfAPairingLinkIsNamed(t *testing.T) {
+	ta := defaultApp(t)
+	ta.updateSettings(func(s *settings.AppSettings) { s.WebRemote, s.WebPort = true, testsupport.FreePort(t) })
+	ta.waitFor("other devices", func(status pair.Status) bool { return status.Remote })
+	ta.openSettings()
+	ta.button("Show code")
+	ta.until("the code", func() bool { _, ok := ta.tester.Find("Pairing QR code"); return ok })
+}

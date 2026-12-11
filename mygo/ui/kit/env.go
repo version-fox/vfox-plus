@@ -103,6 +103,9 @@ type Env struct {
 	// transitions that scale (dialogs, menus) then only fade, to keep up with the display. The window tells it as it paints
 	// (Window).
 	Software *ui.Signal[bool]
+	// PageActions, when it is set, builds what the header of every page ends with, besides its own actions, such as the
+	// button of the command palette in a narrow window.
+	PageActions func(k Ctx)
 	// Painting is told each time the window paints a frame, for the application to know that frames are still drawn,
 	// such as the water of a map or a loading indicator; nil where nothing asks.
 	Painting func()
@@ -113,12 +116,18 @@ type Env struct {
 	pair *ui.Signal[themePair]
 	// ctx is the context of the window that Window made, nil before and after.
 	ctx *ui.Context
+	// typing holds the number of the input of a text field or a search bar that has the keyboard, 0 where none has it
+	// (Typing), and inputs counts the inputs that were numbered.
+	typing *ui.Signal[int]
+	inputs int
 	// editing is the text field that has the focus, and what it does when it loses it; nil where none has it, or where the
 	// one that has it does nothing then.
 	editing *editing
 	dialogs *ui.Signal[[]*dialogEntry]
-	// snacks are the snack bars that show, by the ID of their toast, and pending those asked for before the window was made.
+	// snacks are the snack bars that show, by the ID of their toast, snackOrder the IDs in the order that they came in, and
+	// pending those asked for before the window was made.
 	snacks     map[string]Snack
+	snackOrder []string
 	pending    []Snack
 	snackCount int
 }
@@ -130,9 +139,32 @@ func NewEnv(theme *Theme) *Env {
 		Compact: ui.NewSignal(false), SnackbarRoom: ui.NewSignal[float32](0), Dock: ui.NewSignal[float32](0),
 		Software: ui.NewSignal(false),
 		dialogs:  ui.NewSignalFunc[[]*dialogEntry](nil, nil),
+		typing:   ui.NewSignal(0),
 		snacks:   map[string]Snack{},
 	}
 }
+
+// holdInput has the input of a text field or of a search bar say when it has the keyboard (Typing).
+func (e *Env) holdInput(input ui.Element) {
+	e.inputs++
+	id := e.inputs
+	input.FocusBind(e.typing, id)
+	// mygo takes the signal back to zero as the field that has the keyboard goes only where it is the last one bound to go:
+	// where a page goes with several fields, as a shortcut leaves it, the signal would keep saying that one is typed into,
+	// for as long as the window lasts. Once the field has gone, it is taken back here.
+	c := ui.Current()
+	ui.OnCleanup(func() {
+		c.Post(func() {
+			if e.typing.Peek() == id {
+				e.typing.Set(0)
+			}
+		})
+	})
+}
+
+// Typing reports whether a text field or a search bar has the keyboard, which a binding follows: the keys that type are
+// then its own, and no shortcuts.
+func (e *Env) Typing() bool { return e.typing.Get() != 0 }
 
 // Theme is the theme of the window, read like a signal (Ctx.Theme).
 func (e *Env) Theme() *Theme { return e.theme.Get() }

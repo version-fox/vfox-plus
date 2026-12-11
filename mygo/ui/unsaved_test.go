@@ -160,7 +160,7 @@ func TestTheOtherChangesOfTheSettingsSayWhenTheyAreNotSaved(t *testing.T) {
 		if got.Phase != state.InstallFailed || ta.app.model().Vfox.Availability() != state.VfoxReady {
 			t.Fatalf("%v %v, vfox is %v", got.Phase, got.Err, ta.app.model().Vfox.Availability())
 		}
-		ta.mustContain("vfox 1.1.0 is installed at ")
+		ta.mustContain("vfox 1.1.1 is installed at ")
 		ta.mustText(notSaved)
 		// Tried again once the disk has room, it saves the vfox that it chose.
 		store.refuse(nil)

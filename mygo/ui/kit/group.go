@@ -292,6 +292,7 @@ func connectedButton(k Ctx, g func() ButtonGroupSpec, at func() (Segment, bool, 
 			Icon(k, func() string { return segment().Icon }, buttonIcon, content, 0)
 		})
 		Line(k, func() string { return segment().Label }, Type(LabelLarge), content).Style(s.Shrink(1))
+		touchTarget(buttonHeight)
 	})
 }
 
@@ -398,6 +399,7 @@ func SplitButton[B SplitButtonValue](k Ctx, spec B) ui.Element {
 			} else {
 				Line(k, func() string { return b().Label }, Type(LabelLarge), contentInk)
 			}
+			touchTarget(buttonHeight)
 		})
 
 		open := ui.NewSignal(false)
@@ -420,6 +422,7 @@ func SplitButton[B SplitButtonValue](k Ctx, spec B) ui.Element {
 		trail.Children(func() {
 			// The chevron turns over while the menu is open.
 			Icon(k, "expandMore", 22, contentInk, 0).Style(ui.LivePose(ui.AnimatedPose{Rotate: turn}))
+			touchTarget(buttonHeight)
 		})
 		Menu(k, trail, open, func() []MenuItem { return b().Items }, MenuOptions{AlignEnd: true})
 	})

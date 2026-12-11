@@ -42,6 +42,9 @@ type ButtonSpec struct {
 	Kind ButtonKind
 	// Label is the text of the button.
 	Label string
+	// Name is the accessible name of the button where it has to say more than its label does, as which of the rows that
+	// hold the same button it is of. It is empty for the label to be the name.
+	Name string
 	// Icon is the icon before the label, if any.
 	Icon string
 	// OnClick runs when the button is clicked.
@@ -123,7 +126,12 @@ func Button[B ButtonValue](k Ctx, spec B) ui.Element {
 	content := color(func(_, content, _ Color) Color { return content })
 	el, in, en := press(k, pressSpec{
 		id: peek(b).ID, role: RoleButton,
-		name:     func() string { return b().Label },
+		name: func() string {
+			if name := b().Name; name != "" {
+				return name
+			}
+			return b().Label
+		},
 		disabled: func() bool { return b().Disabled },
 		onClick:  func() func() { return peek(b).OnClick },
 	})
@@ -156,6 +164,7 @@ func Button[B ButtonValue](k Ctx, spec B) ui.Element {
 		ui.Show(func() bool { return b().Label != "" }, func() {
 			Label(k, func() string { return b().Label }, Type(LabelLarge), contentInk, Breakable()).Style(s.Shrink(1))
 		})
+		touchTarget(buttonHeight)
 	})
 }
 
@@ -191,6 +200,9 @@ type IconButtonSpec struct {
 	OnClick func()
 	// Disabled makes the button inert.
 	Disabled bool
+	// Busy, where it is not empty, shows a loading indicator in place of the icon, which it names for assistive technology:
+	// what the button does is being done.
+	Busy string
 	// Selected tells that the button is a toggle that is on: its icon is
 	// filled.
 	Selected bool
@@ -297,9 +309,13 @@ func IconButton[B IconButtonValue](k Ctx, spec B) ui.Element {
 		el.Repaint()
 	})
 	el.Children(func() {
-		// The icon of a toggle that is on is filled.
-		iconOf(k, func() string { return b().Icon }, 24, content, nil, func() bool { return b().Selected }).
-			Style(s.Rotate(func() float32 { return b().Rotation }))
+		ui.Show(func() bool { return b().Busy != "" }, func() {
+			LoadingIndicator(k, func() LoadingSpec { return LoadingSpec{ID: first.ID + "-busy", Size: 24, Label: b().Busy} })
+		}, func() {
+			// The icon of a toggle that is on is filled.
+			iconOf(k, func() string { return b().Icon }, 24, content, nil, func() bool { return b().Selected }).
+				Style(s.Rotate(func() float32 { return b().Rotation }))
+		})
 	})
 	if open != nil {
 		Menu(k, el, open, func() []MenuItem { return b().Menu }, MenuOptions{AlignEnd: first.MenuAlignEnd})

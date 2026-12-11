@@ -434,7 +434,7 @@ func (a *App) startEnvironment(info env.Info) {
 			a.post(func() {
 				switch {
 				case info.Kind != env.KindSSH:
-					a.notify(a.T("environmentStartFailed", "name", name, "error", describeError(err)))
+					a.notify(a.T("environmentStartFailed", "name", name, "error", a.describeError(err)))
 				case !a.explains(info.ID):
 					// The page of the host says why, and what to do.
 					a.notify(a.T("environmentConnectFailed", "name", name, "reason", a.sshShortError(err)))
@@ -563,7 +563,7 @@ func (a *App) remoteUnavailablePage(k kit.Ctx, model *state.EnvModel) {
 					kit.StatusMessage(k, func() kit.StatusSpec {
 						return kit.StatusSpec{
 							Icon: "warning", Shape: shapes.ShapeSoftBurst, IsError: true,
-							Title: a.T("environmentBrokenTitle", "name", name()), Body: errorText(vfox.Get().Err), Actions: actions,
+							Title: a.T("environmentBrokenTitle", "name", name()), Body: a.errorText(vfox.Get().Err), Actions: actions,
 						}
 					})
 				default:

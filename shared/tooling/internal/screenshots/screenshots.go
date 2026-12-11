@@ -429,7 +429,7 @@ func toolchainPages(s *appsession.Session, c shooter) {
 	s.WaitForText("Node.js runtime environment.")
 	c.shot(s, "toolchain")
 	s.ClickButton("Add version")
-	s.WaitForText("877 versions")
+	s.WaitForText("885 versions")
 	c.shot(s, "download")
 
 	s.Navigate(appsession.Settings)
@@ -444,7 +444,7 @@ func toolchainPages(s *appsession.Session, c shooter) {
 	choose(s, "nodejs")
 	s.WaitForText("Node.js runtime environment.")
 	s.ClickButton("Add version")
-	s.WaitForText("877 versions")
+	s.WaitForText("885 versions")
 	c.shot(s, "dark-download")
 }
 
@@ -679,7 +679,7 @@ func installing(s *appsession.Session, c shooter) {
 	s.WaitForTask("Use nodejs@22.21.0")
 	s.WaitForTextGone("Use nodejs@22.21.0: done")
 	s.ClickButton("Add version")
-	s.WaitForText("877 versions")
+	s.WaitForText("885 versions")
 	s.ClickButtonNear("26.12.0", "Install")
 	s.WaitUntil("the download to start", 30*time.Second, func(t automation.Tree) bool {
 		percent, _ := t.Downloading()
@@ -920,7 +920,7 @@ func pythonPages(s *appsession.Session, c shooter) {
 	s.WaitForText("uv-build only · 1")
 	s.ClickButton("Add version")
 	s.ClickButton("GraalPy Community")
-	s.WaitForText("18 versions")
+	s.WaitForText("19 versions")
 	// The message that the option is saved leaves the picture of the versions.
 	s.WaitForTextGone("Saved")
 	c.shot(s, "python-graalpy-community")

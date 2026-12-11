@@ -33,6 +33,11 @@ type NavDestination struct {
 	// button is named by its label, and a screen reader that reached it would not read the digits drawn on its icon. It is
 	// empty where the destination has no badge, and never part of the name, which the label alone is.
 	BadgeName string
+	// Tooltip shows as the pointer rests on the destination, as to say the keys that open it; none shows without one.
+	Tooltip string
+	// Mods and Key are the keys that open the destination, which assistive technology reads with it; none where Key is 0.
+	Mods ui.Modifiers
+	Key  ui.Key
 }
 
 // NavSwitcher is the button of the navigation rail, above the destinations, that
@@ -75,6 +80,11 @@ type NavRailSpec struct {
 	// when OnFAB is nil.
 	FABIcon, FABLabel string
 	OnFAB             func()
+	// FABTooltip shows beside the floating action button while it shows its icon alone, and FABMods and FABKey are the keys
+	// that press it, which assistive technology reads with it; none where FABKey is 0.
+	FABTooltip string
+	FABMods    ui.Modifiers
+	FABKey     ui.Key
 }
 
 // NavRailValue is what NavRail takes: a NavRailSpec, which it reads once, or a function giving one, which it follows.
@@ -159,8 +169,11 @@ func NavRail[R NavRailValue](k Ctx, spec R) ui.Element {
 		ui.Show(func() bool { return r().OnFAB != nil }, func() {
 			FAB(k, func() FABSpec {
 				spec := r()
-				return FABSpec{ID: "fab", Icon: spec.FABIcon, Label: spec.FABLabel, Expansion: t.Get(), OnClick: func() { peek(r).OnFAB() }}
-			}).Style(s.Margin(func() s.Edges { return s.Pad(0, 0, 24, Lerp((railCollapsed-56)/2, 12, t.Get())) }))
+				return FABSpec{
+					ID: "fab", Icon: spec.FABIcon, Label: spec.FABLabel, Tooltip: spec.FABTooltip, Expansion: t.Get(),
+					OnClick: func() { peek(r).OnFAB() },
+				}
+			}).KeyShortcuts(peek(r).FABMods, peek(r).FABKey).Style(s.Margin(func() s.Edges { return s.Pad(0, 0, 24, Lerp((railCollapsed-56)/2, 12, t.Get())) }))
 		}, func() {
 			Gap(k, 0, 16)
 		})
@@ -173,8 +186,11 @@ func NavRail[R NavRailValue](k Ctx, spec R) ui.Element {
 			tv := t.Get()
 			return Lerp(64, 56, tv) + 4 + Type(LabelMedium).Line*max(labelScale.Get()-1, 0)*(1-tv)
 		}
-		ui.For(func() []int { return indexes(len(r().Destinations)) }, func(i int) int { return i }, func(index int) {
-			railItem(k, r, changes[NavRailSpec](spec), index, t, width, itemHeight, labelScale.Get, expandedScale.Get)
+		// The destinations are one stop of Tab, which the arrows move among.
+		ui.Column().Role(ui.RoleNavigation).FocusGroup(ui.Vertical).Style(s.Align(s.Start), s.NoShrink(true)).Children(func() {
+			ui.For(func() []int { return indexes(len(r().Destinations)) }, func(i int) int { return i }, func(index int) {
+				railItem(k, r, changes[NavRailSpec](spec), index, t, width, itemHeight, labelScale.Get, expandedScale.Get)
+			})
 		})
 	})
 }
@@ -197,7 +213,8 @@ func railItem(k Ctx, r func() NavRailSpec, follows bool, index int, t *ui.Animat
 		name: func() string { return d().Label }, selected: selected,
 		onClick: func() func() { return func() { peek(r).OnSelect(index) } },
 	})
-	el.Description(func() string { return d().BadgeName })
+	describeDestination(el, d)
+	rove(el, follows, selected)
 	currentPage(el, follows, selected)
 	selection := k.Animate(func() float32 { return Flag(selected()) }, FastSpatial)
 	fill := k.Animate(func() float32 { return Flag(selected()) }, FastEffects)
@@ -249,7 +266,37 @@ func railItem(k Ctx, r func() NavRailSpec, follows bool, index int, t *ui.Animat
 					s.Width(func() float32 { return max(0, width()-(indicator().X+16+24+12)-24) }),
 					s.Opacity(func() float32 { return (t.Get() - 0.5) * 2 }))
 		})
+		destinationTip(k, d)
 	})
+}
+
+// rove has Tab stop at the destination on show alone among the destinations, as at a group of radio buttons: the arrows
+// move among them. follows says that the destination on show may change.
+func rove(el ui.Element, follows bool, selected func() bool) {
+	stop := func() { el.TabStop(selected()) }
+	if !follows {
+		stop()
+		return
+	}
+	ui.Effect(stop)
+}
+
+// describeDestination has assistive technology read what the badge of a destination counts, and its keys.
+func describeDestination(el ui.Element, d func() NavDestination) {
+	if first := ui.Untrack(d); first.Key != 0 {
+		el.KeyShortcuts(first.Mods, first.Key)
+	}
+	el.Description(func() string { return d().BadgeName })
+}
+
+// destinationTip is a layer over a destination that shows its tooltip, as the keys that open it: on the destination
+// itself, assistive technology would read the tooltip besides the count of its badge. It is made last, over the others.
+func destinationTip(k Ctx, d func() NavDestination) {
+	if ui.Untrack(d).Tooltip == "" {
+		return
+	}
+	tip := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).AccessHidden(true)
+	tooltipOf(k, tip, func() string { return d().Tooltip })
 }
 
 // currentPage tells assistive technology which destination is the page on show: as the current page on a computer, and
@@ -485,8 +532,11 @@ func NavBar[B NavBarValue](k Ctx, spec B) ui.Element {
 	size := ui.Current().Size()
 	return bar.Children(func() {
 		labelScale := ui.NewMemo(func() float32 { return barLabelScale(k, b(), size.Get().Width) })
-		ui.For(func() []int { return indexes(len(b().Destinations)) }, func(i int) int { return i }, func(index int) {
-			barItem(k, b, changes[NavBarSpec](spec), index, labelScale.Get)
+		// The destinations are one stop of Tab, which the arrows move among.
+		ui.Row().Role(ui.RoleNavigation).FocusGroup(ui.Horizontal).Style(s.Grow(1), s.Align(s.Stretch)).Children(func() {
+			ui.For(func() []int { return indexes(len(b().Destinations)) }, func(i int) int { return i }, func(index int) {
+				barItem(k, b, changes[NavBarSpec](spec), index, labelScale.Get)
+			})
 		})
 	})
 }
@@ -537,7 +587,8 @@ func barItem(k Ctx, b func() NavBarSpec, follows bool, index int, labelScale fun
 		name: func() string { return d().Label }, selected: selected,
 		onClick: func() func() { return func() { peek(b).OnSelect(index) } },
 	})
-	el.Description(func() string { return d().BadgeName })
+	describeDestination(el, d)
+	rove(el, follows, selected)
 	currentPage(el, follows, selected)
 	selection := k.Animate(func() float32 { return Flag(selected()) }, FastSpatial)
 	fill := k.Animate(func() float32 { return Flag(selected()) }, FastEffects)
@@ -580,5 +631,6 @@ func barItem(k Ctx, b func() NavBarSpec, follows bool, index int, labelScale fun
 			Line(k, func() string { return d().Label }, Type(LabelMedium), labelColor, Centered(), scaleCapOf(labelScale),
 				weightOf(func() int { return navWeight(selected()) })).Style(s.MaxWidth(100))
 		})
+		destinationTip(k, d)
 	})
 }

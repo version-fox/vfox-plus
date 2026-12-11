@@ -55,6 +55,9 @@ func findingID(finding vfox.DoctorFinding) string {
 // what does it, which asks first where it removes something; none for a finding
 // that it can do nothing about.
 func (a *App) findingAction(model *state.EnvModel, finding vfox.DoctorFinding) (string, func()) {
+	if a.readOnly(model) {
+		return "", nil
+	}
 	run := func() {
 		command, err := model.Cli.FixCommand(finding)
 		a.runIn(model, command, err)
@@ -67,7 +70,7 @@ func (a *App) findingAction(model *state.EnvModel, finding vfox.DoctorFinding) (
 	switch finding.Action() {
 	case vfox.ActionReinstall:
 		return a.T("versionReinstall"), ask(confirmation{
-			Icon: "refresh", Title: a.says("findingReinstallTitle", "name", subject), Body: a.says("findingReinstallBody"),
+			Icon: "reinstall", Title: a.says("findingReinstallTitle", "name", subject), Body: a.says("findingReinstallBody"),
 			ConfirmLabel: a.says("versionReinstall"), Destructive: true,
 		})
 	case vfox.ActionAdopt:
@@ -96,11 +99,22 @@ func (a *App) findingAction(model *state.EnvModel, finding vfox.DoctorFinding) (
 func (a *App) showFinding(model *state.EnvModel, finding vfox.DoctorFinding) {
 	a.env.ShowDialog("finding", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		cs := k.Colors()
-		actions := []func(){func() {
+		var actions []func()
+		if canIgnore(finding) && !finding.Ignored {
+			actions = append(actions, func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{ID: "ignore", Kind: kit.TextButton, Icon: "ignoreFinding", Label: a.T("findingIgnore"), OnClick: func() {
+						closeDialog()
+						a.ignoreFinding(model, finding)
+					}}
+				})
+			})
+		}
+		actions = append(actions, func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: closeDialog}
 			})
-		}}
+		})
 		// Whether the application can do something about it is read as the dialog is made, and its label, which says itself in the
 		// language of the window, is the button's to follow.
 		if mui.Untrack(func() bool { _, run := a.findingAction(model, finding); return run != nil }) {
@@ -123,6 +137,10 @@ func (a *App) showFinding(model *state.EnvModel, finding vfox.DoctorFinding) {
 			Content: func() {
 				// The text of the dialog starts where the titles of its groups do.
 				kit.Label(k, title, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable()).Style(s.Margin(0, gapL))
+				if canIgnore(finding) && !finding.Ignored {
+					kit.Label(k, func() string { return a.T("findingIgnoreHelp") }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant,
+						kit.Breakable()).Style(s.Margin(gapS, gapL, 0, gapL))
+				}
 				if changes := finding.Changes(); len(changes) > 0 {
 					kit.GroupHeader(k, func() string { return a.T("findingChanges") }, nil)
 					for i, change := range changes {

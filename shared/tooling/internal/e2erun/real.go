@@ -216,7 +216,8 @@ func realScenario(s *appsession.Session, server, pluginSource string) {
 	s.Fill("Project folder", project, false)
 	s.TapDialog(true)
 	s.WaitForText("testsdk 1.0.0")
-	s.WaitForText("Not installed")
+	// The one that is installed is in effect instead, which the item says too.
+	s.WaitForText("Not installed\nTerminals use 2.0.0 instead")
 	s.ClickButton("Install missing (1)")
 	s.WaitForText("Uses 1.0.0")
 

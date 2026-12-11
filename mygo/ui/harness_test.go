@@ -36,6 +36,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/installs"
 	"github.com/version-fox/vfox-plus/mygo/core/profile"
@@ -331,6 +332,13 @@ func newTestAppAt(t *testing.T, home, goos string, runner *testsupport.FakeProce
 // newTestAppIn is newTestAppAt on a desktop whose locale (LANG) is locale, which the application starts in.
 func newTestAppIn(t *testing.T, home, goos, locale string, runner *testsupport.FakeProcessRunner, width, height int, store settings.SettingsStore, environments ...env.Environment) *testApp {
 	t.Helper()
+	return newTestAppRunning(t, home, goos, locale, runner, runner, width, height, store, environments...)
+}
+
+// newTestAppRunning is newTestAppIn whose application runs its commands with processes, which answer as runner does but
+// for what a test has them do otherwise.
+func newTestAppRunning(t *testing.T, home, goos, locale string, runner *testsupport.FakeProcessRunner, processes core.ProcessRunner, width, height int, store settings.SettingsStore, environments ...env.Environment) *testApp {
+	t.Helper()
 	environment := map[string]string{"HOME": home, "LANG": locale}
 	shellsOf := testShells(goos)
 	var commands atomic.Pointer[[]vfox.CommandPath]
@@ -338,7 +346,7 @@ func newTestAppIn(t *testing.T, home, goos, locale string, runner *testsupport.F
 	var releases atomic.Pointer[httptest.Server]
 	hosts := newTestSSHHosts(t)
 	workspace := state.NewWorkspace(state.WorkspaceOptions{
-		Runner: runner, SettingsStore: store, Environment: environment, OS: goos, Profiles: profiletest.Registry(t, profile.CurrentPlatform()),
+		Runner: processes, SettingsStore: store, Environment: environment, OS: goos, Profiles: profiletest.Registry(t, profile.CurrentPlatform()),
 		Locator:  vfox.NewVfoxLocator(map[string]string{}, func(path string) bool { return path == "/usr/bin/vfox" }),
 		Discover: testsupport.Discover(environments...),
 		SSH:      hosts.make,

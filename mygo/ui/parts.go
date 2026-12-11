@@ -42,7 +42,7 @@ func (a *App) errorView(k kit.Ctx, title func() string, err func() error, retry 
 	kit.StatusMessage(k, func() kit.StatusSpec {
 		body := ""
 		if failure := err(); failure != nil {
-			body = describeError(failure)
+			body = a.describeError(failure)
 		}
 		return kit.StatusSpec{
 			Icon: "error", Shape: shapes.ShapeSoftBurst, IsError: true, Title: title(), Body: body, Actions: actions,
@@ -71,10 +71,15 @@ func (a *App) loadingOrError(k kit.Ctx, title func() string, err func() error, r
 	})
 }
 
-// refreshButton is the icon button that loads a resource again, which is disabled while loading says that it loads.
-func (a *App) refreshButton(k kit.Ctx, id string, loading func() bool, refresh func()) {
-	kit.IconButton(k, func() kit.IconButtonSpec {
-		return kit.IconButtonSpec{ID: id, Icon: "refresh", Tooltip: a.T("actionRefresh"), Disabled: loading(), OnClick: refresh}
+// refreshButton is the icon button that loads a resource again, which is disabled, and shows a loading indicator, while
+// loading says that it loads.
+func (a *App) refreshButton(k kit.Ctx, id string, loading func() bool, refresh func()) mui.Element {
+	return kit.IconButton(k, func() kit.IconButtonSpec {
+		spec := kit.IconButtonSpec{ID: id, Icon: "refresh", Tooltip: a.T("actionRefresh"), Disabled: loading(), OnClick: refresh}
+		if spec.Disabled {
+			spec.Busy = a.T("loading")
+		}
+		return spec
 	})
 }
 
@@ -131,24 +136,39 @@ func (a *App) run(command vfox.VfoxCommand, err error) {
 }
 
 // runIn is run in the environment of model.
-func (a *App) runIn(model *state.EnvModel, command vfox.VfoxCommand, err error) {
+func (a *App) runIn(model *state.EnvModel, command vfox.VfoxCommand, err error) bool {
+	_, queued := a.queueTask(model, command, err)
+	return queued
+}
+
+// snackTask is the kind of the snack bars that say how a task ended.
+const snackTask = "task"
+
+// queueTask is runIn, and returns the task that it queued.
+func (a *App) queueTask(model *state.EnvModel, command vfox.VfoxCommand, err error) (*state.VfoxTask, bool) {
 	switch {
 	case err != nil:
-		a.notify(describeError(err))
+		a.notify(a.describeError(err))
 	case model.Vfox.Availability() == state.VfoxOutdated:
 		a.notify(a.T("environmentReadOnly"))
 	default:
-		model.Run(command)
+		return model.Run(command), true
 	}
+	return nil, false
 }
 
 // queueIn is runIn in the environment of model, for a command and the error of making it.
-func (a *App) queueIn(model *state.EnvModel) func(command vfox.VfoxCommand, err error) {
-	return func(command vfox.VfoxCommand, err error) { a.runIn(model, command, err) }
+func (a *App) queueIn(model *state.EnvModel) func(command vfox.VfoxCommand, err error) bool {
+	return func(command vfox.VfoxCommand, err error) bool { return a.runIn(model, command, err) }
 }
 
-// describeError is the message of an error that the user can read.
-func describeError(err error) string {
+// describeError is the message of an error that the user can read, in the language of the window: a query that vfox did
+// not answer in time is said in words of the application, which it ended. It is the main thread's.
+func (a *App) describeError(err error) string {
+	var timeout *vfox.TimeoutError
+	if errors.As(err, &timeout) {
+		return a.T("refusalVfoxTimedOut")
+	}
 	var failure *vfox.VfoxError
 	if errors.As(err, &failure) {
 		return failure.Message
@@ -157,11 +177,11 @@ func describeError(err error) string {
 }
 
 // errorText is the message of err, empty for none: what a binding compares.
-func errorText(err error) string {
+func (a *App) errorText(err error) string {
 	if err == nil {
 		return ""
 	}
-	return describeError(err)
+	return a.describeError(err)
 }
 
 // itoa formats a number.
