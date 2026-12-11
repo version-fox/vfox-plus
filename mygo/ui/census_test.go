@@ -77,7 +77,7 @@ func (w censusWindow) heightFor(s censusScene) int {
 	scale := float64(max(w.scale, 1))
 	switch {
 	case w.width >= 1000:
-		return int(5500 * scale)
+		return int(6600 * scale)
 	case w.width >= 600:
 		return int(8500 + 3000*(scale-1))
 	default:
