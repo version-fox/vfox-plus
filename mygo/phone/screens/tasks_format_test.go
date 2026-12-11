@@ -48,6 +48,15 @@ func TestTasksTitleFollowsTheWebRules(t *testing.T) {
 		{"a plugin added by its name", remote.Task{Operation: remote.OperationAddPlugin, Sdk: "nodejs"}, "Add plugin nodejs"},
 		{"update of every plugin", remote.Task{Operation: remote.OperationUpdateAllPlugins}, "Update all"},
 		{"an operation the phone does not know", remote.Task{Operation: "frobnicate", Sdk: "x"}, "Frobnicate x"},
+		{"a copy names the version and the copy", remote.Task{
+			Operation: remote.OperationInstall, Sdk: "python", Version: "3.12.7-copy", CopyOf: "3.12.7",
+		}, "Install a copy of python 3.12.7 as 3.12.7-copy"},
+		{"a copy that is used once installed", remote.Task{
+			Operation: remote.OperationInstallUse, Sdk: "go", Version: "tools", CopyOf: "1.24.0",
+		}, "Install a copy of go 1.24.0 as tools"},
+		{"a move of the installed versions", remote.Task{
+			Operation: remote.OperationMigrate, CommandLine: "vfox migrate /data/my sdks",
+		}, "Move installed versions to /data/my sdks"},
 	}
 	for _, tc := range cases {
 		if got := taskTitle(tc.task); got != tc.want {

@@ -30,6 +30,9 @@ func (r *Root) pageScreen(k kit.Ctx, page app.Page) {
 		kit.PageHeader(k, func() string { return pageTitle(page) }, func() string { return pageSubtitle(page) }, func() {
 			r.backButton(k)
 		}, r.pageActions(k, page)...)
+		if readOnlyApplies(page.Kind) {
+			r.readOnlyBanner(k)
+		}
 		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 			r.pageBody(k, page)
 		})
@@ -61,7 +64,7 @@ func (r *Root) pageBody(k kit.Ctx, page app.Page) {
 	case app.PageDownload:
 		r.downloadPage(k, page)
 	case app.PagePlugins:
-		r.pluginsPage(k)
+		r.pluginsPage(k, page)
 	case app.PageProject:
 		r.projectPage(k, page)
 	case app.PageTasks:

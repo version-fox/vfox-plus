@@ -73,6 +73,7 @@ type desktop struct {
 	sessions  map[string]bool
 	nextID    int
 	tasks     []remote.Task
+	clearings int
 	config    map[string]string
 	search    map[string]string
 	variables map[string]string
@@ -352,6 +353,13 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mu.Unlock()
 	if strings.HasPrefix(r.URL.Path, "/auth/connect/") {
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		// Only a POST pairs, as on the computer, and nothing else uses the link up.
 		if r.Method != http.MethodPost {
 			http.Error(w, "only a POST pairs", http.StatusMethodNotAllowed)
@@ -732,14 +740,20 @@ func (d *desktop) linkedPlugins() []linkedPlugin {
 func (d *desktop) clearFinished(w http.ResponseWriter) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	kept := d.tasks[:0]
+	var kept []remote.Task
 	for _, task := range d.tasks {
 		if task.Status == remote.TaskQueued || task.Status == remote.TaskRunning {
 			kept = append(kept, task)
 		}
 	}
+	// As the computer answers: the number of the clearing, which an undo names, and 0 where there was nothing to clear.
+	number := 0
+	if len(kept) < len(d.tasks) {
+		d.clearings++
+		number = d.clearings
+	}
 	d.tasks = kept
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]any{"cleared": true, "clearing": number})
 }
 
 // getTask answers the task with id, or 404.

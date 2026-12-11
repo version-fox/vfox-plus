@@ -35,9 +35,10 @@ import (
 
 // noticeSources is what the sources of a fake computer say now, which its notices are made of: nil for one that says nothing.
 type noticeSources struct {
-	doctor   *remote.DoctorReport
-	system   *remote.System
-	projects *remote.Projects
+	doctor    *remote.DoctorReport
+	system    *remote.System
+	projects  *remote.Projects
+	inventory *remote.Inventory
 }
 
 // noticeDesk is the notices of a fake computer.
@@ -49,8 +50,8 @@ type noticeDesk struct {
 
 	mu      sync.Mutex
 	journal *notice.Journal
-	// asked are the sources that the phone has asked for, "doctor", "system" and "projects": the notices say nothing of a source
-	// that no page loaded.
+	// asked are the sources that the phone has asked for, "doctor", "system", "projects" and "inventory": the notices say nothing
+	// of a source that no page loaded.
 	asked map[string]bool
 	// marks are the bodies of the requests that marked notices, as "action all ids", in the order in which they came.
 	marks []string
@@ -102,6 +103,18 @@ func (n *noticeDesk) refreshLocked() bool {
 			}
 		}
 	}
+	inventoryKnown := n.asked["inventory"] && src.inventory != nil
+	if inventoryKnown {
+		var missing []notice.Missing
+		for _, sdk := range src.inventory.Installed.Value {
+			if sdk.Missing != "" {
+				missing = append(missing, notice.Missing{Sdk: sdk.Name, Required: sdk.Missing})
+			}
+		}
+		if len(missing) > 0 {
+			items = append(items, notice.MissingItem(missing))
+		}
+	}
 	systemKnown := n.asked["system"] && src.system != nil && !src.system.Scanning && src.system.Error == ""
 	if systemKnown {
 		if found := unmanaged(*src.system); found > 0 {
@@ -125,6 +138,8 @@ func (n *noticeDesk) refreshLocked() bool {
 			return !projectsKnown
 		case notice.KindSystem:
 			return !systemKnown
+		case notice.KindMissing:
+			return !inventoryKnown
 		}
 		return !doctorKnown
 	})

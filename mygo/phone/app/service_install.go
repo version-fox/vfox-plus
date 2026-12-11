@@ -83,12 +83,17 @@ func (s *Service) ReplanInstaller(environment string) {
 // conflict, where no plan of that version waits any more, is no error: the next
 // read of Installer says what the computer says then.
 func (s *Service) InstallVfox(ctx context.Context, environment, version string) error {
+	computer := s.Place().Computer
 	var answer remote.Installer
 	err := s.call(func(c *remote.Client) (err error) {
 		answer, err = c.In(environment).InstallVfox(ctx, version)
 		return err
 	})
 	s.touch(func() {
+		// A computer that was paired meanwhile was not asked.
+		if s.computer != computer {
+			return
+		}
 		e := s.installers.at(environment)
 		if err == nil {
 			set(e, answer)

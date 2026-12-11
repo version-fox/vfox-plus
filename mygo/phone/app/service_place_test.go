@@ -15,8 +15,11 @@
 package app
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
@@ -313,5 +316,91 @@ func TestInstallingWhatAProjectMissesGoesToThePlaceWhereItWasAskedFor(t *testing
 	}
 	if n := d.countOf(http.MethodPost, "/api/projects/install"); n != 1 {
 		t.Errorf("%d installations went to the computer, want the one that was made while it was shown", n)
+	}
+}
+
+// An answer that comes once the phone shows another computer is not put among what it shows of that one: the settings of the
+// connection, the environments and where installing vfox stands of the computer before stay with it. Connecting an SSH host can
+// take minutes, while the computer waits for its password, and looking for the environments again as long.
+func TestAnAnswerOfTheComputerBeforeIsNotShownForTheNewOne(t *testing.T) {
+	port := 9000
+	other := func(t *testing.T) *desktop {
+		d := twoEnvironments(t)
+		d.web.Port = 7000
+		d.environments[1].Name = "other"
+		d.setInstaller(remote.LocalEnvironment, plannedInstall("1.2.0"))
+		return d
+	}
+	web := func(t *testing.T, svc *Service) string {
+		value, _ := svc.Web().Value()
+		return strconv.Itoa(value.Port)
+	}
+	environments := func(t *testing.T, svc *Service) string {
+		value, _ := svc.Environments().Value()
+		if len(value.Environments) < 2 {
+			return fmt.Sprintf("%v", value.Environments)
+		}
+		return value.Environments[1].Name
+	}
+	installer := func(t *testing.T, svc *Service) string {
+		value, ok := svc.Installer(remote.LocalEnvironment).Value()
+		if !ok || value.Plan == nil {
+			return "none"
+		}
+		return value.Plan.Version + " " + value.Phase
+	}
+	for name, c := range map[string]struct {
+		method, path string
+		call         func(ctx context.Context, svc *Service) error
+		read         func(t *testing.T, svc *Service) string
+		want         string
+	}{
+		"the connection": {
+			http.MethodPut, "/api/web",
+			func(ctx context.Context, svc *Service) error {
+				_, err := svc.PutWeb(ctx, remote.WebPatch{Port: &port})
+				return err
+			},
+			web, "7000",
+		},
+		"a started environment": {
+			http.MethodPost, "/api/environments/" + stoppedBox + "/start",
+			func(ctx context.Context, svc *Service) error { return svc.StartEnvironment(ctx, stoppedBox) },
+			environments, "other",
+		},
+		"the environments looked for again": {
+			http.MethodPost, "/api/environments/refresh",
+			func(ctx context.Context, svc *Service) error { return svc.RefreshEnvironments(ctx) },
+			environments, "other",
+		},
+		"an install of vfox": {
+			http.MethodPost, "/api/vfox/installer",
+			func(ctx context.Context, svc *Service) error {
+				return svc.InstallVfox(ctx, remote.LocalEnvironment, "1.1.0")
+			},
+			installer, "1.2.0 " + remote.InstallPlanned,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before, after := twoEnvironments(t), other(t)
+			before.setInstaller(remote.LocalEnvironment, plannedInstall("1.1.0"))
+			svc := paired(t, before)
+			release := before.hold(c.method, c.path)
+			done := make(chan error, 1)
+			go func() { done <- c.call(context.Background(), svc) }()
+			waitFor(t, "the request", func() bool { return before.countOf(c.method, c.path) == 1 })
+
+			pairedWith(t, svc, after)
+			loaded(t, svc.Web)
+			loaded(t, svc.Environments)
+			loaded(t, func() Resource[remote.Installer] { return svc.Installer(remote.LocalEnvironment) })
+			release()
+			if err := <-done; err != nil {
+				t.Fatalf("the call: %v", err)
+			}
+			if got := c.read(t, svc); got != c.want {
+				t.Errorf("the phone shows %q of the new computer, want %q", got, c.want)
+			}
+		})
 	}
 }

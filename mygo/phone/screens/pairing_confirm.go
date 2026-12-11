@@ -45,6 +45,9 @@ type pairFlow struct {
 	failure *ui.Signal[app.Kind]
 	// reason is what the error says that the words of the kind do not (pairFailureDetail).
 	reason *ui.Signal[string]
+	// asked is how many times the dialog had been asked for as the call was made (Root.pairAsked): asked for again since, as a
+	// deep link does while the dialog is open, it asks about the link of the field anew, whatever the call ended with.
+	asked int
 }
 
 // newPairFlow returns a pairing that has not begun.
@@ -80,10 +83,13 @@ func (f *pairFlow) state() (bool, bool, app.Kind) {
 // fingerprint; it pairs only when the user taps Trust and pair. The pairing page, a
 // deep link and a picture all open it, and none of them pairs by itself. Each opening
 // probes the computer anew: a computer that did not answer, because the network was not
-// up yet, is tried again when the user opens the dialog with the same link.
+// up yet, is tried again when the user opens the dialog with the same link. Where the
+// dialog is open already, as after a pairing that failed, it asks about the link of the
+// field anew.
 func (r *Root) pairOpenConfirm() {
 	r.service.ForgetProbe()
 	r.src.probe.sync()
+	r.pairAsked.Set(r.pairAsked.Peek() + 1)
 	r.env.ShowDialog(pairConfirmID, func(c kit.Ctx, close func()) kit.DialogSpec {
 		return r.pairConfirmSpec(c, close, newPairFlow())
 	})
@@ -111,15 +117,24 @@ const (
 // and the call: its icon, its content and its buttons change with them.
 func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.DialogSpec {
 	link := func() (pairing.Link, error) { return pairing.ParseLink(r.linkText.Get()) }
+	// state is what the call of the dialog does, and how it ended: nothing of how it ended where the dialog was asked for
+	// again since, which asks about the link anew.
+	state := func() (bool, bool, app.Kind) {
+		busy, paired, failure := flow.state()
+		if asked := r.pairAsked.Get(); !busy && asked != flow.asked {
+			failure = app.KindNone
+		}
+		return busy, paired, failure
+	}
 	// The probe of the link, which is read while the dialog has not paired: the first read
 	// starts it, and the reads of the same link share it.
 	probe := r.src.probe.followIf(c, func() (pairing.Link, bool) {
-		busy, paired, failure := flow.state()
+		busy, paired, failure := state()
 		link, err := link()
 		return link, err == nil && !busy && !paired && failure == app.KindNone
 	})
 	phase := ui.NewMemo(func() int {
-		busy, paired, failure := flow.state()
+		busy, paired, failure := state()
 		switch {
 		case paired:
 			return pairPaired
@@ -146,6 +161,10 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 		case pairPaired:
 			// pairTrust has the overview show the computer.
 			close()
+			// A link that came while the phone paired is asked about once the dialog is gone.
+			if r.pairAsked.Peek() != flow.asked {
+				r.later(r.pairOpenConfirm)
+			}
 		case pairCancelled:
 			// The app went to the background during the call. The call is not an error.
 			close()
@@ -221,7 +240,12 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 										c.Env.ShowSnackbar(kit.Snack{Text: once(key)})
 										return
 									}
-									close()
+									// What is no link is said by the field, under the dialog; a link is confirmed in it.
+									if !pairFieldHoldsLink(r.linkText.Peek()) {
+										close()
+										return
+									}
+									r.pairConnectText(r.linkText.Peek())
 								},
 							}
 						})
@@ -300,6 +324,7 @@ func addressHost(address string) string {
 // records how the call ended in flow: the dialog shows it, and closes once the phone is
 // paired. The fingerprint that the user compared is the one the pairing pins.
 func (r *Root) pairTrust(candidate app.Candidate, flow *pairFlow) {
+	flow.asked = r.pairAsked.Peek()
 	flow.begin()
 	r.Do(func(ctx context.Context) error {
 		err := r.service.Pair(ctx, candidate)
@@ -313,8 +338,10 @@ func (r *Root) pairTrust(candidate app.Candidate, flow *pairFlow) {
 			}
 			// The phone is paired, whether or not the dialog that did it is still open, as the key back closes it while it
 			// waits: the overview shows the computer, above any page. The link of the field was used, and works once: the
-			// next pairing starts from an empty field.
-			r.linkText.Set("")
+			// next pairing starts from an empty field, unless another link came meanwhile.
+			if r.pairAsked.Peek() == flow.asked {
+				r.linkText.Set("")
+			}
 			r.app.SelectTab(app.TabOverview)
 		})
 		return nil

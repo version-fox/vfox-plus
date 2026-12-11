@@ -15,10 +15,13 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/store"
 )
@@ -183,5 +186,37 @@ func TestAPairingThatCannotBeSavedDoesNotRemoveASessionThatCannotBeRead(t *testi
 	}
 	if record, err := servers.Load(); err != nil || record != first.pairedRecord() {
 		t.Errorf("the saved computer is %+v, %v; want the first one", record, err)
+	}
+}
+
+// A pairing goes on while the app is in the background, as a renewal does: its link works once, and a call that was cut after the
+// computer took it would leave the link used and the phone unpaired.
+func TestAPairingGoesOnWhileTheAppIsInTheBackground(t *testing.T) {
+	d := newDesktop(t)
+	servers, sessions := stores(t)
+	svc := newTestService(t, servers, sessions)
+	link := d.issueLink()
+	candidate := loaded(t, func() Resource[Candidate] { return svc.Probe(link) })
+	path := "/auth/connect/" + link.Token
+	release := d.hold(http.MethodPost, path)
+	done := make(chan error, 1)
+	svc.Do(func(ctx context.Context) error {
+		err := svc.Pair(ctx, candidate)
+		done <- err
+		return err
+	})
+	waitFor(t, "the request", func() bool { return d.countOf(http.MethodPost, path) == 1 })
+	svc.Suspend()
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("the pairing: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pairing did not end")
+	}
+	if got := svc.Status().Session; got != Paired {
+		t.Errorf("the phone is %v, want it paired", got)
 	}
 }

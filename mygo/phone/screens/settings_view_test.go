@@ -120,7 +120,7 @@ func settingsCheckSections(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	for _, want := range []string{
 		"Other devices", "Quit", "Application", "vfox config", "Interface language", "Environment variables",
-		"简体中文", "English", "true", "—",
+		"简体中文", "English", "Read legacy version files", "proxy.url\n—",
 	} {
 		if !tsHas(tt, want) {
 			t.Errorf("the settings have no %q; the frame shows %q", want, tt.Texts())
@@ -249,6 +249,47 @@ func TestOtherDevicesShowTheCodeOfThePublicAddress(t *testing.T) {
 	}
 	tsWaitText(t, tt, "AB:CD:EF:01")
 	tsShot(t, tt, "settings-pairing-details")
+}
+
+// A code that could not be made says why and is asked for again, and one that no longer works, after five minutes, gives way
+// to a button that makes another.
+func TestThePairingCodeSaysHowLongItWorksAndMakesAnother(t *testing.T) {
+	f := settingsServer(t)
+	settingsListening(f)
+	f.pairingRefused = "no certificate to name"
+	root, tt := settingsWindow(t, f)
+	clock := newFakeClock()
+	root.clock = clock.Now
+	tsWaitText(t, tt, "Show code")
+	if err := tt.Click("Show code"); err != nil {
+		t.Fatalf("Click(Show code): %v", err)
+	}
+	tsWaitText(t, tt, "no certificate to name")
+	f.mu.Lock()
+	f.pairingRefused = ""
+	f.mu.Unlock()
+	if err := tt.Click("Retry"); err != nil {
+		t.Fatalf("Click(Retry): %v", err)
+	}
+	tsWaitText(t, tt, "Expires in 5:00")
+	clock.Add(61 * time.Second)
+	tt.Advance(time.Second)
+	tsWaitText(t, tt, "Expires in 3:59")
+	clock.Add(4 * time.Minute)
+	tt.Advance(time.Second)
+	tsWaitText(t, tt, "This code has expired.")
+	if tsHas(tt, "Link and certificate") {
+		t.Errorf("a code that no longer works keeps its link; the frame shows %q", tt.Texts())
+	}
+	tsShot(t, tt, "settings-pairing-expired")
+	asked := len(f.tsRecorded())
+	if err := tt.Click("New code"); err != nil {
+		t.Fatalf("Click(New code): %v", err)
+	}
+	tsWaitText(t, tt, "Expires in 5:00")
+	if len(f.tsRecorded()) != asked+1 {
+		t.Errorf("a new code was not asked for: %q", f.tsRecorded())
+	}
 }
 
 func TestOtherDevicesShowWhyTheyCannotConnect(t *testing.T) {
@@ -460,18 +501,19 @@ func TestABusyPortIsSaidInTheLanguageOfThePhone(t *testing.T) {
 }
 
 // A value of the configuration that holds a list says that it is set in config.yaml,
-// and can only be reset: `vfox config` cannot set it.
+// and can only be reset: `vfox config` cannot set it. A reset is asked about first, as
+// the list cannot be set again from here.
 func TestAListOfTheConfigurationIsOnlyReset(t *testing.T) {
 	f := settingsServer(t)
 	f.config = []remote.ConfigEntry{{Key: "path.preserve", Value: "[/opt/corp/bin]", List: true}}
 	_, tt := settingsWindow(t, f)
 	tsWaitText(t, tt, "Quit")
-	tsWaitText(t, tt, "path.preserve")
+	tsWaitText(t, tt, "Directories kept in front")
 	// The configuration is below the other sections, which the page scrolls past.
 	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 3000)
 	tsSettle(tt)
-	tsWaitText(t, tt, "[/opt/corp/bin]\nSet in config.yaml.")
-	if err := tt.Click("Actions"); err != nil {
+	tsWaitText(t, tt, "path.preserve\n[/opt/corp/bin]\nSet in config.yaml.")
+	if err := tt.Click("Actions: Directories kept in front"); err != nil {
 		t.Fatalf("Click(Actions): %v", err)
 	}
 	tsSettle(tt)
@@ -481,31 +523,48 @@ func TestAListOfTheConfigurationIsOnlyReset(t *testing.T) {
 	if err := tt.Click("Reset"); err != nil {
 		t.Fatalf("Click(Reset): %v", err)
 	}
+	tsSettle(tt)
+	tsWaitText(t, tt, "Reset path.preserve?")
+	if f.tsHasCall("DELETE /api/config path.preserve") {
+		t.Fatal("the list was reset before the question was answered")
+	}
+	if err := tt.Click("Reset"); err != nil {
+		t.Fatalf("Click(Reset) in the dialog: %v", err)
+	}
 	settingsWaitCall(t, tt, f, "DELETE /api/config")
 }
 
-func TestTheConfigurationEditSavesEvenAnEmptyValue(t *testing.T) {
+// An emptied value resets the key to its default, as the desktop and the web interface do.
+func TestTheConfigurationEditResetsAKeyThatIsEmptied(t *testing.T) {
 	f := settingsServer(t)
 	_, tt := settingsWindow(t, f)
 	settingsWaitSections(t, tt)
-	tsWaitText(t, tt, "proxy.url")
+	tsWaitText(t, tt, "proxy.url\n—")
 	// The configuration is below the other sections, which the page scrolls past.
 	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 3000)
 	tsSettle(tt)
 	tsShot(t, tt, "settings-config")
-	if err := tt.Click("Actions"); err != nil {
+	if err := tt.Click("Actions: Proxy URL"); err != nil {
 		t.Fatalf("Click(Actions): %v", err)
 	}
 	tsSettle(tt)
+	if tsHas(tt, "Reset") {
+		t.Errorf("a key that is not set is offered to be reset: %q", tt.Texts())
+	}
 	if err := tt.Click("Edit"); err != nil {
 		t.Fatalf("Click(Edit): %v", err)
 	}
-	tsWaitText(t, tt, "Change the value. An empty value is saved as it is.")
+	tsWaitText(t, tt, "Change the value. An empty value resets it to the default.")
 	if err := tt.Click("Save"); err != nil {
 		t.Fatalf("Click(Save): %v", err)
 	}
-	if call := settingsWaitCall(t, tt, f, "PUT /api/config"); !strings.Contains(call, `"key":"proxy.url","value":""`) {
-		t.Errorf("the configuration was saved as %q, want the empty value of proxy.url", call)
+	if call := settingsWaitCall(t, tt, f, "DELETE /api/config"); !strings.Contains(call, "proxy.url") {
+		t.Errorf("the configuration was reset as %q, want proxy.url", call)
+	}
+	for _, call := range f.tsRecorded() {
+		if strings.HasPrefix(call, "PUT /api/config") {
+			t.Errorf("an empty value was saved: %q", call)
+		}
 	}
 }
 
@@ -692,4 +751,24 @@ func TestQuittingTheComputerAsksFirst(t *testing.T) {
 	}
 	settingsWaitCall(t, tt, f, "POST /api/quit")
 	tsWaitText(t, tt, "vfox+ is quitting…")
+}
+
+// A switch of the connection shows what was chosen at once, before the computer answers.
+func TestASwitchOfTheConnectionShowsTheChoiceAtOnce(t *testing.T) {
+	f := settingsServer(t)
+	settingsListening(f)
+	root, tt := settingsWindow(t, f)
+	tsWaitText(t, tt, "Show code")
+	release := f.tsHold(t, "/api/web")
+	n, on := switchOf(t, root, tt, "Lightweight mode")
+	if on {
+		t.Fatalf("lightweight mode is on from the start")
+	}
+	clickNode(t, tt, n)
+	tsSettle(tt)
+	if _, on := switchOf(t, root, tt, "Lightweight mode"); !on {
+		t.Errorf("the switch did not move until the computer answered")
+	}
+	release()
+	tsWaitCall(t, tt, f, `PUT /api/web {"lightweight":true}`)
 }

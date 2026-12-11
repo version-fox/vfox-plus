@@ -45,11 +45,19 @@ const (
 // switch, and a change of the port, ask first.
 func (r *Root) settingsConnectionSection(k kit.Ctx) {
 	port := newSettingsDraft()
+	// What was chosen on the switches, which shows until the computer answers.
+	letIn, light := ui.NewSignal(asked[bool]{}), ui.NewSignal(asked[bool]{})
 	res := r.src.web.use(k, one{})
 	web := res.SelectFunc(func(res *app.Resource[remote.WebState]) remote.WebState {
 		web, _ := res.Value()
 		return web
 	}, func(a, b remote.WebState) bool { return reflect.DeepEqual(a, b) })
+	loaded := func() bool {
+		_, ok := res.Get().Value()
+		return ok
+	}
+	followComputer(letIn, func() (bool, bool) { return web.Get().Remote, loaded() })
+	followComputer(light, func() (bool, bool) { return web.Get().Lightweight, loaded() })
 	ui.Watch(func() wanted[int] {
 		_, loaded := res.Get().Value()
 		return wanted[int]{key: web.Get().Port, on: loaded}
@@ -88,7 +96,7 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 			default:
 				kit.ListGroup(k, func() []kit.ListItemSpec {
 					w := web.Get()
-					items := []kit.ListItemSpec{r.settingsRemoteItem(k, web.Get)}
+					items := []kit.ListItemSpec{r.settingsRemoteItem(k, web.Get, letIn)}
 					if w.Remote {
 						items = append(items, r.settingsPortItem(k, web.Get, port))
 						switch {
@@ -98,7 +106,7 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 							items = append(items, r.settingsPairItem(k))
 						}
 					}
-					return append(items, r.settingsLightItem(k, web.Get), r.settingsQuitItem(k))
+					return append(items, r.settingsLightItem(k, web.Get, light), r.settingsQuitItem(k))
 				})
 			}
 		})
@@ -107,15 +115,16 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 
 // settingsRemoteItem is the switch that lets other devices connect. The whole row
 // flips it, as the switch does.
-func (r *Root) settingsRemoteItem(k kit.Ctx, web func() remote.WebState) kit.ListItemSpec {
+func (r *Root) settingsRemoteItem(k kit.Ctx, web func() remote.WebState, choice *ui.Signal[asked[bool]]) kit.ListItemSpec {
+	on := func() bool { return chosenValue(choice, web().Remote) }
 	return kit.ListItemSpec{
 		ID: "remote", Leading: settingsLeading(k, "otherDevices"), Title: tr("settingsRemote"),
-		OnClick: func() { r.settingsAskRemote(k, !web().Remote) },
+		OnClick: func() { r.settingsAskRemote(k, choice, web().Remote, !ui.Untrack(on)) },
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
 				return kit.SwitchSpec{
-					ID: "remote-switch", On: web().Remote, Label: tr("settingsRemote"),
-					OnChange: func(on bool) { r.settingsAskRemote(k, on) },
+					ID: "remote-switch", On: on(), Label: tr("settingsRemote"),
+					OnChange: func(to bool) { r.settingsAskRemote(k, choice, web().Remote, to) },
 				}
 			})
 		},
@@ -124,17 +133,21 @@ func (r *Root) settingsRemoteItem(k kit.Ctx, web func() remote.WebState) kit.Lis
 
 // settingsAskRemote asks before other devices are let in, or kept out. Keeping them
 // out disconnects this phone too, and every paired device must pair again to come
-// back; the dialog says so, and the switch changes only when the computer answers.
-func (r *Root) settingsAskRemote(k kit.Ctx, on bool) {
+// back; the dialog says so, and the switch moves once the person agreed. current is
+// what the computer says.
+func (r *Root) settingsAskRemote(k kit.Ctx, choice *ui.Signal[asked[bool]], current, on bool) {
+	put := func() {
+		choose(choice, current, on)
+		r.settingsPutWeb(remote.WebPatch{Remote: settingsBool(on)}, func() { forget(choice) })
+	}
 	if on {
 		r.settingsConfirm(k, "set-remote-on", "otherDevices",
-			msg("webRemoteConfirmTitle"), msg("webRemoteConfirmBody"), msg("webRemoteConfirmAction"), false,
-			func() { r.settingsPutWeb(remote.WebPatch{Remote: settingsBool(true)}) })
+			msg("webRemoteConfirmTitle"), msg("webRemoteConfirmBody"), msg("webRemoteConfirmAction"), false, put)
 		return
 	}
 	r.settingsConfirm(k, "set-remote-off", "otherDevices",
 		msg("phoneSetRemoteOffTitle"), msg("phoneSetRemoteOffBody"), msg("phoneSetRemoteOffOk"), true,
-		func() { r.settingsPutWeb(remote.WebPatch{Remote: settingsBool(false)}) })
+		put)
 }
 
 // settingsPortItem is the port of the connection, which the row is the field of.
@@ -263,15 +276,18 @@ func (r *Root) settingsPairItem(k kit.Ctx) kit.ListItemSpec {
 
 // settingsLightItem is the lightweight mode, which keeps the computer's app running
 // after its window closes.
-func (r *Root) settingsLightItem(k kit.Ctx, web func() remote.WebState) kit.ListItemSpec {
+func (r *Root) settingsLightItem(k kit.Ctx, web func() remote.WebState, choice *ui.Signal[asked[bool]]) kit.ListItemSpec {
 	return kit.ListItemSpec{
 		ID: "light", Leading: settingsLeading(k, "lightweight"), Title: tr("settingsLightweight"),
 		Subtitle: tr("phoneWebLightHelp"),
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
 				return kit.SwitchSpec{
-					ID: "light-switch", On: web().Lightweight, Label: tr("settingsLightweight"),
-					OnChange: func(on bool) { r.settingsPutWeb(remote.WebPatch{Lightweight: settingsBool(on)}) },
+					ID: "light-switch", On: chosenValue(choice, web().Lightweight), Label: tr("settingsLightweight"),
+					OnChange: func(on bool) {
+						choose(choice, web().Lightweight, on)
+						r.settingsPutWeb(remote.WebPatch{Lightweight: settingsBool(on)}, func() { forget(choice) })
+					},
 				}
 			})
 		},
@@ -338,10 +354,14 @@ func (r *Root) confirmDialog(env *kit.Env, id, icon string, title, body, okLabel
 }
 
 // settingsPutWeb changes how other devices connect. The answer of the computer is the
-// state of the connection from then on, so the switches show it.
-func (r *Root) settingsPutWeb(patch remote.WebPatch) {
+// state of the connection from then on, so the switches show it; refused runs where it
+// does not take the change.
+func (r *Root) settingsPutWeb(patch remote.WebPatch, refused func()) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.PutWeb(ctx, patch)
+		if err != nil && refused != nil {
+			r.later(refused)
+		}
 		return err
 	}, "")
 }

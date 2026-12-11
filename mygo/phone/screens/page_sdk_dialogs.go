@@ -233,14 +233,24 @@ func (r *Root) sdkConfirmVariable(env *kit.Env, name string, variable remote.Var
 		msg("variableConfirmTitle"), msg("variableConfirmBody", "key", variable.Key, "value", value), msg("variableConfirmAction"), false, set)
 }
 
+// sdkConfirmReinstall asks before a version of the plugin name is installed again: vfox removes the copy that is there first, so a
+// download that fails leaves no version at all.
+func (r *Root) sdkConfirmReinstall(name, version string) {
+	subject := name + "@" + version
+	r.confirmDialog(r.env, "sdkReinstall/"+subject, "refresh",
+		msg("findingReinstallTitle", "name", subject), msg("findingReinstallBody"), msg("versionReinstall"), true, func() {
+			r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version, Reinstall: true})
+		})
+}
+
 // sdkConfirmUninstall asks before a version of the plugin name is uninstalled, and
 // then queues it. The question names the plugin and the version, and says what it
-// means for the version in use, which the inventory tells.
+// means for the version in use, which the inventory tells, and which projects use it.
 func (r *Root) sdkConfirmUninstall(name, version string) {
 	r.sdkConfirmDelete("sdkUninstall/"+name+"/"+version, "uninstall", msg("versionUninstall"), name+"@"+version,
 		func(inventory app.Resource[remote.Inventory]) string {
 			return sdkUninstallBody(inventory, name, version)
-		}, func() {
+		}, func(projects remote.Projects) []string { return projectsUsing(projects, name, version) }, func() {
 			r.runTask(remote.TaskRequest{Operation: remote.RequestUninstall, Sdk: name, Version: version})
 		})
 }
@@ -256,11 +266,12 @@ func sdkUninstallBody(res app.Resource[remote.Inventory], name, version string) 
 }
 
 // sdkConfirmRemove asks before the plugin is removed, with every version that it
-// installed, which the question counts, and then queues the removal. The page of the
-// plugin closes with it, since the plugin goes away.
+// installed, which the question counts, and the projects that use one, and then queues
+// the removal. The page of the plugin closes with it, since the plugin goes away.
 func (r *Root) sdkConfirmRemove(name string) {
 	r.sdkConfirmDelete("sdkRemove/"+name, "removePlugin", msg("sdkRemoveConfirm"), name,
-		func(inventory app.Resource[remote.Inventory]) string { return sdkRemoveBody(inventory, name) }, func() {
+		func(inventory app.Resource[remote.Inventory]) string { return sdkRemoveBody(inventory, name) },
+		func(projects remote.Projects) []string { return projectsUsing(projects, name, "") }, func() {
 			r.runTask(remote.TaskRequest{Operation: remote.RequestRemove, Sdk: name})
 			if top, ok := r.app.Top(); ok && top.Kind == app.PageSDK && top.Name == name {
 				r.app.Pop()
@@ -270,12 +281,16 @@ func (r *Root) sdkConfirmRemove(name string) {
 
 // sdkConfirmDelete asks before something of a plugin is deleted: the dialog is titled
 // with what it does, names what it does it to, which is a name that breaks where the
-// room is short, and says what is lost, as body says it of the inventory, which it
-// follows. ok runs once the person agrees.
-func (r *Root) sdkConfirmDelete(id, icon string, label func() string, subject string, body func(app.Resource[remote.Inventory]) string, ok func()) {
+// room is short, and says what is lost, as body says it of the inventory, and which of
+// the projects use it, as uses names them, both of which it follows. ok runs once the
+// person agrees.
+func (r *Root) sdkConfirmDelete(id, icon string, label func() string, subject string, body func(app.Resource[remote.Inventory]) string,
+	uses func(remote.Projects) []string, ok func(),
+) {
 	r.showDialog(r.env, id, func(c kit.Ctx, close func()) kit.DialogSpec {
 		cs := c.Colors()
 		inventory := r.src.inventory.use(c, one{})
+		projects := r.src.projects.use(c, one{})
 		return kit.DialogSpec{
 			Icon:      icon,
 			IconError: true,
@@ -283,7 +298,10 @@ func (r *Root) sdkConfirmDelete(id, icon string, label func() string, subject st
 			Content: func() {
 				ui.Column().Style(s.Gap(8)).Children(func() {
 					kit.Label(c, subject, kit.Type(kit.BodyLarge), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Centered())
-					kit.Label(c, func() string { return body(inventory.Get()) }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable(), kit.Centered())
+					kit.Label(c, func() string {
+						listed, _ := projects.Get().Value()
+						return usedBy(body(inventory.Get()), uses(listed))
+					}, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable(), kit.Centered())
 				})
 			},
 			Actions: []func(){

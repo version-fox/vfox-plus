@@ -22,6 +22,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -428,8 +429,17 @@ func TestTasksStartListFollowAndFinish(t *testing.T) {
 	if err := client.RetryTask(ctx, failed.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.ClearFinished(ctx); err != nil {
-		t.Fatal(err)
+	clearing, err := client.ClearFinished(ctx)
+	if err != nil || clearing == 0 {
+		t.Fatalf("ClearFinished = %d, %v", clearing, err)
+	}
+	// What was cleared can be put back until the next clearing.
+	restored, err := client.RestoreCleared(ctx, clearing)
+	if err != nil || restored == 0 {
+		t.Fatalf("RestoreCleared = %d, %v; want the tasks that were cleared", restored, err)
+	}
+	if again, err := client.Tasks(ctx); err != nil || !slices.ContainsFunc(again, func(task Task) bool { return task.ID == failed.ID }) {
+		t.Errorf("the task that was cleared is not listed again: %v, %v", again, err)
 	}
 
 	if _, err := client.AddPlugin(ctx, "https://example.test/vfox-plugin-demo.git", "demo"); err != nil {
@@ -472,4 +482,30 @@ func waitForFullLog(t *testing.T, client *Client, id int) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// The directory of an installed version, which a person copies to use it by hand, and the refusal of a version that is not
+// installed.
+func TestTheDirectoryOfAVersionIsRead(t *testing.T) {
+	s := startServer(t)
+	client, _ := s.paired(t)
+	path, err := client.InstallPath(t.Context(), "nodejs", "24.11.1")
+	if want := "/tmp/vfox-sb/home/.vfox/cache/nodejs/v-24.11.1"; err != nil || path != want {
+		t.Errorf("InstallPath = %q, %v; want %q", path, err, want)
+	}
+	var refused *APIError
+	if _, err := client.InstallPath(t.Context(), "nodejs", "1.0.0"); !errors.As(err, &refused) || refused.Code != "noSuchVersion" {
+		t.Errorf("InstallPath of a version that is not installed: %v, want the code noSuchVersion", err)
+	}
+}
+
+// Where vfox installs the versions, which the settings show.
+func TestTheFolderOfTheVersionsIsRead(t *testing.T) {
+	s := startServer(t)
+	client, rec := s.paired(t)
+	storage, err := client.Storage(t.Context())
+	if err != nil || storage.Path != "/srv/sdks" || storage.Pending != "" {
+		t.Errorf("Storage = %+v, %v; want /srv/sdks and no move that was interrupted", storage, err)
+	}
+	strictly[Storage](t, rec)
 }

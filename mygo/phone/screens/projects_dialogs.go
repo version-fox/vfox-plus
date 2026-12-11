@@ -110,7 +110,7 @@ func (r *Root) removeProject(path string) {
 		}
 		r.later(func() {
 			r.env.ShowSnackbar(kit.Snack{
-				Text: once("projectsRemoved", "name", name), Action: once("actionUndo"),
+				Text: once("projectsRemoved", "name", name), Action: once("actionUndo"), Group: undoGroup(place, "project", path),
 				OnAction: func() {
 					r.Do(func(ctx context.Context) error { return r.service.AddProjectAt(ctx, place, path) }, "")
 				},

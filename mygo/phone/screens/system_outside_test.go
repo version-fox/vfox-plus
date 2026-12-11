@@ -641,12 +641,12 @@ func TestAComputerThatStillLooksSaysSo(t *testing.T) {
 	}
 }
 
-// A look that failed is tried again, but for one that vfox cannot run on Windows.
+// A look that failed is tried again, each for its plugin.
 func TestAFailedLookIsTriedAgain(t *testing.T) {
 	fd := systemDesktopWith(t, outsideSystem())
 	root, tt := outsidePage(t, fd)
-	if got := buttons(root, tt, "Retry"); got != 1 {
-		t.Fatalf("%d buttons look again, want one, for java alone", got)
+	if got := buttons(root, tt, "Retry"); got != 2 {
+		t.Fatalf("%d buttons look again, want two, for java and ruby", got)
 	}
 	press(t, root, tt, "java", "Retry")
 	pairWaitUntil(t, tt, "another look", func() bool { return slices.Equal(fd.detected(), []string{"java"}) })
@@ -944,5 +944,62 @@ func TestAnInstallOfAPluginThatWasAddedMeanwhileIsLinked(t *testing.T) {
 	pairWaitUntil(t, tt, "the task", func() bool { return len(fd.tasksStarted()) == 1 })
 	if got := fd.tasksStarted()[0]; got.Operation != remote.RequestLink || got.Sdk != "python" {
 		t.Errorf("the computer was asked for %+v", got)
+	}
+}
+
+// The system's back gives up the installs that are selected first, and leaves the page once none is.
+func TestBackGivesUpTheSelectedInstallsFirst(t *testing.T) {
+	fd := systemDesktopWith(t, outsideSystem())
+	root, tt := outsidePage(t, fd)
+	systemTapUntil(t, tt, "22.12.0", "Link 1 selected")
+	tt.Key(0, ui.KeyBack)
+	settle(tt)
+	if page, ok := root.App().Top(); !ok || page.Kind != app.PageSystem {
+		t.Fatalf("back with a selection leaves the page; the frame shows %q", tt.Texts())
+	}
+	if hasText(tt, "Link 1 selected") || hasText(tt, "Clear") {
+		t.Errorf("back does not give up the selection; the frame shows %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyBack)
+	settle(tt)
+	if page, ok := root.App().Top(); ok && page.Kind == app.PageSystem {
+		t.Errorf("back with nothing selected does not leave the page; the frame shows %q", tt.Texts())
+	}
+}
+
+// A list of installs from a computer with an older vfox+ keeps each button with its install as the list changes: a later
+// look that finds another one before it does not have the button link that one.
+func TestAButtonOfAnOlderListKeepsItsInstallAsTheListChanges(t *testing.T) {
+	found := func(versions ...string) remote.System {
+		var installs []remote.Detected
+		for _, version := range versions {
+			installs = append(installs, remote.Detected{Version: version, Path: "/opt/go-" + version})
+		}
+		return remote.System{
+			Vfox:    remote.VfoxStatus{Availability: remote.AvailabilityReady, Version: "1.1.0"},
+			Plugins: []remote.PluginDetection{{Plugin: "golang", State: remote.DetectionDone, Found: installs}},
+		}
+	}
+	fd := systemDesktopWith(t, found("1.26.4"))
+	root, tt := outsidePage(t, fd)
+	pairWaitFor(t, tt, "golang 1.26.4")
+	var button *kit.Node
+	for _, n := range nodes(root, tt) {
+		if n.Scope == "golang 1.26.4" && n.Name == "Link" && pressable(n) {
+			button = n
+		}
+	}
+	if button == nil {
+		t.Fatalf("no button links golang 1.26.4; the frame shows %q", tt.Texts())
+	}
+	fd.mu.Lock()
+	fd.system = systemJSON(t, found("1.25.0", "1.26.4"))
+	fd.mu.Unlock()
+	fd.emit(remote.EventSystem, "")
+	pairWaitFor(t, tt, "golang 1.25.0")
+	clickNode(t, tt, button)
+	pairWaitUntil(t, tt, "the link", func() bool { return len(fd.tasksStarted()) == 1 })
+	if task := fd.tasksStarted()[0]; task.Version != "1.26.4" || task.Path != "/opt/go-1.26.4" {
+		t.Errorf("the button of golang 1.26.4 linked %+v", task)
 	}
 }

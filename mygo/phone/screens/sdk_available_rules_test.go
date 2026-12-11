@@ -165,7 +165,7 @@ func TestTheFiltersAreAlternativesWithinAGroupAndRequiredAcrossGroups(t *testing
 	}
 	versionsOf := func(q string, chosen availChosen) []string {
 		var out []string
-		for _, v := range availRows(versions, q, chosen) {
+		for _, v := range availRows(versions, q, chosen, availKindAll, nil) {
 			out = append(out, v.Version)
 		}
 		return out
@@ -268,5 +268,29 @@ func TestTheCountsAndTheLimitsAreTheWebs(t *testing.T) {
 	}
 	if got := i18n.Text("phoneShowMore", "count", 800); got != "Show 800 more" {
 		t.Errorf("show more = %q", got)
+	}
+}
+
+// The kinds narrow the list to the versions with a note, such as LTS, or to those that are installed, together with the search.
+func TestTheKindsOfVersionNarrowTheList(t *testing.T) {
+	versions := []remote.AvailableVersion{
+		{Version: "1.22.0"},
+		{Version: "1.23.0", Note: "stable", HasNote: true},
+		{Version: "1.24.0", Note: "beta", HasNote: true},
+	}
+	installed := map[string]bool{"1.22.0": true, "1.24.0": true}
+	for kind, want := range map[string][]string{
+		availKindAll: {"1.22.0", "1.23.0", "1.24.0"}, availKindTagged: {"1.23.0", "1.24.0"}, availKindInstalled: {"1.22.0", "1.24.0"},
+	} {
+		var got []string
+		for _, v := range availRows(versions, "", availChosen{}, kind, installed) {
+			got = append(got, v.Version)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v, want %v", kind, got, want)
+		}
+	}
+	if got := availRows(versions, "beta", availChosen{}, availKindInstalled, installed); len(got) != 1 || got[0].Version != "1.24.0" {
+		t.Errorf("the search and the kind together: %+v", got)
 	}
 }

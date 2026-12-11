@@ -92,6 +92,10 @@ type sdkFake struct {
 	Found map[string][]remote.Detected
 	// Versions are the answers of GET /api/sdks/<name>/versions.
 	Versions map[string][]remote.AvailableVersion
+	// Paths are the answers of GET /api/sdks/<name>/path, by "name@version", and Directories those of
+	// GET /api/sdks/<name>/directories; a version without one gets 404.
+	Paths       map[string]string
+	Directories map[string]remote.Directories
 	// Doctor is the answer of GET /api/doctor.
 	Doctor remote.DoctorReport
 	// Environments is the answer of GET /api/environments; nil answers 404, as a
@@ -115,14 +119,16 @@ type sdkFake struct {
 func newSDKFake(t *testing.T) *sdkFake {
 	t.Helper()
 	fake := &sdkFake{
-		Profiles: map[string]remote.Profile{},
-		Aliases:  map[string][]remote.VersionAlias{},
-		Infos:    map[string]remote.PluginInfo{},
-		Fail:     map[string]sdkFailure{},
-		Found:    map[string][]remote.Detected{},
-		Versions: map[string][]remote.AvailableVersion{},
-		Doctor:   remote.DoctorReport{OK: true, Findings: []remote.DoctorFinding{}},
-		events:   make(chan [2]string, 16),
+		Profiles:    map[string]remote.Profile{},
+		Aliases:     map[string][]remote.VersionAlias{},
+		Infos:       map[string]remote.PluginInfo{},
+		Fail:        map[string]sdkFailure{},
+		Found:       map[string][]remote.Detected{},
+		Versions:    map[string][]remote.AvailableVersion{},
+		Paths:       map[string]string{},
+		Doctor:      remote.DoctorReport{OK: true, Findings: []remote.DoctorFinding{}},
+		Directories: map[string]remote.Directories{},
+		events:      make(chan [2]string, 16),
 	}
 	fake.desk = newNoticeDesk(fake.noticeSources, fake.tellNotices)
 	fake.server = newTLSServer(t, http.HandlerFunc(fake.serve))
@@ -136,6 +142,8 @@ func (f *sdkFake) noticeSources() noticeSources {
 	var sources noticeSources
 	doctor := f.Doctor
 	sources.doctor = &doctor
+	inventory := f.Inventory
+	sources.inventory = &inventory
 	if f.System != nil {
 		system := *f.System
 		sources.system = &system
@@ -208,6 +216,7 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	switch {
 	case req.Method == http.MethodGet && req.URL.Path == "/api/inventory":
 		f.reply(w, f.Inventory)
+		f.desk.ask("inventory")
 	case req.Method == http.MethodGet && req.URL.Path == "/api/tasks":
 		f.mu.Lock()
 		tasks := append([]remote.Task{}, f.Tasks...)
@@ -315,6 +324,20 @@ func (f *sdkFake) serveSdk(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		f.reply(w, found)
+	case req.Method == http.MethodGet && what == "path":
+		path, ok := f.Paths[name+"@"+req.URL.Query().Get("version")]
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		f.reply(w, map[string]string{"path": path})
+	case req.Method == http.MethodGet && what == "directories":
+		directories, ok := f.Directories[name+"@"+req.URL.Query().Get("version")]
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		f.reply(w, directories)
 	case req.Method == http.MethodPut && (what == "variables" || what == "search"):
 		w.WriteHeader(http.StatusNoContent)
 	default:

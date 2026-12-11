@@ -65,6 +65,7 @@ var refusalWords = map[string]string{
 	"linkNameAlias":          "refusalLinkNameAlias",
 	"linkNameNumber":         "refusalLinkNameNumber",
 	"notAbsolute":            "refusalNotAbsolute",
+	"vfoxTimedOut":           "refusalVfoxTimedOut",
 	"noSuchTask":             "refusalNoSuchTask",
 	"noTaskLog":              "refusalNoTaskLog",
 	"noSuchPlugin":           "refusalNoSuchPlugin",

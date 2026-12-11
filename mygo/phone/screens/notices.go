@@ -97,6 +97,8 @@ func (r *Root) markNotices(place app.Place, read bool, ids []string, all bool) {
 			r.env.ShowSnackbar(kit.Snack{
 				Text:   pages.Marked(once, read, len(changed)),
 				Action: once("actionUndo"),
+				// Of the marks, the last is the one that can be undone: it takes the place of the one before it.
+				Group: "notice-marks",
 				OnAction: func() {
 					r.markNotices(place, !read, changed, false)
 				},
@@ -264,13 +266,28 @@ func (r *Root) noticesPage(k kit.Ctx) {
 	res := r.src.notices.use(k, one{})
 	projects := r.src.projects.use(k, one{})
 	inventory := r.src.inventory.use(k, one{})
-	snapshot := snapshotOf(res.Get)
+	view := r.environments(k)
+	// The findings that are ignored are listed under the notices, and a notice that was resolved by ignoring is left out.
+	doctor := r.src.doctor.followIf(k, func() (doctorKey, bool) { return doctorKey{}, view().ready() })
+	ignored := ui.NewMemoFunc(func() []remote.DoctorFinding {
+		report, _ := doctor().Value()
+		return ignoredOf(report)
+	}, func(a, b []remote.DoctorFinding) bool { return reflect.DeepEqual(a, b) })
+	ignoredOpen := ui.NewSignal(false)
+	all := snapshotOf(res.Get)
+	snapshot := func() notice.Snapshot { return withoutIgnored(all(), ignored.Get()) }
 	by := noticesByID(snapshot)
 	clock := r.minuteClock(k)
 	groups := ui.NewMemoFunc(func() []pages.Group {
 		return pages.Groups(tr, snapshot())
 	}, func(a, b []pages.Group) bool { return reflect.DeepEqual(a, b) })
-	state := ui.NewMemo(func() int { return noticesStateOf(res.Get()) })
+	state := ui.NewMemo(func() int {
+		state := noticesStateOf(res.Get())
+		if state == noticesListed && len(snapshot().Notices) == 0 {
+			return noticesNone
+		}
+		return state
+	})
 	target := noticeTargets{
 		projects: func() remote.Projects { list, _ := projects.Get().Value(); return list },
 		sdks: func() []remote.InstalledSdk {
@@ -282,10 +299,18 @@ func (r *Root) noticesPage(k kit.Ctx) {
 		ui.DynamicOn(state.Get, func(state int) {
 			switch state {
 			case noticesListed:
-				r.noticeGroupsView(k, groups.Get, by, clock.Get, target)
+				r.noticeGroupsView(k, groups.Get, by, clock.Get, target, func() { r.ignoredSection(k, ignored.Get, ignoredOpen) })
 			case noticesNone:
-				statusView(k, func() kit.StatusSpec {
+				empty := func() kit.StatusSpec {
 					return kit.StatusSpec{Icon: "notices", Title: tr("noticesEmptyTitle"), Body: tr("noticesEmptyBody")}
+				}
+				ui.Show(func() bool { return len(ignored.Get()) == 0 }, func() { statusView(k, empty) }, func() {
+					ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+						ui.Column().Style(s.Padding(0, 16, 24, 16)).Children(func() {
+							kit.StatusMessage(k, empty)
+							r.ignoredSection(k, ignored.Get, ignoredOpen)
+						})
+					})
 				})
 			case noticesOld:
 				statusView(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notices", Title: tr("phoneNoticesOld")} })
@@ -311,8 +336,11 @@ func (r *Root) retryNoticesButton(k kit.Ctx) {
 }
 
 // noticeGroupsView is the groups of the notices, in a list that scrolls: each has a header, and the notices under it in the order that the
-// computer gives them. The group of what was put right is folded away under its header unless it is the only one.
-func (r *Root) noticeGroupsView(k kit.Ctx, groups func() []pages.Group, by func(string) notice.Notice, now func() time.Time, target noticeTargets) {
+// computer gives them. The group of what was put right is folded away under its header unless it is the only one. after builds what follows
+// the groups.
+func (r *Root) noticeGroupsView(k kit.Ctx, groups func() []pages.Group, by func(string) notice.Notice, now func() time.Time, target noticeTargets,
+	after func(),
+) {
 	resolvedOpen := ui.NewSignal(false)
 	// The notices of every group, in the order that they are listed in, which the focus goes through as one is marked.
 	ids := func() []string {
@@ -349,6 +377,7 @@ func (r *Root) noticeGroupsView(k kit.Ctx, groups func() []pages.Group, by func(
 					})
 				})
 			}
+			after()
 		})
 	})
 }

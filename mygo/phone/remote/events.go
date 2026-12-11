@@ -33,6 +33,8 @@ const (
 	EventInventory = "inventory"
 	EventVfox      = "vfox"
 	EventWeb       = "web"
+	// EventSettings says that the settings of the application changed, on the computer or on a device.
+	EventSettings = "settings"
 	// EventEnvironments says that the list of environments changed.
 	EventEnvironments = "environments"
 	// EventProjects says that the list of projects, or what vfox says of one,

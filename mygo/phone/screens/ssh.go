@@ -155,7 +155,7 @@ func (r *Root) tellUnconnected() {
 func (r *Root) sshDetails(k kit.Ctx, id string, failure remote.SSHFailure) {
 	cs := k.Colors()
 	if failure.Command != "" && sshCommandHelps(failure.Reason) {
-		r.copyCommand(k, "sshCommand", failure.Command, r.ssh.copy)
+		r.copyCommand(k, "sshCommand", nil, 0, failure.Command, r.ssh.copy)
 	}
 	if failure.Message == "" {
 		return

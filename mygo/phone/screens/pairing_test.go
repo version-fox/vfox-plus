@@ -41,6 +41,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/internal/phonetest"
@@ -64,7 +65,8 @@ const pairTestInventory = `{"vfox":{"availability":"ready","version":"0.6.0","ac
 	`{"shell":"clink","name":"Clink","kind":"script","command":"clink info","url":"https://example.org/clink_vfox.lua"}]},` +
 	`"installed":{"loading":false,"value":[{"Name":"go","Versions":["1.22.0"],"Current":"1.22.0","HasCurrent":true},` +
 	`{"Name":"node","Versions":["20.1.0"],"Current":"","HasCurrent":false}]},` +
-	`"registry":{"loading":false,"value":[]},"config":{"loading":false,"value":[]},"complete":true}`
+	`"registry":{"loading":false,"value":[]},"config":{"loading":false,"value":[]},"complete":true,` +
+	`"features":["installCopy","restoreClearedTasks","ignoreFindings","moveStorage"]}`
 
 // pairDesktop is a computer for the tests: an HTTPS server that answers the requests of
 // the phone with the answers the test sets, and records the tasks the phone starts.
@@ -96,6 +98,8 @@ type pairDesktop struct {
 	holdTask  chan struct{}
 	// doctorReads counts the requests of GET /api/doctor.
 	doctorReads int
+	// ignores are the requests that ignored findings, or took that back (serveIgnore).
+	ignores []string
 	// environments are those of GET /api/environments, none for an older computer, and
 	// inventories their bodies of GET /api/environments/<id>/inventory.
 	environments []remote.Environment
@@ -175,6 +179,7 @@ func newPairDesktop(t *testing.T) *pairDesktop {
 	fd.desk = newNoticeDesk(fd.noticeSources, fd.tellNotices)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/notices", fd.desk.serve)
+	mux.HandleFunc("/api/doctor/ignore", fd.serveIgnore)
 	mux.HandleFunc("/api/vfox/installer", fd.serveInstaller)
 	mux.HandleFunc("/auth/connect/", fd.connect)
 	mux.HandleFunc("/api/settings", func(w http.ResponseWriter, r *http.Request) {
@@ -269,7 +274,7 @@ func newPairDesktop(t *testing.T) *pairDesktop {
 // noticeSources are what the computer says of the sources of its notices now.
 func (fd *pairDesktop) noticeSources() noticeSources {
 	fd.mu.Lock()
-	doctor, system := fd.doctor, fd.system
+	doctor, system, installed := fd.doctor, fd.system, fd.inventory
 	fd.mu.Unlock()
 	var sources noticeSources
 	var report remote.DoctorReport
@@ -279,6 +284,10 @@ func (fd *pairDesktop) noticeSources() noticeSources {
 	var found remote.System
 	if system != "" && json.Unmarshal([]byte(system), &found) == nil {
 		sources.system = &found
+	}
+	var inventory remote.Inventory
+	if installed != "" && json.Unmarshal([]byte(installed), &inventory) == nil {
+		sources.inventory = &inventory
 	}
 	return sources
 }
@@ -344,6 +353,46 @@ func (fd *pairDesktop) serveInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pairWriteJSON(w, body)
+	fd.desk.ask("inventory")
+}
+
+// serveIgnore ignores a finding of the health report, or takes back what a rule ignores, as the computer does.
+func (fd *pairDesktop) serveIgnore(w http.ResponseWriter, r *http.Request) {
+	var asked struct{ ID, Sdk, Version string }
+	_ = json.NewDecoder(r.Body).Decode(&asked)
+	rule := r.URL.Query().Get("rule")
+	if r.Method == http.MethodPost {
+		rule = vfox.IgnoreRule{ID: asked.ID, Sdk: asked.Sdk, Version: asked.Version}.String()
+	}
+	fd.mu.Lock()
+	var report remote.DoctorReport
+	_ = json.Unmarshal([]byte(fd.doctor), &report)
+	for i := range report.Findings {
+		f := &report.Findings[i]
+		switch {
+		case r.Method == http.MethodPost && f.ID == asked.ID && f.Sdk == asked.Sdk && f.Version == asked.Version:
+			f.Ignored, f.Rule = true, rule
+		case r.Method == http.MethodDelete && f.Rule == rule:
+			f.Ignored, f.Rule = false, ""
+		}
+	}
+	body, _ := json.Marshal(report)
+	fd.doctor = string(body)
+	fd.ignores = append(fd.ignores, r.Method+" "+rule)
+	fd.mu.Unlock()
+	if r.Method == http.MethodPost {
+		pairWriteJSONValue(w, map[string]string{"rule": rule})
+	} else {
+		w.WriteHeader(http.StatusNoContent)
+	}
+	fd.desk.ask("doctor")
+}
+
+// ignored are the requests that ignored findings, or took that back, in order.
+func (fd *pairDesktop) ignored() []string {
+	fd.mu.Lock()
+	defer fd.mu.Unlock()
+	return slices.Clone(fd.ignores)
 }
 
 // createTask records the task the phone starts, and answers it as queued; a read
@@ -1025,6 +1074,72 @@ func TestPasteFillsTheFieldFromTheClipboard(t *testing.T) {
 	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phonePairClipboardEmpty"))
 }
 
+// The note of a read that gave no link is of the text that the field held then: it goes as the field changes, typed, pasted with
+// the pair again or the last computer, or filled by a deep link.
+func TestTheNoteOfAnEarlierReadGoesAsTheLinkChanges(t *testing.T) {
+	fd := newPairDesktop(t)
+	root := pairSavedRoot(t, fd.server.URL, fd.certificate, false)
+	tt := newTester(t, root, 480, 900)
+	empty := i18n.TextIn(i18n.English, "phonePairClipboardEmpty")
+	link := fd.server.URL + "/auth/connect/" + pairTestToken
+	failToPaste := func(button string) {
+		t.Helper()
+		root.linkText.Set("")
+		tt.Frame()
+		tt.SetClipboard("")
+		if err := tt.Click(button); err != nil {
+			t.Fatalf("Click(%s): %v", button, err)
+		}
+		pairWaitFor(t, tt, empty)
+	}
+	gone := func(how string) {
+		t.Helper()
+		tt.Frame()
+		if hasText(tt, empty) {
+			t.Errorf("the note of the clipboard stays once the link is %s; the frame shows %q", how, tt.Texts())
+		}
+	}
+
+	failToPaste("Paste")
+	if err := tt.Click("Pairing link"); err != nil {
+		t.Fatalf("Click(Pairing link): %v", err)
+	}
+	tt.Type(link)
+	gone("typed")
+
+	failToPaste("Pair again")
+	tt.SetClipboard(link)
+	if err := tt.Click("Pair again"); err != nil {
+		t.Fatalf("Click(Pair again): %v", err)
+	}
+	gone("pasted with Pair again")
+	// Pair again asks to confirm the link at once, as the card of the last computer does.
+	pairWaitFor(t, tt, "Trust and pair")
+	envClick(t, tt, "Cancel")
+	settle(tt)
+
+	// The first Connect of the page is that of the last computer, which is above the field.
+	failToPaste("Connect")
+	root.OpenURL(fd.deepLink())
+	gone("filled by a deep link")
+}
+
+// The key of the keyboard that submits the field of the link connects with it, as the button does.
+func TestTheLinkFieldConnectsAsItIsSubmitted(t *testing.T) {
+	fd := newPairDesktop(t)
+	root := newRoot(t)
+	tt := newTester(t, root, 480, 900)
+	if err := tt.Click("Pairing link"); err != nil {
+		t.Fatalf("Click(Pairing link): %v", err)
+	}
+	tt.Type(fd.server.URL + "/auth/connect/" + pairTestToken)
+	tt.Key(0, ui.KeyEnter)
+	pairWaitFor(t, tt, "Trust and pair")
+	if root.Service().Status().Session != app.Unpaired {
+		t.Errorf("submitting the field paired the phone before the confirmation: %v", root.Service().Status().Session)
+	}
+}
+
 // TestThePhotoEntryDegradesWithoutACamera checks the photo entry where no camera can be
 // used, as on a desktop, where the window has no camera and the permission is not asked.
 func TestThePhotoEntryDegradesWithoutACamera(t *testing.T) {
@@ -1211,6 +1326,43 @@ func TestARefusedLinkSaysSoInTheDialog(t *testing.T) {
 		t.Errorf("a refused link paired the phone: %v", root.Service().Status().Session)
 	}
 	pairSavePicture(t, tt, "pair-refused")
+}
+
+// A deep link that comes while the dialog says that a pairing failed is asked about anew: what failed was the link before, or the
+// same link before it was opened again, and the new one has its computer probed and its fingerprint confirmed.
+func TestADeepLinkAfterAFailedPairingIsAskedAbout(t *testing.T) {
+	fd, other := newPairDesktop(t), newPairDesktop(t)
+	fd.used = true
+	root := newRoot(t)
+	tt := newTester(t, root, 480, 900)
+	refused := noticeText(app.KindPairingRefused)
+	address := func(fd *pairDesktop) string { return strings.TrimPrefix(fd.server.URL, "https://") }
+	asked := func(fd *pairDesktop) {
+		t.Helper()
+		pairWaitFor(t, tt, "Trust and pair")
+		if !hasText(tt, address(fd)) || hasText(tt, refused) {
+			t.Fatalf("the dialog does not ask about %s anew; the frame shows %q", address(fd), tt.Texts())
+		}
+	}
+	trust := func() {
+		t.Helper()
+		envClick(t, tt, "Trust and pair")
+		pairWaitFor(t, tt, refused)
+	}
+	root.OpenURL(fd.deepLink())
+	asked(fd)
+	trust()
+
+	// The same link, opened again.
+	root.OpenURL(fd.deepLink())
+	asked(fd)
+	trust()
+
+	// Another link, of another computer, which pairs.
+	root.OpenURL(other.deepLink())
+	asked(other)
+	envClick(t, tt, "Trust and pair")
+	pairWaitUntil(t, tt, "the pairing", func() bool { return root.Service().Status().Session == app.Paired })
 }
 
 // TestTheWaysToGetALinkNeverBreakTheirLabels checks that the three buttons that get a

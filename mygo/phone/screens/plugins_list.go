@@ -111,7 +111,23 @@ func (r *Root) pluginsBody(k kit.Ctx, st *pluginsState) {
 		case registryLoading:
 			kit.LoadingMessage(k, msg("loading"), msg("loading"))
 		case registryNone:
-			kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: tr("phoneNoPlugins")} })
+			// A plugin that the registry does not list can still be added from its source.
+			readOnly := r.readOnly(k)
+			kit.StatusMessage(k, func() kit.StatusSpec {
+				spec := kit.StatusSpec{Icon: "notFound", Title: tr("phoneNoPlugins")}
+				if !readOnly() {
+					spec.Actions = []func(){func() {
+						env := k.Env
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{
+								ID: "addFromSourceHere", Kind: kit.TonalButton, Icon: "add", Label: tr("phoneAddFromSource"),
+								OnClick: func() { r.pluginsOpenAdd(env) },
+							}
+						})
+					}}
+				}
+				return spec
+			})
 		default:
 			r.pluginsList(k, st, shown.Get, func() map[string]bool { return pluginInstalled(inv().Installed.Value) })
 		}
@@ -130,11 +146,12 @@ func (r *Root) pluginsList(k kit.Ctx, st *pluginsState, shown func() []remote.Av
 		return names
 	}
 	rest := func() int { return len(shown()) - min(len(shown()), st.limit.Get()) }
+	readOnly := r.readOnly(k)
 	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 16, 16), s.Gap(12)).Children(func() {
 			ui.For(names, func(name string) string { return name }, func(name string) {
 				plugin := itemOf(shown, func(p remote.AvailablePlugin) string { return p.Name }, name)
-				r.pluginCard(k, plugin, func() bool { return installed()[name] })
+				r.pluginCard(k, plugin, func() bool { return installed()[name] }, readOnly)
 			})
 			ui.Show(func() bool { return rest() > 0 }, func() {
 				kit.Button(k, func() kit.ButtonSpec {
@@ -153,8 +170,8 @@ func (r *Root) pluginsList(k kit.Ctx, st *pluginsState, shown func() []remote.Av
 // pluginCard is the card of a plugin of the registry, which plugin gives: its avatar,
 // its name with the mark of the official plugins, its source, and its homepage. Its
 // action opens the plugin when it is installed, and installs it from the registry when
-// it is not.
-func (r *Root) pluginCard(k kit.Ctx, plugin func() remote.AvailablePlugin, installed func() bool) {
+// it is not, unless vfox is too old to add it.
+func (r *Root) pluginCard(k kit.Ctx, plugin func() remote.AvailablePlugin, installed, readOnly func() bool) {
 	cs := k.Colors()
 	name := ui.Untrack(plugin).Name
 	kit.Card(k, func() kit.CardSpec {
@@ -189,7 +206,11 @@ func (r *Root) pluginCard(k kit.Ctx, plugin func() remote.AvailablePlugin, insta
 						})
 						kit.Spacer(k)
 						ui.DynamicOn(installed, func(installed bool) {
-							r.pluginAction(k, name, installed)
+							if installed {
+								r.pluginAction(k, name, true)
+								return
+							}
+							ui.Show(func() bool { return !readOnly() }, func() { r.pluginAction(k, name, false) })
 						})
 					})
 				})
@@ -236,15 +257,17 @@ func (r *Root) pluginAction(k kit.Ctx, name string, installed bool) {
 		})
 		return
 	}
-	kit.Button(k, func() kit.ButtonSpec {
-		return kit.ButtonSpec{
-			ID:    "add",
-			Kind:  kit.TonalButton,
-			Label: tr("pluginsAdd"),
-			Icon:  "add",
-			OnClick: func() {
-				r.runTask(remote.TaskRequest{Operation: remote.RequestAdd, Source: name})
-			},
-		}
+	whileTask(k, "adding", func() (remote.Task, bool) { return r.activeTaskOf(name, remote.OperationAddPlugin) }, func() {
+		kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID:    "add",
+				Kind:  kit.TonalButton,
+				Label: tr("pluginsAdd"),
+				Icon:  "add",
+				OnClick: func() {
+					r.runTask(remote.TaskRequest{Operation: remote.RequestAdd, Source: name})
+				},
+			}
+		})
 	})
 }

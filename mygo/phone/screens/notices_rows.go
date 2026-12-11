@@ -55,8 +55,9 @@ type noticeLook struct {
 }
 
 // noticeLeading draws what a notice is about, before its text: the project that misses versions in the colour of what is wrong, and quietly once
-// it was read; the SDKs of the system; the plugin of a finding, or the sign of health for a finding that is about none. A notice that does not
-// need attention any more has the mark of what was put right in place of it. A binding follows the notice, as the part is made once.
+// it was read; the global versions that are not installed, in the same way; the SDKs of the system; the plugin of a finding, or the sign of
+// health for a finding that is about none. A notice that does not need attention any more has the mark of what was put right in place of it. A
+// binding follows the notice, as the part is made once.
 func (r *Root) noticeLeading(k kit.Ctx, at func() notice.Notice) func(foreground func() kit.Color) {
 	cs := k.Colors()
 	return func(foreground func() kit.Color) {
@@ -75,6 +76,10 @@ func (r *Root) noticeLeading(k kit.Ctx, at func() notice.Notice) func(foreground
 				kit.Icon(k, "projects", 24, foreground, 0)
 			case look.kind == notice.KindProject:
 				kit.Icon(k, "projects", 24, cs.Error, 0)
+			case look.kind == notice.KindMissing && look.state == notice.StateRead:
+				kit.Icon(k, "missingVersion", 24, foreground, 0)
+			case look.kind == notice.KindMissing:
+				kit.Icon(k, "missingVersion", 24, cs.Error, 0)
 			case look.kind == notice.KindSystem:
 				kit.Icon(k, "detect", 24, foreground, 0)
 			case look.sdk != "":
@@ -97,7 +102,9 @@ func noticeLine(detail, when string) string {
 // overviewRow is the row of a notice that is new, on the overview: what it is about and the button that does what it is for, which is
 // under its text, and the button that marks it as read at its end. A press opens what it is about. at is the notice as it is now, which
 // what is made once follows; ids are those of the rows that are listed, for the focus.
-func (r *Root) overviewRow(k kit.Ctx, n notice.Notice, by func(string) notice.Notice, ids func() []string, projects func() remote.Projects) kit.ListItemSpec {
+func (r *Root) overviewRow(k kit.Ctx, n notice.Notice, by func(string) notice.Notice, ids func() []string, projects func() remote.Projects,
+	readOnly bool,
+) kit.ListItemSpec {
 	toHeader := func() *focusHandle { return r.noticesAll }
 	id, env := n.ID, k.Env
 	at := func() notice.Notice { return by(id) }
@@ -108,9 +115,9 @@ func (r *Root) overviewRow(k kit.Ctx, n notice.Notice, by func(string) notice.No
 		Subtitle: pages.Detail(tr, n),
 		Leading:  r.noticeLeading(k, at),
 		OnClick:  func() { r.openNotice(env, at()) },
-		Trailing: func() { r.markButton(k, id, at, true, ids, toHeader) },
+		Trailing: func() { r.noticeButtons(k, n, at, true, ids, toHeader) },
 	}
-	if action := r.noticeAction(k, env, n, at, projects); action != nil {
+	if action := r.noticeAction(k, env, n, at, projects, readOnly); action != nil {
 		item.Subtitle = ""
 		item.SubtitleWidget = func(foreground func() kit.Color) {
 			ui.Column().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
@@ -125,9 +132,13 @@ func (r *Root) overviewRow(k kit.Ctx, n notice.Notice, by func(string) notice.No
 }
 
 // noticeAction is what builds the button that does what a notice is for, and nil for one that has none now: the project that misses versions has
-// the button that installs those that only installing puts right, the SDKs of the system the one that shows them, and a finding that the
-// application can do something about the one that does it.
-func (r *Root) noticeAction(k kit.Ctx, env *kit.Env, n notice.Notice, at func() notice.Notice, projects func() remote.Projects) func() {
+// the button that installs those that only installing puts right, the global versions that are not installed the one that installs them, the SDKs
+// of the system the one that shows them, and a finding that the application can do something about the one that does it. A vfox that is only
+// read (readOnly) is offered nothing that changes it.
+func (r *Root) noticeAction(k kit.Ctx, env *kit.Env, n notice.Notice, at func() notice.Notice, projects func() remote.Projects, readOnly bool) func() {
+	if readOnly && n.Kind != notice.KindSystem {
+		return nil
+	}
 	switch n.Kind {
 	case notice.KindProject:
 		project, listed := projects().Find(n.Path)
@@ -141,6 +152,8 @@ func (r *Root) noticeAction(k kit.Ctx, env *kit.Env, n notice.Notice, at func() 
 				return kit.ButtonSpec{ID: "systemView", Kind: kit.TonalButton, Label: tr("systemView"), OnClick: r.openSystem}
 			})
 		}
+	case notice.KindMissing:
+		return func() { r.installMissingButton(k, at) }
 	case notice.KindFinding:
 		if r.findingRun(env, doctorFindingOf(n)) == nil {
 			return nil
@@ -171,11 +184,13 @@ func (r *Root) installButton(k kit.Ctx, path string, projects func() remote.Proj
 // findingButton is the button of a finding that does what vfox says puts it right, which asks first where it removes something.
 func (r *Root) findingButton(k kit.Ctx, env *kit.Env, at func() notice.Notice) {
 	kit.Button(k, func() kit.ButtonSpec {
-		return kit.ButtonSpec{ID: "fix", Kind: kit.TonalButton, Label: findingLabel(doctorFindingOf(at())), OnClick: func() {
-			if run := r.findingRun(env, doctorFindingOf(at())); run != nil {
-				run()
-			}
-		}}
+		finding := doctorFindingOf(at())
+		return kit.ButtonSpec{ID: "fix", Kind: kit.TonalButton, Label: findingLabel(finding), Disabled: r.installingFinding(finding),
+			OnClick: func() {
+				if run := r.findingRun(env, doctorFindingOf(at())); run != nil {
+					run()
+				}
+			}}
 	})
 }
 
@@ -187,6 +202,8 @@ func (r *Root) openNotice(env *kit.Env, n notice.Notice) {
 		r.openProject(n.Path)()
 	case n.Kind == notice.KindSystem:
 		r.openSystem()
+	case n.Kind == notice.KindMissing:
+		r.openMissing(n.Missing)
 	case n.Kind == notice.KindFinding && n.Finding != nil && n.State == notice.StateResolved:
 		r.app.Push(app.Page{Kind: app.PageSDK, Name: n.Finding.Sdk})
 	case n.Kind == notice.KindFinding && n.Finding != nil:
@@ -209,6 +226,10 @@ func (t noticeTargets) opens(n notice.Notice) bool {
 		return listed
 	case notice.KindSystem:
 		return true
+	case notice.KindMissing:
+		// What was installed meanwhile is on the page of its plugin.
+		return n.State != notice.StateResolved ||
+			len(n.Missing) == 1 && slices.ContainsFunc(t.sdks(), func(sdk remote.InstalledSdk) bool { return sdk.Name == n.Missing[0].Sdk })
 	case notice.KindFinding:
 		if n.Finding == nil {
 			return false
@@ -256,9 +277,27 @@ func (r *Root) pageRow(k kit.Ctx, n notice.Notice, now time.Time, by func(string
 	}
 	switch n.State {
 	case notice.StateNew:
-		item.Trailing = func() { r.markButton(k, id, at, true, ids, fallback) }
+		item.Trailing = func() { r.noticeButtons(k, n, at, true, ids, fallback) }
 	case notice.StateRead:
-		item.Trailing = func() { r.markButton(k, id, at, false, ids, fallback) }
+		item.Trailing = func() { r.noticeButtons(k, n, at, false, ids, fallback) }
 	}
 	return item
+}
+
+// noticeButtons are the buttons at the end of the row of a notice: the one that marks it, and for a finding, under it, the
+// one that ignores it, after which the keyboard focus goes to the button of the next notice. One above the other, they leave
+// the title of the row the width that one button leaves it.
+func (r *Root) noticeButtons(k kit.Ctx, n notice.Notice, at func() notice.Notice, read bool, ids func() []string, fallback func() *focusHandle) {
+	if n.Kind != notice.KindFinding {
+		r.markButton(k, n.ID, at, read, ids, fallback)
+		return
+	}
+	key := markKey{id: n.ID}
+	if page, ok := k.Scope.(*pageScope); ok && page != nil {
+		key.path = page.path
+	}
+	ui.Column().Style(s.Align(s.Center)).Children(func() {
+		r.markButton(k, n.ID, at, read, ids, fallback)
+		r.ignoreButton(k, func() remote.DoctorFinding { return doctorFindingOf(at()) }, func() { r.focusAfter(key, ids(), fallback()) })
+	})
 }

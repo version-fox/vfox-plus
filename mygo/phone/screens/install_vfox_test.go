@@ -262,7 +262,7 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	if script.ID != vfoxinstall.WayScript {
 		t.Fatalf("the first way is %+v", script)
 	}
-	envClick(t, tt, i18n.TextIn(i18n.English, "actionCopy"))
+	envClick(t, tt, copyOf(i18n.TextIn(i18n.English, "installVfoxScript")))
 	if got := tt.Clipboard(); got != script.Script {
 		t.Errorf("the clipboard holds %q, want %q", got, script.Script)
 	}
@@ -446,7 +446,7 @@ func TestAnotherEnvironmentInstallsOrUpdatesItsVfox(t *testing.T) {
 	}
 
 	root.Service().SelectEnvironment("wsl:Debian")
-	pairWaitFor(t, tt, "vfox 1.0.13 is older than 1.1.0: read only")
+	pairWaitFor(t, tt, "vfox 1.0.13 is older than 1.1.1: read only")
 	for _, tab := range []app.Tab{app.TabOverview, app.TabToolchain, app.TabSettings} {
 		root.App().SelectTab(tab)
 		pairWaitFor(t, tt, "Update vfox")
@@ -474,7 +474,7 @@ func TestAComputerWithAnOldVfoxUpdatesIt(t *testing.T) {
 	fd.inventory = envInventory("1.0.13", remote.AvailabilityOutdated, "go")
 	fd.setInstaller(remote.LocalEnvironment, installPlanned("windows", remote.AvailabilityOutdated))
 	_, tt := installPaired(t, fd, 480, 900)
-	pairWaitFor(t, tt, "vfox 1.0.13 is older than 1.1.0: read only")
+	pairWaitFor(t, tt, "vfox 1.0.13 is older than 1.1.1: read only")
 	envClick(t, tt, "Update vfox")
 	pairWaitFor(t, tt, "scoop install vfox")
 	settle(tt)
@@ -609,7 +609,7 @@ func TestAnOlderComputerOffersNoInstallOfVfox(t *testing.T) {
 		t.Errorf("the environment is not tried again: %q", tt.Texts())
 	}
 	root.Service().SelectEnvironment("wsl:Debian")
-	pairWaitFor(t, tt, "vfox 1.0.13 is older than 1.1.0: read only")
+	pairWaitFor(t, tt, "vfox 1.0.13 is older than 1.1.1: read only")
 	asked("wsl:Debian")
 }
 

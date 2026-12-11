@@ -66,6 +66,7 @@ func (s *Service) onEvent(client *remote.Client, kind, environment string) {
 			break
 		}
 		s.inventory.dirty = true
+		s.storage.dirty = true
 		s.pictures.dirty = true
 		s.doctors.mark(nil)
 		s.versions.mark(nil)
@@ -95,6 +96,7 @@ func (s *Service) onEvent(client *remote.Client, kind, environment string) {
 		s.environments.dirty = true
 		if chosen {
 			s.inventory.dirty = true
+			s.storage.dirty = true
 			s.pictures.dirty = true
 			s.doctors.mark(nil)
 			// The computer says nothing of a project while it checks vfox.
@@ -110,6 +112,11 @@ func (s *Service) onEvent(client *remote.Client, kind, environment string) {
 		}
 	case remote.EventWeb:
 		s.web.dirty = true
+	case remote.EventSettings:
+		// The event names no environment: the settings that are read are those of the one shown, as is the health, since the
+		// findings that a person ignores are settings.
+		s.settings.dirty = true
+		s.markHealthLocked()
 	}
 	s.mu.Unlock()
 	s.notify()

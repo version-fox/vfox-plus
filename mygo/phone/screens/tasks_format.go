@@ -58,7 +58,15 @@ func taskTitleBy(say sayer, task remote.Task) string {
 	if task.Version != "" {
 		subject += "@" + task.Version
 	}
+	// The version of a copy is its name, and CopyOf the version that it copies.
+	if task.CopyOf != "" {
+		return say("taskInstallCopy", "name", task.Sdk, "version", task.CopyOf, "copy", task.Version)
+	}
 	switch task.Operation {
+	case remote.OperationMigrate:
+		// The folder that the versions move to is what the command line ends with.
+		_, target, _ := strings.Cut(task.CommandLine, " migrate ")
+		return say("taskMigrate", "path", target)
 	case remote.OperationAliasSet:
 		return say("taskAliasSet", "alias", task.Alias, "subject", subject)
 	case remote.OperationAliasUnset:

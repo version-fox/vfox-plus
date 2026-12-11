@@ -382,7 +382,7 @@ func (r *Root) inUseLists(k kit.Ctx, data overviewData) {
 		projects, _ := data.projects().Value()
 		var used []kit.ListItemSpec
 		for _, project := range projects.Projects {
-			if project.File {
+			if asksForTools(project) {
 				used = append(used, r.inUseProject(k, project))
 			}
 		}

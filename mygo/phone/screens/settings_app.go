@@ -44,6 +44,8 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 		}
 		return remote.LanguageSystem
 	}
+	picked := ui.NewSignal(asked[string]{})
+	followComputer(picked, func() (string, bool) { return language(), loaded() })
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		kit.GroupHeader(k, msg("phoneApp"), nil)
 		settingsOnComputer(k, "terminal", msg("phoneVfoxExecutable"), func() settingsShown {
@@ -58,16 +60,19 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				settingsChoice(k, func() kit.ButtonGroupSpec {
 					group := kit.ButtonGroupSpec{
-						ID: "language-group", Selected: language(),
+						ID: "language-group", Selected: chosenValue(picked, language()),
 						Segments: []kit.Segment{
 							{Value: remote.LanguageSystem, Label: tr("languageSystem")},
 							{Value: remote.LanguageEnglish, Label: englishName},
 							{Value: remote.LanguageSimplifiedChinese, Label: chineseName},
 						},
 					}
-					// The choice is what the computer keeps: it changes when the answer of the computer does.
+					// The choice is what the computer keeps, which shows at once and goes back where the computer refuses it.
 					if loaded() {
-						group.OnSelect = func(value string) { r.settingsPutLanguage(value) }
+						group.OnSelect = func(value string) {
+							choose(picked, language(), value)
+							r.settingsPutLanguage(value, func() { forget(picked) })
+						}
 					}
 					return group
 				})
@@ -202,10 +207,13 @@ func (r *Root) settingsSetScreenLanguage(k kit.Ctx, preference *ui.Signal[i18n.P
 }
 
 // settingsPutLanguage saves the language of the application: system, english or
-// simplifiedChinese.
-func (r *Root) settingsPutLanguage(language string) {
+// simplifiedChinese; refused runs where the computer does not take it.
+func (r *Root) settingsPutLanguage(language string, refused func()) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.PutSettings(ctx, remote.SettingsPatch{Language: &language})
+		if err != nil {
+			r.later(refused)
+		}
 		return err
 	}, "settingsSaved")
 }

@@ -197,6 +197,7 @@ type sources struct {
 	info         *source[string, remote.PluginInfo]
 	probe        *source[pairing.Link, app.Candidate]
 	installer    *source[string, remote.Installer]
+	storage      *source[one, remote.Storage]
 	// canInstall is whether the computer installs vfox in an environment
 	// (Service.CanInstallVfox), as a resource that is always loaded.
 	canInstall *source[string, bool]
@@ -227,6 +228,7 @@ func newSources(service *app.Service, shows func(scope any) bool, stale func()) 
 		info:      newSource(service.Info),
 		probe:     newSource(service.Probe),
 		installer: newSource(service.Installer),
+		storage:   single(service.Storage),
 		canInstall: newSource(func(environment string) app.Resource[bool] {
 			var can app.Resource[bool]
 			can.Succeed(service.CanInstallVfox(environment))
@@ -238,13 +240,13 @@ func newSources(service *app.Service, shows func(scope any) bool, stale func()) 
 	s.notices.shows = shows
 	s.task.shows, s.taskLog.shows, s.doctor.shows, s.profile.shows, s.versions.shows = shows, shows, shows, shows, shows
 	s.aliases.shows, s.detection.shows, s.info.shows, s.probe.shows = shows, shows, shows, shows
-	s.installer.shows, s.canInstall.shows = shows, shows
+	s.installer.shows, s.canInstall.shows, s.storage.shows = shows, shows, shows
 	s.inventory.stale, s.settings.stale, s.web.stale, s.environments.stale = stale, stale, stale, stale
 	s.projects.stale, s.scene.stale, s.shells.stale, s.system.stale = stale, stale, stale, stale
 	s.notices.stale = stale
 	s.task.stale, s.taskLog.stale, s.doctor.stale, s.profile.stale, s.versions.stale = stale, stale, stale, stale, stale
 	s.aliases.stale, s.detection.stale, s.info.stale, s.probe.stale = stale, stale, stale, stale
-	s.installer.stale, s.canInstall.stale = stale, stale
+	s.installer.stale, s.canInstall.stale, s.storage.stale = stale, stale, stale
 	return s
 }
 
@@ -270,6 +272,7 @@ func (s sources) sync() {
 	s.probe.sync()
 	s.installer.sync()
 	s.canInstall.sync()
+	s.storage.sync()
 }
 
 // taskState is the list of the tasks of the computer as the views show it. The window

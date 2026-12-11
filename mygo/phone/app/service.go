@@ -132,12 +132,20 @@ type Service struct {
 	// marks of them that the computer has not answered (see service_notices.go).
 	journal *entry[notice.Snapshot]
 	book    *noticeBook
+	// storage is where vfox installs the versions of the chosen environment.
+	storage *entry[remote.Storage]
+	// moves are the tasks that move the versions and have not ended, as the list of tasks had them last (see followMoves).
+	moves []int
 	// installers are where installing vfox stands, and offers whether the computer
 	// installs it at all, by environment (see Installer and CanInstallVfox).
 	installers cache[string, remote.Installer]
 	offers     cache[string, bool]
 	// seen are the failed tasks that the person has seen (see Unseen).
 	seen map[TaskIdentity]bool
+	// asking are the tasks that the phone has asked for and that the computer has not answered yet, and configWrites counts
+	// the changes of the configuration of vfox that it has asked for (see Asking and ConfigWrites).
+	asking       []*askedTask
+	configWrites map[configKey]int
 }
 
 // DefaultRetryDelay is the pause between two tries to reach the computer, after
@@ -635,6 +643,7 @@ func (s *Service) resetEnvironmentLocked() {
 	// The marks that wait for the computer, of the environment that was shown, go on with their own book: what they were
 	// made for does not show any more.
 	s.journal, s.book = &entry[notice.Snapshot]{}, &noticeBook{}
+	s.storage = &entry[remote.Storage]{}
 }
 
 // markAllLocked marks every resource out of date. The caller holds s.mu.
@@ -657,6 +666,7 @@ func (s *Service) markAllLocked() {
 	s.shells.dirty = true
 	s.system.dirty = true
 	s.journal.dirty = true
+	s.storage.dirty = true
 	s.installers.mark(nil)
 	s.offers.mark(nil)
 }

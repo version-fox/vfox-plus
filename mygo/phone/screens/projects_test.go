@@ -489,6 +489,64 @@ func TestAToolIsRemovedFromTheProject(t *testing.T) {
 	if got := sdkTaskRequests(t, fake)[0]; got != want {
 		t.Errorf("the task is %+v, want %+v", got, want)
 	}
+	// A version that was in effect is offered back: Undo uses it again, as the file wrote it.
+	sdkWaitText(t, tt, "Removed nodejs from app")
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatalf("Click(Undo): %v", err)
+	}
+	sdkWait(t, tt, "the undo is not queued", func() bool { return len(sdkTaskRequests(t, fake)) == 2 })
+	want = remote.TaskRequest{Operation: remote.RequestUse, Sdk: "nodejs", Version: "22", Scope: remote.ScopeProject, Path: "/home/me/app"}
+	if got := sdkTaskRequests(t, fake)[1]; got != want {
+		t.Errorf("the undo is %+v, want %+v", got, want)
+	}
+}
+
+// A tool whose version is not installed could not be put back, so it is removed only after a question.
+func TestAToolThatIsNotInstalledIsRemovedOnlyWhenConfirmed(t *testing.T) {
+	fake := projectFake(t)
+	root, tt := projectWindow(t, fake)
+	projectOpen(t, root, tt, "/home/me/app")
+	sdkWaitText(t, tt, "golang 1.28.1")
+	if err := tt.Click("Actions: golang"); err != nil {
+		t.Fatalf("Click(Actions: golang): %v", err)
+	}
+	sdkSettle(tt)
+	if err := tt.Click("Remove from project"); err != nil {
+		t.Fatalf("Click(Remove from project): %v", err)
+	}
+	sdkSettle(tt)
+	sdkWaitText(t, tt, "Remove golang from the project?")
+	sdkWaitText(t, tt, "It is not installed here, so this could not be undone.")
+	if got := sdkTaskRequests(t, fake); len(got) != 0 {
+		t.Fatalf("the tool was removed before the question was answered: %+v", got)
+	}
+	sdkShot(t, tt, "project-tool-remove-confirm")
+	press(t, root, tt, "", "Remove from project")
+	sdkWait(t, tt, "the removal is not queued", func() bool { return len(sdkTaskRequests(t, fake)) == 1 })
+	want := remote.TaskRequest{Operation: remote.RequestUnuse, Sdk: "golang", Scope: remote.ScopeProject, Path: "/home/me/app"}
+	if got := sdkTaskRequests(t, fake)[0]; got != want {
+		t.Errorf("the task is %+v, want %+v", got, want)
+	}
+}
+
+// A tool that a version file asks for is not vfox's to remove, and says where it comes from; one whose version is missing
+// says which version the terminals use instead.
+func TestAToolOfAVersionFileAndAFallbackAreSaid(t *testing.T) {
+	fake := projectFake(t)
+	fake.Projects.Projects[0].Tools[0] = remote.ProjectTool{Sdk: "nodejs", Required: "22", Current: "22.21.0", Plugin: true, Legacy: true}
+	fake.Projects.Projects[0].Tools[1] = remote.ProjectTool{Sdk: "golang", Required: "1.28.1", Plugin: true, Fallback: "1.26.2"}
+	root, tt := projectWindow(t, fake)
+	projectOpen(t, root, tt, "/home/me/app")
+	sdkWaitText(t, tt, "nodejs 22")
+	for _, text := range []string{"From a version file such as .nvmrc", "Terminals use 1.26.2 instead"} {
+		if !slices.ContainsFunc(tt.Texts(), func(got string) bool { return strings.Contains(got, text) }) {
+			t.Errorf("the page does not say %q; the frame shows %q", text, tt.Texts())
+		}
+	}
+	if buttons(root, tt, "Actions: nodejs") != 0 || buttons(root, tt, "Actions: golang") != 1 {
+		t.Errorf("a tool of a version file offers to be removed, or another one does not; the frame shows %q", tt.Texts())
+	}
+	sdkShot(t, tt, "project-version-file")
 }
 
 // TestTheToolsOfAProjectStayInANarrowWindowWithLargeText checks that what a tool
@@ -800,8 +858,12 @@ func TestTheRefreshOfAProjectReadsTheProjectsAgain(t *testing.T) {
 // refusal that it says, and with none where it says none, as a computer from before it
 // said so does: the pages refuse a path then all the same (pages.Tool.Refusal).
 func TestThePagesReadTheToolsOfTheComputerAsItSaysThem(t *testing.T) {
-	tool := remote.ProjectTool{Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}}
-	want := pages.Tool{Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}}
+	tool := remote.ProjectTool{
+		Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}, Fallback: "17", Legacy: true,
+	}
+	want := pages.Tool{
+		Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}, Fallback: "17", Legacy: true,
+	}
 	if got := pageTool(tool); !reflect.DeepEqual(got, want) {
 		t.Errorf("the pages read %+v as %+v, want %+v", tool, got, want)
 	}
@@ -856,4 +918,41 @@ func TestTheActionsOfThePagesGoWhereThePhoneShowedThem(t *testing.T) {
 			t.Errorf("%d requests went to %s, want %d", got, path, want)
 		}
 	}
+}
+
+// A project with a version file such as .tool-versions and no .vfox.toml lists its tools, on the overview, in the list of the
+// projects and on its page, where they are not offered to be removed.
+func TestAProjectWithAVersionFileOnlyListsItsTools(t *testing.T) {
+	fake := projectFake(t)
+	fake.Projects.Projects = []remote.Project{{
+		Path: "/home/me/asdf", Name: "asdf", Source: remote.ProjectAdded, Missing: 1,
+		Tools: []remote.ProjectTool{
+			{Sdk: "nodejs", Required: "22.21.0", Current: "22.21.0", Plugin: true, Legacy: true},
+			{Sdk: "golang", Required: "1.28.1", Plugin: true, Legacy: true},
+		},
+	}}
+	fake.desk.ask("projects")
+	root, tt := projectWindow(t, fake)
+	sdkWaitText(t, tt, "1 missing")
+	if hasText(tt, "No .vfox.toml") {
+		t.Errorf("the list says that there is no file though there are tools; the frame shows %q", tt.Texts())
+	}
+	root.App().SelectTab(app.TabOverview)
+	sdkSettle(tt)
+	// The tools in use name the project with its versions, the missing one first.
+	sdkWait(t, tt, "the overview does not list the project", func() bool {
+		return slices.ContainsFunc(tt.Texts(), func(text string) bool {
+			return strings.Contains(text, "nodejs") && strings.Contains(text, "22.21.0") && strings.Contains(text, "✕")
+		})
+	})
+	root.App().SelectTab(app.TabProjects)
+	projectOpen(t, root, tt, "/home/me/asdf")
+	sdkWaitText(t, tt, "nodejs 22.21.0")
+	if hasText(tt, "No .vfox.toml yet") {
+		t.Errorf("the page says that there is no file though there are tools; the frame shows %q", tt.Texts())
+	}
+	if buttons(root, tt, "Actions: nodejs") != 0 || buttons(root, tt, "Actions: golang") != 0 {
+		t.Errorf("a tool of a version file is offered to be removed; the frame shows %q", tt.Texts())
+	}
+	sdkShot(t, tt, "project-version-file-only")
 }

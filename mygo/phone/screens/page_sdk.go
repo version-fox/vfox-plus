@@ -46,6 +46,12 @@ func (d sdkData) installed() (remote.InstalledSdk, bool) {
 	return sdkFindInstalled(inv.Installed.Value, d.name)
 }
 
+// supports reports whether the computer has feature (remote.Inventory.Supports), which a binding follows.
+func (d sdkData) supports(feature string) bool {
+	inv, _ := d.inventory().Value()
+	return inv.Supports(feature)
+}
+
 // sdkPage is the page of an SDK: its header, the button that adds a version, and the
 // versions that are installed, or, in a second tab, the options of the plugin, which
 // only a plugin with a profile has. This file holds the page, its header and the
@@ -74,6 +80,7 @@ func (r *Root) sdkPage(k kit.Ctx, page app.Page) {
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		r.sdkHeader(k, data)
+		r.sdkMissing(k, data)
 		r.sdkAddButton(k, data)
 		r.sdkTabs(k, data, tab, options)
 		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
@@ -150,13 +157,24 @@ func (r *Root) sdkHeader(k kit.Ctx, data sdkData) {
 				})
 			})
 			headerActions(k, func() {
-				kit.IconButton(k, func() kit.IconButtonSpec {
-					return kit.IconButtonSpec{
-						ID:      "sdkUpdate",
-						Icon:    "update",
-						Tooltip: tr("phoneUpdate"),
-						OnClick: func() { r.runTask(remote.TaskRequest{Operation: remote.RequestUpdate, Sdk: name}) },
+				updating := func() (remote.Task, bool) {
+					if task, busy := r.activeTaskOf(name, remote.OperationUpdatePlugin); busy {
+						return task, true
 					}
+					return r.activeTaskOf("", remote.OperationUpdateAllPlugins)
+				}
+				// A vfox that is too old changes neither the plugin nor its versions.
+				ui.Show(func() bool { return !data.view().outdated() }, func() {
+					whileTask(k, "updating", updating, func() {
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							return kit.IconButtonSpec{
+								ID:      "sdkUpdate",
+								Icon:    "update",
+								Tooltip: tr("phoneUpdate"),
+								OnClick: func() { r.runTask(remote.TaskRequest{Operation: remote.RequestUpdate, Sdk: name}) },
+							}
+						})
+					})
 				})
 				ui.Show(func() bool { return homepage() != "" }, func() {
 					kit.IconButton(k, func() kit.IconButtonSpec {
@@ -173,17 +191,20 @@ func (r *Root) sdkHeader(k kit.Ctx, data sdkData) {
 					if homepage() != "" {
 						menu = append(menu, kit.MenuItem{Label: tr("phoneHomepage"), Icon: "openInNew", OnClick: openHomepage})
 					}
-					menu = append(menu, kit.MenuItem{
-						Label:   tr("phoneSdkRemove"),
-						Icon:    "removePlugin",
-						Danger:  true,
-						OnClick: func() { r.sdkConfirmRemove(name) },
-					})
+					if !data.view().outdated() {
+						menu = append(menu, kit.MenuItem{
+							Label:   tr("phoneSdkRemove"),
+							Icon:    "removePlugin",
+							Danger:  true,
+							OnClick: func() { r.sdkConfirmRemove(name) },
+						})
+					}
 					return kit.IconButtonSpec{
-						ID:      "sdkMenu",
-						Icon:    "more",
-						Tooltip: tr("phoneActions"),
-						Menu:    menu,
+						ID:       "sdkMenu",
+						Icon:     "more",
+						Tooltip:  tr("phoneActions"),
+						Menu:     menu,
+						Disabled: len(menu) == 0,
 					}
 				})
 			})
@@ -197,7 +218,8 @@ func (r *Root) sdkHeader(k kit.Ctx, data sdkData) {
 
 // sdkAddButton is the main action of the page, adding a version: it opens the versions
 // that can be downloaded, and its menu offers that, linking an SDK that is on the
-// computer already, and installing a version by its name.
+// computer already, and installing a version by its name. Where vfox is only read, which
+// adds none, it browses the versions instead.
 func (r *Root) sdkAddButton(k kit.Ctx, data sdkData) {
 	env := k.Env
 	name := data.name
@@ -210,23 +232,29 @@ func (r *Root) sdkAddButton(k kit.Ctx, data sdkData) {
 	})
 	download := func() { r.openDownload(name) }
 	ui.Row().Style(s.Padding(8, 16, 4, 16)).Children(func() {
-		kit.SplitButton(k, func() kit.SplitButtonSpec {
-			return kit.SplitButtonSpec{
-				ID:          "addVersion",
-				Label:       tr("toolchainAddVersion"),
-				Icon:        "add",
-				Filled:      true,
-				OnClick:     download,
-				MenuTooltip: tr("availableMoreWays"),
-				Items: []kit.MenuItem{
-					{Label: tr("toolchainDownload"), Icon: "install", OnClick: download},
-					{Label: tr("toolchainLinkExisting"), Icon: "link", OnClick: func() { r.openLinkDialog(name) }},
-					{Label: tr("availableInstallByName"), Icon: "terminal", OnClick: func() {
-						value, _ := data.profile().Value()
-						r.availOpenInstallName(env, name, value, "")
-					}},
-				},
-			}
+		ui.Show(func() bool { return data.view().outdated() }, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "browseVersions", Kind: kit.TonalButton, Icon: "install", Label: tr("sdkBrowseVersions"), OnClick: download}
+			})
+		}, func() {
+			kit.SplitButton(k, func() kit.SplitButtonSpec {
+				return kit.SplitButtonSpec{
+					ID:          "addVersion",
+					Label:       tr("toolchainAddVersion"),
+					Icon:        "add",
+					Filled:      true,
+					OnClick:     download,
+					MenuTooltip: tr("availableMoreWays"),
+					Items: []kit.MenuItem{
+						{Label: tr("toolchainDownload"), Icon: "install", OnClick: download},
+						{Label: tr("toolchainLinkExisting"), Icon: "link", OnClick: func() { r.openLinkDialog(name) }},
+						{Label: tr("availableInstallByName"), Icon: "terminal", OnClick: func() {
+							value, _ := data.profile().Value()
+							r.availOpenInstallName(env, name, value, "")
+						}},
+					},
+				}
+			})
 		})
 	})
 }

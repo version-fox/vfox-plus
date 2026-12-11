@@ -117,7 +117,27 @@ type Inventory struct {
 	Registry  Section[[]AvailablePlugin] `json:"registry"`
 	Config    Section[[]ConfigEntry]     `json:"config"`
 	Complete  bool                       `json:"complete"`
+	// Features are what the computer does that the app cannot tell by trying (see
+	// Supports); a computer with an older vfox+ names none.
+	Features []string `json:"features,omitempty"`
 }
+
+// The features that a computer names.
+const (
+	// FeatureInstallCopy: an install makes a copy under the name in
+	// TaskRequest.As; an older computer would install the version under its own.
+	FeatureInstallCopy = "installCopy"
+	// FeatureRestoreClearedTasks: a clearing of the finished tasks can be taken
+	// back.
+	FeatureRestoreClearedTasks = "restoreClearedTasks"
+	// FeatureIgnoreFindings: findings of the health check can be ignored.
+	FeatureIgnoreFindings = "ignoreFindings"
+	// FeatureMoveStorage: the installed versions can be moved on the computer.
+	FeatureMoveStorage = "moveStorage"
+)
+
+// Supports reports whether the computer has the feature.
+func (i Inventory) Supports(feature string) bool { return slices.Contains(i.Features, feature) }
 
 // Section is one part of the inventory.
 type Section[T any] struct {

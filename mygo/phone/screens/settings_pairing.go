@@ -16,8 +16,10 @@ package screens
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -32,6 +34,9 @@ const (
 	settingsPairingWidth = 440
 	settingsPairingSize  = 240
 )
+
+// pairingLifetime is how long a pairing link of the computer works (pair.DefaultTokenTTL), counted from when the phone got it.
+const pairingLifetime = 5 * time.Minute
 
 // The colours of a code. A scanner reads the contrast and not the colours, and a
 // code in the colours of the theme would be inverted in the dark theme, which some
@@ -56,11 +61,12 @@ type settingsPairing struct {
 }
 
 // settingsPairingAnswer is what the computer answered for an address: the link and its
-// code, or why it made none.
+// code, which work until expires, or why it made none.
 type settingsPairingAnswer struct {
-	code   remote.PairingCode
-	matrix [][]bool
-	err    error
+	code    remote.PairingCode
+	matrix  [][]bool
+	expires time.Time
+	err     error
 }
 
 // settingsOpenPairing opens the dialog with a pairing link for the likeliest address
@@ -85,7 +91,8 @@ func (r *Root) settingsRequestPairing(st *settingsPairing, host string) {
 	gen := st.gen
 	st.host.Set(host)
 	st.pending.Set(true)
-	st.answer.Set(settingsPairingAnswer{code: st.answer.Peek().code, matrix: st.answer.Peek().matrix})
+	before := st.answer.Peek()
+	st.answer.Set(settingsPairingAnswer{code: before.code, matrix: before.matrix, expires: before.expires})
 	r.Do(func(ctx context.Context) error {
 		code, err := r.service.WebPairing(ctx, host)
 		var matrix [][]bool
@@ -94,7 +101,7 @@ func (r *Root) settingsRequestPairing(st *settingsPairing, host string) {
 		}
 		r.later(func() {
 			if st.gen == gen {
-				st.answer.Set(settingsPairingAnswer{code: code, matrix: matrix, err: err})
+				st.answer.Set(settingsPairingAnswer{code: code, matrix: matrix, expires: r.clock().Add(pairingLifetime), err: err})
 				st.pending.Set(false)
 			}
 		})
@@ -107,11 +114,19 @@ const (
 	pairingShown = iota
 	pairingFailed
 	pairingWaiting
+	pairingExpired
 )
+
+// countdown is how long is left of a pairing link, as minutes and seconds.
+func countdown(left time.Duration) string {
+	left = max(left.Round(time.Second), 0)
+	return fmt.Sprintf("%d:%02d", int(left/time.Minute), int(left/time.Second)%60)
+}
 
 // settingsPairingDialog is the dialog with the code: the code itself, how long it
 // works, the addresses to choose from when the computer has more than one, and the
-// link and the certificate, which stay folded away.
+// link and the certificate, which stay folded away. A code that no longer works, and one
+// that could not be made, have a button that makes another.
 func (r *Root) settingsPairingDialog(c kit.Ctx, st *settingsPairing, closeDialog func()) kit.DialogSpec {
 	cs := c.Colors()
 	res := r.src.web.use(c, one{})
@@ -120,7 +135,17 @@ func (r *Root) settingsPairingDialog(c kit.Ctx, st *settingsPairing, closeDialog
 		return web
 	}
 	hosts := func() []kit.Segment { return settingsHostChoices(web()) }
-	link := func() string { return st.answer.Get().code.URL }
+	// The time, which moves each second for as long as the dialog shows.
+	now := ui.NewSignal(r.clock())
+	window := ui.Current()
+	var stop func()
+	var tick func()
+	tick = func() {
+		now.Set(r.clock())
+		stop = window.After(time.Second, tick)
+	}
+	stop = window.After(time.Second, tick)
+	ui.OnCleanup(func() { stop() })
 	state := func() int {
 		answer := st.answer.Get()
 		switch {
@@ -128,8 +153,26 @@ func (r *Root) settingsPairingDialog(c kit.Ctx, st *settingsPairing, closeDialog
 			return pairingFailed
 		case answer.matrix == nil || st.pending.Get():
 			return pairingWaiting
+		case !now.Get().Before(answer.expires):
+			return pairingExpired
 		}
 		return pairingShown
+	}
+	// A link that no longer works is neither shown nor copied. While another address is asked for, the one before stays.
+	link := func() string {
+		answer := st.answer.Get()
+		if answer.err != nil || !answer.expires.IsZero() && !now.Get().Before(answer.expires) {
+			return ""
+		}
+		return answer.code.URL
+	}
+	again := func(label func() string, id string) {
+		kit.Button(c, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID: id, Kind: kit.TonalButton, Icon: "refresh", Label: label(),
+				OnClick: func() { r.settingsRequestPairing(st, st.host.Peek()) },
+			}
+		})
 	}
 	return kit.DialogSpec{
 		Icon: "qrCode", TitleFunc: msg("webPair"), MaxWidth: settingsPairingWidth,
@@ -138,13 +181,22 @@ func (r *Root) settingsPairingDialog(c kit.Ctx, st *settingsPairing, closeDialog
 				ui.DynamicOn(state, func(state int) {
 					switch state {
 					case pairingFailed:
-						kit.Label(c, msg("phoneFailed"), kit.Type(kit.BodyMedium), cs.Error, kit.Centered())
+						kit.Label(c, func() string { return sdkErrorTextBy(tr, st.answer.Get().err) }, kit.Type(kit.BodyMedium), cs.Error,
+							kit.Centered(), kit.Breakable())
+						again(msg("actionRetry"), "retryPairing")
+					case pairingExpired:
+						kit.Label(c, msg("phoneSetPairExpired"), kit.Type(kit.BodyMedium), cs.OnSurface, kit.Centered(), kit.Breakable())
+						again(msg("webPairNew"), "newPairing")
 					case pairingWaiting:
 						kit.LoadingIndicator(c, func() kit.LoadingSpec { return kit.LoadingSpec{ID: "pairing", Size: 48, Label: tr("loading")} })
 					default:
 						settingsQRCode(func() [][]bool { return st.answer.Get().matrix }, settingsPairingSize)
 						kit.Label(c, msg("phonePairScan"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Centered(), kit.Breakable())
 						kit.Label(c, msg("phoneSetPairOnce"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Centered(), kit.Breakable())
+						kit.Label(c, func() string {
+							return tr("phoneSetPairExpiresIn", "time", countdown(st.answer.Get().expires.Sub(now.Get())))
+						},
+							kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Centered())
 					}
 				})
 				ui.Show(func() bool { return len(hosts()) > 1 }, func() {

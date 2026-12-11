@@ -265,6 +265,65 @@ func (r *Root) startTask(request remote.TaskRequest, done string) {
 	}, "")
 }
 
+// activeTaskOf is the task of the environment shown that runs or waits for one of operations on the plugin sdk, or on any
+// plugin where sdk is "", and false where there is none. A binding that calls it follows the tasks.
+func (r *Root) activeTaskOf(sdk string, operations ...string) (remote.Task, bool) {
+	environment := r.place.Get().Environment
+	tasks := r.tasks.Get().Tasks
+	i := slices.IndexFunc(tasks, func(task remote.Task) bool {
+		return taskActive(task.Status) && taskEnvironment(task) == environment && slices.Contains(operations, task.Operation) &&
+			(sdk == "" || task.Sdk == sdk)
+	})
+	if i < 0 {
+		return remote.Task{}, false
+	}
+	return tasks[i], true
+}
+
+// whileTask shows, in place of what idle builds, a spinner for as long as the task that find gives runs or waits.
+func whileTask(k kit.Ctx, id string, find func() (remote.Task, bool), idle func()) {
+	ui.DynamicOn(func() bool { _, busy := find(); return busy }, func(busy bool) {
+		if !busy {
+			idle()
+			return
+		}
+		kit.LoadingIndicator(k, func() kit.LoadingSpec {
+			task, _ := find()
+			return kit.LoadingSpec{ID: id, Size: 40, Label: taskTitle(task) + ", " + taskStateText(task)}
+		})
+	})
+}
+
+// supports returns whether the computer has feature (remote.Inventory.Supports), which a binding follows.
+func (r *Root) supports(k kit.Ctx, feature string) func() bool {
+	inventory := r.src.inventory.use(k, one{})
+	return func() bool {
+		inv, _ := inventory.Get().Value()
+		return inv.Supports(feature)
+	}
+}
+
+// queueUndoable queues request in the background, and once the computer has taken it, says done with an Undo, which queues
+// undo, in the place that request was made for: an action that is easy to take back is done at once, and offered back
+// rather than asked about first. still says whether what request wrote is there still, which the Undo asks before it
+// writes (undoTask). done is said already (once). thing names what request changes, such as an alias of a plugin: the
+// Undo of the next change of it takes the place of this one (see undoGroup).
+func (r *Root) queueUndoable(request, undo remote.TaskRequest, still unchanged, done string, thing ...string) {
+	place := r.service.Place()
+	r.Do(func(ctx context.Context) error {
+		task, err := r.service.StartTaskAt(ctx, place, request)
+		if err != nil {
+			return r.sayRefusal(err)
+		}
+		r.later(func() {
+			r.env.ShowSnackbar(kit.Snack{Text: done, Action: once("actionUndo"), Group: undoGroup(place, thing...), OnAction: func() {
+				r.Do(func(ctx context.Context) error { return r.sayRefusal(r.undoTask(ctx, place, task.ID, undo, still)) }, "")
+			}})
+		})
+		return nil
+	}, "")
+}
+
 // sayRefusal says why the computer refused a request, which it answers with 400, in
 // its words, which the words of the app's notices would not say, and returns nil; it
 // returns any other error as it is.

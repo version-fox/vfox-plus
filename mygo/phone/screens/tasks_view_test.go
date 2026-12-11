@@ -70,6 +70,16 @@ func TestTheListShowsEachStatusWithItsTitle(t *testing.T) {
 	}
 	tsWaitCall(t, tt, f, "DELETE /api/tasks/finished")
 	tsWaitUntil(t, tt, "the finished tasks to go", func() bool { return !tsHas(tt, "Done") })
+	// The clearing is offered back, and there is nothing left to clear meanwhile.
+	tsWaitText(t, tt, "3 tasks cleared")
+	if info, ok := tt.AccessByRole(ui.RoleButton, "Clear finished"); !ok || !info.Disabled {
+		t.Errorf("the button to clear what there is nothing of is %+v (%v)", info, ok)
+	}
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatalf("Click(Undo): %v", err)
+	}
+	tsWaitCall(t, tt, f, "POST /api/tasks/finished/restore")
+	tsWaitText(t, tt, "Done")
 }
 
 func TestTheListSaysSoWhenThereAreNoTasks(t *testing.T) {
@@ -257,5 +267,66 @@ func TestATaskOfANewComputerIsNotTheEndOfOneOfTheOld(t *testing.T) {
 	tt.Frame()
 	if said := "Install nodejs@22.0.0: done"; hasText(tt, said) {
 		t.Errorf("the task of the new computer that ended long ago is said to have ended: %q", tt.Texts())
+	}
+}
+
+// A computer with an older vfox+ cannot take a clearing back, so none is offered.
+func TestClearingTheTasksOfAnOlderComputerOffersNoUndo(t *testing.T) {
+	f := tsNewFake(t)
+	f.older = true
+	f.tsSetTasks(tsTask(1, "install", "go", "1.24", remote.TaskSucceeded))
+	_, tt := tasksWindow(t, f)
+	tsWaitText(t, tt, "Install go@1.24")
+	if err := tt.Click("Clear finished"); err != nil {
+		t.Fatalf("Click(Clear finished): %v", err)
+	}
+	tsWaitCall(t, tt, f, "DELETE /api/tasks/finished")
+	tsWaitText(t, tt, "1 task cleared")
+	if tsHas(tt, "Undo") {
+		t.Errorf("the clearing is offered back; the frame shows %q", tt.Texts())
+	}
+}
+
+// Tasks that were cleared again since, as from another device, are not what Undo gives back: it says so instead.
+func TestUndoOfAClearingThatAnotherCameAfterSaysSo(t *testing.T) {
+	f := tsNewFake(t)
+	f.tsSetTasks(tsTask(1, "install", "nodejs", "24.11.0", remote.TaskSucceeded))
+	_, tt := tasksWindow(t, f)
+	tsWaitText(t, tt, "Done")
+	if err := tt.Click("Clear finished"); err != nil {
+		t.Fatalf("Click(Clear finished): %v", err)
+	}
+	tsWaitText(t, tt, "1 task cleared")
+	f.mu.Lock()
+	f.clearing++
+	f.mu.Unlock()
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatalf("Click(Undo): %v", err)
+	}
+	tsWaitText(t, tt, "The tasks were cleared again since, so they could not be put back.")
+}
+
+// A clearing that took nothing, as where the computer had cleared the tasks already, is not said and offers no Undo, which
+// would put back what that other clearing forgot.
+func TestClearingWhatTheComputerHadClearedAlreadySaysNothing(t *testing.T) {
+	f := tsNewFake(t)
+	f.tsSetTasks(tsTask(1, "install", "go", "1.24", remote.TaskSucceeded))
+	_, tt := tasksWindow(t, f)
+	tsWaitText(t, tt, "Install go@1.24")
+	tsSettle(tt)
+	// The computer clears the tasks, which the phone has not heard of.
+	f.mu.Lock()
+	f.cleared, f.clearing, f.tasks = f.tasks, 1, []remote.Task{}
+	f.mu.Unlock()
+	if err := tt.Click("Clear finished"); err != nil {
+		t.Fatalf("Click(Clear finished): %v", err)
+	}
+	tsWaitCall(t, tt, f, "DELETE /api/tasks/finished")
+	tsWaitUntil(t, tt, "the list to be read again", func() bool { return !tsHas(tt, "Install go@1.24") })
+	tsSettle(tt)
+	for _, said := range []string{"1 task cleared", "Undo"} {
+		if tsHas(tt, said) {
+			t.Errorf("a clearing of nothing says %q; the frame shows %q", said, tt.Texts())
+		}
 	}
 }

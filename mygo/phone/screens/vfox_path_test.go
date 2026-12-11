@@ -67,7 +67,7 @@ func TestThePagesWithoutVfoxSayThatItsPathIsSetOnTheComputer(t *testing.T) {
 		root.Service().SelectEnvironment(envUbuntu)
 		root.App().SelectTab(app.TabToolchain)
 		pairWaitFor(t, tt, "vfox is not installed in Ubuntu")
-		pairWaitFor(t, tt, "Install vfox 1.1.0 or newer there, or set its path in the settings of vfox+ on the computer, then try again.")
+		pairWaitFor(t, tt, "Install vfox 1.1.1 or newer there, or set its path in the settings of vfox+ on the computer, then try again.")
 		if !hasText(tt, "Install vfox") {
 			t.Errorf("the page does not offer to install vfox: %q", tt.Texts())
 		}

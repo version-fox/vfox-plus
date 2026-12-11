@@ -57,6 +57,7 @@ func (r *Root) projectPage(k kit.Ctx, page app.Page) {
 
 // projectShown is the page of a project that the computer lists, which project gives.
 func (r *Root) projectShown(k kit.Ctx, project func() remote.Project) {
+	readOnly := r.readOnly(k)
 	state := func() int {
 		p := project()
 		switch {
@@ -64,7 +65,7 @@ func (r *Root) projectShown(k kit.Ctx, project func() remote.Project) {
 			return projectLoading
 		case p.Error != "":
 			return projectUnreadable
-		case !p.File:
+		case !asksForTools(p):
 			return projectNoFile
 		}
 		return projectShown
@@ -81,13 +82,14 @@ func (r *Root) projectShown(k kit.Ctx, project func() remote.Project) {
 					r.projectError(k, project)
 				case projectNoFile:
 					kit.StatusMessage(k, func() kit.StatusSpec {
-						return kit.StatusSpec{
-							Icon: "docs", Title: tr("projectsNoFileTitle"),
-							Actions: []func(){func() { r.addToolButton(k, path) }},
+						spec := kit.StatusSpec{Icon: "docs", Title: tr("projectsNoFileTitle")}
+						if !readOnly() {
+							spec.Actions = []func(){func() { r.addToolButton(k, path) }}
 						}
+						return spec
 					})
 				default:
-					r.projectTools(k, project)
+					r.projectTools(k, project, readOnly)
 				}
 			})
 		})
@@ -156,9 +158,9 @@ func (r *Root) projectError(k kit.Ctx, project func() remote.Project) {
 // projectTools lists the versions that the project asks for: the button that
 // installs those that only installing puts right, the versions, as the desktop draws
 // them (pages.ToolList), and the button that adds a tool.
-func (r *Root) projectTools(k kit.Ctx, project func() remote.Project) {
+func (r *Root) projectTools(k kit.Ctx, project func() remote.Project, readOnly func() bool) {
 	path := ui.Untrack(project).Path
-	ui.Show(func() bool { return r.installState(project()).Offered() }, func() {
+	ui.Show(func() bool { return !readOnly() && r.installState(project()).Offered() }, func() {
 		ui.Row().Children(func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				state := r.installState(project())
@@ -171,10 +173,13 @@ func (r *Root) projectTools(k kit.Ctx, project func() remote.Project) {
 		})
 	})
 	ui.Show(func() bool { return len(project().Tools) > 0 }, func() {
-		pages.ToolList(k, tr, projectRows{root: r}, path, func() []pages.Tool { return pageProject(project()).Tools }, false)
+		rows := projectRows{root: r, readOnly: readOnly}
+		pages.ToolList(k, tr, rows, path, func() []pages.Tool { return pageProject(project()).Tools }, false)
 	})
-	ui.Row().Children(func() {
-		r.addToolButton(k, path)
+	ui.Show(func() bool { return !readOnly() }, func() {
+		ui.Row().Children(func() {
+			r.addToolButton(k, path)
+		})
 	})
 }
 
@@ -182,7 +187,12 @@ func (r *Root) projectTools(k kit.Ctx, project func() remote.Project) {
 // that the phone shows (pages.ProjectRows).
 type projectRows struct {
 	root *Root
+	// readOnly says that vfox is too old to change anything (pages.ReadOnlyRows).
+	readOnly func() bool
 }
+
+// ReadOnly reports whether nothing may be changed, which a binding follows.
+func (p projectRows) ReadOnly() bool { return p.readOnly() }
 
 // Task is the task that the row of tool in the project in folder shows, which a binding
 // that asks follows.
@@ -206,7 +216,7 @@ func (p projectRows) Use(folder string, tool pages.Tool, version string) {
 
 // Remove takes the tool out of the .vfox.toml of the project in folder.
 func (p projectRows) Remove(folder string, tool pages.Tool) {
-	p.root.removeFromProject(folder, tool.Sdk)
+	p.root.removeFromProject(folder, tool)
 }
 
 // Open shows the page of the plugin of the tool.
@@ -239,10 +249,19 @@ func toolLine(say sayer, tool pages.Tool) string {
 	return tool.State(say)
 }
 
-// removeFromProject queues the removal of a tool from the .vfox.toml of the project
-// in path.
-func (r *Root) removeFromProject(path, sdk string) {
-	r.runTask(remote.TaskRequest{Operation: remote.RequestUnuse, Sdk: sdk, Scope: remote.ScopeProject, Path: path})
+// removeFromProject takes the tool out of the .vfox.toml of the project in path: at once where a version of it is in effect
+// there, which Undo then puts back as the file wrote it, and after a question where none is, which could not be undone.
+func (r *Root) removeFromProject(path string, tool pages.Tool) {
+	request := remote.TaskRequest{Operation: remote.RequestUnuse, Sdk: tool.Sdk, Scope: remote.ScopeProject, Path: path}
+	if tool.Current != "" {
+		list, _ := r.service.Projects().Value()
+		project, _ := list.Find(path)
+		r.queueUndoable(request, useInProjectRequest(path, tool.Sdk, tool.Required), r.noTool(path, tool.Sdk),
+			once("projectsToolRemoved", "name", tool.Sdk, "project", project.Name), "tool", path, tool.Sdk)
+		return
+	}
+	r.confirmDialog(r.env, "removeTool/"+path+"/"+tool.Sdk, "removeProject", msg("projectsRemoveToolTitle", "name", tool.Sdk),
+		msg("projectsRemoveToolBody"), msg("projectsRemoveTool"), true, func() { r.runTask(request) })
 }
 
 // useInProject queues the use of an installed version in the project in path.
