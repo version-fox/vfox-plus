@@ -182,7 +182,7 @@ Go 模块与构建缓存。
   容器以 `--rm` 运行，所以容器一停，Docker 就把它连同退出码一起删除：检查用 `docker wait` 读这个必须为 0 的退出码，
   并在 `docker stop` 之前就发出。一次运行做出的东西在运行结束或失败时删除，被中断时也删除：Ctrl-C（SIGINT）或
   SIGTERM 会结束应用（还在启动中的也一样），删除它的沙箱、容器、网关程序与卷 `vfox-plus-gateway-check-<pid>`，
-  并让命令以 130 或 143 的状态退出。再按一次 Ctrl-C 则立即退出。`web-check` 与 `gateway-shots` 也这样做，并像人
+  并让命令以 130 或 143 的状态退出；输出经管道交给同一个 Ctrl-C 也会结束的程序（如 `tee`）时也一样。再按一次 Ctrl-C 则立即退出。`web-check` 与 `gateway-shots` 也这样做，并像人
   那样关闭它们的无头 Chrome，让它在临时目录里不留东西；`vfxtool smoke-test` 会结束应用和虚拟显示（连同它的会话
   总线守护进程）。
 
@@ -215,7 +215,7 @@ Go 模块与构建缓存。
   当时显示的元素。场景走真实组件、状态、进程 spawn、流式、取消（进程组先收 `SIGTERM`，Windows 上结束作业）、
   设置文件与 vfox 本体。`vfxtool measure` 与 `vfxtool screenshots` 以同样方式启动应用
   （见[如何测量](memory.md#如何测量)与[截图](contributing.md#截图)）。三者之一被 Ctrl-C 或 SIGTERM 中断时，会结束应用
-  （还在启动中的也一样）并删除它的沙箱，命令以 130 或 143 的状态退出。该构建保留原生用户界面的
+  （还在启动中的也一样）并删除它的沙箱，命令以 130 或 143 的状态退出。`vfxtool measure-lightweight`（它在自己的家目录里启动应用）也一样。该构建保留原生用户界面的
   inspector，插件需要它而发布构建不带，所以大约大 0.4 MB。
 
 ## 用户界面如何工作

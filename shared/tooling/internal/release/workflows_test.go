@@ -588,6 +588,91 @@ func TestAJobWithCredentialsRestoresNothingFromTheCache(t *testing.T) {
 	}
 }
 
+// onlyInARehearsal is the value of an input with which a step restores from the cache in the rehearsal of the release alone,
+// which runs on a pull request.
+const onlyInARehearsal = "${{ github.event_name == 'pull_request' }}"
+
+// restoresInARehearsalAlone reports what a step that uses an action of the job build of release.yml would restore from the
+// cache in a release: of an action of GitHub, what cacheOff does not turn off or leave to the rehearsal, and of an action of
+// the repository, each of its steps that uses the cache and does not leave it to its input cache.
+func restoresInARehearsalAlone(t *testing.T, step usedAction) {
+	t.Helper()
+	input := func(with map[string]any, name string) string {
+		if value, set := with[name]; set {
+			return fmt.Sprint(value)
+		}
+		return ""
+	}
+	if !strings.HasPrefix(step.uses, "./") {
+		action, _, _ := strings.Cut(step.uses, "@")
+		inputs, ok := cacheOff[action]
+		if !ok {
+			t.Errorf("the job build of release.yml uses %s: see in its source whether it restores from the Actions cache, and add "+
+				"it to cacheOff with the input that stops it", step.uses)
+		}
+		for name, want := range inputs {
+			if got := input(step.with, name); got != want && !(want == "false" && got == onlyInARehearsal) {
+				t.Errorf("the job build of release.yml gives %s %s %q: a release would restore from the Actions cache", action, name, got)
+			}
+		}
+		return
+	}
+	var action struct {
+		Runs struct {
+			Steps []struct {
+				Name string         `yaml:"name"`
+				If   string         `yaml:"if"`
+				Uses string         `yaml:"uses"`
+				With map[string]any `yaml:"with"`
+			} `yaml:"steps"`
+		} `yaml:"runs"`
+	}
+	file := strings.TrimPrefix(step.uses, "./") + "/action.yml"
+	if err := yaml.Unmarshal([]byte(readRepository(t, strings.Split(file, "/")...)), &action); err != nil {
+		t.Fatalf("%s: %v", file, err)
+	}
+	for _, inner := range action.Runs.Steps {
+		switch {
+		case inner.Uses == "":
+		case !strings.HasPrefix(inner.Uses, "actions/cache"):
+			restoresInARehearsalAlone(t, usedAction{inner.Uses, inner.With})
+		case !strings.Contains(inner.If, "inputs.cache == 'true' &&") && inner.If != "inputs.cache == 'true'" ||
+			strings.Contains(inner.If, "||"):
+			t.Errorf("%s uses the cache in the step %q, whose condition %q does not need the input cache to be 'true'", file,
+				inner.Name, inner.If)
+		default:
+			if got := input(step.with, "cache"); got != onlyInARehearsal && got != "false" {
+				t.Errorf("the job build of release.yml gives %s cache %q, want %q: a release would restore from the Actions cache",
+					step.uses, got, onlyInARehearsal)
+			}
+		}
+	}
+}
+
+// The job build of release.yml makes the packages that sign-windows signs and publish publishes. In a release, started by
+// hand or by a tag, it restores nothing from the Actions cache, which every job that runs on main can write, and whose
+// entries are unpacked over whatever their names say. Its rehearsal on a pull request restores from it: it signs and
+// publishes nothing.
+func TestTheBuildOfAReleaseRestoresNothingFromTheCache(t *testing.T) {
+	build, ok := readWorkflow(t, "release.yml").Jobs["build"]
+	if !ok {
+		t.Fatal("release.yml has no job build")
+	}
+	cached := 0
+	for _, step := range build.Steps {
+		if step.Uses == "" {
+			continue
+		}
+		restoresInARehearsalAlone(t, usedAction{step.Uses, step.With})
+		if strings.HasPrefix(step.Uses, "actions/setup-go@") || step.Uses == "./.github/actions/install-linux-packages" {
+			cached++
+		}
+	}
+	if cached != 2 {
+		t.Errorf("the job build sets up Go and installs the Linux packages %d times: update this test", cached)
+	}
+}
+
 // The app shows the notices of the Java and Kotlin libraries that Gradle builds into it (mygo/phone/internal/androidnotices),
 // and only the APK says what Gradle resolved: the job that builds it runs the tests of the notices on it afterwards, with
 // VFOX_PLUS_APK, which they read, or they would skip the check without a word.

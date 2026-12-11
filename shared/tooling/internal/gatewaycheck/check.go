@@ -38,7 +38,6 @@ import (
 	"fmt"
 	"html"
 	"net"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -66,11 +65,10 @@ func Run(args []string) error {
 	// What the run makes is removed when it returns, and when a SIGINT or a SIGTERM interrupts it (see package interrupt):
 	// the application first, then the gateway, its container and its volume, then the directory.
 	return interrupt.Guard("gateway-check", func(steps *interrupt.Cleanups) error {
-		dir, err := os.MkdirTemp("", "vfox-plus-gateway-check-")
+		dir, err := steps.TempDir("vfox-plus-gateway-check-")
 		if err != nil {
 			return err
 		}
-		steps.Add(func() { _ = os.RemoveAll(dir) })
 
 		var gateways program
 		if *imageFlag != "" {
@@ -82,7 +80,9 @@ func Run(args []string) error {
 			}
 			gateways = &binary{path: path, home: filepath.Join(dir, "gateway-home")}
 		}
-		steps.Add(gateways.cleanup)
+		if err := steps.Add(gateways.cleanup); err != nil {
+			return err
+		}
 
 		root, err := appsession.FindRepoRoot()
 		if err != nil {
@@ -99,7 +99,7 @@ func Run(args []string) error {
 			Settings: map[string]any{"webRemote": true, "webPort": port},
 			Env:      []string{"VFOX_PLUS_E2E_LINK=" + check.linkFile},
 			// Ends the application also where the run is interrupted while it starts.
-			Cleanup: steps.Add,
+			Make: steps.Make,
 		}, "gateway", check.scenario)
 	})
 }

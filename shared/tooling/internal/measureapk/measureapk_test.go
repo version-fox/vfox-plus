@@ -420,6 +420,8 @@ type fakeDevice struct {
 	// answer what its state is, and the run puts nothing back.
 	settings map[string]string
 	night    string
+	// fails are the commands that the device cannot run.
+	fails map[string]bool
 }
 
 // screenMachine is a device that shows one screen at a time, and goes to another when it is tapped or when
@@ -590,6 +592,8 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 	command := strings.Join(args, " ")
 	d.commands = append(d.commands, command)
 	switch {
+	case d.fails[command]:
+		return nil, errors.New("adb shell: exit status 1")
 	case args[0] == "install":
 		return []byte("Success\n"), nil
 	case command == "logcat -c", strings.HasPrefix(command, "shell pm grant "):
@@ -3006,7 +3010,9 @@ func TestMeasurePairingGoesBackAfterAndroidMadeTheActivityAgain(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			m := guideMachine()
 			test.setup(m)
-			d, output, _, err := pairedRun(t, m, func(c *config) { c.checkRecreation = true })
+			// A device whose weight of the text was never set.
+			d, output, _, err := pairedRunOn(t, &fakeDevice{machine: m, settings: map[string]string{}},
+				func(c *config) { c.checkRecreation = true })
 			var steps []string
 			for _, command := range d.commands {
 				switch command {
@@ -3035,6 +3041,51 @@ func TestMeasurePairingGoesBackAfterAndroidMadeTheActivityAgain(t *testing.T) {
 			}
 			if !strings.Contains(output, "after Android made the activity again, the key back led from the registry of the plugins to the toolchain") {
 				t.Errorf("the output does not say what the check found:\n%s", output)
+			}
+		})
+	}
+}
+
+// The check turns the bold text on only where it has read what the weight of the text is, so that it can put it back: where
+// it cannot, it changes nothing and fails, and it fails too where the putting back does. Before, it wrote the weight of no
+// bold text where it could not read it, which turned off a person's own, and said nothing of a putting back that failed.
+func TestTheWeightOfTheTextIsChangedOnlyWhereItCanBePutBack(t *testing.T) {
+	const (
+		read    = "shell settings get secure font_weight_adjustment"
+		putBack = "shell settings put secure font_weight_adjustment 100"
+	)
+	for _, test := range []struct {
+		name   string
+		weight string
+		fails  string
+		err    string
+		puts   []string
+	}{
+		{"read and put back", "100", "", "", []string{"shell " + boldTextOn, putBack}},
+		{"never set", "null", "", "", []string{"shell " + boldTextOn, "shell " + boldTextOff}},
+		{"cannot be read", "100", read, "the weight of the text, which the check changes, cannot be read", nil},
+		{"not a weight", "Failure calling service settings", "", `cannot be read: settings get says "Failure calling service settings"`,
+			nil},
+		{"cannot be put back", "100", putBack, "putting the weight of the text back", []string{"shell " + boldTextOn, putBack}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			settings := map[string]string{}
+			if test.weight != "null" {
+				settings["secure font_weight_adjustment"] = test.weight
+			}
+			d := &fakeDevice{machine: guideMachine(), settings: settings, fails: map[string]bool{test.fails: test.fails != ""}}
+			d, _, _, err := pairedRunOn(t, d, func(c *config) { c.checkRecreation = true })
+			if test.err == "" && err != nil || test.err != "" && (err == nil || !strings.Contains(err.Error(), test.err)) {
+				t.Errorf("measure = %v, want %q", err, test.err)
+			}
+			var puts []string
+			for _, command := range d.commands {
+				if strings.HasPrefix(command, "shell settings put ") {
+					puts = append(puts, command)
+				}
+			}
+			if !slices.Equal(puts, test.puts) {
+				t.Errorf("the settings were written by %q, want %q", puts, test.puts)
 			}
 		})
 	}
@@ -3442,13 +3493,19 @@ func TestADialogThatNeverGoesIsNotWaitedOnForEver(t *testing.T) {
 // tool, the directory of its screenshots, and the error of the run.
 func pairedRun(t *testing.T, m *screenMachine, set func(*config)) (*fakeDevice, string, string, error) {
 	t.Helper()
+	return pairedRunOn(t, &fakeDevice{machine: m}, set)
+}
+
+// pairedRunOn is pairedRun on the device d, which a test has set up.
+func pairedRunOn(t *testing.T, d *fakeDevice, set func(*config)) (*fakeDevice, string, string, error) {
+	t.Helper()
 	dir := t.TempDir()
 	shots := filepath.Join(dir, "shots")
 	link := filepath.Join(dir, "link.txt")
 	if err := os.WriteFile(link, []byte("https://10.0.2.2:8443/auth/connect/tok123\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := &fakeDevice{machine: m, logs: []string{"", pairedLogText("10.0.2.2", "AA:BB"), pairedLogText("10.0.2.2", "AA:BB")}}
+	d.logs = []string{"", pairedLogText("10.0.2.2", "AA:BB"), pairedLogText("10.0.2.2", "AA:BB")}
 	var output strings.Builder
 	s := d.session()
 	s.log = &output

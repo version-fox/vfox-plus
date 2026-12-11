@@ -16,6 +16,7 @@ package appsession
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -29,6 +30,7 @@ import (
 	"time"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/automation"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 // TestHelperApplication is the application of the tests below, which start the test
@@ -362,14 +364,25 @@ func TestStartFailures(t *testing.T) {
 }
 
 // A command that is interrupted while the application starts ends it and removes the sandbox by the Close that the
-// session gives it as soon as the sandbox is there. Before, the command had the session only once Start had returned.
+// session notes as it makes the sandbox. Before, the command had the session only once Start had returned.
 func TestTheCleanupOfASessionEndsAnApplicationThatIsStarting(t *testing.T) {
 	config := helperConfig(t, "serve")
 	started := filepath.Join(os.Getenv("TMPDIR"), "started")
 	// An application that takes a while to open its window.
 	config.Command = []string{"sh", "-c", `echo $$ > "` + started + `.new" && mv "` + started + `.new" "` + started + `"; exec sleep 30`}
 	var end func()
-	config.Cleanup = func(close func()) { end = close }
+	// The sandbox is made where the command notes its step, with no cleanup in between, and nowhere before.
+	config.Make = func(create func() (func(), error)) error {
+		if made := sandboxes(t); len(made) != 0 {
+			t.Errorf("made before the command could note its step: %v", made)
+		}
+		var err error
+		end, err = create()
+		if made := sandboxes(t); len(made) != 1 {
+			t.Errorf("the sandbox that was made with its step: %v", made)
+		}
+		return err
+	}
 	result := make(chan error, 1)
 	begun := time.Now()
 	go func() {
@@ -410,19 +423,49 @@ func TestTheCleanupOfASessionEndsAnApplicationThatIsStarting(t *testing.T) {
 	end()
 }
 
-// A Close that comes before the application starts, as one of a run that is already being interrupted does, leaves
-// nothing, and no application is started.
-func TestACleanupThatCameBeforeTheStartStartsNothing(t *testing.T) {
+// A session that comes once the command has cleaned up, as one of a run that is being interrupted does, makes no
+// sandbox and starts no application.
+func TestASessionThatComesOnceTheCommandHasCleanedUpMakesNothing(t *testing.T) {
 	config := helperConfig(t, "serve")
 	started := filepath.Join(os.Getenv("TMPDIR"), "started")
 	config.Command = []string{"sh", "-c", `touch "` + started + `"; exec sleep 30`}
-	config.Cleanup = func(close func()) { close() }
+	steps := &interrupt.Cleanups{}
+	steps.Run()
+	config.Make = steps.Make
+	if session, err := Start(config); !errors.Is(err, interrupt.ErrEnding) || session != nil {
+		t.Errorf("Start = %v, %v; want interrupt.ErrEnding", session, err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if left := sandboxes(t); len(left) != 0 {
+		t.Errorf("left in the directory of the sandboxes: %v", left)
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Error("an application was started")
+	}
+}
+
+// A close that comes between the making of the sandbox and the start of the application leaves nothing, and no
+// application is started.
+func TestACloseThatCameBeforeTheStartStartsNothing(t *testing.T) {
+	config := helperConfig(t, "serve")
+	started := filepath.Join(os.Getenv("TMPDIR"), "started")
+	config.Command = []string{"sh", "-c", `touch "` + started + `"; exec sleep 30`}
+	config.Make = func(create func() (func(), error)) error {
+		end, err := create()
+		if err == nil {
+			end()
+		}
+		return err
+	}
 	if session, err := Start(config); err == nil || session != nil {
 		t.Errorf("Start = %v, %v; want a failure", session, err)
 	}
 	time.Sleep(200 * time.Millisecond)
 	if left := sandboxes(t); len(left) != 0 {
 		t.Errorf("left in the directory of the sandboxes: %v", left)
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Error("an application was started")
 	}
 }
 

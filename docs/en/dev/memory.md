@@ -533,7 +533,8 @@ above.
   no part of the report. Only the private
   memory is judged (see
   [Memory in pull requests](#memory-in-pull-requests)). With `--tray` it measures instead what the
-  icon in the tray costs (see [The tray icon](#the-tray-icon)).
+  icon in the tray costs (see [The tray icon](#the-tray-icon)). A Ctrl-C or a SIGTERM that
+  interrupts it ends the application and removes the home directory.
 - **Phone app.** The `emulator` job of `phone.yml` installs the APK on an emulator
   (API 37.0, x86_64), cold-starts it five times, settles after each start, and reads
   `dumpsys meminfo`: `memory (apk-cold)` is the median of the five, in MB (see

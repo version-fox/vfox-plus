@@ -74,11 +74,12 @@ type Config struct {
 	// variables to its environment: what the desktop of the user has, for a scenario that
 	// needs more than the settings.
 	Setup func(home string) (env []string, err error)
-	// Cleanup, when set, is given the Close of the session as soon as its sandbox is there,
-	// before anything is in it and before the application starts: a command that is
-	// interrupted while the application starts ends it and removes the sandbox with the
-	// rest of what it made. Close may be called more than once, and from another goroutine.
-	Cleanup func(close func())
+	// Make, when set, makes the sandbox of the session with the step that closes the
+	// session, as interrupt.Cleanups.Make does: a command that is interrupted while the
+	// application starts ends it and removes the sandbox with the rest of what it made,
+	// and no sandbox is made once the command has begun to clean up. Close may be called
+	// more than once, and from another goroutine.
+	Make func(create func() (close func(), err error)) error
 }
 
 // Session is the application that is running, and the connection to it.
@@ -142,13 +143,23 @@ func Start(cfg Config) (*Session, error) {
 	if name == "" {
 		name = "e2e"
 	}
-	sandbox, err := os.MkdirTemp("", "vfox-plus-"+name+".*")
+	session := &Session{}
+	create := func() (func(), error) {
+		sandbox, err := os.MkdirTemp("", "vfox-plus-"+name+".*")
+		if err != nil {
+			return nil, err
+		}
+		session.Sandbox, session.Home, session.Log = sandbox, filepath.Join(sandbox, "home"), filepath.Join(sandbox, "app.log")
+		return session.Close, nil
+	}
+	var err error
+	if cfg.Make != nil {
+		err = cfg.Make(create)
+	} else {
+		_, err = create()
+	}
 	if err != nil {
 		return nil, err
-	}
-	session := &Session{Sandbox: sandbox, Home: filepath.Join(sandbox, "home"), Log: filepath.Join(sandbox, "app.log")}
-	if cfg.Cleanup != nil {
-		cfg.Cleanup(session.Close)
 	}
 	if err := session.start(cfg); err != nil {
 		session.Close()

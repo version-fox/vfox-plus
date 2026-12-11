@@ -168,6 +168,11 @@ func TestAnInterruptedRunPutsTheDeviceBackAndEndsAsTheSignalEndsAProcess(t *test
 			at: "shell svc wifi disable", inSleep: true,
 			want: []string{"shell svc data disable", "shell svc wifi enable"},
 		},
+		// The weight of the text, which the device has at 100, was not read yet: nothing of it is changed.
+		"in the command before the weight of the text is read": {
+			at:   "shell dumpsys window",
+			want: []string{"shell svc data disable", "shell svc wifi enable"},
+		},
 		"with the backups on the local transport": {
 			at:   "shell bmgr backupnow ",
 			want: []string{wipeBackup, selectCloud, disableBackups, "shell svc data disable", "shell svc wifi enable"},

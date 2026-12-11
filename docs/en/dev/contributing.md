@@ -157,7 +157,10 @@ dropped at the first byte past the end, and what it sent is removed), in 15 minu
 the runners is slow for some of them at times: on 2026-10-23 a job got 40 KB/s for a
 connection while others downloaded 90 MB in seconds. apt does not check an archive that is in the
 directory, so the action checks every archive by its hash. A run that cannot finish
-saves what it downloaded, so that the next one gets further.
+saves what it downloaded, so that the next one gets further. A job whose result is
+released passes `cache: false`, and the action then restores and saves nothing: restoring
+an entry of the cache unpacks whatever it holds, wherever its names say, which the hashes of
+the archives do not cover.
 
 Two more actions of the repository hold the steps that many jobs run.
 [`build-vfxtool`](../../../.github/actions/build-vfxtool/action.yml) builds vfxtool into
@@ -233,7 +236,11 @@ A release is one manual run of the Release workflow:
    the Actions cache: the build job can write to it, and an entry that is restored
    is unpacked over whatever files it names. So `setup-go` and the signing action
    run without their caches, which a test of vfxtool holds every job with
-   credentials to.
+   credentials to. Nor does the build job of a release, whose packages are signed as
+   they come: every job that runs on `main` can write the entries that it would read.
+   So its `setup-go` and `install-linux-packages` use the cache in the rehearsal on a
+   pull request alone (below), which signs and publishes nothing, which a test of
+   vfxtool holds the job to.
 5. The publish job checks the files of the release and attests the Linux packages.
    It takes the version commit of the build job only when it is the commit that it
    derives itself: `vfxtool check-version-commit` accepts a commit whose only parent
@@ -681,7 +688,8 @@ The Chrome of the tool keeps its sandbox, except as root and in a container, whe
 without; `--no-sandbox` makes it go without on another computer that does not let Chrome have its sandbox, such as
 one whose kernel does not let it make the namespaces of the sandbox. It takes the certificate of the gateway, which
 nobody signed, and so it only goes to the gateway of this computer: `--server` and `--pairing` must be addresses of
-the loopback interface (`localhost`, `127.0.0.1`, `[::1]`), and the tool refuses others before it starts Chrome.
+the loopback interface (`localhost`, `127.0.0.1`, `[::1]`), and the tool refuses others before it starts Chrome,
+which resolves no other name or address.
 
 The scene `install-vfox` is of a computer without vfox, whose settings name a `vfoxExecutable` that is
 not there: it opens the dialog that installs vfox.

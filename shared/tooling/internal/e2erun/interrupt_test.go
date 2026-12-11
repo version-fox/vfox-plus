@@ -106,10 +106,12 @@ func TestEverySessionOfAScenarioIsPartOfTheCleanupOfTheCommand(t *testing.T) {
 	var started, closed []string
 	runScenario = func(config appsession.Config, name string, _ func(*appsession.Session)) error {
 		started = append(started, name)
-		if config.Cleanup != nil {
-			config.Cleanup(func() { closed = append(closed, name) })
+		if config.Make == nil {
+			return nil
 		}
-		return nil
+		return config.Make(func() (func(), error) {
+			return func() { closed = append(closed, name) }, nil
+		})
 	}
 	t.Cleanup(func() { runScenario = appsession.RunScenario })
 	t.Setenv("VFOX_PLUS_E2E_VFOX", "/bin/true")

@@ -16,10 +16,15 @@
 // interrupted.
 //
 // A run makes what outlives it unless it is removed: processes, containers, temporary directories, the settings of a
-// device. It notes how to remove each one as it makes it (Cleanups). A run that ends, or fails, removes them as it
+// device. It makes each with the step that removes it (Cleanups). A run that ends, or fails, removes them as it
 // returns. One that is interrupted, by a Ctrl-C (SIGINT) or by the SIGTERM that `timeout` and the cancel of a job send,
 // removes them before it ends, and then ends with the status of a process that the signal ended: 128 and the number of the
 // signal, 130 or 143, as a shell reports it. A second signal is not caught: it ends the process at once.
+//
+// An interrupted run goes on while it is cleaned up, until the process ends, which can be at any moment after the last
+// step. So nothing is made once the cleanup has begun, and the cleanup waits for what is being made: what outlives the run
+// is made by Make, with no cleanup between the making and the noting of its step, or by something whose step is noted
+// before it makes anything (Add), waits for what it is making, and makes nothing once it has run.
 package interrupt
 
 import (
@@ -32,7 +37,7 @@ import (
 	"syscall"
 )
 
-// ErrEnding is what Make says once the steps have run: nothing is made any more.
+// ErrEnding is what Make and Add say once the steps have run: nothing is made any more.
 var ErrEnding = errors.New("the run is ending: nothing is made any more")
 
 // Cleanups are the steps that remove what a run made, in the order in which it made them. The zero value has none.
@@ -42,22 +47,9 @@ type Cleanups struct {
 	done  bool
 }
 
-// Add adds a step. A step that comes once the cleanup has run, as the one of an application that a run starts in the
-// middle of being interrupted does, runs at once.
-func (c *Cleanups) Add(step func()) {
-	c.mu.Lock()
-	if c.done {
-		c.mu.Unlock()
-		step()
-		return
-	}
-	c.steps = append(c.steps, step)
-	c.mu.Unlock()
-}
-
-// Make makes something and adds the step that removes it, which create returns (none where it made nothing that
+// Make makes something and notes the step that removes it, which create returns (none where it made nothing that
 // outlives it), with no cleanup in between: one that comes meanwhile waits, and removes it too. Once the cleanup has run,
-// nothing is made. create adds no step itself.
+// nothing is made: create is not called, and Make says ErrEnding. create notes no step itself.
 func (c *Cleanups) Make(create func() (remove func(), err error)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -71,7 +63,28 @@ func (c *Cleanups) Make(create func() (remove func(), err error)) error {
 	return err
 }
 
-// Run runs the steps, the last that was added first, and only once: a second run waits until the first is done.
+// Add notes the step of what is made after it, by what makes nothing once the step has run and has the step wait for what
+// it is making, as a gateway does. Once the cleanup has run, the step is not noted and does not run, and Add says
+// ErrEnding: the caller makes nothing. What is made by the caller itself is for Make.
+func (c *Cleanups) Add(step func()) error {
+	return c.Make(func() (func(), error) { return step, nil })
+}
+
+// TempDir makes a directory in that of the temporary files, as os.MkdirTemp does, with the step that removes it and what
+// is in it.
+func (c *Cleanups) TempDir(pattern string) (dir string, err error) {
+	err = c.Make(func() (func(), error) {
+		made, err := os.MkdirTemp("", pattern)
+		if err != nil {
+			return nil, err
+		}
+		dir = made
+		return func() { _ = os.RemoveAll(made) }, nil
+	})
+	return dir, err
+}
+
+// Run runs the steps, the last that was noted first, and only once: a second run waits until the first is done.
 func (c *Cleanups) Run() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -109,6 +122,12 @@ func Guard(name string, run func(*Cleanups) error) error {
 func onSignal(name string, steps *Cleanups) (release func()) {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	// The Ctrl-C that interrupts a run also ends what reads its output through a pipe, as `... 2>&1 | tee log` has it, and
+	// Go ends a process that writes to such a pipe on its output (SIGPIPE): here at the first thing that the run says of
+	// its cleanup, before it has removed anything. With the signal taken, the write fails instead, and the run goes on.
+	// It is taken, not ignored, which the processes that the run starts would inherit.
+	brokenPipes := make(chan os.Signal, 1)
+	signal.Notify(brokenPipes, syscall.SIGPIPE)
 	released := make(chan struct{})
 	finished := make(chan struct{})
 	go func() {
@@ -140,5 +159,6 @@ func onSignal(name string, steps *Cleanups) (release func()) {
 		signal.Stop(signals)
 		close(released)
 		<-finished
+		signal.Stop(brokenPipes)
 	}
 }

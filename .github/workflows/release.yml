@@ -49,7 +49,11 @@
 # of the release. For the same reason neither this job nor publish restores anything
 # from the Actions cache (a test of vfxtool holds every job with credentials to that):
 # the build job runs on the same ref and can write the entries that they would read,
-# and an entry is unpacked over whatever its names say.
+# and an entry is unpacked over whatever its names say. Nor does the build job of a
+# release, whose packages are signed and published as it makes them: every job that
+# runs on main can write the entries that it would read. It restores from the cache in
+# the rehearsal on a pull request alone, which signs and publishes nothing (a test of
+# vfxtool holds the build job to that too).
 #
 # The publish job checks that the version commit that the build job made is the one that
 # vfxtool set-version derives from the commit of the run (vfxtool check-version-commit),
@@ -163,6 +167,8 @@ jobs:
         with:
           go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
+          # A release restores nothing from the cache (see the top of this file).
+          cache: ${{ github.event_name == 'pull_request' }}
       - name: Build vfxtool
         uses: ./.github/actions/build-vfxtool
       - name: Check the version
@@ -247,6 +253,8 @@ jobs:
         uses: ./.github/actions/install-linux-packages
         with:
           packages: ${{ env.LINUX_PACKAGES }}
+          # A release restores nothing from the cache (see the top of this file).
+          cache: ${{ github.event_name == 'pull_request' }}
       - name: Prepare the embedded assets
         # The icons, the translations and the licenses of the Go modules.
         run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'

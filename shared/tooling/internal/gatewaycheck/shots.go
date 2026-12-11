@@ -141,13 +141,14 @@ func Shots(args []string) error {
 	}
 	// What the run makes is removed when it returns, and when a SIGINT or a SIGTERM interrupts it (see package interrupt).
 	return interrupt.Guard("gateway-shots", func(steps *interrupt.Cleanups) error {
-		dir, err := os.MkdirTemp("", "vfox-plus-gateway-shots-")
+		dir, err := steps.TempDir("vfox-plus-gateway-shots-")
 		if err != nil {
 			return err
 		}
-		steps.Add(func() { _ = os.RemoveAll(dir) })
 		gateways := &binary{path: program, home: filepath.Join(dir, "gateway-home")}
-		steps.Add(gateways.cleanup)
+		if err := steps.Add(gateways.cleanup); err != nil {
+			return err
+		}
 		root, err := appsession.FindRepoRoot()
 		if err != nil {
 			return err
@@ -163,7 +164,7 @@ func Shots(args []string) error {
 			Settings: map[string]any{"webRemote": true},
 			Env:      []string{"VFOX_PLUS_E2E_LINK=" + taker.linkFile, "VFOX_PLUS_E2E_ADDRESSES=" + documentationAddress},
 			// Ends the application also where the run is interrupted while it starts.
-			Cleanup: steps.Add,
+			Make: steps.Make,
 		}, "gateway-shots", taker.scenario)
 	})
 }

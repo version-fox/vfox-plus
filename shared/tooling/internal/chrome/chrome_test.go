@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -150,7 +151,8 @@ func TestChromeReachesNothingBeyondThisComputer(t *testing.T) {
 	four := httptest.NewServer(page)
 	t.Cleanup(four.Close)
 	port := four.URL[strings.LastIndex(four.URL, ":")+1:]
-	here := []string{four.URL, "http://localhost:" + port, "http://gateway.localhost:" + port}
+	here := []string{four.URL, "http://localhost:" + port, "http://localhost.:" + port, "http://gateway.localhost:" + port,
+		"http://gateway.localhost.:" + port, "http://[::ffff:127.0.0.1]:" + port}
 	if listener, err := net.Listen("tcp6", "[::1]:0"); err == nil {
 		six := &httptest.Server{Listener: listener, Config: &http.Server{Handler: page, ReadHeaderTimeout: time.Minute}}
 		six.Start()
@@ -175,10 +177,72 @@ func TestChromeReachesNothingBeyondThisComputer(t *testing.T) {
 	}
 }
 
+// A name that only begins as the loopback address is none of this computer's: the rules do not let it through. A rule of
+// the test that gives it the server of the test shows whether they do, as a rule that lets a name through comes first.
+func TestChromeDoesNotLetThroughANameThatBeginsAsTheLoopbackAddress(t *testing.T) {
+	binary, err := Find("")
+	if err != nil {
+		t.Skip("no Chrome to drive: set CHROME_BIN")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "<!doctype html><title>here</title>")
+	}))
+	t.Cleanup(server.Close)
+	port := server.URL[strings.LastIndex(server.URL, ":")+1:]
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	options := append(Options(binary, 800, 600, WithoutSandbox()),
+		chromedp.Flag("host-resolver-rules", "MAP 127.vfox.invalid 127.0.0.1 , "+loopbackOnly))
+	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, options...)
+	defer stopAllocator()
+	tab, closeTab := chromedp.NewContext(allocator)
+	defer closeTab()
+	defer Close(tab)
+	if err := chromedp.Do(tab, chromedp.Navigate("http://127.vfox.invalid:"+port+"/")); err != nil {
+		t.Errorf("the rules let 127.vfox.invalid through, which the resolver of this computer was then asked for: %v", err)
+	}
+}
+
+// The resolver of the browser of a tool lets through what RequireLoopback takes, written as Chrome writes it, and nothing
+// that it refuses: an exclusion of a rule matches as path.Match does, with * for any characters.
+func TestTheResolverOfChromeLetsThroughWhatRequireLoopbackTakes(t *testing.T) {
+	letThrough := func(host string) bool {
+		for _, rule := range strings.Split(loopbackOnly, ",") {
+			if pattern, ok := strings.CutPrefix(strings.TrimSpace(rule), "EXCLUDE "); ok {
+				matched, err := path.Match(pattern, host)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if matched {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	// The address, and its host as Chrome writes it.
+	for address, host := range map[string]string{
+		"http://localhost:1": "localhost", "http://LocalHost:1": "localhost", "http://localhost.:1": "localhost.",
+		"http://gateway.localhost:1": "gateway.localhost", "http://gateway.localhost.:1": "gateway.localhost.",
+		"http://127.0.0.1:1": "127.0.0.1", "http://[::1]:1": "::1", "http://[0:0:0:0:0:0:0:1]:1": "::1",
+		"http://[::ffff:127.0.0.1]:1": "::ffff:7f00:1",
+		"http://127.0.0.2:1":          "127.0.0.2", "http://127.8.9.10:1": "127.8.9.10", "http://[::ffff:127.0.0.2]:1": "::ffff:7f00:2",
+		"http://127.example.com:1": "127.example.com", "http://127.0.0.1.example.com:1": "127.0.0.1.example.com",
+		"http://localhost.example.com:1": "localhost.example.com", "http://example.com:1": "example.com",
+		"http://10.0.2.2:1": "10.0.2.2",
+	} {
+		taken := RequireLoopback(address) == nil
+		if through := letThrough(host); through != taken {
+			t.Errorf("%s: RequireLoopback takes it: %t, and the rules let %s through: %t", address, taken, host, through)
+		}
+	}
+}
+
 func TestOnlyAnAddressOfThisComputerIsGivenToChrome(t *testing.T) {
 	for _, address := range []string{
 		"https://localhost:8080", "http://127.0.0.1:43123/auth/connect/abc", "https://[::1]:8080/app",
-		"http://LOCALHOST:1", "https://localhost.:8080", "https://gateway.localhost:8080", "http://127.8.9.10:80",
+		"http://LOCALHOST:1", "https://localhost.:8080", "https://gateway.localhost:8080",
 		"http://[::ffff:127.0.0.1]:8080",
 	} {
 		if err := RequireLoopback(address); err != nil {
@@ -188,6 +252,7 @@ func TestOnlyAnAddressOfThisComputerIsGivenToChrome(t *testing.T) {
 	for _, address := range []string{
 		"https://example.com:8080", "https://192.168.1.20:8080", "http://10.0.2.2:8080/auth/connect/abc", "https://[fe80::1]:8080",
 		"http://0.0.0.0:8080", "http://[::]:8080", "https://localhost.example.com", "http://127.0.0.1@example.com/",
+		"http://127.8.9.10:80", "http://127.example.com",
 		"ftp://127.0.0.1/", "file:///etc/passwd", "localhost:8080", "127.0.0.1:8080", "", "https://:8080",
 	} {
 		if err := RequireLoopback(address); err == nil {

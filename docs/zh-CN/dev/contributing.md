@@ -97,7 +97,9 @@ Ubuntu 包：下载的压缩包按包列表和周做缓存，每次 8 个文件�
 慢镜像、或发来的字节比文件还多的镜像自动切换（一发现超出文件末尾的第一个字节就断开，
 并删除它发来的部分），15 分钟内完成。部分 runners 的 Ubuntu 镜像有时很慢：
 2026-10-23 某次连接只有 40 KB/s，而别的连接几秒下载 90 MB。apt 不校验已在目录中的
-压缩包，所以 action 按哈希逐个校验。失败的运行会保存已下载部分，下次继续。
+压缩包，所以 action 按哈希逐个校验。失败的运行会保存已下载部分，下次继续。结果会被发布的
+任务传 `cache: false`，这时 action 既不还原也不保存：还原缓存里的一个条目，会把它里面的一切
+按它自己写明的路径解出来，压缩包的哈希管不到这些。
 
 仓库里另有两个 action，装着许多任务都要运行的步骤。
 [`build-vfxtool`](../../../.github/actions/build-vfxtool/action.yml) 用任务安装的 Go 把 vfxtool 构建到
@@ -127,7 +129,7 @@ action 的步骤当作使用它们的任务自己的步骤来读。
 1. Actions、Release、Run workflow。分支保持为 `main`，任务会拒绝其他分支。输入不带 `v` 的版本号，例如 `1.0.0`。
 2. 任务在改动任何东西之前先检查请求：版本须是 `major.minor.patch` 的形式，其中次版本号与补丁号小于 100（它们组成手机端的 `versionCode`，见[版本与更新](packaging-android.md#版本与更新)），比最新的标签新，且还没有对应的标签。签名用的四个仓库变量必须已设置（见[发布的签名](packaging-windows.md#发布的签名)）；`release` 环境的 secret 只有负责签名的任务读得到，由它先检查。发布只做 `go vet` 和冒烟测试，不跑测试，所以发布所用提交的 [`mygo`](#持续集成)、`phone` 与 `repository` 运行必须已通过（`vfxtool check-ci mygo.yml phone.yml repository.yml`）：`repository` 跑 vfxtool 的测试，其中包括制作发布的那些代码的测试。只有本仓库向 `main` 推送触发的运行才算数：Pull Request（包括来自某个 fork 的 `main` 分支的）与手动发起的运行都不算。这三个工作流里，手动发起的运行各有自己的并发组，所以它不会取消推送的那次运行（否则门禁会看到那次运行已被取消）。发布所用提交若因为没有改动某工作流关心的内容而没有它的运行，就看最近一个有运行的祖先提交，前提是中间的提交都没有改动这些路径；之前某次发布设置版本的提交会被跳过，因为它不会启动运行（见下）。运行未通过，或某个提交没有任何运行测试过，任务就停止发布，并指出是哪个提交、哪次运行。
 3. 构建任务把版本写入 `mygo/VERSION`、`mygo/ui/app.go` 的 `Version` 常量、`mygo/phone/mygo.json` 的 `version`，以及 [metainfo](../../../shared/packaging/linux/dev.vfox.VfoxPlus.metainfo.xml) 的 `<releases>` 列表，并以发起运行的人的名义提交。它构建 [`mygo.yml`](#持续集成) 里那些打包的产物（amd64 与 arm64），Windows 的 `.msix` 包以其证书的发布者构建，手机端的 APK 用 debug 密钥构建（发布时由下一步替换），外加 `snap/snapcraft.yaml` 的 classic snap。它不推送任何东西。
-4. `sign-windows` 任务等待批准，然后用 Artifact Signing 给 Windows 包签名，并安装 bundle 来检查（见[发布的签名](packaging-windows.md#发布的签名)），再用发布密钥签名 APK（见[签名状态](packaging-android.md#签名状态)）。它运行的 `vfxtool` 由它自己从本次运行的提交构建：构建任务运行过不是我们写的代码（mygo CLI、Gradle、以 root 运行的 snapcraft），所以持有发布身份的任务里不运行构建任务做出的任何程序。构建任务做出的包会原样被签名：签名说明的是，这些包是这个工作流做出来的。本任务与发布任务都不从 Actions 缓存里还原任何东西：构建任务能写这个缓存，而还原出来的条目会按它自己写明的路径解包，覆盖任何文件。所以 `setup-go` 与签名 action 都关闭缓存运行，vfxtool 的一个测试对每个持有凭据的任务都这样要求。
+4. `sign-windows` 任务等待批准，然后用 Artifact Signing 给 Windows 包签名，并安装 bundle 来检查（见[发布的签名](packaging-windows.md#发布的签名)），再用发布密钥签名 APK（见[签名状态](packaging-android.md#签名状态)）。它运行的 `vfxtool` 由它自己从本次运行的提交构建：构建任务运行过不是我们写的代码（mygo CLI、Gradle、以 root 运行的 snapcraft），所以持有发布身份的任务里不运行构建任务做出的任何程序。构建任务做出的包会原样被签名：签名说明的是，这些包是这个工作流做出来的。本任务与发布任务都不从 Actions 缓存里还原任何东西：构建任务能写这个缓存，而还原出来的条目会按它自己写明的路径解包，覆盖任何文件。所以 `setup-go` 与签名 action 都关闭缓存运行，vfxtool 的一个测试对每个持有凭据的任务都这样要求。发布时的构建任务同样不从缓存里还原：它做出的包会原样被签名，而在 `main` 上运行的任何任务都能写它会读到的条目。所以它的 `setup-go` 与 `install-linux-packages` 只在 Pull Request 的演练（见下）里使用缓存，演练不签名也不发布；vfxtool 的一个测试要求这个任务如此。
 5. 发布任务检查发布的文件，并给 Linux 的包做构建证明。构建任务做的版本提交，只有恰好是发布任务自己推导出的那个提交时才会被采用：`vfxtool check-version-commit` 只接受这样的提交：它唯一的父提交是本次运行的提交，提交信息是 `Release v<版本>`，树是本次运行提交的树加上携带版本的四个文件（内容是 `vfxtool set-version` 写出的，连文件模式也一致），别无其他，因为构建任务是用构件把提交交过来的，`main` 没有保护，而这个任务要往它上面推送。（提交的作者与时间由构建任务决定：发布列表里那一条的日期由构建任务在启动当天写下，是检查唯一从提交里取的东西。发布列表里若已经有人为该版本手写了条目，不论属性按什么顺序写，都不会再添加一条，这时检查什么也不从提交里取。）没有设置版本的运行没有提交，它的文件必须已经写明该版本。只有这之后，它才把提交推到 `main`、打 `v<版本>` 标签，并以 `--generate-notes` 发布 GitHub release。release 含 Linux 的 `.deb` 与 `.tar.gz`（amd64 与 arm64）、APK、snap（amd64），以及每个架构已签名的 `.msix` 与已签名的 `.msixbundle`。自更新检查只读与这份应用的安装方式相符的 `.deb`、`.snap` 或 `.tar.gz`（见[自身更新](architecture.md#自身更新)），以及 `.msix` 或 `.msixbundle`；其余供手动使用。
 
 APK 用发布密钥签名，每个 release 都是同一把（见[签名状态](packaging-android.md#签名状态)），所以新版本直接装在旧版本上；任务没有这把密钥就拒绝运行。发布的 secret 与 Windows 签名的身份都在 `release` 环境里。运行要在 `sign-windows` 签名 Windows 包与 APK 之前，等 `@version-fox/vfox-maintainers` 或 `@version-fox/vfox-committers` 的成员批准一次；发布紧接着进行，不再等第二次。谁来批准、发起运行的人可以批准它（唯一的维护者发起并批准每次发布）、管理员可以不经批准就让它继续，都是 GitHub 上这个环境的设置。[仓库的设置](repository-settings.md)记录了它们，以及 `main` 没有规则集、也没有保护，所以没有什么会拒绝版本提交的推送；[`settings.yml`](../../../.github/workflows/settings.yml) 每周检查它们，只要有一项与文档不符或会让发布失败，就失败。
@@ -445,7 +447,7 @@ Testing 156 把 `--window 412,915` 拍成了 500×715 的图，同版本的
 工具的 Chrome 保留自己的沙箱；只有以 root 身份运行或在容器里时，它用不了沙箱，才不带沙箱运行。`--no-sandbox`
 让它在其他不允许 Chrome 使用沙箱的电脑上也不带沙箱运行，比如内核不让它创建沙箱所需命名空间的电脑。它接受网关那张
 没有人签名的证书，因此只去本机的网关：`--server` 与 `--pairing` 必须是回环接口上的地址（`localhost`、`127.0.0.1`、
-`[::1]`），别的地址在工具启动 Chrome 之前就被拒绝。
+`[::1]`），别的地址在工具启动 Chrome 之前就被拒绝；这个 Chrome 也解析不了别的任何名字与地址。
 
 场景 `install-vfox` 用于没有 vfox 的电脑（设置中的 `vfoxExecutable` 并不存在）：它打开安装 vfox 的对话框。
 

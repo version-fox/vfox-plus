@@ -69,7 +69,7 @@ func Run(args []string) error {
 	}
 	return interrupt.Guard("e2e-run", func(steps *interrupt.Cleanups) error {
 		run := func(config appsession.Config, name string, scenario func(*appsession.Session)) error {
-			config.Cleanup = steps.Add
+			config.Make = steps.Make
 			return runScenario(config, name, scenario)
 		}
 		switch scenario {

@@ -95,12 +95,14 @@ func WithoutSandbox() Option { return func(w *weakenings) { w.noSandbox = true }
 // Chrome to its own server only, at an address of the loopback interface (RequireLoopback).
 func IgnoringCertificateErrors() Option { return func(w *weakenings) { w.ignoreCertificates = true } }
 
-// loopbackOnly are the rules of the resolver of the browser of a tool: every name and address but those of the loopback
-// interface of this computer fails to resolve. The pages of the tools are served by their own runs there, and Chrome would
+// loopbackOnly are the rules of the resolver of the browser of a tool: every name and address fails to resolve but those
+// of this computer that RequireLoopback takes. The pages of the tools are served by their own runs there, and Chrome would
 // else ask Google, while it runs, for models, for updates of its components, for the accounts of a profile and for the
-// time. The rules match addresses written out as well as names, so each form of the loopback interface is excluded.
-const loopbackOnly = "MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE localhost. , EXCLUDE *.localhost , " +
-	"EXCLUDE 127.* , EXCLUDE ::1 , EXCLUDE ::ffff:7f*"
+// time. The rules match addresses written out as well as names, in the form in which Chrome writes them, so each form is
+// excluded. A * of a rule matches any characters, so no rule excludes the other addresses of 127.0.0.0/8 without excluding
+// names such as 127.example.com: the tools serve on 127.0.0.1 and ::1, and a Chrome of theirs reaches no other.
+const loopbackOnly = "MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE localhost. , EXCLUDE *.localhost , EXCLUDE *.localhost. , " +
+	"EXCLUDE 127.0.0.1 , EXCLUDE ::1 , EXCLUDE ::ffff:7f00:1"
 
 // Options are the options of a throw-away headless browser: its own empty
 // profile (chromedp makes one and removes it), no network beyond the loopback
@@ -172,9 +174,9 @@ func (c computer) sandboxUnusable() bool {
 }
 
 // RequireLoopback says why an address is not one that a Chrome of the tools may be sent to, or nothing when it is: an
-// http or https URL whose host is this computer's loopback interface, localhost (or a name under .localhost, which Chrome
-// resolves to it), 127.0.0.0/8 or ::1. A Chrome that takes any certificate, and may run without its sandbox, goes to the
-// servers of the tool's own run, and to no other.
+// http or https URL whose host is one that the resolver of that Chrome lets through (loopbackOnly), localhost or a name
+// under .localhost, which Chrome resolves to this computer's loopback interface, 127.0.0.1 or ::1. A Chrome that takes any
+// certificate, and may run without its sandbox, goes to the servers of the tool's own run, and to no other.
 func RequireLoopback(address string) error {
 	u, err := url.Parse(address)
 	if err != nil {
@@ -187,7 +189,7 @@ func RequireLoopback(address string) error {
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return nil
 	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+	if ip := net.ParseIP(host); ip != nil && (ip.Equal(net.IPv4(127, 0, 0, 1)) || ip.Equal(net.IPv6loopback)) {
 		return nil
 	}
 	return fmt.Errorf("%q is not on this computer: the host must be localhost, 127.0.0.1 or [::1]", address)

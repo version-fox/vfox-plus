@@ -192,7 +192,7 @@ func Run(args []string) error {
 	// as the end of the run does (see package interrupt).
 	return interrupt.Guard("measure", func(steps *interrupt.Cleanups) error {
 		config := appsession.Config{
-			Name: "measure", Command: command, FakeVfox: fakeExplicit, Fixtures: fixturesDir, Cleanup: steps.Add,
+			Name: "measure", Command: command, FakeVfox: fakeExplicit, Fixtures: fixturesDir, Make: steps.Make,
 		}
 		return appsession.RunScenario(config, "measure", func(s *appsession.Session) { scenario(s, output) })
 	})

@@ -323,7 +323,7 @@ func takeRuns(steps *interrupt.Cleanups, root, demo, outputDir string, command [
 	for _, r := range runs {
 		env := append(slices.Clone(r.env), "VFOX_PLUS_E2E_VFOX_RELEASES="+releases.URL)
 		config := appsession.Config{Name: "screenshots", Command: command, Fixtures: appsession.FixturesDir(root), Env: env, Settings: r.settings,
-			FakeVfoxDirectory: filepath.Join(demo, "bin"), Cleanup: steps.Add, Setup: func(home string) ([]string, error) {
+			FakeVfoxDirectory: filepath.Join(demo, "bin"), Make: steps.Make, Setup: func(home string) ([]string, error) {
 				if err := sh.link(home); err != nil {
 					return nil, err
 				}

@@ -361,7 +361,7 @@ Pull Request 评论还跟踪桌面表格没有的两处：轻量模式与手机�
   应用的映射明细存到那里（`idle.smaps` 与 `loaded.smaps`；CI 以构件 `memory-lightweight-smaps` 上传，保留七天）：
   由它们可以分清 C 堆（`[heap]`）、Go 的堆与文件页，它们不参与报告。
   只有私有内存参与判定（见[Pull Request 中的内存](#pull-request-中的内存)）。
-  加 `--tray` 则改为测量托盘图标的开销（见[托盘图标](#托盘图标)）。
+  加 `--tray` 则改为测量托盘图标的开销（见[托盘图标](#托盘图标)）。被 Ctrl-C 或 SIGTERM 中断时，它会结束应用并删除这个家目录。
 - **手机端应用。**`phone.yml` 的 `emulator` 任务把 APK 装到模拟器
   （API 37.0，x86_64），冷启动五次，每次启动后静置，再读 `dumpsys meminfo`：
   `memory (apk-cold)` 是五次的中位数，单位 MB（见[手机端应用](#手机端应用)）。模拟器启动波动大于 GitHub runner，超过 5 MB 且 10%

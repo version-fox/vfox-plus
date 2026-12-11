@@ -41,7 +41,9 @@ const interruptedRunEnv = "GATEWAYCHECK_INTERRUPTED_RUN"
 func interruptedRun() {
 	err := interrupt.Guard("gateway-check", func(steps *interrupt.Cleanups) error {
 		gateways := newImage("vfox-plus-gateway:ci")
-		steps.Add(gateways.cleanup)
+		if err := steps.Add(gateways.cleanup); err != nil {
+			return err
+		}
 		if _, err := gateways.start(); err != nil {
 			return err
 		}
@@ -90,7 +92,9 @@ func TestARunThatFailsRemovesWhatItMade(t *testing.T) {
 	err := interrupt.Guard("gateway-check", func(steps *interrupt.Cleanups) error {
 		gateways := newImage("img")
 		volume = gateways.volume
-		steps.Add(gateways.cleanup)
+		if err := steps.Add(gateways.cleanup); err != nil {
+			return err
+		}
 		if _, err := gateways.start(); err != nil {
 			return err
 		}

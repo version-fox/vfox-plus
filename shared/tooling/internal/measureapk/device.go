@@ -244,11 +244,14 @@ func (s *session) waitForCommand() {
 func (s *session) run(c config) error {
 	s.hold()
 	return interrupt.Guard("measure-apk", func(steps *interrupt.Cleanups) error {
-		steps.Add(func() {
+		// Noted before anything is changed: a run that is already being cleaned up changes nothing.
+		if err := steps.Add(func() {
 			if err := s.stop(); err != nil {
 				fmt.Fprintln(s.log, err)
 			}
-		})
+		}); err != nil {
+			return err
+		}
 		return s.measure(c)
 	})
 }

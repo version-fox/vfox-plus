@@ -146,29 +146,36 @@ func Web(args []string) error {
 		}
 	}
 	return interrupt.Guard("web-check", func(steps *interrupt.Cleanups) error {
-		dir, err := os.MkdirTemp("", "vfox-plus-web-check-")
-		if err != nil {
+		var dir, temporary string
+		var projects []string
+		// What the run itself makes in the directory is made with it: a removal that came while it was made would leave it.
+		if err := steps.Make(func() (func(), error) {
+			made, err := os.MkdirTemp("", "vfox-plus-web-check-")
+			if err != nil {
+				return nil, err
+			}
+			dir = made
+			remove := func() { _ = os.RemoveAll(made) }
+			if projects, err = screenshots.OfficialProjects(filepath.Join(dir, "projects")); err != nil {
+				return remove, err
+			}
+			// The end-to-end build makes the folders of the SDKs of other tools in its temporary directory, and leaves them
+			// there (mygo/installs_e2e.go): it gets one of the run, which goes with it.
+			temporary = filepath.Join(dir, "tmp")
+			return remove, os.Mkdir(temporary, 0o700)
+		}); err != nil {
 			return err
 		}
-		steps.Add(func() { _ = os.RemoveAll(dir) })
 		gateways := &binary{path: program, home: filepath.Join(dir, "gateway-home")}
-		steps.Add(gateways.cleanup)
-		root, err := appsession.FindRepoRoot()
-		if err != nil {
+		if err := steps.Add(gateways.cleanup); err != nil {
 			return err
 		}
-		projects, err := screenshots.OfficialProjects(filepath.Join(dir, "projects"))
+		root, err := appsession.FindRepoRoot()
 		if err != nil {
 			return err
 		}
 		port, err := freePort()
 		if err != nil {
-			return err
-		}
-		// The end-to-end build makes the folders of the SDKs of other tools in its temporary directory, and leaves them there
-		// (mygo/installs_e2e.go): it gets one of the run, which goes with it.
-		temporary := filepath.Join(dir, "tmp")
-		if err := os.Mkdir(temporary, 0o700); err != nil {
 			return err
 		}
 		w := &webCheck{
@@ -183,7 +190,7 @@ func Web(args []string) error {
 			// The machine of every official plugin, with the SDKs of other tools.
 			Env: []string{"VFOX_PLUS_E2E_LINK=" + w.linkFile, "VFOX_PLUS_FAKE_INVENTORY=official", "VFOX_PLUS_E2E_MACHINE=1", "TMPDIR=" + temporary},
 			// Ends the application also where the run is interrupted while it starts.
-			Cleanup: steps.Add,
+			Make: steps.Make,
 		})
 		if err != nil {
 			return err

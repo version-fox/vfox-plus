@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/measure"
 )
 
@@ -57,7 +58,7 @@ func TestTheIconMayCostALittleAndNotTheFallbackOfTheLibrary(t *testing.T) {
 // it starts the application.
 func TestTheIconIsMeasuredOnADesktopOnly(t *testing.T) {
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(t.TempDir(), "no-bus"))
-	err := measureTray([]string{"/nonexistent/application"}, t.TempDir(), "", time.Second)
+	err := measureTray(&interrupt.Cleanups{}, []string{"/nonexistent/application"}, t.TempDir(), "", time.Second)
 	if err == nil || !strings.Contains(err.Error(), "session bus") {
 		t.Fatalf("measureTray = %v, want the demand for the session bus of a desktop", err)
 	}
