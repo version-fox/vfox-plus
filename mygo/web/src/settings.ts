@@ -20,19 +20,19 @@
 import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, copyText, messageOf, showError, snack, type ConfigEntry, type Pairing, type WebState } from "./api";
+import { api, confirmDlg, copyText, messageOf, showError, snack, type Pairing, type WebState } from "./api";
 import { MAX_PORT, MIN_PORT, portOf } from "./checks";
-import { loadInventory, refreshAll } from "./data";
+import { configSection } from "./config";
+import { loadStorage, refreshAll } from "./data";
 import { devicesSection, loadDevices } from "./devices";
 import { formatEnvironmentLines } from "./environment-lines";
 import { environmentName } from "./environment-text";
 import { chosenEnvironment } from "./environments";
 import { setLang, systemLang, t, tf, type Lang } from "./i18n";
-import { openMenu, openSheet } from "./overlay";
+import { openSheet } from "./overlay";
 import { rememberLanguage } from "./page-language";
 import { renderNow, update } from "./render";
 import { LOCAL } from "./scope";
-import { vfoxConfig } from "./sdk-options";
 import { sessionEnded } from "./session";
 import { state } from "./state";
 import { groupHeader, icon, pageHeader, spinner } from "./ui";
@@ -124,6 +124,8 @@ export function loadWeb(): void {
 
 /** Reads what the page of the settings shows and is out of date. */
 export function reconcileSettings(): void {
+  // Where the versions are installed is what vfox says, which a vfox that cannot run does not.
+  if (state.inventory?.vfox.availability === "ready" && state.storage.stale && !state.storage.loading) void loadStorage();
   if (!stale) return;
   stale = false;
   void loadSettings();
@@ -173,6 +175,18 @@ export async function changeWeb(change: Record<string, unknown>): Promise<string
 export async function putWeb(change: Record<string, unknown>): Promise<void> {
   const refusal = await changeWeb(change);
   if (refusal === null) return;
+  showError(refusal);
+  update();
+}
+
+// Switches the lightweight mode, which the page shows at once, and takes back where the computer refuses it.
+async function toggleLight(web: WebState): Promise<void> {
+  const lightweight = !web.lightweight;
+  state.web = { ...web, lightweight };
+  update();
+  const refusal = await changeWeb({ lightweight });
+  if (refusal === null) return;
+  state.web = web;
   showError(refusal);
   update();
 }
@@ -263,7 +277,7 @@ function webRows(web: WebState) {
     ${webRow({
       icon: "eco",
       title: t("webLight"),
-      control: webSwitch("webLight", web.lightweight, t("webLight"), () => putWeb({ lightweight: !web.lightweight })),
+      control: webSwitch("webLight", web.lightweight, t("webLight"), () => void toggleLight(web)),
       help: t("webLightHelp"),
     })}
     ${webRow({
@@ -296,7 +310,13 @@ async function newPairing(host: string): Promise<boolean> {
 /** Shows the code that pairs a phone in a sheet, with its link and the fingerprint of the certificate. */
 export async function showPairing(): Promise<void> {
   state.pairing = null;
+  const page = state.route.page;
   if (!(await newPairing(""))) return;
+  // The page that asked was left meanwhile, where the sheet would come over another one.
+  if (state.route.page !== page) {
+    state.pairing = null;
+    return;
+  }
   openSheet({
     title: () => t("webPairBtn"),
     icon: "devices",
@@ -379,85 +399,6 @@ function segment(id: string, label: string, choices: [string, string][], chosen:
   )}</div>`;
 }
 
-// ---- the configuration of vfox ----
-
-// Sets a key of the configuration of vfox, or takes it back to its default where the value is empty, as the desktop does, and
-// reads the configuration again.
-async function storeConfig(key: string, value: string): Promise<void> {
-  if (value) await api("/api/config", { method: "PUT", body: JSON.stringify({ key, value }) });
-  else await api("/api/config?key=" + encodeURIComponent(key), { method: "DELETE" });
-  await loadInventory();
-}
-
-/** The dialog that edits a key of the configuration of vfox, which stays open with what the computer says where it refuses the value. */
-export function openConfigEditor(entry: ConfigEntry): void {
-  let value = entry.Value;
-  let problem = "";
-  let saving = false;
-  openSheet({
-    title: () => entry.Key,
-    icon: "tune",
-    body: (close) => {
-      const submit = async (event: Event) => {
-        event.preventDefault();
-        if (saving) return;
-        saving = true;
-        try {
-          await storeConfig(entry.Key, value.trim());
-          close();
-        } catch (error) {
-          problem = messageOf(error);
-        }
-        saving = false;
-        update();
-      };
-      return html`<form @submit=${submit} novalidate>
-        <div class="field">
-          <label for="configValue">${t("variableValue")}</label>
-          <input id="configValue" class="mono" data-autofocus autocomplete="off" autocapitalize="off" spellcheck="false"
-            placeholder=${t("unset")} aria-describedby="configProblem" .value=${live(value)}
-            @input=${(event: Event) => {
-              value = (event.target as HTMLInputElement).value;
-              problem = "";
-              update();
-            }}>
-          <div class="t-label bad" id="configProblem" role="status">${problem}</div>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn text" id="configCancel" @click=${close}>${t("cancel")}</button>
-          <button type="submit" class="btn primary" id="configSave">${t("save")}</button>
-        </div>
-      </form>`;
-    },
-  });
-}
-
-function configList() {
-  const section = state.inventory?.config;
-  if (!section || (section.loading && !section.value && !section.error)) return spinner();
-  if (section.error && !section.value?.length) return html`<p class="bad">${section.error}</p>`;
-  return repeat(
-    section.value ?? [],
-    (c) => c.Key,
-    (c) => html`<div class="item" data-config=${c.Key}>
-      <span class="grow"><code>${c.Key}</code><span class="muted t-body">${c.Value || t("empty")}</span>${c.List
-        ? html`<span class="muted t-body">${t("configListReadOnly")}</span>`
-        : nothing}</span>
-      <button type="button" class="iconbtn sm" data-more=${c.Key} aria-haspopup="menu" aria-expanded="false" aria-label=${t("actions") + ": " + c.Key} title=${t("actions")}
-        @click=${(event: Event) =>
-          openMenu(
-            event.currentTarget as Element,
-            [
-              // vfox cannot set a list with `vfox config`: it is reset only.
-              ...(c.List ? [] : [{ icon: "tune", label: t("edit"), onclick: () => openConfigEditor(c) }]),
-              { icon: "history", label: t("reset"), danger: true, onclick: () => void vfoxConfig(c.Key, null) },
-            ],
-            { alignEnd: true },
-          )}>${icon("more-vert", "sm")}</button>
-    </div>`,
-  );
-}
-
 // A setting that the computer changes and the page shows: its title, what the computer has, a line each, and where it is
 // changed. The note is in the size of the text of the page, where the help of a setting is smaller: it says no more of the
 // setting than its title does, which the note does.
@@ -538,8 +479,5 @@ export function settingsPage() {
         ${computerRow("envRow", icon("data-object"), t("extraEnv") + of, onceRead(environmentValue))}
       </div>
     </section>
-    <section class="group">
-      ${groupHeader(t("config"), undefined, "h-config")}
-      <div class="list" id="configList">${configList()}</div>
-    </section>`;
+    ${configSection()}`;
 }

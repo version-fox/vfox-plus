@@ -25,7 +25,7 @@ import { t, tf, type Key } from "./i18n";
 import { update } from "./render";
 import { sessionEnded } from "./session";
 import { state } from "./state";
-import { avatar, groupHeader, tag } from "./ui";
+import { avatar, groupHeader, named, tag } from "./ui";
 
 const KINDS: Record<string, Key> = { browser: "webDeviceBrowser", gateway: "webDeviceGateway", phone: "webDevicePhone" };
 
@@ -142,7 +142,7 @@ function row(device: Device, devices: Device[]) {
       <span class="titleline"><b>${name}</b>${device.current ? tag(t("webDeviceThis")) : nothing}</span>
       ${deviceLines(device, devices).map((line) => html`<span class="muted t-body">${line}</span>`)}
     </span>
-    <button type="button" class="btn tonal" data-revoke=${device.id} @click=${() => revokeDevice(device)}>${t("webDeviceRevoke")}</button>
+    <button type="button" class="btn tonal" data-revoke=${device.id} aria-label=${named(t("webDeviceRevoke"), name)} @click=${() => revokeDevice(device)}>${t("webDeviceRevoke")}</button>
   </div>`;
 }
 

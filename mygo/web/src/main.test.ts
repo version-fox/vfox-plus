@@ -16,17 +16,20 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "lit-html";
-import { confirmDlg } from "./api";
-import { loadNotices } from "./data";
+import { confirmDlg, type Task } from "./api";
+import { loadNotices, onTasks, outdate } from "./data";
 import { initEnvironments } from "./environments";
 import { computedStyle, FakeElement, overlaidPage } from "./fake-page";
 import { foldResolved, noticesPage, reconcileNotices } from "./notices";
 import { foldNew } from "./overview";
+import { loadWeb, settingsChanged } from "./settings";
 import { openSheet, sheetOpen } from "./overlay";
+import { closePalette } from "./palette";
 import { renderNow } from "./render";
 import type { Route } from "./route";
 import { forgetRows } from "./row-memory";
 import { state } from "./state";
+import { watchTasks } from "./tasks";
 import { transition } from "./transition";
 
 const router = vi.hoisted(() => ({ apply: (_route: unknown, _back: boolean) => {} }));
@@ -60,18 +63,19 @@ vi.mock("./environments", () => ({
 vi.mock("./installer", () => ({ installerChanged: vi.fn(), reconcileInstaller: vi.fn(), reconnectInstaller: vi.fn() }));
 vi.mock("./layout", () => ({ TWO_PANES: "(min-width: 840px)", twoPanes: () => true }));
 vi.mock("./notices", () => ({ foldResolved: vi.fn(), noticesPage: vi.fn(), reconcileNotices: vi.fn() }));
+vi.mock("./palette", () => ({ closePalette: vi.fn(), renderPalette: vi.fn() }));
 vi.mock("./overview", () => ({ foldNew: vi.fn(), overviewPage: vi.fn(), reconcileOverview: vi.fn() }));
 vi.mock("./projects", () => ({ projectsPage: vi.fn(), reconcileProjects: vi.fn() }));
 vi.mock("./registry", () => ({ registryPage: vi.fn() }));
 vi.mock("./render", () => ({ renderNow: vi.fn(), setRenderer: vi.fn((draw: () => void) => (drawing.draw = draw)), update: vi.fn() }));
 vi.mock("./row-memory", () => ({ forgetRows: vi.fn() }));
-vi.mock("./sdk-data", () => ({ updateDetail: vi.fn() }));
+vi.mock("./sdk-data", () => ({ updateDetail: vi.fn(), updatedPlugins: vi.fn() }));
 vi.mock("./settings", () => ({ forgetSettings: vi.fn(), loadWeb: vi.fn(), reconcileSettings: vi.fn(), settingsChanged: vi.fn(), settingsPage: vi.fn() }));
 vi.mock("./system", () => ({ reconcileSystem: vi.fn(), renderSelectionBar: vi.fn(), systemPage: vi.fn() }));
-vi.mock("./tasks", () => ({ followLogs: vi.fn(), refreshOutputs: vi.fn(), tasksPage: vi.fn(), watchTasks: vi.fn() }));
+vi.mock("./tasks", () => ({ dismissResults: vi.fn(), followLogs: vi.fn(), refreshOutputs: vi.fn(), tasksPage: vi.fn(), watchTasks: vi.fn() }));
 vi.mock("./theme", () => ({ followAppearance: vi.fn() }));
 vi.mock("./toolchain", () => ({ reconcileToolchain: vi.fn(), toolchainPage: vi.fn() }));
-vi.mock("./transition", () => ({ takeOpening: () => null, transition: vi.fn((_motion: unknown, apply: () => void) => apply()) }));
+vi.mock("./transition", () => ({ leaveCopy: vi.fn(), takeOpening: () => null, transition: vi.fn((_motion: unknown, apply: () => void) => apply()) }));
 
 // The stream of the events, as the browser opens it: one that the tests end by hand. It reads no status, as none does.
 class FakeEventSource {
@@ -103,6 +107,8 @@ const retries: (() => void)[] = [];
 const go = (route: Route, back = false) => router.apply(route, back);
 // What the page does as it comes to show another environment, which it hands to the module of the environments.
 let showEnvironment: () => void;
+// What reads the tasks that the page was told of, which it hands to the module that loads them.
+let readTasks: (tasks: Task[]) => void;
 const toolchain = (sdk: string | null): Route => ({ page: "toolchain", sdk, download: false });
 
 beforeAll(async () => {
@@ -123,10 +129,26 @@ beforeAll(async () => {
   vi.stubGlobal("EventSource", FakeEventSource);
   await import("./main");
   showEnvironment = vi.mocked(initEnvironments).mock.calls[0][0];
+  readTasks = vi.mocked(onTasks).mock.calls[0][0];
   go(toolchain("nodejs"));
 });
 
 afterAll(() => vi.unstubAllGlobals());
+
+// A move that is cancelled rolls back after its task says so: the folders were read once, while the move still held them.
+describe("a move of the installed versions that is cancelled", () => {
+  it("has the folder read again once its process has ended", () => {
+    const cancelled = { id: 9, operation: "migrate", status: "cancelled", environment: "local" } as Task;
+    // The page counts the task as ended as soon as its status says so.
+    vi.mocked(watchTasks).mockReturnValueOnce([cancelled]).mockReturnValue([]);
+    readTasks([cancelled]);
+    vi.mocked(outdate).mockClear();
+    readTasks([cancelled]);
+    expect(outdate).not.toHaveBeenCalled();
+    readTasks([{ ...cancelled, finishedAt: "2026-12-11T17:00:00Z" }]);
+    expect(outdate).toHaveBeenCalledWith("storage");
+  });
+});
 
 describe("another environment that the pages show", () => {
   // The desktop lists the notices of each environment from the top, and the web interface kept what the person had unfolded.
@@ -135,10 +157,25 @@ describe("another environment that the pages show", () => {
     expect(foldResolved).toHaveBeenCalledTimes(1);
     expect(foldNew).toHaveBeenCalledTimes(1);
   });
+
+  // The palette stayed open over it, with the entries of the environment before.
+  it("closes the command palette, which lists what the environment before had", () => {
+    vi.mocked(closePalette).mockClear();
+    showEnvironment();
+    expect(closePalette).toHaveBeenCalledTimes(1);
+  });
 });
 
 // Back left a confirmation open over the page that it went back to, where its OK still uninstalled the version.
 describe("a change of page", () => {
+  // Back, as the gesture of a phone, left the palette open over the page that it went back to, which stayed inert behind it.
+  it("closes the command palette", () => {
+    go(toolchain("nodejs"));
+    vi.mocked(closePalette).mockClear();
+    go({ page: "overview" }, true);
+    expect(closePalette).toHaveBeenCalledTimes(1);
+  });
+
   it("dismisses a confirmation and closes the sheet, which were about the page before", async () => {
     go(toolchain("nodejs"));
     const answer = confirmDlg("Uninstall", "22.21.0", "Uninstall", true);
@@ -192,6 +229,39 @@ describe("the focus where the page is drawn again", () => {
     on.page.activeElement = on.page.body;
     drawing.draw();
     expect(on.page.activeElement).toBe(on.page.body);
+  });
+});
+
+// The settings of the application tell no events, and the page kept what it had read of them: after the connection was lost, and
+// when the person came back to them.
+describe("the settings", () => {
+  beforeEach(() => {
+    vi.mocked(settingsChanged).mockClear();
+    vi.mocked(loadWeb).mockClear();
+  });
+
+  it("are read again once the events come back", () => {
+    FakeEventSource.opened[0].tell("hello");
+    expect(settingsChanged).toHaveBeenCalledTimes(1);
+    expect(loadWeb).toHaveBeenCalledTimes(1);
+  });
+
+  it("are read again when they change on the computer or on another device", () => {
+    vi.mocked(settingsChanged).mockClear();
+    state.doctor.stale = false;
+    FakeEventSource.opened[0].tell("settings");
+    expect(settingsChanged).toHaveBeenCalledTimes(1);
+    expect(state.doctor.stale).toBe(true);
+  });
+
+  it("are read again whenever their page is opened", () => {
+    go({ page: "overview" });
+    vi.mocked(settingsChanged).mockClear();
+    go({ page: "settings" });
+    expect(settingsChanged).toHaveBeenCalledTimes(1);
+    go({ page: "overview" }, true);
+    go({ page: "settings" });
+    expect(settingsChanged).toHaveBeenCalledTimes(2);
   });
 });
 

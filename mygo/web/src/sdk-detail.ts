@@ -20,32 +20,72 @@
 import { html, nothing } from "lit-html";
 import { keyed } from "lit-html/directives/keyed.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { confirmDlg, openExternal, type InstalledSdk } from "./api";
+import { confirmDlg, openExternal, snack, type InstalledSdk } from "./api";
+import { loadTasks, readNow, reloadInstalled } from "./data";
+import { adjacent, quoted, rovingKeys } from "./dom";
 import { openFinding, severityText, versionFindings } from "./findings";
-import { getLang, t, tf } from "./i18n";
+import { getLang, t, tf, type Key } from "./i18n";
 import { openMenu } from "./overlay";
 import { update } from "./render";
 import { goUp, navigate } from "./router";
-import { installedSdk, mayDetect, type DetailState, type Tab } from "./sdk-data";
-import { copyInstallPath, openAliasSet, openInstallByName, openLinkManual, openUseInProject } from "./sdk-dialogs";
+import { RowMemory } from "./row-memory";
+import { foldingList, rowClock } from "./rows";
+import { detect, installedSdk, mayDetect, type DetailState, type Tab } from "./sdk-data";
+import { copyDirectory, copyInstallPath, openAliasSet, openCopy, openInstallByName, openLinkManual, openUseInProject } from "./sdk-dialogs";
 import { downloadView } from "./sdk-download";
 import { chooseFolderButton, detectedList, openLinkDetected, othersOf } from "./sdk-found";
 import { optionsTab } from "./sdk-options";
-import { state } from "./state";
-import { runTask } from "./tasks";
-import { avatar, groupHeader, icon, partsLine, spinner, stateBlock, tag, warningTag } from "./ui";
-import { canReinstall, isGlobal, linkedTarget, removePluginBody, uninstallBody, versionTags, versionTask } from "./version-model";
+import { readOnly, serverHas, state } from "./state";
+import { askedSince, installingAll, installVersions, runTask, runUndoable } from "./tasks";
+import { progressText, taskTitle } from "./task-text";
+import { avatar, groupHeader, icon, named, partsLine, spinner, stateBlock, tag, warningTag } from "./ui";
+import { canReinstall, isGlobal, linkedTarget, removePluginBody, uninstallBody, versionTags, versionTask, withPendingGlobal } from "./version-model";
 
 /** Asks before a plugin is removed, and says that the versions that it installed go with it. */
 export async function removePlugin(name: string): Promise<void> {
   const versions = installedSdk(name)?.Versions?.length ?? 0;
-  if (await confirmDlg(tf("sdkRemoveTitle", { name }), removePluginBody(versions), t("remove"), true)) void runTask({ operation: "remove", sdk: name });
+  const projects = (state.projects?.projects ?? []).filter((project) => project.tools.some((tool) => tool.sdk === name && tool.current)).map((project) => project.name);
+  if (await confirmDlg(tf("sdkRemoveTitle", { name }), removePluginBody(versions, projects), t("remove"), true)) void runTask({ operation: "remove", sdk: name });
 }
 
 /** Asks before a version is uninstalled, and says that its files go, and what comes of the one that is in use. */
 export async function uninstallVersion(sdk: InstalledSdk, version: string): Promise<void> {
   const title = tf("versionUninstallTitle", { name: sdk.Name, version });
-  if (await confirmDlg(title, uninstallBody(sdk, version), t("uninstall"), true)) void runTask({ operation: "uninstall", sdk: sdk.Name, version });
+  const beside = adjacent(sdk.Versions, version);
+  if (!(await confirmDlg(title, uninstallBody(sdk, version, state.projects), t("uninstall"), true))) return;
+  void runTask({ operation: "uninstall", sdk: sdk.Name, version });
+  // The row of the version goes: the focus goes to the buttons of the one beside it, or to those that add one.
+  const selector = beside ? `#versionList [data-more-version="${quoted(beside)}"]` : "#addVersionButton";
+  globalThis.document?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+}
+
+// Makes a version the global one again, as Undo of giving it up with the task `since` does, unless anything was asked for
+// since that chooses or removes a version, or another one was chosen elsewhere meanwhile, or waits to be. The computer is
+// asked first: the page may not have heard of it, as of what a terminal did.
+async function makeGlobalAgain(name: string, version: string, since: number | undefined): Promise<void> {
+  const environment = state.environment;
+  // The tasks first: what one that ends meanwhile did shows in the versions that are read after.
+  const tasks = await loadTasks();
+  const read = tasks && (await reloadInstalled());
+  if (environment !== state.environment) return;
+  if (!readNow(read, "installed")) {
+    snack(t("undoUnchecked"));
+    return;
+  }
+  const installed = installedSdk(name);
+  const chosen = installed && withPendingGlobal(installed, state.tasks, state.environment);
+  const changed = askedSince(
+    since,
+    (task) =>
+      task.sdk === name &&
+      !task.path &&
+      (task.operation === "unuse" ||
+        task.operation === "remove" ||
+        (task.operation === "uninstall" && task.version === version) ||
+        ((task.operation === "use" || task.operation === "installUse") && task.version !== version)),
+  );
+  if (changed || (chosen?.HasCurrent && chosen.Current !== version)) snack(t("undoChangedSince"));
+  else await runTask({ operation: "use", sdk: name, version, scope: "global" });
 }
 
 function download(detail: DetailState): void {
@@ -67,13 +107,12 @@ function header(detail: DetailState, sdk: InstalledSdk | undefined) {
       task.operation === "updatePlugin" &&
       task.sdk === detail.name,
   );
-  const menu = (event: Event) => {
-    const homepage = info?.Homepage;
+  const homepage = info?.Homepage;
+  const menu = (event: Event) =>
     openMenu(event.currentTarget as Element, [
       ...(homepage ? [{ id: "homepage", icon: "open-in-new", label: t("homepageOpen"), onclick: () => openExternal(homepage) }] : []),
-      { id: "remove", icon: "delete", label: t("remove"), danger: true, onclick: () => void removePlugin(detail.name) },
+      ...(readOnly() ? [] : [{ id: "remove", icon: "delete", label: t("remove"), danger: true, onclick: () => void removePlugin(detail.name) }]),
     ]);
-  };
   return html`<div class="detailhead sdkhead">
     <button type="button" class="iconbtn back" id="detailBack" aria-label=${t("back")} title=${t("back")}
       @click=${() => goUp({ page: "toolchain", sdk: null, download: false })}>${icon("arrow-back")}</button>
@@ -89,15 +128,39 @@ function header(detail: DetailState, sdk: InstalledSdk | undefined) {
     <div class="headactions">
       ${updating
         ? spinner(t("updatePlugin"), true)
-        : html`<button type="button" class="iconbtn" id="detailUpdate" aria-label=${t("updatePlugin")} title=${t("updatePlugin")}
-            @click=${() => runTask({ operation: "update", sdk: detail.name })}>${icon("update")}</button>`}
-      <button type="button" class="iconbtn" id="detailMenu" aria-haspopup="menu" aria-expanded="false" aria-label=${t("actions")} title=${t("actions")}
-        @click=${menu}>${icon("more-vert")}</button>
+        : readOnly()
+          ? nothing
+          : html`<button type="button" class="iconbtn" id="detailUpdate" aria-label=${t("updatePlugin")} title=${t("updatePlugin")}
+              @click=${() => runTask({ operation: "update", sdk: detail.name })}>${icon("update")}</button>`}
+      ${homepage || !readOnly()
+        ? html`<button type="button" class="iconbtn" id="detailMenu" aria-haspopup="menu" aria-expanded="false" aria-label=${t("actions")} title=${t("actions")}
+            @click=${menu}>${icon("more-vert")}</button>`
+        : nothing}
     </div>
   </div>`;
 }
 
+// The version that the settings ask for and that is not installed, with the button that installs it.
+function missingBanner(sdk: InstalledSdk | undefined) {
+  const version = sdk?.Missing;
+  if (!version) return nothing;
+  const missing = [{ sdk: sdk!.Name, required: version }];
+  return html`<div class="missingbanner" id="missingVersion" role="status">
+    ${icon("deployed-code-alert", "sm")}<span class="grow">${tf("versionMissingGlobal", { version })}</span>
+    ${installingAll(missing)
+      ? spinner(version, true)
+      : readOnly()
+        ? nothing
+        : html`<button type="button" class="btn primary" id="installMissingGlobal" @click=${() => void installVersions(missing)}>
+            ${icon("download", "sm")}<span>${t("install")}</span></button>`}
+  </div>`;
+}
+
 function addVersion(detail: DetailState) {
+  const button = (label: Key, glyph: string) =>
+    html`<button type="button" class="btn primary" id="addVersionButton" @click=${() => download(detail)}>${icon(glyph, "sm")}<span>${t(label)}</span></button>`;
+  // Where vfox is only read, the versions that there are can still be looked at, and the ways that change something go.
+  if (readOnly()) return html`<div class="split primary" id="addVersion">${button("browseVersions", "search")}</div>`;
   const menu = (event: Event) =>
     openMenu(event.currentTarget as Element, [
       { id: "download", icon: "download", label: t("downloadVersionMenu"), onclick: () => download(detail) },
@@ -105,7 +168,7 @@ function addVersion(detail: DetailState) {
       { id: "by-name", icon: "terminal", label: t("installByName"), onclick: () => openInstallByName(detail) },
     ]);
   return html`<div class="split primary" id="addVersion">
-    <button type="button" class="btn primary" id="addVersionButton" @click=${() => download(detail)}>${icon("add", "sm")}<span>${t("addVersion")}</span></button>
+    ${button("addVersion", "add")}
     <button type="button" class="btn primary" id="addVersionMore" aria-haspopup="menu" aria-expanded="false" aria-label=${t("moreAddVersion")}
       title=${t("moreAddVersion")} @click=${menu}>${icon("keyboard-arrow-down", "sm")}</button>
   </div>`;
@@ -123,10 +186,11 @@ function tabs(detail: DetailState, sdk: InstalledSdk | undefined) {
     update();
   };
   const shown: Tab = detail.tab === "options" && detail.profile ? "options" : "versions";
-  return html`<div class="seg" id="detailTabs" role="tablist">${repeat(
+  return html`<div class="seg" id="detailTabs" role="tablist" @keydown=${rovingKeys}>${repeat(
     items,
     (item) => item.tab,
-    (item) => html`<button type="button" role="tab" data-tab=${item.tab} aria-selected=${shown === item.tab} @click=${() => choose(item.tab)}>
+    (item) => html`<button type="button" role="tab" data-tab=${item.tab} aria-selected=${shown === item.tab} tabindex=${shown === item.tab ? 0 : -1}
+      @click=${() => choose(item.tab)}>
       ${icon(item.icon, "sm")}<span>${item.label}</span></button>`,
   )}</div>`;
 }
@@ -148,19 +212,38 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
   const useGlobally = () => runTask({ operation: "use", sdk: sdk.Name, version, scope: "global" });
   const useInProject = () => openUseInProject(sdk.Name, version);
   // The version in use can be used in a project and given up, as the desktop does; its actions are those of the others besides.
+  // Where vfox is only read, what the menu offers only reads.
+  const change = !readOnly();
   const menu = (event: Event) =>
     openMenu(event.currentTarget as Element, [
       ...(finding ? [{ icon: "health-and-safety", label: t("findingDetails"), onclick: () => openFinding(finding) }] : []),
-      ...(current
+      ...(current && change
         ? [
             { icon: "folder-code", label: t("versionUseInProject"), onclick: useInProject },
-            { icon: "close", label: t("versionUnuse"), onclick: () => void runTask({ operation: "unuse", sdk: sdk.Name, scope: "global" }) },
+            {
+              icon: "close",
+              label: t("versionUnuse"),
+              onclick: () =>
+                void runUndoable({ operation: "unuse", sdk: sdk.Name, scope: "global" }, tf("versionUnused", { name: sdk.Name }), (since) => void makeGlobalAgain(sdk.Name, version, since)),
+            },
           ]
         : []),
       { icon: "content-copy", label: t("versionCopyPath"), onclick: () => void copyInstallPath(sdk.Name, version) },
-      ...(canReinstall(sdk, version) ? [{ icon: "refresh", label: t("versionReinstall"), onclick: () => void reinstall() }] : []),
-      { icon: "tag", label: t("aliasSet"), onclick: () => openAliasSet(detail, version) },
-      { icon: "delete", label: t("uninstall"), danger: true, onclick: () => void uninstallVersion(sdk, version) },
+      ...(detail.profile?.capabilities?.paths
+        ? [
+            { icon: "folder-code", label: t("versionCopyInclude"), onclick: () => void copyDirectory(sdk.Name, version, "include") },
+            { icon: "folder-data", label: t("versionCopyLib"), onclick: () => void copyDirectory(sdk.Name, version, "lib") },
+          ]
+        : []),
+      // A second copy under a name of its own; a link is no copy that vfox made.
+      ...(!target && change && serverHas("installCopy") ? [{ icon: "library-add", label: t("versionInstallCopy"), onclick: () => openCopy(detail, version) }] : []),
+      ...(canReinstall(sdk, version) && change ? [{ icon: "refresh", label: t("versionReinstall"), onclick: () => void reinstall() }] : []),
+      ...(change
+        ? [
+            { icon: "tag", label: t("aliasSet"), onclick: () => openAliasSet(detail, version) },
+            { icon: "delete", label: t("uninstall"), danger: true, onclick: () => void uninstallVersion(sdk, version) },
+          ]
+        : []),
     ]);
   // Another version has a split button: use it globally, or in a project.
   const useMenu = (event: Event) =>
@@ -169,6 +252,7 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
       { icon: "folder-code", label: t("versionUseInProject"), onclick: useInProject },
     ]);
   return html`<div class=${current ? "item version inuse" : "item version"} data-version=${version}>
+    ${current ? html`<span class="currentmark" aria-hidden="true">${icon("check-circle-fill")}</span>` : nothing}
     <span class="grow">
       <span class="titleline">
         <code>${version}</code>
@@ -180,28 +264,37 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
     </span>
     <span class="rowactions">
       ${task
-        ? spinner(version, true)
-        : current
-          ? nothing
-          : html`<span class="split">
-              <button type="button" class="btn tonal" data-use=${version} @click=${useGlobally}>${icon("check", "sm")}<span>${t("use")}</span></button>
-              <button type="button" class="btn tonal" data-use-more=${version} aria-haspopup="menu" aria-expanded="false" aria-label=${t("versionUseOptions")}
-                title=${t("versionUseOptions")} @click=${useMenu}>${icon("keyboard-arrow-down", "sm")}</button>
-            </span>`}
-      <button type="button" class="iconbtn sm" data-more-version=${version} aria-haspopup="menu" aria-expanded="false" aria-label=${t("actions")}
-        title=${t("actions")} @click=${menu}>${icon("more-vert", "sm")}</button>
+        ? spinner(named(taskTitle(task), progressText(task)), true)
+        : html`${current || !change
+              ? nothing
+              : html`<span class="split">
+                  <button type="button" class="btn tonal" data-use=${version} aria-label=${named(t("use"), version)} @click=${useGlobally}>
+                    ${icon("check", "sm")}<span>${t("use")}</span></button>
+                  <button type="button" class="btn tonal" data-use-more=${version} aria-haspopup="menu" aria-expanded="false"
+                    aria-label=${named(t("versionUseOptions"), version)} title=${t("versionUseOptions")} @click=${useMenu}>${icon("keyboard-arrow-down", "sm")}</button>
+                </span>`}
+            <button type="button" class="iconbtn sm" data-more-version=${version} aria-haspopup="menu" aria-expanded="false"
+              aria-label=${tf("versionMoreActions", { version })} title=${t("actions")} @click=${menu}>${icon("more-vert", "sm")}</button>`}
     </span>
   </div>`;
 }
+
+// The rows of the installed versions as they were drawn last: those that go fold away, and those that come grow in.
+const versionRows = new RowMemory<string>(rowClock);
 
 // The installs of the computer that a plugin finds, and those of other tools, which a plugin with no version offers to
 // link.
 function foundHere(detail: DetailState) {
   const looking = mayDetect(detail) && (detail.detection.status === "idle" || detail.detection.status === "loading");
+  // The installs may have changed since they were looked for: the person has them looked for again.
+  const refresh = mayDetect(detail)
+    ? html`<button type="button" class="iconbtn sm" id="foundRefresh" aria-label=${t("refresh")} title=${t("refresh")}
+        ?disabled=${detail.detection.status === "loading"} @click=${() => void detect(detail)}>${icon("refresh", "sm")}</button>`
+    : nothing;
   return html`<section class="group" id="foundHere">
-    ${groupHeader(t("foundHere"), nothing, "h-found")}
+    ${groupHeader(t("foundHere"), refresh, "h-found")}
     ${detectedList(detail, "detectedList")}
-    ${looking ? nothing : html`<div class="row">${chooseFolderButton(detail, "foundChoose")}</div>`}
+    ${looking || readOnly() ? nothing : html`<div class="row">${chooseFolderButton(detail, "foundChoose")}</div>`}
   </section>`;
 }
 
@@ -211,18 +304,23 @@ function versionsTab(detail: DetailState, sdk: InstalledSdk | undefined) {
   if (!versions.length) {
     if (!detail.profileRead) return spinner();
     if (mayDetect(detail) || othersOf(detail).length) return foundHere(detail);
-    return stateBlock({ icon: "download", title: t("noVersions") });
+    return stateBlock({
+      icon: "download",
+      title: t("noVersions"),
+      actions: html`<button type="button" class="btn primary" id="browseVersions" @click=${() => download(detail)}>${icon("download", "sm")}<span>${t("browseVersions")}</span></button>`,
+    });
   }
-  return html`<div class="list" id="versionList">${repeat(versions, (v) => v, (v) => versionRow(detail, sdk!, v))}</div>`;
+  return html`<div class="list nlist" id="versionList">${foldingList(versionRows, versions, (v) => v, (v) => versionRow(detail, sdk!, v))}</div>`;
 }
 
 /** The details of a plugin, or its versions to download. */
 export function detailView(detail: DetailState) {
   if (state.route.page === "toolchain" && state.route.download) return downloadView(detail);
-  const sdk = installedSdk(detail.name);
+  const installed = installedSdk(detail.name);
+  const sdk = installed && withPendingGlobal(installed, state.tasks, state.environment);
   const tab: Tab = detail.tab === "options" && detail.profile ? "options" : "versions";
   return html`<div class="detail" data-sdk-detail=${detail.name}>
-    ${header(detail, sdk)} ${addVersion(detail)} ${tabs(detail, sdk)}
+    ${header(detail, sdk)} ${missingBanner(sdk)} ${addVersion(detail)} ${tabs(detail, sdk)}
     <div id="detailBody">${keyed(
       tab,
       html`<div class=${detail.tabChanged ? "tabpane enter" : "tabpane"} role="tabpanel">${tab === "options" ? optionsTab(detail) : versionsTab(detail, sdk)}</div>`,

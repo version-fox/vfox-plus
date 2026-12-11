@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { describe, expect, it } from "vitest";
-import { aliasesOf, avatarClass, initial, initialScale, projectInitials, stableHash, tileClass, txt } from "./dom";
+import { describe, expect, it, vi } from "vitest";
+import { aliasesOf, avatarClass, initial, initialScale, projectInitials, stableHash, tileClass, txt, rovingKeys } from "./dom";
 
 describe("avatar", () => {
   it("is deterministic per name", () => {
@@ -86,5 +86,26 @@ describe("aliasesOf", () => {
   });
   it("is empty for a version without one", () => {
     expect(aliasesOf(aliases, "java", "11.0.2")).toEqual([]);
+  });
+});
+
+// The tabs of a plugin and the projects to choose from said that they are a tab list and a radio group, and took no arrow.
+describe("the arrows in a tab list or a radio group", () => {
+  const items = [0, 1, 2].map(() => ({ focus: vi.fn(), click: vi.fn() }));
+  const press = (key: string, at: number) => {
+    const event = { key, target: items[at], currentTarget: { querySelectorAll: () => items }, preventDefault: vi.fn() };
+    rovingKeys(event as unknown as KeyboardEvent);
+    return event;
+  };
+
+  it("move to the next and the one before, around the ends, and choose what they come to", () => {
+    expect(press("ArrowRight", 0).preventDefault).toHaveBeenCalled();
+    expect(items[1].focus).toHaveBeenCalled();
+    expect(items[1].click).toHaveBeenCalled();
+    press("ArrowLeft", 0);
+    expect(items[2].click).toHaveBeenCalled();
+    press("Home", 2);
+    expect(items[0].click).toHaveBeenCalled();
+    expect(press("Tab", 1).preventDefault).not.toHaveBeenCalled();
   });
 });

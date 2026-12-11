@@ -20,7 +20,7 @@ import { loadTasks } from "./data";
 import { dockSays } from "./dock";
 import { bound, drawn, FakePage } from "./fake-page";
 import { state } from "./state";
-import { atEnd, atWork, followLogs, logScrolled, orderTasks, queueTask, runTask, taskRow, toggleOutput, waitingPlaces, watchTasks } from "./tasks";
+import { atEnd, atWork, clearFinished, dismissResults, followLogs, logScrolled, orderTasks, queueTask, runTask, runUndoable, taskRow, toggleOutput, waitingPlaces, watchTasks } from "./tasks";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(), showError: vi.fn() }));
 vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadTasks: vi.fn(async () => {}) }));
@@ -50,13 +50,37 @@ describe("how a task ended", () => {
     expect(says(task("cancelled"))).toEqual([]);
   });
 
-  it("says a failure, with vfox's words, until it is dismissed, unless the dock says it", () => {
-    const [[message, stays]] = says(task("failed", "no such version"), "tasks");
+  it("says a failure, with vfox's words, until it is dismissed, unless the dock or the list of the tasks says it", () => {
+    const [[message, stays]] = says(task("failed", "no such version"));
     expect(message).toContain("java@21");
     expect(message).toContain("\nno such version");
     expect(stays).toBe(true);
+    // A message that stayed on the list of the tasks offered to open the list that the person was on.
+    expect(says(task("failed", "no such version"), "tasks")).toEqual([]);
     vi.mocked(dockSays).mockReturnValue(true);
     expect(says(task("failed", "no such version"))).toEqual([]);
+  });
+
+  // A success too, whose button opened the list that the person had come to meanwhile.
+  it("takes away the messages of how tasks ended once the list of the tasks is shown", () => {
+    const dismissed = vi.fn();
+    dismissResults();
+    vi.mocked(snack).mockReset().mockReturnValue(dismissed);
+    state.route = { page: "overview" };
+    state.prevTasks = { 1: "running", 2: "running" };
+    watchTasks([task("failed", "no such version"), { ...task("succeeded"), id: 2 }]);
+    expect(dismissed).not.toHaveBeenCalled();
+    dismissResults();
+    dismissResults();
+    expect(dismissed).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers the tasks that just ended, which others act on, such as the details of an updated plugin", () => {
+    state.route = { page: "tasks" };
+    state.tasksLoaded = true;
+    state.prevTasks = { 1: "running", 2: "succeeded" };
+    const ended = watchTasks([task("cancelled"), { ...task("succeeded"), id: 2 }, { ...task("running"), id: 3 }]);
+    expect(ended.map((one) => one.id)).toEqual([1]);
   });
 });
 
@@ -134,6 +158,22 @@ describe("a task that failed, in a list", () => {
     expect(open).toContain('<p class="failure">failed to download nodejs 99.0.0: the server did not answer</p>');
     expect(open.indexOf('class="failure"')).toBeLessThan(open.indexOf("Downloading…"));
     toggleOutput(3);
+  });
+});
+
+// The buttons of a task were in its output alone, which had to be opened before one could cancel or retry it.
+describe("the buttons of a row of a task", () => {
+  it("cancel one that waits or runs, and retry one that failed or was cancelled, without opening it", () => {
+    vi.mocked(api).mockReset().mockResolvedValue({});
+    const row = (status: TaskStatus) => taskRow({ ...task(status), progress: null });
+    (bound(row("running"), "data-cancel=", "@click=") as () => void)();
+    expect(api).toHaveBeenCalledWith("/api/tasks/1/cancel", { method: "POST" });
+    expect(drawn(row("queued"))).toContain("data-cancel=1");
+    (bound(row("failed"), "data-retry=", "@click=") as () => void)();
+    expect(api).toHaveBeenCalledWith("/api/tasks/1/retry", { method: "POST" });
+    expect(drawn(row("cancelled"))).toContain("data-retry=1");
+    expect(drawn(row("succeeded"))).not.toContain("data-retry");
+    expect(drawn(row("succeeded"))).not.toContain("data-cancel");
   });
 });
 
@@ -273,5 +313,98 @@ describe("the order of the tasks", () => {
     // One more is listed rather than counted.
     expect(atWork(newest.slice(1))).toMatchObject({ more: 0 });
     expect(atWork(newest.slice(1)).listed).toHaveLength(4);
+  });
+});
+
+// What can be taken back is done at once, and the snack bar that offers to take it back says that it is done.
+describe("a task that can be taken back", () => {
+  const ran = (status: TaskStatus) => ({ id: 9, operation: "unuse", sdk: "java", version: "", status, errorMessage: "no such SDK", environment: "local" }) as Task;
+
+  async function queued() {
+    const dismiss = vi.fn();
+    vi.mocked(api).mockReset().mockResolvedValue({ id: 9 });
+    vi.mocked(snack).mockReset().mockReturnValue(dismiss);
+    const undo = vi.fn();
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    expect(vi.mocked(snack).mock.lastCall!.slice(0, 2)).toEqual(["java has no global version now", "Undo"]);
+    state.tasksLoaded = true;
+    state.prevTasks = {};
+    state.route = { page: "overview" };
+    vi.mocked(snack).mockClear();
+    return dismiss;
+  }
+
+  it("is not said done a second time once it ran", async () => {
+    const dismiss = await queued();
+    watchTasks([ran("succeeded")]);
+    expect(snack).not.toHaveBeenCalled();
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  it("takes the offer to undo it back where it failed, and says the failure", async () => {
+    const dismiss = await queued();
+    vi.mocked(dockSays).mockReturnValue(false);
+    watchTasks([ran("failed")]);
+    expect(dismiss).toHaveBeenCalled();
+    expect(snack).toHaveBeenCalled();
+  });
+});
+
+describe("clearing the finished tasks", () => {
+  // What the inventory of a computer says; an older vfox+ names no features.
+  const computer = (features?: string[]) => ({ vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] }, features });
+
+  /** Clears the finished tasks of a computer, and answers what the snack bar was given. */
+  async function cleared(features?: string[]) {
+    state.inventory = computer(features);
+    vi.mocked(api).mockReset().mockResolvedValue({ cleared: true });
+    vi.mocked(snack).mockReset();
+    state.tasks = [task("succeeded"), { ...task("failed"), id: 2 }, { ...task("running"), id: 3 }];
+    await clearFinished();
+    expect(api).toHaveBeenCalledWith("/api/tasks/finished", { method: "DELETE" });
+    state.tasks = [];
+    state.inventory = null;
+    return vi.mocked(snack).mock.lastCall!;
+  }
+
+  it("says how many were cleared, with Undo that gives them back", async () => {
+    const [message, action, undo] = await cleared(["installCopy", "restoreClearedTasks"]);
+    expect([message, action]).toEqual(["2 tasks cleared", "Undo"]);
+    undo!();
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/tasks/finished/restore", { method: "POST" }));
+  });
+
+  it("name the clearing that their Undo takes back, and say where another came since", async () => {
+    state.inventory = computer(["restoreClearedTasks"]);
+    vi.mocked(api).mockReset().mockResolvedValue({ cleared: true, clearing: 7 });
+    vi.mocked(snack).mockReset();
+    state.tasks = [task("succeeded")];
+    await clearFinished();
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    vi.mocked(api).mockResolvedValue({ restored: 0 });
+    undo!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("The tasks were cleared again since, so they could not be put back."));
+    expect(api).toHaveBeenCalledWith("/api/tasks/finished/restore?clearing=7", { method: "POST" });
+    state.tasks = [];
+    state.inventory = null;
+  });
+
+  // Another device had cleared them already: the page said that it had cleared them, and its Undo, which named no clearing,
+  // gave back what that device cleared.
+  it("says nothing, and offers no Undo, where nothing was cleared", async () => {
+    state.inventory = computer(["restoreClearedTasks"]);
+    vi.mocked(api).mockReset().mockResolvedValue({ cleared: true, clearing: 0 });
+    vi.mocked(snack).mockReset();
+    state.tasks = [task("succeeded")];
+    await clearFinished();
+    expect(snack).not.toHaveBeenCalled();
+    state.tasks = [];
+    state.inventory = null;
+  });
+
+  // An older vfox+ forgets them for good, and answered the Undo with "No such task."
+  it("offers no Undo where the computer cannot give them back", async () => {
+    const [message, action, undo] = await cleared();
+    expect([message, action, undo]).toEqual(["2 tasks cleared", undefined, undefined]);
   });
 });

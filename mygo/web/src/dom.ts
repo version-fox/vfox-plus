@@ -87,6 +87,32 @@ export function txt(o: { zh?: string; en?: string } | string | undefined, lang: 
   return (lang === "zh" && o.zh ? o.zh : o.en) || "";
 }
 
+/** The item of the list after `current`, else the one before it; none where it is the only one, or is not among them. */
+export function adjacent<T>(items: T[], current: T): T | null {
+  const at = items.indexOf(current);
+  return at < 0 ? null : (items[at + 1] ?? items[at - 1] ?? null);
+}
+
+/**
+ * Moves the focus among the tabs of a tab list, or the radios of a radio group, with the arrows and Home and End, and chooses what
+ * it comes to, as both patterns of WAI-ARIA have it; the one that is chosen is the one stop of the Tab key (tabindex).
+ */
+export function rovingKeys(event: KeyboardEvent): void {
+  const items = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"], [role="radio"]')];
+  const at = items.indexOf(event.target as HTMLElement);
+  const steps: Record<string, number> = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 };
+  if (at < 0 || !(event.key in steps)) return;
+  event.preventDefault();
+  const next = items[(steps[event.key] + items.length) % items.length];
+  next.focus();
+  next.click();
+}
+
+/** A text as the value of an attribute of a selector writes it, between double quotes. */
+export function quoted(text: string): string {
+  return text.replace(/["\\]/g, "\\$&");
+}
+
 export function el<T extends HTMLElement>(id: string): T {
   const e = document.getElementById(id);
   if (!e) throw new Error("missing element #" + id);

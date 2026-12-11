@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, showError } from "./api";
 import { bound, drawn } from "./fake-page";
 import { openSheet, type Sheet } from "./overlay";
-import type { DetailState } from "./sdk-data";
+import { detect, type DetailState } from "./sdk-data";
 import { detectedList, openLinkDetected } from "./sdk-found";
 import { state } from "./state";
 
@@ -84,6 +84,36 @@ describe("the dialog that links an install of the computer", () => {
     await link(view());
     expect(drawn(view())).not.toContain("refused");
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A search for installs that failed left only the button that chooses a folder: neither the dialog nor the page could look again.
+describe("a search for installs that failed", () => {
+  const failed = { ...go, detection: { status: "error", found: [], error: "vfox did not answer in time, and was stopped." } } as unknown as DetailState;
+
+  it("says why, with the button that looks again", () => {
+    vi.mocked(detect).mockReset();
+    const view = detectedList(failed, "detectedList");
+    expect(drawn(view)).toContain("vfox did not answer in time, and was stopped.");
+    (bound(view, "data-detect-again", "@click=") as () => void)();
+    expect(detect).toHaveBeenCalledWith(failed);
+  });
+});
+
+// The installs of other tools followed those that the plugin found with nothing that told them apart.
+describe("the installs that other tools made", () => {
+  it("have a heading of their own under those that the plugin found", () => {
+    state.system.value = {
+      vfox: { version: "1.1.1", availability: "ready" },
+      scanning: false,
+      plugins: [],
+      suggestions: [],
+      outside: [{ plugin: "go", added: true, commands: [], installs: [{ version: "1.21.0", path: "/opt/go1.21", sources: [{ id: "manual" }] }] }],
+    };
+    const shown = drawn(detectedList(go, "detectedList"));
+    expect(shown).toContain('<h3 class="sectionlabel" id=detectedListOthers>Installed by other tools</h3>');
+    expect(shown.indexOf("/usr/local/go")).toBeLessThan(shown.indexOf("Installed by other tools"));
+    expect(shown.indexOf("Installed by other tools")).toBeLessThan(shown.indexOf("/opt/go1.21"));
   });
 });
 

@@ -16,14 +16,14 @@
 
 // What the pages ask the application to do with the projects.
 
-import { api, ApiError, messageOf, showError, snack, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
+import { api, ApiError, confirmDlg, messageOf, showError, snack, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
 import { loadProjects, loadTasks, reloadProjects } from "./data";
 import { t, tf } from "./i18n";
-import { installableTools, toolTask } from "./project-model";
+import { findProject, installableTools, toolTask } from "./project-model";
 import { update } from "./render";
 import { navigate } from "./router";
 import { state } from "./state";
-import { runTask } from "./tasks";
+import { askedSince, isActive, runTask, runUndoable } from "./tasks";
 import { growFrom } from "./transition";
 
 /** Opens a project, growing from the element that was activated. */
@@ -79,9 +79,50 @@ export function useInProject(path: string, sdk: string, version: string): Promis
   return runTask(useRequest(path, sdk, version));
 }
 
-/** Queues the removal of a tool from the .vfox.toml of a project. */
-export function removeTool(path: string, sdk: string): Promise<boolean> {
-  return runTask({ operation: "unuse", sdk, scope: "project", path });
+/**
+ * Takes a tool out of the .vfox.toml of a project. Where its version is in effect, it is done at once, with Undo that has the
+ * project use the version again; one that is not installed could not be put back, and is asked about first.
+ */
+export async function removeTool(project: Project, tool: ProjectTool): Promise<void> {
+  const request = { operation: "unuse", sdk: tool.sdk, scope: "project", path: project.path };
+  if (!tool.current) {
+    if (await confirmDlg(tf("removeToolTitle", { name: tool.sdk }), t("removeToolBody"), t("removeTool"), true)) await runTask(request);
+    return;
+  }
+  await runUndoable(request, tf("projectsToolRemoved", { name: tool.sdk, project: project.name }), (since) => void useAgain(project.path, tool, since));
+}
+
+// Has a project use the version again, as Undo of taking its tool out with the task `since` does, unless anything was asked
+// for since that changes the tool or removes the version, the project file asks for another one by now, or a use of another
+// one waits. The files of the projects are read anew first: they change by hand, too. Nothing is written where the tasks or
+// the project cannot be read.
+async function useAgain(path: string, tool: ProjectTool, since: number | undefined): Promise<void> {
+  const environment = state.environment;
+  // The tasks first: what one that ends meanwhile wrote shows in the projects that are read after.
+  const tasks = await loadTasks();
+  const read = tasks && (await reloadProjects());
+  if (environment !== state.environment) return;
+  const project = read ? findProject(read, path) : undefined;
+  if (!project || project.loading || project.error) {
+    snack(t("undoUnchecked"));
+    return;
+  }
+  const now = project.tools.find((one) => one.sdk === tool.sdk);
+  const waiting = state.tasks.some(
+    (task) =>
+      isActive(task) && (task.environment || "local") === environment && task.operation === "use" && task.path === path && task.sdk === tool.sdk && task.version !== tool.required,
+  );
+  const changed = askedSince(
+    since,
+    (task) =>
+      task.sdk === tool.sdk &&
+      (task.path === path
+        ? task.operation === "unuse" || ((task.operation === "use" || task.operation === "installUse") && task.version !== tool.required)
+        : task.operation === "remove" || (task.operation === "uninstall" && task.version === tool.required)),
+  );
+  // What a version file such as .nvmrc asks for is none of the project file.
+  if (changed || waiting || (now && !now.legacy && now.required !== tool.required)) snack(t("undoChangedSince"));
+  else await useInProject(path, tool.sdk, tool.required);
 }
 
 /** Adds a folder that the computer suggests, and opens it; what the computer refused with, in its words, or null where it took it. */

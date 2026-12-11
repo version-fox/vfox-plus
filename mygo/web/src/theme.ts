@@ -68,8 +68,13 @@ export function applyTheme(theme: Theme): void {
   }
   if (style.textContent === css) return;
   style.textContent = css;
-  const primary = theme.light?.primary;
-  if (primary && COLOR.test(primary)) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", primary);
+  // The bars of the browser are in the surface of the page, of the scheme that the system asks for.
+  for (const appearance of ["light", "dark"] as const) {
+    const surface = theme[appearance]?.surface;
+    if (surface && COLOR.test(surface)) {
+      document.querySelector(`meta[name="theme-color"][media="(prefers-color-scheme: ${appearance})"]`)?.setAttribute("content", surface);
+    }
+  }
   changed();
 }
 

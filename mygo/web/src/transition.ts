@@ -57,7 +57,7 @@ export function takeOpening(): HTMLElement | null {
 
 /** Whether the person asks for less motion: what moves then is in place at once. */
 export function lessMotion(): boolean {
-  return matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
 /**
@@ -65,8 +65,28 @@ export function lessMotion(): boolean {
  * `--sp-<name>-t` of the page. What the script waits for is what the style sheet moves for; none where the page has no such spring.
  */
 export function springTime(name: string): number {
-  const time = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sp-" + name + "-t"));
+  const time = parseFloat(globalThis.getComputedStyle?.(document.documentElement).getPropertyValue("--sp-" + name + "-t") ?? "");
   return Number.isFinite(time) ? time : 0;
+}
+
+/**
+ * Plays the leaving of what is closed, such as a dialog, a sheet, a menu or a message: the element itself goes at once, as the
+ * page needs it to, and a copy of it, which takes no input and which assistive technology does not see, moves away by the
+ * `leaving` class of the style sheet in its place. The copy comes after the element, so that its identifiers stay the element's.
+ */
+export function leaveCopy(element: HTMLElement): void {
+  if (typeof element.cloneNode !== "function" || !element.isConnected || lessMotion()) return;
+  const copy = element.cloneNode(true) as HTMLElement;
+  // What was typed is what the copy shows while it goes: a copy of a node has the values of its attributes alone.
+  const typed = element.querySelectorAll<HTMLInputElement>("input, textarea, select");
+  copy.querySelectorAll<HTMLInputElement>("input, textarea, select").forEach((field, at) => {
+    if (field.type !== "file") field.value = typed[at]?.value ?? "";
+  });
+  copy.classList.add("leaving");
+  copy.setAttribute("aria-hidden", "true");
+  copy.inert = true;
+  element.after(copy);
+  window.setTimeout(() => copy.remove(), springTime("fast-spatial"));
 }
 
 /** Makes the change of the page that `apply` draws, moving as `motion` says. */

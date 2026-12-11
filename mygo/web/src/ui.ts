@@ -21,7 +21,12 @@ import { html, nothing } from "lit-html";
 import { ifDefined } from "lit-html/directives/if-defined.js";
 import type { Section } from "./api";
 import { avatarClass, initial, projectInitials, tileClass, txt } from "./dom";
-import { t } from "./i18n";
+import { t, tf } from "./i18n";
+
+/** The name of a control for assistive technology: what it does, and what it does it to, where a row of it is one of many. */
+export function named(action: string, name: string): string {
+  return tf("namedAction", { action, name });
+}
 
 export function icon(name: string, cls = "") {
   return html`<svg class=${cls ? "ic " + cls : "ic"} aria-hidden="true"><use href=${"#i-" + name}></use></svg>`;

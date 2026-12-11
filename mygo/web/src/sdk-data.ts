@@ -26,11 +26,13 @@ import {
   type InstalledSdk,
   type PluginInfo,
   type Profile,
+  type Task,
   type VersionAlias,
   type VersionEntry,
 } from "./api";
 import { canDetect } from "./plugin-profile";
 import { update } from "./render";
+import { LOCAL } from "./scope";
 import type { Kind } from "./search-model";
 import { state } from "./state";
 
@@ -118,6 +120,22 @@ export function ensureDetail(name: string): DetailState {
   return detail;
 }
 
+/**
+ * The details of a plugin for a dialog that opens over a page, which may show another plugin: those of the page where they are
+ * of it, else ones of the dialog's own, whose profile and aliases are read without taking their place.
+ */
+export function detailFor(name: string): DetailState {
+  if (state.detail?.name === name) return state.detail;
+  const detail = emptyDetail(name);
+  const wanted = () => true;
+  void readProfile(detail, wanted);
+  void readAliases(detail, wanted);
+  return detail;
+}
+
+// Whether what is read of the details of a page is still wanted: not once the page shows another plugin.
+const shownOnPage = (detail: DetailState) => state.detail === detail;
+
 /** Reads what the plugin says of itself, its profile and its aliases again. */
 export async function readDetail(detail: DetailState): Promise<void> {
   detail.installedKey = installedSdk(detail.name)?.Versions.join("\n") ?? null;
@@ -133,14 +151,14 @@ export async function readDetail(detail: DetailState): Promise<void> {
   await Promise.all([info, readProfile(detail), readAliases(detail)]);
 }
 
-export async function readProfile(detail: DetailState): Promise<void> {
+export async function readProfile(detail: DetailState, wanted = shownOnPage): Promise<void> {
   let profile: Profile | null = null;
   try {
     profile = (await api(path(detail.name, "profile"))) as Profile;
   } catch {
     /* a plugin without a profile */
   }
-  if (state.detail !== detail) return;
+  if (!wanted(detail)) return;
   detail.profile = profile;
   detail.profileRead = true;
   // What the user chose to list is kept by the application, so that the desktop and every browser agree on it.
@@ -151,18 +169,51 @@ export async function readProfile(detail: DetailState): Promise<void> {
 
 // The versions are listed without the aliases when vfox does not say them: they are an addition there, and the options
 // say why they cannot.
-export async function readAliases(detail: DetailState): Promise<void> {
+export async function readAliases(detail: DetailState, wanted = shownOnPage): Promise<void> {
   try {
     const aliases = (await api(path(detail.name, "aliases"))) as VersionAlias[];
-    if (state.detail !== detail) return;
+    if (!wanted(detail)) return;
     detail.aliases = aliases ?? [];
     detail.aliasesError = "";
   } catch (error) {
-    if (state.detail !== detail) return;
+    if (!wanted(detail)) return;
     detail.aliasesError = messageOf(error);
   }
   detail.aliasesRead = true;
   update();
+}
+
+/**
+ * Reads the details of a plugin anew, with the versions that it can install, which are listed again where they are shown
+ * (reconcileToolchain), and the installs of the computer that it finds, which are looked for again where the dialog that links
+ * one is open.
+ */
+export async function reloadDetail(detail: DetailState): Promise<void> {
+  await readDetail(detail);
+  if (state.detail !== detail) return;
+  // What is still on its way is of the plugin as it was, and is dropped.
+  detail.token++;
+  detail.versions = null;
+  detail.versionsError = "";
+  detail.versionsLoading = false;
+  if (detail.detection.status !== "loading") detail.detection = { status: "idle", found: [], error: "" };
+  if (detail.linking) void detect(detail);
+  update();
+}
+
+/**
+ * Reads the details anew once a task that updates the plugin that they are of, or every plugin, has ended in the environment that
+ * is shown, `ended` being the tasks that just did: its version, its profile and what it can install are other ones then.
+ */
+export function updatedPlugins(ended: Task[]): void {
+  const detail = state.detail;
+  if (!detail) return;
+  const updated = ended.some(
+    (task) =>
+      (task.environment || LOCAL) === state.environment &&
+      (task.operation === "updateAllPlugins" || (task.operation === "updatePlugin" && task.sdk === detail.name)),
+  );
+  if (updated) void reloadDetail(detail);
 }
 
 /** Whether the computer may have installs of the plugin to link: unless it, or its profile, says that it cannot look. */

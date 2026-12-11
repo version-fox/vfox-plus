@@ -23,19 +23,20 @@ import { html, nothing } from "lit-html";
 import { ifDefined } from "lit-html/directives/if-defined.js";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, copyText, messageOf, showError, snack, type Variable } from "./api";
+import { api, confirmDlg, copyText, messageOf, showError, snack, type Directories, type Project, type Variable, type VersionAlias } from "./api";
 import { validAddress } from "./checks";
 import { loadProjects } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
-import { txt } from "./dom";
+import { rovingKeys, txt } from "./dom";
 import { getLang, t, tf } from "./i18n";
 import { openSheet } from "./overlay";
 import { needsConfirmation } from "./plugin-profile";
 import { useRequest } from "./project-actions";
+import { toolDetail } from "./project-model";
 import { update } from "./render";
 import { navigate } from "./router";
 import { installedSdk, readVersions, type DetailState } from "./sdk-data";
-import { state } from "./state";
+import { serverHas, state } from "./state";
 import { queueTask } from "./tasks";
 import { chip, icon, spinner, stateBlock, tag } from "./ui";
 
@@ -58,10 +59,97 @@ function switchRow(id: string, label: string, on: boolean, toggle: () => void) {
 
 const input = (event: Event) => (event.target as HTMLInputElement).value;
 
+// The names that vfox takes for a version that it keeps by a name of its own (versionNamePattern of mygo/core/vfox), and those
+// that read as a version number, which it does not take for a copy.
+const VERSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
+const VERSION_NUMBER = /^[0-9.]+$/;
+
+/**
+ * Why vfox would not take `name` for a second copy of a version of the plugin, empty where it would, as the computer checks it
+ * too (state.EnvModel.CheckCopyName): an installed version or an alias has it, or it reads as a version number.
+ */
+export function copyProblem(name: string, plugin: string, aliases: VersionAlias[]): string {
+  if (!VERSION_NAME.test(name) || name === "latest") return tf("refusalLinkNameInvalid", { name });
+  if (VERSION_NUMBER.test(name)) return tf("copyNameNumber", { name });
+  if (installedSdk(plugin)?.Versions.includes(name)) return tf("refusalLinkNameInstalled", { sdk: plugin, name });
+  const alias = aliases.find((a) => a.sdk === plugin && a.alias === name);
+  return alias ? tf("refusalLinkNameAlias", { sdk: plugin, name, target: alias.target }) : "";
+}
+
+/** The name that is suggested for a copy of a version: version-copy, then version-copy-2 and so on, whichever no version has. */
+export function suggestedCopyName(plugin: string, version: string): string {
+  const installed = installedSdk(plugin)?.Versions ?? [];
+  let name = version + "-copy";
+  for (let i = 2; installed.includes(name); i++) name = version + "-copy-" + i;
+  return name;
+}
+
+// The field of the name of a copy, with why vfox would not take it, or what such a name is made of.
+function copyField(name: string, said: string, type: (value: string) => void, focus: boolean) {
+  return html`<div class="field">
+    <label for="copyName">${t("copyNameLabel")}</label>
+    <input id="copyName" class="mono" ?data-autofocus=${focus} autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="copyNameSaid"
+      .value=${live(name)} @input=${(event: Event) => type(input(event))}>
+    <div class=${said ? "t-label bad" : "muted t-label"} id="copyNameSaid" role=${ifDefined(said ? "alert" : undefined)}>${said || t("copyNameHelp")}</div>
+  </div>`;
+}
+
+/**
+ * The dialog that installs a second copy of an installed version under a name of its own (`vfox install --as`). A copy is of what
+ * vfox can ask the plugin for: a copy of a copy holds what the copy holds.
+ */
+export function openCopy(detail: DetailState, version: string): void {
+  const source = installedSdk(detail.name)?.Marks?.[version]?.CopyOf || version;
+  let name = suggestedCopyName(detail.name, source);
+  let use = false;
+  let submitted = false;
+  const sending = notSending();
+  openSheet({
+    title: () => tf("copyTitle", { name: detail.name, version: source }),
+    icon: "library-add",
+    onClose: () => (sending.closed = true),
+    body: (close) => {
+      const chosen = name.trim();
+      const said = (chosen ? copyProblem(chosen, detail.name, detail.aliases) : submitted ? t("copyNameRequired") : "") || sending.refusal;
+      const submit = (event: Event) => {
+        event.preventDefault();
+        submitted = true;
+        const as = name.trim();
+        if (!as || copyProblem(as, detail.name, detail.aliases)) {
+          update();
+          return;
+        }
+        return sendRequest(sending, () => queueTask({ operation: "install", sdk: detail.name, version: source, as, use }), close);
+      };
+      const type = (value: string) => {
+        name = value;
+        sending.refusal = "";
+        update();
+      };
+      return html`<form @submit=${submit} novalidate aria-busy=${sending.busy}>
+        <p class="muted t-body">${t("copyBody")}</p>
+        ${copyField(name, said, type, true)}
+        ${switchRow("copyUse", t("copyUseGlobally"), use, () => {
+          use = !use;
+          update();
+        })}
+        <div class="actions">
+          <button type="button" class="btn text" id="copyCancel" @click=${close}>${t("cancel")}</button>
+          <button type="submit" class="btn primary" id="copyOk" ?disabled=${sending.busy}>${icon("library-add", "sm")}<span>${t("copyInstall")}</span></button>
+        </div>
+      </form>`;
+    },
+  });
+}
+
 export function openInstallByName(detail: DetailState, initial = ""): void {
   let value = initial;
   let problem = "";
   let use = false;
+  // A second copy of the version under a name of its own, which is asked for in a field that is folded away.
+  let asCopy = false;
+  let copy = "";
+  let submitted = false;
   const sending = notSending();
   openSheet({
     title: () => tf("installNameTitle", { name: detail.name }),
@@ -81,12 +169,16 @@ export function openInstallByName(detail: DetailState, initial = ""): void {
         event.preventDefault();
         const name = value.trim();
         problem = !name ? t("nameRequired") : !validSpec(name) ? t("nameInvalid") : "";
-        if (problem) {
+        submitted = true;
+        // Where the field of a copy is open, the version is installed as that copy or not at all.
+        const copied = asCopy && serverHas("installCopy");
+        const as = copied ? copy.trim() : "";
+        if (problem || (copied && (!as || copyProblem(as, detail.name, detail.aliases)))) {
           update();
           return;
         }
         // The dialog stays until the computer has taken the task, and says why where it did not.
-        return sendRequest(sending, () => queueTask({ operation: "install", sdk: detail.name, version: name, use }), () => {
+        return sendRequest(sending, () => queueTask({ operation: "install", sdk: detail.name, version: name, ...(as ? { as } : {}), use }), () => {
           close();
           navigate({ page: "tasks" });
         });
@@ -107,6 +199,20 @@ export function openInstallByName(detail: DetailState, initial = ""): void {
                 (x) => chip({ label: x.name, pressed: x.name === value.trim(), name: x.name, onClick: () => type(x.name) }),
               )}</div>
               <div class="t-body" id="nameMeaning">${shorthand ? txt(shorthand.meaning, getLang()) : ""}</div>`
+          : nothing}
+        ${serverHas("installCopy")
+          ? html`<button type="button" class="btn text foldbtn" id="nameAsToggle" aria-expanded=${asCopy} aria-controls="nameAsField"
+                @click=${() => {
+                  asCopy = !asCopy;
+                  update();
+                }}><span>${t("installNameAsCopy")}</span>${icon(asCopy ? "keyboard-arrow-up" : "keyboard-arrow-down", "sm")}</button>
+              ${asCopy
+                ? html`<div id="nameAsField">${copyField(copy, copy.trim() ? copyProblem(copy.trim(), detail.name, detail.aliases) : submitted ? t("copyNameRequired") : "", (typed) => {
+                    copy = typed;
+                    sending.refusal = "";
+                    update();
+                  }, false)}</div>`
+                : nothing}`
           : nothing}
         ${switchRow("nameUse", t("installUseAfter"), use, () => {
           use = !use;
@@ -151,7 +257,7 @@ export function openLinkManual(name: string, start: LinkStart = {}): void {
       const submit = (event: Event) => {
         event.preventDefault();
         versionProblem = nameProblem(version.trim());
-        folderProblem = folder.trim() ? "" : t("nameRequired");
+        folderProblem = folder.trim() ? "" : t("linkPathRequired");
         if (versionProblem || folderProblem) {
           update();
           return;
@@ -268,8 +374,16 @@ export function openUseInProject(sdk: string, version: string): void {
     onClose: () => (sending.closed = true),
     body: (close) => {
       const projects = state.projects?.projects;
-      // A project that went from the list is no longer chosen, and the only one that there is, is.
-      if (projects && !projects.some((project) => project.path === chosen)) chosen = projects.length === 1 ? projects[0].path : "";
+      // A project that went from the list is no longer chosen, and the only one that there is, is; else the one that the person
+      // came from, where it has the plugin already.
+      if (projects && !projects.some((project) => project.path === chosen)) {
+        const from = projects.find((project) => project.path === state.shownProject && project.tools.some((tool) => tool.sdk === sdk));
+        chosen = projects.length === 1 ? projects[0].path : (from?.path ?? "");
+      }
+      const uses = (project: Project) => {
+        const tool = project.tools.find((tool) => tool.sdk === sdk);
+        return tool ? toolDetail(tool) : "";
+      };
       const submit = (event: Event) => {
         event.preventDefault();
         if (!chosen) return;
@@ -285,13 +399,13 @@ export function openUseInProject(sdk: string, version: string): void {
         ${!projects
           ? spinner()
           : projects.length
-            ? html`<div class="list choices" id="useProjectList" role="radiogroup" aria-label=${t("useProjectList")}>${repeat(
+            ? html`<div class="list choices" id="useProjectList" role="radiogroup" aria-label=${t("useProjectList")} @keydown=${rovingKeys}>${repeat(
                 projects,
                 (project) => project.path,
-                (project) => html`<button type="button" class="item" role="radio" data-project=${project.path} aria-checked=${project.path === chosen}
-                  aria-current=${project.path === chosen} @click=${() => pick(project.path)}>
+                (project, at) => html`<button type="button" class="item" role="radio" data-project=${project.path} aria-checked=${project.path === chosen}
+                  tabindex=${project.path === chosen || (!chosen && at === 0) ? 0 : -1} aria-current=${project.path === chosen} @click=${() => pick(project.path)}>
                   <span class="lead">${project.path === chosen ? icon("check") : nothing}</span>
-                  <span class="grow"><b>${project.name}</b><code class="path muted">${project.path}</code></span>
+                  <span class="grow"><b>${project.name}</b><code class="path muted">${project.path}</code>${uses(project) ? html`<span class="muted t-body">${uses(project)}</span>` : nothing}</span>
                 </button>`,
               )}</div>`
             : html`<p class="t-body muted">${t("useProjectNone")}</p>`}
@@ -307,14 +421,52 @@ export function openUseInProject(sdk: string, version: string): void {
   void loadProjects();
 }
 
-/** Puts the directory that a version is installed in on the clipboard; the computer asks vfox for it. */
-export async function copyInstallPath(sdk: string, version: string): Promise<void> {
-  try {
-    const answer = (await api("/api/sdks/" + encodeURIComponent(sdk) + "/path?version=" + encodeURIComponent(version))) as { path: string };
-    await copyText(answer.path);
-  } catch (error) {
-    showError(messageOf(error));
+// Puts the text that the computer answers with on the clipboard, and says `none` where it answers with none. Safari lets a
+// page write the clipboard only during the press, not after the answer: the clipboard is given the promise of the text where it
+// takes one, and else the text once it is there.
+async function copyAnswer(answer: Promise<string>, none = ""): Promise<void> {
+  const asked = answer.then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  let written = Promise.resolve(false);
+  if (typeof ClipboardItem !== "undefined" && typeof globalThis.navigator?.clipboard?.write === "function") {
+    const text = answer.then((value) => {
+      if (!value) throw new Error(none);
+      return new Blob([value], { type: "text/plain" });
+    });
+    try {
+      written = navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]).then(
+        () => true,
+        () => false,
+      );
+    } catch {
+      text.catch(() => {});
+    }
   }
+  const result = await asked;
+  if ("error" in result) showError(messageOf(result.error));
+  else if (!result.value) snack(none);
+  else if (await written) snack(t("copied"));
+  else await copyText(result.value);
+}
+
+/** Puts the directory that a version is installed in on the clipboard; the computer asks vfox for it. */
+export function copyInstallPath(sdk: string, version: string): Promise<void> {
+  const path = api("/api/sdks/" + encodeURIComponent(sdk) + "/path?version=" + encodeURIComponent(version));
+  return copyAnswer(path.then((answer) => (answer as { path: string }).path));
+}
+
+/**
+ * Puts the folder of the headers or of the libraries of a version on the clipboard, which a plugin with the Paths hook says
+ * (profile.capabilities.paths); a version for which it reports none says so.
+ */
+export function copyDirectory(sdk: string, version: string, which: "include" | "lib"): Promise<void> {
+  const folders = api("/api/sdks/" + encodeURIComponent(sdk) + "/directories?version=" + encodeURIComponent(version));
+  return copyAnswer(
+    folders.then((answer) => (answer as Directories)[which] ?? ""),
+    t("versionNoDirectory"),
+  );
 }
 
 /** The dialog of the choices of what a search lists, such as the distributions of Java. */

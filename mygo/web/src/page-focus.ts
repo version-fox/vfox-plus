@@ -50,6 +50,29 @@ function headingOf(route: Route): HTMLElement | null {
   return null;
 }
 
+/** Has going back to the page of `route` give the focus to `element`, as where what opened the page that is left is gone. */
+export function returnTo(route: Route, element: HTMLElement): void {
+  openers.set(routeHash(route), element);
+}
+
+// Gives the focus to the heading of the page of `route`, which takes it for that.
+function focusHeading(route: Route): void {
+  const heading = headingOf(route);
+  if (!heading) return;
+  // A heading is no stop of the Tab key, and takes the focus that the page gives it all the same.
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+}
+
+/**
+ * Gives the focus back to `element` as what lay over the page of `route` closes, or to the heading of that page where the element
+ * is not shown any more, as where a command of the palette went to another page before it opened its dialog.
+ */
+export function giveBack(element: HTMLElement, route: Route): void {
+  if (shown(element)) element.focus({ preventScroll: true });
+  else focusHeading(route);
+}
+
 /** Notes what has the focus as the page `from` is left for one that it opens, which going back to it gives the focus again. */
 export function leaving(from: Route, back: boolean): void {
   // What has the focus as a page is left by the way back is not what opened that page.
@@ -70,9 +93,5 @@ export function arrived(route: Route, back: boolean): void {
     // What does not take it, as a button that turned unavailable meanwhile, leaves it to the heading.
     if (document.activeElement === opener) return;
   }
-  const heading = headingOf(route);
-  if (!heading) return;
-  // A heading is no stop of the Tab key, and takes the focus that the page gives it all the same.
-  heading.tabIndex = -1;
-  heading.focus({ preventScroll: true });
+  focusHeading(route);
 }

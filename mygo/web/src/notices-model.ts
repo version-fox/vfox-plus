@@ -88,11 +88,16 @@ export function sourcesOf(projects: Projects | null, report: DoctorReport | null
 export function noticesOf(store: NoticeStore): Notice[] | null {
   if (!store.confirmed) return null;
   const sources = sourcesOf(state.projects, state.doctor.report);
-  return store.marks.reduce((notices, mark) => applyMark(notices, mark, sources), store.confirmed.notices);
+  // The computer keeps the notice of a finding that the person ignores as one that was resolved, which would say that it was put
+  // right: what the report says is ignored is not listed.
+  const ignored = new Set((state.doctor.report?.findings ?? []).filter((finding) => finding.ignored).map(findingNoticeId));
+  const listed = ignored.size ? store.confirmed.notices.filter((notice) => notice.kind !== "finding" || !ignored.has(notice.id)) : store.confirmed.notices;
+  return store.marks.reduce((notices, mark) => applyMark(notices, mark, sources), listed);
 }
 
-// The kinds of notices in the order that the computer reads their sources in: the projects, then the SDKs of the system, then the findings.
-const KINDS: Notice["kind"][] = ["project", "system", "finding"];
+// The kinds of notices in the order that the computer reads their sources in: the projects, then the global versions that are
+// missing, then the SDKs of the system, then the findings.
+const KINDS: Notice["kind"][] = ["project", "missing", "system", "finding"];
 
 // Where a notice stands in the order of the notices (notice.Journal.Snapshot): by state, and in the first two by how bad it is, by kind,
 // and by where its source puts it; a notice that its source does not name, and the resolved, which the computer orders by when they
@@ -238,11 +243,16 @@ export function missingSummary(missing: NoticeMissing[]): string {
   return named.join(t("listSeparator")) + (more ? " +" + more : "");
 }
 
-/** What a notice is, in a few words: the versions that a project misses, the SDKs of the system that vfox could manage, or the finding. */
+/**
+ * What a notice is, in a few words: the versions that a project misses, the global versions that are not installed, the SDKs of
+ * the system that vfox could manage, or the finding.
+ */
 export function noticeTitle(notice: Notice): string {
   switch (notice.kind) {
     case "project":
       return tn("missingOne", "missingMany", notice.missing?.length ?? 0, { name: notice.name ?? "" });
+    case "missing":
+      return tn("noticeMissingOne", "noticeMissingMany", notice.missing?.length ?? 0);
     case "system":
       return tn("systemOverviewOne", "systemOverview", notice.found ?? 0);
     default:
@@ -250,13 +260,14 @@ export function noticeTitle(notice: Notice): string {
   }
 }
 
-/** The line under the title of a notice: the versions that a project misses, how bad a finding is, and none for the SDKs of the system. */
+/** The line under the title of a notice: the versions that are missing, how bad a finding is, and none for the SDKs of the system. */
 export function noticeDetail(notice: Notice): string {
   switch (notice.kind) {
     case "project":
+    case "missing":
       return missingSummary(notice.missing ?? []);
     case "finding":
-      return severityText(notice.severity);
+      return [severityText(notice.severity), notice.finding?.hints?.[0] ?? ""].filter(Boolean).join(" · ");
     default:
       return "";
   }
@@ -321,10 +332,13 @@ export function untilChange(now: number, notices: Notice[]): number {
 /**
  * Whether a press on the row of a notice opens what it is about. A notice whose subject is gone is not pressable: a project that was
  * removed from the page, and what does not need attention any more but the folder of a project that is still listed, and the plugin
- * of a finding that was put right while it is installed, `installed`, whose page is what there is to open.
+ * of a finding or of the only global version that was put right while it is installed, `installed`, whose page is what there is to
+ * open.
  */
 export function opensNotice(notice: Notice, projects: Projects | null, installed: readonly string[] = []): boolean {
   switch (notice.kind) {
+    case "missing":
+      return notice.state !== "resolved" || (notice.missing?.length === 1 && installed.includes(notice.missing[0].sdk));
     case "project":
       return !!notice.path && (projects === null || !!findProject(projects, notice.path));
     case "system":

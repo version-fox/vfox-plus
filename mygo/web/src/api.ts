@@ -17,10 +17,11 @@
 import type { VersionAlias } from "./dom";
 import { t, tf } from "./i18n";
 import { webAddress } from "./links";
-import { syncModality } from "./modal";
+import { closeOnScrim, syncModality } from "./modal";
 import { refusalText } from "./refusals";
 import { scopedPath } from "./scope";
 import { state } from "./state";
+import { leaveCopy } from "./transition";
 
 // Typed shapes of the JSON the application serves. Only the fields the page
 // reads are listed; the server may send more.
@@ -243,8 +244,11 @@ export interface DoctorReport {
   findings: Finding[];
 }
 
-/** What a notice is about: a project that misses versions, the SDKs of the system that vfox could link, or a finding of the doctor. */
-export type NoticeKind = "project" | "system" | "finding";
+/**
+ * What a notice is about: a project that misses versions, global versions that are not installed, the SDKs of the system that
+ * vfox could link, or a finding of the doctor.
+ */
+export type NoticeKind = "project" | "missing" | "system" | "finding";
 
 /** Where a notice stands: new (needs attention, nobody marked it), read (needs attention, marked as read) or resolved (does not need it any more). */
 export type NoticeState = "new" | "read" | "resolved";
@@ -266,7 +270,7 @@ export interface Notice {
   kind: NoticeKind;
   /** error, warn or info: how bad it is. */
   severity: string;
-  /** The folder of a project and the name that its folder has, and the versions that it misses (kind project). */
+  /** The folder of a project and the name that its folder has (kind project), and the versions that are missing (kinds project and missing). */
   path?: string;
   name?: string;
   missing?: NoticeMissing[];
@@ -399,11 +403,21 @@ export interface Installer {
   error?: string;
 }
 
+/** Where the versions of an environment are installed: GET /api/storage. */
+export interface StorageFolder {
+  /** The folder that vfox installs into. */
+  path: string;
+  /** The folder that a move that was interrupted was going to, left out where none was; moving there again finishes it. */
+  pending?: string;
+}
+
 export interface Inventory {
   vfox: VfoxStatus;
   installed: Section<InstalledSdk>;
   registry: Section<RegistryEntry>;
   config: Section<ConfigEntry>;
+  /** What the computer does that the page cannot tell by trying it; a computer with an older vfox+ leaves it out. */
+  features?: string[];
 }
 
 export type TaskStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
@@ -428,6 +442,8 @@ export interface Task {
   hasFullLog: boolean;
   log: string[];
   createdAt?: string;
+  /** When the task ended, which a task that was cancelled while it ran says only once its process has. */
+  finishedAt?: string;
 }
 
 export interface WebState {
@@ -741,12 +757,13 @@ export async function copyText(s: string): Promise<void> {
   }
 }
 
-// The most snack bars that stay until they are dismissed; the oldest of more go.
+// The most snack bars that offer something or stay until they are dismissed; the oldest of more go, as on the desktop.
 const KEPT_SNACKS = 3;
 
 // The snackbar of the page. One that stays does so until the person dismisses it, with a button of its own, or takes its
 // action; the others go by themselves, and one that says what one of them that is shown says takes its place, so that the
-// many tasks of one action, such as links, do not fill the window. One whose action is about the environment that is shown
+// many tasks of one action, such as links, do not fill the window. No newer one takes the place of one that offers something
+// or stays, but the oldest of more than three of them goes. One whose action is about the environment that is shown
 // (`ofEnvironment`), which undoes what was done there, is not taken away so: two that read the same undo two things. What it
 // answers takes the snack bar away, for a page that has a newer one to say in its place (the last mark of the notices is the
 // one that can be undone).
@@ -754,7 +771,7 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
   const box = document.getElementById("snacks");
   if (!box) return () => {};
   if (!stays) {
-    for (const shown of box.querySelectorAll(".snack:not([data-stays]):not([data-environment])")) {
+    for (const shown of box.querySelectorAll(".snack:not([data-stays]):not([data-environment]):not(.leaving)")) {
       if (shown.querySelector("span")?.textContent === msg) shown.remove();
     }
   }
@@ -764,6 +781,7 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
   const text = document.createElement("span");
   text.textContent = msg;
   d.appendChild(text);
+  if (action || stays) d.dataset.kept = "";
   if (action) {
     const b = document.createElement("button");
     b.type = "button";
@@ -778,6 +796,7 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
   const dismiss = () => {
     if (!gone) {
       gone = true;
+      leaveCopy(d);
       d.remove();
     }
   };
@@ -793,12 +812,12 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
     d.appendChild(close);
   }
   box.appendChild(d);
-  if (stays) {
-    const kept = box.querySelectorAll(".snack[data-stays]");
+  if (action || stays) {
+    // Not the copy that plays the leaving of one that was closed (leaveCopy), which is none of those that are shown.
+    const kept = box.querySelectorAll(".snack[data-kept]:not(.leaving)");
     for (let i = 0; i < kept.length - KEPT_SNACKS; i++) kept[i].remove();
-  } else {
-    window.setTimeout(dismiss, action ? 8000 : 4000);
   }
+  if (!stays) window.setTimeout(dismiss, action ? 8000 : 4000);
   return dismiss;
 }
 
@@ -837,11 +856,12 @@ export function confirmDlg(title: string, body: string, okLabel: string, danger:
     const done = (v: boolean) => {
       dismissDialog = null;
       document.removeEventListener("keydown", keys);
+      leaveCopy(scrim);
       scrim.classList.remove("open");
       syncModality();
       ok.onclick = null;
       cancel.onclick = null;
-      scrim.onclick = null;
+      closeOnScrim(scrim, null);
       if (before?.isConnected) before.focus({ preventScroll: true });
       resolve(v);
     };
@@ -850,9 +870,7 @@ export function confirmDlg(title: string, body: string, okLabel: string, danger:
     ok.onclick = () => done(true);
     cancel.textContent = t("cancel");
     cancel.onclick = () => done(false);
-    scrim.onclick = (ev) => {
-      if (ev.target === scrim) done(false);
-    };
+    closeOnScrim(scrim, () => done(false));
     // Once the dialog is shown, which takes a moment.
     window.setTimeout(() => {
       if (dismissDialog && scrim.classList.contains("open")) cancel.focus({ preventScroll: true });

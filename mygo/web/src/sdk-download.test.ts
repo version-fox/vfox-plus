@@ -127,6 +127,22 @@ describe("the kinds of version in the view of the versions to download", () => {
     const shown = drawn(downloadView(java()));
     for (const label of ["全部", "带标签", "已安装"]) expect(shown).toContain(label);
   });
+
+  // A plugin that lists none at all was said to have none that matches, with a search that is empty.
+  it("are none at all where the plugin lists none, which is no search that matches nothing", () => {
+    const shown = drawn(downloadView(java({ versions: [] })));
+    expect(shown).toContain("The plugin lists no versions.");
+    expect(shown).not.toContain("No version matches.");
+  });
+
+  it("say which of the versions a project asks for and lacks", () => {
+    state.projects = {
+      projects: [{ path: "/work/api", name: "api", source: "added", loading: false, file: true, missing: 1, tools: [{ sdk: "java", required: "21.0.5", plugin: true }] }],
+      suggestions: [],
+    };
+    expect(drawn(downloadView(java()))).toContain("api needs it");
+    state.projects = null;
+  });
 });
 
 describe("the filter chips of the view", () => {
@@ -245,5 +261,23 @@ describe("the row of a version that installs", () => {
     state.tasks = [task({})];
     setLang("zh");
     expect(drawn(downloadView(java()))).toContain("aria-label=取消");
+  });
+
+  // A use or an uninstall of the version drew the row as one that installs, with a button that cancelled that task.
+  it("shows no progress for what does not install the version", () => {
+    state.tasks = [task({ operation: "use", version: "17.0.13", status: "queued" })];
+    const shown = drawn(downloadView(java()));
+    expect(shown).not.toContain("data-installing");
+    expect(shown).not.toContain("data-cancel-install");
+    expect(shown).toContain("data-installed=17.0.13");
+  });
+});
+
+describe("a version that is installed", () => {
+  it("says so on a button that does nothing, and the buttons of the others are named for their versions", () => {
+    const shown = drawn(downloadView(java()));
+    expect(shown).toContain("data-installed=17.0.13 disabled");
+    expect(shown).toContain("aria-label=Install: 21.0.5");
+    expect(shown).toContain("aria-label=More ways to install this version: 23.0.1");
   });
 });

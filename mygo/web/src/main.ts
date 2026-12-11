@@ -16,6 +16,7 @@
 
 import "./theme.css";
 import { render } from "lit-html";
+import type { Task } from "./api";
 import { initChrome, renderChrome } from "./chrome";
 import { loadInventory, loadNotices, loadProjects, loadTasks, loadTheme, onInventory, onTasks, outdate, refreshAll, sceneChanged } from "./data";
 import { renderDock, seenFailures } from "./dock";
@@ -26,6 +27,7 @@ import { installerChanged, reconcileInstaller, reconnectInstaller } from "./inst
 import { TWO_PANES, twoPanes } from "./layout";
 import { foldResolved, noticesPage, reconcileNotices } from "./notices";
 import { closeOverlays, renderSheet } from "./overlay";
+import { closePalette, renderPalette } from "./palette";
 import { foldNew, overviewPage, reconcileOverview } from "./overview";
 import { arrived, leaving } from "./page-focus";
 import { chosenLanguage } from "./page-language";
@@ -35,16 +37,18 @@ import { renderNow, setRenderer, update } from "./render";
 import { depthOf, destinationOf, isOver, routeHash, type Page, type Route } from "./route";
 import { navigate, startRouter } from "./router";
 import { forgetRows } from "./row-memory";
-import { eventEnvironment } from "./scope";
-import { updateDetail } from "./sdk-data";
+import { eventEnvironment, LOCAL } from "./scope";
+import { updatedPlugins, updateDetail } from "./sdk-data";
 import { sessionHolds } from "./session";
+import { initShortcuts } from "./shortcuts";
 import { forgetSettings, loadWeb, reconcileSettings, settingsChanged, settingsPage } from "./settings";
 import { reconcileSystem, renderSelectionBar, systemPage } from "./system";
 import { setLive, state } from "./state";
-import { followLogs, refreshOutputs, tasksPage, watchTasks } from "./tasks";
+import { dismissResults, followLogs, refreshOutputs, tasksPage, watchTasks } from "./tasks";
 import { followAppearance } from "./theme";
 import { reconcileToolchain, toolchainPage } from "./toolchain";
 import { takeOpening, transition, type Motion } from "./transition";
+import { isEnding } from "./version-model";
 
 const PAGES: Record<Page, () => unknown> = {
   overview: overviewPage,
@@ -81,6 +85,7 @@ function reconcile(): void {
     case "tasks":
       // Opening the list of the tasks shows every failure.
       seenFailures().see(state.tasks);
+      dismissResults();
       break;
   }
 }
@@ -103,6 +108,7 @@ function renderAll(): void {
   renderSelectionBar();
   renderDock();
   renderSheet();
+  renderPalette();
 }
 
 /** How the page changes from one route to another. */
@@ -155,8 +161,11 @@ function applyRoute(route: Route, back: boolean): void {
   started = true;
   // What is over the pages is about the page that was shown: a confirmation would act from another one.
   closeOverlays();
+  closePalette();
   // The lists that fold their rows away and grow them in do so for what changes while they are shown, not for the page that comes.
   forgetRows();
+  // The settings of the application change with no event to say so: the page reads them anew as it is opened.
+  if (route.page === "settings" && previous.page !== "settings") settingsChanged();
   // What has the focus is what opened the next page, which going back to this one gives the focus again.
   if (!first) leaving(previous, back);
   transition(
@@ -181,6 +190,8 @@ function applyRoute(route: Route, back: boolean): void {
 
 // The pages show another environment: they forget what they showed of the last one.
 function showEnvironment(): void {
+  // The palette lists what the environment before had.
+  closePalette();
   forgetSettings();
   forgetRows();
   // Its notices are others, which are listed from the top as the desktop does: the resolved ones folded, and the first few of
@@ -236,7 +247,7 @@ function connectEvents(): void {
     state.doctor.stale = true;
     settingsChanged();
     sceneChanged();
-    outdate("system");
+    outdate("system", "storage");
     void loadInventory();
   });
   es.addEventListener("system", (event) => {
@@ -263,7 +274,7 @@ function connectEvents(): void {
     state.doctor.stale = true;
     settingsChanged();
     sceneChanged();
-    outdate("system", "shells");
+    outdate("system", "shells", "storage");
     void loadInventory();
     void loadProjects();
   });
@@ -272,6 +283,13 @@ function connectEvents(): void {
     // The folders that the computer suggests are those of its development containers.
     void loadProjects();
   });
+  // The settings of the application changed, on the computer or on another device.
+  es.addEventListener("settings", () => {
+    // The findings that a person ignores are settings too, so the health is read again.
+    state.doctor.stale = true;
+    settingsChanged();
+    update();
+  });
   // The application says "web" when the colour of its scheme changed, too.
   es.addEventListener("web", () => {
     loadWeb();
@@ -279,6 +297,9 @@ function connectEvents(): void {
   });
   es.addEventListener("hello", () => {
     reconnectInstaller();
+    // What changed while the connection was lost, of which no event says: the settings, the port and the devices.
+    settingsChanged();
+    loadWeb();
     void loadTheme();
     void loadEnvironments().then(() => refreshAll());
   });
@@ -296,10 +317,20 @@ void loadTheme();
 restoreEnvironment();
 setRenderer(renderAll);
 initChrome();
+initShortcuts();
 initEnvironments(showEnvironment);
 onInventory(updateDetail);
+// The moves of the installed versions that were cancelled and have not ended.
+let movingBack: number[] = [];
 onTasks((tasks) => {
-  watchTasks(tasks);
+  const ended = watchTasks(tasks);
+  updatedPlugins(ended);
+  // A move of the installed versions that ended, well or not, changed what the settings say of their folder. A cancelled one
+  // says so before its process has put everything back, and the folder is read again once that has ended too.
+  const move = (task: Task) => task.operation === "migrate" && (task.environment || LOCAL) === state.environment;
+  const back = movingBack.filter((id) => !tasks.some((task) => task.id === id && isEnding(task)));
+  movingBack = tasks.filter((task) => move(task) && isEnding(task)).map((task) => task.id);
+  if (back.length || ended.some(move)) outdate("storage");
   refreshOutputs(tasks);
 });
 matchMedia(TWO_PANES).addEventListener("change", update);

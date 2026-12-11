@@ -182,6 +182,30 @@ describe("the section of what needs attention", () => {
     expect(section()).toContain('id="noticesAll"');
   });
 
+  it("has the first action filled and the others not, and the button that checks the health in its header", () => {
+    withNotices(system(2), found());
+    const markup = section();
+    expect(markup).toContain('class="btn primary" id="systemView"');
+    expect(markup).toContain('class="btn tonal" data-fix=flutter');
+    expect(markup).toContain('id="healthCheck"');
+    (bound(overviewPage(), 'id="healthCheck"', "@click=") as () => void)();
+    expect(loadDoctor).toHaveBeenCalled();
+  });
+
+  it("lists what the person ignores under what needs attention, folded, each with the way back", () => {
+    state.doctor.report = { ok: true, findings: [{ ...found().finding!, ignored: true, rule: "sdk.drift:flutter@3.47.7" }] };
+    withNotices(found());
+    let markup = section();
+    expect(rows(markup)).toBe(0);
+    expect(markup).toContain("1 ignored finding");
+    expect(markup).toContain('id="ignoredToggle" aria-expanded=false');
+    expect(markup).toContain("Stop ignoring");
+    expect(markup).toContain("flutter@3.47.7 changed");
+    (bound(overviewPage(), 'id="ignoredToggle"', "@click=") as () => void)();
+    markup = section();
+    expect(markup).toContain('id="ignoredToggle" aria-expanded=true');
+  });
+
   it("says that nothing needs attention where there is nothing, with the button that asks for the health again", () => {
     withNotices();
     const markup = section();

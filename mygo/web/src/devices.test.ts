@@ -168,6 +168,10 @@ describe("the group of the paired devices in the settings", () => {
     expect(shown).toContain(">Revoke<");
   });
 
+  it("names the button of each row for the device that it revokes", () => {
+    expect(drawn(devicesSection())).toContain("aria-label=Revoke: Browser · Firefox · Windows");
+  });
+
   it("says which of them is the connection of this page", () => {
     const shown = drawn(devicesSection());
     expect(shown.match(/This connection/g)).toHaveLength(1);

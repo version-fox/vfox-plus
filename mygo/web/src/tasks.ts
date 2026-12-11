@@ -18,7 +18,6 @@
 // what the page asks the application to do.
 
 import { html, nothing } from "lit-html";
-import { repeat } from "lit-html/directives/repeat.js";
 import { api, copyText, messageOf, showError, snack, type RunRequest, type Task } from "./api";
 import { loadTasks } from "./data";
 import { dockSays } from "./dock";
@@ -26,9 +25,12 @@ import { taskPlace } from "./environment-text";
 import { t, tf, tn } from "./i18n";
 import { update } from "./render";
 import { goBack, navigate } from "./router";
-import { state } from "./state";
+import { RowMemory } from "./row-memory";
+import { foldingList, rowClock } from "./rows";
+import { readOnlyIn, serverHas, state } from "./state";
 import { statusLine, taskTitle } from "./task-text";
-import { avatar, icon, pageHeader, spinner, stateBlock, wavy } from "./ui";
+import { avatar, icon, named, pageHeader, spinner, stateBlock, wavy } from "./ui";
+import { INSTALLS, versionTask } from "./version-model";
 
 export function isActive(task: Pick<Task, "status">): boolean {
   return task.status === "queued" || task.status === "running";
@@ -141,10 +143,6 @@ function outputView(task: Task, output: Output) {
       : nothing}
     ${log ? html`<pre class="log" tabindex="0" @scroll=${logScrolled}>${log}</pre>` : nothing}
     <div class="row">
-      ${isActive(task) ? html`<button type="button" class="btn danger" data-cancel=${task.id} @click=${() => cancelTask(task.id)}>${t("cancel")}</button>` : nothing}
-      ${task.status === "failed" || task.status === "cancelled"
-        ? html`<button type="button" class="btn" data-retry=${task.id} @click=${() => retryTask(task.id)}>${t("retry")}</button>`
-        : nothing}
       <span class="grow"></span>
       <button type="button" class="iconbtn sm" aria-label=${t("copy")} title=${t("copy")} @click=${() => copyText(log)}>${icon("content-copy", "sm")}</button>
     </div>
@@ -197,21 +195,41 @@ function leading(task: Task, place: number | undefined) {
   return html`<span class=${"tstatus " + task.status}>${icon(statusIcon(task.status))}</span>`;
 }
 
-/** A task as a row of a list, with its output when the row is open. */
+// What a row of a task ends with: the button that cancels one that waits or runs, or retries one that failed or was cancelled.
+function rowAction(task: Task, title: string) {
+  if (isActive(task)) {
+    return html`<button type="button" class="iconbtn sm taskact" data-cancel=${task.id} aria-label=${named(t("cancel"), title)} title=${t("cancel")}
+      @click=${() => cancelTask(task.id)}>${icon("close", "sm")}</button>`;
+  }
+  if (task.status !== "failed" && task.status !== "cancelled") return nothing;
+  // A vfox that is only read takes no task again.
+  if (readOnlyIn(task.environment || "local")) return nothing;
+  return html`<button type="button" class="iconbtn sm taskact" data-retry=${task.id} aria-label=${named(t("retry"), title)} title=${t("retry")}
+    @click=${() => retryTask(task.id)}>${icon("replay", "sm")}</button>`;
+}
+
+/** A task as a row of a list, with the button that cancels or retries it, and its output when the row is open. */
 export function taskRow(task: Task, place?: number) {
   const output = outputs.get(task.id);
   const line = statusLine(task, taskPlace(state.environments, task.environment));
-  return html`<button type="button" class="taskrow" data-open=${task.id} aria-expanded=${!!output} @click=${() => toggleOutput(task.id)}>
-      ${leading(task, place)}
-      <span class="grow">
-        <b>${taskTitle(task)}</b>
-        <span class=${task.status === "failed" ? "t-body muted failure" : "t-body muted"}>${line}</span>
-        ${task.status === "running" ? wavy(task.progress ?? null, taskTitle(task)) : nothing}
-      </span>
-      ${icon("keyboard-arrow-down", "sm muted turn")}
-    </button>
+  const title = taskTitle(task);
+  return html`<div class="taskline">
+      <button type="button" class="taskrow" data-open=${task.id} aria-expanded=${!!output} @click=${() => toggleOutput(task.id)}>
+        ${leading(task, place)}
+        <span class="grow">
+          <b>${title}</b>
+          <span class=${task.status === "failed" ? "t-body muted failure" : "t-body muted"}>${line}</span>
+          ${task.status === "running" ? wavy(task.progress ?? null, title) : nothing}
+        </span>
+        ${icon("keyboard-arrow-down", "sm muted turn")}
+      </button>
+      ${rowAction(task, title)}
+    </div>
     ${output ? outputView(task, output) : nothing}`;
 }
+
+// The rows of each list of tasks as they were drawn last, by the name of the list: those that go fold away.
+const taskRows = new Map<string, RowMemory<Task>>();
 
 /**
  * The list of the tasks, or of some of them, those that wait with their places in line, and at its end how many more are
@@ -224,7 +242,10 @@ export function taskList(tasks: Task[], id?: string, more = 0) {
         <span class="tstatus queued">${icon("hourglass-empty")}</span><span class="grow"><b>${tf("tasksMoreQueued", { n: more })}</b></span>${icon("chevron-right", "sm muted")}
       </button>`
     : nothing;
-  return html`<div class="list grouped tasklist" id=${id ?? "taskList"}>${repeat(tasks, (task) => task.id, (task) => taskRow(task, places.get(task.id)))}${rest}</div>`;
+  const name = id ?? "taskList";
+  let rows = taskRows.get(name);
+  if (!rows) taskRows.set(name, (rows = new RowMemory(rowClock)));
+  return html`<div class="list grouped tasklist" id=${name}>${foldingList(rows, tasks, (task) => String(task.id), (task) => taskRow(task, places.get(task.id)))}${rest}</div>`;
 }
 
 /** The list of all tasks, which a back button leaves to where it was opened from. */
@@ -254,11 +275,68 @@ export async function queueTask(request: RunRequest): Promise<string | null> {
   return null;
 }
 
+// The tasks that can be taken back, with what takes away the snack bar that offers it.
+const undoable = new Map<number, () => void>();
+
+/**
+ * Queues a task that can be taken back: it is done without a question, and a snack bar says what it does, with Undo. Where the
+ * task fails the offer goes with it, and where it succeeds it is not said done a second time. Undo gets the number of the task,
+ * which tells what was asked for since.
+ */
+export async function runUndoable(request: RunRequest, said: string, undo: (since: number | undefined) => void): Promise<boolean> {
+  const environment = state.environment;
+  let task: Task | null;
+  try {
+    task = (await api("/api/tasks", { method: "POST", body: JSON.stringify(request) })) as Task | null;
+  } catch (error) {
+    showError(messageOf(error));
+    return false;
+  }
+  // Another environment is shown by now, whose snack bars are its own.
+  if (environment === state.environment) {
+    const dismiss = snack(said, t("actionUndo"), () => undo(task?.id), false, true);
+    if (task?.id !== undefined) undoable.set(task.id, dismiss ?? (() => {}));
+  }
+  await loadTasks();
+  return true;
+}
+
+/**
+ * Whether a task that was asked for after the task `since` concerns the same thing, in the environment that is shown: it
+ * waits, runs or is done, and what takes the first back would write over it. One that failed or was cancelled changed
+ * nothing.
+ */
+export function askedSince(since: number | undefined, concerns: (task: Task) => boolean): boolean {
+  if (since === undefined) return false;
+  return state.tasks.some(
+    (task) => task.id > since && task.status !== "failed" && task.status !== "cancelled" && (task.environment || "local") === state.environment && concerns(task),
+  );
+}
+
 /** Queues a task; whether the application took it. A refusal is said in a message. The dock and the rows then show the task. */
 export async function runTask(request: RunRequest): Promise<boolean> {
   const refusal = await queueTask(request);
   if (refusal !== null) showError(refusal);
   return refusal === null;
+}
+
+/** A version that is missing: the plugin and the version as the file writes it. */
+interface Missing {
+  sdk: string;
+  required: string;
+}
+
+// The versions that no task installs in the environment that is shown.
+const notInstalling = (versions: Missing[]) => versions.filter((one) => !versionTask(state.tasks, state.environment, one.sdk, one.required, INSTALLS));
+
+/** Whether each of these versions is being installed in the environment that is shown. */
+export function installingAll(versions: Missing[]): boolean {
+  return versions.length > 0 && notInstalling(versions).length === 0;
+}
+
+/** Queues the installation of each of the versions that no task installs already. */
+export async function installVersions(versions: Missing[]): Promise<void> {
+  for (const one of notInstalling(versions)) await runTask({ operation: "install", sdk: one.sdk, version: one.required });
 }
 
 async function change(path: string, method: "POST" | "DELETE"): Promise<void> {
@@ -278,29 +356,83 @@ export function retryTask(id: number): Promise<void> {
   return change("/api/tasks/" + id + "/retry", "POST");
 }
 
-export function clearFinished(): Promise<void> {
-  return change("/api/tasks/finished", "DELETE");
+/**
+ * Forgets the finished tasks, which a snack bar says, with Undo that gives them back where the computer can: an older vfox+ has
+ * forgotten them for good.
+ */
+export async function clearFinished(): Promise<void> {
+  const count = state.tasks.filter((task) => !isActive(task)).length;
+  // The number of the clearing, which its Undo names: none from an older vfox+, which numbers none.
+  let clearing: number | undefined;
+  try {
+    clearing = ((await api("/api/tasks/finished", { method: "DELETE" })) as { clearing?: number } | null)?.clearing;
+  } catch (error) {
+    showError(messageOf(error));
+    await loadTasks();
+    return;
+  }
+  await loadTasks();
+  // 0 says that nothing was cleared, as where another device cleared the tasks first: there is nothing to say, and Undo would
+  // give back what that device cleared.
+  if (!count || clearing === 0) return;
+  const said = tn("tasksClearedOne", "tasksCleared", count);
+  if (serverHas("restoreClearedTasks")) snack(said, t("actionUndo"), () => void restoreCleared(clearing));
+  else snack(said);
+}
+
+// Puts back what the clearing of the number took, which nothing does where tasks were cleared again since, as from another
+// device: the page says so.
+async function restoreCleared(clearing: number | undefined): Promise<void> {
+  try {
+    const path = "/api/tasks/finished/restore" + (clearing ? "?clearing=" + clearing : "");
+    const answer = (await api(path, { method: "POST" })) as { restored?: number } | null;
+    if (answer?.restored === 0) snack(t("tasksNotRestored"));
+  } catch (error) {
+    showError(messageOf(error));
+  }
+  await loadTasks();
+}
+
+// What takes away the messages that say how tasks ended, which the list of the tasks says of each of them.
+let results: (() => void)[] = [];
+
+/** Takes away the messages that say how a task ended. */
+export function dismissResults(): void {
+  for (const dismiss of results) dismiss();
+  results = [];
 }
 
 /**
- * Says in a snack bar how the tasks that went on ended: a success, which goes by itself, unless the list of the tasks
- * shows it; a failure, which stays, unless the dock of the page says it. A cancellation, which the person asked for, is
- * not said.
+ * Says in a snack bar how the tasks that went on ended, and answers those that did: a success, which goes by itself; a
+ * failure, which stays, unless the dock of the page says it. Neither is said on the list of the tasks, which shows them all, and a
+ * cancellation, which the person asked for, never.
  *
  * A task that the list has for the first time, after the first list, was queued since the list before: it may have run and
  * ended in between, as the task of a vfox that fails at once does, so that no list showed it active. It went on as well.
  */
-export function watchTasks(tasks: Task[]): void {
+export function watchTasks(tasks: Task[]): Task[] {
+  const ended: Task[] = [];
   for (const task of tasks) {
     const previous = state.prevTasks[task.id] ?? (state.tasksLoaded ? "queued" : undefined);
-    if (!previous || !isActive({ status: previous }) || isActive(task) || task.status === "cancelled") continue;
+    if (!previous || !isActive({ status: previous }) || isActive(task)) continue;
+    ended.push(task);
+    const offered = undoable.get(task.id);
+    if (offered) {
+      undoable.delete(task.id);
+      // The snack bar that offers to take it back said what it does, and goes where it did not come to pass.
+      if (task.status === "succeeded") continue;
+      offered();
+    }
+    if (task.status === "cancelled" || state.route.page === "tasks") continue;
     const failed = task.status === "failed";
-    if (failed ? dockSays(tasks, task) : state.route.page === "tasks") continue;
+    if (failed && dockSays(tasks, task)) continue;
     const place = taskPlace(state.environments, task.environment);
     // What every interface says of a task that ended: what it was, as done or failed, and for a failure what vfox said, on the next line.
     const title = taskTitle(task);
     const message = failed ? [tf("taskFailedTitle", { title }), task.errorMessage].filter(Boolean).join("\n") : tf("taskSucceeded", { title });
-    snack((place ? place + ": " : "") + message, t("view"), () => navigate({ page: "tasks" }), failed);
+    const dismiss = snack((place ? place + ": " : "") + message, t("view"), () => navigate({ page: "tasks" }), failed);
+    if (dismiss) results.push(dismiss);
   }
   state.prevTasks = Object.fromEntries(tasks.map((task) => [task.id, task.status]));
+  return ended;
 }

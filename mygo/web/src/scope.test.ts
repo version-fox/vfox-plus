@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { eventEnvironment, LOCAL, scopedPath } from "./scope";
 
@@ -66,6 +67,20 @@ describe("scopedPath", () => {
     for (const environment of [LOCAL, box]) {
       expect(scopedPath("/api/tasks", "GET", environment)).toBe("/api/tasks?environment=all");
       expect(scopedPath("/api/tasks/finished", "DELETE", environment)).toBe("/api/tasks/finished?environment=all");
+      expect(scopedPath("/api/tasks/finished/restore", "POST", environment)).toBe("/api/tasks/finished/restore?environment=all");
+    }
+  });
+  // A call that the list of the page lacked went to the computer instead of the environment, and ignored a finding or read the
+  // folder of the versions there; the routes are those that the computer registers, so that a new one cannot be forgotten.
+  it("asks the environment for every call that the computer serves for each environment", () => {
+    const server = readFileSync(new URL("../../pair/environments.go", import.meta.url), "utf8");
+    const served = [...server.matchAll(/environment\.HandleFunc\("(\/api\/[^"]*)"/g)].map((match) => match[1]);
+    expect(served).toEqual(expect.arrayContaining(["/api/doctor/ignore", "/api/storage", "/api/sdks/", "/api/tasks/"]));
+    // "/api/" is the answer to what no environment has, and the routes of one task are asked of the computer, which finds it
+    // in any of them.
+    for (const route of served.filter((route) => route !== "/api/" && route !== "/api/tasks/")) {
+      const path = route.endsWith("/") ? route + "java/path" : route;
+      expect(scopedPath(path, "POST", box), path).toBe(under + path.slice("/api".length));
     }
   });
   it("leaves the computer's own calls", () => {

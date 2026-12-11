@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SPRINGS } from "./spring";
 import { cssRules, declarations } from "./style-sheet";
-import { lessMotion, springTime } from "./transition";
+import { leaveCopy, lessMotion, springTime } from "./transition";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -61,5 +61,58 @@ describe("less motion", () => {
       expect(lessMotion()).toBe(asks);
     }
     expect(asked).toEqual(["(prefers-reduced-motion: reduce)", "(prefers-reduced-motion: reduce)"]);
+  });
+});
+
+// Dialogs, sheets, menus and messages came with a spring and went at once.
+describe("the leaving of what is closed", () => {
+  const element = () => {
+    const field = { value: "typed" };
+    const copy = {
+      classList: { add: vi.fn() },
+      setAttribute: vi.fn(),
+      inert: false,
+      remove: vi.fn(),
+      querySelectorAll: () => [{ value: "" }],
+    };
+    const original = { isConnected: true, cloneNode: () => copy, after: vi.fn(), querySelectorAll: () => [field] };
+    return { original: original as unknown as HTMLElement, copy, field, after: original.after };
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("document", { documentElement: {} });
+    vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "200ms" }));
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("is a copy that takes no input, moves away and is gone after the time of its spring", () => {
+    const { original, copy, after } = element();
+    leaveCopy(original);
+    expect(after).toHaveBeenCalledWith(copy);
+    expect(copy.classList.add).toHaveBeenCalledWith("leaving");
+    expect([copy.inert, copy.setAttribute.mock.calls]).toEqual([true, [["aria-hidden", "true"]]]);
+    expect(copy.remove).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(200);
+    expect(copy.remove).toHaveBeenCalled();
+  });
+
+  it("is none for a person who asks for less motion", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const { original, after } = element();
+    leaveCopy(original);
+    expect(after).not.toHaveBeenCalled();
+  });
+});
+
+// The copy of a dialog that leaves is still open to the style sheet: the messages stayed at the top of a phone's screen,
+// over it, and jumped down once it was gone.
+describe("a copy that leaves", () => {
+  it("moves nothing else of the page: a rule for an open dialog or sheet leaves the copy out", () => {
+    const selectors = cssRules().flatMap((rule) => rule.selectors).filter((selector) => selector.includes(":has(.scrim.open"));
+    expect(selectors.length).toBeGreaterThan(0);
+    for (const selector of selectors) expect(selector).toContain(":has(.scrim.open:not(.leaving))");
   });
 });

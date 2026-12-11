@@ -17,7 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, showError, type WebState } from "./api";
 import { loadInventory } from "./data";
-import { bound, drawn } from "./fake-page";
+import { allBound, bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
 import { openMenu, openSheet, type MenuItem, type Sheet } from "./overlay";
 import { settingsPage, showPairing } from "./settings";
@@ -25,7 +25,7 @@ import { state } from "./state";
 
 vi.mock("./overlay", () => ({ openMenu: vi.fn(), openSheet: vi.fn() }));
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), showError: vi.fn() }));
-vi.mock("./data", () => ({ loadInventory: vi.fn(), refreshAll: vi.fn() }));
+vi.mock("./data", () => ({ loadInventory: vi.fn(), loadProjects: vi.fn(), loadStorage: vi.fn(), refreshAll: vi.fn() }));
 vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
 
 const web: WebState = {
@@ -81,7 +81,7 @@ describe("editing a key of the configuration of vfox", () => {
     vi.stubGlobal("prompt", vi.fn());
     (await edit("registry.address"))[0].onclick!();
     expect(prompt).not.toHaveBeenCalled();
-    expect(sheet().title()).toBe("registry.address");
+    expect(sheet().title()).toBe("Plugin registry");
     expect(bound(view(), 'id="configValue"', ".value=")).toBeDefined();
     type(" https://new.example ");
     await submit();
@@ -128,11 +128,38 @@ describe("pairing a phone", () => {
     expect(state.pairing).toBeNull();
   });
 
+  // The code takes the computer a moment: its dialog came over the page that the person had gone to meanwhile.
+  it("opens no dialog once the page is left", async () => {
+    let answer!: (value: unknown) => void;
+    vi.mocked(api).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    state.route = { page: "settings" };
+    const shown = showPairing();
+    state.route = { page: "overview" };
+    answer({ url: "https://192.168.1.20:8369/auth/connect/abc", svg: "<svg/>", host: "" });
+    await shown;
+    expect(openSheet).not.toHaveBeenCalled();
+    expect(state.pairing).toBeNull();
+  });
+
   it("opens no dialog where the computer makes no code", async () => {
     vi.mocked(api).mockRejectedValue(new ApiError("no address", 503));
     await showPairing();
     expect(openSheet).not.toHaveBeenCalled();
     expect(showError).toHaveBeenCalledWith("no address");
+  });
+});
+
+// The switch of the lightweight mode moved only once the computer had answered.
+describe("the lightweight mode", () => {
+  it("moves at once, and back where the computer refuses it", async () => {
+    let refuse!: (error: Error) => void;
+    vi.mocked(api).mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+    // The switch of the lightweight mode is the second of the page, after that of the other devices.
+    (allBound(settingsPage(), 'role="switch"', "@click=")[1] as () => void)();
+    expect(state.web!.lightweight).toBe(true);
+    refuse(new ApiError("no", 400));
+    await vi.waitFor(() => expect(state.web!.lightweight).toBe(false));
+    expect(showError).toHaveBeenCalledWith("no");
   });
 });
 
