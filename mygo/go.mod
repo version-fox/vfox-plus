@@ -37,7 +37,7 @@ require (
 	// The Windows calls that the standard syscall package lacks: the job
 	// objects that end the processes of a task, and the registry (BSD; same
 	// section of the architecture).
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
