@@ -22,7 +22,7 @@ require (
 	// The Windows calls of `vfxtool sign-msix`: the token for the elevation, the
 	// certificate store of the machine, the wait for the elevated copy (BSD-3-Clause;
 	// see docs/en/dev/architecture.md#dependencies).
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	// The parser of the coverage profiles for `vfxtool coverage` (BSD-3-Clause;
 	// same section).
 	golang.org/x/tools v0.53.0
