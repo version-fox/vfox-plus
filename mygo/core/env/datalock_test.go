@@ -153,21 +153,36 @@ func (m *dataMachine) start(t *testing.T, through transport, environment map[str
 	return process
 }
 
-// heldElsewhere reports whether probe cannot take its lock within a while, as a
-// vfox+ of the machine that asks for it finds.
+// heldElsewhere reports whether probe cannot take its lock within a short while,
+// as a vfox+ of the machine that asks for it finds. It is for a lock that is
+// expected to be held; stillHeld is for one that is expected to be free.
 func heldElsewhere(t *testing.T, probe *core.ProcessLock) bool {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	return !takenWithin(t, probe, 300*time.Millisecond)
+}
+
+// stillHeld reports whether a lock that should be free cannot be taken. It waits
+// longer than a busy machine takes to try: flock tries nothing once its context
+// has ended, so that a short wait would report a free lock as held.
+func stillHeld(t *testing.T, probe *core.ProcessLock) bool {
+	t.Helper()
+	return !takenWithin(t, probe, 5*time.Second)
+}
+
+// takenWithin reports whether probe takes its lock within wait, and gives it back.
+func takenWithin(t *testing.T, probe *core.ProcessLock, wait time.Duration) bool {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	err := probe.LockContext(ctx)
 	if err == nil {
 		probe.Unlock()
-		return false
+		return true
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
-	return true
+	return false
 }
 
 // wantNothingIn fails where the lock left anything in directory.
@@ -226,7 +241,7 @@ func TestTheWrapperHoldsTheLocksOfTheDataDirectoriesWhileVfoxRuns(t *testing.T) 
 				t.Errorf("folders that were not locked: %q", got)
 			}
 			for name, lock := range m.locks() {
-				if heldElsewhere(t, lock) {
+				if stillHeld(t, lock) {
 					t.Errorf("%s is still held after vfox", name)
 				}
 			}
@@ -262,7 +277,7 @@ func TestWhatVfoxLeavesRunningHoldsNoLock(t *testing.T) {
 					t.Fatalf("the %s task waits for a lock that the daemon of the first holds", task)
 				}
 				for name, lock := range m.locks() {
-					if heldElsewhere(t, lock) {
+					if stillHeld(t, lock) {
 						t.Fatalf("%s is held by what the %s task left running", name, task)
 					}
 				}
@@ -330,7 +345,7 @@ func TestCancellingATaskThatRunsEndsVfoxAndHoldsTheLocksUntilItEnded(t *testing.
 				t.Errorf("exit %d, output %q", code, output.String())
 			}
 			for name, lock := range m.locks() {
-				if heldElsewhere(t, lock) {
+				if stillHeld(t, lock) {
 					t.Errorf("%s is still held after vfox", name)
 				}
 			}
@@ -384,7 +399,7 @@ func TestCancellingATaskThatWaitsInsideLeavesNothingBehind(t *testing.T) {
 				t.Error("vfox ran after the task was cancelled")
 			}
 			for name, lock := range m.locks() {
-				if heldElsewhere(t, lock) {
+				if stillHeld(t, lock) {
 					t.Errorf("%s is still held after the cancelled task", name)
 				}
 			}
@@ -479,7 +494,7 @@ func TestTheWrapperLocksTheFoldersInTheOrderOfWhatTheyAre(t *testing.T) {
 			for _, lock := range []*core.ProcessLock{
 				core.NewDataDirectoryLock(second, false), core.NewSharedLock(filepath.Join(second, core.DataLockName)),
 			} {
-				if heldElsewhere(t, lock) {
+				if stillHeld(t, lock) {
 					t.Error("the task holds the second folder while it waits for the first")
 				}
 			}
