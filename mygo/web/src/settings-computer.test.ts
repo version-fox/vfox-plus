@@ -16,7 +16,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, showError } from "./api";
-import { allBound, bound, drawn, FakePage } from "./fake-page";
+import { allBound, bound, drawn, FakeElement, FakePage } from "./fake-page";
 import { setLang } from "./i18n";
 import { forgetSettings, reconcileSettings, settingsChanged, settingsPage } from "./settings";
 import { LOCAL } from "./scope";
@@ -170,6 +170,79 @@ describe("the vfox executable and the environment variables", () => {
     await vi.waitFor(() => expect(untilNext("vfoxRow")).toContain("<code>/usr/bin/vfox</code>"));
     expect(untilNext("envRow")).toContain("<code>A=1</code><code>FOO=bar</code>");
     expect(drawn(settingsPage())).not.toContain("data-reread");
+  });
+
+  // The loading indicator took the place of the button that was pressed, which dropped the focus of who pressed it with the
+  // keyboard to the top of the document.
+  describe("the button that reads them again", () => {
+    let page: FakePage;
+    let vfoxRow: FakeElement;
+    let retry: FakeElement;
+    const press = () => (bound(settingsPage(), "data-reread", "@click=") as () => void)();
+    const fail = () =>
+      vi.mocked(api).mockImplementation(async (path: string) => {
+        if (path === "/api/settings") throw new ApiError("The gateway cannot reach vfox+.", 502, "instanceUnreachable");
+        return {};
+      });
+    // The computer answers when the test says so.
+    const hold = () => {
+      let answer!: (value: unknown) => void;
+      vi.mocked(api).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      return (value: unknown) => answer(value);
+    };
+
+    beforeEach(async () => {
+      page = new FakePage();
+      vi.stubGlobal("document", page);
+      vfoxRow = page.element("vfoxRow");
+      vfoxRow.classes.add("item");
+      retry = page.element("", vfoxRow);
+      retry.setAttribute("data-reread", "");
+      fail();
+      await read();
+      retry.focus();
+    });
+
+    it("stays while they are read again, with the focus, and a press meanwhile asks nothing", async () => {
+      const answer = hold();
+      const asked = vi.mocked(api).mock.calls.length;
+      press();
+      press();
+      expect(vi.mocked(api).mock.calls).toHaveLength(asked + 1);
+      for (const id of ["vfoxRow", "envRow"]) {
+        expect(untilNext(id)).toContain("data-reread aria-disabled=true");
+        expect(untilNext(id)).toContain('role="progressbar"');
+      }
+      answer({ ...computer });
+      await vi.waitFor(() => expect(drawn(settingsPage())).not.toContain("data-reread"));
+    });
+
+    it("leaves the focus to its row as it goes, once they are read", async () => {
+      const answer = hold();
+      press();
+      answer({ ...computer });
+      await vi.waitFor(() => expect(page.activeElement).toBe(vfoxRow));
+      // A row is no stop of the Tab key, and takes the focus that the page gives it.
+      expect(vfoxRow.tabIndex).toBe(-1);
+    });
+
+    it("takes no focus that is elsewhere by then", async () => {
+      const elsewhere = page.element("langSeg");
+      const answer = hold();
+      press();
+      elsewhere.focus();
+      answer({ ...computer });
+      await vi.waitFor(() => expect(drawn(settingsPage())).not.toContain("data-reread"));
+      expect(page.activeElement).toBe(elsewhere);
+    });
+
+    it("can be pressed again where they cannot be read once more", async () => {
+      fail();
+      press();
+      await vi.waitFor(() => expect(untilNext("vfoxRow")).toContain("data-reread aria-disabled=false"));
+      expect(untilNext("vfoxRow")).toContain("The gateway cannot reach vfox+.");
+      expect(page.activeElement).toBe(retry);
+    });
   });
 
   it("stay as they were read where reading them again fails", async () => {

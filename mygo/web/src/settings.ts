@@ -30,7 +30,7 @@ import { chosenEnvironment } from "./environments";
 import { setLang, systemLang, t, tf, type Lang } from "./i18n";
 import { openMenu, openSheet } from "./overlay";
 import { rememberLanguage } from "./page-language";
-import { update } from "./render";
+import { renderNow, update } from "./render";
 import { LOCAL } from "./scope";
 import { vfoxConfig } from "./sdk-options";
 import { sessionEnded } from "./session";
@@ -49,6 +49,8 @@ interface Fields {
   /** Whether the path and the variables of the environment have been read, and why they could not be, where they were not. */
   read: boolean;
   problem: string;
+  /** Whether the button of a row that could not read them has them read again: it stays until they are, or are not. */
+  rereading: boolean;
   /** The language of the application, once it is read or chosen: none of the choices is pressed before. */
   language: string;
   /** The port as it is typed, until it is set. */
@@ -57,7 +59,7 @@ interface Fields {
   portProblem: string;
 }
 
-const fields: Fields = { vfoxExecutable: "", environment: "", read: false, problem: "", language: "", port: null, portProblem: "" };
+const fields: Fields = { vfoxExecutable: "", environment: "", read: false, problem: "", rereading: false, language: "", port: null, portProblem: "" };
 
 // Whether the settings are to be read again, for a change of them or of the environment.
 let stale = true;
@@ -73,6 +75,7 @@ export function forgetSettings(): void {
   fields.environment = "";
   fields.read = false;
   fields.problem = "";
+  fields.rereading = false;
   stale = true;
 }
 
@@ -87,7 +90,16 @@ async function loadSettings(): Promise<void> {
     fields.environment = formatEnvironmentLines(settings.extraEnvironment || {});
     fields.read = true;
     fields.problem = "";
-    update();
+    // The button that reads them again goes as they are read: where it has the focus, its row takes it.
+    const focused = document.activeElement as HTMLElement | null;
+    const row = focused?.matches("[data-reread]") ? focused.closest<HTMLElement>(".item") : null;
+    if (!row) {
+      update();
+      return;
+    }
+    renderNow();
+    row.tabIndex = -1;
+    row.focus({ preventScroll: true });
   } catch (error) {
     if (environment !== state.environment) return;
     // What was read before stays; where nothing was, the page says why, and not that there is none.
@@ -460,11 +472,17 @@ function computerRow(id: string, tile: unknown, title: string, value: unknown) {
   </div>`;
 }
 
-// Reads the settings again, after they could not be read.
-function readAgain(): void {
-  fields.problem = "";
+// Reads the settings again, after they could not be read; a press while they are read does nothing.
+async function readAgain(): Promise<void> {
+  if (fields.rereading) return;
+  const environment = state.environment;
+  fields.rereading = true;
   update();
-  void loadSettings();
+  await loadSettings();
+  // Another environment is shown by now, whose rows this press is none of.
+  if (environment !== state.environment) return;
+  fields.rereading = false;
+  update();
 }
 
 // What a setting that the computer changes holds, once the settings are read: until then, that they are being read, or why they
@@ -472,8 +490,9 @@ function readAgain(): void {
 function onceRead(value: () => unknown) {
   if (fields.read) return value();
   if (!fields.problem) return spinner(t("loading"), true);
-  return html`<span class="bad t-body">${fields.problem}</span>
-    <button type="button" class="btn tonal" data-reread @click=${readAgain}>${t("retry")}</button>`;
+  // The button stays while they are read again, and with it the focus of who pressed it.
+  return html`${fields.rereading ? spinner(t("loading"), true) : html`<span class="bad t-body">${fields.problem}</span>`}
+    <button type="button" class="btn tonal" data-reread aria-disabled=${fields.rereading} @click=${readAgain}>${t("retry")}</button>`;
 }
 
 // The path of vfox, or that the computer looks for vfox itself where none is chosen.

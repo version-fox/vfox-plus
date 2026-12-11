@@ -141,7 +141,8 @@ the overview) is the emphasized title L, 22 dp at weight 500 in `onSurface`, whe
 wrong or to be looked at, such as a finding that is an error or a warning or a project that misses versions, is the
 emphasized body L; that of a notice is the baseline. The web interface gives the titles of its rows the same roles
 (`mygo/web/src/theme.css`), a name in code at the size of its title, and a test of the gateway holds its style to the roles
-of the kit (`mygo/gateway/pages_design_test.go`).
+of the kit (`mygo/gateway/pages_design_test.go`): a rule that sets the size or the weight of a `<b>`, a `<code>` or an
+`<h2>`, or of a class that the templates give one, is listed there.
 
 The supporting text of an item of a list, the lines under its title, is body medium, 14 dp in a line of 20: `kit.ListItem` draws it
 so on the desktop and in the phone app, and the web interface gives it `.t-body` of `mygo/web/src/theme.css`, its body medium, which

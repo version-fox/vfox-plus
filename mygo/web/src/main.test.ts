@@ -18,8 +18,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { render } from "lit-html";
 import { confirmDlg } from "./api";
 import { loadNotices } from "./data";
+import { initEnvironments } from "./environments";
 import { computedStyle, FakeElement, overlaidPage } from "./fake-page";
-import { noticesPage, reconcileNotices } from "./notices";
+import { foldResolved, noticesPage, reconcileNotices } from "./notices";
+import { foldNew } from "./overview";
 import { openSheet, sheetOpen } from "./overlay";
 import { renderNow } from "./render";
 import type { Route } from "./route";
@@ -57,8 +59,8 @@ vi.mock("./environments", () => ({
 }));
 vi.mock("./installer", () => ({ installerChanged: vi.fn(), reconcileInstaller: vi.fn(), reconnectInstaller: vi.fn() }));
 vi.mock("./layout", () => ({ TWO_PANES: "(min-width: 840px)", twoPanes: () => true }));
-vi.mock("./notices", () => ({ noticesPage: vi.fn(), reconcileNotices: vi.fn() }));
-vi.mock("./overview", () => ({ overviewPage: vi.fn(), reconcileOverview: vi.fn() }));
+vi.mock("./notices", () => ({ foldResolved: vi.fn(), noticesPage: vi.fn(), reconcileNotices: vi.fn() }));
+vi.mock("./overview", () => ({ foldNew: vi.fn(), overviewPage: vi.fn(), reconcileOverview: vi.fn() }));
 vi.mock("./projects", () => ({ projectsPage: vi.fn(), reconcileProjects: vi.fn() }));
 vi.mock("./registry", () => ({ registryPage: vi.fn() }));
 vi.mock("./render", () => ({ renderNow: vi.fn(), setRenderer: vi.fn((draw: () => void) => (drawing.draw = draw)), update: vi.fn() }));
@@ -99,6 +101,8 @@ let details: FakeElement & { getBoundingClientRect(): { top: number }; scrollInt
 const retries: (() => void)[] = [];
 
 const go = (route: Route, back = false) => router.apply(route, back);
+// What the page does as it comes to show another environment, which it hands to the module of the environments.
+let showEnvironment: () => void;
 const toolchain = (sdk: string | null): Route => ({ page: "toolchain", sdk, download: false });
 
 beforeAll(async () => {
@@ -118,10 +122,20 @@ beforeAll(async () => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   vi.stubGlobal("EventSource", FakeEventSource);
   await import("./main");
+  showEnvironment = vi.mocked(initEnvironments).mock.calls[0][0];
   go(toolchain("nodejs"));
 });
 
 afterAll(() => vi.unstubAllGlobals());
+
+describe("another environment that the pages show", () => {
+  // The desktop lists the notices of each environment from the top, and the web interface kept what the person had unfolded.
+  it("lists its notices from the top: the resolved ones folded, and the first of the new ones", () => {
+    showEnvironment();
+    expect(foldResolved).toHaveBeenCalledTimes(1);
+    expect(foldNew).toHaveBeenCalledTimes(1);
+  });
+});
 
 // Back left a confirmation open over the page that it went back to, where its OK still uninstalled the version.
 describe("a change of page", () => {

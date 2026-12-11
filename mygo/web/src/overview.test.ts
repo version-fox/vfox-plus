@@ -20,7 +20,7 @@ import { loadDoctor, loadNotices } from "./data";
 import { bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
 import { answerOf, asRead, asResolved, found, NOW, project, system } from "./notice-fixtures";
-import { overviewPage, reconcileOverview } from "./overview";
+import { foldNew, overviewPage, reconcileOverview } from "./overview";
 import { forgetRows } from "./row-memory";
 import { emptyDoctor, emptyNotices, forgetEnvironmentData, state } from "./state";
 
@@ -146,6 +146,17 @@ describe("the section of what needs attention", () => {
     expect(markup).toContain("Show fewer");
     (bound(overviewPage(), 'id="findingsAll"', "@click=") as () => void)();
     expect(rows(section())).toBe(5);
+  });
+
+  // As on the desktop, whose notices of each environment are listed from the top: what the person listed of one is not listed of
+  // another.
+  it("lists the first five again as another environment comes to be shown, whatever the person listed before", () => {
+    withNotices(...manyNew(7));
+    (bound(overviewPage(), 'id="findingsAll"', "@click=") as () => void)();
+    expect(rows(section())).toBe(7);
+    foldNew();
+    expect(rows(section())).toBe(5);
+    expect(section()).toContain('id="findingsAll" aria-expanded=false');
   });
 
   it("has no button for the rest where five or fewer are new, and lists the first five again once few are", () => {

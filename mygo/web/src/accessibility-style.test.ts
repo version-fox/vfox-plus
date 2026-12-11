@@ -129,7 +129,7 @@ describe("the page in forced colours", () => {
   // What was chosen in a list or a menu was told by its fill alone: the row whose details were shown beside its list read as the
   // others.
   it("draws a bar of Highlight at the start of the row chosen of a list, and of the entry chosen of a menu", () => {
-    const chosen = ['.list .item[aria-current="true"]', ".list .item.linkrow.selected", ".menu button[aria-checked=true]"];
+    const chosen = ['.list .item[aria-current="true"]', ".list .item.linkrow.selected", ".envlist .envitem.chosen", ".menu button[aria-checked=true]"];
     for (const selector of chosen) {
       // Each of them is marked by a fill.
       expect(of(selector).background, selector).toBeDefined();
@@ -141,6 +141,9 @@ describe("the page in forced colours", () => {
     // The bar takes its room from the padding, so that nothing moves as another is chosen.
     expect(of(".list .item").padding).toBe("var(--pad-y) var(--pad-x)");
     expect(forced(".list .item.linkrow.selected")["padding-inline-start"]).toBe("calc(var(--pad-x) - 4px)");
+    // An environment is chosen by the button of its row, which has the padding.
+    expect(of(".envpick").padding).toBe("12px 4px 12px 16px");
+    expect(forced(".envlist .envitem.chosen .envpick")["padding-inline-start"]).toBe("12px");
     expect(of(".menu button").padding).toBe("10px 16px");
     expect(forced(".menu button[aria-checked=true]")["padding-inline-start"]).toBe("12px");
     // A menu cuts off what is outside its entries as it scrolls, the ring of their focus among it.

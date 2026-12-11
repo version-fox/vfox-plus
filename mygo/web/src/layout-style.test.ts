@@ -107,6 +107,17 @@ describe("the style sheet", () => {
     }
   });
 
+  // A name without a place to break, as of a folder, a host or a version that was linked, ran out of its row, its card or its
+  // state on a phone, and the page scrolled sideways: the titles of the states cut off its start.
+  it("breaks a long name rather than let it run out of its row, its card or its state", () => {
+    const holding = [".list .item .grow", ".pcard .lead .names", ".state h2", ".taskrow b", ".dialog h2", ".detailhead h2", ".envname"];
+    for (const selector of holding) {
+      expect(of(selector)["overflow-wrap"], selector).toBe("anywhere");
+    }
+    // The title of a state is centred in it, and no wider than it.
+    expect(of(".state h2")["max-width"]).toBe("100%");
+  });
+
   it("scrolls a menu that is taller than its room, without scrolling the page behind", () => {
     expect(of(".menu")).toMatchObject({ overflow: "hidden auto", "overscroll-behavior": "contain" });
   });

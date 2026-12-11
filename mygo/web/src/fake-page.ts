@@ -118,10 +118,19 @@ export class FakeElement {
     return this.shown ? [{}] : [];
   }
 
-  /** The element or the one that holds it that is inert, which is all that the code under test asks for. */
+  /** Whether the selector matches it: `[inert]`, another attribute such as `[data-x]`, or a class, which are all that the code under test asks for. */
+  matches(selector: string): boolean {
+    if (selector === "[inert]") return this.inert;
+    const attribute = /^\[([\w-]+)\]$/.exec(selector)?.[1];
+    if (attribute) return this.attributes.has(attribute);
+    const name = /^\.([\w-]+)$/.exec(selector)?.[1];
+    if (name) return this.classes.has(name);
+    throw new Error("the fake page knows no selector " + selector);
+  }
+
+  /** It, or the nearest element that holds it, that the selector matches (see matches). */
   closest(selector: string): FakeElement | null {
-    if (selector !== "[inert]") throw new Error("closest of the fake page knows [inert] only, not " + selector);
-    for (let at: FakeElement | null = this; at; at = at.parentElement) if (at.inert) return at;
+    for (let at: FakeElement | null = this; at; at = at.parentElement) if (at.matches(selector)) return at;
     return null;
   }
 

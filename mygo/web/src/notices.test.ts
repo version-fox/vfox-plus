@@ -20,7 +20,7 @@ import { allBound, bound, drawn } from "./fake-page";
 import { loadDoctor, loadSystem } from "./data";
 import { openFinding } from "./findings";
 import { setLang } from "./i18n";
-import { adjacent, giveFocusBack, landing, markAllButton, markButton, noticeRow, noticesPage, reconcileNotices } from "./notices";
+import { adjacent, foldResolved, giveFocusBack, landing, markAllButton, markButton, noticeRow, noticesPage, reconcileNotices } from "./notices";
 import { markAllRead, markNotices } from "./notices-actions";
 import { answerOf, asRead, asResolved, found, NOW, project, system } from "./notice-fixtures";
 import { openProject } from "./project-actions";
@@ -349,8 +349,9 @@ describe("the page of the notices", () => {
     expect(alone).toContain("These no longer need attention");
   });
 
-  // As on the desktop: who opened a resolved finding comes back to its row, which a group that folded again would hide.
-  it("opens the resolved ones by a press on their title, and keeps them open as the page is left, in that environment", () => {
+  // As on the desktop: who opened a resolved finding comes back to its row, which a group that folded again would hide, and
+  // another environment, whose notices are others, lists them folded.
+  it("opens the resolved ones by a press on their title, and keeps them open as the page is left, until another environment", () => {
     withNotices(project("a"), asResolved(found()));
     const toggle = () => bound(noticesPage(), 'id="noticesResolvedToggle"', "@click=") as () => void;
     toggle()();
@@ -362,13 +363,11 @@ describe("the page of the notices", () => {
     reconcileNotices();
     state.route = { page: "notices" };
     expect(page()).toContain('class=fold open id="noticesResolvedList"');
-    // Another environment has notices of its own, which it lists folded.
-    state.environment = "wsl:Ubuntu";
-    try {
-      expect(page()).toContain('class=fold id="noticesResolvedList"');
-    } finally {
-      state.environment = "local";
-    }
+    // The pages come to show another environment.
+    foldResolved();
+    expect(page()).toContain('class=fold id="noticesResolvedList"');
+    toggle()();
+    expect(page()).toContain('class=fold open id="noticesResolvedList"');
     toggle()();
     expect(page()).toContain('class=fold id="noticesResolvedList"');
   });

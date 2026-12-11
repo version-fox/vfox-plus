@@ -24,9 +24,9 @@ import { chosenEnvironment, chosenVfox, initEnvironments, loadEnvironments, rend
 import { setLang, systemLang } from "./i18n";
 import { installerChanged, reconcileInstaller, reconnectInstaller } from "./installer";
 import { TWO_PANES, twoPanes } from "./layout";
-import { noticesPage, reconcileNotices } from "./notices";
+import { foldResolved, noticesPage, reconcileNotices } from "./notices";
 import { closeOverlays, renderSheet } from "./overlay";
-import { overviewPage, reconcileOverview } from "./overview";
+import { foldNew, overviewPage, reconcileOverview } from "./overview";
 import { arrived, leaving } from "./page-focus";
 import { chosenLanguage } from "./page-language";
 import { projectsPage, reconcileProjects } from "./projects";
@@ -183,6 +183,10 @@ function applyRoute(route: Route, back: boolean): void {
 function showEnvironment(): void {
   forgetSettings();
   forgetRows();
+  // Its notices are others, which are listed from the top as the desktop does: the resolved ones folded, and the first few of
+  // the new ones on the overview.
+  foldResolved();
+  foldNew();
   const route = state.route;
   if (route.page === "projects" && route.project !== null) navigate({ page: "projects", project: null }, { replace: true });
   else if (route.page === "toolchain" && route.sdk !== null) navigate({ page: "toolchain", sdk: null, download: false }, { replace: true });

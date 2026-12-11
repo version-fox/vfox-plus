@@ -305,14 +305,173 @@ func TestTheIconsOfTheWebInterfaceAreThoseOfTheIconSet(t *testing.T) {
 	}
 }
 
+// styleRule is a rule of a style sheet: the conditions of the @media blocks around it, empty at the top, its selectors and
+// its declarations.
+type styleRule struct {
+	media                   string
+	selectors, declarations []string
+}
+
+// styleRules reads the rules of a style sheet that has no comments, in their order, without the frames of its animations.
+func styleRules(css string) []styleRule {
+	// A block that holds rules: the conditions around them, and whether it is one of keyframes.
+	type block struct {
+		media  string
+		frames bool
+	}
+	var rules []styleRule
+	around, from, quote := []block{{}}, 0, byte(0)
+	for i := 0; i < len(css); i++ {
+		switch c := css[i]; {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '{':
+			head, outer := strings.TrimSpace(css[from:i]), around[len(around)-1]
+			if strings.HasPrefix(head, "@") {
+				around = append(around, block{strings.TrimSpace(outer.media + " " + head), outer.frames || strings.HasPrefix(head, "@keyframes")})
+			} else {
+				end := i + strings.IndexByte(css[i:], '}')
+				if !outer.frames {
+					rules = append(rules, styleRule{outer.media, splitOutside(head, ','), splitOutside(css[i+1:end], ';')})
+				}
+				i = end
+			}
+			from = i + 1
+		case c == '}':
+			around, from = around[:len(around)-1], i+1
+		}
+	}
+	return rules
+}
+
+// splitOutside splits text at the separator where it is not in parentheses, brackets or quotes, without the empty parts.
+func splitOutside(text string, separator byte) []string {
+	var parts []string
+	add := func(part string) {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
+		}
+	}
+	depth, from, quote := 0, 0, byte(0)
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '(' || c == '[':
+			depth++
+		case c == ')' || c == ']':
+			depth--
+		case c == separator && depth == 0:
+			add(text[from:i])
+			from = i + 1
+		}
+	}
+	add(text[from:])
+	return parts
+}
+
+// declared is the last value that the rules give the property, as the cascade does with rules of one selector.
+func declared(rules []styleRule, property string) string {
+	value := ""
+	for _, rule := range rules {
+		for _, declaration := range rule.declarations {
+			if name, said, ok := strings.Cut(declaration, ":"); ok && strings.TrimSpace(name) == property {
+				value = strings.TrimSpace(said)
+			}
+		}
+	}
+	return value
+}
+
+var (
+	elementName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9-]*`)
+	classNames  = regexp.MustCompile(`\.([a-zA-Z_][a-zA-Z0-9_-]*)`)
+	negations   = regexp.MustCompile(`:not\([^)]*\)`)
+	anyOf       = regexp.MustCompile(`:(?:is|where)\(([^)]*)\)`)
+)
+
+// canStyle reports whether a rule of the selector can style one of the elements, or one that has one of the classes.
+func canStyle(selector string, elements []string, classes map[string]bool) bool {
+	// What the rule styles is named by the last compound of the selector: "b" of ".list .item>b".
+	from, depth := 0, 0
+	for i := range len(selector) {
+		switch selector[i] {
+		case '(', '[':
+			depth++
+		case ')', ']':
+			depth--
+		case ' ', '>', '+', '~', '\t', '\n':
+			if depth == 0 {
+				from = i + 1
+			}
+		}
+	}
+	compound := selector[from:]
+	if strings.Contains(compound, "::") {
+		return false // a part that the element draws itself
+	}
+	if name := elementName.FindString(compound); name != "" {
+		return slices.Contains(elements, name)
+	}
+	for _, list := range anyOf.FindAllStringSubmatch(compound, -1) {
+		for _, one := range splitOutside(list[1], ',') {
+			if slices.Contains(elements, elementName.FindString(one)) {
+				return true
+			}
+		}
+	}
+	named := classNames.FindAllStringSubmatch(negations.ReplaceAllString(compound, ""), -1)
+	// By an attribute, a state or nothing, it can be any element.
+	return len(named) == 0 || slices.ContainsFunc(named, func(class []string) bool { return classes[class[1]] })
+}
+
+// classesOfTheTemplates are the classes that the templates of the web interface give the elements. A class that a template
+// computes cannot be read, and fails the test.
+func classesOfTheTemplates(t *testing.T, elements []string) map[string]bool {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("..", "web", "src", "*.ts"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("the templates of the web interface are not there: %v", err)
+	}
+	attribute := regexp.MustCompile(`<(?:` + strings.Join(elements, "|") + `)\b[^<]*?\sclass=(?:"([^"]*)"|(\$\{))`)
+	classes := map[string]bool{}
+	for _, file := range files {
+		if strings.HasSuffix(file, ".test.ts") {
+			continue
+		}
+		data, err := os.ReadFile(file) //nolint:gosec // The sources of the web interface.
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range attribute.FindAllStringSubmatch(string(data), -1) {
+			if m[2] != "" || strings.Contains(m[1], "${") {
+				t.Errorf("%s computes the class of a title, which this test cannot read: %s", file, m[0])
+			}
+			for _, class := range strings.Fields(m[1]) {
+				classes[class] = true
+			}
+		}
+	}
+	return classes
+}
+
 // The web interface draws its text in the roles of the type scale in which the desktop draws it: each rule of its style
-// here has the size and the weight of its role of the kit.
+// here has the size and the weight of its role of the kit, and no other rule sets those of a title.
 func TestTheTextOfTheWebInterfaceIsInTheRolesOfTheDesktop(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "web", "src", "theme.css"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	css := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(data), "")
+	sheet := styleRules(cssComment.ReplaceAllString(string(data), ""))
+	var known []string
 	for _, part := range []struct {
 		selector     string
 		role         kit.TextStyle
@@ -326,6 +485,7 @@ func TestTheTextOfTheWebInterfaceIsInTheRolesOfTheDesktop(t *testing.T) {
 		{".version .titleline code,.vrow .titleline code", kit.Type(kit.BodyLarge), true, false},
 		{".item>.grow>code:first-child", kit.Type(kit.BodyLarge), true, false},
 		{".version.inuse .titleline code", kit.Emph(kit.BodyLarge), false, true},
+		{".envpick .envname", kit.Type(kit.BodyLarge), true, false},
 		{".t-label-l", kit.Type(kit.LabelLarge), true, true},
 		{".sectionlabel", kit.Type(kit.TitleSmall), true, true},
 		{".grouphead .sectiontitle", kit.Emph(kit.TitleLarge), true, true},
@@ -333,31 +493,63 @@ func TestTheTextOfTheWebInterfaceIsInTheRolesOfTheDesktop(t *testing.T) {
 		{".dialog h2", kit.Type(kit.HeadlineSmall), true, true},
 		{".dialog h2.sectionlabel", kit.Type(kit.TitleSmall), true, true},
 	} {
-		rules := regexp.MustCompile(`(?m)^\s*`+regexp.QuoteMeta(part.selector)+`\{([^}]*)\}`).FindAllStringSubmatch(css, -1)
+		known = append(known, part.selector)
+		var rules []styleRule
+		for _, rule := range sheet {
+			if rule.media == "" && strings.Join(rule.selectors, ",") == part.selector {
+				rules = append(rules, rule)
+			}
+		}
 		if rules == nil {
 			t.Errorf("theme.css has no rule %q", part.selector)
 			continue
 		}
-		// The last declaration of a property wins, as in the cascade of rules of one selector.
-		declared := func(property string) string {
-			value := ""
-			for _, rule := range rules {
-				for _, m := range regexp.MustCompile(`(?:^|;)\s*`+property+`:([^;]+)`).FindAllStringSubmatch(rule[1], -1) {
-					value = strings.TrimSpace(m[1])
-				}
-			}
-			return value
-		}
 		if part.size {
-			rem, err := strconv.ParseFloat(strings.TrimSuffix(declared("font-size"), "rem"), 64)
+			size := declared(rules, "font-size")
+			rem, err := strconv.ParseFloat(strings.TrimSuffix(size, "rem"), 64)
 			if err != nil || float32(rem*16) != part.role.Size {
-				t.Errorf("%q draws its text at %q, want %g dp", part.selector, declared("font-size"), part.role.Size)
+				t.Errorf("%q draws its text at %q, want %g dp", part.selector, size, part.role.Size)
 			}
 		}
 		if part.weight {
-			if weight := declared("font-weight"); weight != strconv.Itoa(part.role.Weight) {
+			if weight := declared(rules, "font-weight"); weight != strconv.Itoa(part.role.Weight) {
 				t.Errorf("%q draws its text at the weight %q, want %d", part.selector, weight, part.role.Weight)
 			}
+		}
+	}
+
+	// A more specific rule must not take a title out of its role: every rule that sets the font of a <b>, a <code> or an <h2>,
+	// by its element or by a class that a template gives one, is one of those above or of these.
+	others := []string{
+		"code",       // the size of code
+		".t-title-l", // the title of the details
+		".item b code,.rowopen b code,.pcard b code", // a name in code in the size of its title
+		".t-title-l code",                    // the name of a plugin there
+		".detailhead code.path",              // the path under it
+		".pcard .lead .names .muted",         // the source under the name of a plugin, a span
+		".docktitle",                         // the title in the dock of the tasks, body medium
+		".envswitch .envname",                // the environment in the switcher of the rail, which is narrow
+		".rail.expanded .envswitch .envname", // and in that of the open rail
+		".envstrip .envname",                 // the environment in the strip of a phone
+	}
+	elements := []string{"b", "code", "h2"}
+	classes := classesOfTheTemplates(t, elements)
+	var found []string
+	for _, rule := range sheet {
+		one := []styleRule{rule}
+		if declared(one, "font")+declared(one, "font-size")+declared(one, "font-weight") == "" ||
+			!slices.ContainsFunc(rule.selectors, func(selector string) bool { return canStyle(selector, elements, classes) }) {
+			continue
+		}
+		key := strings.TrimSpace(rule.media + " " + strings.Join(rule.selectors, ","))
+		found = append(found, key)
+		if !slices.Contains(known, key) && !slices.Contains(others, key) {
+			t.Errorf("theme.css sets the font of a title by %q: give it its role above, or list it with what it styles", key)
+		}
+	}
+	for _, selector := range others {
+		if !slices.Contains(found, selector) {
+			t.Errorf("theme.css has no rule %q that sets a font", selector)
 		}
 	}
 }

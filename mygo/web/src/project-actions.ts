@@ -92,7 +92,12 @@ export async function requestProject(path: string): Promise<string | null> {
     projects = (await api("/api/projects", { method: "POST", body: JSON.stringify({ path }) })) as Projects;
   } catch (error) {
     await loadProjects();
-    return messageOf(error);
+    // The computer added it and could not write the settings that say so: it is there all the same, as the desktop says it, so
+    // what failed is said and it is opened.
+    if (!(error instanceof ApiError && error.code === "settingsNotSaved")) return messageOf(error);
+    showError(messageOf(error));
+    if (environment === state.environment) openProject(path);
+    return null;
   }
   // The computer took it. Another environment is shown by now: its projects are none of this answer's.
   if (environment !== state.environment) return null;

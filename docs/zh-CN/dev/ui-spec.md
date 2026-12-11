@@ -165,7 +165,8 @@ vfox+ 设置中填写，手机不修改它。它只向可用的 vfox 询问健�
   每一项的末尾都是图标按钮 `noticesMarkRead`（图标 `markRead`，给辅助技术的名称是写明所指通知的 `noticesMarkReadNamed`），把该通知标为已读：这一项立刻
   离开这一分区，并有一条带 `actionUndo` 的提示条说 `noticesMarkedRead`，撤销就让它重新变为未读。事先不问。页眉除了 `doctorCheck` 按钮外，
   有两条或更多未读时还有图标按钮 `noticesMarkAllRead`（图标 `markAllRead`），一次把所有未读的标为已读，只出一条提示条（`noticesMarkedRead` 带个数），
-  以及文字按钮 `noticesAll`，它打开[通知页](#通知)。未读超过五条时，下面的按钮 `noticesShowAll` 列出全部，`findingsShowFewer` 收回前五条。
+  以及文字按钮 `noticesAll`，它打开[通知页](#通知)。未读超过五条时，下面的按钮 `noticesShowAll` 列出全部，`findingsShowFewer` 收回前五条；
+  换一个运行环境后只列前五条。
   没有未读通知时是一项说明原因的内容：`noticesNothing`，或在标为已读的通知仍需处理时说 `noticesNothingNew`，并带 `doctorCheck`。
   有两项不是通知：第一次询问 vfox 的健康状况时，带进度指示的 `doctorCheck`；询问失败时，其消息与 `doctorCheck`。桌面端在通知的来源还没说之前，
   不说没有需要处理的事项：这一项显示 `loading`；某个来源读不到时显示 `noticesLoadError`、其消息与 `actionRetry`。
@@ -275,8 +276,8 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
   中尚未列出的项目文件夹，各带 `projectsAddSuggestion`。容器没有建议。
 - **空**：花形上的 `projectsEmptyTitle` / `projectsEmptyBody` 配 `projectsAdd`，下方是建议。
 - **详情**：方块标记、名称、路径（可选中、等宽）、刷新按钮；手动添加的项目有菜单 `projectsRemove`（文件保留），点它不问：提示条说 `projectsRemoved` 并带 `actionUndo`，撤销就把项目放回来（电脑把它记十分钟，所以
-  手机和网页界面也能撤销）。电脑无法保存设置时项目仍已移除，网页界面照样提供撤销；它能同时显示多条提示条，所以另有项目同名时，
-  用文件夹路径称呼要移除的项目。安装能补上
+  手机和网页界面也能撤销）。电脑无法保存设置时项目仍已移除，网页界面照样提供撤销；撤销后照样打开项目，并说明为何没能保存。它能同时显示
+  多条提示条，所以另有项目同名时，用文件夹路径称呼要移除的项目。安装能补上
   缺失时，填充按钮 `projectsInstallMissing` 为每个这样的工具排队 `vfox install --yes <插件>@<版本>`；缺的插件 vfox 会自己添加。
   不可交给 vfox 的工具（如版本是路径，见 [CLI 契约](vfox-cli-contract.md#进程)）从不安装：该项显示
   `projectsRefusedPath` 或 `projectsRefusedName`，不提供任何可运行的操作，`projectsInstallMissing` 与总览也不计入它。
@@ -534,7 +535,7 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 每组有标题与通知个数，后两组的标题下有说明（`noticesNoteRead`、`noticesNoteResolved`），各自是一个分段列表。没有通知的组不出现。
 **已解决的在别的组存在时折叠在它的标题下**，像未安装的 shell 那样（点按标题展开，箭头转动），单独存在时则是展开的：该做的事在前，
 历史在后，点一下就能看到。桌面端与网页界面里，展开过的组在离开页面后仍然展开，从某条通知打开的内容返回时能回到它那一行；
-切换运行环境后重新折叠。
+选择另一个运行环境后重新折叠，切回来时也是折叠的。
 
 一条通知是一行，同总览里的那样，已读或已解决的更安静（不用错误配色；已解决的带 `succeeded` 标记）：所讲之物的头像或方块标记、`pages.Title`
 （`overviewMissing`、`systemOverview`、检查结果的说明），下面一行是它说的内容（缺的版本、检查结果有多严重）与从何时起：`noticesSeen`、
@@ -603,7 +604,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   网页界面与手机端 App 显示所显示环境的可执行文件与变量，但两者都不修改：电脑拒绝其他设备修改它们（`changeOnComputer`，见
   [远程协议](remote-protocol.md#概念)）。网页界面用等宽字体显示路径，未指定时显示 `vfoxExecutableDetected`；变量每行一个
   `KEY=value`，按名称排序，没有时显示 `extraEnvNone`；每一项下面都有 `changeOnComputer`（*请在电脑上修改。*），字号与页面正文相同。
-  网页界面在读到设置之前说明正在读取，读取失败时说明原因并给出 `actionRetry`：还没读到的内容不会被说成没有。
+  网页界面在读到设置之前说明正在读取，读取失败时说明原因并给出 `actionRetry`：还没读到的内容不会被说成没有。重新读取期间按钮保留，
+  键盘焦点也留在上面；读到后按钮消失，焦点移到它所在的行。
 - **vfox 配置**：[CLI 契约](vfox-cli-contract.md#配置)每键一编辑器——布尔开关（含
   `diagnostics.onUse`）、`legacyVersionFile.strategy` 与 `path.mode` 菜单（`pathModeLegacy`、
   `pathModeBaseline`、`pathModeAggressive`）、其余文本框（回车或失焦保存；清空重置；vfox 拒绝的值让位给它保留的值），未知键 `configOther`。保存列表或表的键
@@ -635,8 +637,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   它比页面深浅相差很小。
 - 系统强制颜色时（Windows 高对比度，`forced-colors: active`），网页界面用系统颜色说出原本只由填充色说明的东西：打开的开关是
   `Highlight` 的轨道，加上 `HighlightText` 的滑块和滑块上的对勾，关闭的是带小滑块的轮廓；一组选项里被按下的按钮是 `Highlight`
-  配 `HighlightText`；详情显示在列表旁的那一行与单选菜单中选中的项，在起始端有一条 `Highlight` 色条；加载指示器和 vfox 就绪的
-  运行环境上的圆点用 `CanvasText`；按钮、图标按钮、一组选项里的各个按钮和搜索栏都有 `ButtonText` 的边。
+  配 `HighlightText`；详情显示在列表旁的那一行、运行环境列表中选中的环境与单选菜单中选中的项，在起始端有一条
+  `Highlight` 色条；加载指示器和 vfox 就绪的运行环境上的圆点用 `CanvasText`；按钮、图标按钮、一组选项里的各个按钮和搜索栏都有 `ButtonText` 的边。
 - 平台要求减少动态效果时全部动效瞬时或静止，除非用户在桌面上选了完整动画（`motionFull`）；桌面上选了减弱动画
   （`motionReduced`）时也如此（见[设计系统](design-system.md#动效)）。
 - 文本跟平台字号；布局换行不裁剪。网页界面的字号用 `rem`，跟随浏览器设置的字号；导航标签以及头像和

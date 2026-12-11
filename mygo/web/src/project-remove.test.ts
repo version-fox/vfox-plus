@@ -90,6 +90,21 @@ describe("removing a project", () => {
     await vi.waitFor(() => expect(state.projects?.projects.map((p) => p.name)).toEqual(["app"]));
   });
 
+  // The computer puts the project back and then says that it could not write its settings: it is there all the same, so it is
+  // opened, as the desktop opens it, with what failed said.
+  it("is put back by Undo and opened where the computer cannot save the settings", async () => {
+    const unsaved = () => new ApiError("Could not save the settings: read-only file system.", 500, "settingsNotSaved", { reason: "read-only file system" });
+    vi.mocked(api).mockRejectedValueOnce(unsaved());
+    await removeProject("/work/app");
+    const undo = vi.mocked(snack).mock.calls[0][2];
+    vi.mocked(showError).mockReset();
+    vi.mocked(navigate).mockReset();
+    vi.mocked(api).mockRejectedValueOnce(unsaved());
+    undo?.();
+    await vi.waitFor(() => expect(vi.mocked(navigate)).toHaveBeenCalledWith({ page: "projects", project: "/work/app" }));
+    expect(vi.mocked(showError).mock.calls).toEqual([["Could not save the settings: read-only file system."]]);
+  });
+
   it("says nothing of a removal that failed, and says why", async () => {
     vi.mocked(api).mockRejectedValueOnce(new Error("No such project."));
     await removeProject("/work/app");

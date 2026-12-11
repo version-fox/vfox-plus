@@ -105,7 +105,8 @@ mygo：`mygo/ui/kit/theme.go` 的 `Emph`。
 活动、终端与最近任务）用 emphasized 的 title L，22 dp、字重 500、`onSurface` 色；分区里分组的标题（`kit.GroupHeader`）仍是
 小标题，由几个分区组成的页面于是读起来就是分成几块的。有问题或需要留意的行，其标题用 emphasized 的 body L，例如错误或警告
 级别的健康结果、缺版本的项目；提示级别的用常规字重。网页界面的行标题用同样的字号角色（`mygo/web/src/theme.css`），标题里的
-代码名字与标题同大；网关的一条测试要求它的样式与 kit 的字号角色一致（`mygo/gateway/pages_design_test.go`）。
+代码名字与标题同大；网关的一条测试要求它的样式与 kit 的字号角色一致（`mygo/gateway/pages_design_test.go`）：给
+`<b>`、`<code>`、`<h2>`（或模板给它们的类）设字号、字重的规则都要列在那里。
 
 列表项的辅助文字，也就是标题下面的几行，用 body medium，14 dp、行高 20：桌面应用和手机端应用由 `kit.ListItem` 这样画，网页界面
 给它 `mygo/web/src/theme.css` 的 `.t-body`，也就是网页界面的 body medium，段落也用它；其中的路径或键按代码排，用等宽字体的 13 px。

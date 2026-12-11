@@ -243,7 +243,8 @@ main{flex:1;min-width:0;padding:20px calc(20px + var(--sai-right)) calc(20px + v
 .btn.primary:hover{background:color-mix(in srgb,var(--m3-on-primary) 8%,var(--m3-primary))}
 .btn.danger{background:transparent;color:var(--m3-error);border:1px solid var(--m3-outline-variant)}
 .btn.text{background:transparent;color:var(--m3-primary);padding:0 12px}
-.btn:disabled,.iconbtn:disabled{opacity:.45;cursor:default}
+/* aria-disabled is for the button that keeps the focus while what it asked for is under way */
+.btn:disabled,.iconbtn:disabled,.btn[aria-disabled=true]{opacity:.45;cursor:default}
 a.btn{text-decoration:none}
 .btn[hidden]{display:none}
 /* the choices of one: connected button groups (docs/en/dev/design-system.md#components). The outer corners are fully
@@ -314,7 +315,7 @@ a.btn{text-decoration:none}
 .state .shape{width:96px;height:96px;display:flex;align-items:center;justify-content:center;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-radius:48% 52% 55% 45%/52% 45% 55% 48%}
 .state .shape .ic{width:40px;height:40px}
 .state.err .shape{background:var(--m3-error-container);color:var(--m3-on-error-container)}
-.state h2{margin:8px 0 0;color:var(--m3-on-surface);font-size:1.375rem;line-height:1.2727;font-weight:500}
+.state h2{margin:8px 0 0;max-width:100%;overflow-wrap:anywhere;color:var(--m3-on-surface);font-size:1.375rem;line-height:1.2727;font-weight:500}
 .state .t-body{max-width:36em;overflow-wrap:anywhere}
 .state .stateextra{display:flex;flex-direction:column;gap:8px;width:100%;max-width:36em;min-width:0;text-align:left}
 /* what ssh said of a host that cannot be reached, behind its summary */
@@ -572,8 +573,7 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .pcard .lead{display:flex;align-items:center;gap:12px;min-width:0}
 .pcard .lead .avatar{width:40px;height:40px;font-size:min(1rem,20.8px)}
 .pcard .lead .avatar.two{font-size:min(.875rem,18.2px)}
-.pcard .lead .names{min-width:0;display:flex;flex-direction:column}
-.pcard .lead .names b{font-weight:500}
+.pcard .lead .names{min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
 .pcard .lead .names .nameline{display:flex;align-items:center;gap:6px}
 .pcard .lead .names .muted{font-size:.75rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pcard .actions{display:flex;align-items:center;gap:8px;margin-top:10px}
@@ -594,7 +594,8 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .list .item.setting textarea{align-self:stretch;margin:4px 0;resize:vertical}
 /* ---------- rows ---------- */
 .centered{text-align:center}
-.list .item .grow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;flex:1 1 12rem}
+/* a name without a place to break, as of a folder, a host or a version that was linked, goes on to the next line in its row */
+.list .item .grow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;flex:1 1 12rem;overflow-wrap:anywhere}
 .list .item .grow>*{max-width:100%}
 /* the buttons of a row go under its text where there is no room beside it */
 .list .item.version,.list .item.vrow,.list .item.detected,.list .item.suggestion,.list .item.finding,.list .item.linkrow{flex-wrap:wrap}
@@ -630,6 +631,8 @@ code.key{overflow-wrap:anywhere}
 .linkrow{position:relative}
 .list .item .rowopen{position:absolute;top:var(--pad-y);bottom:var(--pad-y);left:var(--pad-x);right:var(--pad-x);border-radius:inherit}
 .list .item .rowopen::after{content:"";position:absolute;top:calc(-1 * var(--pad-y));bottom:calc(-1 * var(--pad-y));left:calc(-1 * var(--pad-x));right:calc(-1 * var(--pad-x));border-radius:inherit}
+/* a row that takes the focus, as the one whose button read its settings again and went */
+.list .item[tabindex="-1"]:focus-visible{outline:2px solid var(--m3-primary);outline-offset:-2px}
 .list .item .rowopen:focus-visible{outline:none}
 .list .item .rowopen:focus-visible::after{outline:2px solid var(--m3-primary);outline-offset:-2px}
 .linkrow>.btn,.linkrow>.busy{position:relative;z-index:1;margin-left:auto}
@@ -1029,11 +1032,13 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
      page behind it, over the Highlight, and read as nothing: so these colours are not forced, and its ring is Highlight too */
   .seg button[aria-pressed="true"],.seg button[aria-selected="true"],.connected button[aria-pressed="true"],.seg button[aria-pressed="true"]:hover,.seg button[aria-selected="true"]:hover,.connected button[aria-pressed="true"]:hover{forced-color-adjust:none;background:Highlight;color:HighlightText}
   .seg button[aria-pressed="true"]:focus-visible,.seg button[aria-selected="true"]:focus-visible,.connected button[aria-pressed="true"]:focus-visible{outline-color:Highlight}
-  /* what is chosen in a list or a menu, which only its fill told: the row whose details are shown beside its list, and the
-     entry of a menu of choices. A bar of Highlight at its start, as it is no ring around it, which says where the focus is;
-     the padding makes room for it, so that nothing moves. A menu scrolls and so cuts off what is outside its entries: the
-     ring of their focus is inside them */
+  /* what is chosen in a list or a menu, which only its fill told: the row whose details are shown beside its list, the
+     environment that is chosen in the list of them, and the entry of a menu of choices. A bar of Highlight at its start, as it
+     is no ring around it, which says where the focus is; the padding makes room for it, so that nothing moves. A menu scrolls
+     and so cuts off what is outside its entries: the ring of their focus is inside them */
   .list .item[aria-current="true"],.list .item.linkrow.selected{border-inline-start:4px solid Highlight;padding-inline-start:calc(var(--pad-x) - 4px)}
+  .envlist .envitem.chosen{border-inline-start:4px solid Highlight}
+  .envlist .envitem.chosen .envpick{padding-inline-start:12px}
   .menu button[aria-checked=true]{border-inline-start:4px solid Highlight;padding-inline-start:12px}
   .menu button:focus-visible{outline-offset:-2px}
   /* a loading indicator and the dot of an environment whose vfox is ready are a fill and nothing else: without one they are gone,

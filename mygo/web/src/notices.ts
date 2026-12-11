@@ -236,14 +236,17 @@ const groupRows: Record<NoticeGroup["state"], RowMemory<Notice>> = {
 };
 const groups = new RowMemory<{ group: NoticeGroup; rows: Drawn<Notice>[] }>(rowClock);
 
-// The environment where the person opened the resolved notices, which are folded under their title while there are others; empty
-// where they did not. They stay open there as the page is left, as on the desktop: who goes to what one is about comes back to it.
-let resolvedOpenIn = "";
+// Whether the person opened the resolved notices, which are folded under their title while there are others. They stay open as the
+// page is left, as on the desktop: who goes to what one is about comes back to it. Another environment folds them again.
+let resolvedOpen = false;
 
-const resolvedOpen = () => resolvedOpenIn === state.environment;
+/** Folds the resolved notices again, as the page comes to show another environment, whose notices are others. */
+export function foldResolved(): void {
+  resolvedOpen = false;
+}
 
 function toggleResolved(): void {
-  resolvedOpenIn = resolvedOpen() ? "" : state.environment;
+  resolvedOpen = !resolvedOpen;
   update();
 }
 
@@ -266,7 +269,7 @@ const note = (group: NoticeGroup) => (group.note ? html`<p class="muted t-body n
 function groupSection(drawn: Drawn<{ group: NoticeGroup; rows: Drawn<Notice>[] }>, now: number, others: boolean) {
   const { group, rows } = drawn.value;
   const foldable = group.state === "resolved" && others;
-  const folded = foldable && !resolvedOpen();
+  const folded = foldable && !resolvedOpen;
   const list = html`<div class="list grouped nlist" id=${"notices-" + group.state} aria-labelledby=${"h-notices-" + group.state}>
     ${repeat(rows, (row) => row.key, (row) => folding(row, noticeRow(row.value, "page", now)))}
   </div>`;

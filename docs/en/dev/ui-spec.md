@@ -292,7 +292,8 @@ than the title of a group, which leads the eye down the page.
   button `doctorCheck`, the icon button `noticesMarkAllRead` (the icon `markAllRead`) while two or more notices are new, which
   marks every one of them as read with one snack bar (`noticesMarkedRead` with their number), and the text button
   `noticesAll`, which opens the [page of the notices](#notices). With more than five new notices, the button
-  `noticesShowAll` under them lists them all, and `findingsShowFewer` the first five again. Where no notice is new, one
+  `noticesShowAll` under them lists them all, and `findingsShowFewer` the first five again;
+  another environment lists the first five. Where no notice is new, one
   item says why: `noticesNothing`, or `noticesNothingNew` where notices that were marked as read still need attention,
   with `doctorCheck`. Two items are no notices: while vfox is asked for its health for the first time, `doctorCheck`
   with a progress indicator, and when asking failed, its message with `doctorCheck`. On the desktop, nothing is not said
@@ -470,8 +471,9 @@ pane at a time below, where the detail has a back button.
   and, for an added project, a menu with `projectsRemove` (the files stay), which asks nothing: a snack bar says
   `projectsRemoved` with `actionUndo`, which puts the project back (the computer remembers it for ten minutes, so that the
   phone and the web interface can too). The web interface offers it also where the computer could
-  not save its settings, which has removed the project all the same, and, as it can show several
-  snack bars at once, names a project by its folder where another has its name. When
+  not save its settings, which has removed the project all the same; its Undo then opens the project
+  again too, and says why that was not saved. As it can show several snack bars at once, it names a
+  project by its folder where another has its name. When
   installing puts something right, the filled button `projectsInstallMissing` queues
   `vfox install --yes <plugin>@<version>` for each such tool; vfox adds a missing plugin
   itself. A tool that vfox may not be asked for, such as one whose version is a path (see
@@ -873,8 +875,8 @@ under the title of the last two its note (`noticesNoteRead`, `noticesNoteResolve
 no notice is not there. **The resolved are folded under their title while another group exists**, as the shells that are not
 installed are (a press on the title opens them, the chevron turns), and are open where they are alone: what is history
 comes after what is to be done, and is one press away. In the window and in the web interface, a group that was opened
-stays open as the page is left, so that going back from what a notice opened comes to its row, and is folded again for
-another environment.
+stays open as the page is left, so that going back from what a notice opened comes to its row, and is folded again once
+another environment is chosen, also on coming back.
 
 A notice is a row as it is on the overview, quieter where it is read or resolved (not in the error colours; a resolved one has
 the mark `succeeded`): the avatar or tile of what it is about, `pages.Title` (`overviewMissing`, `systemOverview`, the title of
@@ -988,7 +990,8 @@ Grouped in segmented lists:
   `KEY=value` line each, sorted by name, or `extraEnvNone`, each with `changeOnComputer`
   (*Change this on the computer.*) under it, in the size of the text of the page. Until the web interface has read the
   settings it says that they are being read, and where it cannot, why, with `actionRetry`: what is not read is not said
-  to be none.
+  to be none. The button stays while they are read again, with the keyboard focus; once they are read and it goes, its row
+  takes the focus.
 - **vfox configuration**: an editor for each key listed in
   [the CLI contract](vfox-cli-contract.md#configuration) — switches for booleans
   (among them `diagnostics.onUse`), a menu for `legacyVersionFile.strategy` and for
@@ -1036,10 +1039,11 @@ What the person typed into it is saved then, as leaving it saves it (`kit.Env.Le
 - Where the system forces its colours (Windows High Contrast, `forced-colors: active`) the web interface says in
   system colours what a fill alone said: a switch that is on is a track of `Highlight` with a thumb of `HighlightText`
   and the check on it, one that is off an outline with a small thumb; the button that is pressed in a group of choices
-  is `Highlight` with `HighlightText`; the row whose details are shown beside its list and the chosen
-  entry of a menu of choices have a bar of `Highlight` at their start; buttons, icon buttons, the
-  buttons of a group of choices and the bar of a search have an edge of `ButtonText`; a loading
-  indicator and the dot of an environment whose vfox is ready are `CanvasText`.
+  is `Highlight` with `HighlightText`; the row whose details are shown beside its list, the chosen
+  environment in the list of them and the chosen entry of a menu of choices have a bar of
+  `Highlight` at their start; buttons, icon buttons, the buttons of a group of choices and the bar of
+  a search have an edge of `ButtonText`; a loading indicator and the dot of an environment whose
+  vfox is ready are `CanvasText`.
 - All motion stops or becomes instantaneous when the platform asks for reduced
   motion, unless the person chose full animation on the desktop (`motionFull`), and
   on the desktop when they chose reduced animation (see

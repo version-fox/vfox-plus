@@ -45,6 +45,11 @@ const RECENT = 3;
 // Whether the overview lists every notice that is new, and not the first few.
 let allNew = false;
 
+/** Lists the first few of the new notices again, as the page comes to show another environment, whose notices are others. */
+export function foldNew(): void {
+  allNew = false;
+}
+
 // Whether the section listed the notices of the environment at its last drawing: the first drawing that does has no arrivals.
 let listed = false;
 
