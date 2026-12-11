@@ -1137,7 +1137,9 @@ func (deafProcess) Kill() {}
 func TestACancelledTaskIsNotFinishedBeforeItsProcessHasEnded(t *testing.T) {
 	runner := testsupport.NewFakeProcessRunner()
 	process := testsupport.NewFakeRunningProcess()
-	runner.OnStart("migrate /new", func() *testsupport.FakeRunningProcess { return process })
+	// vfox moves the versions to an absolute folder, which has a drive on Windows.
+	folder := filepath.Join(t.TempDir(), "new")
+	runner.OnStart("migrate "+folder, func() *testsupport.FakeRunningProcess { return process })
 	config := vfox.DefaultLaunchConfig()
 	config.Executable = "vfox"
 	cli := vfox.NewClient(outlived{runner}, config)
@@ -1145,7 +1147,7 @@ func TestACancelledTaskIsNotFinishedBeforeItsProcessHasEnded(t *testing.T) {
 	t.Cleanup(queue.Dispose)
 	t.Cleanup(func() { process.Exit(-15) })
 	view := queue.View(env.LocalID, cli, "")
-	task := queue.Enqueue(mustCommand(cli.Migrate("/new")))
+	task := queue.Enqueue(mustCommand(cli.Migrate(folder)))
 	waitFor(t, "the move to start", func() bool { return len(runner.Calls("migrate")) == 1 })
 	queue.Cancel(task)
 	if queue.HasFinished() || view.HasFinished() || queue.ClearFinished() != 0 || len(queue.Tasks()) != 1 {
