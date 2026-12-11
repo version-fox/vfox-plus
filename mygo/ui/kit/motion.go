@@ -35,9 +35,6 @@ type Spring struct {
 	Damping float64
 	// Stiffness is the stiffness; higher settles faster.
 	Stiffness float64
-	// Regardless makes what the spring moves go there on it even while the
-	// desktop asks for less motion.
-	Regardless bool
 }
 
 // MotionScheme holds the six springs of a motion scheme.
@@ -57,29 +54,13 @@ var Expressive = MotionScheme{
 	SlowEffects:    Spring{Damping: 1, Stiffness: 800},
 }
 
-// Regardless is the scheme with springs that move what they move even while the
-// desktop asks for less motion.
-func (m MotionScheme) Regardless() MotionScheme {
-	for _, spring := range []*Spring{
-		&m.FastSpatial, &m.DefaultSpatial, &m.SlowSpatial, &m.FastEffects, &m.DefaultEffects, &m.SlowEffects,
-	} {
-		spring.Regardless = true
-	}
-	return m
-}
-
 // Anim is the spring as an animation of mygo's package ui. mygo's springs take
 // the damping coefficient, which is twice the product of the damping ratio and
 // the square root of the stiffness for a unit mass.
-//
-// While the desktop asks for less motion, mygo takes an animated value to its
-// target at once unless the animation says that it moves nothing (NonMotion),
-// which is the one way that it has to move all the same; so a spring that moves
-// regardless says so.
 func (sp Spring) Anim() ui.Animation {
 	return ui.Animation{Spring: ui.SpringOptions{
 		Mass: 1, Stiffness: sp.Stiffness, Damping: 2 * sp.Damping * math.Sqrt(sp.Stiffness),
-	}, NonMotion: sp.Regardless}
+	}}
 }
 
 // Tolerance of a spring at rest, as in Flutter's physics.
@@ -172,8 +153,7 @@ func Flag(on bool) float32 {
 
 // Animate returns a value that follows target, a function of signals, on the spring of the motion of the theme of the
 // window that pick chooses: it starts at target's value and heads for each new one, as ui.AnimateTo does. Where the theme
-// moves nothing (Theme.ReducedMotion), it is at each new value at once; while the desktop asks for less motion, mygo takes
-// it there at once unless the spring moves regardless. Draw it in a binding (Get), or in a Draw, with Peek, that an Effect
+// moves nothing (Theme.ReducedMotion) or the window moves less (Theme.Setting), it is at each new value at once. Draw it in a binding (Get), or in a Draw, with Peek, that an Effect
 // repaints.
 func (k Ctx) Animate(target func() float32, pick func(*MotionScheme) Spring) *ui.Animated {
 	env := k.Env

@@ -674,7 +674,7 @@ func (a *App) followTheme(c *mui.Context) {
 		themed := func(dark bool) *kit.Theme {
 			theme := newTheme(key.seed, dark, key.motion == settings.MotionReduced, key.textScale)
 			if key.motion == settings.MotionFull {
-				theme.MoveRegardless()
+				theme.MoveFully()
 			}
 			return theme
 		}

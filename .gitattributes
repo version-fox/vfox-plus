@@ -28,8 +28,3 @@
 
 # Generated files, collapsed in code review diffs.
 shared/fixtures/** linguist-vendored=true
-
-# The Kotlin plugin of the phone app is compiled by `mygo build`, with the classes of mygo, and by nothing else. CodeQL's
-# default setup takes the language of a repository for one to build, and its validation of Kotlin failed on this file
-# ("Could not detect a suitable build command"), so it is not counted as the language of the repository.
-mygo/phone/internal/androidrecreate/android/*.kt linguist-detectable=false

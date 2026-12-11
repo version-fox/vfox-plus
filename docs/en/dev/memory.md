@@ -276,7 +276,7 @@ mygo 0.11.1 in the image of the sandbox itself.
 
 What the toolkit could still give back, for egoist/mygo: `PresentDamage` copies each frame (4.0 MB) for the texture, where a
 buffer wrapped with `g_bytes_new_with_free_func` would take one of the three or four blocks of a frame out of the heap;
-`IdleSurface.Idle()`, which calls `malloc_trim`, has no caller in mygo 1.0.0-beta.10; the pixel buffer and the copy that the
+`IdleSurface.Idle()`, which calls `malloc_trim`, has no caller in mygo 1.0.0-beta.11; the pixel buffer and the copy that the
 texture holds stay for as long as the window does, 8 MB at rest; and the table of styles holds 0.8 MB at the Home page and
 2.1 MB at the Versions page.
 

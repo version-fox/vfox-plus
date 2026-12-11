@@ -1042,12 +1042,12 @@ func TestTheThemeIsThatOfTheSettingsOrOfTheDesktop(t *testing.T) {
 func TestSettingsSayHowMuchTheInterfaceMoves(t *testing.T) {
 	ta := defaultApp(t)
 	ta.button("Settings")
-	if theme := ta.app.env.Theme(); theme.ReducedMotion || theme.MotionRegardless {
+	if theme := ta.app.env.Theme(); theme.ReducedMotion || theme.Setting != mui.MotionSystem {
 		t.Errorf("the interface follows the desktop at the start: %+v", theme)
 	}
 	ta.click(kit.RoleButton, "Full")
 	ta.settle()
-	if theme := ta.app.env.Theme(); !theme.MotionRegardless || theme.ReducedMotion || !theme.Motion.FastSpatial.Regardless {
+	if theme := ta.app.env.Theme(); theme.Setting != mui.MotionFull || theme.ReducedMotion {
 		t.Errorf("the interface moves in full: %+v", theme)
 	}
 	if got := ta.app.workspace.Settings.Settings().Motion; got != settings.MotionFull {
@@ -1055,7 +1055,7 @@ func TestSettingsSayHowMuchTheInterfaceMoves(t *testing.T) {
 	}
 	ta.click(kit.RoleButton, "Reduced")
 	ta.settle()
-	if theme := ta.app.env.Theme(); !theme.ReducedMotion || theme.MotionRegardless {
+	if theme := ta.app.env.Theme(); !theme.ReducedMotion || theme.Setting != mui.MotionReduced {
 		t.Errorf("nothing moves: %+v", theme)
 	}
 }

@@ -131,7 +131,7 @@ Go 模块与构建缓存。
   尺寸 2% 内一致。各 `testdata` 说明重生成方法：配色需 Node.js 跑 JS 参考实现，形状
   `go run generate.go` 即可，无需 Node.js。
 - **端到端场景**从外部驱动构建好的应用，像辅助技术那样。`vfxtool build --e2e` 以标签 `e2e`
-  构建，链接 mygo 的[自动化插件](https://github.com/egoist/mygo/blob/v1.0.0-beta.10/docs/plugins/automation.md)
+  构建，链接 mygo 的[自动化插件](https://github.com/egoist/mygo/blob/v1.0.0-beta.11/docs/plugins/automation.md)
   （[`automation_e2e.go`](../../../mygo/automation_e2e.go)）：`MYGO_AUTOMATION` 指定 Unix 套接字时，
   应用在其上监听，应答这些请求：列出窗口元素（给屏幕阅读器的那些，带组件设的 key）、按下元素、
   填写输入框、发送按键、截取窗口。场景在 [`shared/tooling`](../../../shared/tooling)
@@ -333,7 +333,7 @@ GTK 3 时，同构建 GDK 打开 OpenGL 时 Home 页 PSS 约 78 MB，不打开�
   mygo 可把标题栏交给应用，本实现暂未用。
 - **缩放**走 GTK 4：桌面按小数缩放时（Wayland 的小数缩放）取小数，否则取整数倍，来自
   `GDK_SCALE` 或桌面，加桌面文本缩放。
-- **mygo 年轻**（写作时 v1.0.0-beta.10，API 尚变）：版本锁 [`go.mod`](../../../mygo/go.mod)，页面跟现行版本。
+- **mygo 年轻**（写作时 v1.0.0-beta.11，API 尚变）：版本锁 [`go.mod`](../../../mygo/go.mod)，页面跟现行版本。
 - **无障碍**走 GTK 4 的 `GtkAccessible`：mygo 把窗口的元素交给 GTK，GTK 经 `at-spi2-core` 的
   无障碍总线以 AT-SPI 提供它们，Orca 读窗口。GTK 4 不给非部件的元素 AT-SPI 的动作、可编辑文本、
   选择与表格，所以读屏器能读出一切，但按下、聚焦与输入只能经键盘。端到端场景经自动化插件读的是

@@ -1409,7 +1409,7 @@ func TestAViewThatComesInMovesIntoItsPlace(t *testing.T) {
 			env := testEnv(t, false)
 			if c.regardless {
 				theme := NewTheme(testSeed, false, false, 1)
-				theme.MoveRegardless()
+				theme.MoveFully()
 				env.SetTheme(theme)
 			}
 			tester := newTester(t, env, func(k Ctx) {
@@ -1510,7 +1510,7 @@ func TestADialogAndAMenuGrowAndShrinkWhereTheThemeMovesRegardlessOfTheDesktop(t 
 				env := testEnv(t, false)
 				theme := NewTheme(testSeed, false, c.reduced, 1)
 				if c.regardless {
-					theme.MoveRegardless()
+					theme.MoveFully()
 				}
 				env.SetTheme(theme)
 				tester := newTester(t, env, func(k Ctx) {
@@ -1570,7 +1570,7 @@ func TestAThemeThatMovesRegardlessMovesWhateverTheDesktopAsks(t *testing.T) {
 		env := testEnv(t, false)
 		theme := NewTheme(testSeed, false, false, 1)
 		if regardless {
-			theme.MoveRegardless()
+			theme.MoveFully()
 		}
 		env.SetTheme(theme)
 		target := ui.NewSignal[float32](0)
@@ -1612,7 +1612,7 @@ func sameColor(a, b s.Color) bool { return a.R == b.R && a.G == b.G && a.B == b.
 
 func TestNothingMovesWhenTheThemeOrTheDesktopSaysSo(t *testing.T) {
 	system, reduced, full := NewTheme(testSeed, false, false, 1), NewTheme(testSeed, false, true, 1), NewTheme(testSeed, false, false, 1)
-	full.MoveRegardless()
+	full.MoveFully()
 	for name, c := range map[string]struct {
 		theme       *Theme
 		desktopAsks bool
@@ -1625,12 +1625,20 @@ func TestNothingMovesWhenTheThemeOrTheDesktopSaysSo(t *testing.T) {
 		"full":                    {full, false, false},
 		"full, less motion asked": {full, true, false},
 	} {
-		if got := c.theme.Still(c.desktopAsks); got != c.still {
+		// What the window moves, which the theme tells mygo, and not what the desktop asks.
+		less := c.desktopAsks
+		switch c.theme.Setting {
+		case ui.MotionFull:
+			less = false
+		case ui.MotionReduced:
+			less = true
+		}
+		if got := c.theme.Still(less); got != c.still {
 			t.Errorf("%s: still %v, want %v", name, got, c.still)
 		}
 	}
-	if Expressive.FastSpatial.Regardless || !full.Motion.SlowEffects.Anim().NonMotion || system.Motion.SlowEffects.Anim().NonMotion {
-		t.Error("only the springs of a theme that moves regardless say so, and the scheme stays as it is")
+	if system.Setting != ui.MotionSystem || reduced.Setting != ui.MotionReduced || full.Setting != ui.MotionFull {
+		t.Errorf("the themes ask the window to move as %v, %v and %v", system.Setting, reduced.Setting, full.Setting)
 	}
 	// A theme that moves nothing takes a value to its target at once, wherever the desktop does not ask for less motion.
 	env := testEnv(t, false)

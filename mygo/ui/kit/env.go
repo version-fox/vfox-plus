@@ -254,6 +254,8 @@ func (e *Env) followTheme(c *ui.Context) {
 			e.theme.Set(t)
 		}
 	})
+	// How much the window moves follows the theme too.
+	ui.Watch(func() ui.MotionSetting { return e.theme.Get().Setting }, func(setting, _ ui.MotionSetting) { c.SetMotion(setting) })
 }
 
 // themeChoice is the theme that a window is in, or the two that it chooses between.

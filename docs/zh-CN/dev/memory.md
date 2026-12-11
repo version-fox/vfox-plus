@@ -185,7 +185,7 @@ mygo 1.0.0-beta.8 在 Home 页比 mygo 0.11.1 占得多，差在哪里于 2026-1
 带着 GIO 的模块（dconf、GVfs）、输入法、屏幕阅读器、Wayland 合成器与 GPU，沙箱里一个都不映射；以及沙箱镜像本身里的 mygo 0.11.1。
 
 工具包还能归还的，留给 egoist/mygo：`PresentDamage` 为纹理复制每一帧（4.0 MB），若改用 `g_bytes_new_with_free_func` 包住它自己的缓冲，
-就能把一帧的三四块里的一块移出堆；`IdleSurface.Idle()`（调用 `malloc_trim`）在 mygo 1.0.0-beta.10 里没有调用者；像素缓冲与纹理持有的副本
+就能把一帧的三四块里的一块移出堆；`IdleSurface.Idle()`（调用 `malloc_trim`）在 mygo 1.0.0-beta.11 里没有调用者；像素缓冲与纹理持有的副本
 在窗口存在期间一直占着，静止时 8 MB；样式表在 Home 页占 0.8 MB，在 Versions 页占 2.1 MB。
 
 ## 启动时只运行一次的页

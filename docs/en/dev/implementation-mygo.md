@@ -166,7 +166,7 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   plain `go run generate.go`, no Node.js required.
 - **End-to-end scenarios** drive the built application from outside, the way
   assistive technology does. `vfxtool build --e2e` builds it with the tag `e2e`, which links the
-  [automation plugin](https://github.com/egoist/mygo/blob/v1.0.0-beta.10/docs/plugins/automation.md) of
+  [automation plugin](https://github.com/egoist/mygo/blob/v1.0.0-beta.11/docs/plugins/automation.md) of
   mygo ([`automation_e2e.go`](../../../mygo/automation_e2e.go)): when `MYGO_AUTOMATION` names a Unix
   socket, the application listens on it and answers requests to list the elements of its window
   (the ones it gives screen readers, with the keys that the components set), to press them, to
@@ -459,7 +459,7 @@ in the heaps of Go and of C. mygo 0.11.1 with GTK 3, which maps its files whole,
 - **Scaling** is the one of GTK 4: in fractions where the desktop scales so (the
   fractional scales of Wayland), else whole numbers from `GDK_SCALE` or the desktop,
   and the text scale of the desktop.
-- **mygo is young** (v1.0.0-beta.10 at the time of writing, with a changing API): the
+- **mygo is young** (v1.0.0-beta.11 at the time of writing, with a changing API): the
   version is pinned in [`go.mod`](../../../mygo/go.mod), and the pages follow what that
   version offers.
 - **Accessibility** goes through GTK 4's `GtkAccessible`: mygo gives GTK the

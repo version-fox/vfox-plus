@@ -42,11 +42,10 @@ func (a *App) keys(k kit.Ctx) {
 	mui.Shortcut(mui.Cmd, mui.KeyF, a.focusSearch)
 	mui.Shortcut(0, mui.KeyF5, a.refresh)
 	mui.Shortcut(mui.Cmd, mui.KeyR, a.refresh)
-	// The keys that type are no shortcuts while a field takes what is typed; Escape leaves such a field first.
-	mui.Show(func() bool { return !k.Env.Typing() }, func() {
-		mui.Shortcut(0, mui.KeySlash, a.focusSearch)
-		mui.Show(func() bool { return a.way() != nil }, func() { mui.Shortcut(0, mui.KeyEscape, a.goBack) })
-	})
+	// mygo leaves the shortcut of a key that types, as the slash, to a field that takes what is typed. Escape types
+	// nothing, and a field that has it is left first.
+	mui.Shortcut(0, mui.KeySlash, a.focusSearch)
+	mui.Show(func() bool { return !k.Env.Typing() && a.way() != nil }, func() { mui.Shortcut(0, mui.KeyEscape, a.goBack) })
 	mui.Show(func() bool { return a.way() != nil }, func() { mui.Shortcut(mui.Alt, mui.KeyLeft, a.goBack) })
 }
 

@@ -357,14 +357,13 @@ transition, since the layers that a transition draws its children in cost memory
 ([memory](memory.md#motion-and-memory)): the old view goes at once, and, while the
 interface moves, the new one arrives in its place on the default spatial spring,
 rising 24 dp, or sliding 30 dp from its side where the views share an axis. That is
-a pose, which is painted without building the view and draws no layer. While the desktop
-asks for less motion, mygo takes values to their targets at once, so in Full the
-springs mark their values as moving nothing (`NonMotion`), which is mygo's one
-way to move them all the same, and a dialog or a menu, whose pose mygo takes at
-once then, grows as it comes and shrinks as it goes on a value of its own, while it
-fades. In System, while the desktop asks for less motion, a dialog or a menu is at
-its size at once and fades in; a dialog goes at the smaller scale at once, fading
-out, and a menu goes at once.
+a pose, which is painted without building the view and draws no layer. The window is told
+how much to move too (`ui.Context.SetMotion`: as the desktop asks, fully or less), so that
+what mygo animates itself, as the springs, the poses, the scrolls and the routers, follows
+the setting like the rest. A dialog or a menu grows as it comes and shrinks as it goes,
+while it fades. While the window moves less (Reduced, or System with a desktop that asks for
+it), it is at its size at once and fades in; a dialog goes at the smaller scale at once,
+fading out, and a menu goes at once.
 
 A row that comes to a list or goes from it is what moves without a transition: the rows of *Needs attention* on the overview
 and of the page of the [notices](ui-spec.md#notices) are made with `kit.CollapseRows`, which has a row that goes collapse the
