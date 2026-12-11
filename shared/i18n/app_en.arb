@@ -3139,15 +3139,6 @@
       }
     }
   },
-  "shellNoteMintty": "In the window of Git Bash, vfox {value} asks nothing: name the version, as in vfox use nodejs@24.11.1.",
-  "@shellNoteMintty": {
-    "description": "A note about Git Bash.",
-    "placeholders": {
-      "value": {
-        "type": "String"
-      }
-    }
-  },
   "shellNoteGlobalOnly": "Only global versions reach cmd; project and session versions need Clink.",
   "@shellNoteGlobalOnly": {
     "description": "A note about cmd."
@@ -3476,10 +3467,6 @@
   "systemView": "View",
   "@systemView": {
     "description": "Shows the SDKs of this computer."
-  },
-  "detectBrokenOnWindows": "vfox 1.1.0 cannot look with this plugin on Windows: link its folder.",
-  "@detectBrokenOnWindows": {
-    "description": "A look that fails on Windows."
   },
   "linkProblemInstalled": "{name} is installed already: uninstall it, or choose another name.",
   "@linkProblemInstalled": {
@@ -4665,6 +4652,16 @@
       }
     }
   },
+  "refusalLinkNameNumber": "{name} is only a version number: give the copy a name with letters, such as {name}-copy.",
+  "@refusalLinkNameNumber": {
+    "description": "Phone app: why the computer refused a request, by the code linkNameNumber of the remote protocol: the name of a copy of a version is only digits and dots.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "3.12"
+      }
+    }
+  },
   "refusalNoSuchTask": "There is no such task.",
   "@refusalNoSuchTask": {
     "description": "Phone app: why the computer refused a request, by the code noSuchTask of the remote protocol: no task has the ID."
@@ -4804,6 +4801,16 @@
       "path": {
         "type": "String",
         "example": "/home/me/app"
+      }
+    }
+  },
+  "refusalNotAbsolute": "{path} is not a full path: start it from the root of the disk.",
+  "@refusalNotAbsolute": {
+    "description": "Phone app: why the computer refused a request, by the code notAbsolute of the remote protocol: a folder is not named by an absolute path.",
+    "placeholders": {
+      "path": {
+        "type": "String",
+        "example": "sdks"
       }
     }
   },

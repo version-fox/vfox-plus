@@ -19,6 +19,7 @@ package vfox
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
@@ -42,7 +43,7 @@ const (
 	// SkipLinked: its directory is linked as a version already.
 	SkipLinked SkipReason = "linked"
 	// SkipAlias: an alias of that name names a version, which linking it would
-	// break; vfox says so after 1.1.0 (see Client.Link).
+	// hide (see Client.Link).
 	SkipAlias SkipReason = "alias"
 	// SkipOther: a reason that the application does not know.
 	SkipOther SkipReason = "other"
@@ -78,23 +79,6 @@ type Detection struct {
 // elsewhere.
 var ErrDetectUnsupported = errors.New("the plugin cannot detect SDKs installed elsewhere")
 
-// ErrDetectBrokenOnWindows reports that the detection of a plugin cannot run on
-// Windows: the files of vfox 1.1.0 there lack a method that some plugins, java
-// and golang among them, read with. A later vfox runs them
-// (https://github.com/version-fox/vfox/pull/751); until then, the person links
-// the folder by hand.
-var ErrDetectBrokenOnWindows = errors.New("vfox 1.1.0 cannot run the detection of this plugin on Windows: link the folder of the SDK by hand")
-
-// brokenDetect is the failure of a detection that ErrDetectBrokenOnWindows
-// explains, with what vfox said.
-type brokenDetect struct{ failure *VfoxError }
-
-func (e brokenDetect) Error() string { return ErrDetectBrokenOnWindows.Error() }
-
-func (e brokenDetect) Is(target error) bool { return target == ErrDetectBrokenOnWindows }
-
-func (e brokenDetect) Unwrap() error { return e.failure }
-
 // The words of `vfox link --detect`: where its findings start, what it says of
 // one that it leaves out, how it asks to be told to link them, and how it says
 // that a plugin cannot look.
@@ -107,10 +91,6 @@ const (
 	skipInstalled = "a version of that name is already installed"
 	skipLinked    = " is already linked as "
 	skipAlias     = "an alias of that name already points to "
-	// The failure of a hook of a plugin, and of a Lua call of something that is
-	// not there.
-	detectHookError = "plugin [Detect] method error:"
-	luaNotAFunction = "attempt to call a non-function object"
 )
 
 // Detect lists the SDKs on the machine of vfox that the plugin of sdk finds and
@@ -125,9 +105,7 @@ func (c *Client) Detect(sdk string) ([]DetectedInstall, error) {
 // an error since nobody can confirm it. It may take a while, as plugins look into
 // many places and run some of what they find.
 //
-// It returns ErrDetectUnsupported for a plugin that cannot look, and an error that
-// is ErrDetectBrokenOnWindows (and a *VfoxError) where vfox 1.1.0 cannot run the
-// plugin on Windows.
+// It returns ErrDetectUnsupported for a plugin that cannot look.
 func (c *Client) Detection(sdk string) (Detection, error) {
 	name, err := checkName(sdk)
 	if err != nil {
@@ -147,20 +125,8 @@ func (c *Client) Detection(sdk string) (Detection, error) {
 		return ParseDetection(name, output.Stdout), nil
 	case strings.Contains(text, detectCannot):
 		return Detection{}, ErrDetectUnsupported
-	case c.windowsBroken(text):
-		return Detection{}, brokenDetect{c.failure(args, output)}
 	}
 	return Detection{}, c.failure(args, output)
-}
-
-// windowsBroken reports whether a detection failed as vfox 1.1.0 does on Windows
-// (see ErrDetectBrokenOnWindows).
-func (c *Client) windowsBroken(output string) bool {
-	c.mu.RLock()
-	goos, version := c.config.OS, c.version
-	c.mu.RUnlock()
-	return goos == "windows" && (version == "" || core.CompareVersions(version, MinimumVfoxVersion) <= 0) &&
-		strings.Contains(output, detectHookError) && strings.Contains(output, luaNotAFunction)
 }
 
 // ParseDetection reads the output of `vfox link --detect <sdk>`:
@@ -235,6 +201,17 @@ func parseDetectedLine(sdk, line string) (DetectedInstall, bool) {
 		}
 	}
 	return install, true
+}
+
+// versionNumberName is a name made of digits and dots only, which reads as a
+// version number.
+var versionNumberName = regexp.MustCompile(`^[0-9.]+$`)
+
+// IsValidCopyName reports whether vfox takes name for a second copy of a version
+// (`vfox install --as`): a name that a link could have, but not one of digits and
+// dots only, which reads as a version number and would take its lookups.
+func IsValidCopyName(name string) bool {
+	return IsValidLinkName(name) && !versionNumberName.MatchString(name)
 }
 
 // IsValidLinkName reports whether vfox takes name for a version that links to a

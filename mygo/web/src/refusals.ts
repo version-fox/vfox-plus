@@ -64,6 +64,8 @@ const words: Record<string, Key | null> = {
   linkNameInstalled: "refusalLinkNameInstalled",
   linkNameLinked: "refusalLinkNameLinked",
   linkNameAlias: "refusalLinkNameAlias",
+  linkNameNumber: "refusalLinkNameNumber",
+  notAbsolute: "refusalNotAbsolute",
   noSuchTask: "refusalNoSuchTask",
   noTaskLog: "refusalNoTaskLog",
   noSuchPlugin: "refusalNoSuchPlugin",

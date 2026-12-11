@@ -332,6 +332,7 @@ func (m *EnvModel) UpdatePreference(change func(settings.EnvironmentSettings) se
 		preference := current.Environment(m.id)
 		preference.ExtraEnvironment = maps.Clone(preference.ExtraEnvironment)
 		preference.Projects = slices.Clone(preference.Projects)
+		preference.IgnoredFindings = slices.Clone(preference.IgnoredFindings)
 		if preference.ExtraEnvironment == nil {
 			preference.ExtraEnvironment = map[string]string{}
 		}
@@ -380,6 +381,39 @@ func (m *EnvModel) SetPluginVariable(p profile.Profile, key, value string) error
 		return current
 	})
 	return nil
+}
+
+// Migrate queues `vfox migrate <directory>`, which moves the installed versions
+// of the environment to directory, an absolute path there.
+func (m *EnvModel) Migrate(directory string) (*VfoxTask, error) {
+	command, err := m.Cli.Migrate(strings.TrimSpace(directory))
+	if err != nil {
+		return nil, err
+	}
+	return m.Run(command), nil
+}
+
+// VersionDirectories are the directories of a version that its plugin reports
+// for build tools, each empty where it reports none.
+type VersionDirectories struct {
+	Include string `json:"include"`
+	Lib     string `json:"lib"`
+}
+
+// SdkDirectories asks vfox for the include and lib directories of a version of
+// sdk, which only a plugin with the Paths hook has (see
+// SdkDetailController.ReportsDirectories), until ctx is done.
+func (m *EnvModel) SdkDirectories(ctx context.Context, sdk, version string) (VersionDirectories, error) {
+	cli := m.Cli.WithContext(ctx)
+	include, err := cli.ReportedDirectory(vfox.IncludeDirectory, sdk, version)
+	if err != nil {
+		return VersionDirectories{}, err
+	}
+	lib, err := cli.ReportedDirectory(vfox.LibDirectory, sdk, version)
+	if err != nil {
+		return VersionDirectories{}, err
+	}
+	return VersionDirectories{Include: include, Lib: lib}, nil
 }
 
 // Run queues command and returns its task.
@@ -648,6 +682,10 @@ func (m *EnvModel) onTaskFinished(task *VfoxTask) {
 	m.System.taskFinished(task.Command)
 	m.reloadDoctor()
 	m.Projects.reload()
+	// A migration writes storage.sdkPath.
+	if task.Command.Operation == vfox.OperationMigrate && (m.VfoxConfig.HasValue() || m.VfoxConfig.Error() != nil) {
+		m.VfoxConfig.Load()
+	}
 }
 
 func (m *EnvModel) dispose() {

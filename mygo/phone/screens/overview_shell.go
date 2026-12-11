@@ -432,7 +432,7 @@ func (r *Root) shellDetail(k kit.Ctx, found func() shells.Shell, last func() boo
 func shellNoteText(note shells.Note) string {
 	key := map[shells.NoteKind]string{
 		shells.NoteExecutionPolicy: "shellNoteExecutionPolicy", shells.NoteLoginFile: "shellNoteLoginFile",
-		shells.NoteMintty: "shellNoteMintty", shells.NoteGlobalOnly: "shellNoteGlobalOnly",
+		shells.NoteGlobalOnly:      "shellNoteGlobalOnly",
 		shells.NoteClinkNotStarted: "shellNoteClinkNotStarted", shells.NoteScriptMissing: "shellNoteScriptMissing",
 		shells.NoteUnreadable: "shellNoteUnreadable", shells.NoteZDotDir: "shellNoteZdotdir",
 		shells.NoteMinimumVersion: "shellNoteMinimumVersion", shells.NoteCommunityPackage: "shellNoteCommunityPackage",

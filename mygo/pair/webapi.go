@@ -60,7 +60,10 @@ type TaskDTO struct {
 	Operation   string `json:"operation"`
 	Sdk         string `json:"sdk,omitempty"`
 	Version     string `json:"version,omitempty"`
-	Alias       string `json:"alias,omitempty"`
+	// CopyOf is the version that an install copies under the name in Version
+	// (`vfox install --as`).
+	CopyOf string `json:"copyOf,omitempty"`
+	Alias  string `json:"alias,omitempty"`
 	// Path is the folder of the project that the task works in, left out for the
 	// others.
 	Path        string   `json:"path,omitempty"`
@@ -90,6 +93,7 @@ func taskDTO(task *state.VfoxTask, tailLines int) TaskDTO {
 		Operation:   string(task.Command.Operation),
 		Sdk:         task.Command.Sdk,
 		Version:     task.Command.Version,
+		CopyOf:      task.Command.CopyOf(),
 		Alias:       task.Command.Alias(),
 		Path:        task.Command.WorkingDirectory,
 		CommandLine: task.Command.CommandLine(),
@@ -346,6 +350,24 @@ func (s *Server) serveSdks(writer http.ResponseWriter, request *http.Request) {
 		default:
 			writeJSON(writer, map[string]string{"path": directory})
 		}
+	case "directories":
+		// The include and lib directories of a version, of a plugin with the
+		// Paths hook (see capabilities.paths of the profile).
+		version := request.URL.Query().Get("version")
+		var directories state.VersionDirectories
+		var err error
+		if !within(ctx, func() {
+			model.Vfox.EnsureChecked()
+			directories, err = model.SdkDirectories(ctx, name, version)
+		}) {
+			refuseTimeout(writer, "Asking vfox for the directories timed out.")
+			return
+		}
+		if err != nil {
+			refuseVersionError(writer, version, err)
+			return
+		}
+		writeJSON(writer, directories)
 	case "aliases":
 		if !await(ctx, detail.Aliases.EnsureLoaded()) {
 			refuseTimeout(writer, "Loading aliases timed out.")
@@ -422,6 +444,8 @@ type taskRequest struct {
 	Yes       bool   `json:"yes"`
 	Use       bool   `json:"use"`
 	Reinstall bool   `json:"reinstall"`
+	// As installs a second copy of the version under this name.
+	As string `json:"as"`
 	// Links are the installs that addAndLink links once the plugin is added.
 	Links []linkRequest `json:"links"`
 }
@@ -567,6 +591,8 @@ func linkNameRefusal(problem *state.LinkNameError) error {
 		return rejected(CodeLinkNameLinked, message, "sdk", problem.Sdk, "name", problem.Name, "target", problem.Target)
 	case state.LinkNameAlias:
 		return rejected(CodeLinkNameAlias, message, "sdk", problem.Sdk, "name", problem.Name, "target", problem.Target)
+	case state.LinkNameNumber:
+		return rejected(CodeLinkNameNumber, message, "name", problem.Name)
 	}
 	return rejected(CodeLinkNameInvalid, message, "name", problem.Name)
 }
@@ -589,6 +615,20 @@ func startTask(ctx context.Context, model *state.EnvModel, req taskRequest) (*st
 	case "install":
 		if req.Sdk == "" || req.Version == "" {
 			return nil, missingFields("An SDK and a version are required.")
+		}
+		if req.As != "" {
+			if req.Reinstall {
+				return nil, &userError{"A copy cannot be made while a version is reinstalled."}
+			}
+			task, err := model.InstallCopy(req.Sdk, req.Version, req.As, req.Use)
+			var name *state.LinkNameError
+			switch {
+			case errors.As(err, &name):
+				return nil, linkNameRefusal(name)
+			case err != nil:
+				return nil, invalidInput(err, req.Sdk, "", req.Version)
+			}
+			return task, nil
 		}
 		if req.Use || req.Reinstall {
 			return must(cli.InstallWithOptions(req.Sdk, req.Version, vfox.InstallOptions{Use: req.Use, Reinstall: req.Reinstall}))
@@ -701,6 +741,15 @@ func startTask(ctx context.Context, model *state.EnvModel, req taskRequest) (*st
 			return nil, linkNameRefusal(name)
 		}
 		return task, err
+	case "migrate":
+		if strings.TrimSpace(req.Path) == "" {
+			return nil, missingFields("A folder is required.")
+		}
+		task, err := model.Migrate(req.Path)
+		if err != nil {
+			return nil, rejected(CodeNotAbsolute, err.Error(), "path", req.Path)
+		}
+		return task, nil
 	case "linkDetect":
 		if req.Sdk == "" {
 			return nil, missingFields("An SDK is required.")

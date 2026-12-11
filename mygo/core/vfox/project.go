@@ -110,12 +110,34 @@ func ParseProjectFile(content []byte) ([]Requirement, error) {
 	return requirements, nil
 }
 
-// CurrentIn returns the version of each plugin that is in effect in directory,
-// which a project there decides (`vfox current` in it). It changes nothing.
-func (c *Client) CurrentIn(directory string) ([]CurrentVersion, error) {
-	output, err := c.queryIn(directory, []string{"current"}, false)
+// CurrentIn returns what is in effect of each plugin in directory, which a
+// project there decides (`vfox current` in it). It changes nothing. A vfox that
+// can be changed answers with `--json`, which also says which version stands in
+// for one that is not installed; an older one is read from its lines.
+func (c *Client) CurrentIn(directory string) ([]CurrentDetail, error) {
+	if !c.answersJSON() {
+		output, err := c.queryIn(directory, []string{"current"}, false)
+		if err != nil {
+			return nil, err
+		}
+		return DetailsOf(c.parseCurrent(output.Stdout)), nil
+	}
+	args := []string{"current", "--json"}
+	output, err := c.queryIn(directory, args, false)
 	if err != nil {
 		return nil, err
 	}
-	return c.parseCurrent(output.Stdout), nil
+	details, ok := ParseCurrentJSON(output.Stdout)
+	if !ok {
+		return nil, &VfoxError{Message: "Unrecognised current versions", Arguments: args, Stdout: output.Stdout, Stderr: output.Stderr}
+	}
+	return details, nil
+}
+
+// answersJSON reports whether vfox is known to take the `--json` of its newer
+// queries.
+func (c *Client) answersJSON() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.version != "" && IsSupportedVersion(c.version)
 }

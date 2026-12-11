@@ -129,7 +129,7 @@ func TestTheAnswersThatSaySomethingWasMadeAreJSON(t *testing.T) {
 		"a task":                     {http.MethodPost, "/api/tasks", `{"operation":"install","sdk":"go","version":"1"}`, http.StatusCreated},
 		"a plugin from a URL":        {http.MethodPost, "/api/plugins", `{"source":"https://example.com/p.zip"}`, http.StatusCreated},
 		"the installs of a project":  {http.MethodPost, "/api/projects/install", string(project), http.StatusCreated},
-		"the install of vfox":        {http.MethodPost, "/api/vfox/installer", `{"version":"1.1.0"}`, http.StatusAccepted},
+		"the install of vfox":        {http.MethodPost, "/api/vfox/installer", `{"version":"1.1.1"}`, http.StatusAccepted},
 		"the end of the application": {http.MethodPost, "/api/quit", ``, http.StatusAccepted},
 	} {
 		answer := call(t, c.method, base+c.path, session, c.body, nil)

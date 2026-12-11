@@ -132,8 +132,9 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 			{path: "/api/sdks/nodejs/profile"}, {path: "/api/sdks/nodejs/detect"}, {path: "/api/sdks/nodejs/path?version=24.11.1"},
 			{path: "/api/sdks/java/search", changes: put}, {path: "/api/sdks/java/variables", changes: put},
 		},
-		"/api/doctor": {{path: "/api/doctor"}},
-		"/api/tasks":  {{path: "/api/tasks", changes: post}},
+		"/api/doctor":        {{path: "/api/doctor"}},
+		"/api/doctor/ignore": {{path: "/api/doctor/ignore?rule=path.shadowed", changes: []string{http.MethodPost, http.MethodDelete}}},
+		"/api/tasks":         {{path: "/api/tasks", changes: post}},
 		"/api/tasks/": {
 			{path: task}, {path: task + "/log"}, {path: task + "/cancel", changes: post}, {path: task + "/retry", changes: post},
 			{path: "/api/tasks/finished", changes: del},

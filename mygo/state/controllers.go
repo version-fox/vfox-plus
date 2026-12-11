@@ -987,6 +987,14 @@ func (c *SdkDetailController) CanDetect() bool {
 	return !ok || files.Detect.Offered()
 }
 
+// ReportsDirectories reports whether the plugin says where the headers and the
+// libraries of a version are (`vfox include-path` and `lib-path`): only where its
+// files show the hook, so that nothing is offered that vfox cannot answer.
+func (c *SdkDetailController) ReportsDirectories() bool {
+	files, ok := c.Files.Value()
+	return ok && files.Paths == profile.CapabilityPresent
+}
+
 // rememberedSearch is the choice that the memory holds for the plugin, when
 // the profile offers it, in the form that the controller keeps: empty for the
 // default. The caller holds the lock, or has not published the controller yet.

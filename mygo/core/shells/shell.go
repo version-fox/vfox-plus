@@ -102,10 +102,6 @@ const (
 	// ~/.bashrc, where the line goes: File is the login file to change, and
 	// Command the line that loads ~/.bashrc there.
 	NoteLoginFile NoteKind = "loginFile"
-	// NoteMintty: in the terminal of Git Bash (mintty), vfox Value takes itself
-	// to run without a terminal and asks nothing, so a version has to be named,
-	// as in `vfox use nodejs@24.11.1`.
-	NoteMintty NoteKind = "mintty"
 	// NoteGlobalOnly: only the global versions of vfox reach new windows of cmd
 	// without activation; project and session versions need Clink with the script
 	// of vfox.

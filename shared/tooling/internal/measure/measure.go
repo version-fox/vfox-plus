@@ -119,12 +119,12 @@ func UsageOf(pid int) Usage {
 
 // fixturesDirFromRoot resolves a --fixtures-root value to the directory with
 // the captured outputs: the value itself when it already names a vfox-<v>
-// directory, else its vfox-1.1.0 child.
+// directory, else its child of appsession.FixturesName.
 func fixturesDirFromRoot(root string) string {
 	if strings.HasPrefix(filepath.Base(root), "vfox-") {
 		return root
 	}
-	return filepath.Join(root, "vfox-1.1.0")
+	return filepath.Join(root, appsession.FixturesName)
 }
 
 func resolveFakeVfox(fixturesRootFlag, fakeVfoxFlag string) (fakeExplicit, fixturesDir string, err error) {
@@ -138,7 +138,7 @@ func resolveFakeVfox(fixturesRootFlag, fakeVfoxFlag string) (fakeExplicit, fixtu
 		if root, rerr := appsession.FindRepoRoot(); rerr == nil {
 			return fakeVfoxFlag, appsession.FixturesDir(root), nil
 		}
-		return fakeVfoxFlag, filepath.Join(filepath.Dir(fakeVfoxFlag), "vfox-1.1.0"), nil
+		return fakeVfoxFlag, filepath.Join(filepath.Dir(fakeVfoxFlag), appsession.FixturesName), nil
 	}
 	if fixturesRootFlag != "" {
 		return "", fixturesDirFromRoot(fixturesRootFlag), nil

@@ -142,11 +142,11 @@ func TestWebSystem(t *testing.T) {
 		t.Fatalf("%s", got)
 	}
 	maven, node := system.Plugins[0], system.Plugins[2]
-	if maven.Reason != pair.ReasonBrokenOnWindows || maven.Error == "" || maven.CheckedAt == "" {
+	if maven.Error == "" || maven.CheckedAt == "" {
 		t.Errorf("%+v", maven)
 	}
 	if want := []pair.DetectedDTO{{Version: "system", Path: "/usr/local", Note: "of the system"}}; !reflect.DeepEqual(node.Found, want) ||
-		node.Reason != "" || len(node.Skipped) != 1 {
+		len(node.Skipped) != 1 {
 		t.Errorf("%+v", node)
 	}
 	if want := (pair.SkippedDTO{Version: "22.21.0", Reason: "installed", Existing: "22.21.0", Message: "22.21.0: a version of that name is already installed"}); node.Skipped[0] != want {

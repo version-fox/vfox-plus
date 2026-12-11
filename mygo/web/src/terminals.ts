@@ -76,7 +76,6 @@ export function noteText(note: ShellNote): string {
   const keys: Record<string, Key> = {
     executionPolicy: "shellNoteExecutionPolicy",
     loginFile: "shellNoteLoginFile",
-    mintty: "shellNoteMintty",
     globalOnly: "shellNoteGlobalOnly",
     clinkNotStarted: "shellNoteClinkNotStarted",
     scriptMissing: "shellNoteScriptMissing",

@@ -162,7 +162,7 @@ func (n *Notices) sources() (items []notice.Item, unknown func(notice.Entry) boo
 		}
 	}
 	system := m.System.Snapshot()
-	report, has := m.Doctor.Value()
+	report, has := m.Health()
 	// What is asked of the vfox that is ready alone: the SDKs of the system and the health are not looked at otherwise.
 	// vfox may have stopped being ready since it was asked, which empties what is answered: that is no answer.
 	ready := availability == VfoxReady && m.Vfox.Availability() == VfoxReady

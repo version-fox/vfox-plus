@@ -1,0 +1,18 @@
+{
+  "sdks": [
+    {
+      "sdk": "maven",
+      "required": null,
+      "scope": null,
+      "installed": false,
+      "active": null
+    },
+    {
+      "sdk": "nodejs",
+      "required": "24.11.1",
+      "scope": "global",
+      "installed": true,
+      "active": "24.11.1"
+    }
+  ]
+}

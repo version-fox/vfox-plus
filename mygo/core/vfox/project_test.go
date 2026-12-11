@@ -297,12 +297,40 @@ func TestCurrentInAProject(t *testing.T) {
 	runner := testsupport.FixtureRunner().On("current", core.ProcessOutput{Stdout: "nodejs -> 24.11.1\njava -> N/A \n"})
 	cli := vfox.NewClient(runner, vfox.DefaultLaunchConfig())
 	current, err := cli.CurrentIn("/work/app")
-	if err != nil || len(current) != 2 || !current[0].HasVersion || current[1].HasVersion {
+	if err != nil || len(current) != 2 || current[0].Active != "24.11.1" || !current[0].Installed || current[1].Active != "" {
 		t.Fatalf("%#v %v", current, err)
 	}
 	calls := runner.Calls("current")
 	if len(calls) != 1 || calls[0].WorkingDirectory != "/work/app" {
 		t.Errorf("%+v", calls)
+	}
+}
+
+// A vfox that can be changed answers a project with `current --json`, which says
+// what is asked for, where, and what stands in for a version that is not
+// installed; the line of `vfox current` says the version and the scope only.
+func TestTheDetailsOfWhatIsInEffect(t *testing.T) {
+	runner := testsupport.FixtureRunner().On("current --json", testsupport.FixtureOutput("current-json-missing", 0))
+	cli := vfox.NewClient(runner, vfox.DefaultLaunchConfig())
+	cli.SetVersion("1.1.1")
+	got, err := cli.CurrentIn("/work/app")
+	want := []vfox.CurrentDetail{
+		{Sdk: "maven", Required: "9.9.9", Scope: vfox.ScopeGlobal},
+		{Sdk: "nodejs", Required: "24.11.1", Scope: vfox.ScopeGlobal, Installed: true, Active: "24.11.1"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%#v %v", got, err)
+	}
+	lines := vfox.DetailsOf(vfox.ParseCurrent(testsupport.FixtureOutput("current-missing", 0).Stdout))
+	if !reflect.DeepEqual(lines, []vfox.CurrentDetail{
+		{Sdk: "maven", Required: "9.9.9", Scope: vfox.ScopeGlobal},
+		{Sdk: "nodejs", Required: "24.11.1", Installed: true, Active: "24.11.1"},
+	}) {
+		t.Errorf("%#v", lines)
+	}
+	runner.On("current --json", core.ProcessOutput{Stdout: "not json"})
+	if _, err := cli.CurrentIn("/work/app"); err == nil {
+		t.Error("what is not JSON is no answer")
 	}
 }
 
@@ -319,8 +347,11 @@ func TestTheCurrentVersionIsTheOneThatVfoxListsWhateverItsName(t *testing.T) {
 		{"1.0.13", "testsdk -> v1.0.0\n", "1.0.0"},
 		{"1.0.13", "testsdk -> vv9.9.9\n", "v9.9.9"},
 	} {
+		// A vfox that can be changed answers a project with `--json`.
 		runner := testsupport.NewFakeProcessRunner().
-			On("list", core.ProcessOutput{Stdout: list}).On("current", core.ProcessOutput{Stdout: c.current})
+			On("list", core.ProcessOutput{Stdout: list}).On("current", core.ProcessOutput{Stdout: c.current}).
+			On("current --json", core.ProcessOutput{Stdout: `{"sdks":[{"sdk":"testsdk","required":"` + c.want +
+				`","scope":"project","installed":true,"active":"` + c.want + `"}]}`})
 		cli := vfox.NewClient(runner, vfox.DefaultLaunchConfig())
 		cli.SetVersion(c.vfox)
 		installed, err := cli.InstalledSdks()
@@ -330,7 +361,7 @@ func TestTheCurrentVersionIsTheOneThatVfoxListsWhateverItsName(t *testing.T) {
 		}
 		// What is current in a project is read the same way.
 		current, err := cli.CurrentIn("/work/app")
-		if err != nil || len(current) != 1 || current[0].Version != c.want {
+		if err != nil || len(current) != 1 || current[0].Active != c.want {
 			t.Errorf("vfox %q, %q in a project: %+v %v", c.vfox, c.current, current, err)
 		}
 	}

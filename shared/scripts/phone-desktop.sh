@@ -76,7 +76,7 @@ fi
 # The application outlives this script: it writes to its log, not to the output of
 # the step, which would wait for it.
 HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_RUNTIME_DIR="$home/run" PATH="$home/bin:$PATH" NO_COLOR=1 \
-  VFOX_PLUS_FIXTURES="$PWD/shared/fixtures/vfox-1.1.0" VFOX_PLUS_FAKE_INVENTORY="$machine" \
+  VFOX_PLUS_FIXTURES="$PWD/shared/fixtures/vfox-1.1.1" VFOX_PLUS_FAKE_INVENTORY="$machine" \
   VFOX_PLUS_E2E_ADDRESSES=10.0.2.2 VFOX_PLUS_E2E_LINK="$dir/loopback-link.txt" \
   setsid xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- "$RUNNER_TEMP/vfox-plus-e2e" \
   >"$dir/desktop.log" 2>&1 </dev/null &

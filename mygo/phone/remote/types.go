@@ -170,6 +170,9 @@ type InstalledSdk struct {
 	Versions   []string `json:"Versions"`
 	Current    string   `json:"Current"`
 	HasCurrent bool     `json:"HasCurrent"`
+	// Missing is the version that the settings ask for and that is not
+	// installed, empty otherwise and with a computer with an older vfox+.
+	Missing string `json:"Missing,omitempty"`
 	// Marks is what vfox says of the versions besides their names, by name; a
 	// version that vfox downloaded and that has no alias has none, and so has every
 	// version of a computer with an older vfox+.
@@ -272,6 +275,14 @@ type Profile struct {
 // Capabilities is what a plugin can do, as its files tell.
 type Capabilities struct {
 	Detect bool `json:"detect"`
+	// Paths: the plugin reports the include and lib directories of a version.
+	Paths bool `json:"paths"`
+}
+
+// ReportsDirectories reports whether the plugin says where the headers and the
+// libraries of a version are (see Client.Directories).
+func (p *Profile) ReportsDirectories() bool {
+	return p != nil && p.Capabilities != nil && p.Capabilities.Paths
 }
 
 // CanDetect reports whether the plugin may find installs that are on the
@@ -382,6 +393,9 @@ type DoctorFinding struct {
 	Action string `json:"action,omitempty"`
 	// Alias is the alias that ActionUnsetAlias removes.
 	Alias string `json:"alias,omitempty"`
+	// Rule is what ignores the finding where a person ignored it, which
+	// RestoreFinding takes back; empty for the others.
+	Rule string `json:"rule,omitempty"`
 }
 
 // Actions of DoctorFinding.Action.
@@ -433,7 +447,9 @@ type Task struct {
 	Operation   string `json:"operation"`
 	Sdk         string `json:"sdk,omitempty"`
 	Version     string `json:"version,omitempty"`
-	Alias       string `json:"alias,omitempty"`
+	// CopyOf is the version that an install copies under the name in Version.
+	CopyOf string `json:"copyOf,omitempty"`
+	Alias  string `json:"alias,omitempty"`
 	// Path is the folder of the project that the task works in, empty for the
 	// others; a computer with an older vfox+ says none.
 	Path        string `json:"path,omitempty"`
@@ -478,6 +494,7 @@ const (
 	RequestAliasSet    = "aliasSet"
 	RequestAliasUnset  = "aliasUnset"
 	RequestDoctorAdopt = "doctorAdopt"
+	RequestMigrate     = "migrate"
 )
 
 // Operations of a Task, in Task.Operation, named as vfox names them. An install
@@ -498,6 +515,7 @@ const (
 	OperationAliasSet         = "aliasSet"
 	OperationAliasUnset       = "aliasUnset"
 	OperationDoctorAdopt      = "doctorAdopt"
+	OperationMigrate          = "migrate"
 )
 
 // Scopes of a use, in TaskRequest.Scope. A use in the project scope names the
@@ -521,6 +539,8 @@ type TaskRequest struct {
 	Yes       bool   `json:"yes,omitempty"`
 	Use       bool   `json:"use,omitempty"`
 	Reinstall bool   `json:"reinstall,omitempty"`
+	// As installs a second copy of the version under this name.
+	As string `json:"as,omitempty"`
 }
 
 // Language values of AppSettings.Language and SettingsPatch.Language.

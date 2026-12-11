@@ -22,8 +22,10 @@ package state
 
 import (
 	"context"
+	"slices"
 	"time"
 
+	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 )
 
@@ -69,7 +71,7 @@ func (m *EnvModel) RefreshDoctorOlderThan(age time.Duration) <-chan struct{} {
 // being ready or the environment is made again: no report is never one that found nothing.
 func (m *EnvModel) CheckHealth(ctx context.Context) (vfox.DoctorReport, error) {
 	if m.Vfox.Availability() != VfoxReady {
-		return m.Cli.WithContext(ctx).DoctorReport("", "")
+		return m.ignoring(m.Cli.WithContext(ctx).DoctorReport("", ""))
 	}
 	var done <-chan struct{}
 	if m.Doctor.IsLoading() {
@@ -93,17 +95,77 @@ func (m *EnvModel) CheckHealth(ctx context.Context) (vfox.DoctorReport, error) {
 	if err := m.Doctor.Error(); err != nil {
 		return vfox.DoctorReport{}, err
 	}
-	if report, ok := m.Doctor.Value(); ok {
+	if report, ok := m.Health(); ok {
 		return report, nil
 	}
-	return m.Cli.WithContext(ctx).DoctorReport("", "")
+	return m.ignoring(m.Cli.WithContext(ctx).DoctorReport("", ""))
+}
+
+// ignoring applies the rules of the person to a report that was just read.
+func (m *EnvModel) ignoring(report vfox.DoctorReport, err error) (vfox.DoctorReport, error) {
+	if err != nil {
+		return report, err
+	}
+	return report.Ignoring(m.IgnoreRules()), nil
+}
+
+// Health is the report of vfox as it is shown: with the findings that the person
+// ignores marked as ignored (see IgnoreFinding), and false until the report is
+// in.
+func (m *EnvModel) Health() (vfox.DoctorReport, bool) {
+	report, ok := m.Doctor.Value()
+	return report.Ignoring(m.IgnoreRules()), ok
+}
+
+// IgnoreRules are the findings that the person ignores in the environment.
+func (m *EnvModel) IgnoreRules() []vfox.IgnoreRule {
+	var rules []vfox.IgnoreRule
+	for _, text := range m.Preference().IgnoredFindings {
+		if rule, ok := vfox.ParseIgnoreRule(text); ok {
+			rules = append(rules, rule)
+		}
+	}
+	return rules
+}
+
+// IgnoreFinding hides finding, as `vfox doctor --ignore` names it, from the
+// health of the environment until RestoreFinding. It returns the rule, which
+// takes it back.
+func (m *EnvModel) IgnoreFinding(finding vfox.DoctorFinding) vfox.IgnoreRule {
+	rule := vfox.RuleOf(finding)
+	if rule.Valid() {
+		m.setIgnored(func(rules []string) []string {
+			if slices.Contains(rules, rule.String()) {
+				return rules
+			}
+			return append(rules, rule.String())
+		})
+	}
+	return rule
+}
+
+// RestoreFinding takes back what IgnoreFinding ignored.
+func (m *EnvModel) RestoreFinding(rule vfox.IgnoreRule) {
+	m.setIgnored(func(rules []string) []string {
+		return slices.DeleteFunc(rules, func(text string) bool { return text == rule.String() })
+	})
+}
+
+// setIgnored changes the ignored findings of the environment, and tells those
+// that show the health, which is not read again.
+func (m *EnvModel) setIgnored(change func([]string) []string) {
+	m.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		current.IgnoredFindings = change(slices.Clone(current.IgnoredFindings))
+		return current
+	})
+	m.Doctor.NotifyListeners()
 }
 
 // Findings returns what the report of vfox says about the plugin sdk, about one
 // version of it when version is not empty, leaving out the ignored findings; it
 // is empty until the report is in (see Doctor).
 func (m *EnvModel) Findings(sdk, version string) []vfox.DoctorFinding {
-	report, _ := m.Doctor.Value()
+	report, _ := m.Health()
 	return report.Of(sdk, version)
 }
 

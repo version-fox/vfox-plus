@@ -769,8 +769,6 @@ func (a *App) vfoxDetectError(err error) string {
 	switch {
 	case errors.Is(err, vfox.ErrDetectUnsupported):
 		return a.T("detectUnsupported")
-	case errors.Is(err, vfox.ErrDetectBrokenOnWindows):
-		return a.T("detectBrokenOnWindows")
 	}
 	return describeError(err)
 }

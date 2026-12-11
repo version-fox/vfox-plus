@@ -139,6 +139,42 @@ func (c *Client) Doctor(ctx context.Context, sdk, version string) (DoctorReport,
 	return result[DoctorReport](ctx, c, http.MethodGet, "/api/doctor", query, nil)
 }
 
+// IgnoreFinding hides finding from the health of the environment, and returns
+// the rule that takes it back (POST /api/doctor/ignore).
+func (c *Client) IgnoreFinding(ctx context.Context, finding DoctorFinding) (string, error) {
+	answer, err := result[struct {
+		Rule string `json:"rule"`
+	}](ctx, c, http.MethodPost, "/api/doctor/ignore", nil, struct {
+		ID      string `json:"id"`
+		Sdk     string `json:"sdk,omitempty"`
+		Version string `json:"version,omitempty"`
+	}{finding.ID, finding.Sdk, finding.Version})
+	return answer.Rule, err
+}
+
+// RestoreFinding takes back what rule ignores (DELETE /api/doctor/ignore).
+func (c *Client) RestoreFinding(ctx context.Context, rule string) error {
+	return c.exchange(ctx, http.MethodDelete, "/api/doctor/ignore", url.Values{"rule": {rule}}, nil, nil)
+}
+
+// Directories are the include and lib directories of an installed version, each
+// empty where the plugin reports none.
+type Directories struct {
+	Include string `json:"include"`
+	Lib     string `json:"lib"`
+}
+
+// Directories returns the directories of version of the plugin name, which only
+// a plugin with the Paths hook has (see Profile.ReportsDirectories; GET
+// /api/sdks/<name>/directories).
+func (c *Client) Directories(ctx context.Context, name, version string) (Directories, error) {
+	path, err := sdkPath(name, "/directories")
+	if err != nil {
+		return Directories{}, err
+	}
+	return result[Directories](ctx, c, http.MethodGet, path, url.Values{"version": {version}}, nil)
+}
+
 // SetSearch chooses what the plugin name lists, by a value of its profile; an
 // empty value is the default of the plugin (PUT /api/sdks/<name>/search).
 func (c *Client) SetSearch(ctx context.Context, name, value string) error {

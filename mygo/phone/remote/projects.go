@@ -78,6 +78,11 @@ type ProjectTool struct {
 	// Current is the version that vfox puts in effect in the project, empty when it
 	// cannot.
 	Current string `json:"current,omitempty"`
+	// Fallback is the version in effect instead of Required where that is not
+	// installed, and Legacy that a version file such as .nvmrc asks for the
+	// version.
+	Fallback string `json:"fallback,omitempty"`
+	Legacy   bool   `json:"legacy,omitempty"`
 	// Plugin reports whether the plugin is added.
 	Plugin bool `json:"plugin"`
 	// Candidates are installed versions that the project could use instead of a

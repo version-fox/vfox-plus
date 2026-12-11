@@ -167,7 +167,7 @@ func TestTheSystemSDKsAreReadAsTheComputerFindsThem(t *testing.T) {
 		t.Errorf("what nodejs leaves out: %+v", node.Skipped)
 	}
 	if byName["java"].State != DetectionUnsupported || byName["mvn2"].State != DetectionDone || byName["maven"].State != DetectionFailed ||
-		byName["maven"].Error == "" || byName["maven"].Reason != "" {
+		byName["maven"].Error == "" {
 		t.Errorf("the others: %+v", system.Plugins)
 	}
 	suggested := []Suggestion{{Plugin: "python", Commands: []Command{{Name: "python3", Path: "/usr/bin/python3"}}}}

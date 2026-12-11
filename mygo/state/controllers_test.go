@@ -348,7 +348,7 @@ func TestVfoxUsesTheDetectedExecutableAndReadsTheVersion(t *testing.T) {
 	if controller.Availability() != state.VfoxReady {
 		t.Fatalf("got %v", controller.Availability())
 	}
-	if version, ok := controller.Version(); !ok || version != "1.1.0" {
+	if version, ok := controller.Version(); !ok || version != "1.1.1" {
 		t.Errorf("got %q %v", version, ok)
 	}
 	if executable, ok := controller.Executable(); !ok || executable != "/usr/local/bin/vfox" || controller.IsCustomExecutable() {
@@ -446,7 +446,7 @@ func TestVfoxStaysUsableWhileItIsProbedAgain(t *testing.T) {
 	if controller.Availability() != state.VfoxBroken {
 		t.Fatalf("got %v", controller.Availability())
 	}
-	runner.On("--version", core.ProcessOutput{Stdout: "vfox version 1.1.0"})
+	runner.On("--version", core.ProcessOutput{Stdout: "vfox version 1.1.1"})
 	probe(state.VfoxChecking)
 	if controller.Availability() != state.VfoxReady {
 		t.Fatalf("got %v", controller.Availability())
@@ -516,7 +516,7 @@ func TestSdkDetailFiltersTheAvailableVersionsByTextNoteAndInstallation(t *testin
 		t.Error("loading the versions is announced by the controller")
 	}
 	installed := map[string]bool{"24.11.1": true}
-	if got := controller.VisibleVersions(installed); len(got) != 877 {
+	if got := controller.VisibleVersions(installed); len(got) != 885 {
 		t.Fatalf("got %d", len(got))
 	}
 	controller.SetFilter(state.VersionFilterWithNote)
@@ -563,7 +563,7 @@ func TestSdkDetailLoadsThePluginInformation(t *testing.T) {
 	controller := state.NewSdkDetailController(testClient(testsupport.FixtureRunner()), "nodejs", nil, nil)
 	defer controller.Dispose()
 	<-controller.Info.Load()
-	if info, ok := controller.Info.Value(); !ok || info.Version != "0.5.4" {
+	if info, ok := controller.Info.Value(); !ok || info.Version != "0.5.6" {
 		t.Errorf("got %#v %v", info, ok)
 	}
 }
@@ -720,7 +720,7 @@ func TestAProbeMadeBeforeTheSettingsWereLoadedIsMadeAgainWithTheirVfox(t *testin
 	if executable, _ := model.Vfox.Executable(); executable != runner.path || !model.Vfox.IsCustomExecutable() {
 		t.Errorf("executable %q", executable)
 	}
-	if version, _ := model.Vfox.Version(); version != "1.1.0" {
+	if version, _ := model.Vfox.Version(); version != "1.1.1" {
 		t.Errorf("version %q", version)
 	}
 }

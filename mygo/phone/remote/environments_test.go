@@ -30,7 +30,7 @@ import (
 // are those of its vfox, while the list of tasks is that of every environment.
 func TestTheCallsOfAnEnvironmentReachIt(t *testing.T) {
 	inside := testsupport.FixtureRunner().
-		On("--version", core.ProcessOutput{Stdout: "vfox version 1.1.0\n"}).
+		On("--version", core.ProcessOutput{Stdout: "vfox version 1.1.1\n"}).
 		On("install --yes nodejs@20.19.0", core.ProcessOutput{})
 	const id = "container:0123456789ab"
 	container := testsupport.NewFakeEnvironment(
@@ -63,14 +63,14 @@ func TestTheCallsOfAnEnvironmentReachIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := listed.Environments[1]; !got.Running || got.Vfox == nil || got.Vfox.Version != "1.1.0" {
+	if got := listed.Environments[1]; !got.Running || got.Vfox == nil || got.Vfox.Version != "1.1.1" {
 		t.Fatalf("the started container is %+v", got)
 	}
 	inventory, err := scoped.Inventory(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inventory.Vfox.Availability != AvailabilityReady || inventory.Vfox.Version != "1.1.0" {
+	if inventory.Vfox.Availability != AvailabilityReady || inventory.Vfox.Version != "1.1.1" {
 		t.Fatalf("the vfox of the container is %+v", inventory.Vfox)
 	}
 	// The SDKs of the system are those that its plugins find: it has no Java, which

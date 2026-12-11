@@ -299,9 +299,9 @@ func TestAReadOfAProjectThatIsReplacedEndsItsVfox(t *testing.T) {
 	started := make(chan struct{}, 16)
 	stop := make(chan struct{})
 	t.Cleanup(func() { close(stop) })
-	runner := projectRunner().OnRun("current", func(options core.ProcessOptions) (core.ProcessOutput, error) {
+	runner := projectRunner().OnRun("current --json", func(options core.ProcessOptions) (core.ProcessOutput, error) {
 		if options.WorkingDirectory != folder {
-			return core.ProcessOutput{Stdout: "nodejs -> N/A \nmaven -> 3.9.16\n"}, nil
+			return core.ProcessOutput{Stdout: `{"sdks":[]}`}, nil
 		}
 		running.Add(1)
 		defer running.Add(-1)

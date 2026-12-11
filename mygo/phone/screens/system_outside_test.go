@@ -59,7 +59,7 @@ func outsideSystem() remote.System {
 			{Plugin: "java", State: remote.DetectionFailed, Error: "plugin [Detect] method error: cannot look"},
 			{Plugin: "mvn2", State: remote.DetectionUnsupported},
 			{Plugin: "nodejs", State: remote.DetectionDone},
-			{Plugin: "ruby", State: remote.DetectionFailed, Reason: remote.ReasonBrokenOnWindows, Error: "attempt to call a non-function object"},
+			{Plugin: "ruby", State: remote.DetectionFailed, Error: "attempt to call a non-function object"},
 		},
 		Outside: []remote.OutsideSDK{
 			{Plugin: "cmake", Installs: []remote.OutsideInstall{}, Commands: []remote.Command{{Name: "cmake", Path: "/usr/bin/cmake"}}},
@@ -212,7 +212,7 @@ func TestThePageListsTheSDKsOfTheSystemBySDK(t *testing.T) {
 		"/usr/local/go · go.dev", "/home/u/.nvm/versions/node/v18.20.4 · nvm · the default of nvm", "/usr · apt · Shared folder",
 		"Unknown version", "/opt/python · Installed by hand", "/opt/python-3.11 · Installer", "Plugins to add",
 		"Found cmake (/usr/bin/cmake)", "Looking failed", "plugin [Detect] method error: cannot look",
-		"vfox 1.1.0 cannot look with this plugin on Windows: link its folder.", "Plugins that cannot look", "Left out",
+		"attempt to call a non-function object", "Plugins that cannot look", "Left out",
 		"3.47.7-x64 is installed already",
 	} {
 		if countText(root, tt, text) == 0 {

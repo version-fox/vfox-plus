@@ -463,8 +463,6 @@ func (a *App) shellNote(note shells.Note) string {
 		return a.T("shellNoteExecutionPolicy", "value", note.Value)
 	case shells.NoteLoginFile:
 		return a.T("shellNoteLoginFile", "file", note.File)
-	case shells.NoteMintty:
-		return a.T("shellNoteMintty", "value", note.Value)
 	case shells.NoteGlobalOnly:
 		return a.T("shellNoteGlobalOnly")
 	case shells.NoteClinkNotStarted:

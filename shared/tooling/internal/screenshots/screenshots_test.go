@@ -66,7 +66,7 @@ func TestThePicturesShowTheMachineOfEveryOfficialPlugin(t *testing.T) {
 // every plugin, and it misses those that the pictures show missing; the others for versions that are installed.
 func TestTheDemoProjectsAskTheMachine(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
-	list, err := os.ReadFile(filepath.Join(filepath.Dir(source), "..", "..", "..", "fixtures", "vfox-1.1.0", "list-official.stdout"))
+	list, err := os.ReadFile(filepath.Join(filepath.Dir(source), "..", "..", "..", "fixtures", "vfox-1.1.1", "list-official.stdout"))
 	if err != nil {
 		t.Fatal(err)
 	}

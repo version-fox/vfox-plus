@@ -19,8 +19,9 @@
 package pair
 
 import (
-	"errors"
+	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -88,17 +89,11 @@ type DetectionDTO struct {
 	// Found are the SDKs that vfox can link, Skipped those that it leaves out.
 	Found   []DetectedDTO `json:"found"`
 	Skipped []SkippedDTO  `json:"skipped"`
-	// Error is why looking failed, and Reason names a failure that the interfaces
-	// explain: brokenOnWindows, where vfox 1.1.0 cannot run the plugin on Windows.
-	Error  string `json:"error,omitempty"`
-	Reason string `json:"reason,omitempty"`
+	// Error is why looking failed.
+	Error string `json:"error,omitempty"`
 	// CheckedAt is when the plugin looked last.
 	CheckedAt string `json:"checkedAt,omitempty"`
 }
-
-// ReasonBrokenOnWindows is the DetectionDTO.Reason of
-// vfox.ErrDetectBrokenOnWindows.
-const ReasonBrokenOnWindows = "brokenOnWindows"
 
 // SkippedDTO is an SDK that a plugin found and vfox leaves out.
 type SkippedDTO struct {
@@ -143,9 +138,6 @@ func detectionDTO(detection state.PluginDetection) DetectionDTO {
 		dto.Skipped = append(dto.Skipped, SkippedDTO{
 			Version: one.Version, Reason: string(one.Reason), Path: one.Path, Existing: one.Existing, Message: one.Message,
 		})
-	}
-	if errors.Is(detection.Err, vfox.ErrDetectBrokenOnWindows) {
-		dto.Reason = ReasonBrokenOnWindows
 	}
 	if !detection.Checked.IsZero() {
 		dto.CheckedAt = detection.Checked.Format(time.RFC3339)
@@ -230,12 +222,19 @@ type FindingDTO struct {
 	Action vfox.FindingAction `json:"action"`
 	// Alias is the alias that unsetAlias removes.
 	Alias string `json:"alias,omitempty"`
+	// Rule is what ignores the finding where a person ignored it in vfox+, which
+	// DELETE /api/doctor/ignore takes it back with.
+	Rule string `json:"rule,omitempty"`
 }
 
-func doctorDTO(report vfox.DoctorReport) DoctorDTO {
+func doctorDTO(report vfox.DoctorReport, rules []vfox.IgnoreRule) DoctorDTO {
+	report = report.Ignoring(rules)
 	dto := DoctorDTO{OK: report.OK, Findings: make([]FindingDTO, 0, len(report.Findings))}
 	for _, finding := range report.Findings {
 		one := FindingDTO{DoctorFinding: finding, Action: finding.Action(), Alias: finding.AliasName()}
+		if i := slices.IndexFunc(rules, func(rule vfox.IgnoreRule) bool { return rule.Matches(finding) }); i >= 0 {
+			one.Rule = rules[i].String()
+		}
 		// vfox leaves out what is empty; a client gets lists.
 		one.Hints, one.Fix = orEmpty(one.Hints), orEmpty(one.Fix)
 		dto.Findings = append(dto.Findings, one)
@@ -294,5 +293,53 @@ func (s *Server) serveDoctor(writer http.ResponseWriter, request *http.Request) 
 		writeVfoxError(writer, err)
 		return
 	}
-	writeJSON(writer, doctorDTO(report))
+	writeJSON(writer, doctorDTO(report, model.IgnoreRules()))
+}
+
+// serveIgnore ignores a finding of the doctor, and takes that back:
+// POST /api/doctor/ignore {"id", "sdk", "version"} answers the rule, and
+// DELETE /api/doctor/ignore?rule=<rule> removes it. The application keeps the
+// rules of each environment, as `vfox doctor --ignore` names them.
+func (s *Server) serveIgnore(writer http.ResponseWriter, request *http.Request) {
+	if !s.requireSession(writer, request) {
+		return
+	}
+	model := s.modelOf(request)
+	if request.Method != http.MethodPost && request.Method != http.MethodDelete {
+		refuseMethod(writer)
+		return
+	}
+	if !s.requireSameOrigin(writer, request) {
+		return
+	}
+	const noFinding = "A finding is required."
+	if request.Method == http.MethodDelete {
+		rule, ok := vfox.ParseIgnoreRule(request.URL.Query().Get("rule"))
+		if !ok {
+			refuse(writer, http.StatusBadRequest, CodeMissingFields, noFinding)
+			return
+		}
+		model.RestoreFinding(rule)
+	} else {
+		var finding vfox.DoctorFinding
+		if err := json.NewDecoder(request.Body).Decode(&finding); err != nil {
+			refuseBody(writer, err, CodeMissingFields, noFinding)
+			return
+		}
+		rule := vfox.RuleOf(finding)
+		if !rule.Valid() {
+			refuse(writer, http.StatusBadRequest, CodeMissingFields, noFinding)
+			return
+		}
+		model.IgnoreFinding(finding)
+		if refuseUnsaved(writer, model.Settings) {
+			return
+		}
+		writeJSON(writer, map[string]string{"rule": rule.String()})
+		return
+	}
+	if refuseUnsaved(writer, model.Settings) {
+		return
+	}
+	writeJSON(writer, map[string]bool{"restored": true})
 }

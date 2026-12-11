@@ -85,10 +85,6 @@ const (
 	DetectionFailed      = "failed"
 )
 
-// ReasonBrokenOnWindows is the PluginDetection.Reason of a detection that vfox
-// 1.1.0 cannot run on Windows: the person links the folder by hand.
-const ReasonBrokenOnWindows = "brokenOnWindows"
-
 // PluginDetection is what is known of the SDKs of one added plugin. While it
 // looks again, Found, Skipped and Error are those of the look before.
 type PluginDetection struct {
@@ -99,7 +95,6 @@ type PluginDetection struct {
 	Found   []Detected `json:"found"`
 	Skipped []Skipped  `json:"skipped"`
 	Error   string     `json:"error,omitempty"`
-	Reason  string     `json:"reason,omitempty"`
 	// CheckedAt is when the plugin looked last, as RFC 3339.
 	CheckedAt string `json:"checkedAt,omitempty"`
 }

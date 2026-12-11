@@ -34,10 +34,6 @@ var gitRegistry = []struct {
 	{CurrentUser, `SOFTWARE\WOW6432Node\GitForWindows`},
 }
 
-// minttyVersion is the vfox whose commands ask nothing in the terminal of Git
-// Bash, which a later release changes.
-const minttyVersion = "1.1.0"
-
 // gitRoots are the folders of the installations of Git for Windows, those that
 // have its Bash, each once.
 func (m Machine) gitRoots(p windowsPlaces) []string {
@@ -112,7 +108,6 @@ func (m Machine) gitBashes(ctx context.Context, f *finder, p windowsPlaces) []Sh
 		shell := newShell(FamilyGitBash, "Git Bash", m.join(root, "bin", "bash.exe"))
 		shell.ID = "git-bash:" + strings.ToLower(root)
 		shell.Version = versions[i]
-		shell.Notes = []Note{{Kind: NoteMintty, Value: minttyVersion}}
 		if home != "" {
 			variables := map[string]string{
 				"HOME": f.resolve(home, home), "USERPROFILE": p.profile, "XDG_CONFIG_HOME": m.variable("XDG_CONFIG_HOME"),

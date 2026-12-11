@@ -17,6 +17,7 @@ package vfox
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -38,6 +39,7 @@ import (
 //   - OperationAliasSet: `vfox alias set <name> <alias> <version>`
 //   - OperationAliasUnset: `vfox alias unset <name> <alias>`
 //   - OperationDoctorAdopt: `vfox doctor --adopt [<name>[@<version>]]`
+//   - OperationMigrate: `vfox migrate <path>`
 type VfoxOperation string
 
 // The state-changing operations.
@@ -56,6 +58,7 @@ const (
 	OperationAliasSet         VfoxOperation = "aliasSet"
 	OperationAliasUnset       VfoxOperation = "aliasUnset"
 	OperationDoctorAdopt      VfoxOperation = "doctorAdopt"
+	OperationMigrate          VfoxOperation = "migrate"
 )
 
 // VfoxCommand is a state-changing vfox invocation.
@@ -98,6 +101,16 @@ func (c VfoxCommand) Subject() string {
 		return c.Sdk + "@" + c.Version
 	}
 	return c.Sdk
+}
+
+// CopyOf is the version that a task of `vfox install --as` copies, under the
+// name that Version holds, and "" for every other command.
+func (c VfoxCommand) CopyOf() string {
+	if !c.IsInstall() || !slices.Contains(c.Arguments, "--as") {
+		return ""
+	}
+	_, version, _ := strings.Cut(c.Arguments[len(c.Arguments)-1], "@")
+	return version
 }
 
 // Alias is the alias that a task of `vfox alias set` or `vfox alias unset` names,

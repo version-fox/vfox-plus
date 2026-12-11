@@ -33,6 +33,12 @@ type ProjectToolDTO struct {
 	// Current is the version that vfox puts in effect in the project, left out when
 	// it cannot.
 	Current string `json:"current,omitempty"`
+	// Fallback is the version in effect instead of Required where that is not
+	// installed, left out where none is.
+	Fallback string `json:"fallback,omitempty"`
+	// Legacy reports that a version file such as .nvmrc asks for the version, and
+	// not the .vfox.toml.
+	Legacy bool `json:"legacy,omitempty"`
 	// Plugin reports whether the plugin is added.
 	Plugin bool `json:"plugin"`
 	// Candidates are installed versions that the project could use instead of a
@@ -106,8 +112,8 @@ func projectsDTO(ctx context.Context, model *state.EnvModel, fresh bool) Project
 			one.Loading, one.Error, one.File = resources[i].IsLoading(), errText(resources[i].Error()), project.File
 			for _, tool := range project.Tools {
 				one.Tools = append(one.Tools, ProjectToolDTO{
-					Sdk: tool.Sdk, Required: tool.Required, Current: tool.Current, Plugin: tool.Plugin, Candidates: tool.Candidates,
-					Refused: string(tool.Refusal()),
+					Sdk: tool.Sdk, Required: tool.Required, Current: tool.Current, Fallback: tool.Fallback, Legacy: tool.Legacy,
+					Plugin: tool.Plugin, Candidates: tool.Candidates, Refused: string(tool.Refusal()),
 				})
 			}
 			one.Missing = project.Missing()

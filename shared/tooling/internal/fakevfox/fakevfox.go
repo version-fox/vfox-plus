@@ -15,7 +15,7 @@
 // Package fakevfox is a stand-in for vfox that replays the captured outputs
 // of shared/fixtures, replacing shared/fixtures/fake-vfox.sh.
 //
-// It answers the read-only commands with the captures of vfox-1.1.0 (or of
+// It answers the read-only commands with the captures of vfox-1.1.1 (or of
 // $VFOX_PLUS_FIXTURES), pretends to install versions with a progress bar on
 // standard error, and fails like vfox when `vfox use` runs without the hook
 // environment. It also checks what the CLI contract requires of the caller:
@@ -39,7 +39,7 @@
 // VFOX_PLUS_FAKE_INVENTORY=official answers for the machine of every official plugin
 // with several versions (see official.go). Without it, `link --detect` finds nothing.
 //
-// VFOX_PLUS_FIXTURES is the fixture directory, by default the vfox-1.1.0
+// VFOX_PLUS_FIXTURES is the fixture directory, by default the vfox-1.1.1
 // directory next to the running executable.
 package fakevfox
 
@@ -48,6 +48,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -109,7 +110,10 @@ func runCommand(args []string, out, errOut io.Writer) int {
 			wd = cwd
 		}
 	}
-	aboutProject := first == "use" || first == "unuse" || first == "current" && hasProjectFile(wd)
+	// `current --json` is how the application asks about a folder, which may
+	// have version files other than a .vfox.toml.
+	asksFolder := first == "current" && len(args) == 2 && args[1] == "--json"
+	aboutProject := first == "use" || first == "unuse" || asksFolder || first == "current" && hasProjectFile(wd)
 	if !isRoot(wd) && !aboutProject {
 		fmt.Fprintln(out, "not run in the root of the file system: "+wd)
 		return exitNotAtRoot
@@ -126,12 +130,23 @@ func runCommand(args []string, out, errOut io.Writer) int {
 	// matches on "$*" with the arguments joined by spaces.
 	joined := strings.Join(args, " ")
 	inventory := os.Getenv("VFOX_PLUS_FAKE_INVENTORY")
+	if asksFolder {
+		return currentJSON(wd, fixtures, inventory, out)
+	}
 	if inventory == officialInventory {
 		if code, answered := official(args, wd, fixtures, reply, out); answered {
 			return code
 		}
 	}
 	switch {
+	case len(args) == 2 && args[0] == "migrate":
+		fmt.Fprintln(out, "Migrated SDK install root and updated storage.sdkPath.")
+		fmt.Fprintln(out, "Retargeted global, current project, and session links. In other projects, rerun `vfox use` to relink.")
+		return 0
+	case len(args) == 2 && (args[0] == "include-path" || args[0] == "lib-path"):
+		name, version, _ := strings.Cut(args[1], "@")
+		fmt.Fprintf(out, "/tmp/vfox-sb/home/.vfox/cache/%s/v-%s/%s\n", name, version, strings.TrimSuffix(args[0], "-path"))
+		return 0
 	case joined == "--version":
 		return reply("version")
 	case joined == "list" && inventory == "profiles":
@@ -244,11 +259,17 @@ func runCommand(args []string, out, errOut io.Writer) int {
 	case strings.HasPrefix(joined, "install --yes ") && len(args) >= 3:
 		what := args[len(args)-1]
 		fmt.Fprintf(out, "Preinstalling %s...\n", what)
+		// A copy is installed under its own name.
+		installed := what
+		if i := slices.Index(args, "--as"); i >= 0 && i+1 < len(args) {
+			name, _, _ := strings.Cut(what, "@")
+			installed = name + "@" + args[i+1]
+		}
 		for _, percent := range []int{10, 45, 80, 100} {
 			fmt.Fprintf(errOut, "\rDownloading... %3d%% [=====>    ]\r", percent)
 			time.Sleep(fakeDelay())
 		}
-		fmt.Fprintf(out, "Install %s success!\n", what)
+		fmt.Fprintf(out, "Install %s success!\n", installed)
 		return 0
 	case strings.HasPrefix(joined, "uninstall ") && len(args) >= 2:
 		fmt.Fprintf(out, "Uninstalled %s successfully!\n", args[1])
@@ -318,19 +339,19 @@ func isInfoFormat(joined string) bool {
 }
 
 // fixturesDir returns the fixture directory: $VFOX_PLUS_FIXTURES, or the
-// vfox-1.1.0 directory next to the running executable.
+// vfox-1.1.1 directory next to the running executable.
 func fixturesDir() string {
 	if dir := os.Getenv("VFOX_PLUS_FIXTURES"); dir != "" {
 		return dir
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return "vfox-1.1.0"
+		return "vfox-1.1.1"
 	}
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	return filepath.Join(filepath.Dir(exe), "vfox-1.1.0")
+	return filepath.Join(filepath.Dir(exe), "vfox-1.1.1")
 }
 
 // showFile writes the captured file to w, decoding the \xHH and \\

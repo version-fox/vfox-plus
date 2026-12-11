@@ -109,6 +109,10 @@ const (
 	CodeLinkNameLinked = "linkNameLinked"
 	// CodeLinkNameAlias: an alias has the name: {sdk}, {name}, {target}.
 	CodeLinkNameAlias = "linkNameAlias"
+	// CodeLinkNameNumber: the name of a copy is only digits and dots: {name}.
+	CodeLinkNameNumber = "linkNameNumber"
+	// CodeNotAbsolute: the folder is not named by an absolute path: {path}.
+	CodeNotAbsolute = "notAbsolute"
 	// CodeNoSuchTask: no task has the ID.
 	CodeNoSuchTask = "noSuchTask"
 	// CodeNoTaskLog: no full log was kept for the task.

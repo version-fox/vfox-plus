@@ -65,6 +65,9 @@ type PluginFiles struct {
 	// Detect is whether the plugin finds installs that are already on the
 	// machine, for `vfox link --detect`.
 	Detect Capability
+	// Paths is whether the plugin says where the headers and the libraries of a
+	// version are, for `vfox include-path` and `vfox lib-path`.
+	Paths Capability
 }
 
 // The most of a plugin that ReadPlugin reads: more Lua than any plugin has.
@@ -75,6 +78,9 @@ const (
 
 var (
 	detectHook = regexp.MustCompile(`PLUGIN\s*[:.]\s*Detect\b`)
+	// pathsHook is a definition of PLUGIN.Paths: vfox takes a function only, so a
+	// field of that name that holds something else is not the hook.
+	pathsHook = regexp.MustCompile(`function\s+PLUGIN\s*[:.]\s*Paths\b|PLUGIN\.Paths\s*=\s*function\b`)
 	// pluginNamePattern is the name that a plugin declares: `PLUGIN.name = "x"`,
 	// or the field of the table `PLUGIN = { name = "x", … }`.
 	pluginNamePattern = regexp.MustCompile(`(?m)^\s*PLUGIN\.name\s*=\s*["']([^"'\n]+)["']|PLUGIN\s*=\s*\{[^{}]*?\bname\s*=\s*["']([^"'\n]+)["']`)
@@ -102,6 +108,7 @@ func ReadPlugin(files fs.FS) PluginFiles {
 	})
 	result.EnvKeys = ScanEnvKeys(sources)
 	result.Detect = detectCapability(files, sources)
+	result.Paths = pathsCapability(files, sources)
 	if content, err := readFSFile(files, PluginProfile, maxFile); err == nil {
 		d, problems, err := ParseDocument(content)
 		if err != nil {
@@ -168,6 +175,24 @@ func detectCapability(files fs.FS, sources map[string]string) Capability {
 		return CapabilityAbsent
 	}
 	return CapabilityUnknown
+}
+
+// pathsCapability tells whether the plugin has the Paths hook: hooks/paths.lua,
+// which vfox runs when it first needs the hook, or a definition of PLUGIN:Paths
+// in any of its files.
+func pathsCapability(files fs.FS, sources map[string]string) Capability {
+	if _, err := fs.Stat(files, path.Join("hooks", "paths.lua")); err == nil {
+		return CapabilityPresent
+	}
+	for _, source := range sources {
+		if pathsHook.MatchString(source) {
+			return CapabilityPresent
+		}
+	}
+	if len(sources) == 0 {
+		return CapabilityUnknown
+	}
+	return CapabilityAbsent
 }
 
 var errTooLarge = errors.New("the file is too large")

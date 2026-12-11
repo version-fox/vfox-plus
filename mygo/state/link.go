@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
@@ -39,9 +40,11 @@ const (
 	// LinkNameLinked: a linked version has the name already; linking it again with
 	// force points it elsewhere.
 	LinkNameLinked LinkProblem = "linked"
-	// LinkNameAlias: an alias has the name. vfox 1.1.0 links it all the same, and
-	// the alias then no longer works.
+	// LinkNameAlias: an alias has the name, which the link would hide.
 	LinkNameAlias LinkProblem = "alias"
+	// LinkNameNumber: the name is only digits and dots, which reads as a version
+	// number; vfox refuses it for a copy (see CheckCopyName).
+	LinkNameNumber LinkProblem = "number"
 )
 
 // LinkNameError says why a name cannot be linked as a version of Sdk.
@@ -62,8 +65,10 @@ func (e *LinkNameError) Error() string {
 	case LinkNameLinked:
 		return subject + " is linked to " + e.Target + " already: point it elsewhere, or choose another name."
 	case LinkNameAlias:
-		return fmt.Sprintf("%s is an alias of %s@%s, which linking it would break: remove the alias first, or choose another name.",
+		return fmt.Sprintf("%s is an alias of %s@%s: remove the alias first, or choose another name.",
 			e.Name, e.Sdk, e.Target)
+	case LinkNameNumber:
+		return fmt.Sprintf("%q is only a version number: add something besides digits and dots, such as %s-copy.", e.Name, e.Name)
 	}
 	return fmt.Sprintf("%q cannot name a version: use letters, digits, '.', '_', '+' and '-', and not \"latest\".", e.Name)
 }
@@ -100,6 +105,53 @@ func (m *EnvModel) CheckLinkName(sdk, name string, force bool) error {
 		return &LinkNameError{Sdk: sdk, Name: name, Problem: LinkNameLinked, Target: target}
 	}
 	return &LinkNameError{Sdk: sdk, Name: name, Problem: LinkNameInstalled}
+}
+
+// CheckCopyName returns a *LinkNameError when vfox cannot make a copy of a
+// version of sdk under name (`vfox install --as`), and nil otherwise: a name that
+// a link could have, that is not only a version number, and that no version and
+// no alias of the plugin has. It blocks as CheckLinkName does.
+func (m *EnvModel) CheckCopyName(sdk, name string) error {
+	if !vfox.IsValidCopyName(name) {
+		if vfox.IsValidLinkName(name) {
+			return &LinkNameError{Sdk: sdk, Name: name, Problem: LinkNameNumber}
+		}
+		return &LinkNameError{Sdk: sdk, Name: name, Problem: LinkNameInvalid}
+	}
+	err := m.CheckLinkName(sdk, name, false)
+	var linked *LinkNameError
+	if errors.As(err, &linked) && linked.Problem == LinkNameLinked {
+		return &LinkNameError{Sdk: sdk, Name: name, Problem: LinkNameInstalled}
+	}
+	return err
+}
+
+// CopyName suggests the name of a copy of version of sdk: version-copy, and then
+// version-copy-2 and so on, whichever no installed version has.
+func (m *EnvModel) CopyName(sdk, version string) string {
+	installed, _ := m.InstalledSdk(sdk)
+	name := version + "-copy"
+	for i := 2; slices.Contains(installed.Versions, name); i++ {
+		name = version + "-copy-" + strconv.Itoa(i)
+	}
+	return name
+}
+
+// InstallCopy checks the name (see CheckCopyName) and queues `vfox install --as
+// <name> <sdk>@<version>`, which installs a second copy of the version, switched
+// to where use is set. It blocks while vfox is asked about the name.
+func (m *EnvModel) InstallCopy(sdk, version, name string, use bool) (*VfoxTask, error) {
+	command, err := m.Cli.InstallWithOptions(sdk, version, vfox.InstallOptions{As: name, Use: use})
+	if err != nil {
+		if name != "" && !vfox.IsValidCopyName(name) {
+			return nil, m.CheckCopyName(sdk, name)
+		}
+		return nil, err
+	}
+	if err := m.CheckCopyName(sdk, name); err != nil {
+		return nil, err
+	}
+	return m.Run(command), nil
 }
 
 // Link checks the name (see CheckLinkName) and queues `vfox link

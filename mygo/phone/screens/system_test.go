@@ -107,7 +107,7 @@ func systemDesktop(t *testing.T) *pairDesktop {
 			},
 			{Plugin: "golang", State: remote.DetectionDone, Found: []remote.Detected{{Version: "1.26.4", Path: "/opt/go"}}},
 			{Plugin: "mvn2", State: remote.DetectionUnsupported},
-			{Plugin: "ruby", State: remote.DetectionFailed, Reason: remote.ReasonBrokenOnWindows, Error: "attempt to call a non-function object"},
+			{Plugin: "ruby", State: remote.DetectionFailed, Error: "attempt to call a non-function object"},
 		},
 		Suggestions: []remote.Suggestion{{Plugin: "cmake", Commands: []remote.Command{{Name: "cmake", Path: "/usr/bin/cmake"}}}},
 	})
@@ -286,7 +286,7 @@ func TestThePageOfTheSDKsOfTheComputerLinksThem(t *testing.T) {
 	settle(tt)
 	for _, text := range []string{
 		"flutter 3.38.5", "/home/u/flutter · FLUTTER_ROOT", "golang 1.26.4", "Plugins to add", "Found cmake (/usr/bin/cmake)",
-		"Looking failed", "vfox 1.1.0 cannot look with this plugin on Windows: link its folder.",
+		"Looking failed", "attempt to call a non-function object",
 		"Plugins that cannot look", "This plugin cannot look for installs.",
 		"Left out", "3.47.7-x64 is installed already",
 	} {

@@ -21,6 +21,7 @@ import (
 	"cmp"
 	"errors"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -54,6 +55,93 @@ const (
 	// FindingPathUnusable: a folder of vfox cannot be used (a vfox after 1.1.0).
 	FindingPathUnusable = "path.unusable"
 )
+
+// findingIDName is the shape of the ID of a finding, such as `sdk.drift`.
+var findingIDName = regexp.MustCompile(`^[a-z]+(\.[a-z]+(-[a-z]+)*)+$`)
+
+// IgnoreRule names findings to ignore, in the form of `vfox doctor --ignore
+// <id>[:<sdk>[@<version>]]`: those of ID, of one SDK where Sdk is set, and of one
+// version of it where Version is set. The application keeps the rules of a
+// person and applies them to the report itself, so that ignoring and taking it
+// back are seen at once, without asking vfox again.
+type IgnoreRule struct {
+	ID      string
+	Sdk     string
+	Version string
+}
+
+// RuleOf is the rule that ignores exactly finding: its ID, with the SDK and the
+// version that it is about.
+func RuleOf(finding DoctorFinding) IgnoreRule {
+	rule := IgnoreRule{ID: finding.ID, Sdk: finding.Sdk}
+	if finding.Sdk != "" {
+		rule.Version = finding.Version
+	}
+	return rule
+}
+
+// String is the rule as vfox takes it.
+func (r IgnoreRule) String() string {
+	text := r.ID
+	if r.Sdk != "" {
+		text += ":" + r.Sdk
+		if r.Version != "" {
+			text += "@" + r.Version
+		}
+	}
+	return text
+}
+
+// ParseIgnoreRule reads a rule as String writes it.
+func ParseIgnoreRule(text string) (IgnoreRule, bool) {
+	id, target, targeted := strings.Cut(text, ":")
+	rule := IgnoreRule{ID: id}
+	if targeted {
+		sdk, version, versioned := strings.Cut(target, "@")
+		if sdk == "" || versioned && version == "" {
+			return IgnoreRule{}, false
+		}
+		rule.Sdk, rule.Version = sdk, version
+	}
+	return rule, rule.Valid()
+}
+
+// Matches reports whether the rule ignores finding.
+func (r IgnoreRule) Matches(finding DoctorFinding) bool {
+	return r.ID == finding.ID && (r.Sdk == "" || strings.EqualFold(r.Sdk, finding.Sdk)) &&
+		(r.Version == "" || r.Version == finding.Version)
+}
+
+// Ignoring returns the report with the findings that rules match marked as
+// ignored, besides those that vfox ignores already, and OK worked out again.
+func (r DoctorReport) Ignoring(rules []IgnoreRule) DoctorReport {
+	if len(rules) == 0 {
+		return r
+	}
+	result := DoctorReport{OK: r.OK, Findings: slices.Clone(r.Findings)}
+	failing, changed := false, false
+	for i, finding := range result.Findings {
+		if !finding.Ignored && slices.ContainsFunc(rules, func(rule IgnoreRule) bool { return rule.Matches(finding) }) {
+			result.Findings[i].Ignored, changed = true, true
+		}
+		failing = failing || result.Findings[i].Severity == "error" && !result.Findings[i].Ignored
+	}
+	if changed {
+		result.OK = !failing
+	}
+	return result
+}
+
+// Valid reports whether vfox would take the rule.
+func (r IgnoreRule) Valid() bool {
+	switch {
+	case !findingIDName.MatchString(r.ID):
+		return false
+	case r.Sdk == "":
+		return r.Version == ""
+	}
+	return IsValidPluginName(r.Sdk) && (r.Version == "" || IsValidVersion(r.Version))
+}
 
 // FindingAction is what the application can do about a finding.
 type FindingAction string

@@ -29,6 +29,8 @@ export interface InstalledSdk {
   Versions: string[];
   HasCurrent: boolean;
   Current: string;
+  /** The version that the settings ask for and that is not installed; left out otherwise. */
+  Missing?: string;
   /** What vfox says of versions besides their names, by name; left out when there is nothing. */
   Marks?: Record<string, VersionMarks>;
 }
@@ -49,6 +51,10 @@ export interface ProjectTool {
   required: string;
   /** The version that vfox puts in effect in the project, left out when it cannot. */
   current?: string;
+  /** The version in effect instead of the required one where that is not installed. */
+  fallback?: string;
+  /** Whether a version file such as .nvmrc asks for the version, and not the .vfox.toml. */
+  legacy?: boolean;
   /** Whether the plugin is added. */
   plugin: boolean;
   /** Installed versions that could stand for a required version that vfox cannot use. */
@@ -98,8 +104,10 @@ export interface Finding {
   action: string;
   /** The alias that unsetAlias removes. */
   alias?: string;
-  /** Whether the person told vfox to ignore it (diagnostics.ignore). */
+  /** Whether the person told vfox (diagnostics.ignore) or vfox+ to ignore it. */
   ignored?: boolean;
+  /** What ignores it where a person ignored it in vfox+, which restoreFinding takes back. */
+  rule?: string;
 }
 
 /** What is known of the SDKs of one added plugin besides those that vfox installed (see the API of the system). */
@@ -110,8 +118,6 @@ export interface PluginDetection {
   found: Detected[];
   skipped: Skipped[];
   error?: string;
-  /** brokenOnWindows where vfox 1.1.0 cannot run the plugin there. */
-  reason?: string;
 }
 
 /** An SDK that a plugin found and vfox leaves out, and why: installed, linked, alias or other. */
@@ -410,6 +416,8 @@ export interface Task {
   operation: string;
   sdk: string;
   version: string;
+  /** The version that an install copies under the name in version. */
+  copyOf?: string;
   alias?: string;
   /** The folder of the project that the task works in. */
   path?: string;
@@ -524,7 +532,7 @@ export interface Profile {
   docs: { url: string; title: { en: string; zh: string } }[];
   installed: Record<string, { source?: { name: { en: string; zh: string } }; flavors?: string[] } | undefined> | null;
   // What the plugin can do; an older application does not say.
-  capabilities?: { detect: boolean };
+  capabilities?: { detect: boolean; paths?: boolean };
 }
 
 export interface PluginInfo {
@@ -542,6 +550,12 @@ export interface LinkedInstall {
 }
 
 export type RunRequest = Record<string, string | boolean | LinkedInstall[]>;
+
+/** The include and lib directories of a version, each empty where the plugin reports none. */
+export interface Directories {
+  include: string;
+  lib: string;
+}
 
 export type { VersionAlias };
 

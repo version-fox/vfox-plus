@@ -137,7 +137,7 @@ func TestInstallingVfoxPutsItIntoTheHomeOfTheUser(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the program of the test is a script")
 	}
-	program := []byte("#!/bin/sh\necho vfox version 1.1.0\n")
+	program := []byte("#!/bin/sh\necho vfox version 1.1.1\n")
 	server := testsupport.VfoxReleases(t, runtime.GOARCH, program, nil)
 	home := t.TempDir()
 	// A vfox that does not run is on the PATH before the folder of the user.
@@ -151,7 +151,7 @@ func TestInstallingVfoxPutsItIntoTheHomeOfTheUser(t *testing.T) {
 		current.VfoxExecutable = "/opt/chosen/vfox"
 		return current
 	})
-	if _, err := m.Installer.Install("1.1.0"); !errors.Is(err, state.ErrNotPlanned) {
+	if _, err := m.Installer.Install("1.1.1"); !errors.Is(err, state.ErrNotPlanned) {
 		t.Errorf("installing without a plan: %v", err)
 	}
 	var mu sync.Mutex
@@ -166,7 +166,7 @@ func TestInstallingVfoxPutsItIntoTheHomeOfTheUser(t *testing.T) {
 	<-m.Installer.Plan(false)
 	planned := m.Installer.State()
 	path := home + "/.local/bin/vfox"
-	if planned.Phase != state.InstallPlanned || planned.Plan.Version != "1.1.0" || planned.Plan.Path != path || planned.Plan.Replaces ||
+	if planned.Phase != state.InstallPlanned || planned.Plan.Version != "1.1.1" || planned.Plan.Path != path || planned.Plan.Replaces ||
 		len(planned.Plan.Commands) != 0 || planned.Err != nil {
 		t.Fatalf("%+v %+v", planned, planned.Plan)
 	}
@@ -179,7 +179,7 @@ func TestInstallingVfoxPutsItIntoTheHomeOfTheUser(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(older, "vfox"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil { //nolint:gosec // The vfox of the test.
 		t.Fatal(err)
 	}
-	done, err := m.Installer.Install("1.1.0")
+	done, err := m.Installer.Install("1.1.1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestThePlanListsTheWaysToInstallInATerminal(t *testing.T) {
 	if !slices.Equal(got, []string{"script", "homebrew", "apt", "aur"}) {
 		t.Fatalf("%q", got)
 	}
-	want := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`
+	want := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)`
 	if script := plan.Commands[0]; script.Script != want || script.Mirrored || script.MirrorLeftOut {
 		t.Errorf("%+v", script)
 	}
@@ -246,8 +246,8 @@ func TestTheInstallScriptGoesThroughTheUpdateMirror(t *testing.T) {
 	if plan == nil || len(plan.Commands) != 1 {
 		t.Fatalf("%+v", m.Installer.State())
 	}
-	want := `(cd "$(mktemp -d)" && curl -sSL https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | ` +
-		`bash -s -- --user --version 1.1.0 --vfox-installer-github-base-url=https://gh-proxy.org/https://github.com)`
+	want := `(cd "$(mktemp -d)" && curl -sSL https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | ` +
+		`bash -s -- --user --version 1.1.1 --vfox-installer-github-base-url=https://gh-proxy.org/https://github.com)`
 	if command := plan.Commands[0]; command.Script != want || !command.Mirrored || command.MirrorLeftOut {
 		t.Errorf("got %+v, want %q", command, want)
 	}
@@ -265,7 +265,7 @@ func TestThePlanSaysThatTheInstallScriptLeavesOutAnHTTPMirror(t *testing.T) {
 	if plan == nil || len(plan.Commands) != 2 {
 		t.Fatalf("%+v", m.Installer.State())
 	}
-	want := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`
+	want := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)`
 	if script := plan.Commands[0]; script.ID != "script" || script.Script != want || script.Mirrored || !script.MirrorLeftOut {
 		t.Errorf("got %+v, want %q with the mirror left out", script, want)
 	}
@@ -309,7 +309,7 @@ func TestADownloadThatDoesNotMatchIsNotInstalled(t *testing.T) {
 	home := t.TempDir()
 	m := installerApp(t, home, "", server).Local
 	<-m.Installer.Plan(false)
-	done, err := m.Installer.Install("1.1.0")
+	done, err := m.Installer.Install("1.1.1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestADownloadThatDoesNotMatchIsNotInstalled(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 	// The same plan may be tried again, and planning again keeps nothing of it.
-	if done, err := m.Installer.Install("1.1.0"); err != nil {
+	if done, err := m.Installer.Install("1.1.1"); err != nil {
 		t.Error(err)
 	} else {
 		<-done
@@ -350,7 +350,7 @@ func TestNothingIsInstalledWhileTheReleaseIsLookedForAgain(t *testing.T) {
 	<-m.Installer.Plan(false)
 	held.Store(true)
 	again := m.Installer.Plan(true)
-	if _, err := m.Installer.Install("1.1.0"); !errors.Is(err, state.ErrNotPlanned) {
+	if _, err := m.Installer.Install("1.1.1"); !errors.Is(err, state.ErrNotPlanned) {
 		t.Errorf("installing while looking: %v", err)
 	}
 	close(looking)
@@ -395,7 +395,7 @@ func TestInstallingVfoxInAnotherEnvironment(t *testing.T) {
 		t.Errorf("%+v", ranInside)
 	}
 	mu.Unlock()
-	done, err := m.Installer.Install("1.1.0")
+	done, err := m.Installer.Install("1.1.1")
 	if err != nil {
 		t.Fatal(err)
 	}

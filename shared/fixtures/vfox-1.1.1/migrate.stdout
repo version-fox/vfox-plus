@@ -1,0 +1,2 @@
+Migrated SDK install root and updated storage.sdkPath.
+Retargeted global, current project, and session links. In other projects, rerun `vfox use` to relink.

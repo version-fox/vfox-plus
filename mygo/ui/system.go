@@ -771,23 +771,20 @@ func (a *App) systemWithoutLook(k kit.Ctx, model *state.EnvModel) {
 					Leading: func(func() kit.Color) { avatar(k, name, 40) }, Trailing: manual(name),
 				})
 			default:
-				broken := errors.Is(plugin.Err, vfox.ErrDetectBrokenOnWindows)
 				items = append(items, kit.ListItemSpec{
 					ID: "failed:" + name, Title: name, Subtitle: a.vfoxDetectError(plugin.Err), SubtitleLines: 3, Wrap: true,
 					Leading: func(func() kit.Color) { avatar(k, name, 40) },
 					Trailing: func() {
 						mui.Row().Style(s.Wrap(true), s.Gap(gapS)).Children(func() {
 							manual(name)()
-							if !broken {
-								kit.IconButton(k, func() kit.IconButtonSpec {
-									return kit.IconButtonSpec{
-										ID: "retry:" + name, Icon: "refresh", Tooltip: a.T("actionRetry"),
-										OnClick: func() {
-											go func() { _, _ = model.System.Detect(name) }()
-										},
-									}
-								})
-							}
+							kit.IconButton(k, func() kit.IconButtonSpec {
+								return kit.IconButtonSpec{
+									ID: "retry:" + name, Icon: "refresh", Tooltip: a.T("actionRetry"),
+									OnClick: func() {
+										go func() { _, _ = model.System.Detect(name) }()
+									},
+								}
+							})
 						})
 					},
 				})

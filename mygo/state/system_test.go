@@ -239,7 +239,8 @@ func TestTheFailureOfAPluginIsKeptAndTold(t *testing.T) {
 	m := systemModel(t, runner, state.WorkspaceOptions{OS: "windows"}, t.TempDir())
 	<-m.System.Ensure()
 	maven, _ := m.System.Plugin("maven")
-	if maven.State != state.DetectionFailed || !errors.Is(maven.Err, vfox.ErrDetectBrokenOnWindows) {
+	var failure *vfox.VfoxError
+	if maven.State != state.DetectionFailed || !errors.As(maven.Err, &failure) {
 		t.Fatalf("%+v", maven)
 	}
 	// It is not tried again until a person asks.

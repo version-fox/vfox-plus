@@ -47,7 +47,7 @@ func TestSdkDetailListsTheDistributionThatWasChosen(t *testing.T) {
 		t.Fatalf("a search starts at the default: %q %v", controller.Search(), controller.SearchArguments())
 	}
 	<-controller.Versions.Load()
-	if versions, _ := controller.Versions.Value(); len(versions) != 75 {
+	if versions, _ := controller.Versions.Value(); len(versions) != 76 {
 		t.Fatalf("OpenJDK lists %d versions", len(versions))
 	}
 	if call := runner.Calls("search java")[0]; !reflect.DeepEqual(call.Arguments, []string{"search", "java"}) {
@@ -72,7 +72,7 @@ func TestSdkDetailListsTheDistributionThatWasChosen(t *testing.T) {
 	close(gate)
 	waitFor(t, "the list of Temurin", func() bool { return controller.Versions.HasValue() })
 	versions, _ := controller.Versions.Value()
-	if len(versions) != 123 || versions[0].Version != "27.0.1-tem" {
+	if len(versions) != 129 || versions[0].Version != "27.0.1.1+4-tem" {
 		t.Fatalf("Temurin lists %d versions, first %v", len(versions), versions[0])
 	}
 	if calls := runner.Calls("search java tem"); len(calls) != 1 {
@@ -90,7 +90,7 @@ func TestSdkDetailListsTheDistributionThatWasChosen(t *testing.T) {
 	controller.Versions.EnsureLoaded()
 	waitFor(t, "the list of OpenJDK", func() bool {
 		versions, ok := controller.Versions.Value()
-		return ok && len(versions) == 75
+		return ok && len(versions) == 76
 	})
 
 	if err := controller.SetSearch("nope"); err == nil {
@@ -359,7 +359,7 @@ func TestSdkDetailOfAnAliasHasTheProfileOfThePluginItWasMadeFrom(t *testing.T) {
 
 	// The list that is loaded before the plugin says what it is answers no search.
 	<-controller.Versions.Load()
-	if versions, _ := controller.Versions.Value(); len(versions) != 75 {
+	if versions, _ := controller.Versions.Value(); len(versions) != 76 {
 		t.Fatalf("the plain list has %d versions", len(versions))
 	}
 	notified := make(chan struct{}, 8)
@@ -383,7 +383,7 @@ func TestSdkDetailOfAnAliasHasTheProfileOfThePluginItWasMadeFrom(t *testing.T) {
 	// list of the default is not the one that they wait for.
 	waitFor(t, "the list of Temurin", func() bool {
 		versions, ok := controller.Versions.Value()
-		return ok && len(versions) == 123
+		return ok && len(versions) == 129
 	})
 	if calls := runner.Calls("search coffee tem"); len(calls) != 1 {
 		t.Errorf("the plugin is searched by its own name: %v", runner.Invocations())

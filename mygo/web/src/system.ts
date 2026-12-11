@@ -496,12 +496,10 @@ function withoutLook(plugins: PluginDetection[]) {
             (p) => p.plugin,
             (p) => html`<div class="item suggestion failed">
               ${avatar(p.plugin)}
-              <span class="grow"><b>${p.plugin}</b><span class="muted t-body path">${p.reason === "brokenOnWindows" ? t("detectBrokenOnWindows") : p.error}</span></span>
+              <span class="grow"><b>${p.plugin}</b><span class="muted t-body path">${p.error}</span></span>
               <span class="rowactions">
-                ${p.reason === "brokenOnWindows"
-                  ? nothing
-                  : html`<button type="button" class="iconbtn sm" data-retry=${p.plugin} aria-label=${t("retry")} title=${t("retry")}
-                      @click=${() => void retry(p.plugin)}>${icon("refresh", "sm")}</button>`}
+                <button type="button" class="iconbtn sm" data-retry=${p.plugin} aria-label=${t("retry")} title=${t("retry")}
+                  @click=${() => void retry(p.plugin)}>${icon("refresh", "sm")}</button>
                 ${linkFolder(p.plugin)}
               </span>
             </div>`,

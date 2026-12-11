@@ -137,6 +137,7 @@ func (s *Server) routeEnvironments(mux *Mux) {
 	environment.HandleFunc("/api/inventory", s.serveInventory)
 	environment.HandleFunc("/api/sdks/", s.serveSdks)
 	environment.HandleFunc("/api/doctor", s.serveDoctor)
+	environment.HandleFunc("/api/doctor/ignore", s.serveIgnore)
 	environment.HandleFunc("/api/tasks", s.serveTasks)
 	environment.HandleFunc("/api/tasks/", s.serveTask)
 	environment.HandleFunc("/api/plugins", s.servePlugins)

@@ -213,25 +213,19 @@ func (r *Root) systemProblemsOf(k kit.Ctx, plugins []remote.PluginDetection) sys
 				Leading: func(func() kit.Color) { sdkAvatar(k, name, 40) }, Trailing: manual,
 			})
 		case remote.DetectionFailed:
-			why, trailing := plugin.Error, manual
-			if plugin.Reason == remote.ReasonBrokenOnWindows {
-				// Looking again would fail again.
-				why = tr("detectBrokenOnWindows")
-			} else {
-				trailing = func() {
-					// The buttons go one under the other where both do not fit a line.
-					ui.Row().Style(style.Wrap(true), style.Gap(4), style.GapY(4), style.Align(style.Center), style.MaxWidth(style.Percent(100)), style.MinWidth(0)).Children(func() {
-						kit.IconButton(k, func() kit.IconButtonSpec {
-							return kit.IconButtonSpec{
-								ID: "retry/" + name, Icon: "refresh", Tooltip: tr("actionRetry"), OnClick: func() { r.detectAgain(name) },
-							}
-						})
-						manual()
+			trailing := func() {
+				// The buttons go one under the other where both do not fit a line.
+				ui.Row().Style(style.Wrap(true), style.Gap(4), style.GapY(4), style.Align(style.Center), style.MaxWidth(style.Percent(100)), style.MinWidth(0)).Children(func() {
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						return kit.IconButtonSpec{
+							ID: "retry/" + name, Icon: "refresh", Tooltip: tr("actionRetry"), OnClick: func() { r.detectAgain(name) },
+						}
 					})
-				}
+					manual()
+				})
 			}
 			problems.failed = append(problems.failed, kit.ListItemSpec{
-				ID: "failed/" + name, Title: name, Subtitle: why, SubtitleLines: 3, Wrap: true,
+				ID: "failed/" + name, Title: name, Subtitle: plugin.Error, SubtitleLines: 3, Wrap: true,
 				Leading: func(func() kit.Color) { sdkAvatar(k, name, 40) }, Trailing: trailing,
 			})
 		}
