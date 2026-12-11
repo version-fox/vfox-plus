@@ -454,9 +454,10 @@ root of the module. It accepts Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC 
 Unlicense (Category A), and MPL-2.0 and EPL-2.0 (Category B). A module with a license file
 that has any other license that the classifier recognises, such as GPL or LGPL, fails the
 build, even when another file of the module is MIT. So does a module with a license file in
-which the classifier recognises no license, a `NOTICE` apart: the classifier knows a license
-by its text, so the notice that puts code under the GPL, or its SPDX identifier, is nothing
-to it. A module that is dual-licensed, or whose such file someone has read, and that the
+which the classifier recognises no license, a `NOTICE` apart. The gate reads the notices of a
+file as well as the texts of licenses: a header or a sentence that puts code under a license
+of the GPL family, or an SPDX identifier of one, fails the module, also in the file of a
+license that can be shipped. A module that is dual-licensed, or whose such file someone has read, and that the
 application uses under a license that can be shipped, is named in `allowed` of
 [`golicenses.go`](../../../shared/tooling/internal/golicenses/golicenses.go), with the license that it is used under;
 none is named today. The license texts of all the modules are in one file, `licenses.txt`,

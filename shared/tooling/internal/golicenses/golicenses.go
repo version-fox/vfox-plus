@@ -42,6 +42,8 @@ import (
 	"strings"
 
 	"github.com/google/go-licenses/v2/licenses"
+	classifier "github.com/google/licenseclassifier/v2"
+	"github.com/google/licenseclassifier/v2/assets"
 )
 
 // licenseFile matches the names of files that may hold a license text.
@@ -63,9 +65,10 @@ func isLicenseFile(name string) bool {
 // and the weak-copyleft MPL-2.0 and EPL-2.0 are in it as well as the permissive
 // licenses, so that the gate refuses what the policy refuses, and no more. A license
 // that is not in it, such as GPL and LGPL, fails the module that has a file with it,
-// and so does a license file in which the classifier recognises none, but a NOTICE:
-// the classifier knows a license by its text, and takes the notice that puts code
-// under the GPL, or the SPDX identifier of it, for nothing.
+// and so does a license file in which the classifier recognises none, but a NOTICE.
+// A notice that puts something under such a license without its text, as the header
+// of the GPL does, or an SPDX identifier of the GPL family, fails it too, also in the
+// file of a license that can be shipped (see notices).
 var shippable = map[string]bool{
 	"Apache-2.0":   true,
 	"MIT":          true,
@@ -86,9 +89,71 @@ var shippable = map[string]bool{
 // it under.
 var allowed = map[string]string{}
 
-// newClassifier builds the go-licenses classifier. It is a variable so that
-// tests can substitute a stub.
-var newClassifier = licenses.NewClassifier
+// newClassifier builds the go-licenses classifier, which reads the notices of a file too (noticeReader). It is a
+// variable so that tests can substitute a stub.
+var newClassifier = func() (licenses.Classifier, error) {
+	identified, err := licenses.NewClassifier()
+	if err != nil {
+		return nil, err
+	}
+	headers, err := assets.DefaultClassifier()
+	if err != nil {
+		return nil, err
+	}
+	return noticing{identified, headers}, nil
+}
+
+// noticeReader is a classifier that also names the licenses that the notices in a file put something under, which
+// Identify of go-licenses leaves out.
+type noticeReader interface {
+	Notices(path string) ([]string, error)
+}
+
+// noticing is the classifier of go-licenses, and one of licenseclassifier, which tells the headers apart.
+type noticing struct {
+	licenses.Classifier
+	headers *classifier.Classifier
+}
+
+// spdxGPL is an SPDX identifier that names a license of the GPL family, wherever it stands in an expression.
+var spdxGPL = regexp.MustCompile(`SPDX-License-Identifier:[^\r\n]*?\b((?:A|L)?GPL-[0-9][^\s()]*)`)
+
+// gplSentence is the sentence that puts something under a license of the GPL family, as its notices do: the classifier
+// knows the whole header of one, and not one that is cut short or worded otherwise.
+var gplSentence = regexp.MustCompile(
+	`(?i)\bunder\s+(?:the\s+terms\s+of\s+)?(?:the\s+)?GNU\s+(?:(Lesser|Library|Affero)\s+)?General\s+Public\s+License`)
+
+// Notices names the licenses that the notices of the file put something under: those of the headers that name a license
+// without its text, as that of the GPL does in a file beside a permissive license, the SPDX identifiers of the GPL family,
+// and the family that a sentence of its notices names where neither of the others does.
+func (n noticing) Notices(path string) ([]string, error) {
+	content, err := os.ReadFile(path) //nolint:gosec // A license file of a module of the build.
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, match := range n.headers.Match(content).Matches {
+		if match.MatchType == "Header" {
+			names = append(names, match.Name)
+		}
+	}
+	for _, match := range spdxGPL.FindAllSubmatch(content, -1) {
+		names = append(names, string(match[1]))
+	}
+	for _, match := range gplSentence.FindAllSubmatch(content, -1) {
+		family := "GPL"
+		switch strings.ToLower(string(match[1])) {
+		case "lesser", "library":
+			family = "LGPL"
+		case "affero":
+			family = "AGPL"
+		}
+		if !slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(name, family) }) {
+			names = append(names, family)
+		}
+	}
+	return names, nil
+}
 
 // fileLicenses is what the classifier finds in one license file: the licenses that may
 // be shipped, and those that it recognises and that may not.
@@ -110,6 +175,18 @@ func classifyFile(classifier licenses.Classifier, path string) (fileLicenses, er
 			out.shippable = append(out.shippable, license.Name)
 		} else {
 			out.refused = append(out.refused, license.Name)
+		}
+	}
+	// A notice of a license that can be shipped does not make the file hold it: its text does.
+	if reader, ok := classifier.(noticeReader); ok {
+		noticed, err := reader.Notices(path)
+		if err != nil {
+			return fileLicenses{}, err
+		}
+		for _, name := range noticed {
+			if !shippable[name] {
+				out.refused = append(out.refused, name)
+			}
 		}
 	}
 	for _, names := range []*[]string{&out.shippable, &out.refused} {

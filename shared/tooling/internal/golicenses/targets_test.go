@@ -61,16 +61,27 @@ it under the terms of the GNU General Public License as published by
 the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.`
 
+// gplHeader is the whole notice that the GPL asks a file to have, which the classifier knows.
+const gplHeader = gplNotice + `
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.`
+
 var (
 	realClassifierOnce sync.Once
 	realClassifier     licenses.Classifier
 	realClassifierErr  error
 )
 
-// theClassifier is the classifier of go-licenses, built once: it takes half a second.
+// theClassifier is the classifier of the gate, built once: it takes half a second.
 func theClassifier(t *testing.T) licenses.Classifier {
 	t.Helper()
-	realClassifierOnce.Do(func() { realClassifier, realClassifierErr = licenses.NewClassifier() })
+	realClassifierOnce.Do(func() { realClassifier, realClassifierErr = newClassifier() })
 	if realClassifierErr != nil {
 		t.Fatal(realClassifierErr)
 	}
@@ -97,6 +108,17 @@ func (o overridden) Identify(path string) ([]licenses.License, error) {
 		return out, nil
 	}
 	return o.Classifier.Identify(path)
+}
+
+// Notices are those of the file, but for the files that a test says what it finds in, which have no real text.
+func (o overridden) Notices(path string) ([]string, error) {
+	slashed := filepath.ToSlash(path)
+	for suffix := range o.names {
+		if strings.HasSuffix(slashed, "/"+suffix) {
+			return nil, nil
+		}
+	}
+	return o.Classifier.(noticeReader).Notices(path)
 }
 
 // withClassifier makes the gate use the classifier of go-licenses, and say what it finds in the files of names, which
@@ -364,23 +386,43 @@ func TestALicenseFileInWhichNoLicenseIsRecognisedFailsTheModule(t *testing.T) {
 		"a GPL notice beside an MIT license": {
 			dependency: files{"LICENSE": mitText, "COPYING": gplNotice, "mixed.go": goFile("mixed")},
 			imports:    "example.com/mixed",
-			want:       []string{"example.com/mixed@v0.0.0: " + refusedFile + ": COPYING" + unrecognised},
+			want:       []string{"example.com/mixed@v0.0.0: " + refusedFile + ": COPYING is GPL"},
 		},
 		"an SPDX identifier beside an MIT license": {
 			dependency: files{"LICENSE": mitText, "LICENSE-GPL": spdx, "tagged.go": goFile("tagged")},
 			imports:    "example.com/tagged",
-			want:       []string{"example.com/tagged@v0.0.0: " + refusedFile + ": LICENSE-GPL" + unrecognised},
+			want:       []string{"example.com/tagged@v0.0.0: " + refusedFile + ": LICENSE-GPL is GPL-3.0-only"},
 		},
 		"a GPL notice in an imported package": {
 			dependency: files{"LICENSE": mitText, "part/LICENSE": gplNotice, "part/part.go": goFile("part"), "root.go": goFile("root")},
 			imports:    "example.com/root/part",
-			want:       []string{"example.com/root@v0.0.0: " + refusedFile + ": part/LICENSE" + unrecognised},
+			want:       []string{"example.com/root@v0.0.0: " + refusedFile + ": part/LICENSE is GPL"},
 		},
 		"a GPL notice alone": {
 			dependency: under("alone", gplNotice),
 			imports:    "example.com/alone",
 			want: []string{"example.com/alone@v0.0.0: no license file with a license compatible with the Apache License 2.0: LICENSE" +
-				unrecognised},
+				" is GPL"},
+		},
+		"a GPL notice in the file of the MIT license": {
+			dependency: files{"LICENSE": mitText + "\n" + gplNotice, "both.go": goFile("both")},
+			imports:    "example.com/both",
+			want:       []string{"example.com/both@v0.0.0: " + refusedFile + ": LICENSE is GPL"},
+		},
+		"the whole header of the GPL in the file of the MIT license": {
+			dependency: files{"LICENSE": mitText + "\n" + gplHeader, "whole.go": goFile("whole")},
+			imports:    "example.com/whole",
+			want:       []string{"example.com/whole@v0.0.0: " + refusedFile + ": LICENSE is GPL-3.0"},
+		},
+		"a sentence of the LGPL of version 2 in the file of the MIT license": {
+			dependency: files{"LICENSE": mitText + "\nYou can redistribute it and/or modify it under the terms of the GNU Lesser\nGeneral Public License as published by the Free Software Foundation.\n", "lesser.go": goFile("lesser")},
+			imports:    "example.com/lesser",
+			want:       []string{"example.com/lesser@v0.0.0: " + refusedFile + ": LICENSE is LGPL"},
+		},
+		"an SPDX identifier in the file of the MIT license": {
+			dependency: files{"LICENSE": mitText + "\n" + "SPDX-License-Identifier: MIT AND LGPL-2.1-or-later\n", "either.go": goFile("either")},
+			imports:    "example.com/either",
+			want:       []string{"example.com/either@v0.0.0: " + refusedFile + ": LICENSE is LGPL-2.1-or-later"},
 		},
 		"a NOTICE that is no license beside the license": {
 			dependency: files{"LICENSE": mitText, "NOTICE": "This product includes software of Example.\n", "noticed.go": goFile("noticed")},
