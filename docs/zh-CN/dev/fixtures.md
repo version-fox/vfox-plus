@@ -111,6 +111,11 @@ tab 与换行外的控制字符写成 `\x` 加两位小写十六进制（回车�
 `doctor`、`doctor-json`（无安装时、在已激活的 shell 里的 `vfox doctor [--json]`，由 `__VFOX_SHELL` 表明）、`alias-list`（无别名）与 `info-json`
 （`vfox info --json nodejs`）覆盖 vfox 1.1.0 新增只读命令。`doctor-json-not-activated` 是在未激活的 shell 里（即应用运行 vfox 的方式）的 `vfox doctor --json`：它发现 `path.not-activated` 并以 1 退出；`__VFOX_SHELL` 为空时假 vfox 用它回答。`vfox list` 带 `(linked → …)` 与 `[alias: …]` 后缀时解析只取版本号。
 
+vfox 1.1.1 的捕获有 `current-json`、`current-json-missing` 与 `current-missing`（要求的版本没有安装时的
+`vfox current [--json]`）、`doctor-json-ignored`、`install-as` 与 `install-as-version-number`、`list-copy`、
+`list-sdk-copy`、`info-json-copy` 与 `uninstall-copy`（版本的第二个副本）、`migrate`、`migrate-same` 与
+`include-path-unreported`（没有 `Paths` 钩子的插件）。
+
 它们的版本是伪造的，和 `list` 里的 Node.js、Maven 一样：工具为每个版本建一个目录，不下载任何东西。
 `list-profiles` 与 `current-profiles` 是一台装了 Java（正在用 21.0.12.1+1-tem，另有 25.0.4+9-librca-fx 与
 25.0.2+10）和 Flutter（正在用 3.47.7-x64，另有 3.44.9-x64），同时装着 Node.js 与 Maven 的机器的 `list` 与
@@ -128,7 +133,7 @@ tab 与换行外的控制字符写成 `\x` 加两位小写十六进制（回车�
 
 ## 一台有自带 SDK 的机器
 
-名为 `*-system` 的捕获来自一台装着并非由它安装的 SDK 的机器上的 vfox 1.1.0：`list-system`、`current-system`、
+名为 `*-system` 的捕获来自一台装着并非由它安装的 SDK 的机器上的 vfox 1.1.0（1.1.1 的打印格式相同）：`list-system`、`current-system`、
 `doctor-json-system` 与 `doctor-json-system-not-activated`（一个自己升级过的 Flutter、一个变化了的链接版本、一个没有
 收据的版本和一个目录已不存在的链接），以及 java、flutter、golang、nodejs 与 maven 的 `detect-system-<插件>`
 （找到的与略过的安装）和插件不能查找的 mvn2。`vfxtool capture` 不生成它们：它们是在 Linux 用户命名空间里用一次性的
@@ -167,7 +172,7 @@ flutter 与 maven 的 `link --detect` 回放上一节那台机器的捕获，对
 
 ## 假 vfox
 
-`vfxtool fake-vfox` 对 GUI 表现得像 vfox 1.1.0：只读命令用 `vfox-1.1.0/`（或
+`vfxtool fake-vfox` 对 GUI 表现得像 vfox 1.1.1：只读命令用 `vfox-1.1.1/`（或
 `VFOX_PLUS_FIXTURES`）捕获回答，假装在标准错误打进度条安装版本，无 hook 环境跑
 `vfox use` 即按 vfox 失败。`VFOX_PLUS_FAKE_INVENTORY` 选择它扮演的机器：`profiles`、`python`、`plugins`、
 `system`（[有自带 SDK 的机器](#一台有自带-sdk-的机器)，回放它的 `link --detect` 与 `doctor --json`）或

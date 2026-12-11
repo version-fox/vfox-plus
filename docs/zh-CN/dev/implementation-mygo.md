@@ -34,7 +34,7 @@ Material 3 Expressive 观感的部件；其元素与无样式部件之上全部�
 
 - Go，即 [`go.mod`](../../../mygo/go.mod) 的 `go` 行要求的版本，CI 与各容器用的就是它；mygo 需要 Go 1.27。
 
-- 运行时 GTK 4.14 或更高、fontconfig 与字体，以及 vfox 1.1.0 或更高：
+- 运行时 GTK 4.14 或更高、fontconfig 与字体，以及 vfox 1.1.1 或更高：
 
   ```sh
   sudo apt install libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk

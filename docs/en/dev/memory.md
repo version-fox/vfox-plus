@@ -788,8 +788,13 @@ Private other. The mapped library is what the app gives back once it rests (see 
    then), and adds up `Rss` and `Pss` from `/proc/<pid>/smaps_rollup` for the
    application and every process below it.
 3. It opens the available versions of Node.js through the elements of the window
-   (the automation plugin of mygo), waits for the 877 versions and for 3 seconds, and
+   (the automation plugin of mygo), waits for the 885 versions and for 3 seconds, and
    measures again.
+
+The binary that is measured has to lie on a disk. On a tmpfs, as `/tmp` often is, its pages are
+swapped out when the machine is short of memory, and a mapping of which a page is in swap is left
+alone when the application takes the pages of its files out of its mappings: the Versions page then
+read 20 MB more than from a disk (on 2026-12-11).
 
 The sizes are in MiB, which the tool calls MB. The `measure` task of the sandbox runs
 all of this in Docker (`vfxtool sandbox measure`, which needs

@@ -383,8 +383,8 @@ Besides `unknown` and `checking`, the state of vfox in an environment is one of:
 
 | State | When | What the interfaces offer |
 | --- | --- | --- |
-| `ready` | vfox 1.1.0 or newer works | everything |
-| `outdated` | vfox is older than 1.1.0, on the computer too | reading only: the client refuses every change, and the commands that the old vfox does not know, with `vfox.OutdatedError` |
+| `ready` | vfox 1.1.1 or newer works | everything |
+| `outdated` | vfox is older than 1.1.1, on the computer too | reading only: the client refuses every change, and the commands that the old vfox does not know, with `vfox.OutdatedError` |
 | `stopped` | the environment does not run, or an SSH host is not connected | *Start*, or *Connect*, which only a person asks for |
 | `notFound` | there is no vfox in the environment | to try again, to install vfox where the computer can, and the path of vfox, which the settings of the computer set |
 | `broken` | the environment cannot be reached, or vfox does not work | the reason, and to try again |
@@ -443,7 +443,7 @@ and uses it in a project of the computer, holding the locks of the data director
 does, and is cancelled, as is a command whose processes ignore the signal:
 
 - with Docker, on Linux:
-  `VFOX_PLUS_TEST_DOCKER_VFOX=<vfox 1.1.0 for Linux> go test -run TestDevelopmentContainersOfDocker -v ./core/env/`.
+  `VFOX_PLUS_TEST_DOCKER_VFOX=<vfox 1.1.1 for Linux> go test -run TestDevelopmentContainersOfDocker -v ./core/env/`.
   It makes a container of each image of `VFOX_PLUS_TEST_DOCKER_IMAGES` (by default `ALPINE_IMAGE` and
   `DEBIAN_IMAGE` of `mygo/versions.env`, which CI tests with), labelled `dev.vfox.vfox-plus.test`, and
   removes it.

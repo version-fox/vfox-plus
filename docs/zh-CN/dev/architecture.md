@@ -222,7 +222,8 @@ GUI 自身设置存为 JSON：
 | `vfoxExecutable` | string | 无 | 电脑上的 vfox 路径；无表示自动探测。 |
 | `extraEnvironment` | object | `{}` | 给电脑上 vfox 的额外环境变量，如镜像。 |
 | `projects` | array | 无 | 用户在电脑上添加的[项目](ui-spec.md#项目)文件夹，按添加顺序：`["/srv/payments-api"]`。不是文本、为空或已经在列的条目忽略。 |
-| `environments` | object | 无 | 其他[运行环境](environments.md)的 `vfoxExecutable`、`extraEnvironment` 与 `projects`，以环境 ID 为键：`{"wsl:Ubuntu": {"extraEnvironment": {}, "projects": ["/srv/payments-api"]}}`。 |
+| `ignoredFindings` | array | 无 | 用户在电脑上忽略的[健康检查](ui-spec.md#健康结果)发现，写法与 `vfox doctor --ignore` 一致：`["sdk.drift:flutter@3.47.7-x64"]`。应用自己把它们应用到报告上。 |
+| `environments` | object | 无 | 其他[运行环境](environments.md)的 `vfoxExecutable`、`extraEnvironment`、`projects` 与 `ignoredFindings`，以环境 ID 为键：`{"wsl:Ubuntu": {"extraEnvironment": {}, "projects": ["/srv/payments-api"]}}`。 |
 | `sshHosts` | array | 无 | 用户添加的 [SSH 主机](environments.md#ssh-主机)，按添加顺序：`[{"id": "ssh:0123456789ab", "name": "Build box", "destination": "ci@build.example.com", "port": 2222, "identityFile": "~/.ssh/build"}]`，其中 `port` 和 `identityFile` 可以没有。无效的条目忽略。 |
 | `railExpanded` | boolean | `false` | 导航栏是否显示标签。 |
 | `overviewList` | boolean | `false` | 总览是否用列表显示正在使用的内容，而不画[地图](ui-spec.md#总览)。 |

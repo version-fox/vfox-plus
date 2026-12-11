@@ -9,7 +9,7 @@ runs (see [When vfox is missing](using.md#when-vfox-is-missing)).
 ## Linux
 
 Requirements: GTK 4.14 or later (Ubuntu 24.04, Debian 13 and later have it), fontconfig
-and a font, plus vfox 1.1.0 or later:
+and a font, plus vfox 1.1.1 or later:
 
 ```sh
 sudo apt install libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk

@@ -537,6 +537,9 @@ the map includes the node that the keyboard is on.
 
 ## Components
 
+Buttons, filter chips, switches and the segments of button groups and split buttons are drawn 40 or 32 dp high and
+take the pointer over 48 dp, centred on them, without taking that room in the layout, as icon buttons do.
+
 | Component | Specification | mygo |
 | --- | --- | --- |
 | Navigation rail (collapsed 96 dp, expanded 240 dp, with menu button) | [Navigation rail](https://m3.material.io/components/navigation-rail) | `NavRail` in `ui/kit/nav.go` |

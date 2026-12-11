@@ -128,6 +128,11 @@ shell, as the application runs it: it finds `path.not-activated` and exits with 
 The fake vfox answers with it when `__VFOX_SHELL` is empty. `vfox list` keeps only
 the version name when it carries `(linked → …)` and `[alias: …]` annotations.
 
+Of vfox 1.1.1 are `current-json`, `current-json-missing` and `current-missing` (`vfox current [--json]` where a version
+is asked for and not installed), `doctor-json-ignored`, `install-as` and `install-as-version-number`, `list-copy`,
+`list-sdk-copy`, `info-json-copy` and `uninstall-copy` (a second copy of a version), `migrate`, `migrate-same` and
+`include-path-unreported` (a plugin without the `Paths` hook).
+
 Their versions are faked, like those of Node.js and Maven that `list` shows: the tool
 creates a directory for each version, so that nothing is downloaded. `list-profiles` and
 `current-profiles` are the `list` and the `current` of a machine that has Java (21.0.12.1+1-tem
@@ -158,7 +163,7 @@ the other official plugins are those of the [machine with every official plugin]
 
 ## A machine with SDKs of its own
 
-The captures named `*-system` are of vfox 1.1.0 on a machine that has SDKs it did not install:
+The captures named `*-system` are of vfox 1.1.0, which 1.1.1 prints in the same way, on a machine that has SDKs it did not install:
 `list-system`, `current-system`, `doctor-json-system` and `doctor-json-system-not-activated` (a
 Flutter that upgraded itself, a linked one that changed, a version without a receipt and a link to a
 folder that is gone), and `detect-system-<plugin>` for java, flutter, golang, nodejs and maven, with
@@ -210,8 +215,8 @@ that the project asks for and that are installed.
 
 ## The fake vfox
 
-`vfxtool fake-vfox` behaves like vfox 1.1.0 towards a GUI: it
-answers the read-only commands with the captures of `vfox-1.1.0/` (or of
+`vfxtool fake-vfox` behaves like vfox 1.1.1 towards a GUI: it
+answers the read-only commands with the captures of `vfox-1.1.1/` (or of
 `VFOX_PLUS_FIXTURES`), pretends to install versions with a progress bar on
 standard error, and fails like vfox when `vfox use` runs without the hook
 environment. `VFOX_PLUS_FAKE_INVENTORY` chooses what its machine has: `profiles`, `python`, `plugins`,

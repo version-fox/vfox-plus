@@ -40,7 +40,7 @@ toolkit, and the parsers pass the [fixtures](../../../shared/fixtures/README.md)
 - Go, the version that the `go` line of [`go.mod`](../../../mygo/go.mod) asks for, which CI and the
   containers have; mygo needs Go 1.27.
 
-- At run time GTK 4.14 or later, fontconfig and a font, and vfox 1.1.0 or later:
+- At run time GTK 4.14 or later, fontconfig and a font, and vfox 1.1.1 or later:
 
   ```sh
   sudo apt install libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk

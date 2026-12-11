@@ -182,7 +182,7 @@ other environment has them under `/api/environments/<id>/`, with its ID URL-enco
 | `GET /api/environments` | The environments, the computer first, then those that the last [discovery](environments.md#discovery) found, then the SSH hosts: `{environments, discovering}`. |
 | `POST /api/environments/refresh` | Look for them again (same-origin) and answer the list; `504` when that takes more than two minutes. A vfox that did not work, of the computer too, is checked again, in the background. |
 | `POST /api/environments/<id>/start` | Start an environment that does not run, or connect to an SSH host (same-origin), and answer the list once it runs. A failure answers `502` with `{"error": "…"}`; the computer and an unknown ID `404`. |
-| `/api/environments/<id>/inventory`, `…/sdks/<name>/…`, `…/projects`, `…/projects/install`, `…/scene`, `…/system`, `…/shells`, `…/doctor`, `…/notices`, `…/tasks`, `…/tasks/…`, `…/plugins`, `…/settings`, `…/config` | The route of that name below, of the environment. An unknown ID answers `404`. |
+| `/api/environments/<id>/inventory`, `…/sdks/<name>/…`, `…/projects`, `…/projects/install`, `…/scene`, `…/system`, `…/shells`, `…/doctor`, `…/doctor/ignore`, `…/notices`, `…/tasks`, `…/tasks/…`, `…/plugins`, `…/settings`, `…/config`, `…/storage` | The route of that name below, of the environment. An unknown ID answers `404`. |
 
 When `start` connects to an SSH host that asks for a password, passphrase or
 keyboard-interactive response, yes or no, or to touch a security key, the desktop
@@ -223,17 +223,19 @@ registry and the vfox configuration in one fetch. Each section carries its
 own loading and error state, like the desktop interface. What was loaded is
 kept; `?refresh=installed` and `?refresh=registry`, which the refresh buttons
 of the interfaces ask for, one or both, load that section again before they
-answer:
+answer, and `?refresh=config` reads the configuration of vfox again, which a
+terminal may have changed:
 
 ```json
 {
-  "vfox": {"availability": "unknown|checking|ready|outdated|notFound|broken|stopped", "version": "1.1.0", "error": "",
+  "vfox": {"availability": "unknown|checking|ready|outdated|notFound|broken|stopped", "version": "1.1.1", "error": "",
     "activations": [{"shell": "bash", "name": "Bash", "kind": "startup", "file": "~/.bashrc", "command": "eval \"$(vfox activate bash)\""}]},
   "installed": {"loading": false, "value": [{"Name": "nodejs", "Versions": ["24.11.1"], "Current": "24.11.1", "HasCurrent": true,
     "Marks": {"24.11.1": {"Aliases": ["lts"]}}}]},
   "registry": {"loading": false, "value": [{"Name": "nodejs", "Homepage": "https://…", "Official": true}]},
   "config": {"loading": false, "value": [{"Key": "proxy.enable", "Value": "false"}]},
-  "complete": true
+  "complete": true,
+  "features": ["installCopy", "restoreClearedTasks", "ignoreFindings", "moveStorage"]
 }
 ```
 
@@ -251,6 +253,12 @@ computer that runs it, the shell of its user first (`vfox.Activation`): `kind`
 is `startup` (the command goes into `file`), `once` (run it once) or `script`
 (the command shows the directory that the script at `url` goes into).
 
+`features` names what the server does that a client cannot tell by trying it, since an older one answers as
+if it had understood: `installCopy`, an install with `as` makes a copy (an older server ignores `as`, and
+installs the version under its own name), `restoreClearedTasks`, `POST /api/tasks/finished/restore`
+takes a clearing back, `ignoreFindings`, findings can be ignored (`/api/doctor/ignore`), and `moveStorage`, the
+installed versions can be moved. A client offers none of these where the inventory does not name it.
+
 ## SDK detail
 
 | Method and path | Meaning |
@@ -262,6 +270,7 @@ is `startup` (the command goes into `file`), `once` (run it once) or `script`
 | `GET /api/sdks/<name>/aliases` | Version aliases (`vfox.VersionAlias[]`): `{sdk, alias, target, display}`. Timeouts answer 504. |
 | `GET /api/sdks/<name>/path?version=<version>` | The directory that an installed version is in (`vfox info <name>@<version>`), for the person who copies it: `{path}`. A version that is not installed answers 404 `noSuchVersion`, one that vfox does not take 400 `invalidVersion`; vfox failures 502 and timeouts 504. |
 | `GET /api/sdks/<name>/detect` | The installs of the machine that the plugin finds and vfox does not know yet, without linking any (see [the CLI contract](vfox-cli-contract.md#sdks-on-the-machine)): `[{version, path, note?}]`. A plugin that cannot look answers 404; vfox failures 502, with `{"error": "…"}`. It looks anew each time, and [the SDKs of the system](#sdks-of-the-system) keep what it finds. Linking one is the task `link` with its `version` and `path`. |
+| `GET /api/sdks/<name>/directories?version=<version>` | The include and lib directories that the plugin reports for an installed version (`vfox include-path` and `vfox lib-path`, see [the CLI contract](vfox-cli-contract.md#commands)): `{include, lib}`, each empty where the plugin reports none; only a plugin with `capabilities.paths` in its profile reports any. A version that vfox does not take answers 400 `invalidVersion`; vfox failures 502 and timeouts 504. |
 | `PUT /api/sdks/<name>/variables` | Set one environment variable that the profile lists: `{key, value}`, an empty value takes it away. A variable the plugin does not read, a value it does not take and a body without a key answer 400 with the reason, a plugin without a profile 404. The value joins the extra environment of the settings, and a value that is used and cannot be saved answers 500 `settingsNotSaved`. A client shows a value that is among the variable's `unvetted` ones and asks before it sends it. This is how another device sets a variable: the extra environment as a whole is changed on the computer only (see [Concepts](#concepts)). |
 
 ### Plugin profiles
@@ -283,7 +292,7 @@ text comes in both languages, `{"en": …, "zh": …}` (`zh` is left out where i
   "legacyFiles": [".sdkmanrc"], "legacyStrategy": false,
   "facets": [{"id": "support", "label": {"en": "Support"}, "values": ["LTS"]}],
   "guide": {"en": "…"}, "tips": [{"en": "…"}], "docs": [{"title": {"en": "Versions and names"}, "url": {"en": "https://…"}}],
-  "capabilities": {"detect": true},
+  "capabilities": {"detect": true, "paths": false},
   "installed": {"21.0.12.1+1-tem": {"version": "21.0.12.1+1", "source": {"value": "tem", "name": {"en": "Temurin"}}, "flavors": []}}
 }
 ```
@@ -294,7 +303,9 @@ A variable's `kind` is `url`, `choice`, `toggle` (with `on` and `off`, where an 
 takes the variable away) or `text`, and `unvetted` lists the values that come from a profile
 that the application did not ship. `capabilities.detect` is false for a plugin that cannot
 find installs on the machine, for which a client does not look for them (`detect`) and does not offer
-`linkDetect`; a client takes a missing `capabilities` as true. A newer client ignores the `naming` that older applications send.
+`linkDetect`; a client takes a missing `capabilities` as true. `capabilities.paths` is true for a plugin that reports the include
+and lib directories of a version (see `directories` above); a client takes a missing one as false. A newer client ignores the
+`naming` that older applications send.
 
 A plugin that was added under an alias (`vfox add --alias coffee java`) is named by the
 alias in every path of `/api/sdks/<name>/…`, and has the profile of the plugin it was made
@@ -371,18 +382,20 @@ plugin, such as updating all of them, counts for every plugin.
 | Method and path | Meaning |
 | --- | --- |
 | `GET /api/tasks` | List the tasks of the environment, newest first, with the newest 50 log lines each. An installation has `stage`, as in the [scene](#scene). `?environment=all`, on the route of the computer, lists those of every environment. |
-| `POST /api/tasks` | Start a task in the environment: `{operation, sdk?, version?, scope?, source?, alias?, path?, force?, yes?, use?, reinstall?}`. Answers 201 with the task. |
+| `POST /api/tasks` | Start a task in the environment: `{operation, sdk?, version?, scope?, source?, alias?, path?, force?, yes?, use?, reinstall?, as?}`. Answers 201 with the task. |
 | `GET /api/tasks/<id>` | One task with the newest 500 log lines. The route of the computer, as the three below it, takes a task of any environment; that of another environment only its own. |
 | `GET /api/tasks/<id>/log` | The retained full log of a failed task as plain text (404 when none was kept). |
 | `POST /api/tasks/<id>/cancel` | Cancel a queued or running task. |
-| `POST /api/tasks/<id>/retry` | Run a finished task again; one that is queued or runs already, as a retry of it, is answered instead. |
-| `DELETE /api/tasks/finished` | Forget the finished tasks of the environment, with `?environment=all` on the route of the computer those of every environment, and delete the log files that failed ones kept: `{cleared: true}`. |
+| `POST /api/tasks/<id>/retry` | Run a finished task again; one that is queued or runs already, as a retry of it, is answered instead. Refused with `vfoxOutdated` where the vfox of the environment of the task is too old, whichever route asks. |
+| `DELETE /api/tasks/finished` | Take the finished tasks of the environment out of the list, with `?environment=all` on the route of the computer those of every environment: `{cleared: true, clearing}`, the number of this clearing, 0 where there was nothing to clear. |
+| `POST /api/tasks/finished/restore[?clearing=<number>]` | Take a clearing back (same-origin), of the environment or, with `?environment=all` on the route of the computer, of every one: `{restored: <count>}`. With `clearing`, only that one, and nothing where tasks were cleared again since; without it, the latest. A client offers no undo of a clearing of nothing. The application keeps the cleared tasks and the log files of the failed ones until a later clearing takes something, or it ends. |
 
 A task names its `environment` by ID (`local` for the computer). It carries `hasFullLog` when its complete output was kept on disk. The
 queue spills every running task to per-task files under the OS user cache
 (`vfox-plus/tasks`), capped per file and pruned to the newest 20; only
 failed tasks keep theirs, successful and cancelled ones delete theirs, and a
-forgotten finished task deletes its file with it. A task looks like this:
+forgotten finished task deletes its file with it, once no clearing can be taken
+back. A task looks like this:
 
 ```json
 {"id": 3, "environment": "local", "operation": "install", "sdk": "nodejs", "version": "24.11.1",
@@ -393,27 +406,31 @@ forgotten finished task deletes its file with it. A task looks like this:
 
 A task that works in the folder of a project, such as a use or an unuse in the project scope, has
 `path`, that folder. A task of `aliasSet` or `aliasUnset` also has `alias`, the alias that it names, which the
-title of the task says.
+title of the task says. An install of a second copy of a version has `copyOf`, that version, while `version` is the
+name of the copy.
 
-Operations: `install` (sdk + version, optional `use` to switch after installing and `reinstall` for a fresh copy), `uninstall` (sdk + version), `use`
+Operations: `install` (sdk + version, optional `use` to switch after installing and `reinstall` for a fresh copy, or
+`as`, a name for a second copy of the version (`vfox install --as`), which excludes `reinstall`), `uninstall` (sdk + version), `use`
 (sdk + version, the `global` scope, or the `project` scope with the `path` of a [listed project](#projects)), `unuse`
 (sdk, the `global` scope, which is also the scope of a request that names none, or the `project` scope with the `path`
 of a listed project; a request cannot name another directory of the machine that runs vfox), `add` (the name of a
 plugin of the registry, or a remote URL, as `source`, + optional `alias`; local paths are rejected), `remove` (sdk),
 `update` (sdk, or empty for `--all`), `link` (sdk + version + `path`, optional `force`),
 `linkDetect` (sdk, optional `yes`), `aliasSet` (sdk + alias + version),
-`aliasUnset` (sdk + alias), `doctorAdopt` (optional sdk + version), `addAndLink` (the name of a plugin of the registry
+`aliasUnset` (sdk + alias), `doctorAdopt` (optional sdk + version), `migrate` (`path`, an absolute folder, to which
+vfox moves the installed versions and which it then uses, see
+[where the versions are](vfox-cli-contract.md#where-the-versions-are); a relative one answers 400 `notAbsolute`), `addAndLink` (the name of a plugin of the registry
 as `source`, and `links`, up to 100 of `{version, path}`: it adds the plugin and, once vfox has, links each folder as
 the version, or as the next of `<version>-system`, `<version>-system-2`, … that vfox can take; the answer is the task
 that adds, and the links are tasks of their own. Asked again while the plugin is added, it answers the same task,
 and the folders of every request are linked). Unknown operations and missing fields answer 400.
 
 The application checks the name of a `link` first, which blocks while vfox answers: a name that vfox does not take
-(`latest`, or other characters than letters, digits, `.`, `_`, `+` and `-`), one that an alias of the plugin has
-(vfox 1.1.0 would link it and break the alias), one of an installed version, and one of a linked version without
-`force` answer 400 with the reason, in English, and as a [code](#errors) (`linkNameInvalid`, `linkNameInstalled`,
-`linkNameLinked` or `linkNameAlias`). `linkDetect` with `yes` links all that is found without that check:
-a client links the finds one by one with `link`.
+(`latest`, or other characters than letters, digits, `.`, `_`, `+` and `-`), one that an alias of the plugin has,
+one of an installed version, and one of a linked version without `force` answer 400 with the reason, in English, and
+as a [code](#errors) (`linkNameInvalid`, `linkNameInstalled`, `linkNameLinked` or `linkNameAlias`). The name of a copy
+(`as`) is checked in the same way, and may not be only digits and dots (`linkNameNumber`). `linkDetect` with `yes`
+links all that is found without that check: a client links the finds one by one with `link`.
 
 ## SDKs of the system
 
@@ -425,13 +442,13 @@ when more is known, and the client reads the answer again. `?refresh=true` looks
 the person asks to: a client sends it once, and reads without it afterwards.
 
 ```json
-{"vfox": {"availability": "ready", "version": "1.1.0", "activations": []}, "scanning": true,
+{"vfox": {"availability": "ready", "version": "1.1.1", "activations": []}, "scanning": true,
  "plugins": [
   {"plugin": "java", "state": "done", "checkedAt": "2026-11-30T09:00:00Z",
    "found": [{"version": "21.0.4-ms", "path": "/opt/jdk-21", "note": "Microsoft JDK (LTS)"}],
    "skipped": [{"version": "17.0.12", "reason": "linked", "path": "/opt/jdk-17", "existing": "17-system",
                 "message": "17.0.12: /opt/jdk-17 is already linked as 17-system"}]},
-  {"plugin": "golang", "state": "failed", "reason": "brokenOnWindows", "error": "…", "checkedAt": "…",
+  {"plugin": "golang", "state": "failed", "error": "…", "checkedAt": "…",
    "found": [], "skipped": []},
   {"plugin": "mvn2", "state": "unsupported", "found": [], "skipped": [], "checkedAt": "…"},
   {"plugin": "nodejs", "state": "running", "found": [], "skipped": []}],
@@ -453,9 +470,7 @@ the person asks to: a client sends it once, and reads without it afterwards.
 - `error` says why the added plugins are not known, such as a failure of `vfox list`.
 - `plugins` are the added plugins, in the order of the inventory. A `state` is `pending` (waiting), `running`,
   `done`, `unsupported` (the plugin cannot look: its SDKs are linked by hand) or `failed`. While a plugin looks
-  again, `found`, `skipped`, `error` and `reason` are those of the look before. `reason` is `brokenOnWindows` where
-  vfox 1.1.0 cannot run the detection of the plugin on Windows (java and golang): a client says so and offers to
-  link the folder by hand.
+  again, `found`, `skipped` and `error` are those of the look before.
 - `found` are the installs that vfox can link, `skipped` those that vfox leaves out, with `reason` `installed` (a
   version of that name is installed), `linked` (its folder is linked as `existing`, with its `path`), `alias` (an
   alias of the name names `existing`) or `other`, and `message`, which is vfox's sentence.
@@ -489,7 +504,7 @@ nothing is known, and answers what is known now; the [events](#events) say `shel
 `?refresh=true` looks again.
 
 ```json
-{"vfox": {"availability": "ready", "version": "1.1.0", "activations": []}, "loading": false, "loaded": true,
+{"vfox": {"availability": "ready", "version": "1.1.1", "activations": []}, "loading": false, "loaded": true,
  "shells": [
   {"id": "pwsh:c:\\program files\\powershell\\7\\pwsh.exe", "family": "pwsh", "name": "PowerShell 7",
    "path": "C:\\Program Files\\PowerShell\\7\\pwsh.exe", "version": "7.5.4", "default": true, "vfoxShell": "pwsh",
@@ -534,16 +549,16 @@ nothing is known, and answers what is known now; the [events](#events) say `shel
 environment stands, after having started, in the background, to look for the latest release where nothing is planned;
 `?refresh=true` looks again, and alone looks past a failure, which every other `GET` answers, so that a client that
 reads again after each event is told of it. `POST /api/vfox/installer` (session, same origin) with
-`{"version": "1.1.0"}` installs the release that was planned, which must be that version (409 otherwise), and answers
+`{"version": "1.1.1"}` installs the release that was planned, which must be that version (409 otherwise), and answers
 202. Neither waits: the [events](#events) say `installer` as it goes. A computer with an older vfox+ answers 404,
 which `HEAD`, answered 405 otherwise, tells without starting anything.
 
 ```json
 {"vfox": {"availability": "notFound", "activations": [], "error": "…"}, "phase": "planned",
- "plan": {"version": "1.1.0", "page": "https://github.com/version-fox/vfox/releases/tag/v1.1.0",
+ "plan": {"version": "1.1.1", "page": "https://github.com/version-fox/vfox/releases/tag/v1.1.1",
           "path": "/home/u/.local/bin/vfox",
           "commands": [{"id": "script", "manager": "install script",
-                        "script": "(cd \"$(mktemp -d)\" && curl -sSL … | bash -s -- --user --version 1.1.0)"},
+                        "script": "(cd \"$(mktemp -d)\" && curl -sSL … | bash -s -- --user --version 1.1.1)"},
                        {"id": "apt", "manager": "apt", "script": "echo … | sudo tee /etc/apt/sources.list.d/versionfox.list\n…",
                         "administrator": true, "unsigned": true}]}}
 ```
@@ -585,7 +600,7 @@ with `sdk` asks vfox about that plugin alone and changes nothing else.
   "action": "reinstall"}]}
 ```
 
-A finding is `{id, severity, sdk, version, message, detail?, hints, fix, ignored, action, alias?}`; `severity` is
+A finding is `{id, severity, sdk, version, message, detail?, hints, fix, ignored, action, alias?, rule?}`; `severity` is
 `info`, `warn` or `error`, `detail` holds facts of the check, such as each changed fact of `sdk.drift` as
 `<was> -> <now>`, and `action` is what the application can do about it, the same in every interface
 (`vfox.DoctorFinding.Action`), run as a task:
@@ -599,6 +614,14 @@ A finding is `{id, severity, sdk, version, message, detail?, hints, fix, ignored
 | `addPlugin` | `sdk.plugin-missing` | `add` with the name as `source` |
 | `unsetAlias` | `alias.dangling` | `aliasUnset` with `alias` |
 | `none` | the others, among them a linked SDK that changed, which vfox does not own and does not replace, `plugin.incompatible` (vfox is upgraded the way it was installed) and `path.shadowed` | the hints say what the person can do |
+
+A finding that the person does not want to see is ignored in vfox+, which applies the rules to the report itself, so
+that ignoring and taking it back show at once. `POST /api/doctor/ignore` (session, same origin) with the `{id, sdk?,
+version?}` of a finding hides it and answers `{rule}`, such as `sdk.drift:flutter@3.47.7-x64`, as `vfox doctor
+--ignore` names it; `DELETE /api/doctor/ignore?rule=<rule>` takes it back and answers `{restored: true}`. The rules are
+kept per environment in the settings, and a change that cannot be saved answers 500 `settingsNotSaved`; a body without a
+finding answers 400 `missingFields`. In a report, a finding that a rule matches is `ignored`, carries the `rule` that
+matches it, and does not make `ok` false.
 
 ## Notices
 
@@ -689,13 +712,17 @@ whose own path it then uses; no request names a folder of the machine for the ap
 ```json
 {"projects": [{"path": "/work/app", "name": "app", "source": "added", "loading": false, "file": true,
   "tools": [{"sdk": "maven", "required": "3.9.16", "current": "3.9.16", "plugin": true},
-            {"sdk": "nodejs", "required": "22", "plugin": true, "candidates": ["22.21.0"]}], "missing": 1}],
+            {"sdk": "nodejs", "required": "22", "fallback": "24.11.1", "plugin": true, "candidates": ["22.21.0"]},
+            {"sdk": "python", "required": "3.12.7", "current": "3.12.7", "legacy": true, "plugin": true}], "missing": 1}],
  "suggestions": ["/home/me/other"]}
 ```
 
 `source` is `added`, or `container` for the project of a development container, which cannot be forgotten.
-`error` says why a project cannot be read. `file` says whether it has a `.vfox.toml`. A tool is missing without
-`current`, the version that vfox puts in effect in the folder; it can be installed when it is missing, has no
+`error` says why a project cannot be read. `file` says whether it has a `.vfox.toml` or a `vfox.toml`. A tool is missing without
+`current`, the version that vfox puts in effect in the folder; `fallback` is the version that is in effect instead of
+`required` where that is not installed, such as the global one, left out where none is. `legacy` is true where a
+version file of the project, such as `.nvmrc` or `.tool-versions`, asks for the version and the project file does not
+name the tool: a client offers no removal of it from the project. A tool can be installed when it is missing, has no
 `candidates`, installed versions that the written version names in part or by an alias, and is not `refused`.
 `refused` is left out where vfox may be asked for the tool; it is `path` where the plugin name or the version is
 a path (see [the CLI contract](vfox-cli-contract.md#process)), which vfox would take into the paths of its folders,
@@ -756,8 +783,9 @@ changes. Methods other than `GET` answer `405`.
 | `PUT /api/web` | Change any of `{remote, port, lightweight}` (same-origin). A `port` outside 1024 to 65535 answers 400 `invalidPort`. A port that cannot be listened on, such as one that is in use, answers 409 `portUnavailable` and changes nothing: the server binds it before the setting is saved. The answer is the new `GET /api/web`. A change that ends the connection of the caller, which turning other devices off and moving the port do, is answered before it is applied: the answer is whole, says `Connection: close`, and the server applies the change a moment later, so that `listening` and `port` say how it will be. The sessions end with the move, and the devices pair again; a client says so before it asks. Any other change is applied before the answer. A change that is used and cannot be saved answers 500 `settingsNotSaved`, as for `PUT /api/settings`, and a change that ends the connection is answered so before it is applied. |
 | `POST /api/web/pairing` | Make a pairing link for a device on the network (same-origin): the body may name the `host`, one of the `addresses` or the `publicAddress`, and answers `{url, svg}`, the link and its QR code as an SVG. 409 when other devices cannot connect or the address is none of the computer's. |
 | `POST /api/quit` | Quit the application (same-origin): answers 202 `{quitting: true}` and quits shortly after. Cancels the tasks that run. |
-| `PUT /api/config` | Set one vfox key: `{key, value}`. vfox failures answer 502 with its message. |
-| `DELETE /api/config?key=<key>` | Reset one vfox key to its default. |
+| `PUT /api/config` | Set one vfox key: `{key, value}`. vfox failures answer 502 with its message. `storage.sdkPath`, and the section `storage` that holds it, answer 403 `changeOnComputer`: the path alone would leave the installed versions behind, so another device moves them with the `migrate` task instead. |
+| `DELETE /api/config?key=<key>` | Reset one vfox key to its default; `storage` and `storage.sdkPath` answer 403 `changeOnComputer`. |
+| `GET /api/storage` | Where the versions of the environment are installed (see [where the versions are](vfox-cli-contract.md#where-the-versions-are)): `{path, pending?}`. `pending` is the folder that an interrupted migration was moving them to, which the `migrate` task finishes. vfox failures answer 502 and timeouts 504. |
 
 ## Events
 
@@ -770,7 +798,8 @@ client refetches what changed. Kinds: `hello` (after connecting), `task`,
 ends its look, and when something puts what was found out of date), `notices` (the [notices](#notices) changed: one
 appeared, was resolved or came back as news, or a device marked some), `shells` (what is known of the
 [shells](#shells) changed), `installer` ([installing vfox](#installing-vfox) went on), `environments` (the list of environments, or
-whether they are being looked for, changed) and `web` (the connections of other devices, the [devices](#devices) that
+whether they are being looked for, changed), `settings` (the [settings of the application](#settings-and-vfox-configuration)
+changed, on the computer or on a device, so that an open page reads them again) and `web` (the connections of other devices, the [devices](#devices) that
 are paired, or the seed of the [theme](#theme), changed). A
 `: ping` heartbeat comment every 25 seconds keeps proxies from closing idle
 connections. It is also how a client tells that the computer is there: a network that was
@@ -827,6 +856,7 @@ connection.
 | `serverFailed` | 500, 502 | | The server could not do what was asked; `error` says why. |
 | `vfoxOutdated` | 400, 502 | `version`, `minimum` | vfox is older than the change needs: 400 for a task or a plugin, else 502. |
 | `vfoxNotFound` | 502 | `reason` | vfox cannot be started. |
+| `vfoxTimedOut` | 502 | | vfox did not answer in time and was stopped. |
 | `environmentNotRunning` | 502 | | The environment does not run. |
 | `environmentUnreachable` | 502 | `reason` | The environment cannot be reached. |
 | `noSuchEnvironment` | 404 | | There is no environment with that ID. |
@@ -842,6 +872,8 @@ connection.
 | `linkNameInstalled` | 400 | `sdk`, `name` | A version of that name is installed. |
 | `linkNameLinked` | 400 | `sdk`, `name`, `target` | A folder is linked under that name already. |
 | `linkNameAlias` | 400 | `sdk`, `name`, `target` | An alias has that name. |
+| `linkNameNumber` | 400 | `name` | The name of a copy is only digits and dots. |
+| `notAbsolute` | 400 | `path` | The folder is not named by an absolute path. |
 | `noSuchTask` | 404 | | No task has the ID. |
 | `noTaskLog` | 404 | | No full log was kept for the task. |
 | `uploadUnreadable` | 400 | | The uploaded file cannot be read. |
@@ -869,7 +901,7 @@ connection.
 | `portUnavailable` | 409 | `port`, `reason` | The port cannot be listened on, and nothing was changed. |
 | `unknownLanguage` | 400 | | The application has no such language. |
 | `settingsNotSaved` | 500 | `reason` | The change of the settings is used until the application ends, but the settings could not be saved. |
-| `changeOnComputer` | 403 | | The vfox executable and the environment variables are changed on the computer only; nothing of the request was changed. |
+| `changeOnComputer` | 403 | | The vfox executable, the environment variables and `storage.sdkPath` alone are changed on the computer only; nothing of the request was changed. |
 | `gatewayNotPaired` | 401 | | The gateway is paired with no vfox+, or its session ended (see [the gateway](#the-gateway)). |
 | `instanceUnreachable` | 502 | `address`, `reason` | The gateway cannot reach vfox+. |
 | `instanceCertificate` | 502 | `address`, `fingerprint`, `trusted` | The certificate of vfox+ is not the one that the gateway trusts. |
@@ -999,7 +1031,8 @@ It keeps one computer.
   (the inventory, the doctor, and the versions, profiles, aliases and plugin information of the
   SDKs), `notices` of the chosen environment (its notices), `vfox` (the environments, and of the chosen one the inventory and the doctor),
   `environments` (the environments), `installer` (where [installing vfox](#installing-vfox) stands in that
-  environment, and the settings of the chosen one) and `web` (how other devices connect). The events carry no data
+  environment, and the settings of the chosen one), `settings` (the settings and the health of the chosen environment) and `web`
+  (how other devices connect). The events carry no data
   but the environment: a resource is loaded again when the screen reads it next. The stream ends
   when the app goes to the background; when the app comes back, the phone connects again and loads
   everything anew. A broken stream is tried again after three seconds. An answer of `401` means that

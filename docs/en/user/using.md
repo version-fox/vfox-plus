@@ -24,7 +24,7 @@ tasks.
 - Looking for them changes nothing: a distribution or a container that does not
   run starts only when you press **Start**. A distribution that you started stays
   started while vfox-plus runs, although WSL stops it when it is idle.
-- vfox-plus manages an environment with vfox 1.1.0 or newer: [install it](#when-vfox-is-missing)
+- vfox-plus manages an environment with vfox 1.1.1 or newer: [install it](#when-vfox-is-missing)
   from the application, or give its path in the settings of that environment. An older vfox,
   on the computer too, is shown but not changed.
 - A project folder or an SDK directory of another environment is a path inside it.
@@ -68,7 +68,7 @@ environments. Windows machines are not supported.
 - Nothing connects until you press **Connect**, and a host stays connected until you
   quit vfox-plus, or it asks you to sign in again and you close the prompt. When it cannot connect, the page says why and what to do, with the
   command to copy.
-- Install vfox 1.1.0 or newer on the host to manage it, as in any environment.
+- Install vfox 1.1.1 or newer on the host to manage it, as in any environment.
 - The web interface and the phone app list your hosts and connect to them; only the
   desktop application adds, edits and removes them.
 
@@ -138,8 +138,7 @@ Scoop and the installers of Windows and macOS, found in the places that each plu
 - An install in a folder that holds other programs too, such as `/usr`, is not linked, which would put them all
   on `PATH`: **Install with vfox** installs that version instead.
 - **Plugins to add** offers the plugins whose commands are on the `PATH` but of which nothing was found.
-- Plugins that cannot look, or whose look failed, offer **Link a folder**. vfox 1.1.0 on Windows cannot look
-  with the java and golang plugins, so link their folders.
+- Plugins that cannot look, or whose look failed, offer **Link a folder**.
 - **Left out** says why vfox leaves an install out, such as a version of that name that is already installed.
 
 ## Projects
@@ -251,7 +250,7 @@ The **Options** tab holds what is particular to the plugin:
   there too.
 - **Version files**: a switch with the files that the plugin reads under it,
   `.sdkmanrc` for Java, `.node-version` and `.nvmrc` for Node.js (which work both
-  ways on vfox 1.1.0: leaving a project switches back),
+  ways: leaving a project switches back),
   `gradle/wrapper/gradle-wrapper.properties` for Gradle, `.python-version` for Python, and, for Node.js and Python, the
   choice of the version that a file names.
 - **Notes**: the few things that surprise people and that no button says, such as
@@ -302,7 +301,7 @@ too:
 - **Installs on the machine.** **Link one on this computer…** lists the Mavens that `M2_HOME` and
   `MAVEN_HOME` name, and those of the system package, Homebrew, SDKMAN, asdf, mise, Scoop and
   Chocolatey. Maven 1 is not found that way; use **Choose a folder…**. It also lists a PHP that is
-  already installed. Both need vfox 1.1.0 or later.
+  already installed.
 - **Java runtime.** Maven runs on a Java runtime that the plugin does not install: put a JDK
   on `PATH` or set `JAVA_HOME`. Maven 1.1 runs on JDK 8 only.
 - **Build time.** On Linux and macOS, PHP is compiled from its source, which takes a while.
@@ -344,7 +343,7 @@ three interfaces:
 - **Installs on the machine, and no variables.** **Link one on this computer…** lists the SDKs already on the machine —
   Dart SDKs including the one bundled with Flutter, Kotlin compilers from SDKMAN,
   asdf, mise, Homebrew, IDE bundles and `KOTLIN_HOME`, and .NET SDKs including those
-  named by `DOTNET_ROOT` and `DOTNET_HOME` — and needs vfox 1.1.0 or later. These
+  named by `DOTNET_ROOT` and `DOTNET_HOME`. These
   three plugins read no variables and no legacy version files, so their **Options**
   tab carries only the guide, the names and the documentation.
 
@@ -364,7 +363,7 @@ all three interfaces:
   usual system places, or installed by Homebrew, Scoop or Chocolatey. Set `CMAKE_HOME` in
   *Settings → Environment variables* as `KEY=VALUE`: the application passes that list to
   every vfox command.
-- **Needs.** The plugin needs vfox 1.1.0 or later, and reaches jsDelivr for the list and
+- **Needs.** The plugin reaches jsDelivr for the list and
   cmake.org for the archives; it has no mirror to set. It reads no variables and no legacy
   version files, so its **Options** tab carries only the guide, the names and the
   documentation.
@@ -423,7 +422,7 @@ arm64).
   that pixi publishes beside it, before vfox unpacks it. When pixi publishes none, the install
   prints `WARNING: Checksum is not provided, skip verify...` and skips the check; when the SHA-256
   cannot be read, the install stops.
-- **Installs on the machine.** `vfox link --detect clang`, which **Link one on this computer…** runs, finds the clang installations that are already on the machine, such as those of conda, Homebrew and the system llvm directories, and links them instead of installing another copy. It needs vfox 1.1.0 or later. It was checked on Linux, on macOS and on Windows. On macOS the detection found Homebrew's llvm; on Windows,
+- **Installs on the machine.** `vfox link --detect clang`, which **Link one on this computer…** runs, finds the clang installations that are already on the machine, such as those of conda, Homebrew and the system llvm directories, and links them instead of installing another copy. It was checked on Linux, on macOS and on Windows. On macOS the detection found Homebrew's llvm; on Windows,
 on x86-64 and arm64, it found the clang of the LLVM installer and the one that Visual Studio bundles.
 Without `-y`, nothing is linked.
 - **Home directory.** A source build of Erlang/OTP is refused before the download starts when its install path contains an apostrophe, a double quote, a dollar sign, a backtick, a space, a tab or a newline; the refusal names the character. The install path is under `VFOX_HOME`, or, when `VFOX_HOME` is not set, under vfox's directory in your home directory. With a path that has none of those characters, the check passes. A prebuilt build works with a space in the path.
@@ -459,7 +458,7 @@ Windows x86-64 and arm64. On Windows the list is the one of the installers: `lat
 - **Searching.** `vfox search elixir` lists the releases whatever the option is, and
   `vfox search elixir hex` lists the pre-built builds. The plugin's documentation says that vfox
   keeps each list for up to 12 hours.
-- **Installs on the machine.** `vfox link --detect elixir`, which **Link one on this computer…** runs, finds the Elixir installations already on the machine, from asdf, mise, Homebrew, Scoop, the system directories and PATH, and links them instead of installing another copy. It needs vfox 1.1.0 or later. It was checked on Linux; on macOS and on Windows the detection ran
+- **Installs on the machine.** `vfox link --detect elixir`, which **Link one on this computer…** runs, finds the Elixir installations already on the machine, from asdf, mise, Homebrew, Scoop, the system directories and PATH, and links them instead of installing another copy. It was checked on Linux; on macOS and on Windows the detection ran
   and found nothing, since no other Elixir is installed on those runners.
 - **Documentation.** The **Options** tab links to the documentation website of vfox-elixir,
   in English and in Simplified Chinese, and to its README.
@@ -503,11 +502,9 @@ interfaces, with the limits that their lists have today:
   An install of 0.36.0 made by a plugin before 0.2.3 keeps the bit off: reinstall it.
 - **Zig.** The list needs ziglang.org: when it cannot be reached, the whole list fails.
   machengine.org is optional: without it the list shows the official releases, with a warning.
-  A name that the list does not show is refused, and nothing is installed. vfox 1.1.0 `exec`
-  does not take `latest`, `nightly` or a Mach name, so give it the version name that `vfox list`
-  shows; `vfox use` takes these names. A Mach build that ziglang.org does not publish is
+  A name that the list does not show is refused, and nothing is installed. A Mach build that ziglang.org does not publish is
   downloaded from pkg.hexops.org, and its checksum is still checked.
-- **Installs on the machine.** `vfox link --detect zig`, which **Link one on this computer…** runs, finds the Zig installations already on the machine, from asdf, mise, zvm, Scoop, the system directories and PATH, and links them instead of installing another copy. A zig that cannot run is not listed, and neither are the installs that vfox manages or anything under VFOX_HOME. It needs vfox 1.1.0 or later. It was checked on Linux and on Windows (x86-64 and arm64): copies of two
+- **Installs on the machine.** `vfox link --detect zig`, which **Link one on this computer…** runs, finds the Zig installations already on the machine, from asdf, mise, zvm, Scoop, the system directories and PATH, and links them instead of installing another copy. A zig that cannot run is not listed, and neither are the installs that vfox manages or anything under VFOX_HOME. It was checked on Linux and on Windows (x86-64 and arm64): copies of two
 zig versions in Scoop's apps directory and in Program Files were found, and vfox's own install was left out.
 - **etcd.** The failpoint build, switched on by `BUILD_WITH_FAILPOINT=yes`, builds the version
   you ask for from source with failpoints. It needs Git, Go and GNU Make on the `PATH`, and it
@@ -604,7 +601,7 @@ cleared. When a task finishes while you look at another page, a message reports 
 If no vfox executable is found, or the one found does not work, every page
 offers to install vfox, to locate the executable, to retry or to open the
 installation guide. Settings stay reachable so you can point the application at
-vfox yourself. A vfox older than 1.1.0 is read only: the pages show what it
+vfox yourself. A vfox older than 1.1.1 is read only: the pages show what it
 has, offer to update it and change nothing. Other
 [environments](#environments) say what is missing in them, and offer to install
 vfox there.

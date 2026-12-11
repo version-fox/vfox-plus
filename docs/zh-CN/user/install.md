@@ -8,7 +8,7 @@ vfox-plus 靠 [vfox](https://vfox.dev/zh-hans/guides/quick-start.html) 干活，
 ## Linux
 
 需要 GTK 4.14 或更高（Ubuntu 24.04、Debian 13 及之后的版本都有）、fontconfig 与字体，以及
-vfox 1.1.0 或更高：
+vfox 1.1.1 或更高：
 
 ```sh
 sudo apt install libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk

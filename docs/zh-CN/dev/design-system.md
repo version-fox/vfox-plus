@@ -376,6 +376,9 @@ mygo：`mygo/ui/kit/motion.go` 的弹簧（`Ctx.Animate`，图画中为 `Spring.
 
 ## 组件
 
+按钮、过滤 Chip、开关以及按钮组和拆分按钮的分段画成 40 或 32 dp 高，但以自身为中心的 48 dp 内都接收指针，且不占布局空间
+（图标按钮本来如此）。
+
 | 组件 | 规约 | mygo |
 | --- | --- | --- |
 | 导航栏（折叠 96 dp、展开 240 dp，带菜单按钮） | [Navigation rail](https://m3.material.io/components/navigation-rail) | `ui/kit/nav.go` 的 `NavRail` |

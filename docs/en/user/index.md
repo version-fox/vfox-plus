@@ -90,9 +90,11 @@ colour.
   vfox-elixir have their own sections: [Erlang and Clang](using.md#erlang-and-clang),
   [Elixir](using.md#elixir) and
   [etcd, Deno, Groovy, Scala and Zig](using.md#etcd-deno-groovy-scala-and-zig).
-- Installs and uses a version in one step, links SDKs that are already on the
-  machine, names aliases for versions and checks the health of vfox and the
-  installed SDKs, which vfox 1.1.0 can do.
+- Installs and uses a version in one step, installs a second copy of a version
+  under a name of your own, links SDKs that are already on the machine, names
+  aliases for versions, moves the installed versions to another folder, and checks
+  the health of vfox and the installed SDKs, where findings that do not matter to
+  you can be ignored.
 - Lets phones, the gateway and other computers on your network connect over HTTPS, if you
   allow it, and keeps running without its window for them, see
   [Other devices and the lightweight mode](remote.md).
