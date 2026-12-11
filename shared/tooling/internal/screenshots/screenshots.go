@@ -217,14 +217,14 @@ func demoHome(home string) ([]string, error) {
 func latestVfox(response http.ResponseWriter, _ *http.Request) {
 	var assets []map[string]string
 	for _, arch := range []string{"x86_64", "aarch64"} {
-		name := "vfox_1.1.0_linux_" + arch + ".tar.gz"
+		name := "vfox_1.1.1_linux_" + arch + ".tar.gz"
 		assets = append(assets, map[string]string{
 			"name": name, "digest": "sha256:" + strings.Repeat("0", 64),
-			"browser_download_url": "https://github.com/version-fox/vfox/releases/download/v1.1.0/" + name,
+			"browser_download_url": "https://github.com/version-fox/vfox/releases/download/v1.1.1/" + name,
 		})
 	}
 	_ = json.NewEncoder(response).Encode(map[string]any{
-		"tag_name": "v1.1.0", "html_url": "https://github.com/version-fox/vfox/releases/tag/v1.1.0", "assets": assets,
+		"tag_name": "v1.1.1", "html_url": "https://github.com/version-fox/vfox/releases/tag/v1.1.1", "assets": assets,
 	})
 }
 

@@ -2582,7 +2582,7 @@
   "@environmentChecking": {
     "description": "State of an environment whose vfox is being checked."
   },
-  "environmentOutdated": "vfox {version} is older than 1.1.0: read only",
+  "environmentOutdated": "vfox {version} is older than 1.1.1: read only",
   "@environmentOutdated": {
     "description": "State of an environment whose vfox is too old to change anything with.",
     "placeholders": {
@@ -2628,7 +2628,7 @@
       }
     }
   },
-  "environmentNoVfoxBody": "Install vfox 1.1.0 or newer there, or give its path in the settings, then try again.",
+  "environmentNoVfoxBody": "Install vfox 1.1.1 or newer there, or give its path in the settings, then try again.",
   "@environmentNoVfoxBody": {
     "description": "Explanation on the page of an environment without vfox."
   },
@@ -2652,7 +2652,7 @@
       }
     }
   },
-  "environmentReadOnly": "vfox+ makes changes with vfox 1.1.0 or newer. Upgrade vfox to install and switch versions.",
+  "environmentReadOnly": "vfox+ makes changes with vfox 1.1.1 or newer. Upgrade vfox to install and switch versions.",
   "@environmentReadOnly": {
     "description": "Why an environment whose vfox is too old is only read from."
   },
@@ -3920,7 +3920,7 @@
   "@phoneErrServer": {
     "description": "Phone app: says that the computer failed to answer a request."
   },
-  "phoneErrReadOnly": "vfox here is older than 1.1.0. Upgrade it to make changes.",
+  "phoneErrReadOnly": "vfox here is older than 1.1.1. Upgrade it to make changes.",
   "@phoneErrReadOnly": {
     "description": "Phone app: says that the vfox of an environment is too old to change anything."
   },
@@ -4378,7 +4378,7 @@
   "@phoneVfoxMissingBody": {
     "description": "Phone app: says what to do when the computer has no vfox; its path is set on the computer, which the phone does not change."
   },
-  "phoneEnvironmentNoVfoxBody": "Install vfox 1.1.0 or newer there, or set its path in the settings of vfox+ on the computer, then try again.",
+  "phoneEnvironmentNoVfoxBody": "Install vfox 1.1.1 or newer there, or set its path in the settings of vfox+ on the computer, then try again.",
   "@phoneEnvironmentNoVfoxBody": {
     "description": "Phone app: explanation on the page of an environment without vfox; its path is set on the computer, which the phone does not change."
   },

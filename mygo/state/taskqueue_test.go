@@ -941,7 +941,8 @@ func TestClearingTheFinishedTasksDeletesTheirLogFiles(t *testing.T) {
 	queue := state.NewTaskQueue(cli, 0, 0)
 	dir := t.TempDir()
 	queue.TaskLogDir = dir
-	defer queue.Dispose()
+	dispose := sync.OnceFunc(queue.Dispose)
+	defer dispose()
 	fail := func(version string) *state.VfoxTask {
 		process := testsupport.NewFakeRunningProcess()
 		runner.OnStart("install --yes maven@"+version, func() *testsupport.FakeRunningProcess { return process })
@@ -970,26 +971,39 @@ func TestClearingTheFinishedTasksDeletesTheirLogFiles(t *testing.T) {
 	if len(queue.Tasks()) != 1 {
 		t.Fatalf("%d tasks are left", len(queue.Tasks()))
 	}
-	waitFor(t, "the log of the running task", func() bool { return len(logFiles(t, dir)) == 1 })
-	if _, ok := first.LogFile(); ok {
-		t.Error("a forgotten task still points to its log")
+	// What a clearing took is kept, with its logs, so that it can be taken back.
+	waitFor(t, "the logs", func() bool { return len(logFiles(t, dir)) == 3 })
+	if got := queue.RestoreCleared(); got != 2 || len(queue.Tasks()) != 3 || queue.Tasks()[2] != first || queue.Tasks()[1] != second {
+		t.Fatalf("restored %d: %v", got, queue.Tasks())
 	}
+	if _, ok := first.LogFile(); !ok {
+		t.Error("a restored task lost its log")
+	}
+	if got := queue.RestoreCleared(); got != 0 {
+		t.Errorf("restored %d twice", got)
+	}
+	queue.ClearFinished()
 	busy.Exit(1)
 	waitFor(t, "failure", func() bool { return running.Status() == state.TaskFailed })
 	// The tasks of one environment alone: the others keep theirs.
 	view := queue.View("container:x", cli, "")
 	other := view.Enqueue(mustCommand(cli.Install("maven", "9.4")))
 	waitFor(t, "the other one", func() bool { return !other.Status().IsActive() })
-	if len(logFiles(t, dir)) != 1 {
+	if len(logFiles(t, dir)) != 3 {
 		t.Fatalf("the logs are %v", logFiles(t, dir))
 	}
+	// The next clearing lets go of what the one before took.
 	view.ClearFinished()
 	if len(queue.Tasks()) != 1 || len(logFiles(t, dir)) != 1 {
 		t.Errorf("clearing another environment forgot a task of the computer or deleted its log: %d tasks, %v", len(queue.Tasks()), logFiles(t, dir))
 	}
 	queue.ClearFinished()
+	if files := logFiles(t, dir); len(files) != 1 {
+		t.Errorf("a cleared task keeps its log until the next clearing: %v", files)
+	}
+	dispose()
 	if files := logFiles(t, dir); len(files) != 0 {
-		t.Errorf("the logs of forgotten tasks are left: %v", files)
+		t.Errorf("the logs of cleared tasks are left: %v", files)
 	}
 }
 

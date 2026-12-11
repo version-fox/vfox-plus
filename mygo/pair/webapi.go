@@ -802,7 +802,8 @@ func outdated(model *state.EnvModel) error {
 }
 
 // serveTask answers one task and its actions: GET, POST cancel, POST retry
-// and DELETE finished. Under the route of an environment, only its tasks.
+// DELETE finished and POST finished/restore, which takes that back. Under the
+// route of an environment, only its tasks.
 func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
 		return
@@ -812,7 +813,9 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 	idText, action, _ := strings.Cut(rest, "/")
 	id, err := strconv.Atoi(idText)
 	if err != nil || strings.Contains(idText, "/") {
-		if rest == "finished" {
+		every := !scoped(request) && request.URL.Query().Get("environment") == "all"
+		switch rest {
+		case "finished":
 			if request.Method != http.MethodDelete {
 				refuseMethod(writer)
 				return
@@ -820,12 +823,29 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 			if !s.requireSameOrigin(writer, request) {
 				return
 			}
-			if !scoped(request) && request.URL.Query().Get("environment") == "all" {
+			if every {
 				s.workspace.Tasks.ClearFinished()
 			} else {
 				model.Tasks.ClearFinished()
 			}
 			writeJSON(writer, map[string]bool{"cleared": true})
+			return
+		case "finished/restore":
+			// The undo of the clearing before.
+			if request.Method != http.MethodPost {
+				refuseMethod(writer)
+				return
+			}
+			if !s.requireSameOrigin(writer, request) {
+				return
+			}
+			restored := 0
+			if every {
+				restored = s.workspace.Tasks.RestoreCleared()
+			} else {
+				restored = model.Tasks.RestoreCleared()
+			}
+			writeJSON(writer, map[string]int{"restored": restored})
 			return
 		}
 		refuseNoSuchTask(writer)
@@ -1018,6 +1038,9 @@ func (s *Server) serveConfig(writer http.ResponseWriter, request *http.Request) 
 			refuse(writer, http.StatusBadRequest, CodeMissingFields, noKey)
 			return
 		}
+		if refuseStoragePath(writer, req.Key) {
+			return
+		}
 		changeConfig(writer, request, func() error { return model.VfoxConfig.Set(req.Key, req.Value) }, "saved")
 	case http.MethodDelete:
 		key := strings.TrimSpace(request.URL.Query().Get("key"))
@@ -1025,10 +1048,55 @@ func (s *Server) serveConfig(writer http.ResponseWriter, request *http.Request) 
 			refuse(writer, http.StatusBadRequest, CodeMissingFields, noKey)
 			return
 		}
+		if refuseStoragePath(writer, key) {
+			return
+		}
 		changeConfig(writer, request, func() error { return model.VfoxConfig.Reset(key) }, "reset")
 	default:
 		refuseMethod(writer)
 	}
+}
+
+// refuseStoragePath refuses a change of storage.sdkPath alone, which would leave
+// the installed versions behind where vfox looks no more: another device moves
+// them with the migrate operation instead, and the computer may set the path
+// without moving anything.
+func refuseStoragePath(writer http.ResponseWriter, key string) bool {
+	if !strings.EqualFold(strings.TrimSpace(key), "storage.sdkPath") {
+		return false
+	}
+	refuse(writer, http.StatusForbidden, CodeChangeOnComputer,
+		"The folder of the installed versions is changed by moving them, which the migrate operation does; the path alone is set on the computer.")
+	return true
+}
+
+// serveStorage answers where the versions of the environment are installed, and
+// where an interrupted migration was moving them: GET /api/storage.
+func (s *Server) serveStorage(writer http.ResponseWriter, request *http.Request) {
+	if !s.requireSession(writer, request) {
+		return
+	}
+	if request.Method != http.MethodGet {
+		refuseMethod(writer)
+		return
+	}
+	model := s.modelOf(request)
+	ctx, cancel := patience(request)
+	defer cancel()
+	var storage state.Storage
+	var err error
+	if !within(ctx, func() {
+		model.Vfox.EnsureChecked()
+		storage, err = model.Storage(ctx)
+	}) {
+		refuseTimeout(writer, "Asking vfox for the folder of the versions timed out.")
+		return
+	}
+	if err != nil {
+		writeVfoxError(writer, err)
+		return
+	}
+	writeJSON(writer, storage)
 }
 
 // changeConfig changes the configuration of vfox, which runs vfox and reads the configuration again, and answers done

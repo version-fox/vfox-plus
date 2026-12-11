@@ -81,7 +81,7 @@ func newNotices(model *EnvModel) *Notices {
 // follow has the notices read their sources again as these tell of a change.
 func (n *Notices) follow() {
 	m := n.model
-	for _, source := range []Listenable{m.Projects, m.System, m.Doctor, m.Vfox} {
+	for _, source := range []Listenable{m.Projects, m.System, m.Doctor, m.Vfox, m.Installed} {
 		n.stops = append(n.stops, source.AddListener(n.request))
 	}
 }
@@ -161,6 +161,17 @@ func (n *Notices) sources() (items []notice.Item, unknown func(notice.Entry) boo
 			items = append(items, notice.ProjectItem(ref.Path, ref.Name(), missing))
 		}
 	}
+	installed, listed := m.Installed.Value()
+	installedSettled := listed && !m.Installed.IsLoading() && m.Installed.Error() == nil
+	var missing []notice.Missing
+	for _, sdk := range installed {
+		if sdk.Missing != "" {
+			missing = append(missing, notice.Missing{Sdk: sdk.Name, Required: sdk.Missing})
+		}
+	}
+	if installedSettled && len(missing) > 0 {
+		items = append(items, notice.MissingItem(missing))
+	}
 	system := m.System.Snapshot()
 	report, has := m.Health()
 	// What is asked of the vfox that is ready alone: the SDKs of the system and the health are not looked at otherwise.
@@ -186,6 +197,8 @@ func (n *Notices) sources() (items []notice.Item, unknown func(notice.Entry) boo
 			return !systemSettled || system.Unsure && !n.journal.Listed(e.ID)
 		case notice.KindFinding:
 			return !doctorSettled
+		case notice.KindMissing:
+			return !installedSettled
 		}
 		return false
 	}

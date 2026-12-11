@@ -29,9 +29,10 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
-// movingVfox plays a vfox that moves the file that `add --source` names away
-// before it does anything else, as vfox 1.1.0 does whatever comes of the add, and
-// that fails the first attempts. It notes the file that each attempt found.
+// movingVfox plays a vfox that fails the first attempts of `add --source`, and
+// that takes a copy that the application made away with it, so that a retry has
+// to make it again; a file of the person stays where it is. It notes the file
+// that each attempt found.
 type movingVfox struct {
 	*testsupport.FakeProcessRunner
 	mu       sync.Mutex
@@ -45,8 +46,8 @@ func (r *movingVfox) Start(executable string, args []string, options core.Proces
 	if len(args) < 3 || args[0] != "add" || args[1] != "--source" {
 		return r.FakeProcessRunner.Start(executable, args, options, listener)
 	}
-	content, err := os.ReadFile(args[2]) //nolint:gosec // The copy that the test made.
-	if err == nil {
+	content, err := os.ReadFile(args[2]) //nolint:gosec // The file of the test, or the copy of the application.
+	if err == nil && strings.Contains(args[2], core.TemporaryPrefix) {
 		_ = os.Remove(args[2])
 	}
 	r.mu.Lock()

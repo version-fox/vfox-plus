@@ -191,10 +191,6 @@
       "zh": "php@8.4 不会选中 -zts 或 -nts 构建。"
     },
     {
-      "en": "Detect and link needs vfox 1.1.0 or later.",
-      "zh": "探测并链接需要 vfox 1.1.0 或更高版本。"
-    },
-    {
       "en": "Composer comes with every install.",
       "zh": "每次安装都自带 Composer。"
     }

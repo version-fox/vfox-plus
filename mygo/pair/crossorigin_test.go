@@ -137,7 +137,7 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 		"/api/tasks":         {{path: "/api/tasks", changes: post}},
 		"/api/tasks/": {
 			{path: task}, {path: task + "/log"}, {path: task + "/cancel", changes: post}, {path: task + "/retry", changes: post},
-			{path: "/api/tasks/finished", changes: del},
+			{path: "/api/tasks/finished", changes: del}, {path: "/api/tasks/finished/restore", changes: post},
 		},
 		"/api/plugins":                          {{path: "/api/plugins", changes: post}},
 		"/api/settings":                         {{path: "/api/settings", changes: put}},
@@ -145,6 +145,7 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 		"/api/web/pairing":                      {{path: "/api/web/pairing", changes: post}},
 		"/api/quit":                             {{path: "/api/quit", changes: post}},
 		"/api/config":                           {{path: "/api/config?key=proxy.url", changes: []string{http.MethodPut, http.MethodDelete}}},
+		"/api/storage":                          {{path: "/api/storage"}},
 		"/api/projects":                         {{path: "/api/projects", changes: []string{http.MethodPost, http.MethodDelete}}},
 		"/api/projects/install":                 {{path: "/api/projects/install", changes: post}},
 		"/api/scene":                            {{path: "/api/scene"}},

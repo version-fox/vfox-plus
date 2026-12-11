@@ -559,9 +559,12 @@ func FindRepoRoot() (string, error) {
 	return "", errors.New("cannot locate the repository (no shared/fixtures above the working directory)")
 }
 
-// FixturesName is the directory of shared/fixtures that holds the captures of
-// the vfox that the tools stand in for.
-const FixturesName = "vfox-1.1.1"
+// FixturesVfox is the version of the vfox that the tools stand in for, and
+// FixturesName the directory of shared/fixtures that holds its captures.
+const (
+	FixturesVfox = "1.1.1"
+	FixturesName = "vfox-" + FixturesVfox
+)
 
 // FixturesDir is the directory of the captured output of vfox in a repository.
 func FixturesDir(root string) string { return filepath.Join(root, "shared", "fixtures", FixturesName) }

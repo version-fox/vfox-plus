@@ -640,6 +640,10 @@ type TaskQueue struct {
 	lanes    map[string]*lane
 	// finalizing are closed once the finalizers that run apart have ended.
 	finalizing []chan struct{}
+	// cleared are the tasks that the latest clearing took out of the list, which
+	// RestoreCleared puts back; their logs are kept until the next clearing or the
+	// end of the queue.
+	cleared []*VfoxTask
 }
 
 // lane is the tasks of one environment, which run one at a time.
@@ -747,9 +751,9 @@ func (q *TaskQueue) EnqueueWithFinalizer(command vfox.VfoxCommand, finalizer fun
 }
 
 // Remake makes the command of a task again, with the finalizer that releases what
-// it made, for a retry of that task: what a command stands on may be used up by a
-// run of it, as vfox moves the private copy of a plugin file away when it adds
-// it, even when it fails. It fails where it cannot be made again.
+// it made, for a retry of that task: what a command stands on may be gone once it
+// ran, as the copy of a plugin file in another environment is deleted with the
+// task. It fails where it cannot be made again.
 type Remake func() (vfox.VfoxCommand, func(), error)
 
 // EnqueueWithRemake queues command like EnqueueWithFinalizer, and keeps remake
@@ -873,22 +877,68 @@ func (q *TaskQueue) Cancel(task *VfoxTask) {
 	}
 }
 
-// ClearFinished forgets every finished task.
+// ClearFinished takes every finished task out of the list, which RestoreCleared
+// takes back until the next clearing.
 func (q *TaskQueue) ClearFinished() { q.clearFinished(nil) }
 
-// clearFinished forgets the finished tasks of a lane, or of every one for nil.
+// clearFinished clears the finished tasks of a lane, or of every one for nil, and
+// lets go of those that the clearing before kept.
 func (q *TaskQueue) clearFinished(in *lane) {
 	q.mu.Lock()
+	var cleared []*VfoxTask
 	for element := q.all.Front(); element != nil; {
 		next := element.Next()
 		if task := element.Value.(*VfoxTask); (in == nil || task.lane == in) && !task.Status().IsActive() {
-			task.forget()
+			cleared = append(cleared, task)
 			q.all.Remove(element)
 		}
 		element = next
 	}
+	// A clearing that takes nothing leaves what the one before took to be
+	// restored.
+	if len(cleared) > 0 {
+		for _, task := range q.cleared {
+			task.forget()
+		}
+		q.cleared = cleared
+	}
 	q.mu.Unlock()
 	q.NotifyListeners()
+}
+
+// RestoreCleared puts back the tasks that the latest clearing took out of the
+// list, in the order that they were queued in, and returns how many.
+func (q *TaskQueue) RestoreCleared() int { return q.restoreCleared(nil) }
+
+// restoreCleared puts back the cleared tasks of a lane, or of every one for nil.
+func (q *TaskQueue) restoreCleared(in *lane) int {
+	q.mu.Lock()
+	var kept []*VfoxTask
+	restored := 0
+	for _, task := range q.cleared {
+		if in != nil && task.lane != in {
+			kept = append(kept, task)
+			continue
+		}
+		restored++
+		// IDs follow the order of queueing.
+		element := q.all.Front()
+		for element != nil && element.Value.(*VfoxTask).ID < task.ID {
+			element = element.Next()
+		}
+		if element == nil {
+			q.all.PushBack(task)
+		} else {
+			q.all.InsertBefore(task, element)
+		}
+	}
+	q.cleared = kept
+	q.trimFinishedLocked()
+	q.mu.Unlock()
+	if restored > 0 {
+		q.NotifyListeners()
+	}
+	return restored
 }
 
 // ActiveTask returns the active task of the machine of the application matching
@@ -1093,6 +1143,10 @@ func (q *TaskQueue) Dispose() {
 		waits = append(waits, done)
 	}
 	q.finalizing = nil
+	for _, task := range q.cleared {
+		task.forget()
+	}
+	q.cleared = nil
 	q.mu.Unlock()
 	late := time.After(disposeWait)
 	for _, done := range waits {

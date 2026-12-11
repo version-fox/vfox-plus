@@ -216,6 +216,7 @@ func NewServer(options Options) (*Server, error) {
 	mux.HandleFunc("/api/web/pairing", server.serveWebPairing)
 	mux.HandleFunc("/api/quit", server.serveQuit)
 	mux.HandleFunc("/api/config", server.serveConfig)
+	mux.HandleFunc("/api/storage", server.serveStorage)
 	mux.HandleFunc("/api/projects", server.serveProjects)
 	mux.HandleFunc("/api/projects/install", server.serveInstallProject)
 	mux.HandleFunc("/api/scene", server.serveScene)

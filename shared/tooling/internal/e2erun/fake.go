@@ -47,7 +47,7 @@ func fakeScenario(s *appsession.Session) {
 	s.WaitForText("In use")
 	s.Step("overview")
 	// The executable of the settings is the one that the overview names.
-	s.WaitForText("vfox 1.1.0 · " + s.Vfox)
+	s.WaitForText("vfox " + appsession.FixturesVfox + " · " + s.Vfox)
 
 	s.Navigate(appsession.Toolchain)
 	s.ClickItem("nodejs")

@@ -18,7 +18,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
@@ -33,18 +32,6 @@ func prepare(t *testing.T, source, temporaryRoot string) vfox.PreparedPluginSour
 		t.Fatal(err)
 	}
 	return prepared
-}
-
-func TestOnlyLocalLuaFilesAreMoved(t *testing.T) {
-	if !vfox.VfoxMovesPluginSource("/home/u/plugin.lua") || !vfox.VfoxMovesPluginSource("/home/u/PLUGIN.LUA") {
-		t.Error("local .lua files must be copied")
-	}
-	if vfox.VfoxMovesPluginSource("/home/u/plugin.zip") || vfox.VfoxMovesPluginSource("https://example.com/plugin.lua") {
-		t.Error("other sources must be passed through")
-	}
-	if !vfox.IsRemotePluginSource("http://127.0.0.1:8080/p.zip") {
-		t.Error("expected a URL")
-	}
 }
 
 func TestTemporaryDirectory(t *testing.T) {
@@ -67,58 +54,18 @@ func TestTemporaryDirectory(t *testing.T) {
 	}
 }
 
-func TestUrlsAndArchivesArePassedThrough(t *testing.T) {
+// vfox of this machine reads the file where it is, which it leaves there since 1.1.1; a URL is its to fetch.
+func TestSourcesOfThisMachineArePassedThrough(t *testing.T) {
 	root := t.TempDir()
-	for _, source := range []string{"https://example.com/p.lua", filepath.Join(root, "p.zip")} {
+	for _, source := range []string{"https://example.com/p.lua", "http://127.0.0.1:8080/p.zip", filepath.Join(root, "p.zip"), filepath.Join(root, "mine.lua")} {
 		prepared := prepare(t, source, filepath.Join(root, "tmp"))
 		if prepared.Path != source || prepared.IsCopy() {
 			t.Errorf("got %#v", prepared)
 		}
 		prepared.Dispose()
 	}
-}
-
-func TestLocalLuaFileIsCopied(t *testing.T) {
-	root := t.TempDir()
-	original := filepath.Join(root, "mine.lua")
-	if err := os.WriteFile(original, []byte("PLUGIN = {}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	temporary := filepath.Join(root, ".vfox", "tmp")
-	prepared := prepare(t, original, temporary)
-	if !prepared.IsCopy() || prepared.Path == original || !strings.HasSuffix(prepared.Path, string(filepath.Separator)+"mine.lua") {
-		t.Fatalf("got %#v", prepared)
-	}
-	content, err := os.ReadFile(prepared.Path)
-	if err != nil || string(content) != "PLUGIN = {}" {
-		t.Fatalf("got %q %v", content, err)
-	}
-	prepared.Dispose()
-	if _, err := os.Stat(prepared.Path); !os.IsNotExist(err) {
-		t.Error("the copy must be deleted")
-	}
-	if _, err := os.Stat(original); err != nil {
-		t.Error("the original must survive")
-	}
-	leftovers, err := os.ReadDir(temporary)
-	if err == nil && len(leftovers) != 0 {
-		t.Errorf("no directories may be left: %v", leftovers)
-	}
-}
-
-func TestUncopyableFileIsLeftForVfox(t *testing.T) {
-	root := t.TempDir()
-	temporary := filepath.Join(root, "tmp")
-	source := filepath.Join(root, "missing.lua")
-	prepared := prepare(t, source, temporary)
-	if prepared.Path != source || prepared.IsCopy() {
-		t.Errorf("got %#v", prepared)
-	}
-	if _, err := os.Stat(temporary); !os.IsNotExist(err) {
-		entries, _ := os.ReadDir(temporary)
-		if len(entries) != 0 {
-			t.Errorf("got %v", entries)
-		}
+	if vfox.IsRemotePluginSource(filepath.Join(root, "mine.lua")) || !vfox.IsRemotePluginSource("http://127.0.0.1:8080/p.zip") {
+		t.Error("what is a URL")
 	}
 }
 

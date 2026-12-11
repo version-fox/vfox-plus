@@ -70,8 +70,8 @@ const (
 	// CodeSettingsNotSaved: the change of the settings is used until the application ends, but the settings could not
 	// be saved: {reason}.
 	CodeSettingsNotSaved = "settingsNotSaved"
-	// CodeChangeOnComputer: the vfox executable and the environment variables are changed on the computer only, and
-	// nothing of the request was changed.
+	// CodeChangeOnComputer: the vfox executable, the environment variables and the storage.sdkPath of vfox alone are
+	// changed on the computer only, and nothing of the request was changed.
 	CodeChangeOnComputer = "changeOnComputer"
 
 	// CodeVfoxOutdated: vfox is too old for the change: {version}, {minimum}.

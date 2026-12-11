@@ -74,8 +74,12 @@ func (v *TaskView) HasFinished() bool {
 	return slices.ContainsFunc(v.Tasks(), func(task *VfoxTask) bool { return !task.Status().IsActive() })
 }
 
-// ClearFinished forgets every finished task of the environment.
+// ClearFinished clears every finished task of the environment.
 func (v *TaskView) ClearFinished() { v.queue.clearFinished(v.lane) }
+
+// RestoreCleared puts back the tasks of the environment that the latest
+// clearing took out, and returns how many.
+func (v *TaskView) RestoreCleared() int { return v.queue.restoreCleared(v.lane) }
 
 // Retry queues the command of task again, in its environment.
 func (v *TaskView) Retry(task *VfoxTask) *VfoxTask { return v.queue.Retry(task) }

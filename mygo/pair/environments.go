@@ -143,6 +143,7 @@ func (s *Server) routeEnvironments(mux *Mux) {
 	environment.HandleFunc("/api/plugins", s.servePlugins)
 	environment.HandleFunc("/api/settings", s.serveSettings)
 	environment.HandleFunc("/api/config", s.serveConfig)
+	environment.HandleFunc("/api/storage", s.serveStorage)
 	environment.HandleFunc("/api/projects", s.serveProjects)
 	environment.HandleFunc("/api/projects/install", s.serveInstallProject)
 	environment.HandleFunc("/api/scene", s.serveScene)

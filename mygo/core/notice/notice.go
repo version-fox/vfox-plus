@@ -45,6 +45,8 @@ const (
 	KindSystem Kind = "system"
 	// KindFinding is a finding of the health check of vfox.
 	KindFinding Kind = "finding"
+	// KindMissing is the versions that the global settings ask for and that are not installed.
+	KindMissing Kind = "missing"
 )
 
 // State is where a notice stands.
@@ -67,7 +69,7 @@ const (
 	SeverityNotice  = "info"
 )
 
-// Missing is a version that a project asks for and vfox cannot put in effect.
+// Missing is a version that a project, or the global settings, ask for and vfox cannot put in effect.
 type Missing struct {
 	// Sdk is the name of the plugin and Required the version as the file writes it.
 	Sdk      string `json:"sdk"`
@@ -93,15 +95,15 @@ func FindingOf(finding vfox.DoctorFinding) Finding {
 // each interface says in its own words, and what it offers is decided by them.
 type Notice struct {
 	// ID tells the notice apart from the others and stays the same for as long as the same thing needs attention:
-	// `project:<folder>`, `system` and `finding:<check>:<plugin>@<version>`, with `:<alias>` for an alias and `:<folder>`
-	// for a check that tells of each folder by itself.
+	// `project:<folder>`, `system`, `missing` and `finding:<check>:<plugin>@<version>`, with `:<alias>` for an alias and
+	// `:<folder>` for a check that tells of each folder by itself.
 	ID   string `json:"id"`
 	Kind Kind   `json:"kind"`
 	// Severity is how bad it is: error, warn or info.
 	Severity string `json:"severity"`
 
 	// Path is the folder of a project, and Name the name that its folder has; Missing are the versions that it asks for
-	// and vfox cannot put in effect (KindProject).
+	// and vfox cannot put in effect (KindProject). The global settings have the same list (KindMissing).
 	Path    string    `json:"path,omitempty"`
 	Name    string    `json:"name,omitempty"`
 	Missing []Missing `json:"missing,omitempty"`
@@ -127,6 +129,17 @@ type Item struct {
 	// it did not say then. A fact that goes is no news: the versions that a project misses being fewer, or a finding being
 	// less severe, is what the person wants.
 	Facts []string
+}
+
+// MissingItem is the notice of the versions that the global settings ask for and that are not installed, missing of
+// them: terminals have no version of these SDKs where no project asks for one. Each one is a fact.
+func MissingItem(missing []Missing) Item {
+	facts := make([]string, len(missing))
+	for i, version := range missing {
+		facts[i] = version.Sdk + " " + version.Required
+	}
+	slices.Sort(facts)
+	return Item{Notice: Notice{ID: "missing", Kind: KindMissing, Severity: SeverityWarning, Missing: slices.Clone(missing)}, Facts: facts}
 }
 
 // maxFoundFacts is the most facts that the SDKs of the system have.

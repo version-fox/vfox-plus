@@ -17,6 +17,7 @@ package state_test
 import (
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -881,7 +882,9 @@ func TestModelLeavesTheRegistryAloneUntilItWasLoaded(t *testing.T) {
 	}
 }
 
-func TestModelHandsVfoxACopyOfALocalLuaPluginAndDeletesItAfterwards(t *testing.T) {
+// vfox reads a local plugin file where it is: no copy is made on the machine of
+// the application.
+func TestModelHandsVfoxALocalPluginFileAsItIs(t *testing.T) {
 	runner := testsupport.FixtureRunner()
 	home := t.TempDir()
 	model := startedModel(t, runner, home)
@@ -893,24 +896,10 @@ func TestModelHandsVfoxACopyOfALocalLuaPluginAndDeletesItAfterwards(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := task.Command.Arguments
-	source := ""
-	for i, arg := range args {
-		if arg == "--source" && i+1 < len(args) {
-			source = args[i+1]
-		}
-	}
-	if !strings.HasPrefix(source, home+"/.vfox/tmp/vfox-plus-plugin-") || !strings.HasSuffix(source, "/mine.lua") {
-		t.Fatalf("got %q", args)
-	}
-	if args[len(args)-2] != "--alias" || args[len(args)-1] != "mine" {
-		t.Fatalf("got %q", args)
+	if got := task.Command.Arguments; !slices.Equal(got, []string{"add", "--source", original, "--alias", "mine"}) {
+		t.Fatalf("got %q", got)
 	}
 	waitFor(t, "success", func() bool { return task.Status() == state.TaskSucceeded })
-	waitFor(t, "the copy to be deleted", func() bool {
-		_, err := os.Stat(source)
-		return os.IsNotExist(err)
-	})
 	if _, err := os.Stat(original); err != nil {
 		t.Error("the original must survive")
 	}
@@ -1001,12 +990,8 @@ func TestModelDeletesPendingPluginCopiesWhenDisposed(t *testing.T) {
 	workspace := newTestWorkspace(runner, home)
 	workspace.Start()
 	model := workspace.Local
-	original := home + "/mine.lua"
-	if err := os.WriteFile(original, []byte("PLUGIN = {}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	busy := model.Run(model.Cli.UpdateAllPlugins())
-	task, err := model.AddPluginFromSource(original, "")
+	task, err := model.AddPluginUpload("mine.lua", []byte("PLUGIN = {}"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1017,8 +1002,5 @@ func TestModelDeletesPendingPluginCopiesWhenDisposed(t *testing.T) {
 	workspace.Dispose()
 	if _, err := os.Stat(source); !os.IsNotExist(err) {
 		t.Error("the copy must be deleted")
-	}
-	if _, err := os.Stat(original); err != nil {
-		t.Error("the original must survive")
 	}
 }

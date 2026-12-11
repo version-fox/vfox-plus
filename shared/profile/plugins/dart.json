@@ -65,10 +65,6 @@
       "zh": "探测并链接可找到 Flutter 自带的 SDK。"
     },
     {
-      "en": "Detect and link needs vfox 1.1.0.",
-      "zh": "探测并链接需要 vfox 1.1.0。"
-    },
-    {
       "en": "Only PATH is set: no mirrors or version files.",
       "zh": "只设置 PATH：没有镜像，也没有版本文件。"
     }
