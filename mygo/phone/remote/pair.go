@@ -115,6 +115,8 @@ func probeResult(leaf *x509.Certificate, trusted bool) ProbeResult {
 // that certificate (none when the system roots vouch for the server), and without a
 // session.
 //
+// It posts to the link: a POST is what pairs, while a GET, which a browser or a
+// link-preview bot sends, only shows a page about the link and uses nothing up.
 // The server answers 204 with the session cookie. A refused token (invalid,
 // already used or expired) is an error that matches ErrPairingRefused. Pair does
 // not follow redirects, so an answer other than 204 or a refusal is an error too.
@@ -122,7 +124,7 @@ func (c *Client) Pair(ctx context.Context, token string) (string, error) {
 	if !pairing.ValidToken(token) {
 		return "", fmt.Errorf("%w: the token has the wrong shape", ErrPairingRefused)
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint("/auth/connect/"+token, nil), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint("/auth/connect/"+token, nil), nil)
 	if err != nil {
 		return "", fmt.Errorf("remote: make the request: %w", err)
 	}

@@ -16,11 +16,12 @@ the [user guide](../user/index.md)); most of what follows applies to all of its 
   [`shared/i18n`](../../../shared/i18n) and are available in English and Simplified
   Chinese.
 - Documentation is written in **English with a Simplified Chinese translation**:
-  every Markdown document has a Chinese counterpart (see
-  [Documentation languages](#documentation-languages)).
+  every document of `docs/`, and every `README.md` and `CONTRIBUTING.md`, has a Chinese
+  counterpart (see [Documentation languages](#documentation-languages)). `AGENTS.md`, which
+  coding agents read, is the one Markdown file in English only.
 - Every source file starts with the Apache-2.0 license header used in this
   repository. Check with
-  `docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0 header check`
+  `docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0@sha256:cd89ccbbcba2e87d3fb0e34b156b1da208d6c5ac1ada4e2d335e920022c765b8 header check`
   and add missing headers with `header fix`.
 - Runtime dependencies must be licensed under terms compatible with the Apache
   License 2.0.
@@ -41,16 +42,25 @@ container, see [Development environment](environment.md).
 
 1. Open an issue or comment on an existing one before large changes.
 2. Create a branch from `main` and keep pull requests focused.
-3. Run the checks; they are the same as in CI and listed in the
+3. Run the checks of the Go code as the jobs `lint`, `unit` and `screens` of CI run them (the web interface
+   has its own, see [Web interface](#web-interface)); they are listed in the
    [mygo README](implementation-mygo.md#everyday-commands):
 
    ```sh
    cd mygo
    golangci-lint fmt --diff
    golangci-lint run && golangci-lint run --build-tags e2e
-   CGO_ENABLED=1 go test -race -coverprofile=coverage.out ./... && vfxtool coverage coverage.out 85
+   go vet ./...
+   ../shared/scripts/test-mygo.sh && vfxtool coverage coverage.out
    go test ./ui -run TestTheScreensAreWithinTheBudgets
    ```
+
+   [`shared/scripts/test-mygo.sh`](../../../shared/scripts/test-mygo.sh) runs the unit tests as CI does:
+   with the race detector, but for the packages that start no goroutine (`ui/picture` and `phone/screens`),
+   which it runs without, and with half an hour for each of the two runs. A plain `go test -race ./...` runs those
+   two under the detector as well, several times slower, and stops a package at the ten minutes that `go test`
+   gives it by default, which the tests of the screens of the desktop (`ui`) ran past under the detector on the
+   runners of CI.
 
    To run every check, the end-to-end tests and the packaging without installing
    anything but Docker, and without any risk for the vfox installation on your
@@ -84,7 +94,7 @@ size. To pair it with the desktop application on an emulator, see
 
 Neither is needed to check a change: [`phone.yml`](../../../.github/workflows/phone.yml) builds the
 app for every change of `mygo/`, `shared/` and the actions of the repository, drives it on an emulator against the fake vfox and keeps
-the APK, the pictures, the logs and the memory as artifacts of the run, so the Android build and
+the APK, the screenshots, the logs and the memory as artifacts of the run, so the Android build and
 emulator, which take a lot of a computer, can stay in CI.
 
 ## Continuous integration
@@ -93,14 +103,42 @@ emulator, which take a lot of a computer, can stay in CI.
 | --- | --- | --- |
 | [`repository.yml`](../../../.github/workflows/repository.yml) | every change | No `Co-authored-by` trailer of an AI agent or tool, license headers (SkyWalking Eyes), workflows (actionlint), vfxtool (`gofmt`, `go vet`, `go test`), documentation languages and links (`vfxtool docs-check`), Markdown (markdownlint), shared JSON, no committed binary files, and the [workflow that plugin repositories call](profiles.md) on a plugin of the repository |
 | [`memory.yml`](../../../.github/workflows/memory.yml) | the end of the `mygo` or `phone` workflow, on pull requests | One comment on the pull request with the memory of the application, and the difference from `main` (see [Memory in pull requests](memory.md#memory-in-pull-requests)) |
-| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`, `shared/`, `snap/`, `.github/actions/`, `.github/census-matrix.json`, and every night | Formatting and lint (golangci-lint, with and without the end-to-end build tag) and the web interface in one job, and the unit tests in another, with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates, the licenses of the Go modules, end-to-end scenarios that drive the built application against captured output and against the real vfox, the real vfox in [development containers, in a distribution of WSL and on hosts over SSH](environments.md#tests), the installation of vfox from the installed Windows package, the [activation of each shell](vfox-cli-contract.md#activating-a-shell) and the [health check](vfox-cli-contract.md#health-aliases-and-linked-versions) with the real vfox on Linux, macOS and Windows, the Docker image of the gateway built and run against the application, the memory measurement, the census of the screens of the desktop, on Linux in every run, and on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in a push to `main`, in the run of every night and in a run started by hand, while a pull request that changes what draws the screens takes a reduced set on Linux, Windows and macOS, and any other pull request none beside Linux ([Auditing the interface](#auditing-the-interface)), release build with a smoke test, `.deb` and `.tar.gz` for amd64 validated with lintian and installed into a clean Ubuntu container, the classic snap packed from that `.deb` on core26 and started, and the arm64 `.deb` and `.tar.gz` validated with lintian and by the machine type of their program, as no arm64 machine installs them, unsigned `.msix` and `.msixbundle` for Windows 11 (x64 and arm64) validated with `vfxtool validate-msix` on Linux, and validated plus installed/uninstalled on Windows Server 2025 (x64) and Windows 11 on ARM (arm64) |
-| [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`, `mygo/versions.env`, `shared/sandbox/`, `shared/scripts/download-release-asset.sh`, `shared/tooling/` | Builds the Docker sandbox and runs its parts in it (`vfxtool sandbox check`, `e2e` and `package`, and the four groups of the census), each in a job of its own |
+| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`, `shared/`, `snap/`, `.github/actions/`, `.github/census-matrix.json`, and every night | Formatting and lint (golangci-lint, with and without the end-to-end build tag) and the web interface in one job, and the unit tests in another, with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates, the licenses of the Go modules, end-to-end scenarios that drive the built application against captured output and against the real vfox, the real vfox in [development containers, in a distribution of WSL and on hosts over SSH](environments.md#tests), and the sign-in of the SSH clients of Windows and macOS, the installation of vfox from the installed Windows package, and of the latest vfox from GitHub with the SDKs that other tools installed found on runners of Linux, macOS and Windows, the [activation of each shell](vfox-cli-contract.md#activating-a-shell) and the [health check](vfox-cli-contract.md#health-aliases-and-linked-versions) with the real vfox on Linux, macOS and Windows, the Docker image of the gateway built and run against the application, and built on an ARM machine, the web interface driven in a headless Chrome against the application and the gateway, through its flows and the census of its pages ([Auditing the interface](#auditing-the-interface)), the memory measurement, the application against the fake vfox on Windows and its icon in the tray there and on GNOME, the census of the screens of the desktop, on Linux in every run, and on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in a push to `main`, in the run of every night and in a run started by hand, while a pull request that changes what draws the screens takes a reduced set on Linux, Windows and macOS, and any other pull request none beside Linux ([Auditing the interface](#auditing-the-interface)), release build with a smoke test, `.deb` and `.tar.gz` for amd64 validated with lintian and installed into a clean Ubuntu container, the classic snap packed from that `.deb` on core26 and started, and the arm64 `.deb` and `.tar.gz` validated with lintian and by the machine type of their program, as no arm64 machine installs them, unsigned `.msix` and `.msixbundle` for Windows 11 (x64 and arm64) validated with `vfxtool validate-msix` on Linux, signed there by a real osslsigncode in the test of `vfxtool sign-msix`, and validated plus installed/uninstalled on Windows Server 2025 (x64) and Windows 11 on ARM (arm64) |
+| [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`, `mygo/versions.env`, `shared/sandbox/`, `shared/scripts/test-mygo.sh`, `shared/tooling/` | Builds the Docker sandbox and runs its parts in it (`vfxtool sandbox check`, `e2e` and `package`, and the four groups of the census), each in a job of its own |
 | [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`, `shared/`, `.github/actions/` | Builds the APK and the AAB of the [phone app](#the-phone-app) for the x86_64 emulator, signed with the debug key, and drives it on an emulator against the fake vfox: it pairs the app with the desktop application through the deep link, visits its four tabs, checks that a restored backup of it asks to pair again, and measures it cold (the median of five starts) and paired (see [The phone app](memory.md#the-phone-app)), and in a run started by hand takes the pictures of its guide, against a machine with every official plugin ([Screenshots](#screenshots)). A job on a Windows runner rehearses the signing of the APK of the release ([Signing status](packaging-android.md#signing-status)) |
-| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`, `mygo/versions.env`, `mygo/phone/versions.env`, `shared/scripts/download-release-asset.sh` | Builds the [dev container](environment.md#the-dev-container), starts it the way an editor does and uses it: the tools against the pinned versions, lint, the end-to-end scenarios in the virtual display, the build of the phone app, and the checks that use Docker |
-| [`release.yml`](../../../.github/workflows/release.yml) | by hand, from `main`, or a `v*` tag | Sets the version and commits it to `main`, tags `v<version>`, packages and publishes the GitHub release that the self-update check reads, with the phone app's APK and the Linux arm64 packages |
+| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`, `.github/devcontainer-cli/`, `mygo/versions.env`, `mygo/phone/versions.env`, `shared/scripts/android-build.sh`, `shared/scripts/maven-central-mirror.gradle` | Builds the [dev container](environment.md#the-dev-container), starts it the way an editor does and uses it: the tools against the pinned versions, lint, the end-to-end scenarios in the virtual display, the build of the phone app, and the checks that use Docker |
+| [`settings.yml`](../../../.github/workflows/settings.yml) | every Monday, and by hand | The settings of the repository on GitHub that the release relies on, against [The settings of the repository](repository-settings.md) (`vfxtool check-settings`) |
+| [`release.yml`](../../../.github/workflows/release.yml) | by hand, from `main`, or a `v*` tag; a pull request that changes what it builds with, as a rehearsal ([Release](#release)) | Sets the version and commits it to `main`, tags `v<version>`, packages and publishes the GitHub release that the self-update check reads, with the phone app's APK and the Linux arm64 packages |
 
-Dependabot keeps the Go modules and the GitHub Actions up to date; actions are
-pinned to commit SHAs.
+Dependabot keeps the Go modules, the npm packages, the GitHub Actions, the images
+of the Dockerfiles and the features of the dev container up to date; actions
+are pinned to commit SHAs, and the tools that the workflows run as images
+(markdownlint, SkyWalking Eyes) to their digest. The images of the Dockerfiles are
+named by tag and digest: their bases, and the official images of Go and golangci-lint,
+which the gateway, the sandbox and the dev container take their Go and golangci-lint
+from; one pull request raises an image in every Dockerfile that has it, and a test of
+vfxtool holds Go to the `go` line of `mygo/go.mod` and golangci-lint to the
+`GOLANGCI_LINT_VERSION` of `mygo/versions.env`, which the `lint` job installs.
+The npm packages are those of the web interface and the dev container CLI, which
+[`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) installs with
+`npm ci` from the lock file of
+[`.github/devcontainer-cli`](../../../.github/devcontainer-cli/package.json). What
+Dependabot does not read is pinned in [`mygo/versions.env`](../../../mygo/versions.env)
+and [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) and raised by hand:
+the tools by their version and the checksum of their download, and Snapcraft by its
+revision in the Snap Store, which is the same build for ever. The workflows download the
+archives of the releases with `gh release download`, through the API of GitHub, and check
+them against those checksums (`sha256sum --check`, and `shasum -a 256 --check` on macOS,
+which has no `sha256sum`); a Dockerfile downloads them with `ADD --checksum`. The version of Go is
+the one that the `go` line of `mygo/go.mod` asks for, and is pinned nowhere else: every job
+of CI sets it up from a `go.mod` (`go-version-file` of `actions/setup-go`), and a test of
+vfxtool keeps the `go` line of `shared/tooling/go.mod` and the images of Go of the
+Dockerfiles at it, so that a change of one without the others fails. That line is the
+source because both of what raises a version read it, Dependabot (with the modules) and
+`setup-go`, where a version in `mygo/versions.env` was a copy that only a person raised. A
+checkout of the repository drops its token (`persist-credentials: false`), so that
+the code that a job runs after it cannot read the token from `.git/config`; only the
+job of the release that pushes keeps it (a test of vfxtool checks every checkout).
 
 Code scanning is the default setup of CodeQL, which has no workflow file in the repository: it analyzes `actions`, `go` and
 `javascript-typescript` on every push to `main`, on every pull request and every week. When it finds a language that it does not
@@ -114,11 +152,36 @@ The workflows install their Ubuntu packages with
 [`install-linux-packages`](../../../.github/actions/install-linux-packages/action.yml), which
 keeps the downloaded archives in a cache (one for each list of packages and each
 week) and downloads what the cache lacks eight files at a time, continuing what was cut
-and trying the next mirror when one is slow, in 15 minutes at most. The Ubuntu mirror of
+and trying the next mirror when one is slow or sends more bytes than the file has (it is
+dropped at the first byte past the end, and what it sent is removed), in 15 minutes at most. The Ubuntu mirror of
 the runners is slow for some of them at times: on 2026-10-23 a job got 40 KB/s for a
 connection while others downloaded 90 MB in seconds. apt does not check an archive that is in the
 directory, so the action checks every archive by its hash. A run that cannot finish
-saves what it downloaded, so that the next one gets further.
+saves what it downloaded, so that the next one gets further. A job whose result is
+released passes `cache: false`, and the action then restores and saves nothing: restoring
+an entry of the cache unpacks whatever it holds, wherever its names say, which the hashes of
+the archives do not cover.
+
+Two more actions of the repository hold the steps that many jobs run.
+[`build-vfxtool`](../../../.github/actions/build-vfxtool/action.yml) builds vfxtool into
+`$RUNNER_TEMP/vfxtool` with the Go of the job, and
+[`prepare-assets`](../../../.github/actions/prepare-assets/action.yml) builds it and runs
+`vfxtool prepare --root mygo`, with the npm package of the icons in a cache by
+`shared/icons.json`, which pins its version and its checksum. The test that holds the tasks
+of the sandbox to the jobs of CI (`TestTheTasksRunWhatTheJobsOfCIRun`) reads the steps of
+these actions as steps of the jobs that use them.
+
+The builds of the phone app, in `phone.yml`, `devcontainer.yml` and `release.yml`, read Maven
+Central at Google's mirror of it, `https://maven-central.storage-download.googleapis.com/maven2/`,
+which serves its files as they are: Maven Central answers `429 Too Many Requests` to the runners
+of GitHub, on purpose, for the traffic that they make, and the rehearsal of a release failed on it
+three times in a row on 2026-12-07. The workflows name the mirror in `VFOX_PLUS_MAVEN_MIRROR` (the
+dev container job hands it into the container), and
+[`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh) puts the init script
+[`maven-central-mirror.gradle`](../../../shared/scripts/maven-central-mirror.gradle) into the Gradle
+user home for the build ([Continuous integration](packaging-android.md#continuous-integration) of the
+phone app). Without the variable, as on your machine, it does not, and Gradle reads Maven Central
+itself.
 
 A pull request that rebuilds the application gets a comment with its memory and
 the difference from `main`, which the next commit replaces instead of adding
@@ -133,12 +196,21 @@ A release is one manual run of the Release workflow:
 1. Actions, Release, Run workflow. Keep the branch `main`: the job refuses any
    other branch. Type the version without the `v`, for example `1.0.0`.
 2. The job checks the request before it changes anything. The version must have
-   the form `major.minor.patch`, be newer than the newest tag, and have no tag
-   yet. The release vets and smoke-tests the build, but runs no tests, so
-   [`mygo`](#continuous-integration) and `phone` must have passed for the released
-   commit (`vfxtool check-ci mygo.yml phone.yml`). Only a run of a push to `main`
+   the form `major.minor.patch`, with a minor and a patch number below 100 (they
+   make the `versionCode` of the phone app, see [Versions and
+   updates](packaging-android.md#versions-and-updates)), be newer than the newest
+   tag, and have no tag yet. The four repository variables of the signing must be
+   set ([Signing the release](packaging-windows.md#signing-the-release)); the
+   secrets of the `release` environment can be read only by the job that signs, which
+   checks them first. The release vets and smoke-tests the build, but runs no tests, so
+   [`mygo`](#continuous-integration), `phone` and `repository` must have passed for
+   the released commit (`vfxtool check-ci mygo.yml phone.yml repository.yml`):
+   `repository` runs the tests of vfxtool, which include those of the code that
+   makes the release. Only a run of a push to `main`
    of this repository counts: not a pull request, also not one from the branch
-   `main` of a fork, and not a run started by hand. When the released commit has
+   `main` of a fork, and not a run started by hand. A run started by hand has a
+   concurrency group of its own in each of the three workflows, so that it does not
+   cancel the run of the push, which the gate would then find cancelled. When the released commit has
    no run of a workflow, because it changes nothing that the workflow runs on, the
    run of its latest ancestor that has one counts, provided no commit in between
    changes such a path; the commit of an earlier release that set the version is
@@ -155,8 +227,34 @@ A release is one manual run of the Release workflow:
 4. The `sign-windows` job, which waits for the approval, signs the Windows packages
    with Artifact Signing and installs the bundle to check it ([Signing the
    release](packaging-windows.md#signing-the-release)). It signs the APK with the
-   release key too ([Signing status](packaging-android.md#signing-status)).
+   release key too ([Signing status](packaging-android.md#signing-status)). It
+   builds the `vfxtool` that it runs from the commit of the run: the build job ran
+   code that is not ours (the mygo CLI, Gradle, snapcraft as root), so no program
+   that it made runs in the job that holds the identity of the release. The
+   packages that it made are signed as they come: a signature says that this
+   workflow made them. Neither this job nor the publish job restores anything from
+   the Actions cache: the build job can write to it, and an entry that is restored
+   is unpacked over whatever files it names. So `setup-go` and the signing action
+   run without their caches, which a test of vfxtool holds every job with
+   credentials to. Nor does the build job of a release, whose packages are signed as
+   they come: every job that runs on `main` can write the entries that it would read.
+   So its `setup-go` and `install-linux-packages` use the cache in the rehearsal on a
+   pull request alone (below), which signs and publishes nothing, which a test of
+   vfxtool holds the job to.
 5. The publish job checks the files of the release and attests the Linux packages.
+   It takes the version commit of the build job only when it is the commit that it
+   derives itself: `vfxtool check-version-commit` accepts a commit whose only parent
+   is the commit of the run, whose message is `Release v<version>`, and whose tree is
+   that of the commit of the run with the four files that carry the version as
+   `vfxtool set-version` writes them, down to their modes, and nothing else, because
+   the build job hands the commit over in an artifact, `main` has no protection, and
+   this job pushes to it. (The author and the dates of the commit are the build job's:
+   the date of the entry in the release list, which the build job sets the day it
+   starts, is the only thing that the check takes from the commit. A release list
+   that has an entry for the version already, written by hand in whatever order of
+   its attributes, gets no other, and the check takes nothing from the commit then.)
+   A run that sets no version has no commit, and its files must say the version
+   already.
    Only then does it push the commit
    to `main`, tag `v<version>`, and publish the GitHub release with
    `--generate-notes`. The release holds the `.deb` and the `.tar.gz` of Linux for
@@ -166,7 +264,7 @@ A release is one manual run of the Release workflow:
    [Self updates](architecture.md#self-updates)), and the `.msix` or the `.msixbundle`;
    the rest is for manual use.
 
-The APK is signed with the release key, the same one for every release (see [Signing status](packaging-android.md#signing-status)): a release installs over the one before it, and the job refuses to run without the key. The secrets of the release and the signing identity are in the `release` environment. A run waits there once, for an approval from a member of `@version-fox/vfox-maintainers` or `@version-fox/vfox-committers`, before `sign-windows` signs the Windows packages and the APK: the publishing follows without a second approval. An administrator may start it without the approval.
+The APK is signed with the release key, the same one for every release (see [Signing status](packaging-android.md#signing-status)): a release installs over the one before it, and the job refuses to run without the key. The secrets of the release and the signing identity are in the `release` environment. A run waits there once, for an approval from a member of `@version-fox/vfox-maintainers` or `@version-fox/vfox-committers`, before `sign-windows` signs the Windows packages and the APK: the publishing follows without a second approval. Who approves, that the person who starts a run may approve it (the one maintainer starts and approves every release) and that an administrator may start it without the approval are settings of the environment on GitHub. [The settings of the repository](repository-settings.md) records them, and that `main` has no rule set and no protection, so that nothing refuses the push of the version commit; [`settings.yml`](../../../.github/workflows/settings.yml) checks them every week, and fails while one of them is not as the document says or would break the release.
 
 Set `dry-run` to build, sign and install everything without attesting the Linux
 packages, pushing, tagging or publishing: an attestation is public and stays, and
@@ -176,6 +274,23 @@ of the APK is rehearsed before that, on every change, by the `signing` job of
 [`phone.yml`](../../../.github/workflows/phone.yml), with the script of the release and a key
 that the job makes: what a dry run adds is what only the release has, its secrets, the steps of
 Azure and the approval ([Signing status](packaging-android.md#signing-status)).
+
+A pull request that changes what the release builds with rehearses it, without a secret: the
+workflow itself, the code of the release in vfxtool, the tools that make the packages, the
+packaging, and the build of the phone app, with the versions that it pins and the Go modules
+that it compiles (the paths of `pull_request` in
+[`release.yml`](../../../.github/workflows/release.yml)). The build job runs as it runs for a
+release, with every ABI of the phone app and the Snapcraft of its revision, on the version
+after the newest one (`vfxtool check-version` gives it, and `set-version` writes it and makes
+the version commit), and with a publisher of its own in the place of the subject of the
+certificate. It leaves out the gate of `check-ci` and the check of the variables of the
+signing, and checks at its end what the publish job checks before it pushes: the version
+commit (`check-version-commit`) and the files of the release (`check-assets`), with the
+unsigned packages standing in for the signed ones. `sign-windows` and `publish` do not run, and
+the job that runs names no environment, reads no secret but the token of the run and has no
+permission to write, which a test of vfxtool holds the workflow to. What a rehearsal cannot
+reach is what only a release has: the approval, the login to Azure, the signing, the
+attestation and the push.
 
 The version commit starts no CI run on `main`, because GitHub starts no workflow
 for a push made with a workflow's own token. So no test runs on that commit: the
@@ -212,8 +327,10 @@ other developer topic. Developer specification (`dev/`) is for contributors:
 architecture, contracts, UI and design specifications, packaging and tooling.
 
 The repository root and the source directories keep only thin entry points
-(`README.md`, `mygo/README.md`, `shared/*/README.md`) that link into `docs/`;
-the substance lives in `docs/`.
+(`README.md` and `CONTRIBUTING.md`, `mygo/README.md`, and the `README.md` of `shared/` and of
+its folders) that link into `docs/`; the substance lives in `docs/`. `AGENTS.md`, the
+instructions for coding agents, is the one Markdown file that has no counterpart, and
+`vfxtool docs-check` does not ask it for one.
 
 Each document links to its counterpart at the top (`[简体中文](…)` in English,
 `[English](…)` in Chinese) and `vfxtool docs-check` verifies the mapping; the
@@ -221,10 +338,17 @@ repository workflow fails when a document has no counterpart. Future documents
 follow the same table: add both files together.
 
 `vfxtool docs-check` also checks the links of every Markdown document: a relative
-link, an image or an HTML `href` or `src` must go to a file or a directory of the
-repository, and the anchor of a link to a Markdown document must be one that GitHub
-gives it, from its headings (`## 在 Windows 11 安装` is `#在-windows-11-安装`) or
-its HTML `id`s. Links to addresses, such as `https://`, are not followed.
+link, an image or an HTML `href` or `src` (double-quoted, single-quoted or bare) must go
+to a file or a directory of the repository, and the anchor of a link to a Markdown
+document must be one that GitHub gives it, from its headings (`## 在 Windows 11 安装`
+is `#在-windows-11-安装`) or its HTML `id`s. A link whose path leaves the repository is
+an error, because GitHub resolves it against `/OWNER/REPO/blob/BRANCH/`, where no
+file of the repository is: `../docs/x.md` from `README.md` is a page that is not there.
+The two pages of GitHub that the repository links to are the exception, `../../releases`
+and `../../issues` from the root, and so everything below them (`../../issues/123`),
+which GitHub resolves against the URL of the repository; from `docs/en/dev` they are
+`../../../../../releases` and `../../../../../issues`. Links to addresses, such as
+`https://`, are not followed.
 
 ## Markdown
 
@@ -234,7 +358,7 @@ before you push, with the image that CI uses (pinned by its digest):
 
 ```sh
 docker run --rm --volume "$PWD:/workdir" \
-  ghcr.io/igorshubovych/markdownlint-cli:v0.50.0@sha256:db7dcb73cd3163cc45854b60fc21eefe1ebe7fa52aad758706010b64a4778900 \
+  ghcr.io/igorshubovych/markdownlint-cli:v0.50.1@sha256:a5c590cf2782823187f45dc49c40c0e51c7343133b0a3a49b293767e58f88767 \
   --ignore-path .gitignore "**/*.md"
 ```
 
@@ -256,7 +380,10 @@ A `|` ends the cell of a table even inside code; write `\|` there.
 Add or change messages in [`shared/i18n/app_en.arb`](../../../shared/i18n/app_en.arb)
 with a `description` (and placeholder metadata), then translate them in
 [`app_zh.arb`](../../../shared/i18n/app_zh.arb). See [docs/i18n.md](i18n.md),
-including the glossary.
+including the glossary. The desktop application and the phone app both read them,
+from the copies that `vfxtool prepare --root mygo` makes in `mygo/assets`: run it
+again before the tests, which read the copies, and fail where a copy is not the file
+of the repository.
 
 ### Icons
 
@@ -324,18 +451,21 @@ error instead of a diagram that it cannot parse.
 ### Screenshots
 
 The images of the documentation are not committed: they are hosted on
-[freeimage.host](https://freeimage.host), a free image host that needs no
-account, and linked.
+[basepic.com](https://basepic.com), a free image host that needs no account and
+no key, and linked.
 
 **The desktop application.** `vfxtool sandbox screenshots` renders the pictures
 into `dist/sandbox/mygo/screenshots/`, reproducibly, as Ubuntu 26.04 draws a window: in
 GNOME Shell 50, which runs with no screen in a container of
 [`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile), with the settings of the Ubuntu
-session (the package `ubuntu-settings`) and its Yaru themes. On Wayland the window has the title bar that
+session (the package `ubuntu-settings`) and its Yaru themes, which GTK 4 takes through the settings portal of the
+session, as on Ubuntu. On Wayland the window has the title bar that
 GTK draws, with the buttons that Ubuntu puts in it (minimize, maximize and close: `button-layout` is
 `:minimize,maximize,close`) and its shadow, over the default wallpaper of Ubuntu. A picture of the dark theme
 is taken with the desktop in its dark style (the GTK theme `Yaru-dark`, the color scheme `prefer-dark`), so its title
-bar is dark, and so is the wallpaper; the style goes back when the application is in the light theme again.
+bar is dark, and so is the wallpaper. GTK 4 draws a window with no theme at all once the style changes while the window
+is open, so the pictures are taken in two sessions, one that starts in the light style and one that starts in the dark
+style, which run the same scenarios: each takes the pictures of its style, and leaves the others to the other.
 
 The end-to-end build and a static `vfxtool` are built in the sandbox image (the task `screenshots-build`). The container
 of the shell, which has no network, runs `vfxtool gnome-session` with the monitor and the settings that the pictures
@@ -347,6 +477,13 @@ client on Wayland does not know) and for a picture of that part of the screen (`
 shell serves in unsafe mode). The session is set so that nothing but the window is in the picture: no banner of a
 notification, no animation, no blanking of the screen, and a window that opens as large as it asks, not maximized.
 `vfxtool screenshots` refuses a session that has not those settings, so run it through `vfxtool sandbox screenshots`.
+
+CI does not take the pictures, and the scenes wait for what the pages say: the list of the notices, the percent of a download
+(`automation.Tree.Downloading` reads the three ways in which the window says it: *Downloading 45%* in the rows of a version, *Download
+45%* on the conveyor, *Running · 45%* in the list of the tasks), the texts that a scene presses. A change of those words, or of the
+order of a page, can stop a scene or leave its page where a press moved it: after one, run `vfxtool sandbox screenshots` once (about
+five minutes) and look at the pictures of the overview. The scene of the conveyor ended at 30 s that way when the list of the
+tasks changed its words, and the Chinese picture of the overview was taken scrolled.
 
 The pictures show a machine that has every official plugin of vfox, with several versions of
 each (`VFOX_PLUS_FAKE_INVENTORY=official`, see [the fake vfox](fixtures.md#the-fake-vfox)), and
@@ -397,7 +534,8 @@ set ([`mygo/installs_e2e.go`](../../../mygo/installs_e2e.go)); and installing vf
 ([`mygo/releases_e2e.go`](../../../mygo/releases_e2e.go)). The machine of every official plugin has SDKs of its
 own, which the plugins find, and `vfox doctor` has findings about it. The fake vfox and the folders of the projects
 of the pictures are in `vfox-plus-demo` in the temporary directory, so that the pictures show the same paths at
-every run; the command refuses to start while that folder is there already.
+every run; the command refuses to start while that folder is there already, and removes it when it ends, also when
+a Ctrl-C or a SIGTERM interrupts it.
 
 To take another picture, add a `c.shot(s, "name")` to the function of the run in
 `shared/tooling/internal/screenshots/screenshots.go` (`toolchainPages`, `settingsPages`, `installing`,
@@ -426,7 +564,10 @@ prefix `zh-` in Simplified Chinese), and the web interface on a phone: `web-conn
 there to look at when the interface changes; nothing links them.
 
 **The web interface.** Render it with the end-to-end build of the application, in a virtual
-display, and headless Chrome, in a language pinned for the picture. `vfxtool webheap` takes the screenshot of the page
+display, and headless Chrome, in a language pinned for the picture, with the locale `C.UTF-8`
+(`export LC_ALL=C.UTF-8`), as CI runs the web check: the pages fall back to `system-ui` and `monospace`,
+which Chrome asks fontconfig for by the language of the locale, so that in a Chinese locale even the
+English pages are drawn in a Chinese font. `vfxtool webheap` takes the screenshot of the page
 that `--tab` opens (`overview`, `projects`, `toolchain`, `registry`, `tasks`, `settings`) or of a scene
 that `--scene` plays: `home`, `map` (the overview scrolled to what is in use, which a window as high as a phone's
 shows under what needs attention), `project`, `connections`, `connections-pair`, `flutter-chips`, `java-available`,
@@ -543,13 +684,21 @@ Chrome keeps a window that small. Chrome for Testing 156 answered
 the same version gives exactly 412 by 915, so pass that one with `--chrome` when
 the size is wrong.
 
+The Chrome of the tool keeps its sandbox, except as root and in a container, where it cannot have it and goes
+without; `--no-sandbox` makes it go without on another computer that does not let Chrome have its sandbox, such as
+one whose kernel does not let it make the namespaces of the sandbox. It takes the certificate of the gateway, which
+nobody signed, and so it only goes to the gateway of this computer: `--server` and `--pairing` must be addresses of
+the loopback interface (`localhost`, `127.0.0.1`, `[::1]`), and the tool refuses others before it starts Chrome,
+which resolves no other name or address.
+
 The scene `install-vfox` is of a computer without vfox, whose settings name a `vfoxExecutable` that is
 not there: it opens the dialog that installs vfox.
 
 **The gateway.** `vfxtool gateway-shots` takes the pictures of its pages: it does what
 `vfxtool gateway-check` does (see [the implementation guide](implementation-mygo.md)), with a headless
 Chrome in the place of the person, and keeps what the Chrome shows at each step. It writes
-`gateway-intro` (a browser that is not paired), `gateway-home` (paired with the gateway, and the gateway
+`gateway-intro` (a browser that is not paired), `gateway-connect` (the page of the pairing link of a browser,
+which asks before its button pairs the browser), `gateway-home` (paired with the gateway, and the gateway
 paired with nothing), `gateway-link` (the link of the application pasted), `gateway-trust` (the
 fingerprint to compare), `gateway-paired` (the gateway paired with the application), `gateway-another` (the row
 that folds the form that pairs again, opened), `gateway-forget` (the question before the gateway forgets its application),
@@ -568,13 +717,15 @@ command stops before it starts anything, and says so, when the computer lacks th
 
 ```sh
 go -C mygo build -o /tmp/vfox-plus-gateway ./cmd/vfox-plus-gateway
-unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
+LC_ALL=C.UTF-8 unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
   xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
   /tmp/vfxtool gateway-shots --binary /tmp/vfox-plus-gateway --output /tmp/gateway-shots /tmp/vfox-plus-e2e'
 ```
 
 (The build of the application is the one above, run from the root of the repository, which the
-command needs for the fixtures of the fake vfox; `--chrome` names the Chrome as it does for `webheap`.)
+command needs for the fixtures of the fake vfox; `--chrome` names the Chrome as it does for `webheap`, and
+`--no-sandbox` makes it go without its sandbox as it does there. The locale is that of the pictures of the
+web interface, for the same reason.)
 
 **Android.** The pictures of the [guide to the phone app](../user/android.md) come from a run of the
 `emulator` job of [`phone.yml`](../../../.github/workflows/phone.yml) that is started by hand (*Run
@@ -605,8 +756,8 @@ AOSP's system image (`default`), which has none of Google's apps to compete with
 that slower drawing after the first boot, with navigation by gestures. The drawing is still slow enough that
 such a run can fail where the system says that processes do not answer: start it again. The guide's pictures are
 taken also after a memory run that failed. When an emulator fails,
-the job prints what the core dumps and the kernel of the runner say of it. Each run runs
-`vfxtool measure-apk`, the second one with `--pictures DIR`. With `--loopback-link-file` and `--link-host`, the
+the job prints what the core dumps and the kernel of the runner say of it. The memory run and the run of the
+pictures each run `vfxtool measure-apk`, the second with `--pictures DIR`. With `--loopback-link-file` and `--link-host`, the
 tool first pairs with the computer over its loopback server, allows other devices, and then asks it for a new
 pairing link for `10.0.2.2` each time it opens one. With `--mobile-network` the device keeps to its mobile network
 from the paired session on: the WiFi that the emulator plays drops every few seconds on some emulators, and each
@@ -627,7 +778,7 @@ paired session, the others after it. There are eleven:
 | Picture | What it shows |
 | --- | --- |
 | `android-pairing`, `android-dark-pairing` | the pairing page, in the light theme and in the dark one |
-| `android-trust` | the question *Trust this computer?*, with the fingerprint, before its button is tapped |
+| `android-trust` | the question *Trust this computer?*, with the address and the fingerprint, before its button is tapped |
 | `android-projects`, `android-toolchain`, `android-settings` | three of the tabs |
 | `android-dark-overview` | the overview, in the dark theme, at its top, with what needs attention |
 | `android-overview` | the overview, scrolled to what is in use: the map of the projects, their versions and the plugins |
@@ -685,7 +836,7 @@ guides use. CI uploads nothing to the image host: download the artifact from the
 and the start pages of the user guides.
 
 To take them on an emulator of your own ([An emulator of your own](environment.md#an-emulator-of-your-own):
-API 36, 1080 by 2400 at 420 dpi), do what the run started by hand does. Put `vfxtool` and the end-to-end build in a
+API 37.0, 1080 by 2400 at 420 dpi), do what the run started by hand does. Put `vfxtool` and the end-to-end build in a
 directory, as `vfxtool` and `vfox-plus-e2e`, and from the root of the repository run
 `RUNNER_TEMP=DIRECTORY shared/scripts/phone-desktop.sh official` (on Linux, with `xvfb-run` and
 `dbus-run-session`; it stops any end-to-end build that runs, and makes `/tmp/vfox-plus-demo` and the home of the
@@ -702,17 +853,24 @@ labels in English and in Simplified Chinese: when the app changes a label, the t
 **Uploading.** Upload a new image with
 
 ```sh
-curl -s -F key=6d207e02198a847aa98d0a2a901485a5 -F action=upload -F format=json \
-  -F source=@dist/sandbox/mygo/screenshots/overview.png https://freeimage.host/api/1/upload |
-  jq -r '.image.url'
+curl -s -F image=@dist/sandbox/mygo/screenshots/overview.png -F filename=overview.png \
+  https://basepic.com/api/v1/images | jq -r '.image_url'
 ```
 
-which prints its URL (the key is the public one that freeimage.host gives to
-everyone on its [API page](https://freeimage.host/api)), and replace the link in
-the documentation. If curl stops with error 56, the connection broke: run it again.
-Every upload gets a new URL, so cached copies of an old image never show. The
-uploader of an anonymous image cannot delete it; upload nothing that must not
-stay public.
+which prints its URL (`https://basepic.com/ID/overview.png`: the picture itself, with no page or redirect in
+between, which GitHub shows through its image proxy), and replace the link in the documentation. The host takes the text
+chunks out of a PNG (the time and the program of a screenshot) and leaves the picture as it was. The answer has a
+`delete_key` too, which deletes the image (`curl -X DELETE https://basepic.com/api/v1/images/ID -H 'X-Delete-Key: KEY'`):
+keep it with the link until you are sure of the picture, and upload nothing that must not stay public. The host needs no
+key, and takes 1,000 uploads an hour from one address. An image stays until it is deleted, but the host only promises to
+work to keep its files ([its terms](https://basepic.com/terms)): the pictures can be taken again with the commands
+of this section, and a link that breaks is replaced by the link of a new upload.
+
+Upload each picture once, and read the answer before you send the next: a host may answer a computer that sends many
+pictures with uploads that it takes and does not serve, and then with a refusal of every upload. freeimage.host, which the
+guides used before, did both to one computer that sent about 200 pictures in an hour and a half, because a script repeated
+each upload when it could not read the answer (`jq` was not installed). Check that `jq` is installed before a script of
+yours depends on it, and open the link of one picture before you upload the rest.
 
 ### Auditing the interface
 
@@ -723,8 +881,47 @@ texts under the contrast of WCAG AA, the rows of a list that have two buttons wi
 on them, the lists in which three rows start with the same icon, the sizes off the type
 scale, the controls under 24 px, the titles and the texts of controls that an ellipsis cuts
 short, the controls and the texts that a row holds beyond its padding, and whether the page is wider than
-its window (the expression is `shared/tooling/internal/webheap/audit.js`). The budgets that a screen is
-held to are in [the design system](design-system.md#budgets).
+its window (the expression is `shared/tooling/internal/webheap/audit.js`), and names what each number is made
+of. A screen that has a dialog open is the dialog: what is behind it is inert, and is the census of its own
+screen, as on the desktop. The budgets that a screen is held to are in [the design system](design-system.md#budgets).
+
+CI holds the web interface to them with `vfxtool web-check`, in the `gateway` job of `mygo.yml`. It starts the
+end-to-end build on the machine of every official plugin of the fake vfox, with the SDKs of other tools and the five
+projects of the pictures, and the program of the gateway, and drives the page in a headless Chrome. It takes the
+census of the seven pages (the four of the navigation, the registry of the plugins, the list of the tasks and the notices) and of eight scenes (`project`, `java-choose`, `options`, `alias-set`,
+`connections-pair`, `finding`, `system`, `terminals`) in five windows, 360 by 800, 412 by 915, 915 by 412, 740 by 360
+and 1280 by 800, in English and in Chinese and in the light and the dark scheme: 300 screens, each from the page
+loaded anew in its window, and the four blocks of a language and a scheme at once, each in a browser context of its own.
+A screen over a budget fails the job, with what it is over; every page and every scene is held to every budget, and in
+Chinese to those of the layout. Before the census it pairs as a person does, on the pages of the gateway; installs a
+version of Node.js and waits for the task to be done in the list of the tasks; and answers the request of an
+installation with the page of HTML of a proxy (a 502 of nginx), in English and in Chinese, where the page has to say
+*Request failed (502).* in its own words. After it, it makes the
+gateway forget the application from another tab, and the page, which shows the interface, has to go to the page of the
+gateway within 20 seconds. An error in the console of the browser fails it too: a call of `console.error`, an
+exception that nothing caught, an error that the browser writes for the page, and a request of the page that failed or
+that its server refused, which the console of DevTools shows, but for those that a step causes on purpose. With
+`--output DIR` it writes the census of every screen, the pictures of the screens over a budget and of a step that
+failed, and `summary.txt`, which the job keeps as the artifact `web-check` when it fails. On a computer of 16 cores
+the run took 134 seconds, of which the census took 129, its four blocks of two minutes each at once (one after the
+other they took nine minutes). Run it as the job does, in the locale of the job, since the lines that the budgets
+count depend on the fonts that it chooses (the build of the application and of the gateway as in
+[Screenshots](#screenshots)):
+
+```sh
+LC_ALL=C.UTF-8 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+  /tmp/vfxtool web-check --binary /tmp/vfox-plus-gateway --output /tmp/web-check /tmp/vfox-plus-e2e
+```
+
+The gateway listens on port 8080 and the application gives the addresses of the computer, so on a computer where
+something else listens on that port, run it in a network namespace of its own, with an address for the application
+(`unshare -rn`, as for [the pictures of the gateway](#screenshots)):
+
+```sh
+LC_ALL=C.UTF-8 unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
+  VFOX_PLUS_E2E_ADDRESSES=192.168.1.20 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+  /tmp/vfxtool web-check --binary /tmp/vfox-plus-gateway --output /tmp/web-check /tmp/vfox-plus-e2e'
+```
 
 To audit the whole interface, shoot every tab (`-tab`) and every scene (`-scene`) as
 described above, in the two colour schemes (`-dark`), on a phone (`-window 412,915`) and
@@ -745,15 +942,19 @@ of a plugin, the lists of the plugins and of the distributions of Java: `censusW
 counts as well, and the census is over a budget when a page is still taller than its window (`Census.Taller`; a page that has a
 list with more rows than any window shows, the versions of Node.js, is counted by the rows that it shows). Six of the windows
 have the text scale of the system at 130, 150 and 200 %, and three show the Chinese text (a scene goes to its screen in
-English, and the language is changed there). Fourteen windows make 1504 screens. The scenes that end in a dialog or a menu (`modal`) are drawn in three windows more, the
+English, and the language is changed there). A scene is drawn in the fourteen windows unless it names windows of its own
+(`windows`: the rail with its labels, `environments-expanded`, is drawn in the six windows that have a rail). The scenes that end
+in a dialog, a menu or a tooltip (`modal`, `tooltip`) are drawn in three windows more, the
 shortest that the application opens in: the scene goes to its screen in a window as tall as it needs, the window is made
 shorter (`censusWindow.shrunk`), and a menu that the scene opens (`open`) is opened from a button that it has scrolled to, as a
 person does. The lists that scroll (`toEnd`) are drawn at their end as well, and so is the content of a dialog in a window that is
-shorter than it, and to the middle of what it scrolled. That is 1633 screens, 196 ends and 123 middles, which take
+shorter than it, and to the middle of what it scrolled. The 111 scenes make 1546 screens in the fourteen windows and 1681 with the
+short ones, and 202 ends and 129 middles, which take
 about five minutes: every frame of every screen is drawn by a software
 renderer, and three times slower under the race detector, which the census does not need, so
 the unit tests skip it there and CI and the sandbox take it in a step of its own. A new scene
-costs fourteen drawings and a new window 108, so weigh them; they are not worth a thread
+costs fourteen drawings at least (a dialog, 23 with its short windows, its ends and its middles), and a new window a drawing
+for each scene, so weigh them; they are not worth a thread
 more, as the renderer uses the cores already. The addresses that a computer has are told to
 the web interface by the test (`pair.HostOptions.Addresses`), an IPv4 and an IPv6 one of the
 ranges that are kept for documentation, so that the screen of the pairing is the same on every machine.
@@ -774,15 +975,17 @@ twenty of them breaks their budgets.
 
 Five more tests take the scenes in other windows, and in other text. `TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses` draws
 them in the font that the system gives for `sans-serif` and `monospace` (its log says which one that is),
-in three windows, about 20 s; `TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas` draws them in the same
+in three windows; `TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas` draws them in the same
 three windows in the three widest of the families that systems and desktops set their interface in (Verdana, DejaVu Sans,
-Geneva, Inter and the like, as the text engine measures them), and in Chinese in the widest of them, about a minute and a half;
-`TestTheScreensAreWithinTheBudgetsInATextThatIsWider` makes every text wider by letter spacing (`kit.Tracking`), by two fifths at every
-size of text, in ten windows, 390 screens in about a minute and a half; and
+Geneva, Inter and the like, as the text engine measures them), and in the three Chinese windows in the widest of them, twelve
+windows in all; `TestTheScreensAreWithinTheBudgetsInATextThatIsWider` makes every text wider by letter spacing (`kit.Tracking`), by
+two fifths at every size of text, in ten windows; and
 `TestTheScreensAreWithinTheBudgetsAtEverySizeOfText` takes the sizes of text that the census does not, 115, 130, 150 and 175 %,
-in four widths, in English and in Chinese, 1248 screens in about seven minutes. These three run only when asked, with
+in four widths, in English and in Chinese, 32 windows. Each draws every scene in each of its windows, with no short window, end
+or middle: the 111 scenes are 333 screens, 1332 at most (a system with fewer wide families has fewer), 1110 and 3552, twice
+the screens of the census. These three run only when asked, with
 `VFOX_PLUS_CENSUS_SWEEP=1 go test ./ui -run 'TestTheScreensAreWithinTheBudgets(AtEverySizeOfText|InTheWidestFonts|InATextThatIsWider)'`.
 `TestTheScreensAreWithinTheBudgetsMeasureWhatTheyDraw` is quick and always runs: it asks the text engine for the width of the labels of
 the navigation bar and draws them in a box of that width, which the census relies on to say that a label is cut.
 
-CI asks for them. The job `census` of `mygo.yml` takes them on seven machines, each in the text engine and the fonts of its own platform (DirectWrite and Core Text, where Linux has Pango): Windows Server 2025 and Windows Server 2022 (x64), Windows 11 on ARM (arm64), macOS 26 and macOS 15 (arm64) and macOS 15 on Intel, the newest and the oldest Windows and macOS that GitHub has, and the other architecture of each. It is four jobs on each machine, and five on Intel — the screens (the census and the fonts of the system, and on Intel the wider text in a job of its own), the widest fonts, and the sweep in two jobs, the windows of 1280 dp and the others — which run at once, so that a run of the census takes as long as the longest of them and not as long as their sum. They are the 29 jobs of `full` in [`.github/census-matrix.json`](../../../.github/census-matrix.json), and most of the minutes of the workflow. A public repository gets 20 jobs at a time from GitHub and five of macOS, so a pull request does not take them all: the job `changes` looks at what the pull request changes, and one that changes what draws the screens of the desktop (`mygo/ui/`, `mygo/state/`, `mygo/core/`, `mygo/internal/`, the Go files of `mygo/`, `mygo/go.mod` and `mygo/go.sum`, `mygo/assets/`, and the translations, the profiles and the fixtures of `shared/`, and the workflow and the matrix themselves) takes `reduced`, six jobs: the screens and the widest fonts on Ubuntu, on Windows Server 2025 and on macOS 26, where the three text engines differ. Any other pull request takes none of them. A push to `main`, the run of every night (at 03:17 UTC) and a run started by hand take `full`, so that what a pull request left out is taken within a day. The census of Linux in the fonts of the runner is the job `screens`, which every run takes, and the unit tests of the packages without goroutines run without the race detector, and so take every window of the census of the phone app and measure what the pictures hold (`raceDetector`, `shared/scripts/test-mygo.sh`). On Linux the fonts that the desktops set their text in are installed beside the ones of the application. The census waits for no job but `changes`, which takes seconds; it runs the tests of the kit on each platform, too; it prints the version of the system that it runs on; a group that runs no screen fails; and it keeps the pictures as an artifact: the pictures of the screens that are over a budget when a run fails, and the pictures of every screen when the workflow is run by hand (`workflow_dispatch`). The sandbox takes the same four groups of the census, each in a job of its own, in the fonts of its container. Ask for them yourself after a change of a layout, to know before the push.
+CI asks for them. The job `census` of `mygo.yml` takes them on seven machines, each in the text engine and the fonts of its own platform (DirectWrite and Core Text, where Linux has Pango): Windows Server 2025 and Windows Server 2022 (x64), Windows 11 on ARM (arm64), macOS 26 and macOS 15 (arm64) and macOS 15 on Intel, the newest and the oldest Windows and macOS that GitHub has, and the other architecture of each. It is four jobs on each machine, and five on Intel — the screens (the census, the fonts of the system and the wider text, which on Intel is a job of its own), the widest fonts, and the sweep in two jobs, the windows of 1280 dp and the others — which run at once, so that a run of the census takes as long as the longest of them and not as long as their sum. They are the 29 jobs of `full` in [`.github/census-matrix.json`](../../../.github/census-matrix.json), and most of the minutes of the workflow. A public repository gets 20 jobs at a time from GitHub and five of macOS, so a pull request does not take them all: the job `changes` looks at what the pull request changes, and one that changes what draws the screens of the desktop (`mygo/ui/`, `mygo/state/`, `mygo/core/`, `mygo/internal/`, the Go files of `mygo/`, `mygo/go.mod` and `mygo/go.sum`, `mygo/assets/`, and the translations, the icons (`icons.json`), the profiles and the fixtures of `shared/`, and the workflow and the matrix themselves) takes `reduced`, six jobs: the screens and the widest fonts on Ubuntu, on Windows Server 2025 and on macOS 26, where the three text engines differ. Any other pull request takes none of them. A push to `main`, the run of every night (at 03:17 UTC) and a run started by hand take `full`, so that what a pull request left out is taken within a day. The census of Linux in the fonts of the runner is the job `screens`, which every run takes, and the unit tests of the packages without goroutines run without the race detector, and so take every window of the census of the phone app and measure what the pictures hold (`raceDetector`, `shared/scripts/test-mygo.sh`). On Linux the fonts that the desktops set their text in are installed beside the ones of the application. The census waits for no job but `changes`, which takes seconds; it runs the tests of the kit on each platform, too; it prints the version of the system that it runs on; a group that runs no screen fails; and it keeps the pictures as an artifact: the pictures of the screens that are over a budget when a run fails, and the pictures of every screen when the workflow is run by hand (`workflow_dispatch`). The sandbox takes the same four groups of the census, each in a job of its own, in the fonts of its container. Ask for them yourself after a change of a layout, to know before the push.

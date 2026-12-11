@@ -394,7 +394,7 @@ func TestACandidateWhoseCertificateIsNotTheOneComparedIsRefusedBeforeAnyConnecti
 	if err := svc.Pair(t.Context(), candidate); err == nil {
 		t.Fatal("a candidate whose certificate is not the one that was compared was paired")
 	}
-	if n := d.count("/auth/connect/" + link.Token); n != 0 {
+	if n := d.countOf(http.MethodPost, "/auth/connect/"+link.Token); n != 0 {
 		t.Errorf("the computer was asked %d times for a pairing with a certificate that was not compared", n)
 	}
 	if _, err := servers.Load(); !errors.Is(err, store.ErrNoRecord) {

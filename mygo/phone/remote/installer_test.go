@@ -21,10 +21,12 @@ import (
 	"errors"
 	"net/url"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/fakemachine"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/pair"
@@ -35,6 +37,13 @@ import (
 // is home, which looks for the releases of vfox at releases.
 func startInstallingServer(t *testing.T, home, releases string) *testServer {
 	t.Helper()
+	return startInstallingServerWith(t, home, releases, settings.DefaultSettings(), nil)
+}
+
+// startInstallingServerWith is startInstallingServer with the settings app, on a
+// machine whose PATH has programs, where they are not nil.
+func startInstallingServerWith(t *testing.T, home, releases string, app settings.AppSettings, programs []string) *testServer {
+	t.Helper()
 	certFile, keyFile, fingerprint, err := pair.EnsureServerCert(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -43,10 +52,22 @@ func startInstallingServer(t *testing.T, home, releases string) *testServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace := state.NewWorkspace(state.WorkspaceOptions{
-		Runner: testsupport.FixtureRunner(), SettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings()),
+	options := state.WorkspaceOptions{
+		Runner: testsupport.FixtureRunner(), SettingsStore: settings.NewMemorySettingsStore(app),
 		Environment: map[string]string{"HOME": home}, OS: "linux", FindInstalls: fakemachine.None, VfoxReleases: releases,
-	})
+	}
+	if programs != nil {
+		options.FindCommands = func(_ string, names []string) ([]vfox.CommandPath, error) {
+			var found []vfox.CommandPath
+			for _, name := range names {
+				if slices.Contains(programs, name) {
+					found = append(found, vfox.CommandPath{Name: name, Path: "/usr/bin/" + name})
+				}
+			}
+			return found, nil
+		}
+	}
+	workspace := state.NewWorkspace(options)
 	t.Cleanup(workspace.Dispose)
 	workspace.Start()
 	control := &fakeControl{}
@@ -140,11 +161,35 @@ func TestTheComputerInstallsTheReleaseOfVfoxThatItPlanned(t *testing.T) {
 	}
 }
 
+// A computer whose update mirror is an http address answers an install script that leaves it out and says so, which the
+// phone reads with every key of the answer.
+func TestThePhoneReadsThatTheInstallScriptLeavesOutTheMirror(t *testing.T) {
+	releases := testsupport.VfoxReleases(t, runtime.GOARCH, []byte("#!/bin/sh\n"), nil)
+	app := settings.DefaultSettings()
+	app.UpdateMirror = "http://gh-proxy.org/"
+	s := startInstallingServerWith(t, t.TempDir(), releases.URL+"/latest", app, []string{"bash", "curl"})
+	client, rec := s.paired(t)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	installer, err := client.Installer(ctx)
+	for err == nil && installer.Phase != InstallPlanned && installer.Phase != InstallFailed {
+		time.Sleep(10 * time.Millisecond)
+		installer, err = client.Installer(ctx)
+	}
+	if err != nil || installer.Phase != InstallPlanned {
+		t.Fatalf("waiting for the plan: %+v, %v", installer, err)
+	}
+	read := strictly[Installer](t, rec)
+	if got := read.Plan.Commands; len(got) != 1 || got[0].ID != "script" || !got[0].MirrorLeftOut || got[0].Mirrored {
+		t.Errorf("%+v", got)
+	}
+}
+
 // The ways to install vfox in a terminal are read as the computer says them: those that need an administrator, whose
-// repository is not signed and that come through the update mirror say so, and the commands of an older computer, which name
-// no way, are read as they were.
+// repository is not signed, that come through the update mirror and that leave it out say so, and the commands of an older
+// computer, which name no way, are read as they were.
 func TestTheWaysToInstallVfoxAreReadAsTheComputerSaysThem(t *testing.T) {
-	var current, older Installer
+	var current, leftOut, older Installer
 	if err := json.Unmarshal([]byte(`{"vfox":{"availability":"notFound"},"phase":"planned","plan":{"version":"1.1.0","page":"","path":"/p","commands":[`+
 		`{"id":"script","manager":"install script","script":"s","mirrored":true},`+
 		`{"id":"apt","manager":"apt","script":"a","administrator":true,"unsigned":true}]}}`), &current); err != nil {
@@ -155,6 +200,13 @@ func TestTheWaysToInstallVfoxAreReadAsTheComputerSaysThem(t *testing.T) {
 		{ID: "apt", Manager: "apt", Script: "a", Administrator: true, Unsigned: true},
 	}
 	if got := current.Plan.Commands; len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("%+v", got)
+	}
+	if err := json.Unmarshal([]byte(`{"vfox":{"availability":"notFound"},"phase":"planned","plan":{"version":"1.1.0","page":"","path":"/p","commands":[`+
+		`{"id":"script","manager":"install script","script":"s","mirrorLeftOut":true}]}}`), &leftOut); err != nil {
+		t.Fatal(err)
+	}
+	if got := leftOut.Plan.Commands; len(got) != 1 || got[0] != (PackageCommand{ID: "script", Manager: "install script", Script: "s", MirrorLeftOut: true}) {
 		t.Errorf("%+v", got)
 	}
 	if err := json.Unmarshal([]byte(`{"vfox":{"availability":"notFound"},"phase":"planned","plan":{"version":"1.0.9","page":"","path":"/p","commands":[`+

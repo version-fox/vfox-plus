@@ -19,14 +19,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 // A gateway is run as its users run it: as a container of the Docker image, with a volume for what it
@@ -49,9 +53,17 @@ type program interface {
 	// hosts are the hosts at which a gateway may reach the application on this computer, the likeliest first:
 	// addresses are the ones that the application names.
 	hosts(addresses []string) []string
-	// cleanup removes what the program made: the container, the volume.
+	// cleanup removes what the program made and what of it still runs: the gateways that were not stopped, the
+	// volume. It may come from another goroutine than the one that starts the gateways, as it does when the run is
+	// interrupted; a start that it meets is waited for, and no gateway is started after it.
 	cleanup()
 }
+
+// warnings is where a cleanup says what it could not remove.
+var warnings io.Writer = os.Stderr
+
+// errEnding is the start of a gateway after the cleanup of its program.
+var errEnding = errors.New("the run is ending: no gateway is started any more")
 
 // bannerLink and bannerFingerprint find in what the gateway prints the link that pairs a browser and the
 // fingerprint of its certificate.
@@ -93,12 +105,24 @@ func waitForBanner(g gateway, timeout time.Duration) (path, fingerprint string, 
 type image struct {
 	name   string
 	volume string
-	made   bool
+
+	// mu keeps a start and a cleanup apart: a cleanup that comes while a container starts waits for it, and removes
+	// that container too.
+	mu         sync.Mutex
+	made       bool                // whether the volume has been made
+	containers map[*container]bool // the containers that were started and not stopped
+	runs       int                 // how many containers were run, for their names
+	closed     bool                // whether the cleanup has run
 }
 
 func newImage(name string) *image {
 	return &image{name: name, volume: fmt.Sprintf("vfox-plus-gateway-check-%d", os.Getpid())}
 }
+
+// volumeGrace is how long the cleanup waits for the volume to be free. Docker removes a container that runs with --rm
+// a moment after it has stopped (Docker 29 took about half a second), and refuses to remove a volume that a
+// container still uses. It is a variable so that tests need not wait.
+var volumeGrace = 30 * time.Second
 
 // hostGateway is a name that a container gets for the computer it runs on (docker run --add-host).
 const hostGateway = "host.docker.internal"
@@ -113,10 +137,18 @@ func (*image) hosts(addresses []string) []string {
 	return append(append([]string{}, addresses...), hostGateway, slirpHost)
 }
 
+// dockerCommand is a command of Docker. A Ctrl-C does not end it: what it makes, the interrupted run removes once it
+// has ended, and would not find where the client ended before it said what it had made.
+func dockerCommand(ctx context.Context, args ...string) *exec.Cmd {
+	command := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // The tool of the system, with arguments of this program.
+	interrupt.Shield(command)
+	return command
+}
+
 // docker runs the Docker command and returns what it printed, and for the logs of a container what it
 // printed on both of its outputs: a container keeps them apart.
 func docker(ctx context.Context, args ...string) (stdout, stderr string, err error) {
-	command := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // The tool of the system, with arguments of this program.
+	command := dockerCommand(ctx, args...)
 	var out, errOut bytes.Buffer
 	command.Stdout, command.Stderr = &out, &errOut
 	if err := command.Run(); err != nil {
@@ -125,21 +157,50 @@ func docker(ctx context.Context, args ...string) (stdout, stderr string, err err
 	return out.String(), errOut.String(), nil
 }
 
+// dockerLater starts a Docker command, and returns what waits for it to end and gives what it printed. The command is
+// waited for once, also when ctx ended it.
+func dockerLater(ctx context.Context, args ...string) (wait func() (string, error)) {
+	command := dockerCommand(ctx, args...)
+	var out, errOut bytes.Buffer
+	command.Stdout, command.Stderr = &out, &errOut
+	if err := command.Start(); err != nil {
+		return func() (string, error) { return "", fmt.Errorf("docker %s: %w", strings.Join(args, " "), err) }
+	}
+	return func() (string, error) {
+		if err := command.Wait(); err != nil {
+			return out.String(), fmt.Errorf("docker %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
+		}
+		return out.String(), nil
+	}
+}
+
 func (i *image) start() (gateway, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.closed {
+		return nil, errEnding
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if !i.made {
 		if _, _, err := docker(ctx, "volume", "create", i.volume); err != nil {
+			// Docker may have made it all the same.
+			_, _, _ = docker(context.Background(), "volume", "rm", "--force", i.volume)
 			return nil, err
 		}
 		i.made = true
 	}
-	id, _, err := docker(ctx, "run", "--detach", "--publish", "127.0.0.1::8080", "--add-host", hostGateway+":host-gateway",
-		"--volume", i.volume+":/home/vfoxplus/.config/vfox-plus-gateway", i.name)
+	// --rm: Docker removes the container once it has stopped, also when nothing is left of this run to remove it. The
+	// name is how a container that Docker made, but did not say the ID of, is removed.
+	i.runs++
+	name := fmt.Sprintf("%s-%d", i.volume, i.runs)
+	id, _, err := docker(ctx, "run", "--detach", "--rm", "--name", name, "--publish", "127.0.0.1::8080",
+		"--add-host", hostGateway+":host-gateway", "--volume", i.volume+":/home/vfoxplus/.config/vfox-plus-gateway", i.name)
 	if err != nil {
+		_, _, _ = docker(context.Background(), "rm", "--force", name)
 		return nil, err
 	}
-	c := &container{id: strings.TrimSpace(id)}
+	c := &container{id: strings.TrimSpace(id), image: i}
 	published, _, err := docker(ctx, "port", c.id, "8080/tcp")
 	if err != nil {
 		c.remove()
@@ -153,39 +214,97 @@ func (i *image) start() (gateway, error) {
 		return nil, fmt.Errorf("the port of the container (%q): %w", published, err)
 	}
 	c.host = net.JoinHostPort("127.0.0.1", port)
+	if i.containers == nil {
+		i.containers = map[*container]bool{}
+	}
+	i.containers[c] = true
 	return c, nil
 }
 
+// cleanup removes the containers that were not stopped, and then the volume.
 func (i *image) cleanup() {
-	if i.made {
-		_, _, _ = docker(context.Background(), "volume", "rm", "--force", i.volume)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.closed = true
+	for c := range i.containers {
+		c.remove()
 	}
+	i.containers = nil
+	if i.made {
+		i.removeVolume()
+		i.made = false
+	}
+}
+
+// removeVolume removes the volume. A container that has just stopped, or been removed, may still use it for a moment,
+// until Docker has removed it: that is waited for, up to volumeGrace. A volume that is left is said.
+func (i *image) removeVolume() {
+	deadline := time.Now().Add(volumeGrace)
+	for {
+		_, _, err := docker(context.Background(), "volume", "rm", "--force", i.volume)
+		if err == nil {
+			return
+		}
+		if !strings.Contains(err.Error(), "in use") || time.Now().After(deadline) {
+			_, _ = fmt.Fprintf(warnings, "vfxtool gateway-check: the volume %s is left, remove it with docker volume rm: %v\n", i.volume, err)
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// forget is told that a container has stopped, which Docker then removes.
+func (i *image) forget(c *container) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	delete(i.containers, c)
 }
 
 // container is a running container of the image.
 type container struct {
-	id   string
-	host string
+	id    string
+	host  string
+	image *image
+
+	mu      sync.Mutex
+	printed string // what it had printed when it was last asked
 }
 
 func (c *container) address() string { return c.host }
 
+// output is what the container has printed. A container that has ended is gone, with its logs (--rm): what it had
+// printed when it was last asked is what there is, and it says why a gateway that did not start ended.
 func (c *container) output() string {
-	out, errOut, _ := docker(context.Background(), "logs", c.id)
-	return out + errOut
+	out, errOut, err := docker(context.Background(), "logs", c.id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		c.printed = out + errOut
+	}
+	return c.printed
 }
 
-// stop is docker stop, and the code that the container ended with is 0 when the gateway ended as it should.
+// stop is docker stop, and the code that the container ended with is 0 when the gateway ended as it should. Docker
+// removes the container once it has stopped (--rm), and its code with it, so the code is asked for first, with docker
+// wait, which gives it when the container stops.
 func (c *container) stop() (time.Duration, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	exitCode := dockerLater(ctx, "wait", c.id)
 	start := time.Now()
 	if _, _, err := docker(context.Background(), "stop", "--time", "10", c.id); err != nil {
+		cancel()
+		_, _ = exitCode()
+		// The container may still run: the cleanup of the image removes it.
 		return time.Since(start), err
 	}
 	took := time.Since(start)
-	code, _, err := docker(context.Background(), "inspect", "--format", "{{.State.ExitCode}}", c.id)
-	c.remove()
+	if c.image != nil {
+		c.image.forget(c)
+	}
+	code, err := exitCode()
 	if err != nil {
-		return took, err
+		return took, fmt.Errorf("the code that the container ended with is not known: %w", err)
 	}
 	if strings.TrimSpace(code) != "0" {
 		return took, fmt.Errorf("the container ended with the code %s, want 0", strings.TrimSpace(code))
@@ -193,6 +312,7 @@ func (c *container) stop() (time.Duration, error) {
 	return took, nil
 }
 
+// remove removes the container at once, whether it runs or not.
 func (c *container) remove() { _, _, _ = docker(context.Background(), "rm", "--force", c.id) }
 
 // ---- the program
@@ -201,12 +321,40 @@ func (c *container) remove() { _, _, _ = docker(context.Background(), "rm", "--f
 type binary struct {
 	path string
 	home string
+
+	// mu keeps a start and a cleanup apart, as it does for an image.
+	mu      sync.Mutex
+	running map[*process]bool // the programs that were started and not stopped
+	closed  bool              // whether the cleanup has run
 }
 
 // hosts are the addresses that the application names: the gateway is on the computer that it is on.
 func (*binary) hosts(addresses []string) []string { return addresses }
 
+// cleanup stops the programs that were not stopped.
+func (b *binary) cleanup() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	for p := range b.running {
+		_, _ = p.end()
+	}
+	b.running = nil
+}
+
+// forget is told that a program has been stopped.
+func (b *binary) forget(p *process) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.running, p)
+}
+
 func (b *binary) start() (gateway, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil, errEnding
+	}
 	// The gateway listens on port 8080 and cannot be told another; see that it is free, to say so if it is not.
 	listener, err := net.Listen("tcp", ":8080") //nolint:gosec // To see that the port of the gateway is free.
 	if err != nil {
@@ -227,21 +375,27 @@ func (b *binary) start() (gateway, error) {
 		_ = log.Close()
 		return nil, err
 	}
-	p := &process{command: command, log: log.Name(), ended: make(chan error, 1)}
+	p := &process{command: command, log: log.Name(), program: b, exited: make(chan struct{})}
 	go func() {
-		p.ended <- command.Wait()
+		p.exit = command.Wait()
 		_ = log.Close()
+		close(p.exited)
 	}()
+	if b.running == nil {
+		b.running = map[*process]bool{}
+	}
+	b.running[p] = true
 	return p, nil
 }
-
-func (*binary) cleanup() {}
 
 // process is a running gateway.
 type process struct {
 	command *exec.Cmd
 	log     string
-	ended   chan error
+	program *binary
+	// exited is closed, and exit says how the program ended, once it has ended.
+	exited chan struct{}
+	exit   error
 }
 
 func (*process) address() string { return "127.0.0.1:8080" }
@@ -252,14 +406,24 @@ func (p *process) output() string {
 }
 
 func (p *process) stop() (time.Duration, error) {
+	took, err := p.end()
+	if p.program != nil {
+		p.program.forget(p)
+	}
+	return took, err
+}
+
+// end asks the program to end, as docker stop asks a container, and kills it when it has not ended ten seconds
+// later. It may be called more than once, and at the same time.
+func (p *process) end() (time.Duration, error) {
 	start := time.Now()
 	_ = p.command.Process.Signal(syscall.SIGTERM)
 	select {
-	case err := <-p.ended:
-		return time.Since(start), err
+	case <-p.exited:
+		return time.Since(start), p.exit
 	case <-time.After(10 * time.Second):
 		_ = p.command.Process.Kill()
-		ended := <-p.ended
-		return time.Since(start), fmt.Errorf("the gateway did not stop when it was asked to; it was killed: %w", ended)
+		<-p.exited
+		return time.Since(start), fmt.Errorf("the gateway did not stop when it was asked to; it was killed: %w", p.exit)
 	}
 }

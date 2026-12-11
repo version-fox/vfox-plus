@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core/update"
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
 // CatalogURL is the online directory: shared/profile of the repository of the
@@ -188,10 +189,15 @@ func (c *Catalog) Fresh(age time.Duration, now time.Time) bool {
 }
 
 // Refresh fetches the directory into the cache: through the mirror prefix, such
-// as https://gh-proxy.org/, when there is one. It fetches only the files that
-// differ from those the application ships and the cache holds, checks each
-// against the index, and changes the cache only when every one of them arrived.
-// It reports whether what Load gives changed.
+// as https://gh-proxy.org/, when it is an https address, and from the directory
+// itself otherwise. The files are checked against the index, and the index against
+// nothing, so the directory is not fetched over a channel that anyone on the path
+// can change: an http mirror, which serves the downloads that the application
+// checks by the digest that GitHub publishes, is left out (update.HTTPSMirror, the
+// rule of the install script of vfox too). It fetches only the files that differ
+// from those the application ships and the cache holds, checks each against the
+// index, and changes the cache only when every one of them arrived. It reports
+// whether what Load gives changed.
 func (c *Catalog) Refresh(ctx context.Context, mirror string) (changed bool, err error) {
 	if c == nil || c.Directory == "" {
 		return false, errors.New("the online directory has no cache")
@@ -260,7 +266,8 @@ func (c *Catalog) Refresh(ctx context.Context, mirror string) (changed bool, err
 	return !maps.Equal(before, wanted), nil
 }
 
-// fetch gets a file of the directory.
+// fetch gets a file of the directory, through the mirror where it is an https
+// address.
 func (c *Catalog) fetch(ctx context.Context, mirror, name string) ([]byte, error) {
 	base := c.URL
 	if base == "" {
@@ -270,7 +277,7 @@ func (c *Catalog) fetch(ctx context.Context, mirror, name string) ([]byte, error
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
-	address := update.MirrorURL(mirror, base+name)
+	address := update.MirrorURL(update.HTTPSMirror(mirror), base+name)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
@@ -292,19 +299,5 @@ func (c *Catalog) fetch(ctx context.Context, mirror, name string) ([]byte, error
 
 // writeFile replaces a file at once, so that nobody reads half of it.
 func writeFile(name string, content []byte) error {
-	temporary, err := os.CreateTemp(filepath.Dir(name), ".profile-*")
-	if err != nil {
-		return err
-	}
-	_, err = temporary.Write(content)
-	if closeErr := temporary.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(temporary.Name(), name)
-	}
-	if err != nil {
-		_ = os.Remove(temporary.Name())
-	}
-	return err
+	return atomicfile.WriteFile(name, content, atomicfile.Options{})
 }

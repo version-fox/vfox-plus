@@ -41,6 +41,7 @@ be read by a person, is in data- attributes of the body, so that the words of a 
 </header>
 <main class="pane">
 {{if eq .Page "intro"}}{{template "intro" .}}
+{{else if eq .Page "connect"}}{{template "connect" .}}
 {{else if eq .Page "home"}}{{template "home" .}}
 {{else if eq .Page "trust"}}{{template "trust" .}}
 {{else if eq .Page "invite"}}{{template "invite" .}}
@@ -112,6 +113,25 @@ be read by a person, is in data- attributes of the body, so that the words of a 
 </ul>
 {{end}}
 
+{{define "connect"}}
+<div class="hero">
+{{template "shape" .}}
+<h1>{{.Heading}}</h1>
+<p class="lead">{{.T "connectLead"}}</p>
+</div>
+{{if .Fingerprint}}<ul class="list">
+<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg></span>
+<div class="grow"><h2 class="t">{{.T "introCertTitle"}}</h2><p class="s">{{.T "introCertBody"}}</p></div>
+<div class="body">{{template "box" (.Show "fingerprint" .Fingerprint)}}</div>
+</li>
+</ul>{{end}}
+<div class="actions">
+<form method="post" action="{{.Action}}"><button class="btn primary" type="submit">{{.T "connectButton"}}</button></form>
+<a class="btn outline" href="/">{{.T "cancel"}}</a>
+</div>
+{{end}}
+
 {{define "home"}}
 {{template "problem" .}}
 <div class="hero">
@@ -162,7 +182,21 @@ be read by a person, is in data- attributes of the body, so that the words of a 
 <a class="btn warn" href="/gateway/forget">{{.T "forgetButton"}}</a>
 </li>{{end}}
 </ul>{{end}}
+{{template "browsers" .}}
 {{end}}
+
+{{define "browsers"}}{{with .Browsers}}<p class="caption">{{$.T "browsersTitle"}}</p>
+<ul class="list">
+{{- range .}}
+<li class="item">
+<span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-devices"/></svg></span>
+<div class="grow"><h2 class="t">{{if .Name}}{{.Name}}{{else}}{{$.T "browserUnnamed"}}{{end}}</h2>
+<p class="s">{{if .Current}}{{$.T "browserThis"}} · {{end}}{{$.T "browserSeen" "paired" ($.Ago .Paired) "seen" ($.Ago .Seen)}}{{with .Address}} · {{$.T "browserFrom" "address" .}}{{end}}</p></div>
+<form method="post" action="/gateway/revoke"><input type="hidden" name="id" value="{{.ID}}">{{if .Current}}<button class="btn outline" type="submit">{{$.T "signOut"}}</button>{{else}}<button class="btn warn" type="submit">{{$.T "revoke"}}</button>{{end}}</form>
+</li>
+{{- end}}
+</ul>
+<p class="note">{{$.T "browsersNote"}}</p>{{end}}{{end}}
 
 {{define "trust"}}
 {{if .Changed}}<div class="alert" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-warning"/></svg><div class="text"><p>{{.T "trustChanged"}}</p></div></div>{{end}}

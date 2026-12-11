@@ -1,0 +1,35 @@
+# Copyright 2026 Han Li and contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: Prepare the embedded assets
+description: >-
+  Builds vfxtool (build-vfxtool) and runs `vfxtool prepare --root mygo`, which collects into
+  mygo/assets what the mygo module compiles in and the repository does not hold: the icons,
+  the translations and the licenses of the Go modules. The npm package that the icons are
+  cut out of is kept in a cache, by shared/icons.json, which pins its version and its
+  checksum, which vfxtool prepare checks. $RUNNER_TEMP/vfxtool stays for the steps after it.
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/build-vfxtool
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        # Where vfxtool prepare keeps the npm package that the icons come from.
+        path: ~/.cache/vfox-plus/icons
+        key: icons-${{ hashFiles('shared/icons.json') }}
+    - name: Prepare the embedded assets
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'

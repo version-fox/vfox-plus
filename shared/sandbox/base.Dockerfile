@@ -16,22 +16,24 @@
 # The base of the sandbox images of the implementations (see README.md next to
 # this file): Ubuntu 26.04 with a virtual display, fonts, the Debian packaging
 # tools and a pinned vfox. The build context is the shared/ directory; the
-# sandbox builds it with the vfox version of the implementation.
+# sandbox builds it with the vfox version of the implementation and its checksum.
 #
 # Each step is its own layer, so that changing one input rebuilds only what
 # comes after it.
-FROM ubuntu:26.04
+
+# vfox, from its release, which ADD checks against the checksum before anything
+# uses it. It is a stage of its own, which the step that installs it mounts, so
+# that the archive is in no layer of the image.
+FROM scratch AS vfox
+ARG VFOX_VERSION
+ARG VFOX_SHA256
+ADD --checksum=sha256:${VFOX_SHA256} https://github.com/version-fox/vfox/releases/download/v${VFOX_VERSION}/vfox_${VFOX_VERSION}_linux_x86_64.tar.gz /vfox.tar.gz
+
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # An Ubuntu archive mirror such as http://mirrors.aliyun.com/ubuntu/, if the
 # default archive is slow from where the image is built.
 ARG UBUNTU_MIRROR=
-ARG VFOX_VERSION
-ARG VFOX_SHA256
-
-# The vfox download falls back to the GitHub API when the release service is
-# slow or answers 504.
-COPY scripts/download-release-asset.sh /usr/local/bin/download-release-asset
-RUN chmod 755 /usr/local/bin/download-release-asset
 
 RUN <<EOF
 set -eu
@@ -48,16 +50,13 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
 rm -rf /var/lib/apt/lists/*
 EOF
 
-# vfox, verified against the checksum published with the release.
-RUN <<EOF
+# vfox, of the stage above.
+ARG VFOX_VERSION
+RUN --mount=type=bind,from=vfox,target=/tmp/vfox <<EOF
 set -eu
-test -n "$VFOX_VERSION"
-test -n "$VFOX_SHA256"
-download-release-asset version-fox/vfox "v$VFOX_VERSION" \
-  "vfox_${VFOX_VERSION}_linux_x86_64.tar.gz" /tmp/vfox.tar.gz "$VFOX_SHA256"
-tar -xzf /tmp/vfox.tar.gz -C /tmp
+tar -xzf /tmp/vfox/vfox.tar.gz -C /tmp
 install -m 755 "/tmp/vfox_${VFOX_VERSION}_linux_x86_64/vfox" /usr/local/bin/vfox
-rm -rf /tmp/vfox*
+rm -rf "/tmp/vfox_${VFOX_VERSION}_linux_x86_64"
 EOF
 
 # Tests run as an unprivileged user. The implementation images add their

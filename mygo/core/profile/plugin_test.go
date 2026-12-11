@@ -128,8 +128,9 @@ func TestPluginDirKeepsTheNameInsideThePluginRoot(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 	// A name from the user (an alias they typed, a segment of a URL) must
-	// never escape the plugin directory: no separators, no ".." anywhere.
-	for _, name := range []string{"", ".", "..", "a/b", `a\b`, "a/../b", "a..b"} {
+	// never escape the plugin directory: no separators, no ".." anywhere. Nor is a
+	// folder read under a name that vfox cannot store, which no plugin is added as.
+	for _, name := range []string{"", ".", "..", "a/b", `a\b`, "a/../b", "a..b", "my.test", "my+test", "MyTest", "1abc"} {
 		if got := PluginDir(core.LocalFiles{}, runtime.GOOS, environment, name); got != "" {
 			t.Errorf("PluginDir(%q) = %q, want empty", name, got)
 		}

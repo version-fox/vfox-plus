@@ -17,6 +17,7 @@
 import { nothing } from "lit-html";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Shell, ShellOffer, Shells, SystemSDKs } from "./api";
+import { bound } from "./fake-page";
 import { setLang } from "./i18n";
 import { emptyRead, state } from "./state";
 import { foundOf, skippedReason } from "./system";
@@ -128,6 +129,29 @@ describe("the shells that the computer lacks", () => {
     expect(drawn(terminalsSection())).not.toContain("More shells");
     read({});
     expect(terminalsSection()).toBe(nothing);
+  });
+
+  // What a person opened among the shells stayed open in every environment: a shell of another environment that has the same
+  // ID, and the shells that another environment lacks, showed open there.
+  it("are opened, as a shell is, in the environment where the person opened them", () => {
+    read({ shells: [shell({ path: "/bin/bash" })], available: [clink] });
+    state.environment = "local";
+    try {
+      (bound(terminalsSection(), "data-shell=", "@click=") as () => void)();
+      (bound(terminalsSection(), 'id="moreShells"', "@click=") as () => void)();
+      const here = drawn(terminalsSection());
+      expect(here).toContain("data-shell-detail=bash");
+      expect(here).toContain('class=fold open id="moreShellsList"');
+      state.environment = "wsl:Ubuntu";
+      const there = drawn(terminalsSection());
+      expect(there).not.toContain("data-shell-detail=bash");
+      expect(there).toContain('class=fold id="moreShellsList"');
+      // Back where they were opened, they are open still.
+      state.environment = "local";
+      expect(drawn(terminalsSection())).toContain("data-shell-detail=bash");
+    } finally {
+      state.environment = "local";
+    }
   });
 });
 

@@ -15,17 +15,19 @@
 package ui
 
 import (
-	"math"
 	"os"
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/profile"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -40,26 +42,63 @@ const (
 const narrowHeader = 520
 
 // narrowHeaderWidth and wrapItemWidth are the two widths at the size of the text that the system asks for: text that is
-// larger needs the room to be larger, too.
-func (a *App) narrowHeaderWidth() float32 { return narrowHeader * a.env.Theme.TextScale }
-func (a *App) wrapItemWidth() float32     { return wrapWidth * a.env.Theme.TextScale }
+// larger needs the room to be larger, too. A binding follows them.
+func (a *App) narrowHeaderWidth() float32 { return narrowHeader * a.env.Theme().TextScale }
+func (a *App) wrapItemWidth() float32     { return wrapWidth * a.env.Theme().TextScale }
 
 // wrapWidth is the width in dp of a list item below which the buttons at its end
 // move under its text.
 const wrapWidth = 560
 
-// detailState is the state of the details of one plugin.
+// detailState is the state of the details of one plugin, and the mirror of its controller.
 type detailState struct {
 	name string
 	// model is the environment of the plugin.
 	model      *state.EnvModel
 	controller *state.SdkDetailController
-	tab        string
+	tab        *mui.Signal[string]
 	// browsing shows the versions to download in place of the tabs.
-	browsing bool
-	stops    []func()
-	// installed, available and options keep the place of the three lists.
-	installed, available, options mui.ListState
+	browsing *mui.Signal[bool]
+	// view is the controller as the details show it, which the main thread brings up to date as it tells of a change.
+	view  *mui.Store[detailView]
+	stops []func()
+	// scroll is where the list of the details is scrolled to, and places where it was in each of the versions installed,
+	// those to download and the options, which it goes back to.
+	scroll *mui.ScrollState
+	places map[string]float32
+}
+
+// detailView is what the details show of the controller of a plugin.
+type detailView struct {
+	Info     resource[core.PluginInfo]
+	Files    resource[profile.PluginFiles]
+	Aliases  resource[[]vfox.VersionAlias]
+	Versions resource[[]core.AvailableVersion]
+	Detected resource[[]vfox.DetectedInstall]
+	// Query, Filter, Search and Selection are how the versions to download are narrowed, and Groups the filters that they
+	// offer.
+	Query     string
+	Filter    state.VersionFilter
+	Search    string
+	Selection profile.Selection
+	Groups    []profile.Group
+	// Profile is what the application knows of the plugin, and Effective what the details show of it.
+	Profile, Effective       profile.Profile
+	HasProfile, HasEffective bool
+	CanDetect                bool
+	Skipped                  []vfox.SkippedInstall
+}
+
+// detailViewOf reads the controller as it is now.
+func detailViewOf(c *state.SdkDetailController) detailView {
+	view := detailView{
+		Info: resourceOf(c.Info), Files: resourceOf(c.Files), Aliases: resourceOf(c.Aliases), Versions: resourceOf(c.Versions),
+		Detected: resourceOf(c.Detected), Query: c.Query(), Filter: c.Filter(), Search: c.Search(), Selection: c.Selection(),
+		Groups: c.Groups(), CanDetect: c.CanDetect(), Skipped: c.Skipped(),
+	}
+	view.Profile, view.HasProfile = c.Profile()
+	view.Effective, view.HasEffective = c.EffectiveProfile()
+	return view
 }
 
 func (d *detailState) dispose() {
@@ -80,17 +119,20 @@ func (a *App) detailFor(name string) *detailState {
 		a.pages.detail.dispose()
 	}
 	controller := model.SdkDetail(name)
-	d := &detailState{name: name, model: model, controller: controller, tab: tabInstalled}
-	// The search starts at the choice that the user made before, which is kept in the
-	// settings; it does not search until the available versions are asked for. The aliases are asked for
-	// now, because the installed versions, which are what opens first, say them.
-	controller.Info.Load()
-	controller.Files.Load()
-	controller.Aliases.Load()
-	d.stops = append(d.stops,
-		controller.AddListener(a.invalidate),
-		controller.Info.AddListener(a.invalidate),
-		controller.Aliases.AddListener(a.invalidate),
+	d := &detailState{
+		name: name, model: model, controller: controller, tab: mui.NewSignal(tabInstalled), browsing: mui.NewSignal(false),
+		scroll: mui.NewScrollState(), places: map[string]float32{},
+	}
+	gone := false
+	read := &part{read: func() {
+		if !gone {
+			d.view.Set(detailViewOf(controller))
+		}
+	}}
+	request := func() { read.request(a.post) }
+	d.stops = append(d.stops, func() { gone = true },
+		controller.AddListener(request), controller.Info.AddListener(request), controller.Files.AddListener(request),
+		controller.Aliases.AddListener(request), controller.Versions.AddListener(request), controller.Detected.AddListener(request),
 		model.Tasks.OnFinished(func(task *state.VfoxTask) {
 			if task.Command.Sdk == name && task.Command.Operation == vfox.OperationUpdatePlugin {
 				controller.Info.Load()
@@ -101,123 +143,251 @@ func (a *App) detailFor(name string) *detailState {
 			}
 		}),
 	)
+	d.view = mui.NewStore(detailViewOf(controller))
+	// The search starts at the choice that the user made before, which is kept in the
+	// settings; it does not search until the available versions are asked for. The aliases are asked for
+	// now, because the installed versions, which are what opens first, say them.
+	controller.Info.Load()
+	controller.Files.Load()
+	controller.Aliases.Load()
 	a.pages.detail = d
 	return d
 }
 
 func (a *App) showTab(d *detailState, tab string) {
-	d.tab, d.browsing = tab, false
+	d.tab.Set(tab)
+	d.browsing.Set(false)
 	switch tab {
 	case tabInstalled:
 		d.controller.Aliases.EnsureLoaded()
 	case tabOptions:
-		a.model().VfoxConfig.EnsureLoaded()
+		d.model.VfoxConfig.EnsureLoaded()
 		d.controller.Aliases.EnsureLoaded()
 	}
-	a.invalidate()
 }
 
 // browse shows the versions of the plugin to download.
 func (a *App) browse(d *detailState) {
-	d.browsing = true
+	d.browsing.Set(true)
 	d.controller.Versions.EnsureLoaded()
-	a.invalidate()
 }
 
-// detailBody is what the details show under the tabs: a number of items, built
-// lazily.
-type detailBody struct {
-	count int
-	key   func(i int) any
-	item  func(i int)
+// detailRow is a row of the list of the details: of what is above the versions, a version installed or to download, the
+// options, or the room at the end.
+type detailRow struct {
+	kind string
+	key  string
 }
 
-func single(key string, build func()) detailBody {
-	return detailBody{
-		count: 1,
-		key:   func(int) any { return key },
-		item:  func(int) { build() },
+// The kinds of the rows of the details.
+const (
+	rowHeader       = "header"
+	rowAdd          = "add"
+	rowTabs         = "tabs"
+	rowDownload     = "download"
+	rowNoVersions   = "empty"
+	rowInstalled    = "installed"
+	rowActions      = "actions"
+	rowStatus       = "status"
+	rowToolbar      = "toolbar"
+	rowNoneMatching = "no-match"
+	rowAvailable    = "available"
+	rowOptions      = "options"
+	rowEnd          = "end"
+)
+
+// sdkOf is the plugin of the details as the environment has it installed, which a binding follows.
+func (a *App) sdkOf(d *detailState) core.InstalledSdk {
+	for _, sdk := range a.mirror.env(d.model).installed.Get().Value {
+		if sdk.Name == d.name {
+			return sdk
+		}
 	}
+	return core.InstalledSdk{Name: d.name}
+}
+
+// installedSet are the versions of the plugin that are installed, which a binding follows.
+func (a *App) installedSet(d *detailState) map[string]bool {
+	sdk := a.sdkOf(d)
+	installed := make(map[string]bool, len(sdk.Versions))
+	for _, version := range sdk.Versions {
+		installed[version] = true
+	}
+	return installed
 }
 
 // detailView shows the versions of an installed plugin, and installs more.
 // onBack, when it is not nil, adds a button that leaves the details.
 func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 	d := a.detailFor(name)
-	sdk, found := a.model().InstalledSdk(name)
-	if !found {
-		sdk = core.InstalledSdk{Name: name}
+	// The projects say which version they use.
+	a.askAboutProjects(d.model)
+	visible := mui.NewMemoFunc(func() []core.AvailableVersion {
+		d.view.Get()
+		return d.controller.VisibleVersions(a.installedSet(d))
+	}, nil)
+	rows := mui.NewMemoFunc(func() []detailRow {
+		view := d.view.Get()
+		list := []detailRow{{kind: rowHeader}}
+		switch {
+		case d.browsing.Get():
+			list = append(list, detailRow{kind: rowDownload}, detailRow{kind: rowActions})
+			switch shown := visible.Get(); {
+			case !view.Versions.Has:
+				// The buttons stay: the user may choose another search while this one loads, or when it fails.
+				list = append(list, detailRow{kind: rowStatus})
+			case len(shown) == 0:
+				list = append(list, detailRow{kind: rowToolbar}, detailRow{kind: rowNoneMatching})
+			default:
+				list = append(list, detailRow{kind: rowToolbar})
+				for _, version := range shown {
+					list = append(list, detailRow{kind: rowAvailable, key: availableKey(version)})
+				}
+			}
+		default:
+			list = append(list, detailRow{kind: rowAdd})
+			if view.HasEffective {
+				list = append(list, detailRow{kind: rowTabs})
+			}
+			if d.tab.Get() == tabOptions {
+				list = append(list, detailRow{kind: rowOptions})
+				break
+			}
+			versions := a.sdkOf(d).Versions
+			if len(versions) == 0 {
+				list = append(list, detailRow{kind: rowNoVersions})
+			}
+			for _, version := range versions {
+				list = append(list, detailRow{kind: rowInstalled, key: version})
+			}
+		}
+		return append(list, detailRow{kind: rowEnd})
+	}, sameRows)
+	// The place of a version among those of its kind, for the corners of its row.
+	position := func(row detailRow) kit.Position {
+		list := rows.Get()
+		first, count, at := -1, 0, 0
+		for i, other := range list {
+			if other.kind != row.kind {
+				continue
+			}
+			if first < 0 {
+				first = i
+			}
+			if other == row {
+				at = count
+			}
+			count++
+		}
+		return kit.PositionOf(at, count)
 	}
-	info, hasInfo := d.controller.Info.Value()
-	installed := make(map[string]bool, len(sdk.Versions))
-	for _, version := range sdk.Versions {
-		installed[version] = true
+	// The versions installed, those to download and the options are each where they were left.
+	mode := func() string {
+		if d.browsing.Get() {
+			return "browsing"
+		}
+		return d.tab.Get()
 	}
-	tabs := func() {
-		if _, known := d.controller.EffectiveProfile(); !known {
+	mui.Watch(mode, func(now, before string) {
+		if before == "" {
 			return
 		}
-		segments := []kit.Segment{
-			{Value: tabInstalled, Label: a.T("sdkTabVersions", "count", len(sdk.Versions)), Icon: "versions"},
-			{Value: tabOptions, Label: a.T("sdkTabOptions"), Icon: "options"},
+		d.places[before] = d.scroll.Y()
+		d.scroll.ScrollTo(0, d.places[now])
+	})
+	var width listWidth
+	width.sized(mui.List(rows, func(row detailRow) detailRow { return row }, func(row detailRow, _ mui.ListRow) {
+		width.wide(func() {
+			switch row.kind {
+			case rowHeader:
+				a.detailHeader(k, d, onBack)
+			case rowAdd:
+				a.addVersionRow(k, d)
+			case rowTabs:
+				a.detailTabs(k, d)
+			case rowDownload:
+				a.downloadHeader(k, d)
+			case rowNoVersions:
+				mui.Column().Children(func() {
+					a.detectedSection(k, d)
+					kit.StatusMessage(k, func() kit.StatusSpec {
+						return kit.StatusSpec{
+							Icon: "install", Shape: shapes.ShapePill, Title: a.T("sdkInstalledEmpty", "name", d.name),
+							Actions: []func(){func() {
+								kit.Button(k, func() kit.ButtonSpec {
+									return kit.ButtonSpec{
+										ID: "browse", Kind: kit.FilledButton, Icon: "install", Label: a.T("sdkBrowseVersions"),
+										OnClick: func() { a.browse(d) },
+									}
+								})
+							}},
+						}
+					}).Style(s.MinHeight(300))
+				})
+			case rowInstalled:
+				a.installedVersionRow(k, d, row.key, func() kit.Position { return position(row) }).
+					Style(s.Margin(0, gapXL, hairline, gapXL))
+			case rowActions:
+				a.availableActions(k, d)
+			case rowStatus:
+				a.versionsStatus(k, d)
+			case rowToolbar:
+				a.availableToolbar(k, d, visible.Get)
+			case rowNoneMatching:
+				kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: a.T("availableEmpty")} }).
+					Style(s.Height(320))
+			case rowAvailable:
+				version := func() core.AvailableVersion {
+					for _, version := range visible.Get() {
+						if availableKey(version) == row.key {
+							return version
+						}
+					}
+					return core.AvailableVersion{}
+				}
+				a.availableVersionRow(k, d, version, func() kit.Position { return position(row) }).
+					Style(s.Margin(0, gapXL, hairline, gapXL))
+			case rowOptions:
+				a.optionsBody(k, d)
+			default:
+				kit.Gap(k, 0, gapXL)
+			}
+		})
+	}).Style(s.Grow(1)).TrackScroll(d.scroll))
+}
+
+// detailTabs are the tabs of the details: the versions, and the options.
+func (a *App) detailTabs(k kit.Ctx, d *detailState) {
+	kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+		return kit.ButtonGroupSpec{
+			ID: "tabs", Selected: d.tab.Get(), OnSelect: func(tab string) { a.showTab(d, tab) },
+			Segments: []kit.Segment{
+				{Value: tabInstalled, Label: a.T("sdkTabVersions", "count", len(a.sdkOf(d).Versions)), Icon: "versions"},
+				{Value: tabOptions, Label: a.T("sdkTabOptions"), Icon: "options"},
+			},
+			MaxWidth: a.detailWidth() - 2*gapXL, Collapse: true,
 		}
-		kit.ButtonGroup(k, kit.ButtonGroupSpec{
-			ID: "tabs", Selected: d.tab, OnSelect: func(tab string) { a.showTab(d, tab) }, Segments: segments,
-			MaxWidth: a.pages.detailWidth - 2*gapXL, Collapse: true,
-		}).AlignSelf(mui.Start).Margin(0, gapXL, gapL, gapXL)
-	}
-	head := []func(){func() { a.detailHeader(k, sdk, info, hasInfo, onBack) }}
-	var body detailBody
-	list := &d.installed
-	switch {
-	case d.browsing:
-		head = append(head, func() { a.downloadHeader(k, d) })
-		body = a.availableBody(k, d, sdk, installed)
-		list = &d.available
-	case d.tab == tabOptions:
-		head = append(head, func() { a.addVersionRow(k, d, sdk.Name) }, tabs)
-		body = a.optionsBody(k, d)
-		list = &d.options
-	default:
-		head = append(head, func() { a.addVersionRow(k, d, sdk.Name) }, tabs)
-		body = a.installedBody(k, d, sdk)
-	}
-	list.Key = func(i int) any {
-		switch {
-		case i < len(head):
-			return i
-		case i-len(head) < body.count:
-			return body.key(i - len(head))
-		default:
-			return "end"
-		}
-	}
-	mui.List(k.Context, list, len(head)+body.count+1, func(i int) {
-		switch {
-		case i < len(head):
-			head[i]()
-		case i-len(head) < body.count:
-			body.item(i - len(head))
-		default:
-			kit.Gap(k, 0, gapXL)
-		}
-	}).Grow(1)
+	}).Style(s.AlignSelf(s.Start), s.Margin(0, gapXL, gapL, gapXL))
 }
 
 // addVersionRow is the button that adds a version, the main action of a plugin:
 // a version to download, one that is on the machine already, or one by its name.
-func (a *App) addVersionRow(k kit.Ctx, d *detailState, name string) {
+func (a *App) addVersionRow(k kit.Ctx, d *detailState) {
 	browse := func() { a.browse(d) }
-	known, hasKnown := d.controller.Profile()
-	mui.Row(k.Context).Margin(0, gapXL, gapL, gapXL).Children(func() {
-		kit.SplitButton(k, kit.SplitButtonSpec{
-			ID: "add-version", Label: a.T("toolchainAddVersion"), Icon: "add", Filled: true, Wrap: true, OnClick: browse,
-			MenuTooltip: a.T("availableMoreWays"),
-			Items: []kit.MenuItem{
-				{Label: a.T("toolchainDownload"), Icon: "install", OnClick: browse},
-				{Label: a.T("toolchainLinkExisting"), Icon: "link", OnClick: func() { a.askLinkExisting(d) }},
-				{Label: a.T("availableInstallByName"), Icon: "terminal", OnClick: func() { a.askInstallName(name, known, hasKnown, "") }},
-			},
+	mui.Row().Style(s.Margin(0, gapXL, gapL, gapXL)).Children(func() {
+		kit.SplitButton(k, func() kit.SplitButtonSpec {
+			return kit.SplitButtonSpec{
+				ID: "add-version", Label: a.T("toolchainAddVersion"), Icon: "add", Filled: true, Wrap: true, OnClick: browse,
+				MenuTooltip: a.T("availableMoreWays"),
+				Items: []kit.MenuItem{
+					{Label: a.T("toolchainDownload"), Icon: "install", OnClick: browse},
+					{Label: a.T("toolchainLinkExisting"), Icon: "link", OnClick: func() { a.askLinkExisting(d) }},
+					{Label: a.T("availableInstallByName"), Icon: "terminal", OnClick: func() {
+						known, hasKnown := d.controller.Profile()
+						a.askInstallName(d.name, known, hasKnown, "")
+					}},
+				},
+			}
 		})
 	})
 }
@@ -226,47 +396,15 @@ func (a *App) addVersionRow(k kit.Ctx, d *detailState, name string) {
 // the plugin.
 func (a *App) downloadHeader(k kit.Ctx, d *detailState) {
 	cs := k.Colors()
-	mui.Row(k.Context).Wrap().Gap(gapM).GapY(gapS).AlignItems(mui.Center).Margin(0, gapXL, gapM, gapL).Children(func() {
-		kit.Button(k, kit.ButtonSpec{
-			ID: "versions", Kind: kit.TextButton, Icon: "back", Label: a.T("sdkVersions"),
-			OnClick: func() { a.showTab(d, tabInstalled) },
-		})
-		kit.Label(k, a.T("toolchainDownloadTitle"), kit.Emph(kit.TitleLarge), cs.OnSurface, kit.Heading())
-	})
-}
-
-func (a *App) installedBody(k kit.Ctx, d *detailState, sdk core.InstalledSdk) detailBody {
-	if len(sdk.Versions) == 0 {
-		return single("empty", func() {
-			mui.Column(k.Context).Children(func() {
-				a.detectedSection(k, d)
-				kit.StatusMessage(k, kit.StatusSpec{
-					Icon: "install", Shape: shapes.ShapePill, Title: a.T("sdkInstalledEmpty", "name", sdk.Name),
-					Actions: []func(){func() {
-						kit.Button(k, kit.ButtonSpec{
-							ID: "browse", Kind: kit.FilledButton, Icon: "install", Label: a.T("sdkBrowseVersions"),
-							OnClick: func() { a.browse(d) },
-						})
-					}},
-				}).MinHeight(300)
-			})
-		})
-	}
-	known, hasKnown := d.controller.Profile()
-	return detailBody{
-		count: len(sdk.Versions),
-		key:   func(i int) any { return "iv:" + sdk.Versions[i] },
-		item: func(i int) {
-			var line string
-			if hasKnown {
-				if parts, ok := known.Describe(sdk.Versions[i]); ok {
-					line = a.partsLine(parts)
-				}
+	mui.Row().Style(s.Wrap(true), s.Gap(gapM), s.GapY(gapS), s.Align(s.Center), s.Margin(0, gapXL, gapM, gapL)).Children(func() {
+		kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID: "versions", Kind: kit.TextButton, Icon: "back", Label: a.T("sdkVersions"),
+				OnClick: func() { a.showTab(d, tabInstalled) },
 			}
-			a.installedVersionRow(k, d, sdk, sdk.Versions[i], line, kit.PositionOf(i, len(sdk.Versions))).
-				Margin(0, gapXL, hairline, gapXL)
-		},
-	}
+		})
+		kit.Label(k, func() string { return a.T("toolchainDownloadTitle") }, kit.Emph(kit.TitleLarge), cs.OnSurface, kit.Heading())
+	})
 }
 
 // availableKey identifies a row of the available list. A plugin may list one
@@ -282,414 +420,471 @@ func availableKey(version core.AvailableVersion) string {
 	return "av:" + version.Version
 }
 
-func (a *App) availableBody(k kit.Ctx, d *detailState, sdk core.InstalledSdk, installed map[string]bool) detailBody {
-	controller := d.controller
-	actions := func() { a.availableActions(k, d) }
-	// A search of every distribution asks for each of them, which takes a while.
-	known, hasKnown := controller.Profile()
-	everything := false
-	if hasKnown {
-		if choice, ok := known.Search.Choice(controller.Search()); ok {
-			everything = choice.Everything
-		}
+// searchesEverything reports whether the search of the plugin lists every distribution, which takes a while and says
+// which one a version is of. A binding follows it.
+func (a *App) searchesEverything(d *detailState) bool {
+	view := d.view.Get()
+	if !view.HasProfile || view.Profile.Search == nil {
+		return false
 	}
-	if !controller.Versions.HasValue() {
-		// The buttons stay: the user may choose another search while this one loads, or
-		// when it fails.
-		return detailBody{
-			count: 2,
-			key:   func(i int) any { return [2]string{"actions", "status"}[i] },
-			item: func(i int) {
-				if i == 0 {
-					actions()
-					return
+	choice, ok := view.Profile.Search.Choice(view.Search)
+	return ok && choice.Everything
+}
+
+// versionsStatus says that the versions to download load, or why they could not be listed.
+func (a *App) versionsStatus(k kit.Ctx, d *detailState) {
+	mui.Column().Style(s.Height(320)).Children(func() {
+		mui.Show(func() bool { return d.view.Get().Versions.Err != nil }, func() {
+			a.errorView(k, func() string { return a.T("availableError", "name", d.name) }, func() error { return d.view.Get().Versions.Err },
+				func() { d.controller.Versions.Load() })
+		}, func() {
+			a.loadingView(k, func() string {
+				if a.searchesEverything(d) {
+					return a.T("availableLoadingEverything")
 				}
-				mui.Column(k.Context).Height(320).Children(func() {
-					if err := controller.Versions.Error(); err != nil {
-						a.errorView(k, a.T("availableError", "name", sdk.Name), err, func() { controller.Versions.Load() })
-					} else if everything {
-						a.loadingView(k, a.T("availableLoadingEverything"))
-					} else {
-						a.loadingView(k, a.T("availableLoading"))
-					}
-				})
-			},
-		}
-	}
-	visible := controller.VisibleVersions(installed)
+				return a.T("availableLoading")
+			})
+		})
+	})
+}
+
+// availableToolbar is what narrows the versions to download: a field that searches them, the filters, the count of those
+// that show, and the chips of the facets.
+func (a *App) availableToolbar(k kit.Ctx, d *detailState, visible func() []core.AvailableVersion) {
 	cs := k.Colors()
-	toolbar := func() {
-		mui.Column(k.Context).Children(func() {
-			actions()
-			mui.Row(k.Context).Wrap().Gap(gapM).GapY(gapS).Margin(0, gapXL, gapM, gapXL).Children(func() {
-				kit.TextField(k, kit.TextFieldSpec{
+	controller := d.controller
+	mui.Column().Children(func() {
+		mui.Row().Style(s.Wrap(true), s.Gap(gapM), s.GapY(gapS), s.Margin(0, gapXL, gapM, gapXL)).Children(func() {
+			kit.TextField(k, func() kit.TextFieldSpec {
+				return kit.TextFieldSpec{
 					ID: "filter", Hint: a.T("availableSearchHint"), LeadingIcon: "search", Dense: true,
-					Value: controller.Query(), OnChange: controller.SetQuery,
-				}).Width(min(scaled(k, 280), a.pages.detailWidth-2*gapXL))
-				kit.ButtonGroup(k, kit.ButtonGroupSpec{
-					ID: "filters", Selected: string(controller.Filter()),
+					Value: d.view.Get().Query, OnChange: controller.SetQuery,
+				}
+			}).Style(s.Width(func() float32 { return min(scaled(k, 280), a.detailWidth()-2*gapXL) }))
+			kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+				return kit.ButtonGroupSpec{
+					ID: "filters", Selected: string(d.view.Get().Filter),
 					OnSelect: func(value string) { controller.SetFilter(state.VersionFilter(value)) },
 					Segments: []kit.Segment{
 						{Value: string(state.VersionFilterAll), Label: a.T("availableFilterAll")},
 						{Value: string(state.VersionFilterWithNote), Label: a.T("availableFilterTagged")},
 						{Value: string(state.VersionFilterInstalled), Label: a.T("availableFilterInstalled")},
 					},
-					MaxWidth: a.pages.detailWidth - 2*gapXL, Collapse: true,
-				})
-				kit.Label(k, a.T("availableCount", "count", len(visible)), kit.Type(kit.LabelLarge), cs.OnSurfaceVariant)
+					MaxWidth: a.detailWidth() - 2*gapXL, Collapse: true,
+				}
 			})
-			a.facetRow(k, controller)
+			kit.Label(k, func() string { return a.T("availableCount", "count", len(visible())) }, kit.Type(kit.LabelLarge), cs.OnSurfaceVariant)
 		})
-	}
-	if len(visible) == 0 {
-		return detailBody{
-			count: 2,
-			key:   func(i int) any { return [2]string{"toolbar", "empty"}[i] },
-			item: func(i int) {
-				if i == 0 {
-					toolbar()
-					return
-				}
-				kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: a.T("availableEmpty")}).Height(320)
-			},
-		}
-	}
-	// A search that lists several distributions says which one a version is of.
-	showSource := everything
-	return detailBody{
-		count: len(visible) + 1,
-		key: func(i int) any {
-			if i == 0 {
-				return "toolbar"
-			}
-			return availableKey(visible[i-1])
-		},
-		item: func(i int) {
-			if i == 0 {
-				toolbar()
-				return
-			}
-			version := visible[i-1]
-			source := ""
-			if showSource {
-				if parts, ok := known.Describe(version.Version); ok {
-					source = a.text(parts.Source)
-				}
-			}
-			a.availableVersionRow(k, sdk.Name, version, source, installed[version.Version], kit.PositionOf(i-1, len(visible))).
-				Margin(0, gapXL, hairline, gapXL)
-		},
-	}
+		a.facetRow(k, d)
+	})
 }
 
 // detailHeader shows the name of the plugin, what it is and the buttons that act
 // on the plugin as a whole.
-func (a *App) detailHeader(k kit.Ctx, sdk core.InstalledSdk, info core.PluginInfo, hasInfo bool, onBack func()) {
+func (a *App) detailHeader(k kit.Ctx, d *detailState, onBack func()) {
 	cs := k.Colors()
-	updating := a.model().Tasks.ActiveTask(vfox.OperationUpdatePlugin, sdk.Name, "")
-
+	name := d.name
+	info := func() (core.PluginInfo, bool) {
+		r := d.view.Get().Info
+		return r.Value, r.Has
+	}
 	textColumn := func() {
 		// The column is a flex item of the row, and as wide as the longest word in it unless it is told MinWidth(0): the address in the
 		// description would make the header wider than the window.
-		mui.Column(k.Context).Grow(1).Shrink(1).MinWidth(0).AlignItems(mui.Start).Children(func() {
+		mui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Align(s.Start)).Children(func() {
 			// The name of the page is the name of the SDK, and goes on as many lines as it needs: at 225 % "nodejs" wants 258 dp of the 256
 			// that the column of a pane of a phone has, and was cut by an ellipsis.
-			kit.Label(k, sdk.Name, kit.Emph(kit.HeadlineMedium), cs.OnSurface, kit.Breakable())
-			mui.Row(k.Context).Wrap().Gap(gapS).GapY(gapXS).Margin(gapXS, 0, 0, 0).Children(func() {
-				if sdk.HasCurrent {
-					kit.Tag(k, kit.TagSpec{Label: a.T("sdksCurrent", "version", sdk.Current), Icon: "current", Emphasized: true})
-				} else {
-					kit.Tag(k, kit.TagSpec{Label: a.T("sdksNoCurrent")})
-				}
-				if hasInfo && info.Version != "" {
-					kit.Tag(k, kit.TagSpec{Label: a.T("sdkPluginVersion", "version", info.Version)})
-				}
+			kit.Label(k, name, kit.Emph(kit.HeadlineMedium), cs.OnSurface, kit.Breakable())
+			mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapXS), s.Margin(gapXS, 0, 0, 0)).Children(func() {
+				tagRow(k, func() []kit.TagSpec {
+					sdk := a.sdkOf(d)
+					tags := []kit.TagSpec{{Label: a.T("sdksNoCurrent")}}
+					if sdk.HasCurrent {
+						tags = []kit.TagSpec{{Label: a.T("sdksCurrent", "version", sdk.Current), Icon: "current", Emphasized: true}}
+					}
+					if plugin, ok := info(); ok && plugin.Version != "" {
+						tags = append(tags, kit.TagSpec{Label: a.T("sdkPluginVersion", "version", plugin.Version)})
+					}
+					return tags
+				})
 			})
-			if hasInfo && info.Description != "" {
+			description := func() string { plugin, _ := info(); return plugin.Description }
+			mui.Show(func() bool { return description() != "" }, func() {
 				// The description may hold an address, a word that has no space to break at: it goes on as many lines as it needs, as the name does,
 				// or the widest word would make the column of the header wider than the window.
-				kit.Label(k, info.Description, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Lines(3), kit.Breakable()).Margin(gapS, 0, 0, 0)
-			}
+				kit.Label(k, description, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Lines(3), kit.Breakable()).
+					Style(s.Margin(gapS, 0, 0, 0))
+			})
 		})
 	}
+	updating := func() bool { return a.activeTask(d.model.ID(), vfox.OperationUpdatePlugin, name, "") != nil }
 	actions := func() {
-		if updating != nil {
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "updating", Size: 40}).Margin(gapXS)
-		} else {
-			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "update", Icon: "update", Tooltip: a.T("sdkUpdatePlugin"),
-				OnClick: func() { a.run(a.model().Cli.UpdatePlugin(sdk.Name)) },
+		mui.Show(updating, func() {
+			kit.LoadingIndicator(k, func() kit.LoadingSpec {
+				return kit.LoadingSpec{ID: "updating", Size: 40, Label: a.T("loading")}
+			}).Style(s.Margin(gapXS))
+		}, func() {
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID: "update", Icon: "update", Tooltip: a.T("sdkUpdatePlugin"),
+					OnClick: func() { a.queueIn(d.model)(d.model.Cli.UpdatePlugin(name)) },
+				}
 			})
-		}
-		var menu []kit.MenuItem
-		if hasInfo && info.Homepage != "" {
-			homepage := info.Homepage
-			menu = append(menu, kit.MenuItem{Label: a.T("actionOpenHomepage"), Icon: "openInNew", OnClick: func() { a.openURL(homepage) }})
-		}
-		menu = append(menu, kit.MenuItem{
-			Label: a.T("sdkRemovePlugin"), Icon: "removePlugin", Danger: true, OnClick: func() { a.confirmRemovePlugin(sdk) },
 		})
-		kit.IconButton(k, kit.IconButtonSpec{
-			ID: "more", Icon: "more", Tooltip: a.T("sdkMoreActions"), Menu: menu, MenuAlignEnd: true,
+		kit.IconButton(k, func() kit.IconButtonSpec {
+			var menu []kit.MenuItem
+			if plugin, ok := info(); ok && plugin.Homepage != "" {
+				homepage := plugin.Homepage
+				menu = append(menu, kit.MenuItem{Label: a.T("actionOpenHomepage"), Icon: "openInNew", OnClick: func() { a.openURL(homepage) }})
+			}
+			menu = append(menu, kit.MenuItem{
+				Label: a.T("sdkRemovePlugin"), Icon: "removePlugin", Danger: true, OnClick: func() { a.confirmRemovePlugin(d) },
+			})
+			return kit.IconButtonSpec{ID: "more", Icon: "more", Tooltip: a.T("sdkMoreActions"), Menu: menu, MenuAlignEnd: true}
 		})
 	}
 	back := func() {
-		kit.IconButton(k, kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: onBack})
-	}
-	if a.pages.detailWidth < a.narrowHeaderWidth() {
-		// Narrow panes put the buttons on their own row above the name.
-		mui.Column(k.Context).Padding(gapXL, gapL, gapXL, gapL).Gap(gapS).Children(func() {
-			mui.Row(k.Context).Children(func() {
-				if onBack != nil {
-					back()
-				}
-				mui.Spacer(k.Context)
-				actions()
-			})
-			mui.Row(k.Context).Gap(gapL).AlignItems(mui.Start).Children(func() {
-				avatar(k, sdk.Name, 56)
-				textColumn()
-			})
+		kit.IconButton(k, func() kit.IconButtonSpec {
+			return kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: onBack}
 		})
-		return
 	}
-	mui.Row(k.Context).Padding(gapXL, gapL, gapXL, gapL).AlignItems(mui.Start).Children(func() {
-		if onBack != nil {
-			back()
-			kit.Gap(k, gapXS, 0)
-		} else {
-			kit.Gap(k, gapS, 0)
+	// Narrow panes put the buttons on their own row above the name.
+	mui.DynamicOn(func() bool { return a.detailWidth() < a.narrowHeaderWidth() }, func(narrow bool) {
+		if narrow {
+			mui.Column().Style(s.Padding(gapXL, gapL, gapXL, gapL), s.Gap(gapS)).Children(func() {
+				mui.Row().Children(func() {
+					if onBack != nil {
+						back()
+					}
+					mui.Spacer()
+					actions()
+				})
+				mui.Row().Style(s.Gap(gapL), s.Align(s.Start)).Children(func() {
+					avatar(k, name, 56)
+					textColumn()
+				})
+			})
+			return
 		}
-		avatar(k, sdk.Name, 72)
-		kit.Gap(k, gapL, 0)
-		textColumn()
-		kit.Gap(k, gapS, 0)
-		actions()
+		mui.Row().Style(s.Padding(gapXL, gapL, gapXL, gapL), s.Align(s.Start)).Children(func() {
+			if onBack != nil {
+				back()
+				kit.Gap(k, gapXS, 0)
+			} else {
+				kit.Gap(k, gapS, 0)
+			}
+			avatar(k, name, 72)
+			kit.Gap(k, gapL, 0)
+			textColumn()
+			kit.Gap(k, gapS, 0)
+			actions()
+		})
 	})
 }
 
-func (a *App) confirmRemovePlugin(sdk core.InstalledSdk) {
+// tagRow shows the tags that tags gives, which it follows. Tags that say the same, as those of two projects of one name,
+// are each shown: they are told apart by their turn among the others like them.
+func tagRow(k kit.Ctx, tags func() []kit.TagSpec) {
+	type turn struct {
+		tag kit.TagSpec
+		n   int
+	}
+	turns := func() []turn {
+		list := tags()
+		seen := map[kit.TagSpec]int{}
+		keyed := make([]turn, len(list))
+		for i, tag := range list {
+			keyed[i] = turn{tag, seen[tag]}
+			seen[tag]++
+		}
+		return keyed
+	}
+	mui.For(turns, func(t turn) turn { return t }, func(t turn) { kit.Tag(k, t.tag) })
+}
+
+// titleWithTags is the title of an item with its tags after it, in the colour of the content of the item, which follow
+// what title and tags give.
+func titleWithTags(k kit.Ctx, title func() string, style kit.TextStyle, foreground func() kit.Color, tags func() []kit.TagSpec) {
+	mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapXS), s.Align(s.Center)).Children(func() {
+		kit.Label(k, title, style, foreground, kit.Breakable())
+		tagRow(k, tags)
+	})
+}
+
+func (a *App) confirmRemovePlugin(d *detailState) {
+	sdk := a.sdkOf(d)
 	a.confirm("remove-plugin", confirmation{
-		Title: a.T("sdkRemoveTitle", "name", sdk.Name), Body: a.T("sdkRemoveBody", "count", len(sdk.Versions)),
-		ConfirmLabel: a.T("sdkRemoveConfirm"), Icon: "removePlugin", Destructive: true,
+		Title: a.says("sdkRemoveTitle", "name", sdk.Name), Body: a.says("sdkRemoveBody", "count", len(sdk.Versions)),
+		ConfirmLabel: a.says("sdkRemoveConfirm"), Icon: "removePlugin", Destructive: true,
 		OnConfirm: func() {
-			a.run(a.model().Cli.RemovePlugin(sdk.Name))
+			a.queueIn(d.model)(d.model.Cli.RemovePlugin(sdk.Name))
 			a.showSdk("")
 		},
 	})
 }
 
 // itemWraps tells whether the buttons at the end of the items of the details
-// move under their text.
-func (a *App) itemWraps() bool { return a.pages.detailWidth-2*gapXL < a.wrapItemWidth() }
+// move under their text. A binding follows it.
+func (a *App) itemWraps() bool { return a.detailWidth()-2*gapXL < a.wrapItemWidth() }
 
 // installedVersionRow is an installed version, with the buttons that use it,
 // copy its path, reinstall it, name an alias for it and uninstall it.
-func (a *App) installedVersionRow(k kit.Ctx, d *detailState, sdk core.InstalledSdk, version, line string, position kit.Position) mui.Element {
+func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, position func() kit.Position) mui.Element {
 	cs := k.Colors()
-	current := sdk.HasCurrent && sdk.Current == version
-	task := a.model().Tasks.ActiveTask("", sdk.Name, version)
-	useGlobally := func() { a.run(a.model().Cli.Use(sdk.Name, version, core.UseScopeGlobal, "")) }
-	marks := sdk.Marks[version]
-	aliases := slices.Clone(marks.Aliases)
-	if values, ok := d.controller.Aliases.Value(); ok {
-		for _, alias := range values {
-			if alias.Sdk == sdk.Name && (alias.Target == sdk.Name+"@"+version || alias.Target == version) &&
-				!slices.Contains(aliases, alias.Alias) {
-				aliases = append(aliases, alias.Alias)
+	name := d.name
+	model := d.model
+	current := func() bool { sdk := a.sdkOf(d); return sdk.HasCurrent && sdk.Current == version }
+	busy := func() bool { return a.activeTask(model.ID(), "", name, version) != nil }
+	useGlobally := func() { a.queueIn(model)(model.Cli.Use(name, version, core.UseScopeGlobal, "")) }
+	marks := func() core.VersionMarks { return a.sdkOf(d).Marks[version] }
+	tags := func() []kit.TagSpec {
+		var tags []kit.TagSpec
+		if current() {
+			tags = append(tags, kit.TagSpec{Label: a.T("versionGlobal"), Icon: "globalScope", Emphasized: true})
+		}
+		for _, project := range a.projectsUsing(model, name, version) {
+			tags = append(tags, kit.TagSpec{Label: a.T("versionInProject", "name", project), Icon: "projects"})
+		}
+		mark := marks()
+		if mark.LinkedTo != "" {
+			tags = append(tags, kit.TagSpec{Label: a.T("versionLinked"), Icon: "link"})
+		}
+		if mark.CopyOf != "" {
+			tags = append(tags, kit.TagSpec{Label: a.T("versionCopyOf", "version", mark.CopyOf), Icon: "copy"})
+		}
+		aliases := slices.Clone(mark.Aliases)
+		if values := d.view.Get().Aliases; values.Has {
+			for _, alias := range values.Value {
+				if alias.Sdk == name && (alias.Target == name+"@"+version || alias.Target == version) &&
+					!slices.Contains(aliases, alias.Alias) {
+					aliases = append(aliases, alias.Alias)
+				}
 			}
 		}
-	}
-	subtitle := line
-	if marks.LinkedTo != "" {
-		if subtitle != "" {
-			subtitle += " · "
+		for _, alias := range aliases {
+			tags = append(tags, kit.TagSpec{Label: "@" + alias})
 		}
-		subtitle += marks.LinkedTo
+		return append(tags, a.findingTags(model, name, version)...)
 	}
-	var tags []kit.TagSpec
-	if current {
-		tags = append(tags, kit.TagSpec{Label: a.T("versionGlobal"), Icon: "globalScope", Emphasized: true})
-	}
-	for _, project := range a.projectsUsing(d.model, sdk.Name, version) {
-		tags = append(tags, kit.TagSpec{Label: a.T("versionInProject", "name", project), Icon: "projects"})
-	}
-	if marks.LinkedTo != "" {
-		tags = append(tags, kit.TagSpec{Label: a.T("versionLinked"), Icon: "link"})
-	}
-	if marks.CopyOf != "" {
-		tags = append(tags, kit.TagSpec{Label: a.T("versionCopyOf", "version", marks.CopyOf), Icon: "copy"})
-	}
-	for _, alias := range aliases {
-		tags = append(tags, kit.TagSpec{Label: "@" + alias})
-	}
-	tags = append(tags, a.findingTags(d.model, sdk.Name, version)...)
-	trailing := func() {
-		if task != nil {
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "busy", Size: 40})
-			return
-		}
+	menu := func() []kit.MenuItem {
 		var menu []kit.MenuItem
-		if current {
+		inUse := current()
+		if inUse {
 			menu = append(menu,
-				kit.MenuItem{Label: a.T("versionUseInProject"), Icon: "projectScope", OnClick: func() { a.askProjectDirectory(sdk.Name, version) }},
-				kit.MenuItem{Label: a.T("versionUnuse"), Icon: "cancel", OnClick: func() { a.run(a.model().Cli.Unuse(sdk.Name, core.UseScopeGlobal, "")) }},
+				kit.MenuItem{Label: a.T("versionUseInProject"), Icon: "projectScope", OnClick: func() { a.askProjectDirectory(name, version) }},
+				kit.MenuItem{Label: a.T("versionUnuse"), Icon: "cancel", OnClick: func() { a.queueIn(model)(model.Cli.Unuse(name, core.UseScopeGlobal, "")) }},
 			)
 		}
-		menu = append(menu, a.findingMenu(d.model, sdk.Name, version)...)
-		menu = append(menu, kit.MenuItem{Label: a.T("versionCopyPath"), Icon: "copy", OnClick: func() { a.copyInstallPath(sdk.Name, version) }})
+		menu = append(menu, a.findingMenu(model, name, version)...)
+		menu = append(menu, kit.MenuItem{Label: a.T("versionCopyPath"), Icon: "copy", OnClick: func() { a.copyInstallPath(model, name, version) }})
 		// vfox replaces no linked version: what it points to is not vfox's.
-		if marks.LinkedTo == "" {
+		if marks().LinkedTo == "" {
 			menu = append(menu, kit.MenuItem{Label: a.T("versionReinstall"), Icon: "refresh", OnClick: func() {
 				a.confirm("reinstall", confirmation{
-					Icon: "refresh", Title: a.T("findingReinstallTitle", "name", sdk.Name+"@"+version), Body: a.T("findingReinstallBody"),
-					ConfirmLabel: a.T("versionReinstall"), Destructive: true,
+					Icon: "refresh", Title: a.says("findingReinstallTitle", "name", name+"@"+version), Body: a.says("findingReinstallBody"),
+					ConfirmLabel: a.says("versionReinstall"), Destructive: true,
 					OnConfirm: func() {
-						command, err := a.model().Cli.InstallWithOptions(sdk.Name, version, vfox.InstallOptions{Reinstall: true})
-						a.run(command, err)
+						command, err := model.Cli.InstallWithOptions(name, version, vfox.InstallOptions{Reinstall: true})
+						a.runIn(model, command, err)
 					},
 				})
 			}})
 		}
-		menu = append(menu,
+		return append(menu,
 			kit.MenuItem{Label: a.T("aliasSet"), Icon: "alias", OnClick: func() { a.askAliasSetFor(d, version) }},
-			kit.MenuItem{Label: a.T("versionUninstall"), Icon: "uninstall", Danger: true, OnClick: func() { a.confirmUninstall(sdk, version, current) }},
+			kit.MenuItem{Label: a.T("versionUninstall"), Icon: "uninstall", Danger: true, OnClick: func() { a.confirmUninstall(d, version, inUse) }},
 		)
-		mui.Row(k.Context).Gap(gapXS).Children(func() {
-			if !current {
-				kit.SplitButton(k, kit.SplitButtonSpec{
-					ID: "use", Label: a.T("versionUse"), Icon: "check", MenuTooltip: a.T("versionUseOptions"), OnClick: useGlobally,
-					Items: []kit.MenuItem{
-						{Label: a.T("versionUseGlobally"), Icon: "globalScope", OnClick: useGlobally},
-						{Label: a.T("versionUseInProject"), Icon: "projectScope", OnClick: func() { a.askProjectDirectory(sdk.Name, version) }},
-					},
+	}
+	trailing := func() {
+		mui.Show(busy, func() {
+			kit.LoadingIndicator(k, func() kit.LoadingSpec {
+				return kit.LoadingSpec{ID: "busy", Size: 40, Label: a.T("taskStatusRunning")}
+			})
+		}, func() {
+			mui.Row().Style(s.Gap(gapXS)).Children(func() {
+				mui.Show(func() bool { return !current() }, func() {
+					kit.SplitButton(k, func() kit.SplitButtonSpec {
+						return kit.SplitButtonSpec{
+							ID: "use", Label: a.T("versionUse"), Icon: "check", MenuTooltip: a.T("versionUseOptions"), OnClick: useGlobally,
+							Items: []kit.MenuItem{
+								{Label: a.T("versionUseGlobally"), Icon: "globalScope", OnClick: useGlobally},
+								{Label: a.T("versionUseInProject"), Icon: "projectScope", OnClick: func() { a.askProjectDirectory(name, version) }},
+							},
+						}
+					})
 				})
-			}
-			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "more", Icon: "more", Tooltip: a.T("versionMoreActions", "version", version), Menu: menu, MenuAlignEnd: true,
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					return kit.IconButtonSpec{
+						ID: "more", Icon: "more", Tooltip: a.T("versionMoreActions", "version", version), Menu: menu(), MenuAlignEnd: true,
+					}
+				})
 			})
 		})
 	}
-	titleStyle := kit.Type(kit.BodyLarge)
-	if current {
-		titleStyle = kit.Emph(kit.BodyLarge)
-	}
-	name := version
-	for _, tag := range tags {
-		name += ", " + tag.Label
-	}
-	return kit.ListItem(k, kit.ListItemSpec{
-		ID: "iv:" + version, Title: version, Name: name, Subtitle: subtitle, Position: position, Trailing: trailing,
-		// The menu alone stays beside the version; the buttons that use it go under it where there is no room beside.
-		Wrap: a.itemWraps() && !current && task == nil,
-		// The version in use alone has a mark: the same on every other row would
-		// say nothing of them.
-		Leading: func(mui.Color) {
-			if current {
-				kit.Icon(k, "current", 24, cs.Primary, 1)
-				return
+	return kit.ListItem(k, func() kit.ListItemSpec {
+		inUse := current()
+		subtitle := ""
+		if view := d.view.Get(); view.HasProfile {
+			if parts, ok := view.Profile.Describe(version); ok {
+				subtitle = a.partsLine(parts)
 			}
-			mui.Box(k.Context).Size(24, 24).Shrink(0)
-		},
-		TitleWidget: func(foreground mui.Color) {
-			mui.Row(k.Context).Wrap().Gap(gapS).GapY(gapXS).AlignItems(mui.Center).Children(func() {
-				kit.Label(k, version, titleStyle, foreground, kit.Breakable())
-				for _, tag := range tags {
-					kit.Tag(k, tag)
-				}
-			})
-		},
+		}
+		if linked := marks().LinkedTo; linked != "" {
+			if subtitle != "" {
+				subtitle += " · "
+			}
+			subtitle += linked
+		}
+		titleStyle := kit.Type(kit.BodyLarge)
+		if inUse {
+			titleStyle = kit.Emph(kit.BodyLarge)
+		}
+		said := version
+		for _, tag := range tags() {
+			said += ", " + tag.Label
+		}
+		return kit.ListItemSpec{
+			ID: "iv:" + version, Title: version, Name: said, Subtitle: subtitle, Position: position(), Trailing: trailing,
+			// The menu alone stays beside the version; the buttons that use it go under it where there is no room beside.
+			Wrap: a.itemWraps() && !inUse && !busy(),
+			// The version in use alone has a mark: the same on every other row would
+			// say nothing of them.
+			Leading: func(func() kit.Color) {
+				mui.Show(current, func() {
+					kit.Icon(k, "current", 24, cs.Primary, 1)
+				}, func() {
+					mui.Box().Style(s.Width(24), s.Height(24), s.NoShrink(true))
+				})
+			},
+			TitleWidget: func(foreground func() kit.Color) {
+				titleWithTags(k, func() string { return version }, titleStyle, foreground, tags)
+			},
+		}
 	})
 }
 
-// availableVersionRow is a version that can be installed. source names the
-// distribution it is of, for a search that lists several.
-func (a *App) availableVersionRow(k kit.Ctx, sdk string, version core.AvailableVersion, source string, installed bool, position kit.Position) mui.Element {
-	task := a.model().Tasks.ActiveTask(vfox.OperationInstall, sdk, version.Version)
-	if task == nil {
-		task = a.model().Tasks.ActiveTask(vfox.OperationInstallUse, sdk, version.Version)
-	}
-	additions := make([]string, len(version.Additions))
-	for i, addition := range version.Additions {
-		additions[i] = addition.String()
-	}
-	trailing := func() {
-		switch {
-		case task != nil:
-			a.installProgress(k, task)
-		case installed:
-			kit.Button(k, kit.ButtonSpec{ID: "installed", Kind: kit.TextButton, Icon: "check", Label: a.T("versionInstalled"), Disabled: true})
-		default:
-			installAndUse := func() {
-				command, err := a.model().Cli.InstallWithOptions(sdk, version.Version, vfox.InstallOptions{Use: true})
-				if err != nil {
-					a.notify(describeError(err))
-					return
-				}
-				a.run(command, nil)
-			}
-			kit.SplitButton(k, kit.SplitButtonSpec{
-				ID: "install", Label: a.T("versionInstall"), Icon: "install", MenuTooltip: a.T("versionInstallOptions"),
-				OnClick: func() { a.run(a.model().Cli.Install(sdk, version.Version)) },
-				Items:   []kit.MenuItem{{Label: a.T("versionInstallUse"), Icon: "check", OnClick: installAndUse}},
-			})
+// availableVersionRow is a version that can be installed, which version gives as it changes; the row says the distribution
+// that it is of, for a search that lists several.
+func (a *App) availableVersionRow(k kit.Ctx, d *detailState, version func() core.AvailableVersion, position func() kit.Position) mui.Element {
+	name, model := d.name, d.model
+	first := mui.Untrack(version)
+	task := func() *taskView {
+		v := version().Version
+		if task := a.activeTask(model.ID(), vfox.OperationInstall, name, v); task != nil {
+			return task
 		}
+		return a.activeTask(model.ID(), vfox.OperationInstallUse, name, v)
 	}
-	return kit.ListItem(k, kit.ListItemSpec{
-		ID: availableKey(version), Position: position, Wrap: a.itemWraps(), Padding: []float32{gapS, gapL}, Trailing: trailing,
-		Name: version.Version, Subtitle: strings.Join(additions, " · "),
-		TitleWidget: func(foreground mui.Color) {
-			mui.Row(k.Context).Wrap().Gap(gapS).Children(func() {
-				kit.Label(k, version.Version, kit.Type(kit.BodyLarge), foreground, kit.Breakable())
-				if source != "" {
-					kit.Tag(k, kit.TagSpec{Label: source})
+	installed := func() bool { return a.installedSet(d)[version().Version] }
+	source := func() string {
+		view := d.view.Get()
+		if !a.searchesEverything(d) || !view.HasProfile {
+			return ""
+		}
+		if parts, ok := view.Profile.Describe(version().Version); ok {
+			return a.text(parts.Source)
+		}
+		return ""
+	}
+	type state int
+	const (
+		installable state = iota
+		installing
+		present
+	)
+	trailing := func() {
+		mui.DynamicOn(func() state {
+			switch {
+			case task() != nil:
+				return installing
+			case installed():
+				return present
+			}
+			return installable
+		}, func(now state) {
+			switch now {
+			case installing:
+				a.installProgress(k, func() taskView {
+					if t := task(); t != nil {
+						return *t
+					}
+					return taskView{}
+				})
+			case present:
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{ID: "installed", Kind: kit.TextButton, Icon: "check", Label: a.T("versionInstalled"), Disabled: true}
+				})
+			default:
+				installAndUse := func() {
+					command, err := model.Cli.InstallWithOptions(name, version().Version, vfox.InstallOptions{Use: true})
+					if err != nil {
+						a.notify(describeError(err))
+						return
+					}
+					a.runIn(model, command, nil)
 				}
-				if version.HasNote {
-					kit.Tag(k, kit.TagSpec{Label: version.Note, Emphasized: true})
-				}
-			})
-		},
+				kit.SplitButton(k, func() kit.SplitButtonSpec {
+					return kit.SplitButtonSpec{
+						ID: "install", Label: a.T("versionInstall"), Icon: "install", MenuTooltip: a.T("versionInstallOptions"),
+						OnClick: func() { a.queueIn(model)(model.Cli.Install(name, version().Version)) },
+						Items:   []kit.MenuItem{{Label: a.T("versionInstallUse"), Icon: "check", OnClick: installAndUse}},
+					}
+				})
+			}
+		})
+	}
+	return kit.ListItem(k, func() kit.ListItemSpec {
+		now := version()
+		additions := make([]string, len(now.Additions))
+		for i, addition := range now.Additions {
+			additions[i] = addition.String()
+		}
+		return kit.ListItemSpec{
+			ID: availableKey(first), Position: position(), Wrap: a.itemWraps(), Padding: []float32{gapS, gapL}, Trailing: trailing,
+			Name: now.Version, Subtitle: strings.Join(additions, " · "),
+			TitleWidget: func(foreground func() kit.Color) {
+				titleWithTags(k, func() string { return version().Version }, kit.Type(kit.BodyLarge), foreground, func() []kit.TagSpec {
+					var tags []kit.TagSpec
+					if from := source(); from != "" {
+						tags = append(tags, kit.TagSpec{Label: from})
+					}
+					if v := version(); v.HasNote {
+						tags = append(tags, kit.TagSpec{Label: v.Note, Emphasized: true})
+					}
+					return tags
+				})
+			},
+		}
 	})
 }
 
 // installProgress shows how far an installation has come, with a button that
-// cancels it.
-func (a *App) installProgress(k kit.Ctx, task *state.VfoxTask) {
-	cs := k.Colors()
-	progress, hasProgress := task.Progress()
-	status := a.T("taskStatusRunning")
-	if task.Status() == state.TaskQueued {
-		status = a.T("taskStatusQueued")
-	}
-	if hasProgress {
-		status = a.T("taskDownloading", "percent", int(math.Round(progress*100)))
-	}
-	mui.Row(k.Context).Width(220).Shrink(0).Children(func() {
-		mui.Column(k.Context).Grow(1).Shrink(1).Gap(gapXS).Children(func() {
-			kit.WavyProgress(k, kit.WavySpec{ID: "progress", Value: progress, Indeterminate: !hasProgress, Label: a.taskTitle(task.Command)})
-			kit.Label(k, status, kit.Type(kit.LabelSmall), cs.OnSurfaceVariant)
-		})
-		kit.IconButton(k, kit.IconButtonSpec{
-			ID: "cancel", Icon: "cancel", Tooltip: a.T("actionCancel"), OnClick: func() { a.workspace.Tasks.Cancel(task) },
-		})
+// cancels it, as the rows of the tools of a project and the phone show it
+// (pages.TaskProgress). It follows the task.
+func (a *App) installProgress(k kit.Ctx, task func() taskView) {
+	pages.TaskProgress(k, a.T, func() pages.TaskInfo { return a.taskInfo(task()) }, func() {
+		if t := task(); t.Task != nil {
+			a.workspace.Tasks.Cancel(t.Task)
+		}
 	})
 }
 
-func (a *App) confirmUninstall(sdk core.InstalledSdk, version string, current bool) {
-	body := a.T("versionUninstallBody")
+func (a *App) confirmUninstall(d *detailState, version string, current bool) {
+	name, model := d.name, d.model
+	body := a.says("versionUninstallBody")
 	if current {
-		body = a.T("versionUninstallCurrentBody")
+		body = a.says("versionUninstallCurrentBody")
 	}
 	a.confirm("uninstall", confirmation{
-		Title: a.T("versionUninstallTitle", "name", sdk.Name, "version", version), Body: body,
-		ConfirmLabel: a.T("versionUninstall"), Icon: "uninstall", Destructive: true,
-		OnConfirm: func() { a.run(a.model().Cli.Uninstall(sdk.Name, version)) },
+		Title: a.says("versionUninstallTitle", "name", name, "version", version), Body: body,
+		ConfirmLabel: a.says("versionUninstall"), Icon: "uninstall", Destructive: true,
+		OnConfirm: func() { a.queueIn(model)(model.Cli.Uninstall(name, version)) },
 	})
 }
 
 // copyInstallPath puts the directory a version is installed in on the clipboard.
-func (a *App) copyInstallPath(name, version string) {
-	cli := a.model().Cli
+func (a *App) copyInstallPath(model *state.EnvModel, name, version string) {
+	cli := model.Cli
 	go func() {
 		path, found, err := cli.InstallPath(name, version)
 		a.post(func() {

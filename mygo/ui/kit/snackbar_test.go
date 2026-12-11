@@ -17,14 +17,16 @@ package kit
 import (
 	"testing"
 	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // A snack bar stays above what the window shows at its bottom, as high as the window
 // says, and above the navigation bar of a narrow window in any case.
 func TestASnackbarStaysAboveWhatIsAtTheBottomOfTheWindow(t *testing.T) {
-	h := newTested(t, 400, 600, func(c Ctx) {
-		Column(c).Fill().Children(func() {})
-		c.Env.LayoutSnackbars(c)
+	h := newTested(t, 400, 600, func(Ctx) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
 	})
 	bottomOf := func() float32 {
 		t.Helper()
@@ -37,13 +39,13 @@ func TestASnackbarStaysAboveWhatIsAtTheBottomOfTheWindow(t *testing.T) {
 		}
 		return 600 - (box.Y + box.H)
 	}
-	h.env.Compact = true
+	h.env.Compact.Set(true)
 	plain := bottomOf()
-	h.env.SnackbarRoom = 200
+	h.env.SnackbarRoom.Set(200)
 	if above := bottomOf(); above < 208 {
 		t.Errorf("the snack bar is %v dp above the bottom, want more than the room of 200", above)
 	}
-	h.env.SnackbarRoom = 20
+	h.env.SnackbarRoom.Set(20)
 	if above := bottomOf(); above != plain {
 		t.Errorf("a room lower than the navigation bar moves the snack bar from %v to %v", plain, above)
 	}

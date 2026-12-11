@@ -333,14 +333,14 @@ func TestSettingsPath(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix paths; see store_windows_test.go")
 	}
-	if got := settings.SettingsPath(map[string]string{"XDG_CONFIG_HOME": "/x", "HOME": "/h"}, "/fallback"); got != "/x/vfox-plus/settings.json" {
-		t.Errorf("got %q", got)
+	if got, err := settings.SettingsPath(map[string]string{"XDG_CONFIG_HOME": "/x", "HOME": "/h"}, "/fallback"); err != nil || got != "/x/vfox-plus/settings.json" {
+		t.Errorf("got %q %v", got, err)
 	}
-	if got := settings.SettingsPath(map[string]string{"XDG_CONFIG_HOME": "relative", "HOME": "/h"}, "/fallback"); got != "/h/.config/vfox-plus/settings.json" {
-		t.Errorf("got %q", got)
+	if got, err := settings.SettingsPath(map[string]string{"XDG_CONFIG_HOME": "relative", "HOME": "/h"}, "/fallback"); err != nil || got != "/h/.config/vfox-plus/settings.json" {
+		t.Errorf("got %q %v", got, err)
 	}
-	if got := settings.SettingsPath(map[string]string{}, "/fallback"); got != "/fallback/.config/vfox-plus/settings.json" {
-		t.Errorf("got %q", got)
+	if got, err := settings.SettingsPath(map[string]string{}, "/fallback"); err != nil || got != "/fallback/.config/vfox-plus/settings.json" {
+		t.Errorf("got %q %v", got, err)
 	}
 }
 

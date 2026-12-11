@@ -35,6 +35,10 @@ import (
 // SettingsController holds the AppSettings and persists every change.
 type SettingsController struct {
 	Notifier
+	// changing orders the changes, and the load: each is made on the settings that
+	// the one before it left. The change of a caller runs under it, and not under
+	// mu, so that it may read the settings.
+	changing sync.Mutex
 	// saving orders the saves: one waits for the one before it, and writes the
 	// settings that are the latest by then.
 	saving   sync.Mutex
@@ -44,6 +48,9 @@ type SettingsController struct {
 	// changes counts the changes that were made, and saved how many of them the
 	// store holds.
 	changes, saved int
+	// saveErr is why the store does not hold the settings as they are: the error
+	// of the save that was made last, nil once one worked.
+	saveErr error
 }
 
 // NewSettingsController creates a controller on store.
@@ -59,31 +66,81 @@ func (c *SettingsController) Settings() settings.AppSettings {
 	return c.settings
 }
 
-// Load loads the persisted settings.
+// Load loads the persisted settings, which are what the store holds: a save
+// that failed before is no failure of them.
 func (c *SettingsController) Load() {
 	loaded := c.store.Load()
+	c.changing.Lock()
 	c.mu.Lock()
 	c.settings = loaded
+	c.saved, c.saveErr = c.changes, nil
 	c.mu.Unlock()
+	c.changing.Unlock()
 	c.NotifyListeners()
 }
 
 // Update applies change to a copy of the settings and saves the result,
-// unless nothing changed. Changes made at once are saved in order, and the
+// unless nothing changed. Changes made at once are made one after the other,
+// each on the settings that the one before it left, and saved in order, and the
 // store ends up with the latest.
+//
+// change runs while the other changes wait, but not under the lock of the
+// settings: it may read them, with Settings, SaveError or EnvModel.Preference.
+// It may not make a change itself, with Update or EnvModel.UpdatePreference,
+// which would wait for it to end.
+//
+// A change is kept in memory, and used, whether the save works or not. One that
+// fails is logged and kept for SaveError, which whoever tells the person that
+// the settings are saved asks first, and the next save makes up for it. That
+// holds for a change that changes nothing, too: what an earlier save could not
+// write is tried again, as when the person saves once more what they have seen
+// was not saved.
 func (c *SettingsController) Update(change func(settings.AppSettings) settings.AppSettings) {
+	c.changing.Lock()
+	// The settings are replaced whole, never changed in place, so a copy can be
+	// made of them outside mu.
+	updated := change(c.Settings().Clone())
 	c.mu.Lock()
-	updated := change(c.settings.Clone())
 	if updated.Equal(c.settings) {
+		unsaved := c.saved != c.changes
 		c.mu.Unlock()
+		c.changing.Unlock()
+		if unsaved {
+			c.save()
+		}
 		return
 	}
 	c.settings = updated
 	c.changes++
 	c.mu.Unlock()
+	c.changing.Unlock()
 	c.NotifyListeners()
 	c.save()
 }
+
+// SaveError is why the store does not hold the settings as they are now: the
+// error of the save that was made last, nil when it worked or none was needed. A
+// failure does not undo the change, which stays in memory until the application
+// ends or a later save writes it, with those that follow. The listeners are told
+// when it comes and when it goes.
+func (c *SettingsController) SaveError() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.saveErr
+}
+
+// SettingsNotSavedError is a change of the settings that is used, and that the store
+// does not hold (SettingsController.SaveError): it is gone when the application ends.
+type SettingsNotSavedError struct {
+	// Err is why the save failed.
+	Err error
+}
+
+func (e *SettingsNotSavedError) Error() string {
+	return "the settings could not be saved: " + e.Err.Error()
+}
+
+func (e *SettingsNotSavedError) Unwrap() error { return e.Err }
 
 // save has the store hold the latest settings, once the saves before it are done,
 // unless one of them wrote them already. A save that failed is made up for by the
@@ -98,13 +155,22 @@ func (c *SettingsController) save() {
 	if written {
 		return
 	}
-	if err := c.store.Save(latest); err != nil {
+	err := c.store.Save(latest)
+	if err != nil {
 		log.Printf("saving the settings failed: %v", err)
-		return
 	}
 	c.mu.Lock()
-	c.saved = changes
+	if err == nil {
+		c.saved = changes
+	}
+	// What a listener asks, SaveError, is new when a save has failed, and when one works
+	// again.
+	told := err != nil || c.saveErr != nil
+	c.saveErr = err
 	c.mu.Unlock()
+	if told {
+		c.NotifyListeners()
+	}
 }
 
 // VfoxAvailability tells whether vfox can be used:
@@ -161,6 +227,10 @@ type VfoxController struct {
 
 	mu           sync.Mutex
 	availability VfoxAvailability
+	// configurations counts the calls of Configure: a probe that one of them
+	// overtook is made again, of vfox as it runs since.
+	configurations int
+
 	// checks counts the probes that run or wait, and resets the calls of Reset:
 	// what was connected to or probed before the latest of them is not kept.
 	checks        int
@@ -421,6 +491,7 @@ func (c *VfoxController) Configure(preference settings.EnvironmentSettings) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.preference, c.custom, c.checked = preference, custom, false
+		c.configurations++
 		if c.connection != nil {
 			c.launchLocked()
 		} else {
@@ -444,6 +515,7 @@ func (c *VfoxController) Configure(preference settings.EnvironmentSettings) {
 	c.custom = custom
 	c.executable, c.hasExecutable = executable, executable != ""
 	c.checked = false
+	c.configurations++
 	c.mu.Unlock()
 }
 
@@ -494,20 +566,33 @@ func (c *VfoxController) Check() {
 }
 
 // probeAndKeep probes vfox and keeps what it found, unless the controller was
-// reset while it did.
+// reset while it did. A probe that a configuration overtook, such as that of the
+// settings as they are loaded, probed the vfox before it: it is made again, so
+// that what it keeps is of the vfox that runs.
 func (c *VfoxController) probeAndKeep() {
 	c.probing.Lock()
 	defer c.probing.Unlock()
 	c.mu.Lock()
-	resets := c.resets
-	c.mu.Unlock()
-	version, err := c.probe()
-	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.checks--
-	if c.resets != resets {
+	for {
+		resets, configurations := c.resets, c.configurations
+		c.mu.Unlock()
+		version, err := c.probe()
+		c.mu.Lock()
+		if c.resets == resets && c.configurations != configurations {
+			continue
+		}
+		c.checks--
+		if c.resets == resets {
+			c.keepLocked(version, err)
+		}
 		return
 	}
+}
+
+// keepLocked keeps what a probe found: the version of vfox, or why it cannot be
+// used. The caller holds c.mu.
+func (c *VfoxController) keepLocked(version string, err error) {
 	c.cli.SetVersion(version)
 	switch {
 	case err == nil && !vfox.IsSupportedVersion(version):

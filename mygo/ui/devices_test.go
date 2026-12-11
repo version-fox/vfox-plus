@@ -76,7 +76,8 @@ func (ta *testApp) pairDevice(inviter, userAgent string) string {
 		link = made.URL
 	}
 	_, token, _ := strings.Cut(link, "/auth/connect/")
-	request, err := http.NewRequest(http.MethodGet, base+"/auth/connect/"+token, nil)
+	// A POST pairs, as a device does: a GET of the link is a page about it.
+	request, err := http.NewRequest(http.MethodPost, base+"/auth/connect/"+token, nil)
 	if err != nil {
 		ta.t.Fatal(err)
 	}

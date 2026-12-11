@@ -28,7 +28,8 @@ package screens
 import (
 	"context"
 	"errors"
-	"sync"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
@@ -36,59 +37,58 @@ import (
 )
 
 // showDialog opens, as id, a dialog of env about the environment that the phone
-// shows (see kit.Env.ShowDialog). It closes, without its content and its buttons,
-// once the phone shows another environment or computer.
+// shows (see kit.Env.ShowDialog). It closes once the phone shows another environment
+// or computer.
 func (r *Root) showDialog(env *kit.Env, id string, build func(c kit.Ctx, close func()) kit.DialogSpec) {
-	r.showBoundDialog(env, id, r.service.Place, build)
+	r.showBoundDialog(env, id, r.place.Get, build)
 }
 
 // showComputerDialog is showDialog for a dialog about the computer rather than one of
 // its environments, such as the one that chooses the environment: it stays while the
 // phone shows another of them.
 func (r *Root) showComputerDialog(env *kit.Env, id string, build func(c kit.Ctx, close func()) kit.DialogSpec) {
-	r.showBoundDialog(env, id, func() app.Place { return app.Place{Computer: r.service.Place().Computer} }, build)
+	r.showBoundDialog(env, id, func() app.Place { return app.Place{Computer: r.place.Get().Computer} }, build)
 }
 
-// showBoundDialog opens the dialog, which stays while place says what it says now.
+// showBoundDialog opens the dialog, which stays while place, which a binding follows,
+// says what it says now. A dialog that closes so reacts to nothing more: its buttons
+// do not act on what the person did not choose.
 func (r *Root) showBoundDialog(
 	env *kit.Env, id string, place func() app.Place, build func(c kit.Ctx, close func()) kit.DialogSpec,
 ) {
-	at := place()
-	var shown kit.DialogSpec
+	at := ui.Untrack(place)
 	env.ShowDialog(id, func(c kit.Ctx, close func()) kit.DialogSpec {
-		if place() != at {
-			close()
-			// It fades out without its content, which may read the data of another place, and
-			// without its buttons: a press that this frame holds reaches none.
-			return kit.DialogSpec{Icon: shown.Icon, IconError: shown.IconError, Title: shown.Title, MaxWidth: shown.MaxWidth, Tall: shown.Tall}
-		}
-		shown = build(c, close)
-		return shown
+		ui.Watch(func() bool { return place() != at }, func(moved, _ bool) {
+			if moved {
+				close()
+			}
+		})
+		return build(c, close)
 	})
 }
 
 // dialogCall is what a dialog that has the computer do something with what a person
 // typed in it keeps of the call: the dialog stays until the computer accepts the
-// call, which closes it, and says why where it does not, keeping what was typed. The
-// background writes it, and the frames read it on the main thread (poll).
+// call, which closes it, and says why where it does not, keeping what was typed. It
+// is read and written on the main thread: what the call ends with is posted there.
 type dialogCall struct {
-	mu        sync.Mutex
-	busy      bool
-	problem   string
-	done      bool
-	dismissed bool
-	// gone is set once the dialog has closed, so that a refusal is said elsewhere.
-	gone bool
-}
-
-// dialogCallState is a copy of a dialogCall, which one frame reads.
-type dialogCallState struct {
-	busy bool
-	// problem is why the last call did not do what was asked, "" for none.
-	problem string
-	// done says that the computer accepted the call, and dismissed that the
+	// busy says that a call runs, and problem is why the last call did not do what was
+	// asked, "" for none.
+	busy    *ui.Signal[bool]
+	problem *ui.Signal[string]
+	// done says that the computer accepted the last call, and dismissed that the
 	// connection to it ended: either closes the dialog.
 	done, dismissed bool
+	// gone is set once the dialog has closed, so that a refusal is said elsewhere.
+	gone bool
+	// close closes the dialog, nil until it is made, and ok runs as the computer accepts
+	// the call, if it is set.
+	close, ok func()
+}
+
+// newDialogCall returns the call of a dialog that has asked nothing yet.
+func newDialogCall() *dialogCall {
+	return &dialogCall{busy: ui.NewSignal(false), problem: ui.NewSignal("")}
 }
 
 // errNothingDone ends a call that asked nothing of the computer after all, as when
@@ -97,85 +97,89 @@ var errNothingDone = errors.New("nothing was asked of the computer")
 
 // submit has the computer do what a dialog asks, with call in the background, once at
 // a time: the dialog waits for the answer (see dialogCall). The refusal of a call whose
-// dialog was closed meanwhile is said in a snack bar.
+// dialog was closed meanwhile is said in a snack bar. It is called on the main thread.
 func (r *Root) submit(form *dialogCall, call func(ctx context.Context) error) {
 	if !form.begin() {
 		return
 	}
 	r.Do(func(ctx context.Context) error {
-		said, notice := form.end(call(ctx))
-		if said != "" {
-			r.say(said)
-		}
-		r.invalidate()
-		return notice
+		err := call(ctx)
+		r.later(func() {
+			if said, _ := form.end(err); said != "" {
+				r.env.ShowSnackbar(kit.Snack{Text: said})
+			}
+		})
+		return dismissing(err)
 	}, "")
 }
 
-// submitTask is submit for a dialog that queues a task.
+// submitTask is submit for a dialog that queues a task, which goes where the dialog was opened,
+// and nowhere once the phone shows another place.
 func (r *Root) submitTask(form *dialogCall, request remote.TaskRequest) {
+	place := r.service.Place()
 	r.submit(form, func(ctx context.Context) error {
-		_, err := r.service.StartTask(ctx, request)
+		_, err := r.service.StartTaskAt(ctx, place, request)
 		return err
 	})
 }
 
 // begin starts a call, and reports false, changing nothing, when one runs already.
 func (f *dialogCall) begin() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.busy {
+	if f.busy.Peek() {
 		return false
 	}
-	f.busy, f.problem = true, ""
+	f.busy.Set(true)
+	f.problem.Set("")
 	return true
+}
+
+// dismissing is the error of a call that ended the connection to the computer, which is
+// shown as a notice of the service, and nil for the others, which the dialog says.
+func dismissing(err error) error {
+	if kind := app.KindOf(err); kind == app.KindUnpaired || kind == app.KindCertificateChanged {
+		return err
+	}
+	return nil
 }
 
 // end ends the call that err is the result of. A call that failed is said in the
 // dialog, or where the dialog is gone, returned in said; except when the connection to
 // the computer ended: then the dialog goes, and the error is returned as notice, to be
-// shown as the service's. A call that the app's suspension cancelled says nothing.
+// shown as the service's. A call that the app's suspension cancelled says nothing. A
+// call that was accepted closes the dialog.
 func (f *dialogCall) end(err error) (said string, notice error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.busy = false
+	f.busy.Set(false)
+	defer func() {
+		if (f.done || f.dismissed) && f.close != nil {
+			f.close()
+		}
+	}()
 	switch {
 	case err == nil:
 		f.done = true
+		if f.ok != nil {
+			f.ok()
+		}
 		return "", nil
 	case errors.Is(err, errNothingDone), app.KindOf(err) == app.KindCanceled:
 		return "", nil
-	case app.KindOf(err) == app.KindUnpaired, app.KindOf(err) == app.KindCertificateChanged:
+	case dismissing(err) != nil:
 		f.dismissed = true
 		return "", err
 	}
 	if f.gone {
-		return sdkErrorText(err), nil
+		return sdkErrorTextBy(once, err), nil
 	}
-	f.problem = sdkErrorText(err)
+	f.problem.Set(sdkErrorTextBy(once, err))
 	return "", nil
 }
 
 // edited forgets why the last call failed, once what is typed changes.
 func (f *dialogCall) edited() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.problem = ""
+	f.problem.Set("")
 }
 
 // leave tells the call that its dialog is closing; it is the dialog's OnClose.
 func (f *dialogCall) leave() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.gone = true
-}
-
-// poll returns the state of the call, and forgets the outcome that it reports once:
-// a call that worked closes its dialog one time.
-func (f *dialogCall) poll() dialogCallState {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	state := dialogCallState{busy: f.busy, problem: f.problem, done: f.done, dismissed: f.dismissed}
-	f.done, f.dismissed = false, false
-	return state
 }

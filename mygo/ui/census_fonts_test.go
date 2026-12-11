@@ -25,6 +25,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -156,7 +157,8 @@ func measureSystemFamilies(t *testing.T) systemFamilies {
 	var system systemFamilies
 	measured := false
 	list := mui.FontFamilies()
-	tester := mui.NewTester(func(c *mui.Context) {
+	tester := mui.NewTester(func() {
+		c := mui.Current()
 		if measured {
 			return
 		}
@@ -164,7 +166,7 @@ func measureSystemFamilies(t *testing.T) systemFamilies {
 		measure := func(name string, monospaced bool) measuredFamily {
 			f := measuredFamily{name: name, monospaced: monospaced}
 			for i, probe := range familyProbes {
-				f.widths[i], _ = c.MeasureText(0, mui.Span{Text: probe, Font: name, Size: 14, Weight: 400})
+				f.widths[i] = c.ShapeText(probe, s.Of(s.Font(name), s.FontSize(14), s.FontWeight(400)), 0).Width
 			}
 			return f
 		}
@@ -175,6 +177,7 @@ func measureSystemFamilies(t *testing.T) systemFamilies {
 		}
 		system.sansSerif = measure("sans-serif", false)
 	}, 400, 100)
+	defer closeTester(t, tester)
 	tester.Frame()
 	if !measured {
 		t.Fatal("the text engine measured nothing")
@@ -250,12 +253,14 @@ func trackingFor(t *testing.T, share float32) float32 {
 	probe := familyProbes[0]
 	var width float32
 	measured := false
-	tester := mui.NewTester(func(c *mui.Context) {
+	tester := mui.NewTester(func() {
+		c := mui.Current()
 		if !measured {
 			measured = true
-			width, _ = c.MeasureText(0, mui.Span{Text: probe, Font: kit.UIFamilies, Size: 14, Weight: 400})
+			width = c.ShapeText(probe, s.Of(s.Font(kit.UIFamilies), s.FontSize(14), s.FontWeight(400)), 0).Width
 		}
 	}, 400, 100)
+	defer closeTester(t, tester)
 	tester.Frame()
 	if !measured || width <= 0 {
 		t.Fatal("the text engine measured nothing")
@@ -353,23 +358,25 @@ func TestTheScreensAreWithinTheBudgetsMeasureWhatTheyDraw(t *testing.T) {
 		}
 	}
 	rows := 1 + len(boxExtras)
-	tester := mui.NewTester(func(c *mui.Context) {
-		mui.Column(c).Padding(8).Gap(4).Children(func() {
+	tester := mui.NewTester(func() {
+		c := mui.Current()
+		mui.Column().Style(s.Padding(8), s.Gap(4)).Children(func() {
 			for _, l := range labels {
-				l.measured, _ = c.MeasureText(0, mui.Span{Text: l.text, Font: l.family, Size: l.size, Weight: l.weight})
-				mui.Row(c).Height(rowHeight).Children(func() {
-					mui.Text(c, l.text).Font(l.family).FontSize(l.size).FontWeight(l.weight).SingleLine().
+				l.measured = c.ShapeText(l.text, s.Of(s.Font(l.family), s.FontSize(l.size), s.FontWeight(s.Weight(l.weight))), 0).Width
+				mui.Row().Style(s.Height(rowHeight)).Children(func() {
+					mui.Text(l.text).Style(s.Font(l.family), s.FontSize(l.size), s.FontWeight(s.Weight(l.weight)), s.SingleLine(true)).
 						DrawOver(func(_ *mui.Painter, r mui.Rect) { l.free = r })
 				})
 				for i, extra := range boxExtras {
-					mui.Row(c).Height(rowHeight).Children(func() {
-						mui.Text(c, l.text).Font(l.family).FontSize(l.size).FontWeight(l.weight).SingleLine().Width(l.measured + extra).
+					mui.Row().Style(s.Height(rowHeight)).Children(func() {
+						mui.Text(l.text).Style(s.Font(l.family), s.FontSize(l.size), s.FontWeight(s.Weight(l.weight)), s.SingleLine(true), s.Width(l.measured+extra)).
 							DrawOver(func(_ *mui.Painter, r mui.Rect) { l.boxed[i] = r })
 					})
 				}
 			}
 		})
-	}, 240, (rowHeight+4)*rows*len(labels)+16)
+	}, 240, float32((rowHeight+4)*rows*len(labels)+16))
+	defer closeTester(t, tester)
 	tester.Frame()
 	img := tester.Image()
 	// ink is the picture of the row that a rect is in: as wide as the label may be, and as high as the row.

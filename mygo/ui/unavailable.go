@@ -15,6 +15,9 @@
 package ui
 
 import (
+	s "github.com/egoist/mygo/style"
+	mui "github.com/egoist/mygo/ui"
+
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -29,56 +32,64 @@ func (a *App) unavailablePage(k kit.Ctx) {
 		a.remoteUnavailablePage(k, model)
 		return
 	}
+	vfox := a.mirror.env(model).vfox
 	kit.Pane(k, func() {
-		vfoxController := model.Vfox
-		switch vfoxController.Availability() {
-		case state.VfoxNotFound, state.VfoxBroken:
-			missing := vfoxController.Availability() == state.VfoxNotFound
-			executable, ok := vfoxController.Executable()
-			if !ok {
-				executable = "vfox"
-			}
-			message := kit.StatusSpec{
-				Icon: "notFound", Shape: shapes.ShapeClover4, Title: a.T("vfoxMissingTitle"), Body: a.T("vfoxMissingBody"),
-			}
-			if !missing {
-				message = kit.StatusSpec{
-					Icon: "warning", Shape: shapes.ShapeSoftBurst, IsError: true, Title: a.T("vfoxBrokenTitle"),
-					Body: a.T("vfoxBrokenBody", "path", executable),
-				}
-			}
-			message.Actions = []func(){
+		mui.Show(func() bool {
+			availability := vfox.Get().Availability
+			return availability == state.VfoxNotFound || availability == state.VfoxBroken
+		}, func() {
+			actions := []func(){
 				func() { a.installButton(k, model, kit.FilledButton) },
 				func() {
-					kit.Button(k, kit.ButtonSpec{
-						ID: "locate", Kind: kit.TonalButton, Icon: "folder", Label: a.T("vfoxLocate"), OnClick: a.locateVfox,
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "locate", Kind: kit.TonalButton, Icon: "folder", Label: a.T("vfoxLocate"), OnClick: a.locateVfox}
 					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{
-						ID: "retry", Kind: kit.OutlinedButton, Icon: "retry", Label: a.T("actionRetry"),
-						OnClick: func() { go model.Vfox.Apply(model.Preference()) },
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "retry", Kind: kit.OutlinedButton, Icon: "retry", Label: a.T("actionRetry"),
+							OnClick: func() { go model.Vfox.Apply(model.Preference()) },
+						}
 					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{
-						ID: "guide", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("vfoxInstallGuide"),
-						OnClick: func() { a.openURL(linkVfoxInstall) },
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "guide", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("vfoxInstallGuide"),
+							OnClick: func() { a.openURL(linkVfoxInstall) },
+						}
 					})
 				},
 			}
-			kit.StatusMessage(k, message)
-		default:
-			a.loadingView(k, a.T("vfoxCheckingTitle"))
-		}
-	}).Grow(1)
+			kit.StatusMessage(k, func() kit.StatusSpec {
+				v := vfox.Get()
+				if v.Availability == state.VfoxNotFound {
+					return kit.StatusSpec{
+						Icon: "notFound", Shape: shapes.ShapeClover4, Title: a.T("vfoxMissingTitle"), Body: a.T("vfoxMissingBody"),
+						Actions: actions,
+					}
+				}
+				executable := v.Executable
+				if !v.HasExecutable {
+					executable = "vfox"
+				}
+				return kit.StatusSpec{
+					Icon: "warning", Shape: shapes.ShapeSoftBurst, IsError: true, Title: a.T("vfoxBrokenTitle"),
+					Body: a.T("vfoxBrokenBody", "path", executable), Actions: actions,
+				}
+			})
+		}, func() {
+			a.loadingView(k, func() string { return a.T("vfoxCheckingTitle") })
+		})
+	}).Style(s.Grow(1))
 }
 
 // locateVfox lets the user show where vfox is on the machine of the application.
 func (a *App) locateVfox() {
 	model := a.workspace.Local
 	a.choose(chooseOptions{Title: a.T("vfoxLocate"), Initial: "/usr/local/bin"}, func(path string) {
-		model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		a.updatePreference(model, func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
 			current.VfoxExecutable = path
 			return current
 		})

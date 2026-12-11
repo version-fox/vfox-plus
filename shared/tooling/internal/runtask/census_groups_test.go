@@ -26,14 +26,58 @@ package runtask
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
 
+// uiTests are the names of the top-level tests of mygo/ui, read from its test files, whatever their build tags are.
+func uiTests(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(repositoryRoot, "mygo", "ui", "*_test.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("the test files of mygo/ui: %v, %v", files, err)
+	}
+	var names []string
+	for _, file := range files {
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, declaration := range parsed.Decls {
+			if function, ok := declaration.(*ast.FuncDecl); ok && function.Recv == nil && strings.HasPrefix(function.Name.Name, "Test") {
+				names = append(names, function.Name.Name)
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// A group of the census runs tests of mygo/ui, as `go test -run` takes the pattern, and a pattern that matches none passes without
+// a screen: renaming TestTheScreensAreWithinTheBudgets would leave `vfxtool sandbox census` and the jobs of the census green without
+// one. The names are read from the test files, so that a rename that the groups do not follow is what fails.
+func TestEveryGroupOfTheCensusNamesTestsThatExist(t *testing.T) {
+	tests := uiTests(t)
+	for _, group := range CensusGroups {
+		top, _, _ := strings.Cut(censusTests[group], "/")
+		for _, alternative := range strings.Split(top, "|") {
+			pattern := regexp.MustCompile(alternative)
+			if !slices.ContainsFunc(tests, pattern.MatchString) {
+				t.Errorf("the group %s runs %q, which matches no test of mygo/ui: it would pass without a screen", group, alternative)
+			}
+		}
+	}
+}
+
 // TestTheCensusGroupsTakeEachScreenOnce holds the groups of the census to the tests of the census: each top-level test is in some
 // group, and each window of the sweep (its scales, in English and in Chinese) is in exactly one of the two groups that take the sweep.
-// A group that matched nothing would pass without a screen, so a rename of a test that is not here fails it.
+// The tests of the census are those of mygo/ui whose names begin with TestTheScreensAreWithinTheBudgets, which are read from its files.
 func TestTheCensusGroupsTakeEachScreenOnce(t *testing.T) {
 	// The patterns are matched as go test matches -run: the part before the slash against the top-level test, the part after it
 	// against the subtest, and a pattern without a part after the slash takes every subtest of the test.
@@ -61,15 +105,24 @@ func TestTheCensusGroupsTakeEachScreenOnce(t *testing.T) {
 		}
 		return groups
 	}
-	for _, name := range []string{
-		"TestTheScreensAreWithinTheBudgets",
-		"TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses",
-		"TestTheScreensAreWithinTheBudgetsInATextThatIsWider",
-		"TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas",
-	} {
+	// Two of the tests of the family are no test of a whole group: the sweep, of which a group takes the windows, as below, and the test of the
+	// measuring of the text, which draws no screen of the census.
+	notAGroup := map[string]bool{
+		"TestTheScreensAreWithinTheBudgetsAtEverySizeOfText":   true,
+		"TestTheScreensAreWithinTheBudgetsMeasureWhatTheyDraw": true,
+	}
+	taken := 0
+	for _, name := range uiTests(t) {
+		if !strings.HasPrefix(name, "TestTheScreensAreWithinTheBudgets") || notAGroup[name] {
+			continue
+		}
+		taken++
 		if len(groupsOf(name)) == 0 {
 			t.Errorf("no group of the census takes %s", name)
 		}
+	}
+	if taken < 4 {
+		t.Errorf("%d tests of the census are in mygo/ui, where the groups take four: has the prefix of their names changed?", taken)
 	}
 	for _, window := range []string{"narrow", "compact", "medium", "wide"} {
 		for _, scale := range []int{115, 130, 150, 175} {

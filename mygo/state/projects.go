@@ -19,6 +19,7 @@
 package state
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -27,6 +28,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
@@ -127,6 +129,67 @@ type ProjectsController struct {
 
 	mu        sync.Mutex
 	resources map[string]*AsyncResource[Project]
+	// forgotten are the projects that were removed lately, the newest last, which a device may add again (Forgotten).
+	forgotten []forgottenProject
+}
+
+// maxForgotten is how many removed projects a controller remembers, and forgottenFor for how long: the undo of a removal is a
+// matter of moments, and what is remembered is only a folder that the person had added themselves.
+const (
+	maxForgotten = 20
+	forgottenFor = 10 * time.Minute
+)
+
+// forgottenProject is a project that was removed, and when.
+type forgottenProject struct {
+	folder string
+	at     time.Time
+}
+
+// now is the time of the clock of the workspace, which tests set: that of the wall clock, without the reading of the
+// monotonic clock that time.Now has. Go compares two times by that reading where both have one, and the monotonic clock of
+// Linux and macOS stops while the computer sleeps: the ten minutes of a removal would last as long again as the computer
+// slept (see pair.Registry.now).
+func (c *ProjectsController) now() time.Time {
+	now := time.Now
+	if clock := c.model.workspace.options.Clock; clock != nil {
+		now = clock
+	}
+	return now().Round(0)
+}
+
+// Forgotten returns the folder of the project that was removed lately (within ten minutes, the last twenty) that folder names,
+// as the controller holds it, and false for any other: a device that undoes a removal adds it again, which no other folder that
+// it names may be, as it adds the folders that the computer suggests and these only. A project that is listed again is forgotten
+// no more.
+func (c *ProjectsController) Forgotten(folder string) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	c.forgotten = slices.DeleteFunc(c.forgotten, func(f forgottenProject) bool { return now.Sub(f.at) > forgottenFor })
+	i := slices.IndexFunc(c.forgotten, func(f forgottenProject) bool { return f.folder == folder })
+	if i < 0 {
+		return "", false
+	}
+	return c.forgotten[i].folder, true
+}
+
+// forget remembers that the project in folder was removed, so that its removal can be undone.
+func (c *ProjectsController) forget(folder string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.forgotten = slices.DeleteFunc(c.forgotten, func(f forgottenProject) bool { return f.folder == folder })
+	c.forgotten = append(c.forgotten, forgottenProject{folder: folder, at: c.now()})
+	if extra := len(c.forgotten) - maxForgotten; extra > 0 {
+		c.forgotten = slices.Clone(c.forgotten[extra:])
+	}
+}
+
+// remembered forgets that the project in folder was removed, as it is listed again.
+func (c *ProjectsController) remembered(folder string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.forgotten = slices.DeleteFunc(c.forgotten, func(f forgottenProject) bool { return f.folder == folder })
 }
 
 func newProjectsController(model *EnvModel) *ProjectsController {
@@ -208,6 +271,7 @@ func (c *ProjectsController) Find(folder string) (string, error) {
 // Keep adds the folder that Find returned to the projects, unless it is one of
 // them.
 func (c *ProjectsController) Keep(folder string) {
+	c.remembered(folder)
 	if slices.ContainsFunc(c.List(), func(ref ProjectRef) bool { return ref.Path == folder }) {
 		return
 	}
@@ -241,25 +305,36 @@ func cleanFolder(goos, folder string) (string, error) {
 
 // Remove forgets the project in folder that the user added; its files stay.
 func (c *ProjectsController) Remove(folder string) {
+	added := slices.Contains(c.model.Preference().Projects, folder)
 	c.model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
 		current.Projects = slices.DeleteFunc(current.Projects, func(p string) bool { return p == folder })
 		return current
 	})
+	if added {
+		// What was removed may be put back for a while: the undo of a removal never asks.
+		c.forget(folder)
+	}
 	c.mu.Lock()
+	resource := c.resources[folder]
 	delete(c.resources, folder)
 	c.mu.Unlock()
+	if resource != nil {
+		// What vfox is asked about it is not wanted any more.
+		resource.Dispose()
+	}
 	c.NotifyListeners()
 }
 
 // Status is what vfox says of the project in folder, which loads when it is asked
-// for and again when a task of the environment finishes.
+// for and again when a task of the environment finishes. A load that a newer one
+// replaces ends what it asked vfox, as does one that is dropped.
 func (c *ProjectsController) Status(folder string) *AsyncResource[Project] {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if resource, ok := c.resources[folder]; ok {
 		return resource
 	}
-	resource := NewAsyncResource(func() (Project, error) { return c.read(folder) })
+	resource := NewAsyncResourceContext(func(ctx context.Context) (Project, error) { return c.read(ctx, folder) })
 	resource.AddListener(c.NotifyListeners)
 	c.resources[folder] = resource
 	return resource
@@ -280,8 +355,8 @@ func (c *ProjectsController) Ensure(folder string) (*AsyncResource[Project], <-c
 	return resource, resource.EnsureLoaded()
 }
 
-// read asks vfox about the project in folder.
-func (c *ProjectsController) read(folder string) (Project, error) {
+// read asks vfox about the project in folder, until ctx is done.
+func (c *ProjectsController) read(ctx context.Context, folder string) (Project, error) {
 	project := Project{Path: folder}
 	files, _, err := c.model.Vfox.Machine()
 	if err != nil {
@@ -302,11 +377,12 @@ func (c *ProjectsController) read(folder string) (Project, error) {
 	if err != nil || len(requirements) == 0 {
 		return project, err
 	}
-	installed, err := c.model.Cli.InstalledSdks()
+	cli := c.model.Cli.WithContext(ctx)
+	installed, err := cli.InstalledSdks()
 	if err != nil {
 		return project, err
 	}
-	current, err := c.model.Cli.CurrentIn(folder)
+	current, err := cli.CurrentIn(folder)
 	if err != nil {
 		return project, err
 	}
@@ -352,7 +428,7 @@ func candidates(sdk core.InstalledSdk, required string) []string {
 // the tasks, and an error says which versions vfox cannot be asked for, such as
 // one that is a path.
 func (c *ProjectsController) InstallMissing(folder string) ([]*VfoxTask, error) {
-	project, err := c.read(folder)
+	project, err := c.read(context.Background(), folder)
 	if err != nil {
 		return nil, err
 	}

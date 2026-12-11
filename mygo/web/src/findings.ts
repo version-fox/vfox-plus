@@ -21,54 +21,15 @@ import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { confirmDlg, copyText, type Finding, type RunRequest } from "./api";
 import { loadDoctor } from "./data";
-import { t, tf, type Key } from "./i18n";
+import { findingSubject, findingTitle, severityText } from "./finding-text";
+import { t, tf } from "./i18n";
 import { openSheet } from "./overlay";
 import { state } from "./state";
 import { runTask } from "./tasks";
-import { avatar, groupHeader, icon } from "./ui";
+import { groupHeader, icon } from "./ui";
 
-// The findings of vfox that the page names in a few words of its own; the message of vfox is in their details.
-const TITLES: Record<string, Key> = {
-  "sdk.drift": "findingTitleDrift",
-  "sdk.no-receipt": "findingTitleNoReceipt",
-  "sdk.fingerprint-failed": "findingTitleFingerprint",
-  "sdk.link-dangling": "findingTitleDangling",
-  "sdk.payload-empty": "findingTitleEmpty",
-  "sdk.envkeys-failed": "findingTitleEnvKeys",
-  "sdk.install-interrupted": "findingTitleInterrupted",
-  "sdk.plugin-missing": "findingTitlePluginMissing",
-  "plugin.incompatible": "findingTitleIncompatible",
-  "alias.dangling": "findingTitleAlias",
-  "path.shadowed": "findingTitleShadowed",
-  "path.unusable": "findingTitleUnusable",
-};
-
-/** What a finding is about: `<plugin>@<version>`, the plugin, or the name of the check where it is about none. */
-export function findingSubject(finding: Finding): string {
-  if (!finding.sdk) return finding.id;
-  return finding.version ? finding.sdk + "@" + finding.version : finding.sdk;
-}
-
-/** What a finding is, in a few words in the language of the page. */
-export function findingTitle(finding: Finding): string {
-  const key = TITLES[finding.id];
-  if (key && (finding.sdk || finding.id === "path.unusable")) return tf(key, { name: findingSubject(finding) });
-  return finding.message || finding.id;
-}
-
-/** How bad a finding is, as vfox ranks it. */
-export function severityText(severity: string): string {
-  switch (severity) {
-    case "error":
-      return t("findingSeverityError");
-    case "warn":
-      return t("findingSeverityWarning");
-    case "info":
-      return t("findingSeverityNotice");
-    default:
-      return severity;
-  }
-}
+// What a finding is, in words, which the navigation and the notices say as well (finding-text.ts).
+export { findingSubject, findingTitle, severityText };
 
 /** The task that does what the application can do about a finding, if it can do anything. */
 export function findingRequest(finding: Finding): RunRequest | null {
@@ -136,18 +97,6 @@ export function changesOf(finding: Finding): { fact: string; was: string; now: s
   return changes;
 }
 
-// A severity of vfox by how bad it is, the worst first (vfox.SeverityRank of the application).
-const RANKS = new Map([["error", 0], ["warn", 1], ["info", 2]]);
-const rank = (finding: Finding) => RANKS.get(finding.severity) ?? RANKS.size;
-
-/**
- * The findings that ask for attention (vfox.DoctorReport.Attention): those that are not ignored, the worst first, and
- * those of one severity in the order of vfox, which is by plugin and version.
- */
-export function attentionFindings(findings: Finding[]): Finding[] {
-  return findings.filter((finding) => !finding.ignored).sort((a, b) => rank(a) - rank(b));
-}
-
 /** The findings that the report of the doctor, once it is read, has about a version. */
 export function versionFindings(sdk: string, version: string): Finding[] {
   return (state.doctor.report?.findings ?? []).filter((f) => f.sdk === sdk && f.version === version && !f.ignored);
@@ -205,20 +154,5 @@ export function commandBox(command: string) {
   return html`<div class="cmdbox">
     <code>${command}</code>
     <button type="button" class="iconbtn sm" aria-label=${t("copy")} title=${t("copy")} @click=${() => copyText(command)}>${icon("content-copy", "sm")}</button>
-  </div>`;
-}
-
-/** A finding as a row of the overview: what it is and how bad, with what puts it right. A press shows its details. */
-export function findingRow(finding: Finding) {
-  const title = findingTitle(finding);
-  const severity = severityText(finding.severity);
-  const action = findingAction(finding);
-  return html`<div class="item linkrow finding" data-finding=${finding.id}>
-    <button type="button" class="rowopen" aria-label=${title + ", " + severity} @click=${() => openFinding(finding)}></button>
-    ${finding.sdk ? avatar(finding.sdk) : html`<span class="lead">${icon("health-and-safety")}</span>`}
-    <span class="grow"><b>${title}</b><span class="muted t-label">${severity}</span></span>
-    ${action
-      ? html`<button type="button" class="btn tonal" data-fix=${finding.sdk} @click=${() => void fixFinding(finding)}>${action.label}</button>`
-      : nothing}
   </div>`;
 }

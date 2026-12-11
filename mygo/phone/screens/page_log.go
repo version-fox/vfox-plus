@@ -15,14 +15,12 @@
 package screens
 
 import (
-	"math"
 	"strconv"
-	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -31,65 +29,90 @@ import (
 // how many lines it left out; the copy button copies what is shown. A task whose
 // complete output the computer did not keep says so.
 func (r *Root) logPage(k kit.Ctx, page app.Page) {
-	cs := k.Colors()
 	id, err := strconv.Atoi(page.Name)
 	if err != nil {
-		kit.StatusMessage(k, kit.StatusSpec{Icon: "error", IsError: true, Title: i18n.Text("errNotFound")})
+		kit.StatusMessage(k, func() kit.StatusSpec {
+			return kit.StatusSpec{Icon: "error", IsError: true, Title: tr("phoneErrNotFound")}
+		})
 		return
 	}
-	res := r.service.TaskLog(id)
-	text, ok := res.Value()
-	switch {
-	case ok:
-		tail, total, shown := logTail(text, logPageLines, logPageBytes)
-		column := ui.Column(k.Context).Fill().Gap(8)
-		scroll := ui.Local(column, "logScroll", func() ui.ScrollState { return ui.ScrollState{} })
-		column.Children(func() {
-			ui.Row(k.Context).Gap(8).Padding(8, 16, 0, 16).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-				if shown < total {
-					note := strings.NewReplacer("{shown}", strconv.Itoa(shown), "{total}", strconv.Itoa(total)).Replace(i18n.Text("taskLogTail"))
-					kit.Label(k, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Lines(2), kit.Breakable()).Grow(1).Shrink(1)
-				} else {
-					ui.Spacer(k.Context).Grow(1)
-				}
-				kit.Button(k, kit.ButtonSpec{
-					ID: "copy", Kind: kit.TonalButton, Label: i18n.Text("taskCopyLog"), Icon: "copy",
-					OnClick: func() {
-						taskCopy(tail)
-						k.Env.ShowSnackbar(kit.Snack{Text: i18n.Text("copied")})
-					},
-				})
-			})
-			if tail == "" {
-				ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-					kit.StatusMessage(k, kit.StatusSpec{Icon: "docs", Title: i18n.Text("taskNoOutput")})
-				})
-				return
-			}
-			// The log follows its end, unless the user has scrolled up from it.
-			if scroll.Y >= scroll.MaxY {
-				scroll.Y = math.MaxFloat32
-			}
-			ui.Scroll(k.Context).TrackScroll(scroll).Grow(1).Shrink(1).Padding(0, 16, 16, 16).Children(func() {
-				kit.Label(k, tail, kit.Type(kit.BodySmall), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
-			})
-		})
-	case res.Phase() == app.Failed:
-		if app.KindOf(res.Err()) == app.KindNotFound {
-			ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-				kit.StatusMessage(k, kit.StatusSpec{Icon: "docs", Title: i18n.Text("taskLogNone")})
-			})
-			return
+	res := r.src.taskLog.use(k, id)
+	// What the page shows: the log, that the computer kept none, why it failed, or that
+	// it loads.
+	const none = partLoading + 1
+	shown := func() int {
+		res := res.Get()
+		part := partOf(res)
+		if part == partFailed && app.KindOf(res.Err()) == app.KindNotFound {
+			return none
 		}
-		ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-			kit.StatusMessage(k, kit.StatusSpec{
-				Icon: "error", IsError: true, Title: i18n.Text("failed"),
-				Body: noticeText(app.KindOf(res.Err())),
+		return part
+	}
+	ui.DynamicOn(shown, func(part int) {
+		switch part {
+		case partReady:
+			r.logShown(k, func() string {
+				text, _ := res.Get().Value()
+				return text
+			})
+		case none:
+			ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+				kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "docs", Title: tr("phoneTaskLogNone")} })
+			})
+		case partFailed:
+			ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+				kit.StatusMessage(k, func() kit.StatusSpec {
+					return kit.StatusSpec{Icon: "error", IsError: true, Title: tr("phoneFailed"), Body: noticeText(app.KindOf(res.Get().Err()))}
+				})
+			})
+		default:
+			ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+				kit.LoadingMessage(k, "", msg("loading"))
+			})
+		}
+	})
+}
+
+// logShown is the log that text gives, which it follows: its newest lines, with how
+// many it leaves out, and the button that copies what it shows.
+func (r *Root) logShown(k kit.Ctx, text func() string) {
+	cs := k.Colors()
+	tail := ui.NewMemo(func() taskOutput {
+		tail, total, shown := logTail(text(), logPageLines, logPageBytes)
+		return taskOutput{output: tail, total: total, shown: shown}
+	})
+	scroll := ui.NewScrollState()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Padding(8, 16, 0, 16), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+			ui.Show(func() bool { t := tail.Get(); return t.shown < t.total }, func() {
+				note := func() string {
+					t := tail.Get()
+					return tr("phoneTaskLogTail", "shown", t.shown, "total", t.total)
+				}
+				kit.Label(k, note, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Lines(2), kit.Breakable()).Style(s.Grow(1), s.Shrink(1))
+			}, func() {
+				ui.Spacer().Style(s.Grow(1))
+			})
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "copy", Kind: kit.TonalButton, Label: tr("phoneTaskCopyLog"), Icon: "copy",
+					OnClick: func() {
+						taskCopy(tail.Peek().output)
+						k.Env.ShowSnackbar(kit.Snack{Text: once("phoneCopied")})
+					},
+				}
 			})
 		})
-	default:
-		ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-			kit.LoadingMessage(k, "", i18n.Text("loading"))
+		ui.Show(func() bool { return tail.Get().output == "" }, func() {
+			ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+				kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "docs", Title: tr("taskNoOutput")} })
+			})
+		}, func() {
+			// The log follows its end, unless the user has scrolled up from it.
+			followEnd(scroll, func() string { return tail.Get().output })
+			ui.ScrollView().TrackScroll(scroll).Style(s.Grow(1), s.Shrink(1), s.Padding(0, 16, 16, 16)).Children(func() {
+				kit.Label(k, func() string { return tail.Get().output }, kit.Type(kit.BodySmall), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable())
+			})
 		})
-	}
+	})
 }

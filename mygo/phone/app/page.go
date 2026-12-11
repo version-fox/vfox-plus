@@ -47,6 +47,9 @@ const (
 	PagePair
 	// PageSystem is the SDKs of the system that vfox does not manage yet.
 	PageSystem
+	// PageNotices is every notice that the computer knows of the chosen environment: what is new, what was marked as read, and
+	// what does not need attention any more.
+	PageNotices
 )
 
 // Page is a page above the tabs.
@@ -71,7 +74,7 @@ func (p Page) valid() bool {
 	switch p.Kind {
 	case PageSDK, PageDownload, PageProject, PageTask, PageLog:
 		return p.Name != ""
-	case PagePlugins, PageTasks, PagePair, PageSystem:
+	case PagePlugins, PageTasks, PagePair, PageSystem, PageNotices:
 		return p.Name == ""
 	}
 	return false
@@ -85,8 +88,8 @@ var segmentEncoding = base64.RawURLEncoding
 
 // Path returns the path of the page, which the history of the window shows:
 // /sdk/<name>, /sdk/<name>/download, /sdk/<name>/download/search/<search>,
-// /plugins, /project/<folder>, /tasks, /tasks/<id>, /tasks/<id>/log, /pair or
-// /system. A name is escaped as one segment of the path, and the folder of a project
+// /plugins, /project/<folder>, /tasks, /tasks/<id>, /tasks/<id>/log, /pair,
+// /system or /notices. A name is escaped as one segment of the path, and the folder of a project
 // and the search are encoded (see segmentEncoding).
 func (p Page) Path() string {
 	switch p.Kind {
@@ -112,6 +115,8 @@ func (p Page) Path() string {
 		return "/pair"
 	case PageSystem:
 		return "/system"
+	case PageNotices:
+		return "/notices"
 	}
 	return RootPath
 }
@@ -132,6 +137,8 @@ func ParsePage(path string) (Page, bool) {
 		return Page{Kind: PagePair}, true
 	case len(segments) == 1 && segments[0] == "system":
 		return Page{Kind: PageSystem}, true
+	case len(segments) == 1 && segments[0] == "notices":
+		return Page{Kind: PageNotices}, true
 	case len(segments) == 2 && segments[0] == "sdk":
 		return named(PageSDK, segments[1])
 	case len(segments) == 3 && segments[0] == "sdk" && segments[2] == "download":

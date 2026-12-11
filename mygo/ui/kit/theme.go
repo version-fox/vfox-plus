@@ -15,6 +15,7 @@
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/ui/mcu"
@@ -22,23 +23,23 @@ import (
 
 // Palette is the colour scheme as colours that mygo draws with.
 type Palette struct {
-	Background, OnBackground                                             ui.Color
-	Surface, SurfaceDim, SurfaceBright                                   ui.Color
-	SurfaceContainerLowest, SurfaceContainerLow, SurfaceContainer        ui.Color
-	SurfaceContainerHigh, SurfaceContainerHighest                        ui.Color
-	OnSurface, OnSurfaceVariant, Outline, OutlineVariant                 ui.Color
-	InverseSurface, InverseOnSurface, InversePrimary                     ui.Color
-	SurfaceVariant, Shadow, Scrim                                        ui.Color
-	Primary, OnPrimary, PrimaryContainer, OnPrimaryContainer             ui.Color
-	PrimaryFixed, PrimaryFixedDim, OnPrimaryFixed, OnPrimaryFixedVariant ui.Color
-	Secondary, OnSecondary, SecondaryContainer, OnSecondaryContainer     ui.Color
-	Tertiary, OnTertiary, TertiaryContainer, OnTertiaryContainer         ui.Color
-	Error, OnError, ErrorContainer, OnErrorContainer                     ui.Color
+	Background, OnBackground                                             s.Color
+	Surface, SurfaceDim, SurfaceBright                                   s.Color
+	SurfaceContainerLowest, SurfaceContainerLow, SurfaceContainer        s.Color
+	SurfaceContainerHigh, SurfaceContainerHighest                        s.Color
+	OnSurface, OnSurfaceVariant, Outline, OutlineVariant                 s.Color
+	InverseSurface, InverseOnSurface, InversePrimary                     s.Color
+	SurfaceVariant, Shadow, Scrim                                        s.Color
+	Primary, OnPrimary, PrimaryContainer, OnPrimaryContainer             s.Color
+	PrimaryFixed, PrimaryFixedDim, OnPrimaryFixed, OnPrimaryFixedVariant s.Color
+	Secondary, OnSecondary, SecondaryContainer, OnSecondaryContainer     s.Color
+	Tertiary, OnTertiary, TertiaryContainer, OnTertiaryContainer         s.Color
+	Error, OnError, ErrorContainer, OnErrorContainer                     s.Color
 }
 
 // ARGB converts a colour of the colour utilities.
-func ARGB(v uint32) ui.Color {
-	return ui.Color{R: uint8(v >> 16 & 0xFF), G: uint8(v >> 8 & 0xFF), B: uint8(v & 0xFF), A: uint8(v >> 24 & 0xFF)}
+func ARGB(v uint32) s.Color {
+	return s.RGBA(uint8(v>>16&0xFF), uint8(v>>8&0xFF), uint8(v&0xFF), float32(v>>24&0xFF)/255)
 }
 
 // PaletteFor generates the palette of the tonal spot scheme of seed.
@@ -75,10 +76,11 @@ func PaletteFor(seed uint32, dark bool) Palette {
 // small ones, about 1.05 in the contrast ratio of WCAG from each to the next, which the phone app keeps; a desktop that wants
 // its panes to stand out of the window and its items out of the panes takes larger ones (Theme.StandApart).
 type Layers struct {
-	Window, Pane, Item ui.Color
+	Window, Pane, Item s.Color
 }
 
-// Theme is the look of the interface: colours, type, motion.
+// Theme is the look of the interface: colours, type, motion. A theme is a value that nothing changes once a window shows it:
+// the application makes another, and gives it to the window (Env.SetTheme).
 type Theme struct {
 	// Colors is the colour scheme.
 	Colors Palette
@@ -88,20 +90,17 @@ type Theme struct {
 	Dark bool
 	// Motion holds the springs.
 	Motion MotionScheme
-	// ReducedMotion says that nothing moves: the window shows every value at its
-	// target at once (ui.Context.DisableAnimations), and indeterminate indicators
-	// stop.
+	// ReducedMotion says that nothing moves: the springs of the components and the motion of their transitions take what
+	// they move to its target at once, and indeterminate indicators stop.
 	ReducedMotion bool
 	// MotionRegardless says that the interface moves even while the desktop asks
 	// for less motion (MoveRegardless).
 	MotionRegardless bool
 	// Transitions says that a view gives way to another one, that a section opens
-	// and that a check mark grows with a transition. The toolkit (egoist/mygo 0.8
-	// and later) draws the children of a transition in a layer of their own and
-	// composites it as a full-window image in every frame, and the memory of the
-	// layers stays allocated after the transition (docs/en/dev/memory.md). So the
-	// desktop has none, and NewTheme sets this to false; the springs of what moves
-	// are not transitions and stay.
+	// and that a check mark grows with a transition. The toolkit draws the children
+	// of a transition in a layer of its own and composites it as a full-window image
+	// in every frame (docs/en/dev/memory.md). So the desktop has none, and NewTheme
+	// sets this to false; the springs of what moves are not transitions and stay.
 	Transitions bool
 	// TextScale is how many times larger than usual the desktop wants text.
 	TextScale float32
@@ -149,9 +148,12 @@ func (t *Theme) Still(desktopAsks bool) bool {
 }
 
 // UI is the theme of mygo's own widgets, the text fields, scroll bars and
-// tooltips, in the colours of the scheme. The interface is built from the
-// components of this package, which colour themselves; this only keeps what
-// mygo draws on its own in step with them.
+// tooltips, in the colours of the scheme, and the theme that mygo's palette
+// tokens (s.Palette) resolve in. The interface is built from the components of
+// this package, which colour themselves; this only keeps what mygo draws on its
+// own in step with them. Each call makes a new theme, which the window takes
+// as a change of its theme: it paints everything again, the drawings of the
+// components with the colours of the new scheme.
 func (t *Theme) UI() *ui.Theme {
 	cs := t.Colors
 	return &ui.Theme{
@@ -162,7 +164,7 @@ func (t *Theme) UI() *ui.Theme {
 		Text:   cs.OnSurface, TextMuted: cs.OnSurfaceVariant,
 		Accent: cs.Primary, AccentHover: cs.Primary, AccentPressed: cs.Primary, AccentText: cs.OnPrimary,
 		Danger: cs.Error, Warning: cs.Tertiary, Success: cs.Primary,
-		Selection: cs.Primary.Alpha(0.3), Focus: cs.Secondary,
+		Selection: cs.Primary.Alpha(0.3), Focus: cs.Secondary, FocusRingWidth: focusRingWidth, FocusRingOffset: focusRingOffset,
 		Inverse: cs.InverseSurface, InverseText: cs.InverseOnSurface,
 		Scrollbar: cs.OnSurfaceVariant.Alpha(0.38), ScrollbarWidth: 8,
 		Radius: 12, Spacing: 4,
@@ -260,17 +262,17 @@ func Emph(role TextRole) TextStyle {
 }
 
 // WithWeight is the style with another weight.
-func (s TextStyle) WithWeight(weight int) TextStyle {
-	s.Weight = weight
-	return s
+func (t TextStyle) WithWeight(weight int) TextStyle {
+	t.Weight = weight
+	return t
 }
 
 // WithSize is the style with another size, which keeps the proportion of the
 // line height.
-func (s TextStyle) WithSize(size float32) TextStyle {
-	s.Line = s.Line * size / s.Size
-	s.Size = size
-	return s
+func (t TextStyle) WithSize(size float32) TextStyle {
+	t.Line = t.Line * size / t.Size
+	t.Size = size
+	return t
 }
 
 // Lerp interpolates between a and b.

@@ -29,7 +29,6 @@ import {
   shownSources,
   sourceCounts,
   sourceLabel,
-  unmanagedCount,
   unreported,
 } from "./outside-model";
 
@@ -143,16 +142,6 @@ describe("the sources of the installs", () => {
     ]);
     // Of all sources, the SDK with commands only has no installs to list.
     expect(bySource(outside, "").map((sdk) => sdk.plugin)).toEqual(["golang", "nodejs"]);
-  });
-});
-
-describe("the SDKs that vfox does not manage yet", () => {
-  it("are the installs that it could link, those of plugins that are not added too", () => {
-    expect(unmanagedCount(system())).toBe(3);
-  });
-  it("are what the plugins find where the computer says no more", () => {
-    expect(unmanagedCount(system({ outside: undefined }))).toBe(1);
-    expect(unmanagedCount(null)).toBe(0);
   });
 });
 

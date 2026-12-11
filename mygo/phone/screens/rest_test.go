@@ -18,8 +18,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // The memory that frames leave in the heap is freed once the window has drawn none for a while, and not while it
@@ -32,7 +30,7 @@ func TestTheMemoryOfTheFramesIsFreedOnceTheWindowRests(t *testing.T) {
 	root := newRoot(t)
 	var freed atomic.Int32
 	root.free = func() { freed.Add(1) }
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	// Frames that build the view, and then, for longer than the delay, only frames that paint.
 	for frame := range 12 {
 		time.Sleep(restDelay / 6)

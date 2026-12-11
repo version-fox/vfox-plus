@@ -19,15 +19,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sync"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/camera"
 	"github.com/egoist/mygo/plugins/imagepicker"
 	"github.com/egoist/mygo/plugins/permissionflow"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -35,8 +34,8 @@ import (
 // pairCamera is the camera that takes the photo of a pairing code, while its preview
 // shows.
 type pairCamera interface {
-	// preview builds the preview in the box that it is built in, which it fills.
-	preview(c *ui.Context)
+	// preview makes the preview in the box that it is made in, which it fills.
+	preview()
 	// TakePhoto takes a photo and returns the path of the file that holds it.
 	TakePhoto(ctx context.Context) (string, error)
 	// Destroy stops the camera and takes its preview away.
@@ -46,215 +45,182 @@ type pairCamera interface {
 // systemCamera is the camera of the phone, which mygo's plugin shows.
 type systemCamera struct{ *camera.Camera }
 
-func (s systemCamera) preview(c *ui.Context) { ui.WebView(c, s.Camera).Fill() }
-
-// pairReading is what the pairing page keeps for reading a pairing code from a photo
-// or from a picture. The page keeps it with ui.Local, so it lasts as long as the page,
-// and its Close releases the camera. The goroutines of the reads set its results under
-// mu, and the page takes them on the main thread at its next frame. The camera and its
-// preview belong to the main thread alone.
-type pairReading struct {
-	mu sync.Mutex
-	// busy is a read in progress: the page starts no other.
-	busy bool
-	// note is the key of the message about the last read, shown under the field, or "".
-	note string
-	// permission is the answer to the request for the camera, which the page takes
-	// once: pairPermissionGranted or pairPermissionDenied.
-	permission int
-	// link is the pairing link that a read found, which the page takes once.
-	link string
-
-	// camOn says that the camera is shown; camera is its preview while it is, and nil
-	// otherwise. built is the build of the view that last showed the page with the
-	// camera (see Root.releaseHiddenCamera). They are main-thread state.
-	camOn  bool
-	camera pairCamera
-	built  uint64
+func (s systemCamera) preview() {
+	ui.WebView(s.Camera).Style(style.Width(style.Fill), style.Height(style.Fill))
 }
 
-// release turns the camera off, and destroys it. It is for the main thread.
+// pairReading is what a pairing page keeps for reading a pairing code from a photo or
+// from a picture, for as long as the page lasts. The reads run in the background, and
+// what they end with is posted to the main thread, where all of it is read and
+// written.
+type pairReading struct {
+	// busy is a read in progress: the page starts no other.
+	busy *ui.Signal[bool]
+	// note is the key of the message about the last read, shown under the field, or "".
+	note *ui.Signal[string]
+	// camOn says that the camera is wanted; camera is it while it is open, and shown
+	// says that it is, which the preview follows.
+	camOn  *ui.Signal[bool]
+	camera pairCamera
+	shown  *ui.Signal[bool]
+}
+
+// idleReading returns the reads of a page that reads nothing yet.
+func idleReading() *pairReading {
+	return &pairReading{busy: ui.NewSignal(false), note: ui.NewSignal(""), camOn: ui.NewSignal(false), shown: ui.NewSignal(false)}
+}
+
+// release turns the camera off, and destroys it.
 func (p *pairReading) release() {
-	p.camOn = false
+	p.camOn.Set(false)
 	if p.camera != nil {
 		p.camera.Destroy()
 		p.camera = nil
 	}
+	p.shown.Set(false)
 }
 
-// Close releases the camera of a page that goes: mygo only hides a view that is no
-// longer drawn, and the camera of Android stays bound until it is destroyed. mygo
-// closes the values of ui.Local that are an io.Closer, on the main thread.
+// Close releases the camera of a page that goes: the camera of Android stays bound
+// until it is destroyed.
 func (p *pairReading) Close() error {
 	p.release()
 	return nil
 }
 
-// The answers to the request for the camera.
-const (
-	pairPermissionNone = iota
-	pairPermissionGranted
-	pairPermissionDenied
-)
-
-// pairReadingOf returns the reads of the page that element draws, which the page keeps.
-func pairReadingOf(element ui.Element) *pairReading {
-	return *ui.Local(element, "pairReading", func() *pairReading { return &pairReading{} })
+// newPairReading returns the reads of the pairing page of k, which open the camera
+// as it is wanted, and release it as the page goes, or hides under another one, or
+// another page opens its own: one camera is open at a time.
+func (r *Root) newPairReading(k kit.Ctx) *pairReading {
+	p := idleReading()
+	ui.Watch(p.camOn.Get, func(on, _ bool) {
+		switch {
+		case !on:
+			p.release()
+		case p.camera == nil:
+			cam := r.pairOpenCamera(p)
+			if cam == nil {
+				p.camOn.Set(false)
+				return
+			}
+			if r.camera != nil && r.camera != p {
+				r.camera.release()
+			}
+			p.camera, r.camera = cam, p
+			p.shown.Set(true)
+		}
+	})
+	// A page that another covers, or that was gone back from, stays, hidden: the camera
+	// would stay bound, and lit. The pairing screen is not a page of the router, and goes
+	// as the phone pairs.
+	if page, ok := k.Scope.(*pageScope); ok && page != nil {
+		ui.Watch(func() bool { return r.router.Path() == page.path }, func(shows, _ bool) {
+			if !shows {
+				p.release()
+			}
+		})
+	}
+	ui.OnCleanup(func() {
+		_ = p.Close()
+		if r.camera == p {
+			r.camera = nil
+		}
+	})
+	return p
 }
 
 // start marks a read as running. It reports false, and changes nothing, when a read is
 // running already.
 func (p *pairReading) start() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.busy {
+	if p.busy.Peek() {
 		return false
 	}
-	p.busy, p.note = true, ""
+	p.busy.Set(true)
+	p.note.Set("")
 	return true
 }
 
-// finish ends a read with the link it found, or with the key of the message that says
-// why it found none. The link, when there is one, is the note's reason to be empty.
-func (p *pairReading) finish(link, note string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.busy = false
-	if link != "" {
-		p.link, p.note = link, ""
+// finish ends a read with the link it found, which turns the camera off and is put in
+// the field, or with the key of the message that says why it found none.
+func (r *Root) pairFinish(p *pairReading, link, note string) {
+	p.busy.Set(false)
+	if link == "" {
+		p.note.Set(note)
 		return
 	}
-	p.note = note
+	p.note.Set("")
+	p.camOn.Set(false)
+	r.pairConnectText(link)
 }
 
-// answer records the answer to the request for the camera. A failed request is a
+// pairAnswer takes the answer to the request for the camera. A failed request is a
 // note, and any other answer lets the camera be opened: the camera asks for itself
 // when the system must.
-func (p *pairReading) answer(status permissionflow.Status, err error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+func (r *Root) pairAnswer(p *pairReading, status permissionflow.Status, err error) {
 	switch {
 	case err != nil:
-		p.note = "pairCameraUnavailable"
+		p.note.Set("phonePairCameraUnavailable")
 	case status == permissionflow.Denied:
-		p.permission = pairPermissionDenied
+		r.pairCameraDenied()
 	default:
-		p.permission = pairPermissionGranted
+		p.camOn.Set(true)
 	}
-}
-
-// take returns the answer to the request for the camera and the link that a read
-// found, and forgets them: each reaches the page once.
-func (p *pairReading) take() (int, string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	permission, link := p.permission, p.link
-	p.permission, p.link = pairPermissionNone, ""
-	return permission, link
-}
-
-// current returns whether a read is running, and the key of the note under the field.
-func (p *pairReading) current() (bool, string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.busy, p.note
-}
-
-// setNote shows the message of key under the field. It is for the main thread.
-func (p *pairReading) setNote(key string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.note = key
 }
 
 // pairStartCamera asks for the camera and opens its preview, when the system lets the
-// phone use it. The request waits for the user, so it runs in the background; the
-// preview is opened by the page at its next frame. It runs on the main thread.
+// phone use it. The request waits for the user, so it runs in the background, and the
+// answer comes back to the main thread. It runs on the main thread.
 func (r *Root) pairStartCamera(p *pairReading) {
 	status, err := permissionflow.Check(permissionflow.Camera)
 	switch {
 	case errors.Is(err, errors.ErrUnsupported):
 		// The system keeps no permission for apps on this system, as on a desktop.
-		p.camOn = true
+		p.camOn.Set(true)
 	case err != nil:
-		p.setNote("pairCameraUnavailable")
+		p.note.Set("phonePairCameraUnavailable")
 	case status == permissionflow.Granted:
-		p.camOn = true
+		p.camOn.Set(true)
 	case status == permissionflow.Denied:
 		r.pairCameraDenied()
 	default:
 		// The system has not asked yet, or cannot tell: the request asks it.
 		r.Do(func(ctx context.Context) error {
 			status, err := permissionflow.Request(ctx, permissionflow.Camera)
-			p.answer(status, err)
-			r.invalidate()
+			r.later(func() { r.pairAnswer(p, status, err) })
 			return nil
 		}, "")
 	}
 }
 
-// pairCameraPage applies what the reads found since the last frame, shows the preview
-// of the camera while it is on, and draws its shutter. It runs on the main thread,
-// every frame.
+// pairCameraPage shows the preview of the camera while it is open, and its shutter.
 func (r *Root) pairCameraPage(k kit.Ctx, p *pairReading) {
-	permission, link := p.take()
-	switch permission {
-	case pairPermissionGranted:
-		p.camOn = true
-	case pairPermissionDenied:
-		r.pairCameraDenied()
-	}
-	if link != "" {
-		p.camOn = false
-		r.pairConnectText(link)
-	}
-	if p.camOn && p.camera == nil {
-		p.camera = r.pairOpenCamera(p)
-		p.camOn = p.camera != nil
-	}
-	if !p.camOn {
-		p.release()
-	}
-	if p.camera == nil {
-		return
-	}
-	// One camera is open at a time: that of a page that another covers is released.
-	if r.camera != nil && r.camera != p {
-		r.camera.release()
-	}
-	r.camera, p.built = p, k.Env.Frame()
-	busy, _ := p.current()
-	cam := p.camera
-	ui.Box(k.Context).Height(240).Shrink(0).FillWidth().Children(func() {
-		cam.preview(k.Context)
-		ui.Row(k.Context).Absolute().Left(8).Right(8).Bottom(8).Gap(8).Children(func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID:       "shoot",
-				Kind:     kit.FilledButton,
-				Label:    i18n.Text("pairShoot"),
-				Icon:     "qrCode",
-				Disabled: busy,
-				OnClick:  func() { r.pairTakePhoto(p) },
-			}).Grow(1)
-			kit.Button(k, kit.ButtonSpec{
-				ID:      "stopCamera",
-				Kind:    kit.TextButton,
-				Label:   i18n.Text("cancel"),
-				OnClick: func() { p.camOn = false },
+	ui.Show(p.shown.Get, func() {
+		cam := p.camera
+		ui.Box().Style(style.Height(240), style.NoShrink(true), style.Width(style.Fill)).Children(func() {
+			if cam != nil {
+				cam.preview()
+			}
+			ui.Row().Style(style.Position(style.Absolute), style.Left(8), style.Right(8), style.Bottom(8), style.Gap(8)).Children(func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID:       "shoot",
+						Kind:     kit.FilledButton,
+						Label:    tr("phonePairShoot"),
+						Icon:     "qrCode",
+						Disabled: p.busy.Get(),
+						OnClick:  func() { r.pairTakePhoto(p) },
+					}
+				}).Style(style.Grow(1))
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID:      "stopCamera",
+						Kind:    kit.TextButton,
+						Label:   tr("actionCancel"),
+						OnClick: func() { p.camOn.Set(false) },
+					}
+				})
 			})
 		})
 	})
-}
-
-// releaseHiddenCamera releases the camera where the build of the view that ends did
-// not show its page. A page that another covers, or that was gone back from, keeps
-// its state, which Close waits for, and only hides its views: the camera would stay
-// bound, and lit.
-func (r *Root) releaseHiddenCamera() {
-	if p := r.camera; p != nil && p.built != r.env.Frame() {
-		p.release()
-		r.camera = nil
-	}
 }
 
 // pairOpenCamera makes the camera of a pairing page. It returns nil, and says so in
@@ -262,7 +228,7 @@ func (r *Root) releaseHiddenCamera() {
 func (r *Root) pairOpenCamera(p *pairReading) pairCamera {
 	cam, err := r.openCamera()
 	if err != nil {
-		p.setNote("pairCameraUnavailable")
+		p.note.Set("phonePairCameraUnavailable")
 		return nil
 	}
 	return cam
@@ -295,12 +261,11 @@ func (r *Root) pairTakePhoto(p *pairReading) {
 		path, err := cam.TakePhoto(ctx)
 		var link, note string
 		if err != nil {
-			note = "pairPhotoFailed"
+			note = "phonePairPhotoFailed"
 		} else {
 			link, note = pairReadCode(path)
 		}
-		p.finish(link, note)
-		r.invalidate()
+		r.later(func() { r.pairFinish(p, link, note) })
 		return nil
 	}, "")
 }
@@ -318,14 +283,13 @@ func (r *Root) pairPickPicture(p *pairReading) {
 		var link, note string
 		switch {
 		case err != nil:
-			note = "pairPickFailed"
+			note = "phonePairPickFailed"
 		case len(paths) == 0:
 			// The user went back, and chose nothing.
 		default:
 			link, note = pairReadCode(paths[0])
 		}
-		p.finish(link, note)
-		r.invalidate()
+		r.later(func() { r.pairFinish(p, link, note) })
 		return nil
 	}, "")
 }
@@ -339,18 +303,18 @@ func pairReadCode(path string) (string, string) {
 	// directory, not text that the user typed. Clean only normalises its spelling.
 	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
-		return "", "pairPhotoFailed"
+		return "", "phonePairPhotoFailed"
 	}
 	text, err := pairing.DecodeQR(data)
 	switch {
 	case err == nil:
 		return text, ""
 	case errors.Is(err, pairing.ErrNotPicture):
-		return "", "pairNotPicture"
+		return "", "phonePairNotPicture"
 	case errors.Is(err, pairing.ErrPictureTooLarge):
-		return "", "pairPictureTooLarge"
+		return "", "phonePairPictureTooLarge"
 	}
-	return "", "pairNoQRCode"
+	return "", "phonePairNoQRCode"
 }
 
 // pairCameraDenied asks the user to allow the camera in the system's settings, or to
@@ -361,24 +325,28 @@ func (r *Root) pairCameraDenied() {
 		return kit.DialogSpec{
 			Icon:      "warning",
 			IconError: true,
-			Title:     i18n.Text("pairCameraTitle"),
+			TitleFunc: msg("phonePairCameraTitle"),
 			Content: func() {
-				kit.Label(c, i18n.Text("pairCameraBody"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant)
+				kit.Label(c, msg("phonePairCameraBody"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant)
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cameraCancel", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: close})
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cameraCancel", Kind: kit.TextButton, Label: tr("actionCancel"), OnClick: close}
+					})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{
-						ID:    "cameraSettings",
-						Kind:  kit.FilledButton,
-						Label: i18n.Text("openSettings"),
-						Icon:  "settings",
-						OnClick: func() {
-							_ = permissionflow.OpenSettings(permissionflow.Camera)
-							close()
-						},
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID:    "cameraSettings",
+							Kind:  kit.FilledButton,
+							Label: tr("phoneOpenSettings"),
+							Icon:  "settings",
+							OnClick: func() {
+								_ = permissionflow.OpenSettings(permissionflow.Camera)
+								close()
+							},
+						}
 					})
 				},
 			},

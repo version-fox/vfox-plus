@@ -19,92 +19,103 @@ package screens
 // and removes them; the phone connects to them.
 
 import (
-	"strings"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
-// sshPage is what the page of an SSH host keeps between frames: whether it shows
+// sshPage is what the page of an SSH host keeps while the app runs: whether it shows
 // what ssh said, of the host with the ID, and the copy of its command.
 type sshPage struct {
-	details string
-	copy    shellState
+	details *ui.Signal[string]
+	copy    *shellState
 }
 
-// sshFailureMessages are the keys of the short and of the whole message of each
-// failure of SSH, by the reason that the computer gives.
-var sshFailureMessages = map[string][2]string{
-	remote.SSHAuthentication: {"sshShortAuthentication", "sshFailureAuthentication"},
-	remote.SSHUnknownHostKey: {"sshShortUnknownHostKey", "sshFailureUnknownHostKey"},
-	remote.SSHChangedHostKey: {"sshShortChangedHostKey", "sshFailureChangedHostKey"},
-	remote.SSHUnreachable:    {"sshShortUnreachable", "sshFailureUnreachable"},
-	remote.SSHUnsupported:    {"sshShortUnsupported", "sshFailureUnsupported"},
-	remote.SSHNoClient:       {"sshShortNoClient", "sshFailureNoClient"},
-	remote.SSHFailed:         {"sshShortFailed", "sshFailureFailed"},
+// newSSHPage returns the state of the page of a host that shows nothing yet.
+func newSSHPage() sshPage {
+	return sshPage{details: ui.NewSignal(""), copy: newShellState()}
 }
 
-// sshFailure are the keys of the messages of a failure; a reason of a newer
-// computer is a failure.
-func sshFailure(reason string) [2]string {
-	if keys, ok := sshFailureMessages[reason]; ok {
-		return keys
+// sshFailureMessages are the keys of the whole message of each failure of SSH, by the reason that the computer gives. The
+// phone says it in words of its own, as the phone is not the computer; the few words that say how a host failed are the
+// desktop's (pages.SSHShort).
+var sshFailureMessages = map[string]string{
+	remote.SSHAuthentication: "phoneSshFailureAuthentication",
+	remote.SSHUnknownHostKey: "phoneSshFailureUnknownHostKey",
+	remote.SSHChangedHostKey: "phoneSshFailureChangedHostKey",
+	remote.SSHUnreachable:    "sshFailureUnreachable",
+	remote.SSHUnsupported:    "sshFailureUnsupported",
+	remote.SSHNoClient:       "phoneSshFailureNoClient",
+	remote.SSHFailed:         "phoneSshFailureFailed",
+}
+
+// sshFailure is the key of the message of a failure; a reason of a newer computer is a failure.
+func sshFailure(reason string) string {
+	if key, ok := sshFailureMessages[reason]; ok {
+		return key
 	}
 	return sshFailureMessages[remote.SSHFailed]
 }
 
-// sshShortFailure is how an SSH host failed, in a few words.
-func sshShortFailure(reason string) string { return i18n.Text(sshFailure(reason)[0]) }
+// sshShortFailureBy is sshShortFailure said with say.
+func sshShortFailureBy(say sayer, reason string) string { return pages.SSHShort(say, reason) }
 
 // sshCommandHelps reports whether the command that connects to a host in a
 // terminal helps with a failure.
-func sshCommandHelps(reason string) bool {
-	return reason != remote.SSHUnreachable && reason != remote.SSHUnsupported && reason != remote.SSHNoClient
-}
+func sshCommandHelps(reason string) bool { return pages.SSHCommandHelps(reason) }
 
 // isSSH reports whether an environment is an SSH host.
 func isSSH(e remote.Environment) bool { return environmentKind(e) == remote.EnvironmentSSH }
 
 // sshMessage says in place of a tab that the SSH host that is chosen is not
 // connected, or why it cannot be reached, and reports whether it did: one whose
-// vfox fails is shown as the other environments are.
-func (r *Root) sshMessage(k kit.Ctx, view environmentView, show func(kit.StatusSpec)) bool {
+// vfox fails is shown as the other environments are. m is what the message says,
+// and view the environments as m was read.
+func (r *Root) sshMessage(k kit.Ctx, view environmentView, m environmentMessageOf, show func(func() kit.StatusSpec)) bool {
 	e := view.chosen
 	if !isSSH(e) {
 		return false
 	}
-	stopped := view.vfox.Availability == remote.AvailabilityStopped && !e.Running
-	named := strings.NewReplacer("{name}", environmentName(e))
+	stopped := m.availability == remote.AvailabilityStopped && !e.Running
 	connect := func() {
 		if !e.Running {
 			r.environmentStartButton(k, e)
 			return
 		}
-		kit.Button(k, kit.ButtonSpec{
-			ID: "environmentRetry", Kind: kit.TonalButton, Label: i18n.Text("retry"), Icon: "retry", OnClick: r.refreshEnvironments,
+		kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID: "environmentRetry", Kind: kit.TonalButton, Label: tr("actionRetry"), Icon: "retry", OnClick: r.refreshEnvironments,
+			}
 		})
 	}
 	failure := e.Failure
+	// The message says its words again in another language, and keeps its buttons.
 	switch {
-	case stopped && r.environmentStarting(e):
+	case stopped && m.starting:
 		// While it connects, the computer may ask there for a password or a code.
-		show(kit.StatusSpec{
-			Icon: environmentIcon(e), Title: named.Replace(i18n.Text("envNotConnectedTitle")), Body: i18n.Text("sshConnectingBody"),
-			Actions: []func(){connect},
+		show(func() kit.StatusSpec {
+			return kit.StatusSpec{
+				Icon: environmentIcon(e), Title: tr("environmentNotConnectedTitle", "name", environmentName(e)), Body: tr("phoneSshConnectingBody"),
+				Actions: []func(){connect},
+			}
 		})
 	case stopped && failure == nil:
-		show(kit.StatusSpec{
-			Icon: environmentIcon(e), Title: named.Replace(i18n.Text("envNotConnectedTitle")), Body: i18n.Text("envNotConnectedBody"),
-			Actions: []func(){connect},
+		show(func() kit.StatusSpec {
+			return kit.StatusSpec{
+				Icon: environmentIcon(e), Title: tr("environmentNotConnectedTitle", "name", environmentName(e)), Body: tr("phoneEnvNotConnectedBody"),
+				Actions: []func(){connect},
+			}
 		})
-	case failure != nil && (stopped || view.vfox.Availability == remote.AvailabilityBroken):
-		show(kit.StatusSpec{
-			Icon: "error", IsError: true, Title: named.Replace(i18n.Text("sshFailureTitle")), Body: i18n.Text(sshFailure(failure.Reason)[1]),
-			Extra: func() { r.sshDetails(k, e.ID, *failure) }, Actions: []func(){connect},
+	case failure != nil && (stopped || m.availability == remote.AvailabilityBroken):
+		show(func() kit.StatusSpec {
+			return kit.StatusSpec{
+				Icon: "error", IsError: true, Title: tr("sshFailureTitle", "name", environmentName(e)), Body: tr(sshFailure(failure.Reason)),
+				Extra: func() { r.sshDetails(k, e.ID, *failure) }, Actions: []func(){connect},
+			}
 		})
 	default:
 		return false
@@ -114,8 +125,8 @@ func (r *Root) sshMessage(k kit.Ctx, view environmentView, show func(kit.StatusS
 
 // tellUnconnected says why the SSH hosts that the phone asked for could not be
 // connected to, where no page does: the tabs about vfox of the host that is shown
-// explain it.
-func (r *Root) tellUnconnected(k kit.Ctx) {
+// explain it. sync calls it.
+func (r *Root) tellUnconnected() {
 	r.mu.Lock()
 	unconnected := r.unconnected
 	r.unconnected = nil
@@ -135,7 +146,7 @@ func (r *Root) tellUnconnected(k kit.Ctx) {
 				reason = listed.Failure.Reason
 			}
 		}
-		k.Env.ShowSnackbar(kit.Snack{Text: message("envConnectFailed", "name", environmentName(e), "reason", sshShortFailure(reason))})
+		r.env.ShowSnackbar(kit.Snack{Text: once("environmentConnectFailed", "name", environmentNameBy(once, e), "reason", sshShortFailureBy(once, reason))})
 	}
 }
 
@@ -144,36 +155,38 @@ func (r *Root) tellUnconnected(k kit.Ctx) {
 func (r *Root) sshDetails(k kit.Ctx, id string, failure remote.SSHFailure) {
 	cs := k.Colors()
 	if failure.Command != "" && sshCommandHelps(failure.Reason) {
-		r.copyCommand(k, "sshCommand", failure.Command, &r.ssh.copy)
+		r.copyCommand(k, "sshCommand", failure.Command, r.ssh.copy)
 	}
 	if failure.Message == "" {
 		return
 	}
-	open := r.ssh.details == id
-	icon := "expandMore"
-	if open {
-		icon = "expandLess"
-	}
-	ui.Row(k.Context).Justify(ui.Center).Children(func() {
-		kit.Button(k, kit.ButtonSpec{
-			ID: "sshDetails", Kind: kit.TextButton, Label: i18n.Text("sshDetails"), Icon: icon,
-			OnClick: func() {
-				r.ssh.details = ""
-				if !open {
-					r.ssh.details = id
-				}
-			},
-		})
+	open := func() bool { return r.ssh.details.Get() == id }
+	ui.Row().Style(s.Justify(s.Center)).Children(func() {
+		kit.Discloses(kit.Button(k, func() kit.ButtonSpec {
+			icon := "expandMore"
+			if open() {
+				icon = "expandLess"
+			}
+			return kit.ButtonSpec{
+				ID: "sshDetails", Kind: kit.TextButton, Label: tr("sshDetails"), Icon: icon,
+				OnClick: func() {
+					if r.ssh.details.Peek() == id {
+						r.ssh.details.Set("")
+					} else {
+						r.ssh.details.Set(id)
+					}
+				},
+			}
+		}), open, expandedWords)
 	})
-	if !open {
-		return
-	}
-	kit.Card(k, kit.CardSpec{
-		ID: "sshSaid", Color: cs.SurfaceContainerLowest, Radius: kit.CornerMedium, Content: cs.OnSurface,
-		Children: func() {
-			ui.Column(k.Context).MinWidth(0).Padding(12, 16).Children(func() {
-				kit.Label(k, failure.Message, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
-			})
-		},
-	}).MinWidth(0)
+	ui.Show(open, func() {
+		kit.Card(k, kit.CardSpec{
+			ID: "sshSaid", Color: cs.SurfaceContainerLowest, Radius: kit.CornerMedium, Content: cs.OnSurface,
+			Children: func() {
+				ui.Column().Style(s.MinWidth(0), s.Padding(12, 16)).Children(func() {
+					kit.Label(k, failure.Message, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
+				})
+			},
+		}).Style(s.MinWidth(0))
+	})
 }

@@ -18,44 +18,78 @@ package screens
 // with what to do about each.
 
 import (
-	"strconv"
-	"strings"
+	"reflect"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
+)
+
+// The states of the page of a project.
+const (
+	projectMissing = iota
+	projectLoading
+	projectUnreadable
+	projectNoFile
+	projectShown
 )
 
 // projectPage is the page of the project in the folder that the page names.
 func (r *Root) projectPage(k kit.Ctx, page app.Page) {
-	list, ok := r.projectList(k)
-	if !ok {
-		return
+	res := r.src.projects.use(k, one{})
+	r.projectList(k, res.Get, func(list func() remote.Projects) {
+		found := func() (remote.Project, bool) { return list().Find(page.Name) }
+		ui.Show(func() bool { _, ok := found(); return !ok }, func() {
+			statusView(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: tr("phoneErrNotFound")} })
+		}, func() {
+			project := ui.NewMemoFunc(func() remote.Project {
+				project, _ := found()
+				return project
+			}, func(a, b remote.Project) bool { return reflect.DeepEqual(a, b) })
+			r.projectShown(k, project.Get)
+		})
+	})
+}
+
+// projectShown is the page of a project that the computer lists, which project gives.
+func (r *Root) projectShown(k kit.Ctx, project func() remote.Project) {
+	state := func() int {
+		p := project()
+		switch {
+		case p.Loading:
+			return projectLoading
+		case p.Error != "":
+			return projectUnreadable
+		case !p.File:
+			return projectNoFile
+		}
+		return projectShown
 	}
-	project, found := list.Find(page.Name)
-	if !found {
-		statusView(k, kit.StatusSpec{Icon: "notFound", Title: i18n.Text("errNotFound")})
-		return
-	}
-	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-		ui.Column(k.Context).Padding(8, 16, 24, 16).Gap(12).Children(func() {
+	path := ui.Untrack(project).Path
+	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		ui.Column().Style(s.Padding(8, 16, 24, 16), s.Gap(12)).Children(func() {
 			r.projectHeader(k, project)
-			switch {
-			case project.Loading:
-				kit.Label(k, i18n.Text("loading"), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant)
-			case project.Error != "":
-				r.projectError(k, project)
-			case !project.File:
-				kit.StatusMessage(k, kit.StatusSpec{
-					Icon: "docs", Title: i18n.Text("noToml"),
-					Actions: []func(){func() { r.addToolButton(k, project.Path) }},
-				})
-			default:
-				r.projectTools(k, project)
-			}
+			ui.DynamicOn(state, func(state int) {
+				switch state {
+				case projectLoading:
+					kit.Label(k, msg("loading"), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant)
+				case projectUnreadable:
+					r.projectError(k, project)
+				case projectNoFile:
+					kit.StatusMessage(k, func() kit.StatusSpec {
+						return kit.StatusSpec{
+							Icon: "docs", Title: tr("projectsNoFileTitle"),
+							Actions: []func(){func() { r.addToolButton(k, path) }},
+						}
+					})
+				default:
+					r.projectTools(k, project)
+				}
+			})
 		})
 	})
 }
@@ -63,179 +97,146 @@ func (r *Root) projectPage(k kit.Ctx, page app.Page) {
 // projectHeader is the top of the page: the name of the project, with the mark of the
 // project of a development container, its folder, the button that reads it again, and
 // the menu that removes a project that was added.
-func (r *Root) projectHeader(k kit.Ctx, project remote.Project) {
+func (r *Root) projectHeader(k kit.Ctx, project func() remote.Project) {
 	cs := k.Colors()
+	shown := ui.Untrack(project)
 	headerRow(k, func() {
-		projectBadge(k, project.Name, 44)
-		headerText(k, project.Name, func() {
-			ui.Row(k.Context).Gap(8).GapY(4).Wrap().AlignItems(ui.Center).Children(func() {
-				kit.Label(k, project.Name, kit.Type(kit.TitleLarge), cs.OnSurface, kit.Breakable())
-				if project.Source == remote.ProjectContainer {
-					kit.Tag(k, kit.TagSpec{Label: i18n.Text("devContainer")})
-				}
+		projectBadge(k, shown.Name, 44)
+		headerText(k, shown.Name, func() {
+			ui.Row().Style(s.Gap(8), s.GapY(4), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				kit.Label(k, func() string { return project().Name }, kit.Type(kit.TitleLarge), cs.OnSurface, kit.Breakable())
+				ui.Show(func() bool { return project().Source == remote.ProjectContainer }, func() {
+					kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: tr("projectsContainerTag")} })
+				})
 			})
-			kit.Label(k, project.Path, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
+			kit.Label(k, shown.Path, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
 		})
 		headerActions(k, func() {
-			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "projectRefresh", Icon: "refresh", Tooltip: i18n.Text("refresh"), OnClick: r.service.RefreshProjects,
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID: "projectRefresh", Icon: "refresh", Tooltip: tr("actionRefresh"), OnClick: r.service.RefreshProjects,
+				}
 			})
-			if project.Source == remote.ProjectAdded {
-				kit.IconButton(k, kit.IconButtonSpec{
-					ID: "projectMenu", Icon: "more", Tooltip: i18n.Text("actions"),
-					Menu: []kit.MenuItem{{
-						Label: i18n.Text("removeFromList"), Icon: "close",
-						OnClick: func() { r.confirmRemoveProject(project.Path) },
-					}},
+			ui.Show(func() bool { return project().Source == remote.ProjectAdded }, func() {
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					return kit.IconButtonSpec{
+						ID: "projectMenu", Icon: "more", Tooltip: tr("phoneActions"),
+						Menu: []kit.MenuItem{{
+							Label: tr("projectsRemove"), Icon: "close",
+							OnClick: func() { r.removeProject(shown.Path) },
+						}},
+					}
 				})
-			}
+			})
 		})
 	})
 }
 
 // projectError says why the folder of a project cannot be read, and offers to remove
 // a project that was added.
-func (r *Root) projectError(k kit.Ctx, project remote.Project) {
-	var actions []func()
-	if project.Source == remote.ProjectAdded {
-		actions = append(actions, func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "projectRemove", Kind: kit.TonalButton, Label: i18n.Text("removeFromList"), Icon: "close",
-				OnClick: func() { r.confirmRemoveProject(project.Path) },
+func (r *Root) projectError(k kit.Ctx, project func() remote.Project) {
+	path := ui.Untrack(project).Path
+	kit.StatusMessage(k, func() kit.StatusSpec {
+		p := project()
+		var actions []func()
+		if p.Source == remote.ProjectAdded {
+			actions = append(actions, func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID: "projectRemove", Kind: kit.TonalButton, Label: tr("projectsRemove"), Icon: "close",
+						OnClick: func() { r.removeProject(path) },
+					}
+				})
 			})
-		})
-	}
-	kit.StatusMessage(k, kit.StatusSpec{
-		Icon: "error", IsError: true, Title: i18n.Text("projectUnreadable"), Body: project.Error, Actions: actions,
+		}
+		return kit.StatusSpec{Icon: "error", IsError: true, Title: tr("phoneProjectUnreadable"), Body: p.Error, Actions: actions}
 	})
 }
 
 // projectTools lists the versions that the project asks for: the button that
-// installs those that only installing puts right, the versions, and the button that
-// adds a tool.
-func (r *Root) projectTools(k kit.Ctx, project remote.Project) {
-	if count, installing := r.installable(project); count > 0 {
-		ui.Row(k.Context).Children(func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Disabled: installing == count,
-				Label:   strings.ReplaceAll(i18n.Text("installMissing"), "{n}", strconv.Itoa(count)),
-				OnClick: func() { r.installProject(project.Path, "") },
+// installs those that only installing puts right, the versions, as the desktop draws
+// them (pages.ToolList), and the button that adds a tool.
+func (r *Root) projectTools(k kit.Ctx, project func() remote.Project) {
+	path := ui.Untrack(project).Path
+	ui.Show(func() bool { return r.installState(project()).Offered() }, func() {
+		ui.Row().Children(func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				state := r.installState(project())
+				return kit.ButtonSpec{
+					ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Disabled: state.Idle(),
+					Label:   tr("projectsInstallMissing", "count", state.Count),
+					OnClick: func() { r.installProject(ui.Untrack(project), "") },
+				}
 			})
 		})
+	})
+	ui.Show(func() bool { return len(project().Tools) > 0 }, func() {
+		pages.ToolList(k, tr, projectRows{root: r}, path, func() []pages.Tool { return pageProject(project()).Tools }, false)
+	})
+	ui.Row().Children(func() {
+		r.addToolButton(k, path)
+	})
+}
+
+// projectRows is the computer of the rows of the tools of a project, in the environment
+// that the phone shows (pages.ProjectRows).
+type projectRows struct {
+	root *Root
+}
+
+// Task is the task that the row of tool in the project in folder shows, which a binding
+// that asks follows.
+func (p projectRows) Task(folder string, tool pages.Tool) (pages.TaskInfo, bool) {
+	if task, ok := toolTask(p.root.tasks.Get().Tasks, p.root.place.Get().Environment, folder, tool); ok {
+		return taskInfo(task), true
 	}
-	if len(project.Tools) > 0 {
-		tasks, _ := r.service.Tasks().Value()
-		environment := r.service.Selected()
-		rows := make([]kit.ListItemSpec, 0, len(project.Tools))
-		for _, tool := range project.Tools {
-			busy := ""
-			if _, ok := installingTask(tasks, environment, tool.Sdk, tool.Required); ok {
-				busy = "toolInstalling"
-			} else if _, ok := usingTask(tasks, environment, project.Path, tool.Sdk); ok {
-				busy = "toolSwitching"
-			}
-			rows = append(rows, r.toolRow(k, project.Path, tool, busy))
+	return pages.TaskInfo{}, false
+}
+
+// Cancel has the computer cancel the task of a row.
+func (p projectRows) Cancel(task pages.TaskInfo) { p.root.taskCancel(task.ID) }
+
+// Install installs the version that the tool asks for.
+func (p projectRows) Install(tool pages.Tool) { p.root.installTool(tool) }
+
+// Use has the project in folder use an installed version of the plugin of the tool.
+func (p projectRows) Use(folder string, tool pages.Tool, version string) {
+	p.root.useInProject(folder, tool.Sdk, version)
+}
+
+// Remove takes the tool out of the .vfox.toml of the project in folder.
+func (p projectRows) Remove(folder string, tool pages.Tool) {
+	p.root.removeFromProject(folder, tool.Sdk)
+}
+
+// Open shows the page of the plugin of the tool.
+func (p projectRows) Open(tool pages.Tool) {
+	p.root.app.Push(app.Page{Kind: app.PageSDK, Name: tool.Sdk})
+}
+
+// toolTask returns the task of the environment that the row of tool in the project in
+// folder shows (pages.Tool.Follows), and false when there is none.
+func toolTask(tasks []remote.Task, environment, folder string, tool pages.Tool) (remote.Task, bool) {
+	for _, task := range tasks {
+		work := pages.Work{
+			Status: pages.Status(task.Status), Operation: task.Operation, Sdk: task.Sdk, Version: task.Version, Folder: task.Path,
 		}
-		kit.ListGroup(k, rows...)
+		if taskEnvironment(task) == environment && tool.Follows(work, folder) {
+			return task, true
+		}
 	}
-	ui.Row(k.Context).Children(func() {
-		r.addToolButton(k, project.Path)
-	})
+	return remote.Task{}, false
 }
 
-// toolRow is the item of a version that a project asks for: how vfox answers it, and
-// what puts it right, or, while a task does, busy, the text that says what it does.
-// It opens the plugin when it is added.
-func (r *Root) toolRow(k kit.Ctx, path string, tool remote.ProjectTool, busy string) kit.ListItemSpec {
-	name, required := tool.Sdk, tool.Required
-	title := name + " " + required
-	subtitle := toolState(tool)
-	item := kit.ListItemSpec{
-		ID:       name,
-		Name:     title + ", " + subtitle,
-		Leading:  func(ui.Color) { sdkAvatar(k, name, 40) },
-		Title:    title,
-		Subtitle: subtitle,
-		Trailing: func() {
-			// The menu goes under the button that puts the tool right where they do not fit side by side, as with large
-			// text.
-			ui.Row(k.Context).Wrap().Gap(4).GapY(4).AlignItems(ui.Center).Children(func() {
-				switch {
-				case busy != "":
-					kit.LoadingIndicator(k, kit.LoadingSpec{ID: "busy", Size: 32, Label: i18n.Text(busy)})
-					return
-				case !tool.Missing():
-					kit.Icon(k, "check", 24, k.Colors().Primary, 0)
-				case tool.Installable():
-					kit.Button(k, kit.ButtonSpec{
-						ID: "install", Kind: kit.TonalButton, Label: i18n.Text("install"),
-						OnClick: func() {
-							r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: required})
-						},
-					})
-				case len(tool.Candidates) == 0:
-					// vfox may not be asked for it, and the line under the name says why.
-				default:
-					r.useCandidate(k, path, name, tool.Candidates)
-				}
-				// vfox takes a tool of an added plugin out of the .vfox.toml.
-				if tool.Plugin {
-					kit.IconButton(k, kit.IconButtonSpec{
-						ID: "toolMenu", Icon: "more", Tooltip: i18n.Text("actions") + ": " + name,
-						Menu: []kit.MenuItem{{
-							Label: i18n.Text("removeTool"), Icon: "close",
-							OnClick: func() { r.removeFromProject(path, name) },
-						}},
-					})
-				}
-			})
-		},
-	}
-	if tool.Plugin {
-		item.OnClick = func() { r.app.Push(app.Page{Kind: app.PageSDK, Name: name}) }
-	} else if busy == "" && tool.Refused != "" && tool.Missing() && len(tool.Candidates) == 0 {
-		item.Trailing = nil
-	}
-	return item
-}
-
-// toolState says how vfox answers a version that a project asks for.
+// toolState says how vfox answers a version that a project asks for, as the desktop
+// says it (pages.Tool.State).
 func toolState(tool remote.ProjectTool) string {
-	switch {
-	case !tool.Missing():
-		return strings.ReplaceAll(i18n.Text("toolUses"), "{current}", tool.Current)
-	case tool.Refused == remote.RefusedPath && len(tool.Candidates) == 0:
-		return i18n.Text("toolRefusedPath")
-	case tool.Refused != "" && len(tool.Candidates) == 0:
-		return i18n.Text("toolRefusedName")
-	case !tool.Plugin:
-		return i18n.Text("toolNoPlugin")
-	case len(tool.Candidates) > 0:
-		return strings.ReplaceAll(i18n.Text("toolInstalled"), "{list}", strings.Join(tool.Candidates, i18n.Text("listSep")))
-	}
-	return i18n.Text("toolNotInstalled")
+	return toolLine(tr, pageTool(tool))
 }
 
-// useCandidate offers to use the installed versions that the version of a tool
-// stands for in the project: the newest of them, and the others in the menu of a
-// split button.
-func (r *Root) useCandidate(k kit.Ctx, path, sdk string, candidates []string) {
-	label := func(version string) string {
-		return strings.ReplaceAll(i18n.Text("toolUseVersion"), "{version}", version)
-	}
-	use := func(version string) func() { return func() { r.useInProject(path, sdk, version) } }
-	if len(candidates) == 1 {
-		kit.Button(k, kit.ButtonSpec{ID: "useCandidate", Kind: kit.TonalButton, Label: label(candidates[0]), OnClick: use(candidates[0])})
-		return
-	}
-	items := make([]kit.MenuItem, len(candidates))
-	for i, version := range candidates {
-		items[i] = kit.MenuItem{Label: label(version), Icon: "check", OnClick: use(version)}
-	}
-	kit.SplitButton(k, kit.SplitButtonSpec{
-		ID: "useCandidate", Label: label(candidates[0]), OnClick: use(candidates[0]),
-		MenuTooltip: i18n.Text("moreVersions") + ": " + sdk, Items: items, Wrap: true,
-	})
+// toolLine is the line under the name of a tool.
+func toolLine(say sayer, tool pages.Tool) string {
+	return tool.State(say)
 }
 
 // removeFromProject queues the removal of a tool from the .vfox.toml of the project
@@ -256,8 +257,10 @@ func useInProjectRequest(path, sdk, version string) remote.TaskRequest {
 
 // addToolButton opens the dialog that adds a tool to the project in path.
 func (r *Root) addToolButton(k kit.Ctx, path string) {
-	kit.Button(k, kit.ButtonSpec{
-		ID: "addTool", Kind: kit.TonalButton, Label: i18n.Text("addTool"), Icon: "add",
-		OnClick: func() { r.openAddTool(path) },
+	kit.Button(k, func() kit.ButtonSpec {
+		return kit.ButtonSpec{
+			ID: "addTool", Kind: kit.TonalButton, Label: tr("projectsAddTool"), Icon: "add",
+			OnClick: func() { r.openAddTool(path) },
+		}
 	})
 }

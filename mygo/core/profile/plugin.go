@@ -227,14 +227,14 @@ func PluginHome(files core.Files, goos string, environment map[string]string) st
 // files, which runs goos.
 //
 // The name comes from the user (an alias they typed, a segment of a URL), so
-// it is checked before it joins a path: anything but a single directory name
-// gives "", so that `..` or a separator can never escape the plugin directory
-// (see the CodeQL finding on reading a plugin: the reading must stay inside
-// the installed plugin). What vfox itself accepts as a name
-// (`core/vfox`.IsValidPluginName) always passes here.
+// it is checked before it joins a path: anything but the name of a plugin that
+// vfox can store (core.IsValidPluginName) gives "". Such a name is a single
+// directory name, without `.` and without a separator, so that it can never
+// escape the plugin directory (see the CodeQL finding on reading a plugin: the
+// reading must stay inside the installed plugin).
 func PluginDir(files core.Files, goos string, environment map[string]string, plugin string) string {
 	home := PluginHome(files, goos, environment)
-	if home == "" || !isPluginDirName(plugin) {
+	if home == "" || !core.IsValidPluginName(plugin) {
 		return ""
 	}
 	root := files.Join(home, "plugin")
@@ -244,16 +244,4 @@ func PluginDir(files core.Files, goos string, environment map[string]string, plu
 		return ""
 	}
 	return directory
-}
-
-// isPluginDirName reports whether name is a single directory name: not empty
-// and holding no separator and no ".." anywhere (so "a/../b" and "a..b" are
-// both out), as the CodeQL help for go/path-injection recommends. Anything
-// that vfox itself accepts as a name is either a single clean segment, which
-// passes, or contains ".." or a separator, which does not need reading.
-func isPluginDirName(name string) bool {
-	if name == "" || name == "." {
-		return false
-	}
-	return !strings.Contains(name, "/") && !strings.Contains(name, "\\") && !strings.Contains(name, "..")
 }

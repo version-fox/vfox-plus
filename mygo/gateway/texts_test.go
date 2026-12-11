@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/pair"
 )
@@ -137,7 +138,18 @@ func TestEveryTextThatAPageSaysIsInTheCatalogueAndNoOtherIs(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range []string{"introTitle", "unpairedTitle", "endedTitle", "pairedTitle", "trustTitle", "inviteTitle", "forgetPageTitle"} {
+	for _, key := range []string{"introTitle", "connectTitle", "unpairedTitle", "endedTitle", "pairedTitle", "trustTitle", "inviteTitle", "forgetPageTitle"} {
+		used[key] = true
+	}
+	// The times that the list of the browsers says, which Ago chooses by how long ago a thing was, in both languages.
+	for key, ago := range map[string]time.Duration{
+		"agoNow": 59 * time.Second, "agoMinute": time.Minute, "agoMinutes": 5 * time.Minute, "agoHour": 119 * time.Minute, "agoHours": 5 * time.Hour,
+	} {
+		for _, language := range []language{english, chinese} {
+			if got, want := (&view{Lang: language}).Ago(ago), strings.ReplaceAll(texts[language][key], "{n}", "5"); got != want {
+				t.Errorf("%v ago is %q in %s, want %q, the text %s", ago, got, language, want, key)
+			}
+		}
 		used[key] = true
 	}
 	for code, todo := range errorPages {

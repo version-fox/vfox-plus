@@ -33,6 +33,14 @@ export class FakeElement {
   offsetHeight = 0;
   title = "";
   hidden = false;
+  /** Whether a style draws it (not display: none), which a test turns off for what a change of page hides. */
+  shown = true;
+  /** The visibility that its style gives it, which a test sets to "hidden" for what is laid out and not seen; what it holds is hidden with it. */
+  visibility = "visible";
+  /** Whether it is a control that is unavailable, which takes no focus. */
+  disabled = false;
+  /** The order of the Tab key: what takes the focus without being a stop of it is set to -1. */
+  tabIndex = 0;
   className = "";
   dataset: Record<string, string> = {};
   onclick: ((event: unknown) => void) | null = null;
@@ -83,6 +91,13 @@ export class FakeElement {
     return this.attributes.get(name) ?? null;
   }
 
+  toggleAttribute(name: string, force?: boolean): boolean {
+    const on = force ?? !this.attributes.has(name);
+    if (on) this.attributes.set(name, "");
+    else this.attributes.delete(name);
+    return on;
+  }
+
   querySelector(selector: string): FakeElement | null {
     return this.found.get(selector) ?? null;
   }
@@ -98,15 +113,47 @@ export class FakeElement {
     return false;
   }
 
+  /** The boxes that it is drawn in: none for what a style hides, as a browser says, which cannot be focused either. */
+  getClientRects(): unknown[] {
+    return this.shown ? [{}] : [];
+  }
+
+  /** Whether the selector matches it: `[inert]`, another attribute such as `[data-x]`, or a class, which are all that the code under test asks for. */
+  matches(selector: string): boolean {
+    if (selector === "[inert]") return this.inert;
+    const attribute = /^\[([\w-]+)\]$/.exec(selector)?.[1];
+    if (attribute) return this.attributes.has(attribute);
+    const name = /^\.([\w-]+)$/.exec(selector)?.[1];
+    if (name) return this.classes.has(name);
+    throw new Error("the fake page knows no selector " + selector);
+  }
+
+  /** It, or the nearest element that holds it, that the selector matches (see matches). */
+  closest(selector: string): FakeElement | null {
+    for (let at: FakeElement | null = this; at; at = at.parentElement) if (at.matches(selector)) return at;
+    return null;
+  }
+
+  /** Whether it or one that holds it is hidden by its style. */
+  hiddenByStyle(): boolean {
+    for (let at: FakeElement | null = this; at; at = at.parentElement) if (at.visibility === "hidden") return true;
+    return false;
+  }
+
   focus(): void {
-    for (let at: FakeElement | null = this; at; at = at.parentElement) if (at.inert) return;
+    if (this.closest("[inert]") || this.hiddenByStyle() || this.disabled || !this.shown) return;
     this.page.activeElement = this;
   }
 }
 
+/** What getComputedStyle answers of an element of the fake page, of which the code under test reads the visibility. */
+export const computedStyle = (element: FakeElement): { visibility: string } => ({ visibility: element.hiddenByStyle() ? "hidden" : "visible" });
+
 export class FakePage {
   body: FakeElement = new FakeElement(this, "body");
   activeElement: FakeElement = this.body;
+  /** The title of the document, which the tab and the history say. */
+  title = "";
   byId = new Map<string, FakeElement>();
   /** What querySelector answers, and querySelectorAll, by selector. */
   one = new Map<string, FakeElement>();

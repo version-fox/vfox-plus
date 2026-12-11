@@ -6,7 +6,7 @@
 
 ## 运行环境
 
-![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://iili.io/oxHgT4n.png)
+![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://basepic.com/hrNx9nCL/environments.png)
 
 除了电脑上的 vfox，vfox-plus 还管理它找到的每个 WSL 发行版和开发容器里的 vfox：包括 VS Code 与 dev container 工具用电脑上的 Docker，或运行中发行版里的 Docker 创建的容器。它还管理你添加的 [SSH 主机](#ssh-主机)上的 vfox。每个运行环境有自己的插件、SDK、设置和任务。
 
@@ -38,7 +38,8 @@
 - **待处理**：缺版本的项目，安装能补上时带**补齐**；[本机 SDK](#本机-sdk) 里 vfox 尚未管理的数量，带**查看**；以及 vfox 与
   已装 SDK 的健康状况。每项结果直接说明问题，例如 `flutter@3.47.7-x64` 有改动（对 vfox 安装的版本运行 `flutter upgrade`
   就会这样），并给出能做的操作：**重装**、**纳入**、**取消链接**、**安装**、**添加插件**或**删除别名**，删除东西前会先询问
-  （vfox 重装前会先删掉旧副本）。点一项查看改了什么以及 vfox 的建议。这里列出最严重的五条（错误在前），**显示全部**列出其余。**检查健康**让 vfox
+  （vfox 重装前会先删掉旧副本）。点一项查看改了什么以及 vfox 的建议。每项末尾有一个对勾，**标为已读**，在你已经知道时点它：这一项立刻离开列表，随后的提示条带**撤销**，事先不会询问。
+  **全部标为已读**把所有未读的一次标掉，**全部通知**打开[通知](#通知)。这里列出最严重的五条未读（错误在前），**显示全部**列出其余。**检查健康**让 vfox
   重新检查。
 - **在用版本**：画成流域的地图：插件是泉眼，被使用的版本是水潭，项目与全局版本是小岛，由河流相连，可以拖动旋转；也可以切到
   **列表**：有在用版本的插件，以及你的项目和其中每个工具的版本。点节点或行打开对应页面。
@@ -52,9 +53,17 @@
   Clink。**下载**打开其官方页面；系统的包管理器能安装时，复制命令到终端里运行。vfox-plus 本身不安装任何终端。
 - **最近任务**：没有任务运行时显示。
 
+## 通知
+
+总览里的**全部通知**打开所有需要你关注过的事，以及后来怎样了，分三组：**未读**，即你还没有标过的；**已读**，即你标为已读而仍需处理的；
+**已解决**，即已不再需要处理的，保留 30 天，还有别的组时折叠起来。每条都说明从何时起（*昨天首次出现*、*1 小时前已读*、*2 天前已解决*），
+点击打开它所讲的项目、电脑上的 SDK 或检查结果。**标为未读**让已读的通知重新变为未读，有新情况时它也会自己变回来：多缺了一个版本、
+检查结果变糟或有变化、电脑上多出 vfox 尚未管理的 SDK；只是变好的通知仍是已读。导航里**总览**上的数字告诉你有多少条未读，不论你在哪一页。
+vfox+ 只在电脑上判定一次：你在电脑上标的，手机端应用和浏览器里也是标过的，标记在应用关闭后仍保留。
+
 ## 本机 SDK
 
-![其他工具在电脑上安装的 SDK，按 SDK 列出](https://iili.io/oxHro9j.png)
+![其他工具在电脑上安装的 SDK，按 SDK 列出](https://basepic.com/pM367V3w/system.png)
 
 从总览的**查看**或工具链的“地球放大镜”图标打开**本机 SDK**页面，它按 SDK 列出电脑上除了 vfox 版本之外的东西：其他工具
 安装的 SDK（nvm、fnm、Volta、SDKMAN!、asdf、mise、pyenv、conda、uv、pnpm、Homebrew、apt 及 LLVM 的 apt 包、Snap、Scoop，
@@ -71,7 +80,7 @@
 
 ## 项目
 
-![项目列表与其中一个项目要求的版本](https://iili.io/oxHrOHG.png)
+![项目列表与其中一个项目要求的版本](https://basepic.com/JWQxSpnQ/zh-projects.png)
 
 添加项目文件夹，查看它的 `.vfox.toml` 要求哪些版本，以及 vfox 在那里能用哪些。开发容器的项目文件夹会被建议。电脑上可以
 添加任意文件夹；网页界面与手机端应用只能添加建议的文件夹。
@@ -81,7 +90,7 @@
   不接受的名称或版本也一样。`.vfox.toml` 里出现这样的一行，要么是笔误，要么是想删除你的文件，请核实项目的来源。
 - 版本只写了一部分（如 `nodejs = "22"`）或写别名时，vfox 无法使用它；**使用 22.21.0** 把它指到的已安装版本写入项目。
 - **添加工具**让项目使用某个插件的已安装版本。工具菜单里的**从项目中移除**再把它从项目的 `.vfox.toml` 删掉。
-- **从列表移除**只忘掉项目，文件保留。
+- **从列表移除**立刻忘掉项目，事先不问，文件保留，随后提示条里的**撤销**把它放回来。
 
 ## 工具链
 
@@ -126,7 +135,7 @@ Node.js 24，勾选**安装后使用**可一次装好即用。**添加版本**�
 
 | 中文界面里的 Java | 中文界面里的选项 |
 | --- | --- |
-| ![中文界面里 Java 的可安装版本](https://iili.io/oxHrVVI.png) | ![中文界面里 Node.js 的选项](https://iili.io/oxHrhKX.png) |
+| ![中文界面里 Java 的可安装版本](https://basepic.com/Nz2Nwt2v/zh-java-available.png) | ![中文界面里 Node.js 的选项](https://basepic.com/bx6NAB3s/zh-options.png) |
 
 **选项**页签放的是这个插件特有的内容：
 
@@ -142,22 +151,23 @@ Node.js 24，勾选**安装后使用**可一次装好即用。**添加版本**�
 - **文档**：该插件讲解自身的页面，使用你的语言。
 
 页签的内容来自插件的[配置档案](../dev/profiles.md)。应用内置 version-fox 组织插件的档案，并从在线目录更新（最多每天
-一次，设置了更新镜像时经镜像访问）；插件也可以自带档案；设置文件旁 `profiles/` 里你自己的文件优先于它们。应用本身没有
+一次，设置了 `https://` 开头的更新镜像时经镜像访问，否则直接从 GitHub 获取）；插件也可以自带档案；设置文件旁 `profiles/`
+里你自己的文件优先于它们。应用本身没有
 提供的值（例如只有插件提到的镜像），设置前会先展示并请你确认。
 
 ### Maven 与 PHP
 
 插件 [vfox-maven](https://github.com/version-fox/vfox-maven) 与 [vfox-php](https://github.com/version-fox/vfox-php) 的功能同样不止列出版本：桌面应用与 Web 界面都有，手机端 App 也有：
 
-- **按名称安装。** `latest` 安装最新的稳定版；预发布版按名称安装，如 `4.0.0-rc-7`。PHP 的 `latest` 是最新的发行版，在 Windows 上是它的线程安全构建。
+- **按名称安装。** `latest` 安装最新的稳定版；预发布版按名称安装，如 `4.0.0-rc-7`。PHP 的 `latest` 是最新的发行版，在 Windows 上是它的线程安全构建；`8.4` 这样的版本线，或 `8` 这样的主版本，会安装其中最新的版本。
 - **PHP 的构建。** 在 Linux 和 macOS 上，不带后缀的版本是非线程安全构建，`-zts` 名称指线程安全构建，如 `8.5.12-zts`；`vfox search php` 不列出 `-zts` 构建。在 Windows 上，不带后缀的版本是线程安全构建，`-nts` 指非线程安全构建。
 - **筛选 Chip。** Windows 上 PHP 有一个“构建”筛选，带 TS 与 NTS 两个 Chip。Linux 和 macOS 没有这个筛选。
 - **构建选项。** 在 Linux 和 macOS 上，**选项**页签列出 PEAR、mhash 与 PCRE JIT，各有一个**更改**按钮。PHP 7.4 及以后默认不包含 PEAR，`PHP_WITH_PEAR=yes` 才会构建 `pear` 与 `pecl`；PHP 8.4 及以后默认不包含 mhash 函数，`PHP_WITH_MHASH=yes` 才会构建。两者设置后 configure 都会打印弃用警告。PCRE JIT 默认开启。
 - **自由文本的选项。** `PHP_CONFIGURE_OPTIONS` 与 `MAKEFLAGS` 接受任意文本，所以**选项**页签不提供它们。请在*设置 → 环境变量*里以 `KEY=VALUE` 的形式设置；应用会把这一列表传给每条 vfox 命令。
 - **本机已有的安装。** **链接本机已有…**会列出 `M2_HOME` 与 `MAVEN_HOME` 指向的 Maven，以及系统软件包、Homebrew、SDKMAN、asdf、mise、Scoop 与 Chocolatey 装的 Maven；Maven 1 探测不到，请用**选择文件夹…**。PHP 也会列出机器上已有的 PHP。两者都需要 vfox 1.1.0 或更高版本。
 - **Java 运行时。** Maven 需要 Java 运行时，但插件不会安装它：把 JDK 放进 `PATH` 或设置 `JAVA_HOME`。Maven 1.1 只能在 JDK 8 上运行。
-- **构建耗时。** 在 Linux 和 macOS 上，PHP 从源码编译，需要一段时间。编译前会先检查依赖并列出缺少的软件包，缺少时不会开始编译。
-- **Windows 运行库。** 在 Windows 上，缺少 Visual C++ 2015-2022 运行库时，安装会在 Windows 请求授权后将其添加。
+- **构建耗时。** 在 Linux 和 macOS 上，PHP 从源码编译，需要一段时间。在 Linux 上，编译前会先检查依赖并列出缺少的软件包，缺少时不会开始编译；在 macOS 上，构建使用 Homebrew 的库，没有安装 Homebrew 时会停止。
+- **Windows 运行库。** 在 Windows 上，缺少 Visual C++ 2015-2026 运行库，或运行库比 PHP 构建所需的更旧时，安装会在 Windows 请求授权后将其添加。例如 PHP 8.6 由 Visual Studio 2026 构建，需要比 Visual Studio 2022 自带的更新的运行库。
 
 ### Dart、Kotlin 与 .NET
 
@@ -257,7 +267,9 @@ Git Bash（随 Git for Windows 安装）会在 vfox 收到参数之前，改写�
 - **应用更新**：vfox-plus 的当前版本。应用启动时会检查 GitHub 上有没有更新的版本，也可以用**检查更新**再查；
   有新版本时，**下载**取回适合本系统的安装包，只在它与 GitHub 公布的 SHA-256 一致时保留，并显示保存位置；应用
   不会自己安装它。**打开发布页**打开发布页面。**更新镜像**是加在 GitHub 下载地址前的前缀，如
-  `https://gh-proxy.org/`；更新的下载、vfox 的安装与插件档案的在线目录都使用它，留空为直连。
+  `https://gh-proxy.org/`，留空为直连。只在与 GitHub 公布的 SHA-256 一致时才保留的内容（更新的安装包，以及由 vfox-plus
+  安装的 vfox）经由任何镜像，`http://` 的也一样；没有这样核对的内容（vfox 的安装脚本与插件档案的在线目录）只在镜像是
+  `https://` 地址时经由它，否则直接从 GitHub 获取。根本不是地址的镜像等于没有设置。
 - **vfox 配置**：代理、仓库源、存储目录、旧版版本文件、缓存与超时、诊断（`diagnostics.onUse`）与 PATH 顺序（默认
   `path.mode` 为 `baseline`）——开关、菜单与文本框；清空文本框即恢复默认。`path.preserve` 与 `diagnostics.ignore` 是列表，
   `vfox config` 无法设置：请在 `config.yaml` 里编辑，或重置。别名（`vfox alias`）与链接版本（`vfox link`）从 vfox 读取。
@@ -272,9 +284,11 @@ Git Bash（随 Git for Windows 安装）会在 vfox 收到参数之前，改写�
 **安装 vfox**（或**更新 vfox**）先说明最新版本和安装位置，再动手：vfox-plus 下载官方压缩包，仅当其 SHA-256 与 GitHub
 公布的一致才保留，把 `vfox` 放到 `~/.local/bin`（Windows 上为 `%LOCALAPPDATA%\Programs\vfox`），不需要管理员权限。这是默认做法。
 它下面是在终端里安装 vfox 的其他方式，每种带一句说明和可复制的脚本，不需要管理员的在前：vfox 自己的安装脚本（`--user`，装进
-`~/.local/bin`，版本就是所显示的版本；它不核对下载内容的摘要，设置了更新镜像时会经由镜像）、Homebrew 与 Scoop（电脑上有才列出）。
+`~/.local/bin`，版本就是所显示的版本；它不核对下载内容的摘要，设置了 `https://` 开头的更新镜像时会经由镜像，
+`http://` 开头的镜像从不经由，因为会原样运行的脚本不能在明文通道里获取，这时对话框会说明脚本从 GitHub 获取）、Homebrew 与
+Scoop（电脑上有才列出）。
 **更多方式**展开的是需要管理员的：用 `sudo` 的 apt、dnf、yum 和 AUR（它们的 vfox 仓库不签名软件包），以及为整台机器安装的 WinGet。
 之后在[终端](#总览)里为你的 Shell 激活 vfox；vfox 所在的文件夹不在任何 `PATH` 里时，写入的那一行按完整路径调用 vfox。
 电脑上的 vfox+ 足够新时，网页界面与手机端应用也提供同样的功能。
 
-![安装 vfox 的对话框，附包管理器的命令](https://iili.io/oxHrEtp.png)
+![安装 vfox 的对话框，附包管理器的命令](https://basepic.com/gufD8KMm/zh-install-vfox.png)

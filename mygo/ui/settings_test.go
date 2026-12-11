@@ -15,15 +15,21 @@
 package ui
 
 import (
+	"errors"
 	"maps"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/i18n"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
+	"github.com/version-fox/vfox-plus/mygo/pair"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -47,7 +53,7 @@ func (ta *testApp) storedEnvironment() map[string]string {
 func TestSavingTheEnvironmentKeepsTheVariablesSetElsewhere(t *testing.T) {
 	ta := defaultApp(t)
 	ta.button("Settings")
-	if got := ta.environmentField().Value(); got != "" {
+	if got := ta.environmentField().Text; got != "" {
 		t.Fatalf("the field holds %q", got)
 	}
 	// The options of Node.js set its mirror.
@@ -62,10 +68,10 @@ func TestSavingTheEnvironmentKeepsTheVariablesSetElsewhere(t *testing.T) {
 	const mirror = "VFOX_NODEJS_MIRROR=https://npmmirror.com/mirrors/node"
 	ta.button("Settings")
 	field := ta.environmentField()
-	if got := field.Value(); got != mirror {
+	if got := field.Text; got != mirror {
 		t.Fatalf("the field holds %q, want %q", got, mirror)
 	}
-	ta.fill(field, field.Value()+"\nHTTP_PROXY=http://proxy.example:8080", false)
+	ta.fill(field, field.Text+"\nHTTP_PROXY=http://proxy.example:8080", false)
 	ta.button("Save")
 	want := map[string]string{
 		"VFOX_NODEJS_MIRROR": "https://npmmirror.com/mirrors/node", "HTTP_PROXY": "http://proxy.example:8080",
@@ -88,7 +94,7 @@ func TestWhatIsTypedInTheEnvironmentStaysWhenItChangesElsewhere(t *testing.T) {
 	})
 	ta.settle()
 	want := "# the proxy\nHTTP_PROXY=http://proxy.example:8080\nHTTPS_PR\nGOPROXY=https://goproxy.cn"
-	if got := ta.environmentField().Value(); got != want {
+	if got := ta.environmentField().Text; got != want {
 		t.Fatalf("the field holds %q, want %q", got, want)
 	}
 	// The line that is not finished is what stops the save, as before.
@@ -175,19 +181,22 @@ func TestARejectedSettingOfVfoxGivesItsFieldTheStoredValueBack(t *testing.T) {
 	if !ok {
 		t.Fatalf("no field of the timeout: %q", ta.texts())
 	}
-	stored := field.Value()
+	stored := field.Text
 	for attempt := 1; attempt <= 2; attempt++ {
 		field, _ = ta.fieldIn("Request timeout")
 		ta.fill(field, "5", true)
 		ta.until("vfox to be asked", func() bool { return len(ta.runner.Calls(refused)) == attempt })
 		ta.until("the stored value to come back", func() bool {
 			field, _ = ta.fieldIn("Request timeout")
-			return field.Value() == stored
+			return field.Text == stored
 		})
 	}
 }
 
-// What the person types while vfox is asked, and what vfox refuses of it is not in the way of, stays.
+// What the person typed after submitting a value, and what vfox refuses of it is not in the way of, stays. The field waits for
+// vfox from the frame after the submission, where it takes no more typing, and goes with the focus: what they type on goes in
+// before that frame, between the input that the tester sends and the frame that follows it, which the save that marks the key
+// may reach first. The test puts in the field what they typed, as their typing does, once the field waits.
 func TestARefusalDoesNotTakeWhatWasTypedSince(t *testing.T) {
 	const refused = "config plugin.http.timeout 5"
 	answer := make(chan struct{})
@@ -199,20 +208,25 @@ func TestARefusalDoesNotTakeWhatWasTypedSince(t *testing.T) {
 	field, _ := ta.fieldIn("Request timeout")
 	ta.fill(field, "5", true)
 	ta.until("vfox to be asked", func() bool { return len(ta.runner.Calls(refused)) == 1 })
-	field, _ = ta.fieldIn("Request timeout")
-	ta.fill(field, "5s", false)
+	if field, _ = ta.fieldIn("Request timeout"); field.Enabled {
+		t.Error("the field takes typing while vfox is asked")
+	}
+	ta.app.configFor("plugin.http.timeout").text.Set("5s")
 	close(answer)
 	ta.until("vfox to answer", func() bool { return !ta.app.model().VfoxConfig.IsSaving("plugin.http.timeout") })
 	ta.settle()
-	if field, _ = ta.fieldIn("Request timeout"); field.Value() != "5s" {
-		t.Errorf("the field holds %q", field.Value())
+	if calls := ta.runner.Calls("config plugin.http.timeout"); len(calls) != 1 {
+		t.Errorf("vfox is asked %d times, while the field waits for it", len(calls))
+	}
+	if field, _ = ta.fieldIn("Request timeout"); field.Text != "5s" {
+		t.Errorf("the field holds %q", field.Text)
 	}
 }
 
 // clickInto gives the field the focus, as a click on it does.
 func (ta *testApp) clickInto(n *kit.Node) {
 	ta.t.Helper()
-	ta.tester.ClickAt(n.Rect.X+n.Rect.W/2, n.Rect.Y+n.Rect.H/2)
+	ta.tester.ClickAt(mui.Point{X: n.Rect.X + n.Rect.W/2, Y: n.Rect.Y + n.Rect.H/2})
 	ta.settle()
 }
 
@@ -256,12 +270,360 @@ func TestTheUpdateMirrorIsSavedWhenItsFieldIsLeft(t *testing.T) {
 	// The field shows the mirror that another device set, and leaving it does not undo that.
 	ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = "https://mirror.example/" })
 	field := ta.updateMirrorField()
-	if got := field.Value(); got != "https://mirror.example/" {
+	if got := field.Text; got != "https://mirror.example/" {
 		t.Fatalf("the field holds %q", got)
 	}
 	ta.clickInto(field)
 	ta.leave()
 	if got := mirror(); got != "https://mirror.example/" {
 		t.Errorf("the mirror is %q", got)
+	}
+}
+
+// What is no address of a mirror is not saved, and the field says what one is: a mirror such as "gh-proxy.org" was saved
+// all the same, and the downloads then came from GitHub without a word.
+func TestAnUpdateMirrorThatIsNoAddressIsNotSaved(t *testing.T) {
+	const refused = "Use an address that starts with http:// or https://."
+	ta := tallSettings(t, testsupport.FixtureRunner())
+	mirror := func() string { return ta.app.workspace.Settings.Settings().UpdateMirror }
+	write := func(text string) {
+		t.Helper()
+		ta.clickInto(ta.updateMirrorField())
+		ta.tester.Command("selectAll")
+		ta.tester.Type(text)
+		ta.settle()
+	}
+	write("gh-proxy.org")
+	if ta.text(refused) {
+		t.Errorf("the field refuses what is still being typed: %q", ta.texts())
+	}
+	ta.leave()
+	ta.mustText(refused)
+	if got, kept := mirror(), ta.updateMirrorField().Text; got != "" || kept != "gh-proxy.org" || ta.text("Saved") {
+		t.Fatalf("the mirror is %q, the field holds %q, and the page says %q", got, kept, ta.texts())
+	}
+	write("https://gh-proxy.org/")
+	if ta.text(refused) {
+		t.Errorf("the line stays while the person writes the address: %q", ta.texts())
+	}
+	ta.leave()
+	if got := mirror(); got != "https://gh-proxy.org/" || ta.text(refused) {
+		t.Fatalf("the mirror is %q, and the page says %q", got, ta.texts())
+	}
+	// A mirror that is stored already and is no address, as an earlier version could save it, says so too.
+	ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = "abc" })
+	ta.mustText(refused)
+	ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = "" })
+	if ta.text(refused) {
+		t.Errorf("no mirror is refused: %q", ta.texts())
+	}
+}
+
+// What the person typed into a field of the settings that saves it when it is left is saved when the field goes with the
+// focus: with the window, as the application quits or runs on without it, and with its section, as when another device
+// turns other devices off. Only a build of the field saved it, and none came: the mirror typed before the window was
+// closed was gone.
+func TestAFieldOfTheSettingsSavesWhatItHoldsWhenItGoesWithTheFocus(t *testing.T) {
+	typeMirror := func(ta *testApp) {
+		t.Helper()
+		ta.clickInto(ta.updateMirrorField())
+		ta.tester.Type("https://gh-proxy.org/")
+		ta.settle()
+		if got := ta.app.workspace.Settings.Settings().UpdateMirror; got != "" {
+			t.Fatalf("a field that has the focus saved %q", got)
+		}
+	}
+	serving := func(t *testing.T) *testApp {
+		t.Helper()
+		ta := newTestApp(t, testsupport.FixtureRunner(), windowWidth, 3000, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+		ta.start()
+		ta.updateSettings(func(s *settings.AppSettings) {
+			s.WebRemote, s.WebPort, s.Lightweight = true, testsupport.FreePort(t), true
+		})
+		ta.waitFor("other devices", func(status pair.Status) bool { return status.Remote })
+		ta.button("Settings")
+		return ta
+	}
+
+	t.Run("the window closes, and the application quits", func(t *testing.T) {
+		ta := tallSettings(t, testsupport.FixtureRunner())
+		typeMirror(ta)
+		ta.app.windowsClosed()
+		if got := ta.app.workspace.Settings.Settings().UpdateMirror; ta.desktop.quits != 1 || got != "https://gh-proxy.org/" {
+			t.Errorf("%d quits, and the mirror is %q", ta.desktop.quits, got)
+		}
+	})
+
+	t.Run("the window closes, and the application runs on without it", func(t *testing.T) {
+		ta := serving(t)
+		typeMirror(ta)
+		ta.app.windowsClosed()
+		if got := ta.app.workspace.Settings.Settings().UpdateMirror; ta.desktop.quits != 0 || got != "https://gh-proxy.org/" {
+			t.Errorf("%d quits, and the mirror is %q", ta.desktop.quits, got)
+		}
+	})
+
+	t.Run("another device turns other devices off, and the port goes", func(t *testing.T) {
+		ta := serving(t)
+		field, ok := ta.fieldIn("Port")
+		if !ok {
+			t.Fatalf("no field for the port: %q", ta.texts())
+		}
+		ta.clickInto(field)
+		port := testsupport.FreePort(t)
+		ta.fill(field, itoa(port), false)
+		ta.updateSettings(func(s *settings.AppSettings) { s.WebRemote = false })
+		ta.settle()
+		if _, ok := ta.fieldIn("Port"); ok {
+			t.Fatal("the field of the port is there while other devices are off")
+		}
+		if got := ta.app.workspace.Settings.Settings().WebPort; got != port {
+			t.Errorf("the port is %d, want %d", got, port)
+		}
+	})
+}
+
+// refusingStore keeps what it saves, and refuses to save while it has a reason, as a folder of the settings that
+// cannot be written in does: one that root owns after a run with sudo, a read-only home, a full disk.
+type refusingStore struct {
+	*settings.MemorySettingsStore
+	mu     sync.Mutex
+	reason error
+}
+
+func (s *refusingStore) refuse(reason error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reason = reason
+}
+
+func (s *refusingStore) Save(saved settings.AppSettings) error {
+	s.mu.Lock()
+	reason := s.reason
+	s.mu.Unlock()
+	if reason != nil {
+		return reason
+	}
+	return s.MemorySettingsStore.Save(saved)
+}
+
+// notSaved is what the person reads when the settings are not saved, because the disk is full.
+const notSaved = "Could not save the settings: the disk is full"
+
+// refusingApp is the application, whose settings cannot be saved from now on.
+func refusingApp(t *testing.T, height int) (*testApp, *refusingStore) {
+	t.Helper()
+	store := &refusingStore{MemorySettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings())}
+	ta := newTestApp(t, testsupport.FixtureRunner(), windowWidth, height, store)
+	ta.start()
+	store.refuse(errors.New("the disk is full"))
+	return ta, store
+}
+
+// A change of the settings that cannot be saved is not said to be saved: the person is told that it was not, and
+// why. The change is used all the same, until the application ends or a save that works writes it.
+func TestASettingThatCannotBeSavedIsNotSaidToBeSaved(t *testing.T) {
+	t.Run("the mirror of the updates", func(t *testing.T) {
+		ta, store := refusingApp(t, 3000)
+		ta.button("Settings")
+		ta.clickInto(ta.updateMirrorField())
+		ta.tester.Type("https://gh-proxy.org/")
+		ta.settle()
+		ta.leave()
+		ta.mustText(notSaved)
+		if ta.text("Saved") {
+			t.Errorf("a mirror that was not saved is said to be: %q", ta.texts())
+		}
+		if got := ta.app.workspace.Settings.Settings().UpdateMirror; got != "https://gh-proxy.org/" {
+			t.Errorf("the mirror in use is %q", got)
+		}
+		// The field, left once more when the disk has room again, saves it, and says so.
+		store.refuse(nil)
+		ta.tester.Advance(time.Minute)
+		ta.settle()
+		ta.clickInto(ta.updateMirrorField())
+		ta.leave()
+		ta.mustText("Saved")
+		if got := store.Load().UpdateMirror; got != "https://gh-proxy.org/" {
+			t.Errorf("the store holds %q", got)
+		}
+	})
+
+	t.Run("the environment variables", func(t *testing.T) {
+		ta, store := refusingApp(t, 3000)
+		ta.button("Settings")
+		ta.fill(ta.environmentField(), "HTTP_PROXY=http://proxy.example:8080", false)
+		ta.button("Save")
+		ta.mustText(notSaved)
+		if ta.text("Saved") {
+			t.Errorf("variables that were not saved are said to be: %q", ta.texts())
+		}
+		if got := ta.storedEnvironment(); got["HTTP_PROXY"] != "http://proxy.example:8080" {
+			t.Errorf("the variables in use are %v", got)
+		}
+		// Saving the same text again, once the disk has room, writes it.
+		store.refuse(nil)
+		ta.tester.Advance(time.Minute)
+		ta.settle()
+		ta.button("Save")
+		ta.mustText("Saved")
+		if got := store.Load().ExtraEnvironment; got["HTTP_PROXY"] != "http://proxy.example:8080" {
+			t.Errorf("the store holds %v", got)
+		}
+	})
+
+	t.Run("a setting that says nothing when it is saved", func(t *testing.T) {
+		ta, _ := refusingApp(t, 3000)
+		ta.button("Settings")
+		ta.button("Dark")
+		ta.mustText(notSaved)
+		if got := ta.app.workspace.Settings.Settings().Theme; got != settings.ThemeDark {
+			t.Errorf("the theme in use is %v", got)
+		}
+	})
+
+	t.Run("the variable of a plugin", func(t *testing.T) {
+		ta, _ := refusingApp(t, windowHeight)
+		ta.button("Toolchain")
+		ta.item("nodejs")
+		// The window is wide enough for the tabs to be buttons.
+		ta.button("Options")
+		ta.until("the configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
+		ta.loaded()
+		ta.button("Change")
+		ta.button("npmmirror")
+		ta.button("Save")
+		ta.mustText(notSaved)
+		if ta.text("Saved") {
+			t.Errorf("a mirror that was not saved is said to be: %q", ta.texts())
+		}
+		if got := ta.app.model().PluginVariable("VFOX_NODEJS_MIRROR"); got != "https://npmmirror.com/mirrors/node" {
+			t.Errorf("the mirror in use is %q", got)
+		}
+	})
+}
+
+// A switch of the configuration of vfox that is flipped with the keyboard keeps the focus while its value is saved and
+// after, and its row stays: the row lost its OnClick meanwhile, which made it another row, and the focus went with it.
+func TestFlippingASettingOfVfoxKeepsTheFocusOnItsSwitch(t *testing.T) {
+	ta := defaultApp(t)
+	ta.button("Settings")
+	ta.until("the vfox configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
+	ta.loaded()
+	const label = "Download through a proxy"
+	node, ok := ta.find(kit.RoleSwitch, label)
+	if !ok {
+		t.Fatalf("no switch: %q", ta.texts())
+	}
+	node.El.ScrollIntoView(mui.ScrollIntoViewOptions{})
+	ta.settle()
+	node, _ = ta.find(kit.RoleSwitch, label)
+	node.El.Focus()
+	ta.settle()
+	element := node.El
+	release := make(chan struct{})
+	ta.runner.OnDynamic("config proxy.enable true", func() core.ProcessOutput {
+		<-release
+		return core.ProcessOutput{}
+	})
+	ta.tester.Key(0, mui.KeySpace)
+	ta.until("the value to be saved", func() bool { return ta.app.model().VfoxConfig.IsSaving("proxy.enable") })
+	ta.frame()
+	if !element.Valid() || !ta.tester.Focused(label) {
+		t.Errorf("while it is saved, the switch is the same: %v, and focused: %v", element.Valid(), ta.tester.Focused(label))
+	}
+	close(release)
+	ta.until("the value saved", func() bool { return !ta.app.model().VfoxConfig.IsSaving("proxy.enable") })
+	ta.settle()
+	if !element.Valid() || !ta.tester.Focused(label) {
+		t.Errorf("once saved, the switch is the same: %v, and focused: %v", element.Valid(), ta.tester.Focused(label))
+	}
+}
+
+// The controls of the settings that are made once say their words in the language that is chosen on the page: the names of
+// the switches of vfox's configuration and the hints of its fields stayed in the language that the page was made in.
+func TestTheControlsOfTheSettingsOfVfoxFollowTheLanguage(t *testing.T) {
+	ta := tallSettings(t, testsupport.FixtureRunner())
+	has := func(name string) bool {
+		return slices.ContainsFunc(ta.nodes(), func(n *kit.Node) bool {
+			return (n.Role == kit.RoleSwitch || n.Role == kit.RoleTextField) && n.Name == name
+		})
+	}
+	for _, name := range []string{"Download through a proxy", "Official registry", "Inside ~/.vfox"} {
+		if !has(name) {
+			t.Fatalf("no control %q: %q", name, ta.texts())
+		}
+	}
+	ta.updateSettings(func(s *settings.AppSettings) { s.Language = settings.LanguageSimplifiedChinese })
+	ta.settle()
+	catalogue, err := readCatalogue(i18n.SimplifiedChinese)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zh := i18n.NewLocalizations(i18n.SimplifiedChinese, catalogue, ta.app.english)
+	for _, key := range []string{"configProxyEnable", "configRegistryHint", "configStorageHint"} {
+		if name := zh.T(key, nil); !has(name) {
+			t.Errorf("no control %q in Chinese", name)
+		}
+	}
+}
+
+// A value of vfox's configuration that is reset with the keyboard leaves the keyboard on what it was: on the field of a
+// value, whose button goes with the value, and on the button of a list, which goes once the keyboard leaves it.
+func TestResettingASettingOfVfoxKeepsTheKeyboardThere(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	list := testsupport.FixtureOutput("config-list", 0)
+	list.Stdout = strings.Replace(list.Stdout, "path.preserve = []", "path.preserve = [/opt/corp/bin]", 1)
+	var unset sync.Map
+	runner.OnDynamic("config --list", func() core.ProcessOutput {
+		out := list
+		for key, value := range map[string]string{"cache.availableHookDuration": "12h", "path.preserve": "[/opt/corp/bin]"} {
+			if _, ok := unset.Load(key); ok {
+				out.Stdout = strings.Replace(out.Stdout, key+" = "+value, key+" = ", 1)
+			}
+		}
+		return out
+	})
+	for _, key := range []string{"cache.availableHookDuration", "path.preserve"} {
+		runner.OnDynamic("config --unset "+key, func() core.ProcessOutput {
+			unset.Store(key, true)
+			return core.ProcessOutput{}
+		})
+	}
+	ta := tallSettings(t, runner)
+	reset := func(scope string) *kit.Node {
+		t.Helper()
+		for _, n := range ta.nodes() {
+			if n.Role == kit.RoleButton && n.Name == "Reset to default" && n.Scope == scope {
+				return n
+			}
+		}
+		t.Fatalf("no button that resets %q: %q", scope, ta.texts())
+		return nil
+	}
+	press := func(button *kit.Node) {
+		button.El.Focus()
+		ta.settle()
+		ta.tester.Key(0, mui.KeyEnter)
+		ta.settle()
+		ta.settle()
+	}
+	press(reset("Cache version lists for"))
+	if !slices.ContainsFunc(ta.nodes(), func(n *kit.Node) bool {
+		return n.Role == kit.RoleInput && n.Scope == "Cache version lists for" && n.El.Valid() && n.El.Focused()
+	}) {
+		t.Error("the keyboard is not on the field of the value that was reset")
+	}
+	button := reset("Directories kept in front")
+	press(button)
+	ta.until("the list to be reset", func() bool { return len(runner.Calls("config --unset path.preserve")) == 1 })
+	ta.settle()
+	if !button.El.Valid() || !button.El.Focused() {
+		t.Errorf("the button of the list is there: %v, and has the keyboard: %v", button.El.Valid(), button.El.Valid() && button.El.Focused())
+	}
+	ta.tester.Key(0, mui.KeyTab)
+	ta.settle()
+	if button.El.Valid() {
+		t.Error("the button of a list that has nothing to reset stays after the keyboard left it")
 	}
 }

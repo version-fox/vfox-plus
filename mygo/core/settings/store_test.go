@@ -16,6 +16,8 @@ package settings_test
 
 import (
 	"encoding/binary"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -39,8 +41,37 @@ func TestSettingsPathFollowsTheXDGDirectories(t *testing.T) {
 		"home":     {map[string]string{"HOME": "/home/u"}, "/home/u/.config/vfox-plus/settings.json"},
 		"fallback": {map[string]string{}, "/fallback/.config/vfox-plus/settings.json"},
 	} {
-		if got := settings.SettingsPath(tc.environment, "/fallback"); got != tc.want {
-			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		if got, err := settings.SettingsPath(tc.environment, "/fallback"); err != nil || got != tc.want {
+			t.Errorf("%s: got %q %v, want %q", name, got, err, tc.want)
+		}
+	}
+}
+
+// The settings, the lock of the tasks and the key of the server for other devices are written in one folder.
+// Where the environment tells none, which is no folder that is whole, they go nowhere: not to the current
+// directory, which is where a relative path leads.
+func TestSettingsPathIsNeverRelative(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths; see store_windows_test.go")
+	}
+	for name, tc := range map[string]struct {
+		environment map[string]string
+		home        string
+	}{
+		"no environment":                      {map[string]string{}, ""},
+		"an empty home":                       {map[string]string{"HOME": ""}, ""},
+		"a relative home":                     {map[string]string{"HOME": "home"}, "home"},
+		"a relative configuration":            {map[string]string{"XDG_CONFIG_HOME": "config"}, ""},
+		"a relative one and a relative home":  {map[string]string{"XDG_CONFIG_HOME": "config", "HOME": "home"}, "home"},
+		"only the home that the system tells": {map[string]string{}, "relative"},
+	} {
+		got, err := settings.SettingsPath(tc.environment, tc.home)
+		if got != "" || !errors.Is(err, settings.ErrNoConfigDirectory) {
+			t.Errorf("%s: got %q %v", name, got, err)
+		}
+		// The message says what to set.
+		if err != nil && !strings.Contains(err.Error(), "XDG_CONFIG_HOME") {
+			t.Errorf("%s: the message does not say which variables: %v", name, err)
 		}
 	}
 }
@@ -66,6 +97,158 @@ func TestFileStoreSavesAtomicallyAndLoadsWhatItSaved(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil || len(entries) != 1 {
 		t.Errorf("no temporary file is left behind: %v %v", entries, err)
+	}
+}
+
+// isLink reports whether path is a link.
+func isLink(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&fs.ModeSymlink != 0
+}
+
+// modeOf is the mode of path, or why it has none, as a test says it.
+func modeOf(path string) string {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err.Error()
+	}
+	return info.Mode().String()
+}
+
+// A settings file that a dotfile manager keeps elsewhere and links to is written through the link,
+// which stays a link, and it keeps the mode that its owner gave it.
+func TestFileStoreSavesThroughALinkAndKeepsTheModeOfTheFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the modes of files are Unix's, and a link needs a privilege on Windows")
+	}
+	for name, link := range map[string]func(t *testing.T, root, dotfile, path string){
+		"a relative link": func(t *testing.T, _, _, path string) {
+			if err := os.Symlink(filepath.Join("..", "dotfiles", "vfox-plus-settings.json"), path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"an absolute link": func(t *testing.T, _, dotfile, path string) {
+			if err := os.Symlink(dotfile, path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a link to a link": func(t *testing.T, root, dotfile, path string) {
+			middle := filepath.Join(root, "middle.json")
+			if err := os.Symlink(dotfile, middle); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(middle, path); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dotfile := filepath.Join(root, "dotfiles", "vfox-plus-settings.json")
+			path := filepath.Join(root, "config", "settings.json")
+			for _, directory := range []string{filepath.Dir(dotfile), filepath.Dir(path)} {
+				if err := os.MkdirAll(directory, 0o750); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(dotfile, []byte(richSettings), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// What a dotfile manager makes of a file: readable by the group and by others.
+			if err := os.Chmod(dotfile, 0o664); err != nil { //nolint:gosec // A mode that saving has to keep.
+				t.Fatal(err)
+			}
+			link(t, root, dotfile, path)
+			store := settings.JSONFileSettingsStore{Path: path}
+			loaded := store.Load()
+			loaded.RailExpanded = true
+			if err := store.Save(loaded); err != nil {
+				t.Fatal(err)
+			}
+			if !isLink(path) {
+				t.Errorf("settings.json is not a link any more: %s", modeOf(path))
+			}
+			// The file that the link leads to holds the change, and what it held before.
+			saved := settings.JSONFileSettingsStore{Path: dotfile}.Load()
+			if !saved.RailExpanded || saved.Theme != settings.ThemeDark || len(saved.Projects) != 1 {
+				t.Errorf("the file of the dotfiles holds %#v", saved)
+			}
+			if info, err := os.Stat(dotfile); err != nil || info.Mode().Perm() != 0o664 {
+				t.Errorf("the mode of the file is %s, want -rw-rw-r--", modeOf(dotfile))
+			}
+			// Nothing but the file and the link that were there is left behind, in either folder.
+			for _, directory := range []string{filepath.Dir(dotfile), filepath.Dir(path)} {
+				if entries, err := os.ReadDir(directory); err != nil || len(entries) != 1 {
+					t.Errorf("%s holds %v %v, want one entry", directory, entries, err)
+				}
+			}
+		})
+	}
+}
+
+// A file that is not a link keeps its mode when it is saved, and a new one is for its owner only.
+func TestFileStoreKeepsTheModeOfAFileAndMakesANewOneForItsOwner(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the mode of a file is Unix's")
+	}
+	path := filepath.Join(t.TempDir(), "vfox-plus", "settings.json")
+	store := settings.JSONFileSettingsStore{Path: path}
+	if err := store.Save(settings.DefaultSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("a new file is %s, want -rw-------", modeOf(path))
+	}
+	for _, mode := range []os.FileMode{0o640, 0o644, 0o400} {
+		if err := os.Chmod(path, mode); err != nil { //nolint:gosec // A mode that saving has to keep.
+			t.Fatal(err)
+		}
+		changed := store.Load()
+		changed.RailExpanded = !changed.RailExpanded
+		if err := store.Save(changed); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
+			t.Errorf("%v: the file was saved as %s", mode, modeOf(path))
+		}
+	}
+}
+
+// A link that leads nowhere yet, such as one to a file that the dotfiles do not have yet, is written through as
+// well: the file that it names is made.
+func TestFileStoreMakesTheFileThatALinkNames(t *testing.T) {
+	root := t.TempDir()
+	dotfile := filepath.Join(root, "dotfiles", "vfox-plus-settings.json")
+	path := filepath.Join(root, "config", "settings.json")
+	for _, directory := range []string{filepath.Dir(dotfile), filepath.Dir(path)} {
+		if err := os.MkdirAll(directory, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(dotfile, path); err != nil {
+		t.Skipf("no links: %v", err)
+	}
+	changed := settings.DefaultSettings()
+	changed.RailExpanded = true
+	if err := (settings.JSONFileSettingsStore{Path: path}).Save(changed); err != nil {
+		t.Fatal(err)
+	}
+	if !isLink(path) {
+		t.Errorf("settings.json is not a link any more: %s", modeOf(path))
+	}
+	if !(settings.JSONFileSettingsStore{Path: dotfile}.Load().RailExpanded) {
+		t.Error("the file that the link names does not hold the change")
+	}
+}
+
+// A link that leads to itself is no file to write.
+func TestFileStoreFailsForALinkThatLeadsToItself(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.Symlink(path, path); err != nil {
+		t.Skipf("no links: %v", err)
+	}
+	if err := (settings.JSONFileSettingsStore{Path: path}).Save(settings.DefaultSettings()); err == nil {
+		t.Error("expected an error")
 	}
 }
 
@@ -151,6 +334,74 @@ func TestFileStoreKeepsAFileThatItCannotUse(t *testing.T) {
 		if !store.Load().RailExpanded {
 			t.Errorf("%s: the change was not saved", name)
 		}
+	}
+}
+
+// A settings file that is a link, such as one to a file that a dotfile manager keeps,
+// and that cannot be used, such as with the marks of a conflict: the file that the link
+// leads to is set aside, the link stays, and the next save writes the file through it,
+// so that it is the file of the dotfiles that the application reads from then on.
+func TestFileStoreKeepsTheLinkToAFileThatItCannotUse(t *testing.T) {
+	root := t.TempDir()
+	dotfile := filepath.Join(root, "dotfiles", "vfox-plus-settings.json")
+	path := filepath.Join(root, "config", "settings.json")
+	for _, directory := range []string{filepath.Dir(dotfile), filepath.Dir(path)} {
+		if err := os.MkdirAll(directory, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const conflict = "<<<<<<< ours\n" + richSettings
+	if err := os.WriteFile(dotfile, []byte(conflict), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dotfile, path); err != nil {
+		t.Skipf("no links: %v", err)
+	}
+	store := settings.JSONFileSettingsStore{Path: path}
+	if loaded := store.Load(); !loaded.Equal(settings.DefaultSettings()) {
+		t.Errorf("got %#v", loaded)
+	}
+	if !isLink(path) {
+		t.Fatalf("settings.json is not a link any more: %s", modeOf(path))
+	}
+	kept, err := filepath.Glob(dotfile + ".invalid-*")
+	if err != nil || len(kept) != 1 {
+		t.Fatalf("kept %v %v", kept, err)
+	}
+	if got, err := os.ReadFile(kept[0]); err != nil || string(got) != conflict { //nolint:gosec // A file of the test.
+		t.Errorf("the kept file holds %q %v", got, err)
+	}
+	changed := settings.DefaultSettings()
+	changed.RailExpanded = true
+	if err := store.Save(changed); err != nil {
+		t.Fatal(err)
+	}
+	if !isLink(path) {
+		t.Errorf("settings.json is not a link any more: %s", modeOf(path))
+	}
+	if !(settings.JSONFileSettingsStore{Path: dotfile}.Load().RailExpanded) {
+		t.Error("the file of the dotfiles does not hold the change")
+	}
+}
+
+// What a link leads to is set aside only where it is a file: a link that leads to a
+// folder is set aside itself, and the folder stays as it is.
+func TestFileStoreSetsAsideALinkToAFolderAndNotTheFolder(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "folder")
+	if err := os.MkdirAll(folder, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "settings.json")
+	if err := os.Symlink(folder, path); err != nil {
+		t.Skipf("no links: %v", err)
+	}
+	(settings.JSONFileSettingsStore{Path: path}).Load()
+	if info, err := os.Lstat(folder); err != nil || !info.IsDir() {
+		t.Errorf("the folder that the link leads to is not there any more: %v", err)
+	}
+	if kept, _ := filepath.Glob(path + ".invalid-*"); len(kept) != 1 || !isLink(kept[0]) {
+		t.Errorf("kept %v, want the link", kept)
 	}
 }
 

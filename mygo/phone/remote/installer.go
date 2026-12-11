@@ -64,8 +64,9 @@ type InstallPlan struct {
 // or a package manager. ID names it (script, homebrew, scoop, winget, apt, dnf, yum or
 // aur), which a computer with an older vfox+ does not say. Administrator reports a
 // way that needs an administrator, Unsigned a repository of packages that nothing
-// signs, and Mirrored a script and a download that come through the update mirror of
-// the settings.
+// signs, Mirrored a script and a download that come through the update mirror of
+// the settings, and MirrorLeftOut a script that comes from GitHub, as the update
+// mirror of the settings is not an https address.
 type PackageCommand struct {
 	ID            string `json:"id,omitempty"`
 	Manager       string `json:"manager"`
@@ -73,6 +74,7 @@ type PackageCommand struct {
 	Administrator bool   `json:"administrator,omitempty"`
 	Unsigned      bool   `json:"unsigned,omitempty"`
 	Mirrored      bool   `json:"mirrored,omitempty"`
+	MirrorLeftOut bool   `json:"mirrorLeftOut,omitempty"`
 }
 
 // InstallsVfox reports whether the computer installs vfox in the environment. It

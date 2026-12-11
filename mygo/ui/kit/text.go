@@ -15,8 +15,7 @@
 package kit
 
 import (
-	"math"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,10 +26,14 @@ type labelOptions struct {
 	mono       bool
 	selectable bool
 	scaleCap   float32
-	breakable  bool
-	heading    bool
-	initial    bool
-	excerpt    bool
+	// capOf is a cap of the scale that a binding follows, in place of scaleCap.
+	capOf func() float32
+	// weight is a weight that a binding follows, in place of the weight of the style.
+	weight    func() int
+	breakable bool
+	heading   bool
+	initial   bool
+	excerpt   bool
 }
 
 // LabelOption changes how a label lays out its text.
@@ -49,6 +52,15 @@ func Monospace() LabelOption { return func(o *labelOptions) { o.mono = true } }
 // ScaleCap keeps the label from growing with the text scale of the system beyond that scale: what has a room that does not
 // grow with the text, such as the label of a destination of the navigation bar, is read at 130 % at the most.
 func ScaleCap(scale float32) LabelOption { return func(o *labelOptions) { o.scaleCap = scale } }
+
+// scaleCapOf is ScaleCap of a scale that a binding follows, for a label whose room changes with the theme and the window.
+func scaleCapOf(scale func() float32) LabelOption {
+	return func(o *labelOptions) { o.capOf = scale }
+}
+
+// weightOf draws the label in the weight that weight gives, which it follows: the label of the destination that is
+// selected is bolder.
+func weightOf(weight func() int) LabelOption { return func(o *labelOptions) { o.weight = weight } }
 
 // Breakable lets a word that is longer than the room the label has break at any character, where it would stick out of what
 // holds it or be cut: a name, an address, a path or a link is one word that has no space to break at. Words that can break at a
@@ -78,93 +90,82 @@ func Excerpt() LabelOption { return func(o *labelOptions) { o.excerpt = true } }
 // Selectable lets the user select the text and copy it.
 func Selectable() LabelOption { return func(o *labelOptions) { o.selectable = true } }
 
-// Label is text in a style and a colour. It wraps at the width it is given.
-func Label(c Ctx, s string, style TextStyle, col ui.Color, options ...LabelOption) ui.Element {
+// Label is text in a style and a colour. It wraps at the width it is given. text is a string, or a function, signal or memo
+// of one, which the label follows; color a Color of the scheme, or a function giving one. The size of the text follows the
+// text scale of the theme.
+func Label[T Text, C Ink](k Ctx, text T, style TextStyle, color C, options ...LabelOption) ui.Element {
 	var o labelOptions
 	for _, option := range options {
 		option(&o)
 	}
-	scale := c.Env.Theme.TextScale
-	if o.scaleCap > 0 {
-		scale = min(scale, o.scaleCap)
+	env := k.Env
+	words, ink := textOf(text), inkOf(color)
+	scaleOf := func() float32 {
+		scale := env.theme.Get().TextScale
+		switch {
+		case o.capOf != nil:
+			scale = min(scale, o.capOf())
+		case o.scaleCap > 0:
+			scale = min(scale, o.scaleCap)
+		}
+		return scale
 	}
-	size := style.Size * scale
-	spacing := Tracking * size
-	e := ui.Text(c.Context, s).FontSize(size).FontWeight(style.Weight).
-		FixedLineHeight(style.Line * scale).TextColor(col)
-	if spacing != 0 {
-		e.LetterSpacing(spacing)
+	e := ui.Text(words)
+	attrs := []s.Attr{
+		s.FontSize(func() float32 { return style.Size * scaleOf() }),
+		s.FontWeight(s.Weight(style.Weight)),
+		s.FixedLineHeight(func() float32 { return style.Line * scaleOf() }),
+		s.TextColor(func() s.Color { return ink().In(env.theme.Get()) }),
+	}
+	if o.weight != nil {
+		attrs = append(attrs, s.FontWeight(func() s.Weight { return s.Weight(o.weight()) }))
+	}
+	if Tracking != 0 {
+		attrs = append(attrs, s.LetterSpacing(func() float32 { return Tracking * style.Size * scaleOf() }))
 	}
 	if o.mono {
-		e.Font(MonoFamilies)
+		attrs = append(attrs, s.Font(MonoFamilies))
 	}
 	if o.breakable {
 		// The width that a text asks for is that of its longest word, which a box that is aligned to the start of its parent is
 		// as wide as: the box is held to the width of its parent, and the line breaks inside the word.
-		e.MinWidth(0).MaxWidthPercent(100)
+		attrs = append(attrs, s.MinWidth(0), s.MaxWidth(s.Percent(100)))
 	}
-	if o.lines == 1 {
-		e.SingleLine()
-	} else if o.lines > 1 {
-		e.MaxLines(o.lines)
+	switch {
+	case o.lines == 1:
+		attrs = append(attrs, s.SingleLine(true))
+	case o.lines > 1:
+		attrs = append(attrs, s.MaxLines(o.lines))
 	}
 	if o.center {
-		e.TextAlign(ui.Center)
+		attrs = append(attrs, s.TextAlign(s.Center))
 	}
+	e.Style(attrs...)
 	if o.selectable {
 		e.Selectable()
 	}
-	if c.Env.Reg.CollectText && s != "" {
-		node := c.Env.Reg.Add(Node{
-			Role: RoleText, Text: s, Size: style.Size, Weight: style.Weight, Color: col,
-			Mono: o.mono, Heading: o.heading, Initial: o.initial, Excerpt: o.excerpt,
-		})
-		span := ui.Span{Text: s, Size: size, Weight: style.Weight, LetterSpacing: spacing}
-		if o.mono {
-			span.Font = MonoFamilies
-		}
-		switch {
-		case o.lines == 1:
-			node.Natural, _ = c.MeasureText(0, span)
-		case o.lines > 1:
-			node.Lines = o.lines
-		}
-		e.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			node.Rect, node.Seen = r, intersection(r, p.Visible())
-			node.Clipped = node.Seen.W < r.W-0.5 || node.Seen.H < r.H-0.5
-			if node.Lines > 1 {
-				node.Needs = linesNeeded(p, span, r.W)
+	n := Node{Role: RoleText, Size: style.Size, Weight: style.Weight, Mono: o.mono, Heading: o.heading, Initial: o.initial, Excerpt: o.excerpt}
+	if o.lines > 1 {
+		n.Lines = o.lines
+	}
+	en := k.register(e, n, liveNode{text: words, color: func() s.Color { return ink().In(env.theme.Get()) }})
+	if en != nil && o.lines >= 1 {
+		lines := o.lines
+		en.measure = func(p *ui.Painter, r ui.Rect, n *Node) {
+			attrs := textAttrs(style, ui.Untrack(scaleOf), o.mono)
+			if lines == 1 {
+				n.Natural = p.ShapeText(n.Text, attrs, 0).Width
+				return
 			}
-		})
+			n.Needs = len(p.ShapeText(n.Text, attrs, r.W).Lines)
+		}
 	}
+	paints(k, e, en, nil, nil)
 	return e
-}
-
-// intersection is the part of a that is in b: empty where there is none.
-func intersection(a, b ui.Rect) ui.Rect {
-	x, y := max(a.X, b.X), max(a.Y, b.Y)
-	right, bottom := min(a.X+a.W, b.X+b.W), min(a.Y+a.H, b.Y+b.H)
-	if right <= x || bottom <= y {
-		return ui.Rect{}
-	}
-	return ui.Rect{X: x, Y: y, W: right - x, H: bottom - y}
-}
-
-// linesNeeded is how many lines the span takes when it wraps at the width: the height that it has there over the height of a
-// line of the same font.
-func linesNeeded(p *ui.Painter, span ui.Span, width float32) int {
-	_, height := p.MeasureText(width, span)
-	one := span
-	one.Text = "x"
-	_, line := p.MeasureText(0, one)
-	if line <= 0 {
-		return 0
-	}
-	return int(math.Round(float64(height / line)))
 }
 
 // Line is a label of a single line of text that never wraps; it ends with an
 // ellipsis when it is too long.
-func Line(c Ctx, s string, style TextStyle, col ui.Color, options ...LabelOption) ui.Element {
-	return Label(c, s, style, col, append([]LabelOption{Lines(1)}, options...)...)
+func Line[T Text, C Ink](k Ctx, text T, style TextStyle, color C, options ...LabelOption) ui.Element {
+	return Label(k, text, style, color, append([]LabelOption{Lines(1)}, options...)...)
 }

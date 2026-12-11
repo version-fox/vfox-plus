@@ -17,6 +17,7 @@ package kit
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
@@ -61,8 +62,8 @@ func (r Radii) fit(w, h float32) Radii {
 
 func (r Radii) uniform() (float32, bool) { return r[0], r[0] == r[1] && r[1] == r[2] && r[2] == r[3] }
 
-// Apply sets the corners of the element.
-func (r Radii) Apply(e ui.Element) ui.Element { return e.Radius(r[:]...) }
+// Attr is the attribute of the corners.
+func (r Radii) Attr() s.Attr { return s.Radius(r[0], r[1], r[2], r[3]) }
 
 // kappa is the control point distance that makes a cubic curve approximate a
 // quarter of a circle.
@@ -88,7 +89,7 @@ func roundedRect(r ui.Rect, radii Radii) *ui.Path {
 }
 
 // fillRRect fills a rounded rectangle with corners that may differ.
-func fillRRect(p *ui.Painter, r ui.Rect, radii Radii, col ui.Color) {
+func fillRRect(p *ui.Painter, r ui.Rect, radii Radii, col s.Color) {
 	if col.A == 0 || r.W <= 0 || r.H <= 0 {
 		return
 	}
@@ -100,12 +101,12 @@ func fillRRect(p *ui.Painter, r ui.Rect, radii Radii, col ui.Color) {
 }
 
 // strokeRRect draws the outline of a rounded rectangle inside the rectangle.
-func strokeRRect(p *ui.Painter, r ui.Rect, radii Radii, width float32, col ui.Color) {
+func strokeRRect(p *ui.Painter, r ui.Rect, radii Radii, width float32, col s.Color) {
 	if col.A == 0 || r.W <= 0 || r.H <= 0 || width <= 0 {
 		return
 	}
 	if radius, ok := radii.uniform(); ok {
-		p.Stroke(r, col, min(radius, min(r.W, r.H)/2), width)
+		p.Border(r, col, width, min(radius, min(r.W, r.H)/2))
 		return
 	}
 	// The stroke of a path is centred on it: inset the path by half the width.
@@ -117,25 +118,36 @@ func strokeRRect(p *ui.Painter, r ui.Rect, radii Radii, width float32, col ui.Co
 
 // DrawFocusRing draws the ring that shows the keyboard focus around a rectangle
 // with corners of radii: 3 dp wide, 2 dp out of it.
-func DrawFocusRing(p *ui.Painter, r ui.Rect, radii Radii, col ui.Color) {
+func DrawFocusRing(p *ui.Painter, r ui.Rect, radii Radii, col s.Color) {
 	const offset, width = 2, 3
 	grown := ui.Rect{X: r.X - offset, Y: r.Y - offset, W: r.W + 2*offset, H: r.H + 2*offset}
 	fit := radii.fit(r.W, r.H)
 	strokeRRect(p, grown, Radii{fit[0] + offset, fit[1] + offset, fit[2] + offset, fit[3] + offset}, width, col)
 }
 
-// Elevation gives an element the shadow of a surface at a level of the
-// Material 3 elevation scale (0 to 5), as the two lights of the specification
-// cast it: a sharp shadow under the edge, and a soft one around.
-func Elevation(c Ctx, e ui.Element, level int) ui.Element {
+// The ring that shows the keyboard focus is mygo's, which follows the corners of the element that has the focus, in the
+// colour of the focus of the theme of mygo (Theme.UI): focusRingWidth dp wide and focusRingOffset dp out of the element, as
+// DrawFocusRing draws one around a part of a widget.
+const (
+	focusRingWidth  = 3
+	focusRingOffset = 2
+)
+
+// Elevation is the shadow of a surface at a level of the Material 3 elevation scale (0 to 5), as the two lights of the
+// specification cast it: a sharp shadow under the edge, and a soft one around, in the colour of the shadows of the theme.
+func (k Ctx) Elevation(level int) s.Attr {
 	if level <= 0 {
-		return e
+		return s.Of()
 	}
-	shadow := c.Colors().Shadow
+	env := k.Env
 	l := float32(level)
-	e.Shadow(0, l, l*2, 0, shadow.Alpha(0.30))
-	e.Shadow(0, l*0.5, l, 0, shadow.Alpha(0.15))
-	return e
+	return s.Shadow(func() []s.BoxShadow {
+		shadow := env.theme.Get().Colors.Shadow
+		return []s.BoxShadow{
+			{Y: l, Blur: l * 2, Color: shadow.Alpha(0.30)},
+			{Y: l * 0.5, Blur: l, Color: shadow.Alpha(0.15)},
+		}
+	})
 }
 
 // ShapePath is the path of a shape of the shape library, in a square: the
@@ -164,24 +176,26 @@ func ShapePath(cubics []shapes.Cubic, r ui.Rect, rotation float64) *ui.Path {
 }
 
 // fillShape fills a shape of the shape library inside a rectangle.
-func fillShape(p *ui.Painter, cubics []shapes.Cubic, r ui.Rect, rotation float64, col ui.Color) {
+func fillShape(p *ui.Painter, cubics []shapes.Cubic, r ui.Rect, rotation float64, col s.Color) {
 	if col.A == 0 || r.W <= 0 || r.H <= 0 {
 		return
 	}
 	p.FillPath(ShapePath(cubics, r, rotation), col)
 }
 
-// Shape is a box of a size that draws a shape of the shape library in a colour,
+// Shape is a box of a size that draws a shape of the shape library in a colour of the scheme,
 // with what the child builds on top of it, centred.
-func Shape(c Ctx, polygon *shapes.Polygon, size float32, col ui.Color, child func()) ui.Element {
-	return ShapeRotated(c, polygon.Cubics, size, col, 0, child)
+func Shape(k Ctx, polygon *shapes.Polygon, size float32, col Color, child func()) ui.Element {
+	return ShapeRotated(k, polygon.Cubics, size, col, 0, child)
 }
 
 // ShapeRotated is Shape for the outline of a polygon or of a morph (its
 // cubics), turned by rotation radians.
-func ShapeRotated(c Ctx, cubics []shapes.Cubic, size float32, col ui.Color, rotation float64, child func()) ui.Element {
-	box := ui.Box(c.Context).Size(size, size).Shrink(0).Center().Draw(func(p *ui.Painter, r ui.Rect) {
-		fillShape(p, cubics, r, rotation, col)
+func ShapeRotated(k Ctx, cubics []shapes.Cubic, size float32, col Color, rotation float64, child func()) ui.Element {
+	box := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
+	// The colour is that of the theme as the shape paints: a change of the theme paints the window again (Theme.UI).
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		fillShape(p, cubics, r, rotation, k.Now(col))
 	})
 	if child != nil {
 		box.Children(child)

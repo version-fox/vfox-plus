@@ -16,9 +16,10 @@ depends on what you do:
 
 The pinned versions live in
 [`mygo/versions.env`](../../../mygo/versions.env) and
-[`mygo/phone/versions.env`](../../../mygo/phone/versions.env). The commands below read
-them, so that this page does not go stale when one changes, and so does the image of
-the dev container when it is built.
+[`mygo/phone/versions.env`](../../../mygo/phone/versions.env), and the version of Go is
+the one that the `go` line of [`mygo/go.mod`](../../../mygo/go.mod) asks for. The commands
+below read them, so that this page does not go stale when one changes, and the image of
+the dev container has the same versions.
 
 ## The sandbox
 
@@ -45,13 +46,15 @@ Behind a slow connection, set `SANDBOX_UBUNTU_MIRROR`, `SANDBOX_GOPROXY` and `SA
 [`.devcontainer`](../../../.devcontainer) describes a container that has what the
 sections below install, so that you install none of it: Ubuntu 26.04 with Go,
 golangci-lint and vfox in the pinned versions, the packages that CI installs, a
-virtual display, a JDK, the Android SDK with the NDK, the mygo CLI, and Docker. VS Code (with the Dev
+virtual display, a JDK, the Android SDK with the NDK, the mygo CLI, and Docker. It is built on
+the Ubuntu 26.04 image of the dev containers (`mcr.microsoft.com/devcontainers/base`, by its
+digest), which has the user `vscode`, who may use `sudo`, and the tools of a shell. VS Code (with the Dev
 Containers extension), GitHub Codespaces and the [dev container
 CLI](https://github.com/devcontainers/cli) open it. The image is for x86-64, like
 the archives it installs; Docker runs it under emulation on another processor.
 
 In VS Code, open the repository and run *Dev Containers: Reopen in Container*. From a
-terminal, with Docker running:
+terminal, with Docker running and Node.js 22.12 or later, which the CLI needs:
 
 ```sh
 npm install --global @devcontainers/cli
@@ -72,7 +75,7 @@ guide](implementation-mygo.md#everyday-commands) and of
 
 ```sh
 cd mygo
-golangci-lint run && CGO_ENABLED=1 go test -race ./...
+golangci-lint run && ../shared/scripts/test-mygo.sh
 vfxtool build --e2e build/vfox-plus-e2e
 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run real build/vfox-plus-e2e
 ```
@@ -80,7 +83,10 @@ xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run real 
 `VFOX_PLUS_E2E_VFOX` names the vfox that the image installs, in the version that
 `mygo/versions.env` pins, so the scenario against the real vfox needs no prefix and
 has no `~/.vfox` of yours to touch. `ANDROID_HOME` is set, and `cd mygo/phone &&
-mygo build -platform android` builds the phone app ([Android](#android)).
+mygo build -platform android` builds the phone app ([Android](#android)). `android`, the Android CLI
+that `mygo/phone/versions.env` pins, installs more of the SDK (`android sdk install emulator`, say):
+the SDK may be written by a group that `vscode` is in. `~/.androidrc` turns off the usage data that the
+CLI would send to Google (`--no-metrics`).
 
 The container runs with an init process (`init`), which reaps the processes that the
 tests leave behind, and with 1 GB of shared memory (`--shm-size`), because software
@@ -89,9 +95,11 @@ container by default. The sandbox runs its containers the same way.
 
 ### Rebuilding
 
-The Dockerfile reads `mygo/versions.env` and `mygo/phone/versions.env` while the image is
-built, as CI and the sandbox do, so a version that changes there (in a `git pull`,
-say) reaches the container when you rebuild it: *Dev Containers: Rebuild Container*,
+The Dockerfile has the versions of CI and the sandbox: it reads `mygo/phone/versions.env`
+while the image is built, and names the images of Go and golangci-lint and the release of
+vfox, with their digests and checksum, which a test of vfxtool holds to `mygo/go.mod` and
+`mygo/versions.env`. So a version that changes (in a `git pull`, say) reaches the container
+when you rebuild it: *Dev Containers: Rebuild Container*,
 or `devcontainer up --workspace-folder . --remove-existing-container`. The
 tools are in `/usr/local` and `/opt`, for the user to use and not to change. What
 the user downloads lives under `/home/vscode`, and two Docker volumes keep it when the
@@ -104,8 +112,8 @@ app). `docker volume rm` deletes them.
 The variables of the sandbox work here too. Set `SANDBOX_UBUNTU_MIRROR` (for the
 build of the image), `SANDBOX_GOPROXY` and `SANDBOX_NPM_REGISTRY` (they reach the
 container as `GOPROXY` and `VFOX_PLUS_NPM_REGISTRY`) in the environment that starts the
-editor or the CLI. Go, golangci-lint, vfox and the Android command-line tools come
-from go.dev, GitHub and dl.google.com, the mygo CLI from the Go module proxy (which
+editor or the CLI. Go and golangci-lint come from their images on Docker Hub, vfox
+from GitHub, the Android command-line tools from dl.google.com, the mygo CLI from the Go module proxy (which
 `SANDBOX_GOPROXY` reaches only when the container runs, not when the image is built),
 and the features from ghcr.io, with no mirror to name for any of them
 ([Docker inside](#docker-inside) says what to do where ghcr.io cannot be reached). Your `~/.gradle` is not
@@ -156,19 +164,18 @@ later yourself, which `mygo/web` needs.
 
 ## Go and the native tools
 
-Go, from its release archive and checked against the checksum that
-`mygo/versions.env` pins (`go.mod` asks for 1.27.4 or later). Run this from the
-root of the repository:
+Go, the version that `mygo/go.mod` asks for (1.27.4), from its release archive and checked
+against the checksum that Go publishes with it. Run this from the root of the repository:
 
 ```sh
-. ./mygo/versions.env
-curl -fsSL -o /tmp/go.tar.gz "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz"
-echo "$GO_SHA256  /tmp/go.tar.gz" | sha256sum --check --strict -
+archive="go$(sed -n 's/^go //p' mygo/go.mod).linux-amd64.tar.gz"
+curl -fsSL -o /tmp/go.tar.gz "https://dl.google.com/go/$archive"
+echo "$(curl -fsSL "https://dl.google.com/go/$archive.sha256")  /tmp/go.tar.gz" | sha256sum --check --strict -
 sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf /tmp/go.tar.gz
 echo 'export PATH="$HOME/.local/bin:/usr/local/go/bin:$PATH"' >> ~/.profile
 ```
 
-golangci-lint, the pinned version, the way the sandbox installs it:
+golangci-lint, the pinned version, checked as the `lint` job of CI checks it:
 
 ```sh
 . ./mygo/versions.env
@@ -184,13 +191,14 @@ The Ubuntu packages are the ones that CI installs (`LINUX_PACKAGES` in
 [`mygo.yml`](../../../.github/workflows/mygo.yml)):
 
 ```sh
-sudo apt install build-essential libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk \
+sudo apt install build-essential libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk \
   xvfb xauth dbus-x11
 ```
 
 `build-essential` is only for the race detector of the unit tests, which needs a C
-compiler; the application is built without one. GTK 3 and the fonts are what the
-application loads when it starts. `xvfb`, `xauth` and `dbus-x11` give the
+compiler; the application is built without one. GTK 4 and the fonts are what the
+application loads when it starts; it needs no driver of a GPU, for it draws on the
+processor ([the mygo guide](implementation-mygo.md#limits)). `xvfb`, `xauth` and `dbus-x11` give the
 end-to-end tests a virtual display. Add `lintian desktop-file-utils` to check a
 `.deb` the way CI does. The icon that stands in the tray for the application while its window is closed
 needs no library; the end-to-end scenario `tray` needs the session bus of `dbus-run-session`, for it uses a stand-in for the host of the tray icons (see
@@ -234,15 +242,18 @@ it together with its sources.
 
 The phone app is built with the mygo CLI, which runs Gradle for the Android project. It
 needs a JDK 17 or newer (CI uses Temurin 17; Gradle 9.1.0 runs on 17 through 25), the Android SDK
-with platform 36 and build-tools 36.0.0 and 35.0.0 (the Android Gradle plugin asks for the
-second), and the NDK 28.2.13676358, which compiles the Go code of the app.
+with platform 36 and build-tools 37.0.0 and 35.0.0 (the Android Gradle plugin asks for the
+second), and the NDK 30.0.16248370 (r30), which compiles the Go code of the app.
 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) pins them.
-With `ANDROID_HOME` set, install the packages and the CLI at the pinned versions:
+The packages of the SDK are installed with the
+[Android CLI](https://developer.android.com/tools/agents/android-cli/download) (`android`), which
+replaces the deprecated `sdkmanager`; `--no-metrics` keeps it from sending usage data to Google. With
+`ANDROID_HOME` set, install the packages and the mygo CLI at the pinned versions:
 
 ```sh
 . ./mygo/phone/versions.env
-sdkmanager platform-tools "platforms;android-$ANDROID_SDK_PLATFORM" "build-tools;$ANDROID_SDK_BUILD_TOOLS" \
-  "build-tools;$ANDROID_GRADLE_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
+android --no-metrics sdk install platform-tools "platforms/android-$ANDROID_SDK_PLATFORM" \
+  "build-tools/$ANDROID_SDK_BUILD_TOOLS" "build-tools/$ANDROID_GRADLE_BUILD_TOOLS" "ndk/$ANDROID_NDK_VERSION"
 go install "github.com/egoist/mygo/cmd/mygo@v$MYGO_VERSION"
 ```
 
@@ -253,7 +264,7 @@ emulator does.
 ## The emulator and KVM
 
 The `emulator` job of [`phone.yml`](../../../.github/workflows/phone.yml)
-installs the phone app on an emulator (API 36, AOSP's image, x86_64) and runs
+installs the phone app on an emulator (API 37.0, AOSP's image, x86_64) and runs
 `vfxtool measure-apk` there. The emulator will not start an x86_64 image without
 hardware acceleration, which on Linux is KVM, so to do the same on your machine
 `/dev/kvm` must work. CI enables it with a udev rule on the runner. Nothing else
@@ -308,29 +319,30 @@ install cpu-checker` adds `kvm-ok`, which says it in words.
   python3 -I -c 'import fcntl,os; print(fcntl.ioctl(os.open("/dev/kvm", os.O_RDWR), 0xAE00))'
   ```
 
-### Known problem: AMD processors, since the Windows update of October 2026
+### AMD processors and the Windows update of October 2026
 
-The cumulative update KB5127648 of Windows 11 (October 2026; build 26100.9711, and
-26200.9711 on 25H2) took the virtualization away from WSL2 on AMD processors: no
-`svm` in `/proc/cpuinfo`, no `/dev/kvm`, `Nested features: 0x0`, and `kvm_amd: SVM
-not supported by CPU` when the module is loaded, although `.wslconfig` is right and
-the firmware has SVM on. WSL asks Windows what the processor can do, the answer
-fails with `ERROR_INVALID_DATA`, and WSL leaves nested virtualization out without a
-word. The reports come from AMD processors of Zen 2 to Zen 4; a report of an Intel
-laptop that was not affected is among them.
-[microsoft/WSL#41917](https://github.com/microsoft/WSL/issues/41917) tracks it. On
-one development machine the journal of the kernel shows the day: the boot of
-2026-10-13 has `Host Build 10.0.26100.9444`, `Nested features: 0x4a0000` and
-`kvm_amd: Nested Virtualization enabled`, and the boot of 2026-10-14 has
-`Host Build 10.0.26100.9711` and `Nested features: 0x0`.
+The cumulative update KB5127648 of Windows 11 (13 October 2026; build 26100.9711 on
+24H2, 26200.9711 on 25H2 and 26300.9711 on 26H2) took the virtualization away from
+WSL2 on AMD processors: no `svm` in `/proc/cpuinfo`, no `/dev/kvm`, `Nested features:
+0x0`, and `kvm_amd: SVM not supported by CPU` when the module is loaded, although
+`.wslconfig` is right and the firmware has SVM on. WSL asks Windows what the processor
+can do, the answer fails with `ERROR_INVALID_DATA`, and WSL leaves nested
+virtualization out; WSL 3.0.4 adds a warning, `wsl: Failed to detect nested
+virtualization support, error: ERROR_INVALID_DATA`, and does not help. The reports,
+from AMD processors of Zen 2 to Zen 4, are in
+[microsoft/WSL#41917](https://github.com/microsoft/WSL/issues/41917). On one
+development machine the journal of the kernel shows the day: the boot of 2026-10-13
+has `Host Build 10.0.26100.9444`, `Nested features: 0x4a0000` and `kvm_amd: Nested
+Virtualization enabled`, and the boot of 2026-10-14 has `Host Build 10.0.26100.9711`
+and `Nested features: 0x0`.
 
-Microsoft wrote on 2026-10-26 that it believed a fix would come through Windows
-Update the next day. In Windows, install the updates that are offered, restart, run
-`wsl --shutdown`, and check again as above. Until then the update can be removed
-with `wusa /uninstall /kb:5127648` in an administrator terminal (it is a security
-update, and for some it cannot be removed this way). WSL 3.0.4 only adds a warning,
-`wsl: Failed to detect nested virtualization support, error: ERROR_INVALID_DATA`,
-and does not help.
+The update of 28 October 2026, KB5127936, fixes it on 25H2 and 26H2 (build 26200.9818
+and 26300.9818), and every update after it has the fix: the security update of
+10 November, KB5132061, brings it to the Enterprise and Education editions of 24H2 as
+well (build 26100.9974). The out-of-band update of 26 October, KB5134133 (build
+x.9725), which the WSL issue named first, does not fix it. Install the updates that Windows
+Update offers, restart, run `wsl --shutdown`, and check again as above; `winver` shows
+the build.
 
 ### Without KVM
 
@@ -345,22 +357,29 @@ and does not help.
   through an adb server there (set `ANDROID_ADB_SERVER_ADDRESS` and
   `ANDROID_ADB_SERVER_PORT` in WSL, let that server listen with `adb -a nodaemon
   server`, and let the Windows firewall through). Its numbers belong to that
-  device: they do not compare with the emulator of CI.
+  device: they do not compare with the emulator of CI. It takes the one emulator
+  that `adb devices` lists, and a phone only where `--device SERIAL` names it: the
+  run installs the app over the one there, `--check-restore` clears its data, and
+  `--mobile-network` turns its WiFi off for a while. A device that adb reaches over
+  the network, by `HOST:PORT` or by the name that wireless debugging announces, keeps
+  its WiFi all the same: turning it off would end adb's connection, and the run could
+  not turn it on again. What the run switches (the WiFi and the mobile data, the
+  theme, the weight of the text, and with `--check-restore` the backups and their
+  transport) is put back as it was when the run ends, also when it is interrupted with
+  Ctrl-C or SIGTERM; a second Ctrl-C ends it at once, with what is not put back yet.
 
 ### An emulator of your own
 
-With KVM working, the emulator needs the command-line tools of the SDK, the build that
-`mygo/phone/versions.env` pins (the zip `commandlinetools-linux-<build>_latest.zip` of
-dl.google.com, checked against its checksum, unpacked to `$ANDROID_HOME/cmdline-tools/latest`), and
-three packages. The download is about 3 GB, and `sdkmanager` asks you to accept the licenses of the
-Android SDK:
+With KVM working, the emulator needs three packages of the SDK, and `avdmanager` of its command-line
+tools, which makes the virtual device (`android emulator create` takes a device profile alone, no
+system image). The download is about 3 GB, and the Android CLI records your acceptance of the license
+of the Android SDK as it installs:
 
 ```sh
 export ANDROID_HOME=$HOME/Android/Sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
-sdkmanager --licenses
-sdkmanager platform-tools emulator "system-images;android-36;default;x86_64"
-avdmanager create avd -n pixel6 -k "system-images;android-36;default;x86_64" -d pixel_6
+android --no-metrics sdk install platform-tools emulator cmdline-tools/latest system-images/android-37.0/default/x86_64
+avdmanager create avd -n pixel6 -k "system-images;android-37.0;default;x86_64" -d pixel_6
 emulator -avd pixel6 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
 adb wait-for-device && adb shell getprop sys.boot_completed   # 1 once it has booted, about a minute
 ```
@@ -415,8 +434,8 @@ machine in it with `10.0.2.2`, and open it on the emulator as a deep link:
 adb shell am start -a android.intent.action.VIEW -d "vfoxplus://pair?link=https://10.0.2.2:PORT/auth/connect/TOKEN"
 ```
 
-The app opens its pairing screen with the link filled in. Check that the fingerprint it shows is
-the one that the settings show and that `openssl x509 -in cert.pem -noout -fingerprint -sha256`
+The app opens its pairing screen with the link filled in. Check that the address it shows is the one
+of the link and that the fingerprint it shows is the one that the settings show and that `openssl x509 -in cert.pem -noout -fingerprint -sha256`
 prints, then choose *Trust and pair*.
 
 `vfxtool measure-apk` runs on the same emulator. It installs the APK over the app that is there

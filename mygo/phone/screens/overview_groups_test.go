@@ -28,7 +28,7 @@ import (
 func overviewWindow(t *testing.T, fake *sdkFake) (*Root, *ui.Tester) {
 	t.Helper()
 	root := sdkRoot(t, fake)
-	return root, sdkWindow(root)
+	return root, sdkWindow(t, root)
 }
 
 func TestTheOverviewListsWhatRunsAndThenWhatRanLately(t *testing.T) {
@@ -60,6 +60,8 @@ func TestTheOverviewListsWhatRunsAndThenWhatRanLately(t *testing.T) {
 		t.Fatalf("the page is %v (%v), want the list of tasks", top, ok)
 	}
 	root.App().Pop()
+	// The list slides away over the overview.
+	sdkSettle(tt)
 
 	fake.mu.Lock()
 	fake.Tasks = fake.Tasks[:4]
@@ -83,7 +85,7 @@ func sdkScrollTo(t *testing.T, tt *ui.Tester, text string) {
 		if box, ok := tt.Find(text); ok && box.Y >= 0 && box.Y+box.H <= 900 {
 			return
 		}
-		tt.Scroll(240, 450, 0, 300)
+		tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 300)
 		tt.Frame()
 	}
 	t.Fatalf("%q does not come into the window; the frame shows %q", text, tt.Texts())
@@ -97,15 +99,17 @@ func TestTheOverviewListsTheProjectsThatNeedTheirVersions(t *testing.T) {
 	}
 	root, tt := overviewWindow(t, fake)
 	sdkWaitText(t, tt, "app: 3 versions are missing")
+	// What the row says of the versions is what the pages that the desktop shares say (pages.Detail).
 	for _, want := range []string{
-		"Needs attention", "golang\u00a01.28.1, java\u00a021, bun\u00a01.3", "web: 1 version is missing", "deno\u00a02",
+		"Needs attention", "golang 1.28.1, java 21, bun 1.3", "web: 1 version is missing", "deno 2",
+		"Mark app as read", "Mark web as read", "Mark all as read", "All notices",
 	} {
 		if !sdkHasText(tt, want) {
 			t.Errorf("the overview has no %q; the frame shows %q", want, tt.Texts())
 		}
 	}
-	if sdkHasText(tt, "No problems found.") {
-		t.Error("the overview says that there is no problem while a project misses versions")
+	if sdkHasText(tt, "Nothing needs attention.") {
+		t.Error("the overview says that nothing needs attention while a project misses versions")
 	}
 	// Only the project with something to install has the button, which queues the
 	// installation and says so.
@@ -150,6 +154,8 @@ func TestTheOverviewShowsTheVersionsInUseOfTheProjects(t *testing.T) {
 	}
 }
 
+// An outdated vfox is not asked for its health, and the overview offers no check of it: with no notice to list, the section is not
+// there, and does not say that nothing needs attention, as the desktop and the web interface do.
 func TestAnOutdatedVfoxHasNoHealthCheckOnTheOverview(t *testing.T) {
 	fake := projectFake(t)
 	fake.Inventory.Vfox = remote.VfoxStatus{Availability: remote.AvailabilityOutdated, Version: "1.0.13"}
@@ -158,7 +164,7 @@ func TestAnOutdatedVfoxHasNoHealthCheckOnTheOverview(t *testing.T) {
 	sdkWaitText(t, tt, "vfox 1.0.13")
 	sdkWaitText(t, tt, "nodejs")
 	sdkSettle(tt)
-	if sdkHasText(tt, "Needs attention") || sdkHasText(tt, "No problems found.") {
+	if sdkHasText(tt, "Needs attention") || sdkHasText(tt, "Nothing needs attention.") || sdkHasText(tt, "Check health") {
 		t.Errorf("an outdated vfox has a group about its health; the frame shows %q", tt.Texts())
 	}
 	if n := len(fake.Requests("GET", "/api/doctor")); n != 0 {
@@ -171,14 +177,14 @@ func TestAHealthCheckThatFailedOffersAnother(t *testing.T) {
 	fake.Projects = &remote.Projects{}
 	fake.Fail["GET /api/doctor"] = sdkFailure{Status: 502, Message: "vfox did not answer"}
 	_, tt := overviewWindow(t, fake)
-	sdkWaitText(t, tt, i18n.TextIn(i18n.English, "errUnavailable"))
+	sdkWaitText(t, tt, i18n.TextIn(i18n.English, "phoneErrUnavailable"))
 	fake.mu.Lock()
 	delete(fake.Fail, "GET /api/doctor")
 	fake.mu.Unlock()
 	if err := tt.Click("Check health"); err != nil {
 		t.Fatalf("Click(Check health): %v", err)
 	}
-	sdkWaitText(t, tt, "No problems found.")
+	sdkWaitText(t, tt, "Nothing needs attention.")
 }
 
 func TestAProjectWhoseVersionsAreBeingInstalledHasAQuietButton(t *testing.T) {
@@ -248,4 +254,19 @@ func TestAnUnavailableEnvironmentLeavesTheTasksOnTheOverview(t *testing.T) {
 	sdkWait(t, tt, "the environments are not looked for again", func() bool {
 		return len(fake.Requests("POST", "/api/environments/refresh")) == 1
 	})
+}
+
+// With a vfox that is only read, the section of what needs attention stays while a notice does, new or read, as the page of
+// the notices is reached from it, and offers no health check, which such a vfox has none of.
+func TestAnOutdatedVfoxKeepsTheNoticesThatWereReadOnTheOverview(t *testing.T) {
+	fake := projectFake(t)
+	fake.Inventory.Vfox = remote.VfoxStatus{Availability: remote.AvailabilityOutdated, Version: "1.0.13"}
+	_, tt := overviewWindow(t, fake)
+	sdkWaitText(t, tt, "app: 3 versions are missing")
+	envClick(t, tt, "Mark app as read")
+	sdkWaitText(t, tt, "Nothing new. 1 notice that you marked as read still needs attention.")
+	sdkSettle(tt)
+	if !sdkHasText(tt, "Needs attention") || !sdkHasText(tt, "All notices") || sdkHasText(tt, "Check health") {
+		t.Errorf("the section of an outdated vfox shows %q", tt.Texts())
+	}
 }

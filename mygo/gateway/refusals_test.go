@@ -46,6 +46,18 @@ func refused(t *testing.T, name string, response *http.Response, status int, cod
 	return refusal
 }
 
+// A route of the API that the instance does not have is answered in JSON through the gateway, as the instance answers it:
+// the web interface, newer than the instance, says that the instance is older.
+func TestARouteThatTheInstanceDoesNotHaveIsAnsweredInJSON(t *testing.T) {
+	instance := startInstance(t)
+	g, server := serveGateway(t, Options{})
+	b := pairedBrowser(t, g, server)
+	pairGateway(t, b, instance.link())
+	for _, path := range []string{"/api/nothing", "/api/environments/local/nothing"} {
+		refused(t, path, b.send(http.MethodGet, path, nil, nil), http.StatusNotFound, pair.CodeNoSuchEndpoint)
+	}
+}
+
 // Every refusal of the gateway for the interface has its code, as those of the instance have: the web interface says
 // it in its own words, and does so wherever it is served from.
 func TestEveryRefusalOfTheGatewayHasItsCode(t *testing.T) {

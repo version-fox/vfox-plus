@@ -86,7 +86,7 @@ func webSession(t *testing.T, server *pair.Server) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, cookies := get(t, url, "")
+	_, _, cookies := connect(t, url)
 	for _, cookie := range cookies {
 		if cookie.Name == "vfox-plus-session" {
 			return cookie.Value
@@ -98,8 +98,7 @@ func webSession(t *testing.T, server *pair.Server) string {
 
 func webGet(t *testing.T, url, session string) (int, string) {
 	t.Helper()
-	status, body, _ := get(t, url, session)
-	return status, body
+	return get(t, url, session)
 }
 
 func webPost(t *testing.T, server *pair.Server, session, path, body, origin string) (int, string) {
@@ -604,6 +603,22 @@ func TestWebSettings(t *testing.T) {
 		t.Errorf("got %d", status)
 	}
 	if status, body := put(`{"updateMirror":"https://gh-proxy.org/"}`); status != http.StatusOK || !strings.Contains(body, "gh-proxy") {
+		t.Errorf("got %d: %s", status, body)
+	}
+	// What is no address of a mirror is refused, and changes nothing.
+	if status, body := put(`{"language":"english","updateMirror":"gh-proxy.org"}`); status != http.StatusBadRequest ||
+		!strings.Contains(body, pair.CodeInvalidRequest) {
+		t.Errorf("got %d: %s", status, body)
+	}
+	if got := model.Settings.Settings(); got.UpdateMirror != "https://gh-proxy.org/" || got.Language != settings.LanguageSimplifiedChinese {
+		t.Errorf("the refused request changed the settings to %q and %q", got.UpdateMirror, got.Language)
+	}
+	// A mirror that is stored already comes back with the other settings and is not refused.
+	model.Settings.Update(func(s settings.AppSettings) settings.AppSettings { s.UpdateMirror = "abc"; return s })
+	if status, body := put(`{"language":"english","updateMirror":"abc"}`); status != http.StatusOK {
+		t.Errorf("got %d: %s", status, body)
+	}
+	if status, body := put(`{"updateMirror":""}`); status != http.StatusOK || model.Settings.Settings().UpdateMirror != "" {
 		t.Errorf("got %d: %s", status, body)
 	}
 }

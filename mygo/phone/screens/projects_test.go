@@ -15,8 +15,11 @@
 package screens
 
 import (
+	"errors"
 	"net/http"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -24,6 +27,8 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // projectFake is a computer with four projects: app, whose tools are fine, can be
@@ -65,7 +70,7 @@ func projectWindow(t *testing.T, fake *sdkFake) (*Root, *ui.Tester) {
 	t.Helper()
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabProjects)
-	return root, sdkWindow(root)
+	return root, sdkWindow(t, root)
 }
 
 // projectOpen opens the page of the project in path.
@@ -177,20 +182,24 @@ func TestWithoutProjectsTheTabSaysWhatTheyAreAndAddsOne(t *testing.T) {
 func TestTheDialogAddsASuggestedFolderAndCloses(t *testing.T) {
 	fake := projectFake(t)
 	fake.Projects = &remote.Projects{Suggestions: []string{"/workspaces/docs", "/workspaces/api"}}
-	_, tt := projectWindow(t, fake)
+	root, tt := projectWindow(t, fake)
 	sdkWaitText(t, tt, "No projects yet")
 	if err := tt.Click("Add project"); err != nil {
 		t.Fatalf("Click(Add project): %v", err)
 	}
 	sdkSettle(tt)
 	// The dialog lists the suggestions, which the tab behind it lists too.
-	listed := 0
-	for _, text := range tt.Texts() {
-		if text == "/workspaces/api" {
-			listed++
+	inDialog, inTab := 0, 0
+	for _, n := range nodes(root, tt) {
+		if n.Role == kit.RoleListItem && n.Name == "/workspaces/api" {
+			if n.Modal {
+				inDialog++
+			} else {
+				inTab++
+			}
 		}
 	}
-	if listed != 2 {
+	if inDialog != 1 || inTab != 1 {
 		t.Fatalf("the dialog does not list the suggestions; the frame shows %q", tt.Texts())
 	}
 	sdkShot(t, tt, "projects-add-dialog")
@@ -279,6 +288,89 @@ func TestAToolThatTheComputerRefusesSaysWhyAndIsNotInstalled(t *testing.T) {
 		t.Errorf("an installation is offered: %q", tt.Texts())
 	}
 	sdkShot(t, tt, "project-refused")
+}
+
+// A computer from before it said which tools it refuses leaves `refused` out of every tool, and a
+// .vfox.toml may name anything: the phone offers no installation of a version that is a path, and
+// sends none, whatever the computer answers.
+func TestAToolWhoseVersionIsAPathIsNotInstalledThoughTheComputerDoesNotRefuseIt(t *testing.T) {
+	fake := projectFake(t)
+	fake.Projects = &remote.Projects{Projects: []remote.Project{
+		{Path: "/home/me/bad", Name: "bad", Source: remote.ProjectAdded, File: true, Missing: 1, Tools: []remote.ProjectTool{
+			{Sdk: "testsdk", Required: "x/../../../../Documents", Plugin: true},
+		}},
+	}}
+	root, tt := projectWindow(t, fake)
+	projectOpen(t, root, tt, "/home/me/bad")
+	sdkWaitText(t, tt, "testsdk x/../../../../Documents")
+	const why = "Refused: with a path as a name or version, vfox could delete other folders"
+	if !sdkHasText(tt, why) {
+		t.Errorf("the page does not say why the tool is not installed; the frame shows %q", tt.Texts())
+	}
+	for _, offered := range []string{"Install", "Install missing (1)"} {
+		if sdkHasText(tt, offered) || tt.Click(offered) == nil {
+			t.Errorf("the page offers %q for a version that is a path", offered)
+		}
+	}
+	// The overview lists the project that misses a version, and offers no installation either.
+	root.App().Pop()
+	root.App().SelectTab(app.TabOverview)
+	sdkWaitText(t, tt, "bad: 1 version is missing")
+	sdkSettle(tt)
+	if sdkHasText(tt, "Install") || tt.Click("Install") == nil {
+		t.Errorf("the overview offers to install a version that is a path; the frame shows %q", tt.Texts())
+	}
+	sdkSettle(tt)
+	// The phone renews its session when it opens (#179), which asks for no installation.
+	var posts []sdkCall
+	for _, post := range fake.Requests(http.MethodPost, "/api/") {
+		if post.Path != "/api/session/renew" {
+			posts = append(posts, post)
+		}
+	}
+	if len(posts) != 0 {
+		t.Errorf("the phone asked the computer for %+v", posts)
+	}
+}
+
+// Asked to install what a project misses, a computer that does not refuse a version that is a path
+// installs it with the others, for it takes the tools from the project: the phone then asks for the
+// tools that may be installed one by one, by their own buttons, and not for the project.
+func TestAProjectWithAToolThatIsAPathIsInstalledToolByToolWhereTheComputerDoesNotRefuseIt(t *testing.T) {
+	fake := projectFake(t)
+	fake.Projects = &remote.Projects{Projects: []remote.Project{
+		{Path: "/home/me/mixed", Name: "mixed", Source: remote.ProjectAdded, File: true, Missing: 2, Tools: []remote.ProjectTool{
+			{Sdk: "golang", Required: "1.28.1", Plugin: true},
+			{Sdk: "testsdk", Required: "x/../../../../Documents", Plugin: true},
+		}},
+	}}
+	root, tt := projectWindow(t, fake)
+	projectOpen(t, root, tt, "/home/me/mixed")
+	sdkWaitText(t, tt, "golang 1.28.1")
+	for _, text := range tt.Texts() {
+		if strings.HasPrefix(text, "Install missing") {
+			t.Errorf("the page asks the computer to install what the project misses (%q); the frame shows %q", text, tt.Texts())
+		}
+	}
+	if !sdkHasText(tt, "Refused: with a path as a name or version, vfox could delete other folders") {
+		t.Errorf("the page does not say why the tool is not installed; the frame shows %q", tt.Texts())
+	}
+	// The one button of the page installs the tool that may be installed.
+	if err := tt.Click("Install"); err != nil {
+		t.Fatalf("Click(Install): %v; the frame shows %q", err, tt.Texts())
+	}
+	sdkWait(t, tt, "the tool is not installed", func() bool { return len(sdkTaskRequests(t, fake)) == 1 })
+	want := remote.TaskRequest{Operation: remote.RequestInstall, Sdk: "golang", Version: "1.28.1"}
+	if got := sdkTaskRequests(t, fake)[0]; got != want {
+		t.Errorf("the task is %+v, want %+v", got, want)
+	}
+	sdkSettle(tt)
+	if posts := fake.Requests(http.MethodPost, "/api/projects/install"); len(posts) != 0 {
+		t.Errorf("the phone asked the computer to install what the project misses: %+v", posts)
+	}
+	if got := len(sdkTaskRequests(t, fake)); got != 1 {
+		t.Errorf("%d tasks, want the one of golang", got)
+	}
 }
 
 func TestToolStatesInChinese(t *testing.T) {
@@ -406,7 +498,7 @@ func TestTheToolsOfAProjectStayInANarrowWindowWithLargeText(t *testing.T) {
 	fake := projectFake(t)
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabProjects)
-	tt := ui.NewTesterWith(root.View, width, 2000, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
+	tt := newTesterWith(t, root, width, 2000, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
 	projectOpen(t, root, tt, "/home/me/app")
 	sdkWaitText(t, tt, "Use 21.0.8-tem")
 	sdkSettle(tt)
@@ -450,7 +542,9 @@ func TestTheOtherStatesOfAProject(t *testing.T) {
 	}
 }
 
-func TestAnAddedProjectIsRemovedAfterItAsks(t *testing.T) {
+// Removing a project asks nothing: it is done, a snack bar says so, and its Undo has the computer add the folder again, which it takes
+// for a while after the removal, and which goes where the removal was made.
+func TestAnAddedProjectIsRemovedAtOnceAndPutBackByUndo(t *testing.T) {
 	fake := projectFake(t)
 	root, tt := projectWindow(t, fake)
 	projectOpen(t, root, tt, "/home/me/app")
@@ -462,38 +556,30 @@ func TestAnAddedProjectIsRemovedAfterItAsks(t *testing.T) {
 	if err := tt.Click("Remove from list"); err != nil {
 		t.Fatalf("Click(Remove from list): %v", err)
 	}
-	sdkSettle(tt)
-	if !sdkHasText(tt, "The files stay.") {
-		t.Errorf("the dialog does not say that the files stay; the frame shows %q", tt.Texts())
-	}
-	sdkShot(t, tt, "project-remove-confirm")
-	if err := tt.Click("Cancel"); err != nil {
-		t.Fatalf("Click(Cancel): %v", err)
-	}
-	sdkSettle(tt)
-	if n := len(fake.Requests(http.MethodDelete, "/api/projects")); n != 0 {
-		t.Fatalf("removed without the answer: %d requests", n)
-	}
-	if err := tt.Click("Actions"); err != nil {
-		t.Fatalf("Click(Actions): %v", err)
-	}
-	sdkSettle(tt)
-	if err := tt.Click("Remove from list"); err != nil {
-		t.Fatalf("Click(Remove from list): %v", err)
-	}
-	sdkSettle(tt)
-	if err := tt.Click("Remove"); err != nil {
-		t.Fatalf("Click(Remove): %v", err)
-	}
-	sdkWait(t, tt, "the project is not removed", func() bool { return len(fake.Requests(http.MethodDelete, "/api/projects")) == 1 })
+	sdkWait(t, tt, "the project to be removed", func() bool { return len(fake.Requests(http.MethodDelete, "/api/projects")) == 1 })
 	if got := fake.Requests(http.MethodDelete, "/api/projects")[0].Path; got != "/api/projects?path=%2Fhome%2Fme%2Fapp" {
 		t.Errorf("the phone removed %s", got)
 	}
-	sdkSettle(tt)
+	// No question was asked: the page closed, and the snack bar has the way back.
+	sdkWaitText(t, tt, "Removed app")
+	sdkShot(t, tt, "project-removed")
+	if sdkHasText(tt, "The files stay.") || !sdkHasText(tt, "Undo") {
+		t.Errorf("the phone asked before it removed the project, or offers no undo; the frame shows %q", tt.Texts())
+	}
 	if pages := root.App().Pages(); len(pages) != 0 {
 		t.Errorf("the page of the removed project stays: %v", pages)
 	}
-	sdkWait(t, tt, "the project stays in the list", func() bool { return !sdkHasText(tt, "3 missing") })
+	sdkWait(t, tt, "the project to leave the list", func() bool { return !sdkHasText(tt, "3 missing") })
+	if n := len(fake.Requests(http.MethodPost, "/api/projects")); n != 0 {
+		t.Fatalf("%d projects were added before the undo", n)
+	}
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
+	}
+	sdkWait(t, tt, "the project to be added again", func() bool { return len(fake.Requests(http.MethodPost, "/api/projects")) == 1 })
+	if call := fake.Requests(http.MethodPost, "/api/projects")[0]; !strings.Contains(call.Body, `"path":"/home/me/app"`) {
+		t.Errorf("the undo added %s", call.Body)
+	}
 }
 
 func TestAddingAToolUsesAnInstalledVersionInTheProject(t *testing.T) {
@@ -555,25 +641,26 @@ func TestTheFormOfAToolSettlesOnWhatIsInstalled(t *testing.T) {
 		{Name: "java", Versions: []string{"17", "21"}},
 	}
 	project := remote.Project{Tools: []remote.ProjectTool{{Sdk: "nodejs"}}}
-	form := &addToolForm{}
+	form := &addToolForm{sdk: ui.NewSignal(""), version: ui.NewSignal("")}
 	form.settle(installed, project)
-	if form.sdk != "java" || form.version != "17" {
-		t.Errorf("the form chose %+v, want the plugin that the project does not name, and its first version", form)
+	if form.sdk.Peek() != "java" || form.version.Peek() != "17" {
+		t.Errorf("the form chose %s@%s, want the plugin that the project does not name, and its first version", form.sdk.Peek(), form.version.Peek())
 	}
-	form.sdk, form.version = "nodejs", ""
+	form.sdk.Set("nodejs")
+	form.version.Set("")
 	form.settle(installed, project)
-	if form.version != "22" {
-		t.Errorf("the form chose %q, want the version in use", form.version)
+	if form.version.Peek() != "22" {
+		t.Errorf("the form chose %q, want the version in use", form.version.Peek())
 	}
-	form.version = "20"
+	form.version.Set("20")
 	form.settle(installed, project)
-	if form.version != "20" {
-		t.Errorf("the form changed the chosen version to %q", form.version)
+	if form.version.Peek() != "20" {
+		t.Errorf("the form changed the chosen version to %q", form.version.Peek())
 	}
-	form.sdk = "gone"
+	form.sdk.Set("gone")
 	form.settle(installed[:1], project)
-	if form.sdk != "nodejs" || form.version != "20" {
-		t.Errorf("the form chose %+v after its plugin went, want nodejs", form)
+	if form.sdk.Peek() != "nodejs" || form.version.Peek() != "20" {
+		t.Errorf("the form chose %s@%s after its plugin went, want nodejs", form.sdk.Peek(), form.version.Peek())
 	}
 }
 
@@ -611,22 +698,33 @@ func TestFolderNames(t *testing.T) {
 	}
 }
 
+// The row of a tool shows the task of the environment that the phone shows that the pages
+// say it follows (pages.Tool.Follows): a use of the plugin in the project, or the
+// installation of the version that the project asks for.
 func TestOnlyAUseOfThePluginInTheProjectSwitchesATool(t *testing.T) {
 	tasks := []remote.Task{
 		{ID: 1, Operation: remote.OperationUse, Sdk: "go", Path: "/work/app", Status: remote.TaskSucceeded},
-		{ID: 2, Operation: remote.OperationInstall, Sdk: "go", Path: "/work/app", Status: remote.TaskRunning},
+		{ID: 2, Operation: remote.OperationInstall, Sdk: "go", Version: "1.23", Status: remote.TaskRunning},
 		{ID: 3, Operation: remote.OperationUse, Sdk: "go", Path: "/work/web", Status: remote.TaskRunning},
 		{ID: 4, Operation: remote.OperationUse, Sdk: "go", Path: "/work/app", Status: remote.TaskRunning, Environment: "wsl:Ubuntu"},
 		{ID: 5, Operation: remote.OperationUse, Sdk: "java", Path: "/work/app", Status: remote.TaskQueued},
+		{ID: 6, Operation: remote.OperationInstallUse, Sdk: "deno", Version: "2", Status: remote.TaskQueued},
 	}
-	if _, ok := usingTask(tasks, remote.LocalEnvironment, "/work/app", "go"); ok {
-		t.Error("a task that ended, an installation, another project or another environment switches go")
+	golang := pages.Tool{Sdk: "go", Required: "1.24"}
+	if task, ok := toolTask(tasks, remote.LocalEnvironment, "/work/app", golang); ok {
+		t.Errorf("a task that ended, the installation of another version, another project or another environment switches go: %+v", task)
 	}
-	if task, ok := usingTask(tasks, remote.LocalEnvironment, "/work/web", "go"); !ok || task.ID != 3 {
+	if task, ok := toolTask(tasks, remote.LocalEnvironment, "/work/web", golang); !ok || task.ID != 3 {
 		t.Errorf("the use of go in the other project is %+v (%v), want task 3", task, ok)
 	}
-	if task, ok := usingTask(tasks, remote.LocalEnvironment, "/work/app", "java"); !ok || task.ID != 5 {
+	if task, ok := toolTask(tasks, "wsl:Ubuntu", "/work/app", golang); !ok || task.ID != 4 {
+		t.Errorf("the use of go in the distribution is %+v (%v), want task 4", task, ok)
+	}
+	if task, ok := toolTask(tasks, remote.LocalEnvironment, "/work/app", pages.Tool{Sdk: "java", Required: "21"}); !ok || task.ID != 5 {
 		t.Errorf("the use of java is %+v (%v), want the one that waits", task, ok)
+	}
+	if task, ok := toolTask(tasks, remote.LocalEnvironment, "/work/app", pages.Tool{Sdk: "deno", Required: "2"}); !ok || task.ID != 6 {
+		t.Errorf("the installation of deno 2 is %+v (%v), want the one that waits to install and use it", task, ok)
 	}
 }
 
@@ -665,8 +763,7 @@ func TestTheSystemsBackClosesTheDialogAndLeavesTheTab(t *testing.T) {
 	if !sdkHasText(tt, "Close") {
 		t.Fatalf("the dialog is not open; the frame shows %q", tt.Texts())
 	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Key(0, ui.KeyBack)
+	systemBack(root, tt)
 	sdkSettle(tt)
 	if sdkHasText(tt, "Close") {
 		t.Errorf("the dialog is still open after the back; the frame shows %q", tt.Texts())
@@ -674,7 +771,7 @@ func TestTheSystemsBackClosesTheDialogAndLeavesTheTab(t *testing.T) {
 	if tab := root.App().Tab(); tab != app.TabProjects {
 		t.Errorf("tab %v after the back that closed the dialog, want the projects tab", tab)
 	}
-	tt.Key(0, ui.KeyBack)
+	systemBack(root, tt)
 	sdkSettle(tt)
 	if tab := root.App().Tab(); tab != app.TabOverview {
 		t.Errorf("tab %v after the next back, want the overview tab", tab)
@@ -696,5 +793,67 @@ func TestTheRefreshOfAProjectReadsTheProjectsAgain(t *testing.T) {
 	sdkWaitText(t, tt, "deno 2")
 	if got := len(fake.Requests("GET", "/api/projects")); got <= before {
 		t.Errorf("%d reads of the projects after the refresh, want more than %d", got, before)
+	}
+}
+
+// The decisions of the pages read a tool of a project as the computer says it, with the
+// refusal that it says, and with none where it says none, as a computer from before it
+// said so does: the pages refuse a path then all the same (pages.Tool.Refusal).
+func TestThePagesReadTheToolsOfTheComputerAsItSaysThem(t *testing.T) {
+	tool := remote.ProjectTool{Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}}
+	want := pages.Tool{Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}}
+	if got := pageTool(tool); !reflect.DeepEqual(got, want) {
+		t.Errorf("the pages read %+v as %+v, want %+v", tool, got, want)
+	}
+	for refused, want := range map[string]pages.Refusal{remote.RefusedPath: pages.RefusedPath, remote.RefusedName: pages.RefusedName, "": ""} {
+		if got := pageTool(remote.ProjectTool{Sdk: "nodejs", Required: "22", Refused: refused}).Refused; got != want {
+			t.Errorf("the pages read the refusal %q as %q, want %q", refused, got, want)
+		}
+	}
+	unsaid := pageTool(remote.ProjectTool{Sdk: "gradle", Required: "x?/../../../../Documents"})
+	if unsaid.Refused != "" || unsaid.Refusal() != pages.RefusedPath {
+		t.Errorf("the pages read a path that the computer does not refuse as %+v, refused %q", unsaid, unsaid.Refusal())
+	}
+	project := pageProject(remote.Project{Path: "/work/app", Name: "app", File: true, Tools: []remote.ProjectTool{tool}})
+	if project.Path != "/work/app" || len(project.Tools) != 1 || !reflect.DeepEqual(project.Tools[0], want) {
+		t.Errorf("the pages read the project as %+v", project)
+	}
+}
+
+// The actions of the shared pages go, on the phone, to the computer and the environment that it showed when the
+// person pressed, which the backend of the pages reads from the service and names in its calls: nowhere once the
+// phone shows another environment, and to the environment where they were begun.
+func TestTheActionsOfThePagesGoWhereThePhoneShowedThem(t *testing.T) {
+	fake := projectFake(t)
+	root, tt := projectWindow(t, fake)
+	sdkWaitText(t, tt, "/home/me/app")
+	backend := root.backend()
+	if got := appPlace(backend.Here()); got != root.service.Place() {
+		t.Fatalf("the pages are of %+v, and the phone shows %+v", got, root.service.Place())
+	}
+	tool := pages.Tool{Sdk: "golang", Required: "1.28.1"}
+	project := pages.Project{Path: "/home/me/app", Tools: []pages.Tool{tool}}
+	before := pages.Begin(backend)
+	root.service.SelectEnvironment("wsl:Ubuntu")
+	if err := before.InstallTool(t.Context(), tool); !errors.Is(err, app.ErrPlaceChanged) {
+		t.Errorf("an installation begun on the computer, while the phone shows a distribution: %v, want ErrPlaceChanged", err)
+	}
+	if err := before.InstallMissing(t.Context(), project); !errors.Is(err, app.ErrPlaceChanged) {
+		t.Errorf("what the project misses, begun on the computer, while the phone shows a distribution: %v, want ErrPlaceChanged", err)
+	}
+	after := pages.Begin(backend)
+	if got := after.Place().Environment; got != "wsl:Ubuntu" {
+		t.Fatalf("an action begun in the distribution is of %q", got)
+	}
+	// The computer of the test has no distribution, and answers 404: what matters is where the calls go.
+	_ = after.InstallTool(t.Context(), tool)
+	_ = after.InstallMissing(t.Context(), project)
+	for path, want := range map[string]int{
+		"/api/tasks": 0, "/api/projects/install": 0,
+		"/api/environments/wsl:Ubuntu/tasks": 1, "/api/environments/wsl:Ubuntu/projects/install": 1,
+	} {
+		if got := len(fake.Requests(http.MethodPost, path)); got != want {
+			t.Errorf("%d requests went to %s, want %d", got, path, want)
+		}
 	}
 }

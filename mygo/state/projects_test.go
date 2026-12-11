@@ -19,13 +19,17 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
+	"github.com/version-fox/vfox-plus/mygo/internal/fakemachine"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
@@ -177,6 +181,163 @@ java = { version = "21\\..\\.." }
 	}
 }
 
+// A version with a no-break space, a vertical tab or NUL looks like one in a
+// project and is none that vfox takes: "Install missing" does not queue it.
+func TestAVersionWithABlankOrAControlCharacterIsNotInstalledForAProject(t *testing.T) {
+	runner := projectRunner()
+	workspace := containerWorkspace(t, runner, nil)
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+	folder := projectFolder(t, `[tools]
+gradle = "1.0.0 x"
+zig = "1.0.0\u0000x"
+scala = { version = "3.9.0\u000bx" }
+golang = "1.27.0"
+`)
+	if _, err := projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	status := projects.Status(folder)
+	<-status.EnsureLoaded()
+	project, ok := status.Value()
+	if !ok || status.Error() != nil || len(project.Tools) != 4 {
+		t.Fatalf("%+v %v", project, status.Error())
+	}
+	for _, tool := range project.Tools {
+		want := vfox.RefusedName
+		if tool.Sdk == "golang" {
+			want = ""
+		}
+		if tool.Refusal() != want || tool.Installable() != (want == "") {
+			t.Errorf("%+v: refusal %q, installable %v", tool, tool.Refusal(), tool.Installable())
+		}
+	}
+	tasks, err := projects.InstallMissing(folder)
+	if len(tasks) != 1 || tasks[0].Command.CommandLine() != "vfox install --yes golang@1.27.0" {
+		t.Fatalf("%v %v", tasks, err)
+	}
+	if err == nil || strings.Count(err.Error(), "Not a valid version") != 3 {
+		t.Errorf("the versions are not refused: %v", err)
+	}
+	<-tasks[0].Done()
+	for _, call := range runner.Invocations() {
+		for _, argument := range call.Arguments {
+			if strings.ContainsAny(argument, " \u0000\u000b") {
+				t.Errorf("vfox ran %q", call.Arguments)
+			}
+		}
+	}
+}
+
+// vfox 1.1.0 prints the stored name of a version, so that a linked version that is
+// called v9.9.9 is the current one, among the installed versions and in the
+// project that asks for it: the pages mark it by comparing the names.
+func TestALinkedVersionThatStartsWithAVIsTheCurrentOne(t *testing.T) {
+	runner := testsupport.FixtureRunner().
+		On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n└─┬testsdk\n  ├──v9.9.9 (linked → /opt/sdk)\n  └──1.0.0\n"}).
+		On("current", core.ProcessOutput{Stdout: "testsdk -> v9.9.9\n"})
+	workspace := containerWorkspace(t, runner, nil)
+	local := workspace.Local
+	local.Vfox.Check()
+	<-local.Installed.EnsureLoaded()
+	installed, ok := local.Installed.Value()
+	if !ok || len(installed) != 1 || !installed[0].HasCurrent || installed[0].Current != "v9.9.9" ||
+		!slices.Contains(installed[0].Versions, installed[0].Current) {
+		t.Fatalf("%+v", installed)
+	}
+	folder := projectFolder(t, "[tools]\ntestsdk = \"v9.9.9\"\n")
+	if _, err := local.Projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	status := local.Projects.Status(folder)
+	<-status.EnsureLoaded()
+	project, ok := status.Value()
+	if !ok || status.Error() != nil || len(project.Tools) != 1 || project.Tools[0].Current != "v9.9.9" || project.Missing() != 0 {
+		t.Fatalf("%+v %v", project, status.Error())
+	}
+}
+
+// A .vfox.toml that nests too deep is not parsed, and vfox is not asked about it:
+// the real vfox reads the file with the same parser, in the folder of the project,
+// and a file of 16 KB keeps it busy for 17 seconds (version-fox/vfox#907).
+func TestAProjectFileThatNestsTooDeepIsUnreadableAndVfoxIsNotAskedAboutIt(t *testing.T) {
+	runner := projectRunner()
+	workspace := containerWorkspace(t, runner, nil)
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+	for name, content := range map[string]string{
+		"inline tables": "[tools]\nx = " + strings.Repeat("{a=", 4000) + "1" + strings.Repeat("}", 4000) + "\n",
+		"a long key":    "[tools]\nmaven = \"3.9.16\"\n" + strings.Repeat("a.", 4000) + "a = 1\n",
+	} {
+		folder := projectFolder(t, content)
+		if _, err := projects.Add(folder); err != nil {
+			t.Fatal(err)
+		}
+		status := projects.Status(folder)
+		<-status.EnsureLoaded()
+		if _, ok := status.Value(); ok || !errors.Is(status.Error(), vfox.ErrProjectTooDeep) {
+			t.Errorf("%s: %v", name, status.Error())
+		}
+		if _, err := projects.InstallMissing(folder); !errors.Is(err, vfox.ErrProjectTooDeep) {
+			t.Errorf("%s: installing: %v", name, err)
+		}
+		for _, call := range runner.Calls("current") {
+			if call.WorkingDirectory == folder {
+				t.Errorf("%s: vfox ran in the folder of the project: %+v", name, call)
+			}
+		}
+	}
+}
+
+// A project is read again after every task that finishes. A vfox that does not
+// answer in its folder, as one that a project file keeps busy, is ended when the
+// next read replaces it, and when the project is removed: one at most runs,
+// where each read started one more before.
+func TestAReadOfAProjectThatIsReplacedEndsItsVfox(t *testing.T) {
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	var running, ended atomic.Int32
+	started := make(chan struct{}, 16)
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	runner := projectRunner().OnRun("current", func(options core.ProcessOptions) (core.ProcessOutput, error) {
+		if options.WorkingDirectory != folder {
+			return core.ProcessOutput{Stdout: "nodejs -> N/A \nmaven -> 3.9.16\n"}, nil
+		}
+		running.Add(1)
+		defer running.Add(-1)
+		started <- struct{}{}
+		var done <-chan struct{}
+		if options.Context != nil {
+			done = options.Context.Done()
+		}
+		select {
+		case <-done:
+			ended.Add(1)
+			return core.ProcessOutput{}, options.Context.Err()
+		case <-stop:
+			return core.ProcessOutput{}, errors.New("the test ended")
+		}
+	})
+	workspace := containerWorkspace(t, runner, nil)
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+	if _, err := projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	status := projects.Status(folder)
+	for range 5 {
+		status.Load()
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("vfox was not asked")
+		}
+	}
+	waitFor(t, "the replaced reads to end", func() bool { return running.Load() == 1 && ended.Load() == 4 })
+	projects.Remove(folder)
+	waitFor(t, "the last read to end", func() bool { return running.Load() == 0 && ended.Load() == 5 })
+}
+
 func TestProjectsThatCannotBeRead(t *testing.T) {
 	workspace := containerWorkspace(t, projectRunner(), nil)
 	projects := workspace.Local.Projects
@@ -235,5 +396,99 @@ func TestProjectsOfDevelopmentContainers(t *testing.T) {
 	want := []state.ProjectRef{{Path: "/workspaces/app", Source: state.ProjectContainer}}
 	if got := m.Projects.List(); !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A project that was removed can be added again for a while, which is how a device undoes a removal without being asked to
+// confirm it: only what was a project of the person's own, and only lately.
+func TestAProjectThatWasRemovedIsForgottenForAWhileOnly(t *testing.T) {
+	clock := newNoticeClock()
+	runner := projectRunner()
+	workspace := state.NewWorkspace(state.WorkspaceOptions{
+		Runner: runner, SettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings()), Environment: map[string]string{"HOME": "/home/u"},
+		Locator:      vfox.NewVfoxLocator(map[string]string{}, func(path string) bool { return path == "/usr/bin/vfox" }),
+		FindInstalls: fakemachine.None, Clock: clock.Now,
+	})
+	t.Cleanup(workspace.Dispose)
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	if _, ok := projects.Forgotten(folder); ok {
+		t.Fatal("a project that was never removed is forgotten")
+	}
+	if _, err := projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	projects.Remove(folder)
+	if got, ok := projects.Forgotten(folder); !ok || got != folder {
+		t.Fatalf("a project that was removed a moment ago is not forgotten: %q %v", got, ok)
+	}
+	if _, ok := projects.Forgotten(folder + "/other"); ok {
+		t.Error("a folder that was never a project is forgotten")
+	}
+	// Added again, it is listed, and no more forgotten.
+	if _, err := projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := projects.Forgotten(folder); ok {
+		t.Error("a project that is listed again is forgotten")
+	}
+	// What is not a project of the person's own is not remembered when it goes: a folder that was never added.
+	projects.Remove(filepath.Join(folder, "never-added"))
+	if _, ok := projects.Forgotten(filepath.Join(folder, "never-added")); ok {
+		t.Error("a folder that was never added is forgotten")
+	}
+	// A removal is forgotten after ten minutes.
+	projects.Remove(folder)
+	if _, ok := projects.Forgotten(folder); !ok {
+		t.Fatal("the removal is not remembered")
+	}
+	for range 11 {
+		clock.Now() // Each reading of this clock is a minute later.
+	}
+	if _, ok := projects.Forgotten(folder); ok {
+		t.Error("a removal is remembered for longer than ten minutes")
+	}
+}
+
+// A removal is remembered by the wall clock: its time carries no reading of the monotonic clock, which Go compares two
+// times by where both have one, and which stops while the computer sleeps on Linux and macOS, so that the ten minutes
+// would last as long again as the computer slept.
+func TestTheTimeOfARemovalIsThatOfTheWallClock(t *testing.T) {
+	workspace := newTestWorkspace(projectRunner(), "/home/u")
+	t.Cleanup(workspace.Dispose)
+	projects := workspace.Local.Projects
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	if _, err := projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	projects.Remove(folder)
+	// The String of a time that has the reading ends with it, as "m=+0.1".
+	if times := state.RemovalTimes(projects); len(times) != 1 || strings.Contains(times[0].String(), " m=") {
+		t.Errorf("the removals are remembered at %v", times)
+	}
+}
+
+// Only the last twenty removals are remembered.
+func TestOnlyTheLastRemovedProjectsAreForgotten(t *testing.T) {
+	workspace := containerWorkspace(t, projectRunner(), settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+	var folders []string
+	for range 22 {
+		folder := projectFolder(t, "")
+		if _, err := projects.Add(folder); err != nil {
+			t.Fatal(err)
+		}
+		folders = append(folders, folder)
+	}
+	for _, folder := range folders {
+		projects.Remove(folder)
+	}
+	for i, folder := range folders {
+		if _, ok := projects.Forgotten(folder); ok != (i >= 2) {
+			t.Errorf("removal %d of 22 is remembered: %v", i, ok)
+		}
 	}
 }

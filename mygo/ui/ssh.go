@@ -25,12 +25,14 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -45,25 +47,6 @@ func sshFailureOf(err error) *env.SSHError {
 		return failure
 	}
 	return nil
-}
-
-// sshShortFailure is how an SSH host failed, in a few words.
-func (a *App) sshShortFailure(failure env.SSHFailure) string {
-	switch failure {
-	case env.SSHAuthentication:
-		return a.T("sshShortAuthentication")
-	case env.SSHUnknownHostKey:
-		return a.T("sshShortUnknownHostKey")
-	case env.SSHChangedHostKey:
-		return a.T("sshShortChangedHostKey")
-	case env.SSHUnreachable:
-		return a.T("sshShortUnreachable")
-	case env.SSHUnsupported:
-		return a.T("sshShortUnsupported")
-	case env.SSHNoClient:
-		return a.T("sshShortNoClient")
-	}
-	return a.T("sshShortFailed")
 }
 
 // sshFailureText says why an SSH host cannot be connected to, and what to do
@@ -88,141 +71,211 @@ func (a *App) sshFailureText(failure env.SSHFailure) string {
 
 // sshCommandShown reports whether the command that connects to a host in a
 // terminal helps with a failure.
-func sshCommandShown(failure env.SSHFailure) bool {
-	switch failure {
-	case env.SSHAuthentication, env.SSHUnknownHostKey, env.SSHChangedHostKey, env.SSHFailed:
-		return true
-	}
-	return false
-}
+func sshCommandShown(failure env.SSHFailure) bool { return pages.SSHCommandHelps(string(failure)) }
 
-// sshStatus says in place of the pages about vfox that an SSH host is not
-// connected, or why it cannot be reached, and reports whether it did: a host
-// whose vfox fails is shown as the other environments are.
-func (a *App) sshStatus(k kit.Ctx, model *state.EnvModel, info env.Info) bool {
-	availability := model.Vfox.Availability()
-	var err error
-	switch {
-	case availability == state.VfoxStopped && !info.Running:
-		err = model.StartFailure()
-	case availability == state.VfoxBroken:
-		if err = model.Vfox.Error(); sshFailureOf(err) == nil && !errors.Is(err, env.ErrForgotten) {
+// sshStatusShown reports whether the page of the SSH host of model says that it is not connected, or why it cannot be
+// reached, in place of the pages about vfox: a host whose vfox fails is shown as the other environments are. A binding
+// follows it.
+func (a *App) sshStatusShown(model *state.EnvModel) func() bool {
+	vfox := a.mirror.env(model).vfox
+	return func() bool {
+		v := vfox.Get()
+		if a.environmentInfo(model.ID(), v).Kind != env.KindSSH {
 			return false
 		}
-	default:
-		return false
+		_, shown := a.sshProblem(model)
+		return shown
 	}
-	name := a.environmentName(info)
-	connect := func() {
-		if !info.Running {
-			a.startButton(k, info, "start")
-			return
-		}
-		kit.Button(k, kit.ButtonSpec{
-			ID: "retry", Kind: kit.TonalButton, Icon: "retry", Label: a.T("actionRetry"),
-			OnClick: func() { go model.Vfox.Check() },
-		})
-	}
-	message := kit.StatusSpec{
-		Icon: environmentIcon(info.Kind), Shape: shapes.ShapeClover4,
-		Title: a.T("environmentNotConnectedTitle", "name", name), Body: a.T("environmentNotConnectedBody"),
-		Actions: []func(){connect},
-	}
-	if err != nil {
-		message = kit.StatusSpec{
-			Icon: "warning", Shape: shapes.ShapeSoftBurst, IsError: true, Title: a.T("sshFailureTitle", "name", name),
-			Body: describeError(err), Actions: []func(){connect},
-		}
-		if failure := sshFailureOf(err); failure != nil {
-			message.Body = a.sshFailureText(failure.Failure)
-			message.Extra = func() { a.sshFailureDetails(k, model.ID(), failure) }
-		}
-	}
-	if host, ok := a.workspace.Settings.Settings().SSHHost(info.ID); ok {
-		message.Actions = append(message.Actions, func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "edit-host", Kind: kit.OutlinedButton, Icon: "edit", Label: a.T("sshEdit"),
-				OnClick: func() { a.editSSHHost(host) },
-			})
-		})
-	}
-	mui.Scroll(k.Context).Grow(1).Children(func() {
-		kit.StatusMessage(k, message)
-	})
-	return true
 }
 
-// sshFailureDetails shows the command that connects to the host in a terminal,
-// where it helps, and, on request, what ssh said.
-func (a *App) sshFailureDetails(k kit.Ctx, id string, failure *env.SSHError) {
-	cs := k.Colors()
-	if sshCommandShown(failure.Failure) && failure.Command != "" {
-		a.commandCard(k, "ssh-command", failure.Command)
+// sshProblem is why the SSH host of model cannot be reached, nil where it is not connected, and whether its page says
+// either. A binding follows it.
+func (a *App) sshProblem(model *state.EnvModel) (error, bool) {
+	v := a.mirror.env(model).vfox.Get()
+	info := a.environmentInfo(model.ID(), v)
+	switch {
+	case v.Availability == state.VfoxStopped && !info.Running:
+		return v.StartFailure, true
+	case v.Availability == state.VfoxBroken:
+		if sshFailureOf(v.Err) == nil && !errors.Is(v.Err, env.ErrForgotten) {
+			return nil, false
+		}
+		return v.Err, true
 	}
-	if failure.Message == "" {
-		return
-	}
-	open := a.pages.sshDetails == id
-	icon := "expandMore"
-	if open {
-		icon = "expandLess"
-	}
-	mui.Row(k.Context).Justify(mui.Center).Children(func() {
-		kit.Button(k, kit.ButtonSpec{
-			ID: "ssh-details", Kind: kit.TextButton, Icon: icon, Label: a.T("sshDetails"),
-			OnClick: func() {
-				a.pages.sshDetails = ""
-				if !open {
-					a.pages.sshDetails = id
+	return nil, false
+}
+
+// sshStatus says in place of the pages about vfox that the SSH host of model is not connected, or why it cannot be
+// reached.
+func (a *App) sshStatus(k kit.Ctx, model *state.EnvModel) {
+	vfox := a.mirror.env(model).vfox
+	info := func() env.Info { return a.environmentInfo(model.ID(), vfox.Get()) }
+	name := func() string { return a.environmentName(info()) }
+	connect := func() {
+		mui.Show(func() bool { return info().Running }, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "retry", Kind: kit.TonalButton, Icon: "retry", Label: a.T("actionRetry"),
+					OnClick: func() { go model.Vfox.Check() },
 				}
-			},
+			})
+		}, func() { a.startButton(k, model.ID(), "start") })
+	}
+	edit := func() {
+		kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID: "edit-host", Kind: kit.OutlinedButton, Icon: "edit", Label: a.T("sshEdit"),
+				OnClick: func() {
+					if host, ok := a.workspace.Settings.Settings().SSHHost(model.ID()); ok {
+						a.editSSHHost(host)
+					}
+				},
+			}
+		})
+	}
+	// The message is made again for another kind of problem: whether there is one, whether ssh said what it was, and whether
+	// the host can be edited.
+	type shape struct {
+		problem, ssh, editable bool
+	}
+	mui.ScrollView().Style(s.Grow(1)).Children(func() {
+		mui.DynamicOn(func() shape {
+			err, _ := a.sshProblem(model)
+			_, editable := a.mirror.settings.Get().SSHHost(model.ID())
+			return shape{problem: err != nil, ssh: sshFailureOf(err) != nil, editable: editable}
+		}, func(now shape) {
+			actions := []func(){connect}
+			if now.editable {
+				actions = append(actions, edit)
+			}
+			var extra func()
+			if now.ssh {
+				extra = func() { a.sshFailureDetails(k, model) }
+			}
+			kit.StatusMessage(k, func() kit.StatusSpec {
+				err, _ := a.sshProblem(model)
+				if !now.problem || err == nil {
+					return kit.StatusSpec{
+						Icon: environmentIcon(info().Kind), Shape: shapes.ShapeClover4,
+						Title: a.T("environmentNotConnectedTitle", "name", name()), Body: a.T("environmentNotConnectedBody"),
+						Actions: actions,
+					}
+				}
+				body := describeError(err)
+				if failure := sshFailureOf(err); failure != nil {
+					body = a.sshFailureText(failure.Failure)
+				}
+				return kit.StatusSpec{
+					Icon: "warning", Shape: shapes.ShapeSoftBurst, IsError: true, Title: a.T("sshFailureTitle", "name", name()),
+					Body: body, Extra: extra, Actions: actions,
+				}
+			})
 		})
 	})
-	if !open {
-		return
+}
+
+// sshFailureDetails shows the command that connects to the host of model in a terminal,
+// where it helps, and, on request, what ssh said.
+func (a *App) sshFailureDetails(k kit.Ctx, model *state.EnvModel) {
+	cs := k.Colors()
+	id := model.ID()
+	failure := func() *env.SSHError {
+		err, _ := a.sshProblem(model)
+		if failure := sshFailureOf(err); failure != nil {
+			return failure
+		}
+		return &env.SSHError{}
 	}
-	kit.Card(k, kit.CardSpec{
-		ID: "ssh-said", Color: cs.SurfaceContainerLowest, Radius: kit.CornerMedium,
-		Children: func() {
-			mui.Column(k.Context).MinWidth(0).Padding(gapM, gapL).Children(func() {
-				kit.Label(k, failure.Message, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Selectable(), kit.Monospace(), kit.Breakable()).
-					MinWidth(0)
-			})
-		},
-	}).MinWidth(0)
+	mui.DynamicOn(func() string {
+		f := failure()
+		if sshCommandShown(f.Failure) {
+			return f.Command
+		}
+		return ""
+	}, func(command string) {
+		if command != "" {
+			a.commandCard(k, "ssh-command", command)
+		}
+	})
+	open := func() bool { return a.pages.sshDetails.Get() == id }
+	mui.Show(func() bool { return failure().Message != "" }, func() {
+		mui.Row().Style(s.Justify(s.Center)).Children(func() {
+			kit.Discloses(kit.Button(k, func() kit.ButtonSpec {
+				icon := "expandMore"
+				if open() {
+					icon = "expandLess"
+				}
+				return kit.ButtonSpec{
+					ID: "ssh-details", Kind: kit.TextButton, Icon: icon, Label: a.T("sshDetails"),
+					OnClick: func() {
+						if a.pages.sshDetails.Peek() == id {
+							a.pages.sshDetails.Set("")
+							return
+						}
+						a.pages.sshDetails.Set(id)
+					},
+				}
+			}), open, nil)
+		})
+		mui.Show(open, func() {
+			kit.Card(k, kit.CardSpec{
+				ID: "ssh-said", Color: cs.SurfaceContainerLowest, Radius: kit.CornerMedium,
+				Children: func() {
+					mui.Column().Style(s.MinWidth(0), s.Padding(gapM, gapL)).Children(func() {
+						kit.Label(k, func() string { return failure().Message }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Selectable(),
+							kit.Monospace(), kit.Breakable()).Style(s.MinWidth(0))
+					})
+				},
+			}).Style(s.MinWidth(0))
+		})
+	})
 }
 
 // sshSection lists the SSH hosts of the settings, which this computer adds, edits
 // and removes.
 func (a *App) sshSection(k kit.Ctx) {
-	var items []kit.ListItemSpec
-	for _, host := range a.workspace.Settings.Settings().SSHHosts {
-		items = append(items, kit.ListItemSpec{
-			ID: "ssh-host:" + host.ID, Title: host.Name, Subtitle: host.Address(),
-			// A host is told apart by its name, as an SDK is.
-			Leading: func(mui.Color) { kit.Avatar(k, kit.AvatarSpec{Name: host.Name, Size: 40}) },
-			Trailing: func() {
-				kit.IconButton(k, kit.IconButtonSpec{
-					ID: "ssh-more:" + host.ID, Icon: "more", Tooltip: a.T("sshMore", "name", host.Name), MenuAlignEnd: true,
-					Menu: []kit.MenuItem{
-						{Label: a.T("sshEdit"), Icon: "edit", OnClick: func() { a.editSSHHost(host) }},
-						{Label: a.T("sshRemove"), Icon: "uninstall", Danger: true, OnClick: func() { a.confirmRemoveSSHHost(host) }},
-					},
+	kit.GroupHeader(k, func() string { return a.T("sshTitle") }, nil)
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		var items []kit.ListItemSpec
+		hosts := a.mirror.settings.Get().SSHHosts
+		for _, host := range hosts {
+			items = append(items, kit.ListItemSpec{
+				ID: "ssh-host:" + host.ID, Title: host.Name, Subtitle: host.Address(),
+				// A host is told apart by its name, as an SDK is.
+				Leading: func(func() kit.Color) {
+					// The name that the host has now, which an edit changes while its row stays.
+					kit.Avatar(k, func() kit.AvatarSpec {
+						now, _ := a.mirror.settings.Get().SSHHost(host.ID)
+						return kit.AvatarSpec{Name: now.Name, Size: 40}
+					})
+				},
+				Trailing: func() {
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						now, _ := a.mirror.settings.Get().SSHHost(host.ID)
+						return kit.IconButtonSpec{
+							ID: "ssh-more:" + host.ID, Icon: "more", Tooltip: a.T("sshMore", "name", now.Name), MenuAlignEnd: true,
+							Menu: []kit.MenuItem{
+								{Label: a.T("sshEdit"), Icon: "edit", OnClick: func() { a.editSSHHost(now) }},
+								{Label: a.T("sshRemove"), Icon: "uninstall", Danger: true, OnClick: func() { a.confirmRemoveSSHHost(now) }},
+							},
+						}
+					})
+				},
+			})
+		}
+		add := kit.ListItemSpec{
+			ID: "ssh-add", Title: a.T("sshAdd"), OnClick: a.addSSHHost,
+			Leading: func(foreground func() kit.Color) {
+				mui.Box().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					kit.Icon(k, "add", 24, foreground, 0)
 				})
 			},
-		})
-	}
-	add := kit.ListItemSpec{
-		ID: "ssh-add", Title: a.T("sshAdd"), OnClick: a.addSSHHost,
-		Leading: func(foreground mui.Color) {
-			mui.Box(k.Context).Size(40, 40).Shrink(0).Center().Children(func() { kit.Icon(k, "add", 24, foreground, 0) })
-		},
-	}
-	if len(items) == 0 {
-		add.Subtitle = a.T("sshAddHelp")
-	}
-	kit.GroupHeader(k, a.T("sshTitle"), nil)
-	kit.ListGroup(k, append(items, add)...)
+		}
+		if len(hosts) == 0 {
+			add.Subtitle = a.T("sshAddHelp")
+		}
+		return append(items, add)
+	})
 }
 
 // addSSHHost asks for a new SSH host.
@@ -232,49 +285,56 @@ func (a *App) addSSHHost() { a.editSSHHost(settings.SSHHost{}) }
 // saves it.
 func (a *App) editSSHHost(host settings.SSHHost) {
 	editing := host.ID != ""
-	destination, name, identity, port := host.Destination, host.Name, host.IdentityFile, ""
+	initialName, port := host.Name, ""
 	// A name that was taken from the destination follows it.
-	if name == settings.HostName(destination) {
-		name = ""
+	if initialName == settings.HostName(host.Destination) {
+		initialName = ""
 	}
 	if host.Port != 0 {
 		port = strconv.Itoa(host.Port)
 	}
-	var destinationProblem, nameProblem, portProblem, identityProblem string
-	var aliases []string
-	// The configuration of ssh of this computer is read apart, and a dialog that
-	// closed meanwhile takes nothing of it.
-	go func() {
-		found := env.SSHConfigAliases(runtime.GOOS, a.environment)
-		a.post(func() { aliases = found })
-	}()
 	a.env.ShowDialog("ssh-host", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
+		destination, name, identity, portText := mui.NewSignal(host.Destination), mui.NewSignal(initialName),
+			mui.NewSignal(host.IdentityFile), mui.NewSignal(port)
+		destinationProblem, nameProblem, portProblem, identityProblem := mui.NewSignal(""), mui.NewSignal(""), mui.NewSignal(""),
+			mui.NewSignal("")
+		aliases := mui.NewSignalFunc[[]string](nil, nil)
+		// The configuration of ssh of this computer is read apart, and a dialog that
+		// closed meanwhile takes nothing of it.
+		go func() {
+			found := env.SSHConfigAliases(runtime.GOOS, a.environment)
+			a.post(func() { aliases.Set(found) })
+		}()
 		submit := func() {
 			saved := settings.SSHHost{
-				ID: host.ID, Name: strings.TrimSpace(name), Destination: strings.TrimSpace(destination),
-				IdentityFile: strings.TrimSpace(identity),
+				ID: host.ID, Name: strings.TrimSpace(name.Peek()), Destination: strings.TrimSpace(destination.Peek()),
+				IdentityFile: strings.TrimSpace(identity.Peek()),
 			}
-			destinationProblem, nameProblem, portProblem, identityProblem = "", "", "", ""
+			problems := [4]string{}
 			if !settings.ValidDestination(saved.Destination) {
-				destinationProblem = a.T("sshDestinationInvalid")
+				problems[0] = a.T("sshDestinationInvalid")
 			}
-			if text := strings.TrimSpace(port); text != "" {
+			if text := strings.TrimSpace(portText.Peek()); text != "" {
 				number, err := strconv.Atoi(text)
 				if err != nil || number < 1 || !settings.ValidSSHPort(number) {
-					portProblem = a.T("sshPortInvalid")
+					problems[2] = a.T("sshPortInvalid")
 				}
 				saved.Port = number
 			}
 			if saved.IdentityFile != "" && (!settings.ValidIdentityFile(saved.IdentityFile) || !wholePath(saved.IdentityFile)) {
-				identityProblem = a.T("sshIdentityInvalid")
+				problems[3] = a.T("sshIdentityInvalid")
 			}
 			if saved.Name == "" {
 				saved.Name = settings.HostName(saved.Destination)
 			}
-			if destinationProblem == "" && !settings.ValidSSHName(saved.Name) {
-				nameProblem = a.T("sshNameInvalid")
+			if problems[0] == "" && !settings.ValidSSHName(saved.Name) {
+				problems[1] = a.T("sshNameInvalid")
 			}
-			if destinationProblem+nameProblem+portProblem+identityProblem != "" {
+			destinationProblem.Set(problems[0])
+			nameProblem.Set(problems[1])
+			portProblem.Set(problems[2])
+			identityProblem.Set(problems[3])
+			if problems[0]+problems[1]+problems[2]+problems[3] != "" {
 				return
 			}
 			closeDialog()
@@ -286,50 +346,72 @@ func (a *App) editSSHHost(host settings.SSHHost) {
 				a.announceSSHHost(saved)
 			}
 		}
-		title := a.T("sshAdd")
-		if editing {
-			title = a.T("sshEditTitle", "name", host.Name)
-		}
-		confirm := a.T("actionSave")
-		if !editing {
-			confirm = a.T("projectsAddSuggestion")
-		}
 		return kit.DialogSpec{
-			Icon: "envSsh", Title: title, MaxWidth: 560,
+			Icon: "envSsh", MaxWidth: 560,
+			TitleFunc: func() string {
+				if editing {
+					return a.T("sshEditTitle", "name", host.Name)
+				}
+				return a.T("sshAdd")
+			},
 			Content: func() {
-				mui.Column(k.Context).Gap(gapM).Children(func() {
-					kit.TextField(k, kit.TextFieldSpec{
-						ID: "ssh-destination", Label: a.T("sshDestination"), Hint: "user@host", Text: &destination, Monospace: true,
-						Error: destinationProblem, AutoFocus: true, OnSubmit: func(string) { submit() },
-						OnChange: func(string) { destinationProblem = "" },
+				mui.Column().Style(s.Gap(gapM)).Children(func() {
+					kit.TextField(k, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID: "ssh-destination", Label: a.T("sshDestination"), Hint: "user@host", Text: destination, Monospace: true,
+							Error: destinationProblem.Get(), AutoFocus: true, OnSubmit: func(string) { submit() },
+							OnChange: func(string) { destinationProblem.Set("") },
+						}
 					})
-					a.sshAliasChips(k, aliases, destination, func(alias string) { destination, destinationProblem = alias, "" })
-					kit.TextField(k, kit.TextFieldSpec{
-						ID: "ssh-name", Label: a.T("sshName"), Hint: settings.HostName(strings.TrimSpace(destination)), Text: &name, Error: nameProblem,
-						OnSubmit: func(string) { submit() }, OnChange: func(string) { nameProblem = "" },
+					a.sshAliasChips(k, aliases.Get, destination.Get, func(alias string) {
+						destination.Set(alias)
+						destinationProblem.Set("")
 					})
-					kit.TextField(k, kit.TextFieldSpec{
-						ID: "ssh-port", Label: a.T("sshPort"), Hint: "22", Text: &port, Error: portProblem,
-						OnSubmit: func(string) { submit() }, OnChange: func(string) { portProblem = "" },
+					kit.TextField(k, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID: "ssh-name", Label: a.T("sshName"), Hint: settings.HostName(strings.TrimSpace(destination.Get())), Text: name,
+							Error: nameProblem.Get(), OnSubmit: func(string) { submit() }, OnChange: func(string) { nameProblem.Set("") },
+						}
 					})
-					kit.TextField(k, kit.TextFieldSpec{
-						ID: "ssh-identity", Label: a.T("sshIdentityFile"), Hint: "~/.ssh/id_ed25519", Text: &identity, Monospace: true,
-						Error: identityProblem, OnSubmit: func(string) { submit() }, OnChange: func(string) { identityProblem = "" },
-						Trailing: func() {
-							kit.IconButton(k, kit.IconButtonSpec{ID: "ssh-identity-browse", Icon: "folder", Tooltip: a.T("actionBrowse"), OnClick: func() {
-								options := chooseOptions{Title: a.T("sshIdentityChoose"), Initial: filepath.Join(a.home(), ".ssh")}
-								a.choose(options, func(chosen string) { identity, identityProblem = chosen, "" })
-							}})
-						},
+					kit.TextField(k, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID: "ssh-port", Label: a.T("sshPort"), Hint: "22", Text: portText, Error: portProblem.Get(),
+							OnSubmit: func(string) { submit() }, OnChange: func(string) { portProblem.Set("") },
+						}
+					})
+					kit.TextField(k, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID: "ssh-identity", Label: a.T("sshIdentityFile"), Hint: "~/.ssh/id_ed25519", Text: identity, Monospace: true,
+							Error: identityProblem.Get(), OnSubmit: func(string) { submit() }, OnChange: func(string) { identityProblem.Set("") },
+							Trailing: func() {
+								kit.IconButton(k, func() kit.IconButtonSpec {
+									return kit.IconButtonSpec{ID: "ssh-identity-browse", Icon: "folder", Tooltip: a.T("actionBrowse"), OnClick: func() {
+										options := chooseOptions{Title: a.T("sshIdentityChoose"), Initial: filepath.Join(a.home(), ".ssh")}
+										a.choose(options, func(chosen string) {
+											identity.Set(chosen)
+											identityProblem.Set("")
+										})
+									}}
+								})
+							},
+						}
 					})
 				})
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: confirm, OnClick: submit})
+					kit.Button(k, func() kit.ButtonSpec {
+						confirm := a.T("actionSave")
+						if !editing {
+							confirm = a.T("projectsAddSuggestion")
+						}
+						return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: confirm, OnClick: submit}
+					})
 				},
 			},
 		}
@@ -338,30 +420,35 @@ func (a *App) editSSHHost(host settings.SSHHost) {
 
 // sshAliasChips offers the hosts of the configuration of ssh that hold what is
 // typed, to choose the destination from.
-func (a *App) sshAliasChips(k kit.Ctx, aliases []string, typed string, choose func(alias string)) {
-	var shown []string
-	needle := strings.ToLower(strings.TrimSpace(typed))
-	exact := false
-	for _, alias := range aliases {
-		exact = exact || alias == strings.TrimSpace(typed)
-	}
-	for _, alias := range aliases {
-		if (exact || strings.Contains(strings.ToLower(alias), needle)) && len(shown) < sshSuggestions {
-			shown = append(shown, alias)
+func (a *App) sshAliasChips(k kit.Ctx, aliases func() []string, typed func() string, choose func(alias string)) {
+	shown := func() []string {
+		var shown []string
+		needle := strings.ToLower(strings.TrimSpace(typed()))
+		exact := false
+		for _, alias := range aliases() {
+			exact = exact || alias == strings.TrimSpace(typed())
 		}
-	}
-	if len(shown) == 0 {
-		return
-	}
-	mui.Column(k.Key("ssh-aliases")).Gap(gapS).Children(func() {
-		kit.Label(k, a.T("sshDestinationSuggestions"), kit.Type(kit.LabelLarge), k.Colors().OnSurfaceVariant, kit.Breakable())
-		mui.Row(k.Context).Wrap().Gap(gapS).GapY(gapS).Children(func() {
-			for _, alias := range shown {
-				kit.FilterChip(k, kit.ChipSpec{
-					ID: "ssh-alias:" + alias, Label: alias, Selected: strings.TrimSpace(typed) == alias,
-					OnClick: func() { choose(alias) },
-				})
+		for _, alias := range aliases() {
+			if (exact || strings.Contains(strings.ToLower(alias), needle)) && len(shown) < sshSuggestions {
+				shown = append(shown, alias)
 			}
+		}
+		return shown
+	}
+	mui.Show(func() bool { return len(shown()) > 0 }, func() {
+		mui.Column().Key("ssh-aliases").Style(s.Gap(gapS)).Children(func() {
+			kit.Label(k, func() string { return a.T("sshDestinationSuggestions") }, kit.Type(kit.LabelLarge), k.Colors().OnSurfaceVariant,
+				kit.Breakable())
+			mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapS)).Children(func() {
+				mui.For(shown, func(alias string) string { return alias }, func(alias string) {
+					kit.FilterChip(k, func() kit.ChipSpec {
+						return kit.ChipSpec{
+							ID: "ssh-alias:" + alias, Label: alias, Selected: strings.TrimSpace(typed()) == alias,
+							OnClick: func() { choose(alias) },
+						}
+					})
+				})
+			})
 		})
 	})
 }
@@ -384,17 +471,16 @@ func (a *App) announceSSHHost(host settings.SSHHost) {
 			}
 		},
 	})
-	a.invalidate()
 }
 
 // confirmRemoveSSHHost removes a host once the user agrees: the pages of it give
 // way to those of this computer.
 func (a *App) confirmRemoveSSHHost(host settings.SSHHost) {
 	a.confirm("ssh-remove", confirmation{
-		Title: a.T("sshRemoveTitle", "name", host.Name), Body: a.T("sshRemoveBody"), ConfirmLabel: a.T("sshRemove"),
+		Title: a.says("sshRemoveTitle", "name", host.Name), Body: a.says("sshRemoveBody"), ConfirmLabel: a.says("sshRemove"),
 		Icon: "uninstall", Destructive: true,
 		OnConfirm: func() {
-			if a.shell.environment == host.ID {
+			if a.shell.environment.Peek() == host.ID {
 				a.selectEnvironment(env.LocalID)
 			}
 			a.updateSettings(func(s *settings.AppSettings) { s.RemoveSSHHost(host.ID) })

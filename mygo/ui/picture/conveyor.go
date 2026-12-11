@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -316,7 +317,7 @@ func (s *conveyorPainter) queue() {
 			break
 		}
 		y := 0.19 + float64(i)*0.62
-		background, foreground := kit.AvatarColors(cs, parcel.Sdk)
+		background, foreground := kit.AvatarColorsIn(cs, parcel.Sdk)
 		box := solid{x: queueX, y: y, z: 0, w: parcelW * 0.58, h: parcelH * 0.58, d: parcelD * 0.58, colour: mix(background, cs.SurfaceContainerHighest, 0.45), radius: 9}
 		cam.draw(p, box)
 		at := cam.at(queueX, y+box.h/2, -box.d/2)
@@ -383,7 +384,7 @@ func (s *conveyorPainter) parcel() {
 	}
 	sy := 1 - 0.84*float64(f.gone)
 	w, h, d := parcelW, parcelH*sy, parcelD
-	background, foreground := kit.AvatarColors(cs, f.parcel.Sdk)
+	background, foreground := kit.AvatarColorsIn(cs, f.parcel.Sdk)
 	base := mix(cs.PrimaryFixedDim, cs.ErrorContainer, f.errored)
 	fill := float64(f.fill)
 	full := 0.0
@@ -483,7 +484,7 @@ func (s *conveyorPainter) cubes() {
 	if f.still || !f.has || !f.running && !f.done || f.station < 3 || f.tile > 0.99 {
 		return
 	}
-	colours := [4]ui.Color{cs.TertiaryContainer, cs.SecondaryContainer, cs.PrimaryContainer, cs.PrimaryFixedDim}
+	colours := [4]style.Color{cs.TertiaryContainer, cs.SecondaryContainer, cs.PrimaryContainer, cs.PrimaryFixedDim}
 	for k := range 4 {
 		flight := elapsed(s.now, f.since) - cubeDelay - time.Duration(k)*cubeEvery
 		if f.done {
@@ -554,7 +555,7 @@ func (s *conveyorPainter) confetti() {
 		return
 	}
 	t := float64(since) / float64(time.Second)
-	colours := []ui.Color{cs.Primary, cs.PrimaryFixedDim, cs.Tertiary, cs.Secondary, cs.TertiaryContainer}
+	colours := []style.Color{cs.Primary, cs.PrimaryFixedDim, cs.Tertiary, cs.Secondary, cs.TertiaryContainer}
 	outlines := [][]shapes.Cubic{shapes.ShapeCookie9.Cubics, shapes.ShapeClover4.Cubics, shapes.ShapeSunny.Cubics}
 	random := seeded(f.parcel.Task)
 	for i := range 22 {

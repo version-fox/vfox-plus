@@ -19,12 +19,13 @@ package screens
 // plugin is in page_sdk.go and its files.
 
 import (
+	"reflect"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -34,75 +35,89 @@ import (
 // plugin and open the registry. A tap on a plugin opens its page. The list reads the
 // installed plugins of the inventory; the registry is the page of the plugins.
 func (r *Root) toolchainTab(k kit.Ctx) {
-	inventory, _ := r.service.Inventory().Value()
-	ui.Column(k.Context).Fill().Children(func() {
-		kit.PageHeader(k, tabTitle(app.TabToolchain), "", nil,
+	inventory := r.src.inventory.use(k, one{})
+	none := func() bool {
+		inv, _ := inventory.Get().Value()
+		return len(inv.Installed.Value) == 0
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		kit.PageHeader(k, func() string { return tabTitle(app.TabToolchain) }, "", nil,
 			func() {
-				kit.IconButton(k, kit.IconButtonSpec{
-					ID:      "sdkRefresh",
-					Icon:    "refresh",
-					Tooltip: i18n.Text("refresh"),
-					OnClick: r.service.Refresh,
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					return kit.IconButtonSpec{
+						ID:      "sdkRefresh",
+						Icon:    "refresh",
+						Tooltip: tr("actionRefresh"),
+						OnClick: r.service.Refresh,
+					}
 				})
 			},
 			func() {
-				kit.IconButton(k, kit.IconButtonSpec{
-					ID:       "updateAll",
-					Icon:     "update",
-					Tooltip:  i18n.Text("updateAll"),
-					Disabled: len(inventory.Installed.Value) == 0,
-					OnClick:  func() { r.runTask(remote.TaskRequest{Operation: remote.RequestUpdate}) },
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					return kit.IconButtonSpec{
+						ID:       "updateAll",
+						Icon:     "update",
+						Tooltip:  tr("phoneUpdateAll"),
+						Disabled: none(),
+						OnClick:  func() { r.runTask(remote.TaskRequest{Operation: remote.RequestUpdate}) },
+					}
 				})
 			},
 			func() {
-				kit.IconButton(k, kit.IconButtonSpec{ID: "system", Icon: "detect", Tooltip: i18n.Text("systemTitle"), OnClick: r.openSystem})
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					return kit.IconButtonSpec{ID: "system", Icon: "detect", Tooltip: tr("phoneSystemTitle"), OnClick: r.openSystem}
+				})
 			},
-			func() { r.addPluginButton(k, "addPlugin") },
+			func() { r.addPluginButton(k, "navAddPlugin") },
 		)
-		r.sdkListBody(k)
+		r.sdkListBody(k, inventory.Get)
 	})
 }
 
 // addPluginButton opens the plugin registry, where a plugin is added.
 func (r *Root) addPluginButton(k kit.Ctx, id string) {
-	kit.Button(k, kit.ButtonSpec{
-		ID:      id,
-		Kind:    kit.TonalButton,
-		Icon:    "add",
-		Label:   i18n.Text("addPlugin"),
-		OnClick: func() { r.app.Push(app.Page{Kind: app.PagePlugins}) },
+	kit.Button(k, func() kit.ButtonSpec {
+		return kit.ButtonSpec{
+			ID:      id,
+			Kind:    kit.TonalButton,
+			Icon:    "add",
+			Label:   tr("navAddPlugin"),
+			OnClick: func() { r.app.Push(app.Page{Kind: app.PagePlugins}) },
+		}
 	})
 }
 
 // sdkListBody is the body of the tab: the state of the inventory while it loads or
 // fails, the search and the list of plugins once it has them. The search text and the
-// number of rows shown are kept on the tab, so that they survive the frames.
-func (r *Root) sdkListBody(k kit.Ctx) {
-	column := ui.Column(k.Context).Grow(1).Shrink(1)
-	query := ui.Local(column, "sdkQuery", func() string { return "" })
-	limit := ui.Local(column, "sdkLimit", func() int { return sdkPageSize })
-	column.Children(func() {
-		r.sdkInventory(k, func(inv remote.Inventory) {
-			installed := inv.Installed.Value
-			if len(installed) == 0 {
+// number of rows shown are kept on the tab while it shows.
+func (r *Root) sdkListBody(k kit.Ctx, inventory func() app.Resource[remote.Inventory]) {
+	query := ui.NewSignal("")
+	limit := ui.NewSignal(sdkPageSize)
+	ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		r.sdkInventory(k, inventory, func(inv func() remote.Inventory) {
+			installed := func() []remote.InstalledSdk { return inv().Installed.Value }
+			ui.Show(func() bool { return len(installed()) == 0 }, func() {
 				r.sdkNoPlugins(k)
-				return
-			}
-			ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-				ui.Column(k.Context).Padding(12, 16, 4, 16).Children(func() {
-					kit.SearchBar(k, kit.SearchBarSpec{
-						ID:           "sdkSearch",
-						Hint:         i18n.Text("searchSdks"),
-						Text:         query,
-						ClearTooltip: i18n.Text("sdkClearSearch"),
+			}, func() {
+				ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+					ui.Column().Style(s.Padding(12, 16, 4, 16)).Children(func() {
+						kit.SearchBar(k, func() kit.SearchBarSpec {
+							return kit.SearchBarSpec{
+								ID:           "sdkSearch",
+								Hint:         tr("phoneSearchSdks"),
+								Text:         query,
+								ClearTooltip: tr("phoneClearSearch"),
+							}
+						})
+					})
+					matches := ui.NewMemoFunc(func() []remote.InstalledSdk { return sdkMatching(installed(), query.Get()) },
+						func(a, b []remote.InstalledSdk) bool { return reflect.DeepEqual(a, b) })
+					ui.Show(func() bool { return len(matches.Get()) == 0 }, func() {
+						kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "search", Title: tr("phoneNoSdkMatch")} })
+					}, func() {
+						r.sdkRows(k, matches.Get, limit)
 					})
 				})
-				matches := sdkMatching(installed, *query)
-				if len(matches) == 0 {
-					kit.StatusMessage(k, kit.StatusSpec{Icon: "search", Title: i18n.Text("noSdkMatch")})
-					return
-				}
-				r.sdkRows(k, matches, limit)
 			})
 		})
 	})
@@ -111,10 +126,12 @@ func (r *Root) sdkListBody(k kit.Ctx) {
 // sdkNoPlugins says that no plugin is installed, and offers the plugin registry,
 // where one is added.
 func (r *Root) sdkNoPlugins(k kit.Ctx) {
-	statusView(k, kit.StatusSpec{
-		Icon:    "toolchain",
-		Title:   i18n.Text("noSdks"),
-		Actions: []func(){func() { r.addPluginButton(k, "sdkAddPlugin") }},
+	statusView(k, func() kit.StatusSpec {
+		return kit.StatusSpec{
+			Icon:    "toolchain",
+			Title:   tr("phoneNoSdks"),
+			Actions: []func(){func() { r.addPluginButton(k, "sdkAddPlugin") }},
+		}
 	})
 }
 
@@ -131,43 +148,56 @@ func sdkMatching(installed []remote.InstalledSdk, query string) []remote.Install
 	return matches
 }
 
-// sdkRows builds the rows of the plugins that match, the first page of them at once,
-// with the button that shows the next page, in a scrolling list.
-func (r *Root) sdkRows(k kit.Ctx, plugins []remote.InstalledSdk, limit *int) {
-	shown := min(*limit, len(plugins))
-	rows := make([]kit.ListItemSpec, 0, shown)
-	for _, sdk := range plugins[:shown] {
-		rows = append(rows, r.sdkRow(k, sdk))
-	}
-	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-		ui.Column(k.Context).Padding(0, 16, 16, 16).Children(func() {
-			kit.ListGroup(k, rows...)
-			if shown < len(plugins) {
-				sdkShowMore(k, "sdkPlugins", len(plugins)-shown, limit)
-			}
+// sdkRows makes the rows of the plugins that match, the first page of them at once,
+// with the button that shows the next page, in a scrolling list. It follows plugins.
+func (r *Root) sdkRows(k kit.Ctx, plugins func() []remote.InstalledSdk, limit *ui.Signal[int]) {
+	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		ui.Column().Style(s.Padding(0, 16, 16, 16)).Children(func() {
+			kit.ListGroup(k, func() []kit.ListItemSpec {
+				all := plugins()
+				shown := min(limit.Get(), len(all))
+				rows := make([]kit.ListItemSpec, 0, shown)
+				for _, sdk := range all[:shown] {
+					rows = append(rows, r.sdkRow(k, sdk.Name, plugins))
+				}
+				return rows
+			})
+			remaining := func() int { return len(plugins()) - min(limit.Get(), len(plugins())) }
+			ui.Show(func() bool { return remaining() > 0 }, func() {
+				sdkShowMore(k, "sdkPlugins", remaining, limit)
+			})
 		})
 	})
 }
 
-// sdkRow is the row of a plugin: its avatar, its name, how many versions it has, the
-// version in use, and a tap that opens its page.
-func (r *Root) sdkRow(k kit.Ctx, sdk remote.InstalledSdk) kit.ListItemSpec {
-	name := sdk.Name
+// installedNamed returns the plugin called name among those that plugins gives, which
+// a binding follows.
+func installedNamed(plugins func() []remote.InstalledSdk, name string) func() remote.InstalledSdk {
+	return func() remote.InstalledSdk {
+		sdk, _ := sdkFindInstalled(plugins(), name)
+		return sdk
+	}
+}
+
+// sdkRow is the row of the plugin called name among plugins: its avatar, its name, how
+// many versions it has, the version in use, and a tap that opens its page.
+func (r *Root) sdkRow(k kit.Ctx, name string, plugins func() []remote.InstalledSdk) kit.ListItemSpec {
+	sdk := installedNamed(plugins, name)
 	return kit.ListItemSpec{
 		ID:   name,
 		Name: name,
-		Leading: func(ui.Color) {
+		Leading: func(func() kit.Color) {
 			sdkAvatar(k, name, 40)
 		},
-		TitleWidget: func(foreground ui.Color) {
+		TitleWidget: func(foreground func() kit.Color) {
 			kit.Label(k, name, kit.Type(kit.BodyLarge), foreground, kit.Monospace(), kit.Breakable())
 		},
-		Subtitle: versionCount(len(sdk.Versions)),
+		Subtitle: versionCount(len(sdk().Versions)),
 		Trailing: func() {
-			ui.Row(k.Context).Gap(8).AlignItems(ui.Center).Children(func() {
-				if sdk.HasCurrent {
-					kit.Tag(k, kit.TagSpec{Label: sdk.Current, Emphasized: true})
-				}
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Show(func() bool { return sdk().HasCurrent }, func() {
+					kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: sdk().Current, Emphasized: true} })
+				})
 				kit.Icon(k, "chevronRight", 24, k.Colors().OnSurfaceVariant, 0)
 			})
 		},

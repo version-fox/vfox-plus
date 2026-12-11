@@ -34,7 +34,7 @@ type countedCamera struct{ of *countedCameras }
 
 const countedPreview = "the preview of the camera"
 
-func (c countedCamera) preview(ctx *ui.Context) { ui.Text(ctx, countedPreview) }
+func (c countedCamera) preview() { ui.Text(countedPreview) }
 
 func (c countedCamera) TakePhoto(context.Context) (string, error) {
 	return "", errors.New("a counted camera takes no photo")
@@ -67,7 +67,7 @@ func pairedWindow(t *testing.T) (*Root, *ui.Tester) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 	root.App().SelectTab(app.TabSettings)
 	settle(tt)
@@ -124,7 +124,7 @@ func TestACoveredPairingPageReleasesItsCamera(t *testing.T) {
 func TestPairingFromTheFirstScreenReleasesTheCamera(t *testing.T) {
 	root := newRoot(t)
 	cameras := countCameras(root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	clickText(t, tt, "Photo")
 	cameras.check(t, tt, "the camera on", 1, 0)
 	root.App().SetSession(app.Paired)
@@ -137,18 +137,20 @@ func TestPairingFromTheFirstScreenReleasesTheCamera(t *testing.T) {
 func TestTheCameraIsReleasedOnce(t *testing.T) {
 	root := newRoot(t)
 	cameras := countCameras(root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	clickText(t, tt, "Photo")
-	clickText(t, tt, i18n.TextIn(i18n.English, "cancel"))
+	clickText(t, tt, i18n.TextIn(i18n.English, "actionCancel"))
 	cameras.check(t, tt, "cancelled", 1, 1)
 
-	page := &pairReading{camOn: true, camera: countedCamera{cameras}}
+	page := idleReading()
+	page.camOn.Set(true)
+	page.camera = countedCamera{cameras}
 	for range 2 {
 		if err := page.Close(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if cameras.released != 2 || page.camera != nil || page.camOn {
-		t.Errorf("after Close: %d releases, camera %v, on %v", cameras.released, page.camera, page.camOn)
+	if cameras.released != 2 || page.camera != nil || page.camOn.Peek() {
+		t.Errorf("after Close: %d releases, camera %v, on %v", cameras.released, page.camera, page.camOn.Peek())
 	}
 }

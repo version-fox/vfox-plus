@@ -23,10 +23,10 @@ import (
 )
 
 // insetsNode is the rect of the lowest node of the role called name.
-func insetsNode(t *testing.T, root *Root, role kit.Role, name string) ui.Rect {
+func insetsNode(t *testing.T, root *Root, tt *ui.Tester, role kit.Role, name string) ui.Rect {
 	t.Helper()
 	var found ui.Rect
-	for _, n := range root.env.Reg.Nodes() {
+	for _, n := range nodes(root, tt) {
 		if n.Role == role && n.Name == name && n.Rect.Y >= found.Y {
 			found = n.Rect
 		}
@@ -46,7 +46,7 @@ func TestDialogsAndSnackBarsKeepClearOfTheSystem(t *testing.T) {
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
 	const width, height = 411, 891
-	tt := ui.NewTester(root.View, width, height)
+	tt := newTester(t, root, width, height)
 	// A status bar and the navigation bar of three buttons.
 	tt.SetInsets(52, 0, 48, 0)
 	availWaitText(t, tt, "Toolchain")
@@ -56,7 +56,7 @@ func TestDialogsAndSnackBarsKeepClearOfTheSystem(t *testing.T) {
 	if !ok {
 		t.Fatalf("no snack bar in %q", tt.Texts())
 	}
-	if tabs := insetsNode(t, root, kit.RoleButton, "Toolchain"); snack.Y+snack.H > tabs.Y {
+	if tabs := insetsNode(t, root, tt, kit.RoleButton, "Toolchain"); snack.Y+snack.H > tabs.Y {
 		t.Errorf("the snack bar %+v covers the navigation bar %+v", snack, tabs)
 	}
 
@@ -68,7 +68,7 @@ func TestDialogsAndSnackBarsKeepClearOfTheSystem(t *testing.T) {
 	clear := func(what string, top, bottom, left float32) {
 		t.Helper()
 		settle(tt)
-		if dialog := insetsNode(t, root, kit.RoleDialog, "Distribution"); dialog.Y < top || dialog.Y+dialog.H > bottom || dialog.X < left {
+		if dialog := insetsNode(t, root, tt, kit.RoleDialog, "Distribution"); dialog.Y < top || dialog.Y+dialog.H > bottom || dialog.X < left {
 			t.Errorf("%s: the dialog %+v is not between %v and %v, right of %v", what, dialog, top, bottom, left)
 		}
 	}
@@ -77,7 +77,7 @@ func TestDialogsAndSnackBarsKeepClearOfTheSystem(t *testing.T) {
 	tt.SetInsets(52, 0, 360, 0)
 	clear("above the keyboard", 52, height-360, 0)
 	// A cutout at the side, as a phone held sideways has.
-	tt.SetSize(height, width)
+	tt.Resize(height, width)
 	tt.SetInsets(0, 0, 24, 52)
 	clear("beside the cutout", 0, width-24, 52)
 }

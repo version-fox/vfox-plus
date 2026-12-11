@@ -9,7 +9,7 @@ says what they do.
 
 ## Environments
 
-![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://iili.io/oxHgT4n.png)
+![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://basepic.com/hrNx9nCL/environments.png)
 
 vfox-plus manages vfox on your computer and, besides it, in every distribution of
 the Windows Subsystem for Linux and every development container that it finds:
@@ -86,8 +86,10 @@ environments. Windows machines are not supported.
   `flutter@3.47.7-x64` changed, which `flutter upgrade` does to a version that vfox installed, and offers
   what can be done about it: **Reinstall**, **Adopt**, **Unlink**, **Install**, **Add plugin** or
   **Remove alias**, asking before anything is removed (vfox removes the old copy before it reinstalls). Press
-  one for what changed and what vfox suggests. The five worst findings are listed, errors first, and
-  **Show all** lists the rest. **Check health** asks vfox again.
+  one for what changed and what vfox suggests. Each ends with a check mark, **Mark as read**, for when you know:
+  it leaves the list at once, and the message that follows has **Undo**; nothing asks first. **Mark all as read**
+  does that for every one that is new, and **All notices** opens [the notices](#notices). The five worst that are new are
+  listed, errors first, and **Show all** lists the rest. **Check health** asks vfox again.
 - **In use**: a map of what is in use drawn as a watershed, with your plugins as springs, the versions that
   are used as pools and your projects and the global versions as islands, joined by rivers, which a drag
   turns; or, from **List**, the plugins that have a version in use and your projects with the version of
@@ -106,9 +108,21 @@ environments. Windows machines are not supported.
   it, copy the command and run it in a terminal. vfox-plus installs none of them itself.
 - **Recent tasks**, when nothing is running.
 
+## Notices
+
+**All notices** on the overview opens everything that has needed your attention, and what became of it, in three
+groups: **New**, which you have not marked; **Read**, which you marked as read and which still needs attention; and
+**Resolved**, which no longer needs it, kept for 30 days and folded away while there is anything else. Each says since
+when (*First seen yesterday*, *Read an hour ago*, *Resolved 2 days ago*), and a press opens the project, the SDKs of the
+computer or the finding it is about. **Mark as unread** makes a read notice new again, and so does news about it, such
+as one more missing version, a finding that got worse or changed, or more SDKs on the computer that vfox does not manage;
+a notice that only gets better stays read. A number on **Overview** in the navigation says how many are new, wherever you
+are. vfox+ decides this once, on the computer: what you mark on it is marked in the phone app and in the browser too, and
+the marks are kept when the application closes.
+
 ## SDKs of this computer
 
-![The SDKs that other tools installed on the computer, by SDK](https://iili.io/oxHro9j.png)
+![The SDKs that other tools installed on the computer, by SDK](https://basepic.com/pM367V3w/system.png)
 
 **SDKs on this computer**, which **View** on the overview and the globe-and-magnifier icon of the toolchain
 open, lists by SDK what the computer has besides the versions of vfox: the installs that other tools made, such
@@ -130,7 +144,7 @@ Scoop and the installers of Windows and macOS, found in the places that each plu
 
 ## Projects
 
-![The projects, and the versions that one of them asks for](https://iili.io/oxHrqFe.png)
+![The projects, and the versions that one of them asks for](https://basepic.com/VeyMLvkn/projects.png)
 
 Add the folder of a project to see the versions that its `.vfox.toml` asks for, and which
 of them vfox can use there. The folders of the projects of your development containers are
@@ -147,7 +161,7 @@ suggested folders only.
   use it; **Use 22.21.0** writes an installed version that it stands for into the project.
 - **Add tool** has the project use an installed version of a plugin. **Remove from
   project**, in the menu of a tool, takes it out of the project's `.vfox.toml` again.
-- **Remove from list** forgets a project; its files stay.
+- **Remove from list** forgets a project, at once and without asking; its files stay, and **Undo** in the message that follows puts it back.
 
 ## Toolchain
 
@@ -223,7 +237,7 @@ made from:
 
 | Install by name | A download mirror |
 | --- | --- |
-| ![The dialog that installs a version by its name](https://iili.io/oxHgPuR.png) | ![Choosing the download mirror of Node.js](https://iili.io/oxHr99f.png) |
+| ![The dialog that installs a version by its name](https://basepic.com/MgTSKKr8/java-install-name.png) | ![Choosing the download mirror of Node.js](https://basepic.com/6vQYmTE9/options-mirror.png) |
 
 The **Options** tab holds what is particular to the plugin:
 
@@ -254,8 +268,9 @@ The **Options** tab holds what is particular to the plugin:
 
 What the tab shows comes from the plugin's [profile](../dev/profiles.md). The
 application brings those of the version-fox plugins and updates them from the
-online directory (at most once a day, through the update mirror, if you set one),
-a plugin may bring its own, and files of yours in `profiles/` next to the settings
+online directory (at most once a day, through your update mirror if you set one that
+is an `https://` address, and from GitHub otherwise), a plugin may bring its own, and
+files of yours in `profiles/` next to the settings
 override them. A value that the application itself does not offer, such as a
 mirror that only a plugin names, is shown and confirmed before it is set.
 
@@ -268,7 +283,8 @@ too:
 
 - **Install by name.** `latest` installs the newest stable release. A pre-release installs
   by its name, such as `4.0.0-rc-7`. For PHP, `latest` is the newest release, which on
-  Windows is the thread-safe build.
+  Windows is the thread-safe build, and a line such as `8.4`, or a major such as `8`,
+  installs its newest release.
 - **PHP builds.** On Linux and macOS a plain version is the non-thread-safe build; `-zts` names the
   thread-safe one, as in
   `8.5.12-zts`, and `vfox search php` does not list `-zts` builds. On Windows a plain
@@ -290,10 +306,13 @@ too:
 - **Java runtime.** Maven runs on a Java runtime that the plugin does not install: put a JDK
   on `PATH` or set `JAVA_HOME`. Maven 1.1 runs on JDK 8 only.
 - **Build time.** On Linux and macOS, PHP is compiled from its source, which takes a while.
-  The build checks its dependencies first and names any missing packages, so nothing is
-  compiled before a missing one is reported.
-- **Windows runtime.** On Windows the install adds the Visual C++ 2015-2022 runtime when it
-  is missing, after Windows asks for permission.
+  On Linux the build checks its dependencies first and names any missing packages, so nothing
+  is compiled before a missing one is reported. On macOS it uses the libraries of Homebrew and
+  stops where Homebrew is missing.
+- **Windows runtime.** On Windows the install adds the Visual C++ 2015-2026 runtime when it
+  is missing or older than the PHP build needs, after Windows asks for permission. PHP 8.6,
+  for instance, is built with Visual Studio 2026 and needs a newer runtime than the one that
+  Visual Studio 2022 brings.
 
 ### Dart, Kotlin and .NET
 
@@ -566,8 +585,12 @@ cleared. When a task finishes while you look at another page, a message reports 
   matches the SHA-256 that GitHub publishes, and shows where it is: vfox-plus does
   not install it itself. **Open releases** opens the page of the release. The
   **Update mirror** is a prefix for the downloads from GitHub, such as
-  `https://gh-proxy.org/`; updates, installing vfox and the online directory of
-  plugin profiles use it, and an empty one downloads directly.
+  `https://gh-proxy.org/`, and an empty one downloads directly. What is kept only
+  when it matches the SHA-256 that GitHub publishes, the packages of the updates
+  and vfox when vfox-plus installs it, goes through any mirror, `http://` too; what
+  nothing checks so, vfox's install script and the online directory of plugin
+  profiles, goes through it only when it is an `https://` address, and else straight
+  to GitHub. A mirror that is no address at all is as none.
 - **vfox configuration**: proxy, registry, storage directory, legacy version
   files, caches and timeouts, diagnostics (`diagnostics.onUse`) and PATH order
   (`path.mode` baseline by default) — switches, menus and text fields; clearing a field resets
@@ -594,7 +617,10 @@ administrator. That is the default. Below it are the other ways to install vfox 
 terminal, each with a note and a script to copy, those that need no administrator
 first: vfox's own install script (`--user`, into `~/.local/bin`, in the version that is
 shown; it checks no digest of what it downloads, and goes through your update mirror
-when you set one), Homebrew and Scoop, where the computer has them. **More ways**
+when you set one that is an `https://` address, never through one that is `http://`,
+since a script that runs as it is must not be fetched in the clear: the dialog then
+says that the script comes from GitHub), Homebrew and
+Scoop, where the computer has them. **More ways**
 opens those that need an administrator: apt, dnf, yum and the AUR with `sudo`, whose
 repositories of vfox sign no packages, and WinGet, whose package installs for the whole
 machine. Then activate vfox in your shell under
@@ -602,4 +628,4 @@ machine. Then activate vfox in your shell under
 calls vfox by its whole path. The web interface and the phone app
 offer the same, where the computer's vfox+ is new enough to.
 
-![What installing vfox does, with the command of the package manager](https://iili.io/oxHglQS.png)
+![What installing vfox does, with the command of the package manager](https://basepic.com/pauvAEuJ/install-vfox.png)

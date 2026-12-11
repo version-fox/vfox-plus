@@ -25,7 +25,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A run started by hand is one of its own: it does not end the run of a push to main, which the release asks to have passed.
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,6 +38,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: apache/skywalking-eyes/header@a196742f472feaffafea537ce5a2a4c3c53a8de4 # v0.9.0
         with:
           config: .licenserc.yaml
@@ -55,11 +58,11 @@ jobs:
         with:
           # The commit messages of the whole pull request, which the check below reads.
           fetch-depth: 0
-      - name: Read the pinned versions
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: shared/tooling/go.mod
+          cache-dependency-path: shared/tooling/go.sum
       - name: No AI agent co-authors
         # A commit carries the people who wrote and reviewed it (AGENTS.md). vfxtool check-coauthors
         # matches the names and the addresses that the tools write, whole, so that a person called
@@ -68,13 +71,12 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: go -C shared/tooling run ./cmd/vfxtool check-coauthors --root "$GITHUB_WORKSPACE" "${BASE:-HEAD^}..HEAD"
       - name: Install actionlint
+        # The archive of its release, through the API of GitHub (gh), checked against its checksum.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          shared/scripts/download-release-asset.sh \
-            rhysd/actionlint v1.7.12 actionlint_1.7.12_linux_amd64.tar.gz \
-            "$RUNNER_TEMP/actionlint.tar.gz" \
-            8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          gh release download v1.7.12 --repo rhysd/actionlint --pattern actionlint_1.7.12_linux_amd64.tar.gz --output "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check --strict -
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Lint GitHub Actions workflows
@@ -96,7 +98,7 @@ jobs:
         # docs/en/dev/contributing.md tells to run.
         run: >-
           docker run --rm --volume "$PWD:/workdir"
-          ghcr.io/igorshubovych/markdownlint-cli:v0.50.0@sha256:db7dcb73cd3163cc45854b60fc21eefe1ebe7fa52aad758706010b64a4778900
+          ghcr.io/igorshubovych/markdownlint-cli:v0.50.1@sha256:a5c590cf2782823187f45dc49c40c0e51c7343133b0a3a49b293767e58f88767
           --ignore-path .gitignore "**/*.md"
       - name: Keep binary files out of the repository
         run: |

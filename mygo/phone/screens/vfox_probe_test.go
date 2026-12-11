@@ -176,7 +176,7 @@ func TestAVfoxThatDoesNotRunIsNotAskedWhatNeedsIt(t *testing.T) {
 				root.App().Push(app.Page{Kind: app.PageSDK, Name: sdk})
 				settle(tt)
 				installStay(tt)
-				envClick(t, tt, i18n.TextIn(i18n.English, "optionsTab"))
+				envClick(t, tt, i18n.TextIn(i18n.English, "sdkTabOptions"))
 				installStay(tt)
 				root.App().Pop()
 				settle(tt)

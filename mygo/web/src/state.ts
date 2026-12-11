@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { Device, DoctorReport, Environments, Installer, Inventory, Pairing, Projects, Shells, SystemSDKs, Task, TaskStatus, WebState } from "./api";
+import type { Device, DoctorReport, Environments, Installer, Inventory, Notices, Pairing, Projects, Shells, SystemSDKs, Task, TaskStatus, WebState } from "./api";
 import type { Route } from "./route";
 import type { Pipeline, Scene } from "./scene";
 import { LOCAL } from "./scope";
@@ -31,6 +31,37 @@ export interface Doctor {
 
 export function emptyDoctor(): Doctor {
   return { report: null, error: "", loading: false, stale: true };
+}
+
+/** A mark of notices that was asked of the computer and has no answer yet, which the page shows as done already. */
+export interface NoticeMark {
+  /** The notices that the mark changes, by what the page showed when it was made. */
+  ids: string[];
+  /** Whether it marks them as read, and else as new again. */
+  read: boolean;
+  /** When it was made, as the computer writes a time (RFC 3339): the time of reading that the page shows meanwhile. */
+  at: string;
+}
+
+/**
+ * The notices of the environment: what the computer said of them last, and the marks that it has not answered yet. The page shows
+ * the marks applied to what the computer said (noticesOf), so that a mark is seen at once, a mark that failed is put back by
+ * dropping it, and what the computer says again meanwhile, which may be older than a mark, does not undo it.
+ */
+export interface NoticeStore {
+  /** What the computer answered last, null until it answers. */
+  confirmed: Notices | null;
+  /** The marks that wait for their answer, in the order that they were asked in. */
+  marks: NoticeMark[];
+  /** Why the computer could not say them; empty where it did. */
+  error: string;
+  loading: boolean;
+  /** Whether the computer has no notices (a vfox+ older than this page): the pages say so, and work out none of their own. */
+  old: boolean;
+}
+
+export function emptyNotices(): NoticeStore {
+  return { confirmed: null, marks: [], error: "", loading: false, old: false };
 }
 
 /** What a read of the shells or of the SDKs of the system answered last, as the doctor's. */
@@ -73,6 +104,8 @@ export const state = {
   /** Whether something changed since the scene was read, which the overview asks for again once it shows. */
   sceneStale: true,
   doctor: emptyDoctor(),
+  /** What needs attention in the environment, and what became of it, as the computer decides it. */
+  notices: emptyNotices(),
   /** The shells of the environment, and the SDKs of its system that vfox does not manage yet. */
   shells: emptyRead<Shells>(),
   system: emptyRead<SystemSDKs>(),
@@ -91,6 +124,11 @@ export const state = {
   devicesUnsupported: false,
   /** Whether the session of this browser ended, which the page said: it does not try to reconnect to what is gone. */
   ended: false,
+  /**
+   * How many revocations of paired devices that this page asked for are on their way. The computer ends what it revokes before it
+   * answers, which may be the session of this page: only the answer may say so meanwhile (session.ts).
+   */
+  revoking: 0,
   pairing: null as Pairing | null,
   live: false,
   langMode: "system" as string,
@@ -106,6 +144,7 @@ export function forgetEnvironmentData(): void {
   state.sceneFailed = false;
   state.sceneStale = true;
   state.doctor = emptyDoctor();
+  state.notices = emptyNotices();
   state.shells = emptyRead();
   state.system = emptyRead();
   state.installer = emptyRead();

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -31,6 +32,7 @@ import (
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/update"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
@@ -761,7 +763,11 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 	idText, action, _ := strings.Cut(rest, "/")
 	id, err := strconv.Atoi(idText)
 	if err != nil || strings.Contains(idText, "/") {
-		if rest == "finished" && request.Method == http.MethodDelete {
+		if rest == "finished" {
+			if request.Method != http.MethodDelete {
+				refuseMethod(writer)
+				return
+			}
 			if !s.requireSameOrigin(writer, request) {
 				return
 			}
@@ -993,7 +999,11 @@ func changeConfig(writer http.ResponseWriter, request *http.Request, change func
 	writeJSON(writer, map[string]bool{done: true})
 }
 
-// serveSettings reads and writes the GUI settings.
+// serveSettings reads the GUI settings, and writes those that another device may change: the language and the mirror.
+// The vfox executable and the extra environment of an environment choose the program that its tasks start and what that
+// program runs with, so the computer changes them, in its own settings, and another device does not: a request that
+// would change either is refused, and changes nothing, the language and the mirror that it names neither. One that names
+// them with the values that they have, as a client that sends back what it read does, changes the rest.
 func (s *Server) serveSettings(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
 		return
@@ -1016,6 +1026,11 @@ func (s *Server) serveSettings(writer http.ResponseWriter, request *http.Request
 			refuseBody(writer, err, CodeInvalidRequest, "Invalid request.")
 			return
 		}
+		if changesWhatRuns(model.Preference(), req.VfoxExecutable, req.ExtraEnvironment) {
+			refuse(writer, http.StatusForbidden, CodeChangeOnComputer,
+				"The vfox executable and the environment variables are changed on the computer only.")
+			return
+		}
 		if req.Language != nil {
 			switch settings.LanguagePreference(*req.Language) {
 			case settings.LanguageSystem, settings.LanguageEnglish, settings.LanguageSimplifiedChinese:
@@ -1024,15 +1039,17 @@ func (s *Server) serveSettings(writer http.ResponseWriter, request *http.Request
 				return
 			}
 		}
+		// A mirror that is stored already is not checked: a client that sends the settings back as it read them changes
+		// nothing.
+		if req.UpdateMirror != nil {
+			mirror := strings.TrimSpace(*req.UpdateMirror)
+			if mirror != model.Settings.Settings().UpdateMirror && !update.ValidMirror(mirror) {
+				refuse(writer, http.StatusBadRequest, CodeInvalidRequest, "The update mirror is not an http or https address.")
+				return
+			}
+		}
+		// The executable and the variables are never written here: what the computer changes meanwhile stays.
 		model.Settings.Update(func(current settings.AppSettings) settings.AppSettings {
-			preference := current.Environment(model.ID())
-			if req.VfoxExecutable != nil {
-				preference.VfoxExecutable = strings.TrimSpace(*req.VfoxExecutable)
-			}
-			if req.ExtraEnvironment != nil {
-				preference.ExtraEnvironment = req.ExtraEnvironment
-			}
-			current.SetEnvironment(model.ID(), preference)
 			if req.Language != nil {
 				current.Language = settings.LanguagePreference(*req.Language)
 			}
@@ -1041,14 +1058,48 @@ func (s *Server) serveSettings(writer http.ResponseWriter, request *http.Request
 			}
 			return current
 		})
+		if refuseUnsaved(writer, model.Settings) {
+			return
+		}
 		writeJSON(writer, settingsDTO(model))
 	default:
 		refuseMethod(writer)
 	}
 }
 
-// settingsDTO is the editable subset of the GUI settings: the executable and the
-// variables of the environment of the route.
+// changesWhatRuns reports whether the executable and the variables that a request names would change those of
+// preference, which choose the program that the tasks of the environment start and what it runs with. A nil one is not
+// named. The executable is taken without the spaces around it, as it was written when another device could set it, and
+// no variables are the same as an empty list of them.
+func changesWhatRuns(preference settings.EnvironmentSettings, executable *string, variables map[string]string) bool {
+	return executable != nil && strings.TrimSpace(*executable) != preference.VfoxExecutable ||
+		variables != nil && !maps.Equal(variables, preference.ExtraEnvironment)
+}
+
+// refuseUnsaved answers that the change of the settings that a request made is used, and could not be saved, where the
+// store does not hold the settings as they are (state.SettingsController.SaveError), and reports whether it did.
+func refuseUnsaved(writer http.ResponseWriter, controller *state.SettingsController) bool {
+	refusal, unsaved := unsavedRefusal(controller)
+	if unsaved {
+		WriteRefusal(writer, http.StatusInternalServerError, refusal)
+	}
+	return unsaved
+}
+
+// unsavedRefusal is the refusal of a change of the settings that is used until the application ends and could not be
+// saved, and whether the store does not hold the settings as they are.
+func unsavedRefusal(controller *state.SettingsController) (Refusal, bool) {
+	err := controller.SaveError()
+	if err == nil {
+		return Refusal{}, false
+	}
+	reason := err.Error()
+	return NewRefusal(CodeSettingsNotSaved, "Could not save the settings: "+reason+". The change is used until vfox+ ends.", "reason", reason), true
+}
+
+// settingsDTO is the subset of the GUI settings that other devices read: the
+// executable and the variables of the environment of the route, which only the
+// computer changes, and the language and the mirror, which they change too.
 func settingsDTO(model *state.EnvModel) map[string]interface{} {
 	current, preference := model.Settings.Settings(), model.Preference()
 	variables := preference.ExtraEnvironment
@@ -1166,10 +1217,14 @@ func (s *Server) changeWeb(writer http.ResponseWriter, change func(*settings.App
 			change(&current)
 			return current
 		})
+		if refuseUnsaved(writer, s.workspace.Settings) {
+			return
+		}
 		writeJSON(writer, s.webDTO())
 		return
 	}
 	status, apply, err := changing.Change(change)
+	unsaved, notSaved := unsavedRefusal(s.workspace.Settings)
 	var port *PortError
 	switch {
 	case errors.As(err, &port):
@@ -1178,8 +1233,13 @@ func (s *Server) changeWeb(writer http.ResponseWriter, change func(*settings.App
 			"Cannot listen on port "+number+": "+port.Err.Error()+". Nothing was changed.", "port", number, "reason", port.Err.Error())
 	case err != nil:
 		refuse(writer, http.StatusInternalServerError, CodeServerFailed, err.Error())
+	case apply != nil && notSaved:
+		// The change, which is used, ends the connection that asked for it: it is answered first all the same.
+		answerThen(writer, http.StatusInternalServerError, unsaved, apply)
 	case apply != nil:
 		answerThen(writer, http.StatusOK, webDTOOf(s.workspace.Settings.Settings(), status), apply)
+	case notSaved:
+		WriteRefusal(writer, http.StatusInternalServerError, unsaved)
 	default:
 		writeJSON(writer, s.webDTO())
 	}

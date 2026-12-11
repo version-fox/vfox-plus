@@ -15,7 +15,7 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { ApiError, refused, refusalOf } from "./api";
+import { ApiError, plainTextOf, refused, refusalOf } from "./api";
 import { setLang } from "./i18n";
 import { refusalText } from "./refusals";
 
@@ -31,6 +31,22 @@ describe("a refusal", () => {
     expect(refusalText({ message: "x", code: "linkNameInstalled", params: { sdk: "nodejs", name: "24.11.1" } })).toBe("已安装了名为 24.11.1 的 nodejs 版本。");
     expect(refusalText({ message: "x", code: "variableNotAddress", params: { key: "VFOX_NODEJS_MIRROR" } })).toBe("VFOX_NODEJS_MIRROR 必须是以 http:// 或 https:// 开头的地址。");
     expect(refusalText({ message: "x", code: "pluginSourceRefused" })).toBe("只能从插件库或网址添加插件，不能使用电脑上的文件。");
+  });
+
+  // A change of the settings that the computer uses and could not save says so, with why, and not that it was saved.
+  it("says that the settings could not be saved, and why", () => {
+    const unsaved = { message: "x", code: "settingsNotSaved", params: { reason: "permission denied" } };
+    expect(refusalText(unsaved)).toBe("Could not save the settings: permission denied. The change is used until vfox+ ends.");
+    setLang("zh");
+    expect(refusalText(unsaved)).toBe("无法保存设置：permission denied。这项更改在 vfox+ 退出前仍然有效。");
+  });
+
+  // Another device does not change the program that vfox+ runs: the computer says so, and the page says where it is changed.
+  it("says that the vfox executable and the environment variables are changed on the computer", () => {
+    const refused = { message: "x", code: "changeOnComputer" };
+    expect(refusalText(refused)).toBe("The vfox executable and the environment variables can only be changed on the computer.");
+    setLang("zh");
+    expect(refusalText(refused)).toBe("vfox 可执行文件和环境变量只能在电脑上修改。");
   });
 
   it("puts a value as it is, whatever it looks like", () => {
@@ -66,11 +82,35 @@ describe("the body of an answer that refused", () => {
     expect(refusalOf('{"error":"x","code":""}')).toEqual({ message: "x" });
   });
 
-  it("is all of it as the message where it is no refusal", () => {
-    expect(refusalOf("Method not allowed.\n")).toEqual({ message: "Method not allowed." });
-    expect(refusalOf('{"message":"no"}')).toEqual({ message: '{"message":"no"}' });
-    expect(refusalOf("null")).toEqual({ message: "null" });
-    expect(refusalOf("")).toEqual({ message: "" });
+  // What is not the JSON of the application is not its refusal: the whole body as the message put the source of the page of a
+  // proxy in the toast.
+  it("is none where it is not the JSON of the application", () => {
+    for (const body of ["Method not allowed.\n", '{"message":"no"}', "null", "[]", "", "<html>login</html>", '{"error":7}']) {
+      expect(refusalOf(body), body).toBeNull();
+    }
+  });
+});
+
+describe("the plain text of an answer that is no refusal", () => {
+  // What a reverse proxy or an older application writes for a person is short, and said as it is.
+  it("is said as it is where it is a short line of text/plain", () => {
+    expect(plainTextOf("Method not allowed.\n", "text/plain")).toBe("Method not allowed.");
+    expect(plainTextOf("  Too Many Requests  ", "text/plain; charset=utf-8")).toBe("Too Many Requests");
+    expect(plainTextOf("404 page not found\n", "TEXT/PLAIN")).toBe("404 page not found");
+    expect(plainTextOf("x".repeat(200), "text/plain")).toBe("x".repeat(200));
+  });
+
+  it("is not said where it is of another type, empty, long, in several lines, markup, or JSON", () => {
+    expect(plainTextOf("Bad Gateway", "text/html")).toBe("");
+    expect(plainTextOf("Bad Gateway", "application/json")).toBe("");
+    expect(plainTextOf("Bad Gateway", "")).toBe("");
+    expect(plainTextOf("   \n", "text/plain")).toBe("");
+    expect(plainTextOf("x".repeat(201), "text/plain")).toBe("");
+    expect(plainTextOf("first\nsecond", "text/plain")).toBe("");
+    expect(plainTextOf("<html>login</html>", "text/plain")).toBe("");
+    expect(plainTextOf('{"message":"no"}', "text/plain")).toBe("");
+    expect(plainTextOf("[1, 2]", "text/plain")).toBe("");
+    expect(plainTextOf("null", "text/plain")).toBe("");
   });
 });
 
@@ -92,7 +132,9 @@ describe("the error of an answer that refused", () => {
     expect((await refused(answer("Not paired. Open a pairing link first.\n", 401))).message).toBe("Not paired. Open a pairing link first.");
   });
 
-  it("says that it failed where there is nothing else to say", async () => {
-    expect((await refused(answer("", 500))).message).toBe("Request failed.");
+  it("says that it failed, with the status, where there is nothing else to say", async () => {
+    expect((await refused(answer("", 500))).message).toBe("Request failed (500).");
+    setLang("zh");
+    expect((await refused(answer({ message: "boom" }, 500))).message).toBe("请求失败（500）。");
   });
 });

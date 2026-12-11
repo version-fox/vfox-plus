@@ -14,8 +14,9 @@ WSL2 中，或者用装齐了这一切的开发容器。要装什么取决于你
 | 在模拟器上运行手机端应用 | KVM、一台 adb 设备，或 CI（见[模拟器与 KVM](#模拟器与-kvm)） |
 
 固定的版本在 [`mygo/versions.env`](../../../mygo/versions.env) 与
-[`mygo/phone/versions.env`](../../../mygo/phone/versions.env)。下面的命令直接读取它们，
-所以某个版本改了，本页不会过时；开发容器的镜像在构建时也读取它们。
+[`mygo/phone/versions.env`](../../../mygo/phone/versions.env)，Go 的版本则是
+[`mygo/go.mod`](../../../mygo/go.mod) 的 `go` 行要求的那个。下面的命令直接读取它们，
+所以某个版本改了，本页不会过时；开发容器的镜像用的也是同样的版本。
 
 ## 沙箱
 
@@ -40,11 +41,12 @@ vfxtool sandbox all
 
 [`.devcontainer`](../../../.devcontainer) 描述了一个容器，下面各节要装的东西它都有，所以你什么都不用装：
 Ubuntu 26.04，固定版本的 Go、golangci-lint 与 vfox，CI 安装的软件包，一块虚拟显示，JDK、带 NDK 的 Android SDK、
-mygo CLI，以及 Docker。VS Code（装有 Dev Containers 扩展）、GitHub Codespaces 与
+mygo CLI，以及 Docker。它构建在开发容器的 Ubuntu 26.04 镜像上（`mcr.microsoft.com/devcontainers/base`，按摘要指定），
+这个镜像带有可以用 `sudo` 的用户 `vscode` 和 shell 的常用工具。VS Code（装有 Dev Containers 扩展）、GitHub Codespaces 与
 [开发容器 CLI](https://github.com/devcontainers/cli) 都能打开它。镜像面向 x86-64，与它所装的压缩包一致；
 在别的处理器上，Docker 以模拟方式运行它。
 
-在 VS Code 里打开仓库，运行 *Dev Containers: Reopen in Container*（在容器中重新打开）。在终端里，Docker 运行时：
+在 VS Code 里打开仓库，运行 *Dev Containers: Reopen in Container*（在容器中重新打开）。在终端里，Docker 运行时，用 Node.js 22.12 或更高版本（CLI 需要它）：
 
 ```sh
 npm install --global @devcontainers/cli
@@ -59,22 +61,25 @@ devcontainer exec --workspace-folder . bash
 
 ```sh
 cd mygo
-golangci-lint run && CGO_ENABLED=1 go test -race ./...
+golangci-lint run && ../shared/scripts/test-mygo.sh
 vfxtool build --e2e build/vfox-plus-e2e
 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run real build/vfox-plus-e2e
 ```
 
 `VFOX_PLUS_E2E_VFOX` 指向镜像装的 vfox，版本就是 `mygo/versions.env` 固定的，所以对真实 vfox 的场景不用加前缀，
 也没有你的 `~/.vfox` 可碰。`ANDROID_HOME` 已设好，`cd mygo/phone && mygo build -platform android`
-即可构建手机端应用（见 [Android](#android)）。
+即可构建手机端应用（见 [Android](#android)）。要装更多 SDK 包，用 `android`（`mygo/phone/versions.env` 钉住的
+Android CLI），例如 `android sdk install emulator`：`vscode` 在可写 SDK 的组里。`~/.androidrc` 关掉了 CLI
+本会发给 Google 的使用数据（`--no-metrics`）。
 
 容器带 init 进程运行（`init`），用来回收测试留下的进程；并带 1 GB 共享内存（`--shm-size`），因为软件渲染和
 内嵌的测试服务器需要的，比 Docker 默认给容器的 64 MB 多。沙箱的容器也是这样运行的。
 
 ### 重建
 
-Dockerfile 在构建镜像时读取 `mygo/versions.env` 与 `mygo/phone/versions.env`，CI 与沙箱也这样做，所以那里改了
-某个版本（比如一次 `git pull`），重建容器时它就会进入容器：*Dev Containers: Rebuild Container*（重建容器），或
+Dockerfile 用的是 CI 与沙箱的版本：它在构建镜像时读取 `mygo/phone/versions.env`，并写明 Go 与 golangci-lint
+的镜像和 vfox 的发布文件，连同它们的摘要与校验和，vfxtool 有一个测试让它们与 `mygo/go.mod` 和 `mygo/versions.env`
+一致。所以某个版本改了（比如一次 `git pull`），重建容器时它就会进入容器：*Dev Containers: Rebuild Container*（重建容器），或
 `devcontainer up --workspace-folder . --remove-existing-container`。工具在 `/usr/local` 与 `/opt`，供用户使用而不是修改。
 用户下载的东西放在 `/home/vscode` 下，两个 Docker 卷让它们在容器重建后得以保留：`vfox-plus-devcontainer-go`
 （Go 的模块与构建缓存）与 `vfox-plus-devcontainer-gradle`（Gradle 与手机端应用的库）。`docker volume rm` 可删除它们。
@@ -83,7 +88,7 @@ Dockerfile 在构建镜像时读取 `mygo/versions.env` 与 `mygo/phone/versions
 
 沙箱的那些变量在这里同样有效。在启动编辑器或 CLI 的环境里设置 `SANDBOX_UBUNTU_MIRROR`（构建镜像时用）、
 `SANDBOX_GOPROXY` 与 `SANDBOX_NPM_REGISTRY`（它们以 `GOPROXY` 与 `VFOX_PLUS_NPM_REGISTRY` 进入容器）。
-Go、golangci-lint、vfox 与 Android 命令行工具分别来自 go.dev、GitHub 与 dl.google.com，mygo CLI 来自 Go 模块代理
+Go 与 golangci-lint 来自它们在 Docker Hub 上的镜像，vfox 来自 GitHub，Android 命令行工具来自 dl.google.com，mygo CLI 来自 Go 模块代理
 （`SANDBOX_GOPROXY` 只在容器运行时到达它，构建镜像时不到），各个 feature 来自 ghcr.io，
 它们都没有可指定的镜像（连不上 ghcr.io 时怎么办，见[容器里的 Docker](#容器里的-docker)）。
 你的 `~/.gradle` 不是容器的：mygo 为安卓工程运行的 Gradle 在容器里的用户目录是 `/home/vscode/.gradle`（`$GRADLE_USER_HOME`），它的下载镜像要放在那里，而不是仓库里（见[构建](packaging-android.md#构建)）。
@@ -118,18 +123,17 @@ Markdown 检查，在里面照写的样子就能工作（CI 就在里面跑这�
 
 ## Go 与本机工具
 
-Go 用它的发布压缩包，并对照 `mygo/versions.env` 固定的校验和（`go.mod` 要求 1.27.4
-或更高）。在仓库根目录运行：
+Go 用 `mygo/go.mod` 要求的版本（1.27.4）的发布压缩包，并对照 Go 随它发布的校验和。在仓库根目录运行：
 
 ```sh
-. ./mygo/versions.env
-curl -fsSL -o /tmp/go.tar.gz "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz"
-echo "$GO_SHA256  /tmp/go.tar.gz" | sha256sum --check --strict -
+archive="go$(sed -n 's/^go //p' mygo/go.mod).linux-amd64.tar.gz"
+curl -fsSL -o /tmp/go.tar.gz "https://dl.google.com/go/$archive"
+echo "$(curl -fsSL "https://dl.google.com/go/$archive.sha256")  /tmp/go.tar.gz" | sha256sum --check --strict -
 sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf /tmp/go.tar.gz
 echo 'export PATH="$HOME/.local/bin:/usr/local/go/bin:$PATH"' >> ~/.profile
 ```
 
-golangci-lint 用固定的版本，安装方式与沙箱相同：
+golangci-lint 用固定的版本，校验方式与 CI 的 `lint` 任务相同：
 
 ```sh
 . ./mygo/versions.env
@@ -145,12 +149,12 @@ Ubuntu 软件包与 CI 安装的相同（[`mygo.yml`](../../../.github/workflows
 `LINUX_PACKAGES`）：
 
 ```sh
-sudo apt install build-essential libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk \
+sudo apt install build-essential libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk \
   xvfb xauth dbus-x11
 ```
 
 `build-essential` 只为单元测试的竞态检测器，它需要 C 编译器；应用本身构建时不需要。
-GTK 3 与字体是应用启动时要加载的。`xvfb`、`xauth` 与 `dbus-x11` 给端到端测试一块虚拟显示。
+GTK 4 与字体是应用启动时要加载的；它用处理器绘制，不需要 GPU 驱动（[mygo 指南](implementation-mygo.md#局限)）。`xvfb`、`xauth` 与 `dbus-x11` 给端到端测试一块虚拟显示。
 要像 CI 那样检查 `.deb`，再装 `lintian desktop-file-utils`。应用没有窗口时代表它的托盘图标不需要库：端到端场景 `tray` 要在
 `dbus-run-session` 给的会话总线里运行，因为它用一个替身托盘宿主（见[托盘](architecture.md#托盘)）。要在自己的桌面上
 看到这个图标，桌面需要是 GNOME（带它的 AppIndicator 扩展）或 Windows。场景 `tray-gnome` 在
@@ -184,12 +188,14 @@ CI 构建页面、跑它的测试，构建产物与提交的不一致就失败�
 
 ## Android
 
-手机端应用用 mygo CLI 构建，mygo 为安卓工程运行 Gradle。它需要 JDK 17 或更新的（CI 用 Temurin 17；Gradle 9.1.0 能在 17 到 25 上运行）、platform 36 与 build-tools 36.0.0 和 35.0.0（后者是 Android Gradle 插件要的）的 Android SDK，以及 NDK 28.2.13676358（应用的 Go 代码由它编译）。这些版本钉在 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 里。设好 `ANDROID_HOME` 之后，按钉住的版本装好软件包与 CLI：
+手机端应用用 mygo CLI 构建，mygo 为安卓工程运行 Gradle。它需要 JDK 17 或更新的（CI 用 Temurin 17；Gradle 9.1.0 能在 17 到 25 上运行）、platform 36 与 build-tools 37.0.0 和 35.0.0（后者是 Android Gradle 插件要的）的 Android SDK，以及 NDK 30.0.16248370（r30）（应用的 Go 代码由它编译）。这些版本钉在 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 里。SDK 包用 [Android CLI](https://developer.android.com/tools/agents/android-cli/download)（`android`）安装，
+它取代了已弃用的 `sdkmanager`；`--no-metrics` 让它不向 Google 发送使用数据。设好 `ANDROID_HOME` 之后，按钉住的版本装好软件包与
+mygo CLI：
 
 ```sh
 . ./mygo/phone/versions.env
-sdkmanager platform-tools "platforms;android-$ANDROID_SDK_PLATFORM" "build-tools;$ANDROID_SDK_BUILD_TOOLS" \
-  "build-tools;$ANDROID_GRADLE_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
+android --no-metrics sdk install platform-tools "platforms/android-$ANDROID_SDK_PLATFORM" \
+  "build-tools/$ANDROID_SDK_BUILD_TOOLS" "build-tools/$ANDROID_GRADLE_BUILD_TOOLS" "ndk/$ANDROID_NDK_VERSION"
 go install "github.com/egoist/mygo/cmd/mygo@v$MYGO_VERSION"
 ```
 
@@ -199,7 +205,7 @@ CLI 装在 `$(go env GOPATH)/bin`，它要在 `PATH` 上。然后按[打包页](
 ## 模拟器与 KVM
 
 [`phone.yml`](../../../.github/workflows/phone.yml) 的 `emulator` 任务把手机端应用装到模拟器
-（API 36、AOSP 镜像、x86_64）上，并在那里运行 `vfxtool measure-apk`。没有硬件加速，模拟器不会启动
+（API 37.0、AOSP 镜像、x86_64）上，并在那里运行 `vfxtool measure-apk`。没有硬件加速，模拟器不会启动
 x86_64 镜像，在 Linux 上硬件加速就是 KVM，所以要在你的机器上做同样的事，`/dev/kvm` 必须可用。CI 用 runner
 上的 udev 规则启用它。本仓库其他任何事都不需要 KVM。
 
@@ -246,22 +252,23 @@ Ubuntu 里的任何操作都改变不了；非 0 的值表示提供了（能用�
   python3 -I -c 'import fcntl,os; print(fcntl.ioctl(os.open("/dev/kvm", os.O_RDWR), 0xAE00))'
   ```
 
-### 已知问题：AMD 处理器，2026 年 10 月的 Windows 更新之后
+### AMD 处理器与 2026 年 10 月的 Windows 更新
 
-Windows 11 的累积更新 KB5127648（2026 年 10 月；版本 26100.9711，25H2 上是 26200.9711）让 AMD
-处理器上的 WSL2 失去了虚拟化：`/proc/cpuinfo` 里没有 `svm`，没有 `/dev/kvm`，
+Windows 11 的累积更新 KB5127648（2026 年 10 月 13 日；24H2 上是版本 26100.9711，25H2 上是 26200.9711，
+26H2 上是 26300.9711）让 AMD 处理器上的 WSL2 失去了虚拟化：`/proc/cpuinfo` 里没有 `svm`，没有 `/dev/kvm`，
 `Nested features: 0x0`，加载模块时是 `kvm_amd: SVM not supported by CPU`，尽管 `.wslconfig` 没错，
-固件里 SVM 也开着。WSL 询问 Windows 处理器能做什么，回答以 `ERROR_INVALID_DATA` 失败，WSL 便一声不响地
-把嵌套虚拟化省掉了。报告来自 Zen 2 到 Zen 4 的 AMD 处理器，其中有一份报告说一台 Intel 笔记本没受影响。
-[microsoft/WSL#41917](https://github.com/microsoft/WSL/issues/41917) 在跟踪它。在一台开发机上，内核日志
+固件里 SVM 也开着。WSL 询问 Windows 处理器能做什么，回答以 `ERROR_INVALID_DATA` 失败，WSL 便把嵌套虚拟化省掉了；
+WSL 3.0.4 只是多了一条警告 `wsl: Failed to detect nested virtualization support, error: ERROR_INVALID_DATA`，
+并没有解决问题。来自 Zen 2 到 Zen 4 的 AMD 处理器的报告都在
+[microsoft/WSL#41917](https://github.com/microsoft/WSL/issues/41917) 里。在一台开发机上，内核日志
 能看出是哪一天：2026-10-13 的那次启动有 `Host Build 10.0.26100.9444`、`Nested features: 0x4a0000` 和
 `kvm_amd: Nested Virtualization enabled`，2026-10-14 的那次启动是 `Host Build 10.0.26100.9711` 和
 `Nested features: 0x0`。
 
-微软在 2026-10-26 写道，它相信修复会在第二天通过 Windows 更新发出。在 Windows 里安装提供的更新，重启，
-运行 `wsl --shutdown`，再按上面的方法检查。在那之前，可以在管理员终端里用
-`wusa /uninstall /kb:5127648` 卸载该更新（它是安全更新，而且有人用这种方法卸载不掉）。WSL 3.0.4 只是多了一条
-警告 `wsl: Failed to detect nested virtualization support, error: ERROR_INVALID_DATA`，并没有解决问题。
+2026 年 10 月 28 日的更新 KB5127936 在 25H2 与 26H2 上修复了它（版本 26200.9818 与 26300.9818），此后的每个更新
+都带着这个修复：11 月 10 日的安全更新 KB5132061 也把它带给了 24H2 的企业版与教育版（版本 26100.9974）。
+10 月 26 日的带外更新 KB5134133（版本 x.9725）虽然在 WSL 的那个 issue 里先被提到，却修不好它。在 Windows 里安装
+Windows 更新提供的更新，重启，运行 `wsl --shutdown`，再按上面的方法检查；`winver` 会显示版本号。
 
 ### 没有 KVM 时
 
@@ -273,19 +280,22 @@ Windows 11 的累积更新 KB5127648（2026 年 10 月；版本 26100.9711，25H
   设备：开了无线调试的手机（`adb pair`，再 `adb connect`），或运行在 Windows 一侧、经那里的 adb 服务器连上的
   模拟器（在 WSL 里设置 `ANDROID_ADB_SERVER_ADDRESS` 与 `ANDROID_ADB_SERVER_PORT`，让那台服务器用
   `adb -a nodaemon server` 监听，并让 Windows 防火墙放行）。它的数字属于那台设备，不能与 CI 的模拟器比较。
+  它使用 `adb devices` 列出的唯一一台模拟器，手机只有用 `--device SERIAL` 点名时才用：运行会把应用装在已有的应用上，
+  `--check-restore` 会清掉它的数据，`--mobile-network` 会暂时关掉它的 WiFi。adb 经网络连上的设备（`HOST:PORT`，或无线调试
+  广播的名字）则保留 WiFi：关掉它会断开 adb 的连接，运行就再也打不开它了。运行切换过的东西（WiFi 与移动数据、主题、文字
+  粗细，以及 `--check-restore` 时的备份开关与传输方式）在运行结束时恢复原样，被 Ctrl-C 或 SIGTERM 中断时也一样；再按一次
+  Ctrl-C 立即退出，尚未恢复的就保持原样。
 
 ### 自己的模拟器
 
-KVM 能用之后，模拟器需要 SDK 的命令行工具，即 `mygo/phone/versions.env` 固定的那个版本（dl.google.com 上的
-`commandlinetools-linux-<build>_latest.zip`，按它的校验和核对，解压到 `$ANDROID_HOME/cmdline-tools/latest`），以及三个包。
-下载约 3 GB，`sdkmanager` 会要求你接受 Android SDK 的许可：
+KVM 能用之后，模拟器需要三个 SDK 包，以及命令行工具里的 `avdmanager` 来创建虚拟设备（`android emulator create`
+只接受机型，不能指定系统镜像）。下载约 3 GB，Android CLI 安装时会记录你已接受 Android SDK 的许可：
 
 ```sh
 export ANDROID_HOME=$HOME/Android/Sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
-sdkmanager --licenses
-sdkmanager platform-tools emulator "system-images;android-36;default;x86_64"
-avdmanager create avd -n pixel6 -k "system-images;android-36;default;x86_64" -d pixel_6
+android --no-metrics sdk install platform-tools emulator cmdline-tools/latest system-images/android-37.0/default/x86_64
+avdmanager create avd -n pixel6 -k "system-images;android-37.0;default;x86_64" -d pixel_6
 emulator -avd pixel6 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
 adb wait-for-device && adb shell getprop sys.boot_completed   # 启动完成后是 1，约一分钟
 ```
@@ -331,7 +341,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
 adb shell am start -a android.intent.action.VIEW -d "vfoxplus://pair?link=https://10.0.2.2:PORT/auth/connect/TOKEN"
 ```
 
-应用会打开配对屏，链接已经填好。核对它显示的证书指纹与设置里显示的、以及 `openssl x509 -in cert.pem -noout -fingerprint -sha256` 打印的相同，然后点*信任并配对*。
+应用会打开配对屏，链接已经填好。核对它显示的地址与链接里的相同，核对它显示的证书指纹与设置里显示的、以及 `openssl x509 -in cert.pem -noout -fingerprint -sha256` 打印的相同，然后点*信任并配对*。
 
 `vfxtool measure-apk` 在同一个模拟器上运行：它用 `-r` 把 APK 装在已有的应用上，冷启动，并在给出配对链接时经深链配对，见[内存页](memory.md#手机端应用)。
 

@@ -18,11 +18,13 @@
 // the top bar of a phone, the strip that says that the page reconnects, and the
 // room that the dock and the toolbar take at the foot of the page.
 
-import { html, render } from "lit-html";
+import { html, nothing, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { el } from "./dom";
 import { getLang, t, type Key } from "./i18n";
-import { destinationRoute, isSubPage, type Destination } from "./route";
+import { badgeCount, badgeName, noticesOf, unreadOf } from "./notices-model";
+import { findProject } from "./project-model";
+import { destinationRoute, isSubPage, type Destination, type Route } from "./route";
 import { navigate } from "./router";
 import { state } from "./state";
 import { icon } from "./ui";
@@ -34,26 +36,69 @@ export const DESTINATIONS: { page: Destination; label: Key; line: () => unknown;
   { page: "settings", label: "settings", line: () => icon("settings", "line"), fill: () => icon("settings-fill", "fill") },
 ];
 
-/** A destination of the navigation, as the rail and the bar draw it; the one that is open is the current page. */
-export function destinationButton(d: (typeof DESTINATIONS)[number], current: boolean) {
+/** What a destination counts, on its icon: the overview, how many notices are new (at most 99); none for the others. */
+function counted(page: Destination): number {
+  return page === "overview" ? badgeCount(unreadOf(noticesOf(state.notices))) : 0;
+}
+
+/**
+ * A destination of the navigation, as the rail and the bar draw it; the one that is open is the current page. The badge of the
+ * overview tells from every other page that something needs attention. Assistive technology reads what it counts after the name
+ * of the destination, as the description of the button, which `place` tells apart from that of the other navigation: the name
+ * stays the label alone, as on the desktop.
+ */
+export function destinationButton(d: (typeof DESTINATIONS)[number], current: boolean, place: "rail" | "bar" = "rail") {
+  const count = counted(d.page);
+  const described = place + "-badge-name";
   return html`<button type="button" class="dest" data-tab=${d.page} aria-current=${current ? "page" : "false"}
-    @click=${() => navigate(destinationRoute(d.page))}>
-    <span class="pill">${d.line()}${d.fill()}</span><span class="lbl">${t(d.label)}</span>
+    aria-describedby=${count ? described : nothing} @click=${() => navigate(destinationRoute(d.page))}>
+    <span class="pill">${d.line()}${d.fill()}${count ? html`<span class="badge" aria-hidden="true">${count}</span>` : nothing}</span><span class="lbl">${t(d.label)}</span>
+    ${count ? html`<span id=${described} hidden>${badgeName(count)}</span>` : nothing}
   </button>`;
 }
 
-const navigation = () =>
+const navigation = (place: "rail" | "bar") =>
   repeat(
     DESTINATIONS,
     (d) => d.page,
-    (d) => destinationButton(d, state.destination === d.page),
+    (d) => destinationButton(d, state.destination === d.page, place),
   );
+
+/** The last folder of a path, as a computer of either kind writes it. */
+const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+/** What names the page that is shown, in the language of the page: its destination, or for a page below one, the page itself. */
+function pageName(route: Route): string {
+  switch (route.page) {
+    case "projects":
+      return route.project === null ? t("projects") : (findProject(state.projects, route.project)?.name ?? folderName(route.project));
+    case "toolchain":
+      if (route.sdk === null) return t("toolchain");
+      return route.download ? t("downloadVersion") + " · " + route.sdk : route.sdk;
+    case "registry":
+      return t("plugins");
+    case "system":
+      return t("systemTitle");
+    case "tasks":
+      return t("tasks");
+    case "notices":
+      return t("noticesTitle");
+    default:
+      return t(route.page);
+  }
+}
+
+/** The title of the document, which the tab, the history and the list of the windows say: the page that is shown, and the product. */
+export function documentTitle(route: Route): string {
+  return pageName(route) + " · vfox+";
+}
 
 export function renderChrome(): void {
   document.documentElement.lang = getLang() === "zh" ? "zh-CN" : "en";
-  render(html`${navigation()}`, el("railNav"));
-  render(html`${navigation()}`, el("barNav"));
+  render(html`${navigation("rail")}`, el("railNav"));
+  render(html`${navigation("bar")}`, el("barNav"));
   const route = state.route;
+  document.title = documentTitle(route);
   // The bar of a phone names the destination; a page below it names itself, with its back button.
   el("pageTitle").textContent = t(state.destination);
   document.body.dataset.page = route.page;

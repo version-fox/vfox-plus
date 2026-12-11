@@ -110,6 +110,38 @@ func TestAMachineWithoutVfoxInstallsIt(t *testing.T) {
 	ta.mustText("Terminals")
 }
 
+// The install script says on a line of its own that it leaves out the update mirror of the settings, which is not an https
+// address, so that the person who set the mirror knows that the script comes from GitHub; with an https mirror, which serves
+// the script, or with none, there is no such line.
+func TestTheInstallDialogSaysThatTheScriptLeavesOutAnHTTPMirror(t *testing.T) {
+	const leftOut = "The update mirror is not an https address, so the script comes from GitHub."
+	for _, c := range []struct {
+		name, mirror string
+		says         bool
+	}{{"http", "http://gh-proxy.org/", true}, {"https", "https://gh-proxy.org/", false}, {"none", "", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			ta := missingApp(t, nil)
+			ta.withHome()
+			ta.withPrograms("bash", "curl")
+			ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = c.mirror })
+			ta.openInstall()
+			ta.mustText("The install script of vfox")
+			if ta.text(leftOut) != c.says {
+				t.Fatalf("with the mirror %q, the line that it is left out is shown: %v; the dialog shows %q", c.mirror, !c.says, ta.texts())
+			}
+			if !c.says {
+				return
+			}
+			// The script is that of GitHub, and the note of the script stays as it is, with the line under it.
+			ta.mustText("Installs into ~/.local/bin. Checks no digest of the download.")
+			ta.mustContain("curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)")
+			ta.snapshot("install-vfox-mirror-left-out")
+			ta.updateSettings(func(s *settings.AppSettings) { s.Language = settings.LanguageSimplifiedChinese })
+			ta.mustText("更新镜像不是 https 地址，所以脚本从 GitHub 获取。")
+		})
+	}
+}
+
 func TestAnInstallThatDoesNotMatchSaysSoAndMayBeTriedAgain(t *testing.T) {
 	ta := missingApp(t, func([]byte) []byte { return []byte("other") })
 	ta.withHome()

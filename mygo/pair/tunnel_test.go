@@ -40,7 +40,7 @@ func TestTheTunnelAddressIsFoundInTheLog(t *testing.T) {
 	for _, line := range []string{
 		"INF Requesting new quick Tunnel on trycloudflare.com...",
 		"ERR failed to connect to an ideally positioned edge: https://example.com",
-		// What cloudflared 2026.10.7 says when it cannot reach the service that makes quick tunnels.
+		// What cloudflared says when it cannot reach the service that makes quick tunnels (2026.10.7 and 2026.12.0 alike).
 		`failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": dial tcp: lookup api.trycloudflare.com: network is unreachable`,
 		`2026-12-05T14:44:58Z ERR Error unmarshaling QuickTunnel response: error code: 1015 url="https://api.trycloudflare.com"`,
 		"|  https://api.trycloudflare.com  |",

@@ -348,6 +348,48 @@ func TestAChangeOfVfoxForgetsTheSystemSDKs(t *testing.T) {
 	}
 }
 
+// A snapshot says when there is something to look for that no look runs or waits for, which an interface that shows the
+// SDKs of the system asks for with Ensure: before the first look, and again once a task, or another configuration of vfox,
+// which vfox stays ready through, put what was found out of date; not while the looks run, nor once they ended.
+func TestTheSystemSDKsSayWhenThereIsSomethingToLookFor(t *testing.T) {
+	runner := systemRunner()
+	m := systemModel(t, runner, state.WorkspaceOptions{}, "/home/u")
+	if !m.System.Snapshot().Wanted {
+		t.Fatal("nothing to look for before the first look")
+	}
+	looked := func(what string) {
+		t.Helper()
+		done := m.System.Ensure()
+		if m.System.Snapshot().Wanted {
+			t.Errorf("%s: what the looks that run look for is still to look for", what)
+		}
+		<-done
+		if snapshot := m.System.Snapshot(); snapshot.Wanted || snapshot.Scanning {
+			t.Fatalf("%s: something to look for once the looks ended: %+v", what, snapshot)
+		}
+	}
+	looked("the first look")
+	command, err := m.Cli.Link("nodejs", "system", "/usr/local", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-m.Run(command).Done()
+	waitFor(t, "what the link put out of date", func() bool { return m.System.Snapshot().Wanted })
+	looked("after a link")
+	m.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		current.ExtraEnvironment = map[string]string{"VFOX_PLUS_TEST": "1"}
+		return current
+	})
+	waitFor(t, "the results to be forgotten", func() bool {
+		_, kept := m.System.Plugin("nodejs")
+		return !kept && !m.Vfox.Checking()
+	})
+	if m.Vfox.Availability() != state.VfoxReady || !m.System.Snapshot().Wanted {
+		t.Fatalf("vfox %v, something to look for: %v", m.Vfox.Availability(), m.System.Snapshot().Wanted)
+	}
+	looked("after another configuration of vfox")
+}
+
 func TestDetectKeepsWhatTheSystemSDKsShow(t *testing.T) {
 	runner := systemRunner()
 	m := systemModel(t, runner, state.WorkspaceOptions{}, "/home/u")

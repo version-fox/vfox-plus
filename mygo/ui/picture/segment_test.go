@@ -18,6 +18,7 @@ import (
 	"image"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/ui/picture"
@@ -26,9 +27,9 @@ import (
 // A slanted line goes from one end to the other, and leaves the rest of the box
 // that it spans, which the Line of the painter would fill, as it is.
 func TestASlantedSegmentGoesFromEndToEnd(t *testing.T) {
-	red := mui.RGB(0xff, 0, 0)
-	tester := mui.NewTester(func(c *mui.Context) {
-		mui.Box(c).Fill().Background(mui.RGB(0xff, 0xff, 0xff)).Draw(func(p *mui.Painter, _ mui.Rect) {
+	red := s.RGB(0xff, 0, 0)
+	tester := newTester(t, func() {
+		mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0xff, 0xff, 0xff))).Draw(func(p *mui.Painter, _ mui.Rect) {
 			picture.Segment(p, 20, 20, 80, 100, 4, red)
 			picture.Segment(p, 100, 100, 100, 100, 4, red)
 		})
@@ -55,7 +56,7 @@ func TestASlantedSegmentGoesFromEndToEnd(t *testing.T) {
 // The dashes along the banks of a river start where they have got to, and show
 // only on the stretch of the river that they are drawn on.
 func TestDashesMarchAlongTheBanksOfARiver(t *testing.T) {
-	red := mui.RGB(0xff, 0, 0)
+	red := s.RGB(0xff, 0, 0)
 	for _, test := range []struct {
 		start         float32
 		painted, gaps []float32
@@ -64,8 +65,8 @@ func TestDashesMarchAlongTheBanksOfARiver(t *testing.T) {
 		{9, []float32{11, 22, 34}, []float32{16, 28}},
 		{21, []float32{11, 22, 34}, []float32{16, 28}},
 	} {
-		tester := mui.NewTester(func(c *mui.Context) {
-			mui.Box(c).Fill().Background(mui.RGB(0xff, 0xff, 0xff)).Draw(func(p *mui.Painter, _ mui.Rect) {
+		tester := newTester(t, func() {
+			mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0xff, 0xff, 0xff))).Draw(func(p *mui.Painter, _ mui.Rect) {
 				// A straight river from x = 10 to x = 100, so that what is s along it is at 10 + s.
 				picture.Banks(p, 10, 100, 40, 10, 0, 1, test.start, 6, 6, 2, red)
 				// The half of a river that it is drawn on.

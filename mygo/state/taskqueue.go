@@ -16,10 +16,12 @@ package state
 
 import (
 	"container/list"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,10 +36,12 @@ import (
 // TaskStatus is the life cycle of a VfoxTask:
 //
 //   - TaskQueued: waiting for earlier tasks to finish;
-//   - TaskRunning: the vfox process is running;
+//   - TaskRunning: the vfox process is running, or is about to: while another
+//     process holds the lock of the tasks, the task waits for it first;
 //   - TaskSucceeded: vfox exited with code zero;
 //   - TaskFailed: vfox could not be started or exited with a non-zero code;
-//   - TaskCancelled: the user cancelled the task.
+//   - TaskCancelled: the user cancelled the task. If vfox had not started yet, it
+//     never does.
 type TaskStatus string
 
 // The task states.
@@ -103,6 +107,8 @@ type VfoxTask struct {
 	logBytes     int64
 	mu           sync.Mutex
 	lines        []string
+	// notes are the lines of lines that the application wrote (see note).
+	notes        []string
 	stdoutLines  []string
 	stderrLines  []string
 	dropped      int
@@ -130,6 +136,12 @@ type VfoxTask struct {
 	// itself for the first.
 	remake Remake
 	origin *VfoxTask
+	// ctx ends when the task is cancelled or its queue is disposed of, and stop ends
+	// it. The wait for the lock of another process, which has no limit of its own,
+	// ends with it, so that cancelling the task, or quitting, does not wait for that
+	// process.
+	ctx  context.Context
+	stop context.CancelFunc
 	// done is closed once the task has been announced as finished.
 	done      chan struct{}
 	announced sync.Once
@@ -142,10 +154,11 @@ func newTask(id int, command vfox.VfoxCommand, maxLogLines, keptLogLines int, lo
 	if keptLogLines <= 0 {
 		keptLogLines = defaultKeptLogLines
 	}
+	ctx, stop := context.WithCancel(context.Background())
 	return &VfoxTask{
 		ID: id, Command: command, CreatedAt: time.Now(),
 		maxLogLines: maxLogLines, keptLogLines: keptLogLines, logDir: logDir, status: TaskQueued,
-		done: make(chan struct{}),
+		ctx: ctx, stop: stop, done: make(chan struct{}),
 	}
 }
 
@@ -223,14 +236,30 @@ func (t *VfoxTask) DroppedLines() int {
 }
 
 // LastLine returns the text that summarises a successful run, usually its
-// last line, and whether there is one.
+// last line, and whether there is one: a note of the application is none.
 func (t *VfoxTask) LastLine() (string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if len(t.lines) == 0 {
+	if len(t.lines) == 0 || slices.Contains(t.notes, t.lines[len(t.lines)-1]) {
 		return "", false
 	}
 	return t.lines[len(t.lines)-1], true
+}
+
+// note adds a line of the application to the log of the task, which says how the
+// task ran, apart from what vfox wrote, such as a lock that it did not take. It is
+// in the log and in its file, and in neither the summary of a failure nor that of
+// a success.
+func (t *VfoxTask) note(line string) {
+	t.mu.Lock()
+	if len(t.lines) == t.maxLogLines {
+		t.dropped++
+	}
+	t.lines = appendTail(t.lines, line, t.maxLogLines)
+	t.notes = append(t.notes, line)
+	t.spillLocked(line)
+	t.mu.Unlock()
+	t.NotifyListeners()
 }
 
 func (t *VfoxTask) append(line string, isError bool) {
@@ -302,7 +331,9 @@ func (t *VfoxTask) begin() bool {
 }
 
 // cancel moves an active task to cancelled. It returns the status the task
-// had, and for a running task the process to kill, if it has started yet.
+// had, and for a running task the process to kill, if it has started yet. A
+// running task that has not started it waits for the lock of another process,
+// or is about to: ending its context ends the wait.
 func (t *VfoxTask) cancel() (TaskStatus, core.RunningProcess) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -311,12 +342,30 @@ func (t *VfoxTask) cancel() (TaskStatus, core.RunningProcess) {
 	case TaskQueued:
 		t.status = TaskCancelled
 		t.finishedAt, t.hasFinished = time.Now(), true
+		t.stop()
 	case TaskRunning:
 		t.status = TaskCancelled
 		t.errorMessage, t.hasError = "", false
+		t.stop()
 		return previous, t.process
 	}
 	return previous, nil
+}
+
+// abandon ends a task that was running but never started its command: it was
+// cancelled, or its queue disposed of, while it waited for the lock of another
+// process, on the computer or in its environment. It ends cancelled, as a task
+// cancelled in the queue does, and without a start, since its command never ran.
+func (t *VfoxTask) abandon() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.process = nil
+	t.status = TaskCancelled
+	t.errorMessage, t.hasError = "", false
+	t.startedAt, t.hasStarted = time.Time{}, false
+	t.finishedAt, t.hasFinished = time.Now(), true
+	// Its log holds the notes of the application at most.
+	t.finishLogFile(false)
 }
 
 // attach records the started process. It reports whether the task was
@@ -528,6 +577,12 @@ func (o *taskOutput) Stderr(chunk []byte) {
 	}
 }
 
+// Unlocked implements core.UnlockedListener: the runner of the environment did
+// not lock a data directory there.
+func (o *taskOutput) Unlocked(directory string) {
+	o.task.note(unlockedNote(directory, nil))
+}
+
 func (o *taskOutput) close() {
 	o.mu.Lock()
 	stdout, stderr := o.stdout.Close(), o.stderr.Close()
@@ -548,9 +603,10 @@ func (o *taskOutput) close() {
 // enqueued, and commands of different environments side by side: each has a data
 // directory of its own. The lock path of an environment, when set, extends that
 // guarantee across processes (the applications of two users, or the end-to-end
-// tests, may run side by side on one vfox data directory): every task holds a
-// cross-process lock on the file while its process runs. An empty path disables
-// it, as in tests.
+// tests, may run side by side on one vfox data directory): every task holds
+// cross-process locks while its process runs, that of each data directory of vfox
+// that its command may change, in its environment, and the one on the file (see
+// lock). An empty path disables them, as in tests.
 //
 // The queue itself enqueues for the environment of the machine of the
 // application, with the client it was made for; View gives the queue of another
@@ -572,7 +628,8 @@ type TaskQueue struct {
 	// oldest are forgotten.
 	MaxFinishedTasks int
 	// LockPath is the cross-process lock held while a task of the machine of the
-	// application runs.
+	// application runs, after the locks of the data directories of vfox there; an
+	// empty path takes none of them.
 	LockPath string
 
 	mu       sync.Mutex
@@ -796,7 +853,8 @@ func (q *TaskQueue) activeFrom(origin *VfoxTask) *VfoxTask {
 }
 
 // Cancel cancels task: a queued task is dropped, a running process is
-// killed. A task that has finished stays as it is.
+// killed, and a task that waits for the lock of another process stops waiting
+// and never starts its process. A task that has finished stays as it is.
 func (q *TaskQueue) Cancel(task *VfoxTask) {
 	previous, process := task.cancel()
 	switch previous {
@@ -807,8 +865,9 @@ func (q *TaskQueue) Cancel(task *VfoxTask) {
 		if process != nil {
 			process.Kill()
 		}
-		// The task is announced as finished once the process has exited, in
-		// execute. Its status already tells the user interface.
+		// The task is announced as finished once the process has exited, or the
+		// wait for the lock has ended, in execute. Its status already tells the
+		// user interface.
 		task.NotifyListeners()
 		q.NotifyListeners()
 	}
@@ -905,20 +964,34 @@ func (q *TaskQueue) run(task *VfoxTask) {
 			task.fail(errorString(recovered))
 		}
 	}()
-	lockPath := task.lane.lockPath
-	if task.lane == q.local {
-		lockPath = q.LockPath
-	}
-	if lockPath != "" {
-		lock := core.NewProcessLock(lockPath)
-		if err := lock.Lock(); err != nil {
+	// Another process may hold a lock for as long as it likes. The task waits for
+	// its locks for as long as it is neither cancelled nor its queue disposed of,
+	// and its command never starts without them.
+	locks, err := q.lock(task)
+	defer unlock(locks)
+	if err != nil {
+		if task.ctx.Err() != nil {
+			task.abandon()
+		} else {
 			task.fail(errorMessage(err))
-			return
 		}
-		defer lock.Unlock()
+		return
+	}
+	// The command of a task that was cancelled before this look never starts: it was
+	// cancelled while the locks were being taken or, where there are none, since its
+	// turn came. One that is cancelled after it, while its process is being
+	// started, has the process killed below.
+	if task.Status() == TaskCancelled {
+		task.abandon()
+		return
 	}
 	output := &taskOutput{task: task}
-	process, err := task.lane.cli.Start(task.Command, output)
+	command := task.Command
+	// The command of another environment than the computer holds the locks of the
+	// data directories of vfox there, which its runner takes where it can, after
+	// the lock of the environment next to the settings.
+	command.DataLock = task.lane != q.local && len(locks) > 0
+	process, err := task.lane.cli.Start(command, output)
 	if err != nil {
 		task.fail(errorMessage(err))
 		return
@@ -929,6 +1002,13 @@ func (q *TaskQueue) run(task *VfoxTask) {
 	}
 	code := process.Wait()
 	output.close()
+	// A process that was cancelled while it waited for the locks of its
+	// environment ends as a task that was cancelled while it waited for those of
+	// the computer: its command never started.
+	if locking, ok := process.(core.LockingProcess); ok && !locking.Started() && task.Status() == TaskCancelled {
+		task.abandon()
+		return
+	}
 	task.settle(code)
 }
 
@@ -989,6 +1069,9 @@ func (q *TaskQueue) Dispose() {
 	q.finished.Close()
 	tasks := q.Tasks()
 	for _, task := range tasks {
+		// A task that waits for the lock of another process stops waiting: that
+		// process may hold it for longer than the queue waits for the tasks.
+		task.stop()
 		if process := task.runningProcess(); process != nil {
 			process.Kill()
 		}

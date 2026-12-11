@@ -37,6 +37,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/automation"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 // shooter captures the screen when a page has settled.
@@ -59,10 +60,13 @@ func (c shooter) shot(s *appsession.Session, name string) {
 	c.parkPointer(s)
 	s.Settle()
 	s.Pause(1500 * time.Millisecond)
-	if err := c.take(s.Home, filepath.Join(c.dir, name+".png")); err != nil {
+	taken, err := c.take(s.Home, filepath.Join(c.dir, name+".png"))
+	if err != nil {
 		s.Fail("capture screenshot %s: %v", name, err)
 	}
-	fmt.Println(name + ".png")
+	if taken {
+		fmt.Println(name + ".png")
+	}
 }
 
 // A run of the application: what the fake vfox plays (its environment), the
@@ -290,11 +294,25 @@ func Run(args []string) error {
 	if err != nil {
 		return err
 	}
-	demo := demoDirectory()
-	if err := makeDemoProjects(demo, demoMachines[officialMachine]); err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(demo) }()
+	// What the run makes is removed when it returns, and when a SIGINT or a SIGTERM interrupts it (see package interrupt):
+	// the application of the run that is going on and its sandbox, then the folders of the projects, which would else
+	// stop the next run.
+	return interrupt.Guard("screenshots", func(steps *interrupt.Cleanups) error {
+		demo := demoDirectory()
+		if err := steps.Make(func() (func(), error) {
+			if err := makeDemoProjects(demo, demoMachines[officialMachine]); err != nil {
+				return nil, err
+			}
+			return func() { _ = os.RemoveAll(demo) }, nil
+		}); err != nil {
+			return err
+		}
+		return takeRuns(steps, root, demo, outputDir, command)
+	})
+}
+
+// takeRuns takes the pictures of each of the runs, with the folders of the projects in demo.
+func takeRuns(steps *interrupt.Cleanups, root, demo, outputDir string, command []string) error {
 	releases := httptest.NewServer(http.HandlerFunc(latestVfox))
 	defer releases.Close()
 	sh, err := openScreen()
@@ -305,7 +323,7 @@ func Run(args []string) error {
 	for _, r := range runs {
 		env := append(slices.Clone(r.env), "VFOX_PLUS_E2E_VFOX_RELEASES="+releases.URL)
 		config := appsession.Config{Name: "screenshots", Command: command, Fixtures: appsession.FixturesDir(root), Env: env, Settings: r.settings,
-			FakeVfoxDirectory: filepath.Join(demo, "bin"), Setup: func(home string) ([]string, error) {
+			FakeVfoxDirectory: filepath.Join(demo, "bin"), Make: steps.Make, Setup: func(home string) ([]string, error) {
 				if err := sh.link(home); err != nil {
 					return nil, err
 				}
@@ -349,6 +367,26 @@ func makeDemoProjects(directory string, projects []demoProject) error {
 	return nil
 }
 
+// projectsOf makes the folders of the projects in the directory, which must not be there, and gives them in the order
+// that the application lists them in.
+func projectsOf(directory string, projects []demoProject) ([]string, error) {
+	if err := makeDemoProjects(directory, projects); err != nil {
+		return nil, err
+	}
+	folders := make([]string, 0, len(projects))
+	for _, project := range projects {
+		folders = append(folders, filepath.Join(directory, project.name))
+	}
+	return folders, nil
+}
+
+// OfficialProjects makes the folders of the five projects of the machine of every official plugin in the directory, which
+// must not be there, and gives them in the order that the application lists them in: the settings list them for a run
+// against that machine, as `vfxtool web-check` makes one.
+func OfficialProjects(directory string) ([]string, error) {
+	return projectsOf(directory, demoMachines[officialMachine])
+}
+
 // demoUsage is the command line of demo-projects, as its errors print it.
 const demoUsage = "Usage: demo-projects [--machine official|profiles] <directory> <settings file>"
 
@@ -368,12 +406,9 @@ func DemoProjects(args []string) error {
 		return errors.New(demoUsage)
 	}
 	directory, settings := flags.Arg(0), flags.Arg(1)
-	if err := makeDemoProjects(directory, projects); err != nil {
+	folders, err := projectsOf(directory, projects)
+	if err != nil {
 		return err
-	}
-	folders := make([]string, 0, len(projects))
-	for _, project := range projects {
-		folders = append(folders, filepath.Join(directory, project.name))
 	}
 	content, err := json.Marshal(map[string][]string{"projects": folders})
 	if err != nil {
@@ -449,6 +484,19 @@ func scrollToEnd(s *appsession.Session, text string) {
 	}
 	if err := s.Client().Input(wheel, automation.Event{Type: "pointerMove", X: 1, Y: 1}); err != nil {
 		s.Fail("scroll to the end: %v", err)
+	}
+	s.Settle()
+}
+
+// scrollToTop moves the page to its top, where its title is: the title alone is brought into view first, which leaves the
+// room above it out of the window, and the wheel takes the page the rest of the way.
+func scrollToTop(s *appsession.Session) {
+	title := bringIntoView(s, "the title of the page", func(n automation.Node) bool { return n.Role == "heading" })
+	wheel := automation.Event{
+		Type: "wheel", X: title.Bounds.X + title.Bounds.Width/2, Y: title.Bounds.Y + title.Bounds.Height/2, DY: -100_000, Precise: true,
+	}
+	if err := s.Client().Input(wheel, automation.Event{Type: "pointerMove", X: 1, Y: 1}); err != nil {
+		s.Fail("scroll to the top: %v", err)
 	}
 	s.Settle()
 }
@@ -536,19 +584,40 @@ func turnList(s *appsession.Session, dy float64) {
 
 // overview waits until the overview has what it asks vfox for: the findings of the doctor, the SDKs that vfox does not
 // manage, and what the projects miss, when it has them: those of the computer, or else of a distribution of WSL.
+//
+// The overview lists the five worst notices that are new (errors, then warnings, then notices), so the SDKs that vfox does
+// not manage, which are a notice, are below them: they are listed once the button under the notices lists them all. It waits
+// for them with all the notices listed, which fixes the count that the button says, and folds the list again, so that the
+// picture is of the list that the overview starts with.
 func overview(s *appsession.Session, projects bool) {
 	unmanaged := unmanagedInDistribution
 	if projects {
 		unmanaged = unmanagedOnComputer
 	}
-	s.WaitUntil("what the overview shows", 30*time.Second, func(t automation.Tree) bool {
-		_, findings := t.Find(func(n automation.Node) bool { return n.KeyText() == "findings-all" })
-		_, found := t.Find(func(n automation.Node) bool {
+	listed := func(t automation.Tree, key string) bool {
+		_, ok := t.Find(func(n automation.Node) bool { return n.KeyText() == key })
+		return ok
+	}
+	found := func(t automation.Tree) bool {
+		_, ok := t.Find(func(n automation.Node) bool {
 			return n.KeyText() == "system-found" && strings.HasPrefix(n.Label, unmanaged+" ")
 		})
-		_, missing := t.Find(func(n automation.Node) bool { return n.KeyText() == "missing:"+demoFolder("polyglot-monorepo") })
-		return findings && found && missing == projects
+		return ok
+	}
+	s.WaitUntil("what the overview shows", 30*time.Second, func(t automation.Tree) bool {
+		return listed(t, "findings-all") && listed(t, "missing:"+demoFolder("polyglot-monorepo")) == projects
 	})
+	if listed(s.Tree(), "system-found") {
+		s.WaitUntil("what the overview says of the SDKs that vfox does not manage", 30*time.Second, found)
+		return
+	}
+	s.PressKey("findings-all")
+	s.WaitUntil("what the overview says of the SDKs that vfox does not manage", 30*time.Second, found)
+	s.PressKey("findings-all")
+	s.WaitUntil("the list of the notices folded again", 10*time.Second, func(t automation.Tree) bool { return !listed(t, "system-found") })
+	// The page was longer while the list was open, and pressing the button may have moved it: it is as a person finds it, at its
+	// top, once the list is folded (the Chinese picture was taken with its title half out of the window).
+	scrollToTop(s)
 }
 
 // showMap waits for the overview, with the projects, and scrolls it to the map of what is in use.
@@ -635,7 +704,7 @@ func installing(s *appsession.Session, c shooter) {
 	last := -1
 	s.WaitUntil("the download on the conveyor to go on", 30*time.Second, func(t automation.Tree) bool {
 		percent, _ := t.Downloading()
-		went := last > 0 && percent > last && percent < 100 && t.ShowsContaining("Waiting")
+		went := last > 0 && percent > last && percent < 100 && t.ShowsContaining("Queued")
 		last = percent
 		return went
 	})

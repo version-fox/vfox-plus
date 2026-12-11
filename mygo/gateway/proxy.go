@@ -168,6 +168,10 @@ func (g *Gateway) modify(response *http.Response) error {
 // message of.
 func (g *Gateway) fail(writer http.ResponseWriter, request *http.Request, err error) {
 	switch cause := context.Cause(request.Context()); {
+	case errors.Is(cause, errBrowserGone):
+		// The session of the browser ended while the request was under way.
+		refuseUnpaired(writer)
+		return
 	case errors.Is(cause, errPairedAnew), errors.Is(cause, errForgotten), errors.Is(cause, errSessionEnded):
 		// The gateway left the pairing while the request was under way.
 		if !g.current().connected() {
@@ -219,7 +223,7 @@ func sentence(message string) string {
 // serveInstance forwards a route of the API to the instance for a browser that is paired with the gateway, and
 // answers everyone else that they are not paired.
 func (g *Gateway) serveInstance(writer http.ResponseWriter, request *http.Request) {
-	if !g.browsers.paired(request) {
+	if !g.paired(request) {
 		refuseUnpaired(writer)
 		return
 	}
@@ -240,12 +244,20 @@ func (g *Gateway) serveInstance(writer http.ResponseWriter, request *http.Reques
 const maxHeld = 1 << 20
 
 // forward sends the request to the instance. It ends with the pairing: once the gateway leaves it, the instance is
-// asked for nothing more, and the events that it sends end.
+// asked for nothing more, and the events that it sends end. It ends with the session of the browser too: a browser that
+// is revoked, signs out or whose session expires is sent nothing more, as the instance sends a device nothing more.
 func (g *Gateway) forward(writer http.ResponseWriter, request *http.Request, up *upstream) {
 	ctx, cancel := context.WithCancelCause(request.Context())
 	defer cancel(nil)
 	stop := context.AfterFunc(up.ctx, func() { cancel(context.Cause(up.ctx)) })
 	defer stop()
+	unwatch, ok := g.browsers.Watch(request, g.options.check, func() { cancel(errBrowserGone) })
+	if !ok {
+		// The session ended since the request was let in.
+		refuseUnpaired(writer)
+		return
+	}
+	defer unwatch()
 	forwarded := request.WithContext(context.WithValue(ctx, upstreamKey{}, up))
 	if request.ContentLength > 0 && request.ContentLength <= maxHeld {
 		body, err := io.ReadAll(request.Body)

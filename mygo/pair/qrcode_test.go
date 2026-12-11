@@ -186,9 +186,9 @@ func TestNewTokenSweepsExpired(t *testing.T) {
 	if _, _, err := server.NewToken(); err != nil {
 		t.Fatal(err)
 	}
-	server.mu.Lock()
-	left := len(server.tokens)
-	server.mu.Unlock()
+	server.registry.mu.Lock()
+	left := len(server.registry.tokens)
+	server.registry.mu.Unlock()
 	if left != 1 {
 		t.Fatalf("want the expired token swept, %d left", left)
 	}

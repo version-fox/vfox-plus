@@ -19,30 +19,39 @@
 
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import type { InstalledSdk, Project } from "./api";
-import { loadDoctor, loadScene, loadShells, loadSystem, refreshAll } from "./data";
-import { attentionFindings, doctorAvailable, findingRow, reconcileDoctor } from "./findings";
-import { t, tf, tn } from "./i18n";
+import type { InstalledSdk, Notice, Project } from "./api";
+import { loadDoctor, loadNotices, loadScene, loadShells, loadSystem, refreshAll } from "./data";
+import { doctorAvailable, reconcileDoctor } from "./findings";
+import { t, tf } from "./i18n";
+import { folding, markAllButton, noticeRow, rowClock } from "./notices";
+import { emptyText, noticesOf, OVERVIEW_SHOWN, overviewOf, type OverviewList } from "./notices-model";
 import { activityCard, activityHeader, chosenView, mapCard, viewChoice } from "./pictures";
-import { unmanagedCount } from "./outside-model";
-import { installing, installMissing, openProject } from "./project-actions";
-import { installableTools, missingList, missingTitle, projectsWithFile, projectsWithMissing, summarize, toolInUse, toolsInOrder } from "./project-model";
+import { openProject } from "./project-actions";
+import { projectsWithFile, summarize, toolInUse, toolsInOrder } from "./project-model";
 import { update } from "./render";
 import { navigate } from "./router";
+import { RowMemory } from "./row-memory";
 import { isEmptyPipeline } from "./scene";
 import { state } from "./state";
 import { pluginsLook } from "./system";
 import { atWork, isActive, taskList } from "./tasks";
 import { terminalsSection } from "./terminals";
 import { growFrom } from "./transition";
-import { avatar, groupHeader, icon, pageHeader, projectTile, spinner } from "./ui";
+import { avatar, icon, pageHeader, projectTile, spinner, sectionHeader } from "./ui";
 
-/** How many findings of the doctor the overview shows before it is asked for all of them, and how many finished tasks. */
-const SHOWN_FINDINGS = 5;
+/** How many finished tasks the overview shows. */
 const RECENT = 3;
 
-// Whether the overview shows every finding of the doctor.
-let allFindings = false;
+// Whether the overview lists every notice that is new, and not the first few.
+let allNew = false;
+
+/** Lists the first few of the new notices again, as the page comes to show another environment, whose notices are others. */
+export function foldNew(): void {
+  allNew = false;
+}
+
+// Whether the section listed the notices of the environment at its last drawing: the first drawing that does has no arrivals.
+let listed = false;
 
 /** Asks what the overview shows and has not asked for yet. */
 export function reconcileOverview(): void {
@@ -69,82 +78,118 @@ function activity() {
   const pipeline = state.pipeline && !isEmptyPipeline(state.pipeline) ? state.pipeline : null;
   if (!pipeline && !listed.length) return nothing;
   return html`<section class="group">
-    ${pipeline ? activityHeader(allTasksButton()) : groupHeader(t("activity"), allTasksButton(), "h-activity")}
+    ${pipeline ? activityHeader(allTasksButton()) : sectionHeader(t("activity"), allTasksButton(), "h-activity")}
     ${pipeline ? activityCard(pipeline) : nothing}
     ${listed.length ? taskList(listed, "activityList", more) : nothing}
   </section>`;
 }
 
-function missingRow(project: Project) {
-  const installable = installableTools(project).length > 0;
-  return html`<div class="item linkrow" data-container data-project=${project.path}>
-    <button type="button" class="rowopen" aria-label=${missingTitle(project)} @click=${(event: Event) => openProject(project.path, event.currentTarget)}></button>
-    ${projectTile(project.name)}
-    <span class="grow"><b>${missingTitle(project)}</b><span class="muted t-label">${missingList(project)}</span></span>
-    ${!installable
-      ? icon("chevron-right", "sm muted")
-      : installing(project)
-        ? spinner(missingTitle(project), true)
-        : html`<button type="button" class="btn tonal" data-fill @click=${() => installMissing(project.path)}>${t("fillMissing")}</button>`}
-  </div>`;
-}
-
 const checkButton = () => html`<button type="button" class="btn tonal" id="doctorCheck" ?disabled=${state.doctor.loading} @click=${checkHealth}>${t("doctorCheck")}</button>`;
 
-// What the doctor adds to the list: its findings, or its answer that there are none, or why it has none yet.
-function doctorRows(nothingElse: boolean) {
+/**
+ * What a row of the section says that is no notice, besides the notices: that vfox is asked for its health for the first time, that
+ * asking failed, that the computer has no notices or has not given them yet, and that none needs attention.
+ */
+type AttentionRow =
+  | { kind: "notice"; notice: Notice }
+  | { kind: "checking" }
+  | { kind: "failed"; error: string }
+  | { kind: "old" }
+  | { kind: "loading" }
+  | { kind: "unavailable"; error: string }
+  | { kind: "empty"; text: string };
+
+// The rows of the section as they were drawn last: a notice that leaves it, as it is marked as read, folds away.
+const attentionRows = new RowMemory<AttentionRow>(rowClock);
+
+const rowKey = (row: AttentionRow): string => (row.kind === "notice" ? "notice:" + row.notice.id : row.kind);
+
+// What the doctor adds to the list that is no notice: that it is read for the first time, or that reading it failed. What it finds
+// is a notice, which the computer makes of its report.
+function doctorRow(): AttentionRow | null {
+  if (!doctorAvailable()) return null;
   const doctor = state.doctor;
-  if (!doctorAvailable()) return [];
-  if (doctor.error) {
-    return [
-      html`<div class="item"><span class="lead">${icon("error", "bad")}</span><span class="grow bad">${doctor.error}</span>${checkButton()}</div>`,
-    ];
+  if (doctor.error) return { kind: "failed", error: doctor.error };
+  return doctor.report ? null : { kind: "checking" };
+}
+
+// The rows of the section: the notices that are new, the first few or all of them, and what else there is to say.
+function rowsOf(notices: Notice[] | null, list: OverviewList): AttentionRow[] {
+  const store = state.notices;
+  // A computer without notices lists none: the page does not work them out itself.
+  if (store.old) return [{ kind: "old" }];
+  const rows: AttentionRow[] = list.shown.map((notice) => ({ kind: "notice", notice }));
+  const doctor = doctorRow();
+  if (doctor) rows.push(doctor);
+  else if (!notices) rows.push(store.error ? { kind: "unavailable", error: store.error } : { kind: "loading" });
+  else if (!rows.length) rows.push({ kind: "empty", text: emptyText(list) });
+  return rows;
+}
+
+function attentionRow(row: AttentionRow) {
+  switch (row.kind) {
+    case "notice":
+      return noticeRow(row.notice, "overview", 0);
+    case "checking":
+      return html`<div class="item" data-doctor="checking"><span class="lead">${icon("health-and-safety")}</span><span class="grow">${t("doctorCheck")}</span>${spinner(t("loading"), true)}</div>`;
+    case "failed":
+      return html`<div class="item" data-doctor="failed"><span class="lead">${icon("error", "bad")}</span><span class="grow bad">${row.error}</span>${checkButton()}</div>`;
+    case "old":
+      return html`<div class="item" data-notices="old"><span class="lead">${icon("computer")}</span><span class="grow">${t("noticesOld")}</span></div>`;
+    case "loading":
+      return html`<div class="item" data-notices="loading"><span class="grow muted">${t("loading")}</span>${spinner(t("loading"), true)}</div>`;
+    case "unavailable":
+      return html`<div class="item" data-notices="failed"><span class="lead">${icon("error", "bad")}</span>
+        <span class="grow"><b>${t("noticesLoadError")}</b><span class="muted t-body">${row.error}</span></span>
+        <button type="button" class="btn tonal" id="noticesRetry" ?disabled=${state.notices.loading} @click=${() => void loadNotices()}>${t("retry")}</button></div>`;
+    default:
+      return html`<div class="item" data-notices="empty"><span class="lead">${icon("verified")}</span><span class="grow">${row.text}</span>${doctorAvailable() ? checkButton() : nothing}</div>`;
   }
-  if (!doctor.report) return [html`<div class="item"><span class="grow muted">${t("loading")}</span>${spinner(t("loading"), true)}</div>`];
-  const findings = attentionFindings(doctor.report.findings ?? []);
-  if (findings.length) return (allFindings ? findings : findings.slice(0, SHOWN_FINDINGS)).map(findingRow);
-  if (!nothingElse) return [];
-  return [
-    html`<div class="item"><span class="lead">${icon("verified")}</span><span class="grow">${t("doctorNoProblems")}</span>${checkButton()}</div>`,
-  ];
 }
 
-// How many SDKs of the system vfox does not manage yet, which opens their page; none without any.
-function systemRow() {
-  const found = pluginsLook() ? unmanagedCount(state.system.value) : 0;
-  if (!found) return null;
-  const title = tn("systemOverviewOne", "systemOverview", found);
-  const show = () => navigate({ page: "system" });
-  return html`<div class="item linkrow" data-system>
-    <button type="button" class="rowopen" aria-label=${title} @click=${show}></button>
-    <span class="lead">${icon("travel-explore")}</span>
-    <span class="grow"><b>${title}</b></span>
-    <button type="button" class="btn tonal" id="systemView" @click=${show}>${t("systemView")}</button>
-  </div>`;
+// What the header of the section has: the button that marks every notice that is new as read, while there are two or more, and the
+// one that opens the page of all of them, once the computer has said them.
+function attentionActions(list: OverviewList, answered: boolean) {
+  const markAll = list.unread >= 2 ? markAllButton("noticesMarkAll") : nothing;
+  const all = answered
+    ? html`<button type="button" class="btn text" id="noticesAll" data-all-notices @click=${() => navigate({ page: "notices" })}>${t("noticesAll")}</button>`
+    : nothing;
+  return markAll === nothing && all === nothing ? nothing : html`<span class="groupactions">${markAll}${all}</span>`;
 }
 
-// The button under the findings that shows all of them, or the first ones only; none where those are all there are.
-function findingsToggle() {
-  const count = doctorAvailable() && !state.doctor.error ? attentionFindings(state.doctor.report?.findings ?? []).length : 0;
-  if (count <= SHOWN_FINDINGS) return nothing;
+// The button under the notices that lists all of those that are new, or the first ones only; none where those are all there are.
+function newToggle(list: OverviewList) {
+  if (list.unread <= OVERVIEW_SHOWN) return nothing;
   const toggle = () => {
-    allFindings = !allFindings;
+    allNew = !allNew;
     update();
   };
-  return html`<button type="button" class="btn text" id="findingsAll" aria-expanded=${allFindings} aria-controls="attentionList" @click=${toggle}>
-    ${allFindings ? icon("keyboard-arrow-up", "sm") : icon("keyboard-arrow-down", "sm")}${allFindings ? t("findingsShowFewer") : tf("findingsShowAll", { n: count })}
+  return html`<button type="button" class="btn text" id="findingsAll" aria-expanded=${allNew} aria-controls="attentionList" @click=${toggle}>
+    ${allNew ? icon("keyboard-arrow-up", "sm") : icon("keyboard-arrow-down", "sm")}${allNew ? t("findingsShowFewer") : tf("noticesShowAll", { n: list.unread })}
   </button>`;
 }
 
 function attention() {
-  const projects = projectsWithMissing(state.projects);
-  const system = systemRow();
-  const rows = doctorRows(!projects.length && !system);
-  if (!projects.length && !system && !rows.length) return nothing;
-  return html`<section class="group">
-    ${groupHeader(t("needsAttention"), nothing, "h-attention")}
-    <div class="list grouped" id="attentionList">${repeat(projects, (p) => p.path, (p) => missingRow(p))}${system ?? nothing}${rows}</div>
-    ${findingsToggle()}
+  const store = state.notices;
+  const notices = noticesOf(store);
+  // What is new is listed in full only for as long as there is more than the first few of it.
+  const list = overviewOf(notices ?? [], allNew);
+  if (list.unread <= OVERVIEW_SHOWN) allNew = false;
+  const rows = rowsOf(notices, list);
+  // Without a vfox that can be asked, nothing is known to need attention, and the section does not say that nothing does: it is there
+  // while something is known to, new or read, which is where the page of the notices is reached from.
+  if (!doctorAvailable() && !list.shown.length && !list.read && !store.old) {
+    attentionRows.forget();
+    return nothing;
+  }
+  // What is drawn before the computer has said the notices is no list that they come after: they are its first rows, not arrivals.
+  if (!listed || !notices) attentionRows.forget();
+  listed = !!notices;
+  const drawn = attentionRows.draw(rows.map((row) => ({ key: rowKey(row), value: row })));
+  return html`<section class="group" id="attention">
+    ${sectionHeader(t("needsAttention"), attentionActions(list, notices !== null), "h-attention")}
+    <div class="list grouped nlist" id="attentionList">${repeat(drawn, (row) => row.key, (row) => folding(row, attentionRow(row.value)))}</div>
+    ${newToggle(list)}
   </section>`;
 }
 
@@ -156,7 +201,7 @@ function openSdk(name: string, from: EventTarget | null): void {
 function globalRow(sdk: InstalledSdk) {
   return html`<button type="button" class="item" data-container data-sdk=${sdk.Name} @click=${(event: Event) => openSdk(sdk.Name, event.currentTarget)}>
     ${avatar(sdk.Name)}
-    <span class="grow"><b>${sdk.Name}</b><span class="muted t-label">${sdk.Current}</span></span>
+    <span class="grow"><b>${sdk.Name}</b><span class="muted t-body">${sdk.Current}</span></span>
     ${icon("chevron-right", "sm muted")}
   </button>`;
 }
@@ -167,7 +212,7 @@ function projectRow(project: Project) {
     ${projectTile(project.name)}
     <span class="grow">
       <b>${project.name}</b>
-      <span class="muted t-label toolsline">${named.map((tool, i) => {
+      <span class="muted t-body toolsline">${named.map((tool, i) => {
         const used = toolInUse(tool);
         return html`${i ? " · " : ""}<span class=${used.missing ? "missingtool" : ""}>${used.text}${used.missing
           ? html` <span role="img" aria-label=${t("missingMark")}>✕</span>`
@@ -201,7 +246,7 @@ function inUse() {
   // The map that the person chose comes with the scene, which is read first: no list shows in its place meanwhile.
   const waiting = !scene && !state.sceneFailed && chosenView() === "map";
   return html`<section class="group">
-    ${groupHeader(t("inUse"), drawable ? viewChoice(view, "h-active") : nothing, "h-active")}
+    ${sectionHeader(t("inUse"), drawable ? viewChoice(view, "h-active") : nothing, "h-active")}
     ${waiting ? html`<div class="mapwait">${spinner()}</div>` : view === "map" && scene ? mapCard(scene.map) : inUseList()}
   </section>`;
 }
@@ -211,7 +256,7 @@ function recent() {
   const finished = state.tasks.slice(0, RECENT);
   if (!finished.length) return nothing;
   return html`<section class="group">
-    ${groupHeader(t("recentTasks"), allTasksButton(), "h-recent")}
+    ${sectionHeader(t("recentTasks"), allTasksButton(), "h-recent")}
     ${taskList(finished, "recentList")}
   </section>`;
 }

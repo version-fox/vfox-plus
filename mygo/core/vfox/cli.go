@@ -15,6 +15,7 @@
 package vfox
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -24,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
@@ -35,9 +37,11 @@ import (
 var SessionVariables = []string{"__VFOX_SHELL", "__VFOX_PID", "__VFOX_CURTMPPATH", "__VFOX_INITIALIZED"}
 
 var (
-	namePattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
-	configKeyPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$`)
-	versionForbidden = regexp.MustCompile(`[\s@]`)
+	// versionNamePattern is a name that vfox stores for a version: a linked
+	// version, and an alias of a version. A plugin has a rule of its own (see
+	// core.IsValidPluginName).
+	versionNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+	configKeyPattern   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$`)
 )
 
 // VfoxLaunchConfig is how vfox processes are launched.
@@ -59,7 +63,20 @@ type VfoxLaunchConfig struct {
 	// `runtime.GOOS` names it, for what depends on it (see
 	// ErrDetectBrokenOnWindows).
 	OS string
+	// QueryTimeout is how long a query may take before it is ended, with what it
+	// started; zero takes DefaultQueryTimeout, which follows the
+	// `plugin.http.timeout` of vfox where that is longer.
+	QueryTimeout time.Duration
 }
+
+// DefaultQueryTimeout is how long a query of vfox may take before it is ended
+// (see docs/en/dev/vfox-cli-contract.md#queries), while vfox waits for the network
+// as long as it does by default: the time of queryAnswers answers that take the
+// vfoxRequestTimeout each, as a search that fetches several lists from a slow
+// network may, and enough for a doctor or a detection of a machine with many SDKs.
+// A query that reaches it asks vfox for its `plugin.http.timeout`, and may go on to
+// queryAnswers times that setting where a person made it longer.
+const DefaultQueryTimeout = queryAnswers * vfoxRequestTimeout
 
 // DefaultLaunchConfig creates a launch configuration; zero values take the
 // defaults.
@@ -117,9 +134,11 @@ func VfoxEnvironment(config VfoxLaunchConfig, hookShell bool) map[string]string 
 	return environment
 }
 
-// IsValidPluginName reports whether name is accepted as a plugin name or alias.
+// IsValidPluginName reports whether name is accepted as the name of a plugin, or
+// as the alias that a plugin is added as: what vfox can store (see
+// core.IsValidPluginName).
 func IsValidPluginName(name string) bool {
-	return namePattern.MatchString(name)
+	return core.IsValidPluginName(name)
 }
 
 // Client drives the vfox CLI.
@@ -131,7 +150,17 @@ func IsValidPluginName(name string) bool {
 // Every command line built here is documented in
 // docs/en/dev/vfox-cli-contract.md. A Client is safe for use from several
 // goroutines.
+//
+// A query ends, with what it started, once it took QueryTimeout, and once the
+// context of a client that WithContext made is done.
 type Client struct {
+	*clientState
+	// ctx, when set, ends the queries of the client once it is done.
+	ctx context.Context
+}
+
+// clientState is what a client shares with those that WithContext makes of it.
+type clientState struct {
 	runner  core.ProcessRunner
 	mu      sync.RWMutex
 	config  VfoxLaunchConfig
@@ -144,7 +173,16 @@ type Client struct {
 
 // NewClient creates a client on runner with config.
 func NewClient(runner core.ProcessRunner, config VfoxLaunchConfig) *Client {
-	return &Client{runner: runner, config: cloneLaunchConfig(config)}
+	return &Client{clientState: &clientState{runner: runner, config: cloneLaunchConfig(config)}}
+}
+
+// WithContext returns a client of the same vfox whose queries end once ctx is
+// done, and at their deadline as those of c do: for a load that is replaced or
+// that nobody waits for any more. It shares everything else with c, such as how
+// vfox is launched and its version, and changing them on one changes them on the
+// other.
+func (c *Client) WithContext(ctx context.Context) *Client {
+	return &Client{clientState: c.clientState, ctx: ctx}
 }
 
 // LaunchConfig returns how vfox is launched. Its maps are shared with the
@@ -264,7 +302,7 @@ func (c *Client) InstalledSdks() ([]core.InstalledSdk, error) {
 	if currentOutput.err != nil {
 		return nil, currentOutput.err
 	}
-	current := ParseCurrent(currentOutput.output.Stdout)
+	current := c.parseCurrent(currentOutput.output.Stdout)
 	if list.err != nil {
 		return nil, list.err
 	}
@@ -277,6 +315,16 @@ func (c *Client) InstalledSdks() ([]core.InstalledSdk, error) {
 		return nil, c.failure([]string{"list"}, list.output)
 	}
 	return MergeInstalledSdks(ParseInstalledTree(list.output.Stdout), current), nil
+}
+
+// parseCurrent reads the output of `vfox current` as the vfox that was checked
+// prints it: before 1.1.0 with a `v` before each version, which is removed, and
+// after it as stored (see ParseCurrentOf).
+func (c *Client) parseCurrent(output string) []CurrentVersion {
+	c.mu.RLock()
+	version := c.version
+	c.mu.RUnlock()
+	return ParseCurrentOf(version, output)
 }
 
 // PluginInfo returns metadata of the installed plugin name.
@@ -783,7 +831,8 @@ func (c *Client) Start(command VfoxCommand, listener core.ProcessListener) (core
 		WorkingDirectory: workingDirectory,
 		Environment:      VfoxEnvironment(config, command.RequiresHookEnvironment),
 		// Cancelling ends what vfox started too, such as a build of a plugin.
-		Tree: true,
+		Tree:     true,
+		DataLock: command.DataLock,
 	}, listener)
 	if err != nil {
 		var startErr *core.ProcessStartError
@@ -800,8 +849,17 @@ func (c *Client) query(args []string, allowFailure bool) (core.ProcessOutput, er
 	return c.queryIn("", args, allowFailure)
 }
 
-// queryIn is query in directory, the neutral one for an empty directory.
+// queryIn is query in directory, the neutral one for an empty directory. It ends
+// vfox, and what vfox started, once the query took the QueryTimeout of the launch
+// configuration (see queryDeadline), or once the context of the client is done.
 func (c *Client) queryIn(directory string, args []string, allowFailure bool) (core.ProcessOutput, error) {
+	parent := c.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	if err := parent.Err(); err != nil {
+		return core.ProcessOutput{}, err
+	}
 	if err := c.ready(); err != nil {
 		return core.ProcessOutput{}, err
 	}
@@ -809,14 +867,23 @@ func (c *Client) queryIn(directory string, args []string, allowFailure bool) (co
 	if directory == "" {
 		directory = config.NeutralDirectory
 	}
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	deadline := c.deadline(ctx, cancel, config.QueryTimeout)
+	defer deadline.stop()
 	output, err := c.runner.Run(config.Executable, args, core.ProcessOptions{
 		WorkingDirectory: directory,
 		Environment:      VfoxEnvironment(config, false),
+		Context:          ctx,
 	})
 	if err != nil {
 		var startErr *core.ProcessStartError
-		if errors.As(err, &startErr) {
+		switch {
+		case errors.As(err, &startErr):
 			return core.ProcessOutput{}, &VfoxNotFoundError{Executable: config.Executable, Err: err}
+		case errors.Is(context.Cause(ctx), errQueryDeadline) && parent.Err() == nil:
+			// The deadline of the query, not one of the caller.
+			return core.ProcessOutput{}, &TimeoutError{Arguments: args, Limit: deadline.limit(), Stderr: output.Stderr}
 		}
 		return core.ProcessOutput{}, err
 	}
@@ -851,9 +918,10 @@ func scopeDirectory(scope core.UseScope, projectDirectory string) (string, error
 	return "", errors.New("A project directory is required for the project scope") //nolint:staticcheck // Shown to the user as it is.
 }
 
-// checkName rejects names that vfox could mistake for flags or that contain
-// separators. Arguments never pass through a shell, so this only guards
-// against option injection and typos.
+// checkName rejects a name of a plugin that vfox cannot store, which takes in
+// what vfox could mistake for a flag or for a separator. Arguments never pass
+// through a shell, so this guards against option injection, typos, and a name
+// that damages the configuration of vfox (see core.IsValidPluginName).
 func checkName(name string) (string, error) {
 	if !IsValidPluginName(name) {
 		return "", fmt.Errorf("Not a valid plugin name: %s", name) //nolint:staticcheck // Shown to the user as it is.
@@ -861,21 +929,31 @@ func checkName(name string) (string, error) {
 	return name, nil
 }
 
-// checkAlias rejects alias names the same way plugin names are rejected:
-// an alias is used where a version is used (`vfox use java@j17`), so it must
-// not look like a flag or contain separators.
+// checkAlias rejects an alias of a version that does not look like the name of a
+// version: an alias is used where a version is used (`vfox use java@j17`), so it
+// must not look like a flag or contain separators. vfox keeps them in YAML, which
+// stores any of them.
 func checkAlias(alias string) (string, error) {
-	if !IsValidPluginName(alias) {
+	if !versionNamePattern.MatchString(alias) {
 		return "", fmt.Errorf("Not a valid alias: %s", alias) //nolint:staticcheck // Shown to the user as it is.
 	}
 	return alias, nil
 }
 
 // IsValidVersion reports whether version can be handed to vfox: it is not empty,
-// does not look like a flag, holds no white space and no `@`, and is not a path
-// (see core.IsPath).
+// does not look like a flag, holds no white space and no control character, and
+// no `@`, and is not a path (see core.IsPath).
 func IsValidVersion(version string) bool {
-	return version != "" && !strings.HasPrefix(version, "-") && !versionForbidden.MatchString(version) && !core.IsPath(version)
+	return version != "" && !strings.HasPrefix(version, "-") && !strings.ContainsFunc(version, forbiddenInVersion) && !core.IsPath(version)
+}
+
+// forbiddenInVersion reports whether a version may not hold r: the `@` that
+// separates it from the plugin, and any white space or control character, which a
+// plugin or a person would see as the end of the version or not see at all. The
+// `\s` of Go's regular expressions is only `[\t\n\f\r ]`, and lets through the
+// no-break space, the vertical tab, the separators of lines and NUL.
+func forbiddenInVersion(r rune) bool {
+	return r == '@' || unicode.IsSpace(r) || unicode.IsControl(r)
 }
 
 func checkVersion(version string) (string, error) {

@@ -20,6 +20,10 @@ import (
 	"path/filepath"
 )
 
+// configDirectoryNeeds is what the environment has to have for the settings to
+// have a place (see SettingsPath).
+const configDirectoryNeeds = "neither XDG_CONFIG_HOME nor HOME is set to an absolute path"
+
 func settingsPath(environment map[string]string, fallbackHome string) string {
 	if xdg, ok := environment["XDG_CONFIG_HOME"]; ok && len(xdg) > 0 && xdg[0] == '/' {
 		return filepath.Join(xdg, "vfox-plus", "settings.json")

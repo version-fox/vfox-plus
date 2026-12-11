@@ -15,6 +15,7 @@
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
@@ -23,74 +24,96 @@ import (
 // Pane is a rounded surface that a page sits on: 28 dp corners, the content
 // clipped to them, in the colour of the panes of the theme (Layers), the surface
 // container low by default.
-func Pane(c Ctx, content func()) ui.Element {
-	return PaneColor(c, c.Env.Theme.Layers.Pane, content)
+func Pane(k Ctx, content func()) ui.Element {
+	return PaneColor(k, scheme.Pane, content)
 }
 
 // PaneColor is a pane of a colour other than the surface container low.
-func PaneColor(c Ctx, col ui.Color, content func()) ui.Element {
-	return ui.Column(c.Context).Radius(CornerExtraLarge).Background(col).Clip().Children(content)
+func PaneColor(k Ctx, col Color, content func()) ui.Element {
+	return ui.Column().Style(s.Radius(CornerExtraLarge), k.Background(col), s.Overflow(s.Clip)).Children(content)
 }
 
 // CardSpec describes a card.
 type CardSpec struct {
-	// ID identifies the card among its siblings between builds.
+	// ID names the card for the automation of the end-to-end tests (Element.Key), as it is made.
 	ID string
 	// Color is the colour of the card.
-	Color ui.Color
+	Color Color
 	// Radius is the corner radius in dp.
 	Radius float32
-	// OnClick makes the card react to the pointer.
+	// OnClick makes the card react to the pointer. Whether the card is one that reacts is read as it is made.
 	OnClick func()
 	// Content is the foreground colour, for the state layer and the text.
-	Content ui.Color
+	Content Color
 	// Name names the card for assistive technology.
 	Name string
-	// Children builds what the card holds.
+	// Children builds what the card holds, once, as the card is made.
 	Children func()
 }
 
+// CardValue is what Card takes: a CardSpec, which it reads once, or a function giving one, which it follows.
+type CardValue interface {
+	CardSpec | func() CardSpec
+}
+
 // Card is a surface with rounded corners that may be clicked.
-func Card(c Ctx, cd CardSpec) ui.Element {
-	if cd.OnClick == nil {
-		if hasKey(cd.ID) {
-			c.Key(cd.ID)
+func Card[C CardValue](k Ctx, spec C) ui.Element {
+	cd := follow[CardSpec](spec)
+	first := peek(cd)
+	env := k.Env
+	background := func() s.Color { return cd().Color.In(env.theme.Get()) }
+	content := func() s.Color { return cd().Content.In(env.theme.Get()) }
+	radius := func() float32 { return cd().Radius }
+	if first.OnClick == nil {
+		el := ui.Column().Style(s.Radius(radius), s.Background(background), s.Overflow(s.Clip), s.TextColor(content))
+		if hasKey(first.ID) {
+			el.Key(first.ID)
 		}
-		el := ui.Column(c.Context).Radius(cd.Radius).Background(cd.Color).Clip().TextColor(cd.Content)
-		if cd.Name != "" {
-			el.Label(cd.Name)
-		}
-		return el.Children(cd.Children)
+		el.Label(func() string { return cd().Name })
+		return el.Children(first.Children)
 	}
-	el, in, node := press(c, pressSpec{id: cd.ID, role: RoleButton, name: cd.Name, onClick: cd.OnClick})
-	el.Radius(cd.Radius).Background(cd.Color).Clip().TextColor(cd.Content).AlignItems(ui.Stretch).Justify(ui.Start)
-	paintPress(c, el, node, Uniform(cd.Radius), stateLayer(c, el, in), cd.Content, in.keyboard)
+	el, in, en := press(k, pressSpec{
+		id: first.ID, role: RoleButton,
+		name:    func() string { return cd().Name },
+		inert:   func() bool { return cd().OnClick == nil },
+		onClick: func() func() { return peek(cd).OnClick },
+	})
+	el.Style(s.Radius(radius), s.Background(background), s.Overflow(s.Clip), s.TextColor(content), s.Align(s.Stretch), s.Justify(s.Start))
+	// A button takes what is inside it as its name, and shows assistive technology none of it: a card that can be pressed
+	// is a group that can be pressed, which shows what it holds, such as the buttons of the dock of the tasks.
+	el.Role(ui.RoleGroup)
+	paintPress(k, el, en, in, func() Radii { return Uniform(radius()) }, content)
 	// A card holds a column of content: the button of mygo is a row.
 	return el.Children(func() {
-		ui.Column(c.Context).Grow(1).Shrink(1).Children(cd.Children)
+		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(first.Children)
 	})
 }
 
 // PageHeader is the header of a page: a title, a line under it, and actions at
-// the end.
-func PageHeader(c Ctx, title, subtitle string, leading func(), actions ...func()) ui.Element {
-	cs := c.Colors()
+// the end. The title and the line are strings, or functions, signals or memos of them, which it follows; an empty line
+// shows nothing.
+func PageHeader[T, U Text](k Ctx, title T, subtitle U, leading func(), actions ...func()) ui.Element {
+	cs := k.Colors()
 	style := Emph(HeadlineMedium)
+	heading, line := textOf(title), textOf(subtitle)
 	// The title is what the actions give way to: it keeps the width that it needs, and the actions go under it when
 	// there is no room for both on a line. A title that is wider than the page goes on more lines.
-	room, _ := c.MeasureText(0, ui.Span{Text: title, Size: style.Size * c.Env.Theme.TextScale, Weight: style.Weight})
-	return ui.Row(c.Context).Padding(24, 16, 16, 24).Gap(8).GapY(8).Wrap().Children(func() {
+	room := func() float32 {
+		w, _ := k.Measure(heading(), style, k.TextScale(), 0)
+		return w
+	}
+	return ui.Row().Style(s.Padding(24, 16, 16, 24), s.Gap(8), s.GapY(8), s.Wrap(true)).Children(func() {
 		if leading != nil {
 			leading()
 		}
-		ui.Column(c.Context).Grow(1).Shrink(1).Basis(room).MinWidth(0).Gap(4).Children(func() {
-			Label(c, title, style, cs.OnSurface, Breakable()).Role(ui.RoleHeading).Level(1)
-			if subtitle != "" {
-				Label(c, subtitle, Type(BodyMedium), cs.OnSurfaceVariant, Lines(2))
-			}
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.Basis(room), s.MinWidth(0), s.Gap(4)).Children(func() {
+			Label(k, heading, style, cs.OnSurface, Breakable()).Role(ui.RoleHeading).Level(1)
+			ui.Show(func() bool { return line() != "" }, func() {
+				Label(k, line, Type(BodyMedium), cs.OnSurfaceVariant, Lines(2))
+			})
 		})
 		if len(actions) > 0 {
-			ui.Row(c.Context).Gap(8).Wrap().Justify(ui.End).Margin(0, 0, 0, 8).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.End), s.Margin(0, 0, 0, 8)).Children(func() {
 				for _, action := range actions {
 					action()
 				}
@@ -101,10 +124,10 @@ func PageHeader(c Ctx, title, subtitle string, leading func(), actions ...func()
 
 // GroupHeader is the title of a group of a page. A title is copy and not data: it goes on as many lines as it needs, and is not
 // cut by an ellipsis.
-func GroupHeader(c Ctx, title string, trailing func()) ui.Element {
-	cs := c.Colors()
-	return ui.Row(c.Context).Padding(24, 4, 8, 16).Children(func() {
-		Label(c, title, Type(TitleSmall), cs.Primary, Breakable(), Heading()).Grow(1).Shrink(1).Role(ui.RoleHeading).Level(2)
+func GroupHeader[T Text](k Ctx, title T, trailing func()) ui.Element {
+	cs := k.Colors()
+	return ui.Row().Style(s.Padding(24, 4, 8, 16)).Children(func() {
+		Label(k, title, Type(TitleSmall), cs.Primary, Breakable(), Heading()).Style(s.Grow(1), s.Shrink(1)).Role(ui.RoleHeading).Level(2)
 		if trailing != nil {
 			trailing()
 		}
@@ -115,19 +138,49 @@ func GroupHeader(c Ctx, title string, trailing func()) ui.Element {
 // title style of Material 3 Expressive and the colour of the text, so that a page of several sections, such as the overview,
 // reads as made of them and the eye finds the one that it looks for. It is copy, as the title of a group is: it goes on as
 // many lines as it needs, and is not cut by an ellipsis.
-func SectionHeader(c Ctx, title string, trailing func()) ui.Element {
-	cs := c.Colors()
-	return ui.Row(c.Context).Padding(28, 4, 12, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-		Label(c, title, Emph(TitleLarge), cs.OnSurface, Breakable(), Heading()).Grow(1).Shrink(1).Role(ui.RoleHeading).Level(2)
+//
+// A header whose controls are many can have them go under its title where there is no room for both on a line, as the header of a
+// page does (WrapTrailing), rather than the title being what gives way, down to a word broken in two.
+func SectionHeader[T Text](k Ctx, title T, trailing func(), options ...HeaderOption) ui.Element {
+	var o headerOptions
+	for _, option := range options {
+		option(&o)
+	}
+	cs := k.Colors()
+	style := Emph(TitleLarge)
+	row := ui.Row().Style(s.Padding(28, 4, 12, 16), s.Gap(8), s.Align(s.Center))
+	if o.wrap {
+		row.Style(s.Wrap(true), s.GapY(4))
+	}
+	return row.Children(func() {
+		heading := Label(k, title, style, cs.OnSurface, Breakable(), Heading()).Style(s.Grow(1), s.Shrink(1)).Role(ui.RoleHeading).Level(2)
+		if o.wrap {
+			// The title is what the controls give way to: it keeps the width that it needs, and they go under it when there is no
+			// room for both on a line.
+			said := textOf(title)
+			heading.Style(s.MinWidth(0), s.Basis(func() float32 {
+				w, _ := k.Measure(said(), style, k.TextScale(), 0)
+				return w
+			}))
+		}
 		if trailing != nil {
 			trailing()
 		}
 	})
 }
 
+// HeaderOption changes how SectionHeader is laid out.
+type HeaderOption func(*headerOptions)
+
+type headerOptions struct{ wrap bool }
+
+// WrapTrailing has the controls at the end of the header go under its title, at the start of the next line, where the line has no room
+// for the title at the width that it needs and for them: the title is then never made narrower than its words.
+func WrapTrailing() HeaderOption { return func(o *headerOptions) { o.wrap = true } }
+
 // ContentWidth limits the width of a page and centres it at the top.
-func ContentWidth(c Ctx, maxWidth float32, content func()) ui.Element {
-	return ui.Column(c.Context).MaxWidth(maxWidth).FillWidth().AlignSelf(ui.Center).Children(content)
+func ContentWidth(_ Ctx, maxWidth float32, content func()) ui.Element {
+	return ui.Column().Style(s.MaxWidth(maxWidth), s.Width(s.Fill), s.AlignSelf(s.Center)).Children(content)
 }
 
 // StatusSpec describes the centred message of an empty, failed or unavailable
@@ -136,7 +189,7 @@ type StatusSpec struct {
 	// Icon is the icon.
 	Icon string
 	// Shape is the polygon the icon sits on; the cookie with nine sides by
-	// default.
+	// default. It is read as the message is made.
 	Shape *shapes.Polygon
 	// IsError uses the colours of errors.
 	IsError bool
@@ -145,40 +198,63 @@ type StatusSpec struct {
 	// Body explains it.
 	Body string
 	// Extra, when set, builds what follows the body, such as a command to copy,
-	// across the width of the message.
+	// across the width of the message, once, as the message is made.
 	Extra func()
-	// Actions build the buttons that resolve it.
+	// Actions build the buttons that resolve it, once, as the message is made.
 	Actions []func()
+}
+
+// StatusValue is what StatusMessage takes: a StatusSpec, which it reads once, or a function giving one, which it follows.
+type StatusValue interface {
+	StatusSpec | func() StatusSpec
 }
 
 // StatusMessage is the message of an empty, failed or unavailable view, in the
 // middle of the space.
-func StatusMessage(c Ctx, m StatusSpec) ui.Element {
-	cs := c.Colors()
-	shape := m.Shape
+func StatusMessage[M StatusValue](k Ctx, spec M) ui.Element {
+	m := follow[StatusSpec](spec)
+	first := peek(m)
+	cs := k.Colors()
+	shape := first.Shape
 	if shape == nil {
 		shape = shapes.ShapeCookie9
 	}
-	background, foreground := cs.SecondaryContainer, cs.OnSecondaryContainer
-	if m.IsError {
-		background, foreground = cs.ErrorContainer, cs.OnErrorContainer
+	colors := func() (background, foreground Color) {
+		if m().IsError {
+			return cs.ErrorContainer, cs.OnErrorContainer
+		}
+		return cs.SecondaryContainer, cs.OnSecondaryContainer
 	}
-	return ui.Column(c.Context).Fill().Center().Padding(32).Children(func() {
+	return ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(32)).Children(func() {
 		// As wide as the room, and no wider: a name or a path in the message may be longer than it, and breaks.
-		ui.Column(c.Context).FillWidth().MaxWidth(504).MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
-			Shape(c, shape, 112, background, func() {
-				Icon(c, m.Icon, 48, foreground, 1)
-			}).Margin(0, 0, 16, 0)
-			Label(c, m.Title, Emph(TitleLarge), cs.OnSurface, Centered(), Breakable())
-			if m.Body != "" {
-				Label(c, m.Body, Type(BodyMedium), cs.OnSurfaceVariant, Centered(), Breakable())
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(504), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
+			badge := ui.Box().Style(s.Width(112), s.Height(112), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Margin(0, 0, 16, 0))
+			badge.Draw(func(p *ui.Painter, r ui.Rect) {
+				b, _ := peek2(colors)
+				fillShape(p, shape.Cubics, r, 0, k.Now(b))
+			})
+			if changes[StatusSpec](spec) {
+				ui.Effect(func() {
+					colors()
+					badge.Repaint()
+				})
 			}
-			if m.Extra != nil {
-				ui.Column(c.Context).AlignSelf(ui.Stretch).MinWidth(0).Gap(8).Margin(8, 0, 0, 0).Children(m.Extra)
+			badge.Children(func() {
+				Icon(k, func() string { return m().Icon }, 48, func() Color {
+					_, f := colors()
+					return f
+				}, 1)
+			})
+			Label(k, func() string { return m().Title }, Emph(TitleLarge), cs.OnSurface, Centered(), Breakable())
+			ui.Show(func() bool { return m().Body != "" }, func() {
+				Label(k, func() string { return m().Body }, Type(BodyMedium), cs.OnSurfaceVariant, Centered(), Breakable())
+			})
+			if first.Extra != nil {
+				ui.Column().Style(s.AlignSelf(s.Stretch), s.MinWidth(0), s.Gap(8), s.Margin(8, 0, 0, 0)).Children(first.Extra)
 			}
-			if len(m.Actions) > 0 {
-				ui.Row(c.Context).Gap(8).Wrap().Justify(ui.Center).Margin(16, 0, 0, 0).Children(func() {
-					for _, action := range m.Actions {
+			if len(first.Actions) > 0 {
+				ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.Center), s.Margin(16, 0, 0, 0)).Children(func() {
+					for _, action := range first.Actions {
 						action()
 					}
 				})
@@ -189,20 +265,23 @@ func StatusMessage(c Ctx, m StatusSpec) ui.Element {
 
 // LoadingMessage is a loading indicator in the middle of the space, with a line
 // of text under it.
-func LoadingMessage(c Ctx, label, accessibleLabel string) ui.Element {
-	cs := c.Colors()
-	return ui.Column(c.Context).Fill().Center().Padding(32).Children(func() {
-		ui.Column(c.Context).AlignItems(ui.Center).Gap(16).Children(func() {
-			LoadingIndicator(c, LoadingSpec{ID: "loading-message", Size: 64, Contained: true, Label: accessibleLabel})
-			if label != "" {
-				Label(c, label, Type(BodyMedium), cs.OnSurfaceVariant, Centered())
-			}
+func LoadingMessage[T, U Text](k Ctx, label T, accessibleLabel U) ui.Element {
+	cs := k.Colors()
+	line, name := textOf(label), textOf(accessibleLabel)
+	return ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(32)).Children(func() {
+		ui.Column().Style(s.Align(s.Center), s.Gap(16)).Children(func() {
+			LoadingIndicator(k, func() LoadingSpec {
+				return LoadingSpec{ID: "loading-message", Size: 64, Contained: true, Label: name()}
+			})
+			ui.Show(func() bool { return line() != "" }, func() {
+				Label(k, line, Type(BodyMedium), cs.OnSurfaceVariant, Centered())
+			})
 		})
 	})
 }
 
 // Panel is a filled surface whose top and bottom corners are rounded
 // differently, such as the output of a task, which hangs under its list item.
-func Panel(c Ctx, col ui.Color, top, bottom float32, content func()) ui.Element {
-	return ui.Column(c.Context).Background(col).Radius(top, top, bottom, bottom).Children(content)
+func Panel(k Ctx, col Color, top, bottom float32, content func()) ui.Element {
+	return ui.Column().Style(k.Background(col), s.Radius(top, top, bottom, bottom)).Children(content)
 }

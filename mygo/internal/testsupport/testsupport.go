@@ -114,6 +114,8 @@ type ProcessCall struct {
 	WorkingDirectory string
 	Environment      map[string]string
 	Streamed         bool
+	// DataLock is that of the options (see core.ProcessOptions.DataLock).
+	DataLock bool
 }
 
 // chunk is output that a FakeRunningProcess wrote before its listener was
@@ -250,6 +252,8 @@ type FakeProcessRunner struct {
 	slow map[string]time.Duration
 	// inDirectory answer the invocations whose answers depend on the directory they run in (OnDirectory).
 	inDirectory map[string]func(directory string) core.ProcessOutput
+	// runs answer the invocations that need their options, the context among them (OnRun).
+	runs map[string]func(options core.ProcessOptions) (core.ProcessOutput, error)
 }
 
 // NewFakeProcessRunner creates a scripted runner.
@@ -282,6 +286,18 @@ func (r *FakeProcessRunner) OnDirectory(args string, respond func(directory stri
 		r.inDirectory = make(map[string]func(string) core.ProcessOutput)
 	}
 	r.inDirectory[args] = respond
+	return r
+}
+
+// OnRun answers `vfox <args>`, which Run runs, with what respond returns for the options of the command: a test can see
+// the directory and the context of a query, and play a vfox that answers once that context is done, or never.
+func (r *FakeProcessRunner) OnRun(args string, respond func(options core.ProcessOptions) (core.ProcessOutput, error)) *FakeProcessRunner {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.runs == nil {
+		r.runs = make(map[string]func(core.ProcessOptions) (core.ProcessOutput, error))
+	}
+	r.runs[args] = respond
 	return r
 }
 
@@ -352,6 +368,7 @@ func (r *FakeProcessRunner) record(executable string, args []string, options cor
 		WorkingDirectory: options.WorkingDirectory,
 		Environment:      environment,
 		Streamed:         streamed,
+		DataLock:         options.DataLock,
 	})
 	if r.failure != nil {
 		return r.failure
@@ -373,6 +390,7 @@ func (r *FakeProcessRunner) Run(executable string, args []string, options core.P
 	if inDirectory := r.inDirectory[joined]; inDirectory != nil {
 		respond = func() core.ProcessOutput { return inDirectory(options.WorkingDirectory) }
 	}
+	run := r.runs[joined]
 	var delay time.Duration
 	for prefix, d := range r.slow {
 		if strings.HasPrefix(joined, prefix) {
@@ -382,6 +400,9 @@ func (r *FakeProcessRunner) Run(executable string, args []string, options core.P
 	r.mu.Unlock()
 	if delay > 0 {
 		time.Sleep(delay)
+	}
+	if run != nil {
+		return run(options)
 	}
 	if respond != nil {
 		return respond(), nil

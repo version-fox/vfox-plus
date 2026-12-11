@@ -148,7 +148,9 @@ html,body{margin:0;padding:0}
    and the letters of avatars and tiles, grows to 130 % at the most (min()), as on the desktop. */
 body{background:var(--m3-surface);color:var(--m3-on-surface);font:400 .875rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
-input,select,textarea{font:inherit;color:var(--m3-on-surface);background:var(--m3-surface-container-highest);border:1px solid var(--m3-outline-variant);border-radius:12px;padding:10px 14px}
+/* the border of a field is what tells where it is, as its fill is hardly lighter or darker than the page (1.2 to 1.5): it is the outline,
+   which is 3:1 and more against both in the light and in the dark (WCAG 1.4.11), not the variant that is 1.6 and 2.0 */
+input,select,textarea{font:inherit;color:var(--m3-on-surface);background:var(--m3-surface-container-highest);border:1px solid var(--m3-outline);border-radius:12px;padding:10px 14px}
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--m3-primary);outline-offset:2px}
 a{color:var(--m3-primary)}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8125rem}
@@ -161,8 +163,12 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 .t-title-l code{font-size:inherit}
 .t-title-m{font-size:1rem;line-height:1.4;font-weight:700}
 .t-title-s{font-size:.875rem;line-height:1.4;font-weight:700}
-.t-body{font-size:.875rem;line-height:1.5;font-weight:400}
+/* body medium, 14 in a line of 20: the text of a paragraph, and the supporting text of a row, the lines under its title, as the
+   desktop draws them (kit.BodyMedium). The label, 12, is for what is meant to be small: the label of a field or of a group of
+   chips, the help and the error under a field, a caption, a badge, how far an installation has come. */
+.t-body{font-size:.875rem;line-height:1.4286;font-weight:400}
 .t-label{font-size:.75rem;line-height:1.35;font-weight:500}
+.t-label-l{font-size:.875rem;line-height:1.4286;font-weight:500}
 .muted{color:var(--m3-on-surface-variant)}
 /* ---------- app frame ---------- */
 .app{display:flex;min-height:100vh}
@@ -237,7 +243,8 @@ main{flex:1;min-width:0;padding:20px calc(20px + var(--sai-right)) calc(20px + v
 .btn.primary:hover{background:color-mix(in srgb,var(--m3-on-primary) 8%,var(--m3-primary))}
 .btn.danger{background:transparent;color:var(--m3-error);border:1px solid var(--m3-outline-variant)}
 .btn.text{background:transparent;color:var(--m3-primary);padding:0 12px}
-.btn:disabled,.iconbtn:disabled{opacity:.45;cursor:default}
+/* aria-disabled is for the button that keeps the focus while what it asked for is under way */
+.btn:disabled,.iconbtn:disabled,.btn[aria-disabled=true]{opacity:.45;cursor:default}
 a.btn{text-decoration:none}
 .btn[hidden]{display:none}
 /* the choices of one: connected button groups (docs/en/dev/design-system.md#components). The outer corners are fully
@@ -308,7 +315,7 @@ a.btn{text-decoration:none}
 .state .shape{width:96px;height:96px;display:flex;align-items:center;justify-content:center;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-radius:48% 52% 55% 45%/52% 45% 55% 48%}
 .state .shape .ic{width:40px;height:40px}
 .state.err .shape{background:var(--m3-error-container);color:var(--m3-on-error-container)}
-.state h2{margin:8px 0 0;color:var(--m3-on-surface);font-size:1rem;font-weight:700}
+.state h2{margin:8px 0 0;max-width:100%;overflow-wrap:anywhere;color:var(--m3-on-surface);font-size:1.375rem;line-height:1.2727;font-weight:500}
 .state .t-body{max-width:36em;overflow-wrap:anywhere}
 .state .stateextra{display:flex;flex-direction:column;gap:8px;width:100%;max-width:36em;min-width:0;text-align:left}
 /* what ssh said of a host that cannot be reached, behind its summary */
@@ -338,7 +345,7 @@ a.btn{text-decoration:none}
 .scrim.open .dialog{animation:scaleIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
 @keyframes scaleIn{from{transform:scale(.8)}to{transform:scale(1)}}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
-.dialog h2{margin:0 0 8px;font-size:1.375rem;line-height:1.25;font-weight:500;overflow-wrap:anywhere}
+.dialog h2{margin:0 0 8px;font-size:1.5rem;line-height:1.3333;font-weight:400;overflow-wrap:anywhere}
 .dialog .actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px}
 /* a question with a long body, such as the list of the SDKs to link, scrolls between its title and its buttons */
 #scrim .dialog{display:flex;flex-direction:column;max-height:min(88vh,720px)}
@@ -482,7 +489,8 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .grouphead{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;margin:12px 4px 4px}
 .grouphead .sectionlabel{margin:0}
 .grouphead .btn.text{min-height:32px}
-.sectionlabel{font-size:.75rem;font-weight:500;color:var(--m3-primary);margin:16px 4px 6px}
+.sectionlabel{font-size:.875rem;line-height:1.4286;font-weight:500;color:var(--m3-primary);margin:16px 4px 6px}
+.grouphead .sectiontitle{font-size:1.375rem;line-height:1.2727;font-weight:500;color:var(--m3-on-surface);margin:0}
 .grow{flex:1;min-width:0}
 .seal{display:inline-flex;align-items:center;color:var(--m3-primary)}
 .icon-tile{width:40px;height:40px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
@@ -518,7 +526,7 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .list .item.offer>.btn{margin-left:auto}
 .offercommands{flex-basis:100%;min-width:0;display:flex;flex-direction:column;gap:4px}
 /* what changed since vfox installed a version, and the commands that vfox suggests, under their labels */
-.dialog h2.sectionlabel{font-size:.75rem;line-height:1.3333;margin:0}
+.dialog h2.sectionlabel{font-size:.875rem;line-height:1.4286;font-weight:500;margin:0}
 #sheetBody .grouphead{margin:12px 4px 4px;min-height:0}
 .changes{list-style:none;margin:0 0 8px;padding:0 4px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
 #sheetBody .cmdbox{margin:4px 0 0}
@@ -526,7 +534,7 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 /* an SDK that is selected, and the paths of what the plugins find */
 .selectmark{width:48px;height:48px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--m3-primary)}
 .selectmark .ic{width:40px;height:40px}
-.list .item .path.t-label{overflow-wrap:anywhere}
+.list .item .path{overflow-wrap:anywhere}
 /* the check mark of an SDK that becomes selected springs in */
 .selectmark .ic{animation:selectIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)}
 @keyframes selectIn{from{transform:scale(.4)}}
@@ -565,8 +573,7 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .pcard .lead{display:flex;align-items:center;gap:12px;min-width:0}
 .pcard .lead .avatar{width:40px;height:40px;font-size:min(1rem,20.8px)}
 .pcard .lead .avatar.two{font-size:min(.875rem,18.2px)}
-.pcard .lead .names{min-width:0;display:flex;flex-direction:column}
-.pcard .lead .names b{font-weight:500}
+.pcard .lead .names{min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
 .pcard .lead .names .nameline{display:flex;align-items:center;gap:6px}
 .pcard .lead .names .muted{font-size:.75rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pcard .actions{display:flex;align-items:center;gap:8px;margin-top:10px}
@@ -587,7 +594,8 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .list .item.setting textarea{align-self:stretch;margin:4px 0;resize:vertical}
 /* ---------- rows ---------- */
 .centered{text-align:center}
-.list .item .grow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;flex:1 1 12rem}
+/* a name without a place to break, as of a folder, a host or a version that was linked, goes on to the next line in its row */
+.list .item .grow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;flex:1 1 12rem;overflow-wrap:anywhere}
 .list .item .grow>*{max-width:100%}
 /* the buttons of a row go under its text where there is no room beside it */
 .list .item.version,.list .item.vrow,.list .item.detected,.list .item.suggestion,.list .item.finding,.list .item.linkrow{flex-wrap:wrap}
@@ -611,8 +619,11 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 /* a path in a line of its own, which an ellipsis ends in a list, and which breaks where it is read whole */
 .pathline{display:block;align-self:stretch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stateline{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere}
-code.path{font-size:.75rem;overflow-wrap:anywhere;color:var(--m3-on-surface-variant)}
-code.key{font-size:.75rem;overflow-wrap:anywhere}
+/* a path or a key in a line of a row is code in the size of code, beside the body medium of the other lines; the path under
+   the name of a project, in its header, is small, as the desktop draws it (body small) */
+code.path{overflow-wrap:anywhere;color:var(--m3-on-surface-variant)}
+code.key{overflow-wrap:anywhere}
+.detailhead code.path{font-size:.75rem}
 .toolsline{overflow-wrap:anywhere}
 .missingtool{color:var(--m3-error)}
 /* A row that opens a page and has a button of its own: the whole row opens it, by the area of an empty button that
@@ -620,6 +631,8 @@ code.key{font-size:.75rem;overflow-wrap:anywhere}
 .linkrow{position:relative}
 .list .item .rowopen{position:absolute;top:var(--pad-y);bottom:var(--pad-y);left:var(--pad-x);right:var(--pad-x);border-radius:inherit}
 .list .item .rowopen::after{content:"";position:absolute;top:calc(-1 * var(--pad-y));bottom:calc(-1 * var(--pad-y));left:calc(-1 * var(--pad-x));right:calc(-1 * var(--pad-x));border-radius:inherit}
+/* a row that takes the focus, as the one whose button read its settings again and went */
+.list .item[tabindex="-1"]:focus-visible{outline:2px solid var(--m3-primary);outline-offset:-2px}
 .list .item .rowopen:focus-visible{outline:none}
 .list .item .rowopen:focus-visible::after{outline:2px solid var(--m3-primary);outline-offset:-2px}
 .linkrow>.btn,.linkrow>.busy{position:relative;z-index:1;margin-left:auto}
@@ -707,7 +720,7 @@ code.key{font-size:.75rem;overflow-wrap:anywhere}
 .tasklist>.taskrow:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,var(--m3-surface-container))}
 .taskrow .grow{display:flex;flex-direction:column;gap:2px}
 .taskrow b{overflow-wrap:anywhere}
-.taskrow .muted{font-size:.75rem;overflow-wrap:anywhere}
+.taskrow .muted{overflow-wrap:anywhere}
 .taskrow .turn{transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
 .taskrow[aria-expanded="true"] .turn{transform:rotate(180deg)}
 .tstatus{display:inline-flex;flex:none}
@@ -722,7 +735,7 @@ code.key{font-size:.75rem;overflow-wrap:anywhere}
 .tasklog .bad{margin:0}
 /* what vfox said of a task that failed: in two lines at most in its row, and whole above its output */
 .taskrow .failure{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--m3-error)}
-.tasklog .failure{color:var(--m3-error);font-size:.75rem}
+.tasklog .failure{color:var(--m3-error)}
 /* ---------- the pictures of the overview (docs/en/dev/design-system.md#pictures) ---------- */
 /* Canvases as large as the desktop draws them: lower in a narrow window. A drag across turns them, and a swipe up or
    down scrolls the page. */
@@ -782,7 +795,10 @@ vfox-activity-choice[data-fit=menu] .modemenu{display:inline-flex}
 .foot{position:sticky;bottom:0;z-index:8;pointer-events:none}
 .dock,.toolbar{pointer-events:auto}
 .dockwrap,.toolbarwrap{display:grid;grid-template-rows:0fr;visibility:hidden;opacity:0;width:100%;max-width:1120px;margin:0 auto;padding:0 calc(20px + var(--sai-right)) 0 20px;transition:grid-template-rows var(--sp-default-spatial-t) var(--sp-default-spatial),visibility var(--sp-default-spatial-t) var(--sp-default-spatial),opacity var(--sp-default-effects-t) var(--sp-default-effects)}
-.dockwrap.open,.toolbarwrap.open{grid-template-rows:1fr;visibility:visible;opacity:1}
+/* what opens is visible at once, and only what closes stays visible while it collapses: with a transition of the visibility on the
+   way in, the dock that opens again would be hidden until its first frame, and could not take back the focus that opened a page
+   from it */
+.dockwrap.open,.toolbarwrap.open{grid-template-rows:1fr;visibility:visible;opacity:1;transition:grid-template-rows var(--sp-default-spatial-t) var(--sp-default-spatial),opacity var(--sp-default-effects-t) var(--sp-default-effects)}
 .dockclip,.toolbarclip{min-height:0;overflow:hidden}
 /* the floating toolbar of Material 3 Expressive, with what can be done with what is selected: it rises over the page */
 .toolbarclip{display:flex;justify-content:center}
@@ -929,7 +945,9 @@ body.env-blocked .toolbarwrap{display:none}
 .envpick{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:12px 4px 12px 16px;color:inherit;text-align:left}
 .envpick .envtile{width:40px;height:40px;border-radius:20px}
 .envpick .envname{font-size:1rem}
-.envabout,.envlist .envstate{font-size:.75rem;line-height:1.35;color:var(--m3-on-surface-variant)}
+/* what an environment is, small, and its state, in body medium, as the desktop draws them (kit.ContextItem) */
+.envabout{font-size:.75rem;line-height:1.35}
+.envabout,.envlist .envstate{color:var(--m3-on-surface-variant)}
 .envlist .envstate.warning,.envlist .envstate.error{color:var(--m3-error)}
 .envlist .chosen .envabout,.envlist .chosen .envstate{color:var(--m3-on-secondary-container)}
 .envlist .envitem>.ic{flex:none;margin-right:4px}
@@ -957,3 +975,80 @@ body.env-blocked .toolbarwrap{display:none}
    for it draws no ring */
 #h-shells,#setVfox{scroll-margin-block:72px}
 #h-shells:focus{outline:none}
+/* a heading that takes the focus for a change of page (page-focus.ts) is no stop of the Tab key, and draws no ring for it */
+h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
+/* ---------- the notices (docs/en/dev/ui-spec.md#notices) ---------- */
+/* the badge of the overview in the navigation: how many notices are new, on the corner of its icon, in the colours of errors, springing
+   in as the check mark of a selected SDK does. Its room does not grow with the text beyond 130 %, as the labels of the navigation do */
+.dest .pill .badge{position:absolute;top:0;left:calc(50% + 6px);display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--m3-error);color:var(--m3-on-error);font-size:min(.6875rem,14.3px);line-height:1;font-weight:500;font-variant-numeric:tabular-nums;pointer-events:none;animation:selectIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)}
+/* a row of a list of notices is in a wrapper that folds its height away on the default spatial spring as the row leaves, and grows
+   it from nothing as the row arrives, while its colour goes and comes on the effects spring: the rows below follow it. A row that is
+   leaving is kept for as long as that takes (row-memory.ts), and cannot be reached meanwhile. The groups of the page do the same */
+.nrow{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--sp-default-spatial-t) var(--sp-default-spatial),margin var(--sp-default-spatial-t) var(--sp-default-spatial),opacity var(--sp-default-effects-t) var(--sp-default-effects)}
+.nrow>.nclip{min-height:0;overflow:hidden}
+.nrow.leaving{grid-template-rows:0fr;opacity:0}
+.nrow.arriving{animation:rowIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
+@keyframes rowIn{from{grid-template-rows:0fr}}
+/* the rows of a list are 2 px apart, which the row that folds away takes with it, so that the rows below do not jump as it is gone */
+.nlist>.nrow.leaving{margin-bottom:-2px}
+.nlist>.nrow.arriving{animation:rowInList var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
+@keyframes rowInList{from{grid-template-rows:0fr;margin-bottom:-2px}}
+/* the corners of a segmented list are those of its rows by their place in it: here each row is alone in its wrapper, so the wrapper
+   has the place. The corners of the row that is pressed or pointed at are the middle ones, as in .list .item */
+.nlist>.nrow .item{border-radius:4px}
+.nlist>.nrow:first-child .item{border-radius:20px 20px 4px 4px}
+.nlist>.nrow:last-child .item{border-radius:4px 4px 20px 20px}
+.nlist>.nrow:only-child .item{border-radius:20px}
+.nlist>.nrow .item:hover{border-radius:12px}
+/* the row of a notice: what it says goes on as many lines as it needs, and the button that marks it keeps its size and is the last of its line */
+.notice .grow>*{overflow-wrap:anywhere}
+/* The titles of rows, in the roles of the desktop: Body Large, emphasized for a new notice of a fault, a task and a version in
+   use, and Title Medium emphasized for the card of a plugin. A name in code is in the size of its title. */
+.item b,.rowopen b{font-size:1rem;line-height:1.5;font-weight:400}
+.item.notice[data-strong]>.grow>b{font-weight:500}
+.item b code,.rowopen b code,.pcard b code{font-size:inherit}
+.taskrow b{font-size:1rem;line-height:1.5;font-weight:500}
+.taskrow[data-more-queued] b{font-weight:400}
+.pcard b{font-size:1rem;line-height:1.5;font-weight:700}
+.version .titleline code,.vrow .titleline code{font-size:1rem}
+.item>.grow>code:first-child{font-size:1rem}
+.version.inuse .titleline code{font-weight:500}
+.trail>.btn,.trail>.iconbtn{flex:none}
+.trail>.btn{white-space:nowrap}
+/* the page of the notices: its groups are 8 px apart, the first not apart from the header; the title of the resolved ones, which are
+   folded away, is a button that stands in the line of the other titles */
+#noticesPage .group{margin-top:8px}
+#noticesPage>.ngroup:first-child .group{margin-top:0}
+.sectionlabel>.foldbtn{margin-left:-12px}
+.foldbtn .ic.sm{flex:none}
+/* ---------- forced colours: Windows High Contrast and the like ---------- */
+/* The system puts its own colours in the place of those of the page. What told a state or a shape by its fill alone goes with
+   them: a switch is two outlines with no thumb in them, the choice that is made is like the others, a button is a text. These
+   say it in system colours, which the system keeps and the theme of the person decides. */
+@media (forced-colors:active){
+  /* a button has an edge, as the fill that gave it its shape is gone, and so has the bar of a search */
+  .btn,.iconbtn,.seg button,.connected button,.search,.dest .pill .badge{border:1px solid ButtonText}
+  /* the choice that is made, in the colours of what is selected. Left to the system, its text would get a box in the colour of the
+     page behind it, over the Highlight, and read as nothing: so these colours are not forced, and its ring is Highlight too */
+  .seg button[aria-pressed="true"],.seg button[aria-selected="true"],.connected button[aria-pressed="true"],.seg button[aria-pressed="true"]:hover,.seg button[aria-selected="true"]:hover,.connected button[aria-pressed="true"]:hover{forced-color-adjust:none;background:Highlight;color:HighlightText}
+  .seg button[aria-pressed="true"]:focus-visible,.seg button[aria-selected="true"]:focus-visible,.connected button[aria-pressed="true"]:focus-visible{outline-color:Highlight}
+  /* what is chosen in a list or a menu, which only its fill told: the row whose details are shown beside its list, the
+     environment that is chosen in the list of them, and the entry of a menu of choices. A bar of Highlight at its start, as it
+     is no ring around it, which says where the focus is; the padding makes room for it, so that nothing moves. A menu scrolls
+     and so cuts off what is outside its entries: the ring of their focus is inside them */
+  .list .item[aria-current="true"],.list .item.linkrow.selected{border-inline-start:4px solid Highlight;padding-inline-start:calc(var(--pad-x) - 4px)}
+  .envlist .envitem.chosen{border-inline-start:4px solid Highlight}
+  .envlist .envitem.chosen .envpick{padding-inline-start:12px}
+  .menu button[aria-checked=true]{border-inline-start:4px solid Highlight;padding-inline-start:12px}
+  .menu button:focus-visible{outline-offset:-2px}
+  /* a loading indicator and the dot of an environment whose vfox is ready are a fill and nothing else: without one they are gone,
+     and with the indicator what says that something is being read */
+  .loader .blob,.health.good{background:CanvasText}
+  /* the switch: off, an outline with a small thumb in it; on, a track of Highlight with a thumb of HighlightText, and the check
+     on the thumb in Highlight */
+  .switch{border-color:ButtonText;background:Canvas}
+  .switch::after,.switch:hover::after{background:ButtonText}
+  .switch::before{background:Highlight}
+  .switch[aria-checked="true"]{border-color:Highlight;background:Highlight}
+  .switch[aria-checked="true"]::after,.switch[aria-checked="true"]:hover::after{background:HighlightText}
+}

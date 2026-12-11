@@ -109,6 +109,36 @@ type App struct {
 	session Session
 	tab     Tab
 	pages   []Page
+	// changed is told after a method changed the session, the tab or the pages; see
+	// OnChange.
+	changed func()
+}
+
+// OnChange has fn told, on the main thread, after a method changed the session, the
+// tab or the pages, the window then showing the app anew; nil tells nobody. A
+// method that changes nothing tells nothing.
+func (a *App) OnChange(fn func()) { a.changed = fn }
+
+// tell tells the window of a change, when what it shows of the app changed since
+// before.
+func (a *App) tell(before snapshot) {
+	if a.changed != nil && a.snapshot() != before {
+		a.changed()
+	}
+}
+
+// snapshot is what the window shows of the app: its session, its tab, and the
+// page at the top with how many pages there are.
+type snapshot struct {
+	session Session
+	tab     Tab
+	depth   int
+	top     Page
+}
+
+func (a *App) snapshot() snapshot {
+	top, _ := a.Top()
+	return snapshot{session: a.session, tab: a.tab, depth: len(a.pages), top: top}
 }
 
 // New returns an unpaired app on the overview tab, with no pages above it. Its
@@ -127,6 +157,7 @@ func (a *App) SetSession(session Session) {
 	if session == a.session {
 		return
 	}
+	defer a.tell(a.snapshot())
 	a.session = session
 	if a.Screen() == ScreenPairing {
 		a.closePages()
@@ -152,6 +183,7 @@ func (a *App) SelectTab(tab Tab) {
 	if !tab.valid() {
 		return
 	}
+	defer a.tell(a.snapshot())
 	a.closePages()
 	a.tab = tab
 }
@@ -172,6 +204,7 @@ func (a *App) Top() (Page, bool) {
 // pages are at MaxDepth.
 func (a *App) Push(page Page) bool {
 	a.Reconcile()
+	defer a.tell(a.snapshot())
 	if !page.valid() || len(a.pages) >= MaxDepth {
 		return false
 	}
@@ -179,8 +212,10 @@ func (a *App) Push(page Page) bool {
 	if a.history.Path() == path {
 		return false
 	}
-	a.history.Push(path)
+	// The pages change first, and then the history, which may tell of its change at
+	// once: what reconciles the pages then finds them in step with it.
 	a.pages = append(a.pages, page)
+	a.history.Push(path)
 	return true
 }
 
@@ -188,11 +223,12 @@ func (a *App) Push(page Page) bool {
 // changes nothing, when the tabs are shown.
 func (a *App) Pop() bool {
 	a.Reconcile()
+	defer a.tell(a.snapshot())
 	if len(a.pages) == 0 {
 		return false
 	}
-	a.history.Go(-1)
 	a.pages = a.pages[:len(a.pages)-1]
+	a.history.Go(-1)
 	return true
 }
 
@@ -225,6 +261,7 @@ func (a *App) TakesBack() bool {
 // back by itself when the system's back gesture goes back a page, and the stack
 // follows it here, before the window is drawn.
 func (a *App) Reconcile() {
+	defer a.tell(a.snapshot())
 	path := a.history.Path()
 	for len(a.pages) > 0 && a.pages[len(a.pages)-1].Path() != path {
 		a.pages = a.pages[:len(a.pages)-1]
@@ -235,7 +272,7 @@ func (a *App) Reconcile() {
 func (a *App) closePages() {
 	a.Reconcile()
 	if n := len(a.pages); n > 0 {
-		a.history.Go(-n)
 		a.pages = nil
+		a.history.Go(-n)
 	}
 }

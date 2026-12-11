@@ -57,8 +57,8 @@ type atlasHarness struct {
 	*drawing
 	spec   picture.AtlasSpec
 	opened []string
-	// builds is how many times the map was built: once for each frame.
-	builds atomic.Int64
+	// paintings counts how many times the map was painted: once for each frame that draws it.
+	paintings *atomic.Int64
 }
 
 func drawAtlas(t *testing.T, width, height int, dark, reduced bool, m scene.Map) *atlasHarness {
@@ -70,8 +70,8 @@ func drawAtlas(t *testing.T, width, height int, dark, reduced bool, m scene.Map)
 		Describe:    func(n scene.Node) string { return string(n.Kind) + " " + n.Label },
 		OnOpen:      func(n scene.Node) { h.opened = append(h.opened, n.ID) },
 	}
-	h.drawing = draw(t, width, height, dark, reduced, func(k kit.Ctx) {
-		h.builds.Add(1)
+	h.paintings = picture.Paintings(t)
+	h.drawing = draw(t, float32(width), float32(height), dark, reduced, func(k kit.Ctx) {
 		picture.Atlas(k, h.spec)
 	})
 	h.advance(2 * time.Second)
@@ -81,7 +81,7 @@ func drawAtlas(t *testing.T, width, height int, dark, reduced bool, m scene.Map)
 // box is where the map is.
 func (h *atlasHarness) box() mui.Rect {
 	h.t.Helper()
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range h.env.Reg.Snapshot(h.tester.Frame) {
 		if n.Role == kit.RoleButton && n.Name == h.spec.Description {
 			return n.Rect
 		}
@@ -127,19 +127,19 @@ func TestTheAtlasLightsAndOpensWhatIsPressed(t *testing.T) {
 	h := drawAtlas(t, 900, 400, false, false, exampleMap())
 	plain := h.tester.Image()
 	x, y := h.find("project:/home/me/storefront")
-	h.tester.Move(x, y)
+	h.tester.MoveTo(mui.Point{X: x, Y: y})
 	h.advance(time.Second)
 	if differs(plain, h.picture("atlas-hover")) == 0 {
 		t.Error("pointing at a project changes nothing")
 	}
-	h.tester.ClickAt(x, y)
+	h.tester.ClickAt(mui.Point{X: x, Y: y})
 	h.advance(time.Second)
 	if len(h.opened) != 1 || h.opened[0] != "project:/home/me/storefront" {
 		t.Errorf("opened %v", h.opened)
 	}
 	// A press on nothing opens nothing.
 	box := h.box()
-	h.tester.ClickAt(box.X+box.W-4, box.Y+4)
+	h.tester.ClickAt(mui.Point{X: box.X + box.W - 4, Y: box.Y + 4})
 	h.advance(time.Second)
 	if len(h.opened) != 1 {
 		t.Errorf("a press on nothing opened %v", h.opened[1:])
@@ -150,12 +150,12 @@ func TestTheAtlasTurnsAsItIsDraggedAndOpensNothing(t *testing.T) {
 	h := drawAtlas(t, 900, 400, false, false, exampleMap())
 	before := h.tester.Image()
 	x, y := h.find("plugin:java")
-	h.tester.Press(x, y)
+	h.tester.Press(mui.Point{X: x, Y: y}, 0)
 	for step := range 8 {
-		h.tester.Move(x+float32(step+1)*20, y+float32(step+1)*3)
+		h.tester.MoveTo(mui.Point{X: x + float32(step+1)*20, Y: y + float32(step+1)*3})
 		h.advance(20 * time.Millisecond)
 	}
-	h.tester.Release(x+160, y+24)
+	h.tester.Release(mui.Point{X: x + 160, Y: y + 24})
 	h.advance(2 * time.Second)
 	after := h.picture("atlas-turned")
 	if differs(before, after) == 0 {
@@ -231,12 +231,12 @@ func TestTheAtlasRestsUnlessAVersionInstalls(t *testing.T) {
 		t.Error("the water flows on with nothing to install")
 	}
 	box := h.box()
-	h.tester.Move(box.X+box.W-6, box.Y+6)
+	h.tester.MoveTo(mui.Point{X: box.X + box.W - 6, Y: box.Y + 6})
 	h.advance(100 * time.Millisecond)
 	if h.still() {
 		t.Error("the water rests under the pointer")
 	}
-	h.tester.Move(-10, -10)
+	h.tester.MoveTo(mui.Point{X: -10, Y: -10})
 	h.advance(2 * time.Second)
 	if !h.still() {
 		t.Error("the water flows on after the pointer left")
@@ -257,9 +257,27 @@ func TestTheAtlasNeverFlowsWithReducedMotion(t *testing.T) {
 		t.Error("the water flows with reduced motion")
 	}
 	box := h.box()
-	h.tester.Move(box.X+box.W-6, box.Y+6)
+	h.tester.MoveTo(mui.Point{X: box.X + box.W - 6, Y: box.Y + 6})
 	h.advance(time.Second)
 	if !h.still() {
 		t.Error("the water flows under the pointer with reduced motion")
+	}
+}
+
+// The map and what installs are buttons to assistive technology, where a press on them opens something: mygo 1.0 does not
+// take them for buttons by what they do.
+func TestThePicturesThatReactAreButtonsToAssistiveTechnology(t *testing.T) {
+	activity := conveyorSpec(history())
+	activity.OnClick = func() {}
+	atlas := picture.AtlasSpec{ID: "atlas", Map: exampleMap(), Global: "Global", Description: "Map of this computer"}
+	d := draw(t, 1000, 700, false, true, func(k kit.Ctx) {
+		picture.Activity(k, activity)
+		picture.Atlas(k, atlas)
+	})
+	d.tester.Frame()
+	for _, name := range []string{activity.Description, atlas.Description} {
+		if _, ok := d.tester.AccessByRole(mui.RoleButton, name); !ok {
+			t.Errorf("%q is no button: %+v", name, d.tester.AccessAll())
+		}
 	}
 }

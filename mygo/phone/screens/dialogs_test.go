@@ -37,9 +37,9 @@ func inUbuntu(t *testing.T) (*pairDesktop, *Root, *ui.Tester) {
 	fd.inventories[envUbuntu] = envInventory("1.1.0", "ready", "rust")
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitFor(t, tt, "go")
-	envClick(t, tt, i18n.TextIn(i18n.English, "envSwitch"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "environmentSwitch"))
 	envClick(t, tt, "Ubuntu")
 	pairWaitFor(t, tt, "rust")
 	settle(tt)
@@ -54,18 +54,19 @@ func loseUbuntu(t *testing.T, fd *pairDesktop, root *Root, tt *ui.Tester) {
 	fd.environments = []remote.Environment{{ID: remote.LocalEnvironment, Kind: remote.EnvironmentLocal, Running: true}}
 	fd.mu.Unlock()
 	root.Service().Refresh()
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "envGone"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneEnvGone"))
 	settle(tt)
 }
 
 // pressDialog presses every button named name that a dialog still offers, as a person
 // who can, and reports whether there was one.
-func pressDialog(root *Root, tt *ui.Tester, name string) bool {
+func pressDialog(t testing.TB, root *Root, tt *ui.Tester, name string) bool {
+	t.Helper()
 	found := false
-	for _, n := range root.env.Reg.Nodes() {
-		if n.Role == kit.RoleButton && n.Name == name && n.Modal && n.Click != nil {
+	for _, n := range nodes(root, tt) {
+		if n.Role == kit.RoleButton && n.Name == name && n.Modal && n.Enabled && n.Visible() {
 			found = true
-			n.Click()
+			clickNode(t, tt, n)
 			settle(tt)
 			break
 		}
@@ -97,7 +98,7 @@ func TestAnUninstallAskedOfAGoneEnvironmentNeverReachesTheComputer(t *testing.T)
 	if root.env.HasDialog() {
 		t.Errorf("the dialog of the environment that is gone stays: %q", tt.Texts())
 	}
-	if pressDialog(root, tt, i18n.TextIn(i18n.English, "uninstall")) {
+	if pressDialog(t, root, tt, i18n.TextIn(i18n.English, "versionUninstall")) {
 		t.Errorf("the dialog still offers to uninstall: %q", tt.Texts())
 		waitAMoment(tt)
 	}
@@ -127,10 +128,7 @@ func TestEveryDialogClosesWithItsEnvironment(t *testing.T) {
 		},
 		"plugin source": func(r *Root) { r.pluginsOpenAdd(r.env) },
 		"add project":   func(r *Root) { r.openAddProject() },
-		"remove project": func(r *Root) {
-			r.confirmRemoveProject("/work/app")
-		},
-		"add tool": func(r *Root) { r.openAddTool("/work/app") },
+		"add tool":      func(r *Root) { r.openAddTool("/work/app") },
 		"link selected": func(r *Root) {
 			r.confirmLinkSelected(r.env, []systemPick{pick}, func() {})
 		},
@@ -143,7 +141,7 @@ func TestEveryDialogClosesWithItsEnvironment(t *testing.T) {
 		},
 		"install vfox": func(r *Root) { r.openInstallVfox(envUbuntu, false) },
 		"quit": func(r *Root) {
-			r.settingsConfirm(kit.Ctx{Env: r.env}, "set-quit", "quit", "Quit vfox+?", "", "Quit", true, r.settingsQuit)
+			r.settingsConfirm(kit.Ctx{Env: r.env}, "set-quit", "quit", msg("webQuitConfirmTitle"), msg("phoneWebQuitBody"), msg("webQuitAction"), true, r.settingsQuit)
 		},
 		"disconnect": func(r *Root) { r.phoneDisconnectDialog() },
 	}
@@ -169,7 +167,7 @@ func TestEveryDialogClosesWithItsEnvironment(t *testing.T) {
 		root.openEnvironments()
 		settle(tt)
 		loseUbuntu(t, fd, root, tt)
-		if !root.env.HasDialog() || !hasText(tt, i18n.TextIn(i18n.English, "envThisComputer")) {
+		if !root.env.HasDialog() || !hasText(tt, i18n.TextIn(i18n.English, "environmentLocal")) {
 			t.Errorf("the choice of the environment closes: %q", tt.Texts())
 		}
 	})
@@ -182,7 +180,7 @@ func TestADialogOfTheComputerPairedBeforeClosesAtANewPairing(t *testing.T) {
 	after := newPairDesktop(t)
 	root := pairSavedRoot(t, before.server.URL, before.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitFor(t, tt, "go")
 	root.sdkConfirmUninstall("go", "1.22.0")
 	root.OpenURL(after.deepLink())
@@ -195,7 +193,7 @@ func TestADialogOfTheComputerPairedBeforeClosesAtANewPairing(t *testing.T) {
 	if root.env.HasDialog() {
 		t.Errorf("a dialog stays after the pairing: %q", tt.Texts())
 	}
-	if pressDialog(root, tt, i18n.TextIn(i18n.English, "uninstall")) {
+	if pressDialog(t, root, tt, i18n.TextIn(i18n.English, "versionUninstall")) {
 		t.Errorf("the dialog of the computer before still offers to uninstall")
 		waitAMoment(tt)
 	}
@@ -209,7 +207,7 @@ func TestADialogClosesWithTheSession(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitFor(t, tt, "go")
 	root.sdkConfirmRemove("go")
 	settle(tt)
@@ -230,7 +228,7 @@ func TestARefusalOfAnotherPlaceIsOnlySaid(t *testing.T) {
 	fd := newPairDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitFor(t, tt, "go")
 	place := root.Service().Place()
 	place.Computer--

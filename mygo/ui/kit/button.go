@@ -15,6 +15,7 @@
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,8 +36,7 @@ const (
 
 // ButtonSpec describes a button.
 type ButtonSpec struct {
-	// ID identifies the button among its siblings between builds; needed where
-	// the buttons of a collection come and go.
+	// ID names the button for the automation of the end-to-end tests (Element.Key), as it is made.
 	ID string
 	// Kind is the style of the button.
 	Kind ButtonKind
@@ -51,8 +51,13 @@ type ButtonSpec struct {
 	// Danger makes a filled button the colour of errors, for destructive
 	// actions.
 	Danger bool
-	// Content overrides the colour of the content when its alpha is not zero.
-	Content ui.Color
+	// Content overrides the colour of the content when it is set.
+	Content Color
+}
+
+// ButtonValue is what Button takes: a ButtonSpec, which it reads once, or a function giving one, which it follows.
+type ButtonValue interface {
+	ButtonSpec | func() ButtonSpec
 }
 
 const (
@@ -66,7 +71,8 @@ const (
 )
 
 // colors are the colours of a style: container, content and border.
-func (b ButtonSpec) colors(cs *Palette) (container, content, border ui.Color) {
+func (b ButtonSpec) colors() (container, content, border Color) {
+	cs := &scheme
 	switch b.Kind {
 	case TonalButton:
 		container, content = cs.SecondaryContainer, cs.OnSecondaryContainer
@@ -80,7 +86,7 @@ func (b ButtonSpec) colors(cs *Palette) (container, content, border ui.Color) {
 			container, content = cs.Error, cs.OnError
 		}
 	}
-	if b.Content.A != 0 {
+	if b.Content.IsSet() {
 		content = b.Content
 	}
 	if b.Disabled {
@@ -96,10 +102,9 @@ func (b ButtonSpec) colors(cs *Palette) (container, content, border ui.Color) {
 }
 
 // ButtonWidth is the width in dp of a button that has the room for its label, as it is measured now: it follows the
-// language, the font and the text scale.
-func ButtonWidth(c Ctx, b ButtonSpec) float32 {
-	style := Type(LabelLarge)
-	text, _ := c.MeasureText(0, ui.Span{Text: b.Label, Size: style.Size * c.Env.Theme.TextScale, Weight: style.Weight})
+// language, the font and the text scale, which a binding that calls it follows.
+func ButtonWidth(k Ctx, b ButtonSpec) float32 {
+	text, _ := k.Measure(b.Label, Type(LabelLarge), k.TextScale(), 0)
 	width := 2*buttonPadding + text
 	if b.Icon != "" {
 		width += buttonIcon + buttonGap
@@ -109,33 +114,48 @@ func ButtonWidth(c Ctx, b ButtonSpec) float32 {
 
 // Button is a Material 3 Expressive button: round at rest, and squarer while it
 // is pressed (docs/en/dev/design-system.md#shape-morphing-on-interaction).
-func Button(c Ctx, b ButtonSpec) ui.Element {
-	container, content, border := b.colors(c.Colors())
-	el, in, node := press(c, pressSpec{
-		id: b.ID, role: RoleButton, name: b.Label, disabled: b.Disabled, onClick: b.OnClick,
+func Button[B ButtonValue](k Ctx, spec B) ui.Element {
+	b := follow[ButtonSpec](spec)
+	env := k.Env
+	color := func(pick func(container, content, border Color) Color) func() s.Color {
+		return func() s.Color { return pick(b().colors()).In(env.theme.Get()) }
+	}
+	content := color(func(_, content, _ Color) Color { return content })
+	el, in, en := press(k, pressSpec{
+		id: peek(b).ID, role: RoleButton,
+		name:     func() string { return b().Label },
+		disabled: func() bool { return b().Disabled },
+		onClick:  func() func() { return peek(b).OnClick },
 	})
-	pressed := el.AnimateTo("shape", Flag(in.pressed), c.Env.Theme.Motion.FastSpatial.Anim())
-	radius := Lerp(buttonHeight/2, CornerSmall, pressed)
+	pressed := k.Animate(func() float32 { return Flag(in.pressing()) }, FastSpatial)
+	radius := func() float32 { return Lerp(buttonHeight/2, CornerSmall, pressed.Get()) }
+	border := func() float32 {
+		if _, _, border := b().colors(); border.IsSet() {
+			return 1
+		}
+		return 0
+	}
 	// A button is never wider than what holds it: a label that has not the room, because the window is narrow, the text large or
 	// the font wide, goes on as many lines as it needs, and the button is as high as they are, with the padding that makes a line
 	// of it 40 dp high, the border included.
-	el.MinWidth(buttonMinWidth).MaxWidthPercent(100).PaddingX(buttonPadding).Gap(buttonGap).Radius(radius).Background(container).TextColor(content)
-	borderWidth := float32(0)
-	if border.A != 0 {
-		borderWidth = 1
+	el.Style(
+		s.MinWidth(buttonMinWidth), s.MaxWidth(s.Percent(100)), s.PaddingX(buttonPadding), s.Gap(buttonGap), s.Radius(radius),
+		s.Background(color(func(container, _, _ Color) Color { return container })), s.TextColor(content),
+		s.MinHeight(buttonHeight), s.PaddingY(func() float32 { return (buttonHeight - Type(LabelLarge).Line - 2*border()) / 2 }),
+		s.BorderWidth(border), s.BorderColor(color(func(_, _, border Color) Color { return border })),
+	)
+	paintPress(k, el, en, in, func() Radii { return Uniform(radius()) }, content)
+	contentInk := func() Color {
+		_, c, _ := b().colors()
+		return c
 	}
-	el.MinHeight(buttonHeight).PaddingY((buttonHeight - Type(LabelLarge).Line - 2*borderWidth) / 2)
-	if border.A != 0 {
-		el.Border(borderWidth, border)
-	}
-	paintPress(c, el, node, Uniform(radius), stateLayer(c, el, in), content, in.keyboard)
 	return el.Children(func() {
-		if b.Icon != "" {
-			Icon(c, b.Icon, buttonIcon, content, 0)
-		}
-		if b.Label != "" {
-			Label(c, b.Label, Type(LabelLarge), content, Breakable()).Shrink(1)
-		}
+		ui.Show(func() bool { return b().Icon != "" }, func() {
+			Icon(k, func() string { return b().Icon }, buttonIcon, contentInk, 0)
+		})
+		ui.Show(func() bool { return b().Label != "" }, func() {
+			Label(k, func() string { return b().Label }, Type(LabelLarge), contentInk, Breakable()).Style(s.Shrink(1))
+		})
 	})
 }
 
@@ -154,15 +174,19 @@ const (
 
 // IconButtonSpec describes an icon button.
 type IconButtonSpec struct {
-	// ID identifies the button among its siblings between builds.
+	// ID names the button for the automation of the end-to-end tests (Element.Key), as it is made.
 	ID string
 	// Kind is the style.
 	Kind IconButtonKind
 	// Icon is the icon.
 	Icon string
 	// Tooltip names the button, and shows when the pointer rests on it. It is
-	// the accessible name of the button.
+	// the accessible name of the button, unless Name says more.
 	Tooltip string
+	// Name is the accessible name of the button where it has to say more than the tooltip does: which of the rows that
+	// hold the same button it is of, as "Mark nodejs as read" and "Mark java as read" in the rows of a list whose tooltip
+	// is "Mark as read" in each. It is empty for the tooltip to be the name.
+	Name string
 	// OnClick runs when the button is clicked.
 	OnClick func()
 	// Disabled makes the button inert.
@@ -170,88 +194,122 @@ type IconButtonSpec struct {
 	// Selected tells that the button is a toggle that is on: its icon is
 	// filled.
 	Selected bool
-	// Color overrides the colour of the icon when its alpha is not zero.
-	Color ui.Color
-	// Size is the diameter of the container in dp; 40 by default. The
+	// Color overrides the colour of the icon when it is set.
+	Color Color
+	// Size is the diameter of the container in dp; 40 by default, as the button is made. The
 	// button takes at least 48 dp for the pointer.
 	Size float32
 	// Rotation turns the icon, in degrees: the chevron of a button that
 	// expands something.
 	Rotation float32
 	// Menu makes the button open a menu of entries below it, instead of
-	// running OnClick; MenuAlignEnd aligns the menu with the end of the button.
+	// running OnClick; MenuAlignEnd aligns the menu with the end of the button. Whether the button has a menu is read as it
+	// is made; the entries follow the spec.
 	Menu         []MenuItem
 	MenuAlignEnd bool
 }
 
-// IconButton is a button that shows only an icon. Its tooltip is its
-// accessible name.
-func IconButton(c Ctx, b IconButtonSpec) ui.Element {
-	cs := c.Colors()
-	container, content := ui.Transparent, cs.OnSurfaceVariant
+// IconButtonValue is what IconButton takes: an IconButtonSpec, which it reads once, or a function giving one, which it
+// follows.
+type IconButtonValue interface {
+	IconButtonSpec | func() IconButtonSpec
+}
+
+// colors are the colours of the container and of the icon.
+func (b IconButtonSpec) colors() (container, content Color) {
+	cs := &scheme
+	container, content = Fixed(s.Transparent), cs.OnSurfaceVariant
 	switch b.Kind {
 	case FilledIconButton:
 		container, content = cs.Primary, cs.OnPrimary
 	case TonalIconButton:
 		container, content = cs.SecondaryContainer, cs.OnSecondaryContainer
 	}
-	if b.Color.A != 0 {
+	if b.Color.IsSet() {
 		content = b.Color
 	}
 	if b.Disabled {
 		content = cs.OnSurface.Alpha(0.38)
-		if container.A != 0 {
+		if b.Kind != StandardIconButton {
 			container = cs.OnSurface.Alpha(0.12)
 		}
 	}
-	diameter := b.Size
+	return container, content
+}
+
+// IconButton is a button that shows only an icon. Its tooltip is its
+// accessible name.
+func IconButton[B IconButtonValue](k Ctx, spec B) ui.Element {
+	b := follow[IconButtonSpec](spec)
+	first := peek(b)
+	env := k.Env
+	diameter := first.Size
 	if diameter == 0 {
 		diameter = 40
 	}
 	box := max(48, diameter)
-	onClick := b.OnClick
-	var open *bool
-	if len(b.Menu) > 0 {
-		onClick = func() { *open = !*open }
+	var open *ui.Signal[bool]
+	onClick := func() func() { return peek(b).OnClick }
+	if len(first.Menu) > 0 {
+		open = ui.NewSignal(false)
+		onClick = func() func() { return func() { open.Set(!open.Peek()) } }
 	}
-	el, in, node := press(c, pressSpec{
-		id: b.ID, role: RoleButton, name: b.Tooltip, tooltip: b.Tooltip, selected: b.Selected,
-		disabled: b.Disabled, onClick: onClick,
+	el, in, en := press(k, pressSpec{
+		id: first.ID, role: RoleButton,
+		// An empty name is the tooltip, which press falls back to.
+		name:     func() string { return b().Name },
+		tooltip:  func() string { return b().Tooltip },
+		selected: func() bool { return b().Selected },
+		disabled: func() bool { return b().Disabled },
+		onClick:  onClick,
 	})
-	if len(b.Menu) > 0 {
-		open = menuToggle(el)
+	pressed := k.Animate(func() float32 { return Flag(in.pressing()) }, FastSpatial)
+	layer := k.Animate(in.layer, FastEffects)
+	radius := func() float32 { return Lerp(diameter/2, CornerMedium, pressed.Get()) }
+	container := func() s.Color {
+		c, _ := b().colors()
+		return c.In(env.theme.Get())
 	}
-	pressed := el.AnimateTo("shape", Flag(in.pressed), c.Env.Theme.Motion.FastSpatial.Anim())
-	radius := Lerp(diameter/2, CornerMedium, pressed)
-	layer := stateLayer(c, el, in)
-	el.Size(box, box).Shrink(0)
-	el.Draw(func(p *ui.Painter, r ui.Rect) {
-		node.Rect = r
-		disc := ui.Rect{X: r.X + (r.W-diameter)/2, Y: r.Y + (r.H-diameter)/2, W: diameter, H: diameter}
-		fillRRect(p, disc, Uniform(radius), container)
-		fillRRect(p, disc, Uniform(radius), content.Alpha(layer))
-	})
-	if in.keyboard {
-		el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			disc := ui.Rect{X: r.X + (r.W-diameter)/2 - 2, Y: r.Y + (r.H-diameter)/2 - 2, W: diameter + 4, H: diameter + 4}
-			strokeRRect(p, disc, Uniform(radius+2), 3, cs.Secondary)
-		})
+	content := func() Color {
+		_, c := b().colors()
+		return c
 	}
-	el.Children(func() {
-		icon := Icon(c, b.Icon, 24, content, Flag(b.Selected))
-		if b.Rotation != 0 {
-			icon.Rotate(b.Rotation)
+	// The ring of the keyboard focus is around the disc, not around the room that the button takes for the pointer.
+	el.Style(s.Width(box), s.Height(box), s.NoShrink(true)).FocusRing(false)
+	disc := func(r ui.Rect, grow float32) ui.Rect {
+		return ui.Rect{X: r.X + (r.W-diameter)/2 - grow, Y: r.Y + (r.H-diameter)/2 - grow, W: diameter + 2*grow, H: diameter + 2*grow}
+	}
+	paints(k, el, en, func(p *ui.Painter, r ui.Rect) {
+		radius := ui.Untrack(radius)
+		fillRRect(p, disc(r, 0), Uniform(radius), ui.Untrack(container))
+		fillRRect(p, disc(r, 0), Uniform(radius), k.Now(ui.Untrack(content)).Alpha(layer.Peek()))
+	}, func(p *ui.Painter, r ui.Rect) {
+		if el.FocusVisible() {
+			strokeRRect(p, disc(r, 2), Uniform(ui.Untrack(radius)+2), focusRingWidth, k.Now(scheme.Secondary))
 		}
 	})
+	ui.Effect(func() {
+		radius()
+		container()
+		content()
+		layer.Get()
+		in.keyboard()
+		el.Repaint()
+	})
+	el.Children(func() {
+		// The icon of a toggle that is on is filled.
+		iconOf(k, func() string { return b().Icon }, 24, content, nil, func() bool { return b().Selected }).
+			Style(s.Rotate(func() float32 { return b().Rotation }))
+	})
 	if open != nil {
-		Menu(c, el, open, b.Menu, MenuOptions{AlignEnd: b.MenuAlignEnd})
+		Menu(k, el, open, func() []MenuItem { return b().Menu }, MenuOptions{AlignEnd: first.MenuAlignEnd})
 	}
 	return el
 }
 
 // FABSpec describes a floating action button.
 type FABSpec struct {
-	// ID identifies the button among its siblings between builds.
+	// ID names the button for the automation of the end-to-end tests (Element.Key), as it is made.
 	ID string
 	// Icon is the icon.
 	Icon string
@@ -268,32 +326,44 @@ type FABSpec struct {
 	Disabled bool
 }
 
+// FABValue is what FAB takes: a FABSpec, which it reads once, or a function giving one, which it follows.
+type FABValue interface {
+	FABSpec | func() FABSpec
+}
+
 // FAB is a floating action button: a primary container with an icon, and a label
 // when it is extended.
-func FAB(c Ctx, b FABSpec) ui.Element {
-	cs := c.Colors()
-	tip := b.Tooltip
-	if b.Expansion < 0.5 && b.Label != "" {
-		tip = b.Label
-	}
-	el, in, node := press(c, pressSpec{
-		id: b.ID, role: RoleButton, name: b.Label, tooltip: tip, disabled: b.Disabled, onClick: b.OnClick,
+func FAB[B FABValue](k Ctx, spec B) ui.Element {
+	b := follow[FABSpec](spec)
+	cs := k.Colors()
+	el, in, en := press(k, pressSpec{
+		id: peek(b).ID, role: RoleButton,
+		name: func() string { return b().Label },
+		tooltip: func() string {
+			if f := b(); f.Expansion < 0.5 && f.Label != "" {
+				return f.Label
+			}
+			return b().Tooltip
+		},
+		disabled: func() bool { return b().Disabled },
+		onClick:  func() func() { return peek(b).OnClick },
 	})
-	expansion := clamp01(b.Expansion)
-	labelWidth, _ := c.MeasureText(0, ui.Span{Text: b.Label, Weight: Type(TitleSmall).Weight, Size: Type(TitleSmall).Size * c.Env.Theme.TextScale})
-	el.Height(56).PaddingX(16).Radius(CornerLarge).Background(cs.PrimaryContainer).TextColor(cs.OnPrimaryContainer)
-	el.Justify(ui.Start).Shrink(0)
-	Elevation(c, el, 1)
-	paintPress(c, el, node, Uniform(CornerLarge), stateLayer(c, el, in), cs.OnPrimaryContainer, in.keyboard)
+	expansion := func() float32 { return clamp01(b().Expansion) }
+	el.Style(s.Height(56), s.PaddingX(16), s.Radius(CornerLarge), k.Background(cs.PrimaryContainer), k.TextColor(cs.OnPrimaryContainer),
+		s.Justify(s.Start), s.NoShrink(true), k.Elevation(1))
+	paintPress(k, el, en, in, func() Radii { return Uniform(CornerLarge) }, k.Color(cs.OnPrimaryContainer))
 	return el.Children(func() {
-		Icon(c, b.Icon, 24, cs.OnPrimaryContainer, 0)
-		if b.Label != "" && expansion > 0 {
-			room := (labelWidth + 12 + 4) * expansion
-			ui.Box(c.Context).Width(room).Shrink(0).ClipX().Children(func() {
-				Line(c, b.Label, Type(TitleSmall), cs.OnPrimaryContainer).MarginStart(12).
-					Opacity(clamp01((expansion - 0.5) * 2)).Shrink(0).NoWrap()
+		Icon(k, func() string { return b().Icon }, 24, cs.OnPrimaryContainer, 0)
+		ui.Show(func() bool { return b().Label != "" && expansion() > 0 }, func() {
+			room := func() float32 {
+				label, _ := k.Measure(b().Label, Type(TitleSmall), k.TextScale(), 0)
+				return (label + 12 + 4) * expansion()
+			}
+			ui.Box().Style(s.Width(room), s.NoShrink(true), s.Overflow(s.ClipX)).Children(func() {
+				Line(k, func() string { return b().Label }, Type(TitleSmall), cs.OnPrimaryContainer).
+					Style(s.MarginStart(12), s.Opacity(func() float32 { return clamp01((expansion() - 0.5) * 2) }), s.NoShrink(true), s.NoWrap(true))
 			})
-		}
+		})
 	})
 }
 
@@ -307,18 +377,34 @@ type TagSpec struct {
 	Emphasized bool
 }
 
+// TagValue is what Tag takes: a TagSpec, which it reads once, or a function giving one, which it follows.
+type TagValue interface {
+	TagSpec | func() TagSpec
+}
+
 // Tag is a small label in a pill: the current version, a note such as LTS.
-func Tag(c Ctx, t TagSpec) ui.Element {
-	cs := c.Colors()
-	background, foreground := cs.SurfaceContainerHighest, cs.OnSurfaceVariant
-	if t.Emphasized {
-		background, foreground = cs.TertiaryContainer, cs.OnTertiaryContainer
+func Tag[T TagValue](k Ctx, spec T) ui.Element {
+	t := follow[TagSpec](spec)
+	colors := func() (background, foreground Color) {
+		cs := &scheme
+		if t().Emphasized {
+			return cs.TertiaryContainer, cs.OnTertiaryContainer
+		}
+		return cs.SurfaceContainerHighest, cs.OnSurfaceVariant
+	}
+	foreground := func() Color {
+		_, f := colors()
+		return f
 	}
 	// A tag is as wide as its label, and shrinks when the room is short, where the label goes on as many lines as it needs.
-	return Row(c).Padding(3, 10).Gap(4).Radius(CornerFull).Background(background).Shrink(1).MinWidth(0).Children(func() {
-		if t.Icon != "" {
-			Icon(c, t.Icon, 16, foreground, 1)
-		}
-		Label(c, t.Label, Type(LabelMedium), foreground, Breakable()).Shrink(1)
+	return ui.Row().Style(s.Padding(3, 10), s.Gap(4), s.Radius(CornerFull), s.Shrink(1), s.MinWidth(0),
+		s.Background(func() s.Color {
+			b, _ := colors()
+			return b.In(k.Env.theme.Get())
+		})).Children(func() {
+		ui.Show(func() bool { return t().Icon != "" }, func() {
+			Icon(k, func() string { return t().Icon }, 16, foreground, 1)
+		})
+		Label(k, func() string { return t().Label }, Type(LabelMedium), foreground, Breakable()).Style(s.Shrink(1))
 	})
 }

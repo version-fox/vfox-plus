@@ -45,6 +45,21 @@ describe("the style sheet", () => {
     expect(sizes.filter((size) => /\d(\.\d+)?px/.test(size.replace(/min\([^)]*rem[^)]*px\)/g, "")))).toEqual([]);
   });
 
+  // docs/en/dev/design-system.md#typography: the supporting text of a row, the lines under its title, is body medium, 14 in a
+  // line of 20, as the desktop draws it (kit.BodyMedium). The web interface drew it in 12, the size of a label: its census
+  // counted 15 small lines of four words or more on the page of the SDKs of the computer, where 3 may be.
+  it("has body medium for the supporting text of a row, as the desktop", () => {
+    const body = of(".t-body");
+    expect(body["font-size"]).toBe(".875rem");
+    expect(px(body["line-height"]) * 14).toBeCloseTo(20, 2);
+    expect(body["font-weight"]).toBe("400");
+    // The lines of rows that the sheet sizes itself, which take the size of body medium, or of code for a path or a key: the
+    // state of a task and what failed of it, and the state of an environment in the list that chooses one.
+    for (const selector of [".taskrow .muted", ".tasklog .failure", ".envlist .envstate", "code.path", "code.key"]) {
+      expect(of(selector)["font-size"], selector).toBeUndefined();
+    }
+  });
+
   // The cards of the plugins were at least 240 px wide whatever the text, so that larger text left them cramped, with their
   // lines cut short.
   it("makes a card as wide as its text asks, and never wider than the page", () => {
@@ -80,6 +95,27 @@ describe("the style sheet", () => {
   it("scrolls the list and its details on their own beside each other", () => {
     expect(of(PANES + ".app", SIDE_BY_SIDE)).toMatchObject({ height: "100dvh" });
     expect(of(PANES + ":is(.pane-list,.pane-detail)", SIDE_BY_SIDE).overflow).toBe("hidden auto");
+  });
+
+  // A transition of the visibility hides what opens until its first frame, in which a change of page that goes back cannot give it
+  // the focus: only what closes stays visible while it collapses.
+  it("shows the dock and the toolbar at once as they open, and keeps them visible while they close", () => {
+    for (const wrap of [".dockwrap", ".toolbarwrap"]) {
+      expect(of(wrap).transition, wrap).toContain("visibility");
+      expect(of(wrap + ".open").transition, wrap).toContain("grid-template-rows");
+      expect(of(wrap + ".open").transition, wrap).not.toContain("visibility");
+    }
+  });
+
+  // A name without a place to break, as of a folder, a host or a version that was linked, ran out of its row, its card or its
+  // state on a phone, and the page scrolled sideways: the titles of the states cut off its start.
+  it("breaks a long name rather than let it run out of its row, its card or its state", () => {
+    const holding = [".list .item .grow", ".pcard .lead .names", ".state h2", ".taskrow b", ".dialog h2", ".detailhead h2", ".envname"];
+    for (const selector of holding) {
+      expect(of(selector)["overflow-wrap"], selector).toBe("anywhere");
+    }
+    // The title of a state is centred in it, and no wider than it.
+    expect(of(".state h2")["max-width"]).toBe("100%");
   });
 
   it("scrolls a menu that is taller than its room, without scrolling the page behind", () => {

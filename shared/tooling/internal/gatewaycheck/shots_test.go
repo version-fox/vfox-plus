@@ -23,11 +23,17 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/chromedp/chromedp"
+
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 func TestTheShotsNeedTheProgramTheDirectoryAndTheApplication(t *testing.T) {
@@ -104,6 +110,7 @@ func tab(t *testing.T) *pages {
 	if err != nil {
 		t.Skip("no Chrome to drive: set CHROME_BIN")
 	}
+	ownTemporaryDirectory(t)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(shotsPage))
@@ -111,9 +118,88 @@ func tab(t *testing.T) *pages {
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
-	page, closeBrowser := openBrowser(ctx, binary)
+	// The tests open pages of their own, on computers (CI, containers) that may not let Chrome have its sandbox.
+	page, closeBrowser := openBrowser(ctx, &interrupt.Cleanups{}, binary, true)
 	t.Cleanup(closeBrowser)
 	return &pages{tab: page, base: server.URL, dir: t.TempDir(), wait: 300 * time.Millisecond}
+}
+
+// The browser of the pictures takes the certificate of the gateway, which nobody signed, and goes without its sandbox
+// only where it is asked to or cannot have it. A fake Chrome says what it was started with, and fails to start.
+func TestTheBrowserOfThePicturesTakesTheCertificateOfTheGatewayAndKeepsItsSandboxUnlessAsked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake browser is a shell script")
+	}
+	for _, noSandbox := range []bool{false, true} {
+		directory := t.TempDir()
+		binary, arguments := filepath.Join(directory, "chrome"), filepath.Join(directory, "arguments.txt")
+		script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + arguments + "'\nexit 3\n"
+		if err := os.WriteFile(binary, []byte(script), 0o755); err != nil { //nolint:gosec // A script of the test.
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		page, closeBrowser := openBrowser(ctx, &interrupt.Cleanups{}, binary, noSandbox)
+		err := chromedp.Do(page)
+		closeBrowser()
+		cancel()
+		if err == nil {
+			t.Fatal("a Chrome that fails to start was started")
+		}
+		content, err := os.ReadFile(arguments) //nolint:gosec // A file of this test.
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := strings.Split(strings.TrimSpace(string(content)), "\n")
+		if !slices.Contains(started, "--ignore-certificate-errors") {
+			t.Errorf("--no-sandbox %v: Chrome was started with %q, want --ignore-certificate-errors", noSandbox, started)
+		}
+		if noSandbox && !slices.Contains(started, "--no-sandbox") {
+			t.Errorf("--no-sandbox: Chrome was started with %q, want --no-sandbox", started)
+		}
+	}
+}
+
+// ownTemporaryDirectory gives the browser of a test a temporary directory of the test's own, which the test removes, and
+// returns it: what the browser leaves there, as a download of the updater of its components that it had begun, does not
+// stay. The name is short, because Chrome makes a socket below it, whose path may not be longer than about 100 bytes.
+func ownTemporaryDirectory(t *testing.T) string {
+	t.Helper()
+	temporary, err := os.MkdirTemp("", "gc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(temporary) })
+	t.Setenv("TMPDIR", temporary)
+	return temporary
+}
+
+// The browser of the pictures and of web-check closes as a person closes it (chrome.Close), and so it leaves neither its
+// profile nor the directory of its singleton socket in the temporary directory: killed, as it was, it left that one.
+func TestTheBrowserOfThePicturesLeavesNothingInTheTemporaryDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the temporary directory is TMP there")
+	}
+	binary, err := chrome.Find("")
+	if err != nil {
+		t.Skip("no Chrome to drive: set CHROME_BIN")
+	}
+	temporary := ownTemporaryDirectory(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	page, closeBrowser := openBrowser(ctx, &interrupt.Cleanups{}, binary, true)
+	err = chromedp.Do(page, chromedp.Navigate("about:blank"))
+	closeBrowser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// (A download that the updater of its components had begun can stay either way, as
+	// com.google.Chrome.chrome_chrome_url_fetcher_.*.)
+	for _, pattern := range []string{"chromedp-runner*", filepath.Join("com.google.Chrome.*", "SingletonSocket")} {
+		left, err := filepath.Glob(filepath.Join(temporary, pattern))
+		if err != nil || len(left) != 0 {
+			t.Errorf("the browser left %v in the temporary directory (%v)", left, err)
+		}
+	}
 }
 
 func TestThePicturesAreAsHighAsThePageAndItsMargin(t *testing.T) {
@@ -227,11 +313,49 @@ func TestAStepFillsAFieldAndPressesAButton(t *testing.T) {
 	}
 }
 
+// The browser is paired by the button of the page of the pairing link, as a person pairs it: opening the link shows the page,
+// and the button posts the link from the page itself, which the gateway takes from no other site.
+func TestTheButtonOfThePageOfAPairingLinkPostsTheLinkFromThePage(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.URL.Path+" "+r.Header.Get("Sec-Fetch-Site"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch {
+		case r.URL.Path == "/auth/connect/abc" && r.Method == http.MethodPost:
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+		case r.URL.Path == "/auth/connect/abc":
+			_, _ = w.Write([]byte(`<!doctype html><html lang="en"><title>Pair this browser?</title><body data-page="connect">` +
+				`<form method="post" action="/auth/connect/abc"><button class="btn primary" type="submit">Pair this browser</button></form>` +
+				`<a class="btn outline" href="/">Cancel</a></body></html>`))
+		default:
+			_, _ = w.Write([]byte(`<!doctype html><html lang="en"><title>home</title><body data-page="home" data-state="unpaired"><input id="link"></body></html>`))
+		}
+	}))
+	t.Cleanup(server.Close)
+	p := tab(t)
+	p.base = server.URL
+	p.wait = 10 * time.Second
+	if err := p.run(
+		p.visit("/auth/connect/abc"), p.until("the page of the link", is("connect", "")),
+		p.press(pairButton), p.until("the page of the gateway", is("home", "unpaired")),
+	); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Contains(asked, "GET /auth/connect/abc none") || !slices.Contains(asked, "POST /auth/connect/abc same-origin") {
+		t.Errorf("the gateway was asked %q, want the page of the link and then its button, from the page", asked)
+	}
+}
+
 func TestAStepChoosesTheLanguageThatThePageKeeps(t *testing.T) {
 	p := tab(t)
 	if err := p.run(
 		p.visit("/"), p.until("the page", `!!document.getElementById("link")`),
-		p.language("zh"), p.reload(), p.until("the page, loaded again", `localStorage.getItem("vfox-plus-lang") === "zh"`),
+		p.language("zh"), p.reload(), p.until("the page, loaded again", `document.cookie.split("; ").includes("vfox-plus-gateway-language=zh") && localStorage.getItem("vfox-plus-lang") === null`),
 	); err != nil {
 		t.Fatal(err)
 	}

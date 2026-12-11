@@ -185,3 +185,133 @@ func TestTheTasksComeWithTheComputerTheyAreOf(t *testing.T) {
 		t.Errorf("the tasks after a disconnection are of computer %d, was %d", gone, next)
 	}
 }
+
+// A call that an action makes for a place, the computer and the environment that the phone showed when it
+// started, goes there or nowhere: once the phone shows another environment or another computer, or none, it is
+// refused before anything is sent, also where the other place would take the call.
+func TestACallForAPlaceIsRefusedOnceThePhoneShowsAnother(t *testing.T) {
+	d := twoEnvironments(t)
+	svc := paired(t, d)
+	ctx := t.Context()
+	here := svc.Place()
+	install := remote.TaskRequest{Operation: remote.RequestInstall, Sdk: "nodejs", Version: "20.19.0"}
+	links := []remote.LinkedInstall{{Version: "1.23.4", Path: "/usr/local/go"}}
+	inDistribution := "/api/environments/" + outdatedBox + "/tasks"
+
+	// Where the phone shows the place, the calls are those that StartTask and AddAndLink make.
+	if _, err := svc.StartTaskAt(ctx, here, install); err != nil {
+		t.Fatalf("StartTaskAt: %v", err)
+	}
+	if _, err := svc.AddAndLinkAt(ctx, here, "golang", links); err != nil {
+		t.Fatalf("AddAndLinkAt: %v", err)
+	}
+	if got := d.linkedPlugins(); len(got) != 1 || got[0].path != "/api/tasks" {
+		t.Errorf("the computer was asked to add %+v", got)
+	}
+
+	// Another environment: nothing is sent to it, nor to the computer.
+	svc.SelectEnvironment(outdatedBox)
+	_, taskErr := svc.StartTaskAt(ctx, here, install)
+	_, linkErr := svc.AddAndLinkAt(ctx, here, "golang", links)
+	for name, err := range map[string]error{"a task": taskErr, "an addition": linkErr} {
+		if !errors.Is(err, ErrPlaceChanged) || KindOf(err) != KindPlaceChanged {
+			t.Errorf("%s of the computer, while the phone shows a distribution: %v, want ErrPlaceChanged", name, err)
+		}
+	}
+	if n := d.countOf(http.MethodPost, inDistribution); n != 0 {
+		t.Errorf("%d requests went to the distribution that the call was not made for", n)
+	}
+	if n := d.countOf(http.MethodPost, "/api/tasks"); n != 2 {
+		t.Errorf("%d requests went to the computer, want the two that were made while it was shown", n)
+	}
+
+	// The place of the distribution is where its own calls go, and the place of before, shown again, is the place again.
+	there := svc.Place()
+	if _, err := svc.StartTaskAt(ctx, there, install); err != nil {
+		t.Fatalf("StartTaskAt in the distribution: %v", err)
+	}
+	if n := d.countOf(http.MethodPost, inDistribution); n != 1 {
+		t.Errorf("%d requests went to the distribution, want its own call", n)
+	}
+	svc.SelectEnvironment(remote.LocalEnvironment)
+	if _, err := svc.StartTaskAt(ctx, here, install); err != nil {
+		t.Errorf("a call for the computer, shown again: %v", err)
+	}
+	if _, err := svc.StartTaskAt(ctx, there, install); !errors.Is(err, ErrPlaceChanged) {
+		t.Errorf("a call for the distribution, while the computer is shown: %v, want ErrPlaceChanged", err)
+	}
+
+	// Another computer, as a new pairing is, and none, as a disconnection leaves.
+	pairedWith(t, svc, d)
+	if _, err := svc.StartTaskAt(ctx, here, install); !errors.Is(err, ErrPlaceChanged) {
+		t.Errorf("a call for the computer before a new pairing: %v, want ErrPlaceChanged", err)
+	}
+	if err := svc.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.StartTaskAt(ctx, here, install); KindOf(err) != KindUnpaired {
+		t.Errorf("a call of a phone that is paired with none: %v, want it to be unpaired", err)
+	}
+}
+
+// A call that waits for the computer is not moved by a person who switches meanwhile: it goes where it was made,
+// and the calls of the same action that follow are refused, which is what the links of a selection are.
+func TestACallThatWaitsStaysWhereItWasMadeAndTheNextOnesAreRefused(t *testing.T) {
+	d := twoEnvironments(t)
+	svc := paired(t, d)
+	here := svc.Place()
+	install := remote.TaskRequest{Operation: remote.RequestInstall, Sdk: "nodejs", Version: "20.19.0"}
+	release := d.hold(http.MethodPost, "/api/tasks")
+	first := make(chan error, 1)
+	go func() {
+		_, err := svc.StartTaskAt(t.Context(), here, install)
+		first <- err
+	}()
+	waitFor(t, "the first call to arrive", func() bool { return d.countOf(http.MethodPost, "/api/tasks") == 1 })
+	svc.SelectEnvironment(outdatedBox)
+	release()
+	if err := <-first; err != nil {
+		t.Fatalf("the call that was on its way: %v", err)
+	}
+	if _, err := svc.StartTaskAt(t.Context(), here, install); !errors.Is(err, ErrPlaceChanged) {
+		t.Errorf("the next call of the action: %v, want ErrPlaceChanged", err)
+	}
+	if n := d.countOf(http.MethodPost, "/api/environments/"+outdatedBox+"/tasks"); n != 0 {
+		t.Errorf("%d requests went to the distribution that was switched to", n)
+	}
+	if n := d.countOf(http.MethodPost, "/api/tasks"); n != 1 {
+		t.Errorf("%d requests went to the computer, want the one that was on its way", n)
+	}
+}
+
+// Installing what a project misses is one call for the folder of a project of an environment, which the button of
+// its page makes for the place where the person pressed it: once the phone shows another environment or another
+// computer, nothing is sent, where the folder would be another one, or none.
+func TestInstallingWhatAProjectMissesGoesToThePlaceWhereItWasAskedFor(t *testing.T) {
+	d := twoEnvironments(t)
+	svc := paired(t, d)
+	ctx := t.Context()
+	here := svc.Place()
+	tasks, err := svc.InstallProjectAt(ctx, here, "/work/app")
+	if err != nil {
+		t.Fatalf("InstallProjectAt: %v", err)
+	}
+	if len(tasks) != 1 || tasks[0].Sdk != "golang" || tasks[0].Version != "1.27.0" {
+		t.Errorf("the installation queued %+v", tasks)
+	}
+	svc.SelectEnvironment(outdatedBox)
+	if _, err := svc.InstallProjectAt(ctx, here, "/work/app"); !errors.Is(err, ErrPlaceChanged) {
+		t.Errorf("an installation for the computer, while the phone shows a distribution: %v, want ErrPlaceChanged", err)
+	}
+	svc.SelectEnvironment(remote.LocalEnvironment)
+	pairedWith(t, svc, d)
+	if _, err := svc.InstallProjectAt(ctx, here, "/work/app"); !errors.Is(err, ErrPlaceChanged) {
+		t.Errorf("an installation for the computer before a new pairing: %v, want ErrPlaceChanged", err)
+	}
+	if n := d.countOf(http.MethodPost, "/api/environments/"+outdatedBox+"/projects/install"); n != 0 {
+		t.Errorf("%d installations went to the distribution that the call was not made for", n)
+	}
+	if n := d.countOf(http.MethodPost, "/api/projects/install"); n != 1 {
+		t.Errorf("%d installations went to the computer, want the one that was made while it was shown", n)
+	}
+}

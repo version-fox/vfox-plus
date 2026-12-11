@@ -6,10 +6,10 @@ vfox-plus built with [mygo](https://github.com/egoist/mygo), the desktop
 application framework for Go, and its **native user interface** (package `ui`):
 no web view, no HTML, no JavaScript. mygo draws the window itself, from elements
 that are laid out with flexbox and painted with its own renderer, and opens it
-through GTK 3 without a C compiler: it calls GTK, GLib, Pango and Cairo through
+through GTK 4 without a C compiler: it calls GTK, GLib, Pango and Cairo through
 [purego](https://github.com/ebitengine/purego), so that the application is one
 Go executable of about 24 MB that is linked to the C library alone and loads
-GTK 3 when it starts. mygo has no widgets that look like Material 3 Expressive;
+GTK 4 when it starts. mygo has no widgets that look like Material 3 Expressive;
 everything above its elements and its headless widgets is written for this
 project, in Go:
 
@@ -37,13 +37,16 @@ toolkit, and the parsers pass the [fixtures](../../../shared/fixtures/README.md)
 
 ## Requirements
 
-- Go (pinned in [`versions.env`](../../../mygo/versions.env)); mygo needs Go 1.27.
+- Go, the version that the `go` line of [`go.mod`](../../../mygo/go.mod) asks for, which CI and the
+  containers have; mygo needs Go 1.27.
 
-- At run time GTK 3, fontconfig and a font, and vfox 1.1.0 or later:
+- At run time GTK 4.14 or later, fontconfig and a font, and vfox 1.1.0 or later:
 
   ```sh
-  sudo apt install libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk
+  sudo apt install libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk
   ```
+
+  No driver of a GPU: without one, mygo draws on the processor (see [Limits](#limits)).
 
 - A C compiler only for the race detector of the unit tests (`go test -race`
   needs cgo); the application is built without one.
@@ -69,10 +72,10 @@ go -C ../shared/tooling build -o ~/.local/bin/vfxtool ./cmd/vfxtool
 | Cross-compile for Windows | `vfxtool build --goos windows --goarch amd64\|arm64 build/vfox-plus.exe` |
 | Run | `vfxtool build build/vfox-plus && build/vfox-plus` |
 | Format check (CI fails on a difference) | `golangci-lint fmt --diff` |
-| Lint (CI fails on any finding) | `golangci-lint run` and `golangci-lint run --build-tags e2e` |
-| Unit tests | `CGO_ENABLED=1 go test -race -coverprofile=coverage.out ./...` |
+| Lint (CI fails on any finding) | `golangci-lint run` and `golangci-lint run --build-tags e2e`, and `go vet ./...` |
+| Unit tests, as CI runs them: with the race detector, but for the packages that start no goroutine, and half an hour for each of the two runs | `../shared/scripts/test-mygo.sh` (it writes `coverage.out`; flags such as `-run` or `-count=1` go to both runs) |
 | Census of the screens (the unit tests skip it under `-race`) | `go test ./ui -run TestTheScreensAreWithinTheBudgets` |
-| Coverage gates | `vfxtool coverage coverage.out 85` |
+| Coverage gates | `vfxtool coverage coverage.out` |
 | `.deb`, `.tar.gz`, `.msix`, `.msixbundle` | see [Packaging](#packaging) |
 
 `vfxtool prepare` cuts the SVGs of the icons of [`shared/icons.json`](../../../shared/icons.json)
@@ -94,15 +97,15 @@ interface, and about 17 to 24 MB, depending on the system.
 `vfxtool sandbox` runs the checks of CI, the
 end-to-end tests and the packaging in throw-away Docker containers. It needs
 nothing but Docker and changes nothing on your machine: the image brings Go,
-golangci-lint, GTK 3, Xvfb and vfox (it extends the shared base image, see
+golangci-lint, GTK 4, Xvfb and vfox (it extends the shared base image, see
 [`shared/sandbox`](../../../shared/sandbox)), sees the repository read-only, and keeps
 the Go module and build caches in Docker volumes.
 
 | Command | What it does |
 | --- | --- |
-| `vfxtool sandbox check` | Formatting, golangci-lint (also with the end-to-end tag), `go vet`, the unit tests with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates |
-| `vfxtool sandbox e2e` | The end-to-end scenarios, against the fixtures and against the real vfox |
-| `vfxtool sandbox package` | Release build with a smoke test, `.deb` and `.tar.gz` (and the `.deb` for arm64) checked by lintian, the unsigned `.msix` and `.msixbundle` checked by `validate-msix`, then an installation into a clean Ubuntu 26.04 container |
+| `vfxtool sandbox check` | Formatting, golangci-lint (also with the end-to-end tag), `go vet`, the unit tests with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates; and the checks of vfxtool: `gofmt`, `go vet`, its tests, and its build and `go vet` for Windows |
+| `vfxtool sandbox e2e` | The end-to-end scenarios of CI: against the fixtures (`fake`, `python`, and `plugins`, the plugins of the profiles), against the real vfox (`real`), and the icon in the tray against the stand-in for its host (`tray`) |
+| `vfxtool sandbox package` | Release build with a smoke test, `.deb` and `.tar.gz` (and the `.deb` for arm64, whose architecture `dpkg-deb` checks) checked by lintian, the unsigned `.msix` and `.msixbundle` with the inputs of `vfxtool sign-msix` checked by `validate-msix --self-sign`, then an installation into a clean Ubuntu 26.04 container |
 | `vfxtool sandbox measure` | The memory use on the Home page and with the versions of Node.js listed |
 | `vfxtool sandbox screenshots` | Screenshots of every page, of Java, Flutter and the options of Node.js, and of the settings of other devices (the question that allows them, the code that pairs a phone) |
 | `vfxtool sandbox census <group>` | One group of the census of the screens, in the fonts of the container: `census`, `widest`, `sweep-wide` or `sweep-rest`. CI runs each group in a job of its own (a pull request takes a part of them: [Auditing the interface](contributing.md#auditing-the-interface)) |
@@ -118,8 +121,18 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
 ## Tests
 
 - **Unit tests** cover `core`, `state`, the colour scheme and the shapes. The
-  gates are 85 % of the statements of `core` and `state` together and 75 % of
-  those of `ui`, which the tests of its components and pages bring to about 90 %.
+  gates are 88 % of the statements of `core` and `state` together and 75 % of
+  those of `ui`, which the tests of its components and pages bring to about 90 %,
+  and, for the code that other devices reach, 86 % of `pair`, 93 % of `gateway` and
+  89 % of `phone`. A gate is what the unit tests of CI covered of its code when it was
+  last set, less about three points, rounded down: 91.6 % of `core` and `state`,
+  89.9 % of `pair`, 96.5 % of `gateway` and 92.1 % of `phone` (2026-12-07), so that a
+  change that leaves its code untested fails, and one that adds a little does not. The
+  floors are in [`shared/tooling/internal/coverage`](../../../shared/tooling/internal/coverage/coverage.go): a
+  minimum on the command line asks for more of `core` and `state`, and not for less. A gate fails as well when the
+  profile has no statements of one of its areas (`core` and `state` each count), as when a
+  package has moved to another directory: nothing was measured, and what nothing
+  measured is not covered. `vfxtool coverage` prints the number of statements of every area.
   The parsers run against **every** case in
   [`shared/fixtures`](../../../shared/fixtures/README.md).
 - **Component and page tests** run mygo's views without a window, with its
@@ -131,6 +144,14 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   settings, the compact layout and the missing vfox. Set
   `VFOX_PLUS_SNAPSHOTS=<directory>` to have the tests write PNGs of the pages
   there.
+- **The rules of mygo's signals** are checked twice. Every test that makes a `ui.Tester`
+  ends by checking that the view read no signal outside a binding, wrote none in a body,
+  a binding or an effect, made no effect that follows nothing, and changed no store
+  outside its `Update` (`Untracked`, `OwnedWrites`, `StaticEffects` and `StoreWrites` of
+  the tester); and `go tool mygo vet` looks for the same mistakes in the code of every
+  package of the module, in the job `lint` of CI and the task `check` of the sandbox. The
+  CLI of mygo is a tool of the module (the `tool` directive of `mygo/go.mod`), so it is
+  the mygo that the application is built with.
 - **The census** ([`ui/census_test.go`](../../../mygo/ui/census_test.go)) draws every
   screen in five windows, from 1280 dp wide to the 360 dp that is the narrowest the
   application opens in, and fails when one is over a [budget of the design
@@ -145,7 +166,7 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   plain `go run generate.go`, no Node.js required.
 - **End-to-end scenarios** drive the built application from outside, the way
   assistive technology does. `vfxtool build --e2e` builds it with the tag `e2e`, which links the
-  [automation plugin](https://github.com/egoist/mygo/blob/v0.11.1/docs/plugins/automation.md) of
+  [automation plugin](https://github.com/egoist/mygo/blob/v1.0.0-beta.10/docs/plugins/automation.md) of
   mygo ([`automation_e2e.go`](../../../mygo/automation_e2e.go)): when `MYGO_AUTOMATION` names a Unix
   socket, the application listens on it and answers requests to list the elements of its window
   (the ones it gives screen readers, with the keys that the components set), to press them, to
@@ -183,10 +204,17 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
     vfxtool gnome-session vfxtool e2e-run tray-gnome /usr/local/bin/vfox-plus-e2e
   ```
 
+  `vfxtool gnome-session` runs in a container only, and refuses a computer: as root it takes away
+  `/run/systemd/seats` and `/run/systemd/sessions`, where systemd-logind keeps the login sessions, and
+  in the session it sets the extensions of GNOME of its user. A process is in a container when it has the file that Docker
+  (`/.dockerenv`) or Podman (`/run/.containerenv`) makes, or the variable `container`, which systemd-nspawn, LXC and
+  Podman set; `--in-container` says that it is in one that leaves none of these.
+
   The Docker image of the gateway ([The gateway](architecture.md#the-gateway)) is checked against the
   application by `vfxtool gateway-check`. It starts the end-to-end build with other devices allowed, runs the image as a container with a volume of its own (or the program, with `--binary`, which
   listens on port 8080 of the machine), and does what a person does at a browser: it pairs the browser with the
-  link in the log of the gateway, pastes a link of the application, compares the fingerprint and uses the
+  link in the log of the gateway, by the button of the page that the link opens, after it has seen that a browser
+  that only looks at the link pairs nothing, pastes a link of the application, compares the fingerprint and uses the
   application through the gateway (its page, its API, its events, a task). It reads the pages of the gateway by
   what their body says of them (`data-page`, `data-state`) and not by their words, which are English or Chinese
   as the browser asks, and by their fingerprints and alerts as a person reads them. It stops the container with
@@ -199,13 +227,38 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
     vfxtool gateway-check --image vfox-plus-gateway build/vfox-plus-e2e
   ```
 
-  The Dockerfile has the Go version and checksums of `mygo/versions.env` as the defaults of its build
-  arguments, and the job fails when they differ. Its build stage runs on the platform of the host,
-  linux/amd64 or linux/arm64, and cross-compiles for that of the image, so that an arm64 host builds it
-  without emulation (the `gateway-arm64` job builds and starts it on one) and `docker buildx build
-  --platform linux/amd64,linux/arm64` builds both. Where the Ubuntu archive or the Go proxy is slow, the build
-  arguments `UBUNTU_MIRROR` (a mirror of the archive of the host: of ubuntu-ports on arm64) and `GOPROXY`
-  say where else to get them from.
+  The container runs with `--rm`, so Docker removes it, and its exit code, once it has stopped: the check reads the
+  code, which has to be 0, with `docker wait`, asked for before `docker stop`. What a run made is removed when it ends
+  or fails, and also when it is interrupted: a Ctrl-C (SIGINT) or a SIGTERM ends the application, also one that is
+  still starting, removes its sandbox, the container, the gateway program and the volume
+  `vfox-plus-gateway-check-<pid>`, and ends the command with the status 130 or 143, also where its output goes through
+  a pipe to a program that the Ctrl-C ends too, as `tee`. A second Ctrl-C ends it at once.
+  `web-check` and `gateway-shots` do the same, and close their headless Chrome as a person does, so that it leaves
+  nothing in the temporary directory; `vfxtool smoke-test` ends the application and the virtual display with its bus
+  daemon.
+
+  The same job drives the web interface, which the unit tests of `mygo/web` drive on a fake DOM only, in the
+  headless Chrome of the runner, with `vfxtool web-check`. It starts the end-to-end build with other devices allowed,
+  on the machine of every official plugin of the fake vfox, and the program of the gateway, and is the person at
+  the browser again: it pairs on the pages of the gateway, installs a version of Node.js, answers the request of an
+  installation with the page of HTML of a proxy and reads what the page says of it, takes the census of the pages
+  in five windows, in both languages and both colour schemes, held to [the budgets of the design
+  system](design-system.md#budgets), and makes the gateway forget the application from another tab, after which the
+  page has to go where the browser pairs again. An error in the console of the browser fails it, but for the failed
+  requests that a step causes on purpose ([Auditing the interface](contributing.md#auditing-the-interface)):
+
+  ```sh
+  go -C mygo build -o build/vfox-plus-gateway ./cmd/vfox-plus-gateway
+  xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+    vfxtool web-check --binary build/vfox-plus-gateway --output build/web-check build/vfox-plus-e2e
+  ```
+
+  The Dockerfile builds the program in the official image of the Go that `mygo/go.mod` asks for, named by
+  its digest, which Dependabot raises; a test of vfxtool keeps the two in step. Its build stage runs on the
+  platform of the host, linux/amd64 or linux/arm64, and cross-compiles for that of the image, so that an
+  arm64 host builds it without emulation (the `gateway-arm64` job builds and starts it on one) and `docker
+  buildx build --platform linux/amd64,linux/arm64` builds both. Where the Go proxy is slow, the build
+  argument `GOPROXY` says where else to get the modules from.
 
   `vfxtool gateway-shots` walks the same way with a headless Chrome in the place of the person, and keeps what it
   shows at each step: the pictures of the pages of the gateway for the user guide, each in English and in
@@ -221,53 +274,88 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   exercise the real components, the state, process spawning, streaming, cancellation (a group of processes ends with `SIGTERM`),
   the settings file and vfox itself. `vfxtool measure` and `vfxtool screenshots` start the application
   the same way (see [How it is measured](memory.md#how-it-is-measured) and
-  [Screenshots](contributing.md#screenshots)). The build keeps the inspector of the native user
+  [Screenshots](contributing.md#screenshots)). A Ctrl-C or a SIGTERM that interrupts one of the three ends the
+  application and removes its sandbox, also while it starts, and the command exits with the status 130 or 143.
+  `vfxtool measure-lightweight`, which starts the application in a home directory of its own, does the same.
+  The build keeps the inspector of the native user
   interface, which the plugin needs and the release build leaves out; it is about 0.4 MB larger.
 
 ## How the user interface works
 
-mygo calls a function of the state, the view, for every frame that something
-changed in, and the view builds the elements of the window again: containers
-(`ui.Row`, `ui.Column`, `ui.Scroll`, `ui.List`), text, and the widgets without a
+mygo makes the view of a window once: the elements of the window, containers
+(`ui.Row`, `ui.Column`, `ui.ScrollView`, `ui.List`), text, and the widgets without a
 look that handle the pointer, the keyboard and the focus (`ui.ButtonBase`,
 `ui.SwitchBase`, `ui.TextInputBase`, `ui.PopoverBase`, `ui.DialogBase`,
-`ui.TooltipBase`, `ui.ToastViewportBase`). What persists between frames is kept
-by mygo under the identity of an element (its place among its siblings, or a
-key). [`ui/kit`](../../../mygo/ui/kit) gives these the look of Material 3 Expressive, and the
-pages are built from its components.
+`ui.TooltipBase`, `ui.ToastViewportBase`). What they show is bound to the state of
+the application, which the views read from stores and signals (`ui.Store`,
+`ui.Signal`): a property given a function, a signal, a memo or what a store selects
+follows it, only what reads what changed runs again, and `ui.Show`, `ui.For` and
+`ui.Dynamic` make and take away the parts that come and go. [`ui/kit`](../../../mygo/ui/kit)
+gives these widgets the look of Material 3 Expressive, and the pages are made of its
+components.
 
-- **Components** are functions of a `kit.Ctx` (mygo's context and the
-  environment of the window) that build their elements in place and return the
-  outermost one, which the caller places with the element methods
-  (`Grow`, `Margin`, `Width`, …): `kit.Button(k, kit.ButtonSpec{…})`. Their
-  actions are callbacks that mygo runs after the frame was built.
+- **The state** of the desktop is in the models of `state.Workspace`, which tell of
+  their changes through listeners, on any goroutine. A window mirrors them in stores
+  ([`ui/mirror.go`](../../../mygo/ui/mirror.go)): the settings, the server for other
+  devices, the environments, the tasks, and for each environment its vfox, its SDKs,
+  its registry, its configuration, its health, its shells, the SDKs of its machine and
+  its projects. A change is read again on the main thread, once however many come
+  before it, and reconciled into the stores by the keys of what they hold, so that only
+  the views of what changed run again; each task has its own entry, which its progress
+  and its output update alone. The mirror goes with its window, and a window that opens
+  again makes a new one from the state as it is.
+- **The language** is a signal that every text reads (`App.T`), set from the settings
+  or, where they follow the system, from its locale and from the display languages that
+  mygo tells once the application is ready; a text says itself again where it is, and
+  the toolkit is told the language after the frame that shows it. Goroutines say their
+  messages in the language as it is (`App.say`).
+- **Components** are functions of a `kit.Ctx` (the environment of the window)
+  that make their elements once, where they are called, and return the outermost
+  one, which the caller may style further. A component takes its spec as a value,
+  which it reads once, `kit.Button(k, kit.ButtonSpec{…})`, or as a function, which
+  it follows, `kit.Button(k, func() kit.ButtonSpec {…})`: what the function reads
+  changes the button in place (the package documentation of `ui/kit` says how).
+  Their actions are handlers that mygo runs between frames.
 - **Motion** is a damped spring per animated value, with the spatial and effects
   springs of the Material 3 Expressive motion scheme
-  ([`motion.go`](../../../mygo/ui/kit/motion.go)), given to mygo's `AnimateTo`: exact
-  solutions that keep their velocity when the target changes, drawn only while
-  they move, so the window is idle when nothing changes. The animation setting says
+  ([`motion.go`](../../../mygo/ui/kit/motion.go)), given to mygo's animated values
+  (`ui.Animated`, through `Ctx.Animate`), and stepped by the pictures of the overview
+  as they paint (`Spring.Step`): exact solutions that keep their velocity when the
+  target changes, drawn only while they move, so the window is idle when nothing
+  changes. The animation setting says
   whether they move: as the desktop asks (by default), always, or never (see
   [the design system](design-system.md#motion)). In every setting the views have no
   element transitions, whose children are drawn in layers that cost memory (see
   [memory](memory.md#motion-and-memory)): pages change at once. The loading indicator
-  and the wavy progress are drawn in the painter without building the view again, and
-  stop while nothing moves (`Theme.Still`).
+  and the wavy progress are drawn by the painter frame by frame, and stop while nothing
+  moves (`Theme.Still`).
 - **Overlays** — menus, tooltips, dialogs and snack bars — are mygo's popovers,
   tooltips, dialogs and toasts, which take care of the focus, Escape and the press
   outside; the kit styles them.
 - **Lists** are virtual: only the rows in view are built, their heights are
   remembered, and a jump of thousands of pixels costs the same as a step. The
-  version list of Node.js has 877 entries.
-- **The registry** ([`registry.go`](../../../mygo/ui/kit/registry.go)) is a flat list of the
-  nodes the components of a build registered: role, name, state, the list item or
-  dialog they are in, and what a click or an input does. The tests of the components
-  and the pages use it to find and operate widgets; it is not an accessibility tree
+  version list of Node.js has 877 entries. mygo measures a row at the width that what
+  it holds fits in and lays it out as wide as the list, so each row holds what it
+  shows in a column as wide as the list, which it is measured at
+  ([`parts.go`](../../../mygo/ui/parts.go), `listWidth`). A List gives what holds it
+  no width of its own: a dialog that holds one has the width of its content at its
+  widest (`kit.DialogContentWidth`), or holds a column instead where its rows are few.
+- **The registry** ([`registry.go`](../../../mygo/ui/kit/registry.go)) lists the widgets
+  that the components register as they are made, where a test asks for it
+  (`Registry.CollectText`): role, name, state, the list item or dialog they are in.
+  `Registry.Snapshot` paints a frame and gives them as the window shows them, where
+  they are drawn, which the census of the screens measures; the tests find and operate
+  the widgets through mygo's Tester, as a person does. It is not an accessibility tree
   (mygo gives screen readers its own, which the end-to-end scenarios read, see
   [Limits](#limits)).
 - **Colours** are generated at run time from the seed colour or the accent
   colour of the desktop with the Material colour utilities
   ([`ui/mcu`](../../../mygo/ui/mcu), tonal spot 2021). mygo's
-  own widgets (text fields, scroll bars, tooltips) follow them through its theme.
+  own widgets (text fields, scroll bars, tooltips) follow them through its theme. Where
+  the settings leave light or dark to the desktop, the window has a light and a dark
+  theme, and mygo shows the one of the appearance of the desktop as it changes
+  (`kit.Env.SetThemes`); the size of text and the wish for less motion of the desktop
+  are read from mygo's preferences of the window.
 - **Shapes** — the avatars, the swatches, the loading
   indicator — are the polygons and morphs of Material 3 Expressive, drawn as
   paths ([`ui/shapes`](../../../mygo/ui/shapes)).
@@ -293,14 +381,19 @@ GTK), so that it matches the desktop entry. The licenses of the Go modules, of
 the Go standard library, of the ports and of the icons are installed as
 `/usr/share/doc/vfox-plus/THIRD-PARTY-LICENSES` and shown in the
 application ([`NOTICE.txt`](../../../mygo/NOTICE.txt) holds the notices of the ports; the rest
-is collected by `vfxtool golicenses`, which fails on a license that is not
-compatible with the Apache License 2.0).
+is collected by `vfxtool golicenses` for every build that ships, the Windows packages and
+the phone app among them, and it fails on a license that is not compatible with the Apache
+License 2.0: see [Dependencies](architecture.md#dependencies)). The phone app shows the
+same file in its settings ([Licenses](packaging-android.md#licenses)).
 
-The package depends on GTK 3 (which brings GLib, Pango, Cairo and the rest of
-what mygo loads), fontconfig and a font (`fonts-ubuntu` or `fonts-noto-core`),
-and recommends `fonts-noto-cjk` for Chinese, a desktop portal and `xdg-utils` for
-links. The list is the `Depends` of `vfxtool runtask` (`shared/tooling/internal/runtask`), and CI
-installs the package into a clean Ubuntu container to prove that it is complete.
+The package depends on GTK 4.14 or later, the first that mygo runs on (`libgtk-4-1`, which
+brings GLib, Pango, Cairo and the rest of what mygo loads), fontconfig and a font
+(`fonts-ubuntu` or `fonts-noto-core`), and recommends `fonts-noto-cjk` for Chinese, a desktop
+portal, `xdg-utils` for links, and `at-spi2-core`, the accessibility bus that GTK 4 speaks to
+for screen readers. It depends on no WebKitGTK, which mygo loads only for a window that shows a
+web page, and on no driver of a GPU (see [Limits](#limits)). The list is the `Depends` of
+`vfxtool runtask` (`shared/tooling/internal/runtask`), and CI installs the package into a clean
+Ubuntu container to prove that it is complete.
 
 On Windows 11, `vfxtool build-msix` packages cross-compiled executables
 (`vfxtool build --goos windows --goarch amd64|arm64`) as
@@ -324,45 +417,61 @@ take up to 1 MB of PSS).
 
 | State | RSS | PSS |
 | --- | ---: | ---: |
-| Home page | 77 MB | 65 MB |
-| Versions of Node.js listed | 76 MB | 62 MB |
+| Home page | 62 MB | 56 MB |
+| Versions of Node.js listed | 45 MB | 40 MB |
 
-mygo draws with the processor, and the application keeps GTK from loading
-OpenGL: a GDK that opens its OpenGL connection maps Mesa, and with the software
-driver of Mesa its compiler LLVM, which is more than the application takes (the
-same build took about 78 MB of PSS on the Home page when GDK did, and about
-43 MB when it did not, with every other setting equal). An interface this size
+mygo draws with the processor, and has GTK draw with Cairo and leave OpenGL and
+Vulkan alone: a GDK that opens an OpenGL or a Vulkan connection maps a driver of
+Mesa, and with the software drivers of Mesa their compiler LLVM, which is more
+than the application takes (with mygo 0.11.1 and GTK 3, the same build took about
+78 MB of PSS on the Home page when GDK opened OpenGL, and about 43 MB when it did
+not, with every other setting equal). An interface this size
 does not need the GPU, and the memory does not depend on the driver of the
-machine. What is left is mostly the executable with the locale data it embeds,
-the heap of Go, and GTK with the C libraries it loads. The Home page is read
-while the water of its map still flows; the list of versions reads 3 MB less with
-its 877 versions, because only the rows in view are built
-([memory](memory.md#results)).
+machine. What is left is mostly the heap of Go, GTK with the C libraries it loads,
+and the pages of the executable (with the locale data it embeds) and of the libraries
+that the frames run: the application takes the other pages of its files out of its
+mappings once its window has started up ([memory](memory.md#the-pages-that-a-start-ran-once)),
+and they stay in the page cache of the system. The Home page is read
+while the water of its map still flows; the list of versions reads 16 MB less with
+its 877 versions, as its frames rest and the application gives back what they left
+in the heaps of Go and of C. mygo 0.11.1 with GTK 3, which maps its files whole, read
+65 and 62 MB of PSS the same way ([memory](memory.md#results)), and mygo 1.0 read 98 and
+83 before it gave back the heap of C while drawing and unmapped the pages of its files.
 
 ## Limits
 
-- **OpenGL is off on purpose.** mygo draws on the GPU with OpenGL where it runs
-  on one, which loads Mesa, and with the software driver of Mesa the compiler
-  LLVM: GDK opens its OpenGL connection when the display opens, and that alone
-  maps some 35 MB of PSS. The pages of vfox+ draw on the CPU in a fraction of a
-  millisecond, so the application sets `MYGO_GPU=0` and `GDK_GL=disable` before it
-  starts GTK, unless `MYGO_GPU` is set (`MYGO_GPU=1` draws with OpenGL). A window that is resized is the frame that costs most on the
-  CPU; a machine of today draws it within a frame.
+- **The GPU is off on purpose.** mygo draws with Vulkan where there is a GPU, and
+  has GTK composite with Vulkan too, which loads the Vulkan driver of the GPU (mygo
+  0.11 drew with OpenGL, and GDK's OpenGL connection alone mapped some 35 MB of PSS).
+  The pages of vfox+ draw on the CPU in a fraction of a millisecond, so the
+  application sets `MYGO_GPU=0` before it starts GTK, unless `MYGO_GPU` is set: mygo
+  then draws on the CPU, has GTK draw with Cairo and turns GDK's OpenGL and Vulkan
+  off (`GDK_DISABLE=gl,vulkan`), so that no driver of the GPU loads. With `MYGO_GPU`
+  set to anything else, mygo draws with Vulkan on a GPU, and `MYGO_GPU=1` has it draw
+  with Vulkan even without one, on Mesa's lavapipe. Without a GPU, as on the runners
+  of CI and in the sandbox, it draws on the CPU unless `MYGO_GPU=1`. A window that is
+  resized is the frame that costs most on the CPU; a machine of today draws it within
+  a frame.
 - **The title bar is the desktop's.** GTK draws the title bar (client-side on
   GNOME's Wayland session, the window manager's on X11) in the style of the
   desktop; mygo can hand the title bar to the application, which this implementation
   does not use yet.
-- **Scaling** is the one of GTK 3: whole numbers, from `GDK_SCALE` or the
-  desktop, and the text scale of the desktop.
-- **mygo is young** (v0.11.1 at the time of writing, with a changing API): the
+- **Scaling** is the one of GTK 4: in fractions where the desktop scales so (the
+  fractional scales of Wayland), else whole numbers from `GDK_SCALE` or the desktop,
+  and the text scale of the desktop.
+- **mygo is young** (v1.0.0-beta.10 at the time of writing, with a changing API): the
   version is pinned in [`go.mod`](../../../mygo/go.mod), and the pages follow what that
   version offers.
-- **Accessibility** goes through mygo's ATK objects, which GTK bridges to AT-SPI,
-  so that Orca reads the window. The end-to-end scenarios read the same elements
+- **Accessibility** goes through GTK 4's `GtkAccessible`: mygo gives GTK the
+  elements of the window, and GTK speaks AT-SPI for them over the accessibility bus
+  of `at-spi2-core`, so that Orca reads the window. GTK 4 gives elements that are not
+  widgets no AT-SPI actions, editable text, selection or tables, so a screen reader
+  reads everything, but presses, focuses and types only through the keyboard. The
+  end-to-end scenarios read the same elements
   through the automation plugin, which is why the components name theirs (the
   tooltip of an icon button is its name; the row of a task says its status). mygo's
   screen reader support has not been tried with Orca here.
-- **Input methods** are the ones of GTK 3 (IBus, Fcitx, the Wayland text input).
+- **Input methods** are the ones of GTK 4 (IBus, Fcitx, the Wayland text input).
 - **Linux on x86-64 is the platform that is run and tested in full.** mygo has its own backends
   for Windows and macOS, and the application compiles for them and for Linux on
   arm64 (`vfxtool build --goos windows --goarch amd64` and the like). Windows runs the
@@ -372,7 +481,9 @@ its 877 versions, because only the rows in view are built
   the screens is taken on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in CI too
   (the job `census`): what the text
   engine and the fonts of a platform do to a layout is for a machine of that platform to say. `core` is
-  portable: process termination (a group of processes with `SIGTERM`, then `SIGKILL`, on Unix; a job on Windows), `PATH`
+  portable: process termination (a group of processes with `SIGTERM`, then `SIGKILL`, on Unix; a job on Windows), a process that
+  ends with the application however that ends (`StartBound`: the parent death signal on Linux, a job that ends its processes
+  with its last handle on Windows, nothing on macOS), `PATH`
   splitting (`:` vs `;`), vfox lookup (`vfox` vs `vfox.exe` with Windows fallback
   directories) and the settings location (`~/.config` vs `%APPDATA%`) follow the
   platform.

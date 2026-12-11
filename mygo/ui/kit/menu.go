@@ -15,6 +15,9 @@
 package kit
 
 import (
+	"slices"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,68 +47,148 @@ type MenuOptions struct {
 	MatchWidth bool
 }
 
-// menuToggle is the state of the menu of an element: whether it is open.
-func menuToggle(el ui.Element) *bool {
-	return ui.Local(el, "menu", func() bool { return false })
-}
+// menuEdge is the room that a menu leaves between itself and the edge of the window, in dp: a panel that is wider or taller
+// than the window, or that a font makes taller, stays within its edge, and what it holds beyond the room on its side scrolls.
+const menuEdge = 8
 
-// Menu shows the entries below the anchor while open is true. Build it right
-// after the anchor, in the same parent: a press outside the menu, or Escape,
-// closes it, and so does choosing an entry.
-func Menu(c Ctx, anchor ui.Element, open *bool, items []MenuItem, o MenuOptions) {
-	cs := c.Colors()
-	ui.PopoverBase(c.Context, anchor, open, func(panel ui.Element) {
-		reg := c.Env.Reg
-		reg.SetModal(true)
-		defer reg.SetModal(false)
-		minWidth := float32(112)
-		originX := float32(0)
-		if o.MatchWidth {
-			minWidth = max(minWidth, anchor.Bounds().W)
+// Menu shows the entries below the anchor while open is true: a press outside the menu, or Escape, closes it, and so does
+// choosing an entry. The entries are made as the menu opens, from what items gives then; while it is open, each says the
+// label of the item at its place, and does what that item does, as items gives them, so that a menu that is open as the
+// language changes says its entries in the new one. Where items gives more or fewer of them, as an item that comes once
+// what it needs has loaded, the entries are made again: an entry would stand for another item than the one that it was
+// made as.
+func Menu(k Ctx, anchor ui.Element, open *ui.Signal[bool], items func() []MenuItem, o MenuOptions) {
+	cs := k.Colors()
+	place := ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4, EdgeMargin: menuEdge}
+	originX := float32(0)
+	if o.AlignEnd {
+		place.Align, originX = s.End, 1
+	}
+	// How the menu comes and goes: what makes the menu outlives it, and it shrinks as it goes.
+	pop := newPop(k, 0.8, DefaultSpatial, false)
+	ui.Watch(open.Get, func(opened, was bool) {
+		if was && !opened {
+			pop.out()
 		}
-		// The panel goes on the side of the anchor that has more room, and is no taller than that room: what it holds beyond it
-		// scrolls, where it went down the window and past it, and the entries below the edge could not be pressed.
-		_, windowHeight := c.Size()
-		bounds := anchor.Bounds()
-		room := max(windowHeight-(bounds.Y+bounds.H), bounds.Y) - 4 - menuEdge
-		panel.Padding(8, 0).Radius(CornerLarge).Background(cs.SurfaceContainer).
-			MinWidth(minWidth).MaxWidth(max(minWidth, 280)).MaxHeight(max(room, menuLeast)).FocusGroup(ui.Vertical).
-			// A panel that is wider or taller than the window, or that a font makes taller, stays within its edge: at 200 % in 360 by
-			// 480 dp a menu of the Macs went 18 dp below the window (the toolkit of 0.9 places a panel by its size as it was laid out,
-			// and a panel that it would not fit below the anchor is not always taken above it).
-			AttachEdgeMargin(menuEdge)
-		if o.AlignEnd {
-			panel.AttachTo(anchor, ui.AnchorBottomRight, ui.AnchorTopRight).Margin(4, 0, 0, 0)
-			originX = 1
-		} else {
-			panel.Margin(4, 0, 0, 0)
-		}
-		if reg.CollectText {
-			// Where the menu is what the census asks of it: it is in the window.
-			menu := reg.Add(Node{Role: RoleMenu, Enabled: true, Modal: true})
-			panel.Draw(func(_ *ui.Painter, r ui.Rect) { menu.Rect = r })
-		}
-		Elevation(c, panel, 3)
-		popIn(c, panel, 0.8, originX, 0, c.Env.Theme.Motion.DefaultSpatial)
-		panel.Children(func() {
-			ui.Scroll(c.Context).Shrink(1).Children(func() {
-				focused := false
-				for _, item := range items {
-					first := !focused && !item.Disabled && (item.Selected || !hasSelected(items))
-					focused = focused || first
-					menuItem(c, open, item, first)
-				}
-			})
-		})
 	})
+	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		minWidth := func() float32 {
+			if o.MatchWidth {
+				return max(112, anchor.Size().Get().Width)
+			}
+			return 112
+		}
+		panel.Style(s.Padding(8, 0), s.Radius(CornerLarge), k.Background(cs.SurfaceContainer),
+			s.MinWidth(minWidth), s.MaxWidth(func() float32 { return max(minWidth(), 280) }), k.Elevation(3))
+		panel.FocusGroup(ui.Vertical)
+		// Where the menu is is what the census asks of it: it is in the window.
+		en := k.register(panel, Node{Role: RoleMenu, Enabled: true, Modal: true}, liveNode{})
+		if en != nil {
+			en.opens = scopeOf{modal: true}
+		}
+		paints(k, panel, en, func(*ui.Painter, ui.Rect) { k.Env.PaintsAgain() }, nil)
+		pop.in(panel, originX, 0)
+		now := ui.NewMemoFunc(items, nil)
+		// The entries keep their elements, and the focus that one has, as the items change (entryIDs).
+		var identity entryIDs
+		ids := ui.NewMemoFunc(func() []int { return identity.of(now.Get()) }, slices.Equal)
+		ui.ScrollView().Style(s.Shrink(1)).Children(func() {
+			// The entry that takes the focus as the menu opens, the one chosen or else the first that can be: entries that
+			// come as it is open leave the focus where it is.
+			first, opening := -1, true
+			if i := focusIndex(ui.Untrack(now.Get)); i >= 0 {
+				first = ui.Untrack(ids.Get)[i]
+			}
+			// The elements of the entries, and the entry that had the focus last, to hand it on as that entry goes.
+			elements, focused := map[int]ui.Element{}, -1
+			ui.For(ids.Get, func(id int) int { return id }, func(id int) {
+				// The item of the entry as it is, and as it was last where the list has it no more.
+				var item MenuItem
+				at := func(items []MenuItem, ids []int) {
+					if i := slices.Index(ids, id); i >= 0 && i < len(items) {
+						item = items[i]
+					}
+				}
+				at(ui.Untrack(now.Get), ui.Untrack(ids.Get))
+				live := func() MenuItem {
+					at(now.Get(), ids.Get())
+					return item
+				}
+				el := menuItem(k, open, ui.Untrack(live), live, opening && id == first)
+				elements[id] = el
+				ui.Effect(func() {
+					if el.Focused() {
+						focused = id
+					}
+				})
+				// An element that goes has lost the focus by then, which the effect saw it have.
+				ui.OnCleanup(func() {
+					delete(elements, id)
+					if focused != id || !open.Peek() {
+						return
+					}
+					for _, other := range ui.Untrack(ids.Get) {
+						if next, ok := elements[other]; ok {
+							next.Focus()
+							return
+						}
+					}
+				})
+			})
+			opening = false
+		})
+	}, place)
 }
 
-// menuEdge is the room that a menu leaves between itself and the edge of the window, and menuLeast the least height that it has, in
-// dp: three entries.
-const (
-	menuEdge  = 8
-	menuLeast = 144
-)
+// entryIDs tells the entries of a menu that is open apart as its items change: as many items as before are the same
+// entries at their places, which say other labels, as in another language, and where there are more or fewer, the entry of a
+// label stays that of the label, and the others are new.
+type entryIDs struct {
+	labels []string
+	ids    []int
+	next   int
+}
+
+// of gives the entry of each of items.
+func (e *entryIDs) of(items []MenuItem) []int {
+	ids := make([]int, len(items))
+	used := make([]bool, len(e.ids))
+	for i, item := range items {
+		ids[i] = -1
+		if len(items) == len(e.ids) {
+			ids[i] = e.ids[i]
+			continue
+		}
+		for j, label := range e.labels {
+			if !used[j] && label == item.Label {
+				ids[i], used[j] = e.ids[j], true
+				break
+			}
+		}
+	}
+	labels := make([]string, len(items))
+	for i, item := range items {
+		labels[i] = item.Label
+		if ids[i] < 0 {
+			ids[i] = e.next
+			e.next++
+		}
+	}
+	e.labels, e.ids = labels, ids
+	return slices.Clone(ids)
+}
+
+// focusIndex is the item that takes the focus as a menu opens: the one that is chosen, or else the first that is not
+// disabled, and -1 where all are.
+func focusIndex(items []MenuItem) int {
+	selected := hasSelected(items)
+	for i, item := range items {
+		if !item.Disabled && (item.Selected || !selected) {
+			return i
+		}
+	}
+	return -1
+}
 
 func hasSelected(items []MenuItem) bool {
 	for _, item := range items {
@@ -116,8 +199,9 @@ func hasSelected(items []MenuItem) bool {
 	return false
 }
 
-func menuItem(c Ctx, open *bool, item MenuItem, focus bool) {
-	cs := c.Colors()
+// menuItem is an entry of a menu, made as item is, which says the label of live and does what live does.
+func menuItem(k Ctx, open *ui.Signal[bool], item MenuItem, live func() MenuItem, focus bool) ui.Element {
+	cs := k.Colors()
 	foreground, iconColor := cs.OnSurface, cs.OnSurfaceVariant
 	if item.Selected {
 		foreground, iconColor = cs.OnSecondaryContainer, cs.OnSecondaryContainer
@@ -129,30 +213,36 @@ func menuItem(c Ctx, open *bool, item MenuItem, focus bool) {
 		foreground = cs.OnSurface.Alpha(0.38)
 		iconColor = foreground
 	}
-	el, in, node := press(c, pressSpec{
-		id: item.Label, role: RoleMenuItem, name: item.Label, disabled: item.Disabled,
-		onClick: func() {
-			*open = false
-			if item.OnClick != nil {
-				item.OnClick()
+	el, in, en := press(k, pressSpec{
+		id: item.Label, role: RoleMenuItem,
+		name:     func() string { return live().Label },
+		disabled: func() bool { return live().Disabled },
+		onClick: func() func() {
+			return func() {
+				run := peek(live).OnClick
+				open.Set(false)
+				if run != nil {
+					run()
+				}
 			}
 		},
 	})
 	// An entry is 48 dp high, and as high as its lines need where the text is larger, or longer than the menu is wide.
-	el.MinHeight(48).PaddingX(12).PaddingY(4).Gap(12).Justify(ui.Start).TextColor(foreground)
+	el.Style(s.MinHeight(48), s.PaddingX(12), s.PaddingY(4), s.Gap(12), s.Justify(s.Start), k.TextColor(foreground))
 	if item.Selected {
-		el.Background(cs.SecondaryContainer)
+		el.Style(k.Background(cs.SecondaryContainer))
 	}
 	if focus {
 		el.AutoFocus()
 	}
-	paintPress(c, el, node, Radii{}, stateLayer(c, el, in), foreground, in.keyboard)
+	paintPress(k, el, en, in, func() Radii { return Radii{} }, k.Color(foreground))
 	el.Children(func() {
 		if item.Icon != "" {
-			Icon(c, item.Icon, 24, iconColor, 0)
+			Icon(k, item.Icon, 24, iconColor, 0)
 		}
-		Label(c, item.Label, Type(BodyLarge), foreground, Breakable()).Grow(1).Shrink(1)
+		Label(k, func() string { return live().Label }, Type(BodyLarge), foreground, Breakable()).Style(s.Grow(1), s.Shrink(1))
 	})
+	return el
 }
 
 // Choice is an entry of a dropdown.
@@ -165,7 +255,7 @@ type Choice struct {
 
 // DropdownSpec describes a dropdown.
 type DropdownSpec struct {
-	// ID identifies the dropdown among its siblings between builds.
+	// ID names the dropdown for the automation of the end-to-end tests (Element.Key), as it is made.
 	ID string
 	// Value is the value of the chosen entry; none is chosen when no entry has
 	// it.
@@ -178,62 +268,84 @@ type DropdownSpec struct {
 	Disabled bool
 	// Width is the width in dp; 240 by default.
 	Width float32
-	// Color is the colour of the field when its alpha is not zero, the highest surface
+	// Color is the colour of the field when it is set, the highest surface
 	// container otherwise: a field on a card of that colour needs another one to show.
-	Color ui.Color
+	Color Color
+}
+
+// DropdownValue is what Dropdown takes: a DropdownSpec, which it reads once, or a function giving one, which it follows.
+type DropdownValue interface {
+	DropdownSpec | func() DropdownSpec
+}
+
+// label is the label of the chosen entry.
+func (d DropdownSpec) label() string {
+	for _, choice := range d.Choices {
+		if choice.Value == d.Value {
+			return choice.Label
+		}
+	}
+	return ""
 }
 
 // Dropdown is a filled field that shows the chosen entry and opens a menu of all
 // of them.
-func Dropdown(c Ctx, d DropdownSpec) ui.Element {
-	cs := c.Colors()
-	label := ""
-	items := make([]MenuItem, len(d.Choices))
-	for i, choice := range d.Choices {
-		if choice.Value == d.Value {
-			label = choice.Label
-		}
-		value := choice.Value
-		items[i] = MenuItem{Label: choice.Label, Selected: value == d.Value, OnClick: func() {
-			if d.OnSelect != nil && value != d.Value {
-				d.OnSelect(value)
-			}
-		}}
-	}
-	var open *bool
-	el, in, node := press(c, pressSpec{
-		id: d.ID, role: RoleButton, name: label, disabled: d.Disabled || d.OnSelect == nil,
-		onClick: func() {
-			if open != nil {
-				*open = !*open
-			}
-		},
+func Dropdown[D DropdownValue](k Ctx, spec D) ui.Element {
+	d := follow[DropdownSpec](spec)
+	cs := k.Colors()
+	open := ui.NewSignal(false)
+	el, in, en := press(k, pressSpec{
+		id: peek(d).ID, role: RoleButton,
+		name:     func() string { return d().label() },
+		disabled: func() bool { return d().Disabled || d().OnSelect == nil },
+		onClick:  func() func() { return func() { open.Set(!open.Peek()) } },
 	})
-	open = menuToggle(el)
-	width := d.Width
-	if width == 0 {
-		width = 240
+	content := func() Color {
+		if d().Disabled {
+			return cs.OnSurface.Alpha(0.38)
+		}
+		return cs.OnSurface
 	}
-	content := cs.OnSurface
-	if d.Disabled {
-		content = cs.OnSurface.Alpha(0.38)
-	}
-	turn := el.AnimateTo("turn", Flag(*open), c.Env.Theme.Motion.FastSpatial.Anim())
-	field := cs.SurfaceContainerHighest
-	if d.Color.A != 0 {
-		field = d.Color
+	turn := k.Animate(func() float32 { return 180 * Flag(open.Get()) }, FastSpatial)
+	field := func() s.Color {
+		if c := d().Color; c.IsSet() {
+			return c.In(k.Env.theme.Get())
+		}
+		return cs.SurfaceContainerHighest.In(k.Env.theme.Get())
 	}
 	// The field is 56 dp high, and as high as its label needs when the label goes on more lines than one, or the text is larger.
-	el.Width(width).MinHeight(56).PaddingX(16).PaddingY(4).Gap(8).Justify(ui.Start).Radius(CornerMedium).
-		Background(field).TextColor(content)
-	if *open || in.keyboard {
-		el.Border(2, cs.Primary)
-	}
-	paintPress(c, el, node, Uniform(CornerMedium), stateLayer(c, el, in), content, false)
+	el.Style(s.Width(func() float32 {
+		if w := d().Width; w != 0 {
+			return w
+		}
+		return 240
+	}), s.MinHeight(56), s.PaddingX(16), s.PaddingY(4), s.Gap(8), s.Justify(s.Start), s.Radius(CornerMedium),
+		s.Background(field), s.TextColor(func() s.Color { return content().In(k.Env.theme.Get()) }),
+		s.BorderWidth(func() float32 {
+			if open.Get() || in.keyboard() {
+				return 2
+			}
+			return 0
+		}), k.BorderColor(cs.Primary))
+	// The border of the focus is the ring of the field.
+	el.FocusRing(false)
+	paintPress(k, el, en, in, func() Radii { return Uniform(CornerMedium) }, func() s.Color { return content().In(k.Env.theme.Get()) })
 	el.Children(func() {
-		Label(c, label, Type(BodyLarge), content, Breakable()).Grow(1).Shrink(1)
-		Icon(c, "expandMore", 24, cs.OnSurfaceVariant, 0).Rotate(180 * turn)
+		Label(k, func() string { return d().label() }, Type(BodyLarge), content, Breakable()).Style(s.Grow(1), s.Shrink(1))
+		Icon(k, "expandMore", 24, cs.OnSurfaceVariant, 0).Style(ui.LivePose(ui.AnimatedPose{Rotate: turn}))
 	})
-	Menu(c, el, open, items, MenuOptions{MatchWidth: true})
+	Menu(k, el, open, func() []MenuItem {
+		spec := d()
+		items := make([]MenuItem, len(spec.Choices))
+		for i, choice := range spec.Choices {
+			value := choice.Value
+			items[i] = MenuItem{Label: choice.Label, Selected: value == spec.Value, OnClick: func() {
+				if now := peek(d); now.OnSelect != nil && value != now.Value {
+					now.OnSelect(value)
+				}
+			}}
+		}
+		return items
+	}, MenuOptions{MatchWidth: true})
 	return el
 }

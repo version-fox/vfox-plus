@@ -15,7 +15,11 @@
 package runtask
 
 import (
+	"io/fs"
 	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -78,7 +82,8 @@ func TestTesterHead(t *testing.T) {
 func TestDependsComplete(t *testing.T) {
 	// The installation test checks these against ldd on Ubuntu 26.04; the
 	// constant must stay a comma-separated list with the fonts alternative.
-	for _, dep := range []string{"libc6", "libgtk-3-0t64", "fonts-ubuntu | fonts-noto-core"} {
+	// mygo 1.0 loads GTK 4 and refuses one older than 4.14.
+	for _, dep := range []string{"libc6", "libgtk-4-1 (>= 4.14)", "fonts-ubuntu | fonts-noto-core"} {
 		found := false
 		for _, part := range splitList(Depends) {
 			if part == dep {
@@ -91,6 +96,17 @@ func TestDependsComplete(t *testing.T) {
 	}
 	if Recommends == "" {
 		t.Error("Recommends must not be empty")
+	}
+	// GTK 3, which mygo 0.11 loaded, and WebKitGTK, which the desktop never loads (it shows no web page), are not
+	// what the application needs.
+	for _, old := range []string{"libgtk-3", "webkit"} {
+		if strings.Contains(Depends, old) || strings.Contains(Recommends, old) {
+			t.Errorf("Depends %q or Recommends %q names %s, which the application does not load", Depends, Recommends, old)
+		}
+	}
+	// GTK 4 speaks to the accessibility bus itself, which no other package that the application depends on brings in.
+	if !slices.Contains(splitList(Recommends), "at-spi2-core") {
+		t.Errorf("Recommends %q misses at-spi2-core, the accessibility bus that screen readers reach the window through", Recommends)
 	}
 	// The icon in the tray needs no library of its own: the application speaks the protocol of the
 	// panels over the session bus, so neither list names a library for it.
@@ -116,4 +132,39 @@ func splitList(s string) []string {
 		}
 	}
 	return parts
+}
+
+// The tests of the tooling read files of the repository by their path from its root (repositoryFile, readRepository),
+// and the sandbox runs them in its copy of the repository: the copy holds each of them, as a checkout of CI does.
+// Before, it left out opencode.jsonc, and the test of the rules of OpenCode failed in the sandbox only. This test sees
+// the paths that a test writes out; readRepository checks the others, such as a path in a list, when it reads them
+// (Copies): the tests of the dev container read .devcontainer/Dockerfile so, which the copy left out too.
+func TestTheCopyOfTheRepositoryHoldsWhatTheTestsOfTheToolingRead(t *testing.T) {
+	read := map[string][]string{}
+	call := regexp.MustCompile(`(?:repositoryFile\(|readRepository\(t, )"([^"]+)"`)
+	module := filepath.Join("..", "..")
+	err := filepath.WalkDir(module, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, found := range call.FindAllStringSubmatch(string(data), -1) {
+			read[found[1]] = append(read[found[1]], path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(read) == 0 {
+		t.Fatal("no test of the tooling reads a file of the repository by repositoryFile: is the helper called otherwise now?")
+	}
+	for name, tests := range read {
+		if !Copies(name) {
+			t.Errorf("%s reads %s of the repository, which the copy of the sandbox leaves out", strings.Join(tests, ", "), name)
+		}
+	}
 }

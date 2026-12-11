@@ -17,11 +17,16 @@ package prepare
 import (
 	"bytes"
 	"image/png"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/golicenses"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -195,5 +200,193 @@ func TestRunCollectsTheAssets(t *testing.T) {
 	licenses, _ := os.ReadFile(filepath.Join(repo, "mygo", "assets", "licenses.txt"))
 	if !strings.Contains(string(licenses), "Apache License text") || !strings.HasPrefix(string(licenses), "notices\n") {
 		t.Errorf("licenses: %q", licenses)
+	}
+}
+
+// mitLicense is the text of the MIT license, which the classifier recognises.
+const mitLicense = `Copyright 2020 Google Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`
+
+// The licenses are collected for every build that ships, not for the one of the host: what the Windows program and
+// the phone app compile in is not what the Linux program does, and the notices that every build embeds list them all.
+func TestRunCollectsTheLicensesOfEveryBuild(t *testing.T) {
+	data := packageOf(t, fakeIcons)
+	source := sourceOf(data)
+	server, _ := registry(t, source, func(_ int32, w http.ResponseWriter) { _, _ = w.Write(data) })
+
+	repo := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		file := filepath.Join(repo, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o777); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A mygo module whose three dependencies are reached by the desktop program, by its Windows files only, and by
+	// the phone app only.
+	write("mygo/go.mod", `module github.com/version-fox/vfox-plus/mygo
+
+go 1.21
+
+require (
+	example.com/common v0.0.0
+	example.com/onwindows v0.0.0
+	example.com/onphone v0.0.0
+)
+
+replace example.com/common => ../deps/common
+
+replace example.com/onwindows => ../deps/onwindows
+
+replace example.com/onphone => ../deps/onphone
+`)
+	write("mygo/main.go", "package main\n\nimport _ \"example.com/common\"\n\nfunc main() {}\n")
+	write("mygo/only_windows.go", "package main\n\nimport _ \"example.com/onwindows\"\n")
+	write("mygo/phone/main.go", "package main\n\nimport _ \"example.com/onphone\"\n\nfunc main() {}\n")
+	for _, name := range []string{"common", "onwindows", "onphone"} {
+		write("deps/"+name+"/go.mod", "module example.com/"+name+"\n\ngo 1.21\n")
+		write("deps/"+name+"/LICENSE", mitLicense)
+		write("deps/"+name+"/"+name+".go", "package "+name+"\n")
+	}
+	write("mygo/NOTICE.txt", "notices\n")
+	write("LICENSE", "Apache License text\n")
+	write("shared/i18n/app_en.arb", "{}")
+	write("shared/profile/plugins/testsdk.json", `{"schema": 2, "plugin": "testsdk"}`)
+	write("shared/icons.json", `{"source": {"package": "`+source.Package+`", "version": "`+source.Version+`", "sha512": "`+source.SHA512+`"},
+		"icons": {"home": "home", "folder": "folder_open"}}`)
+	t.Setenv("VFOX_PLUS_ICONS", filepath.Join(t.TempDir(), "cache"))
+	t.Setenv("VFOX_PLUS_NPM_REGISTRY", server.URL)
+	t.Setenv("MYGO_SKIP_LICENSES", "")
+	for name, value := range map[string]string{"GOFLAGS": "", "GOWORK": "off", "GOPROXY": "off"} {
+		t.Setenv(name, value)
+	}
+
+	if err := Run([]string{"--root", filepath.Join(repo, "mygo")}); err != nil {
+		t.Fatal(err)
+	}
+	licenses, err := os.ReadFile(filepath.Join(repo, "mygo", "assets", "licenses.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"example.com/common@v0.0.0 (MIT)", "example.com/onwindows@v0.0.0 (MIT)", "example.com/onphone@v0.0.0 (MIT)"} {
+		if strings.Count(string(licenses), want) != 1 {
+			t.Errorf("licenses.txt has %q %d times, want once:\n%.2000s", want, strings.Count(string(licenses), want), licenses)
+		}
+	}
+}
+
+// The builds that the licenses are collected for are those that the release makes: the Linux and the Windows
+// programs in each architecture that the workflow builds, and the phone app for each ABI that mygo builds it for.
+// A build that the workflow adds is one whose modules the gate would not look at, so this fails until it is listed.
+func TestTheLicensesAreCollectedForEveryBuildThatTheReleaseMakes(t *testing.T) {
+	for _, spec := range licenseTargets {
+		if _, err := golicenses.ParseTarget(spec); err != nil {
+			t.Errorf("licenseTargets: %v", err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := string(data)
+
+	// `vfxtool build` without --goos builds for the runner, a Linux machine of x86-64.
+	builds := map[string]bool{"linux/amd64": true}
+	for _, match := range regexp.MustCompile(`\bbuild\b[^\n]*--goos (\w+) --goarch (\w+)`).FindAllStringSubmatch(workflow, -1) {
+		builds[match[1]+"/"+match[2]] = true
+	}
+	for _, want := range []string{"linux/arm64", "windows/amd64", "windows/arm64"} {
+		if !builds[want] {
+			t.Errorf("the release workflow does not build the desktop program for %s, as this test reads it: found %v", want, slices.Sorted(maps.Keys(builds)))
+		}
+	}
+	for build := range builds {
+		if !slices.Contains(licenseTargets, build) {
+			t.Errorf("the release builds the desktop program for %s, and the licenses are not collected for it: add it to licenseTargets", build)
+		}
+	}
+
+	// `mygo build -platform android` builds every ABI, `-platform android/amd64` one.
+	phone := regexp.MustCompile(`-platform android(?:/(\w+))?`).FindAllStringSubmatch(workflow, -1)
+	if len(phone) == 0 {
+		t.Error("the release workflow builds no phone app, as this test reads it")
+	}
+	for _, match := range phone {
+		abis := []string{"arm64", "arm", "amd64"}
+		if match[1] != "" {
+			abis = []string{match[1]}
+		}
+		for _, abi := range abis {
+			if want := "./phone:android/" + abi; !slices.Contains(licenseTargets, want) {
+				t.Errorf("the release builds the phone app for android/%s, and the licenses are not collected for it: add %s to licenseTargets", abi, want)
+			}
+		}
+	}
+}
+
+// The root of mygo is found from below it, from the root of the repository and from the module of the tooling, which
+// declares another module.
+func TestLocateMygoRoot(t *testing.T) {
+	tmp := t.TempDir()
+	mygo := filepath.Join(tmp, "mygo")
+	if err := os.MkdirAll(mygo, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mygo, "go.mod"), []byte("module github.com/version-fox/vfox-plus/mygo\n\ngo 1.27.1\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	// A tooling checkout next to mygo must not be mistaken for mygo.
+	tooling := filepath.Join(tmp, "shared", "tooling")
+	if err := os.MkdirAll(tooling, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tooling, "go.mod"), []byte("module github.com/version-fox/vfox-plus/shared/tooling\n\ngo 1.27.1\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, ok := locateMygoRoot(tooling); !ok || got != mygo {
+		t.Errorf("locateMygoRoot(tooling) = %q, %v; want %q, true", got, ok, mygo)
+	}
+	if got, ok := locateMygoRoot(mygo); !ok || got != mygo {
+		t.Errorf("locateMygoRoot(mygo) = %q, %v; want %q, true", got, ok, mygo)
+	}
+	if _, ok := locateMygoRoot(t.TempDir()); ok {
+		t.Error("locateMygoRoot(empty) = true, want false")
+	}
+}
+
+// --root names the module, which must be mygo; without it, the module is found from the current directory up.
+func TestResolveRoot(t *testing.T) {
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mygo := filepath.Join(tmp, "mygo")
+	docs := filepath.Join(tmp, "docs", "en")
+	for _, dir := range []string{mygo, docs} {
+		if err := os.MkdirAll(dir, 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(mygo, "go.mod"), []byte("module github.com/version-fox/vfox-plus/mygo\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ResolveRoot(mygo); err != nil || got != mygo {
+		t.Errorf("ResolveRoot(%q) = %q, %v", mygo, got, err)
+	}
+	if got, err := ResolveRoot(tmp); err == nil || !strings.Contains(err.Error(), "--root") {
+		t.Errorf("ResolveRoot of a folder without the module = %q, %v", got, err)
+	}
+	t.Chdir(docs)
+	if got, err := ResolveRoot(""); err != nil || got != mygo {
+		t.Errorf("ResolveRoot from %s = %q, %v", docs, got, err)
 	}
 }

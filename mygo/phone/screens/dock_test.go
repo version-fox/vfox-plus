@@ -24,6 +24,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 func TestTheDockShowsTheRunningTaskOrTheFirstThatWaitsOrTheNewestFailure(t *testing.T) {
@@ -64,14 +65,29 @@ func TestTheDockShowsTheRunningTaskOrTheFirstThatWaitsOrTheNewestFailure(t *test
 		},
 	}
 	for _, tc := range cases {
-		got, shown := dockOf(tc.tasks, tc.unseen)
-		if shown != tc.shown || got.task.ID != tc.want || got.failed != tc.failed || got.running != tc.running || got.queued != tc.queued {
+		got, shown := pages.DockOf(tc.tasks, pageTask, tc.unseen)
+		if shown != tc.shown || got.Task.ID != tc.want || got.Failed != tc.failed || got.Running != tc.running || got.Queued != tc.queued {
 			t.Errorf("%s: the dock shows task %d (failed %v, %d running, %d queued, shown %v), want %d (failed %v, %d running, %d queued, shown %v)",
-				tc.name, got.task.ID, got.failed, got.running, got.queued, shown, tc.want, tc.failed, tc.running, tc.queued, tc.shown)
+				tc.name, got.Task.ID, got.Failed, got.Running, got.Queued, shown, tc.want, tc.failed, tc.running, tc.queued, tc.shown)
 		}
 	}
 }
 
+// The decisions of the pages read the status of a task as the computer says it: the
+// remote protocol names the states as the pages do.
+func TestTheStatesOfTheTasksAreThoseOfThePages(t *testing.T) {
+	for status, want := range map[string]pages.Status{
+		remote.TaskQueued: pages.Queued, remote.TaskRunning: pages.Running, remote.TaskSucceeded: pages.Succeeded,
+		remote.TaskFailed: pages.Failed, remote.TaskCancelled: pages.Cancelled,
+	} {
+		if got := pageTask(remote.Task{ID: 7, Status: status}); got != (pages.Task{ID: 7, Status: want}) {
+			t.Errorf("the task %q is %+v to the pages, want the status %q", status, got, want)
+		}
+	}
+}
+
+// The dock and the rows of the versions say how a task of the computer stands as the
+// pages say it (pages.TaskInfo.Doing), from what the computer says of its progress.
 func TestTheDockSaysHowItsTaskStands(t *testing.T) {
 	tasksInEnglish(t)
 	progress := 0.619
@@ -79,26 +95,27 @@ func TestTheDockSaysHowItsTaskStands(t *testing.T) {
 	downloading := remote.Task{Status: remote.TaskRunning, Progress: &progress}
 	queued := remote.Task{Status: remote.TaskQueued, Progress: &progress}
 	for _, tc := range []struct {
-		content  dockContent
+		task     remote.Task
 		want     string
 		progress float64
 	}{
-		{dockContent{task: running}, "Running", -1},
-		{dockContent{task: downloading, queued: 2}, "Downloading 62% · 2 queued", 0.619},
-		{dockContent{task: downloading, running: 1, queued: 2}, "Downloading 62% · 1 more running · 2 queued", 0.619},
-		{dockContent{task: queued}, "Queued", -1},
-		{dockContent{task: queued, queued: 1}, "Queued · 1 queued", -1},
+		{running, "Running", -1},
+		{downloading, "Downloading 62%", 0.619},
+		{queued, "Queued", 0.619},
 	} {
-		if got := dockDetail(tc.content); got != tc.want {
-			t.Errorf("the detail of %+v is %q, want %q", tc.content, got, tc.want)
+		if got := taskStateText(tc.task); got != tc.want {
+			t.Errorf("the state of %+v is %q, want %q", tc.task, got, tc.want)
 		}
-		if got := dockProgress(tc.content.task); got != tc.progress {
-			t.Errorf("the progress of %+v is %v, want %v", tc.content, got, tc.progress)
+		if got := taskInfo(tc.task).Progress; got != tc.progress {
+			t.Errorf("the progress of %+v is %v, want %v", tc.task, got, tc.progress)
 		}
 	}
 	i18n.SetLanguage(i18n.Chinese)
-	if got := dockDetail(dockContent{task: downloading, queued: 2}); got != "下载中 62% · 还有 2 个排队" {
-		t.Errorf("the detail in Chinese is %q", got)
+	if got := taskStateText(downloading); got != "下载中 62%" {
+		t.Errorf("the state in Chinese is %q", got)
+	}
+	if got := taskStateText(running); got != "运行中" {
+		t.Errorf("the state of a task that runs in Chinese is %q", got)
 	}
 }
 
@@ -112,7 +129,7 @@ func dockFixture(t *testing.T) (*tsFake, *Root, *ui.Tester) {
 	f.tsSetTasks(running, tsTask(5, remote.OperationInstall, "nodejs", "24", remote.TaskQueued))
 	root := tsRoot(t, f)
 	root.App().SetSession(root.seen)
-	return f, root, ui.NewTester(root.View, 480, 900)
+	return f, root, newTester(t, root, 480, 900)
 }
 
 func TestTheDockIsOnEveryPageButTheOverviewAndTheTasks(t *testing.T) {
@@ -186,16 +203,16 @@ func TestWhatTheDockDoesNotSayIsSaidInAMessage(t *testing.T) {
 	third := tsTask(6, remote.OperationInstall, "deno", "2", remote.TaskRunning)
 	f.tsSetTasks(first, second, third)
 	root := tsRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.App().SetSession(root.seen)
 	root.App().SelectTab(app.TabToolchain)
-	tsWaitUntil(t, tt, "the window to record the running tasks", func() bool { return root.tasks.looked })
+	tsWaitUntil(t, tt, "the window to record the running tasks", func() bool { return root.watch.looked })
 	f.tsSetStatus(5, remote.TaskFailed)
 	root.Service().Refresh()
-	tsWaitText(t, tt, "disk full")
+	tsWaitText(t, tt, "Install nodejs@24 failed\ndisk full")
 	tt.Advance(time.Minute)
 	tsSettle(tt)
-	if !tsHas(tt, "disk full") {
+	if !tsHas(tt, "Install nodejs@24 failed\ndisk full") {
 		t.Errorf("the message of the failure went by itself; the frame shows %q", tt.Texts())
 	}
 	if err := tt.Click("Close"); err != nil {
@@ -206,7 +223,7 @@ func TestWhatTheDockDoesNotSayIsSaidInAMessage(t *testing.T) {
 	f.tsSetStatus(6, remote.TaskSucceeded)
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Done")
-	if tsHas(tt, "Task succeeded.") {
+	if tsHas(tt, "Install deno@2: done") {
 		t.Errorf("a success is said on the list of the tasks; the frame shows %q", tt.Texts())
 	}
 }
@@ -219,7 +236,7 @@ func TestAFailureStaysOnTheDockUntilItIsSeen(t *testing.T) {
 	root := tsRoot(t, f)
 	root.App().SetSession(root.seen)
 	root.App().SelectTab(app.TabToolchain)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	tsWaitText(t, tt, "Install go@1.24 failed")
 	if !tsHas(tt, "disk full") {
 		t.Errorf("the dock does not say why the task failed; the frame shows %q", tt.Texts())
@@ -238,8 +255,9 @@ func TestAFailureStaysOnTheDockUntilItIsSeen(t *testing.T) {
 	f.tsSetTasks(failed, again)
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Install nodejs@24 failed")
-	if !tsHas(tt, "Task failed.") {
-		t.Errorf("a failure without a message of its own says nothing; the frame shows %q", tt.Texts())
+	// The dock says that it failed, and a message does not say it again over it, as on the desktop and in the web interface.
+	if tsHas(tt, "Close") {
+		t.Errorf("a message says again that the task failed; the frame shows %q", tt.Texts())
 	}
 	if err := tt.Click("View"); err != nil {
 		t.Fatalf("Click(View): %v", err)
@@ -261,8 +279,8 @@ func TestAPageWithTheDockSaysNoMessageOfATaskThatEnds(t *testing.T) {
 	root := tsRoot(t, f)
 	root.App().SetSession(root.seen)
 	root.App().SelectTab(app.TabSettings)
-	tt := ui.NewTester(root.View, 480, 900)
-	tsWaitUntil(t, tt, "the window to record the running task", func() bool { return root.tasks.looked })
+	tt := newTester(t, root, 480, 900)
+	tsWaitUntil(t, tt, "the window to record the running task", func() bool { return root.watch.looked })
 	tsWaitText(t, tt, "Running")
 	f.tsSetStatus(9, remote.TaskFailed)
 	root.Service().Refresh()
@@ -270,7 +288,7 @@ func TestAPageWithTheDockSaysNoMessageOfATaskThatEnds(t *testing.T) {
 	// The dock says that the task failed, and no snack bar lies over it.
 	for range 5 {
 		tsSettle(tt)
-		if tsHas(tt, i18n.TextIn(i18n.English, "taskSucceeded")) || countOf(tt, i18n.TextIn(i18n.English, "taskFailed")) > 1 {
+		if tsHas(tt, "Install node@20: done") || tsHas(tt, "Close") {
 			t.Fatalf("a message of the task is shown with the dock; the frame shows %q", tt.Texts())
 		}
 	}
@@ -307,8 +325,8 @@ func TestSnackBarsStayAboveTheDock(t *testing.T) {
 	root.App().SelectTab(app.TabOverview)
 	tsSettle(tt)
 	tsSettle(tt)
-	if root.env.SnackbarRoom != 0 {
-		t.Errorf("a page without a dock leaves %v dp under the snack bars", root.env.SnackbarRoom)
+	if root.env.SnackbarRoom.Peek() != 0 {
+		t.Errorf("a page without a dock leaves %v dp under the snack bars", root.env.SnackbarRoom.Peek())
 	}
 }
 
@@ -322,33 +340,20 @@ func TestADockThatStandsStillDrawsNoMoreFrames(t *testing.T) {
 	}
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	frames := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		frames++
-		root.View(c)
-	}, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	// A page that loads moves, so the tab is read first.
 	sdkWaitText(t, tt, "Install go@1.24 failed")
 	sdkWaitText(t, tt, "2 versions")
 	sdkSettle(tt)
 	sdkSettle(tt)
-	if root.env.SnackbarRoom <= 0 {
+	if root.env.SnackbarRoom.Peek() <= 0 {
 		t.Fatal("the dock leaves no room under the snack bars")
 	}
-	before := frames
-	tt.Frame()
-	if drawn := frames - before; drawn > 3 {
-		t.Errorf("%d frames were drawn for one", drawn)
+	before := tt.Stats().Frames
+	for range 3 {
+		tt.Frame()
 	}
-}
-
-// countOf counts the texts of the frame that are s.
-func countOf(tt *ui.Tester, s string) int {
-	n := 0
-	for _, text := range tt.Texts() {
-		if text == s {
-			n++
-		}
+	if drawn := tt.Stats().Frames - before; drawn > 0 || tt.FrameRequested() {
+		t.Errorf("%d frames did work at rest, and the window asks for more: %v", drawn, tt.FrameRequested())
 	}
-	return n
 }

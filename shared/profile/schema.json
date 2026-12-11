@@ -79,7 +79,7 @@
     "legacyFiles": {
       "type": "array",
       "maxItems": 50,
-      "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+      "items": { "$ref": "#/$defs/versionFile" }
     },
     "legacyStrategy": { "type": "boolean" },
     "facets": {
@@ -112,6 +112,8 @@
             "type": "object",
             "properties": { "when": { "$ref": "#/$defs/when" }, "en": { "type": "string" }, "zh": { "type": "string" } },
             "required": ["en"],
+            "if": { "properties": { "en": { "maxLength": 0 } }, "required": ["en"] },
+            "then": { "properties": { "zh": { "minLength": 1 } }, "required": ["zh"] },
             "additionalProperties": false
           }
         ]
@@ -147,33 +149,53 @@
   },
   "additionalProperties": false,
   "$defs": {
-    "pluginName": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" },
+    "pluginName": {
+      "description": "The name of a plugin as vfox can store it: a lower-case letter, then lower-case letters, digits, _ and -, 64 bytes at most (docs/en/dev/vfox-cli-contract.md#process).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+    },
     "name": { "type": "string", "minLength": 1, "maxLength": 128 },
     "versionName": {
-      "description": "An argument of vfox search: no leading dash, no spaces and no @.",
+      "description": "An argument of vfox search: no leading dash, no @, and no space or control character, of ASCII or of Unicode (U+0000 to U+0020, U+007F to U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F and U+3000).",
       "type": "string",
       "maxLength": 128,
-      "pattern": "^[^-\\s@][^\\s@]*$"
+      "pattern": "^[^-@\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000][^@\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$"
     },
     "shorthandName": {
-      "description": "A version name that vfox installs: no leading dash, no spaces, no @, no / or \\, and not . or ..",
+      "description": "A version name that vfox installs: no leading dash, no @, no / or \\, no space or control character, of ASCII or of Unicode (those of versionName), and not . or ..",
       "type": "string",
       "maxLength": 128,
-      "pattern": "^(?!\\.{1,2}$)[^-\\s@/\\\\][^\\s@/\\\\]*$"
+      "pattern": "^[^-@/\\\\\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000][^@/\\\\\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$",
+      "not": { "enum": [".", ".."] }
+    },
+    "versionFile": {
+      "description": "The name of a version file that vfox reads through the plugin, such as .nvmrc: no control character (U+0000 to U+001F, U+007F to U+009F).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\u0000-\u001f\u007f-\u009f]*$"
     },
     "pattern": { "description": "A regular expression of Go (RE2).", "type": "string", "minLength": 1, "maxLength": 512 },
     "text": {
-      "description": "A text of every language, or one by language.",
+      "description": "A text of every language, or one by language, whose English text may be empty only beside a Chinese one.",
       "oneOf": [
         { "type": "string", "minLength": 1, "maxLength": 4000 },
         {
           "type": "object",
           "properties": { "en": { "type": "string", "maxLength": 4000 }, "zh": { "type": "string", "maxLength": 4000 } },
-          "required": ["en"]
+          "required": ["en"],
+          "if": { "properties": { "en": { "maxLength": 0 } }, "required": ["en"] },
+          "then": { "properties": { "zh": { "minLength": 1 } }, "required": ["zh"] }
         }
       ]
     },
-    "https": { "type": "string", "format": "uri", "pattern": "^https://", "maxLength": 2048 },
+    "https": {
+      "description": "An https address: https://, then a host (what comes before the next /, ? or # is not empty and does not end with @), and no space or control character, of ASCII or of Unicode (those of versionName).",
+      "type": "string",
+      "format": "uri",
+      "maxLength": 2048,
+      "pattern": "^https://[^/?#\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*[^/?#@\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]([/?#][^\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*)?$"
+    },
     "addresses": {
       "oneOf": [
         { "$ref": "#/$defs/https" },
@@ -230,10 +252,11 @@
         "when": { "$ref": "#/$defs/when" },
         "source": { "description": "What installs there, such as nvm or apt.", "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
         "path": {
-          "description": "The folders that may hold an install, with / between their parts: from ~, /, a drive of Windows or a variable (${NAME} or ${NAME:-default}); a part may hold *.",
+          "description": "The folders that may hold an install, with / between their parts: from ~, /, a drive of Windows or a variable (${NAME} or ${NAME:-default}); a part may hold *, and none is ..",
           "type": "string",
           "maxLength": 512,
-          "pattern": "^(/|~/|[A-Za-z]:/|\\$\\{[A-Za-z_][A-Za-z0-9_]*(\\(x86\\))?[}:])[^\\\\?\\[\\]|]*$"
+          "pattern": "^(/|~/|[A-Za-z]:/|\\$\\{[A-Za-z_][A-Za-z0-9_]*(\\(x86\\))?[}:])[^\\\\?\\[\\]|\\x00-\\x1f\\x7f-\\x9f]*$",
+          "not": { "$ref": "#/$defs/leavesItsFolder" }
         },
         "home": {
           "description": "The folders of an install that may be its home, relative to it; the first with a program is. Without it, the folder itself.",
@@ -256,8 +279,8 @@
             {
               "type": "object",
               "properties": {
-                "file": { "$ref": "#/$defs/relative" },
-                "names": { "$ref": "#/$defs/relative" },
+                "file": { "$ref": "#/$defs/relativePattern" },
+                "names": { "$ref": "#/$defs/relativePattern" },
                 "package": { "type": "string", "pattern": "^[a-z0-9][a-z0-9+.-]{0,127}$" },
                 "pattern": { "$ref": "#/$defs/pattern" }
               },
@@ -269,7 +292,26 @@
       "required": ["source", "path", "program"],
       "additionalProperties": false
     },
-    "relative": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^/~$:\\\\?\\[\\]|][^$:\\\\?\\[\\]|]*$" },
+    "relative": {
+      "description": "A path in the folder of an install, with / between its parts: none is .., and none holds *.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^/~$:*\\\\?\\[\\]|\\x00-\\x1f\\x7f-\\x9f][^$:*\\\\?\\[\\]|\\x00-\\x1f\\x7f-\\x9f]*$",
+      "not": { "$ref": "#/$defs/leavesItsFolder" }
+    },
+    "relativePattern": {
+      "description": "A path in the folder of an install, with / between its parts: none is .., and a part may hold *.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^/~$:\\\\?\\[\\]|\\x00-\\x1f\\x7f-\\x9f][^$:\\\\?\\[\\]|\\x00-\\x1f\\x7f-\\x9f]*$",
+      "not": { "$ref": "#/$defs/leavesItsFolder" }
+    },
+    "leavesItsFolder": {
+      "description": "A path with a part .., which leads out of the folder that it starts in.",
+      "pattern": "(^|/)\\.\\.(/|$)"
+    },
     "variable": {
       "type": "object",
       "properties": {

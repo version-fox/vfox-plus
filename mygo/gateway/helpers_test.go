@@ -23,6 +23,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"math/big"
@@ -31,6 +32,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -302,6 +304,10 @@ func (f *fakeInstance) serve(writer http.ResponseWriter, request *http.Request) 
 	f.mu.Unlock()
 
 	switch {
+	case strings.HasPrefix(request.URL.Path, pairingPath) && request.Method != http.MethodPost:
+		// Only a POST pairs, as at an instance: a GET is a page about the link, which uses nothing up.
+		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(writer, "<!doctype html><title>Pairing link of vfox+</title>")
 	case strings.HasPrefix(request.URL.Path, pairingPath):
 		token := strings.TrimPrefix(request.URL.Path, pairingPath)
 		f.mu.Lock()
@@ -380,7 +386,7 @@ type browser struct {
 	t       *testing.T
 	base    string
 	session string
-	// cookie is the name of the cookie that carries the session: the gateway's when empty.
+	// cookie is the name of the cookie that carries the session: the gateway's, or the instance's.
 	cookie string
 }
 
@@ -414,12 +420,13 @@ func unpaired(t *testing.T, server *httptest.Server) *browser {
 func pairedBrowser(t *testing.T, g *Gateway, server *httptest.Server) *browser {
 	t.Helper()
 	b := unpaired(t, server)
-	response := b.send(http.MethodGet, pairingPath+g.NewToken(), nil, nil)
+	response := b.open(pairingPath+g.NewToken(), nil)
 	if response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("pairing a browser answered %d, want 303", response.StatusCode)
 	}
+	b.cookie = g.cookieName()
 	for _, cookie := range response.Cookies() {
-		if cookie.Name == cookieName {
+		if cookie.Name == b.cookie {
 			b.session = cookie.Value
 		}
 	}
@@ -427,6 +434,62 @@ func pairedBrowser(t *testing.T, g *Gateway, server *httptest.Server) *browser {
 		t.Fatal("pairing a browser gave it no session")
 	}
 	return b
+}
+
+// pairButton is the form of the page of a pairing link of the gateway, whose button pairs the browser that shows it.
+var pairButton = regexp.MustCompile(`<form method="post" action="(/auth/connect/[^"]*)"><button class="btn primary" type="submit">`)
+
+// buttonOf is where the button of the page of a pairing link posts. The test fails where the page is not that one.
+func buttonOf(t *testing.T, page string) string {
+	t.Helper()
+	found := pairButton.FindStringSubmatch(page)
+	if found == nil || !strings.Contains(page, `data-page="connect"`) {
+		t.Fatalf("the page of the link is not the one that asks to pair the browser: %.600s", page)
+	}
+	return html.UnescapeString(found[1])
+}
+
+// open opens a pairing link of the gateway at path in the browser, which shows the page that asks whether to pair it, and
+// presses the button of the page, as a person does: its form posts the link, from the page, with the origin of the gateway.
+// The headers go with both requests. It returns the answer to the button, with its body still to read.
+func (b *browser) open(path string, headers map[string]string) *http.Response {
+	b.t.Helper()
+	page := b.send(http.MethodGet, path, nil, headers)
+	body := readAll(b.t, page)
+	if page.StatusCode != http.StatusOK || len(page.Cookies()) != 0 {
+		b.t.Fatalf("the page of the link %s answered %d with the cookies %v, want 200 and none: %.300s", path, page.StatusCode, page.Cookies(), body)
+	}
+	posted := map[string]string{"Origin": b.base}
+	for name, value := range headers {
+		posted[name] = value
+	}
+	return b.send(http.MethodPost, buttonOf(b.t, body), nil, posted)
+}
+
+// openWith is open for a browser of its own, which keeps its cookies in a jar and follows where it is sent as the client
+// says. It returns the answer to the button, which the caller closes.
+func openWith(t *testing.T, client *http.Client, link string) *http.Response {
+	t.Helper()
+	response, err := client.Get(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := readAll(t, response)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("the page of the link %s answered %d: %.300s", link, response.StatusCode, page)
+	}
+	origin := mustURL(t, link)
+	origin.Path, origin.RawQuery = "", ""
+	request, err := http.NewRequest(http.MethodPost, origin.String()+buttonOf(t, page), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Origin", origin.String())
+	if response, err = client.Do(request); err != nil {
+		t.Fatal(err)
+	}
+	return response
 }
 
 // request is a request of the browser, with its session.
@@ -437,11 +500,10 @@ func (b *browser) request(method, path string, body io.Reader, headers map[strin
 		b.t.Fatal(err)
 	}
 	if b.session != "" {
-		name := b.cookie
-		if name == "" {
-			name = cookieName
+		if b.cookie == "" {
+			b.t.Fatal("a browser that has a session needs the name of its cookie")
 		}
-		request.Header.Add("Cookie", name+"="+b.session)
+		request.Header.Add("Cookie", b.cookie+"="+b.session)
 	}
 	for name, value := range headers {
 		request.Header.Set(name, value)
@@ -469,7 +531,7 @@ type answer struct {
 }
 
 // later sends a request in the background, and says what it got on the channel that it returns.
-func (b *browser) later(method, path string, body io.Reader, headers map[string]string) <-chan answer {
+func (b *browser) later(method, path string, body io.Reader, headers map[string]string) <-chan answer { //nolint:unparam // The fake instance holds one path so far.
 	b.t.Helper()
 	request := b.request(method, path, body, headers)
 	done := make(chan answer, 1)
@@ -556,7 +618,11 @@ func pairGateway(t *testing.T, b *browser, link string) {
 func (i *instance) direct() *browser {
 	i.t.Helper()
 	b := &browser{t: i.t, base: i.server.BaseURL()}
-	response, err := noRedirect.Get(i.link())
+	request, err := http.NewRequest(http.MethodPost, i.link(), nil)
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	response, err := noRedirect.Do(request)
 	if err != nil {
 		i.t.Fatal(err)
 	}

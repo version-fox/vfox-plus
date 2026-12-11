@@ -118,7 +118,7 @@ func TestWhatBelongsToTheBrowserAndTheGatewayDoesNotReachTheInstance(t *testing.
 	session := g.current().session
 
 	response := b.send(http.MethodPost, "/api/echo?x=1&y=%20z", strings.NewReader("hello"), map[string]string{
-		"Cookie":              cookieName + "=" + b.session + "; " + instanceCookie + "=forged; other=1",
+		"Cookie":              b.cookie + "=" + b.session + "; " + instanceCookie + "=forged; other=1",
 		"Origin":              b.base,
 		"Referer":             b.base + "/app",
 		"Authorization":       "Bearer secret",

@@ -113,6 +113,27 @@ func TestWrappedCommandsRunAsAsked(t *testing.T) {
 	}
 }
 
+// A command that the context in its options is given ends when that is done, as
+// a query of vfox that does not answer does at its deadline.
+func TestAWrappedCommandEndsWhenItsContextIsDone(t *testing.T) {
+	through := shells(t)["sh"]
+	runner := &remoteRunner{transport: through, native: through.environment}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	output, err := runner.Run("sleep", []string{"10"}, core.ProcessOptions{Context: ctx})
+	if took := time.Since(started); !errors.Is(err, context.DeadlineExceeded) || took > 5*time.Second {
+		t.Errorf("%+v %v after %v", output, err, took)
+	}
+	// One that ends before it does answers as without it.
+	ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	output, err = runner.Run("sh", []string{"-c", "echo yes; exit 3"}, core.ProcessOptions{Context: ctx})
+	if err != nil || output.ExitCode != 3 || output.Stdout != "yes\n" {
+		t.Errorf("%+v %v", output, err)
+	}
+}
+
 // A program that fails before the wrapper runs is the reason.
 func TestTheFailureOfTheProgramIsUnreachable(t *testing.T) {
 	through := shells(t)["sh"]
@@ -560,6 +581,83 @@ func TestTheFilesOfAnEnvironment(t *testing.T) {
 			}
 			if err := files.Append(filepath.Join(startup, "below"), []byte("x")); err == nil {
 				t.Error("a file is no folder")
+			}
+		})
+	}
+}
+
+// An append that fails, as on a full disk, leaves the file of the environment as it was, whichever shell it has:
+// with half of a line in it, a startup file makes every new shell fail.
+func TestAnAppendThatFailsLeavesTheFileOfAnEnvironmentAsItWas(t *testing.T) {
+	for shell, through := range shells(t) {
+		// The stand-ins for ssh start the command their own way, which has no place for a limit.
+		if through.compose != nil {
+			continue
+		}
+		t.Run(shell, func(t *testing.T) {
+			// The command may write files of two blocks at most, which are 1 KiB or 2 KiB by the shell, as
+			// they hold 512 bytes or 1024: a write that crosses it is cut short, and fails.
+			limited := through
+			limited.program, limited.prefix = "sh", []string{"-c", `ulimit -f 2 && exec "$@"`, "limited"}
+			files := remoteFiles{&remoteRunner{transport: limited}}
+			root := t.TempDir()
+			const before = "# my startup file\n"
+			tooMuch := bytes.Repeat([]byte("x"), 16<<10)
+
+			startup := filepath.Join(root, "profile")
+			if err := os.WriteFile(startup, []byte(before), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(startup, 0o640); err != nil { //nolint:gosec // A mode that appending has to keep.
+				t.Fatal(err)
+			}
+			if err := files.Append(startup, tooMuch); err == nil {
+				t.Error("an append that does not fit is an error")
+			}
+			if content, err := os.ReadFile(startup); err != nil || string(content) != before { //nolint:gosec // The file of the test.
+				t.Errorf("the file holds %d bytes %v, want what it held", len(content), err)
+			}
+			if info, err := os.Stat(startup); err != nil || info.Mode().Perm() != 0o640 {
+				t.Errorf("mode %v %v", info, err)
+			}
+
+			// A file that the append makes is not left behind with a part of what it was to hold.
+			made := filepath.Join(root, "new", "folders", "profile")
+			if err := files.Append(made, tooMuch); err == nil {
+				t.Error("an append that does not fit is an error, in a new file too")
+			}
+			if _, err := os.Lstat(made); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("the new file is there: %v", err)
+			}
+
+			// A link is written through, and stays: what it leads to is put back.
+			target := filepath.Join(root, "dotfiles", "profile")
+			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(target, []byte(before), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(root, "link")
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			if err := files.Append(link, tooMuch); err == nil {
+				t.Error("an append that does not fit is an error, through a link too")
+			}
+			if info, err := os.Lstat(link); err != nil || info.Mode()&fs.ModeSymlink == 0 {
+				t.Errorf("the link was replaced: %v %v", info, err)
+			}
+			if content, err := os.ReadFile(target); err != nil || string(content) != before { //nolint:gosec // The file of the test.
+				t.Errorf("the file that the link leads to holds %d bytes %v", len(content), err)
+			}
+
+			// What fits is added, as before: the limit is what made the others fail.
+			if err := files.Append(startup, []byte("# and one more\n")); err != nil {
+				t.Fatal(err)
+			}
+			if content, err := os.ReadFile(startup); err != nil || string(content) != before+"# and one more\n" { //nolint:gosec // The file of the test.
+				t.Errorf("the file holds %q %v", content, err)
 			}
 		})
 	}

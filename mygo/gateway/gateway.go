@@ -37,7 +37,8 @@ const (
 	// session to end.
 	DefaultRenewEvery = 6 * time.Hour
 	// retryRenewAfter is how soon the gateway tries to renew its session again when the instance could not
-	// be reached.
+	// be reached, or its answer did not come, in which case the instance has replaced the session already: it accepts
+	// the old one for pair.DefaultRenewGrace, which this and the time of a request have to fit in.
 	retryRenewAfter = 5 * time.Minute
 )
 
@@ -55,6 +56,9 @@ type Options struct {
 	// clock is the time that the pairing links and the sessions of the browsers go by, time.Now when nil. The tests
 	// move it; a link works for DefaultTokenTTL and a session lasts DefaultSessionTTL.
 	clock func() time.Time
+	// check is how often what is forwarded for a browser looks at the clock for the end of its session (see
+	// pair.Registry.Watch), sessionCheck when zero. The tests make it short.
+	check time.Duration
 	// limits are the limits of the bodies of requests, pair.DefaultBodyLimits when zero.
 	limits pair.BodyLimits
 	// idle is how long a connection without a request stays open, pair.IdleTimeout when zero.
@@ -82,15 +86,20 @@ var (
 	errForgotten  = errors.New("the gateway forgot its vfox+")
 )
 
+// errBrowserGone ends what is forwarded for a browser whose session at the gateway is over.
+var errBrowserGone = errors.New("the session of the browser at the gateway has ended")
+
 // Gateway is the interface of one instance, served to the browsers that are paired with it.
 type Gateway struct {
-	options     Options
-	browsers    *browsers
+	options Options
+	// id tells the gateway from another on the same host (see cookiePrefix).
+	id          string
+	browsers    *pair.Registry
 	crossOrigin *http.CrossOriginProtection
 	proxy       *httputil.ReverseProxy
-	// fingerprint is the certificate that the gateway serves with, which its intro page shows for the
-	// comparison with what it printed. Set before it serves.
-	fingerprint string
+	// served is the certificate that the gateway serves with, whose fingerprint its intro page shows for the comparison
+	// with what the browser shows. Set before it serves; nil for a handler that is served without it, as in tests.
+	served *servedCertificate
 	// roots are the authorities that vouch for the certificate of an instance; nil, the system's. The
 	// tests put their own.
 	roots *x509.CertPool
@@ -98,8 +107,9 @@ type Gateway struct {
 	// mu guards up, and the file that remembers it.
 	mu sync.Mutex
 	up *upstream
-	// renewing is held while the session at the instance is renewed, which ends the one before it: a request that the
-	// instance refuses meanwhile waits to see whether it was for that.
+	// renewing is held while the session at the instance is renewed, which ends the one before it (at once, at an
+	// instance that is older, and else after its grace): a request that the instance refuses meanwhile waits to see
+	// whether it was for that.
 	renewing sync.Mutex
 }
 
@@ -112,13 +122,22 @@ func New(options Options) (*Gateway, error) {
 	if options.RenewEvery <= 0 {
 		options.RenewEvery = DefaultRenewEvery
 	}
+	if options.check <= 0 {
+		options.check = sessionCheck
+	}
+	remembered := loadState(options.Dir)
+	id := remembered.ID
+	if !idPattern.MatchString(id) {
+		id = newID()
+	}
 	g := &Gateway{
 		options:     options,
-		browsers:    newBrowsers(DefaultTokenTTL, DefaultSessionTTL, options.clock),
+		id:          id,
+		browsers:    newBrowsers(id, options.clock),
 		crossOrigin: http.NewCrossOriginProtection(),
 	}
 	g.proxy = g.newProxy()
-	if remembered := loadState(options.Dir); remembered.Upstream != "" {
+	if remembered.Upstream != "" {
 		if base, err := url.Parse(remembered.Upstream); err == nil && (base.Scheme == "https" || (base.Scheme == "http" && isLoopback(base.Hostname()))) && base.Host != "" {
 			// A certificate that cannot be read is no certificate that was compared: the gateway is paired with nothing.
 			var pinned *x509.Certificate
@@ -130,12 +149,24 @@ func New(options Options) (*Gateway, error) {
 			}
 		}
 	}
+	if remembered.ID != id {
+		// The ID is remembered at once, so that the cookie keeps its name: a gateway that was made before gateways had
+		// one gets it now.
+		g.mu.Lock()
+		g.rememberLocked()
+		g.mu.Unlock()
+	}
 	return g, nil
 }
 
 // NewToken makes a one-time token that pairs a browser with the gateway: its link is
-// /auth/connect/<token> on the address that reaches the gateway.
-func (g *Gateway) NewToken() string { return g.browsers.newToken() }
+// /auth/connect/<token> on the address that reaches the gateway. It is a link of the gateway itself, which no browser
+// asked for.
+func (g *Gateway) NewToken() string {
+	// A link that no device asks for cannot fail.
+	token, _ := g.browsers.NewLink("")
+	return token
+}
 
 // Status says to which instance the gateway is paired.
 func (g *Gateway) Status() Status {
@@ -150,14 +181,24 @@ func (g *Gateway) Status() Status {
 // The body of a request has to arrive in time, and that of one that is refused is not waited for (see
 // pair.GuardBodies).
 func (g *Gateway) Handler() http.Handler {
-	mux := http.NewServeMux()
+	limits := g.options.limits
+	if limits == (pair.BodyLimits{}) {
+		limits = pair.DefaultBodyLimits
+	}
+	return pair.GuardBodies(g.routes(), limits, g.paired)
+}
+
+// routes are the routes of the gateway.
+func (g *Gateway) routes() *pair.Mux {
+	mux := pair.NewMux()
 	// What the gateway serves itself: its own pages, the page of the interface, and the manifest of that page. A route that
 	// takes some methods answers the others with a page that says so (405), and a path that is none of these is a page too (404);
 	// the routes of /api/ are answered in JSON, below.
 	mux.HandleFunc("GET /{$}", g.serveHome)
 	mux.HandleFunc("/{$}", methods("GET, HEAD"))
-	mux.HandleFunc("GET "+pairingPath, g.serveBrowserPairing)
-	mux.HandleFunc(pairingPath, methods("GET, HEAD"))
+	mux.HandleFunc("GET "+pairingPath, g.servePairingPage)
+	mux.HandleFunc("POST "+pairingPath, g.serveBrowserPairing)
+	mux.HandleFunc(pairingPath, methods("GET, HEAD, POST"))
 	mux.HandleFunc("/api/token", g.serveToken)
 	mux.HandleFunc("POST /gateway/connect", g.serveConnect)
 	mux.HandleFunc("/gateway/connect", methods("POST"))
@@ -167,21 +208,20 @@ func (g *Gateway) Handler() http.Handler {
 	mux.HandleFunc("/gateway/invite", methods("POST"))
 	mux.HandleFunc("POST /gateway/language", g.serveLanguage)
 	mux.HandleFunc("/gateway/language", methods("POST"))
+	mux.HandleFunc("POST /gateway/revoke", g.serveRevoke)
+	mux.HandleFunc("/gateway/revoke", methods("POST"))
 	mux.HandleFunc("GET /gateway/forget", g.serveForgetPage)
 	mux.HandleFunc("POST /gateway/forget", g.serveForget)
 	mux.HandleFunc("/gateway/forget", methods("GET, HEAD, POST"))
-	mux.HandleFunc("/app", g.servePage)
+	mux.HandleFunc("GET /app", g.servePage)
+	mux.HandleFunc("/app", methods("GET, HEAD"))
 	mux.HandleFunc("/manifest.webmanifest", serveManifest)
 	mux.HandleFunc("/", g.serveNotFound)
 	// The session at the instance is the gateway's, and it renews it: a browser that did would take it away.
 	mux.HandleFunc(renewPath, g.serveRenew)
 	// What is the instance's: the routes of its API.
 	mux.HandleFunc("/api/", g.serveInstance)
-	limits := g.options.limits
-	if limits == (pair.BodyLimits{}) {
-		limits = pair.DefaultBodyLimits
-	}
-	return pair.GuardBodies(mux, limits, g.browsers.paired)
+	return mux
 }
 
 // current is the instance that the gateway is paired with, if any.
@@ -243,9 +283,9 @@ func (g *Gateway) invalidate(up *upstream) {
 // rememberLocked writes what the gateway remembers. A failure is reported and no more: the gateway works
 // until it ends.
 func (g *Gateway) rememberLocked() {
-	var state saved
+	state := saved{ID: g.id}
 	if up := g.up; up != nil {
-		state = saved{Upstream: up.base.String(), Session: up.session, RenewedAt: up.renewedAt}
+		state.Upstream, state.Session, state.RenewedAt = up.base.String(), up.session, up.renewedAt
 		if up.pinned != nil {
 			state.Certificate = up.pinned.Raw
 		}
@@ -322,15 +362,23 @@ func (g *Gateway) keepPaired(ctx context.Context) {
 // serveHome is the page of the gateway: the intro for a browser that is not paired with it, and for one that is,
 // the instance it is paired with and the form to pair it with another.
 func (g *Gateway) serveHome(writer http.ResponseWriter, request *http.Request) {
-	if !g.browsers.paired(request) {
-		render(writer, request, http.StatusOK, view{Page: pageIntro, Fingerprint: g.fingerprint})
+	if !g.paired(request) {
+		render(writer, request, http.StatusOK, view{Page: pageIntro, Fingerprint: g.fingerprint()})
 		return
 	}
 	g.renderHome(writer, request, http.StatusOK, nil, "")
 }
 
+// fingerprint is the fingerprint of the certificate that the gateway serves with now, empty while it serves none.
+func (g *Gateway) fingerprint() string {
+	if g.served == nil {
+		return ""
+	}
+	return g.served.Fingerprint()
+}
+
 // renderHome shows the page of a paired browser, with what went wrong with the last thing it asked, and the link that it
-// pasted, which the field keeps for the person to correct.
+// pasted, which the field keeps for the person to correct, and the browsers that are paired with the gateway.
 func (g *Gateway) renderHome(writer http.ResponseWriter, request *http.Request, status int, found *problem, link string) {
 	page := view{Page: pageHome, State: stateUnpaired, Problem: found, Link: link}
 	if up := g.current(); up != nil {
@@ -340,7 +388,23 @@ func (g *Gateway) renderHome(writer http.ResponseWriter, request *http.Request, 
 			page.State = statePaired
 		}
 	}
+	current, _ := g.browsers.DeviceOf(request)
+	now := g.now()
+	for _, browser := range g.browsers.Devices() {
+		page.Browsers = append(page.Browsers, browserRow{
+			ID: browser.ID, Name: browser.Name, Address: browser.Address,
+			Paired: now.Sub(browser.PairedAt), Seen: now.Sub(browser.LastSeen), Current: browser.ID == current,
+		})
+	}
 	render(writer, request, status, page)
+}
+
+// now is the time of the gateway: that of its clock, which the tests move.
+func (g *Gateway) now() time.Time {
+	if g.options.clock != nil {
+		return g.options.clock()
+	}
+	return time.Now()
 }
 
 // serveNotFound answers a path that is none of the gateway's.
@@ -356,19 +420,43 @@ func methods(allowed string) http.HandlerFunc {
 	}
 }
 
-// serveBrowserPairing pairs a browser holding a one-time link, and takes it to the interface of the instance, or
-// to the page of the gateway when it is paired with none.
-func (g *Gateway) serveBrowserPairing(writer http.ResponseWriter, request *http.Request) {
+// servePairingPage is the page of a pairing link of a browser, /auth/connect/<token>: it asks whether to pair the
+// browser that shows it, and its button posts the link (serveBrowserPairing). A GET, and a HEAD, use nothing up and set
+// no cookie: a link that a person shares through a messenger or a mail, which a link-preview bot or a scanner fetches
+// before the person does, is still good for the browser that it was made for. A link that does not work is the page that
+// says so, as its button would be.
+func (g *Gateway) servePairingPage(writer http.ResponseWriter, request *http.Request) {
 	token := strings.TrimPrefix(request.URL.Path, pairingPath)
-	if token == "" || strings.Contains(token, "/") || !g.browsers.takeToken(token) {
+	if token == "" || strings.Contains(token, "/") || !g.browsers.LinkWorks(token) {
 		refusePage(writer, request, http.StatusForbidden, "linkInvalid")
 		return
 	}
-	// Secure unconditionally, as the servers of the application have it: the gateway serves HTTPS, and
-	// the browsers send a Secure cookie back over plain HTTP to a loopback address.
+	render(writer, request, http.StatusOK, view{Page: pageConnect, Action: pairingPath + token, Fingerprint: g.fingerprint()})
+}
+
+// serveBrowserPairing pairs the browser that pressed the button of the page of a pairing link, which uses the link up,
+// and takes it to the interface of the instance, or to the page of the gateway when it is paired with none. The button is a
+// form of the page, and as every form of the gateway, the request of another site is refused: a page of another site that
+// holds a link does not pair the browser that shows it.
+func (g *Gateway) serveBrowserPairing(writer http.ResponseWriter, request *http.Request) {
+	if err := g.crossOrigin.Check(request); err != nil {
+		refusePage(writer, request, http.StatusForbidden, "crossSite")
+		return
+	}
+	token := strings.TrimPrefix(request.URL.Path, pairingPath)
+	session, ok := "", token != "" && !strings.Contains(token, "/")
+	if ok {
+		session, ok = g.browsers.Redeem(token, request)
+	}
+	if !ok {
+		refusePage(writer, request, http.StatusForbidden, "linkInvalid")
+		return
+	}
+	// Secure unconditionally, as the servers of the application have it: the gateway serves HTTPS, and the browsers send a
+	// Secure cookie back over plain HTTP to a loopback address.
 	http.SetCookie(writer, &http.Cookie{
-		Name:     cookieName,
-		Value:    g.browsers.newSession(),
+		Name:     g.cookieName(),
+		Value:    session,
 		Path:     "/",
 		Secure:   true,
 		HttpOnly: true,
@@ -389,17 +477,18 @@ func (g *Gateway) serveToken(writer http.ResponseWriter, request *http.Request) 
 		refuse(writer, http.StatusMethodNotAllowed, pair.CodeMethodNotAllowed, "Method not allowed.")
 		return
 	}
-	if !g.browsers.paired(request) {
+	link, err := g.inviteLink(request)
+	if err != nil {
 		refuseUnpaired(writer)
 		return
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(writer).Encode(map[string]string{"url": g.inviteLink(request)})
+	_ = json.NewEncoder(writer).Encode(map[string]string{"url": link})
 }
 
 // serveRenew refuses a browser that asks to renew the session at the instance, which is the gateway's.
 func (g *Gateway) serveRenew(writer http.ResponseWriter, request *http.Request) {
-	if !g.browsers.paired(request) {
+	if !g.paired(request) {
 		refuseUnpaired(writer)
 		return
 	}
@@ -415,16 +504,28 @@ func inviteBase(request *http.Request) string {
 	return scheme + "://" + request.Host + pairingPath
 }
 
-// inviteLink makes the pairing link of a new browser, with the host that the caller used.
-func (g *Gateway) inviteLink(request *http.Request) string {
-	return inviteBase(request) + g.browsers.newToken()
+// inviteLink makes the pairing link of a new browser, which the browser of request invites, with the host that it used. It
+// fails for a browser that is not paired.
+func (g *Gateway) inviteLink(request *http.Request) (string, error) {
+	browser, ok := g.browsers.DeviceOf(request)
+	if !ok {
+		return "", errNotPaired
+	}
+	token, err := g.browsers.NewLink(browser)
+	if err != nil {
+		return "", err
+	}
+	return inviteBase(request) + token, nil
 }
+
+// errNotPaired is a request of a browser that is not paired with the gateway.
+var errNotPaired = errors.New("the browser is not paired with the gateway")
 
 // authorize checks a form that changes what the gateway is paired with: a browser that is paired, a request that
 // comes from the page of the gateway and not from another site, and a form of reasonable size that arrives in time.
 // A form that is refused is answered with a page that says why.
 func (g *Gateway) authorize(writer http.ResponseWriter, request *http.Request) bool {
-	if !g.browsers.paired(request) {
+	if !g.paired(request) {
 		refusePage(writer, request, http.StatusUnauthorized, "notPaired")
 		return false
 	}
@@ -454,15 +555,42 @@ func (g *Gateway) serveInvite(writer http.ResponseWriter, request *http.Request)
 	if !g.authorize(writer, request) {
 		return
 	}
-	link := g.inviteLink(request)
+	link, err := g.inviteLink(request)
+	if err != nil {
+		refusePage(writer, request, http.StatusUnauthorized, "notPaired")
+		return
+	}
 	render(writer, request, http.StatusOK, view{Page: pageInvite, Link: link,
 		Switch: &switchForm{Fields: []formField{{"page", pageInvite}, {"link", link}}}})
+}
+
+// serveRevoke ends the session of the browser that the form names, and those of the browsers that were paired with a link
+// that it made, with the links that they made: what Revoke asks for, and Sign out, which names the browser that asks. A
+// browser that is not paired any more is gone already. The browser that asks is taken back to the page of the gateway,
+// which is the first page if it ended its own session, and then its cookie goes too.
+func (g *Gateway) serveRevoke(writer http.ResponseWriter, request *http.Request) {
+	if !g.authorize(writer, request) {
+		return
+	}
+	g.browsers.Revoke(request.PostFormValue("id"))
+	if !g.paired(request) {
+		http.SetCookie(writer, &http.Cookie{
+			Name:     g.cookieName(),
+			Path:     "/",
+			MaxAge:   -1,
+			Secure:   true,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+		})
+	}
+	remember(writer, request)
+	http.Redirect(writer, request, "/", http.StatusSeeOther)
 }
 
 // serveForgetPage asks before the gateway forgets its instance: it says what happens, and changes nothing. The question is a
 // page like the others, so that it needs no script and a browser that goes back is where it was.
 func (g *Gateway) serveForgetPage(writer http.ResponseWriter, request *http.Request) {
-	if !g.browsers.paired(request) {
+	if !g.paired(request) {
 		refusePage(writer, request, http.StatusUnauthorized, "notPaired")
 		return
 	}

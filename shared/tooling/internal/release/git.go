@@ -31,7 +31,20 @@ type Git struct {
 
 // git runs git in the checkout, and returns its standard output.
 func (g Git) git(args ...string) (string, error) {
-	out, err := exec.Command("git", append([]string{"-C", g.Dir}, args...)...).Output()
+	return g.run(nil, "", args...)
+}
+
+// run runs git in the checkout with more variables in its environment and with the standard input stdin, and returns its
+// standard output.
+func (g Git) run(env []string, stdin string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", g.Dir}, args...)...)
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	out, err := cmd.Output()
 	return string(out), err
 }
 
@@ -117,6 +130,84 @@ func (g Git) ReadFileAt(commit, path string) (string, error) {
 		return "", described(err)
 	}
 	return out, nil
+}
+
+// Parents lists the parents of a commit, as object names.
+func (g Git) Parents(commit string) ([]string, error) {
+	out, err := g.git("rev-list", "--parents", "-n", "1", commit)
+	if err != nil {
+		return nil, described(err)
+	}
+	fields := strings.Fields(out) // The commit, and then its parents.
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("git: no commit %s", commit)
+	}
+	return fields[1:], nil
+}
+
+// Message is the message of a commit, without the line breaks around it.
+func (g Git) Message(commit string) (string, error) {
+	out, err := g.git("show", "-s", "--format=%B", commit)
+	if err != nil {
+		return "", described(err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// Tree resolves a revision to the object name of the tree that it has.
+func (g Git) Tree(revision string) (string, error) {
+	out, err := g.git("rev-parse", "--verify", "--end-of-options", revision+"^{tree}")
+	if err != nil {
+		return "", described(err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// TreeWith returns the object name of the tree that a commit that is made on top of base has, when it changes the content of
+// the files (by their paths from the root) and nothing else, as git add and git commit make it. The files keep the mode that
+// they have in base, which has to have them. The blobs of the files are written to the object database, and no index or
+// working tree of the checkout is touched.
+func (g Git) TreeWith(base string, files map[string]string) (string, error) {
+	scratch, err := os.MkdirTemp("", "git-index-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(scratch) }()
+	env := []string{"GIT_INDEX_FILE=" + filepath.Join(scratch, "index")}
+	if _, err := g.run(env, "", "read-tree", base); err != nil {
+		return "", described(err)
+	}
+	for path, content := range files {
+		listed, err := g.git("ls-tree", base, "--", path)
+		if err != nil {
+			return "", described(err)
+		}
+		mode, _, _ := strings.Cut(listed, " ")
+		if mode == "" {
+			return "", fmt.Errorf("%s has no file %s", short(base), path)
+		}
+		blob, err := g.run(env, content, "hash-object", "-w", "--no-filters", "--stdin")
+		if err != nil {
+			return "", described(err)
+		}
+		if _, err := g.run(env, "", "update-index", "--cacheinfo", mode+","+strings.TrimSpace(blob)+","+path); err != nil {
+			return "", described(err)
+		}
+	}
+	tree, err := g.run(env, "", "write-tree")
+	if err != nil {
+		return "", described(err)
+	}
+	return strings.TrimSpace(tree), nil
+}
+
+// DifferingFiles lists the files that two trees (or commits) do not have alike.
+func (g Git) DifferingFiles(a, b string) ([]string, error) {
+	out, err := g.git("diff", "--name-only", "-z", "--no-renames", a, b)
+	if err != nil {
+		return nil, described(err)
+	}
+	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), nil
 }
 
 // described adds to an error of git what git said.

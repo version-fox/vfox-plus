@@ -319,6 +319,31 @@ func TestSaveCreatesTheDirectoryAndLeavesNoTemporaryFiles(t *testing.T) {
 	}
 }
 
+// A file that is a link stays a link: the file that it leads to is the one that is replaced, and it is private.
+func TestSaveWritesThroughALinkAndTheFileStaysPrivate(t *testing.T) {
+	root := t.TempDir()
+	kept := filepath.Join(root, "elsewhere", "server.json")
+	path := filepath.Join(root, "phone", "server.json")
+	for _, dir := range []string{filepath.Dir(kept), filepath.Dir(path)} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(kept, path); err != nil {
+		t.Skipf("no links: %v", err)
+	}
+	if err := store.NewFileServerStore(path).Save(sampleRecord()); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(path); err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("server.json is no link any more: %v %v", info, err)
+	}
+	if got, err := store.NewFileServerStore(kept).Load(); err != nil || got.Base != sampleRecord().Base {
+		t.Errorf("the file that the link leads to holds %#v %v", got, err)
+	}
+	requirePrivate(t, kept)
+}
+
 func TestUnreadableFileIsAnErrorNotNothingSaved(t *testing.T) {
 	path := t.TempDir() // a directory cannot be read as a file
 	_, err := store.NewFileServerStore(path).Load()

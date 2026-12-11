@@ -17,10 +17,12 @@ package appicon
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // The icons of the phone app. mygo reads them from the resources directory of the app at build
@@ -98,6 +100,10 @@ func writePNG(path string, img image.Image) error {
 func Run(args []string) error {
 	if len(args) != 1 {
 		return errors.New("Usage: appicon <directory>")
+	}
+	// An option is no directory: `appicon --help` made a directory called --help, with the icons in it.
+	if strings.HasPrefix(args[0], "-") {
+		return fmt.Errorf("Usage: appicon <directory>: %q is an option, and not a directory (write ./%s for a directory of that name)", args[0], args[0])
 	}
 	return WritePhoneIcons(args[0])
 }

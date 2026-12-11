@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -138,32 +139,42 @@ func HasIcon(name string) bool {
 // (filled), is the fill of the symbol: the icon of the selected destination of
 // the navigation is filled. A fill between the two cross-fades the outlined
 // and the filled icon. An icon that is not registered leaves its square empty.
-func Icon(c Ctx, name string, size float32, col ui.Color, fill float32) ui.Element {
-	outlined, filled := iconsOf(name)
+// name is a meaning, or a function, signal or memo of one, which the icon
+// follows; color a Color of the scheme, or a function giving one.
+func Icon[T Text, C Ink](k Ctx, name T, size float32, color C, fill float32) ui.Element {
 	fill = clamp01(fill)
-	// An element is added to the tree where it is made, so the square is only
-	// made when it is the icon.
-	var e ui.Element
 	switch {
-	case outlined == nil:
-		e = ui.Box(c.Context).Size(size, size).Shrink(0)
 	case fill < 0.005:
-		e = iconSVG(c, outlined, size, col)
+		return iconOf(k, textOf(name), size, inkOf(color), nil, never)
 	case fill > 0.995:
-		e = iconSVG(c, filled, size, col)
-	default:
-		e = ui.Box(c.Context).Size(size, size).Shrink(0).Children(func() {
-			iconSVG(c, outlined, size, col).Opacity(1 - fill)
-			iconSVG(c, filled, size, col).Opacity(fill).Absolute().Top(0).Left(0)
-		})
+		return iconOf(k, textOf(name), size, inkOf(color), nil, always)
 	}
-	if c.Env.Reg.CollectText {
-		node := c.Env.Reg.Add(Node{Role: RoleIcon, Name: name, Size: size, Color: col})
-		e.DrawOver(func(_ *ui.Painter, r ui.Rect) { node.Rect = r })
-	}
-	return e
+	return iconOf(k, textOf(name), size, inkOf(color), func() float32 { return fill }, never)
 }
 
-func iconSVG(c Ctx, svg *ui.SVG, size float32, col ui.Color) ui.Element {
-	return ui.Icon(c.Context, svg).TextColor(col).Size(size, size).Shrink(0)
+// always is a condition that is always true.
+func always() bool { return true }
+
+// iconOf is an icon of the meaning that name gives: the outlined or the filled symbol, as filled says, or, with a fill
+// (not nil), both, the filled one at the opacity of the fill over the outlined one at the rest.
+func iconOf(k Ctx, name func() string, size float32, ink func() Color, fill func() float32, filled func() bool) ui.Element {
+	env := k.Env
+	colour := func() s.Color { return ink().In(env.theme.Get()) }
+	square := s.Of(s.Width(size), s.Height(size), s.NoShrink(true))
+	symbol := func(solid func() bool) func() *ui.SVG {
+		return func() *ui.SVG { return IconSVG(name(), solid()) }
+	}
+	var e ui.Element
+	if fill == nil {
+		e = ui.Icon(symbol(filled)).Style(square, s.TextColor(colour))
+	} else {
+		e = ui.Box().Style(square).Children(func() {
+			ui.Icon(symbol(never)).Style(square, s.TextColor(colour), s.Opacity(func() float32 { return 1 - clamp01(fill()) }))
+			ui.Icon(symbol(always)).Style(square, s.TextColor(colour), s.Opacity(func() float32 { return clamp01(fill()) }),
+				s.Position(s.Absolute), s.Top(0), s.Left(0))
+		})
+	}
+	en := k.register(e, Node{Role: RoleIcon, Size: size}, liveNode{name: name, color: colour})
+	paints(k, e, en, nil, nil)
+	return e
 }

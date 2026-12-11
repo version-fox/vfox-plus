@@ -18,7 +18,6 @@ package screens
 // matches that the web's sdks.ts makes, which the screen calls each frame.
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
@@ -46,9 +45,9 @@ type availFacet struct {
 }
 
 // availChinese reports whether the interface is in Chinese, which picks the text of
-// the profiles and of the plugins.
+// the profiles and of the plugins, and follows the language (speaking).
 func availChinese() bool {
-	return i18n.Current() == i18n.Chinese
+	return speaking() == i18n.Chinese
 }
 
 // availSpace reports whether r is white space as JavaScript's \s is, which the web's
@@ -248,16 +247,7 @@ func availSourceName(version remote.AvailableVersion) string {
 	return version.Parts.Source.Name.In(availChinese())
 }
 
-// availCount is the text of a count, such as "3 versions": the message with the
-// number in its place.
-func availCount(key string, n int) string {
-	return strings.ReplaceAll(i18n.Text(key), "{n}", strconv.Itoa(n))
-}
-
 // versionCount says how many versions there are.
 func versionCount(n int) string {
-	if n == 1 {
-		return i18n.Text("oneVersion")
-	}
-	return availCount("nVersions", n)
+	return tr("phoneVersionCount", "count", n)
 }

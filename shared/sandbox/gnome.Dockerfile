@@ -20,7 +20,7 @@
 # tests of the icon in the tray meet the shell in it, and the pictures of the documentation are
 # taken in it (`vfxtool sandbox screenshots`). The build context is this directory; nothing is
 # copied into the image: vfxtool and the build of the application are mounted into it.
-FROM ubuntu:26.04
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # An Ubuntu archive mirror such as http://mirrors.aliyun.com/ubuntu/, if the
 # default archive is slow from where the image is built.
@@ -33,8 +33,11 @@ ENV DEBIAN_FRONTEND=noninteractive
 # ubuntu-settings has the settings that Ubuntu sets over those of GNOME (the buttons of the title
 # bar, its fonts and themes, its wallpaper), and the Yaru themes of GTK, of the icons and of the shell
 # are the ones that those settings name; a system bus, which the shell looks for, and the session
-# bus and dconf that its settings use; the software drivers of Mesa that mutter draws with; and what
-# the application loads: GTK 3, the library of the icon in the tray, fontconfig and the fonts.
+# bus and dconf that its settings use; the software drivers of Mesa that mutter draws with; the
+# settings portal (xdg-desktop-portal, with the backend of GTK, which reads the settings of the
+# session), through which GTK 4 on Wayland takes the theme, the fonts and the style of the desktop:
+# without it GTK 4 takes its own defaults, where GTK 3 read the settings itself; and what the
+# application loads: GTK 4, fontconfig and the fonts (the icon in the tray needs no library of its own).
 RUN if [ -n "$UBUNTU_MIRROR" ]; then \
       sed -i "s|http://archive.ubuntu.com/ubuntu/|$UBUNTU_MIRROR|g; s|http://security.ubuntu.com/ubuntu/|$UBUNTU_MIRROR|g" /etc/apt/sources.list.d/ubuntu.sources; \
     fi \
@@ -45,7 +48,8 @@ RUN if [ -n "$UBUNTU_MIRROR" ]; then \
       dbus dbus-bin dbus-daemon dbus-user-session dbus-x11 \
       dconf-gsettings-backend dconf-service gsettings-desktop-schemas adwaita-icon-theme accountsservice \
       libgl1-mesa-dri libegl1 libgles2 mesa-vulkan-drivers \
-      libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk \
+      xdg-desktop-portal xdg-desktop-portal-gtk \
+      libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk \
       xdg-utils ca-certificates procps \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --shell /bin/bash tester

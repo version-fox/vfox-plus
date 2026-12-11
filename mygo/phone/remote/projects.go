@@ -83,8 +83,11 @@ type ProjectTool struct {
 	// Candidates are installed versions that the project could use instead of a
 	// version that vfox cannot use, newest first.
 	Candidates []string `json:"candidates,omitempty"`
-	// Refused says why vfox may not be asked to install the tool, empty where it
-	// may: RefusedPath or RefusedName.
+	// Refused says why the computer says that vfox may not be asked to install the
+	// tool, empty where it says nothing: RefusedPath or RefusedName. A computer from
+	// before it said so leaves it empty for every tool; the screens go by the refusal
+	// of the pages (pages.Tool.Refusal), which refuses a path whatever the computer
+	// says.
 	Refused string `json:"refused,omitempty"`
 }
 
@@ -99,12 +102,6 @@ const (
 
 // Missing reports whether vfox cannot put a version in effect in the project.
 func (t ProjectTool) Missing() bool { return t.Current == "" }
-
-// Installable reports whether installing Required is what puts the tool right: it
-// is missing, no installed version stands for it, and vfox may be asked for it.
-func (t ProjectTool) Installable() bool {
-	return t.Missing() && len(t.Candidates) == 0 && t.Refused == ""
-}
 
 // Detected is an SDK that is on the computer, which a plugin found and vfox can
 // link.

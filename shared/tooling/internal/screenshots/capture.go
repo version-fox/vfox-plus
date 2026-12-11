@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
@@ -47,7 +48,8 @@ func (r rect) String() string { return fmt.Sprintf("%dx%d at %d,%d", r.Width, r.
 // that gsettings takes (text is in quotes): no banner of a notification over a window; no animation of a window that opens,
 // which would be caught half way; a session that does not blank or lock itself in the minutes that a run takes, with no one at
 // the keyboard; and a window that opens as large as it asks, which mutter does not give a window that fills most of the
-// screen, unless auto-maximize is off. They are in place when the shell starts, which is when it reads some of them.
+// screen, unless auto-maximize is off. They are in place when the shell starts, which is when it reads some of them. The
+// style of the desktop is set with them (SessionArguments).
 var sessionSettings = [][3]string{
 	{"org.gnome.desktop.notifications", "show-banners", "false"},
 	{"org.gnome.desktop.interface", "enable-animations", "false"},
@@ -55,13 +57,15 @@ var sessionSettings = [][3]string{
 	{"org.gnome.desktop.screensaver", "lock-enabled", "false"},
 	{"org.gnome.desktop.screensaver", "idle-activation-enabled", "false"},
 	{"org.gnome.mutter", "auto-maximize", "false"},
-	// The style that the session starts in, the light one, which a picture of the dark theme changes (see take).
-	{"org.gnome.desktop.interface", "gtk-theme", "'Yaru'"},
-	{"org.gnome.desktop.interface", "color-scheme", "'default'"},
 }
 
-// The styles of the desktop of Ubuntu: the light one, and the dark one that its settings call Dark. A GTK 3 program takes the
-// theme of its windows, the title bar among them, from the style of the desktop, whatever theme it sets for its own page.
+// The styles of the desktop of Ubuntu: the light one, and the dark one that its settings call Dark. A GTK program takes the
+// theme of its windows, the title bar among them, from the style of the desktop, whatever theme it sets for its own page;
+// GTK 4 takes it through the settings portal (shared/sandbox/gnome.Dockerfile). GTK 4.22 draws a window with no theme at all
+// once the style changes while the window is open (a title bar without its background, buttons without their frames), where
+// GTK 3 drew it in the new style: it reads the CSS of Yaru again after unloading the theme's resource (GNOME/gtk#8499, fixed
+// on GTK's main branch; tracked in version-fox/vfox-plus#224 until a release has the fix). So the pictures of each style are taken in a session of their own, which starts in that style and
+// keeps it (SessionArguments), and each session takes the pictures of its style alone (take).
 var (
 	lightStyle = [][3]string{
 		{"org.gnome.desktop.interface", "gtk-theme", "'Yaru'"},
@@ -73,14 +77,23 @@ var (
 	}
 )
 
-// SessionArguments are the arguments of `vfxtool gnome-session` that make the session that the pictures are taken in:
-// without an extension of the panel, on a monitor that shows the tallest window whole (Screen), and with the settings above.
-func SessionArguments() []string {
+// SessionArguments are the arguments of `vfxtool gnome-session` that make the session that the pictures of a style are taken
+// in, the dark one or the light one: without an extension of the panel, on a monitor that shows the tallest window whole
+// (Screen), and with the settings above and those of the style.
+func SessionArguments(dark bool) []string {
 	args := []string{"--extension", "none", "--monitor", Screen}
-	for _, setting := range sessionSettings {
+	for _, setting := range append(slices.Clone(sessionSettings), styleSettings(dark)...) {
 		args = append(args, "--set", setting[0]+":"+setting[1]+"="+setting[2])
 	}
 	return args
+}
+
+// styleSettings are the settings of the dark style or of the light one.
+func styleSettings(dark bool) [][3]string {
+	if dark {
+		return darkStyle
+	}
+	return lightStyle
 }
 
 // margin is how much of the screen a picture shows around the window: its shadow, which is about 30 px wide, and the
@@ -170,9 +183,8 @@ type screen interface {
 	layout() (layout, error)
 	// capture writes a picture of the area of the screen to the file, as a PNG.
 	capture(area rect, file string) error
-	// style sets the style of the desktop, dark or light, and returns when it has been in effect long enough for the windows
-	// to be drawn in it.
-	style(dark bool) error
+	// dark reports whether the desktop is in the dark style, which the session started in and keeps.
+	dark() bool
 	// link gives the programs that run with the home directory the settings of the session: where the settings of a user are
 	// is under its home directory, and the application runs with a home directory of its own.
 	link(home string) error
@@ -192,13 +204,15 @@ func applicationIsDark(home string) bool {
 	return json.Unmarshal(data, &settings) == nil && settings.Theme == "dark"
 }
 
-// take captures the window with the margin around it in the file, in the style of the desktop that goes with the theme
-// of the application: a window of the dark theme has the dark title bar that Ubuntu draws when its style is the dark one.
-func (c shooter) take(home, file string) error {
-	if err := c.screen.style(applicationIsDark(home)); err != nil {
-		return err
+// take captures the window with the margin around it in the file when the theme of the application goes with the style of
+// the desktop, and reports whether it did: a window of the dark theme has the dark title bar that Ubuntu draws when its
+// style is the dark one, and a window of any other theme the light one. A picture of the other style is left to the
+// session in that style, which runs the same scenarios.
+func (c shooter) take(home, file string) (bool, error) {
+	if applicationIsDark(home) != c.screen.dark() {
+		return false, nil
 	}
-	return picture(c.screen, file)
+	return true, picture(c.screen, file)
 }
 
 // openScreen connects to the screen of the session. The tests replace it.

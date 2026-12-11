@@ -25,18 +25,20 @@ on:
     branches: [main]
     paths:
       - .devcontainer/**
+      - .github/devcontainer-cli/**
       - mygo/versions.env
       - mygo/phone/versions.env
-      - shared/scripts/download-release-asset.sh
       - shared/scripts/android-build.sh
+      - shared/scripts/maven-central-mirror.gradle
       - .github/workflows/devcontainer.yml
   pull_request:
     paths:
       - .devcontainer/**
+      - .github/devcontainer-cli/**
       - mygo/versions.env
       - mygo/phone/versions.env
-      - shared/scripts/download-release-asset.sh
       - shared/scripts/android-build.sh
+      - shared/scripts/maven-central-mirror.gradle
       - .github/workflows/devcontainer.yml
   workflow_dispatch:
 
@@ -56,9 +58,16 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install the dev container CLI
+        # The version of .github/devcontainer-cli, from its lock file: npm ci checks every package
+        # that it downloads against the hash of the lock (Dependabot keeps both up to date). The
+        # CLI has no install script, and --ignore-scripts keeps it so.
         run: |
-          npm install --prefix "$RUNNER_TEMP/devcontainer-cli" @devcontainers/cli@0.90.0
+          mkdir -p "$RUNNER_TEMP/devcontainer-cli"
+          cp .github/devcontainer-cli/package.json .github/devcontainer-cli/package-lock.json "$RUNNER_TEMP/devcontainer-cli/"
+          npm ci --prefix "$RUNNER_TEMP/devcontainer-cli" --ignore-scripts --no-audit --no-fund
           echo "$RUNNER_TEMP/devcontainer-cli/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Start the dev container
         # Builds the image, adds Docker, and runs the post-create command.
@@ -68,7 +77,8 @@ jobs:
           devcontainer exec --workspace-folder . bash -eu <<'EOF'
           . mygo/versions.env
           . mygo/phone/versions.env
-          test "$(go env GOVERSION)" = "go$GO_VERSION"
+          # The Go of the image is the one that mygo/go.mod asks for.
+          test "$(go env GOVERSION)" = "go$(sed -n 's/^go //p' mygo/go.mod)"
           golangci-lint version | grep -F "has version $GOLANGCI_LINT_VERSION "
           vfox --version | grep -F "version $VFOX_VERSION"
           java -version 2>&1 | grep -F "version \"$JAVA_VERSION."
@@ -78,6 +88,16 @@ jobs:
           test -d "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           mygo version | grep -F "$MYGO_VERSION"
           command -v vfxtool
+          EOF
+      - name: Install more of the SDK as the user of the container
+        # What a person does who wants a package that the image does not have: vscode, which
+        # takes the UID of the runner, may write the SDK.
+        run: |
+          devcontainer exec --workspace-folder . bash -eu <<'EOF'
+          test ! -e "$ANDROID_HOME/build-tools/36.0.0"
+          android sdk install build-tools/36.0.0
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test ! -e "$HOME/.android/cli/analytics"
           EOF
       - name: Lint, and compile the tests with the race detector
         run: |
@@ -98,10 +118,14 @@ jobs:
           EOF
       - name: Build the phone app for the emulator
         # mygo builds the Go code of the app for x86_64 and the Android project with Gradle; the
-        # icons come first, as phone.yml writes them (the repository holds no binary files). The
-        # script builds again where Maven Central refuses what Gradle downloads.
+        # icons come first, as phone.yml writes them (the repository holds no binary files). Gradle
+        # reads Maven Central at Google's mirror of it, as Maven Central answers 429 to the runners:
+        # the script installs the init script of the mirror in the Gradle user home of the container,
+        # which has the variable from --remote-env, and builds again where a download is refused.
+        env:
+          VFOX_PLUS_MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2/
         run: |
-          devcontainer exec --workspace-folder . bash -eu <<'EOF'
+          devcontainer exec --workspace-folder . --remote-env "VFOX_PLUS_MAVEN_MIRROR=$VFOX_PLUS_MAVEN_MIRROR" bash -eu <<'EOF'
           vfxtool appicon mygo/phone/resources
           cd mygo/phone
           ../../shared/scripts/android-build.sh -platform android/amd64
@@ -112,7 +136,7 @@ jobs:
         run: |
           devcontainer exec --workspace-folder . bash -eu <<'EOF'
           docker run --rm --volume "$PWD:/workdir" \
-            ghcr.io/igorshubovych/markdownlint-cli:v0.50.0@sha256:db7dcb73cd3163cc45854b60fc21eefe1ebe7fa52aad758706010b64a4778900 \
+            ghcr.io/igorshubovych/markdownlint-cli:v0.50.1@sha256:a5c590cf2782823187f45dc49c40c0e51c7343133b0a3a49b293767e58f88767 \
             --ignore-path .gitignore "**/*.md"
-          docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0 header check
+          docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0@sha256:cd89ccbbcba2e87d3fb0e34b156b1da208d6c5ac1ada4e2d335e920022c765b8 header check
           EOF

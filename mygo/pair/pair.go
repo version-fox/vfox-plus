@@ -21,7 +21,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
@@ -38,6 +37,11 @@ const DefaultBind = "127.0.0.1"
 // DefaultSessionTTL is how long a device that connects over the network stays
 // paired. Zero means the session lives as long as the server.
 const DefaultSessionTTL = 24 * time.Hour
+
+// DefaultRenewGrace is how long the session that a renewal replaced is still
+// accepted: ten minutes, which is longer than the five that the gateway waits
+// before it asks again for a renewal whose answer did not come.
+const DefaultRenewGrace = 10 * time.Minute
 
 // Control is what the server asks of the application besides vfox: how
 // the other devices can connect, the colour of the interface, and the end of
@@ -100,6 +104,11 @@ type Options struct {
 	// session lives as long as the server. Expired sessions answer 401 and
 	// must pair again.
 	SessionTTL time.Duration
+	// RenewGrace is how long the session that a renewal replaced is still
+	// accepted, so that a device that did not get the answer to the renewal goes
+	// on with it, and asking again with it is answered with the new session that
+	// it was not told of. Zero means DefaultRenewGrace.
+	RenewGrace time.Duration
 	// Workspace is the application state behind the server.
 	Workspace *state.Workspace
 	// TLSCertFile and TLSKeyFile switch the server to HTTPS. Empty means
@@ -117,6 +126,8 @@ type Options struct {
 	limits BodyLimits
 	// idle is how long a connection without a request stays open, IdleTimeout when zero.
 	idle time.Duration
+	// now is the time that the links and the sessions go by, time.Now when nil (see RegistryOptions.Now).
+	now func() time.Time
 }
 
 // Server is a pairing server. Create it with NewServer, hand out links with
@@ -125,22 +136,17 @@ type Server struct {
 	listener   net.Listener
 	httpServer *http.Server
 	handler    http.Handler
+	// routes are the routes of the server, and environmentRoutes those that each environment has under
+	// /api/environments/<id>/, as /api/… (see routeEnvironments).
+	routes, environmentRoutes *Mux
 	// crossOrigin refuses the cross-origin requests of browsers that change state.
 	crossOrigin *http.CrossOriginProtection
-	mu          sync.Mutex
-	// tokens are the pairing links that were not used yet, devices the paired
-	// devices by their ID, and sessions the devices by the value of the cookie of
-	// their session.
-	tokens   map[string]invitation
-	devices  map[string]*pairedDevice
-	sessions map[string]*pairedDevice
-	// devicesChanged tells when a device was paired or revoked.
-	devicesChanged state.Notifier
-	ttl            time.Duration
-	sttl           time.Duration
-	workspace      *state.Workspace
-	control        Control
-	tls            bool
+	// registry is the record of the paired devices: the pairing links that were
+	// not used yet, the devices and their sessions (devices.go).
+	registry  *Registry
+	workspace *state.Workspace
+	control   Control
+	tls       bool
 }
 
 // NewServer starts a pairing server, by default on the loopback interface.
@@ -163,10 +169,6 @@ func NewServer(options Options) (*Server, error) {
 	if options.AllowNonLoopback && options.TLSCertFile == "" {
 		return nil, fmt.Errorf("pair: a server that other devices connect to needs a TLS certificate")
 	}
-	ttl := options.TokenTTL
-	if ttl <= 0 {
-		ttl = DefaultTokenTTL
-	}
 	var certificate tls.Certificate
 	if options.TLSCertFile != "" {
 		var err error
@@ -185,19 +187,18 @@ func NewServer(options Options) (*Server, error) {
 	server := &Server{
 		listener:    listener,
 		crossOrigin: http.NewCrossOriginProtection(),
-		tokens:      make(map[string]invitation),
-		devices:     make(map[string]*pairedDevice),
-		sessions:    make(map[string]*pairedDevice),
-		ttl:         ttl,
-		sttl:        options.SessionTTL,
-		workspace:   options.Workspace,
-		control:     options.Control,
+		registry: NewRegistry(RegistryOptions{
+			Cookie: sessionCookie, TokenTTL: options.TokenTTL, SessionTTL: options.SessionTTL, RenewGrace: options.RenewGrace,
+			Now: options.now,
+		}),
+		workspace: options.Workspace,
+		control:   options.Control,
 	}
 	if options.TLSCertFile != "" {
 		server.tls = true
 		listener = tls.NewListener(listener, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
 	}
-	mux := http.NewServeMux()
+	mux := NewMux()
 	mux.HandleFunc("/auth/connect/", server.serveConnect)
 	mux.HandleFunc("/api/token", server.serveToken)
 	mux.HandleFunc("/api/session/renew", server.serveRenew)
@@ -217,12 +218,15 @@ func NewServer(options Options) (*Server, error) {
 	mux.HandleFunc("/api/projects", server.serveProjects)
 	mux.HandleFunc("/api/projects/install", server.serveInstallProject)
 	mux.HandleFunc("/api/scene", server.serveScene)
+	mux.HandleFunc("/api/notices", server.serveNotices)
 	mux.HandleFunc("/api/system", server.serveSystem)
 	mux.HandleFunc("/api/shells", server.serveShells)
 	mux.HandleFunc("/api/vfox/installer", server.serveInstaller)
 	mux.HandleFunc("/api/theme", server.serveTheme)
 	mux.HandleFunc("/api/events", server.serveEvents)
+	mux.HandleFunc("/api/", server.serveNoSuchEndpoint)
 	server.routeEnvironments(mux)
+	server.routes = mux
 	limits := options.limits
 	if limits == (BodyLimits{}) {
 		limits = DefaultBodyLimits
@@ -327,32 +331,18 @@ func (s *Server) portSuffix() string {
 	return ":" + port
 }
 
-// serveConnect pairs a browser holding a one-time link, and answers with the
-// session cookie and 204 No Content. This server serves no page to send the
-// browser to: the interface is the gateway's.
-func (s *Server) serveConnect(writer http.ResponseWriter, request *http.Request) {
-	token := strings.TrimPrefix(request.URL.Path, "/auth/connect/")
-	var value string
-	ok := token != "" && !strings.Contains(token, "/")
-	if ok {
-		value, ok = s.redeem(token, request)
-	}
-	if !ok {
-		// In plain text: a pairing link may be opened in a browser, which shows it.
-		http.Error(writer, "This pairing link is invalid, already used or expired. Open vfox+ on the computer, go to Settings and get a new one.", http.StatusForbidden)
-		return
-	}
-	setSession(writer, value)
-	writer.WriteHeader(http.StatusNoContent)
-}
-
 // serveToken mints another one-time pairing link for an already paired
 // browser, so that a second browser can join without returning to the
 // computer. It renders the link with the host the caller used, which is the
-// reachable address behind a port mapping.
+// reachable address behind a port mapping. Only a GET makes one: what it answers
+// is read by the page that asked, and by no page of another site.
 func (s *Server) serveToken(writer http.ResponseWriter, request *http.Request) {
 	paired, ok := s.pairedSession(writer, request)
 	if !ok {
+		return
+	}
+	if request.Method != http.MethodGet {
+		refuseMethod(writer)
 		return
 	}
 	token, err := s.invite(Inviter{server: s, device: paired.device})
@@ -361,6 +351,16 @@ func (s *Server) serveToken(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	writeJSON(writer, map[string]string{"url": s.publicURL(request, token)})
+}
+
+// serveNoSuchEndpoint answers a path of the API that is no route of the server, as the routes answer, in JSON: a paired
+// device is told that there is no such route (404 noSuchEndpoint), which a client that is newer than the server asks for,
+// and anyone else that they are not paired, as on every route.
+func (s *Server) serveNoSuchEndpoint(writer http.ResponseWriter, request *http.Request) {
+	if !s.requireSession(writer, request) {
+		return
+	}
+	refuse(writer, http.StatusNotFound, CodeNoSuchEndpoint, "No such endpoint.")
 }
 
 // refuseInvitation answers why no pairing link was made for a device.

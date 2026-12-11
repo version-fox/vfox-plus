@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 // MemoryOf returns the resident and proportional set size of pid and all of
@@ -187,8 +188,14 @@ func Run(args []string) error {
 			return err
 		}
 	}
-	config := appsession.Config{Name: "measure", Command: command, FakeVfox: fakeExplicit, Fixtures: fixturesDir}
-	return appsession.RunScenario(config, "measure", func(s *appsession.Session) { scenario(s, output) })
+	// A SIGINT or a SIGTERM that interrupts the run ends the application and removes its sandbox, also while it starts,
+	// as the end of the run does (see package interrupt).
+	return interrupt.Guard("measure", func(steps *interrupt.Cleanups) error {
+		config := appsession.Config{
+			Name: "measure", Command: command, FakeVfox: fakeExplicit, Fixtures: fixturesDir, Make: steps.Make,
+		}
+		return appsession.RunScenario(config, "measure", func(s *appsession.Session) { scenario(s, output) })
+	})
 }
 
 // scenario opens the overview and the versions of Node.js, and measures the

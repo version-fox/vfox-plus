@@ -21,8 +21,8 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 )
 
-// With many plugins, the overview lists the worst findings first, and all of
-// them on request.
+// With many plugins, the overview lists the worst notices first, five of them, and all of those that are new on request: the ten
+// findings of the health check and the SDKs of the system, which the machine has besides.
 func TestTheOverviewListsTheWorstFindingsAndAllOfThemOnRequest(t *testing.T) {
 	ta := newTestApp(t, testsupport.OfficialRunner(), 1280, 2400, settings.NewMemorySettingsStore(settings.DefaultSettings()))
 	ta.start()
@@ -34,7 +34,7 @@ func TestTheOverviewListsTheWorstFindingsAndAllOfThemOnRequest(t *testing.T) {
 	if ta.text(notice) {
 		t.Errorf("a notice is among the first findings: %q", ta.texts())
 	}
-	ta.button("Show all 10 findings")
+	ta.button("Show all 11 new")
 	ta.mustText(notice)
 	ta.button("Show fewer")
 	if ta.text(notice) {
@@ -58,5 +58,15 @@ func (ta *testApp) officialReady() {
 		}
 		return true
 	})
+	ta.noticesRead()
+}
+
+// noticesRead has the notices read the sources now, and draws what they say. They read them a moment after the sources tell of a
+// change (state.noticeSettle: real time, so that a burst is one reading), and a test that has what it waited for does not wait for
+// that moment: the frames of a test take so little that a scene may have ended by then, as the census of the widest fonts did on a
+// fast machine.
+func (ta *testApp) noticesRead() {
+	ta.t.Helper()
+	ta.app.model().Notices.Refresh()
 	ta.settle()
 }

@@ -16,6 +16,8 @@ package pair_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -89,6 +91,49 @@ func TestTheDoctorIsTimedOut(t *testing.T) {
 		decodeJSON(t, body, &refusal)
 		if status != http.StatusGatewayTimeout || refusal.Code != pair.CodeTimeout || took > 2*time.Second {
 			t.Errorf("%s: got %d %s after %v", path, status, body, took)
+		}
+	}
+}
+
+// The wait for the report of the whole environment ends with the deadline, as the wait of the request for it does, and either is
+// seen first. When the request sees the end of the work first, which a loaded machine makes it do now and then (CI saw it in one run
+// of the test above), the work has ended with the error of the deadline, and the answer is the timeout all the same, and not a 502
+// that says "context deadline exceeded".
+func TestTheDoctorSaysItTimedOutWhenTheEndOfTheWorkIsSeenFirst(t *testing.T) {
+	server, session := slowServer(t, 300*time.Millisecond, time.Second, map[string]time.Duration{"doctor": time.Minute})
+	t.Cleanup(pair.SeeTheWorkEndFirst())
+	status, body, took := timed(t, http.MethodGet, server.BaseURL()+"/api/doctor", session, "")
+	var refusal pair.Refusal
+	decodeJSON(t, body, &refusal)
+	if status != http.StatusGatewayTimeout || refusal.Code != pair.CodeTimeout || took > 2*time.Second {
+		t.Errorf("got %d %s after %v", status, body, took)
+	}
+}
+
+func TestTheEndOfTheDeadlineIsTheEndOfTheWait(t *testing.T) {
+	expired, cancelExpired := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer cancelExpired()
+	<-expired.Done()
+	alive, cancelAlive := context.WithCancel(context.Background())
+	defer cancelAlive()
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, c := range map[string]struct {
+		ctx  context.Context
+		err  error
+		want bool
+	}{
+		"the deadline, and what waited for it":    {expired, context.DeadlineExceeded, true},
+		"the deadline, in a wrapped error":        {expired, fmt.Errorf("checking: %w", context.DeadlineExceeded), true},
+		"a request that the client gave up":       {canceled, context.Canceled, true},
+		"a deadline that did not come":            {alive, context.DeadlineExceeded, false},
+		"another error, once the deadline came":   {expired, errors.New("vfox is broken"), false},
+		"a wait that did not end with an error":   {expired, nil, false},
+		"the deadline of another wait, canceled":  {canceled, context.DeadlineExceeded, false},
+		"a client that gave up, but not an error": {canceled, nil, false},
+	} {
+		if got := pair.EndedWithTheDeadline(c.ctx, c.err); got != c.want {
+			t.Errorf("%s: EndedWithTheDeadline = %t, want %t", name, got, c.want)
 		}
 	}
 }

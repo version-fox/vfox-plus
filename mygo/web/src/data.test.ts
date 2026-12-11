@@ -15,10 +15,13 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "./api";
-import { loadScene } from "./data";
+import { api, ApiError, type Notices } from "./api";
+import { askNotices, isOldComputer, loadNotices, loadScene, noticeLine, refreshAll, wasSuperseded } from "./data";
+import { answerOf, asRead, project, system } from "./notice-fixtures";
+import { noticesOf } from "./notices-model";
 import type { Scene } from "./scene";
-import { forgetEnvironmentData, state } from "./state";
+import { inOrder } from "./serial";
+import { emptyNotices, forgetEnvironmentData, state } from "./state";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), showError: vi.fn() }));
 
@@ -91,5 +94,206 @@ describe("reading the scene", () => {
     asked[1](new Error("no such route"));
     await loading;
     expect([state.scene?.pipeline.ended[0].task, state.sceneFailed]).toEqual([1, true]);
+  });
+});
+
+// What the computer answers when it is asked for the notices, which a test gives when it likes.
+function noticeAnswers() {
+  const asked: { path: string; answer: (value: Notices | Error) => void }[] = [];
+  vi.mocked(api).mockImplementation(
+    (path: string) =>
+      new Promise((resolve, reject) => asked.push({ path, answer: (value) => (value instanceof Error ? reject(value) : resolve(value)) })),
+  );
+  return asked;
+}
+
+// A request is made once the turn of its line comes, which is a moment after it was asked for.
+const asking = (asked: unknown[], count: number) => vi.waitFor(() => expect(asked).toHaveLength(count));
+
+describe("reading the notices", () => {
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+    state.environment = "local";
+    forgetEnvironmentData();
+  });
+
+  it("keeps what the computer says, as it orders them, and says that it was read", async () => {
+    const asked = noticeAnswers();
+    const loading = loadNotices();
+    expect(state.notices.loading).toBe(true);
+    await asking(asked, 1);
+    expect(asked.map((one) => one.path)).toEqual(["/api/notices"]);
+    asked[0].answer(answerOf([project("shop"), asRead(project("old"))]));
+    await loading;
+    expect(state.notices).toMatchObject({ loading: false, error: "", old: false });
+    expect(noticesOf(state.notices)?.map((n) => n.name)).toEqual(["shop", "old"]);
+  });
+
+  it("keeps a list where the computer sent none", async () => {
+    const asked = noticeAnswers();
+    const loading = loadNotices();
+    await asking(asked, 1);
+    asked[0].answer({ notices: null, unread: 0, changed: null } as never);
+    await loading;
+    expect(noticesOf(state.notices)).toEqual([]);
+  });
+
+  it("says why it could not, and keeps what it read before", async () => {
+    const asked = noticeAnswers();
+    let loading = loadNotices();
+    await asking(asked, 1);
+    asked[0].answer(answerOf([project("shop")]));
+    await loading;
+    loading = loadNotices();
+    await asking(asked, 2);
+    asked[1].answer(new ApiError("The notices are broken.", 500, "serverFailed"));
+    await loading;
+    expect(state.notices.error).toBe("The notices are broken.");
+    expect(noticesOf(state.notices)).toHaveLength(1);
+    // And is rid of the error once the computer answers again.
+    loading = loadNotices();
+    await asking(asked, 3);
+    asked[2].answer(answerOf([]));
+    await loading;
+    expect([state.notices.error, noticesOf(state.notices)]).toEqual(["", []]);
+  });
+
+  it("says that the computer is old where it has no such route, and no more once it has", async () => {
+    const asked = noticeAnswers();
+    let loading = loadNotices();
+    await asking(asked, 1);
+    asked[0].answer(new ApiError("No such endpoint.", 404, "noSuchEndpoint"));
+    await loading;
+    expect(state.notices).toMatchObject({ old: true, error: "", confirmed: null });
+    loading = loadNotices();
+    await asking(asked, 2);
+    asked[1].answer(answerOf([system()]));
+    await loading;
+    expect(state.notices.old).toBe(false);
+    expect(noticesOf(state.notices)).toHaveLength(1);
+  });
+
+  it("knows an old computer by a route that is not there, and not by an environment that is not", () => {
+    expect(isOldComputer(new ApiError("No such endpoint.", 404, "noSuchEndpoint"))).toBe(true);
+    // A proxy that answers 404 in plain words, as an application that is older than the codes of its refusals does.
+    expect(isOldComputer(new ApiError("404 page not found", 404))).toBe(true);
+    expect(isOldComputer(new ApiError("No such environment.", 404, "noSuchEnvironment"))).toBe(false);
+    expect(isOldComputer(new ApiError("Request failed (500).", 500))).toBe(false);
+    expect(isOldComputer(new ApiError("The connection was lost.", 0))).toBe(false);
+    expect(isOldComputer(new Error("404"))).toBe(false);
+  });
+
+  it("drops the request about an environment that is not shown by the time of its turn, and reads the one that is", async () => {
+    // Something is asked of the computer, and the read waits behind it: the person chooses another environment meanwhile.
+    let release!: () => void;
+    const blocker = inOrder(noticeLine("local"), () => new Promise<void>((resolve) => (release = resolve)));
+    const asked = noticeAnswers();
+    const waiting = loadNotices();
+    state.environment = "container:abc";
+    forgetEnvironmentData();
+    // The other environment has its own line, and is asked at once.
+    const loading = loadNotices();
+    await asking(asked, 1);
+    asked[0].answer(answerOf([project("box")]));
+    await loading;
+    expect(noticesOf(state.notices)?.map((n) => n.name)).toEqual(["box"]);
+    release();
+    await blocker;
+    await waiting;
+    // The read of the first was never made: the computer was not asked for the notices of an environment that is gone from the page.
+    expect(asked).toHaveLength(1);
+    expect(noticesOf(state.notices)?.map((n) => n.name)).toEqual(["box"]);
+  });
+
+  it("drops an answer that comes after the environment was forgotten, or its errors", async () => {
+    const asked = noticeAnswers();
+    const loading = loadNotices();
+    await asking(asked, 1);
+    const before = state.notices;
+    forgetEnvironmentData();
+    asked[0].answer(answerOf([project("shop")]));
+    await loading;
+    expect(before.confirmed).toBeNull();
+    expect(state.notices).toEqual(emptyNotices());
+    const failing = loadNotices();
+    await asking(asked, 2);
+    forgetEnvironmentData();
+    asked[1].answer(new ApiError("no", 500));
+    await failing;
+    expect(state.notices.error).toBe("");
+  });
+
+  it("reads again what changed while it read", async () => {
+    const asked = noticeAnswers();
+    const first = loadNotices();
+    const second = loadNotices();
+    await asking(asked, 1);
+    asked[0].answer(answerOf([project("one")]));
+    await asking(asked, 2);
+    asked[1].answer(answerOf([project("one"), project("two")]));
+    await Promise.all([first, second]);
+    expect(noticesOf(state.notices)).toHaveLength(2);
+  });
+
+  it("waits its turn behind a request that was asked before it, as an answer is not older than a mark", async () => {
+    let finish!: () => void;
+    const mark = inOrder(noticeLine("local"), () => new Promise<void>((resolve) => (finish = resolve)));
+    const asked = noticeAnswers();
+    const loading = loadNotices();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(asked).toHaveLength(0);
+    finish();
+    await mark;
+    await asking(asked, 1);
+    asked[0].answer(answerOf([]));
+    await loading;
+  });
+});
+
+describe("a request about the notices", () => {
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+    state.environment = "local";
+    forgetEnvironmentData();
+  });
+
+  it("is made once its turn comes, if the environment is still shown, and says what the computer answered", async () => {
+    vi.mocked(api).mockResolvedValue(answerOf([project("a")]));
+    const answer = await askNotices("local", () => api("/api/notices") as Promise<Notices>);
+    expect(answer.notices).toHaveLength(1);
+    expect(answer.unread).toBe(1);
+  });
+
+  it("is not made for an environment that is not shown any more, and says so", async () => {
+    const request = vi.fn();
+    state.environment = "container:abc";
+    const refused = await askNotices("local", request).catch((error) => error);
+    expect(request).not.toHaveBeenCalled();
+    expect(wasSuperseded(refused)).toBe(true);
+    expect(wasSuperseded(new Error("no"))).toBe(false);
+  });
+
+  it("is said to be of the environment that it is for", () => {
+    expect(noticeLine("local")).not.toBe(noticeLine("container:abc"));
+  });
+});
+
+describe("reading everything again", () => {
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+    state.environment = "local";
+    forgetEnvironmentData();
+  });
+
+  it("reads the notices with the rest, so that the badge of the navigation is true from any page", async () => {
+    const paths: string[] = [];
+    vi.mocked(api).mockImplementation(async (path: string) => {
+      paths.push(path);
+      if (path === "/api/notices") return answerOf([project("shop")]);
+      throw new ApiError("not in this test", 500);
+    });
+    await refreshAll();
+    expect(paths).toContain("/api/notices");
+    expect(noticesOf(state.notices)).toHaveLength(1);
   });
 });

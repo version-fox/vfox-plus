@@ -19,11 +19,22 @@
 # the pinned vfox of the end-to-end tests against the real vfox, and what the
 # phone app needs to build (the mygo CLI, a JDK and the Android SDK, but no emulator).
 #
-# Every version comes from mygo/versions.env or mygo/phone/versions.env, which the
-# steps below read, so the container moves with CI and the sandbox. The build
-# context is the root of the repository, which Dockerfile.dockerignore reduces
-# to those three files. Each step is its own layer, so that changing one input
-# rebuilds only what comes after it.
+# It is built on the Ubuntu 26.04 image of the dev containers
+# (mcr.microsoft.com/devcontainers/base), by digest, which Dependabot raises: it has
+# the user vscode (1000, who may use sudo without a password, as editors expect), a
+# locale of UTF-8, and the tools of a shell that works in a repository (git, curl,
+# jq, less, nano, the OpenSSH client, unzip, xz and zip).
+#
+# Every version is the one of CI and the sandbox. Go and golangci-lint are copied
+# from their official images by digest, which Dependabot raises: the Go that
+# mygo/go.mod asks for, and the golangci-lint of GOLANGCI_LINT_VERSION of
+# mygo/versions.env. vfox is VFOX_VERSION of mygo/versions.env, with its checksum,
+# repeated below as the defaults of the build arguments of the download, which needs
+# them before a step can read a file: a test of vfxtool keeps these in step with
+# those files. The steps read the versions of the phone app from
+# mygo/phone/versions.env. The build context is the root of the repository, which
+# Dockerfile.dockerignore reduces to that file. Each step is its own layer, so that
+# changing one input rebuilds only what comes after it.
 #
 # What the user changes is under /home/vscode (the module cache of Go, the
 # home of Gradle); the tools are not the user's to change, so a change of the
@@ -31,12 +42,18 @@
 
 # x86-64 only, as the archives that the versions files pin are. On another host,
 # Docker runs the image under emulation.
-FROM --platform=linux/amd64 ubuntu:26.04
+FROM --platform=linux/amd64 golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS go
+FROM --platform=linux/amd64 golangci/golangci-lint:v2.15.0@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 AS golangci-lint
 
-# The release downloads below fall back to the GitHub API when the release
-# service is slow or answers 504.
-COPY shared/scripts/download-release-asset.sh /usr/local/bin/download-release-asset
-RUN chmod 755 /usr/local/bin/download-release-asset
+# vfox, the VFOX_VERSION of mygo/versions.env, from its release, which ADD checks
+# against VFOX_SHA256 before anything uses it. It is a stage of its own, which the
+# step that installs it mounts, so that the archive is in no layer of the image.
+FROM scratch AS vfox
+ARG VFOX_VERSION=1.1.0
+ARG VFOX_SHA256=3b33c3c468b27bc17aecf0d6d3af24fe49fe204972984904a136a47b402a0ee4
+ADD --checksum=sha256:${VFOX_SHA256} https://github.com/version-fox/vfox/releases/download/v${VFOX_VERSION}/vfox_${VFOX_VERSION}_linux_x86_64.tar.gz /vfox.tar.gz
+
+FROM --platform=linux/amd64 mcr.microsoft.com/devcontainers/base:ubuntu26.04@sha256:e15941f70f26542ef9b0ef4bb64f88b8ecdfe8c3372e730ab6e405792805e742
 
 # An Ubuntu archive mirror such as http://mirrors.aliyun.com/ubuntu/, if the
 # default archive is slow from where the image is built (the build argument
@@ -44,9 +61,9 @@ RUN chmod 755 /usr/local/bin/download-release-asset
 ARG UBUNTU_MIRROR=
 
 # The packages of LINUX_PACKAGES in .github/workflows/mygo.yml (a C compiler
-# for the race detector, GTK 3 and the fonts that the application loads, a
-# virtual display, lintian and desktop-file-utils for the .deb), and the tools
-# of a shell that works in a repository.
+# for the race detector, GTK 4 and the fonts that the application loads, a
+# virtual display, lintian and desktop-file-utils for the .deb), and file, the
+# one tool of a shell in a repository that the base does not have.
 RUN <<EOF
 set -eu
 if [ -n "$UBUNTU_MIRROR" ]; then
@@ -55,45 +72,48 @@ if [ -n "$UBUNTU_MIRROR" ]; then
 fi
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-  build-essential libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk \
-  xvfb xauth dbus-x11 lintian desktop-file-utils \
-  ca-certificates curl file git jq less nano openssh-client sudo unzip xz-utils zip
+  build-essential libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk \
+  xvfb xauth dbus-x11 lintian desktop-file-utils file
 rm -rf /var/lib/apt/lists/*
 EOF
 
-# The user. The image of Ubuntu has a user "ubuntu" at 1000, which this one
-# replaces. The directories are where the volumes of devcontainer.json mount.
-RUN <<EOF
-set -eu
-if id -u ubuntu > /dev/null 2>&1; then
-  userdel --remove ubuntu
-fi
-groupadd --gid 1000 vscode
-useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash vscode
-echo "vscode ALL=(root) NOPASSWD:ALL" > /etc/sudoers.d/vscode
-chmod 0440 /etc/sudoers.d/vscode
-install -d -o vscode -g vscode /home/vscode/go /home/vscode/.gradle
-EOF
+# The directories where the volumes of devcontainer.json mount, in the home of the
+# user of the base.
+RUN install -d -o vscode -g vscode /home/vscode/go /home/vscode/.gradle
 
 # The Android SDK. The JDK is the one of JAVA_VERSION (CI uses Temurin, another
-# build of OpenJDK; the Ubuntu archive has this one, with its updates), the
-# command-line tools are verified against the checksum that mygo/phone/versions.env
-# pins, and the packages are the ones that the build uses, the NDK included, so that
-# the first build downloads no package of the SDK, which it could not install: the SDK
-# belongs to root, and the build only reads it and runs what is in it. Gradle asks for the
-# build tools of ANDROID_GRADLE_BUILD_TOOLS as well, and fails when they are missing. sdkmanager unpacks the files that run (the clang
-# of the NDK, aapt2, apksigner) with the mode 744, which no other user can run, so the
-# last steps give every user the right to run what its owner can, and check that the
-# user of the container can run the tools that the build starts: a file that cannot be
-# run shows up in the build as "cgo: C compiler not found: permission denied", far from
-# its cause.
-ENV ANDROID_HOME=/opt/android-sdk
+# build of OpenJDK; the Ubuntu archive has this one, with its updates). The packages
+# are the ones that the build uses, the NDK included, so that the first build downloads
+# none: Gradle asks for the build tools of ANDROID_GRADLE_BUILD_TOOLS as well, and would
+# else download them in the middle of the first build.
+#
+# The Android CLI (android), which Google ships in the place of the deprecated
+# sdkmanager, installs them: the CLI of ANDROID_CLI_VERSION, checked against
+# ANDROID_CLI_SHA256. It sends usage data to Google (play.google.com) unless it is given
+# --no-metrics, which is in the ~/.androidrc of root and of vscode, whose flags the CLI
+# adds to every run. The step fails when the CLI collected usage data all the same (its
+# analytics in ~/.android/cli), and removes what the CLI unpacked for root there. The
+# CLI ends with 0 for a package that it does not have, so the step checks that each one
+# is there. ANDROID_CLI_BIN names the CLI to the sdkmanager of command-line tools that a
+# person installs, which would else download the latest CLI at its first run.
+#
+# The SDK belongs to the group androidsdk, which vscode is in and which may write it, so
+# that a person in the container installs more of it (android sdk install). A group, and
+# not vscode itself: devcontainer gives vscode the UID of the person on a Linux host
+# (updateRemoteUserUID), and changes the owner of nothing outside the home directory.
+# The CLI unpacks the files that run (the clang of the NDK, aapt2, apksigner) without
+# the right of other users to run them, so the last steps give every user the right to
+# run what its owner can, and check that the user of the container can run the tools
+# that the build starts: a file that cannot be run shows up in the build as "cgo: C
+# compiler not found: permission denied", far from its cause.
+ENV ANDROID_HOME=/opt/android-sdk \
+    ANDROID_CLI_BIN=/opt/android-cli/android-cli
 RUN --mount=type=bind,source=mygo/phone/versions.env,target=/tmp/android.env <<EOF
 set -eu
 . /tmp/android.env
 test -n "$JAVA_VERSION"
-test -n "$ANDROID_CMDLINE_TOOLS_BUILD"
-test -n "$ANDROID_CMDLINE_TOOLS_SHA256"
+test -n "$ANDROID_CLI_VERSION"
+test -n "$ANDROID_CLI_SHA256"
 test -n "$ANDROID_SDK_PLATFORM"
 test -n "$ANDROID_SDK_BUILD_TOOLS"
 test -n "$ANDROID_NDK_VERSION"
@@ -101,18 +121,30 @@ test -n "$ANDROID_GRADLE_BUILD_TOOLS"
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "openjdk-$JAVA_VERSION-jdk-headless"
 rm -rf /var/lib/apt/lists/*
-curl -fsSL --retry 5 --retry-all-errors -o /tmp/cmdline-tools.zip \
-  "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_BUILD}_latest.zip"
-echo "$ANDROID_CMDLINE_TOOLS_SHA256  /tmp/cmdline-tools.zip" | sha256sum --check --strict -
-mkdir -p "$ANDROID_HOME/cmdline-tools"
-unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
-mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-rm /tmp/cmdline-tools.zip
-sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-yes | "$sdkmanager" --licenses > /dev/null
-"$sdkmanager" "platform-tools" "platforms;android-$ANDROID_SDK_PLATFORM" "build-tools;$ANDROID_SDK_BUILD_TOOLS" \
-  "build-tools;$ANDROID_GRADLE_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
-chmod -R a+rX "$ANDROID_HOME"
+mkdir -p "$(dirname "$ANDROID_CLI_BIN")" "$ANDROID_HOME"
+curl -fsSL --retry 5 --retry-all-errors -o "$ANDROID_CLI_BIN" \
+  "https://dl.google.com/android/cli/${ANDROID_CLI_VERSION}/linux_x86_64/android-cli"
+echo "$ANDROID_CLI_SHA256  $ANDROID_CLI_BIN" | sha256sum --check --strict -
+chmod 755 "$ANDROID_CLI_BIN"
+ln -s "$ANDROID_CLI_BIN" /usr/local/bin/android
+printf '%s\n' --no-metrics > /root/.androidrc
+install -m 644 -o vscode -g vscode /root/.androidrc /home/vscode/.androidrc
+android sdk install platform-tools "platforms/android-$ANDROID_SDK_PLATFORM" "build-tools/$ANDROID_SDK_BUILD_TOOLS" \
+  "build-tools/$ANDROID_GRADLE_BUILD_TOOLS" "ndk/$ANDROID_NDK_VERSION"
+for package in platform-tools "platforms/android-$ANDROID_SDK_PLATFORM" "build-tools/$ANDROID_SDK_BUILD_TOOLS" \
+  "build-tools/$ANDROID_GRADLE_BUILD_TOOLS" "ndk/$ANDROID_NDK_VERSION"; do
+  test -f "$ANDROID_HOME/$package/package.xml" || { echo "the Android CLI did not install $package" >&2; exit 1; }
+done
+if [ -e /root/.android/cli/analytics ]; then
+  echo "the Android CLI collected usage data despite --no-metrics in /root/.androidrc" >&2
+  exit 1
+fi
+rm -rf /root/.android/cli
+groupadd --system androidsdk
+usermod --append --groups androidsdk vscode
+chgrp -R androidsdk "$ANDROID_HOME"
+chmod -R a+rX,g+w "$ANDROID_HOME"
+find "$ANDROID_HOME" -type d -exec chmod g+s {} +
 for tool in \
   "ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
   "ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang" \
@@ -122,25 +154,14 @@ for tool in \
   "platform-tools/adb"; do
   runuser -u vscode -- test -x "$ANDROID_HOME/$tool" || { echo "vscode cannot run $ANDROID_HOME/$tool" >&2; exit 1; }
 done
+runuser -u vscode -- test -x "$ANDROID_CLI_BIN" || { echo "vscode cannot run $ANDROID_CLI_BIN" >&2; exit 1; }
+# A real write: test -w of Ubuntu's coreutils (uutils) reads the primary group of a user alone.
+runuser -u vscode -- touch "$ANDROID_HOME/platforms/.writable" || { echo "vscode cannot install into $ANDROID_HOME" >&2; exit 1; }
+rm "$ANDROID_HOME/platforms/.writable"
 EOF
 
-# Go, verified against the published checksum.
-RUN --mount=type=bind,source=mygo/versions.env,target=/tmp/mygo.env <<EOF
-set -eu
-. /tmp/mygo.env
-test -n "$GO_VERSION"
-test -n "$GO_SHA256"
-# Go publishes the same archive on go.dev and dl.google.com; take the other
-# when one of them is slow, and let the checksum below judge the bytes.
-# IPv4: a container with a broken IPv6 route must not fail the build.
-curl -4 -fsSL --retry 5 --retry-all-errors -o /tmp/go.tar.gz \
-    "https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz" ||
-  curl -4 -fsSL --retry 5 --retry-all-errors -o /tmp/go.tar.gz \
-    "https://dl.google.com/go/go$GO_VERSION.linux-amd64.tar.gz"
-echo "$GO_SHA256  /tmp/go.tar.gz" | sha256sum --check --strict -
-tar -xzf /tmp/go.tar.gz -C /usr/local
-rm /tmp/go.tar.gz
-EOF
+# Go, of the image above.
+COPY --from=go /usr/local/go /usr/local/go
 
 # The mygo CLI that builds the phone app, from the release that mygo/phone/versions.env
 # pins, built with the Go above and installed in /usr/local/bin. Its module cache and
@@ -156,33 +177,18 @@ rm -rf /tmp/gopath /tmp/gocache
 mygo version | grep -F "$MYGO_VERSION"
 EOF
 
-# golangci-lint, verified against the published checksum.
-RUN --mount=type=bind,source=mygo/versions.env,target=/tmp/mygo.env <<EOF
-set -eu
-. /tmp/mygo.env
-test -n "$GOLANGCI_LINT_VERSION"
-test -n "$GOLANGCI_LINT_SHA256"
-download-release-asset golangci/golangci-lint "v$GOLANGCI_LINT_VERSION" \
-  "golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64.tar.gz" \
-  /tmp/golangci-lint.tar.gz "$GOLANGCI_LINT_SHA256"
-tar -xzf /tmp/golangci-lint.tar.gz -C /tmp
-install -m 755 "/tmp/golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64/golangci-lint" /usr/local/bin/golangci-lint
-rm -rf /tmp/golangci-lint*
-EOF
+# golangci-lint, of the image above.
+COPY --from=golangci-lint /usr/bin/golangci-lint /usr/local/bin/golangci-lint
 
-# vfox, verified against the checksum published with the release: the one that
-# the end-to-end tests against the real vfox run (VFOX_PLUS_E2E_VFOX), where it
-# has no ~/.vfox of yours to touch.
-RUN --mount=type=bind,source=mygo/versions.env,target=/tmp/mygo.env <<EOF
+# vfox, of the stage above: the one that the end-to-end tests against the real vfox
+# run (VFOX_PLUS_E2E_VFOX), where it has no ~/.vfox of yours to touch. The archive
+# holds it in a directory of the name of its version.
+RUN --mount=type=bind,from=vfox,target=/tmp/vfox <<EOF
 set -eu
-. /tmp/mygo.env
-test -n "$VFOX_VERSION"
-test -n "$VFOX_SHA256"
-download-release-asset version-fox/vfox "v$VFOX_VERSION" \
-  "vfox_${VFOX_VERSION}_linux_x86_64.tar.gz" /tmp/vfox.tar.gz "$VFOX_SHA256"
-tar -xzf /tmp/vfox.tar.gz -C /tmp
-install -m 755 "/tmp/vfox_${VFOX_VERSION}_linux_x86_64/vfox" /usr/local/bin/vfox
-rm -rf /tmp/vfox*
+mkdir /tmp/vfox-release
+tar -xzf /tmp/vfox/vfox.tar.gz -C /tmp/vfox-release
+install -m 755 /tmp/vfox-release/vfox_*_linux_x86_64/vfox /usr/local/bin/vfox
+rm -rf /tmp/vfox-release
 EOF
 
 # GOTOOLCHAIN=local: never download another Go than the pinned one, as in the

@@ -26,6 +26,9 @@ import (
 type fakeHistory struct {
 	entries []string
 	at      int
+	// moved, where it is set, is told of each move at once, as the watch of the path of
+	// a router is.
+	moved func()
 }
 
 func newFakeHistory() *fakeHistory {
@@ -40,10 +43,19 @@ func (h *fakeHistory) Push(path string) {
 	}
 	h.entries = append(h.entries[:h.at+1], path)
 	h.at = len(h.entries) - 1
+	h.tell()
 }
 
 func (h *fakeHistory) Go(delta int) {
 	h.at = max(0, min(h.at+delta, len(h.entries)-1))
+	h.tell()
+}
+
+// tell tells moved of a move.
+func (h *fakeHistory) tell() {
+	if h.moved != nil {
+		h.moved()
+	}
 }
 
 // newPairedApp returns a paired app over a fresh history.
@@ -99,6 +111,32 @@ func TestPushAndPopFollowTheHistory(t *testing.T) {
 	}
 	if a.Pop() {
 		t.Error("Pop reported a page above the tabs, which are shown")
+	}
+}
+
+// A window reconciles the app as soon as the path of its router changes, which is
+// inside Push, Pop and SelectTab: the pages are in step with the history by then.
+func TestThePagesAreInStepWithAHistoryThatTellsAtOnce(t *testing.T) {
+	a, history := newPairedApp(t)
+	history.moved = a.Reconcile
+	sdk := Page{Kind: PageSDK, Name: "go"}
+	task := Page{Kind: PageTask, Name: "7"}
+	if !a.Push(sdk) || !a.Push(task) {
+		t.Fatal("Push refused a page")
+	}
+	if pages := a.Pages(); !reflect.DeepEqual(pages, []Page{sdk, task}) {
+		t.Errorf("pages %v after two pushes, want %v", pages, []Page{sdk, task})
+	}
+	if !a.Pop() {
+		t.Fatal("Pop found no page")
+	}
+	if pages := a.Pages(); !reflect.DeepEqual(pages, []Page{sdk}) || history.Path() != "/sdk/go" {
+		t.Errorf("pages %v and history at %q after Pop, want %v at /sdk/go", pages, history.Path(), []Page{sdk})
+	}
+	a.Push(task)
+	a.SelectTab(TabSettings)
+	if pages := a.Pages(); len(pages) != 0 || history.Path() != RootPath || a.Tab() != TabSettings {
+		t.Errorf("pages %v, history at %q, tab %v after SelectTab, want the settings tab", pages, history.Path(), a.Tab())
 	}
 }
 
@@ -220,4 +258,38 @@ func TestTheTabsAreFourInTheOrderOfTheBar(t *testing.T) {
 	if Tab(99).String() != "" {
 		t.Error("a value that is not a tab has a name")
 	}
+}
+
+// The window is told of every change of what it shows of the app, and of nothing else.
+func TestTheAppTellsTheWindowOfEachChange(t *testing.T) {
+	history := newFakeHistory()
+	a := New(history)
+	told := 0
+	a.OnChange(func() { told++ })
+	step := func(what string, change func(), want int) {
+		t.Helper()
+		before := told
+		change()
+		if got := told - before; got != want {
+			t.Errorf("%s told the window %d times, want %d", what, got, want)
+		}
+	}
+	step("pairing", func() { a.SetSession(Paired) }, 1)
+	step("the same session", func() { a.SetSession(Paired) }, 0)
+	step("a tab", func() { a.SelectTab(TabProjects) }, 1)
+	step("the same tab", func() { a.SelectTab(TabProjects) }, 0)
+	step("a page", func() { a.Push(Page{Kind: PageSDK, Name: "go"}) }, 1)
+	step("the page shown", func() { a.Push(Page{Kind: PageSDK, Name: "go"}) }, 0)
+	step("a page that is not valid", func() { a.Push(Page{Kind: PageSDK}) }, 0)
+	step("going back", func() { a.Pop() }, 1)
+	step("going back from the tabs", func() { a.Pop() }, 0)
+	a.Push(Page{Kind: PageTasks})
+	// The system's back gesture moves the history by itself, which Reconcile follows.
+	history.Go(-1)
+	step("following the history", a.Reconcile, 1)
+	step("following it again", a.Reconcile, 0)
+	step("the back gesture to the overview", func() { a.Back() }, 1)
+	step("unpairing", func() { a.SetSession(Unpaired) }, 1)
+	a.OnChange(nil)
+	step("a change told nobody", func() { a.SetSession(Paired) }, 0)
 }

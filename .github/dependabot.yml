@@ -36,6 +36,11 @@ updates:
     groups:
       web-interface:
         patterns: ["*"]
+  - package-ecosystem: npm
+    # The dev container CLI, which devcontainer.yml installs with npm ci from this lock file.
+    directory: /.github/devcontainer-cli
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     # The workflows, and the actions of this repository, which pin actions too.
     directories:
@@ -46,3 +51,27 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+  - package-ecosystem: docker
+    # The images of the Dockerfiles, by tag and digest: the bases of the image of the gateway, of the
+    # dev container and of the images of the sandbox (mygo/sandbox/Dockerfile is built on the one of
+    # shared/sandbox), and the images of Go and golangci-lint that they copy the tools from. One pull
+    # request raises an image in every Dockerfile that has it (group-by), so that they stay the same
+    # image; a test of vfxtool holds Go to mygo/go.mod and golangci-lint to mygo/versions.env. What the
+    # Dockerfiles download is pinned in mygo/versions.env and mygo/phone/versions.env, which Dependabot
+    # does not read.
+    directories:
+      - /mygo
+      - /mygo/sandbox
+      - /.devcontainer
+      - /shared/sandbox
+    schedule:
+      interval: weekly
+    groups:
+      docker:
+        patterns: ["*"]
+        group-by: dependency-name
+  - package-ecosystem: devcontainers
+    # The features of the dev container (.devcontainer/devcontainer.json).
+    directory: /
+    schedule:
+      interval: weekly

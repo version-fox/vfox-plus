@@ -14,188 +14,257 @@
 
 package screens
 
-// What needs the person, on the overview: the projects that miss versions, and what
-// the health check of vfox finds.
+// What needs the person, on the overview: the notices that are new, which the computer decides (notices.go), and the health of vfox,
+// which is asked for. What a finding offers, and says of itself, is here; the rows are in notices_rows.go.
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
-// findingsShown is how many findings of the health check the overview lists before
-// it is asked for all of them.
-const findingsShown = 5
-
-// overviewAttention lists what needs the person: each project that misses versions,
-// the SDKs of the system that vfox does not manage yet, and the worst findings of
-// the health check, with the action of those that have one, and the way to all of
-// them.
-// When there is nothing, it says so, with the button that checks the health again. An
-// outdated vfox has no health check, so its group is there only for the projects.
-// A vfox that does not run is not asked for it on the phone's own (see
-// environmentView.ready): the person has the computer check it again.
-func (r *Root) overviewAttention(k kit.Ctx, view environmentView) {
-	cs := k.Colors()
-	projects, _ := r.service.Projects().Value()
-	var items []kit.ListItemSpec
-	for _, project := range projects.Projects {
-		if project.Missing > 0 {
-			items = append(items, r.attentionProject(k, project))
-		}
-	}
-	// The health is asked for once the computer has said how vfox is, or could not
-	// say.
-	known := view.vfox != nil || r.service.Inventory().Err() != nil
-	checking := !known
-	if known && !view.outdated() {
-		if item, ok := r.systemItem(k); ok {
-			items = append(items, item)
-		}
-	}
-	findings := 0
-	switch {
-	case view.ready():
-		report := r.service.Doctor("", "")
-		value, loaded := report.Value()
-		attention := value.Attention()
-		switch {
-		case report.Err() != nil:
-			items = append(items, r.healthFailed(k, report.Err(), r.service.RefreshDoctor))
-		case !loaded:
-			checking = true
-		case len(attention) > 0:
-			findings = len(attention)
-			if findings > findingsShown && !r.allFindings {
-				attention = attention[:findingsShown]
-			}
-			for i, finding := range attention {
-				items = append(items, r.findingItem(k, i, finding))
-			}
-		case len(items) == 0:
-			items = append(items, kit.ListItemSpec{
-				ID:       "healthy",
-				Leading:  func(ui.Color) { kit.Icon(k, "succeeded", 24, cs.Primary, 1) },
-				Title:    i18n.Text("doctorNoProblems"),
-				Trailing: func() { r.checkHealthButton(k, r.service.RefreshDoctor) },
-			})
-		}
-	case view.vfox != nil && (view.vfox.Availability == remote.AvailabilityChecking || view.vfox.Availability == remote.AvailabilityUnknown):
-		checking = true
-	case known && !view.outdated():
-		// vfox does not run, or the computer could not say how it is.
-		err := r.service.Inventory().Err()
-		if view.vfox != nil || err == nil {
-			err = remote.ErrUnavailable
-		}
-		items = append(items, r.healthFailed(k, err, r.checkVfox))
-	}
-	if len(items) == 0 && !checking {
-		return
-	}
-	ui.Column(k.Key("attention")).Gap(8).Children(func() {
-		kit.GroupHeader(k, i18n.Text("attention"), nil)
-		if len(items) > 0 {
-			kit.ListGroup(k, items...)
-		}
-		if findings > findingsShown {
-			r.findingsToggle(k, findings)
-		}
-		if checking {
-			kit.Label(k, i18n.Text("loading"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Margin(0, 16)
-		}
-	})
+// healthNow is how the health of vfox stands on the overview, which is not a notice: it is being read, or it could not be.
+type healthNow struct {
+	// checking says that vfox, or its health, is being read.
+	checking bool
+	// failed says that its health could not be read, or that vfox does not run.
+	failed bool
 }
 
-// findingsToggle is the button under the findings of the overview that lists all
-// of them, or the first ones only.
-func (r *Root) findingsToggle(k kit.Ctx, findings int) {
-	label, icon := message("findingsShowAll", "n", findings), "expandMore"
-	if r.allFindings {
-		label, icon = i18n.Text("findingsShowFewer"), "expandLess"
+// healthOf says how the health of vfox of the chosen environment stands, which a binding that calls it follows. The health is asked for once
+// the computer has said how vfox is, or could not say, and of a vfox that runs and is new enough alone: an outdated vfox has no health check, and
+// one that does not run is not asked for it on the phone's own (see environmentView.ready): the person has the computer check it again.
+func healthOf(data overviewData) healthNow {
+	view := data.view()
+	known := data.known()
+	now := healthNow{checking: !known}
+	switch {
+	case view.ready():
+		report := data.doctor()
+		_, loaded := report.Value()
+		switch {
+		case report.Err() != nil:
+			now.failed = true
+		case !loaded:
+			now.checking = true
+		}
+	case view.vfox != nil && (view.vfox.Availability == remote.AvailabilityChecking || view.vfox.Availability == remote.AvailabilityUnknown):
+		now.checking = true
+	case known && !view.outdated():
+		now.failed = true
 	}
-	ui.Row(k.Context).Children(func() {
-		kit.Button(k, kit.ButtonSpec{
-			ID: "findings-all", Kind: kit.TextButton, Icon: icon, Label: label,
-			OnClick: func() { r.allFindings = !r.allFindings },
+	return now
+}
+
+// overviewAttention lists what needs the person: the notices that are new, which the computer decides (pages.OverviewOf lists the first of
+// them), each with the button that marks it as read, and the way to all of them. When there is none, it says why, with the button that
+// checks the health again, and a computer that is older than the phone says that it has none to give. The header has the button that marks
+// every notice as read, while two are new, and the one that opens the page of all the notices.
+//
+// What is not a notice stays as it was: while the health of vfox is read for the first time the section says that it loads, and where it
+// could not be read, or vfox does not run, a row says why, with the button that checks again. The phone still has the computer read the
+// projects, the SDKs of the system and the health (the overview reads them), which is what the notices are made of, and works out nothing of
+// them itself.
+func (r *Root) overviewAttention(k kit.Ctx, data overviewData) {
+	cs := k.Colors()
+	snapshot := snapshotOf(data.notices)
+	by := noticesByID(snapshot)
+	list := ui.NewMemoFunc(func() pages.OverviewList {
+		return pages.OverviewOf(snapshot(), r.allNotices.Get())
+	}, func(a, b pages.OverviewList) bool { return reflect.DeepEqual(a, b) })
+	state := ui.NewMemo(func() int { return noticesStateOf(data.notices()) })
+	health := ui.NewMemo(func() healthNow { return healthOf(data) })
+	failure := func() (func(), error) { return r.healthFailure(data) }
+	projects := func() remote.Projects {
+		list, _ := data.projects().Value()
+		return list
+	}
+	// The notices that are listed, which the keyboard focus goes through as one is marked.
+	listed := func() []string {
+		shown := list.Get().Shown
+		ids := make([]string, len(shown))
+		for i, n := range shown {
+			ids[i] = n.ID
+		}
+		return ids
+	}
+	// The rows are made once for the section and the list of them follows them: they are items with parts that are made
+	// as the notice is, so they are not told apart by what they hold.
+	rows := ui.NewMemoFunc(func() []kit.ListItemSpec {
+		l, st, h := list.Get(), state.Get(), health.Get()
+		var items []kit.ListItemSpec
+		switch st {
+		case noticesOld:
+			items = append(items, r.noticesOldRow(k))
+		case noticesFailed:
+			items = append(items, r.noticesFailedRow(k, data))
+		}
+		for _, n := range l.Shown {
+			items = append(items, r.overviewRow(k, n, by, listed, projects))
+		}
+		if h.failed {
+			items = append(items, r.healthFailed(k, failure))
+		}
+		if (st == noticesListed || st == noticesNone) && len(l.Shown) == 0 && !h.failed && !h.checking {
+			items = append(items, r.nothingRow(k, l, data.view().ready()))
+		}
+		return items
+	}, nil)
+	// A vfox that is too old has no health check, so nothing is known to need attention, and the section does not say that nothing does,
+	// as on the desktop and in the web interface: it is there while something needs attention, new or read, or says that the computer has
+	// no notices to give.
+	silent := func() bool {
+		l := list.Get()
+		return data.view().outdated() && len(l.Shown) == 0 && l.Read == 0 && state.Get() != noticesOld
+	}
+	ui.Show(func() bool { return !silent() }, func() {
+		ui.Column().Key("attention").Style(s.Gap(8)).Children(func() {
+			kit.GroupHeader(k, msg("overviewAttention"), func() { r.attentionActions(k, list.Get, state.Get) }).Style(s.Align(s.Center))
+			ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
+				// A notice that is marked collapses out and those after it follow, on a spring that draws no layer (kit.CollapseRows).
+				kit.ListGroup(k, rows.Get, kit.CollapseRows())
+			})
+			ui.Show(func() bool {
+				l := list.Get()
+				return l.Hidden > 0 || r.allNotices.Get() && l.Unread > pages.OverviewShown
+			}, func() {
+				r.noticesToggle(k, func() int { return list.Get().Unread })
+			})
+			ui.Show(func() bool { return state.Get() == noticesLoading || health.Get().checking }, func() {
+				kit.Label(k, msg("loading"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Style(s.Margin(0, 16))
+			})
 		})
 	})
 }
 
-// attentionTitle says how many versions a project misses.
-func attentionTitle(project remote.Project) string {
-	key := "attentionMissing"
-	if project.Missing == 1 {
-		key = "attentionMissingOne"
-	}
-	return strings.NewReplacer("{name}", project.Name, "{n}", strconv.Itoa(project.Missing)).Replace(i18n.Text(key))
-}
-
-// missingTools names the versions that a project asks for and misses, such as
-// "nodejs 22, golang 1.27.0".
-func missingTools(project remote.Project) string {
-	var texts []string
-	for _, tool := range project.Tools {
-		if tool.Missing() {
-			texts = append(texts, unbroken(tool.Sdk, tool.Required))
-		}
-	}
-	return summary(texts, ", ")
-}
-
-// attentionProject is the item of a project that misses versions: which, and the
-// button that installs those that only installing puts right. It opens the project.
-func (r *Root) attentionProject(k kit.Ctx, project remote.Project) kit.ListItemSpec {
-	path := project.Path
-	item := kit.ListItemSpec{
-		ID:       "project/" + path,
-		Name:     attentionTitle(project),
-		Leading:  func(ui.Color) { kit.Icon(k, "projects", 24, k.Colors().Error, 0) },
-		Title:    attentionTitle(project),
-		Subtitle: missingTools(project),
-		OnClick:  r.openProject(path),
-	}
-	if count, waiting := r.installable(project); count > 0 {
-		item.Trailing = func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID:       "fill",
-				Kind:     kit.TonalButton,
-				Label:    i18n.Text("fillMissing"),
-				Disabled: waiting == count,
-				OnClick:  func() { r.installProject(path, "statusQueued") },
+// attentionActions are the buttons at the end of the header of the section: the one that marks every notice that is new as read, which is there
+// while two are, and the one that opens the page of all the notices, which is there once the computer has said them.
+func (r *Root) attentionActions(k kit.Ctx, list func() pages.OverviewList, state func() int) {
+	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		r.markAllButton(k, func() bool { return list().Unread >= 2 }, func() *focusHandle { return r.noticesAll })
+		ui.Show(func() bool { st := state(); return st == noticesListed || st == noticesNone }, func() {
+			handle := &focusHandle{}
+			handle.el = kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "allNotices", Kind: kit.TextButton, Label: tr("noticesAll"), OnClick: r.openNotices}
 			})
-		}
+			r.noticesAll = handle
+			ui.OnCleanup(func() {
+				if r.noticesAll == handle {
+					r.noticesAll = nil
+				}
+			})
+		})
+	})
+}
+
+// noticesToggle is the button under the notices of the overview that lists all of those that are new, or the first ones only. unread is how
+// many are new.
+func (r *Root) noticesToggle(k kit.Ctx, unread func() int) {
+	ui.Row().Children(func() {
+		kit.Button(k, func() kit.ButtonSpec {
+			label, icon := tr("noticesShowAll", "count", unread()), "expandMore"
+			if r.allNotices.Get() {
+				label, icon = tr("findingsShowFewer"), "expandLess"
+			}
+			return kit.ButtonSpec{
+				ID: "notices-all", Kind: kit.TextButton, Icon: icon, Label: label,
+				OnClick: func() { r.allNotices.Set(!r.allNotices.Peek()) },
+			}
+		}).Expanded(r.allNotices)
+	})
+}
+
+// nothingRow is the row that says why the overview lists no notice: that nothing needs attention, or that what does was marked as read. Where
+// vfox runs it has the button that checks the health again.
+func (r *Root) nothingRow(k kit.Ctx, list pages.OverviewList, checks bool) kit.ListItemSpec {
+	cs := k.Colors()
+	item := kit.ListItemSpec{
+		ID:      "healthy",
+		Leading: func(func() kit.Color) { kit.Icon(k, "succeeded", 24, cs.Primary, 1) },
+		Title:   list.Empty(tr),
+	}
+	if checks {
+		item.Trailing = func() { r.checkHealthButton(k, r.service.RefreshDoctor) }
 	}
 	return item
 }
 
+// noticesOldRow is the row that says that the computer is older than the phone, and has no notices to show.
+func (r *Root) noticesOldRow(k kit.Ctx) kit.ListItemSpec {
+	return kit.ListItemSpec{
+		ID:      "noticesOld",
+		Leading: func(foreground func() kit.Color) { kit.Icon(k, "notices", 24, foreground, 0) },
+		Title:   tr("phoneNoticesOld"),
+	}
+}
+
+// noticesFailedRow is the row that says that the computer did not give the notices, and why, with the button that asks again.
+func (r *Root) noticesFailedRow(k kit.Ctx, data overviewData) kit.ListItemSpec {
+	return kit.ListItemSpec{
+		ID:      "noticesFailed",
+		Leading: func(foreground func() kit.Color) { kit.Icon(k, "notices", 24, foreground, 0) },
+		Title:   tr("noticesLoadError"),
+		SubtitleWidget: func(func() kit.Color) {
+			kit.Label(k, func() string { return noticeText(app.KindOf(data.notices().Err())) }, kit.Type(kit.BodyMedium), k.Colors().Error, kit.Breakable())
+		},
+		Trailing: func() { r.retryNoticesButton(k) },
+	}
+}
+
+// healthFailure is what checks the health of vfox again, and why it cannot be
+// checked: the health check that failed, or a vfox that does not run, or that the
+// computer could not say how it is, which it is asked to check again.
+func (r *Root) healthFailure(data overviewData) (check func(), err error) {
+	if data.view().ready() {
+		return r.service.RefreshDoctor, data.doctor().Err()
+	}
+	err = data.inventory().Err()
+	if data.view().vfox != nil || err == nil {
+		err = remote.ErrUnavailable
+	}
+	return r.checkVfox, err
+}
+
 // healthFailed is the item of a health check that failed, or that cannot be made
-// since vfox does not run, with the button that checks again as check does.
-func (r *Root) healthFailed(k kit.Ctx, err error, check func()) kit.ListItemSpec {
+// since vfox does not run, with the button that checks again. failure gives why, and
+// what checks again, which the item follows.
+func (r *Root) healthFailed(k kit.Ctx, failure func() (func(), error)) kit.ListItemSpec {
 	return kit.ListItemSpec{
 		ID:    "healthFailed",
-		Title: i18n.Text("doctorTitle"),
-		SubtitleWidget: func(ui.Color) {
-			kit.Label(k, noticeText(app.KindOf(err)), kit.Type(kit.BodyMedium), k.Colors().Error, kit.Breakable())
+		Title: tr("phoneDoctorTitle"),
+		SubtitleWidget: func(func() kit.Color) {
+			kit.Label(k, func() string {
+				_, err := failure()
+				return noticeText(app.KindOf(err))
+			}, kit.Type(kit.BodyMedium), k.Colors().Error, kit.Breakable())
 		},
-		Trailing: func() { r.checkHealthButton(k, check) },
+		Trailing: func() {
+			r.checkHealthButton(k, func() {
+				check, _ := failure()
+				check()
+			})
+		},
 	}
 }
 
 // checkHealthButton checks the health of vfox and of the SDKs again, as check
 // does.
 func (r *Root) checkHealthButton(k kit.Ctx, check func()) {
-	kit.Button(k, kit.ButtonSpec{
-		ID: "check", Kind: kit.TonalButton, Label: i18n.Text("doctorCheck"), OnClick: check,
+	kit.Button(k, func() kit.ButtonSpec {
+		return kit.ButtonSpec{
+			ID: "check", Kind: kit.TonalButton, Label: tr("doctorCheck"), OnClick: check,
+		}
 	})
 }
 
@@ -204,84 +273,45 @@ func (r *Root) checkVfox() {
 	r.Do(r.service.CheckVfox, "")
 }
 
-// systemItem says how many SDKs of the system vfox does not manage yet and can
-// link, where it has found any, and opens their page.
-func (r *Root) systemItem(k kit.Ctx) (kit.ListItemSpec, bool) {
-	system, loaded := r.service.System().Value()
-	if !loaded {
-		return kit.ListItemSpec{}, false
-	}
-	n := unmanaged(system)
-	if n == 0 {
-		return kit.ListItemSpec{}, false
-	}
-	title := message("systemOverview", "count", n)
-	if n == 1 {
-		title = i18n.Text("systemOverviewOne")
-	}
-	return kit.ListItemSpec{
-		ID: "system", Title: title, Wrap: true,
-		Leading: func(foreground ui.Color) { kit.Icon(k, "detect", 24, foreground, 0) },
-		Trailing: func() {
-			kit.Button(k, kit.ButtonSpec{ID: "systemView", Kind: kit.TonalButton, Label: i18n.Text("systemView"), OnClick: r.openSystem})
-		},
-		OnClick: r.openSystem,
-	}, true
-}
-
-// findingItem is one finding of the health check: what it is, in a few words, its
-// severity, and the action that fixes it, when it has one. A press shows its
-// details.
-func (r *Root) findingItem(k kit.Ctx, index int, finding remote.DoctorFinding) kit.ListItemSpec {
-	env := k.Env
-	leading := func(foreground ui.Color) { kit.Icon(k, "health", 24, foreground, 0) }
-	if finding.Sdk != "" {
-		leading = func(ui.Color) { sdkAvatar(k, finding.Sdk, 40) }
-	}
-	item := kit.ListItemSpec{
-		ID:       index,
-		Title:    findingTitle(finding),
-		Subtitle: findingSeverity(finding.Severity),
-		Wrap:     true,
-		Leading:  leading,
-		OnClick:  func() { r.showFinding(env, finding) },
-	}
-	if label, run := r.findingAction(env, finding); run != nil {
-		item.Trailing = func() {
-			kit.Button(k, kit.ButtonSpec{ID: "fix", Kind: kit.TonalButton, Label: label, OnClick: run})
-		}
-	}
-	return item
-}
-
-// findingAction is the label of what can be done about a finding and what does it,
-// which asks first where it removes something; none for a finding that nothing
-// can be done about.
-func (r *Root) findingAction(env *kit.Env, finding remote.DoctorFinding) (string, func()) {
-	finding = finding.WithAction()
+// findingRun is what does what can be done about a finding, which asks first where it removes something; nil for a finding that
+// nothing can be done about. What can be done is what the computer says (the notice has it), which it works out from what vfox
+// suggests. It says no text: the label of the button that runs it is findingLabel, which a binding follows.
+func (r *Root) findingRun(env *kit.Env, finding remote.DoctorFinding) func() {
 	request, ok := finding.Request()
 	if !ok {
-		return "", nil
+		return nil
 	}
 	run := func() { r.queueTask(request) }
 	subject := findingSubject(finding)
-	ask := func(icon, title, body, label string) (string, func()) {
-		return label, func() { r.confirmDialog(env, "fix/"+subject, icon, title, body, label, true, run) }
+	ask := func(icon string, title, body, label func() string) func() {
+		return func() { r.confirmDialog(env, "fix/"+subject, icon, title, body, label, true, run) }
 	}
 	switch finding.Action {
 	case remote.ActionReinstall:
-		return ask("refresh", message("findingReinstallTitle", "name", subject), i18n.Text("findingReinstallBody"), i18n.Text("versionReinstall"))
+		return ask("refresh", msg("findingReinstallTitle", "name", subject), msg("findingReinstallBody"), msg("versionReinstall"))
 	case remote.ActionUnlink:
-		return ask("link", message("findingUnlinkTitle", "name", subject), i18n.Text("findingUnlinkBody"), i18n.Text("findingUnlink"))
+		return ask("link", msg("findingUnlinkTitle", "name", subject), msg("findingUnlinkBody"), msg("findingUnlink"))
 	case remote.ActionUnsetAlias:
-		return ask("alias", message("findingUnsetAliasTitle", "name", finding.Alias), i18n.Text("findingUnsetAliasBody"),
-			i18n.Text("findingUnsetAlias"))
-	case remote.ActionAdopt:
-		return i18n.Text("doctorAdopt"), run
-	case remote.ActionInstall:
-		return i18n.Text("fillMissing"), run
+		return ask("alias", msg("findingUnsetAliasTitle", "name", finding.Alias), msg("findingUnsetAliasBody"), msg("findingUnsetAlias"))
 	}
-	return i18n.Text("systemAddPlugin"), run
+	return run
+}
+
+// findingLabel is the label of the button of what can be done about a finding, which a binding follows.
+func findingLabel(finding remote.DoctorFinding) string {
+	switch finding.Action {
+	case remote.ActionReinstall:
+		return tr("versionReinstall")
+	case remote.ActionUnlink:
+		return tr("findingUnlink")
+	case remote.ActionUnsetAlias:
+		return tr("findingUnsetAlias")
+	case remote.ActionAdopt:
+		return tr("doctorAdopt")
+	case remote.ActionInstall:
+		return tr("overviewInstall")
+	}
+	return tr("systemAddPlugin")
 }
 
 // showFinding shows what vfox says of a finding: its message, what changed since
@@ -290,14 +320,18 @@ func (r *Root) showFinding(env *kit.Env, finding remote.DoctorFinding) {
 	r.showDialog(env, "finding", func(c kit.Ctx, close func()) kit.DialogSpec {
 		cs := c.Colors()
 		actions := []func(){func() {
-			kit.Button(c, kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: i18n.Text("close"), OnClick: close})
+			kit.Button(c, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: tr("actionClose"), OnClick: close}
+			})
 		}}
-		if label, run := r.findingAction(env, finding); run != nil {
+		if run := r.findingRun(env, finding); run != nil {
 			actions = append(actions, func() {
-				kit.Button(c, kit.ButtonSpec{ID: "fix", Kind: kit.FilledButton, Label: label, OnClick: func() {
-					close()
-					run()
-				}})
+				kit.Button(c, func() kit.ButtonSpec {
+					return kit.ButtonSpec{ID: "fix", Kind: kit.FilledButton, Label: findingLabel(finding), OnClick: func() {
+						close()
+						run()
+					}}
+				})
 			})
 		}
 		text := finding.Message
@@ -312,26 +346,26 @@ func (r *Root) showFinding(env *kit.Env, finding remote.DoctorFinding) {
 			Icon: "health", Title: title,
 			Content: func() {
 				// The text of the dialog starts where the titles of its groups do.
-				kit.Label(c, text, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable()).Margin(0, 16)
+				kit.Label(c, text, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable()).Style(s.Margin(0, 16))
 				if keys := slices.Sorted(maps.Keys(finding.Detail)); finding.ID == vfox.FindingDrift && len(keys) > 0 {
-					kit.GroupHeader(c, i18n.Text("findingChanges"), nil)
+					kit.GroupHeader(c, msg("findingChanges"), nil)
 					for _, fact := range keys {
 						was, now, ok := strings.Cut(finding.Detail[fact], " -> ")
 						if !ok {
 							continue
 						}
-						kit.Label(c, message("findingChange", "fact", fact, "was", was, "now", now),
-							kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable()).Key("change/"+fact).Margin(4, 16, 0, 16)
+						kit.Label(c, msg("findingChange", "fact", fact, "was", was, "now", now),
+							kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable()).Key("change/" + fact).Style(s.Margin(4, 16, 0, 16))
 					}
 				}
 				if len(finding.Hints) > 0 || len(finding.Fix) > 0 {
-					kit.GroupHeader(c, i18n.Text("findingHints"), nil)
+					kit.GroupHeader(c, msg("findingHints"), nil)
 					for i, hint := range finding.Hints {
-						kit.Label(c, hint, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Key("hint"+strconv.Itoa(i)).Margin(4, 16, 0, 16)
+						kit.Label(c, hint, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Key("hint" + strconv.Itoa(i)).Style(s.Margin(4, 16, 0, 16))
 					}
 					for i, fix := range finding.Fix {
 						kit.Label(c, fix, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Monospace(), kit.Breakable(), kit.Selectable()).
-							Key("fix"+strconv.Itoa(i)).Margin(8, 16, 0, 16)
+							Key("fix" + strconv.Itoa(i)).Style(s.Margin(8, 16, 0, 16))
 					}
 				}
 			},
@@ -340,46 +374,7 @@ func (r *Root) showFinding(env *kit.Env, finding remote.DoctorFinding) {
 	})
 }
 
-// findingTitle says in a few words what a finding is, in the language of the
-// phone; the message of vfox is in its details.
-func findingTitle(finding remote.DoctorFinding) string {
-	key := map[string]string{
-		vfox.FindingDrift: "findingTitleDrift", vfox.FindingNoReceipt: "findingTitleNoReceipt",
-		vfox.FindingFingerprintFailed: "findingTitleFingerprint", vfox.FindingLinkDangling: "findingTitleDangling",
-		vfox.FindingPayloadEmpty: "findingTitleEmpty", vfox.FindingEnvKeysFailed: "findingTitleEnvKeys",
-		vfox.FindingInstallInterrupted: "findingTitleInterrupted", vfox.FindingPluginMissing: "findingTitlePluginMissing",
-		vfox.FindingPluginIncompatible: "findingTitleIncompatible", vfox.FindingAliasDangling: "findingTitleAlias",
-		vfox.FindingPathShadowed: "findingTitleShadowed", vfox.FindingPathUnusable: "findingTitleUnusable",
-	}[finding.ID]
-	switch {
-	case key != "" && (finding.Sdk != "" || finding.ID == vfox.FindingPathUnusable):
-		return message(key, "name", findingSubject(finding))
-	case finding.Message != "":
-		return finding.Message
-	}
-	return finding.ID
-}
-
-// findingSeverity says how bad a finding is, as vfox ranks it.
-func findingSeverity(severity string) string {
-	switch severity {
-	case "error":
-		return i18n.Text("findingSeverityError")
-	case "warn":
-		return i18n.Text("findingSeverityWarning")
-	case "info":
-		return i18n.Text("findingSeverityNotice")
-	}
-	return severity
-}
-
-// findingSubject names what a finding is about: the SDK, with its version after an @.
+// findingSubject names what a finding is about: the SDK, with its version after an @ (pages.FindingSubject).
 func findingSubject(finding remote.DoctorFinding) string {
-	switch {
-	case finding.Sdk != "" && finding.Version != "":
-		return finding.Sdk + "@" + finding.Version
-	case finding.Sdk != "":
-		return finding.Sdk
-	}
-	return finding.Version
+	return pages.FindingSubject(vfox.DoctorFinding{ID: finding.ID, Sdk: finding.Sdk, Version: finding.Version})
 }

@@ -34,6 +34,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -125,22 +126,43 @@ type AtlasSpec struct {
 	Sideways bool
 }
 
-// atlasState is what a map remembers between builds.
+// painted is told each time a map paints, which the tests count.
+var painted = func() {}
+
+// AtlasValue is what Atlas takes: an AtlasSpec, which it reads once, or a function giving one, which it follows.
+type AtlasValue interface {
+	AtlasSpec | func() AtlasSpec
+}
+
+// atlasState is what a map remembers as it is shown.
 type atlasState struct {
 	turn turn
-	// selected is the node that the keyboard is on.
+	// selected is the node that the keyboard is on, as the map last painted it.
 	selected string
 	// byKeys is whether an arrow moved it since the pointer last pressed the map,
 	// which shows it even where the pointer gave the map the focus.
 	byKeys bool
-	// lifted is where a pointer that pressed the map let it go, until a build
-	// takes the click of it; nil otherwise.
-	lifted *ui.Point
+	// lifted is where a pointer that pressed the map let it go, which the click that
+	// follows opens, and liftedAt when; nil otherwise.
+	lifted   *ui.Point
+	liftedAt time.Time
+	// pointer is where the pointer is over the map, while over says that it is, and pressed whether it presses it.
+	pointer       ui.Point
+	over, pressed bool
 	// born is when the map was first drawn, flow how far its water has flowed, in
 	// seconds, and flowed when it last moved on.
 	born   time.Time
 	flow   float64
 	flowed time.Time
+}
+
+// shownMap is the map as a picture shows it: the spec, with the versions of a crowded map merged into its plugins, where
+// its nodes stand on a crowded map, whether the window is narrow, and the scale of its text.
+type shownMap struct {
+	spec   AtlasSpec
+	crowd  *arrangement
+	narrow bool
+	text   float32
 }
 
 // look is how a node shows: how far it grew as the one that is pointed at, and
@@ -191,115 +213,211 @@ type atlas struct {
 	painting func()
 }
 
-// Atlas is the map of an environment.
-func Atlas(k kit.Ctx, s AtlasSpec) ui.Element {
-	k.Key(s.ID)
-	el := canvas(k).FillWidth().Cursor(ui.CursorGrab).Focusable().FocusRing(false)
-	memory := ui.Local(el, "atlas", func() atlasState { return atlasState{turn: turn{pitch: atlasPitch}} })
-	width, _ := k.Size()
-	narrow := width < narrowPicture
-	// The picture is as wide as it was drawn last, or, the first time, as the
-	// window without the room around it.
-	wide := el.LayoutBounds().W
-	if wide <= 0 {
-		wide = width - 32
+// Atlas is the map of an environment, which turns when it is dragged, and whose nodes the pointer and the keyboard open.
+// It follows spec, given as a function.
+func Atlas[A AtlasValue](k kit.Ctx, spec A) ui.Element {
+	get := valueOf[AtlasSpec](spec)
+	c := ui.Current()
+	first := ui.Untrack(get)
+	el := canvas(k).Style(style.Width(style.Fill)).Focusable().FocusRing(false)
+	if first.ID != "" {
+		el.Key(first.ID)
 	}
-	crowd := s.crowd(narrow, wide, textScale(k))
-	height := s.Height
-	switch {
-	case height != 0:
-	case crowd != nil:
-		height = crowd.height
-	case narrow:
-		height = 320
-	default:
-		height = 380
-	}
-	el.Height(height)
-	a := &atlas{
-		spec: s, nodes: make(map[string]scene.Node, len(s.Map.Nodes)), narrow: narrow, crowd: crowd,
-		still: k.Theme().Still(k.Preferences().ReduceMotion), text: textScale(k), memory: memory, painting: k.Env.PaintsAgain,
-	}
-	for _, n := range s.Map.Nodes {
-		a.nodes[n.ID] = n
-	}
-	a.yaw, a.pitch = memory.turn.follow(k, el, turnLimits{yaw: atlasYawRange, low: atlasPitchLow, high: atlasPitchHigh}, s.Sideways)
-	a.turning = memory.turn.turning(a.yaw, a.pitch)
-
-	if _, ok := a.nodes[memory.selected]; !ok && len(s.Map.Nodes) > 0 {
-		memory.selected = s.Map.Nodes[0].ID
-	}
-	if el.Pressed() {
-		memory.byKeys = false
-	}
-	if a.move(el, memory) {
-		memory.byKeys = true
+	var (
+		memory = atlasState{turn: turn{pitch: atlasPitch}}
+		moving springs
+		// last is the map as it painted last, whose view the pointer points at.
+		last *atlas
+	)
+	window, size := c.Size(), el.Size()
+	shown := ui.NewMemoFunc(func() shownMap {
+		s := get()
+		narrow := window.Get().Width < narrowPicture
+		// The picture is as wide as the layout made it, or, before it did, as the
+		// window without the room around it.
+		wide := size.Get().Width
+		if wide <= 0 {
+			wide = window.Get().Width - 32
+		}
+		text := textScale(k)
+		crowd := s.crowd(narrow, wide, text)
+		return shownMap{spec: s, crowd: crowd, narrow: narrow, text: text}
+	}, nil)
+	el.Style(style.Height(func() float32 {
+		m := shown.Get()
+		switch {
+		case m.spec.Height != 0:
+			return m.spec.Height
+		case m.crowd != nil:
+			return m.crowd.height
+		case m.narrow:
+			return 320
+		}
+		return 380
+	}))
+	// The node that the keyboard is on: the one that the arrows chose, or the first one.
+	selected := ui.NewSignal("")
+	current := ui.NewMemo(func() string {
+		nodes := shown.Get().spec.Map.Nodes
+		id := selected.Get()
+		if len(nodes) == 0 || slices.ContainsFunc(nodes, func(n scene.Node) bool { return n.ID == id }) {
+			return id
+		}
+		return nodes[0].ID
+	})
+	nodeOf := func(id string) (scene.Node, bool) {
+		for _, n := range ui.Untrack(shown.Get).spec.Map.Nodes {
+			if n.ID == id {
+				return n, true
+			}
+		}
+		return scene.Node{}, false
 	}
 	open := func(id string) {
-		if node, ok := a.nodes[id]; ok && s.OnOpen != nil {
-			s.OnOpen(node)
+		if node, ok := nodeOf(id); ok {
+			if opens := ui.Untrack(get).OnOpen; opens != nil {
+				opens(node)
+			}
 		}
 	}
-	// The node under the pointer, of the view as it was drawn last.
-	box := el.LayoutBounds()
-	under := func(x, y float32) string { return a.nodeAt(x, y, ui.Rect{W: box.W, H: box.H}) }
-	x, y, over := el.PointerPosition()
-	hovered := ""
-	if over {
-		hovered = under(x, y)
-		if hovered != "" && !el.Pressed() {
-			el.Cursor(ui.CursorPointer)
+	// The cursor grabs the map, and points at a node that the pointer is on, while it does not press.
+	grabbing, onNode := ui.NewSignal(false), ui.NewSignal(false)
+	el.Style(style.Cursor(func() style.CursorShape {
+		switch {
+		case grabbing.Get():
+			return style.CursorGrabbing
+		case onNode.Get():
+			return style.CursorPointer
 		}
+		return style.CursorGrab
+	}))
+	under := func(at ui.Point) string {
+		if last == nil {
+			return ""
+		}
+		box := el.LayoutBounds()
+		return last.nodeAt(at.X, at.Y, ui.Rect{W: box.W, H: box.H})
 	}
-	// A click opens the node where the pointer let go, which the release says as
-	// it comes: the pointer of a finger leaves as it lifts, before the build that
-	// sees the click, and that build finds no pointer over the map.
-	el.ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind == ui.InputPointerUp && ev.Button == 0 && !ev.Canceled {
-			memory.lifted = &ui.Point{X: ev.X, Y: ev.Y}
+	pointed := func() {
+		onNode.Set(memory.over && !memory.pressed && under(memory.pointer) != "")
+		el.Repaint()
+	}
+	limits := turnLimits{yaw: atlasYawRange, low: atlasPitchLow, high: atlasPitchHigh}
+	memory.turn.attach(el, limits, first.Sideways, c.Now, func() {
+		grabbing.Set(memory.turn.grabbed())
+		el.Repaint()
+	})
+	el.OnPointer(func(ev ui.PointerEvent) {
+		memory.pointer = ui.Point{X: ev.X, Y: ev.Y}
+		switch ev.Kind {
+		case ui.PointerPress:
+			memory.pressed, memory.byKeys, memory.lifted = true, false, nil
+		case ui.PointerRelease:
+			memory.pressed = false
+			if ev.Button == 0 {
+				// The click that follows opens the node where the pointer let go: the pointer of a finger leaves as it
+				// lifts, and the map has none over it then.
+				memory.lifted, memory.liftedAt = &ui.Point{X: ev.X, Y: ev.Y}, c.Now()
+			}
+		case ui.PointerCancel:
+			memory.pressed, memory.lifted = false, nil
+		}
+		pointed()
+	})
+	el.OnPointerMove(func(x, y float32) {
+		memory.pointer, memory.over = ui.Point{X: x, Y: y}, true
+		pointed()
+	})
+	el.OnHover(func(in bool) {
+		memory.over = in
+		pointed()
+	})
+	// The arrows move the node of the keyboard (move).
+	for _, key := range []ui.Key{ui.KeyLeft, ui.KeyRight, ui.KeyUp, ui.KeyDown} {
+		el.OnShortcut(0, key, func() {
+			if last == nil {
+				return
+			}
+			memory.selected = ui.Untrack(current.Get)
+			last.move(key == ui.KeyLeft, key == ui.KeyRight, key == ui.KeyUp, key == ui.KeyDown, &memory)
+			memory.byKeys = true
+			selected.Set(memory.selected)
+			el.Repaint()
+		})
+	}
+	// A click opens the node where the pointer let go, and Enter, Space and assistive technology, which point at
+	// nothing, the node of the keyboard. A press that turned the map opens nothing.
+	el.OnClick(func() {
+		lifted, liftedAt := memory.lifted, memory.liftedAt
+		memory.lifted = nil
+		if !memory.turn.takesClick(c.Now()) {
+			return
+		}
+		if lifted != nil && c.Now().Sub(liftedAt) < clickAfterRelease {
+			open(under(*lifted))
+			return
+		}
+		open(ui.Untrack(current.Get))
+	})
+	el.Label(func() string {
+		s := shown.Get().spec
+		label := s.Description
+		if node, ok := nodeOf(current.Get()); ok && s.Describe != nil && el.Focused() {
+			label += ", " + s.Describe(node)
+		}
+		return label
+	})
+	// A change of the map, of the node of the keyboard, of the desktop's wish for less motion or of the focus paints the
+	// map again.
+	ui.Effect(func() {
+		shown.Get()
+		current.Get()
+		c.Preferences()
+		el.Focused()
+		el.FocusVisible()
+		el.Repaint()
+	})
+	present(k, el, func() string { return shown.Get().spec.Description }, true, func(p *ui.Painter, r ui.Rect) {
+		painted()
+		m := ui.Untrack(shown.Get)
+		theme := ui.Untrack(k.Theme)
+		still := theme.Still(p.ReduceMotion())
+		moving.begin(p.Now(), still)
+		a := &atlas{
+			spec: m.spec, nodes: make(map[string]scene.Node, len(m.spec.Map.Nodes)), narrow: m.narrow, crowd: m.crowd,
+			still: still, text: m.text, memory: &memory, painting: k.Env.PaintsAgain,
+		}
+		for _, n := range m.spec.Map.Nodes {
+			a.nodes[n.ID] = n
+		}
+		a.yaw, a.pitch = memory.turn.angles(&moving, theme.Motion.DefaultSpatial)
+		a.turning = memory.turn.turning(a.yaw, a.pitch)
+		memory.selected = ui.Untrack(current.Get)
+		if memory.over {
+			a.lit = a.nodeAt(memory.pointer.X, memory.pointer.Y, ui.Rect{W: r.W, H: r.H})
+		}
+		keys := ui.Untrack(el.FocusVisible) || ui.Untrack(el.Focused) && memory.byKeys
+		if keys {
+			a.ring = memory.selected
+			if a.lit == "" || memory.byKeys {
+				a.lit = memory.selected
+			}
+		}
+		a.watched = memory.over || keys
+		a.lineage = a.lineageOf(a.lit)
+		a.looks = make(map[string]look, len(m.spec.Map.Nodes))
+		for _, n := range m.spec.Map.Nodes {
+			a.looks[n.ID] = look{
+				grow: moving.to("grow "+n.ID, kit.Flag(n.ID == a.lit), theme.Motion.FastSpatial),
+				fade: moving.to("fade "+n.ID, kit.Flag(a.lit != "" && !a.lineage[n.ID]), theme.Motion.DefaultEffects),
+			}
+		}
+		last = a
+		a.draw(p, r, &theme.Colors)
+		if moving.moving {
+			p.RepaintNext()
 		}
 	})
-	enter, space := el.Shortcut(0, ui.KeyEnter), el.Shortcut(0, ui.KeySpace)
-	switch clicked := memory.turn.clicked(el); {
-	case enter || space:
-		open(memory.selected)
-	case clicked && memory.lifted != nil:
-		open(under(memory.lifted.X, memory.lifted.Y))
-	case clicked:
-		// Pressed by assistive technology, which points at nothing.
-		open(memory.selected)
-	}
-	if !el.Pressed() {
-		// Its click, if it had one, is taken.
-		memory.lifted = nil
-	}
-
-	a.lit = hovered
-	keys := el.FocusVisible() || el.Focused() && memory.byKeys
-	if keys {
-		a.ring = memory.selected
-		if a.lit == "" || memory.byKeys {
-			a.lit = memory.selected
-		}
-	}
-	a.watched = over || keys
-	a.lineage = a.lineageOf(a.lit)
-	theme := k.Theme()
-	a.looks = make(map[string]look, len(s.Map.Nodes))
-	for _, n := range s.Map.Nodes {
-		a.looks[n.ID] = look{
-			grow: el.AnimateTo("grow "+n.ID, kit.Flag(n.ID == a.lit), theme.Motion.FastSpatial.Anim()),
-			fade: el.AnimateTo("fade "+n.ID, kit.Flag(a.lit != "" && !a.lineage[n.ID]), theme.Motion.DefaultEffects.Anim()),
-		}
-	}
-
-	label := s.Description
-	if node, ok := a.nodes[memory.selected]; ok && s.Describe != nil && el.Focused() {
-		label += ", " + s.Describe(node)
-	}
-	el.Label(label)
-	colours := *k.Colors()
-	present(k, el, s.Description, func() { open(memory.selected) }, func(p *ui.Painter, r ui.Rect) { a.draw(p, r, &colours) })
 	return el
 }
 
@@ -339,22 +457,18 @@ func (a *atlas) lineageOf(id string) map[string]bool {
 	return lineage
 }
 
-// move moves the node of the keyboard: left and right through the nodes of its
+// move moves the node of the keyboard, as the arrow that was pressed says: left and right through the nodes of its
 // band from one side to the other, whatever row they stand in, and up (towards the
 // springs, at the back) and down (towards the front) to the nearest node of the
-// next band that has one. It reports whether an arrow was pressed.
-func (a *atlas) move(el ui.Element, memory *atlasState) bool {
-	left, right := el.Shortcut(0, ui.KeyLeft), el.Shortcut(0, ui.KeyRight)
-	up, down := el.Shortcut(0, ui.KeyUp), el.Shortcut(0, ui.KeyDown)
+// next band that has one.
+func (a *atlas) move(left, right, up, down bool, memory *atlasState) {
 	current, ok := a.nodes[memory.selected]
 	if !ok {
-		return false
+		return
 	}
 	if a.crowd != nil {
-		if left || right || up || down {
-			a.walk(left, right, up, down, current, memory)
-		}
-		return left || right || up || down
+		a.walk(left, right, up, down, current, memory)
+		return
 	}
 	// nearest selects the node of the band that is nearest to the current one.
 	nearest := func(layer scene.Layer) bool {
@@ -395,7 +509,6 @@ func (a *atlas) move(el ui.Element, memory *atlasState) bool {
 			}
 		}
 	}
-	return left || right || up || down
 }
 
 // halfWidth is half the width of the land of the map.
@@ -639,7 +752,7 @@ func (a *atlas) farthestFirst(cam camera) []scene.Node {
 
 // land draws the land, with the contour lines of a map, which rise towards the
 // back, and the names of the bands beside it where there is room.
-func (a *atlas) land(p *ui.Painter, cam camera, cs *kit.Palette, r ui.Rect, colour ui.Color) {
+func (a *atlas) land(p *ui.Painter, cam camera, cs *kit.Palette, r ui.Rect, colour style.Color) {
 	half := a.halfWidth()
 	// The land and its contours, which rise towards the back, where the springs
 	// are. As the map starts, they are upright rounded rectangles, which cost
@@ -675,7 +788,7 @@ func (a *atlas) land(p *ui.Painter, cam camera, cs *kit.Palette, r ui.Rect, colo
 		if i == 0 {
 			p.Fill(rect, colour, radius)
 		}
-		p.Stroke(rect, edge, radius, 1)
+		p.Border(rect, edge, 1, radius)
 	}
 	for layer, text := range a.spec.Bands {
 		z := bandZ[layer]
@@ -687,9 +800,9 @@ func (a *atlas) land(p *ui.Painter, cam camera, cs *kit.Palette, r ui.Rect, colo
 			z = middle
 		}
 		at := cam.at(-half, 0, z)
-		span := ui.Span{Text: text, Font: kit.UIFamilies, Size: atlasCaption * a.text, Weight: 700, Color: cs.OnSurfaceVariant}
-		if w, h := p.MeasureText(0, span); at.x-w-10 >= r.X+8 {
-			p.RichText(at.x-w-8, at.y-h/2, 0, span)
+		span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(atlasCaption*a.text), style.FontWeight(700))}
+		if w, h := measure(p, span); at.x-w-10 >= r.X+8 {
+			write(p, span, at.x-w-8, at.y-h/2, cs.OnSurfaceVariant)
 		}
 	}
 }
@@ -712,7 +825,7 @@ type stream struct {
 // rivers draws the rivers of the links, from the node that a link names last, its
 // source, to the one it names first. Those of the lineage of the lit node are
 // over the others.
-func (a *atlas) rivers(p *ui.Painter, cam camera, cs *kit.Palette, land ui.Color) {
+func (a *atlas) rivers(p *ui.Painter, cam camera, cs *kit.Palette, land style.Color) {
 	streams := a.streams(cam, cs, land)
 	slices.SortStableFunc(streams, func(x, y stream) int { return cmp.Compare(kit.Flag(x.related), kit.Flag(y.related)) })
 	// The others, then the lineage: in each, the rims and the beds, the water
@@ -735,7 +848,7 @@ func (a *atlas) rivers(p *ui.Painter, cam camera, cs *kit.Palette, land ui.Color
 }
 
 // streams are the rivers of the links, as the camera sees them.
-func (a *atlas) streams(cam camera, cs *kit.Palette, land ui.Color) []stream {
+func (a *atlas) streams(cam camera, cs *kit.Palette, land style.Color) []stream {
 	// How many rivers run into each node and out of it, and which one each is.
 	into, out := map[string][]int{}, map[string][]int{}
 	links := a.spec.Map.Links
@@ -826,7 +939,7 @@ func (a *atlas) streams(cam camera, cs *kit.Palette, land ui.Color) []stream {
 
 // faded is a colour of a river that is not of the lineage of the lit node, faded
 // toward the ground as its nodes are.
-func (a *atlas) faded(land ui.Color, s *stream, col ui.Color) ui.Color {
+func (a *atlas) faded(land style.Color, s *stream, col style.Color) style.Color {
 	if a.lit == "" || s.related {
 		return col
 	}
@@ -835,11 +948,11 @@ func (a *atlas) faded(land ui.Color, s *stream, col ui.Color) ui.Color {
 
 // bed draws what lies under the water of a river: its rim, or the dry bed of a
 // version that is missing, or the bed that an installation fills.
-func (a *atlas) bed(p *ui.Painter, cs *kit.Palette, land ui.Color, s *stream) {
+func (a *atlas) bed(p *ui.Painter, cs *kit.Palette, land style.Color, s *stream) {
 	switch s.link.State {
 	case scene.StateMissing:
 		dry := a.faded(land, s, mix(land, cs.Error, 0.1))
-		s.water.ribbon(p, 1, 0, func(float32) ui.Color { return dry })
+		s.water.ribbon(p, 1, 0, func(float32) style.Color { return dry })
 		edge := a.faded(land, s, mix(land, cs.Error, 0.75))
 		if !a.light {
 			s.water.banks(p, 0, 1, 0, 5, 4, 1.3, edge)
@@ -847,23 +960,23 @@ func (a *atlas) bed(p *ui.Painter, cs *kit.Palette, land ui.Color, s *stream) {
 		}
 	case scene.StateInstalling:
 		coming := a.faded(land, s, mix(land, cs.Tertiary, 0.14))
-		s.water.ribbon(p, 1, 0, func(float32) ui.Color { return coming })
+		s.water.ribbon(p, 1, 0, func(float32) style.Color { return coming })
 		if !a.light {
 			s.water.banks(p, s.front, 1, float32(a.drift()*14), 3, 5, 1.1, a.faded(land, s, mix(land, cs.Tertiary, 0.75)))
 		}
-		s.water.ribbon(p, s.front, rimWidth, func(float32) ui.Color { return a.faded(land, s, mix(land, cs.Tertiary, 0.55)) })
+		s.water.ribbon(p, s.front, rimWidth, func(float32) style.Color { return a.faded(land, s, mix(land, cs.Tertiary, 0.55)) })
 	default:
 		// A river that rests has no rim, which halves what it takes to draw.
 		if !s.quiet {
 			rim := s.hues.rim
-			s.water.ribbon(p, s.front, rimWidth, func(t float32) ui.Color { return mix(land, rim, 0.55+0.45*t) })
+			s.water.ribbon(p, s.front, rimWidth, func(t float32) style.Color { return mix(land, rim, 0.55+0.45*t) })
 		}
 	}
 }
 
 // fill draws the water of a river, which deepens on its way.
-func (a *atlas) fill(p *ui.Painter, cs *kit.Palette, land ui.Color, s *stream) {
-	var colour ui.Color
+func (a *atlas) fill(p *ui.Painter, cs *kit.Palette, land style.Color, s *stream) {
+	var colour style.Color
 	switch s.link.State {
 	case scene.StateMissing:
 		return
@@ -872,7 +985,7 @@ func (a *atlas) fill(p *ui.Painter, cs *kit.Palette, land ui.Color, s *stream) {
 	default:
 		colour = s.hues.water
 	}
-	paint := func(t float32) ui.Color { return mix(land, colour, 0.65+0.35*t) }
+	paint := func(t float32) style.Color { return mix(land, colour, 0.65+0.35*t) }
 	if s.quiet {
 		if a.light {
 			s.water.dots(p, s.front, paint)
@@ -903,13 +1016,13 @@ func (a *atlas) ripples(p *ui.Painter, cs *kit.Palette, s *stream) {
 
 // shore draws the ground around a node: the pool of a spring or of a version, the
 // island of a project and the planted island of the global versions.
-func (a *atlas) shore(p *ui.Painter, cam camera, cs *kit.Palette, land ui.Color, n scene.Node) {
+func (a *atlas) shore(p *ui.Painter, cam camera, cs *kit.Palette, land style.Color, n scene.Node) {
 	s := a.appear(n)
 	if s <= 0 {
 		return
 	}
 	shown := a.looks[n.ID]
-	tint := func(c ui.Color) ui.Color { return mix(c, land, 0.65*shown.fade) }
+	tint := func(c style.Color) style.Color { return mix(c, land, 0.65*shown.fade) }
 	at := a.foot(n)
 	size := float64(s)
 	switch n.Kind {
@@ -957,7 +1070,7 @@ func (a *atlas) shore(p *ui.Painter, cam camera, cs *kit.Palette, land ui.Color,
 			x, y, z float64
 			size    float32
 			cubics  []shapes.Cubic
-			colour  ui.Color
+			colour  style.Color
 		}{
 			{-0.6, 0.16, 0.12, 0.62, shapes.ShapeSunny.Cubics, cs.TertiaryContainer},
 			{0.62, 0.14, 0.1, 0.52, shapes.ShapeClover4.Cubics, cs.Tertiary},
@@ -970,7 +1083,7 @@ func (a *atlas) shore(p *ui.Painter, cam camera, cs *kit.Palette, land ui.Color,
 }
 
 // reeds draws the reeds at a place, which sway as the water flows.
-func (a *atlas) reeds(p *ui.Painter, cam camera, colour ui.Color, at ground, seed string) {
+func (a *atlas) reeds(p *ui.Painter, cam camera, colour style.Color, at ground, seed string) {
 	if a.light {
 		return
 	}
@@ -1022,15 +1135,15 @@ func (a *atlas) node(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, run
 		return
 	}
 	alpha := (1 - 0.6*shown.fade) * min(grown, 1)
-	fade := func(by float32) func(ui.Color) ui.Color {
+	fade := func(by float32) func(style.Color) style.Color {
 		// Text of no opacity at all would take the colour of the theme instead.
 		if by < 0.02 {
 			return nil
 		}
-		return func(c ui.Color) ui.Color { return c.Alpha(by) }
+		return func(c style.Color) style.Color { return c.Alpha(by) }
 	}
 	grow := growth{
-		tint:  func(c ui.Color) ui.Color { return c.Alpha(alpha) },
+		tint:  func(c style.Color) style.Color { return c.Alpha(alpha) },
 		words: fade(alpha * min(max(grown*2-1, 0), 1)),
 		pill:  fade(alpha),
 		k:     (1 + 0.18*shown.grow) * grown,
@@ -1047,7 +1160,7 @@ func (a *atlas) node(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, run
 type growth struct {
 	// tint colours what is filled; words and pill colour a name or an initial and
 	// the text of a pill, and are nil while it does not show.
-	tint, words, pill func(ui.Color) ui.Color
+	tint, words, pill func(style.Color) style.Color
 	// k is how large its shape has grown, 1 at rest, and wide how large its pill
 	// is.
 	k, wide float32
@@ -1086,7 +1199,7 @@ func (a *atlas) shape(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, ru
 			a.tool(p, cs, n, at, runes, g)
 			return
 		}
-		background, foreground := kit.AvatarColors(cs, n.Sdk)
+		background, foreground := kit.AvatarColorsIn(cs, n.Sdk)
 		if n.State == scene.StateMissing {
 			background, foreground = cs.ErrorContainer, cs.OnErrorContainer
 		}
@@ -1099,7 +1212,7 @@ func (a *atlas) shape(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, ru
 		}
 	}
 	if a.ring == n.ID {
-		scaled(p, at, g.k, func() { p.Stroke(square(at, size*1.45), cs.Secondary, size*0.5, 3) })
+		scaled(p, at, g.k, func() { p.Border(square(at, size*1.45), cs.Secondary, 3, size*0.5) })
 	}
 	if g.words != nil {
 		under := g.from(at, point{at.x, at.y + size*0.62 + 8*a.text})
@@ -1109,7 +1222,7 @@ func (a *atlas) shape(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, ru
 
 // initial draws the initial, or the two letters, of a plugin on its shape, size
 // across, at the size that the avatars of the interface give it.
-func initial(p *ui.Painter, sdk string, at point, size float32, col ui.Color) {
+func initial(p *ui.Painter, sdk string, at point, size float32, col style.Color) {
 	label(p, kit.Initial(sdk), at.x, at.y, kit.ScaleSize(size*kit.InitialScale(sdk)), initialWeight, col)
 }
 
@@ -1122,7 +1235,7 @@ func square(at point, side float32) ui.Rect {
 func (a *atlas) version(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, runes int, g growth) {
 	box := a.pill(p, cs, n.State, shorten(n.Label, runes), at, atlasCaption*a.text, g)
 	if a.ring == n.ID {
-		p.Stroke(ui.Rect{X: box.X - 4, Y: box.Y - 4, W: box.W + 8, H: box.H + 8}, cs.Secondary, box.H/2+4, 3)
+		p.Border(ui.Rect{X: box.X - 4, Y: box.Y - 4, W: box.W + 8, H: box.H + 8}, cs.Secondary, 3, box.H/2+4)
 	}
 }
 
@@ -1137,8 +1250,8 @@ func (a *atlas) pill(p *ui.Painter, cs *kit.Palette, state scene.NodeState, text
 	case scene.StateInstalling:
 		background, foreground = cs.TertiaryContainer, cs.OnTertiaryContainer
 	}
-	span := ui.Span{Text: text, Font: kit.UIFamilies, Size: size, Weight: pillWeight}
-	w, h := p.MeasureText(0, span)
+	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size), style.FontWeight(style.Weight(pillWeight)))}
+	w, h := measure(p, span)
 	box := a.pillBox(w, h, at)
 	box = ui.Rect{X: at.x + (box.X-at.x)*g.wide, Y: at.y + (box.Y-at.y)*g.wide, W: box.W * g.wide, H: box.H * g.wide}
 	if a.crowd == nil {
@@ -1156,8 +1269,7 @@ func (a *atlas) pill(p *ui.Painter, cs *kit.Palette, state scene.NodeState, text
 		wavyArc(p, disc, 4.8, 0.9, a.flow*5, 4.6, 1.8, tint(cs.OnTertiary))
 	}
 	if g.pill != nil {
-		span.Color = g.pill(foreground)
-		p.RichText(at.x-w/2, at.y-h/2, 0, span)
+		write(p, span, at.x-w/2, at.y-h/2, g.pill(foreground))
 	}
 	return box
 }
@@ -1174,7 +1286,7 @@ func (a *atlas) pillBox(w, h float32, at point) ui.Rect {
 
 // wavyArc draws an arc of a circle of radius r around c, sweeping from start by
 // sweep radians, with a wave of the amplitude across it, in bars of width w.
-func wavyArc(p *ui.Painter, c point, r, amplitude float32, start, sweep float64, w float32, col ui.Color) {
+func wavyArc(p *ui.Painter, c point, r, amplitude float32, start, sweep float64, w float32, col style.Color) {
 	const steps = 16
 	var last point
 	for i := range steps + 1 {
@@ -1190,11 +1302,11 @@ func wavyArc(p *ui.Painter, c point, r, amplitude float32, start, sweep float64,
 
 // caption is the name under a node, on a ground that keeps it readable over what
 // is behind it.
-func caption(p *ui.Painter, cs *kit.Palette, text string, x, y, size float32, tint func(ui.Color) ui.Color) {
-	span := ui.Span{Text: text, Font: kit.UIFamilies, Size: size, Weight: captionWeight, Color: tint(cs.OnSurface)}
-	w, h := p.MeasureText(0, span)
+func caption(p *ui.Painter, cs *kit.Palette, text string, x, y, size float32, tint func(style.Color) style.Color) {
+	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size), style.FontWeight(style.Weight(captionWeight)))}
+	w, h := measure(p, span)
 	p.Fill(captionBox(w, h, x, y), tint(cs.Surface.Alpha(0.84)), h/2)
-	p.RichText(x-w/2, y-h/2, 0, span)
+	write(p, span, x-w/2, y-h/2, tint(cs.OnSurface))
 }
 
 // captionBox is the ground of a name of w by h centred at (x, y).

@@ -130,6 +130,12 @@ stored in the repository or its secrets. It does these steps, in this order:
    the signature and the publisher hold, and the certificates of the runner are
    left alone.
 
+The job builds the `vfxtool` that runs the second and the fourth step from the commit of
+the run, before it logs in to Azure: the build job ran code that is not ours (the mygo CLI,
+Gradle, snapcraft), so no program that it made runs where the identity of the release is.
+The packages that it made are signed as they come: the signature says that this workflow
+made them.
+
 The same job then signs the APK of the phone app with the release key, after the bundle
 is checked: `zipalign` and `apksigner` replace its debug signature
 ([Signing status](packaging-android.md#signing-status)).
@@ -164,14 +170,20 @@ The setup is done once, by a maintainer with the Azure subscription:
    - `ARTIFACT_SIGNING_ACCOUNT`: the name of the account;
    - `ARTIFACT_SIGNING_PROFILE`: the name of the certificate profile;
    - `WINDOWS_PUBLISHER`: the subject of the certificate, exactly as it is, in the
-     form `CN=..., O=..., L=..., S=..., C=...`. The build fails while it is empty.
+     form `CN=..., O=..., L=..., S=..., C=...`.
      The `sign-windows` job prints the subject of the signed bundle (step "Show the
      publisher of the signed bundle"): when the install then refuses the bundle,
      the log shows what to put here.
 
+   The release stops while one of the four is empty, in its first job, before it
+   builds anything: the secrets of the `release` environment can be read only by
+   `sign-windows`, which checks them before it signs.
+
 A release waits for one approval of the `release` environment, before the signing
 of the Windows packages and of the APK: the publishing follows it without a second
-one. Start a **dry run** first, with the `dry-run`
+one. Who may approve it, and that the person who started a run may approve it, are
+settings of the environment ([The settings of the repository](repository-settings.md)).
+Start a **dry run** first, with the `dry-run`
 input of Actions, Release, Run workflow: it builds, signs and installs the
 bundle, and publishes nothing, not even a build attestation. Only a run without
 it attests the Linux packages, pushes, tags and publishes.
@@ -198,8 +210,13 @@ whoever tests the signed path. It takes the `vfox-plus-windows` artifact of a CI
 It does this, in this order:
 
 1. It downloads osslsigncode 2.16 into `tools/`, pinned and checked by its SHA-256,
-   so that no Windows SDK is needed. `--osslsigncode PATH` takes one that you have
-   instead, and `--force` downloads again.
+   so that no Windows SDK is needed. The archive stays there as
+   `tools/osslsigncode.zip`, and at every run the tool is unpacked again from it,
+   after its checksum is checked again: the copy that runs elevated runs the tool
+   with administrator rights, and any program of yours can write to `tools/`, so
+   nothing that it finds there is run as it is. An archive that is not the pinned
+   one, or none, downloads it again. `--osslsigncode PATH` takes one that you have
+   instead, which runs as it is, and `--force` downloads again.
 2. It rebuilds the packages into `signed/` with the publisher `CN=vfox-plus`
    (`--publisher-cn`) instead of the OID of unsigned packages, because the publisher
    of a signed package must equal the subject of the certificate.
@@ -265,6 +282,11 @@ icon, so the place of the icon is checked on Windows Server 2025 only).
   ... failed". That is why `build-msix` writes that one part as a DEFLATE entry of
   stored blocks, like MakeAppx does, and why the test of `sign-msix` reads every entry
   of what osslsigncode signed to its end, which a signature check alone does not.
+  That test, `TestSignWithOsslsigncode`, needs a real osslsigncode, and a test without
+  one is skipped, which passes. CI runs it in the `windows-builds` job of
+  [`mygo.yml`](../../../.github/workflows/mygo.yml), which installs the osslsigncode of
+  Ubuntu and wants the line that says that the test passed. The pinned osslsigncode is
+  a Windows program: the `validate-windows` job signs with it and installs the result.
 - Windows refuses a signed package that is a plain ZIP32 archive, although the same
   package installs unsigned: `Add-AppxPackage` fails with `0x8007000B`, "Opening the
   package ... failed". MakeAppx and SignTool write every package as a ZIP64 archive,

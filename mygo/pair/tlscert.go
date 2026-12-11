@@ -52,7 +52,13 @@ const certValidity = 10 * 365 * 24 * time.Hour
 // for example the bind address and the machine's interface addresses.
 // It also returns the SHA-256 fingerprint of the certificate, in the
 // OpenSSL colon-separated form the browser shows for comparison.
+//
+// dir is a whole path. A folder that is not one leads to the current directory,
+// whatever that is, which is no place for a private key: it is refused.
 func EnsureServerCert(dir string, hosts []string) (certFile, keyFile, fingerprint string, err error) {
+	if !filepath.IsAbs(dir) {
+		return "", "", "", fmt.Errorf("pair: the folder of the certificate, %q, is not an absolute path", dir)
+	}
 	certFile = filepath.Join(dir, certFileName)
 	keyFile = filepath.Join(dir, keyFileName)
 	if fingerprint, ok := validPair(certFile, keyFile); ok {

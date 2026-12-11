@@ -31,7 +31,12 @@
 // Run it in a container. The shell wants a system bus and no logind (there is none in a
 // container, and a shell that finds /run/systemd/seats looks for one), and a user to run as: as
 // root the command makes the system bus, takes those directories away, and runs the rest as the
-// user of the --user flag, under dbus-run-session, which gives the session its bus.
+// user of the --user flag, under dbus-run-session, which gives the session its bus. It does
+// that in a container only: on a machine that runs systemd-logind, taking those directories away
+// ends the tracking of the login sessions until the machine is restarted, and the session
+// changes the settings of GNOME of its user. A process is in a container when it has the file
+// that Docker (/.dockerenv) or Podman (/run/.containerenv) makes, or $container, which systemd-nspawn,
+// LXC and Podman set; --in-container says that it is in one that leaves none of these.
 package gnomesession
 
 import (
@@ -43,7 +48,7 @@ import (
 	"time"
 )
 
-const usage = "Usage: gnome-session [--user NAME] [--extension ID|none] [--monitor WIDTHxHEIGHT] [--set SCHEMA:KEY=VALUE]... <command...>"
+const usage = "Usage: gnome-session [--user NAME] [--extension ID|none] [--monitor WIDTHxHEIGHT] [--set SCHEMA:KEY=VALUE]... [--in-container] <command...>"
 
 // The extension that puts the icons of applications in the panel, as the session of Ubuntu has it
 // enabled; other distributions call it appindicatorsupport@rgcjonas.gmail.com.
@@ -67,6 +72,8 @@ type options struct {
 	settings []setting
 	// inSession is set by the command itself, for the part of it that runs inside the session of the user.
 	inSession bool
+	// container says that the process runs in a container, which the marks that are looked for do not show.
+	container bool
 	command   []string
 }
 
@@ -85,6 +92,7 @@ func parseArgs(args []string) (options, error) {
 		return nil
 	})
 	flags.BoolVar(&o.inSession, "in-session", false, "(used by the command itself) run inside the session of the user")
+	flags.BoolVar(&o.container, "in-container", false, "say that this is a container, where the file of Docker or Podman and $container do not show it: the command runs in a container only")
 	if err := flags.Parse(args); err != nil {
 		return o, err
 	}
@@ -118,6 +126,9 @@ func parseSetting(text string) (setting, error) {
 // caller asked for, and --in-session.
 func inSessionArgs(o options) []string {
 	args := []string{"gnome-session", "--in-session", "--extension", o.extension, "--monitor", o.monitor, "--user", o.user}
+	if o.container {
+		args = append(args, "--in-container")
+	}
 	for _, s := range o.settings {
 		args = append(args, "--set", s.String())
 	}

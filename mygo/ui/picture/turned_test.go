@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -53,25 +54,25 @@ func TestAMapThatTurnsOnTheProcessorIsDrawnWithFewerTurnedShapes(t *testing.T) {
 			x, y := box.X+box.W-6, box.Y+6
 
 			// A press that is let go where it was is a click: the map is as it was.
-			still := shapes(count, h.tester.Frame)
-			h.tester.Press(x, y)
-			h.tester.Release(x, y)
+			still := shapes(count, h.repaint)
+			h.tester.Press(mui.Point{X: x, Y: y}, 0)
+			h.tester.Release(mui.Point{X: x, Y: y})
 			h.advance(time.Second)
-			if got := shapes(count, h.tester.Frame); got != still {
+			if got := shapes(count, h.repaint); got != still {
 				t.Errorf("a click changes the shapes of a frame from %d to %d", still, got)
 			}
 
-			h.tester.Press(x, y)
+			h.tester.Press(mui.Point{X: x, Y: y}, 0)
 			var turning []int64
 			for range 6 {
 				x -= 15
-				turning = append(turning, shapes(count, func() { h.tester.Move(x, y) }))
+				turning = append(turning, shapes(count, func() { h.tester.MoveTo(mui.Point{X: x, Y: y}) }))
 			}
-			h.tester.Release(x, y)
+			h.tester.Release(mui.Point{X: x, Y: y})
 			h.advance(2 * time.Second)
 			// The same view, at rest.
-			rest := shapes(count, h.tester.Frame)
-			if again := shapes(count, h.tester.Frame); again != rest {
+			rest := shapes(count, h.repaint)
+			if again := shapes(count, h.repaint); again != rest {
 				t.Fatalf("a frame of the map at rest draws %d transformed shapes, and the next %d", rest, again)
 			}
 			if rest < 100 {
@@ -85,11 +86,11 @@ func TestAMapThatTurnsOnTheProcessorIsDrawnWithFewerTurnedShapes(t *testing.T) {
 			t.Logf("%s: %d transformed shapes in a frame at rest, %v while it turns", shown.name, rest, turning)
 
 			// Turned again and let go, it comes back to the same.
-			h.tester.Press(x, y)
-			h.tester.Move(x+30, y)
-			h.tester.Release(x+30, y)
+			h.tester.Press(mui.Point{X: x, Y: y}, 0)
+			h.tester.MoveTo(mui.Point{X: x + 30, Y: y})
+			h.tester.Release(mui.Point{X: x + 30, Y: y})
 			h.advance(2 * time.Second)
-			if again := shapes(count, h.tester.Frame); again <= turning[0] {
+			if again := shapes(count, h.repaint); again <= turning[0] {
 				t.Errorf("a frame at rest, after the next drag, draws %d transformed shapes", again)
 			}
 		})
@@ -98,9 +99,9 @@ func TestAMapThatTurnsOnTheProcessorIsDrawnWithFewerTurnedShapes(t *testing.T) {
 
 // perFrame is how many shapes the frames that run draws transformed, on average, and how many frames it draws.
 func (h *atlasHarness) perFrame(count *atomic.Int64, run func()) (shapes float64, frames int64) {
-	before, built := count.Load(), h.builds.Load()
+	before, painted := count.Load(), h.paintings.Load()
 	run()
-	frames = h.builds.Load() - built
+	frames = h.paintings.Load() - painted
 	return float64(count.Load()-before) / float64(max(frames, 1)), frames
 }
 
@@ -113,17 +114,18 @@ func TestTheMapHasItsShapesBackOnceItsSpringHasComeToRest(t *testing.T) {
 	h.advance(10 * time.Second)
 	box := h.box()
 	x, y := box.X+box.W-6, box.Y+6
-	h.tester.Press(x, y)
+	h.tester.Press(mui.Point{X: x, Y: y}, 0)
 	for range 5 {
 		x -= 25
-		h.tester.Move(x, y)
+		h.tester.MoveTo(mui.Point{X: x, Y: y})
 		h.advance(16 * time.Millisecond)
 	}
-	h.tester.Release(x, y)
-	// The transformed shapes of each frame that the spring draws, until it has come to rest.
+	h.tester.Release(mui.Point{X: x, Y: y})
+	// The transformed shapes of each frame that the spring draws, until it has come to rest: a frame at a time, as an
+	// Advance of 16 ms draws two.
 	var frames []float64
 	for range 400 {
-		if got, drawn := h.perFrame(count, func() { h.tester.Advance(16 * time.Millisecond) }); drawn > 0 {
+		if got, drawn := h.perFrame(count, h.tester.Frame); drawn > 0 {
 			frames = append(frames, got)
 		}
 	}
@@ -150,9 +152,9 @@ func TestTheMapHasItsShapesBackOnceItsSpringHasComeToRest(t *testing.T) {
 func poolPicture(t *testing.T, light bool, yaw, pitch float64) (image.Image, int64) {
 	t.Helper()
 	count := picture.TurnedShapes(t)
-	tester := mui.NewTester(func(c *mui.Context) {
-		mui.Box(c).Fill().Background(mui.RGB(0xff, 0xff, 0xff)).Draw(func(p *mui.Painter, _ mui.Rect) {
-			picture.Pool(p, light, yaw, pitch, 60, 100, 70, 0.9, 0.55, mui.RGB(0, 0, 0))
+	tester := newTester(t, func() {
+		mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0xff, 0xff, 0xff))).Draw(func(p *mui.Painter, _ mui.Rect) {
+			picture.Pool(p, light, yaw, pitch, 60, 100, 70, 0.9, 0.55, s.RGB(0, 0, 0))
 		})
 	}, 200, 140)
 	tester.Frame()

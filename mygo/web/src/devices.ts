@@ -114,21 +114,24 @@ export async function revokeDevice(device: Device): Promise<void> {
   const body = tf(own ? "webDeviceRevokeThisBody" : "webDeviceRevokeBody", { device: name });
   if (!(await confirmDlg(t("webDeviceRevokeTitle"), body, t("webDeviceRevoke"), true))) return;
   let revoked: string[];
+  // The stream of the events ends before the answer, where the connection of this page is among what is revoked.
+  state.revoking++;
   try {
     const answer = (await api("/api/devices/" + encodeURIComponent(device.id), { method: "DELETE" })) as { revoked?: string[] } | null;
     revoked = answer?.revoked ?? [];
   } catch (error) {
+    state.revoking--;
     // The device may be gone already: the list that the page has is out of date.
     showError(messageOf(error));
     await loadDevices();
     return;
   }
   const current = devices.find((other) => other.current);
-  if (own || (current && revoked.includes(current.id))) {
-    sessionEnded(tf("webDeviceRevoked", { device: name }));
-    return;
-  }
-  await loadDevices();
+  const ended = own || (!!current && revoked.includes(current.id));
+  // The page notes that its session ended as the revocation stops being on its way, so that nothing asks between the two.
+  if (ended) sessionEnded(tf("webDeviceRevoked", { device: name }));
+  state.revoking--;
+  if (!ended) await loadDevices();
 }
 
 function row(device: Device, devices: Device[]) {
@@ -137,7 +140,7 @@ function row(device: Device, devices: Device[]) {
     ${avatar(name)}
     <span class="grow">
       <span class="titleline"><b>${name}</b>${device.current ? tag(t("webDeviceThis")) : nothing}</span>
-      ${deviceLines(device, devices).map((line) => html`<span class="muted t-label">${line}</span>`)}
+      ${deviceLines(device, devices).map((line) => html`<span class="muted t-body">${line}</span>`)}
     </span>
     <button type="button" class="btn tonal" data-revoke=${device.id} @click=${() => revokeDevice(device)}>${t("webDeviceRevoke")}</button>
   </div>`;
@@ -156,7 +159,7 @@ export function devicesSection() {
     <div class="list" id="deviceList">
       ${devices?.length
         ? repeat(devices, (device) => device.id, (device) => row(device, devices))
-        : html`<div class="item"><span class="grow bad t-label" role="alert">${state.devicesError}</span>
+        : html`<div class="item"><span class="grow bad t-body" role="alert">${state.devicesError}</span>
             <button type="button" class="btn tonal" id="devicesRetry" @click=${() => void loadDevices()}>${t("retry")}</button></div>`}
     </div>
   </section>`;

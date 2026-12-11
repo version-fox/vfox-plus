@@ -30,6 +30,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -157,12 +158,12 @@ func (w *water) span(t float32) (at, normal point, half float32) {
 // river on each side, in the colour that paint answers along the way. Whatever
 // front is, it draws as many operations, those beyond it unseen, so that the
 // renderer compares frames one by one.
-func (w *water) ribbon(p *ui.Painter, front, grow float32, paint func(t float32) ui.Color) {
+func (w *water) ribbon(p *ui.Painter, front, grow float32, paint func(t float32) style.Color) {
 	if maskless(p) {
 		for i := range riverSteps {
 			from, to := float32(i)/riverSteps, min(float32(i+1)/riverSteps, front)
 			if to <= from {
-				bar(p, w.at[0], w.at[0], 1, ui.Color{})
+				bar(p, w.at[0], w.at[0], 1, style.Color{})
 				continue
 			}
 			a, _, h0 := w.span(from)
@@ -178,7 +179,7 @@ func (w *water) ribbon(p *ui.Painter, front, grow float32, paint func(t float32)
 		at, _, half := w.span(t)
 		col := paint(t)
 		if t > front || front <= 0 {
-			col = ui.Color{}
+			col = style.Color{}
 		}
 		disc(p, at, 2*(half+grow), col)
 	}
@@ -187,12 +188,12 @@ func (w *water) ribbon(p *ui.Painter, front, grow float32, paint func(t float32)
 // strand draws the water of a river that rests in a crowded map, as far as front:
 // half as many bars as a ribbon without masks takes, on every device. As ribbon,
 // it draws as many operations whatever front is.
-func (w *water) strand(p *ui.Painter, front float32, paint func(t float32) ui.Color) {
+func (w *water) strand(p *ui.Painter, front float32, paint func(t float32) style.Color) {
 	const steps = riverSteps / 2
 	for i := range steps {
 		from, to := float32(i)/steps, min(float32(i+1)/steps, front)
 		if to <= from {
-			bar(p, w.at[0], w.at[0], 1, ui.Color{})
+			bar(p, w.at[0], w.at[0], 1, style.Color{})
 			continue
 		}
 		a, _, h0 := w.span(from)
@@ -207,28 +208,28 @@ func (w *water) strand(p *ui.Painter, front float32, paint func(t float32) ui.Co
 // samples sixteen times a pixel, and a bar that is long being as large as the box
 // around it. The map is drawn with them while it turns, and with the bars once it
 // rests. As ribbon, it draws as many operations whatever front is.
-func (w *water) dots(p *ui.Painter, front float32, paint func(t float32) ui.Color) {
+func (w *water) dots(p *ui.Painter, front float32, paint func(t float32) style.Color) {
 	n := min(max(int(w.length/max(2*w.half[riverSteps/2]*dotSpacing, 1.5)), 8), maxDiscs)
 	for i := range n + 1 {
 		t := float32(i) / float32(n)
 		at, _, half := w.span(t)
 		col := paint(t)
 		if t > front || front <= 0 {
-			col = ui.Color{}
+			col = style.Color{}
 		}
 		disc(p, at, 2*half, col)
 	}
 }
 
 // disc fills the disc of diameter d around c.
-func disc(p *ui.Painter, c point, d float32, col ui.Color) {
+func disc(p *ui.Painter, c point, d float32, col style.Color) {
 	p.Fill(ui.Rect{X: c.x - d/2, Y: c.y - d/2, W: d, H: d}, col, d/2)
 }
 
 // current draws the strokes of the current as far as front, flow seconds into it:
 // each in a lane of its own, with a wave across it as that of the wavy progress
 // indicator of Material 3 Expressive.
-func (w *water) current(p *ui.Painter, flow float64, front float32, seed float64, light, deep ui.Color) {
+func (w *water) current(p *ui.Painter, flow float64, front float32, seed float64, light, deep style.Color) {
 	for k := range riverStrokes {
 		speed := 0.17 + 0.035*float64((k*7)%riverStrokes)
 		start := float32(frac(seed*0.37+float64(k)/riverStrokes+flow*speed)) * front
@@ -251,7 +252,7 @@ func (w *water) current(p *ui.Painter, flow float64, front float32, seed float64
 			next, t := at(float32(s) / strokeBars)
 			shown := col
 			if t > front || next == last {
-				shown = ui.Color{}
+				shown = style.Color{}
 			}
 			bar(p, last, next, width, shown)
 			last = next
@@ -263,7 +264,7 @@ func (w *water) current(p *ui.Painter, flow float64, front float32, seed float64
 // of off dp, the first start dp along them, each dash a bar of width w. As many
 // bars as the whole river takes are drawn wherever from, to and start put them,
 // those out of range unseen.
-func (w *water) banks(p *ui.Painter, from, to, start, on, off, width float32, col ui.Color) {
+func (w *water) banks(p *ui.Painter, from, to, start, on, off, width float32, col style.Color) {
 	period := on + off
 	length := max(w.length, 1)
 	first := float32(math.Mod(float64(start), float64(period))) - period
@@ -277,7 +278,7 @@ func (w *water) banks(p *ui.Painter, from, to, start, on, off, width float32, co
 			s := first + float32(k)*period
 			low, high := max(s, from*length), min(s+on, to*length)
 			if high <= low {
-				bar(p, w.at[0], w.at[0], width, ui.Color{})
+				bar(p, w.at[0], w.at[0], width, style.Color{})
 				continue
 			}
 			bar(p, at(low), at(high), width, col)
@@ -286,7 +287,7 @@ func (w *water) banks(p *ui.Painter, from, to, start, on, off, width float32, co
 }
 
 // cracks are the cracks of a dry bed.
-func (w *water) cracks(p *ui.Painter, col ui.Color) {
+func (w *water) cracks(p *ui.Painter, col style.Color) {
 	for k := 1; k < 6; k++ {
 		at, normal, half := w.span(float32(k) / 6)
 		along := point{normal.y, -normal.x}
@@ -300,7 +301,7 @@ func (w *water) cracks(p *ui.Painter, col ui.Color) {
 
 // wavefront is the front of the water that fills a bed as an installation goes
 // on: a wave across the river at front.
-func (w *water) wavefront(p *ui.Painter, front float32, flow float64, col ui.Color) {
+func (w *water) wavefront(p *ui.Painter, front float32, flow float64, col style.Color) {
 	at, normal, half := w.span(front)
 	along := point{normal.y, -normal.x}
 	var last point
@@ -322,7 +323,7 @@ func frac(x float64) float64 { return x - math.Floor(x) }
 // forwards and backwards: a disc that lies on the ground, which the view shows as
 // an ellipse however it is turned. While the map turns on the processor it is the
 // polygon of poolCorners corners, filled in rows, which stand.
-func (c camera) pool(p *ui.Painter, x, z, rx, rz float64, col ui.Color) {
+func (c camera) pool(p *ui.Painter, x, z, rx, rz float64, col style.Color) {
 	if col.A == 0 || rx <= 0 || rz <= 0 {
 		return
 	}
@@ -359,7 +360,7 @@ func (c camera) shore(z, w, d, rx, rz float64) []point {
 // fillConvex fills the convex polygon of pts in rows of one dp, upright
 // rectangles, which cost the processor little and take no mask, in an opaque
 // colour, the ends of each row half covered where the edge crosses it.
-func fillConvex(p *ui.Painter, pts []point, col ui.Color) {
+func fillConvex(p *ui.Painter, pts []point, col style.Color) {
 	if col.A == 0 || len(pts) < 3 {
 		return
 	}
@@ -399,11 +400,11 @@ func fillConvex(p *ui.Painter, pts []point, col ui.Color) {
 
 // hues are the colours of the river of a plugin over the ground: its rim, its
 // water and the strokes of its current, light and deep.
-type hues struct{ rim, water, light, deep ui.Color }
+type hues struct{ rim, water, light, deep style.Color }
 
 // riverHues are the colours of the river of the plugin sdk, from the colours of its
 // avatar.
-func riverHues(cs *kit.Palette, land ui.Color, sdk string) hues {
+func riverHues(cs *kit.Palette, land style.Color, sdk string) hues {
 	accent := accentOf(cs, sdk)
 	h := hues{rim: mix(land, accent, 0.62), water: mix(land, accent, 0.36)}
 	h.light = mix(h.water, cs.Surface, 0.7)
@@ -412,6 +413,6 @@ func riverHues(cs *kit.Palette, land ui.Color, sdk string) hues {
 }
 
 // toward fades the colours of a river toward the ground by t.
-func (h hues) toward(land ui.Color, t float32) hues {
+func (h hues) toward(land style.Color, t float32) hues {
 	return hues{rim: mix(h.rim, land, t), water: mix(h.water, land, t), light: mix(h.light, land, t), deep: mix(h.deep, land, t)}
 }

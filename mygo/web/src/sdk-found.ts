@@ -55,7 +55,7 @@ function detectedRow(detail: DetailState, found: Detected, here?: Here) {
     <span class="grow">
       <code>${found.version}</code>
       <code class="path muted">${found.path}</code>
-      ${found.note ? html`<span class="muted t-label">${found.note}</span>` : nothing}
+      ${found.note ? html`<span class="muted t-body">${found.note}</span>` : nothing}
     </span>
     ${task
       ? spinner(found.version, true)
@@ -69,7 +69,7 @@ function otherRow(detail: DetailState, install: OutsideInstall, linked: () => vo
     <span class="grow">
       ${install.version ? html`<code>${install.version}</code>` : html`<span>${t("systemUnknownVersion")}</span>`}
       <code class="path muted">${install.path}</code>
-      <span class="muted t-label">${installAbout(install)}</span>
+      <span class="muted t-body">${installAbout(install)}</span>
     </span>
     ${installAction({ plugin: detail.name, added: true }, install, linked)}
   </div>`;

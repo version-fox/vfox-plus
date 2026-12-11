@@ -323,14 +323,19 @@ func TestSettingsWebAndQuit(t *testing.T) {
 	}
 	strictly[AppSettings](t, rec)
 
-	// An empty map is sent too, so that a patch can clear the variables.
 	english := LanguageEnglish
-	noVariables := map[string]string{}
-	if _, err := client.PutSettings(ctx, SettingsPatch{Language: &english, ExtraEnvironment: &noVariables}); err != nil {
+	if _, err := client.PutSettings(ctx, SettingsPatch{Language: &english}); err != nil {
 		t.Fatal(err)
 	}
 	if updated := strictly[AppSettings](t, rec); updated.Language != LanguageEnglish {
 		t.Errorf("language after the patch = %q, want %q", updated.Language, LanguageEnglish)
+	}
+	// The vfox executable is the computer's to change, which says so by its code; the patch
+	// of the phone has no field for it.
+	_, err := result[AppSettings](ctx, client, http.MethodPut, "/api/settings", nil, map[string]string{"vfoxExecutable": "/tmp/vfox"})
+	var refused *APIError
+	if !errors.As(err, &refused) || refused.Status != http.StatusForbidden || refused.Code != "changeOnComputer" {
+		t.Errorf("a change of the executable: %v", err)
 	}
 
 	if _, err := client.Web(ctx); err != nil {

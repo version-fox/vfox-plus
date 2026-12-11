@@ -27,6 +27,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -102,7 +103,12 @@ type ActivitySpec struct {
 	Sideways bool
 }
 
-// activityState is what the picture remembers between frames.
+// ActivityValue is what Activity takes: an ActivitySpec, which it reads once, or a function giving one, which it follows.
+type ActivityValue interface {
+	ActivitySpec | func() ActivitySpec
+}
+
+// activityState is what the picture remembers of the installations that it showed.
 type activityState struct {
 	task    int
 	station int
@@ -112,12 +118,60 @@ type activityState struct {
 	// motion is over.
 	since, ended time.Time
 	seen         bool
-	turn         turn
 	// line and progress are what vfox said last, whose changes the rhythm shows
 	// as notes.
 	line     string
 	progress float64
 	notes    []note
+	// next says that another parcel took the place of the one that was shown, which starts at the queue, closed and
+	// empty, as the picture next paints.
+	next bool
+}
+
+// shownParcel is what the picture follows of the parcel that it shows, which it remembers as it changes.
+type shownParcel struct {
+	has           bool
+	task, station int
+	status, line  string
+	progress      float64
+	active        bool
+}
+
+// shownOf is what the picture follows of the parcel that pipeline shows.
+func shownOf(pipeline scene.Pipeline) shownParcel {
+	parcel, has := pipeline.Shown()
+	if !has {
+		return shownParcel{station: scene.StationResolve}
+	}
+	return shownParcel{
+		has: true, task: parcel.Task, station: parcel.Station(), status: parcel.Status, line: parcel.Line,
+		progress: progressOf(parcel), active: parcel.Active(),
+	}
+}
+
+// note remembers what changed of the parcel that the picture shows, at now.
+func (m *activityState) note(shown shownParcel, now time.Time) {
+	if shown.has && (shown.task != m.task || !m.seen) {
+		next := m.seen
+		*m = activityState{task: shown.task, station: shown.station, status: shown.status, seen: true,
+			line: shown.line, progress: shown.progress, next: next}
+		if next {
+			m.since = now
+		}
+	}
+	if shown.station != m.station {
+		m.station, m.since = shown.station, now
+	}
+	if shown.status != m.status {
+		m.status = shown.status
+		if !shown.active {
+			m.ended = now
+		}
+	}
+	if shown.has && shown.active && (shown.line != m.line || shown.progress != m.progress) {
+		m.line, m.progress = shown.line, shown.progress
+		m.notes = addNote(m.notes, note{lane: shown.station, born: now})
+	}
 }
 
 // frame is what one painting of the picture draws: the installation, the places
@@ -147,116 +201,157 @@ type frame struct {
 }
 
 // Activity is the picture of the installations on their way: the conveyor, which
-// turns when it is dragged, or one of the other modes.
-func Activity(k kit.Ctx, s ActivitySpec) ui.Element {
-	s.Mode = ParseMode(string(s.Mode))
-	// Each mode has its own element, so that what one remembers is no other's.
-	k.Key(s.ID + " " + string(s.Mode))
-	el := canvas(k).FillWidth().Focusable().FocusRing(false).Label(s.Description)
-	switch {
-	case s.Mode == ModeConveyor:
-		el.Cursor(ui.CursorGrab)
-	case s.OnClick != nil:
-		el.Cursor(ui.CursorPointer)
-	}
-	memory := ui.Local(el, "activity", func() activityState { return activityState{} })
-	parcel, has := s.Pipeline.Shown()
-	station := scene.StationResolve
-	if has {
-		station = parcel.Station()
-	}
-	now := k.Now()
-	// next is whether another parcel took the place of the one that was shown.
-	next := false
-	if has && (parcel.Task != memory.task || !memory.seen) {
-		next = memory.seen
-		*memory = activityState{task: parcel.Task, station: station, status: parcel.Status, seen: true, turn: memory.turn,
-			line: parcel.Line, progress: progressOf(parcel)}
-		if next {
-			memory.since = now
+// turns when it is dragged, or one of the other modes. It follows spec, given as a
+// function: a picture of another mode is another picture, which remembers nothing
+// of the one before.
+func Activity[A ActivityValue](k kit.Ctx, spec A) ui.Element {
+	get := valueOf[ActivitySpec](spec)
+	follows := isFunc[ActivitySpec](spec)
+	holder := ui.Column().Style(style.Width(style.Fill))
+	return holder.Children(func() {
+		if !follows {
+			activity(k, get, ParseMode(string(get().Mode)), false)
+			return
 		}
-	}
-	if station != memory.station {
-		memory.station, memory.since = station, now
-	}
-	if parcel.Status != memory.status {
-		memory.status = parcel.Status
-		if !parcel.Active() {
-			memory.ended = now
-		}
-	}
-	if has && parcel.Active() && (parcel.Line != memory.line || progressOf(parcel) != memory.progress) {
-		memory.line, memory.progress = parcel.Line, progressOf(parcel)
-		memory.notes = addNote(memory.notes, note{lane: station, born: now})
-	}
+		ui.DynamicOn(func() Mode { return ParseMode(string(get().Mode)) }, func(mode Mode) { activity(k, get, mode, true) })
+	})
+}
 
-	theme := k.Theme()
-	still := theme.Still(k.Preferences().ReduceMotion)
-	spatial, effects := theme.Motion.SlowSpatial.Anim(), theme.Motion.DefaultEffects.Anim()
-	f := &frame{
-		spec: s, parcel: parcel, has: has, station: station, since: memory.since, ended: memory.ended, still: still, text: textScale(k),
-		notes:     memory.notes,
-		painting:  k.Env.PaintsAgain,
-		failed:    has && parcel.Status == scene.StatusFailed,
-		done:      has && parcel.Status == scene.StatusSucceeded,
-		cancelled: has && parcel.Status == scene.StatusCancelled,
-		running:   has && parcel.Status == scene.StatusRunning,
+// activity is the picture of the installations in mode, which spec says, and follows where follows is set.
+func activity(k kit.Ctx, spec func() ActivitySpec, mode Mode, follows bool) {
+	c := ui.Current()
+	first := ui.Untrack(spec)
+	el := canvas(k).Style(style.Width(style.Fill)).Focusable().FocusRing(false).Label(func() string { return spec().Description })
+	if first.ID != "" {
+		// Each mode has its own element, so that what one remembers is no other's.
+		el.Key(first.ID + " " + string(mode))
 	}
-	progress := float32(0)
-	switch {
-	case !has:
-	case station > scene.StationDownload && !f.failed:
-		progress = 1
-	case parcel.Progress != nil:
-		progress = float32(*parcel.Progress)
-	}
-	if next {
-		// Another parcel starts at the queue, closed and empty, rather than where
-		// the one before it ended.
-		el.Jump("x", float32(queueX))
-		for _, key := range []string{"fill", "lid", "gone", "errored", "tile", "at"} {
-			el.Jump(key, 0)
-		}
-	}
-	f.fill = el.AnimateTo("fill", progress, effects)
-	f.errored = el.AnimateTo("errored", kit.Flag(f.failed), effects)
-	f.at = el.AnimateTo("at", float32(station), spatial)
-	for i := range stageCount {
-		key := string(rune('0' + i))
-		running := f.running && i == station
-		f.on[i] = el.AnimateTo("on"+key, kit.Flag(running), theme.Motion.FastSpatial.Anim())
-		f.over[i] = el.AnimateTo("over"+key, kit.Flag(has && (f.done || i < station)), theme.Motion.FastSpatial.Anim())
-		f.bad[i] = el.AnimateTo("bad"+key, kit.Flag(f.failed && i == min(station, scene.StationUnpack)), theme.Motion.FastSpatial.Anim())
-	}
-	if s.Mode == ModeConveyor {
-		target := queueX
+	var (
+		memory activityState
+		moving springs
+		t      turn
+	)
+	conveyor := mode == ModeConveyor
+	grabbing := ui.NewSignal(false)
+	el.Style(style.Cursor(func() style.CursorShape {
 		switch {
-		case has && f.done:
-			target = stationX[3]
-		case has:
-			target = stationX[min(station, 3)]
+		case conveyor && grabbing.Get():
+			return style.CursorGrabbing
+		case conveyor:
+			return style.CursorGrab
+		case spec().OnClick != nil:
+			return style.CursorPointer
 		}
-		f.x = el.AnimateTo("x", float32(target), spatial)
-		f.lid = el.AnimateTo("lid", kit.Flag(station >= scene.StationUnpack && !f.failed), theme.Motion.DefaultSpatial.Anim())
-		f.gone = el.AnimateTo("gone", kit.Flag(f.done), theme.Motion.DefaultSpatial.Anim())
-		f.tile = el.AnimateTo("tile", kit.Flag(f.done), theme.Motion.FastSpatial.Anim())
-		f.yaw, _ = memory.turn.follow(k, el, turnLimits{yaw: yawRange}, s.Sideways)
-		if memory.turn.clicked(el) && s.OnClick != nil {
-			s.OnClick()
-		}
-	} else if el.Clicked() && s.OnClick != nil {
-		s.OnClick()
+		return 0
+	}))
+	// What the picture remembers changes as the parcel that it shows does, at the time of the change.
+	remember := func(shown, _ shownParcel) {
+		memory.note(shown, c.Now())
+		el.Repaint()
 	}
-	colours := *k.Colors()
-	present(k, el, s.Description, s.OnClick, func(p *ui.Painter, r ui.Rect) { f.draw(p, r, &colours) })
-	height := s.Height
-	if height == 0 {
-		height = 300
-		if width, _ := k.Size(); width < narrowPicture {
-			height = 260
-		}
+	if follows {
+		ui.Watch(func() shownParcel { return shownOf(spec().Pipeline) }, remember)
+	} else {
+		remember(shownOf(first.Pipeline), shownParcel{})
 	}
-	return el.Height(height)
+	if conveyor {
+		t.attach(el, turnLimits{yaw: yawRange}, first.Sideways, c.Now, func() {
+			grabbing.Set(t.grabbed())
+			el.Repaint()
+		})
+	}
+	el.OnClick(func() {
+		click := ui.Untrack(spec).OnClick
+		if turned := conveyor && !t.takesClick(c.Now()); click == nil || turned {
+			return
+		}
+		click()
+	})
+	// A change of the spec, of the desktop's wish for less motion or of the focus paints the picture again.
+	ui.Effect(func() {
+		if follows {
+			spec()
+		}
+		c.Preferences()
+		el.Repaint()
+	})
+	height := func() float32 {
+		if h := spec().Height; h != 0 {
+			return h
+		}
+		if c.Size().Get().Width < narrowPicture {
+			return 260
+		}
+		return 300
+	}
+	el.Style(style.Height(height))
+	present(k, el, func() string { return spec().Description }, first.OnClick != nil, func(p *ui.Painter, r ui.Rect) {
+		s := ui.Untrack(spec)
+		s.Mode = mode
+		theme := ui.Untrack(k.Theme)
+		now := p.Now()
+		still := theme.Still(p.ReduceMotion())
+		moving.begin(now, still)
+		if memory.next {
+			// Another parcel starts at the queue, closed and empty, rather than where
+			// the one before it ended.
+			memory.next = false
+			moving.jump("x", float32(queueX))
+			for _, key := range []string{"fill", "lid", "gone", "errored", "tile", "at"} {
+				moving.jump(key, 0)
+			}
+		}
+		parcel, has := s.Pipeline.Shown()
+		station := scene.StationResolve
+		if has {
+			station = parcel.Station()
+		}
+		f := &frame{
+			spec: s, parcel: parcel, has: has, station: station, since: memory.since, ended: memory.ended, still: still,
+			text: min(max(theme.TextScale, 1), textLimit), notes: memory.notes, painting: k.Env.PaintsAgain,
+			failed:    has && parcel.Status == scene.StatusFailed,
+			done:      has && parcel.Status == scene.StatusSucceeded,
+			cancelled: has && parcel.Status == scene.StatusCancelled,
+			running:   has && parcel.Status == scene.StatusRunning,
+		}
+		progress := float32(0)
+		switch {
+		case !has:
+		case station > scene.StationDownload && !f.failed:
+			progress = 1
+		case parcel.Progress != nil:
+			progress = float32(*parcel.Progress)
+		}
+		motion := &theme.Motion
+		f.fill = moving.to("fill", progress, motion.DefaultEffects)
+		f.errored = moving.to("errored", kit.Flag(f.failed), motion.DefaultEffects)
+		f.at = moving.to("at", float32(station), motion.SlowSpatial)
+		for i := range stageCount {
+			key := string(rune('0' + i))
+			running := f.running && i == station
+			f.on[i] = moving.to("on"+key, kit.Flag(running), motion.FastSpatial)
+			f.over[i] = moving.to("over"+key, kit.Flag(has && (f.done || i < station)), motion.FastSpatial)
+			f.bad[i] = moving.to("bad"+key, kit.Flag(f.failed && i == min(station, scene.StationUnpack)), motion.FastSpatial)
+		}
+		if conveyor {
+			target := queueX
+			switch {
+			case has && f.done:
+				target = stationX[3]
+			case has:
+				target = stationX[min(station, 3)]
+			}
+			f.x = moving.to("x", float32(target), motion.SlowSpatial)
+			f.lid = moving.to("lid", kit.Flag(station >= scene.StationUnpack && !f.failed), motion.DefaultSpatial)
+			f.gone = moving.to("gone", kit.Flag(f.done), motion.DefaultSpatial)
+			f.tile = moving.to("tile", kit.Flag(f.done), motion.FastSpatial)
+			f.yaw, _ = t.angles(&moving, motion.DefaultSpatial)
+		}
+		f.draw(p, r, theme)
+		if moving.moving {
+			p.RepaintNext()
+		}
+	})
 }
 
 // progressOf is how far the download of a parcel has come, or -1 before vfox
@@ -268,26 +363,27 @@ func progressOf(p scene.Parcel) float64 {
 	return *p.Progress
 }
 
-// painting is what the modes draw with: the frame, the painter and the time.
+// painting is what the modes draw with: the frame, the painter, the theme and the time.
 type painting struct {
-	f   *frame
-	p   *ui.Painter
-	r   ui.Rect
-	cs  *kit.Palette
-	now time.Time
+	f     *frame
+	p     *ui.Painter
+	r     ui.Rect
+	theme *kit.Theme
+	cs    *kit.Palette
+	now   time.Time
 	// spin is the clock of what moves while the parcel runs, in seconds.
 	spin float64
 }
 
-func (f *frame) draw(p *ui.Painter, r ui.Rect, cs *kit.Palette) {
+func (f *frame) draw(p *ui.Painter, r ui.Rect, theme *kit.Theme) {
 	now := p.Now()
 	spin := 0.0
 	if !f.still && f.running {
 		spin = float64(now.UnixMilli()%100000) / 1000
 	}
-	s := &painting{f: f, p: p, r: r, cs: cs, now: now, spin: spin}
+	s := &painting{f: f, p: p, r: r, theme: theme, cs: &theme.Colors, now: now, spin: spin}
 	p.Clip(r, kit.CornerExtraLarge, func() {
-		p.Fill(r, cs.SurfaceContainerLow, 0)
+		p.Fill(r, s.cs.SurfaceContainerLow, 0)
 		switch f.spec.Mode {
 		case ModeOrbit:
 			s.orbit()
@@ -349,7 +445,7 @@ func (s *painting) stageName() string {
 func (s *painting) parcelName() string { return s.f.parcel.Sdk + " " + s.f.parcel.Version }
 
 // stateColours are the colours of the parcel by what became of it.
-func (s *painting) stateColours() (background, foreground ui.Color) {
+func (s *painting) stateColours() (background, foreground style.Color) {
 	cs, f := s.cs, s.f
 	switch {
 	case f.failed:
@@ -364,7 +460,7 @@ func (s *painting) stateColours() (background, foreground ui.Color) {
 
 // stageColours are the colours of the sign of stage i, as the stations of the
 // conveyor have them.
-func (s *painting) stageColours(i int) (background, foreground ui.Color) {
+func (s *painting) stageColours(i int) (background, foreground style.Color) {
 	cs, f := s.cs, s.f
 	on, over, bad := f.on[i], f.over[i], f.bad[i]
 	background = mix(mix(mix(cs.SurfaceContainerHighest, cs.Primary, on), cs.TertiaryContainer, over), cs.ErrorContainer, bad)
@@ -386,21 +482,21 @@ func (s *painting) stageIcon(i int) string {
 
 // text writes text at (x, y), aligned by align (0 starts there, 0.5 is centred, 1
 // ends there), within the picture, cut to its width.
-func (s *painting) text(text string, x, y, size float32, weight int, col ui.Color, align float32) {
+func (s *painting) text(text string, x, y, size float32, weight int, col style.Color, align float32) {
 	s.textWithin(text, x, y, size, weight, col, align, s.r.X+8, s.r.X+s.r.W-8)
 }
 
 // textWithin is text kept between left and right, such as beside the chip of the
 // installations that wait.
-func (s *painting) textWithin(text string, x, y, size float32, weight int, col ui.Color, align, left, right float32) {
-	span := ui.Span{Text: text, Font: kit.UIFamilies, Size: size * s.f.text, Weight: weight, Color: col}
-	w, h := s.p.MeasureText(0, span)
+func (s *painting) textWithin(text string, x, y, size float32, weight int, col style.Color, align, left, right float32) {
+	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size*s.f.text), style.FontWeight(style.Weight(weight)))}
+	w, h := measure(s.p, span)
 	for w > right-left && len([]rune(span.Text)) > 4 {
 		span.Text = shorten(text, len([]rune(span.Text))-2)
-		w, h = s.p.MeasureText(0, span)
+		w, h = measure(s.p, span)
 	}
 	x = max(min(x-w*align, right-w), left)
-	s.p.RichText(x, y-h/2, 0, span)
+	write(s.p, span, x, y-h/2, col)
 }
 
 // queuedChip is what the chip of the installations that wait says, and its size;
@@ -410,8 +506,8 @@ func (s *painting) queuedChip() (span ui.Span, size, text ui.Rect, ok bool) {
 	if n == 0 || s.f.spec.Queued == nil {
 		return span, size, text, false
 	}
-	span = ui.Span{Text: s.f.spec.Queued(n), Font: kit.UIFamilies, Size: 11 * s.f.text, Weight: 600, Color: s.cs.OnSurfaceVariant}
-	w, h := s.p.MeasureText(0, span)
+	span = ui.Span{Text: s.f.spec.Queued(n), Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(11*s.f.text), style.FontWeight(600))}
+	w, h := measure(s.p, span)
 	return span, ui.Rect{W: w + 18*s.f.text, H: max(h, 23*s.f.text)}, ui.Rect{W: w, H: h}, true
 }
 
@@ -432,7 +528,7 @@ func (s *painting) queued(x, y float32) {
 	}
 	box := ui.Rect{X: x - size.W, Y: y - size.H/2, W: size.W, H: size.H}
 	s.p.Fill(box, s.cs.SurfaceContainerHigh, size.H/2)
-	s.p.RichText(box.X+(size.W-text.W)/2, y-text.H/2, 0, span)
+	write(s.p, span, box.X+(size.W-text.W)/2, y-text.H/2, s.cs.OnSurfaceVariant)
 }
 
 // avatar draws the shape of a plugin with its initial, size dp wide at c.
@@ -448,7 +544,7 @@ func (s *painting) grownAvatar(sdk string, c point, size, k float32, turned floa
 	if size < 1 || alpha < 0.02 {
 		return
 	}
-	background, foreground := kit.AvatarColors(s.cs, sdk)
+	background, foreground := kit.AvatarColorsIn(s.cs, sdk)
 	scaled(s.p, c, k, func() { shapeAt(s.p, kit.DecorativeShape(sdk).Cubics, c.x, c.y, size, turned, background.Alpha(alpha)) })
 	label(s.p, kit.Initial(sdk), c.x, c.y, size*(kit.InitialScale(sdk)+0.03), 800, foreground.Alpha(alpha))
 }
@@ -466,7 +562,7 @@ func (s *painting) burst(c point, reach float32) {
 	}
 	cs, p := s.cs, s.p
 	t := float64(since) / float64(time.Second)
-	colours := []ui.Color{cs.Primary, cs.PrimaryFixedDim, cs.Tertiary, cs.Secondary, cs.TertiaryContainer}
+	colours := []style.Color{cs.Primary, cs.PrimaryFixedDim, cs.Tertiary, cs.Secondary, cs.TertiaryContainer}
 	outlines := [][]shapes.Cubic{shapes.ShapeCookie9.Cubics, shapes.ShapeClover4.Cubics, shapes.ShapeSunny.Cubics}
 	random := seeded(f.parcel.Task)
 	for i := range 18 {
@@ -493,7 +589,7 @@ func seeded(task int) func() float64 {
 // liquid fills r below level, from its top, with a wave of the amplitude along
 // its surface: without masks in strips with the wave along their tops, as a path
 // would take a new mask of the glyph atlas at every frame.
-func (s *painting) liquid(r ui.Rect, level, amplitude float32, colour ui.Color) {
+func (s *painting) liquid(r ui.Rect, level, amplitude float32, colour style.Color) {
 	p := s.p
 	wave := func(u float32) point {
 		return point{r.X + u, r.Y + level + float32(math.Sin(float64(u)*0.09+s.spin*6))*amplitude}
@@ -551,7 +647,7 @@ func (s *painting) ring(at point, radius float32, progress float64, alpha float3
 
 // roundedBar fills the bar from a to b of width w with round ends, upright where
 // it is level or upright, which costs less than a turned one.
-func roundedBar(p *ui.Painter, a, b point, w float32, col ui.Color) {
+func roundedBar(p *ui.Painter, a, b point, w float32, col style.Color) {
 	switch {
 	case col.A == 0:
 	case a.y == b.y || a.x == b.x:

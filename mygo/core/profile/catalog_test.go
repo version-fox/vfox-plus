@@ -38,8 +38,18 @@ type directory struct {
 }
 
 func serve(t *testing.T) (*directory, *httptest.Server) {
+	return serveWith(t, httptest.NewServer)
+}
+
+// serveTLS is serve over https, with a certificate that the client of the server
+// trusts.
+func serveTLS(t *testing.T) (*directory, *httptest.Server) {
+	return serveWith(t, httptest.NewTLSServer)
+}
+
+func serveWith(t *testing.T, start func(http.Handler) *httptest.Server) (*directory, *httptest.Server) {
 	d := &directory{files: map[string]string{}}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		path := strings.TrimPrefix(r.URL.Path, "/")
@@ -166,6 +176,9 @@ func TestAnIndexThatCannotBeTrustedIsRefused(t *testing.T) {
 	for _, content := range []string{
 		`{`, `{"schema": 3, "plugins": {}}`, `{"schema": 2, "plugins": {"../x": "` + strings.Repeat("0", 64) + `"}}`,
 		`{"schema": 2, "plugins": {"x": "abc"}}`,
+		// A plugin that vfox cannot store has no profile either.
+		`{"schema": 2, "plugins": {"My.Plugin": "` + strings.Repeat("0", 64) + `"}}`,
+		`{"schema": 2, "plugins": {"x+y": "` + strings.Repeat("0", 64) + `"}}`,
 	} {
 		if _, err := ParseIndex([]byte(content)); err == nil {
 			t.Errorf("ParseIndex(%s) succeeded", content)
@@ -173,9 +186,10 @@ func TestAnIndexThatCannotBeTrustedIsRefused(t *testing.T) {
 	}
 }
 
-func TestTheMirrorGoesInFront(t *testing.T) {
-	online, server := serve(t)
-	catalog := &Catalog{Directory: t.TempDir(), URL: "https://raw.example.org/profile/"}
+// An update mirror at an https address goes in front of the address of the directory.
+func TestAnHTTPSMirrorGoesInFront(t *testing.T) {
+	online, server := serveTLS(t)
+	catalog := &Catalog{Directory: t.TempDir(), URL: "https://raw.example.org/profile/", Client: server.Client()}
 	refreshed, err := catalog.Refresh(context.Background(), server.URL+"/mirror")
 	if err != nil || refreshed {
 		t.Fatalf("Refresh = %v, %v", refreshed, err)
@@ -186,5 +200,39 @@ func TestTheMirrorGoesInFront(t *testing.T) {
 	}
 	if _, err := (&Catalog{}).Refresh(context.Background(), ""); err == nil {
 		t.Error("a catalogue without a cache cannot be refreshed")
+	}
+}
+
+// An update mirror that is not an https address is never asked for the directory, whose
+// index, which its files are checked against, nothing checks: anyone on the path of an http
+// mirror could serve an index and files that agree, and so the variables that a plugin is
+// installed with. The directory comes from its own address then.
+func TestAnHTTPMirrorIsLeftOut(t *testing.T) {
+	for _, spell := range []func(host string) string{
+		func(host string) string { return "http://" + host + "/" },
+		func(host string) string { return "http://" + host + "/gh" },
+		// A scheme has no case.
+		func(host string) string { return "HTTP://" + host + "/" },
+		// An address without a scheme, which no request goes to, is left out too, rather than failing the refresh.
+		func(host string) string { return host + "/" },
+	} {
+		origin, server := serveTLS(t)
+		origin.set("ruby", `{"plugin": "ruby", "guide": "from the directory"}`)
+		mirrored, proxy := serve(t)
+		mirrored.set("ruby", `{"plugin": "ruby", "guide": "changed on the way"}`)
+		mirror := spell(strings.TrimPrefix(proxy.URL, "http://"))
+		catalog := &Catalog{Directory: t.TempDir(), URL: server.URL + "/profile/", Client: server.Client()}
+		if changed, err := catalog.Refresh(context.Background(), mirror); err != nil || !changed {
+			t.Fatalf("%q: Refresh = %v, %v", mirror, changed, err)
+		}
+		if got := mirrored.take(); len(got) != 0 {
+			t.Errorf("%q: the mirror was asked for %v", mirror, got)
+		}
+		if got := origin.take(); !slices.Equal(got, []string{"profile/index.json", "profile/plugins/ruby.json"}) {
+			t.Errorf("%q: the directory was asked for %v", mirror, got)
+		}
+		if documents, _ := catalog.Load(); documents["ruby"].Resolve(linux()).Guide.EN != "from the directory" {
+			t.Errorf("%q: the cache holds %v", mirror, documents)
+		}
 	}
 }

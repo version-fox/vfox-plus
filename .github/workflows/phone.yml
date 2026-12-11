@@ -74,14 +74,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A run started by hand is one of its own: it does not end the run of a push to main, which the release asks to have passed,
+  # and a push does not end it (and its pictures).
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:
   # The packages of the desktop application for its end-to-end build (the ones of mygo.yml that
   # the virtual display and the fonts need).
   LINUX_PACKAGES: >-
-    build-essential libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk
+    build-essential libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk
     xvfb xauth dbus-x11
 
 jobs:
@@ -93,13 +95,14 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Read the pinned versions
         run: |
           grep -hE '^[A-Z0-9_]+=' mygo/phone/versions.env >> "$GITHUB_ENV"
-          grep -hE '^GO_VERSION=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Set up JDK
         # Gradle, which mygo runs for the Android project, does not run on newer JDKs.
@@ -114,31 +117,36 @@ jobs:
           # where a download fails.
           packages: ""
       - name: Install the packages of the Android SDK
-        run: shared/scripts/android-packages.sh platform-tools "platforms;android-$ANDROID_SDK_PLATFORM" "build-tools;$ANDROID_SDK_BUILD_TOOLS" "build-tools;$ANDROID_GRADLE_BUILD_TOOLS" "ndk;$ANDROID_NDK_VERSION"
+        run: shared/scripts/android-packages.sh platform-tools "platforms/android-$ANDROID_SDK_PLATFORM" "build-tools/$ANDROID_SDK_BUILD_TOOLS" "build-tools/$ANDROID_GRADLE_BUILD_TOOLS" "ndk/$ANDROID_NDK_VERSION"
       - name: Install the mygo CLI
         run: |
           go install "github.com/egoist/mygo/cmd/mygo@v$MYGO_VERSION"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: Build vfxtool
-        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Where vfxtool prepare keeps the npm package that the icons come from.
-          path: ~/.cache/vfox-plus/icons
-          key: icons-${{ hashFiles('shared/icons.json') }}
       - name: Prepare the embedded assets
         # The translations, the icons and the licenses that mygo compiles into the application
         # (mygo/assets, which the repository does not hold), as mygo.yml prepares them. The build
-        # of the phone app compiles the module, so it needs them.
-        run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
+        # of the phone app compiles the module, so it needs them. vfxtool stays for the steps below.
+        uses: ./.github/actions/prepare-assets
       - name: Write the icons of the app
         # The repository holds no binary files: the icons that mygo.json names are drawn by vfxtool.
         run: '"$RUNNER_TEMP/vfxtool" appicon mygo/phone/resources'
       - name: Build the APK and the AAB
         # mygo builds the Go code for x86_64 and the Android project with Gradle, and signs them
         # with the debug key, as the configuration has no keystore. Its files are in mygo/phone/dist/android.
-        # The script builds again where Maven Central refuses what Gradle downloads.
+        # Gradle reads Maven Central at Google's mirror of it, as Maven Central answers 429 to the runners
+        # (the script installs the init script of the mirror), and the script builds again where a download
+        # is refused.
+        env:
+          VFOX_PLUS_MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2/
         run: ../../shared/scripts/android-build.sh -platform android/amd64
+        working-directory: mygo/phone
+      - name: Check the license notices of the libraries in the APK
+        # The licenses of the app list the Java and Kotlin libraries that Gradle builds into
+        # it (mygo/phone/internal/androidnotices): what the APK names in META-INF, which is
+        # what Gradle resolved, must be on the list, at its version.
+        run: |
+          apk="$(ls "$PWD"/dist/android/*.apk)"
+          VFOX_PLUS_APK="$apk" go test -count=1 -v ./internal/androidnotices/
         working-directory: mygo/phone
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -155,27 +163,22 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Read the pinned versions
         run: |
           grep -hE '^[A-Z0-9_]+=' mygo/phone/versions.env >> "$GITHUB_ENV"
-          grep -hE '^GO_VERSION=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Install the Linux packages
         uses: ./.github/actions/install-linux-packages
         with:
           packages: ${{ env.LINUX_PACKAGES }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Where vfxtool prepare keeps the npm package that the icons come from.
-          path: ~/.cache/vfox-plus/icons
-          key: icons-${{ hashFiles('shared/icons.json') }}
-      - name: Build vfxtool
-        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
       - name: Prepare the embedded assets of the desktop application
-        run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
+        # And vfxtool, for the steps below.
+        uses: ./.github/actions/prepare-assets
       - name: Build the end-to-end desktop application
         run: '"$RUNNER_TEMP/vfxtool" build --e2e --root mygo "$RUNNER_TEMP/vfox-plus-e2e"'
       - name: Download the APK
@@ -200,13 +203,13 @@ jobs:
           packages: ""
       - name: Install the emulator and its system image
         # The emulator runner would install them too, when they are missing, but tries once.
-        run: shared/scripts/android-packages.sh platform-tools "build-tools;$ANDROID_SDK_BUILD_TOOLS" emulator "system-images;android-$ANDROID_EMULATOR_API;$ANDROID_SYSTEM_IMAGE_TARGET;x86_64"
+        run: shared/scripts/android-packages.sh platform-tools "build-tools/$ANDROID_SDK_BUILD_TOOLS" emulator "system-images/android-$ANDROID_EMULATOR_API/$ANDROID_SYSTEM_IMAGE_TARGET/x86_64"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Measure the memory of the app on an emulator, and take pictures
+      - name: Measure the memory of the app on an emulator, and drive its paired session
         # The memory run (shared/scripts/phone-memory.sh), against the desktop application on the fake vfox, as
         # a machine that has Node.js, Java and Flutter installed, with two projects: the computer that the
         # memory of the app is measured against, which stays the same whatever the pictures show, and which the
@@ -402,6 +405,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Read the pinned versions
         shell: pwsh
         run: |

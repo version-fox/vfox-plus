@@ -25,9 +25,9 @@
 # tags v* can use it (docs/en/dev/packaging-windows.md#signing-the-release).
 #
 # The build job checks the request first: the version is new and newer than the
-# newest tag, and the runs of mygo and phone for the push to main of the released
+# newest tag, the runs of mygo, phone and repository for the push to main of the released
 # commit passed (or of its latest ancestor that has a run, when what came after
-# is not what they run on). It sets the version in
+# is not what they run on), and the variables of the signing are set. It sets the version in
 # mygo/VERSION, the Version constant of mygo/ui/app.go, the version of the phone app
 # (mygo/phone/mygo.json) and the release list of the metainfo, and commits that in
 # the name of the person who started the run. It builds what mygo.yml builds for
@@ -42,9 +42,22 @@
 # it. The same job signs the APK of the phone app with the release key: the build
 # job makes that APK with mygo and the debug key, because the build has no secrets,
 # and sign-windows replaces the debug signature with zipalign and apksigner. Then it
-# checks that no debug signature is left.
+# checks that no debug signature is left. It builds the vfxtool that it runs from the
+# commit of the run, and does not take it from the build job: the build job runs code
+# that is not ours (go install of the mygo CLI, Gradle, snapcraft as root) after it made
+# the version commit and before it uploads, and the job that signs holds the identity
+# of the release. For the same reason neither this job nor publish restores anything
+# from the Actions cache (a test of vfxtool holds every job with credentials to that):
+# the build job runs on the same ref and can write the entries that they would read,
+# and an entry is unpacked over whatever its names say. Nor does the build job of a
+# release, whose packages are signed and published as it makes them: every job that
+# runs on main can write the entries that it would read. It restores from the cache in
+# the rehearsal on a pull request alone, which signs and publishes nothing (a test of
+# vfxtool holds the build job to that too).
 #
-# The publish job checks the assets and attests the Linux packages. Only then does
+# The publish job checks that the version commit that the build job made is the one that
+# vfxtool set-version derives from the commit of the run (vfxtool check-version-commit),
+# checks the assets and attests the Linux packages. Only then does
 # it push the version commit to main, tag v<version> and publish the GitHub release,
 # which is what the self-update check (mygo/core/update) reads. It needs no approval
 # of its own: it names no environment, and runs after the signing. A dry run (the
@@ -54,11 +67,49 @@
 #
 # Pushing a tag v* runs the same jobs without setting the version: the commit of
 # the tag must say the version already.
+#
+# A pull request that changes what the release builds with rehearses it: the build
+# job runs as it runs for a release, with every ABI of the phone app and the
+# Snapcraft of its revision, on a version of its own (the one after the newest,
+# vfxtool check-version), with a publisher of its own in the place of the subject
+# of the certificate, and it checks at its end what the publish job checks before it
+# pushes. It leaves out the gate of check-ci, which counts the runs of pushes to main,
+# and the check of the variables of the signing. sign-windows and publish do not run:
+# a rehearsal holds no secret, names no environment and has no permission to write,
+# so it signs, pushes and publishes nothing (a test of vfxtool holds every job to
+# that).
 name: Release
 
 on:
   push:
     tags: ['v*']
+  # The rehearsal (see above), for a change of what the release builds with and CI
+  # does not build as the release does: this workflow and the code of the release,
+  # the tools that make the packages with the options of a release (its maintainer,
+  # the publisher of its certificate), the packaging, and the phone app for every ABI
+  # (its build, the versions that it pins, and the Go modules that it compiles).
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - shared/tooling/internal/release/**
+      - shared/tooling/internal/builddeb/**
+      - shared/tooling/internal/buildmsix/**
+      - shared/tooling/internal/validatemsix/**
+      - shared/tooling/internal/appicon/**
+      - shared/packaging/**
+      - shared/scripts/android-build.sh
+      - shared/scripts/android-packages.sh
+      - shared/scripts/maven-central-mirror.gradle
+      # The actions of the repository that the build job runs.
+      - .github/actions/build-vfxtool/**
+      - .github/actions/install-linux-packages/**
+      - snap/**
+      - mygo/versions.env
+      - mygo/phone/versions.env
+      - mygo/phone/mygo.json
+      - mygo/phone/internal/androidrecreate/**
+      - mygo/go.mod
+      - mygo/go.sum
   workflow_dispatch:
     inputs:
       version:
@@ -76,11 +127,12 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  # A release runs to its end; a rehearsal gives way to the next push of its pull request.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   LINUX_PACKAGES: >-
-    build-essential libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk
+    build-essential libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk
     xvfb xauth dbus-x11 lintian desktop-file-utils
 
 jobs:
@@ -100,23 +152,30 @@ jobs:
       # builddeb names the maintainer of the .deb from this when it builds it: a release
       # names the project, not the placeholder of the CI packages (mygo.yml).
       DEB_MAINTAINER: Han Li and contributors <https://github.com/version-fox/vfox-plus/issues>
+      # The Windows packages carry the subject of the signing certificate as their publisher.
+      # A rehearsal signs nothing, and names a publisher of its own, of the same form.
+      WINDOWS_PUBLISHER: ${{ github.event_name == 'pull_request' && 'CN=vfox-plus release rehearsal, O=version-fox' || vars.WINDOWS_PUBLISHER }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The tags are checked, and the version commit is made on this history.
           fetch-depth: 0
+          persist-credentials: false
       - name: Read the pinned versions
         run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
+          # A release restores nothing from the cache (see the top of this file).
+          cache: ${{ github.event_name == 'pull_request' }}
       - name: Build vfxtool
-        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
+        uses: ./.github/actions/build-vfxtool
       - name: Check the version
         # The version of the run (vfxtool check-version): a manual run takes it from
         # its input, and the step Set the version writes it into the files. A tag
         # push takes it from the tag, and the commit of the tag must say it already.
+        # A rehearsal takes the one after the newest, which Set the version writes.
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
@@ -125,31 +184,48 @@ jobs:
       - name: Output the version
         id: version
         run: echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Check that mygo and phone passed for the released commit
+      - name: Check that mygo, phone and repository passed for the released commit
         # The release vets the code and smoke-tests the build, but runs no tests: it starts only when the
-        # runs of mygo and phone for a push to main of this repository have passed for the commit that is
-        # released, or for its latest ancestor that has a run, when none of the commits in between changes
-        # what the workflow runs on (vfxtool check-ci). A run of another event, such as a pull request from
-        # the branch main of a fork, does not count. Before Set the version: HEAD is the released commit.
+        # runs of mygo, phone and repository for a push to main of this repository have passed for the commit
+        # that is released, or for its latest ancestor that has a run, when none of the commits in between
+        # changes what the workflow runs on (vfxtool check-ci). Repository runs the tests of vfxtool, which
+        # include those of this very release (check-ci, check-version, set-version, check-assets, rebundle).
+        # A run of another event, such as a pull request from the branch main of a fork, does not count.
+        # Before Set the version: HEAD is the released commit. A rehearsal releases no commit of main.
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: '"$RUNNER_TEMP/vfxtool" check-ci mygo.yml phone.yml'
-      - name: Check the Windows publisher
+        run: '"$RUNNER_TEMP/vfxtool" check-ci mygo.yml phone.yml repository.yml'
+      - name: Check the signing variables
         # The packages carry the subject of the signing certificate as their publisher,
-        # so the build needs it (docs/en/dev/packaging-windows.md#signing-the-release).
+        # so the build needs WINDOWS_PUBLISHER. The other three variables are for the
+        # signing, which comes after the build of about an hour and the approval: one
+        # that is missing stops the run here, not there. The secrets of the release
+        # environment cannot be read by this job, so sign-windows checks those
+        # (docs/en/dev/packaging-windows.md#signing-the-release). A rehearsal signs nothing.
+        if: github.event_name != 'pull_request'
         env:
-          WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
         run: |
-          if [ -z "$WINDOWS_PUBLISHER" ]; then
-            echo "::error::The repository variable WINDOWS_PUBLISHER is empty: set it to the subject of the signing certificate (docs/en/dev/packaging-windows.md#signing-the-release)"
+          missing=""
+          for name in WINDOWS_PUBLISHER ARTIFACT_SIGNING_ENDPOINT ARTIFACT_SIGNING_ACCOUNT ARTIFACT_SIGNING_PROFILE; do
+            if [ -z "${!name}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::These repository variables are empty:$missing. Set them (docs/en/dev/packaging-windows.md#signing-the-release)"
             exit 1
           fi
       - name: Set the version
         # A manual run writes the version into the files that carry it (vfxtool
         # set-version), and commits them in the name of the person who started the
         # run: the repository wants its commits to name the people who wrote them.
-        # The commit reaches main only in the publish job, after everything is signed.
-        if: github.event_name == 'workflow_dispatch'
+        # The commit reaches main only in the publish job, after everything is signed. A
+        # rehearsal makes the commit too, and checks it at its end.
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -177,6 +253,8 @@ jobs:
         uses: ./.github/actions/install-linux-packages
         with:
           packages: ${{ env.LINUX_PACKAGES }}
+          # A release restores nothing from the cache (see the top of this file).
+          cache: ${{ github.event_name == 'pull_request' }}
       - name: Prepare the embedded assets
         # The icons, the translations and the licenses of the Go modules.
         run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
@@ -226,9 +304,12 @@ jobs:
         # core26 is packed by Snapcraft 9 (see snap/snapcraft.yaml), on this runner, which runs
         # the Ubuntu of the base: a build in a container of its own would not take the .deb,
         # which .gitignore leaves out of the project, so it is packed with --destructive-mode, as
-        # root, which installs the base snap that the build needs (snapcraft asks for it).
+        # root, which installs the base snap that the build needs (snapcraft asks for it). That
+        # root runs the Snapcraft of mygo/versions.env, by its revision: not what a channel holds
+        # that day, in the job whose artifacts the publish job takes.
         run: |
-          sudo snap install --channel=9.x/stable --classic snapcraft
+          sudo snap install --classic --revision="$SNAPCRAFT_REVISION" snapcraft
+          snap list snapcraft
           cp dist/vfox-plus_*_amd64.deb snap/vfox-plus.deb
           sudo /snap/bin/snapcraft pack --destructive-mode
       - name: Collect the snap package
@@ -245,8 +326,6 @@ jobs:
         # The packages carry the subject of the certificate as their publisher from
         # the start. sign-windows signs them, and makes the bundle again from them
         # (vfxtool rebundle), so the bundle built here is replaced.
-        env:
-          WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
         run: |
           mkdir -p dist-windows
           # Reproducible timestamps in the package metadata.
@@ -254,16 +333,10 @@ jobs:
             --package vfox-plus --version "$VERSION" --publisher "$WINDOWS_PUBLISHER" \
             --stage-x64 "$RUNNER_TEMP/stage-x64" --stage-arm64 "$RUNNER_TEMP/stage-arm64" \
             --executable vfox-plus.exe dist-windows
-      - name: Stage vfxtool for the Windows steps
-        # The sign-windows job runs this Windows build of vfxtool to put the signed
-        # packages into the bundle again, and to install it.
-        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C shared/tooling build -o "$PWD/dist-windows/vfxtool.exe" ./cmd/vfxtool
       - name: Validate the MSIX packages
         # Pure-Go validation without the Windows SDK (vfxtool validate-msix): ZIP
         # layout, manifests, block maps, bundle offsets, version consistency, and the
         # publisher of the certificate on both architectures.
-        env:
-          WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
         run: |
           ls -la dist-windows
           "$RUNNER_TEMP/vfxtool" validate-msix --publisher "$WINDOWS_PUBLISHER" dist-windows
@@ -277,9 +350,10 @@ jobs:
       - name: Set up the Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          # The default package list still names the `tools` package, which
-          # Google removed; install only what the build needs.
-          packages: platform-tools platforms;android-${{ env.ANDROID_SDK_PLATFORM }} build-tools;${{ env.ANDROID_SDK_BUILD_TOOLS }} build-tools;${{ env.ANDROID_GRADLE_BUILD_TOOLS }} ndk;${{ env.ANDROID_NDK_VERSION }}
+          # The command line tools: the next step installs what the build needs, as phone.yml does.
+          packages: ""
+      - name: Install the packages of the Android SDK
+        run: shared/scripts/android-packages.sh platform-tools "platforms/android-$ANDROID_SDK_PLATFORM" "build-tools/$ANDROID_SDK_BUILD_TOOLS" "build-tools/$ANDROID_GRADLE_BUILD_TOOLS" "ndk/$ANDROID_NDK_VERSION"
       - name: Install the mygo CLI
         run: |
           go install "github.com/egoist/mygo/cmd/mygo@v$MYGO_VERSION"
@@ -292,8 +366,12 @@ jobs:
         # The APK is built before the approval, and it is the one that is released: the
         # build has no secrets, so mygo signs it with the debug key, and sign-windows
         # replaces that signature with the release key. After Set the version, so the
-        # build carries the version it is released as. The script builds again where
-        # Maven Central refuses what Gradle downloads.
+        # build carries the version it is released as. Gradle reads Maven Central at
+        # Google's mirror of it, as Maven Central answers 429 to the runners (the script
+        # installs the init script of the mirror), and the script builds again where a
+        # download is refused.
+        env:
+          VFOX_PLUS_MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2/
         run: ../../shared/scripts/android-build.sh -platform android
         working-directory: mygo/phone
       - name: Keep the unsigned APK of the phone app
@@ -337,11 +415,26 @@ jobs:
           name: vfox-plus-version
           path: ${{ runner.temp }}/version/*
           if-no-files-found: error
+      - name: Rehearse the checks of the publish job
+        # A rehearsal has no sign-windows and no publish job. What the publish job checks before it pushes is checked
+        # here, on what this job built: the version commit, which must be the one that set-version makes on top of the
+        # commit of the run, and the files of the release, the unsigned packages standing in for the signed ones, whose
+        # names they have.
+        if: github.event_name == 'pull_request'
+        run: |
+          "$RUNNER_TEMP/vfxtool" check-version-commit --version "$VERSION" --released "$GITHUB_SHA" HEAD
+          release="$RUNNER_TEMP/release"
+          mkdir -p "$release/dist-android"
+          for dir in dist dist-arm64 dist-snap dist-windows; do
+            ln -s "$PWD/$dir" "$release/$dir"
+          done
+          cp dist-android-unsigned/*.apk "$release/dist-android/vfox-plus_${VERSION}.apk"
+          "$RUNNER_TEMP/vfxtool" check-assets --root "$release" --version "$VERSION"
 
   sign-windows:
     name: Sign the Windows packages
-    # Forks do not run CI.
-    if: github.repository == 'version-fox/vfox-plus'
+    # Forks do not run CI, and a rehearsal signs nothing.
+    if: github.repository == 'version-fox/vfox-plus' && github.event_name != 'pull_request'
     needs: build
     # The signing identity of the Windows packages is in this environment, and a run
     # waits here for its approval (see the top of this file). The federated credential
@@ -383,6 +476,25 @@ jobs:
         # Before the downloads: a checkout cleans the workspace of the files that the
         # downloads put there. The pinned versions of the phone app are read from it.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        # For vfxtool, below: the version that its module asks for.
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: shared/tooling/go.mod
+          cache: false
+      - name: Build vfxtool
+        # The steps below put the signed packages into the bundle and install it with
+        # vfxtool, in a job that holds the identity of the release once it has logged in to
+        # Azure. So the tool is built here from the source of the commit of this run, and is
+        # not taken from the artifact of the build job, which ran code that is not ours.
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go -C shared/tooling build -o "$env:RUNNER_TEMP/vfxtool.exe" ./cmd/vfxtool
+          if ($LASTEXITCODE -ne 0) { throw "go build failed with exit code $LASTEXITCODE" }
       - name: Download the Windows packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -410,6 +522,10 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+          # The action keeps signtool, its client and the module of Artifact Signing in the
+          # Actions cache by default, under keys that do not change, and this job restores
+          # nothing from the cache (see the top of this file). It downloads them each time.
+          cache-dependencies: false
           # The Azure CLI login above is the identity: the other sources of credentials stay out.
           exclude-environment-credential: true
           exclude-workload-identity-credential: true
@@ -425,7 +541,7 @@ jobs:
         # vfxtool rebundle refuses a package that is not signed.
         shell: pwsh
         run: |
-          $tool = Join-Path $env:GITHUB_WORKSPACE "dist-windows/vfxtool.exe"
+          $tool = Join-Path $env:RUNNER_TEMP "vfxtool.exe"
           $arguments = @("rebundle", "--package", "vfox-plus", "--version", $env:VERSION, "--publisher", $env:WINDOWS_PUBLISHER, "dist-windows")
           & $tool @arguments
           if ($LASTEXITCODE -ne 0) { throw "rebundle failed with exit code $LASTEXITCODE" }
@@ -439,6 +555,8 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+          # As for the .msix packages above.
+          cache-dependencies: false
           exclude-environment-credential: true
           exclude-workload-identity-credential: true
           exclude-managed-identity-credential: true
@@ -473,7 +591,7 @@ jobs:
         # when the install fails.
         shell: pwsh
         run: |
-          $tool = Join-Path $env:GITHUB_WORKSPACE "dist-windows/vfxtool.exe"
+          $tool = Join-Path $env:RUNNER_TEMP "vfxtool.exe"
           & $tool install-check --directory dist-windows --arch x64 --trusted
           if ($LASTEXITCODE -ne 0) { throw "install-check failed with exit code $LASTEXITCODE" }
       - name: Download the unsigned APK
@@ -539,8 +657,8 @@ jobs:
 
   publish:
     name: Attest, push the version commit, tag and publish
-    # Forks do not run CI.
-    if: github.repository == 'version-fox/vfox-plus'
+    # Forks do not run CI, and a rehearsal publishes nothing.
+    if: github.repository == 'version-fox/vfox-plus' && github.event_name != 'pull_request'
     # No environment: nothing here needs a secret, and the approval of the run is the one
     # of sign-windows, which this job waits for.
     needs: [build, sign-windows]
@@ -558,14 +676,17 @@ jobs:
         with:
           # The tags are checked, and the version commit is fast-forwarded below.
           fetch-depth: 0
-      - name: Read the pinned versions
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+          # The one checkout of the repository that keeps the token: this job pushes the
+          # version commit and the tag with it, below.
+          persist-credentials: true
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: mygo/go.sum
+          go-version-file: shared/tooling/go.mod
+          # No cache: this job can write main, and checks with vfxtool what it pushes
+          # there, so vfxtool is built from nothing that another job could have left.
+          cache: false
       - name: Build vfxtool
-        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
+        uses: ./.github/actions/build-vfxtool
       - name: Download the Linux packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -599,10 +720,21 @@ jobs:
       - name: Apply the version commit
         # The commit of the build, from its bundle: the same object, so the tag names
         # the commit that was built. A run that set no version has no bundle.
+        # The bundle is an artifact of a job that ran code that is not ours after it made
+        # the commit (go install of the mygo CLI, Gradle, snapcraft as root), and this job
+        # pushes the commit to main, which nothing protects: so nothing is merged that
+        # vfxtool built in this job does not derive from the commit of this run. The
+        # commit must be the one that set-version writes on top of it, with the message
+        # that the build gives it, and have no other parent, file or mode
+        # (vfxtool check-version-commit). A run that set no version has no commit to
+        # derive: the files of this commit must say the version already.
         run: |
           if [ -f version/version.bundle ]; then
             git fetch --no-tags "$GITHUB_WORKSPACE/version/version.bundle" HEAD
+            "$RUNNER_TEMP/vfxtool" check-version-commit --version "$VERSION" FETCH_HEAD
             git merge --ff-only FETCH_HEAD
+          else
+            "$RUNNER_TEMP/vfxtool" check-version-commit --version "$VERSION"
           fi
           # The job publishes the commit that the build made, and no other.
           test "$(git rev-parse HEAD)" = "$(cat version/commit)"

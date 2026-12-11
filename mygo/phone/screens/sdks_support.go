@@ -22,8 +22,8 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -40,9 +40,10 @@ import (
 const sdkPageSize = 50
 
 // sdkChinese reports whether the interface is in Chinese, which picks the texts of
-// the plugins (remote.Text) in the language of the interface.
+// the plugins (remote.Text) in the language of the interface, and follows the language
+// (speaking).
 func sdkChinese() bool {
-	return i18n.Current() == i18n.Chinese
+	return speaking() == i18n.Chinese
 }
 
 // sdkText is the text of a plugin's message in the language of the interface.
@@ -121,76 +122,118 @@ func sdkWebAddress(raw string) (string, bool) {
 }
 
 // sdkErrorText says why a load or a change failed: the answer of the computer when
-// it gave one, and otherwise what kind of failure it was, in the words of the app.
-func sdkErrorText(err error) string {
+// it gave one, and otherwise what kind of failure it was, in the words of the app. A
+// refusal with a code that the app has words for is said in the language of the app,
+// with the values that the computer names; any other answer is said with the message
+// that the computer wrote, in English, as the answer of an older or a newer computer is.
+func sdkErrorText(err error) string { return sdkErrorTextBy(tr, err) }
+
+// sdkErrorTextBy is sdkErrorText said with say.
+func sdkErrorTextBy(say sayer, err error) string {
 	var api *remote.APIError
-	if errors.As(err, &api) && api.Message != "" {
-		return api.Message
+	if errors.As(err, &api) {
+		if key, args, said := i18n.RefusalMessage(api.Code, api.Params); said {
+			return say(key, args...)
+		}
+		if api.Message != "" {
+			return api.Message
+		}
 	}
-	if text := noticeText(app.KindOf(err)); text != "" {
+	if text := noticeTextBy(say, app.KindOf(err)); text != "" {
 		return text
 	}
-	return i18n.Text("errOther")
+	return say("phoneErrOther")
 }
 
-// sdkInventory draws what a tab of an SDK screen shows of the inventory, and calls
-// build with the inventory once it has something to show. Until the computer has
-// answered, the tab shows a spinner; when the computer could not answer, it shows
-// why, with a button that asks again. The installed plugins are a section of the
-// inventory that loads on its own, and it is shown the same way while it loads or
-// fails and has no plugin yet.
-func (r *Root) sdkInventory(k kit.Ctx, build func(inv remote.Inventory)) {
-	res := r.service.Inventory()
+// The states of the inventory as a tab of an SDK screen shows it.
+const (
+	inventoryReady = iota
+	inventoryFailed
+	inventoryLoading
+	inventoryBroken
+)
+
+// inventoryState is what a tab shows of the inventory (see sdkInventory).
+func inventoryState(res app.Resource[remote.Inventory]) int {
 	inv, loaded := res.Value()
 	switch {
 	case !loaded && res.Err() != nil:
-		r.sdkFailed(k, sdkErrorText(res.Err()))
+		return inventoryFailed
 	case !loaded:
-		sdkLoading(k)
+		return inventoryLoading
 	case len(inv.Installed.Value) == 0 && inv.Installed.Loading:
-		sdkLoading(k)
+		return inventoryLoading
 	case len(inv.Installed.Value) == 0 && inv.Installed.Error != "":
-		r.sdkFailed(k, inv.Installed.Error)
-	default:
-		build(inv)
+		return inventoryBroken
 	}
+	return inventoryReady
+}
+
+// sdkInventory makes what a tab of an SDK screen shows of the inventory, which res
+// gives, and calls build with a function that gives the inventory, once it has
+// something to show. Until the computer has answered, the tab shows a spinner; when the
+// computer could not answer, it shows why, with a button that asks again. The installed
+// plugins are a section of the inventory that loads on its own, and it is shown the same
+// way while it loads or fails and has no plugin yet. What build makes, it binds.
+func (r *Root) sdkInventory(k kit.Ctx, res func() app.Resource[remote.Inventory], build func(inv func() remote.Inventory)) {
+	inventory := ui.NewMemoFunc(func() remote.Inventory {
+		inv, _ := res().Value()
+		return inv
+	}, func(a, b remote.Inventory) bool { return reflect.DeepEqual(a, b) })
+	ui.DynamicOn(func() int { return inventoryState(res()) }, func(state int) {
+		switch state {
+		case inventoryFailed:
+			r.sdkFailed(k, func() string { return sdkErrorText(res().Err()) })
+		case inventoryLoading:
+			sdkLoading(k)
+		case inventoryBroken:
+			r.sdkFailed(k, func() string { return inventory.Get().Installed.Error })
+		default:
+			build(inventory.Get)
+		}
+	})
 }
 
 // sdkLoading is the spinner of a tab whose data is on its way.
 func sdkLoading(k kit.Ctx) {
-	kit.LoadingMessage(k, i18n.Text("loading"), i18n.Text("loading"))
+	kit.LoadingMessage(k, msg("loading"), msg("loading"))
 }
 
-// sdkFailed is the failure of a tab: the reason, and a button that asks the computer
-// again, which marks every resource out of date.
-func (r *Root) sdkFailed(k kit.Ctx, reason string) {
-	kit.StatusMessage(k, kit.StatusSpec{
-		Icon:    "error",
-		IsError: true,
-		Title:   i18n.Text("failed"),
-		Body:    reason,
-		Actions: []func(){func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID:      "sdkRetry",
-				Kind:    kit.TonalButton,
-				Label:   i18n.Text("retry"),
-				OnClick: r.service.Refresh,
-			})
-		}},
+// sdkFailed is the failure of a tab: the reason, which it follows, and a button that
+// asks the computer again, which marks every resource out of date.
+func (r *Root) sdkFailed(k kit.Ctx, reason func() string) {
+	kit.StatusMessage(k, func() kit.StatusSpec {
+		return kit.StatusSpec{
+			Icon:    "error",
+			IsError: true,
+			Title:   tr("phoneFailed"),
+			Body:    reason(),
+			Actions: []func(){func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID:      "sdkRetry",
+						Kind:    kit.TonalButton,
+						Label:   tr("actionRetry"),
+						OnClick: r.service.Refresh,
+					}
+				})
+			}},
+		}
 	})
 }
 
 // sdkShowMore is the button that shows the next rows of a long list: at most
 // sdkPageSize of the remaining ones, which it names. limit is how many rows the list
-// shows; the caller builds the button only when some rows are left. id identifies the
-// button among the others of its parent.
-func sdkShowMore(k kit.Ctx, id string, remaining int, limit *int) {
-	count := min(remaining, sdkPageSize)
-	kit.Button(k, kit.ButtonSpec{
-		ID:      id,
-		Kind:    kit.TextButton,
-		Label:   strings.ReplaceAll(i18n.Text("showMore"), "{n}", strconv.Itoa(count)),
-		OnClick: func() { *limit += sdkPageSize },
+// shows; the caller shows the button only while some rows are left, which remaining
+// counts. id identifies the button among the others of its parent.
+func sdkShowMore(k kit.Ctx, id string, remaining func() int, limit *ui.Signal[int]) {
+	kit.Button(k, func() kit.ButtonSpec {
+		return kit.ButtonSpec{
+			ID:      id,
+			Kind:    kit.TextButton,
+			Label:   tr("phoneShowMore", "count", min(remaining(), sdkPageSize)),
+			OnClick: func() { limit.Set(limit.Peek() + sdkPageSize) },
+		}
 	})
 }
 
@@ -203,16 +246,20 @@ func (r *Root) runTask(request remote.TaskRequest) {
 // queueTask is runTask for a page without the dock, which says that the task waits
 // for its turn.
 func (r *Root) queueTask(request remote.TaskRequest) {
-	r.startTask(request, "statusQueued")
+	r.startTask(request, "phoneStatusQueued")
 }
 
 // startTask queues a task on the computer, in the background, and says done when it
-// is queued, unless done is "". A task that the computer refuses says why.
+// is queued, unless done is "". A task that the computer refuses says why. It goes to the
+// environment that the phone shows when it is started, which is where the person
+// pressed the button, and not to one that the person switched to while the call waited
+// for its turn: that makes no request, and says so.
 func (r *Root) startTask(request remote.TaskRequest, done string) {
+	place := r.service.Place()
 	r.Do(func(ctx context.Context) error {
-		_, err := r.service.StartTask(ctx, request)
+		_, err := r.service.StartTaskAt(ctx, place, request)
 		if err == nil && done != "" {
-			r.say(i18n.Text(done))
+			r.say(once(done))
 		}
 		return r.sayRefusal(err)
 	}, "")
@@ -252,13 +299,14 @@ func (r *Root) sdkDefaultVersion(name string) string {
 	return ""
 }
 
-// sdkOpenLink opens a link that a plugin names, in the browser. A link that is not
-// http or https is refused with a notice, as on the web.
-func (r *Root) sdkOpenLink(services ui.Services, raw string) {
+// sdkOpenLink opens a link that a plugin names, in the browser, with the context of
+// the window. A link that is not http or https is refused with a notice, as on the
+// web. It is called from a click.
+func (r *Root) sdkOpenLink(c *ui.Context, raw string) {
 	address, ok := sdkWebAddress(raw)
 	if !ok {
-		r.env.ShowSnackbar(kit.Snack{Text: i18n.Text("linkRefused")})
+		r.env.ShowSnackbar(kit.Snack{Text: once("openLinkRefused")})
 		return
 	}
-	services.OpenURL(address)
+	c.OpenURL(address)
 }

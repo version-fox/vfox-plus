@@ -58,13 +58,18 @@ func TestIndexListsEveryProfileWithItsChecksum(t *testing.T) {
 	}
 }
 
+// The linter runs in the mygo module, with absolute paths, and checks every
+// file against the schema of the repository: the profiles of the repository and
+// the profile of a plugin, which the workflow of the plugins lints.
 func TestLintRunsInTheModuleWithAbsolutePaths(t *testing.T) {
 	root := repository(t, map[string]string{"java": "{}"})
+	schema := filepath.Join(root, "..", "shared", "profile", "schema.json")
 	got, err := lintArguments(root, "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"run", "./core/profile/cmd/profilelint", "--directory", filepath.Join(root, "..", "shared", "profile", "plugins", "java.json")}
+	want := []string{"run", "./core/profile/cmd/profilelint", "--schema", schema, "--directory",
+		filepath.Join(root, "..", "shared", "profile", "plugins", "java.json")}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("arguments = %v, want %v", got, want)
 	}
@@ -73,7 +78,15 @@ func TestLintRunsInTheModuleWithAbsolutePaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"run", "./core/profile/cmd/profilelint", "--strict", "--plugin", plugin}; !reflect.DeepEqual(got, want) {
+	if want := []string{"run", "./core/profile/cmd/profilelint", "--schema", schema, "--strict", "--plugin", plugin}; !reflect.DeepEqual(got, want) {
+		t.Errorf("arguments = %v, want %v", got, want)
+	}
+	file := filepath.Join(plugin, "lib", "vfox-plus.json")
+	got, err = lintArguments(root, "", false, []string{file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"run", "./core/profile/cmd/profilelint", "--schema", schema, file}; !reflect.DeepEqual(got, want) {
 		t.Errorf("arguments = %v, want %v", got, want)
 	}
 }

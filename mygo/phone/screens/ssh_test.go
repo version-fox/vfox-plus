@@ -54,7 +54,7 @@ func (fd *pairDesktop) withSSHHosts() *pairDesktop {
 // environments.
 func chooseEnvironment(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
-	envClick(t, tt, i18n.TextIn(i18n.English, "envSwitch"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "environmentSwitch"))
 	envClick(t, tt, name)
 }
 
@@ -64,14 +64,14 @@ func TestAnSSHHostConnectsOnlyOnRequest(t *testing.T) {
 	fd := newPairDesktop(t).withSSHHosts()
 	tt := overviewPaired(t, fd)
 	pairWaitFor(t, tt, "go")
-	envClick(t, tt, i18n.TextIn(i18n.English, "envSwitch"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "environmentSwitch"))
 	for _, text := range []string{"staging", "SSH host · deploy@staging.example.com", "Not connected", "Connect"} {
 		pairWaitFor(t, tt, text)
 	}
 	pairSavePicture(t, tt, "ssh-picker")
 	envClick(t, tt, "staging")
 	pairWaitFor(t, tt, "staging is not connected")
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "envNotConnectedBody"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneEnvNotConnectedBody"))
 	settle(tt)
 	if len(fd.started()) != 0 {
 		t.Fatalf("connected without the user: %q", fd.started())
@@ -96,7 +96,7 @@ func TestAConnectingSSHHostSaysWhereToAnswer(t *testing.T) {
 	pairWaitFor(t, tt, "staging is not connected")
 	settle(tt) // The dialog closes.
 	envClick(t, tt, "Connect")
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "sshConnectingBody"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneSshConnectingBody"))
 	pairSavePicture(t, tt, "ssh-connecting")
 	close(fd.holdStart)
 	pairWaitFor(t, tt, "deno")
@@ -108,14 +108,17 @@ func TestAFailedSSHConnectionSaysWhy(t *testing.T) {
 	fd := newPairDesktop(t).withSSHHosts()
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 	pairWaitFor(t, tt, "go")
 	chooseEnvironment(t, tt, "Build box")
 	pairWaitFor(t, tt, "Build box is not connected")
+	// The dialog of the environments fades out as the clock goes, and takes no click meanwhile: the button is the page's once
+	// it is gone.
+	settle(tt)
 	envClick(t, tt, "Connect")
 	pairWaitFor(t, tt, "Cannot connect to Build box")
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "sshFailureUnknownHostKey"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneSshFailureUnknownHostKey"))
 	pairWaitFor(t, tt, buildCommand)
 	pairWaitFor(t, tt, "Unknown host key")
 	settle(tt)
@@ -127,12 +130,14 @@ func TestAFailedSSHConnectionSaysWhy(t *testing.T) {
 		t.Error("what ssh said shows before it is asked for")
 	}
 	pairSavePicture(t, tt, "ssh-failure")
-	envClick(t, tt, i18n.TextIn(i18n.English, "copyCommand"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "actionCopy"))
 	if got := tt.Clipboard(); got != buildCommand {
 		t.Errorf("the clipboard holds %q", got)
 	}
+	foldSays(t, tt, "Details", "Collapsed")
 	envClick(t, tt, "Details")
 	pairWaitFor(t, tt, "Host key verification failed.")
+	foldSays(t, tt, "Details", "Expanded")
 	pairSavePicture(t, tt, "ssh-failure-details")
 	envClick(t, tt, "Details")
 	pairWaitUntil(t, tt, "the details close", func() bool { return !hasText(tt, "Host key verification failed.") })
@@ -147,7 +152,7 @@ func TestAFailedSSHConnectionOfTheDialogIsTold(t *testing.T) {
 	fd := newPairDesktop(t).withSSHHosts()
 	tt := overviewPaired(t, fd)
 	pairWaitFor(t, tt, "go")
-	envClick(t, tt, i18n.TextIn(i18n.English, "envSwitch"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "environmentSwitch"))
 	pairWaitFor(t, tt, "Build box")
 	// The first host of the dialog is the one that the computer cannot reach.
 	envClick(t, tt, "Connect")
@@ -164,13 +169,13 @@ func TestAFailedSSHConnectionOfTheSettingsIsTold(t *testing.T) {
 	fd := newPairDesktop(t).withSSHHosts()
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 	pairWaitFor(t, tt, "go")
 	chooseEnvironment(t, tt, "Build box")
 	root.App().SelectTab(app.TabSettings)
 	settle(tt)
-	envClick(t, tt, i18n.TextIn(i18n.English, "envSwitch"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "environmentSwitch"))
 	envClick(t, tt, "Connect")
 	pairWaitFor(t, tt, "Cannot connect to Build box: Unknown host key")
 }
@@ -220,18 +225,18 @@ func TestAnSSHFailureStaysInANarrowWindowWithLargeText(t *testing.T) {
 			root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 			i18n.SetLanguage(language)
 			pairStartService(t, root)
-			tt := ui.NewTesterWith(root.View, width, 2400, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
+			tt := newTesterWith(t, root, width, 2400, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
 			pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 			root.Service().SelectEnvironment(envBuild)
-			title := message("sshFailureTitle", "name", fd.environments[1].Name)
+			title := i18n.Text("sshFailureTitle", "name", fd.environments[1].Name)
 			pairWaitFor(t, tt, title)
 			envClick(t, tt, i18n.TextIn(language, "sshDetails"))
 			pairWaitFor(t, tt, failure.Message)
 			settle(tt)
 			pairSavePicture(t, tt, "ssh-failure-narrow-200-"+string(language))
 			for _, name := range []string{
-				title, i18n.TextIn(language, "sshFailureChangedHostKey"), failure.Command, failure.Message,
-				i18n.TextIn(language, "copyCommand"), i18n.TextIn(language, "sshDetails"), i18n.TextIn(language, "envConnect"),
+				title, i18n.TextIn(language, "phoneSshFailureChangedHostKey"), failure.Command, failure.Message,
+				i18n.TextIn(language, "actionCopy"), i18n.TextIn(language, "sshDetails"), i18n.TextIn(language, "environmentConnect"),
 			} {
 				r, ok := tt.Find(name)
 				if !ok {
@@ -243,11 +248,11 @@ func TestAnSSHFailureStaysInANarrowWindowWithLargeText(t *testing.T) {
 				}
 			}
 			// The dialog of the environments and its buttons stay in the window too.
-			envClick(t, tt, i18n.TextIn(language, "envSwitch"))
+			envClick(t, tt, i18n.TextIn(language, "environmentSwitch"))
 			pairWaitFor(t, tt, "staging")
 			settle(tt)
 			pairSavePicture(t, tt, "ssh-picker-narrow-200-"+string(language))
-			for _, name := range []string{"staging", i18n.TextIn(language, "envConnect")} {
+			for _, name := range []string{"staging", i18n.TextIn(language, "environmentConnect")} {
 				r, ok := tt.Find(name)
 				if !ok {
 					t.Errorf("the dialog has no %q; the frame shows %q", name, tt.Texts())

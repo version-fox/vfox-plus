@@ -260,10 +260,13 @@ func TestTheCountsAndTheLimitsAreTheWebs(t *testing.T) {
 	if availPageSize != 200 || availPageStep != 400 {
 		t.Errorf("the list shows %d and adds %d; the web shows 200 and adds 400", availPageSize, availPageStep)
 	}
-	if got := availCount("nVersions", 3); got != "3 versions" {
+	if got := versionCount(3); got != "3 versions" {
 		t.Errorf("count = %q", got)
 	}
-	if got := availCount("showMore", 800); got != "Show 800 more" {
+	if got := versionCount(1); got != "1 version" {
+		t.Errorf("count of one = %q", got)
+	}
+	if got := i18n.Text("phoneShowMore", "count", 800); got != "Show 800 more" {
 		t.Errorf("show more = %q", got)
 	}
 }

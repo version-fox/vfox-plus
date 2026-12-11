@@ -17,8 +17,6 @@ package screens
 import (
 	"strconv"
 	"strings"
-
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 )
 
 // The bounds of the port of the connection of other devices, as the web's field
@@ -27,20 +25,6 @@ const (
 	settingsMinPort = 1024
 	settingsMaxPort = 65535
 )
-
-// settingsInvalidLines says which lines of the extra environment are not KEY=VALUE,
-// by their numbers from one.
-func settingsInvalidLines(lines []int) string {
-	numbers := make([]string, len(lines))
-	for i, line := range lines {
-		numbers[i] = strconv.Itoa(line)
-	}
-	key := "setEnvInvalidLines"
-	if len(lines) == 1 {
-		key = "setEnvInvalidLine"
-	}
-	return message(key, "lines", strings.Join(numbers, i18n.Text("listSep")))
-}
 
 // settingsParsePort reads the port that the field holds. It is a whole number from
 // settingsMinPort to settingsMaxPort, with the spaces at its ends ignored.

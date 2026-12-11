@@ -226,7 +226,7 @@ func TestThePlanListsTheWaysToInstallInATerminal(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 	want := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`
-	if script := plan.Commands[0]; script.Script != want || script.Mirrored {
+	if script := plan.Commands[0]; script.Script != want || script.Mirrored || script.MirrorLeftOut {
 		t.Errorf("%+v", script)
 	}
 	if apt := plan.Commands[2]; !strings.Contains(apt.Script, "| sudo tee") || !apt.Unsigned {
@@ -248,8 +248,30 @@ func TestTheInstallScriptGoesThroughTheUpdateMirror(t *testing.T) {
 	}
 	want := `(cd "$(mktemp -d)" && curl -sSL https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | ` +
 		`bash -s -- --user --version 1.1.0 --vfox-installer-github-base-url=https://gh-proxy.org/https://github.com)`
-	if command := plan.Commands[0]; command.Script != want || !command.Mirrored {
+	if command := plan.Commands[0]; command.Script != want || !command.Mirrored || command.MirrorLeftOut {
 		t.Errorf("got %+v, want %q", command, want)
+	}
+}
+
+// An update mirror of the settings at an http address does not serve the script, which comes from GitHub, and the plan
+// says that the mirror is left out, which the dialogs tell the person who set it.
+func TestThePlanSaysThatTheInstallScriptLeavesOutAnHTTPMirror(t *testing.T) {
+	server := testsupport.VfoxReleases(t, runtime.GOARCH, []byte("#!/bin/sh\n"), nil)
+	app := settings.DefaultSettings()
+	app.UpdateMirror = "http://gh-proxy.org/"
+	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl", "brew"}, app).Local
+	<-m.Installer.Plan(false)
+	plan := m.Installer.State().Plan
+	if plan == nil || len(plan.Commands) != 2 {
+		t.Fatalf("%+v", m.Installer.State())
+	}
+	want := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`
+	if script := plan.Commands[0]; script.ID != "script" || script.Script != want || script.Mirrored || !script.MirrorLeftOut {
+		t.Errorf("got %+v, want %q with the mirror left out", script, want)
+	}
+	// Homebrew has nothing to do with the mirror.
+	if brew := plan.Commands[1]; brew.ID != "homebrew" || brew.MirrorLeftOut || brew.Mirrored {
+		t.Errorf("%+v", brew)
 	}
 }
 

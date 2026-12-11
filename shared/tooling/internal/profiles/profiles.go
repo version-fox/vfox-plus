@@ -15,7 +15,8 @@
 // Package profiles implements `vfxtool profile`, for the plugin profiles of
 // shared/profile (docs/en/dev/profiles.md):
 //
-//   - lint checks profile files with the reader of the application
+//   - lint checks profile files against their JSON Schema,
+//     shared/profile/schema.json, and with the reader of the application
 //     (mygo/core/profile/cmd/profilelint), by default those of the repository,
 //     or the one a plugin ships against the plugin;
 //   - index writes shared/profile/index.json, the list of the online directory.
@@ -63,8 +64,8 @@ func directory(root string) string {
 	return filepath.Join(filepath.Dir(root), "shared", "profile")
 }
 
-// lint checks profiles with the reader of the application, which runs from the
-// mygo module.
+// lint checks profiles against the schema of the repository and with the reader
+// of the application, which run from the mygo module.
 func lint(args []string) error {
 	fs := flag.NewFlagSet("vfxtool profile lint", flag.ContinueOnError)
 	rootFlag := fs.String("root", "", "mygo module directory (default: located from the current directory)")
@@ -91,11 +92,16 @@ func lint(args []string) error {
 	return nil
 }
 
-// lintArguments is the command line of go that lints: the files, with their
-// paths made absolute because the linter runs in the mygo module, or the
-// profiles of the repository when there is neither a file nor a plugin.
+// lintArguments is the command line of go that lints: the schema of the
+// repository, which every file must satisfy, and the files, with their paths
+// made absolute because the linter runs in the mygo module, or the profiles of
+// the repository when there is neither a file nor a plugin.
 func lintArguments(root, plugin string, strict bool, files []string) ([]string, error) {
-	command := []string{"run", "./core/profile/cmd/profilelint"}
+	schema, err := filepath.Abs(filepath.Join(directory(root), "schema.json"))
+	if err != nil {
+		return nil, err
+	}
+	command := []string{"run", "./core/profile/cmd/profilelint", "--schema", schema}
 	if strict {
 		command = append(command, "--strict")
 	}

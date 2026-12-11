@@ -16,18 +16,21 @@ package appsession
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/automation"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 // TestHelperApplication is the application of the tests below, which start the test
@@ -357,6 +360,112 @@ func TestStartFailures(t *testing.T) {
 	}
 	if left := sandboxes(t); len(left) != 0 {
 		t.Errorf("left in the directory of the sandboxes: %v", left)
+	}
+}
+
+// A command that is interrupted while the application starts ends it and removes the sandbox by the Close that the
+// session notes as it makes the sandbox. Before, the command had the session only once Start had returned.
+func TestTheCleanupOfASessionEndsAnApplicationThatIsStarting(t *testing.T) {
+	config := helperConfig(t, "serve")
+	started := filepath.Join(os.Getenv("TMPDIR"), "started")
+	// An application that takes a while to open its window.
+	config.Command = []string{"sh", "-c", `echo $$ > "` + started + `.new" && mv "` + started + `.new" "` + started + `"; exec sleep 30`}
+	var end func()
+	// The sandbox is made where the command notes its step, with no cleanup in between, and nowhere before.
+	config.Make = func(create func() (func(), error)) error {
+		if made := sandboxes(t); len(made) != 0 {
+			t.Errorf("made before the command could note its step: %v", made)
+		}
+		var err error
+		end, err = create()
+		if made := sandboxes(t); len(made) != 1 {
+			t.Errorf("the sandbox that was made with its step: %v", made)
+		}
+		return err
+	}
+	result := make(chan error, 1)
+	begun := time.Now()
+	go func() {
+		_, err := Start(config)
+		result <- err
+	}()
+	var pid int
+	for deadline := time.Now().Add(20 * time.Second); pid == 0; time.Sleep(20 * time.Millisecond) {
+		if content, err := os.ReadFile(started); err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(content)))
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the application did not start")
+		}
+	}
+	end()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Error("a session that was closed while it started has started")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("Start goes on waiting for a session that was closed")
+	}
+	if process, err := os.FindProcess(pid); err == nil && process.Signal(syscall.Signal(0)) == nil {
+		t.Errorf("the application (%d) still runs", pid)
+	}
+	if err := os.Remove(started); err != nil {
+		t.Fatal(err)
+	}
+	if left := sandboxes(t); len(left) != 0 {
+		t.Errorf("left in the directory of the sandboxes: %v", left)
+	}
+	if elapsed := time.Since(begun); elapsed > 25*time.Second {
+		t.Errorf("took %v: the application was not ended", elapsed)
+	}
+	// A second Close does nothing.
+	end()
+}
+
+// A session that comes once the command has cleaned up, as one of a run that is being interrupted does, makes no
+// sandbox and starts no application.
+func TestASessionThatComesOnceTheCommandHasCleanedUpMakesNothing(t *testing.T) {
+	config := helperConfig(t, "serve")
+	started := filepath.Join(os.Getenv("TMPDIR"), "started")
+	config.Command = []string{"sh", "-c", `touch "` + started + `"; exec sleep 30`}
+	steps := &interrupt.Cleanups{}
+	steps.Run()
+	config.Make = steps.Make
+	if session, err := Start(config); !errors.Is(err, interrupt.ErrEnding) || session != nil {
+		t.Errorf("Start = %v, %v; want interrupt.ErrEnding", session, err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if left := sandboxes(t); len(left) != 0 {
+		t.Errorf("left in the directory of the sandboxes: %v", left)
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Error("an application was started")
+	}
+}
+
+// A close that comes between the making of the sandbox and the start of the application leaves nothing, and no
+// application is started.
+func TestACloseThatCameBeforeTheStartStartsNothing(t *testing.T) {
+	config := helperConfig(t, "serve")
+	started := filepath.Join(os.Getenv("TMPDIR"), "started")
+	config.Command = []string{"sh", "-c", `touch "` + started + `"; exec sleep 30`}
+	config.Make = func(create func() (func(), error)) error {
+		end, err := create()
+		if err == nil {
+			end()
+		}
+		return err
+	}
+	if session, err := Start(config); err == nil || session != nil {
+		t.Errorf("Start = %v, %v; want a failure", session, err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if left := sandboxes(t); len(left) != 0 {
+		t.Errorf("left in the directory of the sandboxes: %v", left)
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Error("an application was started")
 	}
 }
 

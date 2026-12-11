@@ -19,19 +19,20 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // stepBetween is how many times as light the lighter of two colours is as the darker, with the 0.05 that WCAG adds to both
 // (the contrast of the census): 1 for the same colour.
-func stepBetween(a, b ui.Color) float64 {
+func stepBetween(a, b s.Color) float64 {
 	return contrast([3]float64{float64(a.R), float64(a.G), float64(a.B)}, [3]float64{float64(b.R), float64(b.G), float64(b.B)})
 }
 
 // colourAt is the colour of the pixel of the image at a point of the window, in dp.
-func colourAt(img *image.RGBA, scale, x, y float32) ui.Color {
+func colourAt(img *image.RGBA, scale, x, y float32) s.Color {
 	c := img.RGBAAt(int(x*scale), int(y*scale))
-	return ui.Color{R: c.R, G: c.G, B: c.B, A: 255}
+	return s.RGB(c.R, c.G, c.B)
 }
 
 // The surfaces of the phone app, which has one pane, are as they were: the steps are small. The desktop takes larger ones, so
@@ -66,36 +67,38 @@ func TestTheSurfacesStandApartByMoreOnTheDesktopThanByDefault(t *testing.T) {
 func TestAPaneAndTheItemsOnItAreOfTheLayersOfTheTheme(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		env := testEnv(t, dark)
-		env.Theme.StandApart()
-		cs := env.Theme.Colors
+		theme := NewTheme(testSeed, dark, false, 1)
+		theme.StandApart()
+		env.SetTheme(theme)
+		cs := theme.Colors
 		tones := []struct {
 			tone Tone
-			want ui.Color
-		}{{ToneNeutral, env.Theme.Layers.Item}, {ToneError, cs.ErrorContainer}}
-		tester := ui.NewTester(view(env, func(c Ctx) {
-			ui.Column(c.Context).Fill().Children(func() {
+			want s.Color
+		}{{ToneNeutral, theme.Layers.Item}, {ToneError, cs.ErrorContainer}}
+		tester := newTester(t, env, func(c Ctx) {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 				Pane(c, func() {
-					ListGroup(c,
-						ListItemSpec{ID: "a", Title: "neutral"},
-						ListItemSpec{ID: "b", Title: "error", Tone: ToneError},
-					).Margin(0, 24, 0, 24)
-				}).Margin(16)
+					ListGroup(c, []ListItemSpec{
+						{ID: "a", Title: "neutral"},
+						{ID: "b", Title: "error", Tone: ToneError},
+					}).Style(s.Margin(0, 24, 0, 24))
+				}).Style(s.Margin(16))
 			})
-		}), 400, 400)
-		tester.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+		}, 400, 400, motionOptions(true))
 		tester.Frame()
 		tester.Advance(time.Second)
+		nodes := env.Reg.Snapshot(tester.Frame)
 		img := tester.Image()
 		scale := float32(img.Bounds().Dx()) / 400
-		if got := colourAt(img, scale, 24, 100); got != env.Theme.Layers.Pane {
-			t.Errorf("dark %t: the pane is %v, want %v", dark, got, env.Theme.Layers.Pane)
+		if got := colourAt(img, scale, 24, 100); got != theme.Layers.Pane {
+			t.Errorf("dark %t: the pane is %v, want %v", dark, got, theme.Layers.Pane)
 		}
-		if got := colourAt(img, scale, 4, 200); got != env.Theme.Layers.Window {
-			t.Errorf("dark %t: the window is %v, want %v", dark, got, env.Theme.Layers.Window)
+		if got := colourAt(img, scale, 4, 200); got != theme.Layers.Window {
+			t.Errorf("dark %t: the window is %v, want %v", dark, got, theme.Layers.Window)
 		}
 		for i, c := range tones {
 			var row *Node
-			for _, n := range env.Reg.Nodes() {
+			for _, n := range nodes {
 				if n.Role == RoleListItem && n.Name == []string{"neutral", "error"}[i] {
 					row = n
 				}
@@ -113,7 +116,7 @@ func TestAPaneAndTheItemsOnItAreOfTheLayersOfTheTheme(t *testing.T) {
 // The title of a section is larger than that of a group and in the emphasized weight, and says that it is a heading.
 func TestASectionHeaderIsLargerThanAGroupHeader(t *testing.T) {
 	h := newTested(t, 400, 300, func(c Ctx) {
-		ui.Column(c.Context).Fill().Background(c.Colors().Surface).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), c.Background(c.Colors().Surface)).Children(func() {
 			SectionHeader(c, "Needs attention", func() {})
 			GroupHeader(c, "A group", nil)
 		})
@@ -131,7 +134,7 @@ func TestASectionHeaderIsLargerThanAGroupHeader(t *testing.T) {
 // textNode is the text that was drawn.
 func (h *tested) textNode(text string) *Node {
 	h.t.Helper()
-	for _, n := range h.env.Reg.Nodes() {
+	for _, n := range h.nodes() {
 		if n.Role == RoleText && n.Text == text {
 			return n
 		}
@@ -145,18 +148,18 @@ func (h *tested) textNode(text string) *Node {
 func TestTheBadgeOfAnAvatarIsInTheColourOfItsSeverity(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		env := testEnv(t, dark)
-		cs := env.Theme.Colors
+		cs := env.Theme().Colors
 		for _, c := range []struct {
 			severity Severity
-			colour   ui.Color
+			colour   s.Color
 		}{{SeverityError, cs.Error}, {SeverityWarning, cs.Tertiary}, {SeverityNotice, cs.OnSurfaceVariant}} {
 			count := func(severity Severity) int {
-				tester := ui.NewTester(view(env, func(cx Ctx) {
-					ui.Column(cx.Context).Fill().Background(cs.Surface).Padding(24).Children(func() {
-						Avatar(cx, AvatarSpec{Name: "java", Size: 40, Status: severity, Ground: cs.Surface})
+				tester := newTester(t, env, func(cx Ctx) {
+					ground := cx.Colors().Surface
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), cx.Background(ground), s.Padding(24)).Children(func() {
+						Avatar(cx, AvatarSpec{Name: "java", Size: 40, Status: severity, Ground: ground})
 					})
-				}), 120, 120)
-				tester.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+				}, 120, 120, motionOptions(true))
 				tester.Frame()
 				tester.Advance(time.Second)
 				img := tester.Image()

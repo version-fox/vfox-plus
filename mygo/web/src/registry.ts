@@ -20,7 +20,7 @@
 import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, failureOf, messageOf, openExternal, type RegistryEntry } from "./api";
+import { api, fetchOk, messageOf, openExternal, type RegistryEntry } from "./api";
 import { loadInventory, loadTasks, reloadRegistry } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
 import { t } from "./i18n";
@@ -128,8 +128,7 @@ function openAddFromSource(): void {
           sending,
           () =>
             post(async () => {
-              const response = await fetch(scopedPath("/api/plugins", "POST", state.environment), { method: "POST", body: form, credentials: "same-origin" });
-              if (!response.ok) throw await failureOf(response);
+              await fetchOk(scopedPath("/api/plugins", "POST", state.environment), { method: "POST", body: form, credentials: "same-origin" });
             }),
           close,
         );

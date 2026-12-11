@@ -15,11 +15,24 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DESTINATIONS, destinationButton, initChrome } from "./chrome";
-import { bound, FakePage } from "./fake-page";
+import type { Projects } from "./api";
+import { DESTINATIONS, destinationButton, documentTitle, initChrome, renderChrome } from "./chrome";
+import { bound, drawn, FakePage } from "./fake-page";
+import { setLang } from "./i18n";
+import { answerOf, asRead, project, storeOf } from "./notice-fixtures";
+import type { Route } from "./route";
+import { emptyNotices, state } from "./state";
 import { cssRules, declarations } from "./style-sheet";
 
-afterEach(() => vi.unstubAllGlobals());
+vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setLang("en");
+  state.projects = null;
+  state.route = { page: "overview" };
+  state.notices = emptyNotices();
+});
 
 // The mark that the navigation gives a destination, and the style of the mark, must be the same: the one moved to
 // aria-current="page" and the other stayed at "true", and no destination was marked.
@@ -37,6 +50,59 @@ describe("the destination that is open", () => {
     expect(of(current + " .pill .fill")).toMatchObject({ opacity: "1" });
     expect(of(current + " .pill .line")).toMatchObject({ opacity: "0" });
     expect(rules.flatMap((rule) => rule.selectors).filter((s) => s.startsWith(".dest[aria-current") && !s.startsWith(current))).toEqual([]);
+  });
+});
+
+// How many notices are new, on the icon of the overview, which says from every other page that something needs attention.
+describe("the badge of the overview", () => {
+  const flat = (part: unknown) => drawn(part).replace(/\s+/g, " ");
+  const overview = () => flat(destinationButton(DESTINATIONS[0], false));
+  const newOnes = (n: number) => Array.from({ length: n }, (_, i) => project("p" + i));
+
+  it("counts the notices that are new, which assistive technology is told in words", () => {
+    state.notices = storeOf([...newOnes(3), asRead(project("old"))]);
+    expect(overview()).toContain('<span class="badge" aria-hidden="true">3</span>');
+    expect(overview()).toContain("hidden>3 new notices</span>");
+    state.notices = storeOf(newOnes(1));
+    expect(overview()).toContain("hidden>1 new notice</span>");
+    setLang("zh");
+    expect(overview()).toContain("hidden>1 项新通知</span>");
+  });
+
+  // The count was read before the name of the destination, as "1 new notice Overview". It is read after it, as the description of
+  // the button, as on the desktop: the name is the label alone.
+  it("is on the icon, in the pill that the destination has, and is the description of the button, not its name", () => {
+    state.notices = storeOf(newOnes(2));
+    expect(overview()).toMatch(/<span class="pill">.*<span class="badge" aria-hidden="true">2<\/span><\/span><span class="lbl">Overview<\/span>/);
+    expect(overview()).toContain("aria-describedby=rail-badge-name");
+    expect(overview()).toContain("<span id=rail-badge-name hidden>2 new notices</span>");
+    // The rail and the bar draw a button each, with a description of its own.
+    expect(flat(destinationButton(DESTINATIONS[0], false, "bar"))).toContain("aria-describedby=bar-badge-name");
+  });
+
+  it("counts up to 99, and is none where nothing is new or the computer has not said", () => {
+    state.notices = storeOf(newOnes(120));
+    expect(overview()).toContain(">99</span>");
+    state.notices = storeOf([asRead(project("a"))]);
+    expect(overview()).not.toContain("badge");
+    state.notices = emptyNotices();
+    expect(overview()).not.toContain("badge");
+    state.notices = { ...emptyNotices(), old: true };
+    expect(overview()).not.toContain("badge");
+  });
+
+  it("is shown for a mark that waits, as the notices are", () => {
+    state.notices = storeOf(newOnes(2));
+    state.notices.marks.push({ ids: ["project:/work/p0"], read: true, at: "2026-12-09T10:00:00.000Z" });
+    expect(overview()).toContain(">1</span>");
+    state.notices.confirmed = answerOf([]);
+    state.notices.marks.length = 0;
+    expect(overview()).not.toContain("badge");
+  });
+
+  it("is on the overview and on no other destination", () => {
+    state.notices = storeOf(newOnes(2));
+    for (const destination of DESTINATIONS.slice(1)) expect(flat(destinationButton(destination, false)), destination.page).not.toContain("badge");
   });
 });
 
@@ -98,6 +164,58 @@ describe("the rail", () => {
     });
     press(page);
     expect(page.rail.classes.has("expanded")).toBe(true);
+  });
+});
+
+// Every tab and every entry of the history said "vfox-plus", whatever page it showed, and nothing announced a change of page.
+describe("the title of the document", () => {
+  const project = { path: "/work/shop", name: "Shop (web)" } as Projects["projects"][number];
+
+  it("names the page that is shown, and then the product", () => {
+    const titles: [Route, string][] = [
+      [{ page: "overview" }, "Overview · vfox+"],
+      [{ page: "projects", project: null }, "Projects · vfox+"],
+      [{ page: "toolchain", sdk: null, download: false }, "Toolchain · vfox+"],
+      [{ page: "settings" }, "Settings · vfox+"],
+      [{ page: "tasks" }, "Tasks · vfox+"],
+      [{ page: "notices" }, "Notices · vfox+"],
+      [{ page: "registry" }, "Plugins · vfox+"],
+      [{ page: "system" }, "SDKs on this computer · vfox+"],
+      [{ page: "toolchain", sdk: "golang", download: false }, "golang · vfox+"],
+      [{ page: "toolchain", sdk: "golang", download: true }, "Download a version · golang · vfox+"],
+    ];
+    for (const [route, title] of titles) expect(documentTitle(route), JSON.stringify(route)).toBe(title);
+  });
+
+  it("names a project by its name where the list has it, and else by its folder", () => {
+    state.projects = { projects: [project], suggestions: [] };
+    expect(documentTitle({ page: "projects", project: "/work/shop" })).toBe("Shop (web) · vfox+");
+    expect(documentTitle({ page: "projects", project: "/work/gone/" })).toBe("gone · vfox+");
+    expect(documentTitle({ page: "projects", project: "C:\\work\\mobile" })).toBe("mobile · vfox+");
+    state.projects = null;
+    expect(documentTitle({ page: "projects", project: "/work/shop" })).toBe("shop · vfox+");
+  });
+
+  it("is in the language of the page", () => {
+    setLang("zh");
+    expect(documentTitle({ page: "toolchain", sdk: null, download: false })).toBe("工具链 · vfox+");
+    expect(documentTitle({ page: "tasks" })).toBe("任务 · vfox+");
+    expect(documentTitle({ page: "notices" })).toBe("通知 · vfox+");
+  });
+
+  // The frame is drawn again with every change of the state, so that the title follows the page, the language and the projects.
+  it("is set by the frame where it is drawn", () => {
+    const page = new FakePage();
+    for (const id of ["railNav", "barNav", "pageTitle", "offlineText", "railToggle", "rail"]) page.element(id);
+    vi.stubGlobal("document", page);
+    state.route = { page: "settings" };
+    state.destination = "settings";
+    renderChrome();
+    expect(page.title).toBe("Settings · vfox+");
+    state.route = { page: "toolchain", sdk: "java", download: false };
+    state.destination = "toolchain";
+    renderChrome();
+    expect(page.title).toBe("java · vfox+");
   });
 });
 

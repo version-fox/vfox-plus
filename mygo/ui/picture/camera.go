@@ -24,6 +24,7 @@ import (
 	"runtime"
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -53,6 +54,20 @@ func newCamera(yaw, pitch float64, scale float32) camera {
 	return c
 }
 
+// measure is the width and the height of span, set on one line as write paints it.
+func measure(p *ui.Painter, span ui.Span) (w, h float32) {
+	l := p.ShapeText(span.Text, span.Style, 0)
+	return l.Width, l.Height
+}
+
+// write paints span on one line, its top left corner at (x, y), in col: the layout that measure measures, so that a
+// text centred by its size is in the middle. Painter.RichText lays the text out again, over the style of the theme and
+// without the scale of the window, in mygo 1.0 in a line that can be a pixel of the window higher, with its baseline as
+// much lower: the words of the map sat below the middle of their pills and of their grounds.
+func write(p *ui.Painter, span ui.Span, x, y float32, col style.Color) {
+	p.Text(p.ShapeText(span.Text, span.Style, 0), x, y, col)
+}
+
 // raw is the point of the view of (x, y, z), in units, with its depth: the
 // farther, the greater.
 func (c camera) raw(x, y, z float64) (float64, float64, float64) {
@@ -79,24 +94,26 @@ func (c camera) sees(nx, ny, nz float64) bool {
 	return z1*c.cosP-ny*c.sinP < -1e-4
 }
 
-// mix is the colour between a and b, with t from 0 (a) to 1 (b).
-func mix(a, b ui.Color, t float32) ui.Color {
+// mix is the colour between a and b, with t from 0 (a) to 1 (b). The colours here are made by the constructors of
+// style, which mark them set: a style attribute ignores a style.Color literal, which a painter does not, so a literal
+// would draw here and show nothing as an element's background. The alpha survives the constructor's float exactly.
+func mix(a, b style.Color, t float32) style.Color {
 	t = min(max(t, 0), 1)
 	lerp := func(x, y uint8) uint8 { return uint8(float32(x) + (float32(y)-float32(x))*t + 0.5) }
-	return ui.Color{R: lerp(a.R, b.R), G: lerp(a.G, b.G), B: lerp(a.B, b.B), A: lerp(a.A, b.A)}
+	return style.RGBA(lerp(a.R, b.R), lerp(a.G, b.G), lerp(a.B, b.B), float32(lerp(a.A, b.A))/255)
 }
 
 var (
-	black = ui.Color{A: 255}
-	white = ui.Color{R: 255, G: 255, B: 255, A: 255}
+	black = style.RGB(0, 0, 0)
+	white = style.RGB(255, 255, 255)
 )
 
 // shade darkens a colour by k, and lightens it by -k.
-func shade(c ui.Color, k float32) ui.Color {
+func shade(c style.Color, k float32) style.Color {
 	if k > 0 {
-		return mix(c, ui.Color{A: c.A}, k)
+		return mix(c, style.RGBA(0, 0, 0, float32(c.A)/255), k)
 	}
-	return mix(c, ui.Color{R: 255, G: 255, B: 255, A: c.A}, -k)
+	return mix(c, style.RGBA(255, 255, 255, float32(c.A)/255), -k)
 }
 
 // roundedPolygon is the path of the polygon of pts with its corners rounded by
@@ -127,7 +144,7 @@ func roundedPolygon(pts []point, r float32) *ui.Path {
 // shape that is transformed costs the processor many times as much as one that stands,
 // which is why the map draws fewer of them while it turns (atlas.light), and why the tests
 // count them; nothing else replaces it.
-var turned = func(p *ui.Painter, t ui.Transform, x, y float32, draw func()) { p.Transform(t, x, y, draw) }
+var turned = func(p *ui.Painter, t ui.Matrix, x, y float32, draw func()) { p.Transform(t.Around(x, y), draw) }
 
 // A path takes a mask of the whole box around it in the glyph atlas of the
 // toolkit, which grows with the masks and keeps what it grew to: the faces of the
@@ -148,7 +165,7 @@ const phone = runtime.GOOS == "android" || runtime.GOOS == "ios"
 var maskless = func(p *ui.Painter) bool { return phone || p.Accelerated() }
 
 // fillPolygon fills the polygon of pts with a path, its corners rounded by r dp.
-func fillPolygon(p *ui.Painter, col ui.Color, r float32, pts ...point) {
+func fillPolygon(p *ui.Painter, col style.Color, r float32, pts ...point) {
 	if col.A == 0 || len(pts) < 3 {
 		return
 	}
@@ -158,17 +175,17 @@ func fillPolygon(p *ui.Painter, col ui.Color, r float32, pts ...point) {
 // affine is the transform that takes (1, 0) to u, (0, 1) to v and the origin to
 // o: a scale, then a shear, then a turn. There is none where u and v are on one
 // line.
-func affine(o point, ux, uy, vx, vy float64) (ui.Transform, bool) {
+func affine(o point, ux, uy, vx, vy float64) (ui.Matrix, bool) {
 	sx := math.Hypot(ux, uy)
 	if sx < 1e-6 {
-		return ui.Transform{}, false
+		return ui.Identity, false
 	}
 	theta := math.Atan2(uy, ux)
 	sin, cos := math.Sincos(theta)
 	k := cos*vx + sin*vy
 	sy := -sin*vx + cos*vy
 	if math.Abs(sy) < 1e-6 {
-		return ui.Transform{}, false
+		return ui.Identity, false
 	}
 	return ui.Scaling(float32(sx), float32(sy)).
 		Then(ui.Skewing(float32(math.Atan(k/sy)*180/math.Pi), 0)).
@@ -178,7 +195,7 @@ func affine(o point, ux, uy, vx, vy float64) (ui.Transform, bool) {
 
 // parallelogram fills the parallelogram that has a corner at o and the sides u and
 // v from there, its corners rounded by r dp.
-func parallelogram(p *ui.Painter, o, u, v point, r float32, col ui.Color) {
+func parallelogram(p *ui.Painter, o, u, v point, r float32, col style.Color) {
 	w, h := float32(math.Hypot(float64(u.x), float64(u.y))), float32(math.Hypot(float64(v.x), float64(v.y)))
 	if col.A == 0 || w < 0.01 || h < 0.01 {
 		return
@@ -195,7 +212,7 @@ func parallelogram(p *ui.Painter, o, u, v point, r float32, col ui.Color) {
 // fillFace fills the face of a solid whose corners are a, b, c and d in turn, its
 // corners rounded by r dp: a parallelogram, as every face of a box is in this view,
 // whose corner c follows from the others.
-func fillFace(p *ui.Painter, col ui.Color, r float32, a, b, d point) {
+func fillFace(p *ui.Painter, col style.Color, r float32, a, b, d point) {
 	if maskless(p) {
 		parallelogram(p, a, point{b.x - a.x, b.y - a.y}, point{d.x - a.x, d.y - a.y}, r, col)
 		return
@@ -208,7 +225,7 @@ func fillFace(p *ui.Painter, col ui.Color, r float32, a, b, d point) {
 // either way, which is a hexagon of three parallelograms, or one where a side is
 // seen end on. The parallelograms of the hexagon drawn inwards by the radius, and
 // bars of its width along that edge, fill the rounded outline.
-func outline(p *ui.Painter, middle point, sides [3]point, r float32, col ui.Color) {
+func outline(p *ui.Painter, middle point, sides [3]point, r float32, col style.Color) {
 	type side struct {
 		v     point
 		angle float64
@@ -282,7 +299,7 @@ func outline(p *ui.Painter, middle point, sides [3]point, r float32, col ui.Colo
 // Line of the painter draws only upright and level lines, and a path would take
 // a mask of the glyph atlas at each place a moving line passes, so the line is a
 // bar that is turned into place.
-func segment(p *ui.Painter, a, b point, w float32, col ui.Color) {
+func segment(p *ui.Painter, a, b point, w float32, col style.Color) {
 	if col.A == 0 || a == b {
 		return
 	}
@@ -290,7 +307,7 @@ func segment(p *ui.Painter, a, b point, w float32, col ui.Color) {
 }
 
 // bar draws the bar of segment, whatever its colour and its length are.
-func bar(p *ui.Painter, a, b point, w float32, col ui.Color) {
+func bar(p *ui.Painter, a, b point, w float32, col style.Color) {
 	dx, dy := float64(b.x-a.x), float64(b.y-a.y)
 	length := float32(math.Hypot(dx, dy))
 	turn := ui.Rotation(float32(math.Atan2(dy, dx) * 180 / math.Pi)).Then(ui.Translation(a.x, a.y))
@@ -323,7 +340,7 @@ func hull(pts []point) []point {
 // its width, height and depth.
 type solid struct {
 	x, y, z, w, h, d float64
-	colour           ui.Color
+	colour           style.Color
 	// radius rounds the corners, in dp at a scale of 60.
 	radius float32
 	// lean shears the top along x, as what starts and stops leans.
@@ -400,10 +417,10 @@ func (c camera) onFace(p *ui.Painter, origin, u, v [3]float64, draw func()) {
 }
 
 // label draws a line of text centred at (x, y), in the family of the interface.
-func label(p *ui.Painter, text string, x, y, size float32, weight int, col ui.Color) {
-	span := ui.Span{Text: text, Font: kit.UIFamilies, Size: size, Weight: weight, Color: col}
-	w, h := p.MeasureText(0, span)
-	p.RichText(x-w/2, y-h/2, 0, span)
+func label(p *ui.Painter, text string, x, y, size float32, weight int, col style.Color) {
+	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size), style.FontWeight(style.Weight(weight)))}
+	w, h := measure(p, span)
+	write(p, span, x-w/2, y-h/2, col)
 }
 
 // fitted is text cut so that, size high in weight, it is at most room wide, such
@@ -412,7 +429,7 @@ func label(p *ui.Painter, text string, x, y, size float32, weight int, col ui.Co
 func fitted(p *ui.Painter, text string, size float32, weight int, room float32) string {
 	shown := text
 	for runes := len([]rune(text)); runes > 4; runes-- {
-		if w, _ := p.MeasureText(0, ui.Span{Text: shown, Font: kit.UIFamilies, Size: size, Weight: weight}); w <= room-4 {
+		if w, _ := measure(p, ui.Span{Text: shown, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size), style.FontWeight(style.Weight(weight)))}); w <= room-4 {
 			break
 		}
 		shown = shorten(text, runes-1)
@@ -422,20 +439,20 @@ func fitted(p *ui.Painter, text string, size float32, weight int, room float32) 
 
 // chip draws a pill with a text centred at (x, y), held between left and right;
 // none where x is not between them, as what it names does not show.
-func chip(p *ui.Painter, text string, x, y, size float32, background, foreground ui.Color, left, right float32) {
+func chip(p *ui.Painter, text string, x, y, size float32, background, foreground style.Color, left, right float32) {
 	if x < left || x > right {
 		return
 	}
-	span := ui.Span{Text: text, Font: kit.UIFamilies, Size: size, Weight: 600, Color: foreground}
-	w, h := p.MeasureText(0, span)
+	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(size), style.FontWeight(600))}
+	w, h := measure(p, span)
 	width, height := w+size*1.6, max(h, size*2.1)
 	x = min(max(x-width/2, left+4), right-width-4)
 	p.Fill(ui.Rect{X: x, Y: y - height/2, W: width, H: height}, background, height/2)
-	p.RichText(x+(width-w)/2, y-h/2, 0, span)
+	write(p, span, x+(width-w)/2, y-h/2, foreground)
 }
 
 // icon draws an icon of the interface centred at (x, y).
-func icon(p *ui.Painter, name string, x, y, size float32, col ui.Color) {
+func icon(p *ui.Painter, name string, x, y, size float32, col style.Color) {
 	if svg := kit.IconSVG(name, true); svg != nil && size > 0 {
 		p.Icon(svg, ui.Rect{X: x - size/2, Y: y - size/2, W: size, H: size}, col)
 	}
@@ -446,7 +463,7 @@ func icon(p *ui.Painter, name string, x, y, size float32, col ui.Color) {
 // turns: what turns or grows through a transform takes no new masks of the glyph
 // atlas, which grows with them and keeps what it grew to
 // (docs/en/dev/memory.md#motion-and-memory).
-func shapeAt(p *ui.Painter, cubics []shapes.Cubic, x, y, size float32, rotation float64, col ui.Color) {
+func shapeAt(p *ui.Painter, cubics []shapes.Cubic, x, y, size float32, rotation float64, col style.Color) {
 	if col.A == 0 || size <= 0 {
 		return
 	}

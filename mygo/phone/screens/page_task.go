@@ -15,12 +15,13 @@
 package screens
 
 import (
+	"reflect"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -31,24 +32,32 @@ import (
 func (r *Root) taskPage(k kit.Ctx, page app.Page) {
 	id, err := strconv.Atoi(page.Name)
 	if err != nil {
-		kit.StatusMessage(k, kit.StatusSpec{Icon: "error", IsError: true, Title: i18n.Text("errNotFound")})
+		kit.StatusMessage(k, func() kit.StatusSpec {
+			return kit.StatusSpec{Icon: "error", IsError: true, Title: tr("phoneErrNotFound")}
+		})
 		return
 	}
 	cs := k.Colors()
-	task, ok := r.service.Task(id).Value()
-	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-		ui.Column(k.Context).Padding(16, 16, 24, 16).Gap(12).Children(func() {
-			if ok {
-				kit.Label(k, taskTitle(task), kit.Emph(kit.TitleLarge), cs.OnSurface, kit.Breakable())
-				statusColor := cs.OnSurfaceVariant
-				if task.Status == remote.TaskFailed {
-					statusColor = cs.Error
+	res := r.src.task.use(k, id)
+	task := res.SelectFunc(func(res *app.Resource[remote.Task]) remote.Task {
+		task, _ := res.Value()
+		return task
+	}, func(a, b remote.Task) bool { return reflect.DeepEqual(a, b) })
+	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		ui.Column().Style(s.Padding(16, 16, 24, 16), s.Gap(12)).Children(func() {
+			ui.Show(func() bool { return partOf(res.Get()) == partReady }, func() {
+				kit.Label(k, func() string { return taskTitle(task.Get()) }, kit.Emph(kit.TitleLarge), cs.OnSurface, kit.Breakable())
+				statusColor := func() kit.Color {
+					if task.Get().Status == remote.TaskFailed {
+						return cs.Error
+					}
+					return cs.OnSurfaceVariant
 				}
-				kit.Label(k, taskStatusText(task), kit.Type(kit.BodyLarge), statusColor, kit.Breakable())
-				if taskActive(task.Status) {
-					taskProgress(k, task)
-				}
-			}
+				kit.Label(k, func() string { return taskLine(task.Get(), "") }, kit.Type(kit.BodyLarge), statusColor, kit.Breakable())
+				ui.Show(func() bool { return taskActive(task.Get().Status) }, func() {
+					taskProgress(k, task.Get)
+				})
+			})
 			r.taskDetail(k, id, taskPageLines, false)
 		})
 	})

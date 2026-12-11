@@ -48,7 +48,7 @@ function chips(detail: DetailState) {
       groups,
       (group) => group.id,
       (group) => html`<div class="facet" role="group" aria-label=${txt(group.label, getLang())} data-facet=${group.id}>
-        <span class="t-label muted facetlabel">${txt(group.label, getLang())}</span>
+        <span class="t-label-l muted facetlabel">${txt(group.label, getLang())}</span>
         ${repeat(
           group.values,
           (value) => value,
@@ -107,7 +107,7 @@ function row(detail: DetailState, version: VersionEntry, installed: boolean, sou
         ${version.HasNote ? tag(version.Note) : nothing}
         ${installed ? html`<span class="tag installed" role="img" aria-label=${t("installed")} title=${t("installed")}>✓</span>` : nothing}
       </span>
-      ${additions ? html`<span class="muted t-label">${additions}</span>` : nothing}
+      ${additions ? html`<span class="muted t-body">${additions}</span>` : nothing}
     </span>
     ${task
       ? html`<span class="busy" data-installing=${version.Version}>
@@ -137,7 +137,7 @@ function list(detail: DetailState) {
   const showSource = !!choice?.everything;
   const shown = rows.slice(0, detail.limit);
   return html`${chips(detail)}
-    <div class="filterline"><span class="muted t-label" id="vCount" role="status">${tn("oneVersion", "nVersions", rows.length)}</span></div>
+    <div class="filterline"><span class="muted t-label-l" id="vCount" role="status">${tn("oneVersion", "nVersions", rows.length)}</span></div>
     ${rows.length
       ? html`<div id="vList" class="list">${repeat(
           shown,

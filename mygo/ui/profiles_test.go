@@ -15,6 +15,9 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,12 +84,16 @@ func (ta *testApp) openPlugin(plugin string) {
 	ta.item(plugin)
 }
 
-// openAvailable opens the details of a plugin and the versions to download, which it waits for.
+// openAvailable opens the details of a plugin and the versions to download, which it waits for: for the controller to have them,
+// and then for the page to show them, which it does a moment after, as what the controller tells goes through the main thread.
 func (ta *testApp) openAvailable(plugin string) {
 	ta.t.Helper()
 	ta.openPlugin(plugin)
 	ta.button("Add version")
 	ta.until("the versions", func() bool { return ta.app.detailFor(plugin).controller.Versions.HasValue() })
+	ta.until("the page to show them", func() bool {
+		return !ta.text(ta.app.T("availableLoading")) && !ta.text(ta.app.T("availableLoadingEverything"))
+	})
 	ta.settle()
 }
 
@@ -99,11 +106,11 @@ func pythonRunner() *testsupport.FakeProcessRunner {
 }
 
 // phpRunner is the runner of a machine that has PHP 8.5.12 installed next to the others. Its
-// answers are a few lines that vfox 1.1.0 gives for the plugin php 0.3.4 on Linux, the census
+// answers are a few lines that vfox 1.1.0 gives for the plugin php 0.3.5 on Linux, the census
 // needs no more of them.
 func phpRunner() *testsupport.FakeProcessRunner {
 	return testsupport.FixtureRunner().
-		On("info php --format "+vfox.PluginInfoTemplate, core.ProcessOutput{Stdout: "php\x1f0.3.4\x1fhttps://github.com/version-fox/vfox-php\x1f/home/u/.vfox/cache/php\x1fphp plugin"}).
+		On("info php --format "+vfox.PluginInfoTemplate, core.ProcessOutput{Stdout: "php\x1f0.3.5\x1fhttps://github.com/version-fox/vfox-php\x1f/home/u/.vfox/cache/php\x1fphp plugin"}).
 		On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n└─┬php\n  └──8.5.12\n"}).
 		On("current", core.ProcessOutput{Stdout: "php -> v8.5.12\n"}).
 		On("alias list php", testsupport.FixtureOutput("alias-list", 0)).
@@ -276,7 +283,7 @@ func TestAnotherDistributionOfJavaIsChosenFromAListThatAFieldFilters(t *testing.
 	if !ok {
 		t.Fatalf("no Install button: %q", ta.texts())
 	}
-	node.Click()
+	ta.pressNode(node)
 	ta.until("the installation", func() bool { return len(ta.runner.Calls("install --yes java@27.0.1-tem")) == 1 })
 }
 
@@ -374,13 +381,13 @@ func TestAVersionIsInstalledByTheNameThatTheUserTypes(t *testing.T) {
 	// A name that the profile suggests fills the field, and says what it stands for.
 	ta.button("latest")
 	ta.mustText("The newest release of any line, LTS or not")
-	if field, _ = ta.find(kit.RoleTextField, "Version name"); field.Value() != "latest" {
-		t.Errorf("the field holds %q", field.Value())
+	if field, _ = ta.find(kit.RoleTextField, "Version name"); field.Text != "latest" {
+		t.Errorf("the field holds %q", field.Text)
 	}
 	ta.fill(field, "24", true)
 	ta.until("the installation", func() bool { return len(ta.runner.Calls("install --yes nodejs@24")) == 1 })
-	if ta.app.shell.destination != destTasks {
-		t.Errorf("the task is shown: %v", ta.app.shell.destination)
+	if ta.app.shell.destination.Peek() != destTasks {
+		t.Errorf("the task is shown: %v", ta.app.shell.destination.Peek())
 	}
 }
 
@@ -515,8 +522,8 @@ func TestTheOptionsOfNodejsSetTheMirrorAndShowTheVersionFiles(t *testing.T) {
 	}
 	// A mirror that was checked is picked with a click.
 	ta.button("npmmirror")
-	if field, _ = ta.find(kit.RoleTextField, "Address"); field.Value() != "https://npmmirror.com/mirrors/node" {
-		t.Errorf("the field holds %q", field.Value())
+	if field, _ = ta.find(kit.RoleTextField, "Address"); field.Text != "https://npmmirror.com/mirrors/node" {
+		t.Errorf("the field holds %q", field.Text)
 	}
 	ta.button("Save")
 	if got := ta.app.model().PluginVariable("VFOX_NODEJS_MIRROR"); got != "https://npmmirror.com/mirrors/node" {
@@ -536,7 +543,7 @@ func TestTheOptionsOfNodejsSetTheMirrorAndShowTheVersionFiles(t *testing.T) {
 
 	// A choice takes its values only.
 	nodejs, _ := ta.app.model().Profiles.Lookup("nodejs")
-	ta.app.askVariable(nodejs, mustVariable(t, ta, "nodejs", "VFOX_NODEJS_LIBC"))
+	ta.app.askVariable(ta.app.model(), nodejs, mustVariable(t, ta, "nodejs", "VFOX_NODEJS_LIBC"))
 	ta.settle()
 	ta.button("musl")
 	ta.button("Save")
@@ -592,7 +599,7 @@ func TestAShorthandFillsTheFieldOfTheNames(t *testing.T) {
 	ta.button("21-tem")
 	ta.mustText("The newest Temurin 21")
 	field, ok := ta.find(kit.RoleTextField, "Version name")
-	if !ok || field.Value() != "21-tem" {
+	if !ok || field.Text != "21-tem" {
 		t.Fatalf("the chip fills the field: %v %q", ok, ta.texts())
 	}
 	ta.button("Install")
@@ -696,6 +703,63 @@ func TestAPluginThatFindsInstallsLinksThem(t *testing.T) {
 	ta.addMore("Link one on this computer…")
 	ta.button("Choose a folder…")
 	ta.mustText("Link nodejs at a directory")
+}
+
+// Two installs that a plugin finds under one version, in two folders, are two rows, each of which links its own folder,
+// and so are two links of the documentation to one address. Their rows were keyed by the version and the address, which
+// two rows shared: they shared their hover and their focus, and the tester refused them.
+func TestRowsOfOneVersionOrOneAddressAreRowsOfTheirOwn(t *testing.T) {
+	runner := testsupport.FixtureRunner().
+		On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n└─┬ruby\n  └──3.4.1\n"}).
+		On("current", core.ProcessOutput{Stdout: "ruby -> v3.4.1\n"}).
+		On("info ruby --format "+vfox.PluginInfoTemplate, core.ProcessOutput{Stdout: "ruby\x1f0.1.0\x1fhttps://example.com/ruby\x1f/home/u/.vfox/cache/ruby\x1fRuby"}).
+		On("alias list ruby", testsupport.FixtureOutput("alias-list", 0)).
+		On("search ruby", core.ProcessOutput{Stdout: "Available versions:\n - 3.4.1\n"}).
+		On("link --detect ruby", detectedOutput("ruby@system  /usr/lib/ruby  (installed with the system)", "ruby@system  /opt/ruby  (installed by hand)"))
+	home := t.TempDir()
+	for name, content := range map[string]string{
+		"hooks/available.lua": ``,
+		"hooks/detect.lua":    ``,
+		"lib/vfox-plus.json": `{"docs": [
+			{"title": "Ruby guide", "url": "https://www.ruby-lang.org/en/documentation/"},
+			{"title": "Getting started", "url": "https://www.ruby-lang.org/en/documentation/"}]}`,
+	} {
+		file := filepath.Join(home, ".vfox", "plugin", "ruby", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ta := newTestAppAt(t, home, "linux", runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openPlugin("ruby")
+	ta.until("the files of the plugin", func() bool { return ta.app.detailFor("ruby").controller.Files.HasValue() })
+	ta.settle()
+	ta.addMore("Link one on this computer…")
+	ta.until("the detection", func() bool { return ta.text("/opt/ruby · installed by hand") })
+	ta.mustText("/usr/lib/ruby · installed with the system")
+	var links []*kit.Node
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleButton && n.Name == "Link" && n.Visible() {
+			links = append(links, n)
+		}
+	}
+	if len(links) != 2 {
+		t.Fatalf("%d buttons link an install, want 2", len(links))
+	}
+	ta.pressNode(links[1])
+	ta.settle()
+	ta.until("the link of the second", func() bool { return len(ta.runner.Calls("link ruby@system /opt/ruby")) == 1 })
+
+	ta.openPlugin("ruby")
+	ta.button("Options")
+	ta.mustText("Ruby guide")
+	ta.item("Getting started")
+	if want := []string{"https://www.ruby-lang.org/en/documentation/"}; !slices.Equal(ta.desktop.opened, want) {
+		t.Errorf("opened %q, want %q", ta.desktop.opened, want)
+	}
 }
 
 func TestManualLinkNeedsAVersionAndADirectory(t *testing.T) {

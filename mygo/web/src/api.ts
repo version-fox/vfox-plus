@@ -15,7 +15,7 @@
  */
 
 import type { VersionAlias } from "./dom";
-import { t } from "./i18n";
+import { t, tf } from "./i18n";
 import { webAddress } from "./links";
 import { syncModality } from "./modal";
 import { refusalText } from "./refusals";
@@ -237,6 +237,52 @@ export interface DoctorReport {
   findings: Finding[];
 }
 
+/** What a notice is about: a project that misses versions, the SDKs of the system that vfox could link, or a finding of the doctor. */
+export type NoticeKind = "project" | "system" | "finding";
+
+/** Where a notice stands: new (needs attention, nobody marked it), read (needs attention, marked as read) or resolved (does not need it any more). */
+export type NoticeState = "new" | "read" | "resolved";
+
+/** A version that a project asks for and vfox cannot put in effect, as a notice names it. */
+export interface NoticeMissing {
+  sdk: string;
+  required: string;
+}
+
+/**
+ * Something that needs the person, or did, as the computer that runs vfox decides it once and every interface draws it
+ * (GET /api/notices, docs/en/dev/remote-protocol.md#notices): in no language, with what each interface needs to say it in its own
+ * and to offer what puts it right. Its times are RFC 3339; those that do not apply are left out.
+ */
+export interface Notice {
+  /** `project:<folder>`, `system` or `finding:<check>:<plugin>@<version>`, with `:<alias>` or `:<folder>` where there is one: the same for as long as the same thing needs attention. */
+  id: string;
+  kind: NoticeKind;
+  /** error, warn or info: how bad it is. */
+  severity: string;
+  /** The folder of a project and the name that its folder has, and the versions that it misses (kind project). */
+  path?: string;
+  name?: string;
+  missing?: NoticeMissing[];
+  /** How many SDKs of the system vfox could link (kind system). */
+  found?: number;
+  /** What the health check found, in the shape of the answer of the doctor (kind finding). */
+  finding?: Finding;
+  state: NoticeState;
+  /** When it appeared, when it was marked as read, and since when it does not need attention. */
+  first: string;
+  read?: string;
+  resolved?: string;
+}
+
+/** The notices of an environment as the computer orders them (new, read, resolved), and how many are new. */
+export interface Notices {
+  notices: Notice[];
+  unread: number;
+  /** The IDs that a request that marked notices really changed, which the request that undoes it names; empty for a read. */
+  changed: string[];
+}
+
 export interface RegistryEntry {
   Name: string;
   Homepage: string;
@@ -310,8 +356,9 @@ export type InstallPhase = "idle" | "planning" | "planned" | "downloading" | "wr
 /**
  * A way to install vfox in a terminal: the install script of vfox, or a package manager. `id` names it (script, homebrew, scoop,
  * winget, apt, dnf, yum or aur) where the computer says so, an older vfox+ does not; `administrator` says that it needs an
- * administrator, `unsigned` that the repository that it adds signs nothing, and `mirrored` that the script and its download come
- * through the update mirror of the settings.
+ * administrator, `unsigned` that the repository that it adds signs nothing, `mirrored` that the script and its download come
+ * through the update mirror of the settings, and `mirrorLeftOut` that the script comes from GitHub, as the update mirror of the
+ * settings is not an https address.
  */
 export interface PackageCommand {
   id?: string;
@@ -320,6 +367,7 @@ export interface PackageCommand {
   administrator?: boolean;
   unsigned?: boolean;
   mirrored?: boolean;
+  mirrorLeftOut?: boolean;
 }
 
 /** The release of vfox that an install would put into an environment. */
@@ -519,8 +567,11 @@ export interface Refusal {
   params?: Record<string, string>;
 }
 
-/** What the body of an answer that is an error says: its fields "error", "code" and "params", as the application writes them, else all of it as the message. */
-export function refusalOf(body: string): Refusal {
+/**
+ * What the body of an answer says where it is the JSON of the application: its fields "error", "code" and "params", as it writes
+ * them. Null where it is anything else, which is no refusal of the application and must not be taken for its words.
+ */
+export function refusalOf(body: string): Refusal | null {
   try {
     const answer = JSON.parse(body) as { error?: unknown; code?: unknown; params?: unknown } | null;
     if (typeof answer?.error === "string") {
@@ -532,25 +583,69 @@ export function refusalOf(body: string): Refusal {
       return refusal;
     }
   } catch {
-    /* plain text */
+    /* not JSON */
   }
-  return { message: body.trim() };
+  return null;
 }
 
-/** The message of the body of an answer that is an error, in English, as the application wrote it. */
-export function errorText(body: string): string {
-  return refusalOf(body).message;
+// The longest line of plain text that is said as it is: what a person reads in a toast at a glance.
+const SHORT_TEXT = 200;
+
+/**
+ * What an answer says of itself where it is no refusal of the application and is a short line of text/plain: a reverse proxy, a
+ * tunnel or an older application writes such a line for a person to read ("Too Many Requests", "404 page not found"), and it is
+ * said as it is. The empty string where it is anything else, which is no words for a toast: the page of HTML of a proxy, JSON of
+ * another shape, a text of several lines or a long one, nothing, or what has another type. The status says what there is then.
+ */
+export function plainTextOf(body: string, type: string): string {
+  const text = body.trim();
+  if (!/^text\/plain\s*(;|$)/i.test(type.trim()) || text === "" || text.length > SHORT_TEXT || /[\r\n]/.test(text) || text.startsWith("<")) return "";
+  try {
+    // JSON, which no person is meant to read, whatever it is labelled.
+    JSON.parse(text);
+    return "";
+  } catch {
+    return text;
+  }
 }
 
-/** The error of an answer that refused: its message in the language of the page where there are words for its code. */
+/** The message of the body of an answer that is an error, in English, as the application or a proxy wrote it; empty where it said none. */
+export function errorText(body: string, type = "text/plain"): string {
+  return refusalOf(body)?.message ?? plainTextOf(body, type);
+}
+
+/**
+ * The error of an answer that refused: its message in the language of the page where there are words for its code. An answer that
+ * is not the JSON of the application is said by its own words only where it has a short line of them (see plainTextOf), and else by
+ * its status, in the language of the page: what a proxy in front of the application answers is its own page.
+ */
 export async function refused(response: Response): Promise<ApiError> {
-  const refusal = refusalOf(await response.text());
-  return new ApiError(refusalText(refusal) || t("failed"), response.status, refusal.code, refusal.params);
+  // A body that the connection cut short says nothing, and the status says what there is.
+  const body = await response.text().catch(() => "");
+  const refusal = refusalOf(body);
+  const said = refusal ? refusalText(refusal) : plainTextOf(body, response.headers.get("Content-Type") ?? "");
+  return new ApiError(said || tf("failedStatus", { status: response.status }), response.status, refusal?.code, refusal?.params);
 }
 
 /** What went wrong, as the page says it. */
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Sends a request and answers the response of the application where it took it. Where it did not, the error says why in the
+ * language of the page: there is no answer, as the browser says in words of its own that differ from one to the next ("Failed to
+ * fetch", "Load failed"), with the status 0; or the answer refused, with what `failureOf` reads from it.
+ */
+export async function fetchOk(url: string, init: RequestInit): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch {
+    throw new ApiError(t("connectionLost"), 0);
+  }
+  if (!response.ok) throw await failureOf(response);
+  return response;
 }
 
 export async function api(path: string, opts?: RequestInit): Promise<any> {
@@ -559,10 +654,24 @@ export async function api(path: string, opts?: RequestInit): Promise<any> {
     headers: { "Content-Type": "application/json", ...((opts && opts.headers) || {}) },
     credentials: "same-origin",
   };
-  const r = await fetch(scopedPath(path, (init.method || "GET").toUpperCase(), state.environment), init);
-  if (!r.ok) throw await failureOf(r);
+  const r = await fetchOk(scopedPath(path, (init.method || "GET").toUpperCase(), state.environment), init);
   if (r.status === 204) return null;
-  return r.json();
+  try {
+    return await r.json();
+  } catch (error) {
+    // A page that is no JSON, as that of a sign-in that a proxy shows in place of the answer, or a connection that broke while
+    // the answer arrived: the SyntaxError or the TypeError of the browser is nothing for a person to read.
+    const page = error instanceof SyntaxError;
+    throw new ApiError(t(page ? "answerUnreadable" : "connectionLost"), page ? r.status : 0);
+  }
+}
+
+/**
+ * Takes away the snack bars whose action is about the environment that is shown (`snack` with `ofEnvironment`), which would act
+ * on the one that is shown next.
+ */
+export function dismissEnvironmentSnacks(): void {
+  for (const bar of document.getElementById("snacks")?.querySelectorAll(".snack[data-environment]") ?? []) bar.remove();
 }
 
 /**
@@ -623,12 +732,15 @@ const KEPT_SNACKS = 3;
 
 // The snackbar of the page. One that stays does so until the person dismisses it, with a button of its own, or takes its
 // action; the others go by themselves, and one that says what one of them that is shown says takes its place, so that the
-// many tasks of one action, such as links, do not fill the window.
-export function snack(msg: string, action?: string, onclick?: () => void, stays = false): void {
+// many tasks of one action, such as links, do not fill the window. One whose action is about the environment that is shown
+// (`ofEnvironment`), which undoes what was done there, is not taken away so: two that read the same undo two things. What it
+// answers takes the snack bar away, for a page that has a newer one to say in its place (the last mark of the notices is the
+// one that can be undone).
+export function snack(msg: string, action?: string, onclick?: () => void, stays = false, ofEnvironment = false): () => void {
   const box = document.getElementById("snacks");
-  if (!box) return;
+  if (!box) return () => {};
   if (!stays) {
-    for (const shown of box.querySelectorAll(".snack:not([data-stays])")) {
+    for (const shown of box.querySelectorAll(".snack:not([data-stays]):not([data-environment])")) {
       if (shown.querySelector("span")?.textContent === msg) shown.remove();
     }
   }
@@ -655,6 +767,7 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
       d.remove();
     }
   };
+  if (ofEnvironment) d.dataset.environment = "";
   if (stays) {
     d.dataset.stays = "";
     const close = document.createElement("button");
@@ -672,6 +785,7 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
   } else {
     window.setTimeout(dismiss, action ? 8000 : 4000);
   }
+  return dismiss;
 }
 
 // Dismisses the confirm dialog that is open.

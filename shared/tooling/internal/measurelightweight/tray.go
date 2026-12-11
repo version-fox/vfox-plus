@@ -17,10 +17,10 @@ package measurelightweight
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/measure"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/trayhost"
 )
@@ -56,7 +56,7 @@ const (
 //
 // The measurement is not driven through the automation plugin, which draws more of the window
 // and with it grows the glyph atlas of the toolkit by 16 MB in some runs and not in others.
-func measureTray(argv []string, fixturesDir, fakeVfox string, settle time.Duration) error {
+func measureTray(steps *interrupt.Cleanups, argv []string, fixturesDir, fakeVfox string, settle time.Duration) error {
 	settle = min(settle, maxSettle)
 	// There has to be a session bus, and no host on it, or the first run would show an icon too:
 	// that is found out before the first run is spent on it.
@@ -66,7 +66,7 @@ func measureTray(argv []string, fixturesDir, fakeVfox string, settle time.Durati
 	}
 	_ = probe.Close()
 	time.Sleep(hostRelease)
-	withoutIcon, err := closedWindow(argv, fixturesDir, fakeVfox, settle, nil)
+	withoutIcon, err := closedWindow(steps, argv, fixturesDir, fakeVfox, settle, nil)
 	if err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func measureTray(argv []string, fixturesDir, fakeVfox string, settle time.Durati
 		return err
 	}
 	defer func() { _ = host.Close() }()
-	withIcon, err := closedWindow(argv, fixturesDir, fakeVfox, settle, host)
+	withIcon, err := closedWindow(steps, argv, fixturesDir, fakeVfox, settle, host)
 	if err != nil {
 		return err
 	}
@@ -97,34 +97,23 @@ func startHost() (*trayhost.Host, error) {
 // closedWindow runs the application with other devices and the lightweight mode on, closes its
 // window when it has loaded, waits for the icon to come into the tray when there is a host, and
 // returns what it occupies when it has settled.
-func closedWindow(argv []string, fixturesDir, fakeVfox string, settle time.Duration, host *trayhost.Host) (measure.Usage, error) {
-	homeDir, err := os.MkdirTemp("", "vfox-plus-measure-tray-")
+func closedWindow(steps *interrupt.Cleanups, argv []string, fixturesDir, fakeVfox string, settle time.Duration, host *trayhost.Host) (measure.Usage, error) {
+	app, linkFile, end, err := startInAHome(steps, "vfox-plus-measure-tray-", argv, fixturesDir, fakeVfox)
 	if err != nil {
 		return measure.Usage{}, err
 	}
-	defer func() { _ = os.RemoveAll(homeDir) }()
-	env, linkFile, err := measureEnv(homeDir, fixturesDir, fakeVfox)
-	if err != nil {
-		return measure.Usage{}, err
-	}
-	app, err := startApplication(argv, env)
-	if err != nil {
-		return measure.Usage{}, err
-	}
+	defer end()
 	if _, err := waitForLink(linkFile, app.done, 60*time.Second); err != nil {
-		app.stop()
 		return measure.Usage{}, err
 	}
 	time.Sleep(loadWait)
 	if err := app.command.Process.Signal(closeSignal); err != nil {
-		app.stop()
 		return measure.Usage{}, fmt.Errorf("cannot ask the application to close its window: %w", err)
 	}
 	if host != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), iconWait)
 		defer cancel()
 		if _, err := host.NextItem(ctx); err != nil {
-			app.stop()
 			return measure.Usage{}, fmt.Errorf("the window is closed and the application made no icon in the tray (is there a host of the tray icons on the desktop?): %w", err)
 		}
 	}
@@ -135,7 +124,7 @@ func closedWindow(argv []string, fixturesDir, fakeVfox string, settle time.Durat
 	default:
 	}
 	usage := measure.UsageOf(app.command.Process.Pid)
-	app.stop()
+	end()
 	if host != nil {
 		// The icon of this run is gone with its application, and the next one starts clean.
 		time.Sleep(hostRelease)

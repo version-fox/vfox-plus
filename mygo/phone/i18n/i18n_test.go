@@ -15,61 +15,155 @@
 package i18n
 
 import (
-	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"maps"
-	"reflect"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
-	"github.com/version-fox/vfox-plus/mygo/assets"
+	core "github.com/version-fox/vfox-plus/mygo/core/i18n"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 )
 
-// sortedKeys returns the keys of a catalog in sorted order.
-func sortedKeys(catalog map[string]string) []string {
-	return slices.Sorted(maps.Keys(catalog))
-}
-
-func TestTheTwoLanguagesHaveTheSameKeys(t *testing.T) {
-	if en, zh := Keys(English), Keys(Chinese); !reflect.DeepEqual(en, zh) {
-		t.Fatalf("the keys differ: English has %d, Chinese has %d", len(en), len(zh))
+// The phone reads the catalogues of shared/i18n, which the desktop reads, and no other: the copies compiled into
+// the app have the messages of those files, every one of them. A copy that is not the file of the repository, as
+// one that `vfxtool prepare` did not collect again after a change, fails here.
+func TestTheMessagesAreThoseOfTheSharedCatalogues(t *testing.T) {
+	for _, lang := range []Language{English, Chinese} {
+		t.Run(string(lang), func(t *testing.T) {
+			content, err := os.ReadFile(filepath.Join(testsupport.SharedDir(), "i18n", "app_"+string(lang)+".arb")) //nolint:gosec // A catalogue of the repository.
+			if err != nil {
+				t.Fatal(err)
+			}
+			shared, err := core.ParseMessages(content)
+			if err != nil {
+				t.Fatal(err)
+			}
+			read := catalogueOf(lang).messages
+			if !maps.Equal(read, shared) {
+				t.Fatalf("the phone reads %d messages, shared/i18n has %d, and they differ: run vfxtool prepare --root mygo",
+					len(read), len(shared))
+			}
+			if len(read) < 600 {
+				t.Fatalf("only %d messages", len(read))
+			}
+		})
 	}
 }
 
-func TestTheWebCatalogsKeepTheWebKeys(t *testing.T) {
-	// The catalogs taken from the web have 170 keys each; the phone's own messages
-	// are in phone.go and are not among them.
-	if len(english) != 170 || len(chinese) != 170 {
-		t.Fatalf("the web catalogs have %d and %d keys, want 170 each", len(english), len(chinese))
-	}
-	if !reflect.DeepEqual(sortedKeys(english), sortedKeys(chinese)) {
-		t.Fatal("the web catalogs have different keys")
-	}
-	for key := range phoneEnglish {
-		if _, ok := english[key]; ok {
-			t.Errorf("the phone message %q is also a web key", key)
+// What the phone says is what the catalogues say: every message of shared/i18n without arguments, in both
+// languages, as it is written there, the messages of the desktop among them. A text that the phone kept apart
+// would stay wrong where the catalogue is corrected.
+func TestThePhoneSaysTheMessagesOfTheSharedCatalogues(t *testing.T) {
+	for _, lang := range []Language{English, Chinese} {
+		content, err := os.ReadFile(filepath.Join(testsupport.SharedDir(), "i18n", "app_"+string(lang)+".arb")) //nolint:gosec // A catalogue of the repository.
+		if err != nil {
+			t.Fatal(err)
+		}
+		shared, err := core.ParseMessages(content)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := 0
+		for _, key := range slices.Sorted(maps.Keys(shared)) {
+			text, _ := shared[key].(string)
+			if strings.ContainsAny(text, "{}'#") {
+				continue
+			}
+			said++
+			if got := TextIn(lang, key); got != text {
+				t.Errorf("%s: the phone says %q for %s, the catalogue %q", lang, got, key, text)
+			}
+		}
+		if said < 500 {
+			t.Errorf("%s: only %d messages without arguments", lang, said)
 		}
 	}
 }
 
-func TestThePhoneCatalogsHaveTheSameKeys(t *testing.T) {
-	if !reflect.DeepEqual(sortedKeys(phoneEnglish), sortedKeys(phoneChinese)) {
-		t.Fatal("the phone catalogs have different keys")
+func TestTextAnswersInTheCurrentLanguage(t *testing.T) {
+	t.Cleanup(func() { SetLanguage(English) })
+	SetLanguage(English)
+	if got := Text("navOverview"); got != "Overview" {
+		t.Errorf("Text(navOverview) in English = %q, want Overview", got)
+	}
+	SetLanguage(Chinese)
+	if got := Text("navOverview"); got != "总览" {
+		t.Errorf("Text(navOverview) in Chinese = %q, want 总览", got)
+	}
+	if Current() != Chinese {
+		t.Errorf("Current() = %q, want %q", Current(), Chinese)
 	}
 }
 
-func TestNoChineseMessageIsBlank(t *testing.T) {
-	for key, text := range chinese {
-		if text == "" {
-			t.Errorf("the Chinese message %q is blank", key)
+// The arguments of a message are names and values in turns, as the desktop gives them; a number is written the
+// way of the language and chooses the case of a plural, and a text is put as it is.
+func TestTheArgumentsOfAMessageArePutInTheWayOfTheLanguage(t *testing.T) {
+	for _, tc := range []struct {
+		lang Language
+		key  string
+		args []any
+		want string
+	}{
+		{English, "tasksDockRunning", []any{"count", 2}, "2 more running"},
+		{Chinese, "tasksDockRunning", []any{"count", 2}, "另有 2 个运行中"},
+		{English, "projectsTools", []any{"count", 1}, "1 tool"},
+		{English, "projectsTools", []any{"count", 3}, "3 tools"},
+		{English, "projectsTools", []any{"count", 1234}, "1,234 tools"},
+		{Chinese, "projectsTools", []any{"count", 1}, "1 个工具"},
+		{English, "phoneVersionCount", []any{"count", 1}, "1 version"},
+		{English, "phoneVersionCount", []any{"count", 24}, "24 versions"},
+		{English, "webPortConfirmTitle", []any{"port", "9000"}, "Use port 9000?"},
+		{English, "phonePairOtherComputer", []any{"address", "{x} $1 'a'"},
+			"This is not the computer that this phone is paired with ({x} $1 'a'). Pairing replaces that one."},
+	} {
+		if got := TextIn(tc.lang, tc.key, tc.args...); got != tc.want {
+			t.Errorf("TextIn(%s, %s, %v) = %q, want %q", tc.lang, tc.key, tc.args, got, tc.want)
 		}
 	}
 }
 
-func TestNoEnglishMessageIsBlank(t *testing.T) {
-	for key, text := range english {
-		if text == "" {
-			t.Errorf("the English message %q is blank", key)
-		}
+func TestSetLanguageRefusesALanguageTheAppDoesNotHave(t *testing.T) {
+	t.Cleanup(func() { SetLanguage(English) })
+	SetLanguage(Chinese)
+	SetLanguage(Language("fr"))
+	if Current() != English {
+		t.Errorf("Current() after an unknown language = %q, want %q", Current(), English)
+	}
+	if got := TextIn(Language("fr"), "navOverview"); got != "Overview" {
+		t.Errorf("TextIn in a language that the app does not have = %q, want the English Overview", got)
+	}
+}
+
+func TestAMessageThatChineseLacksIsSaidInEnglish(t *testing.T) {
+	chinese := catalogueOf(Chinese).messages
+	const key = "phoneNoTasks"
+	saved := chinese[key]
+	delete(chinese, key)
+	t.Cleanup(func() { chinese[key] = saved })
+	if got := TextIn(Chinese, key); got != "No tasks yet." {
+		t.Errorf("TextIn(Chinese, %s) without a Chinese message = %q, want the English one", key, got)
+	}
+	if slices.Contains(Missing(), key) {
+		t.Errorf("%s, which English has, is listed as missing", key)
+	}
+}
+
+func TestAKeyThatNoCatalogueHasIsSaidAsItIsAndListed(t *testing.T) {
+	if got := TextIn(Chinese, "noSuchKeyOfTheTests"); got != "noSuchKeyOfTheTests" {
+		t.Errorf("TextIn for a key that no catalogue has = %q, want the key", got)
+	}
+	if !slices.Contains(Missing(), "noSuchKeyOfTheTests") {
+		t.Errorf("Missing() = %q lacks the key that no catalogue has", Missing())
+	}
+	if Has(English, "noSuchKeyOfTheTests") || !Has(Chinese, "phoneNoTasks") {
+		t.Error("Has does not say which keys the catalogues have")
 	}
 }
 
@@ -98,74 +192,120 @@ func TestResolveFollowsThePreference(t *testing.T) {
 	}
 }
 
-func TestTextAnswersInTheCurrentLanguage(t *testing.T) {
-	t.Cleanup(func() { SetLanguage(English) })
-	SetLanguage(English)
-	if got := Text("home"); got != "Home" {
-		t.Errorf("Text(home) in English = %q, want Home", got)
-	}
-	SetLanguage(Chinese)
-	if got, want := Text("home"), chinese["home"]; got != want {
-		t.Errorf("Text(home) in Chinese = %q, want %q", got, want)
-	}
-	if Current() != Chinese {
-		t.Errorf("Current() = %q, want %q", Current(), Chinese)
-	}
-}
-
-func TestSetLanguageRefusesALanguageTheAppDoesNotHave(t *testing.T) {
-	t.Cleanup(func() { SetLanguage(English) })
-	SetLanguage(Chinese)
-	SetLanguage(Language("fr"))
-	if Current() != English {
-		t.Errorf("Current() after an unknown language = %q, want %q", Current(), English)
-	}
-}
-
-func TestMissingChineseMessageFallsBackToEnglish(t *testing.T) {
-	saved := catalogs[Chinese]
-	t.Cleanup(func() { catalogs[Chinese] = saved })
-	catalogs[Chinese] = map[string]string{}
-	if got := TextIn(Chinese, "home"); got != "Home" {
-		t.Errorf("TextIn(Chinese, home) without a Chinese message = %q, want the English Home", got)
-	}
-}
-
-func TestUnknownKeyIsReturnedAsItIs(t *testing.T) {
-	if got := TextIn(English, "noSuchKey"); got != "noSuchKey" {
-		t.Errorf("TextIn for an unknown key = %q, want the key", got)
-	}
-}
-
-func TestPhoneMessagesAreInBothLanguages(t *testing.T) {
-	for _, key := range []string{"appName", "back", "connect", "pairLead", "pairLinkHint", "pairLinkLabel", "phonePending"} {
-		if TextIn(English, key) == key || TextIn(Chinese, key) == key {
-			t.Errorf("the phone message %q is missing in a language", key)
+// TestTheCodeAsksForMessagesThatTheCataloguesHave reads the code of the phone app with the parser, and checks every
+// call of Text and TextIn whose key is written as a literal, and of the functions of the screens that say a message
+// with Text (tr, msg and once, and a sayer that is called say): the catalogues have the key, and where the names of
+// the arguments are literals too, they are the names that the message has, all of them and no other. A key that
+// the catalogues lack would show as its name, and an argument that the call leaves out would show as {name}.
+// Keys and arguments computed at run time are not checked here: the tests of the screens fail on a key that is
+// missing (Missing).
+func TestTheCodeAsksForMessagesThatTheCataloguesHave(t *testing.T) {
+	root := ".."
+	checked := 0
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
+		if entry.IsDir() {
+			switch entry.Name() {
+			case "i18n", "dist", ".mygo", "resources", "testdata":
+				if path != root {
+					return filepath.SkipDir
+				}
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			return err
+		}
+		screens := file.Name.Name == "screens"
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			keyArg := -1
+			switch fun := call.Fun.(type) {
+			case *ast.SelectorExpr:
+				if pkg, ok := fun.X.(*ast.Ident); !ok || pkg.Name != "i18n" {
+					return true
+				}
+				switch fun.Sel.Name {
+				case "Text":
+					keyArg = 0
+				case "TextIn":
+					keyArg = 1
+				}
+			case *ast.Ident:
+				switch fun.Name {
+				case "tr", "msg", "once", "say":
+					if screens {
+						keyArg = 0
+					}
+				}
+			}
+			if keyArg < 0 || len(call.Args) <= keyArg {
+				return true
+			}
+			key, ok := stringLiteral(call.Args[keyArg])
+			if !ok {
+				return true
+			}
+			checked++
+			if !Has(English, key) {
+				t.Errorf("%s: the key %q is not in the catalogues", path, key)
+				return true
+			}
+			given, literal := argumentNames(call.Args[keyArg+1:], call.Ellipsis.IsValid())
+			if !literal {
+				return true
+			}
+			names, _ := arguments(English, key)
+			slices.Sort(names)
+			names = slices.Compact(names)
+			if !slices.Equal(given, names) {
+				t.Errorf("%s: %q is given the arguments %v, its message has %v", path, key, given, names)
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked < 500 {
+		t.Fatalf("only %d message keys were found in the code: the scan is looking in the wrong place", checked)
 	}
 }
 
-// The phone refuses a version that is a path as the desktop does (core.IsPath), and says what the
-// desktop says: the message of that check is the one of the catalogs of the desktop, word for word,
-// in both languages. The catalogs are the ones that `vfxtool prepare` collects.
-func TestTheMessageOfAVersionNameThatIsRefusedIsTheDesktops(t *testing.T) {
-	for lang, file := range map[Language]string{English: "i18n/app_en.arb", Chinese: "i18n/app_zh.arb"} {
-		t.Run(string(lang), func(t *testing.T) {
-			data, err := assets.Files.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var catalog map[string]json.RawMessage
-			if err := json.Unmarshal(data, &catalog); err != nil {
-				t.Fatalf("%s: %v", file, err)
-			}
-			var want string
-			if err := json.Unmarshal(catalog["installNameInvalid"], &want); err != nil || want == "" {
-				t.Fatalf("%s has no installNameInvalid: %v", file, err)
-			}
-			if got := TextIn(lang, "nameInvalid"); got != want {
-				t.Errorf("the phone says %q, the desktop says %q", got, want)
-			}
-		})
+// stringLiteral returns the value of a string literal.
+func stringLiteral(expr ast.Expr) (string, bool) {
+	lit, ok := expr.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
 	}
+	value, err := strconv.Unquote(lit.Value)
+	return value, err == nil
+}
+
+// argumentNames returns the names of the arguments of a call, sorted, which come in turns with their values; it
+// is false when a name is not a literal, or the arguments are a slice spread into the call.
+func argumentNames(pairs []ast.Expr, spread bool) ([]string, bool) {
+	if spread || len(pairs)%2 != 0 {
+		return nil, false
+	}
+	var names []string
+	for i := 0; i < len(pairs); i += 2 {
+		name, ok := stringLiteral(pairs[i])
+		if !ok {
+			return nil, false
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return slices.Compact(names), true
 }

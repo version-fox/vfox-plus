@@ -30,7 +30,8 @@ func fakeRepo(t *testing.T) *session {
 	t.Helper()
 	repo := t.TempDir()
 	for path, content := range map[string]string{
-		"shared/sandbox/base.Dockerfile":  "FROM ubuntu\n",
+		"shared/sandbox/base.Dockerfile":  "FROM scratch AS vfox\nADD --checksum=sha256:${VFOX_SHA256} https://example.com/vfox.tar.gz /vfox.tar.gz\nFROM ubuntu\n",
+		"shared/scripts/test-mygo.sh":     "#!/bin/sh\necho test\n",
 		"shared/sandbox/gnome.Dockerfile": "FROM ubuntu\nRUN install gnome-shell\n",
 		"shared/tooling/go.mod":           "module tooling\n",
 		"mygo/sandbox/Dockerfile":         "FROM base\n",

@@ -64,8 +64,16 @@ const (
 	// that its user may not read.
 	readScript = encode + `[ -f "$1" ] || exit 3; [ -r "$1" ] || exit 4; vfox_plus_encode head -c "$2" -- "$1"`
 	// appendScript adds its input to the end of the file $1, which it makes with
-	// its directories where they are missing, for the user only.
-	appendScript = `umask 077; d=$(dirname -- "$1") && mkdir -p -- "$d" && cat >>"$1"`
+	// its directories where they are missing, for the user only. Where the write
+	// fails, as on a full disk, it may have written a part of the input: the file
+	// is cut back to the size that it had, or removed where the script made it, so
+	// that no half of a line is left in a startup file. dd cuts a file where it is
+	// told to seek, on every system, which truncate does not; a size that cannot be
+	// told, of a file that cannot be read, leaves the file to the writer.
+	appendScript = `umask 077; d=$(dirname -- "$1") && mkdir -p -- "$d" || exit; ` +
+		`if [ -e "$1" ]; then made=; size=$(wc -c 2>/dev/null <"$1"); elif [ -L "$1" ]; then made=; size=0; else made=yes; size=0; fi; ` +
+		`cat >>"$1" && exit 0; status=$?; ` +
+		`if [ -n "$made" ]; then rm -f -- "$1"; elif [ -n "$size" ]; then dd if=/dev/null of="$1" bs=1 seek=$(($size)) 2>/dev/null; fi; exit "$status"`
 )
 
 // The most that Tree reads, in base64 and unpacked: a plugin is code.
@@ -108,9 +116,16 @@ func (f remoteFiles) ReadFile(name string, limit int64) ([]byte, error) {
 	return content, nil
 }
 
-// Tree implements core.Files: the entries are read at once.
+// Tree implements core.Files: the entries are read at once, and the command that
+// reads them is ended once it has written more than maxArchive bytes, which are
+// not kept.
 func (f remoteFiles) Tree(directory string, entries ...string) (fs.FS, error) {
-	output, err := f.run(treeScript, nil, append([]string{directory}, entries...)...)
+	ctx, cancel := context.WithTimeout(context.Background(), f.runner.transport.limit())
+	defer cancel()
+	output, err := f.runner.runAtMost(ctx, "sh", append([]string{"-c", treeScript, wrapperName, directory}, entries...), core.ProcessOptions{}, maxArchive)
+	if errors.Is(err, errTooMuchOutput) {
+		return nil, fmt.Errorf("%s is too large", directory)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -120,9 +135,6 @@ func (f remoteFiles) Tree(directory string, entries ...string) (fs.FS, error) {
 		return nil, &fs.PathError{Op: "open", Path: directory, Err: fs.ErrNotExist}
 	default:
 		return nil, scriptError("reading "+directory, output)
-	}
-	if len(output.Stdout) > maxArchive {
-		return nil, fmt.Errorf("%s is too large", directory)
 	}
 	content, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(output.Stdout), ""))
 	if err != nil {

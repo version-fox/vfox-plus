@@ -76,6 +76,7 @@ func loadCases(t *testing.T) (string, []fixtureCase) {
 					Command: c.Command,
 					Expect: map[string]interface{}{
 						"directory": directory,
+						"vfox":      manifest.Vfox,
 						"case":      c.Name,
 						"check":     check,
 						"expected":  expected,
@@ -125,7 +126,8 @@ func TestParsersMatchTheFixtures(t *testing.T) {
 		case "version":
 			actual = vfox.ParseVfoxVersion(stdout)
 		case "current":
-			actual = currentToJSON(vfox.ParseCurrent(stdout))
+			// The vfox of the capture decides whether its versions have a v put before them.
+			actual = currentToJSON(vfox.ParseCurrentOf(c.Expect["vfox"].(string), stdout))
 		case "list":
 			actual = treeToJSON(vfox.ParseInstalledTree(stdout))
 		case "search":

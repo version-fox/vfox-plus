@@ -313,7 +313,35 @@ The wrapper, a script of one line that never changes:
 4. replaces itself with the program, which reads the rest of the input when there is one. Where
    `setsid` is there and the process does not lead a group of processes already, it goes through
    `setsid`, so that the program leads a session and a group of its own, which holds everything
-   that it starts.
+   that it starts;
+5. for the vfox of a task, that program is a shell, `sh -c '<holder>' vfox-plus <vfox> <argument>…`
+   with the `sh` of the environment as it was before its variables were changed, which holds the
+   locks of the data directories of vfox inside, as the task queue takes those of the computer
+   (see [Settings and tasks](#settings-and-tasks)), where the environment has `flock` (that of
+   util-linux or of BusyBox; macOS has none). Those are the folder of vfox in the home
+   (`~/.version-fox` where it is there, else `~/.vfox`), `VFOX_HOME` and the folder that `vfox
+   config storage.sdkPath` says, each once and only where it is there, in the order of what they
+   are, their inode and then their device, as on the computer. The shell first locks, for each, the
+   folder itself with `flock`, and the file `.vfox-plus.lock` inside the folders of vfox, never
+   inside that of `storage.sdkPath`; then, in the same order, the file beside a folder,
+   `<folder>.vfox-plus.lock`: that of `storage.sdkPath`, which other machines that share it see, and
+   that of a folder that could not be locked itself. A file that is missing is made as writable as
+   the folder that it locks, one that may only be read is locked open for reading, and one that
+   cannot be made or locked is done without. A folder that cannot be locked at all is said on a line
+   `vfox-plus-unlocked <folder>`, which the task shows in its log, and once the shell holds the
+   locks it says `vfox-plus-locked`; neither line is output. A task that is cancelled before that
+   line ends without a start, as one that waits on the computer, and a shell whose output was
+   closed while it waited, as a lost SSH connection closes it, ends as it writes the line, without
+   running anything. Only the loss of the connection closes it: an application that is killed
+   leaves its `ssh` running, with its connection, and `docker exec` keeps the output of a command
+   open after its client has ended, so that a task that was waiting on such a host or in such a
+   container then runs once the locks are free, as one that is running goes on to its end. The
+   shell then runs vfox as its child, for which it closes the descriptors of the locks, so that
+   they are released once vfox has ended, whatever vfox leaves running, such as a daemon that a
+   plugin starts. It waits for vfox also while the command is asked to end, so that the locks are
+   held while vfox cleans up, and writes nothing of its own to the standard error of the command
+   meanwhile, such as `Terminated` of a vfox that a signal ended. Where it takes no lock, it
+   replaces itself with vfox.
 
 So the arguments reach vfox as they are. What comes before the line of the wrapper is of `wsl.exe`,
 `docker` or ssh, such as a warning, and is dropped. Without that line, the program that reaches in
@@ -324,7 +352,9 @@ command ends it inside the environment with everything that it started, since ne
 a second command of the same kind (over ssh, another connection) sends `SIGTERM` to the group
 that the program leads, or, where it leads none, to it and to the processes that it started, as
 `ps` lists them, and sends `SIGKILL` to what still runs five seconds later. The task ends once
-they have, so that the next one does not start beside what the cancelled one left. The program that reaches in is ended
+they have, so that the next one does not start beside what the cancelled one left. A task that waits
+for a lock inside is ended the same way: it waits in a `flock` that the shell of step 5 started, so
+nothing is left there to run vfox once the lock is free. The program that reaches in is ended
 too if the command still runs 10 seconds later, and a command that cannot be asked, as where
 the environment cannot be reached any more, is waited for 10 seconds at most.
 
@@ -334,7 +364,8 @@ Besides running vfox, the application asks whether a folder exists, reads the fi
 plugin (its own profile and its Lua) and copies in the plugin files that vfox is to add:
 `core.Files`. In an environment, shell scripts do this, and their arguments are never part of them. A
 folder is read as a tar archive in base64, of at most 32 MiB and 2000 files, without the files in
-which macOS keeps attributes (`COPYFILE_DISABLE=1`). What a script reads is printed in base64
+which macOS keeps attributes (`COPYFILE_DISABLE=1`); the script that packs a larger one is ended once
+it has written 32 MiB, which are dropped, rather than read to its end. What a script reads is printed in base64
 by a function that returns the exit code of the program that read it, which a pipe into `base64`
 would lose: a file that its user may not read is a permission error, as on the computer, and
 a folder that `tar` cannot read completely is an error, and neither is empty. A copy is written into a
@@ -355,7 +386,7 @@ Besides `unknown` and `checking`, the state of vfox in an environment is one of:
 | `ready` | vfox 1.1.0 or newer works | everything |
 | `outdated` | vfox is older than 1.1.0, on the computer too | reading only: the client refuses every change, and the commands that the old vfox does not know, with `vfox.OutdatedError` |
 | `stopped` | the environment does not run, or an SSH host is not connected | *Start*, or *Connect*, which only a person asks for |
-| `notFound` | there is no vfox in the environment | to try again, and the path of vfox in the settings |
+| `notFound` | there is no vfox in the environment | to try again, to install vfox where the computer can, and the path of vfox, which the settings of the computer set |
 | `broken` | the environment cannot be reached, or vfox does not work | the reason, and to try again |
 
 A new discovery connects anew to an environment that started, stopped or was made again, and checks
@@ -372,8 +403,27 @@ An SSH host suggests no folders of projects, and its shells start as login shell
   entry. A variable that a plugin profile lists is set in the environment that is shown. The theme, the
   language, the update mirror and the choices of what the searches list are of the application.
 - Tasks run one at a time in each environment, and side by side in different environments, since each
-  has a data directory of its own. Across processes, each environment has a lock next to the
-  settings: `tasks.lock` for the computer, `tasks-<hash>.lock` for another.
+  has a data directory of its own. Across processes, every task holds a lock of each data directory of
+  vfox that its command may change (the folder of vfox in the home, `VFOX_HOME` and that of
+  `storage.sdkPath`; see [the architecture](architecture.md#the-window-and-the-lightweight-mode) for
+  what is locked), so that whatever shares a data directory takes turns on it: the
+  applications of two users or of two settings folders, and an environment that is the computer seen
+  another way, such as an SSH host that is this computer, or a container that mounts its `~/.vfox`. A
+  task of the computer takes them before it starts vfox (see
+  [the architecture](architecture.md#the-window-and-the-lightweight-mode)), and one of another
+  environment inside, in the [wrapper](#running-commands), with `flock`. Every task holds the lock of
+  its environment next to the settings as well, `tasks.lock` for the computer and `tasks-<hash>.lock`
+  for another, which is all that a vfox+ from before the locks of the data directories takes: a task
+  of the computer takes it after the locks of the data directories, and one of another environment
+  before them. An environment without `flock`, such as a host of macOS, has that lock only, which
+  holds for one settings folder: there, a task waits for no task of another settings folder, nor of
+  the computer, that changes the same data directory. A lock holds within one system: a folder that
+  two systems share through a file share, such as a drive of Windows that a distribution of WSL
+  mounts, or a folder of macOS or Windows that a container of Docker Desktop mounts, is not locked
+  between them. Two machines that share a folder over a network file system such as NFS wait for
+  each other by the lock files, which its server holds: those inside the folders of vfox, and that
+  beside the folder of `storage.sdkPath`, where the folder that holds it is shared too (see
+  [the architecture](architecture.md#the-window-and-the-lightweight-mode)).
 - A task names its environment, and the lists of tasks show those of all.
 
 ## Tests
@@ -388,14 +438,15 @@ another, with a key that ssh asks to add to the agent before a password and, but
 key that it adds there; the askpass helper is tested without ssh as well. On Windows, CI signs in
 with the ssh of Git too, and on one runner with the OpenSSH 8.1 of Windows that
 [`mygo/versions.env`](../../../mygo/versions.env) pins, the oldest that asks. Three
-integration tests run the real vfox in real environments, where it adds a plugin, installs a version,
-uses it in a project of the computer and is cancelled, as is a command whose processes ignore the
-signal:
+integration tests run the real vfox in real environments, where it adds a plugin, installs a version
+and uses it in a project of the computer, holding the locks of the data directories there as a task
+does, and is cancelled, as is a command whose processes ignore the signal:
 
 - with Docker, on Linux:
   `VFOX_PLUS_TEST_DOCKER_VFOX=<vfox 1.1.0 for Linux> go test -run TestDevelopmentContainersOfDocker -v ./core/env/`.
-  It makes a container of each image of `VFOX_PLUS_TEST_DOCKER_IMAGES`, labelled
-  `dev.vfox.vfox-plus.test`, and removes it.
+  It makes a container of each image of `VFOX_PLUS_TEST_DOCKER_IMAGES` (by default `ALPINE_IMAGE` and
+  `DEBIAN_IMAGE` of `mygo/versions.env`, which CI tests with), labelled `dev.vfox.vfox-plus.test`, and
+  removes it.
 - with WSL, on Windows:
   `VFOX_PLUS_TEST_WSL_DISTRIBUTION=<name> go test -run TestDistributionsOfWSL -v ./core/env/`, for a
   distribution made for the test, with vfox at `/usr/local/bin/vfox`, which the test terminates.

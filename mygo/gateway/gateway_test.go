@@ -74,13 +74,13 @@ func TestThePairingLinkOfABrowserWorksOnceAndExpires(t *testing.T) {
 	first := unpaired(t, server)
 	token := g.NewToken()
 
-	response := first.send(http.MethodGet, pairingPath+token, nil, nil)
+	response := first.open(pairingPath+token, nil)
 	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/" {
 		t.Fatalf("a gateway that is paired with nothing takes the browser to its page, got %d to %q", response.StatusCode, response.Header.Get("Location"))
 	}
 	var cookie *http.Cookie
 	for _, c := range response.Cookies() {
-		if c.Name == cookieName {
+		if c.Name == g.cookieName() {
 			cookie = c
 		}
 	}
@@ -90,22 +90,32 @@ func TestThePairingLinkOfABrowserWorksOnceAndExpires(t *testing.T) {
 	if cookie.Name == instanceCookie {
 		t.Error("the gateway uses the cookie of the instances, which a host shares between its ports")
 	}
+	// A link that was used, by its page and by its button.
 	if status, _ := unpaired(t, server).get(pairingPath + token); status != http.StatusForbidden {
-		t.Errorf("a link used twice answers %d, want 403", status)
+		t.Errorf("the page of a link used twice answers %d, want 403", status)
+	}
+	if response, _ := unpaired(t, server).post(pairingPath+token, url.Values{}); response.StatusCode != http.StatusForbidden || len(response.Cookies()) != 0 {
+		t.Errorf("a link used twice answers %d with %v, want 403 and no cookie", response.StatusCode, response.Cookies())
 	}
 	// A link works for five minutes, to the second.
 	last, expired := g.NewToken(), g.NewToken()
 	moment.advance(DefaultTokenTTL - time.Second)
-	if status, _ := unpaired(t, server).get(pairingPath + last); status != http.StatusSeeOther {
-		t.Errorf("a link a second before it expires answers %d, want 303", status)
+	if response := unpaired(t, server).open(pairingPath+last, nil); response.StatusCode != http.StatusSeeOther {
+		t.Errorf("a link a second before it expires answers %d, want 303", response.StatusCode)
 	}
 	moment.advance(2 * time.Second)
 	if status, _ := unpaired(t, server).get(pairingPath + expired); status != http.StatusForbidden {
-		t.Errorf("an expired link answers %d, want 403", status)
+		t.Errorf("the page of an expired link answers %d, want 403", status)
+	}
+	if response, _ := unpaired(t, server).post(pairingPath+expired, url.Values{}); response.StatusCode != http.StatusForbidden {
+		t.Errorf("an expired link answers %d, want 403", response.StatusCode)
 	}
 	for _, link := range []string{pairingPath, pairingPath + "a/b", pairingPath + "nothing"} {
 		if status, _ := unpaired(t, server).get(link); status != http.StatusForbidden {
-			t.Errorf("%q answers %d, want 403", link, status)
+			t.Errorf("the page of %q answers %d, want 403", link, status)
+		}
+		if response, _ := unpaired(t, server).post(link, url.Values{}); response.StatusCode != http.StatusForbidden {
+			t.Errorf("%q answers %d, want 403", link, response.StatusCode)
 		}
 	}
 }
@@ -115,7 +125,7 @@ func TestABrowserThatPairsAfterTheGatewayIsPairedGoesStraightToTheInterface(t *t
 	g, server := serveGateway(t, Options{})
 	pairGateway(t, pairedBrowser(t, g, server), instance.link())
 
-	response := unpaired(t, server).send(http.MethodGet, pairingPath+g.NewToken(), nil, nil)
+	response := unpaired(t, server).open(pairingPath+g.NewToken(), nil)
 	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/app" {
 		t.Errorf("got %d to %q, want 303 to /app", response.StatusCode, response.Header.Get("Location"))
 	}
@@ -257,8 +267,8 @@ func TestABrowserThatIsPairedPairsAnotherWithALink(t *testing.T) {
 	link := body[start:]
 	link = link[:strings.IndexAny(link, "<\" ")]
 	second := unpaired(t, server)
-	if status, _ := second.get(strings.TrimPrefix(link, server.URL)); status != http.StatusSeeOther {
-		t.Errorf("the link of the page answers %d, want 303", status)
+	if response := second.open(strings.TrimPrefix(link, server.URL), nil); response.StatusCode != http.StatusSeeOther {
+		t.Errorf("the link of the page answers %d, want 303", response.StatusCode)
 	}
 	if status, _ := second.get(strings.TrimPrefix(link, server.URL)); status != http.StatusForbidden {
 		t.Errorf("it works once: the second time answers %d, want 403", status)
@@ -318,6 +328,24 @@ func TestOnlyThePostOfAFormChangesWhatTheGatewayIsPairedWith(t *testing.T) {
 	// the form that follows it does (see TestTheGatewayAsksBeforeItForgetsItsInstance).
 	if response := b.send(http.MethodPut, "/gateway/forget", nil, map[string]string{"Origin": b.base}); response.StatusCode != http.StatusMethodNotAllowed || response.Header.Get("Allow") != "GET, HEAD, POST" {
 		t.Errorf("PUT /gateway/forget answers %d (Allow %q), want 405", response.StatusCode, response.Header.Get("Allow"))
+	}
+}
+
+// The page of the interface holds what ends the application, revokes the devices and changes the settings: no page frames it,
+// not one of the same site either, which the cookie of the session (SameSite=Lax) does not keep out. It is not kept, its type
+// is not sniffed, and its links send no Referer.
+func TestThePageOfTheInterfaceIsNotKeptNorFramed(t *testing.T) {
+	instance := startFakeInstance(t)
+	g, server := serveGateway(t, Options{})
+	b := pairedBrowser(t, g, server)
+	pairGateway(t, b, instance.link())
+	response := b.send(http.MethodGet, "/app", nil, nil)
+	header := response.Header
+	if response.StatusCode != http.StatusOK || !strings.HasPrefix(header.Get("Content-Type"), "text/html") ||
+		header.Get("Cache-Control") != "no-store" || header.Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.Contains(header.Get("Content-Security-Policy"), "frame-ancestors 'none'") ||
+		header.Get("Referrer-Policy") != "no-referrer" {
+		t.Errorf("/app answers %d with %v", response.StatusCode, header)
 	}
 }
 

@@ -37,3 +37,9 @@ func ShortenScriptTimeout(t *testing.T, d time.Duration) {
 	scriptTimeout = d
 	t.Cleanup(func() { scriptTimeout = before })
 }
+
+// ActivationLine is the line that activates vfox in the shell that vfox calls name, on the machine.
+func (m Machine) ActivationLine(name string) string {
+	activation, _ := m.activation(name)
+	return activation.Command
+}

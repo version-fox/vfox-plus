@@ -133,8 +133,18 @@ func TestWebEnvironments(t *testing.T) {
 	if status, _ := webGet(t, server.BaseURL()+"/api/tasks/"+strconv.Itoa(task.ID), session); status != http.StatusOK {
 		t.Errorf("any task by its id: %d", status)
 	}
+	// The computer sets the variables of the distribution, which its route reads, and the language through it is the
+	// application's.
+	debian, ok := model.Workspace().Model("wsl:Debian 测试")
+	if !ok {
+		t.Fatal("no model of the distribution")
+	}
+	debian.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		current.ExtraEnvironment["A"] = "1"
+		return current
+	})
 	if status, body := send(t, http.MethodPut, server.BaseURL()+route("wsl:Debian 测试", "/settings"), session,
-		`{"extraEnvironment":{"A":"1"},"language":"english"}`, ""); status != http.StatusOK || !strings.Contains(body, `"extraEnvironment":{"A":"1"}`) {
+		`{"language":"english"}`, ""); status != http.StatusOK || !strings.Contains(body, `"extraEnvironment":{"A":"1"}`) {
 		t.Errorf("settings: %d %s", status, body)
 	}
 	stored := model.Settings.Settings()

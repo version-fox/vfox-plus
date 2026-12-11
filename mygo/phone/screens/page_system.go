@@ -25,15 +25,17 @@ package screens
 
 import (
 	"context"
+	"reflect"
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -68,63 +70,113 @@ func unmanaged(system remote.System) int {
 // openSystem opens the page of the SDKs of the system.
 func (r *Root) openSystem() { r.app.Push(app.Page{Kind: app.PageSystem}) }
 
-// systemActions are the buttons of the bar of the page: looking again.
+// systemActions are the buttons of the bar of the page: looking again, or the spinner
+// while the computer looks.
 func (r *Root) systemActions(k kit.Ctx) []func() {
-	resource := r.service.System()
-	value, loaded := resource.Value()
+	resource := r.src.system.use(k, one{})
+	scanning := func() bool {
+		res := resource.Get()
+		value, loaded := res.Value()
+		return res.Loading() || loaded && value.Scanning
+	}
 	return []func(){func() {
-		if resource.Loading() || loaded && value.Scanning {
-			kit.LoadingIndicator(k, kit.LoadingSpec{ID: "systemScanning", Size: 40, Label: i18n.Text("systemScanning")})
-			return
-		}
-		kit.IconButton(k, kit.IconButtonSpec{ID: "systemRefresh", Icon: "refresh", Tooltip: i18n.Text("refresh"), OnClick: r.service.RescanSystem})
+		ui.DynamicOn(scanning, func(scanning bool) {
+			if scanning {
+				kit.LoadingIndicator(k, func() kit.LoadingSpec {
+					return kit.LoadingSpec{ID: "systemScanning", Size: 40, Label: tr("systemScanning")}
+				})
+				return
+			}
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{ID: "systemRefresh", Icon: "refresh", Tooltip: tr("actionRefresh"), OnClick: r.service.RescanSystem}
+			})
+		})
 	}}
 }
+
+// The states of the page of the SDKs of the system.
+const (
+	systemFailed = iota
+	systemLoading
+	systemBroken
+	systemBySDK
+	systemNone
+	systemOlderList
+)
 
 // systemPage lists the SDKs of the system: by SDK where the computer lists them so,
 // and what the plugins of an older one find.
 func (r *Root) systemPage(k kit.Ctx) {
-	resource := r.service.System()
-	value, loaded := resource.Value()
-	switch {
-	case !loaded && resource.Err() != nil:
-		statusView(k, kit.StatusSpec{
-			Icon: "error", IsError: true, Title: noticeText(app.KindOf(resource.Err())),
-			Actions: []func(){func() {
-				kit.Button(k, kit.ButtonSpec{ID: "systemRetry", Kind: kit.TonalButton, Label: i18n.Text("retry"), OnClick: r.service.RescanSystem})
-			}},
-		})
-	case !loaded:
-		sdkLoading(k)
-	case value.Error != "":
-		statusView(k, kit.StatusSpec{Icon: "error", IsError: true, Title: value.Error})
-	case value.Outside != nil:
-		r.systemOutside(k, value)
-	case len(value.Plugins) == 0 && len(value.Suggestions) == 0 && !value.Scanning:
-		statusView(k, kit.StatusSpec{Icon: "detect", Shape: shapes.ShapeClover4, Title: i18n.Text("systemNoPlugins")})
-	default:
-		r.systemOlder(k, value)
+	resource := r.src.system.use(k, one{})
+	value := resource.SelectFunc(func(res *app.Resource[remote.System]) remote.System {
+		value, _ := res.Value()
+		return value
+	}, func(a, b remote.System) bool { return reflect.DeepEqual(a, b) })
+	state := func() int {
+		res := resource.Get()
+		value, loaded := res.Value()
+		switch {
+		case !loaded && res.Err() != nil:
+			return systemFailed
+		case !loaded:
+			return systemLoading
+		case value.Error != "":
+			return systemBroken
+		case value.Outside != nil:
+			return systemBySDK
+		case len(value.Plugins) == 0 && len(value.Suggestions) == 0 && !value.Scanning:
+			return systemNone
+		}
+		return systemOlderList
 	}
+	ui.DynamicOn(state, func(state int) {
+		switch state {
+		case systemFailed:
+			statusView(k, func() kit.StatusSpec {
+				return kit.StatusSpec{
+					Icon: "error", IsError: true, Title: noticeText(app.KindOf(resource.Get().Err())),
+					Actions: []func(){func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{ID: "systemRetry", Kind: kit.TonalButton, Label: tr("actionRetry"), OnClick: r.service.RescanSystem}
+						})
+					}},
+				}
+			})
+		case systemLoading:
+			sdkLoading(k)
+		case systemBroken:
+			statusView(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "error", IsError: true, Title: value.Get().Error} })
+		case systemBySDK:
+			r.systemOutside(k, value.Get)
+		case systemNone:
+			statusView(k, func() kit.StatusSpec {
+				return kit.StatusSpec{Icon: "detect", Shape: shapes.ShapeClover4, Title: tr("phoneSystemNoPlugins")}
+			})
+		default:
+			r.systemOlder(k, value.Get)
+		}
+	})
 }
 
 // systemOlder lists what the plugins of a computer with an older vfox+ find, the
 // plugins that could be added, and what cannot be looked for or linked.
-func (r *Root) systemOlder(k kit.Ctx, value remote.System) {
+func (r *Root) systemOlder(k kit.Ctx, value func() remote.System) {
 	cs := k.Colors()
-	links := foundOf(value)
-	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-		ui.Column(k.Context).Padding(0, 16, 24, 16).Gap(8).Children(func() {
-			kit.Label(k, i18n.Text("systemSubtitle"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Margin(0, 16)
-			problems := r.systemProblemsOf(k, value.Plugins)
-			systemLookingLine(k, problems.looking)
-			switch {
-			case len(links) > 0:
+	links := func() []remote.TaskRequest { return foundOf(value()) }
+	problems := func() systemProblems { return r.systemProblemsOf(k, value().Plugins) }
+	ui.ScrollView().Style(style.Grow(1), style.Shrink(1)).Children(func() {
+		ui.Column().Style(style.Padding(0, 16, 24, 16), style.Gap(8)).Children(func() {
+			kit.Label(k, msg("systemSubtitle"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(style.Margin(0, 16))
+			systemLookingLine(k, func() []string { return problems().looking })
+			ui.Show(func() bool { return len(links()) > 0 }, func() {
 				r.systemFound(k, value, links)
-			case !value.Scanning && len(value.Plugins) > 0:
-				kit.Label(k, i18n.Text("systemNone"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Margin(8, 16)
-			}
-			r.systemSuggestions(k, value.Suggestions)
-			problems.groups(k)
+			}, func() {
+				ui.Show(func() bool { return !value().Scanning && len(value().Plugins) > 0 }, func() {
+					kit.Label(k, msg("phoneSystemNone"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(style.Margin(8, 16))
+				})
+			})
+			r.systemSuggestions(k, func() []remote.Suggestion { return value().Suggestions })
+			systemGroups(k, problems)
 		})
 	})
 }
@@ -145,9 +197,11 @@ func (r *Root) systemProblemsOf(k kit.Ctx, plugins []remote.PluginDetection) sys
 		name := plugin.Plugin
 		manual := func() {
 			env := k.Env
-			kit.Button(k, kit.ButtonSpec{
-				ID: "manual/" + name, Kind: kit.TextButton, Icon: "folder", Label: i18n.Text("systemLinkFolder"),
-				OnClick: func() { r.availOpenLink(env, name) },
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "manual/" + name, Kind: kit.TextButton, Icon: "folder", Label: tr("systemLinkFolder"),
+					OnClick: func() { r.availOpenLink(env, name) },
+				}
 			})
 		}
 		switch plugin.State {
@@ -155,20 +209,22 @@ func (r *Root) systemProblemsOf(k kit.Ctx, plugins []remote.PluginDetection) sys
 			problems.looking = append(problems.looking, name)
 		case remote.DetectionUnsupported:
 			problems.unsupported = append(problems.unsupported, kit.ListItemSpec{
-				ID: "unsupported/" + name, Title: name, Subtitle: i18n.Text("systemCannotLook"), Wrap: true,
-				Leading: func(ui.Color) { sdkAvatar(k, name, 40) }, Trailing: manual,
+				ID: "unsupported/" + name, Title: name, Subtitle: tr("phoneSystemCannotLook"), Wrap: true,
+				Leading: func(func() kit.Color) { sdkAvatar(k, name, 40) }, Trailing: manual,
 			})
 		case remote.DetectionFailed:
 			why, trailing := plugin.Error, manual
 			if plugin.Reason == remote.ReasonBrokenOnWindows {
 				// Looking again would fail again.
-				why = i18n.Text("detectBrokenOnWindows")
+				why = tr("detectBrokenOnWindows")
 			} else {
 				trailing = func() {
 					// The buttons go one under the other where both do not fit a line.
-					ui.Row(k.Context).Wrap().Gap(4).GapY(4).AlignItems(ui.Center).MaxWidthPercent(100).MinWidth(0).Children(func() {
-						kit.IconButton(k, kit.IconButtonSpec{
-							ID: "retry/" + name, Icon: "refresh", Tooltip: i18n.Text("retry"), OnClick: func() { r.detectAgain(name) },
+					ui.Row().Style(style.Wrap(true), style.Gap(4), style.GapY(4), style.Align(style.Center), style.MaxWidth(style.Percent(100)), style.MinWidth(0)).Children(func() {
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							return kit.IconButtonSpec{
+								ID: "retry/" + name, Icon: "refresh", Tooltip: tr("actionRetry"), OnClick: func() { r.detectAgain(name) },
+							}
 						})
 						manual()
 					})
@@ -176,7 +232,7 @@ func (r *Root) systemProblemsOf(k kit.Ctx, plugins []remote.PluginDetection) sys
 			}
 			problems.failed = append(problems.failed, kit.ListItemSpec{
 				ID: "failed/" + name, Title: name, Subtitle: why, SubtitleLines: 3, Wrap: true,
-				Leading: func(ui.Color) { sdkAvatar(k, name, 40) }, Trailing: trailing,
+				Leading: func(func() kit.Color) { sdkAvatar(k, name, 40) }, Trailing: trailing,
 			})
 		}
 		for _, s := range plugin.Skipped {
@@ -191,77 +247,92 @@ func (r *Root) detectAgain(name string) {
 	r.Do(func(ctx context.Context) error { return r.service.Detect(ctx, name) }, "")
 }
 
-// groups lists the plugins that failed, those that cannot look and what vfox leaves
-// out, each under its title.
-func (p systemProblems) groups(k kit.Ctx) {
-	group := func(title string, items []kit.ListItemSpec) {
-		if len(items) > 0 {
-			kit.GroupHeader(k, i18n.Text(title), nil)
-			kit.ListGroup(k, items...)
-		}
+// systemGroups lists the plugins that failed, those that cannot look and what vfox
+// leaves out, each under its title, as problems gives them.
+func systemGroups(k kit.Ctx, problems func() systemProblems) {
+	group := func(title string, items func() []kit.ListItemSpec) {
+		ui.Show(func() bool { return len(items()) > 0 }, func() {
+			kit.GroupHeader(k, msg(title), nil)
+			kit.ListGroup(k, items)
+		})
 	}
-	group("systemFailed", p.failed)
-	group("systemUnsupported", p.unsupported)
-	group("systemSkipped", p.skipped)
+	group("systemFailed", func() []kit.ListItemSpec { return problems().failed })
+	group("systemUnsupported", func() []kit.ListItemSpec { return problems().unsupported })
+	group("systemSkipped", func() []kit.ListItemSpec { return problems().skipped })
 }
 
 // systemLookingLine says which plugins still look, by name where they are few.
-func systemLookingLine(k kit.Ctx, looking []string) {
-	if len(looking) == 0 {
-		return
-	}
-	text := i18n.Text("systemScanning")
-	if len(looking) <= 4 {
-		text = message("systemScanningPlugins", "names", strings.Join(looking, ", "))
-	}
-	kit.Label(k, text, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable()).Margin(0, 16)
+func systemLookingLine(k kit.Ctx, looking func() []string) {
+	ui.Show(func() bool { return len(looking()) > 0 }, func() {
+		text := func() string {
+			if names := looking(); len(names) <= 4 {
+				return tr("systemScanningPlugins", "names", strings.Join(names, ", "))
+			}
+			return tr("systemScanning")
+		}
+		kit.Label(k, text, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable()).Style(style.Margin(0, 16))
+	})
 }
 
 // systemFound lists what can be linked, each with its button, and one for them all.
-func (r *Root) systemFound(k kit.Ctx, value remote.System, links []remote.TaskRequest) {
-	notes := map[string]string{}
-	for _, plugin := range value.Plugins {
-		for _, install := range plugin.Found {
-			notes[plugin.Plugin+"\x00"+install.Path] = install.Note
-		}
-	}
-	kit.GroupHeader(k, i18n.Text("systemFound"), func() {
-		if len(links) < 2 {
-			return
-		}
-		env := k.Env
-		kit.Button(k, kit.ButtonSpec{
-			ID: "linkAll", Kind: kit.TextButton, Label: message("systemLinkAllCounted", "count", len(links)),
-			OnClick: func() { r.confirmLinkAll(env, links) },
+func (r *Root) systemFound(k kit.Ctx, value func() remote.System, links func() []remote.TaskRequest) {
+	env := k.Env
+	kit.GroupHeader(k, msg("systemFound"), func() {
+		ui.Show(func() bool { return len(links()) >= 2 }, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "linkAll", Kind: kit.TextButton, Label: tr("phoneSystemLinkAllCounted", "count", len(links())),
+					OnClick: func() { r.confirmLinkAll(env, links()) },
+				}
+			})
 		})
 	})
-	items := make([]kit.ListItemSpec, len(links))
-	for i, link := range links {
-		items[i] = kit.ListItemSpec{
-			ID:       "found/" + link.Sdk + "/" + strconv.Itoa(i),
-			Title:    link.Sdk + " " + link.Version,
-			Subtitle: sdkJoin(" · ", link.Path, notes[link.Sdk+"\x00"+link.Path]), SubtitleLines: 3, Wrap: true,
-			Leading: func(ui.Color) { sdkAvatar(k, link.Sdk, 40) },
-			Trailing: func() {
-				kit.Button(k, kit.ButtonSpec{
-					ID: "link/" + strconv.Itoa(i), Kind: kit.TonalButton, Icon: "link", Label: i18n.Text("link"),
-					OnClick: func() { r.queueTask(link) },
-				})
-			},
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		notes := map[string]string{}
+		for _, plugin := range value().Plugins {
+			for _, install := range plugin.Found {
+				notes[plugin.Plugin+"\x00"+install.Path] = install.Note
+			}
 		}
-	}
-	kit.ListGroup(k, items...)
+		all := links()
+		items := make([]kit.ListItemSpec, len(all))
+		for i, link := range all {
+			at := func() remote.TaskRequest {
+				if links := links(); i < len(links) {
+					return links[i]
+				}
+				return link
+			}
+			items[i] = kit.ListItemSpec{
+				ID:       "found/" + link.Sdk + "/" + strconv.Itoa(i),
+				Title:    link.Sdk + " " + link.Version,
+				Subtitle: sdkJoin(" · ", link.Path, notes[link.Sdk+"\x00"+link.Path]), SubtitleLines: 3, Wrap: true,
+				Leading: func(func() kit.Color) { sdkAvatar(k, link.Sdk, 40) },
+				Trailing: func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "link/" + strconv.Itoa(i), Kind: kit.TonalButton, Icon: "link", Label: tr("detectLink"),
+							OnClick: func() { r.queueTask(at()) },
+						}
+					})
+				},
+			}
+		}
+		return items
+	})
 }
 
 // confirmLinkAll asks whether everything found is to be linked, and queues the
 // links.
 func (r *Root) confirmLinkAll(env *kit.Env, links []remote.TaskRequest) {
-	lines := make([]string, len(links))
+	// Each link is of a plugin that is added, which is why the plan adds none (pages.PlanLinks).
+	linking := make([]pages.LinkPick, len(links))
 	for i, link := range links {
-		lines[i] = link.Sdk + "@" + link.Version + " ← " + link.Path
+		linking[i] = pages.LinkPick{Plugin: link.Sdk, Added: true, Name: link.Version, Path: link.Path}
 	}
-	r.confirmDialog(env, "linkAll", "link", message("systemLinkTitle", "count", len(links)),
-		i18n.Text("systemLinkBody")+"\n\n"+strings.Join(lines, "\n"), i18n.Text("link"), false, func() {
+	plan := pages.PlanLinks(linking)
+	r.confirmDialog(env, "linkAll", "link", func() string { return plan.Title(tr) },
+		func() string { return plan.Body(tr) }, msg("linkConfirm"), false, func() {
 			for _, link := range links {
 				r.queueTask(link)
 			}
@@ -270,34 +341,38 @@ func (r *Root) confirmLinkAll(env *kit.Env, links []remote.TaskRequest) {
 
 // systemSuggestions lists the plugins that could be added for the commands that
 // are on the computer.
-func (r *Root) systemSuggestions(k kit.Ctx, suggestions []remote.Suggestion) {
-	if len(suggestions) == 0 {
-		return
-	}
-	kit.GroupHeader(k, i18n.Text("systemSuggestions"), nil)
-	items := make([]kit.ListItemSpec, len(suggestions))
-	for i, s := range suggestions {
-		items[i] = r.suggestionItem(k, s.Plugin, s.Commands, false)
-	}
-	kit.ListGroup(k, items...)
+func (r *Root) systemSuggestions(k kit.Ctx, suggestions func() []remote.Suggestion) {
+	ui.Show(func() bool { return len(suggestions()) > 0 }, func() {
+		kit.GroupHeader(k, msg("systemSuggestions"), nil)
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			all := suggestions()
+			items := make([]kit.ListItemSpec, len(all))
+			for i, s := range all {
+				items[i] = r.suggestionItem(k, s.Plugin, s.Commands, func() bool { return false })
+			}
+			return items
+		})
+	})
 }
 
 // suggestionItem is the item of a plugin that could be added for the commands that
-// are on the computer, with the button that adds it, which waits while the plugin
-// is being added.
-func (r *Root) suggestionItem(k kit.Ctx, plugin string, commands []remote.Command, adding bool) kit.ListItemSpec {
+// are on the computer, with the button that adds it, which waits while adding
+// reports that the plugin is being added.
+func (r *Root) suggestionItem(k kit.Ctx, plugin string, commands []remote.Command, adding func() bool) kit.ListItemSpec {
 	found := make([]string, len(commands))
 	for i, c := range commands {
 		found[i] = c.Name + " (" + c.Path + ")"
 	}
 	return kit.ListItemSpec{
 		ID: "suggestion/" + plugin, Title: plugin, Wrap: true,
-		Subtitle: message("systemSuggestion", "commands", strings.Join(found, ", ")), SubtitleLines: 3,
-		Leading: func(ui.Color) { sdkAvatar(k, plugin, 40) },
+		Subtitle: tr("systemSuggestion", "commands", strings.Join(found, ", ")), SubtitleLines: 3,
+		Leading: func(func() kit.Color) { sdkAvatar(k, plugin, 40) },
 		Trailing: func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "add/" + plugin, Kind: kit.TonalButton, Icon: "add", Label: i18n.Text("systemAddPlugin"), Disabled: adding,
-				OnClick: func() { r.addPlugin(plugin) },
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "add/" + plugin, Kind: kit.TonalButton, Icon: "add", Label: tr("systemAddPlugin"), Disabled: adding(),
+					OnClick: func() { r.addPlugin(plugin) },
+				}
 			})
 		},
 	}
@@ -313,16 +388,16 @@ func skippedItem(k kit.Ctx, plugin string, skipped remote.Skipped) kit.ListItemS
 	why := skipped.Message
 	switch skipped.Reason {
 	case remote.SkippedInstalled:
-		why = message("systemSkippedInstalled", "version", skipped.Existing)
+		why = tr("systemSkippedInstalled", "version", skipped.Existing)
 	case remote.SkippedLinked:
-		why = message("systemSkippedLinked", "version", skipped.Existing)
+		why = tr("systemSkippedLinked", "version", skipped.Existing)
 	case remote.SkippedAlias:
-		why = message("systemSkippedAlias", "version", skipped.Version)
+		why = tr("systemSkippedAlias", "version", skipped.Version)
 	}
 	// Why is said whole, however long its version and its path are.
 	return kit.ListItemSpec{
 		ID: "skipped/" + plugin + "/" + skipped.Version + skipped.Path, Title: plugin + " " + skipped.Version,
 		Subtitle: sdkJoin(" · ", why, skipped.Path),
-		Leading:  func(ui.Color) { sdkAvatar(k, plugin, 40) },
+		Leading:  func(func() kit.Color) { sdkAvatar(k, plugin, 40) },
 	}
 }

@@ -72,8 +72,16 @@ type APIError struct {
 	// Status is the HTTP status code.
 	Status int
 	// Message is the text of the answer: the "error" field of a JSON answer,
-	// otherwise the body as it is.
+	// otherwise the body as it is. The computer writes it in English.
 	Message string
+	// Code names why the computer refused the request or failed, and Params are the
+	// values that its message names, each by its name (mygo/pair/refusal.go, and
+	// docs/en/dev/remote-protocol.md, "Errors"): a client says the code that it knows in
+	// its own words, with the values, and shows Message for the others. Both are empty
+	// for an answer that only passes on what another program said, such as vfox, and
+	// for the answer of a computer from before the codes.
+	Code   string
+	Params map[string]string
 }
 
 // Error describes the answer.
@@ -104,16 +112,52 @@ func (e *APIError) Is(target error) bool {
 func newAPIError(status int, body []byte) *APIError {
 	message := string(body)
 	var payload struct {
-		Error string `json:"error"`
+		Error  string          `json:"error"`
+		Code   json.RawMessage `json:"code"`
+		Params json.RawMessage `json:"params"`
 	}
-	if err := json.Unmarshal(body, &payload); err == nil && payload.Error != "" {
-		message = payload.Error
+	failure := &APIError{Status: status}
+	if err := json.Unmarshal(body, &payload); err == nil {
+		if payload.Error != "" {
+			message = payload.Error
+		}
+		failure.Code, failure.Params = refusalOf(payload.Code, payload.Params)
 	}
-	runes := []rune(message)
-	if len(runes) > maxMessageRunes {
-		runes = runes[:maxMessageRunes]
+	failure.Message = strings.TrimSpace(cut(message))
+	return failure
+}
+
+// refusalOf reads the code of a refusal and the values that its message names, as the
+// answer gives them. What is not text is left out, a value as well as a code: a computer
+// that is newer may say more than this client reads, and a message of its own is better
+// than a gap.
+func refusalOf(rawCode, rawParams json.RawMessage) (string, map[string]string) {
+	var code string
+	if json.Unmarshal(rawCode, &code) != nil {
+		code = ""
 	}
-	return &APIError{Status: status, Message: strings.TrimSpace(string(runes))}
+	var values map[string]any
+	if json.Unmarshal(rawParams, &values) != nil {
+		return code, nil
+	}
+	params := map[string]string{}
+	for name, value := range values {
+		if text, ok := value.(string); ok {
+			params[name] = cut(text)
+		}
+	}
+	if len(params) == 0 {
+		return code, nil
+	}
+	return code, params
+}
+
+// cut returns text with no more than maxMessageRunes runes.
+func cut(text string) string {
+	if runes := []rune(text); len(runes) > maxMessageRunes {
+		return string(runes[:maxMessageRunes])
+	}
+	return text
 }
 
 // requestError describes a request that did not get an answer. The address of

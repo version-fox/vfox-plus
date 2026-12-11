@@ -24,6 +24,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -134,8 +135,8 @@ func (s *painting) rhythm() {
 	s.text(big, r.X+r.W-14, r.Y+top/2+2, 17, 800, col, 1)
 	// The chip of those that wait is right of the middle, or, where the name of
 	// the parcel needs the room, beside the stage at the end.
-	bigWidth, _ := p.MeasureText(0, ui.Span{Text: big, Font: kit.UIFamilies, Size: 17 * f.text, Weight: 800})
-	nameWidth, _ := p.MeasureText(0, ui.Span{Text: s.parcelName(), Font: kit.UIFamilies, Size: 12 * f.text, Weight: 700})
+	bigWidth, _ := measure(p, ui.Span{Text: big, Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(17*f.text), style.FontWeight(800))})
+	nameWidth, _ := measure(p, ui.Span{Text: s.parcelName(), Style: style.Of(style.Font(kit.UIFamilies), style.FontSize(12*f.text), style.FontWeight(700))})
 	at := r.X + r.W/2 + min(r.W*0.18, 90)
 	if r.X+14+nameWidth > s.beside(at) {
 		at = r.X + r.W - 14 - bigWidth - 10
@@ -215,14 +216,14 @@ func (s *painting) fall(n note, x, head, line, width float32, said bool) {
 }
 
 // mono writes a line in the monospaced font, centred at (x, y) and cut to fit.
-func (s *painting) mono(text string, x, y float32, col ui.Color) {
-	span := ui.Span{Text: text, Font: kit.MonoFamilies, Size: 11 * s.f.text, Color: col}
+func (s *painting) mono(text string, x, y float32, col style.Color) {
+	span := ui.Span{Text: text, Style: style.Of(style.Font(kit.MonoFamilies), style.FontSize(11*s.f.text))}
 	room := s.r.W - 32
-	w, h := s.p.MeasureText(0, span)
+	w, h := measure(s.p, span)
 	if w > room {
 		runes := len([]rune(text))
 		span.Text = shorten(text, max(int(float32(runes)*room/w)-1, 4))
-		w, h = s.p.MeasureText(0, span)
+		w, h = measure(s.p, span)
 	}
-	s.p.RichText(x-w/2, y-h/2, 0, span)
+	write(s.p, span, x-w/2, y-h/2, col)
 }

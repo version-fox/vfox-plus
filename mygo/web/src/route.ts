@@ -16,7 +16,7 @@
 
 // The pages of the web interface and their addresses: #/overview, #/projects,
 // #/project/<folder>, #/toolchain, #/sdk/<name>, #/sdk/<name>/download,
-// #/registry, #/system, #/tasks and #/settings. The addresses of the earlier pages lead
+// #/registry, #/system, #/tasks, #/notices and #/settings. The addresses of the earlier pages lead
 // where those pages went.
 
 /** The destinations of the navigation. */
@@ -32,6 +32,8 @@ export type Route =
   /** The SDKs of the system that vfox does not manage yet. */
   | { page: "system" }
   | { page: "tasks" }
+  /** What needed attention, and what became of it: opened from the overview, and from anywhere by its address. */
+  | { page: "notices" }
   | { page: "settings" };
 
 export type Page = Route["page"];
@@ -65,6 +67,8 @@ export function parseRoute(hash: string): Route {
       return { page: "system" };
     case "tasks":
       return { page: "tasks" };
+    case "notices":
+      return { page: "notices" };
     case "settings":
       return { page: "settings" };
     default:
@@ -85,13 +89,14 @@ export function routeHash(route: Route): string {
   }
 }
 
-/** The destination that a page belongs to; none for the tasks, which are reached from anywhere. */
+/** The destination that a page belongs to; none for the tasks and the notices, which are reached from anywhere. */
 export function destinationOf(route: Route): Destination | null {
   switch (route.page) {
     case "registry":
     case "system":
       return "toolchain";
     case "tasks":
+    case "notices":
       return null;
     default:
       return route.page;
@@ -127,10 +132,18 @@ export function destinationRoute(destination: Destination): Route {
   }
 }
 
+/**
+ * Whether a page opens over the one that it was opened from, which it goes back to, as the list of the tasks and the notices do,
+ * and the navigation does not change for.
+ */
+export function isOver(route: Route): boolean {
+  return route.page === "tasks" || route.page === "notices";
+}
+
 /** Whether a page is below the first page of its destination: it has a back button. */
 export function isSubPage(route: Route): boolean {
   return (
-    route.page === "tasks" ||
+    isOver(route) ||
     route.page === "registry" ||
     route.page === "system" ||
     (route.page === "projects" && route.project !== null) ||
@@ -142,5 +155,5 @@ export function isSubPage(route: Route): boolean {
 export function depthOf(route: Route): number {
   if (route.page === "toolchain") return route.sdk ? (route.download ? 2 : 1) : 0;
   if (route.page === "projects") return route.project ? 1 : 0;
-  return route.page === "registry" || route.page === "system" || route.page === "tasks" ? 1 : 0;
+  return isOver(route) || route.page === "registry" || route.page === "system" ? 1 : 0;
 }

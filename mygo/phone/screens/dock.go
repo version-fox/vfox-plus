@@ -14,115 +14,105 @@
 
 package screens
 
-// The dock of the tasks, at the bottom of the pages (kit.TaskDock): what runs on the
-// computer, in whatever environment, and the newest failure that the person has not
-// seen. It opens the list of tasks, and it is on every page but the overview, whose
-// activity says what runs, and the pages that show the tasks.
+// The dock of the tasks, at the bottom of the pages, as the desktop draws it
+// (pages.TaskDock): what runs on the computer, in whatever environment, and the newest
+// failure that the person has not seen. It opens the list of tasks, and it is on every
+// page but the overview, whose activity says what runs, and the pages that show the
+// tasks.
 
 import (
-	"math"
-	"strconv"
-	"strings"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
-// dockContent is what the dock shows.
-type dockContent struct {
-	// task is the newest task that runs, the first that waits, or the newest failure
-	// that the person has not seen.
-	task remote.Task
-	// failed says that task is that failure.
-	failed bool
-	// running counts the tasks that run besides task, and queued those that wait.
-	running, queued int
+// taskQueue is the queue of the tasks of the computer, as the dock reads it: what it
+// reads of the model, a binding of the dock follows.
+type taskQueue struct {
+	root *Root
+	// place names the environment of a task.
+	place func(remote.Task) string
 }
 
-// dockOf picks what the dock shows of tasks: the newest task that runs, or the first
-// task that waits, or else the newest failure that unseen says the person has not
-// seen. It reports false when there is nothing to show.
-func dockOf(tasks []remote.Task, unseen func(remote.Task) bool) (dockContent, bool) {
-	var running, waiting, failed *remote.Task
-	runs, queued := 0, 0
-	for i := range tasks {
-		task := &tasks[i]
-		switch task.Status {
-		case remote.TaskRunning:
-			runs++
-			if running == nil || task.ID > running.ID {
-				running = task
-			}
-		case remote.TaskQueued:
-			queued++
-			if waiting == nil || task.ID < waiting.ID {
-				waiting = task
-			}
-		case remote.TaskFailed:
-			if (failed == nil || task.ID > failed.ID) && unseen(*task) {
-				failed = task
-			}
-		}
-	}
-	switch {
-	case running != nil:
-		return dockContent{task: *running, running: runs - 1, queued: queued}, true
-	case waiting != nil:
-		return dockContent{task: *waiting, queued: queued - 1}, true
-	case failed != nil:
-		return dockContent{task: *failed, failed: true}, true
-	}
-	return dockContent{}, false
+// queue is the queue of the tasks that the dock of a page of k shows.
+func (r *Root) queue(k kit.Ctx) pages.Queue[remote.Task] {
+	return taskQueue{root: r, place: r.taskPlaces(k)}
 }
 
-// dockDetail says how the task that the dock shows stands: how far it has come, and
-// how many tasks run and wait besides it.
-func dockDetail(content dockContent) string {
-	var running, waiting string
-	state := taskStateText(content.task)
-	if content.running > 0 {
-		running = strings.ReplaceAll(i18n.Text("dockOthers"), "{n}", strconv.Itoa(content.running))
-	}
-	if content.queued > 0 {
-		waiting = strings.ReplaceAll(i18n.Text("dockQueued"), "{n}", strconv.Itoa(content.queued))
-	}
-	return sdkJoin(" · ", state, running, waiting)
+// Tasks are the tasks that the computer lists, of every environment.
+func (q taskQueue) Tasks() []remote.Task {
+	return q.root.tasks.Get().Tasks
 }
 
-// taskStateText says how a task that waits or runs stands: that it waits, how far its
-// download has come, or that it runs.
+// Task is what the decision of the dock reads of a task.
+func (q taskQueue) Task(task remote.Task) pages.Task { return pageTask(task) }
+
+// About is what the dock says of a task, with its environment on a computer that has
+// more than one.
+func (q taskQueue) About(task remote.Task) pages.TaskInfo {
+	about := taskInfo(task)
+	about.Place = q.place(task)
+	return about
+}
+
+// Unseen reports whether the person has not seen the failure of a task.
+func (q taskQueue) Unseen(task remote.Task) bool {
+	return slices.Contains(q.root.tasks.Get().Unseen, task.ID)
+}
+
+// Cancel has the computer cancel a task.
+func (q taskQueue) Cancel(task remote.Task) { q.root.taskCancel(task.ID) }
+
+// SeeFailures takes every failure as seen.
+func (q taskQueue) SeeFailures() { q.root.seeFailures() }
+
+// OpenTasks shows the list of the tasks.
+func (q taskQueue) OpenTasks() { q.root.openTasks() }
+
+// seeFailures takes every failure that the phone has read as seen, which the dock
+// then says no more. It is called on the main thread.
+func (r *Root) seeFailures() {
+	r.service.SeeFailures()
+	r.syncTasks()
+}
+
+// syncTasks brings the tasks of the model up to the service.
+func (r *Root) syncTasks() {
+	res, computer, unseen := readTasks(r.service)
+	r.tasks.Update(func(st *taskState) { st.put(res, computer, unseen) })
+}
+
+// pageTask is what the decisions of the pages read of a task of the computer.
+func pageTask(task remote.Task) pages.Task {
+	return pages.Task{ID: task.ID, Status: pages.Status(task.Status)}
+}
+
+// taskInfo is what the pages say of a task of the computer, but its place: its title,
+// how far its download has come, and what vfox said of a failure.
+func taskInfo(task remote.Task) pages.TaskInfo { return taskInfoBy(tr, task) }
+
+// taskInfoBy is taskInfo with the title said by say, such as once for a message that stays in the language it was said in.
+func taskInfoBy(say sayer, task remote.Task) pages.TaskInfo {
+	about := pages.TaskInfo{Task: pageTask(task), Title: taskTitleBy(say, task), Progress: -1, Error: task.ErrorMessage}
+	if task.Progress != nil {
+		about.Progress = *task.Progress
+	}
+	return about
+}
+
+// taskStateText says how a task that waits or runs stands, as the dock says it
+// (pages.TaskInfo.Doing): that it waits, how far its download has come, or that it runs.
 func taskStateText(task remote.Task) string {
-	switch {
-	case task.Status == remote.TaskQueued:
-		return i18n.Text("statusQueued")
-	case task.Progress != nil:
-		percent := strconv.Itoa(int(math.Round(*task.Progress * 100)))
-		return strings.ReplaceAll(i18n.Text("dockDownloading"), "{n}", percent)
-	}
-	return i18n.Text("dockRunning")
-}
-
-// dockProgress is how far the task of the dock has come, from 0 to 1, and negative
-// for a task that does not say, or that waits.
-func dockProgress(task remote.Task) float64 {
-	if task.Status != remote.TaskRunning || task.Progress == nil {
-		return -1
-	}
-	return *task.Progress
-}
-
-// dockNow reads the tasks, and returns what the dock shows of them now.
-func (r *Root) dockNow() (dockContent, bool) {
-	tasks, _ := r.service.Tasks().Value()
-	return dockOf(tasks, r.service.Unseen)
+	return taskInfo(task).Doing(tr)
 }
 
 // dockSays reports whether the page shown has a dock that says the failure of task,
-// which a message would only say again.
+// which a message would only say again. sync asks it, outside the views.
 func (r *Root) dockSays(task remote.Task) bool {
 	if r.app.Screen() != app.ScreenTabs {
 		return false
@@ -134,59 +124,70 @@ func (r *Root) dockSays(task remote.Task) bool {
 	if !here {
 		return false
 	}
-	content, shown := r.dockNow()
-	return shown && content.failed && content.task.ID == task.ID && content.task.CreatedAt == task.CreatedAt
+	content, shown := pages.Showing[remote.Task](taskQueue{root: r, place: r.taskPlace})
+	return shown && content.Failed && content.Task.ID == task.ID && content.Task.CreatedAt == task.CreatedAt
 }
 
-// taskDock draws the dock at the bottom of a page that has it, which opens when there
-// is something to show and shuts when there is not. bottom is the room under it.
-func (r *Root) taskDock(k kit.Ctx, here bool, bottom float32) {
-	var content dockContent
-	shown := false
-	if here {
-		content, shown = r.dockNow()
-	}
-	kit.Collapsible(k, "taskDock", shown, func() {
-		dock := ui.Column(k.Context).Padding(8, 16, bottom, 16)
-		dock.Children(func() {
-			kit.TaskDock(k, r.dockSpec(k, content))
-		})
-		if box := dock.Bounds(); box.H > 0 {
-			_, height := k.Size()
-			r.dockRoom = max(r.dockRoom, height-box.Y)
-		}
+// taskDock makes the dock at the bottom of a page that has it while here reports so
+// (pages.TaskDock), which opens when there is something to show and shuts when there is
+// not. bottom is the room under it. The snack bars of the window stay above it.
+func (r *Root) taskDock(k kit.Ctx, here func() bool, bottom float32) {
+	r.bottomRoom(k, func() {
+		pages.TaskDock(k, tr, r.queue(k), here, pages.DockInset{Top: 8, Side: 16, Bottom: bottom})
 	})
 }
 
-// dockSpec describes the dock of content: for a task that runs or waits, with the
-// button that cancels it, and for a failure, with the button that dismisses it. Both
-// open the list of tasks.
-func (r *Root) dockSpec(k kit.Ctx, content dockContent) kit.DockSpec {
-	task := content.task
-	view := func() {
-		kit.Button(k, kit.ButtonSpec{ID: "dockView", Kind: kit.TextButton, Label: i18n.Text("view"), OnClick: r.openTasks})
+// bottomRoom makes what content makes, at the bottom of the page of k, in a column
+// whose room at the bottom of the window, as the window last painted it, the snack bars
+// stay above. A column that shows nothing takes none, and nor does the column of a page
+// that the router keeps but does not show, under another page or gone back from.
+func (r *Root) bottomRoom(k kit.Ctx, content func()) {
+	c := ui.Current()
+	size := c.Size()
+	var box ui.Element
+	key := new(float32)
+	told := float32(-1)
+	tell := func(room float32) {
+		if room != told {
+			told = room
+			c.Post(func() { r.setDockRoom(key, room) })
+		}
 	}
-	spec := kit.DockSpec{ID: "dock", Progress: dockProgress(task), OnClick: r.openTasks}
-	if content.failed {
-		spec.Failed = true
-		spec.Title = strings.ReplaceAll(i18n.Text("dockFailed"), "{title}", taskTitle(task))
-		spec.Detail = taskFailureText(task)
-		spec.Actions = []func(){view, func() {
-			kit.IconButton(k, kit.IconButtonSpec{
-				ID: "dockDismiss", Icon: "close", Tooltip: i18n.Text("dockDismiss"), OnClick: r.service.SeeFailures,
-			})
-		}}
-		return spec
+	page, _ := k.Scope.(*pageScope)
+	shows := true
+	ui.Column().Ref(&box).Children(content).Draw(func(_ *ui.Painter, _ ui.Rect) {
+		if bounds := box.LayoutBounds(); shows && bounds.H > 0 {
+			tell(size.Peek().Height - bounds.Y)
+		}
+	})
+	ui.Watch(func() bool {
+		return (page == nil || r.router.Path() == page.path) && box.Size().Get().Height > 0
+	}, func(has, _ bool) {
+		shows = has
+		if !has {
+			tell(0)
+			return
+		}
+		// The frame that laid the column out painted it before it showed: it says its
+		// room as it paints again.
+		box.Repaint()
+	})
+	ui.OnCleanup(func() { c.Post(func() { r.setDockRoom(key, 0) }) })
+}
+
+// setDockRoom keeps the room that the dock of key takes, and gives the snack bars the
+// room of the docks that take the most.
+func (r *Root) setDockRoom(key *float32, room float32) {
+	if room > 0 {
+		r.docks[key] = room
+	} else {
+		delete(r.docks, key)
 	}
-	spec.Title = sdkJoin(" · ", taskTitle(task), r.taskPlace(task))
-	spec.Detail = dockDetail(content)
-	spec.Actions = []func(){func() {
-		kit.Button(k, kit.ButtonSpec{
-			ID: "dockCancel", Kind: kit.TextButton, Label: i18n.Text("cancel"),
-			OnClick: func() { r.taskCancel(task.ID) },
-		})
-	}, view}
-	return spec
+	most := float32(0)
+	for _, room := range r.docks {
+		most = max(most, room)
+	}
+	r.env.SnackbarRoom.Set(most)
 }
 
 // openTasks shows the list of tasks above the page shown.

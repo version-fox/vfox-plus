@@ -23,10 +23,17 @@
 #   sudo snap install --dangerous --classic vfox-plus_*.snap
 #
 # Classic confinement is deliberate: vfox-plus drives the vfox executable and
-# arbitrary SDK toolchains anywhere on the file system, and serves its web
-# interface on ports of the settings, which strict confinement would fence
-# off. A crowded store review is avoided altogether: the .snap ships on the
-# GitHub release next to the .deb, for manual installation.
+# arbitrary SDK toolchains anywhere on the file system, which strict
+# confinement would fence off. It serves no web interface (the gateway does);
+# other devices reach it on the port of its settings. A crowded store review
+# is avoided altogether: the .snap ships on the GitHub release next to the
+# .deb, for manual installation.
+#
+# A classic snap runs on the libraries of the system, so the program loads the
+# GTK 4 of the system (4.14 or later, which mygo asks for), as it does from the
+# .tar.gz. The GNOME extension, which brings GTK 4 into a snap, is for strict
+# and devmode confinement only, and the snap needs no plugs: a classic snap has
+# none to connect.
 name: vfox-plus
 adopt-info: vfox-plus
 summary: Graphical front end for the vfox version manager
@@ -34,7 +41,8 @@ description: |
   vfox-plus is a graphical front end for vfox, the cross-platform version
   manager, built with the Material 3 Expressive design language.
   Install vfox first: vfox-plus drives it and cannot work without it.
-# core26 (Ubuntu 26.04) is built by Snapcraft 9: the workflows pin its channel.
+# core26 (Ubuntu 26.04) is built by Snapcraft 9: the workflows install the revision that
+# SNAPCRAFT_REVISION of mygo/versions.env names.
 base: core26
 grade: stable
 confinement: classic

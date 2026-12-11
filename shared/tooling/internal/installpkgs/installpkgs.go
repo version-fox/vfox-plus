@@ -22,7 +22,7 @@
 //  2. It installs them from the archives, which needs no network.
 //
 // It is a port of .github/actions/install-linux-packages/install.sh to Go,
-// using only the standard library. Finally it removes the archives of versions
+// using no module but the standard library. Finally it removes the archives of versions
 // that the package lists no longer have, so that the cache does not grow from
 // week to week.
 //
@@ -48,6 +48,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/envvar"
 )
 
 // archives is where apt keeps the archives it downloads.
@@ -72,12 +74,19 @@ func Run(args []string) error {
 	if len(args) == 0 {
 		return errors.New("Usage: installpkgs <package...>")
 	}
+	// apt-get takes what begins with a dash for one of its options, and the packages go to it after the options of the
+	// install: `installpkgs --help` ran sudo apt-get with it.
+	for _, name := range args {
+		if strings.HasPrefix(name, "-") {
+			return fmt.Errorf("Usage: installpkgs <package...>: %q is an option, and not the name of a package", name)
+		}
+	}
 	packages := append([]string(nil), args...)
-	seconds, err := envWithDefault("APT_DOWNLOAD_SECONDS", 900)
+	seconds, err := envvar.Int("APT_DOWNLOAD_SECONDS", 900)
 	if err != nil {
 		return fmt.Errorf("installpkgs: invalid APT_DOWNLOAD_SECONDS: %v", err)
 	}
-	parallel, err := envWithDefault("APT_PARALLEL", 8)
+	parallel, err := envvar.Int("APT_PARALLEL", 8)
 	if err != nil {
 		return fmt.Errorf("installpkgs: invalid APT_PARALLEL: %v", err)
 	}
@@ -149,16 +158,6 @@ func runApt(limit string, stdout, stderr io.Writer, args ...string) error {
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	return cmd.Run()
-}
-
-// envWithDefault reads an integer variable that is empty when unset, like the
-// shell's ${APT_DOWNLOAD_SECONDS:-900}.
-func envWithDefault(name string, def int64) (int64, error) {
-	text := os.Getenv(name)
-	if text == "" {
-		return def, nil
-	}
-	return strconv.ParseInt(text, 10, 64)
 }
 
 // archiveSize is the size of the archive, 0 when it is not there.

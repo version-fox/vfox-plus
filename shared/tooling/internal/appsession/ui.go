@@ -201,15 +201,16 @@ func (s *Session) WaitForTextGone(text string) {
 
 // WaitForTask waits until the task with the title (in English) has succeeded. The
 // application tells it in a snack bar, "<title>: done", except on the list of the tasks,
-// where the row of the task says "<title>, Done". It fails when the task failed.
+// where the row of the task says "<title>, Done". It fails when the task failed, which a
+// snack bar and the task dock say "<title> failed".
 func (s *Session) WaitForTask(title string) {
-	snackDone, snackFailed := title+": done", title+": failed"
+	snackDone, snackFailed := title+": done", title+" failed"
 	rowDone, rowFailed := title+", Done", title+", Failed"
 	s.WaitUntil(fmt.Sprintf("the task %q to finish", title), taskWait, func(t automation.Tree) bool {
 		for _, node := range t.Nodes {
 			switch {
 			case node.Role == "status" && strings.HasPrefix(node.Label, snackFailed),
-				isPressable(node) && (strings.HasPrefix(node.Label, rowFailed) || strings.HasPrefix(node.Label, snackFailed+", ")):
+				isPressable(node) && (strings.HasPrefix(node.Label, rowFailed) || node.Label == snackFailed || strings.HasPrefix(node.Label, snackFailed+", ")):
 				s.Fail("%s", strings.ReplaceAll(node.Label, "\n", ": "))
 			case node.Role == "status" && strings.HasPrefix(node.Label, snackDone), isPressable(node) && strings.HasPrefix(node.Label, rowDone):
 				return true
@@ -246,14 +247,26 @@ func (s *Session) pressWhere(description string, match func(automation.Tree, aut
 	s.Fail("press %s: %v", description, lastErr)
 }
 
-// isPressable reports whether the element is a button, or an item of a list that
-// can be pressed, as a row that holds buttons is.
+// isPressable reports whether the element is a button, or one that holds what it says and
+// can be pressed: an item of a list, as a row that holds buttons is, or a group, as the
+// task dock is. Where no other task runs or waits, the dock is the only thing that says
+// that a task failed: no snack bar says it again.
 func isPressable(n automation.Node) bool {
-	return n.Role == "button" || n.Role == "listItem" && n.CanDo(automation.Press)
+	return n.Role == "button" || (n.Role == "listItem" || n.Role == "group") && n.CanDo(automation.Press)
 }
 
+// isButton reports whether the element is called name and is pressed as a button is. So
+// are an item of a menu, a toggle button (a filter chip, a segment of a connected group),
+// a radio button (a color swatch) and a disclosure (a button that shows something below it).
 func isButton(n automation.Node, name string) bool {
-	return n.Label == name && n.CanDo(automation.Press) && (n.Role == "button" || n.Role == "menuItem")
+	if n.Label != name || !n.CanDo(automation.Press) {
+		return false
+	}
+	switch n.Role {
+	case "button", "menuItem", "toggleButton", "radio", "disclosure":
+		return true
+	}
+	return false
 }
 
 // PressKey presses the first element with the key that the application gave it.
@@ -364,9 +377,18 @@ func (s *Session) ChooseMenuItem(menuButton, item string) {
 // of the tasks shows the row.
 func (s *Session) CheckNoTaskFailed() {
 	for _, node := range s.Tree().Nodes {
-		if (node.Role == "status" && strings.Contains(node.Label, ": failed")) ||
-			(isPressable(node) && (strings.Contains(node.Label, ", Failed") || strings.Contains(node.Label, ": failed, "))) {
+		if (node.Role == "status" || isPressable(node)) && saysFailed(node.Label) ||
+			isPressable(node) && strings.Contains(node.Label, ", Failed") {
 			s.Fail("%s", strings.ReplaceAll(node.Label, "\n", ": "))
 		}
 	}
+}
+
+// saysFailed reports whether a label says that a task failed as a snack bar and the task
+// dock say it, "<title> failed": on the first line of the message of the snack bar, which
+// what vfox said follows, and before the ", " after which the dock names what vfox said.
+func saysFailed(label string) bool {
+	first, _, _ := strings.Cut(label, "\n")
+	title, _, _ := strings.Cut(first, ", ")
+	return strings.HasSuffix(title, " failed")
 }

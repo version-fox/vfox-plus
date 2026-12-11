@@ -15,8 +15,8 @@
 # Configuration of Apache SkyWalking Eyes (https://github.com/apache/skywalking-eyes),
 # which checks that every source file carries the Apache-2.0 license header.
 #
-#   docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0 header check
-#   docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0 header fix
+#   docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0@sha256:cd89ccbbcba2e87d3fb0e34b156b1da208d6c5ac1ada4e2d335e920022c765b8 header check
+#   docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0@sha256:cd89ccbbcba2e87d3fb0e34b156b1da208d6c5ac1ada4e2d335e920022c765b8 header fix
 header:
   license:
     spdx-id: Apache-2.0
@@ -60,5 +60,7 @@ header:
     # application shows, and its version.
     - 'mygo/NOTICE.txt'
     - 'mygo/VERSION'
+    # The notices of the Java and Kotlin libraries of the Android app, which it shows as they are.
+    - 'mygo/phone/internal/androidnotices/notices.txt'
 
   comment: on-failure

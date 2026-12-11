@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
@@ -35,7 +36,8 @@ const (
 )
 
 // officialOverview is the overview of a machine that has every official plugin, with the projects of the census, in the
-// light theme or the dark, in a window that shows what needs attention whole.
+// light theme or the dark, in a window that shows what needs attention whole: all of the notices that are new, which the
+// section lists five of until it is asked for the rest.
 func officialOverview(t *testing.T, dark bool) *testApp {
 	t.Helper()
 	preferences := settings.DefaultSettings()
@@ -50,15 +52,19 @@ func officialOverview(t *testing.T, dark bool) *testApp {
 	ta := newTestAppOn(t, goos, testsupport.OfficialRunner(), 1280, 2400, settings.NewMemorySettingsStore(preferences))
 	ta.start()
 	ta.officialReady()
+	ta.button("Show all 12 new")
+	// The pointer rests where the button was, over a row that came there: the row shows its state layer. A person looks at the
+	// page with the pointer away.
+	ta.tester.MoveTo(mui.Point{X: -1, Y: -1})
 	ta.settle()
 	return ta
 }
 
 // colourAt is the colour that the window shows at a point, in dp, which are pixels of the picture of the tester.
-func (ta *testApp) colourAt(img *image.RGBA, x, y float32) mui.Color {
+func (ta *testApp) colourAt(img *image.RGBA, x, y float32) s.Color {
 	ta.t.Helper()
 	c := img.RGBAAt(int(x), int(y))
-	return mui.Color{R: c.R, G: c.G, B: c.B, A: 255}
+	return s.RGB(c.R, c.G, c.B)
 }
 
 // rowOf is the row of a list that is called name.
@@ -72,7 +78,7 @@ func (ta *testApp) rowOf(name string) *kit.Node {
 }
 
 // count is how many pixels of the part of the window that rect is have the colour.
-func (ta *testApp) count(img *image.RGBA, rect mui.Rect, colour mui.Color) int {
+func (ta *testApp) count(img *image.RGBA, rect mui.Rect, colour s.Color) int {
 	ta.t.Helper()
 	n := 0
 	for y := int(rect.Y); y < int(rect.Y+rect.H); y++ {
@@ -91,8 +97,8 @@ func (ta *testApp) count(img *image.RGBA, rect mui.Rect, colour mui.Color) int {
 func TestTheOverviewShowsHowBadAFindingIsByTheColoursOfItsRow(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		ta := officialOverview(t, dark)
-		cs := ta.app.env.Theme.Colors
-		layers := ta.app.env.Theme.Layers
+		cs := ta.app.env.Theme().Colors
+		layers := ta.app.env.Theme().Layers
 		img := ta.tester.Image()
 		for _, name := range []string{missingRow, lostRow, emptyRow} {
 			row := ta.rowOf(name)
@@ -124,7 +130,6 @@ func TestTheOverviewShowsHowBadAFindingIsByTheColoursOfItsRow(t *testing.T) {
 // page lead over the rest: they are larger than the titles of a group, and emphasized.
 func TestTheOverviewEmphasizesWhatNeedsAttentionAndLeadsWithItsSections(t *testing.T) {
 	ta := officialOverview(t, false)
-	ta.button("Show all 10 findings")
 	emphasized, baseline := kit.Emph(kit.BodyLarge), kit.Type(kit.BodyLarge)
 	title := func(text string) *kit.Node {
 		ta.t.Helper()
@@ -161,7 +166,7 @@ func TestTheOverviewEmphasizesWhatNeedsAttentionAndLeadsWithItsSections(t *testi
 func TestTheFirstActionOfWhatNeedsAttentionIsTheOneFilledButton(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		ta := officialOverview(t, dark)
-		cs := ta.app.env.Theme.Colors
+		cs := ta.app.env.Theme().Colors
 		img := ta.tester.Image()
 		// What needs attention is what lies between its title and the title of the section after it.
 		var from, to float32

@@ -63,7 +63,7 @@ function variableRow(detail: DetailState, variable: Variable) {
     <span class="grow">
       <span class="titleline"><b>${label}</b>${variable.advanced ? tag(t("advanced")) : nothing}</span>
       <code class="muted key">${variable.key}</code>
-      <span class="muted t-label">${value}</span>
+      <span class="muted t-body">${value}</span>
     </span>
     ${variable.kind === "toggle"
       ? html`<button type="button" class="switch" role="switch" data-toggle=${variable.key} aria-checked=${variable.value === variable.on}
@@ -114,7 +114,7 @@ function aliases(detail: DetailState) {
               detail.aliases,
               (a) => a.alias,
               (a) => html`<div class="item">
-                <span class="grow"><code>${a.alias}</code><span class="muted t-label">${a.target}</span></span>
+                <span class="grow"><code>${a.alias}</code><span class="muted t-body">${a.target}</span></span>
                 <button type="button" class="btn text" data-unalias=${a.alias}
                   @click=${() => runTask({ operation: "aliasUnset", sdk: detail.name, alias: a.alias })}>${t("aliasUnset")}</button>
               </div>`,

@@ -33,6 +33,12 @@
 // continues from the next mirror. When every mirror has been slow in turn, the
 // best of them continues, and only a stalled connection is dropped.
 // APT_DEADLINE, in seconds since the epoch, is the time when the download ends.
+//
+// A connection is dropped, as curl does with --max-filesize, when the server
+// announces more bytes than the file lacks, which is not read at all, or sends
+// the first byte past the end of the file, and the partial file is removed: a
+// mirror that does not stop would otherwise fill the disk of the runner until the
+// deadline, while the hash is compared only when the file is whole.
 package fetch
 
 import (
@@ -56,6 +62,8 @@ import (
 	"time"
 
 	getter "github.com/hashicorp/go-getter/v2"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/envvar"
 )
 
 // stdout receives the progress messages. It is a variable so that tests can
@@ -82,11 +90,11 @@ func Run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("fetch: invalid APT_DEADLINE %q", deadlineText)
 	}
-	minimum, err := envWithDefault("APT_MIN_SPEED", 262144)
+	minimum, err := envvar.Int("APT_MIN_SPEED", 262144)
 	if err != nil {
 		return fmt.Errorf("fetch: invalid APT_MIN_SPEED: %v", err)
 	}
-	window, err := envWithDefault("APT_SPEED_TIME", 10)
+	window, err := envvar.Int("APT_SPEED_TIME", 10)
 	if err != nil {
 		return fmt.Errorf("fetch: invalid APT_SPEED_TIME: %v", err)
 	}
@@ -148,7 +156,7 @@ func Run(args []string) error {
 				return errors.New("fetch: deadline exceeded")
 			}
 			last = address
-			speed, message, rangeIgnored := fetchOne(client, address, partial, before, hashText, minimum, window, deadline)
+			speed, message, rangeIgnored := fetchOne(client, address, partial, before, size, hashText, minimum, window, deadline)
 			// A server that does not continue a download sends all of the
 			// file, which is not taken (curl would say 33): start again.
 			if rangeIgnored {
@@ -203,16 +211,6 @@ func without(original []string, move string) []string {
 		}
 	}
 	return rest
-}
-
-// envWithDefault reads an integer variable that is empty when unset, like the
-// shell's ${APT_MIN_SPEED:-262144}.
-func envWithDefault(name string, def int64) (int64, error) {
-	text := os.Getenv(name)
-	if text == "" {
-		return def, nil
-	}
-	return strconv.ParseInt(text, 10, 64)
 }
 
 // have is the size of what has been downloaded.
@@ -308,22 +306,49 @@ type statusRecorder struct {
 }
 
 // recordingTransport passes requests to base, noting the GETs for the
-// recorder.
+// recorder, and refuses a file that is announced to be longer than the file has
+// left (see speedTracker.size).
 type recordingTransport struct {
-	base http.RoundTripper
-	rec  *statusRecorder
+	base    http.RoundTripper
+	rec     *statusRecorder
+	tracker *speedTracker
 }
 
 func (t *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.base.RoundTrip(req)
-	if err == nil && req.Method == http.MethodGet {
-		t.rec.mu.Lock()
-		t.rec.sent = true
-		t.rec.header = req.Header.Get("Range")
-		t.rec.status = resp.StatusCode
-		t.rec.mu.Unlock()
+	if err != nil || req.Method != http.MethodGet {
+		return resp, err
 	}
-	return resp, err
+	header := req.Header.Get("Range")
+	t.rec.mu.Lock()
+	t.rec.sent = true
+	t.rec.header = header
+	t.rec.status = resp.StatusCode
+	t.rec.mu.Unlock()
+	// The body of an error is no part of the file, and says nothing of its length.
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return resp, nil
+	}
+	if left := t.tracker.size - rangeStart(header); resp.ContentLength > left {
+		_ = resp.Body.Close()
+		t.tracker.markTooLong(fmt.Sprintf("the server announces %d bytes and the file lacks %d", resp.ContentLength, left))
+		return nil, errTooLong
+	}
+	return resp, nil
+}
+
+// rangeStart is the first byte that a Range header asks for, 0 for none.
+func rangeStart(header string) int64 {
+	text, ok := strings.CutPrefix(header, "bytes=")
+	if !ok {
+		return 0
+	}
+	text, _, _ = strings.Cut(text, "-")
+	start, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || start < 0 {
+		return 0
+	}
+	return start
 }
 
 func (r *statusRecorder) lastGet() (sent bool, header string, status int) {
@@ -335,24 +360,33 @@ func (r *statusRecorder) lastGet() (sent bool, header string, status int) {
 // errSlowTransfer aborts a download that stays below the configured speed.
 var errSlowTransfer = errors.New("operation too slow")
 
+// errTooLong aborts a download that is longer than the file.
+var errTooLong = errors.New("maximum file size exceeded")
+
 // speedTracker is a go-getter ProgressTracker that drops a connection that
 // gets less than minimum bytes a second for window seconds, like curl's
 // --speed-limit and --speed-time. It cancels the download when the average
-// speed over the window is below the minimum.
+// speed over the window is below the minimum. It also drops one that is longer
+// than the file, like --max-filesize.
 type speedTracker struct {
 	minimum, window int64
-	cancel          context.CancelFunc
+	// size is the size of the file, which no transfer goes past.
+	size   int64
+	cancel context.CancelFunc
 
 	mu    sync.Mutex
 	slow  bool
+	long  string
 	total int64
 }
 
 func (t *speedTracker) TrackProgress(src string, current, totalSize int64, stream io.ReadCloser) io.ReadCloser {
+	// current is where the transfer starts in the file: what the partial file has already.
+	body := io.ReadCloser(&lengthCap{tracker: t, src: stream, left: t.size - current})
 	if t.minimum <= 0 || t.window <= 0 {
-		return stream
+		return body
 	}
-	watch := &speedWatch{tracker: t, src: stream, started: time.Now()}
+	watch := &speedWatch{tracker: t, src: body, started: time.Now()}
 	watch.start()
 	return watch
 }
@@ -362,6 +396,53 @@ func (t *speedTracker) isSlow() bool {
 	defer t.mu.Unlock()
 	return t.slow
 }
+
+// markTooLong notes why the transfer is longer than the file, the first time, and
+// cancels it.
+func (t *speedTracker) markTooLong(reason string) {
+	t.mu.Lock()
+	if t.long == "" {
+		t.long = reason
+	}
+	t.mu.Unlock()
+	t.cancel()
+}
+
+// tooLong tells why the transfer was longer than the file, and "" when it was not.
+func (t *speedTracker) tooLong() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.long
+}
+
+// lengthCap hands on no more bytes than the file lacks. It asks its source for one
+// more, to tell a body that ends where the file does from one that goes on, and
+// when that byte arrives it stops the download, without passing the byte on.
+type lengthCap struct {
+	tracker *speedTracker
+	src     io.ReadCloser
+	// left is how many bytes the file still lacks, -1 once the transfer went past it.
+	left int64
+}
+
+func (c *lengthCap) Read(p []byte) (int, error) {
+	if c.left < 0 {
+		return 0, errTooLong
+	}
+	if int64(len(p)) > c.left+1 {
+		p = p[:c.left+1]
+	}
+	n, err := c.src.Read(p)
+	if int64(n) > c.left {
+		c.tracker.markTooLong(fmt.Sprintf("more than the %d bytes of the file arrived", c.tracker.size))
+		c.left = -1
+		return n - 1, errTooLong
+	}
+	c.left -= int64(n)
+	return n, err
+}
+
+func (c *lengthCap) Close() error { return c.src.Close() }
 
 func (t *speedTracker) markSlow() {
 	t.mu.Lock()
@@ -454,14 +535,15 @@ func (w *speedWatch) Close() error {
 	return w.src.Close()
 }
 
-// fetchOne downloads from one address, continuing from have bytes, honouring
-// the deadline. The single-URL transfer, resume and all, is delegated to
-// go-getter's HttpGetter.GetFile through a Client, with our TYPE:digest hash
-// passed through as the checksum go-getter accepts. It returns the average
-// speed in bytes a second, a one-line message in the style of curl for the
-// progress report, and whether the server ignored the Range request by sending
-// all of the file.
-func fetchOne(client *http.Client, address, partial string, have int64, hashText string, minimum, window, deadline int64) (speed float64, message string, rangeIgnored bool) {
+// fetchOne downloads from one address, continuing from have bytes of a file of
+// size bytes, honouring the deadline. The single-URL transfer, resume and all, is
+// delegated to go-getter's HttpGetter.GetFile through a Client, with our
+// TYPE:digest hash passed through as the checksum go-getter accepts. It returns
+// the average speed in bytes a second, a one-line message in the style of curl
+// for the progress report, and whether the server ignored the Range request by
+// sending all of the file. A server that announces or sends more than the file
+// lacks is dropped, and the partial file removed.
+func fetchOne(client *http.Client, address, partial string, have, size int64, hashText string, minimum, window, deadline int64) (speed float64, message string, rangeIgnored bool) {
 	start := time.Now()
 	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(deadline, 0))
 	defer cancel()
@@ -470,9 +552,9 @@ func fetchOne(client *http.Client, address, partial string, have int64, hashText
 		base = http.DefaultTransport
 	}
 	recorder := &statusRecorder{}
+	tracker := &speedTracker{minimum: minimum, window: window, size: size, cancel: cancel}
 	limited := *client
-	limited.Transport = &recordingTransport{base: base, rec: recorder}
-	tracker := &speedTracker{minimum: minimum, window: window, cancel: cancel}
+	limited.Transport = &recordingTransport{base: base, rec: recorder, tracker: tracker}
 	downloader := &getter.HttpGetter{Client: &limited, XTerraformGetDisabled: true}
 	transfer := &getter.Client{
 		Getters:       []getter.Getter{downloader},
@@ -502,6 +584,12 @@ func fetchOne(client *http.Client, address, partial string, have int64, hashText
 	if sent, header, status := recorder.lastGet(); sent && have > 0 && header != "" && status == http.StatusOK {
 		os.Remove(partial)
 		return 0, "curl: (33) HTTP server doesn't seem to support byte ranges", true
+	}
+	// A server that has more than the file is not the server of the file: what came
+	// from it is no part of it, as of a server that does not continue a download.
+	if reason := tracker.tooLong(); reason != "" {
+		os.Remove(partial)
+		return speed, "curl: (63) Maximum file size exceeded: " + reason, false
 	}
 	if tracker.isSlow() {
 		return speed, fmt.Sprintf("curl: (28) Operation too slow. Less than %d bytes/sec transferred the last %d seconds", minimum, window), false

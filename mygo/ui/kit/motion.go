@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -71,14 +72,14 @@ func (m MotionScheme) Regardless() MotionScheme {
 // the damping coefficient, which is twice the product of the damping ratio and
 // the square root of the stiffness for a unit mass.
 //
-// While the desktop asks for less motion, mygo takes a value to its target at
-// once unless the animation says that it moves nothing (NonMotion), which is the
-// one way that it has to move all the same; so a spring that moves regardless says
-// so.
-func (s Spring) Anim() ui.Animation {
+// While the desktop asks for less motion, mygo takes an animated value to its
+// target at once unless the animation says that it moves nothing (NonMotion),
+// which is the one way that it has to move all the same; so a spring that moves
+// regardless says so.
+func (sp Spring) Anim() ui.Animation {
 	return ui.Animation{Spring: ui.SpringOptions{
-		Mass: 1, Stiffness: s.Stiffness, Damping: 2 * s.Damping * math.Sqrt(s.Stiffness),
-	}, NonMotion: s.Regardless}
+		Mass: 1, Stiffness: sp.Stiffness, Damping: 2 * sp.Damping * math.Sqrt(sp.Stiffness),
+	}, NonMotion: sp.Regardless}
 }
 
 // Tolerance of a spring at rest, as in Flutter's physics.
@@ -90,9 +91,9 @@ const (
 // step returns the position and velocity of the spring after dt seconds,
 // when it started dx away from its target, moving at v. It is the exact
 // solution of the equation of the damped oscillator.
-func (s Spring) step(dx, v, dt float64) (float64, float64) {
-	omega := math.Sqrt(s.Stiffness)
-	zeta := s.Damping
+func (sp Spring) step(dx, v, dt float64) (float64, float64) {
+	omega := math.Sqrt(sp.Stiffness)
+	zeta := sp.Damping
 	switch {
 	case zeta < 1:
 		omegaD := omega * math.Sqrt(1-zeta*zeta)
@@ -120,20 +121,21 @@ func (s Spring) step(dx, v, dt float64) (float64, float64) {
 var settleTimes sync.Map
 
 // SettleTime is how long the spring needs to travel from 0 to 1 and come to
-// rest. Transitions that hold on to what is leaving last that long.
-func (s Spring) SettleTime() time.Duration {
-	if cached, ok := settleTimes.Load(s); ok {
+// rest. What waits for a spring to finish, as a dialog that goes once it has
+// faded out, waits that long.
+func (sp Spring) SettleTime() time.Duration {
+	if cached, ok := settleTimes.Load(sp); ok {
 		return cached.(time.Duration)
 	}
-	settled := s.computeSettleTime()
-	settleTimes.Store(s, settled)
+	settled := sp.computeSettleTime()
+	settleTimes.Store(sp, settled)
 	return settled
 }
 
-func (s Spring) computeSettleTime() time.Duration {
+func (sp Spring) computeSettleTime() time.Duration {
 	const stepSize = 1.0 / 240
 	for t := 0.0; t < 5; t += stepSize {
-		x, v := s.step(-1, 0, t)
+		x, v := sp.step(-1, 0, t)
 		if math.Abs(x) < restDistance && math.Abs(v) < restVelocity {
 			return time.Duration(t * float64(time.Second))
 		}
@@ -141,10 +143,21 @@ func (s Spring) computeSettleTime() time.Duration {
 	return 5 * time.Second
 }
 
+// Step moves a value at x, at the velocity v, towards target on the spring for dt seconds, and returns where it is then
+// and how fast it goes: a drawing that moves values with the time, frame by frame, as the pictures do, steps them so. It
+// reports whether the value came to rest, where it stays.
+func (sp Spring) Step(x, v, target float32, dt float64) (float32, float32, bool) {
+	dx, vel := sp.step(float64(x-target), float64(v), dt)
+	if math.Abs(dx) < restDistance && math.Abs(vel) < restVelocity {
+		return target, 0, true
+	}
+	return target + float32(dx), float32(vel), false
+}
+
 // Position is the position of the spring t seconds after it started at 0,
 // at rest, with 1 as its target.
-func (s Spring) Position(t float64) float64 {
-	x, _ := s.step(-1, 0, t)
+func (sp Spring) Position(t float64) float64 {
+	x, _ := sp.step(-1, 0, t)
 	return 1 + x
 }
 
@@ -156,3 +169,54 @@ func Flag(on bool) float32 {
 	}
 	return 0
 }
+
+// Animate returns a value that follows target, a function of signals, on the spring of the motion of the theme of the
+// window that pick chooses: it starts at target's value and heads for each new one, as ui.AnimateTo does. Where the theme
+// moves nothing (Theme.ReducedMotion), it is at each new value at once; while the desktop asks for less motion, mygo takes
+// it there at once unless the spring moves regardless. Draw it in a binding (Get), or in a Draw, with Peek, that an Effect
+// repaints.
+func (k Ctx) Animate(target func() float32, pick func(*MotionScheme) Spring) *ui.Animated {
+	env := k.Env
+	x := ui.NewAnimated(ui.Untrack(target), ui.Smooth)
+	// The value follows the motion of the theme too: a target that does not change is one of the theme's.
+	ui.Watch(func() float32 {
+		env.theme.Get()
+		return target()
+	}, func(v, _ float32) {
+		theme := env.theme.Peek()
+		if theme.ReducedMotion {
+			x.Jump(v)
+			return
+		}
+		x.Animate(v, pick(&theme.Motion).Anim())
+	})
+	return x
+}
+
+// transition is the transition of the properties that tr names on the spring that pick chooses, in the theme t: none where
+// the theme moves nothing, which takes what changes to its target at once.
+func transition(t *Theme, pick func(*MotionScheme) Spring, tr ui.Transition) s.Attr {
+	if t.ReducedMotion {
+		return ui.Animate(nil)
+	}
+	tr.Animation = pick(&t.Motion).Anim()
+	return ui.Animate(&tr)
+}
+
+// FastSpatial and the others pick a spring of a motion scheme, for Ctx.Animate.
+func FastSpatial(m *MotionScheme) Spring { return m.FastSpatial }
+
+// DefaultSpatial picks the default spatial spring.
+func DefaultSpatial(m *MotionScheme) Spring { return m.DefaultSpatial }
+
+// SlowSpatial picks the slow spatial spring.
+func SlowSpatial(m *MotionScheme) Spring { return m.SlowSpatial }
+
+// FastEffects picks the fast effects spring.
+func FastEffects(m *MotionScheme) Spring { return m.FastEffects }
+
+// DefaultEffects picks the default effects spring.
+func DefaultEffects(m *MotionScheme) Spring { return m.DefaultEffects }
+
+// SlowEffects picks the slow effects spring.
+func SlowEffects(m *MotionScheme) Spring { return m.SlowEffects }

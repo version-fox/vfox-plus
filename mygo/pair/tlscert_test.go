@@ -97,6 +97,21 @@ func TestEnsureServerCert(t *testing.T) {
 	}
 }
 
+// The private key of the server is written where the settings are, which is a whole path. A folder that is
+// not one, such as none, would put it in the current directory, whatever that is.
+func TestEnsureServerCertWritesNothingToARelativeDirectory(t *testing.T) {
+	here := t.TempDir()
+	t.Chdir(here)
+	for _, dir := range []string{"", ".", filepath.Join(".config", "vfox-plus"), filepath.Join("..", "elsewhere")} {
+		if certFile, keyFile, _, err := pair.EnsureServerCert(dir, nil); err == nil {
+			t.Errorf("%q: made %s and %s", dir, certFile, keyFile)
+		}
+	}
+	if entries, err := os.ReadDir(here); err != nil || len(entries) != 0 {
+		t.Errorf("the current directory holds %v %v", entries, err)
+	}
+}
+
 func tlsClient() *http.Client {
 	return &http.Client{Transport: &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // Tests trust the self-signed certificate they just minted.
@@ -127,16 +142,8 @@ func TestTLSServerPairsOverHTTPS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = response.Body.Close() }()
+	response, _ := pairWith(t, client, http.MethodPost, url, nil)
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("got %d", response.StatusCode)
 	}
@@ -157,7 +164,7 @@ func TestServerCookieIsSecure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, cookies := get(t, url, "")
+	_, _, cookies := connect(t, url)
 	for _, cookie := range cookies {
 		if cookie.Name == "vfox-plus-session" && !cookie.Secure {
 			t.Error("the session cookie must be Secure, on loopback and over TLS alike")

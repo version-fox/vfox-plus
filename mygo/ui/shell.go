@@ -15,6 +15,9 @@
 package ui
 
 import (
+	"maps"
+
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
@@ -51,86 +54,115 @@ const (
 	// destTasks is the list of the tasks, which the dock and the overview open: no
 	// destination of the navigation.
 	destTasks
+	// destNotices is the page of all the notices of the environment that the pages show, which the overview opens: no
+	// destination of the navigation either, and over the overview in it, as the list of the tasks is over the page that it
+	// was opened from.
+	destNotices
 )
 
-// shellState is where the user is.
+// shellState is where the user is: signals of the window, which the views follow and the handlers write.
 type shellState struct {
-	destination destination
+	destination *mui.Signal[destination]
 	// environment is the ID of the environment that the pages show, empty for the
 	// machine of the application.
-	environment string
+	environment *mui.Signal[string]
 	// selectedSdk is the plugin whose versions the toolchain shows.
-	selectedSdk string
+	selectedSdk *mui.Signal[string]
 	// registry shows the plugin registry in place of the installed plugins of the
 	// toolchain, and system the SDKs of the system.
-	registry, system bool
+	registry, system *mui.Signal[bool]
 	// selectedProject is the folder of the project that the projects page shows.
-	selectedProject string
-	// back is where the list of the tasks was opened from.
-	back destination
+	selectedProject *mui.Signal[string]
+	// back is where the list of the tasks was opened from: the page of the notices is one of the places, and the one that
+	// the page of the notices leads back to is always the overview, which is the only page that opens it.
+	back *mui.Signal[destination]
 	// seenFailures are the failed tasks that were seen, by ID, in the list of the
 	// tasks or by dismissing the dock: other failures are news. Tasks of other
 	// environments can fail after ones with greater IDs.
-	seenFailures map[int]bool
+	seenFailures *mui.Signal[map[int]bool]
 }
 
-// navigate opens a page of the navigation, or the list of the tasks.
+// newShellState is where a window that opens starts: the overview of the machine of the application.
+func newShellState() shellState {
+	return shellState{
+		destination: mui.NewSignal(destOverview), environment: mui.NewSignal(""), selectedSdk: mui.NewSignal(""),
+		registry: mui.NewSignal(false), system: mui.NewSignal(false), selectedProject: mui.NewSignal(""),
+		back: mui.NewSignal(destOverview), seenFailures: mui.NewSignalFunc[map[int]bool](nil, maps.Equal),
+	}
+}
+
+// navigate opens a page of the navigation, or the list of the tasks, or the page of the notices.
 func (a *App) navigate(d destination) {
-	if d == destTasks {
+	switch d {
+	case destTasks:
 		a.showTasks()
 		return
+	case destNotices:
+		a.showNotices()
+		return
 	}
-	if a.shell.destination != d || (a.shell.registry || a.shell.system) && d == destToolchain {
-		a.shell.destination = d
-		a.shell.registry, a.shell.system = false, false
-		a.invalidate()
+	sh := a.shell
+	if sh.destination.Peek() != d || (sh.registry.Peek() || sh.system.Peek()) && d == destToolchain {
+		sh.destination.Set(d)
+		sh.registry.Set(false)
+		sh.system.Set(false)
 	}
 }
 
 // showSdk opens the toolchain with the plugin selected, or without any.
 func (a *App) showSdk(name string) {
-	a.shell.destination = destToolchain
-	a.shell.selectedSdk, a.shell.registry, a.shell.system = name, false, false
+	sh := a.shell
+	sh.destination.Set(destToolchain)
+	sh.selectedSdk.Set(name)
+	sh.registry.Set(false)
+	sh.system.Set(false)
 	// Choosing a plugin shows its versions, also when the ones to download were open.
 	if d := a.pages.detail; d != nil && d.name == name {
-		d.browsing = false
+		d.browsing.Set(false)
 	}
-	a.invalidate()
 }
 
 // showRegistry opens the registry of the plugins in the toolchain.
 func (a *App) showRegistry() {
-	a.shell.destination = destToolchain
-	a.shell.registry, a.shell.system = true, false
-	a.invalidate()
+	sh := a.shell
+	sh.destination.Set(destToolchain)
+	sh.registry.Set(true)
+	sh.system.Set(false)
 }
 
 // showSystem opens the SDKs of the system in the toolchain.
 func (a *App) showSystem() {
-	a.shell.destination = destToolchain
-	a.shell.registry, a.shell.system = false, true
-	a.invalidate()
+	sh := a.shell
+	sh.destination.Set(destToolchain)
+	sh.registry.Set(false)
+	sh.system.Set(true)
 }
 
 // showProject opens the projects with the project in folder selected, or without
 // any.
 func (a *App) showProject(folder string) {
-	a.shell.destination = destProjects
-	a.shell.selectedProject = folder
-	a.invalidate()
+	a.shell.destination.Set(destProjects)
+	a.shell.selectedProject.Set(folder)
 }
 
 // showTasks opens the list of the tasks, to come back from to where it was opened.
 func (a *App) showTasks() {
-	if a.shell.destination != destTasks {
-		a.shell.back = a.shell.destination
-		a.shell.destination = destTasks
+	if current := a.shell.destination.Peek(); current != destTasks {
+		a.shell.back.Set(current)
+		a.shell.destination.Set(destTasks)
 	}
 	a.seeTasks()
-	a.invalidate()
 }
 
-// pageKey tells pages apart for the transition between them.
+// showNotices opens the page of all the notices of the environment that the pages show. It leads back to the overview, whose
+// section opens it, whatever page was open: the list of the tasks, which was opened over it, leads back to it.
+func (a *App) showNotices() {
+	if a.shell.destination.Peek() != destNotices {
+		a.shell.destination.Set(destNotices)
+	}
+}
+
+// pageKey tells pages apart: the shell makes a page anew for another key.
 type pageKey struct {
 	destination destination
 	unavailable bool
@@ -141,141 +173,228 @@ type pageKey struct {
 	registry, system bool
 }
 
-// railWidth is the width in dp of the navigation rail once it has settled.
+// page is the key of the page that the window shows, which a binding follows.
+func (a *App) page() pageKey {
+	current := a.shell.destination.Get()
+	key := pageKey{destination: current}
+	// The tasks are those of every environment; the other pages are of the one that is shown.
+	if current == destTasks {
+		return key
+	}
+	model := a.shownModel()
+	key.environment = model.ID()
+	if current != destSettings {
+		key.unavailable = !a.mirror.env(model).vfox.Get().Availability.Usable()
+	}
+	if current == destToolchain {
+		key.registry, key.system = a.shell.registry.Get(), a.shell.system.Get()
+	}
+	return key
+}
+
+// shownModel is the model of the environment that the pages show, which a binding follows.
+func (a *App) shownModel() *state.EnvModel {
+	if model, ok := a.workspace.Model(a.shell.environment.Get()); ok && a.shell.environment.Peek() != "" {
+		return model
+	}
+	return a.workspace.Local
+}
+
+// followShell does what the pages that show need of the state: the model of an environment starts without probing vfox,
+// and the first page that needs vfox probes it, off the main thread; Settings opens without it, and probes for its version
+// and the section of its configuration. The list of the tasks sees what fails while it is open.
+func (a *App) followShell() {
+	type probe struct {
+		model *state.EnvModel
+		ask   bool
+	}
+	mui.Watch(func() probe {
+		current := a.shell.destination.Get()
+		model := a.shownModel()
+		availability := a.mirror.env(model).vfox.Get().Availability
+		return probe{model: model, ask: current != destTasks && availability == state.VfoxUnknown}
+	}, func(p, _ probe) {
+		if p.ask {
+			go p.model.Vfox.EnsureChecked()
+		}
+	})
+	failures := a.mirror.tasks.SelectFunc(func(tasks *[]taskView) []int {
+		var failed []int
+		for _, task := range *tasks {
+			if task.Status == state.TaskFailed {
+				failed = append(failed, task.ID)
+			}
+		}
+		return failed
+	}, sameInts)
+	mui.WatchFunc(func() []int {
+		failed := failures.Get()
+		if a.shell.destination.Get() != destTasks {
+			return nil
+		}
+		return failed
+	}, func(failed, _ []int) {
+		if len(failed) > 0 {
+			a.seeTasks()
+		}
+	}, sameInts)
+}
+
+// sameInts reports whether two lists of numbers are the same.
+func sameInts(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// railWidth is the width in dp of the navigation rail once it has settled, which a binding follows.
 func (a *App) railWidth() float32 {
-	if a.env.Compact {
+	if a.env.Compact.Get() {
 		return 0
 	}
-	if a.workspace.Settings.Settings().RailExpanded {
+	if a.mirror.settings.Get().RailExpanded {
 		return 240
 	}
 	return 96
 }
 
-// pageWidth is the width in dp that a page is built in: the window without the
-// navigation rail and the space around the page.
-func (a *App) pageWidth(k kit.Ctx) float32 {
-	width, _ := k.Size()
-	if a.env.Compact {
+// windowWidth is the width in dp of the window, which a binding follows.
+func (a *App) windowWidth() float32 { return a.size.Get().Width }
+
+// pageWidth is the width in dp that a page is laid out in: the window without the navigation rail and the space around
+// the page. A binding follows it.
+func (a *App) pageWidth() float32 {
+	width := a.windowWidth()
+	if a.env.Compact.Get() {
 		return width
 	}
 	return width - a.railWidth() - gapL
 }
 
-// layoutShell builds the navigation and the page.
+// layoutShell makes the navigation and the page.
 func (a *App) layoutShell(k kit.Ctx) {
-	current := a.shell.destination
-	model := a.model()
-	// The tasks are those of every environment; the other pages are of the one that
-	// is shown.
-	ofEnvironment := current != destTasks
-	// The model starts without probing vfox; the first page that needs it
-	// triggers the probe here, off the drawing goroutine. Settings opens
-	// without it and only probes for its version and configuration section.
-	if ofEnvironment && current != destSettings && model.Vfox.Availability() == state.VfoxUnknown {
-		go model.Vfox.EnsureChecked()
+	destinations := func() []kit.NavDestination {
+		return []kit.NavDestination{
+			a.overviewDestination(),
+			{Icon: "projects", Label: a.T("navProjects")},
+			{Icon: "toolchain", Label: a.T("navToolchain")},
+			{Icon: "settings", Label: a.T("navSettings")},
+		}
 	}
-	unavailable := ofEnvironment && current != destSettings && !model.Vfox.Availability().Usable()
-	key := pageKey{destination: current, unavailable: unavailable}
-	if ofEnvironment {
-		key.environment = model.ID()
+	onSelect := func(index int) { a.navigate(destination(index)) }
+	selected := func() int {
+		// The list of the tasks is over the page that it was opened from, and the page of the notices over the overview.
+		switch current := a.shell.destination.Get(); current {
+		case destTasks:
+			if back := a.shell.back.Get(); back != destNotices {
+				return int(back)
+			}
+			return int(destOverview)
+		case destNotices:
+			return int(destOverview)
+		default:
+			return int(current)
+		}
 	}
-	if current == destToolchain {
-		key.registry, key.system = a.shell.registry, a.shell.system
+	page := func() {
+		kit.SwitchView(k, kit.FadeThrough, nil, a.page, func(key pageKey) { a.pageView(k, key) }).Style(s.Grow(1), s.Shrink(1))
 	}
+	// A window that crosses the width of the compact layout is laid out anew: the navigation goes to the other side.
+	mui.DynamicOn(a.env.Compact.Get, func(compact bool) {
+		if compact {
+			mui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				kit.Collapsible(k, "environments", func() bool {
+					return a.shell.destination.Get() != destTasks && a.environmentsShown()
+				}, func() { a.environmentStrip(k) })
+				page()
+				a.taskDock(k, gapS)
+				kit.NavBar(k, func() kit.NavBarSpec {
+					return kit.NavBarSpec{ID: "bar", Destinations: destinations(), Selected: selected(), OnSelect: onSelect}
+				})
+			})
+			return
+		}
+		mui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+			kit.NavRail(k, func() kit.NavRailSpec {
+				rail := kit.NavRailSpec{
+					ID: "rail", Destinations: destinations(), Selected: selected(), OnSelect: onSelect,
+					Expanded: a.mirror.settings.Get().RailExpanded,
+					OnExpandedChange: func(expanded bool) {
+						a.updateSettings(func(s *settings.AppSettings) { s.RailExpanded = expanded })
+					},
+					ExpandTooltip: a.T("navExpand"), CollapseTooltip: a.T("navCollapse"),
+				}
+				if a.environmentsShown() {
+					rail.Switcher = a.environmentSwitcher()
+				}
+				return rail
+			})
+			mui.Column().Style(s.Grow(1), s.Shrink(1), s.Padding(gapL, gapL, gapL, 0)).Children(func() {
+				page()
+				a.taskDock(k, 0)
+			})
+		})
+	})
+}
+
+// pageView makes the page of key, under the banner that says that vfox is only read where it is.
+func (a *App) pageView(k kit.Ctx, key pageKey) {
 	body := func() {
-		if unavailable {
+		if key.unavailable {
 			a.unavailablePage(k)
 			return
 		}
-		switch current {
+		switch key.destination {
 		case destOverview:
 			a.overviewPage(k)
 		case destProjects:
 			a.projectsPage(k)
 		case destToolchain:
 			switch {
-			case a.shell.registry:
+			case key.registry:
 				a.pluginsPage(k)
-				return
-			case a.shell.system:
+			case key.system:
 				a.systemPage(k)
-				return
+			default:
+				a.toolchainPage(k)
 			}
-			a.toolchainPage(k)
 		case destTasks:
 			a.tasksPage(k)
+		case destNotices:
+			a.noticesPage(k)
 		default:
 			a.settingsPage(k)
 		}
 	}
-	page := func() {
-		if !ofEnvironment || model.Vfox.Availability() != state.VfoxOutdated {
-			body()
-			return
-		}
-		mui.Column(k.Context).Grow(1).Shrink(1).Gap(gapS).Children(func() {
-			banner := a.readOnlyBanner(k)
-			if a.env.Compact {
-				// A narrow window has no rail beside the pages, whose margins the banner
-				// takes.
-				banner.Margin(gapS, gapL, 0, gapL)
-			}
-			mui.Column(k.Context).Grow(1).Shrink(1).Children(body)
-		})
-	}
-	destinations := []kit.NavDestination{
-		{Icon: "overview", Label: a.T("navOverview")},
-		{Icon: "projects", Label: a.T("navProjects")},
-		{Icon: "toolchain", Label: a.T("navToolchain")},
-		{Icon: "settings", Label: a.T("navSettings")},
-	}
-	onSelect := func(index int) { a.navigate(destination(index)) }
-	selected := current
-	if current == destTasks {
-		// The list of the tasks is over the page that it was opened from.
-		selected = a.shell.back
-	}
-	if a.env.Compact {
-		mui.Column(k.Context).Fill().Draw(a.noteRenderer).Children(func() {
-			kit.Collapsible(k, "environments", ofEnvironment && a.environmentsShown(), func() { a.environmentStrip(k) })
-			kit.SwitchView(k, kit.FadeThrough, 0, key, page).Grow(1).Shrink(1)
-			a.taskDock(k, gapS)
-			kit.NavBar(k, kit.NavBarSpec{ID: "bar", Destinations: destinations, Selected: int(selected), OnSelect: onSelect})
-		})
+	if key.destination == destTasks {
+		body()
 		return
 	}
-	rail := kit.NavRailSpec{
-		ID: "rail", Destinations: destinations, Selected: int(selected), OnSelect: onSelect,
-		Expanded: a.workspace.Settings.Settings().RailExpanded,
-		OnExpandedChange: func(expanded bool) {
-			a.workspace.Settings.Update(func(s settings.AppSettings) settings.AppSettings {
-				s.RailExpanded = expanded
-				return s
-			})
-		},
-		ExpandTooltip: a.T("navExpand"), CollapseTooltip: a.T("navCollapse"),
-	}
-	if a.environmentsShown() {
-		rail.Switcher = a.environmentSwitcher()
-	}
-	mui.Row(k.Context).Fill().AlignItems(mui.Stretch).Draw(a.noteRenderer).Children(func() {
-		kit.NavRail(k, rail)
-		mui.Column(k.Context).Grow(1).Shrink(1).Padding(gapL, gapL, gapL, 0).Children(func() {
-			kit.SwitchView(k, kit.FadeThrough, 0, key, page).Grow(1).Shrink(1)
-			a.taskDock(k, 0)
+	model := a.model()
+	vfox := a.mirror.env(model).vfox.Select(func(v *vfoxView) bool { return v.Availability == state.VfoxOutdated })
+	mui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(gapS)).Children(func() {
+		mui.Show(vfox, func() {
+			// A narrow window has no rail beside the pages, whose margins the banner takes.
+			a.readOnlyBanner(k).Style(s.Margin(func() s.Edges {
+				if a.env.Compact.Get() {
+					return s.Pad(gapS, gapL, 0, gapL)
+				}
+				return s.Pad(0)
+			}))
 		})
+		mui.Column().Style(s.Grow(1), s.Shrink(1)).Children(body)
 	})
 }
 
-// noteRenderer records whether the frame is drawn by a GPU, for the transitions
-// that the next builds start (kit.Env.Software). The painter tells only while
-// it paints, so the first build assumes a GPU.
-func (a *App) noteRenderer(p *mui.Painter, _ mui.Rect) { a.env.Software = !p.Accelerated() }
-
 // headerAndBody puts a header above a body that takes the rest of the space, for
 // pages that show a message instead of their content.
-func headerAndBody(k kit.Ctx, header, body func()) {
+func headerAndBody(header, body func()) {
 	header()
-	mui.Column(k.Context).Grow(1).Shrink(1).Children(body)
+	mui.Column().Style(s.Grow(1), s.Shrink(1)).Children(body)
 }

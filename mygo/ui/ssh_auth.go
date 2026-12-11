@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/env"
@@ -58,7 +59,6 @@ func (a *App) sshAuthPrompt(ctx context.Context, prompt env.SSHAuthPrompt) (stri
 	var submitted atomic.Bool
 	var closeMu sync.Mutex
 	var closeDialog func()
-	response := ""
 	closedDialog := make(chan struct{})
 	finish := func(value string, err error) {
 		finished.Do(func() {
@@ -88,11 +88,15 @@ func (a *App) sshAuthPrompt(ctx context.Context, prompt env.SSHAuthPrompt) (stri
 		a.env.ShowDialog(fmt.Sprintf("ssh-auth-%d", id), func(k kit.Ctx, close func()) kit.DialogSpec {
 			setClose(close)
 			if done.Load() {
-				close()
-				closeFinished()
+				// Answered before it showed: it goes as soon as it has come, which a handler does, and not the view of it.
+				a.post(func() {
+					close()
+					closeFinished()
+				})
 				return kit.DialogSpec{OnClose: closeFinished}
 			}
-			spec := a.sshAuthDialog(k, prompt, &response, func(value string) {
+			response := mui.NewSignal("")
+			spec := a.sshAuthDialog(k, prompt, response, func(value string) {
 				submitted.Store(true)
 				finish(value, nil)
 			}, close)
@@ -100,13 +104,12 @@ func (a *App) sshAuthPrompt(ctx context.Context, prompt env.SSHAuthPrompt) (stri
 				if !submitted.Load() {
 					finish("", context.Canceled)
 				}
-				response = ""
+				response.Set("")
 				a.forgetSSHAuth(id)
 				closeFinished()
 			}
 			return spec
 		})
-		a.invalidate()
 	}
 	a.desktop.main(show)
 
@@ -150,30 +153,37 @@ func (a *App) dismissSSHAuth() {
 }
 
 // sshAuthDialog draws one question of OpenSSH. submit receives the answer; the
-// caller owns its short-lived result.
-func (a *App) sshAuthDialog(k kit.Ctx, prompt env.SSHAuthPrompt, response *string, submit func(string), closeDialog func()) kit.DialogSpec {
-	text := prompt.Text
-	if text == "" {
-		text = a.T("sshAuthPromptFallback")
-	}
+// caller owns its short-lived result, response, which the field holds.
+func (a *App) sshAuthDialog(k kit.Ctx, prompt env.SSHAuthPrompt, response *mui.Signal[string], submit func(string), closeDialog func()) kit.DialogSpec {
 	question := func() {
-		kit.Label(k, text, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable())
+		kit.Label(k, func() string {
+			if prompt.Text == "" {
+				return a.T("sshAuthPromptFallback")
+			}
+			return prompt.Text
+		}, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable())
 	}
 	note := func(key string) {
-		kit.Label(k, a.T(key), kit.Type(kit.BodySmall), k.Colors().OnSurfaceVariant, kit.Breakable())
+		kit.Label(k, a.says(key), kit.Type(kit.BodySmall), k.Colors().OnSurfaceVariant, kit.Breakable())
 	}
 	textButton := func(id, label string, press func()) func() {
-		return func() { kit.Button(k, kit.ButtonSpec{ID: id, Kind: kit.TextButton, Label: a.T(label), OnClick: press}) }
+		return func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: id, Kind: kit.TextButton, Label: a.T(label), OnClick: press}
+			})
+		}
 	}
 	filledButton := func(id, label string, press func()) func() {
 		return func() {
-			kit.Button(k, kit.ButtonSpec{ID: id, Kind: kit.FilledButton, Label: a.T(label), OnClick: press})
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: id, Kind: kit.FilledButton, Label: a.T(label), OnClick: press}
+			})
 		}
 	}
-	spec := kit.DialogSpec{Icon: "envSsh", Title: a.T("sshAuthTitle", "name", prompt.Host), MaxWidth: 520}
+	spec := kit.DialogSpec{Icon: "envSsh", TitleFunc: a.says("sshAuthTitle", "name", prompt.Host), MaxWidth: 520}
 	switch prompt.Kind {
 	case env.SSHAuthConfirm:
-		spec.Content = func() { mui.Column(k.Context).Gap(gapM).Children(question) }
+		spec.Content = func() { mui.Column().Style(s.Gap(gapM)).Children(question) }
 		spec.Actions = []func(){
 			textButton("ssh-auth-no", "sshAuthNo", closeDialog),
 			filledButton("ssh-auth-yes", "sshAuthYes", func() {
@@ -183,7 +193,7 @@ func (a *App) sshAuthDialog(k kit.Ctx, prompt env.SSHAuthPrompt, response *strin
 		}
 	case env.SSHAuthNotice:
 		spec.Content = func() {
-			mui.Column(k.Context).Gap(gapM).Children(func() {
+			mui.Column().Style(s.Gap(gapM)).Children(func() {
 				question()
 				note("sshAuthWaiting")
 			})
@@ -191,12 +201,14 @@ func (a *App) sshAuthDialog(k kit.Ctx, prompt env.SSHAuthPrompt, response *strin
 		spec.Actions = []func(){textButton("ssh-auth-cancel", "actionCancel", closeDialog)}
 	default:
 		spec.Content = func() {
-			mui.Column(k.Context).Gap(gapM).Children(func() {
+			mui.Column().Style(s.Gap(gapM)).Children(func() {
 				question()
 				note("sshAuthNotStored")
-				kit.TextField(k, kit.TextFieldSpec{
-					ID: "ssh-auth-response", Label: a.T("sshAuthResponse"), Text: response, Password: true,
-					AutoFocus: true, OnSubmit: func(string) { submitResponse(response, submit, closeDialog) },
+				kit.TextField(k, func() kit.TextFieldSpec {
+					return kit.TextFieldSpec{
+						ID: "ssh-auth-response", Label: a.T("sshAuthResponse"), Text: response, Password: true,
+						AutoFocus: true, OnSubmit: func(string) { submitResponse(response, submit, closeDialog) },
+					}
 				})
 			})
 		}
@@ -208,9 +220,9 @@ func (a *App) sshAuthDialog(k kit.Ctx, prompt env.SSHAuthPrompt, response *strin
 	return spec
 }
 
-func submitResponse(response *string, submit func(string), closeDialog func()) {
-	answer := *response
-	*response = ""
+func submitResponse(response *mui.Signal[string], submit func(string), closeDialog func()) {
+	answer := response.Peek()
+	response.Set("")
 	submit(answer)
 	closeDialog()
 }

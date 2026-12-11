@@ -13,9 +13,7 @@
 # limitations under the License.
 
 # The build context of the Dockerfile is the root of the repository, because the
-# image reads the pinned versions there. These are the only files it reads: the
-# rest of the repository is not sent to the Docker daemon.
+# image reads the pinned versions of the phone app there. That is the only file it
+# reads: the rest of the repository is not sent to the Docker daemon.
 *
-!mygo/versions.env
 !mygo/phone/versions.env
-!shared/scripts/download-release-asset.sh

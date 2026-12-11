@@ -14,7 +14,12 @@
 
 package vfox
 
-import "strings"
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+)
 
 // VfoxOperation is the kind of state-changing operation the application
 // performs:
@@ -75,6 +80,11 @@ type VfoxCommand struct {
 	// `--global` or `--project` it only edits `.vfox.toml` and symlinks,
 	// which is exactly what a GUI needs. See docs/en/dev/vfox-cli-contract.md.
 	RequiresHookEnvironment bool
+	// DataLock has the runner of another environment hold the locks of the data
+	// directories of vfox there while the command runs (see
+	// core.ProcessOptions.DataLock). The task queue sets it as it starts a task
+	// of another environment than the computer, whose locks it takes itself.
+	DataLock bool
 }
 
 // IsInstall reports whether the command installs a version.
@@ -133,6 +143,24 @@ type VfoxError struct {
 }
 
 func (e *VfoxError) Error() string { return e.Message }
+
+// TimeoutError reports that vfox did not answer a query within its limit (see
+// VfoxLaunchConfig.QueryTimeout), and was ended with what it started. It is a
+// context.DeadlineExceeded.
+type TimeoutError struct {
+	// The arguments of the query.
+	Arguments []string
+	// How long it was waited for.
+	Limit time.Duration
+	// What vfox wrote to standard error until then.
+	Stderr string
+}
+
+func (e *TimeoutError) Error() string {
+	return fmt.Sprintf("vfox did not answer `vfox %s` within %s, and was stopped", strings.Join(e.Arguments, " "), e.Limit)
+}
+
+func (e *TimeoutError) Unwrap() error { return context.DeadlineExceeded }
 
 // VfoxNotFoundError reports that the vfox executable could not be started.
 type VfoxNotFoundError struct {

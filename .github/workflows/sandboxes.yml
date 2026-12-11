@@ -27,16 +27,18 @@ on:
       - "mygo/sandbox/**"
       - "mygo/versions.env"
       - shared/sandbox/**
-      - shared/scripts/download-release-asset.sh
+      - shared/scripts/test-mygo.sh
       - shared/tooling/**
+      - .github/actions/build-vfxtool/**
       - .github/workflows/sandboxes.yml
   pull_request:
     paths:
       - "mygo/sandbox/**"
       - "mygo/versions.env"
       - shared/sandbox/**
-      - shared/scripts/download-release-asset.sh
+      - shared/scripts/test-mygo.sh
       - shared/tooling/**
+      - .github/actions/build-vfxtool/**
       - .github/workflows/sandboxes.yml
   workflow_dispatch:
 
@@ -76,13 +78,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Read the pinned versions
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: mygo/go.sum
+          go-version-file: shared/tooling/go.mod
+          cache-dependency-path: shared/tooling/go.sum
+      - name: Build vfxtool
+        uses: ./.github/actions/build-vfxtool
       - name: Run the part of the sandbox
-        run: |
-          go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
-          "$RUNNER_TEMP/vfxtool" sandbox ${{ matrix.command }}
+        run: '"$RUNNER_TEMP/vfxtool" sandbox ${{ matrix.command }}'

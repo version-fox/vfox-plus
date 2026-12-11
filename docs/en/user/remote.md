@@ -17,14 +17,32 @@ Turn on *Other devices* and confirm. A gateway or a phone can then pair with vfo
 It is off by default: it opens vfox-plus to the network, so allow it only in a network
 that you trust.
 
+A device that is paired can do more than look: whoever pairs one can run programs on this
+computer, as you. They can add a plugin, which is a program that vfox runs, from any address;
+and a browser that is paired with the [gateway](gateway.md) can have the gateway connect to any
+address that it reaches. The question that comes first says so. Pair a device only for someone
+whom you would let use this computer as yourself, and revoke one that you lose (see
+[Paired devices](#paired-devices)).
+
+What vfox-plus starts as vfox, and the environment variables that it starts it with, are changed
+only here, in the settings of this computer: a paired device shows them, with *Change this on the
+computer*, and vfox-plus refuses a change of them from one. Asking you here first would only ask
+you to allow what you can do yourself, and would be one click to pass. A paired device still sets
+the options of a plugin, such as the mirror that it downloads from, which take only the variables
+that the plugin reads, each checked; and it still adds plugins, which is what it is for: a plugin
+is a program that vfox runs however it is added.
+
 | The question that comes first | What the settings show once it is allowed |
 | --- | --- |
-| ![The question that asks whether other devices may connect](https://iili.io/oxHrItV.png) | ![The settings with other devices allowed: the port, the code that pairs a phone and the certificate](https://iili.io/oxHr1NR.png) |
+| ![The question that asks whether other devices may connect](https://basepic.com/Sa2v7UWB/web-allow.png) | ![The settings with other devices allowed: the port, the code that pairs a phone and the certificate](https://basepic.com/cREHNrHG/web-remote.png) |
 
 - vfox-plus listens on the **port** that the settings show, 8369 unless you change it. The
-  firewall of this computer has to allow it. A port that another program has is refused: vfox-plus
-  says so and keeps the port that it had. Moving to another port ends the connections of the
-  devices, which then have to pair again.
+  firewall of this computer has to allow it. A port that another program has is refused, with the
+  reason, before anything is changed: vfox-plus keeps the port that it had, and the devices stay
+  connected. Moving to another port ends the connections of the paired devices, which then have to
+  pair again, so vfox-plus asks first while devices are paired. Where the port that is set cannot be
+  listened on, the settings say why, and vfox-plus tries again when the settings are saved, with the
+  same port too, once the other program has let it go.
 - Beyond your own network, vfox-plus is only reachable where something else publishes it: a
   reverse proxy, a tunnel, or the [gateway](gateway.md). Put that address — such as
   `https://vfox.example.com` — in **Public address** and the pairing links and the code use
@@ -35,23 +53,31 @@ that you trust.
   one for itself and signs it itself, and the settings show its SHA-256 fingerprint: compare
   it with the one that the browser, the gateway or the phone app shows before you trust it.
   To use your own, choose *Certificate → Browse…*, then the certificate and its private key
-  (PEM files).
+  (PEM files). A pair that vfox-plus cannot serve with, such as a file that is no certificate or a key
+  that is not the one of the certificate, is refused, with the reason, and the certificate that it had
+  stays. Changing the certificate ends the connections of the paired devices, as moving the port does,
+  and asks first in the same way.
 - *Pair a phone* shows the **QR code** of a pairing link. Read it with the
   [phone app](android.md) (a photo of the code, or a picture of it), or paste the link into
   the [phone app](android.md) or the [gateway](gateway.md). The link is shown under the
   code, and *Copy link* copies it; the fingerprint of the certificate, for whoever wants to
   check it, is in the *Certificate* row of the settings. A computer that is on more than one
   network, or that has a public address, offers each address under the code: choose the one
-  that the phone reaches. The link works once and expires after five minutes.
-- A paired device keeps its session for 24 hours, and the gateway renews its own by itself, so
-  it stays paired for as long as it can reach vfox-plus. Turning *Other devices* off, changing the
-  port or closing vfox-plus ends the sessions sooner, those of all the devices at once, and they
-  have to pair again. You can also end the access of one device (see
+  that the phone reaches. The link works once and expires after five minutes. Opening it in a
+  browser pairs nothing: the browser shows a page that says what the link is and where to paste
+  it, and the link still works in the phone app or the gateway, as it does after a preview of it
+  in a messenger or a mail.
+- A paired device keeps its session for 24 hours. The gateway renews its own by itself, and the
+  [phone app](android.md) renews its own each time it starts or comes back to the foreground and every
+  six hours while it stays open, so they stay paired for as long as they can reach vfox-plus, and a
+  phone that you open once a day never has to pair again. Turning *Other devices* off, changing the
+  port or the certificate, or closing vfox-plus ends the sessions sooner, those of all the devices
+  at once, and they have to pair again. You can also end the access of one device (see
   [Paired devices](#paired-devices)).
 
 | The code and the link of *Pair a phone*, on the computer | The same code, in the settings of the interface that the gateway shows |
 | --- | --- |
-| ![The code that pairs a phone, with its link, in the window of vfox-plus](https://iili.io/oxHr7KF.png) | ![The code that pairs a phone, in the settings of the interface](https://iili.io/oxH4rIR.png) |
+| ![The code that pairs a phone, with its link, in the window of vfox-plus](https://basepic.com/F34atEww/web-pair.png) | ![The code that pairs a phone, in the settings of the interface](https://basepic.com/GxQuADFL/web-connections-pair.png) |
 
 The settings of the phone app and of the interface that the gateway shows have the same
 switches: from a paired device you can allow
@@ -66,7 +92,7 @@ again. Once vfox-plus has done it, the interface says that it lost its connectio
 again* leads to the page of the gateway, where a new link pairs it. A port that another program
 has is refused, with the reason, and nothing changes: the device stays paired.
 
-![The connections in the settings of a paired interface, on a phone](https://iili.io/oxH4vdg.png)
+![The connections in the settings of a paired interface, on a phone](https://basepic.com/dFAqxYPP/web-connections.png)
 
 ### Paired devices
 
@@ -85,6 +111,11 @@ The interface of the gateway lists them too, and marks the one that it is connec
 interface itself: the question says so, and afterwards the interface says that it lost its
 connection and where to pair again.
 
+The connection of the interface ends without its asking, too, when the access is revoked on the
+computer itself, when vfox-plus is started again, or when the gateway is paired with another
+vfox-plus. The interface does not wait for a connection that will not come: it goes to the page
+of the gateway, which says what has happened and how to pair again.
+
 ## Publishing to the internet
 
 At home, other devices reach vfox-plus at the address of this computer on the network,
@@ -101,7 +132,11 @@ something that publishes it.
   The address is random, such as
   `https://one-two-three.trycloudflare.com`, and changes at every start. It ends when you
   turn the switch off or quit vfox+, and when the tunnel program stops by itself: the switch
-  then shows that the tunnel stopped and why, and the address is gone.
+  then shows that the tunnel stopped and why, and the address is gone. It ends with vfox+ when
+  vfox+ does not end cleanly, too, because it is killed or crashes: on Linux and on Windows the
+  system ends the tunnel program with it. macOS, which vfox+ is not released for, has no such
+  way: a vfox+ that is killed or crashes there leaves the tunnel program running, and its address
+  published, until you end `cloudflared` yourself; ending vfox+ in the ordinary ways ends it.
 
 The tunnel carries the traffic of the gateways, phones and other devices that connect
 through it past Cloudflare; quick tunnels are meant for short-lived use, without a promise

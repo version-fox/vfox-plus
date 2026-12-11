@@ -83,7 +83,8 @@ func (m *EnvModel) ActivateShell(id string) (shells.Result, error) {
 		return shells.Result{Shell: found.Shells[i]}, err
 	}
 	result, err := finder.Activate(m.workspace.context, found.Shells[i])
-	// A failure may have changed a file too, such as half of a line.
+	// A failure may have changed a file too, as the command of Nushell does when it
+	// ends halfway: a line that could not be added leaves its file as it was.
 	if result.Changed || err != nil {
 		m.Shells.Load()
 	}

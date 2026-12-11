@@ -24,3 +24,30 @@ import "strings"
 func IsPath(name string) bool {
 	return name == "." || name == ".." || strings.ContainsAny(name, `/\`)
 }
+
+// MaxPluginName is the longest name of a plugin, in bytes.
+const MaxPluginName = 64
+
+// IsValidPluginName reports whether name may name a plugin, or the alias that a
+// plugin is added as: a lower-case letter, then lower-case letters, digits, `_`
+// and `-`, MaxPluginName bytes at most. It is the one rule of the application:
+// the client of vfox, the profiles and their schema, and the folders of the
+// plugins that are read all take it.
+//
+// vfox 1.1.0 takes more than it can store: it writes the name as a bare key into
+// `.vfox.toml`, where a `+` makes the file unreadable and a `.` a table of its
+// own, and looks a plugin up by its name in lower case, so that one with capitals
+// is never found again (version-fox/vfox#883). A vfox after it refuses a name that
+// is not a letter followed by letters, digits, `_` and `-`.
+func IsValidPluginName(name string) bool {
+	if name == "" || len(name) > MaxPluginName || name[0] < 'a' || name[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(name); i++ {
+		c := name[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}

@@ -31,7 +31,8 @@ import (
 // ProjectFile is the file of a project that names the versions that it uses.
 const ProjectFile = ".vfox.toml"
 
-// MaxProjectFile is the largest project file that is read.
+// MaxProjectFile is the largest project file that is read. How deep it may nest
+// is MaxProjectDepth.
 const MaxProjectFile = 256 << 10
 
 // Requirement is a version of an SDK that a project asks for.
@@ -74,7 +75,17 @@ func (r Requirement) Refusal() Refusal {
 //	[tools]
 //	nodejs = "24.11.1"
 //	java = { version = "21.0.8-tem" }
+//
+// A project file may come from anyone, and the parser takes time that grows with
+// the square of how deep a file nests: a file that is larger than MaxProjectFile,
+// or nests deeper than MaxProjectDepth, is refused before it is parsed.
 func ParseProjectFile(content []byte) ([]Requirement, error) {
+	if len(content) > MaxProjectFile {
+		return nil, fmt.Errorf("%s: %w", ProjectFile, core.ErrTooLarge)
+	}
+	if err := checkDepth(content); err != nil {
+		return nil, fmt.Errorf("%s: %w", ProjectFile, err)
+	}
 	var file struct {
 		Tools map[string]any `toml:"tools"`
 	}
@@ -106,5 +117,5 @@ func (c *Client) CurrentIn(directory string) ([]CurrentVersion, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ParseCurrent(output.Stdout), nil
+	return c.parseCurrent(output.Stdout), nil
 }

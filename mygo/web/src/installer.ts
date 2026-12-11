@@ -205,30 +205,24 @@ function retry(open: Dialog, installer: Installer): void {
   else lookAgain();
 }
 
-// Brings an element of a page into view, with the focus, once that page is drawn, which takes a moment after the page
-// changes.
-function reveal(id: string, block: "start" | "center", tries = 100): void {
+// Brings the heading of a section of a page to the top of the view, with the focus, once that page is drawn, which takes a
+// moment after the page changes.
+function reveal(id: string, tries = 100): void {
   const element = document.getElementById(id);
   if (!element?.getClientRects().length) {
-    if (tries > 0) window.setTimeout(() => reveal(id, block, tries - 1), 50);
+    if (tries > 0) window.setTimeout(() => reveal(id, tries - 1), 50);
     return;
   }
-  if (!element.matches("input")) element.tabIndex = -1;
+  element.tabIndex = -1;
   element.focus({ preventScroll: true });
-  element.scrollIntoView({ block });
+  element.scrollIntoView({ block: "start" });
 }
 
 // The overview, at its terminals, where vfox is activated in the shells of the computer.
 function showTerminals(close: () => void): void {
   close();
   navigate({ page: "overview" });
-  reveal("h-shells", "start");
-}
-
-// The settings, at the path of vfox, where a person says where it is.
-function locate(): void {
-  navigate({ page: "settings" });
-  reveal("setVfox", "center");
+  reveal("h-shells");
 }
 
 /** The button that opens the installer, which says that it updates a vfox that is too old. */
@@ -241,7 +235,8 @@ export function installButton(vfox: VfoxStatus) {
 
 /**
  * In place of the pages about vfox on the computer: that it has none, or one that does not work, and what to do, `retry`
- * having the computer look again.
+ * having the computer look again. Installing it works from this device; the path of another vfox is set on the computer,
+ * which the page says, as it does not change it (docs/en/dev/remote-protocol.md, "Settings and vfox configuration").
  */
 export function computerBlock(vfox: VfoxStatus, retry: () => void) {
   const missing = vfox.availability === "notFound";
@@ -249,9 +244,8 @@ export function computerBlock(vfox: VfoxStatus, retry: () => void) {
     error: !missing,
     icon: missing ? "search-off" : "error",
     title: t(missing ? "vfoxMissingTitle" : "vfoxBrokenTitle"),
-    body: missing ? t("vfoxMissingBody") : vfox.error || "",
+    body: missing ? t("vfoxMissingBody") : vfox.error ? html`${vfox.error}<br>${t("vfoxPathOnComputer")}` : t("vfoxPathOnComputer"),
     actions: html`${installButton(vfox)}
-      <button type="button" class="btn tonal" data-locate @click=${locate}>${icon("folder", "sm")}<span>${t("vfoxLocate")}</span></button>
       <button type="button" class="btn outline" data-act @click=${retry}>${t("retry")}</button>
       <a class="btn text" data-guide href=${GUIDE} target="_blank" rel="noopener noreferrer">${icon("open-in-new", "sm")}<span>${t("vfoxInstallGuide")}</span></a>`,
   });
@@ -382,7 +376,8 @@ function otherWays(plan: InstallPlan) {
       : nothing}`;
 }
 
-// What a way is called, and what to know of the install script, which checks no digest of what it downloads.
+// What a way is called, and what to know of the install script, which checks no digest of what it downloads, and which says on
+// a line of its own that it leaves out an update mirror that is not an https address.
 const wayName = (command: PackageCommand) =>
   command.id === "script" ? t("installVfoxScript") : command.unsigned ? tf("installVfoxUnsigned", { manager: command.manager }) : command.manager;
 
@@ -390,7 +385,8 @@ function ways(commands: PackageCommand[]) {
   return repeat(commands, (command) => command.id || command.manager, (command) => html`<div data-manager=${command.manager}>
     <p class="t-body muted">${wayName(command)}</p>
     ${command.id === "script"
-      ? html`<p class="t-label muted">${t("installVfoxNoteScript")}${command.mirrored ? " " + t("installVfoxNoteMirror") : ""}</p>`
+      ? html`<p class="t-label muted">${t("installVfoxNoteScript")}${command.mirrored ? " " + t("installVfoxNoteMirror") : ""}</p>
+          ${command.mirrorLeftOut ? html`<p class="t-label muted">${t("installVfoxNoteMirrorLeftOut")}</p>` : nothing}`
       : nothing}
     ${commandBox(command.script)}
   </div>`);

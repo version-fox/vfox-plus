@@ -26,6 +26,10 @@ type Resource[T any] struct {
 	loaded  bool
 	err     error
 	loading bool
+	// load is the number that the Service gave the last load that began: two loads
+	// that end alike are two answers all the same, which the window tells apart, as
+	// the dialog that installs vfox acts on each.
+	load uint64
 }
 
 // Phase is the state of a Resource.

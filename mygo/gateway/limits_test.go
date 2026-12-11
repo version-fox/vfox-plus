@@ -98,7 +98,7 @@ func TestTheBodyOfARequestOfAPairedBrowserHasToArriveInTime(t *testing.T) {
 	address := server.Listener.Addr().String()
 
 	conn, reader := rawConn(t, address)
-	_, _ = fmt.Fprintf(conn, "POST /api/echo HTTP/1.1\r\nHost: x\r\nCookie: %s=%s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"a\":", cookieName, b.session)
+	_, _ = fmt.Fprintf(conn, "POST /api/echo HTTP/1.1\r\nHost: x\r\nCookie: %s=%s\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"a\":", b.cookie, b.session)
 	response, refusal := answerWithin(t, conn, reader)
 	if response.StatusCode != http.StatusRequestTimeout || refusal.Code != pair.CodeRequestTooSlow {
 		t.Errorf("got %d %+v", response.StatusCode, refusal)
@@ -108,7 +108,7 @@ func TestTheBodyOfARequestOfAPairedBrowserHasToArriveInTime(t *testing.T) {
 	}
 	// A body that comes in time is forwarded.
 	conn, reader = rawConn(t, address)
-	_, _ = fmt.Fprintf(conn, "POST /api/echo HTTP/1.1\r\nHost: x\r\nCookie: %s=%s\r\nContent-Type: application/json\r\nContent-Length: 7\r\n\r\n{\"a\":1}", cookieName, b.session)
+	_, _ = fmt.Fprintf(conn, "POST /api/echo HTTP/1.1\r\nHost: x\r\nCookie: %s=%s\r\nContent-Type: application/json\r\nContent-Length: 7\r\n\r\n{\"a\":1}", b.cookie, b.session)
 	if response, _ := answerWithin(t, conn, reader); response.StatusCode != http.StatusOK {
 		t.Errorf("got %d", response.StatusCode)
 	}

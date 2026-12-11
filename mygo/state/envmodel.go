@@ -67,6 +67,9 @@ type EnvModel struct {
 	Tasks *TaskView
 	// Projects are the projects of the environment, and what vfox says of them.
 	Projects *ProjectsController
+	// Notices are what needs the person in the environment, and what became of it: decided from what the projects, the
+	// SDKs of the system and the health of vfox say.
+	Notices *Notices
 	// Profiles is what the application knows about particular plugins, for the
 	// platform of the environment.
 	Profiles *profile.Registry
@@ -131,6 +134,10 @@ func newLocalModel(w *Workspace, cli *vfox.Client) *EnvModel {
 		Tasks:       w.Tasks.View(env.LocalID, cli, ""),
 	}
 	m.wire()
+	// The vfox that the application starts with, which a page may probe before
+	// Start applies the settings (start): the one that they launch where they name
+	// no other and give it no environment.
+	controller.Configure(settings.EnvironmentSettings{})
 	return m
 }
 
@@ -153,14 +160,23 @@ func newRemoteModel(w *Workspace, place env.Environment) *EnvModel {
 func (m *EnvModel) wire() {
 	m.Settings = m.workspace.Settings
 	m.lastAvailability = VfoxUnknown
-	m.Installed = NewAsyncResource(m.Cli.InstalledSdks)
-	m.Registry = NewAsyncResource(m.Cli.AvailablePlugins)
+	// A load that a newer one replaces ends its queries (see AsyncResource).
+	m.Installed = NewAsyncResourceContext(func(ctx context.Context) ([]core.InstalledSdk, error) {
+		return m.Cli.WithContext(ctx).InstalledSdks()
+	})
+	m.Registry = NewAsyncResourceContext(func(ctx context.Context) ([]core.AvailablePlugin, error) {
+		return m.Cli.WithContext(ctx).AvailablePlugins()
+	})
 	m.VfoxConfig = NewVfoxConfigController(m.Cli)
-	m.Doctor = NewAsyncResource(func() (vfox.DoctorReport, error) { return m.Cli.DoctorReport("", "") })
+	m.Doctor = NewAsyncResourceContext(func(ctx context.Context) (vfox.DoctorReport, error) {
+		return m.Cli.WithContext(ctx).DoctorReport("", "")
+	})
 	m.Projects = newProjectsController(m)
 	m.System = newSystemController(m)
 	m.Installer = newVfoxInstaller(m)
 	m.Shells = NewAsyncResource(m.detectShells)
+	m.Notices = newNotices(m)
+	m.Notices.follow()
 	m.VfoxConfig.onSaved = m.onConfigSaved
 	m.stops = []Unsubscribe{
 		m.Tasks.OnFinished(m.onTaskFinished),
@@ -567,6 +583,34 @@ func (m *EnvModel) onSettingsChanged() {
 	go m.applySettings()
 }
 
+// start applies the settings of the machine of the application as Workspace.Start
+// loads them. A page may have probed vfox before, as the window opens while Start
+// runs: it probed the vfox that the application starts with (newLocalModel), which
+// the settings launch too where they name no other and give it no environment.
+// What that probe found then stays, with what was read of that vfox: the probe and
+// the reads, the looks for the SDKs of the system among them, ran again else, and
+// what the window showed of them went and came back. Where the settings launch
+// another vfox, or launch it otherwise, that one is probed at once, as for a change
+// of them: what the probe before found would else stay, such as a vfox that is not
+// installed, until the person checked it again.
+func (m *EnvModel) start() {
+	probed := m.Vfox.Availability() != VfoxUnknown
+	if probed && m.Preference().SameLaunch(settings.EnvironmentSettings{}) {
+		m.configuring.Lock()
+		defer m.configuring.Unlock()
+		current := m.Preference()
+		current.ExtraEnvironment = maps.Clone(current.ExtraEnvironment)
+		m.mu.Lock()
+		m.applied = &current
+		m.mu.Unlock()
+		return
+	}
+	m.configure()
+	if probed {
+		go m.Vfox.Check()
+	}
+}
+
 func (m *EnvModel) applySettings() {
 	m.configure()
 	// The executable or the environment may have changed: re-probe at once. The
@@ -618,5 +662,6 @@ func (m *EnvModel) dispose() {
 	m.Projects.dispose()
 	m.System.dispose()
 	m.Installer.Dispose()
+	m.Notices.dispose()
 	m.Vfox.Dispose()
 }

@@ -569,6 +569,45 @@ func TestPHPFiltersTheWindowsBuilds(t *testing.T) {
 	}
 }
 
+// The plugin says in its documents what each system needs, and a tip says it only where it is true: on Linux the build
+// checks the packages that it takes and names the missing ones before it compiles, on macOS it needs Homebrew and stops
+// without it, and on Windows the install adds the Visual C++ runtime, when none is there or the one that is there is
+// older than the PHP build needs (PHP 8.6 is built with Visual Studio 2026, which the runtime of 2022 is too old for).
+func TestPHPTipsSayWhatEachSystemNeeds(t *testing.T) {
+	type needs struct{ packages, homebrew, runtime bool }
+	want := map[string]needs{
+		"linux":   {packages: true},
+		"darwin":  {homebrew: true},
+		"windows": {runtime: true},
+	}
+	for goos, expected := range want {
+		profile, ok := sourceRegistry(t, Platform{OS: goos, Arch: "amd64"}).Lookup("php")
+		if !ok {
+			t.Fatal("no profile for php")
+		}
+		var got needs
+		for _, tip := range profile.Tips {
+			got.packages = got.packages || strings.Contains(tip.EN, "Missing packages")
+			got.homebrew = got.homebrew || strings.Contains(tip.EN, "Homebrew")
+			if !strings.Contains(tip.EN, "Visual C++") {
+				continue
+			}
+			got.runtime = true
+			for _, text := range []string{tip.EN, tip.ZH} {
+				if !strings.Contains(text, "2015-2026") {
+					t.Errorf("the tip names the runtime of 2015 to 2026: %q", text)
+				}
+			}
+			if !strings.Contains(tip.EN, "older than") {
+				t.Errorf("the tip says that the runtime is added when it is older than the PHP build needs: %q", tip.EN)
+			}
+		}
+		if got != expected {
+			t.Errorf("%s: the tips name %+v, want %+v", goos, got, expected)
+		}
+	}
+}
+
 func TestDartFiltersTheChannels(t *testing.T) {
 	// The note of a version is the channel it came from, and a version
 	// published on several channels is listed once for each of them.

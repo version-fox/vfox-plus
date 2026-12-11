@@ -115,6 +115,20 @@ func TestClickButtonSkipsWhatIsNoButtonOrCannotBePressed(t *testing.T) {
 	expectPressed(t, app, "5")
 }
 
+// The window tells assistive technology that a filter chip is a toggle button, a color swatch
+// a radio button, and a button that shows something below it a disclosure.
+func TestClickButtonPressesToggleRadioAndDisclosureButtons(t *testing.T) {
+	s, app := newSession(t,
+		node("1", "", "toggleButton", "LTS", press...),
+		node("2", "", "radio", "Teal", press...),
+		node("3", "", "disclosure", "Details", press...),
+	)
+	s.ClickButton("LTS")
+	s.ClickButton("Teal")
+	s.ClickButton("Details")
+	expectPressed(t, app, "1", "2", "3")
+}
+
 func TestClickItemTakesTheItemThatStartsWithTheTitle(t *testing.T) {
 	s, app := newSession(t,
 		node("1", "", "listItem", "Search installed plugins"),
@@ -331,18 +345,38 @@ func TestWaitForTaskSeesTheSnackBarAndTheRowOfTheTask(t *testing.T) {
 	}
 }
 
+// dockSaying is the task dock as the window gives it to assistive technology: a group that
+// can be pressed, which says what it holds, and holds those texts. A page with a dock says
+// that a task failed there and in no snack bar.
+func dockSaying(title, message string) []automation.Node {
+	label := title
+	if message != "" {
+		label += ", " + message
+	}
+	dock := []automation.Node{node("1", "", "group", label, press...), node("2", "1", "text", title)}
+	if message != "" {
+		dock = append(dock, node("3", "1", "text", message))
+	}
+	return dock
+}
+
 func TestWaitForTaskFailsWhenTheTaskFailsOrDoesNotFinish(t *testing.T) {
 	shortWaits(t)
 	cases := map[string]struct {
-		node automation.Node
-		want string
+		nodes []automation.Node
+		want  string
 	}{
-		"the snack bar":             {node("1", "", "status", "Install nodejs@24.11.0: failed\nvfox exited with 1"), "Install nodejs@24.11.0: failed: vfox exited with 1"},
-		"the row on the Tasks page": {node("1", "", "button", "Install nodejs@24.11.0, Failed", press...), "Install nodejs@24.11.0, Failed"},
+		"the snack bar": {[]automation.Node{node("1", "", "status", "Install nodejs@24.11.0 failed\nvfox exited with 1")},
+			"Install nodejs@24.11.0 failed: vfox exited with 1"},
+		"the row on the Tasks page": {[]automation.Node{node("1", "", "button", "Install nodejs@24.11.0, Failed", press...)},
+			"Install nodejs@24.11.0, Failed"},
+		"the task dock": {dockSaying("Install nodejs@24.11.0 failed", "vfox exited with 1"),
+			"Install nodejs@24.11.0 failed, vfox exited with 1"},
+		"the task dock, without a message": {dockSaying("Install nodejs@24.11.0 failed", ""), "Install nodejs@24.11.0 failed"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			s, _ := newSession(t, c.node)
+			s, _ := newSession(t, c.nodes...)
 			if message, failed := failsWith(t, func() { s.WaitForTask("Install nodejs@24.11.0") }); !failed || message != c.want {
 				t.Fatalf("got %q, %v, want %q", message, failed, c.want)
 			}
@@ -356,16 +390,24 @@ func TestWaitForTaskFailsWhenTheTaskFailsOrDoesNotFinish(t *testing.T) {
 }
 
 func TestCheckNoTaskFailed(t *testing.T) {
-	s, _ := newSession(t, node("1", "", "status", "Add plugin x: done"), node("2", "", "button", "Add plugin x, Done", press...))
+	// What ended well, and an item whose state, after its name, says that something failed, which is no task.
+	s, _ := newSession(t, node("1", "", "status", "Add plugin x: done"), node("2", "", "button", "Add plugin x, Done", press...),
+		node("3", "", "button", "web-server, Connection failed", press...))
 	s.CheckNoTaskFailed()
 
-	for _, failed := range []automation.Node{
-		node("1", "", "status", "Install x: failed\nboom"),
-		node("1", "", "button", "Install x, Failed", press...),
+	for _, failed := range []struct {
+		nodes []automation.Node
+		want  string
+	}{
+		{[]automation.Node{node("1", "", "status", "Install x failed\nboom")}, "Install x failed: boom"},
+		{[]automation.Node{node("1", "", "status", "Ubuntu: Install x failed\nboom")}, "Ubuntu: Install x failed: boom"},
+		{[]automation.Node{node("1", "", "button", "Install x, Failed", press...)}, "Install x, Failed"},
+		{dockSaying("Install x failed", "boom"), "Install x failed, boom"},
+		{dockSaying("Install x failed", ""), "Install x failed"},
 	} {
-		s, _ := newSession(t, node("0", "", "status", "Use y: done"), failed)
-		if message, ok := failsWith(t, s.CheckNoTaskFailed); !ok || !strings.HasPrefix(message, "Install x") {
-			t.Fatalf("got %q, %v", message, ok)
+		s, _ := newSession(t, append([]automation.Node{node("0", "", "status", "Use y: done")}, failed.nodes...)...)
+		if message, ok := failsWith(t, s.CheckNoTaskFailed); !ok || message != failed.want {
+			t.Fatalf("got %q, %v, want %q", message, ok, failed.want)
 		}
 	}
 }

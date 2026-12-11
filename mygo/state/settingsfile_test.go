@@ -15,9 +15,12 @@
 package state_test
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -165,5 +168,177 @@ func TestChangesAtOnceLeaveTheFileAsTheSettingsAre(t *testing.T) {
 		if got, want := store.Load(), controller.Settings(); !got.Equal(want) {
 			t.Fatalf("round %d: the file holds %+v, the settings %+v", round, got, want)
 		}
+	}
+}
+
+// unwritable makes the folder of the settings one that nothing can be written in, as one that root owns after
+// a run with sudo, or a disk that is read-only is, and gives the way back.
+func unwritable(t *testing.T, directory string) (writable func()) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a folder that root or Windows cannot write in is not made by its mode")
+	}
+	if err := os.Chmod(directory, 0o500); err != nil { //nolint:gosec // A folder that the test keeps from being written in.
+		t.Fatal(err)
+	}
+	writable = func() {
+		if err := os.Chmod(directory, 0o700); err != nil { //nolint:gosec // The folder of the test, as it was.
+			t.Fatal(err)
+		}
+	}
+	// The folder of the test is removed after it.
+	t.Cleanup(writable)
+	return writable
+}
+
+// A save that fails is told to who asks. The controller kept the change in memory and wrote one line
+// to the log, and every caller told the person that the settings were saved.
+func TestASaveThatFailsIsToldAndMadeUpForByTheNext(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "vfox-plus")
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, "settings.json")
+	store := settings.JSONFileSettingsStore{Path: path}
+	controller := state.NewSettingsController(store)
+	controller.Load()
+	if err := controller.SaveError(); err != nil {
+		t.Fatalf("nothing was saved yet, and nothing failed: %v", err)
+	}
+	writable := unwritable(t, directory)
+
+	controller.Update(func(s settings.AppSettings) settings.AppSettings {
+		s.UpdateMirror = "https://gh-proxy.org/"
+		s.Projects = []string{"/work/app"}
+		return s
+	})
+	err := controller.SaveError()
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("the save failed with %v, and the controller says %v", fs.ErrPermission, err)
+	}
+	// The change is in memory, as it was, and not in the file.
+	if got := controller.Settings(); got.UpdateMirror != "https://gh-proxy.org/" || len(got.Projects) != 1 {
+		t.Errorf("the settings are %+v", got)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the file is there: %v", err)
+	}
+
+	// Another change while the folder is as it was fails as well, and says so again.
+	controller.Update(func(s settings.AppSettings) settings.AppSettings {
+		s.RailExpanded = true
+		return s
+	})
+	if !errors.Is(controller.SaveError(), fs.ErrPermission) {
+		t.Errorf("the second save: %v", controller.SaveError())
+	}
+
+	// Once the folder can be written in, the next change writes what changed since too.
+	writable()
+	controller.Update(func(s settings.AppSettings) settings.AppSettings {
+		s.Theme = settings.ThemeDark
+		return s
+	})
+	if err := controller.SaveError(); err != nil {
+		t.Fatalf("the save after it: %v", err)
+	}
+	saved := store.Load()
+	if saved.UpdateMirror != "https://gh-proxy.org/" || len(saved.Projects) != 1 || !saved.RailExpanded || saved.Theme != settings.ThemeDark {
+		t.Errorf("the file holds %+v", saved)
+	}
+}
+
+// What a save could not write is tried again by a change that changes nothing, as the person does who
+// saves again what they typed once they have seen that it was not saved.
+func TestAChangeThatChangesNothingTriesAgainWhatCouldNotBeSaved(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "vfox-plus")
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store := settings.JSONFileSettingsStore{Path: filepath.Join(directory, "settings.json")}
+	controller := state.NewSettingsController(store)
+	writable := unwritable(t, directory)
+	change := func(s settings.AppSettings) settings.AppSettings {
+		s.UpdateMirror = "https://gh-proxy.org/"
+		return s
+	}
+	controller.Update(change)
+	if controller.SaveError() == nil {
+		t.Fatal("the save did not fail")
+	}
+	// The same change again: the folder is still as it was, and it says so.
+	controller.Update(change)
+	if !errors.Is(controller.SaveError(), fs.ErrPermission) {
+		t.Errorf("a second try: %v", controller.SaveError())
+	}
+	writable()
+	controller.Update(change)
+	if err := controller.SaveError(); err != nil {
+		t.Fatalf("the try after the folder was fixed: %v", err)
+	}
+	if got := store.Load().UpdateMirror; got != "https://gh-proxy.org/" {
+		t.Errorf("the file holds %q", got)
+	}
+}
+
+// refusingStore is a store that holds nothing, and refuses to save where its error is set.
+type refusingStore struct {
+	*settings.MemorySettingsStore
+	mu  sync.Mutex
+	err error
+}
+
+func (s *refusingStore) fail(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.err = err
+}
+
+func (s *refusingStore) Save(saved settings.AppSettings) error {
+	s.mu.Lock()
+	err := s.err
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return s.MemorySettingsStore.Save(saved)
+}
+
+// Whoever listens sees the result of the save when it is told, which is when it fails and when it works again.
+func TestTheListenersAreToldWhenASaveFailsAndWhenItWorksAgain(t *testing.T) {
+	store := &refusingStore{MemorySettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings())}
+	controller := state.NewSettingsController(store)
+	var seen []error
+	controller.AddListener(func() { seen = append(seen, controller.SaveError()) })
+	change := func(s settings.AppSettings) settings.AppSettings {
+		s.RailExpanded = !s.RailExpanded
+		return s
+	}
+	last := func() error { return seen[len(seen)-1] }
+
+	controller.Update(change)
+	if len(seen) == 0 || last() != nil {
+		t.Fatalf("a save that works: %v", seen)
+	}
+	failure := errors.New("the disk is full")
+	store.fail(failure)
+	controller.Update(change)
+	if !errors.Is(last(), failure) {
+		t.Errorf("the last that the listener saw of a save that failed: %v", seen)
+	}
+	store.fail(nil)
+	controller.Update(change)
+	if last() != nil || controller.SaveError() != nil {
+		t.Errorf("the last that the listener saw of a save that works again: %v, the controller says %v", last(), controller.SaveError())
+	}
+	// What was loaded is what the store holds: a failure before it is no failure of what is there.
+	store.fail(failure)
+	controller.Update(change)
+	if controller.SaveError() == nil {
+		t.Fatal("the save did not fail")
+	}
+	controller.Load()
+	if err := controller.SaveError(); err != nil {
+		t.Errorf("after loading: %v", err)
 	}
 }

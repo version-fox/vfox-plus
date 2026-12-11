@@ -73,11 +73,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Read the pinned versions
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: shared/tooling/go.mod
+          # No cache: this job can write to pull requests, and restores nothing that a
+          # job that runs code of others on main could have written.
+          cache: false
+      - name: Build vfxtool
+        uses: ./.github/actions/build-vfxtool
       - name: Write the report
         env:
           GH_TOKEN: ${{ github.token }}
@@ -85,9 +88,7 @@ jobs:
           PULL_REQUEST: ${{ inputs.pull_request }}
         run: |
           if [[ -n "$RUN_ID" ]]; then
-            go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
             "$RUNNER_TEMP/vfxtool" memory-report --run "$RUN_ID"
           else
-            go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
             "$RUNNER_TEMP/vfxtool" memory-report --pull-request "$PULL_REQUEST"
           fi

@@ -43,7 +43,7 @@ func TestTheRequestsOfAServiceNameThePhone(t *testing.T) {
 			t.Errorf("%s said it was %q, want %q", request, agent, want)
 		}
 		switch {
-		case strings.HasPrefix(request, "GET /auth/connect/"):
+		case strings.HasPrefix(request, "POST /auth/connect/"):
 			connect = true
 		case request == "GET /api/events":
 			stream = true

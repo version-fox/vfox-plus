@@ -326,6 +326,29 @@ func TestTheFilesAreTakenBackOnlyWhenTheWindowStaysClosed(t *testing.T) {
 	}
 }
 
+// What the window left in the heaps is given back once the window has stayed closed, with the paging out: the frames of
+// the window are freed by then, and glibc keeps their room in its heap until it is told to give it back (trimCHeap).
+func TestTheHeapsAreGivenBackOnceTheWindowStaysClosed(t *testing.T) {
+	shortenPageOutDelay(t, 150*time.Millisecond)
+	// The frames before the closing free the heaps once they rest, which is not what is looked at here.
+	previous := restDelay
+	restDelay = time.Hour
+	t.Cleanup(func() { restDelay = previous })
+	ta := lightweightApp(t)
+	before := ta.desktop.freed.Load()
+	ta.app.windowsClosed()
+	deadline := time.Now().Add(5 * time.Second)
+	for ta.desktop.freed.Load() == before && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := ta.desktop.freed.Load() - before; got != 1 {
+		t.Fatalf("freed the heaps %d times once the window stayed closed, want once", got)
+	}
+	if got := ta.desktop.pagedOut.Load(); got != 1 {
+		t.Errorf("freed the heaps, and paged the files out %d times, want once", got)
+	}
+}
+
 func TestClosingTheWindowAgainStartsTheWaitAgain(t *testing.T) {
 	shortenPageOutDelay(t, 300*time.Millisecond)
 	ta := lightweightApp(t)

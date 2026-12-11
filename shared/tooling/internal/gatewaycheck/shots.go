@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto/emulation"
@@ -31,6 +32,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
 // `vfxtool gateway-shots` takes the pictures of the pages of the gateway for the documentation. It does what
@@ -41,7 +43,7 @@ import (
 // English and in Simplified Chinese (the names of the Chinese ones begin with zh-), in the light theme or, with --dark,
 // the dark one, as wide as a column or, with --width, as a phone.
 
-const shotsUsage = "Usage: gateway-shots --binary FILE --output DIR [--chrome FILE] [--dark] [--width PIXELS] <application command...>"
+const shotsUsage = "Usage: gateway-shots --binary FILE --output DIR [--chrome FILE] [--no-sandbox] [--dark] [--width PIXELS] <application command...>"
 
 // documentationAddress is the address of the computer in the pictures of the documentation: the address that
 // the end-to-end build of the application is told to give (VFOX_PLUS_E2E_ADDRESSES, the same as the
@@ -108,6 +110,8 @@ func Shots(args []string) error {
 	binaryFlag := flags.String("binary", "", "the program of the gateway (go build ./cmd/vfox-plus-gateway in mygo); it listens on port 8080 of this computer")
 	outputFlag := flags.String("output", "", "the directory that gets the pictures")
 	chromeFlag := flags.String("chrome", "", "the Chrome to drive (default: $CHROME_BIN, then one in PATH)")
+	noSandboxFlag := flags.Bool("no-sandbox", false, "start Chrome without its sandbox, on a computer that does not let it have one "+
+		"(as root and in a container it goes without by itself)")
 	darkFlag := flags.Bool("dark", false, "take the pictures of the pages in the dark theme, as a browser that prefers it shows them")
 	widthFlag := flags.Int("width", pageWidth, "the width of the pictures of the pages, in pixels (360 is a phone)")
 	if err := flags.Parse(args); err != nil {
@@ -135,35 +139,46 @@ func Shots(args []string) error {
 	if err := os.MkdirAll(output, 0o755); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp("", "vfox-plus-gateway-shots-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	root, err := appsession.FindRepoRoot()
-	if err != nil {
-		return err
-	}
-	taker := &shots{
-		check:   &check{program: &binary{path: program, home: filepath.Join(dir, "gateway-home")}, linkFile: filepath.Join(dir, "link.txt")},
-		browser: browser, output: output, dark: *darkFlag, width: *widthFlag,
-	}
-	return appsession.RunScenario(appsession.Config{
-		Name: "gateway-shots", Command: command, Fixtures: appsession.FixturesDir(root),
-		// The settings that a person switches on: other devices, on the port that vfox-plus has until it is
-		// changed, which the pictures show.
-		Settings: map[string]any{"webRemote": true},
-		Env:      []string{"VFOX_PLUS_E2E_LINK=" + taker.linkFile, "VFOX_PLUS_E2E_ADDRESSES=" + documentationAddress},
-	}, "gateway-shots", taker.scenario)
+	// What the run makes is removed when it returns, and when a SIGINT or a SIGTERM interrupts it (see package interrupt).
+	return interrupt.Guard("gateway-shots", func(steps *interrupt.Cleanups) error {
+		dir, err := steps.TempDir("vfox-plus-gateway-shots-")
+		if err != nil {
+			return err
+		}
+		gateways := &binary{path: program, home: filepath.Join(dir, "gateway-home")}
+		if err := steps.Add(gateways.cleanup); err != nil {
+			return err
+		}
+		root, err := appsession.FindRepoRoot()
+		if err != nil {
+			return err
+		}
+		taker := &shots{
+			check:   &check{program: gateways, linkFile: filepath.Join(dir, "link.txt")},
+			browser: browser, noSandbox: *noSandboxFlag, output: output, dark: *darkFlag, width: *widthFlag, steps: steps,
+		}
+		return appsession.RunScenario(appsession.Config{
+			Name: "gateway-shots", Command: command, Fixtures: appsession.FixturesDir(root),
+			// The settings that a person switches on: other devices, on the port that vfox-plus has until it is
+			// changed, which the pictures show.
+			Settings: map[string]any{"webRemote": true},
+			Env:      []string{"VFOX_PLUS_E2E_LINK=" + taker.linkFile, "VFOX_PLUS_E2E_ADDRESSES=" + documentationAddress},
+			// Ends the application also where the run is interrupted while it starts.
+			Make: steps.Make,
+		}, "gateway-shots", taker.scenario)
+	})
 }
 
 // shots is one run: the application and the gateway of a check, and the browser that takes the pictures.
 type shots struct {
 	*check
-	browser string // the Chrome to drive.
-	output  string // where the pictures go.
-	dark    bool   // whether the browser prefers the dark theme.
-	width   int    // how wide the pictures of the pages of the gateway are.
+	browser   string // the Chrome to drive.
+	noSandbox bool   // whether it goes without its sandbox.
+	output    string // where the pictures go.
+	dark      bool   // whether the browser prefers the dark theme.
+	width     int    // how wide the pictures of the pages of the gateway are.
+
+	steps *interrupt.Cleanups // what removes what the run made, the browser among it.
 }
 
 // scenario starts the application and the gateway the way the check does, and takes the pictures.
@@ -211,16 +226,20 @@ func shows(fingerprint string) string {
 // speaks says that the document of the page is in the language that the tag names.
 func speaks(tag string) string { return fmt.Sprintf("document.documentElement.lang === %q", tag) }
 
+// pairButton is the button of the page of a pairing link of the gateway, which posts the link and pairs the browser that
+// shows the page: opening the link pairs nothing.
+const pairButton = `form[action^="/auth/connect/"] button`
+
 // take drives a headless Chrome through the pages that a person sees, in the order that the user guide
-// tells them: a browser that is not paired, a browser that is, the link pasted, the fingerprint to compare,
-// the interface of the application in both its languages, the page of a gateway that is paired, the question
-// before it forgets what it is paired with, the link of another browser and the page of a link that does not
-// work. Each page of the gateway is taken in English and in Simplified Chinese: the person chooses the language
-// with the buttons that the page has, or with the link that says it.
+// tells them: a browser that is not paired, the page of its pairing link, a browser that is paired, the link pasted,
+// the fingerprint to compare, the interface of the application in both its languages, the page of a gateway that is
+// paired, the question before it forgets what it is paired with, the link of another browser and the page of a link
+// that does not work. Each page of the gateway is taken in English and in Simplified Chinese: the person chooses the
+// language with the buttons that the page has, or with the link that says it.
 func (c *shots) take(remote string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), shotsTimeout)
 	defer cancel()
-	tab, closeBrowser := openBrowser(ctx, c.browser)
+	tab, closeBrowser := openBrowser(ctx, c.steps, c.browser, c.noSandbox)
 	defer closeBrowser()
 	p := &pages{tab: tab, base: "https://" + c.gateway.address(), dir: c.output, wait: pageWait, width: c.width}
 
@@ -233,9 +252,13 @@ func (c *shots) take(remote string) error {
 		p.speak("en"), p.until("the page of the gateway", is("intro", "")+" && "+speaks(english)+" && "+shows(c.printed)), p.language("en"), p.shot("intro"),
 		p.speak("zh"), p.until("the page of the gateway in Chinese", is("intro", "")+" && "+speaks(chinese)), p.shot("zh-intro"),
 		p.speak("en"), p.until("the page of the gateway in English again", speaks(english)),
-		// The link that the gateway printed pairs the browser, once, and takes it to the page of a gateway that is paired
-		// with nothing.
-		p.visit(c.path), p.until("the form for the link", is("home", "unpaired")+` && !!document.getElementById("link")`), p.shot("home"),
+		// The link that the gateway printed opens a page that asks whether to pair the browser, in the language of the page
+		// and in the other one, by the link that the page has for it. Its button pairs the browser, once, and takes it to the
+		// page of a gateway that is paired with nothing.
+		p.visit(c.path), p.until("the page of the pairing link", is("connect", "")+" && "+speaks(english)+" && "+shows(c.printed)), p.shot("connect"),
+		p.visit(c.path+"?lang=zh"), p.until("the page of the pairing link in Chinese", is("connect", "")+" && "+speaks(chinese)), p.shot("zh-connect"),
+		p.visit(c.path+"?lang=en"), p.until("the page of the pairing link in English again", is("connect", "")+" && "+speaks(english)),
+		p.press(pairButton), p.until("the form for the link", is("home", "unpaired")+` && !!document.getElementById("link")`), p.shot("home"),
 		p.speak("zh"), p.until("the form for the link in Chinese", is("home", "unpaired")+" && "+speaks(chinese)), p.shot("zh-home"),
 		p.fill("#link", remote), p.shot("zh-link"),
 		p.speak("en"), p.until("the form for the link in English again", speaks(english)), p.fill("#link", remote), p.shot("link"),
@@ -250,8 +273,8 @@ func (c *shots) take(remote string) error {
 		// in Simplified Chinese. The home page is whole when its last part, the health of vfox, has been asked for and says
 		// that there is nothing to report.
 		p.press(`form[action="/gateway/trust"] button`),
-		p.size(appWidth, appHeight), p.until("the interface of the application", says("No problems found.")), p.pause(appSettle), p.window("app"),
-		p.language("zh"), p.reload(), p.until("the interface of the application in Chinese", says("未发现问题。")), p.pause(appSettle), p.window("zh-app"),
+		p.size(appWidth, appHeight), p.until("the interface of the application", says("Nothing needs attention.")), p.pause(appSettle), p.window("app"),
+		p.language("zh"), p.reload(), p.until("the interface of the application in Chinese", says("没有需要处理的事项。")), p.pause(appSettle), p.window("zh-app"),
 		// The page of a gateway that is paired: it does not repeat the form that pairs, which is folded away under a row of its
 		// own, and a press on the row opens it.
 		p.speak("en"), p.until("the page of a gateway that is paired", is("home", "paired")+" && "+speaks(english)+" && "+shows(c.web.Fingerprint)), p.shot("paired"),
@@ -273,16 +296,33 @@ func (c *shots) take(remote string) error {
 
 // openBrowser starts the throw-away Chrome that takes the pictures, and gives its tab. The gateway serves a
 // certificate that nobody signed, which a person trusts by its fingerprint, and which the first picture
-// shows next to the one that the gateway printed: the browser is not asked to verify it.
-func openBrowser(ctx context.Context, binary string) (tab context.Context, closeBrowser func()) {
-	options := chrome.Options(binary, pageWidth, appHeight)
-	options = append(options, chromedp.Flag("ignore-certificate-errors", true))
-	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, options...)
+// shows next to the one that the gateway printed: the browser is not asked to verify it. The gateway is the program
+// that the run started, on the loopback interface of this computer, and the browser goes nowhere else. It keeps its
+// sandbox, unless it cannot have it here or noSandbox asks it to go without. closeBrowser closes it as a person
+// does (chrome.Close), so that it does not leave the directory of its singleton socket in the temporary directory;
+// it may be called more than once. steps closes it too where the run is interrupted, and has it from its start on.
+// Where the browser does not start, the first command of the tab says why.
+func openBrowser(ctx context.Context, steps *interrupt.Cleanups, binary string, noSandbox bool) (tab context.Context, closeBrowser func()) {
+	weaker := []chrome.Option{chrome.IgnoringCertificateErrors()}
+	if noSandbox {
+		weaker = append(weaker, chrome.WithoutSandbox())
+	}
+	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, chrome.Options(binary, pageWidth, appHeight, weaker...)...)
 	tab, closeTab := chromedp.NewContext(allocator)
-	return tab, func() {
+	closeBrowser = sync.OnceFunc(func() {
+		chrome.Close(tab)
 		closeTab()
 		stopAllocator()
+	})
+	// The browser starts here, so that no interrupt comes between its start and the note of how to close it: one that
+	// comes while it starts closes it once it has.
+	if err := steps.Make(func() (func(), error) {
+		_ = chromedp.Do(tab) // What fails, the first command of the tab says again.
+		return closeBrowser, nil
+	}); err != nil {
+		closeBrowser() // The run is ending: nothing was started.
 	}
+	return tab, closeBrowser
 }
 
 // pages is the tab of the browser and what the steps of the pictures do to it.
@@ -388,10 +428,20 @@ func (p *pages) scheme(dark bool) step {
 	}
 }
 
-// language chooses the language of the interface of the application the way its settings do for a browser: it keeps
-// the choice for the address that it is at. The page has to be loaded again for the choice to show.
+// languageCookie is where the pages of the browser keep the language that the person chose: the gateway reads it for its
+// own pages (mygo/gateway/language.go), and the web interface reads it as it starts and writes it when the person chooses
+// (mygo/web/src/page-language.ts).
+const languageCookie = "vfox-plus-gateway-language"
+
+// language has the pages that are loaded next take the language, as a person's choice does: the cookie of the language,
+// with the attributes that the web interface gives it. The key in the storage of the browser where the interface kept the
+// choice before goes, so that it is not taken for a choice.
 func (p *pages) language(code string) step {
-	expression := fmt.Sprintf(`(() => { localStorage.setItem("vfox-plus-lang", %q); return true; })()`, code)
+	expression := fmt.Sprintf(`(() => {
+		localStorage.removeItem("vfox-plus-lang");
+		document.cookie = %q + "=" + %q + "; Path=/; Max-Age=31536000; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+		return true;
+	})()`, languageCookie, code)
 	return func() error { return p.act("choose the language "+code, expression) }
 }
 

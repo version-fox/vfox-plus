@@ -22,6 +22,14 @@ import (
 	"testing"
 )
 
+// otherDevices is what the profile of a run has of the code that other devices reach, covered as the gates want.
+const otherDevices = `example.com/mygo/pair/p.go:1.1,2.2 9 1
+example.com/mygo/pair/p.go:3.1,4.2 1 0
+example.com/mygo/gateway/g.go:1.1,2.2 10 1
+example.com/mygo/phone/screens/s.go:1.1,2.2 9 1
+example.com/mygo/phone/screens/s.go:3.1,4.2 1 0
+`
+
 const sampleProfile = `mode: set
 example.com/mygo/core/store.go:3.14,5.2 10 8
 example.com/mygo/core/other.go:1.10,2.20 10 10
@@ -29,7 +37,7 @@ example.com/mygo/state/state.go:1.10,2.20 5 5
 example.com/mygo/ui/page.go:1.10,2.20 8 6
 example.com/other/util.go:1.10,2.20 4 4
 example.com/mygo/ui/zero.go:1.10,2.20 2 0
-`
+` + otherDevices
 
 func TestSummarize(t *testing.T) {
 	stats, err := summarize(strings.NewReader(sampleProfile))
@@ -92,7 +100,7 @@ example.com/mygo/core/b.go:1.1,2.2 2 0
 example.com/mygo/state/b.go:1.1,2.2 5 5
 example.com/mygo/ui/c.go:1.1,2.2 6 6
 example.com/mygo/ui/d.go:1.1,2.2 2 0
-`
+` + otherDevices
 
 func TestReportGates(t *testing.T) {
 	stats, err := summarize(strings.NewReader(gateProfile))
@@ -107,9 +115,12 @@ func TestReportGates(t *testing.T) {
 	for _, want := range []string{
 		"core and state: 92.0 % (minimum 85 %)",
 		"ui: 75.0 % (minimum 75 %)",
-		"core    90.0 % of 20 statements",
-		"state  100.0 % of 5 statements",
-		"ui      75.0 % of 8 statements",
+		"core     90.0 % of 20 statements",
+		"state   100.0 % of 5 statements",
+		"ui       75.0 % of 8 statements",
+		"pair     90.0 % of 10 statements",
+		"gateway 100.0 % of 10 statements",
+		"phone    90.0 % of 10 statements",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("output missing %q, got:\n%s", want, text)
@@ -132,7 +143,7 @@ example.com/mygo/core/a.go:1.1,2.2 20 20
 example.com/mygo/state/b.go:1.1,2.2 5 5
 example.com/mygo/ui/c.go:1.1,2.2 4 4
 example.com/mygo/ui/d.go:1.1,2.2 4 0
-`
+` + otherDevices
 	stats, err := summarize(strings.NewReader(low))
 	if err != nil {
 		t.Fatal(err)

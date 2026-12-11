@@ -82,11 +82,13 @@ func TestProjectCallsDecodeAsTheClientTypes(t *testing.T) {
 	if project.Missing != 2 || len(project.Tools) != 2 {
 		t.Fatalf("the tools are %+v, %d missing", project.Tools, project.Missing)
 	}
+	// What the pages decide of each (pages.Tool) is tested there: installing puts right a
+	// missing tool that no installed version stands for and that the computer does not refuse.
 	golang, java := project.Tools[0], project.Tools[1]
-	if golang.Sdk != "golang" || golang.Plugin || !golang.Missing() || !golang.Installable() {
+	if golang.Sdk != "golang" || golang.Plugin || !golang.Missing() || len(golang.Candidates) != 0 || golang.Refused != "" {
 		t.Errorf("golang is %+v, want a missing plugin that installing puts right", golang)
 	}
-	if java.Sdk != "java" || !java.Plugin || !java.Missing() || java.Installable() || !slices.Equal(java.Candidates, []string{"17.0.9-tem"}) {
+	if java.Sdk != "java" || !java.Plugin || !java.Missing() || java.Refused != "" || !slices.Equal(java.Candidates, []string{"17.0.9-tem"}) {
 		t.Errorf("java is %+v, want it to offer the installed 17.0.9-tem", java)
 	}
 

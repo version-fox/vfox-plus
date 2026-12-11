@@ -20,6 +20,7 @@ package picture
 // applications keep under the same keys (docs/en/dev/ui-spec.md#overview).
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -109,34 +110,62 @@ type StageWords struct {
 	Done, Current, Waiting, Failed, Cancelled string
 }
 
+// ParcelValue is what Stages takes as its parcel: a scene.Parcel, which it reads once, or a function giving one, which it
+// follows.
+type ParcelValue interface {
+	scene.Parcel | func() scene.Parcel
+}
+
+// WordsValue is what Stages takes as its words: StageWords, which it reads once, or a function giving them, which it
+// follows.
+type WordsValue interface {
+	StageWords | func() StageWords
+}
+
+// stageChip is what the chip of a stage shows: its colours, its icon, its name, and what it says of itself.
+type stageChip struct {
+	background, foreground kit.Color
+	icon, name, said       string
+}
+
 // Stages are the stages of an installation in a row of chips: those that are
-// over, the one that it is at, and those to come.
-func Stages(k kit.Ctx, parcel scene.Parcel, words StageWords) ui.Element {
+// over, the one that it is at, and those to come. It follows parcel and words,
+// given as functions.
+func Stages[P ParcelValue, W WordsValue](k kit.Ctx, parcel P, words W) ui.Element {
+	shown, said := valueOf[scene.Parcel](parcel), valueOf[StageWords](words)
 	cs := k.Colors()
 	icons := [5]string{"search", "install", "verified", "unpack", "succeeded"}
-	at, status := parcel.Station(), parcel.Status
-	return ui.Row(k.Key("steps")).Wrap().Gap(8).GapY(4).Children(func() {
-		for i, name := range words.Names {
-			icon, said := icons[i], words.Waiting
-			background, foreground := cs.SurfaceContainerHigh, cs.OnSurfaceVariant
-			switch {
-			case i < at || status == scene.StatusSucceeded:
-				background, foreground, icon, said = cs.TertiaryContainer, cs.OnTertiaryContainer, "check", words.Done
-			case i != at:
-			case status == scene.StatusRunning:
-				background, foreground, said = cs.PrimaryContainer, cs.OnPrimaryContainer, words.Current
-				if i == scene.StationDownload && parcel.Progress != nil {
-					name += " " + words.Percent(int(*parcel.Progress*100+0.5))
-				}
-			case status == scene.StatusFailed:
-				background, foreground, icon, said = cs.ErrorContainer, cs.OnErrorContainer, "error", words.Failed
-			case status == scene.StatusCancelled:
-				icon, said = "cancel", words.Cancelled
+	chipOf := func(i int) stageChip {
+		parcel, words := shown(), said()
+		at, status := parcel.Station(), parcel.Status
+		c := stageChip{
+			background: cs.SurfaceContainerHigh, foreground: cs.OnSurfaceVariant, icon: icons[i], name: words.Names[i], said: words.Waiting,
+		}
+		switch {
+		case i < at || status == scene.StatusSucceeded:
+			c.background, c.foreground, c.icon, c.said = cs.TertiaryContainer, cs.OnTertiaryContainer, "check", words.Done
+		case i != at:
+		case status == scene.StatusRunning:
+			c.background, c.foreground, c.said = cs.PrimaryContainer, cs.OnPrimaryContainer, words.Current
+			if i == scene.StationDownload && parcel.Progress != nil {
+				c.name += " " + words.Percent(int(*parcel.Progress*100+0.5))
 			}
-			ui.Row(k.Context).Key(i).AlignItems(ui.Center).Gap(4).Padding(4, 12, 4, 8).
-				Radius(kit.CornerSmall).Background(background).Label(name + ", " + said).Children(func() {
-				kit.Icon(k, icon, 18, foreground, 0)
-				kit.Label(k, name, kit.Type(kit.LabelLarge), foreground)
+		case status == scene.StatusFailed:
+			c.background, c.foreground, c.icon, c.said = cs.ErrorContainer, cs.OnErrorContainer, "error", words.Failed
+		case status == scene.StatusCancelled:
+			c.icon, c.said = "cancel", words.Cancelled
+		}
+		return c
+	}
+	return ui.Row().Key("steps").Style(s.Wrap(true), s.Gap(8), s.GapY(4)).Children(func() {
+		for i := range len(icons) {
+			chip := ui.NewMemo(func() stageChip { return chipOf(i) })
+			foreground := func() kit.Color { return chip.Get().foreground }
+			ui.Row().Key(i).Style(s.Align(s.Center), s.Gap(4), s.Padding(4, 12, 4, 8), s.Radius(kit.CornerSmall),
+				s.Background(func() s.Color { return chip.Get().background.In(k.Theme()) })).
+				Label(func() string { return chip.Get().name + ", " + chip.Get().said }).Children(func() {
+				kit.Icon(k, func() string { return chip.Get().icon }, 18, foreground, 0)
+				kit.Label(k, func() string { return chip.Get().name }, kit.Type(kit.LabelLarge), foreground)
 			})
 		}
 	})

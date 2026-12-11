@@ -138,6 +138,63 @@ func TestWebProjects(t *testing.T) {
 	}
 }
 
+// A device that removes a project can put it back, as the undo of a removal does not ask: the folder is one that the person had
+// added themselves, which no device may name otherwise, and it is put back for a while only.
+func TestWebAProjectThatWasRemovedCanBeAddedAgain(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "app")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	model := testModel(t, testsupport.FixtureRunner())
+	if _, err := model.Projects.Add(folder); err != nil {
+		t.Fatal(err)
+	}
+	server := webServer(t, model)
+	session := webSession(t, server)
+	body, err := json.Marshal(map[string]string{"path": folder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Nothing was removed yet: the folder is listed, and a folder that is none is refused.
+	if answer := call(t, http.MethodPost, server.BaseURL()+"/api/projects", session, `{"path":"/etc"}`, nil); answer.status != http.StatusBadRequest ||
+		answer.refusal.Code != pair.CodeProjectNotSuggested {
+		t.Fatalf("%d %s", answer.status, answer.body)
+	}
+	if status, text := send(t, http.MethodDelete, server.BaseURL()+"/api/projects?path="+url.QueryEscape(folder), session, "", ""); status != http.StatusOK {
+		t.Fatalf("remove: %d %s", status, text)
+	}
+	if got := model.Projects.List(); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+	// Another folder is still refused, which is what this is not for.
+	if answer := call(t, http.MethodPost, server.BaseURL()+"/api/projects", session, `{"path":"/etc"}`, nil); answer.status != http.StatusBadRequest {
+		t.Errorf("%d %s", answer.status, answer.body)
+	}
+	status, text := send(t, http.MethodPost, server.BaseURL()+"/api/projects", session, string(body), "")
+	if status != http.StatusOK {
+		t.Fatalf("undo: %d %s", status, text)
+	}
+	var projects pair.ProjectsDTO
+	decodeJSON(t, text, &projects)
+	if len(projects.Projects) != 1 || projects.Projects[0].Path != folder || projects.Projects[0].Source != "added" {
+		t.Errorf("%+v", projects)
+	}
+	// Put back, it is listed and no more forgotten: removing it again and asking once more works as the first time.
+	if status, text := send(t, http.MethodDelete, server.BaseURL()+"/api/projects?path="+url.QueryEscape(folder), session, "", ""); status != http.StatusOK {
+		t.Fatalf("remove again: %d %s", status, text)
+	}
+	if status, text := send(t, http.MethodPost, server.BaseURL()+"/api/projects", session, string(body), ""); status != http.StatusOK {
+		t.Errorf("undo again: %d %s", status, text)
+	}
+	// A request of another site does not undo anything.
+	if status, _ := send(t, http.MethodDelete, server.BaseURL()+"/api/projects?path="+url.QueryEscape(folder), session, "", ""); status != http.StatusOK {
+		t.Fatal(status)
+	}
+	if status, _ := send(t, http.MethodPost, server.BaseURL()+"/api/projects", session, string(body), "https://evil.example"); status != http.StatusForbidden {
+		t.Errorf("cross-site: %d", status)
+	}
+}
+
 // While vfox is probed, which another request may have begun, the projects are
 // being read, rather than without a .vfox.toml.
 func TestWebProjectsAreBeingReadWhileVfoxIsProbed(t *testing.T) {

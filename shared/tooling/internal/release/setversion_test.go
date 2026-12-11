@@ -94,6 +94,38 @@ func TestSetVersionIsRepeatable(t *testing.T) {
 	}
 }
 
+// A release list can hold an entry for the version already, which someone wrote with its notes: set-version adds no other then,
+// whatever the order of its attributes and their quoting. An entry that a comment holds is none.
+func TestSetVersionKeepsAnEntryThatTheReleaseListHas(t *testing.T) {
+	for _, c := range []struct {
+		name, entry string
+		listed      bool
+	}{
+		{name: "the version first", entry: `<release version="1.0.0" date="2027-01-01"/>`, listed: true},
+		{name: "the date first", entry: `<release date="2027-01-01" version="1.0.0"/>`, listed: true},
+		{name: "over two lines, quoted with '", entry: "<release type='stable'\n        version = '1.0.0'/>", listed: true},
+		{name: "in a comment", entry: `<!-- <release version="1.0.0" date="2027-01-01"/> -->`},
+		{name: "another version", entry: `<release version="1.0.0-rc1" date="2027-01-01"/>`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeCheckout(t, root, "0.1.0")
+			metainfo := strings.Replace(readFile(t, root, MetainfoFile), "<releases>\n", "<releases>\n    "+c.entry+"\n", 1)
+			writeFile(t, root, MetainfoFile, metainfo)
+			if err := SetVersion(root, "1.0.0", "2027-01-02"); err != nil {
+				t.Fatal(err)
+			}
+			after := readFile(t, root, MetainfoFile)
+			if added := strings.Contains(after, `<release version="1.0.0" date="2027-01-02"/>`); added == c.listed {
+				t.Errorf("set-version added an entry: %v, with the entry %s", added, c.entry)
+			}
+			if c.listed && after != metainfo {
+				t.Errorf("the release list changed:\n%s", after)
+			}
+		})
+	}
+}
+
 func TestSetVersionRefusesWhatItCannotWrite(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -104,6 +136,8 @@ func TestSetVersionRefusesWhatItCannotWrite(t *testing.T) {
 	}{
 		{name: "a version that is not major.minor.patch", version: "1.0", date: "2026-11-15",
 			wantErr: "Not a version"},
+		{name: "a version whose versionCode is another version's", version: "0.100.0", date: "2026-11-15",
+			wantErr: "must be below 100"},
 		{name: "a date that is not YYYY-MM-DD", version: "1.0.0", date: "15-11-2026",
 			wantErr: "must be YYYY-MM-DD"},
 		{name: "app.go without a Version constant", version: "1.0.0", date: "2026-11-15",

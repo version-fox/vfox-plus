@@ -21,6 +21,7 @@ package kit
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,7 +45,7 @@ const (
 
 // ContextSpec describes an item of a context.
 type ContextSpec struct {
-	// ID identifies the item among its siblings between builds.
+	// ID identifies the item among those of its group, and names it for the automation of the end-to-end tests.
 	ID any
 	// Icon is the icon of the kind of the context.
 	Icon string
@@ -59,10 +60,10 @@ type ContextSpec struct {
 	Current bool
 	// Selected highlights the item, in the list that chooses a context.
 	Selected bool
-	// Trailing builds what is at the end, such as a button that starts it.
+	// Trailing builds what is at the end, such as a button that starts it, once, as the item is made.
 	Trailing func()
 	// Below builds what is under the item, across its width, such as a button that
-	// updates what it names (ListItemSpec.Below).
+	// updates what it names (ListItemSpec.Below), once, as the item is made.
 	Below func()
 	// OnClick runs when the user chooses the item.
 	OnClick func()
@@ -70,54 +71,72 @@ type ContextSpec struct {
 	Position Position
 }
 
+// ContextValue is what ContextItem takes: a ContextSpec, which it reads once, or a function giving one, which it follows.
+type ContextValue interface {
+	ContextSpec | func() ContextSpec
+}
+
 // ContextItem is a context: its badge, its name, what it is and how it is.
-func ContextItem(c Ctx, s ContextSpec) ui.Element {
-	cs := c.Colors()
-	var named []string
-	for _, part := range []string{s.Title, s.State} {
-		if part != "" {
-			named = append(named, part)
+func ContextItem[C ContextValue](k Ctx, spec C) ui.Element {
+	c := follow[ContextSpec](spec)
+	cs := k.Colors()
+	return ListItem(k, func() ListItemSpec {
+		sp := c()
+		var named []string
+		for _, part := range []string{sp.Title, sp.State} {
+			if part != "" {
+				named = append(named, part)
+			}
 		}
-	}
-	item := ListItemSpec{
-		ID: s.ID, Position: s.Position, Title: s.Title, Name: strings.Join(named, ", "), Selected: s.Selected,
-		Trailing: s.Trailing, Below: s.Below, OnClick: s.OnClick,
-		Leading: func(ui.Color) { contextBadge(c, s) },
-	}
-	if s.About != "" || s.State != "" {
-		item.SubtitleWidget = func(foreground ui.Color) {
-			ui.Column(c.Context).Children(func() {
-				if s.About != "" {
-					Label(c, s.About, Type(BodySmall), foreground, Lines(2), Breakable())
-				}
-				if s.State != "" {
-					style := Type(BodyMedium)
-					color := cs.OnSurfaceVariant
-					if s.Health == HealthError {
-						color = cs.Error
-					}
-					ui.Row(c.Context).Gap(4).Children(func() {
-						if s.Health == HealthWarning {
-							Icon(c, "warning", style.Line-2, cs.Error, 0).Margin(1, 0, 0, 0)
-						}
-						Label(c, s.State, style, color, Lines(3), Breakable()).Grow(1).Shrink(1)
+		item := ListItemSpec{
+			ID: sp.ID, Position: sp.Position, Title: sp.Title, Name: strings.Join(named, ", "), Selected: sp.Selected,
+			Trailing: sp.Trailing, Below: sp.Below, OnClick: sp.OnClick,
+			Leading: func(func() Color) { contextBadge(k, c) },
+		}
+		if sp.About != "" || sp.State != "" {
+			item.SubtitleWidget = func(foreground func() Color) {
+				ui.Column().Children(func() {
+					ui.Show(func() bool { return c().About != "" }, func() {
+						Label(k, func() string { return c().About }, Type(BodySmall), foreground, Lines(2), Breakable())
 					})
-				}
-			})
+					ui.Show(func() bool { return c().State != "" }, func() {
+						style := Type(BodyMedium)
+						ui.Row().Style(s.Gap(4)).Children(func() {
+							ui.Show(func() bool { return c().Health == HealthWarning }, func() {
+								Icon(k, "warning", style.Line-2, cs.Error, 0).Style(s.Margin(1, 0, 0, 0))
+							})
+							Label(k, func() string { return c().State }, style, func() Color {
+								if c().Health == HealthError {
+									return cs.Error
+								}
+								return cs.OnSurfaceVariant
+							}, Lines(3), Breakable()).Style(s.Grow(1), s.Shrink(1))
+						})
+					})
+				})
+			}
 		}
-	}
-	return ListItem(c, item)
+		return item
+	})
 }
 
 // contextBadge is the icon of a context on a round surface, which stands out for the
 // one that the pages show.
-func contextBadge(c Ctx, s ContextSpec) {
-	cs := c.Colors()
-	background, foreground := cs.SurfaceContainerHighest, cs.OnSurfaceVariant
-	if s.Current {
-		background, foreground = cs.PrimaryContainer, cs.OnPrimaryContainer
-	}
-	ui.Box(c.Context).Size(40, 40).Shrink(0).Radius(20).Background(background).Center().Children(func() {
-		Icon(c, s.Icon, 24, foreground, 0)
+func contextBadge(k Ctx, c func() ContextSpec) {
+	cs := k.Colors()
+	current := func() bool { return c().Current }
+	ui.Box().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Radius(20), s.Align(s.Center), s.Justify(s.Center),
+		s.Background(func() s.Color {
+			if current() {
+				return cs.PrimaryContainer.In(k.Env.theme.Get())
+			}
+			return cs.SurfaceContainerHighest.In(k.Env.theme.Get())
+		})).Children(func() {
+		Icon(k, func() string { return c().Icon }, 24, func() Color {
+			if current() {
+				return cs.OnPrimaryContainer
+			}
+			return cs.OnSurfaceVariant
+		}, 0)
 	})
 }

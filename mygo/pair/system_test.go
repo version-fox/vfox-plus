@@ -309,6 +309,46 @@ func TestWebSystemEvents(t *testing.T) {
 	}
 }
 
+// A check of the health of vfox that cannot be made, as when vfox goes while the report is read, is refused with why: it
+// is not answered as a check that found nothing.
+func TestWebDoctorOfAVfoxThatGoesWhileItChecksIsRefused(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	model := testModel(t, runner)
+	server := webServer(t, model)
+	session := webSession(t, server)
+	asked := make(chan struct{}, 1)
+	// The report takes until it is dropped, which ends its query.
+	runner.OnRun("doctor --json", func(options core.ProcessOptions) (core.ProcessOutput, error) {
+		asked <- struct{}{}
+		<-options.Context.Done()
+		return core.ProcessOutput{}, options.Context.Err()
+	})
+	type answer struct {
+		status int
+		body   string
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		status, body := webGet(t, server.BaseURL()+"/api/doctor", session)
+		answered <- answer{status, body}
+	}()
+	<-asked
+
+	runner.SetMissingExecutable(true)
+	model.Vfox.Check()
+
+	select {
+	case got := <-answered:
+		var refusal pair.Refusal
+		decodeJSON(t, got.body, &refusal)
+		if got.status != http.StatusBadGateway || refusal.Code != pair.CodeVfoxNotFound {
+			t.Errorf("got %d %s", got.status, got.body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the check has no answer")
+	}
+}
+
 func TestWebDoctorSaysWhatEachFindingAllows(t *testing.T) {
 	runner := testsupport.FixtureRunner().On("doctor --json", testsupport.FixtureOutput("doctor-json-system-not-activated", 1)).
 		On("doctor --json nodejs", core.ProcessOutput{Stdout: `{"ok": true, "findings": [{"id": "alias.dangling", "severity": "warn", "sdk": "nodejs", ` +

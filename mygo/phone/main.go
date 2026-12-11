@@ -69,17 +69,16 @@ func main() {
 		// version of the app that mygo packaged, and the model of the phone, which is known now.
 		remote.SetUserAgent(mygo.App.Version(), deviceModel(runtime.GOOS, func() string { return mygo.Screen.PrimaryDisplay().Label }))
 		screens.ApplyUILanguage(mygo.App.PreferredLanguages())
-		window := mygo.NewWindow(mygo.WindowOptions{
-			Title:     i18n.Text("appName"),
+		// The window follows the service, whose changes come from its own goroutines
+		// through the Post of the window (see screens.Root.View).
+		mygo.NewWindow(mygo.WindowOptions{
+			Title:     i18n.Text("appTitle"),
 			Width:     windowWidth,
 			Height:    windowHeight,
 			MinWidth:  minWidth,
 			MinHeight: minHeight,
 			Content:   ui.View(root.View),
 		})
-		// The service asks the window for a frame when its state changes, from its
-		// own goroutines; Invalidate is safe for that.
-		root.Attach(window.Invalidate)
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

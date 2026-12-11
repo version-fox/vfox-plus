@@ -18,6 +18,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -62,47 +63,59 @@ const (
 )
 
 // Ground is the colour of an item of the tone, which what stands on it, such as the ring of the badge of an avatar, takes.
-func (t Tone) Ground(c Ctx) ui.Color {
+func (t Tone) Ground() Color {
 	if t == ToneError {
-		return c.Colors().ErrorContainer
+		return scheme.ErrorContainer
 	}
-	return c.Env.Theme.Layers.Item
+	return scheme.Item
 }
 
 // ListItemSpec describes an item of a segmented list
 // (docs/en/dev/design-system.md#shape): 20 dp outer and 4 dp inner corners, the inner
 // ones growing to 12 dp while the item is hovered, pressed or selected.
+//
+// The builders (Leading, TitleWidget, SubtitleWidget, Trailing, Below) build their part once, as it is made; the item makes
+// its parts anew, with the builders of the spec then, when the parts that it has change: a builder that appears or goes, a
+// title or a subtitle that appears or goes, its style, Wrap. What a builder shows that changes, it binds.
 type ListItemSpec struct {
-	// ID identifies the item among its siblings between builds.
+	// ID identifies the item among those of its group (ListGroup), which keeps its row while the ID stays, and names it for
+	// the automation of the end-to-end tests.
 	ID any
-	// Leading builds what is shown before the text, in the colour it is given.
-	Leading func(foreground ui.Color)
+	// Leading builds what is shown before the text. foreground gives the colour of the content of the item, which follows
+	// its state (Selected, Tone): what Leading makes takes it as its colour, as a function (Ink), and follows it.
+	Leading func(foreground func() Color)
 	// Title is the first line, in the body large style; TitleWidget replaces it
-	// when set.
+	// when set, in the colour of the content as Leading is.
 	Title       string
 	TitleStyle  *TextStyle
-	TitleWidget func(foreground ui.Color)
+	TitleWidget func(foreground func() Color)
 	// Subtitle is the second line, in the body medium style; SubtitleWidget
-	// replaces it when set.
+	// replaces it when set, in the secondary colour of the content.
 	Subtitle       string
 	SubtitleLines  int
-	SubtitleWidget func(foreground ui.Color)
-	// Trailing builds what is shown after the text.
+	SubtitleWidget func(foreground func() Color)
+	// Trailing builds what is shown after the text: as the item is made, and again only as the title, the subtitle or their
+	// widgets come or go, so that the focus on its controls stays as the item wraps or what is below it changes. Leave it
+	// nil where there is nothing to show: what it builds has a box of its own, which takes its space beside the text.
 	Trailing func()
 	// Below builds what is under the leading content, the text and the trailing
 	// content, across the width of the item, such as a command with the button that
 	// copies it.
 	Below func()
-	// OnClick makes the item react to the pointer.
+	// OnClick makes the item react to the pointer. Whether the item is one that reacts is read as it is made: an item made
+	// with an OnClick that its spec takes away later shows no state and does nothing while it has none.
 	OnClick func()
+	// Unavailable keeps the item from being pressed for now, as one whose switch is being saved or cannot be flipped: it
+	// stays the row that it is, with what is in it and the focus that it has, and out of the Tab order, which taking
+	// OnClick away would not.
+	Unavailable bool
 	// Selected highlights the item.
 	Selected bool
 	// Tone makes the item as loud as what it is about is: the error container for what is wrong.
 	Tone Tone
-	// AutoFocus gives the item the keyboard focus in the frame it first appears,
-	// where it reacts to the pointer.
+	// AutoFocus gives the item the keyboard focus as it first shows, where it reacts to the pointer.
 	AutoFocus bool
-	// Position is where the item sits in its list.
+	// Position is where the item sits in its list; a group sets it.
 	Position Position
 	// Padding is the padding of the content in dp, as CSS takes it (top, right,
 	// bottom, left); 12 and 16 by default.
@@ -111,6 +124,11 @@ type ListItemSpec struct {
 	Wrap bool
 	// Name names the item for assistive technology; the title by default.
 	Name string
+}
+
+// ListItemValue is what ListItem takes: a ListItemSpec, which it reads once, or a function giving one, which it follows.
+type ListItemValue interface {
+	ListItemSpec | func() ListItemSpec
 }
 
 // sidePadding is the padding in dp at the left and at the right of an item, from a padding as CSS takes it: top, right,
@@ -126,13 +144,57 @@ func sidePadding(pad []float32) (left, right float32) {
 	}
 }
 
-// ListItem is an item of a segmented list.
-func ListItem(c Ctx, it ListItemSpec) ui.Element {
-	cs := c.Colors()
-	interactive := it.OnClick != nil
-	background, foreground := c.Env.Theme.Layers.Item, cs.OnSurface
-	secondary := cs.OnSurfaceVariant
-	iconColor := cs.OnSurfaceVariant
+// pad is the padding of the item, as CSS takes it: 12 and 16 by default.
+func (it ListItemSpec) pad() []float32 {
+	if len(it.Padding) == 0 {
+		return []float32{12, 16}
+	}
+	return it.Padding
+}
+
+// padding is the padding of the item.
+func (it ListItemSpec) padding() s.Edges { return s.Pad(it.pad()...) }
+
+// itemShape is what parts an item has, which it makes anew as they change.
+type itemShape struct {
+	leading, title, titleWidget, subtitle, subtitleWidget, trailing bool
+	titleStyle                                                      TextStyle
+	subtitleLines                                                   int
+}
+
+// leadingShape is what the leading of the item is made anew with: whether there is one, and what the item says, as it may
+// say how the item stands.
+func (it ListItemSpec) leadingShape() itemShape {
+	shape := it.textShape()
+	shape.leading = it.Leading != nil
+	return shape
+}
+
+// textShape is what the text of the item is made anew with.
+func (it ListItemSpec) textShape() itemShape {
+	style := Type(BodyLarge)
+	if it.TitleStyle != nil {
+		style = *it.TitleStyle
+	}
+	return itemShape{
+		title: it.Title != "", titleWidget: it.TitleWidget != nil, subtitle: it.Subtitle != "",
+		subtitleWidget: it.SubtitleWidget != nil, titleStyle: style, subtitleLines: it.SubtitleLines,
+	}
+}
+
+// trailingShape is what the controls at the end of the item are made anew with: whether there are any, and what the item
+// says, not how it looks or is laid out.
+func (it ListItemSpec) trailingShape() itemShape {
+	shape := it.textShape()
+	shape.trailing, shape.titleStyle, shape.subtitleLines = it.Trailing != nil, TextStyle{}, 0
+	return shape
+}
+
+// colors are the colours of the item: its container, its text, its second line and its icons.
+func (it ListItemSpec) colors() (background, foreground, secondary, iconColor Color) {
+	cs := &scheme
+	background, foreground = cs.Item, cs.OnSurface
+	secondary, iconColor = cs.OnSurfaceVariant, cs.OnSurfaceVariant
 	switch {
 	case it.Selected:
 		background, foreground = cs.SecondaryContainer, cs.OnSecondaryContainer
@@ -141,132 +203,180 @@ func ListItem(c Ctx, it ListItemSpec) ui.Element {
 		background, foreground = cs.ErrorContainer, cs.OnErrorContainer
 		secondary, iconColor = cs.OnErrorContainer, cs.OnErrorContainer
 	}
-	name := it.Name
-	if name == "" {
-		name = it.Title
+	return background, foreground, secondary, iconColor
+}
+
+// ListItem is an item of a segmented list.
+func ListItem[L ListItemValue](k Ctx, spec L) ui.Element { return listItem(k, spec, false) }
+
+// listItem is ListItem, which, where collapse says so, grows in as it comes and collapses out as it goes (CollapseRows).
+func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
+	it := follow[ListItemSpec](spec)
+	first := peek(it)
+	env := k.Env
+	interactive := first.OnClick != nil
+	name := func() string {
+		if n := it().Name; n != "" {
+			return n
+		}
+		return it().Title
 	}
 	// The widgets in the item are said to be in it by its title; the name that
 	// assistive technology reads may say more, as the status of a task does.
-	scope := it.Title
-	if scope == "" {
-		scope = name
+	scope := func() string {
+		if t := it().Title; t != "" {
+			return t
+		}
+		return name()
 	}
 	var (
-		el   ui.Element
-		in   interaction
-		node *Node
+		el ui.Element
+		in *interaction
+		en *entry
 	)
 	if interactive {
-		el, in, node = press(c, pressSpec{
-			id: it.ID, role: RoleListItem, name: name, selected: it.Selected, onClick: it.OnClick,
+		el, in, en = press(k, pressSpec{
+			id: first.ID, role: RoleListItem, name: name,
+			selected:    func() bool { return it().Selected },
+			inert:       func() bool { return it().OnClick == nil },
+			onClick:     func() func() { return peek(it).OnClick },
+			unavailable: func() bool { return it().Unavailable },
 		})
-		if it.AutoFocus {
+		if changes[ListItemSpec](spec) {
+			ui.Effect(func() { el.TabStop(!it().Unavailable) })
+		} else if first.Unavailable {
+			el.TabStop(false)
+		}
+		if first.AutoFocus {
 			el.AutoFocus()
 		}
 		// A button takes what is inside it as its name, and shows assistive technology none of it: an item that holds
 		// controls is an item of a list that can be pressed, which shows them.
-		if it.Trailing != nil {
+		if first.Trailing != nil {
 			el.Role(ui.RoleListItem)
 		}
 	} else {
-		if it.ID != nil {
-			c.Key(it.ID)
+		el = ui.Row()
+		if hasKey(first.ID) {
+			el.Key(first.ID)
 		}
-		el = ui.Row(c.Context)
-		node = c.Env.Reg.Add(Node{Role: RoleListItem, Name: name, Selected: it.Selected})
+		en = k.register(el, Node{Role: RoleListItem}, liveNode{name: name, selected: func() bool { return it().Selected }})
 	}
-	node.Position, node.Holds = it.Position, scope
-	if it.Selected {
-		// Screen readers say which items are chosen.
-		el.AccessSelected(true)
+	if en != nil {
+		en.node.PadLeft, en.node.PadRight = sidePadding(first.pad())
+		en.live.position = func() Position { return it().Position }
+		en.live.holds = scope
+		en.opens = scopeOf{holds: scope}
 	}
-	active := el.AnimateTo("active", Flag(interactive && (in.hovered || in.pressed) || it.Selected),
-		c.Env.Theme.Motion.FastSpatial.Anim())
-	outer := CornerLargeInc
-	inner := min(max(Lerp(CornerExtraSmall, CornerMedium, active), 0), outer)
-	top, bottom := inner, inner
-	if it.Position == PosFirst || it.Position == PosSingle {
-		top = outer
+	// Screen readers say which items are chosen.
+	el.AccessSelected(func() bool { return it().Selected })
+	active := k.Animate(func() float32 {
+		return Flag(interactive && (in.hovering() || in.pressing()) || it().Selected)
+	}, FastSpatial)
+	radii := func() Radii {
+		const outer = CornerLargeInc
+		inner := min(max(Lerp(CornerExtraSmall, CornerMedium, active.Get()), 0), outer)
+		top, bottom := inner, inner
+		switch it().Position {
+		case PosFirst:
+			top = outer
+		case PosLast:
+			bottom = outer
+		case PosSingle:
+			top, bottom = outer, outer
+		}
+		return Radii{top, top, bottom, bottom}
 	}
-	if it.Position == PosLast || it.Position == PosSingle {
-		bottom = outer
+	colour := func(pick func(background, foreground, secondary, icon Color) Color) func() Color {
+		return func() Color { return pick(it().colors()) }
 	}
-	radii := Radii{top, top, bottom, bottom}
-	pad := it.Padding
-	if len(pad) == 0 {
-		pad = []float32{12, 16}
+	background := colour(func(b, _, _, _ Color) Color { return b })
+	foreground := colour(func(_, f, _, _ Color) Color { return f })
+	secondary := colour(func(_, _, sc, _ Color) Color { return sc })
+	iconColor := colour(func(_, _, _, i Color) Color { return i })
+	resolved := func(c func() Color) func() s.Color { return func() s.Color { return c().In(env.theme.Get()) } }
+	el.Style(s.Padding(func() s.Edges { return it().padding() }), s.Gap(16), s.Background(resolved(background)),
+		s.TextColor(resolved(foreground)), radiiAttr(radii))
+	if collapse {
+		el.Style(rowCollapse(env))
 	}
-	node.PadLeft, node.PadRight = sidePadding(pad)
-	el.Padding(pad...).Gap(16).Background(background).TextColor(foreground)
-	radii.Apply(el)
-	var layer float32
 	if interactive {
-		layer = stateLayer(c, el, in)
+		paintPress(k, el, en, in, radii, resolved(foreground))
+	} else {
+		paints(k, el, en, nil, nil)
 	}
-	paintPress(c, el, node, radii, layer, foreground, in.keyboard)
 	// What a page builds as the text of an item is held to the width of the text, as the strings are: a word of it that is longer
 	// than the room breaks there (Breakable), and does not make the box that holds it as wide as the word.
-	built := func(build func(ui.Color), col ui.Color) {
-		ui.Column(c.Context).MinWidth(0).MaxWidthPercent(100).Children(func() { build(col) })
+	built := func(build func(func() Color), col func() Color) {
+		ui.Column().Style(s.MinWidth(0), s.MaxWidth(s.Percent(100))).Children(func() { build(col) })
 	}
+	// The leading, the text and the controls at the end are each made as their own parts change, and the layout, which wraps
+	// and holds what is below, changes without making any of them again: the focus on a control of the item stays on it.
 	text := func() ui.Element {
 		// The text may be narrower than its longest word: its least width is not that of the word, or a name that is longer than
 		// the room would stick out of the item. Under the control it is a box in a column, which is as wide as the word unless it is
 		// held to the width of the column.
-		return ui.Column(c.Context).Grow(1).Shrink(1).MinWidth(0).MaxWidthPercent(100).AlignItems(ui.Start).Children(func() {
-			switch {
-			case it.TitleWidget != nil:
-				built(it.TitleWidget, foreground)
-			case it.Title != "":
-				style := Type(BodyLarge)
-				if it.TitleStyle != nil {
-					style = *it.TitleStyle
+		column := ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Align(s.Start))
+		return column.Children(func() {
+			ui.DynamicOn(func() itemShape { return it().textShape() }, func(shape itemShape) {
+				spec := peek(it)
+				switch {
+				case shape.titleWidget:
+					built(spec.TitleWidget, foreground)
+				case shape.title:
+					Label(k, func() string { return it().Title }, shape.titleStyle, foreground, Breakable())
 				}
-				Label(c, it.Title, style, foreground, Breakable())
-			}
-			switch {
-			case it.SubtitleWidget != nil:
-				built(it.SubtitleWidget, secondary)
-			case it.Subtitle != "":
-				Label(c, it.Subtitle, Type(BodyMedium), secondary, Lines(it.SubtitleLines), Breakable())
-			}
+				switch {
+				case shape.subtitleWidget:
+					built(spec.SubtitleWidget, secondary)
+				case shape.subtitle:
+					Label(k, func() string { return it().Subtitle }, Type(BodyMedium), secondary, Lines(shape.subtitleLines), Breakable())
+				}
+			})
 		})
 	}
-	row := func() {
-		if it.Leading != nil {
-			it.Leading(iconColor)
-		}
-		if it.Wrap && it.Trailing != nil {
-			ui.Column(c.Context).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Gap(8).Children(func() {
-				text()
-				// As wide as the item at the most, so that a long label of a button
-				// goes on more lines.
-				ui.Box(c.Context).MaxWidthPercent(100).MinWidth(0).Children(it.Trailing)
+	// The control at the end sits beside the text while there is room for both, the text having its own room,
+	// textBasis, to be read in; when there is not, it goes under the text, at its start. The room is what the text
+	// and the control need, so it follows the language, the font and the text scale, where a width at which the item
+	// is told to wrap would be the one of a text of 100 %. An item that wraps gives the text the whole of the first line.
+	body := func() {
+		ui.Row().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Wrap(true), s.Gap(16), s.GapY(8), s.Align(s.Center)).Children(func() {
+			text().Style(s.Basis(func() s.Length {
+				switch spec := it(); {
+				case spec.Trailing == nil:
+					return s.Auto
+				case spec.Wrap:
+					return s.Percent(100)
+				default:
+					return s.Px(textBasis(k, spec))
+				}
+			}))
+			ui.DynamicOn(func() itemShape { return it().trailingShape() }, func(shape itemShape) {
+				if shape.trailing {
+					// Beside the text the controls stand side by side. An item that wraps holds them in a column that is as wide as
+					// the item at the most, so that a long label of a button goes on more lines. It is the same box either way: the
+					// controls are not made again, and keep the focus.
+					ui.Column().Style(s.Shrink(1), s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Dynamic(func() s.Attr {
+						if it().Wrap {
+							return s.Direction(s.Vertical)
+						}
+						return s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(16), s.GapY(8), s.Align(s.Center))
+					})).Children(peek(it).Trailing)
+				}
 			})
-			return
-		}
-		if it.Trailing == nil {
-			text()
-			return
-		}
-		// The control at the end sits beside the text while there is room for both, the text having its own room,
-		// textBasis, to be read in; when there is not, it goes under the text, at its start. The room is what the text
-		// and the control need, so it follows the language, the font and the text scale, where a width at which the item
-		// is told to wrap would be the one of a text of 100 %.
-		ui.Row(c.Context).Grow(1).Shrink(1).MinWidth(0).Wrap().Gap(16).GapY(8).AlignItems(ui.Center).Children(func() {
-			text().Basis(c.textBasis(it))
-			it.Trailing()
 		})
 	}
 	return el.Children(func() {
-		defer c.Env.Reg.EnterScope(scope)()
-		if it.Below == nil {
-			row()
-			return
-		}
-		ui.Column(c.Context).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			ui.Row(c.Context).Gap(16).AlignItems(ui.Center).Children(row)
-			it.Below()
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+				ui.DynamicOn(func() itemShape { return it().leadingShape() }, func(shape itemShape) {
+					if shape.leading {
+						peek(it).Leading(iconColor)
+					}
+				})
+				body()
+			})
+			ui.Show(func() bool { return it().Below != nil }, func() { peek(it).Below() })
 		})
 	})
 }
@@ -277,13 +387,13 @@ const textRoom = 6
 // textBasis is the width in dp that the text of the item asks for before a control may sit beside it: the width of its
 // longest line when that is less than textRoom ems, and textRoom ems otherwise, and never less than its longest word (the
 // control goes under the text before the word is broken); a text that is built by a widget asks for textRoom ems, and the page
-// that builds it says when the control goes under it (ListItemSpec.Wrap).
-func (c Ctx) textBasis(it ListItemSpec) float32 {
+// that builds it says when the control goes under it (ListItemSpec.Wrap). A binding that calls it follows the text scale.
+func textBasis(k Ctx, it ListItemSpec) float32 {
 	style := Type(BodyLarge)
 	if it.TitleStyle != nil {
 		style = *it.TitleStyle
 	}
-	scale := c.Env.Theme.TextScale
+	scale := k.TextScale()
 	room := textRoom * style.Size * scale
 	if it.TitleWidget != nil || it.SubtitleWidget != nil {
 		return room
@@ -296,13 +406,11 @@ func (c Ctx) textBasis(it ListItemSpec) float32 {
 		if line.text == "" {
 			continue
 		}
-		span := ui.Span{Text: line.text, Size: line.style.Size * scale, Weight: line.style.Weight}
-		width, _ := c.MeasureText(0, span)
+		width, _ := k.Measure(line.text, line.style, scale, 0)
 		natural = max(natural, width)
 		if width > room {
 			// Only a line that is longer than the room may hold a word that is.
-			span.Text = longestWord(line.text)
-			longest, _ := c.MeasureText(0, span)
+			longest, _ := k.Measure(longestWord(line.text), line.style, scale, 0)
 			word = max(word, longest)
 		}
 	}
@@ -320,13 +428,100 @@ func longestWord(text string) string {
 	return longest
 }
 
-// ListGroup lays out items as a segmented list: the first and the last have
-// rounded outer corners, and the items are 2 dp apart.
-func ListGroup(c Ctx, items ...ListItemSpec) ui.Element {
-	return ui.Column(c.Context).Gap(2).Children(func() {
-		for i, item := range items {
-			item.Position = PositionOf(i, len(items))
-			ListItem(c, item)
+// ListItems is what ListGroup takes: the specs of its items, which it reads once, or a function giving them, which it
+// follows.
+type ListItems interface {
+	[]ListItemSpec | func() []ListItemSpec
+}
+
+// rowKey is the key of a row of a group: the ID of its item, and how many items before it have that ID, which tells apart
+// items of one ID; an item without an ID is keyed by its place. An item that starts or stops reacting to the pointer
+// (OnClick) has another row, as a ListItem reacts or not as it is made.
+type rowKey struct {
+	id     any
+	index  int
+	reacts bool
+}
+
+// keysOf are the keys of the rows of the items.
+func keysOf(items []ListItemSpec) []rowKey {
+	keys := make([]rowKey, len(items))
+	seen := map[any]int{}
+	for i, item := range items {
+		reacts := item.OnClick != nil
+		if !hasKey(item.ID) {
+			keys[i] = rowKey{index: -1 - i, reacts: reacts}
+			continue
 		}
+		keys[i] = rowKey{id: item.ID, index: seen[item.ID], reacts: reacts}
+		seen[item.ID]++
+	}
+	return keys
+}
+
+// ListOption changes how ListGroup draws its rows.
+type ListOption func(*listOptions)
+
+type listOptions struct{ collapse bool }
+
+// CollapseRows has the rows of a group that come after it was shown grow in, and those that go collapse out, on the default
+// spatial spring, the rows after them following: a row that is taken out of a list does not vanish, and the list does not jump. It
+// clips the row to the room that it takes, which is no layer (the theme draws no transitions, Theme.Transitions, whose layers
+// cost memory: docs/en/dev/memory.md#motion-and-memory; a test holds this to none), and where the theme moves nothing
+// (Theme.ReducedMotion), or the desktop asks for less motion, the rows come and go at once. The rows that the group is made with
+// do not move: the page that has it arrives as a whole.
+func CollapseRows() ListOption { return func(o *listOptions) { o.collapse = true } }
+
+// rowCollapse is the style of a row that grows in as it comes and collapses out as it goes: the room that it takes follows the
+// spring, and nothing else of it is animated (a Pose transition names the one thing that moves, which nothing but the coming
+// and the going changes).
+func rowCollapse(env *Env) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		return s.Of(s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)), transition(env.theme.Get(), DefaultSpatial, ui.Transition{Pose: true}))
+	})
+}
+
+// ListGroup lays out items as a segmented list: the first and the last have
+// rounded outer corners, and the items are 2 dp apart. Given a function, it follows the items: an item keeps its row while
+// its ID does (ListItemSpec.ID), which follows its spec, rows are made for new IDs, and the rows of IDs that went go. An item
+// without an ID is kept by its place.
+func ListGroup[L ListItems](k Ctx, items L, options ...ListOption) ui.Element {
+	var o listOptions
+	for _, option := range options {
+		option(&o)
+	}
+	get := follow[[]ListItemSpec](items)
+	keys := ui.NewMemoFunc(func() []rowKey { return keysOf(get()) }, func(a, b []rowKey) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if a[i] != b[i] {
+				return false
+			}
+		}
+		return true
+	})
+	// Where each key is in the list, so that a row finds its item at once.
+	places := ui.NewMemoFunc(func() map[rowKey]int {
+		places := make(map[rowKey]int, len(keys.Get()))
+		for i, key := range keys.Get() {
+			places[key] = i
+		}
+		return places
+	}, nil)
+	return ui.Column().Style(s.Gap(2)).Children(func() {
+		ui.For(keys.Get, func(key rowKey) rowKey { return key }, func(key rowKey) {
+			// A row that goes may read the list once more, without its item: it keeps the item that it had.
+			last := ListItemSpec{}
+			listItem(k, func() ListItemSpec {
+				list := get()
+				if i, ok := places.Get()[key]; ok && i < len(list) {
+					last = list[i]
+					last.Position = PositionOf(i, len(list))
+				}
+				return last
+			}, o.collapse)
+		})
 	})
 }

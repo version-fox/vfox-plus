@@ -28,7 +28,7 @@ import { openProject } from "./project-actions";
 import { update } from "./render";
 import { navigate } from "./router";
 import { opening, shownParcel, steps, type MapNode, type Parcel, type Pipeline, type SceneMap } from "./scene";
-import { groupHeader, icon } from "./ui";
+import { icon, sectionHeader } from "./ui";
 
 /** The stages of an installation in a row: those that are over, the one that it is at, and those to come. */
 function stepsRow(parcel: Parcel) {
@@ -43,7 +43,7 @@ function stepsRow(parcel: Parcel) {
  * The title of what installs, with the choice of how it is pictured, which the browser keeps, and the way to all tasks.
  */
 export function activityHeader(action: unknown) {
-  return groupHeader(
+  return sectionHeader(
     t("activity"),
     html`<div class="groupactions">
       <vfox-activity-choice id="activityChoice" .mode=${chosenMode()} .language=${getLang()}

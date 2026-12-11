@@ -43,7 +43,7 @@ func TestTheToolchainShowsEachPluginWithTheVersionInUse(t *testing.T) {
 	fake.Inventory = sdkInventoryFixture()
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	sdkWaitText(t, tt, "2 versions")
 	for _, text := range []string{"Toolchain", "Add plugin", "go", "java", "1.22.0", "1 version"} {
 		if !sdkHasText(tt, text) {
@@ -61,7 +61,7 @@ func TestSDKListSearchMatchesNamesWithoutRegardToCase(t *testing.T) {
 	fake.Inventory = sdkInventoryFixture()
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	sdkWaitText(t, tt, "2 versions")
 	if err := tt.Click("Search installed plugins…"); err != nil {
 		t.Fatalf("the search field is not there: %v; the frame shows %q", err, tt.Texts())
@@ -78,7 +78,7 @@ func TestSDKListSaysWhenNothingMatches(t *testing.T) {
 	fake.Inventory = sdkInventoryFixture()
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	sdkWaitText(t, tt, "2 versions")
 	if err := tt.Click("Search installed plugins…"); err != nil {
 		t.Fatalf("the search field is not there: %v", err)
@@ -93,7 +93,7 @@ func TestAToolchainWithNoPluginOffersTheRegistry(t *testing.T) {
 	fake.Inventory = remote.Inventory{Complete: true}
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	sdkWaitText(t, tt, "No SDKs installed yet.")
 	sdkShot(t, tt, "list-empty")
 	if err := tt.Click("Add plugin"); err != nil {
@@ -113,7 +113,7 @@ func TestUpdateAllStartsAnUpdateOfEveryPlugin(t *testing.T) {
 	fake.Inventory = sdkInventoryFixture()
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	sdkWaitText(t, tt, "2 versions")
 	if err := tt.Click("Update all"); err != nil {
 		t.Fatalf("Click(Update all): %v", err)
@@ -133,7 +133,7 @@ func TestSDKListWaitsForTheComputer(t *testing.T) {
 	open := fake.Hold()
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	sdkWaitText(t, tt, "Loading…")
 	sdkShot(t, tt, "list-loading")
 	open()
@@ -146,7 +146,7 @@ func TestSDKListAsksAgainWhenTheComputerFails(t *testing.T) {
 	fake.Fail["GET /api/inventory"] = sdkFailure{Status: 503, Message: "vfox is busy"}
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	sdkWaitText(t, tt, "Request failed.")
 	if !sdkHasText(tt, "vfox is busy") {
 		t.Errorf("the failure does not say why; the frame shows %q", tt.Texts())
@@ -167,7 +167,7 @@ func TestSDKListTapOpensThePageOfThePlugin(t *testing.T) {
 	fake.Inventory = sdkInventoryFixture()
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	sdkWaitText(t, tt, "2 versions")
 	if err := tt.Click("go"); err != nil {
 		t.Fatalf("Click(go): %v", err)
@@ -188,7 +188,7 @@ func TestSDKListShowsLongListsAPageAtATime(t *testing.T) {
 	fake.Inventory = remote.Inventory{Installed: remote.Section[[]remote.InstalledSdk]{Value: plugins}, Complete: true}
 	root := sdkRoot(t, fake)
 	root.App().SelectTab(app.TabToolchain)
-	tt := sdkWindow(root)
+	tt := sdkWindow(t, root)
 	sdkWaitText(t, tt, "plugin-000")
 	if sdkHasText(tt, "plugin-050") || !sdkHasText(tt, "plugin-049") {
 		t.Fatalf("the first page is not the first %d plugins; the frame shows %q", sdkPageSize, tt.Texts())

@@ -15,25 +15,25 @@
 package screens
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
-// pageScreen builds a page above the tabs: the bar with its title, its way back and
-// its actions, the body of the page under it, and the dock of the tasks at the bottom
-// of a page that has it.
+// pageScreen makes a page above the tabs, once, as the router first shows it: the bar
+// with its title, its way back and its actions, the body of the page under it, and the
+// dock of the tasks at the bottom of a page that has it.
 func (r *Root) pageScreen(k kit.Ctx, page app.Page) {
-	ui.Column(k.Context).Fill().Children(func() {
-		kit.PageHeader(k, pageTitle(page), "", func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		kit.PageHeader(k, func() string { return pageTitle(page) }, func() string { return pageSubtitle(page) }, func() {
 			r.backButton(k)
 		}, r.pageActions(k, page)...)
-		ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 			r.pageBody(k, page)
 		})
-		r.taskDock(k, pageHasDock(page.Kind), 16)
+		r.taskDock(k, func() bool { return pageHasDock(page.Kind) }, 16)
 	})
 }
 
@@ -46,12 +46,14 @@ func (r *Root) pageActions(k kit.Ctx, page app.Page) []func() {
 		return []func(){func() { r.taskClearButton(k) }}
 	case app.PageSystem:
 		return r.systemActions(k)
+	case app.PageNotices:
+		return []func(){func() { r.noticesActions(k) }}
 	}
 	return nil
 }
 
-// pageBody builds what a page shows under its bar. Each kind of page is built in
-// the file of its group.
+// pageBody makes what a page shows under its bar. Each kind of page is made in the
+// file of its group.
 func (r *Root) pageBody(k kit.Ctx, page app.Page) {
 	switch page.Kind {
 	case app.PageSDK:
@@ -72,6 +74,8 @@ func (r *Root) pageBody(k kit.Ctx, page app.Page) {
 		r.pairPage(k)
 	case app.PageSystem:
 		r.systemPage(k)
+	case app.PageNotices:
+		r.noticesPage(k)
 	}
 }
 
@@ -80,14 +84,16 @@ func (r *Root) pageBody(k kit.Ctx, page app.Page) {
 const largeText = 1.3
 
 // statusView is a message that takes the whole of a view, in its middle, which
-// scrolls where the text is large.
-func statusView(k kit.Ctx, spec kit.StatusSpec) {
-	if k.Theme().TextScale <= largeText {
-		kit.StatusMessage(k, spec)
-		return
-	}
-	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-		kit.StatusMessage(k, spec)
+// scrolls where the text is large. spec is a value, or a function that it follows.
+func statusView[M kit.StatusValue](k kit.Ctx, spec M) {
+	ui.DynamicOn(func() bool { return k.TextScale() <= largeText }, func(small bool) {
+		if small {
+			kit.StatusMessage(k, spec)
+			return
+		}
+		ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+			kit.StatusMessage(k, spec)
+		})
 	})
 }
 
@@ -102,40 +108,57 @@ const (
 // headerRow is the header of a page of one thing, an SDK or a project: its mark, its
 // text (headerText) and its buttons (headerActions), which go under the text where
 // there is no room beside it, as at a large size of text.
-func headerRow(k kit.Ctx, content func()) {
-	ui.Row(k.Context).Wrap().Gap(12).GapY(4).AlignItems(ui.Center).Children(content)
+func headerRow(_ kit.Ctx, content func()) {
+	ui.Row().Style(s.Wrap(true), s.Gap(12), s.GapY(4), s.Align(s.Center)).Children(content)
 }
 
 // headerText is the text of a headerRow, which takes the room that the buttons
 // leave. It asks for headerRoom ems at the least, and for the width of its title, up
 // to the width of a line beside the mark, so that the buttons go under it before a
-// word of the title is broken; title is "" for a header without one.
+// word of the title is broken; title is "" for a header without one. It follows the
+// size of the text and the width of the window.
 func headerText(k kit.Ctx, title string, content func()) {
-	scale := k.Theme().TextScale
-	room := headerRoom * kit.Type(kit.BodyLarge).Size * scale
-	if title != "" {
-		style := kit.Type(kit.TitleLarge)
-		natural, _ := k.MeasureText(0, ui.Span{Text: title, Size: style.Size * scale, Weight: style.Weight})
-		width, _ := k.Size()
-		room = max(room, min(natural, width-headerBeside))
+	size := ui.Current().Size()
+	room := func() float32 {
+		scale := k.TextScale()
+		room := headerRoom * kit.Type(kit.BodyLarge).Size * scale
+		if title != "" {
+			natural, _ := k.Measure(title, kit.Type(kit.TitleLarge), scale, 0)
+			room = max(room, min(natural, size.Get().Width-headerBeside))
+		}
+		return room
 	}
-	ui.Column(k.Context).Grow(100).Shrink(1).Basis(room).MinWidth(0).Gap(2).Children(content)
+	ui.Column().Style(s.Grow(100), s.Shrink(1), s.Basis(room), s.MinWidth(0), s.Gap(2)).Children(content)
 }
 
 // headerActions are the buttons of a headerRow, at its end.
-func headerActions(k kit.Ctx, content func()) {
-	ui.Row(k.Context).Grow(1).Justify(ui.End).Gap(4).Children(content)
+func headerActions(_ kit.Ctx, content func()) {
+	ui.Row().Style(s.Grow(1), s.Justify(s.End), s.Gap(4)).Children(content)
 }
 
-// backButton is the way back from the page shown, to the one before it.
+// backButton is the way back from the page shown, to the one before it. The page remembers it, for the keyboard focus to go to it
+// where the page has nothing else left to hold it.
 func (r *Root) backButton(k kit.Ctx) {
-	kit.IconButton(k, kit.IconButtonSpec{
-		ID:      "back",
-		Icon:    "back",
-		Tooltip: i18n.Text("back"),
-		OnClick: func() {
-			r.app.Pop()
-		},
+	handle := &focusHandle{}
+	handle.el = kit.IconButton(k, func() kit.IconButtonSpec {
+		return kit.IconButtonSpec{
+			ID:      "back",
+			Icon:    "back",
+			Tooltip: tr("actionBack"),
+			OnClick: func() {
+				r.app.Pop()
+			},
+		}
+	})
+	page, ok := k.Scope.(*pageScope)
+	if !ok || page == nil {
+		return
+	}
+	r.backs[page.path] = handle
+	ui.OnCleanup(func() {
+		if r.backs[page.path] == handle {
+			delete(r.backs, page.path)
+		}
 	})
 }
 
@@ -147,19 +170,29 @@ func pageTitle(page app.Page) string {
 	case app.PageSDK:
 		return page.Name
 	case app.PageDownload:
-		return i18n.Text("downloadTitle")
+		return tr("toolchainDownloadTitle")
 	case app.PagePlugins:
-		return i18n.Text("plugins")
+		return tr("pluginsTitle")
 	case app.PageProject:
 		return folderName(page.Name)
 	case app.PageTasks, app.PageTask:
-		return i18n.Text("tasksH")
+		return tr("navTasks")
 	case app.PageLog:
-		return i18n.Text("log")
+		return tr("phoneLog")
 	case app.PagePair:
-		return i18n.Text("phonePair")
+		return tr("phonePair")
 	case app.PageSystem:
-		return i18n.Text("systemTitle")
+		return tr("phoneSystemTitle")
+	case app.PageNotices:
+		return tr("noticesTitle")
+	}
+	return ""
+}
+
+// pageSubtitle is the line under the title of a page above the tabs, which most have none of.
+func pageSubtitle(page app.Page) string {
+	if page.Kind == app.PageNotices {
+		return tr("noticesSubtitle")
 	}
 	return ""
 }

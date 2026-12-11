@@ -7,7 +7,7 @@ line tool. It is built with [mygo](https://github.com/egoist/mygo), the
 desktop application framework for Go, and its native user interface: no web
 view, no HTML, no JavaScript. mygo draws the window itself, from elements that
 are laid out with flexbox and painted with its own renderer, and opens it
-through GTK 3 without a C compiler.
+through GTK 4 without a C compiler.
 
 ## Repository layout
 
@@ -242,11 +242,36 @@ Settings of the GUI itself are stored as JSON:
   `~/.config/vfox-plus/settings.json`);
 - on Windows, `%APPDATA%/vfox-plus/settings.json`.
 
+The folder is always a whole path. Where there is none to be had (no `HOME`, and no absolute
+`XDG_CONFIG_HOME`, on Linux; no `APPDATA` on Windows), the application does not start, and says which
+variables it needs: it keeps nothing in the folder that it was started in. The lock of the tasks
+(`tasks.lock`), the [notices](#the-notices) (`notices.json`), the profiles of the user, and the certificate and the key of the server for other devices
+(`serve-cert.pem` and `serve-key.pem`) are kept in the same folder, so none of them goes there either.
+A `settings.json` that is a link, such as one to a file that a dotfile manager keeps, is written through:
+the link stays, and the file that it leads to is replaced, with the mode that it had.
+
+The settings, the notices, the cache of the online directory of the profiles, what the gateway remembers, the records of the
+phone app, `cloudflared`, the vfox that the application installs and the files of an update are written the same
+way, by [`mygo/internal/atomicfile`](../../../mygo/internal/atomicfile/atomicfile.go): into a new file in the folder of
+the file, which is synced to the disk and then renamed over it, so that a crash leaves the old content or the new
+one and never a part of it. The links are followed, except to a vfox that the application installs, which replaces a
+link with the program as the installation in an environment does. On Windows, where another program that holds a
+file open for a moment, such as a scanner of viruses, keeps it from being replaced, the rename is tried again for
+two seconds, and a file that is read-only is replaced as on Linux.
+
 The file may start with a byte order mark, as some editors of Windows write it (UTF-8, or the UTF-16
 of PowerShell). A file that cannot be used, because it is not a JSON object or cannot be read, is not
 replaced when the next setting is saved: it is renamed `settings.json.invalid-<date>-<time>`, the
 log says so, and the application starts with the defaults. Changes made at once are saved in order,
-so that the file ends as the latest settings are.
+so that the file ends as the latest settings are. A change that cannot be saved, as in a folder that
+cannot be written in or on a full disk, is used all the same until the application ends: the desktop
+says that the settings could not be saved, and why (`settingsNotSaved`), instead of that they were,
+for every change that it makes, such as the labels of the rail, a project or the vfox that it is to run;
+another device that made the change is answered the refusal `settingsNotSaved`, with the reason
+([Errors](remote-protocol.md#errors)); and the next save that works, of a change that changes nothing too, writes it with what changed since
+(`SettingsController.SaveError`). An installation of vfox whose choice of the program cannot be saved
+ends as failed, with that reason (`SettingsNotSavedError`): vfox is installed and runs, and trying
+again saves it.
 
 | Key                | Type            | Default      | Meaning                                                    |
 | ------------------ | --------------- | ------------ | ---------------------------------------------------------- |
@@ -257,18 +282,20 @@ so that the file ends as the latest settings are.
 | `language`         | string          | `"system"`   | `system`, `english` or `simplifiedChinese`.                |
 | `vfoxExecutable`   | string          | absent       | Path of vfox on the computer; absent means "detect".       |
 | `extraEnvironment` | object          | `{}`         | Extra environment variables for vfox on the computer, e.g. mirrors. |
-| `environments`     | object          | absent       | The `vfoxExecutable` and `extraEnvironment` of the other [environments](environments.md), by their ID: `{"wsl:Ubuntu": {"extraEnvironment": {}}}`. |
+| `projects`         | array           | absent       | The folders of the [projects](ui-spec.md#projects) on the computer that the person added, in that order: `["/srv/payments-api"]`. An entry that is not text, is empty or is there already is left out. |
+| `environments`     | object          | absent       | The `vfoxExecutable`, `extraEnvironment` and `projects` of the other [environments](environments.md), by their ID: `{"wsl:Ubuntu": {"extraEnvironment": {}, "projects": ["/srv/payments-api"]}}`. |
 | `sshHosts`         | array           | absent       | The [SSH hosts](environments.md#ssh-hosts) that the person added, in that order: `[{"id": "ssh:0123456789ab", "name": "Build box", "destination": "ci@build.example.com", "port": 2222, "identityFile": "~/.ssh/build"}]`, where `port` and `identityFile` may be absent. An entry that is not valid is left out. |
 | `railExpanded`     | boolean         | `false`      | Whether the navigation rail shows its labels.              |
 | `overviewList`     | boolean         | `false`      | Whether the overview lists what is in use rather than drawing its [map](ui-spec.md#overview). |
+| `activityView`     | string          | absent       | How the overview pictures the installations on their way ([the activity](design-system.md#pictures)): `conveyor`, `orbit`, `loom`, `locks` or `rhythm`. Absent, or a mode that this version does not know, means `conveyor`. |
 | `lightweight`      | boolean         | `false`      | Closing the window leaves the application running without it, while other devices may connect. |
 | `webRemote`        | boolean         | `false`      | Let other devices on the network connect, over HTTPS: the Docker gateway, phones and other computers. |
 | `webInterface`, `remoteAccess` | boolean | absent | Retired: the application serves no web interface on its computer. Read only, so that they are dropped from the file, and never written. |
 | `webPort`          | integer         | absent       | The port that other devices connect to, from 1024 to 65535; absent means 8369. |
-| `webCertificate`, `webKey` | string  | absent       | The PEM files of the certificate and the private key that other devices get; absent means a certificate that the application makes for itself. |
 | `webPublicAddress` | string          | absent       | The address at which something else publishes the server for other devices, such as `https://vfox.example.com`: a reverse proxy, a tunnel or the gateway. Pairing links and the code then carry it. |
+| `webCertificate`, `webKey` | string  | absent       | The PEM files of the certificate and the private key that other devices get; absent means a certificate that the application makes for itself. |
 | `searches`         | object          | `{}`         | What was chosen to list for a plugin, by its name: `{"java": "tem"}`. The default has no entry. |
-| `updateMirror`     | string          | `""`         | Mirror prefix for GitHub, e.g. `https://gh-proxy.org/`. Empty means direct. Used for self-updates and plugin profiles. |
+| `updateMirror`     | string          | `""`         | Mirror prefix for GitHub, e.g. `https://gh-proxy.org/`. Empty means direct. The settings page and the API save only an `http://` or `https://` address. Used for self-updates and for [installing vfox](ui-spec.md#installing-vfox), whose files are checked by the SHA-256 that GitHub publishes, and, only where it is an `https://` address, for the install script of vfox and the online directory of plugin profiles (see [Self updates](#self-updates)). |
 
 Unknown keys must be preserved or ignored, never rejected.
 
@@ -307,6 +334,16 @@ falls back to direct when the mirror fails. Nothing installs itself: the
 `.deb` is left for `dpkg`, the `.snap` for `snapd` and the `.msixbundle` for the
 installer. The release workflow publishes the names below.
 
+The mirror serves three things, by one rule. What is kept only when it matches the SHA-256 that the API of GitHub gives
+over https, the packages of the updates and the archive of vfox that the application installs
+([`update.Download`](vfox-cli-contract.md#installing-vfox)), goes through any mirror, `http://` too: the digest decides
+whether it is kept, and a download that does not match is made again from GitHub. What nothing checks so, the install
+script of vfox, which is piped into `bash` as it is, and the [online directory](profiles.md) of plugin profiles, whose files
+are checked against an index that comes the same way, goes through the mirror only where it is an `https://` address,
+and else straight to its `https://` origin on GitHub, so that no channel that anyone on the path can change carries it.
+`update.HTTPSMirror` decides that for both, so that they keep to the same rule. A mirror that is no address at all comes to
+the same for the three: the first two take the origin, and a download through it fails and is made from GitHub.
+
 On Linux the file is the one of how the running copy was installed
 (`update.CurrentInstallation`, told once from where its program is), because a
 package of another kind would install a second copy beside the first: the `.deb`
@@ -325,7 +362,9 @@ and `TestDetectInstallation` lock the choice:
 | Linux, from the `.tar.gz` or built from source | `vfox-plus-<version>-linux-x64.tar.gz` / `vfox-plus-<version>-linux-arm64.tar.gz` |
 | Windows x64/arm64 | `vfox-plus_<version>_x64.msix` / `vfox-plus_<version>_arm64.msix`, else `vfox-plus_<version>.msixbundle` |
 
-The other assets of a release, the APK, the archive of the Windows executables and `vfxtool.exe`, are not offered: the check looks only at the names above.
+The other asset of a release, the APK of the phone app, is not offered: the check looks only at the names above. The
+files of a release are those that `vfxtool check-assets` takes (`shared/tooling/internal/release/assets.go`), which the
+[release](contributing.md#release) lists.
 
 A download keeps the name of its asset, which `apt` (it takes no file that does not
 end in `.deb`) and the installer of Windows go by. It goes into a new folder of the
@@ -360,9 +399,12 @@ shaper `go-text/typesetting` under the Unlicense or a BSD license, and the
 TOML parser `BurntSushi/toml` (MIT), the one that vfox uses, reads the `.vfox.toml` of a project; the
 QR encoder `skip2/go-qrcode` (MIT) encodes the pairing link of the settings as a
 QR code for the phone app to scan, and the QR decoder `makiuchi-d/gozxing` (MIT, a Go port of ZXing) reads the QR code of a photo for the phone app to pair with; the
+file lock `gofrs/flock` (BSD-3-Clause) takes the cross-process locks of the tasks on files, and
+a wait for it can be ended with a context, which is how cancelling a task ends it (Nodra, the state library of
+[Awesome MyGo](https://awesomemygo.dev/state), depends on it, and its five files start no process and open no socket); the
 ports in `mygo/ui/mcu` and `mygo/ui/shapes` are of libraries under the Apache
 License 2.0 and the MIT license, and their notices ship with the application
-([`mygo/NOTICE.txt`](../../../mygo/NOTICE.txt)). The application does not link GTK 3,
+([`mygo/NOTICE.txt`](../../../mygo/NOTICE.txt)). The application does not link GTK 4,
 GLib, Pango and Cairo, which are under the LGPL: mygo loads them from the system
 when it starts, and the package depends on them as declared in
 `vfxtool runtask` (`shared/tooling/internal/runtask`). The tray icon on Linux needs no library
@@ -378,7 +420,8 @@ in `shared/tooling` (`vfxtool`, never shipped in the application) additionally
 uses `go-github` (the GitHub API for the memory report),
 `nfpm` (Debian packaging as a library), `go-licenses` (license classification for
 the license collector), `go-getter` (resumable downloads with a checksum, for the
-package prefetch and the npm package of the icons), `chromedp` (starts Chrome and speaks the DevTools Protocol for the
+package prefetch and the npm package of the icons, and the download and unpacking
+of the zip of osslsigncode for `vfxtool sign-msix`), `chromedp` (starts Chrome and speaks the DevTools Protocol for the
 measurement of the web heap and the screenshots of the web interface, MIT),
 `golang.org/x/image` (the vector rasterizer that draws the
 Windows logos, BSD-3-Clause), `go.yaml.in/yaml/v3` (reads the paths that a workflow
@@ -386,7 +429,12 @@ runs on, for `vfxtool check-ci`; MIT and Apache-2.0), `golang.org/x/tools` (the 
 profiles, BSD-3-Clause) and `golang.org/x/sys` (the Windows calls of
 `vfxtool sign-msix`: the token for the elevation, the certificate store;
 BSD-3-Clause) and `godbus/dbus` (the session bus, for the stand-in for the host of the tray icons that
-the end-to-end tests use, and for what they ask of GNOME Shell; BSD-2-Clause), all Category A. The icons are Material Symbols Rounded by Google (Apache-2.0),
+the end-to-end tests use, and for what they ask of GNOME Shell; BSD-2-Clause), all Category A. The
+linter of the profiles that `vfxtool profile lint` runs, `core/profile/cmd/profilelint`, is a program of
+the `mygo` module, which therefore declares the one dependency that it adds: `santhosh-tekuri/jsonschema`
+(validates every profile against [its schema](profiles.md#describing-your-plugin); Apache-2.0, Category A),
+which only that program imports, so the application never builds it, as a test of the program checks with
+`go list -deps` of the desktop application and the phone app. The icons are Material Symbols Rounded by Google (Apache-2.0),
 which `vfxtool prepare` cuts out of the npm package `@iconify-json/material-symbols` that
 `shared/icons.json` pins: the package is downloaded and checked at build time, never linked,
 and only the SVGs of the symbols in use are embedded. The Windows `.msix` and `.msixbundle` need no
@@ -395,19 +443,76 @@ package carries its own logos.
 Prefer the platform and the official libraries of a technology over third-party
 packages, and document why each dependency is needed next to its declaration.
 
+The license gate is `vfxtool golicenses`, which `vfxtool prepare` runs and which fails the
+build for a module that cannot be shipped. What a program compiles in depends on the system
+that it is built for (the Windows program reaches modules that the Linux one does not, and
+the phone app is a program of its own), so the gate lists the modules of every build that
+ships: the desktop application for Linux and for Windows, each for amd64 and arm64, and the
+phone app for each ABI of Android. For each module it reads the license files of the
+directory of every package that a build imports, and of the directories above it up to the
+root of the module. It accepts Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC and the
+Unlicense (Category A), and MPL-2.0 and EPL-2.0 (Category B). A module with a license file
+that has any other license that the classifier recognises, such as GPL or LGPL, fails the
+build, even when another file of the module is MIT. So does a module with a license file in
+which the classifier recognises no license, a `NOTICE` apart. The gate reads the notices of a
+file as well as the texts of licenses: a header or a sentence that puts code under a license
+of the GPL family, or an SPDX identifier of one, fails the module, also in the file of a
+license that can be shipped. A module that is dual-licensed, or whose such file someone has read, and that the
+application uses under a license that can be shipped, is named in `allowed` of
+[`golicenses.go`](../../../shared/tooling/internal/golicenses/golicenses.go), with the license that it is used under;
+none is named today. The license texts of all the modules are in one file, `licenses.txt`,
+which every build embeds: the Linux packages install it, and the desktop application and the
+phone app show it.
+
+### Choosing a dependency
+
+Look for a library before writing the code, and write the code only when none
+fits. A third-party library is adopted when all of this holds:
+
+- its license is in Category A or B (above);
+- it has more than 1,000 stars on GitHub;
+- it has had a release in the last six months: a tag, a GitHub release or a
+  publish to its registry (the pseudo-version of a Go module is no release);
+- it is in wide use: more than 200,000 downloads in the last 30 days where its
+  registry counts them (npm, PyPI, crates.io; the pulls of Docker Hub for an
+  image), and where nothing counts them (Go modules, GitHub Actions, dev
+  container features) more than 1,000 dependents: the "Used by" of GitHub, or
+  for a Go module the "Imported by" of pkg.go.dev, all major versions together.
+
+The ecosystem of mygo is young, so a library that is listed on
+[awesomemygo.dev](https://awesomemygo.dev/), or that something listed there
+depends on, needs only a license in Category A or B and a look at its source
+for malicious behaviour (no `os/exec`, network access, `unsafe` or `init()`
+that it does not need, no binaries or encoded blobs, no advisories): its stars,
+its downloads and its releases do not count. Say which of the two rules a
+dependency meets in the comment next to its declaration.
+
+Meeting the rule does not make a library fit: one that is a thin wrapper over
+the standard library, that needs cgo (the application is built without it), or
+that is much heavier than the code it would replace, is not adopted. The rule
+is for a dependency that is added; those that are here already stay while they
+do their job.
+
 ## Memory
 
 Low memory use is a goal of the project. The application:
 
 - keeps lists lazy (the version list of Node.js alone has close to 900
-  entries);
+  entries, and the output of a task, up to 2000 lines, is a list that builds
+  only the lines in view);
 - keeps the newest 500 lines of each finished task in memory (2000 while it
   streams) and forgets finished tasks past 50; a failed task keeps its full
   log on disk, pruned to the newest 20 files;
-- ships only the icons it uses (63 symbols, outlined and filled, about 70 KB of SVG, parsed when first drawn);
+- ships only the icons it uses, the symbols that `shared/icons.json` names, outlined and filled (about 1.1 KB of
+  SVG for each symbol), parsed when first drawn;
 - stops animations that are not visible, and draws no transitions on the desktop,
   whose layers stay allocated (see [the design system](design-system.md#motion));
-- frees what drawing grew the Go heap by two seconds after the last frame;
+- frees what drawing grew the Go heap by two seconds after the last frame, and gives the heap of C the
+  pages that the frames left in it, at most once a second while the window draws and again when it rests;
+- takes the pages of its executable and of its libraries that the start ran once out of its mappings,
+  two seconds after the first frame and each time the window rests: they stay in the page cache of the
+  system and map again where the code runs (see
+  [the memory page](memory.md#the-pages-that-a-start-ran-once));
 - avoids caching data that vfox can produce again cheaply;
 - without its window, tells the system that it does not want the pages of its files for now
   (the resident set falls by 11 MB), and the Go scheduler uses at most four processors, which
@@ -474,7 +579,12 @@ flowchart TB
   and with it the sessions. A port that is taken, or a certificate that does not load, is what the
   settings report: `Status.RemoteError`. A port that another program has when the person changes it
   is refused before anything is saved, and the server that was running is left alone (`Host.Change`,
-  which binds the new port first).
+  which binds the new port first); so is a certificate that the server cannot serve with
+  (`pair.CertificateError`: `Host.Change` loads it before it saves it). The window and the paired pages
+  change the connections through `Host.Change` both, and the window asks first while devices are paired,
+  since the restart of the server ends their sessions. A start that failed is not recorded as applied, so
+  the next `Host.Apply` tries again: any change of the settings makes one, and so does the same port saved
+  again, once the program that had it has let it go.
 - **A public address** lets a device outside the network of the computer connect. The setting
   `webPublicAddress` names where a reverse proxy, a tunnel or the gateway of the person publishes
   the server. The switch *Public tunnel* of the settings publishes it through a Cloudflare quick
@@ -483,7 +593,19 @@ flowchart TB
   that it downloads once and checks by its SHA-256, `pair/cloudflared.go`), takes the random
   `trycloudflare.com` address that it prints, and ends it with the server. Pairing links and the
   code carry the public address. A tunnel that ends on its own, because `cloudflared` exits, is taken
-  down with its address, and the settings say why (`Status.TunnelError`).
+  down with its address, and the settings say why (`Status.TunnelError`). The program is started with
+  `core.StartBound`, so that it ends with the application however that ends, since a tunnel that
+  outlives it goes on forwarding its address to `127.0.0.1` and the port, which reaches whichever
+  program listens there next. On Linux the kernel sends it SIGKILL when the thread that started it
+  ends (`Pdeathsig`; one goroutine that holds its thread starts the program and waits for it, since a
+  thread of Go ends only when a goroutine that locked it does), and on Windows it runs in a job that
+  ends its processes with the last handle to it (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, in the code
+  of `mygo/core/process_windows.go` that holds the processes of the tasks), which the system closes
+  when the application ends. macOS has neither, so there the program ends when the application stops
+  it: `App.shutDown` closes the host, and the tunnel with it, on every way to quit that runs it (the
+  quit of the window, SIGINT and SIGTERM, which mygo turns into a quit, the end of a session, and
+  `os.Exit` after a failure of the window), and not when the application is killed or crashes, or
+  gets a second signal, which mygo answers by exiting at once.
 - **Settings are applied at once.** `Host` listens to the settings and applies the difference
   (`Host.Apply`); it notifies its own listeners, which the window redraws on and the paired pages
   learn of by a `web` event.
@@ -493,7 +615,9 @@ flowchart TB
 - **The paired devices** are recorded by the server (`mygo/pair/devices.go`): each has an ID, what its
   `User-Agent` said it is, who invited it, and a session that it renews or that ends. The settings list
   them and revoke them, which ends the session of a device and of those that it invited, with the links and the
-  streams (`Host.Devices`, `Host.Revoke`), as the routes of [the remote protocol](remote-protocol.md#devices) do.
+  streams (`Host.Devices`, `Host.Revoke`), as the routes of [the remote protocol](remote-protocol.md#devices) do. The
+  record is a `pair.Registry`, which the [gateway](#the-gateway) keeps of its browsers too: the links, the sessions and
+  revoking are written once, for both.
 - **The end-to-end build** (the `e2e` tag) also starts a loopback server (`LocalLink`), when `VFOX_PLUS_E2E_LINK`
   names the file for its link. That link pairs the gateway that the tools picture and measure the interface through. The builds that are released have none
   (`mygo/pair/loopback_e2e.go` and `loopback_off.go`).
@@ -552,16 +676,83 @@ the work that was meant for the window), puts the icon in the tray (see [The tra
 returns the memory of Go to the system, and two seconds later, if the window is still closed, tells the
 system that it does not want the pages of its files (`App.scheduleTrim`, see
 [Memory](memory.md#what-the-application-does-about-the-pages-of-files)); a window opened later starts from a clean state. Tasks,
-the server for other devices and its sessions go on, since they are not the window's. The toolkit of mygo (GTK 3 and its libraries) stays loaded, which is
+the server for other devices and its sessions go on, since they are not the window's. The toolkit of mygo (GTK 4 and its libraries) stays loaded, which is
 why the lightweight mode saves a few MB and not the most of the memory (see
 [Memory](memory.md#the-lightweight-mode)).
 
 State-changing commands stay serialized even when two models do run side
-by side (for example the applications of two users on one vfox data directory, or the
-end-to-end tests): every task holds a cross-process lock (`tasks.lock` next to the settings,
-`core.ProcessLock`) while its vfox process runs, in addition to the in-process queue. Taking the
-lock makes the file and its folder where they are missing, as on a computer where no setting was
-saved yet.
+by side (for example the applications of two users on one vfox data directory, a second
+application of one user with settings of its own, or the end-to-end tests): every task holds
+cross-process locks (`core.ProcessLock`) while its vfox process runs, in addition to the
+in-process queue. A task of the computer first locks each data directory of vfox that its command
+may change, as vfox 1.1 finds them in the environment that the application gives it
+(`vfox.DataDirectories`): the folder of vfox in the home folder (`~/.version-fox` where it is
+there, else `~/.vfox`), which holds the `.vfox.toml` and the links of the global scope; `VFOX_HOME`
+where it is set, which holds the plugins and the installations; and the folder of
+`storage.sdkPath` where one is set, which holds the installations, and which `vfox config
+storage.sdkPath` says before the task takes its locks, a question that ends with the task as its
+waits do. Then the task takes `tasks.lock` next to the settings, which is all that a vfox+ from
+before the locks of the data directories takes, so that the two exclude each other while both are in
+use. Every task takes the locks of the data directories in the order of what the directories are,
+their inode and then their device (the index and the volume of their file on Windows;
+`core.CompareDirectories`), whatever vfox keeps in each: first, for each, the directory itself (on
+Windows the file of the computer that stands for it) and the lock file inside it, then, in the same
+order, the lock files beside the directories
+(`core.LockDataDirectories`), and `tasks.lock` after them. So no two tasks wait for each other, even
+where the `VFOX_HOME` of one is the `storage.sdkPath` of the other.
+A task of another environment takes the lock of its environment next to the settings,
+`tasks-<hash>.lock`, and then the locks of the data directories there, in the same order, which the
+wrapper that runs vfox takes with `flock` where the environment has it
+([Running commands](environments.md#running-commands)).
+
+The lock of a data directory (`core.NewDataDirectoryLock`) is on the directory itself, which Linux
+and macOS lock with flock(2), and on a lock file. Windows locks no folder: there a file of the
+computer stands for the directory, `%ProgramData%\vfox-plus\locks\<volume>-<index>.lock`, named
+after the serial number of its volume and the index of its file, so that every task of the computer
+takes the same one by every path to the directory, whatever its user may write in or beside it. The
+users of the computer share that folder: each may make a file in it, and lock those of the others,
+which they may read. Nothing is made in the folder of `storage.sdkPath`, since `vfox migrate` (vfox
+1.1.1) refuses to move a folder of installations that holds anything that vfox did not put there. A
+lock on a directory, like the file of the computer, holds on one machine only, also for a directory
+on a network file system such as NFS, whose server holds a lock on a file there for every machine;
+so the lock file in or beside the directory is what two machines that share a folder see of each
+other:
+
+- the folders of vfox, the one in the home folder and `VFOX_HOME`, hold the lock file
+  `.vfox-plus.lock` inside, except where `storage.sdkPath` names one of them;
+- the folder of `storage.sdkPath` has its lock file beside it, `<directory>.vfox-plus.lock`, in the
+  folder that holds it: for `/mnt/share/vfox-sdks`, the file `/mnt/share/vfox-sdks.vfox-plus.lock`
+  (links are resolved first; where the system cannot say where the folder leads, as on a volume of
+  Windows without a drive letter, its path is taken as it is written). The task makes it where the
+  user may write that folder, and locks it where it is there; where it can be neither made nor
+  locked, as beside `C:\sdks` for a user who may make no file in `C:\`, the lock on the directory
+  (on Windows the file of the computer) is all, and the task runs. Two machines therefore wait for
+  each other only where the folder that holds that of
+  the installations is shared too: where `storage.sdkPath` is the mount point of the share itself,
+  name a folder below it. The file stays after the tasks, and where `vfox migrate` has moved the
+  installations away; it may be deleted while no vfox+ runs.
+
+The file beside a directory also locks one that cannot be locked itself, as one that the user may
+not read or on a file system that does not lock folders, and Windows, which locks no folder, takes it
+for every directory, besides the file of the computer. A directory is locked where any of these can
+be taken. A data directory that is not there is not locked: it holds nothing that a command could break, and vfox
+makes it. Two paths that name one directory, as a link does, lock it once. A lock file is made as
+writable as the directory that it locks, whatever the umask of the user who makes it
+(`core.SharedLockMode`: readable by everyone, and writable by the group or by everyone where they
+may write the directory), so that the other users who may change the directory may open it for
+writing; a file that the user may only read, made by another user, is locked open for reading,
+which flock(2) and LockFileEx allow (a lock that flock emulates over NFS does not). A directory
+that cannot be locked at all, such as a folder of installations that the user may not read in a
+folder that they may not write, is not locked: the log of the application and that of the task say
+so, the latter in a line that is not the summary of the task, and the command runs. Taking
+`tasks.lock` makes the file and its folder where they are missing, as on a computer where no
+setting was saved yet.
+
+Another process may hold a lock for as long as it likes, and the task that waits for it shows as
+running. Each wait is made with the context of the task (`ProcessLock.LockContext`, which asks for
+the lock every 50 ms), so cancelling the task, or disposing of the queue, ends it at once: the task
+ends cancelled and with no start time, since its command never starts (the queue looks at the
+status once more after it has the locks), and the next task of the environment takes its place.
 
 ### The tray
 
@@ -686,14 +877,113 @@ the certificate fingerprint on both screens, and then drives the vfox-plus insta
 computer. The [remote protocol](remote-protocol.md#the-phone-app) specifies how it pairs,
 keeps its session and makes its calls. Its packages are `remote` (the client of the API),
 `pairing` (the link and the fingerprint), `store` (the saved computer and its session),
-`app` (the connection and the data that the screens show), `screens` (the interface) and `i18n` (its
-texts, in English and Simplified Chinese).
+`app` (the connection and the data that the screens show), `screens` (the interface) and `i18n` (the
+language of its screens, whose texts, in English and Simplified Chinese, are the messages of the [shared
+catalogues](i18n.md) that the desktop reads too).
 
 The web interface follows the [design system](design-system.md) (seed colour, shapes, motion)
 with inlined assets, the favicon among them, because the gateway serves a single
 embedded page with no external requests. The gateway serves a web app manifest at
 `/manifest.webmanifest`, which lets Chromium browsers install the page as an application
 with the same icon.
+
+### The pages of the desktop and the phone
+
+The desktop application (`mygo/ui`) and the phone app (`mygo/phone/screens`) draw the same
+screens from the same components, over two data layers: the desktop over its own state
+(`mygo/state`), and the phone over the computer that it is paired with (`mygo/phone/app`,
+through `mygo/phone/remote`). What the pages of both decide alike is in one package, `ui/pages`,
+so that a rule is written, and fixed, once:
+
+- what the [task dock](ui-spec.md#task-dock) shows, which is the newest task that runs, else the
+  first that waits, else the newest failure that was not seen, and the dock itself, which one
+  function draws for both (`pages.TaskDock`) in the words of the dock of the web interface;
+- what the row of a version that a [project](ui-spec.md#projects) asks for says under its name and
+  offers at its end (the mark of a version in effect, the installed versions that stand for it, its
+  installation, or nothing where vfox may not be asked for it), and which versions the button that
+  installs what a project misses installs. A version or a plugin that is a path is refused whatever
+  the computer says, as an older computer says nothing of it, and so is never offered; the button
+  is not offered for a project whose computer would install such a version itself. Which task the
+  row follows is decided there too (`pages.Tool.Follows`), and the rows themselves are one
+  function (`pages.ToolList`), with how far the task of a row has come (`pages.TaskProgress`, which
+  the rows of the versions of a plugin show too);
+- what a task says in the lists of the tasks, where it runs, how it stands, how far it has come and why it failed
+  (`pages.TaskInfo.StatusLine`), and in the snack bar that tells that it ended (`pages.TaskInfo.Ended`), as the web interface says it;
+- how the button that installs what a project misses stands: offered while there is something to install, and idle while every
+  installation of it waits or runs, so that a second press does not queue them again (`pages.Project.InstallStateOf`);
+- what a batch of links of the [SDKs of the system](ui-spec.md#sdks-of-the-system) does and asks: which plugins it adds first, and
+  what its question says (`pages.PlanLinks`);
+- what an environment is called, which icon and which line say what it is and how it is, why an SSH host cannot be reached, and how a
+  task names its environment (`pages.Environment`, `pages.TaskPlace`, `pages.SSHShort`);
+- what the [notices](ui-spec.md#notices) say and how the overview and their page list them: which of them the overview lists
+  (the first five that are new), the groups of the page, what a notice is called and what its second line says (the
+  titles of the findings of vfox, once in `pages.FindingTitle`), how long ago it was, what the snack bar says after one
+  is marked and what the button that marks it is called for assistive technology (`pages.OverviewOf`, `pages.Groups`,
+  `pages.Title`, `pages.Detail`, `pages.Ago`, `pages.Marked`, `pages.MarkName`);
+- where an action goes: `pages.Begin` takes the place that the pages show when the person presses,
+  the computer and its environment, and every call of the action (`pages.Action`) goes there, or
+  nowhere, whatever the pages show by then. The installation of a version that a project asks for
+  and of what a project misses go through it, and refuse, before anything is sent, a version that
+  the pages refuse, whatever a page offers.
+
+The controls that the pictures of the guides and the end-to-end scenarios click by have one set of IDs on the desktop and on the phone
+(`projectRefresh`, `projectMenu`, `addTool`, `installMissing`, and those of the rows that `pages` draws), as the web interface has them.
+
+The package imports neither `state` nor the packages of the phone. What both draw alike it draws
+with the components of `ui/kit`; for the rest, each application turns what it reads into the values
+of the package (`pages.Task`, `pages.Tool`), with the refusal that its computer decides (the desktop
+its own, the phone what the computer answers), and draws the decision with its own pages. A part
+that the package draws reads the computer through an interface of its own: the dock reads
+`pages.Queue`, the queue of the tasks of the computer, which each application implements over its
+tasks (`ui/dock.go` over the state, `phone/screens/dock.go` over what the computer lists): the tasks,
+what the dock says of one (`pages.TaskInfo`), whether a failure was seen, and what its buttons do,
+which are cancelling a task, dismissing a failure and opening the list of the tasks. The dock
+follows what the methods of the queue read of the state of the application, keeps what it said
+last, which it says while it closes, and the application places it at the foot of its pages. The rows of the tools of a project read `pages.ProjectRows`, which each
+application implements beside its page of a project (`ui/projects.go`, `phone/screens/page_project.go`):
+the task that works on a tool, and what the buttons of a row do, which are cancelling that task,
+installing the version, using an installed one, taking the tool out of the project and opening its
+plugin. The actions go through `pages.Backend`, which each
+application implements, and which has what the actions that moved need and no more: the place that
+the pages show, the installation of a version, and the installation of what a project misses. The
+desktop implements it over its state (`ui/backend.go`), which reaches every environment that it
+has shown, so that an action goes to its environment after the person switched to another, and an
+environment whose vfox is only read refuses it. The phone implements it over its service
+(`phone/screens/backend.go`), whose calls `Service.StartTaskAt` and `Service.InstallProjectAt` go to
+their place or, once the phone shows another environment or computer, nowhere (`ErrPlaceChanged`).
+
+### The notices
+
+What needs the person in an environment, and what became of it (see [Notices](ui-spec.md#notices)), is decided once, on the
+computer that runs vfox, and the three interfaces only draw it: the desktop reads it from the model of the environment, the
+phone and the web interface over [`/api/notices`](remote-protocol.md#notices). Before, each of them made the list from the
+projects, the SDKs of the system and the health check itself, with its own rules.
+
+- **The model** is [`mygo/core/notice`](../../../mygo/core/notice): a `Notice` is data in no language (what it is about, how
+  bad it is, when it appeared, was read and was resolved), an `Item` is a notice as the sources say it now, with the facts
+  that decide whether a notice that was read is news, and a `Journal` keeps the notices that appeared. A journal is given
+  what the sources say, `Observe`, and the notices that the sources do not know yet are left alone (`unknown`); it
+  resolves what a source that has spoken no longer lists, forgets what is resolved for longer than 30 days and the
+  oldest beyond 200 notices, and marks (`Read`, `ReadAll`, `Unread`). A notice that was marked as read is new again when it has
+  a fact that it did not have when it was read: a version that the project misses, a severity that is worse, a message or
+  a detail that changed (kept as digests), one more SDK of the system. `Snapshot` orders them as the interfaces show them.
+  Nothing in the package knows a language, a window or a network.
+- **The board** is `state.EnvModel.Notices`, one for each environment, made with the rest of its model and disposed with it. It
+  observes the projects, the SDKs of the system, the health check and vfox, and reads them again a moment after any of them
+  changes, so that the burst of changes that the end of a task makes is one reading. It reads only what has settled: a project
+  that vfox said how it is, the SDKs of the system once the look is over, a health check that has a report and is not being
+  read again, and nothing while vfox is not ready; it asks for none of them, as the pages that need them do, and it holds
+  no lock while it reads. It tells its listeners when what a snapshot says changes, which is what the event `notices` of
+  the server and the mirror of the desktop follow. A mark answers with the IDs that it changed, which the interface undoes
+  it with.
+- **The file** is `notices.json` in the folder of the settings (`notice.FileStore`: `{"schema": 1, "environments": {id:
+  [entries]}}`, with the mode 0600, written by [`atomicfile`](../../../mygo/internal/atomicfile/atomicfile.go) a second
+  after the last change, and when the model ends). What the file says is not shown until a source says it again in this
+  run, so a project that was put right while the application was closed is resolved, and a notice that the person read is
+  still read. A file that cannot be read, or that a later version wrote, is as if there were none.
+- **The server** answers `GET` and `POST /api/notices` (and the same under an environment), and has the event `notices`.
+  `GET /api/doctor` takes the report of the whole environment through the same model as the pages (`EnvModel.CheckHealth`),
+  so that what a device asks for is what the notices are made of.
 
 ### The gateway
 
@@ -728,8 +1018,8 @@ config:
 ---
 flowchart LR
     accTitle: The two pairings of the gateway
-    accDescr: A browser pairs with the gateway over HTTPS with the certificate of the gateway, and holds the cookie vfox-plus-gateway. The gateway pairs with the remote server of an instance over HTTPS, with the certificate that a person compared as the only root, and holds the cookie vfox-plus-session. The gateway serves pages of its own and the page of the interface, and forwards the API of the instance.
-    b(["<b>Browser</b>"]) -->|"HTTPS, the certificate of the gateway<br/>cookie <code>vfox-plus-gateway</code>"| g("<b>gateway</b><br/>its pages and the interface,<br/>and a reverse proxy")
+    accDescr: A browser pairs with the gateway over HTTPS with the certificate of the gateway, and holds a cookie that the gateway names after itself, vfox-plus-gateway and its ID. The gateway pairs with the remote server of an instance over HTTPS, with the certificate that a person compared as the only root, and holds the cookie vfox-plus-session. The gateway serves pages of its own and the page of the interface, and forwards the API of the instance.
+    b(["<b>Browser</b>"]) -->|"HTTPS, the certificate of the gateway<br/>cookie <code>vfox-plus-gateway-#lt;id#gt;</code>"| g("<b>gateway</b><br/>its pages and the interface,<br/>and a reverse proxy")
     g -->|"HTTPS, the certificate that<br/>a person compared is the root<br/>cookie <code>vfox-plus-session</code>"| r("<b>Remote server</b><br/>of an instance")
 
     classDef own fill:#FFE9D0,stroke:#F28C1B,color:#3B2200,stroke-width:1.5px,rx:12,ry:12
@@ -740,9 +1030,11 @@ flowchart LR
 ```
 
 - **Two pairings, as the protocol has them.** A browser pairs with the gateway with a one-time link
-  (`/auth/connect/<token>`, five minutes, printed when the gateway starts) and holds a session of its
-  own. Its cookie is `vfox-plus-gateway` and not `vfox-plus-session`: cookies belong to a host and
-  not to a port, so the cookie of a gateway and that of an instance on the same host would be one. The
+  (`/auth/connect/<token>`, five minutes, printed when the gateway starts), by the button of the page that
+  the link opens: opening the link pairs nothing, so a link-preview bot that fetches a link that was shared
+  does not use it up. The browser then holds a session of its own. Its cookie is `vfox-plus-gateway-<id>`, where `<id>` is 16 hexadecimal digits that the gateway makes when it
+  first starts and remembers, and not `vfox-plus-session`: cookies belong to a host and not to a port, so the cookie of
+  a gateway and that of an instance on the same host would be one, and so would those of two gateways. The
   gateway pairs with an instance as the phone app does: a person pastes a pairing link of the instance
   on the page of the gateway, the gateway looks at the certificate (`certificateOf`), and the session
   cookie it gets is the gateway's. A certificate that the roots of the system vouch for is trusted;
@@ -775,7 +1067,8 @@ flowchart LR
   names another host, and the gateway has checked the origin against its own, with
   `http.CrossOriginProtection`, before it forwards), and the `Set-Cookie` of the answers.
 - **Its own pages.** The pages that the gateway serves itself are one template (`pages.html`) with a part for each: the intro
-  for a browser that is not paired, the page of one that is (paired with an instance, with none, or with a session that ended),
+  for a browser that is not paired, the page of one that is (paired with an instance, with none, or with a session that ended,
+  and the browsers that are paired with the gateway, which a form of it revokes, `POST /gateway/revoke`),
   the fingerprint to compare, the link of another browser, the question before the gateway forgets its instance, and the answer
   to every request that is refused (`400`, `401`, `403`, `404`, `405`, `408`, `413`), which says why and what to do. They are
   server-rendered forms drawn in the [design system](design-system.md#the-pages-of-the-gateway) of the interface (`pages.css`, with
@@ -790,20 +1083,27 @@ flowchart LR
   `data-page` and `data-state` of the body, in no language, and the routes of `/api/` answer in JSON as the instance's do.
 - **Staying paired.** A session of an instance lasts 24 hours and ends with the instance. `keepPaired`
   renews it when the gateway starts and every six hours, with `POST /api/session/renew`, which gives the
-  same device of the instance a new session; an instance that cannot be reached is tried
-  again after five minutes and the session is kept, since the instance may be back before it ends; a `401`
-  of the instance marks the session as ended (`invalidate`), and the page of the gateway asks for a new
-  link. A renewal ends the session before it, so a request that was on its way with that one and is refused
-  is sent again with the new one (`instanceRoundTripper`), unless its body is too large to have been kept.
+  same device of the instance a new session; an instance that cannot be reached, or whose answer to a renewal did not
+  come, is tried again after five minutes and the session is kept, since the instance may be back before it ends,
+  and since an instance goes on to accept the session that a renewal replaced for ten minutes
+  (`pair.DefaultRenewGrace`) and answers a second renewal with the session that the first made, so that an answer that was
+  lost costs nothing; a `401` of the instance marks the session as ended (`invalidate`), and the page of the gateway asks
+  for a new link. An instance that is older ends the session before it at once, so a request that was on its way with that
+  one and is refused is sent again with the new one (`instanceRoundTripper`), unless its body is too large to have been kept.
   What is forwarded ends with the pairing: each pairing has a context that the gateway cancels when it
   leaves it, because it is paired anew, forgets the instance or learns that its session ended, and the
-  requests and the events that were forwarded for it end with it. A renewal keeps the context.
-- **What it remembers.** `gateway.json` (mode `0600`: it holds the session at the instance, and the
-  certificate of the instance that a person compared) and the
+  requests and the events that were forwarded for it end with it. A renewal keeps the context. What is
+  forwarded for a browser ends with the session of that browser too: the gateway watches it while it
+  forwards (`pair.Registry.Watch`) and ends the request when the browser is revoked or signs out, or when
+  its session expires, by the wall clock, which it looks at every 25 seconds.
+- **What it remembers.** `gateway.json` (mode `0600`: it holds the session at the instance, the
+  certificate of the instance that a person compared, and the ID that names the cookie of its browsers) and the
   certificate of the gateway, `serve-cert.pem` and `serve-key.pem` made by `pair.EnsureServerCert`, or
   `cert.pem` and `key.pem` that a person puts there, in `vfox-plus-gateway` of the configuration
-  directory of the user (a volume in the image, whose user, 10001, has to be able to read them). The sessions of the browsers are not remembered: a
-  gateway that starts again prints a new link.
+  directory of the user (a volume in the image, whose user, 10001, has to be able to read them). The pair of the person
+  is read again at the first connection after its files changed, and served from then on if it can be used
+  (`servedCertificate`, the `GetCertificate` of its TLS), so a certificate that is renewed needs no restart. The sessions
+  of the browsers are not remembered: a gateway that starts again prints a new link.
 - **Stopping.** The events of the page never end, so a browser with the interface open would keep
   `docker stop` waiting for the whole grace period: the gateway lets the requests that are on their way
   finish for one second, and ends with the code 0.
@@ -817,5 +1117,6 @@ flowchart LR
   and says so, that the choice is remembered and nothing else is, that a refusal is a page with the right status, that
   nothing acts before it asks, and that the style is the design system's (the colours are the scheme of the seed, the springs
   are those of `ui/kit`, the shapes and the icons are the library's and the set's). `vfxtool gateway-check` runs the image, or the
-  program, against the application itself, and `vfxtool gateway-shots` takes the pictures of the pages in a browser (see [the
-  implementation guide](implementation-mygo.md)).
+  program, against the application itself, `vfxtool gateway-shots` takes the pictures of the pages in a browser, and `vfxtool
+  web-check` drives the web interface that the gateway serves in a headless Chrome (see [the implementation
+  guide](implementation-mygo.md)).

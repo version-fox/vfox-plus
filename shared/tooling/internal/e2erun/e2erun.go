@@ -24,15 +24,15 @@ import (
 	"fmt"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
-	"github.com/version-fox/vfox-plus/shared/tooling/internal/measure"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
-const usage = "Usage: e2e-run <fake|real|python|plugins|measure|tray|tray-gnome> <application command...>"
+const usage = "Usage: e2e-run <fake|real|python|plugins|tray|tray-gnome> <application command...>"
 
 // IsValidScenario reports whether s names a known end-to-end scenario.
 func IsValidScenario(s string) bool {
 	switch s {
-	case "fake", "real", "python", "plugins", "measure", "tray", "tray-gnome":
+	case "fake", "real", "python", "plugins", "tray", "tray-gnome":
 		return true
 	default:
 		return false
@@ -47,8 +47,18 @@ func ValidateScenario(s string) error {
 	return nil
 }
 
-// Run implements `e2e-run <fake|real|python|plugins|measure|tray|tray-gnome> <app command...>`. The measure
-// scenario delegates to the measure package in-process.
+// runner runs a scenario against a session of the application of the configuration, which the
+// command that gives it a scenario removes when it is interrupted.
+type runner = func(config appsession.Config, name string, scenario func(*appsession.Session)) error
+
+// runScenario starts the application of a scenario and runs it: a variable, so that a test can
+// see what each session is given.
+var runScenario = appsession.RunScenario
+
+// Run implements `e2e-run <fake|real|python|plugins|tray|tray-gnome> <app command...>`.
+//
+// A SIGINT or a SIGTERM that interrupts it ends the application and removes its sandbox, also
+// while it starts, as the end of the run does (see package interrupt).
 func Run(args []string) error {
 	if len(args) < 2 {
 		return errors.New(usage)
@@ -57,35 +67,39 @@ func Run(args []string) error {
 	if err := ValidateScenario(scenario); err != nil {
 		return err
 	}
-	switch scenario {
-	case "measure":
-		return measure.Run(command)
-	case "fake":
-		return runFake(command)
-	case "python":
-		return runPython(command)
-	case "plugins":
-		return runPlugins(command)
-	case "tray":
-		return runTray(command)
-	case "tray-gnome":
-		return runTrayGnome(command)
-	default:
-		return runReal(command)
-	}
+	return interrupt.Guard("e2e-run", func(steps *interrupt.Cleanups) error {
+		run := func(config appsession.Config, name string, scenario func(*appsession.Session)) error {
+			config.Make = steps.Make
+			return runScenario(config, name, scenario)
+		}
+		switch scenario {
+		case "fake":
+			return runFake(command, run)
+		case "python":
+			return runPython(command, run)
+		case "plugins":
+			return runPlugins(command, run)
+		case "tray":
+			return runTray(command, run)
+		case "tray-gnome":
+			return runTrayGnome(command, run)
+		default:
+			return runReal(command, run)
+		}
+	})
 }
 
 // runFake runs the application against the fake vfox, which replays the captured
 // output of the fixtures: first on a computer where it has never run, with nothing in its
 // home directory, then on one that has its settings.
-func runFake(command []string) error {
+func runFake(command []string, run runner) error {
 	root, err := appsession.FindRepoRoot()
 	if err != nil {
 		return err
 	}
 	fixtures := appsession.FixturesDir(root)
-	if err := appsession.RunScenario(appsession.Config{Command: command, Fixtures: fixtures, NoSettings: true}, "fresh", freshScenario); err != nil {
+	if err := run(appsession.Config{Command: command, Fixtures: fixtures, NoSettings: true}, "fresh", freshScenario); err != nil {
 		return err
 	}
-	return appsession.RunScenario(appsession.Config{Command: command, Fixtures: fixtures}, "fake", fakeScenario)
+	return run(appsession.Config{Command: command, Fixtures: fixtures}, "fake", fakeScenario)
 }

@@ -15,6 +15,7 @@
 package profile
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -273,5 +274,15 @@ func TestWhatIsNoProfileAtAll(t *testing.T) {
 	d, problems, err := ParseDocument([]byte("\xef\xbb\xbf" + `{"schema": 3, "plugin": "../x", "unknown": 1}`))
 	if err != nil || d.Plugin != "" || len(problems) != 3 {
 		t.Errorf("ParseDocument = %+v, %v, %v", d, problems, err)
+	}
+	// The name of a plugin is one that vfox can store, as everywhere.
+	for _, name := range []string{"my.test", "my+test", "MyTest", "1abc"} {
+		d, problems, err := ParseDocument([]byte(`{"plugin": "` + name + `"}`))
+		if err != nil || d.Plugin != "" || len(problems) != 1 || !strings.Contains(fmt.Sprint(problems), "is not the name of a plugin") {
+			t.Errorf("%s: %+v, %v, %v", name, d, problems, err)
+		}
+	}
+	if d, problems, err := ParseDocument([]byte(`{"plugin": "my_test-2"}`)); err != nil || d.Plugin != "my_test-2" || len(problems) != 0 {
+		t.Errorf("%+v, %v, %v", d, problems, err)
 	}
 }

@@ -19,6 +19,7 @@ package programpages
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -139,6 +140,43 @@ func TestReleaseLeavesAMappingWithPagesThatTheProcessWrote(t *testing.T) {
 		t.Errorf("the report is %+v for a mapping with pages of the process", report)
 	}
 	for page := range pages {
+		if got := m.data[page*os.Getpagesize()+1]; got != 0xee {
+			t.Fatalf("page %d reads %#x after the release, want the byte that the process wrote", page, got)
+		}
+	}
+}
+
+// The pages that the process wrote are still its own while the system has them out in swap, as Android does with an app in
+// the background: smaps counts them under Swap then, and not under Anonymous, and giving the mapping back destroyed them.
+func TestReleaseLeavesAMappingWithPagesThatTheProcessHasInSwap(t *testing.T) {
+	m := mapFile(t, syscall.PROT_READ|syscall.PROT_WRITE)
+	m.touch()
+	// All pages but the last, which stays as the file holds it, and which the mapping has in memory.
+	for page := range pages - 1 {
+		m.data[page*os.Getpagesize()+1] = 0xee
+	}
+	if err := syscall.Mprotect(m.data, syscall.PROT_READ); err != nil {
+		t.Skipf("no mprotect: %v", err)
+	}
+	const madvPageout = 21 // MADV_PAGEOUT of Linux 5.4.
+	if err := syscall.Madvise(m.data, madvPageout); err != nil {
+		t.Skipf("no MADV_PAGEOUT: %v", err)
+	}
+	// The compiler drops a read whose value goes nowhere.
+	runtime.KeepAlive(m.data[(pages-1)*os.Getpagesize()])
+	// Whether the system did is read here, not by what is under test.
+	smaps, err := os.ReadFile("/proc/self/smaps")
+	if err != nil {
+		t.Skipf("no smaps: %v", err)
+	}
+	_, lines, found := strings.Cut(string(smaps), m.path+"\n")
+	if _, after, ok := strings.Cut(lines, "\nSwap:"); !found || !ok || strings.HasPrefix(strings.TrimSpace(after), "0 kB") {
+		t.Skip("the system swapped nothing of the mapping out")
+	}
+	if report := release(m.address()); report.Mappings != 0 {
+		t.Errorf("the report is %+v for a mapping with pages of the process in swap", report)
+	}
+	for page := range pages - 1 {
 		if got := m.data[page*os.Getpagesize()+1]; got != 0xee {
 			t.Fatalf("page %d reads %#x after the release, want the byte that the process wrote", page, got)
 		}

@@ -121,7 +121,7 @@ func pageCases() []pageCase {
 	// ready is a gateway with a browser that is paired with it.
 	ready := func(t *testing.T) (*Gateway, *browser) {
 		g, server := serveGateway(t, Options{})
-		g.fingerprint = sampleFingerprint
+		g.served = &servedCertificate{fingerprint: sampleFingerprint}
 		return g, pairedBrowser(t, g, server)
 	}
 	// paired is one that is paired with a fake instance as well.
@@ -134,8 +134,13 @@ func pageCases() []pageCase {
 	return []pageCase{
 		{"the intro", 200, "intro", "", func(t *testing.T, language string) (*http.Response, string) {
 			g, server := serveGateway(t, Options{})
-			g.fingerprint = sampleFingerprint
+			g.served = &servedCertificate{fingerprint: sampleFingerprint}
 			return unpaired(t, server).getWith("/", in(language))
+		}},
+		{"the pairing link of a browser", 200, "connect", "", func(t *testing.T, language string) (*http.Response, string) {
+			g, server := serveGateway(t, Options{})
+			g.served = &servedCertificate{fingerprint: sampleFingerprint}
+			return unpaired(t, server).getWith(pairingPath+g.NewToken(), in(language))
 		}},
 		{"a gateway that is paired with nothing", 200, "home", "unpaired", func(t *testing.T, language string) (*http.Response, string) {
 			_, b := ready(t)
@@ -291,16 +296,17 @@ func TestTheLanguageThatAPersonChoseIsRememberedAndNothingElseIs(t *testing.T) {
 			kept = cookie
 		}
 	}
-	if kept == nil || kept.Value != "en" || !kept.Secure || !kept.HttpOnly || kept.SameSite != http.SameSiteLaxMode || kept.Path != "/" || kept.MaxAge != int(languageLife.Seconds()) {
+	// The web interface reads it, as the language of its page, and writes it: it is no HttpOnly cookie.
+	if kept == nil || kept.Value != "en" || !kept.Secure || kept.HttpOnly || kept.SameSite != http.SameSiteLaxMode || kept.Path != "/" || kept.MaxAge != int(languageLife.Seconds()) {
 		t.Fatalf("the cookie of the choice: %+v", kept)
 	}
-	if kept.Name == cookieName || len(response.Cookies()) != 1 {
+	if kept.Name == b.cookie || len(response.Cookies()) != 1 {
 		t.Errorf("the choice is kept in the cookie of a session, or with something else: %v", response.Cookies())
 	}
 
 	// The cookie is what the next page is in, whatever the browser asks for; a choice made later replaces it.
 	with := func(language string) map[string]string {
-		return map[string]string{"Cookie": cookieName + "=" + b.session + "; " + languageCookie + "=" + language, "Accept-Language": askEnglish}
+		return map[string]string{"Cookie": b.cookie + "=" + b.session + "; " + languageCookie + "=" + language, "Accept-Language": askEnglish}
 	}
 	if _, body := b.getWith("/", with("zh")); !strings.Contains(body, `<html lang="zh-CN">`) {
 		t.Errorf("the cookie was not followed: %.100s", body)
@@ -402,13 +408,13 @@ func TestAPageThatAnswersAFormIsShownInTheOtherLanguageWithoutDoingItAgain(t *te
 	if shownLink == nil {
 		t.Fatalf("the page has no link: %.400s", invite)
 	}
-	before := len(g.browsers.tokens)
+	before := g.browsers.Links()
 	response, again := b.form("/gateway/language?lang=zh", url.Values{"page": {"invite"}, "link": {shownLink[1]}}, in(askEnglish))
 	if again2 := regexp.MustCompile(`<code class="link">(.*?)</code>`).FindStringSubmatch(again); response.StatusCode != http.StatusOK ||
 		again2 == nil || again2[1] != shownLink[1] || !strings.Contains(again, `<html lang="zh-CN">`) {
 		t.Errorf("the link of another browser, in Chinese: %d %.400s", response.StatusCode, again)
 	}
-	if after := len(g.browsers.tokens); after != before {
+	if after := g.browsers.Links(); after != before {
 		t.Errorf("changing the language made %d links", after-before)
 	}
 
@@ -497,7 +503,7 @@ func TestAFormThatCannotBeReadOrIsLateIsRefusedWithAPage(t *testing.T) {
 	post := func(headers, body string, length int) (*http.Response, string) {
 		conn, reader := rawConn(t, address)
 		_, _ = fmt.Fprintf(conn, "POST /gateway/connect HTTP/1.1\r\nHost: x\r\nCookie: %s=%s\r\nAccept-Language: zh\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %d\r\n%s\r\n%s",
-			cookieName, b.session, length, headers, body)
+			b.cookie, b.session, length, headers, body)
 		if err := conn.SetReadDeadline(time.Now().Add(answerTime)); err != nil {
 			t.Fatal(err)
 		}
@@ -687,7 +693,7 @@ func TestWhatThePageSaysWhenTheSessionEndedIsWhatHappens(t *testing.T) {
 // bytes, whole where it is copied, and the button that copies it says so to a screen reader.
 func TestAFingerprintIsEasyToCompareAndToCopy(t *testing.T) {
 	g, server := serveGateway(t, Options{})
-	g.fingerprint = sampleFingerprint
+	g.served = &servedCertificate{fingerprint: sampleFingerprint}
 	_, body := unpaired(t, server).getWith("/", in(askEnglish))
 
 	boxes := fingerprintBox.FindAllStringSubmatch(body, -1)

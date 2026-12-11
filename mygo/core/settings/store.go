@@ -15,18 +15,20 @@
 package settings
 
 import (
-	"bytes"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
+
+	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
 // SettingsStore loads and saves AppSettings.
@@ -37,14 +39,28 @@ type SettingsStore interface {
 	Save(settings AppSettings) error
 }
 
+// ErrNoConfigDirectory reports that the environment names no folder to keep the
+// settings in.
+var ErrNoConfigDirectory = errors.New("vfox-plus has no folder to keep its settings in")
+
 // SettingsPath returns the settings file for environment.
 //
 // On Unix it is `$XDG_CONFIG_HOME/vfox-plus/settings.json`, where
 // `XDG_CONFIG_HOME` defaults to `~/.config` as defined by the XDG Base
 // Directory Specification. On Windows it is `%APPDATA%\vfox-plus\settings.json`
 // (see settings_windows.go).
-func SettingsPath(environment map[string]string, fallbackHome string) string {
-	return settingsPath(environment, fallbackHome)
+//
+// The path is a whole one. Where the environment names no folder that is, as for
+// a process that starts without HOME, it fails with ErrNoConfigDirectory instead
+// of leading to the current directory: the lock of the tasks, the profiles and
+// the private key of the server for other devices are kept next to the settings,
+// and none of them belongs in whatever folder the application was started in.
+func SettingsPath(environment map[string]string, fallbackHome string) (string, error) {
+	path := settingsPath(environment, fallbackHome)
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("%w: %s", ErrNoConfigDirectory, configDirectoryNeeds)
+	}
+	return path, nil
 }
 
 // JSONFileSettingsStore stores settings as JSON in a file, by default the
@@ -72,16 +88,16 @@ func (s JSONFileSettingsStore) Load() AppSettings {
 		s.keepAside(err)
 		return DefaultSettings()
 	}
-	text, err := withoutByteOrderMark(content)
+	text, _, err := core.DecodeText(content)
 	if err != nil {
 		s.keepAside(err)
 		return DefaultSettings()
 	}
-	if len(bytes.TrimSpace(text)) == 0 {
+	if strings.TrimSpace(text) == "" {
 		return DefaultSettings()
 	}
 	var data interface{}
-	if err := json.Unmarshal(text, &data); err != nil {
+	if err := json.Unmarshal([]byte(text), &data); err != nil {
 		s.keepAside(err)
 		return DefaultSettings()
 	}
@@ -92,84 +108,47 @@ func (s JSONFileSettingsStore) Load() AppSettings {
 	return SettingsFromJSON(data)
 }
 
-// withoutByteOrderMark is the text of a file that may start with a byte order
-// mark, in UTF-8.
-func withoutByteOrderMark(content []byte) ([]byte, error) {
-	switch {
-	case bytes.HasPrefix(content, []byte{0xEF, 0xBB, 0xBF}):
-		return content[3:], nil
-	case bytes.HasPrefix(content, []byte{0xFF, 0xFE}):
-		return utf16Text(content[2:], binary.LittleEndian)
-	case bytes.HasPrefix(content, []byte{0xFE, 0xFF}):
-		return utf16Text(content[2:], binary.BigEndian)
-	}
-	return content, nil
-}
-
-// utf16Text is content, whose units are in order, as UTF-8.
-func utf16Text(content []byte, order binary.ByteOrder) ([]byte, error) {
-	if len(content)%2 != 0 {
-		return nil, errors.New("it is UTF-16 that ends within a character")
-	}
-	units := make([]uint16, len(content)/2)
-	for i := range units {
-		units[i] = order.Uint16(content[2*i:])
-	}
-	return []byte(string(utf16.Decode(units))), nil
-}
-
 // keepAside renames the settings file that cannot be used, so that the next save
-// does not replace it, and says where it is.
+// does not replace it, and says where it is. Where Path is a link to a file, the
+// file that it leads to is the one that is renamed, beside itself: the link stays,
+// and the next save writes the file anew through it (see Save).
 func (s JSONFileSettingsStore) keepAside(reason error) {
+	file := s.Path
+	if target, err := atomicfile.Target(s.Path); err == nil && target != s.Path {
+		// A link that leads to what is no file, such as a folder, is renamed itself.
+		if info, err := os.Lstat(target); err == nil && info.Mode().IsRegular() {
+			file = target
+		}
+	}
 	stamp := time.Now().UTC().Format("20060102-150405")
 	for n := 1; n <= 100; n++ {
-		name := s.Path + ".invalid-" + stamp
+		name := file + ".invalid-" + stamp
 		if n > 1 {
 			name += "-" + strconv.Itoa(n)
 		}
 		if _, err := os.Lstat(name); err == nil {
 			continue
 		}
-		if err := os.Rename(s.Path, name); err != nil {
-			log.Printf("the settings file %s cannot be used (%v) and cannot be kept aside: %v", s.Path, reason, err)
+		if err := os.Rename(file, name); err != nil {
+			log.Printf("the settings file %s cannot be used (%v) and cannot be kept aside: %v", file, reason, err)
 			return
 		}
-		log.Printf("the settings file %s cannot be used (%v): it was kept as %s, and the defaults are used", s.Path, reason, name)
+		log.Printf("the settings file %s cannot be used (%v): it was kept as %s, and the defaults are used", file, reason, name)
 		return
 	}
 }
 
-// Save implements SettingsStore.
+// Save implements SettingsStore. It replaces the file that Path stands for whole,
+// so that a crash never leaves a truncated settings file behind: where Path is a
+// link, such as one to a file that a dotfile manager keeps, the link stays and the
+// file that it leads to is the one that changes. The file keeps the mode that it
+// had; a new one is for its owner only (see atomicfile).
 func (s JSONFileSettingsStore) Save(settings AppSettings) error {
-	// A temporary file is written first and renamed, so that a crash never
-	// leaves a truncated settings file behind.
 	content, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return err
 	}
-	content = append(content, '\n')
-	if err := os.MkdirAll(filepath.Dir(s.Path), 0o750); err != nil {
-		return err
-	}
-	temporary, err := os.CreateTemp(filepath.Dir(s.Path), ".settings-*.json")
-	if err != nil {
-		return err
-	}
-	name := temporary.Name()
-	if _, err := temporary.Write(content); err != nil {
-		_ = temporary.Close()
-		_ = os.Remove(name)
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		_ = os.Remove(name)
-		return err
-	}
-	if err := os.Rename(name, s.Path); err != nil {
-		_ = os.Remove(name)
-		return err
-	}
-	return nil
+	return atomicfile.WriteFile(s.Path, append(content, '\n'), atomicfile.Options{KeepPerm: true, DirPerm: 0o750})
 }
 
 // MemorySettingsStore keeps settings in memory. Used by tests and as a

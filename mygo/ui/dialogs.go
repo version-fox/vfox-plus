@@ -15,10 +15,10 @@
 package ui
 
 import (
-	"regexp"
 	"runtime"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
@@ -26,33 +26,52 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
-// confirmation describes a dialog that asks the user to confirm an action.
+// confirmation describes a dialog that asks the user to confirm an action. Its texts are said in the language of the
+// window, which they follow.
 type confirmation struct {
-	Title, Body, ConfirmLabel, Icon string
+	Title, Body, ConfirmLabel func() string
+	Icon                      string
 	// Destructive draws the confirmation in the colour of errors.
 	Destructive bool
 	OnConfirm   func()
+	// OnClose, when set, runs as the dialog closes, whichever way it is answered, before OnConfirm.
+	OnClose func()
+}
+
+// says is a message of the language of the interface, as a function that a binding follows (App.T).
+func (a *App) says(key string, pairs ...any) func() string {
+	return func() string { return a.T(key, pairs...) }
 }
 
 // confirm asks the user to confirm an action.
 func (a *App) confirm(id string, question confirmation) {
+	text := func(say func() string) func() string {
+		if say == nil {
+			return func() string { return "" }
+		}
+		return say
+	}
 	a.env.ShowDialog(id, func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		return kit.DialogSpec{
-			Icon: question.Icon, IconError: question.Destructive, Title: question.Title,
+			Icon: question.Icon, IconError: question.Destructive, TitleFunc: text(question.Title), OnClose: question.OnClose,
 			Content: func() {
-				kit.Label(k, question.Body, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable())
+				kit.Label(k, text(question.Body), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable())
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{
-						ID: "confirm", Kind: kit.FilledButton, Label: question.ConfirmLabel, Danger: question.Destructive,
-						OnClick: func() {
-							closeDialog()
-							question.OnConfirm()
-						},
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "confirm", Kind: kit.FilledButton, Label: text(question.ConfirmLabel)(), Danger: question.Destructive,
+							OnClick: func() {
+								closeDialog()
+								question.OnConfirm()
+							},
+						}
 					})
 				},
 			},
@@ -89,8 +108,8 @@ func (a *App) home() string { return core.HomeDirectory(runtime.GOOS, a.environm
 
 // browseButton is the button that opens a chooser to fill a field.
 func (a *App) browseButton(k kit.Ctx, onClick func()) mui.Element {
-	return kit.IconButton(k, kit.IconButtonSpec{
-		ID: "browse", Kind: kit.TonalIconButton, Icon: "folder", Tooltip: a.T("actionBrowse"), OnClick: onClick,
+	return kit.IconButton(k, func() kit.IconButtonSpec {
+		return kit.IconButtonSpec{ID: "browse", Kind: kit.TonalIconButton, Icon: "folder", Tooltip: a.T("actionBrowse"), OnClick: onClick}
 	})
 }
 
@@ -99,46 +118,49 @@ func (a *App) browseButton(k kit.Ctx, onClick func()) mui.Element {
 // folder of the project of a container.
 func (a *App) askProjectDirectory(name, version string) {
 	model := a.model()
-	var problem, path, helper string
+	initial := ""
 	if !model.Local() {
-		helper = a.T("environmentPathInside", "name", a.environmentName(a.environmentInfo(model)))
 		if connection := model.Vfox.Connection(); connection != nil {
-			path = connection.Directory
+			initial = connection.Directory
 		}
 	}
-	// checking says that the directory of another environment is looked for, and
-	// closed that the dialog is gone, so that what is found comes too late.
-	checking, closed := false, false
 	a.env.ShowDialog("project-directory", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
+		path, problem := mui.NewSignal(initial), mui.NewSignal("")
+		// checking says that the directory of another environment is looked for, and
+		// closed that the dialog is gone, so that what is found comes too late.
+		checking := mui.NewSignal(false)
+		closed := false
 		use := func(directory string) {
 			closeDialog()
 			command, err := model.Cli.Use(name, version, core.UseScopeProject, directory)
 			a.runIn(model, command, err)
 		}
 		submit := func() {
-			directory := strings.TrimSpace(path)
+			directory := strings.TrimSpace(path.Peek())
 			switch {
-			case checking:
+			case checking.Peek():
 				return
 			case directory == "" || model.Local() && !isDirectory(directory):
-				problem = a.T("useProjectInvalid")
+				problem.Set(a.T("useProjectInvalid"))
 				return
 			case model.Local():
 				use(directory)
 				return
 			}
-			checking = true
+			checking.Set(true)
 			go func() {
 				files, _, err := model.Vfox.Machine()
 				found := err == nil && files.IsDir(directory)
 				a.post(func() {
-					checking = false
+					if closed {
+						return
+					}
+					checking.Set(false)
 					switch {
-					case closed:
 					case err != nil:
-						problem = describeError(err)
+						problem.Set(describeError(err))
 					case !found:
-						problem = a.T("useProjectInvalid")
+						problem.Set(a.T("useProjectInvalid"))
 					default:
 						use(directory)
 					}
@@ -147,31 +169,44 @@ func (a *App) askProjectDirectory(name, version string) {
 		}
 		browse := func() {
 			a.choosePath(model, chooseOptions{Title: a.T("useProjectDirectory"), Initial: a.home(), Directory: true},
-				func(chosen string) { path, problem = chosen, "" },
-				func() { problem = a.T("environmentPathHidden", "name", a.environmentName(a.environmentInfo(model))) })
+				func(chosen string) {
+					path.Set(chosen)
+					problem.Set("")
+				},
+				func() { problem.Set(a.T("environmentPathHidden", "name", a.modelName(model))) })
 		}
 		return kit.DialogSpec{
-			Icon: "projectScope", Title: a.T("useProjectTitle", "name", name, "version", version), MaxWidth: 560,
+			Icon: "projectScope", TitleFunc: func() string { return a.T("useProjectTitle", "name", name, "version", version) }, MaxWidth: 560,
 			OnClose: func() { closed = true },
 			Content: func() {
-				kit.Label(k, a.T("useProjectBody"), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant)
-				mui.Row(k.Context).Wrap().Gap(gapS).AlignItems(mui.Start).Margin(gapL, 0, 0, 0).Children(func() {
-					kit.TextField(k, kit.TextFieldSpec{
-						ID: "path", Label: a.T("useProjectDirectory"), Helper: helper, Error: problem, AutoFocus: true, Text: &path,
-						OnSubmit: func(string) { submit() }, OnChange: func(string) { problem = "" },
-					}).Grow(1).Shrink(1).Basis(scaled(k, 200))
+				kit.Label(k, func() string { return a.T("useProjectBody") }, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant)
+				mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.Align(s.Start), s.Margin(gapL, 0, 0, 0)).Children(func() {
+					kit.TextField(k, func() kit.TextFieldSpec {
+						helper := ""
+						if !model.Local() {
+							helper = a.T("environmentPathInside", "name", a.environmentName(a.environmentInfo(model.ID(), a.mirror.env(model).vfox.Get())))
+						}
+						return kit.TextFieldSpec{
+							ID: "path", Label: a.T("useProjectDirectory"), Helper: helper, Error: problem.Get(), AutoFocus: true, Text: path,
+							OnSubmit: func(string) { submit() }, OnChange: func(string) { problem.Set("") },
+						}
+					}).Style(s.Grow(1), s.Shrink(1), s.Basis(func() float32 { return scaled(k, 200) }))
 					if canBrowse(model) {
-						a.browseButton(k, browse).Margin(gapS, 0, 0, 0)
+						a.browseButton(k, browse).Style(s.Margin(gapS, 0, 0, 0))
 					}
 				})
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{
-						ID: "confirm", Kind: kit.FilledButton, Label: a.T("useProjectConfirm"), Disabled: checking, OnClick: submit,
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "confirm", Kind: kit.FilledButton, Label: a.T("useProjectConfirm"), Disabled: checking.Get(), OnClick: submit,
+						}
 					})
 				},
 			},
@@ -179,23 +214,23 @@ func (a *App) askProjectDirectory(name, version string) {
 	})
 }
 
-var pluginNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
-
 // askCustomPlugin asks for the source of a plugin that is not in the registry, and
 // adds it.
 func (a *App) askCustomPlugin() {
-	var sourceProblem, aliasProblem, source, alias string
 	a.env.ShowDialog("custom-plugin", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
+		source, alias := mui.NewSignal(""), mui.NewSignal("")
+		sourceProblem, aliasProblem := mui.NewSignal(""), mui.NewSignal("")
 		submit := func() {
-			from, as := strings.TrimSpace(source), strings.TrimSpace(alias)
-			sourceProblem, aliasProblem = "", ""
+			from, as := strings.TrimSpace(source.Peek()), strings.TrimSpace(alias.Peek())
+			sourceProblem.Set("")
+			aliasProblem.Set("")
 			if from == "" {
-				sourceProblem = a.T("pluginsCustomRequired")
+				sourceProblem.Set(a.T("pluginsCustomRequired"))
 			}
-			if as != "" && !pluginNamePattern.MatchString(as) {
-				aliasProblem = a.T("pluginsCustomInvalidName")
+			if as != "" && !core.IsValidPluginName(as) {
+				aliasProblem.Set(a.T("pluginsCustomInvalidName"))
 			}
-			if sourceProblem != "" || aliasProblem != "" {
+			if sourceProblem.Peek() != "" || aliasProblem.Peek() != "" {
 				return
 			}
 			closeDialog()
@@ -217,31 +252,39 @@ func (a *App) askCustomPlugin() {
 				Title: a.T("pluginsCustomSource"), Initial: a.home(), FilterLabel: a.T("pluginsCustomFileType"),
 				Extensions: []string{"zip", "lua"},
 			}, func(chosen string) {
-				source = chosen
-				sourceProblem = ""
+				source.Set(chosen)
+				sourceProblem.Set("")
 			})
 		}
 		return kit.DialogSpec{
-			Icon: "plugins", Title: a.T("pluginsCustomTitle"), MaxWidth: 560,
+			Icon: "plugins", TitleFunc: func() string { return a.T("pluginsCustomTitle") }, MaxWidth: 560,
 			Content: func() {
-				mui.Row(k.Context).Gap(gapS).AlignItems(mui.Start).Children(func() {
-					kit.TextField(k, kit.TextFieldSpec{
-						ID: "source", Label: a.T("pluginsCustomSource"), Helper: a.T("pluginsCustomSourceHelp"), Error: sourceProblem,
-						AutoFocus: true, Text: &source, OnSubmit: func(string) { submit() },
-					}).Grow(1).Shrink(1)
-					a.browseButton(k, browse).Margin(gapS, 0, 0, 0)
+				mui.Row().Style(s.Gap(gapS), s.Align(s.Start)).Children(func() {
+					kit.TextField(k, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID: "source", Label: a.T("pluginsCustomSource"), Helper: a.T("pluginsCustomSourceHelp"), Error: sourceProblem.Get(),
+							AutoFocus: true, Text: source, OnSubmit: func(string) { submit() },
+						}
+					}).Style(s.Grow(1), s.Shrink(1))
+					a.browseButton(k, browse).Style(s.Margin(gapS, 0, 0, 0))
 				})
-				kit.TextField(k, kit.TextFieldSpec{
-					ID: "alias", Label: a.T("pluginsCustomAlias"), Helper: a.T("pluginsCustomAliasHelp"), Error: aliasProblem,
-					Text: &alias, OnSubmit: func(string) { submit() },
-				}).Margin(gapL, 0, 0, 0)
+				kit.TextField(k, func() kit.TextFieldSpec {
+					return kit.TextFieldSpec{
+						ID: "alias", Label: a.T("pluginsCustomAlias"), Helper: a.T("pluginsCustomAliasHelp"), Error: aliasProblem.Get(),
+						Text: alias, OnSubmit: func(string) { submit() },
+					}
+				}).Style(s.Margin(gapL, 0, 0, 0))
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
+					})
 				},
 				func() {
-					kit.Button(k, kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: a.T("pluginsCustomConfirm"), OnClick: submit})
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: a.T("pluginsCustomConfirm"), OnClick: submit}
+					})
 				},
 			},
 		}

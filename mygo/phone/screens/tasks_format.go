@@ -15,71 +15,59 @@
 package screens
 
 import (
-	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
 
 // taskListLimit bounds the tasks that the list shows: the newest ones.
 const taskListLimit = 200
 
-// taskOperationKeys are the messages of the operations of a task, by the name the
-// computer gives the task. The web shows the plugin operations by their own names;
-// the phone uses the messages of the operations they are (add, remove, update).
-var taskOperationKeys = map[string]string{
-	remote.OperationInstall:          "install",
-	remote.OperationInstallUse:       "installUse",
-	remote.OperationUninstall:        "uninstall",
-	remote.OperationUse:              "use",
-	remote.OperationUnuse:            "unuse",
-	remote.OperationAddPlugin:        "add",
-	remote.OperationRemovePlugin:     "remove",
-	remote.OperationUpdatePlugin:     "update",
-	remote.OperationUpdateAllPlugins: "updateAll",
-	remote.OperationLink:             "link",
-	remote.OperationLinkDetect:       "linkDetect",
-	remote.OperationDoctorAdopt:      "doctorAdopt",
-}
-
-// taskStatusKeys are the messages of the statuses of a task.
-var taskStatusKeys = map[string]string{
-	remote.TaskQueued:    "statusQueued",
-	remote.TaskRunning:   "statusRunning",
-	remote.TaskSucceeded: "statusDone",
-	remote.TaskFailed:    "statusFailed",
-	remote.TaskCancelled: "statusCancelled",
+// taskTitleKeys are the messages of the titles of the tasks, by the name the computer
+// gives the operation of the task; each names the SDK, with its version, as its
+// subject. The web shows the plugin operations by their own names; the phone says
+// the operations they are (add, remove, update).
+var taskTitleKeys = map[string]string{
+	remote.OperationInstall:          "taskInstall",
+	remote.OperationInstallUse:       "taskInstallUse",
+	remote.OperationUninstall:        "taskUninstall",
+	remote.OperationUse:              "phoneTaskUse",
+	remote.OperationUnuse:            "phoneTaskUnuse",
+	remote.OperationAddPlugin:        "taskAddPlugin",
+	remote.OperationRemovePlugin:     "phoneTaskRemovePlugin",
+	remote.OperationUpdatePlugin:     "phoneTaskUpdatePlugin",
+	remote.OperationUpdateAllPlugins: "phoneTaskUpdateAllPlugins",
+	remote.OperationLink:             "taskLink",
+	remote.OperationLinkDetect:       "taskLinkDetect",
+	remote.OperationDoctorAdopt:      "phoneTaskDoctorAdopt",
 }
 
 // taskTitle is what a task does, as the web writes it: the operation and the SDK
 // with its version, such as "Install nodejs@24.11.0". The alias operations have
-// their own messages, which name the alias and the SDK.
-func taskTitle(task remote.Task) string {
+// their own messages, which name the alias and the SDK. An operation that the
+// phone does not know is said by its name.
+func taskTitle(task remote.Task) string { return taskTitleBy(tr, task) }
+
+// taskTitleBy is taskTitle said with say, such as once for a message that stays in the language it was said in.
+func taskTitleBy(say sayer, task remote.Task) string {
 	subject := task.Sdk
 	if task.Version != "" {
 		subject += "@" + task.Version
 	}
 	switch task.Operation {
 	case remote.OperationAliasSet:
-		return strings.NewReplacer("{alias}", task.Alias, "{subject}", subject).Replace(i18n.Text("taskAliasSet"))
+		return say("taskAliasSet", "alias", task.Alias, "subject", subject)
 	case remote.OperationAliasUnset:
-		return strings.NewReplacer("{alias}", task.Alias, "{subject}", subject).Replace(i18n.Text("taskAliasUnset"))
+		return say("taskAliasUnset", "alias", task.Alias, "subject", subject)
 	}
-	label := task.Operation
-	if key, ok := taskOperationKeys[task.Operation]; ok {
-		label = i18n.Text(key)
+	if key, ok := taskTitleKeys[task.Operation]; ok {
+		return strings.TrimSpace(say(key, "subject", subject))
 	}
-	label = upperFirst(label)
-	if subject != "" {
-		label += " " + subject
-	}
-	return strings.TrimSpace(label)
+	return strings.TrimSpace(upperFirst(task.Operation) + " " + subject)
 }
 
 // upperFirst capitalises the first letter of s, as the web does with the names of
@@ -92,22 +80,13 @@ func upperFirst(s string) string {
 	return string(unicode.ToUpper(r)) + s[size:]
 }
 
-// taskStatusText is the status of a task with its progress, as the web writes it:
-// "Running · 40%". A task without a progress has no percentage.
-func taskStatusText(task remote.Task) string {
-	text := task.Status
-	if key, ok := taskStatusKeys[task.Status]; ok {
-		text = i18n.Text(key)
-	}
-	if task.Progress != nil {
-		text += " · " + taskPercent(*task.Progress)
-	}
-	return text
-}
-
-// taskPercent writes a progress, from 0 to 1, as a whole percentage.
-func taskPercent(progress float64) string {
-	return strconv.Itoa(int(math.Round(progress*100))) + "%"
+// taskLine is the line under the title of a task in the lists, which every interface says alike: where it runs, how it stands, how far its
+// download has come while it runs, and what vfox said of a failure (pages.TaskInfo.StatusLine). place is the name of its environment on a
+// computer that has more than one, and is empty on one that has only its own.
+func taskLine(task remote.Task, place string) string {
+	info := taskInfo(task)
+	info.Place = place
+	return info.StatusLine(tr)
 }
 
 // taskActive reports whether a task waits for its turn or runs, so that it can be
@@ -132,16 +111,6 @@ func newestTasks(tasks []remote.Task) ([]remote.Task, int) {
 		return out[:taskListLimit], len(out) - taskListLimit
 	}
 	return out, 0
-}
-
-// taskFailureText is what a failed task says: the error of the computer, or
-// "Task failed." when there is none. A cancelled task is not a failure: it says
-// "Task cancelled." instead, where the web shows a failure.
-func taskFailureText(task remote.Task) string {
-	if task.ErrorMessage != "" {
-		return task.ErrorMessage
-	}
-	return i18n.Text("taskFailed")
 }
 
 // taskWatch finds the tasks that ended since the last look, which the window
@@ -209,21 +178,15 @@ func (w *taskWatch) observe(tasks []remote.Task) []taskEnd {
 		if prev != remote.TaskQueued && prev != remote.TaskRunning {
 			continue
 		}
-		message := ""
-		switch task.Status {
-		case remote.TaskSucceeded:
-			message = i18n.Text("taskSucceeded")
-		case remote.TaskFailed:
-			message = taskFailureText(task)
-		case remote.TaskCancelled:
-			message = i18n.Text("taskCancelled")
-		default:
-			continue
-		}
+		// What the snack bar says is what every interface says (pages.TaskInfo.Ended): the task by its title, with its environment on a
+		// computer with more than one, as done or failed, with what vfox said of a failure. A task that the person cancelled is not told.
+		info := taskInfoBy(once, task)
 		if w.place != nil {
-			if place := w.place(task); place != "" {
-				message = place + ": " + message
-			}
+			info.Place = w.place(task)
+		}
+		message := info.Ended(once)
+		if message == "" {
+			continue
 		}
 		ends = append(ends, taskEnd{task: task, text: message})
 	}

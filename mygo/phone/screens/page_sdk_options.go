@@ -19,12 +19,13 @@ package screens
 // documents.
 
 import (
+	"reflect"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -35,108 +36,170 @@ const (
 	sdkLegacyStrategyKey = "legacyVersionFile.strategy"
 )
 
+// The states of the profile on the options tab.
+const (
+	profileReady = iota
+	profileFailed
+	profileLoading
+	profileNone
+)
+
 // sdkOptionsTab is the options tab. It shows what the profile holds, in the order
 // of the web interface: the variables, the version files, the aliases, the notes and
 // the documents. It waits for the profile, and asks again when the computer failed.
-func (r *Root) sdkOptionsTab(k kit.Ctx, name string, profile app.Resource[*remote.Profile]) {
-	value, loaded := profile.Value()
-	switch {
-	case !loaded && profile.Err() != nil:
-		r.sdkFailed(k, sdkErrorText(profile.Err()))
-		return
-	case !loaded:
-		sdkLoading(k)
-		return
-	case value == nil:
-		return
+func (r *Root) sdkOptionsTab(k kit.Ctx, data sdkData) {
+	state := func() int {
+		profile := data.profile()
+		value, loaded := profile.Value()
+		switch {
+		case !loaded && profile.Err() != nil:
+			return profileFailed
+		case !loaded:
+			return profileLoading
+		case value == nil:
+			return profileNone
+		}
+		return profileReady
 	}
-	inv, _ := r.service.Inventory().Value()
-	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-		content := ui.Column(k.Context).Padding(0, 16, 24, 16).Gap(8)
-		variableLimit := ui.Local(content, "sdkVariablesLimit", func() int { return sdkPageSize })
-		aliasLimit := ui.Local(content, "sdkAliasesLimit", func() int { return sdkPageSize })
-		content.Children(func() {
-			if len(value.Variables) > 0 {
-				r.sdkVariables(k, name, value.Variables, variableLimit)
-			}
-			if len(value.LegacyFiles) > 0 {
-				r.sdkLegacy(k, value, inv)
-			}
-			r.sdkAliases(k, name, aliasLimit)
-			if len(value.Tips) > 0 {
-				r.sdkTips(k, value.Tips)
-			}
-			if len(value.Docs) > 0 {
-				r.sdkDocs(k, value.Docs)
-			}
+	ui.DynamicOn(state, func(state int) {
+		switch state {
+		case profileFailed:
+			r.sdkFailed(k, func() string { return sdkErrorText(data.profile().Err()) })
+		case profileLoading:
+			sdkLoading(k)
+		case profileReady:
+			r.sdkOptions(k, data)
+		}
+	})
+}
+
+// sdkOptions are the options of a plugin whose profile has loaded.
+func (r *Root) sdkOptions(k kit.Ctx, data sdkData) {
+	profile := ui.NewMemoFunc(func() remote.Profile {
+		value, _ := data.profile().Value()
+		if value == nil {
+			return remote.Profile{}
+		}
+		return *value
+	}, func(a, b remote.Profile) bool { return reflect.DeepEqual(a, b) })
+	variableLimit := ui.NewSignal(sdkPageSize)
+	aliasLimit := ui.NewSignal(sdkPageSize)
+	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		ui.Column().Style(s.Padding(0, 16, 24, 16), s.Gap(8)).Children(func() {
+			ui.Show(func() bool { return len(profile.Get().Variables) > 0 }, func() {
+				r.sdkVariables(k, data.name, func() []remote.Variable { return profile.Get().Variables }, variableLimit)
+			})
+			ui.Show(func() bool { return len(profile.Get().LegacyFiles) > 0 }, func() {
+				r.sdkLegacy(k, profile.Get, data.inventory)
+			})
+			r.sdkAliases(k, data, aliasLimit)
+			ui.Show(func() bool { return len(profile.Get().Tips) > 0 }, func() {
+				r.sdkTips(k, func() []remote.Text { return profile.Get().Tips })
+			})
+			ui.Show(func() bool { return len(profile.Get().Docs) > 0 }, func() {
+				r.sdkDocs(k, func() []remote.Link { return profile.Get().Docs })
+			})
 		})
 	})
 }
 
 // sdkVariables is the list of the plugin's variables, a page at a time, each with
 // what it is set to now.
-func (r *Root) sdkVariables(k kit.Ctx, name string, variables []remote.Variable, limit *int) {
-	shown := min(*limit, len(variables))
-	chinese := sdkChinese()
-	rows := make([]kit.ListItemSpec, 0, shown)
-	for _, variable := range variables[:shown] {
-		rows = append(rows, r.sdkVariableRow(k, name, variable, chinese))
-	}
-	kit.GroupHeader(k, i18n.Text("pluginVariables"), nil)
-	kit.ListGroup(k, rows...)
-	if shown < len(variables) {
-		sdkShowMore(k, "sdkVariables", len(variables)-shown, limit)
+func (r *Root) sdkVariables(k kit.Ctx, name string, variables func() []remote.Variable, limit *ui.Signal[int]) {
+	kit.GroupHeader(k, msg("optionsVariables"), nil)
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		all := variables()
+		shown := min(limit.Get(), len(all))
+		rows := make([]kit.ListItemSpec, 0, shown)
+		for _, variable := range all[:shown] {
+			rows = append(rows, r.sdkVariableRow(k, name, variable, itemOf(variables, variableKey, variable.Key)))
+		}
+		return rows
+	})
+	remaining := func() int { return len(variables()) - min(limit.Get(), len(variables())) }
+	ui.Show(func() bool { return remaining() > 0 }, func() {
+		sdkShowMore(k, "sdkVariables", remaining, limit)
+	})
+}
+
+// variableKey is the key of a variable of a plugin.
+func variableKey(variable remote.Variable) string { return variable.Key }
+
+// itemOf returns the item whose key is want among those that items gives, which a
+// binding follows: the parts of a row show the item of its key as it is now. It gives
+// the item that it gave last once there is none.
+func itemOf[T any, K comparable](items func() []T, key func(T) K, want K) func() T {
+	var last T
+	return func() T {
+		for _, item := range items() {
+			if key(item) == want {
+				last = item
+				return item
+			}
+		}
+		return last
 	}
 }
 
 // sdkVariableRow is the row of a variable: its label, a tag when it is advanced, its
 // key, what it is set to, and the button that changes it. A tap on the row changes it
-// too.
-func (r *Root) sdkVariableRow(k kit.Ctx, name string, variable remote.Variable, chinese bool) kit.ListItemSpec {
+// too. variable is the variable as a binding makes the row, and now gives it as it is,
+// which the parts of the row follow.
+func (r *Root) sdkVariableRow(k kit.Ctx, name string, variable remote.Variable, now func() remote.Variable) kit.ListItemSpec {
+	chinese := sdkChinese()
 	title := variable.Label.In(chinese)
 	item := kit.ListItemSpec{
 		ID:      variable.Key,
 		Name:    title,
 		OnClick: func() { r.sdkOpenVariable(name, variable) },
-		TitleWidget: func(foreground ui.Color) {
-			ui.Row(k.Context).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-				kit.Label(k, title, kit.Type(kit.BodyLarge), foreground, kit.Breakable())
-				if variable.Advanced {
-					kit.Tag(k, kit.TagSpec{Label: i18n.Text("advanced")})
-				}
+		TitleWidget: func(foreground func() kit.Color) {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				kit.Label(k, func() string { return now().Label.In(chinese) }, kit.Type(kit.BodyLarge), foreground, kit.Breakable())
+				ui.Show(func() bool { return now().Advanced }, func() {
+					kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: tr("optionsVariableAdvanced")} })
+				})
 			})
 		},
-		SubtitleWidget: func(foreground ui.Color) {
-			ui.Column(k.Context).Gap(2).AlignItems(ui.Start).Children(func() {
+		SubtitleWidget: func(foreground func() kit.Color) {
+			ui.Column().Style(s.Gap(2), s.Align(s.Start)).Children(func() {
 				kit.Label(k, variable.Key, kit.Type(kit.BodyMedium), foreground, kit.Monospace(), kit.Breakable())
-				kit.Label(k, sdkVariableValue(variable, chinese), kit.Type(kit.BodyMedium), foreground, kit.Breakable())
-			})
-		},
-		Trailing: func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID:    "sdkChange",
-				Kind:  kit.TonalButton,
-				Label: i18n.Text("change"),
-				OnClick: func() {
-					r.sdkOpenVariable(name, variable)
-				},
+				kit.Label(k, func() string { return sdkVariableValue(now(), chinese) }, kit.Type(kit.BodyMedium), foreground, kit.Breakable())
 			})
 		},
 	}
 	// A variable that is on or off is a switch.
+	toggle := func() {
+		variable := now()
+		next := variable.On
+		if variable.Value == variable.On {
+			next = variable.Off
+		}
+		r.sdkChangeVariable(k.Env, name, variable, next)
+	}
 	if variable.Kind == remote.VariableToggle {
-		on := variable.Value == variable.On
-		toggle := func() {
-			next := variable.On
-			if on {
-				next = variable.Off
-			}
-			r.sdkChangeVariable(k.Env, name, variable, next)
-		}
 		item.OnClick = toggle
-		item.Trailing = func() {
-			kit.Switch(k, kit.SwitchSpec{ID: "sdkToggle/" + variable.Key, On: on, Label: title, OnChange: func(bool) { toggle() }})
-		}
+	}
+	item.Trailing = func() {
+		ui.DynamicOn(func() bool { return now().Kind == remote.VariableToggle }, func(isToggle bool) {
+			if isToggle {
+				kit.Switch(k, func() kit.SwitchSpec {
+					variable := now()
+					return kit.SwitchSpec{
+						ID: "sdkToggle/" + variable.Key, On: variable.Value == variable.On, Label: variable.Label.In(chinese),
+						OnChange: func(bool) { toggle() },
+					}
+				})
+				return
+			}
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID:      "sdkChange",
+					Kind:    kit.TonalButton,
+					Label:   tr("optionsVariableChange"),
+					OnClick: func() { r.sdkOpenVariable(name, now()) },
+				}
+			})
+		})
 	}
 	return item
 }
@@ -145,7 +208,7 @@ func (r *Root) sdkVariableRow(k kit.Ctx, name string, variable remote.Variable, 
 // its value, and the value; "Default" when it is not set.
 func sdkVariableValue(variable remote.Variable, chinese bool) string {
 	if variable.Value == "" {
-		return i18n.Text("unset")
+		return tr("optionsVariableUnset")
 	}
 	for _, preset := range variable.Presets {
 		if preset.Value == variable.Value {
@@ -158,97 +221,110 @@ func sdkVariableValue(variable remote.Variable, chinese bool) string {
 // sdkLegacy is the switch that lets vfox read the version files of other tools, and,
 // when the plugin says which version a file names, the choice of that version. The
 // two settings are keys of the vfox configuration.
-func (r *Root) sdkLegacy(k kit.Ctx, profile *remote.Profile, inv remote.Inventory) {
-	enabled := sdkConfigValue(inv, sdkLegacyEnableKey) == "true"
-	kit.GroupHeader(k, i18n.Text("legacyTitle"), nil)
-	items := []kit.ListItemSpec{{
-		ID:       "sdkLegacyEnable",
-		Name:     i18n.Text("legacyEnable"),
-		Title:    i18n.Text("legacyEnable"),
-		Subtitle: sdkJoin(" · ", profile.LegacyFiles...),
-		Trailing: func() {
-			kit.Switch(k, kit.SwitchSpec{
-				ID:    "sdkLegacySwitch",
-				On:    enabled,
-				Label: i18n.Text("legacyEnable"),
-				OnChange: func(on bool) {
-					r.sdkPutConfig(sdkLegacyEnableKey, strconv.FormatBool(on))
-				},
-			})
-		},
-	}}
-	if profile.LegacyStrategy {
-		items = append(items, kit.ListItemSpec{
-			ID:    "sdkLegacyStrategy",
-			Name:  i18n.Text("legacyStrategy"),
-			Title: i18n.Text("legacyStrategy"),
+func (r *Root) sdkLegacy(k kit.Ctx, profile func() remote.Profile, inventory func() app.Resource[remote.Inventory]) {
+	config := func(key string) string {
+		inv, _ := inventory().Value()
+		return sdkConfigValue(inv, key)
+	}
+	kit.GroupHeader(k, msg("optionsLegacy"), nil)
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		items := []kit.ListItemSpec{{
+			ID:       "sdkLegacyEnable",
+			Name:     tr("configLegacyEnable"),
+			Title:    tr("configLegacyEnable"),
+			Subtitle: sdkJoin(" · ", profile().LegacyFiles...),
 			Trailing: func() {
-				kit.ButtonGroup(k, kit.ButtonGroupSpec{
-					ID: "sdkStrategy",
-					Segments: []kit.Segment{
-						{Value: "specified", Label: i18n.Text("strategySpecified")},
-						{Value: "installed", Label: i18n.Text("strategyInstalled")},
-						{Value: "available", Label: i18n.Text("strategyAvailable")},
-					},
-					Selected: sdkConfigValue(inv, sdkLegacyStrategyKey),
-					OnSelect: func(value string) {
-						r.sdkPutConfig(sdkLegacyStrategyKey, value)
-					},
+				kit.Switch(k, func() kit.SwitchSpec {
+					return kit.SwitchSpec{
+						ID:    "sdkLegacySwitch",
+						On:    config(sdkLegacyEnableKey) == "true",
+						Label: tr("configLegacyEnable"),
+						OnChange: func(on bool) {
+							r.sdkPutConfig(sdkLegacyEnableKey, strconv.FormatBool(on))
+						},
+					}
 				})
 			},
-		})
-	}
-	kit.ListGroup(k, items...)
+		}}
+		if profile().LegacyStrategy {
+			items = append(items, kit.ListItemSpec{
+				ID:    "sdkLegacyStrategy",
+				Name:  tr("configLegacyStrategy"),
+				Title: tr("configLegacyStrategy"),
+				Trailing: func() {
+					kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+						return kit.ButtonGroupSpec{
+							ID: "sdkStrategy",
+							Segments: []kit.Segment{
+								{Value: "specified", Label: tr("strategySpecified")},
+								{Value: "installed", Label: tr("strategyLatestInstalled")},
+								{Value: "available", Label: tr("strategyLatestAvailable")},
+							},
+							Selected: config(sdkLegacyStrategyKey),
+							OnSelect: func(value string) {
+								r.sdkPutConfig(sdkLegacyStrategyKey, value)
+							},
+						}
+					})
+				},
+			})
+		}
+		return items
+	})
 }
 
 // sdkAliases is the list of the aliases of the plugin, each with the button that
 // removes it, and the row that names a new one. The aliases come from the computer
 // when they are read; the list says so while they are not there yet. There is none
 // while vfox does not run, which is not asked then (see environmentView.ready).
-func (r *Root) sdkAliases(k kit.Ctx, name string, limit *int) {
-	if !r.readEnvironments().runs() {
-		return
-	}
-	res := r.service.Aliases(name)
-	aliases, loaded := res.Value()
-	kit.GroupHeader(k, i18n.Text("aliasTitle"), nil)
-	var rows []kit.ListItemSpec
-	shown := 0
-	switch {
-	case !loaded && res.Err() != nil:
-		rows = append(rows, kit.ListItemSpec{
-			ID:       "sdkAliasesFailed",
-			Name:     i18n.Text("failed"),
-			Title:    i18n.Text("failed"),
-			Subtitle: sdkErrorText(res.Err()),
-			Trailing: func() {
-				kit.Button(k, kit.ButtonSpec{
-					ID:      "sdkAliasesRetry",
-					Kind:    kit.TonalButton,
-					Label:   i18n.Text("retry"),
-					OnClick: r.service.Refresh,
-				})
-			},
-		})
-	case !loaded:
-		rows = append(rows, kit.ListItemSpec{ID: "sdkAliasesLoading", Name: i18n.Text("loading"), Title: i18n.Text("loading")})
-	default:
-		shown = min(*limit, len(aliases))
-		for _, alias := range aliases[:shown] {
-			rows = append(rows, r.sdkAliasRow(k, name, alias))
+func (r *Root) sdkAliases(k kit.Ctx, data sdkData, limit *ui.Signal[int]) {
+	name := data.name
+	ui.Show(func() bool { return data.view().runs() }, func() {
+		res := r.src.aliases.use(k, name)
+		aliases := func() []remote.VersionAlias {
+			aliases, _ := res.Get().Value()
+			return aliases
 		}
-	}
-	rows = append(rows, kit.ListItemSpec{
-		ID:      "sdkAliasAdd",
-		Name:    i18n.Text("aliasSet"),
-		Title:   i18n.Text("aliasSet"),
-		Leading: func(foreground ui.Color) { kit.Icon(k, "add", 24, foreground, 0) },
-		OnClick: func() { r.sdkOpenAlias(name, "") },
+		kit.GroupHeader(k, msg("aliasTitle"), nil)
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			var rows []kit.ListItemSpec
+			listed, loaded := res.Get().Value()
+			switch {
+			case !loaded && res.Get().Err() != nil:
+				rows = append(rows, kit.ListItemSpec{
+					ID:       "sdkAliasesFailed",
+					Name:     tr("phoneFailed"),
+					Title:    tr("phoneFailed"),
+					Subtitle: sdkErrorText(res.Get().Err()),
+					Trailing: func() {
+						kit.Button(k, kit.ButtonSpec{
+							ID:      "sdkAliasesRetry",
+							Kind:    kit.TonalButton,
+							Label:   tr("actionRetry"),
+							OnClick: r.service.Refresh,
+						})
+					},
+				})
+			case !loaded:
+				rows = append(rows, kit.ListItemSpec{ID: "sdkAliasesLoading", Name: tr("loading"), Title: tr("loading")})
+			default:
+				for _, alias := range listed[:min(limit.Get(), len(listed))] {
+					rows = append(rows, r.sdkAliasRow(k, name, alias))
+				}
+			}
+			return append(rows, kit.ListItemSpec{
+				ID:      "sdkAliasAdd",
+				Name:    tr("aliasSet"),
+				Title:   tr("aliasSet"),
+				Leading: func(foreground func() kit.Color) { kit.Icon(k, "add", 24, foreground, 0) },
+				OnClick: func() { r.sdkOpenAlias(name, "") },
+			})
+		})
+		remaining := func() int { return len(aliases()) - min(limit.Get(), len(aliases())) }
+		ui.Show(func() bool { return remaining() > 0 }, func() {
+			sdkShowMore(k, "sdkAliases", remaining, limit)
+		})
 	})
-	kit.ListGroup(k, rows...)
-	if loaded && shown < len(aliases) {
-		sdkShowMore(k, "sdkAliases", len(aliases)-shown, limit)
-	}
 }
 
 // sdkAliasRow is the row of an alias: the alias, the version it names, and the button
@@ -257,51 +333,59 @@ func (r *Root) sdkAliasRow(k kit.Ctx, name string, alias remote.VersionAlias) ki
 	return kit.ListItemSpec{
 		ID:   alias.Alias,
 		Name: alias.Alias,
-		TitleWidget: func(foreground ui.Color) {
+		TitleWidget: func(foreground func() kit.Color) {
 			kit.Label(k, alias.Alias, kit.Type(kit.BodyLarge), foreground, kit.Monospace(), kit.Breakable())
 		},
 		Subtitle: alias.Target,
 		Trailing: func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID:    "sdkAliasUnset",
-				Kind:  kit.TextButton,
-				Label: i18n.Text("aliasUnset"),
-				OnClick: func() {
-					r.runTask(remote.TaskRequest{Operation: remote.RequestAliasUnset, Sdk: name, Alias: alias.Alias})
-				},
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID:    "sdkAliasUnset",
+					Kind:  kit.TextButton,
+					Label: tr("aliasUnset"),
+					OnClick: func() {
+						r.runTask(remote.TaskRequest{Operation: remote.RequestAliasUnset, Sdk: name, Alias: alias.Alias})
+					},
+				}
 			})
 		},
 	}
 }
 
 // sdkTips is the list of the notes that the plugin gives.
-func (r *Root) sdkTips(k kit.Ctx, tips []remote.Text) {
-	kit.GroupHeader(k, i18n.Text("tips"), nil)
-	rows := make([]kit.ListItemSpec, 0, len(tips))
-	for i, tip := range tips {
-		text := sdkText(tip)
-		rows = append(rows, kit.ListItemSpec{ID: i, Name: text, Title: text})
-	}
-	kit.ListGroup(k, rows...)
+func (r *Root) sdkTips(k kit.Ctx, tips func() []remote.Text) {
+	kit.GroupHeader(k, msg("optionsTips"), nil)
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		all := tips()
+		rows := make([]kit.ListItemSpec, 0, len(all))
+		for i, tip := range all {
+			text := sdkText(tip)
+			rows = append(rows, kit.ListItemSpec{ID: i, Name: text, Title: text})
+		}
+		return rows
+	})
 }
 
 // sdkDocs is the list of the documents of the plugin. A tap opens one in the browser.
-func (r *Root) sdkDocs(k kit.Ctx, docs []remote.Link) {
-	services := k.Services()
-	kit.GroupHeader(k, i18n.Text("docs"), nil)
-	rows := make([]kit.ListItemSpec, 0, len(docs))
-	for i, doc := range docs {
-		title := sdkText(doc.Title)
-		address := sdkText(doc.URL)
-		rows = append(rows, kit.ListItemSpec{
-			ID:    i,
-			Name:  title,
-			Title: title,
-			Trailing: func() {
-				kit.Icon(k, "openInNew", 24, k.Colors().OnSurfaceVariant, 0)
-			},
-			OnClick: func() { r.sdkOpenLink(services, address) },
-		})
-	}
-	kit.ListGroup(k, rows...)
+func (r *Root) sdkDocs(k kit.Ctx, docs func() []remote.Link) {
+	c := ui.Current()
+	kit.GroupHeader(k, msg("optionsDocs"), nil)
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		all := docs()
+		rows := make([]kit.ListItemSpec, 0, len(all))
+		for i, doc := range all {
+			title := sdkText(doc.Title)
+			address := sdkText(doc.URL)
+			rows = append(rows, kit.ListItemSpec{
+				ID:    i,
+				Name:  title,
+				Title: title,
+				Trailing: func() {
+					kit.Icon(k, "openInNew", 24, k.Colors().OnSurfaceVariant, 0)
+				},
+				OnClick: func() { r.sdkOpenLink(c, address) },
+			})
+		}
+		return rows
+	})
 }

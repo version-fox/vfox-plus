@@ -17,6 +17,8 @@ package screens
 import (
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
@@ -54,40 +56,59 @@ func TestTasksTitleFollowsTheWebRules(t *testing.T) {
 	}
 }
 
-func TestTheMessagesOfTasksAreRegistered(t *testing.T) {
-	for op, key := range taskOperationKeys {
+func TestTheMessagesOfTasksAreInTheCatalogues(t *testing.T) {
+	for op, key := range taskTitleKeys {
 		for _, lang := range []i18n.Language{i18n.English, i18n.Chinese} {
-			if i18n.TextIn(lang, key) == key {
+			if !i18n.Has(lang, key) {
 				t.Errorf("operation %s: the message %q is missing in %s", op, key, lang)
-			}
-		}
-	}
-	for status, key := range taskStatusKeys {
-		for _, lang := range []i18n.Language{i18n.English, i18n.Chinese} {
-			if i18n.TextIn(lang, key) == key {
-				t.Errorf("status %s: the message %q is missing in %s", status, key, lang)
 			}
 		}
 	}
 }
 
-func TestTaskStatusTextShowsTheProgress(t *testing.T) {
+// A title of a task is a message with the subject in it, and not words put together: every operation that the
+// phone knows has one, with or without an SDK, in both languages.
+func TestTheTitleOfATaskIsAMessageOfItsOwn(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
+	for _, lang := range []i18n.Language{i18n.English, i18n.Chinese} {
+		i18n.SetLanguage(lang)
+		for op := range taskTitleKeys {
+			for _, task := range []remote.Task{{Operation: op, Sdk: "nodejs", Version: "24.11.0"}, {Operation: op}} {
+				title := taskTitle(task)
+				if title == "" || strings.Contains(title, "{") || strings.HasSuffix(title, " ") {
+					t.Errorf("%s: the title of %+v is %q", lang, task, title)
+				}
+			}
+		}
+	}
+	i18n.SetLanguage(i18n.Chinese)
+	if got := taskTitle(remote.Task{Operation: remote.OperationUse, Sdk: "nodejs", Version: "24"}); got != "设为全局 nodejs@24" {
+		t.Errorf("the title of a task that uses a version, in Chinese: %q", got)
+	}
+}
+
+// The line under the title of a task in the lists is the one that the desktop and the web interface say: where it runs, how it stands,
+// how far it has come while it runs, and why a failure failed (pages.TaskInfo.StatusLine).
+func TestTheLineOfATaskSaysWhereHowAndHowFar(t *testing.T) {
 	tasksInEnglish(t)
 	half := 0.4
 	cases := []struct {
-		task remote.Task
-		want string
+		task  remote.Task
+		place string
+		want  string
 	}{
-		{remote.Task{Status: remote.TaskQueued}, "Queued"},
-		{remote.Task{Status: remote.TaskRunning, Progress: &half}, "Running · 40%"},
-		{remote.Task{Status: remote.TaskRunning}, "Running"},
-		{remote.Task{Status: remote.TaskSucceeded}, "Done"},
-		{remote.Task{Status: remote.TaskFailed}, "Failed"},
-		{remote.Task{Status: remote.TaskCancelled}, "Cancelled"},
+		{remote.Task{Status: remote.TaskQueued}, "", "Queued"},
+		{remote.Task{Status: remote.TaskRunning, Progress: &half}, "", "Running · 40%"},
+		{remote.Task{Status: remote.TaskRunning}, "", "Running"},
+		{remote.Task{Status: remote.TaskRunning, Progress: &half}, "Ubuntu", "Ubuntu · Running · 40%"},
+		{remote.Task{Status: remote.TaskSucceeded}, "", "Done"},
+		{remote.Task{Status: remote.TaskFailed}, "", "Failed"},
+		{remote.Task{Status: remote.TaskFailed, ErrorMessage: "disk full"}, "", "Failed · disk full"},
+		{remote.Task{Status: remote.TaskCancelled, Progress: &half}, "", "Cancelled"},
 	}
 	for _, tc := range cases {
-		if got := taskStatusText(tc.task); got != tc.want {
-			t.Errorf("taskStatusText(%s) = %q, want %q", tc.task.Status, got, tc.want)
+		if got := taskLine(tc.task, tc.place); got != tc.want {
+			t.Errorf("taskLine(%s, %q) = %q, want %q", tc.task.Status, tc.place, got, tc.want)
 		}
 	}
 }
@@ -141,44 +162,29 @@ func TestTheListIsNewestFirstAndBounded(t *testing.T) {
 	}
 }
 
-func TestAFailureSaysItsErrorOrTaskFailed(t *testing.T) {
-	tasksInEnglish(t)
-	cases := []struct {
-		task remote.Task
-		want string
-	}{
-		{remote.Task{Status: remote.TaskFailed, ErrorMessage: "disk full"}, "disk full"},
-		{remote.Task{Status: remote.TaskFailed}, "Task failed."},
-	}
-	for _, tc := range cases {
-		if got := taskFailureText(tc.task); got != tc.want {
-			t.Errorf("taskFailureText(%s, %q) = %q, want %q", tc.task.Status, tc.task.ErrorMessage, got, tc.want)
-		}
-	}
-}
-
 func TestTheWatchReportsTheTasksThatEndedSinceTheLastLook(t *testing.T) {
 	tasksInEnglish(t)
 	var watch taskWatch
+	install := func(id int, status string) remote.Task {
+		return remote.Task{ID: id, Operation: remote.OperationInstall, Sdk: "nodejs", Version: strconv.Itoa(id), Status: status}
+	}
 	first := []remote.Task{
-		{ID: 1, Status: remote.TaskRunning},
-		{ID: 2, Status: remote.TaskQueued},
-		{ID: 3, Status: remote.TaskRunning},
+		install(1, remote.TaskRunning),
+		install(2, remote.TaskQueued),
+		install(3, remote.TaskRunning),
 	}
 	if got := watch.observe(first); len(got) != 0 {
 		t.Fatalf("the first look reported %v; the tasks that ended before it are not news", got)
 	}
-	second := []remote.Task{
-		{ID: 1, Status: remote.TaskSucceeded},
-		{ID: 2, Status: remote.TaskFailed, ErrorMessage: "disk full"},
-		{ID: 3, Status: remote.TaskCancelled},
-		{ID: 4, Status: remote.TaskSucceeded},
-	}
+	failed := install(2, remote.TaskFailed)
+	failed.ErrorMessage = "disk full"
+	second := []remote.Task{install(1, remote.TaskSucceeded), failed, install(3, remote.TaskCancelled), install(4, remote.TaskSucceeded)}
 	var got []string
 	for _, ended := range watch.observe(second) {
 		got = append(got, ended.text)
 	}
-	want := []string{"Task succeeded.", "disk full", "Task cancelled.", "Task succeeded."}
+	// A task is told by what it was, as the desktop and the web interface tell it; the person cancelled task 3, which is not told.
+	want := []string{"Install nodejs@1: done", "Install nodejs@2 failed\ndisk full", "Install nodejs@4: done"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("the look reported %q, want %q (task 4 is new, so it was queued since the last look, and it has ended)", got, want)
 	}
@@ -196,17 +202,20 @@ func TestATaskThatIsNewAndHasEndedIsReportedOnce(t *testing.T) {
 	if got := watch.observe([]remote.Task{{ID: 1, Status: remote.TaskRunning}}); len(got) != 0 {
 		t.Fatalf("the first look reported %v", got)
 	}
-	failed := remote.Task{ID: 2, Status: remote.TaskFailed, ErrorMessage: "no such version", CreatedAt: "2026-12-06T10:00:00Z"}
-	list := []remote.Task{{ID: 1, Status: remote.TaskRunning}, failed, {ID: 3, Status: remote.TaskRunning, CreatedAt: "2026-12-06T10:00:01Z"}}
+	failed := remote.Task{ID: 2, Operation: remote.OperationInstall, Sdk: "nodejs", Version: "99", Status: remote.TaskFailed, ErrorMessage: "no such version", CreatedAt: "2026-12-06T10:00:00Z"}
+	list := []remote.Task{
+		{ID: 1, Status: remote.TaskRunning}, failed,
+		{ID: 3, Operation: remote.OperationInstall, Sdk: "go", Version: "1", Status: remote.TaskRunning, CreatedAt: "2026-12-06T10:00:01Z"},
+	}
 	got := watch.observe(list)
-	if len(got) != 1 || got[0].task.ID != 2 || got[0].text != "no such version" {
+	if len(got) != 1 || got[0].task.ID != 2 || got[0].text != "Install nodejs@99 failed\nno such version" {
 		t.Fatalf("the look reported %v, want the failure of task 2 only: task 3 has not ended", got)
 	}
 	if again := watch.observe(list); len(again) != 0 {
 		t.Errorf("the same tasks again reported %v: a task that ended is told once", again)
 	}
 	list[2].Status = remote.TaskSucceeded
-	if got := watch.observe(list); len(got) != 1 || got[0].task.ID != 3 || got[0].text != "Task succeeded." {
+	if got := watch.observe(list); len(got) != 1 || got[0].task.ID != 3 || got[0].text != "Install go@1: done" {
 		t.Errorf("the end of task 3, which was new and active, reported %v", got)
 	}
 }

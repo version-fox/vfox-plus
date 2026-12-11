@@ -16,21 +16,21 @@
 | `pairing/` | 配对链接、电脑证书的指纹，以及从照片中读出承载链接的二维码。 |
 | `remote/` | [远端协议](remote-protocol.md)的客户端。 |
 | `store/` | 应用在两次启动之间保存的内容。 |
-| `i18n/` | 文本，英文与简体中文。 |
-| `internal/androidrecreate/` | 应用自带的安卓 Kotlin 代码，由 `mygo build` 编入应用：安卓重建 Activity 时（比如换了壁纸配色或打开粗体文字），不让 Activity 带着的链接再打开一次，并让系统返回键仍归应用处理；这两点 mygo 0.11.1 都做不到。 |
+| `i18n/` | 屏幕的语言；屏幕说的是 `shared/i18n` 目录中的英文与简体中文消息（[国际化](i18n.md)）。 |
+| `internal/androidrecreate/` | 应用自带的安卓 Kotlin 代码，由 `mygo build` 编入应用：安卓重建 Activity 时（比如换了壁纸配色或打开粗体文字），不让 Activity 带着的链接再打开一次，并让系统返回键仍归应用处理；这两点 mygo 1.0.0-beta.10 都做不到。 |
 | `resources/` | 图标的源文件。`vfxtool appicon` 在构建前写出它们（见[图标](#图标)）。 |
 | `mygo.json` | 应用本身：名称、标识 `dev.vfox.vfoxplus`、slug、版本、URL 协议 `vfoxplus`，以及安卓的自适应图标。 |
 | `versions.env` | 钉住的版本（见[钉住的版本](#钉住的版本)）。 |
 
 ## 配对
 
-配对从一条配对链接开始。`vfoxplus://pair?link=<链接>`（协议名取自 `mygo.json`）打开配对屏，链接已经填好。用户核对证书的指纹，然后点*信任并配对*（英文界面为 Trust and pair）。这是唯一信任证书、并完成配对的按钮。配对成功时，应用记一行日志：`vfoxplus: paired host=<主机> fingerprint=<指纹>`。
+配对从一条配对链接开始。`vfoxplus://pair?link=<链接>`（协议名取自 `mygo.json`）打开配对屏，链接已经填好。用户核对地址与证书的指纹，然后点*信任并配对*（英文界面为 Trust and pair）。这是唯一信任证书、并完成配对的按钮。配对成功时，应用记一行日志：`vfoxplus: paired host=<主机> fingerprint=<指纹>`。
 
 `vfxtool measure-apk` 走的就是这条路径。它查找那行日志，以及按钮与标签页的文字（见[维护者注记](#维护者注记)）。
 
 ## 构建
 
-构建需要 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 钉住的工具（见[钉住的版本](#钉住的版本)）：JDK 17、平台 36 与构建工具 36.0.0 和 35.0.0 的 Android SDK、NDK 28.2.13676358（应用的 Go 代码由它的 clang 为各个 ABI 编译），以及 mygo CLI。[安卓](environment.md#android)一节说明怎样安装它们，[开发容器](environment.md#开发容器)里则全部装好了。mygo 为安卓工程运行的 Gradle，首次构建时要下载它的发行版与依赖，需要几分钟；它们留在 Gradle 的用户目录里：本机是 `~/.gradle`，容器里是 `/home/vscode/.gradle`。
+构建需要 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 钉住的工具（见[钉住的版本](#钉住的版本)）：JDK 17、平台 36 与构建工具 37.0.0 和 35.0.0 的 Android SDK、NDK 30.0.16248370（r30；应用的 Go 代码由它的 clang 为各个 ABI 编译），以及 mygo CLI。[安卓](environment.md#android)一节说明怎样安装它们，[开发容器](environment.md#开发容器)里则全部装好了。mygo 为安卓工程运行的 Gradle，首次构建时要下载它的发行版与依赖，需要几分钟；它们留在 Gradle 的用户目录里：本机是 `~/.gradle`，容器里是 `/home/vscode/.gradle`。
 
 在仓库根目录，用[沙箱](environment.md#沙箱)所说的方法构建 `vfxtool`，然后运行：
 
@@ -45,6 +45,15 @@ mygo build -platform android
 
 配置里没有 keystore，所以 `mygo build` 用本机的 debug 密钥签名（Gradle 在首次构建时生成它）。这样的 APK 只供测试：发布时会替换它的签名（见[签名状态](#签名状态)）。产物在 `mygo/phone/dist/` 中，被 git 忽略。要把 APK 装到模拟器或手机上，用 `adb install -r`，见[运行 App](environment.md#运行-app)。
 
+Maven Central 拒绝或卡住 Gradle 的下载时，像 CI 那样构建：用 CI 的脚本并指明一个 Maven Central 镜像，
+Gradle 只在这一次构建里从镜像读取（见[持续集成](#持续集成)）：
+
+```sh
+cd mygo/phone
+VFOX_PLUS_MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/maven2/ \
+  ../../shared/scripts/android-build.sh -platform android
+```
+
 在 Linux 上，于 `mygo/` 目录运行 `go run ./phone`，会在手机大小的窗口里打开同一个应用，看屏幕时比模拟器快。
 
 ## 钉住的版本
@@ -52,12 +61,12 @@ mygo build -platform android
 | 变量 | 钉住的内容 |
 | --- | --- |
 | `MYGO_VERSION` | mygo CLI，用 `go install github.com/egoist/mygo/cmd/mygo@v<版本>` 安装。它必须与 `mygo/go.mod` 中 `mygo` 模块的版本一致：两者不同时 vfxtool 的一个测试会失败，例如 Dependabot 只更新了模块时。 |
-| `JAVA_VERSION` | JDK，17：mygo 0.11 为安卓工程运行的 Gradle 9.1.0 与 Android Gradle 插件 8.13 至少要它（mygo 用 17 到 25 都能构建）。CI 用 Temurin 17，开发容器用 Ubuntu 软件源里的 OpenJDK 17。 |
-| `ANDROID_CMDLINE_TOOLS_BUILD`、`ANDROID_CMDLINE_TOOLS_SHA256` | 开发容器安装的 SDK 命令行工具：dl.google.com 发布的 zip 文件名中的构建号，及其校验和。 |
-| `ANDROID_SDK_PLATFORM`、`ANDROID_SDK_BUILD_TOOLS` | 平台 `android-36` 与构建工具 36.0.0，后者含 `aapt2` 与 `apksigner`。 |
-| `ANDROID_GRADLE_BUILD_TOOLS` | 构建工具 35.0.0：Android Gradle 插件除上面那些之外还要它，缺了它会在构建中途下载，而在 SDK 不可写的地方（如开发容器）下载会失败。 |
-| `ANDROID_NDK_VERSION` | NDK，28.2.13676358。 |
-| `ANDROID_EMULATOR_API`、`ANDROID_SYSTEM_IMAGE_TARGET` | [CI](#持续集成) 的模拟器：API 36、x86_64，用 AOSP 的 `default` 镜像，开机后没有 Google 的应用与应用抢处理器。 |
+| `JAVA_VERSION` | JDK，17：mygo 1.0 与 0.11 一样为安卓工程运行的 Gradle 9.1.0，以及 Android Gradle 插件 8.13，至少要它（mygo 用 17 到 25 都能构建）。CI 用 Temurin 17，开发容器用 Ubuntu 软件源里的 OpenJDK 17。 |
+| `ANDROID_CLI_VERSION`、`ANDROID_CLI_SHA256` | Android CLI（`android`），Google 用它取代已弃用的 `sdkmanager`：开发容器以及 `phone.yml`、`release.yml` 的 job 用这个版本安装 SDK 包，核对校验和，并关掉它发给 Google 的使用数据（`--no-metrics`）。 |
+| `ANDROID_SDK_PLATFORM`、`ANDROID_SDK_BUILD_TOOLS` | 平台 `android-36` 与构建工具 37.0.0，后者含 `aapt2` 与 `apksigner`。 |
+| `ANDROID_GRADLE_BUILD_TOOLS` | 构建工具 35.0.0：Android Gradle 插件除上面那些之外还要它，缺了它会在构建中途下载，绕过这里的版本固定。 |
+| `ANDROID_NDK_VERSION` | NDK，30.0.16248370（r30）。 |
+| `ANDROID_EMULATOR_API`、`ANDROID_SYSTEM_IMAGE_TARGET` | [CI](#持续集成) 的模拟器：API 37.0（Android 17）、x86_64，用 AOSP 的 `default` 镜像，开机后没有 Google 的应用与应用抢处理器。 |
 | `ANDROID_PICTURES_IMAGE_TARGET` | 拍指南用图的模拟器的系统镜像，也是 AOSP 的 `default`。 |
 
 CI、开发容器及其检查（[`devcontainer.yml`](../../../.github/workflows/devcontainer.yml)）都读取这个文件，所以改动会传到它们全部。
@@ -65,6 +74,17 @@ CI、开发容器及其检查（[`devcontainer.yml`](../../../.github/workflows/
 ## 图标
 
 仓库里不放二进制文件。`vfxtool appicon mygo/phone/resources` 从应用图标的路径绘制 `icon.png` 与 `icon-foreground.png`（见[应用图标](design-system.md#应用图标)），两者都被 git 忽略。自适应图标的背景是 `#1B1268`，由 `mygo.json` 指定。CI 与[开发容器](environment.md#开发容器)在构建前写出图标。
+
+## 许可证
+
+被编进 App 的模块，其许可证要求在把程序交到人手里的地方附上它的声明，所以 App 自带这些声明。
+它们在 `licenses.txt` 里：这个文件由 `vfxtool prepare` 写进 `mygo/assets`，由 App 嵌入，设置页在
+*关于 → 开源许可*里展示它们。手机端是单独的 main 包，它编进的模块与桌面应用的不同：多了
+`makiuchi-d/gozxing` 与 `golang.org/x/xerrors`。所以 `vfxtool prepare` 既检查并列出桌面各构建的模块，
+也检查并列出 `./phone` 在 mygo 构建的每个 ABI 上的模块，一个文件供所有构建使用（[依赖](architecture.md#依赖)）。
+
+APK 里还有不是 Go 模块的 Java 与 Kotlin 库，由 Gradle 构建进去：mygo 的应用外壳要 AndroidX、Material 和 Kotlin 协程，应用导入的插件要 CameraX 与 ZXing，另加它们各自依赖的库。它们的声明在
+[`notices.txt`](../../../mygo/phone/internal/androidnotices/notices.txt) 里，应用在 `licenses.txt` 之后展示：逐个列出库与版本，除文件里另有说明的之外都是 Apache License 2.0；另附 CameraX 编进原生代码的 libyuv 的 BSD 许可证、Checker Framework 限定符的 MIT 许可证，以及 Jakarta Dependency Injection 的 `NOTICE` 文件。一个测试要求清单与 mygo 和各插件声明的依赖一致，所以升级 mygo 或应用新导入一个插件时，清单跟上之前测试会失败；`phone.yml` 还要求清单覆盖它构建出的 APK 在 `META-INF` 里写明的库，那是 Gradle 实际解析的结果。要重新生成清单，在 mygo 写出的 Android 工程里运行 `gradlew :app:dependencies --configuration releaseRuntimeClasspath`，并到新增库的 POM 与文件里查它的许可证：Apache License 2.0 以外的许可证，或 `NOTICE` 文件，单独成节。
 
 ## 签名状态
 
@@ -75,7 +95,7 @@ APK 分两步签名，见 [`release.yml`](../../../.github/workflows/release.yml
 - `build` 任务用 mygo 生成 APK，用运行器的 debug 密钥签名，并以 `vfox-plus-android-unsigned` 上传。这个任务没有任何 secret，所以发布密钥不会到达它。
 - `sign-windows` 任务在批准之后用 [`shared/scripts/sign-apk.ps1`](../../../shared/scripts/sign-apk.ps1) 签名 APK。`zipalign -f -P 16 4` 重新对齐（原生库按 16 KB 页对齐），`apksigner sign` 用发布密钥替换 debug 签名。脚本随后检查签名，检查证书里已没有 `CN=Android Debug`，并用 `zipalign -c` 检查签名之后对齐仍然成立。任务把 APK 写到 `dist-android/vfox-plus_<版本>.apk`。`vfxtool check-assets` 在发布之前要求这样的文件恰有一个。
 
-**演练。** 发布在合并之前无法试：它从 `main` 手动发起，发布密钥又在只有 `main` 与标签能用的环境里。所以每当手机端应用或这个脚本有改动，[`phone.yml`](../../../.github/workflows/phone.yml) 的 `signing` 任务就像发布那样在 Windows 运行器上运行同一个脚本。密钥由任务自己生成（一个口令谁也不知道的 PKCS12 keystore），APK 是 `build` 任务用 debug 密钥生成的那个。任务先检查构建出的 APK 确实是 mygo 的 debug 签名，再签名，最后检查结果带的是演练的证书，没有 debug 证书。演练够不到的是只属于发布的部分：密钥从哪里来（下面四个 secret）、给 Windows 包签名的 Azure 步骤、批准，以及版本。这些靠在 `main` 上对 Release 工作流做一次 dry run 来试：Actions，Release，Run workflow，勾选 `dry-run`（构建并签名一切，不推送任何东西）。改过签名之后做一次，设置好环境之后也做一次。
+**演练。** 发布的签名在合并之前无法试：发布密钥在只有 `main` 与标签能用的环境里，Pull Request 演练发布时也是在没有这把密钥的情况下构建（见[发布](contributing.md#发布)）。所以每当手机端应用或这个脚本有改动，[`phone.yml`](../../../.github/workflows/phone.yml) 的 `signing` 任务就像发布那样在 Windows 运行器上运行同一个脚本。密钥由任务自己生成（一个口令谁也不知道的 PKCS12 keystore），APK 是 `build` 任务用 debug 密钥生成的那个。任务先检查构建出的 APK 确实是 mygo 的 debug 签名，再签名，最后检查结果带的是演练的证书，没有 debug 证书。演练够不到的是只属于发布的部分：密钥从哪里来（下面四个 secret）、给 Windows 包签名的 Azure 步骤、批准，以及版本。这些靠在 `main` 上对 Release 工作流做一次 dry run 来试：Actions，Release，Run workflow，勾选 `dry-run`（构建并签名一切，不推送任何东西）。改过签名之后做一次，设置好环境之后也做一次。
 
 没有下面四个 secret，任务拒绝运行：`ANDROID_RELEASE_KEYSTORE_BASE64`（base64 编码的 keystore）、`ANDROID_RELEASE_STORE_PASSWORD`、`ANDROID_RELEASE_KEY_ALIAS` 与 `ANDROID_RELEASE_KEY_PASSWORD`。它们只放在 `release` 环境里，仓库其他地方没有，也只有 `sign-windows` 读取。keystore 写到运行器的临时文件中，无论结果如何都会删除。
 
@@ -96,16 +116,16 @@ gh secret set ANDROID_RELEASE_KEY_PASSWORD --env release -R version-fox/vfox-plu
 
 ## 版本与更新
 
-安卓只接受用同一把签名密钥、且 `versionCode` 更高的更新。发布时，版本写进带有它的文件，其中包括 `mygo/VERSION` 与 `mygo/phone/mygo.json` 的 `version`（由 `vfxtool set-version` 完成），所以手机显示的版本与桌面应用相同。`versionCode` 是 mygo 的默认值，即 `主版本 × 10000 + 次版本 × 100 + 补丁号`，1.2.3 为 10203。因此次版本号与补丁号必须小于 100，否则版本码就不再随版本递增。
+安卓只接受用同一把签名密钥、且 `versionCode` 更高的更新。发布时，版本写进带有它的文件，其中包括 `mygo/VERSION` 与 `mygo/phone/mygo.json` 的 `version`（由 `vfxtool set-version` 完成），所以手机显示的版本与桌面应用相同。`versionCode` 是 mygo 的默认值，即 `主版本 × 10000 + 次版本 × 100 + 补丁号`，1.2.3 为 10203。因此次版本号与补丁号必须小于 100，否则版本码就不再随版本递增：0.100.0 的版本码会与 1.0.0 相同。`vfxtool check-version` 与 `vfxtool set-version` 会拒绝这样的版本，所以这样的发布在构建任何东西之前就停下。
 
 由 debug 密钥签名的 APK，例如 CI 或你本机的 `mygo build` 生成的，不是发布版本：它不能升级到发布版本，发布版本也不能升级它。先卸载它，这同时也会忘掉与电脑的配对。
 
 ## 持续集成
 
-[`phone.yml`](../../../.github/workflows/phone.yml) 构建应用，并在模拟器上驱动它。应用、它所配对的代码、共享工具与钉住的版本有改动时运行：
+[`phone.yml`](../../../.github/workflows/phone.yml) 构建应用，并在模拟器上驱动它。`mygo/`（应用、它所配对的代码与钉住的版本都在这里）、`shared/`、仓库的 action 以及这个工作流本身的每次改动都会让它运行：
 
-- `build` 任务生成 x86_64 的 APK 与 AAB，用 debug 密钥签名，以 `vfox-plus-android-amd64` 上传。它与 `emulator` 任务用 [`shared/scripts/android-packages.sh`](../../../shared/scripts/android-packages.sh) 安装所需的 Android SDK 内容，最多试三次：Google 的这类下载中途断开过（`Premature EOF`）。构建本身，在这里、在开发容器的任务里和在发布里，都经 [`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh)：Gradle 下载的东西被拒绝时（Maven Central 在 2026-12-06 对一次开发容器任务回答过 `429 Too Many Requests`），它隔一分钟、再隔两分钟重新构建；别的失败它马上结束。
-- `emulator` 任务在虚拟显示中，对着假 vfox 启动桌面应用的端到端构建，并设 `VFOX_PLUS_E2E_ADDRESSES=10.0.2.2`（模拟器访问运行器的地址）：各标签页里有的，与真人看到的一样，是已安装的 SDK、项目（`vfxtool demo-projects`）和可安装的插件（[`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh)）。它启动模拟器（API 36、AOSP 镜像、x86_64，软件 GPU），驱动应用两次，每次都重新安装，运行 `vfxtool measure-apk`：它经回环服务器与桌面应用配对，之后每打开一次配对链接都向应用要一个给 `10.0.2.2` 的新链接（`--loopback-link-file`、`--link-host`），因为链接只有五分钟有效，冷启动与配对前的检查可能耗掉这么久。配对会话里它让设备只用移动网络（`--mobile-network`，前提是这样仍连得上电脑）：某些模拟器上它模拟的 WiFi 每隔几秒就掉线，在两种网络之间每切换一次，应用的连接就断一次；冷启动仍在设备起始的网络上进行。第一次对着装了 Node.js、Java 与 Flutter 的机器：它安装 APK，冷启动五次并在每次启动后测量（那一行取中位数，见[手机端应用](memory.md#手机端应用)），在配对对话框开着时按返回键（对话框必须关上，应用必须仍在前台，`--check-back-key`），读配对链接的输入框向键盘要的是什么（地址键盘、不自动大写、不纠错，`--check-input-type`），然后经深链配对，逐个访问四个标签页并截图，测量配对后的内存，打开 Java 的发行版选择框，它必须在状态栏与导航栏之间（`--check-dialog-insets`），点按“在用版本”地图上的一个项目，它的项目页必须打开（`--check-map-tap`），在插件仓库页上用无障碍的粗体文字让安卓重建 Activity，之后仍须显示插件仓库、返回键须回到工具链且应用仍在前台（`--check-back-after-recreation`），应用的日志里有错误则失败。第二次以同样的方式配对应用，并顺带拍图（`--pictures`，见[截图](contributing.md#截图)）：Pull Request 与推送时仍对着那台小机器，手动触发的运行里则用单独的模拟器、对着装满官方插件的机器，拍的是[手机端 App 指南](../user/android.md)用的图。某轮运行若因为模拟器坏掉而失败——模拟器不再响应（比如进程已退出）、安卓因 `system_server` 结束而带着所有应用一起重启、System UI 或桌面没有响应、或没有任何网络能连上电脑（[`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)）——任务换一台新模拟器把它再跑一次：任务的这次运行连同内存（[`shared/scripts/phone-memory.sh`](../../../shared/scripts/phone-memory.sh)）。失败那次留下的东西在 `phone-e2e-android` 里的 `first-measurement`。配对对话框说电脑没有响应时（模拟器的网络还没起来就可能这样；点按信任之后、配对途中网络断开也一样），它关掉对话框并重新打开链接，一共最多试三次，并在输出里说明；若在它关掉之前提示已换成了信任对话框（慢模拟器会显示上一次尝试的提示），就直接在那里确认；若没有出现任何对话框（模拟器可能在链接重新打开之后才处理关闭提示的点按），就再打开一次链接。点按信任按钮 10 秒或更久之后连续两次读屏仍看到信任对话框时，它再点一次（一共最多点三次，与打开页面的点按一样）：读屏与点按之间，系统的对话框（比如桌面没有响应的提示）可能盖到应用上，截走这次点按。失败的运行会保留屏幕、应用的日志，以及设备对自己网络的说法。冷启动读不到内存时（比如应用在读数之前就结束了），会保留设备日志、屏幕与 `dumpsys activity exit-info` 的报告，错误信息给出应用进程最近一次结束的记录，以及安卓是否重启过。第一次运行的冷启动测量是构件 `memory-android`；截图、应用日志、失败的证据、配对后的测量，以及五次冷启动的读数与每次完整的 `dumpsys meminfo` 报告，是构件 `phone-e2e-android`；拍下的图是构件 `phone-pictures`，只有手动触发的运行才有，指南用的就是这一份。
+- `build` 任务生成 x86_64 的 APK 与 AAB，用 debug 密钥签名，用 APK 核对[库的声明清单](#许可证)，再以 `vfox-plus-android-amd64` 上传。它与 `emulator` 任务用 [`shared/scripts/android-packages.sh`](../../../shared/scripts/android-packages.sh) 安装所需的 Android SDK 内容，最多试三次：Google 的这类下载中途断开过（`Premature EOF`）。构建本身，在这里、在开发容器的任务里和在发布里，都经 [`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh)。它让 mygo 用钉住的 NDK 编译应用的 Go 代码：mygo 用 `ANDROID_NDK_HOME` 指明的 NDK，没有时用 SDK 里最新的那个，而 GitHub 的运行器把 `ANDROID_NDK_HOME` 设成了它们自己的 NDK（2026-12-07 这个工作流的 APK 就是用其中的 r27d 构建的，任务装好的钉住的 r28c 并没有用上），所以工作流有 `ANDROID_NDK_VERSION` 时，脚本让 `ANDROID_NDK_HOME` 指向 SDK 里的这个 NDK，SDK 里没有它就结束。Maven Central 因为 GitHub 运行器的流量，有意对它们回答 `429 Too Many Requests`（2026-12-06 一次开发容器任务因此失败，2026-12-07 一次发布演练连续失败了三次），所以这三个工作流在 `VFOX_PLUS_MAVEN_MIRROR` 里指明 Google 的 Maven Central 镜像（它提供的文件与 Maven Central 上的完全相同），脚本于是在构建期间把初始化脚本 [`shared/scripts/maven-central-mirror.gradle`](../../../shared/scripts/maven-central-mirror.gradle) 放进 Gradle 用户目录（`GRADLE_USER_HOME`，否则 `~/.gradle`）的 `init.d`，构建结束后再拿走。这个初始化脚本让 mygo 的项目为插件（`pluginManagement`、`buildscript`）和依赖（`dependencyResolutionManagement`）声明的每一个 Maven Central 仓库都改从镜像读取，并把镜像放在 Gradle Plugin Portal 之前——Portal 对自己没有托管的东西回答一个指向 Maven Central 的重定向；它不给任何项目添加仓库（该项目禁止这样做），`google()` 原样不动。没有这个变量时（比如在你的机器上），Gradle 用户目录里什么也不放。下载被拒绝时，脚本仍隔一分钟、再隔两分钟重新构建；别的失败它马上结束。
+- `emulator` 任务在虚拟显示中，对着假 vfox 启动桌面应用的端到端构建，并设 `VFOX_PLUS_E2E_ADDRESSES=10.0.2.2`（模拟器访问运行器的地址）：各标签页里有的，与真人看到的一样，是已安装的 SDK、项目（`vfxtool demo-projects`）和可安装的插件（[`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh)）。它启动模拟器（API 37.0、AOSP 镜像、x86_64，软件 GPU），重新安装应用并驱动它，运行 `vfxtool measure-apk`：它经回环服务器与桌面应用配对，之后每打开一次配对链接都向应用要一个给 `10.0.2.2` 的新链接（`--loopback-link-file`、`--link-host`），因为链接只有五分钟有效，冷启动与配对前的检查可能耗掉这么久。配对会话里它让设备只用移动网络（`--mobile-network`，前提是这样仍连得上电脑）：某些模拟器上它模拟的 WiFi 每隔几秒就掉线，在两种网络之间每切换一次，应用的连接就断一次；冷启动仍在设备起始的网络上进行。这次运行（[`shared/scripts/phone-memory.sh`](../../../shared/scripts/phone-memory.sh)）对着装了 Node.js、Java 与 Flutter 的机器：它安装 APK，冷启动五次并在每次启动后测量（那一行取中位数，见[手机端应用](memory.md#手机端应用)），在配对对话框开着时按返回键（对话框必须关上，应用必须仍在前台，`--check-back-key`），读配对链接的输入框向键盘要的是什么（地址键盘、不自动大写、不纠错，`--check-input-type`），然后经深链配对，逐个访问四个标签页并截图，测量配对后的内存，打开 Java 的发行版选择框，它必须在状态栏与导航栏之间（`--check-dialog-insets`），点按“在用版本”地图上的一个项目，它的项目页必须打开（`--check-map-tap`），在插件仓库页上用无障碍的粗体文字让安卓重建 Activity，之后仍须显示插件仓库、返回键须回到工具链且应用仍在前台（`--check-back-after-recreation`），最后重新启动已配对的应用，让系统为它做备份，清除它的数据，再恢复备份，就像换到一台新手机，之后应用必须要求重新配对（`--check-restore`）；应用的日志里有错误则失败。Pull Request 与推送不拍图。手动触发的运行随后用单独的模拟器、对着装满官方插件的机器，以同样的方式配对应用，并顺带拍下[手机端 App 指南](../user/android.md)用的图（`--pictures`，见[截图](contributing.md#截图)）。这次运行若因为模拟器坏掉而失败——模拟器不再响应（比如进程已退出）、安卓因 `system_server` 结束而带着所有应用一起重启、System UI 或桌面没有响应、或没有任何网络能连上电脑（[`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)）——任务换一台新模拟器连同内存把它再跑一次。失败那次留下的东西在 `phone-e2e-android` 里的 `first-measurement`。配对对话框说电脑没有响应时（模拟器的网络还没起来就可能这样；点按信任之后、配对途中网络断开也一样），它关掉对话框并重新打开链接，一共最多试三次，并在输出里说明；若在它关掉之前提示已换成了信任对话框（慢模拟器会显示上一次尝试的提示），就直接在那里确认；若没有出现任何对话框（模拟器可能在链接重新打开之后才处理关闭提示的点按），就再打开一次链接。点按信任按钮 10 秒或更久之后连续两次读屏仍看到信任对话框时，它再点一次（一共最多点三次，与打开页面的点按一样）：读屏与点按之间，系统的对话框（比如桌面没有响应的提示）可能盖到应用上，截走这次点按。失败的运行会保留屏幕、应用的日志，以及设备对自己网络的说法。冷启动读不到内存时（比如应用在读数之前就结束了），会保留设备日志、屏幕与 `dumpsys activity exit-info` 的报告，错误信息给出应用进程最近一次结束的记录，以及安卓是否重启过。这次运行的冷启动测量是构件 `memory-android`；截图、应用日志、失败的证据、配对后的测量，以及五次冷启动的读数与每次完整的 `dumpsys meminfo` 报告，是构件 `phone-e2e-android`；拍下的图是构件 `phone-pictures`，只有手动触发的运行才有，指南用的就是这一份。
 - `signing` 任务在 Windows 运行器上用发布用的脚本和它自己生成的密钥演练发布的签名（见[签名状态](#签名状态)）。`shared/scripts/sign-apk.ps1` 有改动时它也运行。
 
 [`release.yml`](../../../.github/workflows/release.yml) 生成发布用的 APK 并签名（见[签名状态](#签名状态)）。[`memory.yml`](../../../.github/workflows/memory.yml) 在 `mygo` 或 `phone` 结束时报告 Pull Request 的内存（见[Pull Request 中的内存](memory.md#pull-request-中的内存)）。

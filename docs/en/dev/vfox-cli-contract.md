@@ -28,11 +28,25 @@ it has and changes nothing with it.
   Unix, so that nothing that it starts can ask in the terminal of the application,
   and [cancelling](#cancelling) ends all of it.
 - Read standard output and standard error as UTF-8, replacing malformed bytes.
-- Validate user-provided values before passing them: plugin names match
-  `^[A-Za-z0-9][A-Za-z0-9._+-]*$`; versions must not start with `-`, must not
-  contain whitespace or `@`, and must not be a path, that is, hold no `/` and no
-  `\` and not be `.` or `..`; configuration keys are dot-separated identifiers.
+- Validate user-provided values before passing them: the names of plugins, and
+  the aliases that plugins are added as, match `^[a-z][a-z0-9_-]*$` and have 64
+  bytes at most (`core.IsValidPluginName`, which the profiles, their schema and the
+  folders of the plugins that are read take too); versions must not start with `-`, must not
+  contain white space of any script (the no-break space and the vertical tab
+  too), a control character (NUL, escape) or `@`, and must not be a path, that
+  is, hold no `/` and no `\` and not be `.` or `..`; configuration keys are
+  dot-separated identifiers.
   This prevents option injection such as a plugin called `--all`.
+- vfox 1.1.0 takes names of plugins that it cannot store: it writes the name as a
+  bare key into `.vfox.toml`, where a `+` makes the file unreadable for every later
+  `vfox use` and a `.` makes a table of its own, and looks a plugin up by its name
+  in lower case, so that one with capitals is never found again
+  ([version-fox/vfox#883](https://github.com/version-fox/vfox/issues/883)). A
+  later vfox refuses a name that is not a letter followed by letters, digits, `_`
+  and `-`. The application asks for that, in lower case, of whatever names a
+  plugin: a name from the user, a profile, a project file or another device.
+  Names of versions, linked ones and the aliases of versions among them, which
+  vfox stores elsewhere, keep `^[A-Za-z0-9][A-Za-z0-9._+-]*$`.
 - A version that is a path would take folders of the user with it. vfox 1.1.0
   joins a version into the paths of its folders as it is and removes the folder
   of a version before it installs it
@@ -144,6 +158,30 @@ If the executable cannot be started at all, report vfox as missing.
 
 Queries are read-only and may run concurrently.
 
+A query ends after two minutes, with what vfox started, as a cancelled command
+does (see [Cancelling](#cancelling)), and the interfaces then say that vfox did
+not answer (`vfox.TimeoutError`). Two minutes are four answers of the network as
+long as vfox 1.1.0 waits for one by default, 30 s (`plugin.http.timeout`, for the
+connection, the headers and the whole answer of each request that a plugin
+makes): enough for a search that fetches several lists over a slow network, and
+for a doctor or a detection of a machine with many SDKs. The setting has no upper
+bound, so a query that reaches the two minutes asks vfox for it (`vfox config
+plugin.http.timeout`) and goes on until four times the setting where a person
+made it longer: with `2m`, a search may take eight minutes. A query that answers
+in time asks nothing, and one whose launch configuration sets a deadline of its
+own (`QueryTimeout`) keeps it. vfox reads its registry (`vfox available`) with no
+limit of its own, so the deadline is what ends a connection that stalls there. A
+task is not a query: an installation, which downloads for as long as
+`plugin.http.downloadTimeout` lets it (30 minutes by default) and builds what its
+plugin builds, has no deadline, and ends when vfox ends or the task is cancelled.
+A query that nobody waits for any more ends at once:
+that of the installed SDKs, of the registry, of the doctor or of a project, when
+a newer load replaces it (a project is read again after every task that
+finishes) or when its environment changed or is gone. In another environment the
+program that reaches into it (`ssh`,
+`wsl.exe`, `docker`) is ended; what it runs inside may run on until it ends by
+itself, since neither `wsl.exe` nor `docker` passes a signal on.
+
 ### Version
 
 ```console
@@ -189,9 +227,12 @@ Each line is `<name> -> <version>` or `<name> -> N/A`. A vfox after 1.1.0 adds
 why where a version is asked for and not installed, as in
 `ninja -> N/A (1.11.1 in project scope, not installed)`
 ([version-fox/vfox#850](https://github.com/version-fox/vfox/pull/850)); that line
-has no version either. vfox 1.0.x prefixes the version with a `v`, which is
-stripped again; vfox 1.1.0 prints the stored name verbatim. `vfox current <sdk>`
-prints `-> <version>` for one plugin.
+has no version either. vfox 1.0.x prefixes the version with a `v`, which the
+application strips again for a vfox older than 1.1.0 only (it knows the version
+from the check); vfox 1.1.0 prints the stored name verbatim, so that a linked
+version that is called `v9.9.9` is `v9.9.9` in `vfox current` as in `vfox list`,
+and is the current one. `vfox current <sdk>` prints `-> <version>` for one
+plugin.
 `vfox current` reflects the scope chain global < session < project, which is
 why it must run in `/`. Fixtures: `current`, `current-unset`, `current-empty`.
 
@@ -252,7 +293,7 @@ instead of OpenJDK from jdk.java.net, which is what it lists without an argument
 (on Linux for loong64 `loongnix`, `lnxabi1` and `lnxabi2`). vfox caches the answer
 once per list of arguments. The application passes one argument, taken from the
 choices of the [profile](architecture.md#plugin-profiles) of the plugin, and none for the
-default. Each argument is checked like a plugin name is: not empty, not starting
+default. Each argument is checked: not empty, not starting
 with `-`, without whitespace or control characters. The list of `java all` has 2,683
 entries, the notes have the forms `LTS`, `JavaFX` and `LTS, JavaFX`, and the
 version names carry the distribution: `21.0.12.1+1-tem`, `25.0.4+9-librca-fx`.
@@ -403,7 +444,21 @@ java = { version = "21-tem" }
 ```
 
 The application reads the file, at most 256 KiB, with a TOML parser as vfox does, and then asks vfox
-what is in effect there: `vfox current`, run in the folder, prints each plugin with its version, or
+what is in effect there. The file may come from anyone, and the parser takes time in proportion to the
+square of how deep a table nests (BurntSushi/toml v1.6.0, which vfox uses too: inline tables 2,000 deep
+in 8 KB take 0.3 s, in 32 KB 5 s, and a key of 40,000 segments, which has no bracket, takes more than
+fourteen minutes; [version-fox/vfox#907](https://github.com/version-fox/vfox/issues/907)). So a file
+that nests deeper than 32 levels is not parsed, and vfox is not asked about its project, which the
+interfaces show as unreadable, with the line. A level is a segment of the header of a table, a segment
+of a key (`a.b.c` has three) and each `[` and `{` that is open; a project file has three at most. The
+limit leaves ten times that, and is a quarter of the 128 levels beyond which the master of the parser
+refuses a table, a limit that no release has yet. What it lets a file cost is measured by
+`BenchmarkReadingTheDeepestProjectFile`: a file of 256 KiB whose every line nests as deep as the limit lets
+it. The dearest, keys of 31 segments that share a prefix, takes 0.48 s to read, against 0.06 s for a file of
+the same size that does not nest (the median of five runs on a Ryzen 7 7840HS that was busy); the cost
+grows about as the limit does, 0.23 s at 16 levels, 0.73 s at 64 and 1.6 s at 128, so a lower limit would
+save a quarter of a second on a file that someone made to be slow, and refuse more of what vfox reads. What
+the application asks vfox is `vfox current`, run in the folder, which prints each plugin with its version, or
 `N/A` where the version of the file cannot be used: it is not installed, or it is written in part
 (`21`) or as an alias, which vfox 1.1.0 does not resolve there. Such a tool is missing. For it the
 application offers the installed versions that the written version names in part or by an alias (`21`
@@ -439,8 +494,10 @@ Each install that is offered is `<sdk>@<name>` (vfox writes the name of the SDK 
 spaces, the path, which may hold spaces and parentheses, and optionally two spaces and a note in
 parentheses. Without anything new vfox says `No new <sdk> installations found.` and exits with 0; with
 `Skipping` lines before it, too. A plugin without the `Detect` hook says
-`<sdk>: the plugin cannot detect SDKs installed elsewhere` and exits with 1. The names that a plugin
-returns are names that vfox takes (`^[A-Za-z0-9][A-Za-z0-9._+-]*$`, not `latest`). The plugins of the
+`<sdk>: the plugin cannot detect SDKs installed elsewhere` and exits with 1. The names that the plugins
+of the organisation return are names that vfox takes (`^[A-Za-z0-9][A-Za-z0-9._+-]*$`, not `latest`), but a
+plugin may return any text, such as `1.0 beta` or `17.0.2 (Oracle)`, which the application shows as it is
+and does not link under (see below). The plugins of the
 version-fox organisation that have the hook are vfox-clang, vfox-cmake, vfox-dart, vfox-deno,
 vfox-dotnet, vfox-elixir, vfox-erlang, vfox-etcd, vfox-flutter, vfox-golang, vfox-gradle, vfox-groovy,
 vfox-java, vfox-kotlin, vfox-maven, vfox-nodejs, vfox-php, vfox-python, vfox-scala and vfox-zig.
@@ -484,8 +541,9 @@ for an install comes first) and, for a plugin that is not added, its commands on
   `/opt/homebrew`, the home folder or a shim folder of Windows, is shown but not offered to be
   linked, since vfox would put all of its programs first on the PATH.
 - Linking proposes a name that no installed version has: the name of the plugin, or the version, then
-  `<version>-<source>`, and `system` without a version. The name is checked against the aliases as
-  above.
+  `<version>-<source>`, and `system` without a version, or with a version that no name that vfox takes
+  can be made of, then `<source>` and `<source>-2`. There is always one. The name is checked against the
+  aliases as above.
 - For a plugin that is not added, the application adds it with `vfox add <name>` and then links.
 
 CI looks for the SDKs that other tools installed on its runners on Linux, macOS and Windows, which
@@ -539,8 +597,9 @@ release (`24`, `24.21`) and `latest`; vfox-flutter takes the channels `stable` a
 under the name of that release; vfox-java takes a version and a distribution
 (`21-tem`, `temurin-21`, `21.0.8-tem`, `21-zulu-fx`) or an early-access build
 (`28.ea-open`); vfox-gradle takes `latest` besides the listed releases;
-vfox-golang takes `latest` and release candidates such as `1.27rc3`; vfox-python takes `latest`, a partial release such as `3.13` or `3.13t`, and the full name of a GraalPy release such as `graalpy-24.2.0`. vfox-maven and vfox-php take `latest` besides the listed releases;
-vfox-php takes `-zts` names on Linux and macOS, such as `8.5.12-zts`, and `-nts` names on
+vfox-golang takes `latest` and release candidates such as `1.27rc3`; vfox-python takes `latest`, a partial release such as `3.13` or `3.13t`, and the full name of a GraalPy release such as `graalpy-24.2.0`. vfox-maven takes `latest` besides the listed releases;
+vfox-php takes `latest` (on Windows the thread-safe build of the newest release), the start of a release (`8`, `8.4`),
+`-zts` names on Linux and macOS, such as `8.5.12-zts`, and `-nts` names on
 Windows. vfox-dart takes the channels `stable`, `dev` and `beta`, which resolve to the newest version on that channel, and lists a version once for every channel it is published on, every one of those rows installing the same name; vfox-kotlin takes `latest`, which is the newest release, and the whole name of a release; vfox-dotnet takes a channel or a release (`8`, `8.0`, `8.0.34`) with an optional `-runtime` or `-aspnetcore` suffix, and an exact version for a preview such as `11.0.0-rc.3`; a channel and `latest` take the newest stable release, and a preview only when the channel has none; vfox-cmake takes `latest`, which is the newest release (a candidate is listed below its release), and the whole name of a release, never a line such as `3.31`. vfox-erlang takes the names of its list: a release such as `29.1.2`, and with `USE_PREBUILT_OTP` the same release numbers, with `OTP-29.1.2` also accepted; `latest` is the newest release in the list. A name that the list does not show is refused before the download, when the list can be read; if it cannot, the download decides. Two kinds are not checked: the branch names `master`, `maint` and `maint-<number>`, which are fetched from their branch addresses (a full source install of them was not checked), and, on macOS with `USE_PREBUILT_OTP` set, the names `master-latest`, `maint-latest` and `maint-<number>-latest` (vfox-erlang #39). Other names that end in `latest` are checked (#34). A prebuilt install is recorded as `29.1.2`, and `vfox exec` does not map `OTP-29.1.2` to it. `USE_PREBUILT_OTP` accepts seven Ubuntu releases, 14.04 to 26.04, and the Options tab offers 20.04, 22.04 and 24.04. vfox-clang takes `latest`, the version its list marks as latest. vfox-deno takes `latest` and a line such as `2` or `2.1`, which resolves to the newest release of that line; the plugin sets the execute bit after it unpacks an archive, so release 0.36.0 runs, and a 0.36.0 installed by a plugin before 0.2.3 must be reinstalled. vfox-scala takes `latest`, the first version of its list, and the LTS release 3.9.0 by its number. vfox-zig takes `latest`, the newest stable release, `nightly`, the development build of its master branch, and Mach names such as `mach-latest`; in vfox 1.1.0, `vfox exec` takes the version name instead of these names. vfox-groovy takes `latest`, which is the newest release, and full release names such as `4.0.33`, but no partial name such as `4`. vfox-etcd takes full release names such as `3.7.3`, with or without a `v`, and `latest`, the first line of its list, but no partial name such as `3.5`. vfox-elixir takes `latest`, the first line of its list (`1.20-latest` on Linux; with pre-built builds `latest` stops before the download), the full names of releases such as `1.20.5`, and, with pre-built builds, the names its list shows, such as `1.20.5-otp-29`, which carry the Erlang/OTP they need; a name without the `-otp-N` suffix, such as `1.20.5`, is not listed, and if it is typed the install warns that the build may not run with your Erlang/OTP. The
 application therefore installs whatever name the user types,
 checked like any other version (not empty, not starting with `-`, no whitespace, no
@@ -618,8 +677,30 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
    With an update mirror in the settings, the script and what it downloads come through the mirror, as the quick start says:
    the script from `<mirror>https://raw.githubusercontent.com/…` and
    `--vfox-installer-github-base-url=<mirror>https://github.com`; the mirror is then trusted with a script that runs as it is,
-   which the dialog says too. A mirror that is not an address of the web is left out. (`MirrorURL` of the update package puts
-   the prefix before the address, with a slash between.)
+   which the dialog says too. A mirror that is not an `https://` address (a scheme has no case: `HTTPS://` is one) is left out,
+   and the command goes to GitHub as it does without one: the script is piped into `bash` as it is, so it is not fetched over a
+   channel that anyone on the path can change, and an `http://` mirror, which the settings accept for the downloads that the
+   application checks by their digest, is not one. That is the rule of what no digest checks, which the
+   [online directory](profiles.md) of the profiles follows too (`update.HTTPSMirror`, see
+   [Self updates](architecture.md#self-updates)). The plan then says that the mirror of the settings is left out
+   (`Command.MirrorLeftOut`, `mirrorLeftOut` of [the remote protocol](remote-protocol.md#installing-vfox)), and the dialog
+   says so on a line of its own under the note of the script (`installVfoxNoteMirrorLeftOut`), so that the person who set the
+   mirror knows that the script comes from GitHub. (`MirrorURL` of the update package puts the prefix before the address, with
+   a slash between.)
+
+   Nothing pins a hash of the script. The command names the script of the tag of the release that the dialog shows, the
+   latest, which the application learns only when it plans, and the releases of vfox change that script now and then (1.0.11
+   and 1.0.12 did; the other releases from 1.0.0 to 1.1.0 kept the script of the one before them): a hash that the application
+   carried would be that of a script that it knew when it was built, and at the first release that changes the script the
+   command would have to keep to the older script, or fail, until the application is updated. A hash would check the script
+   and nothing more. The script comes over https, from GitHub or from an update mirror
+   that is an `https://` address, which the dialog says is trusted with it; and what the script downloads, a hash of it would
+   not check, as the script checks no digest of the archive that it fetches, from GitHub or from the mirror that served it.
+   The way that is checked is the application's own: it reads the release, with the SHA-256 that GitHub publishes for each
+   archive (its `digest`), from the API of GitHub over https, never through the mirror (step 1); it installs nothing from an
+   archive that has none; and it keeps the archive only when its SHA-256 is that one, whether it came through the update
+   mirror of the settings, `http://` or `https://`, or from GitHub itself, which it is downloaded from where the mirror fails or
+   sends other bytes (step 3).
 
    A way counts wherever a shell finds its program: WinGet through its app execution alias in `Microsoft\WindowsApps`, which
    the commands of SDKs leave out. Whether the commands of an environment run as root, which `sudo` and the AUR depend on, is
@@ -886,9 +967,20 @@ Activation changes files only when a person asks for it and confirms it:
   who added it and the line to the startup file, makes the file and its folders
   where they are missing, keeps what the file holds, its encoding (UTF-16 as
   Windows PowerShell writes it) and its line endings (CRLF for a new profile on
-  Windows), and does nothing where the shell activates vfox already. The line is the
+  Windows), and does nothing where the shell activates vfox already. A write that
+  fails, as on a full disk, leaves the file as it was, in another environment too: what
+  was written of the line is cut off again, and a file that the write made is removed,
+  so that no half of a line is left to make every new shell fail. The line is the
   one that [finding shells](#finding-shells) shows (`command`), whatever a client sends:
-  calling vfox by its path where a new shell would not find it by its name.
+  calling vfox by its path where a new shell would not find it by its name. In PowerShell
+  on Windows the line has no character outside ASCII, since Windows PowerShell 5.1 reads a
+  profile that has no byte order mark in the code page of the system, and the path of a
+  user called José would not be read as it is written. The start of the path that a
+  variable of the user names (`LOCALAPPDATA`, `APPDATA` or `USERPROFILE`) is written as
+  that variable, and each other character outside ASCII as its code:
+  `Invoke-Expression "$(& ($env:LOCALAPPDATA + '\Programs\vfox\vfox.exe') activate pwsh)"`.
+  A profile is then read alike in every encoding that it may have, and a line that an earlier
+  version wrote with the path as it is stays as it is.
 - For Nushell, it runs `nu --no-config-file` with the once command, after
   `mkdir $nu.default-config-dir` and after ending `config.nu` with a new line (the
   comment that vfox appends would otherwise join the last line), with the folder of
@@ -964,7 +1056,8 @@ These hold for vfox 1.1.0.
 - Download failures now name the HTTP status (`unexpected HTTP status 403
   Forbidden for <url>`) and redact URL credentials (`user:xxxxx@host`,
   `?token=****`).
-- `vfox current` prints the stored name verbatim (no leading `v`);
+- `vfox current` prints the stored name verbatim (it puts no `v` before it, as
+  1.0.x did, and a name that starts with `v` stays so);
   `uninstall`, `info`, `doctor` and `use` accept a conventional leading `v`
   when it names nothing else.
 - `vfox add --source <path>.lua` *moves* the file: it renames it into a new

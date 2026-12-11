@@ -211,11 +211,7 @@ func TestOtherDevicesConnectOverHTTPSAndOnlyWhileAllowed(t *testing.T) {
 		if want := "https://" + hostPort(status.Addresses[0], port) + "/auth/connect/"; !strings.HasPrefix(link, want) {
 			t.Fatalf("got %q, want the prefix %q", link, want)
 		}
-		response, err := noRedirectTLS().Get(link)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = response.Body.Close()
+		response, _ := pairWith(t, noRedirectTLS(), http.MethodPost, link, nil)
 		if response.StatusCode != http.StatusNoContent || sessionOf(response.Cookies()) == "" {
 			t.Errorf("the link pairs a device over TLS, got %d", response.StatusCode)
 		}
@@ -277,11 +273,7 @@ func TestTurningTheAccessOffEndsTheConnectionOfADeviceThatUsesIt(t *testing.T) {
 	}
 	client := noRedirectTLS()
 	_, token, _ := strings.Cut(link, "/auth/connect/")
-	response, err := client.Get(base + "/auth/connect/" + token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = response.Body.Close()
+	response, _ := pairWith(t, client, http.MethodPost, base+"/auth/connect/"+token, nil)
 	session := sessionOf(response.Cookies())
 	if session == "" {
 		t.Fatalf("pairing gave no session: %d", response.StatusCode)

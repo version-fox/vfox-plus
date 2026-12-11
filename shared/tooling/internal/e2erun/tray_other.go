@@ -19,6 +19,6 @@ package e2erun
 import "errors"
 
 // runTray has nothing to run on: the application ships for Linux and Windows.
-func runTray([]string) error {
+func runTray([]string, runner) error {
 	return errors.New("the tray scenario runs on Linux and on Windows")
 }

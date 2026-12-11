@@ -22,8 +22,8 @@ import (
 	"slices"
 	"strings"
 
+	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/profile"
-	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 )
 
 // Install is an SDK that a machine has besides those of vfox.
@@ -98,7 +98,7 @@ func Results(m Machine, queries []Query, found Found) []Install {
 		if c := strings.Compare(x.Plugin, y.Plugin); c != 0 {
 			return c
 		}
-		return vfox.CompareVersions(y.Version, x.Version)
+		return core.CompareVersions(y.Version, x.Version)
 	})
 	return results
 }
@@ -124,7 +124,7 @@ func versionOf(rule profile.InstallVersion, hit Hit, packages map[string]string)
 	case profile.VersionInFileNames:
 		var best string
 		for _, name := range hit.Names {
-			if version, ok := captured(rule.Pattern, name); ok && (best == "" || vfox.CompareVersions(version, best) > 0) {
+			if version, ok := captured(rule.Pattern, name); ok && (best == "" || core.CompareVersions(version, best) > 0) {
 				best = version
 			}
 		}

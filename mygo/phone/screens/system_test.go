@@ -57,6 +57,19 @@ func systemJSON(t *testing.T, value any) string {
 	return string(body)
 }
 
+// foldSays checks what a screen reader of the phone reads of the state of the control called name, which shows something
+// below it.
+func foldSays(t *testing.T, tt *ui.Tester, name, words string) {
+	t.Helper()
+	info, ok := tt.AccessNamed(name)
+	if !ok {
+		t.Fatalf("nothing is called %q: %+v", name, tt.AccessAll())
+	}
+	if info.Value != words {
+		t.Errorf("%q says %q of itself, want %q", name, info.Value, words)
+	}
+}
+
 // systemTap taps the element that shows text, once the screen is at rest, scrolling
 // the window down until it can be.
 func systemTap(t *testing.T, tt *ui.Tester, text string) {
@@ -69,7 +82,7 @@ func systemTap(t *testing.T, tt *ui.Tester, text string) {
 			tt.Frame()
 			return
 		}
-		tt.Scroll(240, 450, 0, 200)
+		tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 200)
 		settle(tt)
 	}
 	t.Fatalf("%q cannot be tapped: %v; the frame shows %q", text, err, tt.Texts())
@@ -154,10 +167,13 @@ func TestAShellWhoseLineCallsVfoxByAnUnknownNameSaysSo(t *testing.T) {
 	fd.shells = systemJSON(t, remote.Shells{
 		Vfox: remote.VfoxStatus{Availability: remote.AvailabilityReady, Version: "1.1.0"}, Loaded: true, Shells: list,
 	})
-	tt := overviewPaired(t, fd)
+	_, tt := installPaired(t, fd, 480, 900)
 	pairWaitFor(t, tt, "Bash 5.2.37")
 	const said = "/home/u/.bashrc calls vfox by its name, but new terminals do not find it: its folder, /home/u/.local/bin, is not on their PATH. Change that line to call it by its path:"
+	row := "Bash 5.2.37, Not activated · Default · Needs a step"
+	foldSays(t, tt, row, "Collapsed")
 	systemTapUntil(t, tt, "Bash 5.2.37", said)
+	foldSays(t, tt, row, "Expanded")
 	if !hasText(tt, line) || !hasText(tt, "Not activated · Default · Needs a step") {
 		t.Errorf("the frame shows %q", tt.Texts())
 	}
@@ -165,7 +181,8 @@ func TestAShellWhoseLineCallsVfoxByAnUnknownNameSaysSo(t *testing.T) {
 	if got := tt.Clipboard(); got != line {
 		t.Errorf("the clipboard holds %q", got)
 	}
-	i18n.SetLanguage(i18n.Chinese)
+	// The row that is open says its texts again in the language, and stays open.
+	setLanguage(i18n.Chinese)
 	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
 	pairWaitFor(t, tt, "/home/u/.bashrc 按名字调用 vfox，但新终端找不到它：它所在的文件夹 /home/u/.local/bin 不在 PATH 中。请把那一行改为按完整路径调用：")
 }
@@ -181,7 +198,10 @@ func TestTheOverviewOffersTheShellsThatTheComputerLacks(t *testing.T) {
 	if !hasText(tt, "Nushell, Clink") || hasText(tt, nushell) {
 		t.Errorf("the shells that are not there are folded away; the frame shows %q", tt.Texts())
 	}
+	// TalkBack reads no expanded state: the row says in words whether the shells are shown.
+	foldSays(t, tt, "More shells, Nushell, Clink", "Collapsed")
 	systemTapUntil(t, tt, "More shells", nushell)
+	foldSays(t, tt, "More shells, Nushell, Clink", "Expanded")
 	for _, text := range []string{
 		"Version 0.106.0 or newer", "For Command Prompt · Version 1.3.10 or newer", "winget install --id chrisant996.Clink -e",
 	} {
@@ -189,7 +209,7 @@ func TestTheOverviewOffersTheShellsThatTheComputerLacks(t *testing.T) {
 			t.Errorf("the shells that are not there have no %q; the frame shows %q", text, tt.Texts())
 		}
 	}
-	tt.Scroll(240, 450, 0, 600)
+	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 600)
 	pairSavePicture(t, tt, "overview-more-shells")
 	systemTap(t, tt, "Download")
 	if got := tt.OpenedURLs(); !slices.Equal(got, []string{"https://www.nushell.sh/book/installation.html"}) {
@@ -210,7 +230,7 @@ func TestTheShellsThatAreNotThereStayInANarrowWindowWithLargeText(t *testing.T) 
 	fd := systemDesktop(t)
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTesterWith(root.View, width, 4000, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
+	tt := newTesterWith(t, root, width, 4000, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 2}})
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 	pairWaitFor(t, tt, "More shells")
 	systemTapUntil(t, tt, "More shells", "winget install --id chrisant996.Clink -e")
@@ -319,7 +339,7 @@ func TestAnOlderComputerHasNoPageOfItsSDKs(t *testing.T) {
 	fd := newPairDesktop(t)
 	tt := overviewPaired(t, fd)
 	pairWaitFor(t, tt, "Use the versions in a terminal")
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "doctorNoProblems"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "noticesNothing"))
 	settle(tt)
 	if hasText(tt, "View") || hasText(tt, "Terminals") {
 		t.Errorf("the overview offers what the computer cannot say: %q", tt.Texts())

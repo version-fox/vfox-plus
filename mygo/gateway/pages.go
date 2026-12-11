@@ -19,21 +19,25 @@ import (
 	_ "embed"
 	"html/template"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // The pages the gateway serves itself, one template (pages.html) with a part for each. They are forms that post to the
 // gateway, drawn with the tokens and the components of the web interface (pages.css) in one language at a time (texts.go,
-// language.go): the page of a browser that is not paired, the page of one that is, the fingerprint of a certificate that
+// language.go): the page of a browser that is not paired, the question that the pairing link of a browser asks before it
+// pairs it, the page of one that is paired, with the browsers that are paired, the fingerprint of a certificate that
 // nobody vouches for, the link of another browser, the question before the gateway forgets its instance, and every answer
 // that refuses one of these with a reason. The only script that they have shows the buttons that copy (pages.js).
 const (
-	pageIntro  = "intro"  // a browser that is not paired with the gateway.
-	pageHome   = "home"   // a paired browser: to which instance the gateway is paired, and the form to pair it.
-	pageTrust  = "trust"  // the fingerprint of a certificate that nobody vouches for, to be compared.
-	pageInvite = "invite" // the pairing link of another browser.
-	pageForget = "forget" // the question before the gateway lets go of its instance.
-	pageError  = "error"  // a request that is refused, with why and what to do.
+	pageIntro   = "intro"   // a browser that is not paired with the gateway.
+	pageConnect = "connect" // the pairing link of a browser, which asks before it pairs it.
+	pageHome    = "home"    // a paired browser: to which instance the gateway is paired, and the form to pair it.
+	pageTrust   = "trust"   // the fingerprint of a certificate that nobody vouches for, to be compared.
+	pageInvite  = "invite"  // the pairing link of another browser.
+	pageForget  = "forget"  // the question before the gateway lets go of its instance.
+	pageError   = "error"   // a request that is refused, with why and what to do.
 )
 
 // What the page of a paired browser says of the gateway. A tool that drives the page finds it in data-state of the body.
@@ -73,8 +77,11 @@ type view struct {
 	// it answers with, which it shows.
 	Code   string
 	Status int
-	// Fingerprint is the certificate of the gateway (the intro) or of the instance (the page to trust it).
+	// Fingerprint is the certificate of the gateway (the intro and the pairing link of a browser) or of the instance (the
+	// page to trust it).
 	Fingerprint string
+	// Action is where the button of the pairing link of a browser posts: the path of the link.
+	Action string
 	// Address is the instance that the gateway is paired with or is to be paired with.
 	Address string
 	// Trusted is the fingerprint of the certificate of the instance that was trusted. On the page that asks about a certificate
@@ -87,6 +94,8 @@ type view struct {
 	Link string
 	// Problem is what went wrong with the last thing asked.
 	Problem *problem
+	// Browsers are the browsers that are paired with the gateway, the one that paired first first (home only).
+	Browsers []browserRow
 	// Switch says how the person changes the language on a page that is the answer to a form: with the form that shows the same
 	// page again (language.go). On a page that can be asked for again the language is chosen by a link to the page itself, to
 	// which Here is the path.
@@ -98,6 +107,34 @@ type view struct {
 	Nonce   string
 	Favicon template.HTML
 	Logo    template.HTML
+}
+
+// browserRow is a browser that is paired with the gateway, as the page of a paired browser lists it.
+type browserRow struct {
+	// ID names it in the form that revokes it; Name and Address are what the gateway knows it by: the browser and the
+	// system that its User-Agent said, in every language the same, and where it paired from.
+	ID, Name, Address string
+	// Paired and Seen are how long ago it paired, and asked for something last.
+	Paired, Seen time.Duration
+	// Current marks the browser that asks, which signs out where the others are revoked.
+	Current bool
+}
+
+// Ago says how long ago something was that happened d ago, in the language of the page: in minutes within an hour, and
+// else in hours, as a session of a browser lasts a day.
+func (v *view) Ago(d time.Duration) string {
+	switch minutes := int(d / time.Minute); {
+	case minutes < 1:
+		return v.text("agoNow")
+	case minutes == 1:
+		return v.text("agoMinute")
+	case minutes < 60:
+		return strings.ReplaceAll(v.text("agoMinutes"), "{n}", strconv.Itoa(minutes))
+	case minutes < 120:
+		return v.text("agoHour")
+	default:
+		return strings.ReplaceAll(v.text("agoHours"), "{n}", strconv.Itoa(minutes/60))
+	}
 }
 
 // switchForm is the form that changes the language of a page that cannot be asked for again, which is the answer to a form: it
@@ -167,6 +204,8 @@ func (v *view) Heading() string {
 	switch v.Page {
 	case pageIntro:
 		return v.text("introTitle")
+	case pageConnect:
+		return v.text("connectTitle")
 	case pageHome:
 		switch v.State {
 		case statePaired:
@@ -190,6 +229,8 @@ func (v *view) Hero() hero {
 	switch v.Page {
 	case pageIntro:
 		return hero{"i-link", "s0"}
+	case pageConnect:
+		return hero{"i-devices", "s0"}
 	case pageHome:
 		switch v.State {
 		case statePaired:

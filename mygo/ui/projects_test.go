@@ -17,6 +17,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -26,7 +27,9 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
+	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // projectRunner plays a vfox that has Node.js 22 and 24 and Maven 3.9.16, and in
@@ -63,7 +66,7 @@ func (ta *testApp) addProject(folder string) {
 		ta.t.Fatalf("no field of the folder: %q", ta.texts())
 	}
 	ta.fill(field, folder, true)
-	ta.until("the project", func() bool { return ta.app.shell.selectedProject == folder })
+	ta.until("the project", func() bool { return ta.app.shell.selectedProject.Peek() == folder })
 	ta.until("what vfox says of the project", func() bool {
 		resource := ta.app.model().Projects.Status(folder)
 		return resource.HasValue() && !resource.IsLoading()
@@ -107,7 +110,7 @@ func TestAProjectShowsWhatItAsksForAndPutsItRight(t *testing.T) {
 	ta.settle()
 	// vfox takes a tool of an added plugin out of the file; one of a plugin that is
 	// not added has no menu.
-	ta.buttonNear("maven 3.9.16", "More actions")
+	ta.buttonNear("maven 3.9.16", "Actions: maven")
 	ta.snapshot("project-tool-menu")
 	ta.click(kit.RoleMenuItem, "Remove from project")
 	ta.until("the removal", func() bool { return len(ta.runner.Calls("unuse --project maven")) == 1 })
@@ -117,7 +120,7 @@ func TestAProjectShowsWhatItAsksForAndPutsItRight(t *testing.T) {
 	ta.until("it to end", func() bool { return ta.app.model().Tasks.ActiveCount() == 0 })
 	ta.settle()
 	for _, n := range ta.nodes() {
-		if n.Role == kit.RoleButton && n.Name == "More actions" && n.Scope == "golang 1.27.0" {
+		if n.Role == kit.RoleButton && n.Name == "Actions: golang" && n.Scope == "golang 1.27.0" {
 			t.Error("a plugin that is not added has a menu")
 		}
 	}
@@ -130,8 +133,8 @@ func TestAProjectShowsWhatItAsksForAndPutsItRight(t *testing.T) {
 	ta.mustText("golang 1.27.0 ✕ · nodejs 22 ✕ · maven 3.9.16")
 	ta.snapshot("overview-project")
 	ta.item("my-app: 2 versions are missing")
-	if ta.app.shell.destination != destProjects || ta.app.shell.selectedProject != folder {
-		t.Errorf("the project is open: %v %q", ta.app.shell.destination, ta.app.shell.selectedProject)
+	if ta.app.shell.destination.Peek() != destProjects || ta.app.shell.selectedProject.Peek() != folder {
+		t.Errorf("the project is open: %v %q", ta.app.shell.destination.Peek(), ta.app.shell.selectedProject.Peek())
 	}
 
 	// The version that the project uses says so where the versions are listed.
@@ -145,6 +148,14 @@ func TestAProjectShowsWhatItAsksForAndPutsItRight(t *testing.T) {
 	ta.mustText("No projects yet")
 	if _, err := os.Stat(filepath.Join(folder, ".vfox.toml")); err != nil {
 		t.Errorf("the file is gone: %v", err)
+	}
+	// It asked nothing: a snack bar says that the project is gone, and Undo puts it back, where it was.
+	ta.mustText("Removed my-app")
+	ta.button("Undo")
+	ta.until("the project to be back", func() bool { return len(ta.app.model().Projects.List()) == 1 })
+	ta.mustText("my-app")
+	if ta.app.shell.destination.Peek() != destProjects || ta.app.shell.selectedProject.Peek() != folder {
+		t.Errorf("the project is not open again: %v %q", ta.app.shell.destination.Peek(), ta.app.shell.selectedProject.Peek())
 	}
 }
 
@@ -221,7 +232,7 @@ func TestTheFoldersOfDevelopmentContainersAreSuggested(t *testing.T) {
 	ta.mustText("Found in development containers")
 	ta.snapshot("projects-suggested")
 	ta.button("Add")
-	ta.until("the project", func() bool { return ta.app.shell.selectedProject == folder })
+	ta.until("the project", func() bool { return ta.app.shell.selectedProject.Peek() == folder })
 	if text := ta.text("Found in development containers"); text {
 		t.Errorf("a listed folder is suggested: %q", ta.texts())
 	}
@@ -317,11 +328,78 @@ func TestARowOfAProjectFollowsOnlyItsOwnTasks(t *testing.T) {
 		if got := ta.busy(row); got != c.busy {
 			t.Errorf("%s: the row shows progress: %t, want %t (%q)", c.name, got, c.busy, ta.texts())
 		}
-		if !c.busy && (!ta.has(row, "Install") || !ta.has(row, "More actions")) {
+		if !c.busy && (!ta.has(row, "Install") || !ta.has(row, "Actions: nodejs")) {
 			t.Errorf("%s: the buttons of the row are gone (%q)", c.name, ta.texts())
 		}
 		process.Exit(0)
 		ta.until("it to end, "+c.name, func() bool { return !task.Status().IsActive() })
 		ta.settle()
+	}
+}
+
+// The decisions of the pages read a tool of a project as the state says it, with the
+// refusal that the application decides itself: of a path, and of a name that vfox does
+// not take, which the phone leaves to the computer.
+func TestThePagesReadTheToolsOfTheStateAsTheyAre(t *testing.T) {
+	tool := state.ProjectTool{Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}}
+	want := pages.Tool{Sdk: "java", Required: "21", Current: "21.0.8", Plugin: true, Candidates: []string{"21.0.8-tem"}}
+	if got := pageTool(tool); !reflect.DeepEqual(got, want) {
+		t.Errorf("the pages read %+v as %+v, want %+v", tool, got, want)
+	}
+	for required, refused := range map[string]pages.Refusal{
+		"x?/../../../../Documents": pages.RefusedPath, "-x": pages.RefusedName, "22.21.0": "",
+	} {
+		if got := pageTool(state.ProjectTool{Sdk: "nodejs", Required: required}).Refused; got != refused {
+			t.Errorf("the pages read the refusal of nodejs %s as %q, want %q", required, got, refused)
+		}
+	}
+	project := pageProject(state.Project{Path: "/work/app", File: true, Tools: []state.ProjectTool{tool}})
+	if project.Path != "/work/app" || len(project.Tools) != 1 || !reflect.DeepEqual(project.Tools[0], want) {
+		t.Errorf("the pages read the project as %+v", project)
+	}
+}
+
+// The dialog that adds a tool follows what is installed: where the last version goes while it is open, as a task or
+// another device uninstalls it, it says that there is none, and offers nothing to confirm.
+func TestTheDialogThatAddsAToolSaysWhenNoVersionIsLeft(t *testing.T) {
+	runner := projectRunner()
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.button("Projects")
+	ta.addProject(projectFolder(t, ""))
+	ta.button("Add tool")
+	ta.mustText("Add a tool to my-app")
+	runner.On("list", core.ProcessOutput{}).On("current", core.ProcessOutput{})
+	ta.app.model().Installed.Load()
+	ta.until("the versions to go", func() bool {
+		installed, ok := ta.app.model().Installed.Value()
+		return ok && !ta.app.model().Installed.IsLoading() && len(installed) == 0
+	})
+	ta.settle()
+	ta.mustText(ta.app.T("projectsAddToolEmpty"))
+	if _, ok := ta.find(kit.RoleButton, "Use in project"); ok {
+		t.Errorf("there is still something to confirm: %q", ta.texts())
+	}
+}
+
+// Two projects of one name that use one version are two tags of that version.
+func TestTwoProjectsOfOneNameAreTwoTagsOfTheVersionThatTheyUse(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), windowWidth, 2000, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.button("Projects")
+	for range 2 {
+		ta.addProject(projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n"))
+	}
+	ta.app.showSdk("maven")
+	ta.until("the versions", func() bool { return ta.text(ta.app.T("versionInProject", "name", "my-app")) })
+	ta.settle()
+	count := 0
+	for _, text := range ta.texts() {
+		if text == ta.app.T("versionInProject", "name", "my-app") {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Errorf("%d tags of my-app: %q", count, ta.texts())
 	}
 }

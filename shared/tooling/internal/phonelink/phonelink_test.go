@@ -26,6 +26,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/loopback"
 )
 
 // fakeServer is the pairing server of the end-to-end build: a loopback server whose one-time
@@ -37,7 +39,8 @@ func fakeServer(t *testing.T, listenAfter int, setCookie bool) *httptest.Server 
 	var mu sync.Mutex
 	polls, used, links := 0, false, 0
 	mux := http.NewServeMux()
-	mux.HandleFunc("/auth/connect/tok", func(w http.ResponseWriter, r *http.Request) {
+	// Only a POST pairs, as at the application.
+	mux.HandleFunc("POST /auth/connect/tok", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		if used {
@@ -46,12 +49,12 @@ func fakeServer(t *testing.T, listenAfter int, setCookie bool) *httptest.Server 
 		}
 		used = true
 		if setCookie {
-			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "sess123", Path: "/", HttpOnly: true, Secure: true})
+			http.SetCookie(w, &http.Cookie{Name: loopback.CookieName, Value: "sess123", Path: "/", HttpOnly: true, Secure: true})
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("/api/web", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Cookie") != cookieName+"=sess123" {
+		if r.Header.Get("Cookie") != loopback.CookieName+"=sess123" {
 			http.Error(w, "Not paired.", http.StatusUnauthorized)
 			return
 		}
@@ -75,7 +78,7 @@ func fakeServer(t *testing.T, listenAfter int, setCookie bool) *httptest.Server 
 		}
 	})
 	mux.HandleFunc("/api/web/pairing", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Cookie") != cookieName+"=sess123" || r.Method != http.MethodPost {
+		if r.Header.Get("Cookie") != loopback.CookieName+"=sess123" || r.Method != http.MethodPost {
 			http.Error(w, "Not paired.", http.StatusUnauthorized)
 			return
 		}
@@ -169,23 +172,6 @@ func TestPairingLinkNamesNoToken(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "wrong-token") {
 		t.Errorf("the error names the token: %v", err)
-	}
-}
-
-func TestSplitLoopbackLink(t *testing.T) {
-	base, token, err := splitLoopbackLink("http://127.0.0.1:43123/auth/connect/abc")
-	if err != nil || base != "http://127.0.0.1:43123" || token != "abc" {
-		t.Fatalf("splitLoopbackLink = %q, %q, %v", base, token, err)
-	}
-	for _, link := range []string{
-		"https://127.0.0.1:43123/auth/connect/abc", // Not the plain loopback server of the build.
-		"http://10.0.2.2:43123/auth/connect/abc",   // Not the loopback interface.
-		"http://127.0.0.1:43123/app",
-		"",
-	} {
-		if _, _, err := splitLoopbackLink(link); err == nil {
-			t.Errorf("splitLoopbackLink(%q) succeeded", link)
-		}
 	}
 }
 

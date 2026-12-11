@@ -38,6 +38,7 @@
 package update
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -53,6 +54,10 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"unicode"
+
+	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
 // Repository is the GitHub repository releases are read from.
@@ -90,70 +95,13 @@ type Release struct {
 // Version strips the leading v of the tag: v0.2.0 becomes 0.2.0.
 func (r Release) Version() string { return strings.TrimPrefix(r.Tag, "v") }
 
-// NewerThan reports whether the release is newer than current, comparing
-// dot-separated numbers. A tag that is not a version never counts as newer.
+// NewerThan reports whether the release is newer than current: by the numbers
+// of their versions (core.CompareVersions), and a release is newer than a
+// pre-release of it, as 0.2.0 is newer than 0.2.0-rc.1 (core.ComparePrereleases).
+// A tag that is not a version never counts as newer.
 func (r Release) NewerThan(current string) bool {
-	return CompareVersions(r.Version(), current) > 0
-}
-
-// CompareVersions compares dot-separated versions with an optional leading
-// v: 0.2.0 is newer than 0.1.0, v0.2.0 equals 0.2.0. Non-numeric tails are
-// compared as text after the numbers, so 0.2.0-rc.1 is older than 0.2.0.
-func CompareVersions(a, b string) int {
-	pa, ta := splitVersion(a)
-	pb, tb := splitVersion(b)
-	for i := 0; i < len(pa) || i < len(pb); i++ {
-		var x, y int
-		if i < len(pa) {
-			x = pa[i]
-		}
-		if i < len(pb) {
-			y = pb[i]
-		}
-		if x != y {
-			if x < y {
-				return -1
-			}
-			return 1
-		}
-	}
-	// A tail such as -rc.1 marks a pre-release, older than the release.
-	if ta != "" && tb == "" {
-		return -1
-	}
-	if ta == "" && tb != "" {
-		return 1
-	}
-	return strings.Compare(ta, tb)
-}
-
-func splitVersion(version string) ([]int, string) {
-	version = strings.TrimSpace(strings.TrimPrefix(version, "v"))
-	var numbers []int
-	i := 0
-	for i < len(version) && (version[i] >= '0' && version[i] <= '9' || version[i] == '.' || version[i] == ' ' || version[i] == '_') {
-		i++
-	}
-	head, tail := version[:i], strings.TrimSpace(version[i:])
-	head = strings.ReplaceAll(strings.ReplaceAll(head, " ", "."), "_", ".")
-	for _, part := range strings.Split(head, ".") {
-		if part == "" {
-			continue
-		}
-		n := 0
-		for _, r := range part {
-			if r < '0' || r > '9' {
-				n = -1
-				break
-			}
-			n = n*10 + int(r-'0')
-		}
-		if n < 0 {
-			break
-		}
-		numbers = append(numbers, n)
-	}
-	return numbers, tail
+	version := r.Version()
+	return cmp.Or(core.CompareVersions(version, current), core.ComparePrereleases(version, current)) > 0
 }
 
 // MirrorURL prefixes rawURL with the mirror prefix, for example
@@ -169,6 +117,42 @@ func MirrorURL(prefix, rawURL string) string {
 		prefix += "/"
 	}
 	return prefix + rawURL
+}
+
+// HTTPSMirror is the mirror prefix as what no digest checks may go through it: the
+// install script of vfox, which is piped into bash as it is, and the online directory of
+// the profiles, whose files are checked against an index that comes the same way. That
+// is an https address without a space or a control character, its scheme written as
+// https whatever case it was given in (a scheme has none, RFC 3986), and "" for anything
+// else: an http address, whose answers anyone on the path can change, an address of
+// another scheme or of none, or no mirror. MirrorURL leaves an address as it is for "",
+// so what is not checked then comes from its origin, over https. What GitHub publishes a
+// digest for goes through any mirror instead (Download), since the digest that the API of
+// GitHub gives over https decides whether it is kept.
+func HTTPSMirror(prefix string) string {
+	prefix = strings.TrimSpace(prefix)
+	scheme, rest, found := strings.Cut(prefix, "://")
+	if !found || !strings.EqualFold(scheme, "https") || rest == "" ||
+		strings.ContainsFunc(prefix, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return ""
+	}
+	return "https://" + rest
+}
+
+// ValidMirror reports whether prefix is one that can be saved as the mirror of the
+// downloads from GitHub: no mirror, or an http or https address with a host and without a
+// space or a control character, which MirrorURL can put in front of an address of GitHub.
+// Which of these also serve what no digest checks is for HTTPSMirror to say.
+func ValidMirror(prefix string) bool {
+	prefix = strings.TrimSpace(prefix)
+	if prefix == "" {
+		return true
+	}
+	if strings.ContainsFunc(prefix, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return false
+	}
+	address, err := url.Parse(prefix)
+	return err == nil && (address.Scheme == "http" || address.Scheme == "https") && address.Hostname() != ""
 }
 
 // Check asks the GitHub API for the newest release. apiURL defaults to
@@ -355,6 +339,13 @@ func PlatformAsset(release Release, goos, goarch string, installation Installati
 // errNoDigest refuses a file that GitHub publishes no usable sha256 for.
 var errNoDigest = errors.New("the release publishes no sha256 digest for this file, so the file is not downloaded")
 
+// maxDownload is the most bytes that a download takes, whatever the release says
+// of the size of its file: the packages of a release are some tens of megabytes
+// (the bundle of Windows, which holds two programs, the largest of them), so a
+// gigabyte is far above any file and still a size that a disk has to spare. It is a
+// variable so that a test can lower it.
+var maxDownload int64 = 1 << 30
+
 // Download fetches the asset into a new folder of directory (the temporary
 // directory when it is empty), under the name that the asset has, and returns the
 // path of the file. The name matters: apt takes no file that does not end in
@@ -363,11 +354,14 @@ var errNoDigest = errors.New("the release publishes no sha256 digest for this fi
 // the file between the check and the installation. The bytes are written to a
 // partial file first, which becomes the file of the asset only when it matches the
 // digest GitHub publishes for it: a mirror is trusted with the transfer, never
-// with the bytes. A mirror that fails, or serves bytes that do not match, is
-// followed by the direct download, and a download that does not match is removed
-// with its folder. An asset without a digest is not downloaded at all. Progress
-// reports the fraction downloaded when the size is known, -1 otherwise; it may be
-// nil.
+// with the bytes. A transfer is cut as soon as it is more than the file can be:
+// the size that the release gives the asset, else maxDownload, and a server that
+// announces more is not read at all, so that a mirror that does not stop does not
+// fill the disk before the digest is compared. A mirror that fails, sends more or
+// serves bytes that do not match is followed by the direct download, and a download
+// that does not match is removed with its folder. An asset without a digest is not
+// downloaded at all. Progress reports the fraction downloaded when the size is
+// known, -1 otherwise; it may be nil.
 func Download(ctx context.Context, client *http.Client, asset Asset, mirrorPrefix, directory string, progress func(float64)) (string, error) {
 	if client == nil {
 		client = http.DefaultClient
@@ -377,15 +371,21 @@ func Download(ctx context.Context, client *http.Client, asset Asset, mirrorPrefi
 		return "", err
 	}
 	name := fileName(asset)
+	// The size is the release's word, which the digest backs; where it gives none
+	// (or one that is not a size), the file is held to what a download may be.
+	limit := maxDownload
+	if asset.Size > 0 && asset.Size < limit {
+		limit = asset.Size
+	}
 	// The mirror is tried first when one is configured, and direct otherwise.
 	// MirrorURL returns the address unchanged without a prefix, so the prefix is
 	// checked here: a direct download is never requested twice.
 	if strings.TrimSpace(mirrorPrefix) != "" {
-		if file, err := downloadOne(ctx, client, MirrorURL(mirrorPrefix, asset.URL), name, directory, want, progress); err == nil {
+		if file, err := downloadOne(ctx, client, MirrorURL(mirrorPrefix, asset.URL), name, directory, want, limit, progress); err == nil {
 			return file, nil
 		}
 	}
-	return downloadOne(ctx, client, asset.URL, name, directory, want, progress)
+	return downloadOne(ctx, client, asset.URL, name, directory, want, limit, progress)
 }
 
 // fileName is the name that a downloaded asset keeps: the one that the release
@@ -417,9 +417,15 @@ func parseDigest(digest string) (string, error) {
 	return strings.ToLower(hexPart), nil
 }
 
+// errTooLong refuses a download that is larger than its file can be.
+var errTooLong = errors.New("the download is larger than the file can be")
+
 // downloadOne downloads url into a new folder of directory, hashing the bytes as
-// they are written, and keeps the file, as name, only when its sha256 is want.
-func downloadOne(ctx context.Context, client *http.Client, address, name, directory, want string, progress func(float64)) (string, error) {
+// they are written, and keeps the file, as name, only when its sha256 is want. The
+// file has no more than limit bytes: a server that announces more is not read, and
+// one that sends more is cut off at the first byte past the limit, with nothing of
+// the download left behind.
+func downloadOne(ctx context.Context, client *http.Client, address, name, directory, want string, limit int64, progress func(float64)) (string, error) {
 	if strings.TrimSpace(address) == "" {
 		return "", fmt.Errorf("empty download url")
 	}
@@ -441,6 +447,9 @@ func downloadOne(ctx context.Context, client *http.Client, address, name, direct
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return "", fmt.Errorf("download: %s", response.Status)
 	}
+	if response.ContentLength > limit {
+		return "", fmt.Errorf("%w: the server announces %d bytes and the file has %d at most", errTooLong, response.ContentLength, limit)
+	}
 	folder, err := os.MkdirTemp(directory, "vfox-plus-update-")
 	if err != nil {
 		return "", err
@@ -451,21 +460,29 @@ func downloadOne(ctx context.Context, client *http.Client, address, name, direct
 			_ = os.RemoveAll(folder)
 		}
 	}()
-	partial := filepath.Join(folder, name+".part")
-	file, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // A new file in the folder that was just made, under the name of the asset.
+	// What is on its way is a partial file, which has the name of the asset only once it
+	// matches.
+	final := filepath.Join(folder, name)
+	file, err := atomicfile.Create(final, atomicfile.Options{})
 	if err != nil {
 		return "", err
 	}
+	defer file.Discard()
 	digest := sha256.New()
 	writer := io.MultiWriter(file, digest)
 	total := response.ContentLength
 	var done int64
 	buffer := make([]byte, 128*1024)
+	// One byte more than the file can have, to tell a file that is too long from one that
+	// is exactly as long as it can be.
+	body := io.LimitReader(response.Body, limit+1)
 	_, err = func() (int64, error) {
-		defer func() { _ = file.Close() }()
 		for {
-			n, readErr := response.Body.Read(buffer)
+			n, readErr := body.Read(buffer)
 			if n > 0 {
+				if done+int64(n) > limit {
+					return done, fmt.Errorf("%w: more than %d bytes arrived", errTooLong, limit)
+				}
 				if _, writeErr := writer.Write(buffer[:n]); writeErr != nil {
 					return done, writeErr
 				}
@@ -493,8 +510,7 @@ func downloadOne(ctx context.Context, client *http.Client, address, name, direct
 		return "", fmt.Errorf("the download does not match the sha256 GitHub publishes: got %s, want %s", got, want)
 	}
 	// Only what matches has the name of the asset.
-	final := filepath.Join(folder, name)
-	if err := os.Rename(partial, final); err != nil {
+	if err := file.Commit(); err != nil {
 		return "", err
 	}
 	kept = true

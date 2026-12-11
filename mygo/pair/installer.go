@@ -68,6 +68,9 @@ type PackageCommandDTO struct {
 	// Mirrored reports that the script and what it downloads come through the update
 	// mirror of the settings.
 	Mirrored bool `json:"mirrored,omitempty"`
+	// MirrorLeftOut reports that the settings have an update mirror that the script
+	// does not go through, as it is not an https address: the script comes from GitHub.
+	MirrorLeftOut bool `json:"mirrorLeftOut,omitempty"`
 }
 
 func installerDTO(model *state.EnvModel) InstallerDTO {
@@ -80,7 +83,7 @@ func installerDTO(model *state.EnvModel) InstallerDTO {
 		for _, command := range plan.Commands {
 			dto.Plan.Commands = append(dto.Plan.Commands, PackageCommandDTO{
 				ID: command.ID, Manager: command.Manager, Script: command.Script, Administrator: command.Administrator,
-				Unsigned: command.Unsigned, Mirrored: command.Mirrored,
+				Unsigned: command.Unsigned, Mirrored: command.Mirrored, MirrorLeftOut: command.MirrorLeftOut,
 			})
 		}
 	}

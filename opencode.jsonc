@@ -16,14 +16,68 @@
 //
 // A user can deny the commands that publish work for every project, in
 // ~/.config/opencode/opencode.json. OpenCode applies the rules of a project after those of the
-// user, and the last rule that matches wins (https://opencode.ai/v2/docs/permissions/), so the
+// user, and the last rule that matches wins (https://opencode.ai/docs/permissions/), so the
 // rules below let the agent push its branch, open the pull request and comment on it here.
 // Merging is not among them: `gh pr merge` stays with the user's own rules.
+//
+// A push that does more than send a branch is refused, whatever the rules of the user say: one
+// that forces, one that deletes, one that reaches main, and one that sends tags (a tag v* starts
+// the release). OpenCode matches a rule against the command as it is typed, with * for any
+// characters and ? for one, so a push is refused when its words are quoted or computed, which
+// the rules cannot read. A long option is refused by the letters that git takes for it: git
+// takes --de for --delete and --m for --mirror. Patterns do not know every way to write a
+// command, and OpenCode says so, and main has no rule set on GitHub that would refuse what
+// they let through (docs/en/dev/repository-settings.md). shared/tooling/internal/release/opencode_test.go
+// holds the rules to the commands that they allow and refuse.
 {
   "$schema": "https://opencode.ai/config.json",
   "permissions": [
     { "action": "shell", "resource": "git push *", "effect": "allow" },
     { "action": "shell", "resource": "gh pr create *", "effect": "allow" },
-    { "action": "shell", "resource": "gh pr comment *", "effect": "allow" }
+    { "action": "shell", "resource": "gh pr comment *", "effect": "allow" },
+
+    // A quoted or a computed word.
+    { "action": "shell", "resource": "git push*\"*", "effect": "deny" },
+    { "action": "shell", "resource": "git push*'*", "effect": "deny" },
+    { "action": "shell", "resource": "git push*$*", "effect": "deny" },
+    { "action": "shell", "resource": "git push*`*", "effect": "deny" },
+
+    // Force: --force, --force-with-lease and --force-if-includes, -f alone or in a group of up
+    // to three short options, and a refspec that begins with +.
+    { "action": "shell", "resource": "git push* --force*", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -f *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -?f *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -f? *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -??f *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -?f? *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -f?? *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* +*", "effect": "deny" },
+
+    // Delete: --delete, -d alone or in such a group, a refspec without a source, --prune and
+    // --mirror.
+    { "action": "shell", "resource": "git push* --de*", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -d *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -?d *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -d? *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -??d *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -?d? *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* -d?? *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* :*", "effect": "deny" },
+    { "action": "shell", "resource": "git push* --pru*", "effect": "deny" },
+    { "action": "shell", "resource": "git push* --m*", "effect": "deny" },
+
+    // Main: main, HEAD:main, HEAD:refs/heads/main, and every branch at once (--all, --branches).
+    { "action": "shell", "resource": "git push* main *", "effect": "deny" },
+    { "action": "shell", "resource": "git push*:main *", "effect": "deny" },
+    { "action": "shell", "resource": "git push*heads/main *", "effect": "deny" },
+    { "action": "shell", "resource": "git push* --al*", "effect": "deny" },
+    { "action": "shell", "resource": "git push* --b*", "effect": "deny" },
+
+    // Tags: --tags, --follow-tags, refs/tags/..., and a tag such as v1.2.3.
+    { "action": "shell", "resource": "git push* --ta*", "effect": "deny" },
+    { "action": "shell", "resource": "git push* --fol*", "effect": "deny" },
+    { "action": "shell", "resource": "git push*tags/*", "effect": "deny" },
+    { "action": "shell", "resource": "git push* v?.*", "effect": "deny" },
+    { "action": "shell", "resource": "git push* v??.*", "effect": "deny" }
   ]
 }

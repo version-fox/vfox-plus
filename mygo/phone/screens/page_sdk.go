@@ -15,13 +15,12 @@
 package screens
 
 import (
-	"strconv"
-	"strings"
+	"reflect"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -32,6 +31,21 @@ const (
 	sdkTabOptions  = "options"
 )
 
+// sdkData is what the parts of the page of an SDK read, each a function that a binding
+// follows: the environments, the inventory and the profile of the plugin.
+type sdkData struct {
+	name      string
+	view      func() environmentView
+	inventory func() app.Resource[remote.Inventory]
+	profile   func() app.Resource[*remote.Profile]
+}
+
+// installed is the plugin of the page among those installed, which a binding follows.
+func (d sdkData) installed() (remote.InstalledSdk, bool) {
+	inv, _ := d.inventory().Value()
+	return sdkFindInstalled(inv.Installed.Value, d.name)
+}
+
 // sdkPage is the page of an SDK: its header, the button that adds a version, and the
 // versions that are installed, or, in a second tab, the options of the plugin, which
 // only a plugin with a profile has. This file holds the page, its header and the
@@ -40,23 +54,36 @@ const (
 // page_sdk_detect.go. The name and the way back are the bar of the page (pageScreen
 // in pages.go).
 func (r *Root) sdkPage(k kit.Ctx, page app.Page) {
-	column := ui.Column(k.Context).Fill()
-	tab := ui.Local(column, "sdkTab", func() string { return sdkTabVersions })
-	column.Children(func() {
-		profile := r.service.Profile(page.Name)
-		options := sdkHasOptions(profile)
-		if *tab == sdkTabOptions && !options {
-			*tab = sdkTabVersions
+	data := sdkData{
+		name: page.Name, view: r.environments(k), inventory: r.src.inventory.use(k, one{}).Get,
+		profile: r.src.profile.use(k, page.Name).Get,
+	}
+	tab := ui.NewSignal(sdkTabVersions)
+	options := func() bool { return sdkHasOptions(data.profile()) }
+	// The options tab goes back to the versions as the plugin has options no longer.
+	ui.Watch(options, func(on, _ bool) {
+		if !on {
+			tab.Set(sdkTabVersions)
 		}
-		r.sdkHeader(k, page.Name)
-		r.sdkAddButton(k, page.Name, profile)
-		r.sdkTabs(k, page.Name, tab, options)
-		ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-			if *tab == sdkTabOptions {
-				r.sdkOptionsTab(k, page.Name, profile)
-				return
-			}
-			r.sdkVersionsTab(k, page.Name, profile)
+	})
+	shown := func() string {
+		if !options() {
+			return sdkTabVersions
+		}
+		return tab.Get()
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		r.sdkHeader(k, data)
+		r.sdkAddButton(k, data)
+		r.sdkTabs(k, data, tab, options)
+		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+			ui.DynamicOn(shown, func(shown string) {
+				if shown == sdkTabOptions {
+					r.sdkOptionsTab(k, data)
+					return
+				}
+				r.sdkVersionsTab(k, data)
+			})
 		})
 	})
 }
@@ -72,97 +99,134 @@ func sdkHasOptions(profile app.Resource[*remote.Profile]) bool {
 	return profile.Err() != nil
 }
 
+// The states of what the header of the page of an SDK says of the version in use.
+const (
+	headerWaiting = iota
+	headerInUse
+	headerNone
+)
+
 // sdkHeader is the top of the page: the version in use, the description of the
 // plugin, the button that updates the plugin, its homepage when it has one, and the
 // menu, which holds the homepage and the removal of the plugin. The menu's removal
 // asks first.
-func (r *Root) sdkHeader(k kit.Ctx, name string) {
+func (r *Root) sdkHeader(k kit.Ctx, data sdkData) {
 	cs := k.Colors()
-	info, _ := r.service.Info(name).Value()
-	inv, loaded := r.service.Inventory().Value()
-	sdk, installed := sdkFindInstalled(inv.Installed.Value, name)
-	services := k.Services()
-	homepage := info.Homepage
-	openHomepage := func() { r.sdkOpenLink(services, homepage) }
-	var menu []kit.MenuItem
-	if homepage != "" {
-		menu = append(menu, kit.MenuItem{Label: i18n.Text("homepageOpen"), Icon: "openInNew", OnClick: openHomepage})
+	name := data.name
+	info := r.src.info.use(k, name)
+	about := info.SelectFunc(func(res *app.Resource[remote.PluginInfo]) remote.PluginInfo {
+		value, _ := res.Value()
+		return value
+	}, func(a, b remote.PluginInfo) bool { return reflect.DeepEqual(a, b) })
+	homepage := func() string { return about.Get().Homepage }
+	c := ui.Current()
+	openHomepage := func() { r.sdkOpenLink(c, ui.Untrack(homepage)) }
+	using := func() int {
+		if _, loaded := data.inventory().Value(); !loaded {
+			return headerWaiting
+		}
+		if sdk, installed := data.installed(); installed && sdk.HasCurrent {
+			return headerInUse
+		}
+		return headerNone
 	}
-	menu = append(menu, kit.MenuItem{
-		Label:   i18n.Text("remove"),
-		Icon:    "removePlugin",
-		Danger:  true,
-		OnClick: func() { r.sdkConfirmRemove(name) },
-	})
-	ui.Column(k.Context).Padding(12, 16, 0, 16).Gap(8).Children(func() {
+	ui.Column().Style(s.Padding(12, 16, 0, 16), s.Gap(8)).Children(func() {
 		headerRow(k, func() {
 			sdkAvatar(k, name, 44)
 			headerText(k, "", func() {
-				ui.Row(k.Context).Gap(8).GapY(4).Wrap().AlignItems(ui.Center).Children(func() {
-					switch {
-					case !loaded:
-					case installed && sdk.HasCurrent:
-						kit.Label(k, i18n.Text("active"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
-						kit.Tag(k, kit.TagSpec{Label: sdk.Current, Emphasized: true})
-					default:
-						kit.Label(k, i18n.Text("activeEmpty"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
-					}
+				ui.Row().Style(s.Gap(8), s.GapY(4), s.Wrap(true), s.Align(s.Center)).Children(func() {
+					ui.DynamicOn(using, func(using int) {
+						switch using {
+						case headerInUse:
+							kit.Label(k, msg("phoneInUse"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
+							kit.Tag(k, func() kit.TagSpec {
+								sdk, _ := data.installed()
+								return kit.TagSpec{Label: sdk.Current, Emphasized: true}
+							})
+						case headerNone:
+							kit.Label(k, msg("homeActiveEmpty"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+						}
+					})
 				})
 			})
 			headerActions(k, func() {
-				kit.IconButton(k, kit.IconButtonSpec{
-					ID:      "sdkUpdate",
-					Icon:    "update",
-					Tooltip: i18n.Text("update"),
-					OnClick: func() { r.runTask(remote.TaskRequest{Operation: remote.RequestUpdate, Sdk: name}) },
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					return kit.IconButtonSpec{
+						ID:      "sdkUpdate",
+						Icon:    "update",
+						Tooltip: tr("phoneUpdate"),
+						OnClick: func() { r.runTask(remote.TaskRequest{Operation: remote.RequestUpdate, Sdk: name}) },
+					}
 				})
-				if homepage != "" {
-					kit.IconButton(k, kit.IconButtonSpec{
-						ID:      "sdkHomepage",
-						Icon:    "openInNew",
-						Tooltip: i18n.Text("homepage"),
-						OnClick: openHomepage,
+				ui.Show(func() bool { return homepage() != "" }, func() {
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						return kit.IconButtonSpec{
+							ID:      "sdkHomepage",
+							Icon:    "openInNew",
+							Tooltip: tr("phoneHomepage"),
+							OnClick: openHomepage,
+						}
 					})
-				}
-				kit.IconButton(k, kit.IconButtonSpec{
-					ID:      "sdkMenu",
-					Icon:    "more",
-					Tooltip: i18n.Text("actions"),
-					Menu:    menu,
+				})
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					var menu []kit.MenuItem
+					if homepage() != "" {
+						menu = append(menu, kit.MenuItem{Label: tr("phoneHomepage"), Icon: "openInNew", OnClick: openHomepage})
+					}
+					menu = append(menu, kit.MenuItem{
+						Label:   tr("phoneSdkRemove"),
+						Icon:    "removePlugin",
+						Danger:  true,
+						OnClick: func() { r.sdkConfirmRemove(name) },
+					})
+					return kit.IconButtonSpec{
+						ID:      "sdkMenu",
+						Icon:    "more",
+						Tooltip: tr("phoneActions"),
+						Menu:    menu,
+					}
 				})
 			})
 		})
-		if info.Description != "" {
-			kit.Label(k, info.Description, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Lines(3), kit.Breakable())
-		}
+		description := func() string { return about.Get().Description }
+		ui.Show(func() bool { return description() != "" }, func() {
+			kit.Label(k, description, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Lines(3), kit.Breakable())
+		})
 	})
 }
 
 // sdkAddButton is the main action of the page, adding a version: it opens the versions
 // that can be downloaded, and its menu offers that, linking an SDK that is on the
 // computer already, and installing a version by its name.
-func (r *Root) sdkAddButton(k kit.Ctx, name string, profile app.Resource[*remote.Profile]) {
+func (r *Root) sdkAddButton(k kit.Ctx, data sdkData) {
 	env := k.Env
-	value, loaded := profile.Value()
-	if loaded && !r.canDetect(value) {
-		// Linking an SDK that is on the computer lists the installs that the computer
-		// finds besides those of vfox, which are read for the menu to open with.
-		r.service.System()
-	}
+	name := data.name
+	// Linking an SDK that is on the computer lists the installs that the computer
+	// finds besides those of vfox, which are read for the menu to open with, for a
+	// plugin that cannot look itself.
+	r.src.system.followIf(k, func() (one, bool) {
+		value, loaded := data.profile().Value()
+		return one{}, loaded && !canDetectIn(data.view(), value)
+	})
 	download := func() { r.openDownload(name) }
-	ui.Row(k.Context).Padding(8, 16, 4, 16).Children(func() {
-		kit.SplitButton(k, kit.SplitButtonSpec{
-			ID:          "addVersion",
-			Label:       i18n.Text("addVersion"),
-			Icon:        "add",
-			Filled:      true,
-			OnClick:     download,
-			MenuTooltip: i18n.Text("moreWays"),
-			Items: []kit.MenuItem{
-				{Label: i18n.Text("downloadVersion"), Icon: "install", OnClick: download},
-				{Label: i18n.Text("linkOne"), Icon: "link", OnClick: func() { r.openLinkDialog(name) }},
-				{Label: i18n.Text("installByName"), Icon: "terminal", OnClick: func() { r.availOpenInstallName(env, name, value, "") }},
-			},
+	ui.Row().Style(s.Padding(8, 16, 4, 16)).Children(func() {
+		kit.SplitButton(k, func() kit.SplitButtonSpec {
+			return kit.SplitButtonSpec{
+				ID:          "addVersion",
+				Label:       tr("toolchainAddVersion"),
+				Icon:        "add",
+				Filled:      true,
+				OnClick:     download,
+				MenuTooltip: tr("availableMoreWays"),
+				Items: []kit.MenuItem{
+					{Label: tr("toolchainDownload"), Icon: "install", OnClick: download},
+					{Label: tr("toolchainLinkExisting"), Icon: "link", OnClick: func() { r.openLinkDialog(name) }},
+					{Label: tr("availableInstallByName"), Icon: "terminal", OnClick: func() {
+						value, _ := data.profile().Value()
+						r.availOpenInstallName(env, name, value, "")
+					}},
+				},
+			}
 		})
 	})
 }
@@ -176,30 +240,36 @@ func (r *Root) openDownload(name string) {
 // sdkTabs is the choice of the tab. The tab of the versions counts those that are
 // installed, once the computer has answered; the options tab is there when the plugin
 // has options. A plugin without options has no choice, and its versions have a title.
-func (r *Root) sdkTabs(k kit.Ctx, name string, tab *string, options bool) {
-	label := i18n.Text("versionsN")
-	if inv, loaded := r.service.Inventory().Value(); loaded {
-		sdk, _ := sdkFindInstalled(inv.Installed.Value, name)
-		label = strings.ReplaceAll(i18n.Text("versionsTab"), "{n}", strconv.Itoa(len(sdk.Versions)))
+func (r *Root) sdkTabs(k kit.Ctx, data sdkData, tab *ui.Signal[string], options func() bool) {
+	label := func() string {
+		if _, loaded := data.inventory().Value(); loaded {
+			sdk, _ := data.installed()
+			return tr("sdkTabVersions", "count", len(sdk.Versions))
+		}
+		return tr("phoneVersionsTab")
 	}
-	if !options {
-		ui.Column(k.Context).Padding(0, 16, 0, 16).Children(func() {
-			kit.GroupHeader(k, label, nil)
-		})
-		return
-	}
-	width, _ := k.Size()
-	ui.Row(k.Context).Padding(4, 16, 8, 16).Children(func() {
-		kit.ButtonGroup(k, kit.ButtonGroupSpec{
-			ID: "sdkTabs",
-			Segments: []kit.Segment{
-				{Value: sdkTabVersions, Label: label, Icon: "storage"},
-				{Value: sdkTabOptions, Label: i18n.Text("optionsTab"), Icon: "options"},
-			},
-			Selected: *tab,
-			OnSelect: func(value string) { *tab = value },
-			MaxWidth: width - 32,
-			Collapse: true,
+	size := ui.Current().Size()
+	ui.DynamicOn(options, func(options bool) {
+		if !options {
+			ui.Column().Style(s.Padding(0, 16, 0, 16)).Children(func() {
+				kit.GroupHeader(k, label, nil)
+			})
+			return
+		}
+		ui.Row().Style(s.Padding(4, 16, 8, 16)).Children(func() {
+			kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+				return kit.ButtonGroupSpec{
+					ID: "sdkTabs",
+					Segments: []kit.Segment{
+						{Value: sdkTabVersions, Label: label(), Icon: "storage"},
+						{Value: sdkTabOptions, Label: tr("sdkTabOptions"), Icon: "options"},
+					},
+					Selected: tab.Get(),
+					OnSelect: tab.Set,
+					MaxWidth: size.Get().Width - 32,
+					Collapse: true,
+				}
+			})
 		})
 	})
 }

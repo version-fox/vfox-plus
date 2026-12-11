@@ -18,5 +18,11 @@ package gnomesession
 
 import "errors"
 
-// Run implements `gnome-session`, which needs Linux: GNOME Shell does not run anywhere else.
-func Run([]string) error { return errors.New("gnome-session runs on Linux") }
+// Run implements `gnome-session`, which needs Linux: GNOME Shell does not run anywhere else. Its arguments are read
+// all the same, so that a request for help is answered on every system.
+func Run(args []string) error {
+	if _, err := parseArgs(args); err != nil {
+		return err
+	}
+	return errors.New("gnome-session runs on Linux")
+}

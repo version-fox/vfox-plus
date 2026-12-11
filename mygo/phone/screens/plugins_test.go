@@ -74,7 +74,7 @@ func TestTheRegistryListsItsPluginsWithTheirSourcesAndMarks(t *testing.T) {
 	f := availNewComputer(t)
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 	for _, want := range []string{"Plugins", "Add from source", "All", "Official", "Community", "version-fox/vfox-go", "example.com/rust", "zig", "Open", "Add"} {
 		if !hasText(tt, want) {
@@ -93,13 +93,13 @@ func TestTheRegistryListsItsPluginsWithTheirSourcesAndMarks(t *testing.T) {
 	availShot(t, tt, "plugins-page")
 }
 
-// TestTheSystemsBackClosesTheDialogAndLeavesThePage is what the key of Android sends, Escape and then Back, with a dialog open on a
-// page: the dialog closes, and the page stays, as the dialog took the back that was meant for it. The next back leaves the page.
+// TestTheSystemsBackClosesTheDialogAndLeavesThePage is the back of Android with a dialog open on a page: the dialog closes, and
+// the page stays, as the dialog took the back that was meant for it. The next back leaves the page.
 func TestTheSystemsBackClosesTheDialogAndLeavesThePage(t *testing.T) {
 	f := availNewComputer(t)
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 	if err := tt.Click("Add from source"); err != nil {
 		t.Fatalf("Click(Add from source): %v", err)
@@ -108,8 +108,7 @@ func TestTheSystemsBackClosesTheDialogAndLeavesThePage(t *testing.T) {
 	if !hasText(tt, "Add a plugin") {
 		t.Fatalf("the dialog is not open; the frame shows %q", tt.Texts())
 	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Key(0, ui.KeyBack)
+	systemBack(root, tt)
 	settle(tt)
 	if hasText(tt, "Add a plugin") {
 		t.Errorf("the dialog is still open after the back; the frame shows %q", tt.Texts())
@@ -130,7 +129,7 @@ func TestThePluginSearchMatchesNamesAndHomepages(t *testing.T) {
 	f := availNewComputer(t)
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 
 	if err := tt.Click("Search plugins…"); err != nil {
@@ -156,7 +155,7 @@ func TestThePluginFilterKeepsTheOfficialOrTheCommunityPlugins(t *testing.T) {
 	f := availNewComputer(t)
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 
 	if err := tt.Click("Official"); err != nil {
@@ -180,7 +179,7 @@ func TestAddingAPluginFromTheRegistryStartsAddAndStays(t *testing.T) {
 	f := availNewComputer(t)
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 
 	if err := tt.Click("Add"); err != nil {
@@ -197,7 +196,7 @@ func TestAnInstalledPluginOpensItsSDK(t *testing.T) {
 	f := availNewComputer(t)
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 
 	if err := tt.Click("Open"); err != nil {
@@ -214,7 +213,7 @@ func TestAddFromSourceSendsTheAddressAndTheAlias(t *testing.T) {
 	f := availNewComputer(t)
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 
 	if err := tt.Click("Add from source"); err != nil {
@@ -277,7 +276,7 @@ func TestChoosingAFileUploadsItWithTheAlias(t *testing.T) {
 	root := availRoot(t, f)
 	path := pluginFile(t, "demo.lua", "-- a plugin\n")
 	pickerThatChooses(root, path, nil)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 	pluginOpenAddDialog(t, tt)
 
@@ -318,7 +317,7 @@ func TestAFileChosenWhileTheAppWasAwayIsUploaded(t *testing.T) {
 		root.Service().Resume()
 		return path, nil
 	}
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 	pluginOpenAddDialog(t, tt)
 	if err := tt.Click("Choose a file"); err != nil {
@@ -334,7 +333,7 @@ func TestGoingBackFromThePickerAddsNothing(t *testing.T) {
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
 	shown := pickerThatChooses(root, "", nil)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 	pluginOpenAddDialog(t, tt)
 
@@ -368,7 +367,7 @@ func TestAFileThatIsNotAPluginIsRefusedAtOnce(t *testing.T) {
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
 	pickerThatChooses(root, pluginFile(t, "notes.txt", "not a plugin"), nil)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 	pluginOpenAddDialog(t, tt)
 
@@ -388,7 +387,7 @@ func TestAPickerThatFailsSaysSo(t *testing.T) {
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
 	pickerThatChooses(root, "", errors.New("the system picker failed"))
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 	pluginOpenAddDialog(t, tt)
 
@@ -423,7 +422,7 @@ func TestThePickersCopyIsRemovedAfterTheUpload(t *testing.T) {
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
 	pickerThatChooses(root, path, nil)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 	pluginOpenAddDialog(t, tt)
 
@@ -493,7 +492,7 @@ func TestAddFromSourceNeedsASource(t *testing.T) {
 	f := availNewComputer(t)
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 
 	if err := tt.Click("Add from source"); err != nil {
@@ -511,7 +510,7 @@ func TestAHomepageThatIsNotAWebAddressIsNotOpened(t *testing.T) {
 	f := availNewComputer(t)
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 
 	if err := tt.Click("Search plugins…"); err != nil {
@@ -532,7 +531,7 @@ func TestAWebHomepageIsOpenedInTheBrowser(t *testing.T) {
 	f := availNewComputer(t)
 	f.inventory = pluginRegistry()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
 
 	if err := tt.Click("Search plugins…"); err != nil {
@@ -555,7 +554,7 @@ func TestTheRegistryShowsItsLoadingUntilTheComputerAnswers(t *testing.T) {
 	f.inventory = pluginRegistry()
 	release := f.holdReads(t)
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.App().Push(app.Page{Kind: app.PagePlugins})
 	settle(tt)
 	if !hasText(tt, "Loading…") {
@@ -572,7 +571,7 @@ func TestAFailedRegistryShowsItsErrorAndARetry(t *testing.T) {
 		Registry: remote.Section[[]remote.AvailablePlugin]{Error: "the registry is offline"},
 	}
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.App().Push(app.Page{Kind: app.PagePlugins})
 	settle(tt)
 	availWaitText(t, tt, "Request failed.")
@@ -590,14 +589,14 @@ func TestTheRegistryShowsItsFirstPluginsAndAddsMore(t *testing.T) {
 	}
 	f.inventory = remote.Inventory{Registry: remote.Section[[]remote.AvailablePlugin]{Value: plugins}}
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.App().Push(app.Page{Kind: app.PagePlugins})
 	settle(tt)
 	availWaitText(t, tt, "plugin-000")
 	if !hasText(tt, "Show 50 more") || hasText(tt, "plugin-200") {
 		t.Fatalf("the registry does not show its first 200 plugins with a button for the rest")
 	}
-	tt.Scroll(240, 500, 0, 40000)
+	tt.Scroll(ui.Point{X: 240, Y: 500}, 0, 40000)
 	tt.Frame()
 	if err := tt.Click("Show 50 more"); err != nil {
 		t.Fatalf("Click(show more): %v", err)
@@ -609,7 +608,7 @@ func TestAnEmptyRegistrySaysNoPluginMatches(t *testing.T) {
 	f := availNewComputer(t)
 	f.inventory = remote.Inventory{Registry: remote.Section[[]remote.AvailablePlugin]{Value: []remote.AvailablePlugin{}}}
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	root.App().Push(app.Page{Kind: app.PagePlugins})
 	settle(tt)
 	availWaitText(t, tt, "No plugins match.")

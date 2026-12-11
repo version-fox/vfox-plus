@@ -48,6 +48,10 @@ var texts = map[language]map[string]string{
 		"introCertTitle": "Compare the certificate",
 		"introCertBody":  "The gateway makes a certificate for itself, so your browser warns about it. Before you go on, compare this fingerprint with the one in the log.",
 
+		"connectTitle":  "Pair this browser?",
+		"connectLead":   "This link pairs the browser that you are using with the gateway of vfox+, which then shows the web interface of vfox+ here. It works once and expires after five minutes.",
+		"connectButton": "Pair this browser",
+
 		"unpairedTitle": "Pair the gateway with a vfox+",
 		"unpairedLead":  "The gateway is not paired with a vfox+ yet.",
 		"endedTitle":    "The session has ended",
@@ -61,6 +65,20 @@ var texts = map[language]map[string]string{
 		"forgetButton":  "Forget…",
 		"linkLabel":     "Pairing link of vfox+",
 		"linkHint":      "On the computer that runs vfox+: Settings → Other devices (allow them), then Pair a phone → Show code → Copy link. The link works once and expires after five minutes.",
+
+		"browsersTitle":  "Paired browsers",
+		"browserUnnamed": "Browser",
+		"browserThis":    "This browser",
+		"browserSeen":    "Paired {paired} · last seen {seen}",
+		"browserFrom":    "From {address}",
+		"revoke":         "Revoke",
+		"signOut":        "Sign out",
+		"browsersNote":   "Revoking a browser ends its session at once, and the sessions of the browsers that were paired with a link that it made. Signing out does the same for this browser. Either needs a new link to be paired again.",
+		"agoNow":         "just now",
+		"agoMinute":      "a minute ago",
+		"agoMinutes":     "{n} minutes ago",
+		"agoHour":        "an hour ago",
+		"agoHours":       "{n} hours ago",
 
 		"trustTitle":   "Trust this vfox+?",
 		"trustLead":    "The certificate of vfox+ at <code>{address}</code> is not signed by an authority, as the one that vfox+ makes for itself is not. Before the gateway trusts it, compare its fingerprint with the one in the settings of vfox+ (Settings → Other devices → Certificate).",
@@ -138,6 +156,10 @@ var texts = map[language]map[string]string{
 		"introCertTitle": "核对证书",
 		"introCertBody":  "网关用的是自己生成的证书，所以浏览器会给出警告。继续之前，请先把下面的指纹与日志里的核对。",
 
+		"connectTitle":  "配对此浏览器吗？",
+		"connectLead":   "这个链接会把你正在使用的浏览器与 vfox+ 网关配对，之后网关会在这里显示 vfox+ 的网页界面。链接只能用一次，五分钟后失效。",
+		"connectButton": "配对此浏览器",
+
 		"unpairedTitle": "把网关与 vfox+ 配对",
 		"unpairedLead":  "网关还没有与任何 vfox+ 配对。",
 		"endedTitle":    "会话已结束",
@@ -151,6 +173,20 @@ var texts = map[language]map[string]string{
 		"forgetButton":  "忘记…",
 		"linkLabel":     "vfox+ 的配对链接",
 		"linkHint":      "在运行 vfox+ 的电脑上：设置 → 其他设备（先允许），再依次点“配对手机”→“显示二维码”→“复制链接”。链接只能用一次，五分钟后失效。",
+
+		"browsersTitle":  "已配对的浏览器",
+		"browserUnnamed": "浏览器",
+		"browserThis":    "此浏览器",
+		"browserSeen":    "配对于 {paired} · 最近活动 {seen}",
+		"browserFrom":    "来自 {address}",
+		"revoke":         "撤销",
+		"signOut":        "退出登录",
+		"browsersNote":   "撤销一个浏览器会立即结束它的会话，用它生成的链接配对的浏览器的会话也一并结束。退出登录对此浏览器做同样的事。之后都需要用新链接重新配对。",
+		"agoNow":         "刚刚",
+		"agoMinute":      "1 分钟前",
+		"agoMinutes":     "{n} 分钟前",
+		"agoHour":        "1 小时前",
+		"agoHours":       "{n} 小时前",
 
 		"trustTitle":   "信任此 vfox+ 吗？",
 		"trustLead":    "<code>{address}</code> 上 vfox+ 的证书没有经过机构签名，vfox+ 为自己生成的证书都是这样。网关信任它之前，请把它的指纹与 vfox+ 设置里的核对（设置 → 其他设备 → 证书）。",

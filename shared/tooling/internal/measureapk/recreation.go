@@ -18,13 +18,14 @@ package measureapk
 // Android make the activity again, and fails unless the new activity shows the registry and the key back then leads to
 // the toolchain with the app still in front. Android makes an activity again where the configuration of the system
 // changes in a way that the activity does not take on itself, as the colours of a new wallpaper do, or the bold text of
-// the accessibility, which the check turns on. mygo (0.11.1) then opened the link of the activity's intent once more,
-// the pairing link that the session paired with, whose dialog came back over the page; and it tells Android that the app
-// takes the system's back only when that changes, while the windows of an activity that is made again are in none yet,
-// so that its callback took nothing: the key left the app, from a page above the tabs and from a dialog alike. The app
-// keeps both as they were (mygo/phone/internal/androidrecreate). Only a device makes an activity again.
+// the accessibility, which the check turns on. mygo (1.0.0-beta.10) then opens the link of the activity's intent once
+// more, the pairing link that the session paired with, whose dialog comes back over the page; and it tells Android that
+// the app takes the system's back only when that changes, while the windows of an activity that is made again are in none
+// yet, so that its callback takes nothing: the key leaves the app, from a page above the tabs and from a dialog alike.
+// The app keeps both as they were (mygo/phone/internal/androidrecreate). Only a device makes an activity again.
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -38,8 +39,12 @@ const (
 	boldTextOff = "settings put secure font_weight_adjustment 0"
 )
 
-// backAfterRecreation is --check-back-after-recreation.
-func (s *session) backAfterRecreation(c config, pkg string) error {
+// fontWeight is a weight that the setting of the bold text can hold, and be given again.
+var fontWeight = regexp.MustCompile(`^-?[0-9]{1,4}$`)
+
+// backAfterRecreation is --check-back-after-recreation. It changes the weight of the text only where it has read what it
+// is, which it puts back before it returns, and says where it could not.
+func (s *session) backAfterRecreation(c config, pkg string) (err error) {
 	if err := s.openTab(c, "toolchain"); err != nil {
 		return err
 	}
@@ -50,11 +55,29 @@ func (s *session) backAfterRecreation(c config, pkg string) error {
 	if err != nil {
 		return err
 	}
+	// The weight of the text is put back as it was, which is no weight added (boldTextOff) where it was never set. One that
+	// cannot be read is not changed: it could not be put back, and a person's own bold text would be turned off.
+	was, err := s.readSetting("secure", "font_weight_adjustment")
+	if err != nil {
+		return fmt.Errorf("the weight of the text, which the check changes, cannot be read: %w", err)
+	}
+	command := boldTextOff
+	switch {
+	case fontWeight.MatchString(was):
+		command = "settings put secure font_weight_adjustment " + was
+	case was != "null":
+		return fmt.Errorf("the weight of the text, which the check changes, cannot be read: settings get says %q", was)
+	}
+	// The pictures that may follow on this device are taken with the text as it was.
+	restore := s.onRestore(change{args: []string{"shell", command}})
+	defer func() {
+		if failed := restore(); failed != nil {
+			err = errors.Join(err, fmt.Errorf("putting the weight of the text back: %w", failed))
+		}
+	}()
 	if _, err := s.adb("shell", boldTextOn); err != nil {
 		return err
 	}
-	// The pictures that may follow on this device are taken with the text as it was.
-	defer func() { _, _ = s.adb("shell", boldTextOff) }()
 	if err := s.awaitNewWindow(pkg, before); err != nil {
 		return err
 	}

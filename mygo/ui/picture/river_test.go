@@ -18,6 +18,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -64,9 +65,9 @@ func TestTheRiversStayNarrowerThanTheNodes(t *testing.T) {
 // is, is whole: its water does not break into dots.
 func TestALongNarrowRiverIsNotDotted(t *testing.T) {
 	const x0, x1, y = 20, 920, 40
-	white, ink := mui.RGB(0xff, 0xff, 0xff), mui.RGB(0, 0, 0)
-	tester := mui.NewTester(func(c *mui.Context) {
-		mui.Box(c).Fill().Background(white).Draw(func(p *mui.Painter, _ mui.Rect) {
+	white, ink := s.RGB(0xff, 0xff, 0xff), s.RGB(0, 0, 0)
+	tester := newTester(t, func() {
+		mui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(white)).Draw(func(p *mui.Painter, _ mui.Rect) {
 			picture.Ribbon(p, x0, x1, y, 10, 3, ink)
 		})
 	}, 960, 80)

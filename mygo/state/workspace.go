@@ -29,6 +29,7 @@ import (
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/installs"
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/profile"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/shells"
@@ -50,8 +51,10 @@ type WorkspaceOptions struct {
 	// that searches `PATH` and the usual places.
 	Locator *vfox.VfoxLocator
 	// TaskLockPath, when set, is held by every task while its process runs,
+	// after the locks of the data directories of vfox that its command changes,
 	// so that processes on the same machine serialize vfox mutations. The tasks
-	// of other environments hold files next to it.
+	// of other environments hold files next to it. Without it, the tasks take no
+	// lock.
 	TaskLockPath string
 	// TaskLogDir, when set, spills the full log of every task to per-task
 	// files while it runs. Successful and cancelled tasks delete theirs when
@@ -93,6 +96,13 @@ type WorkspaceOptions struct {
 	// ID, and activating vfox in them (see EnvModel.Shells): nil asks the machine
 	// (package core/shells). Tests and the end-to-end build set it too.
 	Shells func(environment string) shells.Finder
+	// NoticesStore, when set, keeps the notices of the environments between runs
+	// (see EnvModel.Notices): which the person marked as read, and what stopped to
+	// need attention. Without it they are kept for the run only.
+	NoticesStore notice.Store
+	// Clock tells the time that the notices are stamped with; nil is the clock of
+	// the machine. Tests set it.
+	Clock func() time.Time
 }
 
 // Workspace is the state of the application: the settings, the tasks, and a
@@ -175,9 +185,12 @@ func (w *Workspace) ForgetProfiles() { w.profiles.Forget() }
 // triggers the probe through Vfox.EnsureChecked, and every settings change that
 // affects vfox re-probes it at once. It also looks for the other environments and
 // at the online directory of profiles, in the background. It does not block.
+//
+// A page may need vfox before the settings are loaded: the window opens while Start
+// runs (EnvModel.start).
 func (w *Workspace) Start() {
 	w.Settings.Load()
-	w.Local.configure()
+	w.Local.start()
 	w.refreshCatalog()
 	w.Discover()
 }
@@ -500,7 +513,8 @@ const (
 )
 
 // refreshCatalog fetches the online directory of profiles in the background,
-// through the mirror of the settings, when its cache is older than a day.
+// through the update mirror of the settings where it is an https address (see
+// profile.Catalog.Refresh), when its cache is older than a day.
 func (w *Workspace) refreshCatalog() {
 	if w.catalog == nil {
 		return

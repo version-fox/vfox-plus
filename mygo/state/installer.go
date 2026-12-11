@@ -40,6 +40,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/update"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/core/vfoxinstall"
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 )
 
 // InstallPhase is where installing vfox stands.
@@ -80,7 +81,9 @@ type InstallPlan struct {
 	// Commands are the other ways to install vfox, which a person runs in a
 	// terminal of the environment: the install script of vfox and the package
 	// managers that the environment has, those that need no administrator
-	// first.
+	// first. The install script says whether the update mirror of the settings
+	// serves it (Mirrored) or is left out, as it is not an https address
+	// (MirrorLeftOut).
 	Commands []vfoxinstall.Command
 
 	directory, goos string
@@ -367,7 +370,7 @@ func (i *VfoxInstaller) install(ctx context.Context, plan *InstallPlan) error {
 	if err != nil {
 		return fmt.Errorf("installing vfox into %s: %w", plan.Path, err)
 	}
-	i.use(plan.Path)
+	unsaved := i.use(plan.Path)
 	if availability := m.Vfox.Availability(); availability != VfoxReady {
 		reason := m.Vfox.Error()
 		if reason == nil {
@@ -375,15 +378,24 @@ func (i *VfoxInstaller) install(ctx context.Context, plan *InstallPlan) error {
 		}
 		return fmt.Errorf("vfox %s is installed, but cannot be used: %w", plan.Version, reason)
 	}
+	if unsaved != nil {
+		return fmt.Errorf("vfox %s is installed, and used until vfox+ ends, but %w", plan.Version, unsaved)
+	}
 	return nil
 }
 
 // use has the environment run the vfox at path, the one that was installed: it
 // forgets an executable that the person chose, and chooses path where the
-// environment would find another vfox before it.
-func (i *VfoxInstaller) use(path string) {
+// environment would find another vfox before it. The settings that it changed,
+// or that name path, are what the next start of the application runs: it fails
+// with a *SettingsNotSavedError where they cannot be saved, after it has tried
+// again to save what an earlier install could not, and the environment runs
+// path all the same until the application ends.
+func (i *VfoxInstaller) use(path string) error {
 	m := i.model
+	changed := false
 	choose := func(executable string) {
+		changed = true
 		m.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
 			current.VfoxExecutable = executable
 			return current
@@ -404,6 +416,17 @@ func (i *VfoxInstaller) use(path string) {
 		choose(path)
 		check()
 	}
+	if !changed && m.Preference().VfoxExecutable != path {
+		return nil
+	}
+	if !changed && m.Settings.SaveError() != nil {
+		// A change that changes nothing saves again what was not saved.
+		m.Settings.Update(func(current settings.AppSettings) settings.AppSettings { return current })
+	}
+	if err := m.Settings.SaveError(); err != nil {
+		return &SettingsNotSavedError{Err: err}
+	}
+	return nil
 }
 
 // writeProgram writes content as the program at path on the machine of the
@@ -417,27 +440,23 @@ func writeProgram(ctx context.Context, runner core.ProcessRunner, path string, c
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
 		return fmt.Errorf("%s is a folder", path)
 	}
-	extension := filepath.Ext(path)
-	file, err := os.CreateTemp(directory, ".vfox-plus-*"+extension)
+	// A link at path, which may lead to the copy of a package manager, is replaced, as
+	// env.InstallProgram replaces it on another machine.
+	file, err := atomicfile.Create(path, atomicfile.Options{Perm: 0o755, ReplaceLink: true, Pattern: ".vfox-plus-*" + filepath.Ext(path)})
 	if err != nil {
 		return err
 	}
-	temporary := file.Name()
-	defer func() { _ = os.Remove(temporary) }()
-	_, err = file.Write(content)
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
+	defer file.Discard()
+	if _, err := file.Write(content); err != nil {
 		return err
 	}
-	if err := os.Chmod(temporary, 0o755); err != nil { //nolint:gosec // A program of the user.
+	if err := file.Close(); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	output, err := runner.Run(temporary, []string{"--version"}, core.ProcessOptions{WorkingDirectory: directory})
+	output, err := runner.Run(file.Name(), []string{"--version"}, core.ProcessOptions{WorkingDirectory: directory})
 	var start *core.ProcessStartError
 	switch {
 	case errors.As(err, &start), errors.Is(err, exec.ErrNotFound):
@@ -447,7 +466,7 @@ func writeProgram(ctx context.Context, runner core.ProcessRunner, path string, c
 	case output.ExitCode != 0:
 		return fmt.Errorf("the program does not run on this machine: exit code %d", output.ExitCode)
 	}
-	if err := os.Rename(temporary, path); err != nil {
+	if err := file.Commit(); err != nil {
 		return fmt.Errorf("replacing %s, which may be running: %w", path, err)
 	}
 	return nil

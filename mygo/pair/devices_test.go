@@ -20,6 +20,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,18 +35,11 @@ import (
 // pairAs pairs a device whose request says userAgent by link, and returns its session.
 func pairAs(t *testing.T, client *http.Client, link, userAgent string) string {
 	t.Helper()
-	request, err := http.NewRequest(http.MethodGet, link, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	headers := map[string]string{}
 	if userAgent != "" {
-		request.Header.Set("User-Agent", userAgent)
+		headers["User-Agent"] = userAgent
 	}
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = response.Body.Close() }()
+	response, _ := pairWith(t, client, http.MethodPost, link, headers)
 	if session := sessionOf(response.Cookies()); session != "" {
 		return session
 	}
@@ -118,8 +112,8 @@ func ownServer(t *testing.T, options pair.Options) *pair.Server {
 	return server
 }
 
-// A renewal replaces the session of a device: the one before it ends at once, and the device stays the same one of the
-// list, with a session that lasts from the renewal.
+// A renewal replaces the session of a device: the device stays the same one of the list, with a session that lasts from the
+// renewal. What becomes of the session before it is the matter of renew_test.go.
 func TestARenewalReplacesTheSessionOfTheSameDevice(t *testing.T) {
 	server := ownServer(t, pair.Options{SessionTTL: time.Hour})
 	first := webSession(t, server)
@@ -128,12 +122,6 @@ func TestARenewalReplacesTheSessionOfTheSameDevice(t *testing.T) {
 	status, second := renew(t, server, first)
 	if status != http.StatusNoContent || second == "" || second == first {
 		t.Fatalf("got %d, %q", status, second)
-	}
-	if status, body := webGet(t, server.BaseURL()+"/api/devices", first); status != http.StatusUnauthorized || !strings.Contains(body, pair.CodeNotPaired) {
-		t.Errorf("the session before the renewal: %d %s", status, body)
-	}
-	if status, _ := renew(t, server, first); status != http.StatusUnauthorized {
-		t.Errorf("a session that was replaced renews nothing: %d", status)
 	}
 	after := currentDevice(t, server, second)
 	if after.ID != before.ID || after.PairedAt != before.PairedAt {
@@ -257,7 +245,7 @@ func TestRevokingADeviceRevokesTheDevicesThatItInvited(t *testing.T) {
 			t.Errorf("%s is let in: %d", name, status)
 		}
 	}
-	if status, _, _ := get(t, waiting, ""); status != http.StatusForbidden {
+	if status, _, cookies := connect(t, waiting); status != http.StatusForbidden || sessionOf(cookies) != "" {
 		t.Errorf("a link of a revoked device pairs: %d", status)
 	}
 	if devices := listedDevices(t, server, a); len(devices) != 2 {
@@ -364,6 +352,70 @@ func TestTheEventsEndWithTheirSession(t *testing.T) {
 	}
 	open(t, fresh, "while its session lasts")
 	endsBy(t, fresh, renewed.Add(ttl+time.Second), "when the renewed session expired")
+}
+
+// A watch of a session says when it is over, for what goes on for it after the request was let in, such as the events
+// that the gateway forwards: when its device is revoked, and when the clock passes its end, as it does while the
+// computer sleeps. A watch that was stopped says nothing, and a session that is over is not watched.
+func TestAWatchSaysWhenASessionIsOver(t *testing.T) {
+	clock := &sleepingClock{}
+	registry := pair.NewRegistry(pair.RegistryOptions{Cookie: "session", SessionTTL: time.Hour, Now: clock.now})
+	paired := func() *http.Request {
+		t.Helper()
+		token, err := registry.NewLink("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "/", nil)
+		value, ok := registry.Redeem(token, request)
+		if !ok {
+			t.Fatal("the link pairs nothing")
+		}
+		request.AddCookie(&http.Cookie{Name: "session", Value: value, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		return request
+	}
+	watch := func(request *http.Request) (over chan struct{}, stop func()) {
+		t.Helper()
+		over = make(chan struct{})
+		stop, ok := registry.Watch(request, 10*time.Millisecond, func() { close(over) })
+		if !ok {
+			t.Fatal("a session that lasts is not watched")
+		}
+		return over, stop
+	}
+	says := func(over chan struct{}, when string) {
+		t.Helper()
+		select {
+		case <-over:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("the watch says nothing %s", when)
+		}
+	}
+
+	revoked, stopped, slept := paired(), paired(), paired()
+	overRevoked, stopRevoked := watch(revoked)
+	defer stopRevoked()
+	overStopped, stopStopped := watch(stopped)
+	stopStopped()
+	overSlept, stopSlept := watch(slept)
+	defer stopSlept()
+	for _, request := range []*http.Request{revoked, stopped} {
+		id, _ := registry.DeviceOf(request)
+		registry.Revoke(id)
+	}
+	says(overRevoked, "when the device is revoked")
+	select {
+	case <-overStopped:
+		t.Error("a watch that was stopped says that its session is over")
+	case <-overSlept:
+		t.Error("the watch of another device says that its session is over")
+	case <-time.After(100 * time.Millisecond):
+	}
+	clock.sleep(2 * time.Hour)
+	says(overSlept, "when the computer wakes past the end of the session")
+	if _, ok := registry.Watch(slept, time.Second, func() {}); ok {
+		t.Error("a session that is over is watched")
+	}
 }
 
 // The events of a device that is revoked end at once, and so do those of the devices that it invited; the others go on.

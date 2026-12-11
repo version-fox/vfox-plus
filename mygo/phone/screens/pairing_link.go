@@ -24,6 +24,10 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 )
 
+// addressHint is the hint of a field that takes a web address, which is not
+// translated.
+const addressHint = "https://…"
+
 // The deep link that opens the pairing page with a link:
 // vfoxplus://pair?link=<the pairing link, percent-encoded>.
 const (
@@ -64,7 +68,7 @@ func (r *Root) OpenURL(raw string) {
 // the fingerprint. A text that is not a link stays in the field, where the field says
 // why it is not one. It runs on the main thread.
 func (r *Root) pairConnectText(text string) {
-	r.linkText = text
+	r.linkText.Set(text)
 	link, err := pairing.ParseLink(text)
 	if err != nil {
 		return
@@ -96,14 +100,14 @@ func pairFieldHoldsLink(text string) bool {
 	return err == nil
 }
 
-// pairPasteClipboard puts the text of the clipboard in the field of the link. It
-// reports the key of the message that says why nothing was pasted, or "" when the
-// text was pasted. The clipboard is read on the main thread.
-func (r *Root) pairPasteClipboard(clipboard ui.Services) string {
-	text := strings.TrimSpace(clipboard.ReadClipboard())
+// pairPasteClipboard puts the text of the clipboard of the window of c in the field of
+// the link. It reports the key of the message that says why nothing was pasted, or ""
+// when the text was pasted. The clipboard is read on the main thread, in a click.
+func (r *Root) pairPasteClipboard(c *ui.Context) string {
+	text := strings.TrimSpace(c.Clipboard().Text())
 	if text == "" {
-		return "pairClipboardEmpty"
+		return "phonePairClipboardEmpty"
 	}
-	r.linkText = text
+	r.linkText.Set(text)
 	return ""
 }

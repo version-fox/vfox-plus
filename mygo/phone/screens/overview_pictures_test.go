@@ -19,7 +19,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
@@ -73,8 +75,8 @@ func TestTheOverviewDrawsTheMapOrListsWhatIsInUse(t *testing.T) {
 	fd := pictureDesktop(t, scene.Scene{Map: picturedMap()})
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
-	tt := ui.NewTester(root.View, 480, 900)
-	description := message("mapDescription", "projects", 1, "versions", 2, "plugins", 2)
+	tt := newTester(t, root, 480, 900)
+	description := i18n.Text("phoneMapDescription", "projects", 1, "versions", 2, "plugins", 2)
 	pairWaitUntil(t, tt, "the map", func() bool { _, ok := tt.Find(description); return ok })
 	if hasText(tt, "1.22.0") {
 		t.Errorf("the lists show beside the map: %q", tt.Texts())
@@ -105,6 +107,47 @@ func TestTheOverviewDrawsTheMapOrListsWhatIsInUse(t *testing.T) {
 	if loadOverviewView().List {
 		t.Error("the choice of the map is not kept")
 	}
+}
+
+// A finger that taps a project on the map of the overview opens the page of the
+// project, as on the emulator (vfxtool measure-apk --check-map-tap). The project is
+// where the pointer that moves over the map becomes a hand; a tap on another node
+// opens what that node stands for, which the test leaves.
+func TestATapOnAProjectOfTheMapOpensItsPage(t *testing.T) {
+	fd := pictureDesktop(t, scene.Scene{Map: picturedMap()})
+	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
+	pairStartService(t, root)
+	tt := newTester(t, root, 480, 900)
+	description := i18n.Text("phoneMapDescription", "projects", 1, "versions", 2, "plugins", 2)
+	pairWaitUntil(t, tt, "the map", func() bool { _, ok := tt.Find(description); return ok })
+	settle(tt)
+	box, _ := tt.Find(description)
+	shop := app.Page{Kind: app.PageProject, Name: "/work/shop"}
+	for y := box.Y + 4; y < box.Y+box.H; y += 8 {
+		for x := box.X + 4; x < box.X+box.W; x += 8 {
+			at := ui.Point{X: x, Y: y}
+			tt.MoveTo(at)
+			if tt.Cursor() != mygostyle.CursorPointer {
+				continue
+			}
+			tt.FingerDown(at)
+			tt.Advance(50 * time.Millisecond)
+			tt.FingerUp(at)
+			settle(tt)
+			if top, ok := root.App().Top(); ok && top == shop {
+				// The page is titled with the name of the project, as the emulator finds it.
+				pairWaitFor(t, tt, "shop")
+				if !hasText(tt, "Back") {
+					t.Errorf("the page of the project has no way back: %q", tt.Texts())
+				}
+				return
+			}
+			// Another node: back to the map.
+			root.App().SelectTab(app.TabOverview)
+			settle(tt)
+		}
+	}
+	t.Fatalf("no tap on the map opened the project; the frame shows %q", tt.Texts())
 }
 
 // TestWhatTheMapOpens checks where a press on each kind of node leads.
@@ -154,7 +197,7 @@ func TestTheOverviewShowsTheInstallationOnTheConveyor(t *testing.T) {
 	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
 	pairStartService(t, root)
 	i18n.SetLanguage(i18n.Chinese)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	for _, want := range []string{"进行中", "解析, 已完成", "下载 42%, 进行中", "校验, 未开始", "全部任务"} {
 		pairWaitUntil(t, tt, want, func() bool { _, ok := tt.Find(want); return ok || hasText(tt, want) })
 	}

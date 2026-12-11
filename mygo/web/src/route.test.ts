@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { depthOf, destinationOf, destinationRoute, isSubPage, parentRoute, parseRoute, routeHash, type Route } from "./route";
+import { depthOf, destinationOf, destinationRoute, isOver, isSubPage, parentRoute, parseRoute, routeHash, type Route } from "./route";
 
 const toolchain = (sdk: string | null = null, download = false): Route => ({ page: "toolchain", sdk, download });
 const project = (path: string | null = null): Route => ({ page: "projects", project: path });
@@ -37,6 +37,8 @@ describe("parseRoute", () => {
     ["#/registry", { page: "registry" }],
     ["#/system", { page: "system" }],
     ["#/tasks", { page: "tasks" }],
+    ["#/notices", { page: "notices" }],
+    ["#/notices/", { page: "notices" }],
     ["#/settings", { page: "settings" }],
     ["#/nothing", { page: "overview" }],
   ])("reads %s", (hash, route) => {
@@ -67,6 +69,7 @@ describe("routeHash", () => {
     { page: "registry" },
     { page: "system" },
     { page: "tasks" },
+    { page: "notices" },
     { page: "settings" },
   ])("writes an address that reads back: %o", (route) => {
     expect(parseRoute(routeHash(route))).toEqual(route);
@@ -75,21 +78,26 @@ describe("routeHash", () => {
   it("keeps a folder in one segment", () => {
     expect(routeHash(project("/work/app"))).toBe("#/project/%2Fwork%2Fapp");
   });
+
+  it("gives the notices an address of their own, for a link and the history", () => {
+    expect(routeHash({ page: "notices" })).toBe("#/notices");
+  });
 });
 
 describe("the place of a page", () => {
-  it("belongs to a destination, and the list of the tasks to none", () => {
+  it("belongs to a destination, and the list of the tasks and the notices to none", () => {
     expect(destinationOf({ page: "registry" })).toBe("toolchain");
     expect(destinationOf({ page: "system" })).toBe("toolchain");
     expect(destinationOf(toolchain("java", true))).toBe("toolchain");
     expect(destinationOf(project("/work/app"))).toBe("projects");
     expect(destinationOf({ page: "tasks" })).toBeNull();
+    expect(destinationOf({ page: "notices" })).toBeNull();
     expect(destinationRoute("toolchain")).toEqual(toolchain());
     expect(destinationRoute("settings")).toEqual({ page: "settings" });
   });
 
   it("has a back button below the first page of its destination", () => {
-    for (const route of [{ page: "tasks" }, { page: "registry" }, { page: "system" }, project("/a"), toolchain("java")] as Route[]) {
+    for (const route of [{ page: "tasks" }, { page: "notices" }, { page: "registry" }, { page: "system" }, project("/a"), toolchain("java")] as Route[]) {
       expect(isSubPage(route), routeHash(route)).toBe(true);
     }
     for (const route of [{ page: "overview" }, project(), toolchain(), { page: "settings" }] as Route[]) {
@@ -104,6 +112,15 @@ describe("the place of a page", () => {
     expect(parentRoute({ page: "system" })).toEqual(toolchain());
     expect(parentRoute(project("/a"))).toEqual(project());
     expect(parentRoute({ page: "tasks" })).toEqual({ page: "overview" });
+    expect(parentRoute({ page: "notices" })).toEqual({ page: "overview" });
+  });
+
+  // The pages that open over the one that they were opened from, which the navigation does not follow.
+  it("opens the tasks and the notices over the page that opened them", () => {
+    expect([{ page: "tasks" }, { page: "notices" }].map((route) => isOver(route as Route))).toEqual([true, true]);
+    for (const route of [{ page: "overview" }, { page: "registry" }, { page: "system" }, project("/a"), toolchain("java"), { page: "settings" }] as Route[]) {
+      expect(isOver(route), routeHash(route)).toBe(false);
+    }
   });
 
   it("is deeper the further it is from the first page of its destination", () => {
@@ -111,5 +128,6 @@ describe("the place of a page", () => {
     expect([project(), project("/a")].map(depthOf)).toEqual([0, 1]);
     expect(depthOf({ page: "registry" })).toBe(1);
     expect(depthOf({ page: "system" })).toBe(1);
+    expect(depthOf({ page: "notices" })).toBe(1);
   });
 });

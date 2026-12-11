@@ -36,6 +36,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
@@ -89,6 +90,16 @@ type desktop struct {
 	subs     map[chan [2]string]bool
 	// mute makes the streams that open from then on say nothing, not even a hello.
 	mute bool
+	// renews makes the computer one that renews sessions (see renewSession); the others are older than the phone.
+	renews bool
+	// replaced are the sessions that a renewal replaced, which the computer accepts for its grace, and renewed counts the
+	// sessions that renewals made (see renewSession).
+	replaced map[string]replacement
+	renewed  int
+	// carried are the sessions that the requests of each method and path carried, in order, and abandoned how many of them
+	// were held and ended before they were let go, which the computer never handled.
+	carried   map[string][]string
+	abandoned map[string]int
 	// environments are what GET /api/environments lists, and inventories the vfox of
 	// those besides the computer.
 	environments []remote.Environment
@@ -100,10 +111,14 @@ type desktop struct {
 	// "environment version".
 	installers map[string]remote.Installer
 	installs   []string
-	streams    int
-	opened     int
-	cut        chan struct{}
-	releases   []func()
+	// journals are the notices of the computer and of every environment, by the ID of the environment, empty for the
+	// computer, and marks the bodies of the requests that mark them, in the order in which they arrived (see notices_desktop_test.go).
+	journals map[string]*notice.Journal
+	marks    []string
+	streams  int
+	opened   int
+	cut      chan struct{}
+	releases []func()
 }
 
 // newDesktop starts a computer with one failed task, and a configuration of one key.
@@ -125,13 +140,17 @@ func newDesktop(t *testing.T) *desktop {
 			Status: remote.TaskFailed, CommandLine: "vfox install nodejs@22.21.0",
 			Log: []string{"no such version"}, HasFullLog: true,
 		}},
-		requests: map[string]int{},
-		queries:  map[string]string{},
-		agents:   map[string]string{},
-		holds:    map[string]chan struct{}{},
-		failures: map[string]int{},
-		subs:     map[chan [2]string]bool{},
-		cut:      make(chan struct{}),
+		requests:  map[string]int{},
+		queries:   map[string]string{},
+		agents:    map[string]string{},
+		holds:     map[string]chan struct{}{},
+		failures:  map[string]int{},
+		subs:      map[chan [2]string]bool{},
+		replaced:  map[string]replacement{},
+		carried:   map[string][]string{},
+		abandoned: map[string]int{},
+		cut:       make(chan struct{}),
+		journals:  map[string]*notice.Journal{},
 
 		inventories: map[string]remote.VfoxStatus{},
 		projects: remote.Projects{
@@ -263,6 +282,20 @@ func (d *desktop) query(method, path string) string {
 	return d.queries[method+" "+path]
 }
 
+// sessionsOf returns the sessions that the requests with method and path carried, in order.
+func (d *desktop) sessionsOf(method, path string) []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.carried[method+" "+path])
+}
+
+// abandonedOf returns how many requests with method and path were held and ended before they were let go.
+func (d *desktop) abandonedOf(method, path string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.abandoned[method+" "+path]
+}
+
 // openStreams returns how many event streams are open now.
 func (d *desktop) openStreams() int {
 	d.mu.Lock()
@@ -314,8 +347,16 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.agents[key] = r.UserAgent()
 	hold := d.holds[key]
 	status, failing := d.failures[key]
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		d.carried[key] = append(d.carried[key], cookie.Value)
+	}
 	d.mu.Unlock()
 	if strings.HasPrefix(r.URL.Path, "/auth/connect/") {
+		// Only a POST pairs, as on the computer, and nothing else uses the link up.
+		if r.Method != http.MethodPost {
+			http.Error(w, "only a POST pairs", http.StatusMethodNotAllowed)
+			return
+		}
 		d.pair(w, strings.TrimPrefix(r.URL.Path, "/auth/connect/"))
 		return
 	}
@@ -327,6 +368,9 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-hold:
 		case <-r.Context().Done():
+			d.mu.Lock()
+			d.abandoned[key]++
+			d.mu.Unlock()
 			return
 		}
 	}
@@ -363,7 +407,7 @@ func (d *desktop) authorized(r *http.Request) bool {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.sessions[cookie.Value]
+	return d.acceptsLocked(cookie.Value)
 }
 
 // route answers an authorized request. Paths are matched by their shape: a task's
@@ -433,6 +477,8 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case "GET api/doctor":
 		writeJSON(w, http.StatusOK, remote.DoctorReport{OK: true, Findings: []remote.DoctorFinding{}})
+	case "GET api/notices", "POST api/notices":
+		d.serveNotices(w, r, "")
 	case "GET api/scene":
 		writeJSON(w, http.StatusOK, scene.Scene{Map: scene.Map{Nodes: []scene.Node{{ID: "global", Kind: scene.KindGlobal}}}})
 	case "GET api/projects":
@@ -459,6 +505,8 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, remote.PairingCode{URL: d.base.String() + "/auth/connect/" + token, SVG: "<svg/>"})
 	case "POST api/quit":
 		w.WriteHeader(http.StatusAccepted)
+	case "POST api/session/renew":
+		d.renewSession(w, r)
 	case "GET api/sdks/:name/info":
 		writeJSON(w, http.StatusOK, remote.PluginInfo{Name: name, Version: "1.0.0", Homepage: "https://example.test/" + name})
 	case "GET api/sdks/:name/versions":
@@ -511,6 +559,8 @@ func (d *desktop) environmentRoute(w http.ResponseWriter, r *http.Request, parts
 		writeJSON(w, http.StatusOK, remote.AppSettings{VfoxExecutable: "/opt/" + parts[0], ExtraEnvironment: map[string]string{}})
 	case len(parts) == 2 && parts[1] == "tasks" && r.Method == http.MethodPost:
 		d.startTask(w, r)
+	case len(parts) == 2 && parts[1] == "notices":
+		d.serveNotices(w, r, parts[0])
 	case len(parts) == 2 && parts[1] == "projects" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, remote.Projects{Projects: []remote.Project{{Path: "/in/" + parts[0], Name: parts[0]}}, Suggestions: []string{}})
 	default:
@@ -765,17 +815,11 @@ func (d *desktop) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if patch.VfoxExecutable != nil {
-		d.settings.VfoxExecutable = *patch.VfoxExecutable
-	}
 	if patch.Language != nil {
 		d.settings.Language = *patch.Language
 	}
 	if patch.UpdateMirror != nil {
 		d.settings.UpdateMirror = *patch.UpdateMirror
-	}
-	if patch.ExtraEnvironment != nil {
-		d.settings.ExtraEnvironment = *patch.ExtraEnvironment
 	}
 	writeJSON(w, http.StatusOK, d.settings)
 }
@@ -904,7 +948,8 @@ func (d *desktop) removeProject(w http.ResponseWriter, folder string) {
 }
 
 // installProject queues a task for each tool of a project that only installing
-// puts right, and answers the tasks.
+// puts right, as a computer does: one that is missing, that no installed version
+// stands for, and that the computer does not say it refuses. It answers the tasks.
 func (d *desktop) installProject(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Path string `json:"path"`
@@ -922,7 +967,7 @@ func (d *desktop) installProject(w http.ResponseWriter, r *http.Request) {
 	}
 	queued := []remote.Task{}
 	for _, tool := range project.Tools {
-		if !tool.Installable() {
+		if !tool.Missing() || len(tool.Candidates) > 0 || tool.Refused != "" {
 			continue
 		}
 		task := remote.Task{

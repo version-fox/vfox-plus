@@ -145,11 +145,8 @@ func TestTheGatewayServesHTTPSAndSaysHowToPairABrowser(t *testing.T) {
 	}
 	client := r.client(r.fingerprint())
 
-	// The browser pairs with the link of the announcement, and lands on the page of the gateway.
-	response, err := client.Get(r.link())
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The browser pairs with the link of the announcement, by the button of its page, and lands on the page of the gateway.
+	response := openWith(t, client, r.link())
 	page, _ := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusOK || !strings.Contains(string(page), "not paired with a vfox+ yet") {
@@ -164,7 +161,7 @@ func TestTheGatewayServesHTTPSAndSaysHowToPairABrowser(t *testing.T) {
 	request, _ := http.NewRequest(http.MethodPost, "https://"+r.address+"/gateway/connect", strings.NewReader(url.Values{"link": {instance.link()}}.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Origin", "https://"+r.address)
-	response, err = client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,11 +180,7 @@ func TestTheGatewayKeepsItsCertificateAndItsInstanceBetweenRuns(t *testing.T) {
 	dir := t.TempDir()
 	first := serve(t, dir)
 	client := first.client(first.fingerprint())
-	if response, err := client.Get(first.link()); err != nil {
-		t.Fatal(err)
-	} else {
-		_ = response.Body.Close()
-	}
+	_ = openWith(t, client, first.link()).Body.Close()
 	request, _ := http.NewRequest(http.MethodPost, "https://"+first.address+"/gateway/connect", strings.NewReader(url.Values{"link": {instance.link()}}.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Origin", "https://"+first.address)
@@ -257,6 +250,83 @@ func TestTheCertificateOfThePersonIsServedInsteadOfTheOneTheGatewayMakes(t *test
 	}
 }
 
+// aPair makes a certificate and its key, as a person brings them, and returns what their files hold and the fingerprint.
+func aPair(t *testing.T) (certPEM, keyPEM []byte, fingerprint string) {
+	t.Helper()
+	certFile, keyFile, fingerprint, err := pair.EnsureServerCert(t.TempDir(), []string{"gateway.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM, err = os.ReadFile(certFile) //nolint:gosec // A file of this test.
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM, err = os.ReadFile(keyFile) //nolint:gosec // A file of this test.
+	if err != nil {
+		t.Fatal(err)
+	}
+	return certPEM, keyPEM, fingerprint
+}
+
+// The certificate of the person is served from the next connection on when it changes in the directory, without a restart: one
+// that the person puts there while the gateway serves its own, and one that is renewed, as one of an authority is every few
+// months. A pair that cannot be used, such as a certificate whose key is not written yet, is not served: the one before it
+// goes on, and the files are read again when they change. The intro page shows the fingerprint of what is served.
+func TestACertificateThatChangesInTheDirectoryIsServedWithoutARestart(t *testing.T) {
+	dir := t.TempDir()
+	r := serve(t, dir)
+	put := func(name string, content []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// served says whether a new connection gets the certificate of the fingerprint, and the intro page shows it.
+	served := func(fingerprint string) bool {
+		t.Helper()
+		response, err := r.client(fingerprint).Get("https://" + r.address + "/")
+		if err != nil {
+			return false
+		}
+		defer func() { _ = response.Body.Close() }()
+		page := readAll(t, response)
+		if got := fingerprintsOf(page); len(got) != 1 || got[0] != fingerprint {
+			t.Errorf("the certificate %s is served, and the intro page shows %v", fingerprint, got)
+		}
+		return true
+	}
+	made := r.fingerprint()
+	if !served(made) {
+		t.Fatal("the certificate that the gateway made is not served")
+	}
+
+	firstCert, firstKey, first := aPair(t)
+	put(ownKeyFile, firstKey)
+	put(ownCertFile, firstCert)
+	if !served(first) || served(made) {
+		t.Fatal("a certificate that the person put in the directory is not served")
+	}
+
+	renewedCert, renewedKey, renewed := aPair(t)
+	put(ownCertFile, renewedCert)
+	if !served(first) || served(renewed) {
+		t.Error("a certificate whose key is not written yet is served, or the one before it is not")
+	}
+	put(ownKeyFile, renewedKey)
+	if !served(renewed) || served(first) {
+		t.Fatal("the renewed certificate is not served")
+	}
+
+	for _, name := range []string{ownCertFile, ownKeyFile} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !served(renewed) {
+		t.Error("the certificate of the person is not served after its files were taken away, until the gateway starts again")
+	}
+}
+
 func TestACertificateOfThePersonThatCannotBeUsedStopsTheGateway(t *testing.T) {
 	other := t.TempDir()
 	certFile, keyFile, _, err := pair.EnsureServerCert(other, nil)
@@ -280,18 +350,18 @@ func TestACertificateOfThePersonThatCannotBeUsedStopsTheGateway(t *testing.T) {
 
 	onlyCertificate := t.TempDir()
 	copyFile(certFile, onlyCertificate, ownCertFile)
-	if _, _, _, err := certificate(onlyCertificate); err == nil || !strings.Contains(err.Error(), "go together") {
+	if _, err := certificate(onlyCertificate); err == nil || !strings.Contains(err.Error(), "go together") {
 		t.Errorf("a certificate without a key: %v", err)
 	}
 	onlyKey := t.TempDir()
 	copyFile(keyFile, onlyKey, ownKeyFile)
-	if _, _, _, err := certificate(onlyKey); err == nil || !strings.Contains(err.Error(), "go together") {
+	if _, err := certificate(onlyKey); err == nil || !strings.Contains(err.Error(), "go together") {
 		t.Errorf("a key without a certificate: %v", err)
 	}
 	mismatched := t.TempDir()
 	copyFile(certFile, mismatched, ownCertFile)
 	copyFile(otherKeyFile, mismatched, ownKeyFile)
-	if _, _, _, err := certificate(mismatched); err == nil || !strings.Contains(err.Error(), "cannot be used") {
+	if _, err := certificate(mismatched); err == nil || !strings.Contains(err.Error(), "cannot be used") {
 		t.Errorf("a key of another certificate: %v", err)
 	}
 

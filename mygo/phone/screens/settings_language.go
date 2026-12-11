@@ -25,7 +25,15 @@ import (
 	// which the screens are written in besides English.
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
+)
+
+// The names of the languages, each in its own language, as the desktop writes them:
+// they are not translated, and so are not in the catalogues (docs/en/dev/i18n.md).
+const (
+	englishName = "English"
+	chineseName = "简体中文"
 )
 
 // uiLanguageFile is the file of the interface language, which the phone keeps in
@@ -52,10 +60,10 @@ func ApplyUILanguage(systemLanguages []string) {
 }
 
 // applyUILanguage makes the interface answer in the language of a preference, and tells
-// the toolkit.
+// the toolkit. It is called on the main thread.
 func applyUILanguage(preference i18n.Preference) {
 	language := i18n.Resolve(preference, settingsSystemLanguages)
-	i18n.SetLanguage(language)
+	setLanguage(language)
 	tellToolkit(toolkitLocale(preference, language))
 }
 
@@ -125,22 +133,15 @@ func loadUILanguage() i18n.Preference {
 
 // saveUILanguage keeps the preference of the interface language. The file is
 // written whole, through a file of its own that replaces it, so that a failure
-// leaves the old one.
+// leaves the old one (see atomicfile).
 func saveUILanguage(preference i18n.Preference) error {
 	path, err := uiLanguagePath()
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	data, err := json.Marshal(settingsUILanguage{Language: string(preference)})
 	if err != nil {
 		return err
 	}
-	temp := path + ".tmp"
-	if err := os.WriteFile(temp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(temp, path)
+	return atomicfile.WriteFile(path, data, atomicfile.Options{DirPerm: 0o700})
 }

@@ -18,6 +18,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,19 +32,27 @@ import (
 	"time"
 )
 
-func TestCompareVersions(t *testing.T) {
+// A release is newer by the numbers of its version, and newer than a pre-release of it; a tag that is no version never
+// is (the order itself is core.CompareVersions' and core.ComparePrereleases').
+func TestNewerThanFollowsTheNumbersAndThePrereleases(t *testing.T) {
 	for _, c := range []struct {
-		a, b string
-		want int
+		tag, current string
+		want         bool
 	}{
-		{"0.2.0", "0.1.0", 1},
-		{"v0.2.0", "0.2.0", 0},
-		{"0.10.0", "0.2.0", 1},
-		{"0.2.0-rc.1", "0.2.0", -1},
-		{"0.1.0", "0.1.0", 0},
+		{"v0.2.0", "0.1.0", true},
+		{"v0.10.0", "0.2.0", true},
+		{"v0.2.0", "0.2.0-rc.1", true},
+		{"v0.2.0-rc.2", "0.2.0-rc.1", true},
+		{"v0.2.0", "", true},
+		{"v0.2.0", "0.2.0", false},
+		{"0.2.0", "0.2.0", false},
+		{"v0.1.0", "0.2.0", false},
+		{"v0.2.0-rc.1", "0.2.0", false},
+		{"nightly", "0.1.0", false},
+		{"nightly", "", false},
 	} {
-		if got := CompareVersions(c.a, c.b); (got > 0) != (c.want > 0) || (got < 0) != (c.want < 0) {
-			t.Errorf("CompareVersions(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		if got := (Release{Tag: c.tag}).NewerThan(c.current); got != c.want {
+			t.Errorf("%s newer than %q = %v, want %v", c.tag, c.current, got, c.want)
 		}
 	}
 }
@@ -182,6 +193,86 @@ func TestMirrorURL(t *testing.T) {
 	}
 	if got := MirrorURL("", raw); got != raw {
 		t.Errorf("got %q", got)
+	}
+}
+
+// What no digest checks goes through the mirror only where it is an https address; for anything else the rule gives no
+// mirror, and the address is that of the origin.
+func TestHTTPSMirrorIsTheMirrorOfWhatNoDigestChecks(t *testing.T) {
+	const raw = "https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh"
+	for _, c := range []struct{ mirror, want string }{
+		{"https://gh-proxy.org/", "https://gh-proxy.org/"},
+		{" https://gh-proxy.org ", "https://gh-proxy.org"},
+		{"https://proxy.lan:8443/gh/", "https://proxy.lan:8443/gh/"},
+		// A scheme has no case (RFC 3986), and is written as https.
+		{"HTTPS://gh-proxy.org/", "https://gh-proxy.org/"},
+		{"Https://gh-proxy.org/", "https://gh-proxy.org/"},
+		// An http address, whose answers anyone on the path can change.
+		{"http://gh-proxy.org/", ""}, {"HTTP://gh-proxy.org/", ""}, {" http://proxy.lan:8080/gh/ ", ""},
+		// No scheme, or another one.
+		{"gh-proxy.org", ""}, {"gh-proxy.org/https://x", ""}, {"ftp://gh-proxy.org/", ""}, {"file:///tmp/", ""},
+		{"https:/gh-proxy.org/", ""}, {"https://", ""},
+		// A space or a control character, which no address has.
+		{"https://m.example/a b", ""}, {"https://m.example/a\tb", ""}, {"https://m.example/a\nb", ""},
+		// No mirror.
+		{"", ""}, {"   ", ""},
+	} {
+		got := HTTPSMirror(c.mirror)
+		if got != c.want {
+			t.Errorf("HTTPSMirror(%q) = %q, want %q", c.mirror, got, c.want)
+		}
+		if address := MirrorURL(got, raw); c.want == "" && address != raw || c.want != "" && !strings.HasPrefix(address, "https://") {
+			t.Errorf("%q: the address is %q", c.mirror, address)
+		}
+	}
+}
+
+// A mirror that can be saved is none, or an http or https address that MirrorURL can put in front of one of GitHub: what
+// is no address was saved too, and the downloads then went to GitHub without a word.
+func TestValidMirrorIsNoneOrAWebAddress(t *testing.T) {
+	for _, mirror := range []string{
+		"", "   ", "https://gh-proxy.org/", " https://gh-proxy.org ", "HTTPS://gh-proxy.org/", "http://gh-proxy.org/",
+		"https://proxy.lan:8443/gh/", "http://[::1]:8080/", "https://proxy.example/?url=",
+	} {
+		if !ValidMirror(mirror) {
+			t.Errorf("ValidMirror(%q) = false", mirror)
+		}
+	}
+	for _, mirror := range []string{
+		"gh-proxy.org", "gh-proxy.org/https://x", "localhost:8080", "ftp://gh-proxy.org/", "file:///tmp/",
+		"https://", "http://:80", "https:/gh-proxy.org/", "https:gh-proxy.org", "https://m.example/a b",
+		"https://m.example/a\tb", "https://gh proxy.org/", "https://gh-proxy.org/\x00",
+	} {
+		if ValidMirror(mirror) {
+			t.Errorf("ValidMirror(%q) = true", mirror)
+		}
+	}
+}
+
+// What GitHub publishes a digest for goes through any mirror, an http one too: the digest decides whether it is kept, and
+// GitHub is not asked when the mirror serves the file.
+func TestDownloadGoesThroughAnHTTPMirror(t *testing.T) {
+	var direct, mirrored atomic.Int32
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		direct.Add(1)
+		_, _ = w.Write([]byte("payload"))
+	}))
+	defer origin.Close()
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mirrored.Add(1)
+		_, _ = w.Write([]byte("payload"))
+	}))
+	defer mirror.Close()
+	asset := Asset{Name: "file.deb", URL: origin.URL + "/file.deb", Digest: payloadDigest}
+	path, err := Download(context.Background(), origin.Client(), asset, mirror.URL+"/", t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(path); err != nil || string(content) != "payload" { //nolint:gosec // The downloaded file.
+		t.Fatalf("got %q, %v", content, err)
+	}
+	if direct.Load() != 0 || mirrored.Load() != 1 {
+		t.Errorf("GitHub was asked %d times and the http mirror %d, want 0 and 1", direct.Load(), mirrored.Load())
 	}
 }
 
@@ -407,6 +498,191 @@ func TestDownloadDoesNotKeepATamperedMirror(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(directory); len(entries) != 1 {
 		t.Fatalf("%d files are left in the directory, want the one download", len(entries))
+	}
+}
+
+// countingTransport counts the bytes that the program takes from the bodies of the
+// responses: what a download writes to the disk, and the most that it can write.
+type countingTransport struct {
+	read *atomic.Int64
+}
+
+func (c countingTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := http.DefaultTransport.RoundTrip(request)
+	if err == nil {
+		response.Body = &countingBody{ReadCloser: response.Body, read: c.read}
+	}
+	return response, err
+}
+
+type countingBody struct {
+	io.ReadCloser
+	read *atomic.Int64
+}
+
+func (b *countingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.read.Add(int64(n))
+	return n, err
+}
+
+// neverStops is a server that sends 32 KiB at a time until the client has gone, or
+// until valve bytes are sent, which only keeps a download that nothing cuts off from
+// filling the disk of whoever runs the test.
+func neverStops(t *testing.T, valve int64) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := make([]byte, 32<<10)
+		for sent := int64(0); sent < valve; sent += int64(len(chunk)) {
+			if _, err := w.Write(chunk); err != nil || r.Context().Err() != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// A server that does not stop does not fill the disk: the transfer is cut as soon as it is more than the file that
+// the release announced, and nothing of it is left. Before, it ran until the context ended (30 minutes for the
+// application): a mirror of the settings that never stops would have filled the disk of the person who set it, and the digest was
+// compared after the last byte.
+func TestDownloadIsCutAtTheSizeThatTheReleaseAnnounced(t *testing.T) {
+	server := neverStops(t, 16<<20)
+	var read atomic.Int64
+	client := &http.Client{Transport: countingTransport{read: &read}}
+	directory := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	asset := Asset{Name: "file.deb", URL: server.URL + "/file.deb", Size: 1024, Digest: payloadDigest}
+	path, err := Download(ctx, client, asset, "", directory, nil)
+	if !errors.Is(err, errTooLong) {
+		t.Fatalf("an endless server gave %q, %v; want %v", path, err, errTooLong)
+	}
+	if got := read.Load(); got > asset.Size+1 {
+		t.Errorf("%d bytes were taken from a file of %d", got, asset.Size)
+	}
+	if entries, err := os.ReadDir(directory); err != nil || len(entries) != 0 {
+		t.Errorf("what was downloaded is left: %v, %v", entries, err)
+	}
+}
+
+// A server that says how long its file is, and says more than the release, is not read at all.
+func TestDownloadRefusesAServerThatAnnouncesMoreThanTheFile(t *testing.T) {
+	released := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "5000")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		// The body follows only when the client is still there for it.
+		select {
+		case <-r.Context().Done():
+		case <-released:
+			_, _ = w.Write(make([]byte, 5000))
+		}
+	}))
+	defer server.Close()
+	defer close(released)
+	var read atomic.Int64
+	client := &http.Client{Transport: countingTransport{read: &read}}
+	directory := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	asset := Asset{Name: "file.deb", URL: server.URL + "/file.deb", Size: 1024, Digest: payloadDigest}
+	if path, err := Download(ctx, client, asset, "", directory, nil); !errors.Is(err, errTooLong) {
+		t.Fatalf("a server that announces 5000 bytes of a file of 1024 gave %q, %v; want %v", path, err, errTooLong)
+	}
+	if got := read.Load(); got != 0 {
+		t.Errorf("%d bytes were taken from a response that is refused by its header", got)
+	}
+	if entries, _ := os.ReadDir(directory); len(entries) != 0 {
+		t.Errorf("a folder is left: %v", entries)
+	}
+}
+
+// An asset whose size the release does not give is held to what a download may be.
+func TestDownloadWithoutASizeIsCutAtTheMostThatADownloadMayBe(t *testing.T) {
+	previous := maxDownload
+	maxDownload = 4096
+	t.Cleanup(func() { maxDownload = previous })
+	server := neverStops(t, 16<<20)
+	for name, size := range map[string]int64{"no size": 0, "a size that is none": -1, "a size above the most": 1 << 40} {
+		t.Run(name, func(t *testing.T) {
+			var read atomic.Int64
+			client := &http.Client{Transport: countingTransport{read: &read}}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			asset := Asset{Name: "file.deb", URL: server.URL + "/file.deb", Size: size, Digest: payloadDigest}
+			if path, err := Download(ctx, client, asset, "", t.TempDir(), nil); !errors.Is(err, errTooLong) {
+				t.Fatalf("an endless server gave %q, %v; want %v", path, err, errTooLong)
+			}
+			if got := read.Load(); got > maxDownload+1 {
+				t.Errorf("%d bytes were taken, the most is %d", got, maxDownload)
+			}
+		})
+	}
+}
+
+// The size is a limit and no more than that: the file that has exactly the announced size is downloaded, one byte
+// more than it is not, and the digest alone decides what is kept of what is within it.
+func TestDownloadOfExactlyTheAnnouncedSizeIsKept(t *testing.T) {
+	// The length of the file is announced in the header, or it is not and the body ends the transfer.
+	for _, chunked := range []bool{false, true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("pay"))
+			if chunked {
+				w.(http.Flusher).Flush()
+			}
+			_, _ = w.Write([]byte("load"))
+		}))
+		defer server.Close()
+		for _, c := range []struct {
+			name    string
+			size    int64
+			kept    bool
+			tooLong bool
+		}{
+			{"as announced", 7, true, false},
+			{"one byte more than announced", 6, false, true},
+			{"a size that is not the one of the file, whose digest matches", 8, true, false},
+		} {
+			name := fmt.Sprintf("%s, chunked %t", c.name, chunked)
+			directory := t.TempDir()
+			var fractions []float64
+			path, err := Download(context.Background(), server.Client(), Asset{Name: "file.deb", URL: server.URL + "/file.deb", Size: c.size, Digest: payloadDigest},
+				"", directory, func(fraction float64) { fractions = append(fractions, fraction) })
+			if c.kept != (err == nil) || errors.Is(err, errTooLong) != c.tooLong {
+				t.Errorf("%s: %q, %v", name, path, err)
+			}
+			if entries, _ := os.ReadDir(directory); c.kept != (len(entries) == 1) {
+				t.Errorf("%s: the directory holds %v", name, entries)
+			}
+			if c.kept && !chunked && (len(fractions) == 0 || fractions[len(fractions)-1] != 1) {
+				t.Errorf("%s: the progress is %v, want it to end at 1", name, fractions)
+			}
+		}
+	}
+}
+
+// A mirror that sends too much is followed by the direct download, as one that fails is.
+func TestDownloadFallsBackToDirectFromAMirrorThatDoesNotStop(t *testing.T) {
+	direct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("payload"))
+	}))
+	defer direct.Close()
+	mirror := neverStops(t, 16<<20)
+	directory := t.TempDir()
+	asset := Asset{Name: "file.deb", URL: direct.URL + "/file.deb", Size: 7, Digest: payloadDigest}
+	path, err := Download(context.Background(), direct.Client(), asset, mirror.URL+"/", directory, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(path); err != nil || string(content) != "payload" { //nolint:gosec // The downloaded file.
+		t.Fatalf("got %q, %v; want the direct download", content, err)
+	}
+	if entries, _ := os.ReadDir(directory); len(entries) != 1 {
+		t.Fatalf("%d folders are left in the directory, want the one download", len(entries))
 	}
 }
 

@@ -12,10 +12,10 @@
   所以名叫 Claude 或 Devin 的人不会被拒绝）。
 - 代码注释、提交信息和 Pull Request 使用**英文**。用户可见文本走
   [`shared/i18n`](../../../shared/i18n) 中的翻译目录，提供英文和简体中文。
-- 文档使用**英文并附简体中文译文**：每个 Markdown 文档都有中文对照版本（见
-  [文档语言](#文档语言)）。
+- 文档使用**英文并附简体中文译文**：`docs/` 里的每个文档，以及每个 `README.md` 与 `CONTRIBUTING.md`，
+  都有中文对照版本（见[文档语言](#文档语言)）。给编程 agent 读的 `AGENTS.md` 是唯一只有英文的 Markdown 文件。
 - 每个源文件开头都带有本仓库使用的 Apache-2.0 许可证头。用
-  `docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0 header check`
+  `docker run --rm -v "$PWD:/github/workspace" apache/skywalking-eyes:0.9.0@sha256:cd89ccbbcba2e87d3fb0e34b156b1da208d6c5ac1ada4e2d335e920022c765b8 header check`
   检查，用 `header fix` 补齐。
 - 运行时依赖必须采用与 Apache License 2.0 兼容的许可证。
 - 各层共享的行为——vfox CLI 契约、界面、设计标记、翻译、图标、设置——在
@@ -32,16 +32,22 @@
 
 1. 大改动先开 issue 或在已有 issue 下留言。
 2. 从 `main` 建分支，Pull Request 保持聚焦。
-3. 跑检查；与 CI 相同，列表见
+3. 像 CI 的 `lint`、`unit` 与 `screens` 任务那样跑 Go 代码的检查（网页界面有它自己的，见 [Web 界面](#web-界面)），列表见
   [mygo 实现](implementation-mygo.md#日常命令)：
 
     ```sh
     cd mygo
     golangci-lint fmt --diff
     golangci-lint run && golangci-lint run --build-tags e2e
-    CGO_ENABLED=1 go test -race -coverprofile=coverage.out ./... && vfxtool coverage coverage.out 85
+    go vet ./...
+    ../shared/scripts/test-mygo.sh && vfxtool coverage coverage.out
     go test ./ui -run TestTheScreensAreWithinTheBudgets
     ```
+
+    [`shared/scripts/test-mygo.sh`](../../../shared/scripts/test-mygo.sh) 像 CI 那样跑单元测试：带竞态检测，
+    但不启动协程的包（`ui/picture` 与 `phone/screens`）不带，两次运行各有半小时。直接跑
+    `go test -race ./...` 会让这两个包也带上竞态检测，慢好几倍，而且每个包只有 `go test` 默认的十分钟：
+    桌面的屏幕（`ui`）的测试带竞态检测时在 CI 的运行器上就超过过这个时间。
 
     只有 Docker、又不想动本机 vfox 安装时，用沙箱跑全部检查、端到端测试和打包，
     `vfxtool sandbox all`（见
@@ -70,13 +76,14 @@ git 都忽略它们（开发容器创建时两个都已运行过）。APK 与 AA
 | --- | --- | --- |
 | [`repository.yml`](../../../.github/workflows/repository.yml) | 每次变更 | 没有 AI agent 或工具的 `Co-authored-by` trailer、许可证头（SkyWalking Eyes）、工作流（actionlint）、vfxtool（`gofmt`、`go vet`、`go test`）、文档语言与链接（`vfxtool docs-check`）、Markdown（markdownlint）、共享 JSON、无二进制文件，以及对本仓库一个插件运行[插件仓库调用的工作流](profiles.md) |
 | [`memory.yml`](../../../.github/workflows/memory.yml) | `mygo` 或 `phone` 工作流结束、Pull Request | 在 Pull Request 下评论应用内存及与 `main` 的差异（见[内存评论](memory.md#pull-request-中的内存)） |
-| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`、`shared/`、`snap/`、`.github/actions/`、`.github/census-matrix.json`，以及每天夜里 | 格式化与 lint（golangci-lint，含端到端构建标签）和网页界面在一个任务里，单元测试在另一个任务里——有协程的地方带竞态检测，没有的地方不带（`shared/scripts/test-mygo.sh`）——与覆盖率门禁、Go 模块许可证、驱动构建好的应用的端到端场景（夹具与真实 vfox）、真实 vfox 在[开发容器、WSL 发行版与 SSH 主机](environments.md#测试)中的集成测试、从已安装的 Windows 包里安装 vfox、在 Linux、macOS 与 Windows 上用真实 vfox 执行[各 Shell 的激活](vfox-cli-contract.md#激活-shell)与[健康检查](vfox-cli-contract.md#健康别名与链接版本)、构建并对着应用运行的网关 Docker 镜像、内存测量、取桌面应用各屏幕的普查：Linux 上每次运行都取；Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上，推送到 `main`、每天夜里的运行和手动触发时才取全套，而改了屏幕绘制内容的 Pull Request 在 Linux、Windows 和 macOS 上取缩减的一套，其他 Pull Request 除 Linux 外都不取（[审查界面](#审查界面)）、发布构建与冒烟测试、amd64 的 `.deb` 与 `.tar.gz`（lintian 校验并装入干净 Ubuntu 容器），由这个 `.deb` 打包的 core26 classic snap（装好并启动），arm64 的 `.deb` 与 `.tar.gz`（lintian 校验，并核对程序的机器类型；没有 arm64 机器装它们），以及 Windows 11 未签名 `.msix` 和 `.msixbundle`（x64 与 arm64，Linux 上 `vfxtool validate-msix` 校验，Windows Server 2025（x64）与 ARM 版 Windows 11（arm64）上校验并安装/卸载） |
-| [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`、`mygo/versions.env`、`shared/sandbox/`、`shared/scripts/download-release-asset.sh`、`shared/tooling/` | 构建 Docker 沙箱并在其中分别跑各部分（`vfxtool sandbox check`、`e2e`、`package` 与普查的四组），每部分一个任务 |
+| [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`、`shared/`、`snap/`、`.github/actions/`、`.github/census-matrix.json`，以及每天夜里 | 格式化与 lint（golangci-lint，含端到端构建标签）和网页界面在一个任务里，单元测试在另一个任务里——有协程的地方带竞态检测，没有的地方不带（`shared/scripts/test-mygo.sh`）——与覆盖率门禁、Go 模块许可证、驱动构建好的应用的端到端场景（夹具与真实 vfox）、真实 vfox 在[开发容器、WSL 发行版与 SSH 主机](environments.md#测试)中的集成测试，以及 Windows 与 macOS 的 SSH 客户端的登录、从已安装的 Windows 包里安装 vfox，以及在 Linux、macOS 与 Windows 的运行器上安装 GitHub 上最新的 vfox 并找出其他工具装的 SDK、在 Linux、macOS 与 Windows 上用真实 vfox 执行[各 Shell 的激活](vfox-cli-contract.md#激活-shell)与[健康检查](vfox-cli-contract.md#健康别名与链接版本)、构建并对着应用运行的网关 Docker 镜像（另在一台 ARM 机器上构建）、在无头 Chrome 里对着应用与网关驱动的网页界面（它的流程，以及它各页面的普查，见[审查界面](#审查界面)）、内存测量、Windows 上对着假 vfox 运行的应用及其托盘图标（GNOME 上的托盘图标也测）、取桌面应用各屏幕的普查：Linux 上每次运行都取；Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上，推送到 `main`、每天夜里的运行和手动触发时才取全套，而改了屏幕绘制内容的 Pull Request 在 Linux、Windows 和 macOS 上取缩减的一套，其他 Pull Request 除 Linux 外都不取（[审查界面](#审查界面)）、发布构建与冒烟测试、amd64 的 `.deb` 与 `.tar.gz`（lintian 校验并装入干净 Ubuntu 容器），由这个 `.deb` 打包的 core26 classic snap（装好并启动），arm64 的 `.deb` 与 `.tar.gz`（lintian 校验，并核对程序的机器类型；没有 arm64 机器装它们），以及 Windows 11 未签名 `.msix` 和 `.msixbundle`（x64 与 arm64，Linux 上 `vfxtool validate-msix` 校验，并在 `vfxtool sign-msix` 的测试里由真正的 osslsigncode 在 Linux 上签名，Windows Server 2025（x64）与 ARM 版 Windows 11（arm64）上校验并安装/卸载） |
+| [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`、`mygo/versions.env`、`shared/sandbox/`、`shared/scripts/test-mygo.sh`、`shared/tooling/` | 构建 Docker 沙箱并在其中分别跑各部分（`vfxtool sandbox check`、`e2e`、`package` 与普查的四组），每部分一个任务 |
 | [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`、`shared/`、`.github/actions/` | 为 x86_64 模拟器构建[手机端应用](#手机端应用)的 APK 与 AAB（用 debug 密钥签名），并在模拟器上对着假 vfox 驱动它：经深链与桌面应用配对，逐个访问四个标签页，检查从备份恢复的应用会要求重新配对，冷启动测五次取中位数、配对后测一次（见[手机端应用](memory.md#手机端应用)），手动触发时再拍它的指南用的图，对着装满官方插件的机器（[截图](#截图)）。Windows 运行器上的一个任务演练发布用的 APK 的签名（见[签名状态](packaging-android.md#签名状态)） |
-| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`、`mygo/versions.env`、`mygo/phone/versions.env`、`shared/scripts/download-release-asset.sh` | 构建[开发容器](environment.md#开发容器)，像编辑器那样启动并使用它：对照固定版本的工具、lint、虚拟显示里的端到端场景、手机端应用的构建，以及用到 Docker 的检查 |
-| [`release.yml`](../../../.github/workflows/release.yml) | 在 `main` 上手动，或 `v*` 标签 | 设定版本并提交到 `main`，打 `v<版本>` 标签，打包（含 Linux arm64 与手机端 APK）并发布 GitHub release，自更新检查读取的就是它 |
+| [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`、`.github/devcontainer-cli/`、`mygo/versions.env`、`mygo/phone/versions.env`、`shared/scripts/android-build.sh`、`shared/scripts/maven-central-mirror.gradle` | 构建[开发容器](environment.md#开发容器)，像编辑器那样启动并使用它：对照固定版本的工具、lint、虚拟显示里的端到端场景、手机端应用的构建，以及用到 Docker 的检查 |
+| [`settings.yml`](../../../.github/workflows/settings.yml) | 每周一，以及手动 | GitHub 上发布所依赖的仓库设置，对照[仓库的设置](repository-settings.md)检查（`vfxtool check-settings`） |
+| [`release.yml`](../../../.github/workflows/release.yml) | 在 `main` 上手动，或 `v*` 标签；改动发布所用之物的 Pull Request 用它做演练（见[发布](#发布)） | 设定版本并提交到 `main`，打 `v<版本>` 标签，打包（含 Linux arm64 与手机端 APK）并发布 GitHub release，自更新检查读取的就是它 |
 
-Dependabot 负责 Go 模块和 GitHub Actions 的更新；action 按提交 SHA 锁定。
+Dependabot 负责更新 Go 模块、npm 包、GitHub Actions、各 Dockerfile 的镜像和开发容器的 feature；action 按提交 SHA 锁定，工作流以镜像形式运行的工具（markdownlint、SkyWalking Eyes）按摘要（digest）锁定。各 Dockerfile 的镜像按标签与摘要指定：它们的基础镜像，以及网关、沙箱与开发容器从中取 Go 和 golangci-lint 的官方镜像；一个 Pull Request 在所有含该镜像的 Dockerfile 里一起升级它，vfxtool 有一个测试让 Go 等于 `mygo/go.mod` 的 `go` 行，让 golangci-lint 等于 `lint` 任务安装的、`mygo/versions.env` 的 `GOLANGCI_LINT_VERSION`。npm 包指网页界面的包，以及开发容器 CLI：[`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) 用 `npm ci` 按 [`.github/devcontainer-cli`](../../../.github/devcontainer-cli/package.json) 的锁文件安装它。Dependabot 读不到的东西钉在 [`mygo/versions.env`](../../../mygo/versions.env) 与 [`mygo/phone/versions.env`](../../../mygo/phone/versions.env) 里，由人手动升级：工具按版本与下载文件的校验和，Snapcraft 按它在 Snap Store 里的修订号（revision），同一个修订号永远是同一个构建。工作流用 `gh release download` 经 GitHub 的 API 下载发布文件，再对照这些校验和检查（`sha256sum --check`；macOS 没有 `sha256sum`，用 `shasum -a 256 --check`）；Dockerfile 用 `ADD --checksum` 下载它们。Go 的版本就是 `mygo/go.mod` 的 `go` 行要求的那个，别处不再钉住它：CI 的每个任务都从某个 `go.mod` 安装 Go（`actions/setup-go` 的 `go-version-file`），vfxtool 有一个测试让 `shared/tooling/go.mod` 的 `go` 行与各 Dockerfile 的 Go 镜像都等于它，只改其中一处就会失败。以这一行为准，是因为升级版本的两方都读它——Dependabot（随模块一起升级）与 `setup-go`；而 `mygo/versions.env` 里的版本只是一份只能由人手动升级的副本。仓库的检出不保留令牌（`persist-credentials: false`），这样作业之后运行的代码读不到 `.git/config` 里的令牌；只有发布里负责推送的那个任务保留它（vfxtool 有一个测试检查每一个检出）。
 
 代码扫描用的是 CodeQL 的默认设置，仓库里没有它的工作流文件：每次推送到 `main`、每个 Pull Request 和每周一次，它分析 `actions`、`go` 与
 `javascript-typescript`。发现一门它还没有分析的语言时，它会先开一次只做验证的运行（那次运行的工作流里写着 `VALIDATION RUN ONLY`），
@@ -87,9 +94,29 @@ Dependabot 负责 Go 模块和 GitHub Actions 的更新；action 按提交 SHA �
 工作流用
 [`install-linux-packages`](../../../.github/actions/install-linux-packages/action.yml) 安装
 Ubuntu 包：下载的压缩包按包列表和周做缓存，每次 8 个文件并行下载，断点续传，
-慢镜像自动切换，15 分钟内完成。部分 runners 的 Ubuntu 镜像有时很慢：
+慢镜像、或发来的字节比文件还多的镜像自动切换（一发现超出文件末尾的第一个字节就断开，
+并删除它发来的部分），15 分钟内完成。部分 runners 的 Ubuntu 镜像有时很慢：
 2026-10-23 某次连接只有 40 KB/s，而别的连接几秒下载 90 MB。apt 不校验已在目录中的
-压缩包，所以 action 按哈希逐个校验。失败的运行会保存已下载部分，下次继续。
+压缩包，所以 action 按哈希逐个校验。失败的运行会保存已下载部分，下次继续。结果会被发布的
+任务传 `cache: false`，这时 action 既不还原也不保存：还原缓存里的一个条目，会把它里面的一切
+按它自己写明的路径解出来，压缩包的哈希管不到这些。
+
+仓库里另有两个 action，装着许多任务都要运行的步骤。
+[`build-vfxtool`](../../../.github/actions/build-vfxtool/action.yml) 用任务安装的 Go 把 vfxtool 构建到
+`$RUNNER_TEMP/vfxtool`；[`prepare-assets`](../../../.github/actions/prepare-assets/action.yml) 先构建它，
+再运行 `vfxtool prepare --root mygo`，图标的 npm 包按 `shared/icons.json`（它钉住包的版本与校验和）
+放在缓存里。让沙箱的任务与 CI 的任务保持一致的测试（`TestTheTasksRunWhatTheJobsOfCIRun`）把这些
+action 的步骤当作使用它们的任务自己的步骤来读。
+
+手机端应用的构建（`phone.yml`、`devcontainer.yml` 与 `release.yml` 里）从 Google 的 Maven Central
+镜像 `https://maven-central.storage-download.googleapis.com/maven2/` 读取 Maven Central，它提供的文件
+与 Maven Central 上的完全相同：Maven Central 因为 GitHub 运行器的流量，有意对它们回答
+`429 Too Many Requests`，2026-12-07 一次发布演练因此连续失败了三次。工作流在
+`VFOX_PLUS_MAVEN_MIRROR` 里指明这个镜像（开发容器的任务把它交给容器），
+[`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh) 于是在构建期间把初始化脚本
+[`maven-central-mirror.gradle`](../../../shared/scripts/maven-central-mirror.gradle) 放进 Gradle 用户目录
+（见手机端应用的[持续集成](packaging-android.md#持续集成)）。没有这个变量时（比如在你的机器上），
+它什么也不放，Gradle 直接读 Maven Central。
 
 重建应用的 Pull Request 会收到一条内存评论及与 `main` 的差异，新提交会替换它
 而不是追加。超过 CI 噪声的变化会加粗；小数字先读
@@ -100,14 +127,16 @@ Ubuntu 包：下载的压缩包按包列表和周做缓存，每次 8 个文件�
 一次发布就是手动运行一次 Release 工作流：
 
 1. Actions、Release、Run workflow。分支保持为 `main`，任务会拒绝其他分支。输入不带 `v` 的版本号，例如 `1.0.0`。
-2. 任务在改动任何东西之前先检查请求：版本须是 `major.minor.patch` 的形式，比最新的标签新，且还没有对应的标签。发布只做 `go vet` 和冒烟测试，不跑测试，所以发布所用提交的 [`mygo`](#持续集成) 与 `phone` 运行必须已通过（`vfxtool check-ci mygo.yml phone.yml`）。只有本仓库向 `main` 推送触发的运行才算数：Pull Request（包括来自某个 fork 的 `main` 分支的）与手动发起的运行都不算。发布所用提交若因为没有改动某工作流关心的内容而没有它的运行，就看最近一个有运行的祖先提交，前提是中间的提交都没有改动这些路径；之前某次发布设置版本的提交会被跳过，因为它不会启动运行（见下）。运行未通过，或某个提交没有任何运行测试过，任务就停止发布，并指出是哪个提交、哪次运行。
+2. 任务在改动任何东西之前先检查请求：版本须是 `major.minor.patch` 的形式，其中次版本号与补丁号小于 100（它们组成手机端的 `versionCode`，见[版本与更新](packaging-android.md#版本与更新)），比最新的标签新，且还没有对应的标签。签名用的四个仓库变量必须已设置（见[发布的签名](packaging-windows.md#发布的签名)）；`release` 环境的 secret 只有负责签名的任务读得到，由它先检查。发布只做 `go vet` 和冒烟测试，不跑测试，所以发布所用提交的 [`mygo`](#持续集成)、`phone` 与 `repository` 运行必须已通过（`vfxtool check-ci mygo.yml phone.yml repository.yml`）：`repository` 跑 vfxtool 的测试，其中包括制作发布的那些代码的测试。只有本仓库向 `main` 推送触发的运行才算数：Pull Request（包括来自某个 fork 的 `main` 分支的）与手动发起的运行都不算。这三个工作流里，手动发起的运行各有自己的并发组，所以它不会取消推送的那次运行（否则门禁会看到那次运行已被取消）。发布所用提交若因为没有改动某工作流关心的内容而没有它的运行，就看最近一个有运行的祖先提交，前提是中间的提交都没有改动这些路径；之前某次发布设置版本的提交会被跳过，因为它不会启动运行（见下）。运行未通过，或某个提交没有任何运行测试过，任务就停止发布，并指出是哪个提交、哪次运行。
 3. 构建任务把版本写入 `mygo/VERSION`、`mygo/ui/app.go` 的 `Version` 常量、`mygo/phone/mygo.json` 的 `version`，以及 [metainfo](../../../shared/packaging/linux/dev.vfox.VfoxPlus.metainfo.xml) 的 `<releases>` 列表，并以发起运行的人的名义提交。它构建 [`mygo.yml`](#持续集成) 里那些打包的产物（amd64 与 arm64），Windows 的 `.msix` 包以其证书的发布者构建，手机端的 APK 用 debug 密钥构建（发布时由下一步替换），外加 `snap/snapcraft.yaml` 的 classic snap。它不推送任何东西。
-4. `sign-windows` 任务等待批准，然后用 Artifact Signing 给 Windows 包签名，并安装 bundle 来检查（见[发布的签名](packaging-windows.md#发布的签名)），再用发布密钥签名 APK（见[签名状态](packaging-android.md#签名状态)）。
-5. 发布任务检查发布的文件，并给 Linux 的包做构建证明。只有这之后，它才把提交推到 `main`、打 `v<版本>` 标签，并以 `--generate-notes` 发布 GitHub release。release 含 Linux 的 `.deb` 与 `.tar.gz`（amd64 与 arm64）、APK、snap（amd64），以及每个架构已签名的 `.msix` 与已签名的 `.msixbundle`。自更新检查只读与这份应用的安装方式相符的 `.deb`、`.snap` 或 `.tar.gz`（见[自身更新](architecture.md#自身更新)），以及 `.msix` 或 `.msixbundle`；其余供手动使用。
+4. `sign-windows` 任务等待批准，然后用 Artifact Signing 给 Windows 包签名，并安装 bundle 来检查（见[发布的签名](packaging-windows.md#发布的签名)），再用发布密钥签名 APK（见[签名状态](packaging-android.md#签名状态)）。它运行的 `vfxtool` 由它自己从本次运行的提交构建：构建任务运行过不是我们写的代码（mygo CLI、Gradle、以 root 运行的 snapcraft），所以持有发布身份的任务里不运行构建任务做出的任何程序。构建任务做出的包会原样被签名：签名说明的是，这些包是这个工作流做出来的。本任务与发布任务都不从 Actions 缓存里还原任何东西：构建任务能写这个缓存，而还原出来的条目会按它自己写明的路径解包，覆盖任何文件。所以 `setup-go` 与签名 action 都关闭缓存运行，vfxtool 的一个测试对每个持有凭据的任务都这样要求。发布时的构建任务同样不从缓存里还原：它做出的包会原样被签名，而在 `main` 上运行的任何任务都能写它会读到的条目。所以它的 `setup-go` 与 `install-linux-packages` 只在 Pull Request 的演练（见下）里使用缓存，演练不签名也不发布；vfxtool 的一个测试要求这个任务如此。
+5. 发布任务检查发布的文件，并给 Linux 的包做构建证明。构建任务做的版本提交，只有恰好是发布任务自己推导出的那个提交时才会被采用：`vfxtool check-version-commit` 只接受这样的提交：它唯一的父提交是本次运行的提交，提交信息是 `Release v<版本>`，树是本次运行提交的树加上携带版本的四个文件（内容是 `vfxtool set-version` 写出的，连文件模式也一致），别无其他，因为构建任务是用构件把提交交过来的，`main` 没有保护，而这个任务要往它上面推送。（提交的作者与时间由构建任务决定：发布列表里那一条的日期由构建任务在启动当天写下，是检查唯一从提交里取的东西。发布列表里若已经有人为该版本手写了条目，不论属性按什么顺序写，都不会再添加一条，这时检查什么也不从提交里取。）没有设置版本的运行没有提交，它的文件必须已经写明该版本。只有这之后，它才把提交推到 `main`、打 `v<版本>` 标签，并以 `--generate-notes` 发布 GitHub release。release 含 Linux 的 `.deb` 与 `.tar.gz`（amd64 与 arm64）、APK、snap（amd64），以及每个架构已签名的 `.msix` 与已签名的 `.msixbundle`。自更新检查只读与这份应用的安装方式相符的 `.deb`、`.snap` 或 `.tar.gz`（见[自身更新](architecture.md#自身更新)），以及 `.msix` 或 `.msixbundle`；其余供手动使用。
 
-APK 用发布密钥签名，每个 release 都是同一把（见[签名状态](packaging-android.md#签名状态)），所以新版本直接装在旧版本上；任务没有这把密钥就拒绝运行。发布的 secret 与 Windows 签名的身份都在 `release` 环境里。运行要在 `sign-windows` 签名 Windows 包与 APK 之前，等 `@version-fox/vfox-maintainers` 或 `@version-fox/vfox-committers` 的成员批准一次；发布紧接着进行，不再等第二次。仓库管理员发起的运行可以跳过审批。
+APK 用发布密钥签名，每个 release 都是同一把（见[签名状态](packaging-android.md#签名状态)），所以新版本直接装在旧版本上；任务没有这把密钥就拒绝运行。发布的 secret 与 Windows 签名的身份都在 `release` 环境里。运行要在 `sign-windows` 签名 Windows 包与 APK 之前，等 `@version-fox/vfox-maintainers` 或 `@version-fox/vfox-committers` 的成员批准一次；发布紧接着进行，不再等第二次。谁来批准、发起运行的人可以批准它（唯一的维护者发起并批准每次发布）、管理员可以不经批准就让它继续，都是 GitHub 上这个环境的设置。[仓库的设置](repository-settings.md)记录了它们，以及 `main` 没有规则集、也没有保护，所以没有什么会拒绝版本提交的推送；[`settings.yml`](../../../.github/workflows/settings.yml) 每周检查它们，只要有一项与文档不符或会让发布失败，就失败。
 
 勾选 `dry-run` 则构建、签名并安装全部东西，但不给 Linux 的包做构建证明，也不推送、不打标签、不发布：构建证明是公开且永久保留的，会为任何发布都不包含的包作保。签名或 secret 有改动时，先这样运行一次。在那之前，APK 的签名每次有改动都已由 [`phone.yml`](../../../.github/workflows/phone.yml) 的 `signing` 任务用发布的脚本和任务自己生成的密钥演练过：dry run 多出来的，是只有发布才有的部分，即它的 secret、Azure 的步骤与批准（见[签名状态](packaging-android.md#签名状态)）。
+
+改动了发布所用之物的 Pull Request 会演练一次发布，且不用任何 secret。所用之物指：工作流本身、vfxtool 里发布的代码、制作包的工具、打包，以及手机端应用的构建，连同它固定的版本和它编译的 Go 模块（[`release.yml`](../../../.github/workflows/release.yml) 中 `pull_request` 的路径）。构建任务照发布时那样运行，构建手机端应用的每个 ABI，用固定修订版的 Snapcraft；版本取最新版本之后的那个（由 `vfxtool check-version` 给出，`set-version` 写入并做版本提交），Windows 包的发布者用一个演练自己的值代替证书的主题。它跳过 `check-ci` 的门禁与签名变量的检查，并在最后检查发布任务推送之前检查的东西：版本提交（`check-version-commit`）与发布的文件（`check-assets`），由未签名的包代替已签名的包。`sign-windows` 与 `publish` 不运行；运行的那个任务不指定环境，除本次运行的令牌外不读任何 secret，也没有写权限，vfxtool 的一个测试保证工作流如此。演练做不到的，是只有发布才有的部分：批准、Azure 登录、签名、构建证明与推送。
 
 版本提交不会在 `main` 上启动 CI 运行：工作流自己的令牌推送的提交，GitHub 不会启动任何工作流。所以那个提交上不跑测试：下一次发布以它之前提交的运行为准，`check-ci` 认得它的提交信息与改动的文件，会跳过它。
 
@@ -131,15 +160,20 @@ Pull Request 提交。中文逐节对照，代码块、命令行、文件路径�
 开发者规约（`dev/`）给贡献者看：架构、契约、界面与设计规约、打包与工具链。
 
 仓库根与源码目录只保留薄入口
-（`README.md`、`mygo/README.md`、`shared/*/README.md`），由它们链入 `docs/`，
-实质内容都在 `docs/` 里。
+（`README.md` 与 `CONTRIBUTING.md`、`mygo/README.md`，以及 `shared/` 和它各个文件夹的 `README.md`），由它们链入 `docs/`，
+实质内容都在 `docs/` 里。给编程 agent 的说明 `AGENTS.md` 是唯一没有对照版本的 Markdown 文件，
+`vfxtool docs-check` 也不要求它有。
 
 每个文档顶部互链（英文用 `[简体中文](…)`，中文用 `[English](…)`），
 `vfxtool docs-check` 校验映射；仓库工作流在缺对照时失败。新增文档同样成对添加。
 
 `vfxtool docs-check` 还检查每个 Markdown 文档的链接：相对链接、图片以及 HTML 的 `href` 与 `src`
-必须指向仓库里的文件或目录；指向 Markdown 文档的链接，其锚点必须是 GitHub 为该文档生成的锚点，
-来自它的标题（`## 在 Windows 11 安装` 的锚点是 `#在-windows-11-安装`）或其中 HTML 的 `id`。
+（双引号、单引号或不加引号）必须指向仓库里的文件或目录；指向 Markdown 文档的链接，其锚点必须是
+GitHub 为该文档生成的锚点，来自它的标题（`## 在 Windows 11 安装` 的锚点是 `#在-windows-11-安装`）
+或其中 HTML 的 `id`。路径越出仓库的链接是错误：GitHub 把它按 `/OWNER/REPO/blob/BRANCH/` 解析，那里没有仓库的
+任何文件，例如 `README.md` 里的 `../docs/x.md` 指向一个不存在的页面。例外是仓库会链接的 GitHub 的两个页面：
+从根目录起的 `../../releases` 与 `../../issues`，以及它们之下的一切（`../../issues/123`），
+GitHub 按仓库的网址解析它们；在 `docs/en/dev` 里它们是 `../../../../../releases` 与 `../../../../../issues`。
 `https://` 之类的网址链接不会访问。
 
 ## Markdown
@@ -149,7 +183,7 @@ CI 用 [markdownlint](https://github.com/DavidAnson/markdownlint) 检查每个�
 
 ```sh
 docker run --rm --volume "$PWD:/workdir" \
-  ghcr.io/igorshubovych/markdownlint-cli:v0.50.0@sha256:db7dcb73cd3163cc45854b60fc21eefe1ebe7fa52aad758706010b64a4778900 \
+  ghcr.io/igorshubovych/markdownlint-cli:v0.50.1@sha256:a5c590cf2782823187f45dc49c40c0e51c7343133b0a3a49b293767e58f88767 \
   --ignore-path .gitignore "**/*.md"
 ```
 
@@ -170,7 +204,8 @@ docker run --rm --volume "$PWD:/workdir" \
 在 [`shared/i18n/app_en.arb`](../../../shared/i18n/app_en.arb) 中添加或修改消息
 （含 `description` 与占位符元数据），再译到
 [`app_zh.arb`](../../../shared/i18n/app_zh.arb)。见
-[i18n.md](i18n.md) 及术语表。
+[i18n.md](i18n.md) 及术语表。桌面应用与手机端应用都读取它们，读的是 `vfxtool prepare --root mygo`
+在 `mygo/assets` 中生成的副本：测试之前再运行一次，因为测试读取的是副本，副本与仓库里的文件不同时测试会失败。
 
 ### 图标
 
@@ -222,16 +257,18 @@ vfox 变化时用 `vfxtool capture` 重抓夹具，按
 
 ### 截图
 
-文档图片不提交：托管在 [freeimage.host](https://freeimage.host)（免账号免费图床）后
+文档图片不提交：托管在 [basepic.com](https://basepic.com)（免账号免 key 的免费图床）后
 引用。
 
 **桌面应用。** `vfxtool sandbox screenshots` 可复现地把图渲染到
 `dist/sandbox/mygo/screenshots/`，画出 Ubuntu 26.04 里窗口的样子：在
 [`gnome.Dockerfile`](../../../shared/sandbox/gnome.Dockerfile) 的容器里跑一个没有屏幕的 GNOME Shell 50，
-带 Ubuntu 会话的设置（软件包 `ubuntu-settings`）与 Yaru 主题。在 Wayland 上，窗口有 GTK 画的标题栏，
+带 Ubuntu 会话的设置（软件包 `ubuntu-settings`）与 Yaru 主题，GTK 4 和在 Ubuntu 上一样经会话的设置门户取得它们。
+在 Wayland 上，窗口有 GTK 画的标题栏，
 栏里是 Ubuntu 放进去的按钮（最小化、最大化与关闭：`button-layout` 是 `:minimize,maximize,close`），
 还有阴影，背景是 Ubuntu 的默认壁纸。深色主题的图在桌面处于深色样式时拍（GTK 主题 `Yaru-dark`，配色方案
-`prefer-dark`），所以标题栏是深色的，壁纸也是；应用回到浅色主题后，样式随之切回。
+`prefer-dark`），所以标题栏是深色的，壁纸也是。窗口开着时样式一变，GTK 4 就不带任何主题地画窗口，所以图在两个会话里拍：
+一个以浅色样式启动，一个以深色样式启动，两者跑同样的场景，各自只拍自己样式的图，其余的留给另一个。
 
 端到端构建与静态的 `vfxtool` 在沙箱镜像里构建（任务 `screenshots-build`）。没有网络的 Shell 容器先用图所需的显示器与设置运行
 `vfxtool gnome-session`（见
@@ -241,6 +278,11 @@ vfox 变化时用 `vfxtool capture` 重抓夹具，按
 （`org.gnome.Shell.Screenshot`，Shell 在不安全模式下提供）。会话经过设置，图里除了窗口什么都没有：没有通知横幅、没有动画、
 屏幕不熄灭，窗口按要求的大小打开而不被最大化。没有这些设置的会话里，`vfxtool screenshots` 会拒绝运行，所以请用
 `vfxtool sandbox screenshots`。
+
+CI 不拍这些图，而各场景要等页面上写着的东西：通知列表、下载的百分比（`automation.Tree.Downloading` 读窗口说它的三种方式：版本行里的
+*Downloading 45%*、传送带上的 *Download 45%*、任务列表里的 *Running · 45%*）、场景要按的文字。这些用词或页面顺序一变，就可能
+让某个场景停住，或让页面停在一次按键把它移到的地方：改动之后，运行一次 `vfxtool sandbox screenshots`（约五分钟），看一看总览的图。
+任务列表改了用词时，传送带的场景就这样在 30 秒时结束；中文总览图也曾被拍成滚动过的样子。
 
 图里是一台装着 vfox 全部官方插件、每个插件有多个版本的机器（`VFOX_PLUS_FAKE_INVENTORY=official`，见
 [假 vfox](fixtures.md#假-vfox)），以及五个项目：`polyglot-monorepo` 的 `.vfox.toml` 要求全部二十个插件、缺四个版本，
@@ -278,7 +320,7 @@ vfox 变化时用 `vfxtool capture` 重抓夹具，按
 见 [`mygo/installs_e2e.go`](../../../mygo/installs_e2e.go)）；安装 vfox 时从 `VFOX_PLUS_E2E_VFOX_RELEASES` 给出的地址读取发布信息，未设置时
 不读取任何地方（[`mygo/releases_e2e.go`](../../../mygo/releases_e2e.go)）。装满官方插件的机器也有自带的 SDK，插件能找到它们，
 `vfox doctor` 对它们有检查项。图里的假 vfox 与项目文件夹放在临时目录下的 `vfox-plus-demo` 里，所以每次运行图里显示的路径都一样；
-这个文件夹已经存在时，命令拒绝启动。
+这个文件夹已经存在时，命令拒绝启动；运行结束时（被 Ctrl-C 或 SIGTERM 中断时也一样）删除它。
 
 要多拍一张，就在 `shared/tooling/internal/screenshots/screenshots.go` 里该运行的函数
 （`toolchainPages`、`settingsPages`、`installing`、`projects`、`findings`、`installingVfox`、`environments`、`profiles`、`pythonPages`、`compactPages`、`compactProfiles` 或 `webInterface`）加一句
@@ -299,7 +341,9 @@ README 与[用户指南](../user/index.md)引用 `overview`（简体中文是 `z
 [安卓 App 指南](../user/android.md)引用 App 的十一张图，[网关指南](../user/gateway.md)引用网关的图（见下）。其余的图
 是改界面时用来看的，没有文档引用它们。
 
-**Web 界面。** 用应用的端到端构建（在虚拟显示里）与 headless Chrome 渲染，语言为截图固定。`vfxtool webheap`
+**Web 界面。** 用应用的端到端构建（在虚拟显示里）与 headless Chrome 渲染，语言为截图固定，区域设置为 `C.UTF-8`
+（`export LC_ALL=C.UTF-8`），与 CI 运行 Web 检查时相同：页面最后落到 `system-ui` 与 `monospace`，Chrome 按区域设置的语言向
+fontconfig 要这两种字体，所以在中文区域设置下，连英文页面也会用中文字体绘制。`vfxtool webheap`
 可以拍 `--tab` 打开的页面（`overview`、`projects`、`toolchain`、`registry`、`tasks`、`settings`），或 `--scene` 演出的场景：
 `home`、`map`（滚动到“在用版本”的总览，手机高度的窗口里它排在“待处理”下面）、`project`、`connections`、`connections-pair`、`flutter-chips`、`java-available`、`java-choose`、`java-temurin`、
 `java-install-name`、`options`、`options-mirror`、`options-aliases`、`options-legacy`、`settings-languages`、
@@ -400,10 +444,16 @@ rm -rf $demo /tmp/shot-home /tmp/shot-gateway /tmp/shot.txt /tmp/demo-settings.j
 Testing 156 把 `--window 412,915` 拍成了 500×715 的图，同版本的
 `chrome-headless-shell` 恰好是 412×915，尺寸不对时用 `--chrome` 传它。
 
+工具的 Chrome 保留自己的沙箱；只有以 root 身份运行或在容器里时，它用不了沙箱，才不带沙箱运行。`--no-sandbox`
+让它在其他不允许 Chrome 使用沙箱的电脑上也不带沙箱运行，比如内核不让它创建沙箱所需命名空间的电脑。它接受网关那张
+没有人签名的证书，因此只去本机的网关：`--server` 与 `--pairing` 必须是回环接口上的地址（`localhost`、`127.0.0.1`、
+`[::1]`），别的地址在工具启动 Chrome 之前就被拒绝；这个 Chrome 也解析不了别的任何名字与地址。
+
 场景 `install-vfox` 用于没有 vfox 的电脑（设置中的 `vfoxExecutable` 并不存在）：它打开安装 vfox 的对话框。
 
 **网关。** `vfxtool gateway-shots` 拍它各页的图：它做 `vfxtool gateway-check` 做的事（见[实现指南](implementation-mygo.md)），
 只是用无头 Chrome 代替人，并把 Chrome 每一步显示的画面留下来。它写出 `gateway-intro`（还没有配对的浏览器）、
+`gateway-connect`（浏览器配对链接打开的页面，先询问，再由它的按钮配对浏览器）、
 `gateway-home`（浏览器已与网关配对，网关还没有配对任何东西）、`gateway-link`（粘贴了应用的链接）、
 `gateway-trust`（要核对的指纹）、`gateway-paired`（网关已与应用配对）、`gateway-another`（折叠“再次配对”表单的那一行，已展开）、
 `gateway-forget`（网关忘记它的应用之前的询问）、`gateway-invite`（另一个浏览器的链接）和 `gateway-error`（无法使用的配对链接），每张的高度都恰好是那一页的高度，
@@ -417,21 +467,22 @@ Testing 156 把 `--window 412,915` 拍成了 500×715 的图，同版本的
 
 ```sh
 go -C mygo build -o /tmp/vfox-plus-gateway ./cmd/vfox-plus-gateway
-unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
+LC_ALL=C.UTF-8 unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
   xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
   /tmp/vfxtool gateway-shots --binary /tmp/vfox-plus-gateway --output /tmp/gateway-shots /tmp/vfox-plus-e2e'
 ```
 
-（应用的构建就是上面那个；要在仓库根目录运行，命令靠它找假 vfox 的夹具；`--chrome` 和 `webheap` 一样指定 Chrome。）
+（应用的构建就是上面那个；要在仓库根目录运行，命令靠它找假 vfox 的夹具；`--chrome` 和 `webheap` 一样指定 Chrome，
+`--no-sandbox` 也和那里一样让它不带沙箱运行。区域设置与 Web 界面的截图相同，原因也一样。）
 
-**Android。** [手机端 App 指南](../user/android.md)用的图来自手动触发的 [`phone.yml`](../../../.github/workflows/phone.yml) `emulator` 任务（在它的页面点 *Run workflow*，或 `gh workflow run phone.yml --ref BRANCH`）；Pull Request 与推送不拍图：它们曾在第二次运行里对着一台小机器拍图，把应用再走一遍同样的标签页，占了任务 25 分钟里的 12 分钟。任务驱动应用，重新安装、对着它自己的电脑：桌面应用对着假 vfox 的端到端构建，由 [`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh) 按拍桌面图的做法启动：独立的家目录，一份名为 `vfox` 的 `vfxtool` 副本排在 `PATH` 最前，设 `VFOX_PLUS_FIXTURES`、`VFOX_PLUS_FAKE_INVENTORY`，以及该机器的项目（`vfxtool demo-projects` 创建它们，并写进该家目录的设置）。`VFOX_PLUS_E2E_ADDRESSES=10.0.2.2` 是模拟器访问运行器用的地址。这次运行对着 `profiles`（装了 Node.js、Java 与 Flutter 的机器，两个项目）测量应用的内存（见[手机端应用](memory.md#手机端应用)），所以无论图里拍什么，内存都对着同一台电脑测量。手动触发时随后拍图，对着 `official`（装满官方插件的机器及其五个项目，也就是桌面图里的那台），所以各标签页里有的与真人看到的一样，并使用单独的模拟器。测内存那次的模拟器用 SwiftShader 绘制（`-gpu swiftshader_indirect`），与内存报告用来对比的 `main` 上的运行相同。拍指南用图的那台用 `-gpu lavapipe` 启动，此时应用所用的 OpenGL ES 由 ANGLE 在 SwiftShader 的 Vulkan 上绘制，Vulkan 由 Mesa 的 lavapipe 绘制：用 SwiftShader 自带的 OpenGL ES 渲染器时，屏幕上画着 20 个插件的地图，模拟器进程会退出或卡死。测内存的那次运行若因模拟器坏掉而失败（[`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)），就换一台新模拟器再跑一次：滚动带地图的概览时，模拟器进程退出过，System UI 也曾连续几分钟不响应；启动后处理器被抢光的模拟器上，安卓曾因 `system_server` 结束而带着所有应用一起重启；还有一台移动网络始终没有起来、WiFi 又时断时续的模拟器，最后没有任何网络能连上电脑。拍指南用图的模拟器运行 AOSP 的系统镜像（`default`），其中没有 Google 应用在首次启动后与这种更慢的绘制争抢处理器，导航方式为手势。绘制仍然很慢，这样的运行可能因系统提示进程无响应而失败：重新触发即可。之前测内存的那次运行即使失败，指南的图仍照常拍。模拟器失败时，任务会打印运行器的核心转储记录与内核日志里与它有关的内容。每次运行都运行 `vfxtool measure-apk`，第二次带 `--pictures DIR`。带 `--loopback-link-file` 与 `--link-host` 时，该工具先经回环服务器与那台电脑配对、允许其他设备，之后每打开一次配对链接，都向电脑要一个给 `10.0.2.2` 的新链接。带 `--mobile-network` 时，从配对会话起设备只用它的移动网络：某些模拟器上它模拟的 WiFi 每隔几秒就掉线，在两种网络之间每切换一次，应用的连接就断一次。切换网络的命令失败时会重新下达（系统重启模拟器的电话进程期间就失败过）；切换不了、或这样连不上电脑时，保留 WiFi。它安装 APK，冷启动应用，再经深链 `vfoxplus://pair?link=…` 与它配对：点按*信任并配对*，逐个访问四个标签页，并为每个标签页保存一张截图与一份无障碍树的导出。配对成功后，应用在日志里写一行 `vfoxplus: paired host=… fingerprint=…`，`measure-apk` 等的就是这一行。首屏是构件 `screenshot-android`；标签页的截图与导出、手动触发的那次运行拍图时的（在 `shots-of-the-pictures` 里）、桌面应用的日志、应用的日志，以及配对后的内存，是构件 `phone-e2e-android`。
+**Android。** [手机端 App 指南](../user/android.md)用的图来自手动触发的 [`phone.yml`](../../../.github/workflows/phone.yml) `emulator` 任务（在它的页面点 *Run workflow*，或 `gh workflow run phone.yml --ref BRANCH`）；Pull Request 与推送不拍图：它们曾在第二次运行里对着一台小机器拍图，把应用再走一遍同样的标签页，占了任务 25 分钟里的 12 分钟。任务驱动应用，重新安装、对着它自己的电脑：桌面应用对着假 vfox 的端到端构建，由 [`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh) 按拍桌面图的做法启动：独立的家目录，一份名为 `vfox` 的 `vfxtool` 副本排在 `PATH` 最前，设 `VFOX_PLUS_FIXTURES`、`VFOX_PLUS_FAKE_INVENTORY`，以及该机器的项目（`vfxtool demo-projects` 创建它们，并写进该家目录的设置）。`VFOX_PLUS_E2E_ADDRESSES=10.0.2.2` 是模拟器访问运行器用的地址。这次运行对着 `profiles`（装了 Node.js、Java 与 Flutter 的机器，两个项目）测量应用的内存（见[手机端应用](memory.md#手机端应用)），所以无论图里拍什么，内存都对着同一台电脑测量。手动触发时随后拍图，对着 `official`（装满官方插件的机器及其五个项目，也就是桌面图里的那台），所以各标签页里有的与真人看到的一样，并使用单独的模拟器。测内存那次的模拟器用 SwiftShader 绘制（`-gpu swiftshader_indirect`），与内存报告用来对比的 `main` 上的运行相同。拍指南用图的那台用 `-gpu lavapipe` 启动，此时应用所用的 OpenGL ES 由 ANGLE 在 SwiftShader 的 Vulkan 上绘制，Vulkan 由 Mesa 的 lavapipe 绘制：用 SwiftShader 自带的 OpenGL ES 渲染器时，屏幕上画着 20 个插件的地图，模拟器进程会退出或卡死。测内存的那次运行若因模拟器坏掉而失败（[`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)），就换一台新模拟器再跑一次：滚动带地图的概览时，模拟器进程退出过，System UI 也曾连续几分钟不响应；启动后处理器被抢光的模拟器上，安卓曾因 `system_server` 结束而带着所有应用一起重启；还有一台移动网络始终没有起来、WiFi 又时断时续的模拟器，最后没有任何网络能连上电脑。拍指南用图的模拟器运行 AOSP 的系统镜像（`default`），其中没有 Google 应用在首次启动后与这种更慢的绘制争抢处理器，导航方式为手势。绘制仍然很慢，这样的运行可能因系统提示进程无响应而失败：重新触发即可。之前测内存的那次运行即使失败，指南的图仍照常拍。模拟器失败时，任务会打印运行器的核心转储记录与内核日志里与它有关的内容。测内存的那次运行与拍图的那次运行都运行 `vfxtool measure-apk`，后者带 `--pictures DIR`。带 `--loopback-link-file` 与 `--link-host` 时，该工具先经回环服务器与那台电脑配对、允许其他设备，之后每打开一次配对链接，都向电脑要一个给 `10.0.2.2` 的新链接。带 `--mobile-network` 时，从配对会话起设备只用它的移动网络：某些模拟器上它模拟的 WiFi 每隔几秒就掉线，在两种网络之间每切换一次，应用的连接就断一次。切换网络的命令失败时会重新下达（系统重启模拟器的电话进程期间就失败过）；切换不了、或这样连不上电脑时，保留 WiFi。它安装 APK，冷启动应用，再经深链 `vfoxplus://pair?link=…` 与它配对：点按*信任并配对*，逐个访问四个标签页，并为每个标签页保存一张截图与一份无障碍树的导出。配对成功后，应用在日志里写一行 `vfoxplus: paired host=… fingerprint=…`，`measure-apk` 等的就是这一行。首屏是构件 `screenshot-android`；标签页的截图与导出、手动触发的那次运行拍图时的（在 `shots-of-the-pictures` 里）、桌面应用的日志、应用的日志，以及配对后的内存，是构件 `phone-e2e-android`。
 
 图是顺带拍下的，深色的图在系统的深色主题下拍，工具结束时会把主题还原。配对界面与下面三个标签页的图在读取配对会话的内存之前拍，其余在之后拍。一共十一张：
 
 | 图 | 内容 |
 | --- | --- |
 | `android-pairing`、`android-dark-pairing` | 配对界面，浅色主题与深色主题 |
-| `android-trust` | *信任这台电脑吗？*，带着指纹，在点按它的按钮之前 |
+| `android-trust` | *信任这台电脑吗？*，带着地址与指纹，在点按它的按钮之前 |
 | `android-projects`、`android-toolchain`、`android-settings` | 其中三个标签页 |
 | `android-dark-overview` | 深色主题下总览的顶部，带“待处理” |
 | `android-overview` | 滚动到在用版本的总览：项目、它们的版本与插件构成的地图 |
@@ -443,19 +494,24 @@ unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
 
 构件 `phone-pictures` 里每张图都有两份：`raw/` 里是截下来的原样，1080×2400，带着模拟器的状态栏；`framed/` 里是加了框的，由 `vfxtool frame-phone --top 118 NAME.png OUT.png` 生成。它先裁掉状态栏（在这台模拟器上高 118 px）：状态栏显示的是真实时间，系统在那里画的东西每次运行也不一样（Android 的演示模式本可以固定它，但在 CI 的镜像上每次 `enter` 与 `exit` 都会让 System UI 抛异常，并随机让一部分监听者留在演示模式之外：一次运行里是两个 Wi-Fi 图标，下一次是一个）。指南展示的是应用本身。然后给图加上手机屏幕的圆角（半径 96 px，圆角外透明）与 5 px 的灰色边框（`#7A7A84`），因为浅色主题的米色屏幕在 GitHub 的白色页面上没有边缘。图都是英文的，两种语言的指南共用。CI 不往图床上传任何东西：从你手动触发的那次运行下载构件（`gh run download RUN -n phone-pictures`），按下面的方法上传 `framed/` 里的图，并替换两份 App 指南、两份 README 与两份用户指南首页里的链接。
 
-要在自己的模拟器上拍（[自己的模拟器](environment.md#自己的模拟器)：API 36，1080×2400，420 dpi），就做手动触发的那次运行做的事。把 `vfxtool` 与端到端构建以 `vfxtool` 和 `vfox-plus-e2e` 的名字放进一个目录，在仓库根目录运行 `RUNNER_TEMP=目录 shared/scripts/phone-desktop.sh official`（在 Linux 上，需要 `xvfb-run` 与 `dbus-run-session`；它会停掉正在运行的任何端到端构建，并重建 `/tmp/vfox-plus-demo` 与那台电脑的家目录）。然后对 CI 构建出来的 APK（它的构件 `vfox-plus-android-amd64`）运行 `vfxtool measure-apk`，用[手机端应用](memory.md#手机端应用)里给出的选项，再加 `--pictures DIR` 与 `--loopback-link-file 目录/phone-e2e/official/loopback-link.txt --link-host 10.0.2.2`。端到端构建的回环链接只能用一次、从应用启动起五分钟内有效，所以每次运行前都要刚刚启动应用；模拟器上装着别的密钥签名的版本时，先卸载它（`adb uninstall dev.vfox.vfoxplus`）。工具点按的控件在无障碍树里（`adb exec-out uiautomator dump /dev/tty`），按英文与简体中文的标签查找：应用改了标签，工具要随之改（见[维护者注记](packaging-android.md#维护者注记)）。
+要在自己的模拟器上拍（[自己的模拟器](environment.md#自己的模拟器)：API 37.0，1080×2400，420 dpi），就做手动触发的那次运行做的事。把 `vfxtool` 与端到端构建以 `vfxtool` 和 `vfox-plus-e2e` 的名字放进一个目录，在仓库根目录运行 `RUNNER_TEMP=目录 shared/scripts/phone-desktop.sh official`（在 Linux 上，需要 `xvfb-run` 与 `dbus-run-session`；它会停掉正在运行的任何端到端构建，并重建 `/tmp/vfox-plus-demo` 与那台电脑的家目录）。然后对 CI 构建出来的 APK（它的构件 `vfox-plus-android-amd64`）运行 `vfxtool measure-apk`，用[手机端应用](memory.md#手机端应用)里给出的选项，再加 `--pictures DIR` 与 `--loopback-link-file 目录/phone-e2e/official/loopback-link.txt --link-host 10.0.2.2`。端到端构建的回环链接只能用一次、从应用启动起五分钟内有效，所以每次运行前都要刚刚启动应用；模拟器上装着别的密钥签名的版本时，先卸载它（`adb uninstall dev.vfox.vfoxplus`）。工具点按的控件在无障碍树里（`adb exec-out uiautomator dump /dev/tty`），按英文与简体中文的标签查找：应用改了标签，工具要随之改（见[维护者注记](packaging-android.md#维护者注记)）。
 
 **上传。** 上传新图：
 
 ```sh
-curl -s -F key=6d207e02198a847aa98d0a2a901485a5 -F action=upload -F format=json \
-  -F source=@dist/sandbox/mygo/screenshots/overview.png https://freeimage.host/api/1/upload |
-  jq -r '.image.url'
+curl -s -F image=@dist/sandbox/mygo/screenshots/overview.png -F filename=overview.png \
+  https://basepic.com/api/v1/images | jq -r '.image_url'
 ```
 
-输出 URL（key 是 freeimage.host 在 [API 页](https://freeimage.host/api) 给所有人的公开
-key），替换文档中的链接。curl 以 56 退出是连接断了：重试。每次上传都有新 URL，
-旧图缓存不会串。匿名图无法删除；不可公开的东西不要传。
+输出 URL（形如 `https://basepic.com/ID/overview.png`，就是图片本身，中间没有页面或跳转，GitHub 经它的图片代理显示），替换文档中的链接。
+图床会把 PNG 里的文本块（截图的时间和截图程序）拿掉，图片本身不变。应答里还有一个 `delete_key`，用它可以删除这张图
+（`curl -X DELETE https://basepic.com/api/v1/images/ID -H 'X-Delete-Key: KEY'`）：在确定这张图没问题之前，把它和链接放在一起；
+不可公开的东西不要传。图床不需要 key，同一地址每小时收 1000 次上传。图片保留到被删除为止，但图床只承诺会尽力保管它的文件
+（[它的条款](https://basepic.com/terms)）：图片可以用本节的命令重拍，链接坏了就换成新上传的链接。
+
+每张图只传一次，读了应答再传下一张：一个地址发了很多张图时，图床可能先是收下上传却不再提供图片，然后拒绝每次上传。指南原先用的
+freeimage.host 就对一台电脑这样做过，那台电脑一个半小时发了约 200 张图，因为脚本读不出应答（没有装 `jq`）而把每张图重复上传。
+脚本依赖 `jq` 之前先确认装了它，上传其余图片之前先打开一张图的链接看看。
 
 ### 审查界面
 
@@ -463,8 +519,38 @@ key），替换文档中的链接。curl 以 56 退出是连接断了：重试�
 写出人读到什么、什么读不到：词数、8 个词以上的句子和标题下的说明小字、对比度低于 WCAG AA 的文字、
 一行里有两个带文字按钮的列表行、三行以同一图标开头的列表、不在字号阶梯上的字号、小于 24 px 的控件，
 被省略号截断的标题和控件文字、画到行内边距之外的控件和文字，以及页面是否比窗口宽
-（表达式在 `shared/tooling/internal/webheap/audit.js`）。一个屏幕要满足的预算在
+（表达式在 `shared/tooling/internal/webheap/audit.js`），并写出每个数字由哪些东西构成。开着对话框的屏幕就是这个对话框：
+它后面的内容是 inert 的，算作它自己那个屏幕的普查，和桌面应用一样。一个屏幕要满足的预算在
 [设计系统](design-system.md#预算)里。
+
+CI 用 `vfxtool web-check` 让网页界面满足这些预算，在 `mygo.yml` 的 `gateway` 任务里。它在假 vfox 的“装有全部官方插件的机器”上
+启动端到端构建（带上其他工具装的 SDK 和图片里的五个项目），再启动网关程序，然后在无头 Chrome 里驱动页面。它给七个页面（导航的四个、插件仓库、任务列表和通知）
+和八个场景（`project`、`java-choose`、`options`、`alias-set`、`connections-pair`、`finding`、`system`、`terminals`）做普查，
+窗口有五种：360 × 800、412 × 915、915 × 412、740 × 360 和 1280 × 800，英文和中文、浅色和深色配色各一遍，共 300 个屏幕；
+每个屏幕都从在它的窗口里重新加载的页面开始，一种语言加一种配色为一组，四组同时进行，每组在自己的浏览器上下文里。
+超出预算的屏幕会让任务失败，并写出超了什么；每个页面和每个场景都要满足每一项预算，中文的只要满足版面的预算。普查之前，
+它像人那样在网关页面上配对；安装一个 Node.js 版本，等任务列表里的任务完成；再用代理的 HTML 页面（nginx 的 502）
+回应一次安装请求，英文和中文各一次，页面必须用自己的话说 *Request failed (502).*（中文为“请求失败（502）。”）。
+普查之后，它在另一个标签页里让网关忘掉应用，正显示界面的
+页面必须在 20 秒内转到网关的页面。浏览器控制台里的错误也会让它失败：`console.error` 的调用、没人捕获的异常、浏览器为页面写下的
+错误，以及页面失败或被服务器拒绝的请求（DevTools 的控制台会显示它们），只有某一步故意引起的除外。加上 `--output DIR`，
+它会写出每个屏幕的普查、超预算的屏幕和失败步骤的截图，以及 `summary.txt`，任务失败时把它们保存为制品 `web-check`。
+在一台 16 核的电脑上，一次运行用了 134 秒，其中普查 129 秒：四组同时进行，每组约两分钟（一组接一组地做要九分钟）。
+像任务那样运行它，并用任务的区域设置，因为预算数的行取决于它选的字体（应用和网关的构建见[截图](#截图)）：
+
+```sh
+LC_ALL=C.UTF-8 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+  /tmp/vfxtool web-check --binary /tmp/vfox-plus-gateway --output /tmp/web-check /tmp/vfox-plus-e2e
+```
+
+网关监听 8080 端口，应用会给出电脑的地址，所以在有别的程序监听这个端口的电脑上，请在自己的网络命名空间里运行它，并给应用
+一个地址（`unshare -rn`，和[网关的截图](#截图)一样）：
+
+```sh
+LC_ALL=C.UTF-8 unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/32 dev lo &&
+  VFOX_PLUS_E2E_ADDRESSES=192.168.1.20 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+  /tmp/vfxtool web-check --binary /tmp/vfox-plus-gateway --output /tmp/web-check /tmp/vfox-plus-e2e'
+```
 
 要审查整个界面，就按上文把每个页签（`-tab`）和每个场景（`-scene`）都拍一遍，浅色和深色（`-dark`）、
 手机（`-window 412,915`）和宽窗口（`-window 1280,800`）各一遍，每张带自己的 `-audit` 文件，再把这些文件
@@ -479,11 +565,13 @@ key），替换文档中的链接。curl 以 56 退出是连接断了：重试�
 比窗口还高的页面（设置、插件的选项、插件和 Java 发行版的列表：`censusWindow.heightFor`）画在和它一样高的窗口里，
 折叠线以下的内容也算在内；页面仍然比窗口高时，普查就超预算（`Census.Taller`；带着一个比任何窗口能显示的行数都多的列表的页面，
 Node.js 的版本，按它显示出来的行算）。其中六种窗口用系统文字缩放的 130 %、150 % 和 200 %，三种显示中文（场景用英文走到它的屏幕，
-再在那里切换语言）。十四种窗口共 1504 个屏幕。以对话框或菜单结尾的场景（`modal`）还要多画在三种窗口里，那是应用能打开的最矮窗口：场景先在够高的窗口里走到
+再在那里切换语言）。场景都画在这十四种窗口里，除非它指定了自己的窗口（`windows`：带标签的导航栏 `environments-expanded`
+只画在有导航栏的六种窗口里）。以对话框、菜单或提示结尾的场景（`modal`、`tooltip`）还要多画在三种窗口里，那是应用能打开的最矮窗口：场景先在够高的窗口里走到
 它的屏幕，再把窗口缩矮（`censusWindow.shrunk`），场景要打开的菜单（`open`）则是从它滚动到了的按钮上打开的，就像人做的那样。会滚动的列表
-（`toEnd`）还要在末尾再画一遍，比它矮的窗口里的对话框内容也滚到末尾、再滚回一个窗口的高度，各画一遍。一共 1633 个屏幕、196 个末尾和 123 个中间位置，约五分钟：每个屏幕的每一帧都由软件渲染器绘制，开竞态检测要慢三倍，而普查并不需要它，
-所以单元测试在竞态下跳过普查，CI 和沙箱单独用一步来跑。新增一个场景要多画十四次，新增一种窗口要多画一百零八次，
-加之前先掂量；也别指望再开线程，渲染器已经在用多个核了。这台电脑有哪些地址，由测试告诉网页界面
+（`toEnd`）还要在末尾再画一遍，比它矮的窗口里的对话框内容也滚到末尾、再滚回一个窗口的高度，各画一遍。111 个场景在十四种窗口里是
+1546 个屏幕，加上矮窗口共 1681 个，另有 202 个末尾和 129 个中间位置，约五分钟：每个屏幕的每一帧都由软件渲染器绘制，开竞态检测要慢三倍，而普查并不需要它，
+所以单元测试在竞态下跳过普查，CI 和沙箱单独用一步来跑。新增一个场景至少要多画十四次（一个对话框连同矮窗口、末尾和中间位置是 23 次），
+新增一种窗口每个场景都要多画一次，加之前先掂量；也别指望再开线程，渲染器已经在用多个核了。这台电脑有哪些地址，由测试告诉网页界面
 （`pair.HostOptions.Addresses`）：一个 IPv4 和一个 IPv6，都取自专门留作文档示例的地址段，所以配对的屏幕在每台机器上都一样。
 
 ```sh
@@ -497,15 +585,16 @@ go test ./ui -run TestTheScreensAreWithinTheBudgets
 新增一个屏幕，就在 `censusScenes` 里加一项。名为 `official-*` 的场景展示[装满官方插件的机器](fixtures.md#一台装满官方插件的机器)：五个项目与一长串排队安装；装一两个插件时没问题、装二十个就出问题的页面会超出它们的预算。
 
 另有五个测试用别的窗口、别的文字取这些场景。`TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses` 用系统给 `sans-serif` 和
-`monospace` 的字体画它们（日志里写着那是哪种字体），取三种窗口，约 20 秒；
+`monospace` 的字体画它们（日志里写着那是哪种字体），取三种窗口；
 `TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas` 用系统和桌面拿来排界面的字体族里最宽的三个
-（Verdana、DejaVu Sans、Geneva、Inter 等，由文字引擎量出来）画它们，同样三种窗口，其中最宽的一个再用中文画一遍，约一分半钟；
+（Verdana、DejaVu Sans、Geneva、Inter 等，由文字引擎量出来）画它们，同样三种窗口，其中最宽的一个再在三种中文窗口里画一遍，一共十二种窗口；
 `TestTheScreensAreWithinTheBudgetsInATextThatIsWider` 用字距（`kit.Tracking`）把所有文字变宽，每种字号都宽五分之二，
-十种窗口，390 个屏幕，约一分半钟；
+十种窗口；
 `TestTheScreensAreWithinTheBudgetsAtEverySizeOfText` 取普查没取的文字大小 115、130、150 和 175 %，四种宽度，英文和中文各一遍，
-1248 个屏幕，约七分钟。这三个只在要求时才跑，用
+32 种窗口。它们都把每个场景画在自己的每种窗口里，没有矮窗口、末尾和中间位置：111 个场景分别是 333 个屏幕、最多 1332 个
+（系统里宽字体族少的就更少）、1110 个和 3552 个，最后一个是普查屏幕数的两倍。这三个只在要求时才跑，用
 `VFOX_PLUS_CENSUS_SWEEP=1 go test ./ui -run 'TestTheScreensAreWithinTheBudgets(AtEverySizeOfText|InTheWidestFonts|InATextThatIsWider)'`。
 `TestTheScreensAreWithinTheBudgetsMeasureWhatTheyDraw` 很快，每次都跑：它向文字引擎问底栏标签的宽度，再把标签画进这个宽度的盒子里，
 普查说一个标签被截断，靠的就是这一点。
 
-CI 会要求它们。`mygo.yml` 的 `census` 在七台机器上取这些测试，每个平台用它自己的文字引擎和字体（Linux 是 Pango，这几个是 DirectWrite 和 Core Text）：Windows Server 2025 和 Windows Server 2022（x64）、ARM 版 Windows 11（arm64）、macOS 26 和 macOS 15（arm64）以及 Intel 上的 macOS 15，也就是 GitHub 提供的最新和最旧的 Windows 与 macOS，以及各自的另一种架构。它在每台机器上是四个任务（Intel 上是五个）——屏幕（普查和系统字体；Intel 上的加宽文字另成一个任务）、最宽字体，以及字号扫描的两个分片（1280 dp 的窗口一片，其余的窗口一片）——同时运行，所以一次普查的时间是其中最长的那个，而不是它们相加。它们就是 [`.github/census-matrix.json`](../../../.github/census-matrix.json) 里 `full` 的 29 个任务，占了这个工作流的大部分分钟。GitHub 给公开仓库同时 20 个任务、其中 macOS 五个，所以 Pull Request 不取全部：`changes` 任务看这个 Pull Request 改了什么，改了桌面屏幕的绘制内容的（`mygo/ui/`、`mygo/state/`、`mygo/core/`、`mygo/internal/`、`mygo/` 下的 Go 文件、`mygo/go.mod` 与 `mygo/go.sum`、`mygo/assets/`，以及 `shared/` 里的翻译、配置档与夹具，还有这个工作流和这份矩阵本身）取 `reduced`，六个任务：在 Ubuntu、Windows Server 2025 和 macOS 26 上取屏幕和最宽字体，三种文字引擎的差别就在这里；其他 Pull Request 一个也不取。推送到 `main`、每天夜里（UTC 03:17）的运行和手动触发取 `full`，所以 Pull Request 漏掉的，一天之内就会补上。Linux 在运行器自己的字体里的普查是 `screens` 任务，每次运行都取；没有协程的包的单元测试不带竞态检测，因此手机端应用的普查每个窗口都取，图片占多少内存也会测（`raceDetector`，`shared/scripts/test-mygo.sh`）。Linux 上装着桌面用来排文字的字体，与应用自己的字体并排。普查只等 `changes`（几秒钟）；每个平台上也跑 `kit` 的测试；打印它所在系统的版本；某一组一个屏幕也没跑时它失败；图则作为产物保存：一次运行失败时保存超出预算的屏幕的图，人工触发工作流（`workflow_dispatch`）时保存每个屏幕的图。沙箱也按同样的四组取普查，每组一个任务，用容器自己的字体。改了布局之后自己也要跑一遍，好在推送前就知道。
+CI 会要求它们。`mygo.yml` 的 `census` 在七台机器上取这些测试，每个平台用它自己的文字引擎和字体（Linux 是 Pango，这几个是 DirectWrite 和 Core Text）：Windows Server 2025 和 Windows Server 2022（x64）、ARM 版 Windows 11（arm64）、macOS 26 和 macOS 15（arm64）以及 Intel 上的 macOS 15，也就是 GitHub 提供的最新和最旧的 Windows 与 macOS，以及各自的另一种架构。它在每台机器上是四个任务（Intel 上是五个）——屏幕（普查、系统字体和加宽文字；Intel 上的加宽文字另成一个任务）、最宽字体，以及字号扫描的两个分片（1280 dp 的窗口一片，其余的窗口一片）——同时运行，所以一次普查的时间是其中最长的那个，而不是它们相加。它们就是 [`.github/census-matrix.json`](../../../.github/census-matrix.json) 里 `full` 的 29 个任务，占了这个工作流的大部分分钟。GitHub 给公开仓库同时 20 个任务、其中 macOS 五个，所以 Pull Request 不取全部：`changes` 任务看这个 Pull Request 改了什么，改了桌面屏幕的绘制内容的（`mygo/ui/`、`mygo/state/`、`mygo/core/`、`mygo/internal/`、`mygo/` 下的 Go 文件、`mygo/go.mod` 与 `mygo/go.sum`、`mygo/assets/`，以及 `shared/` 里的翻译、图标（`icons.json`）、配置档与夹具，还有这个工作流和这份矩阵本身）取 `reduced`，六个任务：在 Ubuntu、Windows Server 2025 和 macOS 26 上取屏幕和最宽字体，三种文字引擎的差别就在这里；其他 Pull Request 一个也不取。推送到 `main`、每天夜里（UTC 03:17）的运行和手动触发取 `full`，所以 Pull Request 漏掉的，一天之内就会补上。Linux 在运行器自己的字体里的普查是 `screens` 任务，每次运行都取；没有协程的包的单元测试不带竞态检测，因此手机端应用的普查每个窗口都取，图片占多少内存也会测（`raceDetector`，`shared/scripts/test-mygo.sh`）。Linux 上装着桌面用来排文字的字体，与应用自己的字体并排。普查只等 `changes`（几秒钟）；每个平台上也跑 `kit` 的测试；打印它所在系统的版本；某一组一个屏幕也没跑时它失败；图则作为产物保存：一次运行失败时保存超出预算的屏幕的图，人工触发工作流（`workflow_dispatch`）时保存每个屏幕的图。沙箱也按同样的四组取普查，每组一个任务，用容器自己的字体。改了布局之后自己也要跑一遍，好在推送前就知道。

@@ -16,8 +16,10 @@ package screens
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -141,7 +143,7 @@ func TestTheDownloadPageListsTheVersionsAndMarksTheInstalled(t *testing.T) {
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenVersions(t, root, tt, "3 versions")
 	for _, want := range []string{"1.22.0", "1.23.0", "1.24.0-rc", "stable", "npm 10.2", "Installed", "Official"} {
 		if !hasText(tt, want) {
@@ -161,7 +163,7 @@ func TestTheVersionsPageShowsItsLoadingUntilTheComputerAnswers(t *testing.T) {
 	f.inventory = availGoInventory()
 	release := f.holdReads(t)
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenAvailable(t, root, tt)
 	if !hasText(tt, "Loading…") {
 		t.Errorf("the page does not show its loading; the frame shows %q", tt.Texts())
@@ -177,7 +179,7 @@ func TestTheSearchFiltersTheVersionsByVersionAndNote(t *testing.T) {
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenVersions(t, root, tt, "3 versions")
 
 	if err := tt.Click("Search versions…"); err != nil {
@@ -199,7 +201,7 @@ func TestTheFiltersOfTheVersionsAreTheValuesThatSomeVersionHas(t *testing.T) {
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenVersions(t, root, tt, "3 versions")
 
 	if hasText(tt, "386") {
@@ -220,7 +222,7 @@ func TestTheSearchSourceIsChosenOnTheComputer(t *testing.T) {
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenVersions(t, root, tt, "3 versions")
 
 	if err := tt.Click("All distributions"); err != nil {
@@ -251,7 +253,7 @@ func TestTheChooserOpensOnTheChoiceInUseWithoutAKeyboard(t *testing.T) {
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenVersions(t, root, tt, "3 versions")
 
 	if err := tt.Click("LTS only"); err != nil {
@@ -286,13 +288,50 @@ func TestTheChooserOpensOnTheChoiceInUseWithoutAKeyboard(t *testing.T) {
 	}
 }
 
+// The chooser of the distributions, opened from the versions to download and closed by
+// its button, leaves the back to the pages: the system's back, as a phone hands it to the
+// window (systemBack) with the frames that the phone draws, goes back to the page of the
+// SDK, then to the tabs, and then to the overview. Before v1.0.0-beta.10 it did nothing on
+// the versions on an emulator: the window of mygo took the Escape, and the Back key that the
+// router goes back with never came (egoist/mygo#3187).
+func TestTheSystemsBackLeavesTheVersionsOnceTheChooserCloses(t *testing.T) {
+	f := availNewComputer(t)
+	f.profiles["go"] = availGoProfile()
+	f.versions["go"] = availGoVersions()
+	f.inventory = availGoInventory()
+	root := availRoot(t, f)
+	tt := newTester(t, root, 480, 900)
+	root.App().SelectTab(app.TabToolchain)
+	settle(tt)
+	availOpenVersions(t, root, tt, "3 versions")
+	fingerTap(t, tt, "All distributions")
+	availWaitText(t, tt, "Distribution")
+	phoneFrames(tt, time.Second)
+	fingerTap(t, tt, "Close")
+	phoneFrames(tt, 3*time.Second)
+	if root.env.HasDialog() {
+		t.Fatalf("the chooser is open after its button closed it; the frame shows %q", tt.Texts())
+	}
+	sdk := app.Page{Kind: app.PageSDK, Name: "go"}
+	for _, want := range []struct {
+		pages []app.Page
+		tab   app.Tab
+	}{{[]app.Page{sdk}, app.TabToolchain}, {nil, app.TabToolchain}, {nil, app.TabOverview}} {
+		systemBack(root, tt)
+		phoneFrames(tt, 3*time.Second)
+		if pages, tab := root.App().Pages(), root.App().Tab(); !slices.Equal(pages, want.pages) || tab != want.tab {
+			t.Fatalf("after the system's back the pages are %v above the tab %v, want %v above %v", pages, tab, want.pages, want.tab)
+		}
+	}
+}
+
 func TestAChangedChoiceClearsTheFiltersOfTheOldOne(t *testing.T) {
 	f := availNewComputer(t)
 	f.profiles["go"] = availGoProfile()
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenVersions(t, root, tt, "3 versions")
 	if err := tt.Click("arm64"); err != nil {
 		t.Fatalf("Click(arm64): %v", err)
@@ -318,7 +357,7 @@ func TestInstallingAVersionStartsATaskAndStays(t *testing.T) {
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenVersions(t, root, tt, "3 versions")
 
 	if err := tt.Click("Install"); err != nil {
@@ -342,7 +381,7 @@ func availOpenInstallMenu(t *testing.T, tt *ui.Tester) {
 		t.Fatal("no install button is shown")
 	}
 	const leadPadding, gap, menuWidth = 12, 2, 44
-	tt.ClickAt(label.X+label.W+leadPadding+gap+menuWidth/2, label.Y+label.H/2)
+	tt.ClickAt(ui.Point{X: label.X + label.W + leadPadding + gap + menuWidth/2, Y: label.Y + label.H/2})
 	tt.Frame()
 }
 
@@ -352,7 +391,7 @@ func TestInstallAndUseSendsUseAndStays(t *testing.T) {
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenVersions(t, root, tt, "3 versions")
 
 	availOpenInstallMenu(t, tt)
@@ -372,7 +411,7 @@ func TestInstallByNameChecksTheNameBeforeItIsSent(t *testing.T) {
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenWay(t, root, tt, "Install by name…")
 	availWaitText(t, tt, "Install go by name")
 	if !hasText(tt, "Type a full version.") {
@@ -415,7 +454,7 @@ func TestTheNamesToTryFillTheFieldAndSayWhatTheyMean(t *testing.T) {
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenWay(t, root, tt, "Install by name…")
 	availWaitText(t, tt, "Names to try")
 	if err := tt.Click("1.22"); err != nil {
@@ -433,7 +472,7 @@ func TestLinkingAnExistingSDKSendsItsFolder(t *testing.T) {
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	// A plugin that cannot find what is installed goes to the folder at once.
 	availOpenWay(t, root, tt, "Link one on this computer…")
 	availWaitText(t, tt, "Link existing SDK")
@@ -460,7 +499,7 @@ func TestAFailedListShowsItsErrorAndRetriesWithoutAnotherFailure(t *testing.T) {
 	f.inventory = availGoInventory()
 	f.versionsStatus = 500
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenAvailable(t, root, tt)
 	availWaitText(t, tt, "Request failed.")
 	if !hasText(tt, "The computer failed to answer the request.") {
@@ -482,7 +521,7 @@ func TestAVersionListWithNoVersionsSaysNoneMatch(t *testing.T) {
 	f.profiles["go"] = availGoProfile()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenVersions(t, root, tt, "0 versions")
 	if !hasText(tt, "No version matches.") {
 		t.Errorf("an empty list says nothing: %q", tt.Texts())
@@ -500,8 +539,9 @@ func TestTheListShowsTwoHundredVersionsAndAddsFourHundredMore(t *testing.T) {
 	f.versions["go"] = versions
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
-	availOpenVersions(t, root, tt, "1000 versions")
+	tt := newTester(t, root, 480, 900)
+	// A number is written the way of the language.
+	availOpenVersions(t, root, tt, "1,000 versions")
 	availShot(t, tt, "versions-long-list")
 	if !hasText(tt, "2.199.0") || hasText(tt, "2.200.0") {
 		t.Errorf("the first page is not the first 200 versions")
@@ -510,7 +550,7 @@ func TestTheListShowsTwoHundredVersionsAndAddsFourHundredMore(t *testing.T) {
 		t.Fatalf("the list has no button to show more: %q", tt.Texts())
 	}
 	// The button is at the end of the list, which the window scrolls to.
-	tt.Scroll(240, 500, 0, 40000)
+	tt.Scroll(ui.Point{X: 240, Y: 500}, 0, 40000)
 	tt.Frame()
 	if err := tt.Click("Show 800 more"); err != nil {
 		t.Fatalf("Click(show more): %v", err)
@@ -526,7 +566,7 @@ func TestAPluginWithoutAProfileHasNoChoiceAndNoFilters(t *testing.T) {
 	f.versions["go"] = availGoVersions()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
-	tt := ui.NewTester(root.View, 480, 900)
+	tt := newTester(t, root, 480, 900)
 	availOpenVersions(t, root, tt, "3 versions")
 	for _, unwanted := range []string{"All distributions", "amd64", "arm64"} {
 		if hasText(tt, unwanted) {

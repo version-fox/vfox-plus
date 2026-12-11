@@ -17,7 +17,9 @@ package state_test
 import (
 	"errors"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -285,6 +287,45 @@ func TestSettingsControllerHandsOutCopiesToChange(t *testing.T) {
 	})
 	if store.SaveCount() != 2 || controller.Settings().ExtraEnvironment["A"] != "2" {
 		t.Errorf("got %d saves", store.SaveCount())
+	}
+}
+
+// A change may read the settings, as one that looks at another setting or at what the
+// environment has does: it ran under the lock of the settings, and waited for itself.
+// Changes made at once are still each made on the settings that the one before left.
+func TestAChangeMayReadTheSettingsAndNoneIsLost(t *testing.T) {
+	controller := state.NewSettingsController(settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	controller.Load()
+	count := func(s settings.AppSettings) int {
+		n, _ := strconv.Atoi(s.ExtraEnvironment["N"])
+		return n
+	}
+	const rounds = 100
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var changes sync.WaitGroup
+		for range 2 {
+			changes.Go(func() {
+				for range rounds {
+					controller.Update(func(current settings.AppSettings) settings.AppSettings {
+						if controller.SaveError() == nil {
+							current.ExtraEnvironment["N"] = strconv.Itoa(count(controller.Settings()) + 1)
+						}
+						return current
+					})
+				}
+			})
+		}
+		changes.Wait()
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a change that reads the settings waits for itself")
+	}
+	if got := count(controller.Settings()); got != 2*rounds {
+		t.Errorf("%d changes were made, of %d", got, 2*rounds)
 	}
 }
 
@@ -627,6 +668,144 @@ func TestModelStartsWithoutProbingVfox(t *testing.T) {
 	}
 }
 
+// onlyAt is a machine whose only vfox is the one at path, which the fake runner plays: the vfox that the application
+// starts with, which is looked for on the PATH, does not start. Where started is set, it is told when such a vfox is
+// started, which fails once held is closed, as on a slow machine.
+type onlyAt struct {
+	*testsupport.FakeProcessRunner
+	path          string
+	started, held chan struct{}
+}
+
+func (r onlyAt) Run(executable string, args []string, options core.ProcessOptions) (core.ProcessOutput, error) {
+	if executable == r.path {
+		return r.FakeProcessRunner.Run(executable, args, options)
+	}
+	if r.started != nil {
+		r.started <- struct{}{}
+		<-r.held
+	}
+	return core.ProcessOutput{}, &core.ProcessStartError{Executable: executable, Err: os.ErrNotExist}
+}
+
+// chosenVfoxWorkspace is a workspace, not started, whose settings name the vfox at /opt/vfox/vfox, which runner plays,
+// and that finds no other.
+func chosenVfoxWorkspace(t *testing.T, runner onlyAt) *state.Workspace {
+	t.Helper()
+	chosen := settings.DefaultSettings()
+	chosen.VfoxExecutable = runner.path
+	workspace := state.NewWorkspace(state.WorkspaceOptions{
+		Runner: runner, SettingsStore: settings.NewMemorySettingsStore(chosen), Environment: map[string]string{"HOME": "/home/u"},
+		Locator:      vfox.NewVfoxLocator(map[string]string{}, func(string) bool { return false }),
+		FindInstalls: fakemachine.None,
+	})
+	t.Cleanup(workspace.Dispose)
+	return workspace
+}
+
+// The first page of the window may need vfox before the settings are loaded: the window opens while Start reads them in
+// the background, and the page probes the vfox that the application starts with, which is not the one that the settings
+// name. Once Start has loaded them, the vfox that they name is what is probed: the page showed a vfox that was not
+// installed, else, until the person pressed Retry.
+func TestAProbeMadeBeforeTheSettingsWereLoadedIsMadeAgainWithTheirVfox(t *testing.T) {
+	runner := onlyAt{FakeProcessRunner: testsupport.FixtureRunner(), path: "/opt/vfox/vfox"}
+	workspace := chosenVfoxWorkspace(t, runner)
+	model := workspace.Local
+	model.Vfox.EnsureChecked()
+	if model.Vfox.Availability() != state.VfoxNotFound {
+		t.Fatalf("the vfox that the application starts with: %v", model.Vfox.Availability())
+	}
+	workspace.Start()
+	waitFor(t, "the vfox of the settings", func() bool { return model.Vfox.Availability() == state.VfoxReady })
+	if executable, _ := model.Vfox.Executable(); executable != runner.path || !model.Vfox.IsCustomExecutable() {
+		t.Errorf("executable %q", executable)
+	}
+	if version, _ := model.Vfox.Version(); version != "1.1.0" {
+		t.Errorf("version %q", version)
+	}
+}
+
+// A probe that runs while the settings are loaded, which name another vfox than the one that it runs, finds nothing of
+// the vfox that runs from then on: what it finds is not kept, and the page that waits for vfox does not tell for a moment
+// that the vfox of the settings is not installed.
+func TestAProbeThatTheSettingsOvertakeKeepsNothing(t *testing.T) {
+	runner := onlyAt{
+		FakeProcessRunner: testsupport.FixtureRunner(), path: "/opt/vfox/vfox", started: make(chan struct{}, 1), held: make(chan struct{}),
+	}
+	// The vfox of the settings answers after a while, in which a page would show what the probe before it kept.
+	runner.SlowDown("--version", 100*time.Millisecond)
+	workspace := chosenVfoxWorkspace(t, runner)
+	model := workspace.Local
+	var mu sync.Mutex
+	var seen []state.VfoxAvailability
+	model.Vfox.AddListener(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, model.Vfox.Availability())
+	})
+	go model.Vfox.EnsureChecked()
+	<-runner.started
+	workspace.Start()
+	close(runner.held)
+	waitFor(t, "the vfox of the settings", func() bool { return model.Vfox.Availability() == state.VfoxReady })
+	mu.Lock()
+	defer mu.Unlock()
+	for _, availability := range seen {
+		if availability != state.VfoxChecking && availability != state.VfoxReady {
+			t.Fatalf("the probe of the vfox before told %v: %v", availability, seen)
+		}
+	}
+}
+
+// The first page of the window may probe vfox before the settings are loaded, as the window opens while Start reads them:
+// the vfox that the application starts with, which the settings launch too where they name no other and give it no
+// environment. What that probe found stays as Start applies them, and so does what was read of that vfox: vfox was probed
+// and its SDKs listed again, else, and what the window showed of them, such as the SDKs of the system, went and came back.
+func TestAProbeMadeBeforeTheSettingsWereLoadedStaysWhereTheyLaunchTheSameVfox(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	workspace := newTestWorkspace(runner, "/home/u")
+	t.Cleanup(workspace.Dispose)
+	model := workspace.Local
+	model.Vfox.EnsureChecked()
+	waitFor(t, "the installed SDKs", func() bool { return model.Installed.HasValue() })
+	probes, lists := runner.Calls("--version"), len(runner.Calls("list"))
+	if len(probes) != 1 || probes[0].Executable != "/usr/bin/vfox" {
+		t.Fatalf("the probe before the settings ran %+v, not the vfox that they launch", probes)
+	}
+	workspace.Start()
+	// A probe that the start asked for runs in the background.
+	time.Sleep(100 * time.Millisecond)
+	if again := len(runner.Calls("--version")) - len(probes); again != 0 || model.Vfox.Checking() {
+		t.Errorf("vfox was probed %d more times as the settings were applied", again)
+	}
+	if again := len(runner.Calls("list")) - lists; again != 0 {
+		t.Errorf("the SDKs were listed %d more times as the settings were applied", again)
+	}
+	if model.Vfox.Availability() != state.VfoxReady {
+		t.Errorf("got %v", model.Vfox.Availability())
+	}
+}
+
+// A start that kept what the probe before it found applies the settings all the same: a change of them that launches vfox
+// otherwise probes it again, with what they give it.
+func TestTheSettingsChangeVfoxAfterAStartThatKeptTheProbeBeforeIt(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	workspace := newTestWorkspace(runner, "/home/u")
+	t.Cleanup(workspace.Dispose)
+	model := workspace.Local
+	model.Vfox.EnsureChecked()
+	workspace.Start()
+	probes := len(runner.Calls("--version"))
+	model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		current.ExtraEnvironment = map[string]string{"VFOX_PLUS_TEST": "1"}
+		return current
+	})
+	waitFor(t, "vfox to be probed with the environment of the settings", func() bool {
+		calls := runner.Calls("--version")
+		return len(calls) > probes && calls[len(calls)-1].Environment["VFOX_PLUS_TEST"] == "1"
+	})
+}
+
 func TestModelLoadsTheInstalledSdksAfterTheFirstProbe(t *testing.T) {
 	model := startedModel(t, testsupport.FixtureRunner(), "/home/u")
 	if model.Vfox.Availability() != state.VfoxReady {
@@ -764,6 +943,18 @@ func TestModelAppliesTheSettingsAgainWhenTheExecutableChanges(t *testing.T) {
 	model.Settings.Update(func(current settings.AppSettings) settings.AppSettings {
 		current.VfoxExecutable = "/opt/vfox"
 		return current
+	})
+	// The vfox that worked stays ready until the probe of the new one says otherwise, so that the pages do not give way
+	// to a loading indicator (VfoxController.Check): the test waits for that probe, not for the availability, which is
+	// ready already. It waited for the availability and the executable, and looked at the calls before the probe had
+	// started, in 11 of 1,400 runs under the race detector.
+	waitFor(t, "the probe of the custom executable", func() bool {
+		for _, call := range runner.Calls("--version") {
+			if call.Executable == "/opt/vfox" {
+				return true
+			}
+		}
+		return false
 	})
 	waitFor(t, "the custom executable", func() bool {
 		executable, ok := model.Vfox.Executable()

@@ -75,7 +75,7 @@ var (
 )
 
 func installSays(key string, args ...any) func() string {
-	return func() string { return message(key, args...) }
+	return func() string { return i18n.Text(key, args...) }
 }
 
 // The screens of installing vfox are within the budgets of the design system
@@ -95,9 +95,9 @@ func TestTheScreensOfInstallingVfoxAreWithinTheBudgetsOfTheCensus(t *testing.T) 
 		}
 	}
 	scenes := []installScene{
-		{name: "computer-missing", shows: installSays("vfoxMissingTitle")},
+		{name: "computer-missing", shows: installSays("phoneVfoxMissingTitle")},
 		{
-			name: "computer-broken", tab: app.TabToolchain, shows: installSays("vfoxBrokenTitle"),
+			name: "computer-broken", tab: app.TabToolchain, shows: installSays("phoneVfoxBrokenTitle"),
 			computer: `{"vfox":{"availability":"broken","error":"fork/exec /home/someone/.version-fox/bin/vfox-1.0.0-linux-x86_64: permission denied"},` +
 				`"installed":{"loading":false,"value":[]},"registry":{"loading":false,"value":[]},"config":{"loading":false,"value":[]},"complete":true}`,
 		},
@@ -117,7 +117,17 @@ func TestTheScreensOfInstallingVfoxAreWithinTheBudgetsOfTheCensus(t *testing.T) 
 			},
 			shows: installSays("installVfoxInsteadOf", "path", "/opt/vfox"),
 		},
-		{name: "planned-more", open: "installVfox", more: true, shows: installSays("installVfoxRelease")},
+		// Every way, with the script that leaves out an update mirror at an http address and says so on a line of its own:
+		// the longest that the dialog is.
+		{name: "planned-more", open: "installVfox", more: true, installer: func(i remote.Installer) remote.Installer {
+			plan := *i.Plan
+			plan.Commands = append([]remote.PackageCommand(nil), plan.Commands...)
+			for n := range plan.Commands {
+				plan.Commands[n].MirrorLeftOut = plan.Commands[n].ID == "script"
+			}
+			i.Plan = &plan
+			return i
+		}, shows: installSays("installVfoxNoteMirrorLeftOut")},
 		{name: "planned-windows", open: "installVfox", installer: func(remote.Installer) remote.Installer {
 			return installPlanned("windows", remote.AvailabilityNotFound)
 		}, shows: installSays("installVfoxRelease")},
@@ -168,7 +178,7 @@ func takeInstallCensus(t *testing.T, scene installScene, window installWindow) {
 		Dark: window.dark, Preferences: ui.Preferences{TextScale: window.scale},
 	})
 	if window.language != "" {
-		i18n.SetLanguage(window.language)
+		setLanguage(window.language)
 	}
 	root.env.Reg.CollectText = true
 	root.Service().SelectEnvironment(environment)
@@ -186,15 +196,15 @@ func takeInstallCensus(t *testing.T, scene installScene, window installWindow) {
 	if scene.more {
 		envClick(t, tt, i18n.Text("installVfoxMore"))
 		settle(tt)
-		pairWaitFor(t, tt, message("installVfoxUnsigned", "manager", "apt"))
+		pairWaitFor(t, tt, i18n.Text("installVfoxUnsigned", "manager", "apt"))
 	}
 	if window.shrunk != 0 {
-		tt.SetSize(window.width, window.shrunk)
+		tt.Resize(float32(window.width), float32(window.shrunk))
 	}
 	settle(tt)
 	pairSavePicture(t, tt, "census-"+scene.name+"."+window.name)
 	img := tt.Image()
-	census := kit.TakeCensus(root.env.Reg.Nodes(), ui.Rect{W: float32(img.Bounds().Dx()), H: float32(img.Bounds().Dy())}, img)
+	census := kit.TakeCensus(nodes(root, tt), ui.Rect{W: float32(img.Bounds().Dx()), H: float32(img.Bounds().Dy())}, img)
 	over := census.Over()
 	if window.language == i18n.Chinese {
 		over = census.OverLayout()
@@ -202,4 +212,5 @@ func takeInstallCensus(t *testing.T, scene installScene, window installWindow) {
 	for _, budget := range over {
 		t.Error(budget)
 	}
+	checkLanguage(t, tt)
 }

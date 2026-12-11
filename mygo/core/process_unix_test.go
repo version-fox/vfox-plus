@@ -17,6 +17,9 @@
 package core_test
 
 import (
+	"context"
+	"errors"
+	"os"
 	"strconv"
 	"strings"
 	"syscall"
@@ -188,5 +191,72 @@ func TestAProcessThatStaysBehindDoesNotHoldWait(t *testing.T) {
 		if pid, err := strconv.Atoi(strings.TrimSpace(result.Stdout)); err == nil {
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
+	}
+}
+
+// A command that Run waits for ends with what it started once its context is done:
+// a query that does not answer ends at its deadline, one that is not wanted any
+// more at once, and neither leaves a process behind.
+func TestRunEndsTheTreeWhenItsContextIsDone(t *testing.T) {
+	script := `sleep 30 & echo $!; sh -c 'sleep 31 & echo $!; wait' & wait`
+	for name, c := range map[string]struct {
+		context func() (context.Context, context.CancelFunc)
+		err     error
+	}{
+		"its deadline": {func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 500*time.Millisecond)
+		}, context.DeadlineExceeded},
+		"a cancel": {func() (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(context.Background())
+			time.AfterFunc(500*time.Millisecond, cancel)
+			return ctx, cancel
+		}, context.Canceled},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := c.context()
+			defer cancel()
+			options := testOptions
+			options.Context = ctx
+			started := time.Now()
+			output, err := core.OsProcessRunner{}.Run("/bin/sh", []string{"-c", script}, options)
+			// The processes end on SIGTERM, long before the grace.
+			if took := time.Since(started); !errors.Is(err, c.err) || took > 4*time.Second {
+				t.Errorf("%+v %v after %v", output, err, took)
+			}
+			// What it wrote before is kept.
+			pids := strings.Fields(output.Stdout)
+			if len(pids) != 2 {
+				t.Fatalf("%q", output.Stdout)
+			}
+			for _, field := range pids {
+				pid, err := strconv.Atoi(field)
+				if err != nil {
+					t.Fatal(err)
+				}
+				gone(t, pid)
+			}
+		})
+	}
+}
+
+// A context does not change a command that ends before it is done, and one that
+// is done already starts nothing.
+func TestRunWithAContextThatIsNotDone(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	options := testOptions
+	options.Context = ctx
+	runner := core.OsProcessRunner{}
+	output, err := runner.Run("/bin/sh", []string{"-c", `echo "$GREETING"; echo oops >&2; exit 3`}, options)
+	if err != nil || output.ExitCode != 3 || output.Stdout != "hello\n" || output.Stderr != "oops\n" {
+		t.Errorf("%+v %v", output, err)
+	}
+	cancel()
+	marker := t.TempDir() + "/ran"
+	if _, err := runner.Run("/bin/sh", []string{"-c", `touch "$1"`, "sh", marker}, options); !errors.Is(err, context.Canceled) {
+		t.Errorf("%v", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("the command ran")
 	}
 }

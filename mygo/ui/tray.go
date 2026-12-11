@@ -63,9 +63,9 @@ type trayIcon interface {
 // trayEntries are the items of the menu, in the language of the user interface.
 func (a *App) trayEntries() []trayEntry {
 	return []trayEntry{
-		{label: a.T("trayOpen"), click: a.showWindow},
+		{label: a.say("trayOpen"), click: a.showWindow},
 		{},
-		{label: a.T("webQuit"), click: a.desktop.quit},
+		{label: a.say("webQuit"), click: a.desktop.quit},
 	}
 }
 
@@ -83,11 +83,11 @@ func (a *App) showTray() {
 		log.Printf("no picture for the icon in the tray: %v", err)
 		return
 	}
-	// Nothing has drawn a frame since the window closed, which is when the language is
-	// loaded again: the settings may have changed it from another device.
-	a.syncLanguage()
+	// The settings may have changed the language from another device while the window
+	// showed it: it is loaded again.
+	a.loadLanguage()
 	tray, err := a.desktop.newTray(trayOptions{
-		icon: picture, toolTip: a.T("trayToolTip"), entries: a.trayEntries(), activate: a.showWindow,
+		icon: picture, toolTip: a.say("trayToolTip"), entries: a.trayEntries(), activate: a.showWindow,
 	})
 	if err != nil {
 		log.Printf("no icon in the tray: %v", err)
@@ -108,12 +108,10 @@ func (a *App) refreshTray() {
 	if tray == nil {
 		return
 	}
-	before := a.l10n.Load().Language
-	a.syncLanguage()
-	if a.l10n.Load().Language == before {
+	if !a.loadLanguage() {
 		return
 	}
-	tray.Update(a.T("trayToolTip"), a.trayEntries())
+	tray.Update(a.say("trayToolTip"), a.trayEntries())
 }
 
 // takeTray lets go of the icon of the application, and returns it: nil when it has none.

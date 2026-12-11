@@ -24,8 +24,8 @@ from `mygo/phone`, runs Gradle on it, and writes the APK and the AAB to
 | `pairing/` | The pairing link, the fingerprint of the certificate of the computer, and the reading of a QR code that carries a link, from a photo. |
 | `remote/` | The client of [the remote protocol](remote-protocol.md). |
 | `store/` | What the app keeps between launches. |
-| `i18n/` | The texts, in English and Simplified Chinese. |
-| `internal/androidrecreate/` | The app's own Kotlin for Android, which `mygo build` compiles into it: when Android makes the activity again, as for a new colour of the wallpaper or bold text, it keeps the link of the activity from opening once more and the system's back with the app, neither of which mygo 0.11.1 does. |
+| `i18n/` | The language of the screens, which say the messages of the catalogues of `shared/i18n` in English and Simplified Chinese ([Internationalisation](i18n.md)). |
+| `internal/androidrecreate/` | The app's own Kotlin for Android, which `mygo build` compiles into it: when Android makes the activity again, as for a new colour of the wallpaper or bold text, it keeps the link of the activity from opening once more and the system's back with the app, neither of which mygo 1.0.0-beta.10 does. |
 | `resources/` | The sources of the icons. `vfxtool appicon` writes them before a build ([Icons](#icons)). |
 | `mygo.json` | The application: its name, the identifier `dev.vfox.vfoxplus`, the slug, the version, the URL scheme `vfoxplus`, and the adaptive icon of Android. |
 | `versions.env` | The pinned versions ([Pinned versions](#pinned-versions)). |
@@ -34,7 +34,7 @@ from `mygo/phone`, runs Gradle on it, and writes the APK and the AAB to
 
 A pairing link starts the pairing. The address `vfoxplus://pair?link=<link>`, with
 the scheme of `mygo.json`, opens the pairing screen with the link filled in. The
-person checks the fingerprint of the certificate and taps *Trust and pair* (信任并配对
+person checks the address and the fingerprint of the certificate and taps *Trust and pair* (信任并配对
 in Chinese). That is the one button that trusts the certificate and pairs the phone.
 When the pairing succeeds, the app logs one line: `vfoxplus: paired host=<host>
 fingerprint=<fingerprint>`.
@@ -46,7 +46,7 @@ of the button and of the tabs ([Notes for maintainers](#notes-for-maintainers)).
 
 The build needs the tools that [`mygo/phone/versions.env`](../../../mygo/phone/versions.env)
 pins ([Pinned versions](#pinned-versions)): a JDK 17, the Android SDK with platform 36
-and the build-tools 36.0.0 and 35.0.0, the NDK 28.2.13676358 (its clang compiles the Go code of the app
+and the build-tools 37.0.0 and 35.0.0, the NDK 30.0.16248370 (r30; its clang compiles the Go code of the app
 for Android), and the mygo CLI. [Android](environment.md#android) says how to install
 them, and [The dev container](environment.md#the-dev-container) has all of them. Gradle,
 which mygo runs on the Android project, downloads its distribution and the libraries on
@@ -77,6 +77,16 @@ release replaces its signature ([Signing status](#signing-status)). The output i
 git-ignored, in `mygo/phone/dist/`. To install the APK on an emulator or a phone, use
 `adb install -r`, as [Run the app](environment.md#run-the-app) describes.
 
+Where Maven Central refuses or stalls what Gradle downloads, build as CI does, through the
+script of CI with a mirror of it, which Gradle reads for that build only
+([Continuous integration](#continuous-integration)):
+
+```sh
+cd mygo/phone
+VFOX_PLUS_MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/maven2/ \
+  ../../shared/scripts/android-build.sh -platform android
+```
+
 On Linux, `go run ./phone` (from `mygo/`) opens the same app in a window of a phone's
 size, which is quicker than an emulator for the screens.
 
@@ -85,12 +95,12 @@ size, which is quicker than an emulator for the screens.
 | Variable | Pins |
 | --- | --- |
 | `MYGO_VERSION` | The mygo CLI, installed with `go install github.com/egoist/mygo/cmd/mygo@v<version>`. It is the version of the `mygo` module in `mygo/go.mod`, which must match: a test of vfxtool fails when they differ, such as on an update of Dependabot, which moves the module alone. |
-| `JAVA_VERSION` | The JDK, 17: the least that Gradle 9.1.0, which mygo 0.11 runs on the Android project, and the Android Gradle plugin 8.13 need (mygo builds it on 17 through 25). CI uses Temurin 17, and the dev container the OpenJDK 17 of the Ubuntu archive. |
-| `ANDROID_CMDLINE_TOOLS_BUILD`, `ANDROID_CMDLINE_TOOLS_SHA256` | The command-line tools of the SDK that the dev container installs: the build in the name of the zip that dl.google.com publishes, and its checksum. |
-| `ANDROID_SDK_PLATFORM`, `ANDROID_SDK_BUILD_TOOLS` | The platform `android-36` and the build tools 36.0.0, which hold `aapt2` and `apksigner`. |
-| `ANDROID_GRADLE_BUILD_TOOLS` | The build tools 35.0.0, which the Android Gradle plugin asks for besides the ones above, and which it would download in the middle of the build: that fails where the SDK is not writable, as in the dev container. |
-| `ANDROID_NDK_VERSION` | The NDK, 28.2.13676358. |
-| `ANDROID_EMULATOR_API`, `ANDROID_SYSTEM_IMAGE_TARGET` | The emulators of [CI](#continuous-integration): API 36, for x86_64, with AOSP's image, `default`, which has none of Google's apps to compete for the processor after the boot. |
+| `JAVA_VERSION` | The JDK, 17: the least that Gradle 9.1.0, which mygo 1.0 runs on the Android project as 0.11 did, and the Android Gradle plugin 8.13 need (mygo builds it on 17 through 25). CI uses Temurin 17, and the dev container the OpenJDK 17 of the Ubuntu archive. |
+| `ANDROID_CLI_VERSION`, `ANDROID_CLI_SHA256` | The Android CLI (`android`), which Google ships in the place of the deprecated `sdkmanager`: the dev container and the jobs of `phone.yml` and `release.yml` install the packages of the SDK with this version, checked against its checksum, and turn off the usage data that it would send to Google (`--no-metrics`). |
+| `ANDROID_SDK_PLATFORM`, `ANDROID_SDK_BUILD_TOOLS` | The platform `android-36` and the build tools 37.0.0, which hold `aapt2` and `apksigner`. |
+| `ANDROID_GRADLE_BUILD_TOOLS` | The build tools 35.0.0, which the Android Gradle plugin asks for besides the ones above, and which it would else download in the middle of the build, past this pin. |
+| `ANDROID_NDK_VERSION` | The NDK, 30.0.16248370 (r30). |
+| `ANDROID_EMULATOR_API`, `ANDROID_SYSTEM_IMAGE_TARGET` | The emulators of [CI](#continuous-integration): API 37.0 (Android 17), for x86_64, with AOSP's image, `default`, which has none of Google's apps to compete for the processor after the boot. |
 | `ANDROID_PICTURES_IMAGE_TARGET` | The system image of the emulator that takes the pictures of the guide, also AOSP's, `default`. |
 
 CI, the dev container and its check ([`devcontainer.yml`](../../../.github/workflows/devcontainer.yml))
@@ -103,6 +113,32 @@ The repository holds no binary files. `vfxtool appicon mygo/phone/resources` dra
 ([Application icon](design-system.md#application-icon)), and git ignores both. The
 background of the adaptive icon is `#1B1268`, which `mygo.json` names. CI and the
 [dev container](environment.md#the-dev-container) write the icons before they build.
+
+## Licenses
+
+The license of a module that the app compiles in asks for its notice where the app is given to
+people, so the app carries them. `licenses.txt`, which `vfxtool prepare` writes into
+`mygo/assets` and the app embeds, holds them, and the Settings tab shows them under
+*About → Open-source licenses*. The phone app is a main package of its own, and the modules that it
+compiles in are not those of the desktop application: it adds `makiuchi-d/gozxing` and
+`golang.org/x/xerrors`. So `vfxtool prepare` checks and lists the modules of `./phone` for each ABI
+that mygo builds, as well as those of the desktop builds, and one file serves every build
+([Dependencies](architecture.md#dependencies)).
+
+The APK holds Java and Kotlin libraries too, which are no Go modules, and which Gradle builds
+into it: mygo's host of the app asks for AndroidX, Material and the coroutines of Kotlin, and
+the plugins that the app imports for CameraX and ZXing, with what these depend on. Their notices
+are in [`notices.txt`](../../../mygo/phone/internal/androidnotices/notices.txt), which the app
+shows after `licenses.txt`: each library with its version, under the Apache License 2.0 but where
+the file says otherwise, with the BSD license of libyuv, which CameraX builds into its native
+code, the MIT license of the Checker Framework's qualifiers and the `NOTICE` file of Jakarta
+Dependency Injection. A test holds the list to what mygo and the plugins declare, so that an
+update of mygo, or a plugin that the app comes to import, fails it until the list follows; and
+`phone.yml` holds it to the libraries that the APK it builds names in `META-INF`, which says what
+Gradle resolved. To take the list anew, run `gradlew :app:dependencies --configuration
+releaseRuntimeClasspath` in the Android project that mygo writes, and read the licenses of what it
+adds in its POM and its files: a license other than the Apache License 2.0, or a `NOTICE` file,
+gets a section of its own.
 
 ## Signing status
 
@@ -125,8 +161,9 @@ The APK is signed in two steps, in [`release.yml`](../../../.github/workflows/re
   there after the signing. The job writes the APK to `dist-android/vfox-plus_<version>.apk`.
   `vfxtool check-assets` requires exactly one such file before anything is published.
 
-**The rehearsal.** The release cannot be tried before it is merged: it is started by hand
-from `main`, and its key is in an environment that only `main` and the tags can use. So the
+**The rehearsal.** The signing of the release cannot be tried before it is merged: its key is
+in an environment that only `main` and the tags can use, and a pull request that rehearses the
+release builds it without the key ([Release](contributing.md#release)). So the
 `signing` job of [`phone.yml`](../../../.github/workflows/phone.yml) runs the same script on
 a Windows runner, as the release does, whenever the phone app or the script changes. The key
 is made by the job (a PKCS12 keystore, with a password that nothing else knows), and the APK
@@ -178,7 +215,9 @@ Android accepts an update only from the same signing key, and only with a higher
 the `version` of `mygo/phone/mygo.json` among them (`vfxtool set-version`), so the phone
 shows the version of the desktop application. The `versionCode` is mygo's default,
 `major × 10000 + minor × 100 + patch`: 1.2.3 is 10203. The minor and the patch numbers must
-therefore stay below 100, or the codes stop following the versions.
+therefore stay below 100, or the codes stop following the versions: 0.100.0 would have the
+code of 1.0.0. `vfxtool check-version` and `vfxtool set-version` refuse such a version, so
+a release of it stops before anything is built.
 
 An APK that the debug key signs, such as the one of CI or of `mygo build` on your machine,
 is not a release. It does not update to a release, and a release does not update it. Uninstall
@@ -187,30 +226,48 @@ it first, which also forgets the pairing with the computer.
 ## Continuous integration
 
 [`phone.yml`](../../../.github/workflows/phone.yml) builds the app and drives it on an
-emulator. It runs for changes to the app, to the code that it pairs with, to the shared
-tooling and to the pinned versions:
+emulator. It runs for every change of `mygo/`, which holds the app, the code that it pairs
+with and the pinned versions, of `shared/`, of the actions of the repository and of the
+workflow itself:
 
-- The `build` job makes the APK and the AAB for x86_64, with the debug key, and uploads
-  them as `vfox-plus-android-amd64`. It and the `emulator` job install what they need of the
+- The `build` job makes the APK and the AAB for x86_64, with the debug key, checks the
+  [notices of the libraries](#licenses) against the APK, and uploads them as
+  `vfox-plus-android-amd64`. It and the `emulator` job install what they need of the
   Android SDK with [`shared/scripts/android-packages.sh`](../../../shared/scripts/android-packages.sh),
   which tries up to three times: Google has cut such downloads (`Premature EOF`). The build itself,
-  here, in the dev container job and in the release, is [`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh),
-  which builds again, after a minute and then after two, when what Gradle downloads is refused
-  (Maven Central answered `429 Too Many Requests` to a dev container job on 2026-12-06); any other
-  failure ends it at once.
+  here, in the dev container job and in the release, is [`shared/scripts/android-build.sh`](../../../shared/scripts/android-build.sh).
+  It has mygo compile the Go code of the app with the pinned NDK: mygo takes the NDK that `ANDROID_NDK_HOME`
+  names, else the newest one of the SDK, and the runners of GitHub set `ANDROID_NDK_HOME` to an NDK of their own
+  (the APK of this workflow on 2026-12-07 was built with their r27d, while the job had installed the pinned r28c),
+  so where the workflow has `ANDROID_NDK_VERSION`, the script points `ANDROID_NDK_HOME` at that NDK in the SDK,
+  and ends when the SDK does not hold it.
+  Maven Central answers `429 Too Many Requests` to the runners of GitHub, on purpose, for the traffic that
+  they make (it failed a dev container job on 2026-12-06, and the rehearsal of a release three times in a row
+  on 2026-12-07), so the three workflows name Google's mirror of it, which serves its files as they are, in
+  `VFOX_PLUS_MAVEN_MIRROR`, and the script then puts the init script
+  [`shared/scripts/maven-central-mirror.gradle`](../../../shared/scripts/maven-central-mirror.gradle) into the
+  `init.d` of the Gradle user home (`GRADLE_USER_HOME`, else `~/.gradle`) for the build, and takes it away after
+  it. The init script has every repository of Maven Central that the project of mygo declares, for its plugins
+  (`pluginManagement`, `buildscript`) and its dependencies (`dependencyResolutionManagement`), read at the
+  mirror, and puts the mirror before the Gradle Plugin Portal, which answers what it does not host with a
+  redirect to Maven Central; it adds no repository to a project, which the project forbids, and leaves
+  `google()` as it is. Without the variable, as on your machine, nothing is put into the Gradle user home. The
+  script still builds again, after a minute and then after two, when a download is refused; any other failure
+  ends it at once.
 - The `emulator` job starts the end-to-end build of the desktop application with
   `VFOX_PLUS_E2E_ADDRESSES=10.0.2.2`, the address at which the emulator reaches the runner,
   in a virtual display, against the fake vfox: the tabs hold what a person's do, SDKs that are
   installed, projects (`vfxtool demo-projects`) and plugins to offer
-  ([`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh)). It starts an emulator (API 36, AOSP's image, x86_64, with a software
-  GPU), and drives the app twice, each time installed anew, with `vfxtool measure-apk`, which pairs with the
+  ([`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh)). It starts an emulator (API 37.0, AOSP's image, x86_64, with a software
+  GPU), and drives the app, installed anew, with `vfxtool measure-apk`, which pairs with the
   desktop application over its loopback server and asks it for a new pairing link for `10.0.2.2` each time it
   opens one (`--loopback-link-file`, `--link-host`): a link lasts five minutes, which the cold starts and the
   checks before the pairing can take. For the paired session it keeps the device to its mobile network
   (`--mobile-network`), where it reaches the computer so: the WiFi that the emulator plays drops every few seconds
   on some emulators, and each switch between the two networks breaks the connections of the app. The cold starts
   stay on the network that the device starts with.
-- The first run is against a machine that has Node.js, Java and Flutter installed. The tool installs the APK,
+- The run, [`shared/scripts/phone-memory.sh`](../../../shared/scripts/phone-memory.sh), is against a machine that
+  has Node.js, Java and Flutter installed. The tool installs the APK,
   starts it cold five times and measures it after each start (the line is the median, see
   [the phone app](memory.md#the-phone-app)), presses the key back with the dialog of the pairing open (it
   must close the dialog and leave the app in front, `--check-back-key`), reads what the field of the pairing link asks of the
@@ -219,17 +276,16 @@ tooling and to the pinned versions:
   and the navigation bar (`--check-dialog-insets`), taps a project on the map of what is in use, whose page must
   open (`--check-map-tap`), has Android make the activity again on the plugin registry, with the bold text of the
   accessibility, after which the registry must still show and the key back must lead to the toolchain with the app in
-  front (`--check-back-after-recreation`), and fails when the log of the app has an error. The second
-  run pairs the app in the same way and takes pictures on the way (`--pictures`, see
-  [Screenshots](contributing.md#screenshots)): on a pull request or a push against the small machine again, and
-  in a run started by hand, against a machine with every official plugin on an emulator of its own, those of the
-  [guide to the phone app](../user/android.md). Where a run fails on an emulator that broke under it, one that no
-  longer answers, as where its process ended, whose Android restarted, with every app, as its `system_server` ended,
-  whose System UI or launcher did not answer, or that was left with no network to reach the computer by
-  ([`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)),
-  the job runs it once more on a new one: the run of the job, with its memory
-  ([`shared/scripts/phone-memory.sh`](../../../shared/scripts/phone-memory.sh)). What the failed run left
-  is in `phone-e2e-android` as `first-measurement`.
+  front (`--check-back-after-recreation`), and last starts the paired app again, has the system back it up, clears
+  its data and restores the backup, as on a new phone, after which the app must ask to pair again
+  (`--check-restore`); it fails when the log of the app has an error. A pull request and a push take no pictures.
+  A run started by hand then pairs the app in the same way, on an emulator of its own and against a machine with
+  every official plugin, and takes the pictures of the [guide to the phone app](../user/android.md) on the way
+  (`--pictures`, see [Screenshots](contributing.md#screenshots)). Where the run fails on an emulator that broke
+  under it, one that no longer answers, as where its process ended, whose Android restarted, with every app, as its
+  `system_server` ended, whose System UI or launcher did not answer, or that was left with no network to reach the
+  computer by ([`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)), the job runs it once
+  more on a new one, with its memory. What the failed run left is in `phone-e2e-android` as `first-measurement`.
 - When the dialog of the
   pairing says that the computer did not answer, which an emulator whose network is not up yet
   can cause, before the button that trusts the computer or after it, where the network broke as the
@@ -243,7 +299,7 @@ tooling and to the pinned versions:
   over the app between the reading of the screen and the tap, and takes it. A run that fails keeps the screen, the log of the app and what the device says of its
   network. A cold start whose memory is not read, as where the app ended before the reading, keeps the log of the
   device, the screen and the report of `dumpsys activity exit-info`, and its error names the latest exit of a
-  process of the app, and a restart of Android. The cold measurement of the first run is the artifact `memory-android`. The screenshots, the log of
+  process of the app, and a restart of Android. The cold measurement of the run is the artifact `memory-android`. The screenshots, the log of
   the app, the evidence of a failure, the measurement of the paired session and the five readings
   of the cold starts, with the whole `dumpsys meminfo` report of each, are the artifact
   `phone-e2e-android`, and the pictures are the artifact `phone-pictures`, which only a run started by hand

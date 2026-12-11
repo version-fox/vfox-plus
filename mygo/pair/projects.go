@@ -135,7 +135,7 @@ type projectRequest struct {
 }
 
 // serveProjects lists the projects (GET, with ?refresh=true asking vfox again),
-// adds one that the computer suggests (POST) and forgets one that was added
+// adds one that the computer suggests, or that was removed a moment ago (POST), and forgets one that was added
 // (DELETE ?path=). A browser cannot name another folder of the computer.
 func (s *Server) serveProjects(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
@@ -157,8 +157,13 @@ func (s *Server) serveProjects(writer http.ResponseWriter, request *http.Request
 			folder, found = suggested(model, req.Path)
 		}
 		if !found {
+			// The undo of a removal, which no device is asked to confirm: the folder is one that was a project of the person's own a
+			// moment ago, and so no folder that the device chooses.
+			folder, found = model.Projects.Forgotten(req.Path)
+		}
+		if !found {
 			writeTaskError(writer, rejected(CodeProjectNotSuggested,
-				"Only suggested projects can be added from the browser; add others in the desktop application."))
+				"Only suggested projects, and those that were removed a moment ago, can be added from a device; add others in the desktop application."))
 			return
 		}
 		// Looking at the folder reaches into the environment.
@@ -189,6 +194,10 @@ func (s *Server) serveProjects(writer http.ResponseWriter, request *http.Request
 		model.Projects.Remove(folder)
 	default:
 		refuseMethod(writer)
+		return
+	}
+	// The list of the projects is a setting.
+	if request.Method != http.MethodGet && refuseUnsaved(writer, model.Settings) {
 		return
 	}
 	ctx, cancel := patience(request)

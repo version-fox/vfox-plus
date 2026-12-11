@@ -16,6 +16,7 @@ package pair
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -48,6 +49,17 @@ func (e *PortError) Error() string { return fmt.Sprintf("cannot listen on port %
 
 // Unwrap is why the port cannot be listened on.
 func (e *PortError) Unwrap() error { return e.Err }
+
+// CertificateError is a certificate and key that the server for other devices cannot serve with, such as files that are
+// not there, a file that is no certificate, or a key that is not the one of the certificate.
+type CertificateError struct {
+	Err error
+}
+
+func (e *CertificateError) Error() string { return "cannot use the certificate: " + e.Err.Error() }
+
+// Unwrap is why the certificate cannot be used.
+func (e *CertificateError) Unwrap() error { return e.Err }
 
 // Status describes the server for other devices, as the settings made it.
 type Status struct {
@@ -219,10 +231,11 @@ func (h *Host) Apply() {
 	h.applyLocked(nil)
 }
 
-// serving is a server for other devices, made on the port of config before the
-// settings are saved.
+// serving is what is made for config before the settings are saved: the server
+// on the port that it moves to, and the certificate that the server serves with.
 type serving struct {
-	config      webConfig
+	config webConfig
+	// server listens on the new port already, and is nil where the port stays.
 	server      *Server
 	fingerprint string
 	selfSigned  bool
@@ -248,8 +261,12 @@ func (p *serving) discard() {
 
 // Change implements Changing: it saves change in the settings and makes the
 // server for other devices match them. A server that moves to another port is
-// made there first, and a change that ends the connections of the devices is
-// applied by apply, once the caller has answered.
+// made there first, and a certificate is loaded first: a port that cannot be
+// listened on, and a certificate that cannot be served with, fail with a
+// *PortError and a *CertificateError, with nothing saved, and the server that
+// runs goes on. A change that ends the connections of the devices is applied by
+// apply, once the caller has answered; the caller must call it, since the host
+// applies nothing else until it does.
 func (h *Host) Change(change func(*settings.AppSettings)) (status Status, apply func(), err error) {
 	h.applyMu.Lock()
 	prepared, err := h.prepare(change)
@@ -276,20 +293,35 @@ func (h *Host) Change(change func(*settings.AppSettings)) (status Status, apply 
 	return h.statusAfter(config, prepared), sync.OnceFunc(finish), nil
 }
 
-// prepare makes, before change is saved, the server on the port that it moves the
-// server for other devices to, so that a port that cannot be listened on changes
-// nothing: the old server ends only once the new one listens. It returns nil
-// where change moves no server. applyMu is held.
+// prepare makes, before change is saved, what the server for other devices needs
+// to follow it, so that what cannot be done changes nothing: the server on the
+// port that it moves to, since the old server ends only once the new one listens,
+// and the certificate that the change chooses, which is loaded once to see that
+// the server can serve with it. It returns nil where change moves no server and
+// chooses no other certificate. A certificate that was saved before and does not
+// load is no concern of a change that does not choose another: applying the
+// settings says why nothing serves. applyMu is held.
 func (h *Host) prepare(change func(*settings.AppSettings)) (*serving, error) {
 	current := h.workspace.Settings.Settings()
 	next := current.Clone()
 	change(&next)
-	config := webConfigOf(next)
+	config, was := webConfigOf(next), webConfigOf(current)
 	h.mu.Lock()
 	closed, applied, running := h.closed, h.applied, h.remote != nil
 	h.mu.Unlock()
-	if closed || !config.remote || config.port == webConfigOf(current).port || running && config.port == applied.port {
+	if closed || !config.remote {
 		return nil, nil
+	}
+	var prepared *serving
+	if config.certificate != was.certificate || config.key != was.key {
+		fingerprint, selfSigned, err := h.checkCertificate(config)
+		if err != nil {
+			return nil, &CertificateError{Err: err}
+		}
+		prepared = &serving{config: config, fingerprint: fingerprint, selfSigned: selfSigned}
+	}
+	if config.port == was.port || running && config.port == applied.port {
+		return prepared, nil
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort("0.0.0.0", strconv.Itoa(config.port))) //nolint:gosec // The server for other devices listens on every interface.
 	if err != nil {
@@ -301,10 +333,10 @@ func (h *Host) prepare(change func(*settings.AppSettings)) (*serving, error) {
 	}
 	server, fingerprint, selfSigned, err := h.startRemote(config, listener)
 	if err != nil {
-		// Such as a certificate that does not load: no server can be made, whatever
-		// the port, which applying the settings says.
+		// A certificate that was saved before, and does not load: no server can be
+		// made, whatever the port, which applying the settings says.
 		_ = listener.Close()
-		return nil, nil
+		return prepared, nil
 	}
 	h.mu.Lock()
 	h.pending = server
@@ -387,6 +419,12 @@ func (h *Host) applyLocked(prepared *serving) {
 		status.Remote = true
 	} else {
 		status.Fingerprint, status.SelfSigned = "", false
+		if config.remote {
+			// The server could not start, so these settings are not applied: the
+			// next Apply, or the same change made again, tries to start it once more,
+			// such as when the program that held the port has let it go.
+			h.applied = webConfig{}
+		}
 	}
 	if h.tunnel != nil {
 		status.TunnelURL = h.tunnel.URL()
@@ -400,19 +438,9 @@ func (h *Host) applyLocked(prepared *serving) {
 // user or one that the application makes for itself, on listener where the
 // caller made one.
 func (h *Host) startRemote(config webConfig, listener net.Listener) (server *Server, fingerprint string, selfSigned bool, err error) {
-	certFile, keyFile := config.certificate, config.key
-	switch {
-	case certFile != "" && keyFile != "":
-		if fingerprint, err = CertFingerprint(certFile); err != nil {
-			return nil, "", false, err
-		}
-	case certFile != "" || keyFile != "":
-		return nil, "", false, errors.New("a certificate and its key go together")
-	default:
-		if certFile, keyFile, fingerprint, err = EnsureServerCert(h.options.SettingsDir, h.localAddresses()); err != nil {
-			return nil, "", false, err
-		}
-		selfSigned = true
+	certFile, keyFile, fingerprint, selfSigned, err := h.serverCertificate(config)
+	if err != nil {
+		return nil, "", false, err
 	}
 	server, err = NewServer(Options{
 		Bind:             "0.0.0.0",
@@ -430,6 +458,38 @@ func (h *Host) startRemote(config webConfig, listener net.Listener) (server *Ser
 	}
 	server.AddDevicesListener(h.NotifyListeners)
 	return server, fingerprint, selfSigned, nil
+}
+
+// serverCertificate is the certificate that other devices get and its key: the
+// files of the user, or the ones that the application makes for itself, with the
+// fingerprint of the certificate and whether the application made it.
+func (h *Host) serverCertificate(config webConfig) (certFile, keyFile, fingerprint string, selfSigned bool, err error) {
+	switch {
+	case config.certificate != "" && config.key != "":
+		if fingerprint, err = CertFingerprint(config.certificate); err != nil {
+			return "", "", "", false, err
+		}
+		return config.certificate, config.key, fingerprint, false, nil
+	case config.certificate != "" || config.key != "":
+		return "", "", "", false, errors.New("a certificate and its key go together")
+	}
+	if certFile, keyFile, fingerprint, err = EnsureServerCert(h.options.SettingsDir, h.localAddresses()); err != nil {
+		return "", "", "", false, err
+	}
+	return certFile, keyFile, fingerprint, true, nil
+}
+
+// checkCertificate loads the certificate of config as the server will, and returns
+// its fingerprint and whether the application made it, or why it cannot be used.
+func (h *Host) checkCertificate(config webConfig) (fingerprint string, selfSigned bool, err error) {
+	certFile, keyFile, fingerprint, selfSigned, err := h.serverCertificate(config)
+	if err == nil {
+		_, err = tls.LoadX509KeyPair(certFile, keyFile)
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return fingerprint, selfSigned, nil
 }
 
 func closeServer(server *Server) {

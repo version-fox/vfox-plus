@@ -12,25 +12,76 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build windows
-
 package core
 
-import "golang.org/x/sys/windows"
+import (
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
 
-// Lock takes the lock, waiting while another process holds it.
-func (l *ProcessLock) Lock() error {
-	file, err := l.open()
+	"golang.org/x/sys/windows"
+)
+
+// lockFolder locks nothing: Windows locks no folder. A file of the computer
+// stands for it (see lockOnMachine), and the file beside it does for the machines
+// that share it (see lockBeside).
+func (l *ProcessLock) lockFolder(context.Context) (bool, error) { return false, nil }
+
+// machineLockFolder is `%ProgramData%\vfox-plus\locks`, the folder of the files
+// of the computer that stand for folders. The users of the computer share it: each
+// may make a file in it, and lock those of the others, which they may read. It is
+// empty where the system does not say where ProgramData is.
+func machineLockFolder() string {
+	programData := os.Getenv("ProgramData")
+	if programData == "" {
+		programData, _ = windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+	}
+	if !filepath.IsAbs(programData) {
+		return ""
+	}
+	return filepath.Join(programData, "vfox-plus", "locks")
+}
+
+// finalPath is the path that directory leads to, with every link, junction and
+// mapped drive resolved.
+func finalPath(directory string) (string, error) {
+	folder, err := os.Open(directory) //nolint:gosec // A data directory of vfox.
 	if err != nil {
-		return err
+		return "", err
 	}
-	// Lock the first byte exclusively; closing the file releases it. The
-	// standard syscall package has no file locking on Windows, so this uses
-	// golang.org/x/sys like the rest of the x/ modules (BSD).
-	if err := windows.LockFileEx(windows.Handle(file.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, new(windows.Overlapped)); err != nil {
-		_ = file.Close()
-		return err
+	defer func() { _ = folder.Close() }()
+	buffer := make([]uint16, windows.MAX_PATH)
+	for {
+		length, err := windows.GetFinalPathNameByHandle(windows.Handle(folder.Fd()), &buffer[0], uint32(len(buffer)), 0) //nolint:gosec // The length of a path.
+		if err != nil {
+			return "", &fs.PathError{Op: "resolve", Path: directory, Err: err}
+		}
+		if int(length) < len(buffer) {
+			buffer = buffer[:length]
+			break
+		}
+		buffer = make([]uint16, length+1)
 	}
-	l.file = file
-	return nil
+	path := windows.UTF16ToString(buffer)
+	if share, ok := strings.CutPrefix(path, `\\?\UNC\`); ok {
+		return `\\` + share, nil
+	}
+	return strings.TrimPrefix(path, `\\?\`), nil
+}
+
+// directoryIdentity are the index and the volume of the file of the directory at
+// path.
+func directoryIdentity(path string) (index, volume uint64, err error) {
+	folder, err := os.Open(path) //nolint:gosec // A data directory of vfox.
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = folder.Close() }()
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(windows.Handle(folder.Fd()), &info); err != nil {
+		return 0, 0, &fs.PathError{Op: "stat", Path: path, Err: err}
+	}
+	return uint64(info.FileIndexHigh)<<32 | uint64(info.FileIndexLow), uint64(info.VolumeSerialNumber), nil
 }

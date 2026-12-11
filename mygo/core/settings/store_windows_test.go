@@ -17,6 +17,7 @@
 package settings_test
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -24,9 +25,19 @@ import (
 )
 
 func TestSettingsPathWindows(t *testing.T) {
-	got := settings.SettingsPath(map[string]string{"APPDATA": `C:\Users\me\AppData\Roaming`}, `C:\fallback`)
+	got, err := settings.SettingsPath(map[string]string{"APPDATA": `C:\Users\me\AppData\Roaming`}, `C:\fallback`)
 	want := filepath.Join(`C:\Users\me\AppData\Roaming`, "vfox-plus", "settings.json")
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+	if err != nil || got != want {
+		t.Errorf("got %q %v, want %q", got, err, want)
+	}
+}
+
+// Where nothing tells a folder, the path is no relative one, which would lead to the current directory.
+func TestSettingsPathWindowsIsNeverRelative(t *testing.T) {
+	// The variable of the process is the last that the path is asked.
+	t.Setenv("APPDATA", "")
+	got, err := settings.SettingsPath(map[string]string{}, "")
+	if got != "" || !errors.Is(err, settings.ErrNoConfigDirectory) {
+		t.Errorf("got %q %v", got, err)
 	}
 }

@@ -37,7 +37,7 @@ const trayItemID = "dev.vfox.VfoxPlus"
 // icons (package trayhost) owns the name of the watcher on the session bus before the application
 // starts, as the panel does on a real desktop. Then the host is gone, and comes up after the window
 // has closed: the icon waits for it.
-func runTray(command []string) error {
+func runTray(command []string, run runner) error {
 	config, err := trayConfig(command)
 	if err != nil {
 		return err
@@ -48,14 +48,14 @@ func runTray(command []string) error {
 		return fmt.Errorf("start the stand-in for the host of the tray icons (it needs the session bus of a desktop session; dbus-run-session gives one): %w", err)
 	}
 	defer func() { _ = host.Close() }()
-	if err := appsession.RunScenario(config, "tray", func(s *appsession.Session) { trayScenario(s, host) }); err != nil {
+	if err := run(config, "tray", func(s *appsession.Session) { trayScenario(s, host) }); err != nil {
 		return err
 	}
 	// The host leaves the bus, as there is none on a desktop that has no panel yet.
 	if err := host.Close(); err != nil {
 		return err
 	}
-	return appsession.RunScenario(config, "tray-late", lateHostScenario)
+	return run(config, "tray-late", lateHostScenario)
 }
 
 // trayScenario is the application against the stand-in host: the icon comes with the closing of the

@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
@@ -59,56 +60,66 @@ func morphsOfLoading() []*shapes.Morph {
 
 // LoadingSpec describes a loading indicator.
 type LoadingSpec struct {
-	// ID identifies the indicator among its siblings between builds.
+	// ID names the indicator for the automation of the end-to-end tests (Element.Key), as it is made.
 	ID string
-	// Size is the side of the indicator in dp; 48 by default.
+	// Size is the side of the indicator in dp; 48 by default, as it is made.
 	Size float32
 	// Contained draws it on a circle of the primary container.
 	Contained bool
-	// Color overrides the colour of the shape when its alpha is not zero.
-	Color ui.Color
+	// Color overrides the colour of the shape when it is set.
+	Color Color
 	// Label names the indicator for assistive technology.
 	Label string
 }
 
+// LoadingValue is what LoadingIndicator takes: a LoadingSpec, which it reads once, or a function giving one, which it
+// follows.
+type LoadingValue interface {
+	LoadingSpec | func() LoadingSpec
+}
+
 // LoadingIndicator is the Material 3 Expressive loading indicator: a shape that
-// morphs into the next while it turns. It draws itself while the window shows
-// it, without building the view again.
-func LoadingIndicator(c Ctx, l LoadingSpec) ui.Element {
-	cs := c.Colors()
-	size := l.Size
+// morphs into the next while it turns. It paints itself again in each frame while the window shows it, unless the theme
+// or the desktop says that nothing moves, running no binding.
+func LoadingIndicator[L LoadingValue](k Ctx, spec L) ui.Element {
+	l := follow[LoadingSpec](spec)
+	first := peek(l)
+	env := k.Env
+	cs := k.Colors()
+	size := first.Size
 	if size == 0 {
 		size = 48
 	}
-	col := cs.Primary
-	if l.Contained {
-		col = cs.OnPrimaryContainer
+	color := func() s.Color {
+		spec := l()
+		col := cs.Primary
+		if spec.Contained {
+			col = cs.OnPrimaryContainer
+		}
+		if spec.Color.IsSet() {
+			col = spec.Color
+		}
+		return col.In(env.theme.Get())
 	}
-	if l.Color.A != 0 {
-		col = l.Color
+	box := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true))
+	if hasKey(first.ID) {
+		box.Key(first.ID)
 	}
-	still := c.Env.Theme.Still(c.Preferences().ReduceMotion)
-	if hasKey(l.ID) {
-		c.Key(l.ID)
-	}
-	box := ui.Box(c.Context).Size(size, size).Shrink(0)
-	if l.Label != "" {
-		box.Label(l.Label)
-	}
-	start := ui.Local(box, "start", func() time.Time { return time.Time{} })
-	node := c.Env.Reg.Add(Node{Role: RoleText, Name: l.Label})
-	background, env := cs.PrimaryContainer, c.Env
-	return box.Draw(func(p *ui.Painter, r ui.Rect) {
-		node.Rect = r
-		if l.Contained {
-			p.Fill(r, background, min(r.W, r.H)/2)
+	box.Label(func() string { return l().Label })
+	progress(box, false, func() (float64, bool) { return 0, false })
+	en := k.register(box, Node{Role: RoleText}, liveNode{name: func() string { return l().Label }})
+	var start time.Time
+	paints(k, box, en, func(p *ui.Painter, r ui.Rect) {
+		spec := ui.Untrack(l)
+		if spec.Contained {
+			p.Fill(r, cs.PrimaryContainer.In(env.theme.Peek()), min(r.W, r.H)/2)
 		}
 		var elapsed time.Duration
-		if !still {
+		if !env.theme.Peek().Still(p.ReduceMotion()) {
 			if start.IsZero() {
-				*start = p.Now()
+				start = p.Now()
 			}
-			elapsed = p.Now().Sub(*start)
+			elapsed = p.Now().Sub(start)
 			p.AnimationFrame()
 			env.PaintsAgain()
 		}
@@ -123,13 +134,40 @@ func LoadingIndicator(c Ctx, l LoadingSpec) ui.Element {
 		rotation := 2*math.Pi*(millis/float64(loadingRotationPeriod/time.Millisecond)) + (float64(step)+progress)*math.Pi/2
 		side := min(r.W, r.H) * loadingActiveScale
 		inner := ui.Rect{X: r.X + (r.W-side)/2, Y: r.Y + (r.H-side)/2, W: side, H: side}
-		fillShape(p, morph.AsCubics(math.Min(1, math.Max(0, progress))), inner, rotation, col)
+		fillShape(p, morph.AsCubics(math.Min(1, math.Max(0, progress))), inner, rotation, ui.Untrack(color))
+	}, nil)
+	ui.Effect(func() {
+		color()
+		l()
+		box.Repaint()
 	})
+	return box
+}
+
+// progress tells assistive technology that el is a progress indicator, and how far the work has come: done gives it from
+// 0 to 1, and whether that is known. follows says that what done gives may change.
+//
+// Work that is not measured has a value below its range, which is how mygo says so, and a range of no width: mygo gives
+// Android a range as a percentage, whatever the value is, and TalkBack would read "-100%".
+func progress(el ui.Element, follows bool, done func() (float64, bool)) {
+	el.Role(ui.RoleProgress)
+	tell := func() {
+		if value, known := done(); known {
+			el.Range(0, 1, value)
+		} else {
+			el.Range(0, 0, -1.0)
+		}
+	}
+	if !follows {
+		tell()
+		return
+	}
+	ui.Effect(tell)
 }
 
 // WavySpec describes a wavy progress indicator.
 type WavySpec struct {
-	// ID identifies the indicator among its siblings between builds.
+	// ID names the indicator for the automation of the end-to-end tests (Element.Key), as it is made.
 	ID string
 	// Value is the progress from 0 to 1; ignored when Indeterminate.
 	Value float64
@@ -137,6 +175,11 @@ type WavySpec struct {
 	Indeterminate bool
 	// Label names the indicator for assistive technology.
 	Label string
+}
+
+// WavyValue is what WavyProgress takes: a WavySpec, which it reads once, or a function giving one, which it follows.
+type WavyValue interface {
+	WavySpec | func() WavySpec
 }
 
 const (
@@ -181,41 +224,45 @@ func interval(t, begin, end float64, curve func(float64) float64) float64 {
 
 // WavyProgress is the wavy linear progress indicator of Material 3 Expressive
 // (docs/en/dev/design-system.md#wavy-progress-indicator), determinate or
-// indeterminate. It is as wide as its parent leaves it, and draws the wave
-// while the window shows it, without building the view again.
-func WavyProgress(c Ctx, w WavySpec) ui.Element {
-	cs := c.Colors()
-	theme := c.Env.Theme
-	still := theme.Still(c.Preferences().ReduceMotion)
-	if hasKey(w.ID) {
-		c.Key(w.ID)
+// indeterminate. It is as wide as its parent leaves it, and paints the wave
+// again in each frame while the window shows it, running no binding.
+func WavyProgress[W WavyValue](k Ctx, spec W) ui.Element {
+	w := follow[WavySpec](spec)
+	first := peek(w)
+	env := k.Env
+	cs := k.Colors()
+	box := ui.Box().Style(s.Height(wavyStroke+wavyAmplitude*2), s.NoShrink(true))
+	if hasKey(first.ID) {
+		box.Key(first.ID)
 	}
-	box := ui.Box(c.Context).Height(wavyStroke + wavyAmplitude*2).Shrink(0)
-	if w.Label != "" {
-		box.Label(w.Label)
-	}
-	value := math.Min(1, math.Max(0, w.Value))
-	targetAmplitude := float32(1)
-	if !w.Indeterminate && (value <= 0.1 || value >= 0.95) {
-		targetAmplitude = 0
-	}
-	amplitude := wavyAmplitude * clamp01(box.AnimateTo("amplitude", targetAmplitude, theme.Motion.DefaultEffects.Anim()))
-	shown := float64(clamp01(box.AnimateTo("value", float32(value), theme.Motion.DefaultSpatial.Anim())))
-	wavelength := float32(40)
-	if w.Indeterminate {
-		wavelength = 20
-	}
-	start := ui.Local(box, "start", func() time.Time { return time.Time{} })
-	node := c.Env.Reg.Add(Node{Role: RoleText, Name: w.Label})
-	primary, track, env := cs.Primary, cs.SecondaryContainer, c.Env
-	return box.Draw(func(p *ui.Painter, r ui.Rect) {
-		node.Rect = r
+	box.Label(func() string { return w().Label })
+	value := func() float64 { return math.Min(1, math.Max(0, w().Value)) }
+	progress(box, changes[WavySpec](spec), func() (float64, bool) { return value(), !w().Indeterminate })
+	amplitudeOf := k.Animate(func() float32 {
+		if spec := w(); !spec.Indeterminate && (value() <= 0.1 || value() >= 0.95) {
+			return 0
+		}
+		return 1
+	}, DefaultEffects)
+	shownOf := k.Animate(func() float32 { return float32(value()) }, DefaultSpatial)
+	en := k.register(box, Node{Role: RoleText}, liveNode{name: func() string { return w().Label }})
+	var start time.Time
+	paints(k, box, en, func(p *ui.Painter, r ui.Rect) {
+		spec := ui.Untrack(w)
+		theme := env.theme.Peek()
+		primary, track := cs.Primary.In(theme), cs.SecondaryContainer.In(theme)
+		amplitude := wavyAmplitude * clamp01(amplitudeOf.Peek())
+		shown := float64(clamp01(shownOf.Peek()))
+		wavelength := float32(40)
+		if spec.Indeterminate {
+			wavelength = 20
+		}
 		var clock float64
-		if !still {
+		if !theme.Still(p.ReduceMotion()) {
 			if start.IsZero() {
-				*start = p.Now()
+				start = p.Now()
 			}
-			clock = float64(p.Now().Sub(*start)%(2*time.Second)) / float64(2*time.Second)
+			clock = float64(p.Now().Sub(start)%(2*time.Second)) / float64(2*time.Second)
 			p.AnimationFrame()
 			env.PaintsAgain()
 		}
@@ -257,7 +304,7 @@ func WavyProgress(c Ctx, w WavySpec) ui.Element {
 			p.StrokePath(&path, stroke, primary)
 		}
 
-		if !w.Indeterminate {
+		if !spec.Indeterminate {
 			activeEnd := width * float32(shown)
 			drawActive(0, activeEnd)
 			if shown > 0 {
@@ -291,5 +338,13 @@ func WavyProgress(c Ctx, w WavySpec) ui.Element {
 			cursor = head1 + wavyGap
 		}
 		drawTrack(cursor, width)
+	}, nil)
+	ui.Effect(func() {
+		w()
+		amplitudeOf.Get()
+		shownOf.Get()
+		env.theme.Get()
+		box.Repaint()
 	})
+	return box
 }

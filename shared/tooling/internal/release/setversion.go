@@ -35,8 +35,8 @@ import (
 // gets an entry dated date unless it has one for version already. The files are read
 // back to check them, and the metainfo must stay well-formed XML.
 func SetVersion(root, version, date string) error {
-	if !versionPattern.MatchString(version) {
-		return fmt.Errorf("Not a version (major.minor.patch, without v): %s", version)
+	if _, err := parseRelease(version); err != nil {
+		return err
 	}
 	if _, err := time.Parse("2006-01-02", date); err != nil {
 		return fmt.Errorf("The date of the release must be YYYY-MM-DD: %s", date)
@@ -68,7 +68,11 @@ func SetVersion(root, version, date string) error {
 		return err
 	}
 	metainfoChanged := false
-	if !bytes.Contains(metainfo, []byte(`<release version="`+version+`"`)) {
+	_, listed, err := releaseEntry(string(metainfo), version)
+	if err != nil {
+		return err
+	}
+	if !listed {
 		const releases = "<releases>\n"
 		if !bytes.Contains(metainfo, []byte(releases)) {
 			return fmt.Errorf("%s has no <releases> list", MetainfoFile)
@@ -168,6 +172,32 @@ func sameFieldsExceptVersion(old, updated []byte) error {
 		return errors.New("the change would alter other fields of the configuration")
 	}
 	return nil
+}
+
+// releaseEntry reads the entry of version in the release list of the metainfo as AppStream reads it, whatever the order of its
+// attributes and their quoting, and not one that a comment holds: whether there is one, and its date, "" without one.
+func releaseEntry(metainfo, version string) (date string, listed bool, err error) {
+	dec := xml.NewDecoder(strings.NewReader(metainfo))
+	for {
+		token, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return "", false, nil
+		}
+		if err != nil {
+			return "", false, fmt.Errorf("%s is not well-formed XML: %w", MetainfoFile, err)
+		}
+		element, ok := token.(xml.StartElement)
+		if !ok || element.Name.Local != "release" {
+			continue
+		}
+		attributes := map[string]string{}
+		for _, attribute := range element.Attr {
+			attributes[attribute.Name.Local] = attribute.Value
+		}
+		if attributes["version"] == version {
+			return attributes["date"], true, nil
+		}
+	}
 }
 
 // wellFormed reports an error unless text is well-formed XML.

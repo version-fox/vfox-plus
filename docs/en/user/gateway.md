@@ -32,13 +32,18 @@ from nothing each time the container is made.
    inside the container. Open the link in a browser. The gateway serves HTTPS with a certificate
    that it makes for itself, so the browser warns about it: compare the fingerprint that the
    browser shows with the printed one before you go on. The link works once and expires after
-   five minutes; restart the container for a new one, which is the last in the log.
+   five minutes; restart the container for a new one, which is the last in the log. It opens the
+   page *Pair this browser?*, which shows the fingerprint again: choose *Pair this browser* there.
+   Opening the link pairs nothing by itself, so a preview of it in a messenger or a mail does not
+   use it up.
 
    A browser that is not paired sees the page *Pair this browser*, which says the same and
    shows the fingerprint too, in four lines of eight bytes that are easy to compare with the
    log. Select it with one click, or use the *Copy* button beside it:
 
-   ![The page of the gateway for a browser that is not paired, with the fingerprint of its certificate](https://iili.io/oxH4qWN.png)
+   | The page that the link opens | The page of a browser that is not paired |
+   | --- | --- |
+   | ![The page Pair this browser? that the pairing link of the gateway opens, with the fingerprint of its certificate and the button that pairs the browser](https://basepic.com/M4tFbwzw/gateway-connect.png) | ![The page of the gateway for a browser that is not paired, with the fingerprint of its certificate](https://basepic.com/e9BpHh26/gateway-intro.png) |
 
 2. **Pair the gateway with vfox-plus.** The page of the gateway has a field for the pairing
    link of a vfox-plus. On the PC, choose *Settings → Other devices → Pair a phone → Show
@@ -54,9 +59,9 @@ from nothing each time the container is made.
 
    | The page of a gateway that is paired with nothing | The link of vfox-plus, pasted |
    | --- | --- |
-   | ![The page of a gateway that is paired with no vfox-plus yet, with the field for its link](https://iili.io/oxH4dJa.png) | ![The field with the pairing link of vfox-plus pasted in](https://iili.io/oxH4nft.png) |
+   | ![The page of a gateway that is paired with no vfox-plus yet, with the field for its link](https://basepic.com/9xEYa2D2/gateway-home.png) | ![The field with the pairing link of vfox-plus pasted in](https://basepic.com/RRB5xwHx/gateway-link.png) |
 
-   ![The page that asks to compare the fingerprint of the certificate of vfox-plus with the one in its settings](https://iili.io/oxH4IJs.png)
+   ![The page that asks to compare the fingerprint of the certificate of vfox-plus with the one in its settings](https://basepic.com/PGcmhk4B/gateway-trust.png)
 
 3. **Use it.** The browser is taken to the interface of vfox-plus: the one a paired browser
    has, served by the gateway itself: keep the gateway at the version of the vfox-plus that it
@@ -67,7 +72,8 @@ from nothing each time the container is made.
    - **Trusted certificate**: the fingerprint of the certificate that the gateway trusts, with
      *Copy*.
    - **Pair another browser**: *Make link* shows a one-time link for one more browser, with
-     *Copy*. It works once and expires after five minutes.
+     *Copy*. It works once and expires after five minutes, and opens the same question,
+     *Pair this browser?*, in that browser.
    - **Pair with another vfox+**: the form that pairs is folded away here, and opens when you
      choose the row. Paste the link of another vfox-plus there, and the gateway pairs with
      that one instead.
@@ -77,9 +83,17 @@ from nothing each time the container is made.
      vfox-plus is not told: it keeps listing the gateway under *Paired devices* until you
      revoke it there or its session ends. Choose *Forget* to do it, or *Cancel*.
 
+   Under the list, *Paired browsers* lists every browser that is paired with the gateway: by
+   its browser and system (*Firefox · Windows*), when it paired and last asked for something,
+   and where from, with *This browser* on the one that you are using. *Revoke* ends the
+   session of another browser at once, and those of the browsers that were paired with a link
+   that it made, which is what to do with a browser that you shared a link with by mistake, or
+   a laptop that you lost; the others stay paired. *Sign out* does the same for the browser
+   that you are using. Either needs a new link to be paired again.
+
    | The interface of vfox-plus, through the gateway | The page of a gateway that is paired |
    | --- | --- |
-   | ![The interface of vfox-plus in a browser, served through the gateway](https://iili.io/oxHrmiP.png) | ![The page of the gateway once it is paired: the address of vfox-plus and the certificate that it trusts](https://iili.io/oxH4xgn.png) |
+   | ![The interface of vfox-plus in a browser, served through the gateway](https://basepic.com/XaSq4gLv/gateway-app.png) | ![The page of the gateway once it is paired: the address of vfox-plus and the certificate that it trusts](https://basepic.com/xw9KYReC/gateway-paired.png) |
 
 The session of the gateway at vfox-plus lasts a day, like that of a phone, and the gateway
 renews it every few hours for as long as it runs. It stays the same device of vfox-plus all
@@ -96,7 +110,9 @@ The pages of the gateway are in English or in Simplified Chinese, one at a time.
 the language that your browser asks for first, and in English when it asks for neither.
 *English* and *简体中文* at the top of every page change it, and the gateway remembers the
 choice for a year in a cookie of its own, which holds nothing else. The interface of
-vfox-plus has its own setting of the language in its settings. When something goes wrong,
+vfox-plus that the gateway shows is in the same language: its *Page language*, in its
+settings, is the same choice, and choosing one there changes the pages of the gateway too.
+Its *Application language* is that of vfox-plus on your computer. When something goes wrong,
 such as a pairing link that does not work, a request that comes from another site or a page
 that is not there, the page says so in the same layout, with what to do.
 
@@ -112,20 +128,34 @@ Good to know:
   own. The gateway runs as the user with the ID `10001`, which must be able to read both
   files, or it stops at once. `docker cp` does not give the files that it copies to that
   user, so a `key.pem` that only its owner may read stays closed to the gateway. Copy the
-  two with a container that gives them to that user, from the folder that holds them, and
-  then start the gateway (again):
+  two with a container that gives them to that user, from the folder that holds them:
 
   ```sh
   docker run --rm -v vfox-plus-gateway:/config -v "$PWD:/certs:ro" alpine \
     sh -c 'cd /config && cp /certs/cert.pem /certs/key.pem . && chown 10001:10001 . cert.pem key.pem && chmod 600 key.pem'
   ```
 
-- **Who may use it.** A browser that is paired with the gateway has the whole interface of the
-  vfox-plus it is paired with, as a paired phone does, and it can have the gateway connect to any
-  address that the container can reach (that is how the gateway is paired with a vfox-plus). The
-  gateway keeps its session at vfox-plus in the volume, in a file that only its user can read:
-  keep the volume as you keep a password. The log of the container shows the link that pairs a
-  browser, so whoever can read the log can pair one.
+  The gateway reads the two files again when they change, and serves the new certificate
+  from the next connection on, without a restart: a gateway that is running takes them as
+  one that starts does. So a certificate of an authority, which lasts a few months, is
+  renewed by copying the new pair the same way, or by having the tool that renews it write
+  the two files into the volume. While the key is not the one of the certificate, as
+  between the copy of the first file and that of the second, the gateway goes on with the
+  certificate that it had, and says why in its log. The page *Pair this browser* shows the
+  fingerprint of the certificate that the gateway serves now. Taking the two files away
+  changes nothing until the gateway starts again, which then makes a certificate of its own.
+
+- **Who may use it.** A browser that is paired with the gateway has the interface of the
+  vfox-plus it is paired with, as a paired phone does, and with it it can run programs on the
+  computer of vfox-plus, as the person who runs vfox-plus there: it can add a plugin, which is a
+  program that vfox runs, from any address. The program that vfox-plus starts as vfox, and the
+  variables that it starts it with, are changed only on that computer: the settings of the
+  interface show them (see [Other devices](remote.md#other-devices)). It can also have the
+  gateway connect to any address that the container can reach (that is how the gateway is paired
+  with a vfox-plus). So pair a browser only for someone whom you would let use that computer as
+  yourself. The gateway keeps its session at vfox-plus in the volume, in a
+  file that only its user can read: keep the volume as you keep a password. The log of the
+  container shows the link that pairs a browser, so whoever can read the log can pair one.
 - **The port.** The port inside the container is 8080; map it as you like (`-p 9443:8080`),
   and allow it in the firewall of the host. The link that the gateway prints names 8080:
   replace it with the port that you mapped.

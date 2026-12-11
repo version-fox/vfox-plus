@@ -100,7 +100,7 @@ export function openInstallByName(detail: DetailState, initial = ""): void {
           <div class=${said ? "t-label bad" : "muted t-label"} id="nameHelp" role=${ifDefined(said ? "alert" : undefined)}>${said || guide}</div>
         </div>
         ${profile?.shorthands.length
-          ? html`<div class="muted t-label chiplabel">${t("namesToTry")}</div>
+          ? html`<div class="muted t-label-l chiplabel">${t("namesToTry")}</div>
               <div class="row chips" id="nameChips">${repeat(
                 profile.shorthands,
                 (x) => x.name,
@@ -208,7 +208,7 @@ export function openAliasSet(detail: DetailState, initialVersion = ""): void {
   const sending = notSending();
   openSheet({
     title: () => t("aliasSet"),
-    icon: "label",
+    icon: "tag",
     onClose: () => (sending.closed = true),
     body: (close) => {
       const submit = (event: Event) => {
@@ -372,7 +372,7 @@ export function openChooser(detail: DetailState): void {
               (c) => c.value,
               (c) => html`<button type="button" class="item" data-v=${c.value} aria-current=${c.value === current} ?disabled=${sending.busy} @click=${() => choose(c.value)}>
                 <span class="lead">${c.value === current ? icon("check") : nothing}</span>
-                <span class="grow"><b>${txt(c.name, getLang())}</b><span class="muted t-label">${[txt(c.maker, getLang()), c.value].filter(Boolean).join(" · ")}</span></span>
+                <span class="grow"><b>${txt(c.name, getLang())}</b><span class="muted t-body">${[txt(c.maker, getLang()), c.value].filter(Boolean).join(" · ")}</span></span>
                 ${c.value === search.default ? tag(t("default")) : nothing}
               </button>`,
             )}</div>`
@@ -453,7 +453,7 @@ export function openVariable(detail: DetailState, variable: Variable): void {
             </div>`
           : nothing}
         <div class="t-label bad" id="varHelp" role="status">${problem || sending.refusal}</div>
-        <div class="muted t-label chiplabel">${t("quickPicks")}</div>
+        <div class="muted t-label-l chiplabel">${t("quickPicks")}</div>
         <div class="row chips" id="varChips">
           ${chip({ label: t("defaultOption"), pressed: value.trim() === "", data: "", onClick: () => choose("") })}
           ${repeat(

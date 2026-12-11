@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
@@ -46,8 +47,11 @@ import (
 //
 // Lifecycle. Run keeps the connection while the app lives. Suspend and Resume
 // follow the app going to the background and coming back: the event stream and
-// the calls in flight end at Suspend, and Resume connects again and marks every
-// resource out of date.
+// the calls in flight end at Suspend, but for a renewal of the session, whose
+// answer is read and saved, and Resume connects again and marks every resource
+// out of date. The session at the computer is renewed when the app starts and
+// every time it comes back, before the stream opens, and every six hours while it
+// stays (see service_renew.go).
 type Service struct {
 	servers    store.ServerStore
 	sessions   store.SessionStore
@@ -59,9 +63,18 @@ type Service struct {
 	// kick wakes the loop of Run, which looks again at the state of the connection.
 	kick chan struct{}
 
+	// storeMu makes a pairing, a disconnection and a renewal write the saved
+	// computer and its session one at a time. It is taken before mu and never with
+	// mu held, so that the stores are written without the lock that the window
+	// reads the service by every frame.
+	storeMu sync.Mutex
+
 	// mu guards every field below. No network call is made with mu held, and the
 	// window is never called with it held (see notify).
 	mu sync.Mutex
+	// loads numbers the loads of the resources as they begin (see Resource), across
+	// the entries that the service drops and makes again.
+	loads uint64
 	// onChange asks the window for a frame; see SetNotify.
 	onChange   func()
 	state      Session
@@ -77,6 +90,8 @@ type Service struct {
 	// is none.
 	stopStream context.CancelFunc
 	notices    []Notice
+	// renew is the renewal of the session at the computer.
+	renew renewal
 
 	settings *entry[remote.AppSettings]
 	web      *entry[remote.WebState]
@@ -113,6 +128,10 @@ type Service struct {
 	shells                 *entry[remote.Shells]
 	system                 *entry[remote.System]
 	shellsAnew, systemAnew bool
+	// journal is what needs attention in the chosen environment, and what stopped to, as the computer lists it, and book the
+	// marks of them that the computer has not answered (see service_notices.go).
+	journal *entry[notice.Snapshot]
+	book    *noticeBook
 	// installers are where installing vfox stands, and offers whether the computer
 	// installs it at all, by environment (see Installer and CanInstallVfox).
 	installers cache[string, remote.Installer]
@@ -162,6 +181,12 @@ type Options struct {
 	// the computer is taken for unreachable; zero means remote.EventSilence. It is for
 	// the tests, which cannot wait a minute.
 	EventSilence time.Duration
+	// RenewEvery is how often a phone that stays in the foreground renews its
+	// session at the computer; zero means DefaultRenewEvery.
+	RenewEvery time.Duration
+	// RenewRetry is how soon a renewal that did not work is tried again; zero
+	// means DefaultRenewRetry. The tests shorten it and RenewEvery.
+	RenewRetry time.Duration
 }
 
 // Status is the connection of the phone to its computer.
@@ -232,6 +257,7 @@ func NewService(opts Options) (*Service, error) {
 		kick:       make(chan struct{}, 1),
 		state:      Unpaired,
 		foreground: true,
+		renew:      newRenewal(opts),
 	}
 	s.reqCtx, s.reqCancel = context.WithCancel(context.Background())
 	s.resetCachesLocked()
@@ -349,20 +375,23 @@ func (s *Service) Do(fn func(ctx context.Context) error) {
 	s.mu.Lock()
 	ctx := s.reqCtx
 	s.mu.Unlock()
-	go func() {
-		err := fn(ctx)
-		kind := KindOf(err)
-		if err == nil || kind == KindCanceled {
-			return
-		}
-		s.mu.Lock()
-		s.notices = append(s.notices, Notice{Kind: kind, Err: err})
-		if len(s.notices) > maxNotices {
-			s.notices = s.notices[len(s.notices)-maxNotices:]
-		}
-		s.mu.Unlock()
-		s.notify()
-	}()
+	go func() { s.report(fn(ctx)) }()
+}
+
+// report makes the error of a call a Notice for the window to show, unless the call did not fail or the app's suspension
+// cancelled it.
+func (s *Service) report(err error) {
+	kind := KindOf(err)
+	if err == nil || kind == KindCanceled {
+		return
+	}
+	s.mu.Lock()
+	s.notices = append(s.notices, Notice{Kind: kind, Err: err})
+	if len(s.notices) > maxNotices {
+		s.notices = s.notices[len(s.notices)-maxNotices:]
+	}
+	s.mu.Unlock()
+	s.notify()
 }
 
 // TakeNotices returns the notices that Do made, oldest first, and forgets them.
@@ -382,7 +411,11 @@ func (s *Service) TakeNotices() []Notice {
 // calls in flight. Run is called once, on a goroutine of its own.
 func (s *Service) Run(ctx context.Context) {
 	defer s.stop()
+	s.mu.Lock()
+	s.renew.app = ctx
+	s.mu.Unlock()
 	for ctx.Err() == nil {
+		s.renewBeforeStream(ctx)
 		client, stream, cancel := s.beginStream(ctx)
 		if client == nil {
 			s.wait(ctx, 0)
@@ -490,29 +523,34 @@ func (s *Service) stop() {
 	s.mu.Lock()
 	s.reqCancel()
 	s.stopStreamLocked()
+	s.stopRenewalLocked()
 	s.mu.Unlock()
 }
 
 // Suspend is called when the app goes to the background. The event stream ends and
 // the calls in flight are cancelled; the loads that they were are read again after
-// Resume, when the resources are read next.
+// Resume, when the resources are read next. A renewal of the session that is under
+// way goes on, as the computer has replaced the session already (see
+// service_renew.go).
 func (s *Service) Suspend() {
 	s.mu.Lock()
 	s.foreground = false
 	s.reqCancel()
 	s.stopStreamLocked()
+	s.stopRenewalLocked()
 	s.kickLocked()
 	s.mu.Unlock()
 }
 
 // Resume is called when the app comes back to the foreground. The connection is
-// made again, and every resource is marked out of date, since events may have been
-// missed while the app was away.
+// made again, with a session that is renewed first, and every resource is marked
+// out of date, since events may have been missed while the app was away.
 func (s *Service) Resume() {
 	s.mu.Lock()
 	if !s.foreground {
 		s.foreground = true
 		s.reqCtx, s.reqCancel = context.WithCancel(context.Background())
+		s.renew.wanted = true
 	}
 	s.markAllLocked()
 	s.kickLocked()
@@ -539,6 +577,7 @@ func (s *Service) observeLocked(client *remote.Client, err error) {
 // dropLocked forgets the client and ends its stream. The caller holds s.mu.
 func (s *Service) dropLocked(state Session, cause error) {
 	s.stopStreamLocked()
+	s.stopRenewalLocked()
 	s.client = nil
 	s.computer++
 	s.state, s.cause = state, cause
@@ -593,6 +632,9 @@ func (s *Service) resetEnvironmentLocked() {
 	s.detections = newCache[string, remote.Detection](detectLimit)
 	s.shells, s.system = &entry[remote.Shells]{}, &entry[remote.System]{}
 	s.shellsAnew, s.systemAnew = false, false
+	// The marks that wait for the computer, of the environment that was shown, go on with their own book: what they were
+	// made for does not show any more.
+	s.journal, s.book = &entry[notice.Snapshot]{}, &noticeBook{}
 }
 
 // markAllLocked marks every resource out of date. The caller holds s.mu.
@@ -614,6 +656,7 @@ func (s *Service) markAllLocked() {
 	s.detections.mark(nil)
 	s.shells.dirty = true
 	s.system.dirty = true
+	s.journal.dirty = true
 	s.installers.mark(nil)
 	s.offers.mark(nil)
 }

@@ -69,6 +69,27 @@ type OutsideInstall struct {
 // Linkable reports whether vfox may link the install.
 func (i OutsideInstall) Linkable() bool { return !i.Shared }
 
+// LinkNames are the names that linking the install may take, the best first: the
+// name that is proposed for it, then those that LinkNames makes of its version
+// and sources. Where its version gives none, such as `1.0 beta`, `17.0.2
+// (Oracle)` or `_1`, which a plugin may find, they are those of an install
+// without a version, so that there is always one: `system` at least.
+func (i OutsideInstall) LinkNames() []string {
+	names := namesOf(i.Version, i.Sources)
+	if i.Name != "" {
+		names = append([]string{i.Name}, slices.DeleteFunc(names, func(name string) bool { return name == i.Name })...)
+	}
+	return names
+}
+
+// namesOf is LinkNames of version, and where that gives none, of no version.
+func namesOf(version string, sources []string) []string {
+	if names := LinkNames(version, sources); len(names) > 0 {
+		return names
+	}
+	return LinkNames("", sources)
+}
+
 // outsideSDKs puts together, by SDK, what the scan found and the plugins detect
 // of the SDKs besides those of vfox; commands are those on the PATH of the
 // plugins that are not added.
@@ -176,7 +197,7 @@ func outsideSDKs(
 			continue
 		}
 		slices.SortStableFunc(sdk.Installs, func(a, b OutsideInstall) int {
-			return cmp.Or(vfox.CompareVersions(b.Version, a.Version), cmp.Compare(a.Path, b.Path))
+			return cmp.Or(core.CompareVersions(b.Version, a.Version), cmp.Compare(a.Path, b.Path))
 		})
 		var versions []string
 		if i := slices.IndexFunc(installed, func(one core.InstalledSdk) bool { return one.Name == sdk.Plugin }); i >= 0 {
@@ -216,7 +237,7 @@ func proposeNames(found []OutsideInstall, taken []string) {
 		if install.Shared || install.Name != "" {
 			continue
 		}
-		for _, name := range LinkNames(install.Version, install.Sources) {
+		for _, name := range namesOf(install.Version, install.Sources) {
 			if !used[name] {
 				install.Name, used[name] = name, true
 				break
@@ -226,7 +247,8 @@ func proposeNames(found []OutsideInstall, taken []string) {
 }
 
 // LinkNames are the names that linking an install of version from sources may
-// take, the best first.
+// take, the best first. A version that no name that vfox takes can be made of,
+// such as `1.0 beta`, gives none: OutsideInstall.LinkNames has one for it.
 func LinkNames(version string, sources []string) []string {
 	source := installs.SourceSystem
 	if len(sources) > 0 && sources[0] != installs.SourcePlugin {

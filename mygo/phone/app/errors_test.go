@@ -76,6 +76,7 @@ func TestKindOfNamesWhatTheUserCanActOn(t *testing.T) {
 		{"a file of the phone", fmt.Errorf("%w: %w", ErrFileUnreadable, errors.New("gone")), KindFileUnreadable},
 		{"a file that changed while it was sent", &url.Error{Op: "Post", Err: remote.ErrFileChanged}, KindFileUnreadable},
 		{"end of stream", fmt.Errorf("read: %w", io.ErrUnexpectedEOF), KindUnreachable},
+		{"a place that was left", fmt.Errorf("link: %w", ErrPlaceChanged), KindPlaceChanged},
 		{"other", errors.New("something"), KindOther},
 	} {
 		if got := KindOf(tt.err); got != tt.want {

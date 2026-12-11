@@ -109,32 +109,3 @@ func TestResolveOutput(t *testing.T) {
 		t.Error("resolveOutput(\"\") = nil, want error")
 	}
 }
-
-func TestLocateMygoRoot(t *testing.T) {
-	tmp := t.TempDir()
-	mygo := filepath.Join(tmp, "mygo")
-	if err := os.MkdirAll(mygo, 0o777); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(mygo, "go.mod"), []byte("module github.com/version-fox/vfox-plus/mygo\n\ngo 1.27.1\n"), 0o666); err != nil {
-		t.Fatal(err)
-	}
-	// A tooling checkout next to mygo must not be mistaken for mygo.
-	tooling := filepath.Join(tmp, "shared", "tooling")
-	if err := os.MkdirAll(tooling, 0o777); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tooling, "go.mod"), []byte("module github.com/version-fox/vfox-plus/shared/tooling\n\ngo 1.27.1\n"), 0o666); err != nil {
-		t.Fatal(err)
-	}
-
-	if got, ok := locateMygoRoot(tooling); !ok || got != mygo {
-		t.Errorf("locateMygoRoot(tooling) = %q, %v; want %q, true", got, ok, mygo)
-	}
-	if got, ok := locateMygoRoot(mygo); !ok || got != mygo {
-		t.Errorf("locateMygoRoot(mygo) = %q, %v; want %q, true", got, ok, mygo)
-	}
-	if _, ok := locateMygoRoot(t.TempDir()); ok {
-		t.Error("locateMygoRoot(empty) = true, want false")
-	}
-}

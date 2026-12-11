@@ -12,7 +12,8 @@ reads. Adapting a plugin, or a new release of one, is a change of data, not of
 the application.
 
 The format is [schema.json](../../../shared/profile/schema.json), which editors
-use when a file names it in `"$schema"`.
+use when a file names it in `"$schema"`, and which `vfxtool profile lint`
+validates every profile against (see [Describing your plugin](#describing-your-plugin)).
 
 ## Where profiles come from
 
@@ -37,12 +38,19 @@ alias (`vfox add --alias`) keeps its profile.
 
 **The online directory.** The application fetches `index.json`, which lists
 every profile with the SHA-256 of its file, at most once a day (after an hour
-when a fetch fails), through the update mirror of the settings, such as
-`https://gh-proxy.org/`. It downloads only the files that differ from those it
+when a fetch fails), from `raw.githubusercontent.com`, through the update mirror
+of the settings where it is an `https://` address, such as `https://gh-proxy.org/`.
+It downloads only the files that differ from those it
 shipped, checks them against the index, and keeps them in the cache of the user
 (`vfox-plus/profiles`). The cache is dropped when the application ships other
 profiles, so that an update of the application is not overridden by an older
-cache.
+cache. The index itself is checked against nothing, and a profile decides which
+variables, and which values of them, such as the presets of a mirror, a plugin installs
+with, so the directory is not fetched over a channel that anyone on the path can
+change: an update mirror that is not an `https://` address, such as an `http://` one,
+which serves the downloads that the application checks by the SHA-256 that GitHub
+publishes, is left out here, as it is for the install script of vfox, and the
+directory comes from GitHub (`update.HTTPSMirror` decides for both).
 
 **Inference.** For a plugin that neither the directory nor the application
 describes, what no other source carries is inferred: the variables from the
@@ -78,15 +86,17 @@ A profile is a JSON object of at most 256 KiB:
 }
 ```
 
-`plugin` names the plugin of a file of the user or of the directory; the file
-that a plugin ships may leave it out, since it describes the plugin that it is
-in. Unknown fields are ignored, so that a newer file stays readable. A part that
+`plugin` names the plugin of a file of the user or of the directory, by a name
+that vfox can store (`^[a-z][a-z0-9_-]*$`, 64 bytes at most; see the
+[vfox CLI contract](vfox-cli-contract.md#process)); the file that a plugin ships
+may leave it out, since it describes the plugin that it is in. Unknown fields are ignored, so that a newer file stays readable. A part that
 cannot be read costs only itself: a bad item its item, a section with nothing
 good in it that section, which then comes from the next source.
 
 **Texts** are a string, which every language shows, or an object by language:
 `{"en": "Mirror", "zh": "镜像"}`. The application has English and Simplified
-Chinese; English is shown where Chinese is missing.
+Chinese; English is shown where Chinese is missing. The English text may be
+empty only beside a Chinese one, which is then shown for it.
 
 **Platforms.** Most parts of a list take `"when": {"os": [...], "arch": [...]}`,
 as `GOOS` and `GOARCH` name them (a string or a list; a missing list stands for
@@ -139,6 +149,12 @@ those installs and link them (see [SDKs on the machine](vfox-cli-contract.md#sdk
 | `home` | The folders of such a folder that may be the home of the install, relative to it; the first that has a program is. Without it, the folder itself is |
 | `program` | Files of the home, one of which it takes to count. On Windows a name without an extension also stands for the `.exe`, `.bat` and `.cmd` of that name |
 | `version` | Where the version shows: `"name"` (the default: the name of the folder that `path` matched, without a leading `v` before a digit), `{"file": …, "pattern": …}` (a file of the home), `{"names": …, "pattern": …}` (the names of files of the home), `{"package": …}` (the version of an installed package of the system, from dpkg) or `"none"` |
+
+The paths of `home` and `program`, and the `file` and `names` of a `version`, stay in the folder of the
+install: they have no `/` or `~` at their start and no `$` or `:` in them, no part of them is `..`, and
+only `file` and `names` may hold `*`. [schema.json](../../../shared/profile/schema.json) takes the same
+paths of an install as the application, so an editor that checks a file against it refuses a path that the
+application would leave out.
 
 A `pattern` is a regular expression of Go (RE2) with a group `version`, or groups `major`, `minor`
 and `patch`, which are joined with dots; with `{"pattern": …}` alone it reads the name of the
@@ -193,10 +209,12 @@ A profile is data, held to the same rules wherever it comes from:
   [security.go](../../../mygo/core/profile/security.go). Such settings belong to
   the environment variables of the settings, where the user types them.
 - Documentation links and the preset addresses of `url` variables are
-  `https://` only. Search choices and shorthands are single arguments: no
-  leading `-` and no spaces. A shorthand is a version that vfox installs, so it
-  has no `@` either, and is not a path: no `/` and no `\`, and not `.` or `..`
-  (see [the CLI contract](vfox-cli-contract.md#process)).
+  `https://` only, with a host and without a space or a control character.
+  Search choices and shorthands are single arguments: no leading `-`, and no
+  space or control character, of ASCII or of Unicode. A shorthand is a version
+  that vfox installs, so it has no `@` either, and is not a path: no `/` and no
+  `\`, and not `.` or `..` (see [the CLI contract](vfox-cli-contract.md#process)).
+  The name of a version file has no control character.
 - A value that the application did not ship, from the plugin, the directory or a
   file of the user, is shown and confirmed before it is set. Typing a value is
   the user's own choice and asks nothing.
@@ -219,9 +237,15 @@ jobs:
     uses: version-fox/vfox-plus/.github/workflows/profile-lint.yml@main
 ```
 
-The check fails for what the application cannot read, for a key twice on one
-platform and for a variable that no file of the plugin names, besides its
-profile and its documents.
+The check fails for what [schema.json](../../../shared/profile/schema.json)
+refuses, for what the application cannot read, for a key twice on one platform
+and for a variable that no file of the plugin names, besides its profile and its
+documents. A value that the schema refuses is named by its JSON pointer, with the
+reason and the keyword of the schema that refuses it:
+
+```text
+lib/vfox-plus.json: error: /installs/0/path: the schema refuses it: 'not' failed (schema.json#/$defs/install/properties/path/not)
+```
 
 ## Changing the profiles of this repository
 
@@ -236,3 +260,20 @@ go -C shared/tooling run ./cmd/vfxtool profile index
 `index` writes `shared/profile/index.json`; the tests of `core/profile` fail
 while it is stale. Installed applications get a change within a day, from the
 online directory, and the next release ships it.
+
+The lint validates the files with [jsonschema](https://github.com/santhosh-tekuri/jsonschema)
+by the draft of JSON Schema that the schema names, 2020-12, and asserts its `format`, as
+editors check it. It loads no document but the schema: a `$ref` to another file or to an
+address fails the lint, and nothing is fetched for it. A `pattern` of the schema is read
+there by the regular expressions of Go (RE2), and in an editor by those of ECMA-262, so it
+has no lookahead or lookbehind, which RE2 does not have: `not` says what a pattern would need
+one for, as `shorthandName` does of `.` and `..`, and the paths of an install of a part `..`
+(`leavesItsFolder`). Nor does it use `\s`, which is the spaces of ASCII in RE2 and those of
+Unicode in ECMA-262, or a class of Unicode: the spaces and the control characters that the
+reader refuses (U+0000 to U+0020, U+007F to U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029,
+U+202F, U+205F and U+3000) are listed in a class, each written as the JSON escape of its code
+point, which the decoder of JSON turns into the character before an engine reads the pattern,
+so that RE2 and ECMA-262, with the flag `u` and without it, read it alike. Tests hold the
+schema to the reader for the paths of an install and for every character of the BMP in a name
+and in an address (`core/profile`), and for a table of names, texts and addresses through the
+validator (`core/profile/cmd/profilelint`).

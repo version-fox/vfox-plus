@@ -355,6 +355,18 @@ func TestAppErrors(t *testing.T) {
 	if got := appErrors(cleanLog+search+reported, pkg); len(got) != 1 {
 		t.Errorf("a report of a crash of the app next to one of the search: %v", got)
 	}
+	// Android 17 names the parent in that report too: System UI, which ART aborted on a slow emulator of CI, is another
+	// application still, and a crash of the app reported so counts.
+	systemUI := "11-20 10:00:09.600  3700  3700 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***\n" +
+		"11-20 10:00:09.600  3700  3700 F DEBUG   : pid: 990, ppid: 428, tid: 990, name: ndroid.systemui  >>> com.android.systemui <<<\n" +
+		"11-20 10:00:09.600  3700  3700 F DEBUG   : backtrace:\n"
+	if got := appErrors(cleanLog+systemUI, pkg); len(got) != 0 {
+		t.Errorf("a crash of System UI counted as the app's: %v", got)
+	}
+	reported17 := "11-20 10:00:09.700  3701  3701 F DEBUG   : pid: 2551, ppid: 428, tid: 2551, name: v.vfox.vfoxplus  >>> dev.vfox.vfoxplus <<<\n"
+	if got := appErrors(cleanLog+systemUI+reported17, pkg); len(got) != 1 {
+		t.Errorf("a report of Android 17 of a crash of the app next to one of System UI: %v", got)
+	}
 	// A crash of the app counts, whatever others did, in a process of its own too.
 	own := "11-20 10:00:09.000   624   684 I ActivityManager: Start proc 2551:dev.vfox.vfoxplus/u0a216 for next-top-activity {dev.vfox.vfoxplus/dev.mygo.MyGoActivity}\n" +
 		app + "11-20 10:00:09.000  3000  3000 E AndroidRuntime: Process: dev.vfox.vfoxplus:remote, PID: 3000\n"
@@ -403,6 +415,13 @@ type fakeDevice struct {
 	// machine, when it is set, shows the screens that the taps lead to, as the app does, in place of
 	// the list of screens in the order that they are dumped.
 	machine *screenMachine
+	// settings are the values of `settings get` and `settings put` ("global wifi_on" and the like), which `svc wifi` and
+	// `svc data` switch too, and night is the theme that `cmd uimode night` says. A device that has none of them does not
+	// answer what its state is, and the run puts nothing back.
+	settings map[string]string
+	night    string
+	// fails are the commands that the device cannot run.
+	fails map[string]bool
 }
 
 // screenMachine is a device that shows one screen at a time, and goes to another when it is tapped or when
@@ -573,6 +592,8 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 	command := strings.Join(args, " ")
 	d.commands = append(d.commands, command)
 	switch {
+	case d.fails[command]:
+		return nil, errors.New("adb shell: exit status 1")
 	case args[0] == "install":
 		return []byte("Success\n"), nil
 	case command == "logcat -c", strings.HasPrefix(command, "shell pm grant "):
@@ -584,8 +605,23 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 		text := d.logs[min(d.logIndex, len(d.logs)-1)]
 		d.logIndex++
 		return []byte(text), nil
+	case d.settings != nil && strings.HasPrefix(command, "shell settings get "):
+		value, ok := d.settings[strings.TrimPrefix(command, "shell settings get ")]
+		if !ok {
+			value = "null"
+		}
+		return []byte(value + "\n"), nil
+	case d.settings != nil && strings.HasPrefix(command, "shell svc "):
+		// svc wifi|data enable|disable
+		if fields := strings.Fields(command); len(fields) == 4 {
+			key := map[string]string{"wifi": "global wifi_on", "data": "global mobile_data"}[fields[2]]
+			d.settings[key] = map[string]string{"enable": "1", "disable": "0"}[fields[3]]
+		}
+		return nil, nil
 	case strings.HasPrefix(command, "shell svc "):
 		return nil, nil
+	case d.night != "" && command == "shell cmd uimode night":
+		return []byte("Night mode: " + d.night + "\n"), nil
 	case strings.HasPrefix(command, "shell ip "), strings.HasPrefix(command, "shell getprop "),
 		strings.HasPrefix(command, "shell ping "), strings.HasPrefix(command, "shell echo | nc "):
 		return []byte("answer of the device to: " + strings.TrimPrefix(command, "shell ") + "\n"), nil
@@ -611,6 +647,12 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 			d.machine.night = strings.HasSuffix(command, "yes")
 			d.machine.delay = d.machine.lag
 		}
+		if d.night != "" {
+			d.night = strings.TrimPrefix(command, "shell cmd uimode night ")
+		}
+		return nil, nil
+	case d.night != "" && strings.HasPrefix(command, "shell cmd uimode night "):
+		d.night = strings.TrimPrefix(command, "shell cmd uimode night ")
 		return nil, nil
 	case command == "shell input keyevent 4":
 		if d.machine != nil {
@@ -650,7 +692,11 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 		}
 		return []byte("      inputType=0x0 imeOptions=0x0 fieldId=0x0 fieldName=null actionId=0 actionLabel=null\n" + report +
 			"      curEditorInfo:\n        inputType=0x" + inputType + " imeOptions=0x2000006 privateImeOptions=null\n"), nil
-	case command == "shell "+boldTextOn, command == "shell "+boldTextOff:
+	case command == "shell "+boldTextOn, command == "shell "+boldTextOff,
+		d.settings != nil && strings.HasPrefix(command, "shell settings put secure font_weight_adjustment "):
+		if d.settings != nil {
+			d.settings["secure font_weight_adjustment"] = strings.TrimPrefix(command, "shell settings put secure font_weight_adjustment ")
+		}
 		if d.machine != nil && !d.machine.keepsActivity {
 			d.machine.recreations++
 			if d.machine.replays != "" {
@@ -1793,7 +1839,7 @@ func guideMachine() *screenMachine {
 			// a tap would be on a tab.
 			"overview": pageScreen("Overview", install(650, 750)+"\n"+inUse(2700, 2760)+"\n"+allTasks(2250, 2350)),
 			// Scrolled to what is in use, the button of the project is above the screen.
-			"overview-map": pageScreen("Overview", install(-1500, -1400)+"\n"+inUse(520, 580)),
+			"overview-map": pageScreen("Overview", install(-1500, -1400)+"\n"+inUse(440, 500)),
 			// The tap on the button of the project makes the task that installs, which the overview lists.
 			"overview-installing": pageScreen("Overview", install(650, 750)+"\n"+row("Install erlang@29.1.3, Succeeded", 2500, 2650)),
 			// Swiped up, the head of the overview is above the screen, and the button of the tasks is on it.
@@ -2964,7 +3010,9 @@ func TestMeasurePairingGoesBackAfterAndroidMadeTheActivityAgain(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			m := guideMachine()
 			test.setup(m)
-			d, output, _, err := pairedRun(t, m, func(c *config) { c.checkRecreation = true })
+			// A device whose weight of the text was never set.
+			d, output, _, err := pairedRunOn(t, &fakeDevice{machine: m, settings: map[string]string{}},
+				func(c *config) { c.checkRecreation = true })
 			var steps []string
 			for _, command := range d.commands {
 				switch command {
@@ -2993,6 +3041,51 @@ func TestMeasurePairingGoesBackAfterAndroidMadeTheActivityAgain(t *testing.T) {
 			}
 			if !strings.Contains(output, "after Android made the activity again, the key back led from the registry of the plugins to the toolchain") {
 				t.Errorf("the output does not say what the check found:\n%s", output)
+			}
+		})
+	}
+}
+
+// The check turns the bold text on only where it has read what the weight of the text is, so that it can put it back: where
+// it cannot, it changes nothing and fails, and it fails too where the putting back does. Before, it wrote the weight of no
+// bold text where it could not read it, which turned off a person's own, and said nothing of a putting back that failed.
+func TestTheWeightOfTheTextIsChangedOnlyWhereItCanBePutBack(t *testing.T) {
+	const (
+		read    = "shell settings get secure font_weight_adjustment"
+		putBack = "shell settings put secure font_weight_adjustment 100"
+	)
+	for _, test := range []struct {
+		name   string
+		weight string
+		fails  string
+		err    string
+		puts   []string
+	}{
+		{"read and put back", "100", "", "", []string{"shell " + boldTextOn, putBack}},
+		{"never set", "null", "", "", []string{"shell " + boldTextOn, "shell " + boldTextOff}},
+		{"cannot be read", "100", read, "the weight of the text, which the check changes, cannot be read", nil},
+		{"not a weight", "Failure calling service settings", "", `cannot be read: settings get says "Failure calling service settings"`,
+			nil},
+		{"cannot be put back", "100", putBack, "putting the weight of the text back", []string{"shell " + boldTextOn, putBack}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			settings := map[string]string{}
+			if test.weight != "null" {
+				settings["secure font_weight_adjustment"] = test.weight
+			}
+			d := &fakeDevice{machine: guideMachine(), settings: settings, fails: map[string]bool{test.fails: test.fails != ""}}
+			d, _, _, err := pairedRunOn(t, d, func(c *config) { c.checkRecreation = true })
+			if test.err == "" && err != nil || test.err != "" && (err == nil || !strings.Contains(err.Error(), test.err)) {
+				t.Errorf("measure = %v, want %q", err, test.err)
+			}
+			var puts []string
+			for _, command := range d.commands {
+				if strings.HasPrefix(command, "shell settings put ") {
+					puts = append(puts, command)
+				}
+			}
+			if !slices.Equal(puts, test.puts) {
+				t.Errorf("the settings were written by %q, want %q", puts, test.puts)
 			}
 		})
 	}
@@ -3400,13 +3493,19 @@ func TestADialogThatNeverGoesIsNotWaitedOnForEver(t *testing.T) {
 // tool, the directory of its screenshots, and the error of the run.
 func pairedRun(t *testing.T, m *screenMachine, set func(*config)) (*fakeDevice, string, string, error) {
 	t.Helper()
+	return pairedRunOn(t, &fakeDevice{machine: m}, set)
+}
+
+// pairedRunOn is pairedRun on the device d, which a test has set up.
+func pairedRunOn(t *testing.T, d *fakeDevice, set func(*config)) (*fakeDevice, string, string, error) {
+	t.Helper()
 	dir := t.TempDir()
 	shots := filepath.Join(dir, "shots")
 	link := filepath.Join(dir, "link.txt")
 	if err := os.WriteFile(link, []byte("https://10.0.2.2:8443/auth/connect/tok123\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := &fakeDevice{machine: m, logs: []string{"", pairedLogText("10.0.2.2", "AA:BB"), pairedLogText("10.0.2.2", "AA:BB")}}
+	d.logs = []string{"", pairedLogText("10.0.2.2", "AA:BB"), pairedLogText("10.0.2.2", "AA:BB")}
 	var output strings.Builder
 	s := d.session()
 	s.log = &output

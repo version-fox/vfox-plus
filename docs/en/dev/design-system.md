@@ -134,12 +134,24 @@ version) and card titles.
 
 mygo: `Emph` in `mygo/ui/kit/theme.go`.
 
-The emphasis leads the eye on a page that has many rows. The title of a section of a page (`kit.SectionHeader`:
-*Needs attention*, *In use*, the activity, the terminals and the recent tasks of the overview) is the emphasized
-title L, 22 dp at weight 500 in `onSurface`, where the title of a group inside a section (`kit.GroupHeader`)
-stays the small title: a page of several sections reads as made of them. The title of a row that is wrong or to be
-looked at, such as a finding that is an error or a warning or a project that misses versions, is the emphasized
-body L; that of a notice is the baseline.
+The emphasis leads the eye on a page that has many rows. The title of a section of a page (`kit.SectionHeader`, and
+`sectionHeader` of the web interface: *Needs attention*, *In use*, the activity, the terminals and the recent tasks of
+the overview) is the emphasized title L, 22 dp at weight 500 in `onSurface`, where the title of a group inside a section
+(`kit.GroupHeader`) stays the small title: a page of several sections reads as made of them. The title of a row that is
+wrong or to be looked at, such as a finding that is an error or a warning or a project that misses versions, is the
+emphasized body L; that of a notice is the baseline. The web interface gives the titles of its rows the same roles
+(`mygo/web/src/theme.css`), a name in code at the size of its title, and a test of the gateway holds its style to the roles
+of the kit (`mygo/gateway/pages_design_test.go`): a rule that sets the size or the weight of a `<b>`, a `<code>` or an
+`<h2>`, or of a class that the templates give one, is listed there.
+
+The supporting text of an item of a list, the lines under its title, is body medium, 14 dp in a line of 20: `kit.ListItem` draws it
+so on the desktop and in the phone app, and the web interface gives it `.t-body` of `mygo/web/src/theme.css`, its body medium, which
+a paragraph has too, with a path or a key in it set as code, in the 13 px of the monospace. What is meant to be small stays at 12:
+the path of a project in the list of the projects, what an environment is, its state in the switcher of the rail, the state in the
+task dock and the source on the card of a plugin, which the desktop draws in body small, and in the web interface the labels
+(`.t-label`): of a field, the help and the error under a field, a caption, a badge and how far an installation has come.
+The label of a group of chips, that of a facet of the versions and the count of the versions are label L, 14 dp
+(`.t-label-l`).
 
 ## Copy and density
 
@@ -175,11 +187,16 @@ person to understand, to judge or to act; what the layout already says is not sa
 ### Budgets
 
 The census of a screen is taken by `webheap -audit` for the web interface, and by `TestTheScreensAreWithinTheBudgets` for the desktop application
-([how to take them](contributing.md#auditing-the-interface)). The test draws 108 scenes in
-fourteen windows: 1280 dp wide in the light and in the dark theme, 700, 412 and 360 dp wide (the
+([how to take them](contributing.md#auditing-the-interface)). CI holds the web interface to the budgets with `vfxtool web-check`: the
+six pages of its navigation and eight scenes, in a real Chrome, 360 by 800, 412 by 915, 915 by 412, 740 by 360 and 1280 by 800 px
+wide and high, in both languages and both colour schemes, 280 screens. It measures the rows of the table below but the four that
+only the desktop has (the texts drawn over one another or beyond their control, the dialogs and the menus that a person cannot
+reach, and the icons), and counts a page whole, below its fold too. Every page and every scene is held to every budget in English,
+and to those of the layout in Chinese (below). The test draws every scene of
+`censusScenes` (`mygo/ui/census_test.go`) in fourteen windows: 1280 dp wide in the light and in the dark theme, 700, 412 and 360 dp wide (the
 narrowest that the application opens in), with the text that the system makes larger, 130 % and
 150 % at 360 dp, 150 % at 412 dp, and 200 % at 360, 700 and 1280 dp, and in Chinese, 360 dp wide at
-100 % and at 200 %, and 1280 dp wide. The 43 screens that are a dialog, a menu or a tooltip are drawn in three windows more, the
+100 % and at 200 %, and 1280 dp wide. The scenes that end in a dialog, a menu or a tooltip are drawn in three windows more, the
 shortest that the application opens in, 360 by 480 dp, at 100 % and at 200 %, and a window as short and 1280 dp wide: the
 screen is reached in a window as tall as it needs, and the window is made shorter, as a person makes it, and a menu is opened
 from a button that has been scrolled to. What a dialog has below its fold is counted there, too: its content is scrolled to its end,
@@ -322,6 +339,7 @@ vfox-plus uses the **expressive** scheme:
 | Dialogs scaling in                                   | default spatial (scale), default effects (fade) |
 | Page transitions (fade through, shared axis)         | web: slow effects to fade through, default spatial along an axis; desktop and phone app: default spatial, as the new view arrives |
 | Progress of the wavy indicator, wave amplitude        | default spatial / default effects |
+| A row that comes to a list or goes from it, as a notice that is marked | default spatial (the room that it takes), default effects (web: it fades) |
 | Loading indicator morph                              | 0.6 / 200, every 650 ms, plus a 4666 ms rotation |
 
 A spring keeps its velocity when its target changes mid-flight, so interrupted
@@ -343,7 +361,20 @@ a pose, which is painted without building the view and draws no layer. While the
 asks for less motion, mygo takes values to their targets at once, so in Full the
 springs mark their values as moving nothing (`NonMotion`), which is mygo's one
 way to move them all the same, and a dialog or a menu, whose pose mygo takes at
-once then, grows on a value of its own.
+once then, grows as it comes and shrinks as it goes on a value of its own, while it
+fades. In System, while the desktop asks for less motion, a dialog or a menu is at
+its size at once and fades in; a dialog goes at the smaller scale at once, fading
+out, and a menu goes at once.
+
+A row that comes to a list or goes from it is what moves without a transition: the rows of *Needs attention* on the overview
+and of the page of the [notices](ui-spec.md#notices) are made with `kit.CollapseRows`, which has a row that goes collapse the
+room that it takes on the default spatial spring, clipped to that room, while the rows after it follow, and has a row that
+comes grow in the same way. Only the room moves and the row is painted where it is, so no layer is made (a test of the kit
+counts them), and the desktop and the phone have it with their transitions off. Where values go to their targets at once
+(reduced motion), the rows come and go at once too. The rows of a virtual list go at once, as measured, so the page of the
+notices on the desktop changes in place and arrives as the other pages do. The web interface folds its rows the same way,
+on the default spatial spring while they fade on the default effects spring, and as its page is no virtual list it moves a
+notice that changes its group, and a group that comes or goes, too.
 
 The web interface is such an API: CSS has durations and curves, no springs. Its
 `--sp-*` variables are the six springs, each as `--sp-NAME-t`, the milliseconds
@@ -360,8 +391,8 @@ had before. The phone app takes the springs from the same theme. When the system
 motion, it follows that, as the desktop does in its System setting: its springs jump to their
 target.
 
-mygo: the springs and `AnimateTo` in `mygo/ui/kit/motion.go`, drawn only while
-they move, so the window is idle when nothing changes.
+mygo: the springs of `mygo/ui/kit/motion.go` (`Ctx.Animate`, and `Spring.Step` in the
+pictures), drawn only while they move, so the window is idle when nothing changes.
 
 An animation does not change the size of a text from frame to frame: every size that text
 is drawn at is a font of its own, whose glyphs and metrics stay in memory, and mygo draws
@@ -381,6 +412,7 @@ the layers of a transition cost (see above).
 - From a list to one of its items on narrow windows, a plugin or a project: **shared axis**, horizontal.
 - Between plugins or projects in the detail pane: **fade through**.
 - The [task dock](#task-dock) collapses into and out of the page.
+- A row of a list of notices that is marked collapses out, and those after it follow (see above).
 - Pages opened from the application's own routes (licenses): **fade forwards**.
 
 ### Refresh rate
@@ -397,7 +429,8 @@ A frame has 8.3 ms at 120 Hz, which every client is built to keep within:
   ([memory](memory.md#motion-and-memory)).
 - Web interface: animate
   `transform` and `opacity`, which the compositor runs without the main thread
-  of the page, and not `left`, `top` or `height`. A long list sets
+  of the page, and not `left`, `top` or `height`; the fold of a row that comes or goes, which has to
+  change the room that it takes, is the exception, and animates `grid-template-rows` from `1fr` to `0fr`. A long list sets
   `content-visibility: auto`, so that opening its page lays out only what is on
   the screen (the plugin cards took 58 ms to lay out on a phone six times slower
   than a desktop, 16 ms with it).
@@ -646,12 +679,16 @@ out of it, `SYMBOL.svg` outlined and `SYMBOL-fill.svg` filled, so that no icon i
 committed. mygo draws an SVG in the colour of the text (`ui.Icon`), so the
 application carries no icon font; the fill that the navigation and the buttons
 animate is the cross-fade of the outlined and the filled icon, and the SVGs
-(about 70 KB) are parsed when an icon is first drawn.
+(about 1.1 KB for each symbol, both forms) are parsed when an icon is first drawn.
 
 The phone app draws the same symbols from the same SVGs: its build embeds the icons that
 `shared/icons.json` names, as the desktop application does, and `ui/kit` draws them in the colour
 of the text. Nothing is added for the phone app. Its launcher icon has another source, drawn by
 `vfxtool appicon` ([Application icon](#application-icon)).
+
+The web interface inlines the symbols that it draws, as `<symbol>`s of `mygo/web/index.html` with the paths of the same
+SVGs, which a test of the gateway holds them to (`mygo/gateway/pages_design_test.go`): an icon that it draws is listed in
+`shared/icons.json` too.
 
 ### Application icon
 

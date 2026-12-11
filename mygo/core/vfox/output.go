@@ -44,7 +44,6 @@ const PluginInfoTemplate = `{{.Name}}{{"\x1f"}}{{.Version}}{{"\x1f"}}{{.Homepage
 // unexpected lines, which are skipped instead.
 
 var (
-	versionPattern          = regexp.MustCompile(`(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)`)
 	treeItemPattern         = regexp.MustCompile(`^([│ ]*)[├└]─[─┬](.+)$`)
 	availablePluginPattern  = regexp.MustCompile(`^\s+(\S+)\s+([✓✗])\s+(\S+)\s*$`)
 	downloadProgressPattern = regexp.MustCompile(`Downloading\.\.\.\s+(\d{1,3})%`)
@@ -59,23 +58,36 @@ var (
 // ParseVfoxVersion parses `vfox --version`, for example `vfox version 1.1.0.
 // It returns empty if no version number is found.
 func ParseVfoxVersion(output string) string {
-	match := versionPattern.FindStringSubmatch(core.StripANSI(output))
-	if match == nil {
-		return ""
-	}
-	return match[1]
+	return core.FindVersion(core.StripANSI(output))
 }
 
-// ParseCurrent parses `vfox current` without arguments into plugin name and
-// current version; an empty version means no version is in effect.
+// ParseCurrent parses `vfox current` without arguments of vfox 1.1.0 or later
+// into plugin name and current version; an empty version means no version is in
+// effect.
 //
 // Each line has the form `<name> -> <version>`, or `<name> -> N/A` when no
 // version is in effect. A vfox after 1.1.0 adds why where a version is asked for
 // and not installed: `N/A (1.11.1 in project scope, not installed)`
-// (https://github.com/version-fox/vfox/pull/850). vfox 1.0.x prefixes the
-// version with a `v`, which is removed again; vfox 1.1.0 prints the stored name
-// verbatim. The result preserves the order of the output.
+// (https://github.com/version-fox/vfox/pull/850). vfox 1.1.0 prints the stored
+// name verbatim, so that a version that is called `v9.9.9` is printed as it is
+// (see ParseCurrentOf for the vfox before it). The result preserves the order of
+// the output.
 func ParseCurrent(output string) []CurrentVersion {
+	return parseCurrent(output, false)
+}
+
+// ParseCurrentOf is ParseCurrent for the vfox that says vfoxVersion, as
+// ParseVfoxVersion reads it: vfox 1.0.x prefixes the version with a `v`, which is
+// removed again, where a vfox of 1.1.0 or later prints the stored name as it is
+// and the `v` belongs to it. A version that is not known (empty) is that of a
+// supported vfox.
+func ParseCurrentOf(vfoxVersion, output string) []CurrentVersion {
+	return parseCurrent(output, vfoxVersion != "" && !IsSupportedVersion(vfoxVersion))
+}
+
+// parseCurrent is ParseCurrent, and removes the `v` that vfox 1.0.x puts before
+// each version where prefixed is set.
+func parseCurrent(output string, prefixed bool) []CurrentVersion {
 	var result []CurrentVersion
 	for _, line := range lines(output) {
 		arrow := strings.Index(line, " -> ")
@@ -89,7 +101,10 @@ func ParseCurrent(output string) []CurrentVersion {
 		}
 		current := CurrentVersion{Name: name}
 		if value != "" && value != "N/A" && !strings.HasPrefix(value, "N/A (") {
-			current.Version = stripVPrefix(value)
+			current.Version = value
+			if prefixed {
+				current.Version = stripVPrefix(value)
+			}
 			current.HasVersion = true
 		}
 		result = append(result, current)
@@ -571,70 +586,10 @@ const MinimumVfoxVersion = "1.1.0"
 
 // IsSupportedVersion reports whether version is at least MinimumVfoxVersion.
 // It compares the leading numeric release (for example `1.1.0` in
-// `1.1.0-beta.1`); a version without one counts as unsupported.
+// `1.1.0-beta.1`, see core.CompareVersions); a version without one counts as
+// unsupported.
 func IsSupportedVersion(version string) bool {
-	return CompareVersions(version, MinimumVfoxVersion) >= 0
-}
-
-// CompareVersions compares two version numbers by their leading numeric
-// release: 1.10.0 is newer than 1.2.0, and a suffix after the numbers (such as
-// `-beta.1`) does not order them. It returns -1, 0 or 1. A version without a
-// leading number sorts before any version with one.
-func CompareVersions(left, right string) int {
-	return compareNumericRelease(numericRelease(left), numericRelease(right))
-}
-
-func numericRelease(version string) []int {
-	match := versionPattern.FindStringSubmatch(version)
-	if match == nil {
-		return nil
-	}
-	numeric := match[1]
-	// Keep the leading numbers: `1.1.0-beta.1` is release `1.1.0`.
-	end := 0
-	for end < len(numeric) && (numeric[end] >= '0' && numeric[end] <= '9' || numeric[end] == '.') {
-		end++
-	}
-	var release []int
-	for _, part := range strings.Split(numeric[:end], ".") {
-		if part == "" {
-			continue
-		}
-		number, err := strconv.Atoi(part)
-		if err != nil {
-			break
-		}
-		release = append(release, number)
-	}
-	return release
-}
-
-func compareNumericRelease(left, right []int) int {
-	if len(left) == 0 && len(right) == 0 {
-		return 0
-	}
-	if len(left) == 0 {
-		return -1
-	}
-	if len(right) == 0 {
-		return 1
-	}
-	for i := 0; i < len(left) || i < len(right); i++ {
-		var l, r int
-		if i < len(left) {
-			l = left[i]
-		}
-		if i < len(right) {
-			r = right[i]
-		}
-		if l < r {
-			return -1
-		}
-		if l > r {
-			return 1
-		}
-	}
-	return 0
+	return core.CompareVersions(version, MinimumVfoxVersion) >= 0
 }
 
 // DoctorFinding is one problem, warning or notice that `vfox doctor --json`

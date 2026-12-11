@@ -163,6 +163,11 @@ export function pageHeader(h: PageHeader) {
   </header>`;
 }
 
+/** The title of a section of a page, with the action of the section at its end, as SectionHeader of the desktop. */
+export function sectionHeader(title: string, action?: unknown, id?: string) {
+  return html`<div class="grouphead"><h2 class="sectiontitle" id=${ifDefined(id)}>${title}</h2>${action ?? nothing}</div>`;
+}
+
 /** The title of a group of a page, with the action of the group at its end. */
 export function groupHeader(title: string, action?: unknown, id?: string) {
   return html`<div class="grouphead"><h2 class="sectionlabel" id=${ifDefined(id)}>${title}</h2>${action ?? nothing}</div>`;

@@ -19,9 +19,11 @@
 // The events of the application say what changed, and a burst of them reads each
 // once more, not once for each.
 
-import { api, messageOf, showError, type DoctorReport, type Inventory, type Projects, type Shells, type SystemSDKs, type Task } from "./api";
+import { api, ApiError, messageOf, showError, type DoctorReport, type Inventory, type Notices, type Projects, type Shells, type SystemSDKs, type Task } from "./api";
+import { normalizeNotices } from "./notices-model";
 import { update } from "./render";
 import type { Scene } from "./scene";
+import { inOrder } from "./serial";
 import { state, type Read } from "./state";
 import { applyTheme, type Theme } from "./theme";
 
@@ -149,6 +151,60 @@ export const loadDoctor = coalesced(async () => {
   update();
 }, shownEnvironment);
 
+/** The line that the requests about the notices of an environment wait in: a read does not overtake a mark that was asked before it. */
+export const noticeLine = (environment: string) => "notices:" + environment;
+
+/** Whether an error says that the computer has no notices: a vfox+ older than this page has no such route, and the environment is there. */
+export function isOldComputer(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404 && error.code !== "noSuchEnvironment";
+}
+
+// The environment that was shown when a request about the notices was asked is not the one that is shown by the time that it is its
+// turn: its answer is none of this page's, and the request is not made, as the route of the environment that is shown would take it.
+class Superseded extends Error {}
+
+/** Asks the computer for the notices of an environment, once the requests that were asked before it are over. */
+export function askNotices(environment: string, request: () => Promise<Notices>): Promise<Notices> {
+  return inOrder(noticeLine(environment), async () => {
+    if (environment !== state.environment) throw new Superseded();
+    return normalizeNotices(await request());
+  });
+}
+
+/** Whether an error is that of a request that was not made, as the environment that it was for is not shown any more. */
+export const wasSuperseded = (error: unknown): boolean => error instanceof Superseded;
+
+/**
+ * Reads the notices of the environment that is shown: what needs attention, and what became of it, as the computer decides it. The
+ * page shows what the computer said with the marks that it has not answered yet, so that an answer that is older than a mark does
+ * not take it back (docs/en/dev/ui-spec.md#notices). A computer that has no such route is said to be old; what was read before
+ * stays where reading fails.
+ */
+export const loadNotices = coalesced(async () => {
+  const environment = state.environment;
+  const store = state.notices;
+  store.loading = true;
+  update();
+  try {
+    const answer = await askNotices(environment, () => api("/api/notices") as Promise<Notices>);
+    if (environment !== state.environment || store !== state.notices) return;
+    store.confirmed = answer;
+    store.error = "";
+    store.old = false;
+  } catch (error) {
+    if (environment !== state.environment || store !== state.notices || wasSuperseded(error)) return;
+    if (isOldComputer(error)) {
+      store.old = true;
+      store.error = "";
+      store.confirmed = null;
+    } else {
+      store.error = messageOf(error);
+    }
+  }
+  store.loading = false;
+  update();
+}, shownEnvironment);
+
 // Reads what `of` keeps of the environment, from `path`, or has the application look again where it is asked to; what was
 // read stays where that fails.
 function read<T>(of: () => Read<T>, path: string): () => Promise<void> {
@@ -231,5 +287,5 @@ export function refreshAll(anew = false): Promise<unknown> {
   state.shells.anew ||= anew;
   state.system.anew ||= anew;
   update();
-  return Promise.all([anew ? reloadInstalled() : loadInventory(), loadTasks(), anew ? reloadProjects() : loadProjects()]);
+  return Promise.all([anew ? reloadInstalled() : loadInventory(), loadTasks(), anew ? reloadProjects() : loadProjects(), loadNotices()]);
 }

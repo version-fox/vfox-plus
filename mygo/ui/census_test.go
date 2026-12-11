@@ -261,6 +261,57 @@ var censusScenes = []censusScene{
 		ta.until("what the plugins find", func() bool { return ta.text("5 SDKs not managed by vfox") })
 		ta.settle()
 	}},
+	// The notices (docs/en/dev/ui-spec.md#notices): the overview of a machine that has twelve of them that are new, which lists five
+	// and offers the rest, and lists all twelve; what it says when what is new was all read (the snack bar that a mark shows is the unit tests': it stays at the foot of a window as tall as a page); the page of all of them, with the three
+	// groups, the one of those that are resolved folded under its title and opened; and what the page says where there are none, and
+	// where the health check of vfox failed and nothing is known.
+	{name: "notices-overview", official: true, tall: true, reach: func(ta *testApp) { ta.officialReady() }},
+	{name: "notices-overview-all", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.showAllNew("12")
+	}},
+	{name: "notices-overview-read", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.app.model().Notices.ReadAll()
+		ta.settle()
+	}},
+	{name: "notices-page", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.threeGroups()
+		ta.openNotices()
+	}},
+	{name: "notices-page-resolved", official: true, tall: true, reach: func(ta *testApp) {
+		ta.officialReady()
+		ta.threeGroups()
+		ta.openNotices()
+		ta.reveal(kit.RoleButton, "Resolved · 2")
+		ta.button("Resolved · 2")
+		ta.tester.MoveTo(mui.Point{X: -1, Y: -1})
+		ta.settle()
+	}},
+	{name: "notices-page-only-resolved", projects: true, reach: func(ta *testApp) {
+		folder := censusProject(ta.t)
+		ta.button("Projects")
+		ta.addProject(folder)
+		model := ta.app.model()
+		ta.until("the notice", func() bool { model.Notices.Refresh(); return model.Notices.Snapshot().Unread == 1 })
+		model.Projects.Remove(folder)
+		model.Notices.Refresh()
+		ta.app.showNotices()
+		ta.settle()
+	}},
+	{name: "notices-page-empty", reach: func(ta *testApp) {
+		ta.app.model().Notices.Refresh()
+		ta.app.showNotices()
+		ta.settle()
+	}},
+	{name: "notices-page-failed", reach: func(ta *testApp) {
+		ta.runner.On("doctor --json", core.ProcessOutput{ExitCode: 2, Stderr: "doctor: it broke"})
+		<-ta.app.model().Doctor.Load()
+		ta.app.model().Notices.Refresh()
+		ta.app.showNotices()
+		ta.settle()
+	}},
 	{name: "system", system: true, tall: true, reach: func(ta *testApp) { ta.openSystem() }},
 	{name: "system-link-selected", system: true, modal: true, reach: func(ta *testApp) {
 		ta.openSystem()
@@ -305,13 +356,13 @@ var censusScenes = []censusScene{
 	}},
 	{name: "finding-drift", system: true, modal: true, reach: func(ta *testApp) {
 		ta.until("the report", func() bool { return ta.app.model().Doctor.HasValue() })
-		ta.settle()
+		ta.noticesRead()
 		ta.reveal(kit.RoleListItem, "flutter@system changed")
 		ta.item("flutter@system changed")
 	}},
 	{name: "finding-unlink", system: true, modal: true, reach: func(ta *testApp) {
 		ta.until("the report", func() bool { return ta.app.model().Doctor.HasValue() })
-		ta.settle()
+		ta.noticesRead()
 		ta.reveal(kit.RoleButton, "Unlink")
 		ta.button("Unlink")
 	}},
@@ -337,7 +388,7 @@ var censusScenes = []censusScene{
 		ta.button("Projects")
 		ta.item("polyglot-monorepo")
 		ta.until("what vfox says of the projects", func() bool {
-			return ta.app.model().Projects.Status(ta.app.shell.selectedProject).HasValue()
+			return ta.app.model().Projects.Status(ta.app.shell.selectedProject.Peek()).HasValue()
 		})
 		ta.settle()
 	}},
@@ -532,7 +583,9 @@ var censusScenes = []censusScene{
 	}},
 	{name: "vfox-missing", missing: true, reach: func(ta *testApp) {}},
 	// Installing vfox where it is missing: what is installed where, with the ways to install it in a terminal that the
-	// machine has, those that need no administrator and, once opened, those that need one, and what a failure says.
+	// machine has, those that need no administrator and, once opened, those that need one, and what a failure says. The
+	// dialog with every way is that of an update mirror at an http address, too, which the script says on a line of its
+	// own that it leaves out: the longest that the dialog is.
 	{name: "install-vfox", missing: true, modal: true, reach: func(ta *testApp) {
 		ta.serveReleases(nil)
 		ta.withHome()
@@ -543,7 +596,12 @@ var censusScenes = []censusScene{
 		ta.serveReleases(nil)
 		ta.withHome()
 		ta.withPrograms("apt-get", "dnf", "brew", "bash", "curl", "yay")
+		ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = "http://gh-proxy.org/" })
 		ta.openInstall()
+		ta.mustText("The update mirror is not an https address, so the script comes from GitHub.")
+		// In a window of narrow text the dialog is taller than the window, and what is out of it is not drawn, so not in the
+		// registry: a person scrolls to the button before pressing it.
+		ta.reveal(kit.RoleButton, "More ways, which need an administrator")
 		ta.button("More ways, which need an administrator")
 		ta.settle()
 	}},
@@ -782,7 +840,7 @@ func takeScene(t *testing.T, scene censusScene, window censusWindow) *testApp {
 	scene.reach(ta)
 	ta.loaded()
 	if window.shrunk > 0 {
-		ta.tester.SetSize(window.width, window.shrunk)
+		ta.tester.Resize(float32(window.width), float32(window.shrunk))
 		ta.settle()
 		ta.settle()
 	}
@@ -814,7 +872,7 @@ func (ta *testApp) hover(role kit.Role, name string) {
 	if !ok || !n.Visible() {
 		ta.t.Fatalf("%s %q is not drawn, to rest the pointer on it (%q)", role, name, ta.texts())
 	}
-	ta.tester.Move(n.Rect.X+n.Rect.W/2, n.Rect.Y+n.Rect.H/2)
+	ta.tester.MoveTo(mui.Point{X: n.Rect.X + n.Rect.W/2, Y: n.Rect.Y + n.Rect.H/2})
 	ta.settle()
 	ta.settle()
 }
@@ -828,11 +886,11 @@ func (ta *testApp) reveal(role kit.Role, name string) {
 	img := ta.tester.Image()
 	width, height := float32(img.Bounds().Dx()), float32(img.Bounds().Dy())
 	room := height
-	if ta.app.env.Compact {
+	if ta.app.env.Compact.Peek() {
 		room -= float32(kit.NavBarHeight)
 	}
 	defer func() {
-		ta.tester.Move(-1, -1)
+		ta.tester.MoveTo(mui.Point{X: -1, Y: -1})
 		ta.settle()
 	}()
 	for range 200 {
@@ -842,14 +900,14 @@ func (ta *testApp) reveal(role kit.Role, name string) {
 			case n.Rect.Y >= 0 && n.Rect.Y+n.Rect.H <= room:
 				return
 			case n.Rect.Y < 0:
-				ta.tester.Scroll(width/2, height/2, 0, n.Rect.Y-8)
+				ta.tester.Scroll(mui.Point{X: width / 2, Y: height / 2}, 0, n.Rect.Y-8)
 			default:
-				ta.tester.Scroll(width/2, height/2, 0, n.Rect.Y+n.Rect.H-room+8)
+				ta.tester.Scroll(mui.Point{X: width / 2, Y: height / 2}, 0, n.Rect.Y+n.Rect.H-room+8)
 			}
 			ta.settle()
 			continue
 		}
-		ta.tester.Scroll(width/2, height/2, 0, height/4)
+		ta.tester.Scroll(mui.Point{X: width / 2, Y: height / 2}, 0, height/4)
 		ta.settle()
 	}
 	ta.t.Fatalf("%s %q is not in the room of the page, however far it is scrolled (%q)", role, name, ta.texts())
@@ -860,7 +918,7 @@ func (ta *testApp) reveal(role kit.Role, name string) {
 func (ta *testApp) scrollBack(height float32) {
 	ta.t.Helper()
 	x, y := ta.wheelAt()
-	ta.tester.Scroll(x, y, 0, -height)
+	ta.tester.Scroll(mui.Point{X: x, Y: y}, 0, -height)
 	ta.settle()
 	ta.settle()
 }
@@ -884,9 +942,9 @@ func (ta *testApp) wheelAt() (x, y float32) {
 func (ta *testApp) scrollToEnd() {
 	ta.t.Helper()
 	x, y := ta.wheelAt()
-	ta.tester.Scroll(x, y, 0, 1e6)
+	ta.tester.Scroll(mui.Point{X: x, Y: y}, 0, 1e6)
 	ta.settle()
-	ta.tester.Move(-1, -1)
+	ta.tester.MoveTo(mui.Point{X: -1, Y: -1})
 	ta.settle()
 	ta.settle()
 }
@@ -926,6 +984,10 @@ func (ta *testApp) loaded() {
 			quiet = 0
 			return false
 		}
+		// The notices read what the lists hold a moment after the lists tell of it, so that a burst is one reading: the screen is
+		// taken once they did, as the badge and the rows that they give the overview would else come between its image and its
+		// widgets, which are read one after the other.
+		ta.app.model().Notices.Refresh()
 		quiet++
 		return quiet >= 2
 	})
@@ -952,6 +1014,12 @@ func TestTheScreensAreWithinTheBudgets(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				ta := takeScene(t, scene, window)
 				census := ta.census()
+				// A screen reader says nothing of what goes on by a progress indicator that has no name.
+				for _, node := range ta.tester.AccessAll() {
+					if node.Role == mui.RoleProgress && node.Name == "" {
+						t.Errorf("a progress indicator with no name at %+v", node.Bounds)
+					}
+				}
 				over := window.over(census)
 				ta.snapshotOf("census."+name, over)
 				report[name] = census

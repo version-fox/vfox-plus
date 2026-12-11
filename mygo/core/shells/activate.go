@@ -101,7 +101,7 @@ func (m Machine) addLine(shell Shell, file startupFile, line string) (Result, er
 		}
 	}
 	newline := m.newline(shell.VfoxShell, file.text)
-	if err := m.Files.Append(shell.File, encodeText(addition(file.text, newline, marker, line), file.as)); err != nil {
+	if err := m.Files.Append(shell.File, file.as.Encode(addition(file.text, newline, marker, line))); err != nil {
 		return Result{Shell: shell}, fmt.Errorf("adding the activation to %s: %w", shell.File, err)
 	}
 	return Result{Shell: activated(shell, shell.File), Changed: true}, nil
@@ -178,7 +178,7 @@ func activated(shell Shell, file string) Shell {
 // the configuration reads it already but vfox.nu is missing, only the script is
 // written again.
 func (m Machine) runOnce(ctx context.Context, shell Shell, file startupFile, command string) (Result, error) {
-	if shell.Path == "" || file.as != utf8Text {
+	if shell.Path == "" || file.as != core.UTF8 {
 		return Result{Shell: shell}, ErrNotActivatable
 	}
 	script := m.Files.Join(shell.File[:max(strings.LastIndexAny(shell.File, `/\`), 0)], "vfox.nu")

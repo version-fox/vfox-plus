@@ -33,6 +33,11 @@ var ErrFileUnreadable = errors.New("the file cannot be read")
 // change anything with.
 var ErrReadOnly = errors.New("vfox in this environment is too old to change anything with")
 
+// ErrPlaceChanged is a call that was started for a place, the computer and the
+// environment that the phone showed, once the phone shows another: nothing was sent
+// (see Service.StartTaskAt).
+var ErrPlaceChanged = errors.New("the phone shows another computer or environment than the one the call was made for")
+
 // Kind tells the errors of the service apart for the user interface, which says
 // them in its own words. The service gives the kind only; the text is the window's.
 type Kind int
@@ -72,7 +77,11 @@ const (
 	KindServer
 	// KindReadOnly is a change that an outdated vfox cannot make.
 	KindReadOnly
-	// KindOther is any other error.
+	// KindPlaceChanged is a call that was not made, or the rest of an action that was not,
+	// because the phone shows another computer or environment than the one that the person
+	// started it in.
+	KindPlaceChanged
+	// KindOther is any other error. It is the last kind.
 	KindOther
 )
 
@@ -91,6 +100,8 @@ func KindOf(err error) Kind {
 		return KindFileUnreadable
 	case errors.Is(err, ErrReadOnly):
 		return KindReadOnly
+	case errors.Is(err, ErrPlaceChanged):
+		return KindPlaceChanged
 	case errors.Is(err, remote.ErrNotPluginFile):
 		return KindNotPluginFile
 	case errors.Is(err, remote.ErrPluginFileTooLarge):

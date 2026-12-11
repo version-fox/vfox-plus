@@ -76,7 +76,7 @@ function listRow(project: Project, selected: boolean) {
     <span class="grow">
       <span class="titleline"><b>${project.name}</b>${containerTag(project)}</span>
       <span class="muted t-label pathline" title=${project.path}>${project.path}</span>
-      <span class=${line.error ? "t-label stateline bad" : "t-label stateline muted"} title=${line.text}>${line.text}</span>
+      <span class=${line.error ? "t-body stateline bad" : "t-body stateline muted"} title=${line.text}>${line.text}</span>
     </span>
     ${icon("chevron-right", "sm muted chevron")}
   </div>`;
@@ -87,7 +87,7 @@ function suggestionRow(path: string, add: () => void, busy = false) {
   const name = path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() || path;
   return html`<div class="item suggestion">
     ${projectTile(name)}
-    <span class="grow"><code class="path">${path}</code></span>
+    <span class="grow"><b>${name}</b><code class="path">${path}</code></span>
     <button type="button" class="btn tonal" data-suggestion=${path} ?disabled=${busy} @click=${add}>${t("addSuggested")}</button>
   </div>`;
 }
@@ -200,7 +200,7 @@ function toolRow(project: Project, tool: ProjectTool) {
     ${avatar(tool.sdk)}
     <span class="grow">
       <b><code>${tool.sdk}</code> ${tool.required}</b>
-      <span class=${isMissing(tool) ? "t-label bad" : "t-label muted"}>${toolDetail(tool)}</span>
+      <span class=${isMissing(tool) ? "t-body bad" : "t-body muted"}>${toolDetail(tool)}</span>
     </span>
     <span class="trail">${trailing(project, tool)}${toolMenu(project, tool)}</span>
   </div>`;

@@ -43,8 +43,12 @@ type Repository interface {
 // A run that someone starts by hand publishes the version in its input, from
 // main: the version must be new, so no tag has it, and it is newer than the newest
 // tag. A run that a tag starts publishes the version of the tag, and the commit of
-// the tag must say that version in the files that carry it.
+// the tag must say that version in the files that carry it. A rehearsal publishes
+// nothing, and builds the version that RehearsalVersion gives.
 func CheckVersion(req Request, repo Repository) (string, error) {
+	if req.Event == EventRehearsal {
+		return RehearsalVersion(repo)
+	}
 	manual := req.Event == EventManual
 	version := req.Input
 	if manual {
@@ -56,8 +60,9 @@ func CheckVersion(req Request, repo Repository) (string, error) {
 	}
 	// Every space goes, as tr -d '[:space:]' removed it in the shell.
 	version = strings.Join(strings.Fields(version), "")
-	if !versionPattern.MatchString(version) {
-		return "", fmt.Errorf("Not a version (major.minor.patch, without v): %s", version)
+	mine, err := parseRelease(version)
+	if err != nil {
+		return "", err
 	}
 	if !manual {
 		if err := checkFiles(version, repo.ReadFile); err != nil {
@@ -78,13 +83,46 @@ func CheckVersion(req Request, repo Repository) (string, error) {
 		return "", err
 	}
 	if newest := newestTag(tags); newest != "" {
-		mine, _ := parse(version)      // checked by versionPattern above
 		theirs, _ := parse(newest[1:]) // newestTag returns only versions
 		if compareVersions(mine, theirs) <= 0 {
 			return "", fmt.Errorf("v%s is not newer than %s", version, newest)
 		}
 	}
 	return version, nil
+}
+
+// RehearsalVersion is the version that a rehearsal of the release builds: the one after the newer of the version that the
+// files say and the newest tag, the next patch, or the next minor or major where the number would reach 100. It is new, so
+// the rehearsal sets it and makes the version commit as a release does, and it passes the checks of a release that someone
+// starts by hand from main, which the rehearsal plays.
+func RehearsalVersion(repo Repository) (string, error) {
+	text, err := repo.ReadFile(VersionFile)
+	if err != nil {
+		return "", err
+	}
+	said := strings.Join(strings.Fields(text), "")
+	newest, err := parse(said)
+	if err != nil || !versionPattern.MatchString(said) {
+		return "", fmt.Errorf("%s does not say a version (major.minor.patch): %q", VersionFile, said)
+	}
+	tags, err := repo.Tags()
+	if err != nil {
+		return "", err
+	}
+	if tag := newestTag(tags); tag != "" {
+		if theirs, _ := parse(tag[1:]); compareVersions(theirs, newest) > 0 { // newestTag returns only versions
+			newest = theirs
+		}
+	}
+	next := [3]int{newest[0], newest[1], newest[2] + 1}
+	if next[2] >= codeBase || next[1] >= codeBase {
+		next = [3]int{newest[0], newest[1] + 1, 0}
+	}
+	if next[1] >= codeBase {
+		next = [3]int{newest[0] + 1, 0, 0}
+	}
+	version := fmt.Sprintf("%d.%d.%d", next[0], next[1], next[2])
+	return CheckVersion(Request{Event: EventManual, Ref: mainRef, RefName: "main", Input: version}, repo)
 }
 
 // checkFiles reports an error unless the files that carry the version all say it.
@@ -114,7 +152,9 @@ func checkFiles(version string, read func(path string) (string, error)) error {
 	if said, err := phoneConfigVersion(phone); err != nil || said != version {
 		return fmt.Errorf("%s does not say %s", PhoneConfigFile, version)
 	}
-	if !strings.Contains(metainfo, `<release version="`+version+`"`) {
+	if _, listed, err := releaseEntry(metainfo, version); err != nil {
+		return err
+	} else if !listed {
 		return fmt.Errorf("%s has no release %s", MetainfoFile, version)
 	}
 	return nil

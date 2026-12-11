@@ -18,6 +18,7 @@ import (
 	"image/color"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,7 +26,7 @@ import (
 // it, as a button does, and keeps both of its buttons inside what holds it.
 func TestASplitButtonThatHasNoRoomWrapsItsLabel(t *testing.T) {
 	h := newTested(t, 220, 200, func(c Ctx) {
-		Column(c).Padding(16).AlignItems(ui.Start).Children(func() {
+		ui.Column().Style(s.Padding(16), s.Align(s.Start)).Children(func() {
 			SplitButton(c, SplitButtonSpec{ID: "add", Label: "Add a version of the plugin", Icon: "add", MenuTooltip: "More", Wrap: true})
 		})
 	})
@@ -50,16 +51,16 @@ func TestASplitButtonThatHasNoRoomWrapsItsLabel(t *testing.T) {
 // with the secondary container.
 func TestAFilledSplitButtonIsFilledWithThePrimaryColour(t *testing.T) {
 	h := newTested(t, 400, 200, func(c Ctx) {
-		Column(c).Padding(16).Gap(16).Children(func() {
-			SplitButton(c, SplitButtonSpec{ID: "main", Label: "Add version", Filled: true, MenuTooltip: "More"}).AlignSelf(ui.Start)
-			SplitButton(c, SplitButtonSpec{ID: "other", Label: "Install", MenuTooltip: "Other"}).AlignSelf(ui.Start)
+		ui.Column().Style(s.Padding(16), s.Gap(16)).Children(func() {
+			SplitButton(c, SplitButtonSpec{ID: "main", Label: "Add version", Filled: true, MenuTooltip: "More"}).Style(s.AlignSelf(s.Start))
+			SplitButton(c, SplitButtonSpec{ID: "other", Label: "Install", MenuTooltip: "Other"}).Style(s.AlignSelf(s.Start))
 		})
 	})
 	h.tester.Advance(0)
 	img := h.tester.Image()
-	for label, want := range map[string]ui.Color{
-		"Add version": h.env.Theme.Colors.Primary,
-		"Install":     h.env.Theme.Colors.SecondaryContainer,
+	for label, want := range map[string]s.Color{
+		"Add version": h.env.Theme().Colors.Primary,
+		"Install":     h.env.Theme().Colors.SecondaryContainer,
 	} {
 		box, ok := h.tester.Find(label)
 		if !ok {

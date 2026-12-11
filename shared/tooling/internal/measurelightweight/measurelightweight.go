@@ -29,10 +29,14 @@
 // SIGUSR1 and writes a pairing link to the file that VFOX_PLUS_E2E_LINK names, and a
 // display, which the caller provides (xvfb-run); the application is a desktop
 // application, and has no other way to serve other devices than its settings.
+//
+// A SIGINT or a SIGTERM that interrupts it ends the application and removes its home
+// directory, as the end of the run does (see package interrupt).
 package measurelightweight
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -43,23 +47,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/loopback"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/measure"
 )
-
-// sessionCookieValue reads the session cookie out of a Set-Cookie header.
-// The value is passed back as a Cookie header by hand, so that pairing does
-// not depend on cookie-jar handling of the Secure flag over plain HTTP.
-func sessionCookieValue(header string) (string, bool) {
-	for _, part := range strings.Split(header, ";") {
-		name, value, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if ok && name == "vfox-plus-session" && value != "" {
-			return value, true
-		}
-	}
-	return "", false
-}
 
 // settings are the settings of the measured application: other devices may connect, and
 // the lightweight mode keeps the application running when its window is closed.
@@ -115,32 +109,31 @@ func Run(args []string) error {
 	if err != nil {
 		return err
 	}
-	if *trayFlag {
-		return measureTray(rest, fixturesDir, *fakeVfoxFlag, settle)
-	}
+	return interrupt.Guard("measure-lightweight", func(steps *interrupt.Cleanups) error {
+		if *trayFlag {
+			return measureTray(steps, rest, fixturesDir, *fakeVfoxFlag, settle)
+		}
+		return measureWindow(steps, rest, fixturesDir, *fakeVfoxFlag, settle, output, privateOutput)
+	})
+}
+
+// measureWindow measures the application with its window closed, idle and then with a paired browser, and writes the
+// lines to the files of the outputs.
+func measureWindow(steps *interrupt.Cleanups, argv []string, fixturesDir, fakeVfox string, settle time.Duration, output, privateOutput string) error {
 	mappings := os.Getenv(smapsEnvironment)
 	if mappings != "" {
 		if err := os.MkdirAll(mappings, 0o700); err != nil {
 			return err
 		}
 	}
-	homeDir, err := os.MkdirTemp("", "vfox-plus-measure-lightweight-")
+	app, linkFile, end, err := startInAHome(steps, "vfox-plus-measure-lightweight-", argv, fixturesDir, fakeVfox)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(homeDir) }()
-	env, linkFile, err := measureEnv(homeDir, fixturesDir, *fakeVfoxFlag)
-	if err != nil {
-		return err
-	}
-	app, err := startApplication(rest, env)
-	if err != nil {
-		return err
-	}
-	command, done, stop := app.command, app.done, app.stop
+	defer end()
+	command, done := app.command, app.done
 	pairingURL, err := waitForLink(linkFile, done, 60*time.Second)
 	if err != nil {
-		stop()
 		return err
 	}
 	// The window is closed once it has loaded what it loads when it starts, as a user closes it. Closed at
@@ -150,7 +143,6 @@ func Run(args []string) error {
 	time.Sleep(loadWait)
 	// The window goes; the application stays, serving other devices as its settings say.
 	if err := command.Process.Signal(closeSignal); err != nil {
-		stop()
 		return fmt.Errorf("cannot ask the application to close its window: %w", err)
 	}
 	// report returns the line of the memory and the line of the private memory at the point, once it has settled.
@@ -186,11 +178,9 @@ func Run(args []string) error {
 	}
 	idle, idlePrivate, err := report("lightweight-idle")
 	if err != nil {
-		stop()
 		return err
 	}
 	if err := record(idle, idlePrivate); err != nil {
-		stop()
 		return err
 	}
 	if mappings != "" {
@@ -198,25 +188,20 @@ func Run(args []string) error {
 	}
 	events, err := pairAndLoad(pairingURL)
 	if err != nil {
-		stop()
 		return err
 	}
+	// Closed before the application is ended, which end does.
 	defer func() { _ = events.Close() }()
 	loaded, loadedPrivate, err := report("lightweight-loaded")
 	if err != nil {
-		_ = events.Close()
-		stop()
 		return err
 	}
 	if err := record(loaded, loadedPrivate); err != nil {
-		stop()
 		return err
 	}
 	if mappings != "" {
 		keepMappings(command.Process.Pid, filepath.Join(mappings, "loaded.smaps"))
 	}
-	_ = events.Close()
-	stop()
 	return nil
 }
 
@@ -233,11 +218,49 @@ func keepMappings(pid int, path string) {
 	}
 }
 
+// startInAHome makes a home directory of the run, named after pattern, and starts the application in it, with the step
+// that ends the application and removes the directory, which end runs too: a run that is interrupted leaves neither. They
+// are made with no cleanup in between (interrupt.Cleanups.Make). end may be called more than once. It returns the
+// application, the file that gets its pairing link, and end.
+func startInAHome(steps *interrupt.Cleanups, pattern string, argv []string, fixturesDir, fakeVfox string) (*application, string, func(), error) {
+	// What the step reads is written only while it is made.
+	var app *application
+	var linkFile string
+	var end func()
+	err := steps.Make(func() (func(), error) {
+		home, err := os.MkdirTemp("", pattern)
+		if err != nil {
+			return nil, err
+		}
+		end = sync.OnceFunc(func() {
+			if app != nil {
+				app.stop()
+			}
+			_ = os.RemoveAll(home)
+		})
+		env, link, err := measureEnv(home, fixturesDir, fakeVfox)
+		if err != nil {
+			return end, err
+		}
+		linkFile = link
+		app, err = startApplication(argv, env)
+		return end, err
+	})
+	if err != nil {
+		if end != nil {
+			end()
+		}
+		return nil, "", nil, err
+	}
+	return app, linkFile, end, nil
+}
+
 // application is the application that is running, and the way to end it.
 type application struct {
 	command *exec.Cmd
-	// done receives how it ended, once.
-	done chan error
+	// done receives how it ended, once, and reaped is closed once it has been waited for.
+	done   chan error
+	reaped chan struct{}
 }
 
 // startApplication starts the application with the environment and its output on that of the tool.
@@ -248,15 +271,18 @@ func startApplication(argv, env []string) (*application, error) {
 	if err := command.Start(); err != nil {
 		return nil, err
 	}
-	done := make(chan error, 1)
-	go func() { done <- command.Wait() }()
-	return &application{command: command, done: done}, nil
+	done, reaped := make(chan error, 1), make(chan struct{})
+	go func() {
+		done <- command.Wait()
+		close(reaped)
+	}()
+	return &application{command: command, done: done, reaped: reaped}, nil
 }
 
-// stop ends the application at once, and waits until it has.
+// stop ends the application at once, and waits until it has, also where how it ended has been read from done.
 func (a *application) stop() {
 	_ = a.command.Process.Kill()
-	<-a.done
+	<-a.reaped
 }
 
 // waitForLink waits for the application to write its one-time pairing link to
@@ -285,27 +311,14 @@ func waitForLink(file string, done <-chan error, timeout time.Duration) (string,
 // inventory (which loads everything the desktop would show) and opens the
 // server-sent events stream past its first event. It returns the open stream.
 func pairAndLoad(pairingURL string) (io.ReadCloser, error) {
-	// The link answers with the session cookie and no content: the cookie is in the answer,
-	// and no redirect is followed.
+	// The link answers with the session cookie and no content, which goes back by hand (see package
+	// loopback), and no redirect is followed.
 	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	pair, err := client.Get(pairingURL)
+	session, err := loopback.Pair(context.Background(), client, pairingURL)
 	if err != nil {
 		return nil, err
 	}
-	var session string
-	for _, header := range pair.Header["Set-Cookie"] {
-		if value, ok := sessionCookieValue(header); ok {
-			session = value
-			break
-		}
-	}
-	_, _ = io.Copy(io.Discard, pair.Body)
-	_ = pair.Body.Close()
-	if session == "" {
-		return nil, errors.New("pairing did not issue a session cookie")
-	}
-	base := pairingURL[:strings.LastIndex(pairingURL, "/auth/connect/")]
-	cookie := "vfox-plus-session=" + session
+	base, cookie := session.Base, session.Cookie()
 	inventory, err := get(client, base+"/api/inventory", cookie)
 	if err != nil {
 		return nil, err

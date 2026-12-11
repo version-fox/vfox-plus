@@ -82,11 +82,10 @@ const usage = `Usage: sandbox [--impl IMPL] [--repo DIR] <command>
 `
 
 // implConfig holds what sandbox-lib.sh expects the sourcing script to set:
-// the docker build arguments of the image, the cache volumes and the docker
-// run options of the containers of every task.
+// the cache volumes and the docker run options of the containers of every task.
+// The image of an implementation takes its toolchain from images that its
+// Dockerfile names by digest, and needs no build argument for it.
 type implConfig struct {
-	// imageArgs renders IMAGE_ARGS from the implementation's versions.env.
-	imageArgs func(versions map[string]string) []string
 	// cacheVolumes holds CACHE_VOLUMES, NAME:PATH pairs of the volumes that
 	// keep downloaded dependencies between runs.
 	cacheVolumes []string
@@ -100,14 +99,6 @@ type implConfig struct {
 // they would add a sandbox.sh sourcing sandbox-lib.sh.
 var configs = map[string]implConfig{
 	"mygo": {
-		imageArgs: func(versions map[string]string) []string {
-			return []string{
-				"--build-arg", "GO_VERSION=" + versions["GO_VERSION"],
-				"--build-arg", "GO_SHA256=" + versions["GO_SHA256"],
-				"--build-arg", "GOLANGCI_LINT_VERSION=" + versions["GOLANGCI_LINT_VERSION"],
-				"--build-arg", "GOLANGCI_LINT_SHA256=" + versions["GOLANGCI_LINT_SHA256"],
-			}
-		},
 		cacheVolumes: []string{
 			"vfox-plus-sandbox-go-modules:/home/tester/go/pkg/mod",
 			"vfox-plus-sandbox-go-build:/home/tester/.cache/go-build",
@@ -158,6 +149,11 @@ func Run(args []string) error {
 		return fmt.Errorf("no command given")
 	}
 	command, extra := rest[0], rest[1:]
+	// What the commands are is said without a repository, which a session needs.
+	if command == "-h" || command == "--help" || command == "help" {
+		fmt.Print(usage)
+		return nil
+	}
 
 	s, err := newSession(impl, repo)
 	if err != nil {
@@ -226,9 +222,6 @@ func Run(args []string) error {
 		return nil
 	case "clean":
 		return s.clean()
-	case "-h", "--help", "help":
-		fmt.Print(usage)
-		return nil
 	default:
 		_ = extra
 		usageError()
@@ -348,8 +341,9 @@ func ContentTag(files []string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil))[:12], nil
 }
 
-// BaseImageName tags the shared base image by its Dockerfile, the vfxtool
-// sources the tasks run through, and the vfox of the end-to-end tests.
+// BaseImageName tags the shared base image by its Dockerfile and what it copies
+// (baseImageFiles), the vfxtool sources the tasks run through, and the vfox of the
+// end-to-end tests.
 func BaseImageName(vfoxVersion, tag string) string {
 	return fmt.Sprintf("%s:%s-vfox-%s", baseImageName, tag, vfoxVersion)
 }
@@ -393,13 +387,28 @@ func toolingFiles(repo string) ([]string, error) {
 	return files, nil
 }
 
+// baseImageFiles are the files of the repository, by their paths from its root, that the base
+// image is made of: its Dockerfile, and what the Dockerfile copies from the build context
+// (shared/, with COPY or ADD), which is nothing now: what it downloads, it names in its text,
+// with the checksum. The tag of the image follows each of them: an image whose tag does not
+// change when one of them does is reused as it is, and the sandbox then runs the change against
+// the old file. TestTheTagOfTheBaseImageFollowsEveryFileThatItsDockerfileCopies keeps the list
+// whole.
+var baseImageFiles = []string{
+	"shared/sandbox/base.Dockerfile",
+}
+
 // baseImage returns the tag of the shared base image.
 func (s *session) baseImage() (string, error) {
 	files, err := toolingFiles(s.repo)
 	if err != nil {
 		return "", err
 	}
-	files = append([]string{filepath.Join(s.repo, "shared", "sandbox", "base.Dockerfile")}, files...)
+	var inputs []string
+	for _, name := range baseImageFiles {
+		inputs = append(inputs, filepath.Join(s.repo, filepath.FromSlash(name)))
+	}
+	files = append(inputs, files...)
 	tag, err := ContentTag(files)
 	if err != nil {
 		return "", err
@@ -472,7 +481,6 @@ func (s *session) ensureImage() error {
 	}
 	args := []string{"build", "--tag", image, "--build-arg", "BASE_IMAGE=" + parent}
 	args = append(args, mirrorArgs()...)
-	args = append(args, s.config.imageArgs(s.versions)...)
 	args = append(args, s.sandboxDir)
 	return docker(args...)
 }
@@ -631,7 +639,9 @@ func (s *session) ensureGnomeImage() error {
 // screenshots-build). The pictures are taken in the image of the GNOME Shell, which sees the repository, for the output of
 // vfox that the fake plays, and the build, and has no network: vfxtool gnome-session starts the shell with a monitor that
 // shows the tallest window whole and the settings that the pictures need (screenshots.SessionArguments), and vfxtool
-// screenshots drives the application in it.
+// screenshots drives the application in it. It does so twice, in a session in the light style of the desktop and in one in
+// the dark style, each of which takes the pictures of its style: GTK 4 draws a window with no theme once the style
+// changes while it is open.
 func (s *session) pictures() error {
 	if err := s.ensureGnomeImage(); err != nil {
 		return err
@@ -650,18 +660,20 @@ func (s *session) pictures() error {
 	if err != nil {
 		return err
 	}
-	args := []string{"--rm", "--network", "none",
-		"--volume", s.repo + ":/src:ro",
-		"--volume", filepath.Join(s.results, "screenshots-build") + ":/build:ro",
-		"--volume", results + ":/out",
-		"--workdir", "/src",
-	}
-	args = append(args, s.config.runOptions...)
-	args = append(args, image, "/build/vfxtool", "gnome-session")
-	args = append(args, screenshots.SessionArguments()...)
-	args = append(args, "/build/vfxtool", "screenshots", "/out", "/build/vfox-plus-e2e")
-	if err := docker(append([]string{"run"}, args...)...); err != nil {
-		return err
+	for _, dark := range []bool{false, true} {
+		args := []string{"--rm", "--network", "none",
+			"--volume", s.repo + ":/src:ro",
+			"--volume", filepath.Join(s.results, "screenshots-build") + ":/build:ro",
+			"--volume", results + ":/out",
+			"--workdir", "/src",
+		}
+		args = append(args, s.config.runOptions...)
+		args = append(args, image, "/build/vfxtool", "gnome-session")
+		args = append(args, screenshots.SessionArguments(dark)...)
+		args = append(args, "/build/vfxtool", "screenshots", "/out", "/build/vfox-plus-e2e")
+		if err := docker(append([]string{"run"}, args...)...); err != nil {
+			return err
+		}
 	}
 	if made, _ := filepath.Glob(filepath.Join(results, "*.png")); len(made) == 0 {
 		return fmt.Errorf("no pictures in %s", results)

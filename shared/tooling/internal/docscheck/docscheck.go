@@ -19,10 +19,12 @@
 // the repository root and the source directories keep only thin entry points
 // (README.md, CONTRIBUTING.md) that link into docs/.
 //
-// It also checks the links of every Markdown document: a relative link must go to
-// a file or a directory of the repository, and its anchor, as in x.md#heading,
-// must be one that GitHub gives that document (see links.go). Links to addresses
-// are not followed. And it finds the links that GitHub does not render as links
+// It also checks the links of every Markdown document: a relative link, and the href
+// or src of an HTML tag in any of its three quotings, must go to a file or a
+// directory of the repository, and its anchor, as in x.md#heading, must be one that
+// GitHub gives that document (see links.go). A path that leaves the repository is
+// wrong, except the pages of GitHub of the repository, ../../releases and
+// ../../issues. Links to addresses are not followed. And it finds the links that GitHub does not render as links
 // because their closing bracket is missing, as in [`x`(../x.md): markdownlint does
 // not see them, for the text is no Markdown link.
 package docscheck
@@ -42,7 +44,8 @@ import (
 //
 // It reports every Markdown document without a counterpart, every document
 // without a link to its counterpart, every link without its closing bracket and
-// every link to a file or an anchor of the repository that is not there.
+// every link to a file or an anchor of the repository that is not there, or whose
+// path leaves the repository.
 func Run(args []string) error {
 	root := ""
 	rest := args

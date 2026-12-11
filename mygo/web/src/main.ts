@@ -17,22 +17,27 @@
 import "./theme.css";
 import { render } from "lit-html";
 import { initChrome, renderChrome } from "./chrome";
-import { loadInventory, loadProjects, loadTasks, loadTheme, onInventory, onTasks, outdate, refreshAll, sceneChanged } from "./data";
+import { loadInventory, loadNotices, loadProjects, loadTasks, loadTheme, onInventory, onTasks, outdate, refreshAll, sceneChanged } from "./data";
 import { renderDock, seenFailures } from "./dock";
 import { el } from "./dom";
 import { chosenEnvironment, chosenVfox, initEnvironments, loadEnvironments, renderEnvironments, restoreEnvironment } from "./environments";
-import { setLang, systemLang, type Lang } from "./i18n";
+import { setLang, systemLang } from "./i18n";
 import { installerChanged, reconcileInstaller, reconnectInstaller } from "./installer";
 import { TWO_PANES, twoPanes } from "./layout";
+import { foldResolved, noticesPage, reconcileNotices } from "./notices";
 import { closeOverlays, renderSheet } from "./overlay";
-import { overviewPage, reconcileOverview } from "./overview";
+import { foldNew, overviewPage, reconcileOverview } from "./overview";
+import { arrived, leaving } from "./page-focus";
+import { chosenLanguage } from "./page-language";
 import { projectsPage, reconcileProjects } from "./projects";
 import { registryPage } from "./registry";
 import { renderNow, setRenderer, update } from "./render";
-import { depthOf, destinationOf, routeHash, type Page, type Route } from "./route";
+import { depthOf, destinationOf, isOver, routeHash, type Page, type Route } from "./route";
 import { navigate, startRouter } from "./router";
+import { forgetRows } from "./row-memory";
 import { eventEnvironment } from "./scope";
 import { updateDetail } from "./sdk-data";
+import { sessionHolds } from "./session";
 import { forgetSettings, loadWeb, reconcileSettings, settingsChanged, settingsPage } from "./settings";
 import { reconcileSystem, renderSelectionBar, systemPage } from "./system";
 import { setLive, state } from "./state";
@@ -48,12 +53,15 @@ const PAGES: Record<Page, () => unknown> = {
   registry: registryPage,
   system: systemPage,
   tasks: tasksPage,
+  notices: noticesPage,
   settings: settingsPage,
 };
 
 // Asks what the page that is shown needs and does not have yet.
 function reconcile(): void {
   reconcileInstaller(chosenVfox(), chosenEnvironment());
+  // The page of the notices keeps its times true while it is open, and nothing runs while it is not.
+  reconcileNotices();
   switch (state.route.page) {
     case "overview":
       reconcileOverview();
@@ -79,6 +87,7 @@ function reconcile(): void {
 
 function renderAll(): void {
   reconcile();
+  const focused = document.activeElement as HTMLElement | null;
   renderChrome();
   renderEnvironments();
   const page = state.route.page;
@@ -86,6 +95,9 @@ function renderAll(): void {
     section.classList.toggle("active", section.id === "page-" + page);
   }
   render(PAGES[page](), el("page-" + page));
+  // A list that is drawn again may put a row in another place, which a browser takes the focus from, as it does from what is removed
+  // for a moment: what had it and is there still has it back.
+  if (focused && focused !== document.body && focused.isConnected && document.activeElement === document.body) focused.focus({ preventScroll: true });
   // The logs that are open show the lines that arrived.
   followLogs();
   renderSelectionBar();
@@ -95,8 +107,9 @@ function renderAll(): void {
 
 /** How the page changes from one route to another. */
 function motionBetween(from: Route, to: Route, back: boolean): Motion {
-  if (to.page === "tasks") return "forward";
-  if (from.page === "tasks") return "back";
+  // The tasks and the notices open over the page that opened them, and go back to it.
+  if (isOver(to)) return "forward";
+  if (isOver(from)) return "back";
   if (destinationOf(from) !== destinationOf(to)) return "destination";
   // Beside the list, what the details show fades through in their pane.
   if (twoPanes() && from.page === to.page && (to.page === "projects" || to.page === "toolchain")) return "detail";
@@ -135,12 +148,17 @@ let started = false;
 
 function applyRoute(route: Route, back: boolean): void {
   const previous = state.route;
+  const first = !started;
   const motion: Motion = started ? motionBetween(previous, route, back) : "none";
   const opening = takeOpening();
   if (started) scrolls.set(routeHash(previous), { page: window.scrollY, details: detailsPane()?.scrollTop ?? 0 });
   started = true;
   // What is over the pages is about the page that was shown: a confirmation would act from another one.
   closeOverlays();
+  // The lists that fold their rows away and grow them in do so for what changes while they are shown, not for the page that comes.
+  forgetRows();
+  // What has the focus is what opened the next page, which going back to this one gives the focus again.
+  if (!first) leaving(previous, back);
   transition(
     motion,
     () => {
@@ -150,6 +168,9 @@ function applyRoute(route: Route, back: boolean): void {
       if (route.page === "toolchain" && !route.sdk && !twoPanes()) state.detail = null;
       renderNow();
       scrollTo(route, back, motion);
+      // The change of page hid what had the focus, which fell to the body: the page that came takes it. The first page does
+      // not: the browser opens it with the focus at its start.
+      if (!first) arrived(route, back);
     },
     // An item of a list grows into the page of its details.
     motion === "forward" && opening
@@ -161,11 +182,25 @@ function applyRoute(route: Route, back: boolean): void {
 // The pages show another environment: they forget what they showed of the last one.
 function showEnvironment(): void {
   forgetSettings();
+  forgetRows();
+  // Its notices are others, which are listed from the top as the desktop does: the resolved ones folded, and the first few of
+  // the new ones on the overview.
+  foldResolved();
+  foldNew();
   const route = state.route;
   if (route.page === "projects" && route.project !== null) navigate({ page: "projects", project: null }, { replace: true });
   else if (route.page === "toolchain" && route.sdk !== null) navigate({ page: "toolchain", sdk: null, download: false }, { replace: true });
   update();
   void refreshAll();
+}
+
+// Opens the stream of the events again in a while: once a revocation that this page asked for is answered, which says whether
+// the session ended with it, and not where it did.
+function reconnect(): void {
+  window.setTimeout(() => {
+    if (state.revoking) reconnect();
+    else if (!state.ended) connectEvents();
+  }, 3000);
 }
 
 function connectEvents(): void {
@@ -181,7 +216,13 @@ function connectEvents(): void {
     setLive(false);
     es.close();
     // A session that ended, with a change that this page asked for, has nothing to reconnect to: the page said where to pair again.
-    if (!state.ended) window.setTimeout(connectEvents, 3000);
+    if (state.ended) return;
+    // The stream cannot say why it ended, and a session that ended from outside looks like a connection that broke. A call
+    // that reads the status can: its 401 sends the page to where the browser pairs again, and the stream is opened anew only
+    // where the session holds.
+    void sessionHolds().then((holds) => {
+      if (holds && !state.ended) reconnect();
+    });
   };
   // The events of another environment than the one that is shown change the list of them only.
   const shown = (event: Event) => eventEnvironment((event as MessageEvent<string>).data) === state.environment;
@@ -211,6 +252,10 @@ function connectEvents(): void {
     if (!shown(event)) return;
     sceneChanged();
     void loadProjects();
+  });
+  // What needs attention changed, or another device marked it.
+  es.addEventListener("notices", (event) => {
+    if (shown(event)) void loadNotices();
   });
   es.addEventListener("vfox", (event) => {
     void loadEnvironments();
@@ -243,15 +288,10 @@ function connectEvents(): void {
 followAppearance();
 void loadTheme();
 {
-  let stored: string | null = null;
-  try {
-    stored = localStorage.getItem("vfox-plus-lang");
-  } catch {
-    /* private mode */
-  }
-  const mode = stored || "system";
+  // The language that the person chose, here or on a page of the gateway, which keeps it.
+  const mode = chosenLanguage();
   state.langMode = mode;
-  setLang(mode === "system" ? systemLang() : (mode as Lang));
+  setLang(mode === "system" ? systemLang() : mode);
 }
 restoreEnvironment();
 setRenderer(renderAll);

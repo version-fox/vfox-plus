@@ -232,6 +232,10 @@ type Command struct {
 	// Mirrored reports that the script and what it downloads come through the update
 	// mirror of the settings, which is trusted with them.
 	Mirrored bool
+	// MirrorLeftOut reports that the settings have an update mirror that the script
+	// does not go through, as it is not an https address: the script and what it
+	// downloads come from GitHub, which the person who set the mirror is told.
+	MirrorLeftOut bool
 }
 
 // Options are what the commands depend on besides the programs that a machine has.
@@ -240,7 +244,8 @@ type Options struct {
 	// install script is given.
 	Release Release
 	// Mirror is the prefix of the update mirror of the settings, such as
-	// https://gh-proxy.org/; none where it is empty.
+	// https://gh-proxy.org/; none where it is empty. The install script goes through
+	// it only where it is an https address.
 	Mirror string
 	// Root reports that the commands of the machine run as root, which needs no sudo.
 	Root bool
@@ -326,8 +331,12 @@ func Commands(goos string, has func(program string) bool, options Options) []Com
 // into ~/.local/bin as the application does and needs no administrator, in the
 // version that the person is shown. It downloads into the folder that it runs in,
 // so it runs in a new one. A mirror is told both where the script is and where it
-// downloads from, as vfox documents it; the script checks no digest of the
-// download, which the application does.
+// downloads from, as vfox documents it, when it is an https address: what the script
+// is given is piped into bash as it is and checked by no digest, so the rule is the
+// one of what no digest checks (update.HTTPSMirror), and a mirror at an http address,
+// which the settings accept for the downloads that the application checks by their
+// digest, is left out, which the command says, and the command goes to GitHub. The
+// script checks no digest of the download, which the application does.
 func scriptCommand(has func(program string) bool, options Options) (Command, bool) {
 	var fetch string
 	switch {
@@ -345,27 +354,17 @@ func scriptCommand(has func(program string) bool, options Options) (Command, boo
 		return Command{}, false
 	}
 	source, github, arguments := InstallScript(tag), "https://github.com", "--user --version "+version
-	mirror, mirrored := mirrorPrefix(options.Mirror)
+	mirror := update.HTTPSMirror(options.Mirror)
+	mirrored := mirror != ""
 	if mirrored {
 		source = update.MirrorURL(mirror, source)
 		arguments += " --vfox-installer-github-base-url=" + quote(update.MirrorURL(mirror, github))
 	}
 	return Command{
 		ID: WayScript, Manager: "install script", Mirrored: mirrored,
-		Script: `(cd "$(mktemp -d)" && ` + fetch + " " + quote(source) + " | bash -s -- " + arguments + ")",
+		MirrorLeftOut: !mirrored && strings.TrimSpace(options.Mirror) != "",
+		Script:        `(cd "$(mktemp -d)" && ` + fetch + " " + quote(source) + " | bash -s -- " + arguments + ")",
 	}, true
-}
-
-// mirrorPrefix is the prefix of the update mirror of the settings as the script takes
-// it: an address of the web without a space or a control character; none otherwise.
-func mirrorPrefix(prefix string) (string, bool) {
-	prefix = strings.TrimSpace(prefix)
-	scheme, rest, found := strings.Cut(prefix, "://")
-	if !found || (scheme != "http" && scheme != "https") || rest == "" ||
-		strings.ContainsFunc(prefix, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return "", false
-	}
-	return prefix, true
 }
 
 // safeWord reports whether word is a tag or a version that goes into an address and

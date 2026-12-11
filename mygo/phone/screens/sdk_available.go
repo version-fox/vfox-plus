@@ -20,249 +20,332 @@ package screens
 // sdk_available_choice.go.
 
 import (
+	"maps"
+	"reflect"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
-// availState is what the list of the versions to download keeps from frame to frame:
-// the search, the filters that are on and how many versions the list shows.
+// availState is what the list of the versions to download keeps while its page
+// shows: the search, the filters that are on and how many versions the list shows.
 type availState struct {
-	query  string
-	limit  int
-	chosen availChosen
-	// search is the choice of search that the filters and the limit were set for.
+	query  *ui.Signal[string]
+	limit  *ui.Signal[int]
+	chosen *ui.Signal[availChosen]
+	// search is the choice of search that the filters and the limit were set for. Only
+	// the main thread reads it.
 	search string
 }
 
 // downloadPage is the page of the versions of a plugin that can be downloaded,
 // which opens searched for the search of the page, if it has one.
 func (r *Root) downloadPage(k kit.Ctx, page app.Page) {
-	column := ui.Column(k.Context).Fill()
-	st := ui.Local(column, "availState", func() availState {
-		return availState{query: page.Search, limit: availPageSize, chosen: availChosen{}}
-	})
-	column.Children(func() {
+	st := &availState{
+		query: ui.NewSignal(page.Search), limit: ui.NewSignal(availPageSize),
+		chosen: ui.NewSignalFunc(availChosen{}, nil),
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		r.availBody(k, page.Name, st)
 	})
 }
 
-// availBody builds the page: the plugin, with the choice of its search, above, and the
+// The states of the page of the versions to download.
+const (
+	availProfileWaiting = iota
+	availVersionsWaiting
+	availListed
+)
+
+// availBody makes the page: the plugin, with the choice of its search, above, and the
 // versions below. The versions wait while the plugin's profile and the versions load,
 // and show their failure, with a retry, when they fail.
 func (r *Root) availBody(k kit.Ctx, name string, st *availState) {
-	svc := r.Service()
-	profile := svc.Profile(name)
-	prof, loaded := profile.Value()
-	inventory, _ := svc.Inventory().Value()
-	installed := availInstalled(inventory, name)
-	var search *remote.ProfileSearch
-	if prof != nil {
-		search = prof.Search
+	profile := r.src.profile.use(k, name)
+	inventory := r.src.inventory.use(k, one{})
+	prof := profile.SelectFunc(func(res *app.Resource[*remote.Profile]) *remote.Profile {
+		value, _ := res.Value()
+		return value
+	}, func(a, b *remote.Profile) bool { return reflect.DeepEqual(a, b) })
+	loaded := func() bool {
+		_, loaded := profile.Get().Value()
+		return loaded
 	}
-
-	ui.Row(k.Context).Padding(8, 16, 8, 16).Gap(12).GapY(8).Wrap().AlignItems(ui.Center).Children(func() {
+	searchValue := func() string { return availSearchValue(prof.Get()) }
+	// A new choice of search lists other versions, which the filters of the last ones may
+	// match none of: as the web does, the filters and the page are cleared.
+	ui.Watch(func() wanted[string] { return wanted[string]{key: searchValue(), on: loaded()} }, func(w, _ wanted[string]) {
+		if w.on && w.key != st.search {
+			st.search = w.key
+			st.chosen.Set(availChosen{})
+			st.limit.Set(availPageSize)
+		}
+	})
+	versions := r.src.versions.followIf(k, func() (versionsKey, bool) {
+		return versionsKey{name: name, search: searchValue()}, loaded()
+	})
+	installed := func() map[string]bool {
+		inv, _ := inventory.Get().Value()
+		return availInstalled(inv, name)
+	}
+	ui.Row().Style(s.Padding(8, 16, 8, 16), s.Gap(12), s.GapY(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		sdkAvatar(k, name, 32)
-		kit.Label(k, name, kit.Type(kit.TitleMedium), k.Colors().OnSurface, kit.Monospace(), kit.Breakable()).Grow(1).Shrink(1)
-		if search != nil {
-			r.availChoiceButton(k, name, prof)
-		}
+		kit.Label(k, name, kit.Type(kit.TitleMedium), k.Colors().OnSurface, kit.Monospace(), kit.Breakable()).Style(s.Grow(1), s.Shrink(1))
+		ui.Show(func() bool { return prof.Get() != nil && prof.Get().Search != nil }, func() {
+			r.availChoiceButton(k, name, prof.Get)
+		})
 	})
-	if loaded {
-		// A new choice of search lists other versions, which the filters of the last
-		// ones may match none of: as the web does, the filters and the page are cleared.
-		if value := availSearchValue(prof); value != st.search {
-			st.search = value
-			st.chosen = availChosen{}
-			st.limit = availPageSize
+	state := func() int {
+		switch {
+		case !loaded():
+			return availProfileWaiting
+		case partOf(versions()) != partReady:
+			return availVersionsWaiting
 		}
+		return availListed
 	}
-	ui.Column(k.Context).Grow(1).Shrink(1).Children(func() {
-		if !loaded {
-			availStatus(k, svc, profile, i18n.Text("loading"))
+	ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		ui.DynamicOn(state, func(state int) {
+			switch state {
+			case availProfileWaiting:
+				availStatus(k, r.service, profile.Get, msg("loading"))
+			case availVersionsWaiting:
+				availStatus(k, r.service, versions, msg("availableLoading"))
+			default:
+				list := ui.NewMemoFunc(func() []remote.AvailableVersion {
+					list, _ := versions().Value()
+					return list
+				}, func(a, b []remote.AvailableVersion) bool { return reflect.DeepEqual(a, b) })
+				r.availList(k, name, st, prof.Get, list.Get, installed)
+			}
+		})
+	})
+}
+
+// availStatus shows what a read that has no value yet shows, which res gives: its
+// failure, or the label of its loading.
+func availStatus[T any](k kit.Ctx, svc *app.Service, res func() app.Resource[T], loading func() string) {
+	ui.DynamicOn(func() bool { return res().Phase() == app.Failed }, func(failed bool) {
+		if failed {
+			availFailed(k, svc, func() string { return noticeText(app.KindOf(res().Err())) })
 			return
 		}
-		versions := svc.Versions(name, availSearchValue(prof))
-		list, ok := versions.Value()
-		if !ok {
-			availStatus(k, svc, versions, i18n.Text("fetching"))
-			return
+		kit.LoadingMessage(k, loading, msg("loading"))
+	})
+}
+
+// availFailed shows a failure of a read, with the text of its cause, which it follows,
+// and a retry that reads everything again.
+func availFailed(k kit.Ctx, svc *app.Service, cause func() string) {
+	kit.StatusMessage(k, func() kit.StatusSpec {
+		return kit.StatusSpec{
+			Icon:    "error",
+			IsError: true,
+			Title:   tr("phoneFailed"),
+			Body:    cause(),
+			Actions: []func(){func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID: "retry", Kind: kit.TonalButton, Label: tr("actionRetry"), Icon: "retry", OnClick: svc.Refresh,
+					}
+				})
+			}},
 		}
-		r.availList(k, name, st, search, prof, list, installed)
 	})
 }
 
-// availStatus shows what a read that has no value yet shows: its failure, or the label
-// of its loading.
-func availStatus[T any](k kit.Ctx, svc *app.Service, res app.Resource[T], loading string) {
-	if res.Phase() == app.Failed {
-		availFailed(k, svc, noticeText(app.KindOf(res.Err())))
-		return
-	}
-	kit.LoadingMessage(k, loading, i18n.Text("loading"))
+// availFilter is a value of a filter of the list, by which its chip is kept.
+type availFilter struct {
+	facet, value string
 }
 
-// availFailed shows a failure of a read, with the text of its cause, and a retry that
-// reads everything again.
-func availFailed(k kit.Ctx, svc *app.Service, cause string) {
-	kit.StatusMessage(k, kit.StatusSpec{
-		Icon:    "error",
-		IsError: true,
-		Title:   i18n.Text("failed"),
-		Body:    cause,
-		Actions: []func(){func() {
-			kit.Button(k, kit.ButtonSpec{
-				ID: "retry", Kind: kit.TonalButton, Label: i18n.Text("retry"), Icon: "retry", OnClick: svc.Refresh,
-			})
-		}},
-	})
-}
-
-// availList builds the list of the versions: the search, the filters and the count
+// availList makes the list of the versions: the search, the filters and the count
 // above it, and below them the first versions of the list that match, which the "show
 // more" adds to. A version that the computer has installed is marked, and has no
 // install action.
-func (r *Root) availList(k kit.Ctx, name string, st *availState, search *remote.ProfileSearch, prof *remote.Profile, versions []remote.AvailableVersion, installed map[string]bool) {
+func (r *Root) availList(k kit.Ctx, name string, st *availState, prof func() *remote.Profile, versions func() []remote.AvailableVersion,
+	installed func() map[string]bool,
+) {
 	cs := k.Colors()
-	current, _ := availChoiceOf(search, availSearchValue(prof))
-	showSource := current.Everything
-
-	facets := availFacets(prof, versions)
-	rows := availRows(versions, strings.ToLower(st.query), st.chosen)
-	ui.Column(k.Context).Padding(0, 16, 8, 16).Children(func() {
-		kit.SearchBar(k, kit.SearchBarSpec{
-			ID:           "search",
-			Hint:         i18n.Text("search"),
-			Text:         &st.query,
-			ClearTooltip: i18n.Text("clearSearch"),
-			OnChange:     func(string) { st.limit = availPageSize },
+	showSource := func() bool {
+		var search *remote.ProfileSearch
+		if p := prof(); p != nil {
+			search = p.Search
+		}
+		current, _ := availChoiceOf(search, availSearchValue(prof()))
+		return current.Everything
+	}
+	rows := ui.NewMemoFunc(func() []remote.AvailableVersion {
+		return availRows(versions(), strings.ToLower(st.query.Get()), st.chosen.Get())
+	}, func(a, b []remote.AvailableVersion) bool { return reflect.DeepEqual(a, b) })
+	filters := func() []availFilter {
+		var filters []availFilter
+		for _, facet := range availFacets(prof(), versions()) {
+			for _, value := range facet.Values {
+				filters = append(filters, availFilter{facet: facet.ID, value: value})
+			}
+		}
+		return filters
+	}
+	ui.Column().Style(s.Padding(0, 16, 8, 16)).Children(func() {
+		kit.SearchBar(k, func() kit.SearchBarSpec {
+			return kit.SearchBarSpec{
+				ID:           "search",
+				Hint:         tr("phoneSearch"),
+				Text:         st.query,
+				ClearTooltip: tr("phoneClearSearch"),
+				OnChange:     func(string) { st.limit.Set(availPageSize) },
+			}
 		})
 	})
-	if len(facets) > 0 {
-		ui.Row(k.Context).Wrap().Gap(8).GapY(8).Padding(0, 16, 8, 16).Children(func() {
-			for _, facet := range facets {
-				for _, value := range facet.Values {
-					kit.FilterChip(k, kit.ChipSpec{
-						ID:       facet.ID + ":" + value,
-						Label:    value,
-						Selected: st.chosen[facet.ID][value],
+	ui.Show(func() bool { return len(filters()) > 0 }, func() {
+		ui.Row().Style(s.Wrap(true), s.Gap(8), s.GapY(8), s.Padding(0, 16, 8, 16)).Children(func() {
+			ui.For(filters, func(f availFilter) availFilter { return f }, func(f availFilter) {
+				kit.FilterChip(k, func() kit.ChipSpec {
+					return kit.ChipSpec{
+						ID:       f.facet + ":" + f.value,
+						Label:    f.value,
+						Selected: st.chosen.Get()[f.facet][f.value],
 						OnClick: func() {
-							availToggle(st.chosen, facet.ID, value)
-							st.limit = availPageSize
+							chosen := availCopy(st.chosen.Peek())
+							availToggle(chosen, f.facet, f.value)
+							st.chosen.Set(chosen)
+							st.limit.Set(availPageSize)
 						},
-					})
-				}
-			}
-		})
-	}
-	ui.Column(k.Context).Padding(0, 16, 8, 16).Children(func() {
-		kit.Label(k, versionCount(len(rows)), kit.Type(kit.LabelLarge), cs.OnSurfaceVariant)
-	})
-	if len(rows) == 0 {
-		kit.StatusMessage(k, kit.StatusSpec{Icon: "notFound", Title: i18n.Text("noMatch")})
-		return
-	}
-	shown := rows
-	if len(shown) > st.limit {
-		shown = shown[:st.limit]
-	}
-	tasks, _ := r.service.Tasks().Value()
-	environment := r.service.Selected()
-	ui.Scroll(k.Context).Grow(1).Shrink(1).Children(func() {
-		ui.Column(k.Context).Padding(0, 16, 16, 16).Gap(12).Children(func() {
-			items := make([]kit.ListItemSpec, 0, len(shown))
-			for _, version := range shown {
-				item := r.availRowItem(k, name, version, showSource, installed[version.Version])
-				// While a version is installed, or reinstalled, its row says how far it has come.
-				if task, installing := installingTask(tasks, environment, name, version.Version); installing {
-					item.Trailing = func() { r.availProgress(k, task) }
-				}
-				items = append(items, item)
-			}
-			kit.ListGroup(k, items...)
-			if rest := len(rows) - len(shown); rest > 0 {
-				kit.Button(k, kit.ButtonSpec{
-					ID:      "showMore",
-					Kind:    kit.TonalButton,
-					Label:   availCount("showMore", rest),
-					OnClick: func() { st.limit += availPageStep },
+					}
 				})
-			}
+			})
 		})
 	})
+	ui.Column().Style(s.Padding(0, 16, 8, 16)).Children(func() {
+		kit.Label(k, func() string { return versionCount(len(rows.Get())) }, kit.Type(kit.LabelLarge), cs.OnSurfaceVariant)
+	})
+	ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+		kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: tr("availableEmpty")} })
+	}, func() {
+		rest := func() int { return len(rows.Get()) - min(len(rows.Get()), st.limit.Get()) }
+		ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+			ui.Column().Style(s.Padding(0, 16, 16, 16), s.Gap(12)).Children(func() {
+				kit.ListGroup(k, func() []kit.ListItemSpec {
+					shown := rows.Get()
+					if len(shown) > st.limit.Get() {
+						shown = shown[:st.limit.Get()]
+					}
+					items := make([]kit.ListItemSpec, 0, len(shown))
+					for _, version := range shown {
+						now := itemOf(rows.Get, availVersion, version.Version)
+						items = append(items, r.availRowItem(k, name, version, now, showSource, installed))
+					}
+					return items
+				})
+				ui.Show(func() bool { return rest() > 0 }, func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID:      "showMore",
+							Kind:    kit.TonalButton,
+							Label:   tr("phoneShowMore", "count", rest()),
+							OnClick: func() { st.limit.Set(st.limit.Peek() + availPageStep) },
+						}
+					})
+				})
+			})
+		})
+	})
+}
+
+// availVersion is the key of a version that can be downloaded.
+func availVersion(version remote.AvailableVersion) string { return version.Version }
+
+// availCopy is a copy of the filters that are on, which a change makes anew.
+func availCopy(chosen availChosen) availChosen {
+	out := availChosen{}
+	for facet, values := range chosen {
+		out[facet] = maps.Clone(values)
+	}
+	return out
 }
 
 // availRowItem is the row of one version: the version, with the tags of its source,
 // its note and its installation, and its additions below. A version that is not
-// installed has the install button, and the menu of installing and using it.
-func (r *Root) availRowItem(k kit.Ctx, name string, version remote.AvailableVersion, showSource, installed bool) kit.ListItemSpec {
+// installed has the install button, and the menu of installing and using it; while it
+// is installed, or reinstalled, its row says how far it has come. version is the version
+// as a binding makes the row, and now gives it as it is, which the parts of the row
+// follow.
+func (r *Root) availRowItem(k kit.Ctx, name string, version remote.AvailableVersion, now func() remote.AvailableVersion,
+	showSource func() bool, installed func() map[string]bool,
+) kit.ListItemSpec {
+	isInstalled := func() bool { return installed()[version.Version] }
+	installing := func() (remote.Task, bool) {
+		return installingTask(r.tasks.Get().Tasks, r.place.Get().Environment, name, version.Version)
+	}
 	item := kit.ListItemSpec{
 		ID:   version.Version,
 		Name: version.Version,
-		TitleWidget: func(foreground ui.Color) {
-			ui.Row(k.Context).Wrap().Gap(8).GapY(4).AlignItems(ui.Center).Children(func() {
+		TitleWidget: func(foreground func() kit.Color) {
+			ui.Row().Style(s.Wrap(true), s.Gap(8), s.GapY(4), s.Align(s.Center)).Children(func() {
 				kit.Label(k, version.Version, kit.Type(kit.BodyLarge), foreground, kit.Monospace(), kit.Breakable())
-				if source := availSourceName(version); showSource && source != "" {
-					kit.Tag(k, kit.TagSpec{Label: source})
+				tags := func() []kit.TagSpec {
+					var tags []kit.TagSpec
+					v := now()
+					if source := availSourceName(v); showSource() && source != "" {
+						tags = append(tags, kit.TagSpec{Label: source})
+					}
+					if v.HasNote {
+						tags = append(tags, kit.TagSpec{Label: v.Note})
+					}
+					if isInstalled() {
+						tags = append(tags, kit.TagSpec{Label: tr("versionInstalled"), Icon: "check"})
+					}
+					return tags
 				}
-				if version.HasNote {
-					kit.Tag(k, kit.TagSpec{Label: version.Note})
-				}
-				if installed {
-					kit.Tag(k, kit.TagSpec{Label: i18n.Text("installed"), Icon: "check"})
-				}
+				ui.For(func() []indexedTag { return indexTags(tags()) }, func(tag indexedTag) indexedTag { return tag }, func(tag indexedTag) {
+					kit.Tag(k, tag.tag)
+				})
 			})
 		},
 		Subtitle: availAdditions(version.Additions),
 	}
-	if installed {
+	if _, busy := installing(); !busy && isInstalled() {
 		return item
 	}
 	item.Trailing = func() {
-		kit.SplitButton(k, kit.SplitButtonSpec{
-			ID:    "install",
-			Label: i18n.Text("install"),
-			Icon:  "install",
-			OnClick: func() {
-				r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version.Version})
-			},
-			MenuTooltip: i18n.Text("actions"),
-			Items: []kit.MenuItem{{
-				Label: i18n.Text("installUse"),
-				Icon:  "check",
-				OnClick: func() {
-					r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version.Version, Use: true})
-				},
-			}},
+		ui.DynamicOn(func() bool { _, busy := installing(); return busy }, func(busy bool) {
+			if busy {
+				// While a version is installed, or reinstalled, its row says how far it has come.
+				task := func() remote.Task {
+					task, _ := installing()
+					return task
+				}
+				pages.TaskProgress(k, tr, func() pages.TaskInfo { return taskInfo(task()) }, func() { r.taskCancel(ui.Untrack(task).ID) })
+				return
+			}
+			ui.Show(func() bool { return !isInstalled() }, func() {
+				kit.SplitButton(k, func() kit.SplitButtonSpec {
+					return kit.SplitButtonSpec{
+						ID:    "install",
+						Label: tr("versionInstall"),
+						Icon:  "install",
+						OnClick: func() {
+							r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version.Version})
+						},
+						MenuTooltip: tr("phoneActions"),
+						Items: []kit.MenuItem{{
+							Label: tr("versionInstallUse"),
+							Icon:  "check",
+							OnClick: func() {
+								r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version.Version, Use: true})
+							},
+						}},
+					}
+				})
+			})
 		})
 	}
 	return item
-}
-
-// availProgressWidth is the width in dp of how far an installation has come in the row
-// of its version, where the row has it.
-const availProgressWidth = 220
-
-// availProgress shows how far the installation of a version has come, or that it waits,
-// with the button that cancels it.
-func (r *Root) availProgress(k kit.Ctx, task remote.Task) {
-	// A bar of one that waits stands still, as in the list of the tasks.
-	value, indeterminate := 0.0, task.Status == remote.TaskRunning && task.Progress == nil
-	if task.Status == remote.TaskRunning && task.Progress != nil {
-		value = *task.Progress
-	}
-	ui.Row(k.Context).Width(availProgressWidth).MaxWidthPercent(100).Gap(4).AlignItems(ui.Center).Children(func() {
-		ui.Column(k.Context).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			kit.WavyProgress(k, kit.WavySpec{ID: "progress", Value: value, Indeterminate: indeterminate, Label: taskTitle(task)})
-			kit.Label(k, taskStateText(task), kit.Type(kit.LabelSmall), k.Colors().OnSurfaceVariant, kit.Breakable())
-		})
-		kit.IconButton(k, kit.IconButtonSpec{
-			ID: "cancelInstall", Icon: "cancel", Tooltip: i18n.Text("cancel"), OnClick: func() { r.taskCancel(task.ID) },
-		})
-	})
 }

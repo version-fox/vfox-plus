@@ -175,6 +175,7 @@ func TestEveryRefusalHasItsCodeAndTheValuesOfItsMessage(t *testing.T) {
 		"a port of the system":                     {request{http.MethodPut, "/api/web", `{"port":80}`}, 400, pair.CodeInvalidPort, map[string]string{"min": "1024", "max": "65535"}},
 		"a body that is no JSON":                   {request{http.MethodPut, "/api/web", `[1]`}, 400, pair.CodeInvalidRequest, nil},
 		"an unknown language":                      {request{http.MethodPut, "/api/settings", `{"language":"klingon"}`}, 400, pair.CodeUnknownLanguage, nil},
+		"another vfox executable":                  {request{http.MethodPut, "/api/settings", `{"vfoxExecutable":"/tmp/vfox"}`}, 403, pair.CodeChangeOnComputer, nil},
 		"a method that is none":                    {request{http.MethodDelete, "/api/web", ``}, 405, pair.CodeMethodNotAllowed, nil},
 		"a route that is none":                     {request{http.MethodGet, "/api/sdks/nodejs/nope", ``}, 404, pair.CodeNoSuchEndpoint, nil},
 		"a task that is none":                      {request{http.MethodGet, "/api/tasks/999999", ``}, 404, pair.CodeNoSuchTask, nil},
@@ -383,7 +384,7 @@ func TestAPairingLinkNamesTheHostThatItWasAskedFor(t *testing.T) {
 	// A link that was made for a host works on the address of the application.
 	_, token, _ := strings.Cut("x"+strings.TrimPrefix(call(t, http.MethodGet, server.BaseURL()+"/api/token", session, "", map[string]string{"Host": "p.example"}).body, ""), "/auth/connect/")
 	token, _, _ = strings.Cut(token, `"`)
-	if status, _, _ := get(t, server.BaseURL()+"/auth/connect/"+token, ""); status != http.StatusNoContent {
+	if status, _, _ := connect(t, server.BaseURL()+"/auth/connect/"+token); status != http.StatusNoContent {
 		t.Errorf("got %d", status)
 	}
 }

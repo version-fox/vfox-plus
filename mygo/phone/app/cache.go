@@ -54,6 +54,8 @@ func load[T any](s *Service, client *remote.Client, e *entry[T], fetch func(ctx 
 	e.dirty = false
 	gen := e.gen
 	e.res.Begin()
+	s.loads++
+	e.res.load = s.loads
 	ctx := s.reqCtx
 	go func() {
 		value, err := fetch(ctx)

@@ -15,27 +15,59 @@
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// interaction is what a pressable area is doing.
+// interaction is what the pointer and the keyboard do with a pressable area, which bindings follow.
 type interaction struct {
-	hovered, pressed, focused, keyboard bool
+	el               ui.Element
+	hovered, pressed *ui.Signal[bool]
+	disabled         func() bool
+}
+
+// hovering reports whether the pointer rests on the area, which reacts to it.
+func (in *interaction) hovering() bool { return in.hovered.Get() && !in.disabled() }
+
+// pressing reports whether the area is pressed, by the pointer or by a key.
+func (in *interaction) pressing() bool { return in.pressed.Get() && !in.disabled() }
+
+// keyboard reports whether the area has the focus that the keyboard gave it, which a ring shows.
+func (in *interaction) keyboard() bool { return in.el.FocusVisible() && !in.disabled() }
+
+// layer is the opacity of the layer that tells the state of the area, drawn over it in the colour of its content: 8 % when
+// hovered, 10 % when focused with the keyboard or pressed.
+func (in *interaction) layer() float32 {
+	switch {
+	case in.pressing() || in.keyboard():
+		return 0.10
+	case in.hovering():
+		return 0.08
+	}
+	return 0
 }
 
 // pressSpec describes a pressable area to the registry and to the keyboard.
 type pressSpec struct {
-	// id identifies the area between builds, among its siblings; empty for the
-	// place in the tree.
-	id       any
-	role     Role
-	name     string
-	tooltip  string
-	selected bool
-	disabled bool
-	// onClick runs when the area is clicked, by a pointer, the keyboard or a
-	// test.
-	onClick func()
+	// id names the element for the automation of the end-to-end tests (Element.Key); empty for none.
+	id   any
+	role Role
+	// name and tooltip name the area; disabled makes it inert, selected says that it is chosen.
+	name, tooltip func() string
+	selected      func() bool
+	disabled      func() bool
+	// choice is how assistive technology reads an area that is chosen or not: a radio button or a toggle button, which it
+	// is told the state of (selected). The area reads as a button without one, whose state no desktop reads.
+	choice ui.AccessRole
+	// inert says that the area reacts to nothing for now, without being disabled: it shows no state, and a click on it
+	// does nothing, but what it holds is not disabled with it.
+	inert func() bool
+	// unavailable says that the area cannot be pressed for now, as inert does, and that assistive technology and the
+	// census are told so, as of a disabled one; what it holds is not disabled with it, and it keeps the focus.
+	unavailable func() bool
+	// onClick gives what a click on the area does, by a pointer, the keyboard or assistive technology: the latest that
+	// the spec of its component gives, as it is clicked.
+	onClick func() func()
 }
 
 // hasKey tells whether an id identifies something: nil and the empty string do
@@ -47,96 +79,144 @@ func hasKey(id any) bool {
 	return id != nil
 }
 
-// press builds the element of a pressable area: a row that takes the keyboard
-// focus and reports clicks, without a look. It reads what the pointer and the
-// keyboard do with it, tells the registry about it, and returns the node, which
-// the drawing of the area completes with its position.
-func press(c Ctx, spec pressSpec) (ui.Element, interaction, *Node) {
+// never is a condition that is never true.
+func never() bool { return false }
+
+// Discloses tells assistive technology that el shows and hides something, and whether it shows it now, as open says.
+//
+// A computer is told by the role of a disclosure: it reads no state of a plain button that is closed, and Windows none of
+// an open one either. A phone reads no such state of anything, so words says it there, as the state of el, which keeps its
+// role, as a row of a list that holds controls must. words is nil on a computer.
+func Discloses(el ui.Element, open func() bool, words func(open bool) string) ui.Element {
+	el.Expanded(open)
+	if words == nil {
+		return el.Role(ui.RoleDisclosure)
+	}
+	return el.Value(func() string { return words(open()) })
+}
+
+// press makes the element of a pressable area: a row that takes the keyboard focus and is clicked, without a look, which
+// mygo rings while the keyboard has the focus on it. It follows what the pointer and the keyboard do with it, registers it
+// for the census, and returns the entry, which the drawing of the area takes (paintPress).
+func press(k Ctx, spec pressSpec) (ui.Element, *interaction, *entry) {
+	if spec.disabled == nil {
+		spec.disabled = never
+	}
+	if spec.selected == nil {
+		spec.selected = never
+	}
+	if spec.tooltip == nil {
+		spec.tooltip = func() string { return "" }
+	}
+	if spec.inert == nil {
+		spec.inert = never
+	}
+	if spec.unavailable == nil {
+		spec.unavailable = never
+	}
+	name := func() string {
+		if n := spec.name(); n != "" {
+			return n
+		}
+		return spec.tooltip()
+	}
+	el := ui.ButtonBase()
 	if hasKey(spec.id) {
-		c.Key(spec.id)
+		el.Key(spec.id)
 	}
-	el := ui.ButtonBase(c.Context).FocusRing(false)
-	name := spec.name
-	if name == "" {
-		name = spec.tooltip
-	}
-	if name != "" {
-		el.Label(name)
-	}
-	var in interaction
-	if spec.disabled {
-		el.Disabled(true)
-	} else {
-		in.hovered, in.pressed = el.Hovered(), el.Pressed()
-		in.focused = el.Focused()
-		in.keyboard = el.FocusVisible()
-		if spec.onClick != nil {
-			el.OnClick(spec.onClick)
+	disabled, inert, unavailable := spec.disabled, spec.inert, spec.unavailable
+	off := func() bool { return disabled() || unavailable() }
+	in := &interaction{el: el, hovered: ui.NewSignal(false), pressed: ui.NewSignal(false), disabled: func() bool { return off() || inert() }}
+	// mygo takes the keyboard focus from an element as it is disabled, and does not give it back, as where a button is
+	// disabled while what it started runs: an element that has the focus keeps it while it is unavailable, ignoring what is
+	// done to it, and is disabled once the focus leaves it.
+	el.Label(name).Disabled(func() bool { return disabled() && !el.Focused() }).AccessDisabled(off).
+		OnHover(func(on bool) { in.hovered.Set(on) }).
+		OnPress(func(down bool) { in.pressed.Set(down) })
+	if spec.onClick != nil {
+		pressed := func() {
+			if ui.Untrack(inert) || ui.Untrack(off) {
+				return
+			}
+			if click := spec.onClick(); click != nil {
+				click()
+			}
+		}
+		el.OnClick(pressed)
+		if spec.choice != ui.RoleGroup {
+			// mygo leaves Enter on a toggle or a radio button to the window: it presses this area, as it presses a button.
+			el.OnKey(func(key ui.KeyEvent) bool {
+				if key.Key != ui.KeyEnter || key.Mods != 0 {
+					return false
+				}
+				pressed()
+				return true
+			})
 		}
 	}
-	node := c.Env.Reg.Add(Node{
-		Role: spec.role, Name: name, Enabled: !spec.disabled, Selected: spec.selected,
-		Tooltip: spec.tooltip, Click: spec.onClick,
+	if spec.choice != ui.RoleGroup {
+		el.Role(spec.choice).Checked(spec.selected)
+	}
+	en := k.register(el, Node{Role: spec.role, Tooltip: ui.Untrack(spec.tooltip)}, liveNode{
+		name: name, selected: spec.selected,
+		enabled: func() bool { return !off() },
 	})
-	if spec.tooltip != "" && !spec.disabled {
-		tooltip(c, el, spec.tooltip)
-	}
-	return el, in, node
-}
-
-// stateLayer is the opacity of the layer that tells the state of an area, drawn
-// over it in the colour of its content: 8 % when hovered, 10 % when focused with
-// the keyboard or pressed. It follows an effects spring.
-func stateLayer(c Ctx, el ui.Element, in interaction) float32 {
-	target := float32(0)
-	switch {
-	case in.pressed || in.keyboard:
-		target = 0.10
-	case in.hovered:
-		target = 0.08
-	}
-	return el.AnimateTo("layer", target, c.Env.Theme.Motion.FastEffects.Anim())
-}
-
-// paintPress draws the state layer of a pressable area, tells the node where
-// the area is and draws the ring that shows the keyboard focus around it.
-func paintPress(c Ctx, el ui.Element, node *Node, radii Radii, layer float32, content ui.Color, keyboard bool) {
-	ring := c.Colors().Secondary
-	el.Draw(func(p *ui.Painter, r ui.Rect) {
-		if node != nil {
-			node.Rect = r
+	tooltipOf(k, el, func() string {
+		if spec.disabled() {
+			return ""
 		}
-		if layer > 0 {
-			fillRRect(p, r, radii.fit(r.W, r.H), content.Alpha(layer))
-		}
+		return spec.tooltip()
 	})
-	if keyboard {
-		el.DrawOver(func(p *ui.Painter, r ui.Rect) { DrawFocusRing(p, r, radii, ring) })
-	}
+	return el, in, en
 }
 
-// tooltip shows a tip beside an element when the pointer rests on it, or the
-// keyboard focus comes to it: a plain tooltip of Material 3, a small label on
-// the inverse surface.
-func tooltip(c Ctx, anchor ui.Element, text string) {
-	cs := c.Colors()
-	ui.TooltipBase(c.Context, anchor, func(tip ui.Element) {
-		tip.Margin(6, 0, 6, 0).Padding(4, 8).Radius(CornerExtraSmall).Background(cs.InverseSurface)
-		tip.Children(func() {
-			c.Env.Reg.SetModal(true)
-			defer c.Env.Reg.SetModal(false)
-			defer c.Env.Reg.EnterScope("tooltip")()
-			// A tooltip is the name of the button that it is of, and goes on as many lines as it needs in its 240 dp: it was held to two,
-			// and a name of 200 % in a text that is wider by two fifths wants three ("More ways to install this version").
-			Label(c, text, Type(BodySmall), cs.InverseOnSurface).MaxWidth(240)
-		})
+// paintPress draws the state layer of a pressable area of corners radii, in the colour of its content, under what it
+// holds, and has the area tell the census where it is. The layer follows an effects spring.
+func paintPress(k Ctx, el ui.Element, en *entry, in *interaction, radii func() Radii, content func() s.Color) {
+	layer := k.Animate(in.layer, FastEffects)
+	paints(k, el, en, func(p *ui.Painter, r ui.Rect) {
+		if l := layer.Peek(); l > 0 {
+			fillRRect(p, r, ui.Untrack(radii).fit(r.W, r.H), ui.Untrack(content).Alpha(l))
+		}
+	}, nil)
+	// The layer is drawn, not styled: what it reads paints the area again.
+	ui.Effect(func() {
+		layer.Get()
+		radii()
+		content()
+		el.Repaint()
 	})
+}
+
+// radiiAttr is the attribute of the corners that radii gives, which follows it.
+func radiiAttr(radii func() Radii) s.Attr {
+	return s.Dynamic(func() s.Attr { return radii().Attr() })
+}
+
+// tooltipOf shows a tip beside an element when the pointer rests on it, or the keyboard focus comes to it, while text gives
+// one: a plain tooltip of Material 3, a small label on the inverse surface. The tip describes the element to assistive
+// technology.
+func tooltipOf(k Ctx, anchor ui.Element, text func() string) {
+	ui.TooltipBase(anchor, text, func(tip ui.Element) {
+		tip.Style(s.Margin(6, 0, 6, 0), s.Padding(4, 8), s.Radius(CornerExtraSmall), k.Background(scheme.InverseSurface))
+		tipView(k, tip, text)
+	})
+}
+
+// tipView is what a tooltip shows: its text, which goes on as many lines as it needs in its 240 dp. It was held to two,
+// and a name of 200 % in a text that is wider by two fifths wants three ("More ways to install this version").
+func tipView(k Ctx, tip ui.Element, text func() string) {
+	// A tooltip is what the census of its screen reads, over what it covers.
+	paints(k, tip, k.scope(tip, scopeOf{name: "tooltip", modal: true}), nil, nil)
+	Label(k, text, Type(BodySmall), scheme.InverseOnSurface).Style(s.MaxWidth(240))
 }
 
 // Tip shows a tip beside an element when the pointer rests on it, and names the
-// element for assistive technology, which also reads the tip.
-func Tip(c Ctx, anchor ui.Element, text string) ui.Element {
-	anchor.Label(text)
-	tooltip(c, anchor, text)
+// element for assistive technology, which also reads the tip. The text is a string, or a function, signal or memo of one,
+// which the tip and the name follow, as a text in the language of the window does.
+func Tip[T Text](k Ctx, anchor ui.Element, text T) ui.Element {
+	said := textOf(text)
+	anchor.Label(said)
+	tooltipOf(k, anchor, said)
 	return anchor
 }

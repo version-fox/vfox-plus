@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	mui "github.com/egoist/mygo/ui"
+
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -75,7 +77,7 @@ func TestTheConveyorShowsEachStage(t *testing.T) {
 			dark  bool
 		}{{"wide", 1000, false}, {"narrow", 380, true}} {
 			spec := conveyorSpec(stage.pipeline)
-			d := draw(t, window.width, 300, window.dark, false, func(k kit.Ctx) { picture.Activity(k, spec) })
+			d := draw(t, float32(window.width), 300, window.dark, false, func(k kit.Ctx) { picture.Activity(k, spec) })
 			d.advance(2 * time.Second)
 			d.picture("conveyor-" + stage.name + "-" + window.name)
 		}
@@ -86,10 +88,13 @@ func TestTheConveyorShowsEachStage(t *testing.T) {
 // as it is.
 func TestTheConveyorMovesToTheNextStageAndRests(t *testing.T) {
 	current := parcel("running", vfox.StageDownloading, 0.42)
-	pipeline := scene.Pipeline{Current: &current}
-	d := draw(t, 900, 300, false, false, func(k kit.Ctx) { picture.Activity(k, conveyorSpec(pipeline)) })
+	pipeline := mui.NewSignalFunc(scene.Pipeline{Current: &current}, nil)
+	d := draw(t, 900, 300, false, false, func(k kit.Ctx) {
+		picture.Activity(k, func() picture.ActivitySpec { return conveyorSpec(pipeline.Get()) })
+	})
 	d.advance(time.Second)
-	current = parcel("running", vfox.StageUnpacking, 1)
+	unpacking := parcel("running", vfox.StageUnpacking, 1)
+	pipeline.Set(scene.Pipeline{Current: &unpacking})
 	d.tester.Frame()
 	d.advance(300 * time.Millisecond)
 	moving := d.picture("conveyor-moving")
@@ -97,7 +102,7 @@ func TestTheConveyorMovesToTheNextStageAndRests(t *testing.T) {
 	if differs(moving, d.picture("conveyor-moved")) == 0 {
 		t.Error("the parcel does not travel")
 	}
-	pipeline = scene.Pipeline{Ended: []scene.Parcel{parcel("succeeded", vfox.StageInstalled, 1)}}
+	pipeline.Set(scene.Pipeline{Ended: []scene.Parcel{parcel("succeeded", vfox.StageInstalled, 1)}})
 	d.tester.Frame()
 	d.advance(400 * time.Millisecond)
 	d.picture("conveyor-landing")

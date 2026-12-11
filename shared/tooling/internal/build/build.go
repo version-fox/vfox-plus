@@ -27,6 +27,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/prepare"
 )
 
 // config holds the parsed command line.
@@ -54,7 +56,7 @@ func Run(args []string) error {
 	if err != nil {
 		return err
 	}
-	root, err := resolveRoot(cfg.root)
+	root, err := prepare.ResolveRoot(cfg.root)
 	if err != nil {
 		return err
 	}
@@ -164,83 +166,6 @@ func resolveOutput(output string) (string, error) {
 		return "", fmt.Errorf("resolve output %s: %w", output, err)
 	}
 	return abs, nil
-}
-
-// resolveRoot returns the mygo module directory: flagRoot when given,
-// otherwise located by walking up from the current directory, the vfxtool
-// executable, or the source tree (see locateMygoRoot).
-func resolveRoot(flagRoot string) (string, error) {
-	if flagRoot != "" {
-		abs, err := filepath.Abs(flagRoot)
-		if err != nil {
-			return "", fmt.Errorf("resolve --root %s: %w", flagRoot, err)
-		}
-		if !isMygoRoot(abs) {
-			return "", fmt.Errorf("--root %s holds no mygo module (no go.mod)", abs)
-		}
-		return abs, nil
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("get working directory: %w", err)
-	}
-	if root, ok := locateMygoRoot(cwd); ok {
-		return root, nil
-	}
-	if exe, err := os.Executable(); err == nil {
-		if root, ok := locateMygoRoot(filepath.Dir(exe)); ok {
-			return root, nil
-		}
-	}
-	if _, file, _, ok := runtime.Caller(0); ok {
-		// This source file lives at shared/tooling/internal/build, so the
-		// repository root is three levels up and mygo is below it.
-		candidate := filepath.Join(filepath.Dir(file), "..", "..", "..", "..", "mygo")
-		if abs, err := filepath.Abs(candidate); err == nil && isMygoRoot(abs) {
-			return abs, nil
-		}
-	}
-	return "", errors.New("cannot locate mygo module (no mygo/go.mod above the working directory): pass --root DIR")
-}
-
-// locateMygoRoot walks start and its parents, returning the first directory
-// that is a mygo module root: either the directory itself holds go.mod for
-// the mygo module, or its mygo child does (a repository checkout).
-func locateMygoRoot(start string) (string, bool) {
-	dir, err := filepath.Abs(start)
-	if err != nil {
-		return "", false
-	}
-	for {
-		if isMygoRoot(dir) {
-			return dir, true
-		}
-		if isMygoRoot(filepath.Join(dir, "mygo")) {
-			return filepath.Join(dir, "mygo"), true
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", false
-		}
-		dir = parent
-	}
-}
-
-// isMygoRoot reports whether dir is the mygo module root: it holds a go.mod
-// that declares the mygo module.
-func isMygoRoot(dir string) bool {
-	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-	if err != nil {
-		return false
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "module") {
-			fields := strings.Fields(line)
-			return len(fields) == 2 && fields[1] == "github.com/version-fox/vfox-plus/mygo"
-		}
-	}
-	return false
 }
 
 // withEnv returns env with key=value set, replacing any existing key= entry.

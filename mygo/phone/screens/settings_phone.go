@@ -17,10 +17,10 @@ package screens
 import (
 	"context"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
-	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -30,28 +30,34 @@ import (
 // pairing succeeds.
 func (r *Root) phoneGroup(k kit.Ctx) {
 	cs := k.Colors()
-	address := r.service.Status().Server.Base
-	if address == "" {
-		address = i18n.Text("empty")
+	address := func() string {
+		if address := r.status.Get().Server.Base; address != "" {
+			return address
+		}
+		return emptyValue
 	}
-	ui.Column(k.Context).Gap(2).Children(func() {
-		kit.GroupHeader(k, i18n.Text("phone"), nil)
-		kit.ListGroup(k,
-			kit.ListItemSpec{
-				ID: "connected", Name: i18n.Text("phoneLead"), Leading: settingsLeading(k, "envLocal"), Title: i18n.Text("phoneLead"),
-				SubtitleWidget: func(ui.Color) {
-					kit.Label(k, address, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
+	ui.Column().Style(s.Gap(2)).Children(func() {
+		kit.GroupHeader(k, msg("phoneThisPhone"), nil)
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			return []kit.ListItemSpec{
+				{
+					ID: "connected", Name: tr("phoneLead"), Leading: settingsLeading(k, "envLocal"), Title: tr("phoneLead"),
+					SubtitleWidget: func(func() kit.Color) {
+						kit.Label(k, address, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
+					},
+					Trailing: func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{ID: "disconnect", Kind: kit.TonalButton, Label: tr("phoneOut"), OnClick: r.phoneDisconnectDialog}
+						})
+					},
 				},
-				Trailing: func() {
-					kit.Button(k, kit.ButtonSpec{ID: "disconnect", Kind: kit.TonalButton, Label: i18n.Text("phoneOut"), OnClick: r.phoneDisconnectDialog})
+				{
+					ID: "pairNew", Leading: settingsLeading(k, "link"), Title: tr("phonePair"),
+					Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) },
+					OnClick:  func() { r.app.Push(app.Page{Kind: app.PagePair}) },
 				},
-			},
-			kit.ListItemSpec{
-				ID: "pairNew", Leading: settingsLeading(k, "link"), Title: i18n.Text("phonePair"),
-				Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) },
-				OnClick:  func() { r.app.Push(app.Page{Kind: app.PagePair}) },
-			},
-		)
+			}
+		})
 	})
 }
 
@@ -62,24 +68,30 @@ func (r *Root) phoneDisconnectDialog() {
 		return kit.DialogSpec{
 			Icon:      "quit",
 			IconError: true,
-			Title:     i18n.Text("phoneOutTitle"),
+			TitleFunc: msg("phoneOutTitle"),
 			Content: func() {
-				kit.Label(c, i18n.Text("phoneOutBody"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant)
+				kit.Label(c, msg("phoneOutBody"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant)
 			},
 			Actions: []func(){
 				func() {
-					kit.Button(c, kit.ButtonSpec{ID: "cancelDisconnect", Kind: kit.TextButton, Label: i18n.Text("cancel"), OnClick: close})
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "cancelDisconnect", Kind: kit.TextButton, Label: tr("actionCancel"), OnClick: close}
+					})
 				},
 				func() {
-					kit.Button(c, kit.ButtonSpec{
-						ID:     "confirmDisconnect",
-						Kind:   kit.FilledButton,
-						Danger: true,
-						Label:  i18n.Text("phoneOut"),
-						OnClick: func() {
-							close()
-							r.Do(func(context.Context) error { return r.service.Disconnect() }, "")
-						},
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID:     "confirmDisconnect",
+							Kind:   kit.FilledButton,
+							Danger: true,
+							Label:  tr("phoneOut"),
+							OnClick: func() {
+								close()
+								// The link that the field holds was of the computer that is forgotten.
+								r.linkText.Set("")
+								r.Do(func(context.Context) error { return r.service.Disconnect() }, "")
+							},
+						}
 					})
 				},
 			},

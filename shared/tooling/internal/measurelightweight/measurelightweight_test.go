@@ -25,18 +25,6 @@ import (
 	"time"
 )
 
-func TestSessionCookieValue(t *testing.T) {
-	value, ok := sessionCookieValue("vfox-plus-session=abc123; Path=/; Secure; HttpOnly; SameSite=Lax")
-	if !ok || value != "abc123" {
-		t.Fatalf("got %q, %v", value, ok)
-	}
-	for _, header := range []string{"", "other=1", "vfox-plus-session=", "vfox-plus-session"} {
-		if _, ok := sessionCookieValue(header); ok {
-			t.Fatalf("got a cookie from %q", header)
-		}
-	}
-}
-
 func TestMeasureUsage(t *testing.T) {
 	if err := Run([]string{}); err == nil || !strings.Contains(err.Error(), "Usage:") {
 		t.Fatalf("got %v", err)
@@ -122,7 +110,8 @@ func TestTheLinkIsNotWaitedForWhenTheApplicationIsGoneOrTooSlow(t *testing.T) {
 // The link pairs with no content: the session is in the answer.
 func TestPairingTakesTheSessionFromTheAnswerToTheLink(t *testing.T) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/auth/connect/abc", func(w http.ResponseWriter, r *http.Request) {
+	// Only a POST pairs, as at the application.
+	mux.HandleFunc("POST /auth/connect/abc", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "vfox-plus-session", Value: "s1", Path: "/", Secure: true, HttpOnly: true})
 		w.WriteHeader(http.StatusNoContent)
 	})

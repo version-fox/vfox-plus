@@ -22,38 +22,10 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/pair"
 )
-
-// The certificate that the gateway serves with is the one that the person puts in its directory, a pair of
-// PEM files with these names (for a certificate of an authority, which browsers trust), or else one that the
-// gateway makes for itself, which browsers ask to be trusted and whose fingerprint it prints.
-const (
-	ownCertFile = "cert.pem"
-	ownKeyFile  = "key.pem"
-)
-
-// certificate returns the certificate and key to serve with, and the fingerprint of the certificate.
-func certificate(dir string) (certFile, keyFile, fingerprint string, err error) {
-	own, ownKey := filepath.Join(dir, ownCertFile), filepath.Join(dir, ownKeyFile)
-	_, certErr := os.Stat(own)
-	_, keyErr := os.Stat(ownKey)
-	switch {
-	case certErr == nil && keyErr == nil:
-		if _, err := tls.LoadX509KeyPair(own, ownKey); err != nil {
-			return "", "", "", fmt.Errorf("the certificate in %s cannot be used: %w", dir, err)
-		}
-		fingerprint, err := pair.CertFingerprint(own)
-		return own, ownKey, fingerprint, err
-	case certErr == nil || keyErr == nil:
-		return "", "", "", fmt.Errorf("%s and %s go together: %s has only one of them", ownCertFile, ownKeyFile, dir)
-	}
-	return pair.EnsureServerCert(dir, pair.LocalAddresses())
-}
 
 // shutdownGrace is how long the gateway lets the requests that are on their way finish when it ends. The
 // events of the web interface never do: a browser with the interface open holds one, and `docker stop`
@@ -63,14 +35,15 @@ const shutdownGrace = time.Second
 
 // Serve serves the gateway on listener, over HTTPS, until ctx is done. It keeps the session at the instance
 // renewed, and says on out how to pair a browser with it: the one-time link, and the fingerprint of the
-// certificate to compare with the one that the browser shows.
+// certificate to compare with the one that the browser shows. A certificate of the person that changes in the
+// directory is served from the next connection on (see servedCertificate).
 func (g *Gateway) Serve(ctx context.Context, listener net.Listener, out io.Writer) error {
-	certFile, keyFile, fingerprint, err := certificate(g.options.Dir)
+	served, err := certificate(g.options.Dir)
 	if err != nil {
 		return err
 	}
-	g.fingerprint = fingerprint
-	g.announce(out, listener, fingerprint)
+	g.served = served
+	g.announce(out, listener, served.Fingerprint())
 
 	go g.keepPaired(ctx)
 
@@ -80,12 +53,12 @@ func (g *Gateway) Serve(ctx context.Context, listener net.Listener, out io.Write
 	}
 	server := &http.Server{
 		Handler:           g.Handler(),
-		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: served.get},
 		ReadHeaderTimeout: pair.ReadHeaderTimeout,
 		IdleTimeout:       idle,
 	}
 	ended := make(chan error, 1)
-	go func() { ended <- server.ServeTLS(listener, certFile, keyFile) }()
+	go func() { ended <- server.ServeTLS(listener, "", "") }()
 	select {
 	case err := <-ended:
 		return err

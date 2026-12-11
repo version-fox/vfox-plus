@@ -15,6 +15,7 @@
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,7 +26,7 @@ const (
 
 // ChipSpec describes a filter chip.
 type ChipSpec struct {
-	// ID identifies the chip among its siblings between builds.
+	// ID names the chip for the automation of the end-to-end tests (Element.Key), as it is made.
 	ID string
 	// Label is the text of the chip.
 	Label string
@@ -37,49 +38,77 @@ type ChipSpec struct {
 	Disabled bool
 }
 
+// ChipValue is what FilterChip takes: a ChipSpec, which it reads once, or a function giving one, which it follows.
+type ChipValue interface {
+	ChipSpec | func() ChipSpec
+}
+
 // FilterChip is a Material 3 filter chip: an 8 dp pill with an outline while
 // the filter is off, and a secondary container with a check mark while it is on
 // (docs/en/dev/design-system.md#components). It morphs with a spatial spring: the
 // corners grow to the full height when the filter comes on and pinch to 4 dp
 // while the chip is pressed, and the check mark slides in by widening the chip.
-func FilterChip(c Ctx, s ChipSpec) ui.Element {
-	cs := c.Colors()
-	el, in, node := press(c, pressSpec{
-		id: s.ID, role: RoleButton, name: s.Label, selected: s.Selected, disabled: s.Disabled, onClick: s.OnClick,
+func FilterChip[C ChipValue](k Ctx, spec C) ui.Element {
+	c := follow[ChipSpec](spec)
+	env := k.Env
+	cs := k.Colors()
+	el, in, en := press(k, pressSpec{
+		id: peek(c).ID, role: RoleButton,
+		name:     func() string { return c().Label },
+		selected: func() bool { return c().Selected },
+		choice:   ui.RoleToggleButton,
+		disabled: func() bool { return c().Disabled },
+		onClick:  func() func() { return peek(c).OnClick },
 	})
-	node.Choice = true
-	el.Checked(s.Selected) // A toggle button, as screen readers say it.
-	motion := c.Env.Theme.Motion.FastSpatial.Anim()
-	selection := el.AnimateTo("selection", Flag(s.Selected), motion)
-	pressed := el.AnimateTo("shape", Flag(in.pressed), motion)
+	if en != nil {
+		en.node.Choice = true
+	}
+	selection := k.Animate(func() float32 { return Flag(c().Selected) }, FastSpatial)
+	pressed := k.Animate(func() float32 { return Flag(in.pressing()) }, FastSpatial)
 	const full = chipHeight / 2
-	radius := min(max(Lerp(Lerp(CornerSmall, full, selection), CornerExtraSmall, pressed), 0), full)
-	content := cs.OnSurfaceVariant.Mix(cs.OnSecondaryContainer, selection)
-	border := cs.OutlineVariant.Alpha(1 - selection)
-	if s.Disabled {
-		content, border = cs.OnSurface.Alpha(0.38), cs.OnSurface.Alpha(0.12)
+	radius := func() float32 {
+		return min(max(Lerp(Lerp(CornerSmall, full, selection.Get()), CornerExtraSmall, pressed.Get()), 0), full)
+	}
+	content := func() s.Color {
+		t := env.theme.Get()
+		if c().Disabled {
+			return cs.OnSurface.Alpha(0.38).In(t)
+		}
+		return cs.OnSurfaceVariant.In(t).Mix(cs.OnSecondaryContainer.In(t), selection.Get())
+	}
+	border := func() s.Color {
+		t := env.theme.Get()
+		if c().Disabled {
+			return cs.OnSurface.Alpha(0.12).In(t)
+		}
+		return cs.OutlineVariant.Alpha(1 - selection.Get()).In(t)
 	}
 	// A label that does not fit goes on as many lines as it needs, where the chip is as high as they are, and not cut by an
 	// ellipsis: the label is the name of a choice. A line of it is 32 dp high, with the border that is 1 dp at each side.
-	el.Shrink(1).MinWidth(0).MinHeight(chipHeight).PaddingX(12).PaddingY((chipHeight-Type(LabelLarge).Line-2)/2).Radius(radius).TextColor(content).
-		Background(cs.SecondaryContainer.Alpha(selection)).Border(1, border)
-	paintPress(c, el, node, Uniform(radius), stateLayer(c, el, in), content, in.keyboard)
+	el.Style(s.Shrink(1), s.MinWidth(0), s.MinHeight(chipHeight), s.PaddingX(12), s.PaddingY((chipHeight-Type(LabelLarge).Line-2)/2),
+		s.Radius(radius), s.TextColor(content),
+		s.Background(func() s.Color { return cs.SecondaryContainer.Alpha(selection.Get()).In(env.theme.Get()) }),
+		s.BorderWidth(1), s.BorderColor(border))
+	paintPress(k, el, en, in, func() Radii { return Uniform(radius()) }, content)
+	ink := func() Color { return Fixed(content()) }
 	return el.Children(func() {
 		// The check mark and the space after it have no width while the filter is
 		// off. The row grows to its width on the spring that morphs the chip where
 		// the desktop has transitions (Theme.Transitions); otherwise it has it at once.
-		check := ui.Row(c.Key("check")).ClipX()
-		if c.Env.Theme.Transitions {
-			check = check.Transition(ui.ElementTransition{Size: true, Animation: &motion})
-		}
-		if !s.Selected {
-			check.Width(0)
-		}
-		if s.Selected || check.Transitioning() {
-			check.Children(func() {
-				Icon(c, "check", chipIcon, content, 0).Margin(0, 8, 0, 0)
+		ui.Row().Key("check").Style(s.Overflow(s.ClipX)).Children(func() {
+			ui.Show(func() bool { return c().Selected }, func() {
+				check := ui.Row()
+				if env.theme.Peek().Transitions {
+					check.Style(s.Dynamic(func() s.Attr {
+						return s.Of(s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)),
+							transition(env.theme.Get(), FastSpatial, ui.Transition{Size: true}))
+					}))
+				}
+				check.Children(func() {
+					Icon(k, "check", chipIcon, ink, 0).Style(s.Margin(0, 8, 0, 0))
+				})
 			})
-		}
-		Label(c, s.Label, Type(LabelLarge), content, Breakable()).Shrink(1)
+		})
+		Label(k, func() string { return c().Label }, Type(LabelLarge), ink, Breakable()).Style(s.Shrink(1))
 	})
 }

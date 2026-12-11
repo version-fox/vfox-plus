@@ -21,10 +21,13 @@
 # the tray against a stand-in for the host of the tray icons on Linux, against
 # the GNOME Shell of Ubuntu in a container, and against the taskbar on Windows),
 # the Docker image of the gateway (built, and run against the application as the
-# people who use it run it, and built on an ARM machine: it is not published), the Linux packages and the
+# people who use it run it, and built on an ARM machine: it is not published), the web interface in a headless Chrome
+# against the application and the gateway (its flows, and the census of its pages held to the budgets of the design
+# system), the Linux packages and the
 # Windows MSIX bundle, and the census of the screens of the desktop in the text
 # engine of each platform (Linux, Windows on x64 and on ARM, macOS).
-# shared/tooling/internal/runtask runs the same steps locally; keep them in sync.
+# shared/tooling/internal/runtask runs the same steps locally, in the sandbox, and a test of it
+# (TestTheTasksRunWhatTheJobsOfCIRun) fails when the jobs and the tasks run different commands.
 #
 # The jobs run at once, and a job waits for another only for what that one makes: the jobs that run the application on Windows and
 # install its package there, for the builds of the job windows-builds, which takes a few minutes. A run takes as long as the longest
@@ -32,7 +35,7 @@
 # much as their length: the census of the screens, which is most of them, is taken in full by a push to main, by the run of every
 # night and by a run started by hand, and by a pull request that changes what draws the screens of the desktop in a reduced set
 # (the job changes says which). The census of the screens of Linux is the job screens, which every run takes.
-# The tool versions are in mygo/versions.env.
+# The tool versions are in mygo/versions.env, and the version of Go is the go line of mygo/go.mod.
 name: mygo
 
 on:
@@ -62,19 +65,21 @@ permissions:
   contents: read
 
 concurrency:
-  # The run of the night is one of its own: it does not end the run of a push to main, and a push does not end it.
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  # The run of the night and a run started by hand are ones of their own: they do not end the run of a push to main, which the
+  # release asks to have passed, and a push does not end them.
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:
   # Packages needed to build and run mygo applications on Linux: nothing to
   # build with (mygo needs no C compiler, and only the race detector of the tests
-  # needs one), and GTK 3 to run, which mygo loads when it starts. The icon in the
-  # tray needs no library: the application speaks to the panel of the desktop over
-  # the session bus.
+  # needs one), and GTK 4 to run, which mygo loads when it starts. Nothing for a
+  # GPU (no driver of Vulkan): the runners have none, and mygo draws on the
+  # processor there and has GTK draw with Cairo. The icon in the tray needs no
+  # library: the application speaks to the panel of the desktop over the session bus.
   # Fontconfig and the fonts are what the interface looks up.
   LINUX_PACKAGES: >-
-    build-essential libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk
+    build-essential libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk
     xvfb xauth dbus-x11 lintian desktop-file-utils
 
 jobs:
@@ -87,35 +92,29 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Read the pinned versions
         run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Install the Linux packages
         uses: ./.github/actions/install-linux-packages
         with:
           packages: ${{ env.LINUX_PACKAGES }}
       - name: Install golangci-lint
+        # The archive of its release, through the API of GitHub (gh), checked against the checksum of mygo/versions.env.
         env:
-          # Raises the API rate limit of the fallback in the script.
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64"
-          shared/scripts/download-release-asset.sh \
-            golangci/golangci-lint "v$GOLANGCI_LINT_VERSION" "$archive.tar.gz" \
-            "$RUNNER_TEMP/$archive.tar.gz" "$GOLANGCI_LINT_SHA256"
+          gh release download "v$GOLANGCI_LINT_VERSION" --repo golangci/golangci-lint --pattern "$archive.tar.gz" --dir "$RUNNER_TEMP"
+          echo "$GOLANGCI_LINT_SHA256  $RUNNER_TEMP/$archive.tar.gz" | sha256sum --check --strict -
           tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Where vfxtool prepare keeps the npm package that the icons come from.
-          path: ~/.cache/vfox-plus/icons
-          key: icons-${{ hashFiles('shared/icons.json') }}
-      - name: Build vfxtool
-        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -133,8 +132,8 @@ jobs:
       - name: The built page is committed
         run: git diff --exit-code -- mygo/gateway/webapp.html
       - name: Prepare the embedded assets
-        # The icons, the translations and the licenses of the Go modules.
-        run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
+        # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below.
+        uses: ./.github/actions/prepare-assets
       - name: Verify the modules
         working-directory: mygo
         run: go mod verify
@@ -149,6 +148,14 @@ jobs:
       - name: Vet
         working-directory: mygo
         run: go vet ./...
+      - name: Check the native interface with mygo vet
+        # A view of mygo 1.0 runs once, and follows the signals that its bindings read: a signal read in the body of a
+        # view, an element made in a handler or a signal written in a binding compiles, and goes wrong as the person
+        # uses the window. mygo vet finds those in every package of the module ("Checking with mygo vet" in mygo's
+        # guide to 1.0). The CLI is a tool of the module (the tool directive of mygo/go.mod), so it is the mygo that
+        # the application is built with.
+        working-directory: mygo
+        run: go tool mygo vet
 
   unit:
     name: Test with the race detector
@@ -162,26 +169,19 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Read the pinned versions
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Install the Linux packages
         uses: ./.github/actions/install-linux-packages
         with:
           packages: ${{ env.LINUX_PACKAGES }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Where vfxtool prepare keeps the npm package that the icons come from.
-          path: ~/.cache/vfox-plus/icons
-          key: icons-${{ hashFiles('shared/icons.json') }}
-      - name: Build vfxtool
-        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
       - name: Prepare the embedded assets
-        # The icons, the translations and the licenses of the Go modules.
-        run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
+        # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below.
+        uses: ./.github/actions/prepare-assets
       - name: Test
         # The race detector needs cgo; the application is built without it. The run has half an hour, as the plain one has: on the
         # runners, the tests of the package of the screens ran past the default of ten minutes with the race detector (the run at
@@ -189,7 +189,7 @@ jobs:
         working-directory: mygo
         run: |
           ../shared/scripts/test-mygo.sh
-          "$RUNNER_TEMP/vfxtool" coverage coverage.out 85
+          "$RUNNER_TEMP/vfxtool" coverage coverage.out
 
   build:
     name: Test end to end and package
@@ -199,26 +199,21 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Read the pinned versions
         run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Install the Linux packages
         uses: ./.github/actions/install-linux-packages
         with:
           packages: ${{ env.LINUX_PACKAGES }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Where vfxtool prepare keeps the npm package that the icons come from.
-          path: ~/.cache/vfox-plus/icons
-          key: icons-${{ hashFiles('shared/icons.json') }}
-      - name: Build vfxtool
-        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
       - name: Prepare the embedded assets
-        # The icons, the translations and the licenses of the Go modules.
-        run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
+        # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below.
+        uses: ./.github/actions/prepare-assets
       - name: Build the release
         run: '"$RUNNER_TEMP/vfxtool" build --root mygo mygo/build/vfox-plus'
       - name: Install vfox
@@ -226,9 +221,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="vfox_${VFOX_VERSION}_linux_x86_64"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" \
-            "$RUNNER_TEMP/$archive.tar.gz" "$VFOX_SHA256"
+          gh release download "v$VFOX_VERSION" --repo version-fox/vfox --pattern "$archive.tar.gz" --dir "$RUNNER_TEMP"
+          echo "$VFOX_SHA256  $RUNNER_TEMP/$archive.tar.gz" | sha256sum --check --strict -
           tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
           echo "VFOX_PLUS_E2E_VFOX=$RUNNER_TEMP/$archive/vfox" >> "$GITHUB_ENV"
       - name: Test with development containers
@@ -285,11 +279,12 @@ jobs:
             ubuntu:26.04 /vfxtool runtask install-test
       - name: Build the snap package
         # The classic snap of the release, packed from this .deb as the release job packs it (see
-        # snap/snapcraft.yaml), with Snapcraft 9 on this runner (--destructive-mode, see the release
-        # job). It is built for every change, so that its base and its parts are tested before a
-        # release; nothing publishes it.
+        # snap/snapcraft.yaml), with the Snapcraft of mygo/versions.env on this runner, by its revision
+        # (--destructive-mode, see the release job). It is built for every change, so that its base and its
+        # parts are tested before a release; nothing publishes it.
         run: |
-          sudo snap install --channel=9.x/stable --classic snapcraft
+          sudo snap install --classic --revision="$SNAPCRAFT_REVISION" snapcraft
+          snap list snapcraft
           cp dist/vfox-plus_*_amd64.deb snap/vfox-plus.deb
           sudo /snap/bin/snapcraft pack --destructive-mode
       - name: Install the snap and start it
@@ -338,22 +333,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Read the pinned versions
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Where vfxtool prepare keeps the npm package that the icons come from.
-          path: ~/.cache/vfox-plus/icons
-          key: icons-${{ hashFiles('shared/icons.json') }}
-      - name: Build vfxtool
-        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
       - name: Prepare the embedded assets
-        # The icons, the translations and the licenses of the Go modules.
-        run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
+        # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below.
+        uses: ./.github/actions/prepare-assets
       - name: Cross-compile the Windows executables
         # mygo needs no C compiler, so the Windows builds run on Linux.
         run: |
@@ -393,6 +381,23 @@ jobs:
         run: |
           ls -la dist-windows dist-windows/stage-x64 dist-windows/stage-arm64
           "$RUNNER_TEMP/vfxtool" validate-msix --self-sign dist-windows
+      - name: Install osslsigncode
+        # For the test below. The osslsigncode that vfxtool sign-msix downloads is a program for Windows, and this runner has none.
+        uses: ./.github/actions/install-linux-packages
+        with:
+          packages: osslsigncode
+      - name: Sign the packages with a real osslsigncode
+        # TestSignWithOsslsigncode signs packages that vfxtool built and reads every entry of what comes out to its end: the guard
+        # against the corrupt [Content_Types].xml entry and the ZIP64 rules of docs/en/dev/packaging-windows.md, which only a real
+        # osslsigncode can fail. It is skipped where there is none, and a skipped test passes, so this step wants the line that says
+        # that it passed. It runs with the osslsigncode of Ubuntu; the pinned one is a Windows program, and the job validate-windows
+        # signs with that one and installs the result (vfxtool install-check --signed).
+        run: |
+          set -o pipefail
+          osslsigncode --version
+          VFXTOOL_TEST_OSSLSIGNCODE="$(command -v osslsigncode)" go -C shared/tooling test -count=1 -v \
+            -run '^TestSignWithOsslsigncode$' ./internal/signmsix | tee "$RUNNER_TEMP/sign-with-osslsigncode.log"
+          grep -q '^--- PASS: TestSignWithOsslsigncode ' "$RUNNER_TEMP/sign-with-osslsigncode.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vfox-plus-windows
@@ -415,26 +420,19 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Read the pinned versions
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Install the Linux packages
         uses: ./.github/actions/install-linux-packages
         with:
           packages: ${{ env.LINUX_PACKAGES }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Where vfxtool prepare keeps the npm package that the icons come from.
-          path: ~/.cache/vfox-plus/icons
-          key: icons-${{ hashFiles('shared/icons.json') }}
-      - name: Build vfxtool
-        run: go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
       - name: Prepare the embedded assets
-        # The icons, the translations and the licenses of the Go modules.
-        run: '"$RUNNER_TEMP/vfxtool" prepare --root mygo'
+        # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below.
+        uses: ./.github/actions/prepare-assets
       - name: Take the census of the screens
         # The census of the screens of the desktop, which the race run of the job unit takes in the windows where the least holds
         # only, since the detector makes drawing three times slower and the census does not need it. It takes the screens in the
@@ -459,12 +457,14 @@ jobs:
     needs: [windows-builds]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Read the pinned versions
         shell: bash
         run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Download vfox and the root file system of Alpine
         shell: bash
@@ -473,14 +473,12 @@ jobs:
         run: |
           temp="$(cygpath -u "$RUNNER_TEMP")"
           archive="vfox_${VFOX_VERSION}_linux_x86_64"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" "$temp/$archive.tar.gz" "$VFOX_SHA256"
+          # And vfox of Windows, which the test of the installed package installs.
+          windows="vfox_${VFOX_VERSION}_windows_x86_64.zip"
+          gh release download "v$VFOX_VERSION" --repo version-fox/vfox --pattern "$archive.tar.gz" --pattern "$windows" --dir "$RUNNER_TEMP"
+          printf '%s  %s\n' "$VFOX_SHA256" "$temp/$archive.tar.gz" "$VFOX_WINDOWS_SHA256" "$temp/$windows" | sha256sum --check --strict -
           mkdir -p "$temp/vfox"
           tar -xzf "$temp/$archive.tar.gz" -C "$temp/vfox" --strip-components 1 "$archive/vfox"
-          # vfox of Windows, which the test of the installed package installs.
-          windows="vfox_${VFOX_VERSION}_windows_x86_64.zip"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$windows" "$temp/$windows" "$VFOX_WINDOWS_SHA256"
           curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 600 \
             --output "$temp/alpine.tar.gz" \
             "https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VERSION%.*}/releases/x86_64/alpine-minirootfs-$ALPINE_VERSION-x86_64.tar.gz"
@@ -647,11 +645,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Read the pinned versions
         run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Install the OpenSSH server and the shells
         uses: ./.github/actions/install-linux-packages
@@ -662,9 +662,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="vfox_${VFOX_VERSION}_linux_x86_64"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" \
-            "$RUNNER_TEMP/$archive.tar.gz" "$VFOX_SHA256"
+          gh release download "v$VFOX_VERSION" --repo version-fox/vfox --pattern "$archive.tar.gz" --dir "$RUNNER_TEMP"
+          echo "$VFOX_SHA256  $RUNNER_TEMP/$archive.tar.gz" | sha256sum --check --strict -
           tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
           sudo install -m 755 "$RUNNER_TEMP/$archive/vfox" /usr/local/bin/vfox
       - name: Make the users and start an SSH server on localhost
@@ -746,7 +745,8 @@ jobs:
     # which the application runs on a computer without the OpenSSH client of Windows, on one runner with the OpenSSH 8.1
     # of older computers of Windows, and the tests of the processes and the settings that only Windows has run as well. On Linux the job of the unit tests runs the sign-ins, with the race
     # detector. Of Windows and of macOS the newest and the oldest that GitHub has, and the other architecture of each, as
-    # in the census. Forks do not run CI.
+    # in the census. The tests of the lock of the tasks run on each of them as well: the lock is another system call on
+    # each (flock(2), LockFileEx), and the job of the unit tests runs on Linux only. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     strategy:
       fail-fast: false
@@ -756,12 +756,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Read the pinned versions
         shell: bash
         run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Show the OpenSSH client
         shell: bash
@@ -793,18 +795,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VFOX_PLUS_TEST_SSH_CLIENT: ${{ runner.temp }}\openssh\OpenSSH-Win64\ssh.exe
         run: |
-          shared/scripts/download-release-asset.sh \
-            PowerShell/Win32-OpenSSH "v$OPENSSH_WINDOWS_VERSION" OpenSSH-Win64.zip \
-            "$RUNNER_TEMP/openssh.zip" "$OPENSSH_WINDOWS_SHA256"
-          unzip -q "$RUNNER_TEMP/openssh.zip" -d "$RUNNER_TEMP/openssh"
+          gh release download "v$OPENSSH_WINDOWS_VERSION" --repo PowerShell/Win32-OpenSSH --pattern OpenSSH-Win64.zip --output "$RUNNER_TEMP/openssh.zip"
+          echo "$OPENSSH_WINDOWS_SHA256  $RUNNER_TEMP/openssh.zip" | sha256sum --check --strict -
+          # The tar of Windows (bsdtar) reads a zip, which Git Bash does not unpack since Git for Windows 2.56.1.2.
+          mkdir -p "$RUNNER_TEMP/openssh"
+          "$SYSTEMROOT/System32/tar.exe" -xf "$RUNNER_TEMP/openssh.zip" -C "$RUNNER_TEMP/openssh"
           "$VFOX_PLUS_TEST_SSH_CLIENT" -V
           cd mygo
           go test -count=1 -v -run 'TheSSHOfTheSystem|AClosedQuestion|ThroughAJumpHost|QuestionsThatWait' ./core/env/
       - name: Test the processes and the settings of Windows
+        # The tests of the process that ends with the application (core.StartBound) run here as well: the job that does it on
+        # Windows is code that only a machine of Windows runs, and Linux runs the others with the unit tests. So do the tests
+        # of the rename that replaces a file that another program holds open for a moment (internal/atomicfile).
         if: runner.os == 'Windows'
         working-directory: mygo
         shell: bash
-        run: go test -count=1 -v -run 'Windows|Console' ./core/ ./core/settings/
+        run: go test -count=1 -v -run 'Windows|Console|Bound' ./core/ ./core/settings/ ./internal/atomicfile/
+      - name: Test the lock of the tasks
+        working-directory: mygo
+        shell: bash
+        run: |
+          go test -count=1 -v -run 'Lock|CompareDirectories|Beside' ./core/
+          go test -count=1 -v -run 'Lock|ACancelledTask|TwoSettingsFolders|NothingIsMade|TheQuestionOfTheStorage' ./state/
 
   ssh-macos:
     name: Run vfox on a host of macOS over SSH
@@ -816,20 +828,22 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Read the pinned versions
         run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Install vfox
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="vfox_${VFOX_VERSION}_macos_aarch64"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$archive.tar.gz" \
-            "$RUNNER_TEMP/$archive.tar.gz" "$VFOX_MACOS_SHA256"
+          gh release download "v$VFOX_VERSION" --repo version-fox/vfox --pattern "$archive.tar.gz" --dir "$RUNNER_TEMP"
+          # macOS has shasum, which checks as sha256sum does, and no sha256sum.
+          echo "$VFOX_MACOS_SHA256  $RUNNER_TEMP/$archive.tar.gz" | shasum -a 256 --check --strict -
           mkdir -p "$RUNNER_TEMP/vfox"
           tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP/vfox"
           sudo mkdir -p /usr/local/bin
@@ -903,12 +917,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Read the pinned versions
         shell: bash
         run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Install zsh and fish
         if: runner.os == 'Linux'
@@ -931,22 +947,23 @@ jobs:
         run: |
           temp="$RUNNER_TEMP"
           if [ "$RUNNER_OS" = Windows ]; then temp="$(cygpath -u "$RUNNER_TEMP")"; fi
-          # extract ARCHIVE DIRECTORY
-          extract() {
-            mkdir -p "$2"
-            case "$1" in
-              *.zip) unzip -q "$1" -d "$2" ;;
-              *) tar -xzf "$1" -C "$2" ;;
+          # macOS has shasum, which checks as sha256sum does, and no sha256sum.
+          check=(sha256sum)
+          if [ "$RUNNER_OS" = macOS ]; then check=(shasum -a 256); fi
+          # download REPOSITORY TAG ARCHIVE CHECKSUM DIRECTORY: the archive of a release, checked and unpacked.
+          # The zip archives are those of Windows, unpacked by its own tar (bsdtar, which reads a zip): Git Bash has
+          # no unzip since Git for Windows 2.56.1.2 (git-for-windows/git#6585).
+          download() {
+            gh release download "$2" --repo "$1" --pattern "$3" --dir "$RUNNER_TEMP"
+            echo "$4  $temp/$3" | "${check[@]}" --check --strict -
+            mkdir -p "$5"
+            case "$3" in
+              *.zip) "$SYSTEMROOT/System32/tar.exe" -xf "$temp/$3" -C "$5" ;;
+              *) tar -xzf "$temp/$3" -C "$5" ;;
             esac
           }
-          archive="vfox_${VFOX_VERSION}_$VFOX_PLATFORM"
-          shared/scripts/download-release-asset.sh \
-            version-fox/vfox "v$VFOX_VERSION" "$archive" "$temp/$archive" "${!VFOX_CHECKSUM}"
-          extract "$temp/$archive" "$temp/vfox"
-          archive="nu-$NUSHELL_VERSION-$NUSHELL_PLATFORM"
-          shared/scripts/download-release-asset.sh \
-            nushell/nushell "$NUSHELL_VERSION" "$archive" "$temp/$archive" "${!NUSHELL_CHECKSUM}"
-          extract "$temp/$archive" "$temp/nushell"
+          download version-fox/vfox "v$VFOX_VERSION" "vfox_${VFOX_VERSION}_$VFOX_PLATFORM" "${!VFOX_CHECKSUM}" "$temp/vfox"
+          download nushell/nushell "$NUSHELL_VERSION" "nu-$NUSHELL_VERSION-$NUSHELL_PLATFORM" "${!NUSHELL_CHECKSUM}" "$temp/nushell"
           vfox="$(find "$temp/vfox" -type f \( -name vfox -o -name vfox.exe \) | head -n 1)"
           nushell="$(dirname "$(find "$temp/nushell" -type f \( -name nu -o -name nu.exe \) | head -n 1)")"
           if [ "$RUNNER_OS" = Windows ]; then vfox="$(cygpath -w "$vfox")"; nushell="$(cygpath -w "$nushell")"; fi
@@ -1002,12 +1019,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Read the pinned versions
-        shell: bash
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
       - name: Install the latest vfox from GitHub
         working-directory: mygo
@@ -1032,30 +1048,24 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Read the pinned versions
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: |
             mygo/go.sum
             shared/tooling/go.sum
       - name: Install the Linux packages
-        # The application is a desktop application: it needs GTK 3 and a display, which
+        # The application is a desktop application: it needs GTK 4 and a display, which
         # the virtual one of xvfb gives, even to have its window drawn.
         uses: ./.github/actions/install-linux-packages
         with:
-          packages: libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk xvfb xauth dbus-x11
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Where vfxtool prepare keeps the npm package that the icons come from.
-          path: ~/.cache/vfox-plus/icons
-          key: icons-${{ hashFiles('shared/icons.json') }}
-      - name: Build vfxtool and the application
-        run: |
-          go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
-          "$RUNNER_TEMP/vfxtool" prepare --root mygo
-          "$RUNNER_TEMP/vfxtool" build --e2e --root mygo "$RUNNER_TEMP/vfox-plus-e2e"
+          packages: libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk xvfb xauth dbus-x11
+      - name: Prepare the embedded assets
+        uses: ./.github/actions/prepare-assets
+      - name: Build the end-to-end build of the application
+        run: '"$RUNNER_TEMP/vfxtool" build --e2e --root mygo "$RUNNER_TEMP/vfox-plus-e2e"'
       - name: Measure the lightweight mode
         # The private memory is written to a file of its own, uploaded as memory-lightweight-private. The
         # artifact memory-lightweight keeps the lines that the report on main has always read: a line that it
@@ -1152,29 +1162,23 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Read the pinned versions
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: |
             mygo/go.sum
             shared/tooling/go.sum
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Where vfxtool prepare keeps the npm package that the icons come from.
-          path: ~/.cache/vfox-plus/icons
-          key: icons-${{ hashFiles('shared/icons.json') }}
-      - name: Build vfxtool and the end-to-end build of the application
+      - name: Prepare the embedded assets
+        uses: ./.github/actions/prepare-assets
+      - name: Build the end-to-end build of the application
         # No package of the runner is needed: the application is built without a C compiler, and it
         # runs in the container below, which has what it loads.
-        run: |
-          go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
-          "$RUNNER_TEMP/vfxtool" prepare --root mygo
-          "$RUNNER_TEMP/vfxtool" build --e2e --root mygo "$RUNNER_TEMP/vfox-plus-e2e"
+        run: '"$RUNNER_TEMP/vfxtool" build --e2e --root mygo "$RUNNER_TEMP/vfox-plus-e2e"'
       - name: Build the image of a GNOME Shell with no screen
-        # Ubuntu's GNOME Shell and its AppIndicator extension, the library of the icon, and an
-        # ordinary user (shared/sandbox/gnome.Dockerfile). Its packages come from Azure's mirror of
+        # Ubuntu's GNOME Shell and its AppIndicator extension, GTK 4 and the fonts that the application
+        # loads, and an ordinary user (shared/sandbox/gnome.Dockerfile). Its packages come from Azure's mirror of
         # the Ubuntu archive: the archive itself stalled the download until the job's 40 minutes ran
         # out (run 45154694636, 2026-11-23).
         run: docker build --build-arg UBUNTU_MIRROR=http://azure.archive.ubuntu.com/ubuntu/ --tag vfox-plus-gnome --file shared/sandbox/gnome.Dockerfile shared/sandbox
@@ -1194,45 +1198,36 @@ jobs:
             vfxtool gnome-session vfxtool e2e-run tray-gnome /usr/local/bin/vfox-plus-e2e
 
   gateway:
-    name: Run the image of the gateway against the application
-    # Forks do not run CI.
+    name: Run the image of the gateway against the application, and the web interface in Chrome
+    # The web interface is driven in a real browser here, as its unit tests drive it on a fake DOM only: the job has
+    # what that needs, the end-to-end build and a display for it, and the runner has Chrome. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Read the pinned versions
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: |
             mygo/go.sum
             shared/tooling/go.sum
       - name: Install the Linux packages
-        # The application is a desktop application: it needs GTK 3 and a display, which the virtual one
+        # The application is a desktop application: it needs GTK 4 and a display, which the virtual one
         # of xvfb gives, even to have its window drawn. The gateway is not: it is the image.
         uses: ./.github/actions/install-linux-packages
         with:
-          packages: libgtk-3-0t64 fontconfig fonts-ubuntu fonts-noto-cjk xvfb xauth dbus-x11
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Where vfxtool prepare keeps the npm package that the icons come from.
-          path: ~/.cache/vfox-plus/icons
-          key: icons-${{ hashFiles('shared/icons.json') }}
-      - name: Build vfxtool and the end-to-end build of the application
-        run: |
-          go -C shared/tooling build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
-          "$RUNNER_TEMP/vfxtool" prepare --root mygo
-          "$RUNNER_TEMP/vfxtool" build --e2e --root mygo "$RUNNER_TEMP/vfox-plus-e2e"
+          packages: libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk xvfb xauth dbus-x11
+      - name: Prepare the embedded assets
+        uses: ./.github/actions/prepare-assets
+      - name: Build the end-to-end build of the application
+        run: '"$RUNNER_TEMP/vfxtool" build --e2e --root mygo "$RUNNER_TEMP/vfox-plus-e2e"'
       - name: Build the image of the gateway
-        # With the defaults of the Dockerfile, which are what the people who build it get: they have to be
-        # the versions pinned in mygo/versions.env.
-        run: |
-          grep -Fx "ARG GO_VERSION=$GO_VERSION" mygo/Dockerfile
-          grep -Fx "ARG GO_SHA256=$GO_SHA256" mygo/Dockerfile
-          grep -Fx "ARG GO_SHA256_ARM64=$GO_SHA256_ARM64" mygo/Dockerfile
-          docker build --tag vfox-plus-gateway --file mygo/Dockerfile mygo
+        # As the people who build it do, with nothing but the Dockerfile: its Go is the official image of the
+        # Go of mygo/go.mod, by digest (a test of vfxtool keeps the two in step).
+        run: docker build --tag vfox-plus-gateway --file mygo/Dockerfile mygo
       - name: Run the gateway against the application
         # vfxtool gateway-check starts the application with other devices allowed,
         # runs the image as a container with a volume of its own, and does what a person does at a browser:
@@ -1242,6 +1237,29 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
             "$RUNNER_TEMP/vfxtool" gateway-check --image vfox-plus-gateway "$RUNNER_TEMP/vfox-plus-e2e"
+      - name: Drive the web interface in Chrome
+        # vfxtool web-check starts the application on the machine of every official plugin of the fake vfox, and the
+        # program of the gateway, and drives the page in the headless Chrome of the runner, as a person does: it pairs on
+        # the pages of the gateway, installs a version, answers an installation with the page of HTML of a proxy and reads
+        # the error in the words of the page, and ends the session from another tab, after which the page has to go
+        # where it pairs again. Between the last two, it takes the census of the six pages of the navigation and of
+        # eight scenes in five windows (360x800, 412x915, 915x412, 740x360, 1280x800), in both languages and both colour
+        # schemes, and holds each of the 280 screens to the budgets of the design system. An error in the console of the
+        # browser fails it too. It keeps Chrome's sandbox, which the runner lets it have.
+        run: |
+          go -C mygo build -o "$RUNNER_TEMP/vfox-plus-gateway" ./cmd/vfox-plus-gateway
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+            "$RUNNER_TEMP/vfxtool" web-check --binary "$RUNNER_TEMP/vfox-plus-gateway" \
+            --output "$RUNNER_TEMP/web-check" "$RUNNER_TEMP/vfox-plus-e2e"
+      - name: Keep the census of the web interface
+        # The census of every screen, the pictures of those over a budget and of a step that failed, and summary.txt.
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-check
+          path: ${{ runner.temp }}/web-check
+          retention-days: 7
+          if-no-files-found: ignore
 
   gateway-arm64:
     name: Build the image of the gateway on an ARM machine
@@ -1253,6 +1271,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build the image of the gateway
         run: docker build --tag vfox-plus-gateway --file mygo/Dockerfile mygo
       - name: Start it
@@ -1285,6 +1305,8 @@ jobs:
     steps:
       # The scenarios find the captured output of vfox in the repository.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: vfox-plus-windows-e2e
@@ -1343,6 +1365,8 @@ jobs:
       matrix: ${{ steps.choose.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Choose
         id: choose
         env:
@@ -1393,12 +1417,11 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Read the pinned versions
-        shell: bash
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: mygo/go.mod
           cache-dependency-path: |
             mygo/go.sum
             shared/tooling/go.sum

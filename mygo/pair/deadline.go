@@ -19,6 +19,7 @@ package pair
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -53,6 +54,17 @@ func await(ctx context.Context, done <-chan struct{}) bool {
 	}
 }
 
+// awaiting is how within waits for its work: await, which a test replaces to have the end of the work seen before the deadline,
+// as it is where the work ends at the instant of the deadline.
+var awaiting = await
+
+// endedWithTheDeadline reports whether err is how a wait for ctx ended: work that waits with ctx returns that error at the instant
+// at which within sees the deadline come, and within reports either that work ended (with that error) or that it did not, as
+// whichever of them is seen first. Both are a request that took longer than it may.
+func endedWithTheDeadline(ctx context.Context, err error) bool {
+	return err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err())
+}
+
 // within runs work, which may wait for vfox for as long as it takes, and waits for it until ctx is done: work goes on
 // after that, and the caller must not read what it writes then. It reports whether work ended in time.
 func within(ctx context.Context, work func()) bool {
@@ -67,7 +79,7 @@ func within(ctx context.Context, work func()) bool {
 		}()
 		work()
 	}()
-	if !await(ctx, done) {
+	if !awaiting(ctx, done) {
 		return false
 	}
 	// The server of HTTP recovers the panic of a handler, and not that of a goroutine of it.

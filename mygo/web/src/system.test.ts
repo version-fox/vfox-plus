@@ -15,12 +15,13 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, confirmDlg, showError, snack, type OutsideInstall, type RunRequest } from "./api";
+import { api, ApiError, confirmDlg, showError, snack, type OutsideInstall, type RunRequest, type SystemSDKs } from "./api";
+import { bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
 import { navigate } from "./router";
 import { openLinkManual } from "./sdk-dialogs";
-import { state } from "./state";
-import { addAndLink, installWithVfox, linkInstall, linkSeveral } from "./system";
+import { emptyRead, state } from "./state";
+import { addAndLink, installWithVfox, linkInstall, linkSeveral, systemPage } from "./system";
 
 vi.mock("./api", async (original) => ({
   ...(await original<typeof import("./api")>()),
@@ -188,6 +189,73 @@ describe("linking the installs that are selected", () => {
     });
     await linkSeveral(offers);
     expect(api).not.toHaveBeenCalled();
+  });
+});
+
+// The SDKs that the plugins of a computer with an older vfox+ find were selected by their plugin, version and folder alone:
+// another environment that has the same SDK in the same folder showed it selected, and its toolbar linked it there.
+describe("the SDKs that the plugins find, selected", () => {
+  const system: SystemSDKs = {
+    vfox: { version: "1.1.0", availability: "ready" },
+    scanning: false,
+    plugins: [{ plugin: "java", state: "done", found: [{ version: "21", path: "/opt/jdk" }], skipped: [] }],
+    suggestions: [],
+  };
+  it("are selected in the environment where the person selected them", () => {
+    state.system = { ...emptyRead<SystemSDKs>(), value: system };
+    try {
+      (bound(systemPage(), "data-found=", "@click=") as () => void)();
+      expect(drawn(systemPage())).toContain("class=item linkrow found selected");
+      state.environment = "wsl:Ubuntu";
+      expect(drawn(systemPage())).not.toContain("class=item linkrow found selected");
+      state.environment = "local";
+      expect(drawn(systemPage())).toContain("class=item linkrow found selected");
+    } finally {
+      state.system = emptyRead();
+    }
+  });
+});
+
+// What a row says under its title, the path, what installed it and the note of the plugin, is body medium, 14 in a line of 20, as
+// the desktop draws the supporting text of an item (docs/en/dev/design-system.md#typography). It was 12, the size of a label: the
+// census of the page in a browser counted 15 small lines of four words or more there, where 3 may be.
+describe("the rows of the page", () => {
+  /** The class of what each row of the page says under its title. */
+  const linesUnderTitles = () => [...drawn(systemPage()).matchAll(/<span class="grow"><b>[^<]*<\/b><span class="([^"]*)"/g)].map((found) => found[1]);
+  const system: SystemSDKs = {
+    vfox: { version: "1.1.0", availability: "ready" },
+    scanning: false,
+    plugins: [
+      {
+        plugin: "java",
+        state: "done",
+        found: [{ version: "21", path: "/opt/jdk-21", note: "Microsoft JDK (LTS)" }],
+        skipped: [{ version: "17", reason: "installed", existing: "17", path: "/opt/jdk-17", message: "" }],
+      },
+      { plugin: "golang", state: "failed", found: [], skipped: [], error: "exit status 1" },
+      { plugin: "dotnet", state: "unsupported", found: [], skipped: [] },
+    ],
+    suggestions: [{ plugin: "deno", commands: [{ name: "deno", path: "/home/u/.deno/bin/deno" }] }],
+  };
+  it("say what is under their titles in body medium, on a computer with an older vfox+", () => {
+    state.system = { ...emptyRead<SystemSDKs>(), value: system };
+    try {
+      const lines = linesUnderTitles();
+      expect(lines).toHaveLength(5);
+      expect(lines.filter((line) => !line.split(" ").includes("t-body"))).toEqual([]);
+    } finally {
+      state.system = emptyRead();
+    }
+  });
+  it("say what is under their titles in body medium, by SDK", () => {
+    state.system = { ...emptyRead<SystemSDKs>(), value: { ...system, outside: [{ plugin: "nodejs", added: true, installs: [nvm], commands: [] }] } };
+    try {
+      const lines = linesUnderTitles();
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines.filter((line) => !line.split(" ").includes("t-body"))).toEqual([]);
+    } finally {
+      state.system = emptyRead();
+    }
   });
 });
 

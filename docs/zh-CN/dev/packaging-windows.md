@@ -93,6 +93,9 @@ CI 运行的 `vfox-plus-windows` 构件里是未签名的 bundle，旁边是暂�
 4. 用 `vfxtool install-check --trusted` 安装 bundle（不带 `-AllowUnsigned`），然后卸载。只有签名与发布者都成立，
    Windows 才接受这次安装；运行器的证书库不受影响。
 
+运行第 2 步与第 4 步的 `vfxtool`，由任务在登录 Azure 之前从本次运行的提交自己构建：构建任务运行过不是我们写的代码（mygo CLI、Gradle、snapcraft），
+所以持有发布身份的地方不运行构建任务做出的任何程序。构建任务做出的包会原样被签名：签名说明的是，这些包是这个工作流做出来的。
+
 同一个任务之后还用发布密钥签名手机端的 APK：`zipalign` 与 `apksigner` 替换它的 debug 签名（见[签名状态](packaging-android.md#签名状态)）。
 
 服务给包加了时间戳，所以证书过期后签名依然有效；这些证书只有几天的寿命。
@@ -116,11 +119,13 @@ CI 运行的 `vfox-plus-windows` 构件里是未签名的 bundle，旁边是暂�
    - `ARTIFACT_SIGNING_ENDPOINT`：账户所在区域的端点，例如 `https://eus.codesigning.azure.net/`；
    - `ARTIFACT_SIGNING_ACCOUNT`：账户名；
    - `ARTIFACT_SIGNING_PROFILE`：证书配置文件名；
-   - `WINDOWS_PUBLISHER`：证书的主题，须与证书完全一致，形如 `CN=..., O=..., L=..., S=..., C=...`。它为空时构建失败。
+   - `WINDOWS_PUBLISHER`：证书的主题，须与证书完全一致，形如 `CN=..., O=..., L=..., S=..., C=...`。
      `sign-windows` 任务会打印已签名 bundle 的主题（步骤「Show the publisher of the signed bundle」）：安装随后拒绝
      bundle 时，日志会说明该填什么。
 
-一次发布要在 `release` 环境里等一次批准，在签名 Windows 包与 APK 之前；发布紧接着进行，不再等第二次。先跑一次**试运行**，即在 Actions 的 Release
+   这四个变量只要有一个为空，发布就在第一个任务里、构建任何东西之前停下：`release` 环境的 secret 只有 `sign-windows` 读得到，由它在签名前检查。
+
+一次发布要在 `release` 环境里等一次批准，在签名 Windows 包与 APK 之前；发布紧接着进行，不再等第二次。谁可以批准、发起运行的人可以批准自己发起的运行，都是这个环境的设置（见[仓库的设置](repository-settings.md)）。先跑一次**试运行**，即在 Actions 的 Release
 工作流里勾选 `dry-run` 输入：它构建、签名、安装 bundle，但不发布任何东西，连构建证明也不做。只有不勾选
 `dry-run` 的运行才会给 Linux 的包做构建证明、推送、打标签并发布。
 
@@ -141,8 +146,10 @@ CI 运行的 `vfox-plus-windows` 构件里是未签名的 bundle，旁边是暂�
 
 它依次做这些：
 
-1. 把 osslsigncode 2.16 下载到 `tools/`，版本固定并核对 SHA-256，因此不需要 Windows SDK。`--osslsigncode PATH`
-   改用你已有的，`--force` 重新下载。
+1. 把 osslsigncode 2.16 下载到 `tools/`，版本固定并核对 SHA-256，因此不需要 Windows SDK。压缩包留在
+   `tools/osslsigncode.zip`，每次运行都重新核对它的校验和，再从中重新解出工具：提升权限后的那份副本以管理员权限运行这个工具，
+   而你的任何程序都能写 `tools/`，所以在那里找到的东西一概不原样运行。压缩包不是固定的那个，或者没有压缩包，就重新下载。
+   `--osslsigncode PATH` 改用你已有的（它原样运行），`--force` 重新下载。
 2. 用发布者 `CN=vfox-plus`（`--publisher-cn`）而不是未签名包的 OID 把包重建到 `signed/`，因为已签名包的发布者必须与证书主题一致。
 3. 为该主题做一张自签名代码签名证书（RSA 2048，有效期五年），给每个 `.msix` 签名，再像 SignTool 那样把签好名的包放回
    bundle，并给 bundle 签名。
@@ -182,6 +189,9 @@ Get-ChildItem Cert:\LocalMachine\TrustedPeople |
   （方法是 Store，压缩后大小小于原大小），osslsigncode 自己的 `verify` 接受它，Windows 的部署平台不接受：`Add-AppxPackage`
   以 `0x8007000D`、“Opening the package ... failed” 失败。所以 `build-msix` 像 MakeAppx 那样，只把这一个部分写成由存储块组成的
   DEFLATE 条目；`sign-msix` 的测试也要把 osslsigncode 签出的每个条目读到末尾，只检查签名是查不出这个的。
+  这个测试 `TestSignWithOsslsigncode` 需要真正的 osslsigncode，没有它时测试会被跳过，而被跳过的测试算通过。CI 在
+  [`mygo.yml`](../../../.github/workflows/mygo.yml) 的 `windows-builds` 任务里运行它：任务装上 Ubuntu 的 osslsigncode，
+  并要求输出里有这个测试通过的那一行。固定版本的 osslsigncode 是 Windows 程序：`validate-windows` 任务用它签名并安装签出的结果。
 - Windows 会拒绝已签名的纯 ZIP32 包，而同一个包不签名却能安装：`Add-AppxPackage` 以 `0x8007000B`、“Opening the package ... failed”
   失败。MakeAppx 与 SignTool 把每个包都写成 ZIP64，不管多小：经典的结尾记录里只有哨兵值 `0xFFFF` 与 `0xFFFFFFFF`，ZIP64 结尾记录
   及其定位器在它前面，中央目录里每个条目都写“由 4.5 创建”，而条目只需要 2.0，也没有 ZIP64 扩展字段（带扩展字段的包同样会被拒绝）。

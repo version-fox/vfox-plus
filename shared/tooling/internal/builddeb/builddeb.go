@@ -36,7 +36,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"debug/elf"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"io/fs"
@@ -57,7 +56,7 @@ const appID = "dev.vfox.VfoxPlus"
 
 const defaultMaintainer = "Han Li and contributors <https://github.com/version-fox/vfox-plus/issues>"
 
-// options mirrors the command line of build-deb.sh.
+// options is the command line of build-deb.
 type options struct {
 	pkg        string
 	version    string
@@ -68,9 +67,6 @@ type options struct {
 	technology string
 	goarch     string
 	notice     string
-	overrides  []string
-	setuid     []string
-	strip      bool
 	output     string
 }
 
@@ -93,12 +89,6 @@ const usage = "Usage: build-deb [options] <output directory>"
 //	                  (default: the machine that runs build-deb)
 //	--notice FILE     third-party licenses, installed as
 //	                  /usr/share/doc/<package>/THIRD-PARTY-LICENSES
-//	--override TEXT   a lintian override, may be repeated
-//	--setuid FILE     a program of the stage that runs as root, such as the
-//	                  sandbox helper of Chromium, may be repeated
-//	--strip           removes the symbols of the ELF files of the stage, for
-//	                  stages that bundle unstripped native code, such as a
-//	                  Java runtime
 func Run(args []string) error {
 	// Package files must not be group-writable, whatever the caller's umask is.
 	setUmask()
@@ -158,24 +148,12 @@ func Run(args []string) error {
 	}
 	defer os.RemoveAll(temporary)
 
-	// Copy the stage so stripping rewrites the copy, never the input.
+	// Package a copy of the stage, not the stage itself. nfpm reads the path of every file
+	// as a glob, so a stage under a folder named "build [old]" would be packaged as other
+	// files, or none; and a file that cannot be read fails here, before a package is started.
 	staging := filepath.Join(temporary, "stage")
 	if err := copyStage(opts.stage, staging); err != nil {
 		return err
-	}
-	if opts.strip {
-		if err := stripELF(staging); err != nil {
-			return err
-		}
-	}
-
-	setuid := make(map[string]bool, len(opts.setuid))
-	for _, file := range opts.setuid {
-		target := filepath.Join(staging, file)
-		if st, err := os.Stat(target); err != nil || !st.Mode().IsRegular() {
-			return fmt.Errorf("%s is not in the stage", file)
-		}
-		setuid[filepath.ToSlash(file)] = true
 	}
 
 	epoch := sourceEpoch()
@@ -198,7 +176,7 @@ func Run(args []string) error {
 		return err
 	}
 	overridesPath := filepath.Join(meta, "overrides")
-	if err := os.WriteFile(overridesPath, []byte(RenderLintianOverrides(opts.pkg, opts.overrides)), 0o644); err != nil {
+	if err := os.WriteFile(overridesPath, []byte(RenderLintianOverrides(opts.pkg)), 0o644); err != nil {
 		return err
 	}
 
@@ -211,7 +189,6 @@ func Run(args []string) error {
 		copyright:    copyrightPath,
 		changelog:    changelogPath,
 		overrides:    overridesPath,
-		setuid:       setuid,
 		mtime:        mtime,
 	})
 	if err != nil {
@@ -249,7 +226,7 @@ func Run(args []string) error {
 	}
 	folder := opts.pkg + "-" + opts.version + "-linux-" + tarArch
 	tarball := filepath.Join(output, folder+".tar.gz")
-	if err := writeTarball(tarball, folder, staging, repo, opts.notice, setuid, epoch); err != nil {
+	if err := writeTarball(tarball, folder, staging, repo, opts.notice, epoch); err != nil {
 		return err
 	}
 	fmt.Println(deb)
@@ -265,13 +242,7 @@ func parseArgs(args []string) (options, error) {
 	rest := args
 	for len(rest) > 1 {
 		arg := rest[0]
-		if arg == "--strip" {
-			opts.strip = true
-			rest = rest[1:]
-			continue
-		}
 		var dest *string
-		var list *[]string
 		switch arg {
 		case "--package":
 			dest = &opts.pkg
@@ -291,19 +262,10 @@ func parseArgs(args []string) (options, error) {
 			dest = &opts.goarch
 		case "--notice":
 			dest = &opts.notice
-		case "--override":
-			list = &opts.overrides
-		case "--setuid":
-			list = &opts.setuid
 		default:
 			return opts, fmt.Errorf("Unknown option: %s", arg)
 		}
-		value := rest[1]
-		if dest != nil {
-			*dest = value
-		} else {
-			*list = append(*list, value)
-		}
+		*dest = rest[1]
 		rest = rest[2:]
 	}
 	if len(rest) == 0 {
@@ -380,18 +342,6 @@ func checkMachine(path, goarch string) error {
 	return nil
 }
 
-// Control holds the fields of DEBIAN/control.
-type Control struct {
-	Package       string
-	Version       string
-	DebArch       string
-	Maintainer    string
-	InstalledSize string
-	Depends       string
-	Recommends    string
-	Technology    string
-}
-
 // replacementRelations returns the Provides/Conflicts/Replaces relations for
 // a package name: any other implementation package provides, conflicts with
 // and replaces "vfox-plus", while the "vfox-plus" package itself only
@@ -401,46 +351,6 @@ func replacementRelations(pkg string) (provides, conflicts, replaces []string) {
 		return nil, []string{"vfox-plus-mygo"}, []string{"vfox-plus-mygo"}
 	}
 	return []string{"vfox-plus"}, []string{"vfox-plus"}, []string{"vfox-plus"}
-}
-
-// RenderControl renders DEBIAN/control.
-func RenderControl(c Control) string {
-	recommends := "vfox"
-	if c.Recommends != "" {
-		recommends += ", " + c.Recommends
-	}
-	provides, conflicts, replaces := replacementRelations(c.Package)
-	relations := ""
-	for _, relation := range []struct {
-		name   string
-		values []string
-	}{
-		{"Provides", provides},
-		{"Conflicts", conflicts},
-		{"Replaces", replaces},
-	} {
-		for _, value := range relation.values {
-			relations += relation.name + ": " + value + "\n"
-		}
-	}
-	return fmt.Sprintf(`Package: %s
-Version: %s
-Section: devel
-Priority: optional
-Architecture: %s
-Maintainer: %s
-Installed-Size: %s
-Depends: %s
-Recommends: %s
-%sHomepage: https://github.com/version-fox/vfox-plus
-Description: Material 3 Expressive desktop GUI for vfox (%s)
- vfox+ shows the installed SDKs and the versions in use, installs and
- uninstalls versions, pins versions in projects, browses the vfox plugin
- registry and edits the vfox configuration. It drives the vfox command line
- tool, which must be installed separately.
- .
- This package is the implementation of vfox+ built with %s.
-`, c.Package, c.Version, c.DebArch, c.Maintainer, c.InstalledSize, c.Depends, recommends, relations, c.Technology, c.Technology)
 }
 
 // RenderCopyright renders /usr/share/doc/<package>/copyright.
@@ -463,9 +373,10 @@ License: Apache-2.0
 }
 
 // RenderChangelog renders the plain text of changelog.gz. The date comes from
-// SOURCE_DATE_EPOCH, like `date -R -d "@$epoch"` in the script.
+// SOURCE_DATE_EPOCH, in UTC like the times of the archive entries, so that the
+// same inputs make the same package in every time zone.
 func RenderChangelog(pkg, version, maintainer string, epoch int64) string {
-	date := time.Unix(epoch, 0).Format("Mon, 02 Jan 2006 15:04:05 -0700")
+	date := time.Unix(epoch, 0).UTC().Format("Mon, 02 Jan 2006 15:04:05 -0700")
 	return fmt.Sprintf(`%s (%s) unstable; urgency=medium
 
   * Release %s. See https://github.com/version-fox/vfox-plus/releases.
@@ -475,19 +386,14 @@ func RenderChangelog(pkg, version, maintainer string, epoch int64) string {
 }
 
 // RenderLintianOverrides renders /usr/share/lintian/overrides/<package>.
-func RenderLintianOverrides(pkg string, overrides []string) string {
-	var b strings.Builder
-	b.WriteString("# A graphical application without command line options.\n")
-	b.WriteString(pkg + ": no-manual-page [usr/bin/vfox-plus]\n")
-	for _, override := range overrides {
-		b.WriteString(pkg + ": " + override + "\n")
-	}
-	return b.String()
+func RenderLintianOverrides(pkg string) string {
+	return "# A graphical application without command line options.\n" +
+		pkg + ": no-manual-page [usr/bin/vfox-plus]\n"
 }
 
-// debDescription renders the Description field of the .deb control file. It
-// holds the same text as RenderControl so that nfpm's multiline formatter
-// produces the same paragraph.
+// debDescription renders the Description field of the .deb control file as
+// plain text: nfpm's multiline formatter indents every line after the first,
+// and writes an empty line as a dot, as a control file wants it.
 func debDescription(technology string) string {
 	return fmt.Sprintf(`Material 3 Expressive desktop GUI for vfox (%s)
 vfox+ shows the installed SDKs and the versions in use, installs and
@@ -566,9 +472,6 @@ func findPackagingDir() (string, error) {
 	}
 	return "", fmt.Errorf("cannot find %s.desktop: set VFOX_PLUS_PACKAGING_DIR", appID)
 }
-
-// setuidMode is the mode of --setuid programs, which run as root.
-const setuidMode = os.FileMode(0o755) | os.ModeSetuid
 
 // normalizeMode mirrors `chmod -R u+rwX,go+rX,go-w`: the owner always gains
 // read and write permission, execute bits are added only where something
@@ -656,136 +559,6 @@ func copyStage(src, dst string) error {
 	})
 }
 
-// stripELF strips every ELF file under dir, like the --strip loop of the
-// script, which asked `file` about each regular file. ELF files are detected
-// by their magic number and stripped with the standard library, so no
-// external toolchain is needed.
-func stripELF(dir string) error {
-	var files []string
-	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.Mode().IsRegular() {
-			files = append(files, path)
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	for _, file := range files {
-		isELF, err := isELFMagic(file)
-		if err != nil {
-			return err
-		}
-		if !isELF {
-			continue
-		}
-		if err := stripUnneeded(file); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// isELFMagic reports whether the file starts with the ELF magic number.
-func isELFMagic(path string) (bool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return false, err
-	}
-	defer f.Close()
-	var magic [4]byte
-	if _, err := io.ReadFull(f, magic[:]); err != nil {
-		if err == io.EOF || err == io.ErrUnexpectedEOF {
-			return false, nil
-		}
-		return false, err
-	}
-	return magic == [4]byte{0x7f, 'E', 'L', 'F'}, nil
-}
-
-// stripUnneeded removes the symbols and debug information of an ELF file,
-// like `strip --strip-unneeded`: section headers of sections that are not
-// loaded at runtime (except the section name string table) are nulled and
-// their contents are zeroed. Program headers, and therefore the running
-// program, are untouched.
-func stripUnneeded(path string) error {
-	ef, err := elf.Open(path)
-	if err != nil {
-		return fmt.Errorf("elf %s: %w", path, err)
-	}
-	defer ef.Close()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var order binary.ByteOrder
-	switch ef.Data {
-	case elf.ELFDATA2LSB:
-		order = binary.LittleEndian
-	case elf.ELFDATA2MSB:
-		order = binary.BigEndian
-	default:
-		return fmt.Errorf("elf %s: unknown data encoding", path)
-	}
-	var shoff, shentsize, shnum, shstrndx uint64
-	switch ef.Class {
-	case elf.ELFCLASS32:
-		if len(data) < 0x34 {
-			return fmt.Errorf("elf %s: truncated header", path)
-		}
-		shoff = uint64(order.Uint32(data[0x20:]))
-		shentsize = uint64(order.Uint16(data[0x2e:]))
-		shnum = uint64(order.Uint16(data[0x30:]))
-		shstrndx = uint64(order.Uint16(data[0x32:]))
-	case elf.ELFCLASS64:
-		if len(data) < 0x40 {
-			return fmt.Errorf("elf %s: truncated header", path)
-		}
-		shoff = order.Uint64(data[0x28:])
-		shentsize = uint64(order.Uint16(data[0x3a:]))
-		shnum = uint64(order.Uint16(data[0x3c:]))
-		shstrndx = uint64(order.Uint16(data[0x3e:]))
-	default:
-		return fmt.Errorf("elf %s: unknown class", path)
-	}
-	if shoff == 0 || shnum == 0 || shentsize == 0 {
-		return nil
-	}
-	if shoff+shnum*shentsize > uint64(len(data)) {
-		return fmt.Errorf("elf %s: section table out of bounds", path)
-	}
-	changed := false
-	for i, sec := range ef.Sections {
-		if uint64(i) >= shnum {
-			break
-		}
-		if uint64(i) == shstrndx {
-			continue
-		}
-		if sec.Flags&elf.SHF_ALLOC != 0 {
-			continue
-		}
-		if sec.Type == elf.SHT_NULL {
-			continue
-		}
-		if sec.Type != elf.SHT_NOBITS && sec.Size > 0 {
-			if sec.Offset+sec.Size > uint64(len(data)) {
-				return fmt.Errorf("elf %s: section %q out of bounds", path, sec.Name)
-			}
-			clear(data[sec.Offset : sec.Offset+sec.Size])
-		}
-		order.PutUint32(data[shoff+uint64(i)*shentsize+4:], uint32(elf.SHT_NULL))
-		changed = true
-	}
-	if !changed {
-		return nil
-	}
-	return os.WriteFile(path, data, 0o600)
-}
-
 // buildContentsConfig holds the inputs of buildContents.
 type buildContentsConfig struct {
 	staging      string
@@ -796,7 +569,6 @@ type buildContentsConfig struct {
 	copyright    string
 	changelog    string
 	overrides    string
-	setuid       map[string]bool
 	mtime        time.Time
 }
 
@@ -860,14 +632,10 @@ func buildContents(cfg buildContentsConfig) (files.Contents, error) {
 			if err != nil {
 				return err
 			}
-			mode := normalizeMode(info.Mode(), false)
-			if cfg.setuid[slash] {
-				mode = setuidMode
-			}
 			contents = append(contents, &files.Content{
 				Source:      path,
 				Destination: destination,
-				FileInfo:    root("root", "root", mode),
+				FileInfo:    root("root", "root", normalizeMode(info.Mode(), false)),
 			})
 		default:
 			return fmt.Errorf("%s is not a regular file", path)
@@ -926,7 +694,7 @@ func writeDeb(info *nfpm.Info, debPath string) error {
 // repository and the notice file. No entry names the directory that the
 // archive is extracted into, whose permissions an entry such as ./ would
 // replace with those of the archive.
-func writeTarball(tarball, folder, staging, repo, notice string, setuid map[string]bool, epoch int64) error {
+func writeTarball(tarball, folder, staging, repo, notice string, epoch int64) error {
 	license := filepath.Join(repo, "LICENSE")
 	licenseInfo, err := os.Stat(license)
 	if err != nil || !licenseInfo.Mode().IsRegular() {
@@ -985,11 +753,7 @@ func writeTarball(tarball, folder, staging, repo, notice string, setuid map[stri
 			if err != nil {
 				return err
 			}
-			mode := normalizeMode(info.Mode(), false)
-			if setuid[slash] {
-				mode = setuidMode
-			}
-			add(slash, mode, info.Size(), tar.TypeReg, "", path)
+			add(slash, normalizeMode(info.Mode(), false), info.Size(), tar.TypeReg, "", path)
 		default:
 			return fmt.Errorf("%s is not a regular file", path)
 		}

@@ -16,9 +16,12 @@ package gateway
 
 import (
 	"crypto/rand"
+	"encoding/hex"
 	"net/http"
-	"sync"
+	"regexp"
 	"time"
+
+	"github.com/version-fox/vfox-plus/mygo/pair"
 )
 
 // The lifetimes of what pairs a browser with the gateway, as the servers of the application have
@@ -30,83 +33,42 @@ const (
 	DefaultSessionTTL = 24 * time.Hour
 )
 
-// cookieName is the cookie of a browser that is paired with the gateway. It is not the cookie of
-// the instances (vfox-plus-session): cookies belong to a host and not to a port, so the cookie of a
-// gateway and that of an instance on the same host would be one.
-const cookieName = "vfox-plus-gateway"
+// sessionCheck is how often what is forwarded for a browser looks at the clock for the end of its session, as the events
+// of an instance do at each heartbeat: a computer that slept past the end of a session ends what it forwards for it
+// within this time of waking.
+const sessionCheck = 25 * time.Second
 
-// browsers are the browsers that are paired with the gateway, and the one-time links that pair them.
-type browsers struct {
-	mu         sync.Mutex
-	tokens     map[string]time.Time
-	sessions   map[string]time.Time
-	tokenTTL   time.Duration
-	sessionTTL time.Duration
-	// now is the time: time.Now, or a clock that the tests move when they say, so that no test waits for a
-	// link to expire.
-	now func() time.Time
+// cookiePrefix begins the name of the cookie of a browser that is paired with the gateway, which the ID of the gateway
+// ends. Cookies belong to a host and not to a port, so two gateways on one host, each on a port of its own, would share a
+// cookie of one name, and a browser that pairs with the second would lose the first: the ID tells their cookies apart. It
+// is not the cookie of the instances (vfox-plus-session), for the same reason: a gateway and an instance on the same host
+// would share it.
+const cookiePrefix = "vfox-plus-gateway-"
+
+// idPattern is what the ID of a gateway is: 16 hexadecimal digits, which a cookie name may hold.
+var idPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// newID is the ID of a gateway that has none yet. It is random, and remembered with the instance (saved.ID), so that the
+// name of the cookie stays the same when the gateway is started again.
+func newID() string {
+	value := make([]byte, 8)
+	// Read never fails: it ends the program where the system has no randomness.
+	_, _ = rand.Read(value)
+	return hex.EncodeToString(value)
 }
 
-func newBrowsers(tokenTTL, sessionTTL time.Duration, now func() time.Time) *browsers {
-	if now == nil {
-		now = time.Now
-	}
-	return &browsers{tokens: map[string]time.Time{}, sessions: map[string]time.Time{}, tokenTTL: tokenTTL, sessionTTL: sessionTTL, now: now}
+// cookieName is the name of the cookie of the browsers that are paired with the gateway.
+func (g *Gateway) cookieName() string { return cookiePrefix + g.id }
+
+// newBrowsers is the record of the browsers that are paired with the gateway of the ID id, and of the one-time links that
+// pair them: the one that the servers of the application keep of their devices, with the lifetimes of the gateway, by the
+// time of now (time.Now when nil, a clock that the tests move otherwise).
+func newBrowsers(id string, now func() time.Time) *pair.Registry {
+	return pair.NewRegistry(pair.RegistryOptions{Cookie: cookiePrefix + id, TokenTTL: DefaultTokenTTL, SessionTTL: DefaultSessionTTL, Now: now})
 }
 
-// newToken makes a one-time token for a pairing link. The tokens that expired unused are swept along
-// the way, so that links made for a long-lived gateway cannot grow the map without bound.
-func (b *browsers) newToken() string {
-	token := rand.Text() // 128 bits.
-	now := b.now()
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for known, expiry := range b.tokens {
-		if !now.Before(expiry) {
-			delete(b.tokens, known)
-		}
-	}
-	b.tokens[token] = now.Add(b.tokenTTL)
-	return token
-}
-
-// takeToken uses up a token, and says whether it was a valid one that had not been used or expired.
-func (b *browsers) takeToken(token string) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	expiry, ok := b.tokens[token]
-	if !ok {
-		return false
-	}
-	delete(b.tokens, token)
-	return b.now().Before(expiry)
-}
-
-// newSession pairs a browser: it makes the value of its cookie.
-func (b *browsers) newSession() string {
-	session := rand.Text()
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.sessions[session] = b.now()
-	return session
-}
-
-// paired says whether the request is of a browser that is paired with the gateway. The sessions
-// that expired are dropped.
-func (b *browsers) paired(request *http.Request) bool {
-	cookie, err := request.Cookie(cookieName)
-	if err != nil {
-		return false
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	created, ok := b.sessions[cookie.Value]
-	if !ok {
-		return false
-	}
-	if b.sessionTTL > 0 && b.now().Sub(created) > b.sessionTTL {
-		delete(b.sessions, cookie.Value)
-		return false
-	}
-	return true
+// paired says whether the request is of a browser that is paired with the gateway.
+func (g *Gateway) paired(request *http.Request) bool {
+	_, ok := g.browsers.DeviceOf(request)
+	return ok
 }

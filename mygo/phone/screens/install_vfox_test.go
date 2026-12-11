@@ -155,7 +155,7 @@ func installPlanned(goos, availability string) remote.Installer {
 	for _, command := range installWays(goos) {
 		commands = append(commands, remote.PackageCommand{
 			ID: command.ID, Manager: command.Manager, Script: command.Script, Administrator: command.Administrator,
-			Unsigned: command.Unsigned, Mirrored: command.Mirrored,
+			Unsigned: command.Unsigned, Mirrored: command.Mirrored, MirrorLeftOut: command.MirrorLeftOut,
 		})
 	}
 	path := installPath
@@ -177,7 +177,7 @@ func installAt(installer remote.Installer, phase string) remote.Installer {
 // installSaying is the message of key with the version and the path of the
 // plan of an environment of Linux.
 func installSaying(key string) string {
-	return message(key, "version", "1.1.0", "path", installPath)
+	return i18n.Text(key, "version", "1.1.0", "path", installPath)
 }
 
 // installPaired is the window of a phone paired with fd, with its connection
@@ -190,7 +190,7 @@ func installPaired(t *testing.T, fd *pairDesktop, width, height int, options ...
 	if len(options) > 0 {
 		o = options[0]
 	}
-	tt := ui.NewTesterWith(root.View, width, height, o)
+	tt := newTesterWith(t, root, float32(width), float32(height), o)
 	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
 	return root, tt
 }
@@ -214,7 +214,7 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	fd.shells = systemJSON(t, remote.Shells{Loaded: true, Shells: fakeshells.Of("linux")})
 	fd.setInstaller(remote.LocalEnvironment, installPlanned("linux", remote.AvailabilityNotFound))
 	root, tt := installPaired(t, fd, 480, 900)
-	missing := i18n.TextIn(i18n.English, "vfoxMissingTitle")
+	missing := i18n.TextIn(i18n.English, "phoneVfoxMissingTitle")
 	pairWaitFor(t, tt, missing)
 	for _, tab := range []app.Tab{app.TabProjects, app.TabToolchain} {
 		root.App().SelectTab(tab)
@@ -227,7 +227,7 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	}
 	root.App().SelectTab(app.TabOverview)
 	settle(tt)
-	if hasText(tt, i18n.TextIn(i18n.English, "vfoxMissing")) {
+	if hasText(tt, i18n.TextIn(i18n.English, "phoneVfoxMissing")) {
 		t.Errorf("the overview says twice that vfox is missing: %q", tt.Texts())
 	}
 	pairSavePicture(t, tt, "vfox-missing")
@@ -262,12 +262,14 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	if script.ID != vfoxinstall.WayScript {
 		t.Fatalf("the first way is %+v", script)
 	}
-	envClick(t, tt, i18n.TextIn(i18n.English, "copyCommand"))
+	envClick(t, tt, i18n.TextIn(i18n.English, "actionCopy"))
 	if got := tt.Clipboard(); got != script.Script {
 		t.Errorf("the clipboard holds %q, want %q", got, script.Script)
 	}
+	foldSays(t, tt, "More ways, which need an administrator", "Collapsed")
 	envClick(t, tt, "More ways, which need an administrator")
 	settle(tt)
+	foldSays(t, tt, "More ways, which need an administrator", "Expanded")
 	for _, text := range []string{"apt (its packages are not signed)", "AUR"} {
 		if !hasText(tt, text) {
 			t.Errorf("more ways has no %q; the frame shows %q", text, tt.Texts())
@@ -314,7 +316,7 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	pairWaitFor(t, tt, installSaying("installVfoxDone"))
 	pairWaitFor(t, tt, "vfox 1.1.0")
 	settle(tt)
-	for _, text := range []string{i18n.TextIn(i18n.English, "installVfoxActivate"), "Show terminals", "Close"} {
+	for _, text := range []string{i18n.TextIn(i18n.English, "phoneInstallVfoxActivate"), "Show terminals", "Close"} {
 		if !hasText(tt, text) {
 			t.Errorf("the end has no %q; the frame shows %q", text, tt.Texts())
 		}
@@ -337,7 +339,7 @@ func TestAComputerWithoutVfoxIsInstalledFromThePhone(t *testing.T) {
 	}
 	pairSavePicture(t, tt, "install-terminals")
 	// The phone scrolls there once: the person may scroll away.
-	tt.Scroll(240, 450, 0, -2000)
+	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, -2000)
 	root.Service().Refresh()
 	pairWaitUntil(t, tt, "the overview read again", func() bool {
 		return !root.Service().Inventory().Loading() && !root.Service().Shells().Loading()
@@ -406,7 +408,7 @@ func TestAnotherEnvironmentInstallsOrUpdatesItsVfox(t *testing.T) {
 	pairSavePicture(t, tt, "environment-without-vfox")
 	envClick(t, tt, "Install vfox")
 	pairWaitFor(t, tt, installSaying("installVfoxPlan"))
-	pairWaitFor(t, tt, message("installVfoxInsteadOf", "path", "/opt/vfox"))
+	pairWaitFor(t, tt, i18n.Text("installVfoxInsteadOf", "path", "/opt/vfox"))
 	envClick(t, tt, "Install")
 	pairWaitUntil(t, tt, "the install", func() bool { return slices.Equal(fd.installed(), []string{envUbuntu + " 1.1.0"}) })
 	pairWaitFor(t, tt, installSaying("installVfoxDownloading"))
@@ -418,7 +420,7 @@ func TestAnotherEnvironmentInstallsOrUpdatesItsVfox(t *testing.T) {
 	fd.emit(remote.EventInstaller, envUbuntu)
 	pairWaitFor(t, tt, installSaying("installVfoxDone"))
 	settle(tt)
-	if hasText(tt, "Show terminals") || hasText(tt, i18n.TextIn(i18n.English, "installVfoxActivate")) {
+	if hasText(tt, "Show terminals") || hasText(tt, i18n.TextIn(i18n.English, "phoneInstallVfoxActivate")) {
 		t.Errorf("a distribution is offered the terminals of the computer: %q", tt.Texts())
 	}
 	for _, read := range fd.readsOfInstaller()[reads:] {
@@ -488,12 +490,17 @@ func TestAComputerWithAnOldVfoxUpdatesIt(t *testing.T) {
 
 // A computer with an older vfox+ names no way to install vfox and none that needs an administrator: the phone lists its
 // commands as it listed them, and does not say that they need no administrator. One that has the script of vfox says that the
-// update mirror serves it, where it does.
+// update mirror serves it, where it does, and on a line of its own that the script leaves out an update mirror that is not
+// an https address, where it does that.
 func TestTheWaysToInstallOfAnOlderAndOfANewerComputer(t *testing.T) {
+	leftOut := i18n.TextIn(i18n.English, "installVfoxNoteMirrorLeftOut")
+	note := i18n.TextIn(i18n.English, "installVfoxNoteScript")
 	for name, c := range map[string]struct {
 		commands []remote.PackageCommand
 		shows    []string
 		hides    []string
+		// zh is shown once the phone is in Chinese.
+		zh string
 	}{
 		"older": {
 			commands: []remote.PackageCommand{
@@ -507,9 +514,20 @@ func TestTheWaysToInstallOfAnOlderAndOfANewerComputer(t *testing.T) {
 			commands: []remote.PackageCommand{{ID: "script", Manager: "install script", Script: "curl -sSL x | bash", Mirrored: true}},
 			shows: []string{
 				"The install script of vfox", "These need no administrator.",
-				i18n.TextIn(i18n.English, "installVfoxNoteScript") + " " + i18n.TextIn(i18n.English, "installVfoxNoteMirror"),
+				note + " " + i18n.TextIn(i18n.English, "installVfoxNoteMirror"),
 			},
-			hides: []string{"More ways, which need an administrator"},
+			hides: []string{"More ways, which need an administrator", leftOut},
+		},
+		"mirror left out": {
+			commands: []remote.PackageCommand{{ID: "script", Manager: "install script", Script: "curl -sSL x | bash", MirrorLeftOut: true}},
+			shows:    []string{"The install script of vfox", note, "The update mirror is not an https address, so the script comes from GitHub."},
+			hides:    []string{note + " " + i18n.TextIn(i18n.English, "installVfoxNoteMirror")},
+			zh:       "更新镜像不是 https 地址，所以脚本从 GitHub 获取。",
+		},
+		"no mirror": {
+			commands: []remote.PackageCommand{{ID: "script", Manager: "install script", Script: "curl -sSL x | bash"}},
+			shows:    []string{"The install script of vfox", note},
+			hides:    []string{leftOut},
 		},
 		"only administrator": {
 			commands: []remote.PackageCommand{{ID: "apt", Manager: "apt", Script: "sudo apt-get install vfox", Administrator: true, Unsigned: true}},
@@ -526,7 +544,7 @@ func TestTheWaysToInstallOfAnOlderAndOfANewerComputer(t *testing.T) {
 			installer.Plan = &plan
 			fd.setInstaller(remote.LocalEnvironment, installer)
 			_, tt := installPaired(t, fd, 480, 900)
-			pairWaitFor(t, tt, i18n.TextIn(i18n.English, "vfoxMissingTitle"))
+			pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneVfoxMissingTitle"))
 			envClick(t, tt, "Install vfox")
 			pairWaitFor(t, tt, installSaying("installVfoxPlan"))
 			settle(tt)
@@ -539,6 +557,11 @@ func TestTheWaysToInstallOfAnOlderAndOfANewerComputer(t *testing.T) {
 				if hasText(tt, text) {
 					t.Errorf("the plan shows %q: %q", text, tt.Texts())
 				}
+			}
+			if c.zh != "" {
+				// The dialog that is open says its texts again in the language.
+				setLanguage(i18n.Chinese)
+				pairWaitFor(t, tt, c.zh)
 			}
 		})
 	}
@@ -553,7 +576,7 @@ func TestTheDialogOfAnEnvironmentThatIsGoneCloses(t *testing.T) {
 	pairWaitFor(t, tt, installSaying("installVfoxPlan"))
 	fd.set(func() { fd.environments = fd.environments[:1] })
 	root.Service().Refresh()
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "envGone"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneEnvGone"))
 	installGone(t, tt, installSaying("installVfoxPlan"))
 }
 
@@ -571,13 +594,13 @@ func TestAnOlderComputerOffersNoInstallOfVfox(t *testing.T) {
 			return slices.Contains(fd.asksOfInstaller(), environment)
 		})
 		settle(tt)
-		for _, text := range []string{"Install vfox", "Update vfox", i18n.TextIn(i18n.English, "vfoxMissingTitle")} {
+		for _, text := range []string{"Install vfox", "Update vfox", i18n.TextIn(i18n.English, "phoneVfoxMissingTitle")} {
 			if hasText(tt, text) {
 				t.Errorf("an older computer shows %q in %s: %q", text, environment, tt.Texts())
 			}
 		}
 	}
-	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "vfoxMissing"))
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneVfoxMissing"))
 	asked(remote.LocalEnvironment)
 	root.Service().SelectEnvironment(envUbuntu)
 	pairWaitFor(t, tt, "vfox is not installed in Ubuntu")
@@ -607,9 +630,9 @@ func TestAFailedInstallOfVfoxIsTriedAgain(t *testing.T) {
 	newer.Plan.Version = "1.2.0"
 	fd.setInstaller(remote.LocalEnvironment, newer)
 	envClick(t, tt, "Install")
-	pairWaitFor(t, tt, message("installVfoxPlan", "version", "1.2.0", "path", installPath))
+	pairWaitFor(t, tt, i18n.Text("installVfoxPlan", "version", "1.2.0", "path", installPath))
 	settle(tt)
-	if got := fd.installed(); len(got) != 0 || hasText(tt, i18n.TextIn(i18n.English, "errRejected")) {
+	if got := fd.installed(); len(got) != 0 || hasText(tt, i18n.TextIn(i18n.English, "phoneErrRejected")) {
 		t.Errorf("a conflict installed %q and shows %q", got, tt.Texts())
 	}
 
@@ -625,13 +648,13 @@ func TestAFailedInstallOfVfoxIsTriedAgain(t *testing.T) {
 			t.Errorf("a failure has no %q; the frame shows %q", text, tt.Texts())
 		}
 	}
-	if hasText(tt, message("installVfoxPlan", "version", "1.2.0", "path", installPath)) {
+	if hasText(tt, i18n.Text("installVfoxPlan", "version", "1.2.0", "path", installPath)) {
 		t.Errorf("a failure says the plan: %q", tt.Texts())
 	}
 	pairSavePicture(t, tt, "install-failed")
 	envClick(t, tt, "Retry")
 	pairWaitUntil(t, tt, "another install", func() bool { return slices.Equal(fd.installed(), []string{"local 1.2.0"}) })
-	pairWaitFor(t, tt, message("installVfoxDownloading", "version", "1.2.0"))
+	pairWaitFor(t, tt, i18n.Text("installVfoxDownloading", "version", "1.2.0"))
 
 	// A look that failed has no plan: Retry has the computer look again.
 	lost := remote.Installer{

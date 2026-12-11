@@ -23,6 +23,13 @@ inputs:
   packages:
     description: The packages, separated by spaces or new lines.
     required: true
+  cache:
+    # 'false' for a job whose result is released: apt takes an archive in its directory for good
+    # without checking its hash (installpkgs checks it), and restoring an entry of the cache unpacks
+    # whatever the entry holds, wherever its names say, which nothing checks.
+    description: Whether to restore the archives from the Actions cache and save them there, 'true' or 'false'.
+    required: false
+    default: 'true'
 
 runs:
   using: composite
@@ -46,11 +53,13 @@ runs:
       run: sudo chmod a+rwx /var/cache/apt/archives
     - name: Restore the archives
       id: cache
+      if: inputs.cache == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: /var/cache/apt/archives/*.deb
         key: ${{ steps.names.outputs.key }}
         restore-keys: ${{ steps.names.outputs.prefix }}
+    - uses: ./.github/actions/build-vfxtool
     - name: Install the packages
       id: install
       shell: bash
@@ -58,7 +67,6 @@ runs:
         PACKAGES: ${{ inputs.packages }}
       run: |
         # shellcheck disable=SC2086 # The list is meant to be split.
-        go -C "${{ github.workspace }}/shared/tooling" build -o "$RUNNER_TEMP/vfxtool" ./cmd/vfxtool
         "$RUNNER_TEMP/vfxtool" installpkgs $PACKAGES
     # The cache is saved by the user of the runner, and one archive that this user
     # cannot read fails the whole save (tar did on one archive on
@@ -68,7 +76,7 @@ runs:
       shell: bash
       run: sudo chmod a+r /var/cache/apt/archives/*.deb || true
     - name: Save the archives
-      if: steps.install.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
+      if: inputs.cache == 'true' && steps.install.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: /var/cache/apt/archives/*.deb
@@ -77,7 +85,7 @@ runs:
     # starts from the archives it got (by the prefix above) instead of from
     # nothing, so that a run on a slow mirror gets further each time.
     - name: Save what was downloaded
-      if: always() && steps.install.outcome == 'failure'
+      if: always() && inputs.cache == 'true' && steps.install.outcome == 'failure'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: /var/cache/apt/archives/*.deb
