@@ -695,8 +695,9 @@ waits do. Then the task takes `tasks.lock` next to the settings, which is all th
 before the locks of the data directories takes, so that the two exclude each other while both are in
 use. Every task takes the locks of the data directories in the order of what the directories are,
 their inode and then their device (the index and the volume of their file on Windows;
-`core.CompareDirectories`), whatever vfox keeps in each: first, for each, the directory itself and
-the lock file inside it, then, in the same order, the lock files beside the directories
+`core.CompareDirectories`), whatever vfox keeps in each: first, for each, the directory itself (on
+Windows the file of the computer that stands for it) and the lock file inside it, then, in the same
+order, the lock files beside the directories
 (`core.LockDataDirectories`), and `tasks.lock` after them. So no two tasks wait for each other, even
 where the `VFOX_HOME` of one is the `storage.sdkPath` of the other.
 A task of another environment takes the lock of its environment next to the settings,
@@ -705,27 +706,36 @@ wrapper that runs vfox takes with `flock` where the environment has it
 ([Running commands](environments.md#running-commands)).
 
 The lock of a data directory (`core.NewDataDirectoryLock`) is on the directory itself, which Linux
-and macOS lock with flock(2), and on a lock file. Nothing is made in the folder of
-`storage.sdkPath`, since `vfox migrate` (vfox 1.1.1) refuses to move a folder of installations that
-holds anything that vfox did not put there. A lock on a directory holds on one machine only, also on
-a network file system such as NFS, whose server holds a lock on a file for every machine; so the
-file is what two machines that share a folder see of each other:
+and macOS lock with flock(2), and on a lock file. Windows locks no folder: there a file of the
+computer stands for the directory, `%ProgramData%\vfox-plus\locks\<volume>-<index>.lock`, named
+after the serial number of its volume and the index of its file, so that every task of the computer
+takes the same one by every path to the directory, whatever its user may write in or beside it. The
+users of the computer share that folder: each may make a file in it, and lock those of the others,
+which they may read. Nothing is made in the folder of `storage.sdkPath`, since `vfox migrate` (vfox
+1.1.1) refuses to move a folder of installations that holds anything that vfox did not put there. A
+lock on a directory, like the file of the computer, holds on one machine only, also for a directory
+on a network file system such as NFS, whose server holds a lock on a file there for every machine;
+so the lock file in or beside the directory is what two machines that share a folder see of each
+other:
 
 - the folders of vfox, the one in the home folder and `VFOX_HOME`, hold the lock file
   `.vfox-plus.lock` inside, except where `storage.sdkPath` names one of them;
 - the folder of `storage.sdkPath` has its lock file beside it, `<directory>.vfox-plus.lock`, in the
   folder that holds it: for `/mnt/share/vfox-sdks`, the file `/mnt/share/vfox-sdks.vfox-plus.lock`
-  (links are resolved first). The task makes it where the user may write that folder, and locks it
-  where it is there; where it can be neither made nor locked, the lock on the directory is all, and
-  the task runs. Two machines therefore wait for each other only where the folder that holds that of
+  (links are resolved first; where the system cannot say where the folder leads, as on a volume of
+  Windows without a drive letter, its path is taken as it is written). The task makes it where the
+  user may write that folder, and locks it where it is there; where it can be neither made nor
+  locked, as beside `C:\sdks` for a user who may make no file in `C:\`, the lock on the directory
+  (on Windows the file of the computer) is all, and the task runs. Two machines therefore wait for
+  each other only where the folder that holds that of
   the installations is shared too: where `storage.sdkPath` is the mount point of the share itself,
   name a folder below it. The file stays after the tasks, and where `vfox migrate` has moved the
   installations away; it may be deleted while no vfox+ runs.
 
 The file beside a directory also locks one that cannot be locked itself, as one that the user may
-not read or on a file system that does not lock folders, and Windows, which locks no folder, always
-locks it. A directory is locked where any of these can be taken. A data
-directory that is not there is not locked: it holds nothing that a command could break, and vfox
+not read or on a file system that does not lock folders, and Windows, which locks no folder, takes it
+for every directory, besides the file of the computer. A directory is locked where any of these can
+be taken. A data directory that is not there is not locked: it holds nothing that a command could break, and vfox
 makes it. Two paths that name one directory, as a link does, lock it once. A lock file is made as
 writable as the directory that it locks, whatever the umask of the user who makes it
 (`core.SharedLockMode`: readable by everyone, and writable by the group or by everyone where they

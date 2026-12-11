@@ -77,22 +77,29 @@ const (
 // which other machines that share it see, and for a folder that could not be
 // locked itself.
 //
-// It holds the locks on descriptors (3 to 9) that it closes for vfox, so that what
+// It holds the locks on descriptors (3 to 8) that it closes for vfox, so that what
 // vfox leaves running, such as a daemon that a plugin starts, holds none of them:
 // they are released once vfox has ended. It waits for vfox in the foreground, and
 // the SIGTERM that asks the command to end (see ender) waits for vfox too, so
-// that the locks are not released while vfox cleans up. Where it takes no lock,
-// it becomes vfox: an environment without flock, as macOS has none, has the lock
-// next to the settings of the application only.
+// that the locks are not released while vfox cleans up. Meanwhile vfox alone
+// writes to the standard error of the command, which it is given on descriptor 9:
+// what the shell would say there of a signal that ended vfox, such as
+// "Terminated" of dash and of the sh of BusyBox, is not of vfox. Where it takes no
+// lock, it becomes vfox: an environment without flock, as macOS has none, has the
+// lock next to the settings of the application only.
 //
 // A file that is missing is made as writable as the folder that it locks, as on
 // the computer, and opened for reading where it may not be written; one that
 // cannot be made, or locked, is done without. A folder that cannot be locked at
-// all is said on a line `vfox-plus-unlocked <folder>`. Once it holds the locks it says `vfox-plus-locked`: a shell whose output was closed
-// while it waited, as a connection that is lost closes it, ends there, on the
-// signal of the pipe, and runs nothing. Each wait is in flock, which the ender
-// ends with the shell, so that a task that is cancelled while it waits leaves
-// nothing behind. It is one line, like the wrapper.
+// all is said on a line `vfox-plus-unlocked <folder>`. Once it holds the locks it
+// says `vfox-plus-locked`: a shell whose output was closed while it waited, as a
+// lost SSH connection closes it, ends there, on the signal of the pipe, and runs
+// nothing. Only that closes it: an application that is killed leaves its ssh
+// running, with its connection, and `docker exec` keeps the output of a command
+// open after its client has ended, so that a task that was waiting then runs once
+// the locks are free, as one that is running goes on to its end. Each wait is in
+// flock, which the ender ends with the shell, so that a task that is cancelled
+// while it waits leaves nothing behind. It is one line, like the wrapper.
 const holder = `vfox_plus_pad() { vfox_plus_number=$1; while [ ${#vfox_plus_number} -lt 20 ]; do vfox_plus_number=0$vfox_plus_number; done; }; ` +
 	// The inode and the device of the folder $1, in vfox_plus_identity.
 	`vfox_plus_identify() { set -f; set -- $({ stat -c '%i %d' -- "$1/" || stat -f '%i %d' -- "$1/" || ls -di -- "$1/"; } 2>/dev/null); set +f; ` +
@@ -139,7 +146,9 @@ const holder = `vfox_plus_pad() { vfox_plus_number=$1; while [ ${#vfox_plus_numb
 	`if [ -n "$vfox_plus_got" ]; then vfox_plus_held=yes; else printf '%s\n' "` + unlockedPrefix + `$vfox_plus_seen" >&2; fi; done; fi; ` +
 	`echo ` + lockedLine + ` >&2 || exit 1; ` +
 	`if [ -z "${vfox_plus_held-}" ]; then exec "$@"; fi; ` +
-	`trap : TERM; "$@" 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exit $?`
+	// A shell, as dash, tells of a command that a signal ended while the redirections of that command are in place:
+	// vfox runs in a subshell, so that what the shell says goes nowhere and what vfox writes goes to the command.
+	`exec 9>&2 2>/dev/null; trap : TERM; (exec "$@" 2>&9 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-); exit $?`
 
 // unlockedPrefix starts the line of the holder that names a folder that it did
 // not lock, and lockedLine is the line that it writes once it holds the locks.

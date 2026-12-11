@@ -60,6 +60,10 @@ func (l *ProcessLock) lockFolder(ctx context.Context) (bool, error) {
 	}
 }
 
+// machineLockFolder is empty: the folders themselves are locked (flock), so that
+// no file of the computer stands for one.
+func machineLockFolder() string { return "" }
+
 // finalPath is the path of directory with every link resolved.
 func finalPath(directory string) (string, error) { return filepath.EvalSymlinks(directory) }
 

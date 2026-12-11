@@ -35,6 +35,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -237,7 +238,9 @@ func retry(attempt func() error, transient func(error) bool, wait time.Duration,
 const maxLinks = 40
 
 // Target is the file that a write to path replaces: path itself, or, where path is
-// a link, the file that the links lead to, which may not exist.
+// a link, the file that the links lead to, which may not exist. A link that leads
+// through a folder that does not exist and back out of it, by "..", leads to no
+// file, and Target fails.
 func Target(path string) (string, error) {
 	original := path
 	for range maxLinks {
@@ -280,27 +283,36 @@ func within(directory, target string) string {
 // walked is path with the folders of it as the system walks them to its file: a
 // ".." leaves the folder that a link before it leads to, and not the one that
 // holds the link, which filepath.Clean and filepath.Join take it for. What does
-// not exist is kept as it is written. Windows takes a ".." as it is written, so
-// that there path is left as it is.
+// not exist is kept as it is written; a ".." out of such a folder leads to no
+// file, as the system says it. Windows takes a ".." as it is written, so that
+// there path is left as it is.
 func walked(path string) (string, error) {
 	if runtime.GOOS == "windows" {
 		return path, nil
 	}
 	folder, file := filepath.Split(path)
+	// missing are the folders of path that are not there, below folder.
 	var missing []string
 	for {
 		real, err := filepath.EvalSymlinks(folder)
 		if err == nil {
-			return filepath.Join(append(append([]string{real}, missing...), file)...), nil
+			folder = real
+			break
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
 			return "", err
 		}
 		// The folder is not there: it is looked for above, as it is written.
 		parent, name := filepath.Split(strings.TrimRight(folder, "/"))
-		if parent == "" {
-			return filepath.Clean(path), nil
-		}
 		folder, missing = parent, append([]string{name}, missing...)
+		if folder == "" {
+			break
+		}
 	}
+	// filepath.Join would take a folder that is not there away with the ".." after
+	// it, and name a file beside it that path does not lead to.
+	if len(missing) > 0 && (file == ".." || slices.Contains(missing, "..")) {
+		return "", &fs.PathError{Op: "write", Path: path, Err: fs.ErrNotExist}
+	}
+	return filepath.Join(append(append([]string{folder}, missing...), file)...), nil
 }

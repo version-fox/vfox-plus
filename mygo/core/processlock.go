@@ -36,6 +36,15 @@ import (
 // and asks again.
 const lockRetryDelay = 50 * time.Millisecond
 
+// What the system says of a data directory and of the computer, which a test
+// replaces: where the path of a directory leads, what the directory is, and the
+// folder of the files that stand for folders (see lockOnMachine).
+var (
+	resolveDirectory = finalPath
+	identify         = directoryIdentity
+	machineLocks     = machineLockFolder
+)
+
 // DataLockName is the file of the lock that the tasks hold inside the folders of
 // vfox, the one in the home folder and VFOX_HOME, and the end of the name of the
 // file beside a data directory that locks it where the directory itself cannot be
@@ -103,7 +112,10 @@ func NewSharedLock(path string) *ProcessLock {
 // NewDataDirectoryLock creates the lock of the data directory of vfox at
 // directory, which every task whose command may change the directory takes,
 // whatever vfox keeps in it for that task. On Linux and macOS it locks the
-// directory itself (flock). Windows locks no folder.
+// directory itself (flock). Windows locks no folder: there a file of the computer
+// stands for the directory, one that its users share, named after what the
+// directory is (see lockOnMachine), so that they take turns whatever each of them
+// may write in or beside it.
 //
 // A lock on a folder holds on one machine only, also where the folder is on a
 // network file system that other machines share, whose server holds the locks on
@@ -119,7 +131,8 @@ func NewSharedLock(path string) *ProcessLock {
 //
 // The file beside the directory is also what locks a directory that cannot be
 // locked itself, as one that the user may not read or on a file system that does
-// not lock folders, and every directory on Windows.
+// not lock folders. On Windows every directory has it, besides the file of the
+// computer, for the machines that share the directory.
 //
 // The lock is taken where any of these is: LockContext fails only where none can
 // be. LockDataDirectories takes those of several directories.
@@ -219,8 +232,10 @@ func LockDataDirectories(ctx context.Context, locks []*ProcessLock, unlocked fun
 	}
 	// Why each folder itself is not locked, where it is not, and whether it is.
 	folderErrs, folderLocked := make([]error, len(ordered)), make([]bool, len(ordered))
+	// The files of the computer that this call holds (see lockOnMachine).
+	taken := map[string]bool{}
 	for i, l := range ordered {
-		folderLocked[i], folderErrs[i] = l.lockWithin(ctx)
+		folderLocked[i], folderErrs[i] = l.lockWithin(ctx, taken)
 		if ctx.Err() != nil {
 			return giveUp()
 		}
@@ -248,11 +263,15 @@ func LockDataDirectories(ctx context.Context, locks []*ProcessLock, unlocked fun
 }
 
 // lockWithin takes the part of the lock of a data directory that comes first: the
-// folder itself, where the system locks folders, and the file inside a folder of
-// vfox. It reports whether the folder itself is locked, and why not where that
-// failed.
-func (l *ProcessLock) lockWithin(ctx context.Context) (bool, error) {
+// folder itself, or, where that cannot be locked, the file of the computer that
+// stands for it where the system has one, and the file inside a folder of vfox.
+// It reports whether the folder itself is locked, which a file of the computer is
+// not for another machine that shares the folder, and why not where that failed.
+func (l *ProcessLock) lockWithin(ctx context.Context, taken map[string]bool) (bool, error) {
 	locked, err := l.lockFolder(ctx)
+	if !locked && ctx.Err() == nil {
+		err = errors.Join(err, l.lockOnMachine(ctx, taken))
+	}
 	if l.inside && ctx.Err() == nil {
 		file := NewSharedLock(filepath.Join(l.path, DataLockName))
 		if file.LockContext(ctx) == nil {
@@ -262,13 +281,54 @@ func (l *ProcessLock) lockWithin(ctx context.Context) (bool, error) {
 	return locked, err
 }
 
+// lockOnMachine locks, where the system has one, the file of the computer that
+// stands for the folder l.path (see machineLockFolder): every user of the computer
+// comes to it, whatever they may write in or beside the folder, by every path that
+// leads there. It is named after what the folder is, the serial number of its
+// volume and the index of its file.
+//
+// Folders that the system does not tell apart share the file, such as those of a
+// copy of a volume with its serial number, or of a file system without indexes:
+// their tasks take turns more than they need to, and no two wait for each other,
+// since the file stands where those folders do in the order of the folders. taken
+// holds the files that this call holds already: a second lock on one of them would
+// wait for the first.
+func (l *ProcessLock) lockOnMachine(ctx context.Context, taken map[string]bool) error {
+	folder := machineLocks()
+	if folder == "" {
+		return nil
+	}
+	index, volume, err := identify(l.path)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(folder, fmt.Sprintf("%08x-%016x.lock", volume, index))
+	if taken[path] {
+		l.held = append(l.held, func() {})
+		return nil
+	}
+	if err := os.MkdirAll(folder, 0o755); err != nil { //nolint:gosec // G301: the users of the computer share it.
+		return err
+	}
+	file := NewSharedLock(path)
+	if err := file.LockContext(ctx); err != nil {
+		return err
+	}
+	l.held = append(l.held, file.Unlock)
+	taken[path] = true
+	return nil
+}
+
 // lockBeside takes the lock of the file beside the data directory,
 // `<directory>.vfox-plus.lock`, named after the directory as the system resolves
 // it, so that every path to it names one file.
 func (l *ProcessLock) lockBeside(ctx context.Context) error {
-	real, err := finalPath(l.path)
+	real, err := resolveDirectory(l.path)
 	if err != nil {
-		return err
+		// What the system cannot say, as of a folder on a volume of Windows without a
+		// drive letter or on the RAM disk of a driver that does not tell it: the
+		// directory is named as its path is written.
+		real = filepath.Clean(l.path)
 	}
 	if filepath.Dir(real) == real {
 		return fmt.Errorf("%s has no folder beside it", real)

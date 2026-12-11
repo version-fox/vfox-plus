@@ -18,14 +18,31 @@ import (
 	"context"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/windows"
 )
 
-// lockFolder locks nothing: Windows locks no folder, and the file beside it is
-// what locks it (see lockBeside).
+// lockFolder locks nothing: Windows locks no folder. A file of the computer
+// stands for it (see lockOnMachine), and the file beside it does for the machines
+// that share it (see lockBeside).
 func (l *ProcessLock) lockFolder(context.Context) (bool, error) { return false, nil }
+
+// machineLockFolder is `%ProgramData%\vfox-plus\locks`, the folder of the files
+// of the computer that stand for folders. The users of the computer share it: each
+// may make a file in it, and lock those of the others, which they may read. It is
+// empty where the system does not say where ProgramData is.
+func machineLockFolder() string {
+	programData := os.Getenv("ProgramData")
+	if programData == "" {
+		programData, _ = windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+	}
+	if !filepath.IsAbs(programData) {
+		return ""
+	}
+	return filepath.Join(programData, "vfox-plus", "locks")
+}
 
 // finalPath is the path that directory leads to, with every link, junction and
 // mapped drive resolved.

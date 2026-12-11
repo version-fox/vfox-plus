@@ -331,11 +331,16 @@ The wrapper, a script of one line that never changes:
    `vfox-plus-unlocked <folder>`, which the task shows in its log, and once the shell holds the
    locks it says `vfox-plus-locked`; neither line is output. A task that is cancelled before that
    line ends without a start, as one that waits on the computer, and a shell whose output was
-   closed while it waited, as a connection that is lost closes it, ends as it writes the line,
-   without running anything. The shell then runs vfox as its child, for which it closes the
-   descriptors of the locks, so that they are released once vfox has ended, whatever vfox leaves
-   running, such as a daemon that a plugin starts. It waits for vfox also while the command is
-   asked to end, so that the locks are held while vfox cleans up. Where it takes no lock, it
+   closed while it waited, as a lost SSH connection closes it, ends as it writes the line, without
+   running anything. Only the loss of the connection closes it: an application that is killed
+   leaves its `ssh` running, with its connection, and `docker exec` keeps the output of a command
+   open after its client has ended, so that a task that was waiting on such a host or in such a
+   container then runs once the locks are free, as one that is running goes on to its end. The
+   shell then runs vfox as its child, for which it closes the descriptors of the locks, so that
+   they are released once vfox has ended, whatever vfox leaves running, such as a daemon that a
+   plugin starts. It waits for vfox also while the command is asked to end, so that the locks are
+   held while vfox cleans up, and writes nothing of its own to the standard error of the command
+   meanwhile, such as `Terminated` of a vfox that a signal ended. Where it takes no lock, it
    replaces itself with vfox.
 
 So the arguments reach vfox as they are. What comes before the line of the wrapper is of `wsl.exe`,

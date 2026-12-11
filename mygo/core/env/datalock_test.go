@@ -402,6 +402,47 @@ func TestCancellingATaskThatWaitsInsideLeavesNothingBehind(t *testing.T) {
 	}
 }
 
+// A task that is cancelled while vfox runs says what vfox said alone, on standard
+// output and on standard error: the shell that holds the locks adds nothing of the
+// signal that ended vfox, such as "Terminated" of dash and of the sh of BusyBox.
+func TestACancelledTaskSaysOnlyWhatVfoxSaid(t *testing.T) {
+	requireFlock(t)
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			m := newDataMachine(t)
+			// vfox is a program, not a shell, which would end on the signal in a way of
+			// its own.
+			m.script(t, "echo running\necho failing >&2\nexec sleep 60\n")
+			output := newLockLines()
+			process := m.start(t, through, m.environment(through), output)
+			output.waitFor(t, "running\n")
+			output.waitFor(t, "failing\n")
+			process.Kill()
+			code := process.Wait()
+			if got := output.String(); code != 143 || len(got) != len("running\nfailing\n") {
+				t.Errorf("exit %d, output %q", code, got)
+			}
+		})
+	}
+}
+
+// Where vfox cannot be run, the shell that holds the locks says why on the
+// standard error of the command, and ends as one that did not find it.
+func TestTheWrapperSaysWhyVfoxCannotBeRun(t *testing.T) {
+	requireFlock(t)
+	for shell, through := range shells(t) {
+		t.Run(shell, func(t *testing.T) {
+			m := newDataMachine(t)
+			m.vfox = filepath.Join(m.folder, "missing", "vfox")
+			output := newLockLines()
+			process := m.start(t, through, m.environment(through), output)
+			if code := process.Wait(); code != 127 || !strings.Contains(output.String(), m.vfox) {
+				t.Errorf("exit %d, output %q", code, output.String())
+			}
+		})
+	}
+}
+
 // inodeOf is the number by which the data directories are locked in order.
 func inodeOf(t *testing.T, path string) uint64 {
 	t.Helper()
@@ -764,8 +805,8 @@ func TestCutLocks(t *testing.T) {
 	}
 }
 
-// A wrapper whose output was closed while it waited for a lock, as a connection
-// that is lost closes it, runs nothing once the lock is free: it ends as it says
+// A wrapper whose output was closed while it waited for a lock, as a lost SSH
+// connection closes it, runs nothing once the lock is free: it ends as it says
 // that it holds the locks.
 func TestAWrapperWhoseOutputWasClosedWhileItWaitedRunsNothing(t *testing.T) {
 	requireFlock(t)

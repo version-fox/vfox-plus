@@ -20,7 +20,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"syscall"
 	"testing"
@@ -290,6 +289,7 @@ func entries(t *testing.T, directory string) []string {
 // with anything in it that vfox did not put there, writes nothing into it, and
 // excludes another one of the same folder, by any path to it.
 func TestADataDirectoryLockWritesNothingIntoTheFolder(t *testing.T) {
+	useMachineLocks(t)
 	directory := filepath.Join(t.TempDir(), "sdks")
 	if err := os.Mkdir(directory, 0o750); err != nil {
 		t.Fatal(err)
@@ -319,6 +319,7 @@ func TestADataDirectoryLockWritesNothingIntoTheFolder(t *testing.T) {
 // it whether or not the other takes the file: what the directory is for one task
 // is not what it is for another.
 func TestADataDirectoryLockOfAFolderOfVfoxHoldsTheFileInsideToo(t *testing.T) {
+	useMachineLocks(t)
 	directory := t.TempDir()
 	inside := filepath.Join(directory, DataLockName)
 	own := NewDataDirectoryLock(directory, true)
@@ -339,6 +340,7 @@ func TestADataDirectoryLockOfAFolderOfVfoxHoldsTheFileInsideToo(t *testing.T) {
 
 // A wait for either part gives up with its context, and holds nothing then.
 func TestADataDirectoryLockHoldsNothingWhenItGivesUp(t *testing.T) {
+	useMachineLocks(t)
 	directory := t.TempDir()
 	inside := filepath.Join(directory, DataLockName)
 	for _, part := range []struct {
@@ -368,6 +370,7 @@ func TestADataDirectoryLockHoldsNothingWhenItGivesUp(t *testing.T) {
 // beside it as well: another machine that shares it sees that file, and not the
 // lock on the folder. A wait for the file that is given up holds nothing.
 func TestTheFolderOfTheInstallationsIsLockedBesideItToo(t *testing.T) {
+	useMachineLocks(t)
 	parent, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -413,6 +416,7 @@ func TestTheFolderOfTheInstallationsIsLockedBesideItToo(t *testing.T) {
 // and not each other's locks on folders, do not wait for each other. Giving up
 // releases everything.
 func TestTheFilesBesideAreTakenAfterEveryFolder(t *testing.T) {
+	useMachineLocks(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -448,8 +452,7 @@ func TestTheFilesBesideAreTakenAfterEveryFolder(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	// Windows locks no folder: there the file beside it is what locks the second.
-	if runtime.GOOS != "windows" && !isHeldAgainst(t, NewDataDirectoryLock(second, false), expectedHeld) {
+	if !isHeldAgainst(t, NewDataDirectoryLock(second, false), expectedHeld) {
 		t.Error("the second folder itself is not locked")
 	}
 	select {
@@ -497,6 +500,105 @@ func TestADataDirectoryLockDoesNotMakeItsFolder(t *testing.T) {
 	}
 	if found := entries(t, parent); len(found) != 1 {
 		t.Errorf("the lock made a file beside a file: %q", found)
+	}
+}
+
+// useMachineLocks keeps the files that stand for folders where the system locks none (see lockOnMachine) in a folder of
+// the test, which it returns: on Windows, those of %ProgramData% are the ones of the computer. A system that locks
+// folders makes none, unless the test plays one that does not (withoutFolderLocks).
+func useMachineLocks(t *testing.T) string {
+	t.Helper()
+	folder := filepath.Join(t.TempDir(), "locks")
+	before := machineLocks
+	machineLocks = func() string { return folder }
+	t.Cleanup(func() { machineLocks = before })
+	return folder
+}
+
+// Where the system locks no folder, as Windows, and nothing can be locked beside one, as beside C:\sdks for a user who
+// may make no file in C:\, a file of the computer stands for the folder: users and settings folders take turns all the
+// same, by every path to it.
+func TestAFileOfTheComputerStandsForAFolderThatIsNotLocked(t *testing.T) {
+	withoutFolderLocks(t)
+	files := useMachineLocks(t)
+	directory := filepath.Join(t.TempDir(), "sdks")
+	// What stands in the place of the file beside the folder keeps anyone from locking one there.
+	for _, made := range []string{directory, directory + DataLockName} {
+		if err := os.Mkdir(made, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock := NewDataDirectoryLock(directory, false)
+	if err := lock.Lock(); err != nil {
+		t.Fatalf("nothing locks the folder: %v", err)
+	}
+	if !isHeldAgainst(t, NewDataDirectoryLock(directory, false), expectedHeld) {
+		t.Error("a second lock of the folder was taken while the first is held")
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(directory, link); err == nil && !isHeldAgainst(t, NewDataDirectoryLock(link, false), expectedHeld) {
+		t.Error("a link to the folder is locked apart from it")
+	}
+	if found := entries(t, files); len(found) != 1 {
+		t.Errorf("the files of the computer are %q, want one", found)
+	}
+	if found := entries(t, directory); len(found) != 0 {
+		t.Errorf("the lock wrote into the folder: %q", found)
+	}
+	lock.Unlock()
+	if isHeldAgainst(t, NewDataDirectoryLock(directory, false), expectedFree) {
+		t.Error("the folder is still locked after Unlock")
+	}
+}
+
+// Two folders that the system does not tell apart, as of a volume and a copy of it with its serial number, share the
+// file of the computer, which a task takes once: a second lock on it would wait for the first.
+func TestFoldersThatTheComputerDoesNotTellApartAreLockedOnce(t *testing.T) {
+	withoutFolderLocks(t)
+	useMachineLocks(t)
+	before := identify
+	identify = func(string) (uint64, uint64, error) { return 7, 1, nil }
+	t.Cleanup(func() { identify = before })
+	parent := t.TempDir()
+	var locks []*ProcessLock
+	for _, name := range []string{"a", "b"} {
+		directory := filepath.Join(parent, name)
+		if err := os.Mkdir(directory, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		locks = append(locks, NewDataDirectoryLock(directory, false))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), expectedFree)
+	defer cancel()
+	err := LockDataDirectories(ctx, locks, func(directory string, err error) {
+		t.Errorf("%s was not locked: %v", directory, err)
+	})
+	if err != nil {
+		t.Fatalf("a task waits for itself: %v", err)
+	}
+	for _, lock := range locks {
+		lock.Unlock()
+	}
+}
+
+// Where the system cannot say where a folder leads, as for one on a volume of Windows without a drive letter, the file
+// beside it is named after its path as it is written, and another machine sees it there.
+func TestAFolderThatCannotBeResolvedIsLockedBesideItsPath(t *testing.T) {
+	useMachineLocks(t)
+	before := resolveDirectory
+	resolveDirectory = func(string) (string, error) { return "", errors.New("incorrect function") }
+	t.Cleanup(func() { resolveDirectory = before })
+	directory := filepath.Join(t.TempDir(), "sdks")
+	if err := os.Mkdir(directory, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	lock := NewDataDirectoryLock(directory, false)
+	if err := lock.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+	if !isHeldAgainst(t, NewSharedLock(directory+DataLockName), expectedHeld) {
+		t.Error("the file beside the folder is not locked")
 	}
 }
 

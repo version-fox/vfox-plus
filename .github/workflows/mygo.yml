@@ -815,8 +815,8 @@ jobs:
         working-directory: mygo
         shell: bash
         run: |
-          go test -count=1 -v -run 'ProcessLock' ./core/
-          go test -count=1 -v -run 'Lock|ACancelledTask' ./state/
+          go test -count=1 -v -run 'Lock|CompareDirectories|Beside' ./core/
+          go test -count=1 -v -run 'Lock|ACancelledTask|TwoSettingsFolders|NothingIsMade|TheQuestionOfTheStorage' ./state/
 
   ssh-macos:
     name: Run vfox on a host of macOS over SSH

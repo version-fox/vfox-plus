@@ -48,9 +48,11 @@ func dataClient(runner *testsupport.FakeProcessRunner, home string, more map[str
 }
 
 // dataHome is a home folder whose folder of vfox is there, as it is once vfox has
-// run, and the file of the lock of that folder.
+// run, and the file of the lock of that folder. The files that Windows locks in
+// the place of folders go into a folder of the test, not into %ProgramData%.
 func dataHome(t *testing.T) (home, lock string) {
 	t.Helper()
+	t.Setenv("ProgramData", t.TempDir())
 	home = t.TempDir()
 	if err := os.Mkdir(filepath.Join(home, ".vfox"), 0o750); err != nil {
 		t.Fatal(err)

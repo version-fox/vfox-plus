@@ -376,6 +376,39 @@ func TestADotDotAfterALinkedFolderIsWalkedAsTheSystemDoes(t *testing.T) {
 	}
 }
 
+// A link through a folder that does not exist and back out of it leads to no file, as the system says it, and nothing
+// that it does not lead to is written, such as the file whose name is left once the two are taken away.
+func TestADotDotOutOfAFolderThatIsNotThereLeadsToNoFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows takes a .. of a path as it is written")
+	}
+	for _, up := range []string{"missing/../real.json", "missing/sub/../../real.json", "missing/..", "./missing/../real.json"} {
+		for _, absolute := range []bool{false, true} {
+			directory := t.TempDir()
+			real := filepath.Join(directory, "real.json")
+			if err := os.WriteFile(real, []byte("kept"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			target := up
+			if absolute {
+				// Written out: filepath.Join would take the ".." away.
+				target = directory + "/" + up
+			}
+			path := filepath.Join(directory, "settings.json")
+			link(t, target, path)
+			if err := WriteFile(path, []byte("new"), Options{DirPerm: 0o700}); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("writing through a link to %s: %v, want that there is no such file", target, err)
+			}
+			if got := read(real); got != "kept" {
+				t.Errorf("a link to %s changed real.json, which it does not lead to, to %q", target, got)
+			}
+			if found := names(t, directory); !slices.Equal(found, []string{"real.json", "settings.json"}) {
+				t.Errorf("writing through a link to %s made %v", target, found)
+			}
+		}
+	}
+}
+
 // A link that leads to itself is no file to write.
 func TestALinkThatLeadsToItselfIsNoFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
