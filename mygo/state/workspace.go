@@ -562,6 +562,17 @@ func logProfileProblems(problems []profile.Problem) {
 // application holds, and then the connections.
 func (w *Workspace) Quit() {
 	w.Tasks.Dispose()
+	// A mark that waits to be written is written now: the system may end the
+	// process as soon as this returns.
+	w.mu.Lock()
+	models := []*EnvModel{w.Local}
+	for _, model := range w.models {
+		models = append(models, model)
+	}
+	w.mu.Unlock()
+	for _, model := range models {
+		model.Notices.flush()
+	}
 	w.releaseConnections()
 }
 

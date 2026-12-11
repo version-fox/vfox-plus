@@ -52,7 +52,7 @@ const (
 	FindingAliasDangling = "alias.dangling"
 	// FindingPathShadowed: another program on the PATH runs instead.
 	FindingPathShadowed = "path.shadowed"
-	// FindingPathUnusable: a folder of vfox cannot be used (a vfox after 1.1.0).
+	// FindingPathUnusable: a folder of vfox cannot be used (of vfox 1.1.1).
 	FindingPathUnusable = "path.unusable"
 )
 

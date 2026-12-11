@@ -1077,3 +1077,36 @@ func TestFailedTaskLogsArePrunedToTheNewest(t *testing.T) {
 		t.Errorf("want at most 20 log files, got %d: %v", len(entries), names)
 	}
 }
+
+// An undo names the clearing that it takes back, and takes nothing back where another clearing came since.
+func TestAnUndoOfAClearingTakesBackItsOwnAlone(t *testing.T) {
+	runner := testsupport.NewFakeProcessRunner()
+	cli := testClient(runner)
+	queue := state.NewTaskQueue(cli, 0, 0)
+	defer queue.Dispose()
+	done := func(version string) {
+		process := testsupport.NewFakeRunningProcess()
+		runner.OnStart("install --yes maven@"+version, func() *testsupport.FakeRunningProcess { return process })
+		task := queue.Enqueue(mustCommand(cli.Install("maven", version)))
+		waitFor(t, "running", func() bool { return task.Status() == state.TaskRunning })
+		process.Exit(0)
+		waitFor(t, "the end", func() bool { return !task.Status().IsActive() })
+	}
+	done("9.1")
+	first := queue.ClearFinished()
+	done("9.2")
+	second := queue.ClearFinished()
+	if first == 0 || second == first {
+		t.Fatalf("the clearings %d and %d", first, second)
+	}
+	if got := queue.RestoreClearing(first); got != 0 {
+		t.Errorf("an earlier clearing gave back %d tasks", got)
+	}
+	if got := queue.RestoreClearing(second); got != 1 || len(queue.Tasks()) != 1 {
+		t.Errorf("the latest clearing gave back %d tasks", got)
+	}
+	queue.ClearFinished()
+	if got := queue.ClearFinished(); got != 0 {
+		t.Errorf("a clearing of nothing is numbered %d", got)
+	}
+}

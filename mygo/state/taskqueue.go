@@ -641,9 +641,10 @@ type TaskQueue struct {
 	// finalizing are closed once the finalizers that run apart have ended.
 	finalizing []chan struct{}
 	// cleared are the tasks that the latest clearing took out of the list, which
-	// RestoreCleared puts back; their logs are kept until the next clearing or the
-	// end of the queue.
-	cleared []*VfoxTask
+	// RestoreCleared puts back, and clearing is the number of that clearing; their
+	// logs are kept until the next clearing or the end of the queue.
+	cleared  []*VfoxTask
+	clearing int
 }
 
 // lane is the tasks of one environment, which run one at a time.
@@ -878,13 +879,15 @@ func (q *TaskQueue) Cancel(task *VfoxTask) {
 }
 
 // ClearFinished takes every finished task out of the list, which RestoreCleared
-// takes back until the next clearing.
-func (q *TaskQueue) ClearFinished() { q.clearFinished(nil) }
+// takes back until the next clearing. It returns the number of the clearing,
+// which RestoreClearing takes, and 0 where there was nothing to clear.
+func (q *TaskQueue) ClearFinished() int { return q.clearFinished(nil) }
 
 // clearFinished clears the finished tasks of a lane, or of every one for nil, and
 // lets go of those that the clearing before kept.
-func (q *TaskQueue) clearFinished(in *lane) {
+func (q *TaskQueue) clearFinished(in *lane) int {
 	q.mu.Lock()
+	number := 0
 	var cleared []*VfoxTask
 	for element := q.all.Front(); element != nil; {
 		next := element.Next()
@@ -901,18 +904,31 @@ func (q *TaskQueue) clearFinished(in *lane) {
 			task.forget()
 		}
 		q.cleared = cleared
+		q.clearing++
+		number = q.clearing
 	}
 	q.mu.Unlock()
 	q.NotifyListeners()
+	return number
 }
 
 // RestoreCleared puts back the tasks that the latest clearing took out of the
 // list, in the order that they were queued in, and returns how many.
-func (q *TaskQueue) RestoreCleared() int { return q.restoreCleared(nil) }
+func (q *TaskQueue) RestoreCleared() int { return q.restoreCleared(nil, 0) }
 
-// restoreCleared puts back the cleared tasks of a lane, or of every one for nil.
-func (q *TaskQueue) restoreCleared(in *lane) int {
+// RestoreClearing puts back the tasks that the clearing of number took out, and
+// none where tasks were cleared again since, so that an undo takes back its own
+// clearing alone. 0 is the latest.
+func (q *TaskQueue) RestoreClearing(number int) int { return q.restoreCleared(nil, number) }
+
+// restoreCleared puts back the cleared tasks of a lane, or of every one for nil,
+// of the clearing of number, or of the latest one for 0.
+func (q *TaskQueue) restoreCleared(in *lane, number int) int {
 	q.mu.Lock()
+	if number != 0 && number != q.clearing {
+		q.mu.Unlock()
+		return 0
+	}
 	var kept []*VfoxTask
 	restored := 0
 	for _, task := range q.cleared {

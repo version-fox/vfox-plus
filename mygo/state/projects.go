@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The projects of an environment: the folders whose .vfox.toml names the versions
-// that they use, how vfox answers each, and what puts the missing ones right (see
+// that they use, or another file of versions that vfox reads, how vfox answers each, and what puts the missing ones right (see
 // docs/en/dev/ui-spec.md#projects).
 
 package state
@@ -74,7 +74,8 @@ type ProjectTool struct {
 	// not installed, such as the global one, empty where none is.
 	Fallback string
 	// Legacy reports that the version comes from a version file such as .nvmrc or
-	// .tool-versions, which vfox reads, and not from the .vfox.toml of the project.
+	// .tool-versions, which vfox reads, and not from the .vfox.toml or vfox.toml of
+	// the project.
 	Legacy bool
 	// Plugin reports whether the plugin is added.
 	Plugin bool
@@ -90,7 +91,13 @@ func (t ProjectTool) Missing() bool { return t.Current == "" }
 // Refusal says why the application asks vfox to install nothing for the tool, and
 // is empty where it may (see vfox.Requirement.Refusal).
 func (t ProjectTool) Refusal() vfox.Refusal {
-	return vfox.Requirement{Sdk: t.Sdk, Version: t.Required}.Refusal()
+	refusal := vfox.Requirement{Sdk: t.Sdk, Version: t.Required}.Refusal()
+	// A version file may name a release line of Node.js, such as lts/iron: vfox
+	// installs it under no such name, but it is no attempt to reach a folder.
+	if refusal == vfox.RefusedPath && t.Legacy && strings.HasPrefix(t.Required, "lts/") && !strings.Contains(t.Required, "..") {
+		return vfox.RefusedName
+	}
+	return refusal
 }
 
 // Installable reports whether installing Required is what puts the tool right: it
@@ -103,7 +110,7 @@ func (t ProjectTool) Installable() bool {
 type Project struct {
 	// Path is its folder in the environment.
 	Path string
-	// File reports whether it has a .vfox.toml.
+	// File reports whether it has a project file of vfox, .vfox.toml or vfox.toml.
 	File bool
 	// Tools are the versions that the file asks for, by name, and after them those
 	// that other version files ask for.
@@ -397,36 +404,63 @@ func (c *ProjectsController) read(ctx context.Context, folder string) (Project, 
 		return project, fmt.Errorf("%s: %w", folder, ErrNoDirectory)
 	}
 	var requirements []vfox.Requirement
-	content, err := files.ReadFile(files.Join(folder, vfox.ProjectFile), vfox.MaxProjectFile)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return project, err
-	default:
+	for _, name := range vfox.ProjectFiles {
+		content, err := files.ReadFile(files.Join(folder, name), vfox.MaxProjectFile)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return project, err
+		}
 		project.File = true
 		// A file that is not parsed is not handed to vfox either, which would
 		// read it as slowly.
-		if requirements, err = vfox.ParseProjectFile(content); err != nil {
+		if requirements, err = vfox.ParseProjectFile(name, content); err != nil {
 			return project, err
 		}
+		break
 	}
 	// Other version files, which only a vfox that can be changed reports, are
-	// read by asking vfox even where the .vfox.toml asks for nothing.
+	// read even where the project file asks for nothing.
 	if version, _ := c.model.Vfox.Version(); len(requirements) == 0 && !vfox.IsSupportedVersion(version) {
 		return project, nil
 	}
+	// Without a project file, vfox reads a .tool-versions and writes a .vfox.toml
+	// beside it, so that the application reads that file itself and runs no vfox
+	// in the folder: looking at a project changes nothing in it. Version files
+	// such as .nvmrc beside it, which only vfox reads, are not seen then. A
+	// .tool-versions that names no tool is left to vfox, which writes nothing of it.
+	var asdf []vfox.Requirement
+	if !project.File {
+		content, err := files.ReadFile(files.Join(folder, vfox.ToolVersionsFile), vfox.MaxProjectFile)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			return project, err
+		default:
+			asdf = vfox.ParseToolVersions(content)
+		}
+	}
 	cli := c.model.Cli.WithContext(ctx)
-	current, err := cli.CurrentIn(folder)
-	if err != nil {
-		return project, err
-	}
-	legacy := legacyRequirements(current, requirements)
-	if len(requirements) == 0 && len(legacy) == 0 {
-		return project, nil
-	}
-	installed, err := cli.InstalledSdks()
-	if err != nil {
-		return project, err
+	var current []vfox.CurrentDetail
+	var installed []core.InstalledSdk
+	legacy := asdf
+	if len(asdf) > 0 {
+		if installed, err = cli.InstalledSdks(); err != nil {
+			return project, err
+		}
+		current = currentOf(asdf, installed)
+	} else {
+		if current, err = cli.CurrentIn(folder); err != nil {
+			return project, err
+		}
+		legacy = legacyRequirements(current, requirements)
+		if len(requirements) == 0 && len(legacy) == 0 {
+			return project, nil
+		}
+		if installed, err = cli.InstalledSdks(); err != nil {
+			return project, err
+		}
 	}
 	tool := func(requirement vfox.Requirement, fromLegacy bool) ProjectTool {
 		tool := ProjectTool{Sdk: requirement.Sdk, Required: requirement.Version, Legacy: fromLegacy}
@@ -467,7 +501,8 @@ func (c *ProjectsController) read(ctx context.Context, folder string) (Project, 
 func legacyRequirements(current []vfox.CurrentDetail, listed []vfox.Requirement) []vfox.Requirement {
 	var legacy []vfox.Requirement
 	for _, one := range current {
-		if one.Scope != vfox.ScopeProject || one.Required == "" {
+		// vfox says "unknown" of a table of the .vfox.toml without a version.
+		if one.Scope != vfox.ScopeProject || one.Required == "" || one.Required == "unknown" {
 			continue
 		}
 		if slices.ContainsFunc(listed, func(r vfox.Requirement) bool { return strings.EqualFold(r.Sdk, one.Sdk) }) {
@@ -476,6 +511,29 @@ func legacyRequirements(current []vfox.CurrentDetail, listed []vfox.Requirement)
 		legacy = append(legacy, vfox.Requirement{Sdk: one.Sdk, Version: one.Required})
 	}
 	return legacy
+}
+
+// currentOf is what vfox would put in effect of the versions that a
+// .tool-versions asks for, given the installed SDKs: the version where it is
+// installed, else the global one. The plugins that are not added have none.
+func currentOf(requirements []vfox.Requirement, installed []core.InstalledSdk) []vfox.CurrentDetail {
+	var current []vfox.CurrentDetail
+	for _, requirement := range requirements {
+		for _, sdk := range installed {
+			if !strings.EqualFold(sdk.Name, requirement.Sdk) {
+				continue
+			}
+			one := vfox.CurrentDetail{Sdk: sdk.Name, Required: requirement.Version, Scope: vfox.ScopeProject}
+			switch {
+			case slices.Contains(sdk.Versions, requirement.Version):
+				one.Installed, one.Active = true, requirement.Version
+			case sdk.HasCurrent:
+				one.Active = sdk.Current
+			}
+			current = append(current, one)
+		}
+	}
+	return current
 }
 
 // candidates are the installed versions of sdk that required names in part, or

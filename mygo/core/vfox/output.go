@@ -413,7 +413,7 @@ func ParseInstallPath(output string) (string, bool) {
 	return path, true
 }
 
-// listKeys are the keys of the configuration of vfox 1.1.0 that hold lists and
+// listKeys are the keys of the configuration of vfox 1.1.1 that hold lists and
 // tables, whatever their value looks like.
 var listKeys = []string{"aliases", "diagnostics.ignore", "path.preserve"}
 

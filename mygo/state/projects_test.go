@@ -492,3 +492,67 @@ func TestOnlyTheLastRemovedProjectsAreForgotten(t *testing.T) {
 		}
 	}
 }
+
+// Looking at a project changes nothing in its folder: vfox would write a .vfox.toml beside a .tool-versions that it
+// reads, so the application reads that file itself and runs no vfox in the folder. A vfox.toml is a project file as a
+// .vfox.toml is.
+func TestAProjectOfOtherFilesOfVersions(t *testing.T) {
+	runner := projectRunner()
+	workspace := containerWorkspace(t, runner, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	projects := workspace.Local.Projects
+	workspace.Local.Vfox.Check()
+	status := func(name, content string) (state.Project, string) {
+		t.Helper()
+		folder := projectFolder(t, "")
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := projects.Add(folder); err != nil {
+			t.Fatal(err)
+		}
+		resource := projects.Status(folder)
+		<-resource.EnsureLoaded()
+		project, ok := resource.Value()
+		if !ok || resource.Error() != nil {
+			t.Fatalf("%+v %v", project, resource.Error())
+		}
+		return project, folder
+	}
+	asdf, folder := status(".tool-versions", "nodejs 22.21.0\nmaven 3.9.9 # not installed\ngolang 1.27.0\nnodejs lts/iron 22\n")
+	want := []state.ProjectTool{
+		{Sdk: "golang", Required: "1.27.0", Legacy: true},
+		{Sdk: "maven", Required: "3.9.9", Fallback: "3.9.16", Legacy: true, Plugin: true},
+		{Sdk: "nodejs", Required: "22.21.0", Current: "22.21.0", Legacy: true, Plugin: true},
+	}
+	if asdf.File || !reflect.DeepEqual(asdf.Tools, want) {
+		t.Errorf("%+v", asdf)
+	}
+	for _, call := range runner.Calls("") {
+		if call.WorkingDirectory == folder {
+			t.Errorf("vfox ran in the folder of a .tool-versions: %v", call.Arguments)
+		}
+	}
+	// A .tool-versions that names no tool is left to vfox, which writes nothing of it, and reads the version files beside it.
+	_, empty := status(".tool-versions", "java 21 17\n")
+	if !slices.ContainsFunc(runner.Calls("current"), func(call testsupport.ProcessCall) bool { return call.WorkingDirectory == empty }) {
+		t.Error("vfox did not run in the folder of a .tool-versions that names no tool")
+	}
+	toml, _ := status("vfox.toml", "[tools]\nmaven = \"3.9.16\"\n")
+	want = []state.ProjectTool{{Sdk: "maven", Required: "3.9.16", Current: "3.9.16", Plugin: true}}
+	if !toml.File || !reflect.DeepEqual(toml.Tools, want) {
+		t.Errorf("%+v", toml)
+	}
+}
+
+// A version file may name a release line of Node.js, which is no path to a folder, although vfox installs nothing of that
+// name.
+func TestAReleaseLineOfAVersionFileIsNotRefusedAsAPath(t *testing.T) {
+	for required, want := range map[string]vfox.Refusal{"lts/iron": vfox.RefusedName, "lts/../../x": vfox.RefusedPath, "x/y": vfox.RefusedPath} {
+		if got := (state.ProjectTool{Sdk: "nodejs", Required: required, Legacy: true}).Refusal(); got != want {
+			t.Errorf("%s of a version file: %q", required, got)
+		}
+	}
+	if got := (state.ProjectTool{Sdk: "nodejs", Required: "lts/iron"}).Refusal(); got != vfox.RefusedPath {
+		t.Errorf("lts/iron of a .vfox.toml: %q", got)
+	}
+}

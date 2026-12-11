@@ -577,3 +577,42 @@ func waitForStatus(t *testing.T, f *hostFixture, what string, condition func(pai
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// A change of the settings of the application, on the computer or from a device, is said to the pages that are open,
+// which show them.
+func TestTheEventsSayThatTheSettingsChanged(t *testing.T) {
+	model := testModel(t, testsupport.FixtureRunner())
+	server := webServer(t, model)
+	session := webSession(t, server)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.BaseURL()+"/api/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.AddCookie(&http.Cookie{Name: "vfox-plus-session", Value: session, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	reader := bufio.NewReader(response.Body)
+	waitFor := func(kind string) {
+		t.Helper()
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatalf("waiting for %s: %v", kind, err)
+			}
+			if strings.TrimSpace(line) == "event: "+kind {
+				return
+			}
+		}
+	}
+	waitFor("hello")
+	model.Workspace().Settings.Update(func(current settings.AppSettings) settings.AppSettings {
+		current.Language = settings.LanguageSimplifiedChinese
+		return current
+	})
+	waitFor("settings")
+}

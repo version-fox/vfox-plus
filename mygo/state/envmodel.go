@@ -414,7 +414,18 @@ func (m *EnvModel) Storage(ctx context.Context) (Storage, error) {
 		return Storage{}, err
 	}
 	root := vfox.InstallRoot(files, goos, vfox.VfoxEnvironment(m.Cli.LaunchConfig(), false), configured)
-	return Storage{Path: root, Pending: vfox.PendingMigration(files, root)}, nil
+	storage := Storage{Path: root, Pending: vfox.PendingMigration(files, root)}
+	// vfox writes its mark before it moves anything, and takes it away again as
+	// it undoes a migration that is stopped: while a migration of the
+	// application waits, runs or has not ended, none was interrupted. A task
+	// that was cancelled ends once its process has.
+	if slices.ContainsFunc(m.Tasks.Tasks(), func(task *VfoxTask) bool {
+		_, ended := task.FinishedAt()
+		return task.Command.Operation == vfox.OperationMigrate && !ended
+	}) {
+		storage.Pending = ""
+	}
+	return storage, nil
 }
 
 // VersionDirectories are the directories of a version that its plugin reports

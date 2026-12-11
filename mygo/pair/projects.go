@@ -37,7 +37,7 @@ type ProjectToolDTO struct {
 	// installed, left out where none is.
 	Fallback string `json:"fallback,omitempty"`
 	// Legacy reports that a version file such as .nvmrc asks for the version, and
-	// not the .vfox.toml.
+	// not the .vfox.toml or vfox.toml.
 	Legacy bool `json:"legacy,omitempty"`
 	// Plugin reports whether the plugin is added.
 	Plugin bool `json:"plugin"`
@@ -58,7 +58,7 @@ type ProjectDTO struct {
 	Source  string `json:"source"`
 	Loading bool   `json:"loading"`
 	Error   string `json:"error,omitempty"`
-	// File reports whether it has a .vfox.toml.
+	// File reports whether it has a .vfox.toml or a vfox.toml.
 	File  bool             `json:"file"`
 	Tools []ProjectToolDTO `json:"tools"`
 	// Missing counts the tools that vfox cannot put in effect.

@@ -28,8 +28,17 @@ import (
 	core "github.com/version-fox/vfox-plus/mygo/core"
 )
 
-// ProjectFile is the file of a project that names the versions that it uses.
+// ProjectFile is the file of a project that names the versions that it uses, which
+// vfox writes.
 const ProjectFile = ".vfox.toml"
+
+// ProjectFiles are the files of a project that vfox reads its versions from: the
+// first of them that there is.
+var ProjectFiles = []string{ProjectFile, "vfox.toml"}
+
+// ToolVersionsFile is the file of asdf, which vfox reads where a project has none
+// of ProjectFiles, and then writes a .vfox.toml beside it.
+const ToolVersionsFile = ".tool-versions"
 
 // MaxProjectFile is the largest project file that is read. How deep it may nest
 // is MaxProjectDepth.
@@ -69,8 +78,8 @@ func (r Requirement) Refusal() Refusal {
 	return ""
 }
 
-// ParseProjectFile reads the tools of a .vfox.toml, by name, as vfox does: each
-// is a version, or a table whose version it is.
+// ParseProjectFile reads the tools of the project file name, one of ProjectFiles,
+// by name, as vfox does: each is a version, or a table whose version it is.
 //
 //	[tools]
 //	nodejs = "24.11.1"
@@ -79,35 +88,68 @@ func (r Requirement) Refusal() Refusal {
 // A project file may come from anyone, and the parser takes time that grows with
 // the square of how deep a file nests: a file that is larger than MaxProjectFile,
 // or nests deeper than MaxProjectDepth, is refused before it is parsed.
-func ParseProjectFile(content []byte) ([]Requirement, error) {
+func ParseProjectFile(name string, content []byte) ([]Requirement, error) {
 	if len(content) > MaxProjectFile {
-		return nil, fmt.Errorf("%s: %w", ProjectFile, core.ErrTooLarge)
+		return nil, fmt.Errorf("%s: %w", name, core.ErrTooLarge)
 	}
 	if err := checkDepth(content); err != nil {
-		return nil, fmt.Errorf("%s: %w", ProjectFile, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	var file struct {
 		Tools map[string]any `toml:"tools"`
 	}
 	if err := toml.Unmarshal(content, &file); err != nil {
-		return nil, fmt.Errorf("%s: %w", ProjectFile, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	versions := map[string]string{}
+	for _, tool := range slices.Sorted(maps.Keys(file.Tools)) {
+		switch value := file.Tools[tool].(type) {
+		case string:
+			versions[tool] = value
+		case map[string]any:
+			versions[tool], _ = value["version"].(string)
+		default:
+			return nil, fmt.Errorf("%s: invalid tool config format of %s", name, tool)
+		}
+	}
+	return requirementsOf(versions), nil
+}
+
+// ParseToolVersions reads the tools of a .tool-versions as vfox does: each line is
+// a name and a version, `#` starts a comment, a line with several versions is left
+// out, and the last line of a name stands.
+func ParseToolVersions(content []byte) []Requirement {
+	versions := map[string]string{}
+	for line := range strings.Lines(string(content)) {
+		line, _, _ = strings.Cut(line, "#")
+		if fields := strings.Fields(line); len(fields) == 2 {
+			versions[fields[0]] = fields[1]
+		}
+	}
+	return requirementsOf(versions)
+}
+
+// requirementsOf are the requirements of the versions that a project file names, by
+// the names that it writes, in the order of the plugins. vfox looks a plugin up
+// whatever the case of the name, which a plugin is added under in lower case only
+// (see core.IsValidPluginName): a tool that is written with capitals is that
+// plugin. Of two names that differ in the case alone, vfox takes the one in lower
+// case, else the first in order, and so does this.
+func requirementsOf(versions map[string]string) []Requirement {
+	counting := map[string]string{} // the name that counts, by the plugin
+	for _, name := range slices.Sorted(maps.Keys(versions)) {
+		sdk := strings.ToLower(name)
+		if _, ok := counting[sdk]; !ok || name == sdk {
+			counting[sdk] = name
+		}
 	}
 	var requirements []Requirement
-	for _, name := range slices.Sorted(maps.Keys(file.Tools)) {
-		version := ""
-		switch value := file.Tools[name].(type) {
-		case string:
-			version = value
-		case map[string]any:
-			version, _ = value["version"].(string)
-		default:
-			return nil, fmt.Errorf("%s: invalid tool config format of %s", ProjectFile, name)
-		}
-		if strings.TrimSpace(version) != "" {
-			requirements = append(requirements, Requirement{Sdk: name, Version: version})
+	for _, sdk := range slices.Sorted(maps.Keys(counting)) {
+		if version := versions[counting[sdk]]; strings.TrimSpace(version) != "" {
+			requirements = append(requirements, Requirement{Sdk: sdk, Version: version})
 		}
 	}
-	return requirements, nil
+	return requirements
 }
 
 // CurrentIn returns what is in effect of each plugin in directory, which a

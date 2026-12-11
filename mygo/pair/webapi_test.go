@@ -22,6 +22,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -182,6 +183,12 @@ func TestWebInventoryReadsASectionAnewOnARefresh(t *testing.T) {
 	}
 	if l, a := runs("?refresh=installed"); l != listed+1 || a != available {
 		t.Errorf("installed: %d list, %d available", l, a)
+	}
+	// The configuration is read anew too, as a terminal may have changed it.
+	configured := len(runner.Calls("config --list"))
+	runs("?refresh=config")
+	if got := len(runner.Calls("config --list")); got != configured+1 {
+		t.Errorf("config --list ran %d times, from %d", got, configured)
 	}
 	if l, a := runs("?refresh=registry"); l != listed+1 || a != available+1 {
 		t.Errorf("registry: %d list, %d available", l, a)
@@ -699,5 +706,19 @@ func TestWebEvents(t *testing.T) {
 		if strings.HasPrefix(line, "event: hello") {
 			return
 		}
+	}
+}
+
+// A client learns from the inventory what the server does that it cannot tell by trying it.
+func TestTheInventoryNamesTheFeaturesOfTheServer(t *testing.T) {
+	server := webServer(t, testModel(t, testsupport.FixtureRunner()))
+	session := webSession(t, server)
+	status, body := webGet(t, server.BaseURL()+"/api/inventory", session)
+	var inventory struct {
+		Features []string `json:"features"`
+	}
+	decodeJSON(t, body, &inventory)
+	if want := []string{pair.FeatureInstallCopy, pair.FeatureRestoreClearTasks, pair.FeatureIgnoreFindings, pair.FeatureMoveStorage}; status != http.StatusOK || !slices.Equal(inventory.Features, want) {
+		t.Errorf("%d %v", status, inventory.Features)
 	}
 }

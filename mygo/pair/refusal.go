@@ -111,6 +111,8 @@ const (
 	CodeLinkNameAlias = "linkNameAlias"
 	// CodeLinkNameNumber: the name of a copy is only digits and dots: {name}.
 	CodeLinkNameNumber = "linkNameNumber"
+	// CodeVfoxTimedOut: vfox did not answer in time, and was stopped.
+	CodeVfoxTimedOut = "vfoxTimedOut"
 	// CodeNotAbsolute: the folder is not named by an absolute path: {path}.
 	CodeNotAbsolute = "notAbsolute"
 	// CodeNoSuchTask: no task has the ID.
@@ -241,8 +243,11 @@ func writeVfoxError(writer http.ResponseWriter, err error) {
 	var unreachable *env.UnreachableError
 	var notFound *vfox.VfoxNotFoundError
 	var outdated *vfox.OutdatedError
+	var timedOut *vfox.TimeoutError
 	refusal := Refusal{Error: err.Error()}
 	switch {
+	case errors.As(err, &timedOut):
+		refusal = NewRefusal(CodeVfoxTimedOut, err.Error())
 	case errors.Is(err, env.ErrNotRunning):
 		refusal = NewRefusal(CodeEnvironmentNotRunning, err.Error())
 	case errors.As(err, &unreachable):

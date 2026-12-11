@@ -190,6 +190,21 @@ func (j *Journal) trim(now time.Time) bool {
 	return dropped
 }
 
+// Forget drops the notices of ids, such as those of findings that the person
+// ignores: they are not resolved, since nothing was put right. It reports whether
+// it dropped any.
+func (j *Journal) Forget(ids map[string]bool) bool {
+	before := len(j.entries)
+	j.entries = slices.DeleteFunc(j.entries, func(e *entry) bool {
+		if !ids[e.ID] {
+			return false
+		}
+		delete(j.byID, e.ID)
+		return true
+	})
+	return len(j.entries) != before
+}
+
 // Listed reports whether the notice of id is one that a source said in this run, and that still needs attention.
 func (j *Journal) Listed(id string) bool {
 	e := j.byID[id]

@@ -46,7 +46,7 @@ type VersionMarks struct {
 	// The directory that a linked version points to (`vfox link`).
 	LinkedTo string `json:",omitempty"`
 	// The version that a copy made under another name holds (`vfox install --as`,
-	// of vfox after 1.1.0).
+	// of vfox 1.1.1).
 	CopyOf string `json:",omitempty"`
 	// The aliases that stand for the version (`vfox alias`).
 	Aliases []string `json:",omitempty"`

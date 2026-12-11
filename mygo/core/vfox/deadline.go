@@ -25,7 +25,7 @@ import (
 	core "github.com/version-fox/vfox-plus/mygo/core"
 )
 
-// vfoxRequestTimeout is how long vfox 1.1.0 waits for an answer of the network
+// vfoxRequestTimeout is how long vfox waits for an answer of the network
 // where its `plugin.http.timeout` does not say otherwise (0s, the default): to
 // connect, for the headers of the answer and for the whole of it, in each request
 // that the HTTP module of a plugin makes (internal/config/http.go of vfox). The

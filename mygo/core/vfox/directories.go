@@ -30,12 +30,16 @@ const (
 	LibDirectory     SdkDirectory = "lib-path"
 )
 
-// notReported is what vfox says of a plugin that reports no such directory.
-const notReported = "the plugin does not report one"
+// notReported is what vfox says of a plugin that reports no such directory, and
+// notThere of one that names a directory that is not there.
+const (
+	notReported = "the plugin does not report one"
+	notThere    = "which is not an existing directory"
+)
 
 // ReportedDirectory is the directory of kind of the version of name, as its
 // plugin reports it (`vfox include-path|lib-path <name>@<version>`), and "" for
-// a plugin that reports none. Only a plugin with the Paths hook reports any (see
+// a plugin that reports none, or one that is not there. Only a plugin with the Paths hook reports any (see
 // profile.PluginFiles).
 func (c *Client) ReportedDirectory(kind SdkDirectory, name, version string) (string, error) {
 	checkedName, err := checkName(name)
@@ -55,7 +59,7 @@ func (c *Client) ReportedDirectory(kind SdkDirectory, name, version string) (str
 		return "", err
 	}
 	if output.ExitCode != 0 {
-		if strings.Contains(core.StripANSI(output.Stderr), notReported) {
+		if message := core.StripANSI(output.Stderr); strings.Contains(message, notReported) || strings.Contains(message, notThere) {
 			return "", nil
 		}
 		return "", c.failure(args, output)

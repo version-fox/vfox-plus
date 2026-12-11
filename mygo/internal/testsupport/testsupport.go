@@ -436,16 +436,21 @@ func (r *FakeProcessRunner) currentJSON(directory string) func() core.ProcessOut
 }
 
 // currentDetails is what `vfox current --json` prints in directory for what
-// `vfox current` prints there: the versions that the .vfox.toml of the directory
+// `vfox current` prints there: the versions that the project file of the directory
 // asks for in the project scope, and the others in the global one.
 func currentDetails(output, directory string) string {
 	asked := map[string]string{}
-	if content, err := os.ReadFile(filepath.Join(directory, vfox.ProjectFile)); err == nil { //nolint:gosec // A folder of a test.
-		if requirements, err := vfox.ParseProjectFile(content); err == nil {
+	for _, name := range vfox.ProjectFiles {
+		content, err := os.ReadFile(filepath.Join(directory, name)) //nolint:gosec // A folder of a test.
+		if err != nil {
+			continue
+		}
+		if requirements, err := vfox.ParseProjectFile(name, content); err == nil {
 			for _, requirement := range requirements {
 				asked[strings.ToLower(requirement.Sdk)] = requirement.Version
 			}
 		}
+		break
 	}
 	details := []map[string]any{}
 	for _, one := range vfox.ParseCurrent(output) {
@@ -513,6 +518,8 @@ func FixtureRunner() *FakeProcessRunner {
 		On("current", FixtureOutput("current", 0)).
 		On("available", FixtureOutput("available", 0)).
 		On("config --list", FixtureOutput("config-list", 0)).
+		// As vfox answers for a key that is not set.
+		On("config storage.sdkPath", core.ProcessOutput{Stdout: "\n"}).
 		On("search maven", FixtureOutput("search-maven-installed", 0)).
 		On("search nodejs", FixtureOutput("search-nodejs", 0)).
 		On("search java", FixtureOutput("search-java", 0)).
@@ -591,7 +598,7 @@ func OfficialRunner() *FakeProcessRunner {
 			if err != nil {
 				return current
 			}
-			requirements, err := vfox.ParseProjectFile(content)
+			requirements, err := vfox.ParseProjectFile(vfox.ProjectFile, content)
 			if err != nil {
 				return core.ProcessOutput{ExitCode: 1, Stderr: err.Error()}
 			}

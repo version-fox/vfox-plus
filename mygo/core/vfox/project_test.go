@@ -28,7 +28,7 @@ import (
 )
 
 func TestParseProjectFile(t *testing.T) {
-	got, err := vfox.ParseProjectFile([]byte(`# the tools of the project
+	got, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(`# the tools of the project
 [tools]
 nodejs = "24.11.1" # as vfox use writes it
 "java" = { version = "21.0.8-tem", vendor = "temurin" }
@@ -42,20 +42,47 @@ tools = 3
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("%#v %v", got, err)
 	}
-	if got, err := vfox.ParseProjectFile(nil); err != nil || got != nil {
+	if got, err := vfox.ParseProjectFile(vfox.ProjectFile, nil); err != nil || got != nil {
 		t.Errorf("%#v %v", got, err)
 	}
 	for _, content := range []string{"[tools]\nnodejs = 24", "[tools\nnodejs = \"24\""} {
-		if _, err := vfox.ParseProjectFile([]byte(content)); err == nil || !strings.HasPrefix(err.Error(), vfox.ProjectFile) {
+		if _, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(content)); err == nil || !strings.HasPrefix(err.Error(), vfox.ProjectFile) {
 			t.Errorf("%q: %v", content, err)
 		}
+	}
+}
+
+// vfox looks a plugin up whatever the case of its name, which plugins are added under in lower case, so a tool written
+// with capitals is that plugin and may be installed; of two that differ in the case alone, the one in lower case stands,
+// as in vfox.
+func TestAToolWrittenWithCapitalsIsThatPlugin(t *testing.T) {
+	got, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte("[tools]\nPathSDK = \"3.12.8\"\nNodeJS = \"24.11.1\"\nnodejs = \"22.21.0\"\n"))
+	want := []vfox.Requirement{{Sdk: "nodejs", Version: "22.21.0"}, {Sdk: "pathsdk", Version: "3.12.8"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("%#v %v", got, err)
+	}
+	for _, requirement := range got {
+		if refusal := requirement.Refusal(); refusal != "" {
+			t.Errorf("%+v is refused: %s", requirement, refusal)
+		}
+	}
+}
+
+// A .tool-versions is read as vfox reads it: a comment and a line with several versions are left out, the last line of a
+// name stands, and the name in lower case counts before others.
+func TestParseToolVersions(t *testing.T) {
+	got := vfox.ParseToolVersions([]byte("# asdf\nnodejs 22.21.0\r\nnodejs\t24.11.1 # the newest\njava 21.0.8 17.0.1\n" +
+		"Python 3.12.7\npython 3.11.0\n\ngolang\n"))
+	want := []vfox.Requirement{{Sdk: "nodejs", Version: "24.11.1"}, {Sdk: "python", Version: "3.11.0"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%#v", got)
 	}
 }
 
 // A .vfox.toml may name anything: what is a path is refused as one, what is no
 // name or version that vfox takes for its form, and neither reaches vfox.
 func TestRequirementRefusal(t *testing.T) {
-	got, err := vfox.ParseProjectFile([]byte(`[tools]
+	got, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(`[tools]
 gradle = "x?/../../../../Documents"
 testsdk = { version = "x/../../../../Documents" }
 windows = "x\\..\\.."
@@ -116,7 +143,7 @@ func TestAProjectFileThatNestsTooDeepIsRefusedBeforeItIsParsed(t *testing.T) {
 		"keys of quoted segments":             {"[tools]\n" + rep(`"a".`, 4000) + "a = 1\n", 2},
 		"after a long file":                   {"[tools]\n" + rep("a = 1\n", 10000) + rep("b.", 4000) + "b = 1\n", 10002},
 	} {
-		_, err := vfox.ParseProjectFile([]byte(c.content))
+		_, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(c.content))
 		if !errors.Is(err, vfox.ErrProjectTooDeep) || !strings.HasPrefix(err.Error(), fmt.Sprintf("%s: line %d: ", vfox.ProjectFile, c.line)) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -145,10 +172,10 @@ func TestAProjectFileMayNestAsDeepAsTheLimitSays(t *testing.T) {
 			"[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]\n" + rep("b.", 17) + "b = 1\n",
 		},
 	} {
-		if _, err := vfox.ParseProjectFile([]byte(c.allowed)); errors.Is(err, vfox.ErrProjectTooDeep) {
+		if _, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(c.allowed)); errors.Is(err, vfox.ErrProjectTooDeep) {
 			t.Errorf("%s: what the limit allows is refused: %v", name, err)
 		}
-		if _, err := vfox.ParseProjectFile([]byte(c.refused)); !errors.Is(err, vfox.ErrProjectTooDeep) {
+		if _, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(c.refused)); !errors.Is(err, vfox.ErrProjectTooDeep) {
 			t.Errorf("%s: one level too many is not refused: %v", name, err)
 		}
 	}
@@ -159,11 +186,11 @@ func TestAProjectFileMayNestAsDeepAsTheLimitSays(t *testing.T) {
 func TestAProjectFileIsReadUpToTheLimitOfItsSize(t *testing.T) {
 	head := "[tools]\nnodejs = \"24.11.1\"\n# "
 	content := head + strings.Repeat("x", vfox.MaxProjectFile-len(head))
-	got, err := vfox.ParseProjectFile([]byte(content))
+	got, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(content))
 	if len(content) != vfox.MaxProjectFile || err != nil || !reflect.DeepEqual(got, []vfox.Requirement{{Sdk: "nodejs", Version: "24.11.1"}}) {
 		t.Fatalf("%d bytes: %#v %v", len(content), got, err)
 	}
-	if _, err := vfox.ParseProjectFile([]byte(content + "x")); !errors.Is(err, core.ErrTooLarge) || !strings.HasPrefix(err.Error(), vfox.ProjectFile) {
+	if _, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(content+"x")); !errors.Is(err, core.ErrTooLarge) || !strings.HasPrefix(err.Error(), vfox.ProjectFile) {
 		t.Errorf("%v", err)
 	}
 }
@@ -218,7 +245,7 @@ name = "y"
 		"with CRLF":     strings.ReplaceAll(document, "\n", "\r\n"),
 		"with a prefix": "\n\n  \n" + document,
 	} {
-		got, err := vfox.ParseProjectFile([]byte(content))
+		got, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(content))
 		// A CRLF is part of a string of lines, which the parser keeps as it is.
 		if name == "with CRLF" && len(got) == len(want) {
 			for i := range got {
@@ -235,7 +262,7 @@ name = "y"
 // is none that vfox takes: it is refused as a name, and never offered for
 // installing.
 func TestARequirementWithABlankOrAControlCharacterIsRefused(t *testing.T) {
-	got, err := vfox.ParseProjectFile([]byte(`[tools]
+	got, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(`[tools]
 gradle = "1.0.0 x"
 maven = "1.0.0\u000bx"
 zig = "1.0.0\u0000x"
