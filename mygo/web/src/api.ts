@@ -422,12 +422,35 @@ export interface Inventory {
 
 export type TaskStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
+/**
+ * What tasks do, as the computer names it, which is not in every case what the request for one says: `remove` queues
+ * removePlugin, `add` addPlugin, and `update` one of the two updates.
+ */
+export const TASK_OPERATIONS = [
+  "install",
+  "installUse",
+  "uninstall",
+  "use",
+  "unuse",
+  "addPlugin",
+  "removePlugin",
+  "updatePlugin",
+  "updateAllPlugins",
+  "link",
+  "linkDetect",
+  "aliasSet",
+  "aliasUnset",
+  "doctorAdopt",
+  "migrate",
+] as const;
+export type TaskOperation = (typeof TASK_OPERATIONS)[number];
+
 export interface Task {
   id: number;
   /** The ID of the environment of the task. */
   environment?: string;
   status: TaskStatus;
-  operation: string;
+  operation: TaskOperation;
   sdk: string;
   version: string;
   /** The version that an install copies under the name in version. */

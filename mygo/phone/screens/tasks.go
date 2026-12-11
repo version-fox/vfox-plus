@@ -158,11 +158,12 @@ func (r *Root) taskClearButton(k kit.Ctx) {
 	})
 }
 
-// finishedTasks counts the tasks that no longer wait or run, which clearing forgets.
+// finishedTasks counts the tasks that have ended, which clearing forgets: one that was cancelled while it ran has once vfox
+// has too, which the computer says with its finish.
 func finishedTasks(tasks []remote.Task) int {
 	n := 0
 	for _, task := range tasks {
-		if !taskActive(task.Status) {
+		if !taskActive(task.Status) && (task.Status != remote.TaskCancelled || task.FinishedAt != "") {
 			n++
 		}
 	}

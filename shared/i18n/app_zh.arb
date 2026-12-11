@@ -6,6 +6,7 @@
   "actionRetry": "重试",
   "actionUndo": "撤销",
   "undoChangedSince": "未撤销：这期间它又被改过",
+  "undoUnchecked": "无法核对，没有撤销。",
   "actionClose": "关闭",
   "actionSave": "保存",
   "actionReset": "恢复默认值",

@@ -389,6 +389,18 @@ describe("clearing the finished tasks", () => {
     state.inventory = null;
   });
 
+  // A task that was cancelled while it ran is not cleared before its command has ended, which its finishedAt says.
+  it("does not count a cancelled task whose command has not ended", async () => {
+    state.inventory = computer(["restoreClearedTasks"]);
+    vi.mocked(api).mockReset().mockResolvedValue({ cleared: true, clearing: 3 });
+    vi.mocked(snack).mockReset();
+    state.tasks = [task("succeeded"), { ...task("cancelled"), id: 2 }, { ...task("cancelled"), id: 3, finishedAt: "2026-12-11T09:00:00Z" }];
+    await clearFinished();
+    expect(vi.mocked(snack).mock.lastCall![0]).toBe("2 tasks cleared");
+    state.tasks = [];
+    state.inventory = null;
+  });
+
   // Another device had cleared them already: the page said that it had cleared them, and its Undo, which named no clearing,
   // gave back what that device cleared.
   it("says nothing, and offers no Undo, where nothing was cleared", async () => {

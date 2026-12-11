@@ -24,6 +24,10 @@
   "@undoChangedSince": {
     "description": "Undo of a value that was set again since, here or elsewhere, which is left as it is."
   },
+  "undoUnchecked": "Could not check it, so it was not undone.",
+  "@undoUnchecked": {
+    "description": "Undo where what it checks before it writes could not be read, so that nothing was written."
+  },
   "actionClose": "Close",
   "@actionClose": {
     "description": "Closes a dialog or panel."

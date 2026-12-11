@@ -426,13 +426,7 @@ func (c *SystemController) ready() bool { return c.model.Vfox.Availability() == 
 
 // list waits for the list of the added plugins, and looks with them.
 func (c *SystemController) list(epoch uint64) {
-	for done := c.model.Installed.EnsureLoadedUnlessFailed(listRetry); ; done = c.model.Installed.EnsureLoadedUnlessFailed(listRetry) {
-		<-done
-		// A load that another one replaced ends before its list is in.
-		if !c.model.Installed.IsLoading() {
-			break
-		}
-	}
+	<-c.model.Installed.EnsureLoadedUnlessFailed(listRetry)
 	installed, loaded := c.model.Installed.Value()
 	ready := c.ready()
 	c.mu.Lock()

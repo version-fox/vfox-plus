@@ -26,6 +26,7 @@ import (
 	"time"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -1108,5 +1109,63 @@ func TestAnUndoOfAClearingTakesBackItsOwnAlone(t *testing.T) {
 	queue.ClearFinished()
 	if got := queue.ClearFinished(); got != 0 {
 		t.Errorf("a clearing of nothing is numbered %d", got)
+	}
+}
+
+// outlived runs commands as its FakeProcessRunner does, but their processes go on after they are told to end, until the
+// test ends them, as vfox does while it undoes what it moved.
+type outlived struct{ *testsupport.FakeProcessRunner }
+
+func (r outlived) Start(executable string, args []string, options core.ProcessOptions, listener core.ProcessListener) (core.RunningProcess, error) {
+	process, err := r.FakeProcessRunner.Start(executable, args, options, listener)
+	if fake, ok := process.(*testsupport.FakeRunningProcess); ok && err == nil {
+		return deafProcess{fake}, nil
+	}
+	return process, err
+}
+
+// deafProcess is a process that does not end as it is told to.
+type deafProcess struct {
+	*testsupport.FakeRunningProcess
+}
+
+func (deafProcess) Kill() {}
+
+// A task that was cancelled while it ran is not finished before its process has ended: clearing the finished tasks
+// leaves it, and the queue does not forget it for those that finished since. The moves that have ended are counted also
+// once their tasks are cleared.
+func TestACancelledTaskIsNotFinishedBeforeItsProcessHasEnded(t *testing.T) {
+	runner := testsupport.NewFakeProcessRunner()
+	process := testsupport.NewFakeRunningProcess()
+	runner.OnStart("migrate /new", func() *testsupport.FakeRunningProcess { return process })
+	config := vfox.DefaultLaunchConfig()
+	config.Executable = "vfox"
+	cli := vfox.NewClient(outlived{runner}, config)
+	queue := state.NewTaskQueue(cli, 0, 1)
+	t.Cleanup(queue.Dispose)
+	t.Cleanup(func() { process.Exit(-15) })
+	view := queue.View(env.LocalID, cli, "")
+	task := queue.Enqueue(mustCommand(cli.Migrate("/new")))
+	waitFor(t, "the move to start", func() bool { return len(runner.Calls("migrate")) == 1 })
+	queue.Cancel(task)
+	if queue.HasFinished() || view.HasFinished() || queue.ClearFinished() != 0 || len(queue.Tasks()) != 1 {
+		t.Errorf("a move that vfox still ends counts as finished: %d tasks", len(queue.Tasks()))
+	}
+	for _, version := range []string{"1", "2", "3"} {
+		queue.Cancel(queue.Enqueue(mustCommand(cli.Install("maven", version))))
+	}
+	if !slices.Contains(queue.Tasks(), task) {
+		t.Error("a move that vfox still ends is forgotten")
+	}
+	if ended := view.MovesEnded(); ended != 0 {
+		t.Errorf("%d moves have ended", ended)
+	}
+	process.Exit(-15)
+	<-task.Done()
+	if ended := view.MovesEnded(); ended != 1 {
+		t.Errorf("%d moves have ended", ended)
+	}
+	if queue.ClearFinished() == 0 || slices.Contains(queue.Tasks(), task) || view.MovesEnded() != 1 {
+		t.Errorf("the move that has ended is not cleared: %d tasks, %d moves ended", len(queue.Tasks()), view.MovesEnded())
 	}
 }

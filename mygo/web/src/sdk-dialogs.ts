@@ -290,7 +290,7 @@ export function openLinkManual(name: string, start: LinkStart = {}): void {
               folderProblem = "";
               update();
             }}>
-          <div class=${folderProblem ? "t-label bad" : "muted t-label"} id="linkPathHelp">${folderProblem || t("linkPathHelp")}</div>
+          <div class=${folderProblem ? "t-label bad" : "muted t-label"} id="linkPathHelp" role=${ifDefined(folderProblem ? "alert" : undefined)}>${folderProblem || t("linkPathHelp")}</div>
         </div>
         ${switchRow("linkForce", t("linkForce"), force, () => {
           force = !force;

@@ -92,16 +92,21 @@ function versionFiles(profile: Profile) {
     </div>`;
 }
 
-// Removes an alias at once, with Undo that names the same version again; vfox says the target as `plugin@version`.
+// Removes an alias at once, with Undo that names the same version again; vfox says the target as `plugin@version`. Where a
+// task that gives the alias another version waits or runs, that one was chosen last, which the list does not show yet.
 function removeAlias(sdk: string, alias: string, target: string): Promise<boolean> {
-  const version = target.slice(target.indexOf("@") + 1);
-  return runUndoable({ operation: "aliasUnset", sdk, alias }, tf("aliasRemoved", { alias }), (since) => void nameAgain(sdk, alias, version, since));
+  const shown = target.slice(target.indexOf("@") + 1);
+  const naming = state.tasks
+    .filter((task) => isActive(task) && (task.environment || "local") === state.environment && task.operation === "aliasSet" && task.sdk === sdk && task.alias === alias)
+    .sort((a, b) => a.id - b.id);
+  const waiting = naming[naming.length - 1] as Task | undefined;
+  return runUndoable({ operation: "aliasUnset", sdk, alias }, tf("aliasRemoved", { alias }), (since) => void nameAgain(sdk, alias, shown, waiting, since));
 }
 
 // Names the version again, as Undo of removing the alias with the task `since` does, unless anything was asked for since that
 // changes the alias or removes the version, or the alias was given to another one elsewhere meanwhile, or waits to be. The
 // computer is asked first, as it is of every alias that the page lists.
-async function nameAgain(sdk: string, alias: string, version: string, since: number | undefined): Promise<void> {
+async function nameAgain(sdk: string, alias: string, shown: string, waiting: Task | undefined, since: number | undefined): Promise<void> {
   const environment = state.environment;
   let named: VersionAlias[];
   let tasks: Task[] | null;
@@ -116,6 +121,9 @@ async function nameAgain(sdk: string, alias: string, version: string, since: num
     snack(t("undoUnchecked"));
     return;
   }
+  // What was waiting chose nothing where it failed or was cancelled.
+  const chosen = waiting && !["failed", "cancelled"].includes(tasks.find((task) => task.id === waiting.id)?.status ?? "");
+  const version = chosen ? (waiting.version ?? shown) : shown;
   // While the removal waits, the alias stands for this version still.
   const elsewhere =
     (named.some((one) => one.sdk === sdk && one.alias === alias) && !aliasesOf(named, sdk, version).includes(alias)) ||
@@ -126,7 +134,7 @@ async function nameAgain(sdk: string, alias: string, version: string, since: num
     since,
     (task) =>
       task.sdk === sdk &&
-      (task.operation === "remove" ||
+      (task.operation === "removePlugin" ||
         (task.operation === "uninstall" && task.version === version) ||
         (task.alias === alias && (task.operation === "aliasUnset" || (task.operation === "aliasSet" && task.version !== version)))),
   );

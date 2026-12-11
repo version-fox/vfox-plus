@@ -292,7 +292,7 @@ func TestAnUndoOfAResetWritesNothingWhereTheValueCannotBeReadThen(t *testing.T) 
 			if err := tt.Click("Undo"); err != nil {
 				t.Fatalf("Click(Undo): %v", err)
 			}
-			tsWaitUntil(t, tt, "the undo to end", func() bool { return !tsHas(tt, "Undo") })
+			tsWaitText(t, tt, undoUnread)
 			tsSettle(tt)
 			if want := []string{"DELETE /api/config proxy.url"}; !slices.Equal(configCalls(f), want) {
 				t.Errorf("the computer was asked %q, want %q", configCalls(f), want)

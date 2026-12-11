@@ -1059,8 +1059,7 @@ func (a *App) aliasSection(k kit.Ctx, d *detailState) {
 										target = version
 									}
 									command, err := model.Cli.AliasUnset(name, was)
-									a.runUndoably(model, command, err, a.T("aliasRemoved", "alias", was), aliasTarget(model, name, was),
-										changesAlias(name, was, target), func() (vfox.VfoxCommand, error) { return model.Cli.AliasSet(name, was, target) })
+									a.runUndoably(model, command, err, a.T("aliasRemoved", "alias", was), target, aliasTarget(model, name, was))
 								},
 							}
 						})

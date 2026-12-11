@@ -358,7 +358,7 @@ func (a *App) commandEntries(entries *commands, model *state.EnvModel, english *
 	if !readOnly && hasSdks {
 		add("update-all", "pluginsUpdateAll", "update", func() { a.run(model.Cli.UpdateAllPlugins(), nil) })
 	}
-	if slices.ContainsFunc(a.mirror.tasks.Get(), func(task taskView) bool { return !task.Status.IsActive() }) {
+	if slices.ContainsFunc(a.mirror.tasks.Get(), func(task taskView) bool { return task.Ended }) {
 		add("clear-tasks", "tasksClearFinished", "succeeded", a.clearTasks)
 	}
 	if a.mirror.env(model).notices.Get().Snapshot.Unread > 0 {

@@ -104,6 +104,8 @@ type sdkFake struct {
 	// System is the answer of GET /api/system; nil answers 404, as a computer with
 	// an older vfox+ does.
 	System *remote.System
+	// outside is what was changed on the computer outside of vfox+, as in a terminal (see readAnew).
+	outside map[string]func()
 
 	// desk is the notices of the computer, which it decides from the health report, the SDKs of the system and the projects that the
 	// phone asks for (see notices_fake_test.go), and events are the events that it sends over its stream.
@@ -187,6 +189,26 @@ func (f *sdkFake) Requests(method, prefix string) []sdkCall {
 	return out
 }
 
+// readAnew makes the changes that were made outside of vfox+ where req asks the computer to read anew what they are in: the
+// installed plugins ("installed") and the configuration ("config") of GET /api/inventory?refresh=…, and the projects
+// ("projects") of GET /api/projects?refresh=true. Until then the computer answers with what it read before, as vfox+ does.
+func readAnew(outside map[string]func(), req *http.Request) {
+	var parts []string
+	switch {
+	case req.Method != http.MethodGet:
+	case req.URL.Path == "/api/inventory":
+		parts = req.URL.Query()["refresh"]
+	case req.URL.Path == "/api/projects" && req.URL.Query().Get("refresh") == "true":
+		parts = []string{"projects"}
+	}
+	for _, part := range parts {
+		if change := outside[part]; change != nil {
+			change()
+			delete(outside, part)
+		}
+	}
+}
+
 // serve answers the requests of the remote API that the screens make.
 func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	body, _ := io.ReadAll(req.Body)
@@ -213,6 +235,9 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	if req.Method == http.MethodGet && req.URL.Path == "/api/inventory" && gate != nil {
 		<-gate
 	}
+	f.mu.Lock()
+	readAnew(f.outside, req)
+	f.mu.Unlock()
 	switch {
 	case req.Method == http.MethodGet && req.URL.Path == "/api/inventory":
 		f.reply(w, f.Inventory)

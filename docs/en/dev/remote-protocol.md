@@ -387,7 +387,7 @@ plugin, such as updating all of them, counts for every plugin.
 | `GET /api/tasks/<id>/log` | The retained full log of a failed task as plain text (404 when none was kept). |
 | `POST /api/tasks/<id>/cancel` | Cancel a queued or running task. |
 | `POST /api/tasks/<id>/retry` | Run a finished task again; one that is queued or runs already, as a retry of it, is answered instead. Refused with `vfoxOutdated` where the vfox of the environment of the task is too old, whichever route asks. |
-| `DELETE /api/tasks/finished` | Take the finished tasks of the environment out of the list, with `?environment=all` on the route of the computer those of every environment: `{cleared: true, clearing}`, the number of this clearing, 0 where there was nothing to clear. |
+| `DELETE /api/tasks/finished` | Take the finished tasks of the environment out of the list, with `?environment=all` on the route of the computer those of every environment: `{cleared: true, clearing}`, the number of this clearing, 0 where there was nothing to clear. A task that was cancelled while it ran is finished once its process has ended (it has a `finishedAt` then): until then it stays listed. |
 | `POST /api/tasks/finished/restore[?clearing=<number>]` | Take a clearing back (same-origin), of the environment or, with `?environment=all` on the route of the computer, of every one: `{restored: <count>}`. With `clearing`, only that one, and nothing where tasks were cleared again since; without it, the latest. A client offers no undo of a clearing of nothing. The application keeps the cleared tasks and the log files of the failed ones until a later clearing takes something, or it ends. |
 
 A task names its `environment` by ID (`local` for the computer). It carries `hasFullLog` when its complete output was kept on disk. The
@@ -785,7 +785,7 @@ changes. Methods other than `GET` answer `405`.
 | `POST /api/quit` | Quit the application (same-origin): answers 202 `{quitting: true}` and quits shortly after. Cancels the tasks that run. |
 | `PUT /api/config` | Set one vfox key: `{key, value}`. vfox failures answer 502 with its message. `storage.sdkPath`, and the section `storage` that holds it, answer 403 `changeOnComputer`: the path alone would leave the installed versions behind, so another device moves them with the `migrate` task instead. |
 | `DELETE /api/config?key=<key>` | Reset one vfox key to its default; `storage` and `storage.sdkPath` answer 403 `changeOnComputer`. |
-| `GET /api/storage` | Where the versions of the environment are installed (see [where the versions are](vfox-cli-contract.md#where-the-versions-are)): `{path, pending?}`. `pending` is the folder that an interrupted migration was moving them to, which the `migrate` task finishes. vfox failures answer 502 and timeouts 504. |
+| `GET /api/storage` | Where the versions of the environment are installed (see [where the versions are](vfox-cli-contract.md#where-the-versions-are)): `{path, pending?}`. `pending` is the folder that an interrupted migration was moving them to, which the `migrate` task finishes; none is said while a `migrate` task waits or runs, nor while one that was cancelled has no `finishedAt` yet. vfox failures answer 502 and timeouts 504. |
 
 ## Events
 

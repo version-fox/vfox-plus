@@ -27,8 +27,11 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
 
-// undoKept is what the phone says where it undoes nothing.
-const undoKept = "Not undone: it was changed since"
+// undoKept is what the phone says where it undoes nothing, and undoUnread what it says where it cannot read what it checks.
+const (
+	undoKept   = "Not undone: it was changed since"
+	undoUnread = "Could not check it, so it was not undone."
+)
 
 // finishTasks ends every task of the computer, which succeeded, as the computer does with what it ran.
 func finishTasks(fake *sdkFake) {
@@ -37,6 +40,13 @@ func finishTasks(fake *sdkFake) {
 	for i := range fake.Tasks {
 		fake.Tasks[i].Status = remote.TaskSucceeded
 	}
+}
+
+// offered waits for the offer to undo an action, which comes once the computer has answered: it records a request before it
+// lists the task of it.
+func offered(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	sdkWaitText(t, tt, "Undo")
 }
 
 // change changes what the computer has, as someone else does.
@@ -68,7 +78,7 @@ func TestAnUndoKeepsWhatWasChangedSince(t *testing.T) {
 	// person gets to the Undo: what the phone says last would take the place of what the Undo says.
 	acted := func(t *testing.T, tt *ui.Tester, fake *sdkFake) {
 		t.Helper()
-		sdkWait(t, tt, "the task is not started", func() bool { return len(sdkTaskRequests(t, fake)) == 1 })
+		offered(t, tt)
 		finishTasks(fake)
 		fake.events <- [2]string{remote.EventTask, "{}"}
 		sdkWait(t, tt, "the end of the task is not told", func() bool {
@@ -172,7 +182,7 @@ func TestAnUndoOfAnActionThatFailedWritesNothing(t *testing.T) {
 	if err := tt.Click("Stop using"); err != nil {
 		t.Fatalf("Click(Stop using): %v", err)
 	}
-	sdkWait(t, tt, "the task is not started", func() bool { return len(sdkTaskRequests(t, fake)) == 1 })
+	offered(t, tt)
 	change(fake, func() { fake.Tasks[0].Status = remote.TaskFailed })
 	sdkSettle(tt)
 	if err := tt.Click("Undo"); err != nil {
@@ -247,9 +257,8 @@ func TestTheNewestUndoOfAThingIsTheOneThatStands(t *testing.T) {
 		sdkSettle(tt)
 		sdkWaitText(t, tt, "Remove")
 		for n := 1; n <= 2; n++ {
-			if err := tt.Click("Remove"); err != nil {
-				t.Fatalf("Click(Remove): %v", err)
-			}
+			// A snack bar that is leaving may be over the button.
+			sdkWait(t, tt, "the alias cannot be removed", func() bool { return tt.Click("Remove") == nil })
 			done(t, tt, fake, n, "Removed alias latest")
 		}
 		check(t, tt)
@@ -278,9 +287,8 @@ func TestTheNewestUndoOfAThingIsTheOneThatStands(t *testing.T) {
 		root, tt := projectWindow(t, fake)
 		for n := 1; n <= 2; n++ {
 			projectOpen(t, root, tt, app.Path)
-			if err := tt.Click("Actions"); err != nil {
-				t.Fatalf("Click(Actions): %v; the frame shows %q", err, tt.Texts())
-			}
+			// The phone may not have read yet that the project is back.
+			sdkWait(t, tt, "the project has no menu", func() bool { return tt.Click("Actions") == nil })
 			tt.Advance(500 * time.Millisecond)
 			tt.Frame()
 			if err := tt.Click("Remove from list"); err != nil {
@@ -312,7 +320,7 @@ func TestAnUndoKeepsWhatATaskStartedSinceWrites(t *testing.T) {
 	// reports whether the Undo wrote: wrote makes what the task of the action wrote what the computer has.
 	undone := func(t *testing.T, tt *ui.Tester, fake *sdkFake, own string, wrote func(), since []remote.Task) bool {
 		t.Helper()
-		sdkWait(t, tt, "the task is not started", func() bool { return len(sdkTaskRequests(t, fake)) == 1 })
+		offered(t, tt)
 		change(fake, func() {
 			fake.Tasks[0].Status = own
 			if own == remote.TaskSucceeded {
@@ -390,6 +398,9 @@ func TestAnUndoKeepsWhatATaskStartedSinceWrites(t *testing.T) {
 	named := func(operation, status string) remote.Task {
 		return remote.Task{Operation: operation, Sdk: "go", Alias: "latest", Status: status, Log: []string{}}
 	}
+	taken := func(operation, sdk, version string) remote.Task {
+		return remote.Task{Operation: operation, Sdk: sdk, Version: version, Status: remote.TaskQueued, Log: []string{}}
+	}
 
 	for _, tc := range []struct {
 		name  string
@@ -411,6 +422,18 @@ func TestAnUndoKeepsWhatATaskStartedSinceWrites(t *testing.T) {
 			since: []remote.Task{named(remote.OperationAliasSet, remote.TaskQueued)}},
 		{name: "the project is to use another version", of: tool, own: remote.TaskSucceeded,
 			since: []remote.Task{use(remote.TaskRunning, "nodejs", "/home/me/app")}},
+		{name: "the version is to be uninstalled", of: global, own: remote.TaskSucceeded,
+			since: []remote.Task{taken(remote.OperationUninstall, "go", "1.22.0")}},
+		{name: "the plugin is to be removed", of: global, own: remote.TaskSucceeded,
+			since: []remote.Task{taken(remote.OperationRemovePlugin, "go", "")}},
+		{name: "the version of the alias is to be uninstalled", of: alias, own: remote.TaskSucceeded,
+			since: []remote.Task{taken(remote.OperationUninstall, "go", "1.22.0")}},
+		{name: "the plugin of the alias is to be removed", of: alias, own: remote.TaskSucceeded,
+			since: []remote.Task{taken(remote.OperationRemovePlugin, "go", "")}},
+		{name: "the version of the tool is to be uninstalled", of: tool, own: remote.TaskSucceeded,
+			since: []remote.Task{taken(remote.OperationUninstall, "nodejs", "22")}},
+		{name: "the plugin of the tool is to be removed", of: tool, own: remote.TaskSucceeded,
+			since: []remote.Task{taken(remote.OperationRemovePlugin, "nodejs", "")}},
 
 		{name: "the use failed", of: global, own: remote.TaskSucceeded, write: true,
 			since: []remote.Task{use(remote.TaskFailed, "go", ""), use(remote.TaskCancelled, "go", "")}},
@@ -418,6 +441,8 @@ func TestAnUndoKeepsWhatATaskStartedSinceWrites(t *testing.T) {
 			since: []remote.Task{use(remote.TaskQueued, "java", ""), use(remote.TaskQueued, "go", "/home/me/app"),
 				{Operation: remote.OperationInstall, Sdk: "go", Version: "1.23.0", Status: remote.TaskQueued, Log: []string{}},
 				{Operation: remote.OperationUse, Sdk: "go", Version: "1.21.0", Environment: "wsl:Ubuntu", Status: remote.TaskQueued, Log: []string{}}}},
+		{name: "another version is to be uninstalled", of: global, own: remote.TaskSucceeded, write: true,
+			since: []remote.Task{taken(remote.OperationUninstall, "go", "1.21.0"), taken(remote.OperationRemovePlugin, "java", "")}},
 		{name: "another alias is to be named", of: alias, own: remote.TaskSucceeded, write: true,
 			since: []remote.Task{{Operation: remote.OperationAliasSet, Sdk: "go", Alias: "work", Status: remote.TaskQueued, Log: []string{}}}},
 		{name: "another project, and the global version", of: tool, own: remote.TaskSucceeded, write: true,
@@ -429,4 +454,353 @@ func TestAnUndoKeepsWhatATaskStartedSinceWrites(t *testing.T) {
 			}
 		})
 	}
+}
+
+// removeNodejs opens the project of the computer and takes nodejs out of it, which an Undo is then offered for.
+func removeNodejs(t *testing.T, fake *sdkFake) *ui.Tester {
+	t.Helper()
+	root, tt := projectWindow(t, fake)
+	projectOpen(t, root, tt, "/home/me/app")
+	sdkWaitText(t, tt, "nodejs 22")
+	if err := tt.Click("Actions: nodejs"); err != nil {
+		t.Fatalf("Click(Actions: nodejs): %v", err)
+	}
+	sdkSettle(tt)
+	if err := tt.Click("Remove from project"); err != nil {
+		t.Fatalf("Click(Remove from project): %v", err)
+	}
+	return tt
+}
+
+// stopUsingGo opens the page of go on the computer and stops using 1.22.0, which an Undo is then offered for.
+func stopUsingGo(t *testing.T, fake *sdkFake) *ui.Tester {
+	t.Helper()
+	root, tt := sdkActionsPage(t, fake)
+	versionMenu(t, root, tt, "1.22.0")
+	if err := tt.Click("Stop using"); err != nil {
+		t.Fatalf("Click(Stop using): %v", err)
+	}
+	return tt
+}
+
+// acted waits for the offer to undo the action, and then has the computer do what did says, such as what the task of the
+// action wrote. The phone is not told of anything, as what it shows would take the place of the offer.
+func acted(t *testing.T, tt *ui.Tester, fake *sdkFake, did func()) {
+	t.Helper()
+	offered(t, tt)
+	change(fake, did)
+	tt.Advance(time.Second)
+	tt.Frame()
+}
+
+// finished marks every task of the computer as done.
+func finished(fake *sdkFake) {
+	for i := range fake.Tasks {
+		fake.Tasks[i].Status, fake.Tasks[i].FinishedAt = remote.TaskSucceeded, "2026-11-29T10:00:05Z"
+	}
+}
+
+// gone are what the task of Stop using and that of Remove from project wrote.
+func goGone(fake *sdkFake) {
+	fake.Inventory.Installed.Value[0].Current, fake.Inventory.Installed.Value[0].HasCurrent = "", false
+}
+
+func nodejsGone(fake *sdkFake) {
+	fake.Projects.Projects[0].Tools = slices.DeleteFunc(fake.Projects.Projects[0].Tools,
+		func(t remote.ProjectTool) bool { return t.Sdk == "nodejs" })
+}
+
+// What the computer answers without being asked to read anew may be older than what was done on it outside of vfox+, as in
+// a terminal: an Undo has it read anew before it checks.
+func TestAnUndoReadsAnewWhatItChecks(t *testing.T) {
+	kept := func(t *testing.T, tt *ui.Tester, fake *sdkFake) {
+		t.Helper()
+		if err := tt.Click("Undo"); err != nil {
+			t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
+		}
+		sdkWait(t, tt, "the Undo neither writes nor says that it does not", func() bool {
+			return len(sdkTaskRequests(t, fake)) > 1 || sdkHasText(tt, undoKept)
+		})
+		sdkSettle(tt)
+		if got := sdkTaskRequests(t, fake); len(got) != 1 {
+			t.Errorf("the Undo wrote over what was done in a terminal: %+v", got[1:])
+		}
+	}
+
+	t.Run("the global version", func(t *testing.T) {
+		fake := sdkDetailFake(t)
+		tt := stopUsingGo(t, fake)
+		acted(t, tt, fake, func() {
+			finished(fake)
+			goGone(fake)
+			// Then `vfox use --global go@1.21.0`.
+			fake.outside = map[string]func(){"installed": func() {
+				fake.Inventory.Installed.Value[0].Current, fake.Inventory.Installed.Value[0].HasCurrent = "1.21.0", true
+			}}
+		})
+		kept(t, tt, fake)
+	})
+
+	t.Run("a tool of a project", func(t *testing.T) {
+		fake := projectFake(t)
+		tt := removeNodejs(t, fake)
+		acted(t, tt, fake, func() {
+			finished(fake)
+			nodejsGone(fake)
+			// Then `vfox use --project nodejs@20.19.5`.
+			fake.outside = map[string]func(){"projects": func() {
+				fake.Projects.Projects[0].Tools = append(fake.Projects.Projects[0].Tools,
+					remote.ProjectTool{Sdk: "nodejs", Required: "20.19.5", Current: "20.19.5", Plugin: true})
+			}}
+		})
+		kept(t, tt, fake)
+	})
+
+	t.Run("a value of the configuration", func(t *testing.T) {
+		f := settingsServer(t)
+		root, tt := configWindow(t, f, remote.ConfigEntry{Key: "proxy.url", Value: "http://proxy:3128"})
+		press(t, root, tt, "Proxy URL", "Actions: Proxy URL")
+		tsSettle(tt)
+		if err := tt.Click("Reset"); err != nil {
+			t.Fatalf("Click(Reset): %v", err)
+		}
+		tsWaitText(t, tt, "proxy.url is back to its default")
+		// Then `vfox config proxy.url`.
+		f.mu.Lock()
+		f.outside = map[string]func(){"config": func() {
+			f.config = []remote.ConfigEntry{{Key: "proxy.url", Value: "http://other:8080"}}
+		}}
+		f.mu.Unlock()
+		if err := tt.Click("Undo"); err != nil {
+			t.Fatalf("Click(Undo): %v", err)
+		}
+		tsWaitUntil(t, tt, "the Undo neither writes nor says that it does not", func() bool {
+			return len(configCalls(f)) > 1 || tsHas(tt, undoKept)
+		})
+		tsSettle(tt)
+		if want := []string{"DELETE /api/config proxy.url"}; !slices.Equal(configCalls(f), want) {
+			t.Errorf("the computer was asked %q, want %q", configCalls(f), want)
+		}
+	})
+}
+
+// Where what an Undo checks cannot be read, as the computer says of it, it writes nothing and says that it did not.
+func TestAnUndoWritesNothingWhereWhatItChecksCannotBeRead(t *testing.T) {
+	nothing := func(t *testing.T, tt *ui.Tester, fake *sdkFake) {
+		t.Helper()
+		if err := tt.Click("Undo"); err != nil {
+			t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
+		}
+		sdkWait(t, tt, "the Undo neither writes nor says that it does not", func() bool {
+			return len(sdkTaskRequests(t, fake)) > 1 || sdkHasText(tt, undoUnread)
+		})
+		sdkSettle(tt)
+		if got := sdkTaskRequests(t, fake); len(got) != 1 {
+			t.Errorf("the Undo wrote although it could not check: %+v", got[1:])
+		}
+	}
+	for name, unread := range map[string]func(*remote.Inventory){
+		"the installed versions are being read": func(i *remote.Inventory) { i.Installed.Loading = true },
+		"the installed versions cannot be read": func(i *remote.Inventory) { i.Installed.Error = "vfox did not answer" },
+		"vfox does not run": func(i *remote.Inventory) {
+			i.Vfox.Availability, i.Installed.Value = remote.AvailabilityBroken, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := sdkDetailFake(t)
+			tt := stopUsingGo(t, fake)
+			acted(t, tt, fake, func() {
+				finished(fake)
+				goGone(fake)
+				unread(&fake.Inventory)
+			})
+			nothing(t, tt, fake)
+		})
+	}
+	for name, unread := range map[string]func(*remote.Projects){
+		"the project is being read": func(p *remote.Projects) { p.Projects[0].Loading, p.Projects[0].Tools = true, nil },
+		"the project cannot be read": func(p *remote.Projects) {
+			p.Projects[0].Error, p.Projects[0].Tools = ".vfox.toml: toml: line 2", nil
+		},
+		"the project is not listed": func(p *remote.Projects) { p.Projects = p.Projects[1:] },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := projectFake(t)
+			tt := removeNodejs(t, fake)
+			acted(t, tt, fake, func() {
+				finished(fake)
+				nodejsGone(fake)
+				unread(fake.Projects)
+			})
+			nothing(t, tt, fake)
+		})
+	}
+	t.Run("the aliases cannot be read", func(t *testing.T) {
+		fake := sdkDetailFake(t)
+		root := sdkRoot(t, fake)
+		tt := sdkWindow(t, root)
+		root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
+		sdkSettle(tt)
+		sdkWaitText(t, tt, "Options")
+		if err := tt.Click("Options"); err != nil {
+			t.Fatalf("Click(Options): %v", err)
+		}
+		sdkSettle(tt)
+		sdkWaitText(t, tt, "Remove")
+		if err := tt.Click("Remove"); err != nil {
+			t.Fatalf("Click(Remove): %v", err)
+		}
+		acted(t, tt, fake, func() {
+			finished(fake)
+			fake.Fail["GET /api/sdks/go/aliases"] = sdkFailure{Status: http.StatusBadGateway, Message: "vfox did not answer"}
+		})
+		nothing(t, tt, fake)
+	})
+}
+
+// A version that was asked for before the action, by a task that had not ended as the action was made, is what the person
+// chose last, though the page did not show it yet: the Undo writes it back, and not the one that the page showed.
+func TestAnUndoWritesBackWhatWasChosenBeforeTheAction(t *testing.T) {
+	// earlier is a task from before the action.
+	earlier := func(operation, sdk, version, path, status, finishedAt string) remote.Task {
+		return remote.Task{
+			ID: 1, Operation: operation, Sdk: sdk, Version: version, Path: path, Status: status, FinishedAt: finishedAt,
+			CreatedAt: "2026-11-29T08:00:00Z", Log: []string{},
+		}
+	}
+	// wrote presses Undo and returns the task that it queued, nil where it queued none and the computer was asked of the
+	// task of the action.
+	wrote := func(t *testing.T, tt *ui.Tester, fake *sdkFake) *remote.TaskRequest {
+		t.Helper()
+		if err := tt.Click("Undo"); err != nil {
+			t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
+		}
+		sdkWait(t, tt, "the Undo does not ask about the action", func() bool { return len(fake.Requests("GET", "/api/tasks/2")) > 0 })
+		for range 3 {
+			sdkSettle(tt)
+			time.Sleep(20 * time.Millisecond)
+		}
+		if got := sdkTaskRequests(t, fake); len(got) > 1 {
+			return &got[1]
+		}
+		return nil
+	}
+	global := func(version string) *remote.TaskRequest {
+		return &remote.TaskRequest{Operation: remote.RequestUse, Sdk: "go", Version: version, Scope: remote.ScopeGlobal}
+	}
+	equal := func(t *testing.T, got, want *remote.TaskRequest) {
+		t.Helper()
+		if (got == nil) != (want == nil) || got != nil && *got != *want {
+			t.Errorf("the Undo queued %+v, want %+v", got, want)
+		}
+	}
+	// stopped stops using go 1.22.0 while task waits, which then ends as ended says, as does the action.
+	stopped := func(t *testing.T, task remote.Task, ended func(fake *sdkFake)) (*ui.Tester, *sdkFake) {
+		t.Helper()
+		fake := sdkDetailFake(t)
+		fake.Tasks = []remote.Task{task}
+		tt := stopUsingGo(t, fake)
+		acted(t, tt, fake, func() {
+			ended(fake)
+			goGone(fake)
+		})
+		return tt, fake
+	}
+	done := func(fake *sdkFake) { finished(fake) }
+
+	t.Run("a version that was to be used", func(t *testing.T) {
+		tt, fake := stopped(t, earlier(remote.OperationUse, "go", "1.21.0", "", remote.TaskQueued, ""), done)
+		equal(t, wrote(t, tt, fake), global("1.21.0"))
+	})
+	t.Run("a copy that was being installed and used", func(t *testing.T) {
+		tt, fake := stopped(t, earlier(remote.OperationInstallUse, "go", "1.22.0-copy", "", remote.TaskRunning, ""), done)
+		equal(t, wrote(t, tt, fake), global("1.22.0-copy"))
+	})
+	t.Run("one that was stopped since", func(t *testing.T) {
+		tt, fake := stopped(t, earlier(remote.OperationUse, "go", "1.21.0", "", remote.TaskQueued, ""), func(fake *sdkFake) {
+			done(fake)
+			fake.Tasks[0].Status = remote.TaskCancelled
+		})
+		equal(t, wrote(t, tt, fake), global("1.22.0"))
+	})
+	t.Run("one that had ended long before", func(t *testing.T) {
+		tt, fake := stopped(t, earlier(remote.OperationUse, "go", "1.21.0", "", remote.TaskSucceeded, "2026-11-29T09:00:00Z"),
+			func(fake *sdkFake) { fake.Tasks[1].Status = remote.TaskSucceeded })
+		equal(t, wrote(t, tt, fake), global("1.22.0"))
+	})
+	t.Run("the version was to be given up already", func(t *testing.T) {
+		tt, fake := stopped(t, earlier(remote.OperationUnuse, "go", "", "", remote.TaskQueued, ""), done)
+		equal(t, wrote(t, tt, fake), nil)
+		sdkWaitText(t, tt, undoKept)
+	})
+
+	t.Run("a version that an alias was to be given to", func(t *testing.T) {
+		fake := sdkDetailFake(t)
+		root := sdkRoot(t, fake)
+		tt := sdkWindow(t, root)
+		root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
+		sdkSettle(tt)
+		sdkWaitText(t, tt, "Options")
+		if err := tt.Click("Options"); err != nil {
+			t.Fatalf("Click(Options): %v", err)
+		}
+		sdkSettle(tt)
+		sdkWaitText(t, tt, "Remove")
+		// The phone has not heard of the task yet.
+		change(fake, func() {
+			task := earlier(remote.OperationAliasSet, "go", "1.21.0", "", remote.TaskQueued, "")
+			task.Alias = "latest"
+			fake.Tasks = []remote.Task{task}
+		})
+		if err := tt.Click("Remove"); err != nil {
+			t.Fatalf("Click(Remove): %v", err)
+		}
+		acted(t, tt, fake, func() {
+			done(fake)
+			fake.Aliases["go"] = nil
+		})
+		equal(t, wrote(t, tt, fake), &remote.TaskRequest{Operation: remote.RequestAliasSet, Sdk: "go", Alias: "latest", Version: "1.21.0"})
+	})
+
+	t.Run("a version that a project was to use", func(t *testing.T) {
+		fake := projectFake(t)
+		root, tt := projectWindow(t, fake)
+		projectOpen(t, root, tt, "/home/me/app")
+		sdkWaitText(t, tt, "nodejs 22")
+		// The phone has not heard of the task yet.
+		change(fake, func() {
+			fake.Tasks = []remote.Task{earlier(remote.OperationUse, "nodejs", "20.19.5", "/home/me/app", remote.TaskQueued, "")}
+		})
+		if err := tt.Click("Actions: nodejs"); err != nil {
+			t.Fatalf("Click(Actions: nodejs): %v", err)
+		}
+		sdkSettle(tt)
+		if err := tt.Click("Remove from project"); err != nil {
+			t.Fatalf("Click(Remove from project): %v", err)
+		}
+		acted(t, tt, fake, func() {
+			done(fake)
+			nodejsGone(fake)
+		})
+		equal(t, wrote(t, tt, fake), &remote.TaskRequest{
+			Operation: remote.RequestUse, Sdk: "nodejs", Version: "20.19.5", Scope: remote.ScopeProject, Path: "/home/me/app",
+		})
+	})
+
+	// A version that is being taken away from before the action cannot be written back either.
+	t.Run("a version that was to be uninstalled", func(t *testing.T) {
+		fake := sdkDetailFake(t)
+		root, tt := sdkActionsPage(t, fake)
+		// The phone has not heard of the task yet.
+		change(fake, func() {
+			fake.Tasks = []remote.Task{earlier(remote.OperationUninstall, "go", "1.22.0", "", remote.TaskQueued, "")}
+		})
+		versionMenu(t, root, tt, "1.22.0")
+		if err := tt.Click("Stop using"); err != nil {
+			t.Fatalf("Click(Stop using): %v", err)
+		}
+		acted(t, tt, fake, func() { goGone(fake) })
+		equal(t, wrote(t, tt, fake), nil)
+		sdkWaitText(t, tt, undoKept)
+	})
 }

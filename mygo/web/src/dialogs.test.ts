@@ -123,6 +123,16 @@ describe("the link of a folder", () => {
     typeInto("linkPath", "/usr/local/go");
   };
 
+  // The line under the folder turned red without saying so, which a screen reader did not read out.
+  it("says that the folder is missing as an alert", async () => {
+    openLinkManual("go");
+    typeInto("linkVer", "1.22.0");
+    expect(drawn(view())).not.toContain('id="linkPathHelp" role=alert');
+    await submit();
+    expect(api).not.toHaveBeenCalled();
+    expect(drawn(view())).toContain('id="linkPathHelp" role=alert');
+  });
+
   // The audit: a path linked under the name of an installed version closed the dialog, lost the path, and said why for four seconds.
   it("stays where the computer refuses the name, with the reason and what was typed", async () => {
     refusing("go already has a version 1.22.0 installed.", "linkNameInstalled");

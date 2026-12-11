@@ -68,10 +68,18 @@ func (v *TaskView) ActiveTask(operation vfox.VfoxOperation, sdk, version string)
 	return v.queue.activeTask(v.lane, operation, sdk, version)
 }
 
+// MovesEnded is how many moves of the installed versions of the environment have
+// ended, which only grows, also as their tasks are cleared.
+func (v *TaskView) MovesEnded() int {
+	v.queue.mu.Lock()
+	defer v.queue.mu.Unlock()
+	return v.lane.movesEnded
+}
+
 // HasFinished reports whether any finished task of the environment can be
 // cleared.
 func (v *TaskView) HasFinished() bool {
-	return slices.ContainsFunc(v.Tasks(), func(task *VfoxTask) bool { return !task.Status().IsActive() })
+	return slices.ContainsFunc(v.Tasks(), (*VfoxTask).over)
 }
 
 // ClearFinished clears every finished task of the environment (see

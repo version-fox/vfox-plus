@@ -127,3 +127,42 @@ func TestALoaderWithoutAContextLoads(t *testing.T) {
 		t.Errorf("%d %t", value, ok)
 	}
 }
+
+// Who waits for a load that a newer one replaces waits for the newer one: the value that is read then is never that of
+// the load before.
+func TestALoadThatIsReplacedIsAnsweredByTheNewerOne(t *testing.T) {
+	gates := [3]chan struct{}{make(chan struct{}), make(chan struct{}), make(chan struct{})}
+	returned := make(chan struct{}, 3)
+	var calls atomic.Int32
+	resource := state.NewAsyncResource(func() (int32, error) {
+		call := calls.Add(1)
+		defer func() { returned <- struct{}{} }()
+		<-gates[call-1]
+		return call, nil
+	})
+	t.Cleanup(resource.Dispose)
+	close(gates[0])
+	<-resource.Load()
+	<-returned
+	replaced := resource.Load()
+	waitFor(t, "the second load to start", func() bool { return calls.Load() == 2 })
+	resource.Load()
+	waitFor(t, "the third load to start", func() bool { return calls.Load() == 3 })
+	close(gates[1])
+	<-returned
+	select {
+	case <-replaced:
+		value, _ := resource.Value()
+		t.Fatalf("the replaced load is answered before the newer one is, with %d", value)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(gates[2])
+	select {
+	case <-replaced:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the replaced load is never answered")
+	}
+	if value, _ := resource.Value(); value != 3 {
+		t.Errorf("got %d", value)
+	}
+}

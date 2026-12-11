@@ -18,7 +18,7 @@
 // what the page asks the application to do.
 
 import { html, nothing } from "lit-html";
-import { api, copyText, messageOf, showError, snack, type RunRequest, type Task } from "./api";
+import { api, copyText, messageOf, showError, snack, type RunRequest, type Task, type TaskOperation } from "./api";
 import { loadTasks } from "./data";
 import { dockSays } from "./dock";
 import { taskPlace } from "./environment-text";
@@ -34,6 +34,11 @@ import { INSTALLS, versionTask } from "./version-model";
 
 export function isActive(task: Pick<Task, "status">): boolean {
   return task.status === "queued" || task.status === "running";
+}
+
+/** Whether a task has ended: one that was cancelled while it ran has once vfox has too, which the computer says with finishedAt. */
+export function hasEnded(task: Pick<Task, "status" | "finishedAt">): boolean {
+  return !isActive(task) && (task.status !== "cancelled" || !!task.finishedAt);
 }
 
 /** Whether a task of the environment that is shown adds the plugin of this name, and waits or runs. */
@@ -250,7 +255,7 @@ export function taskList(tasks: Task[], id?: string, more = 0) {
 
 /** The list of all tasks, which a back button leaves to where it was opened from. */
 export function tasksPage() {
-  const finished = state.tasks.some((task) => !isActive(task));
+  const finished = state.tasks.some(hasEnded);
   return html`${pageHeader({
     title: t("tasks"),
     back: () => goBack({ page: "overview" }),
@@ -261,17 +266,73 @@ export function tasksPage() {
   ${!state.tasksLoaded ? spinner() : state.tasks.length ? taskList(orderTasks(state.tasks)) : stateBlock({ icon: "pending-actions", title: t("noTasks") })}`;
 }
 
+/** What Undo looks at of a task, or of one that is asked for. */
+type Written = Pick<Task, "operation" | "sdk" | "version" | "alias" | "path">;
+
+/** A task that the page asked for and that its list of tasks may not have yet. */
+interface Asked {
+  environment: string;
+  task: Written;
+  /** The number that the computer gave it, once it answered. */
+  id?: number;
+}
+
+const asked = new Set<Asked>();
+
+// What the computer names the task of a request, which for some is not what the request says.
+function operationOf(request: RunRequest): TaskOperation {
+  switch (request.operation) {
+    case "add":
+    case "addAndLink":
+      return "addPlugin";
+    case "remove":
+      return "removePlugin";
+    case "update":
+      return request.sdk ? "updatePlugin" : "updateAllPlugins";
+    case "install":
+      return request.use ? "installUse" : "install";
+    default:
+      return request.operation as TaskOperation;
+  }
+}
+
+// The task that a request asks for. Its path is that of a project only in the scope of one.
+function writtenBy(request: RunRequest): Written {
+  const text = (value: RunRequest[string] | undefined) => (typeof value === "string" ? value : "");
+  return {
+    operation: operationOf(request),
+    sdk: text(request.sdk),
+    version: text(request.as) || text(request.version),
+    alias: text(request.alias) || undefined,
+    path: request.scope === "project" ? text(request.path) : undefined,
+  };
+}
+
+// Asks the computer for a task, calls `answered` with what it answers, and reads the tasks, which have it then: until
+// they are read, it counts as asked for.
+async function ask(request: RunRequest, answered: (task: Task | null) => void = () => {}): Promise<void> {
+  const one: Asked = { environment: state.environment, task: writtenBy(request) };
+  asked.add(one);
+  try {
+    const task = (await api("/api/tasks", { method: "POST", body: JSON.stringify(request) })) as Task | null;
+    one.id = task?.id;
+    answered(task);
+    await loadTasks();
+  } finally {
+    asked.delete(one);
+  }
+}
+
 /**
  * Queues a task, and answers what the application refused it with, in its words and the language of the page, or null where it
  * took it. A dialog that asked for the task says the refusal where the person typed what it refused.
  */
 export async function queueTask(request: RunRequest): Promise<string | null> {
   try {
-    await api("/api/tasks", { method: "POST", body: JSON.stringify(request) });
+    await ask(request);
   } catch (error) {
     return messageOf(error);
   }
-  await loadTasks();
   return null;
 }
 
@@ -285,31 +346,33 @@ const undoable = new Map<number, () => void>();
  */
 export async function runUndoable(request: RunRequest, said: string, undo: (since: number | undefined) => void): Promise<boolean> {
   const environment = state.environment;
-  let task: Task | null;
   try {
-    task = (await api("/api/tasks", { method: "POST", body: JSON.stringify(request) })) as Task | null;
+    await ask(request, (task) => {
+      // Another environment is shown by now, whose snack bars are its own.
+      if (environment !== state.environment) return;
+      const dismiss = snack(said, t("actionUndo"), () => undo(task?.id), false, true);
+      if (task?.id !== undefined) undoable.set(task.id, dismiss ?? (() => {}));
+    });
   } catch (error) {
     showError(messageOf(error));
     return false;
   }
-  // Another environment is shown by now, whose snack bars are its own.
-  if (environment === state.environment) {
-    const dismiss = snack(said, t("actionUndo"), () => undo(task?.id), false, true);
-    if (task?.id !== undefined) undoable.set(task.id, dismiss ?? (() => {}));
-  }
-  await loadTasks();
   return true;
 }
 
 /**
- * Whether a task that was asked for after the task `since` concerns the same thing, in the environment that is shown: it
- * waits, runs or is done, and what takes the first back would write over it. One that failed or was cancelled changed
- * nothing.
+ * Whether a task that was asked for after the task `since` concerns the same thing, in the environment that is shown: it is
+ * not answered yet, or waits, runs or is done, and what takes the first back would write over it. One that failed or was
+ * cancelled changed nothing.
  */
-export function askedSince(since: number | undefined, concerns: (task: Task) => boolean): boolean {
+export function askedSince(since: number | undefined, concerns: (task: Written) => boolean): boolean {
   if (since === undefined) return false;
-  return state.tasks.some(
-    (task) => task.id > since && task.status !== "failed" && task.status !== "cancelled" && (task.environment || "local") === state.environment && concerns(task),
+  const after = (id: number | undefined) => id === undefined || id > since;
+  return (
+    [...asked].some((one) => after(one.id) && one.environment === state.environment && concerns(one.task)) ||
+    state.tasks.some(
+      (task) => task.id > since && task.status !== "failed" && task.status !== "cancelled" && (task.environment || "local") === state.environment && concerns(task),
+    )
   );
 }
 
@@ -361,7 +424,7 @@ export function retryTask(id: number): Promise<void> {
  * forgotten them for good.
  */
 export async function clearFinished(): Promise<void> {
-  const count = state.tasks.filter((task) => !isActive(task)).length;
+  const count = state.tasks.filter(hasEnded).length;
   // The number of the clearing, which its Undo names: none from an older vfox+, which numbers none.
   let clearing: number | undefined;
   try {

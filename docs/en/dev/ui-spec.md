@@ -754,10 +754,13 @@ from is chosen at first, else the only one that there is.
 
 An Undo writes back what was there before only while what the action wrote is still there: where it was changed since, on
 the computer or from another device, nothing is written and `undoChangedSince` says so, and where it cannot be read, nothing
-is written either. What was asked for after the action counts as such a change before it can be read: a task that writes the
+is written either, which is said (`undoUnchecked`, or the error on the desktop). Uninstalling the version that the Undo
+would write back, or removing its plugin, counts as such a change too. What was asked for after the action counts as such a change before it can be read: a task that writes the
 same thing (the global version of a plugin, an alias, the version that a project asks for), while it waits or runs and once
-it has succeeded, and a value of the configuration that is being saved. The Undo of an action that failed writes nothing, and
-one whose task has not run yet is queued after it.
+it has succeeded, and a value of the configuration that is being saved. What was there before is what the action takes
+away: where a task that writes the same thing waited or ran when the action was taken, and succeeded, it is what that task
+wrote, also where the page still showed the older value. The Undo of an action that failed writes nothing, and one whose
+task has not run yet is queued after it.
 
 - Removing a plugin: `sdkRemoveTitle` / `sdkRemoveBody` (with the number of
   versions that will be deleted), destructive confirmation `sdkRemoveConfirm`.
@@ -883,7 +886,8 @@ the overview and the snack bars open. Its back button returns to the page that i
 opened from, whose destination stays selected in the navigation. A segmented list of what
 runs, then what waits in the order that it starts in, then what ended, the newest first,
 with `tasksClearFinished` in the header, which has *Undo*: it takes back that clearing alone, and where the tasks were
-cleared again since, as from another device, nothing is put back and `tasksNotRestored` says so. Each task shows:
+cleared again since, as from another device, nothing is put back and `tasksNotRestored` says so. A task that was cancelled
+while it ran is finished once its process has ended: until then it stays in the list and is not counted. Each task shows:
 
 - a mark: the loading indicator (running), its place in line while it waits (each
   environment counts its own, from 1), `error` (failed), and else the avatar of the plugin
@@ -1113,8 +1117,9 @@ Grouped in segmented lists:
   a value (`configGithubBaseUrlWarning`). `storage.sdkPath` shows the folder and `storageMigrate`: a dialog with the new
   folder, what comes of the move (`storageMigrateBody`, `storageMigrateProjects` with the projects,
   `storageMigrateRefused`), `storageSameFolder` and a disabled button for the folder that holds the versions, and the task
-  `migrate`. An interrupted move says `storageInterrupted` with `storageResume`; a move that is cancelled is not said to
-  be interrupted while vfox still ends it, and once it has, only where vfox could not undo it. In the desktop application,
+  `migrate`. An interrupted move says `storageInterrupted` with `storageResume`, also once the task that left it so is
+  cleared from the list; a move that is cancelled is not said to be interrupted while vfox still ends it, and once it has,
+  only where vfox could not undo it. In the desktop application,
   the dialog that the command palette opens comes once vfox has said where the versions are, and not where the person has
   left the page or the environment meanwhile.
 - **Application updates** (desktop): the version with the check for a newer release, which

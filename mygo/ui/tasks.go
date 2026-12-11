@@ -42,7 +42,7 @@ func (a *App) tasksPage(k kit.Ctx) {
 		header := func() {
 			kit.PageHeader(k, func() string { return a.T("navTasks") }, "", back, func() {
 				kit.Button(k, func() kit.ButtonSpec {
-					finished := slices.ContainsFunc(tasks.Get(), func(task taskView) bool { return !task.Status.IsActive() })
+					finished := slices.ContainsFunc(tasks.Get(), func(task taskView) bool { return task.Ended })
 					return kit.ButtonSpec{
 						ID: "clear", Kind: kit.TextButton, Icon: "succeeded", Label: a.T("tasksClearFinished"),
 						Disabled: !finished, OnClick: a.clearTasks,
@@ -190,7 +190,7 @@ func (a *App) retry(task *state.VfoxTask) {
 func (a *App) clearTasks() {
 	finished := 0
 	for _, task := range a.mirror.tasks.Peek() {
-		if !task.Status.IsActive() {
+		if task.Ended {
 			finished++
 		}
 	}

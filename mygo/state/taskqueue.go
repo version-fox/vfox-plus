@@ -204,6 +204,13 @@ func (t *VfoxTask) FinishedAt() (time.Time, bool) {
 	return t.finishedAt, t.hasFinished
 }
 
+// over reports whether the task has finished. One that was cancelled while it ran
+// has once its process has ended: until then it is not cleared, nor forgotten.
+func (t *VfoxTask) over() bool {
+	_, finished := t.FinishedAt()
+	return finished
+}
+
 // ExitCode returns the exit code of vfox, if it ran to completion.
 func (t *VfoxTask) ExitCode() (int, bool) {
 	t.mu.Lock()
@@ -654,8 +661,11 @@ type lane struct {
 	// lockPath is the cross-process lock of the environment; empty for none. That
 	// of the machine of the application is the LockPath of the queue.
 	lockPath string
-	// running is guarded by the lock of the queue.
+	// running and movesEnded are guarded by the lock of the queue.
 	running *VfoxTask
+	// movesEnded is how many moves of the installed versions (`vfox migrate`)
+	// have ended, which only grows, also as their tasks are cleared.
+	movesEnded int
 }
 
 // NewTaskQueue creates a queue on cli. A limit of zero takes the default: 2000
@@ -714,7 +724,7 @@ func (q *TaskQueue) ActiveCount() int {
 // HasFinished reports whether any finished task can be cleared.
 func (q *TaskQueue) HasFinished() bool {
 	for _, task := range q.Tasks() {
-		if !task.Status().IsActive() {
+		if task.over() {
 			return true
 		}
 	}
@@ -878,7 +888,8 @@ func (q *TaskQueue) Cancel(task *VfoxTask) {
 	}
 }
 
-// ClearFinished takes every finished task out of the list, which RestoreCleared
+// ClearFinished takes every finished task out of the list (see FinishedAt: not
+// one that was cancelled and whose process goes on), which RestoreCleared
 // takes back until the next clearing. It returns the number of the clearing,
 // which RestoreClearing takes, and 0 where there was nothing to clear.
 func (q *TaskQueue) ClearFinished() int { return q.clearFinished(nil) }
@@ -891,7 +902,7 @@ func (q *TaskQueue) clearFinished(in *lane) int {
 	var cleared []*VfoxTask
 	for element := q.all.Front(); element != nil; {
 		next := element.Next()
-		if task := element.Value.(*VfoxTask); (in == nil || task.lane == in) && !task.Status().IsActive() {
+		if task := element.Value.(*VfoxTask); (in == nil || task.lane == in) && task.over() {
 			cleared = append(cleared, task)
 			q.all.Remove(element)
 		}
@@ -1082,6 +1093,11 @@ func (q *TaskQueue) run(task *VfoxTask) {
 func (q *TaskQueue) announce(task *VfoxTask) {
 	defer task.announced.Do(func() { close(task.done) })
 	task.runFinalizer()
+	if task.Command.Operation == vfox.OperationMigrate {
+		q.mu.Lock()
+		task.lane.movesEnded++
+		q.mu.Unlock()
+	}
 	task.NotifyListeners()
 	if q.IsDisposed() {
 		return
@@ -1093,7 +1109,7 @@ func (q *TaskQueue) announce(task *VfoxTask) {
 func (q *TaskQueue) trimFinishedLocked() {
 	var finished []*list.Element
 	for element := q.all.Front(); element != nil; element = element.Next() {
-		if !element.Value.(*VfoxTask).Status().IsActive() {
+		if element.Value.(*VfoxTask).over() {
 			finished = append(finished, element)
 		}
 	}

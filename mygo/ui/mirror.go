@@ -184,6 +184,8 @@ type envMirror struct {
 	installer *mui.Store[state.InstallState]
 	projects  *mui.Store[projectsView]
 	notices   *mui.Store[noticesView]
+	// movesEnded counts the moves of the installed versions that have ended, which the list of the tasks does not keep.
+	movesEnded *mui.Store[int]
 }
 
 // vfoxView is what the window shows of vfox in an environment, and of the environment itself.
@@ -391,6 +393,7 @@ func (m *mirror) add(model *state.EnvModel) *envMirror {
 	e.installer = mui.NewStore(model.Installer.State())
 	e.projects = mui.NewStore(projectsViewOf(model.Projects))
 	e.notices = mui.NewStore(noticesViewOf(model))
+	e.movesEnded = mui.NewStore(model.Tasks.MovesEnded())
 	return e
 }
 
@@ -405,6 +408,7 @@ func (e *envMirror) read() {
 	keepResource(e.shells, model.Shells)
 	e.system.Set(model.System.Snapshot())
 	e.installer.Set(model.Installer.State())
+	e.movesEnded.Set(model.Tasks.MovesEnded())
 	fresh := projectsViewOf(model.Projects)
 	e.projects.Update(func(v *projectsView) {
 		mui.Reconcile(&v.Projects, fresh.Projects, projectPath)

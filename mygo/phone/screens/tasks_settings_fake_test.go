@@ -87,6 +87,9 @@ type tsFake struct {
 
 	// events are the events that the computer sends over its stream, as pairs of a name and its data.
 	events chan [2]string
+
+	// outside is what was changed on the computer outside of vfox+, as in a terminal (see readAnew).
+	outside map[string]func()
 }
 
 // tsNewFake starts a computer, and stops it when the test ends.
@@ -233,6 +236,7 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	readAnew(f.outside, r)
 	path := r.URL.Path
 	body, _ := io.ReadAll(r.Body)
 	switch {

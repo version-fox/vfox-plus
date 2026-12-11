@@ -692,8 +692,7 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 				kit.MenuItem{Label: a.T("versionUseInProject"), Icon: "projectScope", OnClick: func() { a.askProjectDirectory(name, version) }},
 				kit.MenuItem{Label: a.T("versionUnuse"), Icon: "unsetGlobal", OnClick: func() {
 					command, err := model.Cli.Unuse(name, core.UseScopeGlobal, "")
-					a.runUndoably(model, command, err, a.T("versionUnused", "name", name), globalVersion(model, name), changesGlobalVersion(name, version),
-						func() (vfox.VfoxCommand, error) { return model.Cli.Use(name, version, core.UseScopeGlobal, "") })
+					a.runUndoably(model, command, err, a.T("versionUnused", "name", name), version, globalVersion(model, name))
 				}},
 			)
 		}

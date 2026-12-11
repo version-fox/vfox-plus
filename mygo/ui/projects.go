@@ -595,10 +595,7 @@ func (r projectRows) Remove(folder string, tool pages.Tool) {
 		return
 	}
 	said := r.app.T("projectsToolRemoved", "name", tool.Sdk, "project", state.ProjectRef{Path: folder}.Name())
-	changes := changesTool(model.Cli.LaunchConfig().OS, folder, tool.Sdk, tool.Required)
-	r.app.runUndoably(model, command, err, said, requiredVersion(model, folder, tool.Sdk), changes, func() (vfox.VfoxCommand, error) {
-		return model.Cli.Use(tool.Sdk, tool.Required, core.UseScopeProject, folder)
-	})
+	r.app.runUndoably(model, command, err, said, tool.Required, requiredVersion(model, folder, tool.Sdk))
 }
 
 // Open shows the plugin of the tool in the toolchain.

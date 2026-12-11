@@ -113,9 +113,9 @@ func TestAsyncResourceLetsTheLatestOfOverlappingLoadsWin(t *testing.T) {
 			<-older
 		} else {
 			loader.gates[0] <- "old"
-			<-older
 			loader.gates[1] <- "new"
 			<-newer
+			<-older
 		}
 		if value, _ := resource.Value(); value != "new" || resource.IsLoading() {
 			t.Errorf("newerFirst=%v: got %q", newerFirst, value)

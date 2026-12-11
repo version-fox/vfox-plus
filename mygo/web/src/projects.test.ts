@@ -342,6 +342,7 @@ describe("removing a tool from a project", () => {
     for (const since of [
       { id: 4, status: "queued", operation: "unuse", sdk: "java", version: "", path: "/work/shop", environment: "local" },
       { id: 5, status: "queued", operation: "uninstall", sdk: "java", version: "21", environment: "local" },
+      { id: 6, status: "queued", operation: "removePlugin", sdk: "java", version: "", environment: "local" },
     ]) {
       state.tasks = [since] as typeof state.tasks;
       vi.mocked(api).mockClear();

@@ -80,7 +80,7 @@ async function makeGlobalAgain(name: string, version: string, since: number | un
       task.sdk === name &&
       !task.path &&
       (task.operation === "unuse" ||
-        task.operation === "remove" ||
+        task.operation === "removePlugin" ||
         (task.operation === "uninstall" && task.version === version) ||
         ((task.operation === "use" || task.operation === "installUse") && task.version !== version)),
   );

@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, confirmDlg, snack, type InstalledSdk } from "./api";
+import { api, confirmDlg, snack, type InstalledSdk, type RunRequest } from "./api";
 import { allBound, bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
 import { openMenu, openSheet, type MenuItem, type Sheet } from "./overlay";
@@ -25,7 +25,7 @@ import type { DetailState } from "./sdk-data";
 import { navigate } from "./router";
 import { loadTasks, reloadInstalled } from "./data";
 import { state } from "./state";
-import { runTask } from "./tasks";
+import { queueTask, runTask } from "./tasks";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(async () => []), confirmDlg: vi.fn(async () => true), copyText: vi.fn(async () => {}), showError: vi.fn(), snack: vi.fn() }));
 vi.mock("./tasks", async (original) => ({ ...(await original<typeof import("./tasks")>()), runTask: vi.fn(async () => true) }));
@@ -289,6 +289,7 @@ describe("the menus of the versions", () => {
       { id: 4, status: "queued", operation: "installUse", sdk: "nodejs", version: "26.13.0", environment: "local" },
       { id: 5, status: "succeeded", operation: "unuse", sdk: "nodejs", version: "", environment: "local" },
       { id: 6, status: "queued", operation: "uninstall", sdk: "nodejs", version: "24.11.1", environment: "local" },
+      { id: 7, status: "queued", operation: "removePlugin", sdk: "nodejs", version: "", environment: "local" },
     ]) {
       state.tasks = [since] as typeof state.tasks;
       Object.assign(state.inventory!.installed.value![0], { HasCurrent: false, Current: "" });
@@ -303,6 +304,52 @@ describe("the menus of the versions", () => {
     undo!();
     await vi.waitFor(() => expect(runTask).toHaveBeenCalled());
     state.tasks = [];
+  });
+
+  // What was asked for and not answered is in no list of tasks yet, and Undo, asked after it, gave back the old version over it.
+  it("does not give the version back over what is asked for and not answered yet", async () => {
+    vi.mocked(snack).mockClear();
+    vi.mocked(api).mockResolvedValueOnce({ id: 3 });
+    item(menuOf("24.11.1"), "Stop using").onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    Object.assign(state.inventory!.installed.value![0], { HasCurrent: false, Current: "" });
+    const requests: RunRequest[] = [
+      { operation: "use", sdk: "nodejs", version: "26.13.0", scope: "global" },
+      { operation: "install", sdk: "nodejs", version: "26.13.0", use: true },
+      { operation: "remove", sdk: "nodejs" },
+    ];
+    for (const request of requests) {
+      let answer!: (value: unknown) => void;
+      vi.mocked(api).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      const asked = queueTask(request);
+      vi.mocked(runTask).mockClear();
+      vi.mocked(snack).mockClear();
+      undo!();
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+      expect(runTask).not.toHaveBeenCalled();
+      answer({ id: 4 });
+      await asked;
+    }
+    // Once the computer has answered, the list of the tasks says what became of them, here that none is left.
+    undo!();
+    await vi.waitFor(() => expect(runTask).toHaveBeenCalled());
+  });
+
+  // The request that Undo takes back is none that was asked for since, while the tasks that it is in are still read.
+  it("gives the version back at once, while the tasks are still read after it was given up", async () => {
+    vi.mocked(snack).mockClear();
+    vi.mocked(api).mockResolvedValueOnce({ id: 3 });
+    let read!: (tasks: typeof state.tasks) => void;
+    vi.mocked(loadTasks).mockImplementationOnce(() => new Promise((resolve) => (read = resolve)));
+    item(menuOf("24.11.1"), "Stop using").onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    Object.assign(state.inventory!.installed.value![0], { HasCurrent: false, Current: "" });
+    vi.mocked(runTask).mockClear();
+    undo!();
+    await vi.waitFor(() => expect(runTask).toHaveBeenCalledWith({ operation: "use", sdk: "nodejs", version: "24.11.1", scope: "global" }));
+    read(state.tasks);
   });
 
   // The Global tag moved only once the task had run, which a queue of downloads may keep waiting for minutes.

@@ -22,6 +22,7 @@ import (
 	"context"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,7 +36,7 @@ import (
 
 // storageState is what the settings show of where the versions of an environment are installed.
 type storageState struct {
-	// key is what was asked about: the environment, what its configuration says and how many moves ended.
+	// key is what was asked about: the environment, what its configuration says and how many moves have ended.
 	key string
 	// path is the folder that vfox installs into, and pending the one that an interrupted move was moving to.
 	path, pending string
@@ -52,13 +53,7 @@ func (a *App) followStorage(model *state.EnvModel) {
 			return ""
 		}
 		// A move that was cancelled ends once vfox has, which may still be taking back what it moved.
-		ended := 0
-		for _, task := range a.mirror.tasks.Get() {
-			if sameEnvironment(task.Environment, model.ID()) && task.Command.Operation == vfox.OperationMigrate && task.Ended {
-				ended++
-			}
-		}
-		return model.ID() + "\x00" + em.config.Get().valueFor(keyStorage) + "\x00" + strconv.Itoa(ended)
+		return model.ID() + "\x00" + em.config.Get().valueFor(keyStorage) + "\x00" + strconv.Itoa(em.movesEnded.Get())
 	}
 	mui.Watch(key, func(now, _ string) {
 		if now != "" && a.pages.storage.Peek().key != now {
@@ -81,9 +76,12 @@ func (a *App) readStorage(model *state.EnvModel, key string) {
 	}()
 }
 
-// moving reports whether a task moves the versions of the environment of model, which a binding follows.
+// moving reports whether a task moves the versions of the environment of model, one that was cancelled until vfox has
+// ended, which a binding follows.
 func (a *App) moving(model *state.EnvModel) bool {
-	return a.activeTask(model.ID(), vfox.OperationMigrate, "", "") != nil
+	return slices.ContainsFunc(a.mirror.tasks.Get(), func(task taskView) bool {
+		return sameEnvironment(task.Environment, model.ID()) && task.Command.Operation == vfox.OperationMigrate && !task.Ended
+	})
 }
 
 // storageItem is the row of the folder that vfox installs into: the folder, and the button that moves what it holds to

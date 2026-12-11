@@ -451,8 +451,9 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 选中打开插件时所在的项目，否则在只有一个项目时选中它。
 
 “撤销”只在操作写入的值仍然保持时才写回原值：这之后在电脑上或别的设备上改过，就什么都不写，并提示 `undoChangedSince`；读不到
-当前值时同样不写。这个操作之后提出的改动，读到之前也算改过：写同一目标（插件的全局版本、某个别名、项目要求的版本）的任务，
-在排队、运行中和成功之后都算；正在保存的配置值也算。失败的操作撤销时不写任何东西；任务还没运行的操作，撤销任务排在它后面。
+当前值时同样不写，并说明（`undoUnchecked`，桌面端显示错误）。卸载“撤销”要写回的版本、删除它的插件，也算这样的改动。这个操作之后提出的改动，读到之前也算改过：写同一目标（插件的全局版本、某个别名、项目要求的版本）的任务，
+在排队、运行中和成功之后都算；正在保存的配置值也算。“原值”指这个操作实际拿走的值：操作时已有写同一目标的任务在排队或运行、且之后
+成功的，是那个任务写入的值，即使页面当时还显示着更早的值。失败的操作撤销时不写任何东西；任务还没运行的操作，撤销任务排在它后面。
 
 - 移除插件：`sdkRemoveTitle` / `sdkRemoveBody`（含将删除的版本数），危险确认
   `sdkRemoveConfirm`。
@@ -532,7 +533,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 
 所有[运行环境](#运行环境)的任务列表，由任务条、总览的 `tasksAll` 与 snack bar 打开。返回按钮回到打开它的页面，导航仍选中
 那个目的地。分段列表：先是运行中的，再是按开始顺序排列的排队任务，然后是已结束的（新在前），页眉
-`tasksClearFinished`（可撤销：只撤回自己那一次清除，此后又清除过时什么也不放回，并提示 `tasksNotRestored`）。每任务展示：
+`tasksClearFinished`（可撤销：只撤回自己那一次清除，此后又清除过时什么也不放回，并提示 `tasksNotRestored`）。运行中被取消的任务，
+进程结束后才算已结束：在那之前留在列表里，也不计入清除数。每任务展示：
 
 - 标记：加载指示器（运行中）、排队时在队列中的位置（每个运行环境从 1 单独计）、`error`（失败），其余为它所涉插件的
   头像，让大量安装的行彼此区分（与插件无关的用 `succeeded` 或 `cancel`）；
@@ -674,8 +676,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   `github.baseUrl`（`configGithubBaseUrl`）打开带预设 `https://gh-proxy.org/https://github.com` 的对话框，只收 `http(s)` 地址，
   保存非空值前确认（`configGithubBaseUrlWarning`）。`storage.sdkPath` 显示当前目录和 `storageMigrate`：对话框输入新目录，说明
   后果（`storageMigrateBody`、`storageMigrateProjects` 与项目名、`storageMigrateRefused`），与现目录相同时显示
-  `storageSameFolder` 并禁用按钮，执行任务 `migrate`。中断的迁移显示 `storageInterrupted` 和 `storageResume`；取消的迁移在 vfox
-  收尾结束前不说中断，结束后只有 vfox 没能撤回时才说。桌面端从命令面板打开时，对话框要等 vfox 答出版本所在目录，期间已离开
+  `storageSameFolder` 并禁用按钮，执行任务 `migrate`。中断的迁移显示 `storageInterrupted` 和 `storageResume`（留下中断的任务从列表
+  清除后也一样）；取消的迁移在 vfox 收尾结束前不说中断，结束后只有 vfox 没能撤回时才说。桌面端从命令面板打开时，对话框要等 vfox 答出版本所在目录，期间已离开
   该页面或该运行环境的话就不再弹出。
 - **应用更新**（桌面端）：版本与检查新版本，有新版本时提供其安装包或发布页；以及更新镜像（`updateMirror`，GitHub
   下载的前缀）：回车或失焦保存的文本框，设置在别处改变时它跟随。既不为空、也不是 `http://` 或 `https://`

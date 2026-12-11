@@ -41,7 +41,7 @@ import { detailFor } from "./sdk-data";
 import { openInstallByName } from "./sdk-dialogs";
 import { readOnly, serverHas, state } from "./state";
 import { installWithVfox } from "./system";
-import { clearFinished, isActive, runTask } from "./tasks";
+import { clearFinished, hasEnded, runTask } from "./tasks";
 import { leaveCopy } from "./transition";
 import { avatar, icon } from "./ui";
 
@@ -198,7 +198,7 @@ function commandItems(installed: InstalledSdk[]): PaletteItem[] {
     })),
     command("refresh", "refresh", "refresh", () => void refreshAll(true)),
     ...when(change && installed.length > 0, command("update-all", "pluginsUpdateAll", "update", () => void runTask({ operation: "update" }))),
-    ...when(state.tasks.some((task) => !isActive(task)), command("clear-tasks", "clear", "check-circle", () => void clearFinished())),
+    ...when(state.tasks.some(hasEnded), command("clear-tasks", "clear", "check-circle", () => void clearFinished())),
     ...when(ready, command("add-plugin", "add", "add", () => navigate({ page: "registry" }))),
     ...when(ready && change, command("add-from-source", "addFromSource", "add", () => {
       navigate({ page: "registry" });

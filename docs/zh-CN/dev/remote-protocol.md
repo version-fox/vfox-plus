@@ -276,7 +276,7 @@ vfox 进程运行时另持跨进程文件锁，两个用户的应用、或两个
 | `GET /api/tasks/<id>/log` | 失败任务保留的完整日志，纯文本（未保留返回 404）。 |
 | `POST /api/tasks/<id>/cancel` | 取消排队或运行中的任务。 |
 | `POST /api/tasks/<id>/retry` | 重跑已结束的任务；它的重试已在排队或运行时，回答那个任务。任务所在环境的 vfox 过旧时，无论走哪个路由都以 `vfoxOutdated` 拒绝。 |
-| `DELETE /api/tasks/finished` | 把该环境已结束的任务移出列表，电脑本身的路由加 `?environment=all` 移出所有环境的：`{cleared: true, clearing}`，`clearing` 是这次清除的编号，没有可清的时为 0。 |
+| `DELETE /api/tasks/finished` | 把该环境已结束的任务移出列表，电脑本身的路由加 `?environment=all` 移出所有环境的：`{cleared: true, clearing}`，`clearing` 是这次清除的编号，没有可清的时为 0。运行中被取消的任务，进程结束（此时才有 `finishedAt`）后才算已结束，在那之前留在列表里。 |
 | `POST /api/tasks/finished/restore[?clearing=<编号>]` | 撤销一次清除（需同源），范围是该环境；电脑本身的路由加 `?environment=all` 时是所有环境：`{restored: <数目>}`。带 `clearing` 时只撤销那一次，此后又清除过则什么也不放回；不带时撤销最近一次。什么也没清除时客户端不提供撤销。清除的任务与失败任务的日志文件会保留到下一次真正清除了东西的清除，或应用结束为止。 |
 
 任务形如（`environment` 是所属环境的 ID，电脑本身为 `local`；完整输出保留在磁盘上时带 `hasFullLog`）。队列把每个运行中的任务
@@ -587,7 +587,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | `POST /api/quit` | 退出应用（同源）：应答 202 `{quitting: true}`，随后很快退出。运行中的任务会被取消。 |
 | `PUT /api/config` | 设置一个 vfox 键：`{key, value}`。vfox 失败 502 并带其消息。`storage.sdkPath` 以及包含它的 `storage` 节回答 403 `changeOnComputer`：只改路径会把已装版本落在原处，其他设备用 `migrate` 任务移动它们。 |
 | `DELETE /api/config?key=<key>` | 重置一个 vfox 键为默认；`storage` 与 `storage.sdkPath` 回答 403 `changeOnComputer`。 |
-| `GET /api/storage` | 该环境的版本安装在哪里（见[版本放在哪里](vfox-cli-contract.md#版本放在哪里)）：`{path, pending?}`。`pending` 是一次中断的移动要移到的文件夹，`migrate` 任务可以完成它。vfox 失败 502，超时 504。 |
+| `GET /api/storage` | 该环境的版本安装在哪里（见[版本放在哪里](vfox-cli-contract.md#版本放在哪里)）：`{path, pending?}`。`pending` 是一次中断的移动要移到的文件夹，`migrate` 任务可以完成它；有 `migrate` 任务在排队或运行、或被取消的移动还没有 `finishedAt` 时不返回它。vfox 失败 502，超时 504。 |
 
 ## 事件
 

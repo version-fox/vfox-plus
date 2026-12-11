@@ -374,7 +374,7 @@ func (r *Root) settingsResetConfig(key, value string) {
 					r.Do(func(ctx context.Context) error {
 						now, err := r.configAt(ctx, place, key)
 						if err != nil {
-							return r.sayRefusal(err)
+							return r.unchecked(err)
 						}
 						if now != after || r.service.ConfigWrites(place, key) != writes {
 							r.sayNotUndone("undoChangedSince")

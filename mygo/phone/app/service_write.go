@@ -181,8 +181,8 @@ func (s *Service) TasksAt(ctx context.Context, place Place) ([]remote.Task, erro
 }
 
 // TaskAt is the task with id as the computer has it now, at place (see StartTaskAt). It, TasksAt, InventoryAt, AliasesAt and
-// ProjectsAt read what an Undo checks before it writes, as the phone may not have heard yet of a change that was made
-// elsewhere; what is shown is left as it is.
+// ProjectsAt read what an Undo checks before it writes, as the phone, and the computer itself, may not have heard yet of a
+// change that was made elsewhere; what is shown is left as it is.
 func (s *Service) TaskAt(ctx context.Context, place Place, id int) (remote.Task, error) {
 	var task remote.Task
 	err := s.callIn(&place, func(c *remote.Client) (err error) {
@@ -192,11 +192,12 @@ func (s *Service) TaskAt(ctx context.Context, place Place, id int) (remote.Task,
 	return task, err
 }
 
-// InventoryAt is the inventory of the environment of place (see TaskAt).
-func (s *Service) InventoryAt(ctx context.Context, place Place) (remote.Inventory, error) {
+// InventoryAt is the inventory of the environment of place (see TaskAt), with the sections that anew names read anew by the
+// computer (remote.Client.Inventory): what was done outside of vfox+, as in a terminal, shows only then.
+func (s *Service) InventoryAt(ctx context.Context, place Place, anew ...string) (remote.Inventory, error) {
 	var inventory remote.Inventory
 	err := s.callIn(&place, func(c *remote.Client) (err error) {
-		inventory, err = c.Inventory(ctx)
+		inventory, err = c.Inventory(ctx, anew...)
 		return err
 	})
 	return inventory, err
@@ -212,11 +213,12 @@ func (s *Service) AliasesAt(ctx context.Context, place Place, name string) ([]re
 	return aliases, err
 }
 
-// ProjectsAt are the projects of the environment of place (see TaskAt).
+// ProjectsAt are the projects of the environment of place, which the computer reads anew, as their .vfox.toml files change by
+// hand, too (see TaskAt).
 func (s *Service) ProjectsAt(ctx context.Context, place Place) (remote.Projects, error) {
 	var projects remote.Projects
 	err := s.callIn(&place, func(c *remote.Client) (err error) {
-		projects, err = c.Projects(ctx)
+		projects, err = c.ReloadProjects(ctx)
 		return err
 	})
 	return projects, err

@@ -15,6 +15,7 @@
 package ui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -127,13 +128,52 @@ type deaf struct {
 
 func (deaf) Kill() {}
 
+// A move that fails and leaves vfox's mark is said to be interrupted, also where its task is cleared from the list
+// before the settings are shown again.
+func TestAMoveThatFailedIsSaidToBeInterruptedAlsoOnceItsTaskIsCleared(t *testing.T) {
+	from, to := t.TempDir(), filepath.Join(t.TempDir(), "sdks")
+	marker := filepath.Join(from, ".vfox-migrating-to")
+	runner := testsupport.FixtureRunner().
+		On("config storage.sdkPath", core.ProcessOutput{Stdout: from + "\n"}).
+		OnDynamic("migrate "+to, func() core.ProcessOutput {
+			if err := os.WriteFile(marker, []byte(`{"dest":"`+filepath.ToSlash(to)+`"}`), 0o600); err != nil {
+				t.Error(err)
+			}
+			return core.ProcessOutput{ExitCode: 1, Stderr: "no space left on device\n"}
+		})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openSettings()
+	ta.until("the folder", func() bool { return ta.text(from) })
+	ta.button("Move…")
+	ta.fill(ta.dialogField("New folder"), to, false)
+	ta.button("Move")
+	ta.until("the move to fail", func() bool {
+		tasks := ta.app.workspace.Tasks.Tasks()
+		return len(tasks) == 1 && !tasks[0].Status().IsActive()
+	})
+	ta.settle()
+	ta.button("Clear finished")
+	ta.until("the list to be cleared", func() bool { return len(ta.app.workspace.Tasks.Tasks()) == 0 })
+	ta.openSettings()
+	ta.until("the interrupted move", func() bool { return ta.shows("was interrupted") })
+}
+
 // A move that is cancelled says that it was interrupted only where it was: not while vfox still ends it, and, once it has,
-// only where vfox could not undo it.
+// only where vfox could not undo it. Clearing the finished tasks meanwhile changes none of that, nor does clearing it
+// before the settings are shown again, or its being the finishing of a move that was interrupted before.
 func TestACancelledMoveIsSaidToBeInterruptedOnlyWhereVfoxLeftItSo(t *testing.T) {
 	for _, run := range []struct {
 		name string
 		left bool
-	}{{"undone", false}, {"left", true}} {
+		// cleared has the finished tasks cleared while vfox ends the move, away has them cleared once it has, before
+		// the settings are shown again, and resumed starts from a move that was interrupted.
+		cleared, away, resumed bool
+	}{
+		{name: "undone"}, {name: "left", left: true},
+		{name: "cleared while it ends", left: true, cleared: true}, {name: "cleared once it has ended", left: true, away: true},
+		{name: "finishing", left: true, resumed: true},
+	} {
 		t.Run(run.name, func(t *testing.T) {
 			from, to := t.TempDir(), filepath.Join(t.TempDir(), "sdks")
 			marker := filepath.Join(from, ".vfox-migrating-to")
@@ -155,16 +195,34 @@ func TestACancelledMoveIsSaidToBeInterruptedOnlyWhereVfoxLeftItSo(t *testing.T) 
 					process.Exit(-15)
 				}
 			})
+			if run.resumed {
+				if err := os.WriteFile(marker, []byte(`{"dest":"`+filepath.ToSlash(to)+`"}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			ta.start()
 			ta.openSettings()
 			ta.until("the folder", func() bool { return ta.text(from) })
-			ta.button("Move…")
-			ta.fill(ta.dialogField("New folder"), to, false)
-			ta.button("Move")
+			if run.resumed {
+				ta.until("the interrupted move", func() bool { return ta.shows("was interrupted") })
+				ta.button("Finish the move")
+			} else {
+				ta.button("Move…")
+				ta.fill(ta.dialogField("New folder"), to, false)
+				ta.button("Move")
+			}
 			ta.until("the move to start", func() bool { return started.Load() != nil })
 			task := ta.app.workspace.Tasks.Tasks()[0]
 			ta.app.workspace.Tasks.Cancel(task)
 			ta.settle()
+			if run.cleared {
+				ta.app.clearTasks()
+				ta.app.workspace.Tasks.ClearFinished()
+				ta.settle()
+				if len(ta.app.workspace.Tasks.Tasks()) != 1 {
+					t.Error("a move that vfox still ends is cleared as a finished task")
+				}
+			}
 			ta.openSettings()
 			read := func() bool { return !ta.app.pages.storage.Peek().loading && ta.app.pages.storage.Peek().path != "" }
 			ta.until("the folder to be read", read)
@@ -172,13 +230,27 @@ func TestACancelledMoveIsSaidToBeInterruptedOnlyWhereVfoxLeftItSo(t *testing.T) 
 			if ta.shows("was interrupted") {
 				t.Errorf("a move that vfox still ends is said to be interrupted: %q", ta.texts())
 			}
+			// What another device is answered.
+			if found, err := ta.app.model().Storage(context.Background()); err != nil || found.Pending != "" {
+				t.Errorf("a move that vfox still ends is answered as interrupted: %+v %v", found, err)
+			}
 			if !run.left {
 				if err := os.Remove(marker); err != nil {
 					t.Fatal(err)
 				}
 			}
+			if run.away {
+				ta.app.showTasks()
+				ta.settle()
+			}
 			started.Load().Exit(-15)
 			ta.until("vfox to end", func() bool { _, ended := task.FinishedAt(); return ended })
+			if run.away {
+				ta.settle()
+				ta.button("Clear finished")
+				ta.until("the list to be cleared", func() bool { return len(ta.app.workspace.Tasks.Tasks()) == 0 })
+				ta.openSettings()
+			}
 			if run.left {
 				ta.until("what was left", func() bool { return ta.shows("was interrupted") })
 				return

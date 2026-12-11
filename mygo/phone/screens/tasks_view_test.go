@@ -44,7 +44,7 @@ func TestTheListShowsEachStatusWithItsTitle(t *testing.T) {
 	running := tsTask(4, "installUse", "go", "1.24", remote.TaskRunning)
 	running.Progress = &half
 	alias := tsTask(7, "aliasSet", "java", "21", remote.TaskCancelled)
-	alias.Alias = "lts"
+	alias.Alias, alias.FinishedAt = "lts", "2026-11-20T10:00:05Z"
 	f.tsSetTasks(
 		tsTask(5, "install", "nodejs", "24.11.0", remote.TaskQueued),
 		running,
@@ -308,6 +308,16 @@ func TestUndoOfAClearingThatAnotherCameAfterSaysSo(t *testing.T) {
 
 // A clearing that took nothing, as where the computer had cleared the tasks already, is not said and offers no Undo, which
 // would put back what that other clearing forgot.
+// A task that was cancelled while it ran is not cleared before its command has ended, which its finish says.
+func TestACancelledTaskWhoseCommandGoesOnIsNotCounted(t *testing.T) {
+	ending := tsTask(2, "install", "go", "1.23", remote.TaskCancelled)
+	ended := tsTask(3, "install", "go", "1.22", remote.TaskCancelled)
+	ended.FinishedAt = "2026-12-11T09:00:00Z"
+	if n := finishedTasks([]remote.Task{tsTask(1, "install", "go", "1.24", remote.TaskSucceeded), ending, ended}); n != 2 {
+		t.Errorf("%d tasks have ended, want 2: the one whose command goes on is none of them", n)
+	}
+}
+
 func TestClearingWhatTheComputerHadClearedAlreadySaysNothing(t *testing.T) {
 	f := tsNewFake(t)
 	f.tsSetTasks(tsTask(1, "install", "go", "1.24", remote.TaskSucceeded))

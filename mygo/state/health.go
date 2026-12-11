@@ -80,17 +80,10 @@ func (m *EnvModel) CheckHealth(ctx context.Context) (vfox.DoctorReport, error) {
 	} else {
 		done = m.Doctor.Load()
 	}
-	for {
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return vfox.DoctorReport{}, ctx.Err()
-		}
-		// A load that a newer one replaced ends without a report: the newer one is waited for.
-		if !m.Doctor.IsLoading() {
-			break
-		}
-		done = m.Doctor.EnsureLoaded()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return vfox.DoctorReport{}, ctx.Err()
 	}
 	if err := m.Doctor.Error(); err != nil {
 		return vfox.DoctorReport{}, err

@@ -118,7 +118,7 @@ async function useAgain(path: string, tool: ProjectTool, since: number | undefin
       task.sdk === tool.sdk &&
       (task.path === path
         ? task.operation === "unuse" || ((task.operation === "use" || task.operation === "installUse") && task.version !== tool.required)
-        : task.operation === "remove" || (task.operation === "uninstall" && task.version === tool.required)),
+        : task.operation === "removePlugin" || (task.operation === "uninstall" && task.version === tool.required)),
   );
   // What a version file such as .nvmrc asks for is none of the project file.
   if (changed || waiting || (now && !now.legacy && now.required !== tool.required)) snack(t("undoChangedSince"));

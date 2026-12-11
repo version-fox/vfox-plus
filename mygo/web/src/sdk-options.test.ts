@@ -115,6 +115,13 @@ describe("the aliases of a plugin", () => {
     undo!();
     await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/sdks/nodejs/aliases"]);
+    // The plugin was removed since, which the computer names removePlugin, though the request for it says remove.
+    state.tasks = [{ id: 6, status: "succeeded", operation: "removePlugin", sdk: "nodejs", version: "", environment: "local" }] as typeof state.tasks;
+    vi.mocked(api).mockClear();
+    vi.mocked(snack).mockClear();
+    undo!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/sdks/nodejs/aliases"]);
     state.tasks = [];
     // Nothing is written where the tasks, which would show what waits, cannot be read.
     vi.mocked(loadTasks).mockResolvedValueOnce(null);
@@ -122,6 +129,28 @@ describe("the aliases of a plugin", () => {
     undo!();
     await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Could not check it, so it was not undone."));
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/sdks/nodejs/aliases"]);
+  });
+
+  // The alias was removed while a task that gave it another version waited: Undo named the version of the list, which
+  // dropped what was chosen last.
+  it("are named again with the version that was asked for last, where that was not given yet", async () => {
+    vi.mocked(api).mockReset().mockImplementation(async (path) => (path.endsWith("/aliases") ? [] : { id: 4 }));
+    vi.mocked(snack).mockReset();
+    state.tasks = [{ id: 3, status: "queued", operation: "aliasSet", sdk: "nodejs", version: "22.12.0", alias: "lts", environment: "local" }] as typeof state.tasks;
+    const listed = detail({ aliases: [{ sdk: "nodejs", alias: "lts", target: "nodejs@24.11.1" }] });
+    (bound(optionsTab(listed), "data-unalias=", "@click=") as () => void)();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    state.tasks = [
+      { ...state.tasks[0], status: "succeeded" },
+      { id: 4, status: "succeeded", operation: "aliasUnset", sdk: "nodejs", version: "", alias: "lts", environment: "local" },
+    ] as typeof state.tasks;
+    vi.mocked(api).mockClear();
+    undo!();
+    await vi.waitFor(() =>
+      expect(api).toHaveBeenCalledWith("/api/tasks", { method: "POST", body: JSON.stringify({ operation: "aliasSet", sdk: "nodejs", alias: "lts", version: "22.12.0" }) }),
+    );
+    state.tasks = [];
   });
 
   it("are asked for again by the button of their heading", () => {
