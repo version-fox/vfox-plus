@@ -263,14 +263,14 @@ export function openFinding(finding: Finding): void {
       const fix = finding.fix ?? [];
       // An older vfox+ has no route to ignore a finding.
       const ignorable = serverHas("ignoreFindings");
-      return html`<p class="t-body">${finding.message || finding.id}</p>
+      return html`<p class="t-body" data-vfox>${finding.message || finding.id}</p>
         ${changes.length
           ? html`${groupHeader(t("findingChanges"))}
               <ul class="changes">${repeat(changes, (c) => c.fact, (c) => html`<li><code>${tf("findingChange", c)}</code></li>`)}</ul>`
           : nothing}
         ${hints.length || fix.length
           ? html`${groupHeader(t("findingHints"))}
-              ${repeat(hints, (hint) => hint, (hint) => html`<p class="t-body muted">${hint}</p>`)}
+              ${repeat(hints, (hint) => hint, (hint) => html`<p class="t-body muted" data-vfox>${hint}</p>`)}
               ${repeat(fix, (command) => command, (command) => commandBox(command))}`
           : nothing}
         ${finding.ignored

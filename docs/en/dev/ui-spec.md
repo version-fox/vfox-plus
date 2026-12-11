@@ -331,8 +331,8 @@ than the title of a group, which leads the eye down the page.
     minute. An item shows the avatar of its plugin (the
     icon `health` for one about no plugin) with the badge of its severity, what it is in a few words in the language of the
     application (`findingTitle…`, with `<plugin>@<version>`; the message of vfox for a check
-    that the application does not know), the first hint of vfox where it has one (the desktop shows its start on one line, and says the severity with it to
-    assistive technology) and else its severity in words
+    that the application does not know), the first hint of vfox where it has one (the desktop and the web interface show its start on one line, and say the
+    severity with it to assistive technology) and else its severity in words
     (`findingSeverityError`, `findingSeverityWarning`, `findingSeverityNotice`) and, at its end, what the application
     can do about it, when it can (see [findings](#findings)), as the filled button of the
     section when no row before it has a button, or else a tonal one. A press shows its details. What vfox finds about the process that asked, that

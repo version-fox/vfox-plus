@@ -266,7 +266,10 @@ export function noticeRow(notice: Notice, place: Place, now: number, filled = fa
   // What it says, and on the page since when: one line, in two texts, as a line of times is no sentence for the census to count.
   // The versions that are missing say what that means in a text of their own.
   const meaning = notice.kind === "missing" ? t("noticeMissingBody") : "";
-  const line = [detail, meaning, place === "page" ? when(now, notice) : ""].filter(Boolean);
+  // What vfox suggests first about a finding is its words, of which a row shows the start on one line, as the desktop does: the
+  // details of the finding have it in full, and how bad it is stands on the badge of the row and is said with its name.
+  const advice = notice.kind === "finding" ? (notice.finding?.hints?.[0] ?? "") : "";
+  const line = [advice ? "" : detail, meaning, place === "page" ? when(now, notice) : ""].filter(Boolean);
   const open = opener(notice);
   // The title of a row is emphasized while it is new, as on the desktop (noticeLookOf), but not where it says no fault: a finding
   // that is a notice, and the SDKs of the system.
@@ -280,7 +283,7 @@ export function noticeRow(notice: Notice, place: Place, now: number, filled = fa
       ? html`<button type="button" class="rowopen" aria-label=${[title, detail, meaning].filter(Boolean).join(", ")} @click=${(event: Event) => open(event.currentTarget)}></button>`
       : nothing}
     ${leading(notice)}
-    <span class="grow"><b>${title}</b>${line.length
+    <span class="grow"><b>${title}</b>${advice ? html`<span class="muted t-body excerpt" data-vfox>${advice}</span>` : nothing}${line.length
       ? html`<span class="muted t-body">${line.map((part, at) => html`${at ? " · " : nothing}<span>${part}</span>`)}</span>`
       : nothing}</span>
     ${trailing(notice, place, filled)}

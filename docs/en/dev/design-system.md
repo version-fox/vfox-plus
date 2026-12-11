@@ -225,7 +225,9 @@ drawn at its end, too. A screen is held to:
 | Dialogs and menus that have their actions, or their panel, where a person cannot reach them | 0 |
 | Icons that the table of the icons does not have (desktop only) | 0 |
 
-A path counts as one word, on every system, as the data that it is.
+A path counts as one word, on every system, as the data that it is. What vfox wrote, such as the message and the advice of a
+finding, is data too and counts as no sentence: the web interface marks it `data-vfox`, and the desktop marks the line that
+shows its start `kit.Excerpt`.
 
 The Chinese windows are held to the budgets of the layout, and not to the two of the copy (the sentences and the small
 lines), which count the words as English has them: a character of Han is a word for the census, and a sentence of eight

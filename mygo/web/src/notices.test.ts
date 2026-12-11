@@ -133,6 +133,15 @@ describe("the row of a notice on the overview", () => {
     expect(row).toContain("aria-label=flutter@3.47.7 changed, Warning");
   });
 
+  // The first advice of vfox was drawn whole, in rows of several lines, where the desktop shows its start on one.
+  it("shows the start of what vfox suggests on one line, and says how bad the finding is in the row's name", () => {
+    const hint = "Something modified the SDK in place, for example a self-update command.";
+    const row = flat(noticeRow(found({ hints: [hint] }), "overview", NOW));
+    expect(row).toContain('class="muted t-body excerpt" data-vfox>' + hint + "</span>");
+    expect(row).not.toContain("<span>Warning · ");
+    expect(row).toContain("aria-label=flutter@3.47.7 changed, Warning · " + hint);
+  });
+
   it("has no button for a finding that the application can do nothing about, and an icon where it is about no plugin", () => {
     const row = flat(noticeRow(found({ id: "path.shadowed", sdk: "", version: "", action: "none", message: "another node comes first" }), "overview", NOW));
     expect(row).not.toContain("data-fix");

@@ -673,6 +673,8 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .chevron{flex:none}
 /* a path in a line of its own, which an ellipsis ends in a list, and which breaks where it is read whole */
 .pathline{display:block;align-self:stretch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the start of what vfox says, which is read whole where it opens */
+.excerpt{display:block;align-self:stretch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stateline{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere}
 /* a path or a key in a line of a row is code in the size of code, beside the body medium of the other lines; the path under
    the name of a project, in its header, is small, as the desktop draws it (body small) */
