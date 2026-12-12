@@ -147,8 +147,8 @@ func TestTheKeysOpenThePagesAndGoBack(t *testing.T) {
 	}
 }
 
-// "/" and Ctrl+F go to the search of the page, and open the palette where there is none; a "/" typed into a field is typed,
-// and Escape leaves the field before it goes anywhere.
+// "/" and Ctrl+F go to the search of the page, and open the palette where there is none; a "/" typed into a field is typed.
+// mygo beta.12 keeps the focus after an unhandled Escape, so Tab leaves the field before the next slash opens the palette.
 func TestSlashSearchesThePageAndIsTypedInAField(t *testing.T) {
 	ta := defaultApp(t)
 	ta.key(mui.Cmd, mui.Key3)
@@ -171,6 +171,13 @@ func TestSlashSearchesThePageAndIsTypedInAField(t *testing.T) {
 	ta.key(0, mui.KeyEscape)
 	if got := ta.app.shell.destination.Peek(); got != destSettings {
 		t.Errorf("Escape in a field leads to %v", got)
+	}
+	if !ta.app.env.Typing() {
+		t.Error("Escape in a field gives up the focus; beta.12 keeps it")
+	}
+	ta.leave()
+	if ta.app.env.Typing() {
+		t.Error("Tab leaves the field with the focus")
 	}
 	ta.key(0, mui.KeySlash)
 	if !ta.paletteOpen() {

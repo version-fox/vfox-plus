@@ -147,15 +147,14 @@ func LoadingIndicator[L LoadingValue](k Ctx, spec L) ui.Element {
 // progress tells assistive technology that el is a progress indicator, and how far the work has come: done gives it from
 // 0 to 1, and whether that is known. follows says that what done gives may change.
 //
-// Work that is not measured has a value below its range, which is how mygo says so, and a range of no width: mygo gives
-// Android a range as a percentage, whatever the value is, and TalkBack would read "-100%".
+// Work that is not measured has a value below its range, which is how mygo says so.
 func progress(el ui.Element, follows bool, done func() (float64, bool)) {
 	el.Role(ui.RoleProgress)
 	tell := func() {
 		if value, known := done(); known {
 			el.Range(0, 1, value)
 		} else {
-			el.Range(0, 0, -1.0)
+			el.Range(0, 1, -1.0)
 		}
 	}
 	if !follows {

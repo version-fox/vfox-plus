@@ -42,8 +42,8 @@ func (a *App) keys(k kit.Ctx) {
 	mui.Shortcut(mui.Cmd, mui.KeyF, a.focusSearch)
 	mui.Shortcut(0, mui.KeyF5, a.refresh)
 	mui.Shortcut(mui.Cmd, mui.KeyR, a.refresh)
-	// mygo leaves the shortcut of a key that types, as the slash, to a field that takes what is typed. Escape types
-	// nothing, and a field that has it is left first.
+	// mygo leaves the shortcut of a key that types, as the slash, to a field that takes what is typed.
+	// Escape types nothing; mygo beta.12 keeps the focus in that field when nothing handles it.
 	mui.Shortcut(0, mui.KeySlash, a.focusSearch)
 	mui.Show(func() bool { return !k.Env.Typing() && a.way() != nil }, func() { mui.Shortcut(0, mui.KeyEscape, a.goBack) })
 	mui.Show(func() bool { return a.way() != nil }, func() { mui.Shortcut(mui.Alt, mui.KeyLeft, a.goBack) })
