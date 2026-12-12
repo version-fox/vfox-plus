@@ -58,20 +58,27 @@ func TestATaskRecordsWhatItsCommandTakes(t *testing.T) {
 		}
 	})
 	t.Run("a global version", func(t *testing.T) {
-		var current atomic.Value
-		current.Store("maven -> 30\nnodejs -> 24.11.1\n")
+		var started atomic.Bool
 		var reads atomic.Int32
-		var runner *testsupport.FakeProcessRunner
-		runner = testsupport.FixtureRunner().
-			OnDynamic("current", func() core.ProcessOutput {
-				reads.Add(1)
-				if calls := runnerCalls(runner, "unuse"); len(calls) != 0 {
-					t.Errorf("the value was read after vfox started: %v", calls)
+		runner := testsupport.FixtureRunner().
+			OnRun("current", func(core.ProcessOptions) (core.ProcessOutput, error) {
+				if started.Load() {
+					return core.ProcessOutput{Stdout: "nodejs -> 24.11.1\n"}, nil
 				}
-				return core.ProcessOutput{Stdout: current.Load().(string)}
+				return core.ProcessOutput{Stdout: "maven -> 30\nnodejs -> 24.11.1\n"}, nil
 			}).
-			On("unuse --global maven", core.ProcessOutput{})
+			OnRun("unuse --global maven", func(core.ProcessOptions) (core.ProcessOutput, error) {
+				started.Store(true)
+				return core.ProcessOutput{}, nil
+			})
 		model := modelIn(t, runner, t.TempDir(), state.WorkspaceOptions{})
+		model.Tasks.SetTakenReader(func(command vfox.VfoxCommand) (state.TakenValue, error) {
+			reads.Add(1)
+			if calls := runner.Calls("unuse"); len(calls) != 0 {
+				t.Errorf("the value was read after vfox started: %v", calls)
+			}
+			return model.TakenBy(command)
+		})
 		command, err := model.Cli.Unuse("maven", core.UseScopeGlobal, "")
 		if err != nil {
 			t.Fatal(err)
@@ -137,11 +144,6 @@ func TestATaskRecordsWhatItsCommandTakes(t *testing.T) {
 			t.Errorf("took %+v (ready %v, known %v) where the computer could not be read", got, ready, known)
 		}
 	})
-}
-
-// runnerCalls is the calls of runner whose arguments start with prefix.
-func runnerCalls(runner *testsupport.FakeProcessRunner, prefix string) []testsupport.ProcessCall {
-	return runner.Calls(prefix)
 }
 
 // A command that takes nothing away adds no read of the computer at all.
