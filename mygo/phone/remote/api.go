@@ -245,6 +245,13 @@ func (c *Client) Task(ctx context.Context, id int) (Task, error) {
 	return result[Task](ctx, c, http.MethodGet, taskPath(id), nil, nil)
 }
 
+// TaskAfterTaken returns one task after the computer has read the value that an
+// Undo would restore (GET /api/tasks/<id>?wait=taken). Older servers ignore the
+// query and answer without the taken fields.
+func (c *Client) TaskAfterTaken(ctx context.Context, id int) (Task, error) {
+	return result[Task](ctx, c, http.MethodGet, taskPath(id), url.Values{"wait": {"taken"}}, nil)
+}
+
 // TaskLog returns the complete output of a failed task as plain text
 // (GET /api/tasks/<id>/log). The server answers 404 when it kept no complete
 // output for the task, which is then ErrNotFound.

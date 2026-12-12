@@ -234,6 +234,25 @@ describe("the menus of the versions", () => {
     await vi.waitFor(() => expect(runTask).toHaveBeenCalledWith({ operation: "use", sdk: "nodejs", version: "24.11.1", scope: "global" }));
   });
 
+  // A terminal changed the global version before the task ran, while the page still showed the old one: the task took
+  // the new one, and Undo writes that back and not what the page showed.
+  it("gives back what the computer had when the task took the version away", async () => {
+    vi.mocked(api).mockClear();
+    vi.mocked(snack).mockClear();
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 3, takenReady: false }).mockResolvedValueOnce({
+      id: 3, taken: "26.13.0", takenReady: true, takenKnown: true,
+    });
+    item(menuOf("24.11.1"), "Stop using").onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    Object.assign(state.inventory!.installed.value![0], { HasCurrent: false, Current: "" });
+    vi.mocked(reloadInstalled).mockImplementationOnce(async () => state.inventory);
+    vi.mocked(runTask).mockClear();
+    undo!();
+    await vi.waitFor(() => expect(runTask).toHaveBeenCalledWith({ operation: "use", sdk: "nodejs", version: "26.13.0", scope: "global" }));
+    expect(runTask).not.toHaveBeenCalledWith({ operation: "use", sdk: "nodejs", version: "24.11.1", scope: "global" });
+  });
+
   // Undo made the version global again over one that was chosen elsewhere meanwhile, or that waits to be.
   it("does not give the version back where another one was chosen elsewhere meanwhile", async () => {
     item(menuOf("24.11.1"), "Stop using").onclick!();
@@ -299,7 +318,7 @@ describe("the menus of the versions", () => {
       vi.mocked(snack).mockClear();
       undo!();
       await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-      expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks", "/api/inventory?refresh=installed"]);
+      expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/3?wait=taken", "/api/tasks", "/api/inventory?refresh=installed"]);
       expect(runTask).not.toHaveBeenCalled();
     } finally {
       vi.mocked(api).mockImplementation(async () => []);

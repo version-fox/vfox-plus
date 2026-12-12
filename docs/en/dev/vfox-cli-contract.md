@@ -598,7 +598,10 @@ the one just selected, `vfox doctor` reports `path.shadowed` with the plugin
 ## Commands
 
 State-changing commands run through the task queue, one at a time in each
-[environment](environments.md), with their output streamed to the user.
+[environment](environments.md), with their output streamed to the user. Before a command that takes a value away
+starts, the application reads that value itself under the same locks: the current global version for a global `unuse`,
+the alias target for `alias unset`, and the version in the project file for a project `unuse`. An Undo writes that
+read value back, not one that a client still shows from before a terminal changed it (see `taken` in the protocol).
 
 | Operation        | Command line                                         | Working directory | Notes |
 | ---------------- | ---------------------------------------------------- | ----------------- | ----- |
@@ -610,7 +613,7 @@ State-changing commands run through the task queue, one at a time in each
 | Move versions    | `vfox migrate <path>`                                | `/`               | Moves the installed versions and sets `storage.sdkPath`; see [Where the versions are](#where-the-versions-are). |
 | Include and lib  | `vfox include-path <name>@<version>`, `vfox lib-path <name>@<version>` | `/` | Print one directory, only for a plugin with the `Paths` hook; otherwise they fail with `… has no include directory: the plugin does not report one`. |
 | Use (global)     | `vfox use --global <name>@<version>`                 | `/`               | Needs `__VFOX_SHELL`, see below. Aliases work as versions (`java@j17`). Prints shadow and drift warnings (disable with `diagnostics.onUse false`). |
-| Use (project)    | `vfox use --project <name>@<version>`                | project directory | Writes `.vfox.toml`, links `.vfox/sdks`, may edit `.gitignore`. |
+| Use (project)    | `vfox use --project [--unlink] <name>@<version>`     | project directory | Writes `.vfox.toml`; `--unlink` records `unlink = true` and does not make a symlink. Without it, links `.vfox/sdks` and may edit `.gitignore`. |
 | Stop using       | `vfox unuse --global <name>`                         | `/`               | |
 | Remove from project | `vfox unuse --project <name>`                     | project directory | Takes the tool out of `.vfox.toml`, and its link out of `.vfox/sdks`. |
 | Link             | `vfox link <name>@<version> <path>`                  | `/`               | Uses the SDK at `path` (its `bin` directory) as `version`; `--force` repoints a linked version. Uninstalling removes the link only. |

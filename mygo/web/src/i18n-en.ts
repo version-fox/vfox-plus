@@ -370,6 +370,7 @@ export const en = {
   versionMissingGlobal: "{version} is set globally but not installed",
   actionUndo: "Undo",
   undoUnchecked: "Could not check it, so it was not undone.",
+  undoNothingToRestore: "There was no value to restore.",
   undoChangedSince: "Not undone: it was changed since",
   tasksMoreQueued: "{n} more queued",
   chooseHint: "Search by name or short name",

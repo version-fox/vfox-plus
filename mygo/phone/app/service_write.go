@@ -228,6 +228,18 @@ func (s *Service) TaskAt(ctx context.Context, place Place, id int) (remote.Task,
 	return task, err
 }
 
+// TaskAtAfterTaken returns a task after the computer has read what its command
+// takes away, so an Undo cannot race the beginning of that command. An older
+// server ignores the wait and answers without the taken fields.
+func (s *Service) TaskAtAfterTaken(ctx context.Context, place Place, id int) (remote.Task, error) {
+	var task remote.Task
+	err := s.callIn(&place, func(c *remote.Client) (err error) {
+		task, err = c.TaskAfterTaken(ctx, id)
+		return err
+	})
+	return task, err
+}
+
 // InventoryAt is the inventory of the environment of place (see TaskAt), with the sections that anew names read anew by the
 // computer (remote.Client.Inventory): what was done outside of vfox+, as in a terminal, shows only then.
 func (s *Service) InventoryAt(ctx context.Context, place Place, anew ...string) (remote.Inventory, error) {

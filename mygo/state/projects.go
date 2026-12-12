@@ -67,6 +67,8 @@ func (r ProjectRef) Name() string {
 type ProjectTool struct {
 	// Sdk is the name of the plugin, Required the version as the file writes it.
 	Sdk, Required string
+	// Unlink says the project file asks vfox not to make a symlink for this version.
+	Unlink bool
 	// Current is the version that vfox puts in effect in the project, empty when it
 	// cannot.
 	Current string
@@ -463,7 +465,7 @@ func (c *ProjectsController) read(ctx context.Context, folder string) (Project, 
 		}
 	}
 	tool := func(requirement vfox.Requirement, fromLegacy bool) ProjectTool {
-		tool := ProjectTool{Sdk: requirement.Sdk, Required: requirement.Version, Legacy: fromLegacy}
+		tool := ProjectTool{Sdk: requirement.Sdk, Required: requirement.Version, Unlink: requirement.Unlink, Legacy: fromLegacy}
 		for _, one := range current {
 			if !strings.EqualFold(one.Sdk, tool.Sdk) || one.Active == "" {
 				continue

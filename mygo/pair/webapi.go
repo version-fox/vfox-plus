@@ -62,9 +62,10 @@ const (
 	FeatureRestoreClearTasks = "restoreClearedTasks"
 	FeatureIgnoreFindings    = "ignoreFindings"
 	FeatureMoveStorage       = "moveStorage"
+	FeatureTaskTaken         = "taskTaken"
 )
 
-var features = []string{FeatureInstallCopy, FeatureRestoreClearTasks, FeatureIgnoreFindings, FeatureMoveStorage}
+var features = []string{FeatureInstallCopy, FeatureRestoreClearTasks, FeatureIgnoreFindings, FeatureMoveStorage, FeatureTaskTaken}
 
 // TaskDTO is one state-changing task for the web interface.
 type TaskDTO struct {
@@ -74,10 +75,23 @@ type TaskDTO struct {
 	Operation   string `json:"operation"`
 	Sdk         string `json:"sdk,omitempty"`
 	Version     string `json:"version,omitempty"`
+	// Unlink says a project use asks vfox not to make a symlink.
+	Unlink bool `json:"unlink,omitempty"`
 	// CopyOf is the version that an install copies under the name in Version
 	// (`vfox install --as`).
 	CopyOf string `json:"copyOf,omitempty"`
 	Alias  string `json:"alias,omitempty"`
+	// Taken is the value that the command actually took away, as read under the
+	// locks just before vfox started: the global version of an unuse, the target
+	// of an alias that was unset, or the version that a project file asked for.
+	// It is empty where the command took nothing or the value could not be read;
+	// TakenKnown distinguishes those cases for clients that can safely undo.
+	Taken       string `json:"taken,omitempty"`
+	TakenUnlink bool   `json:"takenUnlink,omitempty"`
+	// TakenReady says the task has read what it takes before running vfox;
+	// TakenKnown says that read succeeded. They are absent on older servers.
+	TakenReady *bool `json:"takenReady,omitempty"`
+	TakenKnown *bool `json:"takenKnown,omitempty"`
 	// Path is the folder of the project that the task works in, left out for the
 	// others.
 	Path        string   `json:"path,omitempty"`
@@ -107,6 +121,7 @@ func taskDTO(task *state.VfoxTask, tailLines int) TaskDTO {
 		Operation:   string(task.Command.Operation),
 		Sdk:         task.Command.Sdk,
 		Version:     task.Command.Version,
+		Unlink:      task.Command.Unlink,
 		CopyOf:      task.Command.CopyOf(),
 		Alias:       task.Command.Alias(),
 		Path:        task.Command.WorkingDirectory,
@@ -115,6 +130,11 @@ func taskDTO(task *state.VfoxTask, tailLines int) TaskDTO {
 		Stage:       string(task.Stage()),
 		CreatedAt:   task.CreatedAt.Format(time.RFC3339),
 		Dropped:     task.DroppedLines(),
+	}
+	if task.Command.TakesAway() {
+		taken, ready, known := task.Taken()
+		dto.Taken, dto.TakenUnlink = taken.Version, taken.Unlink
+		dto.TakenReady, dto.TakenKnown = &ready, &known
 	}
 	if progress, ok := task.Progress(); ok {
 		dto.Progress = &progress
@@ -462,6 +482,8 @@ type taskRequest struct {
 	Reinstall bool   `json:"reinstall"`
 	// As installs a second copy of the version under this name.
 	As string `json:"as"`
+	// Unlink keeps a project use from making a symlink in the project folder.
+	Unlink bool `json:"unlink"`
 	// Links are the installs that addAndLink links once the plugin is added.
 	Links []linkRequest `json:"links"`
 }
@@ -662,10 +684,13 @@ func startTask(ctx context.Context, model *state.EnvModel, req taskRequest) (*st
 		}
 		switch req.Scope {
 		case "", "global":
+			if req.Unlink {
+				return nil, missingFields("unlink is valid only for a project use.")
+			}
 			return must(cli.Use(req.Sdk, req.Version, core.UseScopeGlobal, ""))
 		case "project":
 			if folder, ok := listed(model, req.Path); ok {
-				return must(cli.Use(req.Sdk, req.Version, core.UseScopeProject, folder))
+				return must(cli.UseWithOptions(req.Sdk, req.Version, core.UseScopeProject, folder, req.Unlink))
 			}
 		}
 		return nil, rejected(CodeScopeNotOffered, scopes)
@@ -871,15 +896,10 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 		refuseNoSuchTask(writer)
 		return
 	}
-	var task *state.VfoxTask
-	known := s.workspace.Tasks.Tasks()
+	waitTaken := request.Method == http.MethodGet && action == "" && request.URL.Query().Get("wait") == "taken"
+	task := s.workspace.Tasks.FindTask(id, waitTaken)
 	if scoped(request) {
-		known = model.Tasks.Tasks()
-	}
-	for _, known := range known {
-		if known.ID == id {
-			task = known
-		}
+		task = model.Tasks.FindTask(id, waitTaken)
 	}
 	if task == nil {
 		refuseNoSuchTask(writer)
@@ -887,6 +907,17 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 	}
 	switch {
 	case request.Method == http.MethodGet && action == "":
+		// A task is answered as soon as it is queued, while it may wait for earlier
+		// tasks before it can read what it takes away. Undo asks to wait for that
+		// read, so it never writes back a value that the page only thought was there.
+		if waitTaken && task.Command.TakesAway() {
+			ctx, cancel := patience(request)
+			defer cancel()
+			if !task.WaitTaken(ctx) {
+				refuseTimeout(writer, "Waiting for the task to read what it takes timed out.")
+				return
+			}
+		}
 		writeJSON(writer, taskDTO(task, 500))
 	case request.Method == http.MethodGet && action == "log":
 		s.serveTaskLog(writer, task)
@@ -934,7 +965,7 @@ func (s *Server) serveTaskLog(writer http.ResponseWriter, task *state.VfoxTask) 
 		return
 	}
 	writer.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = writer.Write(content)
+	_, _ = writer.Write(content) //nolint:gosec // The response is explicitly plain text, never HTML.
 }
 
 // servePlugins adds a plugin from a URL or an uploaded file.

@@ -669,6 +669,125 @@ func TestAnUndoWritesNothingWhereWhatItChecksCannotBeRead(t *testing.T) {
 	})
 }
 
+// A terminal changed the global version before the action, while the phone still showed the old one. The computer read what
+// the task actually took, and Undo writes that back and not the version that the page showed.
+func TestAnUndoWritesBackWhatTheComputerTook(t *testing.T) {
+	fake := sdkDetailFake(t)
+	tt := stopUsingGo(t, fake)
+	acted(t, tt, fake, func() {
+		finished(fake)
+		// What the computer read under its locks, as the command ran: not what the page showed.
+		fake.Tasks[len(fake.Tasks)-1].Taken = "1.21.0"
+		ready, known := true, true
+		fake.Tasks[len(fake.Tasks)-1].TakenReady = &ready
+		fake.Tasks[len(fake.Tasks)-1].TakenKnown = &known
+		goGone(fake)
+	})
+	sdkWaitText(t, tt, "go has no global version now")
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
+	}
+	sdkWait(t, tt, "the undo", func() bool { return len(sdkTaskRequests(t, fake)) > 1 })
+	sdkSettle(tt)
+	got := sdkTaskRequests(t, fake)
+	want := remote.TaskRequest{Operation: remote.RequestUse, Sdk: "go", Version: "1.21.0", Scope: remote.ScopeGlobal}
+	if len(got) != 2 || got[1] != want {
+		t.Errorf("the Undo queued %+v, want the version that the computer took: %+v", got, want)
+	}
+	calls := fake.Requests(http.MethodGet, "/api/tasks/")
+	if !slices.ContainsFunc(calls, func(call sdkCall) bool { return strings.HasSuffix(call.Path, "?wait=taken") }) {
+		t.Errorf("the Undo did not wait for the computer's read: %+v", calls)
+	}
+}
+
+func TestAnUndoDoesNotRestoreWhenTheComputerReadNoValue(t *testing.T) {
+	fake := sdkDetailFake(t)
+	tt := stopUsingGo(t, fake)
+	acted(t, tt, fake, func() {
+		finished(fake)
+		ready, known := true, true
+		last := &fake.Tasks[len(fake.Tasks)-1]
+		last.TakenReady, last.TakenKnown = &ready, &known
+		goGone(fake)
+	})
+	sdkWaitText(t, tt, "go has no global version now")
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
+	}
+	sdkWaitText(t, tt, "There was no value to restore.")
+	sdkSettle(tt)
+	if got := sdkTaskRequests(t, fake); len(got) != 1 {
+		t.Errorf("the Undo restored a value that the computer said was not set: %+v", got[1:])
+	}
+}
+
+func TestAnUndoDoesNotUseTheShownValueWhenTheComputerCouldNotReadIt(t *testing.T) {
+	fake := sdkDetailFake(t)
+	tt := stopUsingGo(t, fake)
+	acted(t, tt, fake, func() {
+		finished(fake)
+		ready, known := true, false
+		last := &fake.Tasks[len(fake.Tasks)-1]
+		last.TakenReady, last.TakenKnown = &ready, &known
+		goGone(fake)
+	})
+	sdkWaitText(t, tt, "go has no global version now")
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
+	}
+	sdkWaitText(t, tt, undoUnread)
+	sdkSettle(tt)
+	if got := sdkTaskRequests(t, fake); len(got) != 1 {
+		t.Errorf("the Undo restored a possibly stale value: %+v", got[1:])
+	}
+}
+
+func TestAnUndoDoesNotUseTheShownValueWhenANewerComputerHasForgottenTheTask(t *testing.T) {
+	fake := sdkDetailFake(t)
+	fake.Inventory.Features = []string{remote.FeatureTaskTaken}
+	tt := stopUsingGo(t, fake)
+	acted(t, tt, fake, func() {
+		finished(fake)
+		fake.Tasks = nil
+		goGone(fake)
+	})
+	sdkWaitText(t, tt, "go has no global version now")
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
+	}
+	sdkWaitText(t, tt, undoUnread)
+	sdkSettle(tt)
+	if got := sdkTaskRequests(t, fake); len(got) != 1 {
+		t.Errorf("the Undo restored a value from a task the computer had forgotten: %+v", got[1:])
+	}
+}
+
+func TestAnUndoRestoresAProjectToolsUnlinkOption(t *testing.T) {
+	fake := projectFake(t)
+	tt := removeNodejs(t, fake)
+	acted(t, tt, fake, func() {
+		finished(fake)
+		nodejsGone(fake)
+		ready, known := true, true
+		last := &fake.Tasks[len(fake.Tasks)-1]
+		last.Taken, last.TakenReady, last.TakenKnown, last.TakenUnlink = "20.19.5", &ready, &known, true
+	})
+	sdkWaitText(t, tt, "Removed nodejs from app")
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
+	}
+	sdkWait(t, tt, "the Undo queues a project use", func() bool { return len(sdkTaskRequests(t, fake)) > 1 })
+	sdkSettle(tt)
+	got := sdkTaskRequests(t, fake)
+	want := remote.TaskRequest{
+		Operation: remote.RequestUse, Sdk: "nodejs", Version: "20.19.5", Scope: remote.ScopeProject,
+		Path: "/home/me/app", Unlink: true,
+	}
+	if len(got) != 2 || got[1] != want {
+		t.Errorf("the Undo queued %+v, want the taken value and its unlink option: %+v", got, want)
+	}
+}
+
 // A version that was asked for before the action, by a task that had not ended as the action was made, is what the person
 // chose last, though the page did not show it yet: the Undo writes it back, and not the one that the page showed.
 func TestAnUndoWritesBackWhatWasChosenBeforeTheAction(t *testing.T) {

@@ -36,7 +36,7 @@ import { downloadView } from "./sdk-download";
 import { chooseFolderButton, detectedList, openLinkDetected, othersOf } from "./sdk-found";
 import { optionsTab } from "./sdk-options";
 import { readOnly, serverHas, state } from "./state";
-import { askedSince, installingAll, installVersions, runTask, runUndoable } from "./tasks";
+import { askedSince, installingAll, installVersions, runTask, runUndoable, type UndoTaken } from "./tasks";
 import { progressText, taskTitle } from "./task-text";
 import { avatar, groupHeader, icon, named, partsLine, spinner, stateBlock, tag, warningTag } from "./ui";
 import { canReinstall, isGlobal, linkedTarget, removePluginBody, uninstallBody, versionTags, versionTask, withPendingGlobal } from "./version-model";
@@ -62,7 +62,10 @@ export async function uninstallVersion(sdk: InstalledSdk, version: string): Prom
 // Makes a version the global one again, as Undo of giving it up with the task `since` does, unless anything was asked for
 // since that chooses or removes a version, or another one was chosen elsewhere meanwhile, or waits to be. The computer is
 // asked first: the page may not have heard of it, as of what a terminal did.
-async function makeGlobalAgain(name: string, version: string, since: number | undefined): Promise<void> {
+async function makeGlobalAgain(name: string, version: string, since: number | undefined, taken: UndoTaken): Promise<void> {
+  // The computer read what the task took as it ran. Use it even where the page showed an older version because a
+  // terminal changed it before the task. Newer servers decline an undo if they could not read it; the legacy variant falls back.
+  if (taken.kind === "known") version = taken.version;
   const environment = state.environment;
   // The tasks first: what one that ends meanwhile did shows in the versions that are read after.
   const tasks = await loadTasks();
@@ -224,7 +227,7 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
               icon: "close",
               label: t("versionUnuse"),
               onclick: () =>
-                void runUndoable({ operation: "unuse", sdk: sdk.Name, scope: "global" }, tf("versionUnused", { name: sdk.Name }), (since) => void makeGlobalAgain(sdk.Name, version, since)),
+                void runUndoable({ operation: "unuse", sdk: sdk.Name, scope: "global" }, tf("versionUnused", { name: sdk.Name }), (since, taken) => void makeGlobalAgain(sdk.Name, version, since, taken)),
             },
           ]
         : []),

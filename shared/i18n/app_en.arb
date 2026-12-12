@@ -28,6 +28,10 @@
   "@undoUnchecked": {
     "description": "Undo where what it checks before it writes could not be read, so that nothing was written."
   },
+  "undoNothingToRestore": "There was no value to restore.",
+  "@undoNothingToRestore": {
+    "description": "Shown where the computer read what an Undo would restore, but nothing was set."
+  },
   "actionClose": "Close",
   "@actionClose": {
     "description": "Closes a dialog or panel."

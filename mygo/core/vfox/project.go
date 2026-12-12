@@ -50,6 +50,9 @@ type Requirement struct {
 	Sdk string
 	// Version is the version as the file writes it.
 	Version string
+	// Unlink says that a project use of the version has no symlink in .vfox/sdks,
+	// as `vfox use --project --unlink` writes it.
+	Unlink bool
 }
 
 // Refusal is why the application asks vfox for nothing of a requirement, empty
@@ -101,16 +104,19 @@ func ParseProjectFile(name string, content []byte) ([]Requirement, error) {
 	if err := toml.Unmarshal(content, &file); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	versions := map[string]string{}
+	versions := map[string]Requirement{}
 	for _, tool := range slices.Sorted(maps.Keys(file.Tools)) {
+		requirement := Requirement{Sdk: tool}
 		switch value := file.Tools[tool].(type) {
 		case string:
-			versions[tool] = value
+			requirement.Version = value
 		case map[string]any:
-			versions[tool], _ = value["version"].(string)
+			requirement.Version, _ = value["version"].(string)
+			requirement.Unlink, _ = value["unlink"].(bool)
 		default:
 			return nil, fmt.Errorf("%s: invalid tool config format of %s", name, tool)
 		}
+		versions[tool] = requirement
 	}
 	return requirementsOf(versions), nil
 }
@@ -119,11 +125,11 @@ func ParseProjectFile(name string, content []byte) ([]Requirement, error) {
 // a name and a version, `#` starts a comment, a line with several versions is left
 // out, and the last line of a name stands.
 func ParseToolVersions(content []byte) []Requirement {
-	versions := map[string]string{}
+	versions := map[string]Requirement{}
 	for line := range strings.Lines(string(content)) {
 		line, _, _ = strings.Cut(line, "#")
 		if fields := strings.Fields(line); len(fields) == 2 {
-			versions[fields[0]] = fields[1]
+			versions[fields[0]] = Requirement{Sdk: fields[0], Version: fields[1]}
 		}
 	}
 	return requirementsOf(versions)
@@ -135,7 +141,7 @@ func ParseToolVersions(content []byte) []Requirement {
 // (see core.IsValidPluginName): a tool that is written with capitals is that
 // plugin. Of two names that differ in the case alone, vfox takes the one in lower
 // case, else the first in order, and so does this.
-func requirementsOf(versions map[string]string) []Requirement {
+func requirementsOf(versions map[string]Requirement) []Requirement {
 	counting := map[string]string{} // the name that counts, by the plugin
 	for _, name := range slices.Sorted(maps.Keys(versions)) {
 		sdk := strings.ToLower(name)
@@ -145,8 +151,9 @@ func requirementsOf(versions map[string]string) []Requirement {
 	}
 	var requirements []Requirement
 	for _, sdk := range slices.Sorted(maps.Keys(counting)) {
-		if version := versions[counting[sdk]]; strings.TrimSpace(version) != "" {
-			requirements = append(requirements, Requirement{Sdk: sdk, Version: version})
+		if requirement := versions[counting[sdk]]; strings.TrimSpace(requirement.Version) != "" {
+			requirement.Sdk = sdk
+			requirements = append(requirements, requirement)
 		}
 	}
 	return requirements

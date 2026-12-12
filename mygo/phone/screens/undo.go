@@ -46,11 +46,20 @@ func (r *Root) undoTask(ctx context.Context, place app.Place, id int, undo remot
 	// What the phone has asked for and the computer has not answered may not be in its list of tasks. It is read before the
 	// list, which has it once it is answered.
 	asked := r.service.Asking(place)
-	task, err := r.service.TaskAt(ctx, place, id)
+	task, err := r.service.TaskAtAfterTaken(ctx, place, id)
 	ended := true
 	switch {
 	case errors.Is(err, remote.ErrNotFound):
 		// The task was cleared from the list, which it left only once it had ended.
+		// A newer computer can keep a task's actual taken value for Undo; if that
+		// task is no longer available, do not fall back to a possibly stale phone value.
+		inventory, readErr := r.service.InventoryAt(ctx, place)
+		if readErr != nil {
+			return r.unchecked(readErr)
+		}
+		if inventory.Supports(remote.FeatureTaskTaken) {
+			return r.unchecked(errUnread)
+		}
 	case err != nil:
 		return r.unchecked(err)
 	case taskActive(task.Status):
@@ -62,8 +71,20 @@ func (r *Root) undoTask(ctx context.Context, place app.Place, id int, undo remot
 	if err != nil {
 		return r.unchecked(err)
 	}
-	// Where a task from before the action gives the version up too, there is none to write back.
+	// The computer read what the task took under its locks before it ran. Write that back even where the phone still showed
+	// an older version because a terminal changed it before the action. Newer servers explicitly say when the read failed;
+	// in that case, do not risk restoring the possibly stale value shown by the phone.
 	undo.Version = chosenBefore(undo, place.Environment, task, tasks)
+	if task.TakenReady != nil {
+		if !*task.TakenReady || task.TakenKnown == nil || !*task.TakenKnown {
+			return r.unchecked(errUnread)
+		}
+		if task.Taken == "" {
+			r.sayNotUndone("undoNothingToRestore")
+			return nil
+		}
+		undo.Version, undo.Unlink = task.Taken, task.TakenUnlink
+	}
 	same := undo.Version != "" && !overtaken(undo, place.Environment, id, tasks, asked)
 	if same && ended {
 		if same, err = still(ctx, place); err != nil {

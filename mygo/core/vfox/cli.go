@@ -525,6 +525,11 @@ func (c *Client) Uninstall(name, version string) (VfoxCommand, error) {
 //
 // projectDirectory is required for the project scope.
 func (c *Client) Use(name, version string, scope core.UseScope, projectDirectory string) (VfoxCommand, error) {
+	return c.UseWithOptions(name, version, scope, projectDirectory, false)
+}
+
+// UseWithOptions is Use with the project link option that `--unlink` sets.
+func (c *Client) UseWithOptions(name, version string, scope core.UseScope, projectDirectory string, unlink bool) (VfoxCommand, error) {
 	checkedName, err := checkName(name)
 	if err != nil {
 		return VfoxCommand{}, err
@@ -533,16 +538,25 @@ func (c *Client) Use(name, version string, scope core.UseScope, projectDirectory
 	if err != nil {
 		return VfoxCommand{}, err
 	}
+	if unlink && scope != core.UseScopeProject {
+		return VfoxCommand{}, errors.New("--unlink is only valid for a project use")
+	}
 	directory, err := scopeDirectory(scope, projectDirectory)
 	if err != nil {
 		return VfoxCommand{}, err
 	}
+	args := []string{"use", scopeFlag(scope)}
+	if unlink {
+		args = append(args, "--unlink")
+	}
+	args = append(args, checkedName+"@"+checkedVersion)
 	return VfoxCommand{
 		Operation:               OperationUse,
-		Arguments:               []string{"use", scopeFlag(scope), checkedName + "@" + checkedVersion},
+		Arguments:               args,
 		Sdk:                     name,
 		Version:                 version,
 		WorkingDirectory:        directory,
+		Unlink:                  unlink,
 		RequiresHookEnvironment: true,
 	}, nil
 }

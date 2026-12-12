@@ -150,7 +150,7 @@ vfox 运行在电脑上，以及电脑能进入的[运行环境](environments.md
   "registry": {"loading": false, "value": [{"Name": "nodejs", "Homepage": "https://…", "Official": true}]},
   "config": {"loading": false, "value": [{"Key": "proxy.enable", "Value": "false"}]},
   "complete": true,
-  "features": ["installCopy", "restoreClearedTasks", "ignoreFindings", "moveStorage"]
+  "features": ["installCopy", "restoreClearedTasks", "ignoreFindings", "moveStorage", "taskTaken"]
 }
 ```
 
@@ -163,7 +163,8 @@ vfox 运行在电脑上，以及电脑能进入的[运行环境](environments.md
 
 `features` 列出客户端无法靠尝试得知的能力，因为旧版服务端会像听懂了一样回答：`installCopy`，带 `as` 的安装生成副本（旧版忽略
 `as`，按版本本名安装）；`restoreClearedTasks`，`POST /api/tasks/finished/restore` 能撤销清除；`ignoreFindings`，健康检查结果可以
-忽略（`/api/doctor/ignore`）；`moveStorage`，已装版本可以移动。清单里没有列出的，客户端不提供。
+忽略（`/api/doctor/ignore`）；`moveStorage`，已装版本可以移动；`taskTaken`，任务响应带上命令移除的值，`GET /api/tasks/<id>?wait=taken`
+会等到它读完。清单里没有列出的，客户端不提供。
 
 ## SDK 详情
 
@@ -271,8 +272,8 @@ vfox 进程运行时另持跨进程文件锁，两个用户的应用、或两个
 | 方法与路径 | 含义 |
 | --- | --- |
 | `GET /api/tasks` | 列出该环境的任务，最新在前，每条带最新 50 行日志。安装任务带 `stage`，见 [场景](#场景)。电脑本身的路由加 `?environment=all` 列出所有环境的任务。 |
-| `POST /api/tasks` | 在该环境启动任务：`{operation, sdk?, version?, scope?, source?, alias?, path?, force?, yes?, use?, reinstall?, as?}`。201 返回该任务。 |
-| `GET /api/tasks/<id>` | 单条任务，带最新 500 行日志。电脑本身的路由（连同下面三个）接受任意环境的任务，其他环境的路由只接受它自己的。 |
+| `POST /api/tasks` | 在该环境启动任务：`{operation, sdk?, version?, scope?, source?, alias?, path?, force?, yes?, use?, reinstall?, as?, unlink?}`。项目作用域 `use` 的 `unlink` 要求 vfox 不创建符号链接。201 返回该任务。 |
+| `GET /api/tasks/<id>[?wait=taken]` | 单条任务，带最新 500 行日志。`wait=taken` 等待移除值的命令读取完（或请求超时）。电脑本身的路由（连同下面三个）接受任意环境的任务，其他环境的路由只接受它自己的。 |
 | `GET /api/tasks/<id>/log` | 失败任务保留的完整日志，纯文本（未保留返回 404）。 |
 | `POST /api/tasks/<id>/cancel` | 取消排队或运行中的任务。 |
 | `POST /api/tasks/<id>/retry` | 重跑已结束的任务；它的重试已在排队或运行时，回答那个任务。任务所在环境的 vfox 过旧时，无论走哪个路由都以 `vfoxOutdated` 拒绝。 |
@@ -291,9 +292,12 @@ vfox 进程运行时另持跨进程文件锁，两个用户的应用、或两个
 ```
 
 在项目文件夹里干活的任务（如 `project` 作用域的 `use` 与 `unuse`）带有 `path`，即该文件夹。`aliasSet` 与 `aliasUnset` 任务还带有 `alias`，即它所指的别名，任务标题会说出它。安装版本第二个副本的任务带 `copyOf`（来源版本），`version` 是副本的名称。
+带 `unlink` 的项目 `use` 任务还会带 `unlink: true`。
+
+拿走某个值的任务——`global` 作用域的 `unuse`、`aliasUnset`，或从项目移除工具的 `unuse`——带 `takenReady` 与 `takenKnown`。前者在电脑读完锁内的实际值前为 false，后者说明读取是否成功。`taken` 是读到的值：全局版本、别名所指的版本，或项目文件要求的版本。`takenKnown: true` 且 `taken` 为空，表示原本没有值；项目文件原来含 `unlink = true` 时，`takenUnlink` 也为 true。新版客户端等待读取完成后写回 `taken`，不再使用终端改动前页面显示的旧值；读取失败或电脑已找不到任务时，不会恢复旧值。重试会在运行时重新读取。旧版服务端不带这些字段，客户端保留旧行为。
 
 操作：`install`（sdk + version，可选 `use` 装后即用、`reinstall` 全新重装；或 `as`，给这个版本的第二个副本起名（`vfox install --as`），与 `reinstall` 不能同用）、`uninstall`（sdk + version）、`use`
-（sdk + version，`global` 作用域，或带某个[已列出项目](#项目) `path` 的 `project` 作用域）、
+（sdk + version，`global` 作用域，或带某个[已列出项目](#项目) `path` 的 `project` 作用域；项目 `use` 可加 `unlink` 以要求 vfox 不创建符号链接）、
 `unuse`（sdk，`global` 作用域（请求不写作用域时也是它），或带某个已列出项目 `path` 的 `project` 作用域——请求说不出跑 vfox 机器上的其他目录）、
 `add`（`source` 为插件源里的插件名或远端 URL，+ 可选 `alias`；本地路径拒绝）、
 `remove`（sdk）、`update`（sdk，空即 `--all`）、`link`（sdk + version + `path`，可选 `force`）、
@@ -525,14 +529,14 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 
 ```json
 {"projects": [{"path": "/work/app", "name": "app", "source": "added", "loading": false, "file": true,
-  "tools": [{"sdk": "maven", "required": "3.9.16", "current": "3.9.16", "plugin": true},
+  "tools": [{"sdk": "maven", "required": "3.9.16", "current": "3.9.16", "plugin": true, "unlink": true},
             {"sdk": "nodejs", "required": "22", "fallback": "24.11.1", "plugin": true, "candidates": ["22.21.0"]},
             {"sdk": "python", "required": "3.12.7", "current": "3.12.7", "legacy": true, "plugin": true}], "missing": 1}],
  "suggestions": ["/home/me/other"]}
 ```
 
 `source` 为 `added`，开发容器的项目为 `container`（不能忘掉）。`error` 说明项目为何读不了。`file` 表示是否有
-`.vfox.toml` 或 `vfox.toml`。没有 `current`（vfox 在该文件夹里生效的版本）的工具即缺失；`fallback` 是要求的版本没有安装时实际生效的版本（如全局版本），没有则省略。`legacy` 为 true 表示这个版本是项目里的版本文件（如 `.nvmrc` 或 `.tool-versions`）要求的、项目文件没有写这个工具：客户端不提供把它从项目中移除。缺失、没有 `candidates`（写法只写了一部分或用别名
+`.vfox.toml` 或 `vfox.toml`。`unlink: true` 表示项目文件要求 vfox 不创建该版本的符号链接。没有 `current`（vfox 在该文件夹里生效的版本）的工具即缺失；`fallback` 是要求的版本没有安装时实际生效的版本（如全局版本），没有则省略。`legacy` 为 true 表示这个版本是项目里的版本文件（如 `.nvmrc` 或 `.tool-versions`）要求的、项目文件没有写这个工具：客户端不提供把它从项目中移除。缺失、没有 `candidates`（写法只写了一部分或用别名
 指到的已安装版本）且没有 `refused` 时可以安装。工具可以交给 vfox 时没有 `refused`；插件名或版本是路径时它为 `path`
 （见 [CLI 契约](vfox-cli-contract.md#进程)，vfox 会把它拼进自己的文件夹路径），不是 vfox 接受的名称或版本时为
 `invalid`。客户端显示原因而不提供安装；任何请求都不会安装它。`plugin` 表示插件是否已添加；安装会添加它。

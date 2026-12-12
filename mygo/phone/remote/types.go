@@ -134,6 +134,9 @@ const (
 	FeatureIgnoreFindings = "ignoreFindings"
 	// FeatureMoveStorage: the installed versions can be moved on the computer.
 	FeatureMoveStorage = "moveStorage"
+	// FeatureTaskTaken: GET /api/tasks/<id>?wait=taken answers after it has read
+	// what the command takes away, and task details carry that value.
+	FeatureTaskTaken = "taskTaken"
 )
 
 // Supports reports whether the computer has the feature.
@@ -467,9 +470,22 @@ type Task struct {
 	Operation   string `json:"operation"`
 	Sdk         string `json:"sdk,omitempty"`
 	Version     string `json:"version,omitempty"`
+	// Unlink says a project use asks vfox not to make a symlink.
+	Unlink bool `json:"unlink,omitempty"`
 	// CopyOf is the version that an install copies under the name in Version.
 	CopyOf string `json:"copyOf,omitempty"`
-	Alias  string `json:"alias,omitempty"`
+	// Taken is the value that the command actually took away, read under the
+	// computer's locks as it started: an Undo writes this back rather than what
+	// the phone showed before a terminal changed it. A computer with an older
+	// vfox+ says none.
+	Taken       string `json:"taken,omitempty"`
+	TakenUnlink bool   `json:"takenUnlink,omitempty"`
+	// TakenReady and TakenKnown distinguish a task that has not started reading
+	// yet from a value the computer could not read. They are absent on older
+	// servers.
+	TakenReady *bool  `json:"takenReady,omitempty"`
+	TakenKnown *bool  `json:"takenKnown,omitempty"`
+	Alias      string `json:"alias,omitempty"`
 	// Path is the folder of the project that the task works in, empty for the
 	// others; a computer with an older vfox+ says none.
 	Path        string `json:"path,omitempty"`
@@ -561,6 +577,8 @@ type TaskRequest struct {
 	Reinstall bool   `json:"reinstall,omitempty"`
 	// As installs a second copy of the version under this name.
 	As string `json:"as,omitempty"`
+	// Unlink keeps a project use from making a symlink.
+	Unlink bool `json:"unlink,omitempty"`
 }
 
 // Language values of AppSettings.Language and SettingsPatch.Language.

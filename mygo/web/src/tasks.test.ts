@@ -348,6 +348,64 @@ describe("a task that can be taken back", () => {
     expect(dismiss).toHaveBeenCalled();
     expect(snack).toHaveBeenCalled();
   });
+
+  it("waits for the computer's actual value when Undo is pressed", async () => {
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 9, takenReady: false }).mockResolvedValueOnce({
+      id: 9, taken: "21", takenUnlink: true, takenReady: true, takenKnown: true,
+    });
+    vi.mocked(snack).mockReset();
+    const undo = vi.fn();
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    const [, , onUndo] = vi.mocked(snack).mock.lastCall!;
+    onUndo!();
+    await vi.waitFor(() => expect(undo).toHaveBeenCalledWith(9, { kind: "known", version: "21", unlink: true }));
+    expect(api).toHaveBeenNthCalledWith(2, "/api/tasks/9?wait=taken");
+  });
+
+  it("does not undo a value the computer could not read", async () => {
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 9 }).mockResolvedValueOnce({
+      id: 9, takenReady: true, takenKnown: false,
+    });
+    vi.mocked(snack).mockReset();
+    const undo = vi.fn();
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    const [, , onUndo] = vi.mocked(snack).mock.lastCall!;
+    onUndo!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Could not check it, so it was not undone."));
+    expect(undo).not.toHaveBeenCalled();
+  });
+
+  it("does not restore when the computer read that there was no value", async () => {
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 9 }).mockResolvedValueOnce({
+      id: 9, taken: "", takenReady: true, takenKnown: true,
+    });
+    vi.mocked(snack).mockReset();
+    const undo = vi.fn();
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    const [, , onUndo] = vi.mocked(snack).mock.lastCall!;
+    onUndo!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("There was no value to restore."));
+    expect(undo).not.toHaveBeenCalled();
+  });
+
+  it("keeps the previous fallback when an older computer has cleared the task", async () => {
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 9 }).mockRejectedValueOnce(new ApiError("missing", 404));
+    vi.mocked(snack).mockReset();
+    const undo = vi.fn();
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    vi.mocked(snack).mock.lastCall![2]!();
+    await vi.waitFor(() => expect(undo).toHaveBeenCalledWith(9, { kind: "legacy" }));
+  });
+
+  it("does not fall back when a newer computer has cleared the task", async () => {
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 9, takenReady: false }).mockRejectedValueOnce(new ApiError("missing", 404));
+    vi.mocked(snack).mockReset();
+    const undo = vi.fn();
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    vi.mocked(snack).mock.lastCall![2]!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Could not check it, so it was not undone."));
+    expect(undo).not.toHaveBeenCalled();
+  });
 });
 
 describe("clearing the finished tasks", () => {

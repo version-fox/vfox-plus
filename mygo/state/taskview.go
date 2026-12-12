@@ -27,9 +27,29 @@ type TaskView struct {
 	lane  *lane
 }
 
+// SetTakenReader sets how the tasks of the environment read the value that
+// their commands take away, which the queue calls after it has taken the locks
+// and before vfox starts (see VfoxTask.Taken). A task that was cancelled or
+// whose queue was disposed of before the read ends writes nothing.
+func (v *TaskView) SetTakenReader(read func(vfox.VfoxCommand) (TakenValue, error)) {
+	v.queue.mu.Lock()
+	v.lane.taken = read
+	v.queue.mu.Unlock()
+}
+
 // Tasks returns the tasks of the environment, newest first.
 func (v *TaskView) Tasks() []*VfoxTask {
 	return slices.DeleteFunc(v.queue.Tasks(), func(task *VfoxTask) bool { return task.lane != v.lane })
+}
+
+// FindTask returns the task of this environment, including the latest clearing
+// only when includeCleared says so.
+func (v *TaskView) FindTask(id int, includeCleared bool) *VfoxTask {
+	task := v.queue.FindTask(id, includeCleared)
+	if task == nil || task.lane != v.lane {
+		return nil
+	}
+	return task
 }
 
 // ActiveCount returns the number of queued and running tasks of the

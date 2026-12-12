@@ -370,6 +370,7 @@ export const zh = {
   versionMissingGlobal: "全局设置为 {version}，但未安装",
   actionUndo: "撤销",
   undoUnchecked: "无法核对，没有撤销。",
+  undoNothingToRestore: "没有原值可恢复。",
   undoChangedSince: "未撤销：这期间它又被改过",
   tasksMoreQueued: "另有 {n} 个排队",
   chooseHint: "按名称或简称搜索",

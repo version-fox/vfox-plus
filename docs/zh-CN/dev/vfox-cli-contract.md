@@ -450,7 +450,7 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
 
 ## 命令
 
-改变状态的命令走任务队列，每个[运行环境](environments.md)一次一个，输出流式展示给用户。
+改变状态的命令走任务队列，每个[运行环境](environments.md)一次一个，输出流式展示给用户。会拿走值的命令启动前，应用会在同一把锁内读取它：全局 `unuse` 的当前版本、`alias unset` 的别名目标、项目 `unuse` 的项目文件版本。撤销写回这个实值，而不是终端改动前客户端还显示的旧值（协议见 `taken`）。
 
 | 操作 | 命令行 | 工作目录 | 说明 |
 | --- | --- | --- | --- |
@@ -462,7 +462,7 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
 | 移动版本 | `vfox migrate <路径>` | `/` | 移动已安装版本并设置 `storage.sdkPath`，见[版本放在哪里](#版本放在哪里)。 |
 | include 与 lib | `vfox include-path <插件>@<版本>`、`vfox lib-path <插件>@<版本>` | `/` | 打印一个目录，只对带 `Paths` 钩子的插件；否则以 `… has no include directory: the plugin does not report one` 失败。 |
 | 使用（全局） | `vfox use --global <名称>@<版本>` | `/` | 需 `__VFOX_SHELL`，见下。 |
-| 使用（项目） | `vfox use --project <名称>@<版本>` | 项目目录 | 写 `.vfox.toml`，链接 `.vfox/sdks`，可改 `.gitignore`。 |
+| 使用（项目） | `vfox use --project [--unlink] <名称>@<版本>` | 项目目录 | 写 `.vfox.toml`；`--unlink` 记录 `unlink = true` 且不创建符号链接。不带时链接 `.vfox/sdks`，可改 `.gitignore`。 |
 | 停止使用 | `vfox unuse --global <名称>` | `/` | |
 | 从项目中移除 | `vfox unuse --project <名称>` | 项目目录 | 从 `.vfox.toml` 删除这个工具，并删除它在 `.vfox/sdks` 里的链接。 |
 | 链接 | `vfox link <名称>@<版本> <路径>` | `/` | 把 `<路径>` 的 SDK（它的 `bin` 目录）作为 `<版本>` 使用；`--force` 让链接版本指向别处。卸载只删链接。 |

@@ -361,6 +361,13 @@ func TestUseCommands(t *testing.T) {
 	if err != nil || command.WorkingDirectory != "/work/app" {
 		t.Errorf("got %#v %v", command, err)
 	}
+	command, err = cli.UseWithOptions("java", "21", core.UseScopeProject, "/work/app", true)
+	if err != nil || !reflect.DeepEqual(command.Arguments, []string{"use", "--project", "--unlink", "java@21"}) {
+		t.Errorf("unlink project use: got %#v %v", command.Arguments, err)
+	}
+	if _, err := cli.UseWithOptions("java", "21", core.UseScopeGlobal, "", true); err == nil {
+		t.Error("unlink is valid only for the project scope")
+	}
 	if _, err := cli.Use("java", "21", core.UseScopeProject, ""); err == nil {
 		t.Error("project scope requires a directory")
 	}

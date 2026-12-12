@@ -30,6 +30,8 @@ import (
 type ProjectToolDTO struct {
 	Sdk      string `json:"sdk"`
 	Required string `json:"required"`
+	// Unlink says the project file asks vfox not to make a symlink for this version.
+	Unlink bool `json:"unlink,omitempty"`
 	// Current is the version that vfox puts in effect in the project, left out when
 	// it cannot.
 	Current string `json:"current,omitempty"`
@@ -112,7 +114,7 @@ func projectsDTO(ctx context.Context, model *state.EnvModel, fresh bool) Project
 			one.Loading, one.Error, one.File = resources[i].IsLoading(), errText(resources[i].Error()), project.File
 			for _, tool := range project.Tools {
 				one.Tools = append(one.Tools, ProjectToolDTO{
-					Sdk: tool.Sdk, Required: tool.Required, Current: tool.Current, Fallback: tool.Fallback, Legacy: tool.Legacy,
+					Sdk: tool.Sdk, Required: tool.Required, Unlink: tool.Unlink, Current: tool.Current, Fallback: tool.Fallback, Legacy: tool.Legacy,
 					Plugin: tool.Plugin, Candidates: tool.Candidates, Refused: string(tool.Refusal()),
 				})
 			}

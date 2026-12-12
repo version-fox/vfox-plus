@@ -66,7 +66,7 @@ const pairTestInventory = `{"vfox":{"availability":"ready","version":"0.6.0","ac
 	`"installed":{"loading":false,"value":[{"Name":"go","Versions":["1.22.0"],"Current":"1.22.0","HasCurrent":true},` +
 	`{"Name":"node","Versions":["20.1.0"],"Current":"","HasCurrent":false}]},` +
 	`"registry":{"loading":false,"value":[]},"config":{"loading":false,"value":[]},"complete":true,` +
-	`"features":["installCopy","restoreClearedTasks","ignoreFindings","moveStorage"]}`
+	`"features":["installCopy","restoreClearedTasks","ignoreFindings","moveStorage","taskTaken"]}`
 
 // pairDesktop is a computer for the tests: an HTTPS server that answers the requests of
 // the phone with the answers the test sets, and records the tasks the phone starts.

@@ -29,7 +29,7 @@ import { update } from "./render";
 import { readAliases, type DetailState } from "./sdk-data";
 import { confirmValue, openAliasSet, openVariable, setVariable } from "./sdk-dialogs";
 import { readOnly, state } from "./state";
-import { askedSince, isActive, runTask, runUndoable } from "./tasks";
+import { askedSince, isActive, runTask, runUndoable, type UndoTaken } from "./tasks";
 import { groupHeader, icon, named, spinner, tag } from "./ui";
 
 // Turns a variable on or off, which the switch shows at once, and takes back where the computer refuses it.
@@ -100,13 +100,13 @@ function removeAlias(sdk: string, alias: string, target: string): Promise<boolea
     .filter((task) => isActive(task) && (task.environment || "local") === state.environment && task.operation === "aliasSet" && task.sdk === sdk && task.alias === alias)
     .sort((a, b) => a.id - b.id);
   const waiting = naming[naming.length - 1] as Task | undefined;
-  return runUndoable({ operation: "aliasUnset", sdk, alias }, tf("aliasRemoved", { alias }), (since) => void nameAgain(sdk, alias, shown, waiting, since));
+  return runUndoable({ operation: "aliasUnset", sdk, alias }, tf("aliasRemoved", { alias }), (since, taken) => void nameAgain(sdk, alias, shown, waiting, since, taken));
 }
 
 // Names the version again, as Undo of removing the alias with the task `since` does, unless anything was asked for since that
 // changes the alias or removes the version, or the alias was given to another one elsewhere meanwhile, or waits to be. The
 // computer is asked first, as it is of every alias that the page lists.
-async function nameAgain(sdk: string, alias: string, shown: string, waiting: Task | undefined, since: number | undefined): Promise<void> {
+async function nameAgain(sdk: string, alias: string, shown: string, waiting: Task | undefined, since: number | undefined, taken: UndoTaken): Promise<void> {
   const environment = state.environment;
   let named: VersionAlias[];
   let tasks: Task[] | null;
@@ -123,7 +123,8 @@ async function nameAgain(sdk: string, alias: string, shown: string, waiting: Tas
   }
   // What was waiting chose nothing where it failed or was cancelled.
   const chosen = waiting && !["failed", "cancelled"].includes(tasks.find((task) => task.id === waiting.id)?.status ?? "");
-  const version = chosen ? (waiting.version ?? shown) : shown;
+  // What the computer read as the task ran wins over what the page showed, which a terminal may have changed before it.
+  const version = taken.kind === "known" ? taken.version : chosen ? (waiting.version ?? shown) : shown;
   // While the removal waits, the alias stands for this version still.
   const elsewhere =
     (named.some((one) => one.sdk === sdk && one.alias === alias) && !aliasesOf(named, sdk, version).includes(alias)) ||

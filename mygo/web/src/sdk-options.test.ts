@@ -84,6 +84,24 @@ describe("the aliases of a plugin", () => {
     expect(api).toHaveBeenCalledWith("/api/sdks/nodejs/aliases");
   });
 
+  // A terminal gave the alias another target before the task ran, while the page still showed the old one: the task took
+  // the new target, and Undo names that again.
+  it("name again what the computer had when the task removed the alias", async () => {
+    vi.mocked(api).mockReset().mockImplementation(async (path) => {
+      if (path.endsWith("/aliases")) return [];
+      if (path.includes("?wait=taken")) return { id: 4, taken: "26.13.0", takenReady: true, takenKnown: true };
+      return { id: 4, takenReady: false };
+    });
+    vi.mocked(snack).mockReset();
+    const listed = detail({ aliases: [{ sdk: "nodejs", alias: "lts", target: "nodejs@24.11.1" }] });
+    (bound(optionsTab(listed), "data-unalias=", "@click=") as () => void)();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    undo!();
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/tasks", { method: "POST", body: JSON.stringify({ operation: "aliasSet", sdk: "nodejs", alias: "lts", version: "26.13.0" }) }));
+    expect(vi.mocked(api).mock.calls.some(([, options]) => String(JSON.stringify(options?.body) ?? "").includes("24.11.1"))).toBe(false);
+  });
+
   // Undo named the version again over the one that the alias was given elsewhere meanwhile.
   it("are not named again where the alias was given to another version meanwhile", async () => {
     let given: { sdk: string; alias: string; target: string }[] = [];
@@ -98,7 +116,7 @@ describe("the aliases of a plugin", () => {
     vi.mocked(snack).mockClear();
     undo!();
     await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/sdks/nodejs/aliases"]);
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
   });
 
   // The alias named again and removed again, which waits, left nothing of the later removal for Undo to read.
@@ -114,21 +132,21 @@ describe("the aliases of a plugin", () => {
     vi.mocked(snack).mockClear();
     undo!();
     await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/sdks/nodejs/aliases"]);
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
     // The plugin was removed since, which the computer names removePlugin, though the request for it says remove.
     state.tasks = [{ id: 6, status: "succeeded", operation: "removePlugin", sdk: "nodejs", version: "", environment: "local" }] as typeof state.tasks;
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
     await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/sdks/nodejs/aliases"]);
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
     state.tasks = [];
     // Nothing is written where the tasks, which would show what waits, cannot be read.
     vi.mocked(loadTasks).mockResolvedValueOnce(null);
     vi.mocked(api).mockClear();
     undo!();
     await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Could not check it, so it was not undone."));
-    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/sdks/nodejs/aliases"]);
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
   });
 
   // The alias was removed while a task that gave it another version waited: Undo named the version of the list, which

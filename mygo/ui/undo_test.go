@@ -85,6 +85,23 @@ func TestRemovingAToolFromAProjectIsUndone(t *testing.T) {
 	ta.until("the tool back", func() bool { return len(ta.runner.Calls("use --project maven@3.9.16")) == 1 })
 }
 
+func TestRemovingAProjectToolKeepsItsUnlinkOptionWhenUndone(t *testing.T) {
+	runner := projectRunner().
+		On("unuse --project maven", core.ProcessOutput{}).
+		On("use --project --unlink maven@3.9.16", core.ProcessOutput{})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\nmaven = { version = \"3.9.16\", unlink = true }\n")
+	ta.app.model().Projects.Keep(folder)
+	ta.app.showProject(folder)
+	ta.until("the tool", func() bool { return ta.text("maven 3.9.16") })
+	ta.button("Actions: maven")
+	ta.click(kit.RoleMenuItem, "Remove from project")
+	ta.until("what is said", func() bool { return ta.shows("Removed maven from ") })
+	ta.button("Undo")
+	ta.until("the unlink option back", func() bool { return len(ta.runner.Calls("use --project --unlink maven@3.9.16")) == 1 })
+}
+
 // A tool whose version is not installed could not be put back, so taking it out of its project is asked first.
 func TestRemovingAToolThatIsNotInstalledAsksFirst(t *testing.T) {
 	runner := projectRunner().On("unuse --project golang", core.ProcessOutput{}).
@@ -217,6 +234,31 @@ func TestUndoLeavesAToolThatTheProjectAsksForAgain(t *testing.T) {
 	ta.until("what is said", func() bool { return ta.shows("Removed maven from ") })
 	ta.quiet("current", before)
 	write("[tools]\nmaven = \"3.8.9\"\n")
+	ta.undoRefused("use --project")
+}
+
+func TestUndoLeavesAProjectToolWithItsChangedUnlinkOption(t *testing.T) {
+	folder := projectFolder(t, "[tools]\nmaven = { version = \"3.9.16\", unlink = true }\n")
+	write := func(content string) {
+		if err := os.WriteFile(filepath.Join(folder, ".vfox.toml"), []byte(content), 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	runner := projectRunner().OnDynamic("unuse --project maven", func() core.ProcessOutput {
+		write("[tools]\n")
+		return core.ProcessOutput{}
+	})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.app.model().Projects.Keep(folder)
+	ta.app.showProject(folder)
+	ta.until("the tool", func() bool { return ta.text("maven 3.9.16") })
+	before := len(ta.runner.Calls("current"))
+	ta.button("Actions: maven")
+	ta.click(kit.RoleMenuItem, "Remove from project")
+	ta.until("what is said", func() bool { return ta.shows("Removed maven from ") })
+	ta.quiet("current", before)
+	write("[tools]\nmaven = { version = \"3.9.16\", unlink = false }\n")
 	ta.undoRefused("use --project")
 }
 
@@ -597,6 +639,27 @@ func TestUndoPutsBackTheGlobalVersionThatWasAskedForBefore(t *testing.T) {
 			ta.button("Undo")
 			ta.until("the version back", func() bool { return len(ta.runner.Calls("use --global maven@"+run.back)) == run.times })
 		})
+	}
+}
+
+// A terminal changed the global version before the action, and the page has not heard of it: the person gives up the
+// version that the page shows, and Undo writes back the one that the command actually took.
+func TestUndoPutsBackTheGlobalVersionTheComputerHad(t *testing.T) {
+	var current atomic.Value
+	runner := globalMaven(&current).On("use --global maven@30", core.ProcessOutput{})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openPlugin("maven")
+	ta.until("the versions", func() bool { return ta.text("3.9.16") })
+	// A terminal chose 30, while the page still shows 3.9.16.
+	current.Store("maven -> 30\nnodejs -> 24.11.1\n")
+	ta.button("More actions for 3.9.16")
+	ta.click(kit.RoleMenuItem, "Stop using")
+	ta.until("what is said", func() bool { return ta.text("maven has no global version now") })
+	ta.button("Undo")
+	ta.until("the version back", func() bool { return len(ta.runner.Calls("use --global maven@30")) == 1 })
+	if calls := ta.runner.Calls("use --global maven@3.9.16"); len(calls) != 0 {
+		t.Errorf("Undo wrote back the version that the page showed: %v", calls)
 	}
 }
 

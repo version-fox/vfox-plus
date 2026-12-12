@@ -23,7 +23,7 @@ import { findProject, installableTools, toolTask } from "./project-model";
 import { update } from "./render";
 import { navigate } from "./router";
 import { state } from "./state";
-import { askedSince, isActive, runTask, runUndoable } from "./tasks";
+import { askedSince, isActive, runTask, runUndoable, type UndoTaken } from "./tasks";
 import { growFrom } from "./transition";
 
 /** Opens a project, growing from the element that was activated. */
@@ -72,11 +72,13 @@ export function installTool(tool: ProjectTool): Promise<boolean> {
 }
 
 /** The task that has a project use a version. */
-export const useRequest = (path: string, sdk: string, version: string): RunRequest => ({ operation: "use", sdk, version, scope: "project", path });
+export const useRequest = (path: string, sdk: string, version: string, unlink = false): RunRequest => ({
+  operation: "use", sdk, version, scope: "project", path, ...(unlink ? { unlink: true } : {}),
+});
 
 /** Queues the use of a version in a project. */
-export function useInProject(path: string, sdk: string, version: string): Promise<boolean> {
-  return runTask(useRequest(path, sdk, version));
+export function useInProject(path: string, sdk: string, version: string, unlink = false): Promise<boolean> {
+  return runTask(useRequest(path, sdk, version, unlink));
 }
 
 /**
@@ -89,14 +91,18 @@ export async function removeTool(project: Project, tool: ProjectTool): Promise<v
     if (await confirmDlg(tf("removeToolTitle", { name: tool.sdk }), t("removeToolBody"), t("removeTool"), true)) await runTask(request);
     return;
   }
-  await runUndoable(request, tf("projectsToolRemoved", { name: tool.sdk, project: project.name }), (since) => void useAgain(project.path, tool, since));
+  await runUndoable(request, tf("projectsToolRemoved", { name: tool.sdk, project: project.name }), (since, taken) => void useAgain(project.path, tool, since, taken));
 }
 
 // Has a project use the version again, as Undo of taking its tool out with the task `since` does, unless anything was asked
 // for since that changes the tool or removes the version, the project file asks for another one by now, or a use of another
 // one waits. The files of the projects are read anew first: they change by hand, too. Nothing is written where the tasks or
 // the project cannot be read.
-async function useAgain(path: string, tool: ProjectTool, since: number | undefined): Promise<void> {
+async function useAgain(path: string, tool: ProjectTool, since: number | undefined, taken: UndoTaken): Promise<void> {
+  // The version that the project file asked for as the task ran, which a terminal may have changed before the task,
+  // wins over what the page showed. Newer servers decline an undo if they could not read it; the legacy variant falls back.
+  const required = taken.kind === "known" ? taken.version : tool.required;
+  const unlink = taken.kind === "known" ? taken.unlink : !!tool.unlink;
   const environment = state.environment;
   // The tasks first: what one that ends meanwhile wrote shows in the projects that are read after.
   const tasks = await loadTasks();
@@ -110,19 +116,25 @@ async function useAgain(path: string, tool: ProjectTool, since: number | undefin
   const now = project.tools.find((one) => one.sdk === tool.sdk);
   const waiting = state.tasks.some(
     (task) =>
-      isActive(task) && (task.environment || "local") === environment && task.operation === "use" && task.path === path && task.sdk === tool.sdk && task.version !== tool.required,
+      isActive(task) &&
+      (task.environment || "local") === environment &&
+      task.operation === "use" &&
+      task.path === path &&
+      task.sdk === tool.sdk &&
+      (task.version !== required || !!task.unlink !== unlink),
   );
   const changed = askedSince(
     since,
     (task) =>
       task.sdk === tool.sdk &&
       (task.path === path
-        ? task.operation === "unuse" || ((task.operation === "use" || task.operation === "installUse") && task.version !== tool.required)
-        : task.operation === "removePlugin" || (task.operation === "uninstall" && task.version === tool.required)),
+        ? task.operation === "unuse" ||
+          ((task.operation === "use" || task.operation === "installUse") && (task.version !== required || !!task.unlink !== unlink))
+        : task.operation === "removePlugin" || (task.operation === "uninstall" && task.version === required)),
   );
   // What a version file such as .nvmrc asks for is none of the project file.
-  if (changed || waiting || (now && !now.legacy && now.required !== tool.required)) snack(t("undoChangedSince"));
-  else await useInProject(path, tool.sdk, tool.required);
+  if (changed || waiting || (now && !now.legacy && (now.required !== required || !!now.unlink !== unlink))) snack(t("undoChangedSince"));
+  else await useInProject(path, tool.sdk, required, unlink);
 }
 
 /** Adds a folder that the computer suggests, and opens it; what the computer refused with, in its words, or null where it took it. */

@@ -287,7 +287,39 @@ describe("removing a tool from a project", () => {
   it("is not undone where another version was written into the project meanwhile", async () => {
     await undone({ required: "17", current: "17" });
     await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-    expect(api).not.toHaveBeenCalled();
+    expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("is not undone where the project's unlink option changed meanwhile", async () => {
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 3 }).mockResolvedValueOnce({
+      id: 3, taken: "17", takenUnlink: true, takenReady: true, takenKnown: true,
+    });
+    show(project({ sdk: "java", required: "21", plugin: true, current: "21" }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    show(project({ sdk: "java", required: "17", unlink: false, plugin: true, current: "17" }));
+    vi.mocked(api).mockClear();
+    vi.mocked(snack).mockClear();
+    undo!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
+  });
+
+  // A terminal wrote another version into the project file before the task ran, while the page still showed the old one:
+  // the task took the new one, and Undo has the project use that again.
+  it("has the project use what the computer had when the task removed the tool", async () => {
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 3, takenReady: false }).mockResolvedValueOnce({
+      id: 3, taken: "17", takenUnlink: true, takenReady: true, takenKnown: true,
+    });
+    show(project({ sdk: "java", required: "21", plugin: true, current: "21" }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    show({ ...state.projects!.projects[0], tools: [] });
+    undo!();
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/tasks", { method: "POST", body: JSON.stringify({ operation: "use", sdk: "java", version: "17", scope: "project", path: "/work/shop", unlink: true }) }));
+    expect(vi.mocked(api).mock.calls.some(([, options]) => String(JSON.stringify(options?.body) ?? "").includes('"version":"21"'))).toBe(false);
   });
 
   // The tool was taken out on the page, and a terminal wrote another version of it into the file, which the page has not read: it
@@ -306,7 +338,7 @@ describe("removing a tool from a project", () => {
     vi.mocked(snack).mockClear();
     undo!();
     await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/projects?refresh=true"]);
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/3?wait=taken", "/api/projects?refresh=true"]);
   });
 
   // What a version file such as .nvmrc asks for is none of the project file, which the removal left without the tool.
@@ -333,7 +365,7 @@ describe("removing a tool from a project", () => {
       vi.mocked(snack).mockClear();
       undo!();
       await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Could not check it, so it was not undone."));
-      expect(api).not.toHaveBeenCalled();
+      expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
     }
   });
 
@@ -348,7 +380,7 @@ describe("removing a tool from a project", () => {
     vi.mocked(snack).mockClear();
     undo!();
     await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-    expect(api).not.toHaveBeenCalled();
+    expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
     state.tasks = [];
   });
 
@@ -368,7 +400,7 @@ describe("removing a tool from a project", () => {
       vi.mocked(snack).mockClear();
       undo!();
       await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-      expect(api).not.toHaveBeenCalled();
+      expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
     }
     state.tasks = [];
   });

@@ -27,24 +27,31 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
+// undoValue is what an Undo writes back. unlink matters only for a project use.
+type undoValue struct {
+	value  string
+	unlink bool
+}
+
 // undoable is a value of an environment that an action takes away and that its Undo writes back: the global version of a
 // plugin, what an alias stands for, or the version that a project asks for.
 type undoable struct {
 	// sdk is the plugin that it is of.
 	sdk string
 	// read reads what is there, empty for nothing.
-	read func() (string, error)
+	read func() (undoValue, error)
 	// writes is what a command of the plugin writes there, empty where it takes away what is there, and false for one
 	// that writes something else.
-	writes func(vfox.VfoxCommand) (string, bool)
-	// restore makes the command that writes value there.
-	restore func(value string) (vfox.VfoxCommand, error)
+	writes func(vfox.VfoxCommand) (undoValue, bool)
+	// restore makes the command that writes value there, keeping the project's
+	// unlink option when it had one.
+	restore func(value string, unlink bool) (vfox.VfoxCommand, error)
 }
 
 // written is what command writes there, and false for one that writes something else.
-func (u undoable) written(command vfox.VfoxCommand) (string, bool) {
+func (u undoable) written(command vfox.VfoxCommand) (undoValue, bool) {
 	if !strings.EqualFold(command.Sdk, u.sdk) {
-		return "", false
+		return undoValue{}, false
 	}
 	return u.writes(command)
 }
@@ -52,7 +59,7 @@ func (u undoable) written(command vfox.VfoxCommand) (string, bool) {
 // changedBy says of a command whether it changes what an Undo is to write back, which is value, as the web interface
 // does: one that writes value changes nothing of it, and one that writes something else there, that takes the version
 // away, or the plugin, does.
-func (u undoable) changedBy(value string) func(vfox.VfoxCommand) bool {
+func (u undoable) changedBy(value undoValue) func(vfox.VfoxCommand) bool {
 	return func(command vfox.VfoxCommand) bool {
 		if !strings.EqualFold(command.Sdk, u.sdk) {
 			return false
@@ -61,7 +68,7 @@ func (u undoable) changedBy(value string) func(vfox.VfoxCommand) bool {
 		case vfox.OperationRemovePlugin:
 			return true
 		case vfox.OperationUninstall:
-			return command.Version == value
+			return command.Version == value.value
 		}
 		written, ok := u.writes(command)
 		return ok && written != value
@@ -90,20 +97,33 @@ func (a *App) runUndoably(model *state.EnvModel, command vfox.VfoxCommand, err e
 	a.undos[task] = func() kit.Snack {
 		// They have ended by now, as an environment runs one task at a time: what the last one that succeeded wrote is
 		// what the command took away. A command that is queued or runs already is its own task, which is not before it.
-		value := shown
+		value := undoValue{value: shown}
 		for _, earlier := range before {
 			if earlier != task && earlier.Status() == state.TaskSucceeded {
 				value, _ = of.written(earlier.Command)
 				break
 			}
 		}
+		// The computer read what the command took as it ran, under its locks. That is the value to write back even
+		// where the page still showed an older one because a terminal changed it before this action. If it could not
+		// read the value, nothing is written rather than risking a stale page value.
+		if command.TakesAway() {
+			taken, ready, known := task.Taken()
+			if !ready || !known {
+				return kit.Snack{Text: a.T("undoUnchecked"), Keep: true}
+			}
+			value = undoValue{value: taken.Version, unlink: taken.Unlink}
+			if value.value == "" {
+				return kit.Snack{Text: a.T("undoNothingToRestore"), Keep: true}
+			}
+		}
 		// Where there was nothing, there is nothing to write back.
-		if value == "" {
+		if value.value == "" {
 			return kit.Snack{Text: said}
 		}
 		changed := queuedSince(model, task, of.changedBy(value))
 		return kit.Snack{Text: said, Action: a.T("actionUndo"), OnAction: a.unlessChanged(of.read, changed, func() {
-			again, err := of.restore(value)
+			again, err := of.restore(value.value, value.unlink)
 			a.runIn(model, again, err)
 		})}
 	}
@@ -123,9 +143,9 @@ func queuedSince(model *state.EnvModel, task *state.VfoxTask, changes func(vfox.
 // unlessChanged is the Undo of what has just been done, which left what read reads: it reads it now, and again once
 // pressed, and runs restore only where both say the same and changed does not say that it was asked to change since. What
 // was set since, here or elsewhere, is left as it is, which is said.
-func (a *App) unlessChanged(read func() (string, error), changed func() bool, restore func()) func() {
+func (a *App) unlessChanged(read func() (undoValue, error), changed func() bool, restore func()) func() {
 	type answer struct {
-		value string
+		value undoValue
 		err   error
 	}
 	left := make(chan answer, 1)
@@ -157,28 +177,28 @@ func (a *App) unlessChanged(read func() (string, error), changed func() bool, re
 func globalVersion(model *state.EnvModel, name string) undoable {
 	return undoable{
 		sdk: name,
-		read: func() (string, error) {
+		read: func() (undoValue, error) {
 			installed, err := model.Cli.InstalledSdks()
 			for _, sdk := range installed {
 				if sdk.Name == name {
-					return sdk.Current, err
+					return undoValue{value: sdk.Current}, err
 				}
 			}
-			return "", err
+			return undoValue{}, err
 		},
-		writes: func(command vfox.VfoxCommand) (string, bool) {
+		writes: func(command vfox.VfoxCommand) (undoValue, bool) {
 			switch command.Operation {
 			case vfox.OperationUse:
 				// The directory is that of a project: the global scope has none.
-				return command.Version, command.WorkingDirectory == ""
+				return undoValue{value: command.Version}, command.WorkingDirectory == ""
 			case vfox.OperationInstallUse:
-				return command.Version, true
+				return undoValue{value: command.Version}, true
 			case vfox.OperationUnuse:
-				return "", command.WorkingDirectory == ""
+				return undoValue{}, command.WorkingDirectory == ""
 			}
-			return "", false
+			return undoValue{}, false
 		},
-		restore: func(version string) (vfox.VfoxCommand, error) {
+		restore: func(version string, _ bool) (vfox.VfoxCommand, error) {
 			return model.Cli.Use(name, version, core.UseScopeGlobal, "")
 		},
 	}
@@ -188,25 +208,31 @@ func globalVersion(model *state.EnvModel, name string) undoable {
 func aliasTarget(model *state.EnvModel, name, alias string) undoable {
 	return undoable{
 		sdk: name,
-		read: func() (string, error) {
+		read: func() (undoValue, error) {
 			aliases, err := model.Cli.Aliases(name)
 			for _, one := range aliases {
 				if one.Sdk == name && one.Alias == alias {
-					return one.Target, err
+					_, version, found := strings.Cut(one.Target, "@")
+					if !found {
+						version = one.Target
+					}
+					return undoValue{value: version}, err
 				}
 			}
-			return "", err
+			return undoValue{}, err
 		},
-		writes: func(command vfox.VfoxCommand) (string, bool) {
+		writes: func(command vfox.VfoxCommand) (undoValue, bool) {
 			if command.Alias() != alias {
-				return "", false
+				return undoValue{}, false
 			}
 			if command.Operation == vfox.OperationAliasUnset {
-				return "", true
+				return undoValue{}, true
 			}
-			return command.Version, true
+			return undoValue{value: command.Version}, true
 		},
-		restore: func(version string) (vfox.VfoxCommand, error) { return model.Cli.AliasSet(name, alias, version) },
+		restore: func(version string, _ bool) (vfox.VfoxCommand, error) {
+			return model.Cli.AliasSet(name, alias, version)
+		},
 	}
 }
 
@@ -215,47 +241,47 @@ func requiredVersion(model *state.EnvModel, folder, sdk string) undoable {
 	goos := model.Cli.LaunchConfig().OS
 	return undoable{
 		sdk: sdk,
-		read: func() (string, error) {
+		read: func() (undoValue, error) {
 			resource, _ := model.Projects.Ensure(folder)
 			<-resource.Load()
 			if err := resource.Error(); err != nil {
-				return "", err
+				return undoValue{}, err
 			}
 			project, _ := resource.Value()
 			for _, tool := range project.Tools {
 				if !tool.Legacy && strings.EqualFold(tool.Sdk, sdk) {
-					return tool.Required, nil
+					return undoValue{value: tool.Required, unlink: tool.Unlink}, nil
 				}
 			}
-			return "", nil
+			return undoValue{}, nil
 		},
-		writes: func(command vfox.VfoxCommand) (string, bool) {
+		writes: func(command vfox.VfoxCommand) (undoValue, bool) {
 			if !sameFolder(goos, command.WorkingDirectory, folder) {
-				return "", false
+				return undoValue{}, false
 			}
 			switch command.Operation {
 			case vfox.OperationUse:
-				return command.Version, true
+				return undoValue{value: command.Version, unlink: command.Unlink}, true
 			case vfox.OperationUnuse:
-				return "", true
+				return undoValue{}, true
 			}
-			return "", false
+			return undoValue{}, false
 		},
-		restore: func(version string) (vfox.VfoxCommand, error) {
-			return model.Cli.Use(sdk, version, core.UseScopeProject, folder)
+		restore: func(version string, unlink bool) (vfox.VfoxCommand, error) {
+			return model.Cli.UseWithOptions(sdk, version, core.UseScopeProject, folder, unlink)
 		},
 	}
 }
 
 // configValue reads the value of the key of the configuration of vfox.
-func configValue(model *state.EnvModel, key string) func() (string, error) {
-	return func() (string, error) {
+func configValue(model *state.EnvModel, key string) func() (undoValue, error) {
+	return func() (undoValue, error) {
 		entries, err := model.Cli.ConfigEntries()
 		for _, entry := range entries {
 			if entry.Key == key {
-				return entry.Value, err
+				return undoValue{value: entry.Value}, err
 			}
 		}
-		return "", err
+		return undoValue{}, err
 	}
 }

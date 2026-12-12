@@ -96,7 +96,14 @@ type VfoxTask struct {
 	// package env).
 	Environment string
 	// CreatedAt is when the task was queued.
-	CreatedAt    time.Time
+	CreatedAt time.Time
+	// taken is the value and project link option that the command actually took
+	// away, read while the task held the locks and before vfox started. An Undo
+	// writes this back rather than what a page showed before it was refreshed.
+	taken        TakenValue
+	takenKnown   bool
+	takenReady   bool
+	takenDone    chan struct{}
 	lane         *lane
 	maxLogLines  int
 	keptLogLines int
@@ -155,17 +162,73 @@ func newTask(id int, command vfox.VfoxCommand, maxLogLines, keptLogLines int, lo
 		keptLogLines = defaultKeptLogLines
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	return &VfoxTask{
+	task := &VfoxTask{
 		ID: id, Command: command, CreatedAt: time.Now(),
 		maxLogLines: maxLogLines, keptLogLines: keptLogLines, logDir: logDir, status: TaskQueued,
-		ctx: ctx, stop: stop, done: make(chan struct{}),
+		ctx: ctx, stop: stop, done: make(chan struct{}), takenDone: make(chan struct{}),
 	}
+	if !command.TakesAway() {
+		task.takenReady, task.takenKnown = true, true
+		close(task.takenDone)
+	}
+	return task
 }
 
 // Done is closed once the task has finished and the listeners of its queue have
 // been told. That of a task that the disposal of the queue drops before it ran
 // stays open.
 func (t *VfoxTask) Done() <-chan struct{} { return t.done }
+
+// Taken is the value and project link option that the command actually took
+// away, as read under the locks before vfox started, whether it is ready, and
+// whether it could be read. An undo must not fall back to a stale page value
+// where the computer tried to read it and could not.
+func (t *VfoxTask) Taken() (value TakenValue, ready, known bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.taken, t.takenReady, t.takenKnown
+}
+
+// resetTaken says that no value was taken, as the command never started. It is
+// used when a task was cancelled or its process could not be started after the
+// read. The wait channel may already be closed, so its value is changed under
+// the lock and readers take a fresh snapshot after it wakes.
+func (t *VfoxTask) resetTaken() {
+	t.mu.Lock()
+	t.taken, t.takenKnown, t.takenReady = TakenValue{}, false, true
+	select {
+	case <-t.takenDone:
+	default:
+		close(t.takenDone)
+	}
+	t.mu.Unlock()
+}
+
+// WaitTaken waits until the task read the value it takes away, or ended without
+// one. It returns false when ctx ends first.
+func (t *VfoxTask) WaitTaken(ctx context.Context) bool {
+	t.mu.Lock()
+	ready, done := t.takenReady, t.takenDone
+	t.mu.Unlock()
+	if ready {
+		return true
+	}
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (t *VfoxTask) setTaken(value TakenValue, known bool) {
+	t.mu.Lock()
+	if !t.takenReady {
+		t.taken, t.takenKnown, t.takenReady = value, known, true
+		close(t.takenDone)
+	}
+	t.mu.Unlock()
+}
 
 // Status returns the current status.
 func (t *VfoxTask) Status() TaskStatus {
@@ -349,6 +412,7 @@ func (t *VfoxTask) cancel() (TaskStatus, core.RunningProcess) {
 	case TaskQueued:
 		t.status = TaskCancelled
 		t.finishedAt, t.hasFinished = time.Now(), true
+		t.finishTakenLocked(TakenValue{}, false)
 		t.stop()
 	case TaskRunning:
 		t.status = TaskCancelled
@@ -366,6 +430,12 @@ func (t *VfoxTask) cancel() (TaskStatus, core.RunningProcess) {
 func (t *VfoxTask) abandon() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.taken, t.takenKnown, t.takenReady = TakenValue{}, false, true
+	select {
+	case <-t.takenDone:
+	default:
+		close(t.takenDone)
+	}
 	t.process = nil
 	t.status = TaskCancelled
 	t.errorMessage, t.hasError = "", false
@@ -531,6 +601,7 @@ func (t *VfoxTask) forget() {
 func (t *VfoxTask) fail(message string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.finishTakenLocked(TakenValue{}, false)
 	t.process = nil
 	t.finishedAt, t.hasFinished = time.Now(), true
 	if t.status != TaskCancelled {
@@ -539,6 +610,15 @@ func (t *VfoxTask) fail(message string) {
 	}
 	t.trimKeptLocked()
 	t.finishLogFile(t.status == TaskFailed)
+}
+
+// finishTakenLocked closes the wait for a value where a task did not read it.
+// The caller holds t.mu.
+func (t *VfoxTask) finishTakenLocked(value TakenValue, known bool) {
+	if !t.takenReady {
+		t.taken, t.takenKnown, t.takenReady = value, known, true
+		close(t.takenDone)
+	}
 }
 
 // runFinalizer releases the resource the task owns, if any. It runs at most
@@ -661,6 +741,10 @@ type lane struct {
 	// lockPath is the cross-process lock of the environment; empty for none. That
 	// of the machine of the application is the LockPath of the queue.
 	lockPath string
+	// taken reads the value that a command takes away, once the queue holds the
+	// locks and before vfox starts (see VfoxTask.Taken). The model of the
+	// environment sets it; nil where there is no such read.
+	taken func(vfox.VfoxCommand) (TakenValue, error)
 	// running and movesEnded are guarded by the lock of the queue.
 	running *VfoxTask
 	// movesEnded is how many moves of the installed versions (`vfox migrate`)
@@ -708,6 +792,27 @@ func (q *TaskQueue) Tasks() []*VfoxTask {
 		tasks = append(tasks, element.Value.(*VfoxTask))
 	}
 	return tasks
+}
+
+// FindTask returns the task with id, including the latest clearing only when
+// includeCleared says so. An Undo may still need the value that a cleared task
+// took while its snack bar is open.
+func (q *TaskQueue) FindTask(id int, includeCleared bool) *VfoxTask {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for element := q.all.Front(); element != nil; element = element.Next() {
+		if task := element.Value.(*VfoxTask); task.ID == id {
+			return task
+		}
+	}
+	if includeCleared {
+		for _, task := range q.cleared {
+			if task.ID == id {
+				return task
+			}
+		}
+	}
+	return nil
 }
 
 // ActiveCount returns the number of queued and running tasks.
@@ -1062,6 +1167,31 @@ func (q *TaskQueue) run(task *VfoxTask) {
 		task.abandon()
 		return
 	}
+	// Now that the locks are held and before vfox starts, read what the command
+	// actually takes away: a page may still show the value from before a terminal
+	// changed it, which must not be what an Undo writes back. Only the commands
+	// that take a value read anything, and a cancelled task writes none.
+	q.mu.Lock()
+	read := task.lane.taken
+	q.mu.Unlock()
+	if task.Command.TakesAway() {
+		var value TakenValue
+		var readErr error
+		if read != nil {
+			value, readErr = read(task.Command)
+		}
+		if readErr == nil && read != nil && task.Status() != TaskCancelled && !q.IsDisposed() {
+			task.setTaken(value, true)
+		} else {
+			task.setTaken(TakenValue{}, false)
+		}
+		task.NotifyListeners()
+		q.NotifyListeners()
+		if task.Status() == TaskCancelled || q.IsDisposed() {
+			task.abandon()
+			return
+		}
+	}
 	output := &taskOutput{task: task}
 	command := task.Command
 	// The command of another environment than the computer holds the locks of the
@@ -1070,6 +1200,7 @@ func (q *TaskQueue) run(task *VfoxTask) {
 	command.DataLock = task.lane != q.local && len(locks) > 0
 	process, err := task.lane.cli.Start(command, output)
 	if err != nil {
+		task.resetTaken()
 		task.fail(errorMessage(err))
 		return
 	}
@@ -1153,6 +1284,9 @@ func (q *TaskQueue) Dispose() {
 	for _, task := range tasks {
 		// A task that waits for the lock of another process stops waiting: that
 		// process may hold it for longer than the queue waits for the tasks.
+		task.mu.Lock()
+		task.finishTakenLocked(TakenValue{}, false)
+		task.mu.Unlock()
 		task.stop()
 		if process := task.runningProcess(); process != nil {
 			process.Kill()

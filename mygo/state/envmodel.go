@@ -177,6 +177,7 @@ func (m *EnvModel) wire() {
 	m.Shells = NewAsyncResource(m.detectShells)
 	m.Notices = newNotices(m)
 	m.Notices.follow()
+	m.Tasks.SetTakenReader(m.TakenBy)
 	m.VfoxConfig.onSaved = m.onConfigSaved
 	m.stops = []Unsubscribe{
 		m.Tasks.OnFinished(m.onTaskFinished),

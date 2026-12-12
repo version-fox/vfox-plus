@@ -235,7 +235,7 @@ terminal may have changed:
   "registry": {"loading": false, "value": [{"Name": "nodejs", "Homepage": "https://…", "Official": true}]},
   "config": {"loading": false, "value": [{"Key": "proxy.enable", "Value": "false"}]},
   "complete": true,
-  "features": ["installCopy", "restoreClearedTasks", "ignoreFindings", "moveStorage"]
+  "features": ["installCopy", "restoreClearedTasks", "ignoreFindings", "moveStorage", "taskTaken"]
 }
 ```
 
@@ -257,7 +257,8 @@ is `startup` (the command goes into `file`), `once` (run it once) or `script`
 if it had understood: `installCopy`, an install with `as` makes a copy (an older server ignores `as`, and
 installs the version under its own name), `restoreClearedTasks`, `POST /api/tasks/finished/restore`
 takes a clearing back, `ignoreFindings`, findings can be ignored (`/api/doctor/ignore`), and `moveStorage`, the
-installed versions can be moved. A client offers none of these where the inventory does not name it.
+installed versions can be moved. `taskTaken` means task details carry the value removed by an operation and
+`GET /api/tasks/<id>?wait=taken` waits for it to be read. A client offers none of these where the inventory does not name it.
 
 ## SDK detail
 
@@ -382,8 +383,8 @@ plugin, such as updating all of them, counts for every plugin.
 | Method and path | Meaning |
 | --- | --- |
 | `GET /api/tasks` | List the tasks of the environment, newest first, with the newest 50 log lines each. An installation has `stage`, as in the [scene](#scene). `?environment=all`, on the route of the computer, lists those of every environment. |
-| `POST /api/tasks` | Start a task in the environment: `{operation, sdk?, version?, scope?, source?, alias?, path?, force?, yes?, use?, reinstall?, as?}`. Answers 201 with the task. |
-| `GET /api/tasks/<id>` | One task with the newest 500 log lines. The route of the computer, as the three below it, takes a task of any environment; that of another environment only its own. |
+| `POST /api/tasks` | Start a task in the environment: `{operation, sdk?, version?, scope?, source?, alias?, path?, force?, yes?, use?, reinstall?, as?, unlink?}`. `unlink` is valid for a project `use` and asks vfox not to make a symlink. Answers 201 with the task. |
+| `GET /api/tasks/<id>[?wait=taken]` | One task with the newest 500 log lines. `wait=taken` waits until a command that removes a value has read it (or the request times out). The route of the computer, as the three below it, takes a task of any environment; that of another environment only its own. |
 | `GET /api/tasks/<id>/log` | The retained full log of a failed task as plain text (404 when none was kept). |
 | `POST /api/tasks/<id>/cancel` | Cancel a queued or running task. |
 | `POST /api/tasks/<id>/retry` | Run a finished task again; one that is queued or runs already, as a retry of it, is answered instead. Refused with `vfoxOutdated` where the vfox of the environment of the task is too old, whichever route asks. |
@@ -408,10 +409,21 @@ A task that works in the folder of a project, such as a use or an unuse in the p
 `path`, that folder. A task of `aliasSet` or `aliasUnset` also has `alias`, the alias that it names, which the
 title of the task says. An install of a second copy of a version has `copyOf`, that version, while `version` is the
 name of the copy.
+A project `use` made with `unlink` also has `unlink: true` on the task.
+
+A task that takes a value away — a global unuse, an alias unset, or an unuse of a project tool — carries `takenReady`
+and `takenKnown`. The first is false until the computer has read under its locks what the command removes; the second
+says that read succeeded. `taken` is that value: the global version, the version the alias stood for, or the version the
+project file asked for. An empty `taken` with `takenKnown: true` means there was nothing to restore. Where a project
+value had `unlink = true`, `takenUnlink` is true too. New clients wait for the read and write `taken` back rather than
+the value they showed before a terminal changed it; they do not restore a stale value when the read failed or the task
+is no longer available. A retry reads again as it runs. Older servers leave these fields out, so clients retain their
+legacy behavior.
 
 Operations: `install` (sdk + version, optional `use` to switch after installing and `reinstall` for a fresh copy, or
 `as`, a name for a second copy of the version (`vfox install --as`), which excludes `reinstall`), `uninstall` (sdk + version), `use`
-(sdk + version, the `global` scope, or the `project` scope with the `path` of a [listed project](#projects)), `unuse`
+(sdk + version, the `global` scope, or the `project` scope with the `path` of a [listed project](#projects); optional
+`unlink` on a project use to keep vfox from making a symlink), `unuse`
 (sdk, the `global` scope, which is also the scope of a request that names none, or the `project` scope with the `path`
 of a listed project; a request cannot name another directory of the machine that runs vfox), `add` (the name of a
 plugin of the registry, or a remote URL, as `source`, + optional `alias`; local paths are rejected), `remove` (sdk),
@@ -711,14 +723,15 @@ whose own path it then uses; no request names a folder of the machine for the ap
 
 ```json
 {"projects": [{"path": "/work/app", "name": "app", "source": "added", "loading": false, "file": true,
-  "tools": [{"sdk": "maven", "required": "3.9.16", "current": "3.9.16", "plugin": true},
+  "tools": [{"sdk": "maven", "required": "3.9.16", "current": "3.9.16", "plugin": true, "unlink": true},
             {"sdk": "nodejs", "required": "22", "fallback": "24.11.1", "plugin": true, "candidates": ["22.21.0"]},
             {"sdk": "python", "required": "3.12.7", "current": "3.12.7", "legacy": true, "plugin": true}], "missing": 1}],
  "suggestions": ["/home/me/other"]}
 ```
 
 `source` is `added`, or `container` for the project of a development container, which cannot be forgotten.
-`error` says why a project cannot be read. `file` says whether it has a `.vfox.toml` or a `vfox.toml`. A tool is missing without
+`error` says why a project cannot be read. `file` says whether it has a `.vfox.toml` or a `vfox.toml`. `unlink: true` says the
+project file asks vfox not to make a symlink for the version. A tool is missing without
 `current`, the version that vfox puts in effect in the folder; `fallback` is the version that is in effect instead of
 `required` where that is not installed, such as the global one, left out where none is. `legacy` is true where a
 version file of the project, such as `.nvmrc` or `.tool-versions`, asks for the version and the project file does not

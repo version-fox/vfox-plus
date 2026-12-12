@@ -18,7 +18,7 @@
 // what the page asks the application to do.
 
 import { html, nothing } from "lit-html";
-import { api, copyText, messageOf, showError, snack, type RunRequest, type Task, type TaskOperation } from "./api";
+import { api, ApiError, copyText, messageOf, showError, snack, type RunRequest, type Task, type TaskOperation } from "./api";
 import { loadTasks } from "./data";
 import { dockSays } from "./dock";
 import { taskPlace } from "./environment-text";
@@ -267,7 +267,7 @@ export function tasksPage() {
 }
 
 /** What Undo looks at of a task, or of one that is asked for. */
-type Written = Pick<Task, "operation" | "sdk" | "version" | "alias" | "path">;
+type Written = Pick<Task, "operation" | "sdk" | "version" | "alias" | "path" | "unlink">;
 
 /** A task that the page asked for and that its list of tasks may not have yet. */
 interface Asked {
@@ -305,6 +305,7 @@ function writtenBy(request: RunRequest): Written {
     version: text(request.as) || text(request.version),
     alias: text(request.alias) || undefined,
     path: request.scope === "project" ? text(request.path) : undefined,
+    unlink: !!request.unlink,
   };
 }
 
@@ -339,18 +340,45 @@ export async function queueTask(request: RunRequest): Promise<string | null> {
 // The tasks that can be taken back, with what takes away the snack bar that offers it.
 const undoable = new Map<number, () => void>();
 
+/** The value an Undo writes back, from the computer that took it, or a legacy server without that read. */
+export type UndoTaken = { kind: "known"; version: string; unlink: boolean } | { kind: "legacy" };
+
+// The task can be answered before it reaches the front of the queue and reads what it takes away. Undo waits for that read,
+// rather than using a blank value from the answer that only queued it.
+async function takenForUndo(task: Task | null): Promise<UndoTaken | null> {
+  if (!task) return { kind: "legacy" };
+  try {
+    const current = (await api(`/api/tasks/${task.id}?wait=taken`)) as Task;
+    if (current.takenReady === undefined) return { kind: "legacy" };
+    if (!current.takenReady || !current.takenKnown) return null;
+    return { kind: "known", version: current.taken ?? "", unlink: !!current.takenUnlink };
+  } catch (error) {
+    // Older servers omit the task once it has been cleared. Keep their former
+    // behavior, but never trust a stale page value when a new server has lost it.
+    if (error instanceof ApiError && error.status === 404 && task.takenReady === undefined) return { kind: "legacy" };
+    return null;
+  }
+}
+
 /**
  * Queues a task that can be taken back: it is done without a question, and a snack bar says what it does, with Undo. Where the
  * task fails the offer goes with it, and where it succeeds it is not said done a second time. Undo gets the number of the task,
- * which tells what was asked for since.
+ * which tells what was asked for since, and the value that the task actually took, which it writes back instead of what the page
+ * showed where the computer said one.
  */
-export async function runUndoable(request: RunRequest, said: string, undo: (since: number | undefined) => void): Promise<boolean> {
+export async function runUndoable(request: RunRequest, said: string, undo: (since: number | undefined, taken: UndoTaken) => void): Promise<boolean> {
   const environment = state.environment;
   try {
     await ask(request, (task) => {
       // Another environment is shown by now, whose snack bars are its own.
       if (environment !== state.environment) return;
-      const dismiss = snack(said, t("actionUndo"), () => undo(task?.id), false, true);
+      const dismiss = snack(said, t("actionUndo"), () => {
+        void takenForUndo(task).then((taken) => {
+          if (!taken) snack(t("undoUnchecked"));
+          else if (taken.kind === "known" && !taken.version) snack(t("undoNothingToRestore"));
+          else undo(task?.id, taken);
+        });
+      }, false, true);
       if (task?.id !== undefined) undoable.set(task.id, dismiss ?? (() => {}));
     });
   } catch (error) {

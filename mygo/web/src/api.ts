@@ -50,6 +50,8 @@ export interface VersionMarks {
 export interface ProjectTool {
   sdk: string;
   required: string;
+  /** Whether the project use should not create a symlink. */
+  unlink?: boolean;
   /** The version that vfox puts in effect in the project, left out when it cannot. */
   current?: string;
   /** The version in effect instead of the required one where that is not installed. */
@@ -455,6 +457,16 @@ export interface Task {
   version: string;
   /** The version that an install copies under the name in version. */
   copyOf?: string;
+  /** Whether this use asks vfox not to create a project symlink. */
+  unlink?: boolean;
+  /** What the command actually took away, as read under the locks as it started: an Undo writes this back. */
+  taken?: string;
+  /** Whether the computer has read what this command takes away. Absent on older servers. */
+  takenReady?: boolean;
+  /** Whether that read succeeded. An empty taken value is known to mean there was nothing to restore. */
+  takenKnown?: boolean;
+  /** Whether the project use that was removed had unlink = true. */
+  takenUnlink?: boolean;
   alias?: string;
   /** The folder of the project that the task works in. */
   path?: string;

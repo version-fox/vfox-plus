@@ -205,7 +205,7 @@ func TestAProjectFileThatIsOnlyLongToLookAtIsRead(t *testing.T) {
 	document := fill.Replace(`# a project: B C in a comment
 [tools]
 nodejs = "24.11.1" # B C
-"java" = { version = "21.0.8-tem", vendor = "temB" }
+"java" = { version = "21.0.8-tem", vendor = "temB", unlink = true }
 'python' = '''C
 a literal string of lines B
 '''
@@ -235,7 +235,7 @@ name = "y"
 		{Sdk: "a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z.a.b.c.d.e.f.g.h.i.j", Version: "1.0"},
 		{Sdk: "golang", Version: fill.Replace("a string of lines with \"quotes\", \"\"two\"\" and \"\"\" an escaped one, B\nC and one that ends touching its quotes: \"\"\\")},
 		{Sdk: "gradle", Version: "8.10"},
-		{Sdk: "java", Version: "21.0.8-tem"},
+		{Sdk: "java", Version: "21.0.8-tem", Unlink: true},
 		{Sdk: "nodejs", Version: "24.11.1"},
 		{Sdk: "python", Version: fill.Replace("C\na literal string of lines B\n")},
 		{Sdk: fill.Replace("q.B"), Version: "2"},
@@ -253,7 +253,7 @@ name = "y"
 			}
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: %q %v", name, got, err)
+			t.Errorf("%s: %#v %v", name, got, err)
 		}
 	}
 }

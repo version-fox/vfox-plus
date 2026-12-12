@@ -75,6 +75,7 @@ type ProjectTool struct {
 	// Sdk is the name of the plugin, Required the version as the file writes it.
 	Sdk      string `json:"sdk"`
 	Required string `json:"required"`
+	Unlink   bool   `json:"unlink,omitempty"`
 	// Current is the version that vfox puts in effect in the project, empty when it
 	// cannot.
 	Current string `json:"current,omitempty"`
