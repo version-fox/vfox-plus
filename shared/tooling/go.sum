@@ -32,10 +32,10 @@ github.com/blakesmith/ar v0.0.0-20190502131153-809d4375e1fb/go.mod h1:PkYb9DJNAw
 github.com/caarlos0/testfs v0.4.4 h1:3PHvzHi5Lt+g332CiShwS8ogTgS3HjrmzZxCm6JCDr8=
 github.com/caarlos0/testfs v0.4.4/go.mod h1:bRN55zgG4XCUVVHZCeU+/Tz1Q6AxEJOEJTliBy+1DMk=
 github.com/census-instrumentation/opencensus-proto v0.2.1/go.mod h1:f6KPmirojxKA12rnyqOA5BBL4O983OfeGPqjHWSTneU=
-github.com/chromedp/cdproto v0.161.2 h1:uKbynxpBFOyENak95S1sIA7Gyc4AhFEdYBVhoKnOSm4=
-github.com/chromedp/cdproto v0.161.2/go.mod h1:h68JaIuFr9o3yiayxEYhBdvaxgYO3shDrPSYhNlyfu0=
-github.com/chromedp/chromedp v0.24.6 h1:w7oBXJ0OUJ/3175vXdRkDXQDHRvieCCRJkBa24XEtVE=
-github.com/chromedp/chromedp v0.24.6/go.mod h1:o9EBg6rB57R25JMXR6QMIHdik4D2hiMXM0bZae58RIk=
+github.com/chromedp/cdproto v0.161.4 h1:lMWsyz5BfEN/fIbwBHOkHADTTslpwDRfpB6aflCzgEs=
+github.com/chromedp/cdproto v0.161.4/go.mod h1:h68JaIuFr9o3yiayxEYhBdvaxgYO3shDrPSYhNlyfu0=
+github.com/chromedp/chromedp v0.24.8 h1:4G5nbRfAwyd77xBn9W0xstMOBUlWjzeE6q6APQDmKjg=
+github.com/chromedp/chromedp v0.24.8/go.mod h1:hbK42YeL5ZGITwaX49ro9A1DEWaE3wIPkcHvkKv9Kfo=
 github.com/client9/misspell v0.3.4/go.mod h1:qj6jICC3Q7zFZvVWo7KLAzC3yx5G7kyvSDkc90ppPyw=
 github.com/cloudflare/circl v1.6.5 h1:O64F26HEqNhznd/hrC5KZXVKYuKM2rx4deZDTc4ihQA=
 github.com/cloudflare/circl v1.6.5/go.mod h1:h5LNyxAc5nTue9DS5jT+48en2PSDYt3zdGnz5OstK6c=
