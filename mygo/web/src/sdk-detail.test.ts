@@ -277,6 +277,35 @@ describe("the menus of the versions", () => {
     }
   });
 
+  // The version was given up on the page, and another one chosen in a terminal, which the page has not read: it still shows what the
+  // task left. Undo asks the computer, through the reads that the page has, and does not go by what the page shows.
+  it("does not give the version back where a terminal chose another one that the page has not read", async () => {
+    const real = await vi.importActual<typeof import("./data")>("./data");
+    vi.mocked(snack).mockClear();
+    vi.mocked(api).mockResolvedValueOnce({ id: 3 });
+    item(menuOf("24.11.1"), "Stop using").onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    const [shown] = state.inventory!.installed.value!;
+    const computer = { ...state.inventory!, installed: { value: [{ ...shown, HasCurrent: true, Current: "26.13.0" }] } };
+    // What the page shows: no global version, as the task that gave it up left it.
+    Object.assign(shown, { HasCurrent: false, Current: "" });
+    try {
+      vi.mocked(api).mockImplementation(async (path) => (path.startsWith("/api/inventory") ? computer : []));
+      vi.mocked(loadTasks).mockImplementationOnce(real.loadTasks);
+      vi.mocked(reloadInstalled).mockImplementationOnce(real.reloadInstalled);
+      vi.mocked(runTask).mockClear();
+      vi.mocked(api).mockClear();
+      vi.mocked(snack).mockClear();
+      undo!();
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+      expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks", "/api/inventory?refresh=installed"]);
+      expect(runTask).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(api).mockImplementation(async () => []);
+    }
+  });
+
   // An install that makes its version global, queued after the global one was given up, showed in nothing that Undo read, and
   // Undo, queued after it, gave back the old version over it.
   it("does not give the version back over what was asked for since, which may wait or have run", async () => {

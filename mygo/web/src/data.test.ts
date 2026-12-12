@@ -83,6 +83,25 @@ describe("what a read answers", () => {
   });
 });
 
+// What a terminal did is in none of what the page holds: the reads that Undo goes by ask the computer to ask vfox again, and not
+// for what it kept.
+describe("what Undo goes by", () => {
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+    state.environment = "local";
+    forgetEnvironmentData();
+  });
+
+  it("asks the computer to read the installed versions, the configuration and the projects anew, and the tasks", async () => {
+    vi.mocked(api).mockResolvedValue({ vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] }, projects: [], suggestions: [] });
+    await loadTasks();
+    await reloadInstalled();
+    await reloadConfig();
+    await reloadProjects();
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks", "/api/inventory?refresh=installed", "/api/inventory?refresh=config", "/api/projects?refresh=true"]);
+  });
+});
+
 describe("reading the scene", () => {
   beforeEach(() => {
     vi.mocked(api).mockReset();

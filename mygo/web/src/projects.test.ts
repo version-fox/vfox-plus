@@ -290,6 +290,25 @@ describe("removing a tool from a project", () => {
     expect(api).not.toHaveBeenCalled();
   });
 
+  // The tool was taken out on the page, and a terminal wrote another version of it into the file, which the page has not read: it
+  // still shows the project without the tool. Undo asks the computer to read the folder again, and does not go by what the page shows.
+  it("is not undone where a terminal wrote another version into the file, which the page has not read", async () => {
+    const real = await vi.importActual<typeof import("./data")>("./data");
+    show(project({ sdk: "java", required: "21", plugin: true, current: "21" }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    const [shown] = state.projects!.projects;
+    const computer = { projects: [{ ...shown, tools: [{ sdk: "java", required: "17", plugin: true, current: "17" }] }], suggestions: [] };
+    show({ ...shown, tools: [] });
+    vi.mocked(api).mockReset().mockImplementation(async (path) => (path === "/api/projects?refresh=true" ? computer : []));
+    vi.mocked(reloadProjects).mockImplementationOnce(real.reloadProjects);
+    vi.mocked(snack).mockClear();
+    undo!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/projects?refresh=true"]);
+  });
+
   // What a version file such as .nvmrc asks for is none of the project file, which the removal left without the tool.
   it("is undone where only a version file asks for the tool afterwards", async () => {
     await undone({ required: "17", current: "17", legacy: true });
