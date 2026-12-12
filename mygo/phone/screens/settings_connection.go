@@ -56,8 +56,8 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 		_, ok := res.Get().Value()
 		return ok
 	}
-	followComputer(letIn, func() (bool, bool) { return web.Get().Remote, loaded() })
-	followComputer(light, func() (bool, bool) { return web.Get().Lightweight, loaded() })
+	followComputer(letIn, func() (bool, uint64, bool) { return web.Get().Remote, res.Get().Answer(), loaded() })
+	followComputer(light, func() (bool, uint64, bool) { return web.Get().Lightweight, res.Get().Answer(), loaded() })
 	ui.Watch(func() wanted[int] {
 		_, loaded := res.Get().Value()
 		return wanted[int]{key: web.Get().Port, on: loaded}
@@ -137,8 +137,8 @@ func (r *Root) settingsRemoteItem(k kit.Ctx, web func() remote.WebState, choice 
 // what the computer says.
 func (r *Root) settingsAskRemote(k kit.Ctx, choice *ui.Signal[asked[bool]], current, on bool) {
 	put := func() {
-		choose(choice, current, on)
-		r.settingsPutWeb(remote.WebPatch{Remote: settingsBool(on)}, func() { forget(choice) })
+		asking(choice, current, on)
+		r.settingsPutWeb(remote.WebPatch{Remote: settingsBool(on)}, func(took uint64, err error) { answered(choice, took, err) })
 	}
 	if on {
 		r.settingsConfirm(k, "set-remote-on", "otherDevices",
@@ -285,8 +285,8 @@ func (r *Root) settingsLightItem(k kit.Ctx, web func() remote.WebState, choice *
 				return kit.SwitchSpec{
 					ID: "light-switch", On: chosenValue(choice, web().Lightweight), Label: tr("settingsLightweight"),
 					OnChange: func(on bool) {
-						choose(choice, web().Lightweight, on)
-						r.settingsPutWeb(remote.WebPatch{Lightweight: settingsBool(on)}, func() { forget(choice) })
+						asking(choice, web().Lightweight, on)
+						r.settingsPutWeb(remote.WebPatch{Lightweight: settingsBool(on)}, func(took uint64, err error) { answered(choice, took, err) })
 					},
 				}
 			})
@@ -354,13 +354,14 @@ func (r *Root) confirmDialog(env *kit.Env, id, icon string, title, body, okLabel
 }
 
 // settingsPutWeb changes how other devices connect. The answer of the computer is the
-// state of the connection from then on, so the switches show it; refused runs where it
-// does not take the change.
-func (r *Root) settingsPutWeb(patch remote.WebPatch, refused func()) {
+// state of the connection from then on, so the switches show it; then, where it is not nil, tells, on the main thread, how
+// the change ended, and the reading of the clock of the computer after it (see answered).
+func (r *Root) settingsPutWeb(patch remote.WebPatch, then func(took uint64, err error)) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.PutWeb(ctx, patch)
-		if err != nil && refused != nil {
-			r.later(refused)
+		if then != nil {
+			took := r.service.WebTook()
+			r.later(func() { then(took, err) })
 		}
 		return err
 	}, "")

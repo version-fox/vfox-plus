@@ -60,6 +60,12 @@ package app
 //	                          marked (see service_notices.go)
 //	WebPairing, Quit          nothing: they change no resource the phone keeps
 //
+// The answer of a call that is set is the state of the computer as of the moment that it made the change, and it is shown at
+// once. Where two changes of the same resource are asked for at once, the answers may come the other way round, and the one that
+// comes last may be the older: neither is set, and the resource is read again when the last has come, which says what the computer
+// has (see endWrite). The computer says when it took a change, as the clock of the service shows it (ConfigTook, WebTook,
+// SettingsTook): an answer that has a greater number (Resource.Answer) came after.
+//
 // The changes that the computer makes on its own, such as a task that finishes,
 // come as events (see onEvent), not as the answer of a call.
 
@@ -168,6 +174,36 @@ func (s *Service) ConfigWrites(place Place, key string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.configWrites[configKey{place, key}]
+}
+
+// tick advances the clock of the service, which numbers the loads as they begin and the writes of the computer as it takes them,
+// and returns its new reading. What a load answers has the number of the load, which is after every write that was taken before
+// it began: it says the state after them. The caller holds s.mu.
+func (s *Service) tick() uint64 {
+	s.loads++
+	return s.loads
+}
+
+// ConfigTook is the reading of the clock of the service when the computer last took a change of the configuration of vfox, which
+// the inventory shows. An answer of the computer that comes with a greater number (Resource.Answer) says the state after it.
+func (s *Service) ConfigTook() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.inventory.took
+}
+
+// WebTook is ConfigTook for how other devices connect, which Web shows.
+func (s *Service) WebTook() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.web.took
+}
+
+// SettingsTook is ConfigTook for the settings of the application, which Settings shows.
+func (s *Service) SettingsTook() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings.took
 }
 
 // TasksAt are the tasks of every environment of the computer of place, as it has them now (see TaskAt).
@@ -408,9 +444,22 @@ func (s *Service) SetSearch(ctx context.Context, name, value string) error {
 		s.touch(func() {
 			s.versions.mark(func(key versionsKey) bool { return key.name == name })
 			s.profiles.mark(func(key string) bool { return key == name })
+			if e, ok := s.profiles.entries[name]; ok {
+				e.took = s.tick()
+			}
 		})
 	}
 	return err
+}
+
+// ProfileTook is ConfigTook for the search choice of the plugin name, which its profile shows.
+func (s *Service) ProfileTook(name string) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.profiles.entries[name]; ok {
+		return e.took
+	}
+	return 0
 }
 
 // SetVariable sets the environment variable key of the plugin name. An empty value
@@ -467,6 +516,7 @@ func (s *Service) DeleteConfig(ctx context.Context, key string) error {
 // installed, which a setting of it may name. The caller holds s.mu.
 func (s *Service) markConfigLocked() {
 	s.inventory.dirty = true
+	s.inventory.took = s.tick()
 	s.storage.dirty = true
 }
 
@@ -476,19 +526,20 @@ func (s *Service) PutSettings(ctx context.Context, patch remote.SettingsPatch) (
 	// is chosen while it comes.
 	s.mu.Lock()
 	target := s.settings
+	target.beginWrite()
 	s.mu.Unlock()
 	var settings remote.AppSettings
 	err := s.call(func(c *remote.Client) (err error) {
 		settings, err = c.PutSettings(ctx, patch)
 		return err
 	})
-	if err == nil {
-		s.touch(func() {
-			set(target, settings)
+	s.touch(func() {
+		endWrite(s, target, err == nil, settings)
+		if err == nil {
 			s.inventory.dirty = true
 			s.doctors.mark(nil)
-		})
-	}
+		}
+	})
 	return settings, err
 }
 
@@ -498,12 +549,14 @@ func (s *Service) PutSettings(ctx context.Context, patch remote.SettingsPatch) (
 func (s *Service) PutWeb(ctx context.Context, patch remote.WebPatch) (remote.WebState, error) {
 	// The answer is of the computer that was asked, also where another one is paired while it comes.
 	computer, target := s.webOfNow()
+	begin(s, target)
 	var state remote.WebState
 	err := s.call(func(c *remote.Client) (err error) {
 		state, err = c.PutWeb(ctx, patch)
 		return err
 	})
 	if err != nil {
+		s.touch(func() { endWrite(s, target, false, state) })
 		return state, err
 	}
 	ends := (patch.Port != nil || patch.Remote != nil && !*patch.Remote) && s.Place().Computer == computer
@@ -512,7 +565,7 @@ func (s *Service) PutWeb(ctx context.Context, patch remote.WebPatch) (remote.Web
 		_ = s.sessions.Forget()
 	}
 	s.touch(func() {
-		set(target, state)
+		endWrite(s, target, true, state)
 		if ends && s.computer == computer {
 			s.dropLocked(NeedsPairing, remote.ErrUnpaired)
 		}
@@ -550,18 +603,19 @@ func (s *Service) environmentsOfNow() (computer int, environments *entry[remote.
 func (s *Service) StartEnvironment(ctx context.Context, id string) error {
 	// Connecting an SSH host can take minutes, while the computer waits for its password.
 	computer, target := s.environmentsOfNow()
+	begin(s, target)
 	var listed remote.Environments
 	err := s.call(func(c *remote.Client) (err error) {
 		listed, err = c.StartEnvironment(ctx, id)
 		return err
 	})
+	s.touch(func() {
+		endWrite(s, target, err == nil, listed)
+		if err == nil && computer == s.computer && id == s.selectedLocked() {
+			s.markAllLocked()
+		}
+	})
 	if err == nil {
-		s.touch(func() {
-			set(target, listed)
-			if computer == s.computer && id == s.selectedLocked() {
-				s.markAllLocked()
-			}
-		})
 		return nil
 	}
 	// The list says why an SSH host could not be connected to. A computer that was paired meanwhile has nothing to say of it.
@@ -581,14 +635,13 @@ func (s *Service) StartEnvironment(ctx context.Context, id string) error {
 // RefreshEnvironments has the computer look for the environments again.
 func (s *Service) RefreshEnvironments(ctx context.Context) error {
 	_, target := s.environmentsOfNow()
+	begin(s, target)
 	var listed remote.Environments
 	err := s.call(func(c *remote.Client) (err error) {
 		listed, err = c.RefreshEnvironments(ctx)
 		return err
 	})
-	if err == nil {
-		s.touch(func() { set(target, listed) })
-	}
+	s.touch(func() { endWrite(s, target, err == nil, listed) })
 	return err
 }
 
@@ -634,15 +687,14 @@ func (s *Service) RemoveProject(ctx context.Context, folder string) error {
 func (s *Service) projectList(place *Place, fn func(c *remote.Client) (remote.Projects, error)) error {
 	s.mu.Lock()
 	target := s.projects
+	target.beginWrite()
 	s.mu.Unlock()
 	var listed remote.Projects
 	err := s.callIn(place, func(c *remote.Client) (err error) {
 		listed, err = fn(c)
 		return err
 	})
-	if err == nil {
-		s.touch(func() { set(target, listed) })
-	}
+	s.touch(func() { endWrite(s, target, err == nil, listed) })
 	return err
 }
 

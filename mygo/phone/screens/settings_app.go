@@ -45,7 +45,7 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 		return remote.LanguageSystem
 	}
 	picked := ui.NewSignal(asked[string]{})
-	followComputer(picked, func() (string, bool) { return language(), loaded() })
+	followComputer(picked, func() (string, uint64, bool) { return language(), res.Get().Answer(), loaded() })
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		kit.GroupHeader(k, msg("phoneApp"), nil)
 		settingsOnComputer(k, "terminal", msg("phoneVfoxExecutable"), func() settingsShown {
@@ -70,8 +70,8 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 					// The choice is what the computer keeps, which shows at once and goes back where the computer refuses it.
 					if loaded() {
 						group.OnSelect = func(value string) {
-							choose(picked, language(), value)
-							r.settingsPutLanguage(value, func() { forget(picked) })
+							asking(picked, language(), value)
+							r.settingsPutLanguage(value, func(took uint64, err error) { answered(picked, took, err) })
 						}
 					}
 					return group
@@ -207,13 +207,13 @@ func (r *Root) settingsSetScreenLanguage(k kit.Ctx, preference *ui.Signal[i18n.P
 }
 
 // settingsPutLanguage saves the language of the application: system, english or
-// simplifiedChinese; refused runs where the computer does not take it.
-func (r *Root) settingsPutLanguage(language string, refused func()) {
+// simplifiedChinese; then tells, on the main thread, how it ended, and the reading of the clock of the computer after it (see
+// answered).
+func (r *Root) settingsPutLanguage(language string, then func(took uint64, err error)) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.PutSettings(ctx, remote.SettingsPatch{Language: &language})
-		if err != nil {
-			r.later(refused)
-		}
+		took := r.service.SettingsTook()
+		r.later(func() { then(took, err) })
 		return err
 	}, "settingsSaved")
 }

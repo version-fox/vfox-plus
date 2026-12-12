@@ -104,13 +104,14 @@ func (r *Root) settingsConfigSection(k kit.Ctx) {
 	choices := map[string]*ui.Signal[asked[string]]{}
 	keep := func(key string) {
 		choices[key] = ui.NewSignal(asked[string]{})
-		followComputer(choices[key], func() (string, bool) {
+		followComputer(choices[key], func() (string, uint64, bool) {
+			answer := res.Get().Answer()
 			entries := config.Get().Value
 			i := slices.IndexFunc(entries, func(e remote.ConfigEntry) bool { return e.Key == key })
 			if i < 0 {
-				return "", false
+				return "", answer, false
 			}
-			return entries[i].Value, true
+			return entries[i].Value, answer, true
 		})
 	}
 	for key := range configSwitches {
@@ -194,12 +195,11 @@ func configTitle(k kit.Ctx, key string) (title string, widget func(func() kit.Co
 // settingsAsk shows value of the key at once, as the person chose it, and has the computer set it; the choice goes back
 // where it is refused. current is what the computer says now.
 func (r *Root) settingsAsk(choice *ui.Signal[asked[string]], key, current, value string) {
-	choose(choice, current, value)
+	asking(choice, current, value)
 	r.Do(func(ctx context.Context) error {
 		err := r.service.PutConfig(ctx, key, value)
-		if err != nil {
-			r.later(func() { forget(choice) })
-		}
+		took := r.service.ConfigTook()
+		r.later(func() { answered(choice, took, err) })
 		return r.sayRefusal(err)
 	}, "")
 }

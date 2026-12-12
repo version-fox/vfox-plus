@@ -20,6 +20,7 @@ package screens
 // Screenshots are written only when VFOX_PHONE_SHOTS names a directory.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"image/png"
@@ -90,6 +91,22 @@ type tsFake struct {
 
 	// outside is what was changed on the computer outside of vfox+, as in a terminal (see readAnew).
 	outside map[string]func()
+
+	// keeps says that the computer takes the changes of the configuration, the settings and the connections that it is asked
+	// for and has what it had still, as one that is changed back before the phone reads it: the answer says the old value.
+	keeps bool
+	// reads counts the reads of each path, and holds are the answers that wait for their test (see tsHoldReply).
+	reads map[string]int
+	holds []*tsHold
+}
+
+// tsHold is the answer of one request that waits, once the computer has handled it, until its test lets it go.
+type tsHold struct {
+	method, path string
+	match        func(body string) bool
+	// arrived is closed once the computer has handled the request that the hold keeps, and gate lets its answer go.
+	arrived, gate chan struct{}
+	taken         bool
 }
 
 // tsNewFake starts a computer, and stops it when the test ends.
@@ -200,7 +217,58 @@ func (f *tsFake) tsHold(t *testing.T, path string) func() {
 	return release
 }
 
+// tsHoldReply makes the computer keep the answer of the next request of method and path whose body match accepts, any where it is
+// nil, once it has handled it, until the returned function is called, or the test ends. arrived is closed once it is kept. A
+// test uses it to have what the computer says arrive in another order than it was said, which a slow network may do.
+func (f *tsFake) tsHoldReply(t *testing.T, method, path string, match func(body string) bool) (arrived <-chan struct{}, release func()) {
+	t.Helper()
+	hold := &tsHold{method: method, path: path, match: match, arrived: make(chan struct{}), gate: make(chan struct{})}
+	f.mu.Lock()
+	f.holds = append(f.holds, hold)
+	f.mu.Unlock()
+	var once sync.Once
+	release = func() { once.Do(func() { close(hold.gate) }) }
+	t.Cleanup(release)
+	return hold.arrived, release
+}
+
+// serve answers the request, and keeps the answer where a test holds it.
 func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/events" {
+		f.respond(w, r)
+		return
+	}
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	f.mu.Lock()
+	var held *tsHold
+	for _, hold := range f.holds {
+		if !hold.taken && hold.method == r.Method && hold.path == r.URL.Path && (hold.match == nil || hold.match(string(body))) {
+			hold.taken, held = true, hold
+			break
+		}
+	}
+	f.mu.Unlock()
+	if held == nil {
+		f.respond(w, r)
+		return
+	}
+	answer := httptest.NewRecorder()
+	f.respond(answer, r)
+	close(held.arrived)
+	select {
+	case <-held.gate:
+	case <-r.Context().Done():
+		return
+	}
+	for key, values := range answer.Header() {
+		w.Header()[key] = values
+	}
+	w.WriteHeader(answer.Code)
+	_, _ = w.Write(answer.Body.Bytes())
+}
+
+func (f *tsFake) respond(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie("vfox-plus-session"); err != nil || cookie.Value != tsSession {
 		http.Error(w, "not paired", http.StatusUnauthorized)
 		return
@@ -238,6 +306,12 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	readAnew(f.outside, r)
 	path := r.URL.Path
+	if r.Method == http.MethodGet {
+		if f.reads == nil {
+			f.reads = map[string]int{}
+		}
+		f.reads[path]++
+	}
 	body, _ := io.ReadAll(r.Body)
 	switch {
 	case r.Method == http.MethodGet && path == "/api/inventory" && f.broken == "read":
@@ -287,7 +361,7 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 		if raw, ok := patch["vfoxExecutable"]; ok {
 			_ = json.Unmarshal(raw, &f.settings.VfoxExecutable)
 		}
-		if raw, ok := patch["language"]; ok {
+		if raw, ok := patch["language"]; ok && !f.keeps {
 			_ = json.Unmarshal(raw, &f.settings.Language)
 		}
 		if raw, ok := patch["extraEnvironment"]; ok {
@@ -316,13 +390,13 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(answer)
 			return
 		}
-		if patch.Remote != nil {
+		if patch.Remote != nil && !f.keeps {
 			f.web.Remote = *patch.Remote
 		}
-		if patch.Port != nil {
+		if patch.Port != nil && !f.keeps {
 			f.web.Port = *patch.Port
 		}
-		if patch.Lightweight != nil {
+		if patch.Lightweight != nil && !f.keeps {
 			f.web.Lightweight = *patch.Lightweight
 		}
 		tsWriteJSON(w, f.web)
@@ -355,7 +429,9 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		var entry remote.ConfigEntry
 		_ = json.Unmarshal(body, &entry)
-		f.setConfig(entry.Key, entry.Value)
+		if !f.keeps {
+			f.setConfig(entry.Key, entry.Value)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	case path == "/api/config" && r.Method == http.MethodDelete:
 		key := r.URL.Query().Get("key")
@@ -537,4 +613,11 @@ func tsTask(id int, operation, sdk, version, status string) remote.Task {
 		CommandLine: "vfox " + operation + " " + sdk + "@" + version,
 		CreatedAt:   "2026-11-20T10:00:00Z",
 	}
+}
+
+// tsInventoryReads is how many reads of the inventory the computer has answered.
+func (f *tsFake) tsInventoryReads() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads["/api/inventory"]
 }

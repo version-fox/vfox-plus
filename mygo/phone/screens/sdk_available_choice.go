@@ -55,7 +55,8 @@ func (r *Root) availChoiceButton(k kit.Ctx, name string, profile func() *remote.
 			Label: label,
 			Icon:  "registry",
 			OnClick: func() {
-				r.availOpenChooser(env, name, search, value, func(to string) { choose(picked, said, to) }, func() { forget(picked) })
+				r.availOpenChooser(env, name, search, value, func(to string) { asking(picked, said, to) },
+					func(took uint64, err error) { answered(picked, took, err) })
 			},
 		}
 	})
@@ -64,9 +65,10 @@ func (r *Root) availChoiceButton(k kit.Ctx, name string, profile func() *remote.
 // availOpenChooser opens the chooser of the search choice of the plugin name: its
 // choices, which the search narrows, and the one that the person picks. The computer
 // keeps the choice, and picked shows it at once, so that the list of the choice before
-// goes; refused runs where the computer does not take it.
+// goes; then tells, on the main thread, how that ended, and the reading of the clock of the
+// computer after it (see answered).
 func (r *Root) availOpenChooser(
-	env *kit.Env, name string, search remote.ProfileSearch, current string, picked func(string), refused func(),
+	env *kit.Env, name string, search remote.ProfileSearch, current string, picked func(string), then func(took uint64, err error),
 ) {
 	r.showDialog(env, "availChooser", func(c kit.Ctx, close func()) kit.DialogSpec {
 		query := ui.NewSignal("")
@@ -119,9 +121,8 @@ func (r *Root) availOpenChooser(
 											picked(to)
 											r.Do(func(ctx context.Context) error {
 												err := r.Service().SetSearch(ctx, name, to)
-												if err != nil {
-													r.later(refused)
-												}
+												took := r.Service().ProfileTook(name)
+												r.later(func() { then(took, err) })
 												return err
 											}, "")
 										})

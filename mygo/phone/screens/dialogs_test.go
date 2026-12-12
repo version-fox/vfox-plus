@@ -124,7 +124,7 @@ func TestEveryDialogClosesWithItsEnvironment(t *testing.T) {
 		"install by name": func(r *Root) { r.availOpenInstallName(r.env, "rust", nil, "") },
 		"link":            func(r *Root) { r.availOpenLink(r.env, "rust") },
 		"search choice": func(r *Root) {
-			r.availOpenChooser(r.env, "rust", remote.ProfileSearch{Choices: []remote.Choice{{Value: "a"}}}, "", func(string) {}, func() {})
+			r.availOpenChooser(r.env, "rust", remote.ProfileSearch{Choices: []remote.Choice{{Value: "a"}}}, "", func(string) {}, func(uint64, error) {})
 		},
 		"plugin source": func(r *Root) { r.pluginsOpenAdd(r.env) },
 		"add project":   func(r *Root) { r.openAddProject() },

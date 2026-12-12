@@ -30,6 +30,9 @@ type Resource[T any] struct {
 	// that end alike are two answers all the same, which the window tells apart, as
 	// the dialog that installs vfox acts on each.
 	load uint64
+	// answer is the number that the Service gave the load that the value is the answer of, or that it gave the answer of a
+	// write of the computer that the value was set to: a value that was set otherwise has the number that it had.
+	answer uint64
 }
 
 // Phase is the state of a Resource.
@@ -57,7 +60,20 @@ func (r *Resource[T]) Begin() {
 
 // Succeed ends the running load with v.
 func (r *Resource[T]) Succeed(v T) {
+	r.put(v)
+	r.answer = r.load
+}
+
+// put sets the value to v, and ends the load that runs, without saying that the computer answered it.
+func (r *Resource[T]) put(v T) {
 	r.value, r.loaded, r.err, r.loading = v, true, nil, false
+}
+
+// Answer is the number of the answer that the value is: of the load that it came from, or of the write of the computer that
+// it was set to the answer of. The numbers grow with the time that the loads begin and the writes are taken: an answer that
+// has a greater number than a write came from the computer after it took it (Service.WebTook, ConfigTook, SettingsTook).
+func (r Resource[T]) Answer() uint64 {
+	return r.answer
 }
 
 // Fail ends the running load with err. The value that loaded before is kept.

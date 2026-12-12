@@ -511,9 +511,13 @@ func nodejsGone(fake *sdkFake) {
 }
 
 // What the computer answers without being asked to read anew may be older than what was done on it outside of vfox+, as in
-// a terminal: an Undo has it read anew before it checks.
+// a terminal: an Undo has it read anew before it checks. A version of a plugin that is given up on the phone, and set to
+// another in a terminal afterwards, which the page of the phone does not show, is not set to the one that was given up by the
+// Undo, and nor are the version of a project and a value of the configuration.
 func TestAnUndoReadsAnewWhatItChecks(t *testing.T) {
-	kept := func(t *testing.T, tt *ui.Tester, fake *sdkFake) {
+	// kept presses Undo, and expects that nothing is written, and that the computer was asked to read anew what the Undo
+	// checks, by the request that the computer answers with what was done outside.
+	kept := func(t *testing.T, tt *ui.Tester, fake *sdkFake, anew string) {
 		t.Helper()
 		if err := tt.Click("Undo"); err != nil {
 			t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
@@ -524,6 +528,9 @@ func TestAnUndoReadsAnewWhatItChecks(t *testing.T) {
 		sdkSettle(tt)
 		if got := sdkTaskRequests(t, fake); len(got) != 1 {
 			t.Errorf("the Undo wrote over what was done in a terminal: %+v", got[1:])
+		}
+		if len(fake.Requests("GET", anew)) == 0 {
+			t.Errorf("the Undo did not ask the computer to read anew: no %s", anew)
 		}
 	}
 
@@ -538,7 +545,11 @@ func TestAnUndoReadsAnewWhatItChecks(t *testing.T) {
 				fake.Inventory.Installed.Value[0].Current, fake.Inventory.Installed.Value[0].HasCurrent = "1.21.0", true
 			}}
 		})
-		kept(t, tt, fake)
+		// The page still says that 1.22.0 is in use, as the phone has not heard of either.
+		if !sdkHasText(tt, "In use") {
+			t.Fatalf("the page does not show the version that was in use; the frame shows %q", tt.Texts())
+		}
+		kept(t, tt, fake, "/api/inventory?refresh=installed")
 	})
 
 	t.Run("a tool of a project", func(t *testing.T) {
@@ -553,7 +564,7 @@ func TestAnUndoReadsAnewWhatItChecks(t *testing.T) {
 					remote.ProjectTool{Sdk: "nodejs", Required: "20.19.5", Current: "20.19.5", Plugin: true})
 			}}
 		})
-		kept(t, tt, fake)
+		kept(t, tt, fake, "/api/projects?refresh=true")
 	})
 
 	t.Run("a value of the configuration", func(t *testing.T) {

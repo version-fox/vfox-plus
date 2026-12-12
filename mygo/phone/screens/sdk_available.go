@@ -82,9 +82,10 @@ func (r *Root) availBody(k kit.Ctx, name string, st *availState) {
 		_, loaded := profile.Get().Value()
 		return loaded
 	}
-	followComputer(st.picked, func() (string, bool) {
-		profile := prof.Get()
-		return availSearchValue(profile), profile != nil
+	followComputer(st.picked, func() (string, uint64, bool) {
+		answer := profile.Get().Answer()
+		shown := prof.Get()
+		return availSearchValue(shown), answer, shown != nil
 	})
 	searchValue := func() string { return chosenValue(st.picked, availSearchValue(prof.Get())) }
 	// A new choice of search lists other versions, which the filters of the last ones may
